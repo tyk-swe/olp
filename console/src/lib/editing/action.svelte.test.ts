@@ -2,7 +2,7 @@ import { useAction, useMutation } from './action.svelte';
 import { formProblem, validated } from './validation';
 import { ApiProblem } from '#lib/management/http.js';
 import { authLifecycle } from '#lib/session/lifecycle.js';
-import type { AuthenticatedSession } from '#lib/session/state.js';
+import { authenticatedSession } from '#lib/session/test/fixtures.js';
 import { expect, it, vi } from 'vitest';
 import { mountState } from '#test/mount.js';
 
@@ -53,15 +53,11 @@ it('replays an unanswered submission with its request ID but never reuses it aft
 
 it('retires a pending send with the old principal so its late resolution neither accepts nor clears the new principal’s write', async () => {
   const retire: { current?: () => void } = {};
-  vi.spyOn(authLifecycle, 'onPrincipalChange').mockImplementation(
-    (listener) => {
-      retire.current = listener;
-      return () => {};
-    }
-  );
-  const { value: action } = mountState(() => useAction<'name'>(), {
-    attach: true
+  vi.spyOn(authLifecycle, 'onPrincipalChange').mockImplementation((listener) => {
+    retire.current = listener;
+    return () => {};
   });
+  const { value: action } = mountState(() => useAction<'name'>(), { attach: true });
   const stale = Promise.withResolvers<string>();
   const staleAccept = vi.fn();
   const staleRun = action.run(() => stale.promise, staleAccept);
@@ -89,21 +85,12 @@ it('retires a pending send with the old principal so its late resolution neither
 });
 
 it('keeps an authentication-scoped action busy through its own transition and stops accepting after unmount', async () => {
-  const mounted = mountState(() => useAction(undefined, 'authentication'), {
-    attach: true
-  });
+  const mounted = mountState(() => useAction(undefined, 'authentication'), { attach: true });
   const action = mounted.value;
-  const session: AuthenticatedSession = {
-    user: {
-      id: 'owner',
-      email: 'owner@example.test',
-      display_name: 'Owner',
-      role: 'owner',
-      access_scope: 'global',
-      operations: []
-    },
-    csrf_token: 'token'
-  };
+  const session = authenticatedSession(
+    { id: 'owner', email: 'owner@example.test', display_name: 'Owner', role: 'owner' },
+    { csrf_token: 'token', session_id: undefined }
+  );
   const first = Promise.withResolvers<string>();
   const accept = vi.fn();
   const firstRun = action.run(() => first.promise, accept);
@@ -132,18 +119,13 @@ function refusal(messages: Record<string, string>) {
     status: 422,
     detail: 'The request was refused.',
     errors: Object.fromEntries(
-      Object.entries(messages).map(([field, message]) => [
-        field,
-        [{ code: 'validation_failed', message }]
-      ])
+      Object.entries(messages).map(([field, message]) => [field, [{ code: 'validation_failed', message }]])
     )
   });
 }
 
 it('reports a client message that no field can show until the next check', () => {
-  const { value: action } = mountState(() => useAction<'name'>(), {
-    attach: true
-  });
+  const { value: action } = mountState(() => useAction<'name'>(), { attach: true });
 
   expect(action.check(formProblem('Set a name or a template.'))).toBe(false);
   expect(action.error).toBe('Set a name or a template.');
@@ -154,9 +136,7 @@ it('reports a client message that no field can show until the next check', () =>
 });
 
 it('dismisses a reported failure without giving up the retry of the same write', async () => {
-  const { value: mutation } = mountState(() => useMutation<'name'>(), {
-    attach: true
-  });
+  const { value: mutation } = mountState(() => useMutation<'name'>(), { attach: true });
   const requestIds: string[] = [];
   const lose = () =>
     mutation.submit(
@@ -184,12 +164,9 @@ it('dismisses a reported failure without giving up the retry of the same write',
 });
 
 it('reports client and server field errors in one place and keeps a message for what no field shows', async () => {
-  const { value: action } = mountState(() => useAction<'name'>(), {
-    attach: true
-  });
+  const { value: action } = mountState(() => useAction<'name'>(), { attach: true });
   const serverFields = { display_name: 'name' } as const;
-  const refuse = (cause: Error) =>
-    action.run(() => Promise.reject(cause), undefined, { serverFields });
+  const refuse = (cause: Error) => action.run(() => Promise.reject(cause), undefined, { serverFields });
 
   await refuse(refusal({ display_name: 'That name is taken.' }));
   expect(action.fieldErrors).toEqual({ name: 'That name is taken.' });
@@ -208,9 +185,7 @@ it('reports client and server field errors in one place and keeps a message for 
   expect(action.fieldErrors).toEqual({});
   expect(action.error).toBe('network lost');
 
-  expect(action.check(validated({ name: undefined }, () => 'typed'))).toBe(
-    true
-  );
+  expect(action.check(validated({ name: undefined }, () => 'typed'))).toBe(true);
   expect(action.error).toBe('');
 
   await action.run(

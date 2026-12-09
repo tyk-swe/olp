@@ -35,21 +35,10 @@
   onDestroy(() => clearTimeout(reset));
 </script>
 
-<button
-  class={className}
-  type="button"
-  aria-label={ariaLabel}
-  data-autofocus={autofocus || undefined}
-  onclick={copy}
->
+<button class={className} type="button" aria-label={ariaLabel} data-autofocus={autofocus || undefined} onclick={copy}>
   <NavIcon name={current?.copied ? 'check' : 'copy'} size={16} />
   {current?.copied ? copiedLabel : label}
 </button>
-<span
-  class={current?.copied === false ? 'inline-status' : 'sr-only'}
-  role="status"
->
-  {#if current}{current.copied
-      ? copiedLabel
-      : 'Copy failed. Select the text and copy it.'}{/if}
+<span class={current?.copied === false ? 'inline-status' : 'sr-only'} role="status">
+  {#if current}{current.copied ? copiedLabel : 'Copy failed. Select the text and copy it.'}{/if}
 </span>

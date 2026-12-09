@@ -14,50 +14,26 @@ import { ApiProblem } from '#lib/management/http.js';
 import { stringifyNativeJSON } from '#lib/nativeJson.js';
 import { getProvider, type Provider } from '#lib/domain/providers/api.js';
 
-export type BulkModelTarget = {
-  id: string;
-  name: string;
-  capabilities: CapabilityDeclaration[];
-};
+export type BulkModelTarget = { id: string; name: string; capabilities: CapabilityDeclaration[] };
 
-export type ReviewedValidationState = {
-  expectedETag: string;
-  mutationPending: boolean;
-};
+export type ReviewedValidationState = { expectedETag: string; mutationPending: boolean };
 
-export type ReviewedValidation =
-  { status: 'checked'; certified: boolean } | { status: 'stopped' };
+export type ReviewedValidation = { status: 'checked'; certified: boolean } | { status: 'stopped' };
 
-export type ReviewedInventory = {
-  items: ProviderModel[];
-  provider: Provider;
-};
+export type ReviewedInventory = { items: ProviderModel[]; provider: Provider };
 
-export type PlannedValidation = {
-  model: BulkModelTarget;
-  capabilities: CapabilityDeclaration[];
-};
+export type PlannedValidation = { model: BulkModelTarget; capabilities: CapabilityDeclaration[] };
 
 export function providerTarget(provider: Provider): string {
-  return stringifyNativeJSON([
-    provider.id,
-    provider.configuration,
-    provider.draft_credential_id
-  ]);
+  return stringifyNativeJSON([provider.id, provider.configuration, provider.draft_credential_id]);
 }
 
 export function leavesOutcomeUnknown(error: unknown): boolean {
   if (!isRefusedProblem(error)) return true;
-  return (
-    error instanceof ApiProblem &&
-    Boolean(error.problem.type?.endsWith('/idempotency_conflict'))
-  );
+  return error instanceof ApiProblem && Boolean(error.problem.type?.endsWith('/idempotency_conflict'));
 }
 
-function desiredOperations(
-  submittedOperation: string,
-  vendor: string | undefined
-): string[] {
+function desiredOperations(submittedOperation: string, vendor: string | undefined): string[] {
   if (submittedOperation !== 'configured') return [submittedOperation];
   return vendor === 'voyage' ? ['embeddings'] : ['generation'];
 }
@@ -68,9 +44,7 @@ function suggestedCapabilities(
   options: ProviderCapabilityOptions
 ): CapabilityDeclaration[] {
   const candidates = options.capabilities.filter(
-    (tuple) =>
-      desired.includes(tuple.operation) &&
-      (tuple.mode === 'unary' || tuple.mode === 'streaming')
+    (tuple) => desired.includes(tuple.operation) && (tuple.mode === 'unary' || tuple.mode === 'streaming')
   );
   // Prefer the native surface, but some operations (embeddings on
   // Gemini, for example) are only certifiable on another surface.
@@ -89,9 +63,7 @@ function modelCapabilities(
 ): CapabilityDeclaration[] {
   // Responses carry source and certification fields the request
   // schema refuses.
-  return submittedOperation === 'configured' &&
-    vendor !== 'voyage' &&
-    model.capabilities.length
+  return submittedOperation === 'configured' && vendor !== 'voyage' && model.capabilities.length
     ? model.capabilities
     : suggested;
 }
@@ -102,8 +74,7 @@ async function nativeSurface(configuration: Provider['configuration']) {
   if (kind === 'gemini' || kind === 'vertex_ai') return 'gemini';
   if (kind !== 'plugin') return 'openai';
   const profile = (await listProviderProfiles()).find(
-    (candidate) =>
-      candidate.id === profile_id && candidate.revision === profile_revision
+    (candidate) => candidate.id === profile_id && candidate.revision === profile_revision
   );
   return dialectSurface(profile?.dialect);
 }
@@ -124,26 +95,18 @@ export async function planBulkValidation(args: {
           {
             id,
             name: model.display_name,
-            capabilities: model.capabilities.map(
-              ({ operation, surface, mode }) => ({ operation, surface, mode })
-            )
+            capabilities: model.capabilities.map(({ operation, surface, mode }) => ({ operation, surface, mode }))
           }
         ]
       : [];
   });
-  const options = await getProviderCapabilityOptions(
-    configuration.kind,
-    signal
-  );
+  const options = await getProviderCapabilityOptions(configuration.kind, signal);
   const suggested = suggestedCapabilities(
     desiredOperations(operation, vendor),
     await nativeSurface(configuration),
     options
   );
-  return targets.map((model) => ({
-    model,
-    capabilities: modelCapabilities(model, operation, vendor, suggested)
-  }));
+  return targets.map((model) => ({ model, capabilities: modelCapabilities(model, operation, vendor, suggested) }));
 }
 
 export async function validateReviewedModel(args: {
@@ -157,17 +120,7 @@ export async function validateReviewedModel(args: {
   isCurrent: () => boolean;
   onCommitted: () => void;
 }): Promise<ReviewedValidation> {
-  const {
-    providerId,
-    model,
-    capabilities,
-    reviewedMatch,
-    state,
-    signal,
-    canContinue,
-    isCurrent,
-    onCommitted
-  } = args;
+  const { providerId, model, capabilities, reviewedMatch, state, signal, canContinue, isCurrent, onCommitted } = args;
   let current = await getProvider(providerId, signal);
   if (!canContinue()) return { status: 'stopped' };
   if (!reviewedMatch(current)) return { status: 'stopped' };
@@ -196,8 +149,6 @@ export async function validateReviewedModel(args: {
   const outcome = certification.result;
   return {
     status: 'checked',
-    certified:
-      Boolean(outcome.results.length) &&
-      outcome.results.every((item) => item.succeeded)
+    certified: Boolean(outcome.results.length) && outcome.results.every((item) => item.succeeded)
   };
 }

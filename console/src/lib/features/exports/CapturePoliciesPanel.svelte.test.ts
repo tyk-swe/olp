@@ -1,83 +1,49 @@
 import { expect, it, vi } from 'vitest';
-import { json, serve } from '#lib/session/test/transport.js';
+import { toasts } from '#lib/components/toasts.svelte.js';
+import { json, routes, serve } from '#lib/session/test/transport.js';
 import { eventually } from '#test/eventually.js';
-import {
-  clickButton,
-  findButton,
-  mountWithState,
-  setFieldValue
-} from '#test/mount.js';
+import { clickButton, findButton, findControl, mountWithState, setFieldValue } from '#test/mount.js';
 import CapturePoliciesPanel from './CapturePoliciesPanel.svelte';
-import type { CapturePolicy } from './api';
+import { capturePolicy } from './test/fixtures';
 
-const policy: CapturePolicy = {
-  id: '00000000-0000-4000-8000-000000000020',
-  project_id: null,
-  route_slug: null,
-  sink: '00000000-0000-4000-8000-000000000021',
-  sample_ratio: '0.5',
-  include: ['input'],
-  redact: [],
-  key_ids: [],
-  end_user_digests: [],
-  max_bytes: 1024,
-  enabled: true,
-  expires_at: '2030-01-01T00:00:00Z',
-  etag: '00000000-0000-4000-8000-000000000022'
-};
+const policy = capturePolicy();
+const captureSinks = { items: [{ export_sink_id: policy.sink, name: 'Capture', type: 'https' }] };
 
 it('keeps the stored expiry when an edit leaves the expiry picker untouched', async () => {
   const patched = vi.fn();
   const toggle = Promise.withResolvers<Response>();
   serve(
-    async (request) => {
-      const path = new URL(request.url).pathname;
-      if (request.method === 'PATCH') {
+    routes({
+      'GET /api/v1/observability/capture': { enabled: true, etag: 'configuration' },
+      'GET /api/v1/observability/capture-policies': { items: [policy] },
+      'GET /api/v1/observability/capture-sinks': captureSinks,
+      'PATCH /api/v1/observability/capture-policies/*': async (request, [id]) => {
         const body = await request.json();
-        patched(path, body);
-        if (body.enabled === false) return toggle.promise;
-        return json(policy);
+        patched(id, body);
+        return body.enabled === false ? toggle.promise : policy;
       }
-      if (path === '/api/v1/observability/capture')
-        return json({ enabled: true, etag: 'configuration' });
-      if (path === '/api/v1/observability/capture-policies')
-        return json({ items: [policy] });
-      if (path === '/api/v1/observability/capture-sinks')
-        return json({
-          items: [
-            { export_sink_id: policy.sink, name: 'Capture', type: 'https' }
-          ]
-        });
-      return json({ items: [] });
-    },
+    }),
     ['read', 'settings']
   );
   mountWithState(
     CapturePoliciesPanel,
-    {
-      canManageInstallation: true,
-      canManageProjects: true,
-      canMutate: () => true,
-      ownerOnly: true
-    },
+    { canManageInstallation: true, canManageProjects: true, canMutate: () => true, ownerOnly: true },
     { attach: true }
   );
   const button = (label: string) => findButton(document, label);
 
   await eventually(() => expect(button('Edit')).toBeDefined());
-  button('Edit')?.click();
-  await eventually(() =>
-    expect(button('Save capture policy')?.disabled).toBe(false)
-  );
-  button('Save capture policy')?.click();
+  clickButton(document, 'Edit');
+  await eventually(() => expect(button('Save capture policy')?.disabled).toBe(false));
+  clickButton(document, 'Save capture policy');
   await eventually(() => expect(patched).toHaveBeenCalledOnce());
-  const [path, body] = patched.mock.calls[0];
-  expect(path).toBe(`/api/v1/observability/capture-policies/${policy.id}`);
+  const [id, body] = patched.mock.calls[0];
+  expect(id).toBe(policy.id);
   expect(body).toMatchObject({ sink: policy.sink, sample_ratio: '0.5' });
   expect(body).not.toHaveProperty('expires_at');
 
   await eventually(() => expect(button('Disable')?.disabled).toBe(false));
-  button('Disable')?.click();
+  clickButton(document, 'Disable');
   await eventually(() => expect(patched).toHaveBeenCalledTimes(2));
   expect(button('Disable')?.disabled).toBe(true);
   expect(button('Delete')?.disabled).toBe(true);
@@ -85,58 +51,91 @@ it('keeps the stored expiry when an edit leaves the expiry picker untouched', as
   await eventually(() => expect(button('Delete')?.disabled).toBe(false));
 });
 
-it('starts a new capture policy with defaults after editing a scoped policy', async () => {
-  const project = {
-    id: '00000000-0000-4000-8000-000000000023',
-    name: 'Project'
-  };
-  const created = vi.fn();
+it('finishes a policy save that is still running when its editor closes', async () => {
+  const update = Promise.withResolvers<Response>();
   serve(
-    async (request) => {
-      const path = new URL(request.url).pathname;
-      if (path === '/api/v1/observability/capture')
-        return json({ enabled: true, etag: 'configuration' });
-      if (path === '/api/v1/observability/capture-policies') {
-        if (request.method === 'POST') {
-          created(await request.json());
-          return json(policy, 201);
-        }
-        return json({ items: [{ ...policy, project_id: project.id }] });
-      }
-      if (path === '/api/v1/observability/capture-sinks')
-        return json({
-          items: [
-            { export_sink_id: policy.sink, name: 'Capture', type: 'https' }
-          ]
-        });
-      if (path === '/api/v1/projects') return json({ items: [project] });
-      return json({ items: [] });
-    },
+    routes({
+      'GET /api/v1/observability/capture': { enabled: true, etag: 'configuration' },
+      'GET /api/v1/observability/capture-policies': { items: [policy] },
+      'GET /api/v1/observability/capture-sinks': captureSinks,
+      'PATCH /api/v1/observability/capture-policies/*': () => update.promise
+    }),
+    ['read', 'settings']
+  );
+  mountWithState(
+    CapturePoliciesPanel,
+    { canManageInstallation: true, canManageProjects: true, canMutate: () => true, ownerOnly: true },
+    { attach: true }
+  );
+
+  await eventually(() => clickButton(document, 'Edit'));
+  await eventually(() => expect(findButton(document, 'Save capture policy')?.disabled).toBe(false));
+  clickButton(document, 'Save capture policy');
+  await eventually(() => expect(findButton(document, 'Saving…')).toBeDefined());
+  document.querySelector('dialog')?.close();
+  await eventually(() => expect(document.querySelector('dialog')).toBeNull());
+  expect(findButton(document, 'Delete')?.disabled).toBe(true);
+  update.resolve(json(policy));
+
+  await eventually(() => expect(toasts.items.map(({ message }) => message)).toEqual(['Capture policy updated']));
+  expect(findButton(document, 'Delete')?.disabled).toBe(false);
+});
+
+it('drops a refused edit from the panel once the editor is cancelled', async () => {
+  serve(
+    routes({
+      'GET /api/v1/observability/capture': { enabled: true, etag: 'configuration' },
+      'GET /api/v1/observability/capture-policies': { items: [policy] },
+      'GET /api/v1/observability/capture-sinks': captureSinks
+    }),
     ['read', 'settings']
   );
   const { target } = mountWithState(
     CapturePoliciesPanel,
-    {
-      canManageInstallation: true,
-      canManageProjects: true,
-      canMutate: () => true,
-      ownerOnly: true
-    },
+    { canManageInstallation: true, canManageProjects: true, canMutate: () => true, ownerOnly: true },
+    { attach: true }
+  );
+
+  await eventually(() => clickButton(target, 'Edit'));
+  setFieldValue(findControl(target, 'Max bytes'), '');
+  clickButton(target, 'Save capture policy');
+  await eventually(() => expect(target.textContent).toContain('Max bytes must be a positive integer.'));
+  clickButton(target, 'Cancel');
+
+  await eventually(() => expect(document.querySelector('dialog')).toBeNull());
+  expect(target.textContent).not.toContain('Max bytes must be a positive integer.');
+});
+
+it('starts a new capture policy with defaults after editing a scoped policy', async () => {
+  const project = { id: '00000000-0000-4000-8000-000000000023', name: 'Project' };
+  const created = vi.fn();
+  serve(
+    routes({
+      'GET /api/v1/observability/capture': { enabled: true, etag: 'configuration' },
+      'GET /api/v1/observability/capture-policies': { items: [{ ...policy, project_id: project.id }] },
+      'POST /api/v1/observability/capture-policies': async (request) => {
+        created(await request.json());
+        return json(policy, 201);
+      },
+      'GET /api/v1/observability/capture-sinks': captureSinks,
+      'GET /api/v1/projects': { items: [project] }
+    }),
+    ['read', 'settings']
+  );
+  const { target } = mountWithState(
+    CapturePoliciesPanel,
+    { canManageInstallation: true, canManageProjects: true, canMutate: () => true, ownerOnly: true },
     { attach: true }
   );
   await eventually(() => clickButton(target, 'Edit'));
   clickButton(target, 'Cancel');
   clickButton(target, 'New policy');
-  const sink = target.querySelector<HTMLSelectElement>('#policy-sink')!;
+  const sink = findControl(target, 'Sink', HTMLSelectElement);
   setFieldValue(sink, policy.sink);
   clickButton(target, 'Create capture policy');
   await eventually(() =>
     expect(created).toHaveBeenCalledWith(
-      expect.objectContaining({
-        project_id: null,
-        include: ['input', 'output'],
-        max_bytes: 65536
-      })
+      expect.objectContaining({ project_id: null, include: ['input', 'output'], max_bytes: 65536 })
     )
   );
 });

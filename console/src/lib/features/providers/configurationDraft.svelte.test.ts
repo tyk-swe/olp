@@ -4,12 +4,7 @@ import { ConfigurationDraft } from './configurationDraft.svelte';
 
 function draft(lockedKind?: string) {
   return new ConfigurationDraft(
-    {
-      kind: 'openai_compatible',
-      auth_mode: 'api_key',
-      profile_id: 'compatible-chat',
-      profile_revision: '1'
-    },
+    { kind: 'openai_compatible', auth_mode: 'api_key', profile_id: 'compatible-chat', profile_revision: '1' },
     lockedKind
   );
 }
@@ -23,9 +18,7 @@ describe('provider configuration draft', () => {
     expect(configuration.fieldsAvailable).toBe(true);
     configuration.set(['endpoint'], 'https://example.test');
     expect(configuration.text(['endpoint'])).toBe('https://example.test');
-    expect(stringifyNativeJSON(configuration.configuration())).toContain(
-      '9007199254740993'
-    );
+    expect(stringifyNativeJSON(configuration.configuration())).toContain('9007199254740993');
     expect(configuration.source).toContain('https://example.test');
   });
 
@@ -57,23 +50,16 @@ describe('provider configuration draft', () => {
     configuration.source = '[]';
     expect(configuration.issue).toBe('Configuration must be a JSON object.');
     configuration.source = '{"kind":"openai_compatible"}';
-    expect(configuration.issue).toBe(
-      'Configuration requires a connector kind and authentication mode.'
-    );
-    configuration.source =
-      '{"kind":"openai_compatible","auth_mode":"none","options":[]}';
+    expect(configuration.issue).toBe('Configuration requires a connector kind and authentication mode.');
+    configuration.source = '{"kind":"openai_compatible","auth_mode":"none","options":[]}';
     expect(configuration.fieldsAvailable).toBe(false);
-    expect(configuration.issue).toBe(
-      'Connection options must be a JSON object.'
-    );
+    expect(configuration.issue).toBe('Connection options must be a JSON object.');
   });
 
   it('keeps the kind fixed while editing an existing provider', () => {
     const configuration = draft('openai_compatible');
     configuration.set(['kind'], 'other');
-    expect(configuration.issue).toBe(
-      'The connector kind is fixed for an existing provider.'
-    );
+    expect(configuration.issue).toBe('The connector kind is fixed for an existing provider.');
     configuration.set(['kind'], 'openai_compatible');
     expect(configuration.issue).toBeNull();
   });
@@ -82,17 +68,13 @@ describe('provider configuration draft', () => {
     const configuration = draft();
     configuration.set(['profile_id'], 'profile-a');
     configuration.set(['profile_revision'], undefined);
-    expect(configuration.issue).toBe(
-      'Select the profile identity and revision together.'
-    );
+    expect(configuration.issue).toBe('Select the profile identity and revision together.');
     configuration.set(['profile_revision'], 'version-1');
     expect(configuration.issue).toBeNull();
 
     const saved = draft('openai_compatible');
     saved.set(['profile_id'], undefined);
     saved.set(['profile_revision'], undefined);
-    expect(saved.issue).toBe(
-      'Configuration requires a provider profile and revision.'
-    );
+    expect(saved.issue).toBe('Configuration requires a provider profile and revision.');
   });
 });

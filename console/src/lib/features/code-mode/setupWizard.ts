@@ -63,11 +63,7 @@ export function validateWizardStep2(input: WizardSubmission): string | null {
     researchServices: []
   });
   if (!routeCheck.ok) {
-    return (
-      Object.values(routeCheck.fieldErrors).find(Boolean) ??
-      routeCheck.formError ??
-      'Check route settings.'
-    );
+    return Object.values(routeCheck.fieldErrors).find(Boolean) ?? routeCheck.formError ?? 'Check route settings.';
   }
   if (input.poolMode === 'new') {
     const poolCheck = validatePool({
@@ -80,11 +76,7 @@ export function validateWizardStep2(input: WizardSubmission): string | null {
       keyIds: input.keyIds
     });
     if (!poolCheck.ok) {
-      return (
-        Object.values(poolCheck.fieldErrors).find(Boolean) ??
-        poolCheck.formError ??
-        'Check pool settings.'
-      );
+      return Object.values(poolCheck.fieldErrors).find(Boolean) ?? poolCheck.formError ?? 'Check pool settings.';
     }
   }
   return null;
@@ -131,10 +123,7 @@ async function ensureWizardPool(
     project_id: input.projectId,
     name: input.poolName,
     kind,
-    owner_user_id:
-      kind === 'personal'
-        ? (progress.pool?.owner_user_id ?? (input.userId || null))
-        : null,
+    owner_user_id: kind === 'personal' ? (progress.pool?.owner_user_id ?? (input.userId || null)) : null,
     account_ids: [accountId],
     account_weights: { [accountId]: 1 },
     api_key_ids: input.keyIds
@@ -153,11 +142,8 @@ async function finishWizardPublish(
   publishRequestId: string,
   onProgress: (next: WizardProgress) => void
 ): Promise<CodeRoute> {
-  const published = await publishCodeRouteWithRecovery(
-    route,
-    publishRequestId,
-    (pending) =>
-      onProgress({ ...state, route, pendingPublishRequestId: pending })
+  const published = await publishCodeRouteWithRecovery(route, publishRequestId, (pending) =>
+    onProgress({ ...state, route, pendingPublishRequestId: pending })
   );
   onProgress({ ...state, route: published, pendingPublishRequestId: null });
   return published;
@@ -170,12 +156,7 @@ export async function runWizardProvision(
   onProgress: (next: WizardProgress) => void
 ): Promise<CodeRoute> {
   if (progress.route && progress.pendingPublishRequestId) {
-    return finishWizardPublish(
-      progress,
-      progress.route,
-      progress.pendingPublishRequestId,
-      onProgress
-    );
+    return finishWizardPublish(progress, progress.route, progress.pendingPublishRequestId, onProgress);
   }
   let state = progress;
   const acct = await ensureWizardAccount(input, requestId, state);
@@ -212,10 +193,5 @@ export async function runWizardProvision(
       : { kind: 'create', requestId: `${requestId}-route`, body: routeBody }
   );
   state = { ...state, route: savedRoute };
-  return finishWizardPublish(
-    state,
-    savedRoute,
-    `${requestId}-publish`,
-    onProgress
-  );
+  return finishWizardPublish(state, savedRoute, `${requestId}-publish`, onProgress);
 }

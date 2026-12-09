@@ -10,24 +10,9 @@ it('distinguishes missing, observed and degraded evidence for each overlap', () 
     target,
     props: {
       overlaps: [
-        {
-          lookup_id: 'healthy-empty',
-          expires_at: expires,
-          last_observed_use: null,
-          observation_status: 'ok'
-        },
-        {
-          lookup_id: 'healthy-observed',
-          expires_at: expires,
-          last_observed_use: observed,
-          observation_status: 'ok'
-        },
-        {
-          lookup_id: 'degraded-empty',
-          expires_at: expires,
-          last_observed_use: null,
-          observation_status: 'degraded'
-        },
+        { lookup_id: 'healthy-empty', expires_at: expires, last_observed_use: null, observation_status: 'ok' },
+        { lookup_id: 'healthy-observed', expires_at: expires, last_observed_use: observed, observation_status: 'ok' },
+        { lookup_id: 'degraded-empty', expires_at: expires, last_observed_use: null, observation_status: 'degraded' },
         {
           lookup_id: 'degraded-observed',
           expires_at: expires,
@@ -38,16 +23,11 @@ it('distinguishes missing, observed and degraded evidence for each overlap', () 
     }
   });
   onTestFinished(() => unmount(component));
-  const [empty, healthy, unavailable, stale] =
-    target.querySelectorAll('tbody tr');
+  const [empty, healthy, unavailable, stale] = target.querySelectorAll('tbody tr');
   expect(empty.textContent).toContain('No use observed');
   expect(healthy.querySelector('time')?.dateTime).toBe(observed);
-  expect(unavailable.textContent).toContain(
-    'Observation unavailable (recording failed)'
-  );
-  expect(unavailable.textContent).toContain(
-    'The old secret may still be in use.'
-  );
+  expect(unavailable.textContent).toContain('Observation unavailable (recording failed)');
+  expect(unavailable.textContent).toContain('The old secret may still be in use.');
   expect(unavailable.textContent).not.toContain('No use observed');
   expect(stale.textContent).toContain('May be stale (recording failed)');
   expect(stale.textContent).not.toContain('No use observed');

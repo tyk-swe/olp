@@ -1,20 +1,16 @@
 <script lang="ts">
+  import Button from '#lib/components/Button.svelte';
+  import FormActions from '#lib/components/FormActions.svelte';
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
-  import FormField from '#lib/components/FormField.svelte';
   import InputField from '#lib/components/InputField.svelte';
+  import SelectField from '#lib/components/SelectField.svelte';
   import type { FieldErrors } from '#lib/editing/validation.js';
   import { stateTitle } from '#lib/format.js';
   import PriceFields from './PriceFields.svelte';
   import { OPERATION_KINDS } from '#lib/management/enums.js';
   import { emptyPriceRow } from './rateCardDraft.js';
-  import type {
-    RateCardRevisionDraft,
-    RateCardRevisionField
-  } from './rateCardDraft';
-  import type {
-    ProviderKindCapability,
-    ProviderVendor
-  } from '#lib/domain/providers/api.js';
+  import type { RateCardRevisionDraft, RateCardRevisionField } from './rateCardDraft';
+  import type { ProviderKindCapability, ProviderVendor } from '#lib/domain/providers/api.js';
 
   let {
     draft = $bindable(),
@@ -37,95 +33,62 @@
     onRemovePrice: () => void;
     onSubmit: (event: SubmitEvent & { currentTarget: HTMLFormElement }) => void;
   } = $props();
+
+  const operationOptions = OPERATION_KINDS.map((value) => ({ value, label: stateTitle(value) }));
 </script>
 
-<form class="revision-form" novalidate onsubmit={onSubmit}>
+<form class="revision-form stack" novalidate onsubmit={onSubmit}>
   <div class="form-grid">
     <InputField
       label="Markup"
       error={fieldErrors.markup}
-      bind:value={draft.markup}
       inputmode="decimal"
       placeholder="1.25"
       required
       disabled={!canEdit}
+      bind:value={draft.markup}
     />
-    <FormField label="Effective at" error={fieldErrors.effectiveAt}>
-      {#snippet control(attributes)}
-        <input
-          {...attributes}
-          aria-describedby={[
-            attributes['aria-describedby'],
-            'card-effective-help'
-          ]
-            .filter(Boolean)
-            .join(' ')}
-          bind:value={draft.effectiveAt}
-          type="datetime-local"
-          disabled={!canEdit}
-        /><small id="card-effective-help">
-          Leave blank to apply immediately.
-        </small>
-      {/snippet}
-    </FormField>
+    <InputField
+      label="Effective at"
+      error={fieldErrors.effectiveAt}
+      hint="Leave blank to apply immediately."
+      type="datetime-local"
+      disabled={!canEdit}
+      bind:value={draft.effectiveAt}
+    />
   </div>
   {#each draft.rows as row, index (index)}
     <fieldset class="explicit-price">
       <legend>Explicit price {index + 1}</legend>
       <div class="form-grid">
-        <div class="form-field">
-          <label for={`card-kind-${index}`}>Provider kind</label><select
-            id={`card-kind-${index}`}
-            bind:value={row.providerKind}
-            disabled={!canEdit}
-          >
-            {#each kinds as option (option.kind)}<option value={option.kind}>
-                {option.label}
-              </option>{/each}
-          </select>
-        </div>
-        <div class="form-field">
-          <label for={`card-vendor-${index}`}>Vendor scope</label><select
-            id={`card-vendor-${index}`}
-            bind:value={row.vendorId}
-            disabled={!canEdit}
-          >
-            <option value="">
-              All vendors
-            </option>{#each vendors.filter((vendor) => vendor.connector === row.providerKind) as vendor (vendor.id)}<option
-                value={vendor.id}
-              >
-                {vendor.name}
-              </option>{/each}
-          </select>
-        </div>
+        <SelectField
+          label="Provider kind"
+          options={kinds.map((option) => ({ value: option.kind, label: option.label }))}
+          disabled={!canEdit}
+          bind:value={row.providerKind}
+        />
+        <SelectField
+          label="Vendor scope"
+          placeholder="All vendors"
+          options={vendors
+            .filter((vendor) => vendor.connector === row.providerKind)
+            .map((vendor) => ({ value: vendor.id, label: vendor.name }))}
+          disabled={!canEdit}
+          bind:value={row.vendorId}
+        />
         <InputField
           label="Model"
           error={fieldErrors[`model-${index}`]}
-          bind:value={row.model}
           required
           disabled={!canEdit}
+          bind:value={row.model}
         />
-        <div class="form-field">
-          <label for={`card-operation-${index}`}>Operation</label><select
-            id={`card-operation-${index}`}
-            bind:value={row.operation}
-            disabled={!canEdit}
-          >
-            {#each OPERATION_KINDS as option (option)}<option value={option}>
-                {stateTitle(option)}
-              </option>{/each}
-          </select>
-        </div>
-        <PriceFields
-          idPrefix={`card-${index}`}
-          {canEdit}
-          bind:values={draft.rows[index]}
-        />
+        <SelectField label="Operation" options={operationOptions} disabled={!canEdit} bind:value={row.operation} />
+        <PriceFields {canEdit} bind:values={draft.rows[index]} />
       </div>
-      <button
-        type="button"
-        class="button button-quiet button-sm"
+      <Button
+        variant="quiet"
+        small
         disabled={!canEdit}
         onclick={() => {
           draft.rows = draft.rows.filter((_, i) => i !== index);
@@ -133,52 +96,33 @@
         }}
       >
         Remove price
-      </button>
+      </Button>
     </fieldset>
   {/each}
-  <button
-    type="button"
-    class="button button-secondary button-sm add"
+  <Button
+    small
+    class="self-start"
     disabled={!canEdit}
     onclick={() => {
       draft.rows = [...draft.rows, emptyPriceRow(kinds[0]?.kind ?? '')];
     }}
   >
     Add explicit price
-  </button>
+  </Button>
   <FormErrorSummary message={error} />
-  <div class="form-actions">
-    <button
-      class="button button-primary"
-      type="submit"
-      disabled={!canEdit || busy}
-    >
-      {busy ? 'Publishing…' : 'Publish revision'}
-    </button>
-  </div>
+  <FormActions submit="Publish revision" busyLabel="Publishing…" {busy} disabled={!canEdit} />
 </form>
 
 <style>
   .revision-form {
-    display: grid;
-    gap: var(--space);
     padding-block: 0.5rem;
-  }
-  .explicit-price {
-    min-width: 0;
-    margin: 0;
-    padding: 0;
-    border: 0;
   }
   legend {
     margin-bottom: 0.75rem;
     padding: 0;
     font-weight: 600;
   }
-  .explicit-price > .button {
+  .explicit-price > :global(.button) {
     margin-top: 0.75rem;
-  }
-  .add {
-    justify-self: start;
   }
 </style>

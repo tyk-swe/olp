@@ -1,43 +1,25 @@
 <script lang="ts">
+  import Button from '#lib/components/Button.svelte';
+  import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import { useAction } from '#lib/editing/action.svelte.js';
   import { formProblem, validated } from '#lib/editing/validation.js';
   import { formatDate, formatInteger } from '#lib/format.js';
-  import {
-    checkRouteFixtures,
-    type RouteFixturePlan,
-    type RouteFixtureReport
-  } from './api.js';
+  import { checkRouteFixtures, type RouteFixturePlan, type RouteFixtureReport } from './api.js';
   import { inputBreakdownRows } from './routingExplanation.js';
 
-  let {
-    draftId,
-    draftEtag,
-    disabled
-  }: {
-    draftId: string;
-    draftEtag: string;
-    disabled: boolean;
-  } = $props();
+  let { draftId, draftEtag, disabled }: { draftId: string; draftEtag: string; disabled: boolean } = $props();
   const action = useAction<'file'>();
   let file = $state<File | null>(null);
   let report = $state<RouteFixtureReport | null>(null);
   const describe = (code: string) =>
-    code === 'classifier_not_simulated'
-      ? 'Classifier verdict omitted'
-      : code.replaceAll('_', ' ');
+    code === 'classifier_not_simulated' ? 'Classifier verdict omitted' : code.replaceAll('_', ' ');
 
-  const numberOrUnknown = (count: number | null) =>
-    count === null ? 'Unknown' : formatInteger(count);
+  const numberOrUnknown = (count: number | null) => (count === null ? 'Unknown' : formatInteger(count));
 
   function selectFile(selected: File | null) {
     report = null;
     const checked = validated(
-      {
-        file:
-          selected && selected.size > 256 * 1024
-            ? 'Use a JSON file of at most 256 KiB.'
-            : undefined
-      },
+      { file: selected && selected.size > 256 * 1024 ? 'Use a JSON file of at most 256 KiB.' : undefined },
       () => selected
     );
     file = action.check(checked) ? checked.value : null;
@@ -51,11 +33,7 @@
       () => checkRouteFixtures(draftId, selected),
       (result) => {
         if (result.draft_etag !== draftEtag) {
-          action.check(
-            formProblem(
-              'The saved draft changed. Reload it before comparing fixtures.'
-            )
-          );
+          action.check(formProblem('The saved draft changed. Reload it before comparing fixtures.'));
           return;
         }
         report = result;
@@ -64,16 +42,11 @@
   }
 </script>
 
-<section
-  id="route-fixtures"
-  class="card stack-card fixture-checks"
-  aria-labelledby="fixture-heading"
->
+<section id="route-fixtures" class="card stack-card fixture-checks" aria-labelledby="fixture-heading">
   <h2 id="fixture-heading">Check saved request fixtures</h2>
   <p class="section-help" id="fixture-file-help">
-    Compare the saved draft with the active published revision. Use a local JSON
-    file with up to 16 synthetic fixtures (256 KiB total). Do not include real
-    prompts, secrets or personal data. The check sends no upstream requests and
+    Compare the saved draft with the active published revision. Use a local JSON file with up to 16 synthetic fixtures
+    (256 KiB total). Do not include real prompts, secrets or personal data. The check sends no upstream requests and
     does not store the file or request bodies.
   </p>
   <div class="controls">
@@ -84,72 +57,42 @@
         type="file"
         accept=".json,application/json"
         aria-invalid={action.fieldErrors.file ? 'true' : undefined}
-        aria-describedby={action.fieldErrors.file
-          ? 'fixture-file-problem fixture-file-help'
-          : 'fixture-file-help'}
+        aria-describedby={action.fieldErrors.file ? 'fixture-file-problem fixture-file-help' : 'fixture-file-help'}
         disabled={action.busy}
         onchange={(event) => selectFile(event.currentTarget.files?.[0] ?? null)}
       />
     </div>
-    <button
-      class="button button-secondary"
-      type="button"
-      disabled={!file || disabled || action.busy}
-      onclick={compare}
-    >
+    <Button busy={action.busy} disabled={!file || disabled} onclick={compare}>
       {action.busy ? 'Comparing…' : 'Compare fixtures'}
-    </button>
+    </Button>
   </div>
-  {#if action.fieldErrors.file}<p
-      class="field-error"
-      id="fixture-file-problem"
-      role="alert"
-    >
+  {#if action.fieldErrors.file}<p class="field-error" id="fixture-file-problem" role="alert">
       {action.fieldErrors.file}
     </p>{/if}
   {#if disabled && !action.busy}<p class="section-help" role="status">
       Save draft and routing policy changes before comparing.
     </p>{/if}
-  {#if action.error}<p class="inline-problem" role="alert">
-      {action.error}
-    </p>{/if}
+  <FormErrorSummary message={action.error} />
   {#if report && !disabled}
     <div role="status">
       <strong>
         {report.passed ? 'No failed assertions' : 'Fixture assertions failed'}
       </strong>
       <p>
-        Compared with published revision {report.published_revision} at {formatDate(
-          report.planning_time
-        )}. Results can change when planning data changes. Live capacity, spend
-        and circuit state are not simulated. Configured spend caps without a
-        reading are treated as unknown.
+        Compared with published revision {report.published_revision} at {formatDate(report.planning_time)}. Results can
+        change when planning data changes. Live capacity, spend and circuit state are not simulated. Configured spend
+        caps without a reading are treated as unknown.
       </p>
     </div>
     {#each report.results as result (result.name)}
-      <details
-        class="fixture"
-        open={result.changes.length > 0 || !result.passed}
-      >
+      <details class="fixture" open={result.changes.length > 0 || !result.passed}>
         <summary>
           <strong>{result.name}</strong>
-          <span
-            class={[
-              'badge',
-              result.expect_eligible !== null &&
-                (result.passed ? 'success' : 'danger')
-            ]}
-          >
-            {result.expect_eligible === null
-              ? 'No assertion'
-              : result.passed
-                ? 'Passed'
-                : 'Failed'}
+          <span class={['badge', result.expect_eligible !== null && (result.passed ? 'success' : 'danger')]}>
+            {result.expect_eligible === null ? 'No assertion' : result.passed ? 'Passed' : 'Failed'}
           </span>
           <span>
-            {result.changes.length
-              ? `Changed: ${result.changes.join(', ')}`
-              : 'Unchanged'}
+            {result.changes.length ? `Changed: ${result.changes.join(', ')}` : 'Unchanged'}
           </span>
         </summary>
         {#if result.expect_eligible !== null}
@@ -173,8 +116,8 @@
     <h3>{label}</h3>
     <p>
       {#if plan.winner}
-        First attempt: {plan.winner.provider_name || plan.winner.provider_id} / {plan
-          .winner.model} ({plan.winner.route})
+        First attempt: {plan.winner.provider_name || plan.winner.provider_id} / {plan.winner.model} ({plan.winner
+          .route})
       {:else}
         No serving attempt{plan.reason ? ` (${describe(plan.reason)})` : ''}
       {/if}
@@ -203,31 +146,20 @@
         <details>
           <summary>
             {target.provider_name || target.provider_id} / {target.model} ({target.route}):
-            {target.shadow
-              ? 'Shadow'
-              : target.eligible
-                ? 'Eligible'
-                : 'Excluded'}{target.reason
+            {target.shadow ? 'Shadow' : target.eligible ? 'Eligible' : 'Excluded'}{target.reason
               ? ` (${describe(target.reason)})`
               : ''}
           </summary>
           {#if target.context_window}
             {@const window = target.context_window}
             <p>
-              Context limit {numberOrUnknown(target.context_length)}. Estimated
-              input {numberOrUnknown(
+              Context limit {numberOrUnknown(target.context_length)}. Estimated input {numberOrUnknown(
                 target.estimated_input_tokens
-              )}{target.estimate_provenance
-                ? ` (${describe(target.estimate_provenance)})`
-                : ''}. Output reservation {target.requested_output_tokens ===
+              )}{target.estimate_provenance ? ` (${describe(target.estimate_provenance)})` : ''}. Output reservation {target.requested_output_tokens ===
               null
                 ? 'none'
-                : formatInteger(target.requested_output_tokens)}. Headroom {numberOrUnknown(
-                window.remaining_tokens
-              )}.
-              {window.retained_context_unknown
-                ? 'Provider-held context is unmeasured.'
-                : ''}
+                : formatInteger(target.requested_output_tokens)}. Headroom {numberOrUnknown(window.remaining_tokens)}.
+              {window.retained_context_unknown ? 'Provider-held context is unmeasured.' : ''}
             </p>
             {#if window.input_breakdown}
               <ul aria-label="Estimated input tokens by category">

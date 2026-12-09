@@ -12,18 +12,12 @@ import { acceptCatalogSuggestions } from './catalog';
 import { probeProvider } from './providers';
 import { parseManualModelNames } from './modelNames';
 import { certificationPrerequisiteReady } from './providerReadiness';
-import {
-  activationReceipt,
-  followUpReceipt,
-  type ProviderWrite
-} from './providerWrite';
+import { activationReceipt, followUpReceipt, type ProviderWrite } from './providerWrite';
 
 export async function compareListing(write: ProviderWrite) {
   const current = write.writable();
   if (!current) return;
-  return write.run('listing-comparison', () =>
-    compareProviderListing(current.id)
-  );
+  return write.run('listing-comparison', () => compareProviderListing(current.id));
 }
 
 export async function discoverModels(write: ProviderWrite) {
@@ -44,11 +38,7 @@ export async function discoverModels(write: ProviderWrite) {
   });
 }
 
-export async function declareModels(
-  write: ProviderWrite,
-  input: string,
-  onInvalid: (message: string) => void
-) {
+export async function declareModels(write: ProviderWrite, input: string, onInvalid: (message: string) => void) {
   const current = write.writable();
   if (!current) return;
   const names = parseManualModelNames(input);
@@ -74,42 +64,21 @@ export async function declareModels(
 export async function reviewModel(
   write: ProviderWrite,
   provider: Provider,
-  review: {
-    readonly modelId: string;
-    readonly enabled: boolean;
-    readonly capabilities: CapabilityDeclaration[];
-  }
+  review: { readonly modelId: string; readonly enabled: boolean; readonly capabilities: CapabilityDeclaration[] }
 ) {
   if (!write.canWrite(provider)) return false;
   return write.run(`model-${review.modelId}`, async (isCurrent) => {
-    await setProviderModel(
-      provider,
-      review.modelId,
-      review.enabled,
-      review.capabilities
-    );
+    await setProviderModel(provider, review.modelId, review.enabled, review.capabilities);
     if (!isCurrent()) return false;
-    await write.observe(
-      activationReceipt(
-        provider.id,
-        'Capability review saved with declared provenance.'
-      ),
-      isCurrent
-    );
+    await write.observe(activationReceipt(provider.id, 'Capability review saved with declared provenance.'), isCurrent);
     return true;
   });
 }
 
-export async function certifyModel(
-  write: ProviderWrite,
-  provider: Provider,
-  modelId: string
-) {
+export async function certifyModel(write: ProviderWrite, provider: Provider, modelId: string) {
   if (!write.canWrite(provider)) return;
   return write.run(`certify-${modelId}`, async (isCurrent) => {
-    const probe = certificationPrerequisiteReady(provider)
-      ? undefined
-      : (await probeProvider(provider)).result;
+    const probe = certificationPrerequisiteReady(provider) ? undefined : (await probeProvider(provider)).result;
     if (!isCurrent()) return;
     if (probe && !probe.succeeded) throw new Error(probe.detail);
     const tested = probe
@@ -133,12 +102,7 @@ export async function certifyModel(
   });
 }
 
-export async function acceptCatalog(
-  write: ProviderWrite,
-  intent: MutationIntent,
-  digest: string,
-  models: string[]
-) {
+export async function acceptCatalog(write: ProviderWrite, intent: MutationIntent, digest: string, models: string[]) {
   const current = write.writable();
   if (!current || !models.length) return;
   return write.run('catalog-accept', async (isCurrent) => {

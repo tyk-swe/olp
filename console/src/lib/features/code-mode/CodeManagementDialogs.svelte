@@ -1,14 +1,11 @@
 <script lang="ts">
+  import Button from '#lib/components/Button.svelte';
   import Callout from '#lib/components/Callout.svelte';
   import Dialog from '#lib/components/Dialog.svelte';
   import Skeleton from '#lib/components/Skeleton.svelte';
   import { confirmDiscardChanges } from '#lib/editing/unsavedChanges.js';
   import { errorMessage } from '#lib/management/http.js';
-  import type {
-    CodeAccount,
-    CodePool,
-    CodeRoute
-  } from '#lib/features/code-mode/api.js';
+  import type { CodeAccount, CodePool, CodeRoute } from '#lib/features/code-mode/api.js';
   import AccountDetailDialog from './AccountDetailDialog.svelte';
   import ClientSetupDialog from './ClientSetupDialog.svelte';
   import type { CodeDirectory } from './inventory';
@@ -44,9 +41,7 @@
     editorDirty: boolean;
     projectId: string;
     allowed: boolean;
-    refsData:
-      | { accounts: CodeAccount[]; pools: CodePool[]; routes: CodeRoute[] }
-      | undefined;
+    refsData: { accounts: CodeAccount[]; pools: CodePool[]; routes: CodeRoute[] } | undefined;
     refsError: unknown;
     providers: PaidTargetOption[];
     directory: CodeDirectory;
@@ -83,13 +78,7 @@
       <Callout tone="danger">
         {errorMessage(refsError)}
         {#snippet actions()}
-          <button
-            class="button button-secondary button-sm"
-            type="button"
-            onclick={onRetryRefs}
-          >
-            Retry choices
-          </button>
+          <Button small onclick={onRetryRefs}>Retry choices</Button>
         {/snippet}
       </Callout>
     {/if}
@@ -116,28 +105,15 @@
 {/if}
 
 {#if connectRoute}
-  <ClientSetupDialog
-    route={connectRoute}
-    {gatewayURL}
-    {onGatewayURLChange}
-    onClose={onCloseConnect}
-  />
+  <ClientSetupDialog route={connectRoute} {gatewayURL} {onGatewayURLChange} onClose={onCloseConnect} />
 {/if}
 
 {#if revisionsRoute}
-  <Dialog
-    title={`Revisions · /code/${revisionsRoute.slug}`}
-    placement="side"
-    onClose={onCloseRevisions}
-  >
+  <Dialog title={`Revisions · /code/${revisionsRoute.slug}`} placement="side" onClose={onCloseRevisions}>
     <RouteRevisions id={revisionsRoute.id} {directory} />
   </Dialog>
 {/if}
 
 {#if inspectedAccount}
-  <AccountDetailDialog
-    account={inspectedAccount}
-    {directory}
-    onClose={onCloseInspect}
-  />
+  <AccountDetailDialog account={inspectedAccount} {directory} onClose={onCloseInspect} />
 {/if}

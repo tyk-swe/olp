@@ -1,37 +1,20 @@
 import { expect, it, vi } from 'vitest';
-import { json, serve } from '#lib/session/test/transport.js';
+import { routes, serve } from '#lib/session/test/transport.js';
 import { eventually } from '#test/eventually.js';
-import {
-  findButton,
-  findControl,
-  mountWithState,
-  reportedError,
-  setFieldValue,
-  submitForm
-} from '#test/mount.js';
+import { findButton, findControl, mountWithState, reportedError, setFieldValue, submitForm } from '#test/mount.js';
 import WorkloadIssuersPage from './WorkloadIssuersPage.svelte';
+import { invalidRequest } from '../test/fixtures';
 
 it('reports a refused issuer inside the editor', async () => {
   const created = vi.fn();
   serve(
-    async (request) => {
-      if (request.method === 'GET')
-        return json({ items: [], next_cursor: null });
-      created(await request.json());
-      return json(
-        {
-          title: 'Invalid request',
-          detail: 'Use secure identity endpoint URLs.',
-          status: 422,
-          errors: {
-            issuer: [
-              { code: 'invalid', message: 'Use secure identity endpoint URLs.' }
-            ]
-          }
-        },
-        422
-      );
-    },
+    routes({
+      'GET /api/v1/workload-issuers': { items: [], next_cursor: null },
+      'POST /api/v1/workload-issuers': async (request) => {
+        created(await request.json());
+        return invalidRequest({ issuer: 'Use secure identity endpoint URLs.' }, 'Use secure identity endpoint URLs.');
+      }
+    }),
     ['access']
   );
   const { target } = mountWithState(WorkloadIssuersPage, {}, { attach: true });
@@ -41,15 +24,9 @@ it('reports a refused issuer inside the editor', async () => {
     return button!;
   });
   open.click();
-  const lifetime = await eventually(() =>
-    findControl(document.body, 'Maximum token lifetime (seconds)')
-  );
-  const algorithm = document.body.querySelector<HTMLInputElement>(
-    'input[value="RS256"]'
-  )!;
-  const mappings = document.body.querySelector<HTMLTextAreaElement>(
-    'textarea[rows="17"]'
-  )!;
+  const lifetime = await eventually(() => findControl(document.body, 'Maximum token lifetime (seconds)'));
+  const algorithm = document.body.querySelector<HTMLInputElement>('input[value="RS256"]')!;
+  const mappings = document.body.querySelector<HTMLTextAreaElement>('textarea[rows="17"]')!;
   const validMappings = mappings.value;
   algorithm.click();
   setFieldValue(lifetime, '10');
@@ -58,21 +35,16 @@ it('reports a refused issuer inside the editor', async () => {
   submitForm(document.body);
   await eventually(() => expect(document.activeElement).toBe(algorithm));
   expect(reportedError(algorithm)).toBe('Choose a signature algorithm.');
-  expect(reportedError(lifetime)).toBe(
-    'Enter a lifetime from 60 to 86400 seconds.'
-  );
+  expect(reportedError(lifetime)).toBe('Enter a lifetime from 60 to 86400 seconds.');
   expect(reportedError(mappings)).toBe('Provide one to 32 claim mappings.');
   expect(created).not.toHaveBeenCalled();
 
   algorithm.click();
   setFieldValue(lifetime, '3600');
   setFieldValue(mappings, validMappings);
+  setFieldValue(findControl(document.body, 'Accepted audiences', HTMLTextAreaElement), 'urn:service,alerts\nother');
   setFieldValue(
-    document.body.querySelector<HTMLTextAreaElement>('#issuer-audiences')!,
-    'urn:service,alerts\nother'
-  );
-  setFieldValue(
-    document.body.querySelector<HTMLTextAreaElement>('#issuer-disabled-keys')!,
+    findControl(document.body, 'Disabled signing key IDs (one per line)', HTMLTextAreaElement),
     'old signing,key'
   );
   submitForm(document.body);
@@ -87,9 +59,6 @@ it('reports a refused issuer inside the editor', async () => {
   expect(document.body.querySelectorAll('[role="alert"]')).toHaveLength(1);
   expect(reportedError(lifetime)).toBeUndefined();
   expect(created).toHaveBeenCalledWith(
-    expect.objectContaining({
-      audiences: ['urn:service,alerts', 'other'],
-      disabled_key_ids: ['old signing,key']
-    })
+    expect.objectContaining({ audiences: ['urn:service,alerts', 'other'], disabled_key_ids: ['old signing,key'] })
   );
 });

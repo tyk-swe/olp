@@ -6,10 +6,7 @@
 <PageTitle title="Overview" />
 
 <svelte:head>
-  <meta
-    name="description"
-    content="Operate model providers, routes, keys, and usage from OpenLLMProxy."
-  />
+  <meta name="description" content="Operate model providers, routes, keys, and usage from OpenLLMProxy." />
 </svelte:head>
 
 <Overview />

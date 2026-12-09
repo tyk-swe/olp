@@ -38,27 +38,14 @@
     const result = await readResult(() => exportRequestsCsv(listState.applied));
     exporting = false;
     if (!result.ok) {
-      exportError = errorMessage(
-        result.error,
-        'The export could not be created.'
-      );
+      exportError = errorMessage(result.error, 'The export could not be created.');
       return;
     }
-    downloadBlob(
-      new Blob([result.value], { type: 'text/csv' }),
-      'olp-requests.csv'
-    );
+    downloadBlob(new Blob([result.value], { type: 'text/csv' }), 'olp-requests.csv');
   }
 </script>
 
 <RequestFilters bind:listState onApply={applyFilters} onReset={resetFilters} />
 
 {#if problem}<Callout tone="danger">{problem}</Callout>{/if}
-<RequestResultsList
-  {requests}
-  {listState}
-  {queryProblem}
-  {exporting}
-  {exportError}
-  onExport={exportCsv}
-/>
+<RequestResultsList {requests} {listState} {queryProblem} {exporting} {exportError} onExport={exportCsv} />

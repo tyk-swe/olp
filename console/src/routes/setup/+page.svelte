@@ -17,10 +17,7 @@
 <PageTitle title="Set up" />
 
 <svelte:head>
-  <meta
-    name="description"
-    content="Create the owner account for this OpenLLMProxy installation."
-  />
+  <meta name="description" content="Create the owner account for this OpenLLMProxy installation." />
 </svelte:head>
 
 <SetupPage onDone={finishSetup} />

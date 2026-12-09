@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Button from '#lib/components/Button.svelte';
   import Callout from '#lib/components/Callout.svelte';
   import Skeleton from '#lib/components/Skeleton.svelte';
   import type { OidcIdentityList } from '#lib/domain/profile/api.js';
@@ -18,37 +19,18 @@
     onUnlink: (id: string, issuer: string) => void | Promise<void>;
   };
 
-  let {
-    identities,
-    pending,
-    failed,
-    pendingAction,
-    busy,
-    error,
-    onRetry,
-    onCompletePending,
-    onLink,
-    onUnlink
-  }: Props = $props();
+  let { identities, pending, failed, pendingAction, busy, error, onRetry, onCompletePending, onLink, onUnlink }: Props =
+    $props();
 </script>
 
-<section
-  class="card stack-card oidc-panel"
-  aria-labelledby="linked-identities-title"
->
+<section class="card stack-card oidc-panel" aria-labelledby="linked-identities-title">
   <h2 id="linked-identities-title">Linked OIDC identities</h2>
   {#if pending}
     <Skeleton label="Loading linked identities…" rows={2} />
   {:else if failed}
     <Callout tone="danger">
       Linked identities are unavailable.
-      {#snippet actions()}<button
-          class="button button-secondary button-sm"
-          type="button"
-          onclick={onRetry}
-        >
-          Try again
-        </button>{/snippet}
+      {#snippet actions()}<Button small onclick={onRetry}>Try again</Button>{/snippet}
     </Callout>
   {:else}
     {#if identities?.items.length}
@@ -64,9 +46,8 @@
                   : `Linked ${formatDate(identity.created_at)}`}
               </small>
             </div>
-            <button
-              class="button button-secondary button-sm"
-              type="button"
+            <Button
+              small
               onclick={() => onUnlink(identity.id, identity.issuer)}
               disabled={!identity.can_unlink || Boolean(busy)}
               title={identity.can_unlink
@@ -74,7 +55,7 @@
                 : 'Add another authentication method before unlinking'}
             >
               {busy === identity.id ? 'Unlinking…' : 'Unlink'}
-            </button>
+            </Button>
           </li>
         {/each}
       </ul>
@@ -83,48 +64,24 @@
     {/if}
     {#if pendingAction?.purpose === 'oidc_link'}
       <p class="section-help">
-        Your fresh identity verification is ready. Confirm to continue to your
-        identity provider.
+        Your fresh identity verification is ready. Confirm to continue to your identity provider.
       </p>
-      <button
-        class="button button-primary"
-        type="button"
-        onclick={onCompletePending}
-        disabled={Boolean(busy)}
-      >
+      <Button variant="primary" onclick={onCompletePending} disabled={Boolean(busy)}>
         {busy === 'link' ? 'Redirecting…' : 'Confirm OIDC identity link'}
-      </button>
+      </Button>
     {/if}
     {#if pendingAction?.purpose === 'oidc_unlink'}
-      <p class="section-help">
-        Your fresh identity verification is ready. Confirm the selected OIDC
-        identity unlink.
-      </p>
-      <button
-        class="button button-danger"
-        type="button"
-        onclick={onCompletePending}
-        disabled={Boolean(busy)}
-      >
-        {busy === pendingAction.resourceId
-          ? 'Unlinking…'
-          : 'Confirm OIDC identity unlink'}
-      </button>
+      <p class="section-help">Your fresh identity verification is ready. Confirm the selected OIDC identity unlink.</p>
+      <Button variant="danger" onclick={onCompletePending} disabled={Boolean(busy)}>
+        {busy === pendingAction.resourceId ? 'Unlinking…' : 'Confirm OIDC identity unlink'}
+      </Button>
     {/if}
-    {#if identities?.linking_available}<button
-        class="button button-secondary"
-        type="button"
-        onclick={onLink}
-        disabled={Boolean(busy)}
-      >
+    {#if identities?.linking_available}<Button onclick={onLink} disabled={Boolean(busy)}>
         {busy === 'link' ? 'Redirecting…' : 'Link an OIDC identity'}
-      </button>{/if}
+      </Button>{/if}
   {/if}
   {#if error}<p class="field-error" role="alert">{error}</p>{/if}
-  <p class="section-help">
-    The final sign-in method cannot be removed, so OIDC-only accounts stay
-    recoverable.
-  </p>
+  <p class="section-help">The final sign-in method cannot be removed, so OIDC-only accounts stay recoverable.</p>
 </section>
 
 <style>

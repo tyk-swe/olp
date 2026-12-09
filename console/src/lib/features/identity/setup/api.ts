@@ -1,6 +1,7 @@
 import type { components } from '#lib/management/schema.js';
 import { apiClient } from '#lib/session/client.js';
-import { ApiProblem, unwrap } from '#lib/management/http.js';
+import { invalidResponseProblem, unwrap } from '#lib/management/http.js';
+import { sessionResult } from '#lib/session/api.js';
 
 type Schemas = components['schemas'];
 
@@ -13,27 +14,13 @@ type SetupUser = Schemas['UserResponse'] & {
   operations: readonly Schemas['ManagementOperation'][];
 };
 
-export type CreateOwnerResponse = Omit<Schemas['SessionResponse'], 'user'> & {
-  user: SetupUser;
-};
+export type CreateOwnerResponse = Omit<Schemas['SessionResponse'], 'user'> & { user: SetupUser };
 
-export async function getSetupStatus(
-  signal?: AbortSignal
-): Promise<SetupStatus> {
-  const { data, error, response } = await apiClient.GET(
-    '/api/v1/setup/status',
-    { signal }
-  );
+export async function getSetupStatus(signal?: AbortSignal): Promise<SetupStatus> {
+  const { data, error, response } = await apiClient.GET('/api/v1/setup/status', { signal });
   const value = unwrap({ data, error, response });
-  if (
-    typeof value?.setup_required !== 'boolean' ||
-    typeof value.bootstrap_token_configured !== 'boolean'
-  ) {
-    throw new ApiProblem({
-      type: 'urn:olp:problem:invalid-api-response',
-      title: 'The setup status response is invalid',
-      status: 502
-    });
+  if (typeof value?.setup_required !== 'boolean' || typeof value.bootstrap_token_configured !== 'boolean') {
+    throw invalidResponseProblem('The setup status response is invalid');
   }
   return value;
 }
@@ -51,26 +38,8 @@ export async function createOwner(
     body: input,
     signal
   });
-  const value = unwrap({ data, error, response });
-
-  if (
-    typeof value?.csrf_token !== 'string' ||
-    typeof value.user?.id !== 'string' ||
-    typeof value.user?.email !== 'string' ||
-    typeof value.user?.display_name !== 'string' ||
-    value.user?.role !== 'owner' ||
-    value.user?.access_scope !== 'global' ||
-    !Array.isArray(value.operations)
-  ) {
-    throw new ApiProblem({
-      type: 'urn:olp:problem:invalid-api-response',
-      title: 'The setup response is invalid',
-      status: 502
-    });
-  }
-
-  return {
-    ...value,
-    user: { ...(value.user as SetupUser), operations: value.operations }
-  };
+  const session = sessionResult({ data, error, response });
+  const { role, access_scope } = session.user;
+  if (role !== 'owner' || access_scope !== 'global') throw invalidResponseProblem('The setup response is invalid');
+  return { ...session, user: { ...session.user, role, access_scope } };
 }

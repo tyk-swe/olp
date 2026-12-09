@@ -1,6 +1,7 @@
 <script lang="ts">
   import { untrack } from 'svelte';
   import { createQuery } from '@tanstack/svelte-query';
+  import CheckField from '#lib/components/CheckField.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
   import InputField from '#lib/components/InputField.svelte';
   import { apiKeyQueries } from '#lib/domain/api-keys/queries.js';
@@ -33,33 +34,18 @@
   let monthly = $state(initial?.monthly_tokens?.toString() ?? '');
   let enabled = $state(initial?.enabled ?? true);
 
-  const keys = createQuery(() => ({
-    ...apiKeyQueries.all(),
-    enabled: access.allows('GET /api/v1/api-keys')
-  }));
+  const keys = createQuery(() => ({ ...apiKeyQueries.all(), enabled: access.allows('GET /api/v1/api-keys') }));
   const projectKeysList = $derived(
-    (keys.data ?? []).filter(
-      (key) =>
-        key.project_id === projectId && (!key.revoked_at || key.id === keyId)
-    )
+    (keys.data ?? []).filter((key) => key.project_id === projectId && (!key.revoked_at || key.id === keyId))
   );
 
   function validate() {
-    return validateBudget({
-      projectId,
-      routeId,
-      keyId,
-      daily,
-      monthly,
-      enabled
-    });
+    return validateBudget({ projectId, routeId, keyId, daily, monthly, enabled });
   }
 
   function persist(input: CodeBudgetWrite, requestId: string) {
     return saveCodeBudget(
-      current
-        ? { kind: 'update', body: input, current }
-        : { kind: 'create', body: input, requestId }
+      current ? { kind: 'update', body: input, current } : { kind: 'create', body: input, requestId }
     );
   }
 </script>
@@ -78,35 +64,28 @@
 >
   {#snippet children({ fieldErrors })}
     <p class="section-help">
-      Optional hard UTC token caps. All matching enabled budgets apply together,
-      and scope cannot change after creation.
+      Optional hard UTC token caps. All matching enabled budgets apply together, and scope cannot change after creation.
     </p>
     <SelectField
       label="Route scope"
-      error={undefined}
       full
       bind:value={routeId}
       disabled={!!current}
+      placeholder="All project routes"
+      options={routes.map((route) => ({ value: route.id, label: `/code/${route.slug}` }))}
     >
-      <option value="">All project routes</option>
-      {#each routes as route (route.id)}
-        <option value={route.id}>/code/{route.slug}</option>
-      {/each}
       {#if routeId && !routes.some((r) => r.id === routeId)}
         <option value={routeId}>{routeId} · current selection</option>
       {/if}
     </SelectField>
     <SelectField
       label="API key scope"
-      error={undefined}
       full
       bind:value={keyId}
       disabled={!!current}
+      placeholder="All project keys"
+      options={projectKeysList.map((key) => ({ value: key.id, label: key.name }))}
     >
-      <option value="">All project keys</option>
-      {#each projectKeysList as key (key.id)}
-        <option value={key.id}>{key.name}</option>
-      {/each}
       {#if keyId && !projectKeysList.some((key) => key.id === keyId)}
         <option value={keyId}>{keyId} · current selection</option>
       {/if}
@@ -127,8 +106,6 @@
       bind:value={monthly}
       placeholder="No monthly cap"
     />
-    <label class="check-field">
-      <input type="checkbox" bind:checked={enabled} />Enabled
-    </label>
+    <CheckField label="Enabled" bind:checked={enabled} />
   {/snippet}
 </ResourceEditorForm>

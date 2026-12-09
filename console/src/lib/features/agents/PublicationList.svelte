@@ -1,11 +1,7 @@
 <script lang="ts">
-  import EmptyState from '#lib/components/EmptyState.svelte';
-  import QueryView from '#lib/components/QueryView.svelte';
-  import ScrollTable from '#lib/components/ScrollTable.svelte';
-  import type {
-    PublicationKind,
-    PublicationSummary
-  } from '#lib/domain/publications/api.js';
+  import Button from '#lib/components/Button.svelte';
+  import QueryTable from '#lib/components/QueryTable.svelte';
+  import type { PublicationKind, PublicationSummary } from '#lib/domain/publications/api.js';
 
   let {
     kind,
@@ -37,63 +33,26 @@
 
 <section class="section" aria-label="Publications">
   <div class="page-actions">
-    <button
-      class="button button-primary"
-      type="button"
-      disabled={busy || !canCreate}
-      onclick={onCreate}
-    >
-      New {kind.slice(0, -1)}
-    </button>
+    <Button variant="primary" disabled={busy || !canCreate} onclick={onCreate}>New {kind.slice(0, -1)}</Button>
   </div>
-  <QueryView
+  <QueryTable
     query={list}
+    rows={list.data}
+    key={(item) => item.id}
+    label="Publications"
     loading="Loading publications…"
-    updating={list.isFetching}
     keepOnRefreshError
-    emptyWhen={!list.data?.length}
+    emptyTitle={emptyCopy.title}
+    emptyText={emptyCopy.body}
+    columns={['Name', 'Project', 'Published revision', 'Inspect']}
   >
-    {#snippet empty()}
-      <EmptyState title={emptyCopy.title}>{emptyCopy.body}</EmptyState>
+    {#snippet row(item)}
+      <td>{item.name}</td>
+      <td>{projects.find((project) => project.id === item.project_id)?.name ?? item.project_id}</td>
+      <td>
+        {#if item.revision_id}<code>{item.revision_id}</code>{:else}Draft only{/if}
+      </td>
+      <td><Button small disabled={busy} onclick={() => onOpen(item.id)}>Open</Button></td>
     {/snippet}
-    <ScrollTable label="Publications" busy={list.isFetching}>
-      <table class="data-table">
-        <thead>
-          <tr>
-            <th scope="col">Name</th><th scope="col">Project</th><th
-              scope="col"
-            >
-              Published revision
-            </th><th scope="col">Inspect</th>
-          </tr>
-        </thead>
-        <tbody>
-          {#each list.data ?? [] as item (item.id)}
-            <tr>
-              <td>{item.name}</td>
-              <td>
-                {projects.find((project) => project.id === item.project_id)
-                  ?.name ?? item.project_id}
-              </td>
-              <td>
-                {#if item.revision_id}<code>
-                    {item.revision_id}
-                  </code>{:else}Draft only{/if}
-              </td>
-              <td>
-                <button
-                  class="button button-secondary button-sm"
-                  type="button"
-                  disabled={busy}
-                  onclick={() => onOpen(item.id)}
-                >
-                  Open
-                </button>
-              </td>
-            </tr>
-          {/each}
-        </tbody>
-      </table>
-    </ScrollTable>
-  </QueryView>
+  </QueryTable>
 </section>

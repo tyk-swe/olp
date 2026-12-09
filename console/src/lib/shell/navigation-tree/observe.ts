@@ -1,90 +1,37 @@
-import { resolve } from '$app/paths';
 import type { NavigationSection } from './types.js';
+import { item, tab } from './helpers.js';
 
 export const OBSERVE_SECTION: NavigationSection = {
   label: 'Observe',
   items: [
-    {
-      label: 'Requests',
-      href: resolve('requests'),
-      icon: 'request',
-      route: 'GET /api/v1/requests',
-      description: 'Every request the gateway handled'
-    },
-    {
-      label: 'Media jobs',
-      href: resolve('media-jobs'),
-      icon: 'media',
-      route: 'GET /api/v1/media-jobs',
-      description: 'Long-running image, video and batch jobs'
-    },
-    {
-      label: 'Provider resources',
-      href: resolve('provider-resources'),
-      icon: 'box',
-      route: 'GET /api/v1/provider-resources',
-      description: 'Files, vector stores and other objects created at providers'
-    },
-    {
-      label: 'Notifications',
-      href: resolve('notifications'),
-      icon: 'bell',
-      description: 'Alerts sent when budgets or keys need attention',
+    item('Requests', 'requests', 'request', 'Every request the gateway handled', { route: 'GET /api/v1/requests' }),
+    item('Media jobs', 'media-jobs', 'media', 'Long-running image, video and batch jobs', {
+      route: 'GET /api/v1/media-jobs'
+    }),
+    item(
+      'Provider resources',
+      'provider-resources',
+      'box',
+      'Files, vector stores and other objects created at providers',
+      { route: 'GET /api/v1/provider-resources' }
+    ),
+    item('Notifications', 'notifications', 'bell', 'Alerts sent when budgets or keys need attention', {
       tabs: [
-        {
-          label: 'Destinations',
-          href: resolve('notifications/destinations'),
-          route: 'GET /api/v1/notifications/destinations'
-        },
-        {
-          label: 'Rules',
-          href: resolve('notifications/rules'),
-          route: 'GET /api/v1/notifications/rules'
-        },
-        {
-          label: 'Delivery log',
-          href: resolve('notifications/deliveries'),
-          route: 'GET /api/v1/notifications/deliveries'
-        }
+        tab('Destinations', 'notifications/destinations', 'GET /api/v1/notifications/destinations'),
+        tab('Rules', 'notifications/rules', 'GET /api/v1/notifications/rules'),
+        tab('Delivery log', 'notifications/deliveries', 'GET /api/v1/notifications/deliveries')
       ]
-    },
-    {
-      label: 'Exports',
-      href: resolve('exports'),
-      icon: 'export',
-      description:
-        'Send logs, traces and signed usage records to other systems',
+    }),
+    item('Exports', 'exports', 'export', 'Send logs, traces and signed usage records to other systems', {
       tabs: [
-        {
-          label: 'Telemetry',
-          href: resolve('exports/telemetry'),
-          route: 'GET /api/v1/observability/sinks'
-        },
-        {
-          label: 'Prompt capture',
-          href: resolve('exports/capture'),
-          route: 'GET /api/v1/observability/capture-policies'
-        },
-        {
-          label: 'Signed usage records',
-          href: resolve('exports/signed'),
-          route: 'GET /api/v1/sinks'
-        }
+        tab('Telemetry', 'exports/telemetry', 'GET /api/v1/observability/sinks'),
+        tab('Prompt capture', 'exports/capture', 'GET /api/v1/observability/capture-policies'),
+        tab('Signed usage records', 'exports/signed', 'GET /api/v1/sinks')
       ]
-    },
-    {
-      label: 'Health',
-      href: resolve('health'),
-      icon: 'health',
-      route: 'GET /api/v1/health/ready',
-      description: 'Whether the gateway and its providers are working'
-    },
-    {
-      label: 'Audit log',
-      href: resolve('audit'),
-      icon: 'audit',
-      route: 'GET /api/v1/audit',
-      description: 'Who changed what, and when'
-    }
+    }),
+    item('Health', 'health', 'health', 'Whether the gateway and its providers are working', {
+      route: 'GET /api/v1/health/ready'
+    }),
+    item('Audit log', 'audit', 'audit', 'Who changed what, and when', { route: 'GET /api/v1/audit' })
   ]
 };

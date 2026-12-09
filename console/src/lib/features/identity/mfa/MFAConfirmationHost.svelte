@@ -4,10 +4,7 @@
   import MFAFlow from './MFAFlow.svelte';
   import { mfaPrompt } from '#lib/session/mfaPrompt.svelte.js';
   function cancel() {
-    mfaPrompt.current?.finish(
-      undefined,
-      new Error('Verification was cancelled.')
-    );
+    mfaPrompt.current?.finish(undefined, new Error('Verification was cancelled.'));
   }
   onDestroy(cancel);
 </script>
@@ -18,13 +15,9 @@
     <SecretDialog
       title="Multi-factor authentication"
       description="Complete verification to continue. Authentication challenges and recovery codes stay in this window."
-      onClose={() =>
-        prompt.finish(undefined, new Error('Verification was cancelled.'))}
+      onClose={() => prompt.finish(undefined, new Error('Verification was cancelled.'))}
     >
-      <MFAFlow
-        request={prompt}
-        onComplete={(result) => prompt.finish(result)}
-      />
+      <MFAFlow request={prompt} onComplete={(result) => prompt.finish(result)} />
     </SecretDialog>
   {/key}
 {/if}

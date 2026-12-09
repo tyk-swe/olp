@@ -19,21 +19,13 @@ const person = {
 
 function render(operations: Parameters<typeof serve>[1]) {
   serve(
-    (request) =>
-      new URL(request.url).pathname === '/api/v1/users'
-        ? json({ items: [person] })
-        : json({ items: [] }),
+    (request) => (new URL(request.url).pathname === '/api/v1/users' ? json({ items: [person] }) : json({ items: [] })),
     operations
   );
   const picked = vi.fn<(value: string) => void>();
   const { target } = mountWithState(
     EntityPicker,
-    {
-      id: 'probe',
-      source: personOptions,
-      emptyLabel: 'Anyone',
-      onchange: picked
-    },
+    { id: 'probe', source: personOptions, emptyLabel: 'Anyone', onchange: picked },
     { attach: true }
   );
   return { target, picked };
@@ -56,8 +48,6 @@ it('lists people by name and hands back the chosen ID', async () => {
 it('falls back to typing an ID when the role cannot list people', async () => {
   const { target } = render([]);
 
-  await eventually(() =>
-    expect(target.querySelector('input#probe')).not.toBeNull()
-  );
+  await eventually(() => expect(target.querySelector('input#probe')).not.toBeNull());
   expect(target.querySelector('select#probe')).toBeNull();
 });

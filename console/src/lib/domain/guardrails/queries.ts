@@ -4,8 +4,5 @@ import { guardrailKeys } from './guardrailKeys.js';
 
 export const guardrailQueries = {
   definitions: () =>
-    queryOptions({
-      queryKey: guardrailKeys.definitions(),
-      queryFn: ({ signal }) => listDefinitions(signal)
-    })
+    queryOptions({ queryKey: guardrailKeys.definitions(), queryFn: ({ signal }) => listDefinitions(signal) })
 };

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { resolve } from '$app/paths';
   import { createQuery, useQueryClient } from '@tanstack/svelte-query';
+  import Button from '#lib/components/Button.svelte';
   import Callout from '#lib/components/Callout.svelte';
   import FormField from '#lib/components/FormField.svelte';
   import InputField from '#lib/components/InputField.svelte';
@@ -9,17 +10,10 @@
   import { providerQueries } from '#lib/domain/providers/queries.js';
   import { useMutation } from '#lib/editing/action.svelte.js';
   import { createProvider } from '#lib/features/providers/providers.js';
-  import {
-    listProviderProfiles,
-    type ProviderProfile
-  } from '#lib/features/providers/providerProfiles.js';
+  import { listProviderProfiles, type ProviderProfile } from '#lib/features/providers/providerProfiles.js';
   import { pluginOptionFields } from '#lib/features/providers/profiles.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
-  import {
-    codeSubscriptionProfiles,
-    subscriptionPluginProviders,
-    subscriptionProfileMeta
-  } from './inventory';
+  import { codeSubscriptionProfiles, subscriptionPluginProviders, subscriptionProfileMeta } from './inventory';
   import { mutationError } from './presentation';
 
   let {
@@ -33,11 +27,7 @@
     providerId: string;
     disabled?: boolean;
     error?: string;
-    onSelected?: (info: {
-      providerId: string;
-      profileId?: string;
-      suggestedName?: string;
-    }) => void;
+    onSelected?: (info: { providerId: string; profileId?: string; suggestedName?: string }) => void;
   } = $props();
 
   const access = useRole();
@@ -52,12 +42,8 @@
     enabled: canCreateProvider
   }));
 
-  const projectPluginProviders = $derived(
-    subscriptionPluginProviders(providers.data ?? [], projectId)
-  );
-  const subscriptionProfiles = $derived(
-    codeSubscriptionProfiles(profiles.data ?? [])
-  );
+  const projectPluginProviders = $derived(subscriptionPluginProviders(providers.data ?? [], projectId));
+  const subscriptionProfiles = $derived(codeSubscriptionProfiles(profiles.data ?? []));
 
   let creating = $state(false);
   let selectedProfileKey = $state('');
@@ -78,17 +64,13 @@
   });
 
   const chosenProfile = $derived<ProviderProfile | undefined>(
-    subscriptionProfiles.find(
-      (profile) => `${profile.id}@${profile.revision}` === selectedProfileKey
-    )
+    subscriptionProfiles.find((profile) => `${profile.id}@${profile.revision}` === selectedProfileKey)
   );
   const optionFields = $derived(pluginOptionFields(chosenProfile));
 
   function chooseProfile(key: string) {
     selectedProfileKey = key;
-    const profile = subscriptionProfiles.find(
-      (item) => `${item.id}@${item.revision}` === key
-    );
+    const profile = subscriptionProfiles.find((item) => `${item.id}@${item.revision}` === key);
     const meta = subscriptionProfileMeta(profile?.id);
     if (meta) newProviderName = meta.label;
     pluginOptions = {};
@@ -96,9 +78,7 @@
 
   async function createConnection() {
     if (!chosenProfile || createAction.busy) return;
-    const missingRequired = optionFields.find(
-      (field) => field.required && !pluginOptions[field.name]?.trim()
-    );
+    const missingRequired = optionFields.find((field) => field.required && !pluginOptions[field.name]?.trim());
     if (missingRequired) {
       createAction.check({
         ok: false,
@@ -107,10 +87,7 @@
       });
       return;
     }
-    const name =
-      newProviderName.trim() ||
-      subscriptionProfileMeta(chosenProfile.id)?.label ||
-      chosenProfile.label;
+    const name = newProviderName.trim() || subscriptionProfileMeta(chosenProfile.id)?.label || chosenProfile.label;
     const cleanedOptions = Object.fromEntries(
       Object.entries(pluginOptions)
         .map(([key, value]) => [key, value.trim()])
@@ -145,11 +122,7 @@
         await client.invalidateQueries({ queryKey: providerKeys.all() });
         providerId = createdId;
         creating = false;
-        onSelected?.({
-          providerId: createdId,
-          profileId: chosenProfile.id,
-          suggestedName: name
-        });
+        onSelected?.({ providerId: createdId, profileId: chosenProfile.id, suggestedName: name });
       },
       { failure: (cause) => mutationError(cause) }
     );
@@ -173,13 +146,8 @@
             onchange={(event) => {
               const id = event.currentTarget.value;
               providerId = id;
-              const match = projectPluginProviders.find(
-                (item) => item.id === id
-              );
-              onSelected?.({
-                providerId: id,
-                suggestedName: match?.name
-              });
+              const match = projectPluginProviders.find((item) => item.id === id);
+              onSelected?.({ providerId: id, suggestedName: match?.name });
             }}
           >
             <option value="">Choose a subscription connection</option>
@@ -193,13 +161,7 @@
             {/if}
           </select>
           {#if canCreateProvider && !disabled}
-            <button
-              type="button"
-              class="button button-secondary button-sm"
-              onclick={() => (creating = true)}
-            >
-              New connection
-            </button>
+            <Button small onclick={() => (creating = true)}>New connection</Button>
           {/if}
         </div>
       {/snippet}
@@ -209,12 +171,7 @@
       <div class="create-head">
         <strong>Connect a subscription</strong>
         {#if projectPluginProviders.length > 0}
-          <button
-            type="button"
-            class="text-button"
-            disabled={createAction.busy}
-            onclick={() => (creating = false)}
-          >
+          <button type="button" class="text-button" disabled={createAction.busy} onclick={() => (creating = false)}>
             Use existing connection
           </button>
         {/if}
@@ -222,28 +179,16 @@
       {#if profiles.isPending}
         <Skeleton label="Loading installed subscription plugins…" rows={2} />
       {:else if profiles.isError}
-        <Callout tone="danger">
-          Could not load installed subscription plugins.
-        </Callout>
+        <Callout tone="danger">Could not load installed subscription plugins.</Callout>
       {:else if !subscriptionProfiles.length}
         <Callout tone="warning" title="No subscription plugins installed">
-          Install and approve a code-mode plugin such as Codex, Claude, OpenCode
-          Go, or GLM Coding Plan first.
+          Install and approve a code-mode plugin such as Codex, Claude, OpenCode Go, or GLM Coding Plan first.
           {#snippet actions()}
-            <a
-              class="button button-secondary button-sm"
-              href={resolve('plugins')}
-            >
-              Open Plugins
-            </a>
+            <a class="button button-secondary button-sm" href={resolve('plugins')}> Open Plugins </a>
           {/snippet}
         </Callout>
       {:else}
-        <div
-          class="profile-grid"
-          role="radiogroup"
-          aria-label="Subscription service"
-        >
+        <div class="profile-grid" role="radiogroup" aria-label="Subscription service">
           {#each subscriptionProfiles as profile (`${profile.id}@${profile.revision}`)}
             {@const key = `${profile.id}@${profile.revision}`}
             {@const meta = subscriptionProfileMeta(profile.id)}
@@ -262,7 +207,6 @@
         {#if chosenProfile}
           <InputField
             label="Connection name"
-            error={undefined}
             full
             type="text"
             bind:value={newProviderName}
@@ -270,42 +214,26 @@
             disabled={createAction.busy}
           />
           {#each optionFields as field (field.name)}
-            <FormField
+            <InputField
               label={field.schema.title || field.name}
               hint={field.schema.description}
-              error={undefined}
               full
-            >
-              {#snippet control(attributes)}
-                <input
-                  {...attributes}
-                  type="text"
-                  value={pluginOptions[field.name] ?? ''}
-                  required={field.required}
-                  disabled={createAction.busy}
-                  oninput={(event) => {
-                    pluginOptions = {
-                      ...pluginOptions,
-                      [field.name]: event.currentTarget.value
-                    };
-                  }}
-                />
-              {/snippet}
-            </FormField>
+              type="text"
+              value={pluginOptions[field.name] ?? ''}
+              required={field.required}
+              disabled={createAction.busy}
+              oninput={(event) => {
+                pluginOptions = { ...pluginOptions, [field.name]: event.currentTarget.value };
+              }}
+            />
           {/each}
           {#if createAction.error}
             <p class="field-error" role="alert">{createAction.error}</p>
           {/if}
           <div class="create-actions">
-            <button
-              type="button"
-              class="button button-primary button-sm"
-              disabled={createAction.busy}
-              aria-busy={createAction.busy}
-              onclick={() => void createConnection()}
-            >
+            <Button variant="primary" small busy={createAction.busy} onclick={() => void createConnection()}>
               {createAction.busy ? 'Creating…' : 'Create connection & continue'}
-            </button>
+            </Button>
           </div>
         {/if}
       {/if}

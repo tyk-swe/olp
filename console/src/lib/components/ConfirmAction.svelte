@@ -1,7 +1,8 @@
 <script lang="ts" generics="T">
+  import Button from '#lib/components/Button.svelte';
   import ConfirmDialog from '#lib/components/ConfirmDialog.svelte';
+  import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import { useMutation } from '#lib/editing/action.svelte.js';
-  import { usePrincipalLifetime } from '#lib/editing/mutationIntent.svelte.js';
   let {
     label,
     description,
@@ -26,10 +27,6 @@
     action?: ReturnType<typeof useMutation>;
   } = $props();
   let confirming = $state(false);
-  usePrincipalLifetime(() => {
-    confirming = false;
-  });
-
   function settle(confirmed: boolean) {
     if (!confirming) return;
     if (!confirmed) {
@@ -46,21 +43,17 @@
   }
 </script>
 
-<button
-  class={[
-    'button',
-    danger ? 'button-danger' : 'button-secondary',
-    small && 'button-sm'
-  ]}
-  type="button"
-  disabled={disabled || action.busy}
-  aria-busy={action.busy || undefined}
+<Button
+  variant={danger ? 'danger' : 'secondary'}
+  {small}
+  {disabled}
+  busy={action.busy}
   onclick={() => {
     confirming = true;
   }}
 >
   {label}
-</button>
+</Button>
 {#if confirming}
   <ConfirmDialog
     title={`${label}?`}
@@ -74,6 +67,4 @@
     }}
   />
 {/if}
-{#if action.error}<p class="inline-problem" role="alert">
-    {action.error}
-  </p>{/if}
+<FormErrorSummary message={action.error} />

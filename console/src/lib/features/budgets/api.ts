@@ -45,10 +45,5 @@ export async function putBudget(
           body: { policy }
         })
       )
-    : unwrap(
-        await apiClient.PUT('/api/v1/budgets/installation', {
-          params: { header: headers },
-          body: { policy }
-        })
-      );
+    : unwrap(await apiClient.PUT('/api/v1/budgets/installation', { params: { header: headers }, body: { policy } }));
 }

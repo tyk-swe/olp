@@ -25,9 +25,7 @@
 
   // svelte-ignore state_referenced_locally (an entity picker never changes source after mount)
   const options = source();
-  const known = $derived(
-    options.data?.some((option) => option.value === value) ?? false
-  );
+  const known = $derived(options.data?.some((option) => option.value === value) ?? false);
 </script>
 
 {#if options.isError || (!options.isEnabled && !options.data)}

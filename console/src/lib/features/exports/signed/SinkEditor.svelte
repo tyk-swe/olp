@@ -4,24 +4,17 @@
   import { useQueryClient } from '@tanstack/svelte-query';
   import { useMutation } from '#lib/editing/action.svelte.js';
   import { focusFormError } from '#lib/editing/focusError.js';
-  import {
-    guardUnsavedChanges,
-    hasChanges
-  } from '#lib/editing/unsavedChanges.js';
+  import { guardUnsavedChanges, hasChanges } from '#lib/editing/unsavedChanges.js';
   import ConflictNotice from '#lib/components/ConflictNotice.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
   import InputField from '#lib/components/InputField.svelte';
-  import { usePrincipalLifetime } from '#lib/editing/mutationIntent.svelte.js';
+  import CheckField from '#lib/components/CheckField.svelte';
+  import FormActions from '#lib/components/FormActions.svelte';
   import { useRole } from '#lib/session/useRole.svelte.js';
   import { stateLabel } from '#lib/format.js';
   import { SIGNED_SINK_STREAMS } from '#lib/management/enums.js';
   import { saveSink, type Sink } from './api';
-  import {
-    sinkDraft,
-    sinkServerFields,
-    validateSink,
-    type SinkField
-  } from './sinkDraft';
+  import { sinkDraft, sinkServerFields, validateSink, type SinkField } from './sinkDraft';
   import { sinkKeys } from './sinkKeys';
   let {
     current,
@@ -44,21 +37,11 @@
   const access = useRole();
   const canInstallScope = $derived(access.allows('PUT /api/v1/settings/{key}'));
   const client = useQueryClient();
-  const action = useMutation<SinkField>(() =>
-    client.invalidateQueries({ queryKey: sinkKeys.all })
-  );
-  usePrincipalLifetime(() => {
-    draft.credential = '';
-  });
-  async function submit(
-    event: SubmitEvent & { currentTarget: HTMLFormElement }
-  ) {
+  const action = useMutation<SinkField>(() => client.invalidateQueries({ queryKey: sinkKeys.all }));
+  async function submit(event: SubmitEvent & { currentTarget: HTMLFormElement }) {
     event.preventDefault();
     const form = event.currentTarget;
-    const checked = validateSink(
-      $state.snapshot(draft),
-      !baseline && !canInstallScope
-    );
+    const checked = validateSink($state.snapshot(draft), !baseline && !canInstallScope);
     if (!action.check(checked)) return focusFormError(form);
     const accepted = await action.submit(
       { current: baseline, body: checked.value },
@@ -79,26 +62,16 @@
 </script>
 
 <form class="form-card" novalidate onsubmit={submit}>
-  <InputField
-    label="Name"
-    error={action.fieldErrors.name}
-    required
-    bind:value={draft.name}
-  />
+  <InputField label="Name" error={action.fieldErrors.name} required bind:value={draft.name} />
   <SelectField
     label="Scope"
     error={action.fieldErrors.project}
     required={!canInstallScope}
     disabled={Boolean(current)}
     bind:value={draft.project}
-  >
-    <option value="">
-      {canInstallScope ? 'Installation' : 'Choose project'}
-    </option>
-    {#each projects as item (item.id)}<option value={item.id}>
-        {item.name}
-      </option>{/each}
-  </SelectField>
+    placeholder={canInstallScope ? 'Installation' : 'Choose project'}
+    options={projects.map((item) => ({ value: item.id, label: item.name }))}
+  />
   <InputField
     label="HTTPS destination"
     error={action.fieldErrors.destination}
@@ -113,13 +86,9 @@
           type="checkbox"
           value={stream}
           bind:group={draft.streams}
-          disabled={stream === 'audit' &&
-            Boolean(draft.project) &&
-            !draft.streams.includes('audit')}
+          disabled={stream === 'audit' && Boolean(draft.project) && !draft.streams.includes('audit')}
           aria-invalid={action.fieldErrors.streams ? 'true' : undefined}
-          aria-describedby={action.fieldErrors.streams
-            ? streamsErrorId
-            : undefined}
+          aria-describedby={action.fieldErrors.streams ? streamsErrorId : undefined}
         />{stateLabel(stream)}
       </label>{/each}
     {#if action.fieldErrors.streams}<p class="field-error" id={streamsErrorId}>
@@ -139,34 +108,14 @@
       ? 'A signing credential is configured'
       : 'No signing credential is configured'}
   </p>
-  {#if baseline?.has_credential}<label class="check-field">
-      <input type="checkbox" bind:checked={draft.removeCredential} />Remove
-      signing credential
-    </label>{/if}
-  <label class="check-field">
-    <input type="checkbox" bind:checked={draft.enabled} />Enabled
-  </label>
+  {#if baseline?.has_credential}<CheckField
+      label="Remove signing credential"
+      bind:checked={draft.removeCredential}
+    />{/if}
+  <CheckField label="Enabled" bind:checked={draft.enabled} />
   {#if reload && current?.etag !== baseline?.etag}
     <ConflictNotice notice="newer" onReload={reload} disabled={action.busy} />
   {/if}
   <FormErrorSummary message={action.error} />
-  <div class="form-actions is-sticky">
-    <button
-      class="button button-primary"
-      disabled={action.busy}
-      aria-busy={action.busy}
-    >
-      Save export
-    </button>
-    {#if cancel}
-      <button
-        class="button button-secondary"
-        type="button"
-        disabled={action.busy}
-        onclick={cancel}
-      >
-        Cancel
-      </button>
-    {/if}
-  </div>
+  <FormActions sticky submit="Save export" busy={action.busy} onCancel={cancel} />
 </form>

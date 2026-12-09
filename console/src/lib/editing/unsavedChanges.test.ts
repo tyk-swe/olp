@@ -5,8 +5,7 @@ type BeforeNavigate = Parameters<Parameters<typeof beforeNavigate>[0]>[0];
 
 const guards = vi.hoisted(() => [] as ((navigation: BeforeNavigate) => void)[]);
 vi.mock('$app/navigation', () => ({
-  beforeNavigate: (guard: (navigation: BeforeNavigate) => void) =>
-    guards.push(guard)
+  beforeNavigate: (guard: (navigation: BeforeNavigate) => void) => guards.push(guard)
 }));
 
 const { guardUnsavedChanges } = await import('./unsavedChanges.js');

@@ -7,11 +7,7 @@
     overview,
     activeProviders,
     readyRoutes
-  }: {
-    overview: CreateQueryResult<Overview>;
-    activeProviders: number;
-    readyRoutes: number;
-  } = $props();
+  }: { overview: CreateQueryResult<Overview>; activeProviders: number; readyRoutes: number } = $props();
 
   const stats = $derived([
     {

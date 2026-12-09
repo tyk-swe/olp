@@ -1,31 +1,21 @@
 <script lang="ts">
   import ScrollTable from '#lib/components/ScrollTable.svelte';
+  import Button from '#lib/components/Button.svelte';
+  import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import Callout from '#lib/components/Callout.svelte';
   import EmptyState from '#lib/components/EmptyState.svelte';
   import QueryView from '#lib/components/QueryView.svelte';
   import Skeleton from '#lib/components/Skeleton.svelte';
   import { notify } from '#lib/components/toasts.svelte.js';
   import { useMutation } from '#lib/editing/action.svelte.js';
-  import {
-    createQuery,
-    keepPreviousData,
-    useQueryClient
-  } from '@tanstack/svelte-query';
+  import { createQuery, keepPreviousData, useQueryClient } from '@tanstack/svelte-query';
   import CursorPagination from '#lib/components/CursorPagination.svelte';
   import PricingRevisionForm from './PricingRevisionForm.svelte';
   import { emptyPriceFields } from './priceEntry';
-  import {
-    preparePricingRevision,
-    pricingFormResets,
-    type PricingRevisionFormValues
-  } from './pricingRevisionDraft';
+  import { preparePricingRevision, pricingFormResets, type PricingRevisionFormValues } from './pricingRevisionDraft';
   import { extraComponents } from './pricingRevisionPresentation';
   import ReadOnlyNote from '#lib/components/ReadOnlyNote.svelte';
-  import {
-    cursorPaginationProps,
-    emptyCursorHistory,
-    resetCursor
-  } from '#lib/listing/pagination.js';
+  import { cursorPaginationProps, emptyCursorHistory, resetCursor } from '#lib/listing/pagination.js';
   import { errorMessage } from '#lib/management/http.js';
   import { dateTimeLocalValue, formatDate, stateTitle } from '#lib/format.js';
   import { useServiceCapabilities } from '#lib/session/serviceCapabilities.svelte.js';
@@ -42,9 +32,7 @@
   const queryClient = useQueryClient();
   const services = useServiceCapabilities();
   const access = useRole();
-  const canEditPricing = $derived(
-    access.allows('POST /api/v1/pricing/revisions')
-  );
+  const canEditPricing = $derived(access.allows('POST /api/v1/pricing/revisions'));
   let form = $state<PricingRevisionFormValues>({
     providerKind: null,
     vendorId: '',
@@ -61,8 +49,7 @@
   const providerKinds = createQuery(providerQueries.kinds);
 
   $effect(() => {
-    if (!form.providerKind && providerKinds.data?.[0])
-      form.providerKind = providerKinds.data[0].kind;
+    if (!form.providerKind && providerKinds.data?.[0]) form.providerKind = providerKinds.data[0].kind;
   });
 
   const pricing = createQuery(() => {
@@ -84,16 +71,10 @@
     if (!create.check(prepared)) return;
     await create.submit(
       prepared.value,
-      (input, requestId) =>
-        createPricingRevision(input.effectiveAt, input.prices, requestId),
+      (input, requestId) => createPricingRevision(input.effectiveAt, input.prices, requestId),
       async () => {
-        notify(
-          'Pricing revision created. New usage will use the effective revision.'
-        );
-        Object.assign(
-          form,
-          pricingFormResets($state.snapshot(form), submitted, new Date())
-        );
+        notify('Pricing revision created. New usage will use the effective revision.');
+        Object.assign(form, pricingFormResets($state.snapshot(form), submitted, new Date()));
         resetCursor(pricingPagination);
         await queryClient.invalidateQueries({ queryKey: pricingKeys.pages() });
       },
@@ -110,14 +91,11 @@
 <section aria-labelledby="pricing-title">
   <h2 class="sr-only" id="pricing-title">Pricing revisions</h2>
   <p class="section-help">
-    Prices are exact decimals, and a missing price stays visibly unpriced
-    instead of counting as zero. An empty cached input rate bills cached tokens
-    at the full input rate.
+    Prices are exact decimals, and a missing price stays visibly unpriced instead of counting as zero. An empty cached
+    input rate bills cached tokens at the full input rate.
   </p>
-  {#if !canEditPricing}<ReadOnlyNote>
-      Your role can view pricing revisions but not create them.
-    </ReadOnlyNote>{/if}
-  {#if create.error}<Callout tone="danger">{create.error}</Callout>{/if}
+  {#if !canEditPricing}<ReadOnlyNote>Your role can view pricing revisions but not create them.</ReadOnlyNote>{/if}
+  <FormErrorSummary message={create.error} />
   <PricingRevisionForm
     bind:form
     canEdit={canEditPricing}
@@ -133,27 +111,16 @@
   {#if services.pending}
     <Skeleton label="Loading installation capabilities…" />
   {:else if services.error}<Callout tone="danger">
-      Installation capabilities are unavailable, so pricing revisions cannot be
-      listed.
-      {#snippet actions()}<button
-          class="button button-secondary"
-          type="button"
-          onclick={() => services.retry()}
-        >
-          Try again
-        </button>{/snippet}
+      Installation capabilities are unavailable, so pricing revisions cannot be listed.
+      {#snippet actions()}<Button onclick={() => services.retry()}>Try again</Button>{/snippet}
     </Callout>
-  {:else if !services.limitsEnforced}<EmptyState
-      title="Pricing revisions unavailable"
-    >
-      Pricing revisions become available once limits and accounting are enforced
-      by this installation.
+  {:else if !services.limitsEnforced}<EmptyState title="Pricing revisions unavailable">
+      Pricing revisions become available once limits and accounting are enforced by this installation.
     </EmptyState>
   {:else}
     <QueryView
       query={pricing}
       loading="Loading revisions…"
-      failure={errorMessage(pricing.error)}
       retryLabel="Try again"
       updating={pricing.isPlaceholderData}
       emptyWhen={!pricing.isPlaceholderData &&
@@ -161,9 +128,7 @@
         pricingPagination.history.length === 0}
     >
       {#snippet empty()}
-        <EmptyState title="No pricing revisions">
-          Usage cost will be marked unpriced.
-        </EmptyState>
+        <EmptyState title="No pricing revisions">Usage cost will be marked unpriced.</EmptyState>
       {/snippet}
       <div class="revision-list" aria-busy={pricing.isPlaceholderData}>
         {#each pricing.data?.items ?? [] as revision (revision.id)}
@@ -190,19 +155,15 @@
                 </caption>
                 <thead>
                   <tr>
-                    <th scope="col">Provider / model</th><th scope="col">
-                      Operation
-                    </th><th scope="col">Input / million</th><th scope="col">
-                      Cached input / million
-                    </th><th scope="col">Cache write / million</th><th
+                    <th scope="col">Provider / model</th><th scope="col"> Operation </th><th scope="col">
+                      Input / million
+                    </th><th scope="col"> Cached input / million </th><th scope="col">Cache write / million</th><th
                       scope="col"
                     >
                       Write 5m / million
-                    </th><th scope="col">Write 1h / million</th><th scope="col">
-                      Output / million
-                    </th><th scope="col">Unit</th><th scope="col">
-                      Components
-                    </th><th scope="col">Currency</th>
+                    </th><th scope="col">Write 1h / million</th><th scope="col"> Output / million </th><th scope="col">
+                      Unit
+                    </th><th scope="col"> Components </th><th scope="col">Currency</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -218,8 +179,7 @@
                       </td><td>
                         {price.cached_input_per_million ?? 'Billed as input'}
                       </td><td>
-                        {price.cache_write_input_per_million ??
-                          'Billed as input'}
+                        {price.cache_write_input_per_million ?? 'Billed as input'}
                       </td><td>
                         {price.cache_write_5m_input_per_million ?? '—'}
                       </td><td>
@@ -237,10 +197,7 @@
         {/each}
       </div>
       <CursorPagination
-        {...cursorPaginationProps(
-          pricingPagination,
-          pricing.isPlaceholderData ? null : pricing.data?.nextCursor
-        )}
+        {...cursorPaginationProps(pricingPagination, pricing.isPlaceholderData ? null : pricing.data?.nextCursor)}
         label="Pricing revision pages"
       />
     </QueryView>

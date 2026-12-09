@@ -16,11 +16,7 @@
 
 <fieldset>
   <legend>Pricing and limits</legend>
-  <InputField
-    label="Price per call"
-    error={errors.unitPrice}
-    bind:value={pricing.unitPrice}
-  />
+  <InputField label="Price per call" error={errors.unitPrice} bind:value={pricing.unitPrice} />
   <p class="inline-status">Blank means unpriced. Use 0 for free calls</p>
   {#each tools as tool (tool.name)}
     <InputField

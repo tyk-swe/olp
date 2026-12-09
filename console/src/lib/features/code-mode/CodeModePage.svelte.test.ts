@@ -1,16 +1,11 @@
-import { flushSync, getAllContexts, mount, unmount } from 'svelte';
+import { flushSync, getAllContexts, mount, unmount, type ComponentProps } from 'svelte';
 import { assert, expect, it, onTestFinished, vi } from 'vitest';
 import { confirmAction } from '#lib/components/confirm.js';
+import { emptyCursorHistory } from '#lib/listing/pagination.js';
 import { COLLECTION_PAGE_SIZE } from '#lib/management/pageSizes.js';
-import { json, serve } from '#lib/session/test/transport.js';
+import { json, problem, routes, serve } from '#lib/session/test/transport.js';
 import { eventually } from '#test/eventually.js';
-import {
-  clickButton,
-  findButton,
-  mountState,
-  mountWithState,
-  setFieldValue
-} from '#test/mount.js';
+import { clickButton, findButton, findControl, mountState, mountWithState, setFieldValue } from '#test/mount.js';
 import type { CodeRoute } from './api';
 import ClientConfiguration from './ClientConfiguration.svelte';
 import CodeManagement from './CodeManagement.svelte';
@@ -22,83 +17,96 @@ import CodeSetupWizard from './CodeSetupWizard.svelte';
 import { buildCodeDirectory } from './inventory';
 import RouteEditor from './RouteEditor.svelte';
 import SetupWizardAccountStep from './SetupWizardAccountStep.svelte';
-import { runWizardProvision, validateWizardStep2 } from './setupWizard';
-import { codeAccount, codePool, codeRoute } from './test/fixtures';
-
-function controlForLabel<T extends HTMLElement>(
-  root: HTMLElement,
-  text: string
-): T | null {
-  const label = Array.from(root.querySelectorAll('label')).find(
-    (item) => item.textContent?.trim() === text
-  );
-  if (!label?.htmlFor) return null;
-  return root.querySelector<T>(`#${CSS.escape(label.htmlFor)}`);
-}
+import { runWizardProvision, validateWizardStep2, type WizardSubmission } from './setupWizard';
+import { codeAccount, codeClientConfiguration, codePool, codeRoute } from './test/fixtures';
 
 vi.mock('#lib/components/confirm.js', () => ({ confirmAction: vi.fn() }));
+
+function wizardSubmission(overrides: Partial<WizardSubmission> = {}): WizardSubmission {
+  return {
+    projectId: 'atlas',
+    userId: 'user-1',
+    accountMode: 'existing',
+    selectedAccountId: 'acc-1',
+    providerId: '',
+    credentialId: '',
+    accountName: '',
+    models: ['gpt-5.4'],
+    poolMode: 'existing',
+    selectedPoolId: 'pool-1',
+    poolName: '',
+    poolKind: 'personal',
+    keyIds: [],
+    routeSlug: 'codex-coding',
+    requiresAntigravityOptIn: false,
+    chatToAntigravity: false,
+    ...overrides
+  };
+}
+
+type ManagementProps = ComponentProps<typeof CodeManagement>;
+type EditorProps = ComponentProps<typeof RouteEditor>;
+
+function managementProps(kind: ManagementProps['kind'], overrides: Partial<ManagementProps> = {}): ManagementProps {
+  return {
+    projectId: 'atlas',
+    kind,
+    allowed: true,
+    gatewayURL: 'https://olp.example',
+    onGatewayURLChange: vi.fn(),
+    onDraftChange: vi.fn(),
+    ...overrides
+  };
+}
+
+function editorProps(overrides: Partial<EditorProps> = {}): EditorProps {
+  return {
+    projectId: 'atlas',
+    pools: [codePool()],
+    accounts: [codeAccount()],
+    allowed: true,
+    onDraftChange: vi.fn(),
+    onSaved: vi.fn(async () => undefined),
+    onCancel: vi.fn(),
+    ...overrides
+  };
+}
 
 it('shares complete project inventories across code-mode views', async () => {
   const inventoryReads = { accounts: 0, pools: 0, routes: 0 };
   const inventoryRequest = (url: URL) =>
-    url.searchParams.get('project_id') === 'atlas' &&
-    url.searchParams.get('limit') === String(COLLECTION_PAGE_SIZE);
+    url.searchParams.get('project_id') === 'atlas' && url.searchParams.get('limit') === String(COLLECTION_PAGE_SIZE);
   serve(
-    (request) => {
-      const url = new URL(request.url);
-      if (url.pathname === '/api/v1/code/routes' && !inventoryRequest(url)) {
-        return json({ items: [codeRoute({ slug: 'shared-coding' })] });
-      }
-      if (!inventoryRequest(url)) return json({ items: [] });
-      if (url.pathname === '/api/v1/code/accounts') {
+    routes({
+      'GET /api/v1/code/accounts': (request) => {
+        if (!inventoryRequest(new URL(request.url))) return { items: [] };
         inventoryReads.accounts += 1;
-        return json({
-          items: [codeAccount({ name: 'Shared subscription account' })]
-        });
-      }
-      if (url.pathname === '/api/v1/code/pools') {
+        return { items: [codeAccount({ name: 'Shared subscription account' })] };
+      },
+      'GET /api/v1/code/pools': (request) => {
+        if (!inventoryRequest(new URL(request.url))) return { items: [] };
         inventoryReads.pools += 1;
-        return json({
-          items: [codePool({ name: 'Shared subscription pool' })]
-        });
-      }
-      if (url.pathname === '/api/v1/code/routes') {
+        return { items: [codePool({ name: 'Shared subscription pool' })] };
+      },
+      'GET /api/v1/code/routes': (request) => {
+        if (!inventoryRequest(new URL(request.url))) return { items: [codeRoute({ slug: 'shared-coding' })] };
         inventoryReads.routes += 1;
-        return json({ items: [codeRoute({ slug: 'shared-coding' })] });
+        return { items: [codeRoute({ slug: 'shared-coding' })] };
       }
-      return json({ items: [] });
-    },
+    }),
     ['read', 'configure']
   );
 
   const { target } = mountState(
     ({ target: root }) => {
       const context = getAllContexts();
-      const managementProps = {
-        projectId: 'atlas',
-        allowed: false,
-        gatewayURL: 'https://olp.example',
-        onGatewayURLChange: vi.fn(),
-        onDraftChange: vi.fn()
-      };
+      const sharedManagement = managementProps('routes', { allowed: false });
       const mounted = [
-        mount(CodeManagement, {
-          target: root,
-          props: { ...managementProps, kind: 'routes' as const },
-          context
-        }),
-        mount(CodeManagement, {
-          target: root,
-          props: { ...managementProps, kind: 'budgets' as const },
-          context
-        }),
+        mount(CodeManagement, { target: root, props: sharedManagement, context }),
+        mount(CodeManagement, { target: root, props: { ...sharedManagement, kind: 'budgets' as const }, context }),
         mount(CodeDiagnostics, {
           target: root,
-          props: {
-            projectId: 'atlas',
-            kind: 'attempts' as const,
-            allowed: false
-          },
+          props: { projectId: 'atlas', kind: 'attempts' as const, allowed: false },
           context
         }),
         mount(CodeSetupWizard, {
@@ -129,84 +137,19 @@ it('shares complete project inventories across code-mode views', async () => {
 
 it('resolves pool names and exposes Connect client and Publish changes on routes', async () => {
   serve(
-    (request) => {
-      const { pathname } = new URL(request.url);
-      if (pathname === '/api/v1/code/routes') {
-        return json({
-          items: [
-            {
-              id: 'route-1',
-              project_id: 'atlas',
-              slug: 'team-coding',
-              pool_id: 'pool-1',
-              models: ['gpt-5.4'],
-              enabled: true,
-              adapters: ['codex'],
-              revision: 2,
-              revision_id: 'rev-2',
-              published_at: '2026-12-01T10:00:00Z',
-              has_unpublished_changes: true,
-              etag: 'etag-1'
-            }
-          ]
-        });
-      }
-      if (pathname === '/api/v1/code/pools') {
-        return json({
-          items: [
-            {
-              id: 'pool-1',
-              project_id: 'atlas',
-              name: 'Engineering Subscriptions',
-              kind: 'personal',
-              account_ids: ['acc-1'],
-              api_key_ids: ['key-1'],
-              etag: 'etag-pool'
-            }
-          ]
-        });
-      }
-      if (pathname === '/api/v1/code/accounts') {
-        return json({
-          items: [
-            {
-              id: 'acc-1',
-              project_id: 'atlas',
-              name: 'Primary Codex',
-              adapter: 'codex',
-              models: ['gpt-5.4'],
-              enabled: true,
-              eligible: true,
-              draining: false,
-              grant_state: 'active',
-              health: 'healthy',
-              remaining_pins: 0,
-              provider_id: 'prov-1',
-              credential_id: 'cred-1',
-              principal: 'acct_1',
-              etag: 'etag-acc'
-            }
-          ]
-        });
-      }
-      return json({ items: [] });
-    },
+    routes({
+      'GET /api/v1/code/routes': {
+        items: [codeRoute({ revision: 2, revision_id: 'rev-2', has_unpublished_changes: true })]
+      },
+      'GET /api/v1/code/pools': { items: [codePool({ name: 'Engineering Subscriptions', api_key_ids: ['key-1'] })] },
+      'GET /api/v1/code/accounts': { items: [codeAccount({ name: 'Primary Codex' })] }
+    }),
     ['read', 'configure']
   );
 
-  const { target } = mountWithState(
-    CodeManagement,
-    {
-      projectId: 'atlas',
-      kind: 'routes',
-      allowed: true,
-      gatewayURL: 'https://olp.example',
-      onGatewayURLChange: vi.fn(),
-      onDraftChange: vi.fn(),
-      onQuickSetup: vi.fn()
-    },
-    { attach: true }
-  );
+  const { target } = mountWithState(CodeManagement, managementProps('routes', { onQuickSetup: vi.fn() }), {
+    attach: true
+  });
 
   await eventually(() => {
     expect(target.textContent).toContain('Engineering Subscriptions');
@@ -220,34 +163,19 @@ it('resolves pool names and exposes Connect client and Publish changes on routes
 it('keeps an unsaved pool when refreshing its account choices fails', async () => {
   let accountReadFails = false;
   serve(
-    (request) => {
-      const { pathname } = new URL(request.url);
-      if (pathname === '/api/v1/code/accounts' && accountReadFails) {
-        return json({ title: 'Accounts unavailable', status: 503 }, 503);
-      }
-      return json({ items: [] });
-    },
+    routes({
+      'GET /api/v1/code/accounts': () => (accountReadFails ? problem(503, 'Accounts unavailable') : { items: [] })
+    }),
     ['read', 'configure']
   );
-  const { target, client } = mountWithState(
-    CodeManagement,
-    {
-      projectId: 'atlas',
-      kind: 'pools',
-      allowed: true,
-      gatewayURL: 'https://olp.example',
-      onGatewayURLChange: vi.fn(),
-      onDraftChange: vi.fn()
-    },
-    {
-      attach: true,
-      configureClient: (c) => c.setDefaultOptions({ queries: { retry: false } })
-    }
-  );
+  const { target, client } = mountWithState(CodeManagement, managementProps('pools'), {
+    attach: true,
+    configureClient: (c) => c.setDefaultOptions({ queries: { retry: false } })
+  });
   await eventually(() => assert.isDefined(findButton(target, 'Create pool')));
   clickButton(target, 'Create pool');
   const name = await eventually(() => {
-    const field = controlForLabel<HTMLInputElement>(target, 'Pool name');
+    const field = findControl(target, 'Pool name');
     assert.instanceOf(field, HTMLInputElement);
     return field;
   });
@@ -255,39 +183,19 @@ it('keeps an unsaved pool when refreshing its account choices fails', async () =
 
   accountReadFails = true;
   await client.refetchQueries();
-  await eventually(() =>
-    expect(findButton(target, 'Retry choices')).toBeDefined()
-  );
-  expect(controlForLabel<HTMLInputElement>(target, 'Pool name')?.value).toBe(
-    'On-call pool'
-  );
+  await eventually(() => expect(findButton(target, 'Retry choices')).toBeDefined());
+  expect(findControl(target, 'Pool name')?.value).toBe('On-call pool');
 
   accountReadFails = false;
   clickButton(target, 'Retry choices');
-  await eventually(() =>
-    expect(findButton(target, 'Retry choices')).toBeUndefined()
-  );
-  expect(controlForLabel<HTMLInputElement>(target, 'Pool name')?.value).toBe(
-    'On-call pool'
-  );
+  await eventually(() => expect(findButton(target, 'Retry choices')).toBeUndefined());
+  expect(findControl(target, 'Pool name')?.value).toBe('On-call pool');
 });
 
 it('offers Quick setup in the empty routes state', async () => {
   const onQuickSetup = vi.fn();
   serve(() => json({ items: [] }), ['read', 'configure']);
-  const { target } = mountWithState(
-    CodeManagement,
-    {
-      projectId: 'atlas',
-      kind: 'routes',
-      allowed: true,
-      gatewayURL: 'https://olp.example',
-      onGatewayURLChange: vi.fn(),
-      onDraftChange: vi.fn(),
-      onQuickSetup
-    },
-    { attach: true }
-  );
+  const { target } = mountWithState(CodeManagement, managementProps('routes', { onQuickSetup }), { attach: true });
   await eventually(() => assert.isDefined(findButton(target, 'Quick setup')));
   clickButton(target, 'Quick setup');
   expect(onQuickSetup).toHaveBeenCalledOnce();
@@ -308,34 +216,16 @@ it('auto-fills pool models in RouteEditor and only shows Codex opt-ins for Codex
     models: ['gpt-5.4'],
     research_eligible: false
   });
-  const glmPool = codePool({
-    id: 'pool-glm',
-    name: 'GLM Pool',
-    kind: 'shared',
-    account_ids: ['acc-glm']
-  });
-  const codexPool = codePool({
-    id: 'pool-codex',
-    name: 'Codex Pool',
-    kind: 'personal',
-    account_ids: ['acc-codex']
-  });
+  const glmPool = codePool({ id: 'pool-glm', name: 'GLM Pool', kind: 'shared', account_ids: ['acc-glm'] });
+  const codexPool = codePool({ id: 'pool-codex', name: 'Codex Pool', kind: 'personal', account_ids: ['acc-codex'] });
 
   const { target } = mountWithState(
     RouteEditor,
-    {
-      projectId: 'atlas',
-      pools: [glmPool, codexPool],
-      accounts: [glmAccount, codexAccount],
-      allowed: true,
-      onDraftChange: vi.fn(),
-      onSaved: vi.fn(async () => undefined),
-      onCancel: vi.fn()
-    },
+    editorProps({ pools: [glmPool, codexPool], accounts: [glmAccount, codexAccount] }),
     { attach: true }
   );
 
-  const poolSelect = controlForLabel<HTMLSelectElement>(target, 'Account pool');
+  const poolSelect = findControl(target, 'Account pool', HTMLSelectElement);
   assert.instanceOf(poolSelect, HTMLSelectElement);
   setFieldValue(poolSelect, 'pool-glm', 'change');
 
@@ -343,39 +233,17 @@ it('auto-fills pool models in RouteEditor and only shows Codex opt-ins for Codex
   expect(target.querySelector('#code-codex-cli-identity')).toBeNull();
 
   setFieldValue(poolSelect, 'pool-codex', 'change');
-  await eventually(() =>
-    expect(target.querySelector('#code-codex-cli-identity')).not.toBeNull()
-  );
+  await eventually(() => expect(target.querySelector('#code-codex-cli-identity')).not.toBeNull());
 });
 
 it('renders the olp code-setup CLI command with the route slug for Codex', async () => {
-  serve((request) => {
-    const { pathname } = new URL(request.url);
-    if (pathname === '/api/v1/code/routes/route-1/client-config') {
-      return json({
-        route_slug: 'team-coding',
-        revision_id: 'rev-1',
-        revision: 1,
-        base_url: 'https://olp.example/code/team-coding',
-        native_models: ['gpt-5.4'],
-        models: [],
-        adapters: ['codex'],
-        client: 'codex',
-        platform: 'linux',
-        file: '~/.codex/config.toml',
-        instructions: 'Merge into config.toml.',
-        supported_clients: ['codex'],
-        client_version: '0.171.0',
-        model: 'gpt-5.4',
-        plan_model: null,
-        small_model: null,
-        format: 'toml',
-        configuration: 'model = "gpt-5.4"',
+  serve(
+    routes({
+      'GET /api/v1/code/routes/route-1/client-config': codeClientConfiguration({
         qualification_gaps: ['Fixture coverage only.']
-      });
-    }
-    return json({ title: 'Not Found', status: 404 }, 404);
-  });
+      })
+    })
+  );
 
   const route = codeRoute();
 
@@ -393,29 +261,16 @@ it('renders the olp code-setup CLI command with the route slug for Codex', async
 });
 
 it('keeps gateway address editable when client config generation fails', async () => {
-  serve(() =>
-    json(
-      {
-        title: 'Use HTTPS, or HTTP on loopback for local development.',
-        status: 400
-      },
-      400
-    )
-  );
+  serve(() => problem(400, 'Use HTTPS, or HTTP on loopback for local development.'));
   const route = codeRoute();
   const onGatewayURLChange = vi.fn();
   const { target } = mountWithState(
     ClientConfiguration,
     { route, gatewayURL: 'http://bad.example', onGatewayURLChange },
-    {
-      attach: true,
-      configureClient: (c) => c.setDefaultOptions({ queries: { retry: false } })
-    }
+    { attach: true, configureClient: (c) => c.setDefaultOptions({ queries: { retry: false } }) }
   );
   const gatewayInput = await eventually(() => {
-    const input = target.querySelector<HTMLInputElement>(
-      '#code-gateway-url-route-1'
-    );
+    const input = findControl(target, 'Public gateway URL');
     assert.instanceOf(input, HTMLInputElement);
     return input;
   });
@@ -427,76 +282,33 @@ it('retains updated ETag after save succeeds and publish fails, and keeps dirty 
   const ifMatchHeaders: string[] = [];
   let publishAttempts = 0;
   serve(
-    (request) => {
-      const { pathname } = new URL(request.url);
-      if (
-        pathname === '/api/v1/code/routes/route-1' &&
-        request.method === 'PUT'
-      ) {
+    routes({
+      'PUT /api/v1/code/routes/route-1': (request) => {
         ifMatchHeaders.push(request.headers.get('If-Match') ?? '');
-        return json({
-          id: 'route-1',
-          project_id: 'atlas',
-          slug: 'team-coding',
-          pool_id: 'pool-1',
-          models: ['gpt-5.4'],
-          enabled: true,
-          adapters: ['codex'],
-          revision: 1,
-          revision_id: 'rev-1',
-          published_at: '2026-12-01T00:00:00Z',
-          codex_cli_identity: true,
-          etag: `etag-${ifMatchHeaders.length + 1}`
-        });
-      }
-      if (pathname === '/api/v1/code/routes/route-1/publish') {
+        return codeRoute({ codex_cli_identity: true, etag: `etag-${ifMatchHeaders.length + 1}` });
+      },
+      'POST /api/v1/code/routes/route-1/publish': () => {
         publishAttempts += 1;
-        if (publishAttempts === 1) {
-          return json({ title: 'Model unavailable in pool', status: 400 }, 400);
-        }
-        return json({
-          id: 'route-1',
-          slug: 'team-coding',
+        if (publishAttempts === 1) return problem(400, 'Model unavailable in pool');
+        return codeRoute({
           revision: 2,
           revision_id: 'rev-2',
           published_at: '2026-12-02T00:00:00Z',
           etag: 'etag-final'
         });
       }
-      return json({ items: [] });
-    },
+    }),
     ['read', 'configure']
   );
 
-  const codexAccount = codeAccount();
-  const pool = codePool();
   const current = codeRoute({ codex_cli_identity: true });
-
   const onDraftChange = vi.fn();
   const onSaved = vi.fn(async () => undefined);
-  vi.mocked(confirmAction)
-    .mockResolvedValueOnce(false)
-    .mockResolvedValueOnce(true)
-    .mockResolvedValueOnce(true);
+  vi.mocked(confirmAction).mockResolvedValueOnce(false).mockResolvedValueOnce(true).mockResolvedValueOnce(true);
 
-  const { target } = mountWithState(
-    RouteEditor,
-    {
-      current,
-      projectId: 'atlas',
-      pools: [pool],
-      accounts: [codexAccount],
-      allowed: true,
-      onDraftChange,
-      onSaved,
-      onCancel: vi.fn()
-    },
-    { attach: true }
-  );
+  const { target } = mountWithState(RouteEditor, editorProps({ current, onDraftChange, onSaved }), { attach: true });
 
-  const enabledCheckbox = target.querySelector<HTMLInputElement>(
-    'input[type="checkbox"]'
-  );
+  const enabledCheckbox = target.querySelector<HTMLInputElement>('input[type="checkbox"]');
   assert.instanceOf(enabledCheckbox, HTMLInputElement);
   enabledCheckbox.click();
   flushSync();
@@ -508,9 +320,7 @@ it('retains updated ETag after save succeeds and publish fails, and keeps dirty 
   expect(onDraftChange).toHaveBeenLastCalledWith(true);
 
   clickButton(target, 'Save & publish');
-  await eventually(() =>
-    expect(target.textContent).toContain('Model unavailable in pool')
-  );
+  await eventually(() => expect(target.textContent).toContain('Model unavailable in pool'));
   expect(ifMatchHeaders).toEqual(['"etag-1"']);
 
   clickButton(target, 'Save & publish');
@@ -519,75 +329,44 @@ it('retains updated ETag after save succeeds and publish fails, and keeps dirty 
 });
 
 it('reconciles pool edits on wizard retry and requires Antigravity opt-in', async () => {
-  const baseSubmission = {
-    projectId: 'atlas',
-    userId: 'user-1',
-    accountMode: 'existing' as const,
-    selectedAccountId: 'acc-1',
-    providerId: '',
-    credentialId: '',
-    accountName: '',
+  const baseSubmission = wizardSubmission({
     models: ['gemini-2.5-pro'],
-    poolMode: 'new' as const,
+    poolMode: 'new',
     selectedPoolId: '',
     poolName: 'My Pool',
-    poolKind: 'personal' as const,
     keyIds: ['key-1'],
     routeSlug: 'ag-coding',
-    requiresAntigravityOptIn: true,
-    chatToAntigravity: false
-  };
+    requiresAntigravityOptIn: true
+  });
   expect(validateWizardStep2(baseSubmission)).toContain('Antigravity');
-  expect(
-    validateWizardStep2({ ...baseSubmission, chatToAntigravity: true })
-  ).toBeNull();
+  expect(validateWizardStep2({ ...baseSubmission, chatToAntigravity: true })).toBeNull();
 
   const poolBodies: unknown[] = [];
   let routeCreates = 0;
-  serve(async (request) => {
-    const { pathname } = new URL(request.url);
-    if (pathname === '/api/v1/code/pools' && request.method === 'POST') {
-      const body = await request.json();
-      poolBodies.push(body);
-      return json({
-        id: 'pool-created',
-        kind: 'personal',
-        owner_user_id: 'user-1',
-        etag: 'pool-etag-1'
-      });
-    }
-    if (
-      pathname === '/api/v1/code/pools/pool-created' &&
-      request.method === 'PUT'
-    ) {
-      const body = await request.json();
-      poolBodies.push(body);
-      return json({
-        id: 'pool-created',
-        kind: 'personal',
-        owner_user_id: 'user-1',
-        etag: 'pool-etag-2'
-      });
-    }
-    if (pathname === '/api/v1/code/routes' && request.method === 'POST') {
-      routeCreates += 1;
-      if (routeCreates === 1) {
-        return json({ title: 'Slug already exists', status: 409 }, 409);
-      }
-      const body = (await request.json()) as { chat_to_antigravity?: boolean };
-      expect(body.chat_to_antigravity).toBe(true);
-      return json({ id: 'route-created', slug: 'ag-coding-2', etag: 'r-1' });
-    }
-    if (pathname === '/api/v1/code/routes/route-created/publish') {
-      return json({
+  serve(
+    routes({
+      'POST /api/v1/code/pools': async (request) => {
+        poolBodies.push(await request.json());
+        return { id: 'pool-created', kind: 'personal', owner_user_id: 'user-1', etag: 'pool-etag-1' };
+      },
+      'PUT /api/v1/code/pools/pool-created': async (request) => {
+        poolBodies.push(await request.json());
+        return { id: 'pool-created', kind: 'personal', owner_user_id: 'user-1', etag: 'pool-etag-2' };
+      },
+      'POST /api/v1/code/routes': async (request) => {
+        routeCreates += 1;
+        if (routeCreates === 1) return problem(409, 'Slug already exists');
+        expect(((await request.json()) as { chat_to_antigravity?: boolean }).chat_to_antigravity).toBe(true);
+        return { id: 'route-created', slug: 'ag-coding-2', etag: 'r-1' };
+      },
+      'POST /api/v1/code/routes/route-created/publish': {
         id: 'route-created',
         slug: 'ag-coding-2',
         revision: 1,
         etag: 'r-2'
-      });
-    }
-    return json({ title: 'Not Found', status: 404 }, 404);
-  });
+      }
+    })
+  );
 
   let progress = { account: null, pool: null, route: null };
   await expect(
@@ -600,135 +379,59 @@ it('reconciles pool edits on wizard retry and requires Antigravity opt-in', asyn
   ).rejects.toThrow();
 
   await runWizardProvision(
-    {
-      ...baseSubmission,
-      chatToAntigravity: true,
-      keyIds: ['key-1', 'key-2'],
-      routeSlug: 'ag-coding-2'
-    },
+    { ...baseSubmission, chatToAntigravity: true, keyIds: ['key-1', 'key-2'], routeSlug: 'ag-coding-2' },
     'req-2',
     progress,
     (next) => (progress = next as typeof progress)
   );
   expect(poolBodies).toHaveLength(2);
-  expect((poolBodies[1] as { api_key_ids: string[] }).api_key_ids).toEqual([
-    'key-1',
-    'key-2'
-  ]);
+  expect((poolBodies[1] as { api_key_ids: string[] }).api_key_ids).toEqual(['key-1', 'key-2']);
 });
 
 it('filters reusable pools by selected account and prevents dismissal while provisioning', async () => {
   const heldRoute = Promise.withResolvers<Response>();
   serve(
-    (request) => {
-      const { pathname } = new URL(request.url);
-      if (pathname === '/api/v1/code/accounts') {
-        return json({
-          items: [
-            {
-              id: 'acc-1',
-              project_id: 'atlas',
-              name: 'Codex One',
-              adapter: 'codex',
-              models: ['gpt-5.4'],
-              enabled: true
-            }
-          ]
-        });
-      }
-      if (pathname === '/api/v1/code/pools') {
-        return json({
-          items: [
-            {
-              id: 'pool-matching',
-              project_id: 'atlas',
-              name: 'Matching Pool',
-              kind: 'personal',
-              account_ids: ['acc-1'],
-              api_key_ids: []
-            },
-            {
-              id: 'pool-other',
-              project_id: 'atlas',
-              name: 'Unrelated Pool',
-              kind: 'shared',
-              account_ids: ['acc-other'],
-              api_key_ids: []
-            }
-          ]
-        });
-      }
-      if (pathname === '/api/v1/code/routes' && request.method === 'POST') {
-        return heldRoute.promise;
-      }
-      if (pathname === '/api/v1/code/routes/route-1/publish') {
-        return json({
-          id: 'route-1',
-          slug: 'codex-coding',
-          revision: 1,
-          revision_id: 'rev-1',
-          published_at: '2026-12-02T00:00:00Z',
-          etag: 'r-2'
-        });
-      }
-      if (pathname === '/api/v1/code/routes/route-1/client-config') {
-        return json({
-          route_slug: 'codex-coding',
-          revision_id: 'rev-1',
-          revision: 1,
-          base_url: 'https://olp.example/code/codex-coding',
-          native_models: ['gpt-5.4'],
-          models: [],
-          adapters: ['codex'],
-          client: 'codex',
-          platform: 'linux',
-          file: '~/.codex/config.toml',
-          instructions: 'Merge into config.toml.',
-          supported_clients: ['codex'],
-          client_version: '0.171.0',
-          model: 'gpt-5.4',
-          plan_model: null,
-          small_model: null,
-          format: 'toml',
-          configuration: 'model = "gpt-5.4"',
-          qualification_gaps: []
-        });
-      }
-      return json({ items: [] });
-    },
+    routes({
+      'GET /api/v1/code/accounts': { items: [codeAccount({ name: 'Codex One' })] },
+      'GET /api/v1/code/pools': {
+        items: [
+          codePool({ id: 'pool-matching', name: 'Matching Pool' }),
+          codePool({ id: 'pool-other', name: 'Unrelated Pool', kind: 'shared', account_ids: ['acc-other'] })
+        ]
+      },
+      'POST /api/v1/code/routes': () => heldRoute.promise,
+      'POST /api/v1/code/routes/route-1/publish': codeRoute({
+        slug: 'codex-coding',
+        published_at: '2026-12-02T00:00:00Z',
+        etag: 'r-2'
+      }),
+      'GET /api/v1/code/routes/route-1/client-config': codeClientConfiguration({
+        route_slug: 'codex-coding',
+        base_url: 'https://olp.example/code/codex-coding'
+      })
+    }),
     ['read', 'configure']
   );
 
   const onClose = vi.fn();
   const { target } = mountWithState(
     CodeSetupWizard,
-    {
-      projectId: 'atlas',
-      gatewayURL: 'https://olp.example',
-      onGatewayURLChange: vi.fn(),
-      onClose
-    },
+    { projectId: 'atlas', gatewayURL: 'https://olp.example', onGatewayURLChange: vi.fn(), onClose },
     { attach: true }
   );
 
-  await eventually(() =>
-    expect(findButton(target, 'Use existing account (1)')).toBeDefined()
-  );
+  await eventually(() => expect(findButton(target, 'Use existing account (1)')).toBeDefined());
   clickButton(target, 'Use existing account (1)');
   await eventually(() => expect(target.textContent).toContain('Codex One'));
   clickButton(target, 'Continue');
 
-  await eventually(() =>
-    expect(findButton(target, 'Use existing pool')).toBeDefined()
-  );
+  await eventually(() => expect(findButton(target, 'Use existing pool')).toBeDefined());
   clickButton(target, 'Use existing pool');
   await eventually(() => expect(target.textContent).toContain('Matching Pool'));
   expect(target.textContent).not.toContain('Unrelated Pool');
 
   clickButton(target, 'Create & publish route');
-  await eventually(() =>
-    expect(findButton(target, 'Publishing…')?.disabled).toBe(true)
-  );
+  await eventually(() => expect(findButton(target, 'Publishing…')?.disabled).toBe(true));
 
   const dialog = target.querySelector<HTMLDialogElement>('dialog');
   assert.instanceOf(dialog, HTMLDialogElement);
@@ -739,9 +442,7 @@ it('filters reusable pools by selected account and prevents dismissal while prov
   expect(onClose).not.toHaveBeenCalled();
 
   heldRoute.resolve(json({ id: 'route-1', slug: 'codex-coding', etag: 'r-1' }));
-  await eventually(() =>
-    expect(target.textContent).toContain('/code/codex-coding is ready')
-  );
+  await eventually(() => expect(target.textContent).toContain('/code/codex-coding is ready'));
 });
 
 it('deduplicates duplicate alias names in recovery pool model options', () => {
@@ -753,21 +454,13 @@ it('deduplicates duplicate alias names in recovery pool model options', () => {
         { id: 'a1', alias: 'team-code', target: 'gpt-5.4' },
         { id: 'a2', alias: 'team-code', target: 'gpt-5.4-mini' }
       ],
-      modelPools: [
-        {
-          id: 'p1',
-          publicModel: 'team-code',
-          targets: ['gpt-5.4', 'gpt-5.4-mini']
-        }
-      ],
+      modelPools: [{ id: 'p1', publicModel: 'team-code', targets: ['gpt-5.4', 'gpt-5.4-mini'] }],
       recoveryAttempts: 1,
       models: ['gpt-5.4', 'gpt-5.4-mini']
     },
     { attach: true }
   );
-  const select = target.querySelector<HTMLSelectElement>(
-    'select[aria-label="Public model"]'
-  );
+  const select = target.querySelector<HTMLSelectElement>('select[aria-label="Public model"]');
   assert.instanceOf(select, HTMLSelectElement);
   const values = Array.from(select.options).map((option) => option.value);
   expect(values.filter((value) => value === 'team-code')).toHaveLength(1);
@@ -801,55 +494,29 @@ it('resumes pending wizard publication without rewriting the route after an unce
   const calls: string[] = [];
   const publishKeys: string[] = [];
   let publishAttempts = 0;
-  serve((request) => {
-    const { pathname } = new URL(request.url);
-    calls.push(`${request.method} ${pathname}`);
-    if (pathname === '/api/v1/code/routes' && request.method === 'POST') {
-      return json({ id: 'route-1', slug: 'codex-coding', etag: 'r-1' });
-    }
-    if (pathname === '/api/v1/code/routes/route-1/publish') {
-      publishAttempts += 1;
-      publishKeys.push(request.headers.get('Idempotency-Key') ?? '');
-      if (publishAttempts === 1) {
-        return json({ title: 'Gateway timeout', status: 504 }, 504);
+  serve(
+    routes({
+      'POST /api/v1/code/routes': (request) => {
+        calls.push(`${request.method} ${new URL(request.url).pathname}`);
+        return { id: 'route-1', slug: 'codex-coding', etag: 'r-1' };
+      },
+      'POST /api/v1/code/routes/route-1/publish': (request) => {
+        calls.push(`${request.method} ${new URL(request.url).pathname}`);
+        publishAttempts += 1;
+        publishKeys.push(request.headers.get('Idempotency-Key') ?? '');
+        if (publishAttempts === 1) return problem(504, 'Gateway timeout');
+        return codeRoute({ slug: 'codex-coding', published_at: '2026-12-02T00:00:00Z', etag: 'r-2' });
       }
-      return json({
-        id: 'route-1',
-        slug: 'codex-coding',
-        revision: 1,
-        revision_id: 'rev-1',
-        published_at: '2026-12-02T00:00:00Z',
-        etag: 'r-2'
-      });
-    }
-    return json({ title: 'Unexpected', status: 412 }, 412);
-  });
+    })
+  );
 
-  const submission = {
-    projectId: 'atlas',
-    userId: 'user-1',
-    accountMode: 'existing' as const,
-    selectedAccountId: 'acc-1',
-    providerId: '',
-    credentialId: '',
-    accountName: '',
-    models: ['gpt-5.4'],
-    poolMode: 'existing' as const,
-    selectedPoolId: 'pool-1',
-    poolName: '',
-    poolKind: 'personal' as const,
-    keyIds: [],
-    routeSlug: 'codex-coding',
-    requiresAntigravityOptIn: false,
-    chatToAntigravity: false
+  const submission = wizardSubmission();
+
+  let progress: { account: null; pool: null; route: CodeRoute | null; pendingPublishRequestId?: string | null } = {
+    account: null,
+    pool: null,
+    route: null
   };
-
-  let progress: {
-    account: null;
-    pool: null;
-    route: CodeRoute | null;
-    pendingPublishRequestId?: string | null;
-  } = { account: null, pool: null, route: null };
 
   await expect(
     runWizardProvision(submission, 'req-1', progress, (next) => {
@@ -858,14 +525,9 @@ it('resumes pending wizard publication without rewriting the route after an unce
   ).rejects.toThrow();
   expect(progress.pendingPublishRequestId).toBe('req-1-publish');
 
-  const published = await runWizardProvision(
-    submission,
-    'req-2',
-    progress,
-    (next) => {
-      progress = next as typeof progress;
-    }
-  );
+  const published = await runWizardProvision(submission, 'req-2', progress, (next) => {
+    progress = next as typeof progress;
+  });
   expect(published.revision).toBe(1);
   expect(progress.pendingPublishRequestId).toBeNull();
   expect(calls).toEqual([
@@ -881,67 +543,29 @@ it('retries pending RouteEditor publication with the same idempotency key withou
   const publishKeys: string[] = [];
   let publishAttempts = 0;
   serve(
-    (request) => {
-      const { pathname } = new URL(request.url);
-      calls.push(`${request.method} ${pathname}`);
-      if (
-        pathname === '/api/v1/code/routes/route-1' &&
-        request.method === 'PUT'
-      ) {
-        return json({
-          id: 'route-1',
-          project_id: 'atlas',
-          slug: 'team-coding',
-          pool_id: 'pool-1',
-          models: ['gpt-5.4'],
-          enabled: true,
-          etag: 'etag-2'
-        });
-      }
-      if (pathname === '/api/v1/code/routes/route-1/publish') {
+    routes({
+      'PUT /api/v1/code/routes/route-1': (request) => {
+        calls.push(`${request.method} ${new URL(request.url).pathname}`);
+        return codeRoute({ etag: 'etag-2' });
+      },
+      'POST /api/v1/code/routes/route-1/publish': (request) => {
+        calls.push(`${request.method} ${new URL(request.url).pathname}`);
         publishAttempts += 1;
         publishKeys.push(request.headers.get('Idempotency-Key') ?? '');
-        if (publishAttempts === 1) {
-          return json({ title: 'Gateway timeout', status: 504 }, 504);
-        }
-        return json({
-          id: 'route-1',
-          slug: 'team-coding',
-          revision: 2,
-          revision_id: 'rev-2',
-          published_at: '2026-12-02T00:00:00Z',
-          etag: 'etag-3'
-        });
+        if (publishAttempts === 1) return problem(504, 'Gateway timeout');
+        return codeRoute({ revision: 2, revision_id: 'rev-2', published_at: '2026-12-02T00:00:00Z', etag: 'etag-3' });
       }
-      return json({ title: 'Precondition failed', status: 412 }, 412);
-    },
+    }),
     ['read', 'configure']
   );
 
-  const codexAccount = codeAccount();
-  const pool = codePool();
   const current = codeRoute();
   const onSaved = vi.fn(async () => undefined);
 
-  const { target } = mountWithState(
-    RouteEditor,
-    {
-      current,
-      projectId: 'atlas',
-      pools: [pool],
-      accounts: [codexAccount],
-      allowed: true,
-      onDraftChange: vi.fn(),
-      onSaved,
-      onCancel: vi.fn()
-    },
-    { attach: true }
-  );
+  const { target } = mountWithState(RouteEditor, editorProps({ current, onSaved }), { attach: true });
 
   clickButton(target, 'Save & publish');
-  await eventually(() =>
-    expect(findButton(target, 'Retry publish')).toBeDefined()
-  );
+  await eventually(() => expect(findButton(target, 'Retry publish')).toBeDefined());
   expect(findButton(target, 'Save draft')).toBeUndefined();
 
   clickButton(target, 'Retry publish');
@@ -958,15 +582,19 @@ it('retries pending RouteEditor publication with the same idempotency key withou
 
 it('keeps Republish available for published routes with unchanged drafts', () => {
   const onPublish = vi.fn();
-  const route = codeRoute({
-    revision: 2,
-    revision_id: 'rev-2',
-    has_unpublished_changes: false
-  });
+  const route = codeRoute({ revision: 2, revision_id: 'rev-2', has_unpublished_changes: false });
   const { target } = mountWithState(
     CodeRouteList,
     {
-      items: [route],
+      query: {
+        data: { items: [route], nextCursor: null },
+        error: null,
+        isError: false,
+        isFetching: false,
+        isPending: false,
+        refetch: async () => {}
+      },
+      paging: emptyCursorHistory(),
       directory: buildCodeDirectory({}),
       allowed: true,
       busy: false,
@@ -984,26 +612,15 @@ it('keeps Republish available for published routes with unchanged drafts', () =>
 it('blocks resource editor dialog dismissal while a write is in flight', async () => {
   const heldSave = Promise.withResolvers<Response>();
   serve(
-    (request) => {
-      const { pathname } = new URL(request.url);
-      if (
-        pathname === '/api/v1/code/routes/route-1' &&
-        request.method === 'PUT'
-      ) {
-        return heldSave.promise;
-      }
-      if (pathname === '/api/v1/code/routes/route-1/publish') {
-        return json({
-          id: 'route-1',
-          slug: 'team-coding',
-          revision: 2,
-          revision_id: 'rev-2',
-          published_at: '2026-12-02T00:00:00Z',
-          etag: 'etag-3'
-        });
-      }
-      return json({ items: [] });
-    },
+    routes({
+      'PUT /api/v1/code/routes/route-1': () => heldSave.promise,
+      'POST /api/v1/code/routes/route-1/publish': codeRoute({
+        revision: 2,
+        revision_id: 'rev-2',
+        published_at: '2026-12-02T00:00:00Z',
+        etag: 'etag-3'
+      })
+    }),
     ['read', 'configure']
   );
 
@@ -1042,9 +659,7 @@ it('blocks resource editor dialog dismissal while a write is in flight', async (
   );
 
   clickButton(target, 'Save & publish');
-  await eventually(() =>
-    expect(findButton(target, 'Publishing…')?.disabled).toBe(true)
-  );
+  await eventually(() => expect(findButton(target, 'Publishing…')?.disabled).toBe(true));
 
   const dialog = target.querySelector<HTMLDialogElement>('dialog');
   assert.instanceOf(dialog, HTMLDialogElement);

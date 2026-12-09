@@ -1,28 +1,15 @@
 <script lang="ts">
   import EmptyState from '#lib/components/EmptyState.svelte';
   import type { UsagePoint } from '#lib/features/usage/usage.js';
-  import {
-    buildUsageChart,
-    nearestCoordinateIndex,
-    stepBucketIndex
-  } from '#lib/features/usage/usageChart.js';
+  import { buildUsageChart, nearestCoordinateIndex, stepBucketIndex } from '#lib/features/usage/usageChart.js';
   import UsageChartTable from './UsageChartTable.svelte';
-  import {
-    formatCompact,
-    formatCost,
-    formatDate,
-    formatDay
-  } from '#lib/format.js';
+  import { formatCompact, formatCost, formatDate, formatDay } from '#lib/format.js';
 
   let {
     points,
     granularity = 'hour',
     title = 'Requests over time'
-  }: {
-    points: UsagePoint[];
-    granularity?: 'hour' | 'day';
-    title?: string;
-  } = $props();
+  }: { points: UsagePoint[]; granularity?: 'hour' | 'day'; title?: string } = $props();
 
   let chartContainer = $state<HTMLDivElement>();
   let chartScrubber = $state<HTMLInputElement>();
@@ -47,26 +34,15 @@
     return () => observer.disconnect();
   });
 
-  const bounds = $derived({
-    width: chartWidth,
-    height: chartHeight,
-    left: 52,
-    right: 16,
-    top: 12,
-    bottom: 36
-  });
+  const bounds = $derived({ width: chartWidth, height: chartHeight, left: 52, right: 16, top: 12, bottom: 36 });
   const bucketLabel = $derived(granularity === 'day' ? formatDay : formatDate);
   const chart = $derived(buildUsageChart(points, bounds));
 
   const activePoint = $derived(
-    activeIndex !== null && activeIndex >= 0 && activeIndex < points.length
-      ? points[activeIndex]
-      : null
+    activeIndex !== null && activeIndex >= 0 && activeIndex < points.length ? points[activeIndex] : null
   );
   const activeCoord = $derived(
-    activeIndex !== null &&
-      activeIndex >= 0 &&
-      activeIndex < chart.coordinates.length
+    activeIndex !== null && activeIndex >= 0 && activeIndex < chart.coordinates.length
       ? chart.coordinates[activeIndex]
       : null
   );
@@ -87,22 +63,14 @@
   }
 </script>
 
-<figure
-  class="card usage-chart"
-  aria-labelledby="usage-chart-title"
-  aria-describedby="usage-chart-description"
->
+<figure class="card usage-chart" aria-labelledby="usage-chart-title" aria-describedby="usage-chart-description">
   <figcaption>
     <h2 id="usage-chart-title">{title}</h2>
-    <p id="usage-chart-description">
-      Request count by time bucket. Exact values follow the chart.
-    </p>
+    <p id="usage-chart-description">Request count by time bucket. Exact values follow the chart.</p>
   </figcaption>
   {#if points.length === 0}
     <div class="chart-empty">
-      <EmptyState title="No usage recorded">
-        No usage was recorded in this time range.
-      </EmptyState>
+      <EmptyState title="No usage recorded">No usage was recorded in this time range.</EmptyState>
     </div>
   {:else}
     <div class="readout" aria-live="polite">
@@ -110,9 +78,7 @@
         <span class="readout-time">{bucketLabel(activePoint.bucket)}</span>
         <span>{formatCompact(activePoint.request_count)} req</span>
         <span>
-          {formatCompact(activePoint.input_tokens)} in / {formatCompact(
-            activePoint.output_tokens
-          )} out
+          {formatCompact(activePoint.input_tokens)} in / {formatCompact(activePoint.output_tokens)} out
         </span>
         <span>
           {formatCost(activePoint.estimated_cost, activePoint.currency)}
@@ -148,19 +114,8 @@
       />
       <svg viewBox={`0 0 ${bounds.width} ${bounds.height}`} aria-hidden="true">
         {#each chart.ticks as tick (tick.y)}
-          <line
-            class="grid"
-            x1={bounds.left}
-            x2={bounds.width - bounds.right}
-            y1={tick.y}
-            y2={tick.y}
-          />
-          <text
-            class="axis-label"
-            x={bounds.left - 8}
-            y={tick.y + 4}
-            text-anchor="end"
-          >
+          <line class="grid" x1={bounds.left} x2={bounds.width - bounds.right} y1={tick.y} y2={tick.y} />
+          <text class="axis-label" x={bounds.left - 8} y={tick.y + 4} text-anchor="end">
             {formatCompact(tick.value)}
           </text>
         {/each}
@@ -188,12 +143,7 @@
           {bucketLabel(points[0].bucket)}
         </text>
         {#if points.length > 1}
-          <text
-            class="axis-label"
-            x={bounds.width - bounds.right}
-            y={bounds.height - 8}
-            text-anchor="end"
-          >
+          <text class="axis-label" x={bounds.width - bounds.right} y={bounds.height - 8} text-anchor="end">
             {bucketLabel(points.at(-1)?.bucket)}
           </text>
         {/if}

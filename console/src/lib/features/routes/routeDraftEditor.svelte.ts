@@ -33,11 +33,7 @@ import {
   inspectionDialects
 } from '#lib/features/routes/inspectionDialects.js';
 import { useRole } from '#lib/session/useRole.svelte.js';
-import {
-  emptyBehavior,
-  parseSelectors,
-  type RouteBehavior
-} from '#lib/features/routes/routeBehavior.js';
+import { emptyBehavior, parseSelectors, type RouteBehavior } from '#lib/features/routes/routeBehavior.js';
 import { modesFor } from '#lib/features/routes/routeOperations.js';
 import {
   routeEligibilityWarnings as findRouteEligibilityWarnings,
@@ -45,26 +41,10 @@ import {
   toRouteModelOptions,
   type EditableTarget
 } from '#lib/features/routes/routeTargetModel.js';
-import {
-  useMutationIntent,
-  usePrincipalLifetime
-} from '#lib/editing/mutationIntent.svelte.js';
-import {
-  createDraft,
-  openCreatedDraft,
-  removeDraft,
-  saveDraft,
-  type RouteDraftPort
-} from './routeDraftActions';
-import {
-  hydrateRouteBehavior,
-  hydrateRouteTargets
-} from './routeDraftHydration';
-import {
-  activateDraft,
-  simulateDraft,
-  validateDraft
-} from './routePublishActions';
+import { useMutationIntent, usePrincipalLifetime } from '#lib/editing/mutationIntent.svelte.js';
+import { createDraft, openCreatedDraft, removeDraft, saveDraft, type RouteDraftPort } from './routeDraftActions';
+import { hydrateRouteBehavior, hydrateRouteTargets } from './routeDraftHydration';
+import { activateDraft, simulateDraft, validateDraft } from './routePublishActions';
 import { validateRouteEditor } from './routeEditor';
 
 export class RouteDraftEditorState {
@@ -91,25 +71,12 @@ export class RouteDraftEditorState {
   providerModels;
   toolsets;
   dialects = createQuery(() => routeQueries.dialects());
-  operationOptions = $derived(
-    discoveredOperations(this.dialects.data?.items ?? [])
-  );
-  surfaces = $derived.by(() =>
-    discoveredSurfaces(
-      this.simulationOperation,
-      this.dialects.data?.items ?? []
-    )
-  );
+  operationOptions = $derived(discoveredOperations(this.dialects.data?.items ?? []));
+  surfaces = $derived.by(() => discoveredSurfaces(this.simulationOperation, this.dialects.data?.items ?? []));
   inspectionDialects = $derived.by(() =>
-    inspectionDialects(
-      this.simulationOperation,
-      this.simulationSurface,
-      this.dialects.data?.items ?? []
-    )
+    inspectionDialects(this.simulationOperation, this.simulationSurface, this.dialects.data?.items ?? [])
   );
-  modelOptions = $derived.by(() =>
-    toRouteModelOptions(this.providerModels.data ?? [])
-  );
+  modelOptions = $derived.by(() => toRouteModelOptions(this.providerModels.data ?? []));
   slug = $state('default');
   projectId = $state('');
   operations = $state<string[]>(['generation']);
@@ -129,9 +96,7 @@ export class RouteDraftEditorState {
   get busy() {
     return this.action.key;
   }
-  publicationBlocked = $derived(
-    Boolean(this.action.key) || this.policyBusy || this.hasUnsavedChanges
-  );
+  publicationBlocked = $derived(Boolean(this.action.key) || this.policyBusy || this.hasUnsavedChanges);
   get errorMessage() {
     return this.action.error;
   }
@@ -168,43 +133,23 @@ export class RouteDraftEditorState {
     targets: this.targets,
     projectId: this.projectId,
     fidelity: this.fidelity,
-    behavior: {
-      ...this.behavior,
-      selectors: typeof this.selectors === 'string' ? [] : this.selectors
-    },
+    behavior: { ...this.behavior, selectors: typeof this.selectors === 'string' ? [] : this.selectors },
     selectorsError: typeof this.selectors === 'string' ? this.selectors : null
   });
   concurrentNotice = $derived(conflictNotice(this.sync));
-  routeEligibilityWarnings = $derived(
-    findRouteEligibilityWarnings(
-      this.targets,
-      this.modelOptions,
-      this.operations
-    )
-  );
-  routeLifecycleWarnings = $derived(
-    findRouteLifecycleWarnings(this.targets, this.modelOptions)
-  );
+  routeEligibilityWarnings = $derived(findRouteEligibilityWarnings(this.targets, this.modelOptions, this.operations));
+  routeLifecycleWarnings = $derived(findRouteLifecycleWarnings(this.targets, this.modelOptions));
 
-  run = async (
-    label: string,
-    fn: (
-      isCurrent: () => boolean,
-      samePrincipal: () => boolean
-    ) => Promise<void>
-  ) => {
+  run = async (label: string, fn: (isCurrent: () => boolean, samePrincipal: () => boolean) => Promise<void>) => {
     if (this.action.busy) return;
     const principalCurrent = this.capturePrincipal();
     const user = authLifecycle.snapshot().user;
     const partition = user ? authLifecycle.principalPartition(user) : '';
     const samePrincipal = () => {
       const current = authLifecycle.snapshot().user;
-      return (
-        partition === (current ? authLifecycle.principalPartition(current) : '')
-      );
+      return partition === (current ? authLifecycle.principalPartition(current) : '');
     };
-    const isCurrent = () =>
-      principalCurrent() && samePrincipal() && !this.disposed;
+    const isCurrent = () => principalCurrent() && samePrincipal() && !this.disposed;
     await this.action.run(() => fn(isCurrent, samePrincipal), undefined, {
       key: label,
       failure: (error) => {
@@ -257,27 +202,15 @@ export class RouteDraftEditorState {
 
   addTarget = () => {
     const firstUnused =
-      this.modelOptions.find(
-        (option) =>
-          !this.targets.some((target) => target.providerModelId === option.id)
-      ) ?? this.modelOptions[0];
+      this.modelOptions.find((option) => !this.targets.some((target) => target.providerModelId === option.id)) ??
+      this.modelOptions[0];
     if (!firstUnused) return;
-    this.targets = [
-      ...this.targets,
-      {
-        providerModelId: firstUnused.id,
-        priority: 1,
-        weight: 100,
-        timeoutMs: 60000
-      }
-    ];
+    this.targets = [...this.targets, { providerModelId: firstUnused.id, priority: 1, weight: 100, timeoutMs: 60000 }];
     this.touch();
   };
 
   removeTarget = (index: number) => {
-    this.targets = this.targets.filter(
-      (_, targetIndex) => targetIndex !== index
-    );
+    this.targets = this.targets.filter((_, targetIndex) => targetIndex !== index);
     this.touch();
   };
 
@@ -326,12 +259,7 @@ export class RouteDraftEditorState {
     }
     if (this.rejectInvalidDraft()) return;
     this.invalidateSimulation();
-    await saveDraft(
-      this.port,
-      current,
-      this.editorValues,
-      () => this.editVersion
-    );
+    await saveDraft(this.port, current, this.editorValues, () => this.editVersion);
   };
 
   simulate = async (current: RouteDraft) => {
@@ -365,14 +293,9 @@ export class RouteDraftEditorState {
 
   activate = async (current: RouteDraft) => {
     if (!this.canManage || this.publicationBlocked) return;
-    await activateDraft(
-      this.port,
-      current,
-      this.activateRouteIntent,
-      (activation) => {
-        this.activation = activation;
-      }
-    );
+    await activateDraft(this.port, current, this.activateRouteIntent, (activation) => {
+      this.activation = activation;
+    });
   };
 
   remove = async (current: RouteDraft) => {
@@ -384,8 +307,7 @@ export class RouteDraftEditorState {
     this.readDraftId = readDraftId;
     this.draft = createQuery(() => ({
       queryKey: routeKeys.draft(this.resourceId),
-      queryFn: ({ queryKey, signal }) =>
-        getRouteDraft(queryKey[2] as string, signal),
+      queryFn: ({ queryKey, signal }) => getRouteDraft(queryKey[2] as string, signal),
       enabled: Boolean(this.resourceId)
     }));
     this.providerModels = createQuery(() => ({
@@ -416,15 +338,10 @@ export class RouteDraftEditorState {
         this.simulationOperation = this.operations[0] ?? 'generation';
       }
       const surfaces = this.surfaces;
-      if (!surfaces.includes(this.simulationSurface))
-        this.simulationSurface = surfaces[0] ?? 'openai';
+      if (!surfaces.includes(this.simulationSurface)) this.simulationSurface = surfaces[0] ?? 'openai';
       const modes: string[] = modesFor(this.simulationOperation);
-      if (!modes.includes(this.simulationMode))
-        this.simulationMode = modes[0] ?? 'unary';
-      if (
-        this.simulationDialect &&
-        !(this.inspectionDialects as string[]).includes(this.simulationDialect)
-      )
+      if (!modes.includes(this.simulationMode)) this.simulationMode = modes[0] ?? 'unary';
+      if (this.simulationDialect && !(this.inspectionDialects as string[]).includes(this.simulationDialect))
         this.simulationDialect = '';
     });
     $effect(() => {

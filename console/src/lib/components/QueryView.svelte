@@ -1,7 +1,6 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
-  import { errorMessage } from '#lib/management/http.js';
-  import Callout from '#lib/components/Callout.svelte';
+  import QueryError from './QueryError.svelte';
   import Skeleton from '#lib/components/Skeleton.svelte';
 
   let {
@@ -39,26 +38,13 @@
   const stale = $derived(keepOnRefreshError && query.isRefetchError === true);
 </script>
 
-{#snippet problem(title: string | undefined)}
-  <Callout tone="danger" {title}>
-    {failure ?? errorMessage(query.error)}
-    {#snippet actions()}<button
-        class="button button-secondary button-sm"
-        type="button"
-        onclick={() => query.refetch()}
-      >
-        {retryLabel}
-      </button>{/snippet}
-  </Callout>
-{/snippet}
-
 {#if query.isPending}
   <Skeleton label={loading} rows={compact ? 2 : 5} />
 {:else if query.isError && !stale}
-  {@render problem(errorTitle)}
+  <QueryError {query} title={errorTitle} message={failure} {retryLabel} />
 {:else}
   {#if stale}
-    {@render problem('This didn’t refresh')}
+    <QueryError {query} title="This didn’t refresh" message={failure} {retryLabel} />
   {/if}
   {#if emptyWhen && empty}
     {@render empty()}

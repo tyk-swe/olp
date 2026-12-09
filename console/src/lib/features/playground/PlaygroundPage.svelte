@@ -23,10 +23,9 @@
 />
 
 <Callout tone="info" title="Request retention">
-  Standard runs keep prompts and outputs out of request history, though Requests
-  can show route, timing and usage when metadata retention is on. Negotiated
-  tool recovery can keep the source request and original response, encrypted,
-  for up to 24 hours.
+  Standard runs keep prompts and outputs out of request history, though Requests can show route, timing and usage when
+  metadata retention is on. Negotiated tool recovery can keep the source request and original response, encrypted, for
+  up to 24 hours.
 </Callout>
 
 <div class="playground-grid">
@@ -46,23 +45,17 @@
   {/key}
 {:else if playground.plan.kind === 'strict'}
   {#key playground.model.trim()}
-    <StrictToolPlayground
-      route={playground.model.trim()}
-      requestText={playground.rawJson}
-    />
+    <StrictToolPlayground route={playground.model.trim()} requestText={playground.rawJson} />
   {/key}
 {:else if playground.plan.kind === 'unavailable'}
   <div class="strict-client-unavailable">
     <Callout tone="info">
-      This route needs a native or negotiated public client. For the qualified
-      tool workflow, choose Advanced, Generation, OpenAI and the negotiated tool
-      template.
+      This route needs a native or negotiated public client. For the qualified tool workflow, choose Advanced,
+      Generation, OpenAI and the negotiated tool template.
     </Callout>
   </div>
 {:else if playground.plan.kind === 'audio'}
-  {#key playground.model.trim()}<AudioTranslationPlayground
-      route={playground.model.trim()}
-    />{/key}
+  {#key playground.model.trim()}<AudioTranslationPlayground route={playground.model.trim()} />{/key}
 {:else if playground.plan.kind === 'realtime'}
   <RealtimeTrace />
 {/if}

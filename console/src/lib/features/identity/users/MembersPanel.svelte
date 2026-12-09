@@ -1,27 +1,21 @@
 <script lang="ts">
+  import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
+  import Button from '#lib/components/Button.svelte';
   import ScrollTable from '#lib/components/ScrollTable.svelte';
   import type { User } from '#lib/domain/users/api.js';
   import { userQueries } from '#lib/domain/users/queries.js';
   import { userKeys } from '#lib/domain/users/userKeys.js';
 
   import { resolve } from '$app/paths';
-  import {
-    createQuery,
-    keepPreviousData,
-    useQueryClient
-  } from '@tanstack/svelte-query';
+  import { createQuery, keepPreviousData, useQueryClient } from '@tanstack/svelte-query';
   import { updateUser } from '#lib/features/identity/users/api.js';
   import type { CursorPage } from '#lib/management/http.js';
   import { errorMessage } from '#lib/management/http.js';
-  import {
-    cursorPaginationProps,
-    emptyCursorHistory
-  } from '#lib/listing/pagination.js';
+  import { cursorPaginationProps, emptyCursorHistory } from '#lib/listing/pagination.js';
   import { FIXED_ROLES } from '#lib/management/enums.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
   import CursorPagination from '#lib/components/CursorPagination.svelte';
   import ReadOnlyNote from '#lib/components/ReadOnlyNote.svelte';
-  import Callout from '#lib/components/Callout.svelte';
   import EmptyState from '#lib/components/EmptyState.svelte';
   import Menu from '#lib/components/Menu.svelte';
   import StatusBadge from '#lib/components/StatusBadge.svelte';
@@ -48,40 +42,38 @@
     selected = [];
   });
 
-  const users = createQuery(() => ({
-    ...userQueries.page(pagination.cursor),
-    placeholderData: keepPreviousData
-  }));
+  const users = createQuery(() => ({ ...userQueries.page(pagination.cursor), placeholderData: keepPreviousData }));
   const locked = $derived(write.busy || users.isPlaceholderData);
 
   /** Role changes and deactivation update the user and revoke sessions. */
   async function refreshUserViews() {
-    await queryClient.invalidateQueries({
-      queryKey: userKeys.root
-    });
+    await queryClient.invalidateQueries({ queryKey: userKeys.root });
   }
 
   function updateCachedUser(updated: User) {
-    queryClient.setQueryData<CursorPage<User>>(
-      userKeys.page(pagination.cursor),
-      (current) =>
-        current
-          ? {
-              ...current,
-              items: current.items.map((item) =>
-                item.id === updated.id ? updated : item
-              )
-            }
-          : current
+    queryClient.setQueryData<CursorPage<User>>(userKeys.page(pagination.cursor), (current) =>
+      current ? { ...current, items: current.items.map((item) => (item.id === updated.id ? updated : item)) } : current
     );
+  }
+
+  function activationConfirmation(target: string, active: boolean) {
+    return active
+      ? {
+          title: `Reactivate ${target}?`,
+          body: 'They’ll be able to sign in again with their current role.',
+          confirmLabel: 'Reactivate'
+        }
+      : {
+          title: `Deactivate ${target}?`,
+          body: 'They’re signed out right away and can’t sign in. API keys they created keep working until you revoke them.',
+          confirmLabel: 'Deactivate',
+          danger: true
+        };
   }
 
   let editing = $state<User | null>(null);
 
-  async function saveAccess(
-    user: User,
-    patch: Pick<User, 'role' | 'access_scope'>
-  ) {
+  async function saveAccess(user: User, patch: Pick<User, 'role' | 'access_scope'>) {
     return write.run(
       () => updateUser(user, patch),
       async (updated) => {
@@ -96,13 +88,9 @@
   }
 
   async function applyBulk() {
-    const members = (users.data?.items ?? []).filter(
-      (user) => selected.includes(user.id) && user.id !== viewer?.id
-    );
+    const members = (users.data?.items ?? []).filter((user) => selected.includes(user.id) && user.id !== viewer?.id);
     if (!members.length || !canManage || locked) return;
-    const role = bulkAction.startsWith('role:')
-      ? (bulkAction.slice(5) as User['role'])
-      : null;
+    const role = bulkAction.startsWith('role:') ? (bulkAction.slice(5) as User['role']) : null;
     const confirmed = await confirmAction(
       role
         ? {
@@ -110,18 +98,10 @@
             body: 'They’ll be signed out everywhere and pick up the new role when they sign in again.',
             confirmLabel: 'Change role'
           }
-        : bulkAction === 'deactivate'
-          ? {
-              title: `Deactivate ${members.length} ${members.length === 1 ? 'person' : 'people'}?`,
-              body: 'They’re signed out right away and can’t sign in. API keys they created keep working until you revoke them.',
-              confirmLabel: 'Deactivate',
-              danger: true
-            }
-          : {
-              title: `Reactivate ${members.length} ${members.length === 1 ? 'person' : 'people'}?`,
-              body: 'They’ll be able to sign in again with their current role.',
-              confirmLabel: 'Reactivate'
-            }
+        : activationConfirmation(
+            `${members.length} ${members.length === 1 ? 'person' : 'people'}`,
+            bulkAction === 'reactivate'
+          )
     );
     if (!confirmed) return;
     const patch = role ? { role } : { active: bulkAction === 'reactivate' };
@@ -131,15 +111,10 @@
         result.updated.forEach(updateCachedUser);
         selected = result.failed.map(({ user }) => user.id);
         await refreshUserViews();
-        if (result.updated.length)
-          notify(`Updated ${result.updated.length} of ${members.length}`);
+        if (result.updated.length) notify(`Updated ${result.updated.length} of ${members.length}`);
         if (result.failed.length)
           write.check(
-            formProblem(
-              result.failed
-                .map(({ user, message }) => `${user.display_name}: ${message}`)
-                .join(' ')
-            )
+            formProblem(result.failed.map(({ user, message }) => `${user.display_name}: ${message}`).join(' '))
           );
       },
       { key: 'bulk' }
@@ -149,20 +124,7 @@
   async function changeActive(user: User) {
     if (locked) return;
     const active = !user.active;
-    const confirmed = await confirmAction(
-      active
-        ? {
-            title: `Reactivate ${user.display_name}?`,
-            body: 'They’ll be able to sign in again with their current role.',
-            confirmLabel: 'Reactivate'
-          }
-        : {
-            title: `Deactivate ${user.display_name}?`,
-            body: 'They’re signed out right away and can’t sign in. API keys they created keep working until you revoke them.',
-            confirmLabel: 'Deactivate',
-            danger: true
-          }
-    );
+    const confirmed = await confirmAction(activationConfirmation(user.display_name, active));
     if (!confirmed) return;
 
     await write.run(
@@ -170,11 +132,7 @@
       async (updated) => {
         updateCachedUser(updated);
         await refreshUserViews();
-        notify(
-          active
-            ? `${updated.display_name} can sign in again`
-            : `Deactivated ${updated.display_name}`
-        );
+        notify(active ? `${updated.display_name} can sign in again` : `Deactivated ${updated.display_name}`);
       },
       { key: `active-${user.id}` }
     );
@@ -182,12 +140,10 @@
 </script>
 
 {#if !canManage}
-  <ReadOnlyNote>
-    Your role can see who has access but can’t change it.
-  </ReadOnlyNote>
+  <ReadOnlyNote>Your role can see who has access but can’t change it.</ReadOnlyNote>
 {/if}
 
-{#if write.error}<Callout tone="danger">{write.error}</Callout>{/if}
+<FormErrorSummary message={write.error} />
 
 <QueryView
   query={users}
@@ -199,48 +155,23 @@
   updating={users.isPlaceholderData}
 >
   {#snippet empty()}
-    <EmptyState title="No one here yet">
-      Invite people from the Invitations tab.
-    </EmptyState>
+    <EmptyState title="No one here yet">Invite people from the Invitations tab.</EmptyState>
   {/snippet}
-  {#if canManage && selected.length}<div
-      class="bulk-actions"
-      role="region"
-      aria-label="Selected people"
-    >
+  {#if canManage && selected.length}<div class="bulk-actions" role="region" aria-label="Selected people">
       <strong>{selected.length} selected</strong>
       <label>
-        <span class="sr-only">Action for selected people</span><select
-          bind:value={bulkAction}
-          disabled={write.busy}
-        >
-          <option value="deactivate">Deactivate</option><option
-            value="reactivate"
-          >
+        <span class="sr-only">Action for selected people</span><select bind:value={bulkAction} disabled={write.busy}>
+          <option value="deactivate">Deactivate</option><option value="reactivate">
             Reactivate
-          </option>{#each FIXED_ROLES as role (role)}<option
-              value={`role:${role}`}
-            >
+          </option>{#each FIXED_ROLES as role (role)}<option value={`role:${role}`}>
               Make {ROLE_DETAILS[role].label.toLowerCase()}
             </option>{/each}
         </select>
       </label>
-      <button
-        class="button button-primary"
-        type="button"
-        disabled={write.busy}
-        onclick={applyBulk}
-      >
+      <Button variant="primary" disabled={write.busy} onclick={applyBulk}>
         {write.key === 'bulk' ? 'Applying…' : 'Apply'}
-      </button>
-      <button
-        class="button button-quiet"
-        type="button"
-        disabled={write.busy}
-        onclick={() => (selected = [])}
-      >
-        Clear
-      </button>
+      </Button>
+      <Button variant="quiet" disabled={write.busy} onclick={() => (selected = [])}>Clear</Button>
     </div>
   {/if}
 
@@ -254,18 +185,13 @@
                   type="checkbox"
                   aria-label="Select everyone on this page"
                   disabled={locked}
-                  checked={Boolean(
-                    users.data.items.filter((user) => user.id !== viewer?.id)
-                      .length
-                  ) &&
+                  checked={Boolean(users.data.items.filter((user) => user.id !== viewer?.id).length) &&
                     users.data.items
                       .filter((user) => user.id !== viewer?.id)
                       .every((user) => selected.includes(user.id))}
                   onchange={(event) =>
                     (selected = event.currentTarget.checked
-                      ? users.data.items
-                          .filter((user) => user.id !== viewer?.id)
-                          .map((user) => user.id)
+                      ? users.data.items.filter((user) => user.id !== viewer?.id).map((user) => user.id)
                       : [])}
                 />
               </th>
@@ -292,9 +218,9 @@
               <td>
                 <strong>
                   {user.display_name}
-                </strong>{#if user.id === viewer?.id}<span class="you">
-                    You
-                  </span>{/if}<br /><small class="muted">{user.email}</small>
+                </strong>{#if user.id === viewer?.id}<span class="you"> You </span>{/if}<br /><small class="muted">
+                  {user.email}
+                </small>
               </td>
               <td>
                 {ROLE_DETAILS[user.role].label}<br /><small class="muted">
@@ -302,20 +228,13 @@
                 </small>
               </td>
               <td>
-                <StatusBadge
-                  label={user.active ? 'Active' : 'Deactivated'}
-                  tone={user.active ? 'success' : 'danger'}
-                />
+                <StatusBadge label={user.active ? 'Active' : 'Deactivated'} tone={user.active ? 'success' : 'danger'} />
               </td>
               <td>{formatDay(user.created_at)}</td>
               <td class="row-actions">
                 <Menu label={`Actions for ${user.display_name}`}>
                   {#if canManage && user.id !== viewer?.id}
-                    {#if user.active}<button
-                        type="button"
-                        disabled={locked}
-                        onclick={() => (editing = user)}
-                      >
+                    {#if user.active}<button type="button" disabled={locked} onclick={() => (editing = user)}>
                         Change access
                       </button>{/if}
                     <button
@@ -328,9 +247,7 @@
                     </button>
                     <hr />
                   {/if}
-                  <a href={`${resolve('keys')}?created_by=${user.id}`}>
-                    API keys they created
-                  </a>
+                  <a href={`${resolve('keys')}?created_by=${user.id}`}> API keys they created </a>
                 </Menu>
               </td>
             </tr>
@@ -349,11 +266,7 @@
 
 {#if editing}
   {@const user = editing}
-  <MemberAccessDialog
-    {user}
-    onSave={(patch) => saveAccess(user, patch)}
-    onClose={() => (editing = null)}
-  />
+  <MemberAccessDialog {user} onSave={(patch) => saveAccess(user, patch)} onClose={() => (editing = null)} />
 {/if}
 
 <style>

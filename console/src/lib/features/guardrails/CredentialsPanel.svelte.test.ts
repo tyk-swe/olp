@@ -1,12 +1,7 @@
 import { expect, it, vi } from 'vitest';
 import { json, serve } from '#lib/session/test/transport.js';
 import { eventually } from '#test/eventually.js';
-import {
-  mountWithState,
-  reportedError,
-  setFieldValue,
-  submitForm
-} from '#test/mount.js';
+import { mountWithState, reportedError, setFieldValue, submitForm } from '#test/mount.js';
 import CredentialsPanel from './CredentialsPanel.svelte';
 
 it('reports an unusable secret at the JSON field before writing it', async () => {

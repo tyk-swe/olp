@@ -5,6 +5,7 @@
   import type { SessionUser } from '#lib/session/api.js';
   import InstallationMark from '#lib/shell/branding/InstallationMark.svelte';
   import CommandPalette from '#lib/shell/CommandPalette.svelte';
+  import Button from '#lib/components/Button.svelte';
   import NavIcon from '#lib/components/NavIcon.svelte';
   import Sidebar from '#lib/shell/Sidebar.svelte';
   import { breadcrumbs, paletteEntries } from '#lib/shell/navigation.js';
@@ -31,8 +32,7 @@
   afterNavigate(() => drawer?.close());
 
   function shortcut(event: KeyboardEvent) {
-    if (event.key.toLowerCase() !== 'k' || !(event.metaKey || event.ctrlKey))
-      return;
+    if (event.key.toLowerCase() !== 'k' || !(event.metaKey || event.ctrlKey)) return;
     event.preventDefault();
     paletteOpen = !paletteOpen;
   }
@@ -62,9 +62,10 @@
 
   <div class="column">
     <header class="topbar" class:bare={crumbs.length < 2}>
-      <button
-        class="button button-quiet button-icon menu-button"
-        type="button"
+      <Button
+        class="menu-button"
+        variant="quiet"
+        icon
         aria-label="Open navigation"
         aria-haspopup="dialog"
         onclick={() => {
@@ -73,7 +74,7 @@
         }}
       >
         <NavIcon name="menu" />
-      </button>
+      </Button>
       <span class="mobile-brand" aria-hidden="true">
         <InstallationMark size={20} />
       </span>
@@ -82,15 +83,9 @@
           <ol>
             {#each crumbs as crumb, index (index)}
               <li>
-                {#if crumb.href && index < crumbs.length - 1}<a
-                    href={crumb.href}
-                  >
+                {#if crumb.href && index < crumbs.length - 1}<a href={crumb.href}>
                     {crumb.label}
-                  </a>{:else}<span
-                    aria-current={index === crumbs.length - 1
-                      ? 'page'
-                      : undefined}
-                  >
+                  </a>{:else}<span aria-current={index === crumbs.length - 1 ? 'page' : undefined}>
                     {crumb.label}
                   </span>{/if}
               </li>
@@ -98,14 +93,9 @@
           </ol>
         </nav>
       {/if}
-      <button
-        class="button button-quiet button-icon search-button"
-        type="button"
-        aria-label="Search the console"
-        onclick={openSearch}
-      >
+      <Button class="search-button" variant="quiet" icon aria-label="Search the console" onclick={openSearch}>
         <NavIcon name="search" />
-      </button>
+      </Button>
     </header>
 
     <main id="main-content" tabindex="-1">
@@ -115,13 +105,7 @@
             <strong>Sign out failed</strong>
             <p>{signOutError} Your session may still be active.</p>
           </div>
-          <button
-            class="button button-secondary"
-            type="button"
-            onclick={onSignOut}
-          >
-            Try again
-          </button>
+          <Button onclick={onSignOut}>Try again</Button>
         </div>
       {/if}
       {@render children()}
@@ -138,22 +122,14 @@
     if (event.target === drawer) drawer.close();
   }}
 >
-  <button
-    class="button button-quiet button-icon close"
-    type="button"
-    aria-label="Close navigation"
-    onclick={() => drawer?.close()}
-  >
+  <Button class="close" variant="quiet" icon aria-label="Close navigation" onclick={() => drawer?.close()}>
     <NavIcon name="close" />
-  </button>
+  </Button>
   {#if drawerOpen}{@render sidebar(() => drawer?.close())}{/if}
 </dialog>
 
 {#if paletteOpen}
-  <CommandPalette
-    entries={paletteEntries(user)}
-    onClose={() => (paletteOpen = false)}
-  />
+  <CommandPalette entries={paletteEntries(user)} onClose={() => (paletteOpen = false)} />
 {/if}
 
 <style>
@@ -223,12 +199,11 @@
   .crumbs [aria-current='page'] {
     color: var(--foreground);
   }
-  .menu-button,
-  .search-button,
+  .topbar :global(:is(.menu-button, .search-button)),
   .mobile-brand {
     display: none;
   }
-  .search-button {
+  .topbar :global(.search-button) {
     margin-left: auto;
   }
   main {
@@ -281,7 +256,7 @@
       opacity: 0;
     }
   }
-  .drawer .close {
+  .drawer :global(.close) {
     position: absolute;
     z-index: 1;
     top: 0.625rem;
@@ -302,8 +277,7 @@
     .topbar {
       padding: 0 0.5rem;
     }
-    .menu-button,
-    .search-button {
+    .topbar :global(:is(.menu-button, .search-button)) {
       display: inline-flex;
     }
     .mobile-brand {

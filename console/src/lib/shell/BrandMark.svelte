@@ -2,13 +2,7 @@
   let { size = 24 }: { size?: number } = $props();
 </script>
 
-<svg
-  class="mark"
-  width={size}
-  height={size}
-  viewBox="0 0 32 32"
-  aria-hidden="true"
->
+<svg class="mark" width={size} height={size} viewBox="0 0 32 32" aria-hidden="true">
   <path
     fill="none"
     stroke="currentColor"

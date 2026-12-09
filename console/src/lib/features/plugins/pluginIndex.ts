@@ -7,9 +7,7 @@ export function pluginProblem(error: unknown): string {
   return field ? `${message} (${field})` : message;
 }
 
-export function pluginTitle(plugin: {
-  manifest: { name: string; version: string };
-}): string {
+export function pluginTitle(plugin: { manifest: { name: string; version: string } }): string {
   return `${plugin.manifest.name} ${plugin.manifest.version}`;
 }
 
@@ -24,9 +22,7 @@ export function indexEntryForDigest(
   digest: string
 ): { plugin: PluginIndexEntry; release: PluginIndexRelease } | null {
   for (const plugin of index?.items ?? []) {
-    const release = plugin.releases.find(
-      (candidate) => candidate.digest === digest
-    );
+    const release = plugin.releases.find((candidate) => candidate.digest === digest);
     if (release) return { plugin, release };
   }
   return null;

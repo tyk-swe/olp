@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Button from '#lib/components/Button.svelte';
   import CopyButton from '#lib/components/CopyButton.svelte';
   import StatusBadge from '#lib/components/StatusBadge.svelte';
   import { formatDate } from '#lib/format.js';
@@ -35,44 +36,31 @@
   {@const keyName = directory?.keys.get(item.api_key_id)}
   {#snippet actions()}
     {#if onShowAttempts}
-      <button
-        type="button"
-        class="button button-secondary button-sm"
-        disabled={stale}
-        onclick={() => onShowAttempts(item.id)}
-      >
-        View attempts
-      </button>
+      <Button small disabled={stale} onclick={() => onShowAttempts(item.id)}>View attempts</Button>
     {/if}
     {#if allowed && !item.retired_at}
-      <button
-        type="button"
-        class="button button-danger button-sm"
+      <Button
+        variant="danger"
+        small
+        busy={retiringKey === item.id}
         disabled={stale || !!retiringKey}
-        aria-busy={retiringKey === item.id}
         onclick={() => onRetire(item)}
       >
         {retiringKey === item.id ? 'Retiring…' : 'Retire tree'}
-      </button>
+      </Button>
     {/if}
   {/snippet}
   <ResourceCard
     title={item.conversation}
-    actions={onShowAttempts || (allowed && !item.retired_at)
-      ? actions
-      : undefined}
+    actions={onShowAttempts || (allowed && !item.retired_at) ? actions : undefined}
   >
     <div class="badges">
-      <StatusBadge
-        label={item.retired_at ? 'Retired' : 'Active pin'}
-        tone={item.retired_at ? 'neutral' : 'success'}
-      />
+      <StatusBadge label={item.retired_at ? 'Retired' : 'Active pin'} tone={item.retired_at ? 'neutral' : 'success'} />
     </div>
     <dl class="detail-list">
       <dt>Route & key</dt>
       <dd>
-        {route ? `/code/${route.slug}` : shortId(item.route_id)} · {keyName ??
-          shortId(item.api_key_id)}
+        {route ? `/code/${route.slug}` : shortId(item.route_id)} · {keyName ?? shortId(item.api_key_id)}
       </dd>
       <dt>First target</dt>
       <dd>
@@ -99,22 +87,12 @@
       <dt>Binding ID</dt>
       <dd class="id-cell">
         <code title={item.id}>{shortId(item.id)}</code>
-        <CopyButton
-          value={item.id}
-          label="Copy"
-          ariaLabel="Copy binding ID"
-          class="button button-quiet button-sm"
-        />
+        <CopyButton value={item.id} label="Copy" ariaLabel="Copy binding ID" class="button button-quiet button-sm" />
       </dd>
       <dt>Root ID</dt>
       <dd class="id-cell">
         <code title={item.root_id}>{shortId(item.root_id)}</code>
-        <CopyButton
-          value={item.root_id}
-          label="Copy"
-          ariaLabel="Copy root ID"
-          class="button button-quiet button-sm"
-        />
+        <CopyButton value={item.root_id} label="Copy" ariaLabel="Copy root ID" class="button button-quiet button-sm" />
       </dd>
     </dl>
   </ResourceCard>

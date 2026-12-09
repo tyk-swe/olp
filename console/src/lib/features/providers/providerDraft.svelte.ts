@@ -1,7 +1,4 @@
-import {
-  ConfigurationDraft,
-  type ConfigurationPatch
-} from './configurationDraft.svelte';
+import { ConfigurationDraft, type ConfigurationPatch } from './configurationDraft.svelte';
 import type { NativePath, NativeValue } from '#lib/nativeJson.js';
 import type { ProviderAuthMode } from './providers';
 import type { Provider, ProviderKind } from '#lib/domain/providers/api.js';
@@ -11,18 +8,14 @@ function setProfileId(document: ConfigurationDraft, input: string): void {
   const previous = document.text(['profile_id']);
   const updates: ConfigurationPatch[] = [
     [['profile_id'], input || undefined],
-    ...(previous !== input
-      ? ([[['batch_storage'], null]] as ConfigurationPatch[])
-      : [])
+    ...(previous !== input ? ([[['batch_storage'], null]] as ConfigurationPatch[]) : [])
   ];
   document.patch(updates);
 }
 
 function readCredentialHeaders(document: ConfigurationDraft): string {
   const headers = document.at(['options', 'credential_headers']);
-  return Array.isArray(headers)
-    ? headers.filter((value) => typeof value === 'string').join(', ')
-    : '';
+  return Array.isArray(headers) ? headers.filter((value) => typeof value === 'string').join(', ') : '';
 }
 
 function parseCredentialHeaders(headers: string): string[] {
@@ -46,26 +39,15 @@ type ProviderConfigurationAccess = Pick<
 >;
 
 type ProviderConfigurationAccessors = {
-  readonly [K in keyof ProviderConfigurationAccess]: TypedPropertyDescriptor<
-    ProviderConfigurationAccess[K]
-  >;
+  readonly [K in keyof ProviderConfigurationAccess]: TypedPropertyDescriptor<ProviderConfigurationAccess[K]>;
 };
 
-function trimmedConfigurationText(
-  document: ConfigurationDraft,
-  path: NativePath
-): TypedPropertyDescriptor<string> {
-  return {
-    get: () => document.text(path),
-    set: (input) => document.set(path, input.trim() || null)
-  };
+function trimmedConfigurationText(document: ConfigurationDraft, path: NativePath): TypedPropertyDescriptor<string> {
+  return { get: () => document.text(path), set: (input) => document.set(path, input.trim() || null) };
 }
 
-function providerConfigurationAccessors(
-  document: ConfigurationDraft
-): ProviderConfigurationAccessors {
-  const trimmed = (path: NativePath) =>
-    trimmedConfigurationText(document, path);
+function providerConfigurationAccessors(document: ConfigurationDraft): ProviderConfigurationAccessors {
+  const trimmed = (path: NativePath) => trimmedConfigurationText(document, path);
   return {
     endpoint: trimmed(['endpoint']),
     apiVersion: trimmed(['api_version']),
@@ -76,19 +58,14 @@ function providerConfigurationAccessors(
       get: () => document.text(['auth_mode']) as ProviderAuthMode,
       set: (input) => document.set(['auth_mode'], input)
     },
-    profileId: {
-      get: () => document.text(['profile_id']),
-      set: (input) => setProfileId(document, input)
-    },
+    profileId: { get: () => document.text(['profile_id']), set: (input) => setProfileId(document, input) },
     profileRevision: {
       get: () => document.text(['profile_revision']),
       set: (input) => document.set(['profile_revision'], input || undefined)
     },
     options: {
-      get: () =>
-        document.at(['options']) as Provider['configuration']['options'],
-      set: (input) =>
-        document.set(['options'], input as NativeValue | undefined)
+      get: () => document.at(['options']) as Provider['configuration']['options'],
+      set: (input) => document.set(['options'], input as NativeValue | undefined)
     }
   };
 }
@@ -106,17 +83,10 @@ export class ProviderEditDraft implements ProviderEditValues {
   declare profileRevision: string;
   declare options: Provider['configuration']['options'];
 
-  constructor(
-    name: string,
-    configuration: Provider['configuration'],
-    lockedKind?: string
-  ) {
+  constructor(name: string, configuration: Provider['configuration'], lockedKind?: string) {
     this.name = name;
     this.document = new ConfigurationDraft(configuration, lockedKind);
-    Object.defineProperties(
-      this,
-      providerConfigurationAccessors(this.document)
-    );
+    Object.defineProperties(this, providerConfigurationAccessors(this.document));
   }
 }
 
@@ -140,10 +110,7 @@ export class ProviderCreateDraft implements ProviderDraft {
 
   constructor(configuration: Provider['configuration']) {
     this.document = new ConfigurationDraft(configuration);
-    Object.defineProperties(
-      this,
-      providerConfigurationAccessors(this.document)
-    );
+    Object.defineProperties(this, providerConfigurationAccessors(this.document));
   }
 
   get kind(): ProviderKind {
@@ -164,9 +131,6 @@ export class ProviderCreateDraft implements ProviderDraft {
     return readCredentialHeaders(this.document);
   }
   set credentialHeaders(headers: string) {
-    this.document.set(
-      ['options', 'credential_headers'],
-      parseCredentialHeaders(headers)
-    );
+    this.document.set(['options', 'credential_headers'], parseCredentialHeaders(headers));
   }
 }

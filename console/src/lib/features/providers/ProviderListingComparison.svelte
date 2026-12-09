@@ -1,19 +1,15 @@
 <script lang="ts">
+  import Button from '#lib/components/Button.svelte';
   import Callout from '#lib/components/Callout.svelte';
-  import { usePrincipalLifetime } from '#lib/editing/mutationIntent.svelte.js';
   import { formatDate } from '#lib/format.js';
   import type { ProviderListingComparison } from '#lib/features/providers/models.js';
   import type { Provider } from '#lib/domain/providers/api.js';
   import type { ProviderEditor } from './providerEditor.svelte';
 
-  let { current, editor }: { current: Provider; editor: ProviderEditor } =
-    $props();
+  let { current, editor }: { current: Provider; editor: ProviderEditor } = $props();
   const busy = $derived(editor.view.busy);
   const comparing = $derived(busy === 'listing-comparison');
   let result = $state<ProviderListingComparison>();
-  usePrincipalLifetime(() => {
-    result = undefined;
-  });
 
   async function compare() {
     const comparison = await editor.compareListing();
@@ -22,25 +18,18 @@
 </script>
 
 {#if current.configuration.kind === 'anthropic' && current.state === 'active' && current.active_revision != null}
-  <div class="listing-comparison">
+  <div class="listing-comparison stack">
     <div class="listing-heading">
       <div>
         <h3>Published listing comparison</h3>
         <p class="section-help">
-          Compares the full upstream model listing, read with the credential
-          published in revision {current.active_revision}, with the published
-          models. It changes nothing.
+          Compares the full upstream model listing, read with the credential published in revision {current.active_revision},
+          with the published models. It changes nothing.
         </p>
       </div>
-      <button
-        class="button button-secondary button-sm"
-        type="button"
-        onclick={compare}
-        aria-busy={comparing}
-        disabled={!editor.canManage || Boolean(busy)}
-      >
+      <Button small onclick={compare} busy={comparing} disabled={!editor.canManage || Boolean(busy)}>
         {comparing ? 'Comparing…' : 'Compare upstream listing'}
-      </button>
+      </Button>
     </div>
     {#if result}
       <div aria-live="polite">
@@ -82,9 +71,8 @@
           {#if result.not_listed.length}
             <h4>Not listed</h4>
             <p class="muted">
-              These models were listed for this published credential before and
-              are absent from the complete listing now. Not listed does not mean
-              the model is retired.
+              These models were listed for this published credential before and are absent from the complete listing
+              now. Not listed does not mean the model is retired.
             </p>
             <ul>
               {#each result.not_listed as model (model.upstream_model)}
@@ -108,9 +96,8 @@
           {#if result.unverified.length}
             <h4>Unverified omissions</h4>
             <p class="muted">
-              These published models are absent, but they have no record of
-              appearing in a complete listing for this endpoint, API version and
-              credential version, so they are not marked missing.
+              These published models are absent, but they have no record of appearing in a complete listing for this
+              endpoint, API version and credential version, so they are not marked missing.
             </p>
             <ul>
               {#each result.unverified as model (model.upstream_model)}
@@ -130,9 +117,7 @@
             </ul>
           {/if}
           {#if !result.new_models.length && !result.changed_display_names.length && !result.not_listed.length && !result.unverified.length}
-            <p class="muted">
-              The complete listing matches the published inventory.
-            </p>
+            <p class="muted">The complete listing matches the published inventory.</p>
           {/if}
         {/if}
       </div>
@@ -142,8 +127,6 @@
 
 <style>
   .listing-comparison {
-    display: grid;
-    gap: var(--space);
     padding-top: var(--space);
     border-top: 1px solid var(--border-hairline);
   }

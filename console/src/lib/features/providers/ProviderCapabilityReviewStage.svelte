@@ -1,27 +1,28 @@
 <script lang="ts">
-  import Callout from '#lib/components/Callout.svelte';
-  import EmptyState from '#lib/components/EmptyState.svelte';
-  import ScrollTable from '#lib/components/ScrollTable.svelte';
-  import Skeleton from '#lib/components/Skeleton.svelte';
+  import Button from '#lib/components/Button.svelte';
+  import QueryTable from '#lib/components/QueryTable.svelte';
   import type {
     CapabilityCertification,
     CapabilityDeclaration,
-    ProviderModel
+    ProviderModelPage
   } from '#lib/features/providers/models.js';
   import type { Provider } from '#lib/domain/providers/api.js';
-  import {
-    cursorPaginationProps,
-    type CursorHistory
-  } from '#lib/listing/pagination.js';
-  import CursorPagination from '#lib/components/CursorPagination.svelte';
+  import type { CursorHistory } from '#lib/listing/pagination.js';
   import { formatDate } from '#lib/format.js';
   import CapabilityReview from '#lib/features/providers/CapabilityReview.svelte';
 
+  type ModelsQuery = {
+    data?: ProviderModelPage;
+    isPending: boolean;
+    isError: boolean;
+    isFetching: boolean;
+    error: unknown;
+    refetch: () => Promise<unknown>;
+  };
+
   let {
     provider,
-    models,
-    modelsPending,
-    modelsError,
+    modelsQuery,
     capabilityOptions,
     optionsPending,
     optionsError,
@@ -31,13 +32,10 @@
     pagination,
     nextCursor,
     onSave,
-    onCertify,
-    onRetryModels
+    onCertify
   }: {
     provider: Provider;
-    models: ProviderModel[];
-    modelsPending: boolean;
-    modelsError: boolean;
+    modelsQuery: ModelsQuery;
     capabilityOptions: CapabilityDeclaration[];
     optionsPending: boolean;
     optionsError: boolean;
@@ -53,108 +51,76 @@
       providerEtag: string
     ) => Promise<boolean>;
     onCertify: (modelId: string) => void | Promise<void>;
-    onRetryModels: () => void;
   } = $props();
 
   const disabled = $derived(Boolean(busy));
+  const modelsEmpty = $derived(!modelsQuery.data?.items.length && pagination.history.length === 0);
 </script>
 
 <h2 id="capability-heading">Review model capabilities</h2>
-<p class="description">
-  Your review is recorded as <code>declared</code>. Every native and compatible
-  capability tuple also needs server certification for this exact draft.
+<p class="muted">
+  Your review is recorded as <code>declared</code>. Every native and compatible capability tuple also needs server
+  certification for this exact draft.
 </p>
-{#if modelsError}
-  <Callout tone="danger">
-    The discovered models could not be loaded.
-    {#snippet actions()}<button
-        class="button button-secondary button-sm"
-        type="button"
-        onclick={onRetryModels}
-      >
-        Retry
-      </button>{/snippet}
-  </Callout>
-{:else if modelsPending}
-  <Skeleton label="Loading discovered models…" />
-{:else if !models.length && pagination.history.length === 0}
-  <EmptyState title="No models to review">
-    Run discovery again, or declare upstream model identifiers.
-  </EmptyState>
-{:else}
-  <ScrollTable label="Models to review">
-    <table class="data-table">
-      <thead><tr><th>Model</th><th>Explicit capability review</th></tr></thead>
-      <tbody>
-        {#each models as model (model.id)}
-          <tr>
-            <td>
-              <strong>{model.display_name}</strong><br />
-              <code>{model.upstream_model}</code>
-              {#if model.discovered_at}<br /><small class="discovered">
-                  Discovered {formatDate(model.discovered_at)}
-                </small>{/if}
-            </td>
-            <td>
-              <CapabilityReview
-                {model}
-                providerEtag={provider.etag}
-                options={capabilityOptions}
-                {optionsPending}
-                {optionsError}
-                {disabled}
-                {reloadVersion}
-                certification={certificationResults[model.id]}
-                onSave={(enabled, capabilities, providerEtag) =>
-                  onSave(model.id, enabled, capabilities, providerEtag)}
-              />
-              <div class="certification-action">
-                <button
-                  class="button button-secondary button-sm"
-                  type="button"
-                  onclick={() => onCertify(model.id)}
-                  aria-busy={busy === `certify-${model.id}`}
-                  disabled={disabled || !model.capabilities.length}
-                >
-                  {busy === `certify-${model.id}`
-                    ? 'Server-certifying…'
-                    : 'Server-certify capabilities'}
-                </button>
-                {#if certificationResults[model.id]}
-                  {@const certification = certificationResults[model.id]}
-                  <span
-                    class="badge {certification.status === 'succeeded'
-                      ? 'success'
-                      : 'warning'}"
-                  >
-                    {certification.certified_count}/{certification.attempted_count}
-                    certified
-                  </span>
-                {/if}
-              </div>
-            </td>
-          </tr>
-        {/each}
-      </tbody>
-    </table>
-  </ScrollTable>
-  <CursorPagination
-    {...cursorPaginationProps(pagination, nextCursor)}
-    label="Provider wizard model pages"
-  />
-{/if}
+<QueryTable
+  query={modelsQuery}
+  rows={modelsQuery.data?.items}
+  key={(model) => model.id}
+  label="Models to review"
+  loading="Loading discovered models…"
+  failure="The discovered models could not be loaded."
+  retryLabel="Retry"
+  busy={false}
+  emptyWhen={modelsEmpty}
+  emptyTitle="No models to review"
+  emptyText="Run discovery again, or declare upstream model identifiers."
+  columns={['Model', 'Explicit capability review']}
+  pages={modelsEmpty ? undefined : { state: pagination, next: nextCursor, label: 'Provider wizard model pages' }}
+>
+  {#snippet row(model)}
+    <td>
+      <strong>{model.display_name}</strong><br />
+      <code>{model.upstream_model}</code>
+      {#if model.discovered_at}<br /><small class="muted">
+          Discovered {formatDate(model.discovered_at)}
+        </small>{/if}
+    </td>
+    <td>
+      <CapabilityReview
+        {model}
+        providerEtag={provider.etag}
+        options={capabilityOptions}
+        {optionsPending}
+        {optionsError}
+        {disabled}
+        {reloadVersion}
+        certification={certificationResults[model.id]}
+        onSave={(enabled, capabilities, providerEtag) => onSave(model.id, enabled, capabilities, providerEtag)}
+      />
+      <div class="certification-action">
+        <Button
+          small
+          onclick={() => onCertify(model.id)}
+          busy={busy === `certify-${model.id}`}
+          disabled={disabled || !model.capabilities.length}
+        >
+          {busy === `certify-${model.id}` ? 'Server-certifying…' : 'Server-certify capabilities'}
+        </Button>
+        {#if certificationResults[model.id]}
+          {@const certification = certificationResults[model.id]}
+          <span class="badge {certification.status === 'succeeded' ? 'success' : 'warning'}">
+            {certification.certified_count}/{certification.attempted_count}
+            certified
+          </span>
+        {/if}
+      </div>
+    </td>
+  {/snippet}
+</QueryTable>
 
 <style>
   h2 {
     margin-bottom: 0.5rem;
-  }
-
-  .description {
-    color: var(--foreground-muted);
-  }
-
-  .discovered {
-    color: var(--foreground-muted);
   }
 
   .certification-action {

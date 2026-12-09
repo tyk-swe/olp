@@ -1,28 +1,18 @@
 <script lang="ts">
+  import Button from '#lib/components/Button.svelte';
   import Callout from '#lib/components/Callout.svelte';
   import InputField from '#lib/components/InputField.svelte';
-  import {
-    useMutation,
-    type ActionFeedback
-  } from '#lib/editing/action.svelte.js';
+  import { useMutation, type ActionFeedback } from '#lib/editing/action.svelte.js';
   import { focusFormError } from '#lib/editing/focusError.js';
   import { notify } from '#lib/components/toasts.svelte.js';
   import { updateNotificationRule, type NotificationRule } from './api';
-  import {
-    silenceServerFields,
-    validateSilence,
-    type SilenceField
-  } from './silenceDraft';
+  import { silenceServerFields, validateSilence, type SilenceField } from './silenceDraft';
 
   let {
     rule,
     disabled,
     saved
-  }: {
-    rule: NotificationRule;
-    disabled: boolean;
-    saved: (rule: NotificationRule) => Promise<void>;
-  } = $props();
+  }: { rule: NotificationRule; disabled: boolean; saved: (rule: NotificationRule) => Promise<void> } = $props();
 
   const action = useMutation<SilenceField>();
   let startsAt = $state('');
@@ -58,13 +48,9 @@
     return () => clearTimeout(timer);
   });
 
-  const utcLabel = (date: string) =>
-    date.replace('T', ' ').replace(/(?:\.0+)?Z$/, ' UTC');
+  const utcLabel = (date: string) => date.replace('T', ' ').replace(/(?:\.0+)?Z$/, ' UTC');
 
-  function setSilence(
-    window: NotificationRule['silence'],
-    feedback?: ActionFeedback<SilenceField>
-  ) {
+  function setSilence(window: NotificationRule['silence'], feedback?: ActionFeedback<SilenceField>) {
     return action.submit(
       { current: rule, patch: { silence: window } },
       ({ current, patch }, key) => updateNotificationRule(current, patch, key),
@@ -78,16 +64,12 @@
     );
   }
 
-  async function schedule(
-    event: SubmitEvent & { currentTarget: HTMLFormElement }
-  ) {
+  async function schedule(event: SubmitEvent & { currentTarget: HTMLFormElement }) {
     event.preventDefault();
     const form = event.currentTarget;
     const checked = validateSilence(startsAt, endsAt);
     if (!action.check(checked)) return focusFormError(form);
-    const accepted = await setSilence(checked.value, {
-      serverFields: silenceServerFields
-    });
+    const accepted = await setSilence(checked.value, { serverFields: silenceServerFields });
     if (!accepted) await focusFormError(form);
   }
 </script>
@@ -95,9 +77,8 @@
 <section class="silence-editor" aria-labelledby="rule-silence-title">
   <h3 id="rule-silence-title">Notification silence</h3>
   <p class="section-help">
-    Pauses new triggers and repeats for this alert only. Evaluation and delivery
-    history continue, and previously queued deliveries and their recoveries
-    still send.
+    Pauses new triggers and repeats for this alert only. Evaluation and delivery history continue, and previously queued
+    deliveries and their recoveries still send.
   </p>
   <p class="silence-status" aria-live="polite">
     <strong>{status}</strong>
@@ -114,15 +95,9 @@
   </p>
   {#if action.error}<Callout tone="danger">{action.error}</Callout>{/if}
   {#if status === 'Scheduled' || status === 'Active'}
-    <button
-      class="button button-secondary button-sm"
-      type="button"
-      disabled={disabled || action.busy}
-      aria-busy={action.busy}
-      onclick={() => setSilence(null)}
-    >
+    <Button small disabled={disabled || action.busy} aria-busy={action.busy} onclick={() => setSilence(null)}>
       Cancel silence
-    </button>
+    </Button>
   {:else}
     <form class="silence-fields" novalidate onsubmit={schedule}>
       <InputField
@@ -142,14 +117,7 @@
         disabled={disabled || action.busy}
       />
       <div class="page-actions">
-        <button
-          class="button button-secondary button-sm"
-          type="submit"
-          disabled={disabled || action.busy}
-          aria-busy={action.busy}
-        >
-          Schedule silence
-        </button>
+        <Button small type="submit" disabled={disabled || action.busy} aria-busy={action.busy}>Schedule silence</Button>
       </div>
     </form>
   {/if}

@@ -23,16 +23,10 @@ it('keeps previous sessions read only while the next page loads', async () => {
           }),
     ['read']
   );
-  const { target } = mountWithState(ActiveSessionsPanel, undefined, {
-    attach: true
-  });
-  await eventually(() =>
-    expect(findButton(target, 'Revoke')?.disabled).toBe(false)
-  );
+  const { target } = mountWithState(ActiveSessionsPanel, undefined, { attach: true });
+  await eventually(() => expect(findButton(target, 'Revoke')?.disabled).toBe(false));
 
   clickButton(target, 'Next');
 
-  await eventually(() =>
-    expect(findButton(target, 'Revoke')?.disabled).toBe(true)
-  );
+  await eventually(() => expect(findButton(target, 'Revoke')?.disabled).toBe(true));
 });

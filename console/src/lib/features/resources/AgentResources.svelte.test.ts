@@ -2,12 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { routeKeys } from '#lib/domain/routes/routeKeys.js';
 import { json, serve } from '#lib/session/test/transport.js';
 import { eventually } from '#test/eventually.js';
-import {
-  findButton,
-  mountWithState,
-  reportedError,
-  setFieldValue as setValue
-} from '#test/mount.js';
+import { findButton, mountWithState, reportedError, setFieldValue as setValue } from '#test/mount.js';
 import AgentResources from './AgentResources.svelte';
 
 const hex32 = (digit: string) => digit.repeat(32);
@@ -34,18 +29,14 @@ function mountAgents(
 
   const { target, client } = mountWithState(AgentResources, undefined, {
     attach: true,
-    configureClient: (queryClient) =>
-      queryClient.setQueryDefaults(routeKeys.all(), { retry: false })
+    configureClient: (queryClient) => queryClient.setQueryDefaults(routeKeys.all(), { retry: false })
   });
 
   const button = (label: string) => findButton(target, label);
   const inputByLabel = <T extends HTMLElement>(label: string) =>
-    [...target.querySelectorAll('label')].find((item) =>
-      item.textContent?.includes(label)
-    )?.control as T | undefined;
+    [...target.querySelectorAll('label')].find((item) => item.textContent?.includes(label))?.control as T | undefined;
 
-  const refreshRoutes = () =>
-    client.refetchQueries({ queryKey: routeKeys.all() });
+  const refreshRoutes = () => client.refetchQueries({ queryKey: routeKeys.all() });
 
   return { target, button, inputByLabel, refreshRoutes };
 }
@@ -76,11 +67,7 @@ describe('AgentResources', () => {
       return json({ agents: [] });
     });
 
-    await eventually(() =>
-      expect(
-        target.querySelector('option[value="gemini-agents"]')
-      ).not.toBeNull()
-    );
+    await eventually(() => expect(target.querySelector('option[value="gemini-agents"]')).not.toBeNull());
 
     const keyInput = inputByLabel<HTMLInputElement>('Inference API key')!;
     const routeSelect = inputByLabel<HTMLSelectElement>('Published route')!;
@@ -92,11 +79,7 @@ describe('AgentResources', () => {
     setValue(defInput, '{"b":2,"a":1}');
 
     button('Create agent')?.click();
-    await eventually(() =>
-      expect(target.querySelector('[role="alert"]')?.textContent).toContain(
-        'HTTP 409'
-      )
-    );
+    await eventually(() => expect(target.querySelector('[role="alert"]')?.textContent).toContain('HTTP 409'));
     expect(idInput.value).toBe(recoveryId);
     expect(calls).toHaveLength(1);
     const firstKey = calls[0].key;
@@ -105,9 +88,7 @@ describe('AgentResources', () => {
     setValue(defInput, '{ "a": 1, "b": 2 }');
     button('Create agent')?.click();
     await eventually(() => {
-      expect(target.querySelector('[role="alert"]')?.textContent).toContain(
-        'ambiguous upstream #2'
-      );
+      expect(target.querySelector('[role="alert"]')?.textContent).toContain('ambiguous upstream #2');
       expect(button('Create agent')?.disabled).toBe(false);
     });
     expect(calls).toHaveLength(2);
@@ -116,10 +97,7 @@ describe('AgentResources', () => {
     setValue(keyInput, 'olp_key_two');
     button('Create agent')?.click();
     await eventually(() =>
-      expect(
-        target.querySelector('pre[aria-label="Agent resource result"]')
-          ?.textContent
-      ).toContain(createdId)
+      expect(target.querySelector('pre[aria-label="Agent resource result"]')?.textContent).toContain(createdId)
     );
     expect(calls).toHaveLength(3);
     expect(calls[2].key).toBeTruthy();
@@ -128,17 +106,10 @@ describe('AgentResources', () => {
 
     button('Next page')?.click();
     await eventually(() => {
-      expect(
-        target.querySelector('pre[aria-label="Agent resource result"]')
-          ?.textContent
-      ).toContain('"agents"');
+      expect(target.querySelector('pre[aria-label="Agent resource result"]')?.textContent).toContain('"agents"');
       expect(button('Create agent')?.disabled).toBe(false);
     });
-    expect(calls[3]).toEqual({
-      url: '/gemini/v1beta/agents?page_token=page-2',
-      method: 'GET',
-      key: null
-    });
+    expect(calls[3]).toEqual({ url: '/gemini/v1beta/agents?page_token=page-2', method: 'GET', key: null });
 
     button('Create agent')?.click();
     await eventually(() => expect(calls).toHaveLength(5));
@@ -150,18 +121,10 @@ describe('AgentResources', () => {
     const gateway = vi.fn(() => json({}));
     const { target, button, inputByLabel } = mountAgents(gateway);
 
-    await eventually(() =>
-      expect(
-        target.querySelector('option[value="gemini-agents"]')
-      ).not.toBeNull()
-    );
+    await eventually(() => expect(target.querySelector('option[value="gemini-agents"]')).not.toBeNull());
 
     setValue(inputByLabel<HTMLInputElement>('Inference API key')!, 'olp_key');
-    setValue(
-      inputByLabel<HTMLSelectElement>('Published route')!,
-      'gemini-agents',
-      'change'
-    );
+    setValue(inputByLabel<HTMLSelectElement>('Published route')!, 'gemini-agents', 'change');
     const definition = inputByLabel<HTMLTextAreaElement>('Agent definition')!;
     setValue(definition, '{broken');
 
@@ -176,60 +139,36 @@ describe('AgentResources', () => {
     const id = `agent_resource_${hex32('c')}`;
     const gateway = vi
       .fn<(request: Request) => Response>()
+      .mockReturnValueOnce(new Response('{"id":', { status: 201, headers: { 'X-OLP-Resource-ID': id } }))
       .mockReturnValueOnce(
-        new Response('{"id":', {
-          status: 201,
-          headers: { 'X-OLP-Resource-ID': id }
-        })
-      )
-      .mockReturnValueOnce(
-        new Response('This submission already exists.', {
-          status: 409,
-          headers: { 'X-OLP-Resource-ID': id }
-        })
+        new Response('This submission already exists.', { status: 409, headers: { 'X-OLP-Resource-ID': id } })
       )
       .mockReturnValueOnce(json({ id }));
     const { target, button, inputByLabel } = mountAgents(gateway);
-    await eventually(() =>
-      expect(inputByLabel('Published route')).toBeDefined()
-    );
+    await eventually(() => expect(inputByLabel('Published route')).toBeDefined());
 
     setValue(inputByLabel<HTMLInputElement>('Inference API key')!, 'olp_key');
-    setValue(
-      inputByLabel<HTMLSelectElement>('Published route')!,
-      agentRoute.slug,
-      'change'
-    );
+    setValue(inputByLabel<HTMLSelectElement>('Published route')!, agentRoute.slug, 'change');
     button('Create agent')?.click();
     await eventually(() => {
-      expect(
-        target.querySelector('[role="alert"]')?.textContent ?? ''
-      ).toContain('invalid');
+      expect(target.querySelector('[role="alert"]')?.textContent ?? '').toContain('invalid');
       expect(button('Create agent')?.disabled).toBe(false);
     });
     expect(inputByLabel<HTMLInputElement>('Agent resource ID')?.value).toBe(id);
 
     button('Create agent')?.click();
     await eventually(() => {
-      expect(target.querySelector('[role="alert"]')?.textContent).toContain(
-        'HTTP 409'
-      );
+      expect(target.querySelector('[role="alert"]')?.textContent).toContain('HTTP 409');
       expect(button('Inspect agent')?.disabled).toBe(false);
     });
-    const keys = gateway.mock.calls.map(([request]) =>
-      request.headers.get('Idempotency-Key')
-    );
+    const keys = gateway.mock.calls.map(([request]) => request.headers.get('Idempotency-Key'));
     expect(keys).toHaveLength(2);
     expect(keys[0]).toBeTruthy();
     expect(keys[1]).toBe(keys[0]);
 
     button('Inspect agent')?.click();
-    await eventually(() =>
-      expect(target.querySelector('pre')?.textContent).toContain(id)
-    );
-    expect(new URL(gateway.mock.calls[2][0].url).pathname).toBe(
-      `/gemini/v1beta/agents/${id}`
-    );
+    await eventually(() => expect(target.querySelector('pre')?.textContent).toContain(id));
+    expect(new URL(gateway.mock.calls[2][0].url).pathname).toBe(`/gemini/v1beta/agents/${id}`);
   });
 
   it('blocks creation while a failed route refresh hides the selected route', async () => {
@@ -238,20 +177,11 @@ describe('AgentResources', () => {
       .fn(() => json({ items: [agentRoute] }))
       .mockReturnValueOnce(json({ items: [agentRoute] }))
       .mockReturnValueOnce(json({ title: 'Routes unavailable' }, 503));
-    const { button, inputByLabel, refreshRoutes } = mountAgents(
-      gateway,
-      readRoutes
-    );
-    await eventually(() =>
-      expect(inputByLabel('Published route')).toBeDefined()
-    );
+    const { button, inputByLabel, refreshRoutes } = mountAgents(gateway, readRoutes);
+    await eventually(() => expect(inputByLabel('Published route')).toBeDefined());
 
     setValue(inputByLabel<HTMLInputElement>('Inference API key')!, 'olp_key');
-    setValue(
-      inputByLabel<HTMLSelectElement>('Published route')!,
-      agentRoute.slug,
-      'change'
-    );
+    setValue(inputByLabel<HTMLSelectElement>('Published route')!, agentRoute.slug, 'change');
     expect(button('Create agent')?.disabled).toBe(false);
 
     await refreshRoutes();
@@ -261,12 +191,8 @@ describe('AgentResources', () => {
     expect(button('List my agents')?.disabled).toBe(false);
 
     button('Retry')?.click();
-    await eventually(() =>
-      expect(button('Create agent')?.disabled).toBe(false)
-    );
-    expect(inputByLabel<HTMLSelectElement>('Published route')?.value).toBe(
-      agentRoute.slug
-    );
+    await eventually(() => expect(button('Create agent')?.disabled).toBe(false));
+    expect(inputByLabel<HTMLSelectElement>('Published route')?.value).toBe(agentRoute.slug);
     expect(gateway).not.toHaveBeenCalled();
   });
 });

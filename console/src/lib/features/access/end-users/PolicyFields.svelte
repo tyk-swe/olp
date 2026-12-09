@@ -1,4 +1,7 @@
 <script lang="ts">
+  import CheckField from '#lib/components/CheckField.svelte';
+  import InputField from '#lib/components/InputField.svelte';
+  import Button from '#lib/components/Button.svelte';
   import Advanced from '#lib/components/Advanced.svelte';
   import LimitFields from '#lib/features/budgets/LimitFields.svelte';
   import { limitForm } from '#lib/features/budgets/limitForm.js';
@@ -12,88 +15,60 @@
 
 <fieldset class="policy" {disabled}>
   <legend>Per-end-user limits</legend>
-  <label class="check-field">
-    <input type="checkbox" bind:checked={form.enabled} /> Enable end-user policy
-  </label>
-  {#if form.enabled}<div class="form-field">
-      <label for={`${prefix}-limit-template`}>
-        End-user limit template
-      </label><input
-        id={`${prefix}-limit-template`}
-        bind:value={form.limitTemplate}
-        {disabled}
-        maxlength="100"
-      /><small>
-        The template caps defaults and digest overrides independently. Empty
-        detaches the template.
-      </small>
-    </div>
+  <CheckField bind:checked={form.enabled} label="Enable end-user policy" />
+  {#if form.enabled}<InputField
+      label="End-user limit template"
+      bind:value={form.limitTemplate}
+      {disabled}
+      maxlength={100}
+      hint="The template caps defaults and digest overrides independently. Empty detaches the template."
+    />
     <p class="section-help">
-      Each identified user gets these limits. Blank limits are unlimited.
-      Policies on other boundaries still apply.
+      Each identified user gets these limits. Blank limits are unlimited. Policies on other boundaries still apply.
     </p>
     <LimitFields allowInheritedBasis bind:form={form.defaults} {prefix} />
     <Advanced label="Digest overrides and blocking">
       <p class="section-help">
-        An override replaces all defaults here for one digest. A blocked digest
-        is refused regardless of its limits.
+        An override replaces all defaults here for one digest. A blocked digest is refused regardless of its limits.
       </p>
       {#each form.overrides as override, index (override.id)}
         <fieldset class="override">
           <legend>Override {index + 1}</legend>
-          <div class="form-field">
-            <label for={`${prefix}-${override.id}-digest`}>
-              End-user digest
-            </label>
-            <input
-              id={`${prefix}-${override.id}-digest`}
-              bind:value={override.digest}
-              maxlength="64"
-              spellcheck="false"
-              autocomplete="off"
-            />
-          </div>
-          <LimitFields
-            allowInheritedBasis
-            bind:form={override.limits}
-            prefix={`${prefix}-${override.id}`}
+          <InputField
+            label="End-user digest"
+            bind:value={override.digest}
+            maxlength={64}
+            spellcheck="false"
+            autocomplete="off"
           />
-          <button
-            type="button"
-            class="button button-quiet button-sm"
-            onclick={() =>
-              (form.overrides = form.overrides.filter(
-                (row) => row.id !== override.id
-              ))}
+          <LimitFields allowInheritedBasis bind:form={override.limits} prefix={`${prefix}-${override.id}`} />
+          <Button
+            variant="quiet"
+            small
+            onclick={() => (form.overrides = form.overrides.filter((row) => row.id !== override.id))}
           >
             Remove override {index + 1}
-          </button>
+          </Button>
         </fieldset>
       {/each}
-      <button
-        type="button"
-        class="button button-secondary button-sm add-override"
+      <Button
+        small
+        class="add-override"
         disabled={form.overrides.length >= 256}
-        onclick={() =>
-          form.overrides.push({
-            id: crypto.randomUUID(),
-            digest: '',
-            limits: limitForm(undefined, '')
-          })}
+        onclick={() => form.overrides.push({ id: crypto.randomUUID(), digest: '', limits: limitForm(undefined, '') })}
       >
         Add digest override
-      </button>
+      </Button>
       <div class="form-field blocked">
         <label for={`${prefix}-blocked`}>Blocked digests</label>
         <textarea
           id={`${prefix}-blocked`}
           bind:value={form.blocked}
-          rows="3"
+          rows={3}
           spellcheck="false"
           aria-describedby={`${prefix}-blocked-help`}></textarea>
         <small id={`${prefix}-blocked-help`}>
-          One lowercase SHA-256 digest per line, up to 256. Use the key’s
-          end-user lookup to derive a digest.
+          One lowercase SHA-256 digest per line, up to 256. Use the key’s end-user lookup to derive a digest.
         </small>
       </div>
     </Advanced>
@@ -102,10 +77,7 @@
 
 <style>
   .policy {
-    min-width: 0;
     margin: 1rem 0;
-    padding: 0;
-    border: 0;
   }
 
   legend {
@@ -114,18 +86,15 @@
   }
 
   .override {
-    min-width: 0;
-    margin: 0;
     padding: var(--space) 0 0;
-    border: 0;
     border-top: 1px solid var(--border-hairline);
   }
 
-  .override > button {
+  .override > :global(button) {
     margin-top: var(--space);
   }
 
-  .add-override {
+  .policy :global(.add-override) {
     justify-self: start;
   }
 </style>

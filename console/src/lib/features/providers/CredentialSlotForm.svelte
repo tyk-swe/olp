@@ -1,4 +1,6 @@
 <script lang="ts">
+  import CheckField from '#lib/components/CheckField.svelte';
+  import FormActions from '#lib/components/FormActions.svelte';
   import TextareaField from '#lib/components/TextareaField.svelte';
   import InputField from '#lib/components/InputField.svelte';
   import type { FieldErrors } from '#lib/editing/validation.js';
@@ -45,15 +47,10 @@
 </script>
 
 <form onsubmit={onSubmit}>
-  <fieldset disabled={!canManage || Boolean(busy)}>
+  <fieldset class="stack" disabled={!canManage || Boolean(busy)}>
     <legend class="sr-only">Credential settings</legend>
     <div class="form-grid">
-      <InputField
-        label="Name"
-        error={errors.name}
-        required
-        bind:value={slot.name}
-      />
+      <InputField label="Name" error={errors.name} required bind:value={slot.name} />
       <InputField
         label="Priority"
         error={errors.priority}
@@ -62,23 +59,11 @@
         max="65535"
         bind:value={slot.priority}
       />
-      <InputField
-        label="Weight"
-        error={errors.weight}
-        type="number"
-        min="1"
-        bind:value={slot.weight}
-      />
+      <InputField label="Weight" error={errors.weight} type="number" min="1" bind:value={slot.weight} />
       {#if !grant}
-        <label class="check-field">
-          <input type="checkbox" bind:checked={useExternal} />Use an external
-          credential version
-        </label>
+        <CheckField label="Use an external credential version" bind:checked={useExternal} />
         {#if useExternal}<div class="form-field full">
-            <ExternalReferenceEditor
-              bind:value={externalValue}
-              error={errors.reference}
-            />
+            <ExternalReferenceEditor bind:value={externalValue} error={errors.reference} />
           </div>{:else}<InputField
             label="Credential"
             error={errors.credential}
@@ -107,38 +92,10 @@
         placeholder="All keys, or comma-separated key IDs"
       />
       {#each limits as [limit, label] (limit)}
-        <InputField
-          {label}
-          error={undefined}
-          type="number"
-          min="1"
-          bind:value={slot[limit]}
-        />
+        <InputField {label} type="number" min="1" bind:value={slot[limit]} />
       {/each}
-      <label class="check-field">
-        <input type="checkbox" bind:checked={slot.enabled} /> Enabled
-      </label>
+      <CheckField label="Enabled" bind:checked={slot.enabled} />
     </div>
-    <div class="form-actions is-sticky">
-      <button
-        class="button button-primary"
-        aria-busy={busy}
-        disabled={Boolean(busy)}
-      >
-        Save credential
-      </button>
-      <button class="button button-secondary" type="button" onclick={onCancel}>
-        Cancel
-      </button>
-    </div>
+    <FormActions sticky submit="Save credential" {busy} {onCancel} />
   </fieldset>
 </form>
-
-<style>
-  fieldset {
-    display: grid;
-    min-width: 0;
-    gap: var(--space);
-    padding: 0;
-  }
-</style>

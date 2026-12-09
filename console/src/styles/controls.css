@@ -145,14 +145,7 @@
 }
 
 :where(
-  input:not(
-    [type='checkbox'],
-    [type='radio'],
-    [type='range'],
-    [type='file'],
-    [type='color'],
-    [type='hidden']
-  ),
+  input:not([type='checkbox'], [type='radio'], [type='range'], [type='file'], [type='color'], [type='hidden']),
   select,
   textarea
 ) {
@@ -201,11 +194,7 @@ input[type='search']::-webkit-search-cancel-button {
   }
 }
 
-:where(
-  input:not([type='checkbox'], [type='radio'], [type='range']),
-  select,
-  textarea
-):focus-visible {
+:where(input:not([type='checkbox'], [type='radio'], [type='range']), select, textarea):focus-visible {
   border-color: var(--focus);
   outline: 2px solid var(--focus);
   outline-offset: -1px;
@@ -289,8 +278,7 @@ label.form-field :is(input, select, textarea, small, .field-error) {
   overflow-wrap: anywhere;
 }
 
-.form-field
-  :is(input:not([type='checkbox'], [type='radio']), select, textarea) {
+.form-field :is(input:not([type='checkbox'], [type='radio']), select, textarea) {
   width: 100%;
   min-width: 0;
 }

@@ -1,4 +1,6 @@
 <script lang="ts">
+  import Button from './Button.svelte';
+
   let {
     page,
     hasPrevious,
@@ -17,23 +19,9 @@
 </script>
 
 <nav class="pagination" aria-label={label}>
-  <button
-    class="button button-secondary button-sm"
-    type="button"
-    onclick={onPrevious}
-    disabled={!hasPrevious}
-  >
-    Previous
-  </button>
+  <Button small onclick={onPrevious} disabled={!hasPrevious}>Previous</Button>
   <span aria-live="polite" aria-atomic="true">Page {page}</span>
-  <button
-    class="button button-secondary button-sm"
-    type="button"
-    onclick={onNext}
-    disabled={!hasNext}
-  >
-    Next
-  </button>
+  <Button small onclick={onNext} disabled={!hasNext}>Next</Button>
 </nav>
 
 <style>

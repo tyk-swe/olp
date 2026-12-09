@@ -1,12 +1,11 @@
 <script lang="ts">
   import PageTitle from '#lib/shell/branding/PageTitle.svelte';
   import Dialog from '#lib/components/Dialog.svelte';
-  import EmptyState from '#lib/components/EmptyState.svelte';
-  import QueryView from '#lib/components/QueryView.svelte';
+  import Button from '#lib/components/Button.svelte';
+  import QueryTable from '#lib/components/QueryTable.svelte';
   import { notify } from '#lib/components/toasts.svelte.js';
   import { createQuery, useQueryClient } from '@tanstack/svelte-query';
   import ConfirmAction from '#lib/components/ConfirmAction.svelte';
-  import ScrollTable from '#lib/components/ScrollTable.svelte';
   import { confirmDiscardChanges } from '#lib/editing/unsavedChanges.js';
   import { projectQueries } from '#lib/domain/projects/queries.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
@@ -17,18 +16,13 @@
 
   const access = useRole();
   const client = useQueryClient();
-  const sinks = createQuery(() => ({
-    queryKey: sinkKeys.all,
-    queryFn: ({ signal }) => listSinks(signal)
-  }));
+  const sinks = createQuery(() => ({ queryKey: sinkKeys.all, queryFn: ({ signal }) => listSinks(signal) }));
   const projects = createQuery(projectQueries.memberships);
   let selected = $state('');
   let editorVersion = $state(0);
   let editorOpen = $state(false);
   let editor = $state<ReturnType<typeof SinkEditor>>();
-  const current = $derived(
-    sinks.data?.find((value) => value.id === selected) ?? null
-  );
+  const current = $derived(sinks.data?.find((value) => value.id === selected) ?? null);
 
   function select(id: string) {
     if (!confirmDiscardChanges(editor?.isDirty() ?? false)) return;
@@ -55,110 +49,67 @@
 <PageTitle title="Signed fact exports" />
 <div class="toolbar">
   <p class="section-help">
-    Sends signed usage and audit records to an HTTPS endpoint so another system
-    can verify them.
+    Sends signed usage and audit records to an HTTPS endpoint so another system can verify them.
   </p>
   <div class="page-actions">
-    <button
-      class="button button-secondary"
-      type="button"
-      aria-busy={sinks.isFetching}
-      disabled={sinks.isFetching}
-      onclick={refresh}
-    >
-      Refresh delivery counts
-    </button>
+    <Button busy={sinks.isFetching} onclick={refresh}>Refresh delivery counts</Button>
     {#if access.allows('POST /api/v1/sinks')}
-      <button
-        class="button button-primary"
-        type="button"
-        onclick={() => select('')}
-      >
-        New export
-      </button>
+      <Button variant="primary" onclick={() => select('')}>New export</Button>
     {/if}
   </div>
 </div>
-<QueryView
+<QueryTable
   query={sinks}
+  rows={sinks.data}
+  key={(value) => value.id}
+  label="Signed fact exports"
   loading="Loading exports…"
-  updating={sinks.isFetching}
-  emptyWhen={!sinks.data?.length}
+  caption="Signed fact exports and delivery counts"
+  emptyTitle="No signed exports yet"
+  emptyText="Create one to deliver signed records to your own endpoint."
+  columns={[
+    'Export',
+    'State',
+    { label: 'Delivered', num: true },
+    { label: 'Failed', num: true },
+    { label: 'Expired', num: true },
+    'Last delivery',
+    'Actions'
+  ]}
 >
-  {#snippet empty()}
-    <EmptyState title="No signed exports yet">
-      Create one to deliver signed records to your own endpoint.
-    </EmptyState>
+  {#snippet row(value)}
+    <td>
+      <strong>{value.name}</strong><br /><code>{value.destination}</code>
+    </td>
+    <td>
+      {#if value.retired_at}<span class="badge">Retired</span>
+      {:else if value.enabled}<span class="badge success">Enabled</span>
+      {:else}<span class="badge">Disabled</span>{/if}
+    </td>
+    <td class="num">{formatInteger(value.delivery.delivered)}</td>
+    <td class="num">{formatInteger(value.delivery.failed)}</td>
+    <td class="num">{formatInteger(value.delivery.expired)}</td>
+    <td>{value.delivery.last_delivered_at ? formatDate(value.delivery.last_delivered_at) : 'None'}</td>
+    <td>
+      <div class="page-actions">
+        {#if !value.retired_at && access.allows('PUT /api/v1/sinks/{sink_id}')}
+          <Button small onclick={() => select(value.id)}>Edit</Button>
+        {/if}
+        {#if !value.retired_at && access.allows('DELETE /api/v1/sinks/{sink_id}')}
+          <ConfirmAction
+            small
+            danger
+            label="Retire export"
+            description={`Disable ${value.name}, cancel pending deliveries and remove its credential. Delivery history is retained.`}
+            identity={`${value.id}:${value.etag}`}
+            run={(requestId) => retireSink(value, requestId)}
+            done={refresh}
+          />
+        {/if}
+      </div>
+    </td>
   {/snippet}
-  <ScrollTable label="Signed fact exports" busy={sinks.isFetching}>
-    <table class="data-table">
-      <caption class="sr-only">Signed fact exports and delivery counts</caption>
-      <thead>
-        <tr>
-          <th scope="col">Export</th>
-          <th scope="col">State</th>
-          <th scope="col" class="num">Delivered</th>
-          <th scope="col" class="num">Failed</th>
-          <th scope="col" class="num">Expired</th>
-          <th scope="col">Last delivery</th>
-          <th scope="col">Actions</th>
-        </tr>
-      </thead>
-      <tbody>
-        {#each sinks.data ?? [] as value (value.id)}
-          <tr>
-            <td>
-              <strong>{value.name}</strong><br /><code>
-                {value.destination}
-              </code>
-            </td>
-            <td>
-              {#if value.retired_at}
-                <span class="badge">Retired</span>
-              {:else if value.enabled}
-                <span class="badge success">Enabled</span>
-              {:else}
-                <span class="badge">Disabled</span>
-              {/if}
-            </td>
-            <td class="num">{formatInteger(value.delivery.delivered)}</td>
-            <td class="num">{formatInteger(value.delivery.failed)}</td>
-            <td class="num">{formatInteger(value.delivery.expired)}</td>
-            <td>
-              {value.delivery.last_delivered_at
-                ? formatDate(value.delivery.last_delivered_at)
-                : 'None'}
-            </td>
-            <td>
-              <div class="page-actions">
-                {#if !value.retired_at && access.allows('PUT /api/v1/sinks/{sink_id}')}
-                  <button
-                    class="button button-secondary button-sm"
-                    type="button"
-                    onclick={() => select(value.id)}
-                  >
-                    Edit
-                  </button>
-                {/if}
-                {#if !value.retired_at && access.allows('DELETE /api/v1/sinks/{sink_id}')}
-                  <ConfirmAction
-                    small
-                    danger
-                    label="Retire export"
-                    description={`Disable ${value.name}, cancel pending deliveries and remove its credential. Delivery history is retained.`}
-                    identity={`${value.id}:${value.etag}`}
-                    run={(requestId) => retireSink(value, requestId)}
-                    done={refresh}
-                  />
-                {/if}
-              </div>
-            </td>
-          </tr>
-        {/each}
-      </tbody>
-    </table>
-  </ScrollTable>
-</QueryView>
+</QueryTable>
 
 {#if editorOpen && (!selected || current) && !current?.retired_at && access.allows(current ? 'PUT /api/v1/sinks/{sink_id}' : 'POST /api/v1/sinks')}
   <Dialog

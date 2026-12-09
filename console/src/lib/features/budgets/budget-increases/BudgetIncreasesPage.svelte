@@ -4,40 +4,23 @@
   import { budgetGroupOptions } from '#lib/domain/budget-groups/budgetGroupOptions.js';
   import { organizationOptions } from '#lib/domain/organizations/organizationOptions.js';
   import { projectOptions } from '#lib/domain/projects/projectOptions.js';
-  import {
-    createQuery,
-    keepPreviousData,
-    useQueryClient
-  } from '@tanstack/svelte-query';
+  import { createQuery, keepPreviousData, useQueryClient } from '@tanstack/svelte-query';
   import { errorMessage } from '#lib/management/http.js';
   import { formatDate, stateTitle } from '#lib/format.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
-  import {
-    createIncrease,
-    listIncreases,
-    revokeIncrease,
-    type BudgetIncrease,
-    type IncreaseInput
-  } from './api';
+  import { createIncrease, listIncreases, revokeIncrease, type BudgetIncrease, type IncreaseInput } from './api';
   import { focusFormError } from '#lib/editing/focusError.js';
   import { holdsIncompleteDateTime } from '#lib/editing/dateInput.js';
-  import {
-    increaseDraft,
-    increaseServerFields,
-    validateIncrease,
-    type IncreaseField
-  } from './increaseDraft';
-  import { usePrincipalLifetime } from '#lib/editing/mutationIntent.svelte.js';
+  import { increaseDraft, increaseServerFields, validateIncrease, type IncreaseField } from './increaseDraft';
   import { useAction, useMutation } from '#lib/editing/action.svelte.js';
   import BudgetIncreaseForm from './BudgetIncreaseForm.svelte';
   import Dialog from '#lib/components/Dialog.svelte';
   import { budgetIncreaseKeys } from './budgetIncreaseKeys';
   import { budgetWindowLabels } from './increaseDraft';
   import BudgetIncreaseRequests from './BudgetIncreaseRequests.svelte';
-  import Callout from '#lib/components/Callout.svelte';
-  import EmptyState from '#lib/components/EmptyState.svelte';
-  import QueryView from '#lib/components/QueryView.svelte';
-  import ScrollTable from '#lib/components/ScrollTable.svelte';
+  import Button from '#lib/components/Button.svelte';
+  import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
+  import QueryTable from '#lib/components/QueryTable.svelte';
   import StatusBadge from '#lib/components/StatusBadge.svelte';
   import { notify } from '#lib/components/toasts.svelte.js';
   import { confirmAction } from '#lib/components/confirm.js';
@@ -49,23 +32,19 @@
     queryFn: ({ signal }) => listIncreases(before, signal),
     placeholderData: keepPreviousData
   }));
+  const empty = $derived(!query.data?.items.length && !before && !query.isPlaceholderData);
+  const resultsShown = $derived(!query.isPending && !query.isError && !empty);
   const canCreate = $derived(access.allows('POST /api/v1/budget-increases'));
-  const canInstall = $derived(
-    access.allows('PUT /api/v1/budgets/installation')
-  );
+  const canInstall = $derived(access.allows('PUT /api/v1/budgets/installation'));
   // The server also requires the caller to manage the named organization.
-  const canOrganize = $derived(
-    access.allows('PATCH /api/v1/organizations/{organization_id}')
-  );
+  const canOrganize = $derived(access.allows('PATCH /api/v1/organizations/{organization_id}'));
   let draft = $state(increaseDraft());
   const targetPicker = $derived<{ source: EntitySource; label: string } | null>(
     draft.kind === 'budget_group'
       ? { source: budgetGroupOptions, label: 'Budget group' }
       : draft.kind === 'organization'
         ? { source: organizationOptions, label: 'Organization' }
-        : draft.kind === 'project' ||
-            draft.kind === 'project_end_user' ||
-            draft.kind === 'attribution'
+        : draft.kind === 'project' || draft.kind === 'project_end_user' || draft.kind === 'attribution'
           ? { source: projectOptions, label: 'Project' }
           : null
   );
@@ -84,26 +63,16 @@
   const revokes = useAction();
   const busy = $derived(increases.busy || revokes.busy);
   const problem = $derived(increases.error || revokes.error);
-  usePrincipalLifetime(() => {
-    reset();
-    draft = increaseDraft();
-    before = undefined;
-  });
   function reset() {
     submitted = null;
     increases.reset();
   }
-  async function submit(
-    event: SubmitEvent & { currentTarget: HTMLFormElement }
-  ) {
+  async function submit(event: SubmitEvent & { currentTarget: HTMLFormElement }) {
     event.preventDefault();
     const form = event.currentTarget;
     if (busy || !canCreate) return;
     if (!submitted) {
-      const checked = validateIncrease(
-        $state.snapshot(draft),
-        holdsIncompleteDateTime(form)
-      );
+      const checked = validateIncrease($state.snapshot(draft), holdsIncompleteDateTime(form));
       if (!increases.check(checked)) return focusFormError(form);
       submitted = checked.value;
     }
@@ -115,16 +84,11 @@
         notify(`Increase granted until ${formatDate(result.expires_at)}`);
         reset();
         draft = increaseDraft();
-        await client.invalidateQueries(
-          { queryKey: budgetIncreaseKeys.root },
-          { throwOnError: true }
-        );
+        await client.invalidateQueries({ queryKey: budgetIncreaseKeys.root }, { throwOnError: true });
       },
       {
         failure: (cause, stage) =>
-          (stage === 'accept'
-            ? 'Increase recorded, but refreshing the view failed: '
-            : '') + errorMessage(cause),
+          (stage === 'accept' ? 'Increase recorded, but refreshing the view failed: ' : '') + errorMessage(cause),
         serverFields: increaseServerFields
       }
     );
@@ -145,16 +109,11 @@
       () => revokeIncrease(item),
       async () => {
         notify('Increase revoked');
-        await client.invalidateQueries(
-          { queryKey: budgetIncreaseKeys.root },
-          { throwOnError: true }
-        );
+        await client.invalidateQueries({ queryKey: budgetIncreaseKeys.root }, { throwOnError: true });
       },
       {
         failure: (cause, stage) =>
-          (stage === 'accept'
-            ? 'Increase revoked, but refreshing the view failed: '
-            : '') + errorMessage(cause)
+          (stage === 'accept' ? 'Increase revoked, but refreshing the view failed: ' : '') + errorMessage(cause)
       }
     );
   }
@@ -163,32 +122,27 @@
 <PageTitle title="Budget increases" />
 <div class="toolbar">
   <p class="lede">
-    A temporary increase raises a budget cap until it expires or the budget
-    window ends. Every other budget still applies.
+    A temporary increase raises a budget cap until it expires or the budget window ends. Every other budget still
+    applies.
   </p>
   {#if canCreate}<div class="page-actions">
-      <button
-        class="button button-primary"
-        type="button"
+      <Button
+        variant="primary"
         onclick={() => {
           increases.dismiss();
           creating = true;
         }}
       >
         New increase
-      </button>
+      </Button>
     </div>{/if}
 </div>
-{#if problem && !creating}<Callout tone="danger">{problem}</Callout>{/if}
+{#if problem && !creating}<FormErrorSummary message={problem} />{/if}
 {#if canCreate && creating}
-  <Dialog
-    title="New budget increase"
-    placement="side"
-    onClose={() => (creating = false)}
-  >
+  <Dialog title="New budget increase" placement="side" onClose={() => (creating = false)}>
     {#snippet children(close)}
-      <div class="dialog-body">
-        {#if problem}<Callout tone="danger">{problem}</Callout>{/if}
+      <div class="dialog-body stack">
+        <FormErrorSummary message={problem} />
         <BudgetIncreaseForm
           bind:draft
           errors={increases.fieldErrors}
@@ -206,124 +160,88 @@
     {/snippet}
   </Dialog>
 {/if}
-<QueryView
+<QueryTable
   {query}
+  rows={query.data?.items}
+  key={(item) => item.id}
+  label="Budget increases"
   loading="Loading increases…"
+  columns={['Applies to', 'Amount', 'Reason', 'Status', 'Granted', { label: 'Actions', hidden: true }]}
+  emptyTitle="No budget increases"
+  emptyText="Increases you grant show up here until they expire."
+  emptyWhen={empty}
   errorTitle="Increases could not be loaded"
-  updating={query.isPlaceholderData}
-  emptyWhen={!query.data?.items.length && !before && !query.isPlaceholderData}
+  busy={query.isPlaceholderData}
 >
-  {#snippet empty()}
-    <EmptyState title="No budget increases">
-      Increases you grant show up here until they expire.
-    </EmptyState>
+  {#snippet row(item)}
+    {@const expired = new Date(item.expires_at).getTime() <= Date.now()}
+    <td>
+      <strong>
+        {kinds.find((choice) => choice.value === item.target.kind)?.label ?? stateTitle(item.target.kind)}
+      </strong>
+      <span class="muted">
+        {budgetWindowLabels[item.window_kind]} window
+      </span>
+      {#if item.target.id}<code class="mono">
+          {item.target.id}
+        </code>{/if}{#if item.target.route}<code class="mono">
+          {item.target.route}
+        </code>{/if}{#if item.target.label}<code class="mono">
+          {item.target.label}={item.target.value}
+        </code>{/if}
+    </td>
+    <td>+${item.amount}</td>
+    <td>{item.reason}</td>
+    <td>
+      {#if item.revoked_at}<StatusBadge label="Revoked" tone="neutral" />{:else if expired}<StatusBadge
+          label="Expired"
+          tone="neutral"
+        />{:else}<StatusBadge label={`Until ${formatDate(item.expires_at)}`} tone="success" />{/if}
+    </td>
+    <td>
+      {formatDate(item.created_at)}<span class="muted">
+        {item.created_by}
+      </span>
+    </td>
+    <td>
+      {#if !item.revoked_at && !expired && canCreate && (item.target.kind !== 'installation' || canInstall)}<button
+          type="button"
+          class="text-button danger"
+          disabled={busy || query.isPlaceholderData}
+          onclick={() => revoke(item)}
+        >
+          Revoke
+        </button>{/if}
+    </td>
   {/snippet}
-  <ScrollTable label="Budget increases" busy={query.isPlaceholderData}>
-    <table class="data-table">
-      <thead>
-        <tr>
-          <th scope="col">Applies to</th><th scope="col">Amount</th><th
-            scope="col"
-          >
-            Reason
-          </th><th scope="col">Status</th><th scope="col">Granted</th><th
-            scope="col"
-          >
-            <span class="sr-only">Actions</span>
-          </th>
-        </tr>
-      </thead>
-      <tbody>
-        {#each query.data?.items ?? [] as item (item.id)}
-          {@const expired = new Date(item.expires_at).getTime() <= Date.now()}
-          <tr>
-            <td>
-              <strong>
-                {kinds.find((choice) => choice.value === item.target.kind)
-                  ?.label ?? stateTitle(item.target.kind)}
-              </strong>
-              <span class="muted">
-                {budgetWindowLabels[item.window_kind]} window
-              </span>
-              {#if item.target.id}<code class="mono">
-                  {item.target.id}
-                </code>{/if}{#if item.target.route}<code class="mono">
-                  {item.target.route}
-                </code>{/if}{#if item.target.label}<code class="mono">
-                  {item.target.label}={item.target.value}
-                </code>{/if}
-            </td>
-            <td>+${item.amount}</td>
-            <td>{item.reason}</td>
-            <td>
-              {#if item.revoked_at}<StatusBadge
-                  label="Revoked"
-                  tone="neutral"
-                />{:else if expired}<StatusBadge
-                  label="Expired"
-                  tone="neutral"
-                />{:else}<StatusBadge
-                  label={`Until ${formatDate(item.expires_at)}`}
-                  tone="success"
-                />{/if}
-            </td>
-            <td>
-              {formatDate(item.created_at)}<span class="muted">
-                {item.created_by}
-              </span>
-            </td>
-            <td>
-              {#if !item.revoked_at && !expired && canCreate && (item.target.kind !== 'installation' || canInstall)}<button
-                  type="button"
-                  class="text-button danger"
-                  disabled={busy || query.isPlaceholderData}
-                  onclick={() => revoke(item)}
-                >
-                  Revoke
-                </button>{/if}
-            </td>
-          </tr>
-        {/each}
-      </tbody>
-    </table>
-  </ScrollTable>
+</QueryTable>
+{#if resultsShown}
   <div class="list-pager">
-    {#if before}<button
-        type="button"
-        class="button button-secondary"
+    {#if before}<Button
         disabled={query.isPlaceholderData}
         onclick={() => {
           before = undefined;
         }}
       >
         Newest
-      </button>{/if}{#if query.data?.next_cursor}<button
-        type="button"
-        class="button button-secondary"
+      </Button>{/if}{#if query.data?.next_cursor}<Button
         disabled={query.isPlaceholderData}
         onclick={() => {
           before = query.data?.next_cursor ?? undefined;
         }}
       >
         Older
-      </button>{/if}
+      </Button>{/if}
   </div>
-</QueryView>
+{/if}
 
 <BudgetIncreaseRequests />
 
 <style>
-  .dialog-body {
-    display: grid;
-    gap: var(--space);
-  }
   td code,
   .muted {
     display: block;
     overflow-wrap: anywhere;
-  }
-  .muted {
-    color: var(--foreground-muted);
     font-size: var(--text-caption);
   }
 </style>

@@ -1,4 +1,7 @@
 <script lang="ts">
+  import Button from '#lib/components/Button.svelte';
+  import InputField from '#lib/components/InputField.svelte';
+  import SelectField from '#lib/components/SelectField.svelte';
   import type { PlaygroundState } from './playgroundState.svelte';
 
   let { playground }: { playground: PlaygroundState } = $props();
@@ -8,83 +11,55 @@
     event.preventDefault();
     if (!playground.simulation.isPending) void playground.explain();
   }
+
+  function chooseDialect(value: string) {
+    if (playground.plan.inspection.registeredNative) playground.nativeDialect = value;
+    else playground.inspectDialect = value;
+  }
 </script>
 
 <details class="dry-run" bind:open={playground.dryRunOpen}>
   <summary>Inspect effective plan without running</summary>
   <p class="section-help">
-    Shows current target eligibility and, in Advanced mode, the native request
-    the interaction planner would prepare. Basic mode checks target eligibility
-    only. No provider inference, job, or tool is started, and nothing is billed.
+    Shows current target eligibility and, in Advanced mode, the native request the interaction planner would prepare.
+    Basic mode checks target eligibility only. No provider inference, job, or tool is started, and nothing is billed.
   </p>
   {#if playground.composer === 'advanced'}
-    <div class="form-field">
-      <label for="playground-inspect-dialect">Native request dialect</label>
-      <select
-        id="playground-inspect-dialect"
-        value={playground.plan.inspection.dialect ?? ''}
-        onchange={(event) => {
-          if (playground.plan.inspection.registeredNative)
-            playground.nativeDialect = event.currentTarget.value;
-          else playground.inspectDialect = event.currentTarget.value;
-        }}
-      >
-        <option value="">Default for operation and surface</option>
-        {#each playground.plan.inspection.dialects as dialect (dialect)}
-          <option value={dialect}>{dialect}</option>
-        {/each}
-      </select>
-      <small>
-        The request JSON above must name this route when its native dialect
-        carries a model field.
-      </small>
-    </div>
+    <SelectField
+      label="Native request dialect"
+      value={playground.plan.inspection.dialect ?? ''}
+      placeholder="Default for operation and surface"
+      hint="The request JSON above must name this route when its native dialect carries a model field."
+      options={playground.plan.inspection.dialects.map((dialect) => ({ value: dialect, label: dialect }))}
+      onchange={(event) => chooseDialect(event.currentTarget.value)}
+    />
   {/if}
   <div class="form-grid">
-    <div class="form-field">
-      <label for="playground-simulate-key">Evaluate as API key</label>
-      <select
-        id="playground-simulate-key"
-        bind:value={playground.simulateKeyId}
-        aria-describedby="simulate-key-help"
-      >
-        <option value="">No API key authority</option>
-        {#each playground.apiKeys.data ?? [] as key (key.id)}
-          {#if !key.revoked_at}<option value={key.id}>{key.name}</option>{/if}
-        {/each}
-      </select>
-      <small id="simulate-key-help">
-        Applies that key's route allowlist and scopes to the explanation.
-      </small>
-    </div>
-    <div class="form-field">
-      <label for="playground-simulate-seed">Seed</label>
-      <input
-        id="playground-simulate-seed"
-        bind:value={playground.simulateSeed}
-        autocomplete="off"
-        maxlength="256"
-        placeholder="Any stable value"
-        aria-describedby="simulate-seed-help"
-        onkeydown={handleSeedKeydown}
-      />
-      <small id="simulate-seed-help">
-        Fixes weighted tie-breaks so the order is reproducible.
-      </small>
-    </div>
+    <SelectField
+      label="Evaluate as API key"
+      bind:value={playground.simulateKeyId}
+      placeholder="No API key authority"
+      hint="Applies that key's route allowlist and scopes to the explanation."
+      options={(playground.apiKeys.data ?? [])
+        .filter((key) => !key.revoked_at)
+        .map((key) => ({ value: key.id, label: key.name }))}
+    />
+    <InputField
+      label="Seed"
+      bind:value={playground.simulateSeed}
+      autocomplete="off"
+      maxlength={256}
+      placeholder="Any stable value"
+      hint="Fixes weighted tie-breaks so the order is reproducible."
+      onkeydown={handleSeedKeydown}
+    />
   </div>
   {#if playground.simulationError}<p class="field-error" role="alert">
       {playground.simulationError}
     </p>{/if}
-  <button
-    class="button button-secondary"
-    type="button"
-    disabled={playground.simulation.isPending}
-    aria-busy={playground.simulation.isPending || undefined}
-    onclick={playground.explain}
-  >
+  <Button busy={playground.simulation.isPending} onclick={playground.explain}>
     {playground.simulation.isPending ? 'Inspecting…' : 'Inspect plan'}
-  </button>
+  </Button>
 </details>
 
 <style>

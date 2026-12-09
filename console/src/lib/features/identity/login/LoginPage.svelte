@@ -1,15 +1,13 @@
 <script lang="ts">
+  import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
+  import Button from '#lib/components/Button.svelte';
   import PageTitle from '#lib/shell/branding/PageTitle.svelte';
   import { useBranding } from '#lib/shell/branding/api.js';
   import { beginSAMLLogin } from '../saml/api';
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
   import { onDestroy, onMount } from 'svelte';
-  import {
-    authenticationCapabilities,
-    beginOidcLogin,
-    type AuthenticationCapabilities
-  } from '#lib/session/api.js';
+  import { authenticationCapabilities, beginOidcLogin, type AuthenticationCapabilities } from '#lib/session/api.js';
   import { login as passwordLogin } from '#lib/session/authentication.js';
   import { oidcFailureMessage } from '#lib/features/identity/login/oidcFailure.js';
   import Callout from '#lib/components/Callout.svelte';
@@ -33,43 +31,31 @@
   const samlBusy = $derived(login.key === 'saml');
   let capabilitiesLoading = $state(true);
   let capabilitiesError = $state('');
-  const oidcError = $derived(
-    oidcFailureMessage(page.url.searchParams.get('oidc_error'))
-  );
+  const oidcError = $derived(oidcFailureMessage(page.url.searchParams.get('oidc_error')));
   let capabilities = $state<AuthenticationCapabilities>({
     local_login_enabled: false,
     payload_capture_active: false,
     oidc_login_enabled: false
   });
   const publicAuthController = new AbortController();
-  const sessionExpired = $derived(
-    page.url.searchParams.get('reason') === 'expired'
-  );
+  const sessionExpired = $derived(page.url.searchParams.get('reason') === 'expired');
 
   function destination() {
-    return relativeReturnTo(
-      page.url.searchParams.get('return_to'),
-      page.url.origin
-    );
+    return relativeReturnTo(page.url.searchParams.get('return_to'), page.url.origin);
   }
 
   function oidcHref() {
     return `/api/v1/oidc/login?return_to=${encodeURIComponent(destination())}`;
   }
 
-  async function submit(
-    event: SubmitEvent & { currentTarget: HTMLFormElement }
-  ) {
+  async function submit(event: SubmitEvent & { currentTarget: HTMLFormElement }) {
     event.preventDefault();
     const form = event.currentTarget;
     if (login.busy) return;
     const checked = validateLogin(email, password);
     if (!login.check(checked)) return focusFormError(form);
     await login.run(
-      () =>
-        authLifecycle.authenticate((signal) =>
-          passwordLogin(checked.value.email, checked.value.password, signal)
-        ),
+      () => authLifecycle.authenticate((signal) => passwordLogin(checked.value.email, checked.value.password, signal)),
       async () => {
         // eslint-disable-next-line svelte/no-navigation-without-resolve -- destination() validates local paths and rejects login loops.
         await goto(destination(), { replace: true, refreshAll: true });
@@ -109,10 +95,7 @@
     capabilitiesLoading = false;
     if (result.ok) capabilities = result.value;
     else {
-      capabilitiesError = errorMessage(
-        result.error,
-        'Sign-in options could not be loaded.'
-      );
+      capabilitiesError = errorMessage(result.error, 'Sign-in options could not be loaded.');
     }
   }
 
@@ -131,11 +114,7 @@
 <PageTitle title="Sign in" />
 
 <SetupFrame>
-  <PageHeader
-    title="Sign in"
-    description="Sign in to manage {branding.data?.name ??
-      'this installation'}."
-  />
+  <PageHeader title="Sign in" description="Sign in to manage {branding.data?.name ?? 'this installation'}." />
 
   <div class="sign-in">
     {#if sessionExpired}
@@ -144,20 +123,14 @@
 
     {#if oidcError}<Callout tone="danger">{oidcError}</Callout>{/if}
 
-    {#if login.error}<Callout tone="danger">{login.error}</Callout>{/if}
+    <FormErrorSummary message={login.error} />
 
     {#if capabilitiesLoading}
       <Skeleton label="Loading sign-in options…" rows={3} />
     {:else if capabilitiesError}
       <Callout tone="danger">
         Sign-in options could not be loaded. {capabilitiesError}
-        {#snippet actions()}<button
-            class="button button-secondary button-sm"
-            type="button"
-            onclick={loadCapabilities}
-          >
-            Retry
-          </button>{/snippet}
+        {#snippet actions()}<Button small onclick={loadCapabilities}>Retry</Button>{/snippet}
       </Callout>
     {/if}
 
@@ -179,14 +152,9 @@
           bind:value={password}
           disabled={login.busy}
         />
-        <button
-          class="button button-primary"
-          type="submit"
-          disabled={login.busy}
-          aria-busy={busy}
-        >
+        <Button variant="primary" type="submit" disabled={login.busy} aria-busy={busy}>
           {busy ? 'Signing in…' : 'Sign in'}
-        </button>
+        </Button>
       </form>
     {/if}
 
@@ -196,12 +164,7 @@
 
     {#if capabilities.oidc_login_enabled}
       <a
-        class={[
-          'button',
-          capabilities.local_login_enabled
-            ? 'button-secondary'
-            : 'button-primary'
-        ]}
+        class={['button', capabilities.local_login_enabled ? 'button-secondary' : 'button-primary']}
         href={oidcHref()}
         data-sveltekit-reload
         aria-disabled={login.busy}
@@ -215,20 +178,14 @@
     {/if}
 
     {#if !capabilitiesLoading && !capabilitiesError && capabilities.saml_login_enabled}
-      <button
-        class={[
-          'button',
-          capabilities.local_login_enabled || capabilities.oidc_login_enabled
-            ? 'button-secondary'
-            : 'button-primary'
-        ]}
-        type="button"
+      <Button
+        variant={capabilities.local_login_enabled || capabilities.oidc_login_enabled ? 'secondary' : 'primary'}
         disabled={login.busy}
         aria-busy={samlBusy}
         onclick={samlLogin}
       >
         Continue with SAML
-      </button>
+      </Button>
     {/if}
   </div>
 </SetupFrame>

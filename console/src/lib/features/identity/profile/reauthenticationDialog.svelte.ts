@@ -4,9 +4,7 @@ import { securityFailure } from '#lib/features/identity/profile/identityOperatio
 import { reauthenticateWithPassword } from '#lib/features/identity/profile/reauthentication.js';
 import type { PendingIdentityAction } from '#lib/features/identity/profile/recentAuthentication.js';
 
-export function useReauthenticationDialog(
-  verified: (change: PendingIdentityAction) => Promise<unknown>
-) {
+export function useReauthenticationDialog(verified: (change: PendingIdentityAction) => Promise<unknown>) {
   const action = useAction();
   let request = $state<PendingIdentityAction | null>(null);
 
@@ -36,12 +34,7 @@ export function useReauthenticationDialog(
       const change = request;
       if (!change) return;
       await action.run(
-        () =>
-          reauthenticateWithPassword(
-            password,
-            change.purpose,
-            change.resourceId
-          ),
+        () => reauthenticateWithPassword(password, change.purpose, change.resourceId),
         async () => {
           request = null;
           await verified(change);

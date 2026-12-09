@@ -1,9 +1,5 @@
 {
   "extends": "$app/tsconfig",
-  "compilerOptions": {
-    "noUnusedLocals": true,
-    "noUnusedParameters": true,
-    "strict": true
-  },
+  "compilerOptions": { "noUnusedLocals": true, "noUnusedParameters": true, "strict": true },
   "include": ["src", "vite.config.ts", "playwright.config.ts", "tests"]
 }

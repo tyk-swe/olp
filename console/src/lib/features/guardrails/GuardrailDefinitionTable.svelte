@@ -1,18 +1,18 @@
 <script lang="ts">
   import ConfirmAction from '#lib/components/ConfirmAction.svelte';
-  import EmptyState from '#lib/components/EmptyState.svelte';
-  import ScrollTable from '#lib/components/ScrollTable.svelte';
+  import QueryTable from '#lib/components/QueryTable.svelte';
   import StatusBadge from '#lib/components/StatusBadge.svelte';
+  import type { CreateQueryResult } from '@tanstack/svelte-query';
   import type { Definition } from '#lib/domain/guardrails/api.js';
 
   let {
-    items,
+    query,
     canRetire,
     onEdit,
     onRetire,
     onRetired
   }: {
-    items: Definition[];
+    query: CreateQueryResult<Definition[]>;
     canRetire: boolean;
     onEdit: (value: Definition | null) => void;
     onRetire: (value: Definition, requestId: string) => Promise<unknown>;
@@ -20,50 +20,38 @@
   } = $props();
 </script>
 
-{#if !items.length}<EmptyState title="No checks yet">
-    Create a check, then add it to a policy.
-  </EmptyState>{:else}
-  <ScrollTable label="Checks">
-    <table class="data-table">
-      <thead>
-        <tr>
-          <th scope="col">Name</th><th scope="col">Type</th><th scope="col">
-            Revision
-          </th><th scope="col"><span class="sr-only">Actions</span></th>
-        </tr>
-      </thead>
-      <tbody>
-        {#each items as value (value.id)}<tr>
-            <td>
-              <button class="table-link" onclick={() => onEdit(value)}>
-                {value.name}
-              </button>
-            </td>
-            <td><code>{value.type}</code></td>
-            <td>
-              {value.revision}
-              <StatusBadge
-                label={value.active_revision_id === value.revision_id
-                  ? 'Active'
-                  : 'Draft'}
-                tone={value.active_revision_id === value.revision_id
-                  ? 'success'
-                  : 'warning'}
-              />
-            </td>
-            <td>
-              {#if !value.retired_at && canRetire}<ConfirmAction
-                  small
-                  danger
-                  label="Retire check"
-                  description={`Retire ${value.name}`}
-                  identity={`${value.id}:${value.etag}`}
-                  run={(requestId) => onRetire(value, requestId)}
-                  done={() => onRetired(value)}
-                />{/if}
-            </td>
-          </tr>{/each}
-      </tbody>
-    </table>
-  </ScrollTable>
-{/if}
+<QueryTable
+  {query}
+  rows={query.data}
+  key={(value) => value.id}
+  label="Checks"
+  loading="Loading checks…"
+  errorTitle="Guardrails didn’t load"
+  keepOnRefreshError
+  emptyTitle="No checks yet"
+  emptyText="Create a check, then add it to a policy."
+  columns={['Name', 'Type', 'Revision', { label: 'Actions', hidden: true }]}
+>
+  {#snippet row(value)}
+    <td><button class="table-link" onclick={() => onEdit(value)}>{value.name}</button></td>
+    <td><code>{value.type}</code></td>
+    <td>
+      {value.revision}
+      <StatusBadge
+        label={value.active_revision_id === value.revision_id ? 'Active' : 'Draft'}
+        tone={value.active_revision_id === value.revision_id ? 'success' : 'warning'}
+      />
+    </td>
+    <td>
+      {#if !value.retired_at && canRetire}<ConfirmAction
+          small
+          danger
+          label="Retire check"
+          description={`Retire ${value.name}`}
+          identity={`${value.id}:${value.etag}`}
+          run={(requestId) => onRetire(value, requestId)}
+          done={() => onRetired(value)}
+        />{/if}
+    </td>
+  {/snippet}
+</QueryTable>

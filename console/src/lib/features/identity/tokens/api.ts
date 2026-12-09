@@ -1,12 +1,6 @@
 import type { components } from '#lib/management/schema.js';
 import { apiClient } from '#lib/session/client.js';
-import {
-  ensureOk,
-  unwrap,
-  unwrapPage,
-  createHeaders,
-  mutationHeaders
-} from '#lib/management/http.js';
+import { ensureOk, unwrap, unwrapPage, createHeaders, mutationHeaders } from '#lib/management/http.js';
 import type { CursorPage } from '#lib/management/http.js';
 import { DEFAULT_PAGE_SIZE } from '#lib/management/pageSizes.js';
 
@@ -39,30 +33,15 @@ export async function createManagementToken(
   return unwrap(
     await apiClient.POST('/api/v1/management-tokens', {
       params: { header: createHeaders(requestId) },
-      body: {
-        name,
-        scopes,
-        expires_at: expiresAt,
-        ...(projectIds ? { project_ids: projectIds } : {})
-      }
+      body: { name, scopes, expires_at: expiresAt, ...(projectIds ? { project_ids: projectIds } : {}) }
     })
   );
 }
 
-export async function revokeManagementToken(
-  id: string,
-  etag: string,
-  requestId: string
-): Promise<void> {
+export async function revokeManagementToken(id: string, etag: string, requestId: string): Promise<void> {
   ensureOk(
-    await apiClient.POST(
-      '/api/v1/management-tokens/{management_token_id}/revoke',
-      {
-        params: {
-          path: { management_token_id: id },
-          header: mutationHeaders(etag, requestId)
-        }
-      }
-    )
+    await apiClient.POST('/api/v1/management-tokens/{management_token_id}/revoke', {
+      params: { path: { management_token_id: id }, header: mutationHeaders(etag, requestId) }
+    })
   );
 }

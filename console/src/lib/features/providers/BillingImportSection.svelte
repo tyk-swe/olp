@@ -1,6 +1,6 @@
 <script lang="ts">
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
-  import Callout from '#lib/components/Callout.svelte';
+  import QueryError from '#lib/components/QueryError.svelte';
   import Skeleton from '#lib/components/Skeleton.svelte';
   import { notify } from '#lib/components/toasts.svelte.js';
   import { confirmAction } from '#lib/components/confirm.js';
@@ -11,7 +11,6 @@
   import ConflictNotice from '#lib/components/ConflictNotice.svelte';
   import { formatDate } from '#lib/format.js';
   import { useAction, useMutation } from '#lib/editing/action.svelte.js';
-  import { usePrincipalLifetime } from '#lib/editing/mutationIntent.svelte.js';
   import { focusFormError } from '#lib/editing/focusError.js';
   import BillingImportFields from './BillingImportFields.svelte';
 
@@ -32,24 +31,15 @@
   import { providerKeys } from '#lib/domain/providers/providerKeys.js';
   import type { Provider } from '#lib/domain/providers/api.js';
 
-  let { provider, canManage }: { provider: Provider; canManage: boolean } =
-    $props();
+  let { provider, canManage }: { provider: Provider; canManage: boolean } = $props();
 
   const kind = $derived(provider.configuration.kind);
   const azure = $derived(kind === 'azure_openai');
   const supported = $derived(
-    kind === 'openai' ||
-      kind === 'anthropic' ||
-      kind === 'vertex_ai' ||
-      kind === 'bedrock' ||
-      azure
+    kind === 'openai' || kind === 'anthropic' || kind === 'vertex_ai' || kind === 'bedrock' || azure
   );
   const scopeLabel = $derived(
-    kind === 'vertex_ai'
-      ? 'Google project IDs'
-      : kind === 'openai'
-        ? 'OpenAI project IDs'
-        : 'Anthropic workspace IDs'
+    kind === 'vertex_ai' ? 'Google project IDs' : kind === 'openai' ? 'OpenAI project IDs' : 'Anthropic workspace IDs'
   );
   const scopePattern = $derived(
     kind === 'vertex_ai'
@@ -74,20 +64,8 @@
   let section = $state<HTMLElement>();
   let initialized = $state(false);
 
-  usePrincipalLifetime(() => {
-    Object.assign(form, newBillingImportForm());
-    initialized = false;
-  });
-
-  const busy = $derived(
-    saveMutation.busy || runMutation.busy || removal.busy || reloadAction.busy
-  );
-  const error = $derived(
-    saveMutation.error ||
-      runMutation.error ||
-      removal.error ||
-      reloadAction.error
-  );
+  const busy = $derived(saveMutation.busy || runMutation.busy || removal.busy || reloadAction.busy);
+  const error = $derived(saveMutation.error || runMutation.error || removal.error || reloadAction.error);
   const conflicted = $derived(saveMutation.conflict || removal.conflict);
 
   const detail = $derived(billing.data ?? null);
@@ -112,8 +90,7 @@
     const etag = detail?.etag ?? provider.etag;
     const accepted = await saveMutation.submit(
       checked.value,
-      (submission, requestId) =>
-        putBillingImport(provider.id, etag, submission, requestId),
+      (submission, requestId) => putBillingImport(provider.id, etag, submission, requestId),
       async () => {
         form.adminKey = '';
         form.authMode = '';
@@ -122,15 +99,11 @@
         form.accessKeyId = form.secretAccessKey = form.sessionToken = '';
         form.replaceCredential = false;
         notify('Billing import saved.');
-        await queryClient.invalidateQueries({
-          queryKey: providerKeys.billingImport(provider.id)
-        });
+        await queryClient.invalidateQueries({ queryKey: providerKeys.billingImport(provider.id) });
       },
       {
         failure: (cause) =>
-          isEtagMismatch(cause)
-            ? ''
-            : errorMessage(cause, 'The billing import could not be saved.'),
+          isEtagMismatch(cause) ? '' : errorMessage(cause, 'The billing import could not be saved.'),
         serverFields: billingImportServerFields(form, kind)
       }
     );
@@ -152,10 +125,7 @@
         saveMutation.reset();
         removal.reset();
       },
-      {
-        failure: (cause) =>
-          errorMessage(cause, 'The billing import could not be reloaded.')
-      }
+      { failure: (cause) => errorMessage(cause, 'The billing import could not be reloaded.') }
     );
   }
 
@@ -166,14 +136,9 @@
       (id, requestId) => runBillingImport(id, requestId),
       async () => {
         notify('Import scheduled.');
-        await queryClient.invalidateQueries({
-          queryKey: providerKeys.billingImport(provider.id)
-        });
+        await queryClient.invalidateQueries({ queryKey: providerKeys.billingImport(provider.id) });
       },
-      {
-        failure: (cause) =>
-          errorMessage(cause, 'The import could not be scheduled.')
-      }
+      { failure: (cause) => errorMessage(cause, 'The import could not be scheduled.') }
     );
   }
 
@@ -194,31 +159,23 @@
       async () => {
         Object.assign(form, newBillingImportForm());
         notify('Billing import removed.');
-        await queryClient.invalidateQueries({
-          queryKey: providerKeys.billingImport(provider.id)
-        });
+        await queryClient.invalidateQueries({ queryKey: providerKeys.billingImport(provider.id) });
       },
       {
         failure: (cause) =>
-          isEtagMismatch(cause)
-            ? ''
-            : errorMessage(cause, 'The billing import could not be removed.')
+          isEtagMismatch(cause) ? '' : errorMessage(cause, 'The billing import could not be removed.')
       }
     );
   }
 </script>
 
 {#if supported}
-  <section
-    bind:this={section}
-    class="card billing-import"
-    aria-labelledby="billing-import-heading"
-  >
+  <section bind:this={section} class="card billing-import stack" aria-labelledby="billing-import-heading">
     <div class="intro">
       <h2 id="billing-import-heading">Billing import</h2>
       <p class="section-help">
-        Pull invoiced costs to reconcile attributed usage against billed
-        amounts. Billing credentials are separate from inference credentials.
+        Pull invoiced costs to reconcile attributed usage against billed amounts. Billing credentials are separate from
+        inference credentials.
       </p>
     </div>
     <FormErrorSummary message={error} />
@@ -230,16 +187,7 @@
     {#if billing.isPending}
       <Skeleton label="Loading billing import…" rows={2} />
     {:else if billing.isError && billing.data === undefined}
-      <Callout tone="danger">
-        {errorMessage(billing.error, 'The billing import could not be loaded.')}
-        {#snippet actions()}<button
-            class="button button-secondary button-sm"
-            type="button"
-            onclick={() => billing.refetch()}
-          >
-            Retry
-          </button>{/snippet}
-      </Callout>
+      <QueryError query={billing} message={errorMessage(billing.error, 'The billing import could not be loaded.')} />
     {:else}
       {#if detail}
         <dl class="detail-list">
@@ -255,8 +203,7 @@
           {/if}
           <dt>Imported range</dt>
           <dd>
-            {detail.status.imported_from ?? '—'} to {detail.status
-              .imported_through ?? '—'}
+            {detail.status.imported_from ?? '—'} to {detail.status.imported_through ?? '—'}
           </dd>
           {#if detail.status.source_revision}
             <dt>Source revision</dt>
@@ -287,9 +234,7 @@
           onRemove={remove}
         />
       {:else}
-        <ReadOnlyNote>
-          Billing imports are managed by connection managers.
-        </ReadOnlyNote>
+        <ReadOnlyNote>Billing imports are managed by connection managers.</ReadOnlyNote>
       {/if}
 
       <p class="section-help">
@@ -301,18 +246,14 @@
 {/if}
 
 <style>
-  .billing-import,
-  .intro {
-    display: grid;
-    align-content: start;
-    gap: var(--space);
-  }
-
   .billing-import {
+    align-content: start;
     padding: var(--pad-card);
   }
 
   .intro {
+    display: grid;
+    align-content: start;
     gap: var(--space-tight);
   }
 

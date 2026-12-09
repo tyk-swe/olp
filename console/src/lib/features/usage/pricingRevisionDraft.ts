@@ -2,11 +2,7 @@ import { formProblem, type Validation } from '#lib/editing/validation.js';
 import { hasChanges } from '#lib/editing/unsavedChanges.js';
 import { dateTimeLocalValue } from '#lib/format.js';
 import type { PriceDraft } from './pricing';
-import {
-  emptyPriceFields,
-  priceEntryFields,
-  type PriceFieldValues
-} from './priceEntry';
+import { emptyPriceFields, priceEntryFields, type PriceFieldValues } from './priceEntry';
 import { parseEffectiveIso } from './pricingValidation';
 
 export type PricingRevisionFormValues = PriceFieldValues & {
@@ -19,9 +15,7 @@ export type PricingRevisionFormValues = PriceFieldValues & {
   effectiveAt: string;
 };
 
-function priceRevisionDraft(
-  values: PricingRevisionFormValues
-): Validation<PriceDraft, never> {
+function priceRevisionDraft(values: PricingRevisionFormValues): Validation<PriceDraft, never> {
   const fields = priceEntryFields(values);
   if (!fields.ok) return fields;
   return {
@@ -63,17 +57,10 @@ export function preparePricingRevision(
     return formProblem('Provider kind, model, and operation are required.');
   const price = priceRevisionDraft(values);
   if (!price.ok) return price;
-  if (!hasAnyPrice(price.value))
-    return formProblem('Enter at least one price.');
+  if (!hasAnyPrice(price.value)) return formProblem('Enter at least one price.');
   const effectiveAt = parseEffectiveIso(values.effectiveAt);
   if (!effectiveAt.ok) return effectiveAt;
-  return {
-    ok: true,
-    value: {
-      effectiveAt: effectiveAt.value,
-      prices: [price.value]
-    }
-  };
+  return { ok: true, value: { effectiveAt: effectiveAt.value, prices: [price.value] } };
 }
 
 export function pricingFormResets(

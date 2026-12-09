@@ -1,29 +1,44 @@
 <script lang="ts">
+  import Button from '#lib/components/Button.svelte';
   import CopyButton from '#lib/components/CopyButton.svelte';
-  import ScrollTable from '#lib/components/ScrollTable.svelte';
+  import QueryTable from '#lib/components/QueryTable.svelte';
   import StatusBadge from '#lib/components/StatusBadge.svelte';
+  import type { CursorPage } from '#lib/management/http.js';
+  import type { CursorHistory } from '#lib/listing/pagination.js';
   import type { CodeRoute } from '#lib/features/code-mode/api.js';
   import { shortId, type CodeDirectory } from './inventory';
-  import {
-    adapterLabel,
-    poolKindLabels,
-    routeStatusBadge
-  } from './presentation';
+  import { adapterLabel, poolKindLabels, routeStatusBadge } from './presentation';
+
+  type RouteQuery = {
+    data?: CursorPage<CodeRoute>;
+    error: unknown;
+    isError: boolean;
+    isFetching: boolean;
+    isPending: boolean;
+    isPlaceholderData?: boolean;
+    refetch: () => Promise<unknown>;
+  };
 
   let {
-    items,
+    query,
+    paging,
     directory,
     allowed,
     busy,
+    onCreate,
+    onQuickSetup,
     onEdit,
     onPublish,
     onConnect,
     onRevisions
   }: {
-    items: CodeRoute[];
+    query: RouteQuery;
+    paging: CursorHistory;
     directory: CodeDirectory;
     allowed: boolean;
     busy: boolean;
+    onCreate?: () => void;
+    onQuickSetup?: () => void;
     onEdit: (route: CodeRoute) => void;
     onPublish: (route: CodeRoute) => void;
     onConnect: (route: CodeRoute) => void;
@@ -31,138 +46,95 @@
   } = $props();
 </script>
 
-<ScrollTable label="Code routes table" {busy}>
-  <table class="data-table">
-    <thead>
-      <tr>
-        <th>Route</th>
-        <th>Status</th>
-        <th>Subscriptions</th>
-        <th>Pool</th>
-        <th>Models</th>
-        <th><span class="sr-only">Actions</span></th>
-      </tr>
-    </thead>
-    <tbody>
-      {#each items as route (route.id)}
-        {@const status = routeStatusBadge(route)}
-        {@const pool = directory.pools.get(route.pool_id)}
-        {@const paidCount = Object.keys(route.paid_targets ?? {}).length}
-        {@const needsPublish =
-          !route.published_at || route.has_unpublished_changes}
-        <tr>
-          <td>
-            <div class="route-name">
-              <strong>{route.slug}</strong>
-              {#if route.codex_cli_identity}
-                <StatusBadge label="Codex identity" tone="warning" />
-              {/if}
-            </div>
-            <div class="route-path">
-              <code>/code/{route.slug}</code>
-              <CopyButton
-                value={`/code/${route.slug}`}
-                ariaLabel={`Copy path for ${route.slug}`}
-              />
-            </div>
-          </td>
-          <td>
-            <StatusBadge label={status.label} tone={status.tone} />
-          </td>
-          <td>
-            <div class="badges">
-              {#each route.adapters as adapter (adapter)}
-                <span class="badge">{adapterLabel(adapter)}</span>
-              {:else}
-                {#if !paidCount}
-                  <span class="muted">
-                    {route.published_at ? 'None' : 'Set on publish'}
-                  </span>
-                {/if}
-              {/each}
-              {#if paidCount > 0}
-                <span class="badge">Paid API ({paidCount})</span>
-              {/if}
-            </div>
-          </td>
-          <td>
-            {#if pool}
-              <span>{pool.name}</span>
-              <br />
-              <small class="muted">{poolKindLabels[pool.kind]}</small>
-            {:else}
-              <code>{shortId(route.pool_id)}</code>
-            {/if}
-          </td>
-          <td>
-            <div class="models">
-              {#each route.models.slice(0, 3) as model (model)}
-                <code class="model-pill">{model}</code>
-              {/each}
-              {#if route.models.length > 3}
-                <span class="muted">+{route.models.length - 3} more</span>
-              {/if}
-            </div>
-          </td>
-          <td>
-            <div class="row-actions">
-              {#if route.published_at && (route.enabled || route.has_unpublished_changes)}
-                <button
-                  class="button button-sm"
-                  class:button-primary={!needsPublish}
-                  class:button-secondary={needsPublish}
-                  type="button"
-                  onclick={() => onConnect(route)}
-                >
-                  Connect client
-                </button>
-              {/if}
-              {#if allowed && needsPublish}
-                <button
-                  class="button button-primary button-sm"
-                  type="button"
-                  disabled={busy}
-                  onclick={() => onPublish(route)}
-                >
-                  {route.published_at ? 'Publish changes' : 'Publish'}
-                </button>
-              {/if}
-              {#if allowed}
-                <button
-                  class="button button-secondary button-sm"
-                  type="button"
-                  disabled={busy}
-                  onclick={() => onEdit(route)}
-                >
-                  Edit
-                </button>
-              {/if}
-              {#if allowed && !needsPublish && route.published_at}
-                <button
-                  class="button button-quiet button-sm"
-                  type="button"
-                  disabled={busy}
-                  onclick={() => onPublish(route)}
-                >
-                  Republish
-                </button>
-              {/if}
-              {#if route.published_at}
-                <button
-                  class="button button-quiet button-sm"
-                  type="button"
-                  onclick={() => onRevisions(route)}
-                >
-                  Revisions
-                </button>
-              {/if}
-            </div>
-          </td>
-        </tr>
-      {/each}
-    </tbody>
-  </table>
-</ScrollTable>
+{#snippet emptyAction()}
+  {#if allowed && onCreate}
+    <div class="empty-actions">
+      {#if onQuickSetup}<Button variant="primary" onclick={onQuickSetup}>Quick setup</Button>{/if}
+      <Button onclick={onCreate}>Create route manually</Button>
+    </div>
+  {/if}
+{/snippet}
+
+<QueryTable
+  {query}
+  rows={query.data?.items}
+  key={(route) => route.id}
+  label="Code routes table"
+  loading="Loading routes…"
+  columns={['Route', 'Status', 'Subscriptions', 'Pool', 'Models', { label: 'Actions', hidden: true }]}
+  emptyTitle="No code routes yet"
+  emptyText="Connect a subscription account, assign an API key, and generate setup for Codex CLI, Claude Code, or OpenCode in one guided flow."
+  {emptyAction}
+  {busy}
+  updating={query.isPlaceholderData}
+  pages={{ state: paging, next: query.data?.nextCursor, label: 'routes pages', always: true }}
+>
+  {#snippet row(route)}
+    {@const status = routeStatusBadge(route)}
+    {@const pool = directory.pools.get(route.pool_id)}
+    {@const paidCount = Object.keys(route.paid_targets ?? {}).length}
+    {@const needsPublish = !route.published_at || route.has_unpublished_changes}
+    <td>
+      <div class="route-name">
+        <strong>{route.slug}</strong>
+        {#if route.codex_cli_identity}<StatusBadge label="Codex identity" tone="warning" />{/if}
+      </div>
+      <div class="route-path">
+        <code>/code/{route.slug}</code>
+        <CopyButton value={`/code/${route.slug}`} ariaLabel={`Copy path for ${route.slug}`} />
+      </div>
+    </td>
+    <td><StatusBadge label={status.label} tone={status.tone} /></td>
+    <td>
+      <div class="badges">
+        {#each route.adapters as adapter (adapter)}
+          <span class="badge">{adapterLabel(adapter)}</span>
+        {:else}
+          {#if !paidCount}<span class="muted">{route.published_at ? 'None' : 'Set on publish'}</span>{/if}
+        {/each}
+        {#if paidCount > 0}<span class="badge">Paid API ({paidCount})</span>{/if}
+      </div>
+    </td>
+    <td>
+      {#if pool}
+        <span>{pool.name}</span>
+        <br />
+        <small class="muted">{poolKindLabels[pool.kind]}</small>
+      {:else}
+        <code>{shortId(route.pool_id)}</code>
+      {/if}
+    </td>
+    <td>
+      <div class="models">
+        {#each route.models.slice(0, 3) as model (model)}
+          <code class="model-pill">{model}</code>
+        {/each}
+        {#if route.models.length > 3}<span class="muted">+{route.models.length - 3} more</span>{/if}
+      </div>
+    </td>
+    <td>
+      <div class="row-actions">
+        {#if route.published_at && (route.enabled || route.has_unpublished_changes)}
+          <Button small variant={needsPublish ? 'secondary' : 'primary'} onclick={() => onConnect(route)}>
+            Connect client
+          </Button>
+        {/if}
+        {#if allowed && needsPublish}
+          <Button variant="primary" small disabled={busy} onclick={() => onPublish(route)}>
+            {route.published_at ? 'Publish changes' : 'Publish'}
+          </Button>
+        {/if}
+        {#if allowed}<Button small disabled={busy} onclick={() => onEdit(route)}>Edit</Button>{/if}
+        {#if allowed && !needsPublish && route.published_at}
+          <Button variant="quiet" small disabled={busy} onclick={() => onPublish(route)}>Republish</Button>
+        {/if}
+        {#if route.published_at}
+          <Button variant="quiet" small onclick={() => onRevisions(route)}>Revisions</Button>
+        {/if}
+      </div>
+    </td>
+  {/snippet}
+</QueryTable>
 
 <style>
   .route-name {
@@ -204,8 +176,14 @@
     gap: 0.375rem;
   }
 
+  .empty-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 0.5rem;
+  }
+
   .muted {
-    color: var(--foreground-muted);
     font-size: var(--text-caption);
   }
 </style>

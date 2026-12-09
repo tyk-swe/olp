@@ -1,204 +1,208 @@
 import { formProblem, type Validation } from '#lib/editing/validation.js';
 import type { components } from '#lib/management/schema.js';
-import {
-  optionalDecimal,
-  tierRows,
-  toolFeeRows,
-  windowsDraft
-} from './pricingValidation';
+import { optionalDecimal, tierRows, toolFeeRows, windowsDraft } from './pricingValidation';
 
 export type ToolFeeRow = { name: string; fee: string };
 export type ContainerFeeRow = { tier: string; fee: string };
 export type TierRow = { threshold: string; rates: Record<string, string> };
-export type WindowPeriodRow = {
-  days: number[];
-  start: string;
-  end: string;
-  multiplier: string;
-};
+export type WindowPeriodRow = { days: number[]; start: string; end: string; multiplier: string };
 
-export type PriceFieldValues = {
-  inputPrice: string;
-  cachedInputPrice: string;
-  cacheWritePrice: string;
-  cacheWrite5mPrice: string;
-  cacheWrite1hPrice: string;
-  outputPrice: string;
-  unitPrice: string;
-  audioInputPrice: string;
-  cachedAudioInputPrice: string;
-  audioOutputPrice: string;
-  imageInputPrice: string;
-  cachedImageInputPrice: string;
-  imageOutputPrice: string;
-  perRequestPrice: string;
-  trainingPrice: string;
-  storagePrice: string;
-  cacheStoragePrice: string;
+const priceFields = [
+  {
+    input: { key: 'inputPrice', id: 'input-price', label: 'Input / million', placeholder: '2.50' },
+    decimal: 'input_per_million',
+    rate: true
+  },
+  {
+    input: {
+      key: 'cachedInputPrice',
+      id: 'cached-input-price',
+      label: 'Cached input / million',
+      placeholder: '0.25',
+      help: 'Leave empty to bill cached tokens at the full input rate.'
+    },
+    decimal: 'cached_input_per_million',
+    rate: true
+  },
+  {
+    input: {
+      key: 'cacheWritePrice',
+      id: 'cache-write-price',
+      label: 'Cache write / million',
+      placeholder: '3.00',
+      help: 'Leave empty to bill cache writes at the full input rate.'
+    },
+    decimal: 'cache_write_input_per_million',
+    rate: true
+  },
+  {
+    input: {
+      key: 'cacheWrite5mPrice',
+      id: 'cache-write-5m-price',
+      label: 'Cache write 5m / million',
+      placeholder: '3.00',
+      help: 'Defaults to the cache write rate, then input.'
+    },
+    decimal: 'cache_write_5m_input_per_million',
+    rate: true
+  },
+  {
+    input: {
+      key: 'cacheWrite1hPrice',
+      id: 'cache-write-1h-price',
+      label: 'Cache write 1h / million',
+      placeholder: '6.00',
+      help: 'Defaults to the cache write rate, then input.'
+    },
+    decimal: 'cache_write_1h_input_per_million',
+    rate: true
+  },
+  {
+    input: { key: 'outputPrice', id: 'output-price', label: 'Output / million', placeholder: '10.00' },
+    decimal: 'output_per_million',
+    rate: true
+  },
+  {
+    input: { key: 'unitPrice', id: 'unit-price', label: 'Media unit price', placeholder: '0.04' },
+    decimal: 'unit_price',
+    rate: false
+  },
+  {
+    input: { key: 'audioInputPrice', id: 'audio-input-price', label: 'Audio input / million', placeholder: '4.00' },
+    decimal: 'audio_input_per_million',
+    rate: true
+  },
+  {
+    input: {
+      key: 'cachedAudioInputPrice',
+      id: 'cached-audio-input-price',
+      label: 'Cached audio input / million',
+      placeholder: '0.50',
+      help: 'Defaults to cached input, then input.'
+    },
+    decimal: 'cached_audio_input_per_million',
+    rate: true
+  },
+  {
+    input: {
+      key: 'audioOutputPrice',
+      id: 'audio-output-price',
+      label: 'Audio output / million',
+      placeholder: '16.00',
+      help: 'Defaults to the output rate.'
+    },
+    decimal: 'audio_output_per_million',
+    rate: true
+  },
+  {
+    input: {
+      key: 'imageInputPrice',
+      id: 'image-input-price',
+      label: 'Image input / million',
+      placeholder: '6.00',
+      help: 'Defaults to the input rate.'
+    },
+    decimal: 'image_input_per_million',
+    rate: true
+  },
+  {
+    input: {
+      key: 'cachedImageInputPrice',
+      id: 'cached-image-input-price',
+      label: 'Cached image input / million',
+      placeholder: '0.75',
+      help: 'Defaults to cached input, then input.'
+    },
+    decimal: 'cached_image_input_per_million',
+    rate: true
+  },
+  {
+    input: {
+      key: 'imageOutputPrice',
+      id: 'image-output-price',
+      label: 'Image output / million',
+      placeholder: '24.00',
+      help: 'Defaults to the output rate.'
+    },
+    decimal: 'image_output_per_million',
+    rate: true
+  },
+  {
+    input: {
+      key: 'perRequestPrice',
+      id: 'per-request-price',
+      label: 'Per-request fee',
+      placeholder: '0.01',
+      help: 'Charged once per successful attempt.'
+    },
+    decimal: 'per_request',
+    rate: false
+  },
+  {
+    input: { key: 'trainingPrice', id: 'training-price', label: 'Training / million tokens', placeholder: '8.00' },
+    decimal: 'training_per_million',
+    rate: false
+  },
+  {
+    input: {
+      key: 'storagePrice',
+      id: 'storage-price',
+      label: 'Storage / GiB-day',
+      placeholder: '0.10',
+      help: 'One GiB is 1,073,741,824 bytes.'
+    },
+    decimal: 'storage_per_gib_day',
+    rate: false
+  },
+  {
+    input: {
+      key: 'cacheStoragePrice',
+      id: 'cache-storage-price',
+      label: 'Cache storage / million token-hours',
+      placeholder: '1.00'
+    },
+    decimal: 'cache_storage_per_million_token_hour',
+    rate: false
+  },
+  {
+    input: {
+      key: 'batchMultiplier',
+      id: 'batch-multiplier',
+      label: 'Batch multiplier',
+      placeholder: '0.50',
+      help: 'Applies to usage marked batch; batch usage without a multiplier is unpriced.'
+    },
+    decimal: 'batch_multiplier',
+    rate: false
+  }
+] as const;
+
+type PriceTextField = (typeof priceFields)[number]['input']['key'];
+type DecimalFieldName = (typeof priceFields)[number]['decimal'];
+type RateTextField = Extract<(typeof priceFields)[number], { rate: true }>['input']['key'];
+
+export type PriceFieldValues = Record<PriceTextField, string> & {
   containerFees: ContainerFeeRow[];
-  batchMultiplier: string;
   toolFees: ToolFeeRow[];
   tiers: TierRow[];
   windowZone: string;
   windowPeriods: WindowPeriodRow[];
 };
 
-type PriceTextField = {
-  [Key in keyof PriceFieldValues]: PriceFieldValues[Key] extends string
-    ? Key
-    : never;
-}[keyof PriceFieldValues];
-
-export const priceInputs: readonly {
+type PriceInput = {
   readonly key: PriceTextField;
   readonly id: string;
   readonly label: string;
   readonly placeholder: string;
   readonly help?: string;
-}[] = [
-  {
-    key: 'inputPrice',
-    id: 'input-price',
-    label: 'Input / million',
-    placeholder: '2.50'
-  },
-  {
-    key: 'cachedInputPrice',
-    id: 'cached-input-price',
-    label: 'Cached input / million',
-    placeholder: '0.25',
-    help: 'Leave empty to bill cached tokens at the full input rate.'
-  },
-  {
-    key: 'cacheWritePrice',
-    id: 'cache-write-price',
-    label: 'Cache write / million',
-    placeholder: '3.00',
-    help: 'Leave empty to bill cache writes at the full input rate.'
-  },
-  {
-    key: 'cacheWrite5mPrice',
-    id: 'cache-write-5m-price',
-    label: 'Cache write 5m / million',
-    placeholder: '3.00',
-    help: 'Defaults to the cache write rate, then input.'
-  },
-  {
-    key: 'cacheWrite1hPrice',
-    id: 'cache-write-1h-price',
-    label: 'Cache write 1h / million',
-    placeholder: '6.00',
-    help: 'Defaults to the cache write rate, then input.'
-  },
-  {
-    key: 'outputPrice',
-    id: 'output-price',
-    label: 'Output / million',
-    placeholder: '10.00'
-  },
-  {
-    key: 'unitPrice',
-    id: 'unit-price',
-    label: 'Media unit price',
-    placeholder: '0.04'
-  },
-  {
-    key: 'audioInputPrice',
-    id: 'audio-input-price',
-    label: 'Audio input / million',
-    placeholder: '4.00'
-  },
-  {
-    key: 'cachedAudioInputPrice',
-    id: 'cached-audio-input-price',
-    label: 'Cached audio input / million',
-    placeholder: '0.50',
-    help: 'Defaults to cached input, then input.'
-  },
-  {
-    key: 'audioOutputPrice',
-    id: 'audio-output-price',
-    label: 'Audio output / million',
-    placeholder: '16.00',
-    help: 'Defaults to the output rate.'
-  },
-  {
-    key: 'imageInputPrice',
-    id: 'image-input-price',
-    label: 'Image input / million',
-    placeholder: '6.00',
-    help: 'Defaults to the input rate.'
-  },
-  {
-    key: 'cachedImageInputPrice',
-    id: 'cached-image-input-price',
-    label: 'Cached image input / million',
-    placeholder: '0.75',
-    help: 'Defaults to cached input, then input.'
-  },
-  {
-    key: 'imageOutputPrice',
-    id: 'image-output-price',
-    label: 'Image output / million',
-    placeholder: '24.00',
-    help: 'Defaults to the output rate.'
-  },
-  {
-    key: 'perRequestPrice',
-    id: 'per-request-price',
-    label: 'Per-request fee',
-    placeholder: '0.01',
-    help: 'Charged once per successful attempt.'
-  },
-  {
-    key: 'trainingPrice',
-    id: 'training-price',
-    label: 'Training / million tokens',
-    placeholder: '8.00'
-  },
-  {
-    key: 'storagePrice',
-    id: 'storage-price',
-    label: 'Storage / GiB-day',
-    placeholder: '0.10',
-    help: 'One GiB is 1,073,741,824 bytes.'
-  },
-  {
-    key: 'cacheStoragePrice',
-    id: 'cache-storage-price',
-    label: 'Cache storage / million token-hours',
-    placeholder: '1.00'
-  },
-  {
-    key: 'batchMultiplier',
-    id: 'batch-multiplier',
-    label: 'Batch multiplier',
-    placeholder: '0.50',
-    help: 'Applies to usage marked batch; batch usage without a multiplier is unpriced.'
-  }
-];
+};
+
+export const priceInputs: readonly PriceInput[] = priceFields.map(({ input }) => ({ ...input }));
 
 export function emptyPriceFields(): PriceFieldValues {
   return {
-    inputPrice: '',
-    cachedInputPrice: '',
-    cacheWritePrice: '',
-    cacheWrite5mPrice: '',
-    cacheWrite1hPrice: '',
-    outputPrice: '',
-    unitPrice: '',
-    audioInputPrice: '',
-    cachedAudioInputPrice: '',
-    audioOutputPrice: '',
-    imageInputPrice: '',
-    cachedImageInputPrice: '',
-    imageOutputPrice: '',
-    perRequestPrice: '',
-    trainingPrice: '',
-    storagePrice: '',
-    cacheStoragePrice: '',
+    ...(Object.fromEntries(priceFields.map(({ input }) => [input.key, ''])) as Record<PriceTextField, string>),
     containerFees: [],
-    batchMultiplier: '',
     toolFees: [],
     tiers: [],
     windowZone: '',
@@ -206,58 +210,11 @@ export function emptyPriceFields(): PriceFieldValues {
   };
 }
 
-export function rateFieldPairs(values: {
-  inputPrice: string;
-  cachedInputPrice: string;
-  cacheWritePrice: string;
-  cacheWrite5mPrice: string;
-  cacheWrite1hPrice: string;
-  outputPrice: string;
-  audioInputPrice: string;
-  cachedAudioInputPrice: string;
-  audioOutputPrice: string;
-  imageInputPrice: string;
-  cachedImageInputPrice: string;
-  imageOutputPrice: string;
-}): readonly (readonly [string, string])[] {
-  return [
-    ['input_per_million', values.inputPrice],
-    ['cached_input_per_million', values.cachedInputPrice],
-    ['cache_write_input_per_million', values.cacheWritePrice],
-    ['cache_write_5m_input_per_million', values.cacheWrite5mPrice],
-    ['cache_write_1h_input_per_million', values.cacheWrite1hPrice],
-    ['output_per_million', values.outputPrice],
-    ['audio_input_per_million', values.audioInputPrice],
-    ['cached_audio_input_per_million', values.cachedAudioInputPrice],
-    ['audio_output_per_million', values.audioOutputPrice],
-    ['image_input_per_million', values.imageInputPrice],
-    ['cached_image_input_per_million', values.cachedImageInputPrice],
-    ['image_output_per_million', values.imageOutputPrice]
-  ] as const;
+export function rateFieldPairs(values: Pick<PriceFieldValues, RateTextField>): readonly (readonly [string, string])[] {
+  return priceFields.flatMap((field) =>
+    field.rate ? [[field.decimal, values[field.input.key as RateTextField]] as const] : []
+  );
 }
-
-const decimalFieldMapping = [
-  ['input_per_million', 'inputPrice'],
-  ['cached_input_per_million', 'cachedInputPrice'],
-  ['cache_write_input_per_million', 'cacheWritePrice'],
-  ['cache_write_5m_input_per_million', 'cacheWrite5mPrice'],
-  ['cache_write_1h_input_per_million', 'cacheWrite1hPrice'],
-  ['output_per_million', 'outputPrice'],
-  ['unit_price', 'unitPrice'],
-  ['audio_input_per_million', 'audioInputPrice'],
-  ['cached_audio_input_per_million', 'cachedAudioInputPrice'],
-  ['audio_output_per_million', 'audioOutputPrice'],
-  ['image_input_per_million', 'imageInputPrice'],
-  ['cached_image_input_per_million', 'cachedImageInputPrice'],
-  ['image_output_per_million', 'imageOutputPrice'],
-  ['per_request', 'perRequestPrice'],
-  ['training_per_million', 'trainingPrice'],
-  ['storage_per_gib_day', 'storagePrice'],
-  ['cache_storage_per_million_token_hour', 'cacheStoragePrice'],
-  ['batch_multiplier', 'batchMultiplier']
-] as const;
-
-type DecimalFieldName = (typeof decimalFieldMapping)[number][0];
 
 type PriceEntryPayload = Record<DecimalFieldName, string | null> & {
   container_per_session: Record<string, string> | null;
@@ -266,12 +223,10 @@ type PriceEntryPayload = Record<DecimalFieldName, string | null> & {
   windows: components['schemas']['PriceWindows'] | null;
 };
 
-export function priceEntryFields(
-  values: PriceFieldValues
-): Validation<PriceEntryPayload, never> {
+export function priceEntryFields(values: PriceFieldValues): Validation<PriceEntryPayload, never> {
   const decimals: Partial<Record<DecimalFieldName, string | null>> = {};
-  for (const [apiKey, formKey] of decimalFieldMapping) {
-    const parsed = optionalDecimal(values[formKey]);
+  for (const { input, decimal: apiKey } of priceFields) {
+    const parsed = optionalDecimal(values[input.key]);
     if (!parsed.ok) return parsed;
     decimals[apiKey] = parsed.value;
   }
@@ -299,27 +254,19 @@ export function priceEntryFields(
 }
 
 // Keep decimal fees as source strings; numbers lose precision before server settlement.
-export function containerFeeRows(
-  rows: ContainerFeeRow[]
-): Validation<Record<string, string> | null, never> {
+export function containerFeeRows(rows: ContainerFeeRow[]): Validation<Record<string, string> | null, never> {
   const fees: Record<string, string> = {};
   for (const row of rows) {
     const tier = row.tier.trim();
     if (!tier && !row.fee.trim()) continue;
-    if (!/^[1-9][0-9]{0,4}g$/.test(tier))
-      return formProblem(
-        'Enter a container memory tier such as 1g, 4g or 16g.'
-      );
-    if (Object.hasOwn(fees, tier))
-      return formProblem(`Container tier ${tier} is listed twice.`);
+    if (!/^[1-9][0-9]{0,4}g$/.test(tier)) return formProblem('Enter a container memory tier such as 1g, 4g or 16g.');
+    if (Object.hasOwn(fees, tier)) return formProblem(`Container tier ${tier} is listed twice.`);
     const fee = optionalDecimal(row.fee);
     if (!fee.ok) return fee;
-    if (fee.value === null)
-      return formProblem(`Enter a session fee for container tier ${tier}.`);
+    if (fee.value === null) return formProblem(`Enter a session fee for container tier ${tier}.`);
     fees[tier] = fee.value;
   }
   const count = Object.keys(fees).length;
-  if (count > 16)
-    return formProblem('At most 16 container memory tiers per price.');
+  if (count > 16) return formProblem('At most 16 container memory tiers per price.');
   return { ok: true, value: count ? fees : null };
 }

@@ -1,12 +1,7 @@
 import { expect, it, vi } from 'vitest';
 import { json, serve } from '#lib/session/test/transport.js';
 import { eventually } from '#test/eventually.js';
-import {
-  clickButton,
-  findButton,
-  mountWithState,
-  setFieldValue
-} from '#test/mount.js';
+import { clickButton, findButton, findControl, mountWithState, setFieldValue } from '#test/mount.js';
 import ConfigurationPanel from './ConfigurationPanel.svelte';
 
 it('retires the ready plan when external credential bindings change', async () => {
@@ -16,12 +11,7 @@ it('retires the ready plan when external credential bindings change', async () =
       const path = new URL(request.url).pathname;
       if (path === '/api/v1/configuration/plan') {
         plans(request);
-        return json({
-          digest: 'plan-digest',
-          actions: [],
-          blockers: [],
-          conflicts: []
-        });
+        return json({ digest: 'plan-digest', actions: [], blockers: [], conflicts: [] });
       }
       return json({});
     },
@@ -30,11 +20,7 @@ it('retires the ready plan when external credential bindings change', async () =
   const { target } = mountWithState(ConfigurationPanel);
   const button = (name: string) => findButton(target, name);
   const click = (name: string) => clickButton(target, name);
-  const artifact = target.querySelector<HTMLTextAreaElement>(
-    '#promotion-artifact'
-  );
-  expect(artifact).not.toBeNull();
-  if (!artifact) return;
+  const artifact = findControl(target, 'Artifact', HTMLTextAreaElement);
   setFieldValue(
     artifact,
     JSON.stringify({
@@ -46,14 +32,9 @@ it('retires the ready plan when external credential bindings change', async () =
     })
   );
   click('Plan');
-  await eventually(() =>
-    expect(
-      target.querySelector('[data-testid="promotion-plan"]')
-    ).not.toBeNull()
-  );
+  await eventually(() => expect(target.querySelector('[data-testid="promotion-plan"]')).not.toBeNull());
   await eventually(() => expect(button('Apply')).toBeDefined());
-  const external = target.querySelectorAll<HTMLTextAreaElement>('textarea')[1];
-  expect(external).toBeDefined();
+  const external = findControl(target, 'External credential bindings', HTMLTextAreaElement);
   setFieldValue(
     external,
     '{"provider/primary":{"store":"gcp","secret_id":"projects/project/secrets/provider","version":"1"}}'
@@ -62,11 +43,7 @@ it('retires the ready plan when external credential bindings change', async () =
   expect(button('Apply')).toBeUndefined();
   click('Plan');
   await eventually(() => expect(plans).toHaveBeenCalledTimes(2));
-  await eventually(() =>
-    expect(
-      target.querySelector('[data-testid="promotion-plan"]')
-    ).not.toBeNull()
-  );
+  await eventually(() => expect(target.querySelector('[data-testid="promotion-plan"]')).not.toBeNull());
   await eventually(() => expect(button('Apply')).toBeDefined());
 });
 
@@ -84,10 +61,7 @@ it('ignores a deferred plan result after the artifact changed', async () => {
   const button = (name: string) => findButton(target, name);
   const click = (name: string) => clickButton(target, name);
   const setArtifact = (id: string) => {
-    const field = target.querySelector<HTMLTextAreaElement>(
-      '#promotion-artifact'
-    );
-    if (!field) throw new Error('Missing artifact field');
+    const field = findControl(target, 'Artifact', HTMLTextAreaElement);
     setFieldValue(
       field,
       JSON.stringify({
@@ -103,14 +77,7 @@ it('ignores a deferred plan result after the artifact changed', async () => {
   click('Plan');
   await eventually(() => expect(button('Plan')?.disabled).toBe(true));
   setArtifact('second');
-  pending.resolve(
-    json({
-      digest: 'plan-digest',
-      actions: [],
-      blockers: [],
-      conflicts: []
-    })
-  );
+  pending.resolve(json({ digest: 'plan-digest', actions: [], blockers: [], conflicts: [] }));
   await eventually(() => expect(button('Plan')?.disabled).toBe(false));
   expect(target.querySelector('[data-testid="promotion-plan"]')).toBeNull();
   expect(button('Apply')).toBeUndefined();
@@ -118,11 +85,8 @@ it('ignores a deferred plan result after the artifact changed', async () => {
 
 it('keeps Apply and Plan disabled until a conflict refresh finishes', async () => {
   const refresh = Promise.withResolvers<Response>();
-  const planResponse = (digest: string) =>
-    json({ digest, actions: [], blockers: [], conflicts: [] });
-  const plans = vi
-    .fn(() => refresh.promise)
-    .mockResolvedValueOnce(planResponse('initial'));
+  const planResponse = (digest: string) => json({ digest, actions: [], blockers: [], conflicts: [] });
+  const plans = vi.fn(() => refresh.promise).mockResolvedValueOnce(planResponse('initial'));
   const applies = vi.fn(() => json({ title: 'Conflict', status: 409 }, 409));
   serve(
     (request) => {
@@ -135,12 +99,8 @@ it('keeps Apply and Plan disabled until a conflict refresh finishes', async () =
   );
   const { target } = mountWithState(ConfigurationPanel);
   const button = (name: string) =>
-    [...target.querySelectorAll('button')].find((item) =>
-      item.textContent?.trim().startsWith(name)
-    );
-  const artifact = target.querySelector<HTMLTextAreaElement>(
-    '#promotion-artifact'
-  )!;
+    [...target.querySelectorAll('button')].find((item) => item.textContent?.trim().startsWith(name));
+  const artifact = findControl(target, 'Artifact', HTMLTextAreaElement);
   setFieldValue(
     artifact,
     JSON.stringify({

@@ -11,10 +11,7 @@ const awsRegion = /^[a-z]{2}(?:-[a-z]+)+-[0-9]+$/;
 
 function clean(value: string | undefined, max: number): boolean {
   return (
-    !!value &&
-    new TextEncoder().encode(value).length <= max &&
-    !/[\0\r\n\t]/.test(value) &&
-    value.trim() === value
+    !!value && new TextEncoder().encode(value).length <= max && !/[\0\r\n\t]/.test(value) && value.trim() === value
   );
 }
 
@@ -33,17 +30,11 @@ function plainUrl(url: URL): boolean {
 
 function isAzureSecret(secretId: string): boolean {
   const url = parseUrl(secretId);
-  if (!url || url.protocol !== 'https:' || url.port || !plainUrl(url))
-    return false;
+  if (!url || url.protocol !== 'https:' || url.port || !plainUrl(url)) return false;
   const authority = 'https://'.length;
   const host = secretId.slice(authority, authority + url.hostname.length);
   const [kind, name, ...rest] = url.pathname.slice(1).split('/');
-  return (
-    host.endsWith('.vault.azure.net') &&
-    kind === 'secrets' &&
-    component.test(name ?? '') &&
-    rest.length === 0
-  );
+  return host.endsWith('.vault.azure.net') && kind === 'secrets' && component.test(name ?? '') && rest.length === 0;
 }
 
 function isVaultSecret(secretId: string): boolean {
@@ -83,38 +74,23 @@ function storeIssue(reference: ExternalCredentialReference): string | null {
         ? null
         : 'AWS references require a region and immutable version ID.';
     case 'gcp':
-      return isGcpSecret(secret_id) &&
-        numericVersion.test(version) &&
-        !region &&
-        !field
+      return isGcpSecret(secret_id) && numericVersion.test(version) && !region && !field
         ? null
         : 'Google references require a project secret and numeric version.';
     case 'azure':
-      return isAzureSecret(secret_id) &&
-        component.test(version) &&
-        version.length === 32 &&
-        !region &&
-        !field
+      return isAzureSecret(secret_id) && component.test(version) && version.length === 32 && !region && !field
         ? null
         : 'Azure references require a versioned vault secret.';
     case 'vault':
-      return isVaultSecret(secret_id) &&
-        numericVersion.test(version) &&
-        clean(field, 128) &&
-        !region
+      return isVaultSecret(secret_id) && numericVersion.test(version) && clean(field, 128) && !region
         ? null
         : 'Vault KV v2 references require a version and field.';
   }
 }
 
-export function parseExternalReference(
-  value: string
-): Validation<ExternalCredentialReference, never> {
+export function parseExternalReference(value: string): Validation<ExternalCredentialReference, never> {
   const parsed = parseJson(value);
-  if (!parsed.ok)
-    return formProblem(
-      'Enter a JSON object with store, secret_id and immutable version.'
-    );
+  if (!parsed.ok) return formProblem('Enter a JSON object with store, secret_id and immutable version.');
   const reference = parsed.value;
   if (!reference || typeof reference !== 'object' || Array.isArray(reference))
     return formProblem('Enter an external credential reference object.');
@@ -126,23 +102,10 @@ export function parseExternalReference(
     typeof fields.version !== 'string' ||
     !fields.version.trim()
   )
-    return formProblem(
-      'Choose a supported store, secret ID and immutable version.'
-    );
-  if (
-    Object.keys(fields).some(
-      (key) =>
-        !['store', 'secret_id', 'version', 'region', 'field'].includes(key)
-    )
-  )
-    return formProblem(
-      'References accept store, secret_id, version, region and field only.'
-    );
-  if (
-    ['region', 'field'].some(
-      (key) => fields[key] !== undefined && typeof fields[key] !== 'string'
-    )
-  )
+    return formProblem('Choose a supported store, secret ID and immutable version.');
+  if (Object.keys(fields).some((key) => !['store', 'secret_id', 'version', 'region', 'field'].includes(key)))
+    return formProblem('References accept store, secret_id, version, region and field only.');
+  if (['region', 'field'].some((key) => fields[key] !== undefined && typeof fields[key] !== 'string'))
     return formProblem('Optional region and field must be strings.');
   const typed = reference as ExternalCredentialReference;
   const issue = storeIssue(typed);

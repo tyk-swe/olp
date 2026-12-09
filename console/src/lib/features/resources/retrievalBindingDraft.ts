@@ -1,26 +1,16 @@
 import type { Validation } from '#lib/editing/validation.js';
 import type { RetrievalBinding, RetrievalBindingInput } from './api';
-import {
-  buildRetrievalBindingInput,
-  type RetrievalBindingForm
-} from './lifecycle';
+import { buildRetrievalBindingInput, type RetrievalBindingForm } from './lifecycle';
 
-export const retrievalBackendLabels: Readonly<
-  Record<RetrievalBindingInput['backend'], string>
-> = {
+export const retrievalBackendLabels: Readonly<Record<RetrievalBindingInput['backend'], string>> = {
   bedrock_knowledge_base: 'Bedrock Knowledge Bases',
   vertex_rag: 'Vertex RAG Engine',
   azure_ai_search: 'Azure AI Search'
 };
 
-export type RetrievalBindingField = Exclude<
-  keyof RetrievalBindingForm,
-  'route' | 'backend' | 'enabled'
->;
+export type RetrievalBindingField = Exclude<keyof RetrievalBindingForm, 'route' | 'backend' | 'enabled'>;
 
-export const retrievalBindingServerFields: Readonly<
-  Record<string, RetrievalBindingField>
-> = {
+export const retrievalBindingServerFields: Readonly<Record<string, RetrievalBindingField>> = {
   name: 'name',
   project_id: 'project',
   target_id: 'target',
@@ -45,9 +35,7 @@ export function validateRetrievalBinding(
   };
 }
 
-export function retrievalBindingForm(
-  binding: RetrievalBinding | null
-): RetrievalBindingForm {
+export function retrievalBindingForm(binding: RetrievalBinding | null): RetrievalBindingForm {
   return {
     project: binding?.project_id ?? '',
     name: binding?.name ?? '',

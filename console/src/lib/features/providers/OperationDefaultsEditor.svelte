@@ -1,9 +1,7 @@
 <script lang="ts">
-  import {
-    nativeEntries,
-    nativeObject,
-    type NativePath
-  } from '#lib/nativeJson.js';
+  import Button from '#lib/components/Button.svelte';
+  import SelectField from '#lib/components/SelectField.svelte';
+  import { nativeEntries, nativeObject, type NativePath } from '#lib/nativeJson.js';
   import type { ConfigurationDraft } from './configurationDraft.svelte';
   import { operationFields } from './profiles';
   import type { ProviderProfile } from './providerProfiles';
@@ -26,32 +24,23 @@
   let operation = $state('');
   const value = $derived(draft.at(path));
   const entries = $derived(nativeObject(value) ? nativeEntries(value) : []);
-  const available = $derived(
-    profile.operations.filter((name) => !entries.some(([key]) => key === name))
-  );
+  const available = $derived(profile.operations.filter((name) => !entries.some(([key]) => key === name)));
   function add() {
     if (!operation) return;
     const dialect = profile.operation_dialects[operation];
     if (dialect == null) return;
-    draft.set([...path, operation], {
-      dialect,
-      values: {},
-      native_options: {}
-    });
+    draft.set([...path, operation], { dialect, values: {}, native_options: {} });
     operation = '';
     onChange();
   }
 </script>
 
-<div class="defaults-editor">
+<div class="defaults-editor stack">
   <p class="muted">
-    Defaults fill omitted client fields. A client value, including native null,
-    wins. Arrays and schema definitions replace as whole values.
+    Defaults fill omitted client fields. A client value, including native null, wins. Arrays and schema definitions
+    replace as whole values.
   </p>
-  {#if value !== undefined && !nativeObject(value)}<p
-      class="inline-problem"
-      role="alert"
-    >
+  {#if value !== undefined && !nativeObject(value)}<p class="inline-problem" role="alert">
       Operation defaults must be a JSON object. Correct the advanced JSON.
     </p>{/if}
   {#each entries as [name, settings] (name)}
@@ -66,12 +55,9 @@
         </p>
         {#if draft.text([...path, name, 'dialect']) !== dialect}
           <p class="inline-problem" role="alert">
-            This default set does not match the selected profile's operation
-            dialect.
+            This default set does not match the selected profile's operation dialect.
           </p>
-          {#if dialect}<button
-              type="button"
-              class="button button-secondary"
+          {#if dialect}<Button
               {disabled}
               onclick={() => {
                 draft.set([...path, name, 'dialect'], dialect);
@@ -79,7 +65,7 @@
               }}
             >
               Use selected operation dialect
-            </button>{/if}
+            </Button>{/if}
         {/if}
         <NativeMapEditor
           {draft}
@@ -99,12 +85,9 @@
           {onChange}
         />
       {:else}<p class="inline-problem" role="alert">
-          The default set must be an object with a dialect. Correct the advanced
-          JSON or remove this set.
+          The default set must be an object with a dialect. Correct the advanced JSON or remove this set.
         </p>{/if}
-      <button
-        class="button button-secondary"
-        type="button"
+      <Button
         {disabled}
         onclick={() => {
           draft.set([...path, name], undefined);
@@ -112,42 +95,24 @@
         }}
       >
         Remove {name} defaults
-      </button>
+      </Button>
     </details>
   {/each}
   <div class="add-operation">
-    <div class="form-field">
-      <label for={`${idPrefix}-operation`}>Operation for defaults</label><select
-        id={`${idPrefix}-operation`}
-        bind:value={operation}
-        disabled={disabled || !available.length}
-      >
-        <option value="">
-          Choose an operation
-        </option>{#each available as name (name)}<option value={name}>
-            {name}
-          </option>{/each}
-      </select>
-    </div>
-    <button
-      class="button button-secondary"
-      type="button"
-      onclick={add}
-      disabled={disabled ||
-        !operation ||
-        (value !== undefined && !nativeObject(value))}
-    >
+    <SelectField
+      label="Operation for defaults"
+      bind:value={operation}
+      disabled={disabled || !available.length}
+      placeholder="Choose an operation"
+      options={available.map((name) => ({ value: name, label: name }))}
+    />
+    <Button onclick={add} disabled={disabled || !operation || (value !== undefined && !nativeObject(value))}>
       Add operation defaults
-    </button>
+    </Button>
   </div>
 </div>
 
 <style>
-  .defaults-editor {
-    display: grid;
-    gap: var(--space);
-  }
-
   .dialect {
     color: var(--foreground-muted);
   }
@@ -174,7 +139,7 @@
     flex-wrap: wrap;
   }
 
-  .add-operation .form-field {
+  .add-operation :global(.form-field) {
     flex: 1 1 12rem;
   }
 </style>

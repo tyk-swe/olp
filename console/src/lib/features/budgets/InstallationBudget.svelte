@@ -10,9 +10,7 @@
 <PageTitle title="Spending limit" />
 
 {#if access.globalScope}
-  <AggregateBudgetPanel
-    editable={access.allows('PUT /api/v1/budgets/installation')}
-  />
+  <AggregateBudgetPanel editable={access.allows('PUT /api/v1/budgets/installation')} />
 {:else}
   <EmptyState title="Installation limit is set by an installation owner">
     Limits for your organizations and projects are on each project page.

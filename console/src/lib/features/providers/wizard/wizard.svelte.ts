@@ -16,16 +16,10 @@ export function useProviderWizard(copyFrom: string | null) {
   const showStep = (next: WizardStep) => {
     step = next;
   };
-  const operation = useWizardOperation(
-    () => canManage && !connection.grant.busy
-  );
+  const operation = useWizardOperation(() => canManage && !connection.grant.busy);
   const saved = useSavedProvider();
   const activation = useWizardActivation({ operation, saved, showStep });
-  const form = useConnectionDraft(
-    operation,
-    copyFrom,
-    () => !saved.id && !connection.started
-  );
+  const form = useConnectionDraft(operation, copyFrom, () => !saved.id && !connection.started);
   const connection = useWizardConnection({
     operation,
     saved,
@@ -34,12 +28,7 @@ export function useProviderWizard(copyFrom: string | null) {
     retireActivation: activation.retire,
     showStep
   });
-  const models = useWizardModels({
-    operation,
-    saved,
-    retireActivation: activation.retire,
-    showStep
-  });
+  const models = useWizardModels({ operation, saved, retireActivation: activation.retire, showStep });
   const busy = $derived(operation.busy || connection.grant.busy);
   return {
     operation,

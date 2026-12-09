@@ -14,16 +14,7 @@ export function validateCredential(
 ): Validation<Parameters<typeof createCredential>[0], 'secret'> {
   const parsed = captureResult(() => parseManagementJSON(draft.secret));
   if (parsed.ok && nativeObject(parsed.value))
-    return {
-      ok: true,
-      value: {
-        name: draft.name,
-        project_id: draft.project,
-        credential: parsed.value
-      }
-    };
-  const secret = parsed.ok
-    ? objectRequired
-    : errorMessage(parsed.error, objectRequired);
+    return { ok: true, value: { name: draft.name, project_id: draft.project, credential: parsed.value } };
+  const secret = parsed.ok ? objectRequired : errorMessage(parsed.error, objectRequired);
   return { ok: false, fieldErrors: { secret } };
 }

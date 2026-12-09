@@ -5,15 +5,10 @@ export async function withAuthenticationDeadline<T>(
   signal?: AbortSignal
 ): Promise<T> {
   const deadline = new AbortController();
-  const combined = signal
-    ? AbortSignal.any([signal, deadline.signal])
-    : deadline.signal;
+  const combined = signal ? AbortSignal.any([signal, deadline.signal]) : deadline.signal;
   const timer = setTimeout(() => {
     deadline.abort(
-      new DOMException(
-        'Authentication verification timed out. Check your connection and retry.',
-        'TimeoutError'
-      )
+      new DOMException('Authentication verification timed out. Check your connection and retry.', 'TimeoutError')
     );
   }, AUTHENTICATION_DEADLINE_MS);
   let onAbort: () => void = () => {};

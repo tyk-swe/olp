@@ -3,9 +3,7 @@ import { parseRetainedEvidence } from './lifecycle';
 
 export type RetainedField = 'hint' | 'evidence';
 
-export const reconciliationServerFields: Readonly<
-  Record<string, RetainedField>
-> = { upstream_id: 'hint' };
+export const reconciliationServerFields: Readonly<Record<string, RetainedField>> = { upstream_id: 'hint' };
 
 export const evidenceServerFields: Readonly<Record<string, RetainedField>> = {
   evidence: 'evidence',
@@ -13,11 +11,7 @@ export const evidenceServerFields: Readonly<Record<string, RetainedField>> = {
   model: 'evidence'
 };
 
-export function validateEvidence(
-  raw: string
-): Validation<string, RetainedField> {
+export function validateEvidence(raw: string): Validation<string, RetainedField> {
   const parsed = parseRetainedEvidence(raw);
-  return parsed.ok
-    ? parsed
-    : { ok: false, fieldErrors: { evidence: parsed.formError } };
+  return parsed.ok ? parsed : { ok: false, fieldErrors: { evidence: parsed.formError } };
 }

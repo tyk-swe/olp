@@ -33,53 +33,25 @@ describe('checkpoint age', () => {
   });
 
   it('marks reported and timestamp ages stale only after the threshold', () => {
-    const atThreshold = new Date(
-      now - CHECKPOINT_STALE_SECONDS * 1_000
-    ).toISOString();
-    const pastThreshold = new Date(
-      now - (CHECKPOINT_STALE_SECONDS + 1) * 1_000
-    ).toISOString();
+    const atThreshold = new Date(now - CHECKPOINT_STALE_SECONDS * 1_000).toISOString();
+    const pastThreshold = new Date(now - (CHECKPOINT_STALE_SECONDS + 1) * 1_000).toISOString();
 
-    expect(ageStatus(atThreshold, now)).toMatchObject({
-      stale: false,
-      tone: ''
-    });
-    expect(ageStatus(pastThreshold, now)).toMatchObject({
-      stale: true,
-      tone: 'warning'
-    });
-    expect(reportedAgeStatus(CHECKPOINT_STALE_SECONDS)).toMatchObject({
-      stale: false,
-      tone: ''
-    });
-    expect(reportedAgeStatus(CHECKPOINT_STALE_SECONDS + 1)).toMatchObject({
-      stale: true,
-      tone: 'warning'
-    });
-    expect(ageStatus(null, now)).toEqual({
-      seconds: null,
-      label: 'Not reported',
-      stale: false,
-      tone: ''
-    });
+    expect(ageStatus(atThreshold, now)).toMatchObject({ stale: false, tone: '' });
+    expect(ageStatus(pastThreshold, now)).toMatchObject({ stale: true, tone: 'warning' });
+    expect(reportedAgeStatus(CHECKPOINT_STALE_SECONDS)).toMatchObject({ stale: false, tone: '' });
+    expect(reportedAgeStatus(CHECKPOINT_STALE_SECONDS + 1)).toMatchObject({ stale: true, tone: 'warning' });
+    expect(ageStatus(null, now)).toEqual({ seconds: null, label: 'Not reported', stale: false, tone: '' });
   });
 
   it('uses reported pending age, including zero, before falling back to its timestamp', () => {
-    const old = new Date(
-      now - (PENDING_RECOVERY_SECONDS + 1) * 1_000
-    ).toISOString();
+    const old = new Date(now - (PENDING_RECOVERY_SECONDS + 1) * 1_000).toISOString();
 
-    expect(oldestPendingStatus(old, 0, now)).toMatchObject({
-      seconds: 0,
-      stale: false
-    });
+    expect(oldestPendingStatus(old, 0, now)).toMatchObject({ seconds: 0, stale: false });
     expect(oldestPendingStatus(old, undefined, now)).toMatchObject({
       seconds: PENDING_RECOVERY_SECONDS + 1,
       stale: true
     });
-    expect(
-      oldestPendingStatus(null, PENDING_RECOVERY_SECONDS + 1, now)
-    ).toMatchObject({ stale: true });
+    expect(oldestPendingStatus(null, PENDING_RECOVERY_SECONDS + 1, now)).toMatchObject({ stale: true });
   });
 
   it('applies a caller-supplied threshold to timestamps and reported ages', () => {

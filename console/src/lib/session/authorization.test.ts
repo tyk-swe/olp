@@ -1,20 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { FIXED_ROLES } from '#lib/management/enums.js';
-import {
-  MANAGEMENT_REQUIREMENTS,
-  type ManagementRoute
-} from '#lib/management/requirements.js';
+import { MANAGEMENT_REQUIREMENTS, type ManagementRoute } from '#lib/management/requirements.js';
 import { allows, holds, type Grant } from './authorization';
 import { isFixedRole } from './fixedRole';
 
 function findRoute(
-  predicate: (
-    requirement: (typeof MANAGEMENT_REQUIREMENTS)[ManagementRoute]
-  ) => boolean
+  predicate: (requirement: (typeof MANAGEMENT_REQUIREMENTS)[ManagementRoute]) => boolean
 ): ManagementRoute {
-  const entry = Object.entries(MANAGEMENT_REQUIREMENTS).find(([, req]) =>
-    predicate(req)
-  );
+  const entry = Object.entries(MANAGEMENT_REQUIREMENTS).find(([, req]) => predicate(req));
   if (!entry) throw new Error('Expected matching route in requirements');
   return entry[0] as ManagementRoute;
 }
@@ -42,43 +35,18 @@ describe('authorization policy', () => {
       (req) =>
         !req.public &&
         req.alternatives.length > 0 &&
-        req.alternatives.every(
-          (alt) =>
-            alt.kind === 'user' && alt.installation && alt.operations.length > 0
-        )
+        req.alternatives.every((alt) => alt.kind === 'user' && alt.installation && alt.operations.length > 0)
     );
-    const requiredOps =
-      MANAGEMENT_REQUIREMENTS[installationRoute].alternatives[0]!.operations;
+    const requiredOps = MANAGEMENT_REQUIREMENTS[installationRoute].alternatives[0]!.operations;
 
-    expect(
-      allows(
-        { operations: requiredOps, access_scope: 'global' },
-        installationRoute
-      )
-    ).toBe(true);
-    expect(
-      allows(
-        { operations: requiredOps, access_scope: 'assigned' },
-        installationRoute
-      )
-    ).toBe(false);
-    expect(
-      allows(
-        { operations: requiredOps.slice(1), access_scope: 'global' },
-        installationRoute
-      )
-    ).toBe(false);
+    expect(allows({ operations: requiredOps, access_scope: 'global' }, installationRoute)).toBe(true);
+    expect(allows({ operations: requiredOps, access_scope: 'assigned' }, installationRoute)).toBe(false);
+    expect(allows({ operations: requiredOps.slice(1), access_scope: 'global' }, installationRoute)).toBe(false);
   });
 
   it('evaluates holds for management operations', () => {
-    const globalReadOnly: Grant = {
-      operations: ['read'],
-      access_scope: 'global'
-    };
-    const sessionAdmin: Grant = {
-      operations: ['manage_sessions'],
-      access_scope: 'assigned'
-    };
+    const globalReadOnly: Grant = { operations: ['read'], access_scope: 'global' };
+    const sessionAdmin: Grant = { operations: ['manage_sessions'], access_scope: 'assigned' };
 
     expect(holds(null, 'read')).toBe(false);
     expect(holds(globalReadOnly, 'read')).toBe(true);

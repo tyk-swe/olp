@@ -1,11 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Validation } from '#lib/editing/validation.js';
-import {
-  containerFeeRows,
-  emptyPriceFields,
-  priceEntryFields,
-  type WindowPeriodRow
-} from './priceEntry';
+import { containerFeeRows, emptyPriceFields, priceEntryFields, type WindowPeriodRow } from './priceEntry';
 
 function expectValid<T>(result: Validation<T, never>): T {
   expect(result.ok).toBe(true);
@@ -13,13 +8,9 @@ function expectValid<T>(result: Validation<T, never>): T {
   return result.value;
 }
 
-function expectInvalid(
-  result: Validation<unknown, never>,
-  pattern?: string | RegExp
-) {
+function expectInvalid(result: Validation<unknown, never>, pattern?: string | RegExp) {
   expect(result.ok).toBe(false);
-  if (!result.ok && pattern !== undefined)
-    expect(result.formError).toMatch(pattern);
+  if (!result.ok && pattern !== undefined) expect(result.formError).toMatch(pattern);
 }
 
 describe('retained price fields', () => {
@@ -44,9 +35,7 @@ describe('retained price fields', () => {
   });
   it('distinguishes absent storage prices from explicit zero rates', () => {
     const values = emptyPriceFields();
-    expect(
-      expectValid(priceEntryFields(values)).storage_per_gib_day
-    ).toBeNull();
+    expect(expectValid(priceEntryFields(values)).storage_per_gib_day).toBeNull();
     values.storagePrice = '0';
     expect(expectValid(priceEntryFields(values)).storage_per_gib_day).toBe('0');
     expect(expectValid(containerFeeRows([{ tier: '', fee: '' }]))).toBeNull();
@@ -61,10 +50,7 @@ describe('retained price fields', () => {
         ]
       })
     );
-    expect(result.tool_calls).toEqual({
-      constructor: '0.125000000001',
-      search: '0'
-    });
+    expect(result.tool_calls).toEqual({ constructor: '0.125000000001', search: '0' });
   });
   it('refuses duplicate tool fees after trimming their names', () => {
     for (const name of ['constructor', 'search']) {
@@ -101,62 +87,30 @@ describe('retained price fields', () => {
       { name: '', fee: ' ' },
       { name: 'search', fee: '0.5' }
     ];
-    expect(expectValid(priceEntryFields(values)).tool_calls).toEqual({
-      search: '0.5'
-    });
-    expect(
-      expectValid(priceEntryFields({ ...emptyPriceFields(), toolFees: [] }))
-        .tool_calls
-    ).toBeNull();
+    expect(expectValid(priceEntryFields(values)).tool_calls).toEqual({ search: '0.5' });
+    expect(expectValid(priceEntryFields({ ...emptyPriceFields(), toolFees: [] })).tool_calls).toBeNull();
     values.toolFees = [
       { name: ' ', fee: '1' },
       { name: 'search', fee: '0.5' }
     ];
-    expectInvalid(
-      priceEntryFields(values),
-      'Enter a tool name for every tool fee.'
-    );
+    expectInvalid(priceEntryFields(values), 'Enter a tool name for every tool fee.');
   });
   it('refuses unpriced, malformed and overflowing tool fees', () => {
-    const fields = (toolFees: { name: string; fee: string }[]) => ({
-      ...emptyPriceFields(),
-      toolFees
-    });
-    expectInvalid(
-      priceEntryFields(fields([{ name: 'search', fee: ' ' }])),
-      'Enter a fee for tool search.'
-    );
+    const fields = (toolFees: { name: string; fee: string }[]) => ({ ...emptyPriceFields(), toolFees });
+    expectInvalid(priceEntryFields(fields([{ name: 'search', fee: ' ' }])), 'Enter a fee for tool search.');
     for (const name of ['Search', '2fa', 'web-search', 'a'.repeat(65)])
       expectInvalid(
         priceEntryFields(fields([{ name, fee: '1' }])),
         'Tool names are lowercase letters, digits and underscores'
       );
+    expectInvalid(priceEntryFields(fields([{ name: 'search', fee: '1.2.3' }])), 'Enter a non-negative decimal number.');
     expectInvalid(
-      priceEntryFields(fields([{ name: 'search', fee: '1.2.3' }])),
-      'Enter a non-negative decimal number.'
-    );
-    expectInvalid(
-      priceEntryFields(
-        fields(
-          Array.from({ length: 17 }, (_, i) => ({
-            name: `tool_${i}`,
-            fee: '1'
-          }))
-        )
-      ),
+      priceEntryFields(fields(Array.from({ length: 17 }, (_, i) => ({ name: `tool_${i}`, fee: '1' })))),
       'At most 16 tool fees per price.'
     );
     expect(
-      expectValid(
-        priceEntryFields(
-          fields(
-            Array.from({ length: 16 }, (_, i) => ({
-              name: `tool_${i}`,
-              fee: '1'
-            }))
-          )
-        )
-      ).tool_calls
+      expectValid(priceEntryFields(fields(Array.from({ length: 16 }, (_, i) => ({ name: `tool_${i}`, fee: '1' })))))
+        .tool_calls
     ).toHaveProperty('tool_15', '1');
   });
   it('maps increasing tiers with the filled rate fields', () => {
@@ -164,83 +118,46 @@ describe('retained price fields', () => {
     values.inputPrice = '1';
     values.outputPrice = '2.5';
     values.tiers = [
-      {
-        threshold: ' 1000 ',
-        rates: { input_per_million: '0.5', output_per_million: '1' }
-      },
-      {
-        threshold: '2000',
-        rates: { input_per_million: '0.25', output_per_million: '0.75' }
-      }
+      { threshold: ' 1000 ', rates: { input_per_million: '0.5', output_per_million: '1' } },
+      { threshold: '2000', rates: { input_per_million: '0.25', output_per_million: '0.75' } }
     ];
     expect(expectValid(priceEntryFields(values)).tiers).toEqual([
-      {
-        above_input_tokens: 1000,
-        input_per_million: '0.5',
-        output_per_million: '1'
-      },
-      {
-        above_input_tokens: 2000,
-        input_per_million: '0.25',
-        output_per_million: '0.75'
-      }
+      { above_input_tokens: 1000, input_per_million: '0.5', output_per_million: '1' },
+      { above_input_tokens: 2000, input_per_million: '0.25', output_per_million: '0.75' }
     ]);
-    expect(
-      expectValid(priceEntryFields({ ...emptyPriceFields(), tiers: [] })).tiers
-    ).toBeNull();
+    expect(expectValid(priceEntryFields({ ...emptyPriceFields(), tiers: [] })).tiers).toBeNull();
   });
   it('refuses tiers without rates, positive order or within the limit', () => {
-    const fields = (
-      tiers: { threshold: string; rates: Record<string, string> }[]
-    ) => {
+    const fields = (tiers: { threshold: string; rates: Record<string, string> }[]) => {
       const values = emptyPriceFields();
       values.inputPrice = '1';
       values.tiers = tiers;
       return values;
     };
     expectInvalid(
-      priceEntryFields({
-        ...emptyPriceFields(),
-        tiers: [{ threshold: '1000', rates: {} }]
-      }),
+      priceEntryFields({ ...emptyPriceFields(), tiers: [{ threshold: '1000', rates: {} }] }),
       'Tiers replace the per-million rates; enter a rate first.'
     );
     for (const threshold of ['0', 'abc', '1.5', '-5']) {
       const values = fields([{ threshold, rates: { input_per_million: '1' } }]);
-      expectInvalid(
-        priceEntryFields(values),
-        'Tier 1 needs a positive token threshold.'
-      );
+      expectInvalid(priceEntryFields(values), 'Tier 1 needs a positive token threshold.');
     }
     for (const thresholds of [
       ['1000', '1000'],
       ['2000', '1000']
     ]) {
-      const values = fields(
-        thresholds.map((threshold) => ({
-          threshold,
-          rates: { input_per_million: '1' }
-        }))
-      );
-      expectInvalid(
-        priceEntryFields(values),
-        'Tier thresholds must be strictly increasing.'
-      );
+      const values = fields(thresholds.map((threshold) => ({ threshold, rates: { input_per_million: '1' } })));
+      expectInvalid(priceEntryFields(values), 'Tier thresholds must be strictly increasing.');
     }
     expectInvalid(
-      priceEntryFields(
-        fields([{ threshold: '1000', rates: { output_per_million: '1' } }])
-      ),
+      priceEntryFields(fields([{ threshold: '1000', rates: { output_per_million: '1' } }])),
       'Tier 1 needs a input per million rate.'
     );
     expect(
       expectValid(
         priceEntryFields(
           fields(
-            Array.from({ length: 8 }, (_, i) => ({
-              threshold: `${(i + 1) * 1000}`,
-              rates: { input_per_million: '1' }
-            }))
+            Array.from({ length: 8 }, (_, i) => ({ threshold: `${(i + 1) * 1000}`, rates: { input_per_million: '1' } }))
           )
         )
       ).tiers
@@ -248,10 +165,7 @@ describe('retained price fields', () => {
     expectInvalid(
       priceEntryFields(
         fields(
-          Array.from({ length: 9 }, (_, i) => ({
-            threshold: `${(i + 1) * 1000}`,
-            rates: { input_per_million: '1' }
-          }))
+          Array.from({ length: 9 }, (_, i) => ({ threshold: `${(i + 1) * 1000}`, rates: { input_per_million: '1' } }))
         )
       ),
       'At most 8 tiers per price.'
@@ -266,69 +180,39 @@ describe('retained price fields', () => {
     ];
     expect(expectValid(priceEntryFields(values)).windows).toEqual({
       time_zone: 'Europe/Berlin',
-      periods: [
-        { days: [0, 6], start: '20:00', end: '24:00', multiplier: '0.5' }
-      ]
+      periods: [{ days: [0, 6], start: '20:00', end: '24:00', multiplier: '0.5' }]
     });
     expect(
       expectValid(
-        priceEntryFields({
-          ...emptyPriceFields(),
-          windowPeriods: [{ days: [], start: '', end: '', multiplier: '' }]
-        })
+        priceEntryFields({ ...emptyPriceFields(), windowPeriods: [{ days: [], start: '', end: '', multiplier: '' }] })
       ).windows
     ).toBeNull();
   });
   it('refuses windows without a zone, periods or well-formed times', () => {
     const fields = (
       windowZone: string,
-      windowPeriods: {
-        days: number[];
-        start: string;
-        end: string;
-        multiplier: string;
-      }[]
+      windowPeriods: { days: number[]; start: string; end: string; multiplier: string }[]
     ) => ({ ...emptyPriceFields(), windowZone, windowPeriods });
     expectInvalid(
-      priceEntryFields(
-        fields(' ', [
-          { days: [1], start: '08:00', end: '09:00', multiplier: '1' }
-        ])
-      ),
+      priceEntryFields(fields(' ', [{ days: [1], start: '08:00', end: '09:00', multiplier: '1' }])),
       'Enter an IANA time zone for the windows.'
     );
     expectInvalid(
-      priceEntryFields(
-        fields('Mars/Olympus', [
-          { days: [1], start: '08:00', end: '09:00', multiplier: '1' }
-        ])
-      ),
+      priceEntryFields(fields('Mars/Olympus', [{ days: [1], start: '08:00', end: '09:00', multiplier: '1' }])),
       'Unknown IANA time zone Mars/Olympus.'
     );
-    expectInvalid(
-      priceEntryFields(fields('UTC', [])),
-      'Add at least one window period.'
-    );
+    expectInvalid(priceEntryFields(fields('UTC', [])), 'Add at least one window period.');
     expectInvalid(
       priceEntryFields(
         fields(
           'UTC',
-          Array.from({ length: 33 }, () => ({
-            days: [1],
-            start: '08:00',
-            end: '09:00',
-            multiplier: '1'
-          }))
+          Array.from({ length: 33 }, () => ({ days: [1], start: '08:00', end: '09:00', multiplier: '1' }))
         )
       ),
       'At most 32 window periods.'
     );
     expectInvalid(
-      priceEntryFields(
-        fields('UTC', [
-          { days: [], start: '08:00', end: '09:00', multiplier: '1' }
-        ])
-      ),
+      priceEntryFields(fields('UTC', [{ days: [], start: '08:00', end: '09:00', multiplier: '1' }])),
       'Window 1 needs at least one day.'
     );
     expect(
@@ -336,37 +220,21 @@ describe('retained price fields', () => {
         priceEntryFields(
           fields(
             'UTC',
-            Array.from({ length: 32 }, () => ({
-              days: [1],
-              start: '08:00',
-              end: '09:00',
-              multiplier: '1'
-            }))
+            Array.from({ length: 32 }, () => ({ days: [1], start: '08:00', end: '09:00', multiplier: '1' }))
           )
         )
       ).windows?.periods
     ).toHaveLength(32);
-    expect(
-      expectValid(priceEntryFields({ ...emptyPriceFields(), windowZone: ' ' }))
-        .windows
-    ).toBeNull();
+    expect(expectValid(priceEntryFields({ ...emptyPriceFields(), windowZone: ' ' })).windows).toBeNull();
   });
   it('keeps window periods with any filled field and drops blank ones', () => {
-    const fields = (windowPeriods: WindowPeriodRow[]) => ({
-      ...emptyPriceFields(),
-      windowZone: 'UTC',
-      windowPeriods
-    });
+    const fields = (windowPeriods: WindowPeriodRow[]) => ({ ...emptyPriceFields(), windowZone: 'UTC', windowPeriods });
     expectInvalid(
-      priceEntryFields(
-        fields([{ days: [1], start: '', end: '', multiplier: '' }])
-      ),
+      priceEntryFields(fields([{ days: [1], start: '', end: '', multiplier: '' }])),
       'Window 1 start is a HH:MM time.'
     );
     expectInvalid(
-      priceEntryFields(
-        fields([{ days: [], start: '08:00', end: '', multiplier: '' }])
-      ),
+      priceEntryFields(fields([{ days: [], start: '08:00', end: '', multiplier: '' }])),
       'Window 1 needs at least one day.'
     );
     for (const windowPeriods of [
@@ -374,74 +242,31 @@ describe('retained price fields', () => {
       [{ days: [], start: '', end: ' ', multiplier: '' }],
       [{ days: [], start: '', end: '', multiplier: ' ' }]
     ])
-      expectInvalid(
-        priceEntryFields(fields(windowPeriods)),
-        'Add at least one window period.'
-      );
+      expectInvalid(priceEntryFields(fields(windowPeriods)), 'Add at least one window period.');
   });
   it('refuses windows with inverted, open-ended or unpriced times', () => {
-    const period = (
-      over: Partial<{
-        days: number[];
-        start: string;
-        end: string;
-        multiplier: string;
-      }>
-    ) => ({
+    const period = (over: Partial<{ days: number[]; start: string; end: string; multiplier: string }>) => ({
       ...emptyPriceFields(),
       windowZone: 'UTC',
-      windowPeriods: [
-        { days: [1], start: '08:00', end: '09:00', multiplier: '1', ...over }
-      ]
+      windowPeriods: [{ days: [1], start: '08:00', end: '09:00', multiplier: '1', ...over }]
     });
-    expectInvalid(
-      priceEntryFields(period({ start: '9:00' })),
-      'Window 1 start is a HH:MM time.'
-    );
-    expectInvalid(
-      priceEntryFields(period({ start: '108:00' })),
-      'Window 1 start is a HH:MM time.'
-    );
-    expectInvalid(
-      priceEntryFields(period({ end: '08:000' })),
-      'Window 1 end is a HH:MM time.'
-    );
-    expectInvalid(
-      priceEntryFields(period({ start: '24:00' })),
-      'Window 1 starts before 24:00.'
-    );
-    expectInvalid(
-      priceEntryFields(period({ end: '25:00' })),
-      'Window 1 end is a HH:MM time.'
-    );
-    expectInvalid(
-      priceEntryFields(period({ end: '08:00' })),
-      'Window 1 ends after it starts.'
-    );
-    expectInvalid(
-      priceEntryFields(period({ end: '07:59' })),
-      'Window 1 ends after it starts.'
-    );
-    expectInvalid(
-      priceEntryFields(period({ multiplier: ' ' })),
-      'Window 1 needs a multiplier.'
-    );
-    expectInvalid(
-      priceEntryFields(period({ multiplier: 'abc' })),
-      'Enter a non-negative decimal number.'
-    );
+    expectInvalid(priceEntryFields(period({ start: '9:00' })), 'Window 1 start is a HH:MM time.');
+    expectInvalid(priceEntryFields(period({ start: '108:00' })), 'Window 1 start is a HH:MM time.');
+    expectInvalid(priceEntryFields(period({ end: '08:000' })), 'Window 1 end is a HH:MM time.');
+    expectInvalid(priceEntryFields(period({ start: '24:00' })), 'Window 1 starts before 24:00.');
+    expectInvalid(priceEntryFields(period({ end: '25:00' })), 'Window 1 end is a HH:MM time.');
+    expectInvalid(priceEntryFields(period({ end: '08:00' })), 'Window 1 ends after it starts.');
+    expectInvalid(priceEntryFields(period({ end: '07:59' })), 'Window 1 ends after it starts.');
+    expectInvalid(priceEntryFields(period({ multiplier: ' ' })), 'Window 1 needs a multiplier.');
+    expectInvalid(priceEntryFields(period({ multiplier: 'abc' })), 'Enter a non-negative decimal number.');
   });
   it('trims window times and keeps multi-digit decimals intact', () => {
     const values = emptyPriceFields();
     values.inputPrice = '12.50';
     values.windowZone = 'UTC';
-    values.windowPeriods = [
-      { days: [2], start: ' 08:00 ', end: ' 24:00 ', multiplier: '1' }
-    ];
+    values.windowPeriods = [{ days: [2], start: ' 08:00 ', end: ' 24:00 ', multiplier: '1' }];
     const result = expectValid(priceEntryFields(values));
     expect(result.input_per_million).toBe('12.50');
-    expect(result.windows).toMatchObject({
-      periods: [{ days: [2], start: '08:00', end: '24:00', multiplier: '1' }]
-    });
+    expect(result.windows).toMatchObject({ periods: [{ days: [2], start: '08:00', end: '24:00', multiplier: '1' }] });
   });
 });

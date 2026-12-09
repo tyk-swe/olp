@@ -2,8 +2,9 @@
   import PageTitle from '#lib/shell/branding/PageTitle.svelte';
   import EmptyState from '#lib/components/EmptyState.svelte';
   import { createQuery, useQueryClient } from '@tanstack/svelte-query';
-  import Callout from '#lib/components/Callout.svelte';
-  import QueryView from '#lib/components/QueryView.svelte';
+  import Button from '#lib/components/Button.svelte';
+  import QueryError from '#lib/components/QueryError.svelte';
+  import QueryTable from '#lib/components/QueryTable.svelte';
   import Skeleton from '#lib/components/Skeleton.svelte';
   import ConfirmAction from '#lib/components/ConfirmAction.svelte';
   import ScrollTable from '#lib/components/ScrollTable.svelte';
@@ -12,13 +13,7 @@
   import { stateTitle } from '#lib/format.js';
   import { errorMessage } from '#lib/management/http.js';
   import { projectQueries } from '#lib/domain/projects/queries.js';
-  import {
-    listTemplates,
-    getTemplate,
-    deleteTemplate,
-    applyTemplate,
-    type RouteTemplate
-  } from './api';
+  import { listTemplates, getTemplate, deleteTemplate, applyTemplate, type RouteTemplate } from './api';
   import { routeKeys } from '#lib/domain/routes/routeKeys.js';
   import TemplateEditor from './TemplateEditor.svelte';
   import { fidelityLabel } from './routeFidelity.js';
@@ -33,9 +28,7 @@
   let selected = $state('');
   let editorVersion = $state(0);
   let editor = $state<ReturnType<typeof TemplateEditor>>();
-  let results = $state<
-    Awaited<ReturnType<typeof applyTemplate>>['results'] | null
-  >(null);
+  let results = $state<Awaited<ReturnType<typeof applyTemplate>>['results'] | null>(null);
   const detail = createQuery(() => ({
     queryKey: routeKeys.template(selected),
     queryFn: ({ signal }) => getTemplate(selected, signal),
@@ -43,9 +36,7 @@
   }));
   const current = $derived(detail.data ?? null);
   const placements = $derived(results ?? current?.routes ?? []);
-  const canEdit = $derived(
-    access.allows('PUT /api/v1/route-templates/{template_id}')
-  );
+  const canEdit = $derived(access.allows('PUT /api/v1/route-templates/{template_id}'));
 
   function select(id: string) {
     if (!confirmDiscardChanges(editor?.isDirty() ?? false)) return;
@@ -67,97 +58,64 @@
 {#if access.allows('POST /api/v1/route-templates')}
   <div class="toolbar">
     <div class="page-actions">
-      <button
-        class="button button-secondary"
-        type="button"
-        onclick={() => select('')}
-      >
-        New template
-      </button>
+      <Button onclick={() => select('')}>New template</Button>
     </div>
   </div>
 {/if}
-<QueryView
+<QueryTable
   query={templates}
+  rows={templates.data}
+  key={(value) => value.id}
+  label="Route templates"
   loading="Loading templates…"
-  emptyWhen={!templates.data?.length}
+  columns={['Template', 'Provider selector', 'Model filter', 'Actions']}
+  caption="Route templates"
+  emptyTitle="No route templates yet"
+  emptyText="Save a route as a template to reuse its targets and settings."
 >
-  {#snippet empty()}
-    <EmptyState title="No route templates yet">
-      Save a route as a template to reuse its targets and settings.
-    </EmptyState>
+  {#snippet row(value)}
+    <td><strong>{value.name}</strong></td>
+    <td><code>{value.provider_selector}</code></td>
+    <td><code>{value.model_filter}</code></td>
+    <td>
+      <div class="row-actions">
+        <Button small onclick={() => select(value.id)}>{canEdit ? 'Inspect and edit' : 'Inspect'}</Button>
+        {#if access.allows('POST /api/v1/route-templates/{template_id}/apply')}
+          {#key value.etag}
+            <ConfirmAction
+              small
+              label="Apply template"
+              description={value.auto_publish
+                ? 'Apply to matching certified models and publish generated routes immediately.'
+                : 'Apply to matching certified models and create route drafts.'}
+              identity={`${value.id}:${value.etag}`}
+              run={(requestId) => applyTemplate(value, requestId)}
+              refreshOnConflict={refresh}
+              done={async (result) => {
+                results = result.results;
+                await Promise.all([refresh(), client.invalidateQueries({ queryKey: routeKeys.lists })]);
+              }}
+            />
+          {/key}
+        {/if}
+        {#if access.allows('DELETE /api/v1/route-templates/{template_id}')}
+          <ConfirmAction
+            small
+            danger
+            label="Delete template"
+            description={`Delete ${value.name}.`}
+            identity={`${value.id}:${value.etag}`}
+            run={() => deleteTemplate(value)}
+            done={async () => {
+              if (selected === value.id) selected = '';
+              await refresh();
+            }}
+          />
+        {/if}
+      </div>
+    </td>
   {/snippet}
-  <ScrollTable label="Route templates">
-    <table class="data-table">
-      <caption class="sr-only">Route templates</caption>
-      <thead>
-        <tr>
-          <th scope="col">Template</th>
-          <th scope="col">Provider selector</th>
-          <th scope="col">Model filter</th>
-          <th scope="col">Actions</th>
-        </tr>
-      </thead>
-      <tbody>
-        {#each templates.data ?? [] as value (value.id)}
-          <tr>
-            <td><strong>{value.name}</strong></td>
-            <td><code>{value.provider_selector}</code></td>
-            <td><code>{value.model_filter}</code></td>
-            <td>
-              <div class="row-actions">
-                <button
-                  class="button button-secondary button-sm"
-                  type="button"
-                  onclick={() => select(value.id)}
-                >
-                  {canEdit ? 'Inspect and edit' : 'Inspect'}
-                </button>
-                {#if access.allows('POST /api/v1/route-templates/{template_id}/apply')}
-                  {#key value.etag}
-                    <ConfirmAction
-                      small
-                      label="Apply template"
-                      description={value.auto_publish
-                        ? 'Apply to matching certified models and publish generated routes immediately.'
-                        : 'Apply to matching certified models and create route drafts.'}
-                      identity={`${value.id}:${value.etag}`}
-                      run={(requestId) => applyTemplate(value, requestId)}
-                      refreshOnConflict={refresh}
-                      done={async (result) => {
-                        results = result.results;
-                        await Promise.all([
-                          refresh(),
-                          client.invalidateQueries({
-                            queryKey: routeKeys.lists
-                          })
-                        ]);
-                      }}
-                    />
-                  {/key}
-                {/if}
-                {#if access.allows('DELETE /api/v1/route-templates/{template_id}')}
-                  <ConfirmAction
-                    small
-                    danger
-                    label="Delete template"
-                    description={`Delete ${value.name}.`}
-                    identity={`${value.id}:${value.etag}`}
-                    run={() => deleteTemplate(value)}
-                    done={async () => {
-                      if (selected === value.id) selected = '';
-                      await refresh();
-                    }}
-                  />
-                {/if}
-              </div>
-            </td>
-          </tr>
-        {/each}
-      </tbody>
-    </table>
-  </ScrollTable>
-</QueryView>
+</QueryTable>
 
 {#if current && !canEdit}
   <section class="card stack-card" aria-labelledby="template-heading">
@@ -167,8 +125,7 @@
         <dt>Project</dt>
         <dd>
           {current.project_id
-            ? (projects.data?.find(({ id }) => id === current?.project_id)
-                ?.name ?? current.project_id)
+            ? (projects.data?.find(({ id }) => id === current?.project_id)?.name ?? current.project_id)
             : 'Installation'}
         </dd>
       </div>
@@ -204,11 +161,7 @@
         <dt>Routing policy</dt>
         <dd>
           {#if current.routing_policy}
-            <pre class="code-block">{JSON.stringify(
-                current.routing_policy,
-                null,
-                2
-              )}</pre>
+            <pre class="code-block">{JSON.stringify(current.routing_policy, null, 2)}</pre>
           {:else}
             Inherit
           {/if}
@@ -257,18 +210,7 @@
   <Skeleton label="Loading template…" rows={3} />
 {:else if detail.isError}
   <div class="detail-error">
-    <Callout tone="danger">
-      {errorMessage(detail.error)}
-      {#snippet actions()}
-        <button
-          class="button button-secondary button-sm"
-          type="button"
-          onclick={() => detail.refetch()}
-        >
-          Retry
-        </button>
-      {/snippet}
-    </Callout>
+    <QueryError query={detail} message={errorMessage(detail.error)} />
   </div>
 {/if}
 {#if (!selected || current) && access.allows(current ? 'PUT /api/v1/route-templates/{template_id}' : 'POST /api/v1/route-templates')}

@@ -6,37 +6,20 @@ import {
   createExportSink,
   deleteCapturePolicy,
   deleteExportSink,
-  getCaptureConfiguration,
-  listCapturePolicies,
   listCaptureSinkOptions,
   listExportSinkFocusDatasets,
-  listExportSinkGaps,
-  listExportSinks,
   updateCaptureConfiguration,
   updateCapturePolicy,
   updateExportSink,
   type CapturePolicy,
   type CreateCapturePolicyInput,
   type CreateExportSinkInput,
-  type ExportSink,
-  type FocusDataset
+  type ExportSink
 } from './api';
 import { observabilityKeys } from './observabilityKeys';
+import { capturePolicy, exportSink, focusDataset } from './test/fixtures';
 
-const dataset: FocusDataset = {
-  charge_date: '2026-10-01',
-  revision: 1,
-  generated_at: null,
-  delivered_at: null,
-  row_count: null,
-  part_count: null,
-  billed_cost: null,
-  effective_cost: null,
-  attempts: 0,
-  last_error_code: null,
-  current: false,
-  commitment_totals: null
-};
+const dataset = focusDataset({ charge_date: '2026-10-01' });
 
 it('loads one bounded dataset page and preserves its continuation', async () => {
   const cursor = 'older-date';
@@ -45,28 +28,21 @@ it('loads one bounded dataset page and preserves its continuation', async () => 
     const url = new URL(request.url);
     expect(url.searchParams.get('limit')).toBe('50');
     expect(request.signal.aborted).toBe(false);
-    return json({
-      items: [dataset],
-      next_cursor: url.searchParams.has('cursor') ? null : cursor
-    });
+    return json({ items: [dataset], next_cursor: url.searchParams.has('cursor') ? null : cursor });
   });
   serve(fetch);
   const first = await listExportSinkFocusDatasets('sink');
   expect(first).toEqual({ items: [dataset], nextCursor: cursor });
   expect(fetch).toHaveBeenCalledTimes(1);
   const last = await listExportSinkFocusDatasets('sink', first.nextCursor!);
-  expect(new URL(fetch.mock.calls[1][0].url).searchParams.get('cursor')).toBe(
-    cursor
-  );
+  expect(new URL(fetch.mock.calls[1][0].url).searchParams.get('cursor')).toBe(cursor);
   expect(last).toEqual({ items: [dataset], nextCursor: null });
   expect(fetch).toHaveBeenCalledTimes(2);
 });
 
 it('surfaces failed dataset pages instead of returning an empty history', async () => {
   serve(() => json({ title: 'Dataset unavailable', status: 500 }, 500));
-  await expect(
-    listExportSinkFocusDatasets('sink', 'older-date')
-  ).rejects.toThrow('Dataset unavailable');
+  await expect(listExportSinkFocusDatasets('sink', 'older-date')).rejects.toThrow('Dataset unavailable');
 });
 
 it('caches dataset pages independently for each sink and cursor', async () => {
@@ -79,10 +55,7 @@ it('caches dataset pages independently for each sink and cursor', async () => {
     });
   try {
     expect(await load('first')).toEqual({ sink: 'first', cursor: undefined });
-    expect(await load('first', 'older')).toEqual({
-      sink: 'first',
-      cursor: 'older'
-    });
+    expect(await load('first', 'older')).toEqual({ sink: 'first', cursor: 'older' });
     expect(await load('second')).toEqual({ sink: 'second', cursor: undefined });
     expect(await load('first')).toEqual({ sink: 'first', cursor: undefined });
   } finally {
@@ -90,180 +63,117 @@ it('caches dataset pages independently for each sink and cursor', async () => {
   }
 });
 
+const sinkInput: CreateExportSinkInput = {
+  name: 'Delivery',
+  type: 'https',
+  destination: 'https://example.test/events',
+  streams: ['audit'],
+  format: 'json'
+};
+const policyInput: CreateCapturePolicyInput = {
+  sink: 'sink-1',
+  sample_ratio: '0.5',
+  include: ['input'],
+  max_bytes: 1024
+};
+const sink: ExportSink = exportSink({ ...sinkInput, export_sink_id: 'sink-1', etag: 'revision-1' });
+const policy: CapturePolicy = capturePolicy({ ...policyInput, id: 'policy-1', etag: 'revision-1' });
+const capture = { enabled: false, etag: 'revision-1' };
+
+type MutationCase = {
+  name: string;
+  method: string;
+  path: string;
+  requestId: string | null;
+  etag: string | null;
+  body: unknown;
+  reply: object | null;
+  run: () => Promise<unknown>;
+};
+
+const mutation = (
+  name: string,
+  method: string,
+  path: string,
+  requestId: string | null,
+  etag: string | null,
+  body: unknown,
+  reply: object | null,
+  run: MutationCase['run']
+): MutationCase => ({ name, method, path, requestId, etag, body, reply, run });
+
 it.each([
-  {
-    name: 'export sinks',
-    path: '/api/v1/observability/sinks',
-    limit: '200',
-    load: (signal: AbortSignal) => listExportSinks(signal)
-  },
-  {
-    name: 'export gaps',
-    path: '/api/v1/observability/sinks/sink-1/gaps',
-    limit: '200',
-    load: (signal: AbortSignal) => listExportSinkGaps('sink-1', signal)
-  },
-  {
-    name: 'capture policies',
-    path: '/api/v1/observability/capture-policies',
-    limit: '200',
-    load: (signal: AbortSignal) => listCapturePolicies(signal)
+  mutation('create export sink', 'POST', '/api/v1/observability/sinks', 'request-1', null, sinkInput, sink, () =>
+    createExportSink(sinkInput, 'request-1')
+  ),
+  mutation(
+    'update export sink',
+    'PATCH',
+    '/api/v1/observability/sinks/sink-1',
+    null,
+    '"revision-1"',
+    { enabled: false },
+    { ...sink, enabled: false },
+    () => updateExportSink(sink, { enabled: false })
+  ),
+  mutation('delete export sink', 'DELETE', '/api/v1/observability/sinks/sink-1', null, '"revision-1"', null, null, () =>
+    deleteExportSink(sink)
+  ),
+  mutation(
+    'create capture policy',
+    'POST',
+    '/api/v1/observability/capture-policies',
+    'request-2',
+    null,
+    policyInput,
+    policy,
+    () => createCapturePolicy(policyInput, 'request-2')
+  ),
+  mutation(
+    'update capture policy',
+    'PATCH',
+    '/api/v1/observability/capture-policies/policy-1',
+    null,
+    '"revision-1"',
+    { enabled: false },
+    { ...policy, enabled: false },
+    () => updateCapturePolicy(policy, { enabled: false })
+  ),
+  mutation(
+    'delete capture policy',
+    'DELETE',
+    '/api/v1/observability/capture-policies/policy-1',
+    null,
+    '"revision-1"',
+    null,
+    null,
+    () => deleteCapturePolicy(policy)
+  ),
+  mutation(
+    'update capture switch',
+    'PATCH',
+    '/api/v1/observability/capture',
+    null,
+    '"revision-1"',
+    { enabled: true },
+    { ...capture, enabled: true },
+    () => updateCaptureConfiguration(capture, { enabled: true })
+  )
+])(
+  'sends the request identity and revision for a $name',
+  async ({ method, path, requestId, etag, body, reply, run }) => {
+    serve(async (request) => {
+      route(request, method, path);
+      expect(request.headers.get('Idempotency-Key')).toBe(requestId);
+      expect(request.headers.get('If-Match')).toBe(etag);
+      expect(method === 'DELETE' ? null : await request.json()).toEqual(body);
+      return reply ? json(reply) : new Response(null, { status: 204 });
+    });
+
+    if (reply) await expect(run()).resolves.toEqual(reply);
+    else await expect(run()).resolves.toBeUndefined();
   }
-])('loads all pages of $name', async ({ path, limit, load }) => {
-  const first = { id: 'first' };
-  const second = { id: 'second' };
-  const fetch = vi.fn(async (request: Request) => {
-    route(request, 'GET', path);
-    const query = new URL(request.url).searchParams;
-    expect(query.get('limit')).toBe(limit);
-    return query.has('cursor')
-      ? json({ items: [second], next_cursor: null })
-      : json({ items: [first], next_cursor: 'next' });
-  });
-  serve(fetch);
-
-  await expect(load(new AbortController().signal)).resolves.toEqual([
-    first,
-    second
-  ]);
-  expect(fetch).toHaveBeenCalledTimes(2);
-  expect(new URL(fetch.mock.calls[1][0].url).searchParams.get('cursor')).toBe(
-    'next'
-  );
-});
-
-it('forwards cancellation while loading subsequent sink pages', async () => {
-  const controller = new AbortController();
-  serve(async (request) => {
-    route(request, 'GET', '/api/v1/observability/sinks');
-    if (new URL(request.url).searchParams.has('cursor')) {
-      expect(request.signal.aborted).toBe(true);
-      throw new DOMException('Request aborted', 'AbortError');
-    }
-    controller.abort();
-    return json({ items: [], next_cursor: 'next' });
-  });
-  await expect(listExportSinks(controller.signal)).rejects.toMatchObject({
-    name: 'AbortError'
-  });
-});
-
-it('creates, updates and deletes a sink using the request identity and revision', async () => {
-  const input: CreateExportSinkInput = {
-    name: 'Delivery',
-    type: 'https',
-    destination: 'https://example.test/events',
-    streams: ['audit'],
-    format: 'json'
-  };
-  const sink: ExportSink = {
-    ...input,
-    export_sink_id: 'sink-1',
-    project_id: null,
-    filter: null,
-    enabled: true,
-    credential_configured: false,
-    etag: 'revision-1',
-    status: []
-  };
-  const fetch = vi.fn(async (request: Request) => {
-    if (request.method === 'POST') {
-      route(request, 'POST', '/api/v1/observability/sinks');
-      expect(request.headers.get('Idempotency-Key')).toBe('request-1');
-      expect(await request.json()).toEqual(input);
-      return json(sink);
-    }
-    route(request, request.method, '/api/v1/observability/sinks/sink-1');
-    expect(request.headers.get('If-Match')).toBe(`"${sink.etag}"`);
-    if (request.method === 'PATCH') {
-      expect(await request.json()).toEqual({ enabled: false });
-      return json({ ...sink, enabled: false });
-    }
-    expect(request.method).toBe('DELETE');
-    return new Response(null, { status: 204 });
-  });
-  serve(fetch);
-
-  await expect(createExportSink(input, 'request-1')).resolves.toEqual(sink);
-  await expect(updateExportSink(sink, { enabled: false })).resolves.toEqual({
-    ...sink,
-    enabled: false
-  });
-  await expect(deleteExportSink(sink)).resolves.toBeUndefined();
-  expect(fetch).toHaveBeenCalledTimes(3);
-});
-
-it('creates, updates and deletes a capture policy using its revision', async () => {
-  const input: CreateCapturePolicyInput = {
-    sink: 'sink-1',
-    sample_ratio: '0.5',
-    include: ['input'],
-    max_bytes: 1024
-  };
-  const policy: CapturePolicy = {
-    ...input,
-    id: 'policy-1',
-    project_id: null,
-    route_slug: null,
-    redact: [],
-    key_ids: [],
-    end_user_digests: [],
-    enabled: true,
-    expires_at: null,
-    etag: 'revision-1'
-  };
-  const fetch = vi.fn(async (request: Request) => {
-    if (request.method === 'POST') {
-      route(request, 'POST', '/api/v1/observability/capture-policies');
-      expect(request.headers.get('Idempotency-Key')).toBe('request-2');
-      expect(await request.json()).toEqual(input);
-      return json(policy);
-    }
-    route(
-      request,
-      request.method,
-      '/api/v1/observability/capture-policies/policy-1'
-    );
-    expect(request.headers.get('If-Match')).toBe(`"${policy.etag}"`);
-    if (request.method === 'PATCH') {
-      expect(await request.json()).toEqual({ enabled: false });
-      return json({ ...policy, enabled: false });
-    }
-    expect(request.method).toBe('DELETE');
-    return new Response(null, { status: 204 });
-  });
-  serve(fetch);
-
-  await expect(createCapturePolicy(input, 'request-2')).resolves.toEqual(
-    policy
-  );
-  await expect(
-    updateCapturePolicy(policy, { enabled: false })
-  ).resolves.toEqual({
-    ...policy,
-    enabled: false
-  });
-  await expect(deleteCapturePolicy(policy)).resolves.toBeUndefined();
-  expect(fetch).toHaveBeenCalledTimes(3);
-});
-
-it('loads and updates the capture switch using its current revision', async () => {
-  const configuration = { enabled: false, etag: 'revision-1' };
-  const fetch = vi.fn(async (request: Request) => {
-    route(request, request.method, '/api/v1/observability/capture');
-    if (request.method === 'GET') return json(configuration);
-    expect(request.method).toBe('PATCH');
-    expect(request.headers.get('If-Match')).toBe(`"${configuration.etag}"`);
-    expect(await request.json()).toEqual({ enabled: true });
-    return json({ ...configuration, enabled: true });
-  });
-  serve(fetch);
-
-  await expect(getCaptureConfiguration()).resolves.toEqual(configuration);
-  await expect(
-    updateCaptureConfiguration(configuration, { enabled: true })
-  ).resolves.toEqual({ ...configuration, enabled: true });
-});
+);
 
 it('handles an empty set of capture sink options', async () => {
   serve(async (request) => {

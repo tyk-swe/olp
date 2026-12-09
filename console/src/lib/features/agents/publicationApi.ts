@@ -1,15 +1,7 @@
-import {
-  publicationCollections,
-  type PublicationKind
-} from '#lib/domain/publications/api.js';
+import { publicationCollections, type PublicationKind } from '#lib/domain/publications/api.js';
 import { apiClient } from '#lib/session/client.js';
 import type { components } from '#lib/management/schema.js';
-import {
-  ensureOk,
-  unwrap,
-  createHeaders,
-  mutationHeaders
-} from '#lib/management/http.js';
+import { ensureOk, unwrap, createHeaders, mutationHeaders } from '#lib/management/http.js';
 
 export type Publication = components['schemas']['AgentPublication'];
 export type Draft = components['schemas']['AgentPublicationWrite'];
@@ -19,23 +11,9 @@ export type PublicationLabel = NonNullable<Revision['labels']>[number];
 export type PublicationIdentity = Pick<Publication, 'id' | 'etag'>;
 export type PublicationCommand =
   | { action: 'create'; kind: PublicationKind; input: Draft }
-  | {
-      action: 'update';
-      kind: PublicationKind;
-      observed: PublicationIdentity;
-      input: Draft;
-    }
-  | {
-      action: 'publish' | 'retire';
-      kind: PublicationKind;
-      observed: PublicationIdentity;
-    }
-  | {
-      action: 'label';
-      observed: PublicationIdentity;
-      label: PublicationLabel;
-      revision: string;
-    };
+  | { action: 'update'; kind: PublicationKind; observed: PublicationIdentity; input: Draft }
+  | { action: 'publish' | 'retire'; kind: PublicationKind; observed: PublicationIdentity }
+  | { action: 'label'; observed: PublicationIdentity; label: PublicationLabel; revision: string };
 
 const details = {
   toolsets: '/api/v1/toolsets/{publication_id}',
@@ -54,21 +32,9 @@ const revisions = {
 } as const;
 
 export const getPublication = async (kind: PublicationKind, id: string) =>
-  unwrap(
-    await apiClient.GET(details[kind], {
-      params: { path: { publication_id: id } }
-    })
-  );
-export const getRevision = async (
-  kind: PublicationKind,
-  id: string,
-  revision: string
-) =>
-  unwrap(
-    await apiClient.GET(revisions[kind], {
-      params: { path: { publication_id: id, revision_id: revision } }
-    })
-  );
+  unwrap(await apiClient.GET(details[kind], { params: { path: { publication_id: id } } }));
+export const getRevision = async (kind: PublicationKind, id: string, revision: string) =>
+  unwrap(await apiClient.GET(revisions[kind], { params: { path: { publication_id: id, revision_id: revision } } }));
 
 export async function savePublication(
   kind: PublicationKind,
@@ -79,10 +45,7 @@ export async function savePublication(
   return current
     ? unwrap(
         await apiClient.PUT(details[kind], {
-          params: {
-            path: { publication_id: current.id },
-            header: mutationHeaders(current.etag, requestId)
-          },
+          params: { path: { publication_id: current.id }, header: mutationHeaders(current.etag, requestId) },
           body: input
         })
       )
@@ -93,31 +56,17 @@ export async function savePublication(
         })
       );
 }
-export async function publish(
-  kind: PublicationKind,
-  current: PublicationIdentity,
-  requestId: string
-) {
+export async function publish(kind: PublicationKind, current: PublicationIdentity, requestId: string) {
   return unwrap(
     await apiClient.POST(publications[kind], {
-      params: {
-        path: { publication_id: current.id },
-        header: mutationHeaders(current.etag, requestId)
-      }
+      params: { path: { publication_id: current.id }, header: mutationHeaders(current.etag, requestId) }
     })
   );
 }
-export async function retire(
-  kind: PublicationKind,
-  current: PublicationIdentity,
-  requestId: string
-) {
+export async function retire(kind: PublicationKind, current: PublicationIdentity, requestId: string) {
   ensureOk(
     await apiClient.DELETE(details[kind], {
-      params: {
-        path: { publication_id: current.id },
-        header: mutationHeaders(current.etag, requestId)
-      }
+      params: { path: { publication_id: current.id }, header: mutationHeaders(current.etag, requestId) }
     })
   );
 }
@@ -129,23 +78,16 @@ export async function setLabel(
 ) {
   return unwrap(
     await apiClient.PUT('/api/v1/prompts/{publication_id}/labels/{label}', {
-      params: {
-        path: { publication_id: current.id, label },
-        header: mutationHeaders(current.etag, requestId)
-      },
+      params: { path: { publication_id: current.id, label }, header: mutationHeaders(current.etag, requestId) },
       body: { revision_id: revision }
     })
   );
 }
 
 export type PublicationReceipt =
-  | { kind: 'updated'; publication: Publication; notice: string }
-  | { kind: 'retired'; id: string; notice: string };
+  { kind: 'updated'; publication: Publication; notice: string } | { kind: 'retired'; id: string; notice: string };
 
-export async function executePublication(
-  command: PublicationCommand,
-  requestId: string
-): Promise<PublicationReceipt> {
+export async function executePublication(command: PublicationCommand, requestId: string): Promise<PublicationReceipt> {
   switch (command.action) {
     case 'create':
     case 'update':
@@ -167,20 +109,11 @@ export async function executePublication(
       };
     case 'retire':
       await retire(command.kind, command.observed, requestId);
-      return {
-        kind: 'retired',
-        id: command.observed.id,
-        notice: 'Publication configuration updated.'
-      };
+      return { kind: 'retired', id: command.observed.id, notice: 'Publication configuration updated.' };
     case 'label':
       return {
         kind: 'updated',
-        publication: await setLabel(
-          command.observed,
-          command.label,
-          command.revision,
-          requestId
-        ),
+        publication: await setLabel(command.observed, command.label, command.revision, requestId),
         notice: 'Publication configuration updated.'
       };
   }

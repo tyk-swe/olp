@@ -1,6 +1,10 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import Button from '#lib/components/Button.svelte';
+  import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
+  import InputField from '#lib/components/InputField.svelte';
   import NavIcon from '#lib/components/NavIcon.svelte';
+  import SelectField from '#lib/components/SelectField.svelte';
   import { OVERVIEW } from '#lib/shell/navigation-tree/pinned.js';
   import {
     addBookmark,
@@ -9,6 +13,7 @@
     storedBookmarks,
     type InstallationBookmark
   } from './installations';
+
   let { name }: { name: string } = $props();
   const id = $props.id();
   let bookmarks = $state<InstallationBookmark[]>([]);
@@ -16,8 +21,15 @@
   let bookmarkName = $state('');
   let bookmarkURL = $state('');
   let error = $state('');
-  let trigger: HTMLButtonElement;
-  let panel: HTMLDivElement;
+  let panel = $state<HTMLDivElement>();
+
+  const choices = $derived([
+    { value: origin, label: `${name} (current)` },
+    ...bookmarks
+      .filter((entry) => entry.origin !== origin)
+      .map((entry) => ({ value: entry.origin, label: `${entry.name} (${entry.origin})` }))
+  ]);
+
   onMount(() => {
     origin = window.location.origin;
     const stored = storedBookmarks(() => window.localStorage, origin);
@@ -31,16 +43,9 @@
   function add(event: SubmitEvent) {
     event.preventDefault();
     error = '';
-    const result = addBookmark(
-      () => window.localStorage,
-      origin,
-      bookmarks,
-      bookmarkName,
-      bookmarkURL
-    );
+    const result = addBookmark(() => window.localStorage, origin, bookmarks, bookmarkName, bookmarkURL);
     if (!result.ok) {
-      error =
-        result.formError ?? 'The installation bookmark could not be saved.';
+      error = result.formError ?? 'The installation bookmark could not be saved.';
       return;
     }
     bookmarks = result.value;
@@ -50,8 +55,7 @@
   function remove(target: string) {
     const result = removeBookmark(() => window.localStorage, bookmarks, target);
     if (!result.ok) {
-      error =
-        result.formError ?? 'The installation bookmark could not be removed.';
+      error = result.formError ?? 'The installation bookmark could not be removed.';
       return;
     }
     bookmarks = result.value;
@@ -59,8 +63,9 @@
   }
 
   function place(event: ToggleEvent) {
-    if (event.newState !== 'open') return;
-    const anchor = trigger.getBoundingClientRect();
+    if (event.newState !== 'open' || !panel) return;
+    const anchor = panel.ownerDocument.getElementById(`${id}-trigger`)?.getBoundingClientRect();
+    if (!anchor) return;
     const rightmost = innerWidth - panel.offsetWidth - 8;
     panel.style.left = `${Math.max(8, Math.min(anchor.left, rightmost))}px`;
     panel.style.top = `${anchor.bottom + 4}px`;
@@ -77,82 +82,60 @@
   }
 </script>
 
-<button
-  bind:this={trigger}
-  class="button button-quiet button-sm trigger"
-  type="button"
-  popovertarget="{id}-installations"
-  aria-label={`Choose installation: ${name}`}
-  title={`Manage installations: ${name}`}
->
-  <span class="name">{name}</span>
-  <NavIcon name="chevron" size={14} />
-</button>
-<div
-  bind:this={panel}
-  id="{id}-installations"
-  class="switcher-menu popover-surface"
-  popover="auto"
-  ontoggle={place}
->
-  <div class="form-field">
-    <label for="{id}-current">Installation</label>
-    <select
-      id="{id}-current"
+<div class="installation-switcher">
+  <Button
+    id="{id}-trigger"
+    class="trigger"
+    variant="quiet"
+    small
+    popovertarget="{id}-installations"
+    aria-label={`Choose installation: ${name}`}
+    title={`Manage installations: ${name}`}
+  >
+    <span class="name">{name}</span>
+    <NavIcon name="chevron" size={14} />
+  </Button>
+  <div bind:this={panel} id="{id}-installations" class="switcher-menu popover-surface" popover="auto" ontoggle={place}>
+    <SelectField
+      label="Installation"
       aria-label="Switch installation"
       value={origin}
+      options={choices}
       onchange={(event) => switchTo(event.currentTarget.value)}
-    >
-      <option value={origin}>{name} (current)</option>
-      {#each bookmarks.filter((entry) => entry.origin !== origin) as entry (entry.origin)}<option
-          value={entry.origin}
-        >
-          {entry.name} ({entry.origin})
-        </option>{/each}
-    </select>
-  </div>
-  <p class="muted">
-    Switching opens that installation with its own session. Bookmarks contain
-    names and origins, while keys and data stay separate.
-  </p>
-  <form onsubmit={add}>
-    <div class="form-field">
-      <label for="{id}-name">Bookmark name</label>
-      <input
-        id="{id}-name"
-        bind:value={bookmarkName}
-        maxlength="100"
-        required
-      />
-    </div>
-    <div class="form-field">
-      <label for="{id}-origin">Installation origin</label>
-      <input
-        id="{id}-origin"
+    />
+    <p class="muted">
+      Switching opens that installation with its own session. Bookmarks contain names and origins, while keys and data
+      stay separate.
+    </p>
+    <form onsubmit={add}>
+      <InputField label="Bookmark name" bind:value={bookmarkName} maxlength={100} required />
+      <InputField
+        label="Installation origin"
         bind:value={bookmarkURL}
         type="url"
-        maxlength="2048"
+        maxlength={2048}
         placeholder="https://gateway.example.com"
         required
       />
-    </div>
-    <button class="button button-secondary">Add bookmark</button>
-  </form>
-  {#each bookmarks as entry (entry.origin)}<div class="bookmark">
-      <span>{entry.name}</span><button
-        class="button button-quiet button-sm"
-        type="button"
-        aria-label={`Remove ${entry.name} bookmark`}
-        onclick={() => remove(entry.origin)}
-      >
-        Remove
-      </button>
-    </div>{/each}
-  {#if error}<p class="inline-problem" role="alert">{error}</p>{/if}
+      <Button type="submit">Add bookmark</Button>
+    </form>
+    {#each bookmarks as entry (entry.origin)}
+      <div class="bookmark">
+        <span>{entry.name}</span>
+        <Button variant="quiet" small aria-label={`Remove ${entry.name} bookmark`} onclick={() => remove(entry.origin)}>
+          Remove
+        </Button>
+      </div>
+    {/each}
+    <FormErrorSummary message={error} flush />
+  </div>
 </div>
 
 <style>
-  .trigger {
+  .installation-switcher {
+    display: contents;
+  }
+  .installation-switcher :global(.trigger) {
     min-width: 0;
     justify-content: flex-start;
     gap: 0.25rem;
@@ -165,7 +148,7 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  .trigger :global(.icon) {
+  .installation-switcher :global(.trigger .icon) {
     flex: none;
     color: var(--foreground-subtle);
   }
@@ -197,8 +180,5 @@
     min-width: 0;
     flex: 1;
     overflow-wrap: anywhere;
-  }
-  .switcher-menu > .inline-problem {
-    margin: 0;
   }
 </style>

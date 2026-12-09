@@ -1,8 +1,6 @@
 <script lang="ts">
-  import type {
-    CodeAccount,
-    CodeResearchService
-  } from '#lib/features/code-mode/api.js';
+  import CheckField from '#lib/components/CheckField.svelte';
+  import type { CodeAccount, CodeResearchService } from '#lib/features/code-mode/api.js';
 
   let {
     research = $bindable(),
@@ -21,13 +19,7 @@
   } = $props();
 </script>
 
-<label class="check-field">
-  <input
-    id="code-research-enabled"
-    type="checkbox"
-    bind:checked={research}
-  />Enable Z.ai research MCP tools
-</label>
+<CheckField id="code-research-enabled" label="Enable Z.ai research MCP tools" bind:checked={research} />
 {#if error}<p class="field-error">{error}</p>{/if}
 {#if research}
   <div class="form-field">
@@ -41,25 +33,16 @@
         <option value={researchAccount}>Current account · unavailable</option>
       {/if}
     </select>
-    <small>
-      Uses an enrolled Z.ai global account in this pool independently of the
-      route’s coding models.
-    </small>
+    <small> Uses an enrolled Z.ai global account in this pool independently of the route’s coding models. </small>
     {#if !researchAccounts.length}
-      <small>
-        Add an eligible Z.ai global account to this pool to enable research.
-      </small>
+      <small> Add an eligible Z.ai global account to this pool to enable research. </small>
     {/if}
   </div>
   <fieldset>
     <legend>Research services</legend>
     {#each services as service (service.id)}
       <label class="check-field">
-        <input
-          type="checkbox"
-          value={service.id}
-          bind:group={researchServices}
-        />
+        <input type="checkbox" value={service.id} bind:group={researchServices} />
         {service.label}
       </label>
     {/each}

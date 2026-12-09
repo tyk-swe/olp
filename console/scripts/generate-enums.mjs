@@ -1,11 +1,8 @@
-import { readFile, writeFile } from 'node:fs/promises';
-import { join, resolve } from 'node:path';
+import { writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { format, resolveConfig } from 'prettier';
+import { consoleRoot, contract, generatedHeader } from './contract.mjs';
 
-const consoleRoot = resolve(import.meta.dirname, '..');
-const contract = JSON.parse(
-  await readFile(join(consoleRoot, '../management/management.json'), 'utf8')
-);
 const { schemas } = contract.components;
 
 const billingAuthMode = (credentialProperty) =>
@@ -14,9 +11,7 @@ const billingAuthMode = (credentialProperty) =>
   )?.properties.auth_mode;
 
 const queryParameter = (path, name) =>
-  contract.paths[path].get.parameters.find(
-    (parameter) => parameter.in === 'query' && parameter.name === name
-  )?.schema;
+  contract.paths[path].get.parameters.find((parameter) => parameter.in === 'query' && parameter.name === name)?.schema;
 
 const enums = {
   ADMISSION_PRIORITIES: schemas.AdmissionPriority,
@@ -27,8 +22,7 @@ const enums = {
   CAPTURE_REDACTOR_TYPES: schemas.CaptureRedactorRevision.properties.type,
   CATALOG_SDKS: schemas.CatalogSample.properties.sdk,
   CODE_RESEARCH_SERVICES: schemas.CodeResearchTools.properties.services.items,
-  EXTERNAL_CREDENTIAL_STORES:
-    schemas.ExternalCredentialReference.properties.store,
+  EXTERNAL_CREDENTIAL_STORES: schemas.ExternalCredentialReference.properties.store,
   FIXED_ROLES: schemas.ProvisionUserRequest.properties.role,
   GENERATION_DIALECTS: schemas.GenerationDialect,
   GOOGLE_BILLING_AUTH_MODES: billingAuthMode('service_account'),
@@ -43,8 +37,7 @@ const enums = {
   PASSTHROUGH_METHODS: schemas.PassthroughConfig.properties.methods.items,
   PROMPT_CACHE_POSITIONS: schemas.PromptCachePolicy.properties.positions.items,
   PROVIDER_RESOURCE_KINDS: queryParameter('/api/v1/provider-resources', 'kind'),
-  RESPONSE_CACHE_OPERATIONS:
-    schemas.ResponseCachePolicy.properties.operations.items,
+  RESPONSE_CACHE_OPERATIONS: schemas.ResponseCachePolicy.properties.operations.items,
   RETRY_CLASSES: schemas.RouteRetry.propertyNames,
   SIGNATURE_ALGORITHMS: schemas.WorkloadIssuerWrite.properties.algorithms.items,
   SIGNED_SINK_STREAMS: schemas.CreateSinkRequest.properties.streams.items,
@@ -61,14 +54,6 @@ function declaration([name, schema]) {
 }
 
 const target = join(consoleRoot, 'src/lib/management/enums.ts');
-const source = `// Generated from management/management.json by console/scripts/generate-enums.mjs.
-// Regenerate with \`make api\`; never edit this file.
-${Object.entries(enums).map(declaration).join('\n\n')}
+const source = `${generatedHeader('generate-enums.mjs')}${Object.entries(enums).map(declaration).join('\n\n')}
 `;
-await writeFile(
-  target,
-  await format(source, {
-    ...(await resolveConfig(target)),
-    filepath: target
-  })
-);
+await writeFile(target, await format(source, { ...(await resolveConfig(target)), filepath: target }));

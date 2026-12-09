@@ -4,15 +4,9 @@ import { confirmAction } from '#lib/components/confirm.js';
 import { formProblem, type Validation } from '#lib/editing/validation.js';
 import { ApiProblem } from '#lib/management/http.js';
 import { authLifecycle } from '#lib/session/lifecycle.js';
-import { json, serve } from '#lib/session/test/transport.js';
+import { problem, routes, serve } from '#lib/session/test/transport.js';
 import { eventually } from '#test/eventually.js';
-import {
-  clickButton,
-  findButton,
-  mountWithState,
-  setFieldValue,
-  submitForm
-} from '#test/mount.js';
+import { clickButton, findButton, findControl, mountWithState, setFieldValue, submitForm } from '#test/mount.js';
 import AccountEditor from './AccountEditor.svelte';
 import ResourceEditorForm from './ResourceEditorForm.svelte';
 
@@ -32,20 +26,13 @@ type FormOverrides = {
   onCancel?: () => void;
 };
 
-const sampleFields = createRawSnippet(() => ({
-  render: () => '<input id="sample-name" value="Example" />'
-}));
+const sampleFields = createRawSnippet(() => ({ render: () => '<input id="sample-name" value="Example" />' }));
 
 function renderForm(overrides: FormOverrides = {}) {
   const persist =
-    overrides.persist ??
-    vi.fn<(input: Input, requestId: string) => Promise<unknown>>(
-      async () => undefined
-    );
-  const onDraftChange =
-    overrides.onDraftChange ?? vi.fn<(dirty: boolean) => void>();
-  const onSaved =
-    overrides.onSaved ?? vi.fn<() => Promise<void>>(async () => undefined);
+    overrides.persist ?? vi.fn<(input: Input, requestId: string) => Promise<unknown>>(async () => undefined);
+  const onDraftChange = overrides.onDraftChange ?? vi.fn<(dirty: boolean) => void>();
+  const onSaved = overrides.onSaved ?? vi.fn<() => Promise<void>>(async () => undefined);
   const onCancel = overrides.onCancel ?? vi.fn<() => void>();
   const mounted = mountWithState(ResourceEditorForm<Input>, {
     title: 'resource',
@@ -53,22 +40,14 @@ function renderForm(overrides: FormOverrides = {}) {
     allowed: overrides.allowed ?? true,
     enrolling: overrides.enrolling ?? false,
     saveBlocked: overrides.saveBlocked ?? false,
-    validate:
-      overrides.validate ?? (() => ({ ok: true, value: { name: 'Example' } })),
+    validate: overrides.validate ?? (() => ({ ok: true, value: { name: 'Example' } })),
     persist,
     onDraftChange,
     onSaved,
     onCancel,
     children: sampleFields
   });
-  return {
-    target: mounted.target,
-    unmount: mounted.unmount,
-    persist,
-    onDraftChange,
-    onSaved,
-    onCancel
-  };
+  return { target: mounted.target, unmount: mounted.unmount, persist, onDraftChange, onSaved, onCancel };
 }
 
 function alertText(target: ParentNode): string {
@@ -82,26 +61,14 @@ function submitButton(target: ParentNode): HTMLButtonElement | null {
 describe('code-mode resource editor submissions', () => {
   it('shows failed account provider lookups and allows cancelling without enabling save', async () => {
     const lookup = Promise.withResolvers<Response>();
-    serve((request) => {
-      const path = new URL(request.url).pathname;
-      if (path === '/api/v1/providers')
-        return json({
-          items: [
-            {
-              id: 'provider',
-              project_id: 'project',
-              name: 'Fixture',
-              kind: 'plugin'
-            }
-          ]
-        });
-      if (path === '/api/v1/provider-profiles') return json({ items: [] });
-      if (path === '/api/v1/providers/provider') return lookup.promise;
-      if (path === '/api/v1/providers/provider/credentials')
-        return json({ items: [] });
-      if (path === '/api/v1/provider-kinds') return json({ items: [] });
-      return json({ title: 'Unexpected request', status: 404 }, 404);
-    });
+    serve(
+      routes({
+        'GET /api/v1/providers': {
+          items: [{ id: 'provider', project_id: 'project', name: 'Fixture', kind: 'plugin' }]
+        },
+        'GET /api/v1/providers/provider': () => lookup.promise
+      })
+    );
     vi.stubGlobal(
       'confirm',
       vi.fn(() => true)
@@ -109,35 +76,16 @@ describe('code-mode resource editor submissions', () => {
     const onCancel = vi.fn();
     const { target } = mountWithState(
       AccountEditor,
-      {
-        projectId: 'project',
-        allowed: true,
-        onDraftChange: vi.fn(),
-        onSaved: vi.fn(async () => undefined),
-        onCancel
-      },
-      {
-        configureClient: (client) =>
-          client.setDefaultOptions({ queries: { retry: false } })
-      }
+      { projectId: 'project', allowed: true, onDraftChange: vi.fn(), onSaved: vi.fn(async () => undefined), onCancel },
+      { configureClient: (client) => client.setDefaultOptions({ queries: { retry: false } }) }
     );
-    const providerLabel = Array.from(target.querySelectorAll('label')).find(
-      (label) => label.textContent?.trim() === 'Subscription connection'
-    );
-    const provider = providerLabel?.htmlFor
-      ? target.querySelector<HTMLSelectElement>(
-          `#${CSS.escape(providerLabel.htmlFor)}`
-        )
-      : null;
-    await eventually(() => expect(provider?.options.length).toBe(2));
-    if (!provider) throw new Error('Provider selection is missing');
+    const provider = findControl(target, 'Subscription connection', HTMLSelectElement);
+    await eventually(() => expect(provider.options.length).toBe(2));
     setFieldValue(provider, 'provider', 'change');
     expect(submitButton(target)?.disabled).toBe(true);
 
-    lookup.resolve(json({ title: 'Provider lookup failed', status: 503 }, 503));
-    await eventually(() =>
-      expect(target.textContent).toMatch(/Close and\s+reopen to retry\./)
-    );
+    lookup.resolve(problem(503, 'Provider lookup failed'));
+    await eventually(() => expect(target.textContent).toMatch(/Close and\s+reopen to retry\./));
     expect(submitButton(target)?.disabled).toBe(true);
     const cancel = findButton(target, 'Cancel');
     expect(cancel?.disabled).toBe(false);
@@ -159,10 +107,7 @@ describe('code-mode resource editor submissions', () => {
 
   it('reports client validation failures without sending a request', () => {
     const persist = vi.fn(async () => undefined);
-    const { target } = renderForm({
-      persist,
-      validate: () => formProblem('Set at least one token limit.')
-    });
+    const { target } = renderForm({ persist, validate: () => formProblem('Set at least one token limit.') });
 
     submitForm(target);
 
@@ -197,9 +142,7 @@ describe('code-mode resource editor submissions', () => {
     const { target, onSaved } = renderForm({ persist });
 
     submitForm(target);
-    await eventually(() =>
-      expect(submitButton(target)?.textContent?.trim()).toBe('Retry save')
-    );
+    await eventually(() => expect(submitButton(target)?.textContent?.trim()).toBe('Retry save'));
     expect(alertText(target)).toBeTruthy();
     expect(target.querySelector('fieldset')?.disabled).toBe(true);
     expect(onSaved).not.toHaveBeenCalled();
@@ -214,9 +157,7 @@ describe('code-mode resource editor submissions', () => {
 
   it('shows a definite rejection without locking the create request', async () => {
     const persist = vi.fn(async () => undefined);
-    persist.mockRejectedValueOnce(
-      new ApiProblem({ title: 'Invalid resource', status: 400 })
-    );
+    persist.mockRejectedValueOnce(new ApiProblem({ title: 'Invalid resource', status: 400 }));
     const { target, onSaved } = renderForm({ persist });
 
     submitForm(target);
@@ -243,10 +184,7 @@ describe('code-mode resource editor submissions', () => {
   });
 
   it('asks before discarding edits and keeps them when the user declines', () => {
-    const confirm = vi
-      .fn()
-      .mockReturnValueOnce(false)
-      .mockReturnValueOnce(true);
+    const confirm = vi.fn().mockReturnValueOnce(false).mockReturnValueOnce(true);
     vi.stubGlobal('confirm', confirm);
     const { target, onCancel } = renderForm();
     const input = target.querySelector<HTMLInputElement>('#sample-name');
@@ -261,18 +199,12 @@ describe('code-mode resource editor submissions', () => {
   });
 
   it('starts a different request only after confirming an uncertain submission', async () => {
-    const persist = vi.fn<(input: Input, requestId: string) => Promise<void>>(
-      async () => undefined
-    );
+    const persist = vi.fn<(input: Input, requestId: string) => Promise<void>>(async () => undefined);
     persist.mockRejectedValueOnce(new TypeError('Network error'));
-    vi.mocked(confirmAction)
-      .mockResolvedValueOnce(false)
-      .mockResolvedValueOnce(true);
+    vi.mocked(confirmAction).mockResolvedValueOnce(false).mockResolvedValueOnce(true);
     const { target, onSaved } = renderForm({ persist });
     submitForm(target);
-    await eventually(() =>
-      expect(findButton(target, 'Edit request')).toBeDefined()
-    );
+    await eventually(() => expect(findButton(target, 'Edit request')).toBeDefined());
 
     clickButton(target, 'Edit request');
     await Promise.resolve();
@@ -280,9 +212,7 @@ describe('code-mode resource editor submissions', () => {
     expect(submitButton(target)?.textContent?.trim()).toBe('Retry save');
 
     clickButton(target, 'Edit request');
-    await eventually(() =>
-      expect(submitButton(target)?.textContent?.trim()).toBe('Save')
-    );
+    await eventually(() => expect(submitButton(target)?.textContent?.trim()).toBe('Save'));
     expect(alertText(target)).toBe('');
 
     submitForm(target);
@@ -292,9 +222,7 @@ describe('code-mode resource editor submissions', () => {
 
   it('ignores a completed request after the editor is closed', async () => {
     const pending = Promise.withResolvers<void>();
-    const { target, unmount, onSaved, onDraftChange } = renderForm({
-      persist: () => pending.promise
-    });
+    const { target, unmount, onSaved, onDraftChange } = renderForm({ persist: () => pending.promise });
     submitForm(target);
     await unmount();
     pending.resolve();
@@ -306,12 +234,10 @@ describe('code-mode resource editor submissions', () => {
 
   it('resets busy, error, draft and locked state when the principal changes and ignores late settlement', async () => {
     const listeners: Array<() => void> = [];
-    vi.spyOn(authLifecycle, 'onPrincipalChange').mockImplementation(
-      (listener) => {
-        listeners.push(listener);
-        return () => {};
-      }
-    );
+    vi.spyOn(authLifecycle, 'onPrincipalChange').mockImplementation((listener) => {
+      listeners.push(listener);
+      return () => {};
+    });
     const pending = Promise.withResolvers<void>();
     const persist = vi.fn(() => pending.promise);
     const { target, onSaved, onDraftChange } = renderForm({ persist });
@@ -340,9 +266,7 @@ describe('code-mode resource editor submissions', () => {
 
     persist.mockRejectedValueOnce(new TypeError('Network error'));
     submitForm(target);
-    await eventually(() =>
-      expect(submitButton(target)?.textContent?.trim()).toBe('Retry save')
-    );
+    await eventually(() => expect(submitButton(target)?.textContent?.trim()).toBe('Retry save'));
     expect(target.querySelector('fieldset')?.disabled).toBe(true);
 
     for (const listener of listeners) listener();

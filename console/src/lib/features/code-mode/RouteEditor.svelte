@@ -2,6 +2,7 @@
   import { untrack } from 'svelte';
   import Advanced from '#lib/components/Advanced.svelte';
   import { confirmAction } from '#lib/components/confirm.js';
+  import CheckField from '#lib/components/CheckField.svelte';
   import FormField from '#lib/components/FormField.svelte';
   import InputField from '#lib/components/InputField.svelte';
   import { CODE_RESEARCH_SERVICES } from '#lib/management/enums.js';
@@ -28,11 +29,7 @@
   } from './drafts';
   import { poolAdapters, poolModels } from './inventory';
   import ModelTagInput from './ModelTagInput.svelte';
-  import {
-    adapterLabel,
-    poolKindLabels,
-    type PaidTargetOption
-  } from './presentation';
+  import { adapterLabel, poolKindLabels, type PaidTargetOption } from './presentation';
   import ResourceEditorForm from './ResourceEditorForm.svelte';
 
   let {
@@ -65,9 +62,7 @@
   let enabled = $state(initial?.enabled ?? true);
   let modelRewriting = $state(initial?.model_rewriting ?? false);
   let aliases = $state<AliasRow[]>(aliasesToRows(initial?.aliases));
-  let modelPools = $state<ModelPoolRow[]>(
-    modelPoolsToRows(initial?.model_pools)
-  );
+  let modelPools = $state<ModelPoolRow[]>(modelPoolsToRows(initial?.model_pools));
   let recoveryAttempts = $state(initial?.initial_recovery_attempts ?? 0);
   let chatToCodex = $state(initial?.chat_to_codex ?? false);
   let messagesToCodex = $state(initial?.messages_to_codex ?? false);
@@ -75,19 +70,14 @@
   let chatToAntigravity = $state(initial?.chat_to_antigravity ?? false);
   let research = $state(!!initial?.tools);
   let researchAccount = $state(initial?.tools?.account_id ?? '');
-  let researchServices = $state<CodeResearchService[]>(
-    initial?.tools?.services ?? [...CODE_RESEARCH_SERVICES]
-  );
+  let researchServices = $state<CodeResearchService[]>(initial?.tools?.services ?? [...CODE_RESEARCH_SERVICES]);
 
   const serviceLabels: Record<CodeResearchService, string> = {
     search: 'Search',
     reader: 'Web reader',
     zread: 'Repository research'
   };
-  const services = Object.entries(serviceLabels).map(([id, label]) => ({
-    id,
-    label
-  }));
+  const services = Object.entries(serviceLabels).map(([id, label]) => ({ id, label }));
 
   const selectedPool = $derived(pools.find((pool) => pool.id === poolId));
   const poolModelSuggestions = $derived(poolModels(selectedPool, accounts));
@@ -95,12 +85,7 @@
   const hasCodex = $derived(selectedAdapters.includes('codex'));
   const hasAntigravity = $derived(selectedAdapters.includes('antigravity'));
   const showTranslationSection = $derived(
-    hasCodex ||
-      hasAntigravity ||
-      chatToCodex ||
-      messagesToCodex ||
-      codexCLIIdentity ||
-      chatToAntigravity
+    hasCodex || hasAntigravity || chatToCodex || messagesToCodex || codexCLIIdentity || chatToAntigravity
   );
   const researchAccounts = $derived(
     accounts.filter(
@@ -155,16 +140,8 @@
     });
   }
 
-  async function confirmPublish(
-    input: CodeRouteWrite,
-    mode: 'primary' | 'secondary'
-  ): Promise<boolean> {
-    if (
-      mode !== 'primary' ||
-      !input.codex_cli_identity ||
-      pendingPublishRequestId
-    )
-      return true;
+  async function confirmPublish(input: CodeRouteWrite, mode: 'primary' | 'secondary'): Promise<boolean> {
+    if (mode !== 'primary' || !input.codex_cli_identity || pendingPublishRequestId) return true;
     return confirmAction({
       title: `Publish ${input.slug} with Codex CLI identity?`,
       body: 'Codex CLI identity compatibility normalizes client identity headers and request structure on native Codex traffic. This may violate provider terms and risk account suspension.',
@@ -174,9 +151,7 @@
 
   async function saveDraft(input: CodeRouteWrite, requestId: string) {
     const saved = await saveCodeRoute(
-      persisted
-        ? { kind: 'update', body: input, current: persisted }
-        : { kind: 'create', body: input, requestId }
+      persisted ? { kind: 'update', body: input, current: persisted } : { kind: 'create', body: input, requestId }
     );
     persisted = saved;
     return saved;
@@ -273,18 +248,12 @@
       onchange={markDirty}
     />
 
-    <label class="check-field">
-      <input type="checkbox" bind:checked={enabled} />Enabled in next
-      publication
-    </label>
+    <CheckField label="Enabled in next publication" bind:checked={enabled} />
 
     {#if showTranslationSection}
       <Advanced
         label="Protocol translation & compatibility"
-        open={chatToCodex ||
-          messagesToCodex ||
-          codexCLIIdentity ||
-          chatToAntigravity}
+        open={chatToCodex || messagesToCodex || codexCLIIdentity || chatToAntigravity}
       >
         <CodePublicationOptIns
           bind:chatToCodex
@@ -312,10 +281,7 @@
 
     <Advanced
       label="Aliases & recovery"
-      open={modelRewriting ||
-        recoveryAttempts > 0 ||
-        !!fieldErrors.aliases ||
-        !!fieldErrors.modelPools}
+      open={modelRewriting || recoveryAttempts > 0 || !!fieldErrors.aliases || !!fieldErrors.modelPools}
     >
       <CodeRewritingFields
         bind:modelRewriting
@@ -329,10 +295,7 @@
       />
     </Advanced>
 
-    <Advanced
-      label="Paid API targets & fallback"
-      open={paidParticipation || !!fieldErrors.paidTargets}
-    >
+    <Advanced label="Paid API targets & fallback" open={paidParticipation || !!fieldErrors.paidTargets}>
       <CodePaidRoutingFields
         bind:paidParticipation
         bind:paidTargets
@@ -344,10 +307,7 @@
       />
     </Advanced>
 
-    <Advanced
-      label="Request limits"
-      open={!!maxBodyBytes || !!fieldErrors.maxBodyBytes}
-    >
+    <Advanced label="Request limits" open={!!maxBodyBytes || !!fieldErrors.maxBodyBytes}>
       <InputField
         label="Maximum request body (bytes)"
         hint="Optional override that can only lower the installation limit."

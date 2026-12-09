@@ -1,55 +1,26 @@
-import { resolve } from '$app/paths';
 import type { NavigationItem } from './types.js';
+import { item, tab } from './helpers.js';
 
-export const OVERVIEW: NavigationItem = {
-  label: 'Overview',
-  href: resolve(''),
-  icon: 'overview'
-};
+export const OVERVIEW: NavigationItem = item('Overview', '', 'overview');
 
-export const PLAYGROUND: NavigationItem = {
-  label: 'Playground',
-  href: resolve('playground'),
-  icon: 'playground',
+export const PLAYGROUND: NavigationItem = item('Playground', 'playground', 'playground', undefined, {
   route: 'POST /api/v1/playground'
-};
+});
 
-export const SETTINGS: NavigationItem = {
-  label: 'Settings',
-  href: resolve('settings'),
-  icon: 'settings',
-  description: 'Installation-wide defaults that apply to every project',
-  tabs: [
-    {
-      label: 'General',
-      href: resolve('settings/general'),
-      route: 'GET /api/v1/settings'
-    },
-    {
-      label: 'Sign-in & security',
-      href: resolve('settings/security'),
-      route: 'GET /api/v1/settings'
-    },
-    {
-      label: 'Data retention',
-      href: resolve('settings/retention'),
-      route: 'GET /api/v1/settings'
-    },
-    {
-      label: 'Default routing',
-      href: resolve('settings/routing'),
-      route: 'GET /api/v1/settings'
-    },
-    {
-      label: 'Import & export',
-      href: resolve('settings/configuration'),
-      route: 'GET /api/v1/configuration/export'
-    }
-  ]
-};
+export const SETTINGS: NavigationItem = item(
+  'Settings',
+  'settings',
+  'settings',
+  'Installation-wide defaults that apply to every project',
+  {
+    tabs: [
+      tab('General', 'settings/general', 'GET /api/v1/settings'),
+      tab('Sign-in & security', 'settings/security', 'GET /api/v1/settings'),
+      tab('Data retention', 'settings/retention', 'GET /api/v1/settings'),
+      tab('Default routing', 'settings/routing', 'GET /api/v1/settings'),
+      tab('Import & export', 'settings/configuration', 'GET /api/v1/configuration/export')
+    ]
+  }
+);
 
-export const PROFILE: NavigationItem = {
-  label: 'Your profile',
-  href: resolve('settings/profile'),
-  icon: 'access'
-};
+export const PROFILE: NavigationItem = item('Your profile', 'settings/profile', 'access');

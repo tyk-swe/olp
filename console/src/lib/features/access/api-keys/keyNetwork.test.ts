@@ -3,23 +3,21 @@ import { keyCIDRs, keyNetworkError } from './keyNetwork';
 
 describe('API key network restrictions', () => {
   it('splits comma- and whitespace-separated ranges without blank entries', () => {
-    expect(
-      keyCIDRs(' 192.0.2.1/32,\n2001:db8::/32  198.51.100.0/24, ')
-    ).toEqual(['192.0.2.1/32', '2001:db8::/32', '198.51.100.0/24']);
+    expect(keyCIDRs(' 192.0.2.1/32,\n2001:db8::/32  198.51.100.0/24, ')).toEqual([
+      '192.0.2.1/32',
+      '2001:db8::/32',
+      '198.51.100.0/24'
+    ]);
     expect(keyCIDRs(' ,  ')).toEqual([]);
     expect(keyNetworkError('')).toBeNull();
   });
 
-  it.each([
-    '0.0.0.0/0',
-    '255.255.255.255/32',
-    '192.0.2.1/24',
-    '::/0',
-    '2001:db8::1/128',
-    '2001:DB8:0:0::/64'
-  ])('accepts the valid range %s', (range) => {
-    expect(keyNetworkError(range)).toBeNull();
-  });
+  it.each(['0.0.0.0/0', '255.255.255.255/32', '192.0.2.1/24', '::/0', '2001:db8::1/128', '2001:DB8:0:0::/64'])(
+    'accepts the valid range %s',
+    (range) => {
+      expect(keyNetworkError(range)).toBeNull();
+    }
+  );
 
   it.each([
     '192.0.2.1',
@@ -42,16 +40,9 @@ describe('API key network restrictions', () => {
   });
 
   it('requires unique ranges and limits the number of restrictions', () => {
-    const ranges = Array.from(
-      { length: 65 },
-      (_, index) => `192.0.2.${index}/32`
-    );
+    const ranges = Array.from({ length: 65 }, (_, index) => `192.0.2.${index}/32`);
     expect(keyNetworkError(ranges.slice(0, 64).join(','))).toBeNull();
-    expect(keyNetworkError(ranges.join(','))).toBe(
-      'Use at most 64 CIDR ranges.'
-    );
-    expect(keyNetworkError(`${ranges[0]}, ${ranges[0]}`)).toBe(
-      'Use unique CIDR ranges.'
-    );
+    expect(keyNetworkError(ranges.join(','))).toBe('Use at most 64 CIDR ranges.');
+    expect(keyNetworkError(`${ranges[0]}, ${ranges[0]}`)).toBe('Use unique CIDR ranges.');
   });
 });

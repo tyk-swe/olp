@@ -2,25 +2,13 @@ import { captureResult } from '#lib/editing/result.js';
 import { formProblem, type Validation } from '#lib/editing/validation.js';
 import { gatewayFetch } from '#lib/management/gateway.js';
 import { createHeaders, errorMessage } from '#lib/management/http.js';
-import {
-  nativeObject,
-  parseNativeJSON,
-  stringifyNativeJSON,
-  type NativeValue
-} from '#lib/nativeJson.js';
-import type {
-  ProviderResource,
-  RetrievalBindingFields,
-  RetrievalBindingInput
-} from './api';
+import { nativeObject, parseNativeJSON, stringifyNativeJSON, type NativeValue } from '#lib/nativeJson.js';
+import type { ProviderResource, RetrievalBindingFields, RetrievalBindingInput } from './api';
 
 export const resourceByteLimit = 4 * 1024 * 1024;
 export const resourceKindPattern = /^[a-z][a-z0-9_]{0,63}$/;
 
-export type ExtractedResourceMetadata = {
-  id: string | null;
-  nextPageToken: string | null;
-};
+export type ExtractedResourceMetadata = { id: string | null; nextPageToken: string | null };
 export type AgentAction = 'create' | 'list' | 'get' | 'delete';
 export type AgentRequest = {
   action: AgentAction;
@@ -60,10 +48,7 @@ export class ResourceRequestError extends Error {
 }
 
 export function isGatewayResourceId(kind: string, value: string): boolean {
-  return (
-    resourceKindPattern.test(kind) &&
-    new RegExp(`^${kind}_[a-f0-9]{32}$`).test(value)
-  );
+  return resourceKindPattern.test(kind) && new RegExp(`^${kind}_[a-f0-9]{32}$`).test(value);
 }
 
 export async function readBoundedResponseBytes(
@@ -100,90 +85,60 @@ export async function readBoundedResponseBytes(
 const nonEmptyString = (value: unknown): string | null =>
   typeof value === 'string' && value.length > 0 ? value : null;
 
-export function extractResourceResponseMetadata(
-  text: string,
-  kind?: string
-): ExtractedResourceMetadata {
+export function extractResourceResponseMetadata(text: string, kind?: string): ExtractedResourceMetadata {
   if (!text.trim()) return { id: null, nextPageToken: null };
   const parsed = captureResult(() => parseNativeJSON(text));
-  if (!parsed.ok || !nativeObject(parsed.value))
-    return { id: null, nextPageToken: null };
+  if (!parsed.ok || !nativeObject(parsed.value)) return { id: null, nextPageToken: null };
   const rawId = nonEmptyString(parsed.value.id);
   const id = kind
     ? ([rawId, nonEmptyString(parsed.value.name)].find(
-        (value): value is string =>
-          value !== null && isGatewayResourceId(kind, value)
+        (value): value is string => value !== null && isGatewayResourceId(kind, value)
       ) ?? null)
     : rawId;
   return { id, nextPageToken: nonEmptyString(parsed.value.next_page_token) };
 }
 
-export function extractResourceJsonId(
-  text: string,
-  kind?: string
-): string | null {
+export function extractResourceJsonId(text: string, kind?: string): string | null {
   return extractResourceResponseMetadata(text, kind).id;
 }
 
 export function stableNativeStringify(value: NativeValue): string {
-  if (Array.isArray(value))
-    return `[${value.map(stableNativeStringify).join(',')}]`;
+  if (Array.isArray(value)) return `[${value.map(stableNativeStringify).join(',')}]`;
   if (nativeObject(value))
     return `{${Object.keys(value)
       .sort()
-      .map(
-        (key) => `${JSON.stringify(key)}:${stableNativeStringify(value[key]!)}`
-      )
+      .map((key) => `${JSON.stringify(key)}:${stableNativeStringify(value[key]!)}`)
       .join(',')}}`;
   return stringifyNativeJSON(value);
 }
 
-export function agentSubmissionFingerprint(
-  route: string,
-  body: string
-): Validation<string, never> {
+export function agentSubmissionFingerprint(route: string, body: string): Validation<string, never> {
   const parsed = captureResult(() => parseNativeJSON(body));
   if (!parsed.ok) {
-    return formProblem(
-      errorMessage(parsed.error, 'The agent definition must be valid JSON.')
-    );
+    return formProblem(errorMessage(parsed.error, 'The agent definition must be valid JSON.'));
   }
-  return {
-    ok: true,
-    value: `${route.trim()}\n${stableNativeStringify(parsed.value)}`
-  };
+  return { ok: true, value: `${route.trim()}\n${stableNativeStringify(parsed.value)}` };
 }
 
-export function prepareAgentRequest(
-  request: AgentRequest
-): Validation<PreparedAgentRequest, never> {
+export function prepareAgentRequest(request: AgentRequest): Validation<PreparedAgentRequest, never> {
   const apiKey = request.apiKey.trim();
   if (!apiKey) return formProblem('Enter an inference API key.');
-  const authHeaders: Record<string, string> = {
-    Authorization: `Bearer ${apiKey}`
-  };
+  const authHeaders: Record<string, string> = { Authorization: `Bearer ${apiKey}` };
   if (request.action === 'create') {
     const route = request.route?.trim();
     if (!route) return formProblem('Choose a route.');
     const parsed = captureResult(() => parseNativeJSON(request.body ?? '{}'));
     if (!parsed.ok) {
-      return formProblem(
-        errorMessage(parsed.error, 'The agent definition must be valid JSON.')
-      );
+      return formProblem(errorMessage(parsed.error, 'The agent definition must be valid JSON.'));
     }
-    if (!nativeObject(parsed.value))
-      return formProblem('The agent definition must be a JSON object.');
+    if (!nativeObject(parsed.value)) return formProblem('The agent definition must be a JSON object.');
     return {
       ok: true,
       value: {
         action: request.action,
         method: 'POST',
         path: '/gemini/v1beta/agents',
-        headers: {
-          ...authHeaders,
-          'Content-Type': 'application/json',
-          'X-OLP-Route': route
-        },
+        headers: { ...authHeaders, 'Content-Type': 'application/json', 'X-OLP-Route': route },
         body: stringifyNativeJSON(parsed.value)
       }
     };
@@ -192,20 +147,10 @@ export function prepareAgentRequest(
     const path = request.pageToken
       ? `/gemini/v1beta/agents?page_token=${encodeURIComponent(request.pageToken)}`
       : '/gemini/v1beta/agents';
-    return {
-      ok: true,
-      value: {
-        action: request.action,
-        method: 'GET',
-        path,
-        headers: authHeaders,
-        body: undefined
-      }
-    };
+    return { ok: true, value: { action: request.action, method: 'GET', path, headers: authHeaders, body: undefined } };
   }
   const id = request.id ?? '';
-  if (!isGatewayResourceId('agent_resource', id))
-    return formProblem('Enter a gateway agent resource ID.');
+  if (!isGatewayResourceId('agent_resource', id)) return formProblem('Enter a gateway agent resource ID.');
   return {
     ok: true,
     value: {
@@ -232,19 +177,14 @@ export async function runAgentRequest(
     body: prepared.body,
     signal: options.signal
   });
-  const text = new TextDecoder().decode(
-    await readBoundedResponseBytes(response)
-  );
+  const text = new TextDecoder().decode(await readBoundedResponseBytes(response));
   if (!response.ok)
     throw new ResourceRequestError(
       `Resource request failed (HTTP ${response.status}). ${text.slice(0, 2048)}`,
       response.headers.get('X-OLP-Resource-ID')
     );
   const creating = prepared.action === 'create';
-  const metadata = extractResourceResponseMetadata(
-    text,
-    creating ? 'agent_resource' : undefined
-  );
+  const metadata = extractResourceResponseMetadata(text, creating ? 'agent_resource' : undefined);
   if (creating && !metadata.id)
     throw new ResourceRequestError(
       'The gateway returned an invalid agent creation response.',
@@ -254,25 +194,15 @@ export async function runAgentRequest(
 }
 
 function evidenceQuantityTemplate(kind: ProviderResource['kind']) {
-  if (kind === 'fine_tuning_job' || kind === 'vertex_tuning_job')
-    return { training_tokens: 0 };
+  if (kind === 'fine_tuning_job' || kind === 'vertex_tuning_job') return { training_tokens: 0 };
   if (kind === 'context_cache') return { cache_token_seconds: '0' };
   if (kind === 'container') return { container_sessions: { '1g': 0 } };
-  if (kind === 'eval_run')
-    return {
-      input_tokens: 0,
-      output_tokens: 0,
-      cached_input_tokens: 0,
-      invocation_count: 0
-    };
+  if (kind === 'eval_run') return { input_tokens: 0, output_tokens: 0, cached_input_tokens: 0, invocation_count: 0 };
   return { storage_byte_seconds: '0' };
 }
 
 export function draftRetainedEvidence(
-  resource: Pick<
-    ProviderResource,
-    'kind' | 'created_at' | 'upstream_model' | 'retained_settlement'
-  >,
+  resource: Pick<ProviderResource, 'kind' | 'created_at' | 'upstream_model' | 'retained_settlement'>,
   options: { idempotencyKey?: string; now?: string } = {}
 ): string {
   return JSON.stringify(
@@ -281,8 +211,7 @@ export function draftRetainedEvidence(
       evidence_digest: '',
       start: resource.created_at,
       end: options.now ?? new Date().toISOString(),
-      model:
-        resource.retained_settlement?.models?.[0] ?? resource.upstream_model,
+      model: resource.retained_settlement?.models?.[0] ?? resource.upstream_model,
       ...evidenceQuantityTemplate(resource.kind),
       terminal: false
     },
@@ -295,21 +224,16 @@ export function parseRetainedEvidence(raw: string): Validation<string, never> {
   if (!raw.trim()) return formProblem('Enter one usage evidence object.');
   const parsed = captureResult(() => parseNativeJSON(raw));
   if (!parsed.ok) {
-    return formProblem(
-      errorMessage(parsed.error, 'Enter valid JSON for usage evidence.')
-    );
+    return formProblem(errorMessage(parsed.error, 'Enter valid JSON for usage evidence.'));
   }
-  if (!nativeObject(parsed.value))
-    return formProblem('Enter one usage evidence object.');
+  if (!nativeObject(parsed.value)) return formProblem('Enter one usage evidence object.');
   return { ok: true, value: stringifyNativeJSON(parsed.value) };
 }
 
 const stringFieldKeys = ['text', 'id', 'title', 'url'] as const;
 const fieldMappingKeys = new Set([...stringFieldKeys, 'search', 'metadata']);
 
-function parseRetrievalBindingFields(
-  raw: string
-): Validation<RetrievalBindingFields, never> {
+function parseRetrievalBindingFields(raw: string): Validation<RetrievalBindingFields, never> {
   const parsed = captureResult(() => parseNativeJSON(raw));
   if (!parsed.ok || !nativeObject(parsed.value)) {
     return formProblem(
@@ -320,18 +244,13 @@ function parseRetrievalBindingFields(
   }
   const source = parsed.value;
   const unknownKey = Object.keys(source).find((k) => !fieldMappingKeys.has(k));
-  if (unknownKey !== undefined)
-    return formProblem(`Unknown field mapping key "${unknownKey}".`);
-  const badString = stringFieldKeys.find(
-    (k) => Object.hasOwn(source, k) && typeof source[k] !== 'string'
-  );
-  if (badString)
-    return formProblem(`Field mapping "${badString}" must be a string.`);
+  if (unknownKey !== undefined) return formProblem(`Unknown field mapping key "${unknownKey}".`);
+  const badString = stringFieldKeys.find((k) => Object.hasOwn(source, k) && typeof source[k] !== 'string');
+  if (badString) return formProblem(`Field mapping "${badString}" must be a string.`);
   const search = Object.hasOwn(source, 'search') ? source.search : undefined;
   if (
     search !== undefined &&
-    (!Array.isArray(search) ||
-      !search.every((item): item is string => typeof item === 'string'))
+    (!Array.isArray(search) || !search.every((item): item is string => typeof item === 'string'))
   )
     return formProblem('Field mapping "search" must be an array of strings.');
   const metaEntries = Object.hasOwn(source, 'metadata')
@@ -341,14 +260,9 @@ function parseRetrievalBindingFields(
     : undefined;
   if (
     metaEntries === null ||
-    (metaEntries !== undefined &&
-      !metaEntries.every(
-        (e): e is [string, string] => typeof e[1] === 'string'
-      ))
+    (metaEntries !== undefined && !metaEntries.every((e): e is [string, string] => typeof e[1] === 'string'))
   ) {
-    return formProblem(
-      'Field mapping "metadata" must be an object of string values.'
-    );
+    return formProblem('Field mapping "metadata" must be an object of string values.');
   }
   return {
     ok: true,
@@ -358,21 +272,16 @@ function parseRetrievalBindingFields(
       ...(typeof source.title === 'string' ? { title: source.title } : {}),
       ...(typeof source.url === 'string' ? { url: source.url } : {}),
       ...(search !== undefined ? { search } : {}),
-      ...(metaEntries !== undefined
-        ? { metadata: Object.fromEntries(metaEntries) }
-        : {})
+      ...(metaEntries !== undefined ? { metadata: Object.fromEntries(metaEntries) } : {})
     }
   };
 }
 
-export function buildRetrievalBindingInput(
-  form: RetrievalBindingForm
-): Validation<RetrievalBindingInput, never> {
+export function buildRetrievalBindingInput(form: RetrievalBindingForm): Validation<RetrievalBindingInput, never> {
   const fields = parseRetrievalBindingFields(form.fields);
   if (!fields.ok) return fields;
   const keys = form.grants.split(/[\s,]+/).filter(Boolean);
-  if (new Set(keys).size !== keys.length)
-    return formProblem('Each API-key grant must appear once.');
+  if (new Set(keys).size !== keys.length) return formProblem('Each API-key grant must appear once.');
   return {
     ok: true,
     value: {

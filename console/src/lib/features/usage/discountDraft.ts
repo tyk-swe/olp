@@ -21,13 +21,7 @@ export const discountServerFields: Readonly<Record<string, DiscountField>> = {
 };
 
 export function emptyDiscountDraft(): DiscountDraft {
-  return {
-    providerKind: '',
-    vendorId: '',
-    providerId: '',
-    multiplier: '',
-    effectiveAt: ''
-  };
+  return { providerKind: '', vendorId: '', providerId: '', multiplier: '', effectiveAt: '' };
 }
 
 export function validateDiscount(
@@ -46,9 +40,7 @@ export function validateDiscount(
       vendor_id: draft.vendorId || null,
       provider_id: draft.providerId || null,
       multiplier,
-      effective_at: draft.effectiveAt
-        ? new Date(draft.effectiveAt).toISOString()
-        : undefined
+      effective_at: draft.effectiveAt ? new Date(draft.effectiveAt).toISOString() : undefined
     })
   );
 }

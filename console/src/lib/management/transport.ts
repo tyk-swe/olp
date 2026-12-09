@@ -27,8 +27,7 @@ export function createManagementClient(options: {
     cache: 'no-store',
     credentials: 'same-origin',
     redirect: 'error',
-    bodySerializer: (body: unknown) =>
-      body instanceof FormData ? body : stringifyNativeJSON(body),
+    bodySerializer: (body: unknown) => (body instanceof FormData ? body : stringifyNativeJSON(body)),
     fetch: options.fetch
   });
   client.use(
@@ -47,10 +46,7 @@ export function createManagementClient(options: {
 
 type NativeMethod = 'get' | 'put' | 'post' | 'patch';
 type ManagementClient = Client<paths>;
-type NativeRequest = <
-  Method extends NativeMethod,
-  Path extends ClientPathsWithMethod<ManagementClient, Method>
->(
+type NativeRequest = <Method extends NativeMethod, Path extends ClientPathsWithMethod<ManagementClient, Method>>(
   method: Method,
   path: Path,
   init: FetchOptions<paths[Path][Method]> & { parseAs: 'text' }
@@ -72,9 +68,7 @@ export async function requestNative<
     request(method, path, Object.assign({}, init, { parseAs: 'text' as const }))
   );
   const source = unwrapOutcome(outcome);
-  return unwrapOutcome(
-    nativeResponse(source, nativePaths, maxBytes)
-  ) as MethodResponse<ManagementClient, Method, Path>;
+  return unwrapOutcome(nativeResponse(source, nativePaths, maxBytes)) as MethodResponse<ManagementClient, Method, Path>;
 }
 
 function nativeResponse(
@@ -83,10 +77,7 @@ function nativeResponse(
   maxBytes: number | undefined
 ): ApiOutcome<unknown> {
   try {
-    return {
-      kind: 'success',
-      value: parseManagementJSON(source, paths, maxBytes)
-    };
+    return { kind: 'success', value: parseManagementJSON(source, paths, maxBytes) };
   } catch {
     return invalidResponse('The API response is not valid JSON');
   }

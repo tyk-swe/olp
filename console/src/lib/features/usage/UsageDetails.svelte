@@ -1,33 +1,18 @@
 <script lang="ts">
   import Advanced from '#lib/components/Advanced.svelte';
-  import {
-    formatBudget,
-    formatCompact,
-    formatDate,
-    formatInteger,
-    stateTitle
-  } from '#lib/format.js';
-  import {
-    budgetStateNote,
-    budgetWindowState
-  } from '#lib/features/access/api-keys/budgetPresentation.js';
+  import { formatBudget, formatCompact, formatDate, formatInteger, stateTitle } from '#lib/format.js';
+  import { budgetStateNote, budgetWindowState } from '#lib/features/access/api-keys/budgetPresentation.js';
   import { currentBudgetLimit } from '#lib/features/budgets/budgetLimit.js';
   import { presentUsageCompleteness } from './completenessPresentation.js';
   import type { getApiKey } from '#lib/domain/api-keys/api.js';
-  import {
-    usageSummary,
-    type UsageCompleteness
-  } from '#lib/features/usage/usage.js';
+  import { usageSummary, type UsageCompleteness } from '#lib/features/usage/usage.js';
 
   let {
     apiKey,
     completeness,
     summary
   }: {
-    apiKey: Pick<
-      Awaited<ReturnType<typeof getApiKey>>,
-      'id' | 'name' | 'budget'
-    > | null;
+    apiKey: Pick<Awaited<ReturnType<typeof getApiKey>>, 'id' | 'name' | 'budget'> | null;
     completeness: UsageCompleteness;
     summary: Pick<Awaited<ReturnType<typeof usageSummary>>, 'currency'>;
   } = $props();
@@ -38,7 +23,7 @@
 {#if apiKey}
   {@const budget = apiKey.budget}
   {@const currency = summary.currency}
-  <section class="card budget-line" aria-label="Filtered API key budget">
+  <section class="card budget-line stack" aria-label="Filtered API key budget">
     <div class="budget-key">
       <p>API key budget</p>
       <strong>{apiKey.name}</strong>
@@ -53,9 +38,7 @@
         <div>
           <p>{stateTitle(name)} accrued / limit</p>
           <strong class:danger-text={state === 'exhausted'}>
-            {formatBudget(window.accrued, currency)} / {limit === null
-              ? 'No limit'
-              : formatBudget(limit, currency)}
+            {formatBudget(window.accrued, currency)} / {limit === null ? 'No limit' : formatBudget(limit, currency)}
           </strong>
           <span>Window ends {formatDate(window.window_ends_at)}</span>
           {#if note}<span class:danger-text={state === 'exhausted'}>
@@ -74,20 +57,11 @@
   </section>
 {/if}
 
-<Advanced
-  label="Data pipeline details"
-  open={presentUsageCompleteness(completeness).kind !== 'complete'}
->
-  <section
-    class="metric-grid pipeline-grid"
-    aria-label="Request metadata persistence and usage range coverage"
-  >
+<Advanced label="Data pipeline details" open={presentUsageCompleteness(completeness).kind !== 'complete'}>
+  <section class="metric-grid pipeline-grid" aria-label="Request metadata persistence and usage range coverage">
     <article class="card metric-card">
       <p>Request metadata consumer</p>
-      <strong
-        class:danger-text={completeness.request_metadata_consumer.state ===
-          'stale'}
-      >
+      <strong class:danger-text={completeness.request_metadata_consumer.state === 'stale'}>
         {stateTitle(completeness.request_metadata_consumer.state)}
       </strong>
       <span>
@@ -122,10 +96,8 @@
         {completeness.coverage.range_complete ? 'Exact' : 'Incomplete'}
       </strong>
       <span>
-        {completeness.coverage.approximate
-          ? 'Approximate totals · '
-          : ''}{completeness.coverage.excluded_partial_aggregate_boundaries} partial
-        retained-hour {completeness.coverage
+        {completeness.coverage.approximate ? 'Approximate totals · ' : ''}{completeness.coverage
+          .excluded_partial_aggregate_boundaries} partial retained-hour {completeness.coverage
           .excluded_partial_aggregate_boundaries === 1
           ? 'boundary'
           : 'boundaries'} excluded
@@ -140,10 +112,7 @@
     </article>
     <article class="card metric-card">
       <p>Gateway epoch uncertainty</p>
-      <strong
-        class:danger-text={completeness.uncertain_request_metadata_gap_count >
-          0}
-      >
+      <strong class:danger-text={completeness.uncertain_request_metadata_gap_count > 0}>
         {formatCompact(completeness.uncertain_request_metadata_gap_count)}
       </strong>
       <span>Unclean process epochs with an unknown exact loss count</span>
@@ -153,9 +122,7 @@
 
 <style>
   .budget-line {
-    display: grid;
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
-    gap: var(--space);
     margin-top: 1rem;
     padding: var(--pad-card);
   }

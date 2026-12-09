@@ -21,27 +21,16 @@ export function isCodeBindings(value: unknown): value is CodeBindings {
   );
 }
 
-export type ConfigurationDocument =
-  components['schemas']['ConfigurationDocument'];
-export type ConfigurationPlan =
-  components['schemas']['ConfigurationPlanResponse'];
-export type ConfigurationPlanItem =
-  components['schemas']['ConfigurationPlanItem'];
-export type ConfigurationExport =
-  components['schemas']['ConfigurationExportResponse'];
-export type ExternalCredentialReference =
-  components['schemas']['ExternalCredentialReference'];
+export type ConfigurationDocument = components['schemas']['ConfigurationDocument'];
+export type ConfigurationPlan = components['schemas']['ConfigurationPlanResponse'];
+export type ConfigurationPlanItem = components['schemas']['ConfigurationPlanItem'];
+export type ConfigurationExport = components['schemas']['ConfigurationExportResponse'];
+export type ExternalCredentialReference = components['schemas']['ExternalCredentialReference'];
 
-export async function exportConfiguration(
-  signal?: AbortSignal
-): Promise<ConfigurationExport> {
-  return requestNative(
-    apiClient,
-    'get',
-    '/api/v1/configuration/export',
-    { signal },
-    [['document', 'providers', '*', 'configuration']]
-  );
+export async function exportConfiguration(signal?: AbortSignal): Promise<ConfigurationExport> {
+  return requestNative(apiClient, 'get', '/api/v1/configuration/export', { signal }, [
+    ['document', 'providers', '*', 'configuration']
+  ]);
 }
 
 export async function planConfiguration(
@@ -51,9 +40,8 @@ export async function planConfiguration(
   externalBindings?: Record<string, ExternalCredentialReference>,
   codeBindings?: CodeBindings
 ): Promise<ConfigurationPlan> {
-  const { data, error, response } = await apiClient.POST(
-    '/api/v1/configuration/plan',
-    {
+  return unwrap(
+    await apiClient.POST('/api/v1/configuration/plan', {
       body: {
         document,
         secret_bindings: secretBindings,
@@ -61,9 +49,8 @@ export async function planConfiguration(
         code_bindings: codeBindings
       },
       signal
-    }
+    })
   );
-  return unwrap({ data, error, response });
 }
 
 export async function applyConfiguration(
@@ -74,9 +61,8 @@ export async function applyConfiguration(
   externalBindings?: Record<string, ExternalCredentialReference>,
   codeBindings?: CodeBindings
 ): Promise<ConfigurationPlan> {
-  const { data, error, response } = await apiClient.POST(
-    '/api/v1/configuration/apply',
-    {
+  return unwrap(
+    await apiClient.POST('/api/v1/configuration/apply', {
       params: { header: createHeaders(requestId) },
       body: {
         document,
@@ -85,32 +71,22 @@ export async function applyConfiguration(
         code_bindings: codeBindings
       },
       signal
-    }
+    })
   );
-  return unwrap({ data, error, response });
 }
 
 export function missingSecretBindings(plan: ConfigurationPlan): string[] {
-  return plan.blockers
-    .filter((item) => item.detail === 'secret_binding_required')
-    .map((item) => item.key);
+  return plan.blockers.filter((item) => item.detail === 'secret_binding_required').map((item) => item.key);
 }
 
 export function grantEnrollments(plan: ConfigurationPlan): string[] {
-  return plan.actions
-    .filter((item) => item.action === 'enroll')
-    .map((item) => item.key);
+  return plan.actions.filter((item) => item.action === 'enroll').map((item) => item.key);
 }
 
-export function pinningProviders(
-  document: ConfigurationDocument,
-  digest: string
-): string[] {
+export function pinningProviders(document: ConfigurationDocument, digest: string): string[] {
   return document.providers
     .filter(
-      (provider) =>
-        provider.configuration.kind === 'plugin' &&
-        provider.configuration.profile_revision === digest
+      (provider) => provider.configuration.kind === 'plugin' && provider.configuration.profile_revision === digest
     )
     .map((provider) => provider.name);
 }

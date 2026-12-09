@@ -1,6 +1,9 @@
 <script lang="ts">
   import { createQuery } from '@tanstack/svelte-query';
   import ScrollTable from '#lib/components/ScrollTable.svelte';
+  import FormActions from '#lib/components/FormActions.svelte';
+  import InputField from '#lib/components/InputField.svelte';
+  import SelectField from '#lib/components/SelectField.svelte';
   import SegmentedRadioGroup from '#lib/components/SegmentedRadioGroup.svelte';
   import { stateTitle } from '#lib/format.js';
   import { useAction } from '#lib/editing/action.svelte.js';
@@ -33,20 +36,15 @@
   let quoteResult = $state<PricingQuote | null>(null);
   const quoteAction = useAction();
 
-  const routes = createQuery(() => ({
-    ...routeQueries.all(),
-    select: selectActiveRoutes
-  }));
+  const routes = createQuery(() => ({ ...routeQueries.all(), select: selectActiveRoutes }));
   const providers = createQuery(providerQueries.all);
   const projects = createQuery(projectQueries.memberships);
 
   $effect(() => {
-    if (!routes.data?.some((item) => item.slug === route))
-      route = routes.data?.[0]?.slug ?? '';
+    if (!routes.data?.some((item) => item.slug === route)) route = routes.data?.[0]?.slug ?? '';
   });
   $effect(() => {
-    if (!form.providerId && providers.data?.[0])
-      form.providerId = providers.data[0].id;
+    if (!form.providerId && providers.data?.[0]) form.providerId = providers.data[0].id;
   });
 
   async function simulate() {
@@ -62,19 +60,12 @@
           surface: 'openai',
           mode: 'streaming',
           estimatedInputTokens: routeInput.trim() ? Number(routeInput) : null,
-          maxOutputTokensOverride: routeOutput.trim()
-            ? Number(routeOutput)
-            : null
+          maxOutputTokensOverride: routeOutput.trim() ? Number(routeOutput) : null
         }),
       (value) => {
         routeResult = decisionRows(
           value,
-          new Map(
-            (providers.data ?? []).map((provider) => [
-              provider.id,
-              provider.name
-            ])
-          )
+          new Map((providers.data ?? []).map((provider) => [provider.id, provider.name]))
         );
       }
     );
@@ -93,11 +84,10 @@
   }
 </script>
 
-<section class="card calculator" aria-labelledby="calculator-title">
+<section class="card calculator stack" aria-labelledby="calculator-title">
   <h2 class="sr-only" id="calculator-title">Cost calculator</h2>
   <p class="section-help">
-    Estimate the cost range of a route's attempts, or price usage numbers the
-    same way accounting records them.
+    Estimate the cost range of a route's attempts, or price usage numbers the same way accounting records them.
   </p>
   <SegmentedRadioGroup
     label="Calculator mode"
@@ -109,50 +99,28 @@
 
   {#if mode === 'route'}
     <form
-      class="route-form"
+      class="route-form stack"
       onsubmit={(event) => {
         event.preventDefault();
         void simulate();
       }}
     >
       <div class="form-grid">
-        <label class="form-field full">
-          Route
-          <select bind:value={route}>
-            {#each routes.data ?? [] as option (option.id)}<option
-                value={option.slug}
-              >
-                {option.slug}
-              </option>{/each}
-          </select>
-        </label>
-        <label class="form-field">
-          Input tokens
-          <input
-            bind:value={routeInput}
-            inputmode="numeric"
-            placeholder="Counted estimate"
-          />
-        </label>
-        <label class="form-field">
-          Output token limit
-          <input
-            bind:value={routeOutput}
-            inputmode="numeric"
-            placeholder="Default reply allowance"
-          />
-        </label>
+        <SelectField
+          label="Route"
+          options={(routes.data ?? []).map((option) => ({ value: option.slug, label: option.slug }))}
+          full
+          bind:value={route}
+        />
+        <InputField label="Input tokens" inputmode="numeric" placeholder="Counted estimate" bind:value={routeInput} />
+        <InputField
+          label="Output token limit"
+          inputmode="numeric"
+          placeholder="Default reply allowance"
+          bind:value={routeOutput}
+        />
       </div>
-      <div class="form-actions">
-        <button
-          class="button button-primary"
-          type="submit"
-          disabled={routeAction.busy}
-          aria-busy={routeAction.busy}
-        >
-          {routeAction.busy ? 'Simulating…' : 'Simulate'}
-        </button>
-      </div>
+      <FormActions submit="Simulate" busyLabel="Simulating…" busy={routeAction.busy} />
     </form>
     {#if routeAction.error}<p class="field-error" role="alert">
         {routeAction.error}
@@ -162,12 +130,12 @@
         <table class="data-table">
           <thead>
             <tr>
-              <th scope="col">Target</th><th scope="col">Eligible</th><th
+              <th scope="col">Target</th><th scope="col">Eligible</th><th class="num" scope="col"> Minimum </th><th
                 class="num"
                 scope="col"
               >
-                Minimum
-              </th><th class="num" scope="col">Maximum</th>
+                Maximum
+              </th>
             </tr>
           </thead>
           <tbody>
@@ -177,19 +145,11 @@
                     {row.credentialSlotId ?? 'Connection authentication'}
                   </small>
                 </td><td>
-                  {row.eligible
-                    ? 'Yes'
-                    : row.reason
-                      ? stateTitle(row.reason)
-                      : 'No'}
+                  {row.eligible ? 'Yes' : row.reason ? stateTitle(row.reason) : 'No'}
                 </td><td class="num">
-                  {row.estimatedCost
-                    ? `${row.estimatedCost.minimum} ${row.estimatedCost.currency}`
-                    : '—'}
+                  {row.estimatedCost ? `${row.estimatedCost.minimum} ${row.estimatedCost.currency}` : '—'}
                 </td><td class="num">
-                  {row.estimatedCost
-                    ? `${row.estimatedCost.maximum} ${row.estimatedCost.currency}`
-                    : '—'}
+                  {row.estimatedCost ? `${row.estimatedCost.maximum} ${row.estimatedCost.currency}` : '—'}
                 </td>
               </tr>{/each}
           </tbody>
@@ -230,15 +190,9 @@
 
 <style>
   .calculator {
-    display: grid;
     min-width: 0;
-    gap: var(--space);
     margin-top: 1.5rem;
     padding: var(--pad-card);
-  }
-  .route-form {
-    display: grid;
-    gap: var(--space);
   }
   .calculator :global(.scroll-table),
   .calculator .detail-list {

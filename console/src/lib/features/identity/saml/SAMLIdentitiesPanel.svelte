@@ -1,4 +1,7 @@
 <script lang="ts">
+  import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
+  import InputField from '#lib/components/InputField.svelte';
+  import Button from '#lib/components/Button.svelte';
   import { notify } from '#lib/components/toasts.svelte.js';
   import QueryView from '#lib/components/QueryView.svelte';
   import { createQuery, useQueryClient } from '@tanstack/svelte-query';
@@ -7,10 +10,7 @@
   import { authLifecycle } from '#lib/session/lifecycle.js';
   import { useAction } from '#lib/editing/action.svelte.js';
   import { profileKeys } from '#lib/domain/profile/profileKeys.js';
-  import {
-    reauthenticateWithPassword,
-    beginIdentityReauthentication
-  } from '../profile/api';
+  import { reauthenticateWithPassword, beginIdentityReauthentication } from '../profile/api';
   import { listSAMLIdentities, beginSAMLLink, unlinkSAML } from './api';
   type SamlOutcome = { redirect: string } | { unlinked: boolean };
   let { hasLocalPassword = false }: { hasLocalPassword?: boolean } = $props();
@@ -26,8 +26,7 @@
       async (): Promise<SamlOutcome> => {
         const verified =
           page.url.searchParams.get('reauthenticated') === kind &&
-          (kind === 'saml_link' ||
-            page.url.searchParams.get('resource_id') === id);
+          (kind === 'saml_link' || page.url.searchParams.get('resource_id') === id);
         if (!verified) {
           if (hasLocalPassword) {
             await reauthenticateWithPassword(password, kind, id);
@@ -62,61 +61,40 @@
 <section class="card stack-card" aria-label="SAML identities">
   <h2>Linked SAML identities</h2>
   <p class="section-help">
-    Linking requires fresh authentication and a new signed identity-provider
-    response. An email match alone never links an account. Unlinking must leave
-    another usable sign-in method.
+    Linking requires fresh authentication and a new signed identity-provider response. An email match alone never links
+    an account. Unlinking must leave another usable sign-in method.
   </p>
-  {#if saml.error}<p class="inline-problem" role="alert">
-      {saml.error}
-    </p>{/if}
+  <FormErrorSummary message={saml.error} flush />
   <QueryView
     query={identities}
     loading="Loading SAML identities…"
     failure={errorMessage(identities.error, 'SAML identities are unavailable.')}
     compact
   >
-    {#if hasLocalPassword}<div class="form-field">
-        <label for="saml-identity-password">
-          Current password for SAML changes
-        </label><input
-          id="saml-identity-password"
-          type="password"
-          autocomplete="current-password"
-          bind:value={password}
-          disabled={saml.busy}
-        />
-      </div>{/if}
-    {#each identities.data?.items ?? [] as identity (identity.id)}<div
-        class="identity"
-      >
+    {#if hasLocalPassword}<InputField
+        label="Current password for SAML changes"
+        type="password"
+        autocomplete="current-password"
+        bind:value={password}
+        disabled={saml.busy}
+      />{/if}
+    {#each identities.data?.items ?? [] as identity (identity.id)}<div class="identity">
         <div>
           <strong>{identity.email_at_link}</strong>
           <small>{identity.issuer}</small>
           <small>Subject: {identity.subject}</small>
         </div>
-        <button
-          class="button button-secondary button-sm"
-          disabled={saml.busy}
-          onclick={() => act('saml_unlink', identity.id)}
-        >
+        <Button small type="submit" disabled={saml.busy} onclick={() => act('saml_unlink', identity.id)}>
           Unlink SAML identity
-        </button>
+        </Button>
       </div>{:else}<p class="section-help">No SAML identities linked.</p>{/each}
-    {#if identities.data?.linking_available}<button
-        class="button button-secondary"
-        disabled={saml.busy}
-        onclick={() => act('saml_link')}
-      >
+    {#if identities.data?.linking_available}<Button type="submit" disabled={saml.busy} onclick={() => act('saml_link')}>
         Link SAML identity
-      </button>{/if}
+      </Button>{/if}
   </QueryView>
 </section>
 
 <style>
-  .inline-problem {
-    margin: 0;
-  }
-
   .identity {
     display: flex;
     flex-wrap: wrap;

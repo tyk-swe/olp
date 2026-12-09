@@ -4,10 +4,7 @@ import type { components } from '#lib/management/schema.js';
 import { requestNative } from '#lib/management/transport.js';
 import { apiClient } from '#lib/session/client.js';
 
-export type PlaygroundRequest = Omit<
-  components['schemas']['PlaygroundRequest'],
-  'surface'
-> & {
+export type PlaygroundRequest = Omit<components['schemas']['PlaygroundRequest'], 'surface'> & {
   surface?: 'openai' | 'anthropic' | 'gemini';
 };
 
@@ -22,11 +19,7 @@ export type PlaygroundStreamDone = {
   usage?: PlaygroundResponse['usage'];
 };
 
-export type PlaygroundStreamProblem = {
-  code?: string;
-  message?: string;
-  status?: number;
-};
+export type PlaygroundStreamProblem = { code?: string; message?: string; status?: number };
 
 type PlaygroundStreamHandlers = {
   frame: (data: string) => void;
@@ -34,48 +27,33 @@ type PlaygroundStreamHandlers = {
   error: (problem: PlaygroundStreamProblem) => void;
 };
 
-export async function runPlayground(
-  input: PlaygroundRequest
-): Promise<PlaygroundResponse> {
+export async function runPlayground(input: PlaygroundRequest): Promise<PlaygroundResponse> {
   return requestNative(
     apiClient,
     'post',
     '/api/v1/playground',
-    {
-      cache: 'no-store',
-      headers: { 'cache-control': 'no-store' },
-      body: input
-    },
+    { cache: 'no-store', headers: { 'cache-control': 'no-store' }, body: input },
     [['response'], ['structured_output']],
     maxPlaygroundResponseBytes
   );
 }
 
-function parseStreamProblem(
-  payload: Record<string, unknown>
-): PlaygroundStreamProblem {
+function parseStreamProblem(payload: Record<string, unknown>): PlaygroundStreamProblem {
   return {
     ...(typeof payload.code === 'string' ? { code: payload.code } : {}),
-    ...(typeof payload.message === 'string'
-      ? { message: payload.message }
-      : {}),
+    ...(typeof payload.message === 'string' ? { message: payload.message } : {}),
     ...(typeof payload.status === 'number' ? { status: payload.status } : {})
   };
 }
 
-function dispatchEvent(
-  block: string,
-  handlers: PlaygroundStreamHandlers
-): void {
+function dispatchEvent(block: string, handlers: PlaygroundStreamHandlers): void {
   const lines = block.split('\n');
   const event =
     lines
       .filter((line) => line.startsWith('event:'))
       .map((line) => line.slice(6).trim())
       .at(-1) ?? '';
-  const dataLines = lines
-    .filter((line) => line.startsWith('data:'))
-    .map((line) => line.slice(5).trim());
+  const dataLines = lines.filter((line) => line.startsWith('data:')).map((line) => line.slice(5).trim());
   if (!event || dataLines.length === 0) return;
   const payload = parseJsonObject(dataLines.join('\n'));
   if (!payload) return;
@@ -93,16 +71,13 @@ export async function streamPlayground(
   handlers: PlaygroundStreamHandlers,
   signal: AbortSignal
 ): Promise<void> {
-  const { data, error, response } = await apiClient.POST(
-    '/api/v1/playground/stream',
-    {
-      cache: 'no-store',
-      headers: { 'cache-control': 'no-store' },
-      body: input,
-      parseAs: 'stream',
-      signal
-    }
-  );
+  const { data, error, response } = await apiClient.POST('/api/v1/playground/stream', {
+    cache: 'no-store',
+    headers: { 'cache-control': 'no-store' },
+    body: input,
+    parseAs: 'stream',
+    signal
+  });
   if (error || !(data instanceof ReadableStream)) {
     unwrap({ error: error ?? {}, response });
     return;
@@ -113,9 +88,7 @@ export async function streamPlayground(
   try {
     for (;;) {
       const { done, value } = await reader.read();
-      buffer += done
-        ? decoder.decode()
-        : decoder.decode(value, { stream: true });
+      buffer += done ? decoder.decode() : decoder.decode(value, { stream: true });
       let boundary = buffer.indexOf('\n\n');
       while (boundary >= 0) {
         dispatchEvent(buffer.slice(0, boundary), handlers);

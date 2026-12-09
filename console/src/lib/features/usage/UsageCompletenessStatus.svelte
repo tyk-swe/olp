@@ -9,22 +9,12 @@
   const presentation = $derived(presentUsageCompleteness(completeness));
 </script>
 
-<div
-  class="completeness"
-  role={presentation.kind === 'warning' && !presentation.danger
-    ? 'status'
-    : undefined}
->
+<div class="completeness" role={presentation.kind === 'warning' && !presentation.danger ? 'status' : undefined}>
   {#if presentation.kind === 'warning'}
-    <Callout
-      tone={presentation.danger ? 'danger' : 'warning'}
-      title={presentation.title}
-    >
+    <Callout tone={presentation.danger ? 'danger' : 'warning'} title={presentation.title}>
       {presentation.detail}
       {#snippet actions()}
-        <a class="button button-secondary button-sm" href={resolve('health')}>
-          Open health
-        </a>
+        <a class="button button-secondary button-sm" href={resolve('health')}> Open health </a>
       {/snippet}
     </Callout>
   {:else}

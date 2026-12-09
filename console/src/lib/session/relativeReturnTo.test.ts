@@ -38,12 +38,9 @@ describe('post-login return paths', () => {
     '/routes/../login',
     '/api/v1/oidc/login',
     '/api/v1/oidc/callback/complete'
-  ])(
-    'falls back to the console root for unsafe or looping input %s',
-    (path) => {
-      expect(relativeReturnTo(path, origin)).toBe('/');
-    }
-  );
+  ])('falls back to the console root for unsafe or looping input %s', (path) => {
+    expect(relativeReturnTo(path, origin)).toBe('/');
+  });
 
   it('limits the byte length of both submitted and resolved paths', () => {
     const allowed = `/${'a'.repeat(2047)}`;

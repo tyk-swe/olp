@@ -24,18 +24,10 @@ export const tokenServerFields: Readonly<Record<string, TokenField>> = {
 };
 
 export function newTokenDraft(): TokenDraft {
-  return {
-    name: '',
-    scopes: ['read'],
-    expiresInDays: 30,
-    allProjects: true,
-    projectIds: []
-  };
+  return { name: '', scopes: ['read'], expiresInDays: 30, allProjects: true, projectIds: [] };
 }
 
-export function validateToken(
-  draft: TokenDraft
-): Validation<TokenSubmission, TokenField> {
+export function validateToken(draft: TokenDraft): Validation<TokenSubmission, TokenField> {
   const name = draft.name.trim();
   return validated<TokenSubmission, TokenField>(
     {

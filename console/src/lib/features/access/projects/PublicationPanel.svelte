@@ -1,4 +1,8 @@
 <script lang="ts">
+  import FormActions from '#lib/components/FormActions.svelte';
+  import CheckField from '#lib/components/CheckField.svelte';
+  import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
+  import Button from '#lib/components/Button.svelte';
   import { useAction } from '#lib/editing/action.svelte.js';
   import Callout from '#lib/components/Callout.svelte';
   import ReadOnlyNote from '#lib/components/ReadOnlyNote.svelte';
@@ -20,9 +24,7 @@
   let pricesPublic = $state(false);
   let etag = $state('');
   const action = useAction();
-  const allowed = $derived(
-    access.allows('PUT /api/v1/projects/{project_id}/catalog')
-  );
+  const allowed = $derived(access.allows('PUT /api/v1/projects/{project_id}/catalog'));
   $effect(() => {
     if (publication.data && !etag) {
       enabled = publication.data.enabled;
@@ -41,12 +43,7 @@
   async function save(event: SubmitEvent) {
     event.preventDefault();
     await action.run(
-      () =>
-        putPublication(projectId, {
-          enabled,
-          prices_public: pricesPublic,
-          etag
-        }),
+      () => putPublication(projectId, { enabled, prices_public: pricesPublic, etag }),
       async (result) => {
         client.setQueryData(projectKeys.publication(projectId), result);
         etag = result.etag;
@@ -59,65 +56,33 @@
 <section class="card stack-card" aria-label="Public model catalog">
   <h2>Public model catalog</h2>
   <p class="section-help">
-    Share this project's published routes, capabilities, privacy declarations
-    and SDK examples without requiring a login. Prices need a separate opt-in.
+    Share this project's published routes, capabilities, privacy declarations and SDK examples without requiring a
+    login. Prices need a separate opt-in.
   </p>
   {#if publication.isError}<Callout tone="danger">
       {errorMessage(publication.error)}
     </Callout>{/if}
-  {#if action.error}<Callout tone="danger">{action.error}</Callout>{/if}
-  {#if !allowed}<ReadOnlyNote>
-      An installation owner can change public catalog publication.
-    </ReadOnlyNote>{/if}
+  <FormErrorSummary message={action.error} />
+  {#if !allowed}<ReadOnlyNote>An installation owner can change public catalog publication.</ReadOnlyNote>{/if}
   {#if publication.isPending}
     <Skeleton label="Loading catalog publication…" rows={2} />
   {:else}
-    <form onsubmit={save}>
-      <fieldset disabled={action.busy || !etag || !allowed}>
-        <label class="check-field">
-          <input type="checkbox" bind:checked={enabled} /> Publish project catalog
-        </label>
-        <label class="check-field">
-          <input type="checkbox" bind:checked={pricesPublic} /> Include current declared
-          prices in the public catalog
-        </label>
+    <form class="stack" onsubmit={save}>
+      <fieldset class="stack" disabled={action.busy || !etag || !allowed}>
+        <CheckField bind:checked={enabled} label="Publish project catalog" />
+        <CheckField bind:checked={pricesPublic} label="Include current declared prices in the public catalog" />
       </fieldset>
-      <div class="form-actions">
-        <button
-          class="button button-primary"
-          disabled={action.busy || !etag || !allowed}
-          aria-busy={action.busy}
-        >
-          Save publication
-        </button><button
-          class="button button-quiet"
-          type="button"
-          disabled={action.busy || publication.isFetching}
-          onclick={reload}
-        >
+      <FormActions submit="Save publication" busy={action.busy} disabled={!etag || !allowed}>
+        <Button variant="quiet" disabled={action.busy || publication.isFetching} onclick={reload}>
           Reload publication
-        </button>
-      </div>
+        </Button>
+      </FormActions>
     </form>
   {/if}
   {#if publication.data?.enabled}<p>
-      <a href={`/catalog/public/${projectId}`} target="_blank" rel="noreferrer">
-        Open public model catalog
-      </a>
+      <a href={`/catalog/public/${projectId}`} target="_blank" rel="noreferrer"> Open public model catalog </a>
     </p>{/if}
 </section>
 
 <style>
-  form,
-  fieldset {
-    display: grid;
-    min-width: 0;
-    gap: var(--space);
-  }
-
-  fieldset {
-    margin: 0;
-    padding: 0;
-    border: 0;
-  }
 </style>

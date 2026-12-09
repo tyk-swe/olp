@@ -29,9 +29,7 @@ describe('date and time presentation', () => {
   });
 
   it('labels the same UTC day consistently across offset representations', () => {
-    expect(formatDay('2025-02-10T01:02:00Z')).toBe(
-      formatDay('2025-02-09T20:02:00-05:00')
-    );
+    expect(formatDay('2025-02-10T01:02:00Z')).toBe(formatDay('2025-02-09T20:02:00-05:00'));
   });
 
   it('round trips a timestamp through a local date and time input', () => {

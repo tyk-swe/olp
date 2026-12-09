@@ -1,18 +1,11 @@
 <script lang="ts">
   import Fields from '../end-users/PolicyFields.svelte';
   import { policyError, policyForm, policyInput } from '../end-users/policy';
-  import {
-    getProjectEndUserPolicy,
-    putProjectEndUserPolicy,
-    type ProjectEndUserPolicy
-  } from './api';
+  import { getProjectEndUserPolicy, putProjectEndUserPolicy, type ProjectEndUserPolicy } from './api';
   import { projectKeys } from '#lib/domain/projects/projectKeys.js';
   import ProjectPolicyEditor from './ProjectPolicyEditor.svelte';
 
-  let {
-    projectId,
-    editable = true
-  }: { projectId: string; editable?: boolean } = $props();
+  let { projectId, editable = true }: { projectId: string; editable?: boolean } = $props();
 </script>
 
 <ProjectPolicyEditor

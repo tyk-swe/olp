@@ -11,9 +11,7 @@ export type OwnerFormValues = {
   setupToken: string;
 };
 type OwnerFormErrors = Partial<Record<keyof OwnerFormValues, string>>;
-export const ownerServerFields: Readonly<
-  Record<string, keyof OwnerFormValues>
-> = {
+export const ownerServerFields: Readonly<Record<string, keyof OwnerFormValues>> = {
   display_name: 'displayName',
   installation_name: 'installationName',
   email: 'email',
@@ -37,10 +35,7 @@ export function validateOwner(values: OwnerFormValues) {
   else if (!/^[^\s@]+@[^\s@]+$/.test(email)) {
     errors.email = 'Enter a valid email address.';
   } else if (email.length > 254) errors.email = 'Use 254 characters or fewer.';
-  Object.assign(
-    errors,
-    validatePasswordPolicy(values.password, values.confirmPassword)
-  );
+  Object.assign(errors, validatePasswordPolicy(values.password, values.confirmPassword));
   if (!values.setupToken) errors.setupToken = 'Enter the setup token.';
   return validated(errors, () => values);
 }

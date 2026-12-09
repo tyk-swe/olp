@@ -1,6 +1,7 @@
 <script lang="ts">
   import { createQuery } from '@tanstack/svelte-query';
-  import Callout from '#lib/components/Callout.svelte';
+  import QueryError from '#lib/components/QueryError.svelte';
+  import SelectField from '#lib/components/SelectField.svelte';
   import {
     emptyProviderOptions,
     selectProviderPreset,
@@ -14,11 +15,7 @@
     draft,
     providerKinds,
     lockKind
-  }: {
-    draft: ProviderDraft;
-    providerKinds: ProviderKindCapability[];
-    lockKind: boolean;
-  } = $props();
+  }: { draft: ProviderDraft; providerKinds: ProviderKindCapability[]; lockKind: boolean } = $props();
 
   const vendors = createQuery(providerQueries.vendors);
   // The last name this form suggested. A name the operator typed is never
@@ -36,8 +33,7 @@
     // The generic OpenAI-compatible vendor is a catalogue entry, not a preset;
     // it clears any previous preset's endpoint and keeps its vendor id.
     const preset = spec.presets.some((preset) => preset.id === id);
-    if (kind === 'openai_compatible')
-      selectProviderPreset(draft, spec, preset ? id : '');
+    if (kind === 'openai_compatible') selectProviderPreset(draft, spec, preset ? id : '');
     if (!preset) {
       draft.presetId = '';
       draft.options = { ...emptyProviderOptions(), vendor_id: id || null };
@@ -49,8 +45,7 @@
   }
 
   function chooseProviderKind(event: Event) {
-    const kind = (event.currentTarget as HTMLInputElement)
-      .value as ProviderDraft['kind'];
+    const kind = (event.currentTarget as HTMLInputElement).value as ProviderDraft['kind'];
     setProviderDraftKind(draft, kind);
     const spec = providerKinds.find((candidate) => candidate.kind === kind);
     if (spec) draft.authMode = spec.default_auth_mode;
@@ -59,34 +54,15 @@
 
 <fieldset disabled={lockKind}>
   <legend>Choose a vendor</legend>
-  <div class="form-field">
-    <label for="provider-vendor">Vendor</label><select
-      id="provider-vendor"
-      value={draft.presetId || draft.options?.vendor_id || ''}
-      onchange={chooseVendor}
-    >
-      <option value="">
-        Custom connection
-      </option>{#each vendors.data ?? [] as vendor (vendor.id)}<option
-          value={vendor.id}
-        >
-          {vendor.name}
-        </option>{/each}
-    </select><small>
-      Each connection can have its own account, endpoint, region, and credential
-      pool.
-    </small>
-  </div>
-  {#if vendors.isError}<Callout tone="danger">
-      Vendor catalog unavailable.
-      {#snippet actions()}<button
-          class="button button-secondary button-sm"
-          type="button"
-          onclick={() => vendors.refetch()}
-        >
-          Retry
-        </button>{/snippet}
-    </Callout>{/if}
+  <SelectField
+    label="Vendor"
+    value={draft.presetId || draft.options?.vendor_id || ''}
+    onchange={chooseVendor}
+    placeholder="Custom connection"
+    options={(vendors.data ?? []).map((vendor) => ({ value: vendor.id, label: vendor.name }))}
+    hint="Each connection can have its own account, endpoint, region, and credential pool."
+  />
+  <QueryError query={vendors} message="Vendor catalog unavailable." />
   <fieldset class="connectors">
     <legend>Connector protocol</legend>
     <div class="connector-grid">
@@ -106,8 +82,8 @@
   </fieldset>
   {#if lockKind}
     <p class="connector-locked">
-      The connector kind is fixed once the provider draft exists. Delete this
-      draft and start again to use a different connector.
+      The connector kind is fixed once the provider draft exists. Delete this draft and start again to use a different
+      connector.
     </p>
   {/if}
 </fieldset>
@@ -115,11 +91,7 @@
 <style>
   fieldset {
     display: grid;
-    min-width: 0;
     gap: 0.75rem;
-    margin: 0;
-    padding: 0;
-    border: 0;
   }
 
   legend {

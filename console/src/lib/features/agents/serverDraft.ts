@@ -1,12 +1,7 @@
 import { validated, type Validation } from '#lib/editing/validation.js';
 import type { components } from '#lib/management/schema.js';
 import type { MCPServer, MCPServerUpdate } from './serverApi';
-import {
-  serverPricingForm,
-  validateServerPricing,
-  type ServerPricingField,
-  type ServerPricingForm
-} from './form';
+import { serverPricingForm, validateServerPricing, type ServerPricingField, type ServerPricingForm } from './form';
 
 type CreateRequest = components['schemas']['CreateMCPServerRequest'];
 
@@ -42,11 +37,7 @@ export type ServerDraft = {
 };
 
 export type ServerField =
-  | Exclude<
-      keyof ServerDraft,
-      'enabled' | 'removeCredential' | 'oauth' | 'delegation' | 'pricing'
-    >
-  | ServerPricingField;
+  Exclude<keyof ServerDraft, 'enabled' | 'removeCredential' | 'oauth' | 'delegation' | 'pricing'> | ServerPricingField;
 
 export const serverFields: Readonly<Record<string, ServerField>> = {
   name: 'name',
@@ -65,10 +56,11 @@ export const serverFields: Readonly<Record<string, ServerField>> = {
   per_key_max_concurrency: 'perKeyMaxConcurrency'
 };
 
-export const clearedSecrets: Pick<
-  ServerDraft,
-  'credential' | 'entraSecret' | 'privateKey'
-> = { credential: '', entraSecret: '', privateKey: '' };
+export const clearedSecrets: Pick<ServerDraft, 'credential' | 'entraSecret' | 'privateKey'> = {
+  credential: '',
+  entraSecret: '',
+  privateKey: ''
+};
 
 export function serverDraft(server: MCPServer | null): ServerDraft {
   const oauth = server?.oauth;
@@ -121,9 +113,7 @@ function optionalUrlError(value: string) {
 function executableErrors({ executable, digest }: ServerDraft) {
   return {
     executable: blankError(executable, 'Enter the approved executable.'),
-    digest: /^[a-f0-9]{64}$/.test(digest)
-      ? undefined
-      : 'Enter 64 lowercase hexadecimal characters.'
+    digest: /^[a-f0-9]{64}$/.test(digest) ? undefined : 'Enter 64 lowercase hexadecimal characters.'
   };
 }
 
@@ -143,21 +133,13 @@ function delegationErrors(draft: ServerDraft) {
   if (!draft.delegation) return {};
   return {
     delegationIssuer: urlError(draft.delegationIssuer),
-    delegationAudience: blankError(
-      draft.delegationAudience,
-      'Enter the audience.'
-    )
+    delegationAudience: blankError(draft.delegationAudience, 'Enter the audience.')
   };
 }
 
 function connectionErrors(draft: ServerDraft, creating: boolean) {
-  if (draft.transport === 'stdio')
-    return creating ? executableErrors(draft) : {};
-  return {
-    endpoint: urlError(draft.endpoint),
-    ...oauthErrors(draft),
-    ...delegationErrors(draft)
-  };
+  if (draft.transport === 'stdio') return creating ? executableErrors(draft) : {};
+  return { endpoint: urlError(draft.endpoint), ...oauthErrors(draft), ...delegationErrors(draft) };
 }
 
 function oauthInput(draft: ServerDraft) {
@@ -179,45 +161,24 @@ function connectionInput(draft: ServerDraft) {
     endpoint: draft.endpoint,
     credential: draft.removeCredential ? null : draft.credential || undefined,
     oauth: draft.oauth ? oauthInput(draft) : null,
-    delegation: draft.delegation
-      ? { issuer: draft.delegationIssuer, audience: draft.delegationAudience }
-      : null,
-    delegation_private_key: draft.delegation
-      ? draft.privateKey || undefined
-      : undefined,
+    delegation: draft.delegation ? { issuer: draft.delegationIssuer, audience: draft.delegationAudience } : null,
+    delegation_private_key: draft.delegation ? draft.privateKey || undefined : undefined,
     entra_client_secret: entra ? draft.entraSecret || undefined : undefined
   };
 }
 
 type ServerRequests = { create: CreateRequest; update: MCPServerUpdate };
 
-export function validateServer(
-  draft: ServerDraft,
-  current: MCPServer | null
-): Validation<ServerRequests, ServerField> {
-  const prices = validateServerPricing(
-    current?.catalog.tools ?? [],
-    draft.pricing
-  );
+export function validateServer(draft: ServerDraft, current: MCPServer | null): Validation<ServerRequests, ServerField> {
+  const prices = validateServerPricing(current?.catalog.tools ?? [], draft.pricing);
   const fieldErrors = {
     name: blankError(draft.name, 'Enter a name.'),
-    project: current
-      ? undefined
-      : blankError(draft.project, 'Choose a project.'),
+    project: current ? undefined : blankError(draft.project, 'Choose a project.'),
     ...connectionErrors(draft, !current)
   };
-  if (!prices.ok)
-    return {
-      ok: false,
-      fieldErrors: { ...fieldErrors, ...prices.fieldErrors }
-    };
+  if (!prices.ok) return { ok: false, fieldErrors: { ...fieldErrors, ...prices.fieldErrors } };
   return validated<ServerRequests, ServerField>(fieldErrors, () => {
-    const update = {
-      ...prices.value,
-      name: draft.name,
-      enabled: draft.enabled,
-      ...connectionInput(draft)
-    };
+    const update = { ...prices.value, name: draft.name, enabled: draft.enabled, ...connectionInput(draft) };
     const { executable, digest } = draft;
     return {
       update,
@@ -225,9 +186,7 @@ export function validateServer(
         ...update,
         project_id: draft.project,
         transport: draft.transport,
-        ...(draft.transport === 'stdio'
-          ? { stdio: { executable, digest } }
-          : {})
+        ...(draft.transport === 'stdio' ? { stdio: { executable, digest } } : {})
       }
     };
   });

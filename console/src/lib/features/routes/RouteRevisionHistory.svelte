@@ -3,6 +3,9 @@
   import { useAction, useMutation } from '#lib/editing/action.svelte.js';
   import { formProblem } from '#lib/editing/validation.js';
   import PageTitle from '#lib/shell/branding/PageTitle.svelte';
+  import Button from '#lib/components/Button.svelte';
+  import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
+  import SelectField from '#lib/components/SelectField.svelte';
   import { confirmAction } from '#lib/components/confirm.js';
   import EmptyState from '#lib/components/EmptyState.svelte';
   import PageHeader from '#lib/components/PageHeader.svelte';
@@ -59,9 +62,7 @@
   async function compareRevisions() {
     restoreMutation.dismiss();
     if (!fromRevision || !toRevision || fromRevision === toRevision) {
-      diffAction.check(
-        formProblem('Choose two different revisions to compare.')
-      );
+      diffAction.check(formProblem('Choose two different revisions to compare.'));
       return;
     }
     await diffAction.run(
@@ -86,21 +87,15 @@
     diffAction.dismiss();
     await restoreMutation.submit(
       { routeId, revisionId: revision.id },
-      (input, requestId) =>
-        restoreRouteRevision(input.routeId, input.revisionId, requestId),
+      (input, requestId) => restoreRouteRevision(input.routeId, input.revisionId, requestId),
       async (restored) => {
-        await queryClient.invalidateQueries(
-          { queryKey: routeKeys.lists },
-          { throwOnError: true }
-        );
+        await queryClient.invalidateQueries({ queryKey: routeKeys.lists }, { throwOnError: true });
         await goto(resolve(`routes/${restored.id}`));
       },
       {
         key: `restore-${revision.id}`,
         failure: (cause, stage) =>
-          stage === 'accept'
-            ? `Draft restored, but refreshing failed. ${message(cause)}`
-            : message(cause)
+          stage === 'accept' ? `Draft restored, but refreshing failed. ${message(cause)}` : message(cause)
       }
     );
   }
@@ -116,55 +111,33 @@
 {#if route.data?.draft_id}
   <Tabs label="Route" tabs={routeTabs(route.data.draft_id, routeId)} />
 {/if}
-{#if errorMessage}<div class="inline-problem" role="alert">
-    {errorMessage}
-  </div>{/if}
-<QueryView
-  query={revisions}
-  loading="Loading revision history…"
-  emptyWhen={!revisions.data?.length}
->
+<FormErrorSummary message={errorMessage} />
+<QueryView query={revisions} loading="Loading revision history…" emptyWhen={!revisions.data?.length}>
   {#snippet empty()}
-    <EmptyState title="No activated revisions">
-      Activate a validated route draft to create revision 1.
-    </EmptyState>
+    <EmptyState title="No activated revisions">Activate a validated route draft to create revision 1.</EmptyState>
   {/snippet}
   <section class="card stack-card" aria-labelledby="compare-heading">
     <h2 id="compare-heading">Compare revisions</h2>
     <div class="compare-fields">
-      <div class="form-field">
-        <label for="compare-from">From</label><select
-          id="compare-from"
-          bind:value={fromRevision}
-        >
-          {#each revisions.data ?? [] as revision (revision.id)}<option
-              value={revision.id}
-            >
-              Revision {revision.revision}
-            </option>{/each}
-        </select>
-      </div>
-      <div class="form-field">
-        <label for="compare-to">To</label><select
-          id="compare-to"
-          bind:value={toRevision}
-        >
-          {#each revisions.data ?? [] as revision (revision.id)}<option
-              value={revision.id}
-            >
-              Revision {revision.revision}
-            </option>{/each}
-        </select>
-      </div>
-      <button
-        class="button button-secondary"
-        type="button"
-        onclick={compareRevisions}
-        disabled={busy === 'diff'}
-        aria-busy={busy === 'diff' || undefined}
-      >
+      <SelectField
+        label="From"
+        bind:value={fromRevision}
+        options={(revisions.data ?? []).map((revision) => ({
+          value: revision.id,
+          label: `Revision ${revision.revision}`
+        }))}
+      />
+      <SelectField
+        label="To"
+        bind:value={toRevision}
+        options={(revisions.data ?? []).map((revision) => ({
+          value: revision.id,
+          label: `Revision ${revision.revision}`
+        }))}
+      />
+      <Button busy={busy === 'diff'} onclick={compareRevisions}>
         {busy === 'diff' ? 'Comparing…' : 'Compare'}
-      </button>
+      </Button>
     </div>
   </section>
   {#if revisionDiff}<RevisionDiff diff={revisionDiff} />{/if}
@@ -173,16 +146,14 @@
       <table class="data-table revision-table">
         <thead>
           <tr>
-            <th>Revision</th><th>Activated</th><th>Fidelity</th><th>
-              Operations
-            </th><th>Deadline / attempts</th><th>Targets</th><th>
+            <th>Revision</th><th>Activated</th><th>Fidelity</th><th> Operations </th><th>Deadline / attempts</th><th>
+              Targets
+            </th><th>
               <span class="sr-only">Actions</span>
             </th>
           </tr>
         </thead><tbody>
-          {#each revisions.data ?? [] as revision (revision.id)}<tr
-              id={`revision-${revision.id}`}
-            >
+          {#each revisions.data ?? [] as revision (revision.id)}<tr id={`revision-${revision.id}`}>
               <td data-label="Revision">
                 <strong>Revision {revision.revision}</strong><br /><code>
                   {revision.id}
@@ -191,11 +162,7 @@
                 </small>
                 <details>
                   <summary>Routing policy</summary>
-                  <pre class="code-block">{JSON.stringify(
-                      revision.routing_policy,
-                      null,
-                      2
-                    )}</pre>
+                  <pre class="code-block">{JSON.stringify(revision.routing_policy, null, 2)}</pre>
                 </details>
               </td><td data-label="Activated">
                 {formatDate(revision.activated_at)}<br /><small>
@@ -207,20 +174,15 @@
                 {revision.operations.map(stateTitle).join(', ')}
               </td><td data-label="Deadline / attempts">
                 {formatInteger(revision.overall_timeout_ms)} ms / {revision.max_attempts}
-              </td><td data-label="Targets">{revision.targets.length}</td><td
-                class="revision-action"
-              >
-                {#if canManage}<button
-                    class="button button-secondary button-sm"
-                    type="button"
+              </td><td data-label="Targets">{revision.targets.length}</td><td class="revision-action">
+                {#if canManage}<Button
+                    small
+                    busy={busy === `restore-${revision.id}`}
                     onclick={() => restore(revision)}
                     disabled={Boolean(busy)}
-                    aria-busy={busy === `restore-${revision.id}` || undefined}
                   >
-                    {busy === `restore-${revision.id}`
-                      ? 'Restoring…'
-                      : 'Restore as draft'}
-                  </button>{/if}
+                    {busy === `restore-${revision.id}` ? 'Restoring…' : 'Restore as draft'}
+                  </Button>{/if}
               </td>
             </tr>{/each}
         </tbody>
@@ -246,12 +208,12 @@
     align-items: end;
     gap: var(--space);
   }
-  .compare-fields .form-field {
+  .compare-fields :global(.form-field) {
     flex: 1 1 12rem;
     max-width: 20rem;
   }
   @media (max-width: 40rem) {
-    .compare-fields .form-field {
+    .compare-fields :global(.form-field) {
       max-width: none;
     }
     .revision-table-shell :global(.table-shell) {
@@ -302,7 +264,7 @@
     .revision-table tbody .revision-action::before {
       display: none;
     }
-    .revision-table tbody .revision-action .button {
+    .revision-table tbody .revision-action :global(.button) {
       width: 100%;
     }
   }

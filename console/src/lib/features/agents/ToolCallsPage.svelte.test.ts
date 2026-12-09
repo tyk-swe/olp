@@ -1,7 +1,7 @@
 import { expect, it, vi } from 'vitest';
-import { json, serve } from '#lib/session/test/transport.js';
+import { json, problem, serve } from '#lib/session/test/transport.js';
 import { eventually } from '#test/eventually.js';
-import { clickButton, mountWithState, setFieldValue } from '#test/mount.js';
+import { clickButton, findControl, mountWithState, setFieldValue } from '#test/mount.js';
 import ExposurePage from './ExposurePage.svelte';
 import ToolCallsPage from './ToolCallsPage.svelte';
 
@@ -24,10 +24,9 @@ it.each([
     return json({ items: [] });
   });
   const { target } = mount();
-  const input = target.querySelector('input');
   const key = crypto.randomUUID();
 
-  setFieldValue(input!, key);
+  setFieldValue(findControl(target, 'API key UUID (optional)'), key);
   clickButton(target, 'Filter');
 
   await eventually(() => expect(requestedKey).toHaveBeenLastCalledWith(key));
@@ -39,22 +38,15 @@ it('populates project filter from project memberships without calling owner-only
     (request) => {
       const path = new URL(request.url).pathname;
       requests(path);
-      if (path === '/api/v1/projects')
-        return json({ title: 'Forbidden', status: 403 }, 403);
+      if (path === '/api/v1/projects') return problem(403, 'Forbidden');
       if (path === '/api/v1/project-memberships')
-        return json({
-          items: [{ id: 'proj-1', name: 'Alpha project', role: 'member' }]
-        });
+        return json({ items: [{ id: 'proj-1', name: 'Alpha project', role: 'member' }] });
       return json({ items: [] });
     },
     ['read']
   );
   const { target } = mountWithState(ToolCallsPage, {}, { attach: true });
 
-  await eventually(() =>
-    expect(target.querySelector('option[value="proj-1"]')?.textContent).toBe(
-      'Alpha project'
-    )
-  );
+  await eventually(() => expect(target.querySelector('option[value="proj-1"]')?.textContent).toBe('Alpha project'));
   expect(requests).not.toHaveBeenCalledWith('/api/v1/projects');
 });

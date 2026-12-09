@@ -1,21 +1,21 @@
 import { projectKeys } from '#lib/domain/projects/projectKeys.js';
-import { assert, expect, it, vi } from 'vitest';
-import { flushSync } from 'svelte';
-import { json, serve } from '#lib/session/test/transport.js';
+import { expect, it, vi } from 'vitest';
+import { json, routes, serve } from '#lib/session/test/transport.js';
 import { eventually } from '#test/eventually.js';
 import {
   clickButton as clickTargetButton,
   findButton as findTargetButton,
-  mountWithState
+  findControl,
+  mountWithState,
+  setFieldValue,
+  submitForm
 } from '#test/mount.js';
 import ProjectLimitTemplatesPanel from './ProjectLimitTemplatesPanel.svelte';
 import ProjectRouteGroupsPanel from './ProjectRouteGroupsPanel.svelte';
 
 const projectId = '00000000-0000-4000-8000-000000000010';
 
-function mountPanel(
-  Panel: typeof ProjectRouteGroupsPanel | typeof ProjectLimitTemplatesPanel
-) {
+function mountPanel(Panel: typeof ProjectRouteGroupsPanel | typeof ProjectLimitTemplatesPanel) {
   return mountWithState(Panel, { projectId }, { attach: true }).target;
 }
 
@@ -40,20 +40,15 @@ it('keeps a conflicting edit until reload and saves with the refreshed etag', as
       )
     )
     .mockReturnValueOnce(json(saved));
-  serve((request) =>
-    request.method === 'PUT'
-      ? write(request)
-      : json(revisions[write.mock.calls.length] ?? final)
+  serve(
+    routes({
+      [`PUT /api/v1/projects/${projectId}/route-groups`]: write,
+      [`GET /api/v1/projects/${projectId}/route-groups`]: () => revisions[write.mock.calls.length] ?? final
+    })
   );
 
   const target = mountPanel(ProjectRouteGroupsPanel);
-  const memberRoutes = () => {
-    const field = [...target.querySelectorAll('label')].find(
-      (label) => label.textContent.trim() === 'Member routes'
-    )?.control;
-    assert.instanceOf(field, HTMLTextAreaElement);
-    return field;
-  };
+  const memberRoutes = () => findControl(target, 'Member routes', HTMLTextAreaElement);
   const findButton = (label: string) => findTargetButton(target, label);
   const clickButton = (label: string) => clickTargetButton(target, label);
   const saveLabel = 'Save route groups';
@@ -64,11 +59,7 @@ it('keeps a conflicting edit until reload and saves with the refreshed etag', as
       expect(alert()).toBeNull();
     });
   const editAndSave = (routes: string) => {
-    const field = memberRoutes();
-    flushSync(() => {
-      field.value = routes;
-      field.dispatchEvent(new Event('input', { bubbles: true }));
-    });
+    setFieldValue(memberRoutes(), routes);
     clickButton(saveLabel);
   };
 
@@ -89,10 +80,7 @@ it('keeps a conflicting edit until reload and saves with the refreshed etag', as
   await waitForSuccessfulSave();
 
   const submitted = await Promise.all(
-    write.mock.calls.map(async ([request]) => [
-      request.headers.get('If-Match'),
-      await request.json()
-    ])
+    write.mock.calls.map(async ([request]) => [request.headers.get('If-Match'), await request.json()])
   );
   expect(submitted).toEqual([
     ['"loaded"', { groups: { chat: ['beta'] } }],
@@ -105,37 +93,30 @@ it('saves edits to the remaining limit template with the loaded etag', async () 
   const saved = vi.fn<(request: Request) => void>();
   const policy = {
     etag: 'loaded',
-    templates: {
-      retired: { requests_per_minute: 5 },
-      standard: { daily_cost_limit: '2.50', cost_basis: 'charge' }
-    }
+    templates: { retired: { requests_per_minute: 5 }, standard: { daily_cost_limit: '2.50', cost_basis: 'charge' } }
   };
-  serve((request) => {
-    if (request.method === 'PUT') saved(request);
-    return json(policy);
-  });
+  serve(
+    routes({
+      [`PUT /api/v1/projects/${projectId}/limit-templates`]: (request) => {
+        saved(request);
+        return policy;
+      },
+      [`GET /api/v1/projects/${projectId}/limit-templates`]: policy
+    })
+  );
   const target = mountPanel(ProjectLimitTemplatesPanel);
-  const remove = await eventually(() => {
-    const found = findTargetButton(target, 'Remove template');
-    expect(found).toBeDefined();
-    return found!;
-  });
-  remove.click();
-  flushSync();
+  await eventually(() => expect(findTargetButton(target, 'Remove template')).toBeDefined());
+  clickTargetButton(target, 'Remove template');
 
   for (const [label, original, edited] of [
     ['Template name', 'standard', ' priority '],
     ['Daily budget (USD)', '2.50', '3.75']
-  ]) {
-    const field = [...target.querySelectorAll('label')].find(
-      (item) => item.textContent.trim() === label
-    )?.control;
-    assert.instanceOf(field, HTMLInputElement);
+  ] as const) {
+    const field = findControl(target, label);
     expect(field.value).toBe(original);
-    field.value = edited;
-    field.dispatchEvent(new Event('input', { bubbles: true }));
+    setFieldValue(field, edited);
   }
-  target.querySelector('form')?.requestSubmit();
+  submitForm(target);
   await eventually(() => expect(saved).toHaveBeenCalledOnce());
   const [request] = saved.mock.calls[0];
   expect(request.headers.get('If-Match')).toBe('"loaded"');
@@ -157,79 +138,58 @@ it('saves edits to the remaining limit template with the loaded etag', async () 
 it('shows why a policy did not load and loads it on retry', async () => {
   const unavailable = 'Route groups are unavailable.';
   let reachable = false;
-  serve(() =>
-    reachable
-      ? json({ groups: { chat: ['alpha'] }, etag: 'loaded' })
-      : json(
-          { title: 'Service Unavailable', status: 503, detail: unavailable },
-          503
-        )
+  serve(
+    routes({
+      [`GET /api/v1/projects/${projectId}/route-groups`]: () =>
+        reachable
+          ? { groups: { chat: ['alpha'] }, etag: 'loaded' }
+          : json({ title: 'Service Unavailable', status: 503, detail: unavailable }, 503)
+    })
   );
   const { target } = mountWithState(
     ProjectRouteGroupsPanel,
     { projectId },
-    {
-      attach: true,
-      configureClient: (client) =>
-        client.setDefaultOptions({ queries: { retry: false } })
-    }
+    { attach: true, configureClient: (client) => client.setDefaultOptions({ queries: { retry: false } }) }
   );
 
-  await eventually(() =>
-    expect(target.querySelector('[role="alert"]')?.textContent).toContain(
-      unavailable
-    )
-  );
+  await eventually(() => expect(target.querySelector('[role="alert"]')?.textContent).toContain(unavailable));
   expect(target.querySelector('form')).toBeNull();
 
   reachable = true;
   clickTargetButton(target, 'Retry route groups');
-  await eventually(() =>
-    expect(target.querySelector('textarea')?.value).toBe('alpha')
-  );
+  await eventually(() => expect(target.querySelector('textarea')?.value).toBe('alpha'));
   expect(target.querySelector('[role="alert"]')).toBeNull();
 });
 
 it('preserves the unsaved edit after a policy reload fails', async () => {
   let online = true;
   const unavailable = 'Route groups are unavailable.';
-  serve(() =>
-    online
-      ? json({ groups: { chat: ['alpha'] }, etag: 'loaded' })
-      : json(
-          { title: 'Service Unavailable', status: 503, detail: unavailable },
-          503
-        )
+  serve(
+    routes({
+      [`GET /api/v1/projects/${projectId}/route-groups`]: () =>
+        online
+          ? { groups: { chat: ['alpha'] }, etag: 'loaded' }
+          : json({ title: 'Service Unavailable', status: 503, detail: unavailable }, 503)
+    })
   );
   const { target, client } = mountWithState(
     ProjectRouteGroupsPanel,
     { projectId },
-    {
-      attach: true,
-      configureClient: (client) =>
-        client.setDefaultOptions({ queries: { retry: false } })
-    }
+    { attach: true, configureClient: (client) => client.setDefaultOptions({ queries: { retry: false } }) }
   );
-  const field = () => target.querySelector('textarea');
+  const field = () => findControl(target, 'Member routes', HTMLTextAreaElement);
   const alert = () => target.querySelector('[role="alert"]');
-  await eventually(() => expect(field()?.value).toBe('alpha'));
-  const original = field();
-  assert.instanceOf(original, HTMLTextAreaElement);
-  flushSync(() => {
-    original.value = 'beta';
-    original.dispatchEvent(new Event('input', { bubbles: true }));
-  });
-  expect(field()?.value).toBe('beta');
+  await eventually(() => expect(field().value).toBe('alpha'));
+  setFieldValue(field(), 'beta');
+  expect(field().value).toBe('beta');
 
   online = false;
   clickTargetButton(target, 'Reload saved policy');
   await eventually(() => expect(alert()?.textContent).toContain(unavailable));
-  expect(field()?.value).toBe('beta');
+  expect(field().value).toBe('beta');
 
   online = true;
-  await client.invalidateQueries({
-    queryKey: projectKeys.routeGroups(projectId)
-  });
+  await client.invalidateQueries({ queryKey: projectKeys.routeGroups(projectId) });
   await eventually(() => expect(alert()).toBeNull());
-  expect(field()?.value).toBe('beta');
+  expect(field().value).toBe('beta');
 });

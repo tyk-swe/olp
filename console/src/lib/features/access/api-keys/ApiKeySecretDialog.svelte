@@ -1,11 +1,9 @@
 <script lang="ts">
+  import Button from '#lib/components/Button.svelte';
   import { formatDate } from '#lib/format.js';
   import { routeQueries } from '#lib/domain/routes/queries.js';
   import { projectQueries } from '#lib/domain/projects/queries.js';
-  import {
-    selectConnectionExample,
-    type ConnectionPolicy
-  } from './connectionExample';
+  import { selectConnectionExample, type ConnectionPolicy } from './connectionExample';
 
   import { onMount } from 'svelte';
   import { createQuery } from '@tanstack/svelte-query';
@@ -16,24 +14,14 @@
   import CopyButton from '#lib/components/CopyButton.svelte';
   import SecretDialog from '#lib/components/SecretDialog.svelte';
   import SegmentedRadioGroup from '#lib/components/SegmentedRadioGroup.svelte';
-  import {
-    sdkLabel,
-    sdkSnippet,
-    testSdkRequest,
-    type ApiKeySdk
-  } from '#lib/features/access/api-keys/sdkExamples.js';
+  import { sdkLabel, sdkSnippet, testSdkRequest, type ApiKeySdk } from '#lib/features/access/api-keys/sdkExamples.js';
 
   let {
     secret,
     context,
     policy,
     onClose
-  }: {
-    secret: ApiKeySecret;
-    context: 'created' | 'rotated';
-    policy: ConnectionPolicy;
-    onClose: () => void;
-  } = $props();
+  }: { secret: ApiKeySecret; context: 'created' | 'rotated'; policy: ConnectionPolicy; onClose: () => void } = $props();
 
   const SDK_TABS: Record<ApiKeySdk, string> = {
     openai: 'OpenAI Python',
@@ -47,61 +35,26 @@
   // Each connection test claims a run number; switching SDK or starting a new
   // test makes an in-flight result stale so it cannot overwrite the new tab.
   let testRun = 0;
-  const canTest = $derived(
-    !policy.paused_at && policy.scopes?.includes('inference') === true
-  );
-  const routes = createQuery(() => ({
-    ...routeQueries.all(),
-    enabled: canTest
-  }));
-  const groupLookup = $derived(
-    !!policy.project_id && !!policy.allowed_route_groups?.length
-  );
+  const canTest = $derived(!policy.paused_at && policy.scopes?.includes('inference') === true);
+  const routes = createQuery(() => ({ ...routeQueries.all(), enabled: canTest }));
+  const groupLookup = $derived(!!policy.project_id && !!policy.allowed_route_groups?.length);
   const groups = createQuery(() => ({
     ...projectQueries.routeGroups(policy.project_id ?? ''),
     enabled: canTest && groupLookup
   }));
-  const catalog = createQuery(() => ({
-    ...routeQueries.catalog(),
-    enabled: canTest
-  }));
+  const catalog = createQuery(() => ({ ...routeQueries.catalog(), enabled: canTest }));
   const example = $derived(
-    canTest
-      ? selectConnectionExample(
-          policy,
-          routes.data ?? [],
-          groups.data?.groups,
-          catalog.data
-        )
-      : undefined
+    canTest ? selectConnectionExample(policy, routes.data ?? [], groups.data?.groups, catalog.data) : undefined
   );
   const loadingExample = $derived(
-    canTest &&
-      (routes.isPending ||
-        (groupLookup && groups.isPending) ||
-        catalog.isPending)
+    canTest && (routes.isPending || (groupLookup && groups.isPending) || catalog.isPending)
   );
-  const sdk = $derived(
-    example?.sdks.find(({ sdk }) => sdk === chosenSdk) ?? example?.sdks[0]
-  );
-  const sdkItems = $derived(
-    (example?.sdks ?? []).map(({ sdk }) => ({
-      value: sdk,
-      label: SDK_TABS[sdk]
-    }))
-  );
-  const snippet = $derived(
-    example && sdk
-      ? sdkSnippet(sdk, secret.secret, endpoint, example.route)
-      : ''
-  );
-  const currentExample = $derived(
-    example && sdk ? `${example.route}:${sdk.sdk}:${sdk.method}` : ''
-  );
+  const sdk = $derived(example?.sdks.find(({ sdk }) => sdk === chosenSdk) ?? example?.sdks[0]);
+  const sdkItems = $derived((example?.sdks ?? []).map(({ sdk }) => ({ value: sdk, label: SDK_TABS[sdk] })));
+  const snippet = $derived(example && sdk ? sdkSnippet(sdk, secret.secret, endpoint, example.route) : '');
+  const currentExample = $derived(example && sdk ? `${example.route}:${sdk.sdk}:${sdk.method}` : '');
   let testedExample = $state('');
-  const testingCurrent = $derived(
-    testedExample === currentExample && testState === 'running'
-  );
+  const testingCurrent = $derived(testedExample === currentExample && testState === 'running');
 
   onMount(() => {
     endpoint = window.location.origin;
@@ -124,9 +77,7 @@
     testedExample = currentExample;
     testState = 'running';
     testMessage = '';
-    const result = await readResult(() =>
-      testSdkRequest(tested, secret.secret, route)
-    );
+    const result = await readResult(() => testSdkRequest(tested, secret.secret, route));
     if (run !== testRun) return;
     if (result.ok) {
       testState = 'passed';
@@ -152,12 +103,8 @@
         <code class="code-block">{secret.secret}</code>
         <CopyButton value={secret.secret} label="Copy key" autofocus />
       </div>
-      {#if 'overlap_expires_at' in secret && secret.overlap_expires_at}<p
-          class="section-help"
-        >
-          The previous secret remains valid until {formatDate(
-            secret.overlap_expires_at
-          )}.
+      {#if 'overlap_expires_at' in secret && secret.overlap_expires_at}<p class="section-help">
+          The previous secret remains valid until {formatDate(secret.overlap_expires_at)}.
         </p>{/if}
       {#if example && sdk}
         <div class="snippet-heading">
@@ -174,10 +121,7 @@
           />
         {/if}
         <!-- svelte-ignore a11y_no_noninteractive_tabindex (Keyboard focus enables scrolling the complete snippet.) -->
-        <pre
-          class="code-block"
-          tabindex="0"
-          aria-label="{SDK_TABS[sdk.sdk]} example"><code>{snippet}</code></pre>
+        <pre class="code-block" tabindex="0" aria-label="{SDK_TABS[sdk.sdk]} example"><code>{snippet}</code></pre>
         {#if testMessage && testedExample === currentExample}
           <Callout tone={testState === 'failed' ? 'danger' : 'success'}>
             {testMessage}
@@ -186,37 +130,20 @@
       {:else if policy.paused_at}
         <p class="muted">Resume this key before sending gateway requests.</p>
       {:else if !policy.scopes?.includes('inference')}
-        <p class="muted">
-          This key needs the inference scope to run a connection test.
-        </p>
+        <p class="muted">This key needs the inference scope to run a connection test.</p>
       {:else if loadingExample}
         <p class="muted" role="status">Finding an SDK example…</p>
       {:else}
-        <p class="muted">
-          No compatible route is available for a connection test with this key.
-        </p>
+        <p class="muted">No compatible route is available for a connection test with this key.</p>
       {/if}
       <div class="form-actions">
         {#if example && sdk}
-          <CopyButton
-            value={snippet}
-            label="Copy snippet"
-            copiedLabel="Snippet copied"
-            class="button button-quiet"
-          />
-          <button
-            class="button button-secondary"
-            type="button"
-            onclick={testGeneratedKey}
-            disabled={testingCurrent}
-            aria-busy={testingCurrent}
-          >
+          <CopyButton value={snippet} label="Copy snippet" copiedLabel="Snippet copied" class="button button-quiet" />
+          <Button busy={testingCurrent} onclick={testGeneratedKey}>
             {testingCurrent ? 'Testing…' : 'Run connection test'}
-          </button>
+          </Button>
         {/if}
-        <button class="button button-primary" type="button" onclick={close}>
-          I have saved the key
-        </button>
+        <Button variant="primary" onclick={close}>I have saved the key</Button>
       </div>
     </div>
   {/snippet}

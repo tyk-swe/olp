@@ -6,27 +6,15 @@ export type ConcurrentEditState = Readonly<{
   reloadPending: boolean;
 }>;
 
-export type ReconcileResult = Readonly<{
-  state: ConcurrentEditState;
-  hydrate: boolean;
-}>;
+export type ReconcileResult = Readonly<{ state: ConcurrentEditState; hydrate: boolean }>;
 
 export type ConflictNoticeKind = 'conflict' | 'newer' | null;
 
 export function initialConcurrentEdit(): ConcurrentEditState {
-  return {
-    snapshotEtag: null,
-    remoteEtag: null,
-    dirty: false,
-    conflict: false,
-    reloadPending: false
-  };
+  return { snapshotEtag: null, remoteEtag: null, dirty: false, conflict: false, reloadPending: false };
 }
 
-export function reconcile(
-  state: ConcurrentEditState,
-  incomingEtag: string
-): ReconcileResult {
+export function reconcile(state: ConcurrentEditState, incomingEtag: string): ReconcileResult {
   if (state.remoteEtag === incomingEtag && !state.reloadPending) {
     return { state, hydrate: false };
   }
@@ -42,14 +30,7 @@ export function reconcile(
       hydrate: true
     };
   }
-  return {
-    state: {
-      ...state,
-      remoteEtag: incomingEtag,
-      reloadPending: false
-    },
-    hydrate: false
-  };
+  return { state: { ...state, remoteEtag: incomingEtag, reloadPending: false }, hydrate: false };
 }
 
 export function markDirty(state: ConcurrentEditState): ConcurrentEditState {
@@ -57,13 +38,7 @@ export function markDirty(state: ConcurrentEditState): ConcurrentEditState {
 }
 
 export function markSaved(etag: string, dirty: boolean): ConcurrentEditState {
-  return {
-    snapshotEtag: etag,
-    remoteEtag: etag,
-    dirty,
-    conflict: false,
-    reloadPending: false
-  };
+  return { snapshotEtag: etag, remoteEtag: etag, dirty, conflict: false, reloadPending: false };
 }
 
 export function markConflict(state: ConcurrentEditState): ConcurrentEditState {
@@ -74,29 +49,14 @@ export function beginReload(state: ConcurrentEditState): ConcurrentEditState {
   return state.reloadPending ? state : { ...state, reloadPending: true };
 }
 
-export function acceptRemote(
-  state: ConcurrentEditState,
-  etag: string
-): ConcurrentEditState {
+export function acceptRemote(state: ConcurrentEditState, etag: string): ConcurrentEditState {
   if (state.conflict || state.remoteEtag !== state.snapshotEtag) {
-    return {
-      ...state,
-      remoteEtag: etag,
-      reloadPending: false
-    };
+    return { ...state, remoteEtag: etag, reloadPending: false };
   }
-  return {
-    ...state,
-    snapshotEtag: etag,
-    remoteEtag: etag,
-    conflict: false,
-    reloadPending: false
-  };
+  return { ...state, snapshotEtag: etag, remoteEtag: etag, conflict: false, reloadPending: false };
 }
 
 export function conflictNotice(state: ConcurrentEditState): ConflictNoticeKind {
   if (state.conflict) return 'conflict';
-  return state.dirty && state.remoteEtag !== state.snapshotEtag
-    ? 'newer'
-    : null;
+  return state.dirty && state.remoteEtag !== state.snapshotEtag ? 'newer' : null;
 }

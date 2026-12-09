@@ -1,5 +1,9 @@
 <script lang="ts">
   import Callout from '#lib/components/Callout.svelte';
+  import CheckField from '#lib/components/CheckField.svelte';
+  import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
+  import InputField from '#lib/components/InputField.svelte';
+  import TextareaField from '#lib/components/TextareaField.svelte';
   import type { RouteDraftEditorState } from './routeDraftEditor.svelte';
   import {
     emptyPassthrough,
@@ -39,98 +43,65 @@
 
 <section class="card stack-card" aria-labelledby="route-passthrough-heading">
   <h2 id="route-passthrough-heading">Governed pass-through</h2>
-  <label class="check-field">
-    <input
-      type="checkbox"
-      checked={config !== null}
-      disabled={!editor.canManage || Boolean(editor.busy)}
-      onchange={(event) => toggle(event.currentTarget.checked)}
-    />
-    Serve unmodeled provider endpoints through this route
-  </label>
+  <CheckField
+    label="Serve unmodeled provider endpoints through this route"
+    checked={config !== null}
+    disabled={!editor.canManage || Boolean(editor.busy)}
+    onchange={(event) => toggle(event.currentTarget.checked)}
+  />
   {#if config}
     <Callout tone="warning" title="Uncertified">
-      This route advertises uncertified, binds exactly one connection, and
-      cannot use fallback, mirroring, translation, response caching or
-      guardrails.
+      This route advertises uncertified, binds exactly one connection, and cannot use fallback, mirroring, translation,
+      response caching or guardrails.
     </Callout>
-    <div class="form-field">
-      <label for="passthrough-dialect">Native dialect segment</label>
-      <input
-        id="passthrough-dialect"
-        value={config.dialect}
-        disabled={!editor.canManage}
-        oninput={(event) => patch({ dialect: event.currentTarget.value })}
-      />
-      <small>
-        Callers use /native/&#123;dialect&#125;/routes/&#123;route&#125;/… and
-        keys must name this route.
-      </small>
-    </div>
+    <InputField
+      label="Native dialect segment"
+      hint={'Callers use /native/{dialect}/routes/{route}/… and keys must name this route.'}
+      value={config.dialect}
+      disabled={!editor.canManage}
+      oninput={(event) => patch({ dialect: event.currentTarget.value })}
+    />
     <fieldset class="methods">
       <legend>Methods</legend>
       {#each PASSTHROUGH_METHODS as method (method)}
-        <label class="check-field">
-          <input
-            type="checkbox"
-            checked={config.methods.includes(method)}
-            disabled={!editor.canManage}
-            onchange={(event) =>
-              toggleMethod(method, event.currentTarget.checked)}
-          />
-          {method}
-        </label>
+        <CheckField
+          label={method}
+          checked={config.methods.includes(method)}
+          disabled={!editor.canManage}
+          onchange={(event) => toggleMethod(method, event.currentTarget.checked)}
+        />
       {/each}
     </fieldset>
-    <div class="form-field">
-      <label for="passthrough-paths">Path patterns, one per line</label>
-      <textarea
-        id="passthrough-paths"
-        rows="4"
-        value={config.paths.join('\n')}
-        disabled={!editor.canManage}
-        onchange={(event) =>
-          patch({ paths: parsePassthroughLines(event.currentTarget.value) })}
-      ></textarea>
-      <small>Anchored segment patterns. * matches one nonempty segment.</small>
-    </div>
-    <div class="form-field">
-      <label for="passthrough-query">Allowed query names, one per line</label>
-      <textarea
-        id="passthrough-query"
-        rows="3"
-        value={(config.query ?? []).join('\n')}
-        disabled={!editor.canManage}
-        onchange={(event) =>
-          patch({ query: parsePassthroughLines(event.currentTarget.value) })}
-      ></textarea>
-    </div>
-    <div class="form-field">
-      <label for="passthrough-headers">Forwarded headers, one per line</label>
-      <textarea
-        id="passthrough-headers"
-        rows="3"
-        value={(config.headers ?? []).join('\n')}
-        disabled={!editor.canManage}
-        onchange={(event) =>
-          patch({ headers: parsePassthroughLines(event.currentTarget.value) })}
-      ></textarea>
-      <small>
-        Hop-by-hop and caller credential headers are always stripped. Only the
-        bound credential is injected.
-      </small>
-    </div>
-    <label class="check-field">
-      <input
-        type="checkbox"
-        checked={config.acknowledge_opaque_unmetered}
-        disabled={!editor.canManage}
-        onchange={(event) =>
-          patch({ acknowledge_opaque_unmetered: event.currentTarget.checked })}
-      />
-      I acknowledge this endpoint may create opaque provider state and unmetered work
-    </label>
-    {#if problem}<p class="inline-problem" role="alert">{problem}</p>{/if}
+    <TextareaField
+      label="Path patterns, one per line"
+      hint="Anchored segment patterns. * matches one nonempty segment."
+      rows={4}
+      value={config.paths.join('\n')}
+      disabled={!editor.canManage}
+      onchange={(event) => patch({ paths: parsePassthroughLines(event.currentTarget.value) })}
+    />
+    <TextareaField
+      label="Allowed query names, one per line"
+      rows={3}
+      value={(config.query ?? []).join('\n')}
+      disabled={!editor.canManage}
+      onchange={(event) => patch({ query: parsePassthroughLines(event.currentTarget.value) })}
+    />
+    <TextareaField
+      label="Forwarded headers, one per line"
+      hint="Hop-by-hop and caller credential headers are always stripped. Only the bound credential is injected."
+      rows={3}
+      value={(config.headers ?? []).join('\n')}
+      disabled={!editor.canManage}
+      onchange={(event) => patch({ headers: parsePassthroughLines(event.currentTarget.value) })}
+    />
+    <CheckField
+      label="I acknowledge this endpoint may create opaque provider state and unmetered work"
+      checked={config.acknowledge_opaque_unmetered}
+      disabled={!editor.canManage}
+      onchange={(event) => patch({ acknowledge_opaque_unmetered: event.currentTarget.checked })}
+    />
+    <FormErrorSummary message={problem ?? undefined} />
   {/if}
 </section>
 
@@ -139,8 +110,6 @@
     display: flex;
     flex-wrap: wrap;
     gap: 0.5rem 1.25rem;
-    margin: 0;
-    padding: 0;
   }
   legend {
     margin-bottom: 0.375rem;

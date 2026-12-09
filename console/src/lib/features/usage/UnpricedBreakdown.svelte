@@ -19,17 +19,10 @@
   }));
   const providers = createQuery(() => ({
     ...providerQueries.all(),
-    enabled:
-      Boolean(report.data?.items.length) &&
-      access.allows('GET /api/v1/providers')
+    enabled: Boolean(report.data?.items.length) && access.allows('GET /api/v1/providers')
   }));
-  const providerNames = $derived(
-    Object.fromEntries((providers.data ?? []).map(({ id, name }) => [id, name]))
-  );
-  const causes: Record<
-    components['schemas']['UnpricedBreakdownItem']['cause'],
-    string
-  > = {
+  const providerNames = $derived(Object.fromEntries((providers.data ?? []).map(({ id, name }) => [id, name])));
+  const causes: Record<components['schemas']['UnpricedBreakdownItem']['cause'], string> = {
     no_applicable_price: 'No applicable price',
     missing_price_component: 'Missing price component',
     incomplete_usage: 'Incomplete upstream usage'
@@ -38,24 +31,12 @@
 
 <section class="section" aria-labelledby="unpriced-breakdown-title">
   <h2 id="unpriced-breakdown-title">Unpriced attempts</h2>
-  <p class="section-help">
-    Top groups by affected attempt count. Retained totals cover whole hours
-    only.
-  </p>
-  <QueryView
-    query={report}
-    loading="Loading unpriced attempts…"
-    emptyWhen={!report.data?.items.length}
-    compact
-  >
+  <p class="section-help">Top groups by affected attempt count. Retained totals cover whole hours only.</p>
+  <QueryView query={report} loading="Loading unpriced attempts…" emptyWhen={!report.data?.items.length} compact>
     {#snippet empty()}
-      <EmptyState title="No unpriced attempts">
-        No unpriced attempts in this time range.
-      </EmptyState>
+      <EmptyState title="No unpriced attempts">No unpriced attempts in this time range.</EmptyState>
     {/snippet}
-    <ScrollTable
-      label="Unpriced attempts by provider, model, operation and cause"
-    >
+    <ScrollTable label="Unpriced attempts by provider, model, operation and cause">
       <table class="data-table">
         <thead>
           <tr>
@@ -77,16 +58,9 @@
               <td class="num">{formatInteger(row.attempt_count)}</td>
               <td>
                 {#if row.sample_request_id && access.allows('GET /api/v1/requests/{request_id}')}
-                  <a
-                    class="table-link"
-                    href={resolve(`requests/${row.sample_request_id}`)}
-                  >
-                    View request
-                  </a>
+                  <a class="table-link" href={resolve(`requests/${row.sample_request_id}`)}> View request </a>
                 {:else if (row.cause === 'no_applicable_price' || row.cause === 'missing_price_component') && access.globalScope && access.allows('GET /api/v1/pricing/revisions')}
-                  <a class="table-link" href={resolve('pricing/revisions')}>
-                    View pricing
-                  </a>
+                  <a class="table-link" href={resolve('pricing/revisions')}> View pricing </a>
                 {:else}
                   Unavailable
                 {/if}

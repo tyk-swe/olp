@@ -9,10 +9,7 @@ export type ChartBounds = {
   readonly bottom: number;
 };
 
-export type ChartCoordinate = {
-  readonly x: number;
-  readonly y: number;
-};
+export type ChartCoordinate = { readonly x: number; readonly y: number };
 
 export type ChartGeometry = {
   readonly coordinates: readonly ChartCoordinate[];
@@ -21,10 +18,7 @@ export type ChartGeometry = {
   readonly ticks: readonly { readonly y: number; readonly value: number }[];
 };
 
-export function buildUsageChart(
-  points: readonly UsagePoint[],
-  bounds: ChartBounds
-): ChartGeometry {
+export function buildUsageChart(points: readonly UsagePoint[], bounds: ChartBounds): ChartGeometry {
   const width = bounds.width - bounds.left - bounds.right;
   const height = bounds.height - bounds.top - bounds.bottom;
   const maximum = Math.max(1, ...points.map((point) => point.request_count));
@@ -32,16 +26,9 @@ export function buildUsageChart(
   const ceiling = step * 4;
   const times = points.map((point) => Date.parse(point.bucket));
   const first = times[0];
-  const span = times.every(Number.isFinite)
-    ? (times.at(-1) ?? first) - first
-    : Number.NaN;
+  const span = times.every(Number.isFinite) ? (times.at(-1) ?? first) - first : Number.NaN;
   const coordinates = points.map((point, index) => ({
-    x:
-      bounds.left +
-      width *
-        (span > 0
-          ? (times[index] - first) / span
-          : index / Math.max(1, points.length - 1)),
+    x: bounds.left + width * (span > 0 ? (times[index] - first) / span : index / Math.max(1, points.length - 1)),
     y: bounds.top + height - (point.request_count * height) / ceiling
   }));
   const polyline = coordinates.map(({ x, y }) => `${x},${y}`).join(' ');
@@ -62,10 +49,7 @@ export function buildUsageChart(
   };
 }
 
-export function nearestCoordinateIndex(
-  coordinates: readonly ChartCoordinate[],
-  targetX: number
-): number {
+export function nearestCoordinateIndex(coordinates: readonly ChartCoordinate[], targetX: number): number {
   let best = 0;
   let bestDistance = Math.abs(coordinates[0].x - targetX);
   for (let index = 1; index < coordinates.length; index += 1) {
@@ -84,16 +68,8 @@ export function stepBucketIndex(
   key: string
 ): { handled: boolean; next: number | null } {
   if (!total) return { handled: false, next: current };
-  if (key === 'ArrowRight')
-    return {
-      handled: true,
-      next: current === null ? 0 : Math.min(total - 1, current + 1)
-    };
-  if (key === 'ArrowLeft')
-    return {
-      handled: true,
-      next: current === null ? total - 1 : Math.max(0, current - 1)
-    };
+  if (key === 'ArrowRight') return { handled: true, next: current === null ? 0 : Math.min(total - 1, current + 1) };
+  if (key === 'ArrowLeft') return { handled: true, next: current === null ? total - 1 : Math.max(0, current - 1) };
   if (key === 'Home') return { handled: true, next: 0 };
   if (key === 'End') return { handled: true, next: total - 1 };
   if (key === 'Escape') return { handled: true, next: null };

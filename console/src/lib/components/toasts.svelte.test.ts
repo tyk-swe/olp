@@ -59,9 +59,7 @@ it('dismisses a toast when its close button is clicked', () => {
   flushSync();
   expect(toasts.items).toHaveLength(1);
 
-  target
-    .querySelector<HTMLButtonElement>('button[aria-label="Dismiss"]')
-    ?.click();
+  target.querySelector<HTMLButtonElement>('button[aria-label="Dismiss"]')?.click();
   flushSync();
   expect(toasts.items).toHaveLength(0);
 });

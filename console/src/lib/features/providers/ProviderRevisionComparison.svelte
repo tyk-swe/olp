@@ -1,7 +1,6 @@
 <script lang="ts">
   import type { ProviderRevisionDiff } from '#lib/features/providers/revisions.js';
-  let { revisionDiff }: { revisionDiff: ProviderRevisionDiff | null } =
-    $props();
+  let { revisionDiff }: { revisionDiff: ProviderRevisionDiff | null } = $props();
 
   const flags = $derived(
     revisionDiff
@@ -12,17 +11,13 @@
           revisionDiff.cloud_context_changed && 'Cloud context changed',
           revisionDiff.deployment_changed && 'Deployment changed',
           revisionDiff.api_version_changed && 'API version changed',
-          revisionDiff.credential_changed &&
-            'Credential version changed (secret remains redacted)',
+          revisionDiff.credential_changed && 'Credential version changed (secret remains redacted)',
           revisionDiff.profile_changed && 'Provider profile changed',
           revisionDiff.plugin_changed && 'Plugin digest changed',
           revisionDiff.plugin_options_changed && 'Plugin options changed',
-          revisionDiff.serving_binding_changed &&
-            'Model serving identity or binding changed',
-          revisionDiff.semantic_configuration_changed &&
-            'Semantic headers, query settings, or defaults changed',
-          revisionDiff.network_configuration_changed &&
-            'Network transport configuration changed'
+          revisionDiff.serving_binding_changed && 'Model serving identity or binding changed',
+          revisionDiff.semantic_configuration_changed && 'Semantic headers, query settings, or defaults changed',
+          revisionDiff.network_configuration_changed && 'Network transport configuration changed'
         ].filter((flag) => typeof flag === 'string')
       : []
   );
@@ -32,14 +27,8 @@
           { title: 'Models added', values: revisionDiff.models_added },
           { title: 'Models changed', values: revisionDiff.models_changed },
           { title: 'Models removed', values: revisionDiff.models_removed },
-          {
-            title: 'Capabilities added',
-            values: revisionDiff.capabilities_added
-          },
-          {
-            title: 'Capabilities removed',
-            values: revisionDiff.capabilities_removed
-          }
+          { title: 'Capabilities added', values: revisionDiff.capabilities_added },
+          { title: 'Capabilities removed', values: revisionDiff.capabilities_removed }
         ].filter((group) => group.values.length)
       : []
   );
@@ -66,9 +55,7 @@
             </ul>
           </div>{/each}
       </div>{/if}
-    {#if !flags.length && !groups.length}<p class="muted">
-        These revisions match.
-      </p>{/if}
+    {#if !flags.length && !groups.length}<p class="muted">These revisions match.</p>{/if}
   </div>{/if}
 
 <style>

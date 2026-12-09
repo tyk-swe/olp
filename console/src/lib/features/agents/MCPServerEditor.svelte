@@ -4,26 +4,17 @@
   import { useQueryClient } from '@tanstack/svelte-query';
   import { useMutation } from '#lib/editing/action.svelte.js';
   import { focusFormError } from '#lib/editing/focusError.js';
-  import {
-    guardUnsavedChanges,
-    hasChanges
-  } from '#lib/editing/unsavedChanges.js';
+  import { guardUnsavedChanges, hasChanges } from '#lib/editing/unsavedChanges.js';
   import ConflictNotice from '#lib/components/ConflictNotice.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
+  import CheckField from '#lib/components/CheckField.svelte';
+  import FormActions from '#lib/components/FormActions.svelte';
   import InputField from '#lib/components/InputField.svelte';
-  import { usePrincipalLifetime } from '#lib/editing/mutationIntent.svelte.js';
   import { createServer, saveServer, type MCPServer } from './serverApi';
   import { agentKeys } from './agentKeys';
   import MCPServerAuthorizationFields from './MCPServerAuthorizationFields.svelte';
   import MCPServerPricingFields from './MCPServerPricingFields.svelte';
-  import {
-    clearedSecrets,
-    serverDraft,
-    serverFields,
-    transportLabels,
-    validateServer,
-    type ServerField
-  } from './serverDraft';
+  import { serverDraft, serverFields, transportLabels, validateServer, type ServerField } from './serverDraft';
   let {
     current,
     projects,
@@ -39,12 +30,7 @@
   let baseline = $state.raw(initial);
   let draft = $state(serverDraft(initial));
   const client = useQueryClient();
-  const action = useMutation<ServerField>(() =>
-    client.invalidateQueries({ queryKey: agentKeys.servers() })
-  );
-  usePrincipalLifetime(() => {
-    draft = { ...draft, ...clearedSecrets };
-  });
+  const action = useMutation<ServerField>(() => client.invalidateQueries({ queryKey: agentKeys.servers() }));
   async function save(event: SubmitEvent & { currentTarget: HTMLFormElement }) {
     event.preventDefault();
     const form = event.currentTarget;
@@ -53,9 +39,7 @@
     const accepted = await action.submit(
       { current: baseline, ...checked.value },
       (input, requestId) =>
-        input.current
-          ? saveServer(input.current, input.update, requestId)
-          : createServer(input.create, requestId),
+        input.current ? saveServer(input.current, input.update, requestId) : createServer(input.create, requestId),
       async (server) => {
         baseline = server;
         draft = serverDraft(server);
@@ -72,36 +56,23 @@
 </script>
 
 <form class="form-card" novalidate onsubmit={save}>
-  <InputField
-    label="Name"
-    error={action.fieldErrors.name}
-    required
-    maxlength={100}
-    bind:value={draft.name}
-  />
+  <InputField label="Name" error={action.fieldErrors.name} required maxlength={100} bind:value={draft.name} />
   <SelectField
     label="Project"
     error={action.fieldErrors.project}
     required
     disabled={Boolean(current)}
+    placeholder="Choose project"
+    options={projects.map((item) => ({ value: item.id, label: item.name }))}
     bind:value={draft.project}
-  >
-    <option value="">
-      Choose project
-    </option>{#each projects as item (item.id)}<option value={item.id}>
-        {item.name}
-      </option>{/each}
-  </SelectField>
+  />
   <SelectField
     label="Transport"
     error={action.fieldErrors.transport}
     disabled={Boolean(current)}
+    options={transportLabels}
     bind:value={draft.transport}
-  >
-    {#each Object.entries(transportLabels) as [value, label] (value)}
-      <option {value}>{label}</option>
-    {/each}
-  </SelectField>
+  />
   {#if draft.transport === 'stdio'}
     <InputField
       label="Approved executable"
@@ -118,17 +89,9 @@
       bind:value={draft.digest}
     />
   {:else}
-    <InputField
-      label="Endpoint"
-      error={action.fieldErrors.endpoint}
-      type="url"
-      required
-      bind:value={draft.endpoint}
-    />
+    <InputField label="Endpoint" error={action.fieldErrors.endpoint} type="url" required bind:value={draft.endpoint} />
   {/if}
-  <label class="check-field">
-    <input type="checkbox" bind:checked={draft.enabled} />Enabled
-  </label>
+  <CheckField label="Enabled" bind:checked={draft.enabled} />
   {#if draft.transport !== 'stdio'}
     <InputField
       label="Bearer credential"
@@ -138,13 +101,11 @@
       bind:value={draft.credential}
       disabled={draft.removeCredential}
     />
-    {#if baseline?.has_credential}<label class="check-field">
-        <input type="checkbox" bind:checked={draft.removeCredential} />Remove
-        stored bearer credential
-      </label>{/if}
-    <p class="inline-status">
-      Leave secret fields blank to retain existing values
-    </p>
+    {#if baseline?.has_credential}<CheckField
+        label="Remove stored bearer credential"
+        bind:checked={draft.removeCredential}
+      />{/if}
+    <p class="inline-status">Leave secret fields blank to retain existing values</p>
   {/if}
   <MCPServerPricingFields
     bind:pricing={draft.pricing}
@@ -158,13 +119,5 @@
     <ConflictNotice notice="newer" onReload={reload} disabled={action.busy} />
   {/if}
   <FormErrorSummary message={action.error} />
-  <div class="form-actions is-sticky">
-    <button
-      class="button button-primary"
-      disabled={action.busy}
-      aria-busy={action.busy}
-    >
-      Save and certify
-    </button>
-  </div>
+  <FormActions sticky submit="Save and certify" busy={action.busy} />
 </form>

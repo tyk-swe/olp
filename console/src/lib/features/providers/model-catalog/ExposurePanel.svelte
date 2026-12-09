@@ -1,4 +1,8 @@
 <script lang="ts">
+  import Button from '#lib/components/Button.svelte';
+  import CheckField from '#lib/components/CheckField.svelte';
+  import FormActions from '#lib/components/FormActions.svelte';
+  import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import Callout from '#lib/components/Callout.svelte';
   import { notify } from '#lib/components/toasts.svelte.js';
   import { createQuery, useQueryClient } from '@tanstack/svelte-query';
@@ -50,48 +54,25 @@
 <section class="card stack-card" aria-label="Catalog disclosure">
   <h2>Catalog disclosure</h2>
   <p class="section-help">
-    Catalogs show the public route name by default. Provider identities and
-    endpoints remain private.
+    Catalogs show the public route name by default. Provider identities and endpoints remain private.
   </p>
   {#if exposure.isError}<Callout tone="danger">
       {errorMessage(exposure.error)}
     </Callout>{/if}
-  {#if action.error}<Callout tone="danger">{action.error}</Callout>{/if}
+  <FormErrorSummary message={action.error} />
 
-  <form onsubmit={save}>
-    <label class="check-field">
-      <input
-        type="checkbox"
-        bind:checked={exposed}
-        disabled={action.busy ||
-          !etag ||
-          !access.allows('PUT /api/v1/routes/{route_id}/catalog')}
-      /> Disclose upstream model names in authenticated and published catalogs
-    </label>
-    <div class="form-actions">
-      <button
-        class="button button-primary"
-        aria-busy={action.busy}
-        disabled={action.busy ||
-          !etag ||
-          !access.allows('PUT /api/v1/routes/{route_id}/catalog')}
-      >
-        Save disclosure
-      </button><button
-        class="button button-secondary"
-        type="button"
-        disabled={action.busy || exposure.isFetching}
-        onclick={reload}
-      >
-        Reload disclosure
-      </button>
-    </div>
+  <form class="stack" onsubmit={save}>
+    <CheckField
+      label="Disclose upstream model names in authenticated and published catalogs"
+      bind:checked={exposed}
+      disabled={action.busy || !etag || !access.allows('PUT /api/v1/routes/{route_id}/catalog')}
+    />
+    <FormActions
+      submit="Save disclosure"
+      busy={action.busy}
+      disabled={!etag || !access.allows('PUT /api/v1/routes/{route_id}/catalog')}
+    >
+      <Button disabled={action.busy || exposure.isFetching} onclick={reload}>Reload disclosure</Button>
+    </FormActions>
   </form>
 </section>
-
-<style>
-  form {
-    display: grid;
-    gap: var(--space);
-  }
-</style>

@@ -1,11 +1,7 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
 
-  let {
-    title,
-    actions,
-    children
-  }: { title: string; actions?: Snippet; children: Snippet } = $props();
+  let { title, actions, children }: { title: string; actions?: Snippet; children: Snippet } = $props();
 </script>
 
 <article class="card stack-card">

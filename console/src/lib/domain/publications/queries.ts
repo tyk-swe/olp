@@ -4,8 +4,5 @@ import { publicationKeys } from './publicationKeys.js';
 
 export const publicationQueries = {
   list: (kind: PublicationKind) =>
-    queryOptions({
-      queryKey: publicationKeys.list(kind),
-      queryFn: ({ signal }) => listPublications(kind, signal)
-    })
+    queryOptions({ queryKey: publicationKeys.list(kind), queryFn: ({ signal }) => listPublications(kind, signal) })
 };

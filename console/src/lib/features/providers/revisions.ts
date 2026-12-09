@@ -1,12 +1,7 @@
 import { requestNative } from '#lib/management/transport.js';
 import type { components } from '#lib/management/schema.js';
 import { apiClient } from '#lib/session/client.js';
-import {
-  type CursorPage,
-  unwrap,
-  unwrapPage,
-  mutationHeaders
-} from '#lib/management/http.js';
+import { type CursorPage, unwrap, unwrapPage, mutationHeaders } from '#lib/management/http.js';
 import { PROVIDER_REVISION_PAGE_SIZE } from '#lib/management/pageSizes.js';
 import type { Provider } from '#lib/domain/providers/api.js';
 import type { ProviderModel } from '#lib/features/providers/models.js';
@@ -19,24 +14,17 @@ export type ProviderRevisionDiff = Schemas['ProviderRevisionDiffResponse'];
 
 export type ProviderRevisionDetail = Schemas['ProviderRevisionResponse'];
 
-export type ProviderRevisionRestore =
-  Schemas['ProviderRevisionRestoreResponse'];
+export type ProviderRevisionRestore = Schemas['ProviderRevisionRestoreResponse'];
 
 export async function listProviderRevisionPage(
   providerId: string,
   cursor?: string,
   signal?: AbortSignal
 ): Promise<CursorPage<ProviderRevision>> {
-  const response = await apiClient.GET(
-    '/api/v1/providers/{provider_id}/revisions',
-    {
-      params: {
-        path: { provider_id: providerId },
-        query: { cursor, limit: PROVIDER_REVISION_PAGE_SIZE }
-      },
-      signal
-    }
-  );
+  const response = await apiClient.GET('/api/v1/providers/{provider_id}/revisions', {
+    params: { path: { provider_id: providerId }, query: { cursor, limit: PROVIDER_REVISION_PAGE_SIZE } },
+    signal
+  });
   return unwrapPage(response);
 }
 
@@ -49,12 +37,7 @@ export async function getProviderRevision(
     apiClient,
     'get',
     '/api/v1/providers/{provider_id}/revisions/{revision_id}',
-    {
-      params: {
-        path: { provider_id: providerId, revision_id: revisionId }
-      },
-      signal
-    },
+    { params: { path: { provider_id: providerId, revision_id: revisionId } }, signal },
     [['configuration']]
   );
 }
@@ -65,16 +48,13 @@ export async function listProviderRevisionModelPage(
   cursor?: string,
   signal?: AbortSignal
 ): Promise<CursorPage<ProviderModel>> {
-  const response = await apiClient.GET(
-    '/api/v1/providers/{provider_id}/revisions/{revision_id}/models',
-    {
-      params: {
-        path: { provider_id: providerId, revision_id: revisionId },
-        query: { cursor, limit: PROVIDER_REVISION_PAGE_SIZE }
-      },
-      signal
-    }
-  );
+  const response = await apiClient.GET('/api/v1/providers/{provider_id}/revisions/{revision_id}/models', {
+    params: {
+      path: { provider_id: providerId, revision_id: revisionId },
+      query: { cursor, limit: PROVIDER_REVISION_PAGE_SIZE }
+    },
+    signal
+  });
   return unwrapPage(response);
 }
 
@@ -84,13 +64,10 @@ export async function diffProviderRevisions(
   to: string,
   signal?: AbortSignal
 ): Promise<ProviderRevisionDiff> {
-  const response = await apiClient.GET(
-    '/api/v1/providers/{provider_id}/revisions/diff',
-    {
-      params: { path: { provider_id: providerId }, query: { from, to } },
-      signal
-    }
-  );
+  const response = await apiClient.GET('/api/v1/providers/{provider_id}/revisions/diff', {
+    params: { path: { provider_id: providerId }, query: { from, to } },
+    signal
+  });
   return unwrap(response);
 }
 

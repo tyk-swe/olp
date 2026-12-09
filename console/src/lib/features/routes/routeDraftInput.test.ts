@@ -1,20 +1,12 @@
 import { describe, expect, it } from 'vitest';
 
 import { emptyBehavior } from './routeBehavior';
-import {
-  buildCreateRouteDraftInput,
-  buildReplaceRouteDraftInput
-} from './routeDraftInput';
+import { buildCreateRouteDraftInput, buildReplaceRouteDraftInput } from './routeDraftInput';
 import type { RouteEditorValues } from './routeEditor';
 import type { EditableTarget, RouteModelOption } from './routeTargetModel';
 
 describe('route draft requests', () => {
-  const target: EditableTarget = {
-    providerModelId: 'model',
-    priority: 1,
-    weight: 1,
-    timeoutMs: 5000
-  };
+  const target: EditableTarget = { providerModelId: 'model', priority: 1, weight: 1, timeoutMs: 5000 };
   const route: RouteEditorValues = {
     slug: 'route',
     operations: ['generation'],
@@ -58,21 +50,13 @@ describe('route draft requests', () => {
       caller_cost_exempt: false,
       max_body_bytes: 4096,
       targets: [
-        {
-          provider_id: 'provider',
-          provider_model: 'upstream',
-          tags: ['primary'],
-          shadow: null
-        },
+        { provider_id: 'provider', provider_model: 'upstream', tags: ['primary'], shadow: null },
         { shadow: { sample_rate: 0.5 } }
       ]
     });
     expect(buildReplaceRouteDraftInput(values)).toMatchObject({
       fallbacks: behavior.fallbacks,
-      targets: [
-        { provider_model_id: 'model', tags: ['primary'] },
-        { shadow: { sample_rate: 0.5 } }
-      ]
+      targets: [{ provider_model_id: 'model', tags: ['primary'] }, { shadow: { sample_rate: 0.5 } }]
     });
     expect(() => buildCreateRouteDraftInput(values, [])).toThrow(/inventory/i);
   });
@@ -81,12 +65,7 @@ describe('route draft requests', () => {
     const toolset = '0192cf87-d4ab-7f2e-a8b1-c2d3e4f50607';
     const values: RouteEditorValues = {
       ...route,
-      behavior: {
-        ...emptyBehavior(),
-        tool_execution: 'gateway',
-        responses_mcp_items: true,
-        toolsets: [toolset]
-      }
+      behavior: { ...emptyBehavior(), tool_execution: 'gateway', responses_mcp_items: true, toolsets: [toolset] }
     };
     expect(buildCreateRouteDraftInput(values, models)).toMatchObject({
       tool_execution: 'gateway',

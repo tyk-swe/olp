@@ -7,17 +7,11 @@ export type LimitsOutagePolicy = (typeof LIMITS_OUTAGE_POLICIES)[number];
 
 export const LIMITS_OUTAGE_KEY = 'limits.valkey_unavailable';
 
-export function isLimitsOutagePolicy(
-  value: string
-): value is LimitsOutagePolicy {
+export function isLimitsOutagePolicy(value: string): value is LimitsOutagePolicy {
   return (LIMITS_OUTAGE_POLICIES as readonly string[]).includes(value);
 }
 
-const RETENTION_KEYS = [
-  'retention.requests_days',
-  'retention.usage_days',
-  'retention.audit_days'
-] as const;
+const RETENTION_KEYS = ['retention.requests_days', 'retention.usage_days', 'retention.audit_days'] as const;
 export const RETENTION_MIN_DAYS = 1;
 export const RETENTION_MAX_DAYS = 3650;
 
@@ -37,16 +31,10 @@ const SETTING_LABELS: Record<string, string> = {
 };
 
 export function settingLabel(key: string): string {
-  return (
-    SETTING_LABELS[key] ??
-    stateLabel(key).replace(/^\w/, (character) => character.toUpperCase())
-  );
+  return SETTING_LABELS[key] ?? stateLabel(key).replace(/^\w/, (character) => character.toUpperCase());
 }
 
-export function settingHelp(
-  key: string,
-  capabilities: { limitsEnforced: boolean }
-): string {
+export function settingHelp(key: string, capabilities: { limitsEnforced: boolean }): string {
   switch (key) {
     case 'trace_url_template':
       return 'Use {trace_id} in the HTTPS link to your trace viewer. Leave this empty to show the ID as text.';
@@ -68,15 +56,10 @@ export function settingHelp(
   return '';
 }
 
-export function validateTraceURLTemplate(
-  value: string
-): Validation<string, 'value'> {
+export function validateTraceURLTemplate(value: string): Validation<string, 'value'> {
   if (!value) return { ok: true, value };
   const placeholder = '{trace_id}';
-  const resolved = value.replaceAll(
-    placeholder,
-    '0123456789abcdef0123456789abcdef'
-  );
+  const resolved = value.replaceAll(placeholder, '0123456789abcdef0123456789abcdef');
   const url = URL.canParse(resolved) ? new URL(resolved) : null;
   const valid =
     value.includes(placeholder) &&
@@ -86,12 +69,5 @@ export function validateTraceURLTemplate(
     !url.username &&
     !url.password &&
     !/[{}\\\s]/.test(resolved);
-  return validated(
-    {
-      value: valid
-        ? undefined
-        : 'Use an HTTPS URL with {trace_id}, or leave it empty.'
-    },
-    () => value
-  );
+  return validated({ value: valid ? undefined : 'Use an HTTPS URL with {trace_id}, or leave it empty.' }, () => value);
 }

@@ -1,10 +1,8 @@
 <script lang="ts">
-  import EmptyState from '#lib/components/EmptyState.svelte';
-  import QueryView from '#lib/components/QueryView.svelte';
+  import QueryTable from '#lib/components/QueryTable.svelte';
   import { emptyCursorHistory, resetCursor } from '#lib/listing/pagination.js';
   import PageTitle from '#lib/shell/branding/PageTitle.svelte';
   import { formatDate } from '#lib/format.js';
-  import ScrollTable from '#lib/components/ScrollTable.svelte';
   import { resolve } from '$app/paths';
   import { createQuery } from '@tanstack/svelte-query';
   import { projectQueries } from '#lib/domain/projects/queries.js';
@@ -15,9 +13,7 @@
   let projectID = $state('');
   const pagination = $state(emptyCursorHistory());
   const projects = createQuery(projectQueries.memberships);
-  const runs = createQuery(() =>
-    agentQueries.runs(projectID, pagination.cursor)
-  );
+  const runs = createQuery(() => agentQueries.runs(projectID, pagination.cursor));
 </script>
 
 <PageTitle title="Runs" />
@@ -28,40 +24,20 @@
     resetCursor(pagination);
   }}
 />
-<QueryView
+<QueryTable
   query={runs}
+  rows={runs.data?.items}
+  key={(run) => run.id}
+  label="Agent runs"
   loading="Loading runs…"
-  updating={runs.isFetching}
-  emptyWhen={!runs.isPlaceholderData && !runs.data?.items.length}
+  emptyTitle="No runs in this view"
+  columns={['Run', 'Project', 'API key', 'Started']}
 >
-  {#snippet empty()}<EmptyState title="No runs in this view" />{/snippet}
-  <ScrollTable label="Agent runs" busy={runs.isFetching}>
-    <table class="data-table">
-      <thead>
-        <tr>
-          <th scope="col">Run</th><th scope="col">Project</th><th scope="col">
-            API key
-          </th><th scope="col">Started</th>
-        </tr>
-      </thead>
-      <tbody>
-        {#each runs.data?.items ?? [] as run (run.id)}
-          <tr>
-            <td>
-              <a class="table-link" href={resolve(`activity/runs/${run.id}`)}>
-                <code>{run.id}</code>
-              </a>
-            </td>
-            <td>
-              {projects.data?.find((project) => project.id === run.project_id)
-                ?.name ?? run.project_id}
-            </td>
-            <td><code>{run.api_key_id}</code></td>
-            <td>{formatDate(run.created_at)}</td>
-          </tr>
-        {/each}
-      </tbody>
-    </table>
-  </ScrollTable>
-</QueryView>
+  {#snippet row(run)}
+    <td><a class="table-link" href={resolve(`activity/runs/${run.id}`)}><code>{run.id}</code></a></td>
+    <td>{projects.data?.find((project) => project.id === run.project_id)?.name ?? run.project_id}</td>
+    <td><code>{run.api_key_id}</code></td>
+    <td>{formatDate(run.created_at)}</td>
+  {/snippet}
+</QueryTable>
 <ListPager {pagination} query={runs} label="Run pages" />

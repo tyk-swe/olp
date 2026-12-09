@@ -1,24 +1,12 @@
 export type ToastTone = 'success' | 'info' | 'warning' | 'danger';
 
-export type Toast = {
-  readonly id: number;
-  readonly message: string;
-  readonly tone: ToastTone;
-};
+export type Toast = { readonly id: number; readonly message: string; readonly tone: ToastTone };
 
 export type ToastHold = 'pointer' | 'focus';
 
 type Countdown =
-  | {
-      readonly state: 'running';
-      readonly timer: ReturnType<typeof setTimeout>;
-      readonly deadline: number;
-    }
-  | {
-      readonly state: 'held';
-      readonly remaining: number;
-      readonly holds: ReadonlySet<ToastHold>;
-    };
+  | { readonly state: 'running'; readonly timer: ReturnType<typeof setTimeout>; readonly deadline: number }
+  | { readonly state: 'held'; readonly remaining: number; readonly holds: ReadonlySet<ToastHold> };
 
 const DEFAULT_DURATION_MS = 5000;
 const MIN_RESUME_MS = 600;
@@ -39,10 +27,7 @@ class ToastQueue {
     const countdown = this.#countdowns.get(id);
     if (!countdown) return;
     if (countdown.state === 'held') {
-      this.#countdowns.set(id, {
-        ...countdown,
-        holds: new Set([...countdown.holds, reason])
-      });
+      this.#countdowns.set(id, { ...countdown, holds: new Set([...countdown.holds, reason]) });
       return;
     }
     clearTimeout(countdown.timer);
@@ -56,15 +41,8 @@ class ToastQueue {
   release(id: number, reason: ToastHold) {
     const countdown = this.#countdowns.get(id);
     if (countdown?.state !== 'held') return;
-    const holds = new Set(
-      [...countdown.holds].filter((hold) => hold !== reason)
-    );
-    this.#countdowns.set(
-      id,
-      holds.size
-        ? { ...countdown, holds }
-        : this.#start(id, countdown.remaining)
-    );
+    const holds = new Set([...countdown.holds].filter((hold) => hold !== reason));
+    this.#countdowns.set(id, holds.size ? { ...countdown, holds } : this.#start(id, countdown.remaining));
   }
 
   dismiss(id: number) {
@@ -80,11 +58,7 @@ class ToastQueue {
   }
 
   #start(id: number, duration: number): Countdown {
-    return {
-      state: 'running',
-      timer: setTimeout(() => this.dismiss(id), duration),
-      deadline: Date.now() + duration
-    };
+    return { state: 'running', timer: setTimeout(() => this.dismiss(id), duration), deadline: Date.now() + duration };
   }
 
   #stop(id: number) {
@@ -95,5 +69,4 @@ class ToastQueue {
 
 export const toasts = new ToastQueue();
 
-export const notify = (message: string, tone: ToastTone = 'success') =>
-  toasts.push(message, tone);
+export const notify = (message: string, tone: ToastTone = 'success') => toasts.push(message, tone);

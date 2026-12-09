@@ -7,9 +7,7 @@ import type { AuthenticationLifecycle } from '#lib/session/lifecycle.js';
  * is bound to the current principal's abort signal, and a 401 (or a rotated
  * CSRF header) on the response feeds back into the lifecycle.
  */
-export function createAuthMiddleware(
-  lifecycle: AuthenticationLifecycle
-): Middleware {
+export function createAuthMiddleware(lifecycle: AuthenticationLifecycle): Middleware {
   return {
     async onRequest({ request }) {
       return lifecycle.prepareRequest(request);

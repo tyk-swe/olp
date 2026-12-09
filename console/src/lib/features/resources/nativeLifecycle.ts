@@ -3,12 +3,7 @@ import { captureResult } from '#lib/editing/result.js';
 import { formProblem, type Validation } from '#lib/editing/validation.js';
 import { gatewayFetch } from '#lib/management/gateway.js';
 import { createHeaders, errorMessage } from '#lib/management/http.js';
-import {
-  nativeObject,
-  parseNativeJSON,
-  stringifyNativeJSON,
-  type NativeObject
-} from '#lib/nativeJson.js';
+import { nativeObject, parseNativeJSON, stringifyNativeJSON, type NativeObject } from '#lib/nativeJson.js';
 import { getProviderResourceContracts } from './api';
 import {
   isGatewayResourceId,
@@ -49,11 +44,7 @@ export type PreparedNativeResourceRequest = {
   bodyFingerprint: string;
   files: File[];
 };
-export type NativeResourceResult = {
-  text: string;
-  resourceId: string | null;
-  download?: Blob;
-};
+export type NativeResourceResult = { text: string; resourceId: string | null; download?: Blob };
 
 export const nativeResourceByteLimit = resourceByteLimit;
 
@@ -95,15 +86,11 @@ function validEndpoint(endpoint: NativeEndpoint): boolean {
   const placeholders = segments.filter((segment) => segment.startsWith('{'));
   const expected = [
     ...endpoint.ancestors.map((_, index) => `{parent${index}}`),
-    ...(endpoint.action !== 'create' && endpoint.action !== 'list'
-      ? ['{id}']
-      : [])
+    ...(endpoint.action !== 'create' && endpoint.action !== 'list' ? ['{id}'] : [])
   ];
   return (
     placeholders.length === expected.length &&
-    expected.every(
-      (name) => placeholders.filter((value) => value === name).length === 1
-    )
+    expected.every((name) => placeholders.filter((value) => value === name).length === 1)
   );
 }
 
@@ -122,9 +109,7 @@ function parseNativeEndpoint(value: unknown): NativeEndpoint | null {
     !ancestors.every((item): item is string => typeof item === 'string')
   )
     return null;
-  const expectedMethod = Object.hasOwn(actionMethods, action)
-    ? actionMethods[action]
-    : undefined;
+  const expectedMethod = Object.hasOwn(actionMethods, action) ? actionMethods[action] : undefined;
   if (!expectedMethod || method !== expectedMethod) return null;
   const endpoint: NativeEndpoint = {
     operation,
@@ -139,30 +124,20 @@ function parseNativeEndpoint(value: unknown): NativeEndpoint | null {
   return validEndpoint(endpoint) ? endpoint : null;
 }
 
-export async function listNativeEndpoints(
-  signal?: AbortSignal
-): Promise<NativeEndpoint[]> {
+export async function listNativeEndpoints(signal?: AbortSignal): Promise<NativeEndpoint[]> {
   const contracts = await getProviderResourceContracts(signal);
   if (!Array.isArray(contracts.endpoints)) return [];
-  return contracts.endpoints
-    .map(parseNativeEndpoint)
-    .filter((entry): entry is NativeEndpoint => entry !== null);
+  return contracts.endpoints.map(parseNativeEndpoint).filter((entry): entry is NativeEndpoint => entry !== null);
 }
 
 function gatewayId(kind: string, value: string): Validation<string, never> {
   const id = value.trim();
-  if (!isGatewayResourceId(kind, id))
-    return formProblem(`Enter a gateway ${kind.replaceAll('_', ' ')} ID.`);
+  if (!isGatewayResourceId(kind, id)) return formProblem(`Enter a gateway ${kind.replaceAll('_', ' ')} ID.`);
   return { ok: true, value: id };
 }
 
-export function nativeResourcePath(
-  endpoint: NativeEndpoint,
-  id: string,
-  parents: string[]
-): Validation<string, never> {
-  if (!validEndpoint(endpoint))
-    return formProblem('Choose a registered lifecycle endpoint.');
+export function nativeResourcePath(endpoint: NativeEndpoint, id: string, parents: string[]): Validation<string, never> {
+  if (!validEndpoint(endpoint)) return formProblem('Choose a registered lifecycle endpoint.');
   let path = endpoint.pattern;
   for (const [index, kind] of endpoint.ancestors.entries()) {
     const parentId = gatewayId(kind, parents[index] ?? '');
@@ -172,44 +147,29 @@ export function nativeResourcePath(
   if (!path.includes('{id}')) return { ok: true, value: path };
   const resourceId = gatewayId(endpoint.kind, id);
   if (!resourceId.ok) return resourceId;
-  return {
-    ok: true,
-    value: path.replace('{id}', encodeURIComponent(resourceId.value))
-  };
+  return { ok: true, value: path.replace('{id}', encodeURIComponent(resourceId.value)) };
 }
 
 function queryParameters(raw: string): Validation<URLSearchParams, never> {
   const parsed = captureResult(() => parseNativeJSON(raw.trim() || '{}'));
   if (!parsed.ok) {
-    return formProblem(
-      errorMessage(
-        parsed.error,
-        'Query parameters must be a JSON object of string values.'
-      )
-    );
+    return formProblem(errorMessage(parsed.error, 'Query parameters must be a JSON object of string values.'));
   }
-  if (!nativeObject(parsed.value))
-    return formProblem(
-      'Query parameters must be a JSON object of string values.'
-    );
+  if (!nativeObject(parsed.value)) return formProblem('Query parameters must be a JSON object of string values.');
   const value = parsed.value;
   const entries: [string, string][] = [];
   for (const name of Object.keys(value).sort()) {
-    if (!name || /[\r\n]/.test(name) || name.includes('\0'))
-      return formProblem('Enter a valid query parameter name.');
+    if (!name || /[\r\n]/.test(name) || name.includes('\0')) return formProblem('Enter a valid query parameter name.');
     const item = value[name];
     for (const part of Array.isArray(item) ? item : [item]) {
       if (typeof part !== 'string') {
-        return formProblem(
-          'Query parameter values must be strings or arrays of strings.'
-        );
+        return formProblem('Query parameter values must be strings or arrays of strings.');
       }
       entries.push([name, part]);
     }
   }
   const params = new URLSearchParams(entries);
-  if (params.toString().length > 16384)
-    return formProblem('Query parameters are too large.');
+  if (params.toString().length > 16384) return formProblem('Query parameters are too large.');
   return { ok: true, value: params };
 }
 
@@ -220,78 +180,50 @@ function multipartBody(
   encoder: TextEncoder
 ): Validation<FormData, never> {
   const endpoint = request.endpoint;
-  if (
-    endpoint.action !== 'create' ||
-    (endpoint.operation !== 'skill' && endpoint.kind !== 'container_file')
-  )
+  if (endpoint.action !== 'create' || (endpoint.operation !== 'skill' && endpoint.kind !== 'container_file'))
     return formProblem('This endpoint does not accept multipart file uploads.');
-  if (!request.files.length || request.files.length > 64)
-    return formProblem('Choose 1–64 files to upload.');
-  if (
-    endpoint.kind === 'container_file' &&
-    (request.files.length !== 1 || Object.keys(value).length > 0)
-  ) {
-    return formProblem(
-      'A container upload requires one file and an empty JSON body.'
-    );
+  if (!request.files.length || request.files.length > 64) return formProblem('Choose 1–64 files to upload.');
+  if (endpoint.kind === 'container_file' && (request.files.length !== 1 || Object.keys(value).length > 0)) {
+    return formProblem('A container upload requires one file and an empty JSON body.');
   }
   let total = rawBytes;
   for (const file of request.files) {
     const name = file.webkitRelativePath || file.name;
-    if (
-      !name ||
-      name.length > 4096 ||
-      file.type.length > 256 ||
-      /[\r\n]/.test(name) ||
-      name.includes('\0')
-    )
+    if (!name || name.length > 4096 || file.type.length > 256 || /[\r\n]/.test(name) || name.includes('\0'))
       return formProblem('Choose files with bounded, valid filenames.');
     total += file.size + encoder.encode(name).byteLength + 512;
   }
-  if (total > nativeResourceByteLimit)
-    return formProblem('Uploads are limited to 4 MiB in this console.');
+  if (total > nativeResourceByteLimit) return formProblem('Uploads are limited to 4 MiB in this console.');
   const form = new FormData();
   for (const name of Object.keys(value).sort()) {
     const field = value[name];
     if (name === 'file' || name === 'files[]' || typeof field !== 'string') {
-      return formProblem(
-        'Multipart metadata must contain string fields; choose files using the file picker.'
-      );
+      return formProblem('Multipart metadata must contain string fields; choose files using the file picker.');
     }
     form.append(name, field);
   }
   const fieldName = endpoint.kind === 'container_file' ? 'file' : 'files[]';
-  for (const file of request.files)
-    form.append(fieldName, file, file.webkitRelativePath || file.name);
+  for (const file of request.files) form.append(fieldName, file, file.webkitRelativePath || file.name);
   return { ok: true, value: form };
 }
 
 function requestBody(
   request: NativeResourceRequest
-): Validation<
-  { body: string | FormData | undefined; fingerprint: string },
-  never
-> {
+): Validation<{ body: string | FormData | undefined; fingerprint: string }, never> {
   const endpoint = request.endpoint;
   if (endpoint.method !== 'POST' && endpoint.method !== 'PATCH')
     return { ok: true, value: { body: undefined, fingerprint: '' } };
   if (endpoint.action === 'cancel' && !request.body.trim())
     return { ok: true, value: { body: undefined, fingerprint: '' } };
-  const parsed = captureResult(() =>
-    parseNativeJSON(request.body.trim() || '{}')
-  );
+  const parsed = captureResult(() => parseNativeJSON(request.body.trim() || '{}'));
   if (!parsed.ok) {
-    return formProblem(
-      errorMessage(parsed.error, 'The resource body must be a JSON object.')
-    );
+    return formProblem(errorMessage(parsed.error, 'The resource body must be a JSON object.'));
   }
-  if (!nativeObject(parsed.value))
-    return formProblem('The resource body must be a JSON object.');
+  if (!nativeObject(parsed.value)) return formProblem('The resource body must be a JSON object.');
   const raw = stringifyNativeJSON(parsed.value);
   const encoder = new TextEncoder();
   const rawBytes = encoder.encode(raw).byteLength;
-  if (rawBytes > nativeResourceByteLimit)
-    return formProblem('The resource body is too large.');
+  if (rawBytes > nativeResourceByteLimit) return formProblem('The resource body is too large.');
   const fingerprint = `\n${stableNativeStringify(parsed.value)}`;
   if (!request.multipart) {
     if (endpoint.operation === 'skill' && endpoint.action === 'create')
@@ -332,32 +264,19 @@ export function prepareNativeResourceRequest(
   };
 }
 
-export async function nativeResourceFingerprint(
-  prepared: PreparedNativeResourceRequest
-): Promise<string> {
+export async function nativeResourceFingerprint(prepared: PreparedNativeResourceRequest): Promise<string> {
   const files = await Promise.all(
     prepared.files.map(async (file) => {
-      const digest = await crypto.subtle.digest(
-        'SHA-256',
-        await file.arrayBuffer()
-      );
+      const digest = await crypto.subtle.digest('SHA-256', await file.arrayBuffer());
       return [
         file.webkitRelativePath || file.name,
         file.type,
         file.size,
-        Array.from(new Uint8Array(digest), (byte) =>
-          byte.toString(16).padStart(2, '0')
-        ).join('')
+        Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('')
       ] as const;
     })
   );
-  return JSON.stringify([
-    prepared.endpoint.method,
-    prepared.path,
-    prepared.route,
-    prepared.bodyFingerprint,
-    files
-  ]);
+  return JSON.stringify([prepared.endpoint.method, prepared.path, prepared.route, prepared.bodyFingerprint, files]);
 }
 
 export async function runNativeResourceRequest(
@@ -368,17 +287,10 @@ export async function runNativeResourceRequest(
   const headers: Record<string, string> = {
     Authorization: `Bearer ${apiKey}`,
     ...(route ? { 'X-OLP-Route': route } : {}),
-    ...(endpoint.method !== 'GET' && options.submissionKey
-      ? createHeaders(options.submissionKey)
-      : {}),
+    ...(endpoint.method !== 'GET' && options.submissionKey ? createHeaders(options.submissionKey) : {}),
     ...(typeof body === 'string' ? { 'Content-Type': 'application/json' } : {})
   };
-  const response = await gatewayFetch(path, {
-    method: endpoint.method,
-    headers,
-    body,
-    signal: options.signal
-  });
+  const response = await gatewayFetch(path, { method: endpoint.method, headers, body, signal: options.signal });
   const bytes = await readBoundedResponseBytes(response);
   const resourceId = response.headers.get('X-OLP-Resource-ID');
   const { action, metered } = endpoint;
@@ -391,10 +303,6 @@ export async function runNativeResourceRequest(
         response.headers.get('X-OLP-Mutation-Status') === 'not_accepted'
     );
   if (action === 'content')
-    return {
-      text: '',
-      resourceId,
-      download: new Blob([bytes], { type: 'application/octet-stream' })
-    };
+    return { text: '', resourceId, download: new Blob([bytes], { type: 'application/octet-stream' }) };
   return { text: new TextDecoder().decode(bytes), resourceId };
 }

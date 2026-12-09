@@ -1,12 +1,13 @@
 <script lang="ts">
   import { useQueryClient } from '@tanstack/svelte-query';
+  import Button from '#lib/components/Button.svelte';
+  import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import { confirmAction } from '#lib/components/confirm.js';
   import { useAction } from '#lib/editing/action.svelte.js';
   import { setCodeAccountDrain, type CodeAccount } from './api';
   import { codeKeys } from './codeKeys';
 
-  let { account, disabled }: { account: CodeAccount; disabled: boolean } =
-    $props();
+  let { account, disabled }: { account: CodeAccount; disabled: boolean } = $props();
   const client = useQueryClient();
   const refresh = () => client.invalidateQueries({ queryKey: codeKeys.root });
   const action = useAction(refresh);
@@ -29,12 +30,7 @@
   }
 </script>
 
-<button
-  class="button button-secondary button-sm"
-  type="button"
-  disabled={disabled || action.busy}
-  onclick={toggleDrain}
->
+<Button small busy={action.busy} {disabled} onclick={toggleDrain}>
   {account.draining ? 'Resume' : 'Drain'}
-</button>
-{#if action.error}<p role="alert" class="inline-problem">{action.error}</p>{/if}
+</Button>
+<FormErrorSummary message={action.error} />

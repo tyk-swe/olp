@@ -46,10 +46,7 @@ describe('theme', () => {
     theme.select('system');
 
     expect(view.root.dataset.theme).toBeUndefined();
-    expect(view.media()).toEqual([
-      '(prefers-color-scheme: light)',
-      '(prefers-color-scheme: dark)'
-    ]);
+    expect(view.media()).toEqual(['(prefers-color-scheme: light)', '(prefers-color-scheme: dark)']);
     expect(createTheme(environment(() => storage)).choice).toBe('system');
   });
 

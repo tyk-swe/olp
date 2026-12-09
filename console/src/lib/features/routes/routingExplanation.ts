@@ -34,24 +34,16 @@ export function adaptiveNotes(decision: RoutingDecision): string[] {
   const notes: string[] = [];
   if (decision.shadow) notes.push('Shadow target: mirrors, never serves');
   if (decision.selector) notes.push(`Chosen by selector ${decision.selector}`);
-  if (decision.unhealthy)
-    notes.push('Unhealthy across the fleet, so ordered last');
-  if (decision.headroom != null)
-    notes.push(`${Math.round(decision.headroom * 100)}% capacity headroom`);
+  if (decision.unhealthy) notes.push('Unhealthy across the fleet, so ordered last');
+  if (decision.headroom != null) notes.push(`${Math.round(decision.headroom * 100)}% capacity headroom`);
   if (decision.bounded_cost_fallback_reason)
-    notes.push(
-      `${boundedCostFallbackLabels[decision.bounded_cost_fallback_reason]}, so ordered by weight`
-    );
+    notes.push(`${boundedCostFallbackLabels[decision.bounded_cost_fallback_reason]}, so ordered by weight`);
   return notes;
 }
 
-const boundedCostFallbackLabels: Record<
-  NonNullable<RoutingDecision['bounded_cost_fallback_reason']>,
-  string
-> = {
+const boundedCostFallbackLabels: Record<NonNullable<RoutingDecision['bounded_cost_fallback_reason']>, string> = {
   operation_not_generation: 'Bounded cost ordering applies to generation only',
-  insufficient_cost_bounds:
-    'Fewer than two targets in this tier have a cost bound',
+  insufficient_cost_bounds: 'Fewer than two targets in this tier have a cost bound',
   cost_bound_unknown: 'No cost bound for this request'
 };
 
@@ -65,12 +57,9 @@ export function describeEstimate(decision: RoutingDecision): string | null {
   const tokens = decision.estimated_input_tokens;
   if (tokens === null || tokens === undefined) return null;
   const how = decision.estimate_provenance
-    ? (provenanceLabels[decision.estimate_provenance] ??
-      decision.estimate_provenance)
+    ? (provenanceLabels[decision.estimate_provenance] ?? decision.estimate_provenance)
     : null;
-  return [`${formatInteger(tokens)} input tokens`, how, decision.model_family]
-    .filter(Boolean)
-    .join(' · ');
+  return [`${formatInteger(tokens)} input tokens`, how, decision.model_family].filter(Boolean).join(' · ');
 }
 
 export function inputBreakdownRows(input: Schemas['RouteInputTokenBreakdown']) {
@@ -84,11 +73,7 @@ export function inputBreakdownRows(input: Schemas['RouteInputTokenBreakdown']) {
   ].toSorted((a, b) => b.tokens - a.tokens);
 }
 
-function decisionRow(
-  decision: RoutingDecision,
-  title: string,
-  providerLabel: string
-): ExplanationRow {
+function decisionRow(decision: RoutingDecision, title: string, providerLabel: string): ExplanationRow {
   return {
     key: `${decision.target_id}:${decision.credential_slot_id ?? 'connection'}`,
     title,
@@ -115,10 +100,7 @@ function decisionRow(
   };
 }
 
-export function decisionRows(
-  decisions: RoutingDecision[],
-  providerNames?: Map<string, string>
-): ExplanationRow[] {
+export function decisionRows(decisions: RoutingDecision[], providerNames?: Map<string, string>): ExplanationRow[] {
   return decisions.map((decision) => {
     const name = providerNames?.get(decision.provider_id);
     return decisionRow(
@@ -131,16 +113,10 @@ export function decisionRows(
 
 export function simulationRows(targets: SimulationTarget[]): ExplanationRow[] {
   return targets.map((target) =>
-    decisionRow(
-      target.decision,
-      `${target.provider_name} · ${target.decision.upstream_model}`,
-      target.provider_name
-    )
+    decisionRow(target.decision, `${target.provider_name} · ${target.decision.upstream_model}`, target.provider_name)
   );
 }
 
 export function orderedRows(rows: ExplanationRow[]): ExplanationRow[] {
-  return [...rows].sort(
-    (a, b) => (a.attempt ?? Infinity) - (b.attempt ?? Infinity)
-  );
+  return [...rows].sort((a, b) => (a.attempt ?? Infinity) - (b.attempt ?? Infinity));
 }

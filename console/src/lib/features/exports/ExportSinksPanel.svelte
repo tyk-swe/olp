@@ -1,37 +1,32 @@
 <script lang="ts">
+  import Button from '#lib/components/Button.svelte';
   import Callout from '#lib/components/Callout.svelte';
+  import EmptyState from '#lib/components/EmptyState.svelte';
+  import QueryView from '#lib/components/QueryView.svelte';
+  import ScrollTable from '#lib/components/ScrollTable.svelte';
   import { confirmAction } from '#lib/components/confirm.js';
   import { notify } from '#lib/components/toasts.svelte.js';
   import { createQuery, useQueryClient } from '@tanstack/svelte-query';
+  import { formatDate, stateTitle } from '#lib/format.js';
   import { errorMessage } from '#lib/management/http.js';
   import type { ProjectMembership } from '#lib/domain/projects/api.js';
-  import { observabilityKeys } from './observabilityKeys';
-  import { usePrincipalLifetime } from '#lib/editing/mutationIntent.svelte.js';
   import { useAction, useMutation } from '#lib/editing/action.svelte.js';
-  import { formProblem } from '#lib/editing/validation.js';
   import ExportSinkDialog from './ExportSinkDialog.svelte';
-  import ExportSinkList from './ExportSinkList.svelte';
+  import ExportSinkHistory from './ExportSinkHistory.svelte';
+  import MeteringDeliveryLookup from './MeteringDeliveryLookup.svelte';
+  import { deleteExportSink, listExportSinks, updateExportSink, type ExportSink } from './api';
+  import type { ExportSinkField } from './exportSinkDraft';
+  import { observabilityKeys } from './observabilityKeys';
   import {
-    createExportSink,
-    deleteExportSink,
-    listExportSinks,
-    updateExportSink,
-    type ExportSink
-  } from './api';
-  import {
-    newSinkDelivery,
-    changeSinkDelivery,
-    editSinkDelivery,
-    parseSinkSettings,
-    parseSinkCredential,
-    type SinkDelivery
-  } from './sinkSettings';
-  import type { SinkOutcome } from './presentation';
-  const queryClient = useQueryClient();
-  let creating = $state(false);
-  const saveAction = useMutation();
-  const rowAction = useAction();
-  const error = $derived(saveAction.error || rowAction.error);
+    lagSeconds,
+    sinkFormatLabel,
+    sinkSettingsSummary,
+    sinkStreamLabels,
+    sinkTypeLabels,
+    streamState,
+    streamStatuses
+  } from './presentation';
+
   let {
     canManageInstallation,
     canManageProjects,
@@ -43,174 +38,43 @@
     canMutate: (project: string | null | undefined) => boolean;
     memberships: ProjectMembership[];
   } = $props();
+
+  const queryClient = useQueryClient();
+  const rowAction = useAction();
+  const saveAction = useMutation<ExportSinkField>(() =>
+    queryClient.invalidateQueries({ queryKey: observabilityKeys.root })
+  );
+  const rowsBusy = $derived(saveAction.busy || rowAction.busy);
+  const error = $derived(saveAction.error || rowAction.error);
   const sinks = createQuery(() => ({
     queryKey: observabilityKeys.sinks(),
     queryFn: ({ signal }) => listExportSinks(signal)
   }));
+  let editorOpen = $state(false);
   let editingSink = $state<ExportSink | null>(null);
-  let sinkName = $state('');
-  let delivery = $state<SinkDelivery>(newSinkDelivery('https'));
-  let sinkDestination = $state('');
-  let sinkProjectId = $state('');
-  let sinkFilterProject = $state('');
-  let sinkFilterRoute = $state('');
-  let sinkFilterOutcome = $state<'' | SinkOutcome>('');
-  let sinkCredential = $state('');
-  let sinkClearCredential = $state(false);
-  let sinkStripeKey = $state('');
-  let sinkStripeAdvanced = $state(false);
+  let gapSinkId = $state('');
+  let datasetSinkId = $state('');
+  let deliverySinkId = $state('');
+  const streamTones: Record<string, string> = { failing: 'danger', pending: 'warning', idle: 'success' };
+  const streamName = (stream = '') => sinkStreamLabels[stream] ?? stream;
 
-  const outcomeVisible = $derived(delivery.format !== 'csv_gzip');
-
-  function sinkFilterValue() {
-    const filter = {
-      ...(sinkFilterProject ? { project: sinkFilterProject } : {}),
-      ...(sinkFilterRoute.trim() ? { route: sinkFilterRoute.trim() } : {}),
-      ...(sinkFilterOutcome && outcomeVisible
-        ? { outcome: sinkFilterOutcome }
-        : {})
-    };
-    return Object.keys(filter).length ? filter : null;
-  }
-
-  function startSinkEdit(sink: ExportSink) {
+  function openEditor(sink: ExportSink | null) {
     if (saveAction.busy) return;
     saveAction.reset();
     rowAction.dismiss();
     editingSink = sink;
-    creating = true;
-    sinkName = sink.name;
-    delivery = editSinkDelivery(sink);
-    sinkDestination = sink.destination;
-    sinkProjectId = sink.project_id ?? '';
-    const filter = sink.filter ?? {};
-    sinkFilterProject = filter.project ?? '';
-    sinkFilterRoute = filter.route ?? '';
-    sinkFilterOutcome = filter.outcome ?? '';
-    sinkCredential = '';
-    sinkClearCredential = false;
-    sinkStripeKey = '';
-    sinkStripeAdvanced =
-      delivery.format === 'stripe' &&
-      Boolean(delivery.stripeCustomerKey || delivery.stripeValueKey);
+    editorOpen = true;
   }
 
-  function resetSinkForm() {
-    saveAction.reset();
+  function closeEditor() {
+    if (!saveAction.busy) saveAction.reset();
+    editorOpen = false;
     editingSink = null;
-    sinkName = '';
-    sinkDestination = '';
-    sinkProjectId = '';
-    sinkFilterRoute = '';
-    sinkFilterOutcome = '';
-    sinkFilterProject = '';
-    sinkCredential = '';
-    sinkClearCredential = false;
-    sinkStripeKey = '';
-    delivery = changeSinkDelivery(delivery, delivery.type, delivery.format);
-    sinkStripeAdvanced = false;
   }
 
-  function cancelSinkEdit() {
-    creating = false;
-    if (!saveAction.busy) resetSinkForm();
-  }
-
-  async function submitSink(event: SubmitEvent) {
-    event.preventDefault();
-    const editing = editingSink;
-    const allowed = editing
-      ? canMutate(editing.project_id)
-      : canMutate(sinkProjectId || null);
-    if (
-      !allowed ||
-      saveAction.busy ||
-      !sinkName.trim() ||
-      !sinkDestination.trim()
-    )
-      return;
-    rowAction.dismiss();
-    const parsed = parseSinkSettings(delivery, {
-      editing: Boolean(editing),
-      stripeKey: sinkStripeKey
-    });
-    if (parsed.kind === 'invalid') {
-      saveAction.check(formProblem(parsed.message));
-      return;
-    }
-    const settings = parsed.settings;
-    const credential = parseSinkCredential({
-      clear: sinkClearCredential,
-      type: delivery.type,
-      stripeKey: sinkStripeKey,
-      json: sinkCredential
-    });
-    if (credential.kind === 'invalid') {
-      saveAction.check(formProblem(credential.message));
-      return;
-    }
-    if (!editing && !delivery.streams.length) return;
-    const credentialFields =
-      credential.change.kind === 'keep'
-        ? {}
-        : {
-            credential:
-              credential.change.kind === 'clear'
-                ? null
-                : credential.change.value
-          };
-    const accept = async () => {
-      creating = false;
-      notify(editing ? 'Sink updated' : 'Sink created');
-      resetSinkForm();
-      await queryClient.invalidateQueries(
-        { queryKey: observabilityKeys.root },
-        { throwOnError: true }
-      );
-    };
-    const feedback = {
-      key: 'save',
-      failure: (cause: unknown, stage: 'send' | 'accept') =>
-        stage === 'accept'
-          ? `Saved, but the list could not be refreshed. ${errorMessage(cause)}`
-          : errorMessage(
-              cause,
-              editing
-                ? 'The sink could not be updated.'
-                : 'The sink could not be created.'
-            )
-    };
-    if (editing) {
-      await saveAction.run(
-        () =>
-          updateExportSink(editing, {
-            name: sinkName.trim(),
-            destination: sinkDestination.trim(),
-            filter: sinkFilterValue(),
-            ...(settings ? { settings } : {}),
-            ...credentialFields
-          }),
-        accept,
-        feedback
-      );
-    } else {
-      await saveAction.submit(
-        {
-          name: sinkName.trim(),
-          type: delivery.type,
-          destination: sinkDestination.trim(),
-          project_id: sinkProjectId || null,
-          streams: delivery.streams,
-          format: delivery.format,
-          filter: sinkFilterValue(),
-          settings,
-          ...credentialFields
-        } satisfies Parameters<typeof createExportSink>[0],
-        (input, requestId) => createExportSink(input, requestId),
-        accept,
-        feedback
-      );
-    }
+  function saved(updated: boolean) {
+    closeEditor();
+    notify(updated ? 'Sink updated' : 'Sink created');
   }
 
   async function toggleSink(sink: ExportSink) {
@@ -219,15 +83,9 @@
     await rowAction.run(
       () => updateExportSink(sink, { enabled: !sink.enabled }),
       async () => {
-        await queryClient.invalidateQueries({
-          queryKey: observabilityKeys.root
-        });
+        await queryClient.invalidateQueries({ queryKey: observabilityKeys.root });
       },
-      {
-        key: sink.export_sink_id,
-        failure: (cause) =>
-          errorMessage(cause, 'The sink could not be updated.')
-      }
+      { key: sink.export_sink_id, failure: (cause) => errorMessage(cause, 'The sink could not be updated.') }
     );
   }
 
@@ -247,78 +105,170 @@
       () => deleteExportSink(sink),
       async () => {
         notify('Sink deleted.');
-        await queryClient.invalidateQueries({
-          queryKey: observabilityKeys.root
-        });
+        await queryClient.invalidateQueries({ queryKey: observabilityKeys.root });
       },
-      {
-        key: sink.export_sink_id,
-        failure: (cause) =>
-          errorMessage(cause, 'The sink could not be deleted.')
-      }
+      { key: sink.export_sink_id, failure: (cause) => errorMessage(cause, 'The sink could not be deleted.') }
     );
   }
 
-  let gapSinkId = $state('');
   function toggleGaps(sink: ExportSink) {
     gapSinkId = gapSinkId === sink.export_sink_id ? '' : sink.export_sink_id;
   }
-  let datasetSinkId = $state('');
+
   function toggleDatasets(sink: ExportSink) {
-    datasetSinkId =
-      datasetSinkId === sink.export_sink_id ? '' : sink.export_sink_id;
+    datasetSinkId = datasetSinkId === sink.export_sink_id ? '' : sink.export_sink_id;
   }
 
-  usePrincipalLifetime(() => {
-    creating = false;
-    resetSinkForm();
-  });
+  function toggleDelivery(sink: ExportSink) {
+    deliverySinkId = deliverySinkId === sink.export_sink_id ? '' : sink.export_sink_id;
+  }
 </script>
 
-{#if error && !creating}<Callout tone="danger">{error}</Callout>{/if}
+{#if error && !editorOpen}<Callout tone="danger">{error}</Callout>{/if}
 
-{#if creating}
+{#if editorOpen}
   <ExportSinkDialog
+    action={saveAction}
     {editingSink}
-    busy={saveAction.busy}
-    {error}
     {canManageInstallation}
     {memberships}
-    bind:sinkName
-    bind:delivery
-    bind:sinkDestination
-    bind:sinkProjectId
-    bind:sinkFilterProject
-    bind:sinkFilterRoute
-    bind:sinkFilterOutcome
-    bind:sinkCredential
-    bind:sinkClearCredential
-    bind:sinkStripeKey
-    {sinkStripeAdvanced}
-    onClose={() => {
-      creating = false;
-      cancelSinkEdit();
-    }}
-    onSubmit={submitSink}
-    onCancel={cancelSinkEdit}
+    {canMutate}
+    onClose={closeEditor}
+    {saved}
   />
 {/if}
 
-<ExportSinkList
-  canCreate={canManageInstallation || canManageProjects}
-  onCreate={() => {
-    saveAction.dismiss();
-    rowAction.dismiss();
-    creating = true;
-  }}
-  list={sinks}
-  {canMutate}
-  busy={saveAction.busy || rowAction.busy}
-  bind:gapSinkId
-  bind:datasetSinkId
-  onEdit={startSinkEdit}
-  onToggle={toggleSink}
-  onGaps={toggleGaps}
-  onDatasets={toggleDatasets}
-  onRemove={removeSink}
-/>
+{#if canManageInstallation || canManageProjects}
+  <div class="toolbar">
+    <p class="section-help">Send logs, traces and metrics to an OpenTelemetry collector or another endpoint.</p>
+    <div class="page-actions"><Button variant="primary" onclick={() => openEditor(null)}>New sink</Button></div>
+  </div>
+{/if}
+
+<QueryView
+  query={sinks}
+  loading="Loading sinks…"
+  updating={sinks.isFetching}
+  errorTitle="Sinks are unavailable."
+  keepOnRefreshError
+  emptyWhen={!sinks.data?.length}
+>
+  {#snippet empty()}
+    <EmptyState title="No telemetry sinks yet">Add a sink to send logs and traces to your own collector.</EmptyState>
+  {/snippet}
+  <ScrollTable label="Export sinks" busy={sinks.isFetching}>
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th scope="col">Name</th><th scope="col">Type</th><th scope="col">Project</th><th scope="col">Streams</th><th
+            scope="col"
+          >
+            Delivery
+          </th><th scope="col">Enabled</th><th scope="col"><span class="sr-only">Actions</span></th>
+        </tr>
+      </thead>
+      <tbody>
+        {#each sinks.data ?? [] as sink (sink.export_sink_id)}
+          <tr>
+            <td>
+              <strong>{sink.name}</strong><small class="mono">{sink.destination}</small>
+              {#if sinkSettingsSummary(sink)}<small>{sinkSettingsSummary(sink)}</small>{/if}
+            </td>
+            <td>{sinkTypeLabels[sink.type] ?? sink.type} · {sinkFormatLabel(sink)}</td>
+            <td>{sink.project_id ? 'Project' : 'Installation-wide'}</td>
+            <td>{sink.streams.map(streamName).join(', ')}</td>
+            <td>
+              {#each streamStatuses(sink) as status (status.stream)}
+                {@const errorCodes = status.pending_error_codes ?? []}
+                {@const state = streamState(status)}
+                <div class="stream-status">
+                  {streamName(status.stream)}
+                  <span class="badge {streamTones[state] ?? ''}">{stateTitle(state)}</span>
+                  <small>
+                    {status.pending ?? 0} pending, {status.delivered_total ?? 0} delivered,
+                    {status.failures_total ?? 0} failed, {status.gaps_total ?? 0} gaps
+                  </small>
+                  {#if errorCodes.length}<small>Errors: {errorCodes.join(', ')}</small>{/if}
+                  {#if (status.pending ?? 0) > 0}<small>
+                      {status.oldest_pending_at && Number.isFinite(Date.parse(status.oldest_pending_at))
+                        ? `Lag about ${Math.round(lagSeconds(status))}s`
+                        : 'Lag unknown'}
+                    </small>{/if}
+                  {#if status.last_success_at}<small>Last success {formatDate(status.last_success_at)}</small>{/if}
+                  {#if status.last_attempt_at}<small>Last attempt {formatDate(status.last_attempt_at)}</small>{/if}
+                </div>
+              {/each}
+            </td>
+            <td>{sink.enabled ? 'Yes' : 'No'}</td>
+            <td>
+              <div class="page-actions">
+                <Button
+                  small
+                  variant="quiet"
+                  aria-expanded={gapSinkId === sink.export_sink_id}
+                  onclick={() => toggleGaps(sink)}
+                >
+                  Gaps
+                </Button>
+                {#if sink.format === 'cloudevents'}
+                  <Button
+                    small
+                    variant="quiet"
+                    aria-expanded={deliverySinkId === sink.export_sink_id}
+                    onclick={() => toggleDelivery(sink)}
+                  >
+                    Delivery lookup
+                  </Button>
+                {/if}
+                {#if sink.format === 'csv_gzip'}
+                  <Button
+                    small
+                    variant="quiet"
+                    aria-expanded={datasetSinkId === sink.export_sink_id}
+                    onclick={() => toggleDatasets(sink)}
+                  >
+                    Datasets
+                  </Button>
+                {/if}
+                {#if canMutate(sink.project_id)}
+                  <Button small variant="quiet" disabled={rowsBusy} onclick={() => openEditor(sink)}>Edit</Button>
+                  <Button small variant="quiet" disabled={rowsBusy} onclick={() => toggleSink(sink)}>
+                    {sink.enabled ? 'Disable' : 'Enable'}
+                  </Button>
+                  <Button small variant="quiet" disabled={rowsBusy} onclick={() => removeSink(sink)}>Delete</Button>
+                {/if}
+              </div>
+            </td>
+          </tr>
+          {#if gapSinkId === sink.export_sink_id}
+            <tr class="gap-row"><td colspan="7"><ExportSinkHistory sinkId={sink.export_sink_id} kind="gaps" /></td></tr>
+          {/if}
+          {#if deliverySinkId === sink.export_sink_id}
+            <tr class="gap-row"><td colspan="7"><MeteringDeliveryLookup sinkId={sink.export_sink_id} /></td></tr>
+          {/if}
+          {#if datasetSinkId === sink.export_sink_id}
+            <tr class="gap-row">
+              <td colspan="7"><ExportSinkHistory sinkId={sink.export_sink_id} kind="datasets" /></td>
+            </tr>
+          {/if}
+        {/each}
+      </tbody>
+    </table>
+  </ScrollTable>
+</QueryView>
+
+<style>
+  td small {
+    display: block;
+    color: var(--foreground-muted);
+    font-size: var(--text-caption);
+  }
+
+  .stream-status {
+    font-size: var(--text-caption);
+  }
+
+  .stream-status + .stream-status {
+    margin-top: 0.5rem;
+  }
+</style>

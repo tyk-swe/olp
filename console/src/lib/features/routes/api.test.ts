@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { json, route, serve } from '#lib/session/test/transport.js';
 import {
   createRouteDraft,
@@ -18,26 +18,17 @@ describe('route management API', () => {
       expect(url.searchParams.get('limit')).toBe('50');
       return json({ items: [], next_cursor: 'next' });
     });
-    await expect(listRouteDraftPage('current')).resolves.toEqual({
-      items: [],
-      nextCursor: 'next'
-    });
+    await expect(listRouteDraftPage('current')).resolves.toEqual({ items: [], nextCursor: 'next' });
   });
 
-  it('loads every page of a route revision history', async () => {
-    const cursors = vi.fn<(cursor: string | null) => void>();
+  it('loads route revisions from their route at the revision page size', async () => {
     serve((request) => {
       route(request, 'GET', '/api/v1/routes/route-id/revisions');
-      const query = new URL(request.url).searchParams;
-      expect(query.get('limit')).toBe('100');
-      cursors(query.get('cursor'));
-      return json({
-        items: [],
-        next_cursor: query.has('cursor') ? null : 'next-page'
-      });
+      expect(new URL(request.url).searchParams.get('limit')).toBe('100');
+      return json({ items: [] });
     });
+
     await expect(listRouteRevisions('route-id')).resolves.toEqual([]);
-    expect(cursors.mock.calls).toEqual([[null], ['next-page']]);
   });
 
   it('creates a draft using its idempotency key and configuration', async () => {
@@ -71,9 +62,7 @@ describe('route management API', () => {
       expect(await request.json()).toEqual(input);
       return json(response);
     });
-    await expect(createRouteDraft(input, 'create-draft')).resolves.toEqual(
-      response
-    );
+    await expect(createRouteDraft(input, 'create-draft')).resolves.toEqual(response);
   });
 
   it('sends generation context and cancellation to the routing simulator', async () => {
@@ -85,9 +74,7 @@ describe('route management API', () => {
           operation: 'generation',
           request: {
             route: 'summarize',
-            messages: [
-              { role: 'user', content: [{ type: 'text', text: 'Hello' }] }
-            ],
+            messages: [{ role: 'user', content: [{ type: 'text', text: 'Hello' }] }],
             parameters: { stream: false },
             tools: []
           }

@@ -1,6 +1,7 @@
 <script lang="ts">
-  import Callout from '#lib/components/Callout.svelte';
   import Dialog from '#lib/components/Dialog.svelte';
+  import FormActions from '#lib/components/FormActions.svelte';
+  import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import FormField from '#lib/components/FormField.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
   import InputField from '#lib/components/InputField.svelte';
@@ -38,12 +39,8 @@
   const ruleEvent = $derived(draft.event);
   const watchesBudget = $derived(ruleEvent === 'budget.threshold');
   const watchesKey = $derived(ruleEvent === 'key.expiring');
-  const genericRule = $derived(
-    !watchesBudget && ruleEvent !== 'provider.grant.lapsed'
-  );
-  const ruleProjectScoped = $derived(
-    notificationEvents[ruleEvent].scope === 'project'
-  );
+  const genericRule = $derived(!watchesBudget && ruleEvent !== 'provider.grant.lapsed');
+  const ruleProjectScoped = $derived(notificationEvents[ruleEvent].scope === 'project');
   const eventHelp = $derived(
     watchesBudget
       ? "Sends when a subject's accrued spend crosses the threshold within the window."
@@ -54,6 +51,13 @@
           : genericRule
             ? 'Sends metadata only when the signal triggers and recovers. Cooldown repeats share one incident key.'
             : 'A grant lapses when its provider plugin can no longer refresh it.'
+  );
+  const eventOptions = $derived(
+    Object.values(notificationEvents).map((definition) => ({
+      value: definition.event,
+      label: definition.label,
+      disabled: !installationWide && definition.scope !== 'project'
+    }))
   );
 </script>
 
@@ -67,32 +71,19 @@
     <form onsubmit={onSubmit}>
       <fieldset disabled={busy}>
         <div class="form-grid">
-          <InputField
-            label="Rule name"
-            error={errors.name}
-            bind:value={draft.name}
-            required
+          <InputField label="Rule name" error={errors.name} bind:value={draft.name} required />
+          <SelectField
+            label="Event"
+            value={ruleEvent}
+            options={eventOptions}
+            hint={eventHelp}
+            onchange={(event) => {
+              const selected = Object.values(notificationEvents).find(
+                (definition) => definition.event === event.currentTarget.value
+              );
+              if (selected) draft = newRuleDraft(selected.event, draft);
+            }}
           />
-          <div class="form-field">
-            <label for="rule-event">Event</label><select
-              id="rule-event"
-              aria-describedby="rule-event-help"
-              value={ruleEvent}
-              onchange={(event) => {
-                const selected = Object.values(notificationEvents).find(
-                  (definition) => definition.event === event.currentTarget.value
-                );
-                if (selected) draft = newRuleDraft(selected.event, draft);
-              }}
-            >
-              {#each Object.values(notificationEvents) as definition (definition.event)}<option
-                  value={definition.event}
-                  disabled={!installationWide && definition.scope !== 'project'}
-                >
-                  {definition.label}
-                </option>{/each}
-            </select><small id="rule-event-help">{eventHelp}</small>
-          </div>
           {#if ruleProjectScoped}
             <ProjectScopeField
               id="rule-project"
@@ -102,45 +93,25 @@
           {/if}
           {#if draft.event === 'budget.threshold' || draft.event === 'key.expiring'}
             {@const watched = draft}
-            <div class="form-field">
-              <label for="rule-subject-kind">Subject</label><select
-                id="rule-subject-kind"
-                disabled={watchesKey}
-                bind:value={draft.subjectKind}
-              >
-                {#each Object.entries(ruleSubjectLabels) as [value, label] (value)}
-                  <option {value}>{label}</option>
-                {/each}
-              </select>
-            </div>
             <SelectField
-              label={draft.subjectKind === 'api_key'
-                ? 'API key'
-                : 'Budget group'}
+              label="Subject"
+              options={ruleSubjectLabels}
+              disabled={watchesKey}
+              bind:value={draft.subjectKind}
+            />
+            <SelectField
+              label={draft.subjectKind === 'api_key' ? 'API key' : 'Budget group'}
               error={errors.subjectId}
-              bind:value={watched.subjectId}
+              options={[
+                { value: '', label: 'Choose a subject', disabled: true },
+                ...subjectOptions.map((subject) => ({ value: subject.id, label: subject.name }))
+              ]}
               required
-            >
-              <option value="" disabled>
-                Choose a subject
-              </option>{#each subjectOptions as subject (subject.id)}<option
-                  value={subject.id}
-                >
-                  {subject.name}
-                </option>{/each}
-            </SelectField>
+              bind:value={watched.subjectId}
+            />
             {#if draft.event === 'budget.threshold'}
               {@const budget = draft}
-              <div class="form-field">
-                <label for="rule-window">Window</label><select
-                  id="rule-window"
-                  bind:value={draft.window}
-                >
-                  {#each Object.entries(ruleWindowLabels) as [value, label] (value)}
-                    <option {value}>{label}</option>
-                  {/each}
-                </select>
-              </div>
+              <SelectField label="Window" options={ruleWindowLabels} bind:value={draft.window} />
               <InputField
                 label="Threshold %"
                 error={errors.threshold}
@@ -157,98 +128,60 @@
                   {...attributes}
                   inputmode={field.inputmode}
                   value={draft.values[field.key] ?? ''}
-                  oninput={(e) =>
-                    (draft.values = {
-                      ...draft.values,
-                      [field.key]: e.currentTarget.value
-                    })}
+                  oninput={(e) => (draft.values = { ...draft.values, [field.key]: e.currentTarget.value })}
                   placeholder="Default"
                 />
               {/snippet}
             </FormField>
           {/each}
           {#if draft.event === 'route.latency'}
-            <div class="form-field">
-              <label for="rule-metric">Metric</label><select
-                id="rule-metric"
-                bind:value={draft.metric}
-              >
-                <option value="ttft">Time to first token</option><option
-                  value="latency"
-                >
-                  Total latency
-                </option>
-              </select>
-            </div>
+            <SelectField
+              label="Metric"
+              options={[
+                { value: 'ttft', label: 'Time to first token' },
+                { value: 'latency', label: 'Total latency' }
+              ]}
+              bind:value={draft.metric}
+            />
           {/if}
           {#if draft.event === 'report.spend'}
-            <div class="form-field">
-              <label for="rule-period">Period</label><select
-                id="rule-period"
-                bind:value={draft.period}
-              >
-                <option value="daily">Daily</option><option value="weekly">
-                  Weekly
-                </option><option value="monthly">Monthly</option>
-              </select>
-            </div>
+            <SelectField
+              label="Period"
+              options={[
+                { value: 'daily', label: 'Daily' },
+                { value: 'weekly', label: 'Weekly' },
+                { value: 'monthly', label: 'Monthly' }
+              ]}
+              bind:value={draft.period}
+            />
           {/if}
           <SelectField
             label="Destination"
             error={errors.destinationId}
-            bind:value={draft.destinationId}
+            options={[
+              { value: '', label: 'Choose a destination', disabled: true },
+              ...destinationOptions.map((destination) => ({ value: destination.id, label: destination.name }))
+            ]}
             required
-          >
-            <option value="" disabled>
-              Choose a destination
-            </option>{#each destinationOptions as destination (destination.id)}<option
-                value={destination.id}
-              >
-                {destination.name}
-              </option>{/each}
-          </SelectField>
+            bind:value={draft.destinationId}
+          />
         </div>
       </fieldset>
-      <div class="form-actions is-sticky">
-        {#if error}
-          <div class="problem"><Callout tone="danger">{error}</Callout></div>
-        {/if}
-        <button
-          class="button button-primary"
-          type="submit"
-          aria-busy={busy}
-          disabled={busy ||
-            !draft.name.trim() ||
-            ('subjectId' in draft && !draft.subjectId) ||
-            !draft.destinationId}
-        >
-          {busy ? 'Creating…' : 'Create rule'}
-        </button>
-        <button
-          class="button button-secondary"
-          type="button"
-          disabled={busy}
-          onclick={close}
-        >
-          Cancel
-        </button>
-      </div>
+      <FormErrorSummary message={error} />
+      <FormActions
+        sticky
+        submit="Create rule"
+        busyLabel="Creating…"
+        {busy}
+        disabled={!draft.name.trim() || ('subjectId' in draft && !draft.subjectId) || !draft.destinationId}
+        onCancel={close}
+      />
     </form>
   {/snippet}
 </Dialog>
 
 <style>
-  fieldset {
-    min-width: 0;
-    margin: 0;
-    padding: 0;
-  }
-
-  .form-actions.is-sticky {
+  form :global(.form-actions.is-sticky) {
     margin-top: 1rem;
-  }
-
-  .problem {
-    flex-basis: 100%;
   }
 </style>

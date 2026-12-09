@@ -1,10 +1,5 @@
 import { queryOptions } from '@tanstack/svelte-query';
-import {
-  getProjectRouteGroups,
-  listAllProjectMembers,
-  listProjectMemberships,
-  listProjects
-} from './api.js';
+import { getProjectRouteGroups, listAllProjectMembers, listProjectMemberships, listProjects } from './api.js';
 import { projectKeys } from './projectKeys.js';
 
 export const projectQueries = {
@@ -13,11 +8,7 @@ export const projectQueries = {
       queryKey: projectKeys.routeGroups(projectId),
       queryFn: ({ signal }) => getProjectRouteGroups(projectId, signal)
     }),
-  all: () =>
-    queryOptions({
-      queryKey: projectKeys.all,
-      queryFn: ({ signal }) => listProjects(signal)
-    }),
+  all: () => queryOptions({ queryKey: projectKeys.all, queryFn: ({ signal }) => listProjects(signal) }),
   memberships: () =>
     queryOptions({
       queryKey: projectKeys.memberships,

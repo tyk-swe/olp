@@ -8,12 +8,8 @@
     gatewayURL,
     onGatewayURLChange,
     onClose
-  }: {
-    route: CodeRoute;
-    gatewayURL: string;
-    onGatewayURLChange: (value: string) => void;
-    onClose: () => void;
-  } = $props();
+  }: { route: CodeRoute; gatewayURL: string; onGatewayURLChange: (value: string) => void; onClose: () => void } =
+    $props();
 </script>
 
 <Dialog

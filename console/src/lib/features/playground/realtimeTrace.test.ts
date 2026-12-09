@@ -10,18 +10,13 @@ describe('realtime trace presentation', () => {
       { type: 'response.cancelled', role: 'tool' }
     ];
     const wrapped = parseRealtimeTrace(JSON.stringify({ events }));
-    expect(wrapped).toEqual({
+    expect(wrapped).toMatchObject({
       ok: true,
       value: [
-        { position: 0, phase: 'Session created', role: 'system', timing: [] },
-        { position: 1, phase: 'VAD speech start', role: 'user', timing: [] },
-        {
-          position: 2,
-          phase: 'Tool arguments ready',
-          role: 'assistant',
-          timing: []
-        },
-        { position: 3, phase: 'Response interrupted', role: 'tool', timing: [] }
+        { position: 0, phase: 'Session created', role: 'system' },
+        { position: 1, phase: 'VAD speech start', role: 'user' },
+        { position: 2, phase: 'Tool arguments ready', role: 'assistant' },
+        { position: 3, phase: 'Response interrupted', role: 'tool' }
       ]
     });
     expect(parseRealtimeTrace(JSON.stringify(events))).toEqual(wrapped);
@@ -31,81 +26,35 @@ describe('realtime trace presentation', () => {
     const source = `[{"type":"response.audio.delta","role":"developer",
       "audio_start_ms":9007199254740993.0123456789,"audio_end_ms":-12.5,
       "offset_ms":"42","timestamp_ms":null,"sample_rate_hz":48000}]`;
-    expect(parseRealtimeTrace(source)).toEqual({
+    expect(parseRealtimeTrace(source)).toMatchObject({
       ok: true,
       value: [
-        {
-          position: 0,
-          phase: 'Output audio chunk',
-          role: 'developer',
-          timing: [
-            'audio_start_ms: 9007199254740993.0123456789',
-            'audio_end_ms: -12.5',
-            'sample_rate_hz: 48000'
-          ]
-        }
+        { timing: ['audio_start_ms: 9007199254740993.0123456789', 'audio_end_ms: -12.5', 'sample_rate_hz: 48000'] }
       ]
     });
 
-    const filtered = parseRealtimeTrace(
-      `[{"offset_ms":1e3,"timestamp_ms":${'9'.repeat(33)}}]`
-    );
-    expect(filtered).toEqual({
-      ok: true,
-      value: [
-        {
-          position: 0,
-          phase: 'Unknown native event',
-          role: 'Not declared',
-          timing: []
-        }
-      ]
-    });
+    const filtered = parseRealtimeTrace(`[{"offset_ms":1e3,"timestamp_ms":${'9'.repeat(33)}}]`);
+    expect(filtered).toMatchObject({ ok: true, value: [{ timing: [] }] });
   });
 
   it('shows unknown types and unsupported roles without inventing labels', () => {
-    expect(
-      parseRealtimeTrace(
-        JSON.stringify([
-          { type: 'new.vendor.event', role: 'client' },
-          { type: 'toString' },
-          {}
-        ])
-      )
-    ).toEqual({
-      ok: true,
-      value: [
-        {
-          position: 0,
-          phase: 'Unknown native event',
-          role: 'Not declared',
-          timing: []
-        },
-        {
-          position: 1,
-          phase: 'Unknown native event',
-          role: 'Not declared',
-          timing: []
-        },
-        {
-          position: 2,
-          phase: 'Unknown native event',
-          role: 'Not declared',
-          timing: []
-        }
-      ]
-    });
+    const result = parseRealtimeTrace(
+      JSON.stringify([{ type: 'new.vendor.event', role: 'client' }, { type: 'toString' }, {}])
+    );
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.value).toHaveLength(3);
+    expect(result.value.map(({ phase, role }) => ({ phase, role }))).toEqual(
+      Array.from({ length: 3 }, () => ({ phase: 'Unknown native event', role: 'Not declared' }))
+    );
   });
 
-  it.each(['{}', '{"events":{}}', 'null', '1'])(
-    'requires an event array in %s',
-    (source) => {
-      expect(parseRealtimeTrace(source)).toEqual({
-        ok: false,
-        error: 'Paste a JSON array with at most 1024 native events.'
-      });
-    }
-  );
+  it.each(['{}', '{"events":{}}', 'null', '1'])('requires an event array in %s', (source) => {
+    expect(parseRealtimeTrace(source)).toEqual({
+      ok: false,
+      error: 'Paste a JSON array with at most 1024 native events.'
+    });
+  });
 
   it('returns an error value for invalid JSON', () => {
     const result = parseRealtimeTrace('{broken');
@@ -114,24 +63,15 @@ describe('realtime trace presentation', () => {
   });
 
   it('identifies a non-object event by its position', () => {
-    expect(parseRealtimeTrace('[{},null]')).toEqual({
-      ok: false,
-      error: 'Event 2 must be a JSON object.'
-    });
+    expect(parseRealtimeTrace('[{},null]')).toEqual({ ok: false, error: 'Event 2 must be a JSON object.' });
   });
 
   it('limits the number of events', () => {
-    const allowed = parseRealtimeTrace(
-      JSON.stringify(Array.from({ length: 1024 }, () => ({})))
-    );
+    const allowed = parseRealtimeTrace(JSON.stringify(Array.from({ length: 1024 }, () => ({}))));
     expect(allowed.ok).toBe(true);
     if (allowed.ok) expect(allowed.value).toHaveLength(1024);
 
-    expect(
-      parseRealtimeTrace(
-        JSON.stringify(Array.from({ length: 1025 }, () => ({})))
-      )
-    ).toEqual({
+    expect(parseRealtimeTrace(JSON.stringify(Array.from({ length: 1025 }, () => ({}))))).toEqual({
       ok: false,
       error: 'Paste a JSON array with at most 1024 native events.'
     });

@@ -42,9 +42,7 @@ export function templateDraft(saved: RouteTemplate | null): TemplateDraft {
     timeout: saved?.overall_timeout_ms ?? 60000,
     attempts: saved?.max_attempts ?? 2,
     fidelity: saved?.fidelity.mode ?? 'strict',
-    policy: saved?.routing_policy
-      ? JSON.stringify(saved.routing_policy, null, 2)
-      : '',
+    policy: saved?.routing_policy ? JSON.stringify(saved.routing_policy, null, 2) : '',
     publish: saved?.auto_publish ?? false
   };
 }
@@ -52,9 +50,7 @@ export function templateDraft(saved: RouteTemplate | null): TemplateDraft {
 export function validateTemplate(draft: TemplateDraft) {
   const policy = draft.policy.trim() ? parseJsonObject(draft.policy) : null;
   return validated<TemplateInput, TemplateField>(
-    draft.policy.trim() && !policy
-      ? { policy: 'Routing policy must be a JSON object' }
-      : {},
+    draft.policy.trim() && !policy ? { policy: 'Routing policy must be a JSON object' } : {},
     () => ({
       name: draft.name,
       project_id: draft.project || null,

@@ -10,24 +10,16 @@
   import { activeTab } from '#lib/components/tabLinks.js';
   import { owningItem, visibleItem } from '#lib/shell/navigation.js';
 
-  let { children, actions }: { children: Snippet; actions?: Snippet } =
-    $props();
+  let { children, actions }: { children: Snippet; actions?: Snippet } = $props();
 
-  const normalizePath = (value: string) =>
-    value === '/' ? '/' : value.replace(/\/+$/, '');
+  const normalizePath = (value: string) => (value === '/' ? '/' : value.replace(/\/+$/, ''));
 
   const access = useRole();
   const pathname = $derived(normalizePath(page.url.pathname));
   const item = $derived(owningItem(pathname));
-  const isIndex = $derived(
-    item !== undefined && pathname === normalizePath(item.href)
-  );
-  const visible = $derived(
-    item && access.user ? visibleItem(item, access.user) : null
-  );
-  const current = $derived(
-    visible ? activeTab(pathname, visible.tabs) : undefined
-  );
+  const isIndex = $derived(item !== undefined && pathname === normalizePath(item.href));
+  const visible = $derived(item && access.user ? visibleItem(item, access.user) : null);
+  const current = $derived(visible ? activeTab(pathname, visible.tabs) : undefined);
 
   $effect(() => {
     if (visible && !current && isIndex)
@@ -37,24 +29,16 @@
 </script>
 
 {#if item}
-  <PageTitle
-    title={current && current.label !== item.label
-      ? `${current.label} · ${item.label}`
-      : item.label}
-  />
+  <PageTitle title={current && current.label !== item.label ? `${current.label} · ${item.label}` : item.label} />
   <PageHeader title={item.label} description={item.description} {actions} />
 {/if}
 {#if !visible}
-  <EmptyState title="Nothing here for your role">
-    Ask an owner for access if you need this page.
-  </EmptyState>
+  <EmptyState title="Nothing here for your role">Ask an owner for access if you need this page.</EmptyState>
 {:else}
   <Tabs tabs={visible.tabs} label={item?.label ?? ''} />
   {#if current}
     {@render children()}
   {:else if !isIndex}
-    <EmptyState title="Nothing here for your role">
-      Ask an owner for access if you need this page.
-    </EmptyState>
+    <EmptyState title="Nothing here for your role">Ask an owner for access if you need this page.</EmptyState>
   {/if}
 {/if}

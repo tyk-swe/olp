@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Button from '#lib/components/Button.svelte';
   import { goto } from '$app/navigation';
   import { resolve } from '$app/paths';
   import { page } from '$app/state';
@@ -34,30 +35,16 @@
   const client = useQueryClient();
   const saveMutation = useMutation();
   const revokeAction = useAction();
-  const working = $derived(
-    saveMutation.busy || revokeAction.busy || grantView.busy
-  );
-  const pageError = $derived(
-    saveMutation.error || revokeAction.error || loadFailure || grantView.error
-  );
-  const grants = createQuery(() => ({
-    queryKey: agentKeys.grants(),
-    queryFn: ({ signal }) => listMCPGrants(signal)
-  }));
-  const servers = createQuery(() => ({
-    ...agentQueries.servers(),
-    enabled: access.allows('GET /api/v1/mcp-servers')
-  }));
+  const working = $derived(saveMutation.busy || revokeAction.busy || grantView.busy);
+  const pageError = $derived(saveMutation.error || revokeAction.error || loadFailure || grantView.error);
+  const grants = createQuery(() => ({ queryKey: agentKeys.grants(), queryFn: ({ signal }) => listMCPGrants(signal) }));
+  const servers = createQuery(() => ({ ...agentQueries.servers(), enabled: access.allows('GET /api/v1/mcp-servers') }));
   const agents = createQuery(() => ({
     ...publicationQueries.list('agents'),
     enabled: access.allows('GET /api/v1/agents')
   }));
-  const canManage = $derived(
-    access.allows('POST /api/v1/mcp-servers/{server_id}/grant-enrollments')
-  );
-  const canManageAgents = $derived(
-    access.allows('POST /api/v1/agents/{agent_id}/grant-enrollments')
-  );
+  const canManage = $derived(access.allows('POST /api/v1/mcp-servers/{server_id}/grant-enrollments'));
+  const canManageAgents = $derived(access.allows('POST /api/v1/agents/{agent_id}/grant-enrollments'));
   const captureOwner = usePrincipalLifetime(() => {
     selectionEpoch += 1;
     pageState = initialState();
@@ -67,10 +54,7 @@
     pageState = { ...pageState, ...values };
   };
   const setField = (field: keyof Fields, value: string) => {
-    pageState = {
-      ...pageState,
-      fields: { ...pageState.fields, [field]: value }
-    };
+    pageState = { ...pageState, fields: { ...pageState.fields, [field]: value } };
   };
   const clearProblems = () => {
     loadFailure = '';
@@ -83,11 +67,7 @@
     if (sanitized !== null) {
       clearProblems();
       const search = new URL(sanitized, location).search;
-      void goto(resolve(`agents/grants${search}`), {
-        replace: true,
-        reset: false,
-        state: page.state
-      });
+      void goto(resolve(`agents/grants${search}`), { replace: true, reset: false, state: page.state });
     }
   }
   onMount(() => consumeLocation(new URL(window.location.href)));
@@ -143,37 +123,25 @@
           endpoint: observed.server.endpoint,
           enabled: observed.server.enabled,
           delegation: fields.delegatedIssuer.trim()
-            ? {
-                issuer: fields.delegatedIssuer.trim(),
-                audience: fields.delegatedAudience.trim()
-              }
+            ? { issuer: fields.delegatedIssuer.trim(), audience: fields.delegatedAudience.trim() }
             : null,
-          ...(fields.signingKey
-            ? { delegation_private_key: fields.signingKey }
-            : {}),
-          ...(fields.entraClientSecret
-            ? { entra_client_secret: fields.entraClientSecret }
-            : {}),
+          ...(fields.signingKey ? { delegation_private_key: fields.signingKey } : {}),
+          ...(fields.entraClientSecret ? { entra_client_secret: fields.entraClientSecret } : {}),
           oauth: {
             client_id: fields.clientID.trim(),
             audience: fields.audience.trim(),
             scopes: fields.scopes.trim().split(/\s+/),
             ...(fields.entraIssuer.trim()
               ? { entra_obo: { issuer: fields.entraIssuer.trim() } }
-              : {
-                  authorization_endpoint: fields.authorizationEndpoint.trim()
-                }),
+              : { authorization_endpoint: fields.authorizationEndpoint.trim() }),
             token_endpoint: fields.tokenEndpoint.trim(),
             ...(!fields.entraIssuer.trim() && fields.deviceEndpoint.trim()
-              ? {
-                  device_authorization_endpoint: fields.deviceEndpoint.trim()
-                }
+              ? { device_authorization_endpoint: fields.deviceEndpoint.trim() }
               : {})
           }
         }
       },
-      (submission, requestId) =>
-        saveServer(submission.current, submission.input, requestId),
+      (submission, requestId) => saveServer(submission.current, submission.input, requestId),
       async (saved, current) => {
         if (!active() || !current()) return;
         patch({
@@ -181,26 +149,16 @@
           fields: {
             ...pageState.fields,
             entraClientSecret:
-              pageState.fields.entraClientSecret === fields.entraClientSecret
-                ? ''
-                : pageState.fields.entraClientSecret,
-            signingKey:
-              pageState.fields.signingKey === fields.signingKey
-                ? ''
-                : pageState.fields.signingKey
+              pageState.fields.entraClientSecret === fields.entraClientSecret ? '' : pageState.fields.entraClientSecret,
+            signingKey: pageState.fields.signingKey === fields.signingKey ? '' : pageState.fields.signingKey
           }
         });
         notify('Personal authorization configuration saved');
-        await client.invalidateQueries(
-          { queryKey: agentKeys.servers() },
-          { throwOnError: true }
-        );
+        await client.invalidateQueries({ queryKey: agentKeys.servers() }, { throwOnError: true });
       },
       {
         failure: (cause, stage) =>
-          stage === 'accept'
-            ? `Write saved, but refreshing failed. ${errorMessage(cause)}`
-            : errorMessage(cause)
+          stage === 'accept' ? `Write saved, but refreshing failed. ${errorMessage(cause)}` : errorMessage(cause)
       }
     );
   }
@@ -208,20 +166,12 @@
   async function startEnrollment() {
     if (!pageState.server || working) return;
     clearProblems();
-    await enrollment.begin({
-      kind: 'server',
-      id: pageState.server.id,
-      keyId: pageState.fields.keyID
-    });
+    await enrollment.begin({ kind: 'server', id: pageState.server.id, keyId: pageState.fields.keyID });
   }
   async function startAgentEnrollment() {
     if (working) return;
     clearProblems();
-    await enrollment.begin({
-      kind: 'agent',
-      id: pageState.agentID,
-      keyId: pageState.agentKeyID
-    });
+    await enrollment.begin({ kind: 'agent', id: pageState.agentID, keyId: pageState.agentKeyID });
   }
 
   async function runEnrollment(action: () => Promise<void>) {
@@ -245,26 +195,19 @@
       () => revokeMCPGrant(grantID),
       async (_, current) => {
         if (owner() && current()) {
-          await client.invalidateQueries(
-            { queryKey: agentKeys.grants() },
-            { throwOnError: true }
-          );
+          await client.invalidateQueries({ queryKey: agentKeys.grants() }, { throwOnError: true });
         }
       },
       {
         key: grantID,
         failure: (cause, stage) =>
-          stage === 'accept'
-            ? `Write saved, but refreshing failed. ${errorMessage(cause)}`
-            : errorMessage(cause)
+          stage === 'accept' ? `Write saved, but refreshing failed. ${errorMessage(cause)}` : errorMessage(cause)
       }
     );
   }
 </script>
 
-<svelte:window
-  onhashchange={() => consumeLocation(new URL(window.location.href))}
-/>
+<svelte:window onhashchange={() => consumeLocation(new URL(window.location.href))} />
 
 <PageTitle title="Personal tool grants" />
 <PageHeader
@@ -278,17 +221,11 @@
 {#if grantView.handoffToken}
   <section class="card stack-card">
     <h2>Claim enrollment</h2>
-    <p class="section-help">
-      This one-use link binds enrollment to your signed-in account
-    </p>
+    <p class="section-help">This one-use link binds enrollment to your signed-in account</p>
     <div class="page-actions">
-      <button
-        class="button button-primary"
-        disabled={working}
-        onclick={() => runEnrollment(enrollment.claim)}
-      >
+      <Button variant="primary" disabled={working} onclick={() => runEnrollment(enrollment.claim)}>
         Claim enrollment
-      </button>
+      </Button>
     </div>
   </section>
 {/if}
@@ -297,22 +234,14 @@
     <h2>Authorize personal access</h2>
     {#if grantView.callbackCode}
       <div class="page-actions">
-        <button
-          class="button button-primary"
-          disabled={working}
-          onclick={() => runEnrollment(enrollment.completeCallback)}
-        >
+        <Button variant="primary" disabled={working} onclick={() => runEnrollment(enrollment.completeCallback)}>
           Complete authorization
-        </button>
+        </Button>
       </div>
     {:else if grantView.authorization?.device}
       <p>
         Enter <code>{grantView.authorization.device.user_code}</code> at
-        <a
-          href={grantView.authorization.device.verification_url}
-          target="_blank"
-          rel="noreferrer"
-        >
+        <a href={grantView.authorization.device.verification_url} target="_blank" rel="noreferrer">
           the authorization page
         </a>
       </p>
@@ -320,41 +249,30 @@
         Check again after {grantView.authorization.device.interval} seconds
       </p>
       <div class="page-actions">
-        <button
-          class="button button-primary"
-          disabled={working}
-          onclick={() => runEnrollment(enrollment.poll)}
-        >
+        <Button variant="primary" disabled={working} onclick={() => runEnrollment(enrollment.poll)}>
           Check device approval
-        </button>
+        </Button>
       </div>
     {:else if grantView.authorization?.authorization_url}
       <div class="page-actions">
-        <a
-          class="button button-primary"
-          href={grantView.authorization.authorization_url}
-        >
-          Sign in upstream
-        </a>
+        <a class="button button-primary" href={grantView.authorization.authorization_url}> Sign in upstream </a>
       </div>
     {:else}
       <div class="page-actions">
-        <button
-          class="button button-primary"
+        <Button
+          variant="primary"
           disabled={working}
-          onclick={() =>
-            runEnrollment(() => enrollment.authorize('authorization_code'))}
+          onclick={() => runEnrollment(() => enrollment.authorize('authorization_code'))}
         >
           Authorize in browser
-        </button>
-        <button
-          class="button button-secondary"
+        </Button>
+        <Button
+          variant="secondary"
           disabled={working}
-          onclick={() =>
-            runEnrollment(() => enrollment.authorize('device_code'))}
+          onclick={() => runEnrollment(() => enrollment.authorize('device_code'))}
         >
           Use device authorization
-        </button>
+        </Button>
       </div>
     {/if}
   </section>
@@ -374,14 +292,7 @@
 {#if canManageAgents}
   <section class="section">
     <h2>Agent authorization</h2>
-    <AgentAuthorizationForm
-      {pageState}
-      {agents}
-      {working}
-      {patch}
-      {enrollment}
-      {startAgentEnrollment}
-    />
+    <AgentAuthorizationForm {pageState} {agents} {working} {patch} {enrollment} {startAgentEnrollment} />
   </section>
 {/if}
 {#if grantView.enrollmentURL}<div class="page-actions continue">
@@ -390,12 +301,7 @@
       href={grantView.enrollmentURL}
       onclick={(event) => {
         event.preventDefault();
-        consumeLocation(
-          new URL(
-            new URL(grantView.enrollmentURL, window.location.href).hash,
-            window.location.href
-          )
-        );
+        consumeLocation(new URL(new URL(grantView.enrollmentURL, window.location.href).hash, window.location.href));
       }}
     >
       Continue personal enrollment

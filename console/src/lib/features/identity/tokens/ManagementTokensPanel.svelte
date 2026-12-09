@@ -1,21 +1,14 @@
 <script lang="ts">
-  import ScrollTable from '#lib/components/ScrollTable.svelte';
+  import Button from '#lib/components/Button.svelte';
+  import QueryTable from '#lib/components/QueryTable.svelte';
   import { confirmAction } from '#lib/components/confirm.js';
   import Callout from '#lib/components/Callout.svelte';
   import CopyButton from '#lib/components/CopyButton.svelte';
   import Dialog from '#lib/components/Dialog.svelte';
-  import EmptyState from '#lib/components/EmptyState.svelte';
   import { notify } from '#lib/components/toasts.svelte.js';
-  import { usePrincipalLifetime } from '#lib/editing/mutationIntent.svelte.js';
   import { useMutation } from '#lib/editing/action.svelte.js';
-  import QueryView from '#lib/components/QueryView.svelte';
   import ManagementTokenForm from './ManagementTokenForm.svelte';
-  import {
-    tokenServerFields,
-    validateToken,
-    type TokenDraft,
-    type TokenField
-  } from './tokenDraft';
+  import { tokenServerFields, validateToken, type TokenDraft, type TokenField } from './tokenDraft';
   import { createQuery, keepPreviousData } from '@tanstack/svelte-query';
   import { managementTokenKeys } from '#lib/features/identity/tokens/tokenKeys.js';
   import {
@@ -27,12 +20,8 @@
   } from '#lib/features/identity/tokens/api.js';
   import { projectQueries } from '#lib/domain/projects/queries.js';
   import { errorMessage } from '#lib/management/http.js';
-  import {
-    cursorPaginationProps,
-    emptyCursorHistory
-  } from '#lib/listing/pagination.js';
+  import { emptyCursorHistory } from '#lib/listing/pagination.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
-  import CursorPagination from '#lib/components/CursorPagination.svelte';
   import ReadOnlyNote from '#lib/components/ReadOnlyNote.svelte';
   import SecretDialog from '#lib/components/SecretDialog.svelte';
   import { formatDate, stateTitle } from '#lib/format.js';
@@ -60,27 +49,13 @@
     enabled: isOwner,
     placeholderData: keepPreviousData
   }));
-  const nextCursor = $derived(
-    tokens.isPlaceholderData ? undefined : tokens.data?.nextCursor
-  );
-  const projects = createQuery(() => ({
-    ...projectQueries.all(),
-    enabled: isOwner
-  }));
-  const projectNames = $derived(
-    new Map((projects.data ?? []).map((item) => [item.id, item.name]))
-  );
-
-  usePrincipalLifetime(() => {
-    tokenSecret = null;
-    creating = false;
-  });
+  const tokensEmpty = $derived(!tokens.data?.items.length && pagination.history.length === 0);
+  const projects = createQuery(() => ({ ...projectQueries.all(), enabled: isOwner }));
+  const projectNames = $derived(new Map((projects.data ?? []).map((item) => [item.id, item.name])));
 
   function projectScopeLabel(token: ManagementToken): string {
     if (token.all_projects) return 'All projects';
-    const names = (token.project_ids ?? [])
-      .map((id) => projectNames.get(id) ?? id)
-      .join(', ');
+    const names = (token.project_ids ?? []).map((id) => projectNames.get(id) ?? id).join(', ');
     return names || 'No projects';
   }
 
@@ -93,9 +68,7 @@
       checked.value,
       () => ({
         ...checked.value,
-        expiresAt: new Date(
-          Date.now() + checked.value.expiresInDays * 24 * 60 * 60 * 1000
-        ).toISOString()
+        expiresAt: new Date(Date.now() + checked.value.expiresInDays * 24 * 60 * 60 * 1000).toISOString()
       }),
       (submission, requestId) =>
         createManagementToken(
@@ -161,14 +134,7 @@
           copiedLabel="Token copied"
           class="button button-secondary"
         />
-        <button
-          class="button button-primary"
-          type="button"
-          data-autofocus
-          onclick={close}
-        >
-          I have saved it
-        </button>
+        <Button variant="primary" data-autofocus onclick={close}>I have saved it</Button>
       </div>
     {/snippet}
   </SecretDialog>
@@ -183,29 +149,23 @@
 {:else}
   <div class="toolbar">
     <p class="lede">
-      Tokens let scripts and CI call the management API with only the
-      permissions you pick. Each secret is shown once.
+      Tokens let scripts and CI call the management API with only the permissions you pick. Each secret is shown once.
     </p>
     <div class="page-actions">
-      <button
-        class="button button-primary"
-        type="button"
+      <Button
+        variant="primary"
         onclick={() => {
           createMutation.reset();
           creating = true;
         }}
       >
         New token
-      </button>
+      </Button>
     </div>
   </div>
 {/if}
 {#if isOwner && creating}
-  <Dialog
-    title="New management token"
-    placement="side"
-    onClose={() => (creating = false)}
-  >
+  <Dialog title="New management token" placement="side" onClose={() => (creating = false)}>
     <ManagementTokenForm
       submitting={createMutation.busy}
       error={createMutation.error}
@@ -217,76 +177,60 @@
 {/if}
 
 {#if isOwner}
-  <QueryView
+  <QueryTable
     query={tokens}
+    rows={tokens.data?.items}
+    key={(token) => token.id}
+    label="Management tokens"
     loading="Loading management tokens…"
     errorTitle="Tokens could not be loaded"
-    failure={errorMessage(tokens.error)}
-    emptyWhen={!tokens.data?.items.length && pagination.history.length === 0}
-    updating={tokens.isPlaceholderData}
+    busy={tokens.isPlaceholderData}
+    emptyWhen={tokensEmpty}
+    emptyTitle="No management tokens yet"
+    emptyText="Create one when a script or pipeline needs to manage this installation."
+    columns={[
+      'Name / created by',
+      'Scopes',
+      'Projects',
+      'Status',
+      'Expires / created',
+      { label: 'Actions', hidden: true }
+    ]}
+    pages={tokensEmpty
+      ? undefined
+      : { state: pagination, next: tokens.data?.nextCursor, label: 'Management token pages' }}
   >
-    {#snippet empty()}
-      <EmptyState title="No management tokens yet">
-        Create one when a script or pipeline needs to manage this installation.
-      </EmptyState>
+    {#snippet row(token)}
+      <td>
+        <strong>{token.name}</strong><br /><small>Created by {token.created_by_email}</small>
+      </td>
+      <td><code>{token.scopes.join(', ')}</code></td>
+      <td>{projectScopeLabel(token)}</td>
+      <td>
+        <span
+          class:success={status(token) === 'active'}
+          class:warning={status(token) === 'expired'}
+          class:danger={status(token) === 'revoked'}
+          class="badge"
+        >
+          {stateTitle(status(token))}
+        </span>{#if token.revoked_at}<br /><small>Revoked {formatDate(token.revoked_at)}</small>{/if}
+      </td>
+      <td>
+        {formatDate(token.expires_at)}<br /><small>Created {formatDate(token.created_at)}</small>
+      </td>
+      <td>
+        {#if status(token) === 'active'}<Button
+            variant="danger"
+            small
+            onclick={() => revoke(token)}
+            disabled={busy || tokens.isPlaceholderData}
+          >
+            Revoke
+          </Button>{/if}
+      </td>
     {/snippet}
-    <ScrollTable label="Management tokens" busy={tokens.isPlaceholderData}>
-      <table class="data-table">
-        <thead>
-          <tr>
-            <th>Name / created by</th><th>Scopes</th><th>Projects</th><th>
-              Status
-            </th><th>Expires / created</th><th>
-              <span class="sr-only">Actions</span>
-            </th>
-          </tr>
-        </thead>
-        <tbody>
-          {#each tokens.data?.items ?? [] as token (token.id)}
-            <tr>
-              <td>
-                <strong>{token.name}</strong><br /><small>
-                  Created by {token.created_by_email}
-                </small>
-              </td><td><code>{token.scopes.join(', ')}</code></td>
-              <td>{projectScopeLabel(token)}</td>
-              <td>
-                <span
-                  class:success={status(token) === 'active'}
-                  class:warning={status(token) === 'expired'}
-                  class:danger={status(token) === 'revoked'}
-                  class="badge"
-                >
-                  {stateTitle(status(token))}
-                </span>{#if token.revoked_at}<br /><small>
-                    Revoked {formatDate(token.revoked_at)}
-                  </small>{/if}
-              </td>
-              <td>
-                {formatDate(token.expires_at)}<br /><small>
-                  Created {formatDate(token.created_at)}
-                </small>
-              </td>
-              <td>
-                {#if status(token) === 'active'}<button
-                    class="button button-danger button-sm"
-                    type="button"
-                    onclick={() => revoke(token)}
-                    disabled={busy || tokens.isPlaceholderData}
-                  >
-                    Revoke
-                  </button>{/if}
-              </td>
-            </tr>
-          {/each}
-        </tbody>
-      </table>
-    </ScrollTable>
-    <CursorPagination
-      {...cursorPaginationProps(pagination, nextCursor)}
-      label="Management token pages"
-    />
-  </QueryView>
+  </QueryTable>
 {/if}
 
 <style>

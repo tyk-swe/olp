@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Button from '#lib/components/Button.svelte';
   import type { PublicationSummary } from '#lib/domain/publications/api.js';
   import type { PageState } from './grantsState.js';
   import type { PersonalGrantEnrollment } from './grantEnrollment.svelte';
@@ -53,11 +54,6 @@
     />
   </label>
   <div class="page-actions">
-    <button
-      class="button button-secondary"
-      disabled={working || !pageState.agentID}
-    >
-      Start agent key enrollment
-    </button>
+    <Button type="submit" disabled={working || !pageState.agentID}>Start agent key enrollment</Button>
   </div>
 </form>

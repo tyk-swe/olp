@@ -1,16 +1,13 @@
 <script lang="ts" generics="Input, Field extends string = never">
   import { onDestroy, type Snippet } from 'svelte';
+  import Button from '#lib/components/Button.svelte';
   import { confirmAction } from '#lib/components/confirm.js';
   import { useMutation } from '#lib/editing/action.svelte.js';
   import { focusFormError } from '#lib/editing/focusError.js';
   import { usePrincipalLifetime } from '#lib/editing/mutationIntent.svelte.js';
   import { confirmDiscardChanges } from '#lib/editing/unsavedChanges.js';
   import type { FieldErrors, Validation } from '#lib/editing/validation.js';
-  import {
-    ApiProblem,
-    errorMessage,
-    unanswered
-  } from '#lib/management/http.js';
+  import { ApiProblem, errorMessage, unanswered } from '#lib/management/http.js';
   import { mutationError } from './presentation';
 
   let {
@@ -51,19 +48,8 @@
     submittingLabel?: string;
     secondarySubmitLabel?: string;
     persistSecondary?: (input: Input, requestId: string) => Promise<unknown>;
-    confirmSubmit?: (
-      input: Input,
-      mode: 'primary' | 'secondary'
-    ) => Promise<boolean>;
-    children: Snippet<
-      [
-        {
-          fieldErrors: FieldErrors<Field>;
-          locked: boolean;
-          markDirty: () => void;
-        }
-      ]
-    >;
+    confirmSubmit?: (input: Input, mode: 'primary' | 'secondary') => Promise<boolean>;
+    children: Snippet<[{ fieldErrors: FieldErrors<Field>; locked: boolean; markDirty: () => void }]>;
   } = $props();
 
   const mutation = useMutation<Field>();
@@ -79,9 +65,7 @@
     locked = undefined;
   });
 
-  $effect(() =>
-    onDraftChange(dirty || submitted || blocked || lockFields || mutation.busy)
-  );
+  $effect(() => onDraftChange(dirty || submitted || blocked || lockFields || mutation.busy));
   $effect(() => onBusyChange?.(mutation.busy || enrolling));
   onDestroy(() => {
     onDraftChange(false);
@@ -93,8 +77,7 @@
   }
 
   function cancel() {
-    if (confirmDiscardChanges(dirty || submitted || blocked || lockFields))
-      onCancel();
+    if (confirmDiscardChanges(dirty || submitted || blocked || lockFields)) onCancel();
   }
 
   async function editRequest() {
@@ -126,10 +109,7 @@
     if (input === undefined) return;
     const activeMode = submitted ? lockedMode : mode;
     if (confirmSubmit && !(await confirmSubmit(input, activeMode))) return;
-    const runner =
-      activeMode === 'secondary' && persistSecondary
-        ? persistSecondary
-        : persist;
+    const runner = activeMode === 'secondary' && persistSecondary ? persistSecondary : persist;
     const ok = await mutation.submit(
       input,
       runner,
@@ -143,10 +123,7 @@
           if (stage === 'accept') {
             return `Changes saved, but the page could not update. ${errorMessage(cause)}`;
           }
-          if (
-            creating &&
-            (unanswered(cause) || !(cause instanceof ApiProblem))
-          ) {
+          if (creating && (unanswered(cause) || !(cause instanceof ApiProblem))) {
             locked = input;
             lockedMode = activeMode;
           } else {
@@ -165,21 +142,14 @@
   }
 </script>
 
-<div class="editor-shell" aria-label={`Code-mode ${title} editor`}>
+<div class="editor-shell stack" aria-label={`Code-mode ${title} editor`}>
   {#if referenceError}
     <p role="alert" class="inline-problem">
-      Some choices could not be loaded. Existing selections are kept. Close and
-      reopen to retry.
+      Some choices could not be loaded. Existing selections are kept. Close and reopen to retry.
     </p>
   {/if}
-  <form
-    bind:this={formElement}
-    novalidate
-    onsubmit={save}
-    oninput={markDirty}
-    onchange={markDirty}
-  >
-    <fieldset disabled={mutation.busy || submitted || lockFields || !allowed}>
+  <form class="stack" bind:this={formElement} novalidate onsubmit={save} oninput={markDirty} onchange={markDirty}>
+    <fieldset class="stack" disabled={mutation.busy || submitted || lockFields || !allowed}>
       {@render children({
         fieldErrors: mutation.fieldErrors,
         locked: mutation.busy || submitted || lockFields,
@@ -192,71 +162,24 @@
           {mutation.error}
         </p>
       {/if}
-      <button
-        class="button button-primary"
-        type="submit"
-        aria-busy={mutation.busy}
-        disabled={mutation.busy || blocked || !allowed}
-      >
-        {mutation.busy
-          ? submittingLabel
-          : submitted
-            ? 'Retry save'
-            : submitLabel}
-      </button>
+      <Button type="submit" variant="primary" busy={mutation.busy} disabled={blocked || !allowed}>
+        {mutation.busy ? submittingLabel : submitted ? 'Retry save' : submitLabel}
+      </Button>
       {#if secondarySubmitLabel && persistSecondary && !submitted}
-        <button
-          class="button button-secondary"
-          type="button"
-          disabled={mutation.busy || blocked || !allowed}
-          onclick={() => void runSave('secondary')}
-        >
+        <Button disabled={mutation.busy || blocked || !allowed} onclick={() => void runSave('secondary')}>
           {secondarySubmitLabel}
-        </button>
+        </Button>
       {/if}
-      <button
-        class="button button-quiet"
-        type="button"
-        disabled={mutation.busy || enrolling}
-        onclick={cancel}
-      >
-        Cancel
-      </button>
+      <Button variant="quiet" disabled={mutation.busy || enrolling} onclick={cancel}>Cancel</Button>
       {#if submitted}
-        <button
-          class="button button-quiet"
-          type="button"
-          disabled={mutation.busy || !allowed}
-          onclick={editRequest}
-        >
-          Edit request
-        </button>
-        <p class="inline-status">
-          Retry keeps the original submission to recover a lost response.
-        </p>
+        <Button variant="quiet" disabled={mutation.busy || !allowed} onclick={editRequest}>Edit request</Button>
+        <p class="inline-status">Retry keeps the original submission to recover a lost response.</p>
       {/if}
     </div>
   </form>
 </div>
 
 <style>
-  .editor-shell {
-    display: grid;
-    gap: var(--space);
-  }
-
-  form,
-  form :global(fieldset) {
-    display: grid;
-    gap: var(--space);
-  }
-
-  form :global(fieldset) {
-    min-width: 0;
-    padding: 0;
-    margin: 0;
-  }
-
   form :global(legend) {
     margin-bottom: 0.4rem;
     font-weight: 600;

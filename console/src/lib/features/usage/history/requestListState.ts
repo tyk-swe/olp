@@ -1,21 +1,10 @@
-import type { ReadonlyURLSearchParams } from '$app/state';
 import type { RequestFilters } from '#lib/domain/requests/api.js';
+import { wholeNumber } from '#lib/editing/validation.js';
 import { OPERATION_KINDS } from '#lib/management/enums.js';
 import { REQUEST_PAGE_SIZE } from '#lib/management/pageSizes.js';
-import {
-  filteredListState,
-  type FilteredListState
-} from '#lib/listing/pagination.js';
-import {
-  formTimeValue,
-  preservedTime,
-  querySearch,
-  rangeProblem,
-  readForm,
-  timeProblem,
-  uuidProblem
-} from '#lib/listing/filters.js';
-import type { ListUrlSpec } from '#lib/listing/urlSync.svelte.js';
+import { filteredUrlList } from '#lib/listing/filteredUrlList.js';
+import { preservedTime, rangeProblem, timeProblem, uuidProblem } from '#lib/listing/filters.js';
+import type { FilteredListState } from '#lib/listing/pagination.js';
 
 export type RequestForm = {
   route: string;
@@ -52,10 +41,7 @@ const params = {
   startedBefore: 'started_before'
 } as const;
 
-export function requestFilters(
-  state: RequestForm,
-  applied?: RequestQuery
-): RequestQuery {
+export function requestFilters(state: RequestForm, applied?: RequestQuery): RequestQuery {
   return {
     limit: REQUEST_PAGE_SIZE,
     route: state.route.trim() || undefined,
@@ -74,30 +60,7 @@ export function requestFilters(
   };
 }
 
-export const requestList = filteredListState({
-  emptyForm: (): RequestForm => ({
-    route: '',
-    providerId: '',
-    model: '',
-    apiKeyId: '',
-    projectId: '',
-    sessionId: '',
-    attributionKey: '',
-    attributionValue: '',
-    operation: '',
-    statusCode: '',
-    errorClass: '',
-    startedAfter: '',
-    startedBefore: ''
-  }),
-  toQuery: requestFilters
-});
-
-export function requestProblem(
-  form: RequestForm,
-  fromUrl = false,
-  applied?: RequestQuery
-): string | null {
+export function requestProblem(form: RequestForm, fromUrl = false, applied?: RequestQuery): string | null {
   const ids = uuidProblem([
     [form.providerId, 'Provider ID'],
     [form.apiKeyId, 'API key ID'],
@@ -114,11 +77,10 @@ export function requestProblem(
   const operation = form.operation.trim();
   if (operation && !(OPERATION_KINDS as readonly string[]).includes(operation))
     return `Unknown operation: ${form.operation}`;
-  if (
-    form.statusCode &&
-    (!/^\d+$/.test(form.statusCode) || Number(form.statusCode) > 65535)
-  )
-    return `Status code must be an integer from 0 to 65535: ${form.statusCode}`;
+  const statusError = form.statusCode
+    ? wholeNumber(form.statusCode, { max: 65535 }, `Status code must be an integer from 0 to 65535: ${form.statusCode}`)
+    : undefined;
+  if (statusError) return statusError;
   const times = timeProblem(
     [
       [form.startedAfter, 'Started after'],
@@ -128,41 +90,21 @@ export function requestProblem(
   );
   if (times) return times;
   const query = requestFilters(form, applied);
-  return rangeProblem(
-    query.started_after,
-    query.started_before,
-    'Started before must be later than started after.'
-  );
+  return rangeProblem(query.started_after, query.started_before, 'Started before must be later than started after.');
 }
 
-export function readRequestForm(search: ReadonlyURLSearchParams): RequestForm {
-  return readForm<RequestForm>(search, params);
-}
-
-export function requestState(
-  search: ReadonlyURLSearchParams
-): RequestListState {
-  const form = readRequestForm(search);
-  return {
-    ...requestList.empty(),
-    ...form,
-    applied: requestFilters(form),
-    startedAfter: formTimeValue(form.startedAfter),
-    startedBefore: formTimeValue(form.startedBefore)
-  };
-}
-
-export function requestSearch(applied: RequestQuery): string {
-  return querySearch(applied, Object.values(params));
-}
-
-export const requestUrl: ListUrlSpec<RequestListState> = {
+const requestUrlList = filteredUrlList<RequestForm, RequestQuery>({
   path: 'requests',
+  params,
+  timeFields: ['startedAfter', 'startedBefore'],
+  toQuery: requestFilters,
+  problem: requestProblem
+});
+
+export const {
+  list: requestList,
+  readForm: readRequestForm,
   state: requestState,
-  search: (search) => {
-    const form = readRequestForm(search);
-    return requestProblem(form, true)
-      ? null
-      : requestSearch(requestFilters(form));
-  }
-};
+  search: requestSearch,
+  url: requestUrl
+} = requestUrlList;

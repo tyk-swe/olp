@@ -1,11 +1,10 @@
 <script lang="ts">
+  import InputField from '#lib/components/InputField.svelte';
+  import Button from '#lib/components/Button.svelte';
   import PageHeader from '#lib/components/PageHeader.svelte';
   import { useServiceCapabilities } from '#lib/session/serviceCapabilities.svelte.js';
   const services = useServiceCapabilities();
-  import {
-    focusFormError,
-    focusErrorSummary
-  } from '#lib/editing/focusError.js';
+  import { focusFormError, focusErrorSummary } from '#lib/editing/focusError.js';
   import { holdsIncompleteDateTime } from '#lib/editing/dateInput.js';
   import { routeQueries } from '#lib/domain/routes/queries.js';
 
@@ -50,9 +49,7 @@
     onClearError: () => void;
   } = $props();
 
-  const canManage = $derived(
-    permissionToManage && !editing?.workload_issuer_id
-  );
+  const canManage = $derived(permissionToManage && !editing?.workload_issuer_id);
 
   let form = $state(createApiKeyFormState());
   let errors = $state<Record<string, string>>({});
@@ -63,19 +60,11 @@
   const routes = createQuery(routeQueries.all);
   const groups = createQuery(budgetGroupQueries.all);
 
-  const formProject = $derived(
-    editing ? (editing.project_id ?? null) : form.projectId || null
-  );
-  const matchingGroups = $derived(
-    (groups.data ?? []).filter((group) => group.project_id === formProject)
-  );
+  const formProject = $derived(editing ? (editing.project_id ?? null) : form.projectId || null);
+  const matchingGroups = $derived((groups.data ?? []).filter((group) => group.project_id === formProject));
 
   $effect(() => {
-    if (
-      form.budgetGroupId &&
-      groups.data &&
-      !matchingGroups.some((group) => group.id === form.budgetGroupId)
-    ) {
+    if (form.budgetGroupId && groups.data && !matchingGroups.some((group) => group.id === form.budgetGroupId)) {
       form.budgetGroupId = '';
     }
   });
@@ -94,9 +83,7 @@
   }
 
   function toggle(list: string[], value: string, checked: boolean) {
-    return checked
-      ? [...new Set([...list, value])]
-      : list.filter((item) => item !== value);
+    return checked ? [...new Set([...list, value])] : list.filter((item) => item !== value);
   }
 
   async function submit(event: SubmitEvent) {
@@ -157,48 +144,21 @@
 {/if}
 
 <p class="sr-only" role="status">{busy ? 'Saving key policy…' : ''}</p>
-<form
-  class="card key-form"
-  aria-busy={Boolean(busy)}
-  onsubmit={submit}
-  oninput={touch}
-  onchange={touch}
-  novalidate
->
+<form class="card key-form" aria-busy={Boolean(busy)} onsubmit={submit} oninput={touch} onchange={touch} novalidate>
   <section aria-labelledby="identity-heading">
     <h2 id="identity-heading">Basics</h2>
     <div class="form-grid">
-      <div class="form-field">
-        <label for="key-name">Key name</label><input
-          id="key-name"
-          bind:value={form.name}
-          disabled={!canManage}
-          aria-invalid={errors.name ? 'true' : undefined}
-          aria-describedby={errors.name ? 'key-name-error' : undefined}
-        />{#if errors.name}<small class="field-error" id="key-name-error">
-            {errors.name}
-          </small>{/if}
-      </div>
-      <div class="form-field">
-        <label for="key-expiry">Expires at (optional)</label><input
-          id="key-expiry"
-          type="datetime-local"
-          bind:value={form.expiresAt}
-          disabled={!canManage}
-          aria-invalid={errors.expiresAt ? 'true' : undefined}
-          aria-describedby={errors.expiresAt ? 'key-expiry-error' : undefined}
-        />{#if errors.expiresAt}<small
-            class="field-error"
-            id="key-expiry-error"
-          >
-            {errors.expiresAt}
-          </small>{/if}
-      </div>
-      {#if !editing}<ProjectScopeField
-          id="key-project"
-          bind:value={form.projectId}
-          disabled={!canManage}
-        />{:else}<div class="form-field">
+      <InputField label="Key name" bind:value={form.name} disabled={!canManage} error={errors.name} />
+      <InputField
+        label="Expires at (optional)"
+        type="datetime-local"
+        bind:value={form.expiresAt}
+        disabled={!canManage}
+        error={errors.expiresAt}
+      />
+      {#if !editing}<ProjectScopeField id="key-project" bind:value={form.projectId} disabled={!canManage} />{:else}<div
+          class="form-field"
+        >
           <span class="muted">Project</span><span>
             {editing.project_name ?? 'Installation-wide'}
           </span>
@@ -206,40 +166,16 @@
     </div>
   </section>
   <ApiKeyOverlaps overlaps={overlaps ?? []} />
-  <ApiKeyScopeFields
-    bind:form
-    {errors}
-    {canManage}
-    {busy}
-    {publicationBlocked}
-    {routes}
-    {toggle}
-    {touch}
-  />
+  <ApiKeyScopeFields bind:form {errors} {canManage} {busy} {publicationBlocked} {routes} {toggle} {touch} />
   <ApiKeyRateFields bind:form {errors} {canManage} {services} />
-  <ApiKeySpendingFields
-    bind:form
-    {errors}
-    {canManage}
-    {editing}
-    {services}
-    {groups}
-    {matchingGroups}
-  />
+  <ApiKeySpendingFields bind:form {errors} {canManage} {editing} {services} {groups} {matchingGroups} />
   {#if publicationBlocked}<p class="section-help" role="status">
       Save the routing policy before publishing this key.
     </p>{/if}
   {#if canManage || !editing}<div class="form-actions is-sticky">
-      <button
-        class="button button-secondary"
-        type="button"
-        disabled={Boolean(busy)}
-        onclick={onCancel}
-      >
-        Cancel
-      </button>
-      <button
-        class="button button-primary"
+      <Button disabled={Boolean(busy)} onclick={onCancel}>Cancel</Button>
+      <Button
+        variant="primary"
         type="submit"
         disabled={!canManage || Boolean(busy) || publicationBlocked}
         aria-busy={busy === 'create' || busy === 'update'}
@@ -251,7 +187,7 @@
             : editing
               ? 'Save and publish'
               : 'Create and show key'}
-      </button>
+      </Button>
     </div>{/if}
 </form>
 

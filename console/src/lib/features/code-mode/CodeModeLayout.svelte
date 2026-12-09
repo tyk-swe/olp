@@ -1,14 +1,12 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
   import { createQuery } from '@tanstack/svelte-query';
-  import Callout from '#lib/components/Callout.svelte';
+  import Button from '#lib/components/Button.svelte';
   import EmptyState from '#lib/components/EmptyState.svelte';
+  import QueryError from '#lib/components/QueryError.svelte';
   import Skeleton from '#lib/components/Skeleton.svelte';
   import { projectQueries } from '#lib/domain/projects/queries.js';
-  import {
-    confirmDiscardChanges,
-    guardUnsavedChanges
-  } from '#lib/editing/unsavedChanges.js';
+  import { confirmDiscardChanges, guardUnsavedChanges } from '#lib/editing/unsavedChanges.js';
   import { authLifecycle } from '#lib/session/lifecycle.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
   import SectionLayout from '#lib/shell/SectionLayout.svelte';
@@ -19,17 +17,9 @@
   let { children }: { children: Snippet } = $props();
 
   const access = useRole();
-  const principal = $derived(
-    access.user ? authLifecycle.principalPartition(access.user) : ''
-  );
-  const readable = $derived(
-    access.allows('GET /api/v1/code/routes') ||
-      access.allows('GET /api/v1/code/accounts')
-  );
-  const projects = createQuery(() => ({
-    ...projectQueries.memberships(),
-    enabled: readable
-  }));
+  const principal = $derived(access.user ? authLifecycle.principalPartition(access.user) : '');
+  const readable = $derived(access.allows('GET /api/v1/code/routes') || access.allows('GET /api/v1/code/accounts'));
+  const projects = createQuery(() => ({ ...projectQueries.memberships(), enabled: readable }));
 
   let projectId = $state('');
   let draftDirty = $state(false);
@@ -39,20 +29,14 @@
   guardUnsavedChanges(() => draftDirty);
 
   $effect(() => {
-    if (
-      projects.data &&
-      !projects.data.some((project) => project.id === projectId)
-    ) {
+    if (projects.data && !projects.data.some((project) => project.id === projectId)) {
       projectId = projects.data[0]?.id ?? '';
     }
   });
 
-  const currentProject = $derived(
-    projects.data?.find((project) => project.id === projectId)
-  );
+  const currentProject = $derived(projects.data?.find((project) => project.id === projectId));
   const allowed = $derived(
-    access.allows('POST /api/v1/code/accounts') &&
-      (access.globalScope || currentProject?.role === 'manager') === true
+    access.allows('POST /api/v1/code/accounts') && (access.globalScope || currentProject?.role === 'manager') === true
   );
 
   function changeProject(event: Event) {
@@ -100,40 +84,25 @@
 <SectionLayout>
   {#snippet actions()}
     {#if allowed && projectId}
-      <button
-        type="button"
-        class="button button-primary"
-        onclick={() => (quickSetupOpen = true)}
-      >
-        Quick setup
-      </button>
+      <Button variant="primary" onclick={() => (quickSetupOpen = true)}>Quick setup</Button>
     {/if}
   {/snippet}
 
   <div class="code-mode">
     {#if !readable}
-      <EmptyState title="Nothing here for your role">
-        Ask an operator for access to code mode.
-      </EmptyState>
+      <EmptyState title="Nothing here for your role">Ask an operator for access to code mode.</EmptyState>
     {:else if projects.isPending}
       <Skeleton label="Loading projects…" rows={3} />
     {:else if projects.isLoadingError}
-      <Callout tone="danger" title="Projects could not be loaded">
-        Check your connection and try again.
-        {#snippet actions()}
-          <button
-            class="button button-secondary"
-            type="button"
-            onclick={() => projects.refetch()}
-          >
-            Try again
-          </button>
-        {/snippet}
-      </Callout>
+      <QueryError
+        query={projects}
+        title="Projects could not be loaded"
+        message="Check your connection and try again."
+        retryLabel="Try again"
+      />
     {:else if !projects.data?.length}
       <EmptyState title="No projects yet">
-        Code mode accounts, pools and routes belong to a project. Create a
-        project first.
+        Code mode accounts, pools and routes belong to a project. Create a project first.
       </EmptyState>
     {:else}
       {#if projects.data.length > 1}

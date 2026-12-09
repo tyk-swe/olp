@@ -1,92 +1,70 @@
 <script lang="ts">
+  import Button from '#lib/components/Button.svelte';
+  import InputField from '#lib/components/InputField.svelte';
+  import SelectField from '#lib/components/SelectField.svelte';
+  import TextareaField from '#lib/components/TextareaField.svelte';
   import type { PublicationForm } from './form.js';
 
   let { form = $bindable() }: { form: PublicationForm } = $props();
 
-  const roleLabels: Record<
-    PublicationForm['messages'][number]['role'],
-    string
-  > = { system: 'System', user: 'User', assistant: 'Assistant' };
+  const roleLabels: Record<PublicationForm['messages'][number]['role'], string> = {
+    system: 'System',
+    user: 'User',
+    assistant: 'Assistant'
+  };
 </script>
 
 {#each form.messages as message, index (index)}
-  <fieldset>
+  <fieldset class="stack">
     <legend>Message {index + 1}</legend>
-    <label class="form-field">
-      Role <select bind:value={message.role}>
-        {#each Object.entries(roleLabels) as [value, label] (value)}
-          <option {value}>{label}</option>
-        {/each}
-      </select>
-    </label>
-    <label class="form-field">
-      Content <textarea bind:value={message.content} maxlength="65536" rows="4"
-      ></textarea>
-    </label>
+    <SelectField label="Role" options={roleLabels} bind:value={message.role} />
+    <TextareaField label="Content" maxlength={65536} rows={4} bind:value={message.content} />
     <div class="page-actions">
-      <button
-        class="button button-quiet button-sm"
-        type="button"
+      <Button
+        variant="quiet"
+        small
         disabled={form.messages.length <= 1}
-        onclick={() =>
-          (form.messages = form.messages.filter((_, i) => i !== index))}
+        onclick={() => (form.messages = form.messages.filter((_, i) => i !== index))}
       >
         Remove message
-      </button>
+      </Button>
     </div>
   </fieldset>
 {/each}
 <div class="page-actions">
-  <button
-    class="button button-secondary button-sm"
-    type="button"
+  <Button
+    small
     disabled={form.messages.length >= 256}
-    onclick={() =>
-      (form.messages = [...form.messages, { role: 'user', content: '' }])}
+    onclick={() => (form.messages = [...form.messages, { role: 'user', content: '' }])}
   >
     Add message
-  </button>
+  </Button>
 </div>
-<label class="form-field">
-  String variables (comma separated) <input bind:value={form.variables} />
-</label>
-<fieldset>
+<InputField label="String variables (comma separated)" bind:value={form.variables} />
+<fieldset class="stack">
   <legend>Default generation parameters</legend>
   <div class="form-grid">
-    <label class="form-field">
-      Temperature <input
-        inputmode="decimal"
-        pattern="([01](\.[0-9]+)?|2(\.0+)?)"
-        bind:value={form.temperature}
-      />
-    </label><label class="form-field">
-      Top P <input
-        inputmode="decimal"
-        pattern="(0(\.[0-9]+)?|1(\.0+)?)"
-        bind:value={form.topP}
-      />
-    </label><label class="form-field">
-      Maximum output tokens <input
-        inputmode="numeric"
-        pattern="[1-9][0-9]*"
-        bind:value={form.maxOutputTokens}
-      />
-    </label>
+    <InputField
+      label="Temperature"
+      inputmode="decimal"
+      pattern="([01](\.[0-9]+)?|2(\.0+)?)"
+      bind:value={form.temperature}
+    />
+    <InputField label="Top P" inputmode="decimal" pattern="(0(\.[0-9]+)?|1(\.0+)?)" bind:value={form.topP} />
+    <InputField
+      label="Maximum output tokens"
+      inputmode="numeric"
+      pattern="[1-9][0-9]*"
+      bind:value={form.maxOutputTokens}
+    />
   </div>
 </fieldset>
 <p class="section-help">
-  Use simple {'{{name}}'} variables only. Rendered prompts and variable values are
-  not stored here. Defaults apply only when the request does not set a value.
+  Use simple {'{{name}}'} variables only. Rendered prompts and variable values are not stored here. Defaults apply only when
+  the request does not set a value.
 </p>
 
 <style>
-  fieldset {
-    display: grid;
-    gap: 1rem;
-    min-width: 0;
-    margin: 0;
-    padding: 0;
-  }
   legend {
     margin-bottom: 0.75rem;
     font-weight: 600;

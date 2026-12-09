@@ -1,63 +1,44 @@
 import { describe, expect, it, vi } from 'vitest';
-import { json, route, serve } from '#lib/session/test/transport.js';
+import { problem, routes, serve } from '#lib/session/test/transport.js';
 import { authLifecycle } from '#lib/session/lifecycle.js';
 import { eventually } from '#test/eventually.js';
 import { mountState } from '#test/mount.js';
-import type { GrantEnrollment, GrantEnrollmentCompletion } from './grants';
+import type { GrantEnrollment } from './grants';
 import { GrantEnrollmentState } from './grantEnrollment.svelte';
+import { grantCompletion, grantEnrollment, provider as providerFixture } from './test/fixtures';
 
-const provider = { id: 'provider-id', etag: 'provider-version' };
-const enrollment: GrantEnrollment = {
-  id: 'enrollment-id',
-  provider_id: provider.id,
-  slot_id: 'slot-id',
-  expires_at: '2026-01-01T00:00:00Z',
-  authorization_url: 'https://example.test/authorize',
-  input: 'secret'
-};
+const provider = providerFixture({ id: 'provider-id', etag: 'provider-version' });
+const enrollment = grantEnrollment({ provider_id: provider.id, input: 'secret' });
 const deviceEnrollment: GrantEnrollment = {
   id: enrollment.id,
   provider_id: enrollment.provider_id,
   slot_id: enrollment.slot_id,
   expires_at: enrollment.expires_at,
-  device: {
-    interval: 5,
-    user_code: 'device-code',
-    verification_url: 'https://example.test/device'
-  }
+  device: { interval: 5, user_code: 'device-code', verification_url: 'https://example.test/device' }
 };
-const completion: GrantEnrollmentCompletion = {
-  provider_id: provider.id,
-  credential_id: 'credential-id',
-  credential_version: 2,
-  etag: 'new-version',
-  principal: 'operator'
-};
+const completion = grantCompletion({ provider_id: provider.id });
 const basePath = `/api/v1/providers/${provider.id}/grant-enrollments`;
 const enrollmentPath = `${basePath}/${enrollment.id}`;
 
 function grant() {
   const error = vi.fn();
   const completed = vi.fn();
-  const { value: state } = mountState(
-    () => new GrantEnrollmentState({ allowed: () => true, error, completed })
-  );
+  const { value: state } = mountState(() => new GrantEnrollmentState({ allowed: () => true, error, completed }));
   return { state, error, completed };
+}
+
+function serveEnrollment(started: GrantEnrollment, endpoints: Parameters<typeof routes>[0] = {}) {
+  serve(routes({ [`POST ${basePath}`]: started, ...endpoints }), ['read', 'configure']);
 }
 
 describe('provider grant enrollment', () => {
   it('starts once for the selected slot using the displayed provider revision', async () => {
-    const handler = vi.fn(async (request: Request) => {
-      if (request.method === 'DELETE') {
-        route(request, 'DELETE', enrollmentPath);
-        return new Response(null, { status: 204 });
-      }
-      route(request, 'POST', basePath);
+    const start = vi.fn(async (request: Request) => {
       expect(request.headers.get('If-Match')).toBe(`"${provider.etag}"`);
       expect(await request.json()).toEqual({ slot_id: enrollment.slot_id });
-      return json(enrollment);
+      return enrollment;
     });
-    serve(handler, ['read', 'configure']);
+    serveEnrollment(enrollment, { [`POST ${basePath}`]: start, [`DELETE ${enrollmentPath}`]: () => undefined });
     const { state } = grant();
 
     await state.start(provider, enrollment.slot_id);
@@ -65,56 +46,41 @@ describe('provider grant enrollment', () => {
 
     expect(state.enrollment).toEqual(enrollment);
     expect(state.busy).toBe('');
-    expect(handler).toHaveBeenCalledOnce();
+    expect(start).toHaveBeenCalledOnce();
     await state.cancel();
   });
 
   it('requires input and clears the pasted secret before sending it once', async () => {
-    const handler = vi.fn(async (request: Request) => {
-      if (new URL(request.url).pathname === basePath) return json(enrollment);
-      route(request, 'POST', `${enrollmentPath}/continue`);
+    const continueEnrollment = vi.fn(async (request: Request) => {
       expect(state.input).toBe('');
       expect(await request.json()).toEqual({ input: 'upstream-secret' });
-      return json(completion);
+      return completion;
     });
-    serve(handler, ['read', 'configure']);
+    serveEnrollment(enrollment, { [`POST ${enrollmentPath}/continue`]: continueEnrollment });
     const { state, error, completed } = grant();
     await state.start(provider);
 
     state.input = '   ';
     await state.continue();
-    expect(error).toHaveBeenLastCalledWith(
-      'Paste the callback URL, code or key the upstream issued.'
-    );
-    expect(handler).toHaveBeenCalledTimes(1);
+    expect(error).toHaveBeenLastCalledWith('Paste the callback URL, code or key the upstream issued.');
+    expect(continueEnrollment).not.toHaveBeenCalled();
 
     state.input = ' upstream-secret ';
     await state.continue();
     await state.continue();
-    expect(handler).toHaveBeenCalledTimes(2);
+    expect(continueEnrollment).toHaveBeenCalledOnce();
     expect(state.input).toBe('');
     expect(state.enrollment).toBeNull();
     expect(completed).toHaveBeenCalledOnce();
-    expect(completed).toHaveBeenCalledWith(
-      completion,
-      expect.objectContaining({ secret: true })
-    );
+    expect(completed).toHaveBeenCalledWith(completion, expect.objectContaining({ secret: true }));
   });
 
   it('keeps polling a pending device grant and completes it when approved', async () => {
     const poll = vi
       .fn()
-      .mockReturnValueOnce(json({ status: 'pending', interval: 9 }))
-      .mockReturnValueOnce(json({ status: 'completed', completion }));
-    serve(
-      (request) => {
-        if (new URL(request.url).pathname === basePath)
-          return json(deviceEnrollment);
-        route(request, 'POST', `${enrollmentPath}/poll`);
-        return poll();
-      },
-      ['read', 'configure']
-    );
+      .mockReturnValueOnce({ status: 'pending', interval: 9 })
+      .mockReturnValueOnce({ status: 'completed', completion });
+    serveEnrollment(deviceEnrollment, { [`POST ${enrollmentPath}/poll`]: poll });
     const { state, completed } = grant();
     await state.start(provider);
 
@@ -122,50 +88,29 @@ describe('provider grant enrollment', () => {
     expect(state.enrollment).toEqual(deviceEnrollment);
     await expect(state.poll()).resolves.toBeNull();
     expect(state.enrollment).toBeNull();
-    expect(completed).toHaveBeenCalledWith(
-      completion,
-      expect.objectContaining({ secret: false })
-    );
+    expect(completed).toHaveBeenCalledWith(completion, expect.objectContaining({ secret: false }));
   });
 
   it.each([
     ['denied', 'was denied upstream'],
     ['expired', 'expired before it was approved']
   ])('ends a device grant that is %s', async (status, reason) => {
-    serve(
-      (request) => {
-        if (new URL(request.url).pathname === basePath)
-          return json(deviceEnrollment);
-        route(request, 'POST', `${enrollmentPath}/poll`);
-        return json({ status });
-      },
-      ['read', 'configure']
-    );
+    serveEnrollment(deviceEnrollment, { [`POST ${enrollmentPath}/poll`]: { status } });
     const { state, error, completed } = grant();
     await state.start(provider);
 
     await expect(state.poll()).resolves.toBeNull();
     expect(state.enrollment).toBeNull();
-    expect(error).toHaveBeenLastCalledWith(
-      `The device sign-in ${reason}. Start enrollment again.`
-    );
+    expect(error).toHaveBeenLastCalledWith(`The device sign-in ${reason}. Start enrollment again.`);
     expect(completed).not.toHaveBeenCalled();
   });
 
   it('keeps a device grant on a transient error and ends it on refusal', async () => {
     const poll = vi
       .fn()
-      .mockReturnValueOnce(json({ title: 'Try again', status: 503 }, 503))
-      .mockReturnValueOnce(json({ title: 'Access denied', status: 403 }, 403));
-    serve(
-      (request) => {
-        if (new URL(request.url).pathname === basePath)
-          return json(deviceEnrollment);
-        route(request, 'POST', `${enrollmentPath}/poll`);
-        return poll();
-      },
-      ['read', 'configure']
-    );
+      .mockReturnValueOnce(problem(503, 'Try again'))
+      .mockReturnValueOnce(problem(403, 'Access denied'));
+    serveEnrollment(deviceEnrollment, { [`POST ${enrollmentPath}/poll`]: poll });
     const { state, error } = grant();
     await state.start(provider);
 
@@ -178,15 +123,8 @@ describe('provider grant enrollment', () => {
   });
 
   it('clears a pasted secret when an enrollment is canceled', async () => {
-    const cancel = vi.fn(() => new Response(null, { status: 204 }));
-    serve(
-      (request) => {
-        if (new URL(request.url).pathname === basePath) return json(enrollment);
-        route(request, 'DELETE', enrollmentPath);
-        return cancel();
-      },
-      ['read', 'configure']
-    );
+    const cancel = vi.fn();
+    serveEnrollment(enrollment, { [`DELETE ${enrollmentPath}`]: cancel });
     const { state } = grant();
     await state.start(provider);
     state.input = 'upstream-secret';
@@ -203,17 +141,10 @@ describe('provider grant enrollment', () => {
     const release = Promise.withResolvers<void>();
     const start = vi.fn(async () => {
       await release.promise;
-      return json(enrollment);
+      return enrollment;
     });
-    const cancel = vi.fn(() => new Response(null, { status: 204 }));
-    serve(
-      (request) => {
-        if (new URL(request.url).pathname === basePath) return start();
-        route(request, 'DELETE', enrollmentPath);
-        return cancel();
-      },
-      ['read', 'configure']
-    );
+    const cancel = vi.fn();
+    serveEnrollment(enrollment, { [`POST ${basePath}`]: start, [`DELETE ${enrollmentPath}`]: cancel });
     const { state, completed } = grant();
     const pending = state.start(provider);
     await eventually(() => expect(start).toHaveBeenCalledOnce());

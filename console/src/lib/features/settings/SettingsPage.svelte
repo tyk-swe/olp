@@ -3,6 +3,9 @@
   import PageTitle from '#lib/shell/branding/PageTitle.svelte';
   import { createQuery, useQueryClient } from '@tanstack/svelte-query';
   import BrandingPanel from './BrandingPanel.svelte';
+  import Button from '#lib/components/Button.svelte';
+  import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
+  import QueryError from '#lib/components/QueryError.svelte';
   import Callout from '#lib/components/Callout.svelte';
   import EmptyState from '#lib/components/EmptyState.svelte';
   import QueryView from '#lib/components/QueryView.svelte';
@@ -11,11 +14,7 @@
   import { useServiceCapabilities } from '#lib/session/serviceCapabilities.svelte.js';
   import { sessionKeys } from '#lib/session/sessionKeys.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
-  import {
-    listSettings,
-    updateSetting,
-    type Setting
-  } from '#lib/features/settings/api.js';
+  import { listSettings, updateSetting, type Setting } from '#lib/features/settings/api.js';
   import { settingsKeys } from '#lib/features/settings/settingsKeys.js';
   import {
     LIMITS_OUTAGE_KEY,
@@ -29,29 +28,21 @@
     isRetentionKey
   } from '#lib/features/settings/validation.js';
   import { formatDate, stateTitle } from '#lib/format.js';
-  import {
-    applyServerFieldErrors,
-    errorMessage,
-    isEtagMismatch
-  } from '#lib/management/http.js';
+  import { applyServerFieldErrors, errorMessage, isEtagMismatch } from '#lib/management/http.js';
 
   type View = 'general' | 'security' | 'retention';
   let { view }: { view: View } = $props();
 
   const SIGN_IN_KEYS = ['auth.local_login_enabled', 'auth.mfa_required'];
-  const OUTAGE_LABELS: Record<(typeof LIMITS_OUTAGE_POLICIES)[number], string> =
-    {
-      fail_closed: 'Reject the request',
-      fail_open: 'Let the request through without limits'
-    };
+  const OUTAGE_LABELS: Record<(typeof LIMITS_OUTAGE_POLICIES)[number], string> = {
+    fail_closed: 'Reject the request',
+    fail_open: 'Let the request through without limits'
+  };
 
   const queryClient = useQueryClient();
   const access = useRole();
   const services = useServiceCapabilities();
-  const settings = createQuery(() => ({
-    queryKey: settingsKeys.all(),
-    queryFn: ({ signal }) => listSettings(signal)
-  }));
+  const settings = createQuery(() => ({ queryKey: settingsKeys.all(), queryFn: ({ signal }) => listSettings(signal) }));
 
   const drafts = $state<Record<string, { value: string; etag: string }>>({});
   const fieldErrors = $state<Record<string, string>>({});
@@ -60,29 +51,18 @@
   let conflictKey = $state('');
 
   const viewOf = (key: string): View =>
-    SIGN_IN_KEYS.includes(key)
-      ? 'security'
-      : isRetentionKey(key)
-        ? 'retention'
-        : 'general';
-  const shown = $derived(
-    (settings.data ?? []).filter((setting) => viewOf(setting.key) === view)
-  );
+    SIGN_IN_KEYS.includes(key) ? 'security' : isRetentionKey(key) ? 'retention' : 'general';
+  const shown = $derived((settings.data ?? []).filter((setting) => viewOf(setting.key) === view));
   const editable = (setting: Setting) =>
     access.allows('PUT /api/v1/settings/{key}') &&
-    (!SIGN_IN_KEYS.includes(setting.key) ||
-      access.allows('PATCH /api/v1/users/{user_id}'));
-  const valueOf = (setting: Setting) =>
-    drafts[setting.key]?.value ?? setting.value;
+    (!SIGN_IN_KEYS.includes(setting.key) || access.allows('PATCH /api/v1/users/{user_id}'));
+  const valueOf = (setting: Setting) => drafts[setting.key]?.value ?? setting.value;
 
   const label = settingLabel;
   const help = (key: string) => settingHelp(key, services);
 
   function edit(setting: Setting, value: string) {
-    drafts[setting.key] = {
-      value,
-      etag: drafts[setting.key]?.etag ?? setting.etag
-    };
+    drafts[setting.key] = { value, etag: drafts[setting.key]?.etag ?? setting.etag };
   }
 
   function discard(key: string) {
@@ -104,10 +84,7 @@
     if (!draft || !editable(setting) || savingKey) return;
     saveAction.dismiss();
     delete fieldErrors[setting.key];
-    if (
-      setting.key === 'trace_url_template' &&
-      !saveAction.check(validateTraceURLTemplate(draft.value))
-    ) {
+    if (setting.key === 'trace_url_template' && !saveAction.check(validateTraceURLTemplate(draft.value))) {
       fieldErrors[setting.key] = saveAction.fieldErrors.value ?? '';
       return;
     }
@@ -117,14 +94,10 @@
         queryClient.setQueryData<Setting[]>(settingsKeys.all(), (current) =>
           current?.map((item) => (item.key === updated.key ? updated : item))
         );
-        if (drafts[setting.key]?.value === draft.value)
-          delete drafts[setting.key];
-        else if (drafts[setting.key])
-          drafts[setting.key] = { ...drafts[setting.key], etag: updated.etag };
+        if (drafts[setting.key]?.value === draft.value) delete drafts[setting.key];
+        else if (drafts[setting.key]) drafts[setting.key] = { ...drafts[setting.key], etag: updated.etag };
         if (setting.key === 'auth.local_login_enabled')
-          await queryClient.invalidateQueries({
-            queryKey: sessionKeys.serviceCapabilities
-          });
+          await queryClient.invalidateQueries({ queryKey: sessionKeys.serviceCapabilities });
         if (!current()) return;
         notify(`${label(setting.key)} saved`);
       },
@@ -135,10 +108,7 @@
             conflictKey = setting.key;
             return '';
           }
-          const fields = applyServerFieldErrors(cause, {
-            request: 'value',
-            value: 'value'
-          });
+          const fields = applyServerFieldErrors(cause, { request: 'value', value: 'value' });
           if (fields.value) {
             fieldErrors[setting.key] = fields.value;
             return '';
@@ -157,8 +127,8 @@
 {#if view === 'security' && services.managementNetworkRestricted}
   <div class="notice">
     <Callout tone="info">
-      This console only accepts connections from networks set in the deployment
-      configuration. Change that list in the deployment, not here.
+      This console only accepts connections from networks set in the deployment configuration. Change that list in the
+      deployment, not here.
     </Callout>
   </div>
 {/if}
@@ -167,30 +137,18 @@
   <div class="notice">
     <Callout tone="warning" title="Someone else changed this setting">
       Reload to see their value, then make your change again.
-      {#snippet actions()}<button
-          class="button button-secondary button-sm"
-          type="button"
-          onclick={reloadConflict}
-        >
-          Reload
-        </button>{/snippet}
+      {#snippet actions()}<Button small onclick={reloadConflict}>Reload</Button>{/snippet}
     </Callout>
   </div>
 {/if}
-{#if saveAction.error}<div class="notice">
-    <Callout tone="danger">{saveAction.error}</Callout>
-  </div>{/if}
+{#if saveAction.error}<div class="notice"><FormErrorSummary message={saveAction.error} /></div>{/if}
 {#if settings.isRefetchError}<div class="notice">
-    <Callout tone="danger" title="Settings didn’t refresh">
-      {errorMessage(settings.error)}
-      {#snippet actions()}<button
-          class="button button-secondary button-sm"
-          type="button"
-          onclick={() => settings.refetch()}
-        >
-          Try again
-        </button>{/snippet}
-    </Callout>
+    <QueryError
+      query={settings}
+      title="Settings didn’t refresh"
+      message={errorMessage(settings.error)}
+      retryLabel="Try again"
+    />
   </div>{/if}
 
 <QueryView
@@ -220,9 +178,7 @@
               {#each setting.calendar as window (window.window_kind)}
                 <li>
                   {stateTitle(window.window_kind)} budgets use {window.time_zone}
-                  until {formatDate(
-                    window.ends_at
-                  )}{#if window.pending_time_zone}, then {window.pending_time_zone}
+                  until {formatDate(window.ends_at)}{#if window.pending_time_zone}, then {window.pending_time_zone}
                     from {formatDate(window.effective_at)}{/if}
                 </li>
               {/each}
@@ -247,9 +203,7 @@
           {:else if setting.key === LIMITS_OUTAGE_KEY}
             <select
               {id}
-              value={isLimitsOutagePolicy(valueOf(setting))
-                ? valueOf(setting)
-                : 'fail_closed'}
+              value={isLimitsOutagePolicy(valueOf(setting)) ? valueOf(setting) : 'fail_closed'}
               disabled={!editable(setting)}
               aria-describedby="{id}-help"
               aria-invalid={fieldError ? 'true' : undefined}
@@ -291,21 +245,15 @@
             </small>{/if}
           <div class="actions">
             {#if dirty}
-              <button
-                class="button button-secondary"
-                type="button"
-                onclick={() => discard(setting.key)}
-              >
-                Cancel
-              </button>
-              <button
-                class="button button-primary"
+              <Button onclick={() => discard(setting.key)}>Cancel</Button>
+              <Button
                 type="submit"
-                disabled={Boolean(savingKey)}
-                aria-busy={savingKey === setting.key}
+                variant="primary"
+                busy={savingKey === setting.key}
+                disabled={Boolean(savingKey) && savingKey !== setting.key}
               >
                 {savingKey === setting.key ? 'Saving…' : 'Save'}
-              </button>
+              </Button>
             {/if}
           </div>
         </div>
@@ -313,9 +261,7 @@
     {/each}
   </div>
   {#if shown.some((setting) => !editable(setting))}
-    <ReadOnlyNote>
-      Your role can see these settings but not change them.
-    </ReadOnlyNote>
+    <ReadOnlyNote>Your role can see these settings but not change them.</ReadOnlyNote>
   {/if}
 </QueryView>
 

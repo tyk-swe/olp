@@ -18,6 +18,7 @@
   import AppShell from '#lib/shell/AppShell.svelte';
   import BrandingHead from '#lib/shell/branding/BrandingHead.svelte';
   import BrandMark from '#lib/shell/BrandMark.svelte';
+  import Button from '#lib/components/Button.svelte';
 
   let { children } = $props();
   const queryClient = useQueryClient();
@@ -33,24 +34,16 @@
   }
 
   async function signOut() {
-    await exit.run(
-      () => authLifecycle.signOut((signal) => logout(signal), resolve('login')),
-      undefined,
-      { fallback: 'The sign-out request could not be completed.' }
-    );
+    await exit.run(() => authLifecycle.signOut((signal) => logout(signal), resolve('login')), undefined, {
+      fallback: 'The sign-out request could not be completed.'
+    });
   }
 
   onMount(() => {
     const unsubscribe = authLifecycle.subscribe((snapshot) => {
       if (snapshot.phase === 'authenticated' && pendingCapabilities) {
-        if (
-          queryClient.getQueryData(sessionKeys.serviceCapabilities) ===
-          undefined
-        ) {
-          queryClient.setQueryData(
-            sessionKeys.serviceCapabilities,
-            pendingCapabilities
-          );
+        if (queryClient.getQueryData(sessionKeys.serviceCapabilities) === undefined) {
+          queryClient.setQueryData(sessionKeys.serviceCapabilities, pendingCapabilities);
         }
         pendingCapabilities = null;
       }
@@ -65,19 +58,14 @@
           authLifecycle.snapshot().phase === 'authenticated'
             ? Promise.resolve(null)
             : authenticationCapabilities(signal).catch(() => null);
-        const [session, fetched] = await Promise.all([
-          currentSession(signal),
-          capabilities
-        ]);
+        const [session, fetched] = await Promise.all([currentSession(signal), capabilities]);
         pendingCapabilities = fetched;
         return session;
       },
       async unauthenticatedDestination(signal, sessionExpired) {
         const setup = await getSetupStatus(signal);
 
-        return setup.setup_required
-          ? resolve('setup')
-          : loginDestination(sessionExpired);
+        return setup.setup_required ? resolve('setup') : loginDestination(sessionExpired);
       },
       loginDestination,
       async navigate(destination) {
@@ -87,10 +75,7 @@
     });
 
     const revalidate = () => {
-      if (
-        document.visibilityState === 'visible' &&
-        authLifecycle.snapshot().phase === 'authenticated'
-      ) {
+      if (document.visibilityState === 'visible' && authLifecycle.snapshot().phase === 'authenticated') {
         void authLifecycle.revalidateWhenStale();
       }
     };
@@ -114,7 +99,6 @@
 {:else if authentication.phase !== 'authenticated' || !authentication.user}
   <main class="session-gate" aria-busy={authentication.phase === 'anonymous'}>
     {#if authentication.phase === 'anonymous'}
-      <!-- Anonymous here means the redirect to login is still being resolved. -->
       <p role="status">
         <BrandMark size={36} />Verifying your session…
       </p>
@@ -126,13 +110,7 @@
             {authentication.error} Protected console content has not been loaded.
           </p>
         </div>
-        <button
-          class="button button-secondary"
-          type="button"
-          onclick={() => authLifecycle.validateSession()}
-        >
-          Retry
-        </button>
+        <Button onclick={() => authLifecycle.validateSession()}>Retry</Button>
       </div>
     {/if}
   </main>
@@ -150,17 +128,10 @@
           <div>
             <strong>Session verification unavailable</strong>
             <p>
-              {authentication.error} Previously loaded content is shown. Changes require
-              successful verification.
+              {authentication.error} Previously loaded content is shown. Changes require successful verification.
             </p>
           </div>
-          <button
-            class="button button-secondary"
-            type="button"
-            onclick={() => authLifecycle.validateSession()}
-          >
-            Retry
-          </button>
+          <Button onclick={() => authLifecycle.validateSession()}>Retry</Button>
         </div>
       {/if}
       {@render children()}

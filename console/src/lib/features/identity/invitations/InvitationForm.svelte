@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Button from '#lib/components/Button.svelte';
   import Callout from '#lib/components/Callout.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
   import InputField from '#lib/components/InputField.svelte';
@@ -6,12 +7,8 @@
   import { stateTitle } from '#lib/format.js';
   import { focusFormError } from '#lib/editing/focusError.js';
   import type { FieldErrors } from '#lib/editing/validation.js';
-  import { usePrincipalLifetime } from '#lib/editing/mutationIntent.svelte.js';
   import { FIXED_ROLES } from '#lib/management/enums.js';
-  import type {
-    InvitationDraft,
-    InvitationField
-  } from './invitationValidation';
+  import type { InvitationDraft, InvitationField } from './invitationValidation';
 
   let {
     canManage,
@@ -36,26 +33,18 @@
   // The API defaults to seven days and rejects anything over thirty.
   const DEFAULT_EXPIRY_HOURS = 7 * 24;
   const expiryChoices = [
-    { hours: 24, label: '24 hours' },
-    { hours: 3 * 24, label: '3 days' },
-    { hours: DEFAULT_EXPIRY_HOURS, label: '7 days' },
-    { hours: 14 * 24, label: '14 days' },
-    { hours: 30 * 24, label: '30 days' }
+    { value: 24, label: '24 hours' },
+    { value: 3 * 24, label: '3 days' },
+    { value: DEFAULT_EXPIRY_HOURS, label: '7 days' },
+    { value: 14 * 24, label: '14 days' },
+    { value: 30 * 24, label: '30 days' }
   ];
 
   function newDraft(): InvitationDraft {
-    return {
-      email: '',
-      role: 'developer',
-      expiresInHours: DEFAULT_EXPIRY_HOURS
-    };
+    return { email: '', role: 'developer', expiresInHours: DEFAULT_EXPIRY_HOURS };
   }
 
-  let draft = $state(newDraft());
-
-  usePrincipalLifetime(() => {
-    draft = newDraft();
-  });
+  const draft = $state(newDraft());
 
   async function invite(event: SubmitEvent) {
     event.preventDefault();
@@ -67,26 +56,18 @@
 
 <section class="card stack-card" aria-labelledby="invite-heading">
   <h2 id="invite-heading">Invite by email</h2>
-  <p class="section-help">
-    The invitation link is shown once. No email service is required.
-  </p>
+  <p class="section-help">The invitation link is shown once. No email service is required.</p>
   {#if pending}
     <Skeleton label="Checking invitation availability…" rows={1} />
   {:else if failed}
     <Callout tone="danger">
       Invitation availability could not be checked.
-      {#snippet actions()}<button
-          class="button button-secondary button-sm"
-          type="button"
-          onclick={onRetry}
-        >
-          Retry
-        </button>{/snippet}
+      {#snippet actions()}<Button small onclick={onRetry}>Retry</Button>{/snippet}
     </Callout>
   {:else if !loginEnabled}
     <Callout>
-      Password invitations require local sign-in. Configure an OIDC role mapping
-      and ask the member to sign in with single sign-on.
+      Password invitations require local sign-in. Configure an OIDC role mapping and ask the member to sign in with
+      single sign-on.
     </Callout>
   {/if}
   <form class="invite-form" onsubmit={invite} novalidate>
@@ -104,31 +85,18 @@
       error={errors.role}
       bind:value={draft.role}
       disabled={!canManage || !loginEnabled}
-    >
-      {#each FIXED_ROLES as fixedRole (fixedRole)}<option value={fixedRole}>
-          {stateTitle(fixedRole)}
-        </option>{/each}
-    </SelectField>
+      options={FIXED_ROLES.map((value) => ({ value, label: stateTitle(value) }))}
+    />
     <SelectField
       label="Expires in"
       error={errors.expiresInHours}
       bind:value={draft.expiresInHours}
       disabled={!canManage || !loginEnabled}
-    >
-      {#each expiryChoices as choice (choice.hours)}<option
-          value={choice.hours}
-        >
-          {choice.label}
-        </option>{/each}
-    </SelectField>
-    <button
-      class="button button-primary"
-      type="submit"
-      disabled={!canManage || !loginEnabled || creating}
-      aria-busy={creating}
-    >
+      options={expiryChoices}
+    />
+    <Button variant="primary" type="submit" disabled={!canManage || !loginEnabled || creating} aria-busy={creating}>
       {creating ? 'Creating…' : 'Create invitation'}
-    </button>
+    </Button>
   </form>
 </section>
 
@@ -140,7 +108,7 @@
     gap: var(--space);
   }
 
-  .invite-form > .button {
+  .invite-form > :global(.button) {
     grid-column: 1 / -1;
   }
 

@@ -15,11 +15,6 @@ export default defineConfig({
   },
   projects: [
     { name: 'setup', testMatch: 'setup.ts' },
-    {
-      name: 'journeys',
-      dependencies: ['setup'],
-      testIgnore: 'setup.ts',
-      use: { storageState: session }
-    }
+    { name: 'journeys', dependencies: ['setup'], testIgnore: 'setup.ts', use: { storageState: session } }
   ]
 });

@@ -1,57 +1,21 @@
 export type CodeManagementKind = 'accounts' | 'pools' | 'routes' | 'budgets';
 
-export type CodeDiagnosticsKind =
-  'bindings' | 'attempts' | 'refusals' | 'token-windows';
+export type CodeDiagnosticsKind = 'bindings' | 'attempts' | 'refusals' | 'token-windows';
 
 export const managementSections: Record<
   CodeManagementKind,
   { label: string; title: string; noun: string; empty: string }
 > = {
-  accounts: {
-    label: 'Accounts',
-    title: 'Subscription accounts',
-    noun: 'account',
-    empty: 'accounts'
-  },
-  pools: {
-    label: 'Pools',
-    title: 'Account pools',
-    noun: 'pool',
-    empty: 'pools'
-  },
-  routes: {
-    label: 'Routes',
-    title: 'Routes',
-    noun: 'route',
-    empty: 'routes'
-  },
-  budgets: {
-    label: 'Token budgets',
-    title: 'Token budgets',
-    noun: 'budget',
-    empty: 'budgets'
-  }
+  accounts: { label: 'Accounts', title: 'Subscription accounts', noun: 'account', empty: 'accounts' },
+  pools: { label: 'Pools', title: 'Account pools', noun: 'pool', empty: 'pools' },
+  routes: { label: 'Routes', title: 'Routes', noun: 'route', empty: 'routes' },
+  budgets: { label: 'Token budgets', title: 'Token budgets', noun: 'budget', empty: 'budgets' }
 };
 
-type DiagnosticFilters = {
-  route: boolean;
-  key: boolean;
-  account: boolean;
-  binding: boolean;
-  endUser: boolean;
-};
+type DiagnosticFilters = { route: boolean; key: boolean; account: boolean; binding: boolean; endUser: boolean };
 
-function filters(
-  overrides: Partial<DiagnosticFilters> = {}
-): DiagnosticFilters {
-  return {
-    route: true,
-    key: true,
-    account: false,
-    binding: false,
-    endUser: false,
-    ...overrides
-  };
+function filters(overrides: Partial<DiagnosticFilters> = {}): DiagnosticFilters {
+  return { route: true, key: true, account: false, binding: false, endUser: false, ...overrides };
 }
 
 export const diagnosticSections: Record<
@@ -70,12 +34,7 @@ export const diagnosticSections: Record<
     empty: 'attempts',
     filters: filters({ account: true, binding: true, endUser: true })
   },
-  refusals: {
-    label: 'Refusals',
-    title: 'Admission refusals',
-    empty: 'refusals',
-    filters: filters({ endUser: true })
-  },
+  refusals: { label: 'Refusals', title: 'Admission refusals', empty: 'refusals', filters: filters({ endUser: true }) },
   'token-windows': {
     label: 'Token windows',
     title: 'Token windows',
@@ -84,11 +43,4 @@ export const diagnosticSections: Record<
   }
 };
 
-export const emptyFilterForm = {
-  attempt: '',
-  route: '',
-  key: '',
-  account: '',
-  binding: '',
-  endUser: ''
-};
+export const emptyFilterForm = { attempt: '', route: '', key: '', account: '', binding: '', endUser: '' };

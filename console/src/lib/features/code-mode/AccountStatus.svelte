@@ -14,7 +14,5 @@
 <dd>{account.remaining_pins}</dd>
 <dt>Last activity</dt>
 <dd>
-  {account.last_activity_at
-    ? formatDate(account.last_activity_at)
-    : 'No activity recorded'}
+  {account.last_activity_at ? formatDate(account.last_activity_at) : 'No activity recorded'}
 </dd>

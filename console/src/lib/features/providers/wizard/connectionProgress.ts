@@ -6,32 +6,20 @@ import {
   isRefusedProblem,
   updateProvider
 } from '#lib/features/providers/providers.js';
-import type {
-  Provider,
-  ProviderCredential
-} from '#lib/domain/providers/api.js';
+import type { Provider, ProviderCredential } from '#lib/domain/providers/api.js';
 import { rotateProviderCredential } from '#lib/features/providers/credentials.js';
 
 export type ConnectionInput = Parameters<typeof createProvider>[0];
 
 export type ConnectionProgress = { input: ConnectionInput } & (
   | { phase: 'create'; uncertain: boolean }
-  | {
-      phase: 'update';
-      provider: Pick<Provider, 'id' | 'etag'>;
-      uncertain: boolean;
-    }
-  | {
-      phase: 'credential';
-      provider: Pick<Provider, 'id' | 'etag'>;
-      status: 'ready' | 'refused' | 'uncertain';
-    }
+  | { phase: 'update'; provider: Pick<Provider, 'id' | 'etag'>; uncertain: boolean }
+  | { phase: 'credential'; provider: Pick<Provider, 'id' | 'etag'>; status: 'ready' | 'refused' | 'uncertain' }
   | { phase: 'saved'; id: string }
 );
 
 export type ActivationProgress = { input: Pick<Provider, 'id' | 'etag'> } & (
-  | { phase: 'pending'; uncertain: boolean }
-  | { phase: 'committed'; generation: number }
+  { phase: 'pending'; uncertain: boolean } | { phase: 'committed'; generation: number }
 );
 
 export function isLiveGrant(
@@ -53,22 +41,12 @@ export function resolveConnectionProgress(
   previous: ConnectionProgress | undefined,
   existing: Pick<Provider, 'id' | 'etag'> | null
 ): { progress?: ConnectionProgress; error?: string } {
-  const changed =
-    previous &&
-    stringifyNativeJSON(previous.input) !== stringifyNativeJSON(input);
+  const changed = previous && stringifyNativeJSON(previous.input) !== stringifyNativeJSON(input);
   const credentialCorrection =
     previous?.phase === 'credential' &&
     previous.status === 'refused' &&
-    stringifyNativeJSON({
-      ...previous.input,
-      credential: undefined,
-      credential_reference: undefined
-    }) ===
-      stringifyNativeJSON({
-        ...input,
-        credential: undefined,
-        credential_reference: undefined
-      });
+    stringifyNativeJSON({ ...previous.input, credential: undefined, credential_reference: undefined }) ===
+      stringifyNativeJSON({ ...input, credential: undefined, credential_reference: undefined });
   if (changed && !credentialCorrection) {
     return {
       error:
@@ -87,25 +65,15 @@ export function resolveConnectionProgress(
             provider: { id: existing.id, etag: existing.etag },
             uncertain: false
           }
-        : {
-            phase: 'create',
-            input: snapshotNativeJSON(input),
-            uncertain: false
-          }));
+        : { phase: 'create', input: snapshotNativeJSON(input), uncertain: false }));
   return { progress };
 }
 
-function connectionSaved(
-  input: ConnectionInput,
-  id: string
-): Extract<ConnectionProgress, { phase: 'saved' }> {
+function connectionSaved(input: ConnectionInput, id: string): Extract<ConnectionProgress, { phase: 'saved' }> {
   return {
     phase: 'saved',
     id,
-    input: snapshotNativeJSON({
-      ...input,
-      credential: input.credential === undefined ? undefined : ''
-    })
+    input: snapshotNativeJSON({ ...input, credential: input.credential === undefined ? undefined : '' })
   };
 }
 
@@ -126,8 +94,7 @@ async function trackWrite<T>(
     return await write();
   } catch (error) {
     if (isCurrent()) {
-      if (!isRefusedProblem(error))
-        setProgress({ ...progress, uncertain: true });
+      if (!isRefusedProblem(error)) setProgress({ ...progress, uncertain: true });
       else if (!progress.uncertain) {
         setProgress(undefined);
         createIntent.reset();
@@ -161,22 +128,16 @@ export async function saveProviderConnection(
     return saveProviderConnection(next, deps);
   }
   if (progress.phase === 'credential') {
-    const credential =
-      progress.input.credential_reference ?? progress.input.credential;
+    const credential = progress.input.credential_reference ?? progress.input.credential;
     if (credential) {
       try {
-        await deps.rotateIntent.submit(
-          [progress.provider, credential] as const,
-          (input, requestId) => rotateProviderCredential(...input, requestId)
+        await deps.rotateIntent.submit([progress.provider, credential] as const, (input, requestId) =>
+          rotateProviderCredential(...input, requestId)
         );
       } catch (error) {
         if (deps.isCurrent()) {
-          const refused =
-            isRefusedProblem(error) && progress.status !== 'uncertain';
-          deps.setProgress({
-            ...progress,
-            status: refused ? 'refused' : 'uncertain'
-          });
+          const refused = isRefusedProblem(error) && progress.status !== 'uncertain';
+          deps.setProgress({ ...progress, status: refused ? 'refused' : 'uncertain' });
           if (refused) deps.rotateIntent.reset();
         }
         throw error;
@@ -188,9 +149,7 @@ export async function saveProviderConnection(
     return saved;
   }
   const request = deps.createIntent.prepare(progress.input);
-  const id = await trackWrite(progress, deps, () =>
-    createProvider(request.input, request.requestId)
-  );
+  const id = await trackWrite(progress, deps, () => createProvider(request.input, request.requestId));
   if (!deps.isCurrent()) return;
   deps.createIntent.reset();
   const saved = connectionSaved(progress.input, id);
@@ -208,16 +167,11 @@ export async function commitProviderActivation(
 ): Promise<Extract<ActivationProgress, { phase: 'committed' }> | undefined> {
   if (progress.phase === 'committed') return progress;
   try {
-    const generation = await deps.activateIntent.submit(
-      progress.input,
-      (input, requestId) => activateProvider(input, requestId)
+    const generation = await deps.activateIntent.submit(progress.input, (input, requestId) =>
+      activateProvider(input, requestId)
     );
     if (!deps.isCurrent()) return;
-    const committed = {
-      phase: 'committed' as const,
-      input: progress.input,
-      generation
-    };
+    const committed = { phase: 'committed' as const, input: progress.input, generation };
     deps.setProgress(committed);
     return committed;
   } catch (error) {

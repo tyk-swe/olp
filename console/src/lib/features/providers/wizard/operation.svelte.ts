@@ -1,12 +1,7 @@
 import { useAction } from '#lib/editing/action.svelte.js';
 import { usePrincipalLifetime } from '#lib/editing/mutationIntent.svelte.js';
 import type { Valid, Validation } from '#lib/editing/validation.js';
-import {
-  errorMessage,
-  fieldIssues,
-  isEtagMismatch,
-  type FieldIssue
-} from '#lib/management/http.js';
+import { errorMessage, fieldIssues, isEtagMismatch, type FieldIssue } from '#lib/management/http.js';
 import type { ConnectionField } from './connectionValidation';
 
 export type WizardField = ConnectionField | 'manualModelNames';
@@ -30,17 +25,9 @@ export function useWizardOperation(allowed: () => boolean) {
     problem = noProblem;
     reportedConflict = false;
   });
-  function describe(
-    cause: unknown,
-    shown: Readonly<Record<string, WizardField>>
-  ) {
+  function describe(cause: unknown, shown: Readonly<Record<string, WizardField>>) {
     if (isEtagMismatch(cause)) return '';
-    problem = {
-      message: '',
-      issues: fieldIssues(cause).filter(
-        ({ field }) => !Object.hasOwn(shown, field)
-      )
-    };
+    problem = { message: '', issues: fieldIssues(cause).filter(({ field }) => !Object.hasOwn(shown, field)) };
     return errorMessage(cause);
   }
   return {
@@ -51,12 +38,7 @@ export function useWizardOperation(allowed: () => boolean) {
       return notice;
     },
     get error() {
-      return (
-        problem.message ||
-        action.error ||
-        action.fieldErrors.configuration ||
-        ''
-      );
+      return problem.message || action.error || action.fieldErrors.configuration || '';
     },
     get issues() {
       return problem.issues;
@@ -80,14 +62,9 @@ export function useWizardOperation(allowed: () => boolean) {
       else problem = { message, issues: fieldIssues(cause) };
     },
     reportRefreshFailure(message: string) {
-      problem = {
-        message: `The provider change succeeded, but refreshing failed. ${message}`,
-        issues: []
-      };
+      problem = { message: `The provider change succeeded, but refreshing failed. ${message}`, issues: [] };
     },
-    check<Value>(
-      validation: Validation<Value, WizardField>
-    ): validation is Valid<Value> {
+    check<Value>(validation: Validation<Value, WizardField>): validation is Valid<Value> {
       problem = noProblem;
       return action.check(validation);
     },
@@ -104,8 +81,7 @@ export function useWizardOperation(allowed: () => boolean) {
       return action.run(() => send(isCurrent), accept, {
         key,
         serverFields,
-        failure: (cause, stage) =>
-          describe(cause, stage === 'send' ? serverFields : {})
+        failure: (cause, stage) => describe(cause, stage === 'send' ? serverFields : {})
       });
     }
   };

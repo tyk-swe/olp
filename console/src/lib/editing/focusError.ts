@@ -3,9 +3,7 @@ import { tick } from 'svelte';
 export async function focusFormError(root: HTMLElement) {
   await tick();
   if (!root.isConnected) return;
-  const invalid = root.querySelector<HTMLElement>(
-    '[aria-invalid="true"]:not(:disabled)'
-  );
+  const invalid = root.querySelector<HTMLElement>('[aria-invalid="true"]:not(:disabled)');
   const summary = root.querySelector<HTMLElement>('[data-error-summary]');
   (invalid ?? summary)?.focus();
 }

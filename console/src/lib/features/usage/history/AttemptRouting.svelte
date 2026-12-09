@@ -2,12 +2,11 @@
   import { formatInteger, stateTitle } from '#lib/format.js';
   import type { RequestAttempt } from '#lib/features/usage/history/api.js';
 
-  let { routing }: { routing: NonNullable<RequestAttempt['routing']> } =
-    $props();
+  let { routing }: { routing: NonNullable<RequestAttempt['routing']> } = $props();
 </script>
 
 {#if routing}
-  <dl aria-label="Credential and routing provenance">
+  <dl class="stack" aria-label="Credential and routing provenance">
     {#if routing.policy}<div>
         <dt>Routing policy</dt>
         <dd class="mono">
@@ -29,19 +28,13 @@
     <div>
       <dt>Transport mode</dt>
       <dd>
-        {routing.mode === 'webrtc'
-          ? 'WebRTC'
-          : routing.mode
-            ? stateTitle(routing.mode)
-            : 'Not recorded'}
+        {routing.mode === 'webrtc' ? 'WebRTC' : routing.mode ? stateTitle(routing.mode) : 'Not recorded'}
       </dd>
     </div>
     <div>
       <dt>Credential source</dt>
       <dd>
-        {routing.credential_source === 'caller'
-          ? 'Caller supplied'
-          : 'Operator held'}
+        {routing.credential_source === 'caller' ? 'Caller supplied' : 'Operator held'}
       </dd>
     </div>
     {#if routing.budget_exempt}<div>
@@ -73,9 +66,7 @@
     <div>
       <dt>First meaningful output</dt>
       <dd>
-        {routing.first_output_ms == null
-          ? 'Unknown'
-          : `${routing.first_output_ms} ms`}
+        {routing.first_output_ms == null ? 'Unknown' : `${routing.first_output_ms} ms`}
       </dd>
     </div>
     <div>
@@ -89,9 +80,7 @@
 
 <style>
   dl {
-    display: grid;
     grid-template-columns: repeat(auto-fill, minmax(min(100%, 11rem), 1fr));
-    gap: var(--space);
     margin-top: var(--space);
     padding-top: var(--space);
     border-top: 1px solid var(--border-hairline);

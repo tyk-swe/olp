@@ -15,14 +15,8 @@ describe('playground examples', () => {
       }
       if (!template.nativeDialect) continue;
 
-      expect(nativeDialects(template.operation)).toContain(
-        template.nativeDialect
-      );
-      const outcome = nativeOperationRequest(
-        JSON.stringify(template.request),
-        'chosen-route',
-        template.nativeDialect
-      );
+      expect(nativeDialects(template.operation)).toContain(template.nativeDialect);
+      const outcome = nativeOperationRequest(JSON.stringify(template.request), 'chosen-route', template.nativeDialect);
       expect(outcome.ok).toBe(true);
       if (outcome.ok && 'model' in template.request) {
         expect(outcome.value.model).toBe('chosen-route');
@@ -33,9 +27,7 @@ describe('playground examples', () => {
   it('uses inspection dialects available for the selected operation and surface', () => {
     for (const template of playgroundTemplates) {
       if (!template.inspectDialect) continue;
-      expect(
-        inspectionDialects(template.operation, template.surface ?? 'openai')
-      ).toContain(template.inspectDialect);
+      expect(inspectionDialects(template.operation, template.surface ?? 'openai')).toContain(template.inspectDialect);
     }
   });
 });

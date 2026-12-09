@@ -1,5 +1,6 @@
 <script lang="ts">
-  import Callout from '#lib/components/Callout.svelte';
+  import Button from '#lib/components/Button.svelte';
+  import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import EmptyState from '#lib/components/EmptyState.svelte';
   import QueryView from '#lib/components/QueryView.svelte';
   import ReadOnlyNote from '#lib/components/ReadOnlyNote.svelte';
@@ -22,18 +23,11 @@
   } from '#lib/features/usage/pricingSources.js';
   import { pricingKeys } from '#lib/features/usage/pricingKeys.js';
   import { formatDate } from '#lib/format.js';
-  import {
-    sourceAddress,
-    sourceFormatLabel
-  } from '#lib/features/usage/pricingSourcePresentation.js';
+  import { sourceAddress, sourceFormatLabel } from '#lib/features/usage/pricingSourcePresentation.js';
 
   import { useAction, useMutation } from '#lib/editing/action.svelte.js';
   import { focusFormError } from '#lib/editing/focusError.js';
-  import {
-    publicationServerFields,
-    validatePublication,
-    type PublicationField
-  } from './publicationDraft';
+  import { publicationServerFields, validatePublication, type PublicationField } from './publicationDraft';
   import PricingSourceCreateForm from './PricingSourceCreateForm.svelte';
   import PricingSourceEditForm from './PricingSourceEditForm.svelte';
   import PricingSourceSnapshots from './PricingSourceSnapshots.svelte';
@@ -68,10 +62,7 @@
   let editEnabled = $state(true);
   // A price list needs a URL; a catalog source without one reads the
   // catalog bundled with this release.
-  const createReady = $derived(
-    Boolean(createName.trim()) &&
-      (createFormat === 'catalog' || Boolean(createUrl.trim()))
-  );
+  const createReady = $derived(Boolean(createName.trim()) && (createFormat === 'catalog' || Boolean(createUrl.trim())));
 
   let refreshed = $state<Record<string, PricingSourceRefresh>>({});
   let snapshots = $state<Record<string, PricingSourceSnapshot[]>>({});
@@ -80,15 +71,9 @@
   let publishOverrides = $state('');
   let panel = $state<HTMLElement>();
 
-  const busy = $derived(
-    editAction.key || toggleAction.key || refreshAction.key || publish.key || ''
-  );
+  const busy = $derived(editAction.key || toggleAction.key || refreshAction.key || publish.key || '');
   const error = $derived(
-    create.error ||
-      editAction.error ||
-      toggleAction.error ||
-      refreshAction.error ||
-      publish.error
+    create.error || editAction.error || toggleAction.error || refreshAction.error || publish.error
   );
   function clearErrors() {
     create.dismiss();
@@ -110,20 +95,13 @@
     event.preventDefault();
     if (!canEdit || create.busy || !createReady) return;
     await create.submit(
-      {
-        name: createName.trim(),
-        format: createFormat,
-        url: createUrl.trim() || null
-      },
+      { name: createName.trim(), format: createFormat, url: createUrl.trim() || null },
       (input, requestId) => createPricingSource(input, requestId),
       async () => {
         createName = createUrl = '';
         createFormat = 'prices';
         notify('Pricing source created.');
-        await queryClient.invalidateQueries(
-          { queryKey: pricingKeys.sources() },
-          { throwOnError: true }
-        );
+        await queryClient.invalidateQueries({ queryKey: pricingKeys.sources() }, { throwOnError: true });
       },
       {
         failure: (cause, stage) =>
@@ -141,20 +119,9 @@
   }
 
   async function saveEdit(source: PricingSource) {
-    if (
-      !canEdit ||
-      busy ||
-      !editName.trim() ||
-      (source.format === 'prices' && !editUrl.trim())
-    )
-      return;
+    if (!canEdit || busy || !editName.trim() || (source.format === 'prices' && !editUrl.trim())) return;
     await editAction.run(
-      () =>
-        updatePricingSource(source, {
-          name: editName.trim(),
-          url: editUrl.trim() || null,
-          enabled: editEnabled
-        }),
+      () => updatePricingSource(source, { name: editName.trim(), url: editUrl.trim() || null, enabled: editEnabled }),
       () => {
         editId = '';
         notify('Pricing source updated.');
@@ -173,11 +140,10 @@
 
   async function toggle(source: PricingSource) {
     if (!canEdit || busy) return;
-    await toggleAction.run(
-      () => updatePricingSource(source, { enabled: !source.enabled }),
-      undefined,
-      { key: source.id, failure: (cause) => updateError(cause) }
-    );
+    await toggleAction.run(() => updatePricingSource(source, { enabled: !source.enabled }), undefined, {
+      key: source.id,
+      failure: (cause) => updateError(cause)
+    });
     await queryClient.invalidateQueries({ queryKey: pricingKeys.sources() });
   }
 
@@ -187,10 +153,7 @@
       () => refreshPricingSource(source),
       async (result) => {
         refreshed = { ...refreshed, [source.id]: result };
-        snapshots = {
-          ...snapshots,
-          [source.id]: await listPricingSourceSnapshots(source)
-        };
+        snapshots = { ...snapshots, [source.id]: await listPricingSourceSnapshots(source) };
         const summary = `Snapshot ${result.snapshot.sha256.slice(0, 12)}… fetched: ${result.diff.added_count} added, ${result.diff.changed_count} changed, ${result.diff.removed_count} removed against the latest revision.`;
         notify(
           result.skipped.length
@@ -198,11 +161,7 @@
             : summary
         );
       },
-      {
-        key: source.id,
-        failure: (cause) =>
-          errorMessage(cause, 'The pricing source could not be fetched.')
-      }
+      { key: source.id, failure: (cause) => errorMessage(cause, 'The pricing source could not be fetched.') }
     );
   }
 
@@ -223,21 +182,11 @@
     if (!publish.check(checked)) return focusProblem();
     const accepted = await publish.submit(
       { snapshot: { id: snapshot.id }, input: checked.value },
-      (submission, requestId) =>
-        publishPricingSnapshot(
-          submission.snapshot,
-          submission.input,
-          requestId
-        ),
+      (submission, requestId) => publishPricingSnapshot(submission.snapshot, submission.input, requestId),
       async (revision) => {
         publishId = '';
-        notify(
-          `Published pricing revision ${revision.revision} from ${snapshot.sha256.slice(0, 12)}….`
-        );
-        await queryClient.invalidateQueries(
-          { queryKey: pricingKeys.root },
-          { throwOnError: true }
-        );
+        notify(`Published pricing revision ${revision.revision} from ${snapshot.sha256.slice(0, 12)}….`);
+        await queryClient.invalidateQueries({ queryKey: pricingKeys.root }, { throwOnError: true });
       },
       {
         key: snapshot.id,
@@ -255,16 +204,13 @@
 <section aria-labelledby="pricing-sources-title" bind:this={panel}>
   <h2 class="sr-only" id="pricing-sources-title">Pricing sources</h2>
   <p class="section-help">
-    Refreshing a source never publishes on its own, and its prices are advisory,
-    so add overrides for negotiated rates when you publish an immutable
-    revision. A signed reference catalog is verified against the keys this
-    release trusts before any price is read.
+    Refreshing a source never publishes on its own, and its prices are advisory, so add overrides for negotiated rates
+    when you publish an immutable revision. A signed reference catalog is verified against the keys this release trusts
+    before any price is read.
   </p>
 
-  {#if !canEdit}<ReadOnlyNote>
-      Your role can view pricing sources but not change them.
-    </ReadOnlyNote>{/if}
-  {#if error}<Callout tone="danger">{error}</Callout>{/if}
+  {#if !canEdit}<ReadOnlyNote>Your role can view pricing sources but not change them.</ReadOnlyNote>{/if}
+  <FormErrorSummary message={error} />
 
   {#if canEdit}
     <PricingSourceCreateForm
@@ -281,14 +227,11 @@
   <QueryView
     query={sources}
     loading="Loading pricing sources…"
-    failure={errorMessage(sources.error)}
     retryLabel="Try again"
     emptyWhen={!(sources.data ?? []).length}
   >
     {#snippet empty()}
-      <EmptyState title="No pricing sources">
-        You can still add prices by hand under Price changes.
-      </EmptyState>
+      <EmptyState title="No pricing sources">You can still add prices by hand under Price changes.</EmptyState>
     {/snippet}
     <div class="source-list">
       {#each sources.data ?? [] as source (source.id)}
@@ -311,35 +254,23 @@
                 <small>{sourceFormatLabel(source)}</small>
                 <small class="mono">{sourceAddress(source)}</small>
                 <small>
-                  {source.enabled ? 'Enabled' : 'Disabled'} · updated {formatDate(
-                    source.updated_at
-                  )}
+                  {source.enabled ? 'Enabled' : 'Disabled'} · updated {formatDate(source.updated_at)}
                 </small>
               </div>
               {#if canEdit}
                 <div class="row-actions">
-                  <button
-                    class="button button-secondary button-sm"
-                    type="button"
-                    disabled={Boolean(busy)}
+                  <Button
+                    small
+                    busy={busy === source.id}
+                    disabled={Boolean(busy) && busy !== source.id}
                     onclick={() => refresh(source)}
                   >
                     {busy === source.id ? 'Fetching…' : 'Refresh'}
-                  </button><button
-                    class="button button-quiet button-sm"
-                    type="button"
-                    disabled={Boolean(busy)}
-                    onclick={() => startEdit(source)}
-                  >
-                    Edit
-                  </button><button
-                    class="button button-quiet button-sm"
-                    type="button"
-                    disabled={Boolean(busy)}
-                    onclick={() => toggle(source)}
-                  >
+                  </Button>
+                  <Button variant="quiet" small disabled={Boolean(busy)} onclick={() => startEdit(source)}>Edit</Button>
+                  <Button variant="quiet" small disabled={Boolean(busy)} onclick={() => toggle(source)}>
                     {source.enabled ? 'Disable' : 'Enable'}
-                  </button>
+                  </Button>
                 </div>
               {/if}
             </div>

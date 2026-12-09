@@ -1,9 +1,5 @@
 import type { CredentialSlot } from '#lib/domain/providers/api.js';
-export type PaidTargetOption = {
-  id: string;
-  name: string;
-  slots: CredentialSlot[];
-};
+export type PaidTargetOption = { id: string; name: string; slots: CredentialSlot[] };
 import type {
   CodeAccount,
   CodeAllowanceWindow,
@@ -14,19 +10,12 @@ import type {
   CodePool,
   CodeRoute
 } from '#lib/features/code-mode/api.js';
-import { formProblem, type Validation } from '#lib/editing/validation.js';
-import {
-  errorMessage,
-  fieldIssues,
-  isEtagMismatch
-} from '#lib/management/http.js';
+import { errorMessage, fieldIssues, isEtagMismatch } from '#lib/management/http.js';
 import type { StatusTone } from '#lib/components/StatusBadge.svelte';
 import { formatDate, formatInteger, formatUTCDate } from '#lib/format.js';
+export { extraUsageValue, nativeModels, showsExtraUsage, tokenLimit } from './drafts';
 
-export const poolKindLabels: Record<CodePool['kind'], string> = {
-  personal: 'Personal',
-  shared: 'Shared'
-};
+export const poolKindLabels: Record<CodePool['kind'], string> = { personal: 'Personal', shared: 'Shared' };
 
 export type CodeEditing =
   | { kind: 'accounts'; current?: CodeAccount }
@@ -49,10 +38,6 @@ export function adapterLabel(adapter: string | null | undefined): string {
   return adapter ? (adapterLabels[adapter] ?? adapter) : 'No adapter';
 }
 
-export function showsExtraUsage(adapter: string | null | undefined): boolean {
-  return adapter === 'kimi_code';
-}
-
 export function extraUsageLabel(value: boolean | null | undefined): string {
   if (value == null) return 'Not recorded';
   return value ? 'On, paid fallback beyond included quota' : 'Off';
@@ -70,21 +55,7 @@ export function extraUsageAdapterFor(
   return null;
 }
 
-export function extraUsageValue(
-  adapter: string | null | undefined,
-  selected: string,
-  recorded: boolean | null | undefined
-): boolean | null {
-  if (!showsExtraUsage(adapter)) return recorded ?? null;
-  if (selected === '') return null;
-  return selected === 'true';
-}
-
-export function providerProfilePending(
-  creating: boolean,
-  providerId: string,
-  providerLoaded: boolean
-): boolean {
+export function providerProfilePending(creating: boolean, providerId: string, providerLoaded: boolean): boolean {
   return creating && providerId !== '' && !providerLoaded;
 }
 
@@ -109,9 +80,7 @@ const cooldownClassLabels: Record<CodeCooldown['class'], string> = {
   concurrency: 'Concurrency'
 };
 
-export function cooldownClassLabel(
-  cooldownClass: CodeCooldown['class']
-): string {
+export function cooldownClassLabel(cooldownClass: CodeCooldown['class']): string {
   return cooldownClassLabels[cooldownClass];
 }
 
@@ -137,65 +106,35 @@ export function allowanceWindowSummary(window: CodeAllowanceWindow): string {
   if (window.unit === 'percent') {
     return `${window.used_percent}% used · ${window.remaining_percent}% remaining`;
   }
-  const used =
-    window.used_value == null
-      ? 'Unknown'
-      : `${window.used_value} ${window.unit}`;
-  const remaining =
-    window.remaining_value == null
-      ? 'Unknown'
-      : `${window.remaining_value} ${window.unit}`;
+  const used = window.used_value == null ? 'Unknown' : `${window.used_value} ${window.unit}`;
+  const remaining = window.remaining_value == null ? 'Unknown' : `${window.remaining_value} ${window.unit}`;
   return `${used} used · ${remaining} remaining`;
 }
 
 export function allowanceChargeSummary(attempt: CodeAttempt): string {
   const charge = attempt.allowance_charge;
   if (charge == null) return 'Unknown, no charge observed';
-  if (typeof charge.allowance !== 'number')
-    return 'Charge reported without an allowance amount';
-  const billed =
-    typeof charge.billing_source === 'string'
-      ? `, billed from ${charge.billing_source}`
-      : '';
+  if (typeof charge.allowance !== 'number') return 'Charge reported without an allowance amount';
+  const billed = typeof charge.billing_source === 'string' ? `, billed from ${charge.billing_source}` : '';
   return `Observed charge $${charge.allowance} of monthly limit${billed}`;
 }
 
-export function allowanceEvidenceLabel(
-  evidence: CodeAllowanceWindow['evidence']
-): string {
+export function allowanceEvidenceLabel(evidence: CodeAllowanceWindow['evidence']): string {
   return evidence === 'active' ? 'Active read' : 'Passive observation';
 }
 
-export function nextMonthlyReset(
-  anchor: string | null | undefined,
-  now: Date
-): string | null {
+export function nextMonthlyReset(anchor: string | null | undefined, now: Date): string | null {
   const match = anchor?.match(/^(\d{4})-(\d{2})-(\d{2})$/);
   if (!match) return null;
   const day = Number(match[3]);
-  const anchorDate = new Date(
-    Date.UTC(Number(match[1]), Number(match[2]) - 1, day)
-  );
-  if (
-    anchorDate.getUTCDate() !== day ||
-    anchorDate.getUTCMonth() !== Number(match[2]) - 1
-  ) {
+  const anchorDate = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, day));
+  if (anchorDate.getUTCDate() !== day || anchorDate.getUTCMonth() !== Number(match[2]) - 1) {
     return null;
   }
   for (let offset = -1; offset <= 2; offset += 1) {
-    const probe = new Date(
-      Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + offset, 1)
-    );
-    const lastDay = new Date(
-      Date.UTC(probe.getUTCFullYear(), probe.getUTCMonth() + 1, 0)
-    ).getUTCDate();
-    const candidate = new Date(
-      Date.UTC(
-        probe.getUTCFullYear(),
-        probe.getUTCMonth(),
-        Math.min(day, lastDay)
-      )
-    );
+    const probe = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + offset, 1));
+    const lastDay = new Date(Date.UTC(probe.getUTCFullYear(), probe.getUTCMonth() + 1, 0)).getUTCDate();
+    const candidate = new Date(Date.UTC(probe.getUTCFullYear(), probe.getUTCMonth(), Math.min(day, lastDay)));
     if (candidate.getTime() > now.getTime()) {
       return candidate.toISOString().slice(0, 10);
     }
@@ -203,45 +142,12 @@ export function nextMonthlyReset(
   return null;
 }
 
-export function nativeModels(value: string): Validation<string[], never> {
-  const models = value.split(/[\s,]+/).filter(Boolean);
-  if (
-    !models.length ||
-    models.length > 100 ||
-    models.some(
-      (model) => !/^[A-Za-z0-9][A-Za-z0-9._:/-]{0,199}$/.test(model)
-    ) ||
-    new Set(models).size !== models.length
-  ) {
-    return formProblem(
-      'Enter 1–100 unique native model identifiers, separated by spaces or commas.'
-    );
-  }
-  return { ok: true, value: models };
-}
-
-export function tokenLimit(value: string): Validation<number | null, never> {
-  if (!value.trim()) return { ok: true, value: null };
-  if (
-    !/^\d+$/.test(value) ||
-    !Number.isSafeInteger(Number(value)) ||
-    Number(value) < 1
-  ) {
-    return formProblem(
-      'Token limits must be positive whole numbers no greater than 9007199254740991.'
-    );
-  }
-  return { ok: true, value: Number(value) };
-}
-
 export function mutationError(error: unknown): string {
   if (isEtagMismatch(error)) {
     return 'This resource changed. Your edits have been kept. Cancel and reopen the latest version before saving again.';
   }
   const fields = fieldIssues(error);
-  return fields.length
-    ? fields.map((issue) => `${issue.field}: ${issue.message}`).join(' ')
-    : errorMessage(error);
+  return fields.length ? fields.map((issue) => `${issue.field}: ${issue.message}`).join(' ') : errorMessage(error);
 }
 
 export function utcWindowStart(value: string): string {
@@ -251,16 +157,14 @@ export function utcWindowStart(value: string): string {
 export function reservationLabel(attempt: CodeAttempt): string {
   if (attempt.state === 'prepared') return 'Pending reservation';
   if (attempt.state === 'uncertain') return 'Retained uncertain reservation';
-  if (attempt.state === 'bound_violation')
-    return 'Bound violated, budgeted admission blocked';
+  if (attempt.state === 'bound_violation') return 'Bound violated, budgeted admission blocked';
   return 'Original reservation';
 }
 
 export function usageCertaintyLabel(attempt: CodeAttempt): string {
   if (attempt.state === 'prepared') return 'Awaiting dispatch';
   if (attempt.state === 'aborted') return 'Not dispatched';
-  if (attempt.nonexecution && attempt.reported_tokens === 0)
-    return 'Confirmed zero consumption';
+  if (attempt.nonexecution && attempt.reported_tokens === 0) return 'Confirmed zero consumption';
   if (attempt.reported_tokens !== null) return 'Reported total';
   return 'Unknown consumption';
 }
@@ -290,10 +194,8 @@ export function skipClassLabel(skipClass: CodeSkipClass): string {
 }
 
 export function recoveryReasonLabel(attempt: CodeAttempt): string {
-  if (attempt.recovery_reason === 'credential_rejected')
-    return 'Credential rejection, proven not executed';
-  if (attempt.recovery_reason === 'quota_rejected')
-    return 'Quota rejection, proven not executed';
+  if (attempt.recovery_reason === 'credential_rejected') return 'Credential rejection, proven not executed';
+  if (attempt.recovery_reason === 'quota_rejected') return 'Quota rejection, proven not executed';
   return 'Recovery reason not recorded';
 }
 
@@ -324,48 +226,28 @@ export function refusalAdvice(code: string): string {
     return 'This operation has no proven safe token bound, or exceeded its bound. Only budget-qualified operations can use a hard token budget.';
   if (code.includes('budget'))
     return 'Review UTC token windows, overlapping budgets and retained uncertainty. Missing usage is not zero.';
-  if (
-    code.includes('account') ||
-    code.includes('principal') ||
-    code.includes('grant')
-  )
+  if (code.includes('account') || code.includes('principal') || code.includes('grant'))
     return 'Check the pinned account, grant and serving health. Resume cannot switch accounts; a fresh independent conversation may select another eligible account.';
-  if (
-    code.includes('operation') ||
-    code.includes('unsupported') ||
-    code.includes('model')
-  )
+  if (code.includes('operation') || code.includes('unsupported') || code.includes('model'))
     return 'Check the qualified client, operation and native model permissions.';
   return 'Check current project, route, pool and key permissions. A stored pin never overrides revoked access.';
 }
 
-export type StatusBadgeSummary = {
-  readonly label: string;
-  readonly tone: StatusTone;
-};
+export type StatusBadgeSummary = { readonly label: string; readonly tone: StatusTone };
 
-export function hasActiveUnavailability(
-  value: string | null | undefined,
-  now = Date.now()
-): boolean {
+export function hasActiveUnavailability(value: string | null | undefined, now = Date.now()): boolean {
   if (!value) return false;
   const parsed = Date.parse(value);
   return Number.isFinite(parsed) && parsed > now;
 }
 
-export function accountStatusBadge(
-  account: CodeAccount,
-  now = Date.now()
-): StatusBadgeSummary {
+export function accountStatusBadge(account: CodeAccount, now = Date.now()): StatusBadgeSummary {
   if (!account.enabled) return { label: 'Disabled', tone: 'neutral' };
-  if (account.grant_state === 'lapsed')
-    return { label: 'Grant lapsed', tone: 'danger' };
+  if (account.grant_state === 'lapsed') return { label: 'Grant lapsed', tone: 'danger' };
   if (account.draining) return { label: 'Draining', tone: 'warning' };
   if (
     hasActiveUnavailability(account.unavailable_until, now) ||
-    account.cooldowns?.some((cooldown) =>
-      hasActiveUnavailability(cooldown.retry_at, now)
-    )
+    account.cooldowns?.some((cooldown) => hasActiveUnavailability(cooldown.retry_at, now))
   )
     return { label: 'Cooldown', tone: 'warning' };
   if (account.eligible) return { label: 'Eligible', tone: 'success' };
@@ -374,16 +256,11 @@ export function accountStatusBadge(
 
 export function routeStatusBadge(route: CodeRoute): StatusBadgeSummary {
   if (!route.published_at) {
-    return {
-      label: route.enabled ? 'Draft' : 'Draft (disabled)',
-      tone: 'neutral'
-    };
+    return { label: route.enabled ? 'Draft' : 'Draft (disabled)', tone: 'neutral' };
   }
   if (route.has_unpublished_changes) {
     return {
-      label: route.enabled
-        ? `Unpublished changes · Rev ${route.revision}`
-        : `Pending disable · Rev ${route.revision}`,
+      label: route.enabled ? `Unpublished changes · Rev ${route.revision}` : `Pending disable · Rev ${route.revision}`,
       tone: 'warning'
     };
   }
@@ -393,10 +270,7 @@ export function routeStatusBadge(route: CodeRoute): StatusBadgeSummary {
   return { label: `Published · Rev ${route.revision}`, tone: 'success' };
 }
 
-export function allowanceShortSummary(
-  account: CodeAccount,
-  now = Date.now()
-): string {
+export function allowanceShortSummary(account: CodeAccount, now = Date.now()): string {
   if (hasActiveUnavailability(account.unavailable_until, now)) {
     return `Retry ${formatDate(account.unavailable_until!)}`;
   }

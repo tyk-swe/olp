@@ -1,66 +1,40 @@
 import { expect, it } from 'vitest';
-import type { Organization } from '#lib/domain/organizations/api.js';
 import { organizationQueries } from '#lib/domain/organizations/queries.js';
-import { json, serve } from '#lib/session/test/transport.js';
+import { routes, serve } from '#lib/session/test/transport.js';
 import { eventually } from '#test/eventually.js';
 import { clickButton, mountWithState, setFieldValue } from '#test/mount.js';
 import OrganizationsPage from './OrganizationsPage.svelte';
+import { organization as organizationFixture } from '#lib/domain/organizations/test/fixtures.js';
 
-const organization: Organization = {
-  id: 'organization-id',
-  name: 'Operations',
-  etag: 'organization-version',
-  created_at: '2026-01-01T00:00:00Z',
-  updated_at: '2026-01-01T00:00:00Z',
-  created_by: 'owner-id',
-  project_count: 0
-};
+const organization = organizationFixture({ project_count: 0 });
 
 it('gives other screens the new name straight after a rename', async () => {
   let current = organization;
   serve(
-    async (request) => {
-      const path = new URL(request.url).pathname;
-      if (request.method === 'PATCH') {
-        const { name } = (await request.json()) as Pick<Organization, 'name'>;
+    routes({
+      'PATCH /api/v1/organizations/*': async (request) => {
+        const { name } = (await request.json()) as { name: string };
         current = { ...current, name };
-        return json(current);
+        return current;
+      },
+      'GET /api/v1/organizations': () => ({ items: [current], next_cursor: null }),
+      'GET /api/v1/organizations/*/budget': {
+        etag: 'budget-version',
+        policy: null,
+        usage: { daily: { accrued: '0' }, monthly: { accrued: '0' }, unpriced_attempts: 0 }
       }
-      if (path.endsWith('/budget'))
-        return json({
-          etag: 'budget-version',
-          policy: null,
-          usage: {
-            daily: { accrued: '0' },
-            monthly: { accrued: '0' },
-            unpriced_attempts: 0
-          }
-        });
-      return json({
-        items: path === '/api/v1/organizations' ? [current] : [],
-        next_cursor: null
-      });
-    },
+    }),
     ['read', 'manage_projects', 'manage_organization']
   );
   const { target, client } = mountWithState(
     OrganizationsPage,
     {},
-    {
-      attach: true,
-      configureClient: (client) =>
-        client.setDefaultOptions({ queries: { staleTime: Infinity } })
-    }
+    { attach: true, configureClient: (client) => client.setDefaultOptions({ queries: { staleTime: Infinity } }) }
   );
-  const otherScreen = async () =>
-    (await client.fetchQuery(organizationQueries.all())).map(
-      (item) => item.name
-    );
+  const otherScreen = async () => (await client.fetchQuery(organizationQueries.all())).map((item) => item.name);
   expect(await otherScreen()).toEqual(['Operations']);
   const rename = await eventually(() => {
-    const input = target.querySelector<HTMLInputElement>(
-      'input[placeholder="Operations"]'
-    );
+    const input = target.querySelector<HTMLInputElement>('input[placeholder="Operations"]');
     expect(input).not.toBeNull();
     return input!;
   });
@@ -68,11 +42,7 @@ it('gives other screens the new name straight after a rename', async () => {
   setFieldValue(rename, 'Platform');
   clickButton(target, 'Save name');
 
-  await eventually(() =>
-    expect(target.querySelector('option:checked')?.textContent?.trim()).toBe(
-      'Platform'
-    )
-  );
+  await eventually(() => expect(target.querySelector('option:checked')?.textContent?.trim()).toBe('Platform'));
   expect(await otherScreen()).toEqual(['Platform']);
 });
 
@@ -83,43 +53,34 @@ it('clears rename and membership drafts when their scope changes', async () => {
     { id: 'project-b', name: 'Project B' }
   ];
   serve(
-    (request) => {
-      const path = new URL(request.url).pathname;
-      if (path.endsWith('/budget'))
-        return json({
-          etag: 'budget-version',
-          policy: null,
-          usage: { daily: { accrued: '0' }, monthly: { accrued: '0' } }
-        });
-      return json({
-        items:
-          path === '/api/v1/organizations'
-            ? [organization, second]
-            : path.endsWith('/projects')
-              ? projects
-              : []
-      });
-    },
+    routes({
+      'GET /api/v1/organizations': { items: [organization, second] },
+      'GET /api/v1/organizations/*/projects': { items: projects },
+      'GET /api/v1/organizations/*/budget': {
+        etag: 'budget-version',
+        policy: null,
+        usage: { daily: { accrued: '0' }, monthly: { accrued: '0' } }
+      }
+    }),
     ['read', 'manage_projects', 'manage_organization']
   );
   const { target } = mountWithState(OrganizationsPage, {}, { attach: true });
-  const input = (selector: string) =>
-    target.querySelector<HTMLInputElement>(selector)!;
-  const select = (option: string) =>
-    target.querySelector(`option[value="${option}"]`)!.closest('select')!;
-  await eventually(() =>
-    expect(input('input[placeholder="Project A"]')).not.toBeNull()
-  );
+  const input = (selector: string) => target.querySelector<HTMLInputElement>(selector)!;
+  const person = (index: number) =>
+    [...target.querySelectorAll('label')].filter((label) => label.textContent?.trim() === 'Person')[index]
+      ?.control as HTMLInputElement;
+  const select = (option: string) => target.querySelector(`option[value="${option}"]`)!.closest('select')!;
+  await eventually(() => expect(input('input[placeholder="Project A"]')).not.toBeNull());
 
   setFieldValue(input('input[placeholder="Project A"]'), 'A draft');
-  setFieldValue(input('#organization-project-member'), 'person-a');
+  setFieldValue(person(1), 'person-a');
   setFieldValue(select('project-b'), 'project-b');
   expect(input('input[placeholder="Project B"]').value).toBe('');
-  expect(input('#organization-project-member').value).toBe('');
+  expect(person(1).value).toBe('');
 
   setFieldValue(input('input[placeholder="Operations"]'), 'Operations draft');
-  setFieldValue(input('#organization-member'), 'person-b');
+  setFieldValue(person(0), 'person-b');
   setFieldValue(select('other-org'), second.id);
   expect(input('input[placeholder="Finance"]').value).toBe('');
-  expect(input('#organization-member').value).toBe('');
+  expect(person(0).value).toBe('');
 });

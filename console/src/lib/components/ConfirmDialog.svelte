@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Button from '#lib/components/Button.svelte';
   import Dialog from '#lib/components/Dialog.svelte';
 
   let {
@@ -32,19 +33,9 @@
 >
   {#snippet children(close)}
     <div class="choices">
-      <button
-        class="button button-secondary"
-        type="button"
-        data-autofocus
-        onclick={close}
-      >
-        Cancel
-      </button>
-      <button
-        class="button"
-        class:button-primary={!danger}
-        class:button-danger={danger}
-        type="button"
+      <Button data-autofocus onclick={close}>Cancel</Button>
+      <Button
+        variant={danger ? 'danger' : 'primary'}
         {disabled}
         onclick={() => {
           confirmed = true;
@@ -53,7 +44,7 @@
         }}
       >
         {confirmLabel}
-      </button>
+      </Button>
     </div>
   {/snippet}
 </Dialog>

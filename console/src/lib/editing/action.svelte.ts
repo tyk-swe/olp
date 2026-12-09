@@ -1,14 +1,6 @@
 import { onDestroy } from 'svelte';
-import {
-  applyServerFieldErrors,
-  errorMessage,
-  fieldIssues,
-  isEtagMismatch
-} from '#lib/management/http.js';
-import {
-  useMutationIntent,
-  usePrincipalLifetime
-} from './mutationIntent.svelte';
+import { applyServerFieldErrors, errorMessage, fieldIssues, isEtagMismatch } from '#lib/management/http.js';
+import { useMutationIntent, usePrincipalLifetime } from './mutationIntent.svelte';
 import type { FieldErrors, Valid, Validation } from './validation';
 
 type Stage = 'send' | 'accept';
@@ -25,19 +17,11 @@ function describeFailure<Field extends string>(
   stage: Stage,
   { failure, fallback, serverFields }: ActionFeedback<Field>
 ) {
-  const message = failure
-    ? failure(cause, stage)
-    : errorMessage(cause, fallback);
-  const fields: Readonly<Record<string, Field>> =
-    stage === 'send' ? (serverFields ?? {}) : {};
+  const message = failure ? failure(cause, stage) : errorMessage(cause, fallback);
+  const fields: Readonly<Record<string, Field>> = stage === 'send' ? (serverFields ?? {}) : {};
   const issues = fieldIssues(cause);
-  const allOnFields =
-    issues.length > 0 &&
-    issues.every(({ field }) => Object.hasOwn(fields, field));
-  return {
-    error: allOnFields ? '' : message,
-    fieldErrors: applyServerFieldErrors(cause, fields)
-  };
+  const allOnFields = issues.length > 0 && issues.every(({ field }) => Object.hasOwn(fields, field));
+  return { error: allOnFields ? '' : message, fieldErrors: applyServerFieldErrors(cause, fields) };
 }
 
 function useAuthenticationLifetime() {
@@ -67,10 +51,7 @@ export function useAction<Field extends string = never>(
     dismiss();
     conflict = false;
   }
-  const capture =
-    lifetime === 'authentication'
-      ? useAuthenticationLifetime()
-      : usePrincipalLifetime(cancel);
+  const capture = lifetime === 'authentication' ? useAuthenticationLifetime() : usePrincipalLifetime(cancel);
   return {
     get busy() {
       return activeKey !== null;
@@ -93,9 +74,7 @@ export function useAction<Field extends string = never>(
       dismiss();
       conflict = false;
     },
-    check<Value>(
-      validation: Validation<Value, Field>
-    ): validation is Valid<Value> {
+    check<Value>(validation: Validation<Value, Field>): validation is Valid<Value> {
       error = validation.ok ? '' : (validation.formError ?? '');
       fieldErrors = validation.ok ? {} : validation.fieldErrors;
       return validation.ok;
@@ -141,9 +120,7 @@ export function useAction<Field extends string = never>(
   };
 }
 
-export function useMutation<Field extends string = never>(
-  refreshOnConflict?: () => Promise<unknown>
-) {
+export function useMutation<Field extends string = never>(refreshOnConflict?: () => Promise<unknown>) {
   const action = useAction<Field>(refreshOnConflict);
   const intent = useMutationIntent();
   return {
@@ -184,11 +161,7 @@ export function useMutation<Field extends string = never>(
       accept?: (value: R, current: () => boolean) => void | Promise<void>,
       feedback?: ActionFeedback<Field>
     ) {
-      return action.run(
-        () => intent.submitBuilt(input, build, send),
-        accept,
-        feedback
-      );
+      return action.run(() => intent.submitBuilt(input, build, send), accept, feedback);
     }
   };
 }

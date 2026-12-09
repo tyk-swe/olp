@@ -1,5 +1,8 @@
 <script lang="ts">
   import Advanced from '#lib/components/Advanced.svelte';
+  import Button from '#lib/components/Button.svelte';
+  import InputField from '#lib/components/InputField.svelte';
+  import SelectField from '#lib/components/SelectField.svelte';
   import type { ApiKey } from '#lib/domain/api-keys/api.js';
   import type { CodeAccount, CodeRoute } from './api';
   import { diagnosticSections, type CodeDiagnosticsKind } from './sections';
@@ -14,14 +17,7 @@
     onApply,
     onClear
   }: {
-    filterForm: {
-      attempt: string;
-      route: string;
-      key: string;
-      account: string;
-      binding: string;
-      endUser: string;
-    };
+    filterForm: { attempt: string; route: string; key: string; account: string; binding: string; endUser: string };
     section: (typeof diagnosticSections)[CodeDiagnosticsKind];
     kind: CodeDiagnosticsKind;
     routes?: readonly CodeRoute[];
@@ -31,95 +27,57 @@
     onClear: () => void;
   } = $props();
 
-  const hasIdFilters = $derived(
-    kind === 'attempts' || section.filters.binding || section.filters.endUser
-  );
-  const hasActiveIdFilter = $derived(
-    !!filterForm.attempt || !!filterForm.binding || !!filterForm.endUser
-  );
+  const hasIdFilters = $derived(kind === 'attempts' || section.filters.binding || section.filters.endUser);
+  const hasActiveIdFilter = $derived(!!filterForm.attempt || !!filterForm.binding || !!filterForm.endUser);
 </script>
 
 {#if section.filters.route || section.filters.key}
   <form class="filters" onsubmit={onApply}>
     <div class="filter-bar">
       {#if section.filters.route}
-        <div class="form-field">
-          <label for="code-filter-route">Route</label>
-          <select id="code-filter-route" bind:value={filterForm.route}>
-            <option value="">All routes</option>
-            {#each routes as route (route.id)}
-              <option value={route.id}>/code/{route.slug}</option>
-            {/each}
-          </select>
-        </div>
+        <SelectField
+          label="Route"
+          bind:value={filterForm.route}
+          placeholder="All routes"
+          options={routes.map((route) => ({ value: route.id, label: `/code/${route.slug}` }))}
+        />
       {/if}
       {#if section.filters.key}
-        <div class="form-field">
-          <label for="code-filter-key">API key</label>
-          <select id="code-filter-key" bind:value={filterForm.key}>
-            <option value="">All keys</option>
-            {#each keys as key (key.id)}
-              <option value={key.id}>{key.name}</option>
-            {/each}
-          </select>
-        </div>
+        <SelectField
+          label="API key"
+          bind:value={filterForm.key}
+          placeholder="All keys"
+          options={keys.map((key) => ({ value: key.id, label: key.name }))}
+        />
       {/if}
       {#if section.filters.account}
-        <div class="form-field">
-          <label for="code-filter-account">Account</label>
-          <select id="code-filter-account" bind:value={filterForm.account}>
-            <option value="">All accounts</option>
-            {#each accounts as account (account.id)}
-              <option value={account.id}>{account.name}</option>
-            {/each}
-          </select>
-        </div>
+        <SelectField
+          label="Account"
+          bind:value={filterForm.account}
+          placeholder="All accounts"
+          options={accounts.map((account) => ({ value: account.id, label: account.name }))}
+        />
       {/if}
-      <button class="button button-secondary button-sm" type="submit">
-        Apply
-      </button>
-      <button
-        class="button button-quiet button-sm"
-        type="button"
-        onclick={onClear}
-      >
-        Clear
-      </button>
+      <Button small type="submit">Apply</Button>
+      <Button variant="quiet" small onclick={onClear}>Clear</Button>
     </div>
 
     {#if hasIdFilters}
       <Advanced label="Filter by ID" open={hasActiveIdFilter}>
         <div class="id-grid">
           {#if kind === 'attempts'}
-            <div class="form-field">
-              <label for="code-filter-attempt">Attempt ID</label>
-              <input
-                id="code-filter-attempt"
-                bind:value={filterForm.attempt}
-                placeholder="UUID"
-              />
-            </div>
+            <InputField label="Attempt ID" bind:value={filterForm.attempt} placeholder="UUID" />
           {/if}
           {#if section.filters.binding}
-            <div class="form-field">
-              <label for="code-filter-binding">Binding ID</label>
-              <input
-                id="code-filter-binding"
-                bind:value={filterForm.binding}
-                placeholder="UUID"
-              />
-            </div>
+            <InputField label="Binding ID" bind:value={filterForm.binding} placeholder="UUID" />
           {/if}
           {#if section.filters.endUser}
-            <div class="form-field">
-              <label for="code-filter-end-user">End-user digest</label>
-              <input
-                id="code-filter-end-user"
-                bind:value={filterForm.endUser}
-                placeholder="64-char hex or unidentified"
-                pattern={'([0-9a-f]{64}|unidentified)'}
-              />
-            </div>
+            <InputField
+              label="End-user digest"
+              bind:value={filterForm.endUser}
+              placeholder="64-char hex or unidentified"
+              pattern={'([0-9a-f]{64}|unidentified)'}
+            />
           {/if}
         </div>
       </Advanced>
@@ -137,7 +95,7 @@
     margin-top: 0;
   }
 
-  .form-field {
+  .filter-bar :global(.form-field) {
     flex: 1 1 11rem;
   }
 

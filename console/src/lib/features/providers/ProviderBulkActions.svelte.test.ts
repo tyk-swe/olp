@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { routeQueries } from '#lib/domain/routes/queries.js';
-import { json, route, serve } from '#lib/session/test/transport.js';
+import { json, routes, serve } from '#lib/session/test/transport.js';
 import { eventually } from '#test/eventually.js';
 import { clickButton, findButton, mountWithState } from '#test/mount.js';
 import ProviderBulkActions from './ProviderBulkActions.svelte';
@@ -26,13 +26,7 @@ const connection: ProviderSummary = {
 
 it('holds a bulk action until the routes that use its connections are read again', async () => {
   const published = Promise.withResolvers<Response>();
-  serve(
-    (request) => {
-      route(request, 'GET', '/api/v1/routes');
-      return published.promise;
-    },
-    ['read']
-  );
+  serve(routes({ 'GET /api/v1/routes': () => published.promise }), ['read']);
   const { target } = mountWithState(
     ProviderBulkActions,
     { selected: [connection], onChanged: () => {} },
@@ -43,8 +37,7 @@ it('holds a bulk action until the routes that use its connections are read again
       }
     }
   );
-  const apply = () =>
-    findButton(target, 'Apply disable to reviewed connections');
+  const apply = () => findButton(target, 'Apply disable to reviewed connections');
 
   clickButton(target, 'Disable selected');
 
@@ -53,18 +46,11 @@ it('holds a bulk action until the routes that use its connections are read again
 
   published.resolve(
     json({
-      items: [
-        {
-          slug: 'support-chat',
-          latest_revision: { targets: [{ provider_id: connection.id }] }
-        }
-      ],
+      items: [{ slug: 'support-chat', latest_revision: { targets: [{ provider_id: connection.id }] } }],
       next_cursor: null
     })
   );
 
   await eventually(() => expect(apply()).toBeDefined());
-  expect(target.textContent).toContain(
-    'Published routes referencing these connections: support-chat.'
-  );
+  expect(target.textContent).toContain('Published routes referencing these connections: support-chat.');
 });

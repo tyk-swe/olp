@@ -1,7 +1,6 @@
 <script lang="ts">
-  import EmptyState from '#lib/components/EmptyState.svelte';
-  import QueryView from '#lib/components/QueryView.svelte';
-  import ScrollTable from '#lib/components/ScrollTable.svelte';
+  import Button from '#lib/components/Button.svelte';
+  import QueryTable from '#lib/components/QueryTable.svelte';
   import { formatDate, stateTitle } from '#lib/format.js';
   import type { components } from '#lib/management/schema.js';
   import type { CreateQueryResult } from '@tanstack/svelte-query';
@@ -25,73 +24,33 @@
     grants,
     working,
     onRevoke
-  }: {
-    grants: CreateQueryResult<Grant[]>;
-    working: boolean;
-    onRevoke: (grantID: string) => void;
-  } = $props();
+  }: { grants: CreateQueryResult<Grant[]>; working: boolean; onRevoke: (grantID: string) => void } = $props();
 </script>
 
 <section class="section">
   <h2>Grant standing</h2>
-  <QueryView
+  <QueryTable
     query={grants}
+    rows={grants.data}
+    key={(grant) => grant.id}
+    label="Personal grants"
     loading="Loading grants"
-    updating={grants.isFetching}
-    emptyWhen={!grants.data?.length}
+    emptyTitle="No personal grants or enrollments"
+    columns={['Resource', 'Individual', 'Audience and scopes', 'Standing', 'Expires', 'Action']}
   >
-    {#snippet empty()}
-      <EmptyState title="No personal grants or enrollments" />
+    {#snippet row(grant)}
+      <td><code>{grant.binding.agent_id ?? grant.binding.server_id}</code></td>
+      <td>{identityKinds[grant.binding.identity.kind]}<br /><code>{grant.binding.identity.id}</code></td>
+      <td>{grant.binding.oauth?.audience}<br />{grant.binding.oauth?.scopes.join(' ')}</td>
+      <td><span class="badge {tones[grant.state]}">{stateTitle(grant.state)}</span></td>
+      <td>{formatDate(grant.expires_at)}</td>
+      <td>
+        {#if grant.grant_id && grant.state !== 'revoked'}
+          <Button small disabled={working || grants.isFetching} onclick={() => onRevoke(grant.grant_id!)}>
+            Revoke
+          </Button>
+        {/if}
+      </td>
     {/snippet}
-    <ScrollTable label="Personal grants" busy={grants.isFetching}>
-      <table class="data-table">
-        <thead>
-          <tr>
-            <th scope="col">Resource</th><th scope="col">Individual</th><th
-              scope="col"
-            >
-              Audience and scopes
-            </th><th scope="col">Standing</th><th scope="col">Expires</th><th
-              scope="col"
-            >
-              Action
-            </th>
-          </tr>
-        </thead>
-        <tbody>
-          {#each grants.data ?? [] as grant (grant.id)}
-            <tr>
-              <td>
-                <code>{grant.binding.agent_id ?? grant.binding.server_id}</code>
-              </td>
-              <td>
-                {identityKinds[grant.binding.identity.kind]}<br /><code>
-                  {grant.binding.identity.id}
-                </code>
-              </td>
-              <td>
-                {grant.binding.oauth?.audience}<br
-                />{grant.binding.oauth?.scopes.join(' ')}
-              </td>
-              <td>
-                <span class="badge {tones[grant.state]}">
-                  {stateTitle(grant.state)}
-                </span>
-              </td>
-              <td>{formatDate(grant.expires_at)}</td>
-              <td>
-                {#if grant.grant_id && grant.state !== 'revoked'}<button
-                    class="button button-secondary button-sm"
-                    disabled={working || grants.isFetching}
-                    onclick={() => onRevoke(grant.grant_id!)}
-                  >
-                    Revoke
-                  </button>{/if}
-              </td>
-            </tr>
-          {/each}
-        </tbody>
-      </table>
-    </ScrollTable>
-  </QueryView>
+  </QueryTable>
 </section>

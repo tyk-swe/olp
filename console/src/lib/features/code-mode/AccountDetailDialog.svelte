@@ -20,24 +20,13 @@
     tokenCount
   } from './presentation';
 
-  let {
-    account,
-    directory,
-    onClose
-  }: {
-    account: CodeAccount;
-    directory: CodeDirectory;
-    onClose: () => void;
-  } = $props();
+  let { account, directory, onClose }: { account: CodeAccount; directory: CodeDirectory; onClose: () => void } =
+    $props();
 
   const status = $derived(accountStatusBadge(account));
-  const activeUnavailable = $derived(
-    hasActiveUnavailability(account.unavailable_until)
-  );
+  const activeUnavailable = $derived(hasActiveUnavailability(account.unavailable_until));
   const activeCooldowns = $derived(
-    (account.cooldowns ?? []).filter((cooldown) =>
-      hasActiveUnavailability(cooldown.retry_at)
-    )
+    (account.cooldowns ?? []).filter((cooldown) => hasActiveUnavailability(cooldown.retry_at))
   );
   const providerName = $derived(directory.providers.get(account.provider_id));
 </script>
@@ -48,7 +37,7 @@
   placement="side"
   {onClose}
 >
-  <div class="details">
+  <div class="details stack">
     <div class="header-badges">
       <StatusBadge label={status.label} tone={status.tone} />
       <span class="badge">{adapterLabel(account.adapter)}</span>
@@ -58,9 +47,7 @@
       <AccountStatus {account} />
       <dt>Grant state</dt>
       <dd>
-        {account.grant_state === 'lapsed'
-          ? 'Grant lapsed, enroll again'
-          : stateTitle(account.grant_state)}
+        {account.grant_state === 'lapsed' ? 'Grant lapsed, enroll again' : stateTitle(account.grant_state)}
       </dd>
       <dt>Serving health</dt>
       <dd>
@@ -79,9 +66,7 @@
         {#if activeCooldowns.length}
           {#each activeCooldowns as cooldown (cooldown.class + ':' + (cooldown.model ?? ''))}
             <p>
-              {cooldownSummary(cooldown)} · until {formatDate(
-                cooldown.retry_at
-              )}
+              {cooldownSummary(cooldown)} · until {formatDate(cooldown.retry_at)}
             </p>
           {/each}
         {/if}
@@ -97,10 +82,8 @@
       {#if account.cycle_anchor}
         <dt>Subscription cycle</dt>
         <dd>
-          Anchor {account.cycle_anchor} · Next monthly reset {nextMonthlyReset(
-            account.cycle_anchor,
-            new Date()
-          ) ?? 'Unknown'}
+          Anchor {account.cycle_anchor} · Next monthly reset {nextMonthlyReset(account.cycle_anchor, new Date()) ??
+            'Unknown'}
         </dd>
       {/if}
       <dt>Provider-reported allowance</dt>
@@ -110,8 +93,7 @@
             {#if count.value != null}
               <p>
                 {count.label}: {tokenCount(count.value)} · Observed {formatDate(
-                  count.observation?.observed_at ??
-                    account.allowance.observed_at
+                  count.observation?.observed_at ?? account.allowance.observed_at
                 )}
                 {#if count.observation?.resets_at}
                   · Resets {formatDate(count.observation.resets_at)}
@@ -122,13 +104,9 @@
           {#if account.allowance.windows?.length}
             {#each account.allowance.windows as window (window.limit_id + ':' + window.window)}
               <p>
-                {window.limit_id} / {window.window}: {allowanceWindowSummary(
-                  window
-                )}
+                {window.limit_id} / {window.window}: {allowanceWindowSummary(window)}
                 <br />
-                {allowanceEvidenceLabel(window.evidence)} · Observed {formatDate(
-                  window.observed_at
-                )}
+                {allowanceEvidenceLabel(window.evidence)} · Observed {formatDate(window.observed_at)}
                 {#if window.resets_at}
                   · Resets {formatDate(window.resets_at)}
                 {/if}
@@ -143,8 +121,8 @@
         <dt>Provider-reported credits</dt>
         <dd>
           Has credits: {account.allowance.credits.has_credits ? 'Yes' : 'No'} · Unlimited:
-          {account.allowance.credits.unlimited ? 'Yes' : 'No'} · Balance: {account
-            .allowance.credits.balance ?? 'Unknown'}
+          {account.allowance.credits.unlimited ? 'Yes' : 'No'} · Balance: {account.allowance.credits.balance ??
+            'Unknown'}
         </dd>
       {/if}
       <dt>Provider</dt>
@@ -159,26 +137,18 @@
       <dt>Credential ID</dt>
       <dd class="id-row">
         <code>{account.credential_id}</code>
-        <CopyButton
-          value={account.credential_id}
-          ariaLabel="Copy credential ID"
-        />
+        <CopyButton value={account.credential_id} ariaLabel="Copy credential ID" />
       </dd>
     </dl>
 
     <p class="section-help">
-      Account selection uses pool weights and cooldowns. Provider-reported
-      allowance is informational and separate from local token budgets.
+      Account selection uses pool weights and cooldowns. Provider-reported allowance is informational and separate from
+      local token budgets.
     </p>
   </div>
 </Dialog>
 
 <style>
-  .details {
-    display: grid;
-    gap: 1rem;
-  }
-
   .header-badges {
     display: flex;
     flex-wrap: wrap;

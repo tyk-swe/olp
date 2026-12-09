@@ -19,10 +19,7 @@ export default defineConfig({
         '/mcp/',
         '/a2a/',
         '/scim/'
-      ].map((prefix) => [
-        prefix,
-        { target, changeOrigin: false, ws: prefix === '/code/' }
-      ])
+      ].map((prefix) => [prefix, { target, changeOrigin: false, ws: prefix === '/code/' }])
     )
   },
   build: {
@@ -30,15 +27,7 @@ export default defineConfig({
     // policy even when a small Unicode subset falls below Vite's inline limit.
     assetsInlineLimit: 0
   },
-  plugins: [
-    sveltekit({
-      adapter: adapter({
-        fallback: 'index.html',
-        precompress: true,
-        strict: true
-      })
-    })
-  ],
+  plugins: [sveltekit({ adapter: adapter({ fallback: 'index.html', precompress: true, strict: true }) })],
   test: {
     pool: 'vmThreads',
     testTimeout: 60_000,
@@ -72,10 +61,7 @@ export default defineConfig({
           name: 'svelte',
           environment: 'jsdom',
           include: ['src/**/*.svelte.test.ts'],
-          setupFiles: [
-            'tests/unit/support/setup.ts',
-            'tests/unit/support/dialog.ts'
-          ]
+          setupFiles: ['tests/unit/support/setup.ts', 'tests/unit/support/dialog.ts']
         }
       }
     ]

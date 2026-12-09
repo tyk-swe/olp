@@ -25,14 +25,11 @@ export type SimulationForm = {
   readonly preferencesJson: string;
 };
 
-function parseSimulationRequest(
-  source: string
-): Record<string, unknown> | undefined {
+function parseSimulationRequest(source: string): Record<string, unknown> | undefined {
   const trimmed = source.trim();
   if (!trimmed) return undefined;
   const parsed = parseNativeJSON(trimmed);
-  if (!nativeObject(parsed))
-    throw new Error('The native request must be a JSON object.');
+  if (!nativeObject(parsed)) throw new Error('The native request must be a JSON object.');
   return parsed;
 }
 
@@ -57,12 +54,10 @@ export function simulateDraft(
 ) {
   return port.run('simulate', async (isCurrent) => {
     const input = simulationInput(form);
-    const simulation = await simulateRoute(current.id, input).catch(
-      (error: unknown) => {
-        if (isCurrent() && isLatest()) throw error;
-        return null;
-      }
-    );
+    const simulation = await simulateRoute(current.id, input).catch((error: unknown) => {
+      if (isCurrent() && isLatest()) throw error;
+      return null;
+    });
     if (!simulation || !isCurrent() || !isLatest()) return;
     onSimulated(simulation);
     notify('Deterministic attempt order calculated from the saved draft.');
@@ -91,9 +86,8 @@ export function activateDraft(
   onActivated: (activation: RouteActivation) => void
 ) {
   return port.run('activate', async (isCurrent, samePrincipal) => {
-    const activation = await intent.submit(
-      { id: current.id, etag: current.etag },
-      (input, requestId) => activateRoute(input, requestId)
+    const activation = await intent.submit({ id: current.id, etag: current.etag }, (input, requestId) =>
+      activateRoute(input, requestId)
     );
     if (!samePrincipal()) return;
     if (isCurrent()) {
@@ -105,9 +99,7 @@ export function activateDraft(
       etag: activation.draft_etag
     });
     await Promise.all([
-      port.queryClient.invalidateQueries({
-        queryKey: routeKeys.draft(current.id)
-      }),
+      port.queryClient.invalidateQueries({ queryKey: routeKeys.draft(current.id) }),
       port.queryClient.invalidateQueries({ queryKey: routeKeys.lists }),
       port.queryClient.invalidateQueries({ queryKey: overviewKeys.root })
     ]);

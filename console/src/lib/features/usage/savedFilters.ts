@@ -49,29 +49,18 @@ export function filterSearch(scope: FilterScope, search: string): string {
 }
 
 function key(session: string, scope: FilterScope): string {
-  if (!UUID.test(session))
-    throw new Error('A verified session is required to save filters.');
+  if (!UUID.test(session)) throw new Error('A verified session is required to save filters.');
   return `${prefix}${session}.${scope}`;
 }
 
-export function readSavedFilters(
-  storage: Storage,
-  session: string,
-  scope: FilterScope
-): SavedFilter[] {
+export function readSavedFilters(storage: Storage, session: string, scope: FilterScope): SavedFilter[] {
   // Retire views from earlier sessions in this tab, including a different user.
   for (let index = storage.length - 1; index >= 0; index--) {
     const storedKey = storage.key(index);
-    if (
-      storedKey?.startsWith(prefix) &&
-      !storedKey.startsWith(`${prefix}${session}.`)
-    )
-      storage.removeItem(storedKey);
+    if (storedKey?.startsWith(prefix) && !storedKey.startsWith(`${prefix}${session}.`)) storage.removeItem(storedKey);
   }
   try {
-    const value: unknown = JSON.parse(
-      storage.getItem(key(session, scope)) || '[]'
-    );
+    const value: unknown = JSON.parse(storage.getItem(key(session, scope)) || '[]');
     if (!Array.isArray(value)) return [];
     const names = new Set<string>();
     return value.slice(0, 20).flatMap((entry) => {
@@ -94,39 +83,20 @@ export function readSavedFilters(
   }
 }
 
-export function saveFilters(
-  storage: Storage,
-  session: string,
-  scope: FilterScope,
-  filters: SavedFilter[]
-) {
-  if (filters.length > 20)
-    throw new Error('Keep at most 20 saved views per page.');
+export function saveFilters(storage: Storage, session: string, scope: FilterScope, filters: SavedFilter[]) {
+  if (filters.length > 20) throw new Error('Keep at most 20 saved views per page.');
   const normalized = filters.map(({ name, search }) => {
     if (!name.trim() || name.length > 60 || search.length > 4096)
-      throw new Error(
-        'Use a view name of 1–60 characters and a bounded filter query.'
-      );
+      throw new Error('Use a view name of 1–60 characters and a bounded filter query.');
     return { name: name.trim(), search: filterSearch(scope, search) };
   });
   storage.setItem(key(session, scope), JSON.stringify(normalized));
 }
 
-export function sessionFilters(
-  session: string,
-  scope: FilterScope
-): Result<SavedFilter[]> {
-  return captureResult(() =>
-    readSavedFilters(window.sessionStorage, session, scope)
-  );
+export function sessionFilters(session: string, scope: FilterScope): Result<SavedFilter[]> {
+  return captureResult(() => readSavedFilters(window.sessionStorage, session, scope));
 }
 
-export function writeSessionFilters(
-  session: string,
-  scope: FilterScope,
-  filters: SavedFilter[]
-): Result<void> {
-  return captureResult(() =>
-    saveFilters(window.sessionStorage, session, scope, filters)
-  );
+export function writeSessionFilters(session: string, scope: FilterScope, filters: SavedFilter[]): Result<void> {
+  return captureResult(() => saveFilters(window.sessionStorage, session, scope, filters));
 }

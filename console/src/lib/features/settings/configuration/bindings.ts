@@ -19,31 +19,21 @@ export function parseBindingInputs(
   const codeParsed = parseJson(codeBindingsJSON.trim() || '{}');
   if (!codeParsed.ok) return formProblem(errorMessage(codeParsed.error));
   if (!isCodeBindings(codeParsed.value))
-    return formProblem(
-      'Code bindings must map credentials, users and api_keys to destination IDs.'
-    );
+    return formProblem('Code bindings must map credentials, users and api_keys to destination IDs.');
   const externalParsed = parseJson(externalBindingsJSON.trim() || '{}');
-  if (!externalParsed.ok)
-    return formProblem(errorMessage(externalParsed.error));
+  if (!externalParsed.ok) return formProblem(errorMessage(externalParsed.error));
   if (!isJsonObject(externalParsed.value))
-    return formProblem(
-      'External bindings must be an object keyed by artifact credential reference.'
-    );
+    return formProblem('External bindings must be an object keyed by artifact credential reference.');
   const entries: [string, ExternalCredentialReference][] = [];
   for (const [name, value] of Object.entries(externalParsed.value)) {
     const parsed = parseExternalReference(JSON.stringify(value));
-    if (!parsed.ok)
-      return formProblem(
-        parsed.formError ?? 'Enter a valid external credential reference.'
-      );
+    if (!parsed.ok) return formProblem(parsed.formError ?? 'Enter a valid external credential reference.');
     entries.push([name, parsed.value]);
   }
   return {
     ok: true,
     value: {
-      secretBindings: Object.fromEntries(
-        Object.entries(secrets).filter(([, value]) => value !== '')
-      ),
+      secretBindings: Object.fromEntries(Object.entries(secrets).filter(([, value]) => value !== '')),
       externalBindings: Object.fromEntries(entries),
       codeBindings: codeParsed.value
     }

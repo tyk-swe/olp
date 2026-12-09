@@ -11,8 +11,6 @@ export function instant(value: string): string | undefined {
 
 export function compactQuery<T extends Record<string, unknown>>(value: T): T {
   return Object.fromEntries(
-    Object.entries(value).filter(
-      ([, item]) => item !== '' && item !== undefined && item !== null
-    )
+    Object.entries(value).filter(([, item]) => item !== '' && item !== undefined && item !== null)
   ) as T;
 }

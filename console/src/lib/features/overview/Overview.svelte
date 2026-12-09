@@ -20,10 +20,7 @@
     queryKey: overviewKeys.summary(),
     queryFn: ({ signal }) => getOverview(signal)
   }));
-  const recentRequests = createQuery(() => ({
-    ...requestQueries.overview(),
-    enabled: services.limitsEnforced
-  }));
+  const recentRequests = createQuery(() => ({ ...requestQueries.overview(), enabled: services.limitsEnforced }));
   const activeProviders = $derived(overview.data?.active_providers ?? 0);
   const readyRoutes = $derived(overview.data?.active_routes ?? 0);
   const endpoint = $derived(`${page.url.origin}/v1`);
@@ -39,11 +36,7 @@
       grant: access.user
     })
   );
-  const onboarding = $derived(
-    progress.settled &&
-      !progress.complete &&
-      access.allows('POST /api/v1/providers')
-  );
+  const onboarding = $derived(progress.settled && !progress.complete && access.allows('POST /api/v1/providers'));
 
   function refreshSetup() {
     void overview.refetch();
@@ -51,18 +44,14 @@
 </script>
 
 <PageHeader
-  title={onboarding
-    ? 'Bring your first model route online.'
-    : 'Gateway overview'}
+  title={onboarding ? 'Bring your first model route online.' : 'Gateway overview'}
   description={onboarding
     ? 'Connect a provider, review its models, and publish a route for your clients.'
     : 'Review your gateway configuration and recent requests.'}
 >
   {#snippet actions()}
     {#if progress.complete}
-      <a class="button button-primary" href={resolve('requests')}>
-        Explore requests
-      </a>
+      <a class="button button-primary" href={resolve('requests')}> Explore requests </a>
     {:else if progress.nextStep}
       <a class="button button-primary" href={resolve(progress.nextStep.href)}>
         {progress.nextStep.label}
@@ -78,18 +67,13 @@
 <section class="card section endpoint" aria-labelledby="endpoint-title">
   <div class="endpoint-intro">
     <h2 id="endpoint-title">Client endpoint</h2>
-    <p class="section-help">
-      After activation, use your route slug as the model in SDK requests to this
-      URL.
-    </p>
+    <p class="section-help">After activation, use your route slug as the model in SDK requests to this URL.</p>
   </div>
   <div class="endpoint-row">
     <code>{endpoint}</code>
     <CopyButton value={endpoint} ariaLabel="Copy OpenAI-compatible base URL" />
     {#if access.allows('POST /api/v1/playground')}
-      <a class="button button-quiet button-sm" href={resolve('playground')}>
-        Open the playground
-      </a>
+      <a class="button button-quiet button-sm" href={resolve('playground')}> Open the playground </a>
     {/if}
   </div>
 </section>

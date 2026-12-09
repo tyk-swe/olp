@@ -1,30 +1,16 @@
 import { expect, it, vi } from 'vitest';
 import { json, serve } from '#lib/session/test/transport.js';
 import { eventually } from '#test/eventually.js';
-import {
-  findButton,
-  findControl,
-  mountWithState,
-  reportedError,
-  setFieldValue,
-  submitForm
-} from '#test/mount.js';
+import { findButton, findControl, mountWithState, reportedError, setFieldValue, submitForm } from '#test/mount.js';
 import LoginPage from './LoginPage.svelte';
 
-vi.mock('$app/state', () => ({
-  page: { url: new URL('http://localhost/login') }
-}));
+vi.mock('$app/state', () => ({ page: { url: new URL('http://localhost/login') } }));
 
 it('reports a missing credential at the input that holds it', async () => {
   const logins = vi.fn();
   serve((request) => {
-    if (new URL(request.url).pathname !== '/api/v1/auth/capabilities')
-      logins(request.method);
-    return json({
-      local_login_enabled: true,
-      payload_capture_active: false,
-      oidc_login_enabled: false
-    });
+    if (new URL(request.url).pathname !== '/api/v1/auth/capabilities') logins(request.method);
+    return json({ local_login_enabled: true, payload_capture_active: false, oidc_login_enabled: false });
   });
   const { target } = mountWithState(LoginPage, {}, { attach: true });
   const email = await eventually(() => findControl(target, 'Email'));

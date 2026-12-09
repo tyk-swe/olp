@@ -2,18 +2,10 @@ import { expect, it, vi } from 'vitest';
 import { json, serve } from '#lib/session/test/transport.js';
 import type { ManagementOperation } from '#lib/management/requirements.js';
 import { eventually } from '#test/eventually.js';
-import {
-  clickButton,
-  findButton,
-  mountWithState,
-  setFieldValue
-} from '#test/mount.js';
+import { clickButton, findButton, findControl, mountWithState, setFieldValue } from '#test/mount.js';
 import PricingRevisionsPanel from './PricingRevisionsPanel.svelte';
 
-function mountPanel(
-  operations: ManagementOperation[],
-  pending?: Promise<void>
-) {
+function mountPanel(operations: ManagementOperation[], pending?: Promise<void>) {
   const created = vi.fn<(body: unknown) => void>();
   serve(async (request) => {
     const path = new URL(request.url).pathname;
@@ -23,21 +15,12 @@ function mountPanel(
       return json({ id: 'revision-1', revision: 1, prices: [] }, 201);
     }
     if (path === '/api/v1/auth/capabilities')
-      return json({
-        local_login_enabled: true,
-        oidc_login_enabled: false,
-        limits_enforced: true
-      });
-    if (path === '/api/v1/provider-kinds')
-      return json({ items: [{ kind: 'openai', label: 'OpenAI' }] });
+      return json({ local_login_enabled: true, oidc_login_enabled: false, limits_enforced: true });
+    if (path === '/api/v1/provider-kinds') return json({ items: [{ kind: 'openai', label: 'OpenAI' }] });
     if (path === '/api/v1/provider-vendors') return json([]);
     return json({ items: [], next_cursor: null });
   }, operations);
-  const { target } = mountWithState(
-    PricingRevisionsPanel,
-    {},
-    { attach: true }
-  );
+  const { target } = mountWithState(PricingRevisionsPanel, {}, { attach: true });
   return { target, created };
 }
 
@@ -45,13 +28,9 @@ const submit = 'Create pricing revision';
 
 it('posts every price component the form collects under its own field', async () => {
   const { target, created } = mountPanel(['usage', 'settings']);
-  await eventually(() =>
-    expect(findButton(target, submit)?.disabled).toBe(false)
-  );
+  await eventually(() => expect(findButton(target, submit)?.disabled).toBe(false));
   const type = (label: string, value: string) => {
-    const newest = [...target.querySelectorAll('label')]
-      .filter((item) => item.textContent?.trim() === label)
-      .at(-1);
+    const newest = [...target.querySelectorAll('label')].filter((item) => item.textContent?.trim() === label).at(-1);
     setFieldValue(newest!.control as HTMLInputElement, value);
   };
   const flat = [
@@ -71,41 +50,21 @@ it('posts every price component the form collects under its own field', async ()
     ['per_request', 'Per-request fee', '1.14'],
     ['training_per_million', 'Training / million tokens', '1.15'],
     ['storage_per_gib_day', 'Storage / GiB-day', '1.16'],
-    [
-      'cache_storage_per_million_token_hour',
-      'Cache storage / million token-hours',
-      '1.17'
-    ],
+    ['cache_storage_per_million_token_hour', 'Cache storage / million token-hours', '1.17'],
     ['batch_multiplier', 'Batch multiplier', '0.50']
   ];
   const tierRates = [
     ['input_per_million', 'Input per million', '2.01'],
     ['cached_input_per_million', 'Cached input per million', '2.02'],
     ['cache_write_input_per_million', 'Cache write input per million', '2.03'],
-    [
-      'cache_write_5m_input_per_million',
-      'Cache write 5m input per million',
-      '2.04'
-    ],
-    [
-      'cache_write_1h_input_per_million',
-      'Cache write 1h input per million',
-      '2.05'
-    ],
+    ['cache_write_5m_input_per_million', 'Cache write 5m input per million', '2.04'],
+    ['cache_write_1h_input_per_million', 'Cache write 1h input per million', '2.05'],
     ['output_per_million', 'Output per million', '2.06'],
     ['audio_input_per_million', 'Audio input per million', '2.07'],
-    [
-      'cached_audio_input_per_million',
-      'Cached audio input per million',
-      '2.08'
-    ],
+    ['cached_audio_input_per_million', 'Cached audio input per million', '2.08'],
     ['audio_output_per_million', 'Audio output per million', '2.09'],
     ['image_input_per_million', 'Image input per million', '2.10'],
-    [
-      'cached_image_input_per_million',
-      'Cached image input per million',
-      '2.11'
-    ],
+    ['cached_image_input_per_million', 'Cached image input per million', '2.11'],
     ['image_output_per_million', 'Image output per million', '2.12']
   ];
 
@@ -139,8 +98,7 @@ it('posts every price component the form collects under its own field', async ()
 
   clickButton(target, submit);
 
-  const entered = (rows: string[][]) =>
-    Object.fromEntries(rows.map(([field, , value]) => [field, value]));
+  const entered = (rows: string[][]) => Object.fromEntries(rows.map(([field, , value]) => [field, value]));
   await eventually(() =>
     expect(created).toHaveBeenCalledExactlyOnceWith({
       effective_at: new Date('2027-01-02T03:04').toISOString(),
@@ -158,9 +116,7 @@ it('posts every price component the form collects under its own field', async ()
           tiers: [{ above_input_tokens: 200000, ...entered(tierRates) }],
           windows: {
             time_zone: 'America/New_York',
-            periods: [
-              { days: [1, 2], start: '00:00', end: '06:00', multiplier: '0.75' }
-            ]
+            periods: [{ days: [1, 2], start: '00:00', end: '06:00', multiplier: '0.75' }]
           }
         }
       ]
@@ -170,49 +126,29 @@ it('posts every price component the form collects under its own field', async ()
 
 it('keeps every control read only for a role that cannot change prices', async () => {
   const { target } = mountPanel(['usage']);
-  await eventually(() =>
-    expect(target.querySelector('option[value="openai"]')).not.toBeNull()
-  );
-  const controls = [
-    ...findButton(target, submit)!.form!.querySelectorAll(
-      'input, select, button'
-    )
-  ];
+  await eventually(() => expect(target.querySelector('option[value="openai"]')).not.toBeNull());
+  const controls = [...findButton(target, submit)!.form!.querySelectorAll('input, select, button')];
   expect(controls.length).toBeGreaterThan(20);
-  expect(controls.filter((control) => !control.matches(':disabled'))).toEqual(
-    []
-  );
+  expect(controls.filter((control) => !control.matches(':disabled'))).toEqual([]);
 });
 
 it('keeps a tool fee edited after the submitted revision was sent', async () => {
   const response = Promise.withResolvers<void>();
-  const { target, created } = mountPanel(
-    ['usage', 'settings'],
-    response.promise
-  );
-  await eventually(() =>
-    expect(findButton(target, submit)?.disabled).toBe(false)
-  );
-  const field = (id: string) =>
-    target.querySelector<HTMLInputElement>(`#${id}`)!;
-  setFieldValue(field('price-model'), 'example-model');
+  const { target, created } = mountPanel(['usage', 'settings'], response.promise);
+  await eventually(() => expect(findButton(target, submit)?.disabled).toBe(false));
+  setFieldValue(findControl(target, 'Upstream model'), 'example-model');
   clickButton(target, 'Add tool fee');
-  setFieldValue(field('price-tool-name-0'), 'example_tool');
-  setFieldValue(field('price-tool-fee-0'), '0.01');
+  setFieldValue(findControl(target, 'Tool name'), 'example_tool');
+  const fee = () => findControl(target, 'Fee');
+  setFieldValue(fee(), '0.01');
   clickButton(target, submit);
   await eventually(() =>
     expect(created).toHaveBeenCalledExactlyOnceWith(
-      expect.objectContaining({
-        prices: [
-          expect.objectContaining({ tool_calls: { example_tool: '0.01' } })
-        ]
-      })
+      expect.objectContaining({ prices: [expect.objectContaining({ tool_calls: { example_tool: '0.01' } })] })
     )
   );
-  setFieldValue(field('price-tool-fee-0'), '0.02');
+  setFieldValue(fee(), '0.02');
   response.resolve();
-  await eventually(() =>
-    expect(findButton(target, submit)?.disabled).toBe(false)
-  );
-  expect(field('price-tool-fee-0')?.value).toBe('0.02');
+  await eventually(() => expect(findButton(target, submit)?.disabled).toBe(false));
+  expect(fee().value).toBe('0.02');
 });

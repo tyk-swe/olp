@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Button from '#lib/components/Button.svelte';
   import Callout from '#lib/components/Callout.svelte';
   import QueryView from '#lib/components/QueryView.svelte';
   import SavedFilters from './SavedFilters.svelte';
@@ -8,11 +9,7 @@
   import { page } from '$app/state';
   import { resolve } from '$app/paths';
   import { createQuery, useQueryClient } from '@tanstack/svelte-query';
-  import {
-    usageBreakdown,
-    usageSeries,
-    usageSummary
-  } from '#lib/features/usage/usage.js';
+  import { usageBreakdown, usageSeries, usageSummary } from '#lib/features/usage/usage.js';
   import { getApiKey } from '#lib/domain/api-keys/api.js';
   import UsageDetails from './UsageDetails.svelte';
   import UsageReport from './UsageReport.svelte';
@@ -37,14 +34,10 @@
 
   // The default window is taken whenever the URL changes, so returning to a
   // bare /usage later shows the last 24 hours from then, not from mount.
-  const applied = $derived(
-    readUsageState(page.url.searchParams, defaultUsageState())
-  );
+  const applied = $derived(readUsageState(page.url.searchParams, defaultUsageState()));
   const urlProblem = $derived(usageProblem(applied));
   const hasNarrowingFilters = $derived(
-    Object.entries(applied.filters).some(
-      ([key, value]) => key !== 'start' && key !== 'end' && Boolean(value)
-    )
+    Object.entries(applied.filters).some(([key, value]) => key !== 'start' && key !== 'end' && Boolean(value))
   );
   let draft = $state(usageDraft(defaultUsageState()));
   let validation = $state<string | null>(null);
@@ -89,16 +82,11 @@
 
   function refreshUsage() {
     void usage.refetch();
-    void queryClient.invalidateQueries({
-      queryKey: usageKeys.unpriced(applied.filters)
-    });
+    void queryClient.invalidateQueries({ queryKey: usageKeys.unpriced(applied.filters) });
   }
 
   function showUsage(state: UsageState, replace = false) {
-    return goto(resolve(`usage?${usageSearch(state)}`), {
-      replace,
-      reset: false
-    });
+    return goto(resolve(`usage?${usageSearch(state)}`), { replace, reset: false });
   }
 
   function apply(event: SubmitEvent) {
@@ -119,21 +107,13 @@
     if (exporting) return;
     exporting = true;
     exportError = '';
-    const result = await readResult(() =>
-      exportUsageCsv(applied.filters, applied.dimension)
-    );
+    const result = await readResult(() => exportUsageCsv(applied.filters, applied.dimension));
     exporting = false;
     if (!result.ok) {
-      exportError = errorMessage(
-        result.error,
-        'The export could not be created.'
-      );
+      exportError = errorMessage(result.error, 'The export could not be created.');
       return;
     }
-    downloadBlob(
-      new Blob([result.value], { type: 'text/csv' }),
-      'olp-usage.csv'
-    );
+    downloadBlob(new Blob([result.value], { type: 'text/csv' }), 'olp-usage.csv');
   }
 </script>
 
@@ -142,39 +122,20 @@
     scope="usage"
     search={`?${usageSearch(applied)}`}
     apply={(search) => {
-      void showUsage(
-        readUsageState(new URLSearchParams(search), defaultUsageState())
-      );
+      void showUsage(readUsageState(new URLSearchParams(search), defaultUsageState()));
     }}
   />
   <div class="page-actions">
-    <button
-      class="button button-secondary"
-      type="button"
-      onclick={refreshUsage}
-      disabled={usage.isFetching || Boolean(urlProblem)}
-    >
-      Refresh
-    </button><button
-      class="button button-secondary"
-      type="button"
-      onclick={exportCsv}
-      disabled={exporting || Boolean(urlProblem)}
-      aria-busy={exporting}
-    >
+    <Button onclick={refreshUsage} disabled={usage.isFetching || Boolean(urlProblem)}>Refresh</Button>
+    <Button onclick={exportCsv} busy={exporting} disabled={Boolean(urlProblem)}>
       {exporting ? 'Exporting…' : 'Download CSV'}
-    </button>
+    </Button>
   </div>
 </div>
 {#if exportError}<div class="problem-row">
     <Callout tone="danger">{exportError}</Callout>
   </div>{/if}
-<UsageFilterForm
-  bind:draft
-  {hasNarrowingFilters}
-  onApply={apply}
-  onReset={clear}
-/>
+<UsageFilterForm bind:draft {hasNarrowingFilters} onApply={apply} onReset={clear} />
 
 {#if validation}<div class="problem-row">
     <Callout tone="danger">{validation}</Callout>
@@ -192,18 +153,10 @@
     >
       {#if usage.data}
         <UsageCompletenessStatus completeness={usage.data.completeness} />
-        <UsageDetails
-          apiKey={usage.data.apiKey}
-          completeness={usage.data.completeness}
-          summary={usage.data.summary}
-        />
+        <UsageDetails apiKey={usage.data.apiKey} completeness={usage.data.completeness} summary={usage.data.summary} />
 
         <UsageReport
-          report={{
-            summary: usage.data.summary,
-            points: usage.data.points,
-            breakdown: usage.data.breakdown
-          }}
+          report={{ summary: usage.data.summary, points: usage.data.points, breakdown: usage.data.breakdown }}
           {applied}
         />
       {/if}

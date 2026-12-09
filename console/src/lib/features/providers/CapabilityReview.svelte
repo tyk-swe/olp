@@ -1,15 +1,14 @@
 <script lang="ts">
+  import Button from '#lib/components/Button.svelte';
   import { guardUnsavedChanges } from '#lib/editing/unsavedChanges.js';
   import {
     type CapabilityCertification,
     type CapabilityDeclaration,
     type ProviderModel
   } from '#lib/features/providers/models.js';
-  import {
-    capabilityLimitReached,
-    MAX_REVIEWED_CAPABILITIES
-  } from '#lib/features/providers/providerReadiness.js';
+  import { capabilityLimitReached, MAX_REVIEWED_CAPABILITIES } from '#lib/features/providers/providerReadiness.js';
   import Callout from '#lib/components/Callout.svelte';
+  import CheckField from '#lib/components/CheckField.svelte';
   import ConflictNotice from '#lib/components/ConflictNotice.svelte';
   import Skeleton from '#lib/components/Skeleton.svelte';
   import CapabilityEvidence from './CapabilityEvidence.svelte';
@@ -42,11 +41,7 @@
     reloadVersion?: number;
     providerEtag: string;
     certification?: CapabilityCertification | null;
-    onSave: (
-      enabled: boolean,
-      capabilities: CapabilityDeclaration[],
-      providerEtag: string
-    ) => Promise<boolean>;
+    onSave: (enabled: boolean, capabilities: CapabilityDeclaration[], providerEtag: string) => Promise<boolean>;
   } = $props();
 
   let enabled = $state(false);
@@ -71,11 +66,7 @@
     if (!next.hydrate) return;
     hydratedProviderEtag = providerEtag;
     enabled = model.enabled;
-    capabilities = model.capabilities.map(({ operation, surface, mode }) => ({
-      operation,
-      surface,
-      mode
-    }));
+    capabilities = model.capabilities.map(({ operation, surface, mode }) => ({ operation, surface, mode }));
   });
 
   function touch() {
@@ -85,9 +76,7 @@
   guardUnsavedChanges(() => sync.dirty);
 
   const limitReached = $derived(capabilityLimitReached(capabilities.length));
-  const failedCertifications = $derived(
-    certification?.results.filter((item) => !item.succeeded) ?? []
-  );
+  const failedCertifications = $derived(certification?.results.filter((item) => !item.succeeded) ?? []);
 
   const unusedOptions = $derived(
     options.filter(
@@ -104,20 +93,14 @@
   function addCapability() {
     // The server refuses certification above this many reviewed tuples.
     if (limitReached) return;
-    const capability =
-      unusedOptions.find((option) => option.operation === 'generation') ??
-      unusedOptions[0];
+    const capability = unusedOptions.find((option) => option.operation === 'generation') ?? unusedOptions[0];
     if (!capability) return;
     capabilities = [...capabilities, capability];
     localError = '';
     touch();
   }
 
-  function update(
-    index: number,
-    field: keyof CapabilityDeclaration,
-    value: string
-  ) {
+  function update(index: number, field: keyof CapabilityDeclaration, value: string) {
     capabilities = capabilities.map((capability, itemIndex) => {
       if (itemIndex !== index) return capability;
       const updated = { ...capability, [field]: value };
@@ -128,10 +111,7 @@
           updated.mode = next.mode;
         }
       } else if (field === 'surface') {
-        const next = options.find(
-          (option) =>
-            option.operation === updated.operation && option.surface === value
-        );
+        const next = options.find((option) => option.operation === updated.operation && option.surface === value);
         if (next) updated.mode = next.mode;
       }
       return updated;
@@ -148,15 +128,10 @@
   async function save() {
     localError = '';
     if (enabled && !capabilities.length) {
-      localError =
-        'Add at least one reviewed capability before enabling this model.';
+      localError = 'Add at least one reviewed capability before enabling this model.';
       return;
     }
-    const unique = new Set(
-      capabilities.map(
-        (item) => `${item.operation}/${item.surface}/${item.mode}`
-      )
-    );
+    const unique = new Set(capabilities.map((item) => `${item.operation}/${item.surface}/${item.mode}`));
     if (unique.size !== capabilities.length) {
       localError = 'Remove duplicate capability tuples.';
       return;
@@ -177,36 +152,22 @@
 
 <div class="review">
   <div class="review-heading">
-    <label class="check-field enable">
-      <input
-        type="checkbox"
-        bind:checked={enabled}
-        onchange={touch}
-        {disabled}
-      /> Eligible for routes
-    </label>
-    <button
-      class="button button-secondary button-sm"
-      type="button"
-      onclick={addCapability}
-      disabled={disabled || limitReached || !unusedOptions.length}
-    >
+    <CheckField bind:checked={enabled} onchange={touch} {disabled}>
+      <span class="enable">Eligible for routes</span>
+    </CheckField>
+    <Button small onclick={addCapability} disabled={disabled || limitReached || !unusedOptions.length}>
       Add capability
-    </button>
+    </Button>
   </div>
   {#if limitReached}<p class="note">
-      This model carries the maximum of {MAX_REVIEWED_CAPABILITIES} reviewed tuples.
-      Remove one before adding another.
+      This model carries the maximum of {MAX_REVIEWED_CAPABILITIES} reviewed tuples. Remove one before adding another.
     </p>{/if}
-  {#if optionsPending}<Skeleton
-      label="Loading supported capability options…"
-      rows={1}
-    />{:else if optionsError}<Callout tone="danger">
+  {#if optionsPending}<Skeleton label="Loading supported capability options…" rows={1} />{:else if optionsError}<Callout
+      tone="danger"
+    >
       Supported capability options could not be loaded.
     </Callout>{/if}
-  {#if capabilities.length === 0}<p class="note">
-      No capabilities reviewed. This model cannot be enabled.
-    </p>{/if}
+  {#if capabilities.length === 0}<p class="note">No capabilities reviewed. This model cannot be enabled.</p>{/if}
   <div class="capability-list">
     {#each capabilities as capability, index (index)}
       <CapabilityRow
@@ -232,17 +193,9 @@
   <ConflictNotice notice={concurrentNotice} onReload={reload} {disabled} />
   <div class="review-footer">
     <span>
-      The server owns these options. New tuples are stored as declared, and
-      unchanged tuples keep their certification.
+      The server owns these options. New tuples are stored as declared, and unchanged tuples keep their certification.
     </span>
-    <button
-      class="button button-secondary"
-      type="button"
-      onclick={save}
-      {disabled}
-    >
-      Save capability review
-    </button>
+    <Button onclick={save} {disabled}>Save capability review</Button>
   </div>
 </div>
 

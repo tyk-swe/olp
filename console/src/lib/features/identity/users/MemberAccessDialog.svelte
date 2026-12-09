@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Button from '#lib/components/Button.svelte';
   import { untrack } from 'svelte';
   import Dialog from '#lib/components/Dialog.svelte';
   import { useAction } from '#lib/editing/action.svelte.js';
@@ -10,11 +11,8 @@
     user,
     onSave,
     onClose
-  }: {
-    user: User;
-    onSave: (patch: Pick<User, 'role' | 'access_scope'>) => Promise<boolean>;
-    onClose: () => void;
-  } = $props();
+  }: { user: User; onSave: (patch: Pick<User, 'role' | 'access_scope'>) => Promise<boolean>; onClose: () => void } =
+    $props();
   const accessScopes = Object.keys(SCOPE_DETAILS) as User['access_scope'][];
 
   let role = $state(untrack(() => user.role));
@@ -58,12 +56,7 @@
         <legend>Where it applies</legend>
         {#each accessScopes as option (option)}
           <label class="option">
-            <input
-              type="radio"
-              name="scope"
-              value={option}
-              bind:group={scope}
-            />
+            <input type="radio" name="scope" value={option} bind:group={scope} />
             <span>
               <strong>{SCOPE_DETAILS[option].label}</strong>
               <small>{SCOPE_DETAILS[option].summary}</small>
@@ -72,17 +65,10 @@
         {/each}
       </fieldset>
       <div class="form-actions">
-        <button class="button button-secondary" type="button" onclick={close}>
-          Cancel
-        </button>
-        <button
-          class="button button-primary"
-          type="submit"
-          disabled={!dirty || saveAction.busy}
-          aria-busy={saveAction.busy}
-        >
+        <Button onclick={close}>Cancel</Button>
+        <Button variant="primary" type="submit" disabled={!dirty || saveAction.busy} aria-busy={saveAction.busy}>
           {saveAction.busy ? 'Saving…' : 'Save and sign them out'}
-        </button>
+        </Button>
       </div>
     </form>
   {/snippet}
@@ -97,9 +83,6 @@
   fieldset {
     display: grid;
     gap: var(--space-tight);
-    margin: 0;
-    padding: 0;
-    border: 0;
   }
 
   legend {

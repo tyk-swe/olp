@@ -16,10 +16,7 @@ type AuthenticationPath = Extract<
   | '/api/v1/oidc/callback'
 >;
 
-type AuthenticationRoute = Readonly<{
-  method: 'GET' | 'POST';
-  path: AuthenticationPath;
-}>;
+type AuthenticationRoute = Readonly<{ method: 'GET' | 'POST'; path: AuthenticationPath }>;
 
 const AUTHENTICATION_ROUTES = [
   { method: 'GET', path: '/api/v1/setup/status' },
@@ -42,9 +39,7 @@ function endpoint(request: Request): { method: string; pathname: string } {
 
 export function isAuthenticationEndpoint(request: Request): boolean {
   const { method, pathname } = endpoint(request);
-  return AUTHENTICATION_ROUTES.some(
-    (route) => route.method === method && route.path === pathname
-  );
+  return AUTHENTICATION_ROUTES.some((route) => route.method === method && route.path === pathname);
 }
 
 export function isSessionValidationEndpoint(request: Request): boolean {
@@ -64,9 +59,5 @@ export function isMutationRequest(request: Request): boolean {
 /** MFA endpoints are also used with a session-bound management proof. */
 export function isMFAEndpoint(request: Request): boolean {
   const { method, pathname } = endpoint(request);
-  return (
-    method === 'POST' &&
-    (pathname === '/api/v1/auth/mfa/verify' ||
-      pathname === '/api/v1/auth/mfa/enroll')
-  );
+  return method === 'POST' && (pathname === '/api/v1/auth/mfa/verify' || pathname === '/api/v1/auth/mfa/enroll');
 }

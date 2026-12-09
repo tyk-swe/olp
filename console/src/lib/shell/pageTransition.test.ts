@@ -1,21 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
-import {
-  pageTransition,
-  type PageNavigation,
-  type ViewEnvironment
-} from './pageTransition';
+import { pageTransition, type PageNavigation, type ViewEnvironment } from './pageTransition';
 
 function target(path: string) {
-  return {
-    url: new URL(path, 'https://console.example.test')
-  } as NonNullable<PageNavigation['to']>;
+  return { url: new URL(path, 'https://console.example.test') } as NonNullable<PageNavigation['to']>;
 }
 
-function navigation(
-  from: string,
-  to: string,
-  complete = Promise.resolve()
-): PageNavigation {
+function navigation(from: string, to: string, complete = Promise.resolve()): PageNavigation {
   return { from: target(from), to: target(to), complete };
 }
 
@@ -24,12 +14,7 @@ function view(overrides: Partial<ViewEnvironment> = {}) {
   const startViewTransition = vi.fn((update: () => Promise<void>) => {
     updates.push(update());
   });
-  return {
-    updates,
-    startViewTransition,
-    reducedMotion: () => false,
-    ...overrides
-  };
+  return { updates, startViewTransition, reducedMotion: () => false, ...overrides };
 }
 
 describe('page transitions', () => {
@@ -37,10 +22,7 @@ describe('page transitions', () => {
     const finished = Promise.withResolvers<void>();
     const environment = view();
 
-    await pageTransition(
-      navigation('/providers', '/routes', finished.promise),
-      environment
-    );
+    await pageTransition(navigation('/providers', '/routes', finished.promise), environment);
     const update = vi.fn();
     void environment.updates[0]?.then(update);
     await Promise.resolve();
@@ -54,10 +36,7 @@ describe('page transitions', () => {
   it('settles the transition when the navigation fails', async () => {
     const environment = view();
 
-    await pageTransition(
-      navigation('/providers', '/routes', Promise.reject(new Error('aborted'))),
-      environment
-    );
+    await pageTransition(navigation('/providers', '/routes', Promise.reject(new Error('aborted'))), environment);
 
     await expect(environment.updates[0]).resolves.toBeUndefined();
   });
@@ -74,10 +53,7 @@ describe('page transitions', () => {
 
   it('navigates immediately when the browser has no view transitions', () => {
     expect(
-      pageTransition(
-        navigation('/providers', '/routes'),
-        view({ startViewTransition: undefined })
-      )
+      pageTransition(navigation('/providers', '/routes'), view({ startViewTransition: undefined }))
     ).toBeUndefined();
   });
 });

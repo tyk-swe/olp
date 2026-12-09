@@ -14,10 +14,7 @@ export type SinkDraft = {
   removeCredential: boolean;
 };
 
-export type SinkField = Exclude<
-  keyof SinkDraft,
-  'enabled' | 'removeCredential'
->;
+export type SinkField = Exclude<keyof SinkDraft, 'enabled' | 'removeCredential'>;
 
 export const sinkServerFields: Readonly<Record<string, SinkField>> = {
   name: 'name',
@@ -28,10 +25,7 @@ export const sinkServerFields: Readonly<Record<string, SinkField>> = {
 };
 
 function listedOrder(streams: readonly Stream[]) {
-  return streams.toSorted(
-    (left, right) =>
-      SIGNED_SINK_STREAMS.indexOf(left) - SIGNED_SINK_STREAMS.indexOf(right)
-  );
+  return streams.toSorted((left, right) => SIGNED_SINK_STREAMS.indexOf(left) - SIGNED_SINK_STREAMS.indexOf(right));
 }
 
 export function sinkDraft(sink: Sink | null): SinkDraft {
@@ -53,16 +47,12 @@ function nameError(name: string) {
 }
 
 function destinationError(destination: string) {
-  return URL.canParse(destination) && new URL(destination).protocol === 'https:'
-    ? undefined
-    : 'Enter an HTTPS URL.';
+  return URL.canParse(destination) && new URL(destination).protocol === 'https:' ? undefined : 'Enter an HTTPS URL.';
 }
 
 function streamsError({ streams, project }: SinkDraft) {
-  if (!streams.length || streams.length > 4)
-    return 'Choose between one and four streams.';
-  if (project && streams.includes('audit'))
-    return 'Audit events require an installation sink.';
+  if (!streams.length || streams.length > 4) return 'Choose between one and four streams.';
+  if (project && streams.includes('audit')) return 'Audit events require an installation sink.';
   return undefined;
 }
 
@@ -71,16 +61,12 @@ function credentialChange({ credential, removeCredential }: SinkDraft) {
   return credential ? { credential } : {};
 }
 
-export function validateSink(
-  draft: SinkDraft,
-  projectRequired: boolean
-): Validation<SinkInput, SinkField> {
+export function validateSink(draft: SinkDraft, projectRequired: boolean): Validation<SinkInput, SinkField> {
   const name = draft.name.trim();
   return validated(
     {
       name: nameError(name),
-      project:
-        projectRequired && !draft.project ? 'Choose a project.' : undefined,
+      project: projectRequired && !draft.project ? 'Choose a project.' : undefined,
       destination: destinationError(draft.destination),
       streams: streamsError(draft)
     },

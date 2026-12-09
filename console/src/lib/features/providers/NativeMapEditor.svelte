@@ -1,10 +1,8 @@
 <script lang="ts">
-  import {
-    IncompleteJSON,
-    nativeEntries,
-    nativeObject,
-    type NativePath
-  } from '#lib/nativeJson.js';
+  import Button from '#lib/components/Button.svelte';
+  import InputField from '#lib/components/InputField.svelte';
+  import SelectField from '#lib/components/SelectField.svelte';
+  import { IncompleteJSON, nativeEntries, nativeObject, type NativePath } from '#lib/nativeJson.js';
   import type { ConfigurationDraft } from './configurationDraft.svelte';
   import type { FieldSchema } from './providerProfiles';
   import NativeValueField from './NativeValueField.svelte';
@@ -33,17 +31,12 @@
   const entries = $derived(nativeObject(value) ? nativeEntries(value) : []);
   const valid = $derived(value === undefined || nativeObject(value));
   const available = $derived(
-    fields
-      ? Object.keys(fields).filter(
-          (key) => !entries.some(([name]) => name === key)
-        )
-      : undefined
+    fields ? Object.keys(fields).filter((key) => !entries.some(([name]) => name === key)) : undefined
   );
   function add() {
     issue = '';
     if (!name || !valid) {
-      issue =
-        'Choose a field name and correct the current object before adding a value.';
+      issue = 'Choose a field name and correct the current object before adding a value.';
       return;
     }
     if (entries.some(([key]) => key === name)) {
@@ -56,34 +49,26 @@
     }
     draft.set(
       [...path, name],
-      native
-        ? new IncompleteJSON(
-            '',
-            'Enter a JSON value, or choose native null explicitly.'
-          )
-        : ''
+      native ? new IncompleteJSON('', 'Enter a JSON value, or choose native null explicitly.') : ''
     );
     name = '';
     onChange();
   }
 </script>
 
-<fieldset class="native-map" {disabled}>
+<fieldset class="native-map stack" {disabled}>
   <legend>{title}</legend>
   {#if !valid}<p class="inline-problem" role="alert">
-      This setting must be a JSON object. Correct the advanced JSON or remove
-      it.
+      This setting must be a JSON object. Correct the advanced JSON or remove it.
     </p>
-    <button
-      class="button button-secondary"
-      type="button"
+    <Button
       onclick={() => {
         draft.set(path, undefined);
         onChange();
       }}
     >
       Remove invalid setting
-    </button>
+    </Button>
   {/if}
   {#each entries as [key] (key)}
     <NativeValueField
@@ -97,34 +82,19 @@
       {onChange}
     />
   {/each}
-  {#if available?.length === 0}<p class="muted">
-      No additional fields are declared here by this profile.
-    </p>
+  {#if available?.length === 0}<p class="muted">No additional fields are declared here by this profile.</p>
   {:else}
     <div class="add-row">
-      <div class="form-field">
-        <label for={`${idPrefix}-name`}>{title} field</label>
-        {#if available}<select id={`${idPrefix}-name`} bind:value={name}>
-            <option value="">
-              Choose a field
-            </option>{#each available as option (option)}<option value={option}>
-                {fields?.[option]?.title ?? option}
-              </option>{/each}
-          </select>
-        {:else}<input
-            id={`${idPrefix}-name`}
-            bind:value={name}
-            autocomplete="off"
-          />{/if}
-      </div>
-      <button
-        class="button button-secondary"
-        type="button"
-        onclick={add}
-        disabled={disabled || !valid}
-      >
+      {#if available}<SelectField
+          label={`${title} field`}
+          bind:value={name}
+          placeholder="Choose a field"
+          options={available.map((option) => ({ value: option, label: fields?.[option]?.title ?? option }))}
+        />
+      {:else}<InputField label={`${title} field`} bind:value={name} autocomplete="off" />{/if}
+      <Button onclick={add} disabled={disabled || !valid}>
         Add {title.toLowerCase()} field
-      </button>
+      </Button>
     </div>
   {/if}
   {#if issue}<p class="inline-problem" role="alert">{issue}</p>{/if}
@@ -132,11 +102,7 @@
 
 <style>
   .native-map {
-    display: grid;
-    gap: var(--space);
     min-width: 0;
-    padding: 0;
-    border: 0;
   }
 
   legend {
@@ -151,7 +117,7 @@
     align-items: flex-end;
   }
 
-  .add-row .form-field {
+  .add-row :global(.form-field) {
     flex: 1 1 12rem;
   }
 </style>

@@ -1,80 +1,32 @@
-import { resolve } from '$app/paths';
 import type { NavigationSection } from './types.js';
+import { item, tab } from './helpers.js';
 
 export const ACCESS_SECTION: NavigationSection = {
   label: 'Access',
   items: [
-    {
-      label: 'API keys',
-      href: resolve('keys'),
-      icon: 'key',
-      route: 'GET /api/v1/api-keys',
-      description: 'Keys that applications use to call the gateway'
-    },
-    {
-      label: 'Projects',
-      href: resolve('projects'),
-      icon: 'folder',
-      route: 'GET /api/v1/project-memberships',
-      description: 'Groups of keys, routes and budgets owned by one team'
-    },
-    {
-      label: 'Organizations',
-      href: resolve('organizations'),
-      icon: 'building',
-      route: 'GET /api/v1/organizations',
-      description: 'The top level that projects belong to'
-    },
-    {
-      label: 'Members',
-      href: resolve('members'),
-      icon: 'access',
-      description: 'People who can sign in to this console',
+    item('API keys', 'keys', 'key', 'Keys that applications use to call the gateway', {
+      route: 'GET /api/v1/api-keys'
+    }),
+    item('Projects', 'projects', 'folder', 'Groups of keys, routes and budgets owned by one team', {
+      route: 'GET /api/v1/project-memberships'
+    }),
+    item('Organizations', 'organizations', 'building', 'The top level that projects belong to', {
+      route: 'GET /api/v1/organizations'
+    }),
+    item('Members', 'members', 'access', 'People who can sign in to this console', {
       tabs: [
-        {
-          label: 'People',
-          href: resolve('members/people'),
-          route: 'GET /api/v1/users'
-        },
-        {
-          label: 'Invitations',
-          href: resolve('members/invitations'),
-          route: 'GET /api/v1/invitations'
-        },
-        {
-          label: 'Sessions',
-          href: resolve('members/sessions'),
-          route: 'GET /api/v1/sessions'
-        }
+        tab('People', 'members/people', 'GET /api/v1/users'),
+        tab('Invitations', 'members/invitations', 'GET /api/v1/invitations'),
+        tab('Sessions', 'members/sessions', 'GET /api/v1/sessions')
       ]
-    },
-    {
-      label: 'Identity',
-      href: resolve('identity'),
-      icon: 'id',
-      description: 'Single sign-on, directory sync and machine identities',
+    }),
+    item('Identity', 'identity', 'id', 'Single sign-on, directory sync and machine identities', {
       tabs: [
-        {
-          label: 'Single sign-on',
-          href: resolve('identity/sso'),
-          route: 'GET /api/v1/oidc/configuration'
-        },
-        {
-          label: 'Directory sync',
-          href: resolve('identity/scim'),
-          route: 'GET /api/v1/scim/groups'
-        },
-        {
-          label: 'Workload identity',
-          href: resolve('identity/workload'),
-          route: 'GET /api/v1/workload-issuers'
-        },
-        {
-          label: 'Management tokens',
-          href: resolve('identity/tokens'),
-          route: 'GET /api/v1/management-tokens'
-        }
+        tab('Single sign-on', 'identity/sso', 'GET /api/v1/oidc/configuration'),
+        tab('Directory sync', 'identity/scim', 'GET /api/v1/scim/groups'),
+        tab('Workload identity', 'identity/workload', 'GET /api/v1/workload-issuers'),
+        tab('Management tokens', 'identity/tokens', 'GET /api/v1/management-tokens')
       ]
-    }
+    })
   ]
 };

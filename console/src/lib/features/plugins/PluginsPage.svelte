@@ -3,24 +3,21 @@
   import { useAction } from '#lib/editing/action.svelte.js';
   import { formProblem } from '#lib/editing/validation.js';
   import PageTitle from '#lib/shell/branding/PageTitle.svelte';
-  import Callout from '#lib/components/Callout.svelte';
+  import Button from '#lib/components/Button.svelte';
   import { confirmAction } from '#lib/components/confirm.js';
   import EmptyState from '#lib/components/EmptyState.svelte';
+  import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import PageHeader from '#lib/components/PageHeader.svelte';
   import QueryView from '#lib/components/QueryView.svelte';
   import { notify } from '#lib/components/toasts.svelte.js';
   import { createQuery, useQueryClient } from '@tanstack/svelte-query';
-  import { errorMessage, isEtagMismatch } from '#lib/management/http.js';
+  import { isEtagMismatch } from '#lib/management/http.js';
 
   import ReadOnlyNote from '#lib/components/ReadOnlyNote.svelte';
   import { useRole } from '#lib/session/useRole.svelte.js';
   import { pluginKeys } from '#lib/features/plugins/pluginKeys.js';
   import PluginIndexSection from '#lib/features/plugins/PluginIndex.svelte';
-  import {
-    indexEntryForDigest,
-    pluginProblem,
-    pluginTitle
-  } from '#lib/features/plugins/pluginIndex.js';
+  import { indexEntryForDigest, pluginProblem, pluginTitle } from '#lib/features/plugins/pluginIndex.js';
   import {
     approvePlugin,
     getPluginIndex,
@@ -39,10 +36,7 @@
     queryKey: pluginKeys.index(),
     queryFn: ({ signal }) => getPluginIndex(signal)
   }));
-  const plugins = createQuery(() => ({
-    queryKey: pluginKeys.list(),
-    queryFn: ({ signal }) => listPlugins(signal)
-  }));
+  const plugins = createQuery(() => ({ queryKey: pluginKeys.list(), queryFn: ({ signal }) => listPlugins(signal) }));
 
   let module = $state<File | null>(null);
   const pluginAction = useAction();
@@ -78,15 +72,8 @@
       const { plugin, created } = await installPlugin(upload);
       form.reset();
       module = null;
-      if (created)
-        notify(
-          `Installed ${pluginTitle(plugin)}. Review its origins and approve it before it can be used.`
-        );
-      else
-        notify(
-          `${pluginTitle(plugin)} is already installed; nothing changed.`,
-          'info'
-        );
+      if (created) notify(`Installed ${pluginTitle(plugin)}. Review its origins and approve it before it can be used.`);
+      else notify(`${pluginTitle(plugin)} is already installed; nothing changed.`, 'info');
     });
   }
 
@@ -94,9 +81,7 @@
     await run(`approve-${plugin.digest}`, async () => {
       await approvePlugin(plugin);
       reviewing = '';
-      notify(
-        `Approved ${pluginTitle(plugin)}. It may now reach its declared origins.`
-      );
+      notify(`Approved ${pluginTitle(plugin)}. It may now reach its declared origins.`);
     });
   }
 
@@ -124,55 +109,39 @@
   title="Plugins"
   description="Add provider profiles, guardrails and route predicates. Uploaded WebAssembly modules run confined, and an owner approves their declared origins before use."
 />
-{#if pluginAction.error}<div class="notice">
-    <Callout tone="danger">{pluginAction.error}</Callout>
-  </div>{/if}
+<FormErrorSummary message={pluginAction.error} />
 
 {#if canManage}
   <section class="card stack-card" aria-labelledby="plugin-install-heading">
     <h2 id="plugin-install-heading">Upload a plugin module</h2>
     <p class="section-help">
-      OpenLLMProxy reads the manifest the module declares and holds the plugin
-      until you approve its origins. Upstream terms of use are the operator's
-      responsibility.
+      OpenLLMProxy reads the manifest the module declares and holds the plugin until you approve its origins. Upstream
+      terms of use are the operator's responsibility.
     </p>
     <form onsubmit={install} novalidate>
       <label class="form-field">
         <span>Plugin module (.wasm)</span><input
           type="file"
           accept=".wasm,application/wasm"
-          onchange={(event) =>
-            (module = event.currentTarget.files?.[0] ?? null)}
+          onchange={(event) => (module = event.currentTarget.files?.[0] ?? null)}
         />
       </label>
-      <button
-        class="button button-primary"
-        type="submit"
-        aria-busy={pluginAction.key === 'install'}
-        disabled={pluginAction.key === 'install'}
-      >
+      <Button variant="primary" type="submit" busy={pluginAction.key === 'install'}>
         {pluginAction.key === 'install' ? 'Installing…' : 'Install plugin'}
-      </button>
+      </Button>
     </form>
   </section>
 {:else}
-  <ReadOnlyNote>
-    Only owners can install, approve or uninstall plugins.
-  </ReadOnlyNote>
+  <ReadOnlyNote>Only owners can install, approve or uninstall plugins.</ReadOnlyNote>
 {/if}
 
-<QueryView
-  query={plugins}
-  loading="Loading plugins…"
-  failure={errorMessage(plugins.error)}
-  emptyWhen={!plugins.data?.items.length}
->
+<QueryView query={plugins} loading="Loading plugins…" emptyWhen={!plugins.data?.items.length}>
   {#snippet empty()}
     <EmptyState title="No plugins installed">
       Installed plugins and the profiles and origins they declare appear here.
     </EmptyState>
   {/snippet}
-  <div class="plugin-list">
+  <div class="plugin-list stack">
     {#each plugins.data?.items ?? [] as plugin (plugin.digest)}
       <PluginCard
         {plugin}
@@ -190,9 +159,6 @@
 {#if pluginIndex.data}<PluginIndexSection index={pluginIndex.data} />{/if}
 
 <style>
-  .notice {
-    margin-bottom: var(--space);
-  }
   form {
     display: flex;
     flex-wrap: wrap;
@@ -205,8 +171,6 @@
     max-width: 32rem;
   }
   .plugin-list {
-    display: grid;
-    gap: var(--space);
     margin-top: 1.5rem;
   }
 </style>

@@ -1,10 +1,9 @@
-import { ApiProblem, type CursorPage } from '#lib/management/http.js';
+import { ApiProblem, unwrapPage, type CursorPage, type Fetched } from '#lib/management/http.js';
+import { COLLECTION_PAGE_SIZE } from '#lib/management/pageSizes.js';
 
 const MAX_COLLECTED_ITEMS = 10_000;
 
-export async function collectCursorPages<T>(
-  load: (cursor?: string) => Promise<CursorPage<T>>
-): Promise<T[]> {
+export async function collectCursorPages<T>(load: (cursor?: string) => Promise<CursorPage<T>>): Promise<T[]> {
   const items: T[] = [];
   const seen = new Set<string>();
   let cursor: string | undefined;
@@ -31,4 +30,10 @@ export async function collectCursorPages<T>(
     cursor = next;
   } while (cursor);
   return items;
+}
+
+export function collectAll<T>(
+  load: (query: { limit: number; cursor?: string }) => Promise<Fetched<{ items: T[]; next_cursor?: string | null }>>
+): Promise<T[]> {
+  return collectCursorPages(async (cursor) => unwrapPage(await load({ limit: COLLECTION_PAGE_SIZE, cursor })));
 }

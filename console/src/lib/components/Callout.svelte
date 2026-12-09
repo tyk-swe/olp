@@ -14,10 +14,7 @@
   } = $props();
 </script>
 
-<div
-  class="callout {tone}"
-  role={tone === 'danger' ? 'alert' : tone === 'success' ? 'status' : 'note'}
->
+<div class="callout {tone}" role={tone === 'danger' ? 'alert' : tone === 'success' ? 'status' : 'note'}>
   <div class="body">
     {#if title}<strong>{title}</strong>{/if}
     <div class="text">{@render children()}</div>

@@ -2,19 +2,14 @@ import { notify } from '#lib/components/toasts.svelte.js';
 import { useAction } from '#lib/editing/action.svelte.js';
 import { formProblem } from '#lib/editing/validation.js';
 import type { OidcIdentityList } from '#lib/domain/profile/api.js';
-import {
-  startOidcLink,
-  unlinkOidc,
-  verifyIdentityChange
-} from '#lib/features/identity/profile/identityOperations.js';
+import { startOidcLink, unlinkOidc, verifyIdentityChange } from '#lib/features/identity/profile/identityOperations.js';
 import { useReauthenticationDialog } from '#lib/features/identity/profile/reauthenticationDialog.svelte.js';
 import {
   ENROLLMENT_VERIFIED_MESSAGE,
   type PendingIdentityAction
 } from '#lib/features/identity/profile/recentAuthentication.js';
 
-const IDENTITY_UNLINKED =
-  'OIDC identity unlinked. All previous sessions were revoked and this browser was rotated.';
+const IDENTITY_UNLINKED = 'OIDC identity unlinked. All previous sessions were revoked and this browser was rotated.';
 const UNLINK_TARGET_MISSING = 'The identity selected for unlinking is missing.';
 
 type ProfileIdentityDependencies = {
@@ -30,10 +25,7 @@ export function useProfileIdentity(deps: ProfileIdentityDependencies) {
   let pendingIdentityAction = $state<PendingIdentityAction | undefined>();
   const reauthentication = useReauthenticationDialog(applyChange);
 
-  function resumeSecurityOperation(
-    purpose: 'password_enrollment' | 'oidc_link' | 'oidc_unlink',
-    resourceId?: string
-  ) {
+  function resumeSecurityOperation(purpose: 'password_enrollment' | 'oidc_link' | 'oidc_unlink', resourceId?: string) {
     identity.reset();
     deps.clearMessages();
     if (purpose === 'password_enrollment') {
@@ -44,9 +36,7 @@ export function useProfileIdentity(deps: ProfileIdentityDependencies) {
     }
     if (purpose === 'oidc_link') {
       pendingIdentityAction = { purpose };
-      deps.setMessage(
-        'Identity verified. Confirm before linking your OIDC identity.'
-      );
+      deps.setMessage('Identity verified. Confirm before linking your OIDC identity.');
       return;
     }
     if (!resourceId) {
@@ -54,9 +44,7 @@ export function useProfileIdentity(deps: ProfileIdentityDependencies) {
       return;
     }
     pendingIdentityAction = { purpose, resourceId };
-    deps.setMessage(
-      'Identity verified. Confirm before unlinking this OIDC identity.'
-    );
+    deps.setMessage('Identity verified. Confirm before unlinking this OIDC identity.');
   }
 
   function applyChange(change: PendingIdentityAction) {
@@ -95,8 +83,7 @@ export function useProfileIdentity(deps: ProfileIdentityDependencies) {
     resumeSecurityOperation,
     completePendingIdentityAction,
     linkIdentity: () => requestChange({ purpose: 'oidc_link' }),
-    unlinkIdentity: (resourceId: string) =>
-      requestChange({ purpose: 'oidc_unlink', resourceId }),
+    unlinkIdentity: (resourceId: string) => requestChange({ purpose: 'oidc_unlink', resourceId }),
     confirmWithOidc: reauthentication.confirmWithOidc,
     cancelReauthentication: reauthentication.cancel,
     confirmReauthentication: reauthentication.confirm

@@ -11,18 +11,11 @@ export async function restoreRevision(
   const current = write.writable();
   if (!current) return false;
   return write.run('revision-restore', async (isCurrent) => {
-    const submission = intent.prepare(
-      { providerId: current.id, revisionId: target.revisionId },
-      () => ({
-        provider: { id: current.id, etag: current.etag },
-        revisionId: target.revisionId
-      })
-    );
-    await restoreProviderRevision(
-      submission.input.provider,
-      submission.input.revisionId,
-      submission.requestId
-    );
+    const submission = intent.prepare({ providerId: current.id, revisionId: target.revisionId }, () => ({
+      provider: { id: current.id, etag: current.etag },
+      revisionId: target.revisionId
+    }));
+    await restoreProviderRevision(submission.input.provider, submission.input.revisionId, submission.requestId);
     if (!isCurrent()) return;
     intent.reset();
     write.resetModelPage();
@@ -37,14 +30,7 @@ export async function restoreRevision(
   });
 }
 
-export async function compareRevisions(
-  write: ProviderWrite,
-  current: Provider | undefined,
-  from: string,
-  to: string
-) {
+export async function compareRevisions(write: ProviderWrite, current: Provider | undefined, from: string, to: string) {
   if (!current) return;
-  return write.run('revision-diff', () =>
-    diffProviderRevisions(current.id, from, to)
-  );
+  return write.run('revision-diff', () => diffProviderRevisions(current.id, from, to));
 }

@@ -1,23 +1,13 @@
 import type { QueryClient } from '@tanstack/svelte-query';
-import {
-  clearCsrfToken,
-  getCsrfToken,
-  setCsrfToken
-} from '#lib/session/csrf.js';
+import { clearCsrfToken, getCsrfToken, setCsrfToken } from '#lib/session/csrf.js';
 import { QueryPartition } from '#lib/session/queryPartition.js';
 import { AuthenticatedRequests } from '#lib/session/authenticatedRequests.js';
 import { LatestRun } from '#lib/session/latestRun.js';
-import {
-  redirectToSignIn,
-  type SignInBoundary
-} from '#lib/session/signInRedirect.js';
+import { redirectToSignIn, type SignInBoundary } from '#lib/session/signInRedirect.js';
 import { SnapshotStore } from '#lib/session/snapshotStore.js';
 import { TabChannel } from '#lib/session/tabChannel.js';
 import { abortError, errorMessage } from '#lib/management/http.js';
-import {
-  sessionIsFresh,
-  unauthorizedError
-} from '#lib/session/sessionFreshness.js';
+import { sessionIsFresh, unauthorizedError } from '#lib/session/sessionFreshness.js';
 import type {
   AuthenticatedSession,
   AuthenticatedUser,
@@ -33,9 +23,7 @@ type Boundary = SignInBoundary & {
 type ValidateOptions = { passive?: boolean };
 
 type PrincipalExitRequest = (signal: AbortSignal) => Promise<void>;
-type AuthenticationRequest = (
-  signal: AbortSignal
-) => Promise<AuthenticatedSession>;
+type AuthenticationRequest = (signal: AbortSignal) => Promise<AuthenticatedSession>;
 
 const SESSION_LOAD_FAILED = 'The current session could not be loaded.';
 
@@ -120,9 +108,7 @@ export class AuthenticationLifecycle {
     return this.queries.keyHash(key);
   }
 
-  async authenticate(
-    request: AuthenticationRequest
-  ): Promise<AuthenticatedSession> {
+  async authenticate(request: AuthenticationRequest): Promise<AuthenticatedSession> {
     const generation = ++this.authenticationGeneration;
     this.authenticationController?.abort();
     this.validation.abort();
@@ -131,10 +117,7 @@ export class AuthenticationLifecycle {
     const controller = new AbortController();
     this.authenticationController = controller;
     const assertCurrent = () => {
-      if (
-        generation !== this.authenticationGeneration ||
-        controller.signal.aborted
-      ) {
+      if (generation !== this.authenticationGeneration || controller.signal.aborted) {
         throw new DOMException('Authentication was superseded.', 'AbortError');
       }
     };
@@ -156,11 +139,7 @@ export class AuthenticationLifecycle {
     if (session.csrf_token) setCsrfToken(session.csrf_token);
     else clearCsrfToken();
     this.unauthorizedHandled = false;
-    this.snapshots.apply({
-      type: 'authenticated',
-      session,
-      validatedAt: Date.now()
-    });
+    this.snapshots.apply({ type: 'authenticated', session, validatedAt: Date.now() });
   }
 
   async revalidateWhenStale(): Promise<void> {
@@ -177,31 +156,20 @@ export class AuthenticationLifecycle {
     );
   }
 
-  async validateSession(
-    options: ValidateOptions = {}
-  ): Promise<AuthenticatedSession | null> {
+  async validateSession(options: ValidateOptions = {}): Promise<AuthenticatedSession | null> {
     const boundary = this.boundary;
     if (!boundary) return null;
     const pending = this.validation.pending();
-    if (
-      options.passive &&
-      (pending || this.snapshot().phase !== 'authenticated')
-    ) {
+    if (options.passive && (pending || this.snapshot().phase !== 'authenticated')) {
       return pending;
     }
-    return this.validation.start((signal) =>
-      this.runValidation(boundary, signal)
-    );
+    return this.validation.start((signal) => this.runValidation(boundary, signal));
   }
 
-  private async runValidation(
-    boundary: Boundary,
-    signal: AbortSignal
-  ): Promise<AuthenticatedSession | null> {
+  private async runValidation(boundary: Boundary, signal: AbortSignal): Promise<AuthenticatedSession | null> {
     this.unauthorizedHandled = false;
     const snapshot = this.snapshot();
-    if (snapshot.phase !== 'authenticated')
-      this.gateProtectedContent('checking');
+    if (snapshot.phase !== 'authenticated') this.gateProtectedContent('checking');
     else if (snapshot.error) this.snapshots.replace({ ...snapshot, error: '' });
 
     try {
@@ -220,23 +188,14 @@ export class AuthenticationLifecycle {
       return session;
     } catch (error) {
       if (signal.aborted || abortError(error)) return null;
-      await this.recoverFailedValidation(
-        error,
-        snapshot.phase === 'authenticated',
-        signal
-      );
+      await this.recoverFailedValidation(error, snapshot.phase === 'authenticated', signal);
       return null;
     }
   }
 
-  private async recoverFailedValidation(
-    error: unknown,
-    wasAuthenticated: boolean,
-    signal: AbortSignal
-  ): Promise<void> {
+  private async recoverFailedValidation(error: unknown, wasAuthenticated: boolean, signal: AbortSignal): Promise<void> {
     if (unauthorizedError(error)) return this.transitionToAnonymous();
-    if (this.unauthorizedHandled && this.snapshot().phase !== 'authenticated')
-      return;
+    if (this.unauthorizedHandled && this.snapshot().phase !== 'authenticated') return;
     const message = errorMessage(error, SESSION_LOAD_FAILED);
     if (wasAuthenticated) {
       this.snapshots.apply({ type: 'validation-error', error: message });
@@ -251,31 +210,19 @@ export class AuthenticationLifecycle {
   async ensureFreshSession(): Promise<void> {
     const snapshot = this.snapshot();
     if (!snapshot.user || snapshot.phase !== 'authenticated') {
-      throw new DOMException(
-        'No authenticated principal is active.',
-        'AbortError'
-      );
+      throw new DOMException('No authenticated principal is active.', 'AbortError');
     }
     const startingPartition = this.queries.current();
     const pending = this.validation.pending();
     if (!pending && this.validationIsCurrent()) return;
     const session = await (pending ?? this.validateSession());
     if (!session)
-      throw new Error(
-        this.snapshot().error ||
-          'Session verification was interrupted. Retry before making changes.'
-      );
+      throw new Error(this.snapshot().error || 'Session verification was interrupted. Retry before making changes.');
     if (startingPartition !== this.queries.current()) {
-      throw new DOMException(
-        'The authenticated principal changed while the request was being prepared.',
-        'AbortError'
-      );
+      throw new DOMException('The authenticated principal changed while the request was being prepared.', 'AbortError');
     }
     if (!getCsrfToken()) {
-      throw new DOMException(
-        'This session cannot make changes until you sign in again.',
-        'InvalidStateError'
-      );
+      throw new DOMException('This session cannot make changes until you sign in again.', 'InvalidStateError');
     }
   }
 
@@ -300,11 +247,7 @@ export class AuthenticationLifecycle {
     setCsrfToken(token);
     const snapshot = this.snapshot();
     if (snapshot.phase === 'authenticated') {
-      this.snapshots.replace({
-        ...snapshot,
-        lastValidatedAt: Date.now(),
-        error: ''
-      });
+      this.snapshots.replace({ ...snapshot, lastValidatedAt: Date.now(), error: '' });
     }
     this.tabs.announce('rotated');
   }
@@ -327,10 +270,7 @@ export class AuthenticationLifecycle {
     await this.transitionToAnonymous();
   }
 
-  async signOut(
-    request: PrincipalExitRequest,
-    destination: string
-  ): Promise<void> {
+  async signOut(request: PrincipalExitRequest, destination: string): Promise<void> {
     if (!(await this.runPrincipalExit(request))) return;
     const boundary = this.boundary;
     if (boundary) await boundary.navigate(destination);
@@ -365,9 +305,7 @@ export class AuthenticationLifecycle {
     this.snapshots.reset();
   }
 
-  private async runPrincipalExit(
-    request: PrincipalExitRequest
-  ): Promise<boolean> {
+  private async runPrincipalExit(request: PrincipalExitRequest): Promise<boolean> {
     this.principalExitController?.abort();
     this.validation.abort();
     const controller = new AbortController();
@@ -384,22 +322,14 @@ export class AuthenticationLifecycle {
     } catch (error) {
       if (controller.signal.aborted || abortError(error)) return false;
       await this.validateSession();
-      if (
-        controller.signal.aborted ||
-        (this.unauthorizedHandled && !this.snapshot().user)
-      )
-        return false;
+      if (controller.signal.aborted || (this.unauthorizedHandled && !this.snapshot().user)) return false;
       this.snapshots.apply({
         type: 'principal-exit-error',
-        error: errorMessage(
-          error,
-          'The sign-out request could not be completed.'
-        )
+        error: errorMessage(error, 'The sign-out request could not be completed.')
       });
       throw error;
     } finally {
-      if (this.principalExitController === controller)
-        this.principalExitController = null;
+      if (this.principalExitController === controller) this.principalExitController = null;
     }
   }
 
@@ -453,19 +383,13 @@ export class AuthenticationLifecycle {
     });
   }
 
-  private withdrawPrincipal(
-    phase: PrincipalAbsentSnapshot['phase'],
-    error = ''
-  ): Promise<void> {
+  private withdrawPrincipal(phase: PrincipalAbsentSnapshot['phase'], error = ''): Promise<void> {
     this.gateProtectedContent(phase, error);
     this.requests.abort();
     return this.queries.cancelAndClear();
   }
 
-  private gateProtectedContent(
-    phase: PrincipalAbsentSnapshot['phase'],
-    error = ''
-  ): void {
+  private gateProtectedContent(phase: PrincipalAbsentSnapshot['phase'], error = ''): void {
     this.snapshots.apply({ type: 'gate', phase, error });
   }
 }

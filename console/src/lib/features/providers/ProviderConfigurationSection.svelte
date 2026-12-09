@@ -3,26 +3,16 @@
   import ProviderCommitmentEditor from './ProviderCommitmentEditor.svelte';
   import ProviderConnectionFields from './ProviderConnectionFields.svelte';
   import PluginProfileField from './PluginProfileField.svelte';
-  import type {
-    Provider,
-    ProviderKindCapability
-  } from '#lib/domain/providers/api.js';
+  import type { Provider, ProviderKindCapability } from '#lib/domain/providers/api.js';
   import ProviderActivationControls from '#lib/features/providers/ProviderActivationControls.svelte';
-  import {
-    providerStatus,
-    providerStatusTone
-  } from '#lib/features/providers/providerReadiness.js';
+  import { providerStatus, providerStatusTone } from '#lib/features/providers/providerReadiness.js';
 
   import type { ProviderEditor } from './providerEditor.svelte';
   let {
     current,
     providerSpec,
     editor
-  }: {
-    current: Provider;
-    providerSpec: ProviderKindCapability | undefined;
-    editor: ProviderEditor;
-  } = $props();
+  }: { current: Provider; providerSpec: ProviderKindCapability | undefined; editor: ProviderEditor } = $props();
   const editorView = $derived(editor.view);
   const editValues = $derived(editorView.draft);
   const busy = $derived(editorView.busy);
@@ -37,25 +27,13 @@
     </span>
   </div>
   <p class="muted">
-    Renaming keeps probe evidence and certification. Changing the endpoint,
-    region, project, deployment, or API version clears the probe and resets
-    capabilities to declared.
+    Renaming keeps probe evidence and certification. Changing the endpoint, region, project, deployment, or API version
+    clears the probe and resets capabilities to declared.
   </p>
   <div class="form-grid">
     {#if providerSpec && editValues}
-      <ProviderConnectionFields
-        values={editValues}
-        spec={providerSpec}
-        idPrefix="detail"
-        disabled={!canManage}
-        onChange={editor.touch}
-      />
-      <ProviderCommitmentEditor
-        values={editValues}
-        idPrefix="detail"
-        disabled={!canManage}
-        onChange={editor.touch}
-      />
+      <ProviderConnectionFields values={editValues} spec={providerSpec} disabled={!canManage} onChange={editor.touch} />
+      <ProviderCommitmentEditor values={editValues} disabled={!canManage} onChange={editor.touch} />
     {/if}
     {#if current.configuration.kind === 'plugin' && editValues}<PluginProfileField
         values={editValues}

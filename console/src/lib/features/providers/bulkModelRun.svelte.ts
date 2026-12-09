@@ -3,17 +3,9 @@ import { usePrincipalLifetime } from '#lib/editing/mutationIntent.svelte.js';
 import { readResult } from '#lib/editing/result.js';
 import { errorMessage } from '#lib/management/http.js';
 import type { Provider } from '#lib/domain/providers/api.js';
-import {
-  planBulkValidation,
-  providerTarget,
-  type ReviewedInventory
-} from './bulkModelValidation.js';
+import { planBulkValidation, providerTarget, type ReviewedInventory } from './bulkModelValidation.js';
 import { useBulkModelReport } from './bulkModelReport.svelte';
-import {
-  CONNECTION_CHANGED,
-  useModelChecks,
-  type BulkRun
-} from './bulkModelChecks.svelte';
+import { CONNECTION_CHANGED, useModelChecks, type BulkRun } from './bulkModelChecks.svelte';
 
 type BulkModelSource = {
   provider: () => Provider;
@@ -113,12 +105,7 @@ export function useBulkModelRun(source: BulkModelSource) {
   }
   async function check(run: BulkRun, inventory: ReviewedInventory) {
     const plan = await readResult(() =>
-      planBulkValidation({
-        inventory,
-        selected: selection.models,
-        operation: selection.operation,
-        signal: run.signal
-      })
+      planBulkValidation({ inventory, selected: selection.models, operation: selection.operation, signal: run.signal })
     );
     if (!plan.ok) {
       if (run.isCurrent()) report.addProblem(plan.error);
@@ -126,9 +113,7 @@ export function useBulkModelRun(source: BulkModelSource) {
     }
     const checked = await checkModels(run, inventory.provider, plan.value);
     if (!run.canContinue()) return checked;
-    report.announce(
-      `Checked ${checked} models. Review the results before activation.`
-    );
+    report.announce(`Checked ${checked} models. Review the results before activation.`);
     const refreshed = await readResult(() => refresh(run.isCurrent));
     if (!refreshed.ok && run.isCurrent()) report.addProblem(refreshed.error);
     return checked;
@@ -137,10 +122,7 @@ export function useBulkModelRun(source: BulkModelSource) {
     if (slot.busy || report.refreshPending || !source.canManage()) return;
     if (!selection.models.length) return;
     const inventory = source.inventory();
-    if (
-      !inventory ||
-      providerTarget(inventory.provider) !== providerTarget(source.provider())
-    ) {
+    if (!inventory || providerTarget(inventory.provider) !== providerTarget(source.provider())) {
       report.requireRefresh();
       report.replaceFailures([{ id: null, message: CONNECTION_CHANGED }]);
       return;
@@ -149,9 +131,7 @@ export function useBulkModelRun(source: BulkModelSource) {
     report.replaceFailures([]);
     const checked = await check(run, inventory);
     if (run.isCurrent() && run.signal.aborted)
-      report.announce(
-        `Stopped after ${checked} models. Review the results before activation.`
-      );
+      report.announce(`Stopped after ${checked} models. Review the results before activation.`);
     run.finish();
   }
   return {
@@ -172,9 +152,7 @@ export function useBulkModelRun(source: BulkModelSource) {
       const run = slot.begin();
       const refreshed = await readResult(() => refresh(run.isCurrent));
       if (!refreshed.ok && run.isCurrent())
-        report.replaceFailures([
-          { id: null, message: errorMessage(refreshed.error) }
-        ]);
+        report.replaceFailures([{ id: null, message: errorMessage(refreshed.error) }]);
       run.finish();
     }
   };

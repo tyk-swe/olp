@@ -17,12 +17,7 @@ export type EstimatePresentation = {
 export function estimationError(totals: EstimateTotals): number | null {
   const estimated = Number(totals.estimated_input_tokens);
   const reported = Number(totals.reported_input_tokens);
-  if (
-    totals.estimated_attempt_count <= 0 ||
-    !Number.isFinite(estimated) ||
-    !Number.isFinite(reported) ||
-    reported <= 0
-  )
+  if (totals.estimated_attempt_count <= 0 || !Number.isFinite(estimated) || !Number.isFinite(reported) || reported <= 0)
     return null;
   return (estimated - reported) / reported;
 }

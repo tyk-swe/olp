@@ -19,9 +19,7 @@ export const additionalTokenFields = [
   ['image_output_tokens', 'Image output tokens']
 ] as const;
 
-type TokenKey = (
-  typeof primaryTokenFields | typeof additionalTokenFields
-)[number][0];
+type TokenKey = (typeof primaryTokenFields | typeof additionalTokenFields)[number][0];
 
 export type CalculatorForm = {
   providerId: string;
@@ -51,9 +49,7 @@ export function emptyCalculatorForm(): CalculatorForm {
   };
 }
 
-function tokenCounts(
-  tokens: CalculatorForm['tokens']
-): Partial<Record<TokenKey, number>> {
+function tokenCounts(tokens: CalculatorForm['tokens']): Partial<Record<TokenKey, number>> {
   return Object.fromEntries(
     [...primaryTokenFields, ...additionalTokenFields].flatMap(([key]) => {
       const raw = tokens[key]?.trim();
@@ -78,15 +74,11 @@ function sharesFit(counts: Partial<Record<TokenKey, number>>): boolean {
     cachedAudio > audio ||
     cachedImage > image ||
     cachedAudio + cachedImage > cached ||
-    total('cache_write_5m_input_tokens') +
-      total('cache_write_1h_input_tokens') >
-      writes
+    total('cache_write_5m_input_tokens') + total('cache_write_1h_input_tokens') > writes
   );
 }
 
-function toolCallCounts(
-  rows: CalculatorForm['toolCalls']
-): Pick<PricingQuoteRequest['usage'], 'tool_calls'> {
+function toolCallCounts(rows: CalculatorForm['toolCalls']): Pick<PricingQuoteRequest['usage'], 'tool_calls'> {
   const named = Map.groupBy(
     rows.filter((row) => row.name.trim()),
     (row) => row.name.trim()
@@ -96,26 +88,17 @@ function toolCallCounts(
     tool_calls: Object.fromEntries(
       Array.from(named, ([name, calls]) => [
         name,
-        calls.reduce(
-          (sum, row) => sum + Math.max(1, Math.trunc(Number(row.count || '1'))),
-          0
-        )
+        calls.reduce((sum, row) => sum + Math.max(1, Math.trunc(Number(row.count || '1'))), 0)
       ])
     )
   };
 }
 
-export function quoteRequest(
-  form: CalculatorForm
-): Validation<PricingQuoteRequest, never> {
+export function quoteRequest(form: CalculatorForm): Validation<PricingQuoteRequest, never> {
   const model = form.model.trim();
-  if (!form.providerId || !model)
-    return formProblem('Choose a provider and name the model.');
+  if (!form.providerId || !model) return formProblem('Choose a provider and name the model.');
   const counts = tokenCounts(form.tokens);
-  if (!sharesFit(counts))
-    return formProblem(
-      'Token shares must fit inside the input and output totals.'
-    );
+  if (!sharesFit(counts)) return formProblem('Token shares must fit inside the input and output totals.');
   const mediaUnits = form.mediaUnits.trim();
   return {
     ok: true,
@@ -129,9 +112,7 @@ export function quoteRequest(
         ...(mediaUnits ? { media_units: mediaUnits } : {}),
         ...(form.batch ? { batch: true } : {})
       },
-      started_at: form.startedAt
-        ? new Date(form.startedAt).toISOString()
-        : undefined,
+      started_at: form.startedAt ? new Date(form.startedAt).toISOString() : undefined,
       successful: form.successful,
       project_id: form.projectId || null
     }

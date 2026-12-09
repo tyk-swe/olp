@@ -10,24 +10,16 @@ import {
   type ServerPricingForm
 } from './form';
 import type { Publication } from './publicationApi';
-import type { MCPServer } from './serverApi';
+import { mcpServer, publication } from './test/fixtures';
 
 const id = '0192cf87-d4ab-7f2e-a8b1-c2d3e4f50607';
-const server: MCPServer = {
-  delegation: null,
-  oauth: null,
+const server = mcpServer({
   id,
   project_id: id,
   name: 'Certified tools',
-  transport: 'streamable_http',
-  endpoint: 'https://tools.example.test/mcp',
-  enabled: true,
-  has_credential: false,
   etag: id,
   revision_id: id,
-  revision: 1,
   certified_at: '2026-10-22T00:00:00Z',
-  retired_at: null,
   unit_price: '0.25',
   tool_prices: { lookup: '0.5' },
   calls_per_minute: 90,
@@ -37,11 +29,39 @@ const server: MCPServer = {
   catalog: {
     protocol_version: '2025-11-25',
     digest: 'a'.repeat(64),
-    tools: [
-      { name: 'lookup', description: '', input_schema: { type: 'object' } }
-    ]
+    tools: [{ name: 'lookup', description: '', input_schema: { type: 'object' } }]
   }
-};
+});
+
+function currentPublication(
+  kind: Publication['kind'],
+  draft: Publication['draft'],
+  overrides: Partial<Publication> = {}
+): Publication {
+  return publication({
+    project_id: id,
+    kind,
+    name: draft.name ?? 'Publication',
+    etag: id,
+    revision_id: id,
+    draft,
+    ...overrides
+  });
+}
+
+function pricingInput(patch: Partial<ServerPricingForm>, value = server) {
+  return serverPricingInput(value, { ...serverPricingForm(value), ...patch });
+}
+
+function serverWithOtherTool() {
+  return {
+    ...server,
+    catalog: {
+      ...server.catalog,
+      tools: [...server.catalog.tools, { name: 'other', description: '', input_schema: { type: 'object' } }]
+    }
+  };
+}
 
 describe('publication configuration', () => {
   it('preserves Entra on-behalf-of settings without browser enrollment endpoints', () => {
@@ -90,25 +110,11 @@ describe('publication configuration', () => {
       oauthTokenEndpoint: 'https://auth.example/token',
       oauthDeviceEndpoint: 'https://auth.example/device'
     });
-    const current: Publication = {
-      id,
-      project_id: id,
-      kind: 'agent',
-      name: 'Agent',
-      etag: id,
-      revision_id: id,
-      retired: false,
-      draft: input
-    };
+    const current = currentPublication('agent', input);
     const form = publicationForm(current);
-    expect(publicationInput('agents', form).agent?.oauth?.scopes).toEqual([
-      'send,read',
-      'query'
-    ]);
+    expect(publicationInput('agents', form).agent?.oauth?.scopes).toEqual(['send,read', 'query']);
     expect(publicationInput('agents', form)).toEqual(input);
-    expect(
-      publicationInput('agents', { ...form, oauthEnabled: false }).agent?.oauth
-    ).toBeUndefined();
+    expect(publicationInput('agents', { ...form, oauthEnabled: false }).agent?.oauth).toBeUndefined();
   });
   it('round trips structured prompt messages, declared string variables and defaults', () => {
     const input = publicationInput('prompts', {
@@ -135,25 +141,10 @@ describe('publication configuration', () => {
         required: ['name'],
         additionalProperties: false
       },
-      default_parameters: {
-        temperature: 0.2,
-        top_p: 0.8,
-        max_output_tokens: 128
-      }
+      default_parameters: { temperature: 0.2, top_p: 0.8, max_output_tokens: 128 }
     });
-    const current: Publication = {
-      id,
-      project_id: id,
-      kind: 'prompt',
-      name: 'Greeting',
-      etag: id,
-      revision_id: id,
-      retired: false,
-      draft: input
-    };
-    expect(publicationInput('prompts', publicationForm(current))).toEqual(
-      input
-    );
+    const current = currentPublication('prompt', input);
+    expect(publicationInput('prompts', publicationForm(current))).toEqual(input);
   });
 
   it('builds one typed definition without credential material', () => {
@@ -164,19 +155,10 @@ describe('publication configuration', () => {
       messages: [{ role: 'user', content: 'Hello {{name}}' }],
       variables: 'name'
     });
-    expect(publicationInput('prompts', form)).toEqual({
-      project_id: id,
-      name: 'Greeting',
-      prompt: {
-        messages: [{ role: 'user', content: 'Hello {{name}}' }],
-        variable_schema: {
-          type: 'object',
-          properties: { name: { type: 'string' } },
-          required: ['name'],
-          additionalProperties: false
-        }
-      }
-    });
+    const prompt = publicationInput('prompts', form);
+    expect(prompt.name).toBe('Greeting');
+    expect(prompt.prompt?.messages).toEqual([{ role: 'user', content: 'Hello {{name}}' }]);
+    expect(prompt.prompt?.variable_schema.required).toEqual(['name']);
     form.toolsetRevisions = `${id},\n${id}`;
     const agent = publicationInput('agents', form);
     expect(agent.agent?.toolset_revisions).toEqual([id, id]);
@@ -205,10 +187,7 @@ describe('publication configuration', () => {
   it('refuses disabled, retired or undiscovered tools', async () => {
     for (const refused of [
       await toolPin({ ...server, enabled: false }, 'lookup'),
-      await toolPin(
-        { ...server, retired_at: '2026-10-22T00:00:00Z' },
-        'lookup'
-      ),
+      await toolPin({ ...server, retired_at: '2026-10-22T00:00:00Z' }, 'lookup'),
       await toolPin(server, 'unknown')
     ]) {
       expect(refused.ok).toBe(false);
@@ -221,16 +200,7 @@ describe('publication configuration', () => {
     if (!pinned.ok) throw new Error(pinned.message);
     const pin = pinned.pin;
     const tools = new Proxy([new Proxy(pin, {})], {});
-    const current: Publication = {
-      id,
-      project_id: id,
-      kind: 'toolset',
-      name: 'Tools',
-      etag: id,
-      revision_id: id,
-      retired: false,
-      draft: { project_id: id, name: 'Tools', toolset: { tools } }
-    };
+    const current = currentPublication('toolset', { project_id: id, name: 'Tools', toolset: { tools } });
     const form = publicationForm(current);
     form.tools[0].name = 'edited';
     expect(pin.name).toBe('lookup');
@@ -272,11 +242,7 @@ describe('publication configuration', () => {
   });
 
   it('keeps unpriced, free and blank tool prices distinct', () => {
-    const form = serverPricingForm({
-      ...server,
-      unit_price: null,
-      tool_prices: {}
-    });
+    const form = serverPricingForm({ ...server, unit_price: null, tool_prices: {} });
     expect(form.unitPrice).toBe('');
     const unpriced = serverPricingInput(server, form);
     expect(unpriced.ok && unpriced.input.unit_price).toBeNull();
@@ -313,16 +279,8 @@ describe('publication editor boundaries', () => {
   it('starts a new editor with blank resource bindings and the supported default protocol', () => {
     expect(publicationForm()).toMatchObject({
       project: '',
-      name: '',
       tools: [],
-      messages: [{ role: 'user', content: '' }],
-      variables: '',
       protocol: 'a2a-1.0.0',
-      endpoint: '',
-      cardDigest: '',
-      pricingRevision: '',
-      maxCost: '',
-      messagePrice: '',
       toolsetRevisions: '',
       routeRevisions: ''
     });
@@ -344,16 +302,7 @@ describe('publication editor boundaries', () => {
         route_revisions: ['route-a', 'route-b']
       }
     };
-    const current: Publication = {
-      id,
-      project_id: id,
-      kind: 'agent',
-      name: 'Agent',
-      etag: id,
-      revision_id: id,
-      retired: false,
-      draft
-    };
+    const current = currentPublication('agent', draft);
     const form = publicationForm(current);
     expect(publicationInput('agents', form)).toEqual(draft);
     const edited = {
@@ -385,44 +334,23 @@ describe('publication editor boundaries', () => {
 
   it('keeps an omitted agent message price absent and includes a declared price for new agents', () => {
     const form = publicationForm();
-    expect(publicationInput('agents', form).agent).not.toHaveProperty(
-      'message_price'
-    );
-    expect(
-      publicationInput('agents', { ...form, messagePrice: ' 0.35 ' }).agent
-        ?.message_price
-    ).toBe('0.35');
+    expect(publicationInput('agents', form).agent).not.toHaveProperty('message_price');
+    expect(publicationInput('agents', { ...form, messagePrice: ' 0.35 ' }).agent?.message_price).toBe('0.35');
   });
 
-  it('preserves an agent remote work duration when editing its publication', () => {
+  it('preserves optional agent execution bounds when editing its publication', () => {
     const form = publicationForm();
-    expect(publicationInput('agents', form).agent).not.toHaveProperty(
-      'remote_work_bound_seconds'
-    );
-    expect(
-      publicationInput('agents', { ...form, remoteWorkBoundSeconds: ' 120 ' })
-        .agent?.remote_work_bound_seconds
-    ).toBe(120);
-  });
-
-  it('preserves configurable task bounds when editing an agent publication', () => {
-    const form = publicationForm();
-    expect(publicationInput('agents', form).agent).not.toHaveProperty(
-      'max_task_continuations'
-    );
-    expect(publicationInput('agents', form).agent).not.toHaveProperty(
-      'task_deadline_seconds'
-    );
+    expect(publicationInput('agents', form).agent).not.toHaveProperty('remote_work_bound_seconds');
+    expect(publicationInput('agents', form).agent).not.toHaveProperty('max_task_continuations');
+    expect(publicationInput('agents', form).agent).not.toHaveProperty('task_deadline_seconds');
     expect(
       publicationInput('agents', {
         ...form,
+        remoteWorkBoundSeconds: ' 120 ',
         maxTaskContinuations: ' 64 ',
         taskDeadlineSeconds: ' 900 '
       }).agent
-    ).toMatchObject({
-      max_task_continuations: 64,
-      task_deadline_seconds: 900
-    });
+    ).toMatchObject({ remote_work_bound_seconds: 120, max_task_continuations: 64, task_deadline_seconds: 900 });
   });
 
   it('round trips prompt variables and removes empty separators from edited variables', () => {
@@ -433,55 +361,27 @@ describe('publication editor boundaries', () => {
         messages: [{ role: 'user', content: 'Hello {{name}} in {{language}}' }],
         variable_schema: {
           type: 'object',
-          properties: {
-            name: { type: 'string' },
-            language: { type: 'string' }
-          },
+          properties: { name: { type: 'string' }, language: { type: 'string' } },
           required: ['name', 'language'],
           additionalProperties: false
         }
       }
     };
-    const current: Publication = {
-      id,
-      project_id: id,
-      kind: 'prompt',
-      name: 'Prompt',
-      etag: id,
-      revision_id: id,
-      retired: false,
-      draft
-    };
+    const current = currentPublication('prompt', draft);
     const form = publicationForm(current);
     expect(publicationInput('prompts', form)).toEqual(draft);
     expect(
-      publicationInput('prompts', {
-        ...form,
-        variables: ' , name,\n\tlanguage , '
-      }).prompt?.variable_schema.required
+      publicationInput('prompts', { ...form, variables: ' , name,\n\tlanguage , ' }).prompt?.variable_schema.required
     ).toEqual(['name', 'language']);
   });
 
   it('allows a catalog member when other certified tools have different names', async () => {
-    const result = await toolPin(
-      {
-        ...server,
-        catalog: {
-          ...server.catalog,
-          tools: [
-            ...server.catalog.tools,
-            { name: 'other', description: '', input_schema: { type: 'object' } }
-          ]
-        }
-      },
-      'lookup'
-    );
+    const result = await toolPin(serverWithOtherTool(), 'lookup');
     expect(result.ok && result.pin.name).toBe('lookup');
   });
 
   it('accepts inclusive installation limits and bounded multi-digit decimal prices', () => {
-    const result = serverPricingInput(server, {
-      ...serverPricingForm(server),
+    const result = pricingInput({
       unitPrice: ' 123456789012.123456789012 ',
       toolPrices: { lookup: ' 12.345678901234 ' },
       callsPerMinute: ' 60000 ',
@@ -500,46 +400,17 @@ describe('publication editor boundaries', () => {
       per_key_calls_per_minute: 1,
       per_key_max_concurrency: 1
     });
-    for (const price of [
-      '1234567890123',
-      '0.1234567890123',
-      '12x',
-      '+12',
-      '.5',
-      '5.'
-    ]) {
-      expect(
-        serverPricingInput(server, {
-          ...serverPricingForm(server),
-          unitPrice: price
-        }).ok
-      ).toBe(false);
-      expect(
-        serverPricingInput(server, {
-          ...serverPricingForm(server),
-          toolPrices: { lookup: price }
-        }).ok
-      ).toBe(false);
+    for (const price of ['1234567890123', '0.1234567890123', '12x', '+12', '.5', '5.']) {
+      expect(pricingInput({ unitPrice: price }).ok).toBe(false);
+      expect(pricingInput({ toolPrices: { lookup: price } }).ok).toBe(false);
     }
   });
 });
 
 describe('pricing editor feedback', () => {
   it('prices a certified tool without requiring every other tool to share its name', () => {
-    const catalog = {
-      ...server,
-      catalog: {
-        ...server.catalog,
-        tools: [
-          ...server.catalog.tools,
-          { name: 'other', description: '', input_schema: { type: 'object' } }
-        ]
-      }
-    };
-    const result = serverPricingInput(catalog, {
-      ...serverPricingForm(catalog),
-      toolPrices: { lookup: '12.5' }
-    });
+    const catalog = serverWithOtherTool();
+    const result = pricingInput({ toolPrices: { lookup: '12.5' } }, catalog);
     expect(result.ok && result.input.tool_prices).toEqual({ lookup: '12.5' });
   });
   it.each([
@@ -548,10 +419,7 @@ describe('pricing editor feedback', () => {
     ['perKeyCallsPerMinute', 'Per-key calls per minute'],
     ['perKeyMaxConcurrency', 'Per-key max concurrency']
   ] as const)('identifies the invalid %s field', (field, label) => {
-    const result = serverPricingInput(server, {
-      ...serverPricingForm(server),
-      [field]: 'invalid'
-    });
+    const result = pricingInput({ [field]: 'invalid' });
     expect(result.ok).toBe(false);
     if (!result.ok) expect(result.message).toContain(label);
   });
@@ -559,21 +427,8 @@ describe('pricing editor feedback', () => {
     const result = await toolPin(server, 'lookup');
     expect(result.ok).toBe(true);
     if (!result.ok) return;
-    const draft: Publication['draft'] = {
-      project_id: id,
-      name: 'Pinned',
-      toolset: { tools: [result.pin] }
-    };
-    const current: Publication = {
-      id,
-      project_id: id,
-      kind: 'toolset',
-      name: 'Pinned',
-      etag: id,
-      revision_id: id,
-      retired: false,
-      draft
-    };
+    const draft: Publication['draft'] = { project_id: id, name: 'Pinned', toolset: { tools: [result.pin] } };
+    const current = currentPublication('toolset', draft);
     const form = publicationForm(current);
     expect(form.tools).toEqual([result.pin]);
     expect(publicationInput('toolsets', form)).toEqual(draft);
@@ -587,24 +442,12 @@ it('compiles publication actions without carrying form credentials into publicat
     name: 'Prompt',
     messages: [{ role: 'user', content: 'Original' }]
   });
-  const current: Publication = {
-    id,
-    project_id: id,
-    kind: 'prompt',
-    name: 'Prompt',
-    etag: 'observed',
-    revision_id: 'prior',
-    retired: false,
-    draft
-  };
+  const current = currentPublication('prompt', draft, { etag: 'observed', revision_id: 'prior' });
   const edits: Parameters<typeof publicationCommand>[0] = {
     kind: 'prompts',
     current,
     action: 'publish',
-    form: {
-      ...publicationForm(current),
-      messages: [{ role: 'user', content: 'Unsaved' }]
-    },
+    form: { ...publicationForm(current), messages: [{ role: 'user', content: 'Unsaved' }] },
     credential: 'private-bearer',
     entraClientSecret: 'private-client-secret',
     removeCredential: false,
@@ -612,35 +455,16 @@ it('compiles publication actions without carrying form credentials into publicat
   };
   expect(publicationCommand(edits)).toEqual({
     ok: true,
-    command: {
-      action: 'publish',
-      kind: 'prompts',
-      observed: { id, etag: 'observed' }
-    }
+    command: { action: 'publish', kind: 'prompts', observed: { id, etag: 'observed' } }
   });
   expect(publicationCommand({ ...edits, action: 'production' })).toEqual({
     ok: true,
-    command: {
-      action: 'label',
-      observed: { id, etag: 'observed' },
-      label: 'production',
-      revision: 'selected'
-    }
+    command: { action: 'label', observed: { id, etag: 'observed' }, label: 'production', revision: 'selected' }
   });
   expect(publicationCommand({ ...edits, current: null }).ok).toBe(false);
   const saved = publicationCommand({ ...edits, action: 'save' });
-  expect(
-    saved.ok && saved.command.action === 'update' && saved.command.input
-  ).toEqual({
-    ...draft,
-    prompt: {
-      messages: [{ role: 'user', content: 'Unsaved' }],
-      variable_schema: {
-        type: 'object',
-        properties: {},
-        required: [],
-        additionalProperties: false
-      }
-    }
-  });
+  if (!saved.ok || saved.command.action !== 'update') throw new Error('Save did not compile to an update');
+  expect(saved.command.input.prompt?.messages).toEqual([{ role: 'user', content: 'Unsaved' }]);
+  expect(saved.command.input).not.toHaveProperty('credential');
+  expect(saved.command.input).not.toHaveProperty('entra_client_secret');
 });

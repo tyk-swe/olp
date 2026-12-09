@@ -18,8 +18,7 @@ export function combinedQuery(queries: readonly Loadable[]) {
   return {
     isPending: states.some((state) => state.isPending),
     isError: failed.length > 0,
-    isRefetchError:
-      failed.length > 0 && failed.every((state) => state.isLoaded),
+    isRefetchError: failed.length > 0 && failed.every((state) => state.isLoaded),
     error: failed[0]?.error,
     refetch: () => Promise.all(failed.map((state) => state.query.refetch()))
   };

@@ -1,41 +1,23 @@
 import { expect, it, vi } from 'vitest';
-import { json, serve } from '#lib/session/test/transport.js';
+import { routes, serve } from '#lib/session/test/transport.js';
 import { eventually } from '#test/eventually.js';
-import {
-  findControl,
-  mountWithState,
-  reportedError,
-  setFieldValue,
-  submitForm
-} from '#test/mount.js';
+import { findControl, mountWithState, reportedError, setFieldValue, submitForm } from '#test/mount.js';
 import InvitationsPanel from './InvitationsPanel.svelte';
+import { invalidRequest } from '../test/fixtures';
 
-const capabilities = {
-  local_login_enabled: true,
-  payload_capture_active: false,
-  oidc_login_enabled: false
-};
+const capabilities = { local_login_enabled: true, payload_capture_active: false, oidc_login_enabled: false };
 
 it('reports a refused invitation at the input that holds it', async () => {
   const invited = vi.fn();
   serve(
-    async (request) => {
-      if (request.url.endsWith('/api/v1/auth/capabilities'))
-        return json(capabilities);
-      if (request.method === 'GET')
-        return json({ items: [], next_cursor: null });
-      invited(await request.json());
-      return json(
-        {
-          title: 'Invalid request',
-          status: 422,
-          errors: {
-            email: [{ code: 'invalid', message: 'Use a work address.' }]
-          }
-        },
-        422
-      );
-    },
+    routes({
+      '/api/v1/auth/capabilities': capabilities,
+      'GET /api/v1/invitations': { items: [], next_cursor: null },
+      'POST /api/v1/invitations': async (request) => {
+        invited(await request.json());
+        return invalidRequest({ email: 'Use a work address.' });
+      }
+    }),
     ['access', 'access_read']
   );
   const { target } = mountWithState(InvitationsPanel, {}, { attach: true });
@@ -53,9 +35,7 @@ it('reports a refused invitation at the input that holds it', async () => {
 
   setFieldValue(email, ' owner@example.test ');
   submitForm(target);
-  await eventually(() =>
-    expect(reportedError(email)).toBe('Use a work address.')
-  );
+  await eventually(() => expect(reportedError(email)).toBe('Use a work address.'));
   expect(target.querySelector('[role="alert"]')).toBeNull();
   expect(invited).toHaveBeenCalledExactlyOnceWith({
     email: 'owner@example.test',

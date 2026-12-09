@@ -1,8 +1,8 @@
 <script lang="ts">
+  import Button from '#lib/components/Button.svelte';
   import Callout from '#lib/components/Callout.svelte';
   import Dialog from '#lib/components/Dialog.svelte';
   import { useAction } from '#lib/editing/action.svelte.js';
-  import { usePrincipalLifetime } from '#lib/editing/mutationIntent.svelte.js';
   import {
     readDestinationTest,
     sendDestinationTest,
@@ -16,12 +16,6 @@
   let confirming = $state(false);
   let actionId = $state('');
   let result = $state.raw<DestinationTestView | null>(null);
-
-  usePrincipalLifetime(() => {
-    open = confirming = false;
-    actionId = '';
-    result = null;
-  });
 
   function show() {
     open = true;
@@ -56,16 +50,15 @@
   }
 
   $effect(() => {
-    if (!open || confirming || result?.status !== 'pending' || action.busy)
-      return;
+    if (!open || confirming || result?.status !== 'pending' || action.busy) return;
     const timer = setTimeout(() => void refresh(), 1500);
     return () => clearTimeout(timer);
   });
 </script>
 
-<button class="button button-quiet button-sm" type="button" onclick={show}>
+<Button variant="quiet" small onclick={show}>
   {actionId ? 'Test status' : 'Send test'}
-</button>
+</Button>
 
 {#if open}
   <Dialog
@@ -77,37 +70,22 @@
       {#if action.error}<Callout tone="danger">{action.error}</Callout>{/if}
       {#if confirming}
         <p>
-          {actionId
-            ? 'A new test could deliver another message.'
-            : 'This does not trigger any notification rules.'}
+          {actionId ? 'A new test could deliver another message.' : 'This does not trigger any notification rules.'}
         </p>
         <div class="form-actions">
-          <button
-            class="button button-secondary"
-            type="button"
-            data-autofocus
-            onclick={close}
-          >
-            Cancel
-          </button>
-          <button class="button button-primary" type="button" onclick={confirm}>
-            Send test
-          </button>
+          <Button data-autofocus onclick={close}>Cancel</Button>
+          <Button variant="primary" onclick={confirm}>Send test</Button>
         </div>
       {:else}
         <div role="status">
           {#if result?.status === 'delivered'}
             <p>Test delivered.</p>
           {:else if result?.status === 'unconfirmed'}
-            <p>
-              Delivery unconfirmed. The receiver may have accepted the test.
-            </p>
+            <p>Delivery unconfirmed. The receiver may have accepted the test.</p>
           {:else if result?.status === 'failed'}
             <p>Test delivery failed.</p>
           {:else if result?.status === 'missing'}
-            <p>
-              Result pending. No record found yet. You can retry the same test.
-            </p>
+            <p>Result pending. No record found yet. You can retry the same test.</p>
           {:else if result?.status === 'pending'}
             <p>Result pending.</p>
           {:else if action.busy}
@@ -118,33 +96,11 @@
             </p>{/if}
         </div>
         <div class="form-actions">
-          <button
-            class="button button-secondary"
-            type="button"
-            disabled={action.busy}
-            aria-busy={action.busy}
-            onclick={refresh}
-          >
-            Refresh status
-          </button>
+          <Button disabled={action.busy} aria-busy={action.busy} onclick={refresh}>Refresh status</Button>
           {#if result?.status === 'missing' || (!result && !action.busy)}
-            <button
-              class="button button-secondary"
-              type="button"
-              disabled={action.busy}
-              onclick={() => send(actionId)}
-            >
-              Retry same test
-            </button>
+            <Button disabled={action.busy} onclick={() => send(actionId)}>Retry same test</Button>
           {:else if result && result.status !== 'pending'}
-            <button
-              class="button button-secondary"
-              type="button"
-              disabled={action.busy}
-              onclick={() => (confirming = true)}
-            >
-              Start a new test
-            </button>
+            <Button disabled={action.busy} onclick={() => (confirming = true)}>Start a new test</Button>
           {/if}
         </div>
       {/if}

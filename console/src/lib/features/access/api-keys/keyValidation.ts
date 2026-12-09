@@ -27,11 +27,7 @@ export function validateApiKey(value: ApiKeyFormValue): Record<string, string> {
   if (!name) errors.name = 'Enter a name.';
   else if (name.length > 100) errors.name = 'Use 100 characters or fewer.';
 
-  for (const field of [
-    'requestsPerMinute',
-    'tokensPerMinute',
-    'maxConcurrency'
-  ] as const) {
+  for (const field of ['requestsPerMinute', 'tokensPerMinute', 'maxConcurrency'] as const) {
     const limit = value[field];
     if (limit !== undefined && (!Number.isInteger(limit) || limit < 1)) {
       errors[field] = 'Use a positive whole number.';
@@ -40,27 +36,15 @@ export function validateApiKey(value: ApiKeyFormValue): Record<string, string> {
 
   for (const field of ['requestsPerMinute', 'maxConcurrency'] as const) {
     const limit = value[field];
-    if (
-      limit !== undefined &&
-      Number.isInteger(limit) &&
-      limit > 2_147_483_647
-    ) {
+    if (limit !== undefined && Number.isInteger(limit) && limit > 2_147_483_647) {
       errors[field] = 'Use a positive whole number of at most 2147483647.';
     }
   }
 
-  for (const field of [
-    'dailyCostLimit',
-    'weeklyCostLimit',
-    'monthlyCostLimit'
-  ] as const) {
+  for (const field of ['dailyCostLimit', 'weeklyCostLimit', 'monthlyCostLimit'] as const) {
     const limit = value[field]?.trim();
-    if (
-      limit &&
-      (!/^\d{1,12}(?:\.\d{1,12})?$/.test(limit) || !/[1-9]/.test(limit))
-    ) {
-      errors[field] =
-        'Use a positive decimal with at most 12 digits before and after the decimal point.';
+    if (limit && (!/^\d{1,12}(?:\.\d{1,12})?$/.test(limit) || !/[1-9]/.test(limit))) {
+      errors[field] = 'Use a positive decimal with at most 12 digits before and after the decimal point.';
     }
   }
 
@@ -74,11 +58,7 @@ export function validateApiKey(value: ApiKeyFormValue): Record<string, string> {
       errors.expiresAt = 'Choose an expiry in the future.';
     }
   }
-  if (
-    value.maxPriority &&
-    priorityRank.indexOf(value.priority || 'normal') <
-      priorityRank.indexOf(value.maxPriority)
-  )
+  if (value.maxPriority && priorityRank.indexOf(value.priority || 'normal') < priorityRank.indexOf(value.maxPriority))
     errors.priority = 'The default priority cannot exceed the highest one.';
   const networkError = keyNetworkError(value.allowedCIDRs ?? '');
   if (networkError) errors.allowedCIDRs = networkError;

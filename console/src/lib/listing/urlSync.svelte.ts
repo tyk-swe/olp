@@ -21,10 +21,7 @@ export function syncListWithUrl<State extends object>(
     if (normalized !== null) {
       const suffix = normalized ? `?${normalized}` : '';
       if (search !== suffix) {
-        void goto(
-          resolve(`${spec.path}${options.detail?.() ?? ''}${suffix}` as Path),
-          { replace: true, reset: false }
-        );
+        void goto(resolve(`${spec.path}${options.detail?.() ?? ''}${suffix}` as Path), { replace: true, reset: false });
       }
     }
     if (search !== previousSearch) {
@@ -35,16 +32,10 @@ export function syncListWithUrl<State extends object>(
   });
 }
 
-export function applyListSearch<State extends object>(
-  listState: State,
-  spec: ListUrlSpec<State>,
-  search: string
-) {
+export function applyListSearch<State extends object>(listState: State, spec: ListUrlSpec<State>, search: string) {
   if (search === page.url.searchParams.toString()) {
     Object.assign(listState, spec.state(page.url.searchParams));
   } else {
-    void goto(resolve(`${spec.path}${search ? `?${search}` : ''}` as Path), {
-      reset: false
-    });
+    void goto(resolve(`${spec.path}${search ? `?${search}` : ''}` as Path), { reset: false });
   }
 }

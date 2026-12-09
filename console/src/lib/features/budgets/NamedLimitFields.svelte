@@ -1,20 +1,13 @@
 <script lang="ts">
+  import Button from '#lib/components/Button.svelte';
+  import InputField from '#lib/components/InputField.svelte';
   import LimitFields from './LimitFields.svelte';
-  import {
-    namedLimitEditors,
-    namedLimitRow,
-    type NamedLimitKind,
-    type NamedLimitRow
-  } from './namedLimits';
+  import { namedLimitEditors, namedLimitRow, type NamedLimitKind, type NamedLimitRow } from './namedLimits';
   let {
     form = $bindable(),
     kind,
     disabled = false
-  }: {
-    form: NamedLimitRow[];
-    kind: NamedLimitKind;
-    disabled?: boolean;
-  } = $props();
+  }: { form: NamedLimitRow[]; kind: NamedLimitKind; disabled?: boolean } = $props();
   const editor = $derived(namedLimitEditors[kind]);
 </script>
 
@@ -23,42 +16,31 @@
   <p class="muted">{editor.help}</p>
   {#each form as row (row.id)}
     <div class="limit-row">
-      <div class="form-field">
-        <label for={`route-limit-${row.id}`}>{editor.label}</label>
-        <input
-          id={`route-limit-${row.id}`}
-          bind:value={row.name}
-          maxlength="100"
-        />
-      </div>
+      <InputField label={editor.label} maxlength={100} bind:value={row.name} />
       <LimitFields prefix={`route-limit-${row.id}`} bind:form={row.limits} />
-      <button
-        class="button button-quiet button-sm"
-        type="button"
+      <Button
+        variant="quiet"
+        small
         onclick={() => {
           form = form.filter((entry) => entry.id !== row.id);
         }}
       >
         Remove {editor.item}
-      </button>
+      </Button>
     </div>
   {/each}
-  <button
-    class="button button-secondary"
-    type="button"
+  <Button
     disabled={disabled || form.length >= editor.maxEntries}
     onclick={() => {
       form = [...form, namedLimitRow()];
     }}
   >
     Add {editor.item}
-  </button>
+  </Button>
 </fieldset>
 
 <style>
   fieldset {
-    border: 0;
-    padding: 0;
     margin: 1rem 0;
   }
   legend {
@@ -71,7 +53,7 @@
     padding-top: 1rem;
     margin: 1rem 0;
   }
-  .limit-row button {
+  .limit-row :global(.button) {
     justify-self: start;
   }
 </style>

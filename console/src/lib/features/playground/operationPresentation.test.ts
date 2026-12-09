@@ -1,10 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { parseNativeJSON } from '#lib/nativeJson.js';
-import {
-  nativeCountFields,
-  rerankRows,
-  vectorRows
-} from './operationPresentation';
+import { nativeCountFields, rerankRows, vectorRows } from './operationPresentation';
 
 function expectedVector(
   overrides: Partial<{
@@ -33,31 +29,19 @@ describe('embedding result presentation', () => {
       name: 'dense values',
       response: { data: [{ index: 3, embedding: [0.1, 0.2] }] },
       request: { output_dtype: 'float', dimensions: 2 },
-      row: expectedVector({
-        inputIndex: '3',
-        dtype: 'float',
-        logicalShape: '2',
-        storageShape: '2 stored values'
-      })
+      row: expectedVector({ inputIndex: '3', dtype: 'float', logicalShape: '2', storageShape: '2 stored values' })
     },
     {
       name: 'empty dense vector',
       response: { data: [{ embedding: [] }] },
       request: undefined,
-      row: expectedVector({
-        logicalShape: '0',
-        storageShape: '0 stored values'
-      })
+      row: expectedVector({ logicalShape: '0', storageShape: '0 stored values' })
     },
     {
       name: 'sparse coordinates',
       response: { predictions: [{ values: [{ index: 4, value: 0.5 }] }] },
       request: { dimensions: 12 },
-      row: expectedVector({
-        layout: 'Sparse coordinates',
-        logicalShape: '12',
-        storageShape: '1 index/value pairs'
-      })
+      row: expectedVector({ layout: 'Sparse coordinates', logicalShape: '12', storageShape: '1 index/value pairs' })
     },
     {
       name: 'token vectors',
@@ -102,27 +86,14 @@ describe('embedding result presentation', () => {
       name: 'invalid encoded storage',
       response: ['not base64'],
       request: { output_dtype: 'float' },
-      row: expectedVector({
-        layout: 'Base64 storage',
-        dtype: 'float',
-        storageShape: 'Opaque encoded value'
-      })
+      row: expectedVector({ layout: 'Base64 storage', dtype: 'float', storageShape: 'Opaque encoded value' })
     }
-  ])(
-    'describes $name without changing the native result',
-    ({ response, request, row }) => {
-      expect(vectorRows(response, request)).toEqual([row]);
-    }
-  );
+  ])('describes $name without changing the native result', ({ response, request, row }) => {
+    expect(vectorRows(response, request)).toEqual([row]);
+  });
 
   it('describes each typed embedding separately and uses the requested dimension', () => {
-    const response = {
-      embeddings: {
-        float: [[0.1, 0.2]],
-        ubinary: [[255]],
-        base64: ['AQI=']
-      }
-    };
+    const response = { embeddings: { float: [[0.1, 0.2]], ubinary: [[255]], base64: ['AQI='] } };
 
     expect(vectorRows(response, { output_dimension: 7 })).toEqual([
       expectedVector({
@@ -151,32 +122,14 @@ describe('embedding result presentation', () => {
     ]);
   });
 
-  it('does not report an empty dense vector as sparse coordinates', () => {
-    expect(vectorRows({ data: [{ embedding: [] }] })).toEqual([
-      {
-        position: 0,
-        inputIndex: 'Not reported',
-        layout: 'Dense array',
-        dtype: 'Not declared',
-        logicalShape: '0',
-        storageShape: '0 stored values'
-      }
-    ]);
-  });
-
   it('bounds the number of rows shown for large responses', () => {
-    const response = Array.from({ length: 140 }, (_, index) => ({
-      index,
-      embedding: [index]
-    }));
+    const response = Array.from({ length: 140 }, (_, index) => ({ index, embedding: [index] }));
 
     const rows = vectorRows(response);
     expect(rows).toHaveLength(128);
     expect(rows.at(-1)?.inputIndex).toBe('127');
 
-    const typedRows = vectorRows({
-      embeddings: { float: Array.from({ length: 140 }, (_, index) => [index]) }
-    });
+    const typedRows = vectorRows({ embeddings: { float: Array.from({ length: 140 }, (_, index) => [index]) } });
     expect(typedRows).toHaveLength(128);
     expect(typedRows.at(-1)?.inputIndex).toBe('127');
   });
@@ -190,39 +143,20 @@ describe('rerank and token count presentation', () => {
     const request = { documents: [{ id: 'first' }, { id: 'second' }] };
 
     expect(rerankRows(response, request)).toEqual([
-      {
-        position: 0,
-        inputIndex: '1',
-        inputId: '"second"',
-        score: '0.1234567890123456789'
-      },
-      {
-        position: 1,
-        inputIndex: '0',
-        inputId: '"first"',
-        score: '0.1234567890123456789'
-      }
+      { position: 0, inputIndex: '1', inputId: '"second"', score: '0.1234567890123456789' },
+      { position: 1, inputIndex: '0', inputId: '"first"', score: '0.1234567890123456789' }
     ]);
   });
 
   it('shows returned ids and unknown values when request documents cannot be matched', () => {
-    expect(
-      rerankRows({ data: [{ index: 3, id: 'result' }, {}] }, { documents: [] })
-    ).toEqual([
+    expect(rerankRows({ data: [{ index: 3, id: 'result' }, {}] }, { documents: [] })).toEqual([
       { position: 0, inputIndex: '3', inputId: '"result"', score: 'Unknown' },
-      {
-        position: 1,
-        inputIndex: 'Unknown',
-        inputId: 'Not reported',
-        score: 'Unknown'
-      }
+      { position: 1, inputIndex: 'Unknown', inputId: 'Not reported', score: 'Unknown' }
     ]);
   });
 
   it('shows recognized native token counts without rounding', () => {
-    const response = parseNativeJSON(
-      '{"input_tokens":9007199254740993,"totalTokens":9007199254740994,"other":5}'
-    );
+    const response = parseNativeJSON('{"input_tokens":9007199254740993,"totalTokens":9007199254740994,"other":5}');
 
     expect(nativeCountFields(response)).toEqual([
       { name: 'input_tokens', value: '9007199254740993' },

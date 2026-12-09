@@ -1,4 +1,6 @@
 <script lang="ts">
+  import InputField from '#lib/components/InputField.svelte';
+  import Button from '#lib/components/Button.svelte';
   import { stateTitle } from '#lib/format.js';
   import type { UserProfile } from '#lib/domain/profile/api.js';
 
@@ -12,39 +14,20 @@
     onSave: (event: SubmitEvent) => void | Promise<void>;
   };
 
-  let {
-    profile,
-    displayName,
-    displayNameError,
-    profileError,
-    saving,
-    onDisplayName,
-    onSave
-  }: Props = $props();
+  let { profile, displayName, displayNameError, profileError, saving, onDisplayName, onSave }: Props = $props();
 </script>
 
 <form class="card stack-card" onsubmit={onSave}>
   <h2>Profile details</h2>
-  <div class="form-field">
-    <label for="profile-name">Display name</label>
-    <input
-      id="profile-name"
-      name="display_name"
-      value={displayName}
-      oninput={(event) => onDisplayName(event.currentTarget.value)}
-      autocomplete="name"
-      aria-describedby={displayNameError
-        ? 'profile-name-help profile-name-error'
-        : 'profile-name-help'}
-      aria-invalid={Boolean(displayNameError)}
-    />
-    <small id="profile-name-help">
-      Your email and fixed role are managed by an owner.
-    </small>
-    {#if displayNameError}<small id="profile-name-error" class="field-error">
-        {displayNameError}
-      </small>{/if}
-  </div>
+  <InputField
+    label="Display name"
+    name="display_name"
+    value={displayName}
+    oninput={(event) => onDisplayName(event.currentTarget.value)}
+    autocomplete="name"
+    error={displayNameError}
+    hint="Your email and fixed role are managed by an owner."
+  />
   <dl class="detail-list">
     <dt>Email</dt>
     <dd>{profile.email}</dd>
@@ -54,14 +37,9 @@
   {#if profileError}<p id="profile-error" class="field-error" role="alert">
       {profileError}
     </p>{/if}
-  <button
-    class="button button-primary"
-    type="submit"
-    disabled={saving}
-    aria-busy={saving}
-  >
+  <Button variant="primary" busy={saving} type="submit">
     {saving ? 'Saving…' : 'Save profile'}
-  </button>
+  </Button>
 </form>
 
 <style>

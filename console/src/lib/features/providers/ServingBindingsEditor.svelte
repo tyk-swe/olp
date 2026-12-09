@@ -1,4 +1,7 @@
 <script lang="ts">
+  import Button from '#lib/components/Button.svelte';
+  import InputField from '#lib/components/InputField.svelte';
+  import SelectField from '#lib/components/SelectField.svelte';
   import { nativeEntries, nativeObject } from '#lib/nativeJson.js';
   import type { ConfigurationDraft } from './configurationDraft.svelte';
   import type { FieldSchema, ProviderProfile } from './providerProfiles';
@@ -24,19 +27,9 @@
   let issue = $state('');
   const value = $derived(draft.at(['options', 'bindings']));
   const entries = $derived(nativeObject(value) ? nativeEntries(value) : []);
-  const active = $derived(
-    entries.some(([key]) => key === selected)
-      ? selected
-      : (entries[0]?.[0] ?? '')
-  );
-  const binding = $derived(
-    active ? draft.at(['options', 'bindings', active]) : undefined
-  );
-  const fields = $derived(
-    Object.entries(schema.properties ?? {}).filter(
-      ([key]) => key !== 'defaults'
-    )
-  );
+  const active = $derived(entries.some(([key]) => key === selected) ? selected : (entries[0]?.[0] ?? ''));
+  const binding = $derived(active ? draft.at(['options', 'bindings', active]) : undefined);
+  const fields = $derived(Object.entries(schema.properties ?? {}).filter(([key]) => key !== 'defaults'));
   function add() {
     if (!name) {
       issue = 'Enter the configured upstream model name.';
@@ -52,26 +45,21 @@
     onChange();
   }
   function label(name: string) {
-    return name
-      .replaceAll('_', ' ')
-      .replace(/^./, (letter) => letter.toUpperCase());
+    return name.replaceAll('_', ' ').replace(/^./, (letter) => letter.toUpperCase());
   }
 </script>
 
 <p class="muted">
-  Bindings belong to configured upstream model names. Principal, snapshot,
-  region and resource scope are declarations until independently observed.
+  Bindings belong to configured upstream model names. Principal, snapshot, region and resource scope are declarations
+  until independently observed.
 </p>
-{#if entries.length}<div class="form-field">
-    <label for={`${idPrefix}-selected`}>Edit model binding</label><select
-      id={`${idPrefix}-selected`}
-      value={active}
-      onchange={(event) => (selected = event.currentTarget.value)}
-      {disabled}
-    >
-      {#each entries as [key] (key)}<option value={key}>{key}</option>{/each}
-    </select>
-  </div>{/if}
+{#if entries.length}<SelectField
+    label="Edit model binding"
+    value={active}
+    onchange={(event) => (selected = event.currentTarget.value)}
+    {disabled}
+    options={entries.map(([key]) => ({ value: key, label: key }))}
+  />{/if}
 {#if active}
   {#if nativeObject(binding)}
     <div class="form-grid">
@@ -94,12 +82,10 @@
       {onChange}
     />
   {:else}<p class="inline-problem" role="alert">
-      This binding must be a JSON object. Correct the advanced JSON or remove
-      it.
+      This binding must be a JSON object. Correct the advanced JSON or remove it.
     </p>{/if}
-  <button
-    class="button button-secondary remove"
-    type="button"
+  <Button
+    class="self-start"
     {disabled}
     onclick={() => {
       draft.set(['options', 'bindings', active], undefined);
@@ -107,24 +93,11 @@
     }}
   >
     Remove model binding
-  </button>
+  </Button>
 {/if}
 <div class="add-binding">
-  <div class="form-field">
-    <label for={`${idPrefix}-name`}>New upstream model binding</label><input
-      id={`${idPrefix}-name`}
-      bind:value={name}
-      {disabled}
-    />
-  </div>
-  <button
-    class="button button-secondary"
-    type="button"
-    onclick={add}
-    disabled={disabled || (value !== undefined && !nativeObject(value))}
-  >
-    Add model binding
-  </button>
+  <InputField label="New upstream model binding" bind:value={name} {disabled} />
+  <Button onclick={add} disabled={disabled || (value !== undefined && !nativeObject(value))}>Add model binding</Button>
 </div>
 {#if issue}<p class="inline-problem" role="alert">{issue}</p>{/if}
 
@@ -136,11 +109,7 @@
     flex-wrap: wrap;
   }
 
-  .add-binding .form-field {
+  .add-binding :global(.form-field) {
     flex: 1 1 15rem;
-  }
-
-  .remove {
-    justify-self: start;
   }
 </style>

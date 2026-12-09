@@ -1,4 +1,4 @@
-import type { CodeAccount, CodePool, CodeRoute } from '../api';
+import type { CodeAccount, CodeClientConfiguration, CodePool, CodeRoute } from '../api';
 
 export function codeAccount(overrides: Partial<CodeAccount> = {}): CodeAccount {
   return {
@@ -59,6 +59,31 @@ export function codeRoute(overrides: Partial<CodeRoute> = {}): CodeRoute {
     model_rewriting: false,
     paid_participation: false,
     etag: 'etag-1',
+    ...overrides
+  };
+}
+
+export function codeClientConfiguration(overrides: Partial<CodeClientConfiguration> = {}): CodeClientConfiguration {
+  return {
+    route_slug: 'team-coding',
+    revision_id: 'rev-1',
+    revision: 1,
+    base_url: 'https://olp.example/code/team-coding',
+    native_models: ['gpt-5.4'],
+    models: [],
+    adapters: ['codex'],
+    client: 'codex',
+    platform: 'linux',
+    file: '~/.codex/config.toml',
+    instructions: 'Merge into config.toml.',
+    supported_clients: ['codex'],
+    client_version: '0.171.0',
+    model: 'gpt-5.4',
+    plan_model: null,
+    small_model: null,
+    format: 'toml',
+    configuration: 'model = "gpt-5.4"',
+    qualification_gaps: [],
     ...overrides
   };
 }

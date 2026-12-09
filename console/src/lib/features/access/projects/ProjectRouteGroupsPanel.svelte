@@ -2,17 +2,11 @@
   import Fields from '../route-groups/GroupFields.svelte';
   import { groupError, groupForm, groupInput } from '../route-groups/policy';
   import { putProjectRouteGroups } from './api';
-  import {
-    getProjectRouteGroups,
-    type ProjectRouteGroups
-  } from '#lib/domain/projects/api.js';
+  import { getProjectRouteGroups, type ProjectRouteGroups } from '#lib/domain/projects/api.js';
   import { projectKeys } from '#lib/domain/projects/projectKeys.js';
   import ProjectPolicyEditor from './ProjectPolicyEditor.svelte';
 
-  let {
-    projectId,
-    editable = true
-  }: { projectId: string; editable?: boolean } = $props();
+  let { projectId, editable = true }: { projectId: string; editable?: boolean } = $props();
 </script>
 
 <ProjectPolicyEditor
@@ -26,6 +20,5 @@
   toInput={groupInput}
   validate={groupError}
   fields={Fields}
-  prefix={`project-${projectId}-groups`}
   {editable}
 />

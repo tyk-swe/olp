@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Button from '#lib/components/Button.svelte';
   import { onMount } from 'svelte';
   import { readResult } from '#lib/editing/result.js';
   import { errorMessage } from '#lib/management/http.js';
@@ -10,9 +11,7 @@
 
   let { onDone }: { onDone: () => void } = $props();
 
-  let setupView = $state<'checking' | 'ready' | 'no-token' | 'error'>(
-    'checking'
-  );
+  let setupView = $state<'checking' | 'ready' | 'no-token' | 'error'>('checking');
   let message = $state('');
   let activeController: AbortController | undefined;
 
@@ -25,10 +24,7 @@
     const result = await readResult(() => getSetupStatus(controller.signal));
     if (controller.signal.aborted) return;
     if (!result.ok) {
-      message = errorMessage(
-        result.error,
-        'The setup status could not be loaded.'
-      );
+      message = errorMessage(result.error, 'The setup status could not be loaded.');
       setupView = 'error';
       return;
     }
@@ -52,22 +48,17 @@
   {:else if setupView === 'error'}
     <div role="alert">
       <PageHeader title="Setup is not reachable" description={message} />
-      <button class="button button-primary" type="button" onclick={checkStatus}>
-        Try again
-      </button>
+      <Button variant="primary" onclick={checkStatus}>Try again</Button>
     </div>
   {:else if setupView === 'no-token'}
     <div role="alert">
       <PageHeader title="No setup token on the server" />
       <p>
-        The owner account can only be created with the server's one-time setup
-        token, and this server has none it can read. Mount one at
-        <code>OLP_BOOTSTRAP_TOKEN_FILE</code>, or restart with Docker Compose,
-        which generates it on first start.
+        The owner account can only be created with the server's one-time setup token, and this server has none it can
+        read. Mount one at
+        <code>OLP_BOOTSTRAP_TOKEN_FILE</code>, or restart with Docker Compose, which generates it on first start.
       </p>
-      <button class="button button-primary" type="button" onclick={checkStatus}>
-        Check again
-      </button>
+      <Button variant="primary" onclick={checkStatus}>Check again</Button>
     </div>
   {:else}
     <OwnerSetup onComplete={onDone} />

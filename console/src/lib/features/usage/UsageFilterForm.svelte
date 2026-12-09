@@ -1,11 +1,12 @@
 <script lang="ts">
   import { tick } from 'svelte';
   import Advanced from '#lib/components/Advanced.svelte';
+  import Button from '#lib/components/Button.svelte';
+  import FormActions from '#lib/components/FormActions.svelte';
+  import InputField from '#lib/components/InputField.svelte';
+  import SelectField from '#lib/components/SelectField.svelte';
   import { dateTimeLocalValue } from '#lib/format.js';
-  import {
-    dimensionLabels,
-    type UsageDraft
-  } from '#lib/features/usage/usageState.js';
+  import { dimensionLabels, type UsageDraft } from '#lib/features/usage/usageState.js';
 
   let {
     draft = $bindable(),
@@ -34,12 +35,11 @@
   }
 </script>
 
-<form class="card filters" aria-label="Usage filters" onsubmit={onApply}>
+<form class="card filters stack" aria-label="Usage filters" onsubmit={onApply}>
   <div class="presets" role="group" aria-label="Time range presets">
     {#each presets as preset (preset.label)}
-      <button
-        class="button button-secondary button-sm"
-        type="button"
+      <Button
+        small
         onclick={async (event) => {
           const form = event.currentTarget.form;
           applyPreset(preset.hours, preset.granularity);
@@ -48,100 +48,33 @@
         }}
       >
         {preset.label}
-      </button>
+      </Button>
     {/each}
   </div>
   <div class="form-grid">
-    <label class="form-field">
-      From <input bind:value={draft.start} type="datetime-local" required />
-    </label>
-    <label class="form-field">
-      To <input bind:value={draft.end} type="datetime-local" required />
-    </label>
-    <label class="form-field">
-      Break down by <select bind:value={draft.dimension}>
-        {#each Object.entries(dimensionLabels) as [value, label] (value)}
-          <option {value}>{label}</option>
-        {/each}
-      </select>
-    </label>
-    <label class="form-field">
-      Time buckets <select bind:value={draft.granularity}>
-        <option value="hour">Hourly</option><option value="day">Daily</option>
-      </select>
-    </label>
+    <InputField label="From" type="datetime-local" required bind:value={draft.start} />
+    <InputField label="To" type="datetime-local" required bind:value={draft.end} />
+    <SelectField label="Break down by" options={dimensionLabels} bind:value={draft.dimension} />
+    <SelectField label="Time buckets" options={{ hour: 'Hourly', day: 'Daily' }} bind:value={draft.granularity} />
   </div>
   <Advanced label="More filters" open={hasNarrowingFilters}>
     <div class="form-grid">
-      <label class="form-field">
-        Route <input bind:value={draft.route} placeholder="All routes" />
-      </label>
-      <label class="form-field">
-        Provider ID <input
-          bind:value={draft.provider_id}
-          class="mono"
-          placeholder="All providers"
-        />
-      </label>
-      <label class="form-field">
-        Model <input bind:value={draft.model} placeholder="All models" />
-      </label>
-      <label class="form-field">
-        API key ID <input
-          bind:value={draft.api_key_id}
-          class="mono"
-          placeholder="All keys"
-        />
-      </label>
-      <label class="form-field">
-        Operation <input
-          bind:value={draft.operation}
-          placeholder="All operations"
-        />
-      </label>
-      <label class="form-field">
-        Project ID <input
-          bind:value={draft.project_id}
-          class="mono"
-          placeholder="All projects"
-        />
-      </label>
-      <label class="form-field">
-        Session ID <input
-          bind:value={draft.session_id}
-          class="mono"
-          placeholder="All sessions"
-        />
-      </label>
-      <label class="form-field">
-        Attribution key <input
-          bind:value={draft.attribution_key}
-          placeholder="e.g. team"
-        />
-      </label>
-      <label class="form-field">
-        Attribution value <input
-          bind:value={draft.attribution_value}
-          placeholder="Any value"
-        />
-      </label>
+      <InputField label="Route" placeholder="All routes" bind:value={draft.route} />
+      <InputField label="Provider ID" class="mono" placeholder="All providers" bind:value={draft.provider_id} />
+      <InputField label="Model" placeholder="All models" bind:value={draft.model} />
+      <InputField label="API key ID" class="mono" placeholder="All keys" bind:value={draft.api_key_id} />
+      <InputField label="Operation" placeholder="All operations" bind:value={draft.operation} />
+      <InputField label="Project ID" class="mono" placeholder="All projects" bind:value={draft.project_id} />
+      <InputField label="Session ID" class="mono" placeholder="All sessions" bind:value={draft.session_id} />
+      <InputField label="Attribution key" placeholder="e.g. team" bind:value={draft.attribution_key} />
+      <InputField label="Attribution value" placeholder="Any value" bind:value={draft.attribution_value} />
     </div>
   </Advanced>
-  <div class="form-actions">
-    <button class="button button-primary" type="submit">Apply</button><button
-      class="button button-secondary"
-      type="button"
-      onclick={onReset}
-    >
-      Reset
-    </button>
-  </div>
+  <FormActions submit="Apply" onCancel={onReset} cancelLabel="Reset" />
 </form>
 
 <style>
   .filters {
-    display: grid;
-    gap: var(--space);
     margin-top: 1.5rem;
     padding: var(--pad-card);
   }

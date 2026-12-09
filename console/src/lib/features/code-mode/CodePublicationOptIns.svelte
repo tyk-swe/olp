@@ -1,5 +1,6 @@
 <script lang="ts">
   import Callout from '#lib/components/Callout.svelte';
+  import CheckField from '#lib/components/CheckField.svelte';
 
   let {
     chatToCodex = $bindable(),
@@ -17,61 +18,46 @@
     hasAntigravity?: boolean;
   } = $props();
 
-  const showCodex = $derived(
-    hasCodex || chatToCodex || messagesToCodex || codexCLIIdentity
-  );
+  const showCodex = $derived(hasCodex || chatToCodex || messagesToCodex || codexCLIIdentity);
   const showAntigravity = $derived(hasAntigravity || chatToAntigravity);
 </script>
 
 {#if showCodex}
   <div class="form-field">
-    <label class="check-field">
-      <input
-        id="code-chat-to-codex"
-        type="checkbox"
-        bind:checked={chatToCodex}
-      />
-      Translate Chat through Codex (for OpenCode)
-    </label>
+    <CheckField
+      id="code-chat-to-codex"
+      label="Translate Chat through Codex (for OpenCode)"
+      bind:checked={chatToCodex}
+    />
     <small>
-      Translates OpenCode Chat text and tool calls through Codex Responses.
-      Applies Codex compatibility shaping; unsupported controls and media are
-      refused.
+      Translates OpenCode Chat text and tool calls through Codex Responses. Applies Codex compatibility shaping;
+      unsupported controls and media are refused.
     </small>
   </div>
   <div class="form-field">
-    <label class="check-field">
-      <input
-        id="code-messages-to-codex"
-        type="checkbox"
-        bind:checked={messagesToCodex}
-      />
-      Translate Messages through Codex (for Claude Code)
-    </label>
+    <CheckField
+      id="code-messages-to-codex"
+      label="Translate Messages through Codex (for Claude Code)"
+      bind:checked={messagesToCodex}
+    />
     <small>
-      Translates Anthropic Messages text and tool calls through Codex accounts.
-      Applies Codex compatibility shaping; signed thinking and beta features are
-      refused.
+      Translates Anthropic Messages text and tool calls through Codex accounts. Applies Codex compatibility shaping;
+      signed thinking and beta features are refused.
     </small>
   </div>
   <div class="form-field">
-    <label class="check-field">
-      <input
-        id="code-codex-cli-identity"
-        type="checkbox"
-        bind:checked={codexCLIIdentity}
-      />
-      Enable Codex CLI identity compatibility
-    </label>
+    <CheckField
+      id="code-codex-cli-identity"
+      label="Enable Codex CLI identity compatibility"
+      bind:checked={codexCLIIdentity}
+    />
     <small>
-      Normalizes Codex CLI identity headers and request structure on native
-      Codex HTTP and WebSocket traffic.
+      Normalizes Codex CLI identity headers and request structure on native Codex HTTP and WebSocket traffic.
     </small>
     {#if codexCLIIdentity}
       <Callout tone="warning">
-        Using subscription accounts with Codex CLI identity compatibility may
-        violate provider terms and risk account suspension. Review before
-        publishing.
+        Using subscription accounts with Codex CLI identity compatibility may violate provider terms and risk account
+        suspension. Review before publishing.
       </Callout>
     {/if}
   </div>
@@ -79,17 +65,14 @@
 
 {#if showAntigravity}
   <div class="form-field">
-    <label class="check-field">
-      <input
-        id="code-chat-to-antigravity"
-        type="checkbox"
-        bind:checked={chatToAntigravity}
-      />
-      Translate Chat through Antigravity
-    </label>
+    <CheckField
+      id="code-chat-to-antigravity"
+      label="Translate Chat through Antigravity"
+      bind:checked={chatToAntigravity}
+    />
     <small>
-      Enables Gemini text and tool calls over Chat Completions through the
-      Antigravity compatibility profile. Media and signed reasoning are refused.
+      Enables Gemini text and tool calls over Chat Completions through the Antigravity compatibility profile. Media and
+      signed reasoning are refused.
     </small>
   </div>
 {/if}

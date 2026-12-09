@@ -41,12 +41,6 @@
 </fieldset>
 
 <style>
-  fieldset {
-    min-width: 0;
-    margin: 0;
-    padding: 0;
-    border: 0;
-  }
   legend {
     margin-bottom: 0.375rem;
     padding: 0;

@@ -9,15 +9,9 @@ type Schemas = components['schemas'];
 export type Invitation = Schemas['InvitationResponse'];
 export type InvitationSecret = Schemas['CreateInvitationResponse'];
 
-export async function listInvitationPage(
-  cursor?: string,
-  signal?: AbortSignal
-): Promise<CursorPage<Invitation>> {
+export async function listInvitationPage(cursor?: string, signal?: AbortSignal): Promise<CursorPage<Invitation>> {
   return unwrapPage(
-    await apiClient.GET('/api/v1/invitations', {
-      params: { query: { limit: DEFAULT_PAGE_SIZE, cursor } },
-      signal
-    })
+    await apiClient.GET('/api/v1/invitations', { params: { query: { limit: DEFAULT_PAGE_SIZE, cursor } }, signal })
   );
 }
 
@@ -32,25 +26,15 @@ export async function createInvitation(
       params: { header: createHeaders(requestId) },
       // Omitting the field lets the API apply its seven-day default; it caps
       // the lifetime at thirty days (720 hours).
-      body: {
-        email,
-        role,
-        ...(expiresInHours ? { expires_in_hours: expiresInHours } : {})
-      }
+      body: { email, role, ...(expiresInHours ? { expires_in_hours: expiresInHours } : {}) }
     })
   );
 }
 
-export async function revokeInvitation(
-  id: string,
-  requestId: string
-): Promise<void> {
+export async function revokeInvitation(id: string, requestId: string): Promise<void> {
   unwrap(
     await apiClient.DELETE('/api/v1/invitations/{invitation_id}', {
-      params: {
-        path: { invitation_id: id },
-        header: createHeaders(requestId)
-      }
+      params: { path: { invitation_id: id }, header: createHeaders(requestId) }
     })
   );
 }

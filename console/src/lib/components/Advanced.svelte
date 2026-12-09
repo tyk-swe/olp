@@ -1,11 +1,7 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
 
-  let {
-    label = 'Advanced',
-    open = false,
-    children
-  }: { label?: string; open?: boolean; children: Snippet } = $props();
+  let { label = 'Advanced', open = false, children }: { label?: string; open?: boolean; children: Snippet } = $props();
 </script>
 
 <details class="advanced" {open}>

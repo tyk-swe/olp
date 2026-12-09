@@ -9,12 +9,7 @@ const passthroughAuth = {
 
 describe('createManagementClient', () => {
   it('sets accept, quotes if-match, invokes auth middleware, and serializes JSON vs FormData', async () => {
-    const seen: {
-      accept: string | null;
-      ifMatch: string | null;
-      auth: string | null;
-      body: string;
-    }[] = [];
+    const seen: { accept: string | null; ifMatch: string | null; auth: string | null; body: string }[] = [];
     const client = createManagementClient({
       origin: 'http://console.test',
       fetch: async (request) => {
@@ -38,10 +33,7 @@ describe('createManagementClient', () => {
     });
 
     await client.request('put', '/api/v1/settings/{key}', {
-      params: {
-        path: { key: 'branding' },
-        header: { 'Idempotency-Key': 'req-1', 'If-Match': 'etag-42' }
-      },
+      params: { path: { key: 'branding' }, header: { 'Idempotency-Key': 'req-1', 'If-Match': 'etag-42' } },
       body: { value: 'dark' } as never
     });
 
@@ -59,10 +51,7 @@ describe('createManagementClient', () => {
       async (request: Request) =>
         new Response(JSON.stringify({ ok: true }), {
           status: 200,
-          headers: {
-            'content-type': 'application/json',
-            'x-seen-ct': request.headers.get('content-type') ?? ''
-          }
+          headers: { 'content-type': 'application/json', 'x-seen-ct': request.headers.get('content-type') ?? '' }
         })
     );
     const formClient = createManagementClient({
@@ -84,37 +73,19 @@ describe('requestNative', () => {
     const validClient = createManagementClient({
       origin: 'http://console.test',
       fetch: async () =>
-        new Response('{"items":[],"total":1}', {
-          status: 200,
-          headers: { 'content-type': 'application/json' }
-        }),
+        new Response('{"items":[],"total":1}', { status: 200, headers: { 'content-type': 'application/json' } }),
       authentication: passthroughAuth
     });
-    const data = await requestNative(
-      validClient,
-      'get',
-      '/api/v1/providers',
-      {},
-      []
-    );
+    const data = await requestNative(validClient, 'get', '/api/v1/providers', {}, []);
     expect(data).toEqual({ items: [], total: 1 });
 
     const brokenClient = createManagementClient({
       origin: 'http://console.test',
-      fetch: async () =>
-        new Response('{not-json', {
-          status: 200,
-          headers: { 'content-type': 'application/json' }
-        }),
+      fetch: async () => new Response('{not-json', { status: 200, headers: { 'content-type': 'application/json' } }),
       authentication: passthroughAuth
     });
-    await expect(
-      requestNative(brokenClient, 'get', '/api/v1/providers', {}, [])
-    ).rejects.toMatchObject({
-      problem: {
-        status: 502,
-        title: 'The API response is not valid JSON'
-      }
+    await expect(requestNative(brokenClient, 'get', '/api/v1/providers', {}, [])).rejects.toMatchObject({
+      problem: { status: 502, title: 'The API response is not valid JSON' }
     });
   });
 
@@ -122,22 +93,13 @@ describe('requestNative', () => {
     const problemClient = createManagementClient({
       origin: 'http://console.test',
       fetch: async () =>
-        new Response(
-          JSON.stringify({
-            type: 'urn:olp:problem:forbidden',
-            title: 'Forbidden',
-            status: 403
-          }),
-          {
-            status: 403,
-            headers: { 'content-type': 'application/problem+json' }
-          }
-        ),
+        new Response(JSON.stringify({ type: 'urn:olp:problem:forbidden', title: 'Forbidden', status: 403 }), {
+          status: 403,
+          headers: { 'content-type': 'application/problem+json' }
+        }),
       authentication: passthroughAuth
     });
-    await expect(
-      requestNative(problemClient, 'get', '/api/v1/providers', {}, [])
-    ).rejects.toMatchObject({
+    await expect(requestNative(problemClient, 'get', '/api/v1/providers', {}, [])).rejects.toMatchObject({
       problem: { status: 403, title: 'Forbidden' }
     });
   });

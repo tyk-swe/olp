@@ -1,23 +1,9 @@
-import {
-  validated,
-  type FieldErrors,
-  type Validation
-} from '#lib/editing/validation.js';
-import type {
-  ProviderKindCapability,
-  ProviderVendor
-} from '#lib/domain/providers/api.js';
+import { validated, type FieldErrors, type Validation } from '#lib/editing/validation.js';
+import type { ProviderKindCapability, ProviderVendor } from '#lib/domain/providers/api.js';
 import type { ExternalCredentialReference } from '../credentials';
 import { parseExternalReference } from '../externalReference';
-import {
-  buildCreateProviderInput,
-  type ProviderDraft
-} from '../providerEditor';
-import {
-  requiresCredential,
-  requiresProbeModel,
-  showsEndpoint
-} from '../providerKindSpec';
+import { buildCreateProviderInput, type ProviderDraft } from '../providerEditor';
+import { requiresCredential, requiresProbeModel, showsEndpoint } from '../providerKindSpec';
 import type { ProviderProfile } from '../providerProfiles';
 import type { CreateProviderInput } from '../providers';
 
@@ -48,20 +34,14 @@ const kindFields = {
   cloud_region: { field: 'cloudRegion', missing: 'Enter the cloud region.' },
   cloud_project: { field: 'cloudProject', missing: 'Enter the cloud project.' },
   deployment: { field: 'deployment', missing: 'Enter the deployment.' },
-  model: {
-    field: 'model',
-    missing: 'Enter the model the connection test uses.'
-  }
+  model: { field: 'model', missing: 'Enter the model the connection test uses.' }
 } as const;
 
 function isKindField(field: string): field is keyof typeof kindFields {
   return Object.hasOwn(kindFields, field);
 }
 
-function missingKindFields(
-  draft: ProviderDraft,
-  spec: ProviderKindCapability
-): FieldErrors<ConnectionField> {
+function missingKindFields(draft: ProviderDraft, spec: ProviderKindCapability): FieldErrors<ConnectionField> {
   return Object.fromEntries(
     spec.fields.flatMap(({ field, required }) => {
       if (!required || !isKindField(field)) return [];
@@ -76,25 +56,14 @@ function credentialCheck(
   draft: ProviderDraft,
   spec: ProviderKindCapability,
   alreadyStored: boolean
-): {
-  errors: FieldErrors<ConnectionField>;
-  reference?: ExternalCredentialReference;
-} {
+): { errors: FieldErrors<ConnectionField>; reference?: ExternalCredentialReference } {
   if (!requiresCredential(spec, draft.authMode)) return { errors: {} };
   if (!draft.useExternalCredential)
-    return {
-      errors:
-        alreadyStored || draft.credential.trim()
-          ? {}
-          : { credential: 'Enter the credential.' }
-    };
+    return { errors: alreadyStored || draft.credential.trim() ? {} : { credential: 'Enter the credential.' } };
   const reference = parseExternalReference(draft.externalCredentialReference);
   if (reference.ok) return { errors: {}, reference: reference.value };
   return {
-    errors: {
-      externalCredentialReference:
-        reference.formError ?? 'Enter a valid external credential reference.'
-    }
+    errors: { externalCredentialReference: reference.formError ?? 'Enter a valid external credential reference.' }
   };
 }
 
@@ -105,8 +74,7 @@ export function validateConnection(
 ): Validation<CreateProviderInput, ConnectionField> {
   const issue = draft.document.issue;
   if (issue) return { ok: false, fieldErrors: { configuration: issue } };
-  const probeModelMissing =
-    requiresProbeModel(draft, spec, profiles, vendors) && !draft.model.trim();
+  const probeModelMissing = requiresProbeModel(draft, spec, profiles, vendors) && !draft.model.trim();
   const credential = credentialCheck(draft, spec, credentialAlreadyStored);
   return validated<CreateProviderInput, ConnectionField>(
     {
@@ -136,12 +104,8 @@ export function connectionServerFields(
     'configuration.auth_mode': 'authMode',
     'configuration.profile_id': 'profileId',
     'configuration.profile_revision': 'profileId',
-    ...(showsEndpoint(draft, spec)
-      ? { 'configuration.endpoint': 'endpoint' }
-      : {}),
-    ...(draft.authMode === 'headers'
-      ? { 'configuration.options.credential_headers': 'credentialHeaders' }
-      : {}),
+    ...(showsEndpoint(draft, spec) ? { 'configuration.endpoint': 'endpoint' } : {}),
+    ...(draft.authMode === 'headers' ? { 'configuration.options.credential_headers': 'credentialHeaders' } : {}),
     ...(requiresCredential(spec, draft.authMode)
       ? draft.useExternalCredential
         ? { credential_reference: 'externalCredentialReference' }

@@ -1,10 +1,7 @@
 import type { components, paths } from '#lib/management/schema.js';
 import { apiClient } from '#lib/session/client.js';
-import {
-  COLLECTION_PAGE_SIZE,
-  DEFAULT_PAGE_SIZE
-} from '#lib/management/pageSizes.js';
-import { collectCursorPages } from '#lib/management/pagination.js';
+import { DEFAULT_PAGE_SIZE } from '#lib/management/pageSizes.js';
+import { collectAll } from '#lib/management/pagination.js';
 import {
   ApiProblem,
   ensureOk,
@@ -13,7 +10,8 @@ import {
   unwrapPage,
   createHeaders,
   ifMatch,
-  mutationHeaders
+  mutationHeaders,
+  type Fetched
 } from '#lib/management/http.js';
 
 type Schemas = components['schemas'];
@@ -21,9 +19,7 @@ export type CodeAccount = Schemas['CodeAccount'];
 export type CodeAllowanceWindow = Schemas['CodeAllowanceWindow'];
 export type CodeAccountWrite = Schemas['CodeAccountWrite'];
 export type CodePool = Schemas['CodePool'];
-export type CodeResearchService = NonNullable<
-  Schemas['CodeResearchTools']
->['services'][number];
+export type CodeResearchService = NonNullable<Schemas['CodeResearchTools']>['services'][number];
 export type CodePoolWrite = Schemas['CodePoolWrite'];
 export type CodeRoute = Schemas['CodeRoute'];
 export type CodeRouteWrite = Schemas['CodeRouteWrite'];
@@ -53,10 +49,7 @@ export async function getCodeClientConfiguration(
 ): Promise<CodeClientConfiguration> {
   return unwrap(
     await apiClient.GET('/api/v1/code/routes/{id}/client-config', {
-      params: {
-        path: { id: route.id },
-        query: { gateway_url: gatewayURL, ...selection }
-      },
+      params: { path: { id: route.id }, query: { gateway_url: gatewayURL, ...selection } },
       signal
     })
   );
@@ -66,290 +59,145 @@ export type CodeSave<Body> =
   | { kind: 'create'; body: Body; requestId: string }
   | { kind: 'update'; body: Body; current: { id: string; etag: string } };
 
-export type CodeAccountsQuery = NonNullable<
-  paths['/api/v1/code/accounts']['get']['parameters']['query']
->;
-export type CodePoolsQuery = NonNullable<
-  paths['/api/v1/code/pools']['get']['parameters']['query']
->;
-export type CodeRoutesQuery = NonNullable<
-  paths['/api/v1/code/routes']['get']['parameters']['query']
->;
-export type CodeBudgetsQuery = NonNullable<
-  paths['/api/v1/code/budgets']['get']['parameters']['query']
->;
-export type CodeBindingsQuery = NonNullable<
-  paths['/api/v1/code/bindings']['get']['parameters']['query']
->;
-export type CodeAttemptsQuery = NonNullable<
-  paths['/api/v1/code/attempts']['get']['parameters']['query']
->;
-export type CodeDecisionsQuery = NonNullable<
-  paths['/api/v1/code/decisions']['get']['parameters']['query']
->;
-export type CodeRefusalsQuery = NonNullable<
-  paths['/api/v1/code/refusals']['get']['parameters']['query']
->;
-export type CodeTokenWindowsQuery = NonNullable<
-  paths['/api/v1/code/token-windows']['get']['parameters']['query']
->;
+type CodeCollectionPath =
+  | '/api/v1/code/accounts'
+  | '/api/v1/code/pools'
+  | '/api/v1/code/routes'
+  | '/api/v1/code/budgets'
+  | '/api/v1/code/bindings'
+  | '/api/v1/code/attempts'
+  | '/api/v1/code/decisions'
+  | '/api/v1/code/refusals'
+  | '/api/v1/code/token-windows';
+type CodeWritablePath = '/api/v1/code/accounts' | '/api/v1/code/pools' | '/api/v1/code/routes' | '/api/v1/code/budgets';
+type CodeItemPath<Path extends CodeWritablePath> = `${Path}/{id}`;
+type CodeQuery<Path extends CodeCollectionPath> = NonNullable<paths[Path]['get']['parameters']['query']>;
+type CodeCollectionItem<Path extends CodeCollectionPath> =
+  paths[Path]['get']['responses'][200]['content']['application/json']['items'][number];
+type CodeCollectionPage<Path extends CodeCollectionPath> = {
+  items: CodeCollectionItem<Path>[];
+  next_cursor?: string | null;
+};
 
-export type CodeFilters =
-  | CodeAccountsQuery
-  | CodePoolsQuery
-  | CodeRoutesQuery
-  | CodeBudgetsQuery
-  | CodeBindingsQuery
-  | CodeAttemptsQuery
-  | CodeDecisionsQuery
-  | CodeRefusalsQuery
-  | CodeTokenWindowsQuery;
+export type CodeBindingsQuery = CodeQuery<'/api/v1/code/bindings'>;
+export type CodeAttemptsQuery = CodeQuery<'/api/v1/code/attempts'>;
+export type CodeDecisionsQuery = CodeQuery<'/api/v1/code/decisions'>;
+export type CodeRefusalsQuery = CodeQuery<'/api/v1/code/refusals'>;
+export type CodeTokenWindowsQuery = CodeQuery<'/api/v1/code/token-windows'>;
+export type CodeFilters = CodeQuery<CodeCollectionPath>;
 
-export async function listCodeAccounts(
-  filters: CodeAccountsQuery = {},
+type CodeCollectionRequest = <Path extends CodeCollectionPath>(
+  method: 'get',
+  path: Path,
+  init: { params: { query: CodeFilters }; signal?: AbortSignal }
+) => Promise<Fetched<CodeCollectionPage<Path>>>;
+
+const requestCodeCollection = apiClient.request as CodeCollectionRequest;
+
+const listCodeCollection = async <Path extends CodeCollectionPath>(
+  path: Path,
+  query: CodeFilters,
   signal?: AbortSignal
-) {
-  return unwrapPage(
-    await apiClient.GET('/api/v1/code/accounts', {
-      params: { query: { limit: DEFAULT_PAGE_SIZE, ...filters } },
-      signal
-    })
-  );
-}
+) => unwrapPage(await requestCodeCollection('get', path, { params: { query }, signal }));
 
-export async function listAllCodeAccounts(
-  projectId: string,
-  signal?: AbortSignal
-): Promise<CodeAccount[]> {
-  return collectCursorPages((cursor) =>
-    listCodeAccounts(
-      { project_id: projectId, cursor, limit: COLLECTION_PAGE_SIZE },
-      signal
-    )
+const listAllCodeResources = <Path extends CodeCollectionPath>(path: Path, projectId: string, signal?: AbortSignal) =>
+  collectAll((query) =>
+    requestCodeCollection('get', path, { params: { query: { ...query, project_id: projectId } }, signal })
   );
-}
 
-export async function saveCodeAccount(command: CodeSave<CodeAccountWrite>) {
-  if (command.kind === 'update')
+type CodeWriteBody<Path extends CodeWritablePath> = NonNullable<
+  paths[Path]['post']['requestBody']
+>['content']['application/json'];
+type CodeWrite = CodeWriteBody<CodeWritablePath>;
+type CodeWritten<Path extends CodeWritablePath> =
+  paths[CodeItemPath<Path>]['put']['responses'][200]['content']['application/json'];
+
+type PostCodeResource = <Path extends CodeWritablePath>(
+  method: 'post',
+  path: Path,
+  init: { params: { header: ReturnType<typeof createHeaders> }; body: CodeWrite }
+) => Promise<Fetched<CodeWritten<Path>>>;
+type PutCodeResource = <Path extends CodeWritablePath>(
+  method: 'put',
+  path: CodeItemPath<Path>,
+  init: { params: { path: { id: string }; header: ReturnType<typeof ifMatch> }; body: CodeWrite }
+) => Promise<Fetched<CodeWritten<Path>>>;
+
+const postCodeResource = apiClient.request as PostCodeResource;
+const putCodeResource = apiClient.request as PutCodeResource;
+
+const saveCodeResource = async <Path extends CodeWritablePath>(path: Path, command: CodeSave<CodeWrite>) => {
+  if (command.kind === 'update') {
     return unwrap(
-      await apiClient.PUT('/api/v1/code/accounts/{id}', {
-        params: {
-          path: { id: command.current.id },
-          header: ifMatch(command.current.etag)
-        },
+      await putCodeResource('put', `${path}/{id}` as CodeItemPath<Path>, {
+        params: { path: { id: command.current.id }, header: ifMatch(command.current.etag) },
         body: command.body
       })
     );
+  }
   return unwrap(
-    await apiClient.POST('/api/v1/code/accounts', {
-      params: { header: createHeaders(command.requestId) },
-      body: command.body
-    })
+    await postCodeResource('post', path, { params: { header: createHeaders(command.requestId) }, body: command.body })
   );
-}
+};
 
-export async function setCodeAccountDrain(
-  account: Pick<CodeAccount, 'id' | 'etag'>,
-  draining: boolean
-) {
+export const listCodeAccounts = (filters: CodeQuery<'/api/v1/code/accounts'> = {}, signal?: AbortSignal) =>
+  listCodeCollection('/api/v1/code/accounts', { limit: DEFAULT_PAGE_SIZE, ...filters }, signal);
+
+export const listAllCodeAccounts = (projectId: string, signal?: AbortSignal): Promise<CodeAccount[]> =>
+  listAllCodeResources('/api/v1/code/accounts', projectId, signal);
+
+export const saveCodeAccount = (command: CodeSave<CodeAccountWrite>) =>
+  saveCodeResource('/api/v1/code/accounts', command);
+
+export async function setCodeAccountDrain(account: Pick<CodeAccount, 'id' | 'etag'>, draining: boolean) {
   return unwrap(
     await apiClient.PUT('/api/v1/code/accounts/{id}/drain', {
-      params: {
-        path: { id: account.id },
-        header: ifMatch(account.etag)
-      },
+      params: { path: { id: account.id }, header: ifMatch(account.etag) },
       body: { draining }
     })
   );
 }
 
-export async function listCodePools(
-  filters: CodePoolsQuery = {},
-  signal?: AbortSignal
-) {
-  return unwrapPage(
-    await apiClient.GET('/api/v1/code/pools', {
-      params: { query: { limit: DEFAULT_PAGE_SIZE, ...filters } },
-      signal
-    })
-  );
-}
+export const listCodePools = (filters: CodeQuery<'/api/v1/code/pools'> = {}, signal?: AbortSignal) =>
+  listCodeCollection('/api/v1/code/pools', { limit: DEFAULT_PAGE_SIZE, ...filters }, signal);
 
-export async function listAllCodePools(
-  projectId: string,
-  signal?: AbortSignal
-): Promise<CodePool[]> {
-  return collectCursorPages((cursor) =>
-    listCodePools(
-      { project_id: projectId, cursor, limit: COLLECTION_PAGE_SIZE },
-      signal
-    )
-  );
-}
+export const listAllCodePools = (projectId: string, signal?: AbortSignal): Promise<CodePool[]> =>
+  listAllCodeResources('/api/v1/code/pools', projectId, signal);
 
-export async function saveCodePool(command: CodeSave<CodePoolWrite>) {
-  if (command.kind === 'update')
-    return unwrap(
-      await apiClient.PUT('/api/v1/code/pools/{id}', {
-        params: {
-          path: { id: command.current.id },
-          header: ifMatch(command.current.etag)
-        },
-        body: command.body
-      })
-    );
-  return unwrap(
-    await apiClient.POST('/api/v1/code/pools', {
-      params: { header: createHeaders(command.requestId) },
-      body: command.body
-    })
-  );
-}
+export const saveCodePool = (command: CodeSave<CodePoolWrite>) => saveCodeResource('/api/v1/code/pools', command);
 
-export async function listCodeRoutes(
-  filters: CodeRoutesQuery = {},
-  signal?: AbortSignal
-) {
-  return unwrapPage(
-    await apiClient.GET('/api/v1/code/routes', {
-      params: { query: { limit: DEFAULT_PAGE_SIZE, ...filters } },
-      signal
-    })
-  );
-}
+export const listCodeRoutes = (filters: CodeQuery<'/api/v1/code/routes'> = {}, signal?: AbortSignal) =>
+  listCodeCollection('/api/v1/code/routes', { limit: DEFAULT_PAGE_SIZE, ...filters }, signal);
 
-export async function listAllCodeRoutes(
-  projectId: string,
-  signal?: AbortSignal
-): Promise<CodeRoute[]> {
-  return collectCursorPages((cursor) =>
-    listCodeRoutes(
-      { project_id: projectId, cursor, limit: COLLECTION_PAGE_SIZE },
-      signal
-    )
-  );
-}
+export const listAllCodeRoutes = (projectId: string, signal?: AbortSignal): Promise<CodeRoute[]> =>
+  listAllCodeResources('/api/v1/code/routes', projectId, signal);
 
-export async function saveCodeRoute(command: CodeSave<CodeRouteWrite>) {
-  if (command.kind === 'update')
-    return unwrap(
-      await apiClient.PUT('/api/v1/code/routes/{id}', {
-        params: {
-          path: { id: command.current.id },
-          header: ifMatch(command.current.etag)
-        },
-        body: command.body
-      })
-    );
-  return unwrap(
-    await apiClient.POST('/api/v1/code/routes', {
-      params: { header: createHeaders(command.requestId) },
-      body: command.body
-    })
-  );
-}
+export const saveCodeRoute = (command: CodeSave<CodeRouteWrite>) => saveCodeResource('/api/v1/code/routes', command);
 
-export async function listCodeBudgets(
-  filters: CodeBudgetsQuery = {},
-  signal?: AbortSignal
-) {
-  return unwrapPage(
-    await apiClient.GET('/api/v1/code/budgets', {
-      params: { query: { limit: DEFAULT_PAGE_SIZE, ...filters } },
-      signal
-    })
-  );
-}
+export const listCodeBudgets = (filters: CodeQuery<'/api/v1/code/budgets'> = {}, signal?: AbortSignal) =>
+  listCodeCollection('/api/v1/code/budgets', { limit: DEFAULT_PAGE_SIZE, ...filters }, signal);
 
-export async function saveCodeBudget(command: CodeSave<CodeBudgetWrite>) {
-  if (command.kind === 'update')
-    return unwrap(
-      await apiClient.PUT('/api/v1/code/budgets/{id}', {
-        params: {
-          path: { id: command.current.id },
-          header: ifMatch(command.current.etag)
-        },
-        body: command.body
-      })
-    );
-  return unwrap(
-    await apiClient.POST('/api/v1/code/budgets', {
-      params: { header: createHeaders(command.requestId) },
-      body: command.body
-    })
-  );
-}
+export const saveCodeBudget = (command: CodeSave<CodeBudgetWrite>) => saveCodeResource('/api/v1/code/budgets', command);
 
-export async function listCodeBindings(
-  filters: CodeBindingsQuery = {},
-  signal?: AbortSignal
-) {
-  return unwrapPage(
-    await apiClient.GET('/api/v1/code/bindings', {
-      params: { query: { limit: DEFAULT_PAGE_SIZE, ...filters } },
-      signal
-    })
-  );
-}
+export const listCodeBindings = (filters: CodeBindingsQuery = {}, signal?: AbortSignal) =>
+  listCodeCollection('/api/v1/code/bindings', { limit: DEFAULT_PAGE_SIZE, ...filters }, signal);
 
-export async function listCodeAttempts(
-  filters: CodeAttemptsQuery = {},
-  signal?: AbortSignal
-) {
-  return unwrapPage(
-    await apiClient.GET('/api/v1/code/attempts', {
-      params: { query: { limit: DEFAULT_PAGE_SIZE, ...filters } },
-      signal
-    })
-  );
-}
+export const listCodeAttempts = (filters: CodeAttemptsQuery = {}, signal?: AbortSignal) =>
+  listCodeCollection('/api/v1/code/attempts', { limit: DEFAULT_PAGE_SIZE, ...filters }, signal);
 
-export async function listCodeDecisions(
-  filters: CodeDecisionsQuery = {},
-  signal?: AbortSignal
-) {
-  return unwrapPage(
-    await apiClient.GET('/api/v1/code/decisions', {
-      params: { query: { limit: DEFAULT_PAGE_SIZE, ...filters } },
-      signal
-    })
-  );
-}
+export const listCodeDecisions = (filters: CodeDecisionsQuery = {}, signal?: AbortSignal) =>
+  listCodeCollection('/api/v1/code/decisions', { limit: DEFAULT_PAGE_SIZE, ...filters }, signal);
 
-export async function listCodeRefusals(
-  filters: CodeRefusalsQuery = {},
-  signal?: AbortSignal
-) {
-  return unwrapPage(
-    await apiClient.GET('/api/v1/code/refusals', {
-      params: { query: { limit: DEFAULT_PAGE_SIZE, ...filters } },
-      signal
-    })
-  );
-}
+export const listCodeRefusals = (filters: CodeRefusalsQuery = {}, signal?: AbortSignal) =>
+  listCodeCollection('/api/v1/code/refusals', { limit: DEFAULT_PAGE_SIZE, ...filters }, signal);
 
-export async function listCodeTokenWindows(
-  filters: CodeTokenWindowsQuery = {},
-  signal?: AbortSignal
-) {
-  return unwrapPage(
-    await apiClient.GET('/api/v1/code/token-windows', {
-      params: { query: { limit: DEFAULT_PAGE_SIZE, ...filters } },
-      signal
-    })
-  );
-}
+export const listCodeTokenWindows = (filters: CodeTokenWindowsQuery = {}, signal?: AbortSignal) =>
+  listCodeCollection('/api/v1/code/token-windows', { limit: DEFAULT_PAGE_SIZE, ...filters }, signal);
 
-export async function publishCodeRoute(
-  route: Pick<CodeRoute, 'id' | 'etag'>,
-  requestId: string
-) {
+export async function publishCodeRoute(route: Pick<CodeRoute, 'id' | 'etag'>, requestId: string) {
   return unwrap(
     await apiClient.POST('/api/v1/code/routes/{id}/publish', {
-      params: {
-        path: { id: route.id },
-        header: mutationHeaders(route.etag, requestId)
-      }
+      params: { path: { id: route.id }, header: mutationHeaders(route.etag, requestId) }
     })
   );
 }
@@ -372,11 +220,7 @@ export async function publishCodeRouteWithRecovery(
   }
 }
 
-export async function listCodeRevisions(
-  id: string,
-  cursor?: string,
-  signal?: AbortSignal
-) {
+export async function listCodeRevisions(id: string, cursor?: string, signal?: AbortSignal) {
   return unwrapPage(
     await apiClient.GET('/api/v1/code/routes/{id}/revisions', {
       params: { path: { id }, query: { limit: DEFAULT_PAGE_SIZE, cursor } },
@@ -388,10 +232,7 @@ export async function listCodeRevisions(
 export async function retireCodeBinding(id: string, requestId: string) {
   ensureOk(
     await apiClient.POST('/api/v1/code/bindings/{id}/retire', {
-      params: {
-        path: { id },
-        header: createHeaders(requestId)
-      }
+      params: { path: { id }, header: createHeaders(requestId) }
     })
   );
 }

@@ -1,22 +1,11 @@
 import type { UsageCompleteness } from '#lib/features/usage/usage.js';
 
-export function completenessFromSummary(
-  summary: Omit<UsageCompleteness, 'priced_count'>
-): UsageCompleteness {
-  return {
-    ...summary,
-    priced_count: summary.request_count - summary.unpriced_count
-  };
+export function completenessFromSummary(summary: Omit<UsageCompleteness, 'priced_count'>): UsageCompleteness {
+  return { ...summary, priced_count: summary.request_count - summary.unpriced_count };
 }
 
 export type UsageCompletenessPresentation =
-  | { kind: 'complete' }
-  | {
-      kind: 'warning';
-      danger: boolean;
-      title: string;
-      detail: string;
-    };
+  { kind: 'complete' } | { kind: 'warning'; danger: boolean; title: string; detail: string };
 
 /**
  * An approximate range was answered from hourly rollups with partial boundary
@@ -34,14 +23,8 @@ function approximateNote(completeness: UsageCompleteness): string {
  * message. Keep this precedence explicit: showing a pricing warning must not
  * hide a stale worker or known data loss.
  */
-export function presentUsageCompleteness(
-  completeness: UsageCompleteness
-): UsageCompletenessPresentation {
-  if (
-    completeness.complete &&
-    completeness.unpriced_count === 0 &&
-    !completeness.coverage.approximate
-  ) {
+export function presentUsageCompleteness(completeness: UsageCompleteness): UsageCompletenessPresentation {
+  if (completeness.complete && completeness.unpriced_count === 0 && !completeness.coverage.approximate) {
     return { kind: 'complete' };
   }
 

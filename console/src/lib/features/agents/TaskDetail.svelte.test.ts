@@ -16,8 +16,7 @@ it('clears remote task state on navigation and ignores the previous task respons
     }
   }));
   onTestFinished(() => vi.doUnmock('$app/state'));
-  const { default: TaskRoute } =
-    await import('../../../routes/(console)/activity/tasks/[taskId]/+page.svelte');
+  const { default: TaskRoute } = await import('../../../routes/(console)/activity/tasks/[taskId]/+page.svelte');
   const pending = Promise.withResolvers<Response>();
   const remote = vi
     .fn()
@@ -27,21 +26,14 @@ it('clears remote task state on navigation and ignores the previous task respons
     (request) =>
       new URL(request.url).pathname.endsWith('/remote')
         ? remote()
-        : json({
-            state: 'submitted',
-            remote_fees: [],
-            callback_models: [],
-            callback_tools: []
-          }),
+        : json({ state: 'submitted', remote_fees: [], callback_models: [], callback_tools: [] }),
     ['read', 'configure']
   );
   const { target } = mountWithState(TaskRoute);
   const fetchRemote = () => findButton(target, 'Fetch remote status');
   await eventually(() => expect(fetchRemote()).toBeDefined());
   fetchRemote()?.click();
-  await eventually(() =>
-    expect(target.textContent).toContain('Remote state working')
-  );
+  await eventually(() => expect(target.textContent).toContain('Remote state working'));
   fetchRemote()?.click();
   await eventually(() => expect(remote).toHaveBeenCalledTimes(2));
   params.set('taskId', 'second');
@@ -66,12 +58,7 @@ it('serializes remote status fetching and cancellation', async () => {
       const path = new URL(request.url).pathname;
       if (path.endsWith('/remote')) return reads();
       if (path.endsWith('/cancel')) return cancels();
-      return json({
-        state: 'submitted',
-        remote_fees: [],
-        callback_models: [],
-        callback_tools: []
-      });
+      return json({ state: 'submitted', remote_fees: [], callback_models: [], callback_tools: [] });
     },
     ['read', 'configure']
   );
@@ -90,21 +77,15 @@ it('serializes remote status fetching and cancellation', async () => {
   button('Confirm cancel remote task')?.click();
   expect(cancels).not.toHaveBeenCalled();
   status.resolve(json({ id: 'task', status: { state: 'working' } }));
-  await eventually(() =>
-    expect(button('Confirm cancel remote task')?.disabled).toBe(false)
-  );
+  await eventually(() => expect(button('Confirm cancel remote task')?.disabled).toBe(false));
   button('Confirm cancel remote task')?.click();
   await eventually(() => expect(cancels).toHaveBeenCalledOnce());
   expect(button('Fetch remote status')?.disabled).toBe(true);
   button('Fetch remote status')?.click();
   expect(reads).toHaveBeenCalledOnce();
   cancelled.resolve(json({ id: 'task', status: { state: 'canceled' } }));
-  await eventually(() =>
-    expect(target.textContent).toContain('Remote state canceled')
-  );
-  await eventually(() =>
-    expect(button('Fetch remote status')?.disabled).toBe(false)
-  );
+  await eventually(() => expect(target.textContent).toContain('Remote state canceled'));
+  await eventually(() => expect(button('Fetch remote status')?.disabled).toBe(false));
 });
 
 it('keeps the task on screen while it refreshes', async () => {
@@ -120,9 +101,7 @@ it('keeps the task on screen while it refreshes', async () => {
   const read = vi.fn((): Response | Promise<Response> => task());
   serve(() => read());
   const { target } = mountWithState(TaskDetailPage, { taskID: 'task' });
-  await eventually(() =>
-    expect(target.textContent).toContain('sample-project')
-  );
+  await eventually(() => expect(target.textContent).toContain('sample-project'));
 
   read.mockImplementationOnce(() => held.promise);
   findButton(target, 'Refresh')?.click();
@@ -130,7 +109,5 @@ it('keeps the task on screen while it refreshes', async () => {
   flushSync();
   expect(target.textContent).toContain('sample-project');
   held.resolve(task());
-  await eventually(() =>
-    expect(findButton(target, 'Refresh')?.disabled).toBe(false)
-  );
+  await eventually(() => expect(findButton(target, 'Refresh')?.disabled).toBe(false));
 });

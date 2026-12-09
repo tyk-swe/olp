@@ -25,15 +25,11 @@ function validChatRequest(body = source, route = 'weather'): NativeObject {
   return outcome.value;
 }
 
-function fragmentedStreamResponse(
-  events: readonly unknown[],
-  chunkSize: number
-): Response {
+function fragmentedStreamResponse(events: readonly unknown[], chunkSize: number): Response {
   const body = `${events.map((event) => `data: ${JSON.stringify(event)}\r\n\r\n`).join('')}data: [DONE]\r\n\r\n`;
   const bytes = new TextEncoder().encode(body);
-  const fragments = Array.from(
-    { length: Math.ceil(bytes.length / chunkSize) },
-    (_, i) => bytes.slice(i * chunkSize, i * chunkSize + chunkSize)
+  const fragments = Array.from({ length: Math.ceil(bytes.length / chunkSize) }, (_, i) =>
+    bytes.slice(i * chunkSize, i * chunkSize + chunkSize)
   );
   return new Response(
     new ReadableStream({
@@ -56,9 +52,7 @@ describe('native chat requests', () => {
     expect(outcome.ok).toBe(true);
     if (!outcome.ok) return;
     expect(stringifyNativeJSON(outcome.value)).toContain('"model":"weather"');
-    expect(stringifyNativeJSON(outcome.value)).toContain(
-      '"seed":9007199254740993'
-    );
+    expect(stringifyNativeJSON(outcome.value)).toContain('"seed":9007199254740993');
   });
 
   it.each([
@@ -83,12 +77,7 @@ describe('streamed continuation', () => {
       {
         olp: {
           version: continuationVersion,
-          observation: {
-            index: 0,
-            type: 'thinking',
-            phase: 'start',
-            opaque_state: true
-          }
+          observation: { index: 0, type: 'thinking', phase: 'start', opaque_state: true }
         },
         choices: []
       },
@@ -98,14 +87,7 @@ describe('streamed continuation', () => {
           {
             delta: {
               content: 'hé',
-              tool_calls: [
-                {
-                  index: 0,
-                  id: 'call_',
-                  type: 'function',
-                  function: { name: 'look', arguments: '{"q":"' }
-                }
-              ]
+              tool_calls: [{ index: 0, id: 'call_', type: 'function', function: { name: 'look', arguments: '{"q":"' } }]
             },
             finish_reason: null
           }
@@ -117,31 +99,18 @@ describe('streamed continuation', () => {
           {
             delta: {
               content: 'llo',
-              tool_calls: [
-                {
-                  index: 0,
-                  id: '123',
-                  function: { name: 'up', arguments: 'rain"}' }
-                }
-              ]
+              tool_calls: [{ index: 0, id: '123', function: { name: 'up', arguments: 'rain"}' } }]
             },
             finish_reason: null
           }
         ]
       },
       {
-        olp: {
-          version: continuationVersion,
-          ready: true,
-          handle,
-          native_usage: { input_tokens: 42 }
-        },
+        olp: { version: continuationVersion, ready: true, handle, native_usage: { input_tokens: 42 } },
         choices: [{ delta: {}, finish_reason: 'tool_calls' }]
       }
     ];
-    vi.mocked(gatewayFetch).mockResolvedValueOnce(
-      fragmentedStreamResponse(events, 5)
-    );
+    vi.mocked(gatewayFetch).mockResolvedValueOnce(fragmentedStreamResponse(events, 5));
 
     const turn = await streamTurn('olp_test', request, submission);
 
@@ -150,19 +119,11 @@ describe('streamed continuation', () => {
       handle,
       finish: 'tool_calls',
       nativeUsageRaw: '{"input_tokens":42}',
-      observations: [
-        { index: 0, type: 'thinking', phase: 'start', opaque_state: true }
-      ],
+      observations: [{ index: 0, type: 'thinking', phase: 'start', opaque_state: true }],
       assistant: {
         role: 'assistant',
         content: 'héllo',
-        tool_calls: [
-          {
-            id: 'call_123',
-            type: 'function',
-            function: { name: 'lookup', arguments: '{"q":"rain"}' }
-          }
-        ]
+        tool_calls: [{ id: 'call_123', type: 'function', function: { name: 'lookup', arguments: '{"q":"rain"}' } }]
       }
     });
     const [path, options] = vi.mocked(gatewayFetch).mock.calls[0] ?? [];
@@ -180,16 +141,11 @@ describe('streamed continuation', () => {
     expect(empty.ok).toBe(false);
     if (!empty.ok) expect(empty.error).toContain('one result');
 
-    const mismatched = nextTurn(turn, [
-      { tool_call_id: 'wrong', content: 'rain' }
-    ]);
+    const mismatched = nextTurn(turn, [{ tool_call_id: 'wrong', content: 'rain' }]);
     expect(mismatched.ok).toBe(false);
-    if (!mismatched.ok)
-      expect(mismatched.error).toContain('call order and identity');
+    if (!mismatched.ok) expect(mismatched.error).toContain('call order and identity');
 
-    const next = nextTurn(turn, [
-      { tool_call_id: 'call_123', content: 'rain' }
-    ]);
+    const next = nextTurn(turn, [{ tool_call_id: 'call_123', content: 'rain' }]);
     expect(next.ok).toBe(true);
     if (!next.ok) return;
     expect(JSON.parse(stringifyNativeJSON(next.value))).toMatchObject({
@@ -201,17 +157,12 @@ describe('streamed continuation', () => {
       ]
     });
     expect(stringifyNativeJSON(next.value)).not.toContain('"stream_options"');
-    expect(stringifyNativeJSON(next.value)).toContain(
-      '"seed":9007199254740993'
-    );
+    expect(stringifyNativeJSON(next.value)).toContain('"seed":9007199254740993');
     expect(stringifyNativeJSON(request)).toContain('"stream_options"');
   });
 
   it.each([
-    [
-      `data: ${JSON.stringify({ olp: { version: continuationVersion }, choices: [] })}\n\n`,
-      'no terminal marker'
-    ],
+    [`data: ${JSON.stringify({ olp: { version: continuationVersion }, choices: [] })}\n\n`, 'no terminal marker'],
     [
       `data: ${JSON.stringify({ olp: { version: continuationVersion }, choices: [] })}\n\ndata: [DONE]\n\n`,
       'before a ready continuation'
@@ -224,9 +175,7 @@ describe('streamed continuation', () => {
   ])('rejects an incomplete or inconsistent delivery', async (body, reason) => {
     vi.mocked(gatewayFetch).mockResolvedValueOnce(new Response(body));
 
-    await expect(
-      streamTurn('olp_test', validChatRequest(), submission)
-    ).rejects.toThrow(reason);
+    await expect(streamTurn('olp_test', validChatRequest(), submission)).rejects.toThrow(reason);
   });
 
   it('does not expose an upstream error body', async () => {
@@ -234,9 +183,9 @@ describe('streamed continuation', () => {
       new Response('{"error":{"message":"secret credential"}}', { status: 502 })
     );
 
-    await expect(
-      streamTurn('olp_test', validChatRequest(), submission)
-    ).rejects.toThrow('Public inference request failed (502).');
+    await expect(streamTurn('olp_test', validChatRequest(), submission)).rejects.toThrow(
+      'Public inference request failed (502).'
+    );
   });
 });
 
@@ -252,6 +201,17 @@ describe('follow-up and recovery', () => {
     },
     choices: [{ message: assistant, finish_reason: 'stop' }]
   };
+  const committedTurn = (request: NativeObject, overrides: Record<string, unknown> = {}) => ({
+    submission,
+    handle,
+    request,
+    assistant,
+    observations: [{ index: 0, type: 'text', phase: 'end' }],
+    finish: 'stop',
+    nativeUsageRaw: '{"output_tokens":12}',
+    ...overrides
+  });
+
   const recovery = {
     version: continuationVersion,
     state: 'ready',
@@ -263,27 +223,11 @@ describe('follow-up and recovery', () => {
   it('sends a follow-up under its parent handle and returns the committed result', async () => {
     const request = validChatRequest();
     const signal = new AbortController().signal;
-    vi.mocked(gatewayFetch).mockResolvedValueOnce(
-      new Response(JSON.stringify(delivery))
-    );
+    vi.mocked(gatewayFetch).mockResolvedValueOnce(new Response(JSON.stringify(delivery)));
 
-    const turn = await unaryTurn(
-      'olp_test',
-      request,
-      submission,
-      handle,
-      signal
-    );
+    const turn = await unaryTurn('olp_test', request, submission, handle, signal);
 
-    expect(turn).toEqual({
-      submission,
-      handle,
-      request,
-      assistant,
-      observations: [{ index: 0, type: 'text', phase: 'end' }],
-      finish: 'stop',
-      nativeUsageRaw: '{"output_tokens":12}'
-    });
+    expect(turn).toEqual(committedTurn(request));
     const [path, options] = vi.mocked(gatewayFetch).mock.calls[0] ?? [];
     expect(path).toBe('/v1/chat/completions');
     expect(options?.method).toBe('POST');
@@ -296,21 +240,11 @@ describe('follow-up and recovery', () => {
 
   it('recovers an existing unary delivery without starting a new inference', async () => {
     const request = validChatRequest();
-    vi.mocked(gatewayFetch).mockResolvedValueOnce(
-      new Response(JSON.stringify(recovery))
-    );
+    vi.mocked(gatewayFetch).mockResolvedValueOnce(new Response(JSON.stringify(recovery)));
 
     const turn = await recoverTurn('olp_test', submission, request);
 
-    expect(turn).toEqual({
-      submission,
-      handle,
-      request,
-      assistant,
-      observations: [{ index: 0, type: 'text', phase: 'end' }],
-      finish: 'stop',
-      nativeUsageRaw: '{"output_tokens":12}'
-    });
+    expect(turn).toEqual(committedTurn(request));
     const [path, options] = vi.mocked(gatewayFetch).mock.calls[0] ?? [];
     expect(path).toBe(`/v1/continuation-submissions/${submission}`);
     expect(options?.method).toBe('GET');
@@ -327,67 +261,36 @@ describe('follow-up and recovery', () => {
         frames: [
           {
             olp: { version: continuationVersion, ready: true, handle },
-            choices: [
-              { delta: { content: assistant.content }, finish_reason: 'stop' }
-            ]
+            choices: [{ delta: { content: assistant.content }, finish_reason: 'stop' }]
           }
         ]
       }
     };
-    vi.mocked(gatewayFetch).mockResolvedValueOnce(
-      new Response(JSON.stringify(streamed))
-    );
+    vi.mocked(gatewayFetch).mockResolvedValueOnce(new Response(JSON.stringify(streamed)));
 
     await expect(recoverTurn('olp_test', submission, request)).resolves.toEqual(
-      {
-        submission,
-        handle,
-        request,
-        assistant,
-        observations: [],
-        finish: 'stop',
-        nativeUsageRaw: undefined
-      }
+      committedTurn(request, { observations: [], nativeUsageRaw: undefined })
     );
   });
 
   it.each([
-    {
-      saved: { ...recovery, state: 'pending' },
-      reason: 'no ready delivery'
-    },
-    {
-      saved: { ...recovery, assistant: { ...assistant, content: 'different' } },
-      reason: 'assistant does not match'
-    },
-    {
-      saved: { ...recovery, handle: `continuation_${'b'.repeat(32)}` },
-      reason: 'handle does not match'
-    }
-  ])(
-    'rejects a recovery that does not match committed work',
-    async ({ saved, reason }) => {
-      vi.mocked(gatewayFetch).mockResolvedValueOnce(
-        new Response(JSON.stringify(saved))
-      );
+    { saved: { ...recovery, state: 'pending' }, reason: 'no ready delivery' },
+    { saved: { ...recovery, assistant: { ...assistant, content: 'different' } }, reason: 'assistant does not match' },
+    { saved: { ...recovery, handle: `continuation_${'b'.repeat(32)}` }, reason: 'handle does not match' }
+  ])('rejects a recovery that does not match committed work', async ({ saved, reason }) => {
+    vi.mocked(gatewayFetch).mockResolvedValueOnce(new Response(JSON.stringify(saved)));
 
-      await expect(
-        recoverTurn('olp_test', submission, validChatRequest())
-      ).rejects.toThrow(reason);
-      expect(vi.mocked(gatewayFetch).mock.calls[0]?.[1]?.method).toBe('GET');
-    }
-  );
+    await expect(recoverTurn('olp_test', submission, validChatRequest())).rejects.toThrow(reason);
+    expect(vi.mocked(gatewayFetch).mock.calls[0]?.[1]?.method).toBe('GET');
+  });
 
   it('reports a key policy refusal without exposing the upstream body', async () => {
     vi.mocked(gatewayFetch).mockResolvedValueOnce(
-      new Response(
-        '{"error":{"code":"policy_conflict","message":"secret credential"}}',
-        { status: 403 }
-      )
+      new Response('{"error":{"code":"policy_conflict","message":"secret credential"}}', { status: 403 })
     );
 
-    await expect(
-      unaryTurn('olp_test', validChatRequest(), submission, handle)
-    ).rejects.toThrow('This key needs provider-state permission.');
+    await expect(unaryTurn('olp_test', validChatRequest(), submission, handle)).rejects.toThrow(
+      'This key needs provider-state permission.'
+    );
   });
 });

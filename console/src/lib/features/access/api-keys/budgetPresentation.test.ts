@@ -10,11 +10,7 @@ import {
 
 const unlimited: ApiKeyBudget = {
   daily: { accrued: '0', limit: null, window_ends_at: '2025-01-02T00:00:00Z' },
-  monthly: {
-    accrued: '0',
-    limit: null,
-    window_ends_at: '2025-02-01T00:00:00Z'
-  },
+  monthly: { accrued: '0', limit: null, window_ends_at: '2025-02-01T00:00:00Z' },
   unpriced_attempts: 0
 };
 
@@ -43,37 +39,20 @@ describe('API key budget presentation', () => {
 
   it('distinguishes disabled, unlimited, unknown, within and exhausted windows', () => {
     const daily = unlimited.daily;
-    expect(
-      budgetWindowState({ ...unlimited, enforcement_active: false }, 'daily')
-    ).toBe('policy');
+    expect(budgetWindowState({ ...unlimited, enforcement_active: false }, 'daily')).toBe('policy');
     expect(budgetWindowState(unlimited, 'weekly')).toBe('unknown');
     expect(budgetWindowState(unlimited, 'daily')).toBe('unlimited');
+    expect(budgetWindowState({ ...unlimited, daily: { ...daily, limit: '2', accrued: '1.999' } }, 'daily')).toBe(
+      'within'
+    );
+    expect(budgetWindowState({ ...unlimited, daily: { ...daily, limit: '2', accrued: '2.000' } }, 'daily')).toBe(
+      'exhausted'
+    );
+    expect(budgetWindowState({ ...unlimited, daily: { ...daily, limit: '2', accrued: 'unknown' } }, 'daily')).toBe(
+      'unknown'
+    );
     expect(
-      budgetWindowState(
-        { ...unlimited, daily: { ...daily, limit: '2', accrued: '1.999' } },
-        'daily'
-      )
-    ).toBe('within');
-    expect(
-      budgetWindowState(
-        { ...unlimited, daily: { ...daily, limit: '2', accrued: '2.000' } },
-        'daily'
-      )
-    ).toBe('exhausted');
-    expect(
-      budgetWindowState(
-        { ...unlimited, daily: { ...daily, limit: '2', accrued: 'unknown' } },
-        'daily'
-      )
-    ).toBe('unknown');
-    expect(
-      budgetWindowState(
-        {
-          ...unlimited,
-          daily: { ...daily, limit: '2', accrued: '2', effective_limit: '3' }
-        },
-        'daily'
-      )
+      budgetWindowState({ ...unlimited, daily: { ...daily, limit: '2', accrued: '2', effective_limit: '3' } }, 'daily')
     ).toBe('within');
   });
 
@@ -85,15 +64,9 @@ describe('API key budget presentation', () => {
 
     expect(budgetState(unlimited)).toBe('unlimited');
     expect(budgetState({ ...unlimited, daily: within })).toBe('within');
-    expect(budgetState({ ...unlimited, daily: within, monthly: unknown })).toBe(
-      'unknown'
-    );
-    expect(
-      budgetState({ ...unlimited, daily: unknown, weekly: exhausted })
-    ).toBe('exhausted');
-    expect(
-      budgetState({ ...unlimited, daily: exhausted, enforcement_active: false })
-    ).toBe('policy');
+    expect(budgetState({ ...unlimited, daily: within, monthly: unknown })).toBe('unknown');
+    expect(budgetState({ ...unlimited, daily: unknown, weekly: exhausted })).toBe('exhausted');
+    expect(budgetState({ ...unlimited, daily: exhausted, enforcement_active: false })).toBe('policy');
   });
 
   it('explains unusual budget states without claiming unused headroom', () => {
