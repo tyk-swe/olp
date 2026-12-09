@@ -20,9 +20,7 @@
   import BudgetIncreaseRequests from './BudgetIncreaseRequests.svelte';
   import Button from '#lib/components/Button.svelte';
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
-  import EmptyState from '#lib/components/EmptyState.svelte';
-  import QueryView from '#lib/components/QueryView.svelte';
-  import ScrollTable from '#lib/components/ScrollTable.svelte';
+  import QueryTable from '#lib/components/QueryTable.svelte';
   import StatusBadge from '#lib/components/StatusBadge.svelte';
   import { notify } from '#lib/components/toasts.svelte.js';
   import { confirmAction } from '#lib/components/confirm.js';
@@ -34,6 +32,8 @@
     queryFn: ({ signal }) => listIncreases(before, signal),
     placeholderData: keepPreviousData
   }));
+  const empty = $derived(!query.data?.items.length && !before && !query.isPlaceholderData);
+  const resultsShown = $derived(!query.isPending && !query.isError && !empty);
   const canCreate = $derived(access.allows('POST /api/v1/budget-increases'));
   const canInstall = $derived(access.allows('PUT /api/v1/budgets/installation'));
   // The server also requires the caller to manage the named organization.
@@ -160,74 +160,62 @@
     {/snippet}
   </Dialog>
 {/if}
-<QueryView
+<QueryTable
   {query}
+  rows={query.data?.items}
+  key={(item) => item.id}
+  label="Budget increases"
   loading="Loading increases…"
+  columns={['Applies to', 'Amount', 'Reason', 'Status', 'Granted', { label: 'Actions', hidden: true }]}
+  emptyTitle="No budget increases"
+  emptyText="Increases you grant show up here until they expire."
+  emptyWhen={empty}
   errorTitle="Increases could not be loaded"
-  updating={query.isPlaceholderData}
-  emptyWhen={!query.data?.items.length && !before && !query.isPlaceholderData}
+  busy={query.isPlaceholderData}
 >
-  {#snippet empty()}
-    <EmptyState title="No budget increases">Increases you grant show up here until they expire.</EmptyState>
+  {#snippet row(item)}
+    {@const expired = new Date(item.expires_at).getTime() <= Date.now()}
+    <td>
+      <strong>
+        {kinds.find((choice) => choice.value === item.target.kind)?.label ?? stateTitle(item.target.kind)}
+      </strong>
+      <span class="muted">
+        {budgetWindowLabels[item.window_kind]} window
+      </span>
+      {#if item.target.id}<code class="mono">
+          {item.target.id}
+        </code>{/if}{#if item.target.route}<code class="mono">
+          {item.target.route}
+        </code>{/if}{#if item.target.label}<code class="mono">
+          {item.target.label}={item.target.value}
+        </code>{/if}
+    </td>
+    <td>+${item.amount}</td>
+    <td>{item.reason}</td>
+    <td>
+      {#if item.revoked_at}<StatusBadge label="Revoked" tone="neutral" />{:else if expired}<StatusBadge
+          label="Expired"
+          tone="neutral"
+        />{:else}<StatusBadge label={`Until ${formatDate(item.expires_at)}`} tone="success" />{/if}
+    </td>
+    <td>
+      {formatDate(item.created_at)}<span class="muted">
+        {item.created_by}
+      </span>
+    </td>
+    <td>
+      {#if !item.revoked_at && !expired && canCreate && (item.target.kind !== 'installation' || canInstall)}<button
+          type="button"
+          class="text-button danger"
+          disabled={busy || query.isPlaceholderData}
+          onclick={() => revoke(item)}
+        >
+          Revoke
+        </button>{/if}
+    </td>
   {/snippet}
-  <ScrollTable label="Budget increases" busy={query.isPlaceholderData}>
-    <table class="data-table">
-      <thead>
-        <tr>
-          <th scope="col">Applies to</th><th scope="col">Amount</th><th scope="col"> Reason </th><th scope="col">
-            Status
-          </th><th scope="col">Granted</th><th scope="col">
-            <span class="sr-only">Actions</span>
-          </th>
-        </tr>
-      </thead>
-      <tbody>
-        {#each query.data?.items ?? [] as item (item.id)}
-          {@const expired = new Date(item.expires_at).getTime() <= Date.now()}
-          <tr>
-            <td>
-              <strong>
-                {kinds.find((choice) => choice.value === item.target.kind)?.label ?? stateTitle(item.target.kind)}
-              </strong>
-              <span class="muted">
-                {budgetWindowLabels[item.window_kind]} window
-              </span>
-              {#if item.target.id}<code class="mono">
-                  {item.target.id}
-                </code>{/if}{#if item.target.route}<code class="mono">
-                  {item.target.route}
-                </code>{/if}{#if item.target.label}<code class="mono">
-                  {item.target.label}={item.target.value}
-                </code>{/if}
-            </td>
-            <td>+${item.amount}</td>
-            <td>{item.reason}</td>
-            <td>
-              {#if item.revoked_at}<StatusBadge label="Revoked" tone="neutral" />{:else if expired}<StatusBadge
-                  label="Expired"
-                  tone="neutral"
-                />{:else}<StatusBadge label={`Until ${formatDate(item.expires_at)}`} tone="success" />{/if}
-            </td>
-            <td>
-              {formatDate(item.created_at)}<span class="muted">
-                {item.created_by}
-              </span>
-            </td>
-            <td>
-              {#if !item.revoked_at && !expired && canCreate && (item.target.kind !== 'installation' || canInstall)}<button
-                  type="button"
-                  class="text-button danger"
-                  disabled={busy || query.isPlaceholderData}
-                  onclick={() => revoke(item)}
-                >
-                  Revoke
-                </button>{/if}
-            </td>
-          </tr>
-        {/each}
-      </tbody>
-    </table>
-  </ScrollTable>
+</QueryTable>
+{#if resultsShown}
   <div class="list-pager">
     {#if before}<Button
         disabled={query.isPlaceholderData}
@@ -245,7 +233,7 @@
         Older
       </Button>{/if}
   </div>
-</QueryView>
+{/if}
 
 <BudgetIncreaseRequests />
 

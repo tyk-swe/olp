@@ -2,9 +2,7 @@
   import Button from '#lib/components/Button.svelte';
   import Callout from '#lib/components/Callout.svelte';
   import CursorPagination from '#lib/components/CursorPagination.svelte';
-  import EmptyState from '#lib/components/EmptyState.svelte';
-  import QueryView from '#lib/components/QueryView.svelte';
-  import ScrollTable from '#lib/components/ScrollTable.svelte';
+  import QueryTable from '#lib/components/QueryTable.svelte';
   import SessionTimeline from './SessionTimeline.svelte';
   import { resolve } from '$app/paths';
   import { page } from '$app/state';
@@ -31,6 +29,9 @@
     exportError: string;
     onExport: () => void;
   } = $props();
+
+  const empty = $derived(requests.data?.items.length === 0 && listState.history.length === 0);
+  const resultsShown = $derived(!requests.isPending && !requests.isError && !empty);
 </script>
 
 {#if !queryProblem && listState.applied.session_id && requests.data && !requests.isPending && !requests.isError && !requests.isPlaceholderData}
@@ -53,97 +54,82 @@
       <Callout tone="danger">{exportError}</Callout>
     </div>{/if}
 
-  <QueryView
-    query={requests}
-    loading="Loading request metadata…"
-    failure={errorMessage(requests.error, 'Request metadata is unavailable.')}
-    retryLabel="Try again"
-    updating={requests.isPlaceholderData}
-    emptyWhen={requests.data?.items.length === 0 && listState.history.length === 0}
-  >
-    {#snippet empty()}
-      <EmptyState title="No matching requests">Adjust the filters or send traffic through an active route.</EmptyState>
-    {/snippet}
-    <div class="desktop-results">
-      <ScrollTable label="Request results" busy={requests.isPlaceholderData}>
-        <table class="data-table">
-          <caption class="sr-only">Request metadata, newest first</caption>
-          <thead>
-            <tr>
-              <th scope="col">Started</th><th scope="col"> Route / operation </th><th scope="col">Status</th><th
-                scope="col"
-                class="num"
-              >
-                Attempts
-              </th><th scope="col" class="num">TTFT / latency</th><th scope="col" class="num"> Tokens </th><th
-                scope="col"
-                class="num"
-              >
-                Cost
-              </th><th scope="col">
-                <span class="sr-only">Details</span>
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {#each requests.data?.items ?? [] as request (request.id)}
-              <tr>
-                <td>
-                  {formatDate(request.started_at)}<small>
-                    {request.completed_at ? `Completed ${formatDate(request.completed_at)}` : 'In flight'}
-                  </small>
-                </td>
-                <td>
-                  <strong>{request.route}</strong><small>
-                    {stateTitle(request.operation)} · {request.surface}
-                  </small>
-                </td>
-                <td>
-                  <span class="badge {statusTone(request.status_code, request.error_class)}">
-                    {statusLabel(request.status_code, request.error_class)}
-                  </span>{#if request.payload_captured}<br /><small
-                      class="capture-note"
-                      title="Queued for capture, so delivery is not guaranteed"
-                    >
-                      Capture queued
-                    </small>{/if}
-                </td>
-                <td class="num">{request.attempt_count}</td>
-                <td class="num">
-                  {request.first_byte_ms == null ? '—' : `${request.first_byte_ms} ms`} / {request.total_latency_ms ==
-                  null
-                    ? '—'
-                    : `${request.total_latency_ms} ms`}
-                </td>
-                <td class="num">
-                  {formatInteger(request.input_tokens)} in<br />{formatInteger(request.output_tokens)} out<small>
-                    {formatInteger(request.cached_input_tokens)} cached · {formatInteger(
-                      request.cache_write_input_tokens
-                    )} write
-                  </small>
-                </td>
-                <td class="num">
-                  <span class:unpriced={request.unpriced}>
-                    {formatCost(request.estimated_cost, request.currency)}
-                  </span>{#if request.usage_complete === false}<small class="warning-text">
-                      Incomplete usage
-                    </small>{/if}
-                </td>
-                <td>
-                  <a
-                    class="table-link"
-                    href={resolve(`requests/${request.id}${page.url.search}`)}
-                    aria-label={`View request ${request.id}`}
-                  >
-                    View
-                  </a>
-                </td>
-              </tr>
-            {/each}
-          </tbody>
-        </table>
-      </ScrollTable>
-    </div>
+  <div class="desktop-results">
+    <QueryTable
+      query={requests}
+      rows={requests.data?.items}
+      key={(request) => request.id}
+      label="Request results"
+      loading="Loading request metadata…"
+      columns={[
+        'Started',
+        'Route / operation',
+        'Status',
+        { label: 'Attempts', num: true },
+        { label: 'TTFT / latency', num: true },
+        { label: 'Tokens', num: true },
+        { label: 'Cost', num: true },
+        { label: 'Details', hidden: true }
+      ]}
+      caption="Request metadata, newest first"
+      emptyTitle="No matching requests"
+      emptyText="Adjust the filters or send traffic through an active route."
+      emptyWhen={empty}
+      failure={errorMessage(requests.error, 'Request metadata is unavailable.')}
+      retryLabel="Try again"
+      busy={requests.isPlaceholderData}
+    >
+      {#snippet row(request)}
+        <td>
+          {formatDate(request.started_at)}<small>
+            {request.completed_at ? `Completed ${formatDate(request.completed_at)}` : 'In flight'}
+          </small>
+        </td>
+        <td>
+          <strong>{request.route}</strong><small>
+            {stateTitle(request.operation)} · {request.surface}
+          </small>
+        </td>
+        <td>
+          <span class="badge {statusTone(request.status_code, request.error_class)}">
+            {statusLabel(request.status_code, request.error_class)}
+          </span>{#if request.payload_captured}<br /><small
+              class="capture-note"
+              title="Queued for capture, so delivery is not guaranteed"
+            >
+              Capture queued
+            </small>{/if}
+        </td>
+        <td class="num">{request.attempt_count}</td>
+        <td class="num">
+          {request.first_byte_ms == null ? '—' : `${request.first_byte_ms} ms`} / {request.total_latency_ms == null
+            ? '—'
+            : `${request.total_latency_ms} ms`}
+        </td>
+        <td class="num">
+          {formatInteger(request.input_tokens)} in<br />{formatInteger(request.output_tokens)} out<small>
+            {formatInteger(request.cached_input_tokens)} cached · {formatInteger(request.cache_write_input_tokens)}
+            write
+          </small>
+        </td>
+        <td class="num">
+          <span class:unpriced={request.unpriced}>
+            {formatCost(request.estimated_cost, request.currency)}
+          </span>{#if request.usage_complete === false}<small class="warning-text"> Incomplete usage </small>{/if}
+        </td>
+        <td>
+          <a
+            class="table-link"
+            href={resolve(`requests/${request.id}${page.url.search}`)}
+            aria-label={`View request ${request.id}`}
+          >
+            View
+          </a>
+        </td>
+      {/snippet}
+    </QueryTable>
+  </div>
+  {#if resultsShown}
     <ul class="mobile-results" aria-label="Request results">
       {#each requests.data?.items ?? [] as request (request.id)}
         <li class="card">
@@ -212,7 +198,7 @@
       {...cursorPaginationProps(listState, requests.isPlaceholderData ? null : requests.data?.nextCursor)}
       label="Request pages"
     />
-  </QueryView>
+  {/if}
 {/if}
 
 <style>
@@ -275,7 +261,7 @@
     margin-top: 0.15rem;
   }
   @media (max-width: 40rem) {
-    .desktop-results {
+    .desktop-results :global(.scroll-table) {
       display: none;
     }
     .mobile-results {

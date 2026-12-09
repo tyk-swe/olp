@@ -1,10 +1,8 @@
 <script lang="ts">
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
-  import ScrollTable from '#lib/components/ScrollTable.svelte';
+  import QueryTable from '#lib/components/QueryTable.svelte';
   import Button from '#lib/components/Button.svelte';
-  import EmptyState from '#lib/components/EmptyState.svelte';
   import EntityPicker from '#lib/components/EntityPicker.svelte';
-  import QueryView from '#lib/components/QueryView.svelte';
   import FormField from '#lib/components/FormField.svelte';
   import InputField from '#lib/components/InputField.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
@@ -13,9 +11,8 @@
   import { providerOptions } from '#lib/domain/providers/providerOptions.js';
   import { createQuery, keepPreviousData, useQueryClient } from '@tanstack/svelte-query';
   import { notify } from '#lib/components/toasts.svelte.js';
-  import CursorPagination from '#lib/components/CursorPagination.svelte';
   import ReadOnlyNote from '#lib/components/ReadOnlyNote.svelte';
-  import { cursorPaginationProps, emptyCursorHistory } from '#lib/listing/pagination.js';
+  import { emptyCursorHistory } from '#lib/listing/pagination.js';
   import { formatDate } from '#lib/format.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
   import { useMutation } from '#lib/editing/action.svelte.js';
@@ -47,6 +44,10 @@
       placeholderData: keepPreviousData
     };
   });
+
+  const empty = $derived(
+    !discounts.isPlaceholderData && !discounts.data?.items.length && pagination.history.length === 0
+  );
 
   function scope(discount: { provider_kind: string; vendor_id: string | null; provider_name?: string | null }): string {
     if (discount.provider_name) return `${discount.provider_kind} / ${discount.provider_name}`;
@@ -135,42 +136,26 @@
       {create.busy ? 'Publishing…' : 'Publish discount'}
     </Button>
   </form>
-  <QueryView
+  <QueryTable
     query={discounts}
+    rows={discounts.data?.items}
+    key={(discount) => discount.id}
+    label="Discounts"
     loading="Loading discounts…"
+    columns={['Scope', 'Multiplier', 'Effective at', 'Created']}
+    caption="Discounts, newest first"
+    emptyTitle="No discounts yet"
+    emptyText="Add a discount to reflect negotiated provider pricing in cost reports."
+    emptyWhen={empty}
     retryLabel="Try again"
-    updating={discounts.isPlaceholderData}
-    emptyWhen={!discounts.isPlaceholderData && !discounts.data?.items.length && pagination.history.length === 0}
+    busy={discounts.isPlaceholderData}
+    pages={empty ? undefined : { state: pagination, next: discounts.data?.nextCursor, label: 'Discount pages' }}
   >
-    {#snippet empty()}
-      <EmptyState title="No discounts yet">
-        Add a discount to reflect negotiated provider pricing in cost reports.
-      </EmptyState>
+    {#snippet row(discount)}
+      <td>{scope(discount)}</td>
+      <td>{discount.multiplier}</td>
+      <td>{formatDate(discount.effective_at)}</td>
+      <td>{formatDate(discount.created_at)}</td>
     {/snippet}
-    <ScrollTable label="Discounts" busy={discounts.isPlaceholderData}>
-      <table class="data-table">
-        <caption class="sr-only">Discounts, newest first</caption>
-        <thead>
-          <tr>
-            <th scope="col">Scope</th><th scope="col">Multiplier</th><th scope="col"> Effective at </th><th scope="col">
-              Created
-            </th>
-          </tr>
-        </thead>
-        <tbody>
-          {#each discounts.data?.items ?? [] as discount (discount.id)}<tr>
-              <td>{scope(discount)}</td><td>
-                {discount.multiplier}
-              </td><td>{formatDate(discount.effective_at)}</td><td>
-                {formatDate(discount.created_at)}
-              </td>
-            </tr>{/each}
-        </tbody>
-      </table>
-    </ScrollTable>
-    <CursorPagination
-      {...cursorPaginationProps(pagination, discounts.isPlaceholderData ? null : discounts.data?.nextCursor)}
-      label="Discount pages"
-    />
-  </QueryView>
+  </QueryTable>
 </section>

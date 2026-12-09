@@ -27,9 +27,7 @@
   import Button from '#lib/components/Button.svelte';
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import Dialog from '#lib/components/Dialog.svelte';
-  import EmptyState from '#lib/components/EmptyState.svelte';
-  import QueryView from '#lib/components/QueryView.svelte';
-  import ScrollTable from '#lib/components/ScrollTable.svelte';
+  import QueryTable from '#lib/components/QueryTable.svelte';
   import StatusBadge from '#lib/components/StatusBadge.svelte';
   import { notify } from '#lib/components/toasts.svelte.js';
   import { confirmAction } from '#lib/components/confirm.js';
@@ -41,6 +39,8 @@
     queryFn: ({ signal }) => listIncreaseRequests(before, signal),
     placeholderData: keepPreviousData
   }));
+  const empty = $derived(!query.data?.items.length && !before && !query.isPlaceholderData);
+  const resultsShown = $derived(!query.isPending && !query.isError && !empty);
   const canRequest = $derived(access.allows('POST /api/v1/budget-increase-requests'));
   const canCreate = $derived(access.allows('POST /api/v1/budget-increases'));
   const canReview = $derived(access.allows('POST /api/v1/budget-increase-requests/{request_id}/approve'));
@@ -178,73 +178,59 @@
       {/snippet}
     </Dialog>
   {/if}
-  <QueryView
+  <QueryTable
     {query}
+    rows={query.data?.items}
+    key={(item) => item.id}
+    label="Budget increase requests"
     loading="Loading requests…"
+    columns={['Project', 'Amount', 'Reason', 'Status', 'Requested', { label: 'Actions', hidden: true }]}
+    emptyTitle="No budget increase requests"
+    emptyText="Requests from project members show up here for review."
+    emptyWhen={empty}
     errorTitle="Requests could not be loaded"
-    updating={query.isPlaceholderData}
-    emptyWhen={!query.data?.items.length && !before && !query.isPlaceholderData}
+    busy={query.isPlaceholderData}
   >
-    {#snippet empty()}
-      <EmptyState title="No budget increase requests">
-        Requests from project members show up here for review.
-      </EmptyState>
+    {#snippet row(item)}
+      <td><code class="mono">{item.project_id}</code></td>
+      <td>
+        +${item.amount}<span class="muted">
+          {budgetWindowLabels[item.window_kind]} window on a ${item.base_cap}
+          cap
+        </span>
+      </td>
+      <td>{item.reason}</td>
+      <td>
+        <StatusBadge label={stateTitle(item.status)} tone={statusTone(item.status)} />
+      </td>
+      <td>
+        {formatDate(item.created_at)}<span class="muted">
+          {item.requested_by}
+        </span>
+      </td>
+      <td>
+        {#if canReview && item.status === 'pending'}
+          {#if item.requested_by !== access.user?.id}<button
+              type="button"
+              class="text-button"
+              disabled={decide.busy || query.isPlaceholderData}
+              onclick={() => approve(item)}
+            >
+              Approve
+            </button>{:else}<span class="muted"> Another reviewer must approve this </span>{/if}
+          <button
+            type="button"
+            class="text-button danger"
+            disabled={decide.busy || query.isPlaceholderData}
+            onclick={() => decline(item)}
+          >
+            Decline
+          </button>
+        {/if}
+      </td>
     {/snippet}
-    <ScrollTable label="Budget increase requests" busy={query.isPlaceholderData}>
-      <table class="data-table">
-        <thead>
-          <tr>
-            <th scope="col">Project</th><th scope="col">Amount</th><th scope="col"> Reason </th><th scope="col">
-              Status
-            </th><th scope="col">Requested</th><th scope="col">
-              <span class="sr-only">Actions</span>
-            </th>
-          </tr>
-        </thead>
-        <tbody>
-          {#each query.data?.items ?? [] as item (item.id)}
-            <tr>
-              <td><code class="mono">{item.project_id}</code></td>
-              <td>
-                +${item.amount}<span class="muted">
-                  {budgetWindowLabels[item.window_kind]} window on a ${item.base_cap}
-                  cap
-                </span>
-              </td>
-              <td>{item.reason}</td>
-              <td>
-                <StatusBadge label={stateTitle(item.status)} tone={statusTone(item.status)} />
-              </td>
-              <td>
-                {formatDate(item.created_at)}<span class="muted">
-                  {item.requested_by}
-                </span>
-              </td>
-              <td>
-                {#if canReview && item.status === 'pending'}
-                  {#if item.requested_by !== access.user?.id}<button
-                      type="button"
-                      class="text-button"
-                      disabled={decide.busy || query.isPlaceholderData}
-                      onclick={() => approve(item)}
-                    >
-                      Approve
-                    </button>{:else}<span class="muted"> Another reviewer must approve this </span>{/if}
-                  <button
-                    type="button"
-                    class="text-button danger"
-                    disabled={decide.busy || query.isPlaceholderData}
-                    onclick={() => decline(item)}
-                  >
-                    Decline
-                  </button>
-                {/if}
-              </td>
-            </tr>
-          {/each}
-        </tbody>
-      </table>
-    </ScrollTable>
+  </QueryTable>
+  {#if resultsShown}
     <div class="list-pager">
       {#if before}<Button
           disabled={query.isPlaceholderData}
@@ -262,7 +248,7 @@
           Older
         </Button>{/if}
     </div>
-  </QueryView>
+  {/if}
 </section>
 
 <style>

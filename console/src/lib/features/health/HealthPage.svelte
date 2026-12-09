@@ -2,15 +2,13 @@
   import Button from '#lib/components/Button.svelte';
   import QueryError from '#lib/components/QueryError.svelte';
   import PageTitle from '#lib/shell/branding/PageTitle.svelte';
-  import QueryView from '#lib/components/QueryView.svelte';
-  import ScrollTable from '#lib/components/ScrollTable.svelte';
+  import QueryTable from '#lib/components/QueryTable.svelte';
   import PageHeader from '#lib/components/PageHeader.svelte';
   import Skeleton from '#lib/components/Skeleton.svelte';
   import { healthKeys } from '#lib/features/health/healthKeys.js';
 
   import { createQuery, keepPreviousData } from '@tanstack/svelte-query';
-  import CursorPagination from '#lib/components/CursorPagination.svelte';
-  import { cursorPaginationProps, emptyCursorHistory } from '#lib/listing/pagination.js';
+  import { emptyCursorHistory } from '#lib/listing/pagination.js';
   import {
     getReadiness,
     listProviderHealth,
@@ -129,46 +127,35 @@
 {#if readiness.data && access.globalScope}
   <section class="section" aria-labelledby="runtime-title">
     <h2 id="runtime-title">Runtime generations</h2>
-    <QueryView
+    <QueryTable
       query={generations}
-      compact
+      rows={generations.data?.items}
+      key={(generation) => generation.id}
+      label="Runtime generation history"
       loading="Loading runtime generations…"
+      columns={['Generation', 'Digest', 'Activated by', 'Created', 'Gateway state']}
+      caption="Recently published immutable runtime generations"
+      emptyTitle="No runtime generations"
+      emptyWhen={false}
       failure={errorMessage(generations.error, 'Runtime generations are unavailable.')}
-      updating={generations.isPlaceholderData}
+      compact
+      busy={generations.isPlaceholderData}
+      pages={{ state: generationPagination, next: generations.data?.nextCursor, label: 'Runtime generation pages' }}
     >
-      <ScrollTable label="Runtime generation history" busy={generations.isPlaceholderData}>
-        <table class="data-table">
-          <caption class="sr-only"> Recently published immutable runtime generations </caption><thead>
-            <tr>
-              <th scope="col">Generation</th><th scope="col">Digest</th><th scope="col"> Activated by </th><th
-                scope="col"
-              >
-                Created
-              </th><th scope="col"> Gateway state </th>
-            </tr>
-          </thead><tbody>
-            {#each generations.data?.items ?? [] as generation (generation.id)}<tr>
-                <td><strong>#{generation.sequence}</strong></td><td class="mono">
-                  {generation.sha256.slice(0, 16)}…
-                </td><td>{generation.created_by_email}</td><td>
-                  {formatDate(generation.created_at)}
-                </td><td>
-                  {#if generation.sequence === readiness.data.generation}<span class="badge success">
-                      Loaded
-                    </span>{:else}<span class="badge">Historical</span>{/if}
-                </td>
-              </tr>{/each}
-          </tbody>
-        </table>
-      </ScrollTable>
-      <CursorPagination
-        {...cursorPaginationProps(
-          generationPagination,
-          generations.isPlaceholderData ? null : generations.data?.nextCursor
-        )}
-        label="Runtime generation pages"
-      />
-    </QueryView>
+      {#snippet row(generation)}
+        <td><strong>#{generation.sequence}</strong></td>
+        <td class="mono">{generation.sha256.slice(0, 16)}…</td>
+        <td>{generation.created_by_email}</td>
+        <td>{formatDate(generation.created_at)}</td>
+        <td>
+          {#if generation.sequence === readiness.data.generation}<span class="badge success">Loaded</span>{:else}<span
+              class="badge"
+            >
+              Historical
+            </span>{/if}
+        </td>
+      {/snippet}
+    </QueryTable>
   </section>
 {/if}
 
