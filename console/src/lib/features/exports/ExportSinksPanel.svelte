@@ -45,7 +45,7 @@
     queryClient.invalidateQueries({ queryKey: observabilityKeys.root })
   );
   const rowsBusy = $derived(saveAction.busy || rowAction.busy);
-  const error = $derived(saveAction.error || Object.values(saveAction.fieldErrors).join(' ') || rowAction.error);
+  const error = $derived(saveAction.error || rowAction.error);
   const sinks = createQuery(() => ({
     queryKey: observabilityKeys.sinks(),
     queryFn: ({ signal }) => listExportSinks(signal)

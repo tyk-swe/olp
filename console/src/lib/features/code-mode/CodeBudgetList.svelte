@@ -43,7 +43,7 @@
   {emptyAction}
   {busy}
   updating={query.isPlaceholderData}
-  pages={{ state: paging, next: query.data?.nextCursor, label: 'budgets pages', keepOnError: true }}
+  pages={{ state: paging, next: query.data?.nextCursor, label: 'budgets pages', always: true }}
 >
   {#snippet row(budget)}
     {@const route = budget.route_id ? directory.routes.get(budget.route_id) : undefined}

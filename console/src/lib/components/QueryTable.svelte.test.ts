@@ -75,18 +75,19 @@ it('moves to the next page and holds Next while a placeholder page is shown', ()
   expect(held.querySelector<HTMLButtonElement>('nav button:last-child')?.disabled).toBe(true);
 });
 
-it('keeps Previous after a later page fails only when the list asks for it', () => {
-  const failed = (keepOnError: boolean) => {
+it('keeps the pager through loading and errors only when the list asks for it', () => {
+  const mount = (always: boolean, status: Parameters<typeof query>[0]) => {
     const state = { cursor: 'cursor-2', history: [undefined] };
-    const pages = { state, next: null, label: 'Thing pages', keepOnError };
-    return { state, target: table({ query: query({ isError: true }), rows: undefined, pages }) };
+    const pages = { state, next: null, label: 'Thing pages', always };
+    return { state, target: table({ query: query(status), rows: undefined, pages }) };
   };
 
-  expect(failed(false).target.querySelector('nav')).toBeNull();
-  const kept = failed(true);
-  expect(kept.target.querySelector('table')).toBeNull();
-  clickButton(kept.target, 'Previous');
-  expect(kept.state.cursor).toBeUndefined();
+  expect(mount(false, { isError: true }).target.querySelector('nav')).toBeNull();
+  expect(mount(true, { isPending: true }).target.querySelector('nav')).not.toBeNull();
+  const failed = mount(true, { isError: true });
+  expect(failed.target.querySelector('table')).toBeNull();
+  clickButton(failed.target, 'Previous');
+  expect(failed.state.cursor).toBeUndefined();
 });
 
 it('marks the table busy without announcing an update when only busy is set', () => {

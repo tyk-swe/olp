@@ -54,7 +54,7 @@
       next: string | null | undefined;
       label: string;
       onPageChange?: () => void;
-      keepOnError?: boolean;
+      always?: boolean;
     };
     errorTitle?: string;
     failure?: string;
@@ -110,7 +110,7 @@
     </table>
   </ScrollTable>
 </QueryView>
-{#if pages && !query.isPending && (!query.isError || (pages.keepOnError && pages.state.history.length))}
+{#if pages && (pages.always || (!query.isPending && !query.isError))}
   <CursorPagination
     {...cursorPaginationProps(pages.state, query.isPlaceholderData ? null : pages.next, pages.onPageChange)}
     label={pages.label}

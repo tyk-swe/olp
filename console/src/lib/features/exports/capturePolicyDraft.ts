@@ -19,15 +19,6 @@ export type CapturePolicyDraft = {
 
 export type CapturePolicyField = 'project' | 'route' | 'sink' | 'ratio' | 'include' | 'maxBytes';
 
-export const capturePolicyServerFields: Readonly<Record<string, CapturePolicyField>> = {
-  project_id: 'project',
-  route_slug: 'route',
-  sink: 'sink',
-  sample_ratio: 'ratio',
-  include: 'include',
-  max_bytes: 'maxBytes'
-};
-
 type CapturePolicyRequests = { create: CreateCapturePolicyInput; update: UpdateCapturePolicyInput };
 
 export function capturePolicyDraft(policy: CapturePolicy | null): CapturePolicyDraft {

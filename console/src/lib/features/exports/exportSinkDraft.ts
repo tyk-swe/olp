@@ -24,13 +24,6 @@ export type ExportSinkDraft = {
 
 export type ExportSinkField = 'name' | 'project' | 'destination' | 'streams' | 'credential';
 
-export const exportSinkServerFields: Readonly<Record<string, ExportSinkField>> = {
-  name: 'name',
-  project_id: 'project',
-  destination: 'destination',
-  credential: 'credential'
-};
-
 type ExportSinkRequests = { create: CreateExportSinkInput; update: UpdateExportSinkInput };
 
 export function exportSinkDraft(sink: ExportSink | null): ExportSinkDraft {

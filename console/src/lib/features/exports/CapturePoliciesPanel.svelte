@@ -41,9 +41,7 @@
   const saveAction = useMutation<CapturePolicyField>(() =>
     queryClient.invalidateQueries({ queryKey: observabilityKeys.capturePolicies() })
   );
-  const error = $derived(
-    saveAction.error || Object.values(saveAction.fieldErrors).join(' ') || rowAction.error || masterAction.error
-  );
+  const error = $derived(saveAction.error || rowAction.error || masterAction.error);
   const rowsBusy = $derived(saveAction.busy || rowAction.busy);
   const captureConfig = createQuery(() => ({
     queryKey: observabilityKeys.capture(),

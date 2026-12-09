@@ -46,7 +46,7 @@
   {emptyAction}
   {busy}
   updating={query.isPlaceholderData}
-  pages={{ state: paging, next: query.data?.nextCursor, label: 'accounts pages', keepOnError: true }}
+  pages={{ state: paging, next: query.data?.nextCursor, label: 'accounts pages', always: true }}
 >
   {#snippet row(account)}
     {@const status = accountStatusBadge(account)}

@@ -17,12 +17,7 @@
   import { stateTitle } from '#lib/format.js';
   import CaptureExpiryField from './CaptureExpiryField.svelte';
   import { createCapturePolicy, updateCapturePolicy, type CapturePolicy, type CaptureSinkOption } from './api';
-  import {
-    capturePolicyDraft,
-    capturePolicyServerFields,
-    validateCapturePolicy,
-    type CapturePolicyField
-  } from './capturePolicyDraft';
+  import { capturePolicyDraft, validateCapturePolicy, type CapturePolicyField } from './capturePolicyDraft';
   import { observabilityKeys } from './observabilityKeys';
 
   type RedactorOption = components['schemas']['GuardrailResponse'];
@@ -101,7 +96,6 @@
     };
     const feedback = {
       key: 'save',
-      serverFields: capturePolicyServerFields,
       failure: (cause: unknown, stage: 'send' | 'accept') =>
         stage === 'accept'
           ? `Saved, but the list could not be refreshed. ${errorMessage(cause)}`

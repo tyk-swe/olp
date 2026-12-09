@@ -74,12 +74,9 @@ it('finishes a sink save that is still running when its editor closes', async ()
 });
 
 it.each([
-  { refusal: 'The collector rejected the destination.', errors: undefined },
-  {
-    refusal: 'Destination must use https.',
-    errors: { destination: [{ code: 'invalid', message: 'Destination must use https.' }] }
-  }
-])('reports a sink save refusal that lands after its editor closes: $refusal', async ({ refusal, errors }) => {
+  { fields: 'no', errors: undefined },
+  { fields: 'only', errors: { destination: [{ code: 'invalid', message: 'Destination must use https.' }] } }
+])('reports a sink save refusal with $fields field errors that lands after its editor closes', async ({ errors }) => {
   const update = Promise.withResolvers<Response>();
   serve(
     routes({
@@ -96,7 +93,7 @@ it.each([
   document.querySelector('dialog')?.close();
   update.resolve(json({ title: 'The collector rejected the destination.', status: 422, errors }, 422));
 
-  await eventually(() => expect(target.textContent).toContain(refusal));
+  await eventually(() => expect(target.textContent).toContain('The collector rejected the destination.'));
 });
 
 it('closes the sink editor and confirms the save before the list refresh fails', async () => {

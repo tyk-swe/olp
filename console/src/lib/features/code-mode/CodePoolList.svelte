@@ -43,7 +43,7 @@
   {emptyAction}
   {busy}
   updating={query.isPlaceholderData}
-  pages={{ state: paging, next: query.data?.nextCursor, label: 'pools pages', keepOnError: true }}
+  pages={{ state: paging, next: query.data?.nextCursor, label: 'pools pages', always: true }}
 >
   {#snippet row(pool)}
     {@const ownerEmail = pool.owner_user_id ? directory.members.get(pool.owner_user_id) : undefined}

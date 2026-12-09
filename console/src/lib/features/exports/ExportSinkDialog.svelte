@@ -17,7 +17,7 @@
   import type { ProjectMembership } from '#lib/domain/projects/api.js';
   import { projectOptions } from '#lib/domain/projects/projectOptions.js';
   import { createExportSink, updateExportSink, type ExportSink } from './api';
-  import { exportSinkDraft, exportSinkServerFields, validateExportSink, type ExportSinkField } from './exportSinkDraft';
+  import { exportSinkDraft, validateExportSink, type ExportSinkField } from './exportSinkDraft';
   import { observabilityKeys } from './observabilityKeys';
   import {
     isSinkType,
@@ -96,7 +96,6 @@
     };
     const feedback = {
       key: 'save',
-      serverFields: exportSinkServerFields,
       failure: (cause: unknown, stage: 'send' | 'accept') =>
         stage === 'accept'
           ? `Saved, but the list could not be refreshed. ${errorMessage(cause)}`
