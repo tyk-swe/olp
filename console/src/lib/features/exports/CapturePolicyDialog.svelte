@@ -109,6 +109,11 @@
       : await action.submit(checked.value.create, createCapturePolicy, accept, feedback);
     if (!accepted) await focusFormError(form);
   }
+
+  function closeRequested() {
+    if (!action.busy) action.reset();
+    return true;
+  }
 </script>
 
 {#snippet redactorButton(label: string, ariaLabel: string, disabled: boolean, act: () => void)}
@@ -119,6 +124,7 @@
   title={editingPolicy ? 'Edit capture policy' : 'New capture policy'}
   description="Choose which prompts and responses are captured and how they are redacted."
   placement="side"
+  canClose={closeRequested}
   {onClose}
 >
   {#snippet children(close)}

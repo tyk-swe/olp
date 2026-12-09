@@ -90,10 +90,16 @@ it.each([
   await eventually(() => clickButton(target, 'Edit'));
   clickButton(document, 'Save sink');
   await eventually(() => expect(button(document, 'Saving…')).toBeDefined());
-  document.querySelector('dialog')?.close();
+  const dialog = document.querySelector('dialog')!;
+  const exit = Promise.withResolvers<void>();
+  dialog.getAnimations = () => [{ finished: exit.promise } as never];
+  document.querySelector<HTMLButtonElement>('dialog [aria-label="Close"]')?.click();
   update.resolve(json({ title: 'The collector rejected the destination.', status: 422, errors }, 422));
+  await eventually(() => expect(button(target, 'Delete')?.disabled).toBe(false));
+  exit.resolve();
 
-  await eventually(() => expect(target.textContent).toContain('The collector rejected the destination.'));
+  await eventually(() => expect(document.querySelector('dialog')).toBeNull());
+  expect(target.textContent).toContain('The collector rejected the destination.');
 });
 
 it('closes the sink editor and confirms the save before the list refresh fails', async () => {
