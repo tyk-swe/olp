@@ -1,14 +1,12 @@
 <script lang="ts">
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import Button from '#lib/components/Button.svelte';
-  import ScrollTable from '#lib/components/ScrollTable.svelte';
+  import QueryTable from '#lib/components/QueryTable.svelte';
   import CopyButton from '#lib/components/CopyButton.svelte';
   import { notify } from '#lib/components/toasts.svelte.js';
-  import EmptyState from '#lib/components/EmptyState.svelte';
   import { confirmAction } from '#lib/components/confirm.js';
   import { useMutationIntents } from '#lib/editing/mutationIntent.svelte.js';
   import { useAction } from '#lib/editing/action.svelte.js';
-  import QueryView from '#lib/components/QueryView.svelte';
   import InvitationForm from './InvitationForm.svelte';
   import {
     invitationServerFields,
@@ -28,9 +26,8 @@
     type InvitationSecret
   } from '#lib/features/identity/invitations/api.js';
   import { errorMessage } from '#lib/management/http.js';
-  import { cursorPaginationProps, emptyCursorHistory } from '#lib/listing/pagination.js';
+  import { emptyCursorHistory } from '#lib/listing/pagination.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
-  import CursorPagination from '#lib/components/CursorPagination.svelte';
   import ReadOnlyNote from '#lib/components/ReadOnlyNote.svelte';
   import SecretDialog from '#lib/components/SecretDialog.svelte';
   import { formatDate, stateTitle } from '#lib/format.js';
@@ -54,7 +51,7 @@
     queryFn: ({ signal }) => listInvitationPage(pagination.cursor, signal),
     placeholderData: keepPreviousData
   }));
-  const nextCursor = $derived(invitations.isPlaceholderData ? undefined : invitations.data?.nextCursor);
+  const invitationsEmpty = $derived(!invitations.data?.items.length && pagination.history.length === 0);
 
   async function invite(draft: InvitationDraft) {
     if (!canManage || !capabilities.localLoginEnabled) return false;
@@ -144,73 +141,57 @@
   onSubmit={invite}
 />
 
-<QueryView
+<QueryTable
   query={invitations}
+  rows={invitations.data?.items}
+  key={(invitation) => invitation.id}
+  label="Invitations"
   loading="Loading invitation history…"
-  failure={errorMessage(invitations.error)}
-  emptyWhen={!invitations.data?.items.length && pagination.history.length === 0}
-  updating={invitations.isPlaceholderData}
+  busy={invitations.isPlaceholderData}
+  emptyWhen={invitationsEmpty}
+  emptyTitle="No invitations yet"
+  emptyText="Invite someone by email and choose their role."
+  columns={['Email / invited by', 'Role', 'Status', 'Expires / created', { label: 'Actions', hidden: true }]}
+  pages={invitationsEmpty
+    ? undefined
+    : { state: pagination, next: invitations.data?.nextCursor, label: 'Invitation pages' }}
 >
-  {#snippet empty()}
-    <EmptyState title="No invitations yet">Invite someone by email and choose their role.</EmptyState>
+  {#snippet row(invitation)}
+    <td>
+      <strong>{invitation.email}</strong><br /><small>Invited by {invitedBy(invitation)}</small>
+    </td>
+    <td><span class="badge">{stateTitle(invitation.role)}</span></td>
+    <td>
+      <span
+        class:success={invitation.status === 'accepted'}
+        class:warning={invitation.status === 'pending'}
+        class:danger={invitation.status === 'revoked'}
+        class="badge"
+      >
+        {stateTitle(invitation.status)}
+      </span>{#if invitation.accepted_at}<br /><small>
+          Accepted {formatDate(invitation.accepted_at)}{#if invitation.accepted_by_email}
+            by {invitation.accepted_by_email}{/if}
+        </small>{/if}{#if invitation.revoked_at}<br /><small>
+          Revoked {formatDate(invitation.revoked_at)}{#if invitation.revoked_by_email}
+            by {invitation.revoked_by_email}{/if}
+        </small>{/if}
+    </td>
+    <td>
+      {formatDate(invitation.expires_at)}<br /><small>Created {formatDate(invitation.created_at)}</small>
+    </td>
+    <td>
+      {#if canManage && invitation.status === 'pending'}<Button
+          variant="danger"
+          small
+          onclick={() => removeInvitation(invitation.id, invitation.email)}
+          disabled={write.busy || invitations.isPlaceholderData}
+        >
+          Revoke
+        </Button>{/if}
+    </td>
   {/snippet}
-  <ScrollTable label="Invitations" busy={invitations.isPlaceholderData}>
-    <table class="data-table">
-      <thead>
-        <tr>
-          <th>Email / invited by</th><th>Role</th><th>Status</th><th> Expires / created </th><th>
-            <span class="sr-only">Actions</span>
-          </th>
-        </tr>
-      </thead>
-      <tbody>
-        {#each invitations.data?.items ?? [] as invitation (invitation.id)}
-          <tr>
-            <td>
-              <strong>{invitation.email}</strong><br /><small>
-                Invited by {invitedBy(invitation)}
-              </small>
-            </td><td>
-              <span class="badge">{stateTitle(invitation.role)}</span>
-            </td>
-            <td>
-              <span
-                class:success={invitation.status === 'accepted'}
-                class:warning={invitation.status === 'pending'}
-                class:danger={invitation.status === 'revoked'}
-                class="badge"
-              >
-                {stateTitle(invitation.status)}
-              </span>{#if invitation.accepted_at}<br /><small>
-                  Accepted {formatDate(invitation.accepted_at)}{#if invitation.accepted_by_email}
-                    by {invitation.accepted_by_email}{/if}
-                </small>{/if}{#if invitation.revoked_at}<br /><small>
-                  Revoked {formatDate(invitation.revoked_at)}{#if invitation.revoked_by_email}
-                    by {invitation.revoked_by_email}{/if}
-                </small>{/if}
-            </td>
-            <td>
-              {formatDate(invitation.expires_at)}<br /><small>
-                Created {formatDate(invitation.created_at)}
-              </small>
-            </td>
-            <td>
-              {#if canManage && invitation.status === 'pending'}<Button
-                  variant="danger"
-                  small
-                  onclick={() => removeInvitation(invitation.id, invitation.email)}
-                  disabled={write.busy || invitations.isPlaceholderData}
-                >
-                  Revoke
-                </Button>{/if}
-            </td>
-          </tr>
-        {/each}
-      </tbody>
-    </table>
-  </ScrollTable>
-  <CursorPagination {...cursorPaginationProps(pagination, nextCursor)} label="Invitation pages" />
-</QueryView>
+</QueryTable>
 
 <style>
   td small {

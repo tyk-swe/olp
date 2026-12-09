@@ -130,9 +130,7 @@
       <section class="section" aria-labelledby="capability-heading">
         <ProviderCapabilityReviewStage
           provider={saved.provider}
-          models={saved.models.data?.items ?? []}
-          modelsPending={saved.models.isPending}
-          modelsError={saved.models.isError}
+          modelsQuery={saved.models}
           capabilityOptions={saved.capabilityOptions.data?.capabilities ?? []}
           optionsPending={saved.capabilityOptions.isPending}
           optionsError={saved.capabilityOptions.isError}
@@ -143,7 +141,6 @@
           nextCursor={saved.models.data?.nextCursor}
           onSave={models.review}
           onCertify={models.certify}
-          onRetryModels={() => saved.refetch()}
         />
       </section>
       <div class="form-actions is-sticky">

@@ -1,6 +1,7 @@
 <script lang="ts">
   import EmptyState from '#lib/components/EmptyState.svelte';
   import QueryView from '#lib/components/QueryView.svelte';
+  import QueryTable from '#lib/components/QueryTable.svelte';
   import PageTitle from '#lib/shell/branding/PageTitle.svelte';
   import PageHeader from '#lib/components/PageHeader.svelte';
   import { formatDate, stateLabel, stateTitle } from '#lib/format.js';
@@ -194,48 +195,27 @@
     </section>
     <section class="section" aria-labelledby="spans">
       <h2 id="spans">Linked spans</h2>
-      <QueryView
+      <QueryTable
         query={spans}
+        rows={spans.data?.items}
+        key={(span) => span.id}
+        label="Linked spans"
         loading="Loading spans…"
-        updating={spans.isFetching}
-        emptyWhen={!spans.isPlaceholderData && !spans.data?.items.length}
         compact
+        emptyTitle="No linked spans recorded"
+        columns={['Trace / span', 'Attempt', 'Category / status', 'Started', 'Ended']}
       >
-        {#snippet empty()}
-          <EmptyState title="No linked spans recorded" />
+        {#snippet row(span)}
+          <td>
+            <code>{span.trace_id}</code><br /><code>{span.span_id}</code>{#if span.parent_span_id}<br />Parent
+              <code>{span.parent_span_id}</code>{/if}
+          </td>
+          <td><code>{span.attempt_id ?? 'Run only'}</code></td>
+          <td>{stateTitle(span.category)} / {spanStatus[span.status]}</td>
+          <td>{spanTime(span.started_nanos)}</td>
+          <td>{spanTime(span.ended_nanos)}</td>
         {/snippet}
-        <ScrollTable label="Linked spans" busy={spans.isFetching}>
-          <table class="data-table">
-            <thead>
-              <tr>
-                <th scope="col">Trace / span</th><th scope="col">Attempt</th><th scope="col"> Category / status </th><th
-                  scope="col"
-                >
-                  Started
-                </th><th scope="col">Ended</th>
-              </tr>
-            </thead>
-            <tbody>
-              {#each spans.data?.items ?? [] as span (span.id)}
-                <tr>
-                  <td>
-                    <code>{span.trace_id}</code><br /><code>
-                      {span.span_id}
-                    </code>{#if span.parent_span_id}<br />Parent
-                      <code>{span.parent_span_id}</code>{/if}
-                  </td>
-                  <td><code>{span.attempt_id ?? 'Run only'}</code></td>
-                  <td>
-                    {stateTitle(span.category)} / {spanStatus[span.status]}
-                  </td>
-                  <td>{spanTime(span.started_nanos)}</td>
-                  <td>{spanTime(span.ended_nanos)}</td>
-                </tr>
-              {/each}
-            </tbody>
-          </table>
-        </ScrollTable>
-      </QueryView>
+      </QueryTable>
       <ListPager {pagination} query={spans} label="Span pages" />
     </section>
   {/if}

@@ -2,8 +2,7 @@
   import Button from '#lib/components/Button.svelte';
   import Callout from '#lib/components/Callout.svelte';
   import EmptyState from '#lib/components/EmptyState.svelte';
-  import QueryView from '#lib/components/QueryView.svelte';
-  import ScrollTable from '#lib/components/ScrollTable.svelte';
+  import QueryTable from '#lib/components/QueryTable.svelte';
   import Skeleton from '#lib/components/Skeleton.svelte';
   import { resolve } from '$app/paths';
   import { errorMessage } from '#lib/management/http.js';
@@ -44,54 +43,40 @@
       This installation does not store request metadata, so recent requests cannot be listed here.
     </EmptyState>
   {:else}
-    <QueryView
+    <QueryTable
       query={recentRequests}
-      compact
+      rows={recentRequests.data?.items}
+      key={(request) => request.id}
+      label="Five most recent requests"
       loading="Loading recent request metadata…"
       failure={errorMessage(recentRequests.error, 'Recent request metadata is unavailable.')}
       retryLabel="Try again"
-      emptyWhen={!recentRequests.data?.items.length}
+      busy={false}
+      compact
+      emptyTitle="No request metadata yet"
+      emptyText="Successful and failed attempts will appear here after a route is active."
+      columns={[
+        'Started',
+        'Route',
+        'Operation',
+        'Status',
+        { label: 'Latency', num: true },
+        { label: 'Details', hidden: true }
+      ]}
     >
-      {#snippet empty()}
-        <EmptyState title="No request metadata yet">
-          Successful and failed attempts will appear here after a route is active.
-        </EmptyState>
+      {#snippet row(request)}
+        <td>{formatDate(request.started_at)}</td>
+        <td><code>{request.route}</code></td>
+        <td>{request.operation} · {request.surface}</td>
+        <td>
+          <span class="badge {statusTone(request.status_code, request.error_class)}">
+            {statusLabel(request.status_code, request.error_class)}
+          </span>
+        </td>
+        <td class="num">{request.total_latency_ms == null ? '—' : `${request.total_latency_ms} ms`}</td>
+        <td><a class="table-link" href={resolve(`requests/${request.id}`)}> View timeline </a></td>
       {/snippet}
-      <ScrollTable label="Five most recent requests">
-        <table class="data-table">
-          <thead>
-            <tr>
-              <th>Started</th><th>Route</th><th>Operation</th><th> Status </th><th class="num">Latency</th><th>
-                <span class="sr-only">Details</span>
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {#each recentRequests.data?.items ?? [] as request (request.id)}
-              <tr>
-                <td>{formatDate(request.started_at)}</td>
-                <td><code>{request.route}</code></td>
-                <td>{request.operation} · {request.surface}</td>
-
-                <td>
-                  <span class="badge {statusTone(request.status_code, request.error_class)}">
-                    {statusLabel(request.status_code, request.error_class)}
-                  </span>
-                </td>
-
-                <td class="num">
-                  {request.total_latency_ms == null ? '—' : `${request.total_latency_ms} ms`}
-                </td>
-
-                <td>
-                  <a class="table-link" href={resolve(`requests/${request.id}`)}> View timeline </a>
-                </td>
-              </tr>
-            {/each}
-          </tbody>
-        </table>
-      </ScrollTable>
-    </QueryView>
+    </QueryTable>
   {/if}
 </section>
 

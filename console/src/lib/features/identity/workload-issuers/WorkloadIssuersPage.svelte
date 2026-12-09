@@ -7,15 +7,13 @@
   import { useRole } from '#lib/session/useRole.svelte.js';
   import { useMutation } from '#lib/editing/action.svelte.js';
   import { focusFormError } from '#lib/editing/focusError.js';
-  import QueryView from '#lib/components/QueryView.svelte';
+  import QueryTable from '#lib/components/QueryTable.svelte';
   import { listIssuers, saveIssuer, issuerInput, type Issuer, type IssuerWrite } from './api';
   import { issuerDraft, validateIssuer, type IssuerField } from './issuerDraft';
   import IssuerFields from './IssuerFields.svelte';
   import { workloadIssuerKeys } from './workloadIssuerKeys';
   import Callout from '#lib/components/Callout.svelte';
   import Dialog from '#lib/components/Dialog.svelte';
-  import EmptyState from '#lib/components/EmptyState.svelte';
-  import ScrollTable from '#lib/components/ScrollTable.svelte';
   import StatusBadge from '#lib/components/StatusBadge.svelte';
   import { confirmAction } from '#lib/components/confirm.js';
   import { notify } from '#lib/components/toasts.svelte.js';
@@ -115,57 +113,42 @@
 {#if pageError && !opened}<div class="problem">
     <Callout tone="danger">{pageError}</Callout>
   </div>{/if}
-<QueryView
+<QueryTable
   {query}
+  rows={query.data}
+  key={(value) => value.id}
+  label="Workload issuers"
   loading="Loading issuers…"
   errorTitle="Issuers could not be loaded"
   failure="Check your connection and try again."
-  emptyWhen={(query.data ?? []).length === 0}
+  busy={false}
+  emptyTitle="No workload issuers yet"
+  emptyText="Add an issuer to let workloads authenticate without an API key."
+  columns={['Name', 'Issuer URL', 'Status', { label: 'Actions', hidden: true }]}
 >
-  {#snippet empty()}<EmptyState title="No workload issuers yet">
-      Add an issuer to let workloads authenticate without an API key.
-    </EmptyState>{/snippet}
-  <ScrollTable label="Workload issuers">
-    <table class="data-table">
-      <thead>
-        <tr>
-          <th scope="col">Name</th><th scope="col">Issuer URL</th><th scope="col"> Status </th><th scope="col">
-            <span class="sr-only">Actions</span>
-          </th>
-        </tr>
-      </thead>
-      <tbody>
-        {#each query.data ?? [] as value (value.id)}
-          <tr>
-            <td><strong>{value.name}</strong></td>
-            <td><code class="issuer">{value.issuer}</code></td>
-            <td>
-              <StatusBadge
-                label={value.enabled ? 'Enabled' : 'Disabled'}
-                tone={value.enabled ? 'success' : 'neutral'}
-              />
-            </td>
-            <td>
-              <div class="row-actions">
-                <Button small disabled={busy} onclick={() => open(value)} aria-label={`Edit ${value.name}`}>
-                  {editable ? 'Edit' : 'View'}
-                </Button>{#if editable && value.enabled}<Button
-                    variant="danger"
-                    small
-                    disabled={busy}
-                    onclick={() => disable(value)}
-                    aria-label={`Disable ${value.name}`}
-                  >
-                    Disable
-                  </Button>{/if}
-              </div>
-            </td>
-          </tr>
-        {/each}
-      </tbody>
-    </table>
-  </ScrollTable>
-</QueryView>
+  {#snippet row(value)}
+    <td><strong>{value.name}</strong></td>
+    <td><code class="issuer">{value.issuer}</code></td>
+    <td>
+      <StatusBadge label={value.enabled ? 'Enabled' : 'Disabled'} tone={value.enabled ? 'success' : 'neutral'} />
+    </td>
+    <td>
+      <div class="row-actions">
+        <Button small disabled={busy} onclick={() => open(value)} aria-label={`Edit ${value.name}`}>
+          {editable ? 'Edit' : 'View'}
+        </Button>{#if editable && value.enabled}<Button
+            variant="danger"
+            small
+            disabled={busy}
+            onclick={() => disable(value)}
+            aria-label={`Disable ${value.name}`}
+          >
+            Disable
+          </Button>{/if}
+      </div>
+    </td>
+  {/snippet}
+</QueryTable>
 {#if opened}
   <Dialog
     title={editing ? `Edit ${editing.name}` : 'New workload issuer'}
