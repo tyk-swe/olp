@@ -1,17 +1,15 @@
 <script lang="ts">
   import { createQuery, keepPreviousData, useQueryClient } from '@tanstack/svelte-query';
-  import Callout from '#lib/components/Callout.svelte';
+  import Button from '#lib/components/Button.svelte';
   import { confirmAction } from '#lib/components/confirm.js';
-  import CursorPagination from '#lib/components/CursorPagination.svelte';
-  import EmptyState from '#lib/components/EmptyState.svelte';
-  import QueryView from '#lib/components/QueryView.svelte';
+  import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import ReadOnlyNote from '#lib/components/ReadOnlyNote.svelte';
   import { notify } from '#lib/components/toasts.svelte.js';
   import { apiKeyQueries } from '#lib/domain/api-keys/queries.js';
   import { projectQueries } from '#lib/domain/projects/queries.js';
   import { providerQueries } from '#lib/domain/providers/queries.js';
   import { useAction, useMutation } from '#lib/editing/action.svelte.js';
-  import { cursorPaginationProps, emptyCursorHistory } from '#lib/listing/pagination.js';
+  import { emptyCursorHistory } from '#lib/listing/pagination.js';
   import { errorMessage } from '#lib/management/http.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
   import {
@@ -174,28 +172,22 @@
   const editorTitle = $derived(editing ? `${editing.current ? 'Edit' : 'Create'} ${section.noun}` : '');
 </script>
 
-<div class="section management">
+<div class="section management stack">
   <div class="toolbar">
     <div class="page-actions">
       {#if allowed}
-        <button
-          type="button"
-          class="button button-primary button-sm"
+        <Button
+          variant="primary"
+          small
           disabled={!!editing || publishMutation.busy}
           onclick={() => (editing = { kind })}
         >
           Create {section.noun}
-        </button>
+        </Button>
       {/if}
-      <button
-        type="button"
-        class="button button-secondary button-sm"
-        disabled={publishMutation.busy || selected.isFetching}
-        aria-busy={selected.isFetching}
-        onclick={() => selected.refetch()}
-      >
+      <Button small busy={selected.isFetching} disabled={publishMutation.busy} onclick={() => selected.refetch()}>
         Refresh
-      </button>
+      </Button>
     </div>
   </div>
 
@@ -204,88 +196,54 @@
       Read only. Changes require configure permission and project manager or global authority.
     </ReadOnlyNote>
   {/if}
-  {#if error}<Callout tone="danger">{error}</Callout>{/if}
+  <FormErrorSummary message={error} />
 
-  <QueryView
-    query={selected}
-    loading={`Loading ${kind}…`}
-    updating={selected.isPlaceholderData}
-    emptyWhen={!selected.isPlaceholderData && !selected.data?.items.length}
-  >
-    {#snippet empty()}
-      {#if kind === 'routes'}
-        <EmptyState title="No code routes yet">
-          Connect a subscription account, assign an API key, and generate setup for Codex CLI, Claude Code, or OpenCode
-          in one guided flow.
-          {#snippet action()}
-            {#if allowed}
-              <div class="empty-actions">
-                {#if onQuickSetup}
-                  <button type="button" class="button button-primary" onclick={onQuickSetup}> Quick setup </button>
-                {/if}
-                <button type="button" class="button button-secondary" onclick={() => (editing = { kind: 'routes' })}>
-                  Create route manually
-                </button>
-              </div>
-            {/if}
-          {/snippet}
-        </EmptyState>
-      {:else}
-        <EmptyState title={`No ${section.empty} in this project`}>
-          {#snippet action()}
-            {#if allowed}
-              <button type="button" class="button button-primary" onclick={() => (editing = { kind })}>
-                Create {section.noun}
-              </button>
-            {/if}
-          {/snippet}
-        </EmptyState>
-      {/if}
-    {/snippet}
-
-    {#if kind === 'accounts'}
-      <CodeAccountList
-        items={accounts.data?.items ?? []}
-        {directory}
-        {allowed}
-        busy={!!editing || publishMutation.busy || accounts.isPlaceholderData}
-        onEdit={(account) => (editing = { kind: 'accounts', current: account })}
-        onInspect={(account) => (inspectedAccount = account)}
-      />
-    {:else if kind === 'pools'}
-      <CodePoolList
-        items={pools.data?.items ?? []}
-        {directory}
-        {allowed}
-        busy={!!editing || pools.isPlaceholderData}
-        onEdit={(pool) => (editing = { kind: 'pools', current: pool })}
-      />
-    {:else if kind === 'routes'}
-      <CodeRouteList
-        items={routes.data?.items ?? []}
-        {directory}
-        {allowed}
-        busy={!!editing || publishMutation.busy || routes.isPlaceholderData}
-        onEdit={(route) => (editing = { kind: 'routes', current: route })}
-        onPublish={publish}
-        onConnect={(route) => (connectRoute = route)}
-        onRevisions={(route) => (revisionsRoute = route)}
-      />
-    {:else}
-      <CodeBudgetList
-        items={budgets.data?.items ?? []}
-        {directory}
-        {allowed}
-        busy={!!editing || budgets.isPlaceholderData}
-        onEdit={(budget) => (editing = { kind: 'budgets', current: budget })}
-      />
-    {/if}
-  </QueryView>
-
-  <CursorPagination
-    {...cursorPaginationProps(paging, selected.isPlaceholderData ? undefined : selected.data?.nextCursor)}
-    label={`${kind} pages`}
-  />
+  {#if kind === 'accounts'}
+    <CodeAccountList
+      query={accounts}
+      {paging}
+      {directory}
+      {allowed}
+      busy={!!editing || publishMutation.busy || accounts.isPlaceholderData}
+      onCreate={() => (editing = { kind })}
+      onEdit={(account) => (editing = { kind: 'accounts', current: account })}
+      onInspect={(account) => (inspectedAccount = account)}
+    />
+  {:else if kind === 'pools'}
+    <CodePoolList
+      query={pools}
+      {paging}
+      {directory}
+      {allowed}
+      busy={!!editing || pools.isPlaceholderData}
+      onCreate={() => (editing = { kind })}
+      onEdit={(pool) => (editing = { kind: 'pools', current: pool })}
+    />
+  {:else if kind === 'routes'}
+    <CodeRouteList
+      query={routes}
+      {paging}
+      {directory}
+      {allowed}
+      busy={!!editing || publishMutation.busy || routes.isPlaceholderData}
+      onCreate={() => (editing = { kind: 'routes' })}
+      {onQuickSetup}
+      onEdit={(route) => (editing = { kind: 'routes', current: route })}
+      onPublish={publish}
+      onConnect={(route) => (connectRoute = route)}
+      onRevisions={(route) => (revisionsRoute = route)}
+    />
+  {:else}
+    <CodeBudgetList
+      query={budgets}
+      {paging}
+      {directory}
+      {allowed}
+      busy={!!editing || budgets.isPlaceholderData}
+      onCreate={() => (editing = { kind })}
+      onEdit={(budget) => (editing = { kind: 'budgets', current: budget })}
+    />
+  {/if}
 </div>
 
 <CodeManagementDialogs
@@ -317,15 +275,6 @@
 
 <style>
   .management {
-    display: grid;
-    gap: 1rem;
     margin-top: 0;
-  }
-
-  .empty-actions {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: center;
-    gap: 0.5rem;
   }
 </style>

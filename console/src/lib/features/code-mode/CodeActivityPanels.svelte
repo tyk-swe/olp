@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Button from '#lib/components/Button.svelte';
   import CopyButton from '#lib/components/CopyButton.svelte';
   import { formatDate, stateTitle } from '#lib/format.js';
   import type { components } from '#lib/management/schema.js';
@@ -49,13 +50,7 @@
               class="button button-quiet button-sm"
             />
             {#if onFilterEndUser}
-              <button
-                type="button"
-                class="button button-quiet button-sm"
-                onclick={() => onFilterEndUser(refusal.end_user_digest!)}
-              >
-                Filter
-              </button>
+              <Button variant="quiet" small onclick={() => onFilterEndUser(refusal.end_user_digest!)}>Filter</Button>
             {/if}
           </dd>
         {/if}

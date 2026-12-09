@@ -90,25 +90,25 @@
 
     <SelectField
       label="Pool access"
-      error={undefined}
       hint={kind === 'personal'
         ? 'Personal pools only accept API keys issued by their owner. Pool access cannot change after creation.'
         : 'Shared pools serve any explicitly authorized project API key below.'}
       full
       bind:value={kind}
       disabled={!!current}
-    >
-      {#each Object.entries(poolKindLabels) as [value, label] (value)}
-        <option {value}>{label}</option>
-      {/each}
-    </SelectField>
+      options={poolKindLabels}
+    />
 
     {#if kind === 'personal'}
-      <SelectField label="Owner" error={fieldErrors.owner} full bind:value={owner} disabled={!!current}>
-        <option value="">Choose a project member</option>
-        {#each members.data ?? [] as member (member.user_id)}
-          <option value={member.user_id}>{member.email}</option>
-        {/each}
+      <SelectField
+        label="Owner"
+        error={fieldErrors.owner}
+        full
+        bind:value={owner}
+        disabled={!!current}
+        placeholder="Choose a project member"
+        options={(members.data ?? []).map((member) => ({ value: member.user_id, label: member.email }))}
+      >
         {#if owner && !members.data?.some((m) => m.user_id === owner)}
           <option value={owner}>{owner}</option>
         {/if}
@@ -145,7 +145,7 @@
         {#each accountIds as id (id)}
           {@const account = accounts.find((item) => item.id === id)}
           {#if account}
-            <FormField label={`Weight for ${account.name}`} error={undefined} full>
+            <FormField label={`Weight for ${account.name}`} full>
               {#snippet control(attributes)}
                 <input
                   {...attributes}
@@ -207,7 +207,6 @@
   }
 
   .muted {
-    color: var(--foreground-muted);
     font-size: var(--text-caption);
   }
 </style>

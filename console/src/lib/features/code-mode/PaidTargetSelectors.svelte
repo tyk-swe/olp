@@ -1,4 +1,5 @@
 <script lang="ts">
+  import SelectField from '#lib/components/SelectField.svelte';
   import type { CodeRouteWrite } from '#lib/features/code-mode/api.js';
   import type { PaidTargetOption } from './presentation';
 
@@ -6,7 +7,6 @@
 
   let {
     targets,
-    prefix,
     label,
     emptyLabel,
     onchange,
@@ -14,7 +14,6 @@
     providers
   }: {
     targets: PaidTargets;
-    prefix: string;
     label: string;
     emptyLabel: string;
     onchange: (targets: PaidTargets) => void;
@@ -25,43 +24,29 @@
 
 {#each models as model (model)}
   {@const target = targets[model]}
-  <div class="form-field">
-    <label for={prefix + '-provider-' + model}>
-      {label} provider for {model}
-    </label>
-    <select
-      id={prefix + '-provider-' + model}
-      value={target?.provider_id ?? ''}
-      onchange={(event) => onchange({ ...targets, [model]: { provider_id: event.currentTarget.value, slot_id: '' } })}
-    >
-      <option value="">{emptyLabel}</option>
-      {#each providers as provider (provider.id)}<option value={provider.id}>
-          {provider.name}
-        </option>{/each}
-      {#if target?.provider_id && !providers.some((provider) => provider.id === target.provider_id)}<option
-          value={target.provider_id}
-        >
-          {target.provider_id} · current selection
-        </option>{/if}
-    </select>
-    {#if target?.provider_id}
-      <label for={prefix + '-slot-' + model}>
-        {label} credential slot for {model}
-      </label>
-      <select
-        id={prefix + '-slot-' + model}
-        value={target.slot_id ?? ''}
-        onchange={(event) =>
-          onchange({ ...targets, [model]: { provider_id: target.provider_id, slot_id: event.currentTarget.value } })}
-        required
-      >
-        <option value="">Choose a credential slot</option>
-        {#each providers.find((provider) => provider.id === target.provider_id)?.slots ?? [] as slot (slot.id)}<option
-            value={slot.id}
-          >
-            {slot.name || slot.id}
-          </option>{/each}
-      </select>
+  <SelectField
+    label={`${label} provider for ${model}`}
+    value={target?.provider_id ?? ''}
+    onchange={(event) => onchange({ ...targets, [model]: { provider_id: event.currentTarget.value, slot_id: '' } })}
+    placeholder={emptyLabel}
+    options={providers.map((provider) => ({ value: provider.id, label: provider.name }))}
+  >
+    {#if target?.provider_id && !providers.some((provider) => provider.id === target.provider_id)}
+      <option value={target.provider_id}>{target.provider_id} · current selection</option>
     {/if}
-  </div>
+  </SelectField>
+  {#if target?.provider_id}
+    <SelectField
+      label={`${label} credential slot for ${model}`}
+      value={target.slot_id ?? ''}
+      onchange={(event) =>
+        onchange({ ...targets, [model]: { provider_id: target.provider_id, slot_id: event.currentTarget.value } })}
+      required
+      placeholder="Choose a credential slot"
+      options={(providers.find((provider) => provider.id === target.provider_id)?.slots ?? []).map((slot) => ({
+        value: slot.id,
+        label: slot.name || slot.id
+      }))}
+    />
+  {/if}
 {/each}

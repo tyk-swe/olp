@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Button from '#lib/components/Button.svelte';
   import CopyButton from '#lib/components/CopyButton.svelte';
   import StatusBadge from '#lib/components/StatusBadge.svelte';
   import { formatDate } from '#lib/format.js';
@@ -35,25 +36,18 @@
   {@const keyName = directory?.keys.get(item.api_key_id)}
   {#snippet actions()}
     {#if onShowAttempts}
-      <button
-        type="button"
-        class="button button-secondary button-sm"
-        disabled={stale}
-        onclick={() => onShowAttempts(item.id)}
-      >
-        View attempts
-      </button>
+      <Button small disabled={stale} onclick={() => onShowAttempts(item.id)}>View attempts</Button>
     {/if}
     {#if allowed && !item.retired_at}
-      <button
-        type="button"
-        class="button button-danger button-sm"
+      <Button
+        variant="danger"
+        small
+        busy={retiringKey === item.id}
         disabled={stale || !!retiringKey}
-        aria-busy={retiringKey === item.id}
         onclick={() => onRetire(item)}
       >
         {retiringKey === item.id ? 'Retiring…' : 'Retire tree'}
-      </button>
+      </Button>
     {/if}
   {/snippet}
   <ResourceCard

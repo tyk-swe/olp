@@ -84,7 +84,6 @@
   }
 
   .muted {
-    color: var(--foreground-muted);
     font-size: var(--text-caption);
   }
 

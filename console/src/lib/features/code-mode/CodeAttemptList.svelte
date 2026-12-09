@@ -1,5 +1,6 @@
 <script lang="ts">
   import Advanced from '#lib/components/Advanced.svelte';
+  import Button from '#lib/components/Button.svelte';
   import StatusBadge from '#lib/components/StatusBadge.svelte';
   import { formatDate, stateLabel, stateTitle } from '#lib/format.js';
   import { errorMessage } from '#lib/management/http.js';
@@ -55,14 +56,13 @@
   {@const decision = decisionByAttempt.get(attempt.id)}
   {#snippet actions()}
     {#if attempt.paid_binding_id ?? attempt.binding_id}
-      <button
-        type="button"
-        class="button button-secondary button-sm"
+      <Button
+        small
         disabled={stale}
         onclick={() => onShowConversation((attempt.paid_binding_id ?? attempt.binding_id)!)}
       >
         Conversation attempts
-      </button>
+      </Button>
     {/if}
   {/snippet}
   <ResourceCard title={`${attempt.operation} · ${attempt.model}`} {actions}>
@@ -214,7 +214,6 @@
   }
 
   .muted {
-    color: var(--foreground-muted);
     font-size: var(--text-caption);
   }
 </style>

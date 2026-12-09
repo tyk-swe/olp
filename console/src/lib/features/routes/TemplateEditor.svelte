@@ -1,4 +1,6 @@
 <script lang="ts">
+  import CheckField from '#lib/components/CheckField.svelte';
+  import FormActions from '#lib/components/FormActions.svelte';
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import { untrack } from 'svelte';
   import { useQueryClient } from '@tanstack/svelte-query';
@@ -59,11 +61,14 @@
 <form class="card form-card" onsubmit={submit}>
   <h2>{current ? 'Edit template' : 'Create template'}</h2>
   <InputField label="Name" error={errors.name} required pattern={'[a-z0-9][a-z0-9\\-]{0,62}'} bind:value={draft.name} />
-  <SelectField label="Project" error={errors.project} disabled={Boolean(baseline)} bind:value={draft.project}>
-    <option value=""> Installation </option>{#each projects as item (item.id)}<option value={item.id}>
-        {item.name}
-      </option>{/each}
-  </SelectField>
+  <SelectField
+    label="Project"
+    error={errors.project}
+    disabled={Boolean(baseline)}
+    bind:value={draft.project}
+    placeholder="Installation"
+    options={projects.map((item) => ({ value: item.id, label: item.name }))}
+  />
   <InputField
     label="Provider selector"
     error={errors.selector}
@@ -97,11 +102,7 @@
     required
     bind:value={draft.attempts}
   />
-  <SelectField label="Fidelity" error={errors.fidelity} bind:value={draft.fidelity}>
-    {#each fidelityOptions as option (option.value)}<option value={option.value}>
-        {option.label}
-      </option>{/each}
-  </SelectField>
+  <SelectField label="Fidelity" error={errors.fidelity} bind:value={draft.fidelity} options={fidelityOptions} />
   <TextareaField
     label="Routing policy JSON"
     error={errors.policy}
@@ -109,9 +110,7 @@
     bind:value={draft.policy}
     placeholder="Leave blank to inherit"
   />
-  <label class="check-field">
-    <input type="checkbox" bind:checked={draft.publish} />Automatically publish generated routes
-  </label>
+  <CheckField label="Automatically publish generated routes" bind:checked={draft.publish} />
   {#if draft.publish}<Callout tone="warning">
       Applying this template or activating a matching provider can publish routes immediately
     </Callout>{/if}
@@ -119,15 +118,5 @@
     <ConflictNotice notice="newer" onReload={reload} disabled={action.busy} />
   {/if}
   <FormErrorSummary message={action.error} />
-  <div class="form-actions is-sticky">
-    <button class="button button-primary" disabled={action.busy} aria-busy={action.busy || undefined}>
-      Save template
-    </button>
-  </div>
+  <FormActions sticky submit="Save template" busy={action.busy} />
 </form>
-
-<style>
-  .form-actions {
-    grid-column: 1 / -1;
-  }
-</style>

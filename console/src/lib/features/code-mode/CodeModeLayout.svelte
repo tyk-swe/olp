@@ -1,8 +1,9 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
   import { createQuery } from '@tanstack/svelte-query';
-  import Callout from '#lib/components/Callout.svelte';
+  import Button from '#lib/components/Button.svelte';
   import EmptyState from '#lib/components/EmptyState.svelte';
+  import QueryError from '#lib/components/QueryError.svelte';
   import Skeleton from '#lib/components/Skeleton.svelte';
   import { projectQueries } from '#lib/domain/projects/queries.js';
   import { confirmDiscardChanges, guardUnsavedChanges } from '#lib/editing/unsavedChanges.js';
@@ -83,7 +84,7 @@
 <SectionLayout>
   {#snippet actions()}
     {#if allowed && projectId}
-      <button type="button" class="button button-primary" onclick={() => (quickSetupOpen = true)}> Quick setup </button>
+      <Button variant="primary" onclick={() => (quickSetupOpen = true)}>Quick setup</Button>
     {/if}
   {/snippet}
 
@@ -93,12 +94,12 @@
     {:else if projects.isPending}
       <Skeleton label="Loading projects…" rows={3} />
     {:else if projects.isLoadingError}
-      <Callout tone="danger" title="Projects could not be loaded">
-        Check your connection and try again.
-        {#snippet actions()}
-          <button class="button button-secondary" type="button" onclick={() => projects.refetch()}> Try again </button>
-        {/snippet}
-      </Callout>
+      <QueryError
+        query={projects}
+        title="Projects could not be loaded"
+        message="Check your connection and try again."
+        retryLabel="Try again"
+      />
     {:else if !projects.data?.length}
       <EmptyState title="No projects yet">
         Code mode accounts, pools and routes belong to a project. Create a project first.

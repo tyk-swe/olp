@@ -3,6 +3,9 @@
   import { useAction, useMutation } from '#lib/editing/action.svelte.js';
   import { formProblem } from '#lib/editing/validation.js';
   import PageTitle from '#lib/shell/branding/PageTitle.svelte';
+  import Button from '#lib/components/Button.svelte';
+  import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
+  import SelectField from '#lib/components/SelectField.svelte';
   import { confirmAction } from '#lib/components/confirm.js';
   import EmptyState from '#lib/components/EmptyState.svelte';
   import PageHeader from '#lib/components/PageHeader.svelte';
@@ -108,9 +111,7 @@
 {#if route.data?.draft_id}
   <Tabs label="Route" tabs={routeTabs(route.data.draft_id, routeId)} />
 {/if}
-{#if errorMessage}<div class="inline-problem" role="alert">
-    {errorMessage}
-  </div>{/if}
+<FormErrorSummary message={errorMessage} />
 <QueryView query={revisions} loading="Loading revision history…" emptyWhen={!revisions.data?.length}>
   {#snippet empty()}
     <EmptyState title="No activated revisions">Activate a validated route draft to create revision 1.</EmptyState>
@@ -118,29 +119,25 @@
   <section class="card stack-card" aria-labelledby="compare-heading">
     <h2 id="compare-heading">Compare revisions</h2>
     <div class="compare-fields">
-      <div class="form-field">
-        <label for="compare-from">From</label><select id="compare-from" bind:value={fromRevision}>
-          {#each revisions.data ?? [] as revision (revision.id)}<option value={revision.id}>
-              Revision {revision.revision}
-            </option>{/each}
-        </select>
-      </div>
-      <div class="form-field">
-        <label for="compare-to">To</label><select id="compare-to" bind:value={toRevision}>
-          {#each revisions.data ?? [] as revision (revision.id)}<option value={revision.id}>
-              Revision {revision.revision}
-            </option>{/each}
-        </select>
-      </div>
-      <button
-        class="button button-secondary"
-        type="button"
-        onclick={compareRevisions}
-        disabled={busy === 'diff'}
-        aria-busy={busy === 'diff' || undefined}
-      >
+      <SelectField
+        label="From"
+        bind:value={fromRevision}
+        options={(revisions.data ?? []).map((revision) => ({
+          value: revision.id,
+          label: `Revision ${revision.revision}`
+        }))}
+      />
+      <SelectField
+        label="To"
+        bind:value={toRevision}
+        options={(revisions.data ?? []).map((revision) => ({
+          value: revision.id,
+          label: `Revision ${revision.revision}`
+        }))}
+      />
+      <Button busy={busy === 'diff'} onclick={compareRevisions}>
         {busy === 'diff' ? 'Comparing…' : 'Compare'}
-      </button>
+      </Button>
     </div>
   </section>
   {#if revisionDiff}<RevisionDiff diff={revisionDiff} />{/if}
@@ -178,15 +175,14 @@
               </td><td data-label="Deadline / attempts">
                 {formatInteger(revision.overall_timeout_ms)} ms / {revision.max_attempts}
               </td><td data-label="Targets">{revision.targets.length}</td><td class="revision-action">
-                {#if canManage}<button
-                    class="button button-secondary button-sm"
-                    type="button"
+                {#if canManage}<Button
+                    small
+                    busy={busy === `restore-${revision.id}`}
                     onclick={() => restore(revision)}
                     disabled={Boolean(busy)}
-                    aria-busy={busy === `restore-${revision.id}` || undefined}
                   >
                     {busy === `restore-${revision.id}` ? 'Restoring…' : 'Restore as draft'}
-                  </button>{/if}
+                  </Button>{/if}
               </td>
             </tr>{/each}
         </tbody>
@@ -212,12 +208,12 @@
     align-items: end;
     gap: var(--space);
   }
-  .compare-fields .form-field {
+  .compare-fields :global(.form-field) {
     flex: 1 1 12rem;
     max-width: 20rem;
   }
   @media (max-width: 40rem) {
-    .compare-fields .form-field {
+    .compare-fields :global(.form-field) {
       max-width: none;
     }
     .revision-table-shell :global(.table-shell) {
@@ -268,7 +264,7 @@
     .revision-table tbody .revision-action::before {
       display: none;
     }
-    .revision-table tbody .revision-action .button {
+    .revision-table tbody .revision-action :global(.button) {
       width: 100%;
     }
   }

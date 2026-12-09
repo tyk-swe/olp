@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Button from '#lib/components/Button.svelte';
   import FormField from '#lib/components/FormField.svelte';
   import { isValidModelIdentifier, parseModelTokens } from './drafts';
 
@@ -119,14 +120,7 @@
             if (draft.trim()) addMany(draft);
           }}
         />
-        <button
-          type="button"
-          class="button button-secondary button-sm"
-          disabled={disabled || !draft.trim()}
-          onclick={() => addMany(draft)}
-        >
-          Add
-        </button>
+        <Button small disabled={disabled || !draft.trim()} onclick={() => addMany(draft)}>Add</Button>
       </div>
       {#if unselectedSuggestions.length}
         <div class="suggestions">

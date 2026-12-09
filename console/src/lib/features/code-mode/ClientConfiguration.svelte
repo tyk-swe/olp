@@ -3,9 +3,12 @@
   import { resolve } from '$app/paths';
   import { createQuery } from '@tanstack/svelte-query';
   import Advanced from '#lib/components/Advanced.svelte';
+  import Button from '#lib/components/Button.svelte';
   import Callout from '#lib/components/Callout.svelte';
   import CopyButton from '#lib/components/CopyButton.svelte';
+  import InputField from '#lib/components/InputField.svelte';
   import SegmentedRadioGroup from '#lib/components/SegmentedRadioGroup.svelte';
+  import SelectField from '#lib/components/SelectField.svelte';
   import Skeleton from '#lib/components/Skeleton.svelte';
   import { errorMessage } from '#lib/management/http.js';
   import {
@@ -83,9 +86,9 @@
   }
 </script>
 
-<section class="client-config" aria-label="Client configuration">
+<section class="client-config stack" aria-label="Client configuration">
   {#if pickerConfig}
-    <div class="selection" aria-busy={configuration.isFetching}>
+    <div class="selection stack" aria-busy={configuration.isFetching}>
       <div class="picker-row">
         {#if pickerConfig.supported_clients.length > 1}
           <SegmentedRadioGroup
@@ -112,47 +115,29 @@
       </div>
 
       <div class="model-grid">
-        <div class="form-field">
-          <label for={ids.model}>Model</label>
-          <select
-            id={ids.model}
-            value={pickerConfig.model}
-            onchange={(event) => select({ model: event.currentTarget.value })}
-          >
-            {#each pickerConfig.native_models as model (model)}
-              <option value={model}>{model}</option>
-            {/each}
-          </select>
-        </div>
+        <SelectField
+          label="Model"
+          value={pickerConfig.model}
+          onchange={(event) => select({ model: event.currentTarget.value })}
+          options={pickerConfig.native_models.map((model) => ({ value: model, label: model }))}
+        />
 
         {#if pickerConfig.plan_model != null && pickerConfig.native_models.length > 1}
-          <div class="form-field">
-            <label for={ids.planModel}>Planning model</label>
-            <select
-              id={ids.planModel}
-              value={pickerConfig.plan_model}
-              onchange={(event) => select({ plan_model: event.currentTarget.value })}
-            >
-              {#each pickerConfig.native_models as model (model)}
-                <option value={model}>{model}</option>
-              {/each}
-            </select>
-          </div>
+          <SelectField
+            label="Planning model"
+            value={pickerConfig.plan_model}
+            onchange={(event) => select({ plan_model: event.currentTarget.value })}
+            options={pickerConfig.native_models.map((model) => ({ value: model, label: model }))}
+          />
         {/if}
 
         {#if pickerConfig.small_model != null && pickerConfig.native_models.length > 1}
-          <div class="form-field">
-            <label for={ids.smallModel}>Background model</label>
-            <select
-              id={ids.smallModel}
-              value={pickerConfig.small_model}
-              onchange={(event) => select({ small_model: event.currentTarget.value })}
-            >
-              {#each pickerConfig.native_models as model (model)}
-                <option value={model}>{model}</option>
-              {/each}
-            </select>
-          </div>
+          <SelectField
+            label="Background model"
+            value={pickerConfig.small_model}
+            onchange={(event) => select({ small_model: event.currentTarget.value })}
+            options={pickerConfig.native_models.map((model) => ({ value: model, label: model }))}
+          />
         {/if}
       </div>
     </div>
@@ -162,14 +147,8 @@
     <Callout tone="danger">
       {errorMessage(configuration.error)}
       {#snippet actions()}
-        <button class="button button-secondary button-sm" type="button" onclick={() => configuration.refetch()}>
-          Retry
-        </button>
-        {#if chosen}
-          <button type="button" class="button button-quiet button-sm" onclick={() => (chosen = undefined)}>
-            Reset choices
-          </button>
-        {/if}
+        <Button small onclick={() => configuration.refetch()}>Retry</Button>
+        {#if chosen}<Button variant="quiet" small onclick={() => (chosen = undefined)}>Reset choices</Button>{/if}
       {/snippet}
     </Callout>
   {:else if !config}
@@ -251,27 +230,18 @@
 
   {#if onGatewayURLChange}
     <Advanced label="Gateway address" open={configuration.isError}>
-      <div class="form-field">
-        <label for={ids.gateway}>Public gateway URL</label>
-        <input
-          id={ids.gateway}
-          type="url"
-          value={gatewayURL}
-          onchange={(event) => onGatewayURLChange(event.currentTarget.value)}
-        />
-        <small> Override when clients reach the gateway at a different origin than this console. </small>
-      </div>
+      <InputField
+        label="Public gateway URL"
+        hint="Override when clients reach the gateway at a different origin than this console."
+        type="url"
+        value={gatewayURL}
+        onchange={(event) => onGatewayURLChange(event.currentTarget.value)}
+      />
     </Advanced>
   {/if}
 </section>
 
 <style>
-  .client-config,
-  .selection {
-    display: grid;
-    gap: 1rem;
-  }
-
   .picker-row {
     display: flex;
     flex-wrap: wrap;

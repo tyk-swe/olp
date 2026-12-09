@@ -1,5 +1,6 @@
 <script lang="ts">
   import Callout from '#lib/components/Callout.svelte';
+  import SelectField from '#lib/components/SelectField.svelte';
   import type { RouteDraftEditorState } from './routeDraftEditor.svelte';
   import { fidelityOptions, type FidelityMode } from './routeFidelity';
   let { editor }: { editor: RouteDraftEditorState } = $props();
@@ -14,24 +15,14 @@
 
 <section class="card stack-card" aria-labelledby="route-fidelity-heading">
   <h2 id="route-fidelity-heading">Route fidelity</h2>
-  <div class="form-field">
-    <label for="route-fidelity">Fidelity mode</label>
-    <select
-      id="route-fidelity"
-      value={mode}
-      disabled={!editor.canManage || Boolean(editor.busy)}
-      onchange={(event) => change(event.currentTarget.value)}
-      aria-describedby="route-fidelity-help"
-    >
-      {#each fidelityOptions as option (option.value)}<option value={option.value}>
-          {option.label}
-        </option>{/each}
-    </select>
-    <small id="route-fidelity-help">
-      Routes are strict unless you declare them transformed. Native identity and qualified translation describe
-      individual plans.
-    </small>
-  </div>
+  <SelectField
+    label="Fidelity mode"
+    hint="Routes are strict unless you declare them transformed. Native identity and qualified translation describe individual plans."
+    value={mode}
+    disabled={!editor.canManage || Boolean(editor.busy)}
+    onchange={(event) => change(event.currentTarget.value)}
+    options={fidelityOptions}
+  />
   {#if changed}<div role="status">
       <Callout tone="warning">
         Draft fidelity changes from {saved} to {mode}. Activation publishes the change as a new revision of this route.

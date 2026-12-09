@@ -126,9 +126,12 @@ it('loads account filter choices even when displayed attempts are paid-only', as
   });
   const target = render();
   await eventually(() => {
-    const options = Array.from(target.querySelectorAll<HTMLOptionElement>('#code-filter-account option')).map(
-      (option) => option.textContent?.trim()
+    const accountLabel = Array.from(target.querySelectorAll('label')).find(
+      (label) => label.textContent?.trim() === 'Account'
     );
+    const options = Array.from(
+      target.querySelectorAll<HTMLOptionElement>(`#${CSS.escape(accountLabel?.htmlFor ?? '')} option`)
+    ).map((option) => option.textContent?.trim());
     expect(options).toContain('Personal Codex');
   });
 });

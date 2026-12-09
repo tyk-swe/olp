@@ -1,5 +1,9 @@
 <script lang="ts">
   import Advanced from '#lib/components/Advanced.svelte';
+  import CheckField from '#lib/components/CheckField.svelte';
+  import InputField from '#lib/components/InputField.svelte';
+  import SelectField from '#lib/components/SelectField.svelte';
+  import TextareaField from '#lib/components/TextareaField.svelte';
   import { parseJsonObject } from '#lib/editing/json.js';
   import { parseManualModelNames } from '#lib/features/providers/modelNames.js';
   import type { components } from '#lib/management/schema.js';
@@ -81,50 +85,42 @@
 {#snippet more()}
   <div class="fields">
     {#each listFields as field (field.key)}
-      <div class="form-field">
-        <label for="{id}-{field.key}">{field.label}</label><input
-          id="{id}-{field.key}"
-          value={joined(field.key)}
-          placeholder={field.hint}
-          oninput={(e) => list(field.key, e.currentTarget.value)}
-        />
-      </div>
+      <InputField
+        label={field.label}
+        value={joined(field.key)}
+        placeholder={field.hint}
+        oninput={(e) => list(field.key, e.currentTarget.value)}
+      />
     {/each}
   </div>
   <div class="checks">
     {#each [{ key: 'deny_data_collection', label: 'Require no data collection' }, { key: 'require_zero_data_retention', label: 'Require zero data retention' }, { key: 'require_parameters', label: 'Require declared parameter support' }] as field (field.key)}
-      <label class="check-field">
-        <input
-          type="checkbox"
-          checked={current[field.key] === true}
-          onchange={(e) => set(field.key, e.currentTarget.checked || undefined)}
-        />{field.label}
-      </label>
+      <CheckField
+        label={field.label}
+        checked={current[field.key] === true}
+        onchange={(e) => set(field.key, e.currentTarget.checked || undefined)}
+      />
     {/each}
   </div>
   <div class="group" role="group" aria-labelledby="{id}-price-heading">
     <p class="group-heading" id="{id}-price-heading">Price ceiling</p>
     <div class="fields">
       {#each [{ key: 'input_per_million', label: 'Max input price per million' }, { key: 'output_per_million', label: 'Max output price per million' }, { key: 'unit_price', label: 'Max unit price' }] as field (field.key)}
-        <div class="form-field">
-          <label for="{id}-{field.key}">{field.label}</label><input
-            id="{id}-{field.key}"
-            value={price(field.key)}
-            inputmode="decimal"
-            placeholder="No ceiling"
-            oninput={(e) => setPrice(field.key, e.currentTarget.value)}
-          />
-        </div>
-      {/each}
-      <div class="form-field">
-        <label for="{id}-max-cost">Maximum cost per request</label><input
-          id="{id}-max-cost"
-          value={typeof current.max_cost === 'string' ? current.max_cost : ''}
+        <InputField
+          label={field.label}
+          value={price(field.key)}
           inputmode="decimal"
           placeholder="No ceiling"
-          oninput={(e) => set('max_cost', e.currentTarget.value.trim() || undefined)}
+          oninput={(e) => setPrice(field.key, e.currentTarget.value)}
         />
-      </div>
+      {/each}
+      <InputField
+        label="Maximum cost per request"
+        value={typeof current.max_cost === 'string' ? current.max_cost : ''}
+        inputmode="decimal"
+        placeholder="No ceiling"
+        oninput={(e) => set('max_cost', e.currentTarget.value.trim() || undefined)}
+      />
     </div>
     <p class="section-help">
       Decimal amounts in the model's own currency. A target priced above any ceiling you set is excluded, and the
@@ -135,28 +131,24 @@
     <div class="group" role="group" aria-labelledby="{id}-performance-heading">
       <p class="group-heading" id="{id}-performance-heading">Performance</p>
       <div class="fields">
-        <div class="form-field">
-          <label for="{id}-preferred_max_latency_ms"> Preferred maximum latency </label><input
-            id="{id}-preferred_max_latency_ms"
-            value={count('preferred_max_latency_ms')}
-            type="number"
-            min="1"
-            step="1"
-            placeholder="No preference"
-            oninput={(e) => setCount('preferred_max_latency_ms', e.currentTarget.value)}
-          />
-        </div>
-        <div class="form-field">
-          <label for="{id}-preferred_min_throughput"> Preferred minimum throughput </label><input
-            id="{id}-preferred_min_throughput"
-            value={count('preferred_min_throughput')}
-            type="number"
-            min="1"
-            step="1"
-            placeholder="No preference"
-            oninput={(e) => setCount('preferred_min_throughput', e.currentTarget.value)}
-          />
-        </div>
+        <InputField
+          label="Preferred maximum latency"
+          value={count('preferred_max_latency_ms')}
+          type="number"
+          min="1"
+          step="1"
+          placeholder="No preference"
+          oninput={(e) => setCount('preferred_max_latency_ms', e.currentTarget.value)}
+        />
+        <InputField
+          label="Preferred minimum throughput"
+          value={count('preferred_min_throughput')}
+          type="number"
+          min="1"
+          step="1"
+          placeholder="No preference"
+          oninput={(e) => setCount('preferred_min_throughput', e.currentTarget.value)}
+        />
       </div>
       <p class="section-help">
         Latency in milliseconds and throughput in output tokens per second, measured from recent traffic. These order
@@ -165,18 +157,15 @@
     </div>
   {/if}
   <Advanced label="Edit as JSON">
-    <div class="form-field">
-      <label for="{id}-json">Preferences JSON</label><textarea
-        id="{id}-json"
-        class="mono"
-        bind:value
-        oninput={() => onChange(value)}
-        rows="8"
-        spellcheck="false"></textarea>
-      <small>
-        Every control above writes into this document. Edit it directly to set fields the form does not render.
-      </small>
-    </div>
+    <TextareaField
+      label="Preferences JSON"
+      hint="Every control above writes into this document. Edit it directly to set fields the form does not render."
+      class="mono"
+      bind:value
+      oninput={() => onChange(value)}
+      rows={8}
+      spellcheck="false"
+    />
   </Advanced>
 {/snippet}
 
@@ -186,31 +175,23 @@
   </legend>
   {#if !constraintsOnly}
     <div class="fields">
-      <div class="form-field">
-        <label for="{id}-strategy">Strategy</label><select
-          id="{id}-strategy"
-          value={String(current.strategy ?? '')}
-          onchange={(e) => set('strategy', e.currentTarget.value || undefined)}
-        >
-          <option value="">Use configured default</option>
-          {#each Object.entries(strategyLabels) as [value, label] (value)}
-            <option {value}>{label}</option>
-          {/each}
-        </select>
-      </div>
-      <div class="form-field">
-        <label for="{id}-fallbacks">Fallback attempts</label><select
-          id="{id}-fallbacks"
-          value={current.allow_fallbacks === true ? 'true' : current.allow_fallbacks === false ? 'false' : ''}
-          onchange={(e) => set('allow_fallbacks', e.currentTarget.value ? e.currentTarget.value === 'true' : undefined)}
-        >
-          <option value="">Use configured default</option><option value="true"> Allow fallback attempts </option><option
-            value="false"
-          >
-            Disable fallback
-          </option>
-        </select>
-      </div>
+      <SelectField
+        label="Strategy"
+        value={String(current.strategy ?? '')}
+        onchange={(e) => set('strategy', e.currentTarget.value || undefined)}
+        placeholder="Use configured default"
+        options={strategyLabels}
+      />
+      <SelectField
+        label="Fallback attempts"
+        value={current.allow_fallbacks === true ? 'true' : current.allow_fallbacks === false ? 'false' : ''}
+        onchange={(e) => set('allow_fallbacks', e.currentTarget.value ? e.currentTarget.value === 'true' : undefined)}
+        placeholder="Use configured default"
+        options={[
+          { value: 'true', label: 'Allow fallback attempts' },
+          { value: 'false', label: 'Disable fallback' }
+        ]}
+      />
     </div>
   {/if}
   {#if constraintsOnly}
@@ -225,10 +206,7 @@
 <style>
   fieldset {
     display: grid;
-    min-width: 0;
     gap: var(--space);
-    margin: 0;
-    padding: 0;
   }
   legend {
     margin-bottom: 0.75rem;

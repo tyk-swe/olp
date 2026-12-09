@@ -140,19 +140,23 @@ it('keeps saved targets and draft actions usable when the model inventory fails'
     }
   );
   await eventually(() => expect(target.textContent).toContain('Target selection is unavailable'));
-  expect(target.querySelector<HTMLSelectElement>('#target-model-0')).toMatchObject({
-    disabled: true,
-    value: 'model-id'
-  });
-  expect(target.querySelector('#target-model-0')?.textContent).toContain('Provider');
+  const modelLabel = Array.from(target.querySelectorAll('label')).find(
+    (label) => label.textContent?.trim() === 'Provider model'
+  );
+  const modelSelect = target.querySelector<HTMLSelectElement>(`#${CSS.escape(modelLabel?.htmlFor ?? '')}`);
+  expect(modelSelect).toMatchObject({ disabled: true, value: 'model-id' });
+  expect(modelSelect?.textContent).toContain('Provider');
   expect(target.textContent).not.toContain('No selected operation has a certified tuple');
   expect(findButton(target, 'Simulate order')?.disabled).toBe(false);
-  expect(target.querySelector('#simulation-request-help')?.textContent).toContain('management server');
+  expect(target.textContent).toContain('management server');
   expect(target.querySelector('nav a[href$="/routes/route-id/revisions"]')?.textContent?.trim()).toBe(
     'Revision history'
   );
 
-  const slug = target.querySelector<HTMLInputElement>('input#route-slug')!;
+  const slugLabel = Array.from(target.querySelectorAll('label')).find(
+    (label) => label.textContent?.trim() === 'Public model slug'
+  );
+  const slug = target.querySelector<HTMLInputElement>(`#${CSS.escape(slugLabel?.htmlFor ?? '')}`)!;
   expect(slug.value).toBe('example');
   setFieldValue(slug, 'updated');
   expect(findButton(target, 'Save draft')?.disabled).toBe(false);

@@ -351,7 +351,7 @@ it('keeps gateway address editable when client config generation fails', async (
     { attach: true, configureClient: (c) => c.setDefaultOptions({ queries: { retry: false } }) }
   );
   const gatewayInput = await eventually(() => {
-    const input = target.querySelector<HTMLInputElement>('#code-gateway-url-route-1');
+    const input = controlForLabel<HTMLInputElement>(target, 'Public gateway URL');
     assert.instanceOf(input, HTMLInputElement);
     return input;
   });

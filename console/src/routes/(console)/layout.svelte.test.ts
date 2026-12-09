@@ -10,7 +10,13 @@ vi.mock('$app/navigation', () => ({ goto: vi.fn(async () => {}), afterNavigate: 
 
 const { default: ConsoleLayout } = await import('./+layout.svelte');
 
-const user = { id: 'owner', email: 'owner@example.test', display_name: 'Owner', role: 'owner', access_scope: 'global' };
+const user = {
+  id: 'owner',
+  email: 'owner@example.test',
+  display_name: 'Owner',
+  role: 'owner',
+  access_scope: 'global'
+} as const;
 const children = createRawSnippet(() => ({ render: () => '<input aria-label="Draft" />' }));
 
 it('discards page state when the signed-in principal changes', async () => {

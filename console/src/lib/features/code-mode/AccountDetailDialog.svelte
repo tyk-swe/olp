@@ -37,7 +37,7 @@
   placement="side"
   {onClose}
 >
-  <div class="details">
+  <div class="details stack">
     <div class="header-badges">
       <StatusBadge label={status.label} tone={status.tone} />
       <span class="badge">{adapterLabel(account.adapter)}</span>
@@ -149,11 +149,6 @@
 </Dialog>
 
 <style>
-  .details {
-    display: grid;
-    gap: 1rem;
-  }
-
   .header-badges {
     display: flex;
     flex-wrap: wrap;

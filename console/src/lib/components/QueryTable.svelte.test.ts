@@ -27,7 +27,7 @@ function render(rows: Row[], state = emptyCursorHistory(), next: string | null =
     key: (item: Row) => item.id,
     label: 'Things',
     loading: 'Loading things…',
-    columns: ['Name', { label: 'Count', num: true }],
+    columns: ['Name', { label: 'Count', num: true }, { label: 'Actions', hidden: true }],
     emptyTitle: 'No things yet',
     emptyText: 'Create one first.',
     pages: { state, next, label: 'Thing pages' },
@@ -41,8 +41,9 @@ it('lists each row under the column headings', () => {
     { id: 'b', name: 'Beta' }
   ]);
 
-  expect([...target.querySelectorAll('th')].map((cell) => cell.textContent)).toEqual(['Name', 'Count']);
-  expect(target.querySelector('th:last-child')?.classList.contains('num')).toBe(true);
+  expect([...target.querySelectorAll('th')].map((cell) => cell.textContent)).toEqual(['Name', 'Count', 'Actions']);
+  expect(target.querySelector('th:nth-child(2)')?.classList.contains('num')).toBe(true);
+  expect(target.querySelector('th:last-child > .sr-only')?.textContent).toBe('Actions');
   expect([...target.querySelectorAll('tbody td')].map((cell) => cell.textContent)).toEqual(['Alpha', 'Beta']);
 });
 

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { resolve } from '$app/paths';
   import { createQuery, useQueryClient } from '@tanstack/svelte-query';
+  import Button from '#lib/components/Button.svelte';
   import Callout from '#lib/components/Callout.svelte';
   import FormField from '#lib/components/FormField.svelte';
   import InputField from '#lib/components/InputField.svelte';
@@ -160,9 +161,7 @@
             {/if}
           </select>
           {#if canCreateProvider && !disabled}
-            <button type="button" class="button button-secondary button-sm" onclick={() => (creating = true)}>
-              New connection
-            </button>
+            <Button small onclick={() => (creating = true)}>New connection</Button>
           {/if}
         </div>
       {/snippet}
@@ -208,7 +207,6 @@
         {#if chosenProfile}
           <InputField
             label="Connection name"
-            error={undefined}
             full
             type="text"
             bind:value={newProviderName}
@@ -216,34 +214,26 @@
             disabled={createAction.busy}
           />
           {#each optionFields as field (field.name)}
-            <FormField label={field.schema.title || field.name} hint={field.schema.description} error={undefined} full>
-              {#snippet control(attributes)}
-                <input
-                  {...attributes}
-                  type="text"
-                  value={pluginOptions[field.name] ?? ''}
-                  required={field.required}
-                  disabled={createAction.busy}
-                  oninput={(event) => {
-                    pluginOptions = { ...pluginOptions, [field.name]: event.currentTarget.value };
-                  }}
-                />
-              {/snippet}
-            </FormField>
+            <InputField
+              label={field.schema.title || field.name}
+              hint={field.schema.description}
+              full
+              type="text"
+              value={pluginOptions[field.name] ?? ''}
+              required={field.required}
+              disabled={createAction.busy}
+              oninput={(event) => {
+                pluginOptions = { ...pluginOptions, [field.name]: event.currentTarget.value };
+              }}
+            />
           {/each}
           {#if createAction.error}
             <p class="field-error" role="alert">{createAction.error}</p>
           {/if}
           <div class="create-actions">
-            <button
-              type="button"
-              class="button button-primary button-sm"
-              disabled={createAction.busy}
-              aria-busy={createAction.busy}
-              onclick={() => void createConnection()}
-            >
+            <Button variant="primary" small busy={createAction.busy} onclick={() => void createConnection()}>
               {createAction.busy ? 'Creating…' : 'Create connection & continue'}
-            </button>
+            </Button>
           </div>
         {/if}
       {/if}

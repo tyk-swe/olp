@@ -1,4 +1,6 @@
 <script lang="ts">
+  import Button from '#lib/components/Button.svelte';
+  import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import { useAction } from '#lib/editing/action.svelte.js';
   import { formProblem, validated } from '#lib/editing/validation.js';
   import { formatDate, formatInteger } from '#lib/format.js';
@@ -60,9 +62,9 @@
         onchange={(event) => selectFile(event.currentTarget.files?.[0] ?? null)}
       />
     </div>
-    <button class="button button-secondary" type="button" disabled={!file || disabled || action.busy} onclick={compare}>
+    <Button busy={action.busy} disabled={!file || disabled} onclick={compare}>
       {action.busy ? 'Comparing…' : 'Compare fixtures'}
-    </button>
+    </Button>
   </div>
   {#if action.fieldErrors.file}<p class="field-error" id="fixture-file-problem" role="alert">
       {action.fieldErrors.file}
@@ -70,9 +72,7 @@
   {#if disabled && !action.busy}<p class="section-help" role="status">
       Save draft and routing policy changes before comparing.
     </p>{/if}
-  {#if action.error}<p class="inline-problem" role="alert">
-      {action.error}
-    </p>{/if}
+  <FormErrorSummary message={action.error} />
   {#if report && !disabled}
     <div role="status">
       <strong>

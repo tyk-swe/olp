@@ -1,5 +1,6 @@
 <script lang="ts">
   import Callout from '#lib/components/Callout.svelte';
+  import CheckField from '#lib/components/CheckField.svelte';
   import PaidTargetSelectors from './PaidTargetSelectors.svelte';
   import type { CodeRouteWrite } from '#lib/features/code-mode/api.js';
   import type { PaidTargetOption } from './presentation';
@@ -28,9 +29,7 @@
 </script>
 
 <div class="form-field">
-  <label class="check-field">
-    <input id="code-paid-participation" type="checkbox" bind:checked={paidParticipation} />Permit paid API targets
-  </label>
+  <CheckField id="code-paid-participation" label="Permit paid API targets" bind:checked={paidParticipation} />
   <small>
     Route specific models directly to a metered API provider, or use one as a fallback when subscriptions cannot serve.
     Requires pricing and spend limits.
@@ -45,7 +44,6 @@
   {:else}
     <PaidTargetSelectors
       targets={paidTargets}
-      prefix="paid"
       label="Direct paid API"
       emptyLabel="Use subscription pool"
       onchange={(targets) => (paidTargets = targets)}
@@ -54,7 +52,6 @@
     />
     <PaidTargetSelectors
       targets={paidFallbackTargets}
-      prefix="fallback"
       label="Paid fallback"
       emptyLabel="No paid fallback"
       onchange={(targets) => (paidFallbackTargets = targets)}

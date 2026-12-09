@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Button from '#lib/components/Button.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
   import InputField from '#lib/components/InputField.svelte';
   import type { ProviderCredential } from '#lib/domain/providers/api.js';
@@ -44,45 +45,41 @@
   let profileHint = $state<string | undefined>(undefined);
 </script>
 
-<div class="wizard-body">
+<div class="wizard-body stack">
   {#if eligibleAccounts.length > 0}
     <div class="mode-switch">
-      <button
-        type="button"
-        class="button button-sm"
-        class:button-primary={accountMode === 'new'}
-        class:button-secondary={accountMode !== 'new'}
+      <Button
+        small
+        variant={accountMode === 'new' ? 'primary' : 'secondary'}
         disabled={enrolling || providerLocked}
         onclick={() => (accountMode = 'new')}
       >
         Connect new subscription
-      </button>
-      <button
-        type="button"
-        class="button button-sm"
-        class:button-primary={accountMode === 'existing'}
-        class:button-secondary={accountMode !== 'existing'}
+      </Button>
+      <Button
+        small
+        variant={accountMode === 'existing' ? 'primary' : 'secondary'}
         disabled={enrolling || providerLocked}
         onclick={() => {
           accountMode = 'existing';
-          if (!selectedAccountId && eligibleAccounts[0]) {
-            selectedAccountId = eligibleAccounts[0].id;
-          }
+          if (!selectedAccountId && eligibleAccounts[0]) selectedAccountId = eligibleAccounts[0].id;
         }}
       >
         Use existing account ({eligibleAccounts.length})
-      </button>
+      </Button>
     </div>
   {/if}
 
   {#if accountMode === 'existing'}
-    <SelectField label="Subscription account" error={undefined} full bind:value={selectedAccountId}>
-      {#each eligibleAccounts as account (account.id)}
-        <option value={account.id}>
-          {account.name} · {adapterLabel(account.adapter)} ({account.models.length} models)
-        </option>
-      {/each}
-    </SelectField>
+    <SelectField
+      label="Subscription account"
+      full
+      bind:value={selectedAccountId}
+      options={eligibleAccounts.map((account) => ({
+        value: account.id,
+        label: `${account.name} · ${adapterLabel(account.adapter)} (${account.models.length} models)`
+      }))}
+    />
   {:else}
     <SubscriptionProviderPicker
       {projectId}
@@ -97,13 +94,15 @@
 
     {#if providerId}
       {#if enrolledCredentials.length > 0}
-        <SelectField label="Enrolled credential" error={undefined} full bind:value={credentialId}>
-          {#each enrolledCredentials as cred (cred.id)}
-            <option value={cred.id}>
-              Version {cred.version} · {cred.grant?.principal}
-            </option>
-          {/each}
-        </SelectField>
+        <SelectField
+          label="Enrolled credential"
+          full
+          bind:value={credentialId}
+          options={enrolledCredentials.map((cred) => ({
+            value: cred.id,
+            label: `Version ${cred.version} · ${cred.grant?.principal ?? ''}`
+          }))}
+        />
       {/if}
       {#key providerId}
         <AccountEnrollment
@@ -117,7 +116,6 @@
 
       <InputField
         label="Account name"
-        error={undefined}
         full
         type="text"
         bind:value={accountName}
@@ -138,17 +136,12 @@
   {/if}
 
   <div class="form-actions is-sticky">
-    <button type="button" class="button button-primary" disabled={enrolling} onclick={onContinue}> Continue </button>
-    <button type="button" class="button button-secondary" disabled={enrolling} onclick={onCancel}> Cancel </button>
+    <Button variant="primary" disabled={enrolling} onclick={onContinue}>Continue</Button>
+    <Button disabled={enrolling} onclick={onCancel}>Cancel</Button>
   </div>
 </div>
 
 <style>
-  .wizard-body {
-    display: grid;
-    gap: 1rem;
-  }
-
   .mode-switch {
     display: flex;
     flex-wrap: wrap;

@@ -1,5 +1,7 @@
 <script lang="ts">
   import { createQuery, keepPreviousData, useQueryClient } from '@tanstack/svelte-query';
+  import Button from '#lib/components/Button.svelte';
+  import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import { confirmAction } from '#lib/components/confirm.js';
   import CursorPagination from '#lib/components/CursorPagination.svelte';
   import EmptyState from '#lib/components/EmptyState.svelte';
@@ -203,7 +205,7 @@
   }
 </script>
 
-<section class="section diagnostics" aria-label="Code-mode activity">
+<section class="section diagnostics stack" aria-label="Code-mode activity">
   <div class="activity-bar">
     <SegmentedRadioGroup
       label="Activity view"
@@ -212,15 +214,9 @@
       items={viewItems}
       onChange={switchKind}
     />
-    <button
-      type="button"
-      class="button button-secondary button-sm"
-      disabled={selected.isFetching || accounts.isFetching || !!retireMutation.key}
-      aria-busy={selected.isFetching}
-      onclick={refresh}
-    >
+    <Button small busy={selected.isFetching} disabled={accounts.isFetching || !!retireMutation.key} onclick={refresh}>
       Refresh
-    </button>
+    </Button>
   </div>
 
   <p class="section-help">Shows routing and accounting metadata only, never prompts, outputs, or credentials.</p>
@@ -236,9 +232,7 @@
     onClear={clearFilters}
   />
 
-  {#if retireMutation.error}<p class="inline-problem" role="alert">
-      {retireMutation.error}
-    </p>{/if}
+  <FormErrorSummary message={retireMutation.error} />
 
   <QueryView
     query={selected}
@@ -296,8 +290,6 @@
 
 <style>
   .diagnostics {
-    display: grid;
-    gap: 1rem;
     margin-top: 0;
   }
 

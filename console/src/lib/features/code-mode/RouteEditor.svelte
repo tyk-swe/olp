@@ -2,6 +2,7 @@
   import { untrack } from 'svelte';
   import Advanced from '#lib/components/Advanced.svelte';
   import { confirmAction } from '#lib/components/confirm.js';
+  import CheckField from '#lib/components/CheckField.svelte';
   import FormField from '#lib/components/FormField.svelte';
   import InputField from '#lib/components/InputField.svelte';
   import { CODE_RESEARCH_SERVICES } from '#lib/management/enums.js';
@@ -247,9 +248,7 @@
       onchange={markDirty}
     />
 
-    <label class="check-field">
-      <input type="checkbox" bind:checked={enabled} />Enabled in next publication
-    </label>
+    <CheckField label="Enabled in next publication" bind:checked={enabled} />
 
     {#if showTranslationSection}
       <Advanced

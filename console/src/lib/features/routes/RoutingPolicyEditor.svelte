@@ -2,6 +2,10 @@
   import { useMutation } from '#lib/editing/action.svelte.js';
   import { formProblem } from '#lib/editing/validation.js';
   import Advanced from '#lib/components/Advanced.svelte';
+  import Button from '#lib/components/Button.svelte';
+  import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
+  import QueryError from '#lib/components/QueryError.svelte';
+  import TextareaField from '#lib/components/TextareaField.svelte';
   import Callout from '#lib/components/Callout.svelte';
   import Skeleton from '#lib/components/Skeleton.svelte';
   import { notify } from '#lib/components/toasts.svelte.js';
@@ -173,26 +177,15 @@
   <p class="section-help">
     Restrictions apply together with installation, route, and API-key policies. Requests can narrow provider access.
   </p>
-  {#if policy.isError}<Callout tone="danger">
-      Policy could not be loaded.
-      {#snippet actions()}
-        <button class="button button-secondary button-sm" type="button" onclick={() => policy.refetch()}>
-          Retry
-        </button>
-      {/snippet}
-    </Callout>{/if}
-  {#if saveMutation.error}<p class="inline-problem" role="alert">
-      {saveMutation.error}
-    </p>{/if}
+  <QueryError query={policy} message="Policy could not be loaded." />
+  <FormErrorSummary message={saveMutation.error} />
   {#if invalidSections}<p class="inline-problem" role="alert">
       Enter valid JSON objects in both preference sections before saving.
     </p>{/if}
   {#if conflict || saveMutation.error || invalidSections}<Callout tone="warning">
       Your input is preserved. Reload to use the latest saved policy.
       {#snippet actions()}
-        <button class="button button-secondary button-sm" type="button" disabled={busy} onclick={reload}>
-          Reload policy
-        </button>
+        <Button small disabled={busy} onclick={reload}>Reload policy</Button>
       {/snippet}
     </Callout>{/if}
   {#if staged}<Callout tone="success">Routing policy staged. Activate the route to apply it.</Callout>{/if}
@@ -214,22 +207,20 @@
           onChange={(value) => section('defaults', value)}
         />
         <Advanced label="Advanced policy and permitted strategies">
-          <div class="form-field">
-            <label for="routing-policy-{scope}-{id}"> Policy configuration </label>
-            <textarea
-              id="routing-policy-{scope}-{id}"
-              class="mono"
-              rows="16"
-              spellcheck="false"
-              oninput={(event) => {
-                text = event.currentTarget.value;
-                dirty = true;
-                editSerial += 1;
-                staged = false;
-                syncSections();
-              }}
-              bind:value={text}></textarea>
-          </div>
+          <TextareaField
+            label="Policy configuration"
+            class="mono"
+            rows={16}
+            spellcheck="false"
+            oninput={(event) => {
+              text = event.currentTarget.value;
+              dirty = true;
+              editSerial += 1;
+              staged = false;
+              syncSections();
+            }}
+            bind:value={text}
+          />
           <p class="section-help">
             Use <code>constraints.only</code> or
             <code>constraints.ignore</code> with <code>vendor:deepseek</code> or
@@ -243,14 +234,14 @@
         </Advanced>
       </fieldset>
       {#if canManage}<div class="form-actions is-sticky">
-          <button
-            class={['button', scope === 'route-draft' ? 'button-secondary' : 'button-primary']}
+          <Button
             type="submit"
-            disabled={busy || policy.isFetching || conflict || invalidSections}
-            aria-busy={busy || undefined}
+            variant={scope === 'route-draft' ? 'secondary' : 'primary'}
+            {busy}
+            disabled={policy.isFetching || conflict || invalidSections}
           >
             {busy ? 'Saving…' : 'Save routing policy'}
-          </button>
+          </Button>
         </div>{/if}
     </form>
   {:else if policy.isPending}
@@ -261,9 +252,6 @@
 <style>
   fieldset {
     display: grid;
-    min-width: 0;
     gap: var(--space-section);
-    margin: 0;
-    padding: 0;
   }
 </style>

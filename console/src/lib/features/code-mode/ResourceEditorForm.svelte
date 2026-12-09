@@ -1,5 +1,6 @@
 <script lang="ts" generics="Input, Field extends string = never">
   import { onDestroy, type Snippet } from 'svelte';
+  import Button from '#lib/components/Button.svelte';
   import { confirmAction } from '#lib/components/confirm.js';
   import { useMutation } from '#lib/editing/action.svelte.js';
   import { focusFormError } from '#lib/editing/focusError.js';
@@ -141,14 +142,14 @@
   }
 </script>
 
-<div class="editor-shell" aria-label={`Code-mode ${title} editor`}>
+<div class="editor-shell stack" aria-label={`Code-mode ${title} editor`}>
   {#if referenceError}
     <p role="alert" class="inline-problem">
       Some choices could not be loaded. Existing selections are kept. Close and reopen to retry.
     </p>
   {/if}
-  <form bind:this={formElement} novalidate onsubmit={save} oninput={markDirty} onchange={markDirty}>
-    <fieldset disabled={mutation.busy || submitted || lockFields || !allowed}>
+  <form class="stack" bind:this={formElement} novalidate onsubmit={save} oninput={markDirty} onchange={markDirty}>
+    <fieldset class="stack" disabled={mutation.busy || submitted || lockFields || !allowed}>
       {@render children({
         fieldErrors: mutation.fieldErrors,
         locked: mutation.busy || submitted || lockFields,
@@ -161,31 +162,17 @@
           {mutation.error}
         </p>
       {/if}
-      <button
-        class="button button-primary"
-        type="submit"
-        aria-busy={mutation.busy}
-        disabled={mutation.busy || blocked || !allowed}
-      >
+      <Button type="submit" variant="primary" busy={mutation.busy} disabled={blocked || !allowed}>
         {mutation.busy ? submittingLabel : submitted ? 'Retry save' : submitLabel}
-      </button>
+      </Button>
       {#if secondarySubmitLabel && persistSecondary && !submitted}
-        <button
-          class="button button-secondary"
-          type="button"
-          disabled={mutation.busy || blocked || !allowed}
-          onclick={() => void runSave('secondary')}
-        >
+        <Button disabled={mutation.busy || blocked || !allowed} onclick={() => void runSave('secondary')}>
           {secondarySubmitLabel}
-        </button>
+        </Button>
       {/if}
-      <button class="button button-quiet" type="button" disabled={mutation.busy || enrolling} onclick={cancel}>
-        Cancel
-      </button>
+      <Button variant="quiet" disabled={mutation.busy || enrolling} onclick={cancel}>Cancel</Button>
       {#if submitted}
-        <button class="button button-quiet" type="button" disabled={mutation.busy || !allowed} onclick={editRequest}>
-          Edit request
-        </button>
+        <Button variant="quiet" disabled={mutation.busy || !allowed} onclick={editRequest}>Edit request</Button>
         <p class="inline-status">Retry keeps the original submission to recover a lost response.</p>
       {/if}
     </div>
@@ -193,23 +180,6 @@
 </div>
 
 <style>
-  .editor-shell {
-    display: grid;
-    gap: var(--space);
-  }
-
-  form,
-  form :global(fieldset) {
-    display: grid;
-    gap: var(--space);
-  }
-
-  form :global(fieldset) {
-    min-width: 0;
-    padding: 0;
-    margin: 0;
-  }
-
   form :global(legend) {
     margin-bottom: 0.4rem;
     font-weight: 600;

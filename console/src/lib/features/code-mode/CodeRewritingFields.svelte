@@ -1,4 +1,7 @@
 <script lang="ts">
+  import Button from '#lib/components/Button.svelte';
+  import CheckField from '#lib/components/CheckField.svelte';
+  import SelectField from '#lib/components/SelectField.svelte';
   import type { AliasRow, ModelPoolRow } from './drafts';
 
   let {
@@ -105,23 +108,22 @@
 </script>
 
 <div class="rewriting">
-  <div class="form-field">
-    <label for="code-recovery-attempts">Automatic recovery attempts</label>
-    <select id="code-recovery-attempts" bind:value={recoveryAttempts}>
-      <option value={0}>Disabled (0)</option>
-      <option value={1}>1 retry on proven nonexecution</option>
-      <option value={2}>2 retries on proven nonexecution</option>
-    </select>
-    <small>
-      Retries another eligible account (or fallback model if configured) only when upstream confirms a request did not
-      execute.
-    </small>
-  </div>
+  <SelectField
+    label="Automatic recovery attempts"
+    hint="Retries another eligible account (or fallback model if configured) only when upstream confirms a request did not execute."
+    bind:value={recoveryAttempts}
+    options={[
+      { value: 0, label: 'Disabled (0)' },
+      { value: 1, label: '1 retry on proven nonexecution' },
+      { value: 2, label: '2 retries on proven nonexecution' }
+    ]}
+  />
 
-  <label class="check-field">
-    <input id="code-model-rewriting" type="checkbox" bind:checked={modelRewriting} />
-    Enable model aliases & fallback model pools
-  </label>
+  <CheckField
+    id="code-model-rewriting"
+    label="Enable model aliases & fallback model pools"
+    bind:checked={modelRewriting}
+  />
 
   {#if !modelRewriting && (aliasError || poolError || aliases.length || modelPools.length)}
     {#if aliasError}<p class="field-error">{aliasError}</p>{/if}
@@ -129,9 +131,8 @@
     {#if aliases.length || modelPools.length}
       <div class="clear-row">
         <small class="muted"> Existing aliases or fallback pools must be cleared while rewriting is disabled. </small>
-        <button
-          type="button"
-          class="button button-secondary button-sm"
+        <Button
+          small
           onclick={() => {
             aliases = [];
             modelPools = [];
@@ -139,7 +140,7 @@
           }}
         >
           Clear mappings
-        </button>
+        </Button>
       </div>
     {/if}
   {/if}
@@ -148,9 +149,7 @@
     <div class="subblock">
       <div class="subhead">
         <strong>Exact model aliases</strong>
-        <button type="button" class="button button-secondary button-sm" disabled={!models.length} onclick={addAlias}>
-          Add alias
-        </button>
+        <Button small disabled={!models.length} onclick={addAlias}>Add alias</Button>
       </div>
       {#if aliasError}<p class="field-error">{aliasError}</p>{/if}
       {#each aliases as row (row.id)}
@@ -173,14 +172,7 @@
               <option value={model}>{model}</option>
             {/each}
           </select>
-          <button
-            type="button"
-            class="button button-quiet button-sm"
-            aria-label="Remove alias"
-            onclick={() => removeAlias(row.id)}
-          >
-            Remove
-          </button>
+          <Button variant="quiet" small aria-label="Remove alias" onclick={() => removeAlias(row.id)}>Remove</Button>
         </div>
       {:else}
         <small class="muted"> No aliases yet. Map a stable public name to one of this route’s native models. </small>
@@ -190,14 +182,7 @@
     <div class="subblock">
       <div class="subhead">
         <strong>Model recovery pools</strong>
-        <button
-          type="button"
-          class="button button-secondary button-sm"
-          disabled={models.length < 2}
-          onclick={addModelPool}
-        >
-          Add recovery pool
-        </button>
+        <Button small disabled={models.length < 2} onclick={addModelPool}>Add recovery pool</Button>
       </div>
       {#if poolError}<p class="field-error">{poolError}</p>{/if}
       {#each modelPools as row (row.id)}
@@ -212,9 +197,7 @@
                 <option value={name}>{name}</option>
               {/each}
             </select>
-            <button type="button" class="button button-quiet button-sm" onclick={() => removeModelPool(row.id)}>
-              Remove
-            </button>
+            <Button variant="quiet" small onclick={() => removeModelPool(row.id)}>Remove</Button>
           </div>
           <div class="targets">
             {#each row.targets as target, index (index)}
@@ -236,13 +219,7 @@
                     {/each}
                   </select>
                   {#if row.targets.length > 2}
-                    <button
-                      type="button"
-                      class="button button-quiet button-sm"
-                      onclick={() => removeFallback(row, index)}
-                    >
-                      ×
-                    </button>
+                    <Button variant="quiet" small onclick={() => removeFallback(row, index)}>×</Button>
                   {/if}
                 {/if}
               </div>
@@ -298,9 +275,12 @@
   }
 
   .arrow,
-  .step-tag,
-  .muted {
+  .step-tag {
     color: var(--foreground-muted);
+    font-size: var(--text-caption);
+  }
+
+  .muted {
     font-size: var(--text-caption);
   }
 

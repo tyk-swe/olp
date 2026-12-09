@@ -1,4 +1,5 @@
 <script lang="ts">
+  import CheckField from '#lib/components/CheckField.svelte';
   import type { CodeAccount, CodeResearchService } from '#lib/features/code-mode/api.js';
 
   let {
@@ -18,9 +19,7 @@
   } = $props();
 </script>
 
-<label class="check-field">
-  <input id="code-research-enabled" type="checkbox" bind:checked={research} />Enable Z.ai research MCP tools
-</label>
+<CheckField id="code-research-enabled" label="Enable Z.ai research MCP tools" bind:checked={research} />
 {#if error}<p class="field-error">{error}</p>{/if}
 {#if research}
   <div class="form-field">

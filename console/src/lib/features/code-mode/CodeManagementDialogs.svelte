@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Button from '#lib/components/Button.svelte';
   import Callout from '#lib/components/Callout.svelte';
   import Dialog from '#lib/components/Dialog.svelte';
   import Skeleton from '#lib/components/Skeleton.svelte';
@@ -77,7 +78,7 @@
       <Callout tone="danger">
         {errorMessage(refsError)}
         {#snippet actions()}
-          <button class="button button-secondary button-sm" type="button" onclick={onRetryRefs}> Retry choices </button>
+          <Button small onclick={onRetryRefs}>Retry choices</Button>
         {/snippet}
       </Callout>
     {/if}

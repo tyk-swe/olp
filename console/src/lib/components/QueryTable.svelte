@@ -6,7 +6,7 @@
   import EmptyState from './EmptyState.svelte';
   import CursorPagination from './CursorPagination.svelte';
 
-  type Column = string | { label: string; num?: boolean };
+  type Column = string | { label: string; num?: boolean; hidden?: boolean };
 
   let {
     query,
@@ -72,8 +72,14 @@
       <thead>
         <tr>
           {#each columns as column, index (index)}
-            {#if typeof column === 'string'}<th scope="col">{column}</th>
-            {:else}<th scope="col" class:num={column.num}>{column.label}</th>{/if}
+            {@const {
+              label,
+              num = false,
+              hidden = false
+            } = typeof column === 'string' ? { label: column, num: false, hidden: false } : column}
+            <th scope="col" class:num>
+              {#if hidden}<span class="sr-only">{label}</span>{:else}{label}{/if}
+            </th>
           {/each}
         </tr>
       </thead>

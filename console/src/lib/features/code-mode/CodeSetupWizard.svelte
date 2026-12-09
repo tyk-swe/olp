@@ -1,5 +1,6 @@
 <script lang="ts">
   import { createQuery, useQueryClient } from '@tanstack/svelte-query';
+  import Button from '#lib/components/Button.svelte';
   import Callout from '#lib/components/Callout.svelte';
   import Dialog from '#lib/components/Dialog.svelte';
   import { notify } from '#lib/components/toasts.svelte.js';
@@ -246,7 +247,7 @@
         </Callout>
         <ClientConfiguration route={publishedRoute} {gatewayURL} {onGatewayURLChange} />
         <div class="form-actions is-sticky">
-          <button type="button" class="button button-primary" onclick={close}> Done </button>
+          <Button variant="primary" onclick={close}>Done</Button>
         </div>
       </div>
     {/if}
@@ -294,10 +295,5 @@
     border-color: var(--foreground);
     background: var(--foreground);
     color: var(--surface);
-  }
-
-  .wizard-body {
-    display: grid;
-    gap: 1rem;
   }
 </style>

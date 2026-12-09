@@ -2,8 +2,11 @@
   import { onDestroy } from 'svelte';
   import { createQuery, useQueryClient } from '@tanstack/svelte-query';
   import Advanced from '#lib/components/Advanced.svelte';
+  import Button from '#lib/components/Button.svelte';
   import Callout from '#lib/components/Callout.svelte';
   import Skeleton from '#lib/components/Skeleton.svelte';
+  import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
+  import TextareaField from '#lib/components/TextareaField.svelte';
   import { providerKeys } from '#lib/domain/providers/providerKeys.js';
   import { providerQueries } from '#lib/domain/providers/queries.js';
   import { useAction } from '#lib/editing/action.svelte.js';
@@ -148,23 +151,22 @@
 
 {#snippet controls()}
   <div class="enrollment">
-    {#if error}<p class="inline-problem" role="alert">{error}</p>{/if}
+    <FormErrorSummary message={error} />
     {#if provider.isPending || kinds.isPending}
       <Skeleton label="Loading sign-in options…" rows={2} />
     {:else if provider.isError || kinds.isError}
       <Callout tone="danger">
         Could not load sign-in options.
         {#snippet actions()}
-          <button
-            class="button button-secondary button-sm"
-            type="button"
+          <Button
+            small
             onclick={() => {
               void provider.refetch();
               void kinds.refetch();
             }}
           >
             Retry
-          </button>
+          </Button>
         {/snippet}
       </Callout>
     {:else if grant.enrollment}
@@ -178,29 +180,20 @@
         onCancel={() => grant.cancel()}
       />
       {#if error}
-        <button
-          class="button button-secondary button-sm"
-          type="button"
-          disabled={!!grant.busy || !allowed}
-          onclick={() => grant.poll()}
-        >
+        <Button small disabled={!!grant.busy || !allowed} onclick={() => grant.poll()}>
           Check authorization again
-        </button>
+        </Button>
       {/if}
     {:else}
       <div class="primary-enroll">
-        <button
-          class="button button-secondary"
-          type="button"
+        <Button
           disabled={!enrollmentAllowed || !supported || !!grant.busy || importAction.busy}
           onclick={() => {
-            if (provider.data) {
-              void grant.start(provider.data);
-            }
+            if (provider.data) void grant.start(provider.data);
           }}
         >
           {grant.busy ? 'Starting…' : 'Sign in / enroll subscription'}
-        </button>
+        </Button>
         <small class="muted"> Upstream credentials stay encrypted in OLP. Developers only receive an OLP key. </small>
       </div>
       {#if supported && importProfile}
@@ -222,33 +215,25 @@
                 Usually at <code>{importProfile.pathHint}</code>
               </small>
             </div>
-            <div class="form-field">
-              <label for="subscription-credential-import">
-                {importProfile.file} contents
-              </label>
-              <textarea
-                id="subscription-credential-import"
-                aria-label={`${importProfile.name} ${importProfile.file}`}
-                autocomplete="off"
-                spellcheck="false"
-                rows="4"
-                placeholder={`Paste ${importProfile.file} JSON here, or load the file above`}
-                bind:value={importInput}
-                disabled={!enrollmentAllowed || !!grant.busy || importAction.busy}></textarea>
-              <small>
-                One-time migration: OLP encrypts the tokens and owns refresh afterward. Stop using the local file after
-                import.
-              </small>
-            </div>
-            <button
-              class="button button-secondary button-sm"
-              type="button"
-              aria-busy={importAction.busy}
-              disabled={!enrollmentAllowed || !!grant.busy || importAction.busy || !importInput.trim()}
+            <TextareaField
+              label={`${importProfile.file} contents`}
+              aria-label={`${importProfile.name} ${importProfile.file}`}
+              hint="One-time migration: OLP encrypts the tokens and owns refresh afterward. Stop using the local file after import."
+              autocomplete="off"
+              spellcheck="false"
+              rows={4}
+              placeholder={`Paste ${importProfile.file} JSON here, or load the file above`}
+              bind:value={importInput}
+              disabled={!enrollmentAllowed || !!grant.busy || importAction.busy}
+            />
+            <Button
+              small
+              busy={importAction.busy}
+              disabled={!enrollmentAllowed || !!grant.busy || !importInput.trim()}
               onclick={() => void importCredentials()}
             >
               {importAction.busy ? 'Importing…' : `Import ${importProfile.name} credentials`}
-            </button>
+            </Button>
           </div>
         </Advanced>
       {/if}
@@ -291,7 +276,7 @@
     justify-items: start;
   }
 
-  .import-box .form-field {
+  .import-box :global(.form-field) {
     width: 100%;
   }
 
@@ -303,11 +288,10 @@
   }
 
   .muted {
-    color: var(--foreground-muted);
     font-size: var(--text-caption);
   }
 
-  textarea {
+  .import-box :global(textarea) {
     font-family: var(--font-mono);
     font-size: var(--text-control-sm);
   }

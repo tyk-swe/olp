@@ -2,6 +2,7 @@
   import { untrack } from 'svelte';
   import { createQuery } from '@tanstack/svelte-query';
   import Advanced from '#lib/components/Advanced.svelte';
+  import CheckField from '#lib/components/CheckField.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
   import InputField from '#lib/components/InputField.svelte';
   import { providerQueries } from '#lib/domain/providers/queries.js';
@@ -120,18 +121,14 @@
           full
           bind:value={credentialId}
           disabled={enrolling}
+          placeholder="Choose an enrolled grant"
+          options={enrolledGrants.map((credential) => ({
+            value: credential.id,
+            label: `Version ${credential.version} · ${credential.grant?.principal ?? ''}${credential.revoked_at ? ' · revoked' : ''}`
+          }))}
         >
-          <option value="">Choose an enrolled grant</option>
-          {#each enrolledGrants as credential (credential.id)}
-            <option value={credential.id}>
-              Version {credential.version} · {credential.grant?.principal}
-              {credential.revoked_at ? ' · revoked' : ''}
-            </option>
-          {/each}
           {#if credentialId && !enrolledGrants.some((c) => c.id === credentialId)}
-            <option value={credentialId}>
-              {credentialId} · current selection
-            </option>
+            <option value={credentialId}>{credentialId} · current selection</option>
           {/if}
         </SelectField>
       {:else if fieldErrors.credentialId}
@@ -171,9 +168,7 @@
       onchange={markDirty}
     />
 
-    <label class="check-field">
-      <input type="checkbox" bind:checked={enabled} />Enabled
-    </label>
+    <CheckField label="Enabled" bind:checked={enabled} />
 
     <Advanced label="Limits & plan options" open={hasAdvancedValues}>
       <InputField
@@ -192,7 +187,6 @@
         <InputField
           label="Subscription cycle anchor"
           hint="Optional. Monthly quota reset is reported on the monthly anniversary of this date."
-          error={undefined}
           full
           type="date"
           bind:value={cycleAnchor}
@@ -202,14 +196,14 @@
         <SelectField
           label="Extra Usage (Kimi)"
           hint="Record whether paid fallback beyond plan quota is enabled on this Kimi account."
-          error={undefined}
           full
           bind:value={extraUsage}
-        >
-          <option value="">Not recorded</option>
-          <option value="true">On</option>
-          <option value="false">Off</option>
-        </SelectField>
+          placeholder="Not recorded"
+          options={[
+            { value: 'true', label: 'On' },
+            { value: 'false', label: 'Off' }
+          ]}
+        />
       {/if}
     </Advanced>
   {/snippet}

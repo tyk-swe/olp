@@ -1,4 +1,7 @@
 <script lang="ts">
+  import Button from '#lib/components/Button.svelte';
+  import CheckField from '#lib/components/CheckField.svelte';
+  import SelectField from '#lib/components/SelectField.svelte';
   import { useMutationIntents, usePrincipalLifetime } from '#lib/editing/mutationIntent.svelte.js';
   import { useAction } from '#lib/editing/action.svelte.js';
 
@@ -153,19 +156,18 @@
 {#if canManage}
   <details class="card bulk-routes">
     <summary>Compare models and create routes</summary>
-    <div class="body">
+    <div class="body stack">
       <p class="section-help">
         Select activated models, then review route names. Assign the same route name to multiple models to create a
         route with multiple provider targets.
       </p>
       <div class="choices">
-        {#each models as entry (entry.model.id)}<label class="check-field">
-            <input
-              type="checkbox"
-              checked={chosen.some((item) => item.entry.model.id === entry.model.id)}
-              disabled={busy || outdated || !entry.model.enabled || !entry.available}
-              onchange={(event) => choose(entry, event.currentTarget.checked)}
-            /><span>
+        {#each models as entry (entry.model.id)}<CheckField
+            checked={chosen.some((item) => item.entry.model.id === entry.model.id)}
+            disabled={busy || outdated || !entry.model.enabled || !entry.available}
+            onchange={(event) => choose(entry, event.currentTarget.checked)}
+          >
+            <span>
               {entry.provider_name} · {entry.model.display_name}<small>
                 {entry.available ? 'Published' : 'Activate connection first'} · Context:
                 {entry.metadata?.context_length ?? 'Unknown'} · Region: {entry.metadata?.region ?? 'Unknown'} · Output limit:
@@ -177,7 +179,7 @@
                     : 'No'}
               </small>
             </span>
-          </label>{/each}
+          </CheckField>{/each}
       </div>
       {#if chosen.length}<form onsubmit={create}>
           {#each chosen as item (item.entry.model.id)}<label class="route-name">
@@ -189,43 +191,27 @@
                 aria-label="Route name for {item.entry.provider_name} {item.entry.model.upstream_model}"
               />
             </label>{/each}
-          <div class="form-field">
-            <label for="bulk-route-fidelity">Route fidelity</label>
-            <select
-              id="bulk-route-fidelity"
-              bind:value={fidelity}
-              disabled={busy}
-              aria-describedby="bulk-route-fidelity-help"
-            >
-              {#each fidelityOptions as option (option.value)}<option value={option.value}>
-                  {option.label}
-                </option>{/each}
-            </select>
-            <small id="bulk-route-fidelity-help">
-              Applies to every draft created here. Strict targets require versioned provider profiles; declare the
-              routes transformed to use Automatic providers or translate between dialects.
-            </small>
-          </div>
+          <SelectField
+            label="Route fidelity"
+            hint="Applies to every draft created here. Strict targets require versioned provider profiles; declare the routes transformed to use Automatic providers or translate between dialects."
+            bind:value={fidelity}
+            disabled={busy}
+            options={fidelityOptions}
+          />
           <div class="form-actions">
-            <button
-              class={['button', created.length ? 'button-secondary' : 'button-primary']}
-              disabled={busy}
-              aria-busy={busy || undefined}
-            >
+            <Button type="submit" variant={created.length ? 'secondary' : 'primary'} {busy}>
               {busy ? 'Creating…' : 'Create reviewed route drafts'}
-            </button>
+            </Button>
           </div>
         </form>{/if}
-      {#if busy}<button
-          class="button button-secondary"
-          type="button"
+      {#if busy}<Button
           disabled={cancelled}
           onclick={() => {
             cancelled = true;
           }}
         >
           {cancelled ? 'Stopping…' : 'Stop after current route'}
-        </button>{/if}
+        </Button>{/if}
       {#if errors.length}<ul class="inline-problem" role="alert">
           {#each errors as error (error)}<li>{error}</li>{/each}
         </ul>{/if}
@@ -239,15 +225,9 @@
               {published.includes(route.id) ? 'Published' : 'Draft'}
             </li>{/each}
         </ul>
-        <button
-          class="button button-primary"
-          type="button"
-          disabled={busy || published.length === created.length}
-          aria-busy={busy || undefined}
-          onclick={publish}
-        >
+        <Button variant="primary" {busy} disabled={published.length === created.length} onclick={publish}>
           Validate and publish reviewed routes
-        </button>{/if}
+        </Button>{/if}
     </div>
   </details>
 {/if}
@@ -258,9 +238,7 @@
     padding: var(--pad-card);
   }
   .body {
-    display: grid;
     margin-top: var(--space);
-    gap: var(--space);
     justify-items: start;
   }
   summary {

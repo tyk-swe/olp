@@ -1,6 +1,10 @@
 <script lang="ts">
   import { playgroundTemplates } from '#lib/requestTemplates.js';
+  import Button from '#lib/components/Button.svelte';
   import Callout from '#lib/components/Callout.svelte';
+  import InputField from '#lib/components/InputField.svelte';
+  import SelectField from '#lib/components/SelectField.svelte';
+  import TextareaField from '#lib/components/TextareaField.svelte';
   import { stateTitle } from '#lib/format.js';
   import RoutingPreferencesForm from './RoutingPreferencesForm.svelte';
   import { resolve } from '$app/paths';
@@ -30,24 +34,21 @@
   {#if !editor.isNew && editor.draft.data}
     {@const draft = editor.draft.data}
     <div class="form-actions">
-      <button
-        class="button button-secondary"
-        type="button"
-        onclick={() => editor.validate(draft)}
+      <Button
+        busy={editor.busy === 'validate'}
         disabled={!editor.canManage || editor.publicationBlocked}
-        aria-busy={editor.busy === 'validate' || undefined}
+        onclick={() => editor.validate(draft)}
       >
         {editor.busy === 'validate' ? 'Validating…' : 'Validate draft'}
-      </button>
-      <button
-        class="button button-primary"
-        type="button"
-        onclick={() => editor.activate(draft)}
+      </Button>
+      <Button
+        variant="primary"
+        busy={editor.busy === 'activate'}
         disabled={!editor.canManage || editor.publicationBlocked}
-        aria-busy={editor.busy === 'activate' || undefined}
+        onclick={() => editor.activate(draft)}
       >
         {editor.busy === 'activate' ? 'Activating…' : 'Activate route'}
-      </button>
+      </Button>
     </div>
     {#if editor.activation}
       <Callout tone="success" title={`Revision ${editor.activation.revision} active`}>
@@ -63,58 +64,43 @@
       </Callout>
     {/if}
     <hr />
-    <div class="form-field">
-      <label for="simulation-operation">Dry-run operation</label>
-      <select id="simulation-operation" bind:value={editor.simulationOperation}>
-        {#each editor.operations as operation (operation)}
-          <option value={operation}>{stateTitle(operation)}</option>
-        {/each}
-      </select>
-    </div>
-    <div class="form-field">
-      <label for="simulation-surface">Client surface</label>
-      <select id="simulation-surface" bind:value={editor.simulationSurface}>
-        {#each editor.surfaces as surface (surface)}
-          <option value={surface}>{surface}</option>
-        {/each}
-      </select>
-    </div>
-    <div class="form-field">
-      <label for="simulation-mode">Transport mode</label>
-      <select id="simulation-mode" bind:value={editor.simulationMode}>
-        {#each modesFor(editor.simulationOperation) as mode (mode)}
-          <option value={mode}>{stateTitle(mode)}</option>
-        {/each}
-      </select>
-    </div>
+    <SelectField
+      label="Dry-run operation"
+      bind:value={editor.simulationOperation}
+      options={editor.operations.map((operation) => ({ value: operation, label: stateTitle(operation) }))}
+    />
+    <SelectField
+      label="Client surface"
+      bind:value={editor.simulationSurface}
+      options={editor.surfaces.map((surface) => ({ value: surface, label: surface }))}
+    />
+    <SelectField
+      label="Transport mode"
+      bind:value={editor.simulationMode}
+      options={modesFor(editor.simulationOperation).map((mode) => ({ value: mode, label: stateTitle(mode) }))}
+    />
 
     <RoutingPreferencesForm
       bind:value={editor.routingPreferences}
       id="simulation-routing"
       disabled={Boolean(editor.busy)}
     />
-    <div class="form-field">
-      <label for="simulation-seed">Dry-run seed</label>
-      <input
-        id="simulation-seed"
-        bind:value={editor.seed}
-        onkeydown={(event) => {
-          // Enter would implicitly submit the studio form and re-save the draft.
-          if (event.key !== 'Enter' || event.isComposing) return;
-          event.preventDefault();
-          if (editor.canManage && !editor.publicationBlocked && !editor.busy) void editor.simulate(draft);
-        }}
-      />
-    </div>
-    <div class="form-field">
-      <label for="simulation-dialect">Native request dialect</label>
-      <select id="simulation-dialect" bind:value={editor.simulationDialect}>
-        <option value="">Default for operation and surface</option>
-        {#each editor.inspectionDialects as dialect (dialect)}
-          <option value={dialect}>{dialect}</option>
-        {/each}
-      </select>
-    </div>
+    <InputField
+      label="Dry-run seed"
+      bind:value={editor.seed}
+      onkeydown={(event) => {
+        // Enter would implicitly submit the studio form and re-save the draft.
+        if (event.key !== 'Enter' || event.isComposing) return;
+        event.preventDefault();
+        if (editor.canManage && !editor.publicationBlocked && !editor.busy) void editor.simulate(draft);
+      }}
+    />
+    <SelectField
+      label="Native request dialect"
+      bind:value={editor.simulationDialect}
+      placeholder="Default for operation and surface"
+      options={editor.inspectionDialects.map((dialect) => ({ value: dialect, label: dialect }))}
+    />
     {#if examples.length}
       <div class="form-field">
         <label for="simulation-example">Request example</label>
@@ -149,32 +135,23 @@
         </select>
       </div>
     {/if}
-    <div class="form-field">
-      <label for="simulation-request">Native request for inspection</label>
-      <textarea
-        id="simulation-request"
-        class="mono"
-        bind:value={editor.simulationRequestJson}
-        rows="7"
-        spellcheck="false"
-        placeholder={`{"model":"${editor.slug}","messages":[{"role":"user","content":"Example"}]}`}
-        aria-describedby="simulation-request-help"></textarea>
-      <small id="simulation-request-help">
-        Leave empty to check target eligibility only, or paste a native request naming this route to inspect the
-        prepared plan and check each target's context window against its token count. Simulation sends the request to
-        the management server and redacts request content from the result. It runs no inference, jobs or tools.
-      </small>
-    </div>
+    <TextareaField
+      label="Native request for inspection"
+      hint="Leave empty to check target eligibility only, or paste a native request naming this route to inspect the prepared plan and check each target's context window against its token count. Simulation sends the request to the management server and redacts request content from the result. It runs no inference, jobs or tools."
+      class="mono"
+      bind:value={editor.simulationRequestJson}
+      rows={7}
+      spellcheck="false"
+      placeholder={`{"model":"${editor.slug}","messages":[{"role":"user","content":"Example"}]}`}
+    />
     <div class="form-actions">
-      <button
-        class="button button-secondary"
-        type="button"
-        onclick={() => editor.simulate(draft)}
+      <Button
+        busy={editor.busy === 'simulate'}
         disabled={!editor.canManage || editor.publicationBlocked}
-        aria-busy={editor.busy === 'simulate' || undefined}
+        onclick={() => editor.simulate(draft)}
       >
         {editor.busy === 'simulate' ? 'Simulating…' : 'Simulate order'}
-      </button>
+      </Button>
       <a class="table-link" href="#route-fixtures"> Check saved request fixtures </a>
     </div>
   {/if}

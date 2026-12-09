@@ -1,6 +1,7 @@
 <script lang="ts">
   import { untrack } from 'svelte';
   import { createQuery } from '@tanstack/svelte-query';
+  import CheckField from '#lib/components/CheckField.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
   import InputField from '#lib/components/InputField.svelte';
   import { apiKeyQueries } from '#lib/domain/api-keys/queries.js';
@@ -65,20 +66,26 @@
     <p class="section-help">
       Optional hard UTC token caps. All matching enabled budgets apply together, and scope cannot change after creation.
     </p>
-    <SelectField label="Route scope" error={undefined} full bind:value={routeId} disabled={!!current}>
-      <option value="">All project routes</option>
-      {#each routes as route (route.id)}
-        <option value={route.id}>/code/{route.slug}</option>
-      {/each}
+    <SelectField
+      label="Route scope"
+      full
+      bind:value={routeId}
+      disabled={!!current}
+      placeholder="All project routes"
+      options={routes.map((route) => ({ value: route.id, label: `/code/${route.slug}` }))}
+    >
       {#if routeId && !routes.some((r) => r.id === routeId)}
         <option value={routeId}>{routeId} · current selection</option>
       {/if}
     </SelectField>
-    <SelectField label="API key scope" error={undefined} full bind:value={keyId} disabled={!!current}>
-      <option value="">All project keys</option>
-      {#each projectKeysList as key (key.id)}
-        <option value={key.id}>{key.name}</option>
-      {/each}
+    <SelectField
+      label="API key scope"
+      full
+      bind:value={keyId}
+      disabled={!!current}
+      placeholder="All project keys"
+      options={projectKeysList.map((key) => ({ value: key.id, label: key.name }))}
+    >
       {#if keyId && !projectKeysList.some((key) => key.id === keyId)}
         <option value={keyId}>{keyId} · current selection</option>
       {/if}
@@ -99,8 +106,6 @@
       bind:value={monthly}
       placeholder="No monthly cap"
     />
-    <label class="check-field">
-      <input type="checkbox" bind:checked={enabled} />Enabled
-    </label>
+    <CheckField label="Enabled" bind:checked={enabled} />
   {/snippet}
 </ResourceEditorForm>

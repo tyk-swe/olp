@@ -1,6 +1,8 @@
 <script lang="ts">
   import { resolve } from '$app/paths';
+  import Button from '#lib/components/Button.svelte';
   import Callout from '#lib/components/Callout.svelte';
+  import CheckField from '#lib/components/CheckField.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
   import InputField from '#lib/components/InputField.svelte';
   import type { ApiKey } from '#lib/domain/api-keys/api.js';
@@ -48,11 +50,10 @@
   } = $props();
 </script>
 
-<div class="wizard-body">
+<div class="wizard-body stack">
   <InputField
     label="Route slug"
     hint={`Clients connect to /code/${routeSlug.trim() || 'your-slug'}`}
-    error={undefined}
     full
     type="text"
     bind:value={routeSlug}
@@ -62,53 +63,40 @@
 
   {#if existingPools.length > 0 && canReusePool}
     <div class="mode-switch">
-      <button
-        type="button"
-        class="button button-sm"
-        class:button-primary={poolMode === 'new'}
-        class:button-secondary={poolMode !== 'new'}
+      <Button
+        small
+        variant={poolMode === 'new' ? 'primary' : 'secondary'}
         disabled={busy || publishPending}
         onclick={() => (poolMode = 'new')}
       >
         Create new pool
-      </button>
-      <button
-        type="button"
-        class="button button-sm"
-        class:button-primary={poolMode === 'existing'}
-        class:button-secondary={poolMode !== 'existing'}
+      </Button>
+      <Button
+        small
+        variant={poolMode === 'existing' ? 'primary' : 'secondary'}
         disabled={busy || publishPending}
         onclick={() => {
           poolMode = 'existing';
-          if (!selectedPoolId && existingPools[0]) {
-            selectedPoolId = existingPools[0].id;
-          }
+          if (!selectedPoolId && existingPools[0]) selectedPoolId = existingPools[0].id;
         }}
       >
         Use existing pool
-      </button>
+      </Button>
     </div>
   {/if}
 
   {#if poolMode === 'existing' && canReusePool}
     <SelectField
       label="Account pool"
-      error={undefined}
       full
       bind:value={selectedPoolId}
       disabled={busy || publishPending}
-    >
-      {#each existingPools as pool (pool.id)}
-        <option value={pool.id}>
-          {pool.name} · {poolKindLabels[pool.kind]}
-        </option>
-      {/each}
-    </SelectField>
+      options={existingPools.map((pool) => ({ value: pool.id, label: `${pool.name} · ${poolKindLabels[pool.kind]}` }))}
+    />
   {:else}
     <div class="pool-row">
       <InputField
         label="Pool name"
-        error={undefined}
         type="text"
         bind:value={poolName}
         maxlength={100}
@@ -116,14 +104,14 @@
       />
       <SelectField
         label="Pool access"
-        error={undefined}
         bind:value={poolKind}
         disabled={busy || poolKindLocked || publishPending}
         onchange={() => (keyIds = [])}
-      >
-        <option value="personal">Personal (your keys)</option>
-        <option value="shared">Shared (selected project keys)</option>
-      </SelectField>
+        options={[
+          { value: 'personal', label: 'Personal (your keys)' },
+          { value: 'shared', label: 'Shared (selected project keys)' }
+        ]}
+      />
     </div>
 
     <fieldset class="keys-fieldset">
@@ -150,10 +138,11 @@
 
   {#if requiresAntigravityOptIn}
     <div class="form-field">
-      <label class="check-field">
-        <input type="checkbox" bind:checked={chatToAntigravity} disabled={busy || publishPending} />
-        Enable Chat Completions translation through Antigravity
-      </label>
+      <CheckField
+        label="Enable Chat Completions translation through Antigravity"
+        bind:checked={chatToAntigravity}
+        disabled={busy || publishPending}
+      />
       <small>
         Required for Antigravity Gemini models over Chat Completions. Applies the Antigravity compatibility profile;
         media and signed reasoning are refused.
@@ -166,21 +155,14 @@
   {/if}
 
   <div class="form-actions is-sticky">
-    <button type="button" class="button button-primary" disabled={busy} aria-busy={busy} onclick={onSubmit}>
+    <Button variant="primary" {busy} onclick={onSubmit}>
       {busy ? 'Publishing…' : publishPending ? 'Retry publish' : 'Create & publish route'}
-    </button>
-    <button type="button" class="button button-secondary" disabled={busy || publishPending} onclick={onBack}>
-      Back
-    </button>
+    </Button>
+    <Button disabled={busy || publishPending} onclick={onBack}>Back</Button>
   </div>
 </div>
 
 <style>
-  .wizard-body {
-    display: grid;
-    gap: 1rem;
-  }
-
   .mode-switch {
     display: flex;
     flex-wrap: wrap;
@@ -196,16 +178,10 @@
   .keys-fieldset {
     display: grid;
     gap: 0.5rem;
-    padding: 0;
-    margin: 0;
   }
 
   .keys-fieldset legend {
     margin-bottom: 0.35rem;
     font-weight: 600;
-  }
-
-  .muted {
-    color: var(--foreground-muted);
   }
 </style>
