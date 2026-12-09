@@ -1,8 +1,7 @@
 import type { components, paths } from '#lib/management/schema.js';
 import { apiClient } from '#lib/session/client.js';
 import { createHeaders, ensureOk, mutationHeaders, unwrap, unwrapPage, type CursorPage } from '#lib/management/http.js';
-import { COLLECTION_PAGE_SIZE } from '#lib/management/pageSizes.js';
-import { collectCursorPages } from '#lib/management/pagination.js';
+import { collectAll } from '#lib/management/pagination.js';
 import { compactQuery } from '#lib/management/query.js';
 
 export type ProviderResource = components['schemas']['ProviderResourceItem'];
@@ -53,14 +52,7 @@ export async function submitRetainedEvidence(id: string, serialized: string) {
 }
 
 export const listRetrievalBindings = (signal?: AbortSignal) =>
-  collectCursorPages(async (cursor) =>
-    unwrapPage(
-      await apiClient.GET('/api/v1/retrieval-bindings', {
-        params: { query: { cursor, limit: COLLECTION_PAGE_SIZE } },
-        signal
-      })
-    )
-  );
+  collectAll((query) => apiClient.GET('/api/v1/retrieval-bindings', { params: { query }, signal }));
 
 export const getRetrievalBinding = async (id: string) =>
   unwrap(await apiClient.GET('/api/v1/retrieval-bindings/{binding_id}', { params: { path: { binding_id: id } } }));

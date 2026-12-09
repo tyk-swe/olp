@@ -82,11 +82,12 @@ function responseOutcome<T>(fetched: Fetched<T>): ApiOutcome<NonNullable<T>> {
   return invalidResponse('The API response did not include the expected JSON body');
 }
 
+export function invalidResponseProblem(title: string): ApiProblem {
+  return new ApiProblem({ type: 'urn:olp:problem:invalid-api-response', title, status: 502 });
+}
+
 export function invalidResponse(title: string): ApiOutcome<never> {
-  return {
-    kind: 'invalid-response',
-    problem: new ApiProblem({ type: 'urn:olp:problem:invalid-api-response', title, status: 502 })
-  };
+  return { kind: 'invalid-response', problem: invalidResponseProblem(title) };
 }
 
 export async function requestOutcome<T>(request: () => Promise<Fetched<T>>): Promise<ApiOutcome<NonNullable<T>>> {

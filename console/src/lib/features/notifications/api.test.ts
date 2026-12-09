@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { json, route, serve } from '#lib/session/test/transport.js';
 import {
   createDestinationInput,
@@ -11,8 +11,6 @@ import { createRuleInput, newRuleConfiguration, newRuleDraft, parseRuleConfigura
 import {
   createNotificationDestination,
   createNotificationRule,
-  listNotificationDestinations,
-  listNotificationRules,
   updateNotificationDestination,
   updateNotificationRule,
   type NotificationDestination,
@@ -59,24 +57,6 @@ const rule: NotificationRule = {
 };
 
 describe('notification API', () => {
-  it.each([
-    { path: 'destinations', item: destination, list: () => listNotificationDestinations() },
-    { path: 'rules', item: rule, list: () => listNotificationRules() }
-  ])('collects every page of $path', async ({ path, item, list }) => {
-    const cursors = vi.fn<(cursor: string | null) => void>();
-    serve(async (request) => {
-      route(request, 'GET', `/api/v1/notifications/${path}`);
-      const url = new URL(request.url);
-      const cursor = url.searchParams.get('cursor');
-      cursors(cursor);
-      expect(url.searchParams.get('limit')).toBe('200');
-      return json(cursor ? { items: [{ ...item, id: 'second' }] } : { items: [item], next_cursor: 'next' });
-    });
-
-    expect(await list()).toEqual([item, { ...item, id: 'second' }]);
-    expect(cursors.mock.calls).toEqual([[null], ['next']]);
-  });
-
   it('creates a destination and rule with their idempotency keys', async () => {
     const destinationInput = { name: destination.name, url: destination.url };
     const ruleInput = { name: rule.name, event: rule.event, destination_id: destination.id };

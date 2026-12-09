@@ -12,11 +12,12 @@ export async function listSettings(signal?: AbortSignal): Promise<Setting[]> {
 }
 
 export async function updateSetting(setting: Setting, value: string): Promise<Setting> {
-  const { data, error, response } = await apiClient.PUT('/api/v1/settings/{key}', {
-    params: { path: { key: setting.key }, header: ifMatch(setting.etag) },
-    body: { value }
-  });
-  return unwrap({ data, error, response });
+  return unwrap(
+    await apiClient.PUT('/api/v1/settings/{key}', {
+      params: { path: { key: setting.key }, header: ifMatch(setting.etag) },
+      body: { value }
+    })
+  );
 }
 
 export async function updateBranding(update: BrandingUpdate, etag: string): Promise<Branding> {

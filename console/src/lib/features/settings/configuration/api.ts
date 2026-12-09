@@ -40,16 +40,17 @@ export async function planConfiguration(
   externalBindings?: Record<string, ExternalCredentialReference>,
   codeBindings?: CodeBindings
 ): Promise<ConfigurationPlan> {
-  const { data, error, response } = await apiClient.POST('/api/v1/configuration/plan', {
-    body: {
-      document,
-      secret_bindings: secretBindings,
-      external_credential_bindings: externalBindings,
-      code_bindings: codeBindings
-    },
-    signal
-  });
-  return unwrap({ data, error, response });
+  return unwrap(
+    await apiClient.POST('/api/v1/configuration/plan', {
+      body: {
+        document,
+        secret_bindings: secretBindings,
+        external_credential_bindings: externalBindings,
+        code_bindings: codeBindings
+      },
+      signal
+    })
+  );
 }
 
 export async function applyConfiguration(
@@ -60,17 +61,18 @@ export async function applyConfiguration(
   externalBindings?: Record<string, ExternalCredentialReference>,
   codeBindings?: CodeBindings
 ): Promise<ConfigurationPlan> {
-  const { data, error, response } = await apiClient.POST('/api/v1/configuration/apply', {
-    params: { header: createHeaders(requestId) },
-    body: {
-      document,
-      secret_bindings: secretBindings,
-      external_credential_bindings: externalBindings,
-      code_bindings: codeBindings
-    },
-    signal
-  });
-  return unwrap({ data, error, response });
+  return unwrap(
+    await apiClient.POST('/api/v1/configuration/apply', {
+      params: { header: createHeaders(requestId) },
+      body: {
+        document,
+        secret_bindings: secretBindings,
+        external_credential_bindings: externalBindings,
+        code_bindings: codeBindings
+      },
+      signal
+    })
+  );
 }
 
 export function missingSecretBindings(plan: ConfigurationPlan): string[] {

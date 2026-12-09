@@ -1,8 +1,7 @@
 import type { components } from '#lib/management/schema.js';
 import { apiClient } from '#lib/session/client.js';
-import { unwrap, unwrapPage, mutationHeaders } from '#lib/management/http.js';
-import { COLLECTION_PAGE_SIZE } from '#lib/management/pageSizes.js';
-import { collectCursorPages } from '#lib/management/pagination.js';
+import { unwrap, mutationHeaders } from '#lib/management/http.js';
+import { collectAll } from '#lib/management/pagination.js';
 import { nativeObject } from '#lib/nativeJson.js';
 
 type Schemas = components['schemas'];
@@ -33,16 +32,13 @@ export async function getConfigurationSchemas(signal?: AbortSignal): Promise<Con
   return document.components.schemas as ConfigurationSchemas;
 }
 
-export async function listNetworkCredentials(providerId: string, signal?: AbortSignal): Promise<NetworkCredential[]> {
-  return collectCursorPages(async (cursor) =>
-    unwrapPage(
-      await apiClient.GET('/api/v1/providers/{provider_id}/network-credentials', {
-        params: { path: { provider_id: providerId }, query: { cursor, limit: COLLECTION_PAGE_SIZE } },
-        signal
-      })
-    )
+export const listNetworkCredentials = (providerId: string, signal?: AbortSignal): Promise<NetworkCredential[]> =>
+  collectAll((query) =>
+    apiClient.GET('/api/v1/providers/{provider_id}/network-credentials', {
+      params: { path: { provider_id: providerId }, query },
+      signal
+    })
   );
-}
 
 export async function createNetworkCredential(providerId: string, etag: string, credential: string, requestId: string) {
   return unwrap(

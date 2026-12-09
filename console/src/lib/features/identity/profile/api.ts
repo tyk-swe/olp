@@ -19,11 +19,7 @@ export type RecentAuthenticationPurpose =
   | 'saml_unlink';
 
 export async function updateProfile(profile: UserProfile, input: ProfileUpdate): Promise<UserProfile> {
-  const { data, error, response } = await apiClient.PATCH('/api/v1/profile', {
-    params: { header: ifMatch(profile.etag) },
-    body: input
-  });
-  return unwrap({ data, error, response });
+  return unwrap(await apiClient.PATCH('/api/v1/profile', { params: { header: ifMatch(profile.etag) }, body: input }));
 }
 
 export type ReauthenticationStep =
@@ -44,19 +40,15 @@ export async function reauthenticateWithPassword(
 }
 
 export async function changePassword(profile: UserProfile, input: PasswordChange): Promise<UserProfile> {
-  const { data, error, response } = await apiClient.POST('/api/v1/profile/password', {
-    params: { header: ifMatch(profile.etag) },
-    body: input
-  });
-  return unwrap({ data, error, response });
+  return unwrap(
+    await apiClient.POST('/api/v1/profile/password', { params: { header: ifMatch(profile.etag) }, body: input })
+  );
 }
 
 export async function enrollPassword(profile: UserProfile, input: PasswordEnrollment): Promise<UserProfile> {
-  const { data, error, response } = await apiClient.POST('/api/v1/profile/password/enroll', {
-    params: { header: ifMatch(profile.etag) },
-    body: input
-  });
-  return unwrap({ data, error, response });
+  return unwrap(
+    await apiClient.POST('/api/v1/profile/password/enroll', { params: { header: ifMatch(profile.etag) }, body: input })
+  );
 }
 
 async function beginOidcReauthentication(purpose: RecentAuthenticationPurpose, resourceId?: string): Promise<string> {

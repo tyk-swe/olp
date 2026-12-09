@@ -13,49 +13,52 @@ export type ApiKeyPause = Schemas['ApiKeyPauseResponse'];
 export type ApiKeyPauseRollout = Schemas['ApiKeyPauseRolloutResponse'];
 
 export async function createApiKey(input: CreateApiKeyInput, requestId: string): Promise<ApiKeySecret> {
-  const response = await apiClient.POST('/api/v1/api-keys', {
-    params: { header: createHeaders(requestId) },
-    body: input
-  });
-  return unwrap(response);
+  return unwrap(
+    await apiClient.POST('/api/v1/api-keys', { params: { header: createHeaders(requestId) }, body: input })
+  );
 }
 
 export async function rotateApiKey(key: ApiKey, overlapSeconds: number, idempotencyKey: string): Promise<ApiKeySecret> {
-  const response = await apiClient.POST('/api/v1/api-keys/{api_key_id}/rotate', {
-    params: { path: { api_key_id: key.id }, header: mutationHeaders(key.etag, idempotencyKey) },
-    body: { overlap_seconds: overlapSeconds }
-  });
-  return unwrap(response);
+  return unwrap(
+    await apiClient.POST('/api/v1/api-keys/{api_key_id}/rotate', {
+      params: { path: { api_key_id: key.id }, header: mutationHeaders(key.etag, idempotencyKey) },
+      body: { overlap_seconds: overlapSeconds }
+    })
+  );
 }
 
 export async function updateApiKey(key: ApiKey, input: UpdateApiKeyInput): Promise<ApiKeyMutation> {
-  const response = await apiClient.PATCH('/api/v1/api-keys/{api_key_id}', {
-    params: { path: { api_key_id: key.id }, header: ifMatch(key.etag) },
-    body: input
-  });
-  return unwrap(response);
+  return unwrap(
+    await apiClient.PATCH('/api/v1/api-keys/{api_key_id}', {
+      params: { path: { api_key_id: key.id }, header: ifMatch(key.etag) },
+      body: input
+    })
+  );
 }
 
 export async function pauseApiKey(key: Pick<ApiKey, 'id' | 'etag'>, requestId: string): Promise<ApiKeyPause> {
-  const response = await apiClient.POST('/api/v1/api-keys/{api_key_id}/pause', {
-    params: { path: { api_key_id: key.id }, header: mutationHeaders(key.etag, requestId) }
-  });
-  return unwrap(response);
+  return unwrap(
+    await apiClient.POST('/api/v1/api-keys/{api_key_id}/pause', {
+      params: { path: { api_key_id: key.id }, header: mutationHeaders(key.etag, requestId) }
+    })
+  );
 }
 
 export async function resumeApiKey(key: Pick<ApiKey, 'id' | 'etag'>, requestId: string): Promise<ApiKeyPause> {
-  const response = await apiClient.POST('/api/v1/api-keys/{api_key_id}/resume', {
-    params: { path: { api_key_id: key.id }, header: mutationHeaders(key.etag, requestId) }
-  });
-  return unwrap(response);
+  return unwrap(
+    await apiClient.POST('/api/v1/api-keys/{api_key_id}/resume', {
+      params: { path: { api_key_id: key.id }, header: mutationHeaders(key.etag, requestId) }
+    })
+  );
 }
 
 export async function getApiKeyPauseRollout(apiKeyId: string, signal?: AbortSignal): Promise<ApiKeyPauseRollout> {
-  const response = await apiClient.GET('/api/v1/api-keys/{api_key_id}/pause-rollout', {
-    params: { path: { api_key_id: apiKeyId } },
-    signal
-  });
-  return unwrap(response);
+  return unwrap(
+    await apiClient.GET('/api/v1/api-keys/{api_key_id}/pause-rollout', {
+      params: { path: { api_key_id: apiKeyId } },
+      signal
+    })
+  );
 }
 
 export async function revokeApiKey(key: Pick<ApiKey, 'id' | 'etag'>, requestId: string): Promise<void> {

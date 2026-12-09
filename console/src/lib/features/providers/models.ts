@@ -3,7 +3,7 @@ import type { components, operations } from '#lib/management/schema.js';
 import { apiClient } from '#lib/session/client.js';
 import { type CursorPage, pageResult, serializeIfMatch, unwrap, unwrapPage, ifMatch } from '#lib/management/http.js';
 import { COLLECTION_PAGE_SIZE, PROVIDER_PAGE_SIZE } from '#lib/management/pageSizes.js';
-import { collectCursorPages } from '#lib/management/pagination.js';
+import { collectAll, collectCursorPages } from '#lib/management/pagination.js';
 import type { Provider, ProviderKind } from '#lib/domain/providers/api.js';
 
 type Schemas = components['schemas'];
@@ -30,11 +30,12 @@ export async function getProviderCapabilityOptions(
   providerKind: ProviderKind,
   signal?: AbortSignal
 ): Promise<ProviderCapabilityOptions> {
-  const response = await apiClient.GET('/api/v1/provider-kinds/{provider_kind}/capabilities', {
-    params: { path: { provider_kind: providerKind } },
-    signal
-  });
-  return unwrap(response);
+  return unwrap(
+    await apiClient.GET('/api/v1/provider-kinds/{provider_kind}/capabilities', {
+      params: { path: { provider_kind: providerKind } },
+      signal
+    })
+  );
 }
 
 export async function listProviderModelPage(
@@ -84,18 +85,14 @@ async function getProviderModelInventory(
   query: operations['list_provider_model_inventory']['parameters']['query'],
   signal?: AbortSignal
 ): Promise<CursorPage<ProviderModelInventory>> {
-  const response = await apiClient.GET('/api/v1/provider-models', { params: { query }, signal });
-  return unwrapPage(response);
+  return unwrapPage(await apiClient.GET('/api/v1/provider-models', { params: { query }, signal }));
 }
 
-export async function listProviderModelInventory(
+export const listProviderModelInventory = (
   enabled?: boolean,
   signal?: AbortSignal
-): Promise<ProviderModelInventory[]> {
-  return collectCursorPages((cursor) =>
-    getProviderModelInventory({ limit: COLLECTION_PAGE_SIZE, cursor, enabled }, signal)
-  );
-}
+): Promise<ProviderModelInventory[]> =>
+  collectAll((query) => apiClient.GET('/api/v1/provider-models', { params: { query: { ...query, enabled } }, signal }));
 
 export async function discoverProviderModels(provider: Provider): Promise<Provider> {
   return requestNative(
@@ -111,11 +108,12 @@ export async function compareProviderListing(
   providerId: string,
   signal?: AbortSignal
 ): Promise<ProviderListingComparison> {
-  const response = await apiClient.POST('/api/v1/providers/{provider_id}/listing-comparison', {
-    params: { path: { provider_id: providerId } },
-    signal
-  });
-  return unwrap(response);
+  return unwrap(
+    await apiClient.POST('/api/v1/providers/{provider_id}/listing-comparison', {
+      params: { path: { provider_id: providerId } },
+      signal
+    })
+  );
 }
 
 export async function declareProviderModels(provider: Provider, modelNames: string[]): Promise<Provider> {

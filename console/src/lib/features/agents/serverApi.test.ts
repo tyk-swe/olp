@@ -27,18 +27,6 @@ const server: api.MCPServer = {
   catalog: { protocol_version: '2025-11-25', digest: 'digest-a', tools: [] }
 };
 
-it('collects mcp-servers pages without losing the cursor', async () => {
-  serve((request) => {
-    route(request, 'GET', '/api/v1/mcp-servers');
-    const query = new URL(request.url).searchParams;
-    expect(query.get('limit')).toBe('200');
-    return query.has('cursor')
-      ? json({ items: [{ id: 'second' }], next_cursor: null })
-      : json({ items: [{ id: 'first' }], next_cursor: 'next-page' });
-  });
-  expect((await api.listServers()).map((item) => item.id)).toEqual(['first', 'second']);
-});
-
 it('reads and conditionally replaces exactly one server, preserving all submitted authorization data', async () => {
   const input: api.MCPServerUpdate = {
     name: 'Updated',

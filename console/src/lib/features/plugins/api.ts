@@ -9,8 +9,7 @@ export type PluginIndexEntry = components['schemas']['PluginIndexEntry'];
 export type PluginIndexRelease = components['schemas']['PluginIndexRelease'];
 
 export async function listPlugins(signal?: AbortSignal): Promise<PluginList> {
-  const { data, error, response } = await apiClient.GET('/api/v1/plugins', { signal });
-  return unwrap({ data, error, response });
+  return unwrap(await apiClient.GET('/api/v1/plugins', { signal }));
 }
 
 export async function installPlugin(module: Blob): Promise<{ plugin: Plugin; created: boolean }> {
@@ -25,11 +24,12 @@ export async function installPlugin(module: Blob): Promise<{ plugin: Plugin; cre
 }
 
 export async function approvePlugin(plugin: Plugin): Promise<Plugin> {
-  const { data, error, response } = await apiClient.POST('/api/v1/plugins/{plugin_digest}/approve', {
-    params: { path: { plugin_digest: plugin.digest }, header: ifMatch(plugin.etag) },
-    body: { origins: plugin.manifest.origins }
-  });
-  return unwrap({ data, error, response });
+  return unwrap(
+    await apiClient.POST('/api/v1/plugins/{plugin_digest}/approve', {
+      params: { path: { plugin_digest: plugin.digest }, header: ifMatch(plugin.etag) },
+      body: { origins: plugin.manifest.origins }
+    })
+  );
 }
 
 export async function uninstallPlugin(plugin: Plugin): Promise<void> {
@@ -40,6 +40,5 @@ export async function uninstallPlugin(plugin: Plugin): Promise<void> {
 }
 
 export async function getPluginIndex(signal?: AbortSignal): Promise<PluginIndex> {
-  const { data, error, response } = await apiClient.GET('/api/v1/plugin-index', { signal });
-  return unwrap({ data, error, response });
+  return unwrap(await apiClient.GET('/api/v1/plugin-index', { signal }));
 }

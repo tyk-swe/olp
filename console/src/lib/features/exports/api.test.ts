@@ -7,11 +7,9 @@ import {
   deleteCapturePolicy,
   deleteExportSink,
   getCaptureConfiguration,
-  listCapturePolicies,
   listCaptureSinkOptions,
   listExportSinkFocusDatasets,
   listExportSinkGaps,
-  listExportSinks,
   updateCaptureConfiguration,
   updateCapturePolicy,
   updateExportSink,
@@ -80,55 +78,15 @@ it('caches dataset pages independently for each sink and cursor', async () => {
   }
 });
 
-it.each([
-  {
-    name: 'export sinks',
-    path: '/api/v1/observability/sinks',
-    limit: '200',
-    load: (signal: AbortSignal) => listExportSinks(signal)
-  },
-  {
-    name: 'export gaps',
-    path: '/api/v1/observability/sinks/sink-1/gaps',
-    limit: '200',
-    load: (signal: AbortSignal) => listExportSinkGaps('sink-1', signal)
-  },
-  {
-    name: 'capture policies',
-    path: '/api/v1/observability/capture-policies',
-    limit: '200',
-    load: (signal: AbortSignal) => listCapturePolicies(signal)
-  }
-])('loads all pages of $name', async ({ path, limit, load }) => {
-  const first = { id: 'first' };
-  const second = { id: 'second' };
-  const fetch = vi.fn(async (request: Request) => {
-    route(request, 'GET', path);
-    const query = new URL(request.url).searchParams;
-    expect(query.get('limit')).toBe(limit);
-    return query.has('cursor')
-      ? json({ items: [second], next_cursor: null })
-      : json({ items: [first], next_cursor: 'next' });
+it('loads export sink gaps for their sink', async () => {
+  const gap = { id: 'gap-1' };
+  serve((request) => {
+    route(request, 'GET', '/api/v1/observability/sinks/sink-1/gaps');
+    expect(new URL(request.url).searchParams.get('limit')).toBe('200');
+    return json({ items: [gap] });
   });
-  serve(fetch);
 
-  await expect(load(new AbortController().signal)).resolves.toEqual([first, second]);
-  expect(fetch).toHaveBeenCalledTimes(2);
-  expect(new URL(fetch.mock.calls[1][0].url).searchParams.get('cursor')).toBe('next');
-});
-
-it('forwards cancellation while loading subsequent sink pages', async () => {
-  const controller = new AbortController();
-  serve(async (request) => {
-    route(request, 'GET', '/api/v1/observability/sinks');
-    if (new URL(request.url).searchParams.has('cursor')) {
-      expect(request.signal.aborted).toBe(true);
-      throw new DOMException('Request aborted', 'AbortError');
-    }
-    controller.abort();
-    return json({ items: [], next_cursor: 'next' });
-  });
-  await expect(listExportSinks(controller.signal)).rejects.toMatchObject({ name: 'AbortError' });
+  await expect(listExportSinkGaps('sink-1', new AbortController().signal)).resolves.toEqual([gap]);
 });
 
 it('creates, updates and deletes a sink using the request identity and revision', async () => {

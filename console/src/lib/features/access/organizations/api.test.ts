@@ -1,5 +1,4 @@
 import { describe, expect, it, vi } from 'vitest';
-import { COLLECTION_PAGE_SIZE } from '#lib/management/pageSizes.js';
 import type { components } from '#lib/management/schema.js';
 import { json, route, serve } from '#lib/session/test/transport.js';
 import type { Organization } from '#lib/domain/organizations/api.js';
@@ -67,81 +66,34 @@ const lists = [
     name: 'organization members',
     path: `${organizationPath}/members`,
     first: member,
-    second: { ...member, user_id: 'another-member' },
     load: (signal?: AbortSignal) => organizationMembers(organization.id, signal)
   },
   {
     name: 'organization projects',
     path: `${organizationPath}/projects`,
     first: project,
-    second: { ...project, id: 'another-project' },
     load: (signal?: AbortSignal) => organizationProjects(organization.id, signal)
   },
   {
     name: 'project members',
     path: `${projectPath}/members`,
     first: projectMember,
-    second: { ...projectMember, user_id: 'another-member' },
     load: (signal?: AbortSignal) => projectMembers(organization.id, project.id, signal)
   }
 ];
 
-function serveMemberPages(total: number) {
-  const handler = vi.fn((request: Request) => {
-    route(request, 'GET', `${organizationPath}/members`);
-    const cursor = new URL(request.url).searchParams.get('cursor');
-    const start = Number(cursor ?? '0');
-    const end = Math.min(start + COLLECTION_PAGE_SIZE, total);
-    return json({
-      items: Array.from({ length: end - start }, (_, index) => ({ ...member, user_id: `member-${start + index}` })),
-      next_cursor: end < total ? String(end) : null
-    });
-  });
-  serve(handler, ['read']);
-  return handler;
-}
-
 describe('organization API', () => {
-  it.each(lists)('loads all pages of $name', async ({ path, first, second, load }) => {
-    const handler = vi.fn((request: Request) => {
-      route(request, 'GET', path);
-      const cursor = new URL(request.url).searchParams.get('cursor');
-      return cursor ? json({ items: [second], next_cursor: null }) : json({ items: [first], next_cursor: 'next-page' });
-    });
-    serve(handler, ['read']);
+  it.each(lists)('loads $name from their containing resource', async ({ path, first, load }) => {
+    serve(
+      (request) => {
+        route(request, 'GET', path);
+        expect(new URL(request.url).searchParams.get('limit')).toBe('200');
+        return json({ items: [first] });
+      },
+      ['read']
+    );
 
-    await expect(load()).resolves.toEqual([first, second]);
-    expect(handler).toHaveBeenCalledTimes(2);
-    expect(new URL(handler.mock.calls[1][0].url).searchParams.get('cursor')).toBe('next-page');
-  });
-
-  it.each(lists)('stops when $name returns a repeated cursor', async ({ path, load }) => {
-    const handler = vi.fn((request: Request) => {
-      route(request, 'GET', path);
-      return json({ items: [], next_cursor: handler.mock.calls.length <= 2 ? 'same-page' : null });
-    });
-    serve(handler, ['read']);
-
-    await expect(load()).rejects.toMatchObject({ problem: { type: 'urn:olp:problem:invalid-cursor-cycle' } });
-    expect(handler).toHaveBeenCalledTimes(2);
-  });
-
-  it('collects a complete list of 10,000 organization members', async () => {
-    serveMemberPages(10_000);
-
-    const members = await organizationMembers(organization.id);
-
-    expect(members).toHaveLength(10_000);
-    expect(members.at(-1)?.user_id).toBe('member-9999');
-  });
-
-  it('stops fetching when the collection exceeds 10,000 members', async () => {
-    const handler = serveMemberPages(10_000 + 2 * COLLECTION_PAGE_SIZE);
-
-    await expect(organizationMembers(organization.id)).rejects.toMatchObject({
-      problem: { type: 'urn:olp:problem:pagination-limit-exceeded' }
-    });
-    expect(handler).toHaveBeenCalledTimes(Math.floor(10_000 / COLLECTION_PAGE_SIZE) + 1);
+    await expect(load()).resolves.toEqual([first]);
   });
 
   it('creates organizations and their projects with idempotency keys', async () => {

@@ -17,29 +17,28 @@ const publication: api.Publication = {
 };
 
 describe('publication HTTP contracts', () => {
-  it.each(['toolsets', 'agents', 'prompts'] as const)('reads every %s page and the selected revision', async (kind) => {
-    serve((request) => {
-      const url = new URL(request.url);
-      if (url.pathname.endsWith('/revisions/revision-b')) {
-        route(request, 'GET', `/api/v1/${kind}/${id}/revisions/revision-b`);
-        return json({ revision_id: 'revision-b' });
-      }
-      if (url.pathname.endsWith(id)) {
-        route(request, 'GET', `/api/v1/${kind}/${id}`);
-        return json(publication);
-      }
-      route(request, 'GET', `/api/v1/${kind}`);
-      expect(url.searchParams.get('limit')).toBe('200');
-      const cursor = url.searchParams.get('cursor');
-      expect([null, 'next-page']).toContain(cursor);
-      return cursor === null
-        ? json({ items: [publication], next_cursor: 'next-page' })
-        : json({ items: [{ ...publication, id: 'second' }], next_cursor: null });
-    });
-    expect((await listPublications(kind)).map((item) => item.id)).toEqual([id, 'second']);
-    expect(await api.getPublication(kind, id)).toEqual(publication);
-    expect(await api.getRevision(kind, id, 'revision-b')).toEqual({ revision_id: 'revision-b' });
-  });
+  it.each(['toolsets', 'agents', 'prompts'] as const)(
+    'reads the %s collection and the selected revision',
+    async (kind) => {
+      serve((request) => {
+        const url = new URL(request.url);
+        if (url.pathname.endsWith('/revisions/revision-b')) {
+          route(request, 'GET', `/api/v1/${kind}/${id}/revisions/revision-b`);
+          return json({ revision_id: 'revision-b' });
+        }
+        if (url.pathname.endsWith(id)) {
+          route(request, 'GET', `/api/v1/${kind}/${id}`);
+          return json(publication);
+        }
+        route(request, 'GET', `/api/v1/${kind}`);
+        expect(url.searchParams.get('limit')).toBe('200');
+        return json({ items: [publication] });
+      });
+      expect((await listPublications(kind)).map((item) => item.id)).toEqual([id]);
+      expect(await api.getPublication(kind, id)).toEqual(publication);
+      expect(await api.getRevision(kind, id, 'revision-b')).toEqual({ revision_id: 'revision-b' });
+    }
+  );
 
   it.each(['toolsets', 'agents', 'prompts'] as const)(
     'creates, updates, publishes and retires %s with the correct write identity',

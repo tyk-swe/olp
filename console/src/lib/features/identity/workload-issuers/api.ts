@@ -1,20 +1,11 @@
 import { apiClient } from '#lib/session/client.js';
-import { unwrap, unwrapPage, createHeaders, ifMatch } from '#lib/management/http.js';
-import { COLLECTION_PAGE_SIZE } from '#lib/management/pageSizes.js';
-import { collectCursorPages } from '#lib/management/pagination.js';
+import { unwrap, createHeaders, ifMatch } from '#lib/management/http.js';
+import { collectAll } from '#lib/management/pagination.js';
 import type { components } from '#lib/management/schema.js';
 export type Issuer = components['schemas']['WorkloadIssuer'];
 export type IssuerWrite = components['schemas']['WorkloadIssuerWrite'];
-export async function listIssuers(signal?: AbortSignal) {
-  return collectCursorPages(async (cursor) =>
-    unwrapPage(
-      await apiClient.GET('/api/v1/workload-issuers', {
-        params: { query: { limit: COLLECTION_PAGE_SIZE, cursor } },
-        signal
-      })
-    )
-  );
-}
+export const listIssuers = (signal?: AbortSignal) =>
+  collectAll((query) => apiClient.GET('/api/v1/workload-issuers', { params: { query }, signal }));
 export async function saveIssuer(body: IssuerWrite, requestId: string, current?: Issuer) {
   if (current)
     return unwrap(

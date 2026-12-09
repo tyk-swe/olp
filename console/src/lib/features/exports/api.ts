@@ -1,8 +1,8 @@
 import type { components } from '#lib/management/schema.js';
 import { apiClient } from '#lib/session/client.js';
 import { ensureOk, unwrap, unwrapPage, type CursorPage, createHeaders, ifMatch } from '#lib/management/http.js';
-import { COLLECTION_PAGE_SIZE, DEFAULT_PAGE_SIZE } from '#lib/management/pageSizes.js';
-import { collectCursorPages } from '#lib/management/pagination.js';
+import { DEFAULT_PAGE_SIZE } from '#lib/management/pageSizes.js';
+import { collectAll } from '#lib/management/pagination.js';
 
 type Schemas = components['schemas'];
 
@@ -19,15 +19,7 @@ export type FocusDataset = Schemas['FocusDataset'];
 export type MeteringDelivery = Schemas['MeteringDeliveryLookup'];
 
 export const listExportSinks = (signal?: AbortSignal): Promise<ExportSink[]> =>
-  collectCursorPages((cursor) => listExportSinkPage(cursor, signal));
-
-const listExportSinkPage = async (cursor?: string, signal?: AbortSignal) =>
-  unwrapPage(
-    await apiClient.GET('/api/v1/observability/sinks', {
-      params: { query: { limit: COLLECTION_PAGE_SIZE, cursor } },
-      signal
-    })
-  );
+  collectAll((query) => apiClient.GET('/api/v1/observability/sinks', { params: { query }, signal }));
 
 export const createExportSink = async (input: CreateExportSinkInput, requestId: string): Promise<ExportSink> =>
   unwrap(
@@ -51,12 +43,9 @@ export const deleteExportSink = async (sink: ExportSink): Promise<void> => {
 };
 
 export const listExportSinkGaps = (sinkId: string, signal?: AbortSignal): Promise<ExportSinkGap[]> =>
-  collectCursorPages((cursor) => listExportSinkGapPage(sinkId, cursor, signal));
-
-const listExportSinkGapPage = async (sinkId: string, cursor?: string, signal?: AbortSignal) =>
-  unwrapPage(
-    await apiClient.GET('/api/v1/observability/sinks/{export_sink_id}/gaps', {
-      params: { path: { export_sink_id: sinkId }, query: { limit: COLLECTION_PAGE_SIZE, cursor } },
+  collectAll((query) =>
+    apiClient.GET('/api/v1/observability/sinks/{export_sink_id}/gaps', {
+      params: { path: { export_sink_id: sinkId }, query },
       signal
     })
   );
@@ -100,15 +89,7 @@ export const updateCaptureConfiguration = async (
   );
 
 export const listCapturePolicies = (signal?: AbortSignal): Promise<CapturePolicy[]> =>
-  collectCursorPages((cursor) => listCapturePolicyPage(cursor, signal));
-
-const listCapturePolicyPage = async (cursor?: string, signal?: AbortSignal) =>
-  unwrapPage(
-    await apiClient.GET('/api/v1/observability/capture-policies', {
-      params: { query: { limit: COLLECTION_PAGE_SIZE, cursor } },
-      signal
-    })
-  );
+  collectAll((query) => apiClient.GET('/api/v1/observability/capture-policies', { params: { query }, signal }));
 
 export const listCaptureSinkOptions = async (signal?: AbortSignal): Promise<CaptureSinkOption[]> =>
   unwrap(await apiClient.GET('/api/v1/observability/capture-sinks', { signal })).items ?? [];

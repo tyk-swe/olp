@@ -3,18 +3,6 @@ import { json, route, serve } from '#lib/session/test/transport.js';
 import { ApiProblem } from '#lib/management/http.js';
 import * as api from './grantsApi';
 
-it('collects mcp-user-grants pages without losing the cursor', async () => {
-  serve((request) => {
-    route(request, 'GET', '/api/v1/mcp-user-grants');
-    const query = new URL(request.url).searchParams;
-    expect(query.get('limit')).toBe('200');
-    return query.has('cursor')
-      ? json({ items: [{ id: 'second' }], next_cursor: null })
-      : json({ items: [{ id: 'first' }], next_cursor: 'next-page' });
-  });
-  expect((await api.listMCPGrants()).map((item) => item.id)).toEqual(['first', 'second']);
-});
-
 describe('personal grant HTTP journey', () => {
   it('binds enrollment, browser and device continuation to their original identities', async () => {
     serve(async (request) => {

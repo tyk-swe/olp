@@ -1,6 +1,6 @@
 import type { components, operations, paths } from '#lib/management/schema.js';
 import { apiClient } from '#lib/session/client.js';
-import { ApiProblem, ensureOk, unwrap, unwrapPage, ifMatch } from '#lib/management/http.js';
+import { ensureOk, invalidResponseProblem, unwrap, unwrapPage, ifMatch } from '#lib/management/http.js';
 import type { CursorPage } from '#lib/management/http.js';
 import { compactQuery } from '#lib/management/query.js';
 
@@ -8,26 +8,15 @@ export type MediaJob = components['schemas']['MediaJobItem'];
 export type MediaJobFilters = NonNullable<paths['/api/v1/media-jobs']['get']['parameters']['query']>;
 
 export async function listMediaJobs(filters: MediaJobFilters, signal?: AbortSignal): Promise<CursorPage<MediaJob>> {
-  const { data, error, response } = await apiClient.GET('/api/v1/media-jobs', {
-    params: { query: compactQuery(filters) },
-    signal
-  });
-  return unwrapPage({ data, error, response });
+  return unwrapPage(await apiClient.GET('/api/v1/media-jobs', { params: { query: compactQuery(filters) }, signal }));
 }
 
 export async function getMediaJob(jobId: string, signal?: AbortSignal): Promise<MediaJob> {
-  const { data, error, response } = await apiClient.GET('/api/v1/media-jobs/{job_id}', {
-    params: { path: { job_id: jobId } },
-    signal
-  });
-  return unwrap({ data, error, response });
+  return unwrap(await apiClient.GET('/api/v1/media-jobs/{job_id}', { params: { path: { job_id: jobId } }, signal }));
 }
 
 export async function refreshMediaJob(jobId: string): Promise<MediaJob> {
-  const { data, error, response } = await apiClient.POST('/api/v1/media-jobs/{job_id}/refresh', {
-    params: { path: { job_id: jobId } }
-  });
-  return unwrap({ data, error, response });
+  return unwrap(await apiClient.POST('/api/v1/media-jobs/{job_id}/refresh', { params: { path: { job_id: jobId } } }));
 }
 
 export async function deleteMediaJob(jobId: string, etag: string): Promise<void> {
@@ -49,11 +38,7 @@ export async function downloadMediaJobContent(
   });
   if (error || !(data instanceof Blob)) {
     ensureOk({ error: error ?? { message: 'invalid content' }, response });
-    throw new ApiProblem({
-      type: 'urn:olp:problem:invalid-api-response',
-      title: 'The media content response did not include a binary body',
-      status: 502
-    });
+    throw invalidResponseProblem('The media content response did not include a binary body');
   }
   const disposition = response.headers.get('content-disposition') ?? '';
   const match = /filename="([^"]+)"/.exec(disposition);

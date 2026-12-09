@@ -14,11 +14,12 @@ export async function getOidcConfiguration(signal?: AbortSignal): Promise<OidcCo
 }
 
 export async function putOidcConfiguration(input: OidcConfigurationInput, etag?: string): Promise<OidcConfiguration> {
-  const response = await apiClient.PUT('/api/v1/oidc/configuration', {
-    params: { header: etag === undefined ? {} : ifMatch(etag) },
-    body: input
-  });
-  return unwrap(response);
+  return unwrap(
+    await apiClient.PUT('/api/v1/oidc/configuration', {
+      params: { header: etag === undefined ? {} : ifMatch(etag) },
+      body: input
+    })
+  );
 }
 
 export async function beginOidcLink(): Promise<string> {

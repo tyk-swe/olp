@@ -9,9 +9,10 @@ export type AuditEvent = components['schemas']['AuditEventResponse'];
 export type AuditFilters = NonNullable<paths['/api/v1/audit']['get']['parameters']['query']>;
 
 export async function listAudit(filters: AuditFilters = {}, signal?: AbortSignal): Promise<CursorPage<AuditEvent>> {
-  const { data, error, response } = await apiClient.GET('/api/v1/audit', {
-    params: { query: compactQuery({ limit: AUDIT_PAGE_SIZE, ...filters }) },
-    signal
-  });
-  return unwrapPage({ data, error, response });
+  return unwrapPage(
+    await apiClient.GET('/api/v1/audit', {
+      params: { query: compactQuery({ limit: AUDIT_PAGE_SIZE, ...filters }) },
+      signal
+    })
+  );
 }

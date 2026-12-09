@@ -1,18 +1,10 @@
 import { apiClient } from '#lib/session/client.js';
 import type { components } from '#lib/management/schema.js';
-import { unwrap, unwrapAuthorizationUrl, unwrapPage, type Fetched } from '#lib/management/http.js';
-import { COLLECTION_PAGE_SIZE } from '#lib/management/pageSizes.js';
-import { collectCursorPages } from '#lib/management/pagination.js';
+import { unwrap, unwrapAuthorizationUrl, type Fetched } from '#lib/management/http.js';
+import { collectAll } from '#lib/management/pagination.js';
 
 export const listMCPGrants = (signal?: AbortSignal) =>
-  collectCursorPages(async (cursor) =>
-    unwrapPage(
-      await apiClient.GET('/api/v1/mcp-user-grants', {
-        params: { query: { cursor, limit: COLLECTION_PAGE_SIZE } },
-        signal
-      })
-    )
-  );
+  collectAll((query) => apiClient.GET('/api/v1/mcp-user-grants', { params: { query }, signal }));
 export const startMCPGrant = async (serverID: string, keyID: string) =>
   unwrap(
     await apiClient.POST('/api/v1/mcp-servers/{server_id}/grant-enrollments', {

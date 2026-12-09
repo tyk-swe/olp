@@ -1,8 +1,7 @@
 import { apiClient } from '#lib/session/client.js';
 import type { components, operations } from '#lib/management/schema.js';
-import { createHeaders, ensureOk, mutationHeaders, unwrap, unwrapPage } from '#lib/management/http.js';
-import { COLLECTION_PAGE_SIZE } from '#lib/management/pageSizes.js';
-import { collectCursorPages } from '#lib/management/pagination.js';
+import { createHeaders, ensureOk, mutationHeaders, unwrap } from '#lib/management/http.js';
+import { collectAll } from '#lib/management/pagination.js';
 import type { Definition } from '#lib/domain/guardrails/api.js';
 
 export type Policy = components['schemas']['GuardrailPolicy'];
@@ -13,14 +12,7 @@ export type PreviewEntry = components['schemas']['GuardrailPreviewEntry'];
 export const getGuardrailPreview = async (query: PreviewSelection, signal?: AbortSignal) =>
   unwrap(await apiClient.GET('/api/v1/guardrails/preview', { params: { query }, signal }));
 export const listPolicies = async (signal?: AbortSignal) => ({
-  items: await collectCursorPages(async (cursor) =>
-    unwrapPage(
-      await apiClient.GET('/api/v1/guardrail-policies', {
-        params: { query: { limit: COLLECTION_PAGE_SIZE, cursor } },
-        signal
-      })
-    )
-  )
+  items: await collectAll((query) => apiClient.GET('/api/v1/guardrail-policies', { params: { query }, signal }))
 });
 export const listAttachments = async (signal?: AbortSignal) =>
   unwrap(await apiClient.GET('/api/v1/guardrail-attachments', { signal }));
@@ -93,14 +85,7 @@ export async function evaluatePolicy(body: components['schemas']['GuardrailApply
 export type Credential = components['schemas']['GuardrailCredential'];
 export type Attachment = components['schemas']['GuardrailAttachment'];
 export const listCredentials = (signal?: AbortSignal) =>
-  collectCursorPages(async (cursor) =>
-    unwrapPage(
-      await apiClient.GET('/api/v1/guardrail-credentials', {
-        params: { query: { limit: COLLECTION_PAGE_SIZE, cursor } },
-        signal
-      })
-    )
-  );
+  collectAll((query) => apiClient.GET('/api/v1/guardrail-credentials', { params: { query }, signal }));
 export const createCredential = async (body: components['schemas']['GuardrailCredentialInput'], requestId: string) =>
   unwrap(await apiClient.POST('/api/v1/guardrail-credentials', { body, params: { header: createHeaders(requestId) } }));
 export const deleteCredential = async (credential: Credential, requestId: string) =>

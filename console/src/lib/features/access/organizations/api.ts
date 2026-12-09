@@ -1,7 +1,6 @@
 import { apiClient } from '#lib/session/client.js';
-import { ensureOk, unwrap, unwrapPage, createHeaders, ifMatch } from '#lib/management/http.js';
-import { COLLECTION_PAGE_SIZE } from '#lib/management/pageSizes.js';
-import { collectCursorPages } from '#lib/management/pagination.js';
+import { ensureOk, unwrap, createHeaders, ifMatch } from '#lib/management/http.js';
+import { collectAll } from '#lib/management/pagination.js';
 import type { components } from '#lib/management/schema.js';
 
 export async function createOrganization(name: string, requestId: string) {
@@ -17,16 +16,13 @@ export async function renameOrganization(organization_id: string, name: string, 
     })
   );
 }
-export async function organizationMembers(organization_id: string, signal?: AbortSignal) {
-  return collectCursorPages(async (cursor) =>
-    unwrapPage(
-      await apiClient.GET('/api/v1/organizations/{organization_id}/members', {
-        params: { path: { organization_id }, query: { limit: COLLECTION_PAGE_SIZE, cursor } },
-        signal
-      })
-    )
+export const organizationMembers = (organization_id: string, signal?: AbortSignal) =>
+  collectAll((query) =>
+    apiClient.GET('/api/v1/organizations/{organization_id}/members', {
+      params: { path: { organization_id }, query },
+      signal
+    })
   );
-}
 export async function putOrganizationMember(
   organization_id: string,
   user_id: string,
@@ -47,16 +43,13 @@ export async function removeOrganizationMember(organization_id: string, user_id:
     })
   );
 }
-export async function organizationProjects(organization_id: string, signal?: AbortSignal) {
-  return collectCursorPages(async (cursor) =>
-    unwrapPage(
-      await apiClient.GET('/api/v1/organizations/{organization_id}/projects', {
-        params: { path: { organization_id }, query: { limit: COLLECTION_PAGE_SIZE, cursor } },
-        signal
-      })
-    )
+export const organizationProjects = (organization_id: string, signal?: AbortSignal) =>
+  collectAll((query) =>
+    apiClient.GET('/api/v1/organizations/{organization_id}/projects', {
+      params: { path: { organization_id }, query },
+      signal
+    })
   );
-}
 export async function createOrganizationProject(organization_id: string, name: string, requestId: string) {
   return unwrap(
     await apiClient.POST('/api/v1/organizations/{organization_id}/projects', {
@@ -65,16 +58,13 @@ export async function createOrganizationProject(organization_id: string, name: s
     })
   );
 }
-export async function projectMembers(organization_id: string, project_id: string, signal?: AbortSignal) {
-  return collectCursorPages(async (cursor) =>
-    unwrapPage(
-      await apiClient.GET('/api/v1/organizations/{organization_id}/projects/{project_id}/members', {
-        params: { path: { organization_id, project_id }, query: { limit: COLLECTION_PAGE_SIZE, cursor } },
-        signal
-      })
-    )
+export const projectMembers = (organization_id: string, project_id: string, signal?: AbortSignal) =>
+  collectAll((query) =>
+    apiClient.GET('/api/v1/organizations/{organization_id}/projects/{project_id}/members', {
+      params: { path: { organization_id, project_id }, query },
+      signal
+    })
   );
-}
 export async function putProjectMember(
   organization_id: string,
   project_id: string,

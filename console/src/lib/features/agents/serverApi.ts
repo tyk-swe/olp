@@ -1,19 +1,14 @@
 import { apiClient } from '#lib/session/client.js';
 import type { components } from '#lib/management/schema.js';
-import { ensureOk, unwrap, unwrapPage, createHeaders, mutationHeaders } from '#lib/management/http.js';
-import { COLLECTION_PAGE_SIZE } from '#lib/management/pageSizes.js';
-import { collectCursorPages } from '#lib/management/pagination.js';
+import { ensureOk, unwrap, createHeaders, mutationHeaders } from '#lib/management/http.js';
+import { collectAll } from '#lib/management/pagination.js';
 
 export type MCPServer = components['schemas']['MCPServerResponse'];
 export type MCPCatalogPreview = components['schemas']['MCPCatalogPreviewResponse'];
 export type MCPServerUpdate = components['schemas']['UpdateMCPServerRequest'];
 
 export const listServers = (signal?: AbortSignal) =>
-  collectCursorPages(async (cursor) =>
-    unwrapPage(
-      await apiClient.GET('/api/v1/mcp-servers', { params: { query: { cursor, limit: COLLECTION_PAGE_SIZE } }, signal })
-    )
-  );
+  collectAll((query) => apiClient.GET('/api/v1/mcp-servers', { params: { query }, signal }));
 export const getServer = async (id: string, signal?: AbortSignal) =>
   unwrap(await apiClient.GET('/api/v1/mcp-servers/{server_id}', { params: { path: { server_id: id } }, signal }));
 export async function saveServer(current: MCPServer, input: MCPServerUpdate, requestId: string) {

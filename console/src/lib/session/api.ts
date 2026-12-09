@@ -2,7 +2,13 @@ import { parseMFAChallenge } from '#lib/session/mfaChallenge.js';
 import type { components } from '#lib/management/schema.js';
 import { withAuthenticationDeadline } from './requestDeadline';
 import { apiClient } from '#lib/session/client.js';
-import { ApiProblem, ensureOk, unwrap, unwrapAuthorizationUrl, unwrapOutcome } from '#lib/management/http.js';
+import {
+  ensureOk,
+  invalidResponseProblem,
+  unwrap,
+  unwrapAuthorizationUrl,
+  unwrapOutcome
+} from '#lib/management/http.js';
 import { isFixedRole, type FixedRole } from '#lib/session/fixedRole.js';
 
 type Schemas = components['schemas'];
@@ -15,7 +21,7 @@ export type CurrentSession = Omit<Schemas['SessionResponse'], 'user'> & { user: 
 
 export type AuthenticationCapabilities = Schemas['AuthenticationCapabilities'];
 
-function sessionResult(fetched: {
+export function sessionResult(fetched: {
   data?: Schemas['SessionResponse'];
   error?: unknown;
   response: Response;
@@ -32,11 +38,7 @@ function sessionResult(fetched: {
     !Array.isArray(value.operations) ||
     !value.operations.every((operation) => typeof operation === 'string')
   ) {
-    throw new ApiProblem({
-      type: 'urn:olp:problem:invalid-api-response',
-      title: 'The session response is invalid',
-      status: 502
-    });
+    throw invalidResponseProblem('The session response is invalid');
   }
 
   return { ...value, user: { ...(value.user as SessionUser), operations: value.operations } };
@@ -47,11 +49,7 @@ export async function authenticationCapabilities(signal?: AbortSignal): Promise<
     await withAuthenticationDeadline((signal) => apiClient.GET('/api/v1/auth/capabilities', { signal }), signal)
   );
   if (typeof value.local_login_enabled !== 'boolean' || typeof value.oidc_login_enabled !== 'boolean') {
-    throw new ApiProblem({
-      type: 'urn:olp:problem:invalid-api-response',
-      title: 'The authentication capabilities response is invalid',
-      status: 502
-    });
+    throw invalidResponseProblem('The authentication capabilities response is invalid');
   }
   return value;
 }
@@ -97,9 +95,5 @@ function authenticationStep(fetched: {
   const data = unwrap(fetched);
   if (fetched.response.status === 202) return { kind: 'mfa', challenge: unwrapOutcome(parseMFAChallenge(data)) };
   if ('csrf_token' in data) return { kind: 'authenticated', session: sessionResult({ ...fetched, data }) };
-  throw new ApiProblem({
-    type: 'urn:olp:problem:invalid-api-response',
-    title: 'The authentication response is invalid',
-    status: 502
-  });
+  throw invalidResponseProblem('The authentication response is invalid');
 }

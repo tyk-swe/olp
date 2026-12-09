@@ -23,26 +23,26 @@ export async function listRequestMetadataGatewayEpochs(
   cursor?: string,
   signal?: AbortSignal
 ): Promise<CursorPage<RequestMetadataGatewayEpoch>> {
-  const { data, error, response } = await apiClient.GET('/api/v1/request-metadata/gateway-epochs', {
-    params: { query: { state, cursor, limit: GATEWAY_EPOCH_PAGE_SIZE } },
-    signal
-  });
-  return unwrapPage({ data, error, response });
+  return unwrapPage(
+    await apiClient.GET('/api/v1/request-metadata/gateway-epochs', {
+      params: { query: { state, cursor, limit: GATEWAY_EPOCH_PAGE_SIZE } },
+      signal
+    })
+  );
 }
 
 export async function acknowledgeRequestMetadataGatewayEpoch(
   processEpoch: string
 ): Promise<RequestMetadataEpochAcknowledgement> {
-  const { data, error, response } = await apiClient.POST(
-    '/api/v1/request-metadata/gateway-epochs/{process_epoch}/acknowledge',
-    { params: { path: { process_epoch: processEpoch } } }
+  return unwrap(
+    await apiClient.POST('/api/v1/request-metadata/gateway-epochs/{process_epoch}/acknowledge', {
+      params: { path: { process_epoch: processEpoch } }
+    })
   );
-  return unwrap({ data, error, response });
 }
 
 export async function getReadiness(signal?: AbortSignal): Promise<Readiness> {
-  const { data, error, response } = await apiClient.GET('/api/v1/health/ready', { signal });
-  return unwrap({ data, error, response });
+  return unwrap(await apiClient.GET('/api/v1/health/ready', { signal }));
 }
 
 export async function listProviderHealth(
@@ -66,9 +66,10 @@ export async function listRuntimeGenerations(
   cursor?: string,
   signal?: AbortSignal
 ): Promise<CursorPage<RuntimeGeneration>> {
-  const { data, error, response } = await apiClient.GET('/api/v1/runtime-generations', {
-    params: { query: compactQuery({ cursor, limit: RUNTIME_GENERATION_PAGE_SIZE }) },
-    signal
-  });
-  return unwrapPage({ data, error, response });
+  return unwrapPage(
+    await apiClient.GET('/api/v1/runtime-generations', {
+      params: { query: compactQuery({ cursor, limit: RUNTIME_GENERATION_PAGE_SIZE }) },
+      signal
+    })
+  );
 }

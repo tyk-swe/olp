@@ -2,8 +2,8 @@ import type { components } from '#lib/management/schema.js';
 import { requestNative } from '#lib/management/transport.js';
 import { apiClient } from '#lib/session/client.js';
 import { unwrap, unwrapPage, type CursorPage } from '#lib/management/http.js';
-import { COLLECTION_PAGE_SIZE, PROVIDER_CREDENTIAL_PAGE_SIZE, PROVIDER_PAGE_SIZE } from '#lib/management/pageSizes.js';
-import { collectCursorPages } from '#lib/management/pagination.js';
+import { PROVIDER_CREDENTIAL_PAGE_SIZE, PROVIDER_PAGE_SIZE } from '#lib/management/pageSizes.js';
+import { collectAll, collectCursorPages } from '#lib/management/pagination.js';
 
 type Schemas = components['schemas'];
 
@@ -22,13 +22,11 @@ export async function listProviderKinds(signal?: AbortSignal): Promise<ProviderK
 }
 
 export async function listProviderVendors(signal?: AbortSignal): Promise<ProviderVendor[]> {
-  const response = await apiClient.GET('/api/v1/provider-vendors', { signal });
-  return unwrap(response);
+  return unwrap(await apiClient.GET('/api/v1/provider-vendors', { signal }));
 }
 
-export async function listProviders(signal?: AbortSignal): Promise<ProviderSummary[]> {
-  return collectCursorPages((cursor) => listProviderPage(cursor, signal, undefined, COLLECTION_PAGE_SIZE));
-}
+export const listProviders = (signal?: AbortSignal): Promise<ProviderSummary[]> =>
+  collectAll((query) => apiClient.GET('/api/v1/providers', { params: { query }, signal }));
 
 export async function listProviderPage(
   cursor?: string,
@@ -36,11 +34,12 @@ export async function listProviderPage(
   search?: string,
   limit = PROVIDER_PAGE_SIZE
 ): Promise<CursorPage<ProviderSummary>> {
-  const response = await apiClient.GET('/api/v1/providers', {
-    params: { query: { limit, cursor, search: search || undefined } },
-    signal
-  });
-  return unwrapPage(response);
+  return unwrapPage(
+    await apiClient.GET('/api/v1/providers', {
+      params: { query: { limit, cursor, search: search || undefined } },
+      signal
+    })
+  );
 }
 
 export async function getProvider(id: string, signal?: AbortSignal): Promise<Provider> {
@@ -62,11 +61,12 @@ async function listProviderCredentialPage(
   cursor?: string,
   signal?: AbortSignal
 ): Promise<CursorPage<ProviderCredential>> {
-  const response = await apiClient.GET('/api/v1/providers/{provider_id}/credentials', {
-    params: { path: { provider_id: id }, query: { cursor, limit: PROVIDER_CREDENTIAL_PAGE_SIZE } },
-    signal
-  });
-  return unwrapPage(response);
+  return unwrapPage(
+    await apiClient.GET('/api/v1/providers/{provider_id}/credentials', {
+      params: { path: { provider_id: id }, query: { cursor, limit: PROVIDER_CREDENTIAL_PAGE_SIZE } },
+      signal
+    })
+  );
 }
 
 export async function listCredentialSlots(providerId: string, signal?: AbortSignal): Promise<CredentialSlotPool> {

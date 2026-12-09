@@ -11,8 +11,8 @@ import {
   ifMatch,
   mutationHeaders
 } from '#lib/management/http.js';
-import { COLLECTION_PAGE_SIZE, DEFAULT_PAGE_SIZE } from '#lib/management/pageSizes.js';
-import { collectCursorPages } from '#lib/management/pagination.js';
+import { DEFAULT_PAGE_SIZE } from '#lib/management/pageSizes.js';
+import { collectAll } from '#lib/management/pagination.js';
 
 type Schemas = components['schemas'];
 
@@ -55,64 +55,43 @@ export async function readDestinationTest(destinationId: string, actionId: strin
   return response.response.status === 404 ? { status: 'missing' } : unwrap(response);
 }
 
-export async function listNotificationDestinations(signal?: AbortSignal): Promise<NotificationDestination[]> {
-  return collectCursorPages((cursor) => listNotificationDestinationPage(cursor, signal));
-}
-
-async function listNotificationDestinationPage(
-  cursor?: string,
-  signal?: AbortSignal
-): Promise<CursorPage<NotificationDestination>> {
-  const response = await apiClient.GET('/api/v1/notifications/destinations', {
-    params: { query: { limit: COLLECTION_PAGE_SIZE, cursor } },
-    signal
-  });
-  return unwrapPage(response);
-}
+export const listNotificationDestinations = (signal?: AbortSignal): Promise<NotificationDestination[]> =>
+  collectAll((query) => apiClient.GET('/api/v1/notifications/destinations', { params: { query }, signal }));
 
 export async function createNotificationDestination(
   input: CreateNotificationDestinationInput,
   requestId: string
 ): Promise<NotificationDestination> {
-  const response = await apiClient.POST('/api/v1/notifications/destinations', {
-    params: { header: createHeaders(requestId) },
-    body: input
-  });
-  return unwrap(response);
+  return unwrap(
+    await apiClient.POST('/api/v1/notifications/destinations', {
+      params: { header: createHeaders(requestId) },
+      body: input
+    })
+  );
 }
 
 export async function updateNotificationDestination(
   destination: NotificationDestination,
   input: UpdateNotificationDestinationInput
 ): Promise<NotificationDestination> {
-  const response = await apiClient.PATCH('/api/v1/notifications/destinations/{notification_destination_id}', {
-    params: { path: { notification_destination_id: destination.id }, header: ifMatch(destination.etag) },
-    body: input
-  });
-  return unwrap(response);
+  return unwrap(
+    await apiClient.PATCH('/api/v1/notifications/destinations/{notification_destination_id}', {
+      params: { path: { notification_destination_id: destination.id }, header: ifMatch(destination.etag) },
+      body: input
+    })
+  );
 }
 
-export async function listNotificationRules(signal?: AbortSignal): Promise<NotificationRule[]> {
-  return collectCursorPages((cursor) => listNotificationRulePage(cursor, signal));
-}
-
-async function listNotificationRulePage(cursor?: string, signal?: AbortSignal): Promise<CursorPage<NotificationRule>> {
-  const response = await apiClient.GET('/api/v1/notifications/rules', {
-    params: { query: { limit: COLLECTION_PAGE_SIZE, cursor } },
-    signal
-  });
-  return unwrapPage(response);
-}
+export const listNotificationRules = (signal?: AbortSignal): Promise<NotificationRule[]> =>
+  collectAll((query) => apiClient.GET('/api/v1/notifications/rules', { params: { query }, signal }));
 
 export async function createNotificationRule(
   input: CreateNotificationRuleInput,
   requestId: string
 ): Promise<NotificationRule> {
-  const response = await apiClient.POST('/api/v1/notifications/rules', {
-    params: { header: createHeaders(requestId) },
-    body: input
-  });
-  return unwrap(response);
+  return unwrap(
+    await apiClient.POST('/api/v1/notifications/rules', { params: { header: createHeaders(requestId) }, body: input })
+  );
 }
 
 export async function updateNotificationRule(
@@ -120,25 +99,27 @@ export async function updateNotificationRule(
   input: UpdateNotificationRuleInput,
   requestId?: string
 ): Promise<NotificationRule> {
-  const response = await apiClient.PATCH('/api/v1/notifications/rules/{notification_rule_id}', {
-    params: {
-      path: { notification_rule_id: rule.id },
-      header: requestId ? mutationHeaders(rule.etag, requestId) : ifMatch(rule.etag)
-    },
-    body: input
-  });
-  return unwrap(response);
+  return unwrap(
+    await apiClient.PATCH('/api/v1/notifications/rules/{notification_rule_id}', {
+      params: {
+        path: { notification_rule_id: rule.id },
+        header: requestId ? mutationHeaders(rule.etag, requestId) : ifMatch(rule.etag)
+      },
+      body: input
+    })
+  );
 }
 
 export async function listNotificationDeliveryPage(
   cursor?: string,
   signal?: AbortSignal
 ): Promise<CursorPage<NotificationDelivery>> {
-  const response = await apiClient.GET('/api/v1/notifications/deliveries', {
-    params: { query: { limit: DEFAULT_PAGE_SIZE, cursor } },
-    signal
-  });
-  return unwrapPage(response);
+  return unwrapPage(
+    await apiClient.GET('/api/v1/notifications/deliveries', {
+      params: { query: { limit: DEFAULT_PAGE_SIZE, cursor } },
+      signal
+    })
+  );
 }
 
 export const deleteNotificationDestination = async (value: { id: string; etag: string }, requestId: string) =>

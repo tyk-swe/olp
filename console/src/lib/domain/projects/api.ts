@@ -1,7 +1,6 @@
 import { unwrap, unwrapPage } from '#lib/management/http.js';
 import type { CursorPage } from '#lib/management/http.js';
-import { COLLECTION_PAGE_SIZE } from '#lib/management/pageSizes.js';
-import { collectCursorPages } from '#lib/management/pagination.js';
+import { collectAll } from '#lib/management/pagination.js';
 import type { components } from '#lib/management/schema.js';
 import { apiClient } from '#lib/session/client.js';
 
@@ -21,15 +20,8 @@ export async function getProjectRouteGroups(projectId: string, signal?: AbortSig
   );
 }
 
-async function listProjectPage(cursor?: string, signal?: AbortSignal): Promise<CursorPage<Project>> {
-  return unwrapPage(
-    await apiClient.GET('/api/v1/projects', { params: { query: { limit: COLLECTION_PAGE_SIZE, cursor } }, signal })
-  );
-}
-
-export async function listProjects(signal?: AbortSignal): Promise<Project[]> {
-  return collectCursorPages((cursor) => listProjectPage(cursor, signal));
-}
+export const listProjects = (signal?: AbortSignal): Promise<Project[]> =>
+  collectAll((query) => apiClient.GET('/api/v1/projects', { params: { query }, signal }));
 
 export async function listProjectMemberships(signal?: AbortSignal): Promise<ProjectMembership[]> {
   return unwrap(await apiClient.GET('/api/v1/project-memberships', { signal })).items;
@@ -49,6 +41,10 @@ export async function listProjectMemberPage(
   );
 }
 
-export async function listAllProjectMembers(projectId: string, signal?: AbortSignal): Promise<ProjectMember[]> {
-  return collectCursorPages((cursor) => listProjectMemberPage(projectId, cursor, signal, COLLECTION_PAGE_SIZE));
-}
+export const listAllProjectMembers = (projectId: string, signal?: AbortSignal): Promise<ProjectMember[]> =>
+  collectAll((query) =>
+    apiClient.GET('/api/v1/projects/{project_id}/members', {
+      params: { path: { project_id: projectId }, query },
+      signal
+    })
+  );

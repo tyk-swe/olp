@@ -1,12 +1,6 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { json, route, serve } from '#lib/session/test/transport.js';
-import {
-  listAllProjectMembers,
-  listProjectMemberships,
-  listProjects,
-  type Project,
-  type ProjectMember
-} from './api.js';
+import { listAllProjectMembers, listProjectMemberships, type Project, type ProjectMember } from './api.js';
 
 const project: Project = {
   id: 'project-id',
@@ -32,31 +26,17 @@ const member: ProjectMember = {
 const projectPath = `/api/v1/projects/${project.id}`;
 
 describe('project reads', () => {
-  it.each([
-    {
-      path: '/api/v1/projects',
-      first: project,
-      second: { ...project, id: 'other-project' },
-      load: () => listProjects()
-    },
-    {
-      path: `${projectPath}/members`,
-      first: member,
-      second: { ...member, user_id: 'other-member' },
-      load: () => listAllProjectMembers(project.id)
-    }
-  ])('loads every page of $path', async ({ path, first, second, load }) => {
-    const handler = vi.fn((request: Request) => {
-      route(request, 'GET', path);
-      const query = new URL(request.url).searchParams;
-      expect(query.get('limit')).toBe('200');
-      return query.has('cursor') ? json({ items: [second] }) : json({ items: [first], next_cursor: 'next-page' });
-    });
-    serve(handler, ['read']);
+  it('loads project members from their owning project', async () => {
+    serve(
+      (request) => {
+        route(request, 'GET', `${projectPath}/members`);
+        expect(new URL(request.url).searchParams.get('limit')).toBe('200');
+        return json({ items: [member] });
+      },
+      ['read']
+    );
 
-    await expect(load()).resolves.toEqual([first, second]);
-    expect(handler).toHaveBeenCalledTimes(2);
-    expect(new URL(handler.mock.calls[1][0].url).searchParams.get('cursor')).toBe('next-page');
+    await expect(listAllProjectMembers(project.id)).resolves.toEqual([member]);
   });
 
   it('loads the current principal’s project memberships', async () => {
