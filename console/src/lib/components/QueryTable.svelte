@@ -22,6 +22,8 @@
     emptyWhen,
     pages,
     errorTitle,
+    failure,
+    retryLabel,
     keepOnRefreshError,
     busy,
     compact,
@@ -48,6 +50,8 @@
     emptyWhen?: boolean;
     pages?: { state: CursorHistory; next: string | null | undefined; label: string; onPageChange?: () => void };
     errorTitle?: string;
+    failure?: string;
+    retryLabel?: string;
     keepOnRefreshError?: boolean;
     busy?: boolean;
     compact?: boolean;
@@ -61,6 +65,8 @@
   {query}
   {loading}
   {errorTitle}
+  {failure}
+  {retryLabel}
   {keepOnRefreshError}
   {compact}
   updating={busy ?? query.isFetching}
