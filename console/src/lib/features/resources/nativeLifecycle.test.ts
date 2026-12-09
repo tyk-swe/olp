@@ -13,21 +13,13 @@ import {
   type NativeResourceRequest
 } from './nativeLifecycle';
 import { ResourceRequestError } from './lifecycle';
+import { nativeEndpoint } from './test/fixtures';
 
 vi.mock('#lib/session/client.js', () => ({ apiClient: { GET: vi.fn() } }));
 vi.mock('#lib/management/gateway.js', () => ({ gatewayFetch: vi.fn() }));
 
 const local = (kind: string, digit = '1') => `${kind}_${digit.repeat(32)}`;
-const endpoint: NativeEndpoint = {
-  operation: 'fine_tuning',
-  surface: 'openai',
-  kind: 'fine_tuning_job',
-  action: 'create',
-  method: 'POST',
-  pattern: '/v1/fine_tuning/jobs',
-  ancestors: [],
-  metered: true
-};
+const endpoint: NativeEndpoint = nativeEndpoint();
 const request = (changes: Partial<NativeResourceRequest> = {}): NativeResourceRequest => ({
   endpoint,
   apiKey: 'inference-key',
@@ -71,16 +63,15 @@ describe('native resource lifecycle requests', () => {
     expect(await listNativeEndpoints()).toEqual([]);
   });
   it('binds each nested ID to its declared parent kind', () => {
-    const nested: NativeEndpoint = {
+    const nested: NativeEndpoint = nativeEndpoint({
       operation: 'eval',
-      surface: 'openai',
       kind: 'eval_output_item',
       action: 'get',
       method: 'GET',
       pattern: '/v1/evals/{parent0}/runs/{parent1}/output_items/{id}',
       ancestors: ['eval', 'eval_run'],
       metered: false
-    };
+    });
     expect(nativeResourcePath(nested, local('eval_output_item'), [local('eval'), local('eval_run')])).toEqual({
       ok: true,
       value: `/v1/evals/${local('eval')}/runs/${local('eval_run')}/output_items/${local('eval_output_item')}`
@@ -139,16 +130,13 @@ describe('native resource lifecycle requests', () => {
     );
   });
   it('uses bounded native multipart skill files and string metadata', async () => {
-    const skill: NativeEndpoint = {
+    const skill: NativeEndpoint = nativeEndpoint({
       operation: 'skill',
       surface: 'anthropic',
       kind: 'skill',
-      action: 'create',
-      method: 'POST',
       pattern: '/anthropic/v1/skills',
-      ancestors: [],
       metered: false
-    };
+    });
     const upload = request({
       endpoint: skill,
       multipart: true,
@@ -193,16 +181,14 @@ describe('native resource lifecycle requests', () => {
     ).toMatchObject({ ok: false });
   });
   it('downloads binary file content as a Blob and cancels oversized streams', async () => {
-    const content: NativeEndpoint = {
+    const content: NativeEndpoint = nativeEndpoint({
       operation: 'container',
-      surface: 'openai',
       kind: 'container_file',
       action: 'content',
       method: 'GET',
       pattern: '/v1/containers/{parent0}/files/{id}/content',
-      ancestors: ['container'],
-      metered: true
-    };
+      ancestors: ['container']
+    });
     const prepared = expectValid(
       prepareNativeResourceRequest(
         request({ endpoint: content, id: local('container_file'), parents: [local('container')] })

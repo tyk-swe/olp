@@ -1,7 +1,7 @@
 import { expect, it, vi } from 'vitest';
 import { json, serve } from '#lib/session/test/transport.js';
 import { eventually } from '#test/eventually.js';
-import { findButton, mountWithState, reportedError, setFieldValue, submitForm } from '#test/mount.js';
+import { findButton, findControl, mountWithState, reportedError, setFieldValue, submitForm } from '#test/mount.js';
 import BudgetIncreasesPage from './BudgetIncreasesPage.svelte';
 import { increaseDraft, validateIncrease } from './increaseDraft';
 
@@ -17,9 +17,8 @@ async function openDialog(button: string) {
   const dialog = document.querySelector('dialog')!;
   return {
     dialog,
-    field: (label: string) =>
-      [...dialog.querySelectorAll('label')].find((item) => item.textContent?.trim() === label)!
-        .control as HTMLInputElement
+    input: (label: string) => findControl(dialog, label),
+    select: (label: string) => findControl(dialog, label, HTMLSelectElement)
   };
 }
 
@@ -35,52 +34,52 @@ it('reports a refused increase at the input that holds the mistake', async () =>
     )
   );
   mountPage(written);
-  const { dialog, field } = await openDialog('New increase');
-  setFieldValue(field('API key ID'), 'key-1');
-  setFieldValue(field('Additional USD'), 'ten');
-  setFieldValue(field('Reason'), 'Launch week');
+  const { dialog, input } = await openDialog('New increase');
+  setFieldValue(input('API key ID'), 'key-1');
+  setFieldValue(input('Additional USD'), 'ten');
+  setFieldValue(input('Reason'), 'Launch week');
   submitForm(dialog);
-  await eventually(() => expect(reportedError(field('Additional USD'))).toContain('positive decimals'));
+  await eventually(() => expect(reportedError(input('Additional USD'))).toContain('positive decimals'));
   expect(written).not.toHaveBeenCalled();
 
-  setFieldValue(field('Additional USD'), '10');
+  setFieldValue(input('Additional USD'), '10');
   submitForm(dialog);
-  await eventually(() => expect(reportedError(field('Earlier expiry (optional)'))).toBe('Refused expires_at.'));
-  expect(reportedError(field('Additional USD'))).toBeUndefined();
+  await eventually(() => expect(reportedError(input('Earlier expiry (optional)'))).toBe('Refused expires_at.'));
+  expect(reportedError(input('Additional USD'))).toBeUndefined();
   expect(written).toHaveBeenCalledOnce();
 });
 
 it('reports every missing value of an increase request at its input', async () => {
   const written = vi.fn(() => json({}));
   mountPage(written);
-  const { dialog, field } = await openDialog('Request increase');
+  const { dialog, input, select } = await openDialog('Request increase');
   submitForm(dialog);
-  await eventually(() => expect(reportedError(field('Reason'))).toBe('Supply a reason.'));
-  expect(reportedError(field('Project'))).toBe('Choose a project.');
-  expect(reportedError(field('Additional USD'))).toBe('Supply a positive USD amount.');
+  await eventually(() => expect(reportedError(input('Reason'))).toBe('Supply a reason.'));
+  expect(reportedError(select('Project'))).toBe('Choose a project.');
+  expect(reportedError(input('Additional USD'))).toBe('Supply a positive USD amount.');
   expect(written).not.toHaveBeenCalled();
 });
 
 it('starts a fresh draft after granting an increase', async () => {
   const written = vi.fn(() => json({ expires_at: '2099-01-01T00:00:00Z' }, 201));
   mountPage(written);
-  const { dialog, field } = await openDialog('New increase');
-  setFieldValue(field('Budget boundary'), 'key_route', 'change');
-  setFieldValue(field('API key ID'), 'key-1');
-  setFieldValue(field('Route slug'), 'route-1');
-  setFieldValue(field('Budget window'), 'week', 'change');
-  setFieldValue(field('Additional USD'), '10');
-  setFieldValue(field('Reason'), 'Launch week');
-  setFieldValue(field('Earlier expiry (optional)'), '2099-01-01T00:00');
+  const { dialog, input, select } = await openDialog('New increase');
+  setFieldValue(select('Budget boundary'), 'key_route', 'change');
+  setFieldValue(input('API key ID'), 'key-1');
+  setFieldValue(input('Route slug'), 'route-1');
+  setFieldValue(select('Budget window'), 'week', 'change');
+  setFieldValue(input('Additional USD'), '10');
+  setFieldValue(input('Reason'), 'Launch week');
+  setFieldValue(input('Earlier expiry (optional)'), '2099-01-01T00:00');
   submitForm(dialog);
   await eventually(() => expect(document.querySelector('dialog')).toBeNull());
   expect(written).toHaveBeenCalledOnce();
 
   const next = await openDialog('New increase');
-  expect(next.field('Budget boundary').value).toBe('api_key');
-  expect(next.field('Budget window').value).toBe('day');
+  expect(next.select('Budget boundary').value).toBe('api_key');
+  expect(next.select('Budget window').value).toBe('day');
   for (const label of ['API key ID', 'Additional USD', 'Reason', 'Earlier expiry (optional)'])
-    expect(next.field(label).value).toBe('');
+    expect(next.input(label).value).toBe('');
 });
 
 it('rejects a half-typed earlier expiry instead of defaulting to window end', () => {

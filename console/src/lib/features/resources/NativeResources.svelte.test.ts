@@ -2,34 +2,17 @@ import { describe, expect, it } from 'vitest';
 import { toasts } from '#lib/components/toasts.svelte.js';
 import { json, serve } from '#lib/session/test/transport.js';
 import { eventually } from '#test/eventually.js';
-import { findButton, mountWithState, setFieldValue as setValue } from '#test/mount.js';
+import { findButton, mountWithState, setFieldValue as setValue, submitForm } from '#test/mount.js';
 import NativeResources from './NativeResources.svelte';
 import { resourceKeys } from './resourceKeys';
+import { nativeEndpoint } from './test/fixtures';
 
 const hex32 = (digit: string) => digit.repeat(32);
 
 const contracts = {
   endpoints: [
-    {
-      operation: 'fine_tuning',
-      surface: 'openai',
-      kind: 'fine_tuning_job',
-      action: 'create',
-      method: 'POST',
-      pattern: '/v1/fine_tuning/jobs',
-      ancestors: [],
-      metered: true
-    },
-    {
-      operation: 'fine_tuning',
-      surface: 'openai',
-      kind: 'fine_tuning_job',
-      action: 'get',
-      method: 'GET',
-      pattern: '/v1/fine_tuning/jobs/{id}',
-      ancestors: [],
-      metered: false
-    }
+    nativeEndpoint(),
+    nativeEndpoint({ action: 'get', method: 'GET', pattern: '/v1/fine_tuning/jobs/{id}', metered: false })
   ]
 };
 
@@ -52,10 +35,6 @@ function mountNative(handler: (request: Request) => Response | Promise<Response>
   const button = (label: string) => findButton(target, label);
 
   return { target, control, button };
-}
-
-function submitForm(target: HTMLElement) {
-  target.querySelector('form')?.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
 }
 
 describe('NativeResources', () => {

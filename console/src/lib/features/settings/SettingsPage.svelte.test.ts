@@ -1,8 +1,7 @@
 import { expect, it, onTestFinished, vi } from 'vitest';
-import { flushSync } from 'svelte';
 import { json, serve } from '#lib/session/test/transport.js';
 import { eventually } from '#test/eventually.js';
-import { mountWithState, setFieldValue } from '#test/mount.js';
+import { mountWithState, setFieldValue, submitForm } from '#test/mount.js';
 import SettingsPage from './SettingsPage.svelte';
 
 const setting = {
@@ -43,12 +42,7 @@ it('rebases a draft edited during a save onto the returned etag', async () => {
     return found;
   };
   const edit = (value: string) => setFieldValue(input(), value);
-  const save = () => {
-    const form = target.querySelector('form');
-    if (!form) throw new Error('Missing setting form');
-    form.dispatchEvent(new SubmitEvent('submit', { bubbles: true, cancelable: true }));
-    flushSync();
-  };
+  const save = () => submitForm(target);
   const saveButton = () =>
     [...target.querySelectorAll('button')].find((item) => ['Save', 'Saving…'].includes(item.textContent?.trim() ?? ''));
   await eventually(() => expect(input().value).toBe('30'));

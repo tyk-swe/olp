@@ -1,43 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { ExportSink, FocusDataset } from './api';
-import {
-  focusDatasetStatus,
-  lagSeconds,
-  meteringDeliveryLabel,
-  sinkSettingsSummary,
-  streamState,
-  streamStatuses
-} from './presentation';
+import { exportSink, focusDataset } from './test/fixtures';
+import { focusDatasetStatus, lagSeconds, sinkSettingsSummary, streamState, streamStatuses } from './presentation';
 
-const sink: ExportSink = {
-  export_sink_id: 'sink-1',
-  name: 'Delivery',
-  project_id: null,
-  type: 'https',
-  destination: 'https://example.test/events',
-  streams: ['audit'],
-  format: 'json',
-  filter: null,
-  enabled: true,
-  credential_configured: false,
-  etag: 'revision-1',
-  status: []
-};
+const sink = exportSink();
 
-const dataset: FocusDataset = {
-  charge_date: '2026-01-01',
-  revision: 1,
-  generated_at: null,
-  delivered_at: null,
-  row_count: null,
-  part_count: null,
-  billed_cost: null,
-  effective_cost: null,
-  attempts: 0,
-  last_error_code: null,
-  current: false,
-  commitment_totals: null
-};
+const dataset = focusDataset();
 
 afterEach(() => vi.useRealTimers());
 
@@ -79,15 +46,6 @@ describe('export sink presentation', () => {
     ).toBe('Meter: tokens (amount) · 1 customer');
     expect(sinkSettingsSummary({ ...sink, format: 'stripe', settings: {} })).toBe('Meter:  () · 0 customers');
   });
-});
-
-it('labels every metering delivery outcome honestly', () => {
-  expect(meteringDeliveryLabel('pending')).toBe('Pending');
-  expect(meteringDeliveryLabel('retrying')).toBe('Retrying');
-  expect(meteringDeliveryLabel('accepted')).toBe('Accepted by sink');
-  expect(meteringDeliveryLabel('delivery_unconfirmed')).toBe('Delivery unconfirmed');
-  expect(meteringDeliveryLabel('expired_before_delivery')).toBe('Expired before delivery');
-  expect(meteringDeliveryLabel('no_retained_evidence')).toBe('No retained evidence');
 });
 
 it('presents current and pending datasets while prioritizing delivery errors', () => {

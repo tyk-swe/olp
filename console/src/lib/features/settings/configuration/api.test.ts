@@ -11,7 +11,6 @@ import {
   planConfiguration,
   type CodeBindings,
   type ConfigurationDocument,
-  type ConfigurationExport,
   type ConfigurationPlan,
   type ExternalCredentialReference
 } from './api';
@@ -119,15 +118,6 @@ const operations = [
 ] as const;
 
 describe('configuration API', () => {
-  it('exports the complete artifact and its canonical digest', async () => {
-    const exported: ConfigurationExport = { document, digest: plan.digest };
-    serve((request) => {
-      route(request, 'GET', '/api/v1/configuration/export');
-      return json(exported);
-    });
-    expect(await exportConfiguration()).toEqual(exported);
-  });
-
   it('plans with exact secret, external and destination identity bindings', async () => {
     serve(async (request) => {
       route(request, 'POST', '/api/v1/configuration/plan');

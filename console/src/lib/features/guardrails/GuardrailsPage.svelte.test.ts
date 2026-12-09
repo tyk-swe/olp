@@ -1,9 +1,21 @@
 import { expect, it, onTestFinished, vi } from 'vitest';
 import { flushSync } from 'svelte';
-import { json, serve } from '#lib/session/test/transport.js';
+import { json, managerMembership, problem, routes, serve } from '#lib/session/test/transport.js';
 import { eventually } from '#test/eventually.js';
 import { clickButton, findButton, mountWithState, setFieldValue, submitForm } from '#test/mount.js';
 import GuardrailsPage from './GuardrailsPage.svelte';
+
+const policyAttachment = (overrides: Record<string, string | number | null> = {}) => ({
+  id: 'attachment',
+  etag: 'version',
+  scope: 'project',
+  scope_id: 'project',
+  policy_id: 'original',
+  policy_revision_id: 'pinned',
+  active_revision_id: 'next',
+  order: 0,
+  ...overrides
+});
 
 const original = {
   id: 'original',
@@ -24,16 +36,13 @@ const other = { ...original, id: 'other', policy_id: 'other', name: 'Other', eta
 it('reports malformed configuration and saves after it is corrected', async () => {
   const writes = vi.fn();
   serve(
-    async (request) => {
-      const path = new URL(request.url).pathname;
-      if (request.method === 'POST') {
+    routes({
+      ...managerMembership,
+      'POST /api/v1/guardrails': async (request) => {
         writes(await request.json());
-        return json(original);
+        return original;
       }
-      return json({
-        items: path === '/api/v1/project-memberships' ? [{ id: 'project', name: 'Project', role: 'manager' }] : []
-      });
-    },
+    }),
     ['configure']
   );
   const { target } = mountWithState(GuardrailsPage, { tab: 'checks' });
@@ -112,21 +121,14 @@ for (const editor of [
       if (!input) throw new Error('Missing name input');
       setFieldValue(input, value);
     };
-    const save = () => {
-      const form = target.querySelector('form');
-      if (!form) throw new Error('Missing editor form');
-      form.dispatchEvent(new SubmitEvent('submit', { bubbles: true, cancelable: true }));
-      flushSync();
-    };
+    const save = () => submitForm(target);
     await eventually(() => expect(button('Original')).toBeDefined());
     click('Original');
     if (destination === 'new-from-new') click(editor.create);
     rename('First save');
     const configuration = target.querySelector('textarea');
     if (configuration) {
-      configuration.value = '{"words":["secret"]}';
-      configuration.dispatchEvent(new Event('input', { bubbles: true }));
-      flushSync();
+      setFieldValue(configuration, '{"words":["secret"]}');
     }
     save();
     await pending.promise;
@@ -186,21 +188,7 @@ it('replaces an attachment atomically and retains its displayed revision when pu
         writes(request.method);
         return new Response(null, { status: 204 });
       }
-      if (path === '/api/v1/guardrail-attachments')
-        return json({
-          items: [
-            {
-              id: 'attachment',
-              etag: 'version',
-              scope: 'project',
-              scope_id: 'project',
-              policy_id: 'original',
-              policy_revision_id: 'pinned',
-              active_revision_id: 'next',
-              order: 0
-            }
-          ]
-        });
+      if (path === '/api/v1/guardrail-attachments') return json({ items: [policyAttachment()] });
       if (path === '/api/v1/guardrail-policies')
         return json({ items: [{ ...original, active_revision_id: 'next', retired_at: null }] });
       if (path === '/api/v1/project-memberships')
@@ -215,9 +203,7 @@ it('replaces an attachment atomically and retains its displayed revision when pu
   const select = target.querySelector('select');
   expect(select).not.toBeNull();
   if (!select) return;
-  select.value = 'next';
-  select.dispatchEvent(new Event('change', { bubbles: true }));
-  flushSync();
+  setFieldValue(select, 'next');
   click('Replace attachment');
   click('Confirm replace attachment');
   await eventually(() => expect(target.textContent).toContain('Incompatible policy revision'));
@@ -250,16 +236,10 @@ it.each(['loaded', 'pending'])('retires %s inspected policy data when replacing 
       if (path === '/api/v1/guardrail-attachments')
         return json({
           items: [
-            {
-              id: 'attachment',
+            policyAttachment({
               etag: writes.mock.calls.length ? 'replaced' : 'original',
-              scope: 'project',
-              scope_id: 'project',
-              policy_id: 'original',
-              order: 0,
-              policy_revision_id: writes.mock.calls.length ? 'next' : 'pinned',
-              active_revision_id: 'next'
-            }
+              policy_revision_id: writes.mock.calls.length ? 'next' : 'pinned'
+            })
           ]
         });
       if (path === '/api/v1/guardrail-policies')
@@ -277,9 +257,7 @@ it.each(['loaded', 'pending'])('retires %s inspected policy data when replacing 
   const select = target.querySelector('select');
   expect(select).not.toBeNull();
   if (!select) return;
-  select.value = 'next';
-  select.dispatchEvent(new Event('change', { bubbles: true }));
-  flushSync();
+  setFieldValue(select, 'next');
   click('Replace attachment');
   click('Confirm replace attachment');
   await eventually(() => expect(target.textContent).toContain('Attached revision next'));
@@ -339,9 +317,7 @@ it.each(
   const input = target.querySelector('form input');
   expect(input).toBeInstanceOf(HTMLInputElement);
   if (!(input instanceof HTMLInputElement)) return;
-  input.value = 'Unsaved draft';
-  input.dispatchEvent(new Event('input', { bubbles: true }));
-  flushSync();
+  setFieldValue(input, 'Unsaved draft');
   retirement.resolve(new Response(null, { status: 204 }));
   await eventually(() =>
     expect(button('Original')?.closest('tr')?.textContent?.toLowerCase()).not.toContain(`retire ${kind}`)
@@ -351,7 +327,7 @@ it.each(
     return;
   }
   expect(target.querySelector<HTMLInputElement>('form input')?.value).toBe('Unsaved draft');
-  target.querySelector('form')?.dispatchEvent(new SubmitEvent('submit', { bubbles: true, cancelable: true }));
+  submitForm(target);
   await eventually(() => expect(writes).toHaveBeenCalledOnce());
   expect(writes.mock.calls[0][0].method).toBe(destination === 'new' ? 'POST' : 'PUT');
   expect(new URL(writes.mock.calls[0][0].url).pathname).toBe(`/api/v1/${path}${destination === 'new' ? '' : '/other'}`);
@@ -360,13 +336,12 @@ it.each(
 it('recovers the check list when a failed load is retried', async () => {
   const reads = vi.fn();
   serve(
-    (request) => {
-      if (new URL(request.url).pathname !== '/api/v1/guardrails') return json({ items: [] });
-      reads();
-      return reads.mock.calls.length === 1
-        ? json({ title: 'Inventory unavailable', status: 500 }, 500)
-        : json({ items: [original] });
-    },
+    routes({
+      'GET /api/v1/guardrails': () => {
+        reads();
+        return reads.mock.calls.length === 1 ? problem(500, 'Inventory unavailable') : { items: [original] };
+      }
+    }),
     ['read']
   );
   const { target } = mountWithState(
@@ -382,13 +357,12 @@ it('recovers the check list when a failed load is retried', async () => {
 it('keeps an attachment draft on screen when a background refresh fails', async () => {
   const reads = vi.fn();
   serve(
-    (request) => {
-      if (new URL(request.url).pathname !== '/api/v1/guardrail-policies') return json({ items: [] });
-      reads();
-      return reads.mock.calls.length === 1
-        ? json({ items: [] })
-        : json({ title: 'Policies unavailable', status: 500 }, 500);
-    },
+    routes({
+      'GET /api/v1/guardrail-policies': () => {
+        reads();
+        return reads.mock.calls.length === 1 ? { items: [] } : problem(500, 'Policies unavailable');
+      }
+    }),
     ['read', 'configure']
   );
   const { target, client } = mountWithState(
@@ -406,11 +380,10 @@ it('keeps an attachment draft on screen when a background refresh fails', async 
 
 it('keeps existing policies visible when loading check choices fails', async () => {
   serve(
-    (request) => {
-      const { pathname } = new URL(request.url);
-      if (pathname === '/api/v1/guardrails') return json({ title: 'Checks unavailable', status: 503 }, 503);
-      return json({ items: pathname === '/api/v1/guardrail-policies' ? [original] : [] });
-    },
+    routes({
+      'GET /api/v1/guardrails': problem(503, 'Checks unavailable'),
+      'GET /api/v1/guardrail-policies': { items: [original] }
+    }),
     ['read', 'configure']
   );
   const { target } = mountWithState(
@@ -436,14 +409,13 @@ it('renders each decision and ignores an evaluation cleared while pending', asyn
     ]
   });
   serve(
-    (request) => {
-      const { pathname } = new URL(request.url);
-      if (pathname === '/api/v1/guardrails/evaluate') {
+    routes({
+      'GET /api/v1/guardrail-policies': { items: [original] },
+      'POST /api/v1/guardrails/evaluate': () => {
         evaluations();
-        return evaluations.mock.calls.length === 1 ? pending.promise : json(result('Current evaluation'));
+        return evaluations.mock.calls.length === 1 ? pending.promise : result('Current evaluation');
       }
-      return json({ items: pathname === '/api/v1/guardrail-policies' ? [original] : [] });
-    },
+    }),
     ['read', 'playground']
   );
   onTestFinished(() => pending.resolve(json(result('Cleared evaluation'))));
@@ -500,7 +472,7 @@ it('retries a failed policy save and activation with the same idempotency key', 
   const button = (name: string) => findButton(target, name);
   const click = (name: string) => clickButton(target, name);
   const save = () => {
-    target.querySelector('form')?.dispatchEvent(new SubmitEvent('submit', { bubbles: true, cancelable: true }));
+    submitForm(target);
     flushSync();
   };
   await eventually(() => expect(button('Original')).toBeDefined());

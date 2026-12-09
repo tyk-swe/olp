@@ -1,25 +1,11 @@
 import { expect, it, vi } from 'vitest';
-import { flushSync } from 'svelte';
-import { json, serve } from '#lib/session/test/transport.js';
+import { json, routes, serve } from '#lib/session/test/transport.js';
 import { eventually } from '#test/eventually.js';
-import { findButton as button, findControl, mountWithState, setFieldValue } from '#test/mount.js';
+import { clickButton, findButton as button, findControl, mountWithState, setFieldValue } from '#test/mount.js';
 import ExportSinksPanel from './ExportSinksPanel.svelte';
-import type { ExportSink } from './api';
+import { exportSink, focusDataset } from './test/fixtures';
 
-const sink: ExportSink = {
-  export_sink_id: '00000000-0000-4000-8000-000000000010',
-  name: 'Audit archive',
-  project_id: null,
-  type: 'https',
-  destination: 'https://export.example.test/audit',
-  streams: ['audit'],
-  format: 'json',
-  filter: null,
-  enabled: true,
-  credential_configured: false,
-  etag: '00000000-0000-4000-8000-000000000011',
-  status: []
-};
+const sink = exportSink();
 
 function renderPanel() {
   return mountWithState(
@@ -33,29 +19,27 @@ it('deletes a sink only after the deletion is confirmed', async () => {
   const deleted = vi.fn();
   const deletion = Promise.withResolvers<Response>();
   serve(
-    (request) => {
-      if (request.method === 'DELETE') {
+    routes({
+      'GET /api/v1/observability/sinks': { items: [sink] },
+      'DELETE /api/v1/observability/sinks/*': (request) => {
         deleted(new URL(request.url).pathname);
         return deletion.promise;
       }
-      if (new URL(request.url).pathname === '/api/v1/observability/sinks') return json({ items: [sink] });
-      return json({ items: [] });
-    },
+    }),
     ['read', 'settings']
   );
   const target = renderPanel();
 
   await eventually(() => expect(button(target, 'Delete')).toBeDefined());
-  button(target, 'Delete')?.click();
+  clickButton(target, 'Delete');
   await eventually(() => expect(button(document, 'Cancel')).toBeDefined());
-  button(document, 'Cancel')?.click();
-  flushSync();
+  clickButton(document, 'Cancel');
   await Promise.resolve();
   expect(deleted).not.toHaveBeenCalled();
 
-  button(target, 'Delete')?.click();
+  clickButton(target, 'Delete');
   await eventually(() => expect(button(document, 'Delete sink')).toBeDefined());
-  button(document, 'Delete sink')?.click();
+  clickButton(document, 'Delete sink');
   await eventually(() =>
     expect(deleted).toHaveBeenCalledExactlyOnceWith(`/api/v1/observability/sinks/${sink.export_sink_id}`)
   );
@@ -70,62 +54,47 @@ it('refreshes a delivery lookup when the same attempt is submitted again', async
   const lookupPath = `/api/v1/observability/sinks/${sink.export_sink_id}/metering-deliveries/${attempt}`;
   const outcome = vi.fn<() => string>().mockReturnValueOnce('pending').mockReturnValue('accepted');
   serve(
-    (request) => {
-      const path = new URL(request.url).pathname;
-      if (path === '/api/v1/observability/sinks')
-        return json({ items: [{ ...sink, streams: ['metering'], format: 'cloudevents' }] });
-      if (path === lookupPath)
-        return json({ export_sink_id: sink.export_sink_id, attempt_id: attempt, outcome: outcome() });
-      return json({ items: [] });
-    },
+    routes({
+      'GET /api/v1/observability/sinks': { items: [exportSink({ streams: ['metering'], format: 'cloudevents' })] },
+      [`GET ${lookupPath}`]: () => ({ export_sink_id: sink.export_sink_id, attempt_id: attempt, outcome: outcome() })
+    }),
     ['read', 'settings']
   );
   const target = renderPanel();
 
   await eventually(() => expect(button(target, 'Delivery lookup')).toBeDefined());
-  button(target, 'Delivery lookup')?.click();
-  flushSync();
+  clickButton(target, 'Delivery lookup');
   const input = findControl(target, 'Attempt ID');
   setFieldValue(input, attempt);
-  button(target, 'Look up')?.click();
+  clickButton(target, 'Look up');
   const result = () => target.querySelector('.delivery-lookup')?.textContent;
   await eventually(() => expect(result()).toContain('Pending'));
 
-  button(target, 'Look up')?.click();
+  clickButton(target, 'Look up');
   await eventually(() => expect(result()).toContain('Accepted by sink'));
 });
 
 it('keeps datasets on screen without paging on from them while older ones load', async () => {
   const older = Promise.withResolvers<Response>();
-  const dataset = (charge_date: string) => ({
-    charge_date,
-    revision: 1,
-    delivered_at: null,
-    row_count: 1,
-    billed_cost: '0',
-    commitment_totals: null,
-    current: true,
-    last_error_code: null
-  });
+  const dataset = (charge_date: string) => focusDataset({ charge_date, row_count: 1, billed_cost: '0', current: true });
   serve(
-    (request) => {
-      const url = new URL(request.url);
-      if (url.pathname === '/api/v1/observability/sinks')
-        return json({ items: [{ ...sink, type: 's3', streams: ['focus'], format: 'csv_gzip' }] });
-      if (!url.pathname.endsWith('/focus-datasets')) return json({ items: [] });
-      return url.searchParams.get('cursor')
-        ? older.promise
-        : json({ items: [dataset('2026-02-02')], next_cursor: 'older' });
-    },
+    routes({
+      'GET /api/v1/observability/sinks': {
+        items: [exportSink({ type: 's3', streams: ['focus'], format: 'csv_gzip' })]
+      },
+      'GET /api/v1/observability/sinks/*/focus-datasets': (request) =>
+        new URL(request.url).searchParams.get('cursor')
+          ? older.promise
+          : json({ items: [dataset('2026-02-02')], next_cursor: 'older' })
+    }),
     ['read', 'settings']
   );
   const target = renderPanel();
   await eventually(() => expect(button(target, 'Datasets')).toBeDefined());
-  button(target, 'Datasets')?.click();
+  clickButton(target, 'Datasets');
   await eventually(() => expect(button(target, 'Older datasets')?.disabled).toBe(false));
 
-  button(target, 'Older datasets')?.click();
-  flushSync();
+  clickButton(target, 'Older datasets');
   expect(target.textContent).toContain('2026-02-02');
   expect(button(target, 'Older datasets')?.disabled).toBe(true);
 

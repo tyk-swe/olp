@@ -1,29 +1,11 @@
 import { expect, it, onTestFinished } from 'vitest';
 import { json, serve } from '#lib/session/test/transport.js';
 import { eventually } from '#test/eventually.js';
-import { clickButton, findButton, mountWithState, setFieldValue } from '#test/mount.js';
+import { clickButton, findButton, findControl, mountWithState, setFieldValue } from '#test/mount.js';
 import ProviderResourcesPage from './ProviderResourcesPage.svelte';
+import { providerResource } from './test/fixtures';
 
-const retained = {
-  id: 'context_cache_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
-  kind: 'context_cache',
-  provider_id: 'provider',
-  provider_name: 'Vertex AI',
-  api_key_id: 'key',
-  api_key_name: 'prod-key',
-  route: 'gemini-main',
-  state: 'active',
-  upstream_id: 'cachedContents/123',
-  upstream_model: 'gemini-2.5-pro',
-  created_at: '2026-01-01T00:00:00Z',
-  updated_at: '2026-01-01T00:00:00Z',
-  retained_settlement: {
-    state: 'evidence_missing',
-    missing_evidence: true,
-    remote_terminated: false,
-    models: ['gemini-2.5-flash']
-  }
-};
+const retained = providerResource({ created_at: '2026-01-01T00:00:00Z', updated_at: '2026-01-01T00:00:00Z' });
 
 it('blocks settlement writes on resources from the previous filters', async () => {
   Object.defineProperty(Element.prototype, 'scrollIntoView', { configurable: true, value: () => {} });
@@ -44,8 +26,7 @@ it('blocks settlement writes on resources from the previous filters', async () =
   await eventually(() => expect(findButton(target, 'Reconcile')?.disabled).toBe(false));
 
   const filters = target.querySelector<HTMLFormElement>('form[aria-label="Provider resource filters"]')!;
-  const routeLabel = [...filters.querySelectorAll('label')].find((label) => label.textContent?.trim() === 'Route')!;
-  setFieldValue(filters.querySelector<HTMLInputElement>(`#${routeLabel.htmlFor}`)!, 'other');
+  setFieldValue(findControl(filters, 'Route'), 'other');
   filters.requestSubmit();
 
   await eventually(() => {

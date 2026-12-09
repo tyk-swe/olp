@@ -2,29 +2,14 @@ import { flushSync } from 'svelte';
 import { expect, it, vi } from 'vitest';
 import { toasts } from '#lib/components/toasts.svelte.js';
 import type { ManagementOperation } from '#lib/management/requirements.js';
-import { json, serve } from '#lib/session/test/transport.js';
+import { json, problem, routes, serve } from '#lib/session/test/transport.js';
 import { eventually } from '#test/eventually.js';
-import { findButton, mountWithState, reportedError, setFieldValue } from '#test/mount.js';
+import { findButton, mountWithState, reportedError, setFieldValue, submitForm } from '#test/mount.js';
 import type { RetrievalBinding } from './api';
+import { retrievalBinding } from './test/fixtures';
 import RetrievalBindings from './RetrievalBindings.svelte';
 
-const bindingFixture: RetrievalBinding = {
-  id: '00000000-0000-4000-8000-000000000010',
-  project_id: '00000000-0000-4000-8000-000000000011',
-  name: 'Docs KB',
-  route: 'docs-search',
-  target_id: '00000000-0000-4000-8000-000000000012',
-  provider_id: '00000000-0000-4000-8000-000000000013',
-  backend: 'bedrock_knowledge_base',
-  backend_resource: 'KB123456',
-  fields: { metadata: { tenant: 'tenant_id' } },
-  key_grants: ['00000000-0000-4000-8000-000000000014'],
-  enabled: true,
-  revision_id: '00000000-0000-4000-8000-000000000021',
-  revision: 1,
-  etag: 'etag-1',
-  retired_at: null
-};
+const bindingFixture = retrievalBinding();
 
 function mountBindings(
   handler: (request: Request) => Response | Promise<Response>,
@@ -49,12 +34,12 @@ function mountBindings(
 
 it('shows list query failures with retry and renders the empty state after recovery', async () => {
   let failList = true;
-  const { target, button } = mountBindings(() => {
-    if (failList) {
-      return json({ title: 'Retrieval inventory unavailable', status: 503 }, 503);
-    }
-    return json({ items: [], next_cursor: null });
-  });
+  const { target, button } = mountBindings(
+    routes({
+      'GET /api/v1/retrieval-bindings': () =>
+        failList ? problem(503, 'Retrieval inventory unavailable') : { items: [], next_cursor: null }
+    })
+  );
 
   await eventually(() => expect(target.textContent).toContain('Retrieval inventory unavailable'));
   expect(button('Retry')).toBeDefined();
@@ -66,10 +51,15 @@ it('shows list query failures with retry and renders the empty state after recov
 
 it('validates field mappings and duplicate key grants before calling the API', async () => {
   const writes = vi.fn();
-  const { target, button, fieldByLabel } = mountBindings((request) => {
-    if (request.method !== 'GET') writes(request);
-    return json({ items: [], next_cursor: null });
-  });
+  const { target, button, fieldByLabel } = mountBindings(
+    routes({
+      'GET /api/v1/retrieval-bindings': { items: [], next_cursor: null },
+      'POST /api/v1/retrieval-bindings': (request) => {
+        writes(request);
+        return {};
+      }
+    })
+  );
 
   await eventually(() => expect(target.textContent).toContain('No cloud retrieval bindings are configured.'));
   button('Add binding')?.click();
@@ -86,16 +76,14 @@ it('validates field mappings and duplicate key grants before calling the API', a
     '00000000-0000-4000-8000-000000000014\n00000000-0000-4000-8000-000000000014'
   );
 
-  target.querySelector('form')?.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
-  flushSync();
+  submitForm(target);
 
   expect(writes).not.toHaveBeenCalled();
   expect(reportedError(fieldByLabel('Field mappings (JSON)'))).toBe('Unknown field mapping key "unknown".');
   expect(reportedError(fieldByLabel('API-key grants'))).toBe('Each API-key grant must appear once.');
 
   setFieldValue(fieldByLabel('Field mappings (JSON)'), '{}');
-  target.querySelector('form')?.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
-  flushSync();
+  submitForm(target);
 
   expect(writes).not.toHaveBeenCalled();
   expect(reportedError(fieldByLabel('Field mappings (JSON)'))).toBeUndefined();
@@ -119,7 +107,7 @@ it('reports a refused value at the input the server names', async () => {
   await eventually(() => expect(target.textContent).toContain('No cloud retrieval bindings are configured.'));
   button('Add binding')?.click();
   flushSync();
-  target.querySelector('form')?.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+  submitForm(target);
 
   await eventually(() => expect(reportedError(fieldByLabel('Target ID'))).toBe('Choose one route target.'));
   expect(target.querySelector('[role="alert"]')).toBeNull();
@@ -136,35 +124,30 @@ it('handles save conflicts with ConflictNotice, reloads the latest version, and 
   let remote = bindingFixture;
   const writes: { method: string; ifMatch: string | null; body: unknown }[] = [];
 
-  const { target, button, fieldByLabel } = mountBindings(async (request) => {
-    const pathname = new URL(request.url).pathname;
-    if (request.method === 'GET' && pathname === '/api/v1/retrieval-bindings') {
-      return json({ items: [remote], next_cursor: null });
-    }
-    if (request.method === 'GET' && pathname === `/api/v1/retrieval-bindings/${bindingFixture.id}`) {
-      return json(remote);
-    }
-    if (request.method === 'PUT') {
-      const ifMatch = request.headers.get('If-Match');
-      const body: unknown = await request.json();
-      writes.push({ method: request.method, ifMatch, body });
-      if (ifMatch !== `"${remote.etag}"`) {
-        return json(
-          { title: 'Changed elsewhere', status: 412, type: 'https://openllmproxy.dev/problems/etag_mismatch' },
-          412
-        );
+  const { target, button, fieldByLabel } = mountBindings(
+    routes({
+      'GET /api/v1/retrieval-bindings': () => ({ items: [remote], next_cursor: null }),
+      'GET /api/v1/retrieval-bindings/*': () => remote,
+      'PUT /api/v1/retrieval-bindings/*': async (request) => {
+        const ifMatch = request.headers.get('If-Match');
+        const body: unknown = await request.json();
+        writes.push({ method: request.method, ifMatch, body });
+        if (ifMatch !== `"${remote.etag}"`)
+          return json(
+            { title: 'Changed elsewhere', status: 412, type: 'https://openllmproxy.dev/problems/etag_mismatch' },
+            412
+          );
+        remote = {
+          ...remote,
+          name: 'Docs KB (re-saved)',
+          revision: 3,
+          revision_id: '00000000-0000-4000-8000-000000000023',
+          etag: 'etag-3'
+        };
+        return remote;
       }
-      remote = {
-        ...remote,
-        name: 'Docs KB (re-saved)',
-        revision: 3,
-        revision_id: '00000000-0000-4000-8000-000000000023',
-        etag: 'etag-3'
-      };
-      return json(remote);
-    }
-    return json({}, 404);
-  });
+    })
+  );
 
   await eventually(() => expect(button('Inspect / edit')).toBeDefined());
   button('Inspect / edit')?.click();
@@ -172,7 +155,7 @@ it('handles save conflicts with ConflictNotice, reloads the latest version, and 
 
   remote = updatedBinding;
   setFieldValue(fieldByLabel<HTMLInputElement>('Name'), 'Docs KB (my edit)');
-  target.querySelector('form')?.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+  submitForm(target);
 
   await eventually(() => expect(button('Reload')).toBeDefined());
   expect(writes[0]?.ifMatch).toBe('"etag-1"');
@@ -185,7 +168,7 @@ it('handles save conflicts with ConflictNotice, reloads the latest version, and 
   expect(button('Save revision')?.disabled).toBe(false);
 
   setFieldValue(fieldByLabel<HTMLInputElement>('Name'), 'Docs KB (re-saved)');
-  target.querySelector('form')?.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+  submitForm(target);
 
   await eventually(() => expect(writes).toHaveLength(2));
   expect(writes[1]?.ifMatch).toBe('"etag-2"');
@@ -200,32 +183,34 @@ it('replays a save with a lost response after the binding detail fails to load',
     .mockReturnValueOnce(json(bindingFixture))
     .mockReturnValueOnce(json({ title: 'Detail unavailable' }, 503));
   const writeKey = vi.fn((request: Request) => request.headers.get('Idempotency-Key'));
-  const { target, button, fieldByLabel } = mountBindings((request) => {
-    const path = new URL(request.url).pathname;
-    if (path === '/api/v1/retrieval-bindings') return json({ items: [bindingFixture], next_cursor: null });
-    if (path !== `/api/v1/retrieval-bindings/${bindingFixture.id}`) return json({}, 404);
-    if (request.method === 'GET') return details();
-    if (request.method !== 'PUT') return json({}, 405);
-
-    const key = writeKey(request);
-    if (writeKey.mock.calls.length === 1) return Promise.reject(new TypeError('Save response lost'));
-    if (key && key === writeKey.mock.results[0]?.value) return json(savedBinding);
-    return json({ title: 'Binding has already changed', type: 'https://openllmproxy.dev/problems/etag_mismatch' }, 412);
-  });
+  const { target, button, fieldByLabel } = mountBindings(
+    routes({
+      'GET /api/v1/retrieval-bindings': { items: [bindingFixture], next_cursor: null },
+      'GET /api/v1/retrieval-bindings/*': () => details(),
+      'PUT /api/v1/retrieval-bindings/*': (request) => {
+        const key = writeKey(request);
+        if (writeKey.mock.calls.length === 1) return Promise.reject(new TypeError('Save response lost'));
+        if (key && key === writeKey.mock.results[0]?.value) return savedBinding;
+        return json(
+          { title: 'Binding has already changed', type: 'https://openllmproxy.dev/problems/etag_mismatch' },
+          412
+        );
+      }
+    })
+  );
 
   await eventually(() => expect(button('Inspect / edit')).toBeDefined());
   button('Inspect / edit')?.click();
   await eventually(() => expect(button('Save revision')?.disabled).toBe(false));
-  const form = target.querySelector('form');
   setFieldValue(fieldByLabel('Name'), savedBinding.name);
-  form?.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+  submitForm(target);
   await eventually(() => expect(target.textContent).toContain('Save response lost'));
 
   button('Inspect / edit')?.click();
   await eventually(() => expect(target.textContent).toContain('Detail unavailable'));
   expect(fieldByLabel('Name').value).toBe(savedBinding.name);
 
-  form?.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+  submitForm(target);
   await eventually(() => expect(toasts.items.map((item) => item.message)).toContain('Binding revision saved.'));
 });
 
@@ -233,32 +218,25 @@ it('reuses the same Idempotency-Key when retrying a failed create and inspects r
   const idempotencyKeys: (string | null)[] = [];
   let failCreate = true;
 
-  const { target, button, fieldByLabel } = mountBindings((request) => {
-    const pathname = new URL(request.url).pathname;
-    if (request.method === 'GET' && pathname === '/api/v1/retrieval-bindings') {
-      return json({ items: failCreate ? [] : [bindingFixture], next_cursor: null });
-    }
-    if (request.method === 'POST' && pathname === '/api/v1/retrieval-bindings') {
-      idempotencyKeys.push(request.headers.get('Idempotency-Key'));
-      if (failCreate) {
-        failCreate = false;
-        return json({ title: 'Temporary outage', status: 503 }, 503);
-      }
-      return json(bindingFixture, 201);
-    }
-    if (
-      request.method === 'GET' &&
-      pathname === `/api/v1/retrieval-bindings/${bindingFixture.id}/revisions/${bindingFixture.revision_id}`
-    ) {
-      return json({
+  const { target, button, fieldByLabel } = mountBindings(
+    routes({
+      'GET /api/v1/retrieval-bindings': () => ({ items: failCreate ? [] : [bindingFixture], next_cursor: null }),
+      'POST /api/v1/retrieval-bindings': (request) => {
+        idempotencyKeys.push(request.headers.get('Idempotency-Key'));
+        if (failCreate) {
+          failCreate = false;
+          return problem(503, 'Temporary outage');
+        }
+        return json(bindingFixture, 201);
+      },
+      'GET /api/v1/retrieval-bindings/*/revisions/*': {
         id: bindingFixture.revision_id,
         binding_id: bindingFixture.id,
         revision: 1,
         definition: { name: bindingFixture.name }
-      });
-    }
-    return json({}, 404);
-  });
+      }
+    })
+  );
 
   await eventually(() => expect(button('Add binding')).toBeDefined());
   button('Add binding')?.click();
@@ -270,10 +248,10 @@ it('reuses the same Idempotency-Key when retrying a failed create and inspects r
   setFieldValue(fieldByLabel('Target ID'), bindingFixture.target_id);
   setFieldValue(fieldByLabel('Backend resource'), bindingFixture.backend_resource);
 
-  target.querySelector('form')?.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+  submitForm(target);
   await eventually(() => expect(target.querySelector('[role="alert"]')?.textContent).toContain('Temporary outage'));
 
-  target.querySelector('form')?.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+  submitForm(target);
   await eventually(() => expect(toasts.items.map((item) => item.message)).toContain('Binding revision saved.'));
 
   expect(idempotencyKeys).toHaveLength(2);

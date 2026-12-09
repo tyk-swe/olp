@@ -4,23 +4,12 @@ import { json, serve } from '#lib/session/test/transport.js';
 import { eventually } from '#test/eventually.js';
 import { findButton, findControl, mountWithState, reportedError, setFieldValue } from '#test/mount.js';
 import BudgetGroupsPanel from './BudgetGroupsPanel.svelte';
+import { budgetGroup } from '../test/fixtures';
 
 it('keeps an edited budget group when another group is retired', async () => {
   const retired = vi.fn();
   const saved = vi.fn<(request: Request) => void>();
-  const groups = ['editing', 'retiring'].map((id) => ({
-    id,
-    name: id,
-    etag: id,
-    daily_cost_limit: '10',
-    budget: {
-      cost_basis: 'cost',
-      enforcement_active: true,
-      unpriced_attempts: 0,
-      daily: { accrued: '0', limit: '10', reset_at: '2026-01-01T00:00:00Z' },
-      monthly: { accrued: '0', limit: null, reset_at: '2026-02-01T00:00:00Z' }
-    }
-  }));
+  const groups = ['editing', 'retiring'].map((id) => budgetGroup({ id, name: id, etag: id }));
   serve(
     (request) => {
       if (request.method === 'DELETE') {
@@ -62,20 +51,7 @@ it('keeps an edited budget group when another group is retired', async () => {
 
 it.each(['create', 'edit'] as const)('saves the selected budget basis on %s', async (mode) => {
   const saved = vi.fn<(request: Request) => void>();
-  const group = {
-    id: 'group',
-    name: 'Existing',
-    etag: 'version',
-    cost_basis: 'cost',
-    daily_cost_limit: '10',
-    budget: {
-      cost_basis: 'cost',
-      enforcement_active: true,
-      unpriced_attempts: 0,
-      daily: { accrued: '0', limit: '10', reset_at: '2026-01-01T00:00:00Z' },
-      monthly: { accrued: '0', limit: null, reset_at: '2026-02-01T00:00:00Z' }
-    }
-  };
+  const group = budgetGroup();
   serve(
     (request) => {
       if (request.method === 'POST' || request.method === 'PATCH') {
@@ -107,19 +83,7 @@ it.each(['create', 'edit'] as const)('saves the selected budget basis on %s', as
 
 it('reports each refused limit at the input that holds it', async () => {
   const written = vi.fn();
-  const group = {
-    id: 'group',
-    name: 'Existing',
-    etag: 'version',
-    daily_cost_limit: '10',
-    budget: {
-      cost_basis: 'cost',
-      enforcement_active: true,
-      unpriced_attempts: 0,
-      daily: { accrued: '0', limit: '10', reset_at: '2026-01-01T00:00:00Z' },
-      monthly: { accrued: '0', limit: null, reset_at: '2026-02-01T00:00:00Z' }
-    }
-  };
+  const group = budgetGroup();
   serve(
     (request) => {
       if (request.method !== 'GET') {

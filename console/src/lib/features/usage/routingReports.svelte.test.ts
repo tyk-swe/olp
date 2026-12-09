@@ -1,7 +1,7 @@
 import type { QueryClient } from '@tanstack/svelte-query';
 import { expect, it, onTestFinished, vi } from 'vitest';
 import { flushSync, getAllContexts, mount, unmount, type Component } from 'svelte';
-import { json, serve } from '#lib/session/test/transport.js';
+import { json, problem, routes, serve } from '#lib/session/test/transport.js';
 import { formatBudget, formatDate } from '#lib/format.js';
 import { eventually } from '#test/eventually.js';
 import { clickButton, findControl, mountState, mountWithState, setFieldValue, submitForm } from '#test/mount.js';
@@ -12,6 +12,26 @@ import RoutingReportsPage from './RoutingReportsPage.svelte';
 import UnpricedBreakdown from './UnpricedBreakdown.svelte';
 import UsageDetails from './UsageDetails.svelte';
 import UsageSpendComparison from './UsageSpendComparison.svelte';
+import { usageCompleteness } from './test/fixtures';
+
+const quoteTable = (quoted: (body: unknown) => void) => ({
+  'GET /api/v1/auth/capabilities': { local_login_enabled: true, oidc_login_enabled: false },
+  'GET /api/v1/providers': { items: [{ id: 'connection', name: 'Primary connection' }] },
+  'POST /api/v1/pricing/quote': async (request: Request) => {
+    quoted(await request.json());
+    return problem(422, 'Quote unavailable');
+  }
+});
+
+const savingsRow = () => ({
+  route: 'route',
+  selector: 'cost',
+  attempts: 5,
+  compared_attempts: 0,
+  estimated_cost: '0',
+  baseline_cost: '0',
+  savings: '0'
+});
 
 it('shows effective key allowances and the state and reset of a weekly cap', () => {
   const target = document.createElement('div');
@@ -24,17 +44,7 @@ it('shows effective key allowances and the state and reset of a weekly cap', () 
     props: {
       apiKey: { id: 'key', name: 'Budgeted key', budget: { daily, weekly, monthly, unpriced_attempts: 0 } },
       summary: { currency },
-      completeness: {
-        complete: true,
-        coverage: { approximate: false, range_complete: true, excluded_partial_aggregate_boundaries: 0 },
-        request_count: 1,
-        priced_count: 1,
-        unpriced_count: 0,
-        incomplete_count: 0,
-        request_metadata_gap_events: 0,
-        uncertain_request_metadata_gap_count: 0,
-        request_metadata_consumer: { state: 'healthy', lag_events: 0, pending_events: 0 }
-      }
+      completeness: usageCompleteness()
     }
   });
   onTestFinished(() => unmount(component));
@@ -66,22 +76,7 @@ it('applies the same supported filters to both reports and distinguishes missing
     (request) => {
       const url = new URL(request.url);
       queries(url.pathname, url.searchParams);
-      return json({
-        currency: null,
-        items: url.pathname.endsWith('selector-savings')
-          ? [
-              {
-                route: 'route',
-                selector: 'cost',
-                attempts: 5,
-                compared_attempts: 0,
-                estimated_cost: '0',
-                baseline_cost: '0',
-                savings: '0'
-              }
-            ]
-          : []
-      });
+      return json({ currency: null, items: url.pathname.endsWith('selector-savings') ? [savingsRow()] : [] });
     },
     ['read', 'usage']
   );
@@ -89,12 +84,9 @@ it('applies the same supported filters to both reports and distinguishes missing
   await eventually(() => expect(target.querySelector('tbody tr')?.textContent).toContain('0 / 5'));
   expect(target.querySelector('tbody tr')?.textContent).toContain('Unavailable');
   const fields = target.querySelectorAll('input');
-  fields[2].value = 'chosen-route';
-  fields[2].dispatchEvent(new Event('input', { bubbles: true }));
-  fields[3].value = 'chosen-project';
-  fields[3].dispatchEvent(new Event('input', { bubbles: true }));
-  flushSync();
-  target.querySelector('form')?.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+  setFieldValue(fields[2], 'chosen-route');
+  setFieldValue(fields[3], 'chosen-project');
+  submitForm(target);
   await eventually(() => {
     const applied = queries.mock.calls.filter(([, query]) => query.get('route') === 'chosen-route');
     expect(new Set(applied.map(([path]) => path))).toEqual(
@@ -112,22 +104,7 @@ it('keeps the shown routing rows while changed filters are loading', async () =>
     (request) => {
       const url = new URL(request.url);
       if (url.searchParams.has('route')) return new Promise(() => {});
-      return json({
-        currency: null,
-        items: url.pathname.endsWith('selector-savings')
-          ? [
-              {
-                route: 'route',
-                selector: 'cost',
-                attempts: 5,
-                compared_attempts: 0,
-                estimated_cost: '0',
-                baseline_cost: '0',
-                savings: '0'
-              }
-            ]
-          : []
-      });
+      return json({ currency: null, items: url.pathname.endsWith('selector-savings') ? [savingsRow()] : [] });
     },
     ['read', 'usage']
   );
@@ -235,19 +212,7 @@ it('names providers on reconciliation and unpriced attempts from the list the ca
 
 it('quotes the total calls across rows with the same tool name', async () => {
   const quoted = vi.fn();
-  serve(
-    async (request) => {
-      const path = new URL(request.url).pathname;
-      if (path === '/api/v1/auth/capabilities') return json({ local_login_enabled: true, oidc_login_enabled: false });
-      if (path === '/api/v1/providers') return json({ items: [{ id: 'connection', name: 'Primary connection' }] });
-      if (path === '/api/v1/pricing/quote' && request.method === 'POST') {
-        quoted(await request.json());
-        return json({ title: 'Quote unavailable', status: 422 }, 422);
-      }
-      return json({ items: [] });
-    },
-    ['read', 'usage']
-  );
+  serve(routes(quoteTable(quoted)), ['read', 'usage']);
   const { target } = mountWithState(CostCalculator, {}, { attach: true });
   await eventually(() => findControl(target, 'Usage').click());
   await eventually(() => expect(target.textContent).toContain('Primary connection'));
@@ -272,19 +237,11 @@ it('quotes the total calls across rows with the same tool name', async () => {
 it('quotes each usage field under its own name and refuses shares that exceed their totals', async () => {
   const quoted = vi.fn();
   serve(
-    async (request) => {
-      const path = new URL(request.url).pathname;
-      if (path === '/api/v1/auth/capabilities') return json({ local_login_enabled: true, oidc_login_enabled: false });
-      if (path === '/api/v1/providers') return json({ items: [{ id: 'connection', name: 'Primary connection' }] });
-      if (path === '/api/v1/projects') return json({ title: 'Forbidden', status: 403 }, 403);
-      if (path === '/api/v1/project-memberships')
-        return json({ items: [{ id: 'billing', name: 'Billing project', role: 'member' }] });
-      if (path === '/api/v1/pricing/quote' && request.method === 'POST') {
-        quoted(await request.json());
-        return json({ title: 'Quote unavailable', status: 422 }, 422);
-      }
-      return json({ items: [] });
-    },
+    routes({
+      ...quoteTable(quoted),
+      'GET /api/v1/projects': problem(403, 'Forbidden'),
+      'GET /api/v1/project-memberships': { items: [{ id: 'billing', name: 'Billing project', role: 'member' }] }
+    }),
     ['read', 'usage']
   );
   const { target } = mountWithState(CostCalculator, {}, { attach: true });
@@ -402,17 +359,7 @@ it('compares spend only when asked and retries a failed comparison', async () =>
     start: '2026-10-01T00:00:00Z',
     end: '2026-10-08T00:00:00Z',
     subtotals: [],
-    completeness: {
-      complete: true,
-      coverage: { approximate: false, range_complete: true, excluded_partial_aggregate_boundaries: 0 },
-      request_count: 0,
-      priced_count: 0,
-      unpriced_count: 0,
-      incomplete_count: 0,
-      request_metadata_gap_events: 0,
-      uncertain_request_metadata_gap_count: 0,
-      request_metadata_consumer: { state: 'healthy', lag_events: 0, pending_events: 0 }
-    }
+    completeness: usageCompleteness({ request_count: 0, priced_count: 0 })
   };
   serve(
     (request) => {

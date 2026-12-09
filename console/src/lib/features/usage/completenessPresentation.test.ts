@@ -1,18 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import type { UsageCompleteness } from './usage';
 import { completenessFromSummary, presentUsageCompleteness } from './completenessPresentation';
+import { usageCompleteness } from './test/fixtures';
 
-const complete: UsageCompleteness = {
-  complete: true,
-  coverage: { approximate: false, excluded_partial_aggregate_boundaries: 0, range_complete: true },
-  request_count: 5,
-  priced_count: 5,
-  unpriced_count: 0,
-  incomplete_count: 0,
-  request_metadata_gap_events: 0,
-  uncertain_request_metadata_gap_count: 0,
-  request_metadata_consumer: { state: 'healthy', lag_events: 0, pending_events: 0 }
-};
+const complete: UsageCompleteness = usageCompleteness({ request_count: 5, priced_count: 5 });
 
 const incomplete = { ...complete, complete: false };
 
