@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"iter"
 	"math"
+	"slices"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -69,18 +70,13 @@ func indexRoutingPrices(prices []rates.RoutingPrice) map[routingPriceKey][]*rate
 	return index
 }
 
-func (i *Inputs) pricesFor(key routingPriceKey) iter.Seq[*rates.RoutingPrice] {
-	return func(yield func(*rates.RoutingPrice) bool) {
-		if i.priceIndex != nil {
-			for _, price := range i.priceIndex[key] {
-				if !yield(price) {
-					return
-				}
-			}
-			return
-		}
-		for n := range i.Prices {
-			if !yield(&i.Prices[n]) {
+func candidates[K comparable, T any](index map[K][]*T, key K, source []T) iter.Seq[*T] {
+	if index != nil {
+		return slices.Values(index[key])
+	}
+	return func(yield func(*T) bool) {
+		for n := range source {
+			if !yield(&source[n]) {
 				return
 			}
 		}
@@ -105,7 +101,7 @@ func (i *Inputs) Price(kind, provider, vendor, model, operation string, now time
 		return nil
 	}
 	var found *rates.RoutingPrice
-	for v := range i.pricesFor(routingPriceKey{kind, model, operation}) {
+	for v := range candidates(i.priceIndex, routingPriceKey{kind, model, operation}, i.Prices) {
 		if v.ProviderKind != kind || v.Model != model || v.Operation != operation || v.EffectiveAt.After(now) || v.ProviderID != nil && *v.ProviderID != provider || v.VendorID != nil && *v.VendorID != vendor {
 			continue
 		}
@@ -152,24 +148,6 @@ func indexRoutingRateCards(cards []RoutingRateCard) *rateCardIndex {
 	return idx
 }
 
-func (i *Inputs) discountsFor(kind string) iter.Seq[*rates.RoutingDiscount] {
-	return func(yield func(*rates.RoutingDiscount) bool) {
-		if i.discountIndex != nil {
-			for _, d := range i.discountIndex[kind] {
-				if !yield(d) {
-					return
-				}
-			}
-			return
-		}
-		for n := range i.Discounts {
-			if !yield(&i.Discounts[n]) {
-				return
-			}
-		}
-	}
-}
-
 // Discount is the multiplier in force for one attempt's scope at `now`: the
 // most specific scope wins (provider over vendor over kind), then the newest
 // effective time, then the newest created time, then the greatest id.
@@ -177,42 +155,21 @@ func (i *Inputs) Discount(kind, provider, vendor string, now time.Time) *rates.R
 	if i == nil || now.Sub(i.RefreshedAt) > PerformanceMaxAge {
 		return nil
 	}
-	var found *rates.RoutingDiscount
-	for d := range i.discountsFor(kind) {
-		if d.ProviderKind != kind || d.EffectiveAt.After(now) ||
-			d.ProviderID != nil && *d.ProviderID != provider ||
-			d.VendorID != nil && *d.VendorID != vendor {
+	var winner *rates.RoutingDiscount
+	for candidate := range candidates(i.discountIndex, kind, i.Discounts) {
+		if candidate.ProviderKind != kind || candidate.EffectiveAt.After(now) ||
+			candidate.ProviderID != nil && *candidate.ProviderID != provider ||
+			candidate.VendorID != nil && *candidate.VendorID != vendor {
 			continue
 		}
-		candidate := *d
-		priority := 0
-		if candidate.VendorID != nil {
-			priority++
-		}
-		if candidate.ProviderID != nil {
-			priority += 2
-		}
-		if found == nil {
-			found = &candidate
-			continue
-		}
-		existing := 0
-		if found.VendorID != nil {
-			existing++
-		}
-		if found.ProviderID != nil {
-			existing += 2
-		}
-		better := priority > existing ||
-			priority == existing && (candidate.EffectiveAt.After(found.EffectiveAt) ||
-				candidate.EffectiveAt.Equal(found.EffectiveAt) &&
-					(candidate.CreatedAt.After(found.CreatedAt) ||
-						candidate.CreatedAt.Equal(found.CreatedAt) && candidate.ID > found.ID))
-		if better {
-			found = &candidate
+		if winner == nil || candidate.PreferredTo(winner) {
+			winner = candidate
 		}
 	}
-	return found
+	if winner == nil {
+		return nil
+	}
+	return new(*winner)
 }
 
 // RateCardRevision is the resolved card revision for a consumer at `now`:
