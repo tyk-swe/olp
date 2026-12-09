@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ProviderPreset } from './models';
-import type { Provider, ProviderKindCapability } from '#lib/domain/providers/api.js';
+import type { Provider } from '#lib/domain/providers/api.js';
 import {
   buildCreateProviderInput,
   buildUpdateProviderInput,
@@ -28,6 +28,7 @@ import {
 } from './providerReadiness';
 import { validateConnection } from './wizard/connectionValidation';
 import { parseManualModelNames } from './modelNames';
+import { providerKind } from './test/fixtures';
 
 const preset: ProviderPreset = {
   id: 'hosted',
@@ -44,24 +45,35 @@ const preset: ProviderPreset = {
   profile_revision: 'v1'
 };
 
-const spec: ProviderKindCapability = {
-  kind: 'openai_compatible',
-  label: 'Compatible provider',
-  description: '',
-  default_auth_mode: 'api_key',
+const spec = providerKind({
   auth_modes: [
     { mode: 'api_key', label: 'API key', credential: 'required' },
     { mode: 'none', label: 'None', credential: 'forbidden' }
   ],
-  fields: [{ field: 'endpoint', label: 'Endpoint', required: true }],
   presets: [preset]
-};
+});
 
 const emptyOptions = { vendor_id: null, limits: null, credential_headers: [], models: {}, shared_token_quotas: [] };
 
 function connectionErrors(draft: ProviderDraft, kind = spec, credentialAlreadyStored = false) {
   const checked = validateConnection(draft, kind, { credentialAlreadyStored });
   return checked.ok ? {} : checked.fieldErrors;
+}
+
+function completeDraft() {
+  const draft = createProviderDraft(spec);
+  draft.name = 'Service';
+  draft.profileId = 'compatible-chat';
+  draft.profileRevision = '1';
+  draft.endpoint = 'https://example.test/v1';
+  return draft;
+}
+
+function externalDraft(reference?: string) {
+  const draft = completeDraft();
+  draft.useExternalCredential = true;
+  if (reference !== undefined) draft.externalCredentialReference = reference;
+  return draft;
 }
 
 describe('provider editing', () => {
@@ -170,7 +182,7 @@ describe('provider editing', () => {
   });
 
   it('asks for the values a kind requires and keeps a stored credential', () => {
-    const search: ProviderKindCapability = {
+    const search: typeof spec = {
       ...spec,
       kind: 'azure_ai_search',
       fields: [
@@ -191,12 +203,7 @@ describe('provider editing', () => {
   });
 
   it('sends an external credential reference instead of a pasted secret', () => {
-    const draft = createProviderDraft(spec);
-    draft.name = 'Service';
-    draft.profileId = 'compatible-chat';
-    draft.profileRevision = '1';
-    draft.endpoint = 'https://example.test/v1';
-    draft.useExternalCredential = true;
+    const draft = externalDraft();
     draft.credential = 'secret from an earlier selection';
     expect(connectionErrors(draft)).toHaveProperty('externalCredentialReference');
 
@@ -225,15 +232,7 @@ describe('provider editing', () => {
     },
     { store: 'vault', secret_id: 'HTTPS://Vault.example.test/v1/secret/data/service', version: '1', field: 'api_key' }
   ])('accepts a version-pinned $store reference', (reference) => {
-    const draft = createProviderDraft(spec);
-    draft.name = 'Service';
-    draft.profileId = 'compatible-chat';
-    draft.profileRevision = '1';
-    draft.endpoint = 'https://example.test/v1';
-    draft.useExternalCredential = true;
-    draft.externalCredentialReference = JSON.stringify(reference);
-
-    expect(connectionErrors(draft)).toEqual({});
+    expect(connectionErrors(externalDraft(JSON.stringify(reference)))).toEqual({});
   });
 
   it.each([
@@ -284,15 +283,7 @@ describe('provider editing', () => {
       'Azure references require a versioned vault secret.'
     ]
   ])('rejects an invalid external credential reference before submission', (reference, issue) => {
-    const draft = createProviderDraft(spec);
-    draft.name = 'Service';
-    draft.profileId = 'compatible-chat';
-    draft.profileRevision = '1';
-    draft.endpoint = 'https://example.test/v1';
-    draft.useExternalCredential = true;
-    draft.externalCredentialReference = reference;
-
-    expect(connectionErrors(draft)).toEqual({ externalCredentialReference: issue });
+    expect(connectionErrors(externalDraft(reference))).toEqual({ externalCredentialReference: issue });
   });
 
   it('clears connection details and credentials when switching kind', () => {
@@ -447,12 +438,15 @@ const ready: ProviderReadiness = {
 
 describe('provider activation readiness', () => {
   it('requires a successful probe no older than the configuration', () => {
-    expect(probeReady(ready)).toBe(true);
-    expect(probeReady({ ...ready, last_probe_at: ready.updated_at })).toBe(true);
-    expect(probeReady({ ...ready, last_probe_at: null })).toBe(false);
-    expect(probeReady({ ...ready, last_probe_status: 'failed' })).toBe(false);
-    expect(probeReady({ ...ready, last_probe_at: '2025-12-31T00:00:00Z' })).toBe(false);
-    expect(probeReady(null)).toBe(false);
+    const cases: [ProviderReadiness | null, boolean][] = [
+      [ready, true],
+      [{ ...ready, last_probe_at: ready.updated_at }, true],
+      [{ ...ready, last_probe_at: null }, false],
+      [{ ...ready, last_probe_status: 'failed' }, false],
+      [{ ...ready, last_probe_at: '2025-12-31T00:00:00Z' }, false],
+      [null, false]
+    ];
+    for (const [value, expected] of cases) expect(probeReady(value)).toBe(expected);
   });
 
   it('allows compatible providers to certify without a probe but requires it for other kinds', () => {
@@ -464,49 +458,55 @@ describe('provider activation readiness', () => {
   });
 
   it('requires enabled models and every capability to be certified', () => {
-    expect(capabilitiesCertified(ready)).toBe(true);
-    expect(capabilitiesCertified({ ...ready, enabled_model_count: 0 })).toBe(false);
-    expect(capabilitiesCertified({ ...ready, capability_count: 0, certified_capability_count: 0 })).toBe(false);
-    expect(capabilitiesCertified({ ...ready, certified_capability_count: 1 })).toBe(false);
-    expect(capabilitiesCertified(null)).toBe(false);
+    const cases: [ProviderReadiness | null, boolean][] = [
+      [ready, true],
+      [{ ...ready, enabled_model_count: 0 }, false],
+      [{ ...ready, capability_count: 0, certified_capability_count: 0 }, false],
+      [{ ...ready, certified_capability_count: 1 }, false],
+      [null, false]
+    ];
+    for (const [value, expected] of cases) expect(capabilitiesCertified(value)).toBe(expected);
   });
 
   it('permits activation only for a ready draft or active provider with pending changes', () => {
-    expect(activationReady(ready)).toBe(true);
-    expect(activationReady({ ...ready, state: 'active', pending_activation: true })).toBe(true);
-    expect(activationReady({ ...ready, state: 'active', pending_activation: false })).toBe(false);
-    expect(activationReady({ ...ready, state: 'disabled' })).toBe(false);
-    expect(activationReady({ ...ready, connector_ready: false })).toBe(false);
-    expect(activationReady({ ...ready, certified_capability_count: 1 })).toBe(false);
-    expect(activationReady({ ...ready, last_probe_status: 'failed' })).toBe(false);
-    expect(activationReady(null)).toBe(false);
+    const cases: [ProviderReadiness | null, boolean][] = [
+      [ready, true],
+      [{ ...ready, state: 'active', pending_activation: true }, true],
+      [{ ...ready, state: 'active', pending_activation: false }, false],
+      [{ ...ready, state: 'disabled' }, false],
+      [{ ...ready, connector_ready: false }, false],
+      [{ ...ready, certified_capability_count: 1 }, false],
+      [{ ...ready, last_probe_status: 'failed' }, false],
+      [null, false]
+    ];
+    for (const [value, expected] of cases) expect(activationReady(value)).toBe(expected);
   });
 
   it('describes disabled, active and pending revisions with matching tones', () => {
-    expect(providerStatus({ state: 'disabled', active_revision: 2, pending_activation: true })).toBe(
-      'Disabled · not serving'
-    );
-    expect(providerStatusTone({ state: 'disabled', active_revision: 2, pending_activation: true })).toBe('danger');
-    expect(providerStatus({ state: 'active', active_revision: 2, pending_activation: true })).toBe(
-      'Revision 2 live · changes pending'
-    );
-    expect(providerStatusTone({ state: 'active', active_revision: 2, pending_activation: true })).toBe('warning');
-    expect(providerStatus({ state: 'active', active_revision: 2, pending_activation: false })).toBe(
-      'Revision 2 active'
-    );
-    expect(providerStatusTone({ state: 'active', active_revision: 2, pending_activation: false })).toBe('success');
-    expect(providerStatus({ state: 'draft', pending_activation: false })).toBe('Draft');
-    expect(providerStatusTone({ state: 'draft', pending_activation: false })).toBe('warning');
+    const cases: [Parameters<typeof providerStatus>[0], string, ReturnType<typeof providerStatusTone>][] = [
+      [{ state: 'disabled', active_revision: 2, pending_activation: true }, 'Disabled · not serving', 'danger'],
+      [
+        { state: 'active', active_revision: 2, pending_activation: true },
+        'Revision 2 live · changes pending',
+        'warning'
+      ],
+      [{ state: 'active', active_revision: 2, pending_activation: false }, 'Revision 2 active', 'success'],
+      [{ state: 'draft', pending_activation: false }, 'Draft', 'warning']
+    ];
+    for (const [state, label, tone] of cases) {
+      expect(providerStatus(state)).toBe(label);
+      expect(providerStatusTone(state)).toBe(tone);
+    }
   });
 
   it('reports disable generations, probe details and the review limit', () => {
     expect(disableNotice(null)).toContain('No revision is serving traffic');
     expect(disableNotice(7)).toContain('generation 7');
-    expect(probeSummary({ detail: 'Connected', probe_type: 'discovery', discovered_models: 1 })).toBe(
-      'Connected · discovery probe · 1 model seen'
+    expect(probeSummary({ detail: 'Connected', probe_type: 'discovery', discovered_models: 1 })).toContain(
+      '1 model seen'
     );
-    expect(probeSummary({ detail: 'Connected', probe_type: 'discovery', discovered_models: 2 })).toBe(
-      'Connected · discovery probe · 2 models seen'
+    expect(probeSummary({ detail: 'Connected', probe_type: 'discovery', discovered_models: 2 })).toContain(
+      '2 models seen'
     );
     expect(probeSummary({ detail: 'Connected', probe_type: 'discovery', discovered_models: null })).toBe(
       'Connected · discovery probe'

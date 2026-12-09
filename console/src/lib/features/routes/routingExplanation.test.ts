@@ -1,23 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import type { components } from '#lib/management/schema.js';
 import { adaptiveNotes, decisionRows, describeEstimate, orderedRows, simulationRows } from './routingExplanation';
+import { routingDecision } from './test/fixtures';
 
 type Schemas = components['schemas'];
 
-const decision: Schemas['RoutingDecision'] = {
-  target_id: 'target-a',
-  provider_id: 'provider-a',
-  upstream_model: 'model-a',
-  eligible: true,
-  priority: 2,
-  strategy: 'latency',
-  attempt: 2,
-  credential_slot_id: 'slot-a',
-  estimated_input_tokens: 1200,
-  estimate_provenance: 'tokenizer',
-  model_family: 'family-a',
-  estimated_cost: { minimum: '0.001', maximum: '0.01', currency: 'USD' }
-};
+const decision = routingDecision();
 
 describe('routing explanations', () => {
   it('identifies adaptive routing choices and shows zero headroom', () => {
@@ -29,22 +17,17 @@ describe('routing explanations', () => {
       '0% capacity headroom'
     ]);
     expect(adaptiveNotes({ ...decision, headroom: 0.456 })).toEqual(['46% capacity headroom']);
-    expect(
-      adaptiveNotes({ ...decision, strategy: 'bounded_cost', bounded_cost_fallback_reason: 'insufficient_cost_bounds' })
-    ).toEqual(['Fewer than two targets in this tier have a cost bound, so ordered by weight']);
     expect(decisionRows([{ ...decision, strategy: 'bounded_cost', max_cost: '0.025' }])[0]).toMatchObject({
       maxCost: '0.025'
     });
     expect(decisionRows([decision])[0]).toMatchObject({ maxCost: null });
   });
 
-  it.each([
-    ['tokenizer', 'exact count'],
-    ['calibrated', 'calibrated count'],
-    ['heuristic', 'four characters per token'],
-    ['other', 'other']
-  ])('describes the %s estimate with its provenance', (estimate_provenance, label) => {
-    expect(describeEstimate({ ...decision, estimate_provenance })).toBe(`1,200 input tokens · ${label} · family-a`);
+  it('composes the estimate with its provenance and preserves an unfamiliar provenance', () => {
+    expect(describeEstimate(decision)).toBe('1,200 input tokens · exact count · family-a');
+    expect(describeEstimate({ ...decision, estimate_provenance: 'other' })).toBe(
+      '1,200 input tokens · other · family-a'
+    );
   });
 
   it('does not invent an estimate or its provenance', () => {

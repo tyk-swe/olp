@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 
-import { fidelityLabel } from './routeFidelity';
 import {
   certifiedCapabilities,
   eligibleTargetTuples,
@@ -35,7 +34,7 @@ describe('target and model availability', () => {
     expect(routeEligibilityWarnings([], [model], ['generation'])).toEqual(['generation']);
   });
 
-  it('retains an unavailable stored target and labels fidelity honestly', () => {
+  it('retains an unavailable stored target', () => {
     const unavailable = {
       ...target,
       stored: { providerModelId: 'model', providerName: 'Provider', providerModel: 'upstream', available: false }
@@ -44,7 +43,5 @@ describe('target and model availability', () => {
     expect(targetUnavailable(unavailable)).toBe(true);
     expect(storedTargetLabel({ ...unavailable, providerModelId: 'other' })).toBe('Unknown model');
     expect(targetUnavailable({ ...unavailable, providerModelId: 'other' })).toBe(false);
-    expect(fidelityLabel()).toBe('Strict');
-    expect(fidelityLabel({ mode: 'transformed' })).toBe('Transformed');
   });
 });

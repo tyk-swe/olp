@@ -1,68 +1,52 @@
 import { describe, expect, it, vi } from 'vitest';
 import { flushSync } from 'svelte';
-import { json, route, serve } from '#lib/session/test/transport.js';
+import { json, problem, routes, serve } from '#lib/session/test/transport.js';
 import { eventually } from '#test/eventually.js';
-import { clickButton, findButton, mountWithState, setFieldValue, submitForm } from '#test/mount.js';
-import type { ProviderKindCapability, Provider } from '#lib/domain/providers/api.js';
+import {
+  clickButton,
+  findButton,
+  findControl,
+  mountWithState,
+  reportedError,
+  setFieldValue,
+  submitForm
+} from '#test/mount.js';
+import type { Provider } from '#lib/domain/providers/api.js';
 import type { ProviderProbe } from './providers';
 import ProviderWizard from './ProviderWizard.svelte';
+import {
+  grantCompletion,
+  grantEnrollment,
+  provider as providerFixture,
+  providerKind,
+  providerProfile
+} from './test/fixtures';
 
-const spec: ProviderKindCapability = {
-  kind: 'openai_compatible',
-  label: 'Compatible provider',
-  description: '',
-  default_auth_mode: 'api_key',
-  auth_modes: [{ mode: 'api_key', label: 'API key', credential: 'required' }],
-  fields: [{ field: 'endpoint', label: 'Endpoint', required: true }],
-  presets: []
-};
+const spec = providerKind();
+const savedProvider = providerFixture({ id: 'provider-id' });
 
-const provider: Provider = {
-  id: 'provider-id',
-  etag: 'provider-version',
-  name: 'Service',
-  configuration: {
-    kind: 'openai_compatible',
-    auth_mode: 'api_key',
-    profile_id: 'compatible-chat',
-    profile_revision: '1',
-    endpoint: 'https://example.test/v1'
-  },
-  capability_count: 0,
-  certified_capability_count: 0,
-  enabled_model_count: 0,
-  model_count: 0,
-  connector_ready: false,
-  pending_activation: true,
-  project_id: null,
-  project_name: null,
-  state: 'draft',
-  created_at: '2026-01-01T00:00:00Z',
-  updated_at: '2026-01-01T00:00:00Z'
-};
-
-const activatable: Provider = {
-  ...provider,
-  capability_count: 1,
-  certified_capability_count: 1,
-  enabled_model_count: 1,
-  model_count: 1,
-  connector_ready: true,
-  last_probe_at: '2026-01-02T00:00:00Z',
-  last_probe_status: 'succeeded'
-};
-
-type Override = (request: Request) => Response | Promise<Response> | undefined;
+const activatable = (overrides: Partial<Provider> = {}): Provider =>
+  providerFixture({
+    ...savedProvider,
+    capability_count: 1,
+    certified_capability_count: 1,
+    enabled_model_count: 1,
+    model_count: 1,
+    connector_ready: true,
+    last_probe_at: '2026-01-02T00:00:00Z',
+    last_probe_status: 'succeeded',
+    ...overrides
+  });
 
 function probeResponse(succeeded: boolean): Response {
   const body: ProviderProbe = {
     checked_at: '2026-01-01T00:00:00Z',
     detail: succeeded ? 'Connection succeeded' : 'Connection failed',
     probe_type: 'connection',
-    provider_id: provider.id,
+    provider_id: savedProvider.id,
     succeeded
   };
-  return new Response(JSON.stringify(body), { headers: { 'Content-Type': 'application/json', ETag: provider.etag } });
+  return Response.json(body, { headers: { ETag: savedProvider.etag } });
 }
 
 function refusal(status: number, field: string, message: string): Response {
@@ -72,69 +56,42 @@ function refusal(status: number, field: string, message: string): Response {
   );
 }
 
-const grantKind: ProviderKindCapability = {
-  ...spec,
+const grantKind = providerKind({
   default_auth_mode: 'grant',
   auth_modes: [{ mode: 'grant', label: 'Upstream sign-in', credential: 'grant' }]
-};
+});
 
 function serveWizard({
   kind = spec,
   probe = vi.fn(() => probeResponse(true)),
-  saved = () => provider,
-  override
-}: { kind?: ProviderKindCapability; probe?: () => Response; saved?: () => Provider; override?: Override } = {}) {
-  const create = vi.fn(async (request: Request): Promise<Response> => {
-    route(request, 'POST', '/api/v1/providers');
-    return json({ id: provider.id });
+  saved = () => savedProvider,
+  endpoints = {}
+}: {
+  kind?: typeof spec;
+  probe?: () => Response;
+  saved?: () => Provider;
+  endpoints?: Parameters<typeof routes>[0];
+} = {}) {
+  const create = vi.fn<(request: Request) => Promise<Response>>(async () => {
+    return json({ id: savedProvider.id });
   });
-  const handler = (request: Request) => {
-    const response = override?.(request);
-    if (response) return response;
-    const path = new URL(request.url).pathname;
-    if (path === '/api/v1/provider-kinds') return json({ items: [kind] });
-    if (path === '/api/v1/provider-profiles')
-      return json({
-        items: [
-          {
-            id: 'compatible-chat',
-            revision: '1',
-            label: 'OpenAI-compatible Chat',
-            kind: kind.kind,
-            dialect: 'openai-chat',
-            dialect_revision: 'v1',
-            hosting: 'direct-openai',
-            authentication: [kind.default_auth_mode],
-            transport: 'http',
-            operations: ['generation'],
-            semantic_headers: [],
-            query_settings: [],
-            documentation: '',
-            strict: true,
-            operation_dialects: {},
-            default_schemas: {}
-          }
-        ]
-      });
-    if (path === '/api/v1/providers' && request.method === 'POST') return create(request);
-    if (path === `/api/v1/providers/${provider.id}/models`) return json({ items: [], provider: saved() });
-    if (path === `/api/v1/providers/${provider.id}/probe`) {
-      route(request, 'POST', path);
-      expect(request.headers.get('If-Match')).toBe(`"${provider.etag}"`);
+  const table = routes({
+    'GET /api/v1/provider-kinds': { items: [kind] },
+    'GET /api/v1/provider-profiles': {
+      items: [providerProfile({ kind: kind.kind, authentication: [kind.default_auth_mode] })]
+    },
+    'GET /api/v1/provider-vendors': [],
+    'POST /api/v1/providers': create,
+    [`GET /api/v1/providers/${savedProvider.id}/models`]: () => ({ items: [], provider: saved() }),
+    [`POST /api/v1/providers/${savedProvider.id}/probe`]: (request) => {
+      expect(request.headers.get('If-Match')).toBe(`"${savedProvider.etag}"`);
       return probe();
-    }
-    if (path === '/api/v1/provider-kinds/openai_compatible/capabilities')
-      return json({ provider_kind: spec.kind, capabilities: [] });
-    return json({ title: `Unexpected request ${request.method} ${path}` }, 404);
-  };
-  serve(handler, ['read', 'configure']);
+    },
+    'GET /api/v1/provider-kinds/openai_compatible/capabilities': { provider_kind: kind.kind, capabilities: [] },
+    ...endpoints
+  });
+  serve(table, ['read', 'configure']);
   return { create, probe };
-}
-
-function reportedError(control: Element): string | undefined {
-  if (control.getAttribute('aria-invalid') !== 'true') return undefined;
-  const [id] = (control.getAttribute('aria-describedby') ?? '').split(' ');
-  return control.ownerDocument.getElementById(id)?.textContent?.trim();
 }
 
 async function openWizard() {
@@ -142,16 +99,12 @@ async function openWizard() {
   const page = document.createElement('main');
   document.body.append(page);
   page.append(target);
-  const field = (label: string) => {
-    const control = [...target.querySelectorAll('label')].find((item) => item.textContent?.trim() === label)?.control;
-    if (!(control instanceof HTMLInputElement) && !(control instanceof HTMLTextAreaElement))
-      throw new Error(`Missing field ${label}`);
-    return control;
-  };
   const wizard = {
     target,
-    field,
-    type: (label: string, value: string) => setFieldValue(field(label), value),
+    field: (label: string) => findControl(target, label),
+    textarea: (label: string) => findControl(target, label, HTMLTextAreaElement),
+    type: (label: string, value: string) => setFieldValue(findControl(target, label), value),
+    typeArea: (label: string, value: string) => setFieldValue(findControl(target, label, HTMLTextAreaElement), value),
     summary: () => target.querySelector('[data-error-summary]')?.textContent?.trim(),
     step: () => target.querySelector('[aria-current="step"]')?.textContent,
     shows: (text: string) => eventually(() => expect(target.textContent).toContain(text)),
@@ -160,8 +113,7 @@ async function openWizard() {
       clickButton(target, label);
     },
     async selectProfile(value = 'compatible-chat@1') {
-      const select = target.querySelector<HTMLSelectElement>('#provider-profile');
-      if (!select) throw new Error('Missing API profile select');
+      const select = findControl(target, 'API profile', HTMLSelectElement);
       await eventually(() => expect([...select.options].some((option) => option.value === value)).toBe(true));
       setFieldValue(select, value);
     },
@@ -207,10 +159,7 @@ describe('provider wizard', () => {
     await wizard.fill();
     wizard.target.querySelector<HTMLInputElement>('input[type="checkbox"]')?.click();
     flushSync();
-    const reference = wizard.target.querySelector<HTMLTextAreaElement>(
-      '[aria-label="Pinned external credential reference"]'
-    );
-    if (!reference) throw new Error('Missing reference field');
+    const reference = wizard.textarea('Pinned external credential reference');
     setFieldValue(reference, '{broken');
 
     submitForm(wizard.target);
@@ -240,31 +189,18 @@ describe('provider wizard', () => {
   });
 
   it('signs in upstream before it tests a connection that needs a grant', async () => {
-    const enrollments = `/api/v1/providers/${provider.id}/grant-enrollments`;
-    const signIn = vi.fn(async (request: Request) => {
-      if (new URL(request.url).pathname === enrollments) {
-        route(request, 'POST', enrollments);
-        return json({
-          id: 'enrollment-id',
-          provider_id: provider.id,
-          slot_id: 'slot-id',
-          expires_at: '2026-01-01T00:00:00Z',
-          authorization_url: 'https://example.test/authorize'
-        });
-      }
-      route(request, 'POST', `${enrollments}/enrollment-id/continue`);
+    const enrollments = `/api/v1/providers/${savedProvider.id}/grant-enrollments`;
+    const startSignIn = vi.fn(() => grantEnrollment({ provider_id: savedProvider.id }));
+    const continueSignIn = vi.fn(async (request: Request) => {
       expect(await request.json()).toEqual({ input: 'returned-code' });
-      return json({
-        provider_id: provider.id,
-        credential_id: 'credential-id',
-        credential_version: 1,
-        etag: provider.etag,
-        principal: 'operator'
-      });
+      return grantCompletion({ provider_id: savedProvider.id, credential_version: 1, etag: savedProvider.etag });
     });
     const { probe } = serveWizard({
       kind: grantKind,
-      override: (request) => (request.url.includes('/grant-enrollments') ? signIn(request) : undefined)
+      endpoints: {
+        [`POST ${enrollments}`]: startSignIn,
+        [`POST ${enrollments}/enrollment-id/continue`]: continueSignIn
+      }
     });
     const wizard = await openWizard();
     wizard.type('Provider name', 'Service');
@@ -278,7 +214,8 @@ describe('provider wizard', () => {
     wizard.type('Paste back the callback URL or code the upstream returned', 'returned-code');
     await wizard.press('Continue');
     await wizard.shows('Discover upstream models');
-    expect(signIn).toHaveBeenCalledTimes(2);
+    expect(startSignIn).toHaveBeenCalledOnce();
+    expect(continueSignIn).toHaveBeenCalledOnce();
     expect(probe).toHaveBeenCalledOnce();
   });
 
@@ -302,7 +239,7 @@ describe('provider wizard', () => {
 
   it('retries an uncertain save with the original values and request identity', async () => {
     const { create } = serveWizard();
-    create.mockResolvedValueOnce(json({ title: 'Unavailable', status: 503 }, 503));
+    create.mockResolvedValueOnce(problem(503, 'Unavailable'));
     const wizard = await openWizard();
     await wizard.fill();
 
@@ -354,13 +291,13 @@ describe('provider wizard', () => {
   it('starts a blank connection after the copied one is activated', async () => {
     let state: Provider['state'] = 'draft';
     serveWizard({
-      saved: () => ({ ...activatable, state }),
-      override: (request) => {
-        const path = new URL(request.url).pathname;
-        if (path === '/api/v1/providers/source') return json({ ...provider, id: 'source', name: 'Original' });
-        if (!path.endsWith('/activate')) return undefined;
-        state = 'active';
-        return json({ runtime_generation: { sequence: 7 } });
+      saved: () => activatable({ state }),
+      endpoints: {
+        'GET /api/v1/providers/source': { ...savedProvider, id: 'source', name: 'Original' },
+        [`POST /api/v1/providers/${savedProvider.id}/activate`]: () => {
+          state = 'active';
+          return { runtime_generation: { sequence: 7 } };
+        }
       }
     });
     window.history.replaceState({}, '', '?copy=source');
@@ -385,29 +322,23 @@ describe('provider wizard', () => {
   it('offers manual model declaration when discovery returns no models', async () => {
     const payload = vi.fn<(body: unknown) => void>();
     const discovery = vi.fn(async (request: Request) => {
-      route(request, 'POST', `/api/v1/providers/${provider.id}/discovery`);
       payload(await request.json());
-      return json({ ...provider, model_count: payload.mock.calls.length === 1 ? 0 : 2 });
+      return json({ ...savedProvider, model_count: payload.mock.calls.length === 1 ? 0 : 2 });
     });
-    serveWizard({
-      override: (request) => (new URL(request.url).pathname.endsWith('/discovery') ? discovery(request) : undefined)
-    });
+    serveWizard({ endpoints: { [`POST /api/v1/providers/${savedProvider.id}/discovery`]: discovery } });
     const wizard = await openWizard();
     await wizard.save();
 
     await wizard.press('Discover upstream models');
     await eventually(() => expect(wizard.summary()).toContain('Use the manual identifier fallback'));
     await wizard.press('Add identifiers for review');
-    await eventually(() =>
-      expect(reportedError(wizard.field('Upstream model identifiers'))).toBe(
-        'Enter at least one upstream model identifier.'
-      )
-    );
-    await eventually(() => expect(document.activeElement).toBe(wizard.field('Upstream model identifiers')));
+    const identifiers = wizard.textarea('Upstream model identifiers');
+    await eventually(() => expect(reportedError(identifiers)).toBe('Enter at least one upstream model identifier.'));
+    await eventually(() => expect(document.activeElement).toBe(identifiers));
     expect(discovery).toHaveBeenCalledOnce();
-    wizard.type('Upstream model identifiers', 'model-a\nmodel-b');
+    setFieldValue(identifiers, 'model-a\nmodel-b');
     await wizard.press('Add identifiers for review');
-    await eventually(() => expect(wizard.field('Upstream model identifiers').value).toBe(''));
+    await eventually(() => expect(identifiers.value).toBe(''));
 
     expect(payload).toHaveBeenNthCalledWith(1, { models: [] });
     expect(payload).toHaveBeenNthCalledWith(2, {
@@ -422,15 +353,14 @@ describe('provider wizard', () => {
   it('retries an uncertain activation before allowing connection changes', async () => {
     let state: Provider['state'] = 'draft';
     const activate = vi
-      .fn((request: Request) => {
-        route(request, 'POST', `/api/v1/providers/${provider.id}/activate`);
+      .fn<(request: Request) => Response>(() => {
         state = 'active';
         return json({ runtime_generation: { sequence: 42 } });
       })
-      .mockReturnValueOnce(json({ title: 'Unavailable', status: 503 }, 503));
+      .mockReturnValueOnce(problem(503, 'Unavailable'));
     serveWizard({
-      saved: () => ({ ...activatable, state }),
-      override: (request) => (new URL(request.url).pathname.endsWith('/activate') ? activate(request) : undefined)
+      saved: () => activatable({ state }),
+      endpoints: { [`POST /api/v1/providers/${savedProvider.id}/activate`]: activate }
     });
     const wizard = await openWizard();
     await wizard.save();
@@ -457,14 +387,15 @@ describe('provider wizard', () => {
       state = 'active';
       return json({ runtime_generation: { sequence: 42 } });
     });
+    const current = () => activatable({ state });
     serveWizard({
-      saved: () => ({ ...activatable, state }),
-      override: (request) => {
-        const path = new URL(request.url).pathname;
-        if (path.endsWith('/activate')) return activate();
-        if (state === 'active' && refreshUnavailable && path.endsWith('/models'))
-          return json({ title: 'Refresh unavailable', status: 503 }, 503);
-        return undefined;
+      saved: current,
+      endpoints: {
+        [`POST /api/v1/providers/${savedProvider.id}/activate`]: activate,
+        [`GET /api/v1/providers/${savedProvider.id}/models`]: () =>
+          state === 'active' && refreshUnavailable
+            ? problem(503, 'Refresh unavailable')
+            : { items: [], provider: current() }
       }
     });
     const wizard = await openWizard();

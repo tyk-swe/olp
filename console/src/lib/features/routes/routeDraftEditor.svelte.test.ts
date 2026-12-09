@@ -5,9 +5,9 @@ import RoutePublishPanel from './RoutePublishPanel.svelte';
 import RouteRevisionHistory from './RouteRevisionHistory.svelte';
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { flushSync, mount, unmount } from 'svelte';
-import { json, route, serve } from '#lib/session/test/transport.js';
+import { json, problem, routes, serve } from '#lib/session/test/transport.js';
 import { eventually } from '#test/eventually.js';
-import { findButton, mountState, mountWithState, setFieldValue } from '#test/mount.js';
+import { findButton, findControl, mountState, mountWithState, setFieldValue } from '#test/mount.js';
 import type { RouteActivation, RouteDraft, RouteSimulation } from './api';
 import { routeKeys } from '#lib/domain/routes/routeKeys.js';
 import { providerKeys } from '#lib/domain/providers/providerKeys.js';
@@ -80,7 +80,6 @@ const activation: RouteActivation = {
 function serveEditor(dialects: OperationDialect[] = [], inventoryUnavailable = false) {
   const load = vi.fn(() => json(draft));
   const replace = vi.fn(async (request: Request) => {
-    route(request, 'PUT', `/api/v1/route-drafts/${draft.id}`);
     expect(request.headers.get('If-Match')).toBe(`"${draft.etag}"`);
     expect(await request.json()).toMatchObject({
       slug: 'updated',
@@ -90,14 +89,12 @@ function serveEditor(dialects: OperationDialect[] = [], inventoryUnavailable = f
     return json({ ...draft, slug: 'updated', etag: 'version-2' });
   });
   const activate = vi.fn((request: Request) => {
-    route(request, 'POST', `/api/v1/route-drafts/${draft.id}/activate`);
     expect(request.headers.get('If-Match')).toBe(`"${draft.etag}"`);
     expect(request.headers.get('Idempotency-Key')).toBeTruthy();
     load.mockReturnValue(json({ ...draft, etag: activation.draft_etag }));
     return json(activation);
   });
   const simulate = vi.fn(async (request: Request) => {
-    route(request, 'POST', `/api/v1/route-drafts/${draft.id}/simulate`);
     expect(await request.json()).toMatchObject({
       operation: 'generation',
       surface: 'openai',
@@ -108,21 +105,15 @@ function serveEditor(dialects: OperationDialect[] = [], inventoryUnavailable = f
     return json(preview);
   });
   serve(
-    (request) => {
-      const path = new URL(request.url).pathname;
-      if (path === '/api/v1/operation-dialects') return json({ items: dialects });
-      if (path === '/api/v1/provider-models')
-        return inventoryUnavailable
-          ? json({ title: 'Model inventory unavailable', status: 503 }, 503)
-          : json({ items: [] });
-      if (path === `/api/v1/route-drafts/${draft.id}/activate`) return activate(request);
-      if (path === `/api/v1/route-drafts/${draft.id}/simulate`) return simulate(request);
-      if (path === `/api/v1/route-drafts/${draft.id}`) {
-        if (request.method === 'PUT') return replace(request);
-        return load();
-      }
-      return json({ title: `Unexpected request ${request.method} ${path}` }, 404);
-    },
+    routes({
+      'GET /api/v1/operation-dialects': { items: dialects },
+      'GET /api/v1/provider-models': () =>
+        inventoryUnavailable ? problem(503, 'Model inventory unavailable') : { items: [] },
+      [`POST /api/v1/route-drafts/${draft.id}/activate`]: (request) => activate(request),
+      [`POST /api/v1/route-drafts/${draft.id}/simulate`]: (request) => simulate(request),
+      [`PUT /api/v1/route-drafts/${draft.id}`]: (request) => replace(request),
+      [`GET /api/v1/route-drafts/${draft.id}`]: () => load()
+    }),
     ['read', 'configure']
   );
   return { load, replace, simulate, activate };
@@ -140,10 +131,7 @@ it('keeps saved targets and draft actions usable when the model inventory fails'
     }
   );
   await eventually(() => expect(target.textContent).toContain('Target selection is unavailable'));
-  const modelLabel = Array.from(target.querySelectorAll('label')).find(
-    (label) => label.textContent?.trim() === 'Provider model'
-  );
-  const modelSelect = target.querySelector<HTMLSelectElement>(`#${CSS.escape(modelLabel?.htmlFor ?? '')}`);
+  const modelSelect = findControl(target, 'Provider model', HTMLSelectElement);
   expect(modelSelect).toMatchObject({ disabled: true, value: 'model-id' });
   expect(modelSelect?.textContent).toContain('Provider');
   expect(target.textContent).not.toContain('No selected operation has a certified tuple');
@@ -153,10 +141,7 @@ it('keeps saved targets and draft actions usable when the model inventory fails'
     'Revision history'
   );
 
-  const slugLabel = Array.from(target.querySelectorAll('label')).find(
-    (label) => label.textContent?.trim() === 'Public model slug'
-  );
-  const slug = target.querySelector<HTMLInputElement>(`#${CSS.escape(slugLabel?.htmlFor ?? '')}`)!;
+  const slug = findControl(target, 'Public model slug');
   expect(slug.value).toBe('example');
   setFieldValue(slug, 'updated');
   expect(findButton(target, 'Save draft')?.disabled).toBe(false);
@@ -168,12 +153,10 @@ it.each(['existing', 'missing'] as const)('links history to a draft only when it
   const draftId = association === 'existing' ? draft.id : null;
   const detail = vi.fn(() => json({ draft_id: draftId }));
   serve(
-    (request) => {
-      const path = new URL(request.url).pathname;
-      if (path === `/api/v1/routes/${activation.route_id}`) return detail();
-      route(request, 'GET', `/api/v1/routes/${activation.route_id}/revisions`);
-      return json({ items: [] });
-    },
+    routes({
+      [`GET /api/v1/routes/${activation.route_id}`]: () => detail(),
+      [`GET /api/v1/routes/${activation.route_id}/revisions`]: { items: [] }
+    }),
     ['read']
   );
   const { target, client } = mountWithState(RouteRevisionHistory, { routeId: activation.route_id });
@@ -369,9 +352,7 @@ it.each([
   const example = target.querySelector<HTMLSelectElement>('#simulation-example');
   expect(example).not.toBeNull();
   if (!example) return;
-  example.value = key;
-  example.dispatchEvent(new Event('change', { bubbles: true }));
-  flushSync();
+  setFieldValue(example, key, 'change');
   const result = { ...preview, operation: template.operation, surface, mode };
   simulate.mockImplementationOnce(async () => json(result));
   await state.simulate(current);

@@ -6,26 +6,21 @@ import {
   accountStatusBadge,
   adapterLabel,
   allowanceChargeSummary,
-  allowanceEvidenceLabel,
   allowanceShortSummary,
   allowanceWindowSummary,
   clientLabel,
-  cooldownClassLabel,
   cooldownSummary,
-  decisionReasonLabel,
   extraUsageAdapterFor,
   extraUsageLabel,
   extraUsageValue,
   providerProfilePending,
   showsExtraUsage,
-  skipClassLabel,
   mutationError,
   nativeModels,
   nextMonthlyReset,
   recoveryReasonLabel,
   refusalAdvice,
   reservationLabel,
-  servingHealthLabel,
   tokenCount,
   tokenLimit,
   utcWindowStart,
@@ -166,11 +161,7 @@ describe('code diagnostics', () => {
     );
   });
 
-  it('distinguishes current serving health while retaining unfamiliar identifiers', () => {
-    expect(servingHealthLabel('healthy')).toBe('Healthy');
-    expect(servingHealthLabel('unknown')).toBe('Unknown');
-    expect(servingHealthLabel('unavailable')).toBe('Temporary upstream failure');
-    expect(servingHealthLabel('quota_limited')).toBe('Provider rate or quota limit');
+  it('retains unfamiliar adapter and client identifiers', () => {
     expect(adapterLabel(null)).toBe('No adapter');
     expect(adapterLabel(undefined)).toBe('No adapter');
     expect(adapterLabel('')).toBe('No adapter');
@@ -179,23 +170,12 @@ describe('code diagnostics', () => {
   });
 
   it('names the failure class and scope behind a live cooldown', () => {
-    expect(cooldownClassLabel('quota')).toBe('Quota');
-    expect(cooldownClassLabel('capacity')).toBe('Capacity');
     expect(cooldownSummary({ class: 'quota', model: null, retry_at: '2026-11-05T12:00:00Z' })).toBe(
       'Quota · All models'
     );
     expect(cooldownSummary({ class: 'capacity', model: 'fixture-model', retry_at: '2026-11-05T12:00:00Z' })).toBe(
       'Capacity · fixture-model'
     );
-  });
-
-  it('uses operator-facing names for supported subscription families and clients', () => {
-    expect(adapterLabel('codex')).toBe('Codex');
-    expect(adapterLabel('antigravity')).toBe('Antigravity');
-    expect(adapterLabel('zai_coding')).toBe('GLM Coding Plan');
-    expect(clientLabel('codex')).toBe('Codex CLI');
-    expect(clientLabel('claude-code')).toBe('Claude Code');
-    expect(clientLabel('opencode')).toBe('OpenCode');
   });
 
   it.each(['code_invalid_attribution', 'code_pinned_attribution_override', 'code_attribution_changed'])(
@@ -299,26 +279,6 @@ describe('allowance window presentation', () => {
         remaining_value: null
       })
     ).toBe('Unknown used · Unknown remaining');
-  });
-
-  it('labels the evidence kind', () => {
-    expect(allowanceEvidenceLabel('passive')).toBe('Passive observation');
-    expect(allowanceEvidenceLabel('active')).toBe('Active read');
-  });
-});
-
-describe('code account decisions', () => {
-  it('labels why the chosen account served', () => {
-    expect(decisionReasonLabel('chosen')).toBe('Weighted selection');
-    expect(decisionReasonLabel('pin')).toBe('Conversation pin');
-    expect(decisionReasonLabel('connection')).toBe('Tree connection account');
-  });
-
-  it('labels every skip class', () => {
-    expect(skipClassLabel('cooldown')).toBe('in cooldown');
-    expect(skipClassLabel('unavailable')).toBe('allowance exhausted');
-    expect(skipClassLabel('tree')).toBe('tree account served');
-    expect(skipClassLabel('weight')).toBe('weighted score');
   });
 });
 

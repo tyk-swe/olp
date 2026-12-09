@@ -1,34 +1,18 @@
 import { mount, unmount } from 'svelte';
 import { expect, it, onTestFinished } from 'vitest';
-import type { components } from '#lib/management/schema.js';
 import RoutingDecisions from './RoutingDecisions.svelte';
 import { decisionRows } from './routingExplanation.js';
+import { routingDecision } from './test/fixtures';
 
-const decision: components['schemas']['RoutingDecision'] = {
+const decision = routingDecision({
   target_id: 'target',
   provider_id: 'provider',
   upstream_model: 'fixture-model',
-  eligible: true,
   attempt: 1,
   priority: 1,
   strategy: 'weighted',
-  estimated_input_tokens: 1200,
-  estimate_provenance: 'calibrated',
-  context_length: 1400,
-  requested_output_tokens: 256,
-  context_window: {
-    input_breakdown: {
-      instructions: 10,
-      conversation: 50,
-      tool_schemas: 1100,
-      tool_calls_results: 30,
-      media: 0,
-      unclassified: 10
-    },
-    remaining_tokens: -56,
-    retained_context_unknown: false
-  }
-};
+  estimate_provenance: 'calibrated'
+});
 
 it('shows the dominant input category, estimate source and how far the request is over the window', () => {
   const panel = preview(decision);

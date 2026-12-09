@@ -4,35 +4,23 @@ import { json, serve } from '#lib/session/test/transport.js';
 import { eventually } from '#test/eventually.js';
 import { clickButton, findButton, mountWithState } from '#test/mount.js';
 import ProviderBulkModels from './ProviderBulkModels.svelte';
-import type { Provider } from '#lib/domain/providers/api.js';
+import { provider as providerFixture } from './test/fixtures';
 
 type Reply = (write: string) => Response | Promise<Response> | undefined;
 
-function connection(kind: 'openai' | 'openai_compatible', version: number): Provider {
-  return {
-    capability_count: 0,
-    certified_capability_count: 0,
+function connection(kind: 'openai' | 'openai_compatible', version: number) {
+  return providerFixture({
+    id: 'provider-id',
+    etag: `version-${version}`,
+    model_count: 2,
     configuration: {
       kind,
       auth_mode: 'api_key',
       profile_id: kind === 'openai' ? 'openai-chat' : 'compatible-chat',
       profile_revision: '1'
-    },
-    connector_ready: false,
-    created_at: '2026-01-01T00:00:00Z',
-    enabled_model_count: 0,
-    etag: `version-${version}`,
-    id: 'provider-id',
-    model_count: 2,
-    name: 'Service',
-    pending_activation: true,
-    project_id: null,
-    project_name: null,
-    state: 'draft',
-    updated_at: '2026-01-01T00:00:00Z'
-  };
+    }
+  });
 }
-
 async function bulk(names: string[], options: { kind?: 'openai' | 'openai_compatible'; reply?: Reply } = {}) {
   const kind = options.kind ?? 'openai_compatible';
   const writes: string[] = [];

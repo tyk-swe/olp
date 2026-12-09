@@ -1,47 +1,38 @@
 import { expect, it, vi } from 'vitest';
 import { flushSync } from 'svelte';
-import { json, serve } from '#lib/session/test/transport.js';
+import { json, routes, serve } from '#lib/session/test/transport.js';
 import { eventually } from '#test/eventually.js';
 import { findButton, mountWithState, reportedError, setFieldValue, submitForm } from '#test/mount.js';
-import type { Provider } from '#lib/domain/providers/api.js';
+import { provider as providerFixture } from './test/fixtures';
 import ProviderCredentialPool from './ProviderCredentialPool.svelte';
 
-const provider: Provider = {
-  id: 'provider',
+const provider = providerFixture({
   etag: 'original',
-  name: 'Service',
-  configuration: { kind: 'openai', auth_mode: 'api_key', profile_id: 'openai-chat', profile_revision: '1' },
-  capability_count: 0,
-  certified_capability_count: 0,
-  enabled_model_count: 0,
-  model_count: 0,
-  connector_ready: false,
-  pending_activation: true,
-  project_id: null,
-  project_name: null,
-  state: 'draft',
-  created_at: '2026-01-01T00:00:00Z',
-  updated_at: '2026-01-01T00:00:00Z'
-};
+  configuration: { kind: 'openai', auth_mode: 'api_key', profile_id: 'openai-chat', profile_revision: '1' }
+});
+
+const slotsPath = `/api/v1/providers/${provider.id}/credential-slots`;
 
 it('reports a refused credential slot at the input that holds the problem', async () => {
   const writes = vi.fn();
   serve(
-    (request) => {
-      if (request.method === 'GET') return json({ items: [], etag: 'pool', health: {} });
-      writes();
-      return json(
-        {
-          title: 'Validation failed',
-          status: 422,
-          errors: {
-            'slot.name': [{ code: 'invalid', message: 'This name is taken.' }],
-            credential_reference: [{ code: 'invalid', message: 'This version is not approved.' }]
-          }
-        },
-        422
-      );
-    },
+    routes({
+      [`GET ${slotsPath}`]: { items: [], etag: 'pool', health: {} },
+      [`PUT ${slotsPath}/*`]: () => {
+        writes();
+        return json(
+          {
+            title: 'Validation failed',
+            status: 422,
+            errors: {
+              'slot.name': [{ code: 'invalid', message: 'This name is taken.' }],
+              credential_reference: [{ code: 'invalid', message: 'This version is not approved.' }]
+            }
+          },
+          422
+        );
+      }
+    }),
     ['read', 'configure']
   );
   const { target } = mountWithState(
@@ -81,7 +72,7 @@ it('keeps the listed slots in place while a new pool version loads', async () =>
   const reads = vi
     .fn((): Response | Promise<Response> => new Promise(() => {}))
     .mockReturnValueOnce(json({ items: [slot], etag: 'pool', health: {} }));
-  serve(reads, ['read', 'configure']);
+  serve(routes({ [`GET ${slotsPath}`]: () => reads() }), ['read', 'configure']);
   const props = $state({ provider, canManage: true, onChanged: () => {} });
   const { target } = mountWithState(ProviderCredentialPool, props);
   await eventually(() => expect(findButton(target, 'Validate access')).toHaveProperty('disabled', false));
@@ -99,10 +90,13 @@ it('retains exact model restrictions when saving an existing slot', async () => 
   const slot = { id: 'slot', name: 'primary', enabled: true, priority: 0, weight: 1, allowed_models: models };
   const save = vi.fn();
   serve(
-    async (request) => {
-      if (request.method === 'PUT') save(await request.json());
-      return json({ items: [slot], etag: 'pool', health: {} });
-    },
+    routes({
+      [`GET ${slotsPath}`]: { items: [slot], etag: 'pool', health: {} },
+      [`PUT ${slotsPath}/*`]: async (request) => {
+        save(await request.json());
+        return { items: [slot], etag: 'pool', health: {} };
+      }
+    }),
     ['read', 'configure']
   );
   const { target } = mountWithState(ProviderCredentialPool, { provider, canManage: true, onChanged: () => {} });

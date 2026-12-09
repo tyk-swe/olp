@@ -3,20 +3,32 @@ import { listRoutePage } from '#lib/domain/routes/api.js';
 import { listRouteDraftPage } from './api';
 import { expect, it, vi } from 'vitest';
 import { flushSync } from 'svelte';
-import { json, serve } from '#lib/session/test/transport.js';
+import { json, managerMembership, problem, routes, serve } from '#lib/session/test/transport.js';
 import type { ManagementOperation } from '#lib/management/requirements.js';
 import { eventually } from '#test/eventually.js';
-import { findButton, mountWithState, reportedError, setFieldValue, submitForm } from '#test/mount.js';
+import {
+  clickButton,
+  findButton,
+  findControl,
+  mountWithState,
+  reportedError,
+  setFieldValue,
+  submitForm
+} from '#test/mount.js';
 import TemplatesPage from './TemplatesPage.svelte';
+import { routeTemplate } from './test/fixtures';
 
 it('requires confirmation before publishing template placements and displays skipped reasons', async () => {
   const apply = vi.fn<(request: Request) => void>();
   serve(
-    (request) => {
-      const path = new URL(request.url).pathname;
-      if (path.endsWith('/apply')) {
+    routes({
+      'GET /api/v1/route-templates': {
+        items: [routeTemplate({ name: 'generated', auto_publish: true })],
+        next_cursor: null
+      },
+      'POST /api/v1/route-templates/template/apply': (request) => {
         apply(request);
-        return json({
+        return {
           results: [
             {
               template_id: 'template',
@@ -30,33 +42,18 @@ it('requires confirmation before publishing template placements and displays ski
             }
           ],
           runtime_generation: null
-        });
+        };
       }
-      if (path === '/api/v1/project-memberships') return json({ items: [] });
-      return json({
-        items: [
-          {
-            id: 'template',
-            etag: 'version',
-            name: 'generated',
-            provider_selector: 'vendor:fixture',
-            model_filter: '*',
-            auto_publish: true
-          }
-        ],
-        next_cursor: null
-      });
-    },
+    }),
     ['read', 'configure']
   );
   const { target } = mountWithState(TemplatesPage);
   const button = (label: string) => findButton(target, label);
   await eventually(() => expect(button('Apply template')).toBeDefined());
-  button('Apply template')?.click();
-  flushSync();
+  clickButton(target, 'Apply template');
   expect(apply).not.toHaveBeenCalled();
   expect(target.textContent).toContain('publish generated routes immediately');
-  button('Confirm apply template')?.click();
+  clickButton(target, 'Confirm apply template');
   await eventually(() => expect(target.textContent).toContain('No active price'));
   expect(apply.mock.calls[0][0].headers.get('Idempotency-Key')).toBeTruthy();
   expect(apply.mock.calls[0][0].headers.get('If-Match')).toBe('"version"');
@@ -66,47 +63,29 @@ it('requires confirmation before publishing template placements and displays ski
 it.each(['draft', 'conflict', 'project'] as const)(
   'preserves template %s ownership across refreshes',
   async (check) => {
-    const value = {
-      id: 'template',
-      etag: 'before',
-      name: 'original',
-      project_id: 'project',
-      provider_selector: 'vendor:fixture',
-      model_filter: '*',
-      slug_pattern: '{model}',
-      overall_timeout_ms: 60000,
-      max_attempts: 2,
-      fidelity: { mode: 'strict' },
-      auto_publish: false,
-      routes: []
-    };
+    const value = routeTemplate({ etag: 'before', name: 'original', project_id: 'project' });
     const detail = vi.fn(() => json(value));
     const writes = vi.fn<(request: Request) => void>();
     serve(
-      (request) => {
-        const path = new URL(request.url).pathname;
-        if (request.method === 'PUT') {
+      routes({
+        ...managerMembership,
+        'GET /api/v1/route-templates': { items: [value] },
+        'GET /api/v1/route-templates/template': () => detail(),
+        'PUT /api/v1/route-templates/template': (request) => {
           writes(request);
-          return json(
-            { title: 'Changed elsewhere', status: 412, type: 'https://openllmproxy.dev/problems/etag_mismatch' },
-            412
-          );
+          return problem(412, 'Changed elsewhere', 'https://openllmproxy.dev/problems/etag_mismatch');
         }
-        if (path.endsWith('/project-memberships'))
-          return json({ items: [{ id: 'project', name: 'Project', role: 'manager' }] });
-        return path.endsWith('/template') ? detail() : json({ items: [value] });
-      },
+      }),
       ['read', 'configure']
     );
     const { target, client } = mountWithState(TemplatesPage);
     const button = (name: string) => findButton(target, name);
     await eventually(() => expect(button('Inspect and edit')).toBeDefined());
-    button('Inspect and edit')?.click();
+    clickButton(target, 'Inspect and edit');
     await eventually(() => expect((target.querySelector('form input') as HTMLInputElement)?.value).toBe('original'));
     if (check === 'project') {
       expect(target.querySelector<HTMLSelectElement>('form select')?.disabled).toBe(true);
-      button('New template')?.click();
-      flushSync();
+      clickButton(target, 'New template');
       expect(target.querySelector<HTMLSelectElement>('form select')?.disabled).toBe(false);
       return;
     }
@@ -118,14 +97,13 @@ it.each(['draft', 'conflict', 'project'] as const)(
     }
     flushSync();
     expect((target.querySelector('form input') as HTMLInputElement).value).toBe('my-draft');
-    target.querySelector('form')?.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    submitForm(target);
     await eventually(() => expect(writes).toHaveBeenCalledOnce());
     expect(writes.mock.calls[0][0].headers.get('If-Match')).toBe('"before"');
     await eventually(() => expect(target.textContent).toContain('Changed elsewhere'));
     await eventually(() => expect(button('Reload')?.disabled).toBe(false));
     expect((target.querySelector('form input') as HTMLInputElement).value).toBe('my-draft');
-    button('Reload')?.click();
-    flushSync();
+    clickButton(target, 'Reload');
     expect((target.querySelector('form input') as HTMLInputElement).value).toBe('remote');
   }
 );
@@ -136,28 +114,15 @@ it.each([false, true])(
     const applied = vi.fn();
     const placed = { id: 'placed', slug: 'generated-route' };
     serve(
-      (request) => {
-        const path = new URL(request.url).pathname;
-        if (path.endsWith('/apply')) {
+      routes({
+        'GET /api/v1/routes': () => ({ items: applied.mock.calls.length ? [placed] : [], next_cursor: null }),
+        'GET /api/v1/route-drafts': () => ({ items: applied.mock.calls.length ? [placed] : [], next_cursor: null }),
+        'GET /api/v1/route-templates': { items: [routeTemplate({ name: 'Template', auto_publish: publish })] },
+        'POST /api/v1/route-templates/template/apply': () => {
           applied();
-          return json({ results: [], runtime_generation: null });
+          return { results: [], runtime_generation: null };
         }
-        if (path === '/api/v1/routes' || path === '/api/v1/route-drafts')
-          return json({ items: applied.mock.calls.length ? [placed] : [], next_cursor: null });
-        if (path === '/api/v1/project-memberships') return json({ items: [] });
-        return json({
-          items: [
-            {
-              id: 'template',
-              etag: 'version',
-              name: 'Template',
-              provider_selector: 'vendor:fixture',
-              model_filter: '*',
-              auto_publish: publish
-            }
-          ]
-        });
-      },
+      }),
       ['read', 'configure']
     );
     const { target, client } = mountWithState(TemplatesPage);
@@ -168,30 +133,15 @@ it.each([false, true])(
     expect((await fetchListing()).items).toEqual([]);
     const button = (label: string) => findButton(target, label);
     await eventually(() => expect(button('Apply template')).toBeDefined());
-    button('Apply template')?.click();
-    flushSync();
-    button('Confirm apply template')?.click();
+    clickButton(target, 'Apply template');
+    clickButton(target, 'Confirm apply template');
     await eventually(() => expect(applied).toHaveBeenCalledOnce());
     await eventually(() => expect(button('Apply template')?.disabled).toBe(false));
     expect((await fetchListing()).items).toEqual([placed]);
   }
 );
 
-const storedTemplate = {
-  id: 'template',
-  etag: 'version',
-  name: 'stored',
-  project_id: null,
-  provider_selector: 'vendor:fixture',
-  model_filter: '*',
-  slug_pattern: '{model}',
-  overall_timeout_ms: 60000,
-  max_attempts: 2,
-  fidelity: { mode: 'strict' },
-  routing_policy: null,
-  auto_publish: false,
-  routes: []
-};
+const storedTemplate = routeTemplate();
 
 it('requires a fresh confirmation when the template changes from draft-only to publish', async () => {
   const apply = vi.fn((request: Request) => {
@@ -201,19 +151,16 @@ it('requires a fresh confirmation when the template changes from draft-only to p
   const published = { ...storedTemplate, etag: 'new-version', auto_publish: true };
   const templates = vi.fn(() => json({ items: [storedTemplate] }));
   serve(
-    (request) => {
-      const path = new URL(request.url).pathname;
-      if (path.endsWith('/apply')) return apply(request);
-      if (path.endsWith('/projects')) return json({ items: [] });
-      return templates();
-    },
+    routes({
+      'GET /api/v1/route-templates': () => templates(),
+      'POST /api/v1/route-templates/template/apply': (request) => apply(request)
+    }),
     ['read', 'configure']
   );
   const { target, client } = mountWithState(TemplatesPage);
   const button = (label: string) => findButton(target, label);
   await eventually(() => expect(button('Apply template')).toBeDefined());
-  button('Apply template')?.click();
-  flushSync();
+  clickButton(target, 'Apply template');
   expect(target.textContent).toContain('create route drafts');
 
   templates.mockImplementation(() => json({ items: [published] }));
@@ -221,56 +168,53 @@ it('requires a fresh confirmation when the template changes from draft-only to p
   await eventually(() => expect(button('Confirm apply template')).toBeUndefined());
   expect(apply).not.toHaveBeenCalled();
 
-  button('Apply template')?.click();
-  flushSync();
+  clickButton(target, 'Apply template');
   expect(target.textContent).toContain('publish generated routes immediately');
-  button('Confirm apply template')?.click();
+  clickButton(target, 'Confirm apply template');
   await eventually(() => expect(apply).toHaveBeenCalledOnce());
 });
 
 it('refreshes the template after a stale Apply is rejected', async () => {
   const apply = vi.fn((request: Request) =>
     request.headers.get('If-Match') === '"version"'
-      ? json({ type: 'https://openllmproxy.dev/problems/etag_mismatch', status: 412, title: 'Changed elsewhere' }, 412)
+      ? problem(412, 'Changed elsewhere', 'https://openllmproxy.dev/problems/etag_mismatch')
       : json({ results: [], runtime_generation: null })
   );
   serve(
-    (request) => {
-      const path = new URL(request.url).pathname;
-      if (path.endsWith('/apply')) return apply(request);
-      if (path.endsWith('/projects')) return json({ items: [] });
-      return json({
+    routes({
+      'GET /api/v1/route-templates': () => ({
         items: [
           apply.mock.calls.length ? { ...storedTemplate, etag: 'new-version', auto_publish: true } : storedTemplate
         ]
-      });
-    },
+      }),
+      'POST /api/v1/route-templates/template/apply': (request) => apply(request)
+    }),
     ['read', 'configure']
   );
   const { target } = mountWithState(TemplatesPage);
   const button = (label: string) => findButton(target, label);
   await eventually(() => expect(button('Apply template')).toBeDefined());
-  button('Apply template')?.click();
-  flushSync();
-  button('Confirm apply template')?.click();
+  clickButton(target, 'Apply template');
+  clickButton(target, 'Confirm apply template');
   await eventually(() => {
     expect(button('Confirm apply template')).toBeUndefined();
     expect(button('Apply template')?.disabled).toBe(false);
   });
-  button('Apply template')?.click();
-  flushSync();
+  clickButton(target, 'Apply template');
   await eventually(() => expect(target.textContent).toContain('publish generated routes immediately'));
-  button('Confirm apply template')?.click();
+  clickButton(target, 'Confirm apply template');
   await eventually(() => expect(apply).toHaveBeenCalledTimes(2));
   expect(apply.mock.calls[1][0].headers.get('If-Match')).toBe('"new-version"');
 });
 
 function mountTemplates(operations: ManagementOperation[]) {
-  serve((request) => {
-    const path = new URL(request.url).pathname;
-    if (path === '/api/v1/project-memberships') return json({ items: [] });
-    return path.endsWith('/route-templates') ? json({ items: [storedTemplate] }) : json(storedTemplate);
-  }, operations);
+  serve(
+    routes({
+      'GET /api/v1/route-templates': { items: [storedTemplate] },
+      'GET /api/v1/route-templates/template': storedTemplate
+    }),
+    operations
+  );
   const { target } = mountWithState(TemplatesPage);
   const button = (name: string) => findButton(target, name);
   return { target, button };
@@ -282,7 +226,7 @@ it('offers read-only members inspection but no template create or edit controls'
 
   expect(button('New template')).toBeUndefined();
   expect(button('Inspect and edit')).toBeUndefined();
-  button('Inspect')?.click();
+  clickButton(target, 'Inspect');
   await eventually(() => expect(target.textContent).toContain('{model}'));
   expect(target.textContent).toContain('60000 ms');
   expect(target.textContent).toContain('Inherit');
@@ -296,15 +240,12 @@ it('keeps an edited template draft when the operator declines to discard it', as
   vi.stubGlobal('confirm', decline);
   const { target, button } = mountTemplates(['read', 'configure']);
   await eventually(() => expect(button('Inspect and edit')).toBeDefined());
-  button('Inspect and edit')?.click();
+  clickButton(target, 'Inspect and edit');
   await eventually(() => expect((target.querySelector('form input') as HTMLInputElement)?.value).toBe('stored'));
   const name = () => target.querySelector('form input') as HTMLInputElement;
-  name().value = 'my-draft';
-  name().dispatchEvent(new Event('input', { bubbles: true }));
-  flushSync();
+  setFieldValue(name(), 'my-draft');
 
-  button('New template')?.click();
-  flushSync();
+  clickButton(target, 'New template');
 
   expect(decline).toHaveBeenCalledOnce();
   expect(name().value).toBe('my-draft');
@@ -313,9 +254,10 @@ it('keeps an edited template draft when the operator declines to discard it', as
 it('reports a refused template at the field that holds the problem', async () => {
   const writes = vi.fn();
   serve(
-    (request) => {
-      const path = new URL(request.url).pathname;
-      if (request.method === 'PUT') {
+    routes({
+      'GET /api/v1/route-templates': { items: [storedTemplate] },
+      'GET /api/v1/route-templates/template': storedTemplate,
+      'PUT /api/v1/route-templates/template': () => {
         writes();
         return json(
           {
@@ -326,21 +268,17 @@ it('reports a refused template at the field that holds the problem', async () =>
           422
         );
       }
-      if (path === '/api/v1/project-memberships') return json({ items: [] });
-      return path.endsWith('/route-templates') ? json({ items: [storedTemplate] }) : json(storedTemplate);
-    },
+    }),
     ['read', 'configure']
   );
   const { target } = mountWithState(TemplatesPage, {}, { attach: true });
   const button = (name: string) => findButton(target, name);
   await eventually(() => expect(button('Inspect and edit')).toBeDefined());
-  button('Inspect and edit')?.click();
+  clickButton(target, 'Inspect and edit');
   const control = (selector: string) => target.querySelector<HTMLInputElement>(`form ${selector}`)!;
   await eventually(() => expect(control('input')?.value).toBe('stored'));
   const policy = control('textarea');
-  const slug = [...target.querySelectorAll('label')].find(
-    (label) => label.textContent?.trim() === 'Route slug pattern'
-  )!.control as HTMLInputElement;
+  const slug = findControl(target, 'Route slug pattern');
 
   setFieldValue(policy, '[1]');
   submitForm(target);

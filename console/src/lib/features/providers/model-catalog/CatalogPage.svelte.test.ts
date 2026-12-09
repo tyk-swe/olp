@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest';
-import { json, route, serve } from '#lib/session/test/transport.js';
+import { json, routes, serve } from '#lib/session/test/transport.js';
 import type { components } from '#lib/management/schema.js';
 import { eventually } from '#test/eventually.js';
 import { clickButton, findButton, mountWithState } from '#test/mount.js';
@@ -30,10 +30,7 @@ it('keeps the public catalog on a failed refresh and hides it after unpublicatio
     .fn(() => json({ title: 'Catalog unpublished', status: 404 }, 404))
     .mockReturnValueOnce(json(catalog))
     .mockReturnValueOnce(json({ title: 'Catalog unavailable', status: 500 }, 500));
-  serve((request) => {
-    route(request, 'GET', '/api/v1/catalog/public/project');
-    return response();
-  });
+  serve(routes({ 'GET /api/v1/catalog/public/project': () => response() }));
   const { target } = mountWithState(
     CatalogPage,
     { publicProjectId: 'project' },

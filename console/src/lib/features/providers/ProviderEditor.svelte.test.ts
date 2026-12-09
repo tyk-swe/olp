@@ -1,6 +1,6 @@
 import { assert, expect, it, vi } from 'vitest';
 import { flushSync } from 'svelte';
-import { json, route, serve } from '#lib/session/test/transport.js';
+import { json, problem, routes, serve } from '#lib/session/test/transport.js';
 import { eventually } from '#test/eventually.js';
 import {
   clickButton,
@@ -12,63 +12,29 @@ import {
   setFieldValue,
   submitForm
 } from '#test/mount.js';
-import type { BillingImport } from './billing';
 import BillingImportSection from './BillingImportSection.svelte';
 import { networkCredentialPath } from './configurationDraft.svelte';
-import type { ProviderKindCapability, Provider } from '#lib/domain/providers/api.js';
 import { ProviderEditor } from './providerEditor.svelte';
 import ProviderDetail from './ProviderDetail.svelte';
 import { toasts } from '#lib/components/toasts.svelte.js';
 import { providerKeys } from '#lib/domain/providers/providerKeys.js';
 import ModelsPage from './provider-models/ModelsPage.svelte';
+import { billingImport, provider as providerFixture, providerKind } from './test/fixtures';
 
-const provider: Provider = {
-  id: 'provider',
-  etag: 'original',
-  name: 'Service',
-  configuration: {
-    kind: 'openai_compatible',
-    auth_mode: 'api_key',
-    profile_id: 'compatible-chat',
-    profile_revision: '1',
-    endpoint: 'https://provider.example.test'
-  },
-  capability_count: 0,
-  certified_capability_count: 0,
-  enabled_model_count: 0,
-  model_count: 0,
-  connector_ready: false,
-  pending_activation: true,
-  project_id: null,
-  project_name: null,
-  state: 'draft',
-  created_at: '2026-01-01T00:00:00Z',
-  updated_at: '2026-01-01T00:00:00Z'
-};
-
-const spec: ProviderKindCapability = {
-  kind: 'openai_compatible',
-  label: 'Compatible',
-  description: '',
-  default_auth_mode: 'api_key',
-  auth_modes: [{ mode: 'api_key', label: 'API key', credential: 'required' }],
-  fields: [{ field: 'endpoint', label: 'Endpoint', required: true }],
-  presets: []
-};
+const provider = providerFixture({ etag: 'original' });
+const spec = providerKind({ label: 'Compatible' });
 
 it('toggles route eligibility without replacing declarations from a stale inventory', async () => {
   const write = vi.fn(async (request: Request) => {
-    route(request, 'PATCH', '/api/v1/providers/provider/models/model');
     expect(request.headers.get('If-Match')).toBe('"current-provider"');
     expect(await request.json()).toEqual({ enabled: true });
     return json({ ...provider, etag: 'saved-provider' });
   });
   serve(
-    (request) => {
-      const path = new URL(request.url).pathname;
-      if (request.method === 'PATCH') return write(request);
-      if (path === '/api/v1/providers/provider') return json({ ...provider, etag: 'current-provider' });
-      return json({
+    routes({
+      'PATCH /api/v1/providers/provider/models/model': write,
+      'GET /api/v1/providers/provider': { ...provider, etag: 'current-provider' },
+      'GET /api/v1/provider-models': () => ({
         items: [
           {
             provider_id: provider.id,
@@ -98,8 +64,8 @@ it('toggles route eligibility without replacing declarations from a stale invent
             }
           }
         ]
-      });
-    },
+      })
+    }),
     ['read', 'configure']
   );
   const { target } = mountWithState(ModelsPage, { BulkRoutes: () => ({}) }, { attach: true });
@@ -119,23 +85,33 @@ async function providerEditorState() {
   return state;
 }
 
+function serveProviderEditor(
+  endpoints: Parameters<typeof routes>[0] = {},
+  current: () => typeof provider = () => provider
+) {
+  serve(
+    routes({
+      'GET /api/v1/provider-kinds': { items: [spec] },
+      'GET /api/v1/provider-vendors': [],
+      [`GET /api/v1/providers/${provider.id}/models`]: () => ({ provider: current(), items: [], next_cursor: null }),
+      ...endpoints
+    }),
+    ['read', 'configure']
+  );
+}
+
 it('retains a confirmed activation receipt and retries only reads after a refresh failure', async () => {
   const activate = vi.fn();
   let refuseRead = false;
-  serve(
-    (request) => {
-      const path = new URL(request.url).pathname;
-      if (path === '/api/v1/provider-kinds') return json({ items: [spec] });
-      if (path.endsWith('/activate')) {
-        activate(request.headers.get('Idempotency-Key'));
-        refuseRead = true;
-        return json({ runtime_generation: { sequence: 3 } });
-      }
-      if (refuseRead) return json({ message: 'Read unavailable' }, 503);
-      return json({ provider, items: [], next_cursor: null });
+  serveProviderEditor({
+    [`POST /api/v1/providers/${provider.id}/activate`]: (request) => {
+      activate(request.headers.get('Idempotency-Key'));
+      refuseRead = true;
+      return { runtime_generation: { sequence: 3 } };
     },
-    ['read', 'configure']
-  );
+    [`GET /api/v1/providers/${provider.id}/models`]: () =>
+      refuseRead ? problem(503, 'Read unavailable') : { provider, items: [], next_cursor: null }
+  });
   const state = await providerEditorState();
   await state.activate();
   expect(state.view.refreshPending).toBe(true);
@@ -153,19 +129,13 @@ it('retains a confirmed activation receipt and retries only reads after a refres
 
 it('keeps an uncertain activation request identity when retrying', async () => {
   const activate = vi.fn();
-  serve(
-    (request) => {
-      const path = new URL(request.url).pathname;
-      if (path === '/api/v1/provider-kinds') return json({ items: [spec] });
-      if (path.endsWith('/activate')) {
-        activate(request.headers.get('Idempotency-Key'), request.headers.get('If-Match'));
-        if (activate.mock.calls.length === 1) return json({ message: 'Uncertain response' }, 503);
-        return json({ runtime_generation: { sequence: 4 } });
-      }
-      return json({ provider, items: [], next_cursor: null });
-    },
-    ['read', 'configure']
-  );
+  serveProviderEditor({
+    [`POST /api/v1/providers/${provider.id}/activate`]: (request) => {
+      activate(request.headers.get('Idempotency-Key'), request.headers.get('If-Match'));
+      if (activate.mock.calls.length === 1) return problem(503, 'Uncertain response');
+      return { runtime_generation: { sequence: 4 } };
+    }
+  });
   const state = await providerEditorState();
   await state.activate();
   await state.activate();
@@ -176,17 +146,14 @@ it('keeps an uncertain activation request identity when retrying', async () => {
 
 it('preserves a dirty draft while acknowledging its own network credential write', async () => {
   let etag = provider.etag;
-  serve(
-    (request) => {
-      const path = new URL(request.url).pathname;
-      if (path === '/api/v1/provider-kinds') return json({ items: [spec] });
-      if (path.endsWith('/network-credentials') && request.method === 'POST') {
+  serveProviderEditor(
+    {
+      [`POST /api/v1/providers/${provider.id}/network-credentials`]: () => {
         etag = 'credential-saved';
-        return json({ credential_id: 'network-credential', etag });
+        return { credential_id: 'network-credential', etag };
       }
-      return json({ provider: { ...provider, etag }, items: [], next_cursor: null });
     },
-    ['read', 'configure']
+    () => ({ ...provider, etag })
   );
   const state = await providerEditorState();
   state.view.draft!.name = 'Unsaved name';
@@ -201,18 +168,15 @@ it('preserves a dirty draft while acknowledging its own network credential write
 it('uses the reloaded version and a fresh request identity after explicitly discarding an uncertain activation', async () => {
   let etag = provider.etag;
   const activate = vi.fn();
-  serve(
-    (request) => {
-      const path = new URL(request.url).pathname;
-      if (path === '/api/v1/provider-kinds') return json({ items: [spec] });
-      if (path.endsWith('/activate')) {
+  serveProviderEditor(
+    {
+      [`POST /api/v1/providers/${provider.id}/activate`]: (request) => {
         activate(request.headers.get('Idempotency-Key'), request.headers.get('If-Match'));
-        if (activate.mock.calls.length === 1) return json({ message: 'Uncertain response' }, 503);
-        return json({ runtime_generation: { sequence: 5 } });
+        if (activate.mock.calls.length === 1) return problem(503, 'Uncertain response');
+        return { runtime_generation: { sequence: 5 } };
       }
-      return json({ provider: { ...provider, etag }, items: [], next_cursor: null });
     },
-    ['read', 'configure']
+    () => ({ ...provider, etag })
   );
   const state = await providerEditorState();
   await state.activate();
@@ -225,33 +189,17 @@ it('uses the reloaded version and a fresh request identity after explicitly disc
 });
 
 it('clears a billing import delete conflict after loading the new version', async () => {
-  const initial: BillingImport = {
-    provider_id: provider.id,
-    source: 'openai_costs',
-    enabled: true,
-    scope: {},
-    credential_configured: true,
-    etag: 'initial',
-    status: {
-      next_import_at: null,
-      last_import_at: null,
-      last_success_at: null,
-      last_error_code: null,
-      imported_from: null,
-      imported_through: null,
-      source_revision: null
-    }
-  };
-  const read = vi.fn(() => json({ ...initial, enabled: false, etag: 'refreshed' })).mockReturnValueOnce(json(initial));
+  const initial = billingImport();
+  const read = vi.fn(() => billingImport({ enabled: false, etag: 'refreshed' })).mockReturnValueOnce(initial);
   serve(
-    (request) => {
-      if (request.method === 'GET') return read();
-      route(request, 'DELETE', `/api/v1/providers/${provider.id}/billing-import`);
-      return json(
-        { type: 'https://openllmproxy.dev/problems/etag_mismatch', title: 'The import changed', status: 412 },
-        412
-      );
-    },
+    routes({
+      [`GET /api/v1/providers/${provider.id}/billing-import`]: () => read(),
+      [`DELETE /api/v1/providers/${provider.id}/billing-import`]: problem(
+        412,
+        'The import changed',
+        'https://openllmproxy.dev/problems/etag_mismatch'
+      )
+    }),
     ['read', 'configure']
   );
 
@@ -281,18 +229,20 @@ it('clears a billing import delete conflict after loading the new version', asyn
 it('reports a refused billing import at the field that holds the problem', async () => {
   const writes = vi.fn();
   serve(
-    (request) => {
-      if (request.method === 'GET') return json({ title: 'Not found', status: 404 }, 404);
-      writes();
-      return json(
-        {
-          title: 'Validation failed',
-          status: 422,
-          errors: { 'scope.project_ids': [{ code: 'invalid', message: 'This project is not billable.' }] }
-        },
-        422
-      );
-    },
+    routes({
+      [`GET /api/v1/providers/${provider.id}/billing-import`]: problem(404, 'Not found'),
+      [`PUT /api/v1/providers/${provider.id}/billing-import`]: () => {
+        writes();
+        return json(
+          {
+            title: 'Validation failed',
+            status: 422,
+            errors: { 'scope.project_ids': [{ code: 'invalid', message: 'This project is not billable.' }] }
+          },
+          422
+        );
+      }
+    }),
     ['read', 'configure']
   );
   const { target } = mountWithState(
@@ -324,8 +274,7 @@ it('reports a refused billing import at the field that holds the problem', async
 });
 
 it('leaves nothing of a removed billing import in the form', async () => {
-  const stored: BillingImport = {
-    provider_id: provider.id,
+  const stored = billingImport({
     source: 'aws_cur',
     enabled: false,
     scope: {
@@ -335,26 +284,16 @@ it('leaves nothing of a removed billing import in the form', async () => {
       region: 'us-east-1',
       linked_account_ids: ['222222222222']
     },
-    credential_configured: true,
-    etag: 'stored',
-    status: {
-      next_import_at: null,
-      last_import_at: null,
-      last_success_at: null,
-      last_error_code: null,
-      imported_from: null,
-      imported_through: null,
-      source_revision: null
-    }
-  };
+    etag: 'stored'
+  });
   let removed = false;
   serve(
-    (request) => {
-      if (request.method === 'GET') return removed ? json({ title: 'Not found', status: 404 }, 404) : json(stored);
-      route(request, 'DELETE', `/api/v1/providers/${provider.id}/billing-import`);
-      removed = true;
-      return new Response(null, { status: 204 });
-    },
+    routes({
+      [`GET /api/v1/providers/${provider.id}/billing-import`]: () => (removed ? problem(404, 'Not found') : stored),
+      [`DELETE /api/v1/providers/${provider.id}/billing-import`]: () => {
+        removed = true;
+      }
+    }),
     ['read', 'configure']
   );
   const { target } = mountWithState(
@@ -383,15 +322,9 @@ it('leaves nothing of a removed billing import in the form', async () => {
 
 it('opens configuration editing only once provider capabilities load', async () => {
   let reachable = false;
-  serve(
-    (request) => {
-      const path = new URL(request.url).pathname;
-      if (path === '/api/v1/provider-kinds')
-        return reachable ? json({ items: [spec] }) : json({ title: 'Unavailable', status: 500 }, 500);
-      return json({ provider, items: [], next_cursor: null });
-    },
-    ['read', 'configure']
-  );
+  serveProviderEditor({
+    'GET /api/v1/provider-kinds': () => (reachable ? { items: [spec] } : problem(500, 'Unavailable'))
+  });
   const { target } = mountWithState(
     ProviderDetail,
     { providerId: provider.id },

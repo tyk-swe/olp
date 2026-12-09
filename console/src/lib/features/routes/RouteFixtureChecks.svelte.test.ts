@@ -1,7 +1,8 @@
-import { flushSync, mount, unmount } from 'svelte';
+import { mount, unmount } from 'svelte';
 import { expect, it, onTestFinished, vi } from 'vitest';
-import { json, route, serve } from '#lib/session/test/transport.js';
+import { json, routes, serve } from '#lib/session/test/transport.js';
 import { eventually } from '#test/eventually.js';
+import { setFieldValue } from '#test/mount.js';
 import RouteFixtureChecks from './RouteFixtureChecks.svelte';
 import type { RouteFixturePlan, RouteFixtureReport } from './api.js';
 
@@ -51,11 +52,10 @@ it('compares the selected local file and shows the assertion and omitted classif
     ]
   };
   const compare = vi.fn(async (request: Request) => {
-    route(request, 'POST', '/api/v1/route-drafts/example/check-fixtures');
     expect(await request.text()).toBe(sample);
     return json(report);
   });
-  serve(compare);
+  serve(routes({ 'POST /api/v1/route-drafts/example/check-fixtures': compare }));
   const target = document.createElement('div');
   document.body.append(target);
   const component = mount(RouteFixtureChecks, {
@@ -72,8 +72,7 @@ it('compares the selected local file and shows the assertion and omitted classif
 
   const select = (file: File) => {
     Object.defineProperty(picker, 'files', { value: [file], configurable: true });
-    picker.dispatchEvent(new Event('change', { bubbles: true }));
-    flushSync();
+    setFieldValue(picker, '', 'change');
   };
   select(new File(['a'.repeat(256 * 1024 + 1)], 'oversized.json'));
   expect(target.querySelector('[role=alert]')?.textContent).toContain('256 KiB');

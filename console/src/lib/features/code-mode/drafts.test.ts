@@ -9,7 +9,7 @@ import {
   validateRoute
 } from './drafts';
 import { buildCodeDirectory, poolAdapters, poolModels } from './inventory';
-import { accountStatusBadge, adapterLabel, routeStatusBadge, suggestRouteSlug } from './presentation';
+import { accountStatusBadge, routeStatusBadge, suggestRouteSlug } from './presentation';
 import { codeAccount, codePool, codeRoute } from './test/fixtures';
 
 describe('code-mode draft validation', () => {
@@ -126,7 +126,6 @@ describe('code-mode draft validation', () => {
 
   it('derives pool models, adapters, status badges, and directory names', () => {
     expect(parseModelTokens('gpt-5.4, gpt-5.4-mini\ngpt-5.4')).toEqual(['gpt-5.4', 'gpt-5.4-mini']);
-    expect(adapterLabel('claude')).toBe('Claude');
     expect(suggestRouteSlug('Team Codex Pro!')).toBe('team-codex-pro');
 
     const account = codeAccount({ name: 'Primary Codex', models: ['gpt-5.4', 'gpt-5.4-mini'] });

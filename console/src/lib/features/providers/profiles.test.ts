@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { ProviderProfile, ProviderProfilePlugin } from './providerProfiles';
+import type { ProviderProfilePlugin } from './providerProfiles';
+import { providerProfile } from './test/fixtures';
 import {
   declaresModels,
   dialectSurface,
@@ -10,25 +11,15 @@ import {
 } from './profiles';
 
 const plugin: ProviderProfilePlugin = { digest: 'digest-a', name: 'Connector', version: '1' };
-const profile: ProviderProfile = {
-  authentication: ['api_key'],
-  default_schemas: {},
-  dialect: 'openai-chat',
-  dialect_revision: '1',
-  documentation: '',
+const profile = providerProfile({
   hosting: 'custom',
   id: 'profile-a',
   kind: 'plugin',
   label: 'Profile A',
-  operation_dialects: {},
-  operations: [],
   plugin,
-  query_settings: [],
   revision: 'revision-a',
-  semantic_headers: [],
-  strict: true,
   transport: 'plugin'
-};
+});
 
 describe('provider profiles', () => {
   it('groups plugin profiles by build while preserving catalog order', () => {
