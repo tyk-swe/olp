@@ -1,7 +1,7 @@
 import { expect, it, vi } from 'vitest';
 import { flushSync } from 'svelte';
 import type { ManagementOperation } from '#lib/management/requirements.js';
-import { json, serve } from '#lib/session/test/transport.js';
+import { json, managerMembership, problem, routes, serve } from '#lib/session/test/transport.js';
 import { eventually } from '#test/eventually.js';
 import { findButton, findControl, mountWithState, reportedError, setFieldValue } from '#test/mount.js';
 import { agentKeys } from './agentKeys';
@@ -61,16 +61,13 @@ function renderCatalogApproval(approve: () => Response) {
   const approvals = vi.fn(approve);
   const reads = vi.fn(() => reviewedServer);
   serve(
-    (request) => {
-      const path = new URL(request.url).pathname;
-      if (path === '/api/v1/project-memberships')
-        return json({ items: [{ id: 'project', name: 'Project', role: 'manager' }] });
-      if (path === '/api/v1/mcp-servers') return json({ items: [reads()] });
-      if (path === '/api/v1/mcp-servers/server') return json(reads());
-      if (path.endsWith('/catalog-preview')) return json(preview);
-      if (path.endsWith('/catalog-approval')) return approvals();
-      return json({ title: `Unexpected ${path}`, status: 404 }, 404);
-    },
+    routes({
+      ...managerMembership,
+      'GET /api/v1/mcp-servers': () => ({ items: [reads()] }),
+      'GET /api/v1/mcp-servers/server': () => reads(),
+      '/api/v1/mcp-servers/*/catalog-preview': preview,
+      '/api/v1/mcp-servers/*/catalog-approval': () => approvals()
+    }),
     ['configure']
   );
   const { target } = mountWithState(MCPServersPage);
@@ -87,12 +84,10 @@ function renderCatalogApproval(approve: () => Response) {
 }
 
 function mountServers(operations: ManagementOperation[]) {
-  serve((request) => {
-    const path = new URL(request.url).pathname;
-    if (path.endsWith('/project-memberships'))
-      return json({ items: [{ id: 'project', name: 'Project', role: 'manager' }] });
-    return path.endsWith('/mcp-servers') ? json({ items: [server] }) : json(server);
-  }, operations);
+  serve(
+    routes({ ...managerMembership, '/api/v1/mcp-servers': { items: [server] }, '/api/v1/mcp-servers/*': server }),
+    operations
+  );
   const { target } = mountWithState(MCPServersPage);
   const button = (name: string) => findButton(target, name);
   return { target, button };
@@ -101,13 +96,10 @@ function mountServers(operations: ManagementOperation[]) {
 it('keeps a refused approval visible after the server reloads', async () => {
   const page = renderCatalogApproval(() => {
     page.reads.mockReturnValue({ ...reviewedServer, etag: 'edited' });
-    return json(
-      {
-        type: 'https://openllmproxy.dev/problems/etag_mismatch',
-        title: 'The MCP server changed. Preview the live catalog again.',
-        status: 412
-      },
-      412
+    return problem(
+      412,
+      'The MCP server changed. Preview the live catalog again.',
+      'https://openllmproxy.dev/problems/etag_mismatch'
     );
   });
   await page.click('Edit');
