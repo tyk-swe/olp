@@ -203,6 +203,21 @@ type RoutingDiscount struct {
 	multiplierUnits *big.Int
 }
 
+func (d *RoutingDiscount) PreferredTo(other *RoutingDiscount) bool {
+	priority := scopePriority(d.ProviderID, d.VendorID)
+	otherPriority := scopePriority(other.ProviderID, other.VendorID)
+	if priority != otherPriority {
+		return priority > otherPriority
+	}
+	if !d.EffectiveAt.Equal(other.EffectiveAt) {
+		return d.EffectiveAt.After(other.EffectiveAt)
+	}
+	if !d.CreatedAt.Equal(other.CreatedAt) {
+		return d.CreatedAt.After(other.CreatedAt)
+	}
+	return d.ID > other.ID
+}
+
 func NewRoutingDiscount(loaded RoutingDiscount) (*RoutingDiscount, error) {
 	units, ok := scaledDecimal(loaded.Multiplier, costDigits)
 	if !ok {
