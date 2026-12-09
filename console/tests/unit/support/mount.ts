@@ -103,9 +103,11 @@ export function setFieldValue(
   flushSync();
 }
 
-export function findControl(target: ParentNode, label: string): HTMLInputElement {
+export function findControl(target: ParentNode, label: string): HTMLInputElement;
+export function findControl<T extends Element>(target: ParentNode, label: string, kind: abstract new () => T): T;
+export function findControl(target: ParentNode, label: string, kind: abstract new () => Element = HTMLInputElement) {
   const control = [...target.querySelectorAll('label')].find((item) => item.textContent?.trim() === label)?.control;
-  if (!(control instanceof HTMLInputElement)) throw new Error(`Missing input ${label}`);
+  if (!(control instanceof kind)) throw new Error(`Missing ${kind.name} ${label}`);
   return control;
 }
 
