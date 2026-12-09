@@ -10,7 +10,6 @@
   import InputField from '#lib/components/InputField.svelte';
   import CheckField from '#lib/components/CheckField.svelte';
   import FormActions from '#lib/components/FormActions.svelte';
-  import { usePrincipalLifetime } from '#lib/editing/mutationIntent.svelte.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
   import { stateLabel } from '#lib/format.js';
   import { SIGNED_SINK_STREAMS } from '#lib/management/enums.js';
@@ -39,9 +38,6 @@
   const canInstallScope = $derived(access.allows('PUT /api/v1/settings/{key}'));
   const client = useQueryClient();
   const action = useMutation<SinkField>(() => client.invalidateQueries({ queryKey: sinkKeys.all }));
-  usePrincipalLifetime(() => {
-    draft.credential = '';
-  });
   async function submit(event: SubmitEvent & { currentTarget: HTMLFormElement }) {
     event.preventDefault();
     const form = event.currentTarget;

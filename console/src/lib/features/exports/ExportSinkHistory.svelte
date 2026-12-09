@@ -1,8 +1,9 @@
 <script lang="ts">
   import { createQuery, keepPreviousData } from '@tanstack/svelte-query';
+  import Button from '#lib/components/Button.svelte';
   import EmptyState from '#lib/components/EmptyState.svelte';
+  import QueryTable from '#lib/components/QueryTable.svelte';
   import QueryView from '#lib/components/QueryView.svelte';
-  import ScrollTable from '#lib/components/ScrollTable.svelte';
   import { formatCost, formatDate, stateLabel } from '#lib/format.js';
   import { listExportSinkFocusDatasets, listExportSinkGaps } from './api';
   import { observabilityKeys } from './observabilityKeys';
@@ -44,79 +45,53 @@
     </ul>
   </QueryView>
 {:else}
-  <QueryView
+  <QueryTable
     query={focusDatasets}
+    rows={focusDatasets.data?.items}
+    key={(dataset) => dataset.charge_date}
+    label="Focus datasets"
     loading="Loading datasets…"
-    updating={focusDatasets.isFetching}
     errorTitle="Focus datasets are unavailable."
-    retryLabel="Retry datasets"
-    compact
     emptyWhen={!focusDatasets.isPlaceholderData && !focusDatasets.data?.items.length}
+    emptyTitle="No datasets delivered yet"
+    columns={['Charge date', 'Revision', 'Delivered', 'Rows', 'Billed cost', 'Commitments', 'Status']}
   >
-    {#snippet empty()}
-      <EmptyState title="No datasets delivered yet" />
+    {#snippet row(dataset)}
+      <td class="mono">{dataset.charge_date}</td>
+      <td>{dataset.revision}</td>
+      <td>{dataset.delivered_at ? formatDate(dataset.delivered_at) : 'Pending'}</td>
+      <td>{dataset.row_count}</td>
+      <td>{formatCost(dataset.billed_cost, null)}</td>
+      <td>
+        {#if dataset.commitment_totals}
+          <div>Purchased: {dataset.commitment_totals.purchased_cost}</div>
+          <div>Allocated: {dataset.commitment_totals.allocated_cost}</div>
+          <div>Unused: {dataset.commitment_totals.unused_cost}</div>
+          <div>
+            {dataset.commitment_totals.provisional ? 'Provisional' : 'Closed'} · {dataset.commitment_totals.complete
+              ? 'Complete'
+              : 'Incomplete coverage'}
+          </div>
+        {:else}Unavailable{/if}
+      </td>
+      <td>{focusDatasetStatus(dataset)}</td>
     {/snippet}
-    <ScrollTable label="Focus datasets" busy={focusDatasets.isFetching}>
-      <table class="data-table">
-        <thead>
-          <tr>
-            <th scope="col">Charge date</th><th scope="col">Revision</th><th scope="col"> Delivered </th><th
-              scope="col"
-            >
-              Rows
-            </th><th scope="col">Billed cost</th><th scope="col"> Commitments </th><th scope="col">Status</th>
-          </tr>
-        </thead><tbody>
-          {#each focusDatasets.data?.items ?? [] as dataset (dataset.charge_date)}
-            <tr>
-              <td class="mono">{dataset.charge_date}</td><td>
-                {dataset.revision}
-              </td><td>
-                {dataset.delivered_at ? formatDate(dataset.delivered_at) : 'Pending'}
-              </td><td>{dataset.row_count}</td><td>
-                {formatCost(dataset.billed_cost, null)}
-              </td><td>
-                {#if dataset.commitment_totals}
-                  <div>
-                    Purchased: {dataset.commitment_totals.purchased_cost}
-                  </div>
-                  <div>
-                    Allocated: {dataset.commitment_totals.allocated_cost}
-                  </div>
-                  <div>
-                    Unused: {dataset.commitment_totals.unused_cost}
-                  </div>
-                  <div>
-                    {dataset.commitment_totals.provisional ? 'Provisional' : 'Closed'} · {dataset.commitment_totals
-                      .complete
-                      ? 'Complete'
-                      : 'Incomplete coverage'}
-                  </div>
-                {:else}Unavailable{/if}
-              </td><td>{focusDatasetStatus(dataset)}</td>
-            </tr>
-          {/each}
-        </tbody>
-      </table>
-    </ScrollTable>
-  </QueryView>
+  </QueryTable>
   <div class="form-actions" role="group" aria-label="Dataset pages">
     {#if datasetCursors.length > 0}
-      <button
-        class="button button-secondary button-sm"
-        type="button"
+      <Button
+        small
         disabled={focusDatasets.isFetching}
         onclick={() => {
           datasetCursors = datasetCursors.slice(0, -1);
         }}
       >
         Newer datasets
-      </button>
+      </Button>
     {/if}
     {#if focusDatasets.data?.nextCursor}
-      <button
-        class="button button-secondary button-sm"
-        type="button"
+      <Button
+        small
         disabled={focusDatasets.isFetching || focusDatasets.isPlaceholderData}
         onclick={() => {
           const cursor = focusDatasets.data?.nextCursor;
@@ -124,7 +99,7 @@
         }}
       >
         Older datasets
-      </button>
+      </Button>
     {/if}
   </div>
 {/if}

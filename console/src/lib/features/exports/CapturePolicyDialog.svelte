@@ -1,85 +1,126 @@
 <script lang="ts">
-  import Callout from '#lib/components/Callout.svelte';
+  import Button from '#lib/components/Button.svelte';
+  import CheckField from '#lib/components/CheckField.svelte';
   import Dialog from '#lib/components/Dialog.svelte';
-  import ProjectScopeField from '#lib/domain/projects/ProjectScopeField.svelte';
-  import CaptureExpiryField from './CaptureExpiryField.svelte';
-  import { stateTitle } from '#lib/format.js';
-  import type { CapturePolicy, CaptureSinkOption } from '#lib/features/exports/api.js';
+  import FormActions from '#lib/components/FormActions.svelte';
+  import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
+  import InputField from '#lib/components/InputField.svelte';
+  import SelectField from '#lib/components/SelectField.svelte';
+  import { untrack } from 'svelte';
+  import { useQueryClient } from '@tanstack/svelte-query';
+  import { useMutation } from '#lib/editing/action.svelte.js';
+  import { focusFormError } from '#lib/editing/focusError.js';
+  import { errorMessage } from '#lib/management/http.js';
+  import { CAPTURE_PARTS, CAPTURE_REDACTOR_TYPES } from '#lib/management/enums.js';
   import type { components } from '#lib/management/schema.js';
-  import { CAPTURE_PARTS } from '#lib/management/enums.js';
+  import ProjectScopeField from '#lib/domain/projects/ProjectScopeField.svelte';
+  import { stateTitle } from '#lib/format.js';
+  import CaptureExpiryField from './CaptureExpiryField.svelte';
+  import { createCapturePolicy, updateCapturePolicy, type CapturePolicy, type CaptureSinkOption } from './api';
+  import {
+    capturePolicyDraft,
+    capturePolicyServerFields,
+    validateCapturePolicy,
+    type CapturePolicyField
+  } from './capturePolicyDraft';
+  import { observabilityKeys } from './observabilityKeys';
 
   type RedactorOption = components['schemas']['GuardrailResponse'];
 
   let {
     editingPolicy,
-    busy,
-    error,
     canManageInstallation,
     sinkOptions,
-    eligibleRedactors,
-    policyProjectId = $bindable(),
-    policyRoute = $bindable(),
-    policySinkId = $bindable(),
-    policyRatio = $bindable(),
-    policyInclude = $bindable(),
-    policyRedactors = $bindable(),
-    redactorName = $bindable(),
-    policyKeyIds = $bindable(),
-    policyEndUsers = $bindable(),
-    policyMaxBytes = $bindable(),
-    policyEnabled = $bindable(),
-    policyExpiry = $bindable(),
-    refreshRedactors = $bindable(),
+    redactors,
+    canMutate,
     onClose,
-    onSubmit,
-    onCancel
+    saved
   }: {
     editingPolicy: CapturePolicy | null;
-    busy: boolean;
-    error: string;
     canManageInstallation: boolean;
     sinkOptions: CaptureSinkOption[];
-    eligibleRedactors: RedactorOption[];
-    policyProjectId: string;
-    policyRoute: string;
-    policySinkId: string;
-    policyRatio: string;
-    policyInclude: string[];
-    policyRedactors: string[];
-    redactorName: string;
-    policyKeyIds: string;
-    policyEndUsers: string;
-    policyMaxBytes: string;
-    policyEnabled: boolean;
-    policyExpiry: string | null | undefined;
-    refreshRedactors: boolean;
+    redactors: RedactorOption[];
+    canMutate: (project: string | null | undefined) => boolean;
     onClose: () => void;
-    onSubmit: (event: SubmitEvent) => void;
-    onCancel: () => void;
+    saved: (policy: CapturePolicy) => void;
   } = $props();
 
+  const id = $props.id();
+  const includeErrorId = `${id}-include-error`;
+  const client = useQueryClient();
+  const action = useMutation<CapturePolicyField>(() =>
+    client.invalidateQueries({ queryKey: observabilityKeys.capturePolicies() })
+  );
+  const draft = $state(capturePolicyDraft(untrack(() => editingPolicy)));
+  const eligibleRedactors = $derived(
+    redactors.filter(
+      (detector) =>
+        detector.active_revision_id &&
+        !detector.retired_at &&
+        (CAPTURE_REDACTOR_TYPES as readonly string[]).includes(detector.type) &&
+        (!draft.project || detector.project_id === draft.project)
+    )
+  );
+  const sinkChoices = $derived(
+    sinkOptions.map((option) => ({ value: option.export_sink_id, label: `${option.name} (${option.type})` }))
+  );
+
   function addRedactor() {
-    const name = redactorName.trim();
-    if (
-      name &&
-      !policyRedactors.some((value) => value.toLowerCase() === name.toLowerCase()) &&
-      policyRedactors.length < 128
-    ) {
-      policyRedactors = [...policyRedactors, name];
-      redactorName = '';
-    }
+    const name = draft.redactorName.trim();
+    if (!name || draft.redactors.some((value) => value.toLowerCase() === name.toLowerCase())) return;
+    if (draft.redactors.length >= 128) return;
+    draft.redactors = [...draft.redactors, name];
+    draft.redactorName = '';
   }
+
   function moveRedactor(index: number, direction: number) {
-    const next = [...policyRedactors];
-    [next[index], next[index + direction]] = [next[index + direction], next[index]];
-    policyRedactors = next;
+    draft.redactors = draft.redactors.map((name, position) =>
+      position === index
+        ? draft.redactors[index + direction]
+        : position === index + direction
+          ? draft.redactors[index]
+          : name
+    );
   }
-  function toggleInclude(part: string) {
-    policyInclude = policyInclude.includes(part)
-      ? policyInclude.filter((value) => value !== part)
-      : [...policyInclude, part];
+
+  function toggleInclude(part: CapturePolicy['include'][number]) {
+    draft.include = draft.include.includes(part)
+      ? draft.include.filter((value) => value !== part)
+      : [...draft.include, part];
+  }
+
+  async function submit(event: SubmitEvent & { currentTarget: HTMLFormElement }) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const current = editingPolicy;
+    if (!canMutate(current ? current.project_id : draft.project || null)) return;
+    const checked = validateCapturePolicy($state.snapshot(draft), current, !canManageInstallation);
+    if (!action.check(checked)) return focusFormError(form);
+    const accept = async (value: CapturePolicy) => {
+      await client.invalidateQueries({ queryKey: observabilityKeys.capturePolicies() }, { throwOnError: true });
+      saved(value);
+    };
+    const feedback = {
+      key: 'save',
+      serverFields: capturePolicyServerFields,
+      failure: (cause: unknown, stage: 'send' | 'accept') =>
+        stage === 'accept'
+          ? `Saved, but the list could not be refreshed. ${errorMessage(cause)}`
+          : errorMessage(
+              cause,
+              current ? 'The capture policy could not be updated.' : 'The capture policy could not be created.'
+            )
+    };
+    const accepted = current
+      ? await action.run(() => updateCapturePolicy(current, checked.value.update), accept, feedback)
+      : await action.submit(checked.value.create, createCapturePolicy, accept, feedback);
+    if (!accepted) await focusFormError(form);
   }
 </script>
+
+{#snippet redactorButton(label: string, ariaLabel: string, disabled: boolean, act: () => void)}
+  <Button small variant="quiet" aria-label={ariaLabel} {disabled} onclick={act}>{label}</Button>
+{/snippet}
 
 <Dialog
   title={editingPolicy ? 'Edit capture policy' : 'New capture policy'}
@@ -87,189 +128,149 @@
   placement="side"
   {onClose}
 >
-  <form onsubmit={onSubmit}>
-    <fieldset disabled={busy}>
-      <div class="form-grid">
-        <ProjectScopeField
-          id="policy-project"
-          bind:value={policyProjectId}
-          unassigned={canManageInstallation}
-          disabled={!!editingPolicy}
-        />
-        <div class="form-field">
-          <label for="policy-route">Route</label><input
-            id="policy-route"
-            bind:value={policyRoute}
-            placeholder="Optional route slug"
+  {#snippet children(close)}
+    <form novalidate onsubmit={submit}>
+      <fieldset disabled={action.busy}>
+        <div class="form-grid">
+          <ProjectScopeField
+            id="policy-project"
+            bind:value={draft.project}
+            unassigned={canManageInstallation}
             disabled={!!editingPolicy}
           />
-        </div>
-        <div class="form-field">
-          <label for="policy-sink">Sink</label><select id="policy-sink" bind:value={policySinkId} required>
-            <option value="" disabled>
-              Choose an installation sink
-            </option>{#each sinkOptions as option (option.export_sink_id)}<option value={option.export_sink_id}>
-                {option.name} ({option.type})
-              </option>{/each}
-          </select>
-        </div>
-        <div class="form-field">
-          <label for="policy-ratio">Sample ratio</label><input
-            id="policy-ratio"
-            bind:value={policyRatio}
+          <InputField
+            label="Route"
+            error={action.fieldErrors.route}
+            placeholder="Optional route slug"
+            disabled={!!editingPolicy}
+            bind:value={draft.route}
+          />
+          <SelectField
+            label="Sink"
+            error={action.fieldErrors.sink}
+            required
+            placeholder="Choose an installation sink"
+            options={sinkChoices}
+            bind:value={draft.sink}
+          />
+          <InputField
+            label="Sample ratio"
+            error={action.fieldErrors.ratio}
             required
             placeholder="0.25"
+            bind:value={draft.ratio}
           />
-        </div>
-        <fieldset class="form-field">
-          <legend>Include</legend>
-          {#each CAPTURE_PARTS as part (part)}
-            <label class="check-field">
-              <input
-                type="checkbox"
-                checked={policyInclude.includes(part)}
+          <fieldset class="form-field">
+            <legend>Include</legend>
+            {#each CAPTURE_PARTS as part (part)}
+              <CheckField
+                label={stateTitle(part)}
+                checked={draft.include.includes(part)}
+                aria-invalid={action.fieldErrors.include ? 'true' : undefined}
+                aria-describedby={action.fieldErrors.include ? includeErrorId : undefined}
                 onchange={() => toggleInclude(part)}
-              />{stateTitle(part)}
-            </label>
-          {/each}
-        </fieldset>
-        <fieldset class="form-field full">
-          <legend>Redactors in order</legend>
-          <label for="policy-redactor">Local detector name</label>
-          <input
-            id="policy-redactor"
-            list="capture-redactor-options"
-            bind:value={redactorName}
-            placeholder="Choose or enter a detector name"
-          />
-          <datalist id="capture-redactor-options">
-            {#each eligibleRedactors as detector (detector.id)}
-              <option value={detector.name}>
-                {detector.type} · {detector.project_id}
-              </option>
+              />
             {/each}
-          </datalist>
-          <button
-            type="button"
-            class="button button-secondary button-sm add"
-            onclick={addRedactor}
-            disabled={!redactorName.trim() || policyRedactors.length >= 128}
-          >
-            Add redactor
-          </button>
-          <ol>
-            {#each policyRedactors as name, index (name)}
-              <li>
-                <span>{name}</span>
-                <button
-                  type="button"
-                  class="button button-quiet button-sm"
-                  aria-label={`Move ${name} up`}
-                  disabled={index === 0}
-                  onclick={() => moveRedactor(index, -1)}
-                >
-                  Up
-                </button>
-                <button
-                  type="button"
-                  class="button button-quiet button-sm"
-                  aria-label={`Move ${name} down`}
-                  disabled={index === policyRedactors.length - 1}
-                  onclick={() => moveRedactor(index, 1)}
-                >
-                  Down
-                </button>
-                <button
-                  type="button"
-                  class="button button-quiet button-sm"
-                  aria-label={`Remove ${name}`}
-                  onclick={() => (policyRedactors = policyRedactors.filter((_, i) => i !== index))}
-                >
-                  Remove
-                </button>
-              </li>
-            {/each}
-          </ol>
-          <p class="section-help">
-            Names resolve in the policy project, or the route's project when no project is selected. Empty means
-            unredacted capture.
-          </p>
-          {#if editingPolicy}
-            <p class="section-help">
-              Other edits preserve pinned revisions. Changing this list adopts active revisions for every selected
-              detector.
-            </p>
-            <button
-              type="button"
-              class="button button-quiet button-sm add"
-              onclick={() => (refreshRedactors = true)}
-              disabled={refreshRedactors || !policyRedactors.length}
-            >
-              Refresh pinned revisions on save
-            </button>
-            {#if refreshRedactors}<p role="status">Saving will adopt the active detector revisions.</p>{/if}
-            <ul aria-label="Pinned redactor revisions">
-              {#each editingPolicy.redactor_revisions ?? [] as pin (pin.revision_id)}
+            {#if action.fieldErrors.include}<p class="field-error" id={includeErrorId}>
+                {action.fieldErrors.include}
+              </p>{/if}
+          </fieldset>
+          <fieldset class="form-field full">
+            <legend>Redactors in order</legend>
+            <label for="policy-redactor">Local detector name</label>
+            <input
+              id="policy-redactor"
+              list="capture-redactor-options"
+              bind:value={draft.redactorName}
+              placeholder="Choose or enter a detector name"
+            />
+            <datalist id="capture-redactor-options">
+              {#each eligibleRedactors as detector (detector.id)}
+                <option value={detector.name}>{detector.type} · {detector.project_id}</option>
+              {/each}
+            </datalist>
+            <div class="add">
+              <Button
+                small
+                disabled={!draft.redactorName.trim() || draft.redactors.length >= 128}
+                onclick={addRedactor}
+              >
+                Add redactor
+              </Button>
+            </div>
+            <ol>
+              {#each draft.redactors as name, index (name)}
                 <li>
-                  {pin.name} · revision {pin.revision}
-                  <span class="mono">{pin.revision_id}</span>
+                  <span>{name}</span>
+                  {@render redactorButton('Up', `Move ${name} up`, index === 0, () => moveRedactor(index, -1))}
+                  {@render redactorButton('Down', `Move ${name} down`, index === draft.redactors.length - 1, () =>
+                    moveRedactor(index, 1)
+                  )}
+                  {@render redactorButton('Remove', `Remove ${name}`, false, () => {
+                    draft.redactors = draft.redactors.filter((_, position) => position !== index);
+                  })}
                 </li>
               {/each}
-            </ul>
-          {/if}
-        </fieldset>
-        <div class="form-field">
-          <label for="policy-keys">Key IDs</label><input
-            id="policy-keys"
-            bind:value={policyKeyIds}
-            placeholder="Optional comma-separated UUIDs"
-          />
-        </div>
-        <div class="form-field">
-          <label for="policy-users">End-user digests</label><input
-            id="policy-users"
-            bind:value={policyEndUsers}
+            </ol>
+            <p class="section-help">
+              Names resolve in the policy project, or the route's project when no project is selected. Empty means
+              unredacted capture.
+            </p>
+            {#if editingPolicy}
+              <p class="section-help">
+                Other edits preserve pinned revisions. Changing this list adopts active revisions for every selected
+                detector.
+              </p>
+              <div class="add">
+                <Button
+                  small
+                  variant="quiet"
+                  disabled={draft.refreshRedactors || !draft.redactors.length}
+                  onclick={() => {
+                    draft.refreshRedactors = true;
+                  }}
+                >
+                  Refresh pinned revisions on save
+                </Button>
+              </div>
+              {#if draft.refreshRedactors}<p role="status">Saving will adopt the active detector revisions.</p>{/if}
+              <ul aria-label="Pinned redactor revisions">
+                {#each editingPolicy.redactor_revisions ?? [] as pin (pin.revision_id)}
+                  <li>{pin.name} · revision {pin.revision} <span class="mono">{pin.revision_id}</span></li>
+                {/each}
+              </ul>
+            {/if}
+          </fieldset>
+          <InputField label="Key IDs" placeholder="Optional comma-separated UUIDs" bind:value={draft.keyIds} />
+          <InputField
+            label="End-user digests"
             placeholder="Optional comma-separated digests"
+            bind:value={draft.endUsers}
           />
-        </div>
-        <div class="form-field">
-          <label for="policy-max">Max bytes</label><input
-            id="policy-max"
-            inputmode="numeric"
-            bind:value={policyMaxBytes}
-            required
+          <InputField label="Max bytes" inputmode="numeric" required bind:value={draft.maxBytes} />
+          <CaptureExpiryField
+            current={editingPolicy?.expires_at}
+            onChange={(expiry) => {
+              draft.expiry = expiry;
+            }}
           />
+          <CheckField label="Enabled" bind:checked={draft.enabled} />
         </div>
-        <CaptureExpiryField current={editingPolicy?.expires_at} onChange={(expiry) => (policyExpiry = expiry)} />
-        <label class="check-field">
-          <input type="checkbox" bind:checked={policyEnabled} />Enabled
-        </label>
-      </div>
-    </fieldset>
-    <div class="form-actions is-sticky">
-      {#if error}
-        <div class="problem"><Callout tone="danger">{error}</Callout></div>
-      {/if}
-      <button
-        class="button button-primary"
-        type="submit"
-        aria-busy={busy}
-        disabled={busy || !policySinkId || !policyRatio.trim() || !policyInclude.length}
-      >
-        {busy ? 'Saving…' : editingPolicy ? 'Save capture policy' : 'Create capture policy'}
-      </button>
-      <button class="button button-secondary" type="button" disabled={busy} onclick={onCancel}> Cancel </button>
-    </div>
-  </form>
+      </fieldset>
+      <FormErrorSummary message={action.error} />
+      <FormActions
+        sticky
+        submit={editingPolicy ? 'Save capture policy' : 'Create capture policy'}
+        busyLabel="Saving…"
+        busy={action.busy}
+        disabled={!draft.sink || !draft.ratio.trim() || !draft.include.length}
+        onCancel={close}
+      />
+    </form>
+  {/snippet}
 </Dialog>
 
 <style>
-  fieldset {
-    min-width: 0;
-    margin: 0;
-    padding: 0;
-  }
-
   legend {
     margin-bottom: 0.375rem;
     font-weight: 500;
@@ -285,13 +286,5 @@
 
   .add {
     justify-self: start;
-  }
-
-  .form-actions.is-sticky {
-    margin-top: 1rem;
-  }
-
-  .problem {
-    flex-basis: 100%;
   }
 </style>

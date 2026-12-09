@@ -1,14 +1,17 @@
 <script lang="ts">
-  import AttachmentControls from './AttachmentControls.svelte';
-  import Callout from '#lib/components/Callout.svelte';
+  import Button from '#lib/components/Button.svelte';
   import EmptyState from '#lib/components/EmptyState.svelte';
-  import { scopeLabels } from './scopeLabels';
+  import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
+  import InputField from '#lib/components/InputField.svelte';
+  import SelectField from '#lib/components/SelectField.svelte';
   import { notify } from '#lib/components/toasts.svelte.js';
+  import { useMutation } from '#lib/editing/action.svelte.js';
   import { errorMessage } from '#lib/management/http.js';
   import { GUARDRAIL_ATTACHMENT_SCOPES } from '#lib/management/enums.js';
-  import { useMutation } from '#lib/editing/action.svelte.js';
-  import { attachPolicy as attachPolicyAPI, type Policy } from './api';
   import type { components } from '#lib/management/schema.js';
+  import AttachmentControls from './AttachmentControls.svelte';
+  import { attachPolicy as attachPolicyAPI, type Policy } from './api';
+  import { scopeLabels } from './scopeLabels';
 
   type Attachment = components['schemas']['GuardrailAttachment'];
 
@@ -17,29 +20,31 @@
     items,
     policies,
     canEdit,
-    attachPolicy = $bindable(),
-    scope = $bindable(),
-    scopeID = $bindable(),
-    order = $bindable(),
     onChanged
   }: {
     refresh: (current: () => boolean) => Promise<void>;
     items: Attachment[];
     policies: Policy[];
     canEdit: boolean;
-    attachPolicy: string;
-    scope: Attachment['scope'];
-    scopeID: string;
-    order: number;
     onChanged: () => Promise<void>;
   } = $props();
 
   const attachMutation = useMutation();
+  const draft = $state({ policy: '', scope: 'project' as Attachment['scope'], scopeID: '', order: 0 });
+  const policyOptions = $derived(
+    policies.map((value) => ({ value: value.revision_id, label: `${value.name} · Revision ${value.revision}` }))
+  );
+  const scopeOptions = GUARDRAIL_ATTACHMENT_SCOPES.map((value) => ({ value, label: scopeLabels[value] }));
 
   async function attach(event: SubmitEvent) {
     event.preventDefault();
     await attachMutation.submit(
-      { scope, scope_id: scope === 'installation' ? 'installation' : scopeID, policy_revision_id: attachPolicy, order },
+      {
+        scope: draft.scope,
+        scope_id: draft.scope === 'installation' ? 'installation' : draft.scopeID,
+        policy_revision_id: draft.policy,
+        order: draft.order
+      },
       (input, requestId) => attachPolicyAPI(input, requestId),
       async (_, current) => {
         if (!current()) return;
@@ -51,9 +56,7 @@
   }
 </script>
 
-{#if attachMutation.error}<Callout tone="danger">
-    {attachMutation.error}
-  </Callout>{/if}
+<FormErrorSummary message={attachMutation.error} />
 
 <section class="section" aria-labelledby="attachments-heading">
   <h2 id="attachments-heading">Attached policies</h2>
@@ -79,36 +82,29 @@
     </ul>{/if}
   {#if canEdit}<form class="card form-card" onsubmit={attach}>
       <h2>Attach a policy</h2>
-      <label class="form-field">
-        Policy revision<select required bind:value={attachPolicy}>
-          <option value=""> Choose a policy </option>{#each policies as value (value.policy_id)}<option
-              value={value.revision_id}
-            >
-              {value.name} · Revision {value.revision}
-            </option>{/each}
-        </select>
-      </label>
-      <label class="form-field">
-        Scope<select bind:value={scope}>
-          {#each GUARDRAIL_ATTACHMENT_SCOPES as value (value)}<option {value}>
-              {scopeLabels[value]}
-            </option>{/each}
-        </select>
-      </label>
-      {#if scope !== 'installation'}<label class="form-field">
-          Scope identifier<input required bind:value={scopeID} />
-        </label>{/if}
-      <label class="form-field">
-        Position<input type="number" min="0" required bind:value={order} />
-      </label>
+      <SelectField
+        label="Policy revision"
+        required
+        placeholder="Choose a policy"
+        options={policyOptions}
+        bind:value={draft.policy}
+      />
+      <SelectField label="Scope" options={scopeOptions} bind:value={draft.scope} />
+      {#if draft.scope !== 'installation'}<InputField
+          label="Scope identifier"
+          required
+          bind:value={draft.scopeID}
+        />{/if}
+      <InputField label="Position" type="number" min={0} required bind:value={draft.order} />
       <div class="page-actions">
-        <button
-          class="button button-primary"
-          disabled={attachMutation.busy || !policies.some((policy) => policy.revision_id === attachPolicy)}
-          aria-busy={attachMutation.busy || undefined}
+        <Button
+          variant="primary"
+          type="submit"
+          busy={attachMutation.busy}
+          disabled={!policies.some((policy) => policy.revision_id === draft.policy)}
         >
           Attach policy
-        </button>
+        </Button>
       </div>
     </form>{/if}
 </section>

@@ -1,5 +1,7 @@
 <script lang="ts">
   import { createQuery } from '@tanstack/svelte-query';
+  import Button from '#lib/components/Button.svelte';
+  import InputField from '#lib/components/InputField.svelte';
   import QueryView from '#lib/components/QueryView.svelte';
   import { formatDate } from '#lib/format.js';
   import { getMeteringDelivery } from './api';
@@ -25,28 +27,16 @@
 </script>
 
 <form onsubmit={submit}>
-  <div class="form-field">
-    <label for="metering-attempt">Attempt ID</label>
-    <input
-      id="metering-attempt"
-      class="mono"
-      bind:value={attemptInput}
-      required
-      placeholder="Attempt ID, also the CloudEvents event ID"
-    />
-    <small>
-      Accepted means this sink answered 2xx and OLP recorded it. It says nothing about downstream ledger posting.
-    </small>
-  </div>
+  <InputField
+    label="Attempt ID"
+    class="mono"
+    required
+    placeholder="Attempt ID, also the CloudEvents event ID"
+    hint="Accepted means this sink answered 2xx and OLP recorded it. It says nothing about downstream ledger posting."
+    bind:value={attemptInput}
+  />
   <div class="form-actions">
-    <button
-      class="button button-secondary"
-      type="submit"
-      aria-busy={lookup.isFetching}
-      disabled={!attemptInput.trim() || lookup.isFetching}
-    >
-      Look up
-    </button>
+    <Button type="submit" busy={lookup.isFetching} disabled={!attemptInput.trim()}>Look up</Button>
   </div>
 </form>
 {#if submitted}

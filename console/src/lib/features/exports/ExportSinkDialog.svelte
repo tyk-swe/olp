@@ -1,12 +1,24 @@
 <script lang="ts">
-  import Callout from '#lib/components/Callout.svelte';
   import Dialog from '#lib/components/Dialog.svelte';
   import EntityPicker from '#lib/components/EntityPicker.svelte';
+  import CheckField from '#lib/components/CheckField.svelte';
+  import FormActions from '#lib/components/FormActions.svelte';
+  import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
+  import FormField from '#lib/components/FormField.svelte';
+  import InputField from '#lib/components/InputField.svelte';
+  import SelectField from '#lib/components/SelectField.svelte';
+  import TextareaField from '#lib/components/TextareaField.svelte';
+  import { untrack } from 'svelte';
+  import { useQueryClient } from '@tanstack/svelte-query';
+  import { useMutation } from '#lib/editing/action.svelte.js';
+  import { focusFormError } from '#lib/editing/focusError.js';
+  import { errorMessage } from '#lib/management/http.js';
   import ProjectScopeField from '#lib/domain/projects/ProjectScopeField.svelte';
   import type { ProjectMembership } from '#lib/domain/projects/api.js';
   import { projectOptions } from '#lib/domain/projects/projectOptions.js';
-  import type { ExportSink } from './api';
-  import { changeSinkDelivery, toggleSinkStream, type SinkDelivery } from './sinkSettings';
+  import { createExportSink, updateExportSink, type ExportSink } from './api';
+  import { exportSinkDraft, exportSinkServerFields, validateExportSink, type ExportSinkField } from './exportSinkDraft';
+  import { observabilityKeys } from './observabilityKeys';
   import {
     isSinkType,
     sinkOutcomeLabels,
@@ -15,66 +27,83 @@
     sinkTypeLabels,
     type SinkOutcome
   } from './presentation';
+  import { changeSinkDelivery, toggleSinkStream } from './sinkSettings';
   import StripeMeterFields from './StripeMeterFields.svelte';
 
   let {
     editingSink,
-    busy,
-    error,
     canManageInstallation,
     memberships,
-    sinkName = $bindable(),
-    delivery = $bindable(),
-    sinkDestination = $bindable(),
-    sinkProjectId = $bindable(),
-    sinkFilterProject = $bindable(),
-    sinkFilterRoute = $bindable(),
-    sinkFilterOutcome = $bindable(),
-    sinkCredential = $bindable(),
-    sinkClearCredential = $bindable(),
-    sinkStripeKey = $bindable(),
-    sinkStripeAdvanced,
+    canMutate,
     onClose,
-    onSubmit,
-    onCancel
+    saved
   }: {
     editingSink: ExportSink | null;
-    busy: boolean;
-    error: string;
     canManageInstallation: boolean;
     memberships: ProjectMembership[];
-    sinkName: string;
-    delivery: SinkDelivery;
-    sinkDestination: string;
-    sinkProjectId: string;
-    sinkFilterProject: string;
-    sinkFilterRoute: string;
-    sinkFilterOutcome: '' | SinkOutcome;
-    sinkCredential: string;
-    sinkClearCredential: boolean;
-    sinkStripeKey: string;
-    sinkStripeAdvanced: boolean;
+    canMutate: (project: string | null | undefined) => boolean;
     onClose: () => void;
-    onSubmit: (event: SubmitEvent) => void;
-    onCancel: () => void;
+    saved: (sink: ExportSink) => void;
   } = $props();
 
+  const id = $props.id();
+  const streamsErrorId = `${id}-streams-error`;
+  const client = useQueryClient();
+  const action = useMutation<ExportSinkField>(() => client.invalidateQueries({ queryKey: observabilityKeys.root }));
+  const draft = $state(exportSinkDraft(untrack(() => editingSink)));
+  const typeOptions = (Object.keys(sinkTypeFormats) as ExportSink['type'][]).map((value) => ({
+    value,
+    label: sinkTypeLabels[value] ?? value
+  }));
+  const outcomeOptions = (Object.entries(sinkOutcomeLabels) as [SinkOutcome, string][]).map(([value, label]) => ({
+    value,
+    label
+  }));
+  const costBasisOptions = [
+    { value: 'cost', label: 'Provider cost' },
+    { value: 'charge', label: 'Charge' }
+  ] as const;
   const streamLock = $derived(
-    delivery.format === 'cloudevents' || delivery.format === 'stripe'
+    draft.delivery.format === 'cloudevents' || draft.delivery.format === 'stripe'
       ? ['metering']
-      : delivery.format === 'csv_gzip'
+      : draft.delivery.format === 'csv_gzip'
         ? ['focus']
         : null
   );
-  const focusVisible = $derived(delivery.format === 'csv_gzip');
-  const outcomeVisible = $derived(delivery.format !== 'csv_gzip');
+  const focusVisible = $derived(draft.delivery.format === 'csv_gzip');
+  const outcomeVisible = $derived(draft.delivery.format !== 'csv_gzip');
+  const stripeAdvanced = $derived(
+    draft.delivery.format === 'stripe' && Boolean(draft.delivery.stripeCustomerKey || draft.delivery.stripeValueKey)
+  );
 
   function selectDelivery(type: ExportSink['type'], format?: ExportSink['format']) {
-    delivery = changeSinkDelivery(delivery, type, format);
-    if (type === 'stripe_meter' && !sinkDestination.trim()) sinkDestination = 'https://api.stripe.com';
+    draft.delivery = changeSinkDelivery(draft.delivery, type, format);
+    if (type === 'stripe_meter' && !draft.destination.trim()) draft.destination = 'https://api.stripe.com';
   }
-  function toggleStream(stream: ExportSink['streams'][number]) {
-    delivery = toggleSinkStream(delivery, stream);
+
+  async function submit(event: SubmitEvent & { currentTarget: HTMLFormElement }) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const current = editingSink;
+    if (!canMutate(current ? current.project_id : draft.project || null)) return;
+    const checked = validateExportSink($state.snapshot(draft), current, !canManageInstallation);
+    if (!action.check(checked)) return focusFormError(form);
+    const accept = async (value: ExportSink) => {
+      await client.invalidateQueries({ queryKey: observabilityKeys.root }, { throwOnError: true });
+      saved(value);
+    };
+    const feedback = {
+      key: 'save',
+      serverFields: exportSinkServerFields,
+      failure: (cause: unknown, stage: 'send' | 'accept') =>
+        stage === 'accept'
+          ? `Saved, but the list could not be refreshed. ${errorMessage(cause)}`
+          : errorMessage(cause, current ? 'The sink could not be updated.' : 'The sink could not be created.')
+    };
+    const accepted = current
+      ? await action.run(() => updateExportSink(current, checked.value.update), accept, feedback)
+      : await action.submit(checked.value.create, createExportSink, accept, feedback);
+    if (!accepted) await focusFormError(form);
   }
 </script>
 
@@ -84,189 +113,150 @@
   placement="side"
   {onClose}
 >
-  <form onsubmit={onSubmit}>
-    <fieldset disabled={busy}>
-      <div class="form-grid">
-        <div class="form-field">
-          <label for="sink-name">Name</label><input id="sink-name" bind:value={sinkName} required />
-        </div>
-        <div class="form-field">
-          <label for="sink-type">Type</label><select
-            id="sink-type"
-            value={delivery.type}
+  {#snippet children(close)}
+    <form novalidate onsubmit={submit}>
+      <fieldset disabled={action.busy}>
+        <div class="form-grid">
+          <InputField label="Name" error={action.fieldErrors.name} required bind:value={draft.name} />
+          <SelectField
+            label="Type"
+            value={draft.delivery.type}
+            options={typeOptions}
+            disabled={!!editingSink}
             onchange={(event) => {
               const type = event.currentTarget.value;
               if (isSinkType(type)) selectDelivery(type);
             }}
-            disabled={!!editingSink}
-          >
-            {#each Object.keys(sinkTypeFormats) as type (type)}<option value={type}>
-                {sinkTypeLabels[type] ?? type}
-              </option>{/each}
-          </select>
-        </div>
-        <div class="form-field">
-          <label for="sink-destination">Destination</label><input
-            id="sink-destination"
-            bind:value={sinkDestination}
+          />
+          <InputField
+            label="Destination"
+            error={action.fieldErrors.destination}
             required
             placeholder="https://collector.example.com/olp or bucket URL"
+            bind:value={draft.destination}
           />
-        </div>
-        <ProjectScopeField
-          id="sink-project"
-          bind:value={sinkProjectId}
-          unassigned={canManageInstallation}
-          disabled={!!editingSink}
-        />
-        <div class="form-field">
-          <label for="sink-format">Format</label><select
-            id="sink-format"
-            value={delivery.format}
-            onchange={(event) => {
-              const option = sinkTypeFormats[delivery.type].find(
-                (option) => option.value === event.currentTarget.value
-              );
-              if (option) selectDelivery(delivery.type, option.value);
-            }}
+          <ProjectScopeField
+            id="sink-project"
+            bind:value={draft.project}
+            unassigned={canManageInstallation}
             disabled={!!editingSink}
-          >
-            {#each sinkTypeFormats[delivery.type] ?? [] as option (option.value)}<option value={option.value}>
-                {option.label}
-              </option>{/each}
-          </select>
-        </div>
-        <fieldset class="form-field">
-          <legend>Streams</legend>
-          {#each sinkStreamOptions as stream (stream.value)}
-            {#if stream.value !== 'focus' || focusVisible}
-              <label class="check-field">
-                <input
-                  type="checkbox"
-                  checked={delivery.streams.some((value) => value === stream.value)}
+          />
+          <SelectField
+            label="Format"
+            value={draft.delivery.format}
+            options={sinkTypeFormats[draft.delivery.type]}
+            disabled={!!editingSink}
+            onchange={(event) => {
+              const option = sinkTypeFormats[draft.delivery.type].find(
+                (choice) => choice.value === event.currentTarget.value
+              );
+              if (option) selectDelivery(draft.delivery.type, option.value);
+            }}
+          />
+          <fieldset class="form-field">
+            <legend>Streams</legend>
+            {#each sinkStreamOptions as stream (stream.value)}
+              {#if stream.value !== 'focus' || focusVisible}
+                <CheckField
+                  label={stream.label}
+                  checked={draft.delivery.streams.some((value) => value === stream.value)}
                   disabled={!!editingSink || streamLock !== null}
-                  onchange={() => toggleStream(stream.value)}
-                />{stream.label}
-              </label>
-            {/if}
-          {/each}
-          {#if streamLock}<small>
-              This format carries {streamLock[0]} only.
-            </small>{/if}
-        </fieldset>
-        <div class="form-field">
-          <label for="sink-filter-project">Only for project</label><EntityPicker
-            id="sink-filter-project"
-            source={projectOptions}
-            bind:value={sinkFilterProject}
-            emptyLabel="All projects"
-          />
-        </div>
-        <div class="form-field">
-          <label for="sink-filter-route">Route filter</label><input
-            id="sink-filter-route"
-            bind:value={sinkFilterRoute}
-            placeholder="Optional route slug"
-          />
-        </div>
-        {#if outcomeVisible}<div class="form-field">
-            <label for="sink-filter-outcome">Outcome filter</label><select
-              id="sink-filter-outcome"
-              bind:value={sinkFilterOutcome}
-            >
-              <option value="">All outcomes</option>
-              {#each Object.entries(sinkOutcomeLabels) as [value, label] (value)}
-                <option {value}>{label}</option>
-              {/each}
-            </select>
-          </div>{/if}
-        {#if delivery.type === 'stripe_meter'}
-          <div class="form-field">
-            <label for="sink-stripe-key">Restricted API key</label><input
-              id="sink-stripe-key"
+                  aria-invalid={action.fieldErrors.streams ? 'true' : undefined}
+                  aria-describedby={action.fieldErrors.streams ? streamsErrorId : undefined}
+                  onchange={() => {
+                    draft.delivery = toggleSinkStream(draft.delivery, stream.value);
+                  }}
+                />
+              {/if}
+            {/each}
+            {#if streamLock}<small>This format carries {streamLock[0]} only.</small>{/if}
+            {#if action.fieldErrors.streams}<p class="field-error" id={streamsErrorId}>
+                {action.fieldErrors.streams}
+              </p>{/if}
+          </fieldset>
+          <FormField label="Only for project">
+            {#snippet control(attributes)}
+              <EntityPicker
+                {...attributes}
+                source={projectOptions}
+                bind:value={draft.filterProject}
+                emptyLabel="All projects"
+              />
+            {/snippet}
+          </FormField>
+          <InputField label="Route filter" placeholder="Optional route slug" bind:value={draft.filterRoute} />
+          {#if outcomeVisible}
+            <SelectField
+              label="Outcome filter"
+              placeholder="All outcomes"
+              options={outcomeOptions}
+              bind:value={draft.filterOutcome}
+            />
+          {/if}
+          {#if draft.delivery.type === 'stripe_meter'}
+            <InputField
+              label="Restricted API key"
+              error={action.fieldErrors.credential}
               type="password"
               autocomplete="off"
-              bind:value={sinkStripeKey}
               placeholder={editingSink ? 'Blank keeps the stored key' : 'rk_…'}
+              bind:value={draft.stripeKey}
             />
-          </div>
-        {:else}<div class="form-field">
-            <label for="sink-credential">Credential JSON</label><textarea
-              id="sink-credential"
-              bind:value={sinkCredential}
-              rows="2"
+          {:else}
+            <TextareaField
+              label="Credential JSON"
+              error={action.fieldErrors.credential}
+              rows={2}
               placeholder={editingSink
                 ? 'Optional replacement, blank keeps the current one'
-                : 'Optional sealed credential object'}></textarea>
-            {#if editingSink}<label class="check-field">
-                <input type="checkbox" aria-label="Clear stored credential" bind:checked={sinkClearCredential} />Clear
-                stored credential
-              </label>{/if}
-          </div>{/if}
-        {#if delivery.format === 'csv_gzip'}
-          <div class="form-field">
-            <label for="sink-cost-basis">FOCUS cost basis</label><select
-              id="sink-cost-basis"
-              bind:value={delivery.focusCostBasis}
-              disabled={!!editingSink}
-            >
-              <option value="cost">Provider cost</option><option value="charge"> Charge </option>
-            </select>{#if editingSink}<small> Cost basis cannot change after creation. </small>{/if}
-          </div>
-          <div class="form-field">
-            <label for="sink-focus-start">FOCUS start date</label><input
-              id="sink-focus-start"
-              type="date"
-              bind:value={delivery.focusStartDate}
-            /><small> Optional, new dates must be within the retained usage window. </small>
-          </div>
-        {:else if delivery.format === 'cloudevents'}
-          <div class="form-field">
-            <label for="sink-ce-source">CloudEvents source</label><input
-              id="sink-ce-source"
-              bind:value={delivery.ceSource}
-              placeholder="https://example.com/olp"
+                : 'Optional sealed credential object'}
+              bind:value={draft.credential}
             />
-          </div>
-        {:else if delivery.format === 'stripe'}
-          <StripeMeterFields bind:delivery {memberships} {sinkStripeAdvanced} />
-        {/if}
-      </div>
-    </fieldset>
-    <div class="form-actions is-sticky">
-      {#if error}
-        <div class="problem"><Callout tone="danger">{error}</Callout></div>
-      {/if}
-      <button
-        class="button button-primary"
-        type="submit"
-        aria-busy={busy}
-        disabled={busy || !sinkName.trim() || !sinkDestination.trim() || (!editingSink && !delivery.streams.length)}
-      >
-        {busy ? 'Saving…' : editingSink ? 'Save sink' : 'Create sink'}
-      </button>
-      <button class="button button-secondary" type="button" disabled={busy} onclick={onCancel}> Cancel </button>
-    </div>
-  </form>
+            {#if editingSink}
+              <CheckField label="Clear stored credential" bind:checked={draft.clearCredential} />
+            {/if}
+          {/if}
+          {#if draft.delivery.format === 'csv_gzip'}
+            <SelectField
+              label="FOCUS cost basis"
+              options={costBasisOptions}
+              disabled={!!editingSink}
+              hint={editingSink ? 'Cost basis cannot change after creation.' : undefined}
+              bind:value={draft.delivery.focusCostBasis}
+            />
+            <InputField
+              label="FOCUS start date"
+              type="date"
+              hint="Optional, new dates must be within the retained usage window."
+              bind:value={draft.delivery.focusStartDate}
+            />
+          {:else if draft.delivery.format === 'cloudevents'}
+            <InputField
+              label="CloudEvents source"
+              placeholder="https://example.com/olp"
+              bind:value={draft.delivery.ceSource}
+            />
+          {:else if draft.delivery.format === 'stripe'}
+            <StripeMeterFields bind:delivery={draft.delivery} {memberships} sinkStripeAdvanced={stripeAdvanced} />
+          {/if}
+        </div>
+      </fieldset>
+      <FormErrorSummary message={action.error} />
+      <FormActions
+        sticky
+        submit={editingSink ? 'Save sink' : 'Create sink'}
+        busyLabel="Saving…"
+        busy={action.busy}
+        disabled={!draft.name.trim() || !draft.destination.trim() || (!editingSink && !draft.delivery.streams.length)}
+        onCancel={close}
+      />
+    </form>
+  {/snippet}
 </Dialog>
 
 <style>
-  fieldset {
-    min-width: 0;
-    margin: 0;
-    padding: 0;
-  }
-
   legend {
     margin-bottom: 0.375rem;
     font-weight: 500;
-  }
-
-  .form-actions.is-sticky {
-    margin-top: 1rem;
-  }
-
-  .problem {
-    flex-basis: 100%;
   }
 </style>

@@ -1,7 +1,7 @@
 import { expect, it, vi } from 'vitest';
 import { json, serve } from '#lib/session/test/transport.js';
 import { eventually } from '#test/eventually.js';
-import { clickButton, findButton, mountWithState, setFieldValue } from '#test/mount.js';
+import { clickButton, findButton, findControl, mountWithState, setFieldValue } from '#test/mount.js';
 import CapturePoliciesPanel from './CapturePoliciesPanel.svelte';
 import type { CapturePolicy } from './api';
 
@@ -96,7 +96,7 @@ it('starts a new capture policy with defaults after editing a scoped policy', as
   await eventually(() => clickButton(target, 'Edit'));
   clickButton(target, 'Cancel');
   clickButton(target, 'New policy');
-  const sink = target.querySelector<HTMLSelectElement>('#policy-sink')!;
+  const sink = findControl(target, 'Sink', HTMLSelectElement);
   setFieldValue(sink, policy.sink);
   clickButton(target, 'Create capture policy');
   await eventually(() =>

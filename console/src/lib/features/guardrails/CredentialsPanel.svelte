@@ -1,21 +1,21 @@
 <script lang="ts">
+  import Button from '#lib/components/Button.svelte';
+  import ConfirmAction from '#lib/components/ConfirmAction.svelte';
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
-  import { untrack } from 'svelte';
-  import { createQuery, useQueryClient } from '@tanstack/svelte-query';
+  import InputField from '#lib/components/InputField.svelte';
+  import QueryTable from '#lib/components/QueryTable.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
   import TextareaField from '#lib/components/TextareaField.svelte';
-  import InputField from '#lib/components/InputField.svelte';
-  import { useRole } from '#lib/session/useRole.svelte.js';
+  import { untrack } from 'svelte';
+  import { createQuery, useQueryClient } from '@tanstack/svelte-query';
   import { useMutation } from '#lib/editing/action.svelte.js';
   import { focusFormError } from '#lib/editing/focusError.js';
   import { usePrincipalLifetime } from '#lib/editing/mutationIntent.svelte.js';
-  import EmptyState from '#lib/components/EmptyState.svelte';
-  import QueryView from '#lib/components/QueryView.svelte';
-  import ConfirmAction from '#lib/components/ConfirmAction.svelte';
-  import ScrollTable from '#lib/components/ScrollTable.svelte';
-  import { listCredentials, createCredential, deleteCredential } from './api';
-  import { validateCredential } from './credentialDraft';
   import { guardrailKeys } from '#lib/domain/guardrails/guardrailKeys.js';
+  import { useRole } from '#lib/session/useRole.svelte.js';
+  import { createCredential, deleteCredential, listCredentials } from './api';
+  import { validateCredential } from './credentialDraft';
+
   let {
     projects,
     projectID = '',
@@ -29,7 +29,6 @@
   const draft = $state({ project: untrack(() => projectID), name: '', secret: '' });
   const access = useRole();
   const action = useMutation<'secret'>();
-  const errors = $derived(action.fieldErrors);
   const client = useQueryClient();
   const credentials = createQuery(() => ({
     queryKey: guardrailKeys.credentials(),
@@ -41,6 +40,7 @@
   const capture = usePrincipalLifetime(() => {
     draft.secret = '';
   });
+
   async function submit(event: SubmitEvent & { currentTarget: HTMLFormElement }) {
     event.preventDefault();
     const form = event.currentTarget;
@@ -62,62 +62,52 @@
     A replacement is a new named credential. Save and activate new definition and policy revisions, then replace their
     attachments. Existing revisions keep their credentials.
   </p>
-  <QueryView query={credentials} loading="Loading credentials…" compact emptyWhen={!visibleCredentials.length}>
-    {#snippet empty()}<EmptyState title="No guardrail credentials yet" />
+  <QueryTable
+    query={credentials}
+    rows={visibleCredentials}
+    key={(value) => value.id}
+    label="Guardrail credentials"
+    loading="Loading credentials…"
+    caption="Guardrail credentials"
+    emptyTitle="No guardrail credentials yet"
+    columns={['Credential', 'Project', { label: 'Actions', hidden: true }]}
+  >
+    {#snippet row(value)}
+      <td><strong>{value.name}</strong><br /><code>{value.id}</code></td>
+      <td>{projects.find((item) => item.id === value.project_id)?.name ?? value.project_id}</td>
+      <td>
+        <div class="page-actions">
+          {#if access.allows('DELETE /api/v1/guardrail-credentials/{credential_id}')}
+            <ConfirmAction
+              small
+              danger
+              label="Delete unused credential"
+              description={`Delete ${value.name} and its sealed secret. Credentials referenced by retained revisions cannot be deleted.`}
+              identity={value.id}
+              run={(requestId) => deleteCredential(value, requestId)}
+              done={async () => {
+                await credentials.refetch();
+              }}
+            />
+          {/if}
+        </div>
+      </td>
     {/snippet}
-    <ScrollTable label="Guardrail credentials" busy={credentials.isFetching}>
-      <table class="data-table">
-        <caption class="sr-only">Guardrail credentials</caption>
-        <thead>
-          <tr>
-            <th scope="col">Credential</th>
-            <th scope="col">Project</th>
-            <th scope="col">Actions</th>
-          </tr>
-        </thead>
-        <tbody>
-          {#each visibleCredentials as value (value.id)}
-            <tr>
-              <td>
-                <strong>{value.name}</strong><br /><code>{value.id}</code>
-              </td>
-              <td>
-                {projects.find((item) => item.id === value.project_id)?.name ?? value.project_id}
-              </td>
-              <td>
-                <div class="page-actions">
-                  {#if access.allows('DELETE /api/v1/guardrail-credentials/{credential_id}')}
-                    <ConfirmAction
-                      small
-                      danger
-                      label="Delete unused credential"
-                      description={`Delete ${value.name} and its sealed secret. Credentials referenced by retained revisions cannot be deleted.`}
-                      identity={value.id}
-                      run={(requestId) => deleteCredential(value, requestId)}
-                      done={async () => {
-                        await credentials.refetch();
-                      }}
-                    />
-                  {/if}
-                </div>
-              </td>
-            </tr>
-          {/each}
-        </tbody>
-      </table>
-    </ScrollTable>
-  </QueryView>
+  </QueryTable>
   {#if access.allows('POST /api/v1/guardrail-credentials')}
     <form class="card form-card" onsubmit={submit}>
-      <SelectField label="Project" error={undefined} required bind:value={draft.project} disabled={Boolean(projectID)}>
-        <option value=""> Choose project </option>{#each projects as item (item.id)}<option value={item.id}>
-            {item.name}
-          </option>{/each}
-      </SelectField>
-      <InputField label="New credential name" error={undefined} required bind:value={draft.name} />
+      <SelectField
+        label="Project"
+        required
+        disabled={Boolean(projectID)}
+        placeholder="Choose project"
+        options={projects.map((item) => ({ value: item.id, label: item.name }))}
+        bind:value={draft.project}
+      />
+      <InputField label="New credential name" required bind:value={draft.name} />
       <TextareaField
         label="Secret fields as JSON"
-        error={errors.secret}
+        error={action.fieldErrors.secret}
         full
         class="mono"
         required
@@ -126,13 +116,9 @@
         bind:value={draft.secret}
       />
       <div class="page-actions">
-        <button
-          class={['button', projectID ? 'button-secondary' : 'button-primary']}
-          disabled={action.busy}
-          aria-busy={action.busy || undefined}
-        >
+        <Button type="submit" variant={projectID ? 'secondary' : 'primary'} busy={action.busy}>
           Create credential
-        </button>
+        </Button>
       </div>
       <FormErrorSummary message={action.error} />
     </form>

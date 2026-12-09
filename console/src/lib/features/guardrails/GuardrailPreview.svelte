@@ -1,11 +1,13 @@
 <script lang="ts">
   import { createQuery } from '@tanstack/svelte-query';
   import Callout from '#lib/components/Callout.svelte';
+  import Button from '#lib/components/Button.svelte';
+  import CheckField from '#lib/components/CheckField.svelte';
   import EmptyState from '#lib/components/EmptyState.svelte';
+  import QueryTable from '#lib/components/QueryTable.svelte';
+  import SelectField from '#lib/components/SelectField.svelte';
   import QueryView from '#lib/components/QueryView.svelte';
-  import ScrollTable from '#lib/components/ScrollTable.svelte';
   import { stateTitle } from '#lib/format.js';
-  import { usePrincipalLifetime } from '#lib/editing/mutationIntent.svelte.js';
   import { selectActiveRoutes } from '#lib/domain/routes/activeRoutes.js';
   import { routeQueries } from '#lib/domain/routes/queries.js';
   import type { components } from '#lib/management/schema.js';
@@ -62,12 +64,6 @@
   let delivery = $state<PreviewSelection['mode']>('unary');
   let retainsOutput = $state(false);
   let submitted = $state<PreviewSelection | null>(null);
-
-  usePrincipalLifetime(() => {
-    routeId = '';
-    clearRouteSelection();
-    submitted = null;
-  });
 
   const activeRoutes = $derived(selectActiveRoutes(routes.data ?? []));
   const selectedRoute = $derived(activeRoutes.find((item) => item.id === routeId));
@@ -135,6 +131,7 @@
   }
 
   const inputs = $derived(combinedQuery([routes, keys, dialects]));
+  const previewRows = $derived(preview.data?.entries.map((entry, index) => ({ entry, index })));
 </script>
 
 <section class="section" aria-labelledby="preview-heading">
@@ -159,67 +156,58 @@
         submitted = null;
       }}
     >
-      <label class="form-field">
-        Route
-        <select required bind:value={routeId} onchange={clearRouteSelection}>
-          <option value="">Choose an active route</option>
-          {#each activeRoutes as item (item.id)}
-            <option value={item.id}>{item.slug}</option>
-          {/each}
-        </select>
-      </label>
-      <label class="form-field">
-        API key
-        <select required bind:value={keyId} disabled={!availableKeys.length}>
-          <option value="">
-            {selectedRoute && !availableKeys.length ? 'No keys in this project' : 'Choose an API key'}
-          </option>
-          {#each availableKeys as key (key.id)}
-            <option value={key.id}>{key.name} · {key.id.slice(0, 8)}</option>
-          {/each}
-        </select>
-      </label>
-      <label class="form-field">
-        Operation
-        <select required bind:value={operation} disabled={!selectedRoute} onchange={clearSurfaceSelection}>
-          <option value="">Choose an operation</option>
-          {#each selectedRoute?.latest_revision.operations ?? [] as item (item)}
-            <option value={item}>{stateTitle(item)}</option>
-          {/each}
-        </select>
-      </label>
-      <label class="form-field">
-        Surface
-        <select required bind:value={surface} disabled={!surfaces.length}>
-          <option value="">Choose a surface</option>
-          {#each surfaces as item (item.id)}
-            <option value={item.id}>{item.label}</option>
-          {/each}
-        </select>
-      </label>
+      <SelectField
+        label="Route"
+        required
+        placeholder="Choose an active route"
+        options={activeRoutes.map((item) => ({ value: item.id, label: item.slug }))}
+        bind:value={routeId}
+        onchange={clearRouteSelection}
+      />
+      <SelectField
+        label="API key"
+        required
+        disabled={!availableKeys.length}
+        placeholder={selectedRoute && !availableKeys.length ? 'No keys in this project' : 'Choose an API key'}
+        options={availableKeys.map((key) => ({ value: key.id, label: `${key.name} · ${key.id.slice(0, 8)}` }))}
+        bind:value={keyId}
+      />
+      <SelectField
+        label="Operation"
+        required
+        disabled={!selectedRoute}
+        placeholder="Choose an operation"
+        options={(selectedRoute?.latest_revision.operations ?? []).map((item) => ({
+          value: item,
+          label: stateTitle(item)
+        }))}
+        bind:value={operation}
+        onchange={clearSurfaceSelection}
+      />
+      <SelectField
+        label="Surface"
+        required
+        disabled={!surfaces.length}
+        placeholder="Choose a surface"
+        options={surfaces.map((item) => ({ value: item.id, label: item.label }))}
+        bind:value={surface}
+      />
       {#if canStream}
-        <label class="form-field">
-          Delivery mode
-          <select bind:value={delivery}>
-            {#each Object.entries(deliveryLabels) as [value, label] (value)}
-              <option {value}>{label}</option>
-            {/each}
-          </select>
-        </label>
+        <SelectField label="Delivery mode" options={deliveryLabels} bind:value={delivery} />
       {/if}
       <div class="page-actions">
-        {#if surface === 'openai-responses'}
-          <label class="check-field">
-            <input type="checkbox" bind:checked={retainsOutput} /> Provider retains output
-          </label>
-        {/if}
-        <button
-          class="button button-primary"
-          disabled={!routeId || !keyId || !operation || !surface || preview.isFetching}
-          aria-busy={preview.isFetching || undefined}
+        {#if surface === 'openai-responses'}<CheckField
+            label="Provider retains output"
+            bind:checked={retainsOutput}
+          />{/if}
+        <Button
+          variant="primary"
+          type="submit"
+          busy={preview.isFetching}
+          disabled={!routeId || !keyId || !operation || !surface}
         >
           Preview guardrails
-        </button>
+        </Button>
       </div>
     </form>
   </QueryView>
@@ -227,74 +215,50 @@
 
 {#if submitted}
   <section class="section" aria-label="Preview result" aria-live="polite">
-    <QueryView query={preview} loading="Inspecting the serving release…" updating={preview.isFetching}>
-      {#if preview.data}
-        {@const result = preview.data}
-        <h2>Serving release {result.release_sequence}</h2>
-        <p class="section-help identifier">
-          Release ID <code>{result.release_id}</code>
-        </p>
-        {#if result.stale}
-          <Callout tone="warning">
-            A newer release has been published. This preview shows the release still serving here.
-          </Callout>
-        {/if}
-        {#if result.partial_visibility}
-          <Callout>{partialNotice}</Callout>
-        {:else if result.static_compatible === false}
-          <Callout tone="warning">The guardrail chain has a conflict on the selected surface.</Callout>
-        {:else if result.static_compatible === true}
-          <Callout>No static guardrail conflicts found for the selected surface.</Callout>
-        {/if}
-        {#if result.entries.length}
-          <ScrollTable label="Guardrails in serving order" busy={preview.isFetching}>
-            <table class="data-table">
-              <thead>
-                <tr>
-                  <th scope="col">Order</th>
-                  <th scope="col">Policy and revision</th>
-                  <th scope="col">Check and revision</th>
-                  <th scope="col">Scope</th>
-                  <th scope="col">Phase</th>
-                  <th scope="col">Mode</th>
-                  <th scope="col">Compatibility notes</th>
-                </tr>
-              </thead>
-              <tbody>
-                {#each result.entries as entry, index (index)}
-                  <tr>
-                    <td>{index + 1}</td>
-                    <td class="identifier">
-                      <code>{entry.policy_id}</code><br />Revision
-                      <code>{entry.policy_revision_id}</code>
-                    </td>
-                    <td class="identifier">
-                      <code>{entry.guardrail_id}</code><br />Revision
-                      <code>{entry.revision_id}</code>
-                    </td>
-                    <td>{scopeLabels[entry.scope]}</td>
-                    <td>{stateTitle(entry.phase)}</td>
-                    <td>{entry.mode === 'monitor' ? 'Monitor' : 'Enforce'}</td>
-                    <td>
-                      {entry.notes.map((note) => notes[note]).join(' ') || 'None'}
-                    </td>
-                  </tr>
-                {/each}
-              </tbody>
-            </table>
-          </ScrollTable>
-        {:else}
-          <EmptyState
-            title={result.partial_visibility
-              ? 'No visible guardrails for this selection'
-              : 'No guardrails apply to this selection'}
-          />
-        {/if}
-        <p class="section-help">
-          Static checks do not verify key permissions, provider support, fallback routes or request-specific content.
-        </p>
+    {#if preview.data}
+      {@const result = preview.data}
+      <h2>Serving release {result.release_sequence}</h2>
+      <p class="section-help identifier">Release ID <code>{result.release_id}</code></p>
+      {#if result.stale}
+        <Callout tone="warning">
+          A newer release has been published. This preview shows the release still serving here.
+        </Callout>
       {/if}
-    </QueryView>
+      {#if result.partial_visibility}
+        <Callout>{partialNotice}</Callout>
+      {:else if result.static_compatible === false}
+        <Callout tone="warning">The guardrail chain has a conflict on the selected surface.</Callout>
+      {:else if result.static_compatible === true}
+        <Callout>No static guardrail conflicts found for the selected surface.</Callout>
+      {/if}
+    {/if}
+    <QueryTable
+      query={preview}
+      rows={previewRows}
+      key={(row) => row.index}
+      label="Guardrails in serving order"
+      loading="Inspecting the serving release…"
+      emptyTitle={preview.data?.partial_visibility
+        ? 'No visible guardrails for this selection'
+        : 'No guardrails apply to this selection'}
+      columns={['Order', 'Policy and revision', 'Check and revision', 'Scope', 'Phase', 'Mode', 'Compatibility notes']}
+    >
+      {#snippet row(row)}
+        {@const entry = row.entry}
+        <td>{row.index + 1}</td>
+        <td class="identifier"><code>{entry.policy_id}</code><br />Revision <code>{entry.policy_revision_id}</code></td>
+        <td class="identifier"><code>{entry.guardrail_id}</code><br />Revision <code>{entry.revision_id}</code></td>
+        <td>{scopeLabels[entry.scope]}</td>
+        <td>{stateTitle(entry.phase)}</td>
+        <td>{entry.mode === 'monitor' ? 'Monitor' : 'Enforce'}</td>
+        <td>{entry.notes.map((note) => notes[note]).join(' ') || 'None'}</td>
+      {/snippet}
+    </QueryTable>
+    {#if preview.data}
+      <p class="section-help">
+        Static checks do not verify key permissions, provider support, fallback routes or request-specific content.
+      </p>
+    {/if}
   </section>
 {/if}
 

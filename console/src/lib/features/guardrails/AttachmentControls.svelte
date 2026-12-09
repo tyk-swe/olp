@@ -1,8 +1,12 @@
 <script lang="ts">
-  import { useRole } from '#lib/session/useRole.svelte.js';
-  import { useAction } from '#lib/editing/action.svelte.js';
+  import Button from '#lib/components/Button.svelte';
   import ConfirmAction from '#lib/components/ConfirmAction.svelte';
-  import { detachPolicy, replaceAttachment, getPolicyRevision, type Attachment, type Policy } from './api';
+  import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
+  import SelectField from '#lib/components/SelectField.svelte';
+  import { useAction } from '#lib/editing/action.svelte.js';
+  import { useRole } from '#lib/session/useRole.svelte.js';
+  import { detachPolicy, getPolicyRevision, replaceAttachment, type Attachment, type Policy } from './api';
+
   let {
     value,
     policies,
@@ -12,6 +16,11 @@
   const action = useAction();
   let revision = $state('');
   let inspected = $state<Awaited<ReturnType<typeof getPolicyRevision>> | null>(null);
+  const revisionOptions = $derived(
+    policies
+      .filter((item) => item.active_revision_id && !item.retired_at)
+      .map((item) => ({ value: item.active_revision_id, label: `${item.name} · ${item.active_revision_id}` }))
+  );
 </script>
 
 <dl class="detail-list">
@@ -22,11 +31,8 @@
 </dl>
 <div class="page-actions">
   {#if value.policy_id}
-    <button
-      class="button button-secondary"
-      type="button"
-      disabled={action.busy}
-      aria-busy={action.busy || undefined}
+    <Button
+      busy={action.busy}
       onclick={() =>
         action.run(
           () => getPolicyRevision(value.policy_id ?? '', value.policy_revision_id),
@@ -36,7 +42,7 @@
         )}
     >
       Inspect pinned revision
-    </button>
+    </Button>
   {/if}
   {#if access.allows('DELETE /api/v1/guardrail-attachments/{attachment_id}')}
     <ConfirmAction
@@ -52,17 +58,12 @@
 {#if inspected}<pre class="code-block">{JSON.stringify(inspected, null, 2)}</pre>{/if}
 {#if access.allows('PUT /api/v1/guardrail-attachments/{attachment_id}')}
   <div class="filter-bar">
-    <label class="form-field">
-      Replacement active revision<select bind:value={revision}>
-        <option value="">
-          Choose policy
-        </option>{#each policies.filter((item) => item.active_revision_id && !item.retired_at) as item (item.policy_id)}<option
-            value={item.active_revision_id}
-          >
-            {item.name} · {item.active_revision_id}
-          </option>{/each}
-      </select>
-    </label>
+    <SelectField
+      label="Replacement active revision"
+      placeholder="Choose policy"
+      options={revisionOptions}
+      bind:value={revision}
+    />
     <ConfirmAction
       label="Replace attachment"
       description="Switch this attachment to the selected revision while retaining its scope and position."
@@ -73,4 +74,4 @@
     />
   </div>
 {/if}
-{#if action.error}<p class="inline-problem" role="alert">{action.error}</p>{/if}
+<FormErrorSummary message={action.error} />

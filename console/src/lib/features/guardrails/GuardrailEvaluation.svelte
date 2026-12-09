@@ -1,35 +1,30 @@
 <script lang="ts">
-  import Callout from '#lib/components/Callout.svelte';
-  import { errorMessage } from '#lib/management/http.js';
-  import { stateTitle } from '#lib/format.js';
+  import Button from '#lib/components/Button.svelte';
+  import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
+  import SelectField from '#lib/components/SelectField.svelte';
+  import TextareaField from '#lib/components/TextareaField.svelte';
   import { useAction } from '#lib/editing/action.svelte.js';
-  import { evaluatePolicy as evaluatePolicyAPI, type Entry, type Policy, type Result } from './api';
+  import { stateTitle } from '#lib/format.js';
+  import { errorMessage } from '#lib/management/http.js';
+  import { GUARDRAIL_PHASES } from '#lib/management/enums.js';
+  import { evaluatePolicy as evaluatePolicyAPI, type Policy, type Result } from './api';
 
-  let {
-    clear,
-    policies,
-    phases,
-    canEvaluate,
-    evaluatePolicy = $bindable(),
-    phase = $bindable(),
-    text = $bindable(),
-    result = $bindable()
-  }: {
-    clear: () => void;
-    policies: Policy[];
-    phases: readonly Entry['phase'][];
-    canEvaluate: boolean;
-    evaluatePolicy: string;
-    phase: Entry['phase'];
-    text: string;
-    result: Result | null;
-  } = $props();
+  let { policies, canEvaluate }: { policies: Policy[]; canEvaluate: boolean } = $props();
 
   const evaluateAction = useAction();
+  let policy = $state('');
+  let phase = $state<(typeof GUARDRAIL_PHASES)[number]>('input');
+  let text = $state('');
+  let result = $state<Result | null>(null);
+  const policyOptions = $derived(
+    policies.map((value) => ({ value: value.revision_id, label: `${value.name} · Revision ${value.revision}` }))
+  );
+  const phaseOptions = GUARDRAIL_PHASES.map((value) => ({ value, label: stateTitle(value) }));
 
-  function resetEvaluation() {
+  function clear() {
     evaluateAction.cancel();
-    clear();
+    text = '';
+    result = null;
   }
 
   async function evaluate(event: SubmitEvent) {
@@ -37,12 +32,7 @@
     if (evaluateAction.busy || !canEvaluate) return;
     result = null;
     await evaluateAction.run(
-      () =>
-        evaluatePolicyAPI({
-          policy_revision_id: evaluatePolicy,
-          phase,
-          segments: [{ id: 'text', role: 'user', text }]
-        }),
+      () => evaluatePolicyAPI({ policy_revision_id: policy, phase, segments: [{ id: 'text', role: 'user', text }] }),
       (value) => {
         result = value;
       },
@@ -51,43 +41,25 @@
   }
 </script>
 
-{#if evaluateAction.error}<Callout tone="danger">
-    {evaluateAction.error}
-  </Callout>{/if}
+<FormErrorSummary message={evaluateAction.error} />
 
 <form class="card form-card" onsubmit={evaluate}>
   <h2>Try a policy</h2>
   <p class="section-help">
     Test a policy without saving the content you enter. External guardrails send it to their configured endpoints.
   </p>
-  <label class="form-field">
-    Policy revision<select required bind:value={evaluatePolicy}>
-      <option value=""> Choose a policy </option>{#each policies as value (value.policy_id)}<option
-          value={value.revision_id}
-        >
-          {value.name} · Revision {value.revision}
-        </option>{/each}
-    </select>
-  </label>
-  <label class="form-field">
-    Phase<select bind:value={phase}>
-      {#each phases as value (value)}<option {value}>
-          {stateTitle(value)}
-        </option>{/each}
-    </select>
-  </label>
-  <label class="form-field full">
-    Text<textarea rows="8" required bind:value={text}></textarea>
-  </label>
+  <SelectField
+    label="Policy revision"
+    required
+    placeholder="Choose a policy"
+    options={policyOptions}
+    bind:value={policy}
+  />
+  <SelectField label="Phase" options={phaseOptions} bind:value={phase} />
+  <TextareaField full label="Text" rows={8} required bind:value={text} />
   <div class="page-actions">
-    <button
-      class="button button-primary"
-      disabled={evaluateAction.busy || !canEvaluate}
-      aria-busy={evaluateAction.busy || undefined}
-    >
-      Evaluate
-    </button>
-    <button class="button button-quiet" type="button" onclick={resetEvaluation}> Clear content </button>
+    <Button variant="primary" type="submit" busy={evaluateAction.busy} disabled={!canEvaluate}>Evaluate</Button>
+    <Button variant="quiet" onclick={clear}>Clear content</Button>
   </div>
 </form>
 {#if result}<div class="card stack-card" role="status">

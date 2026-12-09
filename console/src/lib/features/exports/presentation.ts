@@ -48,19 +48,24 @@ export function focusDatasetStatus(dataset: FocusDataset): string {
 
 export function sinkSettingsSummary(sink: ExportSink): string {
   const settings = (sink.settings ?? {}) as Record<string, unknown>;
-  const parts: string[] = [];
-  if (sink.format === 'csv_gzip') {
-    parts.push(`Cost basis: ${settings.cost_basis === 'charge' ? 'charge' : 'cost'}`);
-    if (settings.start_date) parts.push(`from ${settings.start_date as string}`);
-  } else if (sink.format === 'cloudevents') {
-    if (settings.source) parts.push(`Source: ${settings.source as string}`);
-  } else if (sink.format === 'stripe') {
-    parts.push(`Meter: ${(settings.event_name as string) ?? ''} (${(settings.value as string) ?? ''})`);
-    const customers = (settings.customers ?? {}) as Record<string, string>;
-    parts.push(`${Object.keys(customers).length} customer${Object.keys(customers).length === 1 ? '' : 's'}`);
-  }
-  return parts.join(' · ');
+  if (sink.format === 'csv_gzip')
+    return [
+      `Cost basis: ${settings.cost_basis === 'charge' ? 'charge' : 'cost'}`,
+      ...(settings.start_date ? [`from ${settings.start_date as string}`] : [])
+    ].join(' · ');
+  if (sink.format === 'cloudevents') return settings.source ? `Source: ${settings.source as string}` : '';
+  if (sink.format !== 'stripe') return '';
+  const customers = Object.keys((settings.customers ?? {}) as Record<string, string>).length;
+  return [
+    `Meter: ${(settings.event_name as string) ?? ''} (${(settings.value as string) ?? ''})`,
+    `${customers} customer${customers === 1 ? '' : 's'}`
+  ].join(' · ');
 }
+
+const objectFormats = [
+  { value: 'jsonl', label: 'JSON Lines' },
+  { value: 'csv_gzip', label: 'FOCUS 1.4 (gzip CSV)' }
+] as { value: ExportSink['format']; label: string }[];
 
 export const sinkTypeFormats: Record<ExportSink['type'], { value: ExportSink['format']; label: string }[]> = {
   https: [
@@ -68,18 +73,9 @@ export const sinkTypeFormats: Record<ExportSink['type'], { value: ExportSink['fo
     { value: 'cloudevents', label: 'CloudEvents' }
   ],
   otlp_logs: [{ value: 'otlp', label: 'OTLP logs' }],
-  s3: [
-    { value: 'jsonl', label: 'JSON Lines' },
-    { value: 'csv_gzip', label: 'FOCUS 1.4 (gzip CSV)' }
-  ],
-  gcs: [
-    { value: 'jsonl', label: 'JSON Lines' },
-    { value: 'csv_gzip', label: 'FOCUS 1.4 (gzip CSV)' }
-  ],
-  azure_blob: [
-    { value: 'jsonl', label: 'JSON Lines' },
-    { value: 'csv_gzip', label: 'FOCUS 1.4 (gzip CSV)' }
-  ],
+  s3: objectFormats,
+  gcs: objectFormats,
+  azure_blob: objectFormats,
   stripe_meter: [{ value: 'stripe', label: 'Stripe meter events' }]
 };
 export function isSinkType(value: string): value is ExportSink['type'] {

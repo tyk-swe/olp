@@ -2,7 +2,7 @@ import { expect, it, vi } from 'vitest';
 import { flushSync } from 'svelte';
 import { json, serve } from '#lib/session/test/transport.js';
 import { eventually } from '#test/eventually.js';
-import { findButton as button, mountWithState, setFieldValue } from '#test/mount.js';
+import { findButton as button, findControl, mountWithState, setFieldValue } from '#test/mount.js';
 import ExportSinksPanel from './ExportSinksPanel.svelte';
 import type { ExportSink } from './api';
 
@@ -85,7 +85,7 @@ it('refreshes a delivery lookup when the same attempt is submitted again', async
   await eventually(() => expect(button(target, 'Delivery lookup')).toBeDefined());
   button(target, 'Delivery lookup')?.click();
   flushSync();
-  const input = target.querySelector<HTMLInputElement>('#metering-attempt')!;
+  const input = findControl(target, 'Attempt ID');
   setFieldValue(input, attempt);
   button(target, 'Look up')?.click();
   const result = () => target.querySelector('.delivery-lookup')?.textContent;
