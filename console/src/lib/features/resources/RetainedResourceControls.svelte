@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Button from '#lib/components/Button.svelte';
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import Callout from '#lib/components/Callout.svelte';
   import TextareaField from '#lib/components/TextareaField.svelte';
@@ -6,7 +7,6 @@
   import { notify } from '#lib/components/toasts.svelte.js';
   import { useAction } from '#lib/editing/action.svelte.js';
   import { focusFormError } from '#lib/editing/focusError.js';
-  import { usePrincipalLifetime } from '#lib/editing/mutationIntent.svelte.js';
   import { formatDate, stateTitle } from '#lib/format.js';
   import { errorMessage } from '#lib/management/http.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
@@ -32,11 +32,6 @@
   const controlAction = useAction<RetainedField>();
   let section = $state<HTMLElement>();
   const busy = $derived(controlAction.busy || stale);
-
-  usePrincipalLifetime(() => {
-    evidence = '';
-    hint = '';
-  });
 
   function draftEvidence() {
     evidence = draftRetainedEvidence(resource);
@@ -116,13 +111,11 @@
       disabled={busy}
     />
     <p class="section-help">A hint is verified against the original submission before a resource can be adopted.</p>
-    <button class="button button-secondary" type="button" onclick={reconcile} disabled={busy}> Reconcile </button>
+    <Button onclick={reconcile} disabled={busy}>Reconcile</Button>
   {/if}
   {#if canEvidence}
     <form onsubmit={submitEvidence}>
-      <button class="button button-secondary" type="button" onclick={draftEvidence} disabled={busy}>
-        Prepare usage evidence
-      </button>
+      <Button onclick={draftEvidence} disabled={busy}>Prepare usage evidence</Button>
       <TextareaField
         label="Verified usage evidence"
         error={controlAction.fieldErrors.evidence}
@@ -137,7 +130,7 @@
         Use UTC interval boundaries and an evidence SHA-256 digest. Enter verified quantities only; omitted quantities
         remain unknown. Terminal evidence closes liability only after verified remote termination and complete coverage.
       </p>
-      <button class="button button-primary" type="submit" disabled={busy || !evidence.trim()}> Record evidence </button>
+      <Button variant="primary" type="submit" disabled={busy || !evidence.trim()}>Record evidence</Button>
     </form>
   {/if}
   <FormErrorSummary message={controlAction.error} />

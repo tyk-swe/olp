@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Button from '#lib/components/Button.svelte';
   import { onMount } from 'svelte';
   import { goto } from '$app/navigation';
   import { resolve } from '$app/paths';
@@ -9,7 +10,6 @@
   import { notify } from '#lib/components/toasts.svelte.js';
   import { createQuery } from '@tanstack/svelte-query';
   import { useAction } from '#lib/editing/action.svelte.js';
-  import { usePrincipalLifetime } from '#lib/editing/mutationIntent.svelte.js';
   import { errorMessage } from '#lib/management/http.js';
   import { formatBytes, shortDigest } from '#lib/format.js';
   import ReadOnlyNote from '#lib/components/ReadOnlyNote.svelte';
@@ -40,13 +40,6 @@
   let acknowledged = $state(false);
   let reauthenticating = $state(false);
   let singleSignOn = $state(false);
-
-  usePrincipalLifetime(() => {
-    review = null;
-    acknowledged = false;
-    reauthenticating = false;
-    singleSignOn = false;
-  });
 
   onMount(() => {
     const search = new URLSearchParams(window.location.search);
@@ -171,14 +164,9 @@
     {#if mcpAction.error}<Callout tone="danger">{mcpAction.error}</Callout>{/if}
     {#if refreshAction.error}<Callout tone="danger">
         Status refresh failed. {refreshAction.error}
-        {#snippet actions()}<button
-            class="button button-secondary button-sm"
-            type="button"
-            disabled={busy}
-            onclick={() => review && refreshReview(review.name)}
-          >
+        {#snippet actions()}<Button small disabled={busy} onclick={() => review && refreshReview(review.name)}>
             Retry status refresh
-          </button>{/snippet}
+          </Button>{/snippet}
       </Callout>{/if}
     <QueryView
       query={files}
@@ -209,14 +197,7 @@
                   <td><code>{file.name}</code></td><td>
                     <code title={file.digest}>{shortDigest(file.digest)}</code>
                   </td><td>{formatBytes(file.size_bytes)}</td><td>
-                    <button
-                      class="button button-secondary button-sm"
-                      type="button"
-                      disabled={busy}
-                      onclick={() => inspect(file.name)}
-                    >
-                      Review MCP executable
-                    </button>
+                    <Button small disabled={busy} onclick={() => inspect(file.name)}>Review MCP executable</Button>
                   </td>
                 </tr>{/each}
             </tbody>
@@ -231,9 +212,7 @@
         <p><code>{review.digest}</code></p>
         {#if review.permitted}<p role="status">This digest is permitted for MCP execution</p>
           <div class="form-actions">
-            <button class="button button-danger" type="button" disabled={busy} onclick={revoke}>
-              Revoke MCP permission
-            </button>
+            <Button variant="danger" disabled={busy} onclick={revoke}>Revoke MCP permission</Button>
           </div>
         {:else}
           <label class="check-field">
@@ -248,9 +227,7 @@
             Permit
           </p>
           <div class="form-actions">
-            <button class="button button-primary" type="button" disabled={busy || !acknowledged} onclick={permit}>
-              Permit MCP executable
-            </button>
+            <Button variant="primary" disabled={busy || !acknowledged} onclick={permit}>Permit MCP executable</Button>
           </div>
         {/if}
       </section>

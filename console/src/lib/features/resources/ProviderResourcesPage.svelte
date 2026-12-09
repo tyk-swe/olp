@@ -1,6 +1,10 @@
 <script lang="ts">
   import { createQuery, keepPreviousData } from '@tanstack/svelte-query';
+  import Button from '#lib/components/Button.svelte';
   import CursorPagination from '#lib/components/CursorPagination.svelte';
+  import FormActions from '#lib/components/FormActions.svelte';
+  import InputField from '#lib/components/InputField.svelte';
+  import SelectField from '#lib/components/SelectField.svelte';
   import EmptyState from '#lib/components/EmptyState.svelte';
   import PageHeader from '#lib/components/PageHeader.svelte';
   import QueryView from '#lib/components/QueryView.svelte';
@@ -73,49 +77,24 @@
   description="Inspect resource ownership and settlement, or manage resources with an inference API key."
 >
   {#snippet actions()}
-    <button
-      class="button button-secondary"
-      type="button"
-      onclick={() => resources.refetch()}
-      disabled={resources.isFetching}
-      aria-busy={resources.isFetching}
-    >
-      Refresh
-    </button>
+    <Button busy={resources.isFetching} onclick={() => resources.refetch()}>Refresh</Button>
   {/snippet}
 </PageHeader>
 <AgentResources />
 <NativeResources />
 <RetrievalBindings />
 <form class="filter-bar" aria-label="Provider resource filters" onsubmit={apply}>
-  <label class="form-field">
-    Kind <select bind:value={kind}>
-      <option value=""> All kinds </option>{#each PROVIDER_RESOURCE_KINDS as value (value)}<option {value}>
-          {stateTitle(value)}
-        </option>{/each}
-    </select>
-  </label>
-  <label class="form-field">
-    Route <input bind:value={route} placeholder="All routes" />
-  </label>
-  <label class="form-field">
-    State <input bind:value={resourceState} placeholder="All states" />
-  </label>
-  <label class="form-field">
-    API key ID <input bind:value={apiKeyId} class="mono" placeholder="All keys" />
-  </label>
-  <label class="form-field">
-    Provider ID <input bind:value={providerId} class="mono" placeholder="All providers" />
-  </label>
-  <div class="form-actions">
-    <button class="button button-secondary" type="submit"> Apply filters </button><button
-      class="button button-quiet"
-      type="button"
-      onclick={clear}
-    >
-      Clear
-    </button>
-  </div>
+  <SelectField
+    label="Kind"
+    placeholder="All kinds"
+    options={PROVIDER_RESOURCE_KINDS.map((value) => ({ value, label: stateTitle(value) }))}
+    bind:value={kind}
+  />
+  <InputField label="Route" placeholder="All routes" bind:value={route} />
+  <InputField label="State" placeholder="All states" bind:value={resourceState} />
+  <InputField label="API key ID" class="mono" placeholder="All keys" bind:value={apiKeyId} />
+  <InputField label="Provider ID" class="mono" placeholder="All providers" bind:value={providerId} />
+  <FormActions submit="Apply filters" onCancel={clear} cancelLabel="Clear" />
 </form>
 {#if selected}{#key selected.id}<div tabindex="-1" use:reveal>
       <RetainedResourceControls
@@ -160,16 +139,15 @@
                   Settlement {stateLabel(item.retained_settlement.state)}{item.retained_settlement.missing_evidence
                     ? ' · usage evidence pending'
                     : ''}
-                </small><button
-                  class="button button-secondary button-sm"
-                  type="button"
+                </small><Button
+                  small
                   disabled={resources.isPlaceholderData}
                   onclick={() => {
                     selectedId = item.id;
                   }}
                 >
                   Settlement controls
-                </button>{/if}
+                </Button>{/if}
               {#if item.settlement}
                 <small>
                   Settlement {stateLabel(item.settlement.state)} ·

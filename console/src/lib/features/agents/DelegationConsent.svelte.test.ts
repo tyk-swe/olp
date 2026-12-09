@@ -44,9 +44,10 @@ it('lets the user verify again after a linked consent grant expires', async () =
     ['read', 'keys', 'self']
   );
   const { target } = mountWithState(DelegationConsent, {});
-  await eventually(() => expect(target.querySelector('#delegation-agent option[value="agent"]')).not.toBeNull());
+  await eventually(() => expect(target.querySelector('option[value="agent"]')).not.toBeNull());
   expect(target.querySelector('input[type=password]')).toBeNull();
-  setFieldValue(target.querySelector<HTMLSelectElement>('#delegation-agent')!, 'agent');
+  const agentLabel = [...target.querySelectorAll('label')].find((label) => label.textContent === 'Agent workload')!;
+  setFieldValue(target.querySelector<HTMLSelectElement>(`#${agentLabel.htmlFor}`)!, 'agent');
   setFieldValue(target.querySelector<HTMLInputElement>('input[placeholder="route-one, route-two"]')!, 'example-route');
   clickButton(target, 'Confirm agent access');
   await eventually(() =>

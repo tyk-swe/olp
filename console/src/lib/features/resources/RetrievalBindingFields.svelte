@@ -1,4 +1,5 @@
 <script lang="ts">
+  import CheckField from '#lib/components/CheckField.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
   import TextareaField from '#lib/components/TextareaField.svelte';
   import InputField from '#lib/components/InputField.svelte';
@@ -23,13 +24,9 @@
     required
     readonly={existing}
   />
-  <InputField label="Route" error={undefined} bind:value={draft.route} required />
+  <InputField label="Route" bind:value={draft.route} required />
   <InputField label="Target ID" error={errors.target} class="mono" bind:value={draft.target} required />
-  <SelectField label="Backend" error={undefined} bind:value={draft.backend}>
-    {#each Object.entries(retrievalBackendLabels) as [value, label] (value)}
-      <option {value}>{label}</option>
-    {/each}
-  </SelectField>
+  <SelectField label="Backend" options={retrievalBackendLabels} bind:value={draft.backend} />
   <InputField label="Backend resource" error={errors.resource} class="mono" bind:value={draft.resource} required />
 </div>
 <p class="section-help">
@@ -56,6 +53,4 @@
   spellcheck="false"
 />
 <p class="section-help">Only active keys in the owning project can receive access. An empty list grants no access.</p>
-<label class="check-field">
-  <input type="checkbox" bind:checked={draft.enabled} />Enable queries
-</label>
+<CheckField label="Enable queries" bind:checked={draft.enabled} />

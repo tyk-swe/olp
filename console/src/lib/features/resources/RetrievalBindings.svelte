@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Button from '#lib/components/Button.svelte';
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import ConflictNotice from '#lib/components/ConflictNotice.svelte';
   import InputField from '#lib/components/InputField.svelte';
@@ -6,7 +7,6 @@
   import { notify } from '#lib/components/toasts.svelte.js';
   import { useAction, useMutation } from '#lib/editing/action.svelte.js';
   import { focusFormError } from '#lib/editing/focusError.js';
-  import { usePrincipalLifetime } from '#lib/editing/mutationIntent.svelte.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
   import { createQuery, useQueryClient } from '@tanstack/svelte-query';
   import RetrievalBindingFields from './RetrievalBindingFields.svelte';
@@ -44,12 +44,6 @@
   let revision = $state('');
   let inspected = $state('');
   let panel = $state<HTMLElement>();
-
-  usePrincipalLifetime(() => {
-    current = null;
-    editor = false;
-    inspected = '';
-  });
 
   function populate(value: RetrievalBinding | null) {
     current = value;
@@ -150,35 +144,23 @@
       <h2 id="retrieval-bindings-title">Cloud retrieval bindings</h2>
       <p class="section-help">Grant selected keys query access to a Knowledge Base, RAG corpus or search index.</p>
     </div>
-    <button class="button button-secondary" type="button" onclick={() => void edit()} disabled={busy || !canManage}>
-      Add binding
-    </button>
+    <Button onclick={() => void edit()} disabled={busy || !canManage}>Add binding</Button>
   </div>
   <RetrievalBindingList {bindings} {busy} {edit} />
   {#if editor}
-    <form onsubmit={save}>
+    <form class="stack" onsubmit={save}>
       <h3>{current ? 'Binding revision' : 'New binding'}</h3>
-      <fieldset disabled={busy || !canManage}>
+      <fieldset class="stack" disabled={busy || !canManage}>
         <RetrievalBindingFields bind:draft errors={writeAction.fieldErrors} existing={!!current} />
       </fieldset>
       <div class="form-actions is-sticky">
-        <button
-          class="button button-primary"
-          type="submit"
-          aria-busy={writeAction.busy}
-          disabled={busy || !canManage || conflict}
-        >
+        <Button variant="primary" type="submit" aria-busy={writeAction.busy} disabled={busy || !canManage || conflict}>
           Save revision
-        </button>
-        {#if current}<button
-            class="button button-danger"
-            type="button"
-            onclick={retire}
-            disabled={busy || !canManage || conflict}
-          >
+        </Button>
+        {#if current}<Button variant="danger" onclick={retire} disabled={busy || !canManage || conflict}>
             Retire binding
-          </button>{/if}
-        <button class="button button-quiet" type="button" onclick={close} disabled={busy}> Close </button>
+          </Button>{/if}
+        <Button variant="quiet" onclick={close} disabled={busy}>Close</Button>
       </div>
       {#if conflict && current}
         <ConflictNotice
@@ -191,10 +173,8 @@
       {/if}
     </form>
     {#if current}<div class="revision-lookup">
-        <InputField label="Revision ID" error={undefined} class="mono" bind:value={revision} disabled={busy} />
-        <button class="button button-secondary" type="button" onclick={inspect} disabled={busy || !revision.trim()}>
-          Inspect revision
-        </button>
+        <InputField label="Revision ID" class="mono" bind:value={revision} disabled={busy} />
+        <Button onclick={inspect} disabled={busy || !revision.trim()}>Inspect revision</Button>
       </div>{/if}
   {/if}
   {#if busy}<p class="inline-status" role="status">Waiting for the binding operation…</p>{/if}
@@ -206,25 +186,12 @@
 </section>
 
 <style>
-  form,
-  fieldset {
-    display: grid;
-    gap: var(--space);
-  }
-
   .binding-header {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
     gap: var(--space);
-  }
-
-  fieldset {
-    min-width: 0;
-    margin: 0;
-    padding: 0;
-    border: 0;
   }
 
   h3 {

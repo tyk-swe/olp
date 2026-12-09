@@ -1,6 +1,7 @@
 <script lang="ts">
   import { createQuery } from '@tanstack/svelte-query';
-  import Callout from '#lib/components/Callout.svelte';
+  import Button from '#lib/components/Button.svelte';
+  import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import EmptyState from '#lib/components/EmptyState.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
   import InputField from '#lib/components/InputField.svelte';
@@ -196,27 +197,25 @@
         The server has not published selectable resource lifecycle actions.
       </EmptyState>
     {/snippet}
-    <form onsubmit={run}>
-      <fieldset disabled={action.busy}>
+    <form class="stack" onsubmit={run}>
+      <fieldset class="stack" disabled={action.busy}>
         <div class="resource-fields">
-          <SelectField label="Resource family" error={undefined} bind:value={operation} onchange={selectEndpoint}>
-            {#each operations as value (value)}<option {value}>
-                {stateTitle(value)}
-              </option>{/each}
-          </SelectField>
-          <SelectField label="Action" error={undefined} bind:value={endpointKey} onchange={selectEndpoint}>
-            {#each available as item (key(item))}<option value={key(item)}>
-                {stateTitle(item.action)} · {item.kind.replaceAll('_', ' ')} ({item.surface})
-              </option>{/each}
-          </SelectField>
-          <InputField
-            label="Inference API key"
-            error={undefined}
-            type="password"
-            autocomplete="off"
-            bind:value={apiKey}
-            required
+          <SelectField
+            label="Resource family"
+            options={operations.map((value) => ({ value, label: stateTitle(value) }))}
+            bind:value={operation}
+            onchange={selectEndpoint}
           />
+          <SelectField
+            label="Action"
+            options={available.map((item) => ({
+              value: key(item),
+              label: `${stateTitle(item.action)} · ${item.kind.replaceAll('_', ' ')} (${item.surface})`
+            }))}
+            bind:value={endpointKey}
+            onchange={selectEndpoint}
+          />
+          <InputField label="Inference API key" type="password" autocomplete="off" bind:value={apiKey} required />
         </div>
         {#if endpoint}
           <NativeResourceFields
@@ -244,13 +243,11 @@
       </fieldset>
       {#if action.busy}<div class="form-actions">
           <p class="inline-status" role="status">Waiting for the resource operation…</p>
-          <button class="button button-quiet button-sm" type="button" onclick={() => controller?.abort()}>
-            Stop waiting
-          </button>
+          <Button variant="quiet" small onclick={() => controller?.abort()}>Stop waiting</Button>
         </div>{/if}
     </form>
   </QueryView>
-  {#if action.error}<Callout tone="danger">{action.error}</Callout>{/if}
+  <FormErrorSummary message={action.error} />
   {#if downloadUrl}<a class="button button-secondary" href={downloadUrl} download={downloadName}>
       Download file ({formatInteger(downloadBytes)} bytes)
     </a>{/if}
@@ -261,19 +258,6 @@
 </section>
 
 <style>
-  form,
-  fieldset {
-    display: grid;
-    gap: var(--space);
-  }
-
-  fieldset {
-    min-width: 0;
-    margin: 0;
-    padding: 0;
-    border: 0;
-  }
-
   .resource-fields {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));

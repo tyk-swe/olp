@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Button from '#lib/components/Button.svelte';
   import CursorPagination from '#lib/components/CursorPagination.svelte';
   import { cursorPaginationProps, type CursorHistory } from '#lib/listing/pagination.js';
 
@@ -20,15 +21,7 @@
 </script>
 
 <div class="list-controls">
-  <button
-    class="button button-secondary button-sm"
-    type="button"
-    disabled={query.isFetching}
-    aria-busy={query.isFetching}
-    onclick={() => query.refetch()}
-  >
-    Refresh
-  </button>
+  <Button small busy={query.isFetching} onclick={() => query.refetch()}>Refresh</Button>
   <CursorPagination
     {...cursorPaginationProps(
       pagination,

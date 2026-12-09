@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Button from '#lib/components/Button.svelte';
   import { goto } from '$app/navigation';
   import { resolve } from '$app/paths';
   import { page } from '$app/state';
@@ -222,9 +223,9 @@
     <h2>Claim enrollment</h2>
     <p class="section-help">This one-use link binds enrollment to your signed-in account</p>
     <div class="page-actions">
-      <button class="button button-primary" disabled={working} onclick={() => runEnrollment(enrollment.claim)}>
+      <Button variant="primary" disabled={working} onclick={() => runEnrollment(enrollment.claim)}>
         Claim enrollment
-      </button>
+      </Button>
     </div>
   </section>
 {/if}
@@ -233,13 +234,9 @@
     <h2>Authorize personal access</h2>
     {#if grantView.callbackCode}
       <div class="page-actions">
-        <button
-          class="button button-primary"
-          disabled={working}
-          onclick={() => runEnrollment(enrollment.completeCallback)}
-        >
+        <Button variant="primary" disabled={working} onclick={() => runEnrollment(enrollment.completeCallback)}>
           Complete authorization
-        </button>
+        </Button>
       </div>
     {:else if grantView.authorization?.device}
       <p>
@@ -252,9 +249,9 @@
         Check again after {grantView.authorization.device.interval} seconds
       </p>
       <div class="page-actions">
-        <button class="button button-primary" disabled={working} onclick={() => runEnrollment(enrollment.poll)}>
+        <Button variant="primary" disabled={working} onclick={() => runEnrollment(enrollment.poll)}>
           Check device approval
-        </button>
+        </Button>
       </div>
     {:else if grantView.authorization?.authorization_url}
       <div class="page-actions">
@@ -262,20 +259,20 @@
       </div>
     {:else}
       <div class="page-actions">
-        <button
-          class="button button-primary"
+        <Button
+          variant="primary"
           disabled={working}
           onclick={() => runEnrollment(() => enrollment.authorize('authorization_code'))}
         >
           Authorize in browser
-        </button>
-        <button
-          class="button button-secondary"
+        </Button>
+        <Button
+          variant="secondary"
           disabled={working}
           onclick={() => runEnrollment(() => enrollment.authorize('device_code'))}
         >
           Use device authorization
-        </button>
+        </Button>
       </div>
     {/if}
   </section>

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Button from '#lib/components/Button.svelte';
   import { useQueryClient } from '@tanstack/svelte-query';
   import { useAction, useMutation } from '#lib/editing/action.svelte.js';
   import { stateLabel } from '#lib/format.js';
@@ -53,9 +54,9 @@
     tool and never changes the certified catalog.
   </p>
   <div class="page-actions">
-    <button class="button button-secondary" type="button" disabled={busy} aria-busy={preview.busy} onclick={runPreview}>
+    <Button disabled={busy} aria-busy={preview.busy} onclick={runPreview}>
       {review ? 'Preview again' : 'Preview live catalog'}
-    </button>
+    </Button>
   </div>
   {#if preview.busy}
     <p class="inline-status" role="status">Contacting the MCP server.</p>
@@ -125,15 +126,9 @@
     {/if}
     {#if !unchanged}
       <div class="page-actions">
-        <button
-          class="button button-primary"
-          type="button"
-          disabled={busy}
-          aria-busy={approval.busy}
-          onclick={runApproval}
-        >
+        <Button variant="primary" disabled={busy} aria-busy={approval.busy} onclick={runApproval}>
           Approve and certify
-        </button>
+        </Button>
       </div>
     {/if}
   {/if}

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Button from '#lib/components/Button.svelte';
   import Callout from '#lib/components/Callout.svelte';
   import InputField from '#lib/components/InputField.svelte';
   import { useMutation, type ActionFeedback } from '#lib/editing/action.svelte.js';
@@ -94,15 +95,9 @@
   </p>
   {#if action.error}<Callout tone="danger">{action.error}</Callout>{/if}
   {#if status === 'Scheduled' || status === 'Active'}
-    <button
-      class="button button-secondary button-sm"
-      type="button"
-      disabled={disabled || action.busy}
-      aria-busy={action.busy}
-      onclick={() => setSilence(null)}
-    >
+    <Button small disabled={disabled || action.busy} aria-busy={action.busy} onclick={() => setSilence(null)}>
       Cancel silence
-    </button>
+    </Button>
   {:else}
     <form class="silence-fields" novalidate onsubmit={schedule}>
       <InputField
@@ -122,14 +117,7 @@
         disabled={disabled || action.busy}
       />
       <div class="page-actions">
-        <button
-          class="button button-secondary button-sm"
-          type="submit"
-          disabled={disabled || action.busy}
-          aria-busy={action.busy}
-        >
-          Schedule silence
-        </button>
+        <Button small type="submit" disabled={disabled || action.busy} aria-busy={action.busy}>Schedule silence</Button>
       </div>
     </form>
   {/if}

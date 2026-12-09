@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Button from '#lib/components/Button.svelte';
   import PageTitle from '#lib/shell/branding/PageTitle.svelte';
   import QueryView from '#lib/components/QueryView.svelte';
   import { notify } from '#lib/components/toasts.svelte.js';
@@ -83,7 +84,7 @@
           <input type="checkbox" required />I reviewed the evidence and amounts
         </label>
         <div class="page-actions">
-          <button class="button button-primary" disabled={action.busy} aria-busy={action.busy}> Resolve call </button>
+          <Button variant="primary" type="submit" busy={action.busy}>Resolve call</Button>
         </div>
       </form>
     {/if}

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Button from '#lib/components/Button.svelte';
   import ScrollTable from '#lib/components/ScrollTable.svelte';
   import EmptyState from '#lib/components/EmptyState.svelte';
   import Callout from '#lib/components/Callout.svelte';
@@ -8,7 +9,6 @@
   import { errorMessage } from '#lib/management/http.js';
   import { notificationKeys } from './notificationKeys';
   import { canChangeNotification, configurationLabel, subjectLabel, windowLabel } from './presentation';
-  import { usePrincipalLifetime } from '#lib/editing/mutationIntent.svelte.js';
   import { useAction, useMutation } from '#lib/editing/action.svelte.js';
   import { focusFormError } from '#lib/editing/focusError.js';
   import QueryView from '#lib/components/QueryView.svelte';
@@ -131,13 +131,6 @@
 
   let table = $state<HTMLTableElement>();
 
-  usePrincipalLifetime(() => {
-    draft = newRuleDraft(ruleEvent);
-    editRuleId = editRuleName = editRuleDestinationId = '';
-    editingRule = null;
-    editConfiguration = newRuleConfiguration('budget.threshold');
-  });
-
   function startRuleEdit(rule: NotificationRule) {
     if (edit.busy || !canChange(rule)) return;
     editingRule = rule;
@@ -197,16 +190,15 @@
 {#if canManage}<div class="toolbar">
     <p class="section-help">When a budget is close to its limit, a key expires, or deliveries fail.</p>
     <div class="page-actions">
-      <button
-        class="button button-primary"
-        type="button"
+      <Button
+        variant="primary"
         onclick={() => {
           create.dismiss();
           creating = true;
         }}
       >
         New rule
-      </button>
+      </Button>
     </div>
   </div>{/if}
 {#if creating}
@@ -285,21 +277,11 @@
                 {rule.enabled ? 'Yes' : 'No'}
               </td>{#if canManage || installationWide}<td>
                   {#if canChange(rule)}<div class="row-actions">
-                      <button
-                        class="button button-quiet button-sm"
-                        type="button"
-                        disabled={edit.busy}
-                        onclick={() => startRuleEdit(rule)}
-                      >
+                      <Button variant="quiet" small disabled={edit.busy} onclick={() => startRuleEdit(rule)}>
                         Edit
-                      </button><button
-                        class="button button-quiet button-sm"
-                        type="button"
-                        disabled={toggle.busy}
-                        onclick={() => toggleRule(rule)}
-                      >
+                      </Button><Button variant="quiet" small disabled={toggle.busy} onclick={() => toggleRule(rule)}>
                         {rule.enabled ? 'Disable' : 'Enable'}
-                      </button>
+                      </Button>
                       {#if canDelete}<ConfirmAction
                           small
                           danger

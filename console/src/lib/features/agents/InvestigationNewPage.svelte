@@ -1,6 +1,10 @@
 <script lang="ts">
-  import Callout from '#lib/components/Callout.svelte';
-  import FormField from '#lib/components/FormField.svelte';
+  import Button from '#lib/components/Button.svelte';
+  import FormActions from '#lib/components/FormActions.svelte';
+  import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
+  import InputField from '#lib/components/InputField.svelte';
+  import QueryError from '#lib/components/QueryError.svelte';
+  import TextareaField from '#lib/components/TextareaField.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
   import { useMutation } from '#lib/editing/action.svelte.js';
   import { holdsIncompleteDateTime } from '#lib/editing/dateInput.js';
@@ -12,7 +16,6 @@
   import { resolve } from '$app/paths';
   import { page } from '$app/state';
   import { createQuery } from '@tanstack/svelte-query';
-  import { errorMessage } from '#lib/management/http.js';
   import { projectQueries } from '#lib/domain/projects/queries.js';
   import { stateTitle } from '#lib/format.js';
   import { createInvestigation, type InvestigationEvidence } from './investigationApi';
@@ -98,66 +101,58 @@
   description="Save filters, references and your summary. Source payloads are not saved."
   back={{ href: resolve('investigations'), label: 'All investigations' }}
 />
-{#if projects.isError}
-  <Callout tone="danger" title="Project memberships didn’t load">
-    {errorMessage(projects.error)}
-    {#snippet actions()}
-      <button class="button button-secondary button-sm" type="button" onclick={() => projects.refetch()}>
-        Retry memberships
-      </button>
-    {/snippet}
-  </Callout>
-{/if}
+<QueryError query={projects} title="Project memberships didn’t load" retryLabel="Retry memberships" />
 <form novalidate onsubmit={save}>
   <SelectField
     label="Project"
     error={saveAction.fieldErrors.projectId}
     name="project_id"
+    placeholder="Choose a project"
+    options={writableProjects.map((project) => ({ value: project.id, label: project.name }))}
     required
     bind:value={projectID}
-  >
-    <option value="">Choose a project</option>
-    {#each writableProjects as project (project.id)}
-      <option value={project.id}>{project.name}</option>
-    {/each}
-  </SelectField>
+  />
   <fieldset>
     <legend>Filters</legend>
     <div class="form-grid">
-      <FormField label="From" error={saveAction.fieldErrors.from}>
-        {#snippet control(attributes)}
-          <input {...attributes} type="datetime-local" name="from" />
-        {/snippet}
-      </FormField>
-      <FormField label="To" error={saveAction.fieldErrors.to}>
-        {#snippet control(attributes)}
-          <input {...attributes} type="datetime-local" name="to" />
-        {/snippet}
-      </FormField>
-      <label class="form-field">
-        Run ID <input name="run_id" value={initialRun} />
-      </label>
-      <label class="form-field">
-        Tool <input name="tool" maxlength="256" />
-      </label>
-      <FormField label="Minimum duration (ms)" error={saveAction.fieldErrors.minDuration}>
-        {#snippet control(attributes)}
-          <input {...attributes} type="number" name="min_duration_ms" min="0" step="1" />
-        {/snippet}
-      </FormField>
-      <FormField label="Maximum duration (ms)" error={saveAction.fieldErrors.maxDuration}>
-        {#snippet control(attributes)}
-          <input {...attributes} type="number" name="max_duration_ms" min="0" step="1" />
-        {/snippet}
-      </FormField>
-      <label class="form-field">
-        Error
-        <select name="error">
-          <option value="">Any</option>
-          <option value="true">Error</option>
-          <option value="false">No error</option>
-        </select>
-      </label>
+      <InputField
+        label="From"
+        error={saveAction.fieldErrors.from}
+        type="datetime-local"
+        value={undefined}
+        name="from"
+      />
+      <InputField label="To" error={saveAction.fieldErrors.to} type="datetime-local" value={undefined} name="to" />
+      <InputField label="Run ID" name="run_id" value={initialRun} />
+      <InputField label="Tool" name="tool" value={undefined} maxlength={256} />
+      <InputField
+        label="Minimum duration (ms)"
+        error={saveAction.fieldErrors.minDuration}
+        type="number"
+        value={undefined}
+        name="min_duration_ms"
+        min="0"
+        step="1"
+      />
+      <InputField
+        label="Maximum duration (ms)"
+        error={saveAction.fieldErrors.maxDuration}
+        type="number"
+        value={undefined}
+        name="max_duration_ms"
+        min="0"
+        step="1"
+      />
+      <SelectField
+        label="Error"
+        value={undefined}
+        name="error"
+        placeholder="Any"
+        options={[
+          { value: 'true', label: 'Error' },
+          { value: 'false', label: 'No error' }
+        ]}
+      />
     </div>
   </fieldset>
   <fieldset>
@@ -168,54 +163,38 @@
         {#each evidence as item, index (index)}
           <li>
             <span>{stateTitle(item.kind)} <code>{item.id}</code></span>
-            <button
-              class="button button-quiet button-sm"
-              type="button"
+            <Button
+              variant="quiet"
+              small
               aria-label={`Remove ${item.kind} ${item.id}`}
               onclick={() => (evidence = evidence.filter((_, i) => i !== index))}
             >
               Remove
-            </button>
+            </Button>
           </li>
         {/each}
       </ul>
     {/if}
     <div class="add-evidence">
-      <label class="form-field">
-        Evidence kind
-        <select bind:value={evidenceKind}>
-          {#each Object.entries(evidenceKindLabels) as [value, label] (value)}
-            <option {value}>{label}</option>
-          {/each}
-        </select>
-      </label>
-      <label class="form-field">
-        Evidence ID <input bind:value={evidenceID} />
-      </label>
-      <button class="button button-secondary" type="button" onclick={addEvidence}> Add evidence </button>
+      <SelectField label="Evidence kind" options={evidenceKindLabels} bind:value={evidenceKind} />
+      <InputField label="Evidence ID" bind:value={evidenceID} />
+      <Button onclick={addEvidence}>Add evidence</Button>
     </div>
     {#if evidenceError}<p class="inline-problem" role="alert">
         {evidenceError}
       </p>{/if}
   </fieldset>
-  <FormField label="Summary" error={saveAction.fieldErrors.summary}>
-    {#snippet control(attributes)}
-      <textarea {...attributes} name="summary" required maxlength="4096" rows="5"></textarea>
-    {/snippet}
-  </FormField>
-  <div class="form-actions is-sticky">
-    {#if saveAction.error}
-      <p class="inline-problem" role="alert">{saveAction.error}</p>
-    {/if}
-    <button
-      class="button button-primary"
-      type="submit"
-      disabled={saveAction.busy || !validProject}
-      aria-busy={saveAction.busy}
-    >
-      {saveAction.busy ? 'Saving…' : 'Save investigation'}
-    </button>
-  </div>
+  <TextareaField
+    label="Summary"
+    error={saveAction.fieldErrors.summary}
+    value={undefined}
+    name="summary"
+    required
+    maxlength={4096}
+    rows={5}
+  />
+  <FormErrorSummary message={saveAction.error} />
+  <FormActions sticky submit="Save investigation" busyLabel="Saving…" busy={saveAction.busy} disabled={!validProject} />
 </form>
 
 <style>
@@ -260,12 +239,8 @@
     gap: var(--space);
   }
 
-  .add-evidence > label {
+  .add-evidence > :global(.form-field) {
     flex: 1 1 14rem;
-  }
-
-  .form-actions .inline-problem {
-    width: 100%;
   }
 
   code {

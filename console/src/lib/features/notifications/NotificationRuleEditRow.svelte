@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Button from '#lib/components/Button.svelte';
   import RuleSilenceEditor from './RuleSilenceEditor.svelte';
   import { notificationEvents } from './ruleDraft';
   import type { NotificationDestination, NotificationRule } from './api';
@@ -100,17 +101,9 @@
     </select>{@render problemAt('destinationId')}
   </td><td>{rule.enabled ? 'Yes' : 'No'}</td><td>
     <div class="row-actions">
-      <button
-        class="button button-primary button-sm"
-        type="button"
-        disabled={busy}
-        aria-busy={busy}
-        onclick={() => onSave()}
-      >
+      <Button variant="primary" small disabled={busy} aria-busy={busy} onclick={() => onSave()}>
         {busy ? 'Saving…' : 'Save'}
-      </button><button class="button button-quiet button-sm" type="button" disabled={busy} onclick={onCancel}>
-        Cancel
-      </button>
+      </Button><Button variant="quiet" small disabled={busy} onclick={onCancel}>Cancel</Button>
     </div>
   </td>
 </tr>

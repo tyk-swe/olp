@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Button from '#lib/components/Button.svelte';
   import EmptyState from '#lib/components/EmptyState.svelte';
   import QueryView from '#lib/components/QueryView.svelte';
   import PageTitle from '#lib/shell/branding/PageTitle.svelte';
@@ -13,15 +14,10 @@
   import ConfirmAction from '#lib/components/ConfirmAction.svelte';
   import { useRole } from '#lib/session/useRole.svelte.js';
   import { useMutation } from '#lib/editing/action.svelte.js';
-  import { usePrincipalLifetime } from '#lib/editing/mutationIntent.svelte.js';
   const access = useRole();
   const action = useMutation();
   let remote = $state<Awaited<ReturnType<typeof getRemoteTask>> | null>(null);
   let observedAt = $state('');
-  usePrincipalLifetime(() => {
-    remote = null;
-    observedAt = '';
-  });
   const acceptRemote = (value: Awaited<ReturnType<typeof getRemoteTask>>) => {
     remote = value;
     observedAt = formatDate(new Date().toISOString());
@@ -34,15 +30,7 @@
 <PageHeader title="Task" description={taskID} back={{ href: resolve('activity/tasks'), label: 'All A2A tasks' }}>
   {#snippet actions()}
     {#if task.data && !task.isError}
-      <button
-        class="button button-secondary"
-        type="button"
-        disabled={task.isFetching}
-        aria-busy={task.isFetching}
-        onclick={() => task.refetch()}
-      >
-        Refresh
-      </button>
+      <Button disabled={task.isFetching} aria-busy={task.isFetching} onclick={() => task.refetch()}>Refresh</Button>
     {/if}
   {/snippet}
 </PageHeader>
@@ -209,14 +197,9 @@
   <section class="card stack-card" aria-labelledby="remote-task">
     <h2 id="remote-task">Remote task</h2>
     <div class="page-actions">
-      <button
-        class="button button-secondary"
-        type="button"
-        disabled={action.busy}
-        onclick={() => action.run(() => getRemoteTask(taskID), acceptRemote)}
-      >
+      <Button disabled={action.busy} onclick={() => action.run(() => getRemoteTask(taskID), acceptRemote)}>
         Fetch remote status
-      </button>
+      </Button>
       <ConfirmAction
         danger
         label="Cancel remote task"

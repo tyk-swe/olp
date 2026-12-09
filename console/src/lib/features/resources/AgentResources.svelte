@@ -1,6 +1,7 @@
 <script lang="ts">
   import { createQuery } from '@tanstack/svelte-query';
-  import Callout from '#lib/components/Callout.svelte';
+  import Button from '#lib/components/Button.svelte';
+  import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
   import TextareaField from '#lib/components/TextareaField.svelte';
   import InputField from '#lib/components/InputField.svelte';
@@ -102,7 +103,6 @@
   <div class="resource-fields">
     <InputField
       label="Inference API key"
-      error={undefined}
       type="password"
       autocomplete="off"
       bind:value={apiKey}
@@ -118,12 +118,13 @@
       {#snippet empty()}
         <p class="section-help">Publish a strict Gemini managed-agent route to enable creation.</p>
       {/snippet}
-      <SelectField label="Published route" error={undefined} bind:value={route} disabled={mutation.busy}>
-        <option value="">Choose a route</option>
-        {#each eligible as item (item.slug)}<option value={item.slug}>
-            {item.slug}
-          </option>{/each}
-      </SelectField>
+      <SelectField
+        label="Published route"
+        placeholder="Choose a route"
+        options={eligible.map((item) => ({ value: item.slug, label: item.slug }))}
+        bind:value={route}
+        disabled={mutation.busy}
+      />
     </QueryView>
   </div>
   <TextareaField
@@ -136,62 +137,24 @@
     spellcheck="false"
   />
   <div class="form-actions">
-    <button
-      class="button button-primary"
-      type="button"
-      onclick={() => run('create')}
-      disabled={mutation.busy || !canCreate}
-    >
-      Create agent
-    </button>
-    <button
-      class="button button-secondary"
-      type="button"
-      onclick={() => run('list')}
-      disabled={mutation.busy || !apiKey}
-    >
-      List my agents
-    </button>
+    <Button variant="primary" onclick={() => run('create')} disabled={mutation.busy || !canCreate}>Create agent</Button>
+    <Button onclick={() => run('list')} disabled={mutation.busy || !apiKey}>List my agents</Button>
   </div>
   <InputField
     label="Agent resource ID"
-    error={undefined}
     class="mono"
     bind:value={id}
     disabled={mutation.busy}
     placeholder="agent_resource_…"
   />
   <div class="form-actions">
-    <button
-      class="button button-secondary"
-      type="button"
-      onclick={() => run('get')}
-      disabled={mutation.busy || !id || !apiKey}
-    >
-      Inspect agent
-    </button>
-    <button
-      class="button button-danger"
-      type="button"
-      onclick={confirmDelete}
-      disabled={mutation.busy || !id || !apiKey}
-    >
-      Delete agent
-    </button>
-    {#if nextPage}<button
-        class="button button-secondary"
-        type="button"
-        onclick={() => run('list', nextPage)}
-        disabled={mutation.busy}
-      >
-        Next page
-      </button>{/if}
-    {#if mutation.busy}<button class="button button-quiet" type="button" onclick={() => controller?.abort()}>
-        Stop waiting
-      </button>{/if}
+    <Button onclick={() => run('get')} disabled={mutation.busy || !id || !apiKey}>Inspect agent</Button>
+    <Button variant="danger" onclick={confirmDelete} disabled={mutation.busy || !id || !apiKey}>Delete agent</Button>
+    {#if nextPage}<Button onclick={() => run('list', nextPage)} disabled={mutation.busy}>Next page</Button>{/if}
+    {#if mutation.busy}<Button variant="quiet" onclick={() => controller?.abort()}>Stop waiting</Button>{/if}
   </div>
   {#if mutation.busy}<p class="inline-status" role="status">Waiting for the resource operation…</p>{/if}
-  {#if mutation.error}<Callout tone="danger">{mutation.error}</Callout>{/if}
+  <FormErrorSummary message={mutation.error} />
   {#if result}
     <!-- svelte-ignore a11y_no_noninteractive_tabindex (Keyboard focus enables scrolling the complete result.) -->
     <pre class="code-block" aria-label="Agent resource result" tabindex="0">{result}</pre>

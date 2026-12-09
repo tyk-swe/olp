@@ -1,6 +1,8 @@
 <script lang="ts">
   import PublicationEditor from './PublicationEditor.svelte';
   import PublicationList from './PublicationList.svelte';
+  import Button from '#lib/components/Button.svelte';
+  import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import { useAction, useMutation } from '#lib/editing/action.svelte.js';
   import { formProblem } from '#lib/editing/validation.js';
   import { readResult } from '#lib/editing/result.js';
@@ -14,7 +16,6 @@
   import { publicationKeys } from '#lib/domain/publications/publicationKeys.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
   import { usePrincipalLifetime } from '#lib/editing/mutationIntent.svelte.js';
-
   import {
     executePublication,
     getPublication,
@@ -23,18 +24,18 @@
     type PublicationReceipt,
     type Revision
   } from './publicationApi';
-  import { getServer, saveServer, type MCPServer } from './serverApi';
+  import { getServer, saveServer } from './serverApi';
   import { agentKeys } from './agentKeys';
   import { agentQueries } from './queries';
   import {
     publicationCommand,
+    publicationDraft,
     publicationForm,
     publicationInput,
     serverPricingForm,
     serverPricingInput,
     toolPin,
-    type PublicationAction,
-    type ServerPricingForm
+    type PublicationAction
   } from './form';
 
   const access = useRole();
@@ -50,7 +51,7 @@
     prompts: { title: 'No prompts yet', body: 'Publish a prompt so it can be reused by name.' }
   };
   let current = $state<Publication | null>(null);
-  let form = $state(publicationForm());
+  let draft = $state(publicationDraft());
   let editor = $state(false);
   const pubMutation = useMutation();
   const pricingMutation = useMutation();
@@ -58,26 +59,13 @@
   const busy = $derived(readAction.busy || pubMutation.busy || pricingMutation.busy);
   const error = $derived(pubMutation.error || pricingMutation.error || readAction.error);
   let pendingReceipt = $state<PublicationReceipt | null>(null);
-  let credential = $state('');
-  let entraClientSecret = $state('');
-  let removeCredential = $state(false);
-  let serverID = $state('');
-  let server = $state<MCPServer | null>(null);
-  let pricing = $state<ServerPricingForm | null>(null);
-  let revisionID = $state('');
   let inspected = $state<Revision | null>(null);
-  let confirmRetire = $state(false);
   let epoch = 0;
   const captureOwner = usePrincipalLifetime(() => {
     epoch += 1;
-    credential = '';
-    entraClientSecret = '';
-    removeCredential = false;
     current = null;
-    form = publicationForm();
+    draft = publicationDraft();
     inspected = null;
-    server = null;
-    pricing = null;
     editor = false;
     pendingReceipt = null;
   });
@@ -89,7 +77,8 @@
   const canTrust = $derived(access.user?.operations.includes('access') && access.globalScope);
   const unsaved = $derived(
     current !== null &&
-      JSON.stringify(publicationInput(kind, form)) !== JSON.stringify(publicationInput(kind, publicationForm(current)))
+      JSON.stringify(publicationInput(kind, draft.form)) !==
+        JSON.stringify(publicationInput(kind, publicationForm(current)))
   );
 
   guardUnsavedChanges(() => unsaved);
@@ -105,18 +94,13 @@
     pubMutation.reset();
     pricingMutation.reset();
     readAction.reset();
-    credential = '';
-    entraClientSecret = '';
-    removeCredential = false;
+    draft = publicationDraft();
     editor = false;
     current = null;
     inspected = null;
-    server = null;
-    pricing = null;
-    serverID = '';
-    confirmRetire = false;
     pendingReceipt = null;
   }
+
   async function edit(id?: string) {
     abandon();
     const version = epoch;
@@ -125,18 +109,17 @@
       (value) => {
         if (version !== epoch) return;
         current = value;
-        form = publicationForm(value);
-        if (!value) form.project = projects.data?.[0]?.id ?? '';
-        revisionID = value?.revision_id ?? '';
+        const next = publicationDraft(value);
+        draft = value ? next : { ...next, form: { ...next.form, project: projects.data?.[0]?.id ?? '' } };
         editor = true;
       },
       { key: 'edit' }
     );
   }
+
   async function chooseServer() {
-    server = null;
-    pricing = null;
-    const selected = serverID;
+    draft = { ...draft, server: null, pricing: null };
+    const selected = draft.serverID;
     const version = epoch;
     const isCurrent = captureOwner();
     if (!selected) return;
@@ -145,18 +128,18 @@
       if (isCurrent() && version === epoch) readAction.check(formProblem(errorMessage(result.error)));
       return;
     }
-    if (isCurrent() && version === epoch && selected === serverID) {
-      server = result.value;
-      pricing = serverPricingForm(result.value);
+    if (isCurrent() && version === epoch && selected === draft.serverID) {
+      draft = { ...draft, server: result.value, pricing: serverPricingForm(result.value) };
     }
   }
+
   async function savePricing() {
-    if (!server || !pricing || busy) return;
+    const observed = draft.server;
+    const currentPricing = draft.pricing;
+    if (!observed || !currentPricing || busy) return;
     const version = epoch;
-    const observed = server;
-    const draft = pricing;
     clearErrors();
-    const pricingResult = serverPricingInput(observed, draft);
+    const pricingResult = serverPricingInput(observed, currentPricing);
     if (!pricingResult.ok) {
       pricingMutation.check(formProblem(pricingResult.message));
       return;
@@ -167,9 +150,7 @@
       (submission, requestId) => saveServer(submission.observed, submission.input, requestId),
       async (result, live) => {
         if (!live() || version !== epoch) return;
-        server = result;
-        pricing = serverPricingForm(result);
-        serverID = result.id;
+        draft = { ...draft, server: result, pricing: serverPricingForm(result), serverID: result.id };
         notify(
           'Server pricing and limits saved. Republish toolsets to pin new prices, and limits apply to the server now.'
         );
@@ -182,11 +163,12 @@
       }
     );
   }
+
   async function addTool(name: string) {
-    if (!server) return;
+    if (!draft.server) return;
     const version = epoch;
     const isCurrent = captureOwner();
-    const pinned = server;
+    const pinned = draft.server;
     const result = await readResult(() => toolPin(pinned, name));
     if (!result.ok) {
       if (isCurrent() && version === epoch) readAction.check(formProblem(errorMessage(result.error)));
@@ -198,22 +180,25 @@
       return;
     }
     const pin = pinnedResult.pin;
-    if (isCurrent() && version === epoch && !form.tools.some((tool) => tool.alias === pin.alias))
-      form.tools = [...form.tools, pin];
+    if (isCurrent() && version === epoch && !draft.form.tools.some((tool) => tool.alias === pin.alias)) {
+      draft = { ...draft, form: { ...draft.form, tools: [...draft.form.tools, pin] } };
+    }
   }
+
   async function inspect() {
     if (!current) return;
     const version = epoch;
     const isCurrent = captureOwner();
     const id = current.id;
-    const revision = revisionID;
+    const revision = draft.revisionID;
     const result = await readResult(() => getRevision(kind, id, revision));
     if (!result.ok) {
       if (isCurrent() && version === epoch) readAction.check(formProblem(errorMessage(result.error)));
       return;
     }
-    if (isCurrent() && version === epoch && revision === revisionID) inspected = result.value;
+    if (isCurrent() && version === epoch && revision === draft.revisionID) inspected = result.value;
   }
+
   async function retryRefresh() {
     const receipt = pendingReceipt;
     if (!receipt || busy) return;
@@ -227,17 +212,18 @@
       { key: 'refresh', failure: (cause) => `Write saved, but refreshing failed. ${errorMessage(cause)}` }
     );
   }
+
   async function write(action: PublicationAction) {
     if (busy) return;
     const compiled = publicationCommand({
       kind,
       current,
       action,
-      form,
-      credential,
-      entraClientSecret,
-      removeCredential,
-      revision: revisionID
+      form: draft.form,
+      credential: draft.credential,
+      entraClientSecret: draft.entraClientSecret,
+      removeCredential: draft.removeCredential,
+      revision: draft.revisionID
     });
     if (!compiled.ok) {
       pubMutation.check(formProblem(compiled.message));
@@ -250,16 +236,24 @@
       executePublication,
       async (receipt, live) => {
         if (!live() || version !== epoch) return;
-        credential = '';
-        entraClientSecret = '';
-        removeCredential = false;
-        current = receipt.kind === 'updated' ? receipt.publication : null;
+        const updated = receipt.kind === 'updated' ? receipt.publication : null;
+        current = updated;
         inspected = null;
-        confirmRetire = false;
-        if (current) {
-          form = publicationForm(current);
-          revisionID = current.revision_id ?? '';
-        } else editor = false;
+        if (updated) {
+          const next = publicationDraft(updated);
+          draft = {
+            ...draft,
+            credential: '',
+            entraClientSecret: '',
+            removeCredential: false,
+            confirmRetire: false,
+            form: next.form,
+            revisionID: next.revisionID
+          };
+        } else {
+          draft = { ...draft, credential: '', entraClientSecret: '', removeCredential: false, confirmRetire: false };
+          editor = false;
+        }
         notify(receipt.notice);
         pendingReceipt = receipt;
         await client.invalidateQueries({ queryKey: publicationKeys.root }, { throwOnError: true });
@@ -275,11 +269,9 @@
 </script>
 
 {#snippet problem()}
-  {#if error}<p class="inline-problem" role="alert">{error}</p>{/if}
+  <FormErrorSummary message={error} />
   {#if pendingReceipt}
-    <button class="button button-secondary" type="button" disabled={busy} onclick={retryRefresh}>
-      Retry refresh
-    </button>
+    <Button disabled={busy} onclick={retryRefresh}>Retry refresh</Button>
   {/if}
 {/snippet}
 
@@ -304,19 +296,11 @@
     {canPrice}
     {canTrust}
     {unsaved}
-    {revisionID}
     {inspected}
     status={problem}
     projects={projects.data ?? []}
     servers={servers.data ?? []}
-    bind:form
-    bind:server
-    bind:serverID
-    bind:pricing
-    bind:credential
-    bind:removeCredential
-    bind:entraClientSecret
-    bind:confirmRetire
+    bind:draft
     onWrite={write}
     onAbandon={abandon}
     onChooseServer={chooseServer}

@@ -2,13 +2,12 @@
   import PageTitle from '#lib/shell/branding/PageTitle.svelte';
   import Callout from '#lib/components/Callout.svelte';
   import Dialog from '#lib/components/Dialog.svelte';
-  import EmptyState from '#lib/components/EmptyState.svelte';
+  import Button from '#lib/components/Button.svelte';
   import { notify } from '#lib/components/toasts.svelte.js';
   import PageHeader from '#lib/components/PageHeader.svelte';
-  import QueryView from '#lib/components/QueryView.svelte';
+  import QueryTable from '#lib/components/QueryTable.svelte';
   import { createQuery, useQueryClient } from '@tanstack/svelte-query';
   import ConfirmAction from '#lib/components/ConfirmAction.svelte';
-  import ScrollTable from '#lib/components/ScrollTable.svelte';
   import { confirmDiscardChanges } from '#lib/editing/unsavedChanges.js';
   import { projectQueries } from '#lib/domain/projects/queries.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
@@ -56,9 +55,7 @@
 <PageHeader title="MCP servers" description="Register and certify MCP servers, then add their tools to toolsets.">
   {#snippet actions()}
     {#if access.allows('POST /api/v1/mcp-servers')}
-      <button class="button button-primary" type="button" disabled={!projects.data} onclick={() => select('')}>
-        New server
-      </button>
+      <Button variant="primary" disabled={!projects.data} onclick={() => select('')}>New server</Button>
     {/if}
   {/snippet}
 </PageHeader>
@@ -66,68 +63,50 @@
   <Callout tone="danger">{errorMessage(projects.error)}</Callout>
 {/if}
 
-<QueryView
+<QueryTable
   query={servers}
+  rows={servers.data}
+  key={(server) => server.id}
+  label="MCP servers"
   loading="Loading servers…"
-  failure={errorMessage(servers.error)}
-  emptyWhen={!servers.data?.length}
+  caption="Registered MCP servers"
+  emptyTitle="No MCP servers yet"
+  emptyText="Register a server to make its tools available to agents."
+  columns={['Server', 'Transport', 'State', 'Certified revision', { label: 'Actions', hidden: true }]}
 >
-  {#snippet empty()}
-    <EmptyState title="No MCP servers yet">Register a server to make its tools available to agents.</EmptyState>
+  {#snippet row(server)}
+    <td><strong>{server.name}</strong></td>
+    <td>{transportLabels[server.transport]}</td>
+    <td>
+      {#if server.retired_at}
+        <span class="badge">Retired</span>
+      {:else if server.enabled}
+        <span class="badge success">Enabled</span>
+      {:else}
+        <span class="badge">Disabled</span>
+      {/if}
+    </td>
+    <td>{server.revision}</td>
+    <td>
+      <div class="page-actions">
+        <Button small onclick={() => select(server.id)}>{canEdit ? 'Edit' : 'View'}</Button>
+        {#if !server.retired_at && access.allows('DELETE /api/v1/mcp-servers/{server_id}')}
+          <ConfirmAction
+            small
+            danger
+            label="Retire server"
+            description={`Retire ${server.name} and stop new use of this server.`}
+            identity={`${server.id}:${server.etag}`}
+            run={(requestId) => retireServer(server, requestId)}
+            done={async () => {
+              await client.invalidateQueries({ queryKey: agentKeys.servers() });
+            }}
+          />
+        {/if}
+      </div>
+    </td>
   {/snippet}
-  <ScrollTable label="MCP servers">
-    <table class="data-table">
-      <caption class="sr-only">Registered MCP servers</caption>
-      <thead>
-        <tr>
-          <th scope="col">Server</th>
-          <th scope="col">Transport</th>
-          <th scope="col">State</th>
-          <th scope="col">Certified revision</th>
-          <th scope="col">Actions</th>
-        </tr>
-      </thead>
-      <tbody>
-        {#each servers.data ?? [] as server (server.id)}
-          <tr>
-            <td><strong>{server.name}</strong></td>
-            <td>{transportLabels[server.transport]}</td>
-            <td>
-              {#if server.retired_at}
-                <span class="badge">Retired</span>
-              {:else if server.enabled}
-                <span class="badge success">Enabled</span>
-              {:else}
-                <span class="badge">Disabled</span>
-              {/if}
-            </td>
-            <td>{server.revision}</td>
-            <td>
-              <div class="page-actions">
-                <button class="button button-secondary button-sm" type="button" onclick={() => select(server.id)}>
-                  {canEdit ? 'Edit' : 'View'}
-                </button>
-                {#if !server.retired_at && access.allows('DELETE /api/v1/mcp-servers/{server_id}')}
-                  <ConfirmAction
-                    small
-                    danger
-                    label="Retire server"
-                    description={`Retire ${server.name} and stop new use of this server.`}
-                    identity={`${server.id}:${server.etag}`}
-                    run={(requestId) => retireServer(server, requestId)}
-                    done={async () => {
-                      await client.invalidateQueries({ queryKey: agentKeys.servers() });
-                    }}
-                  />
-                {/if}
-              </div>
-            </td>
-          </tr>
-        {/each}
-      </tbody>
-    </table>
-  </ScrollTable>
-</QueryView>
+</QueryTable>
 
 {#if editorOpen && (!selected || current)}
   <Dialog

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Button from '#lib/components/Button.svelte';
   import ScrollTable from '#lib/components/ScrollTable.svelte';
   import EmptyState from '#lib/components/EmptyState.svelte';
   import Callout from '#lib/components/Callout.svelte';
@@ -8,7 +9,6 @@
   import { createQuery, useQueryClient } from '@tanstack/svelte-query';
   import { errorMessage } from '#lib/management/http.js';
   import { notificationKeys } from './notificationKeys';
-  import { usePrincipalLifetime } from '#lib/editing/mutationIntent.svelte.js';
   import { useAction, useMutation } from '#lib/editing/action.svelte.js';
   import { focusFormError } from '#lib/editing/focusError.js';
   import QueryView from '#lib/components/QueryView.svelte';
@@ -125,12 +125,6 @@
       { failure: (cause) => errorMessage(cause, 'The destination could not be updated.') }
     );
   }
-
-  usePrincipalLifetime(() => {
-    editDestId = editDestSecret = '';
-    editDraft = newDestinationDraft('webhook');
-    editDestination = null;
-  });
 </script>
 
 {#snippet problemAt(field: DestinationField)}
@@ -144,16 +138,15 @@
 {#if canManage}<div class="toolbar">
     <p class="section-help">Where alerts are sent, such as a webhook or an email address.</p>
     <div class="page-actions">
-      <button
-        class="button button-primary"
-        type="button"
+      <Button
+        variant="primary"
         onclick={() => {
           create.dismiss();
           creating = true;
         }}
       >
         New destination
-      </button>
+      </Button>
     </div>
   </div>{/if}
 {#if creating}
@@ -260,17 +253,17 @@
                   </div>{/if}
               </td><td>{destination.enabled ? 'Yes' : 'No'}</td><td>
                 <div class="row-actions">
-                  <button
-                    class="button button-primary button-sm"
-                    type="button"
+                  <Button
+                    variant="primary"
+                    small
                     disabled={edit.busy}
                     aria-busy={edit.busy}
                     onclick={() => saveDestination(destination)}
                   >
                     {edit.busy ? 'Saving…' : 'Save'}
-                  </button><button
-                    class="button button-quiet button-sm"
-                    type="button"
+                  </Button><Button
+                    variant="quiet"
+                    small
                     disabled={edit.busy}
                     onclick={() => {
                       editDestId = '';
@@ -279,7 +272,7 @@
                     }}
                   >
                     Cancel
-                  </button>
+                  </Button>
                 </div>
               </td>
             </tr>
@@ -295,21 +288,16 @@
                 {destination.enabled ? 'Yes' : 'No'}
               </td>{#if canManage || installationWide}<td>
                   {#if canChange(destination)}<div class="row-actions">
-                      <button
-                        class="button button-quiet button-sm"
-                        type="button"
-                        disabled={edit.busy}
-                        onclick={() => startDestEdit(destination)}
-                      >
+                      <Button variant="quiet" small disabled={edit.busy} onclick={() => startDestEdit(destination)}>
                         Edit
-                      </button><button
-                        class="button button-quiet button-sm"
-                        type="button"
+                      </Button><Button
+                        variant="quiet"
+                        small
                         disabled={toggle.busy}
                         onclick={() => toggleDestination(destination)}
                       >
                         {destination.enabled ? 'Disable' : 'Enable'}
-                      </button>
+                      </Button>
                       {#if destination.enabled && (destination.type == null || destination.type === 'webhook' || destination.type === 'email')}
                         <NotificationDestinationTest {destination} />
                       {/if}

@@ -219,6 +219,32 @@ export function publicationInput(kind: PublicationKind, form: PublicationForm): 
     }
   };
 }
+export type PublicationEditorDraft = {
+  form: PublicationForm;
+  server: MCPServer | null;
+  serverID: string;
+  pricing: ServerPricingForm | null;
+  credential: string;
+  removeCredential: boolean;
+  entraClientSecret: string;
+  revisionID: string;
+  confirmRetire: boolean;
+};
+
+export function publicationDraft(current: Publication | null = null): PublicationEditorDraft {
+  return {
+    form: publicationForm(current),
+    server: null,
+    serverID: '',
+    pricing: null,
+    credential: '',
+    removeCredential: false,
+    entraClientSecret: '',
+    revisionID: current?.revision_id ?? '',
+    confirmRetire: false
+  };
+}
+
 export type PublicationAction = 'save' | 'publish' | 'retire' | PublicationLabel;
 export type PublicationCommandResult = { ok: true; command: PublicationCommand } | { ok: false; message: string };
 

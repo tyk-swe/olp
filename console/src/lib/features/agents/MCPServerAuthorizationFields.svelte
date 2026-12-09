@@ -1,6 +1,7 @@
 <script lang="ts">
   import TextareaField from '#lib/components/TextareaField.svelte';
   import InputField from '#lib/components/InputField.svelte';
+  import CheckField from '#lib/components/CheckField.svelte';
   import type { FieldErrors } from '#lib/editing/validation.js';
   import type { ServerDraft, ServerField } from './serverDraft';
   let { draft = $bindable(), errors }: { draft: ServerDraft; errors: FieldErrors<ServerField> } = $props();
@@ -8,9 +9,7 @@
 
 <fieldset>
   <legend>Personal OAuth</legend>
-  <label class="check-field">
-    <input type="checkbox" bind:checked={draft.oauth} />Require individual grants
-  </label>
+  <CheckField label="Require individual grants" bind:checked={draft.oauth} />
   {#if draft.oauth}
     <InputField label="Client ID" error={errors.clientID} required bind:value={draft.clientID} />
     <InputField label="Audience" error={errors.audience} required bind:value={draft.audience} />
@@ -46,9 +45,7 @@
 </fieldset>
 <fieldset>
   <legend>Delegation</legend>
-  <label class="check-field">
-    <input type="checkbox" bind:checked={draft.delegation} />Enable delegation
-  </label>
+  <CheckField label="Enable delegation" bind:checked={draft.delegation} />
   {#if draft.delegation}
     <InputField
       label="Issuer"

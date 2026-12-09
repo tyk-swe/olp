@@ -44,12 +44,8 @@ it('blocks settlement writes on resources from the previous filters', async () =
   await eventually(() => expect(findButton(target, 'Reconcile')?.disabled).toBe(false));
 
   const filters = target.querySelector<HTMLFormElement>('form[aria-label="Provider resource filters"]')!;
-  setFieldValue(
-    [...filters.querySelectorAll('label')]
-      .find((label) => label.textContent?.trim() === 'Route')!
-      .querySelector('input')!,
-    'other'
-  );
+  const routeLabel = [...filters.querySelectorAll('label')].find((label) => label.textContent?.trim() === 'Route')!;
+  setFieldValue(filters.querySelector<HTMLInputElement>(`#${routeLabel.htmlFor}`)!, 'other');
   filters.requestSubmit();
 
   await eventually(() => {
