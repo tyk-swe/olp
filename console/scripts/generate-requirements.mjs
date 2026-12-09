@@ -1,10 +1,7 @@
-import { readFile, writeFile } from 'node:fs/promises';
-import { join, resolve } from 'node:path';
+import { writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { consoleRoot, contract, generatedHeader } from './contract.mjs';
 
-const consoleRoot = resolve(import.meta.dirname, '..');
-const repoRoot = resolve(consoleRoot, '..');
-
-const contract = JSON.parse(await readFile(join(repoRoot, 'management/management.json'), 'utf8'));
 const methods = ['get', 'put', 'post', 'delete', 'patch'];
 const routes = [];
 for (const [path, item] of Object.entries(contract.paths)) {
@@ -36,9 +33,7 @@ const body = routes
   .join(',\n');
 await writeFile(
   join(consoleRoot, 'src/lib/management/requirements.ts'),
-  `// Generated from management/management.json by console/scripts/generate-requirements.mjs.
-// Regenerate with \`make api\`; never edit this file.
-import type { components } from './schema';
+  `${generatedHeader('generate-requirements.mjs')}import type { components } from './schema';
 
 export type ManagementOperation = components['schemas']['ManagementOperation'];
 

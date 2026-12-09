@@ -12,6 +12,7 @@ import { validateApiKey } from './keyValidation';
 import { policyForm, policyInput, policyError, type PolicyForm } from '../end-users/policy';
 import type { CreateApiKeyInput, UpdateApiKeyInput } from '#lib/features/access/api-keys/api.js';
 import { INCOMPLETE_DATE_TIME } from '#lib/editing/dateInput.js';
+import { wholeNumber } from '#lib/editing/validation.js';
 import type { ApiKey } from '#lib/domain/api-keys/api.js';
 import { dateTimeLocalValue } from '#lib/format.js';
 import type { components } from '#lib/management/schema.js';
@@ -191,24 +192,27 @@ export function compileApiKeyPolicy(
       .map((field) => [field, 'Use a positive whole number.'])
   );
   const errors = { ...validated, ...numericErrors, ...(incompleteExpiry ? { expiresAt: INCOMPLETE_DATE_TIME } : {}) };
-  const formError =
-    form.rotationIntervalDays.trim() &&
-    (!/^\d+$/.test(form.rotationIntervalDays) ||
-      Number(form.rotationIntervalDays) < 1 ||
-      Number(form.rotationIntervalDays) > 3650)
-      ? 'Rotation interval must be a whole number of days from 1 to 3650.'
-      : form.limitTemplate && (!project || !validRouteSlug(form.limitTemplate.trim()))
-        ? 'Choose a project and a valid limit template name.'
-        : form.endUserPolicy.enabled && !form.endUserSource
-          ? 'Choose an identifier source before enabling end-user limits.'
-          : namedLimitsError(form.routeLimits, 'route') ||
-            policyError(form.endUserPolicy) ||
-            attributionError(form.attributionPolicy) ||
-            groupNamesError(groupNames(form.allowedRouteGroups)) ||
-            (groupNames(form.allowedRouteGroups).length && !project
-              ? 'Route groups require a project-scoped key.'
-              : '') ||
-            (form.scopes.length ? '' : 'Select at least one scope.');
+  const rotationError = form.rotationIntervalDays.trim()
+    ? wholeNumber(
+        form.rotationIntervalDays,
+        { min: 1, max: 3650 },
+        'Rotation interval must be a whole number of days from 1 to 3650.'
+      )
+    : undefined;
+  const formError = rotationError
+    ? rotationError
+    : form.limitTemplate && (!project || !validRouteSlug(form.limitTemplate.trim()))
+      ? 'Choose a project and a valid limit template name.'
+      : form.endUserPolicy.enabled && !form.endUserSource
+        ? 'Choose an identifier source before enabling end-user limits.'
+        : namedLimitsError(form.routeLimits, 'route') ||
+          policyError(form.endUserPolicy) ||
+          attributionError(form.attributionPolicy) ||
+          groupNamesError(groupNames(form.allowedRouteGroups)) ||
+          (groupNames(form.allowedRouteGroups).length && !project
+            ? 'Route groups require a project-scoped key.'
+            : '') ||
+          (form.scopes.length ? '' : 'Select at least one scope.');
   if (formError || Object.keys(errors).length) return { ok: false, errors, formError };
   const input = buildApiKeyPolicyInput(form, editing);
   if (context.kind === 'create') return { ok: true, command: { kind: 'create', input } };

@@ -10,10 +10,10 @@ import type {
   CodePool,
   CodeRoute
 } from '#lib/features/code-mode/api.js';
-import { formProblem, type Validation } from '#lib/editing/validation.js';
 import { errorMessage, fieldIssues, isEtagMismatch } from '#lib/management/http.js';
 import type { StatusTone } from '#lib/components/StatusBadge.svelte';
 import { formatDate, formatInteger, formatUTCDate } from '#lib/format.js';
+export { extraUsageValue, nativeModels, showsExtraUsage, tokenLimit } from './drafts';
 
 export const poolKindLabels: Record<CodePool['kind'], string> = { personal: 'Personal', shared: 'Shared' };
 
@@ -38,10 +38,6 @@ export function adapterLabel(adapter: string | null | undefined): string {
   return adapter ? (adapterLabels[adapter] ?? adapter) : 'No adapter';
 }
 
-export function showsExtraUsage(adapter: string | null | undefined): boolean {
-  return adapter === 'kimi_code';
-}
-
 export function extraUsageLabel(value: boolean | null | undefined): string {
   if (value == null) return 'Not recorded';
   return value ? 'On, paid fallback beyond included quota' : 'Off';
@@ -57,16 +53,6 @@ export function extraUsageAdapterFor(
     return 'kimi_code';
   }
   return null;
-}
-
-export function extraUsageValue(
-  adapter: string | null | undefined,
-  selected: string,
-  recorded: boolean | null | undefined
-): boolean | null {
-  if (!showsExtraUsage(adapter)) return recorded ?? null;
-  if (selected === '') return null;
-  return selected === 'true';
 }
 
 export function providerProfilePending(creating: boolean, providerId: string, providerLoaded: boolean): boolean {
@@ -154,27 +140,6 @@ export function nextMonthlyReset(anchor: string | null | undefined, now: Date): 
     }
   }
   return null;
-}
-
-export function nativeModels(value: string): Validation<string[], never> {
-  const models = value.split(/[\s,]+/).filter(Boolean);
-  if (
-    !models.length ||
-    models.length > 100 ||
-    models.some((model) => !/^[A-Za-z0-9][A-Za-z0-9._:/-]{0,199}$/.test(model)) ||
-    new Set(models).size !== models.length
-  ) {
-    return formProblem('Enter 1–100 unique native model identifiers, separated by spaces or commas.');
-  }
-  return { ok: true, value: models };
-}
-
-export function tokenLimit(value: string): Validation<number | null, never> {
-  if (!value.trim()) return { ok: true, value: null };
-  if (!/^\d+$/.test(value) || !Number.isSafeInteger(Number(value)) || Number(value) < 1) {
-    return formProblem('Token limits must be positive whole numbers no greater than 9007199254740991.');
-  }
-  return { ok: true, value: Number(value) };
 }
 
 export function mutationError(error: unknown): string {

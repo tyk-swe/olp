@@ -1,7 +1,7 @@
 import type { Draft, Publication, PublicationCommand, PublicationLabel, ToolPin } from './publicationApi';
 import type { MCPServer, MCPServerUpdate } from './serverApi';
 import type { PublicationKind } from '#lib/domain/publications/api.js';
-import { validated, type Validation } from '#lib/editing/validation.js';
+import { validated, wholeNumber, type Validation } from '#lib/editing/validation.js';
 import type { components } from '#lib/management/schema.js';
 
 export type ServerPricingForm = {
@@ -45,10 +45,7 @@ function toolPriceError(name: string, price: string, tools: CatalogTools) {
   return pricePattern.test(price) ? undefined : `Use a non-negative decimal price for ${name}.`;
 }
 function limitError(raw: string, ceiling: number, label: string) {
-  const value = Number(raw);
-  return /^[0-9]+$/.test(raw.trim()) && value >= 1 && value <= ceiling
-    ? undefined
-    : `${label} must be a whole number from 1 to ${ceiling}.`;
+  return wholeNumber(raw.trim(), { min: 1, max: ceiling }, `${label} must be a whole number from 1 to ${ceiling}.`);
 }
 export function validateServerPricing(
   tools: CatalogTools,

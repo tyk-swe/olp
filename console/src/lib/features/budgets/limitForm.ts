@@ -1,4 +1,4 @@
-import type { FieldErrors } from '#lib/editing/validation.js';
+import { wholeNumber, type FieldErrors } from '#lib/editing/validation.js';
 import type { components } from '#lib/management/schema.js';
 type AdmissionLimits = components['schemas']['EndUserLimits'];
 export const limitFields = [
@@ -41,9 +41,11 @@ function limitError({ key, numeric }: (typeof limitFields)[number], value: strin
       ? undefined
       : 'Budgets must be positive decimals with at most 12 digits before and after the decimal point.';
   const maximum = key === 'tokens_per_minute' ? Number.MAX_SAFE_INTEGER : 2147483647;
-  return /^\d+$/.test(value) && Number(value) >= 1 && Number(value) <= maximum
-    ? undefined
-    : 'Rate and concurrency limits must be positive whole numbers within the supported range.';
+  return wholeNumber(
+    value,
+    { min: 1, max: maximum },
+    'Rate and concurrency limits must be positive whole numbers within the supported range.'
+  );
 }
 
 export function limitErrors(limits: LimitForm): FieldErrors<LimitKey> {

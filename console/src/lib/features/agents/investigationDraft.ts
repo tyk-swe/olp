@@ -1,4 +1,4 @@
-import { validated, type Validation } from '#lib/editing/validation.js';
+import { required, validated, wholeNumber, type Validation } from '#lib/editing/validation.js';
 import type { InvestigationEvidence, InvestigationWrite } from './investigationApi';
 
 export type InvestigationField = 'projectId' | 'from' | 'to' | 'minDuration' | 'maxDuration' | 'summary';
@@ -34,10 +34,12 @@ function parseDateFilter(value: string, label: string) {
 function parseDurationFilter(value: string, label: string) {
   const trimmed = value.trim();
   if (!trimmed) return { value: undefined, error: undefined };
-  if (!/^\d+$/.test(trimmed)) return { value: undefined, error: `${label} must be a whole number of milliseconds.` };
-  const parsed = Number(trimmed);
-  if (!Number.isSafeInteger(parsed)) return { value: undefined, error: `${label} is too large.` };
-  return { value: parsed, error: undefined };
+  const error = wholeNumber(
+    trimmed,
+    {},
+    { invalid: `${label} must be a whole number of milliseconds.`, outOfRange: `${label} is too large.` }
+  );
+  return { value: error ? undefined : Number(trimmed), error };
 }
 
 export function validateInvestigationDraft(
@@ -56,11 +58,9 @@ export function validateInvestigationDraft(
       ? 'Maximum duration must be at least the minimum duration.'
       : undefined;
   const summary = draft.summary.trim();
-  const summaryError = !summary
-    ? 'Enter a summary.'
-    : [...summary].length > 4096
-      ? 'Summary must be at most 4096 characters.'
-      : undefined;
+  const summaryError =
+    required(summary, 'Enter a summary.') ??
+    ([...summary].length > 4096 ? 'Summary must be at most 4096 characters.' : undefined);
   const runId = draft.runId.trim();
   const tool = draft.tool.trim();
 

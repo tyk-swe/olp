@@ -1,18 +1,9 @@
-import type { ReadonlyURLSearchParams } from '$app/state';
 import type { MediaJobFilters } from '#lib/features/media/api.js';
 import { MEDIA_JOB_LIFECYCLES, MEDIA_JOB_STATES } from '#lib/management/enums.js';
 import { MEDIA_JOB_PAGE_SIZE } from '#lib/management/pageSizes.js';
-import { filteredListState, type FilteredListState } from '#lib/listing/pagination.js';
-import {
-  formTimeValue,
-  preservedTime,
-  querySearch,
-  rangeProblem,
-  readForm,
-  timeProblem,
-  uuidProblem
-} from '#lib/listing/filters.js';
-import type { ListUrlSpec } from '#lib/listing/urlSync.svelte.js';
+import { filteredUrlList } from '#lib/listing/filteredUrlList.js';
+import { preservedTime, rangeProblem, timeProblem, uuidProblem } from '#lib/listing/filters.js';
+import type { FilteredListState } from '#lib/listing/pagination.js';
 
 export type MediaJobForm = {
   route: string;
@@ -49,19 +40,6 @@ export function mediaJobFilters(state: MediaJobForm, applied?: MediaJobQuery): M
     created_before: preservedTime(state.createdBefore, applied?.created_before)
   };
 }
-
-export const mediaJobList = filteredListState({
-  emptyForm: (): MediaJobForm => ({
-    route: '',
-    jobState: '',
-    lifecycle: '',
-    apiKeyId: '',
-    providerId: '',
-    createdAfter: '',
-    createdBefore: ''
-  }),
-  toQuery: mediaJobFilters
-});
 
 export function mediaJobTone(state: string): 'success' | 'warning' | 'danger' {
   if (state === 'succeeded') return 'success';
@@ -104,30 +82,18 @@ export function mediaJobProblem(form: MediaJobForm, fromUrl = false, applied?: M
   return rangeProblem(query.created_after, query.created_before, 'Created before must be later than created after.');
 }
 
-export function readMediaJobForm(search: ReadonlyURLSearchParams): MediaJobForm {
-  return readForm<MediaJobForm>(search, params);
-}
-
-export function mediaJobState(search: ReadonlyURLSearchParams): MediaJobListState {
-  const form = readMediaJobForm(search);
-  return {
-    ...mediaJobList.empty(),
-    ...form,
-    applied: mediaJobFilters(form),
-    createdAfter: formTimeValue(form.createdAfter),
-    createdBefore: formTimeValue(form.createdBefore)
-  };
-}
-
-export function mediaJobSearch(applied: MediaJobQuery): string {
-  return querySearch(applied, Object.values(params));
-}
-
-export const mediaJobUrl: ListUrlSpec<MediaJobListState> = {
+const mediaJobUrlList = filteredUrlList<MediaJobForm, MediaJobQuery>({
   path: 'media-jobs',
+  params,
+  timeFields: ['createdAfter', 'createdBefore'],
+  toQuery: mediaJobFilters,
+  problem: mediaJobProblem
+});
+
+export const {
+  list: mediaJobList,
+  readForm: readMediaJobForm,
   state: mediaJobState,
-  search: (search) => {
-    const form = readMediaJobForm(search);
-    return mediaJobProblem(form, true) ? null : mediaJobSearch(mediaJobFilters(form));
-  }
-};
+  search: mediaJobSearch,
+  url: mediaJobUrl
+} = mediaJobUrlList;

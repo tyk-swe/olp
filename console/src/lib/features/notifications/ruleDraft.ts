@@ -1,4 +1,4 @@
-import { validated, type FieldErrors, type Validation } from '#lib/editing/validation.js';
+import { required, validated, wholeNumber, type FieldErrors, type Validation } from '#lib/editing/validation.js';
 import type { components } from '#lib/management/schema.js';
 import type { CreateNotificationRuleInput, NotificationEvent } from './api';
 
@@ -44,72 +44,55 @@ function thresholdFields(threshold: string, recovery: string): readonly Configur
     ...samples
   ];
 }
-export const notificationEvents: Record<NotificationEvent, EventDefinition> = {
-  'budget.threshold': { event: 'budget.threshold', label: 'Budget threshold', scope: 'project', fields: [] },
-  'budget.exhausted': { event: 'budget.exhausted', label: 'Budget exhausted', scope: 'project', fields: [cooldown] },
-  'provider.grant.lapsed': { event: 'provider.grant.lapsed', label: 'Grant lapsed', scope: 'installation', fields: [] },
-  'provider.circuit.open': {
-    event: 'provider.circuit.open',
-    label: 'Provider circuit opened',
-    scope: 'installation',
-    fields: [cooldown]
-  },
-  'provider.circuit.closed': {
-    event: 'provider.circuit.closed',
-    label: 'Provider circuit closed',
-    scope: 'installation',
-    fields: [cooldown]
-  },
-  'provider.error_rate': {
-    event: 'provider.error_rate',
-    label: 'Provider error rate',
-    scope: 'installation',
-    fields: thresholdFields('Error-rate threshold', 'Recovery threshold')
-  },
-  'provider.credential.failing': {
-    event: 'provider.credential.failing',
-    label: 'Provider credential failing',
-    scope: 'installation',
-    fields: thresholdFields('Failure count threshold', 'Recovery threshold')
-  },
-  'route.latency': {
-    event: 'route.latency',
-    label: 'Route latency',
-    scope: 'project',
-    fields: thresholdFields('Latency threshold ms', 'Recovery threshold ms')
-  },
-  'model.retirement': {
-    event: 'model.retirement',
-    label: 'Model retirement',
-    scope: 'project',
-    fields: [{ key: 'lead_days', label: 'Lead days', inputmode: 'numeric' }, cooldown]
-  },
-  'runtime.install_failed': {
-    event: 'runtime.install_failed',
-    label: 'Runtime install failed',
-    scope: 'installation',
-    fields: [cooldown]
-  },
-  'worker.stale': { event: 'worker.stale', label: 'Worker stale', scope: 'installation', fields: [cooldown] },
-  'key.expiring': {
-    event: 'key.expiring',
-    label: 'Key expiry or rotation due',
-    scope: 'project',
-    fields: [{ key: 'lead_time_seconds', label: 'Lead time seconds', inputmode: 'numeric' }]
-  },
-  'report.spend': { event: 'report.spend', label: 'Spend report', scope: 'project', fields: [] },
-  'spend.spike': {
-    event: 'spend.spike',
-    label: 'Daily spend spike',
-    scope: 'project',
-    fields: [
+type EventRow = readonly [label: string, scope: EventDefinition['scope'], fields?: readonly ConfigurationField[]];
+function eventDefinitions(
+  rows: Readonly<Record<NotificationEvent, EventRow>>
+): Record<NotificationEvent, EventDefinition> {
+  return Object.fromEntries(
+    Object.entries(rows).map(([event, [label, scope, fields = []]]) => [event, { event, label, scope, fields }])
+  ) as Record<NotificationEvent, EventDefinition>;
+}
+export const notificationEvents = eventDefinitions({
+  'budget.threshold': ['Budget threshold', 'project'],
+  'budget.exhausted': ['Budget exhausted', 'project', [cooldown]],
+  'provider.grant.lapsed': ['Grant lapsed', 'installation'],
+  'provider.circuit.open': ['Provider circuit opened', 'installation', [cooldown]],
+  'provider.circuit.closed': ['Provider circuit closed', 'installation', [cooldown]],
+  'provider.error_rate': [
+    'Provider error rate',
+    'installation',
+    thresholdFields('Error-rate threshold', 'Recovery threshold')
+  ],
+  'provider.credential.failing': [
+    'Provider credential failing',
+    'installation',
+    thresholdFields('Failure count threshold', 'Recovery threshold')
+  ],
+  'route.latency': ['Route latency', 'project', thresholdFields('Latency threshold ms', 'Recovery threshold ms')],
+  'model.retirement': [
+    'Model retirement',
+    'project',
+    [{ key: 'lead_days', label: 'Lead days', inputmode: 'numeric' }, cooldown]
+  ],
+  'runtime.install_failed': ['Runtime install failed', 'installation', [cooldown]],
+  'worker.stale': ['Worker stale', 'installation', [cooldown]],
+  'key.expiring': [
+    'Key expiry or rotation due',
+    'project',
+    [{ key: 'lead_time_seconds', label: 'Lead time seconds', inputmode: 'numeric' }]
+  ],
+  'report.spend': ['Spend report', 'project'],
+  'spend.spike': [
+    'Daily spend spike',
+    'project',
+    [
       { key: 'baseline_days', label: 'Baseline days', inputmode: 'numeric' },
       { key: 'minimum_history_days', label: 'Minimum history days', inputmode: 'numeric' },
       { key: 'increase_percent', label: 'Increase percent', inputmode: 'decimal' },
       { key: 'minimum_increase', label: 'Minimum increase', inputmode: 'decimal' }
     ]
-  }
-};
+  ]
+});
 
 type Values = Partial<Record<FieldKey, string>>;
 export type RuleConfigurationDraft = {
@@ -155,17 +138,17 @@ export function resetRuleDraft(draft: RuleDraft): RuleDraft {
 
 function identityErrors(draft: RuleDraft): FieldErrors<RuleField> {
   return {
-    name: draft.name.trim() ? undefined : 'Enter a rule name.',
-    destinationId: draft.destinationId ? undefined : 'Choose a destination.'
+    name: required(draft.name.trim(), 'Enter a rule name.'),
+    destinationId: required(draft.destinationId, 'Choose a destination.')
   };
 }
 
 function subjectErrors(draft: RuleDraft): FieldErrors<RuleField> {
-  if (draft.event === 'key.expiring') return { subjectId: draft.subjectId ? undefined : 'Choose an API key.' };
+  if (draft.event === 'key.expiring') return { subjectId: required(draft.subjectId, 'Choose an API key.') };
   if (draft.event !== 'budget.threshold') return {};
   const threshold = Number(draft.threshold);
   return {
-    subjectId: draft.subjectId ? undefined : 'Choose a budget subject.',
+    subjectId: required(draft.subjectId, 'Choose a budget subject.'),
     threshold:
       Number.isInteger(threshold) && threshold >= 1 && threshold <= 100
         ? undefined
@@ -237,9 +220,11 @@ function configurationErrors(draft: RuleConfigurationDraft): FieldErrors<FieldKe
   return Object.fromEntries(
     notificationEvents[draft.event].fields.flatMap((field) => {
       const value = (draft.values[field.key] ?? '').trim();
-      return value && field.inputmode === 'numeric' && (!/^\d+$/.test(value) || !Number.isSafeInteger(Number(value)))
-        ? [[field.key, `${field.label} must be a whole number.`]]
-        : [];
+      const error =
+        value && field.inputmode === 'numeric'
+          ? wholeNumber(value, {}, `${field.label} must be a whole number.`)
+          : undefined;
+      return error ? [[field.key, error]] : [];
     })
   );
 }

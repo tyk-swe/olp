@@ -6,6 +6,7 @@ import tseslint from 'typescript-eslint';
 const tsFiles = ['**/*.{ts,tsx}'];
 const scriptFiles = ['eslint.config.mjs', 'scripts/**/*.mjs', 'prettier.config.js'];
 const svelteFiles = ['src/**/*.svelte', 'tests/**/*.svelte'];
+const javaScriptRules = js.configs.recommended.rules;
 const typeScriptRecommendedRules = tseslint.configs.recommended.reduce(
   (rules, config) => ({ ...rules, ...config.rules }),
   {}
@@ -24,12 +25,11 @@ export default [
   },
   ...svelte.configs['flat/recommended'],
   {
-    ...js.configs.recommended,
     files: scriptFiles,
     languageOptions: { sourceType: 'module', globals: globals.node },
-    rules: { ...js.configs.recommended.rules, 'prefer-const': 'error' }
+    rules: { ...javaScriptRules, 'prefer-const': 'error' }
   },
-  { ...js.configs.recommended, files: tsFiles },
+  { files: tsFiles, rules: javaScriptRules },
   ...tseslint.configs.recommended.map((config) => ({ ...config, files: tsFiles })),
   {
     files: tsFiles,
@@ -44,7 +44,7 @@ export default [
     plugins: { '@typescript-eslint': tseslint.plugin },
     languageOptions: { globals: globals.browser, parserOptions: { parser: tseslint.parser } },
     rules: {
-      ...js.configs.recommended.rules,
+      ...javaScriptRules,
       ...typeScriptRecommendedRules,
       // svelte/prefer-const replaces it so `$props()` and `$derived()` may stay `let`.
       'prefer-const': 'off',

@@ -1,4 +1,11 @@
-import { validated, type FieldErrors, type Validation } from '#lib/editing/validation.js';
+import {
+  formProblem,
+  required,
+  validated,
+  wholeNumber,
+  type FieldErrors,
+  type Validation
+} from '#lib/editing/validation.js';
 import { validRouteSlug } from '#lib/routeIdentity.js';
 import type {
   CodeAccount,
@@ -9,7 +16,6 @@ import type {
   CodeResearchService,
   CodeRouteWrite
 } from '#lib/features/code-mode/api.js';
-import { extraUsageValue, nativeModels, tokenLimit } from './presentation';
 
 export type ResourceEditorProps<Current> = {
   current?: Current;
@@ -34,7 +40,7 @@ export type AliasRow = { readonly id: string; alias: string; target: string };
 
 export type ModelPoolRow = { readonly id: string; publicModel: string; targets: string[] };
 
-const MODEL_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,199}$/;
+export const MODEL_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,199}$/;
 
 export function parseModelTokens(value: string): string[] {
   return value
@@ -45,6 +51,43 @@ export function parseModelTokens(value: string): string[] {
 
 export function isValidModelIdentifier(value: string): boolean {
   return MODEL_PATTERN.test(value);
+}
+
+export function showsExtraUsage(adapter: string | null | undefined): boolean {
+  return adapter === 'kimi_code';
+}
+
+export function extraUsageValue(
+  adapter: string | null | undefined,
+  selected: string,
+  recorded: boolean | null | undefined
+): boolean | null {
+  if (!showsExtraUsage(adapter)) return recorded ?? null;
+  if (selected === '') return null;
+  return selected === 'true';
+}
+
+export function nativeModels(value: string): Validation<string[], never> {
+  const models = value.split(/[\s,]+/).filter(Boolean);
+  if (
+    !models.length ||
+    models.length > 100 ||
+    models.some((model) => !MODEL_PATTERN.test(model)) ||
+    new Set(models).size !== models.length
+  ) {
+    return formProblem('Enter 1–100 unique native model identifiers, separated by spaces or commas.');
+  }
+  return { ok: true, value: models };
+}
+
+export function tokenLimit(value: string): Validation<number | null, never> {
+  if (!value.trim()) return { ok: true, value: null };
+  const error = wholeNumber(
+    value,
+    { min: 1 },
+    'Token limits must be positive whole numbers no greater than 9007199254740991.'
+  );
+  return error ? formProblem(error) : { ok: true, value: Number(value) };
 }
 
 export function aliasesToRows(aliases: Readonly<Record<string, string>> | undefined): AliasRow[] {
@@ -64,7 +107,7 @@ export function validateAccount(draft: {
   name: string;
   providerId: string;
   credentialId: string;
-  models: string | readonly string[];
+  models: readonly string[];
   qwenTokenPlan: boolean;
   cycleAnchor: string;
   maxConcurrency: number | undefined;
@@ -73,12 +116,11 @@ export function validateAccount(draft: {
   extraUsage: string;
   recordedExtraUsage: boolean | null | undefined;
 }): Validation<CodeAccountWrite, AccountField> {
-  const modelText = typeof draft.models === 'string' ? draft.models : draft.models.join('\n');
-  const checkedModels = nativeModels(modelText);
+  const checkedModels = nativeModels(draft.models.join('\n'));
   const errors: FieldErrors<AccountField> = {
-    name: draft.name.trim() ? undefined : 'Enter an account name.',
-    providerId: draft.providerId ? undefined : 'Choose or create a subscription connection.',
-    credentialId: draft.credentialId ? undefined : 'Sign in or select an enrolled credential first.',
+    name: required(draft.name.trim(), 'Enter an account name.'),
+    providerId: required(draft.providerId, 'Choose or create a subscription connection.'),
+    credentialId: required(draft.credentialId, 'Sign in or select an enrolled credential first.'),
     models: checkedModels.ok ? undefined : (checkedModels.formError ?? 'Enter 1–100 unique native model identifiers.'),
     maxConcurrency:
       draft.maxConcurrency != null &&
@@ -140,7 +182,7 @@ export function validatePool(draft: {
   keyIds: readonly string[];
 }): Validation<CodePoolWrite, PoolField> {
   const errors: FieldErrors<PoolField> = {
-    name: draft.name.trim() ? undefined : 'Enter a pool name.',
+    name: required(draft.name.trim(), 'Enter a pool name.'),
     owner: draft.kind === 'personal' && !draft.owner ? 'Choose a project member to own this personal pool.' : undefined,
     accountIds: draft.accountIds.length > 100 ? 'A pool accepts at most 100 accounts.' : undefined,
     keyIds: draft.keyIds.length > 100 ? 'A pool accepts at most 100 explicit keys.' : undefined
@@ -162,23 +204,13 @@ export function validatePool(draft: {
 }
 
 function resolveAliases(
-  input: string | readonly AliasRow[],
+  input: readonly AliasRow[],
   models: readonly string[],
   rewriting: boolean
 ): { value: Record<string, string>; error?: string } {
-  const pairs: [string, string][] =
-    typeof input === 'string'
-      ? input
-          .split('\n')
-          .map((line) => line.trim())
-          .filter(Boolean)
-          .map((line) => {
-            const parts = line.split('=').map((part) => part.trim());
-            return [parts[0] ?? '', parts.length === 2 ? (parts[1] ?? '') : ''];
-          })
-      : input
-          .filter((row) => row.alias.trim() || row.target.trim())
-          .map((row) => [row.alias.trim(), row.target.trim()]);
+  const pairs: [string, string][] = input
+    .filter((row) => row.alias.trim() || row.target.trim())
+    .map((row) => [row.alias.trim(), row.target.trim()]);
   if (!pairs.length) return { value: {} };
   if (!rewriting) {
     return { value: {}, error: 'Enable model rewriting to publish aliases.' };
@@ -200,32 +232,14 @@ function resolveAliases(
 }
 
 function resolveModelPools(
-  input: string | readonly ModelPoolRow[],
+  input: readonly ModelPoolRow[],
   models: readonly string[],
   aliases: Readonly<Record<string, string>>,
   rewriting: boolean
 ): { value: Record<string, string[]>; error?: string } {
-  const entries: [string, string[]][] =
-    typeof input === 'string'
-      ? input
-          .split('\n')
-          .map((line) => line.trim())
-          .filter(Boolean)
-          .map((line) => {
-            const parts = line.split('=').map((part) => part.trim());
-            return [
-              parts[0] ?? '',
-              parts.length === 2
-                ? (parts[1] ?? '')
-                    .split(',')
-                    .map((item) => item.trim())
-                    .filter(Boolean)
-                : []
-            ];
-          })
-      : input
-          .filter((row) => row.publicModel.trim() || row.targets.length > 0)
-          .map((row) => [row.publicModel.trim(), row.targets.map((item) => item.trim()).filter(Boolean)]);
+  const entries: [string, string[]][] = input
+    .filter((row) => row.publicModel.trim() || row.targets.length > 0)
+    .map((row) => [row.publicModel.trim(), row.targets.map((item) => item.trim()).filter(Boolean)]);
   if (!entries.length) return { value: {} };
   if (!rewriting) {
     return { value: {}, error: 'Enable model rewriting to publish recovery model pools.' };
@@ -288,23 +302,19 @@ function resolvePaidTargets(
   return { targets, fallbackTargets };
 }
 
-function isInvalidMaxBodyBytes(value: string): boolean {
-  return !!value && (!/^\d+$/.test(value) || Number(value) < 1 || Number(value) > 1073741824);
-}
-
 export function validateRoute(draft: {
   projectId: string;
   slug: string;
   poolId: string;
   maxBodyBytes: string;
-  models: string | readonly string[];
+  models: readonly string[];
   paidParticipation: boolean;
   paidTargets: PaidTargets;
   paidFallbackTargets: PaidTargets;
   enabled: boolean;
   modelRewriting: boolean;
-  aliases: string | readonly AliasRow[];
-  modelPools: string | readonly ModelPoolRow[];
+  aliases: readonly AliasRow[];
+  modelPools: readonly ModelPoolRow[];
   recoveryAttempts: number;
   chatToCodex: boolean;
   messagesToCodex: boolean;
@@ -315,8 +325,7 @@ export function validateRoute(draft: {
   researchAccounts: readonly CodeAccount[];
   researchServices: readonly CodeResearchService[];
 }): Validation<CodeRouteWrite, RouteField> {
-  const modelText = typeof draft.models === 'string' ? draft.models : draft.models.join('\n');
-  const checkedModels = nativeModels(modelText);
+  const checkedModels = nativeModels(draft.models.join('\n'));
   const modelList = checkedModels.ok ? checkedModels.value : [];
   const checkedAliases = resolveAliases(draft.aliases, modelList, draft.modelRewriting);
   const checkedPools = resolveModelPools(draft.modelPools, modelList, checkedAliases.value, draft.modelRewriting);
@@ -335,10 +344,14 @@ export function validateRoute(draft: {
     slug: validRouteSlug(draft.slug)
       ? undefined
       : 'Use 1–100 lowercase letters, numbers, dots, underscores or hyphens, starting with a letter or number.',
-    poolId: draft.poolId ? undefined : 'Choose an account pool.',
+    poolId: required(draft.poolId, 'Choose an account pool.'),
     models: checkedModels.ok ? undefined : (checkedModels.formError ?? 'Add at least one native model identifier.'),
-    maxBodyBytes: isInvalidMaxBodyBytes(draft.maxBodyBytes)
-      ? 'Enter a limit from 1 to 1073741824 bytes, or leave blank.'
+    maxBodyBytes: draft.maxBodyBytes
+      ? wholeNumber(
+          draft.maxBodyBytes,
+          { min: 1, max: 1073741824 },
+          'Enter a limit from 1 to 1073741824 bytes, or leave blank.'
+        )
       : undefined,
     aliases: checkedAliases.error,
     modelPools: checkedPools.error,

@@ -1,9 +1,8 @@
-import { readFile, writeFile } from 'node:fs/promises';
-import { join, resolve } from 'node:path';
+import { writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { format, resolveConfig } from 'prettier';
+import { consoleRoot, contract, generatedHeader } from './contract.mjs';
 
-const consoleRoot = resolve(import.meta.dirname, '..');
-const contract = JSON.parse(await readFile(join(consoleRoot, '../management/management.json'), 'utf8'));
 const { schemas } = contract.components;
 
 const billingAuthMode = (credentialProperty) =>
@@ -55,8 +54,6 @@ function declaration([name, schema]) {
 }
 
 const target = join(consoleRoot, 'src/lib/management/enums.ts');
-const source = `// Generated from management/management.json by console/scripts/generate-enums.mjs.
-// Regenerate with \`make api\`; never edit this file.
-${Object.entries(enums).map(declaration).join('\n\n')}
+const source = `${generatedHeader('generate-enums.mjs')}${Object.entries(enums).map(declaration).join('\n\n')}
 `;
 await writeFile(target, await format(source, { ...(await resolveConfig(target)), filepath: target }));

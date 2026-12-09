@@ -62,7 +62,7 @@ function target(draft: IncreaseDraft): IncreaseInput['target'] {
   };
 }
 
-function amountError(amount: string) {
+export function amountError(amount: string) {
   if (!amount) return 'Supply a positive USD amount.';
   return limitsError({ ...limitForm(), daily_cost_limit: amount }) || undefined;
 }
