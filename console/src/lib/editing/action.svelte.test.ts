@@ -2,7 +2,7 @@ import { useAction, useMutation } from './action.svelte';
 import { formProblem, validated } from './validation';
 import { ApiProblem } from '#lib/management/http.js';
 import { authLifecycle } from '#lib/session/lifecycle.js';
-import type { AuthenticatedSession } from '#lib/session/state.js';
+import { authenticatedSession } from '#lib/session/test/fixtures.js';
 import { expect, it, vi } from 'vitest';
 import { mountState } from '#test/mount.js';
 
@@ -87,17 +87,10 @@ it('retires a pending send with the old principal so its late resolution neither
 it('keeps an authentication-scoped action busy through its own transition and stops accepting after unmount', async () => {
   const mounted = mountState(() => useAction(undefined, 'authentication'), { attach: true });
   const action = mounted.value;
-  const session: AuthenticatedSession = {
-    user: {
-      id: 'owner',
-      email: 'owner@example.test',
-      display_name: 'Owner',
-      role: 'owner',
-      access_scope: 'global',
-      operations: []
-    },
-    csrf_token: 'token'
-  };
+  const session = authenticatedSession(
+    { id: 'owner', email: 'owner@example.test', display_name: 'Owner', role: 'owner' },
+    { csrf_token: 'token', session_id: undefined }
+  );
   const first = Promise.withResolvers<string>();
   const accept = vi.fn();
   const firstRun = action.run(() => first.promise, accept);

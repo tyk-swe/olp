@@ -1,5 +1,5 @@
 import { expect, it, onTestFinished, vi } from 'vitest';
-import { json, serve } from '#lib/session/test/transport.js';
+import { json, routes, serve } from '#lib/session/test/transport.js';
 import { eventually } from '#test/eventually.js';
 import { findButton, mountWithState } from '#test/mount.js';
 import InvitationAcceptance from './InvitationAcceptance.svelte';
@@ -14,7 +14,7 @@ it('drops the availability failure once a retry succeeds', async () => {
     .fn<() => Response>()
     .mockReturnValueOnce(json({ title: 'Unavailable', status: 503, detail: 'The service is busy.' }, 503))
     .mockReturnValue(json({ local_login_enabled: true, payload_capture_active: false, oidc_login_enabled: false }));
-  serve((request) => (new URL(request.url).pathname === '/api/v1/auth/capabilities' ? checks() : json({})));
+  serve(routes({ 'GET /api/v1/auth/capabilities': checks }));
   const { target } = mountWithState(InvitationAcceptance, {}, { attach: true });
   const retry = await eventually(() => {
     expect(target.textContent).toContain('The service is busy.');

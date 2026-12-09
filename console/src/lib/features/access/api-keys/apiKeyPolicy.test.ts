@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import type { ApiKey } from '#lib/domain/api-keys/api.js';
+import { apiKey } from './test/fixtures';
 import { buildApiKeyPolicyInput, compileApiKeyPolicy, createApiKeyFormState } from './apiKeyPolicy';
 import { validateApiKey } from './keyValidation';
 
@@ -111,15 +111,13 @@ it('serializes chosen key permissions and limits without adding access', () => {
 
 it('preserves configured key permissions, spending limits and expiry when editing', () => {
   const window = { accrued: '0', limit: '2', window_ends_at: '2030-01-01' };
-  const key: ApiKey = {
+  const key = apiKey({
     id: 'key',
     lookup_id: 'lookup',
     name: 'existing key',
     project_id: 'project',
     project_name: 'project name',
     budget_group_id: 'group',
-    created_by: 'member',
-    created_by_email: 'member@example.test',
     scopes: ['inference', 'agents'],
     allowed_routes: ['route-a'],
     allowed_toolsets: ['tools-a'],
@@ -152,9 +150,8 @@ it('preserves configured key permissions, spending limits and expiry when editin
     budget: { daily: window, monthly: window, weekly: window, unpriced_attempts: 0, cost_basis: 'charge' },
     expires_at: '2030-01-03T12:45:36Z',
     etag: 'etag',
-    created_at: '2026-01-01',
-    regional_limits: {}
-  };
+    created_at: '2026-01-01'
+  });
   const state = createApiKeyFormState(key);
   const saved = buildApiKeyPolicyInput(state, key);
   expect(saved.end_user_policy?.limit_template).toBe('paid');
@@ -200,25 +197,14 @@ it('preserves configured key permissions, spending limits and expiry when editin
 
 it('opens an older key without optional limits or allowlists for editing', () => {
   const window = { accrued: '0', limit: null, window_ends_at: '2030-01-01' };
-  const key: ApiKey = {
+  const key = apiKey({
     id: 'key',
     lookup_id: 'lookup',
     name: 'existing key',
-    project_id: null,
-    project_name: null,
-    budget_group_id: null,
-    created_by: 'member',
-    created_by_email: 'member@example.test',
-    scopes: ['inference'],
-    allowed_routes: [],
-    allow_provider_state: false,
-    response_metadata: false,
-    allowed_attribution_keys: [],
-    budget: { daily: window, monthly: window, unpriced_attempts: 0 },
     etag: 'etag',
     created_at: '2026-01-01',
-    regional_limits: {}
-  };
+    budget: { daily: window, monthly: window, unpriced_attempts: 0 }
+  });
   expect(buildApiKeyPolicyInput(createApiKeyFormState(key), key)).toMatchObject({
     allowed_toolsets: [],
     allowed_agents: [],

@@ -1,15 +1,17 @@
 import { expect, it, vi } from 'vitest';
-import { json, serve } from '#lib/session/test/transport.js';
+import { routes, serve } from '#lib/session/test/transport.js';
 import { eventually } from '#test/eventually.js';
 import { findControl, mountWithState, reportedError, setFieldValue, submitForm } from '#test/mount.js';
 import SetupPage from './SetupPage.svelte';
+import { invalidRequest } from '../test/fixtures';
 
 it('holds the owner form until the server can read a setup token', async () => {
   const configured = vi.fn(() => true).mockReturnValueOnce(false);
-  serve((request) =>
-    new URL(request.url).pathname === '/api/v1/setup/status'
-      ? json({ setup_required: true, bootstrap_token_configured: configured() })
-      : json({ name: 'OpenLLMProxy', logo: '', accent: '#2563eb' })
+  serve(
+    routes({
+      'GET /api/v1/setup/status': () => ({ setup_required: true, bootstrap_token_configured: configured() }),
+      'GET /api/v1/branding': { name: 'OpenLLMProxy', logo: '', accent: '#2563eb' }
+    })
   );
   const { target } = mountWithState(SetupPage, { onDone: vi.fn() });
 
@@ -23,24 +25,16 @@ it('holds the owner form until the server can read a setup token', async () => {
 });
 
 it('moves to the refused owner field and keeps what no field holds', async () => {
-  serve((request) => {
-    if (request.method === 'POST')
-      return json(
-        {
-          title: 'Invalid request',
-          detail: 'The owner account was refused.',
-          status: 422,
-          errors: {
-            setup_token: [{ code: 'invalid', message: 'That token expired.' }],
-            region: [{ code: 'invalid', message: 'Unknown region.' }]
-          }
-        },
-        422
-      );
-    return new URL(request.url).pathname === '/api/v1/setup/status'
-      ? json({ setup_required: true, bootstrap_token_configured: true })
-      : json({ name: 'OpenLLMProxy', logo: '', accent: '#2563eb' });
-  });
+  serve(
+    routes({
+      'POST /api/v1/setup': invalidRequest(
+        { setup_token: 'That token expired.', region: 'Unknown region.' },
+        'The owner account was refused.'
+      ),
+      'GET /api/v1/setup/status': { setup_required: true, bootstrap_token_configured: true },
+      'GET /api/v1/branding': { name: 'OpenLLMProxy', logo: '', accent: '#2563eb' }
+    })
+  );
   const { target } = mountWithState(SetupPage, { onDone: vi.fn() }, { attach: true });
   const input = (label: string) => findControl(target, label);
   await eventually(() => expect(input('Setup token')).not.toBeNull());

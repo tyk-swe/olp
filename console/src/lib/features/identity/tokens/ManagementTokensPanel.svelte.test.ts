@@ -1,24 +1,20 @@
 import { expect, it, vi } from 'vitest';
-import { json, serve } from '#lib/session/test/transport.js';
+import { routes, serve } from '#lib/session/test/transport.js';
 import { eventually } from '#test/eventually.js';
 import { findButton, findControl, mountWithState, reportedError, setFieldValue, submitForm } from '#test/mount.js';
 import ManagementTokensPanel from './ManagementTokensPanel.svelte';
+import { invalidRequest } from '../test/fixtures';
 
 it('reports a refused token at the controls that hold it', async () => {
   const created = vi.fn();
   serve(
-    async (request) => {
-      if (request.method === 'GET') return json({ items: [], next_cursor: null });
-      created(await request.json());
-      return json(
-        {
-          title: 'Invalid request',
-          status: 422,
-          errors: { scopes: [{ code: 'invalid', message: 'Select a delegable scope.' }] }
-        },
-        422
-      );
-    },
+    routes({
+      'GET /api/v1/management-tokens': { items: [], next_cursor: null },
+      'POST /api/v1/management-tokens': async (request) => {
+        created(await request.json());
+        return invalidRequest({ scopes: 'Select a delegable scope.' });
+      }
+    }),
     ['manage_tokens']
   );
   const { target } = mountWithState(ManagementTokensPanel, {}, { attach: true });

@@ -5,26 +5,14 @@ import { clearCsrfToken, getCsrfToken } from './csrf';
 import { AuthenticationLifecycle } from './lifecycle';
 import { SESSION_FRESHNESS_MS } from './sessionFreshness';
 import type { AuthenticatedSession } from './state';
+import { authenticatedSession } from '#lib/session/test/fixtures.js';
 import { eventually } from '#test/eventually.js';
 
-const alice: AuthenticatedSession = {
-  user: {
-    id: 'alice',
-    email: 'alice@example.test',
-    display_name: 'Alice',
-    role: 'operator',
-    access_scope: 'global',
-    operations: []
-  },
-  csrf_token: 'alice-csrf',
-  session_id: 'alice-session'
-};
-
-const bob: AuthenticatedSession = {
-  user: { ...alice.user, id: 'bob', email: 'bob@example.test', display_name: 'Bob' },
-  csrf_token: 'bob-csrf',
-  session_id: 'bob-session'
-};
+const alice = authenticatedSession();
+const bob = authenticatedSession(
+  { id: 'bob', email: 'bob@example.test', display_name: 'Bob' },
+  { csrf_token: 'bob-csrf', session_id: 'bob-session' }
+);
 
 function boundary(session = alice) {
   return {
@@ -33,6 +21,13 @@ function boundary(session = alice) {
     loginDestination: vi.fn(() => '/login'),
     navigate: vi.fn(async () => {})
   };
+}
+
+function registered(session = alice) {
+  const lifecycle = new AuthenticationLifecycle();
+  const service = boundary(session);
+  lifecycle.registerBoundary(service);
+  return { lifecycle, service };
 }
 
 function request(path: string, method = 'GET', signal?: AbortSignal) {
@@ -78,9 +73,7 @@ describe('authentication lifecycle', () => {
   });
 
   it('refreshes a session before a write when its CSRF token is missing', async () => {
-    const lifecycle = new AuthenticationLifecycle();
-    const service = boundary();
-    lifecycle.registerBoundary(service);
+    const { lifecycle, service } = registered();
     lifecycle.establishSession({ ...alice, csrf_token: '' });
 
     const prepared = await lifecycle.prepareRequest(request('/api/v1/providers', 'POST'));
@@ -124,10 +117,8 @@ describe('authentication lifecycle', () => {
   });
 
   it('retains the current session when validation has a temporary error', async () => {
-    const lifecycle = new AuthenticationLifecycle();
-    const service = boundary();
+    const { lifecycle, service } = registered();
     service.loadSession.mockRejectedValue(new Error('Connection unavailable'));
-    lifecycle.registerBoundary(service);
     lifecycle.establishSession(alice);
 
     await expect(lifecycle.validateSession()).resolves.toBeNull();
@@ -143,9 +134,7 @@ describe('authentication lifecycle', () => {
 
   it('revalidates on refocus only once the session is stale or failed', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
-    const lifecycle = new AuthenticationLifecycle();
-    const service = boundary();
-    lifecycle.registerBoundary(service);
+    const { lifecycle, service } = registered();
     lifecycle.establishSession(alice);
 
     await lifecycle.revalidateWhenStale();
@@ -164,10 +153,8 @@ describe('authentication lifecycle', () => {
   });
 
   it('shows an unavailable state when the initial session cannot be loaded', async () => {
-    const lifecycle = new AuthenticationLifecycle();
-    const service = boundary();
+    const { lifecycle, service } = registered();
     service.loadSession.mockRejectedValue(new Error('Connection unavailable'));
-    lifecycle.registerBoundary(service);
 
     await expect(lifecycle.validateSession()).resolves.toBeNull();
     expect(lifecycle.snapshot()).toMatchObject({ phase: 'unavailable', user: null, error: 'Connection unavailable' });
@@ -175,10 +162,8 @@ describe('authentication lifecycle', () => {
   });
 
   it('clears an expired session and navigates to sign in', async () => {
-    const lifecycle = new AuthenticationLifecycle();
-    const service = boundary();
+    const { lifecycle, service } = registered();
     service.loadSession.mockRejectedValue(new ApiProblem({ status: 401, title: 'Expired' }));
-    lifecycle.registerBoundary(service);
     lifecycle.establishSession(alice);
 
     await expect(lifecycle.validateSession()).resolves.toBeNull();
@@ -204,9 +189,7 @@ describe('authentication lifecycle', () => {
   });
 
   it('refreshes an invalid CSRF token and asks the user to retry the write', async () => {
-    const lifecycle = new AuthenticationLifecycle();
-    const service = boundary({ ...alice, csrf_token: 'refreshed' });
-    lifecycle.registerBoundary(service);
+    const { lifecycle, service } = registered({ ...alice, csrf_token: 'refreshed' });
     lifecycle.establishSession(alice);
     const mutation = await lifecycle.prepareRequest(request('/api/v1/providers', 'POST'));
     const response = new Response(JSON.stringify({ type: 'https://openllmproxy.dev/problems/csrf_invalid' }), {
@@ -222,9 +205,7 @@ describe('authentication lifecycle', () => {
   });
 
   it('ignores an unauthorized response from a previous principal', async () => {
-    const lifecycle = new AuthenticationLifecycle();
-    const service = boundary(bob);
-    lifecycle.registerBoundary(service);
+    const { lifecycle, service } = registered(bob);
     lifecycle.establishSession(alice);
     const earlier = await lifecycle.prepareRequest(request('/api/v1/providers'));
     await lifecycle.authenticate(async () => bob);
@@ -236,10 +217,8 @@ describe('authentication lifecycle', () => {
   });
 
   it('gates and clears the previous account when another tab changes the session', async () => {
-    const lifecycle = new AuthenticationLifecycle();
-    const service = boundary(bob);
+    const { lifecycle, service } = registered(bob);
     const client = new QueryClient();
-    lifecycle.registerBoundary(service);
     lifecycle.attachQueryClient(client);
     lifecycle.establishSession(alice);
     client.setQueryData(['providers'], ['alice-only']);
@@ -261,9 +240,7 @@ describe('authentication lifecycle', () => {
   });
 
   it('refreshes a token rotated in another tab and ignores older responses', async () => {
-    const lifecycle = new AuthenticationLifecycle();
-    const service = boundary({ ...alice, csrf_token: 'rotated-in-another-tab' });
-    lifecycle.registerBoundary(service);
+    const { lifecycle, service } = registered({ ...alice, csrf_token: 'rotated-in-another-tab' });
     lifecycle.establishSession(alice);
     const previous = await lifecycle.prepareRequest(request('/api/v1/providers'));
     const disconnect = lifecycle.connectTabs();
@@ -282,10 +259,8 @@ describe('authentication lifecycle', () => {
   });
 
   it('clears protected state and navigates after sign-out', async () => {
-    const lifecycle = new AuthenticationLifecycle();
-    const service = boundary();
+    const { lifecycle, service } = registered();
     const client = new QueryClient();
-    lifecycle.registerBoundary(service);
     lifecycle.attachQueryClient(client);
     lifecycle.establishSession(alice);
     client.setQueryData(['providers'], ['private']);
@@ -303,9 +278,7 @@ describe('authentication lifecycle', () => {
   });
 
   it('restores the session and reports a failed sign-out', async () => {
-    const lifecycle = new AuthenticationLifecycle();
-    const service = boundary();
-    lifecycle.registerBoundary(service);
+    const { lifecycle, service } = registered();
     lifecycle.establishSession(alice);
 
     await expect(

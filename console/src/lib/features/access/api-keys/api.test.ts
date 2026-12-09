@@ -1,86 +1,78 @@
-import { describe, expect, it } from 'vitest';
-import { json, route, serve } from '#lib/session/test/transport.js';
+import { describe, expect, it, vi } from 'vitest';
+import { routes, serve } from '#lib/session/test/transport.js';
 import { createApiKey, revokeApiKey, rotateApiKey, updateApiKey } from './api';
-import type { ApiKey } from '#lib/domain/api-keys/api.js';
+import { apiKey, runtimeGeneration } from './test/fixtures';
 
-const key: ApiKey = {
-  id: 'key-id',
-  lookup_id: 'lookup-id',
-  name: 'Service',
-  etag: '018f1234-5678-7abc-8def-0123456789ab',
-  project_id: null,
-  project_name: null,
-  budget_group_id: null,
-  created_by: 'owner',
-  created_by_email: 'owner@example.test',
-  created_at: '2025-01-01T00:00:00Z',
-  allow_provider_state: false,
-  allowed_attribution_keys: [],
-  allowed_routes: [],
-  response_metadata: false,
-  regional_limits: {},
-  scopes: [],
-  budget: {
-    daily: { accrued: '0', limit: null, window_ends_at: '2025-01-02T00:00:00Z' },
-    monthly: { accrued: '0', limit: null, window_ends_at: '2025-02-01T00:00:00Z' },
-    unpriced_attempts: 0
-  }
-};
-const runtimeGeneration = { id: 'generation-id', sequence: 1 };
+const key = apiKey();
+const input = { name: key.name, allowed_routes: ['route-a'] };
 const secret = {
   id: key.id,
   lookup_id: key.lookup_id,
   secret: 'one-time-secret',
   runtime_generation: runtimeGeneration
 };
+const mutation = { etag: 'next-version', runtime_generation: runtimeGeneration };
+
+type MutationCase = {
+  readonly name: string;
+  readonly operation: string;
+  readonly body?: unknown;
+  readonly headers: Record<string, string>;
+  readonly reply: object;
+  readonly expected: unknown;
+  readonly run: () => Promise<unknown>;
+};
+
+const cases: MutationCase[] = [
+  {
+    name: 'creates a key',
+    operation: 'POST /api/v1/api-keys',
+    body: input,
+    headers: { 'Idempotency-Key': 'create-request' },
+    reply: secret,
+    expected: secret,
+    run: () => createApiKey(input, 'create-request')
+  },
+  {
+    name: 'updates a key',
+    operation: `PATCH /api/v1/api-keys/${key.id}`,
+    body: { name: 'Renamed' },
+    headers: { 'If-Match': `"${key.etag}"` },
+    reply: mutation,
+    expected: mutation,
+    run: () => updateApiKey(key, { name: 'Renamed' })
+  },
+  {
+    name: 'rotates a key',
+    operation: `POST /api/v1/api-keys/${key.id}/rotate`,
+    body: { overlap_seconds: 60 },
+    headers: { 'If-Match': `"${key.etag}"`, 'Idempotency-Key': 'rotate-request' },
+    reply: { ...secret, etag: 'next-version' },
+    expected: { ...secret, etag: 'next-version' },
+    run: () => rotateApiKey(key, 60, 'rotate-request')
+  },
+  {
+    name: 'revokes a key',
+    operation: `POST /api/v1/api-keys/${key.id}/revoke`,
+    headers: { 'If-Match': `"${key.etag}"`, 'Idempotency-Key': 'revoke-request' },
+    reply: mutation,
+    expected: undefined,
+    run: () => revokeApiKey(key, 'revoke-request')
+  }
+];
 
 describe('API key management', () => {
-  it('creates a key using the supplied request identity', async () => {
-    const input = { name: key.name, allowed_routes: ['route-a'] };
-    serve(async (request) => {
-      route(request, 'POST', '/api/v1/api-keys');
-      expect(request.headers.get('Idempotency-Key')).toBe('create-request');
-      expect(await request.json()).toEqual(input);
-      return json(secret);
+  it.each(cases)('$name sends its mutation headers', async (mutationCase) => {
+    const requested = vi.fn(async (request: Request) => {
+      for (const [header, value] of Object.entries(mutationCase.headers)) {
+        expect(request.headers.get(header)).toBe(value);
+      }
+      if ('body' in mutationCase) expect(await request.json()).toEqual(mutationCase.body);
+      return mutationCase.reply;
     });
+    serve(routes({ [mutationCase.operation]: requested }), ['configure']);
 
-    expect(await createApiKey(input, 'create-request')).toEqual(secret);
-  });
-
-  it('updates a key using its quoted revision', async () => {
-    const input = { name: 'Renamed' };
-    const updated = { etag: 'next-version', runtime_generation: runtimeGeneration };
-    serve(async (request) => {
-      route(request, 'PATCH', `/api/v1/api-keys/${key.id}`);
-      expect(request.headers.get('If-Match')).toBe(`"${key.etag}"`);
-      expect(await request.json()).toEqual(input);
-      return json(updated);
-    });
-
-    expect(await updateApiKey(key, input)).toEqual(updated);
-  });
-
-  it('rotates a key using its quoted revision and request identity', async () => {
-    const rotated = { ...secret, etag: 'next-version' };
-    serve(async (request) => {
-      route(request, 'POST', `/api/v1/api-keys/${key.id}/rotate`);
-      expect(request.headers.get('If-Match')).toBe(`"${key.etag}"`);
-      expect(request.headers.get('Idempotency-Key')).toBe('rotate-request');
-      expect(await request.json()).toEqual({ overlap_seconds: 60 });
-      return json(rotated);
-    });
-
-    expect(await rotateApiKey(key, 60, 'rotate-request')).toEqual(rotated);
-  });
-
-  it('revokes a key using its quoted revision and request identity', async () => {
-    serve((request) => {
-      route(request, 'POST', `/api/v1/api-keys/${key.id}/revoke`);
-      expect(request.headers.get('If-Match')).toBe(`"${key.etag}"`);
-      expect(request.headers.get('Idempotency-Key')).toBe('revoke-request');
-      return json({ etag: 'next-version', runtime_generation: runtimeGeneration });
-    });
-
-    await expect(revokeApiKey(key, 'revoke-request')).resolves.toBeUndefined();
+    await expect(mutationCase.run()).resolves.toEqual(mutationCase.expected);
+    expect(requested).toHaveBeenCalledOnce();
   });
 });

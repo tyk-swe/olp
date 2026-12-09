@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest';
-import { json, serve } from '#lib/session/test/transport.js';
+import { routes, serve } from '#lib/session/test/transport.js';
 import { eventually } from '#test/eventually.js';
 import { mountWithState, reportedError, submitForm } from '#test/mount.js';
 import ScimPage from './ScimPage.svelte';
@@ -9,10 +9,8 @@ vi.mock('$app/paths', () => ({ resolve: (path: string) => path }));
 it('reports a membership without its own project at that row', async () => {
   const saves = vi.fn();
   serve(
-    (request) => {
-      if (request.method !== 'GET') saves();
-      if (new URL(request.url).pathname !== '/api/v1/scim/groups') return json({ items: [] });
-      return json({
+    routes({
+      'GET /api/v1/scim/groups': {
         items: [
           {
             id: 'group-id',
@@ -29,8 +27,9 @@ it('reports a membership without its own project at that row', async () => {
             }
           }
         ]
-      });
-    },
+      },
+      'PUT /api/v1/scim/groups/*/mapping': () => saves()
+    }),
     ['access', 'access_read']
   );
   const { target } = mountWithState(ScimPage, {}, { attach: true });

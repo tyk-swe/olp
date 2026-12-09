@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vitest';
 import { flushSync } from 'svelte';
-import { json, serve } from '#lib/session/test/transport.js';
+import { json, routes, serve } from '#lib/session/test/transport.js';
 import { eventually } from '#test/eventually.js';
 import { clickButton, findButton, mountWithState } from '#test/mount.js';
 import MembersPanel from './MembersPanel.svelte';
@@ -21,19 +21,16 @@ it('changes a member role only after the change is confirmed', async () => {
   const patched = vi.fn<(body: unknown) => void>();
   const write = Promise.withResolvers<Response>();
   serve(
-    async (request) => {
-      const path = new URL(request.url).pathname;
-      if (request.method === 'PATCH') {
+    routes({
+      'PATCH /api/v1/users/*': async (request) => {
         patched(await request.json());
         return write.promise;
+      },
+      '/api/v1/auth/capabilities': { local_login_enabled: true, oidc_login_enabled: false },
+      'GET /api/v1/users': {
+        items: [member, { ...member, id: 'other-member', display_name: 'Other member', active: false }]
       }
-      if (path === '/api/v1/auth/capabilities') return json({ local_login_enabled: true, oidc_login_enabled: false });
-      if (path === '/api/v1/users')
-        return json({
-          items: [member, { ...member, id: 'other-member', display_name: 'Other member', active: false }]
-        });
-      return json({ items: [] });
-    },
+    }),
     ['read', 'access']
   );
   const { target } = mountWithState(MembersPanel, undefined, { attach: true });
@@ -71,12 +68,11 @@ it('changes a member role only after the change is confirmed', async () => {
 it('names each person whose bulk change failed', async () => {
   const second = { ...member, id: 'second-member', display_name: 'Sam Second' };
   serve(
-    (request) => {
-      const path = new URL(request.url).pathname;
-      if (request.method !== 'PATCH') return json({ items: [member, second] });
-      if (path.endsWith(member.id)) return json({ ...member, active: false });
-      return json({ title: 'Conflict', status: 409, detail: 'This member changed.' }, 409);
-    },
+    routes({
+      'GET /api/v1/users': { items: [member, second] },
+      [`PATCH /api/v1/users/${member.id}`]: { ...member, active: false },
+      'PATCH /api/v1/users/*': json({ title: 'Conflict', status: 409, detail: 'This member changed.' }, 409)
+    }),
     ['access_read', 'access']
   );
   const { target } = mountWithState(MembersPanel, undefined, { attach: true });
@@ -101,11 +97,12 @@ it('names each person whose bulk change failed', async () => {
 it('keeps the current rows read only while the next page loads', async () => {
   const nextPage = Promise.withResolvers<Response>();
   serve(
-    (request) => {
-      const url = new URL(request.url);
-      if (url.pathname !== '/api/v1/users') return json({ items: [] });
-      return url.searchParams.has('cursor') ? nextPage.promise : json({ items: [member], next_cursor: 'next-page' });
-    },
+    routes({
+      'GET /api/v1/users': (request) =>
+        new URL(request.url).searchParams.has('cursor')
+          ? nextPage.promise
+          : { items: [member], next_cursor: 'next-page' }
+    }),
     ['access_read', 'access']
   );
   const { target } = mountWithState(MembersPanel);
@@ -125,13 +122,12 @@ it('keeps the current rows read only while the next page loads', async () => {
 
 it('can return to the previous member page when the next page is empty', async () => {
   serve(
-    (request) => {
-      const url = new URL(request.url);
-      if (url.pathname === '/api/v1/users' && !url.searchParams.has('cursor')) {
-        return json({ items: [member], next_cursor: 'next-page' });
-      }
-      return json({ items: [], next_cursor: null });
-    },
+    routes({
+      'GET /api/v1/users': (request) =>
+        new URL(request.url).searchParams.has('cursor')
+          ? { items: [], next_cursor: null }
+          : { items: [member], next_cursor: 'next-page' }
+    }),
     ['access_read']
   );
   const { target } = mountWithState(MembersPanel);

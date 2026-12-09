@@ -1,9 +1,9 @@
 import { flushSync } from 'svelte';
-import { assert, expect, it } from 'vitest';
+import { expect, it } from 'vitest';
 import { projectKeys } from '#lib/domain/projects/projectKeys.js';
-import { json, serve } from '#lib/session/test/transport.js';
+import { json, problem, routes, serve } from '#lib/session/test/transport.js';
 import { eventually } from '#test/eventually.js';
-import { clickButton, mountWithState, setFieldValue } from '#test/mount.js';
+import { clickButton, findControl, mountWithState, setFieldValue } from '#test/mount.js';
 import ProjectPoliciesPage from './ProjectPoliciesPage.svelte';
 
 const projectId = '00000000-0000-4000-8000-000000000010';
@@ -11,15 +11,15 @@ const projectId = '00000000-0000-4000-8000-000000000010';
 it('keeps an unsaved policy edit when a later membership refresh fails', async () => {
   let reachable = true;
   serve(
-    (request) => {
-      const { pathname } = new URL(request.url);
-      if (pathname === '/api/v1/project-memberships')
-        return reachable
-          ? json({ items: [{ id: projectId, name: 'Atlas', role: 'manager' }] })
-          : json({ title: 'Service Unavailable', status: 503 }, 503);
-      if (pathname.endsWith('/route-groups')) return json({ groups: { chat: ['alpha'] }, etag: 'loaded' });
-      return json({ title: 'Not Found', status: 404 }, 404);
-    },
+    routes({
+      'GET /api/v1/project-memberships': () =>
+        reachable
+          ? { items: [{ id: projectId, name: 'Atlas', role: 'manager' }] }
+          : problem(503, 'Service Unavailable'),
+      [`GET /api/v1/projects/${projectId}/route-groups`]: { groups: { chat: ['alpha'] }, etag: 'loaded' },
+      'GET /api/v1/projects/*': problem(404, 'Not Found'),
+      'GET /api/v1/projects/*/*': problem(404, 'Not Found')
+    }),
     ['read', 'keys']
   );
   const { target, client } = mountWithState(
@@ -27,10 +27,9 @@ it('keeps an unsaved policy edit when a later membership refresh fails', async (
     { projectId },
     { attach: true, configureClient: (client) => client.setDefaultOptions({ queries: { retry: false } }) }
   );
-  const memberRoutes = () =>
-    [...target.querySelectorAll('label')].find((label) => label.textContent.trim() === 'Member routes')?.control;
-  await eventually(() => assert.instanceOf(memberRoutes(), HTMLTextAreaElement));
-  const field = memberRoutes() as HTMLTextAreaElement;
+  const memberRoutes = () => findControl(target, 'Member routes', HTMLTextAreaElement);
+  await eventually(() => expect(memberRoutes().value).toBe('alpha'));
+  const field = memberRoutes();
   setFieldValue(field, 'alpha, beta');
 
   reachable = false;
@@ -53,19 +52,18 @@ it('reloads members that did not load and pages through them', async () => {
   });
   let reachable = false;
   serve(
-    (request) => {
-      const { pathname, searchParams } = new URL(request.url);
-      if (pathname === '/api/v1/project-memberships')
-        return json({ items: [{ id: projectId, name: 'Atlas', role: 'manager' }] });
-      if (pathname === `/api/v1/projects/${projectId}`) return json({ id: projectId, name: 'Atlas', etag: 'loaded' });
-      if (pathname === `/api/v1/projects/${projectId}/members`) {
+    routes({
+      'GET /api/v1/project-memberships': { items: [{ id: projectId, name: 'Atlas', role: 'manager' }] },
+      [`GET /api/v1/projects/${projectId}`]: { id: projectId, name: 'Atlas', etag: 'loaded' },
+      'GET /api/v1/projects/*': problem(404, 'Not Found'),
+      [`GET /api/v1/projects/${projectId}/members`]: (request) => {
         if (!reachable) return json({ title: 'Service Unavailable', status: 503, detail: unavailable }, 503);
-        return searchParams.get('cursor') === 'second'
-          ? json({ items: [member('Robin Sample')] })
-          : json({ items: [member('Casey Example')], next_cursor: 'second' });
-      }
-      return json({ title: 'Not Found', status: 404 }, 404);
-    },
+        return new URL(request.url).searchParams.get('cursor') === 'second'
+          ? { items: [member('Robin Sample')] }
+          : { items: [member('Casey Example')], next_cursor: 'second' };
+      },
+      'GET /api/v1/projects/*/*': problem(404, 'Not Found')
+    }),
     ['read', 'manage_projects']
   );
   const { target } = mountWithState(

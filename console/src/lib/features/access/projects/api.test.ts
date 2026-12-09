@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { json, route, serve } from '#lib/session/test/transport.js';
+import { json, routes, serve } from '#lib/session/test/transport.js';
 import {
   createProject,
   getProjectAttributionBudgets,
@@ -16,29 +16,10 @@ import {
   renameProject
 } from './api';
 import { getProjectRouteGroups } from '#lib/domain/projects/api.js';
-import type { Project, ProjectMember } from '#lib/domain/projects/api.js';
+import { project as projectFixture, projectMember } from '#lib/domain/projects/test/fixtures.js';
 
-const project: Project = {
-  id: 'project-id',
-  name: 'Project',
-  etag: '018f1234-5678-7abc-8def-0123456789ab',
-  created_at: '2026-01-01T00:00:00Z',
-  updated_at: '2026-01-01T00:00:00Z',
-  created_by: 'owner-id',
-  created_by_email: 'owner@example.test',
-  member_count: 1
-};
-const member: ProjectMember = {
-  user_id: 'member-id',
-  email: 'member@example.test',
-  display_name: 'Member',
-  role: 'developer',
-  project_role: 'manager',
-  active: true,
-  added_by: project.created_by,
-  added_by_email: project.created_by_email,
-  created_at: project.created_at
-};
+const project = projectFixture();
+const member = projectMember();
 const projectPath = `/api/v1/projects/${project.id}`;
 const policies = [
   {
@@ -87,12 +68,13 @@ const policies = [
 describe('project API', () => {
   it('creates projects with the submitted name and idempotency key', async () => {
     serve(
-      async (request) => {
-        route(request, 'POST', '/api/v1/projects');
-        expect(request.headers.get('Idempotency-Key')).toBe('create-request');
-        expect(await request.json()).toEqual({ name: project.name });
-        return json(project, 201);
-      },
+      routes({
+        'POST /api/v1/projects': async (request) => {
+          expect(request.headers.get('Idempotency-Key')).toBe('create-request');
+          expect(await request.json()).toEqual({ name: project.name });
+          return json(project, 201);
+        }
+      }),
       ['configure']
     );
 
@@ -100,42 +82,42 @@ describe('project API', () => {
   });
 
   it('quotes the displayed revision when renaming a project or changing its members', async () => {
-    const handler = vi.fn(async (request: Request) => {
-      const path = new URL(request.url).pathname;
-      expect(path).toBe(request.method === 'PATCH' ? projectPath : `${projectPath}/members/${member.user_id}`);
-      route(request, request.method === 'PATCH' ? 'PATCH' : request.method === 'PUT' ? 'PUT' : 'DELETE', path);
+    const writes = vi.fn();
+    const revised = (reply: unknown, body?: object) => async (request: Request) => {
+      writes(request);
       expect(request.headers.get('If-Match')).toBe(`"${project.etag}"`);
-      if (request.method === 'PATCH') {
-        expect(await request.json()).toEqual({ name: 'Renamed' });
-        return json({ ...project, name: 'Renamed' });
-      }
-      if (request.method === 'PUT') {
-        expect(await request.json()).toEqual({ role: 'manager' });
-        return json(member);
-      }
-      return new Response(null, { status: 204 });
-    });
-    serve(handler, ['configure']);
+      if (body) expect(await request.json()).toEqual(body);
+      return reply;
+    };
+    serve(
+      routes({
+        [`PATCH ${projectPath}`]: revised({ ...project, name: 'Renamed' }, { name: 'Renamed' }),
+        [`PUT ${projectPath}/members/${member.user_id}`]: revised(member, { role: 'manager' }),
+        [`DELETE ${projectPath}/members/${member.user_id}`]: revised(undefined)
+      }),
+      ['configure']
+    );
 
     await expect(renameProject(project, 'Renamed')).resolves.toMatchObject({ name: 'Renamed' });
     await expect(putProjectMember(project, member.user_id, 'manager')).resolves.toEqual(member);
     await expect(removeProjectMember(project, member.user_id)).resolves.toBeUndefined();
-    expect(handler).toHaveBeenCalledTimes(3);
+    expect(writes).toHaveBeenCalledTimes(3);
   });
 
   it.each(policies)('reads and updates $name with its own revision', async ({ path, body, response, read, write }) => {
-    const handler = vi.fn(async (request: Request) => {
-      route(request, request.method === 'GET' ? 'GET' : 'PUT', `${projectPath}/${path}`);
-      if (request.method === 'PUT') {
-        expect(request.headers.get('If-Match')).toBe('"policy-version"');
-        expect(await request.json()).toEqual(body);
-      }
-      return json(response);
-    });
-    serve(handler, ['read', 'configure']);
+    serve(
+      routes({
+        [`GET ${projectPath}/${path}`]: response,
+        [`PUT ${projectPath}/${path}`]: async (request: Request) => {
+          expect(request.headers.get('If-Match')).toBe('"policy-version"');
+          expect(await request.json()).toEqual(body);
+          return response;
+        }
+      }),
+      ['read', 'configure']
+    );
 
     await expect(read()).resolves.toEqual(response);
     await expect(write()).resolves.toEqual(response);
-    expect(handler).toHaveBeenCalledTimes(2);
   });
 });

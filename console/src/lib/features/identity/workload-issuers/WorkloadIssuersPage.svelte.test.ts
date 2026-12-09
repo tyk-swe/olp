@@ -1,25 +1,20 @@
 import { expect, it, vi } from 'vitest';
-import { json, serve } from '#lib/session/test/transport.js';
+import { routes, serve } from '#lib/session/test/transport.js';
 import { eventually } from '#test/eventually.js';
 import { findButton, findControl, mountWithState, reportedError, setFieldValue, submitForm } from '#test/mount.js';
 import WorkloadIssuersPage from './WorkloadIssuersPage.svelte';
+import { invalidRequest } from '../test/fixtures';
 
 it('reports a refused issuer inside the editor', async () => {
   const created = vi.fn();
   serve(
-    async (request) => {
-      if (request.method === 'GET') return json({ items: [], next_cursor: null });
-      created(await request.json());
-      return json(
-        {
-          title: 'Invalid request',
-          detail: 'Use secure identity endpoint URLs.',
-          status: 422,
-          errors: { issuer: [{ code: 'invalid', message: 'Use secure identity endpoint URLs.' }] }
-        },
-        422
-      );
-    },
+    routes({
+      'GET /api/v1/workload-issuers': { items: [], next_cursor: null },
+      'POST /api/v1/workload-issuers': async (request) => {
+        created(await request.json());
+        return invalidRequest({ issuer: 'Use secure identity endpoint URLs.' }, 'Use secure identity endpoint URLs.');
+      }
+    }),
     ['access']
   );
   const { target } = mountWithState(WorkloadIssuersPage, {}, { attach: true });

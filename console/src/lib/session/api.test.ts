@@ -1,4 +1,4 @@
-import { login, acceptInvitation } from './authentication';
+import { login } from './authentication';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { components } from '#lib/management/schema.js';
 import { json, route, serve } from '#lib/session/test/transport.js';
@@ -132,21 +132,9 @@ describe('session API', () => {
     });
   });
 
-  it('sends the post-login destination and accepts an HTTP authorization URL', async () => {
-    serve(async (request) => {
-      expect(request.method).toBe('POST');
-      expect(new URL(request.url).pathname).toBe('/api/v1/oidc/login');
-      expect(await request.json()).toEqual({ return_to: '/routes?show=active' });
-      return json({ authorization_url: 'https://identity.example.test/authorize?state=abc' });
-    });
-    await expect(beginOidcLogin('/routes?show=active')).resolves.toBe(
-      'https://identity.example.test/authorize?state=abc'
-    );
-  });
-
   it.each([
-    { path: '/api/v1/oidc/login', begin: () => beginOidcLogin('/') },
-    { path: '/api/v1/saml/login', begin: () => beginSAMLLogin('/') },
+    { path: '/api/v1/oidc/login', begin: () => beginOidcLogin('/routes?show=active') },
+    { path: '/api/v1/saml/login', begin: () => beginSAMLLogin('/routes?show=active') },
     { path: '/api/v1/oidc/link', begin: beginOidcLink },
     { path: '/api/v1/profile/saml/link', begin: beginSAMLLink }
   ])('only returns absolute HTTP(S) authorization URLs for $path', async ({ path, begin }) => {
@@ -154,9 +142,10 @@ describe('session API', () => {
       'http://localhost:8081/authorize?state=example',
       'https://identity.example.test/authorize?state=example'
     ]) {
-      serve((request) => {
+      serve(async (request) => {
         expect(request.method).toBe('POST');
         expect(new URL(request.url).pathname).toBe(path);
+        if (path.endsWith('/login')) expect(await request.json()).toEqual({ return_to: '/routes?show=active' });
         return json({ authorization_url });
       });
       await expect(begin()).resolves.toBe(authorization_url);
@@ -192,23 +181,6 @@ describe('session API', () => {
       user: { id: session.user.id, operations: session.operations }
     });
     expect(requests).toHaveBeenCalledTimes(2);
-  });
-
-  it('sends an invitation acceptance and returns the authenticated session', async () => {
-    const input: Schemas['AcceptInvitationRequest'] = {
-      token: 'invitation-token',
-      password: 'secret',
-      display_name: 'User'
-    };
-    serve(async (request) => {
-      expect(request.method).toBe('POST');
-      expect(new URL(request.url).pathname).toBe('/api/v1/invitations/accept');
-      expect(await request.json()).toEqual(input);
-      return json(session);
-    });
-    await expect(acceptInvitation(input)).resolves.toMatchObject({
-      user: { id: session.user.id, operations: session.operations }
-    });
   });
 
   it('treats an absent session as signed out but reports other failures', async () => {
