@@ -115,12 +115,12 @@ type CodeWritten<Path extends CodeWritablePath> =
 type PostCodeResource = <Path extends CodeWritablePath>(
   method: 'post',
   path: Path,
-  init: { params: { header: { 'Idempotency-Key': string } }; body: CodeWrite }
+  init: { params: { header: ReturnType<typeof createHeaders> }; body: CodeWrite }
 ) => Promise<Fetched<CodeWritten<Path>>>;
 type PutCodeResource = <Path extends CodeWritablePath>(
   method: 'put',
   path: CodeItemPath<Path>,
-  init: { params: { path: { id: string }; header: { 'If-Match': string } }; body: CodeWrite }
+  init: { params: { path: { id: string }; header: ReturnType<typeof ifMatch> }; body: CodeWrite }
 ) => Promise<Fetched<CodeWritten<Path>>>;
 
 const postCodeResource = apiClient.request as PostCodeResource;
