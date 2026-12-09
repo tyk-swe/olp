@@ -2,22 +2,27 @@
   import PageTitle from '#lib/shell/branding/PageTitle.svelte';
   import Dialog from '#lib/components/Dialog.svelte';
   import Button from '#lib/components/Button.svelte';
+  import Callout from '#lib/components/Callout.svelte';
   import QueryTable from '#lib/components/QueryTable.svelte';
   import { notify } from '#lib/components/toasts.svelte.js';
   import { createQuery, useQueryClient } from '@tanstack/svelte-query';
   import ConfirmAction from '#lib/components/ConfirmAction.svelte';
+  import { useMutation } from '#lib/editing/action.svelte.js';
   import { confirmDiscardChanges } from '#lib/editing/unsavedChanges.js';
   import { projectQueries } from '#lib/domain/projects/queries.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
   import { formatDate, formatInteger } from '#lib/format.js';
   import SinkEditor from './SinkEditor.svelte';
   import { listSinks, retireSink, type Sink } from './api';
+  import type { SinkField } from './sinkDraft';
   import { sinkKeys } from './sinkKeys';
 
   const access = useRole();
   const client = useQueryClient();
   const sinks = createQuery(() => ({ queryKey: sinkKeys.all, queryFn: ({ signal }) => listSinks(signal) }));
   const projects = createQuery(projectQueries.memberships);
+  const saveAction = useMutation<SinkField>(() => client.invalidateQueries({ queryKey: sinkKeys.all }));
+  const saveError = $derived(saveAction.error || Object.values(saveAction.fieldErrors).join(' '));
   let selected = $state('');
   let editorVersion = $state(0);
   let editorOpen = $state(false);
@@ -26,9 +31,15 @@
 
   function select(id: string) {
     if (!confirmDiscardChanges(editor?.isDirty() ?? false)) return;
+    saveAction.reset();
     selected = id;
     editorVersion += 1;
     editorOpen = true;
+  }
+  function closeRequested() {
+    if (!confirmDiscardChanges(editor?.isDirty() ?? false)) return false;
+    if (!saveAction.busy) saveAction.reset();
+    return true;
   }
   async function saved(value: Sink) {
     client.setQueryData<Sink[]>(sinkKeys.all, (items = []) =>
@@ -54,10 +65,11 @@
   <div class="page-actions">
     <Button busy={sinks.isFetching} onclick={refresh}>Refresh delivery counts</Button>
     {#if access.allows('POST /api/v1/sinks')}
-      <Button variant="primary" onclick={() => select('')}>New export</Button>
+      <Button variant="primary" disabled={saveAction.busy} onclick={() => select('')}>New export</Button>
     {/if}
   </div>
 </div>
+{#if saveError && !editorOpen}<Callout tone="danger">{saveError}</Callout>{/if}
 <QueryTable
   query={sinks}
   rows={sinks.data}
@@ -93,12 +105,13 @@
     <td>
       <div class="page-actions">
         {#if !value.retired_at && access.allows('PUT /api/v1/sinks/{sink_id}')}
-          <Button small onclick={() => select(value.id)}>Edit</Button>
+          <Button small disabled={saveAction.busy} onclick={() => select(value.id)}>Edit</Button>
         {/if}
         {#if !value.retired_at && access.allows('DELETE /api/v1/sinks/{sink_id}')}
           <ConfirmAction
             small
             danger
+            disabled={saveAction.busy}
             label="Retire export"
             description={`Disable ${value.name}, cancel pending deliveries and remove its credential. Delivery history is retained.`}
             identity={`${value.id}:${value.etag}`}
@@ -116,7 +129,7 @@
     title={current ? `Edit ${current.name}` : 'New signed export'}
     placement="side"
     size="wide"
-    canClose={() => confirmDiscardChanges(editor?.isDirty() ?? false)}
+    canClose={closeRequested}
     onClose={() => {
       editorOpen = false;
       selected = '';
@@ -126,9 +139,11 @@
       {#key `${current?.id ?? 'new'}:${editorVersion}`}
         <SinkEditor
           bind:this={editor}
+          action={saveAction}
           {current}
           cancel={close}
           reload={() => {
+            saveAction.reset();
             editorVersion += 1;
           }}
           projects={projects.data ?? []}

@@ -106,12 +106,18 @@
       : await action.submit(checked.value.create, createExportSink, accept, feedback);
     if (!accepted) await focusFormError(form);
   }
+
+  function closeRequested() {
+    if (!action.busy) action.reset();
+    return true;
+  }
 </script>
 
 <Dialog
   title={editingSink ? 'Edit sink' : 'New telemetry sink'}
   description="Streams logs, traces and usage to a collector you run."
   placement="side"
+  canClose={closeRequested}
   {onClose}
 >
   {#snippet children(close)}

@@ -72,7 +72,6 @@
   }
 
   function closeEditor() {
-    if (!saveAction.busy) saveAction.reset();
     editorOpen = false;
     editingPolicy = null;
   }

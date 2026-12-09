@@ -67,7 +67,6 @@
   }
 
   function closeEditor() {
-    if (!saveAction.busy) saveAction.reset();
     editorOpen = false;
     editingSink = null;
   }
