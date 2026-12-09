@@ -59,6 +59,13 @@ redirects. Writes build their `Idempotency-Key` and `If-Match` headers with
 Keep direct `fetch` calls and raw concurrency or idempotency headers inside
 `#lib/management/`.
 
+A call that needs every item of a collection goes through `collectAll` from
+`#lib/management/pagination.js`, for example
+`collectAll((query) => apiClient.GET('/api/v1/routes', { params: { query }, signal }))`.
+It requests pages at the collection page size and refuses a repeated cursor or
+more than 10,000 items. A collection with its own page size or extra query
+parameters calls `collectCursorPages` directly.
+
 ## Feature ownership
 
 `src/lib/features/` owns product workflows, shared UI lives in
@@ -251,8 +258,14 @@ It is read only, so a component reports a refusal of its own through
 
 `FormField.svelte` renders a labelled control with its error and hands the
 control the `id` and ARIA attributes to spread, while `InputField.svelte`,
-`SelectField.svelte` and `FormErrorSummary.svelte` wrap the common input,
-select and form-error patterns used by `SinkEditor.svelte`. Set `novalidate` on
+`SelectField.svelte`, `TextareaField.svelte`, `CheckField.svelte` and
+`FormErrorSummary.svelte` wrap the common input, select, textarea, checkbox and
+form-error patterns used by `SinkEditor.svelte`. `SelectField` takes its choices
+as `options`, either a list of `{ value, label }` or a record from value to
+label, and `placeholder` adds an empty first choice. `FormActions.svelte` renders
+the submit and cancel buttons at the end of a form, with `busyLabel` while the
+write runs and `sticky` for a long editor. Required fields and whole-number
+inputs use `required` and `wholeNumber` from `src/lib/editing/validation.ts`. Set `novalidate` on
 the form so the browser does not report a second set of errors, render form-level
 errors with `FormErrorSummary.svelte` (which provides `tabindex="-1"` and
 `data-error-summary`), and call `focusFormError(form)` after a failed check or
@@ -270,9 +283,13 @@ names the page it returns to. A page with several views is a route folder whose
 `+layout.svelte` renders `SectionLayout`, which reads the title, description and
 tabs from the navigation tree in `src/lib/shell/navigation-tree/`, so each tab is
 its own URL. A query-backed region goes through `QueryView`, which renders a
-`Skeleton` while loading, a danger `Callout` with the failure message and a retry
-button, an optional empty state, or its children. A refetch keeps the current
-content on screen and a `ScrollTable` marks itself busy. Lists open create and
+`Skeleton` while loading, `QueryError` (a danger `Callout` with the failure
+message and a retry button), an optional empty state, or its children. A refetch
+keeps the current content on screen and a `ScrollTable` marks itself busy. A
+list with one row per item of one query is a `QueryTable`, which takes the
+column labels, the empty state, optional cursor `pages` and a `row` snippet that
+renders the cells. Every button is a `Button` with a `variant`, and `busy`
+disables it and sets `aria-busy`. Lists open create and
 edit forms in a `Dialog` with `placement="side"`. Errors use `Callout` and empty
 regions use `EmptyState`. Rarely used fields go in `Advanced`, copy buttons are
 `CopyButton`, and a switch between a few views of the same data is a
@@ -305,7 +322,9 @@ changes, so verify contrast whenever you edit palette tokens or component colors
 
 The files in `src/styles/` hold the global classes for buttons, fields, cards,
 badges and tables. Extend them instead of restyling them in a component, whose
-own styles should only handle layout. Buttons, badges and tabs are pills. Fields,
+own styles should only handle layout. `.stack` spaces its children in a column
+and `.self-start` keeps a grid child at its own width, so a component needs no
+`<style>` block for those. Buttons, badges and tabs are pills. Fields,
 list items, cards and panels each have a radius token, and nested corners stay
 concentric. Text is in sentence case, and the mono font is only for code and
 identifiers.
@@ -320,3 +339,13 @@ does not animate. Everything stays still under `prefers-reduced-motion`.
 See the [testing guide](../tests/README.md) for the console `unit` and `svelte`
 Vitest projects, Playwright browser journeys, and focused runs. Shared Vitest
 helpers in `tests/unit/support/` are imported through the `#test/*` alias.
+
+Component tests answer API calls with `serve(ops, routes({ ... }))` from
+`src/lib/session/test/transport.ts`. Each key is `'METHOD /path'` or just
+`'/path'`, a `*` matches one path segment, and each value is a JSON body, a
+`Response`, or a function of the request and the matched segments. An unmatched
+GET answers an empty list and any other unmatched request fails with a 501, so a
+test only lists the calls it cares about. `problem(status, title)` builds an
+error reply and `managerMembership` grants the project manager role. Entity
+literals come from the builders in the `test/fixtures.ts` next to the feature,
+domain or session module that owns the entity.
