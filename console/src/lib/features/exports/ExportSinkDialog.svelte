@@ -10,7 +10,7 @@
   import TextareaField from '#lib/components/TextareaField.svelte';
   import { untrack } from 'svelte';
   import { useQueryClient } from '@tanstack/svelte-query';
-  import { useMutation } from '#lib/editing/action.svelte.js';
+  import type { useMutation } from '#lib/editing/action.svelte.js';
   import { focusFormError } from '#lib/editing/focusError.js';
   import { errorMessage } from '#lib/management/http.js';
   import ProjectScopeField from '#lib/domain/projects/ProjectScopeField.svelte';
@@ -31,6 +31,7 @@
   import StripeMeterFields from './StripeMeterFields.svelte';
 
   let {
+    action,
     editingSink,
     canManageInstallation,
     memberships,
@@ -38,18 +39,18 @@
     onClose,
     saved
   }: {
+    action: ReturnType<typeof useMutation<ExportSinkField>>;
     editingSink: ExportSink | null;
     canManageInstallation: boolean;
     memberships: ProjectMembership[];
     canMutate: (project: string | null | undefined) => boolean;
     onClose: () => void;
-    saved: (sink: ExportSink) => void;
+    saved: (updated: boolean) => void;
   } = $props();
 
   const id = $props.id();
   const streamsErrorId = `${id}-streams-error`;
   const client = useQueryClient();
-  const action = useMutation<ExportSinkField>(() => client.invalidateQueries({ queryKey: observabilityKeys.root }));
   const draft = $state(exportSinkDraft(untrack(() => editingSink)));
   const typeOptions = (Object.keys(sinkTypeFormats) as ExportSink['type'][]).map((value) => ({
     value,
@@ -88,9 +89,9 @@
     if (!canMutate(current ? current.project_id : draft.project || null)) return;
     const checked = validateExportSink($state.snapshot(draft), current, !canManageInstallation);
     if (!action.check(checked)) return focusFormError(form);
-    const accept = async (value: ExportSink) => {
+    const accept = async () => {
       await client.invalidateQueries({ queryKey: observabilityKeys.root }, { throwOnError: true });
-      saved(value);
+      saved(Boolean(current));
     };
     const feedback = {
       key: 'save',

@@ -8,7 +8,7 @@
   import SelectField from '#lib/components/SelectField.svelte';
   import { untrack } from 'svelte';
   import { useQueryClient } from '@tanstack/svelte-query';
-  import { useMutation } from '#lib/editing/action.svelte.js';
+  import type { useMutation } from '#lib/editing/action.svelte.js';
   import { focusFormError } from '#lib/editing/focusError.js';
   import { errorMessage } from '#lib/management/http.js';
   import { CAPTURE_PARTS, CAPTURE_REDACTOR_TYPES } from '#lib/management/enums.js';
@@ -28,6 +28,7 @@
   type RedactorOption = components['schemas']['GuardrailResponse'];
 
   let {
+    action,
     editingPolicy,
     canManageInstallation,
     sinkOptions,
@@ -36,21 +37,19 @@
     onClose,
     saved
   }: {
+    action: ReturnType<typeof useMutation<CapturePolicyField>>;
     editingPolicy: CapturePolicy | null;
     canManageInstallation: boolean;
     sinkOptions: CaptureSinkOption[];
     redactors: RedactorOption[];
     canMutate: (project: string | null | undefined) => boolean;
     onClose: () => void;
-    saved: (policy: CapturePolicy) => void;
+    saved: (updated: boolean) => void;
   } = $props();
 
   const id = $props.id();
   const includeErrorId = `${id}-include-error`;
   const client = useQueryClient();
-  const action = useMutation<CapturePolicyField>(() =>
-    client.invalidateQueries({ queryKey: observabilityKeys.capturePolicies() })
-  );
   const draft = $state(capturePolicyDraft(untrack(() => editingPolicy)));
   const eligibleRedactors = $derived(
     redactors.filter(
@@ -96,9 +95,9 @@
     if (!canMutate(current ? current.project_id : draft.project || null)) return;
     const checked = validateCapturePolicy($state.snapshot(draft), current, !canManageInstallation);
     if (!action.check(checked)) return focusFormError(form);
-    const accept = async (value: CapturePolicy) => {
+    const accept = async () => {
       await client.invalidateQueries({ queryKey: observabilityKeys.capturePolicies() }, { throwOnError: true });
-      saved(value);
+      saved(Boolean(current));
     };
     const feedback = {
       key: 'save',

@@ -1,4 +1,5 @@
 import { expect, it, vi } from 'vitest';
+import { toasts } from '#lib/components/toasts.svelte.js';
 import { json, routes, serve } from '#lib/session/test/transport.js';
 import { eventually } from '#test/eventually.js';
 import { clickButton, findButton, findControl, mountWithState, setFieldValue } from '#test/mount.js';
@@ -48,6 +49,34 @@ it('keeps the stored expiry when an edit leaves the expiry picker untouched', as
   expect(button('Delete')?.disabled).toBe(true);
   toggle.resolve(json({ ...policy, enabled: false }));
   await eventually(() => expect(button('Delete')?.disabled).toBe(false));
+});
+
+it('finishes a policy save that is still running when its editor closes', async () => {
+  const update = Promise.withResolvers<Response>();
+  serve(
+    routes({
+      'GET /api/v1/observability/capture': { enabled: true, etag: 'configuration' },
+      'GET /api/v1/observability/capture-policies': { items: [policy] },
+      'GET /api/v1/observability/capture-sinks': captureSinks,
+      'PATCH /api/v1/observability/capture-policies/*': () => update.promise
+    }),
+    ['read', 'settings']
+  );
+  mountWithState(
+    CapturePoliciesPanel,
+    { canManageInstallation: true, canManageProjects: true, canMutate: () => true, ownerOnly: true },
+    { attach: true }
+  );
+
+  await eventually(() => clickButton(document, 'Edit'));
+  await eventually(() => expect(findButton(document, 'Save capture policy')?.disabled).toBe(false));
+  clickButton(document, 'Save capture policy');
+  await eventually(() => expect(findButton(document, 'Saving…')).toBeDefined());
+  document.querySelector('dialog')?.close();
+  await eventually(() => expect(document.querySelector('dialog')).toBeNull());
+  update.resolve(json(policy));
+
+  await eventually(() => expect(toasts.items.map(({ message }) => message)).toEqual(['Capture policy updated']));
 });
 
 it('starts a new capture policy with defaults after editing a scoped policy', async () => {

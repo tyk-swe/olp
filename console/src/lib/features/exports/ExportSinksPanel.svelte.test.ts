@@ -1,4 +1,5 @@
 import { expect, it, vi } from 'vitest';
+import { toasts } from '#lib/components/toasts.svelte.js';
 import { json, routes, serve } from '#lib/session/test/transport.js';
 import { eventually } from '#test/eventually.js';
 import { clickButton, findButton as button, findControl, mountWithState, setFieldValue } from '#test/mount.js';
@@ -47,6 +48,27 @@ it('deletes a sink only after the deletion is confirmed', async () => {
   expect(button(target, 'Delete')?.disabled).toBe(true);
   deletion.resolve(new Response(null, { status: 204 }));
   await eventually(() => expect(button(target, 'Disable')?.disabled).toBe(false));
+});
+
+it('finishes a sink save that is still running when its editor closes', async () => {
+  const listed = vi.fn(() => ({ items: [sink] }));
+  const update = Promise.withResolvers<Response>();
+  serve(
+    routes({ 'GET /api/v1/observability/sinks': listed, 'PATCH /api/v1/observability/sinks/*': () => update.promise }),
+    ['read', 'settings']
+  );
+  const target = renderPanel();
+
+  await eventually(() => clickButton(target, 'Edit'));
+  clickButton(document, 'Save sink');
+  await eventually(() => expect(button(document, 'Saving…')).toBeDefined());
+  document.querySelector('dialog')?.close();
+  await eventually(() => expect(document.querySelector('dialog')).toBeNull());
+  const reads = listed.mock.calls.length;
+  update.resolve(json(sink));
+
+  await eventually(() => expect(toasts.items.map(({ message }) => message)).toEqual(['Sink updated']));
+  expect(listed.mock.calls.length).toBeGreaterThan(reads);
 });
 
 it('refreshes a delivery lookup when the same attempt is submitted again', async () => {

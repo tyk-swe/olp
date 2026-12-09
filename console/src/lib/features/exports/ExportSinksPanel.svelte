@@ -10,11 +10,12 @@
   import { formatDate, stateTitle } from '#lib/format.js';
   import { errorMessage } from '#lib/management/http.js';
   import type { ProjectMembership } from '#lib/domain/projects/api.js';
-  import { useAction } from '#lib/editing/action.svelte.js';
+  import { useAction, useMutation } from '#lib/editing/action.svelte.js';
   import ExportSinkDialog from './ExportSinkDialog.svelte';
   import ExportSinkHistory from './ExportSinkHistory.svelte';
   import MeteringDeliveryLookup from './MeteringDeliveryLookup.svelte';
   import { deleteExportSink, listExportSinks, updateExportSink, type ExportSink } from './api';
+  import type { ExportSinkField } from './exportSinkDraft';
   import { observabilityKeys } from './observabilityKeys';
   import {
     lagSeconds,
@@ -40,6 +41,9 @@
 
   const queryClient = useQueryClient();
   const rowAction = useAction();
+  const saveAction = useMutation<ExportSinkField>(() =>
+    queryClient.invalidateQueries({ queryKey: observabilityKeys.root })
+  );
   const sinks = createQuery(() => ({
     queryKey: observabilityKeys.sinks(),
     queryFn: ({ signal }) => listExportSinks(signal)
@@ -53,6 +57,8 @@
   const streamName = (stream = '') => sinkStreamLabels[stream] ?? stream;
 
   function openEditor(sink: ExportSink | null) {
+    if (saveAction.busy) return;
+    saveAction.reset();
     rowAction.dismiss();
     editingSink = sink;
     editorOpen = true;
@@ -63,8 +69,7 @@
     editingSink = null;
   }
 
-  function saved() {
-    const updated = Boolean(editingSink);
+  function saved(updated: boolean) {
     closeEditor();
     notify(updated ? 'Sink updated' : 'Sink created');
   }
@@ -117,7 +122,15 @@
 {#if rowAction.error && !editorOpen}<Callout tone="danger">{rowAction.error}</Callout>{/if}
 
 {#if editorOpen}
-  <ExportSinkDialog {editingSink} {canManageInstallation} {memberships} {canMutate} onClose={closeEditor} {saved} />
+  <ExportSinkDialog
+    action={saveAction}
+    {editingSink}
+    {canManageInstallation}
+    {memberships}
+    {canMutate}
+    onClose={closeEditor}
+    {saved}
+  />
 {/if}
 
 {#if canManageInstallation || canManageProjects}

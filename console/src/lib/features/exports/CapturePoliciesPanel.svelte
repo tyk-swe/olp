@@ -8,7 +8,7 @@
   import { createQuery, useQueryClient } from '@tanstack/svelte-query';
   import { formatUTCDate, stateTitle } from '#lib/format.js';
   import { errorMessage } from '#lib/management/http.js';
-  import { useAction } from '#lib/editing/action.svelte.js';
+  import { useAction, useMutation } from '#lib/editing/action.svelte.js';
   import { guardrailQueries } from '#lib/domain/guardrails/queries.js';
   import CapturePolicyDialog from './CapturePolicyDialog.svelte';
   import {
@@ -20,6 +20,7 @@
     updateCapturePolicy,
     type CapturePolicy
   } from './api';
+  import type { CapturePolicyField } from './capturePolicyDraft';
   import { observabilityKeys } from './observabilityKeys';
 
   let {
@@ -37,6 +38,9 @@
   const queryClient = useQueryClient();
   const rowAction = useAction();
   const masterAction = useAction();
+  const saveAction = useMutation<CapturePolicyField>(() =>
+    queryClient.invalidateQueries({ queryKey: observabilityKeys.capturePolicies() })
+  );
   const error = $derived(rowAction.error || masterAction.error);
   const captureConfig = createQuery(() => ({
     queryKey: observabilityKeys.capture(),
@@ -58,6 +62,8 @@
   let editingPolicy = $state<CapturePolicy | null>(null);
 
   function openEditor(policy: CapturePolicy | null) {
+    if (saveAction.busy) return;
+    saveAction.reset();
     rowAction.dismiss();
     masterAction.dismiss();
     editingPolicy = policy;
@@ -69,8 +75,7 @@
     editingPolicy = null;
   }
 
-  function saved() {
-    const updated = Boolean(editingPolicy);
+  function saved(updated: boolean) {
     closeEditor();
     notify(updated ? 'Capture policy updated' : 'Capture policy created');
   }
@@ -156,6 +161,7 @@
 
 {#if editorOpen}
   <CapturePolicyDialog
+    action={saveAction}
     {editingPolicy}
     {canManageInstallation}
     sinkOptions={sinkOptions.data ?? []}
