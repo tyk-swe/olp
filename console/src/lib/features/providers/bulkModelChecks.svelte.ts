@@ -10,15 +10,9 @@ import {
 } from './bulkModelValidation.js';
 import type { BulkModelReport } from './bulkModelReport.svelte';
 
-export const CONNECTION_CHANGED =
-  'The connection changed. Refresh before validating these models.';
+export const CONNECTION_CHANGED = 'The connection changed. Refresh before validating these models.';
 
-export type BulkRun = {
-  signal: AbortSignal;
-  isCurrent: () => boolean;
-  canContinue: () => boolean;
-  stop: () => void;
-};
+export type BulkRun = { signal: AbortSignal; isCurrent: () => boolean; canContinue: () => boolean; stop: () => void };
 
 export function useModelChecks(report: BulkModelReport) {
   const rowAction = useAction();
@@ -27,10 +21,7 @@ export function useModelChecks(report: BulkModelReport) {
     reviewed: Provider,
     plan: readonly PlannedValidation[]
   ): Promise<number> {
-    const review: ReviewedValidationState = {
-      expectedETag: reviewed.etag,
-      mutationPending: false
-    };
+    const review: ReviewedValidationState = { expectedETag: reviewed.etag, mutationPending: false };
     const halt = () => {
       run.stop();
       report.requireRefresh();
@@ -48,9 +39,7 @@ export function useModelChecks(report: BulkModelReport) {
     for (const [index, { model, capabilities }] of plan.entries()) {
       if (!run.canContinue()) return index;
       review.mutationPending = false;
-      report.announce(
-        `Validating ${model.name} (${index + 1}/${plan.length})…`
-      );
+      report.announce(`Validating ${model.name} (${index + 1}/${plan.length})…`);
       await rowAction.run(
         () =>
           validateReviewedModel({
@@ -66,19 +55,13 @@ export function useModelChecks(report: BulkModelReport) {
           }),
         (outcome) => {
           if (outcome.status === 'checked' && !outcome.certified)
-            report.add({
-              id: model.id,
-              message: `${model.name}: one or more capabilities failed validation.`
-            });
+            report.add({ id: model.id, message: `${model.name}: one or more capabilities failed validation.` });
         },
         {
           key: model.id,
           failure: (error) => {
             if (!run.canContinue()) return '';
-            report.add({
-              id: model.id,
-              message: `${model.name}: ${errorMessage(error)}`
-            });
+            report.add({ id: model.id, message: `${model.name}: ${errorMessage(error)}` });
             if (review.mutationPending && leavesOutcomeUnknown(error)) halt();
             return errorMessage(error);
           }

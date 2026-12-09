@@ -12,13 +12,7 @@
   import { stateTitle } from '#lib/format.js';
   import { errorMessage } from '#lib/management/http.js';
   import { projectQueries } from '#lib/domain/projects/queries.js';
-  import {
-    listTemplates,
-    getTemplate,
-    deleteTemplate,
-    applyTemplate,
-    type RouteTemplate
-  } from './api';
+  import { listTemplates, getTemplate, deleteTemplate, applyTemplate, type RouteTemplate } from './api';
   import { routeKeys } from '#lib/domain/routes/routeKeys.js';
   import TemplateEditor from './TemplateEditor.svelte';
   import { fidelityLabel } from './routeFidelity.js';
@@ -33,9 +27,7 @@
   let selected = $state('');
   let editorVersion = $state(0);
   let editor = $state<ReturnType<typeof TemplateEditor>>();
-  let results = $state<
-    Awaited<ReturnType<typeof applyTemplate>>['results'] | null
-  >(null);
+  let results = $state<Awaited<ReturnType<typeof applyTemplate>>['results'] | null>(null);
   const detail = createQuery(() => ({
     queryKey: routeKeys.template(selected),
     queryFn: ({ signal }) => getTemplate(selected, signal),
@@ -43,9 +35,7 @@
   }));
   const current = $derived(detail.data ?? null);
   const placements = $derived(results ?? current?.routes ?? []);
-  const canEdit = $derived(
-    access.allows('PUT /api/v1/route-templates/{template_id}')
-  );
+  const canEdit = $derived(access.allows('PUT /api/v1/route-templates/{template_id}'));
 
   function select(id: string) {
     if (!confirmDiscardChanges(editor?.isDirty() ?? false)) return;
@@ -67,21 +57,11 @@
 {#if access.allows('POST /api/v1/route-templates')}
   <div class="toolbar">
     <div class="page-actions">
-      <button
-        class="button button-secondary"
-        type="button"
-        onclick={() => select('')}
-      >
-        New template
-      </button>
+      <button class="button button-secondary" type="button" onclick={() => select('')}> New template </button>
     </div>
   </div>
 {/if}
-<QueryView
-  query={templates}
-  loading="Loading templates…"
-  emptyWhen={!templates.data?.length}
->
+<QueryView query={templates} loading="Loading templates…" emptyWhen={!templates.data?.length}>
   {#snippet empty()}
     <EmptyState title="No route templates yet">
       Save a route as a template to reuse its targets and settings.
@@ -106,11 +86,7 @@
             <td><code>{value.model_filter}</code></td>
             <td>
               <div class="row-actions">
-                <button
-                  class="button button-secondary button-sm"
-                  type="button"
-                  onclick={() => select(value.id)}
-                >
+                <button class="button button-secondary button-sm" type="button" onclick={() => select(value.id)}>
                   {canEdit ? 'Inspect and edit' : 'Inspect'}
                 </button>
                 {#if access.allows('POST /api/v1/route-templates/{template_id}/apply')}
@@ -126,12 +102,7 @@
                       refreshOnConflict={refresh}
                       done={async (result) => {
                         results = result.results;
-                        await Promise.all([
-                          refresh(),
-                          client.invalidateQueries({
-                            queryKey: routeKeys.lists
-                          })
-                        ]);
+                        await Promise.all([refresh(), client.invalidateQueries({ queryKey: routeKeys.lists })]);
                       }}
                     />
                   {/key}
@@ -167,8 +138,7 @@
         <dt>Project</dt>
         <dd>
           {current.project_id
-            ? (projects.data?.find(({ id }) => id === current?.project_id)
-                ?.name ?? current.project_id)
+            ? (projects.data?.find(({ id }) => id === current?.project_id)?.name ?? current.project_id)
             : 'Installation'}
         </dd>
       </div>
@@ -204,11 +174,7 @@
         <dt>Routing policy</dt>
         <dd>
           {#if current.routing_policy}
-            <pre class="code-block">{JSON.stringify(
-                current.routing_policy,
-                null,
-                2
-              )}</pre>
+            <pre class="code-block">{JSON.stringify(current.routing_policy, null, 2)}</pre>
           {:else}
             Inherit
           {/if}
@@ -260,11 +226,7 @@
     <Callout tone="danger">
       {errorMessage(detail.error)}
       {#snippet actions()}
-        <button
-          class="button button-secondary button-sm"
-          type="button"
-          onclick={() => detail.refetch()}
-        >
+        <button class="button button-secondary button-sm" type="button" onclick={() => detail.refetch()}>
           Retry
         </button>
       {/snippet}

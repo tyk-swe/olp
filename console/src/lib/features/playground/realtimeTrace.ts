@@ -1,21 +1,9 @@
 import { captureResult } from '#lib/editing/result.js';
-import {
-  nativeAt,
-  nativeObject,
-  parseNativeJSON,
-  stringifyNativeJSON,
-  type NativeValue
-} from '#lib/nativeJson.js';
+import { nativeAt, nativeObject, parseNativeJSON, stringifyNativeJSON, type NativeValue } from '#lib/nativeJson.js';
 
-export type RealtimeEventRow = {
-  position: number;
-  phase: string;
-  role: string;
-  timing: string[];
-};
+export type RealtimeEventRow = { position: number; phase: string; role: string; timing: string[] };
 
-export type RealtimeTraceResult =
-  { ok: true; value: RealtimeEventRow[] } | { ok: false; error: string };
+export type RealtimeTraceResult = { ok: true; value: RealtimeEventRow[] } | { ok: false; error: string };
 
 const maxEvents = 1024;
 
@@ -42,31 +30,16 @@ const knownTypes: ReadonlyMap<string, string> = new Map([
   ['error', 'Error event']
 ]);
 
-const knownRoles: ReadonlySet<string> = new Set([
-  'system',
-  'developer',
-  'user',
-  'assistant',
-  'tool'
-]);
+const knownRoles: ReadonlySet<string> = new Set(['system', 'developer', 'user', 'assistant', 'tool']);
 
-const timingFields = [
-  'audio_start_ms',
-  'audio_end_ms',
-  'offset_ms',
-  'timestamp_ms',
-  'sample_rate_hz'
-] as const;
+const timingFields = ['audio_start_ms', 'audio_end_ms', 'offset_ms', 'timestamp_ms', 'sample_rate_hz'] as const;
 
 function toEventRow(event: NativeValue, position: number): RealtimeEventRow {
   const nativeType = nativeAt(event, ['type']);
   const phase =
-    typeof nativeType === 'string'
-      ? (knownTypes.get(nativeType) ?? 'Unknown native event')
-      : 'Unknown native event';
+    typeof nativeType === 'string' ? (knownTypes.get(nativeType) ?? 'Unknown native event') : 'Unknown native event';
   const actor = nativeAt(event, ['role']);
-  const role =
-    typeof actor === 'string' && knownRoles.has(actor) ? actor : 'Not declared';
+  const role = typeof actor === 'string' && knownRoles.has(actor) ? actor : 'Not declared';
   const timing = timingFields.flatMap((name) => {
     const value = nativeAt(event, [name]);
     if (value === undefined || value === null) return [];
@@ -80,29 +53,15 @@ function toEventRow(event: NativeValue, position: number): RealtimeEventRow {
 export function parseRealtimeTrace(source: string): RealtimeTraceResult {
   const parsed = captureResult(() => parseNativeJSON(source));
   if (!parsed.ok) {
-    return {
-      ok: false,
-      error:
-        parsed.error instanceof Error
-          ? parsed.error.message
-          : 'Invalid event trace.'
-    };
+    return { ok: false, error: parsed.error instanceof Error ? parsed.error.message : 'Invalid event trace.' };
   }
-  const events = Array.isArray(parsed.value)
-    ? parsed.value
-    : nativeAt(parsed.value, ['events']);
+  const events = Array.isArray(parsed.value) ? parsed.value : nativeAt(parsed.value, ['events']);
   if (!Array.isArray(events) || events.length > maxEvents) {
-    return {
-      ok: false,
-      error: 'Paste a JSON array with at most 1024 native events.'
-    };
+    return { ok: false, error: 'Paste a JSON array with at most 1024 native events.' };
   }
   const invalidIndex = events.findIndex((event) => !nativeObject(event));
   if (invalidIndex !== -1) {
-    return {
-      ok: false,
-      error: `Event ${invalidIndex + 1} must be a JSON object.`
-    };
+    return { ok: false, error: `Event ${invalidIndex + 1} must be a JSON object.` };
   }
   return { ok: true, value: events.map(toEventRow) };
 }

@@ -17,18 +17,11 @@
   const initialDelegationID = page.url?.searchParams.get('delegation_id') ?? '';
   let project = $state(initialProject);
   let delegationID = $state(initialDelegationID);
-  let applied = $state.raw({
-    project: initialProject,
-    delegationID: initialDelegationID
-  });
+  let applied = $state.raw({ project: initialProject, delegationID: initialDelegationID });
   const pagination = $state(emptyCursorHistory());
   const projects = createQuery(projectQueries.memberships);
   const delegations = createQuery(() =>
-    agentQueries.delegations(
-      applied.project,
-      pagination.cursor,
-      applied.delegationID
-    )
+    agentQueries.delegations(applied.project, pagination.cursor, applied.delegationID)
   );
 </script>
 
@@ -69,15 +62,11 @@
     <table class="data-table">
       <thead>
         <tr>
-          <th scope="col">Delegation</th><th scope="col">Project</th><th
+          <th scope="col">Delegation</th><th scope="col">Project</th><th scope="col"> Delegating principal </th><th
             scope="col"
           >
-            Delegating principal
-          </th><th scope="col">Agent principal</th><th scope="col">State</th><th
-            scope="col"
-          >
-            Pair spend / limit
-          </th><th scope="col">Expires</th>
+            Agent principal
+          </th><th scope="col">State</th><th scope="col"> Pair spend / limit </th><th scope="col">Expires</th>
         </tr>
       </thead>
       <tbody>
@@ -85,9 +74,7 @@
           <tr>
             <td><code>{delegation.id}</code></td>
             <td>
-              {projects.data?.find(
-                (project) => project.id === delegation.project_id
-              )?.name ?? delegation.project_id}
+              {projects.data?.find((project) => project.id === delegation.project_id)?.name ?? delegation.project_id}
             </td>
             <td>
               {#if delegation.member_id}Member <code>
@@ -96,23 +83,21 @@
             </td>
             <td><code>{delegation.agent_id}</code></td>
             <td>
-              {#if delegation.revoked_at}Revoked{:else if delegation.member_authorized === false}Member
-                authority inactive{:else if delegation.api_key_revoked_at}API
-                key revoked{:else if delegation.agent_revoked_at}Agent revoked{:else if delegation.consent_pending}Consent
-                pending{:else if new Date(delegation.expires_at).getTime() <= Date.now()}Expired{:else if delegation.consumed_at}Consumed{:else}Issued{/if}
+              {#if delegation.revoked_at}Revoked{:else if delegation.member_authorized === false}Member authority
+                inactive{:else if delegation.api_key_revoked_at}API key revoked{:else if delegation.agent_revoked_at}Agent
+                revoked{:else if delegation.consent_pending}Consent pending{:else if new Date(delegation.expires_at).getTime() <= Date.now()}Expired{:else if delegation.consumed_at}Consumed{:else}Issued{/if}
             </td>
             <td>
               <div>
-                Daily: {delegation.budget.daily.accrued} / {delegation
-                  .budget_policy?.daily_cost_limit ?? 'Unlimited'}
+                Daily: {delegation.budget.daily.accrued} / {delegation.budget_policy?.daily_cost_limit ?? 'Unlimited'}
               </div>
               <div>
-                Weekly: {delegation.budget.weekly?.accrued ?? 'Unavailable'} / {delegation
-                  .budget_policy?.weekly_cost_limit ?? 'Unlimited'}
+                Weekly: {delegation.budget.weekly?.accrued ?? 'Unavailable'} / {delegation.budget_policy
+                  ?.weekly_cost_limit ?? 'Unlimited'}
               </div>
               <div>
-                Monthly: {delegation.budget.monthly.accrued} / {delegation
-                  .budget_policy?.monthly_cost_limit ?? 'Unlimited'}
+                Monthly: {delegation.budget.monthly.accrued} / {delegation.budget_policy?.monthly_cost_limit ??
+                  'Unlimited'}
               </div>
               <div>Basis: {delegation.budget.cost_basis ?? 'cost'}</div>
               {#if delegation.budget.unpriced_attempts || delegation.budget.uncharged_attempts}<div>

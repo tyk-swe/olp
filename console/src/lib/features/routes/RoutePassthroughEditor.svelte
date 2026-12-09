@@ -50,9 +50,8 @@
   </label>
   {#if config}
     <Callout tone="warning" title="Uncertified">
-      This route advertises uncertified, binds exactly one connection, and
-      cannot use fallback, mirroring, translation, response caching or
-      guardrails.
+      This route advertises uncertified, binds exactly one connection, and cannot use fallback, mirroring, translation,
+      response caching or guardrails.
     </Callout>
     <div class="form-field">
       <label for="passthrough-dialect">Native dialect segment</label>
@@ -62,10 +61,7 @@
         disabled={!editor.canManage}
         oninput={(event) => patch({ dialect: event.currentTarget.value })}
       />
-      <small>
-        Callers use /native/&#123;dialect&#125;/routes/&#123;route&#125;/… and
-        keys must name this route.
-      </small>
+      <small> Callers use /native/&#123;dialect&#125;/routes/&#123;route&#125;/… and keys must name this route. </small>
     </div>
     <fieldset class="methods">
       <legend>Methods</legend>
@@ -75,8 +71,7 @@
             type="checkbox"
             checked={config.methods.includes(method)}
             disabled={!editor.canManage}
-            onchange={(event) =>
-              toggleMethod(method, event.currentTarget.checked)}
+            onchange={(event) => toggleMethod(method, event.currentTarget.checked)}
           />
           {method}
         </label>
@@ -89,9 +84,7 @@
         rows="4"
         value={config.paths.join('\n')}
         disabled={!editor.canManage}
-        onchange={(event) =>
-          patch({ paths: parsePassthroughLines(event.currentTarget.value) })}
-      ></textarea>
+        onchange={(event) => patch({ paths: parsePassthroughLines(event.currentTarget.value) })}></textarea>
       <small>Anchored segment patterns. * matches one nonempty segment.</small>
     </div>
     <div class="form-field">
@@ -101,9 +94,7 @@
         rows="3"
         value={(config.query ?? []).join('\n')}
         disabled={!editor.canManage}
-        onchange={(event) =>
-          patch({ query: parsePassthroughLines(event.currentTarget.value) })}
-      ></textarea>
+        onchange={(event) => patch({ query: parsePassthroughLines(event.currentTarget.value) })}></textarea>
     </div>
     <div class="form-field">
       <label for="passthrough-headers">Forwarded headers, one per line</label>
@@ -112,12 +103,9 @@
         rows="3"
         value={(config.headers ?? []).join('\n')}
         disabled={!editor.canManage}
-        onchange={(event) =>
-          patch({ headers: parsePassthroughLines(event.currentTarget.value) })}
-      ></textarea>
+        onchange={(event) => patch({ headers: parsePassthroughLines(event.currentTarget.value) })}></textarea>
       <small>
-        Hop-by-hop and caller credential headers are always stripped. Only the
-        bound credential is injected.
+        Hop-by-hop and caller credential headers are always stripped. Only the bound credential is injected.
       </small>
     </div>
     <label class="check-field">
@@ -125,8 +113,7 @@
         type="checkbox"
         checked={config.acknowledge_opaque_unmetered}
         disabled={!editor.canManage}
-        onchange={(event) =>
-          patch({ acknowledge_opaque_unmetered: event.currentTarget.checked })}
+        onchange={(event) => patch({ acknowledge_opaque_unmetered: event.currentTarget.checked })}
       />
       I acknowledge this endpoint may create opaque provider state and unmetered work
     </label>

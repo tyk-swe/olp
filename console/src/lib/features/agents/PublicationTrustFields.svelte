@@ -15,9 +15,7 @@
     entraClientSecret: string;
   } = $props();
 
-  const protocolLabels: Record<PublicationForm['protocol'], string> = {
-    'a2a-1.0.0': 'A2A 1.0.0'
-  };
+  const protocolLabels: Record<PublicationForm['protocol'], string> = { 'a2a-1.0.0': 'A2A 1.0.0' };
 </script>
 
 <div class="form-grid">
@@ -31,12 +29,7 @@
   </label>
   <label class="form-field">
     Approved endpoint
-    <input
-      type="url"
-      bind:value={form.endpoint}
-      required
-      disabled={!canTrust}
-    />
+    <input type="url" bind:value={form.endpoint} required disabled={!canTrust} />
   </label>
   <label class="form-field full">
     Reviewed agent-card SHA-256
@@ -56,33 +49,17 @@
   </label>
   <label class="form-field">
     Declared maximum remote work duration in seconds
-    <input
-      inputmode="numeric"
-      pattern="[0-9]+"
-      bind:value={form.remoteWorkBoundSeconds}
-    />
-    <small>
-      The agent must enforce this bound itself. Budgeted calls require it.
-    </small>
+    <input inputmode="numeric" pattern="[0-9]+" bind:value={form.remoteWorkBoundSeconds} />
+    <small> The agent must enforce this bound itself. Budgeted calls require it. </small>
   </label>
   <label class="form-field">
     Maximum task continuations
-    <input
-      inputmode="numeric"
-      pattern="[0-9]+"
-      bind:value={form.maxTaskContinuations}
-      placeholder="32"
-    />
+    <input inputmode="numeric" pattern="[0-9]+" bind:value={form.maxTaskContinuations} placeholder="32" />
     <small>Limited to 128.</small>
   </label>
   <label class="form-field">
     Task deadline in seconds
-    <input
-      inputmode="numeric"
-      pattern="[0-9]+"
-      bind:value={form.taskDeadlineSeconds}
-      placeholder="600"
-    />
+    <input inputmode="numeric" pattern="[0-9]+" bind:value={form.taskDeadlineSeconds} placeholder="600" />
     <small>Limited to 3600 seconds.</small>
   </label>
   <label class="form-field full">
@@ -104,11 +81,7 @@
   </label>
 </div>
 <label class="check-field">
-  <input
-    type="checkbox"
-    bind:checked={removeCredential}
-    disabled={!canTrust || form.oauthEnabled}
-  /> Remove credential
+  <input type="checkbox" bind:checked={removeCredential} disabled={!canTrust || form.oauthEnabled} /> Remove credential
 </label>
 <fieldset disabled={!canTrust}>
   <legend>Personal OAuth authorization</legend>
@@ -117,9 +90,8 @@
   </label>
   {#if form.oauthEnabled}
     <p class="section-help">
-      OAuth replaces any saved bearer credential. Publishing needs a publicly
-      readable agent card for publication and discovery. Task requests use the
-      caller's grant.
+      OAuth replaces any saved bearer credential. Publishing needs a publicly readable agent card for publication and
+      discovery. Task requests use the caller's grant.
     </p>
     <label class="check-field">
       <input type="checkbox" bind:checked={form.oauthEntra} /> Use Entra on-behalf-of
@@ -132,15 +104,8 @@
         </label>
         <label class="form-field full">
           Replacement Entra client secret
-          <input
-            type="password"
-            autocomplete="new-password"
-            bind:value={entraClientSecret}
-          />
-          <small>
-            Supply it when enabling Entra or changing its issuer, client ID, or
-            token endpoint.
-          </small>
+          <input type="password" autocomplete="new-password" bind:value={entraClientSecret} />
+          <small> Supply it when enabling Entra or changing its issuer, client ID, or token endpoint. </small>
         </label>
       {/if}
       <label class="form-field">
@@ -155,11 +120,7 @@
       {#if !form.oauthEntra}
         <label class="form-field">
           Authorization endpoint
-          <input
-            type="url"
-            bind:value={form.oauthAuthorizationEndpoint}
-            required
-          />
+          <input type="url" bind:value={form.oauthAuthorizationEndpoint} required />
         </label>
       {/if}
       <label class="form-field">
@@ -174,14 +135,13 @@
       {/if}
     </div>
     <p class="section-help">
-      To change the agent endpoint, remove OAuth and publish the new endpoint
-      and card first. Then configure OAuth again.
+      To change the agent endpoint, remove OAuth and publish the new endpoint and card first. Then configure OAuth
+      again.
     </p>
   {/if}
 </fieldset>
 <p class="section-help">
-  Destination, card, and credential trust changes require installation access.
-  Existing credentials are never displayed.
+  Destination, card, and credential trust changes require installation access. Existing credentials are never displayed.
 </p>
 
 <style>

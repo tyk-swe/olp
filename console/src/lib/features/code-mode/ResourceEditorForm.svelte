@@ -6,11 +6,7 @@
   import { usePrincipalLifetime } from '#lib/editing/mutationIntent.svelte.js';
   import { confirmDiscardChanges } from '#lib/editing/unsavedChanges.js';
   import type { FieldErrors, Validation } from '#lib/editing/validation.js';
-  import {
-    ApiProblem,
-    errorMessage,
-    unanswered
-  } from '#lib/management/http.js';
+  import { ApiProblem, errorMessage, unanswered } from '#lib/management/http.js';
   import { mutationError } from './presentation';
 
   let {
@@ -51,19 +47,8 @@
     submittingLabel?: string;
     secondarySubmitLabel?: string;
     persistSecondary?: (input: Input, requestId: string) => Promise<unknown>;
-    confirmSubmit?: (
-      input: Input,
-      mode: 'primary' | 'secondary'
-    ) => Promise<boolean>;
-    children: Snippet<
-      [
-        {
-          fieldErrors: FieldErrors<Field>;
-          locked: boolean;
-          markDirty: () => void;
-        }
-      ]
-    >;
+    confirmSubmit?: (input: Input, mode: 'primary' | 'secondary') => Promise<boolean>;
+    children: Snippet<[{ fieldErrors: FieldErrors<Field>; locked: boolean; markDirty: () => void }]>;
   } = $props();
 
   const mutation = useMutation<Field>();
@@ -79,9 +64,7 @@
     locked = undefined;
   });
 
-  $effect(() =>
-    onDraftChange(dirty || submitted || blocked || lockFields || mutation.busy)
-  );
+  $effect(() => onDraftChange(dirty || submitted || blocked || lockFields || mutation.busy));
   $effect(() => onBusyChange?.(mutation.busy || enrolling));
   onDestroy(() => {
     onDraftChange(false);
@@ -93,8 +76,7 @@
   }
 
   function cancel() {
-    if (confirmDiscardChanges(dirty || submitted || blocked || lockFields))
-      onCancel();
+    if (confirmDiscardChanges(dirty || submitted || blocked || lockFields)) onCancel();
   }
 
   async function editRequest() {
@@ -126,10 +108,7 @@
     if (input === undefined) return;
     const activeMode = submitted ? lockedMode : mode;
     if (confirmSubmit && !(await confirmSubmit(input, activeMode))) return;
-    const runner =
-      activeMode === 'secondary' && persistSecondary
-        ? persistSecondary
-        : persist;
+    const runner = activeMode === 'secondary' && persistSecondary ? persistSecondary : persist;
     const ok = await mutation.submit(
       input,
       runner,
@@ -143,10 +122,7 @@
           if (stage === 'accept') {
             return `Changes saved, but the page could not update. ${errorMessage(cause)}`;
           }
-          if (
-            creating &&
-            (unanswered(cause) || !(cause instanceof ApiProblem))
-          ) {
+          if (creating && (unanswered(cause) || !(cause instanceof ApiProblem))) {
             locked = input;
             lockedMode = activeMode;
           } else {
@@ -168,17 +144,10 @@
 <div class="editor-shell" aria-label={`Code-mode ${title} editor`}>
   {#if referenceError}
     <p role="alert" class="inline-problem">
-      Some choices could not be loaded. Existing selections are kept. Close and
-      reopen to retry.
+      Some choices could not be loaded. Existing selections are kept. Close and reopen to retry.
     </p>
   {/if}
-  <form
-    bind:this={formElement}
-    novalidate
-    onsubmit={save}
-    oninput={markDirty}
-    onchange={markDirty}
-  >
+  <form bind:this={formElement} novalidate onsubmit={save} oninput={markDirty} onchange={markDirty}>
     <fieldset disabled={mutation.busy || submitted || lockFields || !allowed}>
       {@render children({
         fieldErrors: mutation.fieldErrors,
@@ -198,11 +167,7 @@
         aria-busy={mutation.busy}
         disabled={mutation.busy || blocked || !allowed}
       >
-        {mutation.busy
-          ? submittingLabel
-          : submitted
-            ? 'Retry save'
-            : submitLabel}
+        {mutation.busy ? submittingLabel : submitted ? 'Retry save' : submitLabel}
       </button>
       {#if secondarySubmitLabel && persistSecondary && !submitted}
         <button
@@ -214,26 +179,14 @@
           {secondarySubmitLabel}
         </button>
       {/if}
-      <button
-        class="button button-quiet"
-        type="button"
-        disabled={mutation.busy || enrolling}
-        onclick={cancel}
-      >
+      <button class="button button-quiet" type="button" disabled={mutation.busy || enrolling} onclick={cancel}>
         Cancel
       </button>
       {#if submitted}
-        <button
-          class="button button-quiet"
-          type="button"
-          disabled={mutation.busy || !allowed}
-          onclick={editRequest}
-        >
+        <button class="button button-quiet" type="button" disabled={mutation.busy || !allowed} onclick={editRequest}>
           Edit request
         </button>
-        <p class="inline-status">
-          Retry keeps the original submission to recover a lost response.
-        </p>
+        <p class="inline-status">Retry keeps the original submission to recover a lost response.</p>
       {/if}
     </div>
   </form>

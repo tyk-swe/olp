@@ -59,9 +59,7 @@
   async function compareRevisions() {
     restoreMutation.dismiss();
     if (!fromRevision || !toRevision || fromRevision === toRevision) {
-      diffAction.check(
-        formProblem('Choose two different revisions to compare.')
-      );
+      diffAction.check(formProblem('Choose two different revisions to compare.'));
       return;
     }
     await diffAction.run(
@@ -86,21 +84,15 @@
     diffAction.dismiss();
     await restoreMutation.submit(
       { routeId, revisionId: revision.id },
-      (input, requestId) =>
-        restoreRouteRevision(input.routeId, input.revisionId, requestId),
+      (input, requestId) => restoreRouteRevision(input.routeId, input.revisionId, requestId),
       async (restored) => {
-        await queryClient.invalidateQueries(
-          { queryKey: routeKeys.lists },
-          { throwOnError: true }
-        );
+        await queryClient.invalidateQueries({ queryKey: routeKeys.lists }, { throwOnError: true });
         await goto(resolve(`routes/${restored.id}`));
       },
       {
         key: `restore-${revision.id}`,
         failure: (cause, stage) =>
-          stage === 'accept'
-            ? `Draft restored, but refreshing failed. ${message(cause)}`
-            : message(cause)
+          stage === 'accept' ? `Draft restored, but refreshing failed. ${message(cause)}` : message(cause)
       }
     );
   }
@@ -119,39 +111,23 @@
 {#if errorMessage}<div class="inline-problem" role="alert">
     {errorMessage}
   </div>{/if}
-<QueryView
-  query={revisions}
-  loading="Loading revision history…"
-  emptyWhen={!revisions.data?.length}
->
+<QueryView query={revisions} loading="Loading revision history…" emptyWhen={!revisions.data?.length}>
   {#snippet empty()}
-    <EmptyState title="No activated revisions">
-      Activate a validated route draft to create revision 1.
-    </EmptyState>
+    <EmptyState title="No activated revisions">Activate a validated route draft to create revision 1.</EmptyState>
   {/snippet}
   <section class="card stack-card" aria-labelledby="compare-heading">
     <h2 id="compare-heading">Compare revisions</h2>
     <div class="compare-fields">
       <div class="form-field">
-        <label for="compare-from">From</label><select
-          id="compare-from"
-          bind:value={fromRevision}
-        >
-          {#each revisions.data ?? [] as revision (revision.id)}<option
-              value={revision.id}
-            >
+        <label for="compare-from">From</label><select id="compare-from" bind:value={fromRevision}>
+          {#each revisions.data ?? [] as revision (revision.id)}<option value={revision.id}>
               Revision {revision.revision}
             </option>{/each}
         </select>
       </div>
       <div class="form-field">
-        <label for="compare-to">To</label><select
-          id="compare-to"
-          bind:value={toRevision}
-        >
-          {#each revisions.data ?? [] as revision (revision.id)}<option
-              value={revision.id}
-            >
+        <label for="compare-to">To</label><select id="compare-to" bind:value={toRevision}>
+          {#each revisions.data ?? [] as revision (revision.id)}<option value={revision.id}>
               Revision {revision.revision}
             </option>{/each}
         </select>
@@ -173,16 +149,14 @@
       <table class="data-table revision-table">
         <thead>
           <tr>
-            <th>Revision</th><th>Activated</th><th>Fidelity</th><th>
-              Operations
-            </th><th>Deadline / attempts</th><th>Targets</th><th>
+            <th>Revision</th><th>Activated</th><th>Fidelity</th><th> Operations </th><th>Deadline / attempts</th><th>
+              Targets
+            </th><th>
               <span class="sr-only">Actions</span>
             </th>
           </tr>
         </thead><tbody>
-          {#each revisions.data ?? [] as revision (revision.id)}<tr
-              id={`revision-${revision.id}`}
-            >
+          {#each revisions.data ?? [] as revision (revision.id)}<tr id={`revision-${revision.id}`}>
               <td data-label="Revision">
                 <strong>Revision {revision.revision}</strong><br /><code>
                   {revision.id}
@@ -191,11 +165,7 @@
                 </small>
                 <details>
                   <summary>Routing policy</summary>
-                  <pre class="code-block">{JSON.stringify(
-                      revision.routing_policy,
-                      null,
-                      2
-                    )}</pre>
+                  <pre class="code-block">{JSON.stringify(revision.routing_policy, null, 2)}</pre>
                 </details>
               </td><td data-label="Activated">
                 {formatDate(revision.activated_at)}<br /><small>
@@ -207,9 +177,7 @@
                 {revision.operations.map(stateTitle).join(', ')}
               </td><td data-label="Deadline / attempts">
                 {formatInteger(revision.overall_timeout_ms)} ms / {revision.max_attempts}
-              </td><td data-label="Targets">{revision.targets.length}</td><td
-                class="revision-action"
-              >
+              </td><td data-label="Targets">{revision.targets.length}</td><td class="revision-action">
                 {#if canManage}<button
                     class="button button-secondary button-sm"
                     type="button"
@@ -217,9 +185,7 @@
                     disabled={Boolean(busy)}
                     aria-busy={busy === `restore-${revision.id}` || undefined}
                   >
-                    {busy === `restore-${revision.id}`
-                      ? 'Restoring…'
-                      : 'Restore as draft'}
+                    {busy === `restore-${revision.id}` ? 'Restoring…' : 'Restore as draft'}
                   </button>{/if}
               </td>
             </tr>{/each}

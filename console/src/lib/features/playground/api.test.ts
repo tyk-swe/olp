@@ -10,11 +10,7 @@ import {
   type PlaygroundStreamProblem
 } from './api';
 
-const request: PlaygroundRequest = {
-  model: 'route-a',
-  input: 'Hello',
-  surface: 'openai'
-};
+const request: PlaygroundRequest = { model: 'route-a', input: 'Hello', surface: 'openai' };
 
 function createStreamHandlers() {
   return {
@@ -59,10 +55,9 @@ describe('playground requests', () => {
     const raw = '{"count":9007199254740993}';
     serve(
       () =>
-        new Response(
-          `{"output_text":${JSON.stringify(raw)},"structured_output":${raw},"latency_ms":1}`,
-          { headers: { 'Content-Type': 'application/json' } }
-        )
+        new Response(`{"output_text":${JSON.stringify(raw)},"structured_output":${raw},"latency_ms":1}`, {
+          headers: { 'Content-Type': 'application/json' }
+        })
     );
 
     const result = await runPlayground(request);
@@ -105,15 +100,8 @@ describe('playground requests', () => {
     await streamPlayground(request, handlers, controller.signal);
 
     expect(handlers.frame.mock.calls).toEqual([['héllo'], ['next']]);
-    expect(handlers.done).toHaveBeenCalledExactlyOnceWith({
-      id: 'result',
-      model: 'route-a'
-    });
-    expect(handlers.error).toHaveBeenCalledExactlyOnceWith({
-      code: 'unavailable',
-      message: 'Try again',
-      status: 503
-    });
+    expect(handlers.done).toHaveBeenCalledExactlyOnceWith({ id: 'result', model: 'route-a' });
+    expect(handlers.error).toHaveBeenCalledExactlyOnceWith({ code: 'unavailable', message: 'Try again', status: 503 });
   });
 
   it('reports a rejected stream without dispatching events', async () => {
@@ -123,9 +111,9 @@ describe('playground requests', () => {
       return json({ title: 'Unavailable', status: 503 }, 503);
     });
 
-    await expect(
-      streamPlayground(request, handlers, new AbortController().signal)
-    ).rejects.toMatchObject({ problem: { status: 503 } });
+    await expect(streamPlayground(request, handlers, new AbortController().signal)).rejects.toMatchObject({
+      problem: { status: 503 }
+    });
     expect(handlers.frame).not.toHaveBeenCalled();
     expect(handlers.done).not.toHaveBeenCalled();
     expect(handlers.error).not.toHaveBeenCalled();
@@ -153,11 +141,7 @@ describe('playground requests', () => {
     serve(async (received) => {
       route(received, 'POST', '/api/v1/routing/simulate');
       expect(await received.json()).toEqual({
-        operation: {
-          operation: 'generation',
-          route: 'route-a',
-          request: { input: 'Hello' }
-        },
+        operation: { operation: 'generation', route: 'route-a', request: { input: 'Hello' } },
         surface: 'openai',
         mode: 'unary',
         api_key_id: 'key',

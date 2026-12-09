@@ -24,8 +24,7 @@
       </time>. This is a scheduled cutoff and does not mean the job completed.
     </p>{/if}
   <p>
-    The media files stay with the provider. This timeline is built from metadata
-    and never downloads or changes them.
+    The media files stay with the provider. This timeline is built from metadata and never downloads or changes them.
   </p>
 </section>
 

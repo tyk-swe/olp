@@ -23,28 +23,16 @@
 
   let nextId = $state(1);
   const publicNames = $derived(
-    Array.from(
-      new Set([
-        ...models,
-        ...aliases.map((row) => row.alias.trim()).filter(Boolean)
-      ])
-    )
+    Array.from(new Set([...models, ...aliases.map((row) => row.alias.trim()).filter(Boolean)]))
   );
 
   function primaryFor(publicName: string): string {
     if (models.includes(publicName)) return publicName;
-    return (
-      aliases.find((row) => row.alias.trim() === publicName)?.target ??
-      models[0] ??
-      ''
-    );
+    return aliases.find((row) => row.alias.trim() === publicName)?.target ?? models[0] ?? '';
   }
 
   function addAlias() {
-    aliases = [
-      ...aliases,
-      { id: `new-alias-${nextId++}`, alias: '', target: models[0] ?? '' }
-    ];
+    aliases = [...aliases, { id: `new-alias-${nextId++}`, alias: '', target: models[0] ?? '' }];
     onchange?.();
   }
 
@@ -53,23 +41,14 @@
     onchange?.();
   }
 
-  function updateAlias(
-    id: string,
-    patch: Partial<Pick<AliasRow, 'alias' | 'target'>>
-  ) {
-    aliases = aliases.map((row) =>
-      row.id === id ? { ...row, ...patch } : row
-    );
+  function updateAlias(id: string, patch: Partial<Pick<AliasRow, 'alias' | 'target'>>) {
+    aliases = aliases.map((row) => (row.id === id ? { ...row, ...patch } : row));
     onchange?.();
   }
 
   function addModelPool() {
     const chosenPublic =
-      publicNames.find(
-        (name) => !modelPools.some((pool) => pool.publicModel === name)
-      ) ??
-      publicNames[0] ??
-      '';
+      publicNames.find((name) => !modelPools.some((pool) => pool.publicModel === name)) ?? publicNames[0] ?? '';
     const primary = primaryFor(chosenPublic);
     const alternate = models.find((model) => model !== primary) ?? '';
     modelPools = [
@@ -91,17 +70,10 @@
   function setPoolPublic(row: ModelPoolRow, nextPublic: string) {
     const primary = primaryFor(nextPublic);
     const rest = row.targets.filter((target) => target !== primary);
-    const alternate =
-      rest.length > 0
-        ? rest
-        : models.filter((model) => model !== primary).slice(0, 1);
+    const alternate = rest.length > 0 ? rest : models.filter((model) => model !== primary).slice(0, 1);
     modelPools = modelPools.map((item) =>
       item.id === row.id
-        ? {
-            ...item,
-            publicModel: nextPublic,
-            targets: primary ? [primary, ...alternate] : alternate
-          }
+        ? { ...item, publicModel: nextPublic, targets: primary ? [primary, ...alternate] : alternate }
         : item
     );
     onchange?.();
@@ -110,12 +82,7 @@
   function updateFallback(row: ModelPoolRow, index: number, value: string) {
     modelPools = modelPools.map((item) =>
       item.id === row.id
-        ? {
-            ...item,
-            targets: item.targets.map((target, idx) =>
-              idx === index ? value : target
-            )
-          }
+        ? { ...item, targets: item.targets.map((target, idx) => (idx === index ? value : target)) }
         : item
     );
     onchange?.();
@@ -124,18 +91,14 @@
   function addFallback(row: ModelPoolRow) {
     const unused = models.find((model) => !row.targets.includes(model)) ?? '';
     modelPools = modelPools.map((item) =>
-      item.id === row.id
-        ? { ...item, targets: [...item.targets, unused] }
-        : item
+      item.id === row.id ? { ...item, targets: [...item.targets, unused] } : item
     );
     onchange?.();
   }
 
   function removeFallback(row: ModelPoolRow, index: number) {
     modelPools = modelPools.map((item) =>
-      item.id === row.id
-        ? { ...item, targets: item.targets.filter((_, idx) => idx !== index) }
-        : item
+      item.id === row.id ? { ...item, targets: item.targets.filter((_, idx) => idx !== index) } : item
     );
     onchange?.();
   }
@@ -150,17 +113,13 @@
       <option value={2}>2 retries on proven nonexecution</option>
     </select>
     <small>
-      Retries another eligible account (or fallback model if configured) only
-      when upstream confirms a request did not execute.
+      Retries another eligible account (or fallback model if configured) only when upstream confirms a request did not
+      execute.
     </small>
   </div>
 
   <label class="check-field">
-    <input
-      id="code-model-rewriting"
-      type="checkbox"
-      bind:checked={modelRewriting}
-    />
+    <input id="code-model-rewriting" type="checkbox" bind:checked={modelRewriting} />
     Enable model aliases & fallback model pools
   </label>
 
@@ -169,10 +128,7 @@
     {#if poolError}<p class="field-error">{poolError}</p>{/if}
     {#if aliases.length || modelPools.length}
       <div class="clear-row">
-        <small class="muted">
-          Existing aliases or fallback pools must be cleared while rewriting is
-          disabled.
-        </small>
+        <small class="muted"> Existing aliases or fallback pools must be cleared while rewriting is disabled. </small>
         <button
           type="button"
           class="button button-secondary button-sm"
@@ -192,12 +148,7 @@
     <div class="subblock">
       <div class="subhead">
         <strong>Exact model aliases</strong>
-        <button
-          type="button"
-          class="button button-secondary button-sm"
-          disabled={!models.length}
-          onclick={addAlias}
-        >
+        <button type="button" class="button button-secondary button-sm" disabled={!models.length} onclick={addAlias}>
           Add alias
         </button>
       </div>
@@ -209,15 +160,13 @@
             aria-label="Alias name"
             placeholder="team-code"
             value={row.alias}
-            oninput={(event) =>
-              updateAlias(row.id, { alias: event.currentTarget.value })}
+            oninput={(event) => updateAlias(row.id, { alias: event.currentTarget.value })}
           />
           <span class="arrow">-></span>
           <select
             aria-label="Target native model"
             value={row.target}
-            onchange={(event) =>
-              updateAlias(row.id, { target: event.currentTarget.value })}
+            onchange={(event) => updateAlias(row.id, { target: event.currentTarget.value })}
           >
             <option value="">Choose native model</option>
             {#each models as model (model)}
@@ -234,10 +183,7 @@
           </button>
         </div>
       {:else}
-        <small class="muted">
-          No aliases yet. Map a stable public name to one of this route’s native
-          models.
-        </small>
+        <small class="muted"> No aliases yet. Map a stable public name to one of this route’s native models. </small>
       {/each}
     </div>
 
@@ -260,18 +206,13 @@
             <select
               aria-label="Public model"
               value={row.publicModel}
-              onchange={(event) =>
-                setPoolPublic(row, event.currentTarget.value)}
+              onchange={(event) => setPoolPublic(row, event.currentTarget.value)}
             >
               {#each publicNames as name (name)}
                 <option value={name}>{name}</option>
               {/each}
             </select>
-            <button
-              type="button"
-              class="button button-quiet button-sm"
-              onclick={() => removeModelPool(row.id)}
-            >
+            <button type="button" class="button button-quiet button-sm" onclick={() => removeModelPool(row.id)}>
               Remove
             </button>
           </div>
@@ -287,8 +228,7 @@
                   <select
                     aria-label={`Fallback ${index} model`}
                     value={target}
-                    onchange={(event) =>
-                      updateFallback(row, index, event.currentTarget.value)}
+                    onchange={(event) => updateFallback(row, index, event.currentTarget.value)}
                   >
                     <option value="">Choose fallback model</option>
                     {#each models as model (model)}
@@ -308,13 +248,7 @@
               </div>
             {/each}
             {#if row.targets.length < models.length}
-              <button
-                type="button"
-                class="text-button"
-                onclick={() => addFallback(row)}
-              >
-                + Add fallback model
-              </button>
+              <button type="button" class="text-button" onclick={() => addFallback(row)}> + Add fallback model </button>
             {/if}
           </div>
         </div>

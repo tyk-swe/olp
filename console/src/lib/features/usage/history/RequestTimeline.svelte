@@ -14,20 +14,14 @@
       refresh: 'Caller requested a refresh (no-cache)',
       multiple_choices: 'More than one response choice',
       backend_unavailable: 'Cache backend unavailable'
-    } satisfies Record<
-      NonNullable<RequestDetail['cache_lookup_reason']>,
-      string
-    >)
+    } satisfies Record<NonNullable<RequestDetail['cache_lookup_reason']>, string>)
   );
 </script>
 
 <QueryView
   query={detail}
   loading="Loading request timeline…"
-  failure={errorMessage(
-    detail.error,
-    'The request timeline could not be loaded.'
-  )}
+  failure={errorMessage(detail.error, 'The request timeline could not be loaded.')}
   retryLabel="Try again"
 >
   {#if detail.data}

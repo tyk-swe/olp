@@ -9,12 +9,10 @@ export const routeKeys = {
   lists,
   all: () => [...lists, 'all'] as const,
   page: (cursor?: string) => [...lists, 'page', cursor ?? 'first'] as const,
-  draftPage: (cursor?: string) =>
-    [...lists, 'drafts', cursor ?? 'first'] as const,
+  draftPage: (cursor?: string) => [...lists, 'drafts', cursor ?? 'first'] as const,
   details,
   detail: (id: string) => [...details, id] as const,
   draft: (id: string) => [...root, 'draft', id] as const,
   revisions: (routeId: string) => [...root, 'revisions', routeId] as const,
-  policy: <Scope extends string>(scope: Scope, id: string, etag: string) =>
-    ['routing-policy', scope, id, etag] as const
+  policy: <Scope extends string>(scope: Scope, id: string, etag: string) => ['routing-policy', scope, id, etag] as const
 };

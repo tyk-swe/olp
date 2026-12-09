@@ -6,8 +6,7 @@ import { mountWithState } from '#test/mount.js';
 import GuardrailPreview from './GuardrailPreview.svelte';
 import type { PreviewEntry } from './api';
 
-const notice =
-  'This preview shows only guardrails you can view. Full-policy compatibility is not shown.';
+const notice = 'This preview shows only guardrails you can view. Full-policy compatibility is not shown.';
 const projectEntry = {
   policy_id: 'project-policy',
   policy_revision_id: 'project-revision',
@@ -75,55 +74,29 @@ it('shows the full serving order and compatibility only to an installation-wide 
   const view = await mountPreview({
     partial_visibility: false,
     static_compatible: false,
-    entries: [
-      {
-        ...projectEntry,
-        policy_id: 'installation-policy',
-        scope: 'installation'
-      },
-      projectEntry,
-      keyEntry
-    ]
+    entries: [{ ...projectEntry, policy_id: 'installation-policy', scope: 'installation' }, projectEntry, keyEntry]
   });
   await view.inspect('several-hidden');
   expect(view.result().textContent).not.toContain(notice);
-  expect(view.result().textContent).toContain(
-    'The guardrail chain has a conflict on the selected surface.'
-  );
-  expect(view.result().textContent).toContain(
-    'A newer release has been published.'
-  );
+  expect(view.result().textContent).toContain('The guardrail chain has a conflict on the selected surface.');
+  expect(view.result().textContent).toContain('A newer release has been published.');
   expect(
-    [
-      ...view
-        .result()
-        .querySelectorAll('tbody tr td:nth-child(2) code:first-child')
-    ].map((cell) => cell.textContent)
+    [...view.result().querySelectorAll('tbody tr td:nth-child(2) code:first-child')].map((cell) => cell.textContent)
   ).toEqual(['installation-policy', 'project-policy', 'key-policy']);
 });
 
 it.each([
   { operation: 'generation', surface: 'gemini-interactions' },
   { operation: 'speech', surface: 'openai' }
-])(
-  'requests the streaming preview for $operation on $surface',
-  async (selection) => {
-    const view = await mountPreview(
-      { partial_visibility: false, static_compatible: false, entries: [] },
-      selection
-    );
-    await view.inspect('zero-hidden');
-  }
-);
+])('requests the streaming preview for $operation on $surface', async (selection) => {
+  const view = await mountPreview({ partial_visibility: false, static_compatible: false, entries: [] }, selection);
+  await view.inspect('zero-hidden');
+});
 
 it('keeps the preview on screen while the same selection is inspected again', async () => {
   const held = Promise.withResolvers<void>();
   onTestFinished(() => held.resolve());
-  const view = await mountPreview(
-    { partial_visibility: false, entries: [keyEntry] },
-    undefined,
-    held.promise
-  );
+  const view = await mountPreview({ partial_visibility: false, entries: [keyEntry] }, undefined, held.promise);
   await view.inspect('zero-hidden');
   view.submit();
   await eventually(() => expect(view.requested).toHaveBeenCalledTimes(2));
@@ -132,11 +105,7 @@ it('keeps the preview on screen while the same selection is inspected again', as
 });
 
 async function mountPreview(
-  payload: {
-    partial_visibility: boolean;
-    static_compatible?: boolean;
-    entries: PreviewEntry[];
-  },
+  payload: { partial_visibility: boolean; static_compatible?: boolean; entries: PreviewEntry[] },
   selection = { operation: 'generation', surface: 'openai-chat' },
   repeatResponse = Promise.resolve()
 ) {
@@ -153,21 +122,14 @@ async function mountPreview(
               slug: id,
               project_id: 'project',
               state: 'active',
-              latest_revision: {
-                operations: [selection.operation],
-                fidelity: { mode: 'transformed' }
-              }
+              latest_revision: { operations: [selection.operation], fidelity: { mode: 'transformed' } }
             }))
           });
         case '/api/v1/api-keys':
           return json({
             items: [
               { id: 'key', name: 'Key', project_id: 'project' },
-              {
-                id: 'other-key',
-                name: 'Other Key',
-                project_id: 'other-project'
-              }
+              { id: 'other-key', name: 'Other Key', project_id: 'other-project' }
             ]
           });
         case '/api/v1/operation-dialects':
@@ -183,15 +145,8 @@ async function mountPreview(
             retains_output: 'false'
           });
           requested(url.searchParams.get('route_id') ?? '');
-          return (
-            requested.mock.calls.length > 1 ? repeatResponse : Promise.resolve()
-          ).then(() =>
-            json({
-              release_id: 'release-id',
-              release_sequence: 41,
-              stale: true,
-              ...payload
-            })
+          return (requested.mock.calls.length > 1 ? repeatResponse : Promise.resolve()).then(() =>
+            json({ release_id: 'release-id', release_sequence: 41, stale: true, ...payload })
           );
         default:
           return json({ title: 'unexpected request' }, 404);
@@ -199,9 +154,7 @@ async function mountPreview(
     },
     ['read']
   );
-  const { target } = mountWithState(GuardrailPreview, undefined, {
-    attach: true
-  });
+  const { target } = mountWithState(GuardrailPreview, undefined, { attach: true });
   const result = () => {
     const region = target.querySelector('[aria-label="Preview result"]');
     if (!region) throw new Error('Missing preview result');

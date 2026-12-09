@@ -1,16 +1,9 @@
 <script lang="ts">
-  import {
-    useMutationIntents,
-    usePrincipalLifetime
-  } from '#lib/editing/mutationIntent.svelte.js';
+  import { useMutationIntents, usePrincipalLifetime } from '#lib/editing/mutationIntent.svelte.js';
   import { useAction } from '#lib/editing/action.svelte.js';
 
   import { resolve } from '$app/paths';
-  import {
-    createRouteDraft,
-    activateRoute,
-    type RouteDraftValidation
-  } from './api.js';
+  import { createRouteDraft, activateRoute, type RouteDraftValidation } from './api.js';
   import { fidelityOptions, type FidelityMode } from './routeFidelity.js';
   import type { ProviderModelInventory } from '#lib/features/providers/models.js';
   import { errorMessage, isEtagMismatch } from '#lib/management/http.js';
@@ -23,14 +16,8 @@
     models,
     canManage,
     outdated = false
-  }: {
-    models: ProviderModelInventory[];
-    canManage: boolean;
-    outdated?: boolean;
-  } = $props();
-  let chosen = $state<Array<{ entry: ProviderModelInventory; slug: string }>>(
-    []
-  );
+  }: { models: ProviderModelInventory[]; canManage: boolean; outdated?: boolean } = $props();
+  let chosen = $state<Array<{ entry: ProviderModelInventory; slug: string }>>([]);
   // Choices reference the displayed rows; a replacement page swaps in new
   // entry objects, so anything pointing at rows the page no longer shows is
   // dropped instead of creating routes from superseded data.
@@ -68,9 +55,7 @@
       .replace(/[^a-z0-9]+/g, '-')
       .slice(0, entry.metadata?.canonical_model ? 63 : 54)
       .replace(/^-|-$/g, '');
-    const slug = entry.metadata?.canonical_model
-      ? base
-      : `${base}-${entry.provider_id.slice(-8)}`;
+    const slug = entry.metadata?.canonical_model ? base : `${base}-${entry.provider_id.slice(-8)}`;
     chosen = [...chosen, { entry, slug }];
   }
   async function create(event: SubmitEvent) {
@@ -86,25 +71,16 @@
       if (!isCurrent()) break;
       if (created.some((item) => item.slug === slug)) continue;
       const operations = [
-        ...new Set(
-          items[0].entry.model.capabilities.map(
-            (capability) => capability.operation
-          )
-        )
+        ...new Set(items[0].entry.model.capabilities.map((capability) => capability.operation))
       ].filter((operation) =>
         items.every((item) =>
           item.entry.model.capabilities.some(
-            (capability) =>
-              capability.operation === operation &&
-              capability.source === 'certified'
+            (capability) => capability.operation === operation && capability.source === 'certified'
           )
         )
       );
       if (!operations.length) {
-        errors = [
-          ...errors,
-          `${slug}: select models sharing a certified operation.`
-        ];
+        errors = [...errors, `${slug}: select models sharing a certified operation.`];
         continue;
       }
       const input: Parameters<typeof createRouteDraft>[0] = {
@@ -122,10 +98,7 @@
         }))
       };
       await createAction.run(
-        () =>
-          createIntents.submit(slug, input, (payload, requestId) =>
-            createRouteDraft(payload, requestId)
-          ),
+        () => createIntents.submit(slug, input, (payload, requestId) => createRouteDraft(payload, requestId)),
         (draft) => {
           if (isCurrent()) created = [...created, draft];
         },
@@ -154,10 +127,8 @@
       const snap = { id: route.id, etag: route.etag };
       await publishAction.run(
         () =>
-          activateRouteIntent.submit(
-            'activateRoute' + ':' + route.id,
-            snap,
-            (input, requestId) => activateRoute(input, requestId)
+          activateRouteIntent.submit('activateRoute' + ':' + route.id, snap, (input, requestId) =>
+            activateRoute(input, requestId)
           ),
         () => {
           if (isCurrent()) published = [...published, route.id];
@@ -184,30 +155,22 @@
     <summary>Compare models and create routes</summary>
     <div class="body">
       <p class="section-help">
-        Select activated models, then review route names. Assign the same route
-        name to multiple models to create a route with multiple provider
-        targets.
+        Select activated models, then review route names. Assign the same route name to multiple models to create a
+        route with multiple provider targets.
       </p>
       <div class="choices">
         {#each models as entry (entry.model.id)}<label class="check-field">
             <input
               type="checkbox"
-              checked={chosen.some(
-                (item) => item.entry.model.id === entry.model.id
-              )}
-              disabled={busy ||
-                outdated ||
-                !entry.model.enabled ||
-                !entry.available}
+              checked={chosen.some((item) => item.entry.model.id === entry.model.id)}
+              disabled={busy || outdated || !entry.model.enabled || !entry.available}
               onchange={(event) => choose(entry, event.currentTarget.checked)}
             /><span>
               {entry.provider_name} · {entry.model.display_name}<small>
                 {entry.available ? 'Published' : 'Activate connection first'} · Context:
-                {entry.metadata?.context_length ?? 'Unknown'} · Region: {entry
-                  .metadata?.region ?? 'Unknown'} · Output limit: {entry
-                  .metadata?.max_output_tokens ?? 'Unknown'} · Quantization: {entry
-                  .metadata?.quantization ?? 'Unknown'} · Zero retention: {entry
-                  .metadata?.zero_data_retention == null
+                {entry.metadata?.context_length ?? 'Unknown'} · Region: {entry.metadata?.region ?? 'Unknown'} · Output limit:
+                {entry.metadata?.max_output_tokens ?? 'Unknown'} · Quantization: {entry.metadata?.quantization ??
+                  'Unknown'} · Zero retention: {entry.metadata?.zero_data_retention == null
                   ? 'Unknown'
                   : entry.metadata.zero_data_retention
                     ? 'Yes'
@@ -218,14 +181,12 @@
       </div>
       {#if chosen.length}<form onsubmit={create}>
           {#each chosen as item (item.entry.model.id)}<label class="route-name">
-              {item.entry.provider_name} · {item.entry.model
-                .upstream_model}<input
+              {item.entry.provider_name} · {item.entry.model.upstream_model}<input
                 bind:value={item.slug}
                 pattern="[a-z0-9]+(-[a-z0-9]+)*"
                 maxlength="63"
                 required
-                aria-label="Route name for {item.entry.provider_name} {item
-                  .entry.model.upstream_model}"
+                aria-label="Route name for {item.entry.provider_name} {item.entry.model.upstream_model}"
               />
             </label>{/each}
           <div class="form-field">
@@ -236,24 +197,18 @@
               disabled={busy}
               aria-describedby="bulk-route-fidelity-help"
             >
-              {#each fidelityOptions as option (option.value)}<option
-                  value={option.value}
-                >
+              {#each fidelityOptions as option (option.value)}<option value={option.value}>
                   {option.label}
                 </option>{/each}
             </select>
             <small id="bulk-route-fidelity-help">
-              Applies to every draft created here. Strict targets require
-              versioned provider profiles; declare the routes transformed to use
-              Automatic providers or translate between dialects.
+              Applies to every draft created here. Strict targets require versioned provider profiles; declare the
+              routes transformed to use Automatic providers or translate between dialects.
             </small>
           </div>
           <div class="form-actions">
             <button
-              class={[
-                'button',
-                created.length ? 'button-secondary' : 'button-primary'
-              ]}
+              class={['button', created.length ? 'button-secondary' : 'button-primary']}
               disabled={busy}
               aria-busy={busy || undefined}
             >
@@ -275,8 +230,7 @@
           {#each errors as error (error)}<li>{error}</li>{/each}
         </ul>{/if}
       {#if created.length}<p>
-          Review the created drafts, then publish them. Each draft is validated
-          during publication.
+          Review the created drafts, then publish them. Each draft is validated during publication.
         </p>
         <ul>
           {#each created as route (route.id)}

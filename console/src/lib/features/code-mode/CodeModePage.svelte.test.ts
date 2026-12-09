@@ -4,13 +4,7 @@ import { confirmAction } from '#lib/components/confirm.js';
 import { COLLECTION_PAGE_SIZE } from '#lib/management/pageSizes.js';
 import { json, serve } from '#lib/session/test/transport.js';
 import { eventually } from '#test/eventually.js';
-import {
-  clickButton,
-  findButton,
-  mountState,
-  mountWithState,
-  setFieldValue
-} from '#test/mount.js';
+import { clickButton, findButton, mountState, mountWithState, setFieldValue } from '#test/mount.js';
 import type { CodeRoute } from './api';
 import ClientConfiguration from './ClientConfiguration.svelte';
 import CodeManagement from './CodeManagement.svelte';
@@ -25,13 +19,8 @@ import SetupWizardAccountStep from './SetupWizardAccountStep.svelte';
 import { runWizardProvision, validateWizardStep2 } from './setupWizard';
 import { codeAccount, codePool, codeRoute } from './test/fixtures';
 
-function controlForLabel<T extends HTMLElement>(
-  root: HTMLElement,
-  text: string
-): T | null {
-  const label = Array.from(root.querySelectorAll('label')).find(
-    (item) => item.textContent?.trim() === text
-  );
+function controlForLabel<T extends HTMLElement>(root: HTMLElement, text: string): T | null {
+  const label = Array.from(root.querySelectorAll('label')).find((item) => item.textContent?.trim() === text);
   if (!label?.htmlFor) return null;
   return root.querySelector<T>(`#${CSS.escape(label.htmlFor)}`);
 }
@@ -41,8 +30,7 @@ vi.mock('#lib/components/confirm.js', () => ({ confirmAction: vi.fn() }));
 it('shares complete project inventories across code-mode views', async () => {
   const inventoryReads = { accounts: 0, pools: 0, routes: 0 };
   const inventoryRequest = (url: URL) =>
-    url.searchParams.get('project_id') === 'atlas' &&
-    url.searchParams.get('limit') === String(COLLECTION_PAGE_SIZE);
+    url.searchParams.get('project_id') === 'atlas' && url.searchParams.get('limit') === String(COLLECTION_PAGE_SIZE);
   serve(
     (request) => {
       const url = new URL(request.url);
@@ -52,15 +40,11 @@ it('shares complete project inventories across code-mode views', async () => {
       if (!inventoryRequest(url)) return json({ items: [] });
       if (url.pathname === '/api/v1/code/accounts') {
         inventoryReads.accounts += 1;
-        return json({
-          items: [codeAccount({ name: 'Shared subscription account' })]
-        });
+        return json({ items: [codeAccount({ name: 'Shared subscription account' })] });
       }
       if (url.pathname === '/api/v1/code/pools') {
         inventoryReads.pools += 1;
-        return json({
-          items: [codePool({ name: 'Shared subscription pool' })]
-        });
+        return json({ items: [codePool({ name: 'Shared subscription pool' })] });
       }
       if (url.pathname === '/api/v1/code/routes') {
         inventoryReads.routes += 1;
@@ -82,23 +66,11 @@ it('shares complete project inventories across code-mode views', async () => {
         onDraftChange: vi.fn()
       };
       const mounted = [
-        mount(CodeManagement, {
-          target: root,
-          props: { ...managementProps, kind: 'routes' as const },
-          context
-        }),
-        mount(CodeManagement, {
-          target: root,
-          props: { ...managementProps, kind: 'budgets' as const },
-          context
-        }),
+        mount(CodeManagement, { target: root, props: { ...managementProps, kind: 'routes' as const }, context }),
+        mount(CodeManagement, { target: root, props: { ...managementProps, kind: 'budgets' as const }, context }),
         mount(CodeDiagnostics, {
           target: root,
-          props: {
-            projectId: 'atlas',
-            kind: 'attempts' as const,
-            allowed: false
-          },
+          props: { projectId: 'atlas', kind: 'attempts' as const, allowed: false },
           context
         }),
         mount(CodeSetupWizard, {
@@ -239,10 +211,7 @@ it('keeps an unsaved pool when refreshing its account choices fails', async () =
       onGatewayURLChange: vi.fn(),
       onDraftChange: vi.fn()
     },
-    {
-      attach: true,
-      configureClient: (c) => c.setDefaultOptions({ queries: { retry: false } })
-    }
+    { attach: true, configureClient: (c) => c.setDefaultOptions({ queries: { retry: false } }) }
   );
   await eventually(() => assert.isDefined(findButton(target, 'Create pool')));
   clickButton(target, 'Create pool');
@@ -255,21 +224,13 @@ it('keeps an unsaved pool when refreshing its account choices fails', async () =
 
   accountReadFails = true;
   await client.refetchQueries();
-  await eventually(() =>
-    expect(findButton(target, 'Retry choices')).toBeDefined()
-  );
-  expect(controlForLabel<HTMLInputElement>(target, 'Pool name')?.value).toBe(
-    'On-call pool'
-  );
+  await eventually(() => expect(findButton(target, 'Retry choices')).toBeDefined());
+  expect(controlForLabel<HTMLInputElement>(target, 'Pool name')?.value).toBe('On-call pool');
 
   accountReadFails = false;
   clickButton(target, 'Retry choices');
-  await eventually(() =>
-    expect(findButton(target, 'Retry choices')).toBeUndefined()
-  );
-  expect(controlForLabel<HTMLInputElement>(target, 'Pool name')?.value).toBe(
-    'On-call pool'
-  );
+  await eventually(() => expect(findButton(target, 'Retry choices')).toBeUndefined());
+  expect(controlForLabel<HTMLInputElement>(target, 'Pool name')?.value).toBe('On-call pool');
 });
 
 it('offers Quick setup in the empty routes state', async () => {
@@ -308,18 +269,8 @@ it('auto-fills pool models in RouteEditor and only shows Codex opt-ins for Codex
     models: ['gpt-5.4'],
     research_eligible: false
   });
-  const glmPool = codePool({
-    id: 'pool-glm',
-    name: 'GLM Pool',
-    kind: 'shared',
-    account_ids: ['acc-glm']
-  });
-  const codexPool = codePool({
-    id: 'pool-codex',
-    name: 'Codex Pool',
-    kind: 'personal',
-    account_ids: ['acc-codex']
-  });
+  const glmPool = codePool({ id: 'pool-glm', name: 'GLM Pool', kind: 'shared', account_ids: ['acc-glm'] });
+  const codexPool = codePool({ id: 'pool-codex', name: 'Codex Pool', kind: 'personal', account_ids: ['acc-codex'] });
 
   const { target } = mountWithState(
     RouteEditor,
@@ -343,9 +294,7 @@ it('auto-fills pool models in RouteEditor and only shows Codex opt-ins for Codex
   expect(target.querySelector('#code-codex-cli-identity')).toBeNull();
 
   setFieldValue(poolSelect, 'pool-codex', 'change');
-  await eventually(() =>
-    expect(target.querySelector('#code-codex-cli-identity')).not.toBeNull()
-  );
+  await eventually(() => expect(target.querySelector('#code-codex-cli-identity')).not.toBeNull());
 });
 
 it('renders the olp code-setup CLI command with the route slug for Codex', async () => {
@@ -393,29 +342,16 @@ it('renders the olp code-setup CLI command with the route slug for Codex', async
 });
 
 it('keeps gateway address editable when client config generation fails', async () => {
-  serve(() =>
-    json(
-      {
-        title: 'Use HTTPS, or HTTP on loopback for local development.',
-        status: 400
-      },
-      400
-    )
-  );
+  serve(() => json({ title: 'Use HTTPS, or HTTP on loopback for local development.', status: 400 }, 400));
   const route = codeRoute();
   const onGatewayURLChange = vi.fn();
   const { target } = mountWithState(
     ClientConfiguration,
     { route, gatewayURL: 'http://bad.example', onGatewayURLChange },
-    {
-      attach: true,
-      configureClient: (c) => c.setDefaultOptions({ queries: { retry: false } })
-    }
+    { attach: true, configureClient: (c) => c.setDefaultOptions({ queries: { retry: false } }) }
   );
   const gatewayInput = await eventually(() => {
-    const input = target.querySelector<HTMLInputElement>(
-      '#code-gateway-url-route-1'
-    );
+    const input = target.querySelector<HTMLInputElement>('#code-gateway-url-route-1');
     assert.instanceOf(input, HTMLInputElement);
     return input;
   });
@@ -429,10 +365,7 @@ it('retains updated ETag after save succeeds and publish fails, and keeps dirty 
   serve(
     (request) => {
       const { pathname } = new URL(request.url);
-      if (
-        pathname === '/api/v1/code/routes/route-1' &&
-        request.method === 'PUT'
-      ) {
+      if (pathname === '/api/v1/code/routes/route-1' && request.method === 'PUT') {
         ifMatchHeaders.push(request.headers.get('If-Match') ?? '');
         return json({
           id: 'route-1',
@@ -474,10 +407,7 @@ it('retains updated ETag after save succeeds and publish fails, and keeps dirty 
 
   const onDraftChange = vi.fn();
   const onSaved = vi.fn(async () => undefined);
-  vi.mocked(confirmAction)
-    .mockResolvedValueOnce(false)
-    .mockResolvedValueOnce(true)
-    .mockResolvedValueOnce(true);
+  vi.mocked(confirmAction).mockResolvedValueOnce(false).mockResolvedValueOnce(true).mockResolvedValueOnce(true);
 
   const { target } = mountWithState(
     RouteEditor,
@@ -494,9 +424,7 @@ it('retains updated ETag after save succeeds and publish fails, and keeps dirty 
     { attach: true }
   );
 
-  const enabledCheckbox = target.querySelector<HTMLInputElement>(
-    'input[type="checkbox"]'
-  );
+  const enabledCheckbox = target.querySelector<HTMLInputElement>('input[type="checkbox"]');
   assert.instanceOf(enabledCheckbox, HTMLInputElement);
   enabledCheckbox.click();
   flushSync();
@@ -508,9 +436,7 @@ it('retains updated ETag after save succeeds and publish fails, and keeps dirty 
   expect(onDraftChange).toHaveBeenLastCalledWith(true);
 
   clickButton(target, 'Save & publish');
-  await eventually(() =>
-    expect(target.textContent).toContain('Model unavailable in pool')
-  );
+  await eventually(() => expect(target.textContent).toContain('Model unavailable in pool'));
   expect(ifMatchHeaders).toEqual(['"etag-1"']);
 
   clickButton(target, 'Save & publish');
@@ -538,9 +464,7 @@ it('reconciles pool edits on wizard retry and requires Antigravity opt-in', asyn
     chatToAntigravity: false
   };
   expect(validateWizardStep2(baseSubmission)).toContain('Antigravity');
-  expect(
-    validateWizardStep2({ ...baseSubmission, chatToAntigravity: true })
-  ).toBeNull();
+  expect(validateWizardStep2({ ...baseSubmission, chatToAntigravity: true })).toBeNull();
 
   const poolBodies: unknown[] = [];
   let routeCreates = 0;
@@ -549,25 +473,12 @@ it('reconciles pool edits on wizard retry and requires Antigravity opt-in', asyn
     if (pathname === '/api/v1/code/pools' && request.method === 'POST') {
       const body = await request.json();
       poolBodies.push(body);
-      return json({
-        id: 'pool-created',
-        kind: 'personal',
-        owner_user_id: 'user-1',
-        etag: 'pool-etag-1'
-      });
+      return json({ id: 'pool-created', kind: 'personal', owner_user_id: 'user-1', etag: 'pool-etag-1' });
     }
-    if (
-      pathname === '/api/v1/code/pools/pool-created' &&
-      request.method === 'PUT'
-    ) {
+    if (pathname === '/api/v1/code/pools/pool-created' && request.method === 'PUT') {
       const body = await request.json();
       poolBodies.push(body);
-      return json({
-        id: 'pool-created',
-        kind: 'personal',
-        owner_user_id: 'user-1',
-        etag: 'pool-etag-2'
-      });
+      return json({ id: 'pool-created', kind: 'personal', owner_user_id: 'user-1', etag: 'pool-etag-2' });
     }
     if (pathname === '/api/v1/code/routes' && request.method === 'POST') {
       routeCreates += 1;
@@ -579,12 +490,7 @@ it('reconciles pool edits on wizard retry and requires Antigravity opt-in', asyn
       return json({ id: 'route-created', slug: 'ag-coding-2', etag: 'r-1' });
     }
     if (pathname === '/api/v1/code/routes/route-created/publish') {
-      return json({
-        id: 'route-created',
-        slug: 'ag-coding-2',
-        revision: 1,
-        etag: 'r-2'
-      });
+      return json({ id: 'route-created', slug: 'ag-coding-2', revision: 1, etag: 'r-2' });
     }
     return json({ title: 'Not Found', status: 404 }, 404);
   });
@@ -600,21 +506,13 @@ it('reconciles pool edits on wizard retry and requires Antigravity opt-in', asyn
   ).rejects.toThrow();
 
   await runWizardProvision(
-    {
-      ...baseSubmission,
-      chatToAntigravity: true,
-      keyIds: ['key-1', 'key-2'],
-      routeSlug: 'ag-coding-2'
-    },
+    { ...baseSubmission, chatToAntigravity: true, keyIds: ['key-1', 'key-2'], routeSlug: 'ag-coding-2' },
     'req-2',
     progress,
     (next) => (progress = next as typeof progress)
   );
   expect(poolBodies).toHaveLength(2);
-  expect((poolBodies[1] as { api_key_ids: string[] }).api_key_ids).toEqual([
-    'key-1',
-    'key-2'
-  ]);
+  expect((poolBodies[1] as { api_key_ids: string[] }).api_key_ids).toEqual(['key-1', 'key-2']);
 });
 
 it('filters reusable pools by selected account and prevents dismissal while provisioning', async () => {
@@ -702,33 +600,22 @@ it('filters reusable pools by selected account and prevents dismissal while prov
   const onClose = vi.fn();
   const { target } = mountWithState(
     CodeSetupWizard,
-    {
-      projectId: 'atlas',
-      gatewayURL: 'https://olp.example',
-      onGatewayURLChange: vi.fn(),
-      onClose
-    },
+    { projectId: 'atlas', gatewayURL: 'https://olp.example', onGatewayURLChange: vi.fn(), onClose },
     { attach: true }
   );
 
-  await eventually(() =>
-    expect(findButton(target, 'Use existing account (1)')).toBeDefined()
-  );
+  await eventually(() => expect(findButton(target, 'Use existing account (1)')).toBeDefined());
   clickButton(target, 'Use existing account (1)');
   await eventually(() => expect(target.textContent).toContain('Codex One'));
   clickButton(target, 'Continue');
 
-  await eventually(() =>
-    expect(findButton(target, 'Use existing pool')).toBeDefined()
-  );
+  await eventually(() => expect(findButton(target, 'Use existing pool')).toBeDefined());
   clickButton(target, 'Use existing pool');
   await eventually(() => expect(target.textContent).toContain('Matching Pool'));
   expect(target.textContent).not.toContain('Unrelated Pool');
 
   clickButton(target, 'Create & publish route');
-  await eventually(() =>
-    expect(findButton(target, 'Publishing…')?.disabled).toBe(true)
-  );
+  await eventually(() => expect(findButton(target, 'Publishing…')?.disabled).toBe(true));
 
   const dialog = target.querySelector<HTMLDialogElement>('dialog');
   assert.instanceOf(dialog, HTMLDialogElement);
@@ -739,9 +626,7 @@ it('filters reusable pools by selected account and prevents dismissal while prov
   expect(onClose).not.toHaveBeenCalled();
 
   heldRoute.resolve(json({ id: 'route-1', slug: 'codex-coding', etag: 'r-1' }));
-  await eventually(() =>
-    expect(target.textContent).toContain('/code/codex-coding is ready')
-  );
+  await eventually(() => expect(target.textContent).toContain('/code/codex-coding is ready'));
 });
 
 it('deduplicates duplicate alias names in recovery pool model options', () => {
@@ -753,21 +638,13 @@ it('deduplicates duplicate alias names in recovery pool model options', () => {
         { id: 'a1', alias: 'team-code', target: 'gpt-5.4' },
         { id: 'a2', alias: 'team-code', target: 'gpt-5.4-mini' }
       ],
-      modelPools: [
-        {
-          id: 'p1',
-          publicModel: 'team-code',
-          targets: ['gpt-5.4', 'gpt-5.4-mini']
-        }
-      ],
+      modelPools: [{ id: 'p1', publicModel: 'team-code', targets: ['gpt-5.4', 'gpt-5.4-mini'] }],
       recoveryAttempts: 1,
       models: ['gpt-5.4', 'gpt-5.4-mini']
     },
     { attach: true }
   );
-  const select = target.querySelector<HTMLSelectElement>(
-    'select[aria-label="Public model"]'
-  );
+  const select = target.querySelector<HTMLSelectElement>('select[aria-label="Public model"]');
   assert.instanceOf(select, HTMLSelectElement);
   const values = Array.from(select.options).map((option) => option.value);
   expect(values.filter((value) => value === 'team-code')).toHaveLength(1);
@@ -844,12 +721,11 @@ it('resumes pending wizard publication without rewriting the route after an unce
     chatToAntigravity: false
   };
 
-  let progress: {
-    account: null;
-    pool: null;
-    route: CodeRoute | null;
-    pendingPublishRequestId?: string | null;
-  } = { account: null, pool: null, route: null };
+  let progress: { account: null; pool: null; route: CodeRoute | null; pendingPublishRequestId?: string | null } = {
+    account: null,
+    pool: null,
+    route: null
+  };
 
   await expect(
     runWizardProvision(submission, 'req-1', progress, (next) => {
@@ -858,14 +734,9 @@ it('resumes pending wizard publication without rewriting the route after an unce
   ).rejects.toThrow();
   expect(progress.pendingPublishRequestId).toBe('req-1-publish');
 
-  const published = await runWizardProvision(
-    submission,
-    'req-2',
-    progress,
-    (next) => {
-      progress = next as typeof progress;
-    }
-  );
+  const published = await runWizardProvision(submission, 'req-2', progress, (next) => {
+    progress = next as typeof progress;
+  });
   expect(published.revision).toBe(1);
   expect(progress.pendingPublishRequestId).toBeNull();
   expect(calls).toEqual([
@@ -884,10 +755,7 @@ it('retries pending RouteEditor publication with the same idempotency key withou
     (request) => {
       const { pathname } = new URL(request.url);
       calls.push(`${request.method} ${pathname}`);
-      if (
-        pathname === '/api/v1/code/routes/route-1' &&
-        request.method === 'PUT'
-      ) {
+      if (pathname === '/api/v1/code/routes/route-1' && request.method === 'PUT') {
         return json({
           id: 'route-1',
           project_id: 'atlas',
@@ -939,9 +807,7 @@ it('retries pending RouteEditor publication with the same idempotency key withou
   );
 
   clickButton(target, 'Save & publish');
-  await eventually(() =>
-    expect(findButton(target, 'Retry publish')).toBeDefined()
-  );
+  await eventually(() => expect(findButton(target, 'Retry publish')).toBeDefined());
   expect(findButton(target, 'Save draft')).toBeUndefined();
 
   clickButton(target, 'Retry publish');
@@ -958,11 +824,7 @@ it('retries pending RouteEditor publication with the same idempotency key withou
 
 it('keeps Republish available for published routes with unchanged drafts', () => {
   const onPublish = vi.fn();
-  const route = codeRoute({
-    revision: 2,
-    revision_id: 'rev-2',
-    has_unpublished_changes: false
-  });
+  const route = codeRoute({ revision: 2, revision_id: 'rev-2', has_unpublished_changes: false });
   const { target } = mountWithState(
     CodeRouteList,
     {
@@ -986,10 +848,7 @@ it('blocks resource editor dialog dismissal while a write is in flight', async (
   serve(
     (request) => {
       const { pathname } = new URL(request.url);
-      if (
-        pathname === '/api/v1/code/routes/route-1' &&
-        request.method === 'PUT'
-      ) {
+      if (pathname === '/api/v1/code/routes/route-1' && request.method === 'PUT') {
         return heldSave.promise;
       }
       if (pathname === '/api/v1/code/routes/route-1/publish') {
@@ -1042,9 +901,7 @@ it('blocks resource editor dialog dismissal while a write is in flight', async (
   );
 
   clickButton(target, 'Save & publish');
-  await eventually(() =>
-    expect(findButton(target, 'Publishing…')?.disabled).toBe(true)
-  );
+  await eventually(() => expect(findButton(target, 'Publishing…')?.disabled).toBe(true));
 
   const dialog = target.querySelector<HTMLDialogElement>('dialog');
   assert.instanceOf(dialog, HTMLDialogElement);

@@ -6,11 +6,7 @@
   import type { EntitySource } from '#lib/components/entityOptions.js';
   import type { FieldErrors } from '#lib/editing/validation.js';
   import type { IncreaseInput } from './api';
-  import {
-    budgetWindowLabels,
-    type IncreaseDraft,
-    type IncreaseField
-  } from './increaseDraft';
+  import { budgetWindowLabels, type IncreaseDraft, type IncreaseField } from './increaseDraft';
 
   let {
     draft = $bindable(),
@@ -40,31 +36,20 @@
 
   const targets = $derived<typeof kinds>([
     ...kinds,
-    ...(canOrganize
-      ? [{ value: 'organization' as const, label: 'Organization' }]
-      : []),
-    ...(canInstall
-      ? [{ value: 'installation' as const, label: 'Installation' }]
-      : [])
+    ...(canOrganize ? [{ value: 'organization' as const, label: 'Organization' }] : []),
+    ...(canInstall ? [{ value: 'installation' as const, label: 'Installation' }] : [])
   ]);
 </script>
 
 <form onsubmit={onSubmit}>
   <fieldset disabled={busy || submitted !== null}>
     <div class="form-grid">
-      <SelectField
-        label="Budget boundary"
-        error={errors.kind}
-        bind:value={draft.kind}
-      >
+      <SelectField label="Budget boundary" error={errors.kind} bind:value={draft.kind}>
         {#each targets as option (option.value)}<option value={option.value}>
             {option.label}
           </option>{/each}
       </SelectField>
-      {#if targetPicker}<FormField
-          label={targetPicker.label}
-          error={errors.resourceId}
-        >
+      {#if targetPicker}<FormField label={targetPicker.label} error={errors.resourceId}>
           {#snippet control(attributes)}
             {#key targetPicker.source}<EntityPicker
                 {...attributes}
@@ -92,12 +77,7 @@
           error={errors.digest}
         >
           {#snippet control(attributes)}
-            <input
-              {...attributes}
-              bind:value={draft.digest}
-              required
-              pattern={'[0-9a-f]{64}'}
-            /><small>
+            <input {...attributes} bind:value={draft.digest} required pattern={'[0-9a-f]{64}'} /><small>
               Use the digest from end-user lookup, never a raw identifier.
             </small>
           {/snippet}
@@ -116,59 +96,28 @@
             required
           />
         </div>{/if}
-      <SelectField
-        label="Budget window"
-        error={errors.window}
-        bind:value={draft.window}
-      >
+      <SelectField label="Budget window" error={errors.window} bind:value={draft.window}>
         {#each Object.entries(budgetWindowLabels) as [value, label] (value)}
           <option {value}>{label}</option>
         {/each}
       </SelectField>
-      <InputField
-        label="Additional USD"
-        error={errors.amount}
-        bind:value={draft.amount}
-        inputmode="decimal"
-        required
-      />
+      <InputField label="Additional USD" error={errors.amount} bind:value={draft.amount} inputmode="decimal" required />
       <FormField label="Earlier expiry (optional)" error={errors.expires}>
         {#snippet control(attributes)}
-          <input
-            {...attributes}
-            type="datetime-local"
-            bind:value={draft.expires}
-          /><small>Your local time. Blank uses the budget-window end.</small>
+          <input {...attributes} type="datetime-local" bind:value={draft.expires} /><small>
+            Your local time. Blank uses the budget-window end.
+          </small>
         {/snippet}
       </FormField>
-      <InputField
-        label="Reason"
-        error={errors.reason}
-        bind:value={draft.reason}
-        required
-        maxlength={256}
-      />
+      <InputField label="Reason" error={errors.reason} bind:value={draft.reason} required maxlength={256} />
     </div>
   </fieldset>
   {#if submitted}<p class="section-help">
-      Retry preserves the original request to recover a lost response without
-      adding another increase.
+      Retry preserves the original request to recover a lost response without adding another increase.
     </p>{/if}
   <div class="form-actions">
-    <button
-      class="button button-secondary"
-      type="button"
-      disabled={busy}
-      onclick={onCancel}
-    >
-      Cancel
-    </button>
-    {#if submitted}<button
-        class="button button-secondary"
-        type="button"
-        disabled={busy}
-        onclick={onReset}
-      >
+    <button class="button button-secondary" type="button" disabled={busy} onclick={onCancel}> Cancel </button>
+    {#if submitted}<button class="button button-secondary" type="button" disabled={busy} onclick={onReset}>
         Start another request
       </button>{/if}
     <button class="button button-primary" disabled={busy} type="submit">

@@ -13,9 +13,7 @@ describe('guardrail definition reads', () => {
     serve(fetch);
     const result = await listDefinitions(new AbortController().signal);
     expect(result.map((item) => item.id)).toEqual(['g-1', 'g-2']);
-    expect(new URL(fetch.mock.calls[1][0].url).searchParams.get('cursor')).toBe(
-      'page-2'
-    );
+    expect(new URL(fetch.mock.calls[1][0].url).searchParams.get('cursor')).toBe('page-2');
   });
 
   it('forwards cancellation while paging guardrail definitions', async () => {
@@ -29,8 +27,6 @@ describe('guardrail definition reads', () => {
       controller.abort();
       return json({ items: [{ id: 'g-1' }], next_cursor: 'page-2' });
     });
-    await expect(listDefinitions(controller.signal)).rejects.toMatchObject({
-      name: 'AbortError'
-    });
+    await expect(listDefinitions(controller.signal)).rejects.toMatchObject({ name: 'AbortError' });
   });
 });

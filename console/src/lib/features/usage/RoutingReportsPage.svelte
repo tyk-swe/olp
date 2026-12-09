@@ -7,11 +7,7 @@
   import { dateTimeLocalValue, formatInteger } from '#lib/format.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
   import { defaultUsageState } from './usageState';
-  import {
-    selectorSavings,
-    shadowExperiments,
-    type RoutingReportFilters
-  } from './usage';
+  import { selectorSavings, shadowExperiments, type RoutingReportFilters } from './usage';
   import { usageKeys } from './usageKeys';
   const measurements = [
     ['Successful requests', 'successes'],
@@ -29,16 +25,9 @@
   let route = $state('');
   let project = $state('');
   let error = $state('');
-  let applied = $state<RoutingReportFilters>({
-    start: initial.start,
-    end: initial.end
-  });
-  const canReadSavings = $derived(
-    access.allows('GET /api/v1/usage/selector-savings')
-  );
-  const canReadShadows = $derived(
-    access.allows('GET /api/v1/usage/shadow-experiments')
-  );
+  let applied = $state<RoutingReportFilters>({ start: initial.start, end: initial.end });
+  const canReadSavings = $derived(access.allows('GET /api/v1/usage/selector-savings'));
+  const canReadShadows = $derived(access.allows('GET /api/v1/usage/shadow-experiments'));
   const savings = createQuery(() => ({
     queryKey: usageKeys.routing('savings', applied),
     queryFn: ({ signal }) => selectorSavings(applied, signal),
@@ -55,11 +44,7 @@
     event.preventDefault();
     const first = new Date(start);
     const last = new Date(end);
-    if (
-      !Number.isFinite(first.getTime()) ||
-      !Number.isFinite(last.getTime()) ||
-      first >= last
-    ) {
+    if (!Number.isFinite(first.getTime()) || !Number.isFinite(last.getTime()) || first >= last) {
       error = 'Choose an end time after the start';
       return;
     }
@@ -102,8 +87,8 @@
         <EmptyState title="No selector comparisons in this interval" />
       {/snippet}
       <p class="section-help">
-        Currency {savings.data?.currency ?? 'Unavailable'}. Compared attempts
-        have prices for both the selected and avoided targets.
+        Currency {savings.data?.currency ?? 'Unavailable'}. Compared attempts have prices for both the selected and
+        avoided targets.
       </p>
       <ScrollTable label="Selector savings" busy={savings.isPlaceholderData}>
         <table class="data-table">
@@ -124,19 +109,13 @@
                 <td>{value.route}</td>
                 <td>{value.selector}</td>
                 <td>
-                  {formatInteger(value.compared_attempts)} / {formatInteger(
-                    value.attempts
-                  )}
+                  {formatInteger(value.compared_attempts)} / {formatInteger(value.attempts)}
                 </td>
                 <td>
-                  {value.compared_attempts
-                    ? value.estimated_cost
-                    : 'Unavailable'}
+                  {value.compared_attempts ? value.estimated_cost : 'Unavailable'}
                 </td>
                 <td>
-                  {value.compared_attempts
-                    ? value.baseline_cost
-                    : 'Unavailable'}
+                  {value.compared_attempts ? value.baseline_cost : 'Unavailable'}
                 </td>
                 <td>
                   {value.compared_attempts ? value.savings : 'Unavailable'}
@@ -171,10 +150,7 @@
           <p class="section-help">
             {formatInteger(value.pairs)} mirrored pairs · {value.provider_id}
           </p>
-          <ScrollTable
-            label={`Shadow comparison for ${value.route}`}
-            busy={shadows.isPlaceholderData}
-          >
+          <ScrollTable label={`Shadow comparison for ${value.route}`} busy={shadows.isPlaceholderData}>
             <table class="data-table">
               <caption class="sr-only">
                 Primary and shadow measurements for {value.route}

@@ -16,10 +16,7 @@
   import { errorMessage } from '#lib/management/http.js';
   import { cursorPaginationProps } from '#lib/listing/pagination.js';
   import { timeInputType } from '#lib/listing/filters.js';
-  import {
-    applyListSearch,
-    syncListWithUrl
-  } from '#lib/listing/urlSync.svelte.js';
+  import { applyListSearch, syncListWithUrl } from '#lib/listing/urlSync.svelte.js';
   import CursorPagination from '#lib/components/CursorPagination.svelte';
   import { formatDate, stateTitle } from '#lib/format.js';
   import {
@@ -42,10 +39,7 @@
   syncListWithUrl(listState, auditUrl, { onChange: () => (validation = null) });
   const audit = createQuery(() => {
     const applied = urlFilters;
-    const cursor =
-      auditSearch(applied) === auditSearch(listState.applied)
-        ? listState.cursor
-        : undefined;
+    const cursor = auditSearch(applied) === auditSearch(listState.applied) ? listState.cursor : undefined;
     return {
       queryKey: auditKeys.page(applied, cursor),
       queryFn: ({ signal }) => listAudit({ ...applied, cursor }, signal),
@@ -54,21 +48,13 @@
     };
   });
 
-  const hasMoreFilters = $derived(
-    Boolean(
-      listState.resourceType || listState.resourceId || listState.actorUserId
-    )
-  );
+  const hasMoreFilters = $derived(Boolean(listState.resourceType || listState.resourceId || listState.actorUserId));
 
   function applyFilters(event: SubmitEvent) {
     event.preventDefault();
     validation = auditProblem(listState, false, listState.applied);
     if (validation) return;
-    applyListSearch(
-      listState,
-      auditUrl,
-      auditSearch(auditFilters(listState, listState.applied))
-    );
+    applyListSearch(listState, auditUrl, auditSearch(auditFilters(listState, listState.applied)));
   }
 
   function clearFilters() {
@@ -94,18 +80,10 @@
     </button>
   {/snippet}
 </PageHeader>
-<form
-  class="filter-bar filters"
-  aria-label="Audit filters"
-  onsubmit={applyFilters}
->
+<form class="filter-bar filters" aria-label="Audit filters" onsubmit={applyFilters}>
   <div class="form-field">
     <label for="audit-action">Action</label>
-    <input
-      id="audit-action"
-      bind:value={listState.action}
-      placeholder="All actions"
-    />
+    <input id="audit-action" bind:value={listState.action} placeholder="All actions" />
   </div>
   <div class="form-field">
     <label for="audit-outcome">Outcome</label>
@@ -116,11 +94,7 @@
           value={listState.outcome}
         >
           {listState.outcome}
-        </option>{/if}<option value="success">Succeeded</option><option
-        value="failure"
-      >
-        Failed
-      </option>
+        </option>{/if}<option value="success">Succeeded</option><option value="failure"> Failed </option>
     </select>
   </div>
   <div class="form-field">
@@ -148,20 +122,11 @@
       <div class="more-grid">
         <div class="form-field">
           <label for="audit-resource-type">Resource type</label>
-          <input
-            id="audit-resource-type"
-            bind:value={listState.resourceType}
-            placeholder="All resource types"
-          />
+          <input id="audit-resource-type" bind:value={listState.resourceType} placeholder="All resource types" />
         </div>
         <div class="form-field">
           <label for="audit-resource-id">Resource ID</label>
-          <input
-            id="audit-resource-id"
-            bind:value={listState.resourceId}
-            class="mono"
-            placeholder="All resources"
-          />
+          <input id="audit-resource-id" bind:value={listState.resourceId} class="mono" placeholder="All resources" />
         </div>
         <div class="form-field">
           <label for="audit-actor">Done by</label>
@@ -175,11 +140,7 @@
       </div>
     </Advanced>
   </div>
-  {#if filterError}<p
-      class="field-error wide"
-      id="audit-range-error"
-      role="alert"
-    >
+  {#if filterError}<p class="field-error wide" id="audit-range-error" role="alert">
       {filterError}
     </p>{/if}
   <div class="form-actions wide">
@@ -212,15 +173,9 @@
         <table class="data-table">
           <caption class="sr-only">Audit events, newest first</caption><thead>
             <tr>
-              <th scope="col">Occurred</th><th scope="col">Actor</th><th
-                scope="col"
-              >
-                Action
-              </th><th scope="col">Resource</th><th scope="col">Outcome</th><th
-                scope="col"
-              >
-                Source IP
-              </th><th scope="col">User agent</th>
+              <th scope="col">Occurred</th><th scope="col">Actor</th><th scope="col"> Action </th><th scope="col">
+                Resource
+              </th><th scope="col">Outcome</th><th scope="col"> Source IP </th><th scope="col">User agent</th>
             </tr>
           </thead><tbody>
             {#each audit.data?.items ?? [] as event (event.id)}<tr>
@@ -246,10 +201,7 @@
       </ScrollTable>
     </div>
     <CursorPagination
-      {...cursorPaginationProps(
-        listState,
-        audit.isPlaceholderData ? null : audit.data?.nextCursor
-      )}
+      {...cursorPaginationProps(listState, audit.isPlaceholderData ? null : audit.data?.nextCursor)}
       label="Audit pages"
     />
   </QueryView>

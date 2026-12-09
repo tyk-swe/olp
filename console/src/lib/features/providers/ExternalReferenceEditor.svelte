@@ -20,12 +20,10 @@
     {disabled}
     rows="5"
     spellcheck="false"
-    placeholder={'{"store":"gcp","secret_id":"projects/project/secrets/provider","version":"1"}'}
-  ></textarea>
+    placeholder={'{"store":"gcp","secret_id":"projects/project/secrets/provider","version":"1"}'}></textarea>
   {#if error}<p class="field-error" id={errorId}>{error}</p>{/if}
   <small>
-    Use AWS Secrets Manager, GCP Secret Manager, Azure Key Vault or Vault KV v2
-    with an immutable version. The server reads it with its workload identity
-    and validates it before activation.
+    Use AWS Secrets Manager, GCP Secret Manager, Azure Key Vault or Vault KV v2 with an immutable version. The server
+    reads it with its workload identity and validates it before activation.
   </small>
 </div>

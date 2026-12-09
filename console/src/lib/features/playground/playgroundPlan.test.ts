@@ -32,29 +32,17 @@ describe('playground execution plans', () => {
   });
 
   it('inspects Gemini Decisions on the surface used by its public client', () => {
-    expect(
-      resolvePlaygroundPlan({
-        ...input,
-        operation: 'decision',
-        nativeDialect: 'gemini-decisions'
-      })
-    ).toMatchObject({
-      kind: 'native',
-      dialect: 'gemini-decisions',
-      inspection: {
-        mode: 'unary',
-        surface: 'gemini',
-        dialect: 'gemini-decisions'
+    expect(resolvePlaygroundPlan({ ...input, operation: 'decision', nativeDialect: 'gemini-decisions' })).toMatchObject(
+      {
+        kind: 'native',
+        dialect: 'gemini-decisions',
+        inspection: { mode: 'unary', surface: 'gemini', dialect: 'gemini-decisions' }
       }
-    });
+    );
   });
 
   it('uses the basic generation composer after leaving a dedicated advanced operation', () => {
-    const plan = resolvePlaygroundPlan({
-      ...input,
-      composer: 'basic',
-      strict: false
-    });
+    const plan = resolvePlaygroundPlan({ ...input, composer: 'basic', strict: false });
     expect(plan.kind).toBe('composer');
     expect(plan.activeOperation).toBe('generation');
     expect(plan.submissionError).toBeNull();
@@ -64,11 +52,7 @@ describe('playground execution plans', () => {
   it.each(['classification', 'scoring'] as const)(
     'preserves the client visibility and submission restriction for non-strict %s',
     (operation) => {
-      const plan = resolvePlaygroundPlan({
-        ...input,
-        operation,
-        strict: false
-      });
+      const plan = resolvePlaygroundPlan({ ...input, operation, strict: false });
       expect(plan.kind).toBe('composer');
       expect(plan.inspection.registeredNative).toBe(false);
       expect(plan.submissionError).toContain('Use the public native client');
@@ -83,24 +67,11 @@ describe('playground execution plans', () => {
   });
 
   it('routes strict OpenAI generation to the strict tool client or legacy completions client', () => {
-    expect(
-      resolvePlaygroundPlan({
-        ...input,
-        operation: 'generation',
-        template: 'openai-chat'
-      })
-    ).toMatchObject({
+    expect(resolvePlaygroundPlan({ ...input, operation: 'generation', template: 'openai-chat' })).toMatchObject({
       kind: 'strict',
-      submissionError:
-        'Use the qualified public client below for this strict route.'
+      submissionError: 'Use the qualified public client below for this strict route.'
     });
-    expect(
-      resolvePlaygroundPlan({
-        ...input,
-        operation: 'generation',
-        template: 'legacy-completions'
-      })
-    ).toMatchObject({
+    expect(resolvePlaygroundPlan({ ...input, operation: 'generation', template: 'legacy-completions' })).toMatchObject({
       kind: 'native',
       operation: 'completions',
       dialect: 'openai-completions'
@@ -108,34 +79,20 @@ describe('playground execution plans', () => {
   });
 
   it('marks strict basic or non-OpenAI generation unavailable and reports unknown advanced operations', () => {
-    expect(
-      resolvePlaygroundPlan({ ...input, composer: 'basic', strict: true })
-    ).toMatchObject({
+    expect(resolvePlaygroundPlan({ ...input, composer: 'basic', strict: true })).toMatchObject({
       kind: 'unavailable',
       activeOperation: 'generation'
     });
-    expect(
-      resolvePlaygroundPlan({
-        ...input,
-        operation: 'generation',
-        surface: 'anthropic'
-      })
-    ).toMatchObject({ kind: 'unavailable' });
-    expect(
-      resolvePlaygroundPlan({ ...input, operationKnown: false })
-    ).toMatchObject({
+    expect(resolvePlaygroundPlan({ ...input, operation: 'generation', surface: 'anthropic' })).toMatchObject({
+      kind: 'unavailable'
+    });
+    expect(resolvePlaygroundPlan({ ...input, operationKnown: false })).toMatchObject({
       submissionError: 'The route does not offer the embeddings operation.'
     });
   });
 
   it('routes audio translation to the upload form', () => {
-    expect(
-      resolvePlaygroundPlan({
-        ...input,
-        operation: 'translation',
-        strict: false
-      })
-    ).toMatchObject({
+    expect(resolvePlaygroundPlan({ ...input, operation: 'translation', strict: false })).toMatchObject({
       kind: 'audio',
       submissionError: 'Use the audio upload form below.'
     });

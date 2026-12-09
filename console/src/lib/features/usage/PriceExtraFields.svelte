@@ -6,11 +6,7 @@
     idPrefix,
     canEdit,
     values = $bindable()
-  }: {
-    idPrefix: string;
-    canEdit: boolean;
-    values: PriceFieldValues;
-  } = $props();
+  }: { idPrefix: string; canEdit: boolean; values: PriceFieldValues } = $props();
 
   const rateFields = $derived(rateFieldPairs(values));
 
@@ -28,28 +24,19 @@
 <fieldset class="extra-components" disabled={!canEdit}>
   <legend>Additional components</legend>
   <p class="section-help">
-    Tool fees bill each call. Tiers replace the per-million rates above an input
-    threshold. Time windows multiply the charge by time of day.
+    Tool fees bill each call. Tiers replace the per-million rates above an input threshold. Time windows multiply the
+    charge by time of day.
   </p>
   <div class="component-rows" role="group" aria-label="Container session fees">
     <p>Container session fees by memory tier</p>
     {#each values.containerFees as row, index (index)}
       <div class="component-row">
         <div class="form-field">
-          <label for={`${idPrefix}-container-tier-${index}`}>
-            Container memory tier
-          </label>
-          <input
-            id={`${idPrefix}-container-tier-${index}`}
-            bind:value={row.tier}
-            placeholder="1g"
-            class="mono"
-          />
+          <label for={`${idPrefix}-container-tier-${index}`}> Container memory tier </label>
+          <input id={`${idPrefix}-container-tier-${index}`} bind:value={row.tier} placeholder="1g" class="mono" />
         </div>
         <div class="form-field">
-          <label for={`${idPrefix}-container-fee-${index}`}>
-            Fee per session
-          </label>
+          <label for={`${idPrefix}-container-fee-${index}`}> Fee per session </label>
           <input
             id={`${idPrefix}-container-fee-${index}`}
             bind:value={row.fee}
@@ -61,9 +48,7 @@
           type="button"
           class="button button-quiet button-sm"
           onclick={() => {
-            values.containerFees = values.containerFees.filter(
-              (_, at) => at !== index
-            );
+            values.containerFees = values.containerFees.filter((_, at) => at !== index);
           }}
         >
           Remove
@@ -85,21 +70,11 @@
       <div class="component-row">
         <div class="form-field">
           <label for={`${idPrefix}-tool-name-${index}`}>Tool name</label>
-          <input
-            id={`${idPrefix}-tool-name-${index}`}
-            bind:value={row.name}
-            placeholder="web_search"
-            class="mono"
-          />
+          <input id={`${idPrefix}-tool-name-${index}`} bind:value={row.name} placeholder="web_search" class="mono" />
         </div>
         <div class="form-field">
           <label for={`${idPrefix}-tool-fee-${index}`}>Fee</label>
-          <input
-            id={`${idPrefix}-tool-fee-${index}`}
-            bind:value={row.fee}
-            inputmode="decimal"
-            placeholder="0.010"
-          />
+          <input id={`${idPrefix}-tool-fee-${index}`} bind:value={row.fee} inputmode="decimal" placeholder="0.010" />
         </div>
         <button
           type="button"
@@ -126,9 +101,7 @@
     {#each values.tiers as row, index (index)}
       <div class="component-row">
         <div class="form-field">
-          <label for={`${idPrefix}-tier-threshold-${index}`}>
-            Above input tokens
-          </label>
+          <label for={`${idPrefix}-tier-threshold-${index}`}> Above input tokens </label>
           <input
             id={`${idPrefix}-tier-threshold-${index}`}
             bind:value={row.threshold}
@@ -165,9 +138,7 @@
       class="button button-secondary button-sm add"
       onclick={() => {
         const rates = Object.fromEntries(
-          rateFields
-            .filter(([, value]) => value.trim() !== '')
-            .map(([field]) => [field, ''])
+          rateFields.filter(([, value]) => value.trim() !== '').map(([field]) => [field, ''])
         );
         values.tiers = [...values.tiers, { threshold: '', rates }];
       }}
@@ -189,20 +160,11 @@
     </div>
     {#each values.windowPeriods as period, index (index)}
       <div class="component-row">
-        <div
-          class="weekday-toggles"
-          role="group"
-          aria-label={`Window ${index + 1} days`}
-        >
+        <div class="weekday-toggles" role="group" aria-label={`Window ${index + 1} days`}>
           {#each weekDays as [day, label] (day)}
             <button
               type="button"
-              class={[
-                'button button-sm',
-                period.days.includes(Number(day))
-                  ? 'button-primary'
-                  : 'button-secondary'
-              ]}
+              class={['button button-sm', period.days.includes(Number(day)) ? 'button-primary' : 'button-secondary']}
               aria-pressed={period.days.includes(Number(day))}
               onclick={() => {
                 const value = Number(day);
@@ -234,9 +196,7 @@
           />
         </div>
         <div class="form-field">
-          <label for={`${idPrefix}-window-multiplier-${index}`}>
-            Multiplier
-          </label>
+          <label for={`${idPrefix}-window-multiplier-${index}`}> Multiplier </label>
           <input
             id={`${idPrefix}-window-multiplier-${index}`}
             bind:value={period.multiplier}
@@ -248,9 +208,7 @@
           type="button"
           class="button button-quiet button-sm"
           onclick={() => {
-            values.windowPeriods = values.windowPeriods.filter(
-              (_, at) => at !== index
-            );
+            values.windowPeriods = values.windowPeriods.filter((_, at) => at !== index);
           }}
         >
           Remove
@@ -261,10 +219,7 @@
       type="button"
       class="button button-secondary button-sm add"
       onclick={() => {
-        values.windowPeriods = [
-          ...values.windowPeriods,
-          { days: [], start: '', end: '', multiplier: '' }
-        ];
+        values.windowPeriods = [...values.windowPeriods, { days: [], start: '', end: '', multiplier: '' }];
       }}
     >
       Add window period

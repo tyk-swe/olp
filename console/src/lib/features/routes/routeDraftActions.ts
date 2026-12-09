@@ -6,21 +6,9 @@ import { notify } from '#lib/components/toasts.svelte.js';
 import { routeKeys } from '#lib/domain/routes/routeKeys.js';
 import { errorMessage } from '#lib/management/http.js';
 import type { MutationIntent } from '#lib/editing/mutationIntent.js';
-import {
-  initialConcurrentEdit,
-  markSaved,
-  type ConcurrentEditState
-} from '#lib/editing/concurrentEdit.js';
-import {
-  createRouteDraft,
-  deleteRouteDraft,
-  replaceRouteDraft,
-  type RouteDraft
-} from '#lib/features/routes/api.js';
-import {
-  buildCreateRouteDraftInput,
-  buildReplaceRouteDraftInput
-} from '#lib/features/routes/routeDraftInput.js';
+import { initialConcurrentEdit, markSaved, type ConcurrentEditState } from '#lib/editing/concurrentEdit.js';
+import { createRouteDraft, deleteRouteDraft, replaceRouteDraft, type RouteDraft } from '#lib/features/routes/api.js';
+import { buildCreateRouteDraftInput, buildReplaceRouteDraftInput } from '#lib/features/routes/routeDraftInput.js';
 import type { RouteEditorValues } from '#lib/features/routes/routeEditor.js';
 import type { RouteModelOption } from '#lib/features/routes/routeTargetModel.js';
 
@@ -28,10 +16,7 @@ export type RouteDraftPort = {
   readonly queryClient: QueryClient;
   readonly run: (
     label: string,
-    action: (
-      isCurrent: () => boolean,
-      samePrincipal: () => boolean
-    ) => Promise<void>
+    action: (isCurrent: () => boolean, samePrincipal: () => boolean) => Promise<void>
   ) => Promise<void>;
   readonly sync: () => ConcurrentEditState;
   readonly setSync: (next: ConcurrentEditState) => void;
@@ -65,15 +50,9 @@ export function createDraft(
       notify('Draft saved.');
     }
     try {
-      await port.queryClient.invalidateQueries(
-        { queryKey: routeKeys.lists },
-        { throwOnError: true }
-      );
+      await port.queryClient.invalidateQueries({ queryKey: routeKeys.lists }, { throwOnError: true });
     } catch (cause) {
-      if (isCurrent())
-        submission.onRefreshFailed(
-          `Draft saved, but refreshing failed. ${errorMessage(cause)}`
-        );
+      if (isCurrent()) submission.onRefreshFailed(`Draft saved, but refreshing failed. ${errorMessage(cause)}`);
     }
     if (isCurrent()) await goto(resolve(`routes/${id}`));
   });
@@ -89,11 +68,7 @@ export function saveDraft(
     const snapshotEtag = port.sync().snapshotEtag;
     if (!snapshotEtag) throw new Error('Reload the draft before saving.');
     const submittedVersion = editVersion();
-    const updated = await replaceRouteDraft(
-      current.id,
-      snapshotEtag,
-      buildReplaceRouteDraftInput(values)
-    );
+    const updated = await replaceRouteDraft(current.id, snapshotEtag, buildReplaceRouteDraftInput(values));
     if (!samePrincipal()) return;
     port.queryClient.setQueryData(routeKeys.draft(current.id), updated);
     void port.queryClient.invalidateQueries({ queryKey: routeKeys.details });

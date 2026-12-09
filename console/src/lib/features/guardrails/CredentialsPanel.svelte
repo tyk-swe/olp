@@ -26,11 +26,7 @@
     oncreated?: (id: string) => void;
   } = $props();
   const id = $props.id();
-  const draft = $state({
-    project: untrack(() => projectID),
-    name: '',
-    secret: ''
-  });
+  const draft = $state({ project: untrack(() => projectID), name: '', secret: '' });
   const access = useRole();
   const action = useMutation<'secret'>();
   const errors = $derived(action.fieldErrors);
@@ -40,32 +36,22 @@
     queryFn: ({ signal }) => listCredentials(signal)
   }));
   const visibleCredentials = $derived(
-    (credentials.data ?? []).filter(
-      (value) => !projectID || value.project_id === projectID
-    )
+    (credentials.data ?? []).filter((value) => !projectID || value.project_id === projectID)
   );
   const capture = usePrincipalLifetime(() => {
     draft.secret = '';
   });
-  async function submit(
-    event: SubmitEvent & { currentTarget: HTMLFormElement }
-  ) {
+  async function submit(event: SubmitEvent & { currentTarget: HTMLFormElement }) {
     event.preventDefault();
     const form = event.currentTarget;
     const current = capture();
     const checked = validateCredential(draft);
     if (!action.check(checked)) return focusFormError(form);
-    const accepted = await action.submit(
-      checked.value,
-      createCredential,
-      async (created) => {
-        draft.secret = '';
-        await client.invalidateQueries({
-          queryKey: guardrailKeys.credentials()
-        });
-        if (current()) oncreated(created.id);
-      }
-    );
+    const accepted = await action.submit(checked.value, createCredential, async (created) => {
+      draft.secret = '';
+      await client.invalidateQueries({ queryKey: guardrailKeys.credentials() });
+      if (current()) oncreated(created.id);
+    });
     if (!accepted) await focusFormError(form);
   }
 </script>
@@ -73,16 +59,10 @@
 <section class="section" aria-labelledby="{id}-heading">
   <h2 id="{id}-heading">Guardrail credentials</h2>
   <p class="section-help">
-    A replacement is a new named credential. Save and activate new definition
-    and policy revisions, then replace their attachments. Existing revisions
-    keep their credentials.
+    A replacement is a new named credential. Save and activate new definition and policy revisions, then replace their
+    attachments. Existing revisions keep their credentials.
   </p>
-  <QueryView
-    query={credentials}
-    loading="Loading credentials…"
-    compact
-    emptyWhen={!visibleCredentials.length}
-  >
+  <QueryView query={credentials} loading="Loading credentials…" compact emptyWhen={!visibleCredentials.length}>
     {#snippet empty()}<EmptyState title="No guardrail credentials yet" />
     {/snippet}
     <ScrollTable label="Guardrail credentials" busy={credentials.isFetching}>
@@ -102,8 +82,7 @@
                 <strong>{value.name}</strong><br /><code>{value.id}</code>
               </td>
               <td>
-                {projects.find((item) => item.id === value.project_id)?.name ??
-                  value.project_id}
+                {projects.find((item) => item.id === value.project_id)?.name ?? value.project_id}
               </td>
               <td>
                 <div class="page-actions">
@@ -130,25 +109,12 @@
   </QueryView>
   {#if access.allows('POST /api/v1/guardrail-credentials')}
     <form class="card form-card" onsubmit={submit}>
-      <SelectField
-        label="Project"
-        error={undefined}
-        required
-        bind:value={draft.project}
-        disabled={Boolean(projectID)}
-      >
-        <option value="">
-          Choose project
-        </option>{#each projects as item (item.id)}<option value={item.id}>
+      <SelectField label="Project" error={undefined} required bind:value={draft.project} disabled={Boolean(projectID)}>
+        <option value=""> Choose project </option>{#each projects as item (item.id)}<option value={item.id}>
             {item.name}
           </option>{/each}
       </SelectField>
-      <InputField
-        label="New credential name"
-        error={undefined}
-        required
-        bind:value={draft.name}
-      />
+      <InputField label="New credential name" error={undefined} required bind:value={draft.name} />
       <TextareaField
         label="Secret fields as JSON"
         error={errors.secret}

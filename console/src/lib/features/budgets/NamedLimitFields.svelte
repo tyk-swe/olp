@@ -1,20 +1,11 @@
 <script lang="ts">
   import LimitFields from './LimitFields.svelte';
-  import {
-    namedLimitEditors,
-    namedLimitRow,
-    type NamedLimitKind,
-    type NamedLimitRow
-  } from './namedLimits';
+  import { namedLimitEditors, namedLimitRow, type NamedLimitKind, type NamedLimitRow } from './namedLimits';
   let {
     form = $bindable(),
     kind,
     disabled = false
-  }: {
-    form: NamedLimitRow[];
-    kind: NamedLimitKind;
-    disabled?: boolean;
-  } = $props();
+  }: { form: NamedLimitRow[]; kind: NamedLimitKind; disabled?: boolean } = $props();
   const editor = $derived(namedLimitEditors[kind]);
 </script>
 
@@ -25,11 +16,7 @@
     <div class="limit-row">
       <div class="form-field">
         <label for={`route-limit-${row.id}`}>{editor.label}</label>
-        <input
-          id={`route-limit-${row.id}`}
-          bind:value={row.name}
-          maxlength="100"
-        />
+        <input id={`route-limit-${row.id}`} bind:value={row.name} maxlength="100" />
       </div>
       <LimitFields prefix={`route-limit-${row.id}`} bind:form={row.limits} />
       <button

@@ -13,14 +13,12 @@ import {
 } from './filters';
 
 describe('time filters', () => {
-  it.each([
-    '2024-02-29T23:59',
-    '2000-02-29T00:00',
-    '2025-01-31T12:30:45Z',
-    '2025-01-31T12:30:45.123456789+05:30'
-  ])('accepts a real calendar time %s', (value) => {
-    expect(timeValid(value)).toBe(true);
-  });
+  it.each(['2024-02-29T23:59', '2000-02-29T00:00', '2025-01-31T12:30:45Z', '2025-01-31T12:30:45.123456789+05:30'])(
+    'accepts a real calendar time %s',
+    (value) => {
+      expect(timeValid(value)).toBe(true);
+    }
+  );
 
   it.each([
     '2023-02-29T12:00',
@@ -52,9 +50,7 @@ describe('time filters', () => {
 
     expect(preservedTime(shown, applied)).toBe(applied);
     expect(preservedTime('2025-03-01T15:03:00z')).toBe('2025-03-01T15:03:00Z');
-    expect(preservedTime('2025-03-01T15:03')).toBe(
-      new Date('2025-03-01T15:03').toISOString()
-    );
+    expect(preservedTime('2025-03-01T15:03')).toBe(new Date('2025-03-01T15:03').toISOString());
     expect(preservedTime('invalid')).toBeUndefined();
     expect(formTimeValue('invalid')).toBe('invalid');
   });
@@ -75,9 +71,7 @@ describe('time filters', () => {
     expect(timeOrder(earlier) < timeOrder(later)).toBe(true);
     expect(rangeProblem(earlier, later, 'Invalid range')).toBeNull();
     expect(rangeProblem(later, earlier, 'Invalid range')).toBe('Invalid range');
-    expect(rangeProblem(earlier, earlier, 'Invalid range')).toBe(
-      'Invalid range'
-    );
+    expect(rangeProblem(earlier, earlier, 'Invalid range')).toBe('Invalid range');
     expect(rangeProblem(undefined, earlier, 'Invalid range')).toBeNull();
   });
 });
@@ -101,18 +95,12 @@ describe('filter query values', () => {
   });
 
   it('reads trimmed fields and writes only selected, nonempty query values', () => {
-    const search = new URLSearchParams(
-      'route=%20demo%20&other=ignored&count=0'
-    );
+    const search = new URLSearchParams('route=%20demo%20&other=ignored&count=0');
     const form = readForm(search, { route: 'route', missing: 'missing' });
 
     expect(form).toEqual({ route: 'demo', missing: '' });
-    expect(
-      querySearch({ route: form.route, count: 0, empty: '', skip: 'x' }, [
-        'count',
-        'route',
-        'empty'
-      ])
-    ).toBe('count=0&route=demo');
+    expect(querySearch({ route: form.route, count: 0, empty: '', skip: 'x' }, ['count', 'route', 'empty'])).toBe(
+      'count=0&route=demo'
+    );
   });
 });

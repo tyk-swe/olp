@@ -13,20 +13,13 @@
     <h1 class="page-title">This page could not be loaded.</h1>
     <p class="muted">Error {page.status}</p>
     <p class="muted">
-      The page may have changed during a deployment. Reload to fetch the current
-      console, or return to the overview.
+      The page may have changed during a deployment. Reload to fetch the current console, or return to the overview.
     </p>
     <div class="actions">
-      <button
-        class="button button-primary"
-        type="button"
-        onclick={() => window.location.reload()}
-      >
+      <button class="button button-primary" type="button" onclick={() => window.location.reload()}>
         Reload page
       </button>
-      <a class="button button-secondary" href={resolve('')}>
-        Return to overview
-      </a>
+      <a class="button button-secondary" href={resolve('')}> Return to overview </a>
     </div>
   </main>
   <ThemeToggle />

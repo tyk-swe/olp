@@ -10,11 +10,7 @@
   import { errorMessage } from '#lib/management/http.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
   import { useServiceCapabilities } from '#lib/session/serviceCapabilities.svelte.js';
-  import {
-    retireBudgetGroup,
-    createBudgetGroup,
-    updateBudgetGroup
-  } from '#lib/features/budgets/budget-groups/api.js';
+  import { retireBudgetGroup, createBudgetGroup, updateBudgetGroup } from '#lib/features/budgets/budget-groups/api.js';
   import { type BudgetGroup } from '#lib/domain/budget-groups/api.js';
   import { budgetGroupKeys } from '#lib/domain/budget-groups/budgetGroupKeys.js';
   import { formatBudget, formatDate, formatInteger } from '#lib/format.js';
@@ -74,10 +70,7 @@
       (value, requestId) => createBudgetGroup(value, requestId),
       async () => {
         notify('Budget group created');
-        await queryClient.invalidateQueries(
-          { queryKey: budgetGroupKeys.root },
-          { throwOnError: true }
-        );
+        await queryClient.invalidateQueries({ queryKey: budgetGroupKeys.root }, { throwOnError: true });
       },
       {
         failure: (cause, stage) =>
@@ -104,10 +97,7 @@
         editingId = '';
         editingGroup = null;
         notify('Budget group updated.');
-        await queryClient.invalidateQueries(
-          { queryKey: budgetGroupKeys.root },
-          { throwOnError: true }
-        );
+        await queryClient.invalidateQueries({ queryKey: budgetGroupKeys.root }, { throwOnError: true });
       },
       {
         failure: (cause, stage) =>
@@ -121,11 +111,7 @@
   }
 </script>
 
-{#snippet rowField(
-  field:
-    'name' | 'daily_cost_limit' | 'weekly_cost_limit' | 'monthly_cost_limit',
-  label: string
-)}
+{#snippet rowField(field: 'name' | 'daily_cost_limit' | 'weekly_cost_limit' | 'monthly_cost_limit', label: string)}
   {@const error = edit.fieldErrors[field]}
   {@const errorId = `${id}-${field}-error`}
   <input
@@ -166,11 +152,7 @@
     </Callout>{/if}
 
   {#if creating}
-    <BudgetGroupCreateDialog
-      action={create}
-      onClose={() => (creating = false)}
-      onSubmit={submitCreate}
-    />
+    <BudgetGroupCreateDialog action={create} onClose={() => (creating = false)} onSubmit={submitCreate} />
   {/if}
 
   <QueryView
@@ -188,15 +170,11 @@
       <table class="data-table" bind:this={table}>
         <thead>
           <tr>
-            <th scope="col">Name</th><th scope="col">Project</th><th
-              scope="col"
-            >
-              Daily
-            </th><th scope="col">Weekly</th><th scope="col">Monthly</th><th
-              scope="col"
-            >
-              Basis
-            </th><th scope="col">Unpriced</th>{#if canManage}<th scope="col">
+            <th scope="col">Name</th><th scope="col">Project</th><th scope="col"> Daily </th><th scope="col">
+              Weekly
+            </th><th scope="col">Monthly</th><th scope="col"> Basis </th><th scope="col">Unpriced</th>{#if canManage}<th
+                scope="col"
+              >
                 <span class="sr-only">Actions</span>
               </th>{/if}
           </tr>
@@ -214,11 +192,7 @@
                 </td><td>
                   {@render rowField('monthly_cost_limit', 'Monthly cost limit')}
                 </td><td>
-                  <select
-                    aria-label="Budget basis"
-                    bind:value={editDraft.cost_basis}
-                    disabled={edit.busy}
-                  >
+                  <select aria-label="Budget basis" bind:value={editDraft.cost_basis} disabled={edit.busy}>
                     {#each Object.entries(costBasisLabels) as [value, label] (value)}
                       <option {value}>{label}</option>
                     {/each}
@@ -226,12 +200,7 @@
                 </td><td>
                   {formatInteger(group.budget.unpriced_attempts)}
                 </td><td>
-                  <button
-                    class="text-button"
-                    type="button"
-                    disabled={edit.busy}
-                    onclick={() => submitEdit(group)}
-                  >
+                  <button class="text-button" type="button" disabled={edit.busy} onclick={() => submitEdit(group)}>
                     {edit.busy ? 'Saving…' : 'Save'}
                   </button>
                   <button
@@ -250,39 +219,30 @@
             {:else}
               <tr>
                 <td>
-                  <strong>{group.name}</strong>{#if group.limit_template}<br
-                    /><small>
+                  <strong>{group.name}</strong>{#if group.limit_template}<br /><small>
                       Template: {group.limit_template}
                     </small>{/if}{#each rateFields as { key, label } (key)}{#if group.effective_limits?.[key] != null}<br
                       /><small>
                         {label}: {group.effective_limits?.[key]}
                       </small>{/if}{/each}
                 </td><td>{group.project_name ?? 'Installation-wide'}</td><td>
-                  {formatBudget(group.budget.daily.accrued)} / {currentBudgetLimit(
-                    group.budget.daily
-                  ) === null
+                  {formatBudget(group.budget.daily.accrued)} / {currentBudgetLimit(group.budget.daily) === null
                     ? 'No limit'
-                    : formatBudget(currentBudgetLimit(group.budget.daily))}<br
-                  /><small>
+                    : formatBudget(currentBudgetLimit(group.budget.daily))}<br /><small>
                     resets {formatDate(group.budget.daily.reset_at)}
                   </small>
                 </td><td>
-                  {#if group.budget.weekly}{formatBudget(
-                      group.budget.weekly.accrued
-                    )} / {currentBudgetLimit(group.budget.weekly) === null
+                  {#if group.budget.weekly}{formatBudget(group.budget.weekly.accrued)} / {currentBudgetLimit(
+                      group.budget.weekly
+                    ) === null
                       ? 'No limit'
-                      : formatBudget(
-                          currentBudgetLimit(group.budget.weekly)
-                        )}<br /><small>
+                      : formatBudget(currentBudgetLimit(group.budget.weekly))}<br /><small>
                       resets {formatDate(group.budget.weekly.reset_at)}
                     </small>{:else}—{/if}
                 </td><td>
-                  {formatBudget(group.budget.monthly.accrued)} / {currentBudgetLimit(
-                    group.budget.monthly
-                  ) === null
+                  {formatBudget(group.budget.monthly.accrued)} / {currentBudgetLimit(group.budget.monthly) === null
                     ? 'No limit'
-                    : formatBudget(currentBudgetLimit(group.budget.monthly))}<br
-                  /><small>
+                    : formatBudget(currentBudgetLimit(group.budget.monthly))}<br /><small>
                     resets {formatDate(group.budget.monthly.reset_at)}
                   </small>
                 </td><td>
@@ -290,12 +250,7 @@
                 </td><td>
                   {formatInteger(group.budget.unpriced_attempts)}
                 </td>{#if canManage}<td>
-                    <button
-                      class="text-button"
-                      type="button"
-                      disabled={edit.busy}
-                      onclick={() => startEdit(group)}
-                    >
+                    <button class="text-button" type="button" disabled={edit.busy} onclick={() => startEdit(group)}>
                       Edit
                     </button>
                     {#if access.allows('DELETE /api/v1/budget-groups/{budget_group_id}')}<ConfirmAction
@@ -310,9 +265,7 @@
                             editingId = '';
                             editingGroup = null;
                           }
-                          await queryClient.invalidateQueries({
-                            queryKey: budgetGroupKeys.root
-                          });
+                          await queryClient.invalidateQueries({ queryKey: budgetGroupKeys.root });
                         }}
                       />{/if}
                   </td>{/if}
@@ -324,8 +277,7 @@
     </ScrollTable>
     {#if items.some((group) => !group.budget.enforcement_active)}
       <p class="section-help enforcement-note">
-        Limits are saved but not enforced on this installation, so accrued
-        amounts are not live.
+        Limits are saved but not enforced on this installation, so accrued amounts are not live.
       </p>
     {/if}
   </QueryView>

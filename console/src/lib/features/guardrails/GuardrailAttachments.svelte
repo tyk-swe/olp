@@ -39,12 +39,7 @@
   async function attach(event: SubmitEvent) {
     event.preventDefault();
     await attachMutation.submit(
-      {
-        scope,
-        scope_id: scope === 'installation' ? 'installation' : scopeID,
-        policy_revision_id: attachPolicy,
-        order
-      },
+      { scope, scope_id: scope === 'installation' ? 'installation' : scopeID, policy_revision_id: attachPolicy, order },
       (input, requestId) => attachPolicyAPI(input, requestId),
       async (_, current) => {
         if (!current()) return;
@@ -63,9 +58,8 @@
 <section class="section" aria-labelledby="attachments-heading">
   <h2 id="attachments-heading">Attached policies</h2>
   <p class="section-help">
-    Policies run for the installation, then the organization, project, route or
-    toolset, and key. Each attachment adds safeguards, and a narrower scope
-    cannot remove an inherited policy.
+    Policies run for the installation, then the organization, project, route or toolset, and key. Each attachment adds
+    safeguards, and a narrower scope cannot remove an inherited policy.
   </p>
   {#if !items.length}<EmptyState title="No policies attached">
       Attach a policy to apply its checks to traffic.
@@ -87,9 +81,7 @@
       <h2>Attach a policy</h2>
       <label class="form-field">
         Policy revision<select required bind:value={attachPolicy}>
-          <option value="">
-            Choose a policy
-          </option>{#each policies as value (value.policy_id)}<option
+          <option value=""> Choose a policy </option>{#each policies as value (value.policy_id)}<option
               value={value.revision_id}
             >
               {value.name} · Revision {value.revision}
@@ -112,8 +104,7 @@
       <div class="page-actions">
         <button
           class="button button-primary"
-          disabled={attachMutation.busy ||
-            !policies.some((policy) => policy.revision_id === attachPolicy)}
+          disabled={attachMutation.busy || !policies.some((policy) => policy.revision_id === attachPolicy)}
           aria-busy={attachMutation.busy || undefined}
         >
           Attach policy

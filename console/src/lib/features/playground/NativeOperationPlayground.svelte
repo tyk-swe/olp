@@ -15,31 +15,22 @@
     operation,
     requestText,
     dialect = $bindable('')
-  }: {
-    route: string;
-    operation: NativeOperation;
-    requestText: string;
-    dialect?: string;
-  } = $props();
+  }: { route: string; operation: NativeOperation; requestText: string; dialect?: string } = $props();
   const options = $derived(nativeDialects(operation));
   $effect(() => {
     if (!options.includes(dialect)) dialect = options[0] ?? '';
   });
   let key = $state('');
   let result = $state<NativeOperationResult | null>(null);
-  const client = usePublicClientAction(
-    'The public native operation could not be completed.',
-    () => {
-      key = '';
-    }
-  );
+  const client = usePublicClientAction('The public native operation could not be completed.', () => {
+    key = '';
+  });
 
   async function run() {
     if (client.busy) return;
     result = null;
     await client.run(
-      (signal) =>
-        runNativeOperation(operation, dialect, route, key, requestText, signal),
+      (signal) => runNativeOperation(operation, dialect, route, key, requestText, signal),
       (value) => {
         result = value;
       }
@@ -57,9 +48,8 @@
     Run a registered {stateLabel(operation)} operation
   </h2>
   <p class="section-help">
-    Sends the Advanced request JSON above to a trusted registered dialect on
-    this strict route. This action can bill provider work. The no-inference
-    inspector stays separate.
+    Sends the Advanced request JSON above to a trusted registered dialect on this strict route. This action can bill
+    provider work. The no-inference inspector stays separate.
   </p>
   <div class="form-grid">
     <div class="form-field">
@@ -79,8 +69,8 @@
   {#if operation === 'embeddings'}
     <p class="section-help">
       This browser client explicitly requests <code>raw-vector-storage/1</code>
-      and retains the native response bytes. Packed, integer, binary, sparse and multivector
-      output is not converted to float arrays.
+      and retains the native response bytes. Packed, integer, binary, sparse and multivector output is not converted to float
+      arrays.
     </p>
   {/if}
   <div class="form-actions">
@@ -93,30 +83,15 @@
     >
       {client.busy ? 'Running public operation…' : 'Run billable operation'}
     </button>
-    {#if client.busy}<button
-        type="button"
-        class="button button-secondary"
-        onclick={client.cancel}
-      >
+    {#if client.busy}<button type="button" class="button button-secondary" onclick={client.cancel}>
         Cancel delivery
       </button>{/if}
-    {#if result}<button
-        type="button"
-        class="button button-quiet"
-        onclick={clear}
-      >
-        Clear result
-      </button>{/if}
+    {#if result}<button type="button" class="button button-quiet" onclick={clear}> Clear result </button>{/if}
   </div>
   {#if client.error}<p class="inline-problem" role="alert">
       {client.error}
     </p>{/if}
   {#if result}
-    <OperationResult
-      {operation}
-      response={result.response}
-      responseRaw={result.raw}
-      request={result.request}
-    />
+    <OperationResult {operation} response={result.response} responseRaw={result.raw} request={result.request} />
   {/if}
 </section>

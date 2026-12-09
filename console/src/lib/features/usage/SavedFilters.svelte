@@ -2,18 +2,8 @@
   import { onMount } from 'svelte';
   import { authLifecycle } from '#lib/session/lifecycle.js';
   import { errorMessage } from '#lib/management/http.js';
-  import {
-    sessionFilters,
-    writeSessionFilters,
-    type FilterScope,
-    type SavedFilter
-  } from './savedFilters';
-  let {
-    scope,
-    search,
-    apply
-  }: { scope: FilterScope; search: string; apply: (search: string) => void } =
-    $props();
+  import { sessionFilters, writeSessionFilters, type FilterScope, type SavedFilter } from './savedFilters';
+  let { scope, search, apply }: { scope: FilterScope; search: string; apply: (search: string) => void } = $props();
   let session = $state('');
   let filters = $state<SavedFilter[]>([]);
   let name = $state('');
@@ -21,8 +11,7 @@
   let error = $state('');
   onMount(() =>
     authLifecycle.subscribe((snapshot) => {
-      const next =
-        snapshot.phase === 'authenticated' ? snapshot.sessionId || '' : '';
+      const next = snapshot.phase === 'authenticated' ? snapshot.sessionId || '' : '';
       if (next === session) return;
       session = next;
       selected = '';
@@ -38,10 +27,7 @@
   function save(event: SubmitEvent) {
     event.preventDefault();
     const label = name.trim();
-    const next = [
-      ...filters.filter((entry) => entry.name !== label),
-      { name: label, search }
-    ];
+    const next = [...filters.filter((entry) => entry.name !== label), { name: label, search }];
     const result = writeSessionFilters(session, scope, next);
     if (!result.ok) {
       error = errorMessage(result.error);
@@ -68,17 +54,12 @@
   <summary class="button button-secondary">Saved views</summary>
   <div class="card panel">
     <p class="section-help">
-      Save the current filters for this sign-in session and browser tab. A new
-      session starts with no saved views.
+      Save the current filters for this sign-in session and browser tab. A new session starts with no saved views.
     </p>
     <div class="filter-bar">
       <label class="form-field">
         Saved view<select aria-label="Saved view" bind:value={selected}>
-          <option value="">
-            Choose a view
-          </option>{#each filters as filter (filter.name)}<option
-              value={filter.name}
-            >
+          <option value=""> Choose a view </option>{#each filters as filter (filter.name)}<option value={filter.name}>
               {filter.name}
             </option>{/each}
         </select>
@@ -94,26 +75,14 @@
       >
         Apply view
       </button>
-      <button
-        class="button button-quiet"
-        type="button"
-        disabled={!selected || !session}
-        onclick={remove}
-      >
+      <button class="button button-quiet" type="button" disabled={!selected || !session} onclick={remove}>
         Delete view
       </button>
     </div>
     <form class="filter-bar" onsubmit={save}>
       <label class="form-field">
-        View name<input
-          bind:value={name}
-          maxlength="60"
-          required
-          disabled={!session}
-        />
-      </label><button class="button button-secondary" disabled={!session}>
-        Save current filters
-      </button>
+        View name<input bind:value={name} maxlength="60" required disabled={!session} />
+      </label><button class="button button-secondary" disabled={!session}> Save current filters </button>
     </form>
     {#if error}<p class="inline-problem" role="alert">{error}</p>{/if}
   </div>

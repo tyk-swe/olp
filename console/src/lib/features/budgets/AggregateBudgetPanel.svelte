@@ -7,12 +7,7 @@
   import { hasChanges } from '#lib/editing/unsavedChanges.js';
   import { notify } from '#lib/components/toasts.svelte.js';
   import { createQuery, useQueryClient } from '@tanstack/svelte-query';
-  import {
-    getBudget,
-    putBudget,
-    type AggregateBudget,
-    type BudgetPolicy
-  } from './api';
+  import { getBudget, putBudget, type AggregateBudget, type BudgetPolicy } from './api';
   import {
     aggregateBudgetDraft,
     aggregateBudgetPolicy,
@@ -27,23 +22,11 @@
     projectId,
     organizationId,
     editable = true
-  }: {
-    organizationId?: string;
-    projectId?: string;
-    editable?: boolean;
-  } = $props();
+  }: { organizationId?: string; projectId?: string; editable?: boolean } = $props();
   const client = useQueryClient();
-  const title = $derived(
-    organizationId
-      ? 'Organization budget'
-      : projectId
-        ? 'Project budget'
-        : 'Installation budget'
-  );
+  const title = $derived(organizationId ? 'Organization budget' : projectId ? 'Project budget' : 'Installation budget');
   const basisId = $props.id();
-  const budgetKey = $derived(
-    aggregateBudgetKeys.detail(organizationId ?? projectId ?? 'installation')
-  );
+  const budgetKey = $derived(aggregateBudgetKeys.detail(organizationId ?? projectId ?? 'installation'));
   const query = createQuery(() => ({
     queryKey: budgetKey,
     queryFn: ({ signal }) => getBudget(projectId, signal, organizationId)
@@ -58,12 +41,7 @@
     saved = aggregateBudgetPolicy(draft);
   }
   $effect(() => {
-    if (
-      query.data &&
-      (!etag ||
-        (query.data.etag !== etag &&
-          !hasChanges(saved, aggregateBudgetPolicy(draft))))
-    )
+    if (query.data && (!etag || (query.data.etag !== etag && !hasChanges(saved, aggregateBudgetPolicy(draft)))))
       load(query.data);
   });
   async function reload() {
@@ -72,9 +50,7 @@
     load(result.data);
     action.reset();
   }
-  async function submit(
-    event: SubmitEvent & { currentTarget: HTMLFormElement }
-  ) {
+  async function submit(event: SubmitEvent & { currentTarget: HTMLFormElement }) {
     event.preventDefault();
     const form = event.currentTarget;
     if (action.busy || !editable) return;
@@ -96,9 +72,8 @@
 <section class="section" aria-label={title}>
   <h2>{title}</h2>
   <p class="section-help">
-    Caps total inference spend, including shadow traffic and probes. Every
-    applicable budget must allow a request. Subscription token allowances remain
-    separate.
+    Caps total inference spend, including shadow traffic and probes. Every applicable budget must allow a request.
+    Subscription token allowances remain separate.
   </p>
   <QueryView
     query={{
@@ -127,49 +102,25 @@
             {:else}Enforced on provider cost.{/if}
           </small>
         </div>
-        <FormField
-          label="Daily cost limit (USD)"
-          error={action.fieldErrors.daily_cost_limit}
-        >
+        <FormField label="Daily cost limit (USD)" error={action.fieldErrors.daily_cost_limit}>
           {#snippet control(attributes)}
-            <input
-              {...attributes}
-              inputmode="decimal"
-              placeholder="Unlimited"
-              bind:value={draft.daily_cost_limit}
-            />
+            <input {...attributes} inputmode="decimal" placeholder="Unlimited" bind:value={draft.daily_cost_limit} />
             <small>
               {query.data?.usage.daily.accrued ?? '0'} USD accrued this day.
             </small>
           {/snippet}
         </FormField>
-        <FormField
-          label="Weekly cost limit (USD)"
-          error={action.fieldErrors.weekly_cost_limit}
-        >
+        <FormField label="Weekly cost limit (USD)" error={action.fieldErrors.weekly_cost_limit}>
           {#snippet control(attributes)}
-            <input
-              {...attributes}
-              inputmode="decimal"
-              placeholder="Unlimited"
-              bind:value={draft.weekly_cost_limit}
-            />
+            <input {...attributes} inputmode="decimal" placeholder="Unlimited" bind:value={draft.weekly_cost_limit} />
             <small>
               {query.data?.usage.weekly?.accrued ?? '0'} USD accrued this ISO week.
             </small>
           {/snippet}
         </FormField>
-        <FormField
-          label="Monthly cost limit (USD)"
-          error={action.fieldErrors.monthly_cost_limit}
-        >
+        <FormField label="Monthly cost limit (USD)" error={action.fieldErrors.monthly_cost_limit}>
           {#snippet control(attributes)}
-            <input
-              {...attributes}
-              inputmode="decimal"
-              placeholder="Unlimited"
-              bind:value={draft.monthly_cost_limit}
-            />
+            <input {...attributes} inputmode="decimal" placeholder="Unlimited" bind:value={draft.monthly_cost_limit} />
             <small>
               {query.data?.usage.monthly.accrued ?? '0'} USD accrued this month.
             </small>
@@ -177,27 +128,16 @@
         </FormField>
       </fieldset>
       <p class="section-help">
-        Blank limits remove the cap without resetting spend. Windows currently
-        follow the installation budget time zone; weeks begin on Monday.
-        Unpriced attempts accrue no USD; {query.data?.usage.unpriced_attempts ??
-          0} this month.
+        Blank limits remove the cap without resetting spend. Windows currently follow the installation budget time zone;
+        weeks begin on Monday. Unpriced attempts accrue no USD; {query.data?.usage.unpriced_attempts ?? 0} this month.
       </p>
       <FormErrorSummary message={action.error} />
 
       <div class="form-actions">
-        {#if editable}<button
-            class="button button-primary"
-            type="submit"
-            disabled={action.busy}
-          >
+        {#if editable}<button class="button button-primary" type="submit" disabled={action.busy}>
             Save {title.toLowerCase()}
           </button>{/if}
-        <button
-          class="button button-secondary"
-          type="button"
-          disabled={action.busy}
-          onclick={reload}
-        >
+        <button class="button button-secondary" type="button" disabled={action.busy} onclick={reload}>
           Reload budget
         </button>
       </div>

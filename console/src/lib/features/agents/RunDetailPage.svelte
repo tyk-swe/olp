@@ -19,27 +19,19 @@
   const pagination = $state(emptyCursorHistory());
   const access = useRole();
   const run = createQuery(() => agentQueries.run(runID));
-  const spans = createQuery(() =>
-    agentQueries.runSpans(runID, pagination.cursor)
-  );
+  const spans = createQuery(() => agentQueries.runSpans(runID, pagination.cursor));
   const selectedSpan = createQuery(() => ({
     ...agentQueries.runSpan(runID, selectedSpanID ?? ''),
     enabled: !!selectedSpanID && !!run.data && !run.error
   }));
   const spanStatus = ['Unset', 'OK', 'Error'];
   function spanTime(nanos: string): string {
-    return formatDate(
-      new Date(Number(BigInt(nanos) / 1_000_000n)).toISOString()
-    );
+    return formatDate(new Date(Number(BigInt(nanos) / 1_000_000n)).toISOString());
   }
 </script>
 
 <PageTitle title="Run" />
-<PageHeader
-  title="Run"
-  description={runID}
-  back={{ href: resolve('activity/runs'), label: 'All runs' }}
->
+<PageHeader title="Run" description={runID} back={{ href: resolve('activity/runs'), label: 'All runs' }}>
   {#snippet actions()}
     {#if run.data && !run.isError && access.allows('POST /api/v1/investigations')}
       <a
@@ -68,12 +60,7 @@
     {#if selectedSpanID}
       <section class="section" aria-labelledby="selected-span">
         <h2 id="selected-span">Selected span</h2>
-        <QueryView
-          query={selectedSpan}
-          loading="Loading selected span…"
-          updating={selectedSpan.isFetching}
-          compact
-        >
+        <QueryView query={selectedSpan} loading="Loading selected span…" updating={selectedSpan.isFetching} compact>
           {#if selectedSpan.data?.items.length}
             {@const span = selectedSpan.data.items[0]}
             <dl class="detail-list">
@@ -114,8 +101,7 @@
     <section class="section" aria-labelledby="steps">
       <h2 id="steps">Steps and attempts</h2>
       <p class="section-help">
-        Observed amounts are accounted usage. Unresolved exposure remains
-        reserved and is not a charge.
+        Observed amounts are accounted usage. Unresolved exposure remains reserved and is not a charge.
       </p>
       {#if !run.data.steps.length}
         <EmptyState title="No steps recorded" />
@@ -124,28 +110,19 @@
           <table class="data-table">
             <thead>
               <tr>
-                <th scope="col">Step / tool</th><th scope="col">Attempt</th><th
+                <th scope="col">Step / tool</th><th scope="col">Attempt</th><th scope="col"> State / outcome </th><th
                   scope="col"
                 >
-                  State / outcome
-                </th><th scope="col">Observed cost / charge</th><th scope="col">
-                  Unresolved cost / charge
-                </th><th scope="col">Started</th>
+                  Observed cost / charge
+                </th><th scope="col"> Unresolved cost / charge </th><th scope="col">Started</th>
               </tr>
             </thead>
             <tbody>
               {#each run.data.steps as step (step.id)}
-                <tr
-                  id={`step-${step.id}`}
-                  class:selected-evidence={step.id === selectedStepID}
-                >
+                <tr id={`step-${step.id}`} class:selected-evidence={step.id === selectedStepID}>
                   <td>
-                    {#if step.id === selectedStepID}<strong>
-                        Selected evidence
-                      </strong><br /><code>{step.id}</code><br
-                      />{/if}{step.ordinal + 1}. {stateTitle(
-                      step.kind
-                    )}{#if step.tool_alias}<br /><code>
+                    {#if step.id === selectedStepID}<strong> Selected evidence </strong><br /><code>{step.id}</code><br
+                      />{/if}{step.ordinal + 1}. {stateTitle(step.kind)}{#if step.tool_alias}<br /><code>
                         {step.tool_alias}
                       </code>{/if}
                   </td>
@@ -154,9 +131,7 @@
                   <td>
                     {stateTitle(step.state)}{#if step.tool_status}
                       <br />
-                      Tool: {stateLabel(step.tool_status)}{step.tool_is_error
-                        ? ' (tool error)'
-                        : ''}
+                      Tool: {stateLabel(step.tool_status)}{step.tool_is_error ? ' (tool error)' : ''}
                     {/if}{#if step.bound_violation}
                       <br />Bound exceeded
                     {/if}
@@ -196,11 +171,9 @@
           <table class="data-table">
             <thead>
               <tr>
-                <th scope="col">Approval</th><th scope="col">Expires</th><th
-                  scope="col"
-                >
-                  Consumed
-                </th><th scope="col">Attempt</th>
+                <th scope="col">Approval</th><th scope="col">Expires</th><th scope="col"> Consumed </th><th scope="col">
+                  Attempt
+                </th>
               </tr>
             </thead>
             <tbody>
@@ -209,9 +182,7 @@
                   <td><code>{approval.id}</code></td>
                   <td>{formatDate(approval.expires_at)}</td>
                   <td>
-                    {approval.consumed_at
-                      ? formatDate(approval.consumed_at)
-                      : 'Not consumed'}
+                    {approval.consumed_at ? formatDate(approval.consumed_at) : 'Not consumed'}
                   </td>
                   <td><code>{approval.dispatch_id ?? 'None'}</code></td>
                 </tr>
@@ -237,11 +208,11 @@
           <table class="data-table">
             <thead>
               <tr>
-                <th scope="col">Trace / span</th><th scope="col">Attempt</th><th
+                <th scope="col">Trace / span</th><th scope="col">Attempt</th><th scope="col"> Category / status </th><th
                   scope="col"
                 >
-                  Category / status
-                </th><th scope="col">Started</th><th scope="col">Ended</th>
+                  Started
+                </th><th scope="col">Ended</th>
               </tr>
             </thead>
             <tbody>

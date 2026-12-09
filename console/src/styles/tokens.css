@@ -25,14 +25,8 @@
   --primary-hover: var(--brand-fill-hover, light-dark(#2e2e2e, #d4d4d4));
   --primary-foreground: var(--brand-foreground, light-dark(#ffffff, #0a0a0a));
   --primary-edge: light-dark(transparent, var(--brand-on-dark, transparent));
-  --focus: light-dark(
-    var(--brand-fill, #0a0a0a),
-    var(--brand-on-dark, #fafafa)
-  );
-  --chart: light-dark(
-    var(--brand-fill, #0a0a0a),
-    var(--brand-on-dark, #ededed)
-  );
+  --focus: light-dark(var(--brand-fill, #0a0a0a), var(--brand-on-dark, #fafafa));
+  --chart: light-dark(var(--brand-fill, #0a0a0a), var(--brand-on-dark, #ededed));
 
   --success: light-dark(#0b6b34, #5ccf8b);
   --success-soft: light-dark(#e8f5ec, #12251a);
@@ -44,15 +38,11 @@
   --code-bg: var(--surface-subtle);
   --code-foreground: var(--foreground);
   --backdrop: light-dark(rgb(0 0 0 / 32%), rgb(0 0 0 / 64%));
-  --shadow-popover: 0 8px 24px -8px
-    light-dark(rgb(0 0 0 / 16%), rgb(0 0 0 / 60%));
-  --shadow-overlay: 0 24px 64px -16px
-    light-dark(rgb(0 0 0 / 24%), rgb(0 0 0 / 70%));
+  --shadow-popover: 0 8px 24px -8px light-dark(rgb(0 0 0 / 16%), rgb(0 0 0 / 60%));
+  --shadow-overlay: 0 24px 64px -16px light-dark(rgb(0 0 0 / 24%), rgb(0 0 0 / 70%));
 
   --font-sans: 'Geist Variable', Geist, ui-sans-serif, system-ui, sans-serif;
-  --font-mono:
-    'Geist Mono Variable', 'Geist Mono', ui-monospace, SFMono-Regular, Menlo,
-    Consolas, monospace;
+  --font-mono: 'Geist Mono Variable', 'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   --text-caption: 0.75rem;
   --text-control-sm: 0.8125rem;
   --text-body-sm: 0.875rem;

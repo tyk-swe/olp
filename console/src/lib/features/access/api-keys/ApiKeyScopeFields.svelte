@@ -35,10 +35,7 @@
     touch: () => void;
   } = $props();
 
-  const scopeLabels: Record<
-    components['schemas']['WorkloadMapping']['scopes'][number],
-    string
-  > = {
+  const scopeLabels: Record<components['schemas']['WorkloadMapping']['scopes'][number], string> = {
     inference: 'Inference requests',
     models_read: 'Model listing',
     guardrails: 'Guardrail evaluation',
@@ -56,34 +53,20 @@
 <section aria-labelledby="scope-heading">
   <h2 id="scope-heading">What this key can reach</h2>
   <fieldset class="checks">
-    <legend>
-      Scopes
-    </legend>{#each Object.entries(scopeLabels) as scope (scope[0])}<label
-        class="check-field"
-      >
+    <legend> Scopes </legend>{#each Object.entries(scopeLabels) as scope (scope[0])}<label class="check-field">
         <input
           type="checkbox"
           checked={form.scopes.includes(scope[0])}
           disabled={!canManage}
-          onchange={(event) =>
-            (form.scopes = toggle(
-              form.scopes,
-              scope[0],
-              event.currentTarget.checked
-            ))}
+          onchange={(event) => (form.scopes = toggle(form.scopes, scope[0], event.currentTarget.checked))}
         />
         {scope[1]}
       </label>{/each}
   </fieldset>
   <fieldset class="checks routes">
     <legend>Routes</legend>
-    <p class="section-help">
-      Leave every route unchecked to allow all current and future routes.
-    </p>
-    {#if routes.isPending}<Skeleton
-        label="Loading routes…"
-        rows={2}
-      />{:else if routes.isError}<Callout tone="danger">
+    <p class="section-help">Leave every route unchecked to allow all current and future routes.</p>
+    {#if routes.isPending}<Skeleton label="Loading routes…" rows={2} />{:else if routes.isError}<Callout tone="danger">
         Routes are unavailable, so route restrictions cannot be reviewed.
         {#snippet actions()}<button
             class="button button-secondary button-sm"
@@ -92,19 +75,13 @@
           >
             Retry
           </button>{/snippet}
-      </Callout>{:else}{#each routes.data ?? [] as route (route.id)}<label
-          class="check-field"
-        >
+      </Callout>{:else}{#each routes.data ?? [] as route (route.id)}<label class="check-field">
           <input
             type="checkbox"
             checked={form.allowedRoutes.includes(route.slug)}
             disabled={!canManage}
             onchange={(event) =>
-              (form.allowedRoutes = toggle(
-                form.allowedRoutes,
-                route.slug,
-                event.currentTarget.checked
-              ))}
+              (form.allowedRoutes = toggle(form.allowedRoutes, route.slug, event.currentTarget.checked))}
           />
 
           <code>{route.slug}</code>
@@ -121,10 +98,7 @@
           id="key-toolsets"
           bind:value={form.allowedToolsets}
           disabled={!canManage}
-        /><small>
-          Comma-separated; an empty list denies all toolsets. Route groups grant
-          no tool access.
-        </small>
+        /><small> Comma-separated; an empty list denies all toolsets. Route groups grant no tool access. </small>
       </div>
       <div class="form-field">
         <label for="key-agents">Allowed published agent UUIDs</label><input
@@ -136,41 +110,27 @@
       <fieldset class="checks">
         <legend>Provider state</legend>
         <label class="check-field">
-          <input
-            type="checkbox"
-            bind:checked={form.allowProviderState}
-            disabled={!canManage}
-          />
+          <input type="checkbox" bind:checked={form.allowProviderState} disabled={!canManage} />
           Allow provider-retained state
         </label>
         <p class="section-help">
-          Permits stored Responses, previous_response_id chains, and lifecycle
-          access. Provider state may retain user content at the upstream
-          provider.
+          Permits stored Responses, previous_response_id chains, and lifecycle access. Provider state may retain user
+          content at the upstream provider.
         </p>
       </fieldset>
       <fieldset class="checks">
         <legend>Response metadata</legend>
         <label class="check-field">
-          <input
-            type="checkbox"
-            bind:checked={form.forbidResponseCache}
-            disabled={!canManage}
-          /> Forbid response caching for this key
+          <input type="checkbox" bind:checked={form.forbidResponseCache} disabled={!canManage} /> Forbid response caching
+          for this key
         </label>
         <label class="check-field">
-          <input
-            type="checkbox"
-            bind:checked={form.responseMetadata}
-            disabled={!canManage}
-          />
+          <input type="checkbox" bind:checked={form.responseMetadata} disabled={!canManage} />
           Add gateway metadata headers
         </label>
         <p class="section-help">
-          Adds X-OLP-Attempts, X-OLP-Route-Revision, X-OLP-Provider and
-          X-OLP-Cost to inference responses. The gateway names the serving
-          provider only with this opt-in; an upstream's own error message is
-          relayed as it is.
+          Adds X-OLP-Attempts, X-OLP-Route-Revision, X-OLP-Provider and X-OLP-Cost to inference responses. The gateway
+          names the serving provider only with this opt-in; an upstream's own error message is relayed as it is.
         </p>
       </fieldset>
       <fieldset class="checks">
@@ -189,10 +149,9 @@
             {/each}
           </select>
           <small id="key-end-user-help">
-            Requires a machine token of up to 128 characters. Native fields are
-            OpenAI safety_identifier (preferred) or user, and Anthropic
-            metadata.user_id. Other surfaces require the header. Reports retain
-            only a project-scoped digest; the header is never sent upstream.
+            Requires a machine token of up to 128 characters. Native fields are OpenAI safety_identifier (preferred) or
+            user, and Anthropic metadata.user_id. Other surfaces require the header. Reports retain only a
+            project-scoped digest; the header is never sent upstream.
           </small>
         </div>
       </fieldset>
@@ -216,9 +175,8 @@
     2001:db8::/32"></textarea>
 
         <small id="key-allowed-cidrs-help">
-          One IPv4 or IPv6 CIDR range per line. Leave empty to allow any client
-          address. Forwarded addresses are accepted only through configured
-          trusted proxies.
+          One IPv4 or IPv6 CIDR range per line. Leave empty to allow any client address. Forwarded addresses are
+          accepted only through configured trusted proxies.
         </small>
 
         {#if errors.allowedCIDRs}
@@ -235,10 +193,9 @@
           aria-describedby="key-route-groups-help"
         />
         <small id="key-route-groups-help">
-          Existing group names in the selected project, separated by commas.
-          Explicit routes and group members are combined. Both lists empty allow
-          every route in the project; an empty or missing referenced group
-          grants nothing.
+          Existing group names in the selected project, separated by commas. Explicit routes and group members are
+          combined. Both lists empty allow every route in the project; an empty or missing referenced group grants
+          nothing.
         </small>
       </div>
       <div class="form-field full">
@@ -252,9 +209,8 @@
           aria-describedby="rotation-interval-help"
         />
         <small id="rotation-interval-help">
-          Declare 1–3650 days from creation or the last rotation. Subscribe to
-          key.expiring in Notifications to receive reminders. Secrets rotate
-          only when explicitly requested.
+          Declare 1–3650 days from creation or the last rotation. Subscribe to key.expiring in Notifications to receive
+          reminders. Secrets rotate only when explicitly requested.
         </small>
       </div>
       <div class="form-field full">
@@ -264,8 +220,8 @@
           maxlength="100"
           disabled={!canManage || Boolean(busy)}
         /><small>
-          Optional template in this key’s project. The stricter template or
-          inline limit applies. Manage templates in Project policies.
+          Optional template in this key’s project. The stricter template or inline limit applies. Manage templates in
+          Project policies.
         </small>
       </div>
       <NamedLimitFields
@@ -281,12 +237,10 @@
       <fieldset class="checks">
         <legend>Allowed attribution keys</legend>
         <p>
-          Callers may attach short machine-token labels under these keys in the
-          X-OLP-Attribution header. Leave blank to reject every label.
+          Callers may attach short machine-token labels under these keys in the X-OLP-Attribution header. Leave blank to
+          reject every label.
         </p>
-        <label for="allowed-attribution-keys">
-          Attribution keys (comma separated)
-        </label>
+        <label for="allowed-attribution-keys"> Attribution keys (comma separated) </label>
         <input
           id="allowed-attribution-keys"
           value={form.allowedAttributionKeys.join(', ')}

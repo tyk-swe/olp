@@ -1,10 +1,5 @@
 import { apiClient } from '#lib/session/client.js';
-import {
-  unwrap,
-  unwrapPage,
-  createHeaders,
-  ifMatch
-} from '#lib/management/http.js';
+import { unwrap, unwrapPage, createHeaders, ifMatch } from '#lib/management/http.js';
 import { COLLECTION_PAGE_SIZE } from '#lib/management/pageSizes.js';
 import { collectCursorPages } from '#lib/management/pagination.js';
 import type { components } from '#lib/management/schema.js';
@@ -20,26 +15,16 @@ export async function listIssuers(signal?: AbortSignal) {
     )
   );
 }
-export async function saveIssuer(
-  body: IssuerWrite,
-  requestId: string,
-  current?: Issuer
-) {
+export async function saveIssuer(body: IssuerWrite, requestId: string, current?: Issuer) {
   if (current)
     return unwrap(
       await apiClient.PUT('/api/v1/workload-issuers/{issuer_id}', {
-        params: {
-          path: { issuer_id: current.id },
-          header: ifMatch(current.etag)
-        },
+        params: { path: { issuer_id: current.id }, header: ifMatch(current.etag) },
         body
       })
     );
   return unwrap(
-    await apiClient.POST('/api/v1/workload-issuers', {
-      params: { header: createHeaders(requestId) },
-      body
-    })
+    await apiClient.POST('/api/v1/workload-issuers', { params: { header: createHeaders(requestId) }, body })
   );
 }
 export function issuerInput(issuer: Issuer): IssuerWrite {

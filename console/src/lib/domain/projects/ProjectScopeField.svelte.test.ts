@@ -2,13 +2,7 @@ import { flushSync, getAllContexts, mount, unmount } from 'svelte';
 import { assert, expect, it, onTestFinished } from 'vitest';
 import { json, route, serve } from '#lib/session/test/transport.js';
 import { eventually } from '#test/eventually.js';
-import {
-  clickButton,
-  findButton,
-  mountState,
-  mountWithState,
-  setFieldValue
-} from '#test/mount.js';
+import { clickButton, findButton, mountState, mountWithState, setFieldValue } from '#test/mount.js';
 import ProjectScopeField from './ProjectScopeField.svelte';
 
 it('offers the current memberships to a field opened after they were first read', async () => {
@@ -16,9 +10,7 @@ it('offers the current memberships to a field opened after they were first read'
   serve(
     (request) => {
       route(request, 'GET', '/api/v1/project-memberships');
-      return json({
-        items: names.map((name) => ({ id: name, name, role: 'manager' }))
-      });
+      return json({ items: names.map((name) => ({ id: name, name, role: 'manager' })) });
     },
     ['read']
   );
@@ -27,22 +19,12 @@ it('offers the current memberships to a field opened after they were first read'
       const context = getAllContexts();
       return () => {
         const target = document.createElement('div');
-        const field = mount(ProjectScopeField, {
-          target,
-          props: { value: '', unassigned: false },
-          context
-        });
+        const field = mount(ProjectScopeField, { target, props: { value: '', unassigned: false }, context });
         onTestFinished(() => unmount(field));
-        return () =>
-          [...target.querySelectorAll('option')].map((option) =>
-            option.textContent?.trim()
-          );
+        return () => [...target.querySelectorAll('option')].map((option) => option.textContent?.trim());
       };
     },
-    {
-      configureClient: (client) =>
-        client.setDefaultOptions({ queries: { staleTime: Infinity } })
-    }
+    { configureClient: (client) => client.setDefaultOptions({ queries: { staleTime: Infinity } }) }
   );
 
   const first = openField();
@@ -60,13 +42,7 @@ it('keeps the chosen project selectable when a later refresh fails', async () =>
     (request) => {
       route(request, 'GET', '/api/v1/project-memberships');
       return reachable
-        ? json({
-            items: ['Atlas', 'Beacon'].map((name) => ({
-              id: name,
-              name,
-              role: 'manager'
-            }))
-          })
+        ? json({ items: ['Atlas', 'Beacon'].map((name) => ({ id: name, name, role: 'manager' })) })
         : json({ title: 'Unavailable', status: 500 }, 500);
     },
     ['read']
@@ -74,10 +50,7 @@ it('keeps the chosen project selectable when a later refresh fails', async () =>
   const { target, client } = mountWithState(
     ProjectScopeField,
     { value: '', unassigned: false },
-    {
-      configureClient: (queries) =>
-        queries.setDefaultOptions({ queries: { retry: false } })
-    }
+    { configureClient: (queries) => queries.setDefaultOptions({ queries: { retry: false } }) }
   );
   await eventually(() => assert.isDefined(findButton(target, 'Retry')));
   reachable = true;

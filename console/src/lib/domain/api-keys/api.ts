@@ -7,9 +7,7 @@ import { collectCursorPages } from '#lib/management/pagination.js';
 export type ApiKey = components['schemas']['ApiKeyDetailResponse'];
 
 export async function listApiKeys(signal?: AbortSignal): Promise<ApiKey[]> {
-  return collectCursorPages((cursor) =>
-    listApiKeyPage(cursor, signal, undefined, COLLECTION_PAGE_SIZE)
-  );
+  return collectCursorPages((cursor) => listApiKeyPage(cursor, signal, undefined, COLLECTION_PAGE_SIZE));
 }
 
 export async function listApiKeyPage(
@@ -25,10 +23,7 @@ export async function listApiKeyPage(
   return unwrapPage(response);
 }
 
-export async function getApiKey(
-  apiKeyId: string,
-  signal?: AbortSignal
-): Promise<ApiKey> {
+export async function getApiKey(apiKeyId: string, signal?: AbortSignal): Promise<ApiKey> {
   const response = await apiClient.GET('/api/v1/api-keys/{api_key_id}', {
     params: { path: { api_key_id: apiKeyId } },
     signal

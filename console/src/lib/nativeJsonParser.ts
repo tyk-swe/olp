@@ -7,15 +7,13 @@ import {
 } from './nativeJsonValue.js';
 
 const utf8 = new TextEncoder();
-const literalPattern =
-  /true|false|null|-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?/y;
+const literalPattern = /true|false|null|-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?/y;
 const unpairedSurrogatePattern = /[\uD800-\uDFFF]/u;
 const defaultMaxBytes = 4 * 1024 * 1024;
 const maxDepth = 128;
 const maxValues = 1_000_000;
 
-const isSpace = (code: number): boolean =>
-  code === 0x20 || code === 0x09 || code === 0x0a || code === 0x0d;
+const isSpace = (code: number): boolean => code === 0x20 || code === 0x09 || code === 0x0a || code === 0x0d;
 const quote = 0x22;
 const comma = 0x2c;
 const colon = 0x3a;
@@ -34,8 +32,7 @@ class JSONReader {
   document(): NativeValue {
     const parsed = this.#value(0);
     this.#skipSpace();
-    if (this.#position !== this.source.length)
-      this.#fail('Expected one JSON document');
+    if (this.#position !== this.source.length) this.#fail('Expected one JSON document');
     return parsed;
   }
 
@@ -66,8 +63,7 @@ class JSONReader {
   #value(depth: number): NativeValue {
     this.#skipSpace();
     this.#values += 1;
-    if (depth > maxDepth || this.#values > maxValues)
-      this.#fail('Native JSON exceeds its nesting or value limit');
+    if (depth > maxDepth || this.#values > maxValues) this.#fail('Native JSON exceeds its nesting or value limit');
     const code = this.#peek();
     if (code === quote) return this.#string();
     if (code === openBrace) return this.#object(depth);
@@ -90,8 +86,7 @@ class JSONReader {
     this.#passString();
     const body = this.source.slice(start + 1, this.#position - 1);
     const decoded = body.includes('\\') ? this.#unescape(start) : body;
-    if (unpairedSurrogatePattern.test(decoded))
-      this.#fail('Unpaired Unicode surrogate');
+    if (unpairedSurrogatePattern.test(decoded)) this.#fail('Unpaired Unicode surrogate');
     return decoded;
   }
 
@@ -153,10 +148,7 @@ class JSONReader {
   }
 }
 
-export function parseNativeJSON(
-  source: string,
-  maxBytes = defaultMaxBytes
-): NativeValue {
+export function parseNativeJSON(source: string, maxBytes = defaultMaxBytes): NativeValue {
   if (source.length > maxBytes || utf8.encode(source).byteLength > maxBytes)
     throw new Error(`Native JSON must fit within ${maxBytes / 1024 ** 2} MiB.`);
   return new JSONReader(source).document();

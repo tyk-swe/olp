@@ -33,33 +33,18 @@
   let monthly = $state(initial?.monthly_tokens?.toString() ?? '');
   let enabled = $state(initial?.enabled ?? true);
 
-  const keys = createQuery(() => ({
-    ...apiKeyQueries.all(),
-    enabled: access.allows('GET /api/v1/api-keys')
-  }));
+  const keys = createQuery(() => ({ ...apiKeyQueries.all(), enabled: access.allows('GET /api/v1/api-keys') }));
   const projectKeysList = $derived(
-    (keys.data ?? []).filter(
-      (key) =>
-        key.project_id === projectId && (!key.revoked_at || key.id === keyId)
-    )
+    (keys.data ?? []).filter((key) => key.project_id === projectId && (!key.revoked_at || key.id === keyId))
   );
 
   function validate() {
-    return validateBudget({
-      projectId,
-      routeId,
-      keyId,
-      daily,
-      monthly,
-      enabled
-    });
+    return validateBudget({ projectId, routeId, keyId, daily, monthly, enabled });
   }
 
   function persist(input: CodeBudgetWrite, requestId: string) {
     return saveCodeBudget(
-      current
-        ? { kind: 'update', body: input, current }
-        : { kind: 'create', body: input, requestId }
+      current ? { kind: 'update', body: input, current } : { kind: 'create', body: input, requestId }
     );
   }
 </script>
@@ -78,16 +63,9 @@
 >
   {#snippet children({ fieldErrors })}
     <p class="section-help">
-      Optional hard UTC token caps. All matching enabled budgets apply together,
-      and scope cannot change after creation.
+      Optional hard UTC token caps. All matching enabled budgets apply together, and scope cannot change after creation.
     </p>
-    <SelectField
-      label="Route scope"
-      error={undefined}
-      full
-      bind:value={routeId}
-      disabled={!!current}
-    >
+    <SelectField label="Route scope" error={undefined} full bind:value={routeId} disabled={!!current}>
       <option value="">All project routes</option>
       {#each routes as route (route.id)}
         <option value={route.id}>/code/{route.slug}</option>
@@ -96,13 +74,7 @@
         <option value={routeId}>{routeId} · current selection</option>
       {/if}
     </SelectField>
-    <SelectField
-      label="API key scope"
-      error={undefined}
-      full
-      bind:value={keyId}
-      disabled={!!current}
-    >
+    <SelectField label="API key scope" error={undefined} full bind:value={keyId} disabled={!!current}>
       <option value="">All project keys</option>
       {#each projectKeysList as key (key.id)}
         <option value={key.id}>{key.name}</option>

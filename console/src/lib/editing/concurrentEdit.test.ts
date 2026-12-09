@@ -70,9 +70,7 @@ describe('concurrentEdit state machine', () => {
   });
 
   it('advances snapshotEtag via acceptRemote only when not already conflicted or behind, and clears conflict on markSaved', () => {
-    const aligned = markDirty(
-      reconcile(initialConcurrentEdit(), 'etag-1').state
-    );
+    const aligned = markDirty(reconcile(initialConcurrentEdit(), 'etag-1').state);
     const accepted = acceptRemote(aligned, 'etag-2');
     expect(accepted.snapshotEtag).toBe('etag-2');
     expect(accepted.remoteEtag).toBe('etag-2');

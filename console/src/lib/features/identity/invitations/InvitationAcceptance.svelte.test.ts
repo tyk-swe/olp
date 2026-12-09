@@ -12,24 +12,9 @@ it('drops the availability failure once a retry succeeds', async () => {
   onTestFinished(() => window.history.replaceState(null, '', originalURL));
   const checks = vi
     .fn<() => Response>()
-    .mockReturnValueOnce(
-      json(
-        { title: 'Unavailable', status: 503, detail: 'The service is busy.' },
-        503
-      )
-    )
-    .mockReturnValue(
-      json({
-        local_login_enabled: true,
-        payload_capture_active: false,
-        oidc_login_enabled: false
-      })
-    );
-  serve((request) =>
-    new URL(request.url).pathname === '/api/v1/auth/capabilities'
-      ? checks()
-      : json({})
-  );
+    .mockReturnValueOnce(json({ title: 'Unavailable', status: 503, detail: 'The service is busy.' }, 503))
+    .mockReturnValue(json({ local_login_enabled: true, payload_capture_active: false, oidc_login_enabled: false }));
+  serve((request) => (new URL(request.url).pathname === '/api/v1/auth/capabilities' ? checks() : json({})));
   const { target } = mountWithState(InvitationAcceptance, {}, { attach: true });
   const retry = await eventually(() => {
     expect(target.textContent).toContain('The service is busy.');
@@ -40,8 +25,6 @@ it('drops the availability failure once a retry succeeds', async () => {
 
   retry?.click();
 
-  await eventually(() =>
-    expect(findButton(target, 'Accept invitation')).toBeDefined()
-  );
+  await eventually(() => expect(findButton(target, 'Accept invitation')).toBeDefined());
   expect(target.textContent).not.toContain('The service is busy.');
 });

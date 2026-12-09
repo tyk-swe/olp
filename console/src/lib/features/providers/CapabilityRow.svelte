@@ -19,24 +19,12 @@
     onRemove: () => void;
   } = $props();
 
-  const surfaceNames: Readonly<Record<string, string>> = {
-    openai: 'OpenAI',
-    anthropic: 'Anthropic',
-    gemini: 'Gemini'
-  };
-  const operations = $derived([
-    ...new Set(options.map((option) => option.operation))
-  ]);
-  const sameOperation = $derived(
-    options.filter((option) => option.operation === capability.operation)
-  );
-  const surfaces = $derived([
-    ...new Set(sameOperation.map((option) => option.surface))
-  ]);
+  const surfaceNames: Readonly<Record<string, string>> = { openai: 'OpenAI', anthropic: 'Anthropic', gemini: 'Gemini' };
+  const operations = $derived([...new Set(options.map((option) => option.operation))]);
+  const sameOperation = $derived(options.filter((option) => option.operation === capability.operation));
+  const surfaces = $derived([...new Set(sameOperation.map((option) => option.surface))]);
   const modes = $derived(
-    sameOperation
-      .filter((option) => option.surface === capability.surface)
-      .map((option) => option.mode)
+    sameOperation.filter((option) => option.surface === capability.surface).map((option) => option.mode)
   );
   const fixed = $derived(disabled || !options.length);
 </script>

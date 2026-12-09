@@ -9,11 +9,7 @@
   import { usePrincipalLifetime } from '#lib/editing/mutationIntent.svelte.js';
   import { costBasisLabels, limitFields } from '../limitForm.js';
   import type { createBudgetGroup } from './api.js';
-  import {
-    budgetGroupDraft,
-    validateNewBudgetGroup,
-    type BudgetGroupField
-  } from './budgetGroupDraft';
+  import { budgetGroupDraft, validateNewBudgetGroup, type BudgetGroupField } from './budgetGroupDraft';
 
   type BudgetGroupInput = Parameters<typeof createBudgetGroup>[0];
 
@@ -32,20 +28,14 @@
   const costFields = [
     { key: 'daily_cost_limit', label: 'Daily cost limit', example: '10.00' },
     { key: 'weekly_cost_limit', label: 'Weekly cost limit', example: '100.00' },
-    {
-      key: 'monthly_cost_limit',
-      label: 'Monthly cost limit',
-      example: '100.00'
-    }
+    { key: 'monthly_cost_limit', label: 'Monthly cost limit', example: '100.00' }
   ] as const;
 
   usePrincipalLifetime(() => {
     draft = budgetGroupDraft();
   });
 
-  async function submit(
-    event: SubmitEvent & { currentTarget: HTMLFormElement }
-  ) {
+  async function submit(event: SubmitEvent & { currentTarget: HTMLFormElement }) {
     event.preventDefault();
     const form = event.currentTarget;
     if (action.busy || !draft.name.trim()) return;
@@ -67,12 +57,7 @@
       <fieldset class="submission-fields" disabled={action.busy}>
         {#if action.error}<Callout tone="danger">{action.error}</Callout>{/if}
         <div class="form-grid">
-          <InputField
-            label="Group name"
-            error={action.fieldErrors.name}
-            bind:value={draft.name}
-            required
-          />
+          <InputField label="Group name" error={action.fieldErrors.name} bind:value={draft.name} required />
           <ProjectScopeField id="group-project" bind:value={draft.project_id} />
           <InputField
             label="Limit template"
@@ -93,25 +78,15 @@
               placeholder={example}
               bind:value={draft[key]}
             />{/each}
-          <SelectField
-            label="Budget basis"
-            error={action.fieldErrors.cost_basis}
-            bind:value={draft.cost_basis}
-          >
+          <SelectField label="Budget basis" error={action.fieldErrors.cost_basis} bind:value={draft.cost_basis}>
             {#each Object.entries(costBasisLabels) as [value, label] (value)}
               <option {value}>{label}</option>
             {/each}
           </SelectField>
         </div>
         <div class="form-actions">
-          <button class="button button-secondary" type="button" onclick={close}>
-            Cancel
-          </button>
-          <button
-            class="button button-primary"
-            type="submit"
-            disabled={action.busy || !draft.name.trim()}
-          >
+          <button class="button button-secondary" type="button" onclick={close}> Cancel </button>
+          <button class="button button-primary" type="submit" disabled={action.busy || !draft.name.trim()}>
             {action.busy ? 'Creating…' : 'Create group'}
           </button>
         </div>

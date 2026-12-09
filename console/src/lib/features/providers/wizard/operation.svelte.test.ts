@@ -13,15 +13,11 @@ const staleVersion = new ApiProblem({
 describe('useWizardOperation', () => {
   it('resets conflict from both run and report when the authenticated principal changes', async () => {
     const listeners: Array<() => void> = [];
-    vi.spyOn(authLifecycle, 'onPrincipalChange').mockImplementation(
-      (listener) => {
-        listeners.push(listener);
-        return () => {};
-      }
-    );
-    const { value: operation } = mountState(() =>
-      useWizardOperation(() => true)
-    );
+    vi.spyOn(authLifecycle, 'onPrincipalChange').mockImplementation((listener) => {
+      listeners.push(listener);
+      return () => {};
+    });
+    const { value: operation } = mountState(() => useWizardOperation(() => true));
 
     await operation.run('save', () => Promise.reject(staleVersion));
     expect(operation.conflict).toBe(true);
@@ -38,9 +34,7 @@ describe('useWizardOperation', () => {
   });
 
   it('clears conflict via resolveConflict', async () => {
-    const { value: operation } = mountState(() =>
-      useWizardOperation(() => true)
-    );
+    const { value: operation } = mountState(() => useWizardOperation(() => true));
 
     await operation.run('save', () => Promise.reject(staleVersion));
     expect(operation.conflict).toBe(true);

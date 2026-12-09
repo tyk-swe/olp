@@ -1,9 +1,5 @@
 <script lang="ts">
-  import {
-    createQuery,
-    keepPreviousData,
-    useQueryClient
-  } from '@tanstack/svelte-query';
+  import { createQuery, keepPreviousData, useQueryClient } from '@tanstack/svelte-query';
   import Callout from '#lib/components/Callout.svelte';
   import { confirmAction } from '#lib/components/confirm.js';
   import CursorPagination from '#lib/components/CursorPagination.svelte';
@@ -15,10 +11,7 @@
   import { projectQueries } from '#lib/domain/projects/queries.js';
   import { providerQueries } from '#lib/domain/providers/queries.js';
   import { useAction, useMutation } from '#lib/editing/action.svelte.js';
-  import {
-    cursorPaginationProps,
-    emptyCursorHistory
-  } from '#lib/listing/pagination.js';
+  import { cursorPaginationProps, emptyCursorHistory } from '#lib/listing/pagination.js';
   import { errorMessage } from '#lib/management/http.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
   import {
@@ -99,21 +92,14 @@
   }));
   const selected = $derived({ accounts, pools, routes, budgets }[kind]);
 
-  const allProviders = createQuery(() => ({
-    ...providerQueries.all(),
-    enabled: kind === 'accounts'
-  }));
+  const allProviders = createQuery(() => ({ ...providerQueries.all(), enabled: kind === 'accounts' }));
   const allKeys = createQuery(() => ({
     ...apiKeyQueries.all(),
-    enabled:
-      (kind === 'pools' || kind === 'budgets') &&
-      access.allows('GET /api/v1/api-keys')
+    enabled: (kind === 'pools' || kind === 'budgets') && access.allows('GET /api/v1/api-keys')
   }));
   const allMembers = createQuery(() => ({
     ...projectQueries.allMembers(projectId),
-    enabled:
-      kind === 'pools' &&
-      access.allows('GET /api/v1/projects/{project_id}/members')
+    enabled: kind === 'pools' && access.allows('GET /api/v1/projects/{project_id}/members')
   }));
 
   const refs = useCodeManagementInventory(
@@ -150,17 +136,9 @@
     notify('Changes saved.');
     publishMutation.dismiss();
     await refreshAction.run(
-      () =>
-        client.invalidateQueries(
-          { queryKey: codeKeys.root },
-          { throwOnError: true }
-        ),
+      () => client.invalidateQueries({ queryKey: codeKeys.root }, { throwOnError: true }),
       undefined,
-      {
-        key: 'refresh',
-        failure: (cause) =>
-          `Changes saved, but refreshing failed. ${errorMessage(cause)}`
-      }
+      { key: 'refresh', failure: (cause) => `Changes saved, but refreshing failed. ${errorMessage(cause)}` }
     );
   }
 
@@ -182,27 +160,18 @@
       { id: route.id, etag: route.etag },
       (submission, requestId) => publishCodeRoute(submission, requestId),
       async (published) => {
-        notify(
-          `Published /code/${published.slug} (Revision ${published.revision}).`
-        );
-        await client.invalidateQueries(
-          { queryKey: codeKeys.root },
-          { throwOnError: true }
-        );
+        notify(`Published /code/${published.slug} (Revision ${published.revision}).`);
+        await client.invalidateQueries({ queryKey: codeKeys.root }, { throwOnError: true });
       },
       {
         key: route.id,
         failure: (cause, stage) =>
-          stage === 'accept'
-            ? `Route published, but refreshing failed. ${errorMessage(cause)}`
-            : mutationError(cause)
+          stage === 'accept' ? `Route published, but refreshing failed. ${errorMessage(cause)}` : mutationError(cause)
       }
     );
   }
 
-  const editorTitle = $derived(
-    editing ? `${editing.current ? 'Edit' : 'Create'} ${section.noun}` : ''
-  );
+  const editorTitle = $derived(editing ? `${editing.current ? 'Edit' : 'Create'} ${section.noun}` : '');
 </script>
 
 <div class="section management">
@@ -232,8 +201,7 @@
 
   {#if !allowed}
     <ReadOnlyNote>
-      Read only. Changes require configure permission and project manager or
-      global authority.
+      Read only. Changes require configure permission and project manager or global authority.
     </ReadOnlyNote>
   {/if}
   {#if error}<Callout tone="danger">{error}</Callout>{/if}
@@ -247,25 +215,15 @@
     {#snippet empty()}
       {#if kind === 'routes'}
         <EmptyState title="No code routes yet">
-          Connect a subscription account, assign an API key, and generate setup
-          for Codex CLI, Claude Code, or OpenCode in one guided flow.
+          Connect a subscription account, assign an API key, and generate setup for Codex CLI, Claude Code, or OpenCode
+          in one guided flow.
           {#snippet action()}
             {#if allowed}
               <div class="empty-actions">
                 {#if onQuickSetup}
-                  <button
-                    type="button"
-                    class="button button-primary"
-                    onclick={onQuickSetup}
-                  >
-                    Quick setup
-                  </button>
+                  <button type="button" class="button button-primary" onclick={onQuickSetup}> Quick setup </button>
                 {/if}
-                <button
-                  type="button"
-                  class="button button-secondary"
-                  onclick={() => (editing = { kind: 'routes' })}
-                >
+                <button type="button" class="button button-secondary" onclick={() => (editing = { kind: 'routes' })}>
                   Create route manually
                 </button>
               </div>
@@ -276,11 +234,7 @@
         <EmptyState title={`No ${section.empty} in this project`}>
           {#snippet action()}
             {#if allowed}
-              <button
-                type="button"
-                class="button button-primary"
-                onclick={() => (editing = { kind })}
-              >
+              <button type="button" class="button button-primary" onclick={() => (editing = { kind })}>
                 Create {section.noun}
               </button>
             {/if}
@@ -329,10 +283,7 @@
   </QueryView>
 
   <CursorPagination
-    {...cursorPaginationProps(
-      paging,
-      selected.isPlaceholderData ? undefined : selected.data?.nextCursor
-    )}
+    {...cursorPaginationProps(paging, selected.isPlaceholderData ? undefined : selected.data?.nextCursor)}
     label={`${kind} pages`}
   />
 </div>

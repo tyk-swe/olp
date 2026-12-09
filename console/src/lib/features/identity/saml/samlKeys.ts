@@ -1,3 +1,1 @@
-export const samlKeys = {
-  configuration: () => ['access', 'saml'] as const
-};
+export const samlKeys = { configuration: () => ['access', 'saml'] as const };

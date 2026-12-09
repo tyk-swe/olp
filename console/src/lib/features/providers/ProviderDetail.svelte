@@ -36,25 +36,14 @@
   const providerSpec = $derived(editor.providerSpec);
   const editorView = $derived(editor.view);
   const busy = $derived(editorView.busy);
-  const current = $derived(
-    snapshot.data?.provider.id === providerId
-      ? snapshot.data.provider
-      : undefined
-  );
-  const loading = $derived(
-    providerKinds.isPending ||
-      snapshot.isPending ||
-      Boolean(snapshot.data && !current)
-  );
+  const current = $derived(snapshot.data?.provider.id === providerId ? snapshot.data.provider : undefined);
+  const loading = $derived(providerKinds.isPending || snapshot.isPending || Boolean(snapshot.data && !current));
   const VIEWS = [
     { key: 'settings', label: 'Settings' },
     { key: 'models', label: 'Models' },
     { key: 'revisions', label: 'Revisions' }
   ] as const;
-  const view = $derived(
-    VIEWS.find((item) => item.key === page.url.searchParams.get('view'))?.key ??
-      'settings'
-  );
+  const view = $derived(VIEWS.find((item) => item.key === page.url.searchParams.get('view'))?.key ?? 'settings');
   const tabs = $derived(
     VIEWS.map((item) => ({
       label: item.label,
@@ -70,9 +59,7 @@
 <PageHeader
   back={{ href: resolve('providers'), label: 'Providers' }}
   title={current?.name ?? 'Provider'}
-  description={current
-    ? `Added by ${current.created_by_email ?? 'a removed account'}`
-    : undefined}
+  description={current ? `Added by ${current.created_by_email ?? 'a removed account'}` : undefined}
 >
   {#snippet actions()}
     {#if canManage && current}<a
@@ -83,11 +70,7 @@
       </a>{/if}
   {/snippet}
 </PageHeader>
-<Tabs
-  label="Provider"
-  {tabs}
-  active={tabs[VIEWS.findIndex((item) => item.key === view)]?.href}
-/>
+<Tabs label="Provider" {tabs} active={tabs[VIEWS.findIndex((item) => item.key === view)]?.href} />
 <div class="notices">
   {#if editorView.refreshError}
     <Callout tone="danger">
@@ -102,27 +85,17 @@
         </button>{/snippet}
     </Callout>
   {/if}
-  {#if editorView.error}<div
-      class="inline-problem"
-      role="alert"
-      tabindex="-1"
-      use:focusErrorSummary
-    >
+  {#if editorView.error}<div class="inline-problem" role="alert" tabindex="-1" use:focusErrorSummary>
       {editorView.error}
       <ProviderValidationIssues issues={editorView.validationIssues} />
     </div>{/if}
   {#if editorView.notice}<Callout tone="success">
       {editorView.notice}
     </Callout>{/if}
-  <ConflictNotice
-    notice={editorView.concurrentNotice}
-    onReload={editor.reload}
-    disabled={Boolean(busy)}
-  />
+  <ConflictNotice notice={editorView.concurrentNotice} onReload={editor.reload} disabled={Boolean(busy)} />
   {#if providerKinds.isError}
     <Callout tone="danger">
-      Provider capabilities could not be loaded. Configuration editing is
-      unavailable until a retry succeeds.
+      Provider capabilities could not be loaded. Configuration editing is unavailable until a retry succeeds.
       {#snippet actions()}<button
           class="button button-secondary button-sm"
           type="button"
@@ -134,8 +107,7 @@
   {/if}
   {#if snapshot.isError && current && !editorView.refreshError}
     <Callout tone="danger">
-      {providerDetailError(snapshot.error)} The last loaded provider remains available
-      below.
+      {providerDetailError(snapshot.error)} The last loaded provider remains available below.
       {#snippet actions()}<button
           class="button button-secondary button-sm"
           type="button"
@@ -167,12 +139,9 @@
       </ReadOnlyNote>{/if}
     {#if current.pending_activation && current.active_revision != null}
       <div class="pending">
-        <Callout
-          tone="warning"
-          title={`Revision ${current.active_revision} remains live`}
-        >
-          The draft and its selected credential are not serving traffic. Test,
-          certify, and activate to replace the live revision in one step.
+        <Callout tone="warning" title={`Revision ${current.active_revision} remains live`}>
+          The draft and its selected credential are not serving traffic. Test, certify, and activate to replace the live
+          revision in one step.
         </Callout>
       </div>
     {/if}
@@ -187,10 +156,7 @@
       <ProviderCredentialPool
         provider={current}
         {canManage}
-        grant={Boolean(
-          providerSpec &&
-          requiresGrant(providerSpec, current.configuration.auth_mode)
-        )}
+        grant={Boolean(providerSpec && requiresGrant(providerSpec, current.configuration.auth_mode))}
         onChanged={editor.refresh}
       />
       {#if current.state === 'draft' && !current.active_revision && access.allows('DELETE /api/v1/providers/{provider_id}')}<ConfirmAction
@@ -201,18 +167,12 @@
           disabled={Boolean(busy)}
           run={(requestId) => deleteProvider(current, requestId)}
           done={async () => {
-            await queryClient.invalidateQueries({
-              queryKey: providerKeys.summaries
-            });
+            await queryClient.invalidateQueries({ queryKey: providerKeys.summaries });
             await goto(resolve('providers'));
           }}
         />{/if}
     {:else if view === 'models'}
-      <ProviderBulkModels
-        provider={current}
-        {canManage}
-        onChanged={editor.refresh}
-      />
+      <ProviderBulkModels provider={current} {canManage} onChanged={editor.refresh} />
       <ProviderModelsSection {current} {editor} />
     {:else}
       <ProviderRevisionsSection {current} {editor} />

@@ -14,25 +14,15 @@
     usageSearch
   } from './usageState.js';
 
-  const applied = $derived(
-    readUsageState(page.url.searchParams, defaultUsageState())
-  );
+  const applied = $derived(readUsageState(page.url.searchParams, defaultUsageState()));
   const problem = $derived(usageProblem(applied));
   const shown = $derived(usageDraft(applied));
 
   function apply(event: SubmitEvent) {
     event.preventDefault();
     const form = new FormData(event.currentTarget as HTMLFormElement);
-    const draft = {
-      ...shown,
-      start: String(form.get('start') ?? ''),
-      end: String(form.get('end') ?? '')
-    };
-    void goto(
-      resolve(
-        `usage/reconciliation?${usageSearch(applyUsageDraft(draft, applied))}`
-      )
-    );
+    const draft = { ...shown, start: String(form.get('start') ?? ''), end: String(form.get('end') ?? '') };
+    void goto(resolve(`usage/reconciliation?${usageSearch(applyUsageDraft(draft, applied))}`));
   }
 </script>
 
@@ -40,12 +30,7 @@
 
 <form class="filter-bar" aria-label="Time range" onsubmit={apply}>
   <label class="form-field">
-    From <input
-      name="start"
-      value={shown.start}
-      type="datetime-local"
-      required
-    />
+    From <input name="start" value={shown.start} type="datetime-local" required />
   </label>
   <label class="form-field">
     To <input name="end" value={shown.end} type="datetime-local" required />
@@ -56,8 +41,5 @@
 {#if problem}
   <Callout tone="danger">{problem}</Callout>
 {:else}
-  <ReconciliationPanel
-    start={applied.filters.start}
-    end={applied.filters.end}
-  />
+  <ReconciliationPanel start={applied.filters.start} end={applied.filters.end} />
 {/if}

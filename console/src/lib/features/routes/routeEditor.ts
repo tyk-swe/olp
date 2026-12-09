@@ -20,18 +20,12 @@ export function validateRouteEditor(values: RouteEditorValues): string | null {
   if (!validRouteSlug(values.slug)) {
     return 'Use 1–100 lowercase letters, digits, dots, underscores, or hyphens, starting with a letter or digit.';
   }
-  if (!values.operations.length)
-    return 'Select at least one supported operation.';
-  if (!values.targets.length)
-    return 'Add at least one eligible provider model target.';
+  if (!values.operations.length) return 'Select at least one supported operation.';
+  if (!values.targets.length) return 'Add at least one eligible provider model target.';
   if (values.maxAttempts < 1 || values.maxAttempts > 32767) {
     return 'Maximum attempts must be between 1 and 32767; each credential attempt counts.';
   }
-  if (
-    !Number.isInteger(values.overallTimeoutMs) ||
-    values.overallTimeoutMs < 1 ||
-    values.overallTimeoutMs > 3600000
-  ) {
+  if (!Number.isInteger(values.overallTimeoutMs) || values.overallTimeoutMs < 1 || values.overallTimeoutMs > 3600000) {
     return 'Overall deadline must be from 1 to 3600000 ms.';
   }
   if (
@@ -57,27 +51,18 @@ const costLimit = /^(0|[1-9][0-9]{0,11})(\.[0-9]{1,12})?$/;
 export function validateTargetRoles(targets: EditableTarget[]): string | null {
   for (const target of targets) {
     const tags = target.tags ?? [];
-    if (
-      tags.length > 8 ||
-      new Set(tags).size !== tags.length ||
-      tags.some((tag) => !targetTag.test(tag))
-    )
+    if (tags.length > 8 || new Set(tags).size !== tags.length || tags.some((tag) => !targetTag.test(tag)))
       return 'Use up to 8 distinct tags of lowercase letters, digits, underscores or hyphens.';
     const rate = target.shadowSampleRate;
     if (rate != null && !(rate > 0 && rate <= 1))
       return 'A shadow target mirrors a share of requests greater than 0 and at most 1.';
   }
-  if (
-    targets.length &&
-    targets.every((target) => target.shadowSampleRate != null)
-  )
+  if (targets.length && targets.every((target) => target.shadowSampleRate != null))
     return 'Declare at least one target that serves callers rather than shadowing them.';
   return null;
 }
 
-export function validateRouteBehavior(
-  values: RouteEditorValues
-): string | null {
+export function validateRouteBehavior(values: RouteEditorValues): string | null {
   if (values.selectorsError) return values.selectorsError;
   const behavior = values.behavior;
   if (!behavior) return null;
@@ -94,19 +79,13 @@ export function validateRouteBehavior(
   );
 }
 
-function validateToolExecution(
-  behavior: RouteBehavior,
-  fidelity: RouteEditorValues['fidelity']
-): string | null {
+function validateToolExecution(behavior: RouteBehavior, fidelity: RouteEditorValues['fidelity']): string | null {
   if (behavior.tool_execution === 'gateway' && fidelity.mode !== 'transformed')
     return 'Gateway tool execution requires a transformed route.';
   return null;
 }
 
-function validatePassthroughRoute(
-  values: RouteEditorValues,
-  behavior: RouteBehavior
-): string | null {
+function validatePassthroughRoute(values: RouteEditorValues, behavior: RouteBehavior): string | null {
   const bindingProblem = validatePassthroughConfig(behavior.passthrough);
   if (bindingProblem) return bindingProblem;
   if (!behavior.passthrough)
@@ -115,15 +94,10 @@ function validatePassthroughRoute(
       : null;
   if (values.operations.length !== 1 || values.operations[0] !== 'passthrough')
     return 'A pass-through route serves only the passthrough operation.';
-  if (
-    values.targets.length !== 1 ||
-    values.targets[0]?.shadowSampleRate != null
-  )
+  if (values.targets.length !== 1 || values.targets[0]?.shadowSampleRate != null)
     return 'A pass-through route binds exactly one serving connection without mirroring.';
-  if (values.maxAttempts !== 1)
-    return 'A pass-through route makes exactly one attempt.';
-  if (values.fidelity.mode === 'transformed')
-    return 'A pass-through route cannot declare translation.';
+  if (values.maxAttempts !== 1) return 'A pass-through route makes exactly one attempt.';
+  if (values.fidelity.mode === 'transformed') return 'A pass-through route cannot declare translation.';
   if (
     behavior.fallbacks.length ||
     behavior.selectors.length ||
@@ -136,35 +110,25 @@ function validatePassthroughRoute(
   return null;
 }
 
-function validateFallbacks(
-  fallbacks: RouteBehavior['fallbacks'],
-  slug: string
-): string | null {
+function validateFallbacks(fallbacks: RouteBehavior['fallbacks'], slug: string): string | null {
   if (fallbacks.length > 4) return 'Declare at most 4 fallback routes.';
   for (const fallback of fallbacks) {
     if (!validRouteSlug(fallback.route) || fallback.route === slug)
       return 'Every fallback names another route by its slug.';
-    if (!fallback.on.length)
-      return `Fallback “${fallback.route}” needs at least one condition.`;
+    if (!fallback.on.length) return `Fallback “${fallback.route}” needs at least one condition.`;
   }
   return null;
 }
 
-function validateSelectors(
-  selectors: RouteBehavior['selectors'],
-  targets: EditableTarget[]
-): string | null {
+function validateSelectors(selectors: RouteBehavior['selectors'], targets: EditableTarget[]): string | null {
   const serving = new Set(
-    targets
-      .filter((target) => target.shadowSampleRate == null)
-      .flatMap((target) => target.tags ?? [])
+    targets.filter((target) => target.shadowSampleRate == null).flatMap((target) => target.tags ?? [])
   );
   for (const selector of selectors) {
     if (!selector.route && !selector.tags?.length)
       return `Selector “${selector.id}” needs target tags or a route to delegate to.`;
     const missing = selector.tags?.find((tag) => !serving.has(tag));
-    if (missing)
-      return `Selector “${selector.id}” names tag “${missing}”, which no serving target carries.`;
+    if (missing) return `Selector “${selector.id}” names tag “${missing}”, which no serving target carries.`;
   }
   return null;
 }
@@ -185,10 +149,7 @@ function validateRetry(retry: RouteBehavior['retry']): string | null {
 }
 
 function validateAffinity(affinity: RouteBehavior['affinity']): string | null {
-  if (
-    affinity?.source === 'label' &&
-    !attributionLabel.test(affinity.label ?? '')
-  )
+  if (affinity?.source === 'label' && !attributionLabel.test(affinity.label ?? ''))
     return 'Session affinity by label names an attribution label.';
   return null;
 }
@@ -197,26 +158,15 @@ function validateCaching(
   { cache, prompt_cache }: RouteBehavior,
   fidelity: RouteEditorValues['fidelity']
 ): string | null {
-  if (
-    fidelity.mode === 'strict' &&
-    (cache?.mode === 'semantic' || prompt_cache)
-  )
+  if (fidelity.mode === 'strict' && (cache?.mode === 'semantic' || prompt_cache))
     return 'Semantic caching and prompt-cache insertion require a transformed route.';
-  if (
-    cache?.mode === 'semantic' &&
-    (!cache.embedding_route || !cache.allow_unsealed_vectors)
-  )
+  if (cache?.mode === 'semantic' && (!cache.embedding_route || !cache.allow_unsealed_vectors))
     return 'Semantic caching requires an embedding route and the unencrypted-vector acknowledgement.';
   return null;
 }
 
-function validateBodyLimit(
-  cap: RouteBehavior['max_body_bytes']
-): string | null {
-  if (
-    cap != null &&
-    (!Number.isSafeInteger(cap) || cap < 1 || cap > 1073741824)
-  )
+function validateBodyLimit(cap: RouteBehavior['max_body_bytes']): string | null {
+  if (cap != null && (!Number.isSafeInteger(cap) || cap < 1 || cap > 1073741824))
     return 'Use a body limit from 1 to 1073741824 bytes, or leave it empty.';
   return null;
 }
@@ -224,8 +174,7 @@ function validateBodyLimit(
 function validateSpendCap(budget: RouteBehavior['budget']): string | null {
   if (!budget) return null;
   const limits = [budget.daily_cost_limit, budget.monthly_cost_limit];
-  if (limits.every((limit) => !limit))
-    return 'A route spend cap declares a daily or monthly limit.';
+  if (limits.every((limit) => !limit)) return 'A route spend cap declares a daily or monthly limit.';
   if (limits.some((limit) => limit && !costLimit.test(limit)))
     return 'Spend caps are decimal amounts with up to 12 decimal places.';
   return null;

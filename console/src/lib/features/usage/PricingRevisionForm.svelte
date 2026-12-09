@@ -4,10 +4,7 @@
   import PriceFields from './PriceFields.svelte';
   import { OPERATION_KINDS } from '#lib/management/enums.js';
   import { stateTitle } from '#lib/format.js';
-  import type {
-    ProviderKind,
-    ProviderVendor
-  } from '#lib/domain/providers/api.js';
+  import type { ProviderKind, ProviderVendor } from '#lib/domain/providers/api.js';
   import type { PricingRevisionFormValues } from './pricingRevisionDraft.js';
 
   let {
@@ -47,9 +44,9 @@
         {#each kinds ?? [] as option (option.kind)}<option value={option.kind}>
             {option.label}
           </option>{/each}
-      </select>{#if kindsPending}<small>
-          Loading provider capabilities…
-        </small>{:else if kindsError}<small class="inline-problem">
+      </select>{#if kindsPending}<small> Loading provider capabilities… </small>{:else if kindsError}<small
+          class="inline-problem"
+        >
           Provider capabilities are unavailable; pricing changes are disabled.
         </small>{/if}
     </div>
@@ -120,11 +117,7 @@
     <button
       class="button button-primary"
       type="submit"
-      disabled={!canEdit ||
-        !limitsEnforced ||
-        busy ||
-        !form.providerKind ||
-        kindsError}
+      disabled={!canEdit || !limitsEnforced || busy || !form.providerKind || kindsError}
     >
       {busy ? 'Creating…' : 'Create pricing revision'}
     </button>

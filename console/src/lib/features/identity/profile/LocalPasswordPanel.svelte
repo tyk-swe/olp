@@ -47,19 +47,12 @@
   {:else if identitiesError}
     <Callout tone="danger">
       Your sign-in methods are unavailable.
-      {#snippet actions()}<button
-          class="button button-secondary button-sm"
-          type="button"
-          onclick={onRetryIdentities}
-        >
+      {#snippet actions()}<button class="button button-secondary button-sm" type="button" onclick={onRetryIdentities}>
           Try again
         </button>{/snippet}
     </Callout>
   {:else if enrollmentNeeded && !enrollmentVerified}
-    <p class="section-help">
-      A fresh identity-provider sign-in is required before adding a durable
-      local credential.
-    </p>
+    <p class="section-help">A fresh identity-provider sign-in is required before adding a durable local credential.</p>
     {#if passwordError}<p id="password-error" class="field-error" role="alert">
         {passwordError}
       </p>{/if}
@@ -92,9 +85,7 @@
         type="password"
         autocomplete="new-password"
         aria-invalid={Boolean(passwordError)}
-        aria-describedby={passwordError
-          ? 'new-password-help password-error'
-          : 'new-password-help'}
+        aria-describedby={passwordError ? 'new-password-help password-error' : 'new-password-help'}
       />
       <small id="new-password-help">{PASSWORD_TOO_SHORT}</small>
     </div>
@@ -112,21 +103,9 @@
     {#if passwordError}<p id="password-error" class="field-error" role="alert">
         {passwordError}
       </p>{/if}
-    <button
-      class="button button-primary"
-      type="submit"
-      disabled={saving}
-      aria-busy={saving}
-    >
-      {saving
-        ? 'Saving…'
-        : enrollmentNeeded
-          ? 'Add local password'
-          : 'Change password'}
+    <button class="button button-primary" type="submit" disabled={saving} aria-busy={saving}>
+      {saving ? 'Saving…' : enrollmentNeeded ? 'Add local password' : 'Change password'}
     </button>
-    <p class="section-help">
-      This change revokes every previous session and rotates this browser to a
-      new session.
-    </p>
+    <p class="section-help">This change revokes every previous session and rotates this browser to a new session.</p>
   {/if}
 </form>

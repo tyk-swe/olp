@@ -8,13 +8,7 @@ import {
   type Outcome
 } from './publicGateway';
 
-export const translationFormats = [
-  'json',
-  'text',
-  'srt',
-  'vtt',
-  'verbose_json'
-] as const;
+export const translationFormats = ['json', 'text', 'srt', 'vtt', 'verbose_json'] as const;
 export type TranslationFormat = (typeof translationFormats)[number];
 
 const maxAudioBytes = 25 * 1024 * 1024;
@@ -29,12 +23,10 @@ function validateTranslationInput(
   if (!validRoute.ok) return validRoute;
   const validKey = validateApiKey(key);
   if (!validKey.ok) return validKey;
-  if (file.size === 0 || file.size > maxAudioBytes)
-    return fail('Choose a nonempty audio file no larger than 25 MiB.');
+  if (file.size === 0 || file.size > maxAudioBytes) return fail('Choose a nonempty audio file no larger than 25 MiB.');
   if (temperature !== '') {
     const parsed = Number(temperature);
-    if (!Number.isFinite(parsed) || parsed < 0 || parsed > 1)
-      return fail('Temperature must be between 0 and 1.');
+    if (!Number.isFinite(parsed) || parsed < 0 || parsed > 1) return fail('Temperature must be between 0 and 1.');
   }
   return { ok: true, value: { route: validRoute.value, key: validKey.value } };
 }
@@ -48,9 +40,7 @@ export async function translateAudio(
   format: TranslationFormat,
   signal?: AbortSignal
 ): Promise<string> {
-  const validated = unwrapOutcome(
-    validateTranslationInput(route, key, file, temperature)
-  );
+  const validated = unwrapOutcome(validateTranslationInput(route, key, file, temperature));
   const body = new FormData();
   body.set('model', validated.route);
   body.set('file', file);
@@ -64,8 +54,6 @@ export async function translateAudio(
     signal
   });
   if (!response.ok)
-    throw new Error(
-      `Audio translation failed (${response.status}). Check the route, key and audio format.`
-    );
+    throw new Error(`Audio translation failed (${response.status}). Check the route, key and audio format.`);
   return response.text();
 }

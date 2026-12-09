@@ -20,12 +20,7 @@
     updateNotificationDestination,
     type NotificationDestination
   } from './api';
-  import {
-    canChangeNotification,
-    destinationLabels,
-    isChat,
-    secretRequired
-  } from './presentation';
+  import { canChangeNotification, destinationLabels, isChat, secretRequired } from './presentation';
   import {
     createDestinationInput,
     destinationRowServerFields,
@@ -40,13 +35,9 @@
     canManage,
     installationWide,
     canDelete
-  }: { canManage: boolean; installationWide: boolean; canDelete: boolean } =
-    $props();
+  }: { canManage: boolean; installationWide: boolean; canDelete: boolean } = $props();
   const canChange = (destination: NotificationDestination) =>
-    canChangeNotification(destination.project_id, {
-      project: canManage,
-      installation: installationWide
-    });
+    canChangeNotification(destination.project_id, { project: canManage, installation: installationWide });
   let creating = $state(false);
   const create = useMutation();
   const edit = useAction<DestinationField>();
@@ -64,12 +55,7 @@
       async () => {
         creating = false;
         notify('Destination created');
-        await queryClient.invalidateQueries(
-          {
-            queryKey: notificationKeys.root
-          },
-          { throwOnError: true }
-        );
+        await queryClient.invalidateQueries({ queryKey: notificationKeys.root }, { throwOnError: true });
       },
       {
         failure: (cause, stage) =>
@@ -88,12 +74,7 @@
   let table = $state<HTMLTableElement>();
   const id = $props.id();
   function reported(field: DestinationField) {
-    return edit.fieldErrors[field]
-      ? {
-          'aria-invalid': 'true' as const,
-          'aria-describedby': `${id}-${field}`
-        }
-      : {};
+    return edit.fieldErrors[field] ? { 'aria-invalid': 'true' as const, 'aria-describedby': `${id}-${field}` } : {};
   }
 
   function startDestEdit(destination: NotificationDestination) {
@@ -107,20 +88,10 @@
   }
 
   async function saveDestination(destination: NotificationDestination) {
-    if (
-      !canChange(destination) ||
-      edit.busy ||
-      !editDraft.name.trim() ||
-      !editDraft.url.trim()
-    )
-      return;
+    if (!canChange(destination) || edit.busy || !editDraft.name.trim() || !editDraft.url.trim()) return;
     const current = editDestination;
     if (!current || current.id !== destination.id) return;
-    const checked = validateDestinationChange(
-      editDraft,
-      editDestSecret,
-      editDestClear
-    );
+    const checked = validateDestinationChange(editDraft, editDestSecret, editDestClear);
     if (!edit.check(checked)) return focusTable();
     const saved = await edit.run(
       () => updateNotificationDestination(current, checked.value),
@@ -129,12 +100,7 @@
         editDestination = null;
         editDestSecret = '';
         notify('Destination updated.');
-        await queryClient.invalidateQueries(
-          {
-            queryKey: notificationKeys.root
-          },
-          { throwOnError: true }
-        );
+        await queryClient.invalidateQueries({ queryKey: notificationKeys.root }, { throwOnError: true });
       },
       {
         failure: (cause, stage) =>
@@ -154,18 +120,9 @@
   async function toggleDestination(destination: NotificationDestination) {
     if (!canChange(destination)) return;
     await toggle.run(
-      () =>
-        updateNotificationDestination(destination, {
-          enabled: !destination.enabled
-        }),
-      () =>
-        queryClient.invalidateQueries({
-          queryKey: notificationKeys.root
-        }),
-      {
-        failure: (cause) =>
-          errorMessage(cause, 'The destination could not be updated.')
-      }
+      () => updateNotificationDestination(destination, { enabled: !destination.enabled }),
+      () => queryClient.invalidateQueries({ queryKey: notificationKeys.root }),
+      { failure: (cause) => errorMessage(cause, 'The destination could not be updated.') }
     );
   }
 
@@ -185,9 +142,7 @@
 {#if problem && !creating}<Callout tone="danger">{problem}</Callout>{/if}
 
 {#if canManage}<div class="toolbar">
-    <p class="section-help">
-      Where alerts are sent, such as a webhook or an email address.
-    </p>
+    <p class="section-help">Where alerts are sent, such as a webhook or an email address.</p>
     <div class="page-actions">
       <button
         class="button button-primary"
@@ -220,21 +175,17 @@
   emptyWhen={!(destinations.data ?? []).length}
 >
   {#snippet empty()}
-    <EmptyState title="No destinations yet">
-      Add a webhook or email destination, then point rules at it.
-    </EmptyState>
+    <EmptyState title="No destinations yet">Add a webhook or email destination, then point rules at it.</EmptyState>
   {/snippet}
   <ScrollTable label="Notification destinations" busy={destinations.isFetching}>
     <table class="data-table" bind:this={table}>
       <thead>
         <tr>
-          <th scope="col">Name</th><th scope="col">Type</th><th scope="col">
-            URL
-          </th><th scope="col">Project</th><th scope="col">Secret</th><th
+          <th scope="col">Name</th><th scope="col">Type</th><th scope="col"> URL </th><th scope="col">Project</th><th
             scope="col"
           >
-            Enabled
-          </th>{#if canManage || installationWide}<th scope="col">
+            Secret
+          </th><th scope="col"> Enabled </th>{#if canManage || installationWide}<th scope="col">
               <span class="sr-only">Actions</span>
             </th>{/if}
         </tr>
@@ -282,11 +233,7 @@
                 )}{#if !secretRequired(destination.type ?? 'webhook') || !destination.enabled}<label
                     class="check-field"
                   >
-                    <input
-                      type="checkbox"
-                      bind:checked={editDestClear}
-                      disabled={edit.busy}
-                    />Clear credential
+                    <input type="checkbox" bind:checked={editDestClear} disabled={edit.busy} />Clear credential
                   </label>{/if}
                 {#if editDraft.type === 'email'}<div class="form-grid">
                     <input
@@ -372,15 +319,9 @@
                           label="Delete destination"
                           description={`Delete ${destination.name}. Referenced resources cannot be deleted.`}
                           identity={`${destination.id}:${destination.etag}`}
-                          run={(requestId) =>
-                            deleteNotificationDestination(
-                              destination,
-                              requestId
-                            )}
+                          run={(requestId) => deleteNotificationDestination(destination, requestId)}
                           done={async () => {
-                            await queryClient.invalidateQueries({
-                              queryKey: notificationKeys.root
-                            });
+                            await queryClient.invalidateQueries({ queryKey: notificationKeys.root });
                           }}
                         />{/if}
                     </div>{/if}

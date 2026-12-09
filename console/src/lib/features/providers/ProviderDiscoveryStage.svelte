@@ -37,9 +37,7 @@
   }));
   // A plugin profile without model discovery has no upstream model list: the
   // operator declares models and each is certified.
-  const declared = $derived(
-    provider ? declaresModels(provider.configuration, profiles.data) : false
-  );
+  const declared = $derived(provider ? declaresModels(provider.configuration, profiles.data) : false);
   async function declare() {
     await onDeclareModels();
     if (stage) await focusFormError(stage);
@@ -75,42 +73,29 @@
     </p>{/if}
 {/snippet}
 
-<section
-  class="card stage"
-  aria-labelledby="discovery-heading"
-  bind:this={stage}
->
+<section class="card stage" aria-labelledby="discovery-heading" bind:this={stage}>
   {#if declared}
     <h2 id="discovery-heading">Declare upstream models</h2>
     {@render probed()}
     <p>
-      This plugin profile declares no upstream model list. The probe model is
-      already declared, so add any other model identifiers here. Each model is
-      certified individually before it can serve.
+      This plugin profile declares no upstream model list. The probe model is already declared, so add any other model
+      identifiers here. Each model is certified individually before it can serve.
     </p>
     <div class="declaration">{@render declaration()}</div>
   {:else}
     <h2 id="discovery-heading">Discover upstream models</h2>
     {@render probed()}
     <p>
-      The connector calls the upstream model-list API with the stored identity.
-      Discovered models stay disabled until their capabilities are certified and
-      reviewed.
+      The connector calls the upstream model-list API with the stored identity. Discovered models stay disabled until
+      their capabilities are certified and reviewed.
     </p>
-    <button
-      class="button button-primary"
-      type="button"
-      onclick={onDiscover}
-      aria-busy={busy === 'discover'}
-      {disabled}
-    >
+    <button class="button button-primary" type="button" onclick={onDiscover} aria-busy={busy === 'discover'} {disabled}>
       {busy === 'discover' ? 'Discovering…' : 'Discover upstream models'}
     </button>
     {#if provider?.configuration.kind === 'openai_compatible'}
       <Advanced label="Endpoint has no model-list API?">
         <p>
-          Declare identifiers manually. They stay disabled, with no
-          capabilities, until you complete the same review.
+          Declare identifiers manually. They stay disabled, with no capabilities, until you complete the same review.
         </p>
         <div class="declaration">{@render declaration()}</div>
       </Advanced>

@@ -93,16 +93,7 @@
   font-weight: 600;
 }
 
-.form-card
-  > :is(
-    h2,
-    p,
-    fieldset,
-    [role],
-    .page-actions,
-    .form-actions,
-    .form-field.full
-  ),
+.form-card > :is(h2, p, fieldset, [role], .page-actions, .form-actions, .form-field.full),
 .form-card fieldset > :is(p, [role], .form-field.full) {
   grid-column: 1 / -1;
 }

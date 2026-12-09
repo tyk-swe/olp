@@ -13,11 +13,7 @@
   import { formatDate, stateLabel } from '#lib/format.js';
   import type { ProviderEditor } from './providerEditor.svelte';
 
-  let {
-    current,
-    editor,
-    locked
-  }: { current: Provider; editor: ProviderEditor; locked: boolean } = $props();
+  let { current, editor, locked }: { current: Provider; editor: ProviderEditor; locked: boolean } = $props();
   const editorView = $derived(editor.view);
   const canManage = $derived(editor.canManage);
   const busy = $derived(editorView.busy);
@@ -25,9 +21,7 @@
     queryKey: providerKeys.catalogSuggestions(current.id, current.etag),
     queryFn: ({ signal }) => listCatalogSuggestions(current.id, signal)
   }));
-  const acceptable = $derived(
-    acceptableSuggestions(suggestions.data?.items ?? [])
-  );
+  const acceptable = $derived(acceptableSuggestions(suggestions.data?.items ?? []));
   let selected = $state<string[]>([]);
 
   async function accept() {
@@ -44,10 +38,9 @@
     <p class="section-help">
       The signed reference catalog from {formatDate(catalog.published_at)}
       documents {suggestions.data.items.length} of these models under
-      <code>{suggestions.data.vendor_id}</code>. Accepting saves its facts,
-      tagged with the catalog digest, and changes the provider configuration.
-      Certified capabilities return to declared and must be certified again. The
-      catalog certifies nothing.
+      <code>{suggestions.data.vendor_id}</code>. Accepting saves its facts, tagged with the catalog digest, and changes
+      the provider configuration. Certified capabilities return to declared and must be certified again. The catalog
+      certifies nothing.
     </p>
     <ul>
       {#each suggestions.data.items as item (item.model_id)}
@@ -58,10 +51,7 @@
               type="checkbox"
               value={item.upstream_model}
               bind:group={selected}
-              disabled={!canManage ||
-                locked ||
-                !acceptable.includes(item) ||
-                Boolean(busy)}
+              disabled={!canManage || locked || !acceptable.includes(item) || Boolean(busy)}
             />
             <span>
               <code>{item.upstream_model}</code>
@@ -71,21 +61,17 @@
             </span>
           </label>
           {#if item.conflict}<p class="conflict">
-              Its stored facts attest a privacy declaration, so the catalog
-              cannot replace their source. Edit the model's facts instead.
+              Its stored facts attest a privacy declaration, so the catalog cannot replace their source. Edit the
+              model's facts instead.
             </p>
           {:else if item.changes.length}<p class="changes">
               Would change: {changedFactLabels(item).join(', ')}.
             </p>
           {:else}<p class="changes">Its stored facts already match.</p>{/if}
           {#if capabilityHints(item).length}<p class="hints">
-              Documented: {capabilityHints(item).join(', ')}. Hints only;
-              certification decides.
+              Documented: {capabilityHints(item).join(', ')}. Hints only; certification decides.
             </p>{/if}
-          {#if notice}<p
-              class="lifecycle"
-              class:danger={notice.tone === 'danger'}
-            >
+          {#if notice}<p class="lifecycle" class:danger={notice.tone === 'danger'}>
               {notice.text}
             </p>{/if}
           <details>
@@ -112,10 +98,7 @@
         class="button button-secondary"
         aria-busy={busy === 'catalog-accept'}
         type="button"
-        disabled={locked ||
-          editorView.refreshPending ||
-          !selected.length ||
-          Boolean(busy)}
+        disabled={locked || editorView.refreshPending || !selected.length || Boolean(busy)}
         onclick={accept}
       >
         {busy === 'catalog-accept'

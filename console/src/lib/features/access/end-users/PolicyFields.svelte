@@ -16,35 +16,26 @@
     <input type="checkbox" bind:checked={form.enabled} /> Enable end-user policy
   </label>
   {#if form.enabled}<div class="form-field">
-      <label for={`${prefix}-limit-template`}>
-        End-user limit template
-      </label><input
+      <label for={`${prefix}-limit-template`}> End-user limit template </label><input
         id={`${prefix}-limit-template`}
         bind:value={form.limitTemplate}
         {disabled}
         maxlength="100"
-      /><small>
-        The template caps defaults and digest overrides independently. Empty
-        detaches the template.
-      </small>
+      /><small> The template caps defaults and digest overrides independently. Empty detaches the template. </small>
     </div>
     <p class="section-help">
-      Each identified user gets these limits. Blank limits are unlimited.
-      Policies on other boundaries still apply.
+      Each identified user gets these limits. Blank limits are unlimited. Policies on other boundaries still apply.
     </p>
     <LimitFields allowInheritedBasis bind:form={form.defaults} {prefix} />
     <Advanced label="Digest overrides and blocking">
       <p class="section-help">
-        An override replaces all defaults here for one digest. A blocked digest
-        is refused regardless of its limits.
+        An override replaces all defaults here for one digest. A blocked digest is refused regardless of its limits.
       </p>
       {#each form.overrides as override, index (override.id)}
         <fieldset class="override">
           <legend>Override {index + 1}</legend>
           <div class="form-field">
-            <label for={`${prefix}-${override.id}-digest`}>
-              End-user digest
-            </label>
+            <label for={`${prefix}-${override.id}-digest`}> End-user digest </label>
             <input
               id={`${prefix}-${override.id}-digest`}
               bind:value={override.digest}
@@ -53,18 +44,11 @@
               autocomplete="off"
             />
           </div>
-          <LimitFields
-            allowInheritedBasis
-            bind:form={override.limits}
-            prefix={`${prefix}-${override.id}`}
-          />
+          <LimitFields allowInheritedBasis bind:form={override.limits} prefix={`${prefix}-${override.id}`} />
           <button
             type="button"
             class="button button-quiet button-sm"
-            onclick={() =>
-              (form.overrides = form.overrides.filter(
-                (row) => row.id !== override.id
-              ))}
+            onclick={() => (form.overrides = form.overrides.filter((row) => row.id !== override.id))}
           >
             Remove override {index + 1}
           </button>
@@ -74,12 +58,7 @@
         type="button"
         class="button button-secondary button-sm add-override"
         disabled={form.overrides.length >= 256}
-        onclick={() =>
-          form.overrides.push({
-            id: crypto.randomUUID(),
-            digest: '',
-            limits: limitForm(undefined, '')
-          })}
+        onclick={() => form.overrides.push({ id: crypto.randomUUID(), digest: '', limits: limitForm(undefined, '') })}
       >
         Add digest override
       </button>
@@ -92,8 +71,7 @@
           spellcheck="false"
           aria-describedby={`${prefix}-blocked-help`}></textarea>
         <small id={`${prefix}-blocked-help`}>
-          One lowercase SHA-256 digest per line, up to 256. Use the key’s
-          end-user lookup to derive a digest.
+          One lowercase SHA-256 digest per line, up to 256. Use the key’s end-user lookup to derive a digest.
         </small>
       </div>
     </Advanced>

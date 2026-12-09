@@ -11,30 +11,13 @@
 
   import { useRole } from '#lib/session/useRole.svelte.js';
   import CredentialSlotForm from './CredentialSlotForm.svelte';
-  import {
-    newCredentialSlot,
-    slotServerFields,
-    validateSlotReference,
-    type SlotField
-  } from './credentialSlotDraft';
-  import {
-    createQuery,
-    keepPreviousData,
-    useQueryClient
-  } from '@tanstack/svelte-query';
+  import { newCredentialSlot, slotServerFields, validateSlotReference, type SlotField } from './credentialSlotDraft';
+  import { createQuery, keepPreviousData, useQueryClient } from '@tanstack/svelte-query';
   import { errorMessage } from '#lib/management/http.js';
-  import {
-    type Provider,
-    listCredentialSlots,
-    type CredentialSlot as Slot
-  } from '#lib/domain/providers/api.js';
+  import { type Provider, listCredentialSlots, type CredentialSlot as Slot } from '#lib/domain/providers/api.js';
   import CredentialSlotRow from './CredentialSlotRow.svelte';
   import GrantEnrollmentPanel from './GrantEnrollmentPanel.svelte';
-  import {
-    deleteCredentialSlot,
-    putCredentialSlot,
-    validateCredentialSlot
-  } from './credentials';
+  import { deleteCredentialSlot, putCredentialSlot, validateCredentialSlot } from './credentials';
   import { GrantEnrollmentState } from './grantEnrollment.svelte';
   import { parseManualModelNames } from './modelNames';
   import { providerKeys } from '#lib/domain/providers/providerKeys.js';
@@ -70,25 +53,14 @@
       notify(
         `${enrollmentSlot}: grant enrolled for ${completion.principal} as credential version ${completion.credential_version}, pending activation. Validate its access, then test and activate the provider.`
       );
-      await queryClient.invalidateQueries(
-        {
-          queryKey: providerKeys.credentials(provider.id)
-        },
-        { throwOnError: true }
-      );
+      await queryClient.invalidateQueries({ queryKey: providerKeys.credentials(provider.id) }, { throwOnError: true });
       if (!isCurrent()) return;
       await onChanged();
       if (isCurrent()) await pool.refetch();
     }
   });
   const enrollment = $derived(grantState.enrollment);
-  const busy = $derived(
-    saveMutation.busy
-      ? 'save'
-      : validateAction.busy
-        ? validateAction.key
-        : grantState.busy
-  );
+  const busy = $derived(saveMutation.busy ? 'save' : validateAction.busy ? validateAction.key : grantState.busy);
   let enrollmentSlot = $state('');
   let editing = $state<Slot | null>(null);
   let editingEtag = $state('');
@@ -161,9 +133,7 @@
       (payload, requestId) => putCredentialSlot(...payload, requestId),
       async (_value, current) => {
         clearDraft();
-        notify(
-          'Credential staged. Validate its model access, then test and activate the completed provider draft.'
-        );
+        notify('Credential staged. Validate its model access, then test and activate the completed provider draft.');
         await onChanged();
         if (!current()) return;
         await pool.refetch({ throwOnError: true });
@@ -171,9 +141,7 @@
       {
         key: 'save',
         failure: (e, stage) =>
-          stage === 'accept'
-            ? `Credential staged, but refreshing failed. ${errorMessage(e)}`
-            : errorMessage(e),
+          stage === 'accept' ? `Credential staged, but refreshing failed. ${errorMessage(e)}` : errorMessage(e),
         serverFields: slotServerFields(grant, useExternal)
       }
     );
@@ -202,27 +170,20 @@
   }
 </script>
 
-<section
-  bind:this={section}
-  class="card pool"
-  aria-labelledby="credential-pool-heading"
->
+<section bind:this={section} class="card pool" aria-labelledby="credential-pool-heading">
   <div class="intro">
     <h2 id="credential-pool-heading">Credential pool</h2>
     <p class="section-help">
       {#if grant}
-        All slots use one upstream account, and re-enrolling with it rotates the
-        credential while another account changes the provider's serving
-        identity. Pool other accounts through other providers on a route.
+        All slots use one upstream account, and re-enrolling with it rotates the credential while another account
+        changes the provider's serving identity. Pool other accounts through other providers on a route.
       {:else}
         Use several accounts or keys on this connection.
       {/if}
       Lower priorities are tried first, and weights split requests within a priority.
     </p>
   </div>
-  <FormErrorSummary
-    message={saveMutation.error || validateAction.error || grantAction.error}
-  />
+  <FormErrorSummary message={saveMutation.error || validateAction.error || grantAction.error} />
   {#if pool.isError}
     <Callout tone="danger">
       Credentials could not be loaded.
@@ -239,14 +200,10 @@
     <Skeleton label="Loading credentials…" rows={2} />
   {/if}
   {#if pool.data?.connection_usage}<p class="section-help">
-      Connection usage this minute: {pool.data.connection_usage
-        .requests_this_minute} requests · {pool.data.connection_usage
-        .tokens_this_minute} tokens · {pool.data.connection_usage
-        .concurrent_requests} concurrent requests.
+      Connection usage this minute: {pool.data.connection_usage.requests_this_minute} requests · {pool.data
+        .connection_usage.tokens_this_minute} tokens · {pool.data.connection_usage.concurrent_requests} concurrent requests.
     </p>{/if}
-  {#each Object.entries(pool.data?.shared_group_usage ?? {}) as [group, usage] (group)}<p
-      class="section-help"
-    >
+  {#each Object.entries(pool.data?.shared_group_usage ?? {}) as [group, usage] (group)}<p class="section-help">
       Shared token quota {group} this minute: {usage.tokens_this_minute} / {usage.tokens_per_minute}
       tokens across every member connection.
     </p>{/each}
@@ -271,13 +228,7 @@
               description={`Remove ${slot.name} from the provider credential pool`}
               identity={`${slot.id}:${pool.data.etag}`}
               disabled={Boolean(busy) || refreshing}
-              run={(requestId) =>
-                deleteCredentialSlot(
-                  provider.id,
-                  slot.id ?? '',
-                  pool.data?.etag ?? '',
-                  requestId
-                )}
+              run={(requestId) => deleteCredentialSlot(provider.id, slot.id ?? '', pool.data?.etag ?? '', requestId)}
               done={async () => {
                 await onChanged();
                 await pool.refetch();

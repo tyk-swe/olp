@@ -26,18 +26,13 @@ test('a new API key serves the published route and its usage is reported', async
       data: { model: route, messages: [{ role: 'user', content: 'hello' }] }
     });
     expect(answer.status()).toBe(200);
-    expect((await answer.json()).choices[0].message.content).toBe(
-      vendor.answer
-    );
+    expect((await answer.json()).choices[0].message.content).toBe(vendor.answer);
   }).toPass();
   await client.dispose();
 
   await issued.getByRole('button', { name: 'I have saved the key' }).click();
   const usageLink = page.getByRole('link', { name: `Usage for ${name}` });
-  const keyID = new URL(
-    (await usageLink.getAttribute('href'))!,
-    baseURL
-  ).searchParams.get('api_key_id')!;
+  const keyID = new URL((await usageLink.getAttribute('href'))!, baseURL).searchParams.get('api_key_id')!;
   await usageLink.click();
   const metric = (label: string) =>
     page
@@ -47,10 +42,9 @@ test('a new API key serves the published route and its usage is reported', async
       .locator('strong');
   await expect(async () => {
     await page.getByRole('button', { name: 'Refresh' }).click();
-    await expect(metric('Input / output tokens')).toHaveText(
-      `${vendor.inputTokens} / ${vendor.outputTokens}`,
-      { timeout: 1000 }
-    );
+    await expect(metric('Input / output tokens')).toHaveText(`${vendor.inputTokens} / ${vendor.outputTokens}`, {
+      timeout: 1000
+    });
   }).toPass();
   await expect(metric('Requests')).toHaveText('1');
 
@@ -58,22 +52,16 @@ test('a new API key serves the published route and its usage is reported', async
     const now = Date.now();
     return [48, 1].map((hours) => {
       const date = new Date(now - hours * 60 * 60 * 1000);
-      const local = new Date(date.valueOf() - date.getTimezoneOffset() * 60_000)
-        .toISOString()
-        .slice(0, 16);
+      const local = new Date(date.valueOf() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
       return { local, iso: new Date(local).toISOString() };
     });
   });
   const [from, to] = range;
   await page.getByLabel('From', { exact: true }).fill(from.local);
   await page.getByLabel('To', { exact: true }).fill(to.local);
-  await page
-    .getByRole('textbox', { name: 'Route', exact: true })
-    .press('Enter');
+  await page.getByRole('textbox', { name: 'Route', exact: true }).press('Enter');
   await expect(page).toHaveURL(
-    (url) =>
-      url.searchParams.get('start') === from.iso &&
-      url.searchParams.get('end') === to.iso
+    (url) => url.searchParams.get('start') === from.iso && url.searchParams.get('end') === to.iso
   );
 
   await page.getByLabel('From', { exact: true }).fill('');
@@ -82,9 +70,7 @@ test('a new API key serves the published route and its usage is reported', async
     const start = Date.parse(url.searchParams.get('start') ?? '');
     const end = Date.parse(url.searchParams.get('end') ?? '');
     const days = (end - start) / (24 * 60 * 60 * 1000);
-    return (
-      url.searchParams.get('granularity') === 'day' && Math.round(days) === 7
-    );
+    return url.searchParams.get('granularity') === 'day' && Math.round(days) === 7;
   });
 
   await page.goto(`/keys/${keyID}`);
@@ -95,13 +81,9 @@ test('a new API key serves the published route and its usage is reported', async
     await dialog.dismiss();
   });
   const saved = page.waitForResponse(
-    (response) =>
-      response.url().endsWith(`/api/v1/api-keys/${keyID}`) &&
-      response.request().method() === 'PATCH'
+    (response) => response.url().endsWith(`/api/v1/api-keys/${keyID}`) && response.request().method() === 'PATCH'
   );
-  await page
-    .getByRole('button', { name: 'Save and publish', exact: true })
-    .click();
+  await page.getByRole('button', { name: 'Save and publish', exact: true }).click();
   expect((await saved).status()).toBe(200);
   await expect(page).toHaveURL(/\/keys$/);
   expect(confirmations).toEqual([]);

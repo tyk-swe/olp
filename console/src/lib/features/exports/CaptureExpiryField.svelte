@@ -4,10 +4,7 @@
   const {
     current,
     onChange
-  }: {
-    current: string | null | undefined;
-    onChange: (expiry: string | null | undefined) => void;
-  } = $props();
+  }: { current: string | null | undefined; onChange: (expiry: string | null | undefined) => void } = $props();
 
   let preview = $state<string | null | undefined>();
   const expiry = $derived(preview === undefined ? current : preview);

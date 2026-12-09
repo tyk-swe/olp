@@ -1,17 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { Validation } from '#lib/editing/validation.js';
-import {
-  optionalDecimal,
-  tierRows,
-  toolFeeRows,
-  toolNameText,
-  windowsDraft
-} from './pricingValidation';
+import { optionalDecimal, tierRows, toolFeeRows, toolNameText, windowsDraft } from './pricingValidation';
 
-function expectInvalid(
-  result: Validation<unknown, never>,
-  pattern: string | RegExp
-) {
+function expectInvalid(result: Validation<unknown, never>, pattern: string | RegExp) {
   expect(result.ok).toBe(false);
   if (!result.ok) expect(result.formError).toMatch(pattern);
 }
@@ -27,10 +18,7 @@ describe('optionalDecimal and toolNameText', () => {
   });
 
   it('enforces tool name characters and 64-character bound', () => {
-    expect(toolNameText(' web_search_2 ')).toEqual({
-      ok: true,
-      value: 'web_search_2'
-    });
+    expect(toolNameText(' web_search_2 ')).toEqual({ ok: true, value: 'web_search_2' });
     const maxLen = toolNameText('a' + 'b'.repeat(63));
     expect(maxLen.ok && maxLen.value.length).toBe(64);
     expectInvalid(toolNameText('1bad'), 'Tool names');
@@ -41,10 +29,7 @@ describe('optionalDecimal and toolNameText', () => {
 
 describe('toolFeeRows', () => {
   it('ignores blank spare rows and validates names, fees, duplicates, and row limit', () => {
-    expect(toolFeeRows([{ name: ' ', fee: ' ' }])).toEqual({
-      ok: true,
-      value: null
-    });
+    expect(toolFeeRows([{ name: ' ', fee: ' ' }])).toEqual({ ok: true, value: null });
     expect(
       toolFeeRows([
         { name: '', fee: '' },
@@ -53,10 +38,7 @@ describe('toolFeeRows', () => {
     ).toEqual({ ok: true, value: { web_search: '0.01' } });
 
     expectInvalid(toolFeeRows([{ name: '', fee: '0.5' }]), 'Enter a tool name');
-    expectInvalid(
-      toolFeeRows([{ name: 'search', fee: '' }]),
-      'Enter a fee for tool search.'
-    );
+    expectInvalid(toolFeeRows([{ name: 'search', fee: '' }]), 'Enter a fee for tool search.');
     expectInvalid(
       toolFeeRows([
         { name: 'search', fee: '0.1' },
@@ -65,59 +47,33 @@ describe('toolFeeRows', () => {
       'listed twice'
     );
 
-    const seventeen = Array.from({ length: 17 }, (_, i) => ({
-      name: `tool_${i}`,
-      fee: '1'
-    }));
+    const seventeen = Array.from({ length: 17 }, (_, i) => ({ name: `tool_${i}`, fee: '1' }));
     expectInvalid(toolFeeRows(seventeen), 'At most 16 tool fees');
   });
 });
 
 describe('tierRows', () => {
   it('validates thresholds, ordering, entry field completeness, and tier limit', () => {
-    expect(tierRows([], ['input_per_million'])).toEqual({
-      ok: true,
-      value: null
-    });
-    expectInvalid(
-      tierRows([{ threshold: '100', rates: {} }], []),
-      'enter a rate first'
-    );
+    expect(tierRows([], ['input_per_million'])).toEqual({ ok: true, value: null });
+    expectInvalid(tierRows([{ threshold: '100', rates: {} }], []), 'enter a rate first');
 
     const valid = tierRows(
       [
-        {
-          threshold: '200000',
-          rates: { input_per_million: '2.5', output_per_million: '10' }
-        },
-        {
-          threshold: '1000000',
-          rates: { input_per_million: '5', output_per_million: '20' }
-        }
+        { threshold: '200000', rates: { input_per_million: '2.5', output_per_million: '10' } },
+        { threshold: '1000000', rates: { input_per_million: '5', output_per_million: '20' } }
       ],
       ['input_per_million', 'output_per_million']
     );
     expect(valid).toEqual({
       ok: true,
       value: [
-        {
-          above_input_tokens: 200000,
-          input_per_million: '2.5',
-          output_per_million: '10'
-        },
-        {
-          above_input_tokens: 1000000,
-          input_per_million: '5',
-          output_per_million: '20'
-        }
+        { above_input_tokens: 200000, input_per_million: '2.5', output_per_million: '10' },
+        { above_input_tokens: 1000000, input_per_million: '5', output_per_million: '20' }
       ]
     });
 
     expectInvalid(
-      tierRows(
-        [{ threshold: '0', rates: { input_per_million: '1' } }],
-        ['input_per_million']
-      ),
+      tierRows([{ threshold: '0', rates: { input_per_million: '1' } }], ['input_per_million']),
       'positive token threshold'
     );
 
@@ -133,10 +89,7 @@ describe('tierRows', () => {
     );
 
     expectInvalid(
-      tierRows(
-        [{ threshold: '100', rates: { input_per_million: '1' } }],
-        ['input_per_million', 'output_per_million']
-      ),
+      tierRows([{ threshold: '100', rates: { input_per_million: '1' } }], ['input_per_million', 'output_per_million']),
       'needs a output per million rate'
     );
 
@@ -158,57 +111,37 @@ describe('windowsDraft', () => {
       ])
     ).toEqual({
       ok: true,
-      value: {
-        time_zone: 'UTC',
-        periods: [
-          { days: [1, 3, 5], start: '09:00', end: '24:00', multiplier: '1.25' }
-        ]
-      }
+      value: { time_zone: 'UTC', periods: [{ days: [1, 3, 5], start: '09:00', end: '24:00', multiplier: '1.25' }] }
     });
   });
 
   it('rejects missing or unknown time zone, invalid times, empty days, and over 32 periods', () => {
-    expectInvalid(
-      windowsDraft('', [
-        { days: [1], start: '00:00', end: '12:00', multiplier: '1' }
-      ]),
-      'IANA time zone'
-    );
+    expectInvalid(windowsDraft('', [{ days: [1], start: '00:00', end: '12:00', multiplier: '1' }]), 'IANA time zone');
 
     expectInvalid(
-      windowsDraft('Mars/Olympus', [
-        { days: [1], start: '00:00', end: '12:00', multiplier: '1' }
-      ]),
+      windowsDraft('Mars/Olympus', [{ days: [1], start: '00:00', end: '12:00', multiplier: '1' }]),
       'Unknown IANA time zone'
     );
 
     expectInvalid(windowsDraft('UTC', []), 'at least one window period');
 
     expectInvalid(
-      windowsDraft('UTC', [
-        { days: [], start: '00:00', end: '12:00', multiplier: '1' }
-      ]),
+      windowsDraft('UTC', [{ days: [], start: '00:00', end: '12:00', multiplier: '1' }]),
       'at least one day'
     );
 
     expectInvalid(
-      windowsDraft('UTC', [
-        { days: [1], start: '24:00', end: '24:00', multiplier: '1' }
-      ]),
+      windowsDraft('UTC', [{ days: [1], start: '24:00', end: '24:00', multiplier: '1' }]),
       'starts before 24:00'
     );
 
     expectInvalid(
-      windowsDraft('UTC', [
-        { days: [1], start: '12:00', end: '12:00', multiplier: '1' }
-      ]),
+      windowsDraft('UTC', [{ days: [1], start: '12:00', end: '12:00', multiplier: '1' }]),
       'ends after it starts'
     );
 
     expectInvalid(
-      windowsDraft('UTC', [
-        { days: [1], start: '08:00', end: '10:00', multiplier: '' }
-      ]),
+      windowsDraft('UTC', [{ days: [1], start: '08:00', end: '10:00', multiplier: '' }]),
       'needs a multiplier'
     );
 
@@ -218,9 +151,6 @@ describe('windowsDraft', () => {
       end: '10:00',
       multiplier: '1'
     }));
-    expectInvalid(
-      windowsDraft('UTC', thirtyThree),
-      'At most 32 window periods'
-    );
+    expectInvalid(windowsDraft('UTC', thirtyThree), 'At most 32 window periods');
   });
 });

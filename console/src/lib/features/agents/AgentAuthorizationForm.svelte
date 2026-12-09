@@ -53,10 +53,7 @@
     />
   </label>
   <div class="page-actions">
-    <button
-      class="button button-secondary"
-      disabled={working || !pageState.agentID}
-    >
+    <button class="button button-secondary" disabled={working || !pageState.agentID}>
       Start agent key enrollment
     </button>
   </div>

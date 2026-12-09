@@ -8,9 +8,7 @@ export function captureResult<T>(read: () => T): Result<T> {
   }
 }
 
-export async function readResult<T>(
-  read: () => Promise<T>
-): Promise<Result<T>> {
+export async function readResult<T>(read: () => Promise<T>): Promise<Result<T>> {
   try {
     return { ok: true, value: await read() };
   } catch (error) {

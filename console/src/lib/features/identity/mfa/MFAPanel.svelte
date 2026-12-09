@@ -28,10 +28,7 @@
     hasLinkedIdentity = false
   }: { hasLocalPassword?: boolean; hasLinkedIdentity?: boolean } = $props();
   const client = useQueryClient();
-  const status = createQuery(() => ({
-    queryKey: profileKeys.mfa(),
-    queryFn: ({ signal }) => getMFA(signal)
-  }));
+  const status = createQuery(() => ({ queryKey: profileKeys.mfa(), queryFn: ({ signal }) => getMFA(signal) }));
   let password = $state('');
   let name = $state('My authenticator');
   let kind = $state<MFAKind>('totp');
@@ -43,9 +40,7 @@
   let codes = $state<string[] | null>(null);
   let oidcConfirmed = $state(false);
   onMount(() => {
-    oidcConfirmed =
-      new URLSearchParams(window.location.search).get('reauthenticated') ===
-      'mfa_manage';
+    oidcConfirmed = new URLSearchParams(window.location.search).get('reauthenticated') === 'mfa_manage';
   });
   $effect(() => {
     if (
@@ -56,9 +51,7 @@
       kind = 'webauthn';
   });
   async function authorize(): Promise<
-    | { kind: 'ready' }
-    | { kind: 'redirected' }
-    | { kind: 'blocked'; message: string }
+    { kind: 'ready' } | { kind: 'redirected' } | { kind: 'blocked'; message: string }
   > {
     if (status.data?.factors.length) {
       await confirmMFA({ kind: 'challenge', challenge: await manageMFA() });
@@ -77,10 +70,7 @@
       window.location.assign(await beginIdentityReauthentication('mfa_manage'));
       return { kind: 'redirected' };
     }
-    return {
-      kind: 'blocked',
-      message: 'Confirm a password or linked identity before enrollment.'
-    };
+    return { kind: 'blocked', message: 'Confirm a password or linked identity before enrollment.' };
   }
   async function confirmLinkedIdentity() {
     await mfa.run(
@@ -166,8 +156,8 @@
 <section class="card stack-card" aria-labelledby="mfa-heading">
   <h2 id="mfa-heading">Multi-factor authentication</h2>
   <p class="section-help">
-    Protect password sign-in with an authenticator app or a security key. Linked
-    identity sign-in follows your identity provider’s policy.
+    Protect password sign-in with an authenticator app or a security key. Linked identity sign-in follows your identity
+    provider’s policy.
   </p>
   {#if mfa.error}<p class="inline-problem" role="alert">
       {mfa.error}
@@ -180,28 +170,25 @@
   >
     {#if status.data}
       {#if status.data.webauthn_available === false}<p class="section-help">
-          Security keys need an HTTPS DNS public origin, or localhost for
-          development. Authenticator apps remain available.
+          Security keys need an HTTPS DNS public origin, or localhost for development. Authenticator apps remain
+          available.
         </p>{/if}
       {#if status.data.required}<Callout>
-          This installation requires a second factor for local sign-in. Enroll a
-          replacement before removing the last factor.
+          This installation requires a second factor for local sign-in. Enroll a replacement before removing the last
+          factor.
         </Callout>{/if}
       {#if status.data.factors.length}<ul>
           {#each status.data.factors as factor (factor.id)}<li>
               <div>
                 <strong>{factor.name}</strong><span>
-                  {factor.kind === 'totp'
-                    ? 'Authenticator app'
-                    : 'Security key or passkey'} · Added {formatDate(
+                  {factor.kind === 'totp' ? 'Authenticator app' : 'Security key or passkey'} · Added {formatDate(
                     factor.created_at
                   )}
                 </span>
               </div>
               <button
                 class="button button-secondary button-sm"
-                disabled={mfa.busy ||
-                  (status.data.required && status.data.factors.length === 1)}
+                disabled={mfa.busy || (status.data.required && status.data.factors.length === 1)}
                 onclick={() => remove(factor)}
               >
                 Remove {factor.name}
@@ -209,20 +196,13 @@
             </li>{/each}
         </ul>
         <p class="section-help">
-          {status.data.recovery_codes_remaining} recovery codes remain. Each works
-          once.
+          {status.data.recovery_codes_remaining} recovery codes remain. Each works once.
         </p>
-        <button
-          class="button button-secondary"
-          disabled={mfa.busy}
-          onclick={regenerate}
-        >
+        <button class="button button-secondary" disabled={mfa.busy} onclick={regenerate}>
           Replace recovery codes
         </button>{/if}
       {#if codes}<div class="form-field">
-          <label for="profile-recovery-codes">
-            New recovery codes
-          </label><textarea
+          <label for="profile-recovery-codes"> New recovery codes </label><textarea
             id="profile-recovery-codes"
             class="mono"
             aria-describedby="profile-recovery-codes-help"
@@ -242,12 +222,7 @@
           I saved these codes
         </button>{/if}
       {#if !status.data.factors.length && hasLinkedIdentity && !oidcConfirmed}
-        <button
-          type="button"
-          class="button button-secondary"
-          disabled={mfa.busy}
-          onclick={confirmLinkedIdentity}
-        >
+        <button type="button" class="button button-secondary" disabled={mfa.busy} onclick={confirmLinkedIdentity}>
           Verify linked identity for enrollment
         </button>
       {/if}
@@ -260,15 +235,11 @@
         <fieldset
           disabled={mfa.busy ||
             status.data.factors.length >= 10 ||
-            (status.data.webauthn_available === false &&
-              status.data.factors.some((f) => f.kind === 'totp'))}
+            (status.data.webauthn_available === false && status.data.factors.some((f) => f.kind === 'totp'))}
         >
           <legend>Enroll an authenticator</legend>
           <div class="form-field">
-            <label for="profile-mfa-kind">Authenticator type</label><select
-              id="profile-mfa-kind"
-              bind:value={kind}
-            >
+            <label for="profile-mfa-kind">Authenticator type</label><select id="profile-mfa-kind" bind:value={kind}>
               {#each Object.entries(mfaKindLabels) as [value, label] (value)}
                 <option {value} disabled={unavailableKinds[value as MFAKind]}>
                   {label}
@@ -284,12 +255,8 @@
               required
             />
           </div>
-          {#if !status.data.factors.length && hasLocalPassword && !oidcConfirmed}<div
-              class="form-field"
-            >
-              <label for="profile-mfa-password">
-                Current password for enrollment
-              </label><input
+          {#if !status.data.factors.length && hasLocalPassword && !oidcConfirmed}<div class="form-field">
+              <label for="profile-mfa-password"> Current password for enrollment </label><input
                 id="profile-mfa-password"
                 type="password"
                 autocomplete="current-password"

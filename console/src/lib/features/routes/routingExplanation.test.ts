@@ -1,12 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { components } from '#lib/management/schema.js';
-import {
-  adaptiveNotes,
-  decisionRows,
-  describeEstimate,
-  orderedRows,
-  simulationRows
-} from './routingExplanation';
+import { adaptiveNotes, decisionRows, describeEstimate, orderedRows, simulationRows } from './routingExplanation';
 
 type Schemas = components['schemas'];
 
@@ -28,37 +22,19 @@ const decision: Schemas['RoutingDecision'] = {
 describe('routing explanations', () => {
   it('identifies adaptive routing choices and shows zero headroom', () => {
     expect(adaptiveNotes(decision)).toEqual([]);
-    expect(
-      adaptiveNotes({
-        ...decision,
-        shadow: true,
-        selector: 'region',
-        unhealthy: true,
-        headroom: 0
-      })
-    ).toEqual([
+    expect(adaptiveNotes({ ...decision, shadow: true, selector: 'region', unhealthy: true, headroom: 0 })).toEqual([
       'Shadow target: mirrors, never serves',
       'Chosen by selector region',
       'Unhealthy across the fleet, so ordered last',
       '0% capacity headroom'
     ]);
-    expect(adaptiveNotes({ ...decision, headroom: 0.456 })).toEqual([
-      '46% capacity headroom'
-    ]);
+    expect(adaptiveNotes({ ...decision, headroom: 0.456 })).toEqual(['46% capacity headroom']);
     expect(
-      adaptiveNotes({
-        ...decision,
-        strategy: 'bounded_cost',
-        bounded_cost_fallback_reason: 'insufficient_cost_bounds'
-      })
-    ).toEqual([
-      'Fewer than two targets in this tier have a cost bound, so ordered by weight'
-    ]);
-    expect(
-      decisionRows([
-        { ...decision, strategy: 'bounded_cost', max_cost: '0.025' }
-      ])[0]
-    ).toMatchObject({ maxCost: '0.025' });
+      adaptiveNotes({ ...decision, strategy: 'bounded_cost', bounded_cost_fallback_reason: 'insufficient_cost_bounds' })
+    ).toEqual(['Fewer than two targets in this tier have a cost bound, so ordered by weight']);
+    expect(decisionRows([{ ...decision, strategy: 'bounded_cost', max_cost: '0.025' }])[0]).toMatchObject({
+      maxCost: '0.025'
+    });
     expect(decisionRows([decision])[0]).toMatchObject({ maxCost: null });
   });
 
@@ -67,34 +43,19 @@ describe('routing explanations', () => {
     ['calibrated', 'calibrated count'],
     ['heuristic', 'four characters per token'],
     ['other', 'other']
-  ])(
-    'describes the %s estimate with its provenance',
-    (estimate_provenance, label) => {
-      expect(describeEstimate({ ...decision, estimate_provenance })).toBe(
-        `1,200 input tokens · ${label} · family-a`
-      );
-    }
-  );
+  ])('describes the %s estimate with its provenance', (estimate_provenance, label) => {
+    expect(describeEstimate({ ...decision, estimate_provenance })).toBe(`1,200 input tokens · ${label} · family-a`);
+  });
 
   it('does not invent an estimate or its provenance', () => {
+    expect(describeEstimate({ ...decision, estimated_input_tokens: null })).toBeNull();
     expect(
-      describeEstimate({ ...decision, estimated_input_tokens: null })
-    ).toBeNull();
-    expect(
-      describeEstimate({
-        ...decision,
-        estimated_input_tokens: 0,
-        estimate_provenance: null,
-        model_family: null
-      })
+      describeEstimate({ ...decision, estimated_input_tokens: 0, estimate_provenance: null, model_family: null })
     ).toBe('0 input tokens');
   });
 
   it('uses known provider names and retains each decision detail', () => {
-    const [row] = decisionRows(
-      [decision],
-      new Map([['provider-a', 'Provider A']])
-    );
+    const [row] = decisionRows([decision], new Map([['provider-a', 'Provider A']]));
     expect(row).toMatchObject({
       key: 'target-a:slot-a',
       title: 'Provider A · model-a',
@@ -107,9 +68,7 @@ describe('routing explanations', () => {
       estimate: '1,200 input tokens · exact count · family-a',
       estimatedCost: decision.estimated_cost
     });
-    expect(
-      decisionRows([{ ...decision, credential_slot_id: null }])[0]
-    ).toMatchObject({
+    expect(decisionRows([{ ...decision, credential_slot_id: null }])[0]).toMatchObject({
       key: 'target-a:connection',
       title: 'provider-a · model-a',
       providerLabel: 'provider-a'
@@ -119,13 +78,7 @@ describe('routing explanations', () => {
   it('formats simulation targets from provider_name and decision', () => {
     const included: Schemas['RouteSimulationTargetResponse'] = {
       provider_name: 'Provider A',
-      decision: {
-        ...decision,
-        eligible: false,
-        reason: 'policy denied',
-        priority: 5,
-        attempt: 1
-      }
+      decision: { ...decision, eligible: false, reason: 'policy denied', priority: 5, attempt: 1 }
     };
     const excluded: Schemas['RouteSimulationTargetResponse'] = {
       provider_name: 'Provider B',
@@ -176,15 +129,7 @@ describe('routing explanations', () => {
       { ...decision, target_id: 'second', attempt: 2 },
       { ...decision, target_id: 'first', attempt: 1 }
     ]);
-    expect(orderedRows(rows).map((row) => row.key)).toEqual([
-      'first:slot-a',
-      'second:slot-a',
-      'unattempted:slot-a'
-    ]);
-    expect(rows.map((row) => row.key)).toEqual([
-      'unattempted:slot-a',
-      'second:slot-a',
-      'first:slot-a'
-    ]);
+    expect(orderedRows(rows).map((row) => row.key)).toEqual(['first:slot-a', 'second:slot-a', 'unattempted:slot-a']);
+    expect(rows.map((row) => row.key)).toEqual(['unattempted:slot-a', 'second:slot-a', 'first:slot-a']);
   });
 });

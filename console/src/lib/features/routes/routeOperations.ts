@@ -56,14 +56,7 @@ export function modesFor(operation: string): TransportMode[] {
   if (operation === 'video_create') return ['async'];
   if (operation === 'realtime') return ['realtime', 'webrtc'];
   if (
-    [
-      'generation',
-      'image_generation',
-      'image_edit',
-      'speech',
-      'transcription',
-      'bedrock_invoke'
-    ].includes(operation)
+    ['generation', 'image_generation', 'image_edit', 'speech', 'transcription', 'bedrock_invoke'].includes(operation)
   ) {
     return [...CAPABILITY_MODES];
   }

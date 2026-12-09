@@ -10,11 +10,8 @@
     user,
     onSave,
     onClose
-  }: {
-    user: User;
-    onSave: (patch: Pick<User, 'role' | 'access_scope'>) => Promise<boolean>;
-    onClose: () => void;
-  } = $props();
+  }: { user: User; onSave: (patch: Pick<User, 'role' | 'access_scope'>) => Promise<boolean>; onClose: () => void } =
+    $props();
   const accessScopes = Object.keys(SCOPE_DETAILS) as User['access_scope'][];
 
   let role = $state(untrack(() => user.role));
@@ -58,12 +55,7 @@
         <legend>Where it applies</legend>
         {#each accessScopes as option (option)}
           <label class="option">
-            <input
-              type="radio"
-              name="scope"
-              value={option}
-              bind:group={scope}
-            />
+            <input type="radio" name="scope" value={option} bind:group={scope} />
             <span>
               <strong>{SCOPE_DETAILS[option].label}</strong>
               <small>{SCOPE_DETAILS[option].summary}</small>
@@ -72,9 +64,7 @@
         {/each}
       </fieldset>
       <div class="form-actions">
-        <button class="button button-secondary" type="button" onclick={close}>
-          Cancel
-        </button>
+        <button class="button button-secondary" type="button" onclick={close}> Cancel </button>
         <button
           class="button button-primary"
           type="submit"

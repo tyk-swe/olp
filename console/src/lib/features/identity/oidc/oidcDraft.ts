@@ -31,9 +31,7 @@ export const oidcServerFields: Readonly<Record<string, OidcField>> = {
 };
 
 function mappingLines(mappings: OidcConfiguration['email_role_mappings']) {
-  return mappings
-    .map((mapping) => `${mapping.claim_value}=${mapping.role}`)
-    .join('\n');
+  return mappings.map((mapping) => `${mapping.claim_value}=${mapping.role}`).join('\n');
 }
 
 export function oidcDraft(saved?: OidcConfiguration | null): OidcDraft {
@@ -52,9 +50,7 @@ export function oidcDraft(saved?: OidcConfiguration | null): OidcDraft {
   };
 }
 
-export function validateOidc(
-  draft: OidcDraft
-): Validation<OidcConfigurationInput, OidcField> {
+export function validateOidc(draft: OidcDraft): Validation<OidcConfigurationInput, OidcField> {
   const issuer = draft.issuer.trim();
   const discoveryUrl = draft.discoveryUrl.trim();
   const clientId = draft.clientId.trim();
@@ -62,9 +58,7 @@ export function validateOidc(
   const groups = parseRoleMappings(draft.groupMappings);
   const fieldErrors = {
     issuer: URL.canParse(issuer) ? undefined : 'Enter the issuer URL.',
-    discoveryUrl: URL.canParse(discoveryUrl)
-      ? undefined
-      : 'Enter the discovery URL.',
+    discoveryUrl: URL.canParse(discoveryUrl) ? undefined : 'Enter the discovery URL.',
     clientId: clientId ? undefined : 'Enter the client ID.',
     emailMappings: email.ok ? undefined : email.formError,
     groupMappings: groups.ok ? undefined : groups.formError

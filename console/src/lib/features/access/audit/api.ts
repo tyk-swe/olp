@@ -6,14 +6,9 @@ import type { CursorPage } from '#lib/management/http.js';
 import { compactQuery } from '#lib/management/query.js';
 
 export type AuditEvent = components['schemas']['AuditEventResponse'];
-export type AuditFilters = NonNullable<
-  paths['/api/v1/audit']['get']['parameters']['query']
->;
+export type AuditFilters = NonNullable<paths['/api/v1/audit']['get']['parameters']['query']>;
 
-export async function listAudit(
-  filters: AuditFilters = {},
-  signal?: AbortSignal
-): Promise<CursorPage<AuditEvent>> {
+export async function listAudit(filters: AuditFilters = {}, signal?: AbortSignal): Promise<CursorPage<AuditEvent>> {
   const { data, error, response } = await apiClient.GET('/api/v1/audit', {
     params: { query: compactQuery({ limit: AUDIT_PAGE_SIZE, ...filters }) },
     signal

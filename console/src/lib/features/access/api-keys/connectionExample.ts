@@ -18,20 +18,12 @@ export function selectConnectionExample(
 ) {
   const allowedRoutes = [
     ...(policy.allowed_routes ?? []),
-    ...(policy.allowed_route_groups ?? []).flatMap(
-      (name) => groups?.[name] ?? []
-    )
+    ...(policy.allowed_route_groups ?? []).flatMap((name) => groups?.[name] ?? [])
   ];
-  const restricted =
-    (policy.allowed_routes?.length ?? 0) > 0 ||
-    (policy.allowed_route_groups?.length ?? 0) > 0;
-  const active = selectActiveRoutes(routes).filter(
-    (route) => route.project_id === (policy.project_id ?? null)
-  );
+  const restricted = (policy.allowed_routes?.length ?? 0) > 0 || (policy.allowed_route_groups?.length ?? 0) > 0;
+  const active = selectActiveRoutes(routes).filter((route) => route.project_id === (policy.project_id ?? null));
   const activeBySlug = new Map(active.map((route) => [route.slug, route]));
-  const candidates = restricted
-    ? allowedRoutes.map((slug) => activeBySlug.get(slug))
-    : active;
+  const candidates = restricted ? allowedRoutes.map((slug) => activeBySlug.get(slug)) : active;
   return candidates
     .filter((route) => route !== undefined)
     .map((route) => routeExample(route, catalog))
@@ -41,14 +33,8 @@ export function selectConnectionExample(
 function routeExample(
   route: ActiveRoute,
   catalog: Catalog | undefined
-):
-  | {
-      route: string;
-      sdks: SdkExample[];
-    }
-  | undefined {
-  const samples =
-    catalog?.items.find(({ id }) => id === route.slug)?.samples ?? [];
+): { route: string; sdks: SdkExample[] } | undefined {
+  const samples = catalog?.items.find(({ id }) => id === route.slug)?.samples ?? [];
   for (const operation of ['generation', 'embeddings']) {
     if (!route.latest_revision.operations.includes(operation)) continue;
     const sdks = samples
@@ -60,20 +46,14 @@ function routeExample(
   return undefined;
 }
 
-function sdkExample({
-  sdk,
-  operation,
-  code
-}: components['schemas']['CatalogSample']): SdkExample | undefined {
+function sdkExample({ sdk, operation, code }: components['schemas']['CatalogSample']): SdkExample | undefined {
   if (operation === 'embeddings') {
     if (sdk === 'openai') return { sdk, method: 'embeddings' };
     return undefined;
   }
   if (sdk === 'anthropic') return { sdk, method: 'messages' };
   if (sdk === 'gemini') return { sdk, method: 'generateContent' };
-  if (/^response = client\.responses\.create\(/m.test(code))
-    return { sdk, method: 'responses' };
-  if (/^response = client\.chat\.completions\.create\(/m.test(code))
-    return { sdk, method: 'chat.completions' };
+  if (/^response = client\.responses\.create\(/m.test(code)) return { sdk, method: 'responses' };
+  if (/^response = client\.chat\.completions\.create\(/m.test(code)) return { sdk, method: 'chat.completions' };
   return undefined;
 }

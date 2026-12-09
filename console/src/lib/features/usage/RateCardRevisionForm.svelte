@@ -7,14 +7,8 @@
   import PriceFields from './PriceFields.svelte';
   import { OPERATION_KINDS } from '#lib/management/enums.js';
   import { emptyPriceRow } from './rateCardDraft.js';
-  import type {
-    RateCardRevisionDraft,
-    RateCardRevisionField
-  } from './rateCardDraft';
-  import type {
-    ProviderKindCapability,
-    ProviderVendor
-  } from '#lib/domain/providers/api.js';
+  import type { RateCardRevisionDraft, RateCardRevisionField } from './rateCardDraft';
+  import type { ProviderKindCapability, ProviderVendor } from '#lib/domain/providers/api.js';
 
   let {
     draft = $bindable(),
@@ -54,18 +48,11 @@
       {#snippet control(attributes)}
         <input
           {...attributes}
-          aria-describedby={[
-            attributes['aria-describedby'],
-            'card-effective-help'
-          ]
-            .filter(Boolean)
-            .join(' ')}
+          aria-describedby={[attributes['aria-describedby'], 'card-effective-help'].filter(Boolean).join(' ')}
           bind:value={draft.effectiveAt}
           type="datetime-local"
           disabled={!canEdit}
-        /><small id="card-effective-help">
-          Leave blank to apply immediately.
-        </small>
+        /><small id="card-effective-help"> Leave blank to apply immediately. </small>
       {/snippet}
     </FormField>
   </div>
@@ -117,11 +104,7 @@
               </option>{/each}
           </select>
         </div>
-        <PriceFields
-          idPrefix={`card-${index}`}
-          {canEdit}
-          bind:values={draft.rows[index]}
-        />
+        <PriceFields idPrefix={`card-${index}`} {canEdit} bind:values={draft.rows[index]} />
       </div>
       <button
         type="button"
@@ -148,11 +131,7 @@
   </button>
   <FormErrorSummary message={error} />
   <div class="form-actions">
-    <button
-      class="button button-primary"
-      type="submit"
-      disabled={!canEdit || busy}
-    >
+    <button class="button button-primary" type="submit" disabled={!canEdit || busy}>
       {busy ? 'Publishing…' : 'Publish revision'}
     </button>
   </div>

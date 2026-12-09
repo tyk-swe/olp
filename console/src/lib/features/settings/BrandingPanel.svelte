@@ -6,11 +6,7 @@
   import { notify } from '#lib/components/toasts.svelte.js';
   import { useQueryClient } from '@tanstack/svelte-query';
   import { errorMessage } from '#lib/management/http.js';
-  import {
-    brandingKey,
-    useBranding,
-    type Branding
-  } from '#lib/shell/branding/api.js';
+  import { brandingKey, useBranding, type Branding } from '#lib/shell/branding/api.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
   import { updateBranding } from './api.js';
 
@@ -45,9 +41,7 @@
     readAction.dismiss();
     if (!file) return;
     if (!['image/png', 'image/jpeg'].includes(file.type) || file.size > 65536) {
-      readAction.check(
-        formProblem('Choose a PNG or JPEG logo of at most 64 KiB.')
-      );
+      readAction.check(formProblem('Choose a PNG or JPEG logo of at most 64 KiB.'));
       return;
     }
     await readAction.run(
@@ -55,8 +49,7 @@
         new Promise<string>((resolve, reject) => {
           const reader = new FileReader();
           reader.onload = () => resolve(String(reader.result));
-          reader.onerror = () =>
-            reject(new Error('The logo could not be read.'));
+          reader.onerror = () => reject(new Error('The logo could not be read.'));
           reader.readAsDataURL(file);
         }),
       (value) => {
@@ -92,8 +85,8 @@
 <section class="card stack-card" aria-labelledby="branding-title">
   <h2 id="branding-title">Installation identity</h2>
   <p class="section-help">
-    The name, logo and brand color appear on the sign-in page, in browser tabs
-    and across the console. Images stay in this installation.
+    The name, logo and brand color appear on the sign-in page, in browser tabs and across the console. Images stay in
+    this installation.
   </p>
   {#if identity.isError}<Callout tone="danger">
       {errorMessage(identity.error)}
@@ -105,12 +98,7 @@
   {:else}
     <form onsubmit={save}>
       <label class="form-field">
-        Installation name<input
-          bind:value={name}
-          maxlength="100"
-          required
-          disabled={!editable}
-        />
+        Installation name<input bind:value={name} maxlength="100" required disabled={!editable} />
       </label>
       <div class="form-field">
         <label for="branding-logo">Logo</label>
@@ -123,15 +111,10 @@
           disabled={!editable}
         />
         <small id="branding-logo-help">
-          PNG or JPEG, at most 64 KiB and 512 × 512 pixels. Leave the logo empty
-          to use the default brand mark.
+          PNG or JPEG, at most 64 KiB and 512 × 512 pixels. Leave the logo empty to use the default brand mark.
         </small>
       </div>
-      {#if logo}<img
-          class="logo-preview"
-          src={logo}
-          alt="Installation logo preview"
-        />{/if}
+      {#if logo}<img class="logo-preview" src={logo} alt="Installation logo preview" />{/if}
       <fieldset class="accent">
         <legend>Brand color</legend>
         <input
@@ -161,15 +144,11 @@
         </button>
       </fieldset>
       <p class="section-help" id="branding-color-help">
-        Primary buttons, focus rings and charts use this color. White text sits
-        on it, so it needs 4.5:1 contrast against white.
+        Primary buttons, focus rings and charts use this color. White text sits on it, so it needs 4.5:1 contrast
+        against white.
       </p>
       <div class="form-actions">
-        {#if canUpdateBranding}<button
-            class="button button-primary"
-            disabled={busy || !etag}
-            aria-busy={busy}
-          >
+        {#if canUpdateBranding}<button class="button button-primary" disabled={busy || !etag} aria-busy={busy}>
             {busy ? 'Saving…' : 'Save identity'}
           </button>{/if}
         <button
@@ -180,14 +159,7 @@
         >
           Use default logo
         </button>
-        <button
-          class="button button-quiet"
-          type="button"
-          onclick={reload}
-          disabled={busy}
-        >
-          Reload identity
-        </button>
+        <button class="button button-quiet" type="button" onclick={reload} disabled={busy}> Reload identity </button>
       </div>
     </form>
   {/if}

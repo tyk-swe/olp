@@ -7,8 +7,7 @@
   import { listExportSinkFocusDatasets, listExportSinkGaps } from './api';
   import { observabilityKeys } from './observabilityKeys';
   import { focusDatasetStatus, sinkStreamLabels } from './presentation';
-  let { sinkId, kind }: { sinkId: string; kind: 'gaps' | 'datasets' } =
-    $props();
+  let { sinkId, kind }: { sinkId: string; kind: 'gaps' | 'datasets' } = $props();
   const gapQuery = createQuery(() => ({
     queryKey: observabilityKeys.gaps(sinkId),
     queryFn: ({ signal }) => listExportSinkGaps(sinkId, signal),
@@ -18,8 +17,7 @@
   const datasetCursor = $derived(datasetCursors.at(-1));
   const focusDatasets = createQuery(() => ({
     queryKey: observabilityKeys.focusDatasets(sinkId, datasetCursor),
-    queryFn: ({ signal }) =>
-      listExportSinkFocusDatasets(sinkId, datasetCursor, signal),
+    queryFn: ({ signal }) => listExportSinkFocusDatasets(sinkId, datasetCursor, signal),
     placeholderData: keepPreviousData,
     enabled: kind === 'datasets'
   }));
@@ -39,9 +37,9 @@
     <ul>
       {#each gapQuery.data ?? [] as gap (gap.id)}<li>
           {sinkStreamLabels[gap.stream] ?? gap.stream}: {gap.record_count}
-          records from {formatDate(gap.first_occurred_at)} to {formatDate(
-            gap.last_occurred_at
-          )}, {stateLabel(gap.reason)}
+          records from {formatDate(gap.first_occurred_at)} to {formatDate(gap.last_occurred_at)}, {stateLabel(
+            gap.reason
+          )}
         </li>{/each}
     </ul>
   </QueryView>
@@ -53,8 +51,7 @@
     errorTitle="Focus datasets are unavailable."
     retryLabel="Retry datasets"
     compact
-    emptyWhen={!focusDatasets.isPlaceholderData &&
-      !focusDatasets.data?.items.length}
+    emptyWhen={!focusDatasets.isPlaceholderData && !focusDatasets.data?.items.length}
   >
     {#snippet empty()}
       <EmptyState title="No datasets delivered yet" />
@@ -63,15 +60,11 @@
       <table class="data-table">
         <thead>
           <tr>
-            <th scope="col">Charge date</th><th scope="col">Revision</th><th
+            <th scope="col">Charge date</th><th scope="col">Revision</th><th scope="col"> Delivered </th><th
               scope="col"
             >
-              Delivered
-            </th><th scope="col">Rows</th><th scope="col">Billed cost</th><th
-              scope="col"
-            >
-              Commitments
-            </th><th scope="col">Status</th>
+              Rows
+            </th><th scope="col">Billed cost</th><th scope="col"> Commitments </th><th scope="col">Status</th>
           </tr>
         </thead><tbody>
           {#each focusDatasets.data?.items ?? [] as dataset (dataset.charge_date)}
@@ -79,9 +72,7 @@
               <td class="mono">{dataset.charge_date}</td><td>
                 {dataset.revision}
               </td><td>
-                {dataset.delivered_at
-                  ? formatDate(dataset.delivered_at)
-                  : 'Pending'}
+                {dataset.delivered_at ? formatDate(dataset.delivered_at) : 'Pending'}
               </td><td>{dataset.row_count}</td><td>
                 {formatCost(dataset.billed_cost, null)}
               </td><td>
@@ -96,9 +87,8 @@
                     Unused: {dataset.commitment_totals.unused_cost}
                   </div>
                   <div>
-                    {dataset.commitment_totals.provisional
-                      ? 'Provisional'
-                      : 'Closed'} · {dataset.commitment_totals.complete
+                    {dataset.commitment_totals.provisional ? 'Provisional' : 'Closed'} · {dataset.commitment_totals
+                      .complete
                       ? 'Complete'
                       : 'Incomplete coverage'}
                   </div>

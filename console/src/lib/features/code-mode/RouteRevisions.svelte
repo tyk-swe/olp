@@ -5,20 +5,11 @@
   import StatusBadge from '#lib/components/StatusBadge.svelte';
   import { formatDate } from '#lib/format.js';
   import { listCodeRevisions } from '#lib/features/code-mode/api.js';
-  import {
-    cursorPaginationProps,
-    emptyCursorHistory
-  } from '#lib/listing/pagination.js';
+  import { cursorPaginationProps, emptyCursorHistory } from '#lib/listing/pagination.js';
   import { codeKeys } from './codeKeys';
   import { shortId, type CodeDirectory } from './inventory';
 
-  let {
-    id,
-    directory
-  }: {
-    id: string;
-    directory?: CodeDirectory;
-  } = $props();
+  let { id, directory }: { id: string; directory?: CodeDirectory } = $props();
 
   const paging = $state(emptyCursorHistory());
   const revisions = createQuery(() => ({
@@ -30,14 +21,9 @@
 
 <section class="revisions" aria-label="Published route revisions">
   <p class="section-help">
-    Provider connections are frozen at each publication. Account and API key
-    permissions remain live.
+    Provider connections are frozen at each publication. Account and API key permissions remain live.
   </p>
-  <QueryView
-    query={revisions}
-    loading="Loading revisions…"
-    updating={revisions.isPlaceholderData}
-  >
+  <QueryView query={revisions} loading="Loading revisions…" updating={revisions.isPlaceholderData}>
     <ul>
       {#each revisions.data?.items ?? [] as revision (revision.id)}
         {@const pool = directory?.pools.get(revision.route.pool_id)}
@@ -64,10 +50,7 @@
       {/each}
     </ul>
     <CursorPagination
-      {...cursorPaginationProps(
-        paging,
-        revisions.isPlaceholderData ? undefined : revisions.data?.nextCursor
-      )}
+      {...cursorPaginationProps(paging, revisions.isPlaceholderData ? undefined : revisions.data?.nextCursor)}
       label="Revision pages"
     />
   </QueryView>

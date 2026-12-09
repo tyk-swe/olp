@@ -8,11 +8,7 @@
   import { parseExternalReference } from './externalReference';
   import { createQuery } from '@tanstack/svelte-query';
   import { errorMessage } from '#lib/management/http.js';
-  import type {
-    Provider,
-    ProviderCredential,
-    ProviderKindCapability
-  } from '#lib/domain/providers/api.js';
+  import type { Provider, ProviderCredential, ProviderKindCapability } from '#lib/domain/providers/api.js';
   import type { ProviderEditor } from './providerEditor.svelte';
   import { formatDate } from '#lib/format.js';
   import { requiresCredential, requiresGrant } from './providerKindSpec';
@@ -22,19 +18,13 @@
     current,
     providerSpec,
     editor
-  }: {
-    current: Provider;
-    providerSpec: ProviderKindCapability | undefined;
-    editor: ProviderEditor;
-  } = $props();
+  }: { current: Provider; providerSpec: ProviderKindCapability | undefined; editor: ProviderEditor } = $props();
   const editorView = $derived(editor.view);
   const busy = $derived(editorView.busy);
   const canManage = $derived(editor.canManage);
   const refreshPending = $derived(editorView.refreshPending);
   const editingLocked = $derived(providerDisabled(current));
-  const credentials = createQuery(() =>
-    providerQueries.credentials(current.id)
-  );
+  const credentials = createQuery(() => providerQueries.credentials(current.id));
   let credentialValue = $state('');
   let useExternal = $state(false);
   let externalValue = $state('');
@@ -45,20 +35,12 @@
   });
   async function rotate(event: SubmitEvent) {
     event.preventDefault();
-    if (
-      !(useExternal ? externalValue : credentialValue) ||
-      !canManage ||
-      editingLocked ||
-      refreshPending
-    )
-      return;
+    if (!(useExternal ? externalValue : credentialValue) || !canManage || editingLocked || refreshPending) return;
     const submitted = credentialValue;
     const external = externalValue;
     const parsed = useExternal ? parseExternalReference(external) : null;
     if (parsed && !parsed.ok) {
-      editor.reportError(
-        parsed.formError ?? 'Enter a valid external credential reference.'
-      );
+      editor.reportError(parsed.formError ?? 'Enter a valid external credential reference.');
       return;
     }
     await rotateAction.run(
@@ -108,25 +90,18 @@
   <div class="intro">
     <h2 id="credential-heading">Credential versions</h2>
     <p class="section-help">
-      Secrets are never returned. A rotation selects a draft version and keeps
-      certified capabilities, and the live credential stays in use until you
-      test and activate.
+      Secrets are never returned. A rotation selects a draft version and keeps certified capabilities, and the live
+      credential stays in use until you test and activate.
     </p>
   </div>
   {#if providerSpec && requiresGrant(providerSpec, current.configuration.auth_mode)}
     <Callout title="Grant">
-      There is no credential to paste. An operator signs in to the upstream
-      account through the provider plugin and re-enrolls a slot from the
-      credential pool.
+      There is no credential to paste. An operator signs in to the upstream account through the provider plugin and
+      re-enrolls a slot from the credential pool.
     </Callout>
   {:else if providerSpec && !requiresCredential(providerSpec, current.configuration.auth_mode)}
-    <Callout
-      title={providerSpec.auth_modes.find(
-        (auth) => auth.mode === current.configuration.auth_mode
-      )?.label}
-    >
-      Identity is supplied by this deployment, so there is no encrypted
-      credential version.
+    <Callout title={providerSpec.auth_modes.find((auth) => auth.mode === current.configuration.auth_mode)?.label}>
+      Identity is supplied by this deployment, so there is no encrypted credential version.
     </Callout>
   {:else}
     <form class="credential-form" onsubmit={rotate}>
@@ -134,19 +109,13 @@
         <input
           type="checkbox"
           bind:checked={useExternal}
-          disabled={!canManage ||
-            editingLocked ||
-            refreshPending ||
-            Boolean(busy)}
+          disabled={!canManage || editingLocked || refreshPending || Boolean(busy)}
         />Use an external credential version
       </label>
       {#if useExternal}
         <ExternalReferenceEditor
           bind:value={externalValue}
-          disabled={!canManage ||
-            editingLocked ||
-            refreshPending ||
-            Boolean(busy)}
+          disabled={!canManage || editingLocked || refreshPending || Boolean(busy)}
         />
       {:else}
         <div class="form-field">
@@ -157,10 +126,7 @@
             autocomplete="new-password"
             bind:value={credentialValue}
             placeholder="New credential"
-            disabled={!canManage ||
-              editingLocked ||
-              refreshPending ||
-              Boolean(busy)}
+            disabled={!canManage || editingLocked || refreshPending || Boolean(busy)}
           />
         </div>
       {/if}
@@ -182,28 +148,23 @@
   {/if}
   <QueryView query={credentials} loading="Loading versions…" compact>
     <ul>
-      {#each credentials.data ?? [] as credential (credential.id)}{@const lapsed =
-          credential.grant?.lapsed_at}
+      {#each credentials.data ?? [] as credential (credential.id)}{@const lapsed = credential.grant?.lapsed_at}
         <li>
           <span>
             <strong>
               Version {credential.version}
             </strong>{#if credential.external_reference}<small>
-                {credential.external_reference.store} · pinned store version {credential
-                  .external_reference.version}
+                {credential.external_reference.store} · pinned store version {credential.external_reference.version}
               </small>{/if}<small>
               {formatDate(credential.created_at)}
             </small>{#if credential.grant}<small>
                 Observed principal {credential.grant.principal}
               </small>{/if}{#if lapsed}<small>
-                Grant lapsed {formatDate(lapsed)}. It can no longer be
-                refreshed, so it serves no more.
+                Grant lapsed {formatDate(lapsed)}. It can no longer be refreshed, so it serves no more.
               </small>{/if}
           </span><span
             class:success={credential.active && !lapsed}
-            class:warning={credential.draft_selected &&
-              !credential.active &&
-              !lapsed}
+            class:warning={credential.draft_selected && !credential.active && !lapsed}
             class:danger={Boolean(credential.revoked_at || lapsed)}
             class="badge"
           >

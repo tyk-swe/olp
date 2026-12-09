@@ -64,9 +64,7 @@
     <dd>{surfaceLabels[job.surface] ?? job.surface}</dd>
     <dt>Content status</dt>
     <dd>
-      {job.content_available
-        ? 'Available through the authenticated vendor API'
-        : 'Not available'}
+      {job.content_available ? 'Available through the authenticated vendor API' : 'Not available'}
     </dd>
     <dt>Created</dt>
     <dd>{formatDate(job.created_at)}</dd>
@@ -92,9 +90,7 @@
   <MediaTimeline {job} />
   {#if job.error_class || job.reconciliation_error}<Callout
       tone="danger"
-      title={job.error_class
-        ? stateTitle(job.error_class)
-        : 'Reconciliation error'}
+      title={job.error_class ? stateTitle(job.error_class) : 'Reconciliation error'}
     >
       {job.reconciliation_error ?? 'The upstream job failed.'}
     </Callout>{/if}
@@ -110,12 +106,7 @@
   </dl>
   {#if canOperate}
     <div class="form-actions job-actions">
-      <button
-        class="button button-secondary"
-        type="button"
-        onclick={onRefresh}
-        disabled={actionBusy !== null}
-      >
+      <button class="button button-secondary" type="button" onclick={onRefresh} disabled={actionBusy !== null}>
         {actionBusy === 'refresh' ? 'Refreshing…' : 'Refresh now'}
       </button>
       {#if job.content_available && job.state === 'succeeded'}
@@ -127,22 +118,12 @@
             {/each}
           </select>
         </label>
-        <button
-          class="button button-secondary"
-          type="button"
-          onclick={onDownload}
-          disabled={actionBusy !== null}
-        >
+        <button class="button button-secondary" type="button" onclick={onDownload} disabled={actionBusy !== null}>
           {actionBusy === 'download' ? 'Downloading…' : 'Download content'}
         </button>
       {/if}
       {#if job.lifecycle !== 'deleted'}
-        <button
-          class="button button-danger"
-          type="button"
-          onclick={onRemove}
-          disabled={actionBusy !== null}
-        >
+        <button class="button button-danger" type="button" onclick={onRemove} disabled={actionBusy !== null}>
           {actionBusy === 'delete' ? 'Deleting…' : 'Delete content'}
         </button>
       {/if}

@@ -5,15 +5,8 @@
   import UnpricedBreakdown from './UnpricedBreakdown.svelte';
   import { presentEstimate } from '#lib/features/usage/estimatePresentation.js';
   import { formatCompact, formatCost } from '#lib/format.js';
-  import {
-    usageSummary,
-    usageSeries,
-    usageBreakdown
-  } from '#lib/features/usage/usage.js';
-  import {
-    dimensionLabels,
-    type UsageState
-  } from '#lib/features/usage/usageState.js';
+  import { usageSummary, usageSeries, usageBreakdown } from '#lib/features/usage/usage.js';
+  import { dimensionLabels, type UsageState } from '#lib/features/usage/usageState.js';
 
   type Report = {
     summary: Awaited<ReturnType<typeof usageSummary>>;
@@ -21,13 +14,7 @@
     breakdown: Awaited<ReturnType<typeof usageBreakdown>>['items'];
   };
 
-  let {
-    report,
-    applied
-  }: {
-    report: Pick<Report, 'summary' | 'points' | 'breakdown'>;
-    applied: UsageState;
-  } = $props();
+  let { report, applied }: { report: Pick<Report, 'summary' | 'points' | 'breakdown'>; applied: UsageState } = $props();
 
   const estimate = $derived(presentEstimate(report.summary));
   const dimensionLabel = $derived(dimensionLabels[applied.dimension]);
@@ -41,9 +28,7 @@
   <article class="card metric-card">
     <p>Input / output tokens</p>
     <strong>
-      {formatCompact(report.summary.input_tokens)} / {formatCompact(
-        report.summary.output_tokens
-      )}
+      {formatCompact(report.summary.input_tokens)} / {formatCompact(report.summary.output_tokens)}
     </strong>
   </article>
   <article class="card metric-card">
@@ -62,14 +47,12 @@
   <article class="card metric-card">
     <p>Audio / image tokens</p>
     <strong>
-      {formatCompact(report.summary.audio_input_tokens)} · {formatCompact(
-        report.summary.image_input_tokens
-      )}
+      {formatCompact(report.summary.audio_input_tokens)} · {formatCompact(report.summary.image_input_tokens)}
     </strong>
     <small>
-      Audio and image input. Output {formatCompact(
-        report.summary.audio_output_tokens
-      )} · {formatCompact(report.summary.image_output_tokens)}
+      Audio and image input. Output {formatCompact(report.summary.audio_output_tokens)} · {formatCompact(
+        report.summary.image_output_tokens
+      )}
     </small>
   </article>
   <article class="card metric-card">
@@ -81,19 +64,14 @@
     <strong>
       {formatCost(report.summary.allocated_commitment, report.summary.currency)}
     </strong>
-    <small>
-      Share of provisioned capacity, priced at zero above and spread across the
-      period's committed usage.
-    </small>
+    <small> Share of provisioned capacity, priced at zero above and spread across the period's committed usage. </small>
   </article>
   <article class="card metric-card">
     <p>Charge</p>
     <strong class:unpriced={report.summary.charge == null}>
       {formatCost(report.summary.charge, report.summary.currency)}
     </strong>
-    <small>
-      What consumers pay under the rate card. Same as cost when no card applies.
-    </small>
+    <small> What consumers pay under the rate card. Same as cost when no card applies. </small>
     {#if report.summary.uncharged_attempt_count > 0}<span class="badge warning">
         {report.summary.uncharged_attempt_count} uncharged
       </span>{/if}
@@ -103,10 +81,7 @@
     <strong class:unpriced={report.summary.estimated_cost == null}>
       {formatCost(report.summary.estimated_cost, report.summary.currency)}
     </strong>
-    <small>
-      Estimate from recorded, priced usage, not an upstream invoice. Check
-      delivery and coverage above.
-    </small>
+    <small> Estimate from recorded, priced usage, not an upstream invoice. Check delivery and coverage above. </small>
   </article>
   <article class="card metric-card">
     <p>Input estimate error</p>
@@ -122,9 +97,7 @@
 <UsageChart
   points={report.points}
   granularity={applied.granularity}
-  title={applied.granularity === 'day'
-    ? 'Requests per day'
-    : 'Requests per hour'}
+  title={applied.granularity === 'day' ? 'Requests per day' : 'Requests per hour'}
 />
 
 <UnpricedBreakdown filters={applied.filters} />
@@ -139,9 +112,7 @@
     <span class="badge">Top {report.breakdown.length}</span>
   </div>
   {#if report.breakdown.length === 0}
-    <EmptyState title="No usage in this time range">
-      Try a wider date range or fewer filters.
-    </EmptyState>
+    <EmptyState title="No usage in this time range">Try a wider date range or fewer filters.</EmptyState>
   {:else}
     <ScrollTable label="Usage breakdown">
       <table class="data-table">
@@ -177,14 +148,10 @@
               <td class="num">{formatCompact(row.cache_write_input_tokens)}</td>
               <td class="num">{formatCompact(row.output_tokens)}</td>
               <td class="num">
-                {formatCompact(row.audio_input_tokens)} / {formatCompact(
-                  row.audio_output_tokens
-                )}
+                {formatCompact(row.audio_input_tokens)} / {formatCompact(row.audio_output_tokens)}
               </td>
               <td class="num">
-                {formatCompact(row.image_input_tokens)} / {formatCompact(
-                  row.image_output_tokens
-                )}
+                {formatCompact(row.image_input_tokens)} / {formatCompact(row.image_output_tokens)}
               </td>
               <td class="num">
                 {formatCost(row.allocated_commitment, row.currency)}
@@ -195,10 +162,7 @@
                 {formatCost(row.estimated_cost, row.currency)}
               </td>
               <td class="num">
-                {formatCost(
-                  row.charge,
-                  row.currency
-                )}{#if row.uncharged_attempt_count > 0}
+                {formatCost(row.charge, row.currency)}{#if row.uncharged_attempt_count > 0}
                   <span class="badge warning">
                     {row.uncharged_attempt_count}
                   </span>

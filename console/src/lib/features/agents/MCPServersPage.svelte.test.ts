@@ -3,13 +3,7 @@ import { flushSync } from 'svelte';
 import type { ManagementOperation } from '#lib/management/requirements.js';
 import { json, serve } from '#lib/session/test/transport.js';
 import { eventually } from '#test/eventually.js';
-import {
-  findButton,
-  findControl,
-  mountWithState,
-  reportedError,
-  setFieldValue
-} from '#test/mount.js';
+import { findButton, findControl, mountWithState, reportedError, setFieldValue } from '#test/mount.js';
 import { agentKeys } from './agentKeys';
 import type { MCPCatalogPreview, MCPServer } from './serverApi';
 import MCPServerEditor from './MCPServerEditor.svelte';
@@ -70,9 +64,7 @@ function renderCatalogApproval(approve: () => Response) {
     (request) => {
       const path = new URL(request.url).pathname;
       if (path === '/api/v1/project-memberships')
-        return json({
-          items: [{ id: 'project', name: 'Project', role: 'manager' }]
-        });
+        return json({ items: [{ id: 'project', name: 'Project', role: 'manager' }] });
       if (path === '/api/v1/mcp-servers') return json({ items: [reads()] });
       if (path === '/api/v1/mcp-servers/server') return json(reads());
       if (path.endsWith('/catalog-preview')) return json(preview);
@@ -98,12 +90,8 @@ function mountServers(operations: ManagementOperation[]) {
   serve((request) => {
     const path = new URL(request.url).pathname;
     if (path.endsWith('/project-memberships'))
-      return json({
-        items: [{ id: 'project', name: 'Project', role: 'manager' }]
-      });
-    return path.endsWith('/mcp-servers')
-      ? json({ items: [server] })
-      : json(server);
+      return json({ items: [{ id: 'project', name: 'Project', role: 'manager' }] });
+    return path.endsWith('/mcp-servers') ? json({ items: [server] }) : json(server);
   }, operations);
   const { target } = mountWithState(MCPServersPage);
   const button = (name: string) => findButton(target, name);
@@ -127,9 +115,7 @@ it('keeps a refused approval visible after the server reloads', async () => {
   await page.click('Approve and certify');
   await eventually(() => expect(page.reads).toHaveBeenCalledTimes(4));
   await eventually(() =>
-    expect(page.target.textContent).toContain(
-      'The MCP server changed. Preview the live catalog again.'
-    )
+    expect(page.target.textContent).toContain('The MCP server changed. Preview the live catalog again.')
   );
   expect(page.target.textContent).not.toContain('Approve and certify');
 });
@@ -164,10 +150,7 @@ it.each(['streamable_http', 'stdio'])(
           ...server,
           transport,
           endpoint: transport === 'stdio' ? '' : server.endpoint,
-          stdio:
-            transport === 'stdio'
-              ? { executable: 'tools', digest: 'a'.repeat(64) }
-              : null,
+          stdio: transport === 'stdio' ? { executable: 'tools', digest: 'a'.repeat(64) } : null,
           etag: 'certified',
           has_credential: transport !== 'stdio'
         });
@@ -183,9 +166,7 @@ it.each(['streamable_http', 'stdio'])(
       const field = [...target.querySelectorAll('label')].find((item) =>
         item.textContent?.trim().startsWith(label)
       )?.control;
-      if (!(
-        field instanceof HTMLInputElement || field instanceof HTMLSelectElement
-      ))
+      if (!(field instanceof HTMLInputElement || field instanceof HTMLSelectElement))
         throw new Error(`Missing ${label}`);
       setFieldValue(field, value);
     }
@@ -197,9 +178,7 @@ it.each(['streamable_http', 'stdio'])(
     if (transport === 'stdio') {
       for (const label of ['Require individual grants', 'Enable delegation']) {
         const checkbox = [...target.querySelectorAll('label')]
-          .find(
-            (item) => item.textContent?.replace(/\s+/g, ' ').trim() === label
-          )
+          .find((item) => item.textContent?.replace(/\s+/g, ' ').trim() === label)
           ?.querySelector('input');
         expect(checkbox).toBeDefined();
         if (!checkbox) return;
@@ -216,9 +195,7 @@ it.each(['streamable_http', 'stdio'])(
       fill('Approved executable', 'tools');
       fill('Executable SHA256', 'a'.repeat(64));
     }
-    target
-      .querySelector('form')
-      ?.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    target.querySelector('form')?.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
     await eventually(() => expect(saved).toHaveBeenCalled());
     expect(writes).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -245,90 +222,69 @@ it.each(['streamable_http', 'stdio'])(
       expect(target.querySelector('form')?.checkValidity()).toBe(true);
     }
     expect(
-      [...target.querySelectorAll('input[type=password]')].every(
-        (input) => (input as HTMLInputElement).value === ''
-      )
+      [...target.querySelectorAll('input[type=password]')].every((input) => (input as HTMLInputElement).value === '')
     ).toBe(true);
   }
 );
 
-it.each(['OAuth', 'Entra', 'delegation'] as const)(
-  'omits secrets after disabling %s authentication',
-  async (mode) => {
-    const current: MCPServer = {
-      ...server,
-      oauth: {
-        client_id: 'client',
-        audience: 'tools',
-        scopes: ['tools.read'],
-        authorization_endpoint: 'https://auth.example.test/authorize',
-        token_endpoint: 'https://auth.example.test/token',
-        ...(mode !== 'delegation'
-          ? { entra_obo: { issuer: 'https://auth.example.test' } }
-          : {})
-      },
-      delegation:
-        mode === 'delegation'
-          ? { issuer: 'https://proxy.example.test', audience: 'tools' }
-          : null
-    };
-    const writes = vi.fn<(request: Request) => void>();
-    const saved = vi.fn();
-    serve(
-      (request) => {
-        writes(request);
-        return json({ ...current, etag: 'saved' });
-      },
-      ['read', 'configure']
-    );
-    const { target } = mountWithState(MCPServerEditor, {
-      current,
-      projects: [],
-      onsaved: saved
-    });
-    const secret = target.querySelector<HTMLInputElement | HTMLTextAreaElement>(
-      mode === 'delegation' ? 'textarea' : 'fieldset input[type=password]'
-    );
-    expect(secret).not.toBeNull();
-    if (!secret) return;
-    setFieldValue(secret, 'test-secret');
-    const label =
-      mode === 'delegation'
-        ? 'Enable delegation'
-        : mode === 'Entra'
-          ? 'Entra delegated issuer'
-          : 'Require individual grants';
-    const control = [...target.querySelectorAll('label')].find(
-      (item) => item.textContent?.replace(/\s+/g, ' ').trim() === label
-    )?.control;
-    expect(control).toBeInstanceOf(HTMLInputElement);
-    if (!(control instanceof HTMLInputElement)) return;
-    if (mode === 'Entra') {
-      setFieldValue(control, '');
-    } else {
-      control.checked = false;
-      control.dispatchEvent(new Event('change', { bubbles: true }));
-      flushSync();
-    }
-    target
-      .querySelector('form')
-      ?.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
-    await eventually(() => expect(saved).toHaveBeenCalledOnce());
-    const body = await writes.mock.calls[0][0].json();
-    expect(body).not.toHaveProperty(
-      mode === 'delegation' ? 'delegation_private_key' : 'entra_client_secret'
-    );
-    if (mode === 'Entra') {
-      expect(body.oauth).toHaveProperty('client_id', current.oauth?.client_id);
-      expect(body.oauth).not.toHaveProperty('entra_obo');
-      return;
-    }
-    expect(body).toHaveProperty(
-      mode === 'delegation' ? 'delegation' : 'oauth',
-      null
-    );
+it.each(['OAuth', 'Entra', 'delegation'] as const)('omits secrets after disabling %s authentication', async (mode) => {
+  const current: MCPServer = {
+    ...server,
+    oauth: {
+      client_id: 'client',
+      audience: 'tools',
+      scopes: ['tools.read'],
+      authorization_endpoint: 'https://auth.example.test/authorize',
+      token_endpoint: 'https://auth.example.test/token',
+      ...(mode !== 'delegation' ? { entra_obo: { issuer: 'https://auth.example.test' } } : {})
+    },
+    delegation: mode === 'delegation' ? { issuer: 'https://proxy.example.test', audience: 'tools' } : null
+  };
+  const writes = vi.fn<(request: Request) => void>();
+  const saved = vi.fn();
+  serve(
+    (request) => {
+      writes(request);
+      return json({ ...current, etag: 'saved' });
+    },
+    ['read', 'configure']
+  );
+  const { target } = mountWithState(MCPServerEditor, { current, projects: [], onsaved: saved });
+  const secret = target.querySelector<HTMLInputElement | HTMLTextAreaElement>(
+    mode === 'delegation' ? 'textarea' : 'fieldset input[type=password]'
+  );
+  expect(secret).not.toBeNull();
+  if (!secret) return;
+  setFieldValue(secret, 'test-secret');
+  const label =
+    mode === 'delegation'
+      ? 'Enable delegation'
+      : mode === 'Entra'
+        ? 'Entra delegated issuer'
+        : 'Require individual grants';
+  const control = [...target.querySelectorAll('label')].find(
+    (item) => item.textContent?.replace(/\s+/g, ' ').trim() === label
+  )?.control;
+  expect(control).toBeInstanceOf(HTMLInputElement);
+  if (!(control instanceof HTMLInputElement)) return;
+  if (mode === 'Entra') {
+    setFieldValue(control, '');
+  } else {
+    control.checked = false;
+    control.dispatchEvent(new Event('change', { bubbles: true }));
+    flushSync();
   }
-);
+  target.querySelector('form')?.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+  await eventually(() => expect(saved).toHaveBeenCalledOnce());
+  const body = await writes.mock.calls[0][0].json();
+  expect(body).not.toHaveProperty(mode === 'delegation' ? 'delegation_private_key' : 'entra_client_secret');
+  if (mode === 'Entra') {
+    expect(body.oauth).toHaveProperty('client_id', current.oauth?.client_id);
+    expect(body.oauth).not.toHaveProperty('entra_obo');
+    return;
+  }
+  expect(body).toHaveProperty(mode === 'delegation' ? 'delegation' : 'oauth', null);
+});
 
 it.each(['save', 'conflict', 'retire'] as const)(
   'keeps the selected server consistent during %s',
@@ -346,18 +302,12 @@ it.each(['save', 'conflict', 'retire'] as const)(
         if (request.method === 'PUT') {
           writes(request);
           return json(
-            {
-              title: 'Changed elsewhere',
-              status: 412,
-              type: 'https://openllmproxy.dev/problems/etag_mismatch'
-            },
+            { title: 'Changed elsewhere', status: 412, type: 'https://openllmproxy.dev/problems/etag_mismatch' },
             412
           );
         }
         if (path.endsWith('/project-memberships'))
-          return json({
-            items: [{ id: 'project', name: 'Project', role: 'manager' }]
-          });
+          return json({ items: [{ id: 'project', name: 'Project', role: 'manager' }] });
         const value = retired.mock.calls.length
           ? { ...server, retired_at: '2026-01-01T00:00:00Z', etag: 'retired' }
           : server;
@@ -370,11 +320,7 @@ it.each(['save', 'conflict', 'retire'] as const)(
     const button = (name: string) => findButton(target, name);
     await eventually(() => expect(button('Edit')).toBeDefined());
     button('Edit')?.click();
-    await eventually(() =>
-      expect(target.querySelector<HTMLInputElement>('form input')?.value).toBe(
-        'Original'
-      )
-    );
+    await eventually(() => expect(target.querySelector<HTMLInputElement>('form input')?.value).toBe('Original'));
     if (operation === 'retire') {
       button('Retire server')?.click();
       flushSync();
@@ -385,33 +331,21 @@ it.each(['save', 'conflict', 'retire'] as const)(
     }
     const name = target.querySelector('form input') as HTMLInputElement;
     setFieldValue(name, 'My draft');
-    load.mockImplementation(() =>
-      json({ ...server, name: 'Other operator', etag: 'remote' })
-    );
+    load.mockImplementation(() => json({ ...server, name: 'Other operator', etag: 'remote' }));
     if (operation === 'save') {
       await client.invalidateQueries({ queryKey: agentKeys.server(server.id) });
     }
     flushSync();
-    expect((target.querySelector('form input') as HTMLInputElement).value).toBe(
-      'My draft'
-    );
-    target
-      .querySelector('form')
-      ?.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    expect((target.querySelector('form input') as HTMLInputElement).value).toBe('My draft');
+    target.querySelector('form')?.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
     await eventually(() => expect(writes).toHaveBeenCalledOnce());
     expect(writes.mock.calls[0][0].headers.get('If-Match')).toBe('"before"');
-    await eventually(() =>
-      expect(target.textContent).toContain('Changed elsewhere')
-    );
+    await eventually(() => expect(target.textContent).toContain('Changed elsewhere'));
     await eventually(() => expect(button('Reload')?.disabled).toBe(false));
-    expect((target.querySelector('form input') as HTMLInputElement).value).toBe(
-      'My draft'
-    );
+    expect((target.querySelector('form input') as HTMLInputElement).value).toBe('My draft');
     button('Reload')?.click();
     flushSync();
-    expect((target.querySelector('form input') as HTMLInputElement).value).toBe(
-      'Other operator'
-    );
+    expect((target.querySelector('form input') as HTMLInputElement).value).toBe('Other operator');
   }
 );
 
@@ -427,48 +361,20 @@ it('marks every invalid field and sends nothing until they are fixed', async () 
   );
   const { target } = mountWithState(
     MCPServerEditor,
-    {
-      current: null,
-      projects: [{ id: 'project', name: 'Project' }],
-      onsaved: saved
-    },
+    { current: null, projects: [{ id: 'project', name: 'Project' }], onsaved: saved },
     { attach: true }
   );
-  const checkboxes = () => [
-    ...target.querySelectorAll<HTMLInputElement>(
-      'fieldset input[type=checkbox]'
-    )
-  ];
+  const checkboxes = () => [...target.querySelectorAll<HTMLInputElement>('fieldset input[type=checkbox]')];
   for (const checkbox of checkboxes()) checkbox.click();
   flushSync();
   const invalid = [
     ['Name', '   ', 'Enter a name.'],
     ['Endpoint', 'tools', 'Enter a full URL.'],
-    [
-      'Price per call',
-      'free',
-      'Use a non-negative decimal unit price, 0 for free, or blank for unpriced.'
-    ],
-    [
-      'Calls per minute',
-      '0',
-      'Calls per minute must be a whole number from 1 to 60000.'
-    ],
-    [
-      'Concurrent calls',
-      '2000',
-      'Max concurrency must be a whole number from 1 to 1024.'
-    ],
-    [
-      'Calls per minute per key',
-      '',
-      'Per-key calls per minute must be a whole number from 1 to 60000.'
-    ],
-    [
-      'Concurrent calls per key',
-      '1.5',
-      'Per-key max concurrency must be a whole number from 1 to 1024.'
-    ],
+    ['Price per call', 'free', 'Use a non-negative decimal unit price, 0 for free, or blank for unpriced.'],
+    ['Calls per minute', '0', 'Calls per minute must be a whole number from 1 to 60000.'],
+    ['Concurrent calls', '2000', 'Max concurrency must be a whole number from 1 to 1024.'],
+    ['Calls per minute per key', '', 'Per-key calls per minute must be a whole number from 1 to 60000.'],
+    ['Concurrent calls per key', '1.5', 'Per-key max concurrency must be a whole number from 1 to 1024.'],
     ['Client ID', '', 'Enter the client ID.'],
     ['Audience', '', 'Enter the audience.'],
     ['Scopes separated by spaces', '  ', 'Enter at least one scope.'],
@@ -477,16 +383,12 @@ it('marks every invalid field and sends nothing until they are fixed', async () 
     ['Device authorization endpoint', 'device', 'Enter a full URL.'],
     ['Issuer', '', 'Enter a full URL.']
   ] as const;
-  for (const [label, value] of invalid)
-    setFieldValue(findControl(target, label), value);
+  for (const [label, value] of invalid) setFieldValue(findControl(target, label), value);
 
   target.querySelector('form')?.requestSubmit();
 
-  await eventually(() =>
-    expect(document.activeElement).toBe(findControl(target, 'Name'))
-  );
-  for (const [label, , message] of invalid)
-    expect(reportedError(findControl(target, label))).toBe(message);
+  await eventually(() => expect(document.activeElement).toBe(findControl(target, 'Name')));
+  for (const [label, , message] of invalid) expect(reportedError(findControl(target, label))).toBe(message);
   const project = target.querySelector('select') as HTMLSelectElement;
   expect(reportedError(project)).toBe('Choose a project.');
   expect(writes).not.toHaveBeenCalled();
@@ -529,27 +431,15 @@ it('marks a new stdio registration without an executable or digest', () => {
   target.querySelector('form')?.requestSubmit();
   flushSync();
 
-  expect(reportedError(findControl(target, 'Approved executable'))).toBe(
-    'Enter the approved executable.'
-  );
-  expect(reportedError(findControl(target, 'Executable SHA256'))).toBe(
-    'Enter 64 lowercase hexadecimal characters.'
-  );
+  expect(reportedError(findControl(target, 'Approved executable'))).toBe('Enter the approved executable.');
+  expect(reportedError(findControl(target, 'Executable SHA256'))).toBe('Enter 64 lowercase hexadecimal characters.');
 });
 
 it('marks the certified tool whose price is not a decimal', () => {
-  const tools = ['search', 'fetch'].map((name) => ({
-    name,
-    description: name,
-    input_schema: {}
-  }));
+  const tools = ['search', 'fetch'].map((name) => ({ name, description: name, input_schema: {} }));
   const { target } = mountWithState(
     MCPServerEditor,
-    {
-      current: { ...server, catalog: { ...server.catalog, tools } },
-      projects: [],
-      onsaved: vi.fn()
-    },
+    { current: { ...server, catalog: { ...server.catalog, tools } }, projects: [], onsaved: vi.fn() },
     { attach: true }
   );
   setFieldValue(findControl(target, 'fetch price'), '1,5');
@@ -557,9 +447,7 @@ it('marks the certified tool whose price is not a decimal', () => {
   target.querySelector('form')?.requestSubmit();
   flushSync();
 
-  expect(reportedError(findControl(target, 'fetch price'))).toBe(
-    'Use a non-negative decimal price for fetch.'
-  );
+  expect(reportedError(findControl(target, 'fetch price'))).toBe('Use a non-negative decimal price for fetch.');
   expect(reportedError(findControl(target, 'search price'))).toBeUndefined();
 });
 
@@ -604,9 +492,7 @@ it.each([
 
   target.querySelector('form')?.requestSubmit();
 
-  await eventually(() =>
-    expect(document.activeElement).toBe(findControl(target, label))
-  );
+  await eventually(() => expect(document.activeElement).toBe(findControl(target, label)));
   expect(reportedError(findControl(target, label))).toBe('Not allowed.');
   expect(target.querySelector('[role=alert]')).toBeNull();
 });
@@ -627,42 +513,24 @@ it('allows a new bearer credential after removing the previous one without leavi
     onsaved: saved
   });
   const remove = [...target.querySelectorAll('label')]
-    .find((label) =>
-      label.textContent
-        ?.replace(/\s+/g, ' ')
-        .includes('Remove stored bearer credential')
-    )
+    .find((label) => label.textContent?.replace(/\s+/g, ' ').includes('Remove stored bearer credential'))
     ?.querySelector('input');
   expect(remove).toBeDefined();
   if (!remove) return;
   remove.checked = true;
   remove.dispatchEvent(new Event('change', { bubbles: true }));
   flushSync();
-  target
-    .querySelector('form')
-    ?.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+  target.querySelector('form')?.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
   await eventually(() => expect(saved).toHaveBeenCalledOnce());
-  expect(await writes.mock.calls[0][0].json()).toHaveProperty(
-    'credential',
-    null
-  );
-  const credential = target.querySelector<HTMLInputElement>(
-    'input[type=password]'
-  );
+  expect(await writes.mock.calls[0][0].json()).toHaveProperty('credential', null);
+  const credential = target.querySelector<HTMLInputElement>('input[type=password]');
   expect(credential?.disabled).toBe(false);
   if (!credential) return;
   setFieldValue(credential, 'replacement');
-  target
-    .querySelector('form')
-    ?.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+  target.querySelector('form')?.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
   await eventually(() => expect(saved).toHaveBeenCalledTimes(2));
-  expect(await writes.mock.calls[1][0].json()).toHaveProperty(
-    'credential',
-    'replacement'
-  );
-  expect(writes.mock.calls[1][0].headers.get('If-Match')).toBe(
-    '"without-credential"'
-  );
+  expect(await writes.mock.calls[1][0].json()).toHaveProperty('credential', 'replacement');
+  expect(writes.mock.calls[1][0].headers.get('If-Match')).toBe('"without-credential"');
 });
 
 it('offers read-only members inspection but no server create or edit controls', async () => {
@@ -678,12 +546,9 @@ it('offers projects that loaded before the new server form opened', async () => 
   serve(
     (request) => {
       const path = new URL(request.url).pathname;
-      if (path === '/api/v1/projects')
-        return json({ title: 'Forbidden', status: 403 }, 403);
+      if (path === '/api/v1/projects') return json({ title: 'Forbidden', status: 403 }, 403);
       return path === '/api/v1/project-memberships'
-        ? json({
-            items: [{ id: 'project', name: 'Project', role: 'manager' }]
-          })
+        ? json({ items: [{ id: 'project', name: 'Project', role: 'manager' }] })
         : json({ items: [] });
     },
     ['read', 'configure']
@@ -698,11 +563,7 @@ it('offers projects that loaded before the new server form opened', async () => 
   flushSync();
 
   await eventually(() =>
-    expect(
-      [...target.querySelectorAll('option')].map((option) =>
-        option.textContent?.trim()
-      )
-    ).toContain('Project')
+    expect([...target.querySelectorAll('option')].map((option) => option.textContent?.trim())).toContain('Project')
   );
 });
 
@@ -712,17 +573,11 @@ it('keeps an edited server draft when the operator declines to discard it', asyn
   const { target, button } = mountServers(['read', 'configure']);
   await eventually(() => expect(button('Edit')).toBeDefined());
   button('Edit')?.click();
-  await eventually(() =>
-    expect(target.querySelector<HTMLInputElement>('form input')?.value).toBe(
-      'Original'
-    )
-  );
+  await eventually(() => expect(target.querySelector<HTMLInputElement>('form input')?.value).toBe('Original'));
   const name = () => target.querySelector('form input') as HTMLInputElement;
   setFieldValue(name(), 'My draft');
 
-  target
-    .querySelector<HTMLButtonElement>('dialog [aria-label="Close"]')
-    ?.click();
+  target.querySelector<HTMLButtonElement>('dialog [aria-label="Close"]')?.click();
   flushSync();
 
   expect(decline).toHaveBeenCalledOnce();

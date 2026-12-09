@@ -14,18 +14,12 @@
   import CursorPagination from '#lib/components/CursorPagination.svelte';
   import ReadOnlyNote from '#lib/components/ReadOnlyNote.svelte';
   import { listProviderPage } from '#lib/domain/providers/api.js';
-  import {
-    cursorPaginationProps,
-    resetCursor
-  } from '#lib/listing/pagination.js';
+  import { cursorPaginationProps, resetCursor } from '#lib/listing/pagination.js';
   import { debouncedSearch } from '#lib/listing/search.svelte.js';
   import type { ProviderListState } from './providerPagination';
   import { useRole } from '#lib/session/useRole.svelte.js';
   import { formatDate, stateLabel } from '#lib/format.js';
-  import {
-    providerStatus,
-    providerStatusTone
-  } from '#lib/features/providers/providerReadiness.js';
+  import { providerStatus, providerStatusTone } from '#lib/features/providers/providerReadiness.js';
 
   let { listState = $bindable() }: { listState: ProviderListState } = $props();
   const access = useRole();
@@ -56,38 +50,21 @@
     };
   });
   const groups = $derived(
-    [
-      ...Map.groupBy(
-        providers.data?.items ?? [],
-        (provider) => provider.vendor_id ?? 'Custom'
-      ).entries()
-    ].sort(([a], [b]) => a.localeCompare(b))
-  );
-  const selected = $derived(
-    (providers.data?.items ?? []).filter((provider) =>
-      selectedSet.has(provider.id)
+    [...Map.groupBy(providers.data?.items ?? [], (provider) => provider.vendor_id ?? 'Custom').entries()].sort(
+      ([a], [b]) => a.localeCompare(b)
     )
   );
+  const selected = $derived((providers.data?.items ?? []).filter((provider) => selectedSet.has(provider.id)));
 </script>
 
-<PageHeader
-  title="Providers"
-  description="Connect upstream providers, review their models, and manage activation."
->
+<PageHeader title="Providers" description="Connect upstream providers, review their models, and manage activation.">
   {#snippet actions()}
-    {#if canManage}<a
-        class="button button-primary"
-        href={resolve('providers/new')}
-      >
-        Add provider
-      </a>
+    {#if canManage}<a class="button button-primary" href={resolve('providers/new')}> Add provider </a>
     {/if}
   {/snippet}
 </PageHeader>
 {#if !canManage}
-  <ReadOnlyNote>
-    Your role can view providers but not connect, edit, or activate them.
-  </ReadOnlyNote>
+  <ReadOnlyNote>Your role can view providers but not connect, edit, or activate them.</ReadOnlyNote>
 {/if}
 
 <div class="toolbar" role="search">
@@ -120,19 +97,13 @@
   loading="Loading providers…"
   failure={errorMessage(providers.error)}
   updating={providers.isPlaceholderData}
-  emptyWhen={providers.data?.items.length === 0 &&
-    listState.history.length === 0}
+  emptyWhen={providers.data?.items.length === 0 && listState.history.length === 0}
 >
   {#snippet empty()}
     <EmptyState title="No providers configured">
       Connect an upstream and test it before building a route.
       {#snippet action()}
-        {#if canManage}<a
-            class="button button-secondary"
-            href={resolve('providers/new')}
-          >
-            Connect provider
-          </a>
+        {#if canManage}<a class="button button-secondary" href={resolve('providers/new')}> Connect provider </a>
         {/if}
       {/snippet}
     </EmptyState>
@@ -142,20 +113,17 @@
       <table class="data-table">
         <thead>
           <tr>
-            <th><span class="sr-only">Select</span></th><th>Name</th><th>
-              Vendor / connector
-            </th><th>Status</th><th>Models</th><th>Last probe</th><th>
+            <th><span class="sr-only">Select</span></th><th>Name</th><th> Vendor / connector </th><th>Status</th><th>
+              Models
+            </th><th>Last probe</th><th>
               <span class="sr-only">Actions</span>
             </th>
           </tr>
         </thead><tbody>
-          {#each groups as [vendor, connections] (vendor)}<tr
-              class="vendor-group"
-            >
+          {#each groups as [vendor, connections] (vendor)}<tr class="vendor-group">
               <th colspan="7" scope="rowgroup">
                 {vendor} · {connections.length}
-                {connections.length === 1 ? 'connection' : 'connections'} on this
-                page
+                {connections.length === 1 ? 'connection' : 'connections'} on this page
               </th>
             </tr>{#each connections as item (item.id)}<tr>
                 <td>
@@ -190,15 +158,10 @@
                 </td>
                 <td>{item.enabled_model_count} enabled</td>
                 <td>
-                  {item.last_probe_at
-                    ? formatDate(item.last_probe_at)
-                    : 'Not tested'}
+                  {item.last_probe_at ? formatDate(item.last_probe_at) : 'Not tested'}
                 </td>
                 <td>
-                  <a
-                    class="button button-secondary button-sm"
-                    href={resolve(`providers/${item.id}`)}
-                  >
+                  <a class="button button-secondary button-sm" href={resolve(`providers/${item.id}`)}>
                     {canManage ? 'Manage' : 'View'}
                   </a>
                 </td>

@@ -5,13 +5,7 @@ import { emptyCursorHistory } from '#lib/listing/pagination.js';
 import { routeQueries } from '#lib/domain/routes/queries.js';
 import { json, serve } from '#lib/session/test/transport.js';
 import { eventually } from '#test/eventually.js';
-import {
-  clickButton,
-  findButton,
-  findControl,
-  mountWithState,
-  setFieldValue
-} from '#test/mount.js';
+import { clickButton, findButton, findControl, mountWithState, setFieldValue } from '#test/mount.js';
 import type { UpdateApiKeyInput } from './api';
 import type { ApiKey } from '#lib/domain/api-keys/api.js';
 import ApiKeyEditorPage from './ApiKeyEditorPage.svelte';
@@ -46,9 +40,7 @@ vi.mock('$app/navigation', () => ({
   })
 }));
 
-vi.mock('$app/paths', () => ({
-  resolve: (path: string) => (path.startsWith('/') ? path : `/${path}`)
-}));
+vi.mock('$app/paths', () => ({ resolve: (path: string) => (path.startsWith('/') ? path : `/${path}`) }));
 
 const expiryA = '2099-01-01T12:00';
 const expiryB = '2099-02-01T12:00';
@@ -74,16 +66,8 @@ const baseKey: ApiKey = {
   regional_limits: {},
   scopes: ['inference'],
   budget: {
-    daily: {
-      accrued: '0',
-      limit: null,
-      window_ends_at: '2026-01-02T00:00:00Z'
-    },
-    monthly: {
-      accrued: '0',
-      limit: null,
-      window_ends_at: '2026-02-01T00:00:00Z'
-    },
+    daily: { accrued: '0', limit: null, window_ends_at: '2026-01-02T00:00:00Z' },
+    monthly: { accrued: '0', limit: null, window_ends_at: '2026-02-01T00:00:00Z' },
     unpriced_attempts: 0
   }
 };
@@ -106,18 +90,10 @@ it('uses a permitted active embedding route and offers a matching connection tes
     async (request) => {
       const path = new URL(request.url).pathname;
       if (path === '/api/v1/auth/capabilities')
-        return json({
-          local_login_enabled: true,
-          oidc_login_enabled: false,
-          limits_enforced: true
-        });
+        return json({ local_login_enabled: true, oidc_login_enabled: false, limits_enforced: true });
       if (path === '/api/v1/api-keys') return json({ items: [key] });
       if (path === '/api/v1/api-keys/key-1/rotate')
-        return json({
-          id: key.id,
-          secret: 'replacement-key',
-          runtime_generation: runtimeGeneration
-        });
+        return json({ id: key.id, secret: 'replacement-key', runtime_generation: runtimeGeneration });
       if (path === '/api/v1/routes')
         return json({
           items: [
@@ -128,58 +104,33 @@ it('uses a permitted active embedding route and offers a matching connection tes
           ]
         });
       if (path === '/api/v1/projects/project/route-groups')
-        return json({
-          groups: {
-            unrelated: ['outside-group'],
-            vectors: ['old', 'vectors-live']
-          }
-        });
+        return json({ groups: { unrelated: ['outside-group'], vectors: ['old', 'vectors-live'] } });
       if (path === '/api/v1/catalog')
         return json({
-          items: ['old', 'other-project', 'outside-group', 'vectors-live'].map(
-            (id) => ({
-              id,
-              samples: ['openai', 'gemini'].map((sdk) => ({
-                sdk,
-                operation: 'embeddings'
-              }))
-            })
-          )
+          items: ['old', 'other-project', 'outside-group', 'vectors-live'].map((id) => ({
+            id,
+            samples: ['openai', 'gemini'].map((sdk) => ({ sdk, operation: 'embeddings' }))
+          }))
         });
       if (path === '/v1/embeddings') {
-        requests(
-          path,
-          await request.json(),
-          request.headers.get('Authorization')
-        );
+        requests(path, await request.json(), request.headers.get('Authorization'));
         return json({});
       }
       return json({ items: [] });
     },
     ['read', 'keys']
   );
-  const { target } = mountWithState(
-    ApiKeysPage,
-    { listState: emptyCursorHistory() },
-    { attach: true }
-  );
-  await eventually(() =>
-    expect(findButton(target, 'Rotate')?.disabled).toBe(false)
-  );
+  const { target } = mountWithState(ApiKeysPage, { listState: emptyCursorHistory() }, { attach: true });
+  await eventually(() => expect(findButton(target, 'Rotate')?.disabled).toBe(false));
   clickButton(target, 'Rotate');
   clickButton(target, 'Rotate key');
-  await eventually(() =>
-    expect(target.textContent).toContain('client.embeddings.create')
-  );
+  await eventually(() => expect(target.textContent).toContain('client.embeddings.create'));
   expect(target.textContent).toContain('model="vectors-live"');
   clickButton(target, 'Run connection test');
   await eventually(() =>
     expect(requests).toHaveBeenCalledExactlyOnceWith(
       '/v1/embeddings',
-      {
-        model: 'vectors-live',
-        input: 'Connection test'
-      },
+      { model: 'vectors-live', input: 'Connection test' },
       'Bearer replacement-key'
     )
   );
@@ -206,11 +157,7 @@ const chatCatalog = {
     }
   ]
 };
-const capabilities = {
-  local_login_enabled: true,
-  oidc_login_enabled: false,
-  limits_enforced: true
-};
+const capabilities = { local_login_enabled: true, oidc_login_enabled: false, limits_enforced: true };
 
 it('shows the certified OpenAI Chat Completions example and probes that endpoint', async () => {
   const probe = vi.fn();
@@ -219,11 +166,7 @@ it('shows the certified OpenAI Chat Completions example and probes that endpoint
       const { pathname } = new URL(request.url);
       if (pathname === '/api/v1/auth/capabilities') return json(capabilities);
       if (pathname === '/api/v1/api-keys' && request.method === 'POST')
-        return json({
-          id: baseKey.id,
-          secret: 'created-key',
-          runtime_generation: runtimeGeneration
-        });
+        return json({ id: baseKey.id, secret: 'created-key', runtime_generation: runtimeGeneration });
       if (pathname === '/api/v1/catalog') return json(chatCatalog);
       if (pathname === '/api/v1/routes') return json({ items: [chatRoute] });
       if (pathname.startsWith('/v1/')) {
@@ -234,22 +177,11 @@ it('shows the certified OpenAI Chat Completions example and probes that endpoint
     },
     ['read', 'keys']
   );
-  const { target } = mountWithState(
-    ApiKeyEditorPage,
-    { RoutingPolicyEditor },
-    { attach: true }
-  );
-  await eventually(() =>
-    expect(findButton(target, 'Create and show key')?.disabled).toBe(false)
-  );
-  setFieldValue(
-    target.querySelector<HTMLInputElement>('#key-name')!,
-    'New client'
-  );
+  const { target } = mountWithState(ApiKeyEditorPage, { RoutingPolicyEditor }, { attach: true });
+  await eventually(() => expect(findButton(target, 'Create and show key')?.disabled).toBe(false));
+  setFieldValue(target.querySelector<HTMLInputElement>('#key-name')!, 'New client');
   clickButton(target, 'Create and show key');
-  await eventually(() =>
-    expect(target.textContent).toContain('client.chat.completions.create')
-  );
+  await eventually(() => expect(target.textContent).toContain('client.chat.completions.create'));
   expect(target.querySelector('input[name="api-key-sdk"]')).toBeNull();
   clickButton(target, 'Run connection test');
   await eventually(() =>
@@ -266,51 +198,30 @@ it.each([
     why: 'without inference scope',
     message: 'This key needs the inference scope'
   },
-  {
-    policy: { paused_at: baseKey.created_at },
-    why: 'while paused',
-    message: 'Resume this key'
-  }
-])(
-  'shows a rotated secret $why without using the cached SDK example',
-  async ({ policy, message }) => {
-    serve(
-      (request) => {
-        const { pathname } = new URL(request.url);
-        if (pathname === '/api/v1/auth/capabilities') return json(capabilities);
-        if (pathname === '/api/v1/api-keys')
-          return json({ items: [{ ...baseKey, ...policy }] });
-        if (pathname === '/api/v1/api-keys/key-1/rotate')
-          return json({
-            id: baseKey.id,
-            secret: 'replacement-key',
-            runtime_generation: runtimeGeneration
-          });
-        if (pathname === '/api/v1/catalog') return json(chatCatalog);
-        if (pathname === '/api/v1/routes') return json({ items: [chatRoute] });
-        return json({ items: [] });
-      },
-      ['read', 'keys']
-    );
-    const { target, client } = mountWithState(
-      ApiKeysPage,
-      { listState: emptyCursorHistory() },
-      { attach: true }
-    );
-    await Promise.all([
-      client.fetchQuery(routeQueries.all()),
-      client.fetchQuery(routeQueries.catalog())
-    ]);
-    await eventually(() =>
-      expect(findButton(target, 'Rotate')?.disabled).toBe(false)
-    );
-    clickButton(target, 'Rotate');
-    clickButton(target, 'Rotate key');
-    await eventually(() => expect(target.textContent).toContain(message));
-    expect(target.textContent).toContain('replacement-key');
-    expect(findButton(target, 'Run connection test')).toBeUndefined();
-  }
-);
+  { policy: { paused_at: baseKey.created_at }, why: 'while paused', message: 'Resume this key' }
+])('shows a rotated secret $why without using the cached SDK example', async ({ policy, message }) => {
+  serve(
+    (request) => {
+      const { pathname } = new URL(request.url);
+      if (pathname === '/api/v1/auth/capabilities') return json(capabilities);
+      if (pathname === '/api/v1/api-keys') return json({ items: [{ ...baseKey, ...policy }] });
+      if (pathname === '/api/v1/api-keys/key-1/rotate')
+        return json({ id: baseKey.id, secret: 'replacement-key', runtime_generation: runtimeGeneration });
+      if (pathname === '/api/v1/catalog') return json(chatCatalog);
+      if (pathname === '/api/v1/routes') return json({ items: [chatRoute] });
+      return json({ items: [] });
+    },
+    ['read', 'keys']
+  );
+  const { target, client } = mountWithState(ApiKeysPage, { listState: emptyCursorHistory() }, { attach: true });
+  await Promise.all([client.fetchQuery(routeQueries.all()), client.fetchQuery(routeQueries.catalog())]);
+  await eventually(() => expect(findButton(target, 'Rotate')?.disabled).toBe(false));
+  clickButton(target, 'Rotate');
+  clickButton(target, 'Rotate key');
+  await eventually(() => expect(target.textContent).toContain(message));
+  expect(target.textContent).toContain('replacement-key');
+  expect(findButton(target, 'Run connection test')).toBeUndefined();
+});
 
 it('still shows the newly issued secret when no permitted SDK example exists', async () => {
   const writes = vi.fn();
@@ -318,18 +229,10 @@ it('still shows the newly issued secret when no permitted SDK example exists', a
     async (request) => {
       const path = new URL(request.url).pathname;
       if (path === '/api/v1/auth/capabilities')
-        return json({
-          local_login_enabled: true,
-          oidc_login_enabled: false,
-          limits_enforced: true
-        });
+        return json({ local_login_enabled: true, oidc_login_enabled: false, limits_enforced: true });
       if (path === '/api/v1/api-keys' && request.method === 'POST') {
         writes(await request.json());
-        return json({
-          id: baseKey.id,
-          secret: 'created-key',
-          runtime_generation: runtimeGeneration
-        });
+        return json({ id: baseKey.id, secret: 'created-key', runtime_generation: runtimeGeneration });
       }
       if (path === '/api/v1/routes')
         return json({
@@ -346,22 +249,11 @@ it('still shows the newly issued secret when no permitted SDK example exists', a
     },
     ['read', 'keys']
   );
-  const { target } = mountWithState(
-    ApiKeyEditorPage,
-    { RoutingPolicyEditor },
-    { attach: true }
-  );
-  await eventually(() =>
-    expect(findButton(target, 'Create and show key')?.disabled).toBe(false)
-  );
-  setFieldValue(
-    target.querySelector<HTMLInputElement>('#key-name')!,
-    'New client'
-  );
+  const { target } = mountWithState(ApiKeyEditorPage, { RoutingPolicyEditor }, { attach: true });
+  await eventually(() => expect(findButton(target, 'Create and show key')?.disabled).toBe(false));
+  setFieldValue(target.querySelector<HTMLInputElement>('#key-name')!, 'New client');
   clickButton(target, 'Create and show key');
-  await eventually(() =>
-    expect(target.textContent).toContain('No compatible route is available')
-  );
+  await eventually(() => expect(target.textContent).toContain('No compatible route is available'));
   expect(writes).toHaveBeenCalledExactlyOnceWith(
     expect.objectContaining({ name: 'New client', scopes: ['inference'] })
   );
@@ -377,10 +269,7 @@ afterEach(() => {
 
 function renderEditor(
   handlers: {
-    onPatch?: (
-      request: Request,
-      body: UpdateApiKeyInput
-    ) => Response | Promise<Response>;
+    onPatch?: (request: Request, body: UpdateApiKeyInput) => Response | Promise<Response>;
     onGetKey?: (request: Request) => Response | Promise<Response>;
   } = {}
 ) {
@@ -390,11 +279,7 @@ function renderEditor(
     async (request) => {
       const path = new URL(request.url).pathname;
       if (path === '/api/v1/auth/capabilities')
-        return json({
-          local_login_enabled: true,
-          oidc_login_enabled: false,
-          limits_enforced: true
-        });
+        return json({ local_login_enabled: true, oidc_login_enabled: false, limits_enforced: true });
       if (path === `/api/v1/api-keys/${baseKey.id}`) {
         if (request.method === 'PATCH') {
           const body = (await request.json()) as UpdateApiKeyInput;
@@ -404,23 +289,14 @@ function renderEditor(
           currentKey = {
             ...currentKey,
             name: body.name ?? currentKey.name,
-            expires_at:
-              body.expires_at !== undefined
-                ? (body.expires_at ?? undefined)
-                : currentKey.expires_at,
+            expires_at: body.expires_at !== undefined ? (body.expires_at ?? undefined) : currentKey.expires_at,
             etag: nextEtag
           };
-          return json({
-            etag: nextEtag,
-            runtime_generation: runtimeGeneration
-          });
+          return json({ etag: nextEtag, runtime_generation: runtimeGeneration });
         }
-        return handlers.onGetKey
-          ? handlers.onGetKey(request)
-          : json(currentKey);
+        return handlers.onGetKey ? handlers.onGetKey(request) : json(currentKey);
       }
-      if (path === `/api/v1/api-keys/${baseKey.id}/routing-policy`)
-        return json({ etag: currentKey.etag, policy: {} });
+      if (path === `/api/v1/api-keys/${baseKey.id}/routing-policy`) return json({ etag: currentKey.etag, policy: {} });
       return json({ items: [] });
     },
     ['read', 'keys']
@@ -431,11 +307,7 @@ function renderEditor(
   const { target } = mountWithState(
     ApiKeyEditorPage,
     { keyId: baseKey.id, RoutingPolicyEditor },
-    {
-      attach: true,
-      configureClient: (client) =>
-        client.setDefaultOptions({ queries: { retry: false } })
-    }
+    { attach: true, configureClient: (client) => client.setDefaultOptions({ queries: { retry: false } }) }
   );
   const nameInput = () => {
     const input = target.querySelector<HTMLInputElement>('#key-name');
@@ -451,20 +323,10 @@ function renderEditor(
   const submit = () => {
     const form = target.querySelector('form.key-form');
     if (!form) throw new Error('Missing API key form');
-    form.dispatchEvent(
-      new SubmitEvent('submit', { bubbles: true, cancelable: true })
-    );
+    form.dispatchEvent(new SubmitEvent('submit', { bubbles: true, cancelable: true }));
     flushSync();
   };
-  return {
-    target,
-    patches,
-    confirm,
-    nameInput,
-    expiryInput,
-    saveButton,
-    submit
-  };
+  return { target, patches, confirm, nameInput, expiryInput, saveButton, submit };
 }
 
 describe('ApiKeyEditorPage editing lifecycle', () => {
@@ -482,9 +344,7 @@ describe('ApiKeyEditorPage editing lifecycle', () => {
         })
     });
     await eventually(() => {
-      const limits = editor.target.querySelector(
-        '[aria-label="Current spend budget"]'
-      );
+      const limits = editor.target.querySelector('[aria-label="Current spend budget"]');
       expect(limits?.textContent).toContain('25.00');
       expect(limits?.textContent).toContain('75.00');
       expect(limits?.textContent).toContain('150.00');
@@ -522,10 +382,7 @@ describe('ApiKeyEditorPage editing lifecycle', () => {
         currentKey = {
           ...currentKey,
           name: body.name ?? currentKey.name,
-          expires_at:
-            body.expires_at !== undefined
-              ? (body.expires_at ?? undefined)
-              : currentKey.expires_at,
+          expires_at: body.expires_at !== undefined ? (body.expires_at ?? undefined) : currentKey.expires_at,
           etag
         };
         return json({ etag, runtime_generation: runtimeGeneration });
@@ -565,8 +422,7 @@ describe('ApiKeyEditorPage editing lifecycle', () => {
   it('shows a refresh alert when post-save refresh fails and allows clean cancel without confirmation', async () => {
     let saved = false;
     const editor = renderEditor({
-      onGetKey: () =>
-        saved ? json({ title: 'Try again', status: 503 }, 503) : json(baseKey),
+      onGetKey: () => (saved ? json({ title: 'Try again', status: 503 }, 503) : json(baseKey)),
       onPatch: () => {
         saved = true;
         return json({ etag: 'etag-2', runtime_generation: runtimeGeneration });
@@ -578,9 +434,9 @@ describe('ApiKeyEditorPage editing lifecycle', () => {
     editor.submit();
 
     await eventually(() =>
-      expect(
-        editor.target.querySelector('[role="alert"]')?.textContent
-      ).toContain('API key saved, but refreshing failed.')
+      expect(editor.target.querySelector('[role="alert"]')?.textContent).toContain(
+        'API key saved, but refreshing failed.'
+      )
     );
     expect(navigation.navigated).toEqual([]);
 
@@ -613,19 +469,13 @@ describe('ApiKeyEditorPage editing lifecycle', () => {
   });
 
   it('keeps the form dirty when saving fails so cancel prompts and stays on the page when dismissed', async () => {
-    const editor = renderEditor({
-      onPatch: () => json({ title: 'Try again', status: 503 }, 503)
-    });
+    const editor = renderEditor({ onPatch: () => json({ title: 'Try again', status: 503 }, 503) });
 
     await eventually(() => expect(editor.saveButton()).toBeDefined());
     setFieldValue(editor.nameInput(), 'browser-key-unsaved');
     editor.submit();
 
-    await eventually(() =>
-      expect(
-        editor.target.querySelector('[role="alert"]')?.textContent
-      ).toContain('Try again')
-    );
+    await eventually(() => expect(editor.target.querySelector('[role="alert"]')?.textContent).toContain('Try again'));
     expect(navigation.navigated).toEqual([]);
 
     clickButton(editor.target, 'Cancel');
@@ -647,14 +497,8 @@ it('opens one key without reading the key list', async () => {
     },
     ['read', 'keys']
   );
-  const { target } = mountWithState(
-    ApiKeyEditorPage,
-    { keyId: baseKey.id, RoutingPolicyEditor },
-    { attach: true }
-  );
-  await eventually(() =>
-    expect(findButton(target, 'Save and publish')).toBeDefined()
-  );
+  const { target } = mountWithState(ApiKeyEditorPage, { keyId: baseKey.id, RoutingPolicyEditor }, { attach: true });
+  await eventually(() => expect(findButton(target, 'Save and publish')).toBeDefined());
   expect(requested).not.toContain('/api/v1/api-keys');
 });
 
@@ -666,23 +510,17 @@ describe('ApiKeysPage inventory', () => {
       async (request) => {
         const url = new URL(request.url);
         if (url.pathname !== '/api/v1/api-keys') return json({ items: [] });
-        return url.searchParams.has('cursor')
-          ? nextPage.promise
-          : json({ items: [baseKey], next_cursor: 'page-two' });
+        return url.searchParams.has('cursor') ? nextPage.promise : json({ items: [baseKey], next_cursor: 'page-two' });
       },
       ['read', 'keys']
     );
     const listState = $state(emptyCursorHistory());
     const { target } = mountWithState(ApiKeysPage, { listState });
-    await eventually(() =>
-      expect(findButton(target, 'Next')?.disabled).toBe(false)
-    );
+    await eventually(() => expect(findButton(target, 'Next')?.disabled).toBe(false));
 
     clickButton(target, 'Next');
 
-    await eventually(() =>
-      expect(findButton(target, 'Next')?.disabled).toBe(true)
-    );
+    await eventually(() => expect(findButton(target, 'Next')?.disabled).toBe(true));
     expect(target.textContent).toContain(baseKey.name);
   });
 });

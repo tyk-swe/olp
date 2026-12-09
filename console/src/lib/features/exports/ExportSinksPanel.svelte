@@ -11,13 +11,7 @@
   import { formProblem } from '#lib/editing/validation.js';
   import ExportSinkDialog from './ExportSinkDialog.svelte';
   import ExportSinkList from './ExportSinkList.svelte';
-  import {
-    createExportSink,
-    deleteExportSink,
-    listExportSinks,
-    updateExportSink,
-    type ExportSink
-  } from './api';
+  import { createExportSink, deleteExportSink, listExportSinks, updateExportSink, type ExportSink } from './api';
   import {
     newSinkDelivery,
     changeSinkDelivery,
@@ -66,9 +60,7 @@
     const filter = {
       ...(sinkFilterProject ? { project: sinkFilterProject } : {}),
       ...(sinkFilterRoute.trim() ? { route: sinkFilterRoute.trim() } : {}),
-      ...(sinkFilterOutcome && outcomeVisible
-        ? { outcome: sinkFilterOutcome }
-        : {})
+      ...(sinkFilterOutcome && outcomeVisible ? { outcome: sinkFilterOutcome } : {})
     };
     return Object.keys(filter).length ? filter : null;
   }
@@ -90,9 +82,7 @@
     sinkCredential = '';
     sinkClearCredential = false;
     sinkStripeKey = '';
-    sinkStripeAdvanced =
-      delivery.format === 'stripe' &&
-      Boolean(delivery.stripeCustomerKey || delivery.stripeValueKey);
+    sinkStripeAdvanced = delivery.format === 'stripe' && Boolean(delivery.stripeCustomerKey || delivery.stripeValueKey);
   }
 
   function resetSinkForm() {
@@ -119,21 +109,10 @@
   async function submitSink(event: SubmitEvent) {
     event.preventDefault();
     const editing = editingSink;
-    const allowed = editing
-      ? canMutate(editing.project_id)
-      : canMutate(sinkProjectId || null);
-    if (
-      !allowed ||
-      saveAction.busy ||
-      !sinkName.trim() ||
-      !sinkDestination.trim()
-    )
-      return;
+    const allowed = editing ? canMutate(editing.project_id) : canMutate(sinkProjectId || null);
+    if (!allowed || saveAction.busy || !sinkName.trim() || !sinkDestination.trim()) return;
     rowAction.dismiss();
-    const parsed = parseSinkSettings(delivery, {
-      editing: Boolean(editing),
-      stripeKey: sinkStripeKey
-    });
+    const parsed = parseSinkSettings(delivery, { editing: Boolean(editing), stripeKey: sinkStripeKey });
     if (parsed.kind === 'invalid') {
       saveAction.check(formProblem(parsed.message));
       return;
@@ -153,32 +132,19 @@
     const credentialFields =
       credential.change.kind === 'keep'
         ? {}
-        : {
-            credential:
-              credential.change.kind === 'clear'
-                ? null
-                : credential.change.value
-          };
+        : { credential: credential.change.kind === 'clear' ? null : credential.change.value };
     const accept = async () => {
       creating = false;
       notify(editing ? 'Sink updated' : 'Sink created');
       resetSinkForm();
-      await queryClient.invalidateQueries(
-        { queryKey: observabilityKeys.root },
-        { throwOnError: true }
-      );
+      await queryClient.invalidateQueries({ queryKey: observabilityKeys.root }, { throwOnError: true });
     };
     const feedback = {
       key: 'save',
       failure: (cause: unknown, stage: 'send' | 'accept') =>
         stage === 'accept'
           ? `Saved, but the list could not be refreshed. ${errorMessage(cause)}`
-          : errorMessage(
-              cause,
-              editing
-                ? 'The sink could not be updated.'
-                : 'The sink could not be created.'
-            )
+          : errorMessage(cause, editing ? 'The sink could not be updated.' : 'The sink could not be created.')
     };
     if (editing) {
       await saveAction.run(
@@ -219,15 +185,9 @@
     await rowAction.run(
       () => updateExportSink(sink, { enabled: !sink.enabled }),
       async () => {
-        await queryClient.invalidateQueries({
-          queryKey: observabilityKeys.root
-        });
+        await queryClient.invalidateQueries({ queryKey: observabilityKeys.root });
       },
-      {
-        key: sink.export_sink_id,
-        failure: (cause) =>
-          errorMessage(cause, 'The sink could not be updated.')
-      }
+      { key: sink.export_sink_id, failure: (cause) => errorMessage(cause, 'The sink could not be updated.') }
     );
   }
 
@@ -247,15 +207,9 @@
       () => deleteExportSink(sink),
       async () => {
         notify('Sink deleted.');
-        await queryClient.invalidateQueries({
-          queryKey: observabilityKeys.root
-        });
+        await queryClient.invalidateQueries({ queryKey: observabilityKeys.root });
       },
-      {
-        key: sink.export_sink_id,
-        failure: (cause) =>
-          errorMessage(cause, 'The sink could not be deleted.')
-      }
+      { key: sink.export_sink_id, failure: (cause) => errorMessage(cause, 'The sink could not be deleted.') }
     );
   }
 
@@ -265,8 +219,7 @@
   }
   let datasetSinkId = $state('');
   function toggleDatasets(sink: ExportSink) {
-    datasetSinkId =
-      datasetSinkId === sink.export_sink_id ? '' : sink.export_sink_id;
+    datasetSinkId = datasetSinkId === sink.export_sink_id ? '' : sink.export_sink_id;
   }
 
   usePrincipalLifetime(() => {

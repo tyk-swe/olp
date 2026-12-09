@@ -33,11 +33,7 @@
     dialog.showModal();
     dialog.querySelector<HTMLElement>('[data-autofocus]')?.focus();
     return () => {
-      if (
-        !Array.from(document.querySelectorAll('dialog.dialog[open]')).some(
-          (other) => other !== dialog
-        )
-      )
+      if (!Array.from(document.querySelectorAll('dialog.dialog[open]')).some((other) => other !== dialog))
         document.documentElement.classList.remove('dialog-open');
       if (opener instanceof HTMLElement && opener.isConnected) opener.focus();
     };
@@ -53,9 +49,7 @@
       onClose();
       return;
     }
-    void Promise.allSettled(
-      exiting.map((animation) => animation.finished)
-    ).then(() => onClose());
+    void Promise.allSettled(exiting.map((animation) => animation.finished)).then(() => onClose());
   }
 </script>
 

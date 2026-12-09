@@ -3,18 +3,10 @@ import { usePrincipalLifetime } from '#lib/editing/mutationIntent.svelte.js';
 import { captureResult } from '#lib/editing/result.js';
 import { errorMessage } from '#lib/management/http.js';
 import { stringifyNativeJSON } from '#lib/nativeJson.js';
-import {
-  getProvider,
-  type Provider,
-  type ProviderKindCapability
-} from '#lib/domain/providers/api.js';
+import { getProvider, type Provider, type ProviderKindCapability } from '#lib/domain/providers/api.js';
 import { providerQueries } from '#lib/domain/providers/queries.js';
 import { networkCredentialPath } from '../configurationDraft.svelte';
-import {
-  buildCreateProviderInput,
-  createProviderDraft,
-  type ProviderDraft
-} from '../providerEditor';
+import { buildCreateProviderInput, createProviderDraft, type ProviderDraft } from '../providerEditor';
 import { requiresCredential, requiresGrant } from '../providerKindSpec';
 import type { WizardOperation } from './operation.svelte';
 
@@ -29,19 +21,11 @@ function copyOf(source: Provider, spec: ProviderKindCapability) {
   return { draft, removed };
 }
 
-export function useConnectionDraft(
-  operation: WizardOperation,
-  copyFrom: string | null,
-  nothingSaved: () => boolean
-) {
+export function useConnectionDraft(operation: WizardOperation, copyFrom: string | null, nothingSaved: () => boolean) {
   const kinds = createQuery(providerQueries.kinds);
   let draft = $state<ProviderDraft | null>(null);
-  const spec = $derived(
-    kinds.data?.find((candidate) => candidate.kind === draft?.kind)
-  );
-  const grantRequired = $derived(
-    Boolean(draft && spec && requiresGrant(spec, draft.authMode))
-  );
+  const spec = $derived(kinds.data?.find((candidate) => candidate.kind === draft?.kind));
+  const grantRequired = $derived(Boolean(draft && spec && requiresGrant(spec, draft.authMode)));
   const capture = usePrincipalLifetime(() => {
     if (!draft) return;
     draft.credential = '';
@@ -49,11 +33,7 @@ export function useConnectionDraft(
   });
   function loadCopy(id: string, initial: ProviderDraft) {
     const isCurrent = capture();
-    const typed = () =>
-      captureResult(
-        () =>
-          spec && stringifyNativeJSON(buildCreateProviderInput(initial, spec))
-      );
+    const typed = () => captureResult(() => spec && stringifyNativeJSON(buildCreateProviderInput(initial, spec)));
     const before = typed();
     const untouched = () => {
       const now = typed();
@@ -70,9 +50,7 @@ export function useConnectionDraft(
     void getProvider(id)
       .then((source) => {
         if (!untouched()) return;
-        const found = kinds.data?.find(
-          (kind) => kind.kind === source.configuration.kind
-        );
+        const found = kinds.data?.find((kind) => kind.kind === source.configuration.kind);
         if (!found) return;
         const copy = copyOf(source, found);
         if (copy.removed)

@@ -40,12 +40,8 @@
       </p>
     </div>
     <div class="badges">
-      {#if plugin.manifest.capabilities?.guardrail}<span class="badge">
-          Guardrail
-        </span>{/if}
-      {#if plugin.manifest.capabilities?.route_predicate}<span class="badge">
-          Route predicate
-        </span>{/if}
+      {#if plugin.manifest.capabilities?.guardrail}<span class="badge"> Guardrail </span>{/if}
+      {#if plugin.manifest.capabilities?.route_predicate}<span class="badge"> Route predicate </span>{/if}
       <span class="badge" class:success={approved} class:warning={!approved}>
         {status}
       </span>
@@ -57,9 +53,7 @@
       <dd>
         <details>
           <summary>
-            <code>{shortDigest(plugin.digest)}</code><span class="sr-only">
-              Show the full digest
-            </span>
+            <code>{shortDigest(plugin.digest)}</code><span class="sr-only"> Show the full digest </span>
           </summary>
           <code class="digest">{plugin.digest}</code>
         </details>
@@ -100,9 +94,7 @@
           <table class="data-table">
             <thead>
               <tr>
-                <th>Profile</th><th>Label</th><th>Dialect</th><th>
-                  Authentication
-                </th><th>Address</th>
+                <th>Profile</th><th>Label</th><th>Dialect</th><th> Authentication </th><th>Address</th>
               </tr>
             </thead>
             <tbody>
@@ -111,9 +103,7 @@
                   <td><code>{profile.id}</code></td><td>{profile.label}</td><td>
                     <code>{profile.dialect}</code>
                   </td><td>
-                    {profile.grant
-                      ? 'Grant, enrolled by the plugin'
-                      : 'Static credential'}
+                    {profile.grant ? 'Grant, enrolled by the plugin' : 'Static credential'}
                   </td><td>
                     <code class="address">{profile.hosting.address}</code>
                   </td>
@@ -145,10 +135,8 @@
         <h3 id={`${headingId}-approval`}>Approve these origins?</h3>
         <p>
           Once approved, {pluginTitle(plugin)} may reach exactly
-          {plugin.manifest.origins.length === 1
-            ? 'this origin'
-            : `these ${plugin.manifest.origins.length} origins`}. Its origins
-          never change for this digest.
+          {plugin.manifest.origins.length === 1 ? 'this origin' : `these ${plugin.manifest.origins.length} origins`}.
+          Its origins never change for this digest.
         </p>
         {#if plugin.manifest.origins.length}
           <ul class="origins">
@@ -165,16 +153,8 @@
             disabled={Boolean(actionKey)}
             onclick={() => approve(plugin)}
           >
-            {actionKey === `approve-${plugin.digest}`
-              ? 'Approving…'
-              : 'Approve origins'}
-          </button><button
-            class="button button-quiet"
-            type="button"
-            onclick={() => (reviewing = '')}
-          >
-            Cancel
-          </button>
+            {actionKey === `approve-${plugin.digest}` ? 'Approving…' : 'Approve origins'}
+          </button><button class="button button-quiet" type="button" onclick={() => (reviewing = '')}> Cancel </button>
         </div>
       </section>
     {/if}
@@ -194,9 +174,7 @@
         disabled={Boolean(actionKey)}
         onclick={() => uninstall(plugin)}
       >
-        {actionKey === `uninstall-${plugin.digest}`
-          ? 'Uninstalling…'
-          : 'Uninstall'}
+        {actionKey === `uninstall-${plugin.digest}` ? 'Uninstalling…' : 'Uninstall'}
       </button>
     </div>
   {/if}

@@ -41,9 +41,7 @@ export function metadataFacts(metadata: ModelMetadata): MetadataFact[] {
     ['Output modalities', names(metadata.output_modalities)],
     [
       'Supported parameters',
-      metadata.supported_parameters === null
-        ? null
-        : (names(metadata.supported_parameters) ?? 'None supported')
+      metadata.supported_parameters === null ? null : (names(metadata.supported_parameters) ?? 'None supported')
     ],
     ['Quantization', metadata.quantization],
     ['Region', metadata.region],

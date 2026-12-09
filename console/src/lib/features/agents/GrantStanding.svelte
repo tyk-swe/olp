@@ -25,21 +25,12 @@
     grants,
     working,
     onRevoke
-  }: {
-    grants: CreateQueryResult<Grant[]>;
-    working: boolean;
-    onRevoke: (grantID: string) => void;
-  } = $props();
+  }: { grants: CreateQueryResult<Grant[]>; working: boolean; onRevoke: (grantID: string) => void } = $props();
 </script>
 
 <section class="section">
   <h2>Grant standing</h2>
-  <QueryView
-    query={grants}
-    loading="Loading grants"
-    updating={grants.isFetching}
-    emptyWhen={!grants.data?.length}
-  >
+  <QueryView query={grants} loading="Loading grants" updating={grants.isFetching} emptyWhen={!grants.data?.length}>
     {#snippet empty()}
       <EmptyState title="No personal grants or enrollments" />
     {/snippet}
@@ -47,15 +38,11 @@
       <table class="data-table">
         <thead>
           <tr>
-            <th scope="col">Resource</th><th scope="col">Individual</th><th
+            <th scope="col">Resource</th><th scope="col">Individual</th><th scope="col"> Audience and scopes </th><th
               scope="col"
             >
-              Audience and scopes
-            </th><th scope="col">Standing</th><th scope="col">Expires</th><th
-              scope="col"
-            >
-              Action
-            </th>
+              Standing
+            </th><th scope="col">Expires</th><th scope="col"> Action </th>
           </tr>
         </thead>
         <tbody>
@@ -70,8 +57,7 @@
                 </code>
               </td>
               <td>
-                {grant.binding.oauth?.audience}<br
-                />{grant.binding.oauth?.scopes.join(' ')}
+                {grant.binding.oauth?.audience}<br />{grant.binding.oauth?.scopes.join(' ')}
               </td>
               <td>
                 <span class="badge {tones[grant.state]}">

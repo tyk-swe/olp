@@ -15,19 +15,13 @@
 
   let { route, requestText }: { route: string; requestText: string } = $props();
   let key = $state('');
-  const client = usePublicClientAction(
-    'The public inference request could not be completed.',
-    () => {
-      key = '';
-    }
-  );
+  const client = usePublicClientAction('The public inference request could not be completed.', () => {
+    key = '';
+  });
   let turns = $state<ReadyTurn[]>([]);
   let activeIndex = $state(0);
   let results = $state<string[]>([]);
-  let pending = $state<{
-    submission: string;
-    request: ReadyTurn['request'];
-  } | null>(null);
+  let pending = $state<{ submission: string; request: ReadyTurn['request'] } | null>(null);
 
   const active = $derived(turns[activeIndex]);
   const calls = $derived(active?.assistant.tool_calls ?? []);
@@ -58,21 +52,14 @@
     const request = built.value;
     const submission = submissionID();
     pending = { submission, request };
-    await client.run(
-      (signal) => streamTurn(key, request, submission, signal),
-      addTurn,
-      'first'
-    );
+    await client.run((signal) => streamTurn(key, request, submission, signal), addTurn, 'first');
   }
 
   async function continueWithResults() {
     if (client.busy || !active || !calls.length) return;
     const built = nextTurn(
       active,
-      calls.map((call, index) => ({
-        tool_call_id: call.id,
-        content: results[index] ?? ''
-      }))
+      calls.map((call, index) => ({ tool_call_id: call.id, content: results[index] ?? '' }))
     );
     if (!built.ok) {
       client.refuse(built.error);
@@ -82,19 +69,14 @@
     const submission = submissionID();
     pending = { submission, request };
     const handle = active.handle;
-    await client.run(
-      (signal) => unaryTurn(key, request, submission, handle, signal),
-      addTurn,
-      'next'
-    );
+    await client.run((signal) => unaryTurn(key, request, submission, handle, signal), addTurn, 'next');
   }
 
   async function recover() {
     if (client.busy || !pending) return;
     const pendingTurn = pending;
     await client.run(
-      (signal) =>
-        recoverTurn(key, pendingTurn.submission, pendingTurn.request, signal),
+      (signal) => recoverTurn(key, pendingTurn.submission, pendingTurn.request, signal),
       addTurn,
       'recover'
     );
@@ -110,10 +92,9 @@
 <section class="card stack-card" aria-labelledby="strict-client-heading">
   <h2 id="strict-client-heading">Complete a strict tool interaction</h2>
   <p class="section-help">
-    Uses the versioned OpenAI Chat to Anthropic tool continuation contract
-    through the public inference API. It keeps the request and ordered
-    observations in this tab, waits for encrypted state to be ready, and sends
-    one result for each tool call. It never runs tools for you.
+    Uses the versioned OpenAI Chat to Anthropic tool continuation contract through the public inference API. It keeps
+    the request and ordered observations in this tab, waits for encrypted state to be ready, and sends one result for
+    each tool call. It never runs tools for you.
   </p>
   <PublicKeyField
     id="strict-api-key"
@@ -122,9 +103,9 @@
     bind:value={key}
   />
   <p class="section-help">
-    The Advanced request JSON above is the complete native Chat request. Its
-    model must be empty or name <code>{route}</code>. The first turn streams,
-    and later tool results use the exact retained history and prior handle.
+    The Advanced request JSON above is the complete native Chat request. Its model must be empty or name <code>
+      {route}
+    </code>. The first turn streams, and later tool results use the exact retained history and prior handle.
   </p>
   <div class="form-actions">
     <button
@@ -134,22 +115,12 @@
       disabled={client.busy || !key || !route}
       aria-busy={client.key === 'first' || undefined}
     >
-      {client.key === 'first'
-        ? 'Waiting for ready continuation…'
-        : 'Run strict first turn'}
+      {client.key === 'first' ? 'Waiting for ready continuation…' : 'Run strict first turn'}
     </button>
-    {#if client.busy}<button
-        type="button"
-        class="button button-secondary"
-        onclick={client.cancel}
-      >
+    {#if client.busy}<button type="button" class="button button-secondary" onclick={client.cancel}>
         Cancel delivery
       </button>{/if}
-    {#if turns.length || pending}<button
-        type="button"
-        class="button button-quiet"
-        onclick={reset}
-      >
+    {#if turns.length || pending}<button type="button" class="button button-quiet" onclick={reset}>
         Clear interaction
       </button>{/if}
   </div>
@@ -159,16 +130,10 @@
   {#if pending && !client.busy}
     <div role="status">
       <Callout tone="warning">
-        The request may have reached the provider. Recover the same submission
-        to check for a committed delivery. Starting a new one would be new
-        inference.
+        The request may have reached the provider. Recover the same submission to check for a committed delivery.
+        Starting a new one would be new inference.
         {#snippet actions()}
-          <button
-            type="button"
-            class="button button-secondary button-sm"
-            onclick={recover}
-            disabled={!key}
-          >
+          <button type="button" class="button button-secondary button-sm" onclick={recover} disabled={!key}>
             Recover committed delivery
           </button>
         {/snippet}
@@ -184,9 +149,7 @@
           aria-pressed={activeIndex === index}
           onclick={() => select(index)}
         >
-          Turn {index + 1}{turn.assistant.tool_calls?.length
-            ? ' · tools'
-            : ' · final'}
+          Turn {index + 1}{turn.assistant.tool_calls?.length ? ' · tools' : ' · final'}
         </button>
       {/each}
     </div>
@@ -205,9 +168,7 @@
                 {stateTitle(observation.type)} · {observation.phase}
               </strong>
               {#if observation.type === 'thinking' || observation.type === 'redacted_thinking'}
-                <span>
-                  Opaque reasoning dependency retained, content hidden.
-                </span>
+                <span> Opaque reasoning dependency retained, content hidden. </span>
               {:else if observation.type === 'text' && observation.text}
                 <span>{observation.text}</span>
               {:else if observation.type === 'tool_use' && observation.name}
@@ -220,8 +181,7 @@
     {/if}
     <div class="group">
       <h3>Assistant text</h3>
-      <pre class="code-block">{active.assistant.content ||
-          'No ordinary text'}</pre>
+      <pre class="code-block">{active.assistant.content || 'No ordinary text'}</pre>
       <p class="section-help">Finish reason: {active.finish}</p>
       {#if active.nativeUsageRaw}
         <details>
@@ -234,8 +194,8 @@
       <div class="group">
         <h3>Ready tool calls</h3>
         <p class="section-help">
-          Results are paired with these calls in order. Changing a result
-          creates a new continuation branch from this ready turn.
+          Results are paired with these calls in order. Changing a result creates a new continuation branch from this
+          ready turn.
         </p>
         {#each calls as call, index (call.id)}
           <div class="tool-call">
@@ -248,11 +208,8 @@
               <label for={`strict-tool-result-${index}`}>
                 Result for call {index + 1}
               </label>
-              <textarea
-                id={`strict-tool-result-${index}`}
-                bind:value={results[index]}
-                rows="3"
-                spellcheck="false"></textarea>
+              <textarea id={`strict-tool-result-${index}`} bind:value={results[index]} rows="3" spellcheck="false"
+              ></textarea>
             </div>
           </div>
         {/each}
@@ -260,14 +217,10 @@
           type="button"
           class="button button-primary"
           onclick={continueWithResults}
-          disabled={client.busy ||
-            !key ||
-            results.some((value) => !value?.trim())}
+          disabled={client.busy || !key || results.some((value) => !value?.trim())}
           aria-busy={client.key === 'next' || undefined}
         >
-          {client.key === 'next'
-            ? 'Submitting tool results…'
-            : 'Submit ordered tool results'}
+          {client.key === 'next' ? 'Submitting tool results…' : 'Submit ordered tool results'}
         </button>
       </div>
     {/if}

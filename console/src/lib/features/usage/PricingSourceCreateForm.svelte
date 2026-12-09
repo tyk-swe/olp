@@ -29,17 +29,10 @@
 <form class="card stack-card" onsubmit={onSubmit}>
   <div class="form-grid">
     <div class="form-field">
-      <label for="source-name">Source name</label><input
-        id="source-name"
-        bind:value={name}
-        required
-      />
+      <label for="source-name">Source name</label><input id="source-name" bind:value={name} required />
     </div>
     <div class="form-field">
-      <label for="source-format">Format</label><select
-        id="source-format"
-        bind:value={format}
-      >
+      <label for="source-format">Format</label><select id="source-format" bind:value={format}>
         {#each Object.entries(formatLabels) as [value, label] (value)}
           <option {value}>{label}</option>
         {/each}
@@ -58,9 +51,7 @@
           ? 'https://raw.githubusercontent.com/tyk-swe/olp/main/internal/providers/catalog/catalog.json'
           : 'https://prices.example.com/openai.json'}
       /><small id="source-url-help">
-        {format === 'catalog'
-          ? bundledCatalogHint(catalog)
-          : 'A JSON price list, fetched through the egress policy.'}
+        {format === 'catalog' ? bundledCatalogHint(catalog) : 'A JSON price list, fetched through the egress policy.'}
       </small>
     </div>
   </div>

@@ -6,15 +6,9 @@
   import { shortDigest } from '#lib/format.js';
   import NativeValueField from './NativeValueField.svelte';
   import { pluginOptionFields, pluginProfileGroups } from './profiles';
-  import {
-    listProviderProfiles,
-    type ProviderProfilePlugin
-  } from './providerProfiles';
+  import { listProviderProfiles, type ProviderProfilePlugin } from './providerProfiles';
   import { providerKeys } from '#lib/domain/providers/providerKeys.js';
-  import {
-    selectPluginProfile,
-    type ProviderEditValues
-  } from './providerEditor';
+  import { selectPluginProfile, type ProviderEditValues } from './providerEditor';
 
   let {
     values,
@@ -37,29 +31,19 @@
     queryFn: ({ signal }) => listProviderProfiles(signal)
   }));
   const groups = $derived(pluginProfileGroups(profiles.data ?? []));
-  const pinned = $derived(
-    values.profileId ? `${values.profileId}@${values.profileRevision}` : ''
-  );
+  const pinned = $derived(values.profileId ? `${values.profileId}@${values.profileRevision}` : '');
   const selected = $derived(pluginProfile(pinned));
 
   const options = $derived(pluginOptionFields(selected));
 
   /** The server's issue with an option's value, if any. */
   function optionIssue(name: string) {
-    return (
-      issues.find(
-        (issue) =>
-          issue.field === `configuration.options.plugin_options.${name}`
-      )?.message ?? ''
-    );
+    return issues.find((issue) => issue.field === `configuration.options.plugin_options.${name}`)?.message ?? '';
   }
 
   /** The catalogue's plugin profile pinned as `id@revision`. */
   function pluginProfile(pin: string) {
-    return profiles.data?.find(
-      (profile) =>
-        profile.kind === 'plugin' && `${profile.id}@${profile.revision}` === pin
-    );
+    return profiles.data?.find((profile) => profile.kind === 'plugin' && `${profile.id}@${profile.revision}` === pin);
   }
 
   /** Options may place the address, which the server sets again on save. */
@@ -83,12 +67,7 @@
   {#snippet control(attributes)}
     <select
       {...attributes}
-      aria-describedby={[
-        attributes['aria-describedby'],
-        `${idPrefix}-plugin-profile-help`
-      ]
-        .filter(Boolean)
-        .join(' ')}
+      aria-describedby={[attributes['aria-describedby'], `${idPrefix}-plugin-profile-help`].filter(Boolean).join(' ')}
       value={pinned}
       onchange={(event) => choose(event.currentTarget.value)}
       disabled={disabled ||
@@ -102,19 +81,14 @@
       {#if pinned && !selected}<option value={pinned}>
           {values.profileId} · digest {shortDigest(values.profileRevision)}
         </option>{/if}
-      {#each groups as group (group.plugin.digest)}<optgroup
-          label={build(group.plugin)}
-        >
-          {#each group.profiles as profile (profile.id)}<option
-              value={`${profile.id}@${profile.revision}`}
-            >
+      {#each groups as group (group.plugin.digest)}<optgroup label={build(group.plugin)}>
+          {#each group.profiles as profile (profile.id)}<option value={`${profile.id}@${profile.revision}`}>
               {`${profile.label} · ${build(group.plugin)}`}
             </option>{/each}
         </optgroup>{/each}
     </select>
     <small id={`${idPrefix}-plugin-profile-help`}>
-      The provider pins the plugin build by its digest. Moving to another build
-      of the plugin is a new revision.
+      The provider pins the plugin build by its digest. Moving to another build of the plugin is a new revision.
     </small>
   {/snippet}
 </FormField>
@@ -129,8 +103,7 @@
   </div>
 {:else if profiles.isSuccess && !groups.length}
   <p class="plugin-note full">
-    No approved plugin offers a profile yet. An owner installs a plugin and
-    approves its origins on the
+    No approved plugin offers a profile yet. An owner installs a plugin and approves its origins on the
     <a href={resolve('plugins')}>Plugins page</a>
     .
   </p>
@@ -157,15 +130,11 @@
         </div>{/if}
     </dl>
   </section>{/if}
-{#if options.length}<fieldset
-    class="plugin-options full"
-    disabled={disabled || !values.document.fieldsAvailable}
-  >
+{#if options.length}<fieldset class="plugin-options full" disabled={disabled || !values.document.fieldsAvailable}>
     <legend>Profile options</legend>
     <p class="plugin-note">
-      The profile places these settings in the upstream address, headers and
-      query parameters it declares, and hands them to the plugin. They are not
-      secret.
+      The profile places these settings in the upstream address, headers and query parameters it declares, and hands
+      them to the plugin. They are not secret.
     </p>
     <div class="form-grid">
       {#each options as option (option.name)}<NativeValueField

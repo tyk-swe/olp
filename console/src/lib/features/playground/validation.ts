@@ -1,33 +1,16 @@
-import {
-  isJsonObject,
-  parseJson as parseJsonValue
-} from '#lib/editing/json.js';
-import {
-  nativeObject,
-  replaceNative,
-  type NativeObject
-} from '#lib/nativeJson.js';
+import { isJsonObject, parseJson as parseJsonValue } from '#lib/editing/json.js';
+import { nativeObject, replaceNative, type NativeObject } from '#lib/nativeJson.js';
 import type { PlaygroundOperation } from '#lib/requestTemplates.js';
 import type { InspectRoutingInput, PlaygroundRequest } from './api';
 import { nativeOperationRequest } from './nativeOperation';
-import type {
-  Composer,
-  Mode,
-  PlaygroundPlan,
-  PlaygroundSurface
-} from './playgroundPlan';
+import type { Composer, Mode, PlaygroundPlan, PlaygroundSurface } from './playgroundPlan';
 import { fail, parseNativeValue, type Outcome } from './publicGateway';
 import { parseRoutingPreferences } from './routingPreferences';
 
 export { parseRoutingPreferences } from './routingPreferences';
 
 type PlaygroundTool = NonNullable<PlaygroundRequest['tools']>[number];
-type PlaygroundResponseSchema = {
-  type: 'json_schema';
-  name: string;
-  strict: true;
-  schema: Record<string, unknown>;
-};
+type PlaygroundResponseSchema = { type: 'json_schema'; name: string; strict: true; schema: Record<string, unknown> };
 
 type SubmitRequestInput = {
   advanced: boolean;
@@ -59,9 +42,7 @@ type InspectionRequestInput = {
 
 function parseJson(value: string): Outcome<unknown> {
   const parsed = parseJsonValue(value);
-  return parsed.ok
-    ? { ok: true, value: parsed.value }
-    : fail('Enter valid JSON.');
+  return parsed.ok ? { ok: true, value: parsed.value } : fail('Enter valid JSON.');
 }
 
 function parseTool(value: unknown): PlaygroundTool | null {
@@ -70,54 +51,31 @@ function parseTool(value: unknown): PlaygroundTool | null {
   if (typeof name !== 'string' || !name.trim()) return null;
   if (description !== undefined && typeof description !== 'string') return null;
   if (!Object.hasOwn(value, 'input_schema')) return null;
-  return {
-    name: name.trim(),
-    ...(description === undefined ? {} : { description }),
-    input_schema
-  };
+  return { name: name.trim(), ...(description === undefined ? {} : { description }), input_schema };
 }
 
-export function parseTools(
-  value: string
-): Outcome<PlaygroundTool[] | undefined> {
+export function parseTools(value: string): Outcome<PlaygroundTool[] | undefined> {
   if (!value.trim()) return { ok: true, value: undefined };
   const parsed = parseJson(value);
   if (!parsed.ok) return parsed;
   if (!Array.isArray(parsed.value)) {
-    return fail(
-      'Tools must be an array of name, description, and input_schema objects.'
-    );
+    return fail('Tools must be an array of name, description, and input_schema objects.');
   }
   const tools = parsed.value.map(parseTool);
   if (tools.some((tool) => tool === null)) {
-    return fail(
-      'Tools must be an array of name, description, and input_schema objects.'
-    );
+    return fail('Tools must be an array of name, description, and input_schema objects.');
   }
-  return {
-    ok: true,
-    value: tools.filter((tool): tool is PlaygroundTool => tool !== null)
-  };
+  return { ok: true, value: tools.filter((tool): tool is PlaygroundTool => tool !== null) };
 }
 
-export function parseResponseSchema(
-  value: string
-): Outcome<PlaygroundResponseSchema | undefined> {
+export function parseResponseSchema(value: string): Outcome<PlaygroundResponseSchema | undefined> {
   if (!value.trim()) return { ok: true, value: undefined };
   const parsed = parseJson(value);
   if (!parsed.ok) return parsed;
   if (!isJsonObject(parsed.value)) {
     return fail('The response schema must be a JSON object.');
   }
-  return {
-    ok: true,
-    value: {
-      type: 'json_schema',
-      name: 'playground_response',
-      strict: true,
-      schema: parsed.value
-    }
-  };
+  return { ok: true, value: { type: 'json_schema', name: 'playground_response', strict: true, schema: parsed.value } };
 }
 
 export function parseTemperature(value: string): Outcome<number | undefined> {
@@ -130,9 +88,7 @@ export function parseTemperature(value: string): Outcome<number | undefined> {
   return { ok: true, value: temperature };
 }
 
-export function parseMaxOutputTokens(
-  value: string
-): Outcome<number | undefined> {
+export function parseMaxOutputTokens(value: string): Outcome<number | undefined> {
   const trimmed = value.trim();
   if (!trimmed) return { ok: true, value: undefined };
   const tokens = Number(trimmed);
@@ -142,9 +98,7 @@ export function parseMaxOutputTokens(
   return { ok: true, value: tokens };
 }
 
-function playgroundRequestOperation(
-  operation: PlaygroundOperation
-): PlaygroundRequest['operation'] {
+function playgroundRequestOperation(operation: PlaygroundOperation): PlaygroundRequest['operation'] {
   switch (operation) {
     case 'generation':
     case 'token_count':
@@ -165,10 +119,7 @@ function parseAdvancedRequest(
   if (operation === 'translation') {
     return { ok: true, value: { model } };
   }
-  const raw = parseNativeValue(
-    rawJson,
-    'The request document must be valid JSON.'
-  );
+  const raw = parseNativeValue(rawJson, 'The request document must be valid JSON.');
   if (!raw.ok) return raw;
   if (!nativeObject(raw.value)) {
     return fail('The request document must be a JSON object.');
@@ -177,29 +128,16 @@ function parseAdvancedRequest(
 }
 
 function parseRequestControls(
-  input: Pick<
-    SubmitRequestInput,
-    'mode' | 'temperature' | 'maxOutputTokens' | 'toolsJson' | 'schemaJson'
-  >
-): Outcome<
-  Pick<
-    PlaygroundRequest,
-    'temperature' | 'max_output_tokens' | 'tools' | 'response_format'
-  >
-> {
+  input: Pick<SubmitRequestInput, 'mode' | 'temperature' | 'maxOutputTokens' | 'toolsJson' | 'schemaJson'>
+): Outcome<Pick<PlaygroundRequest, 'temperature' | 'max_output_tokens' | 'tools' | 'response_format'>> {
   const temperature = parseTemperature(input.temperature);
   if (!temperature.ok) return temperature;
   const maxOutputTokens = parseMaxOutputTokens(input.maxOutputTokens);
   if (!maxOutputTokens.ok) return maxOutputTokens;
-  const tools =
-    input.mode === 'tools'
-      ? parseTools(input.toolsJson)
-      : ({ ok: true, value: undefined } as const);
+  const tools = input.mode === 'tools' ? parseTools(input.toolsJson) : ({ ok: true, value: undefined } as const);
   if (!tools.ok) return tools;
   const responseFormat =
-    input.mode === 'structured'
-      ? parseResponseSchema(input.schemaJson)
-      : ({ ok: true, value: undefined } as const);
+    input.mode === 'structured' ? parseResponseSchema(input.schemaJson) : ({ ok: true, value: undefined } as const);
   if (!responseFormat.ok) return responseFormat;
   return {
     ok: true,
@@ -226,9 +164,7 @@ function inspectionNativeRequest(
     : fail('The native operation request must be a JSON object.');
 }
 
-export function buildInspectionInput(
-  input: InspectionRequestInput
-): Outcome<InspectRoutingInput> {
+export function buildInspectionInput(input: InspectionRequestInput): Outcome<InspectRoutingInput> {
   const preferences = parseRoutingPreferences(input.routing);
   if (!preferences.ok) return preferences;
   const route = input.model.trim();
@@ -248,20 +184,13 @@ export function buildInspectionInput(
   const dialect = input.plan.inspection.dialect;
   const request =
     input.plan.inspection.registeredNative || dialect === 'openai-completions'
-      ? inspectionNativeRequest(
-          input.rawJson,
-          route,
-          dialect ?? '',
-          input.stream
-        )
+      ? inspectionNativeRequest(input.rawJson, route, dialect ?? '', input.stream)
       : parseAdvancedRequest(input.operation, route, input.rawJson);
   if (!request.ok) return request;
   return { ok: true, value: { ...base, request: request.value, dialect } };
 }
 
-export function buildPlaygroundRequest(
-  input: SubmitRequestInput
-): Outcome<PlaygroundRequest> {
+export function buildPlaygroundRequest(input: SubmitRequestInput): Outcome<PlaygroundRequest> {
   const routing = parseRoutingPreferences(input.routing);
   if (!routing.ok) return routing;
   const model = input.model.trim();

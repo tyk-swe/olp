@@ -28,38 +28,23 @@ export function utf8ByteLength(text: string): number {
 }
 
 export function validateApiKey(key: string): Outcome<string> {
-  if (!key.startsWith('olp_') || key.length > 512)
-    return fail('Enter an inference API key for this route.');
+  if (!key.startsWith('olp_') || key.length > 512) return fail('Enter an inference API key for this route.');
   return { ok: true, value: key };
 }
 
 export function validatePublicRoute(route: string): Outcome<string> {
-  if (!validRouteSlug(route))
-    return fail('Choose an active published route slug.');
+  if (!validRouteSlug(route)) return fail('Choose an active published route slug.');
   return { ok: true, value: route };
 }
 
-export function publicGatewayHeaders(
-  key: string,
-  extra?: Readonly<Record<string, string>>
-): Headers {
-  return new Headers({
-    Authorization: `Bearer ${key}`,
-    'Cache-Control': 'no-store',
-    ...extra
-  });
+export function publicGatewayHeaders(key: string, extra?: Readonly<Record<string, string>>): Headers {
+  return new Headers({ Authorization: `Bearer ${key}`, 'Cache-Control': 'no-store', ...extra });
 }
 
-export function parseNativeValue(
-  source: string,
-  fallbackError: string,
-  maxBytes?: number
-): Outcome<NativeValue> {
+export function parseNativeValue(source: string, fallbackError: string, maxBytes?: number): Outcome<NativeValue> {
   const result = captureResult(() => parseNativeJSON(source, maxBytes));
   if (!result.ok) {
-    return fail(
-      result.error instanceof Error ? result.error.message : fallbackError
-    );
+    return fail(result.error instanceof Error ? result.error.message : fallbackError);
   }
   return { ok: true, value: result.value };
 }

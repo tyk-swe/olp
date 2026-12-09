@@ -1,10 +1,7 @@
 import { confirmMFA } from '#lib/session/mfaPrompt.svelte.js';
 import { reauthenticateWithPassword as submitPassword } from './api';
 
-export async function reauthenticateWithPassword(
-  ...input: Parameters<typeof submitPassword>
-): Promise<void> {
+export async function reauthenticateWithPassword(...input: Parameters<typeof submitPassword>): Promise<void> {
   const step = await submitPassword(...input);
-  if (step.kind === 'mfa')
-    await confirmMFA({ kind: 'challenge', challenge: step.challenge });
+  if (step.kind === 'mfa') await confirmMFA({ kind: 'challenge', challenge: step.challenge });
 }

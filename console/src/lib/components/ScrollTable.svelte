@@ -1,11 +1,7 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
 
-  let {
-    label,
-    busy,
-    children
-  }: { label: string; busy?: boolean; children: Snippet } = $props();
+  let { label, busy, children }: { label: string; busy?: boolean; children: Snippet } = $props();
 
   let shell = $state<HTMLDivElement>();
   let canScrollLeft = $state(false);
@@ -14,8 +10,7 @@
   function measure() {
     if (!shell) return;
     canScrollLeft = shell.scrollLeft > 1;
-    canScrollRight =
-      shell.scrollLeft + shell.clientWidth < shell.scrollWidth - 1;
+    canScrollRight = shell.scrollLeft + shell.clientWidth < shell.scrollWidth - 1;
   }
 
   $effect(() => {
@@ -30,11 +25,7 @@
   });
 </script>
 
-<div
-  class="scroll-table"
-  data-scroll-left={canScrollLeft || undefined}
-  data-scroll-right={canScrollRight || undefined}
->
+<div class="scroll-table" data-scroll-left={canScrollLeft || undefined} data-scroll-right={canScrollRight || undefined}>
   <!-- svelte-ignore a11y_no_noninteractive_tabindex (Keyboard focus enables scrolling the table.) -->
   <div
     bind:this={shell}
@@ -72,22 +63,14 @@
     left: 1px;
     border-top-left-radius: var(--radius-card);
     border-bottom-left-radius: var(--radius-card);
-    background: linear-gradient(
-      to right,
-      color-mix(in srgb, var(--foreground) 8%, transparent),
-      transparent
-    );
+    background: linear-gradient(to right, color-mix(in srgb, var(--foreground) 8%, transparent), transparent);
   }
 
   .scroll-table::after {
     right: 1px;
     border-top-right-radius: var(--radius-card);
     border-bottom-right-radius: var(--radius-card);
-    background: linear-gradient(
-      to left,
-      color-mix(in srgb, var(--foreground) 8%, transparent),
-      transparent
-    );
+    background: linear-gradient(to left, color-mix(in srgb, var(--foreground) 8%, transparent), transparent);
   }
 
   .scroll-table[data-scroll-left]::before,

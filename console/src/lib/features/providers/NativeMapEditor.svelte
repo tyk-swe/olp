@@ -1,10 +1,5 @@
 <script lang="ts">
-  import {
-    IncompleteJSON,
-    nativeEntries,
-    nativeObject,
-    type NativePath
-  } from '#lib/nativeJson.js';
+  import { IncompleteJSON, nativeEntries, nativeObject, type NativePath } from '#lib/nativeJson.js';
   import type { ConfigurationDraft } from './configurationDraft.svelte';
   import type { FieldSchema } from './providerProfiles';
   import NativeValueField from './NativeValueField.svelte';
@@ -33,17 +28,12 @@
   const entries = $derived(nativeObject(value) ? nativeEntries(value) : []);
   const valid = $derived(value === undefined || nativeObject(value));
   const available = $derived(
-    fields
-      ? Object.keys(fields).filter(
-          (key) => !entries.some(([name]) => name === key)
-        )
-      : undefined
+    fields ? Object.keys(fields).filter((key) => !entries.some(([name]) => name === key)) : undefined
   );
   function add() {
     issue = '';
     if (!name || !valid) {
-      issue =
-        'Choose a field name and correct the current object before adding a value.';
+      issue = 'Choose a field name and correct the current object before adding a value.';
       return;
     }
     if (entries.some(([key]) => key === name)) {
@@ -56,12 +46,7 @@
     }
     draft.set(
       [...path, name],
-      native
-        ? new IncompleteJSON(
-            '',
-            'Enter a JSON value, or choose native null explicitly.'
-          )
-        : ''
+      native ? new IncompleteJSON('', 'Enter a JSON value, or choose native null explicitly.') : ''
     );
     name = '';
     onChange();
@@ -71,8 +56,7 @@
 <fieldset class="native-map" {disabled}>
   <legend>{title}</legend>
   {#if !valid}<p class="inline-problem" role="alert">
-      This setting must be a JSON object. Correct the advanced JSON or remove
-      it.
+      This setting must be a JSON object. Correct the advanced JSON or remove it.
     </p>
     <button
       class="button button-secondary"
@@ -97,32 +81,19 @@
       {onChange}
     />
   {/each}
-  {#if available?.length === 0}<p class="muted">
-      No additional fields are declared here by this profile.
-    </p>
+  {#if available?.length === 0}<p class="muted">No additional fields are declared here by this profile.</p>
   {:else}
     <div class="add-row">
       <div class="form-field">
         <label for={`${idPrefix}-name`}>{title} field</label>
         {#if available}<select id={`${idPrefix}-name`} bind:value={name}>
-            <option value="">
-              Choose a field
-            </option>{#each available as option (option)}<option value={option}>
+            <option value=""> Choose a field </option>{#each available as option (option)}<option value={option}>
                 {fields?.[option]?.title ?? option}
               </option>{/each}
           </select>
-        {:else}<input
-            id={`${idPrefix}-name`}
-            bind:value={name}
-            autocomplete="off"
-          />{/if}
+        {:else}<input id={`${idPrefix}-name`} bind:value={name} autocomplete="off" />{/if}
       </div>
-      <button
-        class="button button-secondary"
-        type="button"
-        onclick={add}
-        disabled={disabled || !valid}
-      >
+      <button class="button button-secondary" type="button" onclick={add} disabled={disabled || !valid}>
         Add {title.toLowerCase()} field
       </button>
     </div>

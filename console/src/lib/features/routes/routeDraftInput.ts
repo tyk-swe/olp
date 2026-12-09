@@ -1,14 +1,7 @@
-import type {
-  CreateRouteDraftInput,
-  ReplaceRouteDraftInput
-} from '#lib/features/routes/api.js';
+import type { CreateRouteDraftInput, ReplaceRouteDraftInput } from '#lib/features/routes/api.js';
 import { emptyBehavior, type RouteBehavior } from './routeBehavior';
 import type { RouteEditorValues } from './routeEditor';
-import {
-  providerModel,
-  type EditableTarget,
-  type RouteModelOption
-} from './routeTargetModel';
+import { providerModel, type EditableTarget, type RouteModelOption } from './routeTargetModel';
 
 function behaviorFields(behavior: RouteBehavior | undefined) {
   const value = behavior ?? emptyBehavior();
@@ -25,25 +18,18 @@ function behaviorFields(behavior: RouteBehavior | undefined) {
     responses_mcp_items: value.responses_mcp_items,
     run_limits: value.run_limits,
     passthrough: value.passthrough ?? null,
-    ...(value.caller_cost_exempt !== undefined
-      ? { caller_cost_exempt: value.caller_cost_exempt }
-      : {}),
+    ...(value.caller_cost_exempt !== undefined ? { caller_cost_exempt: value.caller_cost_exempt } : {}),
     ...(value.provider_fetched_documents !== undefined
       ? { provider_fetched_documents: value.provider_fetched_documents }
       : {}),
-    ...(value.max_body_bytes !== undefined
-      ? { max_body_bytes: value.max_body_bytes }
-      : {})
+    ...(value.max_body_bytes !== undefined ? { max_body_bytes: value.max_body_bytes } : {})
   };
 }
 
 function roleFields(target: EditableTarget) {
   return {
     tags: target.tags ?? [],
-    shadow:
-      target.shadowSampleRate == null
-        ? null
-        : { sample_rate: target.shadowSampleRate }
+    shadow: target.shadowSampleRate == null ? null : { sample_rate: target.shadowSampleRate }
   };
 }
 
@@ -61,10 +47,7 @@ export function buildCreateRouteDraftInput(
     ...behaviorFields(values.behavior),
     targets: values.targets.map((target) => {
       const model = providerModel(target, modelOptions);
-      if (!model)
-        throw new Error(
-          `Route target ${target.providerModelId} is not in the provider model inventory.`
-        );
+      if (!model) throw new Error(`Route target ${target.providerModelId} is not in the provider model inventory.`);
       return {
         provider_id: model.providerId,
         provider_model: model.upstreamModel,
@@ -77,9 +60,7 @@ export function buildCreateRouteDraftInput(
   };
 }
 
-export function buildReplaceRouteDraftInput(
-  values: RouteEditorValues
-): ReplaceRouteDraftInput {
+export function buildReplaceRouteDraftInput(values: RouteEditorValues): ReplaceRouteDraftInput {
   return {
     slug: values.slug,
     operations: values.operations,

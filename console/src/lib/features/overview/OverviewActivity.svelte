@@ -26,13 +26,10 @@
     <div>
       <h2 id="activity-title">Recent requests</h2>
       <p class="section-help">
-        Request history keeps operational metadata, never prompts, outputs, tool
-        data or uploaded files.
+        Request history keeps operational metadata, never prompts, outputs, tool data or uploaded files.
       </p>
     </div>
-    <a class="button button-quiet button-sm" href={resolve('requests')}>
-      Explore requests
-    </a>
+    <a class="button button-quiet button-sm" href={resolve('requests')}> Explore requests </a>
   </div>
   {#if services.pending}
     <Skeleton label="Loading recent request metadata…" rows={2} />
@@ -49,34 +46,27 @@
     </Callout>
   {:else if !services.limitsEnforced}
     <EmptyState title="Request history is not retained yet">
-      This installation does not store request metadata, so recent requests
-      cannot be listed here.
+      This installation does not store request metadata, so recent requests cannot be listed here.
     </EmptyState>
   {:else}
     <QueryView
       query={recentRequests}
       compact
       loading="Loading recent request metadata…"
-      failure={errorMessage(
-        recentRequests.error,
-        'Recent request metadata is unavailable.'
-      )}
+      failure={errorMessage(recentRequests.error, 'Recent request metadata is unavailable.')}
       retryLabel="Try again"
       emptyWhen={!recentRequests.data?.items.length}
     >
       {#snippet empty()}
         <EmptyState title="No request metadata yet">
-          Successful and failed attempts will appear here after a route is
-          active.
+          Successful and failed attempts will appear here after a route is active.
         </EmptyState>
       {/snippet}
       <ScrollTable label="Five most recent requests">
         <table class="data-table">
           <thead>
             <tr>
-              <th>Started</th><th>Route</th><th>Operation</th><th>
-                Status
-              </th><th class="num">Latency</th><th>
+              <th>Started</th><th>Route</th><th>Operation</th><th> Status </th><th class="num">Latency</th><th>
                 <span class="sr-only">Details</span>
               </th>
             </tr>
@@ -89,29 +79,17 @@
                 <td>{request.operation} · {request.surface}</td>
 
                 <td>
-                  <span
-                    class="badge {statusTone(
-                      request.status_code,
-                      request.error_class
-                    )}"
-                  >
+                  <span class="badge {statusTone(request.status_code, request.error_class)}">
                     {statusLabel(request.status_code, request.error_class)}
                   </span>
                 </td>
 
                 <td class="num">
-                  {request.total_latency_ms == null
-                    ? '—'
-                    : `${request.total_latency_ms} ms`}
+                  {request.total_latency_ms == null ? '—' : `${request.total_latency_ms} ms`}
                 </td>
 
                 <td>
-                  <a
-                    class="table-link"
-                    href={resolve(`requests/${request.id}`)}
-                  >
-                    View timeline
-                  </a>
+                  <a class="table-link" href={resolve(`requests/${request.id}`)}> View timeline </a>
                 </td>
               </tr>
             {/each}

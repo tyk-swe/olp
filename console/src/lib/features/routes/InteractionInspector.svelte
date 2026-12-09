@@ -5,23 +5,13 @@
 
   type Inspection = components['schemas']['InteractionInspection'];
   type Incompatibility = components['schemas']['InteractionIncompatibility'];
-  let {
-    inspection,
-    incompatibility
-  }: {
-    inspection?: Inspection | null;
-    incompatibility?: Incompatibility | null;
-  } = $props();
+  let { inspection, incompatibility }: { inspection?: Inspection | null; incompatibility?: Incompatibility | null } =
+    $props();
 
   const effective = $derived(inspection?.effective_request);
   const obligations = $derived(inspection?.obligations);
   const hasDetails = $derived(
-    Boolean(
-      effective ||
-      inspection?.semantic_context?.length ||
-      inspection?.dispositions?.length ||
-      obligations
-    )
+    Boolean(effective || inspection?.semantic_context?.length || inspection?.dispositions?.length || obligations)
   );
   const status = $derived(inspection?.status ?? 'not_inspected');
   const evidence = $derived(inspection?.evidence ?? []);
@@ -47,18 +37,14 @@
     {/if}
     {#if status === 'not_inspected'}
       <p class="scope-note">
-        Tuple eligibility only. Supply a native request to inspect the effective
-        invocation and return contract.
+        Tuple eligibility only. Supply a native request to inspect the effective invocation and return contract.
       </p>
     {:else if status === 'transformed'}
-      <p class="scope-note">
-        Transformed route behavior is shown without a strict interaction
-        qualification.
-      </p>
+      <p class="scope-note">Transformed route behavior is shown without a strict interaction qualification.</p>
     {:else}
       <p class="scope-note">
-        Planner result only. Inspection does not send provider inference, create
-        jobs, or run tools. Admission is not a quality test.
+        Planner result only. Inspection does not send provider inference, create jobs, or run tools. Admission is not a
+        quality test.
       </p>
     {/if}
     {#if hasDetails}
@@ -71,9 +57,7 @@
           <dd>{label(inspection?.ingress_dialect)}</dd>
           <dt>OIF</dt>
           <dd>
-            {inspection?.representation === 'oif'
-              ? 'Source-preserving operation document'
-              : 'Not established'}
+            {inspection?.representation === 'oif' ? 'Source-preserving operation document' : 'Not established'}
           </dd>
           <dt>Egress</dt>
           <dd>{label(inspection?.egress_dialect)}</dd>
@@ -81,8 +65,7 @@
           <dd>{label(inspection?.return_dialect)}</dd>
           <dt>Profile</dt>
           <dd>
-            {inspection?.profile_id ??
-              'Not established'}{#if inspection?.profile_revision}
+            {inspection?.profile_id ?? 'Not established'}{#if inspection?.profile_revision}
               · revision {inspection.profile_revision}{/if}
           </dd>
           {#if inspection?.serving}
@@ -97,14 +80,10 @@
                 ? 'observed'
                 : inspection.serving.principal_declared
                   ? 'declared'
-                  : 'unknown'} · region {inspection.serving.region_declared
+                  : 'unknown'} · region {inspection.serving.region_declared ? 'declared' : 'unknown'} · resource scope {inspection
+                .serving.resource_scope_declared
                 ? 'declared'
-                : 'unknown'} · resource scope {inspection.serving
-                .resource_scope_declared
-                ? 'declared'
-                : 'unknown'} · snapshot {inspection.serving.snapshot_declared
-                ? 'declared'
-                : 'unknown'}
+                : 'unknown'} · snapshot {inspection.serving.snapshot_declared ? 'declared' : 'unknown'}
             </dd>
           {/if}
         </dl>
@@ -119,9 +98,7 @@
                 </strong>
                 <span>
                   {#each turn.parts as part, index (index)}
-                    {index > 0 ? ', then ' : ''}{label(
-                      part.kind
-                    )}{#if part.call_ordinal}
+                    {index > 0 ? ', then ' : ''}{label(part.kind)}{#if part.call_ordinal}
                       {part.call_ordinal}{/if}
                   {/each}
                   {#if turn.omitted_parts}
@@ -135,9 +112,8 @@
               {effective.omitted_turns} further input entries hidden.
             </p>{/if}
           <p class="scope-note">
-            Tool numbers link results to earlier calls when the native request
-            carries an explicit ID. Content, tool names, arguments, schemas,
-            IDs, and opaque state stay hidden.
+            Tool numbers link results to earlier calls when the native request carries an explicit ID. Content, tool
+            names, arguments, schemas, IDs, and opaque state stay hidden.
           </p>
         {/if}
         {#if effective?.fields?.length}
@@ -146,9 +122,7 @@
             <table class="data-table">
               <thead>
                 <tr>
-                  <th>Field</th><th>Presence</th><th>Origin</th><th>
-                    Safe value
-                  </th>
+                  <th>Field</th><th>Presence</th><th>Origin</th><th> Safe value </th>
                 </tr>
               </thead>
               <tbody>
@@ -168,8 +142,7 @@
             </table>
           </ScrollTable>
           {#if effective.redacted_native_fields}<p class="scope-note">
-              {effective.redacted_native_fields} unknown native fields hidden with
-              their names.
+              {effective.redacted_native_fields} unknown native fields hidden with their names.
             </p>{/if}
         {/if}
         {#if inspection?.semantic_context?.length}
@@ -189,8 +162,7 @@
               </li>{/each}
           </ul>
           {#if inspection.omitted_dispositions}<p class="scope-note">
-              {inspection.omitted_dispositions} further dispositions collapsed or
-              hidden.
+              {inspection.omitted_dispositions} further dispositions collapsed or hidden.
             </p>{/if}
         {/if}
         {#if obligations}
@@ -219,19 +191,15 @@
             <dd>{obligations.guard_results ? 'Required' : 'None declared'}</dd>
             <dt>Ambiguous failover</dt>
             <dd>
-              {obligations.reject_ambiguous_failover
-                ? 'Rejected'
-                : 'Contract dependent'}
+              {obligations.reject_ambiguous_failover ? 'Rejected' : 'Contract dependent'}
             </dd>
           </dl>
         {/if}
       </details>
     {/if}
     <p class="scope-note">
-      Evidence scope: {evidence.length
-        ? evidence.map(label).join(' · ')
-        : 'Unknown'}. Provider connectivity, declared capability, deterministic
-      plan admission, and empirical quality are separate evidence.
+      Evidence scope: {evidence.length ? evidence.map(label).join(' · ') : 'Unknown'}. Provider connectivity, declared
+      capability, deterministic plan admission, and empirical quality are separate evidence.
     </p>
   </div>
 {/if}

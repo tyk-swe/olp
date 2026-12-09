@@ -47,15 +47,8 @@
 
 <PageTitle title="Projects" />
 
-<PageHeader
-  title="Projects"
-  description="Projects group API keys, routes and limits for a team or app"
->
-  {#snippet actions()}{#if canCreate}<button
-        class="button button-primary"
-        type="button"
-        onclick={startCreate}
-      >
+<PageHeader title="Projects" description="Projects group API keys, routes and limits for a team or app">
+  {#snippet actions()}{#if canCreate}<button class="button button-primary" type="button" onclick={startCreate}>
         New project
       </button>{/if}{/snippet}
 </PageHeader>
@@ -73,11 +66,7 @@
       {canCreate
         ? 'Create a project to give a team its own keys, routes and limits.'
         : 'Ask an owner to add you to a project.'}
-      {#snippet action()}{#if canCreate}<button
-            class="button button-primary"
-            type="button"
-            onclick={startCreate}
-          >
+      {#snippet action()}{#if canCreate}<button class="button button-primary" type="button" onclick={startCreate}>
             New project
           </button>{/if}{/snippet}
     </EmptyState>
@@ -94,10 +83,7 @@
               </a>
             </td>
             <td>
-              <StatusBadge
-                label={project.role === 'manager' ? 'Manager' : 'Viewer'}
-                tone="neutral"
-              />
+              <StatusBadge label={project.role === 'manager' ? 'Manager' : 'Viewer'} tone="neutral" />
             </td>
           </tr>
         {/each}
@@ -125,9 +111,7 @@
             {creation.error}
           </Callout>{/if}
         <div class="form-actions">
-          <button class="button button-secondary" type="button" onclick={close}>
-            Cancel
-          </button>
+          <button class="button button-secondary" type="button" onclick={close}> Cancel </button>
           <button
             class="button button-primary"
             type="submit"

@@ -22,9 +22,5 @@ export async function listSessionPage(
 }
 
 export async function revokeSession(id: string): Promise<void> {
-  ensureOk(
-    await apiClient.DELETE('/api/v1/sessions/{session_id}', {
-      params: { path: { session_id: id } }
-    })
-  );
+  ensureOk(await apiClient.DELETE('/api/v1/sessions/{session_id}', { params: { path: { session_id: id } } }));
 }

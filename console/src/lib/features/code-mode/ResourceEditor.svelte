@@ -1,9 +1,5 @@
 <script lang="ts">
-  import type {
-    CodeAccount,
-    CodePool,
-    CodeRoute
-  } from '#lib/features/code-mode/api.js';
+  import type { CodeAccount, CodePool, CodeRoute } from '#lib/features/code-mode/api.js';
   import type { CodeEditing, PaidTargetOption } from './presentation';
   import AccountEditor from './AccountEditor.svelte';
   import BudgetEditor from './BudgetEditor.svelte';
@@ -36,14 +32,7 @@
     onCancel: () => void;
   } = $props();
 
-  const shared = $derived({
-    projectId,
-    allowed,
-    onDraftChange,
-    onBusyChange,
-    onSaved,
-    onCancel
-  });
+  const shared = $derived({ projectId, allowed, onDraftChange, onBusyChange, onSaved, onCancel });
 </script>
 
 {#if editing.kind === 'accounts'}
@@ -51,13 +40,7 @@
 {:else if editing.kind === 'pools'}
   <PoolEditor current={editing.current} {accounts} {...shared} />
 {:else if editing.kind === 'routes'}
-  <RouteEditor
-    current={editing.current}
-    {pools}
-    {accounts}
-    {providers}
-    {...shared}
-  />
+  <RouteEditor current={editing.current} {pools} {accounts} {providers} {...shared} />
 {:else}
   <BudgetEditor current={editing.current} {routes} {...shared} />
 {/if}

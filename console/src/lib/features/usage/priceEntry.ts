@@ -1,21 +1,11 @@
 import { formProblem, type Validation } from '#lib/editing/validation.js';
 import type { components } from '#lib/management/schema.js';
-import {
-  optionalDecimal,
-  tierRows,
-  toolFeeRows,
-  windowsDraft
-} from './pricingValidation';
+import { optionalDecimal, tierRows, toolFeeRows, windowsDraft } from './pricingValidation';
 
 export type ToolFeeRow = { name: string; fee: string };
 export type ContainerFeeRow = { tier: string; fee: string };
 export type TierRow = { threshold: string; rates: Record<string, string> };
-export type WindowPeriodRow = {
-  days: number[];
-  start: string;
-  end: string;
-  multiplier: string;
-};
+export type WindowPeriodRow = { days: number[]; start: string; end: string; multiplier: string };
 
 export type PriceFieldValues = {
   inputPrice: string;
@@ -44,9 +34,7 @@ export type PriceFieldValues = {
 };
 
 type PriceTextField = {
-  [Key in keyof PriceFieldValues]: PriceFieldValues[Key] extends string
-    ? Key
-    : never;
+  [Key in keyof PriceFieldValues]: PriceFieldValues[Key] extends string ? Key : never;
 }[keyof PriceFieldValues];
 
 export const priceInputs: readonly {
@@ -56,12 +44,7 @@ export const priceInputs: readonly {
   readonly placeholder: string;
   readonly help?: string;
 }[] = [
-  {
-    key: 'inputPrice',
-    id: 'input-price',
-    label: 'Input / million',
-    placeholder: '2.50'
-  },
+  { key: 'inputPrice', id: 'input-price', label: 'Input / million', placeholder: '2.50' },
   {
     key: 'cachedInputPrice',
     id: 'cached-input-price',
@@ -90,24 +73,9 @@ export const priceInputs: readonly {
     placeholder: '6.00',
     help: 'Defaults to the cache write rate, then input.'
   },
-  {
-    key: 'outputPrice',
-    id: 'output-price',
-    label: 'Output / million',
-    placeholder: '10.00'
-  },
-  {
-    key: 'unitPrice',
-    id: 'unit-price',
-    label: 'Media unit price',
-    placeholder: '0.04'
-  },
-  {
-    key: 'audioInputPrice',
-    id: 'audio-input-price',
-    label: 'Audio input / million',
-    placeholder: '4.00'
-  },
+  { key: 'outputPrice', id: 'output-price', label: 'Output / million', placeholder: '10.00' },
+  { key: 'unitPrice', id: 'unit-price', label: 'Media unit price', placeholder: '0.04' },
+  { key: 'audioInputPrice', id: 'audio-input-price', label: 'Audio input / million', placeholder: '4.00' },
   {
     key: 'cachedAudioInputPrice',
     id: 'cached-audio-input-price',
@@ -150,12 +118,7 @@ export const priceInputs: readonly {
     placeholder: '0.01',
     help: 'Charged once per successful attempt.'
   },
-  {
-    key: 'trainingPrice',
-    id: 'training-price',
-    label: 'Training / million tokens',
-    placeholder: '8.00'
-  },
+  { key: 'trainingPrice', id: 'training-price', label: 'Training / million tokens', placeholder: '8.00' },
   {
     key: 'storagePrice',
     id: 'storage-price',
@@ -266,9 +229,7 @@ type PriceEntryPayload = Record<DecimalFieldName, string | null> & {
   windows: components['schemas']['PriceWindows'] | null;
 };
 
-export function priceEntryFields(
-  values: PriceFieldValues
-): Validation<PriceEntryPayload, never> {
+export function priceEntryFields(values: PriceFieldValues): Validation<PriceEntryPayload, never> {
   const decimals: Partial<Record<DecimalFieldName, string | null>> = {};
   for (const [apiKey, formKey] of decimalFieldMapping) {
     const parsed = optionalDecimal(values[formKey]);
@@ -299,27 +260,19 @@ export function priceEntryFields(
 }
 
 // Keep decimal fees as source strings; numbers lose precision before server settlement.
-export function containerFeeRows(
-  rows: ContainerFeeRow[]
-): Validation<Record<string, string> | null, never> {
+export function containerFeeRows(rows: ContainerFeeRow[]): Validation<Record<string, string> | null, never> {
   const fees: Record<string, string> = {};
   for (const row of rows) {
     const tier = row.tier.trim();
     if (!tier && !row.fee.trim()) continue;
-    if (!/^[1-9][0-9]{0,4}g$/.test(tier))
-      return formProblem(
-        'Enter a container memory tier such as 1g, 4g or 16g.'
-      );
-    if (Object.hasOwn(fees, tier))
-      return formProblem(`Container tier ${tier} is listed twice.`);
+    if (!/^[1-9][0-9]{0,4}g$/.test(tier)) return formProblem('Enter a container memory tier such as 1g, 4g or 16g.');
+    if (Object.hasOwn(fees, tier)) return formProblem(`Container tier ${tier} is listed twice.`);
     const fee = optionalDecimal(row.fee);
     if (!fee.ok) return fee;
-    if (fee.value === null)
-      return formProblem(`Enter a session fee for container tier ${tier}.`);
+    if (fee.value === null) return formProblem(`Enter a session fee for container tier ${tier}.`);
     fees[tier] = fee.value;
   }
   const count = Object.keys(fees).length;
-  if (count > 16)
-    return formProblem('At most 16 container memory tiers per price.');
+  if (count > 16) return formProblem('At most 16 container memory tiers per price.');
   return { ok: true, value: count ? fees : null };
 }

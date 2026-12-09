@@ -32,11 +32,7 @@
     <select
       id={prefix + '-provider-' + model}
       value={target?.provider_id ?? ''}
-      onchange={(event) =>
-        onchange({
-          ...targets,
-          [model]: { provider_id: event.currentTarget.value, slot_id: '' }
-        })}
+      onchange={(event) => onchange({ ...targets, [model]: { provider_id: event.currentTarget.value, slot_id: '' } })}
     >
       <option value="">{emptyLabel}</option>
       {#each providers as provider (provider.id)}<option value={provider.id}>
@@ -56,13 +52,7 @@
         id={prefix + '-slot-' + model}
         value={target.slot_id ?? ''}
         onchange={(event) =>
-          onchange({
-            ...targets,
-            [model]: {
-              provider_id: target.provider_id,
-              slot_id: event.currentTarget.value
-            }
-          })}
+          onchange({ ...targets, [model]: { provider_id: target.provider_id, slot_id: event.currentTarget.value } })}
         required
       >
         <option value="">Choose a credential slot</option>

@@ -5,10 +5,7 @@
   import { usePrincipalLifetime } from '#lib/editing/mutationIntent.svelte.js';
   import { createQuery } from '@tanstack/svelte-query';
   import { providerKeys } from '#lib/domain/providers/providerKeys.js';
-  import {
-    networkCredentialPath,
-    type ConfigurationDraft
-  } from './configurationDraft.svelte';
+  import { networkCredentialPath, type ConfigurationDraft } from './configurationDraft.svelte';
   import type { ProviderEditor } from './providerEditor.svelte';
   import { listNetworkCredentials } from './providerProfiles';
   import { formatDate } from '#lib/format.js';
@@ -19,13 +16,8 @@
     idPrefix,
     disabled,
     onChange
-  }: {
-    editor: ProviderEditor;
-    draft: ConfigurationDraft;
-    idPrefix: string;
-    disabled: boolean;
-    onChange: () => void;
-  } = $props();
+  }: { editor: ProviderEditor; draft: ConfigurationDraft; idPrefix: string; disabled: boolean; onChange: () => void } =
+    $props();
   const editorView = $derived(editor.view);
   const provider = $derived(editor.snapshot.data?.provider);
   let secret = $state('');
@@ -39,10 +31,7 @@
     enabled: Boolean(provider)
   }));
   const selected = $derived(draft.text(networkCredentialPath));
-  const missing = $derived(
-    selected &&
-      !credentials.data?.some((credential) => credential.id === selected)
-  );
+  const missing = $derived(selected && !credentials.data?.some((credential) => credential.id === selected));
   async function create() {
     if (editingDisabled) return;
     const submitted = secret;
@@ -68,10 +57,7 @@
 <div class="network-credentials">
   {#if editorView.refreshPending}
     <Callout tone="warning">
-      <p role="status">
-        The network credential change succeeded. Refresh the view before another
-        change.
-      </p>
+      <p role="status">The network credential change succeeded. Refresh the view before another change.</p>
       {#snippet actions()}<button
           type="button"
           class="button button-secondary button-sm"
@@ -89,29 +75,21 @@
       value={selected}
       disabled={editingDisabled}
       onchange={(event) => {
-        draft.set(
-          networkCredentialPath,
-          event.currentTarget.value || undefined
-        );
+        draft.set(networkCredentialPath, event.currentTarget.value || undefined);
         onChange();
       }}
     >
       <option value="">No proxy or client-certificate credential</option>
-      {#if missing}<option value={selected}>
-          Saved reference unavailable
-        </option>{/if}
+      {#if missing}<option value={selected}> Saved reference unavailable </option>{/if}
       {#each credentials.data ?? [] as credential (credential.id)}<option
           value={credential.id}
           disabled={Boolean(credential.revoked_at)}
         >
-          Version {credential.version}{credential.revoked_at
-            ? ' · revoked'
-            : ''}
+          Version {credential.version}{credential.revoked_at ? ' · revoked' : ''}
         </option>{/each}
     </select>
     <small>
-      Only unrevoked credentials owned by this connection can be selected.
-      Values are encrypted and never returned.
+      Only unrevoked credentials owned by this connection can be selected. Values are encrypted and never returned.
     </small>
   </div>
   {#if credentials.isError}<p class="inline-problem" role="alert">
@@ -125,13 +103,11 @@
     </p>{/if}
   <Advanced label="Add or revoke network credentials">
     <p class="muted">
-      Store proxy authentication or a matching client certificate and key as a
-      new encrypted version. Public trust roots belong in the connection fields.
+      Store proxy authentication or a matching client certificate and key as a new encrypted version. Public trust roots
+      belong in the connection fields.
     </p>
     <div class="form-field">
-      <label for={`${idPrefix}-secret`}>
-        Network credential JSON (write only)
-      </label><input
+      <label for={`${idPrefix}-secret`}> Network credential JSON (write only) </label><input
         id={`${idPrefix}-secret`}
         type="password"
         bind:value={secret}
@@ -141,21 +117,12 @@
         disabled={editingDisabled}
       />
     </div>
-    <button
-      class="button button-secondary store"
-      type="button"
-      onclick={create}
-      disabled={editingDisabled || !secret}
-    >
+    <button class="button button-secondary store" type="button" onclick={create} disabled={editingDisabled || !secret}>
       Store and select network credential
     </button>
-    {#each credentials.data ?? [] as credential (credential.id)}<div
-        class="credential-row"
-      >
+    {#each credentials.data ?? [] as credential (credential.id)}<div class="credential-row">
         <span>
-          Version {credential.version} · {formatDate(
-            credential.created_at
-          )}{credential.revoked_at ? ' · revoked' : ''}
+          Version {credential.version} · {formatDate(credential.created_at)}{credential.revoked_at ? ' · revoked' : ''}
         </span>{#if !credential.revoked_at}<button
             class="button button-danger button-sm"
             type="button"

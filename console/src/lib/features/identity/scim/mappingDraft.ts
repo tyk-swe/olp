@@ -1,11 +1,7 @@
 import { validated, type Validation } from '#lib/editing/validation.js';
 import type { Mapping } from './api';
 
-export type Membership = {
-  id: string;
-  value: string;
-  role: NonNullable<Mapping['projects']>[number]['role'];
-};
+export type Membership = { id: string; value: string; role: NonNullable<Mapping['projects']>[number]['role'] };
 export type MappingDraft = {
   role: NonNullable<Mapping['role']> | '';
   scope: NonNullable<Mapping['accessScope']>;
@@ -19,18 +15,9 @@ function projectError(member: Membership, index: number, all: Membership[]) {
     : 'Choose each project at most once.';
 }
 
-export function validateMapping({
-  role,
-  scope,
-  memberships
-}: MappingDraft): Validation<Mapping, string> {
+export function validateMapping({ role, scope, memberships }: MappingDraft): Validation<Mapping, string> {
   return validated<Mapping, string>(
-    Object.fromEntries(
-      memberships.map((member, index) => [
-        member.id,
-        projectError(member, index, memberships)
-      ])
-    ),
+    Object.fromEntries(memberships.map((member, index) => [member.id, projectError(member, index, memberships)])),
     () => ({
       ...(role ? { role } : {}),
       accessScope: scope,

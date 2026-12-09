@@ -32,10 +32,7 @@ export class GrantEnrollmentState {
       allowed: () => boolean;
       reportTransientErrors?: boolean;
       error: (message: string, failure?: unknown) => void;
-      completed: (
-        completion: GrantEnrollmentCompletion,
-        context: CompletionContext
-      ) => void | Promise<void>;
+      completed: (completion: GrantEnrollmentCompletion, context: CompletionContext) => void | Promise<void>;
     }
   ) {
     this.lifetime = usePrincipalLifetime(() => this.abandon());
@@ -83,11 +80,7 @@ export class GrantEnrollmentState {
     }
   }
 
-  private async completed(
-    completion: GrantEnrollmentCompletion,
-    enrollment: GrantEnrollment,
-    epoch: number
-  ) {
+  private async completed(completion: GrantEnrollmentCompletion, enrollment: GrantEnrollment, epoch: number) {
     if (!this.current(epoch)) return;
     this.enrollment = null;
     this.input = '';
@@ -98,10 +91,7 @@ export class GrantEnrollmentState {
       });
     } catch (error) {
       if (this.current(epoch))
-        this.hooks.error(
-          `Enrollment saved, but follow-up failed. ${errorMessage(error)}`,
-          error
-        );
+        this.hooks.error(`Enrollment saved, but follow-up failed. ${errorMessage(error)}`, error);
     }
   }
 
@@ -110,9 +100,7 @@ export class GrantEnrollmentState {
     if (!enrollment || this.busy || !this.hooks.allowed()) return;
     const input = this.input.trim();
     if (!input) {
-      this.hooks.error(
-        'Paste the callback URL, code or key the upstream issued.'
-      );
+      this.hooks.error('Paste the callback URL, code or key the upstream issued.');
       return;
     }
     const epoch = this.epoch;
@@ -159,11 +147,8 @@ export class GrantEnrollmentState {
       if (!this.current(epoch)) return null;
       const transient =
         error instanceof TypeError ||
-        (error instanceof ApiProblem &&
-          (error.problem.status >= 500 ||
-            [408, 429].includes(error.problem.status)));
-      if (!transient || this.hooks.reportTransientErrors)
-        this.hooks.error(errorMessage(error));
+        (error instanceof ApiProblem && (error.problem.status >= 500 || [408, 429].includes(error.problem.status)));
+      if (!transient || this.hooks.reportTransientErrors) this.hooks.error(errorMessage(error));
       // Refusals end this enrollment; transport failures and transient HTTP
       // responses preserve it and the server's most recent polling interval.
       if (!transient) {

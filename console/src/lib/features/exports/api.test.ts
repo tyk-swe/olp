@@ -45,28 +45,21 @@ it('loads one bounded dataset page and preserves its continuation', async () => 
     const url = new URL(request.url);
     expect(url.searchParams.get('limit')).toBe('50');
     expect(request.signal.aborted).toBe(false);
-    return json({
-      items: [dataset],
-      next_cursor: url.searchParams.has('cursor') ? null : cursor
-    });
+    return json({ items: [dataset], next_cursor: url.searchParams.has('cursor') ? null : cursor });
   });
   serve(fetch);
   const first = await listExportSinkFocusDatasets('sink');
   expect(first).toEqual({ items: [dataset], nextCursor: cursor });
   expect(fetch).toHaveBeenCalledTimes(1);
   const last = await listExportSinkFocusDatasets('sink', first.nextCursor!);
-  expect(new URL(fetch.mock.calls[1][0].url).searchParams.get('cursor')).toBe(
-    cursor
-  );
+  expect(new URL(fetch.mock.calls[1][0].url).searchParams.get('cursor')).toBe(cursor);
   expect(last).toEqual({ items: [dataset], nextCursor: null });
   expect(fetch).toHaveBeenCalledTimes(2);
 });
 
 it('surfaces failed dataset pages instead of returning an empty history', async () => {
   serve(() => json({ title: 'Dataset unavailable', status: 500 }, 500));
-  await expect(
-    listExportSinkFocusDatasets('sink', 'older-date')
-  ).rejects.toThrow('Dataset unavailable');
+  await expect(listExportSinkFocusDatasets('sink', 'older-date')).rejects.toThrow('Dataset unavailable');
 });
 
 it('caches dataset pages independently for each sink and cursor', async () => {
@@ -79,10 +72,7 @@ it('caches dataset pages independently for each sink and cursor', async () => {
     });
   try {
     expect(await load('first')).toEqual({ sink: 'first', cursor: undefined });
-    expect(await load('first', 'older')).toEqual({
-      sink: 'first',
-      cursor: 'older'
-    });
+    expect(await load('first', 'older')).toEqual({ sink: 'first', cursor: 'older' });
     expect(await load('second')).toEqual({ sink: 'second', cursor: undefined });
     expect(await load('first')).toEqual({ sink: 'first', cursor: undefined });
   } finally {
@@ -122,14 +112,9 @@ it.each([
   });
   serve(fetch);
 
-  await expect(load(new AbortController().signal)).resolves.toEqual([
-    first,
-    second
-  ]);
+  await expect(load(new AbortController().signal)).resolves.toEqual([first, second]);
   expect(fetch).toHaveBeenCalledTimes(2);
-  expect(new URL(fetch.mock.calls[1][0].url).searchParams.get('cursor')).toBe(
-    'next'
-  );
+  expect(new URL(fetch.mock.calls[1][0].url).searchParams.get('cursor')).toBe('next');
 });
 
 it('forwards cancellation while loading subsequent sink pages', async () => {
@@ -143,9 +128,7 @@ it('forwards cancellation while loading subsequent sink pages', async () => {
     controller.abort();
     return json({ items: [], next_cursor: 'next' });
   });
-  await expect(listExportSinks(controller.signal)).rejects.toMatchObject({
-    name: 'AbortError'
-  });
+  await expect(listExportSinks(controller.signal)).rejects.toMatchObject({ name: 'AbortError' });
 });
 
 it('creates, updates and deletes a sink using the request identity and revision', async () => {
@@ -185,21 +168,13 @@ it('creates, updates and deletes a sink using the request identity and revision'
   serve(fetch);
 
   await expect(createExportSink(input, 'request-1')).resolves.toEqual(sink);
-  await expect(updateExportSink(sink, { enabled: false })).resolves.toEqual({
-    ...sink,
-    enabled: false
-  });
+  await expect(updateExportSink(sink, { enabled: false })).resolves.toEqual({ ...sink, enabled: false });
   await expect(deleteExportSink(sink)).resolves.toBeUndefined();
   expect(fetch).toHaveBeenCalledTimes(3);
 });
 
 it('creates, updates and deletes a capture policy using its revision', async () => {
-  const input: CreateCapturePolicyInput = {
-    sink: 'sink-1',
-    sample_ratio: '0.5',
-    include: ['input'],
-    max_bytes: 1024
-  };
+  const input: CreateCapturePolicyInput = { sink: 'sink-1', sample_ratio: '0.5', include: ['input'], max_bytes: 1024 };
   const policy: CapturePolicy = {
     ...input,
     id: 'policy-1',
@@ -219,11 +194,7 @@ it('creates, updates and deletes a capture policy using its revision', async () 
       expect(await request.json()).toEqual(input);
       return json(policy);
     }
-    route(
-      request,
-      request.method,
-      '/api/v1/observability/capture-policies/policy-1'
-    );
+    route(request, request.method, '/api/v1/observability/capture-policies/policy-1');
     expect(request.headers.get('If-Match')).toBe(`"${policy.etag}"`);
     if (request.method === 'PATCH') {
       expect(await request.json()).toEqual({ enabled: false });
@@ -234,15 +205,8 @@ it('creates, updates and deletes a capture policy using its revision', async () 
   });
   serve(fetch);
 
-  await expect(createCapturePolicy(input, 'request-2')).resolves.toEqual(
-    policy
-  );
-  await expect(
-    updateCapturePolicy(policy, { enabled: false })
-  ).resolves.toEqual({
-    ...policy,
-    enabled: false
-  });
+  await expect(createCapturePolicy(input, 'request-2')).resolves.toEqual(policy);
+  await expect(updateCapturePolicy(policy, { enabled: false })).resolves.toEqual({ ...policy, enabled: false });
   await expect(deleteCapturePolicy(policy)).resolves.toBeUndefined();
   expect(fetch).toHaveBeenCalledTimes(3);
 });
@@ -260,9 +224,10 @@ it('loads and updates the capture switch using its current revision', async () =
   serve(fetch);
 
   await expect(getCaptureConfiguration()).resolves.toEqual(configuration);
-  await expect(
-    updateCaptureConfiguration(configuration, { enabled: true })
-  ).resolves.toEqual({ ...configuration, enabled: true });
+  await expect(updateCaptureConfiguration(configuration, { enabled: true })).resolves.toEqual({
+    ...configuration,
+    enabled: true
+  });
 });
 
 it('handles an empty set of capture sink options', async () => {

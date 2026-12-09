@@ -4,9 +4,7 @@ export async function webauthnCredential(
   signal: AbortSignal
 ): Promise<Record<string, unknown>> {
   if (typeof PublicKeyCredential === 'undefined' || !window.isSecureContext)
-    throw new Error(
-      'Security keys require a supported browser and a secure origin.'
-    );
+    throw new Error('Security keys require a supported browser and a secure origin.');
   const result =
     mode === 'create'
       ? await navigator.credentials.create({
@@ -21,7 +19,6 @@ export async function webauthnCredential(
           ),
           signal
         });
-  if (!(result instanceof PublicKeyCredential))
-    throw new Error('No security-key response was received.');
+  if (!(result instanceof PublicKeyCredential)) throw new Error('No security-key response was received.');
   return { ...result.toJSON() };
 }

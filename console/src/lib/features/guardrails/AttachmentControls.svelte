@@ -2,28 +2,16 @@
   import { useRole } from '#lib/session/useRole.svelte.js';
   import { useAction } from '#lib/editing/action.svelte.js';
   import ConfirmAction from '#lib/components/ConfirmAction.svelte';
-  import {
-    detachPolicy,
-    replaceAttachment,
-    getPolicyRevision,
-    type Attachment,
-    type Policy
-  } from './api';
+  import { detachPolicy, replaceAttachment, getPolicyRevision, type Attachment, type Policy } from './api';
   let {
     value,
     policies,
     changed
-  }: {
-    value: Attachment & { id: string; etag: string };
-    policies: Policy[];
-    changed: () => Promise<void>;
-  } = $props();
+  }: { value: Attachment & { id: string; etag: string }; policies: Policy[]; changed: () => Promise<void> } = $props();
   const access = useRole();
   const action = useAction();
   let revision = $state('');
-  let inspected = $state<Awaited<ReturnType<typeof getPolicyRevision>> | null>(
-    null
-  );
+  let inspected = $state<Awaited<ReturnType<typeof getPolicyRevision>> | null>(null);
 </script>
 
 <dl class="detail-list">
@@ -41,8 +29,7 @@
       aria-busy={action.busy || undefined}
       onclick={() =>
         action.run(
-          () =>
-            getPolicyRevision(value.policy_id ?? '', value.policy_revision_id),
+          () => getPolicyRevision(value.policy_id ?? '', value.policy_revision_id),
           (result) => {
             inspected = result;
           }
@@ -62,11 +49,7 @@
     />
   {/if}
 </div>
-{#if inspected}<pre class="code-block">{JSON.stringify(
-      inspected,
-      null,
-      2
-    )}</pre>{/if}
+{#if inspected}<pre class="code-block">{JSON.stringify(inspected, null, 2)}</pre>{/if}
 {#if access.allows('PUT /api/v1/guardrail-attachments/{attachment_id}')}
   <div class="filter-bar">
     <label class="form-field">

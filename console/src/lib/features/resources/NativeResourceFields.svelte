@@ -77,11 +77,7 @@
   {#if routesError}
     <Callout tone="danger">
       {routesError}
-      {#snippet actions()}<button
-          class="button button-secondary button-sm"
-          type="button"
-          onclick={onReloadRoutes}
-        >
+      {#snippet actions()}<button class="button button-secondary button-sm" type="button" onclick={onReloadRoutes}>
           Reload routes
         </button>{/snippet}
     </Callout>
@@ -119,22 +115,17 @@
 />
 {#if writesBody}
   {#if supportsMultipart && !requiresMultipart}<label class="check-field">
-      <input type="checkbox" bind:checked={upload} />Upload a file instead of
-      referencing an existing file
+      <input type="checkbox" bind:checked={upload} />Upload a file instead of referencing an existing file
     </label>{/if}
   <TextareaField
-    label={multipart
-      ? 'Multipart text fields (JSON string values)'
-      : 'Request body (native JSON)'}
+    label={multipart ? 'Multipart text fields (JSON string values)' : 'Request body (native JSON)'}
     hint="Use gateway IDs for resource references. Match the native request fields of the selected provider."
     error={undefined}
     class="mono"
     bind:value={body}
     rows={7}
     spellcheck="false"
-    placeholder={endpoint.kind === 'container_file' && !multipart
-      ? '{"file_id":"gateway file ID"}'
-      : '{}'}
+    placeholder={endpoint.kind === 'container_file' && !multipart ? '{"file_id":"gateway file ID"}' : '{}'}
   />
   {#if multipart}
     {#key filePickerKey}<FormField
@@ -157,16 +148,14 @@
   {/if}
 {/if}
 {#if endpoint.metered && endpoint.action === 'create'}<p class="section-help">
-    This action can start paid provider work or retained storage. Applicable
-    prices and budget restrictions are checked before dispatch.
+    This action can start paid provider work or retained storage. Applicable prices and budget restrictions are checked
+    before dispatch.
   </p>{/if}
 <div class="form-actions">
   <button
     class="button button-primary"
     type="submit"
-    disabled={apiKeyMissing ||
-      (requiresRoute && !route) ||
-      (multipart && !files.length)}
+    disabled={apiKeyMissing || (requiresRoute && !route) || (multipart && !files.length)}
   >
     {submitLabel(endpoint.action)}
   </button>

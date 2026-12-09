@@ -16,10 +16,7 @@ export function keyNetworkError(value: string): string | null {
     if (address.includes(':')) {
       try {
         const host = new URL(`http://[${address}]/`).hostname;
-        valid &&=
-          /^[0-9a-f:.]+$/i.test(address) &&
-          Number(bits) <= 128 &&
-          !/^\[::ffff:[\da-f]+:[\da-f]+\]$/.test(host);
+        valid &&= /^[0-9a-f:.]+$/i.test(address) && Number(bits) <= 128 && !/^\[::ffff:[\da-f]+:[\da-f]+\]$/.test(host);
       } catch {
         valid = false;
       }
@@ -28,9 +25,7 @@ export function keyNetworkError(value: string): string | null {
       valid &&=
         Number(bits) <= 32 &&
         octets.length === 4 &&
-        octets.every(
-          (part) => /^(0|[1-9]\d{0,2})$/.test(part) && Number(part) <= 255
-        );
+        octets.every((part) => /^(0|[1-9]\d{0,2})$/.test(part) && Number(part) <= 255);
     }
     if (!valid)
       return 'Use IPv4 or IPv6 CIDR ranges, such as 192.0.2.0/24 or 2001:db8::/32. Express mapped IPv4 addresses as IPv4.';

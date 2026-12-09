@@ -42,20 +42,10 @@
     >
       Retry {failedCount} failed models
     </button>{/if}
-  {#if refreshPending && !busy}<button
-      class="button button-secondary"
-      type="button"
-      onclick={onRetryRefresh}
-    >
+  {#if refreshPending && !busy}<button class="button button-secondary" type="button" onclick={onRetryRefresh}>
       Retry refresh
     </button>{/if}
-  {#if busy}<button
-      class="button button-secondary"
-      type="button"
-      onclick={onStop}
-    >
-      Stop validation
-    </button>{/if}
+  {#if busy}<button class="button button-secondary" type="button" onclick={onStop}> Stop validation </button>{/if}
 </div>
 {#if status}<p class="status" role="status">{status}</p>{/if}
 {#if failures.length}<ul class="inline-problem" role="alert">

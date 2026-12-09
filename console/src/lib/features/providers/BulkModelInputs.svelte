@@ -7,13 +7,7 @@
     selected = $bindable(),
     busy,
     canManage
-  }: {
-    items: ProviderModel[];
-    operation: string;
-    selected: string[];
-    busy: boolean;
-    canManage: boolean;
-  } = $props();
+  }: { items: ProviderModel[]; operation: string; selected: string[]; busy: boolean; canManage: boolean } = $props();
 </script>
 
 <div class="form-field">
@@ -22,25 +16,16 @@
     bind:value={operation}
     disabled={busy || !canManage}
   >
-    <option value="configured">Keep configured capabilities</option><option
-      value="generation"
-    >
+    <option value="configured">Keep configured capabilities</option><option value="generation">
       Generation (unary and streaming)
-    </option><option value="embeddings">Embeddings</option><option
-      value="token_count"
-    >
-      Token count
-    </option>
+    </option><option value="embeddings">Embeddings</option><option value="token_count"> Token count </option>
   </select>
 </div>
 <div class="model-list">
   {#each items as model (model.id)}<label class="check-field">
-      <input
-        type="checkbox"
-        value={model.id}
-        bind:group={selected}
-        disabled={!canManage || busy}
-      /><span>{model.display_name}<small>{model.upstream_model}</small></span>
+      <input type="checkbox" value={model.id} bind:group={selected} disabled={!canManage || busy} /><span>
+        {model.display_name}<small>{model.upstream_model}</small>
+      </span>
     </label>{/each}
 </div>
 

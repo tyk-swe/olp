@@ -22,24 +22,13 @@ describe('guardrail management API', () => {
         return json(policy);
       }
       route(request, 'POST', '/api/v1/guardrail-policies/policy-id/activate');
-      expect(await request.json()).toEqual({
-        revision_id: policy.revision_id
-      });
+      expect(await request.json()).toEqual({ revision_id: policy.revision_id });
       return json({});
     });
-    await savePolicy(
-      policy,
-      'project-id',
-      { name: 'Baseline', entries: [] },
-      'save-attempt'
-    );
+    await savePolicy(policy, 'project-id', { name: 'Baseline', entries: [] }, 'save-attempt');
     await activatePolicy(policy, 'activate-attempt');
     await activatePolicy(policy, 'activate-attempt');
-    expect(keys.mock.calls).toEqual([
-      ['save-attempt'],
-      ['activate-attempt'],
-      ['activate-attempt']
-    ]);
+    expect(keys.mock.calls).toEqual([['save-attempt'], ['activate-attempt'], ['activate-attempt']]);
   });
 
   it('sends the caller-owned request identity when attaching a policy', async () => {
@@ -49,12 +38,7 @@ describe('guardrail management API', () => {
       return json({});
     });
     await attachPolicy(
-      {
-        scope: 'project',
-        scope_id: 'project-id',
-        policy_revision_id: 'revision-id',
-        order: 0
-      },
+      { scope: 'project', scope_id: 'project-id', policy_revision_id: 'revision-id', order: 0 },
       'attach-attempt'
     );
   });

@@ -11,10 +11,7 @@ describe('route reads', () => {
         const query = new URL(request.url).searchParams;
         expect(query.get('limit')).toBe('200');
         cursors(query.get('cursor'));
-        return json({
-          items: [],
-          next_cursor: query.has('cursor') ? null : 'next-page'
-        });
+        return json({ items: [], next_cursor: query.has('cursor') ? null : 'next-page' });
       },
       ['read']
     );

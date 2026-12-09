@@ -50,8 +50,7 @@
 <section class="card stack-card" aria-label="Catalog disclosure">
   <h2>Catalog disclosure</h2>
   <p class="section-help">
-    Catalogs show the public route name by default. Provider identities and
-    endpoints remain private.
+    Catalogs show the public route name by default. Provider identities and endpoints remain private.
   </p>
   {#if exposure.isError}<Callout tone="danger">
       {errorMessage(exposure.error)}
@@ -63,18 +62,14 @@
       <input
         type="checkbox"
         bind:checked={exposed}
-        disabled={action.busy ||
-          !etag ||
-          !access.allows('PUT /api/v1/routes/{route_id}/catalog')}
+        disabled={action.busy || !etag || !access.allows('PUT /api/v1/routes/{route_id}/catalog')}
       /> Disclose upstream model names in authenticated and published catalogs
     </label>
     <div class="form-actions">
       <button
         class="button button-primary"
         aria-busy={action.busy}
-        disabled={action.busy ||
-          !etag ||
-          !access.allows('PUT /api/v1/routes/{route_id}/catalog')}
+        disabled={action.busy || !etag || !access.allows('PUT /api/v1/routes/{route_id}/catalog')}
       >
         Save disclosure
       </button><button

@@ -6,11 +6,7 @@
   import { formatBudget, formatCost } from '#lib/format.js';
   import { errorMessage } from '#lib/management/http.js';
   import { presentUsageCompleteness } from './completenessPresentation.js';
-  import {
-    usageComparison,
-    type UsageComparisonFilters,
-    type UsageFilters
-  } from './usage.js';
+  import { usageComparison, type UsageComparisonFilters, type UsageFilters } from './usage.js';
   import { usageKeys } from './usageKeys.js';
   import { filterLabels } from './usageState.js';
 
@@ -23,8 +19,7 @@
     new Date(Date.parse(midnight(end)) - days * day).toISOString().slice(0, 10);
 
   function validRange(start: string, end: string) {
-    const days =
-      (Date.parse(midnight(end)) - Date.parse(midnight(start))) / day;
+    const days = (Date.parse(midnight(end)) - Date.parse(midnight(start))) / day;
     return Number.isInteger(days) && days >= 1 && days <= 31 && end <= today();
   }
 
@@ -33,9 +28,7 @@
     const end = current.end.slice(0, 10);
     const lastClosedEnd = today();
     const isMidnight = (value: string) => /T00:00:00(?:\.0+)?Z$/.test(value);
-    return isMidnight(current.start) &&
-      isMidnight(current.end) &&
-      validRange(start, end)
+    return isMidnight(current.start) && isMidnight(current.end) && validRange(start, end)
       ? { start, end }
       : { start: daysBefore(lastClosedEnd, 7), end: lastClosedEnd };
   }
@@ -51,10 +44,7 @@
   });
 
   const carriedFilters = $derived(
-    Object.entries(filters).filter(
-      ([key, value]) =>
-        !['start', 'end', 'project_id'].includes(key) && Boolean(value)
-    )
+    Object.entries(filters).filter(([key, value]) => !['start', 'end', 'project_id'].includes(key) && Boolean(value))
   );
   const projects = createQuery(projectQueries.memberships);
   const comparison = createQuery(() => {
@@ -62,8 +52,7 @@
     return {
       queryKey: usageKeys.comparison(selected),
       enabled: selected !== null,
-      queryFn: ({ signal }) =>
-        selected ? usageComparison(selected, signal) : null
+      queryFn: ({ signal }) => (selected ? usageComparison(selected, signal) : null)
     };
   });
 
@@ -76,26 +65,15 @@
     validation = '';
     const start = midnight(draft.start);
     const end = midnight(draft.end);
-    if (
-      applied?.project_id === draft.project &&
-      applied.start === start &&
-      applied.end === end
-    ) {
+    if (applied?.project_id === draft.project && applied.start === start && applied.end === end) {
       void comparison.refetch();
       return;
     }
-    applied = {
-      ...filters,
-      project_id: draft.project,
-      start,
-      end
-    };
+    applied = { ...filters, project_id: draft.project, start, end };
   }
 
   function amount(value: string, currency: string | null) {
-    return value === '0'
-      ? formatCost(value, currency)
-      : formatBudget(value, currency);
+    return value === '0' ? formatCost(value, currency) : formatBudget(value, currency);
   }
 
   function signedAmount(value: string, currency: string | null) {
@@ -114,8 +92,8 @@
 <section class="section" aria-labelledby="usage-comparison-title">
   <h2 id="usage-comparison-title">Compare estimated cost by route</h2>
   <p class="section-help">
-    The previous period is the same length and ends when the current period
-    starts. Dates are UTC, with an inclusive start and an exclusive end.
+    The previous period is the same length and ends when the current period starts. Dates are UTC, with an inclusive
+    start and an exclusive end.
   </p>
   <form class="filter-bar" onsubmit={compare}>
     <label class="form-field">
@@ -135,11 +113,7 @@
       To (UTC, exclusive)
       <input type="date" bind:value={draft.end} max={today()} required />
     </label>
-    <button
-      class="button button-primary"
-      type="submit"
-      disabled={comparison.isFetching || projects.isPending}
-    >
+    <button class="button button-primary" type="submit" disabled={comparison.isFetching || projects.isPending}>
       Compare
     </button>
   </form>
@@ -151,10 +125,7 @@
     <p class="section-help">No projects are available to compare.</p>
   {/if}
   {#if carriedFilters.length}
-    <p class="section-help">
-      Filters from Usage apply to both periods. Turn comparison off to edit
-      them.
-    </p>
+    <p class="section-help">Filters from Usage apply to both periods. Turn comparison off to edit them.</p>
     <dl class="detail-list">
       {#each carriedFilters as [key, value] (key)}
         <dt>{filterLabels[key]}</dt>
@@ -171,17 +142,12 @@
       <QueryView
         query={comparison}
         loading="Comparing usage…"
-        failure={errorMessage(
-          comparison.error,
-          'The comparison could not be loaded.'
-        )}
+        failure={errorMessage(comparison.error, 'The comparison could not be loaded.')}
         retryLabel="Try again"
       >
         {#if comparison.data}
           {@const report = comparison.data}
-          {@const project = projects.data?.find(
-            ({ id }) => id === applied?.project_id
-          )}
+          {@const project = projects.data?.find(({ id }) => id === applied?.project_id)}
           <p>
             Comparing estimated cost for <strong>
               {project?.name ?? applied?.project_id}
@@ -193,8 +159,7 @@
               <article class="card period">
                 <h3>{title}</h3>
                 <p>
-                  {period.start.slice(0, 10)} to {period.end.slice(0, 10)} UTC (end
-                  excluded)
+                  {period.start.slice(0, 10)} to {period.end.slice(0, 10)} UTC (end excluded)
                 </p>
                 {#if evidence.kind === 'complete'}
                   <span class="badge success">Accounting complete</span>
@@ -205,8 +170,7 @@
                 <h4>Observed estimated cost</h4>
                 {#each period.subtotals as subtotal (subtotal.currency)}
                   <p>
-                    {amount(subtotal.estimated_cost, subtotal.currency)} ({subtotal.currency ??
-                      'unknown currency'})
+                    {amount(subtotal.estimated_cost, subtotal.currency)} ({subtotal.currency ?? 'unknown currency'})
                   </p>
                 {:else}
                   {#if report.status === 'available' && report.currency}
@@ -223,9 +187,7 @@
             <h3>Largest route spend changes ({report.currency})</h3>
             <ScrollTable label="Route spend changes">
               <table class="data-table">
-                <caption class="sr-only">
-                  Up to 25 routes ranked by absolute estimated cost change
-                </caption>
+                <caption class="sr-only"> Up to 25 routes ranked by absolute estimated cost change </caption>
                 <thead>
                   <tr>
                     <th scope="col">Route</th>

@@ -13,38 +13,23 @@
   import { routeQueries } from '#lib/domain/routes/queries.js';
   import { errorMessage } from '#lib/management/http.js';
   import { validateAgentDefinition } from './agentDraft';
-  import {
-    ResourceRequestError,
-    prepareAgentRequest,
-    runAgentRequest,
-    type AgentAction
-  } from './lifecycle';
+  import { ResourceRequestError, prepareAgentRequest, runAgentRequest, type AgentAction } from './lifecycle';
 
   const mutation = useMutation<'definition'>();
   let section = $state<HTMLElement>();
-  const routes = createQuery(() => ({
-    ...routeQueries.all(),
-    select: selectActiveRoutes
-  }));
+  const routes = createQuery(() => ({ ...routeQueries.all(), select: selectActiveRoutes }));
   const eligible = $derived(
-    (routes.data ?? []).filter((item) =>
-      item.latest_revision.operations.includes('agent_resource')
-    )
+    (routes.data ?? []).filter((item) => item.latest_revision.operations.includes('agent_resource'))
   );
   let apiKey = $state('');
   let route = $state('');
-  let definition = $state(
-    '{\n  "description": "My agent",\n  "system_instruction": "Give concise answers."\n}'
-  );
+  let definition = $state('{\n  "description": "My agent",\n  "system_instruction": "Give concise answers."\n}');
   let id = $state('');
   let result = $state('');
   let nextPage = $state('');
   let controller: AbortController | undefined;
   const canCreate = $derived(
-    !routes.isPending &&
-      !routes.isError &&
-      eligible.some((item) => item.slug === route) &&
-      !!apiKey.trim()
+    !routes.isPending && !routes.isError && eligible.some((item) => item.slug === route) && !!apiKey.trim()
   );
 
   usePrincipalLifetime(() => {
@@ -59,20 +44,12 @@
 
   async function run(action: AgentAction, pageToken?: string) {
     if (mutation.busy || (action === 'create' && !canCreate)) return;
-    const fingerprint =
-      action === 'create' ? validateAgentDefinition(route, definition) : null;
+    const fingerprint = action === 'create' ? validateAgentDefinition(route, definition) : null;
     if (fingerprint && !mutation.check(fingerprint)) {
       if (section) await focusFormError(section);
       return;
     }
-    const prepared = prepareAgentRequest({
-      action,
-      apiKey,
-      route,
-      id,
-      body: definition,
-      pageToken
-    });
+    const prepared = prepareAgentRequest({ action, apiKey, route, id, body: definition, pageToken });
     if (!mutation.check(prepared)) return;
     const owner = new AbortController();
     controller = owner;
@@ -85,31 +62,19 @@
       key: action,
       failure: (cause: unknown) => {
         if (owner.signal.aborted) return '';
-        if (cause instanceof ResourceRequestError && cause.resourceId)
-          id = cause.resourceId;
-        return errorMessage(
-          cause,
-          'The resource request could not be completed.'
-        );
+        if (cause instanceof ResourceRequestError && cause.resourceId) id = cause.resourceId;
+        return errorMessage(cause, 'The resource request could not be completed.');
       }
     };
     if (fingerprint) {
       await mutation.submit(
         [fingerprint.value, apiKey.trim()],
-        (_intent, submissionKey) =>
-          runAgentRequest(prepared.value, {
-            submissionKey,
-            signal: owner.signal
-          }),
+        (_intent, submissionKey) => runAgentRequest(prepared.value, { submissionKey, signal: owner.signal }),
         accept,
         feedback
       );
     } else {
-      await mutation.run(
-        () => runAgentRequest(prepared.value, { signal: owner.signal }),
-        accept,
-        feedback
-      );
+      await mutation.run(() => runAgentRequest(prepared.value, { signal: owner.signal }), accept, feedback);
     }
     if (controller === owner) controller = undefined;
   }
@@ -127,16 +92,11 @@
   };
 </script>
 
-<section
-  bind:this={section}
-  class="card stack-card"
-  aria-labelledby="agent-resources-title"
->
+<section bind:this={section} class="card stack-card" aria-labelledby="agent-resources-title">
   <div>
     <h2 id="agent-resources-title">Managed agents</h2>
     <p class="section-help">
-      Create and manage Gemini agent definitions with an inference API key. The
-      key stays in this page until you leave.
+      Create and manage Gemini agent definitions with an inference API key. The key stays in this page until you leave.
     </p>
   </div>
   <div class="resource-fields">
@@ -156,16 +116,9 @@
       emptyWhen={eligible.length === 0}
     >
       {#snippet empty()}
-        <p class="section-help">
-          Publish a strict Gemini managed-agent route to enable creation.
-        </p>
+        <p class="section-help">Publish a strict Gemini managed-agent route to enable creation.</p>
       {/snippet}
-      <SelectField
-        label="Published route"
-        error={undefined}
-        bind:value={route}
-        disabled={mutation.busy}
-      >
+      <SelectField label="Published route" error={undefined} bind:value={route} disabled={mutation.busy}>
         <option value="">Choose a route</option>
         {#each eligible as item (item.slug)}<option value={item.slug}>
             {item.slug}
@@ -233,24 +186,15 @@
       >
         Next page
       </button>{/if}
-    {#if mutation.busy}<button
-        class="button button-quiet"
-        type="button"
-        onclick={() => controller?.abort()}
-      >
+    {#if mutation.busy}<button class="button button-quiet" type="button" onclick={() => controller?.abort()}>
         Stop waiting
       </button>{/if}
   </div>
-  {#if mutation.busy}<p class="inline-status" role="status">
-      Waiting for the resource operation…
-    </p>{/if}
+  {#if mutation.busy}<p class="inline-status" role="status">Waiting for the resource operation…</p>{/if}
   {#if mutation.error}<Callout tone="danger">{mutation.error}</Callout>{/if}
   {#if result}
     <!-- svelte-ignore a11y_no_noninteractive_tabindex (Keyboard focus enables scrolling the complete result.) -->
-    <pre
-      class="code-block"
-      aria-label="Agent resource result"
-      tabindex="0">{result}</pre>
+    <pre class="code-block" aria-label="Agent resource result" tabindex="0">{result}</pre>
   {/if}
 </section>
 

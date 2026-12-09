@@ -1,18 +1,9 @@
 import { useQueryClient, type QueryClient } from '@tanstack/svelte-query';
-import {
-  flushSync,
-  getAllContexts,
-  mount,
-  unmount,
-  type Component
-} from 'svelte';
+import { flushSync, getAllContexts, mount, unmount, type Component } from 'svelte';
 import { onTestFinished } from 'vitest';
 import StateHarness from './StateHarness.svelte';
 
-export type MountOptions = {
-  readonly attach?: boolean;
-  readonly configureClient?: (client: QueryClient) => void;
-};
+export type MountOptions = { readonly attach?: boolean; readonly configureClient?: (client: QueryClient) => void };
 
 export type MountedComponent = {
   readonly target: HTMLDivElement;
@@ -57,10 +48,7 @@ export function mountState<T>(
   return { value, target, client, unmount: dispose };
 }
 
-export function mountWithState<
-  Props extends Record<string, unknown>,
-  Exports extends Record<string, unknown>
->(
+export function mountWithState<Props extends Record<string, unknown>, Exports extends Record<string, unknown>>(
   component: Component<Props, Exports>,
   ...args: Record<string, never> extends Props
     ? [props?: NoInfer<Props>, options?: MountOptions]
@@ -77,11 +65,7 @@ export function mountWithState<
       setup: () => {
         client = useQueryClient();
         options.configureClient?.(client);
-        child = mount(component, {
-          target,
-          props: (props ?? {}) as Props,
-          context: getAllContexts()
-        });
+        child = mount(component, { target, props: (props ?? {}) as Props, context: getAllContexts() });
       }
     }
   });
@@ -98,13 +82,8 @@ export function mountWithState<
   return { target, client, unmount: dispose };
 }
 
-export function findButton(
-  target: ParentNode,
-  label: string
-): HTMLButtonElement | undefined {
-  return [...target.querySelectorAll('button')].find(
-    (item) => item.textContent?.trim() === label
-  );
+export function findButton(target: ParentNode, label: string): HTMLButtonElement | undefined {
+  return [...target.querySelectorAll('button')].find((item) => item.textContent?.trim() === label);
 }
 
 export function clickButton(target: ParentNode, label: string): void {
@@ -117,24 +96,16 @@ export function clickButton(target: ParentNode, label: string): void {
 export function setFieldValue(
   element: HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement,
   value: string,
-  event: 'input' | 'change' = element instanceof HTMLSelectElement
-    ? 'change'
-    : 'input'
+  event: 'input' | 'change' = element instanceof HTMLSelectElement ? 'change' : 'input'
 ): void {
   element.value = value;
   element.dispatchEvent(new Event(event, { bubbles: true }));
   flushSync();
 }
 
-export function findControl(
-  target: ParentNode,
-  label: string
-): HTMLInputElement {
-  const control = [...target.querySelectorAll('label')].find(
-    (item) => item.textContent?.trim() === label
-  )?.control;
-  if (!(control instanceof HTMLInputElement))
-    throw new Error(`Missing input ${label}`);
+export function findControl(target: ParentNode, label: string): HTMLInputElement {
+  const control = [...target.querySelectorAll('label')].find((item) => item.textContent?.trim() === label)?.control;
+  if (!(control instanceof HTMLInputElement)) throw new Error(`Missing input ${label}`);
   return control;
 }
 
@@ -145,8 +116,6 @@ export function reportedError(control: Element): string | undefined {
 }
 
 export function submitForm(target: ParentNode): void {
-  target
-    .querySelector('form')
-    ?.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+  target.querySelector('form')?.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
   flushSync();
 }

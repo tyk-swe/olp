@@ -1,14 +1,7 @@
 import { createQuery, useQueryClient } from '@tanstack/svelte-query';
 import type { QueryClient } from '@tanstack/svelte-query';
-import {
-  useMutationIntent,
-  usePrincipalLifetime
-} from '#lib/editing/mutationIntent.svelte.js';
-import type {
-  Provider,
-  ProviderKindCapability,
-  ProviderVendor
-} from '#lib/domain/providers/api.js';
+import { useMutationIntent, usePrincipalLifetime } from '#lib/editing/mutationIntent.svelte.js';
+import type { Provider, ProviderKindCapability, ProviderVendor } from '#lib/domain/providers/api.js';
 import { providerKeys } from '#lib/domain/providers/providerKeys.js';
 import { providerQueries } from '#lib/domain/providers/queries.js';
 import { useRole } from '#lib/session/useRole.svelte.js';
@@ -23,11 +16,7 @@ import {
   type ConnectionProgress
 } from './connectionProgress';
 import type { ConnectionDraft } from './connectionDraft.svelte';
-import {
-  connectionServerFields,
-  validateConnection,
-  type ConnectionField
-} from './connectionValidation';
+import { connectionServerFields, validateConnection, type ConnectionField } from './connectionValidation';
 import type { WizardOperation } from './operation.svelte';
 import type { SavedProvider } from './savedProvider.svelte';
 
@@ -42,15 +31,8 @@ type Dependencies = {
 
 async function holdsLiveGrant(client: QueryClient, provider: Provider) {
   if (!provider.draft_credential_id) return false;
-  const credentials = await client.fetchQuery({
-    ...providerQueries.credentials(provider.id),
-    staleTime: 0
-  });
-  return isLiveGrant(
-    credentials,
-    provider.draft_credential_id,
-    provider.configuration.profile_revision
-  );
+  const credentials = await client.fetchQuery({ ...providerQueries.credentials(provider.id), staleTime: 0 });
+  return isLiveGrant(credentials, provider.draft_credential_id, provider.configuration.profile_revision);
 }
 
 function validateSubmission(
@@ -66,15 +48,9 @@ function validateSubmission(
   });
 }
 
-type TestSaved = (
-  provider: Provider,
-  isCurrent: () => boolean
-) => Promise<void>;
+type TestSaved = (provider: Provider, isCurrent: () => boolean) => Promise<void>;
 
-function useWizardGrant(
-  { operation, saved, form, canManage }: Dependencies,
-  test: TestSaved
-) {
+function useWizardGrant({ operation, saved, form, canManage }: Dependencies, test: TestSaved) {
   const queryClient = useQueryClient();
   const access = useRole();
   const principal = access.user?.id;
@@ -82,13 +58,8 @@ function useWizardGrant(
     allowed: () => canManage() && access.user?.id === principal,
     error: (message, cause) => operation.report(message, cause),
     completed: async (_completion, { isCurrent }) => {
-      operation.announce(
-        'Grant enrolled. Testing the connection remains a separate step.'
-      );
-      await queryClient.invalidateQueries(
-        { queryKey: providerKeys.credentials(saved.id) },
-        { throwOnError: true }
-      );
+      operation.announce('Grant enrolled. Testing the connection remains a separate step.');
+      await queryClient.invalidateQueries({ queryKey: providerKeys.credentials(saved.id) }, { throwOnError: true });
       if (!isCurrent()) return;
       const { provider } = await saved.refetch();
       if (isCurrent()) await test(provider, isCurrent);
@@ -101,18 +72,13 @@ function useWizardGrant(
   return {
     enrollment,
     get enrolled() {
-      return isLiveGrant(
-        draftCredentials.data,
-        saved.provider?.draft_credential_id,
-        form.draft?.profileRevision
-      );
+      return isLiveGrant(draftCredentials.data, saved.provider?.draft_credential_id, form.draft?.profileRevision);
     }
   };
 }
 
 export function useWizardConnection(dependencies: Dependencies) {
-  const { operation, saved, form, canManage, showStep, retireActivation } =
-    dependencies;
+  const { operation, saved, form, canManage, showStep, retireActivation } = dependencies;
   const queryClient = useQueryClient();
   const createIntent = useMutationIntent();
   const rotateIntent = useMutationIntent();
@@ -127,8 +93,7 @@ export function useWizardConnection(dependencies: Dependencies) {
     if (isCurrent()) showStep(2);
   }
   async function signInOrTest(isCurrent: () => boolean) {
-    const notice =
-      'Provider saved. Connection testing remains a separate step.';
+    const notice = 'Provider saved. Connection testing remains a separate step.';
     operation.announce(notice);
     const refreshed = await refreshProviderReceipt(
       queryClient,
@@ -137,16 +102,13 @@ export function useWizardConnection(dependencies: Dependencies) {
       isCurrent
     );
     if (refreshed.kind === 'stale') return;
-    if (refreshed.kind === 'refresh-failed')
-      return operation.reportRefreshFailure(refreshed.message);
+    if (refreshed.kind === 'refresh-failed') return operation.reportRefreshFailure(refreshed.message);
     const { provider } = refreshed.value;
-    const enrolled =
-      !form.grantRequired || (await holdsLiveGrant(queryClient, provider));
+    const enrolled = !form.grantRequired || (await holdsLiveGrant(queryClient, provider));
     if (!isCurrent()) return;
     if (enrolled) await test(provider, isCurrent);
     else await grant.enrollment.start(provider);
-    if (isCurrent() && (enrolled || grant.enrollment.enrollment))
-      progress = undefined;
+    if (isCurrent() && (enrolled || grant.enrollment.enrollment)) progress = undefined;
   }
   function save(
     next: ConnectionProgress,
@@ -195,11 +157,7 @@ export function useWizardConnection(dependencies: Dependencies) {
         Boolean(saved.provider || progress?.phase === 'saved')
       );
       if (!operation.check(checked)) return;
-      const resolved = resolveConnectionProgress(
-        checked.value,
-        progress,
-        saved.provider
-      );
+      const resolved = resolveConnectionProgress(checked.value, progress, saved.provider);
       if (!resolved.progress) return operation.report(resolved.error ?? '');
       if (!progress) retireActivation();
       progress = resolved.progress;

@@ -10,21 +10,9 @@ export const AGENTS_SECTION: NavigationSection = {
       icon: 'agent',
       description: 'Toolsets, agents and prompts you publish to callers',
       tabs: [
-        {
-          label: 'Toolsets',
-          href: resolve('agents/toolsets'),
-          route: 'GET /api/v1/toolsets'
-        },
-        {
-          label: 'Agents',
-          href: resolve('agents/definitions'),
-          route: 'GET /api/v1/agents'
-        },
-        {
-          label: 'Prompts',
-          href: resolve('agents/prompts'),
-          route: 'GET /api/v1/prompts'
-        }
+        { label: 'Toolsets', href: resolve('agents/toolsets'), route: 'GET /api/v1/toolsets' },
+        { label: 'Agents', href: resolve('agents/definitions'), route: 'GET /api/v1/agents' },
+        { label: 'Prompts', href: resolve('agents/prompts'), route: 'GET /api/v1/prompts' }
       ]
     },
     {
@@ -40,26 +28,10 @@ export const AGENTS_SECTION: NavigationSection = {
       icon: 'activity',
       description: 'What agents and tools did, and on whose behalf',
       tabs: [
-        {
-          label: 'Runs',
-          href: resolve('activity/runs'),
-          route: 'GET /api/v1/agent-runs'
-        },
-        {
-          label: 'Tool calls',
-          href: resolve('activity/tool-calls'),
-          route: 'GET /api/v1/mcp-tool-calls'
-        },
-        {
-          label: 'Agent-to-agent tasks',
-          href: resolve('activity/tasks'),
-          route: 'GET /api/v1/a2a-tasks'
-        },
-        {
-          label: 'Delegations',
-          href: resolve('activity/delegations'),
-          route: 'GET /api/v1/agent-delegations'
-        }
+        { label: 'Runs', href: resolve('activity/runs'), route: 'GET /api/v1/agent-runs' },
+        { label: 'Tool calls', href: resolve('activity/tool-calls'), route: 'GET /api/v1/mcp-tool-calls' },
+        { label: 'Agent-to-agent tasks', href: resolve('activity/tasks'), route: 'GET /api/v1/a2a-tasks' },
+        { label: 'Delegations', href: resolve('activity/delegations'), route: 'GET /api/v1/agent-delegations' }
       ]
     },
     {

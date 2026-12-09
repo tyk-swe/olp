@@ -15,14 +15,12 @@
     </span>
   </div>
   {#if data.attempts.length === 0}
-    <EmptyState title="No attempts recorded">
-      No attempt metadata was recorded.
-    </EmptyState>
+    <EmptyState title="No attempts recorded">No attempt metadata was recorded.</EmptyState>
   {:else}
     {#if data.attempts.length < data.attempt_count}
       <p class="partial-attempts" role="status">
-        Showing {data.attempts.length} of {data.attempt_count} attempts. The rest
-        were not recorded or have been removed by retention.
+        Showing {data.attempts.length} of {data.attempt_count} attempts. The rest were not recorded or have been removed by
+        retention.
       </p>
     {/if}
     <ol class="timeline">

@@ -21,10 +21,8 @@
 <div class="capability-evidence" aria-label="Scoped capability evidence">
   <p>
     Model identity:
-    {model.discovered_at
-      ? `discovered ${formatDate(model.discovered_at)}`
-      : 'manually declared or unknown'}. Discovery alone establishes no
-    operation behavior.
+    {model.discovered_at ? `discovered ${formatDate(model.discovered_at)}` : 'manually declared or unknown'}. Discovery
+    alone establishes no operation behavior.
   </p>
   {#if model.capabilities.length}
     <ul>
@@ -46,9 +44,8 @@
     <p>Operation evidence unknown; no reviewed tuple is present.</p>
   {/if}
   <p class="scope-note">
-    Each record applies only to its named operation, surface and mode. Native
-    execution and translated interaction qualification are separate. No
-    empirical model quality comparison is recorded here.
+    Each record applies only to its named operation, surface and mode. Native execution and translated interaction
+    qualification are separate. No empirical model quality comparison is recorded here.
   </p>
 </div>
 

@@ -1,9 +1,5 @@
 import { expect, it } from 'vitest';
-import {
-  parsePassthroughLines,
-  validatePassthroughConfig,
-  type PassthroughConfig
-} from './routePassthrough';
+import { parsePassthroughLines, validatePassthroughConfig, type PassthroughConfig } from './routePassthrough';
 
 const valid: PassthroughConfig = {
   dialect: 'bound-native',
@@ -30,9 +26,7 @@ it.each([
   [{ ...valid, headers: ['Connection'] }, 'header'],
   [{ ...valid, dialect: 'Bad Dialect' }, 'dialect']
 ])('refuses %o', (config, fragment) => {
-  expect(
-    validatePassthroughConfig(config as PassthroughConfig)?.toLowerCase()
-  ).toContain(fragment);
+  expect(validatePassthroughConfig(config as PassthroughConfig)?.toLowerCase()).toContain(fragment);
 });
 
 it.each([
@@ -70,8 +64,5 @@ it('accepts boundary-valid binding fields', () => {
 });
 
 it('parses one entry per line without blanks', () => {
-  expect(parsePassthroughLines('/v1/*\n\n /v1/status \n')).toEqual([
-    '/v1/*',
-    '/v1/status'
-  ]);
+  expect(parsePassthroughLines('/v1/*\n\n /v1/status \n')).toEqual(['/v1/*', '/v1/status']);
 });

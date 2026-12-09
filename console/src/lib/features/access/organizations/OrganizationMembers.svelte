@@ -7,9 +7,7 @@
   import { stateLabel, stateTitle } from '#lib/format.js';
   import type { organizationMembers } from './api';
 
-  type OrganizationMember = Awaited<
-    ReturnType<typeof organizationMembers>
-  >[number];
+  type OrganizationMember = Awaited<ReturnType<typeof organizationMembers>>[number];
 
   let {
     members,
@@ -18,27 +16,16 @@
     onRemove,
     onAdd
   }: {
-    members: {
-      isPending: boolean;
-      isError: boolean;
-      error: unknown;
-      data?: OrganizationMember[];
-    };
+    members: { isPending: boolean; isError: boolean; error: unknown; data?: OrganizationMember[] };
     editable: boolean;
     busy: boolean;
     onRemove: (member: OrganizationMember) => void;
-    onAdd: (
-      userId: string,
-      role: OrganizationMember['role']
-    ) => Promise<boolean>;
+    onAdd: (userId: string, role: OrganizationMember['role']) => Promise<boolean>;
   } = $props();
 
   let userId = $state('');
   let role = $state<OrganizationMember['role']>('viewer');
-  const roleLabels: Record<OrganizationMember['role'], string> = {
-    viewer: 'Viewer',
-    manager: 'Manager'
-  };
+  const roleLabels: Record<OrganizationMember['role'], string> = { viewer: 'Viewer', manager: 'Manager' };
 
   async function add(event: SubmitEvent) {
     event.preventDefault();
@@ -49,9 +36,8 @@
 <section class="card stack-card" aria-labelledby="organization-members">
   <h2 id="organization-members">Organization members</h2>
   <p class="section-help">
-    Managers inherit management of every contained project. Direct project
-    memberships remain independent. Only people who already have an account can
-    be added.
+    Managers inherit management of every contained project. Direct project memberships remain independent. Only people
+    who already have an account can be added.
   </p>
   {#if members.isError}<Callout tone="danger">
       {errorMessage(members.error)}
@@ -64,9 +50,7 @@
           <span>
             <strong>{m.email}</strong>
             <small>
-              {stateTitle(m.role)} · installation {stateLabel(
-                m.installation_role
-              )}
+              {stateTitle(m.role)} · installation {stateLabel(m.installation_role)}
             </small>
           </span>
           {#if editable}<button
@@ -81,9 +65,7 @@
         </li>
       {/each}
     </ul>
-  {:else if !members.isError}<p class="section-help">
-      No organization members yet.
-    </p>{/if}
+  {:else if !members.isError}<p class="section-help">No organization members yet.</p>{/if}
   {#if editable}<form class="filter-bar" onsubmit={add}>
       <label class="form-field">
         Person<EntityPicker
@@ -100,9 +82,7 @@
             <option {value}>{label}</option>
           {/each}
         </select>
-      </label><button class="button button-secondary" disabled={busy}>
-        Add to organization
-      </button>
+      </label><button class="button button-secondary" disabled={busy}> Add to organization </button>
     </form>{/if}
 </section>
 

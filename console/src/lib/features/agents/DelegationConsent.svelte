@@ -58,17 +58,13 @@
         !key.revoked_at &&
         key.scopes.includes('delegate') &&
         (profile.data?.access_scope === 'global' ||
-          profile.data?.projects?.some(
-            (project) =>
-              project.id === key.project_id && project.role === 'manager'
-          ))
+          profile.data?.projects?.some((project) => project.id === key.project_id && project.role === 'manager'))
     )
   );
   const selectedKey = $derived(manageableKeys.find((key) => key.id === keyID));
   const options = createQuery(() => ({
     queryKey: agentKeys.delegationOptions(keyID),
-    queryFn: ({ queryKey, signal }) =>
-      getDelegationOptions(queryKey[1], signal),
+    queryFn: ({ queryKey, signal }) => getDelegationOptions(queryKey[1], signal),
     enabled: !!selectedKey && role.allows('GET /api/v1/delegation-options')
   }));
   const agents = $derived(
@@ -106,24 +102,16 @@
       .filter(Boolean)
   );
   const routesAllowed = $derived(
-    routes.every(
-      (route, index) =>
-        selectedAgent?.eligibleRoutes.includes(route) &&
-        routes.indexOf(route) === index
-    )
+    routes.every((route, index) => selectedAgent?.eligibleRoutes.includes(route) && routes.indexOf(route) === index)
   );
   const toolsetsAllowed = $derived(
     toolsets.every(
-      (toolset, index) =>
-        selectedAgent?.eligibleToolsets.includes(toolset) &&
-        toolsets.indexOf(toolset) === index
+      (toolset, index) => selectedAgent?.eligibleToolsets.includes(toolset) && toolsets.indexOf(toolset) === index
     )
   );
   const remoteAgentsAllowed = $derived(
     remoteAgents.every(
-      (agent, index) =>
-        selectedAgent?.eligibleAgents.includes(agent) &&
-        remoteAgents.indexOf(agent) === index
+      (agent, index) => selectedAgent?.eligibleAgents.includes(agent) && remoteAgents.indexOf(agent) === index
     )
   );
   const identityVerified = $derived(!!verifiedKey && verifiedKey === keyID);
@@ -163,11 +151,7 @@
     await action.run(
       async () => {
         if (verifiedKey !== selected.api_key_id) {
-          await reauthenticateWithPassword(
-            password,
-            'agent_delegation',
-            selected.api_key_id
-          );
+          await reauthenticateWithPassword(password, 'agent_delegation', selected.api_key_id);
           if (!current()) return null;
           password = '';
         }
@@ -184,8 +168,7 @@
           if (
             cause instanceof ApiProblem &&
             cause.problem.status === 428 &&
-            cause.problem.type ===
-              'https://openllmproxy.dev/problems/reauthentication_required'
+            cause.problem.type === 'https://openllmproxy.dev/problems/reauthentication_required'
           ) {
             verifiedKey = '';
           }
@@ -202,11 +185,7 @@
       (url) => {
         window.location.assign(url);
       },
-      {
-        key: 'verify',
-        failure: (cause) =>
-          errorMessage(cause, 'Could not start identity verification.')
-      }
+      { key: 'verify', failure: (cause) => errorMessage(cause, 'Could not start identity verification.') }
     );
   }
 </script>
@@ -215,15 +194,12 @@
   <section class="card stack-card" aria-labelledby="agent-consent-heading">
     <h2 id="agent-consent-heading">Allow an agent to use a key</h2>
     <p class="section-help">
-      Choose a key you manage and an agent-enabled workload in the same project.
-      Access is limited by both policies.
+      Choose a key you manage and an agent-enabled workload in the same project. Access is limited by both policies.
     </p>
     {#if inventory.isPending || profile.isPending}
       <Skeleton label="Loading keys and project access…" rows={3} />
     {:else if inventory.isError || profile.isError}
-      <Callout tone="danger">
-        Keys or project access could not be loaded.
-      </Callout>
+      <Callout tone="danger">Keys or project access could not be loaded.</Callout>
     {:else}
       <div class="form-grid">
         <label class="form-field">
@@ -250,76 +226,47 @@
         </label>
         <label class="form-field full">
           Allowed inference routes
-          <input
-            bind:value={routeInput}
-            disabled={action.busy}
-            placeholder="route-one, route-two"
-          />
+          <input bind:value={routeInput} disabled={action.busy} placeholder="route-one, route-two" />
           {#if selectedAgent}
             <small>
-              Available routes {selectedAgent.eligibleRoutes.join(', ') ||
-                'None'}
+              Available routes {selectedAgent.eligibleRoutes.join(', ') || 'None'}
             </small>
           {/if}
         </label>
         <label class="form-field full">
           Allowed toolsets
-          <input
-            bind:value={toolsetInput}
-            disabled={action.busy}
-            placeholder="toolset UUIDs separated by commas"
-          />
+          <input bind:value={toolsetInput} disabled={action.busy} placeholder="toolset UUIDs separated by commas" />
           {#if selectedAgent}
             <small>
-              Available toolsets {selectedAgent.eligibleToolsets.join(', ') ||
-                'None'}
+              Available toolsets {selectedAgent.eligibleToolsets.join(', ') || 'None'}
             </small>
           {/if}
         </label>
         <label class="form-field full">
           Allowed A2A agents
-          <input
-            bind:value={remoteAgentInput}
-            disabled={action.busy}
-            placeholder="agent UUIDs separated by commas"
-          />
+          <input bind:value={remoteAgentInput} disabled={action.busy} placeholder="agent UUIDs separated by commas" />
           {#if selectedAgent}
             <small>
-              Available A2A agents {selectedAgent.eligibleAgents.join(', ') ||
-                'None'}
+              Available A2A agents {selectedAgent.eligibleAgents.join(', ') || 'None'}
             </small>
           {/if}
         </label>
       </div>
       {#if selectedKey && options.isError}
-        <p class="inline-problem" role="alert">
-          Eligible agents and resources could not be loaded.
-        </p>
+        <p class="inline-problem" role="alert">Eligible agents and resources could not be loaded.</p>
       {:else if selectedKey && options.isSuccess && agents.length === 0}
-        <p class="inline-status">
-          No eligible agents have access to a route, toolset or agent for this
-          key
-        </p>
+        <p class="inline-status">No eligible agents have access to a route, toolset or agent for this key</p>
       {/if}
       {#if selectedAgent}
-        <p class="section-help">
-          Enter unique route names, toolset UUIDs and agent UUIDs separated by
-          commas
-        </p>
+        <p class="section-help">Enter unique route names, toolset UUIDs and agent UUIDs separated by commas</p>
         {#if routes.length > 0 && !routesAllowed}
-          <p class="inline-problem" role="alert">
-            Choose only routes listed above.
-          </p>
+          <p class="inline-problem" role="alert">Choose only routes listed above.</p>
         {/if}
         {#if toolsets.length > 0 && !toolsetsAllowed}
-          <p class="inline-problem" role="alert">
-            Choose only toolsets listed above.
-          </p>
+          <p class="inline-problem" role="alert">Choose only toolsets listed above.</p>
         {/if}
         {#if remoteAgents.length > 0 && !remoteAgentsAllowed}
-          <p class="inline-problem" role="alert">
-            Choose only A2A agents listed above
-          </p>
+          <p class="inline-problem" role="alert">Choose only A2A agents listed above</p>
         {/if}
       {/if}
       {#if ready}
@@ -334,38 +281,24 @@
             <p>A2A agents {remoteAgents.join(', ')}</p>
             <p>OLP cannot count or stop hidden remote iterations</p>
           {/if}
-          <p>
-            The key pays for the request. The consent expires after five minutes
-            and can be used once
-          </p>
+          <p>The key pays for the request. The consent expires after five minutes and can be used once</p>
         </Callout>
       {/if}
       {#if identityVerified}
         <Callout tone="success">
-          Identity verified. Select the workload and resources again, then
-          confirm within five minutes.
+          Identity verified. Select the workload and resources again, then confirm within five minutes.
         </Callout>
       {:else}
         <label class="form-field">
           Current password
-          <input
-            type="password"
-            autocomplete="current-password"
-            bind:value={password}
-            disabled={action.busy}
-          />
+          <input type="password" autocomplete="current-password" bind:value={password} disabled={action.busy} />
         </label>
       {/if}
       {#if action.error}<p class="inline-problem" role="alert">
           {action.error}
         </p>{/if}
       <div class="page-actions">
-        <button
-          class="button button-primary"
-          type="button"
-          disabled={action.busy || !ready}
-          onclick={confirm}
-        >
+        <button class="button button-primary" type="button" disabled={action.busy || !ready} onclick={confirm}>
           Confirm agent access
         </button>
         {#if !identityVerified}
@@ -381,8 +314,9 @@
       </div>
       {#if consent}
         <Callout tone="success">
-          Copy this one-use consent code to the selected agent through your
-          approved channel. It expires at {formatDate(consent.expires_at)}.
+          Copy this one-use consent code to the selected agent through your approved channel. It expires at {formatDate(
+            consent.expires_at
+          )}.
         </Callout>
         <label class="form-field">
           Consent code <input readonly value={consent.consent} />

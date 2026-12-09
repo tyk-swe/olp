@@ -4,23 +4,12 @@ import { unwrap, unwrapPage, createHeaders } from '#lib/management/http.js';
 import { DEFAULT_PAGE_SIZE } from '#lib/management/pageSizes.js';
 
 export type InvestigationWrite = components['schemas']['InvestigationWrite'];
-export type InvestigationEvidence =
-  components['schemas']['InvestigationEvidence'];
+export type InvestigationEvidence = components['schemas']['InvestigationEvidence'];
 
-export const listInvestigations = async (
-  project?: string,
-  cursor?: string,
-  signal?: AbortSignal
-) =>
+export const listInvestigations = async (project?: string, cursor?: string, signal?: AbortSignal) =>
   unwrapPage(
     await apiClient.GET('/api/v1/investigations', {
-      params: {
-        query: {
-          project_id: project || undefined,
-          cursor,
-          limit: DEFAULT_PAGE_SIZE
-        }
-      },
+      params: { query: { project_id: project || undefined, cursor, limit: DEFAULT_PAGE_SIZE } },
       signal
     })
   );
@@ -33,13 +22,5 @@ export const getInvestigation = async (id: string, signal?: AbortSignal) =>
     })
   );
 
-export const createInvestigation = async (
-  input: InvestigationWrite,
-  requestId: string
-) =>
-  unwrap(
-    await apiClient.POST('/api/v1/investigations', {
-      params: { header: createHeaders(requestId) },
-      body: input
-    })
-  );
+export const createInvestigation = async (input: InvestigationWrite, requestId: string) =>
+  unwrap(await apiClient.POST('/api/v1/investigations', { params: { header: createHeaders(requestId) }, body: input }));

@@ -4,10 +4,7 @@ import type { components } from '#lib/management/schema.js';
 import { limitForm, limitsError } from '../limitForm';
 import type { IncreaseInput } from './api';
 
-export const budgetWindowLabels: Record<
-  components['schemas']['BudgetWindowKind'],
-  string
-> = {
+export const budgetWindowLabels: Record<components['schemas']['BudgetWindowKind'], string> = {
   day: 'Day',
   week: 'Week',
   month: 'Month'
@@ -60,12 +57,8 @@ function target(draft: IncreaseDraft): IncreaseInput['target'] {
     kind,
     ...(kind === 'installation' ? {} : { id: draft.resourceId.trim() }),
     ...(kind === 'key_route' ? { route: draft.route.trim() } : {}),
-    ...(kind === 'key_end_user' || kind === 'project_end_user'
-      ? { end_user_digest: draft.digest.trim() }
-      : {}),
-    ...(kind === 'attribution'
-      ? { label: draft.label.trim(), value: draft.value.trim() }
-      : {})
+    ...(kind === 'key_end_user' || kind === 'project_end_user' ? { end_user_digest: draft.digest.trim() } : {}),
+    ...(kind === 'attribution' ? { label: draft.label.trim(), value: draft.value.trim() } : {})
   };
 }
 
@@ -91,12 +84,6 @@ export function validateIncrease(
           ? 'Choose a valid expiry.'
           : undefined
     },
-    () => ({
-      target: target(draft),
-      window: draft.window,
-      amount,
-      reason,
-      expires_at: expires?.toISOString() ?? null
-    })
+    () => ({ target: target(draft), window: draft.window, amount, reason, expires_at: expires?.toISOString() ?? null })
   );
 }

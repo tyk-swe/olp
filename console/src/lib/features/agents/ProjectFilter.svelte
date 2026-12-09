@@ -6,10 +6,7 @@
     projects,
     onFilter
   }: {
-    projects: {
-      data?: ReadonlyArray<{ id: string; name: string }>;
-      error: unknown;
-    };
+    projects: { data?: ReadonlyArray<{ id: string; name: string }>; error: unknown };
     onFilter: (project: string) => void;
   } = $props();
 

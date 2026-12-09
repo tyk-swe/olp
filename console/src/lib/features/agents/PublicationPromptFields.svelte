@@ -3,10 +3,11 @@
 
   let { form = $bindable() }: { form: PublicationForm } = $props();
 
-  const roleLabels: Record<
-    PublicationForm['messages'][number]['role'],
-    string
-  > = { system: 'System', user: 'User', assistant: 'Assistant' };
+  const roleLabels: Record<PublicationForm['messages'][number]['role'], string> = {
+    system: 'System',
+    user: 'User',
+    assistant: 'Assistant'
+  };
 </script>
 
 {#each form.messages as message, index (index)}
@@ -20,16 +21,14 @@
       </select>
     </label>
     <label class="form-field">
-      Content <textarea bind:value={message.content} maxlength="65536" rows="4"
-      ></textarea>
+      Content <textarea bind:value={message.content} maxlength="65536" rows="4"></textarea>
     </label>
     <div class="page-actions">
       <button
         class="button button-quiet button-sm"
         type="button"
         disabled={form.messages.length <= 1}
-        onclick={() =>
-          (form.messages = form.messages.filter((_, i) => i !== index))}
+        onclick={() => (form.messages = form.messages.filter((_, i) => i !== index))}
       >
         Remove message
       </button>
@@ -41,8 +40,7 @@
     class="button button-secondary button-sm"
     type="button"
     disabled={form.messages.length >= 256}
-    onclick={() =>
-      (form.messages = [...form.messages, { role: 'user', content: '' }])}
+    onclick={() => (form.messages = [...form.messages, { role: 'user', content: '' }])}
   >
     Add message
   </button>
@@ -54,29 +52,17 @@
   <legend>Default generation parameters</legend>
   <div class="form-grid">
     <label class="form-field">
-      Temperature <input
-        inputmode="decimal"
-        pattern="([01](\.[0-9]+)?|2(\.0+)?)"
-        bind:value={form.temperature}
-      />
+      Temperature <input inputmode="decimal" pattern="([01](\.[0-9]+)?|2(\.0+)?)" bind:value={form.temperature} />
     </label><label class="form-field">
-      Top P <input
-        inputmode="decimal"
-        pattern="(0(\.[0-9]+)?|1(\.0+)?)"
-        bind:value={form.topP}
-      />
+      Top P <input inputmode="decimal" pattern="(0(\.[0-9]+)?|1(\.0+)?)" bind:value={form.topP} />
     </label><label class="form-field">
-      Maximum output tokens <input
-        inputmode="numeric"
-        pattern="[1-9][0-9]*"
-        bind:value={form.maxOutputTokens}
-      />
+      Maximum output tokens <input inputmode="numeric" pattern="[1-9][0-9]*" bind:value={form.maxOutputTokens} />
     </label>
   </div>
 </fieldset>
 <p class="section-help">
-  Use simple {'{{name}}'} variables only. Rendered prompts and variable values are
-  not stored here. Defaults apply only when the request does not set a value.
+  Use simple {'{{name}}'} variables only. Rendered prompts and variable values are not stored here. Defaults apply only when
+  the request does not set a value.
 </p>
 
 <style>

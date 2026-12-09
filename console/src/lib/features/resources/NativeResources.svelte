@@ -12,11 +12,7 @@
   import { formatInteger, stateTitle } from '#lib/format.js';
   import { errorMessage } from '#lib/management/http.js';
   import NativeResourceFields from './NativeResourceFields.svelte';
-  import {
-    ResourceRequestError,
-    extractResourceJsonId,
-    isGatewayResourceId
-  } from './lifecycle';
+  import { ResourceRequestError, extractResourceJsonId, isGatewayResourceId } from './lifecycle';
   import {
     listNativeEndpoints,
     nativeResourceFingerprint,
@@ -69,49 +65,31 @@
     filePickerKey += 1;
   });
 
-  const operations = $derived([
-    ...new Set((contracts.data ?? []).map((item) => item.operation))
-  ]);
-  const available = $derived(
-    (contracts.data ?? []).filter((item) => item.operation === operation)
-  );
-  const endpoint = $derived(
-    available.find((item) => key(item) === endpointKey)
-  );
+  const operations = $derived([...new Set((contracts.data ?? []).map((item) => item.operation))]);
+  const available = $derived((contracts.data ?? []).filter((item) => item.operation === operation));
+  const endpoint = $derived(available.find((item) => key(item) === endpointKey));
   const eligibleRoutes = $derived(
     (routes.data ?? []).filter(
       (item) =>
-        (item.state === 'active' || endpoint?.action === 'list') &&
-        item.latest_revision.operations.includes(operation)
+        (item.state === 'active' || endpoint?.action === 'list') && item.latest_revision.operations.includes(operation)
     )
   );
-  const writesBody = $derived(
-    endpoint?.method === 'POST' || endpoint?.method === 'PATCH'
-  );
-  const requiresMultipart = $derived(
-    endpoint?.operation === 'skill' && endpoint.action === 'create'
-  );
+  const writesBody = $derived(endpoint?.method === 'POST' || endpoint?.method === 'PATCH');
+  const requiresMultipart = $derived(endpoint?.operation === 'skill' && endpoint.action === 'create');
   const supportsMultipart = $derived(
-    requiresMultipart ||
-      (endpoint?.kind === 'container_file' && endpoint.action === 'create')
+    requiresMultipart || (endpoint?.kind === 'container_file' && endpoint.action === 'create')
   );
-  const multipart = $derived(
-    requiresMultipart || (supportsMultipart && upload)
-  );
-  const requiresRoute = $derived(
-    endpoint?.action === 'create' && endpoint.ancestors.length === 0
-  );
+  const multipart = $derived(requiresMultipart || (supportsMultipart && upload));
+  const requiresRoute = $derived(endpoint?.action === 'create' && endpoint.ancestors.length === 0);
 
   const key = (item: NativeEndpoint) => `${item.method} ${item.pattern}`;
 
   $effect(() => {
     if (!operations.includes(operation)) operation = operations[0] ?? '';
-    if (!available.some((item) => key(item) === endpointKey))
-      endpointKey = available[0] ? key(available[0]) : '';
+    if (!available.some((item) => key(item) === endpointKey)) endpointKey = available[0] ? key(available[0]) : '';
   });
   $effect(() => {
-    if (route && !eligibleRoutes.some((item) => item.slug === route))
-      route = '';
+    if (route && !eligibleRoutes.some((item) => item.slug === route)) route = '';
   });
 
   function selectEndpoint() {
@@ -159,11 +137,7 @@
         return;
       }
       result = response.text;
-      notify(
-        response.text
-          ? 'Resource operation completed.'
-          : 'Resource operation completed without a response body.'
-      );
+      notify(response.text ? 'Resource operation completed.' : 'Resource operation completed without a response body.');
       const bodyId = extractResourceJsonId(response.text, selected.kind);
       if (bodyId) id = bodyId;
     };
@@ -175,19 +149,11 @@
           if (cause.definitiveMutationRejection) action.reset();
           captureId(cause.resourceId, selected.kind);
         }
-        return errorMessage(
-          cause,
-          'The resource operation could not be completed.'
-        );
+        return errorMessage(cause, 'The resource operation could not be completed.');
       }
     };
     if (selected.method === 'GET') {
-      await action.run(
-        () =>
-          runNativeResourceRequest(prepared.value, { signal: owner.signal }),
-        accept,
-        feedback
-      );
+      await action.run(() => runNativeResourceRequest(prepared.value, { signal: owner.signal }), accept, feedback);
     } else {
       let fingerprint: string | undefined;
       const hashed = await action.run(
@@ -201,11 +167,7 @@
       if (hashed && fingerprint !== undefined) {
         await action.submit(
           [fingerprint, prepared.value.apiKey],
-          (_input, submissionKey) =>
-            runNativeResourceRequest(prepared.value, {
-              submissionKey,
-              signal: owner.signal
-            }),
+          (_input, submissionKey) => runNativeResourceRequest(prepared.value, { submissionKey, signal: owner.signal }),
           accept,
           feedback
         );
@@ -219,17 +181,14 @@
   <div>
     <h2 id="native-resources-title">Native resources</h2>
     <p class="section-help">
-      Create, inspect and manage retained resources using an inference API key.
-      The key, request content and results stay in this page until you leave.
+      Create, inspect and manage retained resources using an inference API key. The key, request content and results
+      stay in this page until you leave.
     </p>
   </div>
   <QueryView
     query={contracts}
     loading="Loading supported resource actions…"
-    failure={errorMessage(
-      contracts.error,
-      'Resource contracts could not be loaded.'
-    )}
+    failure={errorMessage(contracts.error, 'Resource contracts could not be loaded.')}
     emptyWhen={!contracts.data?.length}
   >
     {#snippet empty()}
@@ -240,22 +199,12 @@
     <form onsubmit={run}>
       <fieldset disabled={action.busy}>
         <div class="resource-fields">
-          <SelectField
-            label="Resource family"
-            error={undefined}
-            bind:value={operation}
-            onchange={selectEndpoint}
-          >
+          <SelectField label="Resource family" error={undefined} bind:value={operation} onchange={selectEndpoint}>
             {#each operations as value (value)}<option {value}>
                 {stateTitle(value)}
               </option>{/each}
           </SelectField>
-          <SelectField
-            label="Action"
-            error={undefined}
-            bind:value={endpointKey}
-            onchange={selectEndpoint}
-          >
+          <SelectField label="Action" error={undefined} bind:value={endpointKey} onchange={selectEndpoint}>
             {#each available as item (key(item))}<option value={key(item)}>
                 {stateTitle(item.action)} · {item.kind.replaceAll('_', ' ')} ({item.surface})
               </option>{/each}
@@ -274,9 +223,7 @@
             {endpoint}
             {eligibleRoutes}
             routesPending={routes.isPending}
-            routesError={routes.isError
-              ? errorMessage(routes.error, 'Published routes are unavailable.')
-              : null}
+            routesError={routes.isError ? errorMessage(routes.error, 'Published routes are unavailable.') : null}
             onReloadRoutes={() => routes.refetch()}
             {requiresRoute}
             {writesBody}
@@ -296,33 +243,20 @@
         {/if}
       </fieldset>
       {#if action.busy}<div class="form-actions">
-          <p class="inline-status" role="status">
-            Waiting for the resource operation…
-          </p>
-          <button
-            class="button button-quiet button-sm"
-            type="button"
-            onclick={() => controller?.abort()}
-          >
+          <p class="inline-status" role="status">Waiting for the resource operation…</p>
+          <button class="button button-quiet button-sm" type="button" onclick={() => controller?.abort()}>
             Stop waiting
           </button>
         </div>{/if}
     </form>
   </QueryView>
   {#if action.error}<Callout tone="danger">{action.error}</Callout>{/if}
-  {#if downloadUrl}<a
-      class="button button-secondary"
-      href={downloadUrl}
-      download={downloadName}
-    >
+  {#if downloadUrl}<a class="button button-secondary" href={downloadUrl} download={downloadName}>
       Download file ({formatInteger(downloadBytes)} bytes)
     </a>{/if}
   {#if result}
     <!-- svelte-ignore a11y_no_noninteractive_tabindex (Keyboard focus enables scrolling the complete result.) -->
-    <pre
-      class="code-block"
-      aria-label="Native resource result"
-      tabindex="0">{result}</pre>
+    <pre class="code-block" aria-label="Native resource result" tabindex="0">{result}</pre>
   {/if}
 </section>
 

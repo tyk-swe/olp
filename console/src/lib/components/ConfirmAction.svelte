@@ -47,11 +47,7 @@
 </script>
 
 <button
-  class={[
-    'button',
-    danger ? 'button-danger' : 'button-secondary',
-    small && 'button-sm'
-  ]}
+  class={['button', danger ? 'button-danger' : 'button-secondary', small && 'button-sm']}
   type="button"
   disabled={disabled || action.busy}
   aria-busy={action.busy || undefined}

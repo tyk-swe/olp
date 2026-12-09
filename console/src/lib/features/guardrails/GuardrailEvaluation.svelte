@@ -3,12 +3,7 @@
   import { errorMessage } from '#lib/management/http.js';
   import { stateTitle } from '#lib/format.js';
   import { useAction } from '#lib/editing/action.svelte.js';
-  import {
-    evaluatePolicy as evaluatePolicyAPI,
-    type Entry,
-    type Policy,
-    type Result
-  } from './api';
+  import { evaluatePolicy as evaluatePolicyAPI, type Entry, type Policy, type Result } from './api';
 
   let {
     clear,
@@ -63,14 +58,11 @@
 <form class="card form-card" onsubmit={evaluate}>
   <h2>Try a policy</h2>
   <p class="section-help">
-    Test a policy without saving the content you enter. External guardrails send
-    it to their configured endpoints.
+    Test a policy without saving the content you enter. External guardrails send it to their configured endpoints.
   </p>
   <label class="form-field">
     Policy revision<select required bind:value={evaluatePolicy}>
-      <option value="">
-        Choose a policy
-      </option>{#each policies as value (value.policy_id)}<option
+      <option value=""> Choose a policy </option>{#each policies as value (value.policy_id)}<option
           value={value.revision_id}
         >
           {value.name} · Revision {value.revision}
@@ -95,25 +87,20 @@
     >
       Evaluate
     </button>
-    <button class="button button-quiet" type="button" onclick={resetEvaluation}>
-      Clear content
-    </button>
+    <button class="button button-quiet" type="button" onclick={resetEvaluation}> Clear content </button>
   </div>
 </form>
 {#if result}<div class="card stack-card" role="status">
     <h3>{result.blocked ? 'Blocked' : 'Allowed'}</h3>
     <ul>
       {#each result.decisions as decision, index (index)}<li>
-          <code>{decision.guardrail_id}</code> · {stateTitle(decision.phase)} · {stateTitle(
-            decision.outcome
-          )}{decision.categories?.length
+          <code>{decision.guardrail_id}</code> · {stateTitle(decision.phase)} · {stateTitle(decision.outcome)}{decision
+            .categories?.length
             ? ` · ${decision.categories.join(', ')}`
             : ''}
         </li>{/each}
     </ul>
-    <pre class="code-block">{result.segments
-        .map((segment) => segment.text)
-        .join('\n')}</pre>
+    <pre class="code-block">{result.segments.map((segment) => segment.text).join('\n')}</pre>
   </div>{/if}
 
 <style>

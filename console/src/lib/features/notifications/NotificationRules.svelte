@@ -7,12 +7,7 @@
   import { createQuery, useQueryClient } from '@tanstack/svelte-query';
   import { errorMessage } from '#lib/management/http.js';
   import { notificationKeys } from './notificationKeys';
-  import {
-    canChangeNotification,
-    configurationLabel,
-    subjectLabel,
-    windowLabel
-  } from './presentation';
+  import { canChangeNotification, configurationLabel, subjectLabel, windowLabel } from './presentation';
   import { usePrincipalLifetime } from '#lib/editing/mutationIntent.svelte.js';
   import { useAction, useMutation } from '#lib/editing/action.svelte.js';
   import { focusFormError } from '#lib/editing/focusError.js';
@@ -47,13 +42,9 @@
     canManage,
     installationWide,
     canDelete
-  }: { canManage: boolean; installationWide: boolean; canDelete: boolean } =
-    $props();
+  }: { canManage: boolean; installationWide: boolean; canDelete: boolean } = $props();
   const canChange = (rule: NotificationRule) =>
-    canChangeNotification(rule.project_id, {
-      project: canManage,
-      installation: installationWide
-    });
+    canChangeNotification(rule.project_id, { project: canManage, installation: installationWide });
   let creating = $state(false);
   const create = useMutation<RuleField>();
   const edit = useAction<RuleField>();
@@ -72,26 +63,16 @@
 
   let draft = $state<RuleDraft>(newRuleDraft('budget.threshold'));
   const ruleEvent = $derived(draft.event);
-  const ruleProjectScoped = $derived(
-    notificationEvents[ruleEvent].scope === 'project'
-  );
+  const ruleProjectScoped = $derived(notificationEvents[ruleEvent].scope === 'project');
 
   const subjectOptions = $derived(
-    !(
-      draft.event === 'budget.threshold' && draft.subjectKind === 'budget_group'
-    )
-      ? (apiKeys.data ?? []).filter(
-          (key) => (key.project_id ?? null) === (draft.projectId || null)
-        )
-      : (groups.data ?? []).filter(
-          (group) => (group.project_id ?? null) === (draft.projectId || null)
-        )
+    !(draft.event === 'budget.threshold' && draft.subjectKind === 'budget_group')
+      ? (apiKeys.data ?? []).filter((key) => (key.project_id ?? null) === (draft.projectId || null))
+      : (groups.data ?? []).filter((group) => (group.project_id ?? null) === (draft.projectId || null))
   );
   const destinationOptions = $derived(
     (destinations.data ?? []).filter(
-      (destination) =>
-        (destination.project_id ?? null) ===
-        (ruleProjectScoped ? draft.projectId || null : null)
+      (destination) => (destination.project_id ?? null) === (ruleProjectScoped ? draft.projectId || null : null)
     )
   );
 
@@ -104,18 +85,11 @@
     )
       draft = { ...current, subjectId: '' };
 
-    if (
-      draft.destinationId &&
-      !destinationOptions.some(
-        (destination) => destination.id === draft.destinationId
-      )
-    )
+    if (draft.destinationId && !destinationOptions.some((destination) => destination.id === draft.destinationId))
       draft.destinationId = '';
   });
 
-  async function submitRule(
-    event: SubmitEvent & { currentTarget: HTMLFormElement }
-  ) {
+  async function submitRule(event: SubmitEvent & { currentTarget: HTMLFormElement }) {
     event.preventDefault();
     const form = event.currentTarget;
     if (
@@ -135,12 +109,7 @@
         draft = resetRuleDraft(draft);
         creating = false;
         notify('Rule created');
-        await queryClient.invalidateQueries(
-          {
-            queryKey: notificationKeys.root
-          },
-          { throwOnError: true }
-        );
+        await queryClient.invalidateQueries({ queryKey: notificationKeys.root }, { throwOnError: true });
       },
       {
         failure: (cause, stage) =>
@@ -158,9 +127,7 @@
   let editRuleName = $state('');
   let editRuleDestinationId = $state('');
 
-  let editConfiguration = $state<RuleConfigurationDraft>(
-    newRuleConfiguration('budget.threshold')
-  );
+  let editConfiguration = $state<RuleConfigurationDraft>(newRuleConfiguration('budget.threshold'));
 
   let table = $state<HTMLTableElement>();
 
@@ -177,21 +144,12 @@
     editRuleId = rule.id;
     editRuleName = rule.name;
     editRuleDestinationId = rule.destination_id;
-    editConfiguration = newRuleConfiguration(
-      rule.event,
-      rule.configuration ?? {}
-    );
+    editConfiguration = newRuleConfiguration(rule.event, rule.configuration ?? {});
     edit.reset();
   }
 
   async function saveRule(rule: NotificationRule) {
-    if (
-      !canChange(rule) ||
-      edit.busy ||
-      !editRuleName.trim() ||
-      !editRuleDestinationId
-    )
-      return;
+    if (!canChange(rule) || edit.busy || !editRuleName.trim() || !editRuleDestinationId) return;
     const current = editingRule;
     if (!current || current.id !== rule.id) return;
     const checked = parseRuleConfiguration(editConfiguration);
@@ -207,12 +165,7 @@
         editRuleId = '';
         editingRule = null;
         notify('Rule updated.');
-        await queryClient.invalidateQueries(
-          {
-            queryKey: notificationKeys.root
-          },
-          { throwOnError: true }
-        );
+        await queryClient.invalidateQueries({ queryKey: notificationKeys.root }, { throwOnError: true });
       },
       {
         failure: (cause, stage) =>
@@ -233,14 +186,8 @@
     if (!canChange(rule)) return;
     await toggle.run(
       () => updateNotificationRule(rule, { enabled: !rule.enabled }),
-      () =>
-        queryClient.invalidateQueries({
-          queryKey: notificationKeys.root
-        }),
-      {
-        failure: (cause) =>
-          errorMessage(cause, 'The rule could not be updated.')
-      }
+      () => queryClient.invalidateQueries({ queryKey: notificationKeys.root }),
+      { failure: (cause) => errorMessage(cause, 'The rule could not be updated.') }
     );
   }
 </script>
@@ -248,9 +195,7 @@
 {#if problem && !creating}<Callout tone="danger">{problem}</Callout>{/if}
 
 {#if canManage}<div class="toolbar">
-    <p class="section-help">
-      When a budget is close to its limit, a key expires, or deliveries fail.
-    </p>
+    <p class="section-help">When a budget is close to its limit, a key expires, or deliveries fail.</p>
     <div class="page-actions">
       <button
         class="button button-primary"
@@ -295,13 +240,9 @@
     <table class="data-table" bind:this={table}>
       <thead>
         <tr>
-          <th scope="col">Name</th><th scope="col">Event</th><th scope="col">
-            Subject
-          </th><th scope="col">Window</th><th scope="col">Configuration</th><th
-            scope="col"
-          >
-            Destination
-          </th><th scope="col">
+          <th scope="col">Name</th><th scope="col">Event</th><th scope="col"> Subject </th><th scope="col">
+            Window
+          </th><th scope="col">Configuration</th><th scope="col"> Destination </th><th scope="col">
             Enabled
           </th>{#if canManage || installationWide}<th scope="col">
               <span class="sr-only">Actions</span>
@@ -327,9 +268,7 @@
               }}
               onSilenceSaved={async (value) => {
                 if (editRuleId === value.id) editingRule = value;
-                await queryClient.invalidateQueries({
-                  queryKey: notificationKeys.rules()
-                });
+                await queryClient.invalidateQueries({ queryKey: notificationKeys.rules() });
               }}
             />
           {:else}
@@ -367,12 +306,9 @@
                           label="Delete rule"
                           description={`Delete ${rule.name}. Referenced resources cannot be deleted.`}
                           identity={`${rule.id}:${rule.etag}`}
-                          run={(requestId) =>
-                            deleteNotificationRule(rule, requestId)}
+                          run={(requestId) => deleteNotificationRule(rule, requestId)}
                           done={async () => {
-                            await queryClient.invalidateQueries({
-                              queryKey: notificationKeys.root
-                            });
+                            await queryClient.invalidateQueries({ queryKey: notificationKeys.root });
                           }}
                         />{/if}
                     </div>{/if}

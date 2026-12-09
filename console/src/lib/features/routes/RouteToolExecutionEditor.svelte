@@ -9,25 +9,18 @@
   let { editor }: { editor: RouteDraftEditorState } = $props();
 
   const selected = $derived(editor.behavior.toolsets ?? []);
-  const project = $derived(
-    editor.isNew ? editor.projectId : (editor.draft.data?.project_id ?? '')
-  );
+  const project = $derived(editor.isNew ? editor.projectId : (editor.draft.data?.project_id ?? ''));
   const available = $derived(
     (editor.toolsets.data ?? []).filter(
-      (toolset) =>
-        !toolset.retired &&
-        toolset.revision_id &&
-        (!project || toolset.project_id === project)
+      (toolset) => !toolset.retired && toolset.revision_id && (!project || toolset.project_id === project)
     )
   );
-  const unavailable = $derived(
-    selected.filter((id) => !available.some((toolset) => toolset.id === id))
-  );
+  const unavailable = $derived(selected.filter((id) => !available.some((toolset) => toolset.id === id)));
 
-  const executionLabels: Record<
-    NonNullable<RouteBehavior['tool_execution']>,
-    string
-  > = { '': 'Client', gateway: 'Gateway' };
+  const executionLabels: Record<NonNullable<RouteBehavior['tool_execution']>, string> = {
+    '': 'Client',
+    gateway: 'Gateway'
+  };
 
   function setExecution(value: string) {
     editor.behavior = {
@@ -35,8 +28,7 @@
       tool_execution: value === 'gateway' ? 'gateway' : '',
       toolsets: value === 'gateway' ? selected : [],
       run_limits: value === 'gateway' ? editor.behavior.run_limits : null,
-      responses_mcp_items:
-        value === 'gateway' && editor.behavior.responses_mcp_items
+      responses_mcp_items: value === 'gateway' && editor.behavior.responses_mcp_items
     };
     editor.touch();
   }
@@ -44,9 +36,7 @@
   function selectToolset(id: string, checked: boolean) {
     editor.behavior = {
       ...editor.behavior,
-      toolsets: checked
-        ? [...selected, id]
-        : selected.filter((value) => value !== id)
+      toolsets: checked ? [...selected, id] : selected.filter((value) => value !== id)
     };
     editor.touch();
   }
@@ -67,8 +57,8 @@
       {/each}
     </select>
     <small>
-      Gateway execution uses published read-only tools on transformed inference
-      routes. Callers can choose a subset of the allowed toolsets.
+      Gateway execution uses published read-only tools on transformed inference routes. Callers can choose a subset of
+      the allowed toolsets.
     </small>
   </div>
   {#if editor.behavior.tool_execution === 'gateway'}
@@ -86,10 +76,7 @@
         type="checkbox"
         checked={editor.behavior.responses_mcp_items ?? false}
         onchange={(event) => {
-          editor.behavior = {
-            ...editor.behavior,
-            responses_mcp_items: event.currentTarget.checked
-          };
+          editor.behavior = { ...editor.behavior, responses_mcp_items: event.currentTarget.checked };
           editor.touch();
         }}
         disabled={!editor.canManage || Boolean(editor.busy)}
@@ -97,19 +84,13 @@
       Responses clients support MCP output items
     </label>
     {#if editor.fidelity.mode !== 'transformed'}
-      <p class="inline-problem" role="alert">
-        Choose transformed fidelity for gateway tool execution.
-      </p>
+      <p class="inline-problem" role="alert">Choose transformed fidelity for gateway tool execution.</p>
     {/if}
     {#if editor.toolsets.isError}
       <Callout tone="danger">
         Could not load toolsets. {errorMessage(editor.toolsets.error)}
         {#snippet actions()}
-          <button
-            class="button button-secondary button-sm"
-            type="button"
-            onclick={() => editor.toolsets.refetch()}
-          >
+          <button class="button button-secondary button-sm" type="button" onclick={() => editor.toolsets.refetch()}>
             Retry
           </button>
         {/snippet}
@@ -120,28 +101,21 @@
       {#if editor.toolsets.isPending}
         <Skeleton label="Loading published toolsets…" rows={2} />
       {:else if available.length === 0 && unavailable.length === 0}
-        <p class="section-help">
-          No published toolsets are available for this project.
-        </p>
+        <p class="section-help">No published toolsets are available for this project.</p>
       {/if}
       {#each available as toolset (toolset.id)}
         <label class="check-field">
           <input
             type="checkbox"
             checked={selected.includes(toolset.id)}
-            onchange={(event) =>
-              selectToolset(toolset.id, event.currentTarget.checked)}
+            onchange={(event) => selectToolset(toolset.id, event.currentTarget.checked)}
           />
           <span>{toolset.name} <code>{toolset.id}</code></span>
         </label>
       {/each}
       {#each unavailable as id (id)}
         <label class="check-field">
-          <input
-            type="checkbox"
-            checked
-            onchange={(event) => selectToolset(id, event.currentTarget.checked)}
-          />
+          <input type="checkbox" checked onchange={(event) => selectToolset(id, event.currentTarget.checked)} />
           <span>Unavailable toolset <code>{id}</code></span>
         </label>
       {/each}

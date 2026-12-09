@@ -14,11 +14,7 @@
     draft,
     providerKinds,
     lockKind
-  }: {
-    draft: ProviderDraft;
-    providerKinds: ProviderKindCapability[];
-    lockKind: boolean;
-  } = $props();
+  }: { draft: ProviderDraft; providerKinds: ProviderKindCapability[]; lockKind: boolean } = $props();
 
   const vendors = createQuery(providerQueries.vendors);
   // The last name this form suggested. A name the operator typed is never
@@ -36,8 +32,7 @@
     // The generic OpenAI-compatible vendor is a catalogue entry, not a preset;
     // it clears any previous preset's endpoint and keeps its vendor id.
     const preset = spec.presets.some((preset) => preset.id === id);
-    if (kind === 'openai_compatible')
-      selectProviderPreset(draft, spec, preset ? id : '');
+    if (kind === 'openai_compatible') selectProviderPreset(draft, spec, preset ? id : '');
     if (!preset) {
       draft.presetId = '';
       draft.options = { ...emptyProviderOptions(), vendor_id: id || null };
@@ -49,8 +44,7 @@
   }
 
   function chooseProviderKind(event: Event) {
-    const kind = (event.currentTarget as HTMLInputElement)
-      .value as ProviderDraft['kind'];
+    const kind = (event.currentTarget as HTMLInputElement).value as ProviderDraft['kind'];
     setProviderDraftKind(draft, kind);
     const spec = providerKinds.find((candidate) => candidate.kind === kind);
     if (spec) draft.authMode = spec.default_auth_mode;
@@ -65,17 +59,12 @@
       value={draft.presetId || draft.options?.vendor_id || ''}
       onchange={chooseVendor}
     >
-      <option value="">
-        Custom connection
-      </option>{#each vendors.data ?? [] as vendor (vendor.id)}<option
+      <option value=""> Custom connection </option>{#each vendors.data ?? [] as vendor (vendor.id)}<option
           value={vendor.id}
         >
           {vendor.name}
         </option>{/each}
-    </select><small>
-      Each connection can have its own account, endpoint, region, and credential
-      pool.
-    </small>
+    </select><small> Each connection can have its own account, endpoint, region, and credential pool. </small>
   </div>
   {#if vendors.isError}<Callout tone="danger">
       Vendor catalog unavailable.
@@ -106,8 +95,8 @@
   </fieldset>
   {#if lockKind}
     <p class="connector-locked">
-      The connector kind is fixed once the provider draft exists. Delete this
-      draft and start again to use a different connector.
+      The connector kind is fixed once the provider draft exists. Delete this draft and start again to use a different
+      connector.
     </p>
   {/if}
 </fieldset>

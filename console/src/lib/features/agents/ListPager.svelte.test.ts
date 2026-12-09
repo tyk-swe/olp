@@ -2,12 +2,7 @@ import { onlineManager, type QueryClient } from '@tanstack/svelte-query';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { json, serve } from '#lib/session/test/transport.js';
 import { eventually } from '#test/eventually.js';
-import {
-  clickButton,
-  findButton,
-  mountWithState,
-  submitForm
-} from '#test/mount.js';
+import { clickButton, findButton, mountWithState, submitForm } from '#test/mount.js';
 import DelegationsPage from './DelegationsPage.svelte';
 import ExposurePage from './ExposurePage.svelte';
 import InvestigationsPage from './InvestigationsPage.svelte';
@@ -16,22 +11,12 @@ import RunsPage from './RunsPage.svelte';
 import TasksPage from './TasksPage.svelte';
 import ToolCallsPage from './ToolCallsPage.svelte';
 
-vi.mock('$app/state', () => ({
-  page: { url: new URL('http://localhost/activity') }
-}));
+vi.mock('$app/state', () => ({ page: { url: new URL('http://localhost/activity') } }));
 
 const at = '2026-01-01T00:00:00Z';
 const owned = { project_id: 'project', api_key_id: 'key', created_at: at };
-const amounts = {
-  observed_cost: '0',
-  observed_charge: '0',
-  remaining_cost: '0',
-  remaining_charge: '0'
-};
-const options = {
-  configureClient: (client: QueryClient) =>
-    client.setDefaultOptions({ queries: { retry: false } })
-};
+const amounts = { observed_cost: '0', observed_charge: '0', remaining_cost: '0', remaining_charge: '0' };
+const options = { configureClient: (client: QueryClient) => client.setDefaultOptions({ queries: { retry: false } }) };
 
 const filteredLists = [
   {
@@ -107,29 +92,17 @@ const lists = [
 
 function openList({ path, row, mount }: (typeof lists)[number]) {
   const pageResponse = (cursor: string | null) =>
-    json({
-      items: [row(`item-${cursor ?? '1'}`)],
-      next_cursor: String(Number(cursor ?? '1') + 1)
-    });
-  const respond = vi.fn((cursor: string | null): Response | Promise<Response> =>
-    pageResponse(cursor)
-  );
+    json({ items: [row(`item-${cursor ?? '1'}`)], next_cursor: String(Number(cursor ?? '1') + 1) });
+  const respond = vi.fn((cursor: string | null): Response | Promise<Response> => pageResponse(cursor));
   serve((request) => {
     const url = new URL(request.url);
     if (url.pathname === path) return respond(url.searchParams.get('cursor'));
-    return json(
-      url.pathname === '/api/v1/agent-runs/run'
-        ? { ...owned, steps: [], approvals: [] }
-        : { items: [] }
-    );
+    return json(url.pathname === '/api/v1/agent-runs/run' ? { ...owned, steps: [], approvals: [] } : { items: [] });
   });
   const { target } = mount();
-  const shows = (text: string) =>
-    eventually(() => expect(target.textContent).toContain(text));
+  const shows = (text: string) => eventually(() => expect(target.textContent).toContain(text));
   const next = async (item: string) => {
-    await eventually(() =>
-      expect(findButton(target, 'Next')?.disabled).toBe(false)
-    );
+    await eventually(() => expect(findButton(target, 'Next')?.disabled).toBe(false));
     clickButton(target, 'Next');
     await shows(item);
   };
@@ -137,55 +110,44 @@ function openList({ path, row, mount }: (typeof lists)[number]) {
 }
 
 describe('agent list pages', () => {
-  it.each(lists)(
-    'steps through $name one page at a time and stops at a failed refresh',
-    async (list) => {
-      const { target, respond, pageResponse, shows, next } = openList(list);
+  it.each(lists)('steps through $name one page at a time and stops at a failed refresh', async (list) => {
+    const { target, respond, pageResponse, shows, next } = openList(list);
 
-      await shows('item-1');
-      expect(findButton(target, 'Previous')?.disabled).toBe(true);
-      await next('item-2');
-      await next('item-3');
-      expect(target.textContent).toContain('Page 3');
+    await shows('item-1');
+    expect(findButton(target, 'Previous')?.disabled).toBe(true);
+    await next('item-2');
+    await next('item-3');
+    expect(target.textContent).toContain('Page 3');
 
-      const held = Promise.withResolvers<Response>();
-      respond.mockImplementationOnce(() => held.promise);
-      clickButton(target, 'Previous');
-      await eventually(() => expect(respond).toHaveBeenLastCalledWith('2'));
-      expect(target.textContent).toContain('Page 2');
-      expect(findButton(target, 'Previous')?.disabled).toBe(false);
-      expect(findButton(target, 'Next')?.disabled).toBe(true);
-      expect(target.textContent).toMatch(/item-[23]/);
-      held.resolve(pageResponse('2'));
-      await shows('item-2');
+    const held = Promise.withResolvers<Response>();
+    respond.mockImplementationOnce(() => held.promise);
+    clickButton(target, 'Previous');
+    await eventually(() => expect(respond).toHaveBeenLastCalledWith('2'));
+    expect(target.textContent).toContain('Page 2');
+    expect(findButton(target, 'Previous')?.disabled).toBe(false);
+    expect(findButton(target, 'Next')?.disabled).toBe(true);
+    expect(target.textContent).toMatch(/item-[23]/);
+    held.resolve(pageResponse('2'));
+    await shows('item-2');
 
-      const refreshed = Promise.withResolvers<Response>();
-      respond.mockImplementationOnce(() => refreshed.promise);
-      await eventually(() =>
-        expect(findButton(target, 'Refresh')?.disabled).toBe(false)
-      );
-      clickButton(target, 'Refresh');
-      await eventually(() =>
-        expect(findButton(target, 'Refresh')?.disabled).toBe(true)
-      );
-      expect(target.textContent).toContain('item-2');
-      expect(findButton(target, 'Next')?.disabled).toBe(true);
-      refreshed.resolve(pageResponse('2'));
-      await shows('item-2');
+    const refreshed = Promise.withResolvers<Response>();
+    respond.mockImplementationOnce(() => refreshed.promise);
+    await eventually(() => expect(findButton(target, 'Refresh')?.disabled).toBe(false));
+    clickButton(target, 'Refresh');
+    await eventually(() => expect(findButton(target, 'Refresh')?.disabled).toBe(true));
+    expect(target.textContent).toContain('item-2');
+    expect(findButton(target, 'Next')?.disabled).toBe(true);
+    refreshed.resolve(pageResponse('2'));
+    await shows('item-2');
 
-      respond.mockImplementation(() =>
-        json({ title: 'The list is unavailable.' }, 503)
-      );
-      await eventually(() =>
-        expect(findButton(target, 'Refresh')?.disabled).toBe(false)
-      );
-      clickButton(target, 'Refresh');
-      await shows('The list is unavailable.');
-      expect(target.textContent).not.toContain('item-2');
-      expect(findButton(target, 'Next')?.disabled).toBe(true);
-      expect(findButton(target, 'Previous')?.disabled).toBe(false);
-    }
-  );
+    respond.mockImplementation(() => json({ title: 'The list is unavailable.' }, 503));
+    await eventually(() => expect(findButton(target, 'Refresh')?.disabled).toBe(false));
+    clickButton(target, 'Refresh');
+    await shows('The list is unavailable.');
+    expect(target.textContent).not.toContain('item-2');
+    expect(findButton(target, 'Next')?.disabled).toBe(true);
+    expect(findButton(target, 'Previous')?.disabled).toBe(false);
+  });
 
   it('does not page past rows left from another cursor while a request waits', async () => {
     const { target, shows, next } = openList(filteredLists[0]);
@@ -203,18 +165,15 @@ describe('agent list pages', () => {
     await shows('item-1');
   });
 
-  it.each(filteredLists)(
-    'returns $name to the first page when the filter is applied',
-    async (list) => {
-      const { target, respond, shows, next } = openList(list);
+  it.each(filteredLists)('returns $name to the first page when the filter is applied', async (list) => {
+    const { target, respond, shows, next } = openList(list);
 
-      await next('item-2');
-      submitForm(target);
+    await next('item-2');
+    submitForm(target);
 
-      await eventually(() => expect(respond).toHaveBeenLastCalledWith(null));
-      await shows('item-1');
-      expect(target.textContent).toContain('Page 1');
-      expect(findButton(target, 'Previous')?.disabled).toBe(true);
-    }
-  );
+    await eventually(() => expect(respond).toHaveBeenLastCalledWith(null));
+    await shows('item-1');
+    expect(target.textContent).toContain('Page 1');
+    expect(findButton(target, 'Previous')?.disabled).toBe(true);
+  });
 });

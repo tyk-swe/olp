@@ -4,10 +4,7 @@ export const PASSWORD_MAX_LENGTH = 1024;
 export const PASSWORD_TOO_SHORT = `Use at least ${PASSWORD_MIN_LENGTH} characters.`;
 const PASSWORD_TOO_LONG = `Use ${PASSWORD_MAX_LENGTH.toLocaleString('en-US')} characters or fewer.`;
 
-export type PasswordPolicyErrors = {
-  password?: string;
-  confirmPassword?: string;
-};
+export type PasswordPolicyErrors = { password?: string; confirmPassword?: string };
 
 /**
  * A password that already fails on length is not also reported as mismatched,

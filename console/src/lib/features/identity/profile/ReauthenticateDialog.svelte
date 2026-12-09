@@ -44,14 +44,7 @@
   }
 </script>
 
-<Dialog
-  {title}
-  {description}
-  {busy}
-  dismissOnBackdrop={false}
-  canClose={() => !busy}
-  onClose={cancel}
->
+<Dialog {title} {description} {busy} dismissOnBackdrop={false} canClose={() => !busy} onClose={cancel}>
   {#snippet children(close)}
     <form onsubmit={submit} novalidate>
       <InputField
@@ -66,29 +59,12 @@
       {#if error}<p class="inline-problem" role="alert">{error}</p>{/if}
       <div class="form-actions">
         {#if onOidc}
-          <button
-            class="button button-quiet single-sign-on"
-            type="button"
-            disabled={busy}
-            onclick={onOidc}
-          >
+          <button class="button button-quiet single-sign-on" type="button" disabled={busy} onclick={onOidc}>
             Verify with single sign-on
           </button>
         {/if}
-        <button
-          class="button button-secondary"
-          type="button"
-          onclick={close}
-          disabled={busy}
-        >
-          Cancel
-        </button>
-        <button
-          class="button button-primary"
-          type="submit"
-          disabled={busy}
-          aria-busy={busy}
-        >
+        <button class="button button-secondary" type="button" onclick={close} disabled={busy}> Cancel </button>
+        <button class="button button-primary" type="submit" disabled={busy} aria-busy={busy}>
           {busy ? 'Verifying…' : 'Confirm'}
         </button>
       </div>

@@ -11,11 +11,7 @@
     provider,
     canManage,
     onChanged
-  }: {
-    provider: Provider;
-    canManage: boolean;
-    onChanged: () => void | Promise<void>;
-  } = $props();
+  }: { provider: Provider; canManage: boolean; onChanged: () => void | Promise<void> } = $props();
   const models = createQuery(() => {
     const id = provider.id;
     const etag = provider.etag;
@@ -40,8 +36,7 @@
 <section class="card bulk" aria-labelledby="bulk-heading">
   <h2 id="bulk-heading">Validate models in bulk</h2>
   <p class="description">
-    Select the models to enable. Validation uses bounded upstream requests and
-    records a result for each capability.
+    Select the models to enable. Validation uses bounded upstream requests and records a result for each capability.
   </p>
   {#if models.isError}<Callout tone="danger">
       Models could not be loaded.

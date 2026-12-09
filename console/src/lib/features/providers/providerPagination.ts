@@ -1,16 +1,5 @@
-import {
-  emptyCursorHistory,
-  listState,
-  type CursorHistory
-} from '#lib/listing/pagination.js';
+import { emptyCursorHistory, listState, type CursorHistory } from '#lib/listing/pagination.js';
 
-export type ProviderListState = CursorHistory & {
-  search: string;
-  applied: string;
-};
+export type ProviderListState = CursorHistory & { search: string; applied: string };
 
-export const providerList = listState<ProviderListState>(() => ({
-  ...emptyCursorHistory(),
-  search: '',
-  applied: ''
-}));
+export const providerList = listState<ProviderListState>(() => ({ ...emptyCursorHistory(), search: '', applied: '' }));

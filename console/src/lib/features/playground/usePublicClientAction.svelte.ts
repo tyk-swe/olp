@@ -3,10 +3,7 @@ import { useAction } from '#lib/editing/action.svelte.js';
 import { formProblem } from '#lib/editing/validation.js';
 import { errorMessage } from '#lib/management/http.js';
 
-export function usePublicClientAction(
-  fallback: string,
-  onCleanup?: () => void
-) {
+export function usePublicClientAction(fallback: string, onCleanup?: () => void) {
   const action = useAction();
   let abort: AbortController | null = null;
   let epoch = 0;
@@ -57,11 +54,7 @@ export function usePublicClientAction(
         (value, current) => {
           if (owner === epoch && current()) accept(value);
         },
-        {
-          key: actionKey,
-          failure: (reason) =>
-            owner === epoch ? errorMessage(reason, fallback) : action.error
-        }
+        { key: actionKey, failure: (reason) => (owner === epoch ? errorMessage(reason, fallback) : action.error) }
       );
       if (abort === controller) abort = null;
       return settled && owner === epoch;

@@ -35,9 +35,7 @@
     enabled: Boolean(selected)
   }));
   const current = $derived(detail.data ?? null);
-  const canEdit = $derived(
-    access.allows('PUT /api/v1/mcp-servers/{server_id}')
-  );
+  const canEdit = $derived(access.allows('PUT /api/v1/mcp-servers/{server_id}'));
 
   function select(id: string) {
     if (!confirmDiscardChanges(editor?.isDirty() ?? false)) return;
@@ -55,18 +53,10 @@
 </script>
 
 <PageTitle title="MCP servers" />
-<PageHeader
-  title="MCP servers"
-  description="Register and certify MCP servers, then add their tools to toolsets."
->
+<PageHeader title="MCP servers" description="Register and certify MCP servers, then add their tools to toolsets.">
   {#snippet actions()}
     {#if access.allows('POST /api/v1/mcp-servers')}
-      <button
-        class="button button-primary"
-        type="button"
-        disabled={!projects.data}
-        onclick={() => select('')}
-      >
+      <button class="button button-primary" type="button" disabled={!projects.data} onclick={() => select('')}>
         New server
       </button>
     {/if}
@@ -83,9 +73,7 @@
   emptyWhen={!servers.data?.length}
 >
   {#snippet empty()}
-    <EmptyState title="No MCP servers yet">
-      Register a server to make its tools available to agents.
-    </EmptyState>
+    <EmptyState title="No MCP servers yet">Register a server to make its tools available to agents.</EmptyState>
   {/snippet}
   <ScrollTable label="MCP servers">
     <table class="data-table">
@@ -116,11 +104,7 @@
             <td>{server.revision}</td>
             <td>
               <div class="page-actions">
-                <button
-                  class="button button-secondary button-sm"
-                  type="button"
-                  onclick={() => select(server.id)}
-                >
+                <button class="button button-secondary button-sm" type="button" onclick={() => select(server.id)}>
                   {canEdit ? 'Edit' : 'View'}
                 </button>
                 {#if !server.retired_at && access.allows('DELETE /api/v1/mcp-servers/{server_id}')}
@@ -132,9 +116,7 @@
                     identity={`${server.id}:${server.etag}`}
                     run={(requestId) => retireServer(server, requestId)}
                     done={async () => {
-                      await client.invalidateQueries({
-                        queryKey: agentKeys.servers()
-                      });
+                      await client.invalidateQueries({ queryKey: agentKeys.servers() });
                     }}
                   />
                 {/if}

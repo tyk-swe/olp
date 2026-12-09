@@ -25,15 +25,10 @@
   import CapabilityReview from '#lib/features/providers/CapabilityReview.svelte';
   import CatalogSuggestions from '#lib/features/providers/CatalogSuggestions.svelte';
   import ProviderListingComparison from '#lib/features/providers/ProviderListingComparison.svelte';
-  import {
-    activationReady,
-    DISABLED_EDIT_NOTE,
-    providerDisabled
-  } from '#lib/features/providers/providerReadiness.js';
+  import { activationReady, DISABLED_EDIT_NOTE, providerDisabled } from '#lib/features/providers/providerReadiness.js';
   import type { ProviderEditor } from './providerEditor.svelte';
 
-  let { current, editor }: { current: Provider; editor: ProviderEditor } =
-    $props();
+  let { current, editor }: { current: Provider; editor: ProviderEditor } = $props();
   const editorView = $derived(editor.view);
   const busy = $derived(editorView.busy);
   const canManage = $derived(editor.canManage);
@@ -44,9 +39,7 @@
   const reloadVersion = $derived(editorView.reloadVersion);
   const pageState = $derived(editor.modelPageState);
   let manualModelNames = $state('');
-  let certificationResults = $state<Record<string, CapabilityCertification>>(
-    {}
-  );
+  let certificationResults = $state<Record<string, CapabilityCertification>>({});
   let previousProviderEtag = $state('');
   usePrincipalLifetime(() => {
     manualModelNames = '';
@@ -61,14 +54,11 @@
   }));
   // A plugin profile without model discovery has no upstream model list; the
   // operator declares models.
-  const declared = $derived(
-    declaresModels(current.configuration, profiles.data)
-  );
+  const declared = $derived(declaresModels(current.configuration, profiles.data));
 
   const capabilityOptions = createQuery(() => ({
     queryKey: providerKeys.capabilityOptions(current.configuration.kind),
-    queryFn: ({ signal }) =>
-      getProviderCapabilityOptions(current.configuration.kind, signal)
+    queryFn: ({ signal }) => getProviderCapabilityOptions(current.configuration.kind, signal)
   }));
   const visibleModelPage = $derived(modelSnapshot);
   $effect(() => {
@@ -101,29 +91,21 @@
     enabled: boolean,
     capabilities: CapabilityDeclaration[]
   ) {
-    const confirmed = await editor.reviewModel(
-      provider,
-      model.id,
-      enabled,
-      capabilities
-    );
+    const confirmed = await editor.reviewModel(provider, model.id, enabled, capabilities);
     if (confirmed) certificationResults = {};
     return Boolean(confirmed);
   }
 
   async function certifyModel(provider: Provider, modelId: string) {
     const result = await editor.certifyModel(provider, modelId);
-    if (result)
-      certificationResults = { ...certificationResults, [modelId]: result };
+    if (result) certificationResults = { ...certificationResults, [modelId]: result };
   }
 </script>
 
 <section class="card stack-card" aria-labelledby="models-heading">
   <div class="heading">
     <h2 id="models-heading">Models and capabilities</h2>
-    <a class="button button-secondary button-sm" href={resolve('models')}>
-      Inventory view
-    </a>
+    <a class="button button-secondary button-sm" href={resolve('models')}> Inventory view </a>
   </div>
   {#if refreshPending}<Callout tone="warning">
       The model change succeeded. Refresh the view before another change.
@@ -138,9 +120,8 @@
     </Callout>{/if}
   <div class="discovery-row">
     <p class="section-help">
-      {#if declared}This plugin profile has no upstream model list. Rechecking
-        probes every declared model, and you can declare more below.{:else}Refresh
-        the model list from the upstream API. The server reconciles existing
+      {#if declared}This plugin profile has no upstream model list. Rechecking probes every declared model, and you can
+        declare more below.{:else}Refresh the model list from the upstream API. The server reconciles existing
         certifications.{/if}
     </p>
     <button
@@ -150,11 +131,7 @@
       aria-busy={busy === 'detail-discover'}
       disabled={!canManage || Boolean(busy) || refreshPending || editingLocked}
     >
-      {busy === 'detail-discover'
-        ? 'Discovering…'
-        : declared
-          ? 'Recheck declared models'
-          : 'Run upstream discovery'}
+      {busy === 'detail-discover' ? 'Discovering…' : declared ? 'Recheck declared models' : 'Run upstream discovery'}
     </button>
   </div>
   {#if editingLocked}<p class="read-only-note">{DISABLED_EDIT_NOTE}</p>{/if}
@@ -167,8 +144,7 @@
       <p class="section-help">
         {declared
           ? 'Declare the upstream models this plugin provider serves.'
-          : 'Use only if this compatible endpoint has no list API.'} Models remain
-        disabled until capability review.
+          : 'Use only if this compatible endpoint has no list API.'} Models remain disabled until capability review.
       </p>
       <div class="form-field">
         <label for="manual-models-detail">Upstream model identifiers</label>
@@ -203,17 +179,12 @@ model-b"></textarea>
   {/if}
 
   {#if current.model_count === 0}
-    <EmptyState title="No models yet">
-      Run discovery or declare model identifiers to add them.
-    </EmptyState>
+    <EmptyState title="No models yet">Run discovery or declare model identifiers to add them.</EmptyState>
   {:else if loading && !visibleModelPage}
     <Skeleton label="Loading models…" />
   {:else if visibleModelPage}
     {@const modelPage = visibleModelPage}
-    <ScrollTable
-      label="Discovered models"
-      busy={editor.snapshot.isPlaceholderData}
-    >
+    <ScrollTable label="Discovered models" busy={editor.snapshot.isPlaceholderData}>
       <table class="data-table">
         <thead>
           <tr><th>Model</th><th>Capability review</th></tr>
@@ -232,19 +203,11 @@ model-b"></textarea>
                   options={capabilityOptions.data?.capabilities ?? []}
                   optionsPending={capabilityOptions.isPending}
                   optionsError={capabilityOptions.isError}
-                  disabled={!canManage ||
-                    Boolean(busy) ||
-                    refreshPending ||
-                    editingLocked}
+                  disabled={!canManage || Boolean(busy) || refreshPending || editingLocked}
                   {reloadVersion}
                   certification={certificationResults[model.id]}
                   onSave={(enabled, capabilities, providerEtag) =>
-                    reviewModel(
-                      { ...modelPage.provider, etag: providerEtag },
-                      model,
-                      enabled,
-                      capabilities
-                    )}
+                    reviewModel({ ...modelPage.provider, etag: providerEtag }, model, enabled, capabilities)}
                 />
                 <div class="certification-action">
                   <button
@@ -258,16 +221,10 @@ model-b"></textarea>
                       editingLocked ||
                       !model.capabilities.length}
                   >
-                    {busy === `certify-${model.id}`
-                      ? 'Server-certifying…'
-                      : 'Server-certify capabilities'}
+                    {busy === `certify-${model.id}` ? 'Server-certifying…' : 'Server-certify capabilities'}
                   </button>
-                  {#if certificationResults[model.id]}{@const result =
-                      certificationResults[model.id]}<span
-                      class={[
-                        'badge',
-                        result.status === 'succeeded' ? 'success' : 'warning'
-                      ]}
+                  {#if certificationResults[model.id]}{@const result = certificationResults[model.id]}<span
+                      class={['badge', result.status === 'succeeded' ? 'success' : 'warning']}
                     >
                       {result.certified_count}/{result.attempted_count} certified
                     </span>{/if}
@@ -278,17 +235,13 @@ model-b"></textarea>
       </table>
     </ScrollTable>
     <CursorPagination
-      {...cursorPaginationProps(
-        pageState,
-        editor.snapshot.isPlaceholderData ? null : modelPage.nextCursor
-      )}
+      {...cursorPaginationProps(pageState, editor.snapshot.isPlaceholderData ? null : modelPage.nextCursor)}
       label="Provider model pages"
     />
   {/if}
   {#if !editingLocked && !activationReady(current)}<p class="section-help">
-      Each capability needs a fresh certification run by the server. After your
-      last change or certification, test the completed draft before activating
-      it.
+      Each capability needs a fresh certification run by the server. After your last change or certification, test the
+      completed draft before activating it.
     </p>{/if}
 </section>
 

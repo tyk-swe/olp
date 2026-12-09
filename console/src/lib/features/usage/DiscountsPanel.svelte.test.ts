@@ -1,13 +1,7 @@
 import { expect, it, vi } from 'vitest';
 import { json, serve } from '#lib/session/test/transport.js';
 import { eventually } from '#test/eventually.js';
-import {
-  findButton,
-  findControl,
-  mountWithState,
-  reportedError,
-  setFieldValue
-} from '#test/mount.js';
+import { findButton, findControl, mountWithState, reportedError, setFieldValue } from '#test/mount.js';
 import DiscountsPanel from './DiscountsPanel.svelte';
 
 it('publishes only a complete discount and reports a refusal at its input', async () => {
@@ -21,19 +15,13 @@ it('publishes only a complete discount and reports a refusal at its input', asyn
           {
             title: 'Invalid request',
             status: 422,
-            errors: {
-              multiplier: [
-                { code: 'invalid', message: 'Use a non-negative decimal.' }
-              ]
-            }
+            errors: { multiplier: [{ code: 'invalid', message: 'Use a non-negative decimal.' }] }
           },
           422
         );
       }
-      if (path === '/api/v1/auth/capabilities')
-        return json({ local_login_enabled: true, oidc_login_enabled: false });
-      if (path === '/api/v1/provider-kinds')
-        return json({ items: [{ kind: 'openai', label: 'OpenAI' }] });
+      if (path === '/api/v1/auth/capabilities') return json({ local_login_enabled: true, oidc_login_enabled: false });
+      if (path === '/api/v1/provider-kinds') return json({ items: [{ kind: 'openai', label: 'OpenAI' }] });
       if (path === '/api/v1/provider-vendors') return json([]);
       return json({ items: [], next_cursor: null });
     },
@@ -50,25 +38,15 @@ it('publishes only a complete discount and reports a refusal at its input', asyn
   expect(reportedError(multiplier)).toBe('Enter a multiplier.');
 
   setFieldValue(multiplier, 'ninety');
-  Object.defineProperty(effective, 'validity', {
-    configurable: true,
-    value: { badInput: true }
-  });
+  Object.defineProperty(effective, 'validity', { configurable: true, value: { badInput: true } });
   publish().click();
   await eventually(() => expect(document.activeElement).toBe(effective));
-  expect(target.textContent).toContain(
-    'Enter a complete date and time, or leave it blank.'
-  );
+  expect(target.textContent).toContain('Enter a complete date and time, or leave it blank.');
   expect(published).not.toHaveBeenCalled();
 
-  Object.defineProperty(effective, 'validity', {
-    configurable: true,
-    value: { badInput: false }
-  });
+  Object.defineProperty(effective, 'validity', { configurable: true, value: { badInput: false } });
   publish().click();
-  await eventually(() =>
-    expect(reportedError(multiplier)).toBe('Use a non-negative decimal.')
-  );
+  await eventually(() => expect(reportedError(multiplier)).toBe('Use a non-negative decimal.'));
   expect(effective.getAttribute('aria-invalid')).toBeNull();
   expect(target.querySelector('[role="alert"]')).toBeNull();
   expect(published).toHaveBeenCalledExactlyOnceWith({

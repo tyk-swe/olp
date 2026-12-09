@@ -18,35 +18,18 @@
     onUnlink: (id: string, issuer: string) => void | Promise<void>;
   };
 
-  let {
-    identities,
-    pending,
-    failed,
-    pendingAction,
-    busy,
-    error,
-    onRetry,
-    onCompletePending,
-    onLink,
-    onUnlink
-  }: Props = $props();
+  let { identities, pending, failed, pendingAction, busy, error, onRetry, onCompletePending, onLink, onUnlink }: Props =
+    $props();
 </script>
 
-<section
-  class="card stack-card oidc-panel"
-  aria-labelledby="linked-identities-title"
->
+<section class="card stack-card oidc-panel" aria-labelledby="linked-identities-title">
   <h2 id="linked-identities-title">Linked OIDC identities</h2>
   {#if pending}
     <Skeleton label="Loading linked identities…" rows={2} />
   {:else if failed}
     <Callout tone="danger">
       Linked identities are unavailable.
-      {#snippet actions()}<button
-          class="button button-secondary button-sm"
-          type="button"
-          onclick={onRetry}
-        >
+      {#snippet actions()}<button class="button button-secondary button-sm" type="button" onclick={onRetry}>
           Try again
         </button>{/snippet}
     </Callout>
@@ -83,32 +66,16 @@
     {/if}
     {#if pendingAction?.purpose === 'oidc_link'}
       <p class="section-help">
-        Your fresh identity verification is ready. Confirm to continue to your
-        identity provider.
+        Your fresh identity verification is ready. Confirm to continue to your identity provider.
       </p>
-      <button
-        class="button button-primary"
-        type="button"
-        onclick={onCompletePending}
-        disabled={Boolean(busy)}
-      >
+      <button class="button button-primary" type="button" onclick={onCompletePending} disabled={Boolean(busy)}>
         {busy === 'link' ? 'Redirecting…' : 'Confirm OIDC identity link'}
       </button>
     {/if}
     {#if pendingAction?.purpose === 'oidc_unlink'}
-      <p class="section-help">
-        Your fresh identity verification is ready. Confirm the selected OIDC
-        identity unlink.
-      </p>
-      <button
-        class="button button-danger"
-        type="button"
-        onclick={onCompletePending}
-        disabled={Boolean(busy)}
-      >
-        {busy === pendingAction.resourceId
-          ? 'Unlinking…'
-          : 'Confirm OIDC identity unlink'}
+      <p class="section-help">Your fresh identity verification is ready. Confirm the selected OIDC identity unlink.</p>
+      <button class="button button-danger" type="button" onclick={onCompletePending} disabled={Boolean(busy)}>
+        {busy === pendingAction.resourceId ? 'Unlinking…' : 'Confirm OIDC identity unlink'}
       </button>
     {/if}
     {#if identities?.linking_available}<button
@@ -121,10 +88,7 @@
       </button>{/if}
   {/if}
   {#if error}<p class="field-error" role="alert">{error}</p>{/if}
-  <p class="section-help">
-    The final sign-in method cannot be removed, so OIDC-only accounts stay
-    recoverable.
-  </p>
+  <p class="section-help">The final sign-in method cannot be removed, so OIDC-only accounts stay recoverable.</p>
 </section>
 
 <style>

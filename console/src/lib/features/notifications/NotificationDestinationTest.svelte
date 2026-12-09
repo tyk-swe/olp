@@ -56,8 +56,7 @@
   }
 
   $effect(() => {
-    if (!open || confirming || result?.status !== 'pending' || action.busy)
-      return;
+    if (!open || confirming || result?.status !== 'pending' || action.busy) return;
     const timer = setTimeout(() => void refresh(), 1500);
     return () => clearTimeout(timer);
   });
@@ -77,37 +76,22 @@
       {#if action.error}<Callout tone="danger">{action.error}</Callout>{/if}
       {#if confirming}
         <p>
-          {actionId
-            ? 'A new test could deliver another message.'
-            : 'This does not trigger any notification rules.'}
+          {actionId ? 'A new test could deliver another message.' : 'This does not trigger any notification rules.'}
         </p>
         <div class="form-actions">
-          <button
-            class="button button-secondary"
-            type="button"
-            data-autofocus
-            onclick={close}
-          >
-            Cancel
-          </button>
-          <button class="button button-primary" type="button" onclick={confirm}>
-            Send test
-          </button>
+          <button class="button button-secondary" type="button" data-autofocus onclick={close}> Cancel </button>
+          <button class="button button-primary" type="button" onclick={confirm}> Send test </button>
         </div>
       {:else}
         <div role="status">
           {#if result?.status === 'delivered'}
             <p>Test delivered.</p>
           {:else if result?.status === 'unconfirmed'}
-            <p>
-              Delivery unconfirmed. The receiver may have accepted the test.
-            </p>
+            <p>Delivery unconfirmed. The receiver may have accepted the test.</p>
           {:else if result?.status === 'failed'}
             <p>Test delivery failed.</p>
           {:else if result?.status === 'missing'}
-            <p>
-              Result pending. No record found yet. You can retry the same test.
-            </p>
+            <p>Result pending. No record found yet. You can retry the same test.</p>
           {:else if result?.status === 'pending'}
             <p>Result pending.</p>
           {:else if action.busy}
@@ -128,12 +112,7 @@
             Refresh status
           </button>
           {#if result?.status === 'missing' || (!result && !action.busy)}
-            <button
-              class="button button-secondary"
-              type="button"
-              disabled={action.busy}
-              onclick={() => send(actionId)}
-            >
+            <button class="button button-secondary" type="button" disabled={action.busy} onclick={() => send(actionId)}>
               Retry same test
             </button>
           {:else if result && result.status !== 'pending'}

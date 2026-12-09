@@ -17,18 +17,13 @@
 
   const access = useRole();
   const client = useQueryClient();
-  const sinks = createQuery(() => ({
-    queryKey: sinkKeys.all,
-    queryFn: ({ signal }) => listSinks(signal)
-  }));
+  const sinks = createQuery(() => ({ queryKey: sinkKeys.all, queryFn: ({ signal }) => listSinks(signal) }));
   const projects = createQuery(projectQueries.memberships);
   let selected = $state('');
   let editorVersion = $state(0);
   let editorOpen = $state(false);
   let editor = $state<ReturnType<typeof SinkEditor>>();
-  const current = $derived(
-    sinks.data?.find((value) => value.id === selected) ?? null
-  );
+  const current = $derived(sinks.data?.find((value) => value.id === selected) ?? null);
 
   function select(id: string) {
     if (!confirmDiscardChanges(editor?.isDirty() ?? false)) return;
@@ -55,8 +50,7 @@
 <PageTitle title="Signed fact exports" />
 <div class="toolbar">
   <p class="section-help">
-    Sends signed usage and audit records to an HTTPS endpoint so another system
-    can verify them.
+    Sends signed usage and audit records to an HTTPS endpoint so another system can verify them.
   </p>
   <div class="page-actions">
     <button
@@ -69,26 +63,13 @@
       Refresh delivery counts
     </button>
     {#if access.allows('POST /api/v1/sinks')}
-      <button
-        class="button button-primary"
-        type="button"
-        onclick={() => select('')}
-      >
-        New export
-      </button>
+      <button class="button button-primary" type="button" onclick={() => select('')}> New export </button>
     {/if}
   </div>
 </div>
-<QueryView
-  query={sinks}
-  loading="Loading exports…"
-  updating={sinks.isFetching}
-  emptyWhen={!sinks.data?.length}
->
+<QueryView query={sinks} loading="Loading exports…" updating={sinks.isFetching} emptyWhen={!sinks.data?.length}>
   {#snippet empty()}
-    <EmptyState title="No signed exports yet">
-      Create one to deliver signed records to your own endpoint.
-    </EmptyState>
+    <EmptyState title="No signed exports yet">Create one to deliver signed records to your own endpoint.</EmptyState>
   {/snippet}
   <ScrollTable label="Signed fact exports" busy={sinks.isFetching}>
     <table class="data-table">
@@ -125,18 +106,12 @@
             <td class="num">{formatInteger(value.delivery.failed)}</td>
             <td class="num">{formatInteger(value.delivery.expired)}</td>
             <td>
-              {value.delivery.last_delivered_at
-                ? formatDate(value.delivery.last_delivered_at)
-                : 'None'}
+              {value.delivery.last_delivered_at ? formatDate(value.delivery.last_delivered_at) : 'None'}
             </td>
             <td>
               <div class="page-actions">
                 {#if !value.retired_at && access.allows('PUT /api/v1/sinks/{sink_id}')}
-                  <button
-                    class="button button-secondary button-sm"
-                    type="button"
-                    onclick={() => select(value.id)}
-                  >
+                  <button class="button button-secondary button-sm" type="button" onclick={() => select(value.id)}>
                     Edit
                   </button>
                 {/if}

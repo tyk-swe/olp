@@ -15,10 +15,7 @@
   import { listProviderProfiles } from '#lib/features/providers/providerProfiles.js';
   import { providerKeys } from '#lib/domain/providers/providerKeys.js';
   import type { ProviderKindCapability } from '#lib/domain/providers/api.js';
-  import {
-    selectProviderPreset,
-    type ProviderDraft
-  } from '#lib/features/providers/providerEditor.js';
+  import { selectProviderPreset, type ProviderDraft } from '#lib/features/providers/providerEditor.js';
   import {
     probeModelPrompt,
     requiresCredential,
@@ -55,49 +52,28 @@
 
   const vendors = createQuery(providerQueries.vendors);
   const vendorId = $derived(draft.presetId || draft.options?.vendor_id || '');
-  const selectedVendor = $derived(
-    vendors.data?.find((vendor) => vendor.id === vendorId)
-  );
-  const credentialRequired = $derived(
-    requiresCredential(selectedSpec, draft.authMode)
-  );
+  const selectedVendor = $derived(vendors.data?.find((vendor) => vendor.id === vendorId));
+  const credentialRequired = $derived(requiresCredential(selectedSpec, draft.authMode));
   const profiles = createQuery(() => ({
     queryKey: providerKeys.profiles(),
     queryFn: ({ signal }) => listProviderProfiles(signal)
   }));
   const grantRequired = $derived(requiresGrant(selectedSpec, draft.authMode));
   const signInNext = $derived(grantRequired && !grantEnrolled);
-  const seedModelRequired = $derived(
-    requiresProbeModel(draft, selectedSpec, profiles.data, vendors.data)
-  );
+  const seedModelRequired = $derived(requiresProbeModel(draft, selectedSpec, profiles.data, vendors.data));
   const probePrompt = $derived(probeModelPrompt(draft.kind));
   const plugin = $derived(draft.kind === 'plugin');
-  const selectedPreset = $derived(
-    selectedSpec.presets.find((preset) => preset.id === draft.presetId)
-  );
+  const selectedPreset = $derived(selectedSpec.presets.find((preset) => preset.id === draft.presetId));
 
   function chooseCompatibleProvider(event: Event) {
-    selectProviderPreset(
-      draft,
-      selectedSpec,
-      (event.currentTarget as HTMLSelectElement).value
-    );
+    selectProviderPreset(draft, selectedSpec, (event.currentTarget as HTMLSelectElement).value);
   }
 </script>
 
-<form
-  class="card editor"
-  aria-busy={Boolean(busy)}
-  onsubmit={onSubmit}
-  novalidate
->
+<form class="card editor" aria-busy={Boolean(busy)} onsubmit={onSubmit} novalidate>
   <ProviderConnectorPicker {draft} {providerKinds} {lockKind} />
   <div class="form-grid">
-    <ProjectScopeField
-      id="provider-project"
-      bind:value={draft.projectId}
-      disabled={Boolean(busy) || lockKind}
-    />
+    <ProjectScopeField id="provider-project" bind:value={draft.projectId} disabled={Boolean(busy) || lockKind} />
     <ProviderConnectionFields
       bind:values={draft}
       spec={selectedSpec}
@@ -123,26 +99,22 @@
           {#each selectedSpec.presets as preset (preset.id)}
             <option value={preset.id}>{preset.label}</option>
           {/each}
-        </select><small>
-          Presets fill reviewed connector values. Custom endpoint keeps every
-          field manual.
-        </small>
+        </select><small> Presets fill reviewed connector values. Custom endpoint keeps every field manual. </small>
       </div>{/if}
     {#if selectedVendor}<div class="vendor-note full" aria-live="polite">
         <strong>{selectedVendor.name}</strong>
         {#if selectedPreset}<span>{selectedPreset.description}</span>{/if}
         {#if selectedVendor.endpoint}<code>{selectedVendor.endpoint}</code>{/if}
         {#if selectedPreset?.placeholder}<span>
-            The endpoint is a placeholder: replace it with your server's
-            address, and allow a private address in the egress policy.
+            The endpoint is a placeholder: replace it with your server's address, and allow a private address in the
+            egress policy.
           </span>{/if}
         {#if selectedPreset?.profile_id}<span>
-            Serves strict routes through the {selectedPreset.profile_id} profile,
-            which the vendor's reviewed contract matches exactly.
+            Serves strict routes through the {selectedPreset.profile_id} profile, which the vendor's reviewed contract matches
+            exactly.
           </span>{/if}
         <span>
-          Operations: {selectedVendor.operations.map(stateLabel).join(', ')}.
-          Reviewed parameters: {selectedVendor.parameters
+          Operations: {selectedVendor.operations.map(stateLabel).join(', ')}. Reviewed parameters: {selectedVendor.parameters
             .map(stateLabel)
             .join(', ')}.
         </span>
@@ -155,29 +127,19 @@
           {#if selectedPreset}Maintained by {selectedPreset.maintainer}.
           {/if}Verified against
           <a
-            href={selectedPreset?.documentation_url ??
-              selectedVendor.documentation_url}
+            href={selectedPreset?.documentation_url ?? selectedVendor.documentation_url}
             target="_blank"
             rel="noreferrer noopener"
           >
-            {selectedPreset?.documentation_label ??
-              `${selectedVendor.name} documentation`}
+            {selectedPreset?.documentation_label ?? `${selectedVendor.name} documentation`}
           </a>.
         </span>
       </div>{/if}
-    <FormField
-      label={seedModelRequired ? probePrompt.label : 'Seed model (optional)'}
-      error={errors.model}
-    >
+    <FormField label={seedModelRequired ? probePrompt.label : 'Seed model (optional)'} error={errors.model}>
       {#snippet control(attributes)}
         <input
           {...attributes}
-          aria-describedby={[
-            attributes['aria-describedby'],
-            'initial-model-help'
-          ]
-            .filter(Boolean)
-            .join(' ')}
+          aria-describedby={[attributes['aria-describedby'], 'initial-model-help'].filter(Boolean).join(' ')}
           autocomplete="off"
           bind:value={draft.model}
           placeholder={seedModelRequired ? probePrompt.placeholder : 'gpt-5.4'}
@@ -191,20 +153,13 @@
         </small>
       {/snippet}
     </FormField>
-    {#if draft.authMode === 'headers'}<FormField
-        label="Credential header names"
-        error={errors.credentialHeaders}
-        full
-      >
+    {#if draft.authMode === 'headers'}<FormField label="Credential header names" error={errors.credentialHeaders} full>
         {#snippet control(attributes)}
           <input
             {...attributes}
             bind:value={draft.credentialHeaders}
             placeholder="authorization, x-account-id"
-          /><small>
-            Supply a JSON object with these names and their secret values in
-            Credential.
-          </small>
+          /><small> Supply a JSON object with these names and their secret values in Credential. </small>
         {/snippet}
       </FormField>{/if}
     {#if grantRequired}<div class="full">
@@ -217,10 +172,7 @@
         </Callout>
       </div>{:else if credentialRequired}<div class="form-field full">
         <label class="check-field">
-          <input
-            type="checkbox"
-            bind:checked={draft.useExternalCredential}
-          />Use an external credential version
+          <input type="checkbox" bind:checked={draft.useExternalCredential} />Use an external credential version
         </label>
         {#if draft.useExternalCredential}<ExternalReferenceEditor
             bind:value={draft.externalCredentialReference}
@@ -230,12 +182,7 @@
             {#snippet control(attributes)}
               <input
                 {...attributes}
-                aria-describedby={[
-                  attributes['aria-describedby'],
-                  'credential-help'
-                ]
-                  .filter(Boolean)
-                  .join(' ')}
+                aria-describedby={[attributes['aria-describedby'], 'credential-help'].filter(Boolean).join(' ')}
                 type="password"
                 autocomplete="new-password"
                 bind:value={draft.credential}
@@ -243,10 +190,8 @@
               />
             {/snippet}
           </FormField>{/if}<small id="credential-help">
-          Sent once to this installation; never saved by the console or returned
-          by the API.{#if plugin}
-            The plugin's hosting adaptation places it in the headers and query
-            parameters the profile declares.{/if}
+          Sent once to this installation; never saved by the console or returned by the API.{#if plugin}
+            The plugin's hosting adaptation places it in the headers and query parameters the profile declares.{/if}
         </small>
       </div>{:else}<div class="full">
         <Callout title="No stored credential">
@@ -264,12 +209,7 @@
     onChange={() => {}}
   />
   <div class="form-actions is-sticky">
-    <button
-      class="button button-primary"
-      type="submit"
-      aria-busy={busy === 'create'}
-      disabled={Boolean(busy)}
-    >
+    <button class="button button-primary" type="submit" aria-busy={busy === 'create'} disabled={Boolean(busy)}>
       {busy === 'create'
         ? signInNext
           ? 'Saving…'

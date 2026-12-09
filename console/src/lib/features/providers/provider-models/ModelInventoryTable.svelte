@@ -27,9 +27,9 @@
   <table class="data-table">
     <thead>
       <tr>
-        <th>Model</th><th>Provider</th><th>Context</th><th>Max output</th><th>
-          Capabilities and source
-        </th><th>Route eligibility</th>
+        <th>Model</th><th>Provider</th><th>Context</th><th>Max output</th><th> Capabilities and source </th><th>
+          Route eligibility
+        </th>
       </tr>
     </thead><tbody>
       {#each inventory as entry (`${entry.provider_id}-${entry.model.id}`)}
@@ -39,10 +39,7 @@
           <td>
             <strong>{entry.model.display_name}</strong><br /><code>
               {entry.model.upstream_model}
-            </code>{#if lifecycle}<small
-                class="lifecycle-notice"
-                class:danger={lifecycle.tone === 'danger'}
-              >
+            </code>{#if lifecycle}<small class="lifecycle-notice" class:danger={lifecycle.tone === 'danger'}>
                 {lifecycle.text}
               </small>{/if}{#if facts.length}<details class="model-facts">
                 <summary>Upstream metadata</summary>
@@ -56,10 +53,7 @@
             {/if}
           </td>
           <td>
-            <a
-              class="table-link"
-              href={resolve(`providers/${entry.provider_id}`)}
-            >
+            <a class="table-link" href={resolve(`providers/${entry.provider_id}`)}>
               {entry.provider_name}
             </a>
             <br />
@@ -74,9 +68,7 @@
                   class="badge"
                 >
                   <strong>{stateTitle(capability.operation)}</strong>
-                  {stateLabel(capability.surface)} · {stateLabel(
-                    capability.mode
-                  )} ·
+                  {stateLabel(capability.surface)} · {stateLabel(capability.mode)} ·
                   {stateLabel(capability.source)}
                 </span>{/each}
             </div>
@@ -87,8 +79,7 @@
                   type="checkbox"
                   checked={entry.model.enabled}
                   disabled={!canManage || busy || updating}
-                  onchange={(event) =>
-                    onToggle(entry, event.currentTarget.checked)}
+                  onchange={(event) => onToggle(entry, event.currentTarget.checked)}
                 />{/key}<span>
                 {entry.model.enabled ? 'Enabled' : 'Disabled'}
               </span>

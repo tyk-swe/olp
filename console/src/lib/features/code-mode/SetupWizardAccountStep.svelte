@@ -76,16 +76,10 @@
   {/if}
 
   {#if accountMode === 'existing'}
-    <SelectField
-      label="Subscription account"
-      error={undefined}
-      full
-      bind:value={selectedAccountId}
-    >
+    <SelectField label="Subscription account" error={undefined} full bind:value={selectedAccountId}>
       {#each eligibleAccounts as account (account.id)}
         <option value={account.id}>
-          {account.name} · {adapterLabel(account.adapter)} ({account.models
-            .length} models)
+          {account.name} · {adapterLabel(account.adapter)} ({account.models.length} models)
         </option>
       {/each}
     </SelectField>
@@ -103,12 +97,7 @@
 
     {#if providerId}
       {#if enrolledCredentials.length > 0}
-        <SelectField
-          label="Enrolled credential"
-          error={undefined}
-          full
-          bind:value={credentialId}
-        >
+        <SelectField label="Enrolled credential" error={undefined} full bind:value={credentialId}>
           {#each enrolledCredentials as cred (cred.id)}
             <option value={cred.id}>
               Version {cred.version} · {cred.grant?.principal}
@@ -139,8 +128,7 @@
       <ModelTagInput
         label="Native models"
         bind:models={accountModels}
-        hint={profileHint ??
-          'Add the exact model IDs your subscription provides. Press Enter or comma to add.'}
+        hint={profileHint ?? 'Add the exact model IDs your subscription provides. Press Enter or comma to add.'}
       />
     {/if}
   {/if}
@@ -150,22 +138,8 @@
   {/if}
 
   <div class="form-actions is-sticky">
-    <button
-      type="button"
-      class="button button-primary"
-      disabled={enrolling}
-      onclick={onContinue}
-    >
-      Continue
-    </button>
-    <button
-      type="button"
-      class="button button-secondary"
-      disabled={enrolling}
-      onclick={onCancel}
-    >
-      Cancel
-    </button>
+    <button type="button" class="button button-primary" disabled={enrolling} onclick={onContinue}> Continue </button>
+    <button type="button" class="button button-secondary" disabled={enrolling} onclick={onCancel}> Cancel </button>
   </div>
 </div>
 

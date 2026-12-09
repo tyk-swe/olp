@@ -30,20 +30,13 @@
     toForm: (doc?: Doc) => Form;
     toInput: (form: Form) => Input;
     validate: (form: Form) => string;
-    fields: Component<
-      { form: Form; prefix: string; disabled?: boolean },
-      object,
-      'form'
-    >;
+    fields: Component<{ form: Form; prefix: string; disabled?: boolean }, object, 'form'>;
     prefix: string;
     editable: boolean;
     extra?: Snippet<[Doc]>;
   } = $props();
   const client = useQueryClient();
-  const policy = createQuery(() => ({
-    queryKey,
-    queryFn: ({ signal }) => fetch(signal)
-  }));
+  const policy = createQuery(() => ({ queryKey, queryFn: ({ signal }) => fetch(signal) }));
   let form = $state(untrack(() => toForm()));
   let etag = $state('');
   let loaded = $state('');
@@ -55,11 +48,7 @@
     loaded = JSON.stringify(toInput(form));
   }
   $effect(() => {
-    if (
-      policy.data &&
-      (!etag ||
-        (policy.data.etag !== etag && JSON.stringify(toInput(form)) === loaded))
-    )
+    if (policy.data && (!etag || (policy.data.etag !== etag && JSON.stringify(toInput(form)) === loaded)))
       load(policy.data);
   });
 
@@ -123,12 +112,7 @@
             >
               {action.busy ? 'Saving…' : `Save ${name}`}
             </button>{/if}
-          <button
-            type="button"
-            class="button button-quiet"
-            disabled={action.busy}
-            onclick={reload}
-          >
+          <button type="button" class="button button-quiet" disabled={action.busy} onclick={reload}>
             Reload saved policy
           </button>
         </div>

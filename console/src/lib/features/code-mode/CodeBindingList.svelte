@@ -58,21 +58,15 @@
   {/snippet}
   <ResourceCard
     title={item.conversation}
-    actions={onShowAttempts || (allowed && !item.retired_at)
-      ? actions
-      : undefined}
+    actions={onShowAttempts || (allowed && !item.retired_at) ? actions : undefined}
   >
     <div class="badges">
-      <StatusBadge
-        label={item.retired_at ? 'Retired' : 'Active pin'}
-        tone={item.retired_at ? 'neutral' : 'success'}
-      />
+      <StatusBadge label={item.retired_at ? 'Retired' : 'Active pin'} tone={item.retired_at ? 'neutral' : 'success'} />
     </div>
     <dl class="detail-list">
       <dt>Route & key</dt>
       <dd>
-        {route ? `/code/${route.slug}` : shortId(item.route_id)} · {keyName ??
-          shortId(item.api_key_id)}
+        {route ? `/code/${route.slug}` : shortId(item.route_id)} · {keyName ?? shortId(item.api_key_id)}
       </dd>
       <dt>First target</dt>
       <dd>
@@ -99,22 +93,12 @@
       <dt>Binding ID</dt>
       <dd class="id-cell">
         <code title={item.id}>{shortId(item.id)}</code>
-        <CopyButton
-          value={item.id}
-          label="Copy"
-          ariaLabel="Copy binding ID"
-          class="button button-quiet button-sm"
-        />
+        <CopyButton value={item.id} label="Copy" ariaLabel="Copy binding ID" class="button button-quiet button-sm" />
       </dd>
       <dt>Root ID</dt>
       <dd class="id-cell">
         <code title={item.root_id}>{shortId(item.root_id)}</code>
-        <CopyButton
-          value={item.root_id}
-          label="Copy"
-          ariaLabel="Copy root ID"
-          class="button button-quiet button-sm"
-        />
+        <CopyButton value={item.root_id} label="Copy" ariaLabel="Copy root ID" class="button button-quiet button-sm" />
       </dd>
     </dl>
   </ResourceCard>

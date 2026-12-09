@@ -10,31 +10,21 @@
     bindings,
     busy,
     edit
-  }: {
-    bindings: CreateQueryResult<RetrievalBinding[]>;
-    busy: boolean;
-    edit: (id?: string) => void;
-  } = $props();
+  }: { bindings: CreateQueryResult<RetrievalBinding[]>; busy: boolean; edit: (id?: string) => void } = $props();
 </script>
 
-<QueryView
-  query={bindings}
-  loading="Loading retrieval bindings…"
-  emptyWhen={!bindings.data?.length}
->
+<QueryView query={bindings} loading="Loading retrieval bindings…" emptyWhen={!bindings.data?.length}>
   {#snippet empty()}
-    <EmptyState title="No retrieval bindings">
-      No cloud retrieval bindings are configured.
-    </EmptyState>
+    <EmptyState title="No retrieval bindings">No cloud retrieval bindings are configured.</EmptyState>
   {/snippet}
   <ScrollTable label="Cloud retrieval bindings">
     <table class="data-table">
       <caption class="sr-only">Cloud retrieval bindings</caption>
       <thead>
         <tr>
-          <th scope="col">Name</th><th scope="col">Backend</th><th scope="col">
-            Route
-          </th><th scope="col">Access</th><th scope="col">Actions</th>
+          <th scope="col">Name</th><th scope="col">Backend</th><th scope="col"> Route </th><th scope="col">
+            Access
+          </th><th scope="col">Actions</th>
         </tr>
       </thead>
       <tbody>
@@ -54,12 +44,7 @@
               </small>
             </td>
             <td>
-              <button
-                class="text-button"
-                type="button"
-                onclick={() => edit(item.id)}
-                disabled={busy}
-              >
+              <button class="text-button" type="button" onclick={() => edit(item.id)} disabled={busy}>
                 Inspect / edit
               </button>
             </td>

@@ -27,11 +27,8 @@ function expectValid<T>(result: Validation<T, never>): T {
 
 describe('agent resource requests', () => {
   it('keeps unresolved submission identity across equivalent JSON edits', () => {
-    const body =
-      '{"description":"agent","agent_config":{"seed":9007199254740993,"items":[{"b":2,"a":1}]}}';
-    const fingerprint = expectValid(
-      agentSubmissionFingerprint(' route ', body)
-    );
+    const body = '{"description":"agent","agent_config":{"seed":9007199254740993,"items":[{"b":2,"a":1}]}}';
+    const fingerprint = expectValid(agentSubmissionFingerprint(' route ', body));
     expect(
       expectValid(
         agentSubmissionFingerprint(
@@ -42,16 +39,9 @@ describe('agent resource requests', () => {
     ).toBe(fingerprint);
     expect(fingerprint).toContain('9007199254740993');
     expect(
-      expectValid(
-        agentSubmissionFingerprint(
-          'route',
-          body.replace('9007199254740993', '9007199254740992')
-        )
-      )
+      expectValid(agentSubmissionFingerprint('route', body.replace('9007199254740993', '9007199254740992')))
     ).not.toBe(fingerprint);
-    expect(
-      expectValid(agentSubmissionFingerprint('another-route', body))
-    ).not.toBe(fingerprint);
+    expect(expectValid(agentSubmissionFingerprint('another-route', body))).not.toBe(fingerprint);
   });
 
   it('bounds streamed results before buffering an entire response', async () => {
@@ -66,9 +56,7 @@ describe('agent resource requests', () => {
         })
       )
     );
-    const prepared = expectValid(
-      prepareAgentRequest({ action: 'list', apiKey: 'key' })
-    );
+    const prepared = expectValid(prepareAgentRequest({ action: 'list', apiKey: 'key' }));
     await expect(runAgentRequest(prepared)).rejects.toThrow('too large');
     expect(cancel).toHaveBeenCalledOnce();
   });
@@ -83,9 +71,7 @@ describe('agent resource requests', () => {
         }
       })
     );
-    expect(await readBoundedResponseBytes(withinLimit, 4)).toEqual(
-      new Uint8Array([1, 2, 3, 4])
-    );
+    expect(await readBoundedResponseBytes(withinLimit, 4)).toEqual(new Uint8Array([1, 2, 3, 4]));
 
     const cancel = vi.fn();
     const overLimit = new Response(
@@ -97,16 +83,12 @@ describe('agent resource requests', () => {
         cancel
       })
     );
-    await expect(readBoundedResponseBytes(overLimit, 4)).rejects.toThrow(
-      'too large'
-    );
+    await expect(readBoundedResponseBytes(overLimit, 4)).rejects.toThrow('too large');
     expect(cancel).toHaveBeenCalledOnce();
   });
 
   it('preserves native numbers and submission identity', async () => {
-    vi.mocked(gatewayFetch).mockResolvedValue(
-      new Response(`{"id":"agent_resource_${hex32()}"}`)
-    );
+    vi.mocked(gatewayFetch).mockResolvedValue(new Response(`{"id":"agent_resource_${hex32()}"}`));
     const prepared = expectValid(
       prepareAgentRequest({
         action: 'create',
@@ -127,42 +109,22 @@ describe('agent resource requests', () => {
   });
 
   it('refuses native provider IDs before dispatch', () => {
-    const result = prepareAgentRequest({
-      action: 'delete',
-      apiKey: 'key',
-      id: 'agents/provider-id'
-    });
-    expect(result).toEqual({
-      ok: false,
-      fieldErrors: {},
-      formError: 'Enter a gateway agent resource ID.'
-    });
+    const result = prepareAgentRequest({ action: 'delete', apiKey: 'key', id: 'agents/provider-id' });
+    expect(result).toEqual({ ok: false, fieldErrors: {}, formError: 'Enter a gateway agent resource ID.' });
   });
 
   it('retains the recovery identity without retrying a failed create', async () => {
     vi.mocked(gatewayFetch).mockResolvedValue(
-      new Response('unknown acceptance', {
-        status: 409,
-        headers: { 'X-OLP-Resource-ID': 'agent_resource_local' }
-      })
+      new Response('unknown acceptance', { status: 409, headers: { 'X-OLP-Resource-ID': 'agent_resource_local' } })
     );
     const before = vi.mocked(gatewayFetch).mock.calls.length;
-    const prepared = expectValid(
-      prepareAgentRequest({
-        action: 'create',
-        apiKey: 'key',
-        route: 'route',
-        body: '{}'
-      })
-    );
+    const prepared = expectValid(prepareAgentRequest({ action: 'create', apiKey: 'key', route: 'route', body: '{}' }));
     try {
       await runAgentRequest(prepared, { submissionKey: 'same' });
       throw new Error('accepted');
     } catch (error) {
       expect(error).toBeInstanceOf(ResourceRequestError);
-      expect((error as ResourceRequestError).resourceId).toBe(
-        'agent_resource_local'
-      );
+      expect((error as ResourceRequestError).resourceId).toBe('agent_resource_local');
     }
     expect(vi.mocked(gatewayFetch).mock.calls.length).toBe(before + 1);
   });
@@ -176,32 +138,22 @@ describe('resource metadata extraction and validation helpers', () => {
     expect(isGatewayResourceId('context_cache', agentId)).toBe(false);
     expect(isGatewayResourceId('BadKind', `BadKind_${hex32('1')}`)).toBe(false);
 
-    expect(
-      extractResourceResponseMetadata(
-        JSON.stringify({ id: agentId, next_page_token: 'cursor-2' })
-      )
-    ).toEqual({ id: agentId, nextPageToken: 'cursor-2' });
+    expect(extractResourceResponseMetadata(JSON.stringify({ id: agentId, next_page_token: 'cursor-2' }))).toEqual({
+      id: agentId,
+      nextPageToken: 'cursor-2'
+    });
 
-    expect(
-      extractResourceJsonId(
-        JSON.stringify({ id: 'foreign', name: cacheId }),
-        'context_cache'
-      )
-    ).toBe(cacheId);
+    expect(extractResourceJsonId(JSON.stringify({ id: 'foreign', name: cacheId }), 'context_cache')).toBe(cacheId);
 
-    expect(
-      extractResourceJsonId(JSON.stringify({ id: agentId }), 'context_cache')
-    ).toBeNull();
+    expect(extractResourceJsonId(JSON.stringify({ id: agentId }), 'context_cache')).toBeNull();
 
-    expect(
-      extractResourceResponseMetadata(JSON.stringify({ name: cacheId }))
-    ).toEqual({ id: null, nextPageToken: null });
+    expect(extractResourceResponseMetadata(JSON.stringify({ name: cacheId }))).toEqual({
+      id: null,
+      nextPageToken: null
+    });
 
     for (const bad of ['', 'not-json', '[]', '{"id":123}']) {
-      expect(extractResourceResponseMetadata(bad)).toEqual({
-        id: null,
-        nextPageToken: null
-      });
+      expect(extractResourceResponseMetadata(bad)).toEqual({ id: null, nextPageToken: null });
     }
   });
 
@@ -236,13 +188,10 @@ describe('resource metadata extraction and validation helpers', () => {
       terminal: false
     });
 
-    const valid = parseRetainedEvidence(
-      '{"idempotency_key":"k1","training_tokens":9007199254740993,"terminal":false}'
-    );
+    const valid = parseRetainedEvidence('{"idempotency_key":"k1","training_tokens":9007199254740993,"terminal":false}');
     expect(valid).toEqual({
       ok: true,
-      value:
-        '{"idempotency_key":"k1","training_tokens":9007199254740993,"terminal":false}'
+      value: '{"idempotency_key":"k1","training_tokens":9007199254740993,"terminal":false}'
     });
 
     for (const invalid of ['', '   ', '[]', '"text"', '{broken']) {
@@ -277,19 +226,12 @@ describe('resource metadata extraction and validation helpers', () => {
         backend: 'azure_ai_search',
         backend_resource: 'docs-index',
         enabled: true,
-        fields: {
-          text: 'content',
-          id: 'doc_id',
-          search: ['content', 'title'],
-          metadata: { tenant: 'tenant_id' }
-        },
+        fields: { text: 'content', id: 'doc_id', search: ['content', 'title'], metadata: { tenant: 'tenant_id' } },
         key_grants: ['key-1', 'key-2', 'key-3']
       }
     });
 
-    expect(
-      buildRetrievalBindingInput({ ...base, grants: 'key-1\nkey-1' })
-    ).toEqual({
+    expect(buildRetrievalBindingInput({ ...base, grants: 'key-1\nkey-1' })).toEqual({
       ok: false,
       fieldErrors: {},
       formError: 'Each API-key grant must appear once.'
@@ -304,9 +246,7 @@ describe('resource metadata extraction and validation helpers', () => {
       '{"search":["ok",1]}',
       '{"metadata":{"tenant":42}}'
     ]) {
-      expect(
-        buildRetrievalBindingInput({ ...base, fields: badFields })
-      ).toMatchObject({ ok: false });
+      expect(buildRetrievalBindingInput({ ...base, fields: badFields })).toMatchObject({ ok: false });
     }
   });
 });

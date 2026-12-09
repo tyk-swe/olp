@@ -33,8 +33,7 @@
         min="1"
         inputmode="numeric"
         value={form.requestsPerMinute}
-        oninput={(event) =>
-          (form.requestsPerMinute = event.currentTarget.value)}
+        oninput={(event) => (form.requestsPerMinute = event.currentTarget.value)}
         disabled={!canManage}
         aria-invalid={errors.requestsPerMinute ? 'true' : undefined}
         aria-describedby={errors.requestsPerMinute ? 'rpm-error' : undefined}
@@ -67,21 +66,13 @@
         oninput={(event) => (form.maxConcurrency = event.currentTarget.value)}
         disabled={!canManage}
         aria-invalid={errors.maxConcurrency ? 'true' : undefined}
-        aria-describedby={errors.maxConcurrency
-          ? 'concurrency-error'
-          : undefined}
-      />{#if errors.maxConcurrency}<small
-          class="field-error"
-          id="concurrency-error"
-        >
+        aria-describedby={errors.maxConcurrency ? 'concurrency-error' : undefined}
+      />{#if errors.maxConcurrency}<small class="field-error" id="concurrency-error">
           {errors.maxConcurrency}
         </small>{/if}
     </div>
   </div>
-  <Advanced
-    label="Priority and agent run limits"
-    open={Boolean(errors.priority)}
-  >
+  <Advanced label="Priority and agent run limits" open={Boolean(errors.priority)}>
     <div class="advanced-fields">
       <div class="form-grid limits">
         <div class="form-field">
@@ -90,9 +81,7 @@
             bind:value={form.priority}
             disabled={!canManage}
             aria-invalid={errors.priority ? 'true' : undefined}
-            aria-describedby={errors.priority
-              ? 'priority-error'
-              : 'priority-help'}
+            aria-describedby={errors.priority ? 'priority-error' : 'priority-help'}
           >
             <option value="">Normal</option>
 
@@ -101,9 +90,7 @@
             {/each}
           </select>
 
-          <small id="priority-help">
-            The class a saturated gateway queues this key's requests in.
-          </small>
+          <small id="priority-help"> The class a saturated gateway queues this key's requests in. </small>
 
           {#if errors.priority}
             <small class="field-error" id="priority-error">
@@ -125,9 +112,7 @@
             {/each}
           </select>
 
-          <small id="max-priority-help">
-            Callers may ask for up to this class in the X-OLP-Routing header.
-          </small>
+          <small id="max-priority-help"> Callers may ask for up to this class in the X-OLP-Routing header. </small>
         </div>
       </div>
       <RunLimits

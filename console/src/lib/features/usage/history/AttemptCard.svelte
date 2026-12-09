@@ -1,12 +1,6 @@
 <script lang="ts">
   import { resolve } from '$app/paths';
-  import {
-    formatCost,
-    formatDate,
-    formatInteger,
-    statusLabel,
-    statusTone
-  } from '#lib/format.js';
+  import { formatCost, formatDate, formatInteger, statusLabel, statusTone } from '#lib/format.js';
   import type { RequestAttempt } from '#lib/features/usage/history/api.js';
   import ProviderRequestID from './ProviderRequestID.svelte';
   import AttemptRouting from './AttemptRouting.svelte';
@@ -32,8 +26,7 @@
     }
     if (attempt.charge_status === 'not_billable') return 'Not applicable';
     if (attempt.unpriced === true) return 'Unpriced';
-    if (attempt.usage_complete === false)
-      return 'Unavailable (incomplete usage)';
+    if (attempt.usage_complete === false) return 'Unavailable (incomplete usage)';
     return 'Unknown';
   }
 </script>
@@ -43,10 +36,7 @@
   <div class="attempt-heading">
     <div>
       <strong>
-        <a
-          class="provider-link"
-          href={resolve(`providers/${attempt.provider_id}`)}
-        >
+        <a class="provider-link" href={resolve(`providers/${attempt.provider_id}`)}>
           {attempt.provider_name}
         </a>
       </strong>
@@ -72,25 +62,19 @@
     <div>
       <dt>Completed</dt>
       <dd>
-        {attempt.completed_at
-          ? formatDate(attempt.completed_at)
-          : 'Still in flight'}
+        {attempt.completed_at ? formatDate(attempt.completed_at) : 'Still in flight'}
       </dd>
     </div>
     <div>
       <dt>First byte</dt>
       <dd>
-        {attempt.first_byte_ms === null || attempt.first_byte_ms === undefined
-          ? '—'
-          : `${attempt.first_byte_ms} ms`}
+        {attempt.first_byte_ms === null || attempt.first_byte_ms === undefined ? '—' : `${attempt.first_byte_ms} ms`}
       </dd>
     </div>
     <div>
       <dt>Latency</dt>
       <dd>
-        {attempt.latency_ms === null || attempt.latency_ms === undefined
-          ? '—'
-          : `${attempt.latency_ms} ms`}
+        {attempt.latency_ms === null || attempt.latency_ms === undefined ? '—' : `${attempt.latency_ms} ms`}
       </dd>
     </div>
     <div>
@@ -112,21 +96,13 @@
       <div>
         <dt>Usage observed</dt>
         <dd>
-          {attempt.usage_observed == null
-            ? 'Unknown'
-            : attempt.usage_observed
-              ? 'Yes'
-              : 'No'}
+          {attempt.usage_observed == null ? 'Unknown' : attempt.usage_observed ? 'Yes' : 'No'}
         </dd>
       </div>
       <div>
         <dt>Usage completeness</dt>
         <dd>
-          {attempt.usage_complete == null
-            ? 'Unknown'
-            : attempt.usage_complete
-              ? 'Complete'
-              : 'Incomplete'}
+          {attempt.usage_complete == null ? 'Unknown' : attempt.usage_complete ? 'Complete' : 'Incomplete'}
         </dd>
       </div>
       <div>
@@ -158,9 +134,7 @@
         <div>
           <dt>Audio tokens</dt>
           <dd>
-            {formatInteger(attempt.audio_input_tokens)} in · {formatInteger(
-              attempt.audio_output_tokens
-            )} out{#if attempt.cached_audio_input_tokens != null}
+            {formatInteger(attempt.audio_input_tokens)} in · {formatInteger(attempt.audio_output_tokens)} out{#if attempt.cached_audio_input_tokens != null}
               <small>
                 {formatInteger(attempt.cached_audio_input_tokens)} cached input
               </small>{/if}
@@ -169,9 +143,7 @@
         <div>
           <dt>Image tokens</dt>
           <dd>
-            {formatInteger(attempt.image_input_tokens)} in · {formatInteger(
-              attempt.image_output_tokens
-            )} out{#if attempt.cached_image_input_tokens != null}
+            {formatInteger(attempt.image_input_tokens)} in · {formatInteger(attempt.image_output_tokens)} out{#if attempt.cached_image_input_tokens != null}
               <small>
                 {formatInteger(attempt.cached_image_input_tokens)} cached input
               </small>{/if}
@@ -209,8 +181,7 @@
             {formatCost(attempt.commitment_amount, attempt.currency)} per
             {attempt.commitment_period}
             <small>
-              List-cost weight {attempt.commitment_weight ?? '—'}; marginal cost
-              is zero.
+              List-cost weight {attempt.commitment_weight ?? '—'}; marginal cost is zero.
             </small>
           </dd>
         </div>
@@ -228,19 +199,14 @@
       <div>
         <dt>Currency</dt>
         <dd>
-          {attempt.currency ??
-            (attempt.charge_status === 'not_billable'
-              ? 'Not applicable'
-              : 'Not recorded')}
+          {attempt.currency ?? (attempt.charge_status === 'not_billable' ? 'Not applicable' : 'Not recorded')}
         </dd>
       </div>
       <div>
         <dt>Pricing revision</dt>
         <dd class="mono">
           {attempt.pricing_revision_id ??
-            (attempt.charge_status === 'not_billable'
-              ? 'Not applicable'
-              : 'Not recorded')}
+            (attempt.charge_status === 'not_billable' ? 'Not applicable' : 'Not recorded')}
         </dd>
       </div>
       <div>
@@ -257,9 +223,7 @@
         <dt>Rate card revision</dt>
         <dd class="mono">
           {attempt.rate_card_revision_id ??
-            (attempt.charge != null && attempt.rate_card_revision_id == null
-              ? 'No card'
-              : 'Not recorded')}
+            (attempt.charge != null && attempt.rate_card_revision_id == null ? 'No card' : 'Not recorded')}
         </dd>
       </div>
       <div>

@@ -34,9 +34,7 @@
   let projectName = $state('');
   let renameProject = $state('');
   const organizations = createQuery(() => organizationQueries.all());
-  const organization = $derived(
-    organizations.data?.find((o) => o.id === selected)
-  );
+  const organization = $derived(organizations.data?.find((o) => o.id === selected));
   const members = createQuery(() => ({
     queryKey: organizationKeys.members(selected),
     enabled: !!selected,
@@ -56,21 +54,14 @@
   const canCreate = $derived(access.allows('POST /api/v1/organizations'));
   const editable = $derived(
     access.allows('PATCH /api/v1/organizations/{organization_id}') &&
-      (canCreate ||
-        !!members.data?.some(
-          (m) => m.user_id === access.user?.id && m.role === 'manager'
-        ))
+      (canCreate || !!members.data?.some((m) => m.user_id === access.user?.id && m.role === 'manager'))
   );
   $effect(() => {
-    if (
-      organizations.data &&
-      !organizations.data.some((o) => o.id === selected)
-    )
+    if (organizations.data && !organizations.data.some((o) => o.id === selected))
       selected = organizations.data[0]?.id ?? '';
   });
   $effect(() => {
-    if (projects.data && !projects.data.some((p) => p.id === projectId))
-      projectId = projects.data[0]?.id ?? '';
+    if (projects.data && !projects.data.some((p) => p.id === projectId)) projectId = projects.data[0]?.id ?? '';
   });
   $effect(() => {
     void selected;
@@ -82,11 +73,7 @@
     void projectId;
     renameProject = '';
   });
-  async function removeMember(
-    email: string,
-    scope: string,
-    action: () => Promise<unknown>
-  ) {
+  async function removeMember(email: string, scope: string, action: () => Promise<unknown>) {
     if (
       !(await confirmAction({
         title: `Remove ${email}?`,
@@ -98,25 +85,17 @@
       return;
     await run(action);
   }
-  function run<T>(
-    send: () => Promise<T>,
-    after?: (value: T) => void | Promise<void>
-  ) {
+  function run<T>(send: () => Promise<T>, after?: (value: T) => void | Promise<void>) {
     return write.run(
       send,
       async (value) => {
         await after?.(value);
         notify('Saved.');
-        await client.invalidateQueries(
-          { queryKey: projectKeys.root },
-          { throwOnError: true }
-        );
+        await client.invalidateQueries({ queryKey: projectKeys.root }, { throwOnError: true });
       },
       {
         failure: (cause, stage) =>
-          stage === 'accept'
-            ? `Saved, but refreshing failed. ${errorMessage(cause)}`
-            : errorMessage(cause)
+          stage === 'accept' ? `Saved, but refreshing failed. ${errorMessage(cause)}` : errorMessage(cause)
       }
     );
   }
@@ -135,32 +114,22 @@
     onsubmit={(e) => {
       e.preventDefault();
       void run(
-        () =>
-          intents.submit('create-organization', newName.trim(), (input, id) =>
-            api.createOrganization(input, id)
-          ),
+        () => intents.submit('create-organization', newName.trim(), (input, id) => api.createOrganization(input, id)),
         (o) => {
           newName = '';
-          client.setQueryData<Organization[]>(
-            organizationKeys.all,
-            (current = []) => [...current.filter((item) => item.id !== o.id), o]
-          );
+          client.setQueryData<Organization[]>(organizationKeys.all, (current = []) => [
+            ...current.filter((item) => item.id !== o.id),
+            o
+          ]);
           selected = o.id;
         }
       );
     }}
   >
     <label class="form-field">
-      New organization name<input
-        required
-        maxlength="100"
-        bind:value={newName}
-        disabled={write.busy}
-      />
+      New organization name<input required maxlength="100" bind:value={newName} disabled={write.busy} />
     </label>
-    <button class="button button-primary" disabled={write.busy}>
-      Create organization
-    </button>
+    <button class="button button-primary" disabled={write.busy}> Create organization </button>
   </form>
 {/if}
 <QueryView
@@ -170,17 +139,13 @@
   emptyWhen={!organization}
 >
   {#snippet empty()}
-    <EmptyState title="No organizations yet">
-      Organizations group projects and people under one owner.
-    </EmptyState>
+    <EmptyState title="No organizations yet">Organizations group projects and people under one owner.</EmptyState>
   {/snippet}
   {#if organization}
     <div class="filter-bar">
       <label class="form-field">
         Organization<select bind:value={selected}>
-          <option value="" disabled>
-            Choose an organization
-          </option>{#each organizations.data ?? [] as o (o.id)}<option
+          <option value="" disabled> Choose an organization </option>{#each organizations.data ?? [] as o (o.id)}<option
               value={o.id}
             >
               {o.name}
@@ -196,8 +161,7 @@
         onsubmit={(e) => {
           e.preventDefault();
           void run(
-            () =>
-              api.renameOrganization(selected, name.trim(), organization.etag),
+            () => api.renameOrganization(selected, name.trim(), organization.etag),
             () => {
               name = '';
             }
@@ -212,9 +176,7 @@
             bind:value={name}
             disabled={write.busy}
           />
-        </label><button class="button button-secondary" disabled={write.busy}>
-          Save name
-        </button>
+        </label><button class="button button-secondary" disabled={write.busy}> Save name </button>
       </form>{/if}
     {#key selected}
       <AggregateBudgetPanel organizationId={selected} {editable} />
@@ -229,14 +191,7 @@
           );
         }}
         onAdd={(memberId, memberRole) =>
-          run(() =>
-            api.putOrganizationMember(
-              organization.id,
-              memberId,
-              memberRole,
-              organization.etag
-            )
-          )}
+          run(() => api.putOrganizationMember(organization.id, memberId, memberRole, organization.etag))}
       />
     {/key}
     <section class="card stack-card" aria-labelledby="organization-projects">
@@ -253,40 +208,23 @@
               () =>
                 intents.submit(
                   'create-project',
-                  {
-                    organization: target,
-                    name: projectName.trim()
-                  },
-                  (input, requestId) =>
-                    api.createOrganizationProject(
-                      input.organization,
-                      input.name,
-                      requestId
-                    )
+                  { organization: target, name: projectName.trim() },
+                  (input, requestId) => api.createOrganizationProject(input.organization, input.name, requestId)
                 ),
               (p) => {
                 projectName = '';
-                client.setQueryData<
-                  Awaited<ReturnType<typeof api.organizationProjects>>
-                >(organizationKeys.projects(target), (current = []) => [
-                  ...current.filter((item) => item.id !== p.id),
-                  p
-                ]);
+                client.setQueryData<Awaited<ReturnType<typeof api.organizationProjects>>>(
+                  organizationKeys.projects(target),
+                  (current = []) => [...current.filter((item) => item.id !== p.id), p]
+                );
                 if (selected === target) projectId = p.id;
               }
             );
           }}
         >
           <label class="form-field">
-            New project name<input
-              required
-              maxlength="100"
-              bind:value={projectName}
-              disabled={write.busy}
-            />
-          </label><button class="button button-secondary" disabled={write.busy}>
-            Create organization project
-          </button>
+            New project name<input required maxlength="100" bind:value={projectName} disabled={write.busy} />
+          </label><button class="button button-secondary" disabled={write.busy}> Create organization project </button>
         </form>{/if}
       {#if projects.isPending}<Skeleton label="Loading projects…" rows={2} />
       {:else if project}<div class="filter-bar">
@@ -298,22 +236,13 @@
             </select>
           </label>
         </div>
-        <p class="section-help">
-          Use Project policies, API keys and Notifications to manage this
-          project's controls.
-        </p>
+        <p class="section-help">Use Project policies, API keys and Notifications to manage this project's controls.</p>
         {#if editable}<form
             class="filter-bar"
             onsubmit={(e) => {
               e.preventDefault();
               void run(
-                () =>
-                  api.renameProject(
-                    selected,
-                    projectId,
-                    renameProject.trim(),
-                    project.etag
-                  ),
+                () => api.renameProject(selected, projectId, renameProject.trim(), project.etag),
                 () => {
                   renameProject = '';
                 }
@@ -328,12 +257,7 @@
                 bind:value={renameProject}
                 disabled={write.busy}
               />
-            </label><button
-              class="button button-secondary"
-              disabled={write.busy}
-            >
-              Save project name
-            </button>
+            </label><button class="button button-secondary" disabled={write.busy}> Save project name </button>
           </form>{/if}
         {#key project.id}
           <DirectProjectMembers
@@ -344,29 +268,14 @@
               const organizationId = organization.id;
               const { id, etag } = project;
               return removeMember(member.email, 'project', () =>
-                api.removeProjectMember(
-                  organizationId,
-                  id,
-                  member.user_id,
-                  etag
-                )
+                api.removeProjectMember(organizationId, id, member.user_id, etag)
               );
             }}
             onAdd={(memberId, memberRole) =>
-              run(() =>
-                api.putProjectMember(
-                  organization.id,
-                  project.id,
-                  memberId,
-                  memberRole,
-                  project.etag
-                )
-              )}
+              run(() => api.putProjectMember(organization.id, project.id, memberId, memberRole, project.etag))}
           />
         {/key}
-      {:else if !projects.isError}<p class="section-help">
-          No projects in this organization.
-        </p>{/if}
+      {:else if !projects.isError}<p class="section-help">No projects in this organization.</p>{/if}
     </section>
   {/if}
 </QueryView>

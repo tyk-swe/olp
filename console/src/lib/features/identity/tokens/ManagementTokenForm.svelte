@@ -9,11 +9,7 @@
   import { usePrincipalLifetime } from '#lib/editing/mutationIntent.svelte.js';
   import type { ManagementTokenScope } from '#lib/features/identity/tokens/api.js';
   import type { Project } from '#lib/domain/projects/api.js';
-  import {
-    newTokenDraft,
-    type TokenDraft,
-    type TokenField
-  } from './tokenDraft';
+  import { newTokenDraft, type TokenDraft, type TokenField } from './tokenDraft';
 
   let {
     submitting,
@@ -25,12 +21,7 @@
     submitting: boolean;
     error: string;
     errors: FieldErrors<TokenField>;
-    projects: {
-      isPending: boolean;
-      isError: boolean;
-      data?: Project[];
-      refetch: () => Promise<unknown>;
-    };
+    projects: { isPending: boolean; isError: boolean; data?: Project[]; refetch: () => Promise<unknown> };
     onSubmit: (draft: TokenDraft) => Promise<boolean>;
   } = $props();
 
@@ -65,12 +56,7 @@
   });
 
   function reported(field: 'scopes' | 'projectIds') {
-    return errors[field]
-      ? {
-          'aria-invalid': 'true' as const,
-          'aria-describedby': `${id}-${field}`
-        }
-      : {};
+    return errors[field] ? { 'aria-invalid': 'true' as const, 'aria-describedby': `${id}-${field}` } : {};
   }
 
   function toggle(scope: ManagementTokenScope) {
@@ -156,36 +142,23 @@
               Retry
             </button>{/snippet}
         </Callout>
-      {:else}{#each projects.data ?? [] as project (project.id)}<label
-            class="check-field"
-          >
+      {:else}{#each projects.data ?? [] as project (project.id)}<label class="check-field">
             <input
               type="checkbox"
               checked={draft.projectIds.includes(project.id)}
               onchange={() => toggleProject(project.id)}
             />{project.name}
-          </label>{:else}<span>
-            No projects yet. Create one under Access, Projects.
-          </span>{/each}{/if}
+          </label>{:else}<span> No projects yet. Create one under Access, Projects. </span>{/each}{/if}
     {/if}
     {@render problemAt('projectIds')}
   </fieldset>
-  <SelectField
-    label="Expires in"
-    error={errors.expiresInDays}
-    bind:value={draft.expiresInDays}
-  >
+  <SelectField label="Expires in" error={errors.expiresInDays} bind:value={draft.expiresInDays}>
     {#each expiryChoices as choice (choice.days)}<option value={choice.days}>
         {choice.label}
       </option>{/each}
   </SelectField>
   <FormErrorSummary message={error} />
-  <button
-    class="button button-primary"
-    type="submit"
-    disabled={submitting}
-    aria-busy={submitting}
-  >
+  <button class="button button-primary" type="submit" disabled={submitting} aria-busy={submitting}>
     {submitting ? 'Creating…' : 'Create token'}
   </button>
 </form>

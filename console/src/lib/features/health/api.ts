@@ -10,29 +10,23 @@ import { collectCursorPages } from '#lib/management/pagination.js';
 import { type CursorPage } from '#lib/management/http.js';
 import { compactQuery } from '#lib/management/query.js';
 
-export type RequestMetadataGatewayEpoch =
-  components['schemas']['RequestMetadataGatewayEpochResponse'];
-export type RequestMetadataEpochAcknowledgement =
-  components['schemas']['RequestMetadataEpochAcknowledgementResponse'];
+export type RequestMetadataGatewayEpoch = components['schemas']['RequestMetadataGatewayEpochResponse'];
+export type RequestMetadataEpochAcknowledgement = components['schemas']['RequestMetadataEpochAcknowledgementResponse'];
 export type ProviderHealth = components['schemas']['ProviderHealthItem'];
 export type Readiness = components['schemas']['HealthResponse'];
 export type RuntimeGeneration = components['schemas']['RuntimeGenerationItem'];
 
-export type RequestMetadataGatewayEpochState =
-  'open' | 'gracefully_closed' | 'unresolved' | 'acknowledged';
+export type RequestMetadataGatewayEpochState = 'open' | 'gracefully_closed' | 'unresolved' | 'acknowledged';
 
 export async function listRequestMetadataGatewayEpochs(
   state: RequestMetadataGatewayEpochState,
   cursor?: string,
   signal?: AbortSignal
 ): Promise<CursorPage<RequestMetadataGatewayEpoch>> {
-  const { data, error, response } = await apiClient.GET(
-    '/api/v1/request-metadata/gateway-epochs',
-    {
-      params: { query: { state, cursor, limit: GATEWAY_EPOCH_PAGE_SIZE } },
-      signal
-    }
-  );
+  const { data, error, response } = await apiClient.GET('/api/v1/request-metadata/gateway-epochs', {
+    params: { query: { state, cursor, limit: GATEWAY_EPOCH_PAGE_SIZE } },
+    signal
+  });
   return unwrapPage({ data, error, response });
 }
 
@@ -47,30 +41,18 @@ export async function acknowledgeRequestMetadataGatewayEpoch(
 }
 
 export async function getReadiness(signal?: AbortSignal): Promise<Readiness> {
-  const { data, error, response } = await apiClient.GET(
-    '/api/v1/health/ready',
-    { signal }
-  );
+  const { data, error, response } = await apiClient.GET('/api/v1/health/ready', { signal });
   return unwrap({ data, error, response });
 }
 
 export async function listProviderHealth(
   windowMinutes = 15,
   signal?: AbortSignal
-): Promise<{
-  window_minutes: number;
-  items: ProviderHealth[];
-}> {
+): Promise<{ window_minutes: number; items: ProviderHealth[] }> {
   let responseWindow = windowMinutes;
   const items = await collectCursorPages(async (cursor) => {
     const response = await apiClient.GET('/api/v1/provider-health', {
-      params: {
-        query: {
-          window_minutes: windowMinutes,
-          cursor,
-          limit: PROVIDER_HEALTH_PAGE_SIZE
-        }
-      },
+      params: { query: { window_minutes: windowMinutes, cursor, limit: PROVIDER_HEALTH_PAGE_SIZE } },
       signal
     });
     const page = unwrap(response);
@@ -84,14 +66,9 @@ export async function listRuntimeGenerations(
   cursor?: string,
   signal?: AbortSignal
 ): Promise<CursorPage<RuntimeGeneration>> {
-  const { data, error, response } = await apiClient.GET(
-    '/api/v1/runtime-generations',
-    {
-      params: {
-        query: compactQuery({ cursor, limit: RUNTIME_GENERATION_PAGE_SIZE })
-      },
-      signal
-    }
-  );
+  const { data, error, response } = await apiClient.GET('/api/v1/runtime-generations', {
+    params: { query: compactQuery({ cursor, limit: RUNTIME_GENERATION_PAGE_SIZE }) },
+    signal
+  });
   return unwrapPage({ data, error, response });
 }

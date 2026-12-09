@@ -24,8 +24,6 @@ describe('organization reads', () => {
     serve(handler, ['read']);
 
     await expect(listOrganizations()).resolves.toEqual([organization, second]);
-    expect(
-      new URL(handler.mock.calls[1][0].url).searchParams.get('cursor')
-    ).toBe('next-page');
+    expect(new URL(handler.mock.calls[1][0].url).searchParams.get('cursor')).toBe('next-page');
   });
 });

@@ -3,13 +3,7 @@ import { listSAMLIdentities } from '#lib/features/identity/saml/api.js';
 import { parseMFAChallenge } from '#lib/session/mfaChallenge.js';
 import type { components } from '#lib/management/schema.js';
 import { apiClient } from '#lib/session/client.js';
-import {
-  ensureOk,
-  unwrap,
-  unwrapAuthorizationUrl,
-  unwrapOutcome,
-  ifMatch
-} from '#lib/management/http.js';
+import { ensureOk, unwrap, unwrapAuthorizationUrl, unwrapOutcome, ifMatch } from '#lib/management/http.js';
 
 export type ProfileUpdate = { display_name: string };
 export type PasswordChange = { current_password: string; new_password: string };
@@ -24,10 +18,7 @@ export type RecentAuthenticationPurpose =
   | 'saml_link'
   | 'saml_unlink';
 
-export async function updateProfile(
-  profile: UserProfile,
-  input: ProfileUpdate
-): Promise<UserProfile> {
+export async function updateProfile(profile: UserProfile, input: ProfileUpdate): Promise<UserProfile> {
   const { data, error, response } = await apiClient.PATCH('/api/v1/profile', {
     params: { header: ifMatch(profile.etag) },
     body: input
@@ -36,71 +27,42 @@ export async function updateProfile(
 }
 
 export type ReauthenticationStep =
-  | { kind: 'verified' }
-  | { kind: 'mfa'; challenge: components['schemas']['MFAChallenge'] };
+  { kind: 'verified' } | { kind: 'mfa'; challenge: components['schemas']['MFAChallenge'] };
 
 export async function reauthenticateWithPassword(
   currentPassword: string,
   purpose: RecentAuthenticationPurpose,
   resourceId?: string
 ): Promise<ReauthenticationStep> {
-  const { data, error, response } = await apiClient.POST(
-    '/api/v1/profile/reauthenticate',
-    {
-      body: {
-        current_password: currentPassword,
-        purpose,
-        ...(resourceId ? { resource_id: resourceId } : {})
-      }
-    }
-  );
+  const { data, error, response } = await apiClient.POST('/api/v1/profile/reauthenticate', {
+    body: { current_password: currentPassword, purpose, ...(resourceId ? { resource_id: resourceId } : {}) }
+  });
   ensureOk({ error, response });
   return response.status === 202
-    ? {
-        kind: 'mfa',
-        challenge: unwrapOutcome(
-          parseMFAChallenge(unwrap({ data, error, response }))
-        )
-      }
+    ? { kind: 'mfa', challenge: unwrapOutcome(parseMFAChallenge(unwrap({ data, error, response }))) }
     : { kind: 'verified' };
 }
 
-export async function changePassword(
-  profile: UserProfile,
-  input: PasswordChange
-): Promise<UserProfile> {
-  const { data, error, response } = await apiClient.POST(
-    '/api/v1/profile/password',
-    {
-      params: { header: ifMatch(profile.etag) },
-      body: input
-    }
-  );
+export async function changePassword(profile: UserProfile, input: PasswordChange): Promise<UserProfile> {
+  const { data, error, response } = await apiClient.POST('/api/v1/profile/password', {
+    params: { header: ifMatch(profile.etag) },
+    body: input
+  });
   return unwrap({ data, error, response });
 }
 
-export async function enrollPassword(
-  profile: UserProfile,
-  input: PasswordEnrollment
-): Promise<UserProfile> {
-  const { data, error, response } = await apiClient.POST(
-    '/api/v1/profile/password/enroll',
-    {
-      params: { header: ifMatch(profile.etag) },
-      body: input
-    }
-  );
+export async function enrollPassword(profile: UserProfile, input: PasswordEnrollment): Promise<UserProfile> {
+  const { data, error, response } = await apiClient.POST('/api/v1/profile/password/enroll', {
+    params: { header: ifMatch(profile.etag) },
+    body: input
+  });
   return unwrap({ data, error, response });
 }
 
-async function beginOidcReauthentication(
-  purpose: RecentAuthenticationPurpose,
-  resourceId?: string
-): Promise<string> {
-  const { data, error, response } = await apiClient.POST(
-    '/api/v1/oidc/reauthenticate',
-    { body: { purpose, ...(resourceId ? { resource_id: resourceId } : {}) } }
-  );
+async function beginOidcReauthentication(purpose: RecentAuthenticationPurpose, resourceId?: string): Promise<string> {
+  const { data, error, response } = await apiClient.POST('/api/v1/oidc/reauthenticate', {
+    body: { purpose, ...(resourceId ? { resource_id: resourceId } : {}) }
+  });
   return unwrapAuthorizationUrl(
     unwrap({ data, error, response }).authorization_url,
     'The OIDC authorization response is invalid'
@@ -108,10 +70,9 @@ async function beginOidcReauthentication(
 }
 
 export async function unlinkOidcIdentity(identityId: string): Promise<void> {
-  const { error, response } = await apiClient.DELETE(
-    '/api/v1/oidc/identities/{identity_id}',
-    { params: { path: { identity_id: identityId } } }
-  );
+  const { error, response } = await apiClient.DELETE('/api/v1/oidc/identities/{identity_id}', {
+    params: { path: { identity_id: identityId } }
+  });
   ensureOk({ error, response });
 }
 
@@ -120,13 +81,9 @@ export async function beginIdentityReauthentication(
   resourceId?: string
 ): Promise<string> {
   const identities = await listSAMLIdentities();
-  if (!identities.reauthentication_available)
-    return beginOidcReauthentication(purpose, resourceId);
+  if (!identities.reauthentication_available) return beginOidcReauthentication(purpose, resourceId);
   const response = await apiClient.POST('/api/v1/profile/saml/reauthenticate', {
     body: { purpose, ...(resourceId ? { resource_id: resourceId } : {}) }
   });
-  return unwrapAuthorizationUrl(
-    unwrap(response).authorization_url,
-    'The SAML authorization response is invalid'
-  );
+  return unwrapAuthorizationUrl(unwrap(response).authorization_url, 'The SAML authorization response is invalid');
 }

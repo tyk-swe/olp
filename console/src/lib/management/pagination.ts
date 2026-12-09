@@ -2,9 +2,7 @@ import { ApiProblem, type CursorPage } from '#lib/management/http.js';
 
 const MAX_COLLECTED_ITEMS = 10_000;
 
-export async function collectCursorPages<T>(
-  load: (cursor?: string) => Promise<CursorPage<T>>
-): Promise<T[]> {
+export async function collectCursorPages<T>(load: (cursor?: string) => Promise<CursorPage<T>>): Promise<T[]> {
   const items: T[] = [];
   const seen = new Set<string>();
   let cursor: string | undefined;

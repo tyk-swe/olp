@@ -11,8 +11,7 @@ it('reports a membership without its own project at that row', async () => {
   serve(
     (request) => {
       if (request.method !== 'GET') saves();
-      if (new URL(request.url).pathname !== '/api/v1/scim/groups')
-        return json({ items: [] });
+      if (new URL(request.url).pathname !== '/api/v1/scim/groups') return json({ items: [] });
       return json({
         items: [
           {
@@ -36,9 +35,7 @@ it('reports a membership without its own project at that row', async () => {
   );
   const { target } = mountWithState(ScimPage, {}, { attach: true });
   const open = await eventually(() => {
-    const button = [...target.querySelectorAll('button')].find((item) =>
-      item.textContent?.includes('Platform')
-    );
+    const button = [...target.querySelectorAll('button')].find((item) => item.textContent?.includes('Platform'));
     expect(button).toBeDefined();
     return button!;
   });
@@ -53,11 +50,7 @@ it('reports a membership without its own project at that row', async () => {
 
   submitForm(target);
   await eventually(() => expect(document.activeElement).toBe(projects[1]));
-  expect(projects.map(reportedError)).toEqual([
-    undefined,
-    'Choose each project at most once.',
-    'Choose a project.'
-  ]);
+  expect(projects.map(reportedError)).toEqual([undefined, 'Choose each project at most once.', 'Choose a project.']);
   expect(target.querySelector('[role="alert"]')).toBeNull();
   expect(saves).not.toHaveBeenCalled();
 });

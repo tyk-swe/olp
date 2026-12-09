@@ -18,9 +18,7 @@
   );
   const inspectionSurface = $derived(playground.plan.inspection.surface);
   const clientSurface = $derived(
-    publicNativeOperations.has(playground.activeOperation)
-      ? inspectionSurface
-      : playground.surface
+    publicNativeOperations.has(playground.activeOperation) ? inspectionSurface : playground.surface
   );
   const operations = [
     { value: 'generation', label: 'Generation' },
@@ -36,9 +34,11 @@
     { value: 'translation', label: 'Audio translation' },
     { value: 'realtime', label: 'Realtime event trace' }
   ];
-  const surfaceLabels: Partial<
-    Record<PlaygroundState['plan']['inspection']['surface'], string>
-  > = { openai: 'OpenAI', anthropic: 'Anthropic', gemini: 'Gemini' };
+  const surfaceLabels: Partial<Record<PlaygroundState['plan']['inspection']['surface'], string>> = {
+    openai: 'OpenAI',
+    anthropic: 'Anthropic',
+    gemini: 'Gemini'
+  };
   const composerModes = [
     { value: 'basic', label: 'Basic' },
     { value: 'advanced', label: 'Advanced' }
@@ -50,9 +50,7 @@
   ];
   const isMac = isApplePlatform();
 
-  const running = $derived(
-    playground.mutation.isPending || playground.streaming
-  );
+  const running = $derived(playground.mutation.isPending || playground.streaming);
 
   function submitShortcut(event: KeyboardEvent) {
     if (event.key !== 'Enter' || !(event.metaKey || event.ctrlKey)) return;
@@ -69,8 +67,7 @@
     value={playground.composer}
     items={composerModes}
     onChange={(value) => {
-      if (value === 'basic' || value === 'advanced')
-        playground.composer = value;
+      if (value === 'basic' || value === 'advanced') playground.composer = value;
     }}
   />
   {#if playground.composer === 'advanced'}
@@ -80,43 +77,31 @@
           id="playground-operation"
           bind:value={playground.operation}
         >
-          {#each operations as option (option.value)}<option
-              value={option.value}
-            >
+          {#each operations as option (option.value)}<option value={option.value}>
               {option.label}
             </option>{/each}
         </select>
         {#if !playground.operationKnown}<small class="field-error" role="alert">
             The selected route does not offer this operation.
-          </small>{:else if playground.routeOperations == null}<small
-            class="policy-note"
-            role="status"
-          >
-            Route capabilities are unknown until you enter an active route. The
-            route makes the final decision.
+          </small>{:else if playground.routeOperations == null}<small class="policy-note" role="status">
+            Route capabilities are unknown until you enter an active route. The route makes the final decision.
           </small>{/if}
       </div>
       {#if playground.operation === 'realtime'}
         <p class="policy-note">
-          The local trace viewer below does not use a route or request template
-          and starts no session.
+          The local trace viewer below does not use a route or request template and starts no session.
         </p>
       {:else}
         <div class="form-field">
           <label for="playground-template">Template</label><select
             id="playground-template"
             value={playground.templateKey}
-            onchange={(event) =>
-              playground.applyTemplate(event.currentTarget.value)}
+            onchange={(event) => playground.applyTemplate(event.currentTarget.value)}
           >
-            {#each playgroundTemplates as template (template.key)}<option
-                value={template.key}
-              >
+            {#each playgroundTemplates as template (template.key)}<option value={template.key}>
                 {template.label}
               </option>{/each}
-          </select><small>
-            Loads a request document; tools are never executed.
-          </small>
+          </select><small> Loads a request document; tools are never executed. </small>
         </div>
       {/if}
     </div>
@@ -127,8 +112,7 @@
       value={playground.mode}
       items={modes}
       onChange={(value) => {
-        if (value === 'text' || value === 'tools' || value === 'structured')
-          playground.mode = value;
+        if (value === 'text' || value === 'tools' || value === 'structured') playground.mode = value;
       }}
     />
   {/if}
@@ -147,9 +131,7 @@
           <option value={route.slug}></option>
         {/each}
       </datalist>
-      <small id="model-help">
-        Choose an active route suggestion or enter its public slug.
-      </small>
+      <small id="model-help"> Choose an active route suggestion or enter its public slug. </small>
       <div id="route-status">
         <QueryView
           query={playground.routes}
@@ -159,9 +141,7 @@
           compact
         >
           {#if playground.routes.data?.length === 0}
-            <small>
-              No active routes are available. Activate a route to get started.
-            </small>
+            <small> No active routes are available. Activate a route to get started. </small>
           {/if}
         </QueryView>
       </div>
@@ -172,8 +152,7 @@
         bind:value={
           () => clientSurface,
           (surface: PlaygroundState['plan']['inspection']['surface']) => {
-            if (surface !== 'native' && surface !== 'bedrock')
-              playground.surface = surface;
+            if (surface !== 'native' && surface !== 'bedrock') playground.surface = surface;
           }
         }
         disabled={surfaceLocked}
@@ -181,9 +160,7 @@
         {#each Object.entries(surfaceLabels) as [value, label] (value)}
           <option {value}>{label}</option>
         {/each}
-        {#if clientSurface === 'native'}<option value="native">
-            Native
-          </option>{/if}
+        {#if clientSurface === 'native'}<option value="native"> Native </option>{/if}
       </select>
       {#if !surfaceLocked}
         <small>Capability filtering uses this originating protocol.</small>
@@ -250,8 +227,8 @@
         spellcheck="false"
         aria-describedby="raw-help"></textarea>
       <small id="raw-help">
-        Raw public request body. The route slug above replaces its model field,
-        and provider addresses cannot be set here.
+        Raw public request body. The route slug above replaces its model field, and provider addresses cannot be set
+        here.
       </small>
     </div>
   {/if}
@@ -262,15 +239,11 @@
           type="checkbox"
           checked={playground.streamEnabled}
           disabled={playground.streaming}
-          onchange={(event) =>
-            playground.toggleStream(event.currentTarget.checked)}
+          onchange={(event) => playground.toggleStream(event.currentTarget.checked)}
         />
         Stream the response
       </label>
-      {#if playground.streamEnabled && playground.streamCheck === 'checking'}<small
-          class="inline-status"
-          role="status"
-        >
+      {#if playground.streamEnabled && playground.streamCheck === 'checking'}<small class="inline-status" role="status">
           Checking streaming eligibility…
         </small>{:else if playground.streamEnabled && playground.streamCheckMessage}<small
           class="policy-note"
@@ -283,19 +256,11 @@
   {#if playground.validationError}<p class="field-error" role="alert">
       {playground.validationError}
     </p>{/if}
-  {#if playground.strictSelected && playground.activeOperation !== 'realtime'}<p
-      class="policy-note"
-      role="status"
-    >
-      This route requires a client that retains its native observation and
-      continuation contract. Use the public strict client below with an
-      authorized inference key.
+  {#if playground.strictSelected && playground.activeOperation !== 'realtime'}<p class="policy-note" role="status">
+      This route requires a client that retains its native observation and continuation contract. Use the public strict
+      client below with an authorized inference key.
     </p>{/if}
-  <RoutingPreferencesForm
-    bind:value={playground.routing}
-    id="playground-routing"
-    disabled={running}
-  />
+  <RoutingPreferencesForm bind:value={playground.routing} id="playground-routing" disabled={running} />
   <PlaygroundDryRun {playground} />
 
   <div class="form-actions is-sticky">
@@ -307,11 +272,7 @@
     >
       {running ? 'Running…' : 'Run test'}
     </button>
-    {#if playground.streaming}<button
-        class="button button-secondary"
-        type="button"
-        onclick={playground.cancelStream}
-      >
+    {#if playground.streaming}<button class="button button-secondary" type="button" onclick={playground.cancelStream}>
         Cancel
       </button>{/if}
     {#if playground.streamText || playground.streamDone || playground.streamProblem || playground.mutation.data}<button

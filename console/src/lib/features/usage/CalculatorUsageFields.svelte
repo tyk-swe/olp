@@ -2,11 +2,7 @@
   import Advanced from '#lib/components/Advanced.svelte';
   import { stateTitle } from '#lib/format.js';
   import { OPERATION_KINDS } from '#lib/management/enums.js';
-  import {
-    additionalTokenFields,
-    primaryTokenFields,
-    type CalculatorForm
-  } from './calculatorUsage';
+  import { additionalTokenFields, primaryTokenFields, type CalculatorForm } from './calculatorUsage';
   import type { listProviders } from '#lib/domain/providers/api.js';
 
   let {
@@ -69,11 +65,7 @@
     <label class="form-field">
       Consumer project
       <select bind:value={form.projectId}>
-        <option value="">
-          Installation card
-        </option>{#each projects as project (project.id)}<option
-            value={project.id}
-          >
+        <option value=""> Installation card </option>{#each projects as project (project.id)}<option value={project.id}>
             {project.name}
           </option>{/each}
       </select>
@@ -90,23 +82,13 @@
     </div>
     {#each form.toolCalls as row, index (index)}
       <div class="tool-call-row">
-        <input
-          bind:value={row.name}
-          aria-label="Tool name"
-          placeholder="Tool name"
-        />
-        <input
-          bind:value={row.count}
-          aria-label="Calls"
-          inputmode="numeric"
-          placeholder="Count"
-        />
+        <input bind:value={row.name} aria-label="Tool name" placeholder="Tool name" />
+        <input bind:value={row.count} aria-label="Calls" inputmode="numeric" placeholder="Count" />
         <button
           type="button"
           class="text-button"
           aria-label="Remove tool call"
-          onclick={() =>
-            (form.toolCalls = form.toolCalls.filter((_, at) => at !== index))}
+          onclick={() => (form.toolCalls = form.toolCalls.filter((_, at) => at !== index))}
         >
           Remove
         </button>
@@ -116,8 +98,7 @@
       <button
         type="button"
         class="button button-secondary button-sm"
-        onclick={() =>
-          (form.toolCalls = [...form.toolCalls, { name: '', count: '1' }])}
+        onclick={() => (form.toolCalls = [...form.toolCalls, { name: '', count: '1' }])}
       >
         Add tool call
       </button>
@@ -130,12 +111,7 @@
     <input type="checkbox" bind:checked={form.successful} />Successful attempt
   </label>
   <div class="form-actions">
-    <button
-      class="button button-primary"
-      type="submit"
-      disabled={busy}
-      aria-busy={busy}
-    >
+    <button class="button button-primary" type="submit" disabled={busy} aria-busy={busy}>
       {busy ? 'Pricing…' : 'Quote'}
     </button>
   </div>

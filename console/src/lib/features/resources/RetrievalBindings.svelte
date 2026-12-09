@@ -30,13 +30,8 @@
   const access = useRole();
   const client = useQueryClient();
   const queryKey = resourceKeys.retrievalBindings();
-  const bindings = createQuery(() => ({
-    queryKey,
-    queryFn: ({ signal }) => listRetrievalBindings(signal)
-  }));
-  const writeAction = useMutation<RetrievalBindingField>(() =>
-    client.invalidateQueries({ queryKey })
-  );
+  const bindings = createQuery(() => ({ queryKey, queryFn: ({ signal }) => listRetrievalBindings(signal) }));
+  const writeAction = useMutation<RetrievalBindingField>(() => client.invalidateQueries({ queryKey }));
   const readAction = useAction();
   const canManage = $derived(access.allows('POST /api/v1/retrieval-bindings'));
   const busy = $derived(readAction.busy || writeAction.busy);
@@ -102,8 +97,7 @@
     const observed = current;
     const accepted = await writeAction.submit(
       { action: 'save' as const, observed, input: checked.value },
-      (submission, requestId) =>
-        saveRetrievalBinding(submission.observed, submission.input, requestId),
+      (submission, requestId) => saveRetrievalBinding(submission.observed, submission.input, requestId),
       async (saved) => {
         populate(saved);
         notify('Binding revision saved.');
@@ -123,19 +117,11 @@
       confirmLabel: 'Retire binding',
       danger: true
     });
-    if (
-      !confirmed ||
-      current?.id !== observed.id ||
-      busy ||
-      !canManage ||
-      conflict
-    )
-      return;
+    if (!confirmed || current?.id !== observed.id || busy || !canManage || conflict) return;
     readAction.reset();
     await writeAction.submit(
       { action: 'retire' as const, observed },
-      (submission, requestId) =>
-        retireRetrievalBinding(submission.observed, requestId),
+      (submission, requestId) => retireRetrievalBinding(submission.observed, requestId),
       async () => {
         close();
         notify('Binding retired.');
@@ -158,25 +144,13 @@
   }
 </script>
 
-<section
-  class="card stack-card"
-  aria-labelledby="retrieval-bindings-title"
-  bind:this={panel}
->
+<section class="card stack-card" aria-labelledby="retrieval-bindings-title" bind:this={panel}>
   <div class="binding-header">
     <div>
       <h2 id="retrieval-bindings-title">Cloud retrieval bindings</h2>
-      <p class="section-help">
-        Grant selected keys query access to a Knowledge Base, RAG corpus or
-        search index.
-      </p>
+      <p class="section-help">Grant selected keys query access to a Knowledge Base, RAG corpus or search index.</p>
     </div>
-    <button
-      class="button button-secondary"
-      type="button"
-      onclick={() => void edit()}
-      disabled={busy || !canManage}
-    >
+    <button class="button button-secondary" type="button" onclick={() => void edit()} disabled={busy || !canManage}>
       Add binding
     </button>
   </div>
@@ -185,11 +159,7 @@
     <form onsubmit={save}>
       <h3>{current ? 'Binding revision' : 'New binding'}</h3>
       <fieldset disabled={busy || !canManage}>
-        <RetrievalBindingFields
-          bind:draft
-          errors={writeAction.fieldErrors}
-          existing={!!current}
-        />
+        <RetrievalBindingFields bind:draft errors={writeAction.fieldErrors} existing={!!current} />
       </fieldset>
       <div class="form-actions is-sticky">
         <button
@@ -208,14 +178,7 @@
           >
             Retire binding
           </button>{/if}
-        <button
-          class="button button-quiet"
-          type="button"
-          onclick={close}
-          disabled={busy}
-        >
-          Close
-        </button>
+        <button class="button button-quiet" type="button" onclick={close} disabled={busy}> Close </button>
       </div>
       {#if conflict && current}
         <ConflictNotice
@@ -228,33 +191,17 @@
       {/if}
     </form>
     {#if current}<div class="revision-lookup">
-        <InputField
-          label="Revision ID"
-          error={undefined}
-          class="mono"
-          bind:value={revision}
-          disabled={busy}
-        />
-        <button
-          class="button button-secondary"
-          type="button"
-          onclick={inspect}
-          disabled={busy || !revision.trim()}
-        >
+        <InputField label="Revision ID" error={undefined} class="mono" bind:value={revision} disabled={busy} />
+        <button class="button button-secondary" type="button" onclick={inspect} disabled={busy || !revision.trim()}>
           Inspect revision
         </button>
       </div>{/if}
   {/if}
-  {#if busy}<p class="inline-status" role="status">
-      Waiting for the binding operation…
-    </p>{/if}
+  {#if busy}<p class="inline-status" role="status">Waiting for the binding operation…</p>{/if}
   <FormErrorSummary message={error} />
   {#if inspected}
     <!-- svelte-ignore a11y_no_noninteractive_tabindex (Keyboard focus enables scrolling the complete revision.) -->
-    <pre
-      class="code-block"
-      aria-label="Retrieval binding revision"
-      tabindex="0">{inspected}</pre>
+    <pre class="code-block" aria-label="Retrieval binding revision" tabindex="0">{inspected}</pre>
   {/if}
 </section>
 

@@ -42,15 +42,13 @@ export class AuthenticatedRequests {
 
   async prepare(request: Request): Promise<Request> {
     if (
-      (isAuthenticationEndpoint(request) &&
-        !(isMFAEndpoint(request) && this.session.isAuthenticated())) ||
+      (isAuthenticationEndpoint(request) && !(isMFAEndpoint(request) && this.session.isAuthenticated())) ||
       isSessionValidationEndpoint(request)
     ) {
       return request;
     }
     const mutation = isMutationRequest(request);
-    if (mutation && !isCurrentSessionDeletion(request))
-      await this.session.ensureFresh();
+    if (mutation && !isCurrentSessionDeletion(request)) await this.session.ensureFresh();
     const generation = this.generation;
     const signal = AbortSignal.any([request.signal, this.controller.signal]);
     const headers = new Headers(request.headers);
@@ -68,18 +66,13 @@ export class AuthenticatedRequests {
     const generation = this.generations.get(request);
     if (generation === this.generation) {
       const rotatedCsrf = response.headers.get('x-csrf-token');
-      if (response.ok && rotatedCsrf && rotatedCsrf !== getCsrfToken())
-        this.session.adoptRotatedToken(rotatedCsrf);
-      if (response.status === 403)
-        await this.rejectInvalidToken(generation, response);
+      if (response.ok && rotatedCsrf && rotatedCsrf !== getCsrfToken()) this.session.adoptRotatedToken(rotatedCsrf);
+      if (response.status === 403) await this.rejectInvalidToken(generation, response);
     }
     if (response.status === 401) await this.handleUnauthorized(request);
   }
 
-  private async rejectInvalidToken(
-    generation: number,
-    response: Response
-  ): Promise<void> {
+  private async rejectInvalidToken(generation: number, response: Response): Promise<void> {
     const problem: unknown = await response
       .clone()
       .json()
@@ -98,9 +91,7 @@ export class AuthenticatedRequests {
       status: 403,
       type: CSRF_INVALID,
       title: 'Session verification required',
-      detail:
-        validationError ||
-        'Your session was refreshed. Review your changes and retry the action.'
+      detail: validationError || 'Your session was refreshed. Review your changes and retry the action.'
     });
   }
 

@@ -15,9 +15,7 @@
   let projectID = $state('');
   const pagination = $state(emptyCursorHistory());
   const projects = createQuery(projectQueries.memberships);
-  const runs = createQuery(() =>
-    agentQueries.runs(projectID, pagination.cursor)
-  );
+  const runs = createQuery(() => agentQueries.runs(projectID, pagination.cursor));
 </script>
 
 <PageTitle title="Runs" />
@@ -39,9 +37,7 @@
     <table class="data-table">
       <thead>
         <tr>
-          <th scope="col">Run</th><th scope="col">Project</th><th scope="col">
-            API key
-          </th><th scope="col">Started</th>
+          <th scope="col">Run</th><th scope="col">Project</th><th scope="col"> API key </th><th scope="col">Started</th>
         </tr>
       </thead>
       <tbody>
@@ -53,8 +49,7 @@
               </a>
             </td>
             <td>
-              {projects.data?.find((project) => project.id === run.project_id)
-                ?.name ?? run.project_id}
+              {projects.data?.find((project) => project.id === run.project_id)?.name ?? run.project_id}
             </td>
             <td><code>{run.api_key_id}</code></td>
             <td>{formatDate(run.created_at)}</td>

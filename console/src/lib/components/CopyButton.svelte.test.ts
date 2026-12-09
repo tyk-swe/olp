@@ -11,18 +11,11 @@ describe('CopyButton', () => {
   it('writes the value and announces that it was copied', async () => {
     const writeText = vi.fn(() => Promise.resolve());
     stubClipboard(writeText);
-    const { target } = mountWithState(CopyButton, {
-      value: 'https://gateway.example.test/v1',
-      label: 'Copy URL'
-    });
+    const { target } = mountWithState(CopyButton, { value: 'https://gateway.example.test/v1', label: 'Copy URL' });
 
     findButton(target, 'Copy URL')!.click();
 
-    await eventually(() =>
-      expect(target.querySelector('[role=status]')?.textContent?.trim()).toBe(
-        'Copied'
-      )
-    );
+    await eventually(() => expect(target.querySelector('[role=status]')?.textContent?.trim()).toBe('Copied'));
     expect(writeText).toHaveBeenCalledWith('https://gateway.example.test/v1');
   });
 
@@ -33,9 +26,7 @@ describe('CopyButton', () => {
     findButton(target, 'Copy')!.click();
 
     await eventually(() =>
-      expect(target.querySelector('[role=status]')?.textContent).toContain(
-        'Select the text and copy it'
-      )
+      expect(target.querySelector('[role=status]')?.textContent).toContain('Select the text and copy it')
     );
     expect(findButton(target, 'Copy')).toBeDefined();
   });

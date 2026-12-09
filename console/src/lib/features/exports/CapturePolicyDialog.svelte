@@ -4,10 +4,7 @@
   import ProjectScopeField from '#lib/domain/projects/ProjectScopeField.svelte';
   import CaptureExpiryField from './CaptureExpiryField.svelte';
   import { stateTitle } from '#lib/format.js';
-  import type {
-    CapturePolicy,
-    CaptureSinkOption
-  } from '#lib/features/exports/api.js';
+  import type { CapturePolicy, CaptureSinkOption } from '#lib/features/exports/api.js';
   import type { components } from '#lib/management/schema.js';
   import { CAPTURE_PARTS } from '#lib/management/enums.js';
 
@@ -65,9 +62,7 @@
     const name = redactorName.trim();
     if (
       name &&
-      !policyRedactors.some(
-        (value) => value.toLowerCase() === name.toLowerCase()
-      ) &&
+      !policyRedactors.some((value) => value.toLowerCase() === name.toLowerCase()) &&
       policyRedactors.length < 128
     ) {
       policyRedactors = [...policyRedactors, name];
@@ -76,10 +71,7 @@
   }
   function moveRedactor(index: number, direction: number) {
     const next = [...policyRedactors];
-    [next[index], next[index + direction]] = [
-      next[index + direction],
-      next[index]
-    ];
+    [next[index], next[index + direction]] = [next[index + direction], next[index]];
     policyRedactors = next;
   }
   function toggleInclude(part: string) {
@@ -113,16 +105,10 @@
           />
         </div>
         <div class="form-field">
-          <label for="policy-sink">Sink</label><select
-            id="policy-sink"
-            bind:value={policySinkId}
-            required
-          >
+          <label for="policy-sink">Sink</label><select id="policy-sink" bind:value={policySinkId} required>
             <option value="" disabled>
               Choose an installation sink
-            </option>{#each sinkOptions as option (option.export_sink_id)}<option
-                value={option.export_sink_id}
-              >
+            </option>{#each sinkOptions as option (option.export_sink_id)}<option value={option.export_sink_id}>
                 {option.name} ({option.type})
               </option>{/each}
           </select>
@@ -197,10 +183,7 @@
                   type="button"
                   class="button button-quiet button-sm"
                   aria-label={`Remove ${name}`}
-                  onclick={() =>
-                    (policyRedactors = policyRedactors.filter(
-                      (_, i) => i !== index
-                    ))}
+                  onclick={() => (policyRedactors = policyRedactors.filter((_, i) => i !== index))}
                 >
                   Remove
                 </button>
@@ -208,13 +191,13 @@
             {/each}
           </ol>
           <p class="section-help">
-            Names resolve in the policy project, or the route's project when no
-            project is selected. Empty means unredacted capture.
+            Names resolve in the policy project, or the route's project when no project is selected. Empty means
+            unredacted capture.
           </p>
           {#if editingPolicy}
             <p class="section-help">
-              Other edits preserve pinned revisions. Changing this list adopts
-              active revisions for every selected detector.
+              Other edits preserve pinned revisions. Changing this list adopts active revisions for every selected
+              detector.
             </p>
             <button
               type="button"
@@ -224,9 +207,7 @@
             >
               Refresh pinned revisions on save
             </button>
-            {#if refreshRedactors}<p role="status">
-                Saving will adopt the active detector revisions.
-              </p>{/if}
+            {#if refreshRedactors}<p role="status">Saving will adopt the active detector revisions.</p>{/if}
             <ul aria-label="Pinned redactor revisions">
               {#each editingPolicy.redactor_revisions ?? [] as pin (pin.revision_id)}
                 <li>
@@ -259,10 +240,7 @@
             required
           />
         </div>
-        <CaptureExpiryField
-          current={editingPolicy?.expires_at}
-          onChange={(expiry) => (policyExpiry = expiry)}
-        />
+        <CaptureExpiryField current={editingPolicy?.expires_at} onChange={(expiry) => (policyExpiry = expiry)} />
         <label class="check-field">
           <input type="checkbox" bind:checked={policyEnabled} />Enabled
         </label>
@@ -276,25 +254,11 @@
         class="button button-primary"
         type="submit"
         aria-busy={busy}
-        disabled={busy ||
-          !policySinkId ||
-          !policyRatio.trim() ||
-          !policyInclude.length}
+        disabled={busy || !policySinkId || !policyRatio.trim() || !policyInclude.length}
       >
-        {busy
-          ? 'Saving…'
-          : editingPolicy
-            ? 'Save capture policy'
-            : 'Create capture policy'}
+        {busy ? 'Saving…' : editingPolicy ? 'Save capture policy' : 'Create capture policy'}
       </button>
-      <button
-        class="button button-secondary"
-        type="button"
-        disabled={busy}
-        onclick={onCancel}
-      >
-        Cancel
-      </button>
+      <button class="button button-secondary" type="button" disabled={busy} onclick={onCancel}> Cancel </button>
     </div>
   </form>
 </Dialog>

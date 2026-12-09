@@ -9,14 +9,7 @@
   import { page } from '$app/state';
   import { errorMessage } from '#lib/management/http.js';
   import { cursorPaginationProps } from '#lib/listing/pagination.js';
-  import {
-    formatCost,
-    formatDate,
-    formatInteger,
-    stateTitle,
-    statusLabel,
-    statusTone
-  } from '#lib/format.js';
+  import { formatCost, formatDate, formatInteger, stateTitle, statusLabel, statusTone } from '#lib/format.js';
   import type { RequestListState } from '#lib/features/usage/history/requestListState.js';
   import type { CreateQueryResult } from '@tanstack/svelte-query';
   import type { RequestSummary } from '#lib/domain/requests/api.js';
@@ -40,10 +33,7 @@
 </script>
 
 {#if !queryProblem && listState.applied.session_id && requests.data && !requests.isPending && !requests.isError && !requests.isPlaceholderData}
-  <SessionTimeline
-    items={requests.data.items}
-    sessionId={listState.applied.session_id}
-  />
+  <SessionTimeline items={requests.data.items} sessionId={listState.applied.session_id} />
 {/if}
 
 {#if !queryProblem}
@@ -83,13 +73,10 @@
     failure={errorMessage(requests.error, 'Request metadata is unavailable.')}
     retryLabel="Try again"
     updating={requests.isPlaceholderData}
-    emptyWhen={requests.data?.items.length === 0 &&
-      listState.history.length === 0}
+    emptyWhen={requests.data?.items.length === 0 && listState.history.length === 0}
   >
     {#snippet empty()}
-      <EmptyState title="No matching requests">
-        Adjust the filters or send traffic through an active route.
-      </EmptyState>
+      <EmptyState title="No matching requests">Adjust the filters or send traffic through an active route.</EmptyState>
     {/snippet}
     <div class="desktop-results">
       <ScrollTable label="Request results" busy={requests.isPlaceholderData}>
@@ -97,16 +84,17 @@
           <caption class="sr-only">Request metadata, newest first</caption>
           <thead>
             <tr>
-              <th scope="col">Started</th><th scope="col">
-                Route / operation
-              </th><th scope="col">Status</th><th scope="col" class="num">
-                Attempts
-              </th><th scope="col" class="num">TTFT / latency</th><th
+              <th scope="col">Started</th><th scope="col"> Route / operation </th><th scope="col">Status</th><th
                 scope="col"
                 class="num"
               >
-                Tokens
-              </th><th scope="col" class="num">Cost</th><th scope="col">
+                Attempts
+              </th><th scope="col" class="num">TTFT / latency</th><th scope="col" class="num"> Tokens </th><th
+                scope="col"
+                class="num"
+              >
+                Cost
+              </th><th scope="col">
                 <span class="sr-only">Details</span>
               </th>
             </tr>
@@ -116,9 +104,7 @@
               <tr>
                 <td>
                   {formatDate(request.started_at)}<small>
-                    {request.completed_at
-                      ? `Completed ${formatDate(request.completed_at)}`
-                      : 'In flight'}
+                    {request.completed_at ? `Completed ${formatDate(request.completed_at)}` : 'In flight'}
                   </small>
                 </td>
                 <td>
@@ -127,12 +113,7 @@
                   </small>
                 </td>
                 <td>
-                  <span
-                    class="badge {statusTone(
-                      request.status_code,
-                      request.error_class
-                    )}"
-                  >
+                  <span class="badge {statusTone(request.status_code, request.error_class)}">
                     {statusLabel(request.status_code, request.error_class)}
                   </span>{#if request.payload_captured}<br /><small
                       class="capture-note"
@@ -143,17 +124,13 @@
                 </td>
                 <td class="num">{request.attempt_count}</td>
                 <td class="num">
-                  {request.first_byte_ms == null
-                    ? '—'
-                    : `${request.first_byte_ms} ms`} / {request.total_latency_ms ==
+                  {request.first_byte_ms == null ? '—' : `${request.first_byte_ms} ms`} / {request.total_latency_ms ==
                   null
                     ? '—'
                     : `${request.total_latency_ms} ms`}
                 </td>
                 <td class="num">
-                  {formatInteger(request.input_tokens)} in<br />{formatInteger(
-                    request.output_tokens
-                  )} out<small>
+                  {formatInteger(request.input_tokens)} in<br />{formatInteger(request.output_tokens)} out<small>
                     {formatInteger(request.cached_input_tokens)} cached · {formatInteger(
                       request.cache_write_input_tokens
                     )} write
@@ -162,9 +139,7 @@
                 <td class="num">
                   <span class:unpriced={request.unpriced}>
                     {formatCost(request.estimated_cost, request.currency)}
-                  </span>{#if request.usage_complete === false}<small
-                      class="warning-text"
-                    >
+                  </span>{#if request.usage_complete === false}<small class="warning-text">
                       Incomplete usage
                     </small>{/if}
                 </td>
@@ -192,12 +167,7 @@
                 {stateTitle(request.operation)} · {request.surface}
               </small>
             </div>
-            <span
-              class="badge {statusTone(
-                request.status_code,
-                request.error_class
-              )}"
-            >
+            <span class="badge {statusTone(request.status_code, request.error_class)}">
               {statusLabel(request.status_code, request.error_class)}
             </span>
             {#if request.payload_captured}<small
@@ -215,17 +185,13 @@
             <div>
               <dt>Completed</dt>
               <dd>
-                {request.completed_at
-                  ? formatDate(request.completed_at)
-                  : 'In flight'}
+                {request.completed_at ? formatDate(request.completed_at) : 'In flight'}
               </dd>
             </div>
             <div>
               <dt>TTFT / latency</dt>
               <dd>
-                {request.first_byte_ms == null
-                  ? '—'
-                  : `${request.first_byte_ms} ms`} / {request.total_latency_ms ==
+                {request.first_byte_ms == null ? '—' : `${request.first_byte_ms} ms`} / {request.total_latency_ms ==
                 null
                   ? '—'
                   : `${request.total_latency_ms} ms`}
@@ -234,11 +200,9 @@
             <div>
               <dt>Tokens</dt>
               <dd>
-                {formatInteger(request.input_tokens)} in · {formatInteger(
-                  request.output_tokens
-                )} out · {formatInteger(request.cached_input_tokens)} cached · {formatInteger(
-                  request.cache_write_input_tokens
-                )} cache write
+                {formatInteger(request.input_tokens)} in · {formatInteger(request.output_tokens)} out · {formatInteger(
+                  request.cached_input_tokens
+                )} cached · {formatInteger(request.cache_write_input_tokens)} cache write
               </dd>
             </div>
             <div>
@@ -259,10 +223,7 @@
       {/each}
     </ul>
     <CursorPagination
-      {...cursorPaginationProps(
-        listState,
-        requests.isPlaceholderData ? null : requests.data?.nextCursor
-      )}
+      {...cursorPaginationProps(listState, requests.isPlaceholderData ? null : requests.data?.nextCursor)}
       label="Request pages"
     />
   </QueryView>

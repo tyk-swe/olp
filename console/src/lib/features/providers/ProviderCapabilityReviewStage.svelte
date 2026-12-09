@@ -9,10 +9,7 @@
     ProviderModel
   } from '#lib/features/providers/models.js';
   import type { Provider } from '#lib/domain/providers/api.js';
-  import {
-    cursorPaginationProps,
-    type CursorHistory
-  } from '#lib/listing/pagination.js';
+  import { cursorPaginationProps, type CursorHistory } from '#lib/listing/pagination.js';
   import CursorPagination from '#lib/components/CursorPagination.svelte';
   import { formatDate } from '#lib/format.js';
   import CapabilityReview from '#lib/features/providers/CapabilityReview.svelte';
@@ -61,26 +58,20 @@
 
 <h2 id="capability-heading">Review model capabilities</h2>
 <p class="description">
-  Your review is recorded as <code>declared</code>. Every native and compatible
-  capability tuple also needs server certification for this exact draft.
+  Your review is recorded as <code>declared</code>. Every native and compatible capability tuple also needs server
+  certification for this exact draft.
 </p>
 {#if modelsError}
   <Callout tone="danger">
     The discovered models could not be loaded.
-    {#snippet actions()}<button
-        class="button button-secondary button-sm"
-        type="button"
-        onclick={onRetryModels}
-      >
+    {#snippet actions()}<button class="button button-secondary button-sm" type="button" onclick={onRetryModels}>
         Retry
       </button>{/snippet}
   </Callout>
 {:else if modelsPending}
   <Skeleton label="Loading discovered models…" />
 {:else if !models.length && pagination.history.length === 0}
-  <EmptyState title="No models to review">
-    Run discovery again, or declare upstream model identifiers.
-  </EmptyState>
+  <EmptyState title="No models to review">Run discovery again, or declare upstream model identifiers.</EmptyState>
 {:else}
   <ScrollTable label="Models to review">
     <table class="data-table">
@@ -105,8 +96,7 @@
                 {disabled}
                 {reloadVersion}
                 certification={certificationResults[model.id]}
-                onSave={(enabled, capabilities, providerEtag) =>
-                  onSave(model.id, enabled, capabilities, providerEtag)}
+                onSave={(enabled, capabilities, providerEtag) => onSave(model.id, enabled, capabilities, providerEtag)}
               />
               <div class="certification-action">
                 <button
@@ -116,17 +106,11 @@
                   aria-busy={busy === `certify-${model.id}`}
                   disabled={disabled || !model.capabilities.length}
                 >
-                  {busy === `certify-${model.id}`
-                    ? 'Server-certifying…'
-                    : 'Server-certify capabilities'}
+                  {busy === `certify-${model.id}` ? 'Server-certifying…' : 'Server-certify capabilities'}
                 </button>
                 {#if certificationResults[model.id]}
                   {@const certification = certificationResults[model.id]}
-                  <span
-                    class="badge {certification.status === 'succeeded'
-                      ? 'success'
-                      : 'warning'}"
-                  >
+                  <span class="badge {certification.status === 'succeeded' ? 'success' : 'warning'}">
                     {certification.certified_count}/{certification.attempted_count}
                     certified
                   </span>
@@ -138,10 +122,7 @@
       </tbody>
     </table>
   </ScrollTable>
-  <CursorPagination
-    {...cursorPaginationProps(pagination, nextCursor)}
-    label="Provider wizard model pages"
-  />
+  <CursorPagination {...cursorPaginationProps(pagination, nextCursor)} label="Provider wizard model pages" />
 {/if}
 
 <style>

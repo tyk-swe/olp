@@ -6,8 +6,7 @@ type Schemas = components['schemas'];
 export type ApiKeyBudget = Schemas['ApiKeyBudgetResponse'];
 export type BudgetWindowName = 'daily' | 'weekly' | 'monthly';
 
-export type BudgetState =
-  'policy' | 'unlimited' | 'within' | 'exhausted' | 'unknown';
+export type BudgetState = 'policy' | 'unlimited' | 'within' | 'exhausted' | 'unknown';
 
 const DECIMAL = /^\d+(?:\.\d+)?$/;
 
@@ -18,15 +17,11 @@ function split(value: string): [string, string] | null {
 }
 
 // Compare decimal digits directly because accrued spend and limits exceed double precision.
-export function compareDecimalStrings(
-  left: string,
-  right: string
-): number | null {
+export function compareDecimalStrings(left: string, right: string): number | null {
   const first = split(left);
   const second = split(right);
   if (!first || !second) return null;
-  if (first[0].length !== second[0].length)
-    return first[0].length < second[0].length ? -1 : 1;
+  if (first[0].length !== second[0].length) return first[0].length < second[0].length ? -1 : 1;
   if (first[0] !== second[0]) return first[0] < second[0] ? -1 : 1;
   const width = Math.max(first[1].length, second[1].length);
   const firstFraction = first[1].padEnd(width, '0');
@@ -35,10 +30,7 @@ export function compareDecimalStrings(
   return firstFraction < secondFraction ? -1 : 1;
 }
 
-export function budgetWindowState(
-  budget: ApiKeyBudget,
-  name: BudgetWindowName
-): BudgetState {
+export function budgetWindowState(budget: ApiKeyBudget, name: BudgetWindowName): BudgetState {
   if (budget.enforcement_active === false) return 'policy';
   const window = budget[name];
   if (!window) return 'unknown';

@@ -5,11 +5,7 @@
     notice,
     onReload,
     disabled = false
-  }: {
-    notice: ConflictNoticeKind;
-    onReload: () => void | Promise<void>;
-    disabled?: boolean;
-  } = $props();
+  }: { notice: ConflictNoticeKind; onReload: () => void | Promise<void>; disabled?: boolean } = $props();
 </script>
 
 {#if notice}
@@ -20,9 +16,7 @@
   >
     <div>
       <strong>
-        {notice === 'conflict'
-          ? 'This item changed elsewhere.'
-          : 'A newer version is available.'}
+        {notice === 'conflict' ? 'This item changed elsewhere.' : 'A newer version is available.'}
       </strong>
       <span>
         {notice === 'conflict'
@@ -31,14 +25,7 @@
       </span>
       <small>Reloading discards your unsaved changes.</small>
     </div>
-    <button
-      class="button button-secondary button-sm"
-      type="button"
-      onclick={onReload}
-      {disabled}
-    >
-      Reload
-    </button>
+    <button class="button button-secondary button-sm" type="button" onclick={onReload} {disabled}> Reload </button>
   </div>
 {/if}
 

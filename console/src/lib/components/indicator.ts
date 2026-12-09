@@ -30,10 +30,7 @@ export function slidingIndicator(node: HTMLElement, key?: unknown) {
   }
 
   measure();
-  const observer =
-    typeof ResizeObserver === 'undefined'
-      ? undefined
-      : new ResizeObserver(() => measure());
+  const observer = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(() => measure());
   observer?.observe(node);
 
   return {

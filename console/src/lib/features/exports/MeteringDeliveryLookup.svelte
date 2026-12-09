@@ -35,8 +35,7 @@
       placeholder="Attempt ID, also the CloudEvents event ID"
     />
     <small>
-      Accepted means this sink answered 2xx and OLP recorded it. It says nothing
-      about downstream ledger posting.
+      Accepted means this sink answered 2xx and OLP recorded it. It says nothing about downstream ledger posting.
     </small>
   </div>
   <div class="form-actions">
@@ -51,12 +50,7 @@
   </div>
 </form>
 {#if submitted}
-  <QueryView
-    query={lookup}
-    loading="Looking up delivery…"
-    errorTitle="Delivery lookup is unavailable."
-    compact
-  >
+  <QueryView query={lookup} loading="Looking up delivery…" errorTitle="Delivery lookup is unavailable." compact>
     {#if lookup.data}
       {@const delivery = lookup.data}
       <dl class="detail-list delivery-lookup">

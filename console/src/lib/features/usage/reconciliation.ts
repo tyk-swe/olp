@@ -14,11 +14,6 @@ export async function getReconciliation(
   end: string,
   signal?: AbortSignal
 ): Promise<ReconciliationReport> {
-  const response = await apiClient.GET('/api/v1/usage/reconciliation', {
-    params: {
-      query: { start, end }
-    },
-    signal
-  });
+  const response = await apiClient.GET('/api/v1/usage/reconciliation', { params: { query: { start, end } }, signal });
   return unwrap(response);
 }

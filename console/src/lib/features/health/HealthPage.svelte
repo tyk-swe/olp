@@ -9,10 +9,7 @@
 
   import { createQuery, keepPreviousData } from '@tanstack/svelte-query';
   import CursorPagination from '#lib/components/CursorPagination.svelte';
-  import {
-    cursorPaginationProps,
-    emptyCursorHistory
-  } from '#lib/listing/pagination.js';
+  import { cursorPaginationProps, emptyCursorHistory } from '#lib/listing/pagination.js';
   import {
     getReadiness,
     listProviderHealth,
@@ -30,12 +27,8 @@
   // Runtime generations and unresolved gateway epochs are installation-wide
   // reads, so they run only for principals the contract admits.
   const access = useRole();
-  const persistenceAllowed = $derived(
-    access.allows('GET /api/v1/usage/completeness')
-  );
-  const epochsAllowed = $derived(
-    access.allows('GET /api/v1/request-metadata/gateway-epochs')
-  );
+  const persistenceAllowed = $derived(access.allows('GET /api/v1/usage/completeness'));
+  const epochsAllowed = $derived(access.allows('GET /api/v1/request-metadata/gateway-epochs'));
   const generationPagination = $state(emptyCursorHistory());
   const epochPagination = $state(emptyCursorHistory());
   const refetchInterval = 15_000;
@@ -57,33 +50,21 @@
     queryFn: ({ signal }) => {
       const end = new Date();
       const start = new Date(end.valueOf() - 24 * 60 * 60 * 1000);
-      return usageCompleteness(
-        {
-          start: start.toISOString(),
-          end: end.toISOString()
-        },
-        signal
-      );
+      return usageCompleteness({ start: start.toISOString(), end: end.toISOString() }, signal);
     },
     enabled: persistenceAllowed,
     refetchInterval
   }));
   const generations = createQuery(() => ({
     queryKey: healthKeys.generations(generationPagination.cursor),
-    queryFn: ({ signal }) =>
-      listRuntimeGenerations(generationPagination.cursor, signal),
+    queryFn: ({ signal }) => listRuntimeGenerations(generationPagination.cursor, signal),
     placeholderData: keepPreviousData,
     enabled: access.globalScope,
     refetchInterval
   }));
   const epochs = createQuery(() => ({
     queryKey: healthKeys.epochs(epochPagination.cursor),
-    queryFn: ({ signal }) =>
-      listRequestMetadataGatewayEpochs(
-        'unresolved',
-        epochPagination.cursor,
-        signal
-      ),
+    queryFn: ({ signal }) => listRequestMetadataGatewayEpochs('unresolved', epochPagination.cursor, signal),
     placeholderData: keepPreviousData,
     enabled: epochsAllowed,
     refetchInterval
@@ -96,13 +77,9 @@
     ...(access.globalScope ? [generations] : []),
     ...(epochsAllowed ? [epochs] : [])
   ]);
-  const fetching = $derived(
-    panels.map((panel) => panel.isFetching).includes(true)
-  );
+  const fetching = $derived(panels.map((panel) => panel.isFetching).includes(true));
   const checkedAt = $derived.by(() => {
-    const stamps = panels
-      .map((panel) => panel.dataUpdatedAt)
-      .filter((at) => at > 0);
+    const stamps = panels.map((panel) => panel.dataUpdatedAt).filter((at) => at > 0);
     return stamps.length === 0 ? 0 : Math.min(...stamps);
   });
 
@@ -113,32 +90,22 @@
 
 <PageTitle title="Health" />
 
-<PageHeader
-  title="Health"
-  description="Gateway dependencies, background workers, providers, and usage accounting."
->
+<PageHeader title="Health" description="Gateway dependencies, background workers, providers, and usage accounting.">
   {#snippet actions()}
-    <button
-      class="button button-secondary"
-      type="button"
-      onclick={refresh}
-      disabled={fetching}
-    >
-      Refresh
-    </button>
+    <button class="button button-secondary" type="button" onclick={refresh} disabled={fetching}> Refresh </button>
   {/snippet}
 </PageHeader>
 <p class="inline-status" aria-live="polite">
-  Refreshes every 15 seconds.{checkedAt
-    ? ` Last checked ${formatTime(checkedAt)}.`
-    : ''}{fetching ? ' Checking now…' : ''}
+  Refreshes every 15 seconds.{checkedAt ? ` Last checked ${formatTime(checkedAt)}.` : ''}{fetching
+    ? ' Checking now…'
+    : ''}
 </p>
 
 {#if readiness.isError}
   <div class="health-problem">
     <Callout tone="danger" title="Control health is unavailable">
-      {errorMessage(readiness.error, 'The control API did not respond.')} The gateway
-      may still be serving its last-known-good runtime.
+      {errorMessage(readiness.error, 'The control API did not respond.')} The gateway may still be serving its last-known-good
+      runtime.
       {#snippet actions()}<button
           class="button button-secondary button-sm"
           type="button"
@@ -171,41 +138,27 @@
       query={generations}
       compact
       loading="Loading runtime generations…"
-      failure={errorMessage(
-        generations.error,
-        'Runtime generations are unavailable.'
-      )}
+      failure={errorMessage(generations.error, 'Runtime generations are unavailable.')}
       updating={generations.isPlaceholderData}
     >
-      <ScrollTable
-        label="Runtime generation history"
-        busy={generations.isPlaceholderData}
-      >
+      <ScrollTable label="Runtime generation history" busy={generations.isPlaceholderData}>
         <table class="data-table">
-          <caption class="sr-only">
-            Recently published immutable runtime generations
-          </caption><thead>
+          <caption class="sr-only"> Recently published immutable runtime generations </caption><thead>
             <tr>
-              <th scope="col">Generation</th><th scope="col">Digest</th><th
+              <th scope="col">Generation</th><th scope="col">Digest</th><th scope="col"> Activated by </th><th
                 scope="col"
               >
-                Activated by
-              </th><th scope="col">Created</th><th scope="col">
-                Gateway state
-              </th>
+                Created
+              </th><th scope="col"> Gateway state </th>
             </tr>
           </thead><tbody>
             {#each generations.data?.items ?? [] as generation (generation.id)}<tr>
-                <td><strong>#{generation.sequence}</strong></td><td
-                  class="mono"
-                >
+                <td><strong>#{generation.sequence}</strong></td><td class="mono">
                   {generation.sha256.slice(0, 16)}…
                 </td><td>{generation.created_by_email}</td><td>
                   {formatDate(generation.created_at)}
                 </td><td>
-                  {#if generation.sequence === readiness.data.generation}<span
-                      class="badge success"
-                    >
+                  {#if generation.sequence === readiness.data.generation}<span class="badge success">
                       Loaded
                     </span>{:else}<span class="badge">Historical</span>{/if}
                 </td>

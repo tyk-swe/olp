@@ -12,22 +12,15 @@
     if (event.newState !== 'open') return;
     const anchor = trigger.getBoundingClientRect();
     const width = panel.offsetWidth;
-    const left = Math.max(
-      8,
-      Math.min(anchor.right - width, innerWidth - width - 8)
-    );
+    const left = Math.max(8, Math.min(anchor.right - width, innerWidth - width - 8));
     const below = anchor.bottom + 4;
-    const top =
-      below + panel.offsetHeight > innerHeight
-        ? Math.max(8, anchor.top - panel.offsetHeight - 4)
-        : below;
+    const top = below + panel.offsetHeight > innerHeight ? Math.max(8, anchor.top - panel.offsetHeight - 4) : below;
     panel.style.left = `${left}px`;
     panel.style.top = `${top}px`;
   }
 
   function closeOnChoice(event: MouseEvent) {
-    if (event.target instanceof Element && event.target.closest('a, button'))
-      panel.hidePopover();
+    if (event.target instanceof Element && event.target.closest('a, button')) panel.hidePopover();
   }
 </script>
 

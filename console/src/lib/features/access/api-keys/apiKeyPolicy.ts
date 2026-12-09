@@ -6,24 +6,11 @@ import {
   type NamedLimitRow
 } from '#lib/features/budgets/namedLimits.js';
 import { groupNames, groupNamesError } from '../route-groups/policy';
-import {
-  attributionForm,
-  attributionInput,
-  attributionError,
-  type AttributionForm
-} from '../attribution/policy';
+import { attributionForm, attributionInput, attributionError, type AttributionForm } from '../attribution/policy';
 import { keyCIDRs } from './keyNetwork';
 import { validateApiKey } from './keyValidation';
-import {
-  policyForm,
-  policyInput,
-  policyError,
-  type PolicyForm
-} from '../end-users/policy';
-import type {
-  CreateApiKeyInput,
-  UpdateApiKeyInput
-} from '#lib/features/access/api-keys/api.js';
+import { policyForm, policyInput, policyError, type PolicyForm } from '../end-users/policy';
+import type { CreateApiKeyInput, UpdateApiKeyInput } from '#lib/features/access/api-keys/api.js';
 import { INCOMPLETE_DATE_TIME } from '#lib/editing/dateInput.js';
 import type { ApiKey } from '#lib/domain/api-keys/api.js';
 import { dateTimeLocalValue } from '#lib/format.js';
@@ -68,9 +55,7 @@ export type ApiKeyFormState = {
 type AdmissionPriority = components['schemas']['AdmissionPriority'];
 export type EndUserSource = NonNullable<CreateApiKeyInput['end_user_source']>;
 
-export function createApiKeyFormState(
-  editing: ApiKey | null = null
-): ApiKeyFormState {
+export function createApiKeyFormState(editing: ApiKey | null = null): ApiKeyFormState {
   return {
     name: editing?.name ?? '',
     projectId: '',
@@ -90,9 +75,7 @@ export function createApiKeyFormState(
     monthlyCostLimit: editing?.budget.monthly.limit ?? '',
     weeklyCostLimit: editing?.budget.weekly?.limit ?? '',
     costBasis: editing?.cost_basis ?? '',
-    expiresAt: editing?.expires_at
-      ? dateTimeLocalValue(editing.expires_at)
-      : '',
+    expiresAt: editing?.expires_at ? dateTimeLocalValue(editing.expires_at) : '',
     allowProviderState: editing?.allow_provider_state ?? false,
     responseMetadata: editing?.response_metadata ?? false,
     forbidResponseCache: editing?.forbid_response_cache ?? false,
@@ -108,9 +91,7 @@ export function createApiKeyFormState(
           }
         : null
     ),
-    allowedAttributionKeys: editing
-      ? [...editing.allowed_attribution_keys]
-      : [],
+    allowedAttributionKeys: editing ? [...editing.allowed_attribution_keys] : [],
     priority: editing?.priority ?? '',
     maxPriority: editing?.max_priority ?? ''
   };
@@ -129,20 +110,11 @@ function optionalDecimal(value: string): string | null {
  * field holds whole local minutes, so re-sending it would round the stored
  * instant down; an unchanged expiry is left out of the update instead.
  */
-function expiryUnchanged(
-  state: ApiKeyFormState,
-  editing: ApiKey | null = null
-): boolean {
-  return Boolean(
-    editing?.expires_at &&
-    state.expiresAt === dateTimeLocalValue(editing.expires_at)
-  );
+function expiryUnchanged(state: ApiKeyFormState, editing: ApiKey | null = null): boolean {
+  return Boolean(editing?.expires_at && state.expiresAt === dateTimeLocalValue(editing.expires_at));
 }
 
-export function buildApiKeyPolicyInput(
-  state: ApiKeyFormState,
-  editing: ApiKey | null = null
-): ApiKeyPolicyInput {
+export function buildApiKeyPolicyInput(state: ApiKeyFormState, editing: ApiKey | null = null): ApiKeyPolicyInput {
   const input: ApiKeyPolicyInput = {
     name: state.name.trim(),
     project_id: state.projectId || null,
@@ -152,9 +124,7 @@ export function buildApiKeyPolicyInput(
     allowed_toolsets: groupNames(state.allowedToolsets),
     allowed_agents: groupNames(state.allowedAgents),
     allowed_route_groups: groupNames(state.allowedRouteGroups),
-    rotation_interval_days: state.rotationIntervalDays.trim()
-      ? Number(state.rotationIntervalDays)
-      : null,
+    rotation_interval_days: state.rotationIntervalDays.trim() ? Number(state.rotationIntervalDays) : null,
     allowed_cidrs: keyCIDRs(state.allowedCIDRs),
     requests_per_minute: optionalWholeNumber(state.requestsPerMinute),
     tokens_per_minute: optionalWholeNumber(state.tokensPerMinute),
@@ -166,9 +136,7 @@ export function buildApiKeyPolicyInput(
     ...(state.costBasis && state.costBasis !== editing?.cost_basis
       ? { cost_basis: state.costBasis as CreateApiKeyInput['cost_basis'] }
       : {}),
-    expires_at: state.expiresAt
-      ? new Date(state.expiresAt).toISOString()
-      : null,
+    expires_at: state.expiresAt ? new Date(state.expiresAt).toISOString() : null,
     allow_provider_state: state.allowProviderState,
     response_metadata: state.responseMetadata,
     forbid_response_cache: state.forbidResponseCache,
@@ -177,11 +145,8 @@ export function buildApiKeyPolicyInput(
     route_limits: namedLimitsInput(state.routeLimits),
     limit_template: state.limitTemplate.trim() || null,
     allowed_attribution_keys: state.allowedAttributionKeys,
-    required_attribution_keys:
-      attributionInput(state.attributionPolicy)?.required_attribution_keys ??
-      [],
-    attribution_defaults:
-      attributionInput(state.attributionPolicy)?.attribution_defaults ?? {},
+    required_attribution_keys: attributionInput(state.attributionPolicy)?.required_attribution_keys ?? [],
+    attribution_defaults: attributionInput(state.attributionPolicy)?.attribution_defaults ?? {},
     priority: (state.priority || null) as AdmissionPriority | null,
     max_priority: (state.maxPriority || null) as AdmissionPriority | null
   };
@@ -189,23 +154,13 @@ export function buildApiKeyPolicyInput(
   return input;
 }
 
-export type ApiKeyPolicyContext =
-  | { readonly kind: 'create' }
-  | { readonly kind: 'update'; readonly key: ApiKey };
+export type ApiKeyPolicyContext = { readonly kind: 'create' } | { readonly kind: 'update'; readonly key: ApiKey };
 export type ApiKeyPolicyCommand =
   | { readonly kind: 'create'; readonly input: CreateApiKeyInput }
-  | {
-      readonly kind: 'update';
-      readonly key: ApiKey;
-      readonly input: UpdateApiKeyInput;
-    };
+  | { readonly kind: 'update'; readonly key: ApiKey; readonly input: UpdateApiKeyInput };
 export type ApiKeyPolicyResult =
   | { readonly ok: true; readonly command: ApiKeyPolicyCommand }
-  | {
-      readonly ok: false;
-      readonly errors: Record<string, string>;
-      readonly formError: string;
-    };
+  | { readonly ok: false; readonly errors: Record<string, string>; readonly formError: string };
 
 export function compileApiKeyPolicy(
   form: ApiKeyFormState,
@@ -215,8 +170,7 @@ export function compileApiKeyPolicy(
 ): ApiKeyPolicyResult {
   const editing = context.kind === 'update' ? context.key : null;
   const project = editing ? editing.project_id : form.projectId || null;
-  const numericValue = (raw: string): number | undefined =>
-    raw ? Number(raw) : undefined;
+  const numericValue = (raw: string): number | undefined => (raw ? Number(raw) : undefined);
   const validated = validateApiKey({
     name: form.name,
     allowedCIDRs: form.allowedCIDRs,
@@ -233,24 +187,17 @@ export function compileApiKeyPolicy(
   });
   const numericErrors = Object.fromEntries(
     (['requestsPerMinute', 'tokensPerMinute', 'maxConcurrency'] as const)
-      .filter(
-        (field) => form[field] && !Number.isSafeInteger(Number(form[field]))
-      )
+      .filter((field) => form[field] && !Number.isSafeInteger(Number(form[field])))
       .map((field) => [field, 'Use a positive whole number.'])
   );
-  const errors = {
-    ...validated,
-    ...numericErrors,
-    ...(incompleteExpiry ? { expiresAt: INCOMPLETE_DATE_TIME } : {})
-  };
+  const errors = { ...validated, ...numericErrors, ...(incompleteExpiry ? { expiresAt: INCOMPLETE_DATE_TIME } : {}) };
   const formError =
     form.rotationIntervalDays.trim() &&
     (!/^\d+$/.test(form.rotationIntervalDays) ||
       Number(form.rotationIntervalDays) < 1 ||
       Number(form.rotationIntervalDays) > 3650)
       ? 'Rotation interval must be a whole number of days from 1 to 3650.'
-      : form.limitTemplate &&
-          (!project || !validRouteSlug(form.limitTemplate.trim()))
+      : form.limitTemplate && (!project || !validRouteSlug(form.limitTemplate.trim()))
         ? 'Choose a project and a valid limit template name.'
         : form.endUserPolicy.enabled && !form.endUserSource
           ? 'Choose an identifier source before enabling end-user limits.'
@@ -262,15 +209,10 @@ export function compileApiKeyPolicy(
               ? 'Route groups require a project-scoped key.'
               : '') ||
             (form.scopes.length ? '' : 'Select at least one scope.');
-  if (formError || Object.keys(errors).length)
-    return { ok: false, errors, formError };
+  if (formError || Object.keys(errors).length) return { ok: false, errors, formError };
   const input = buildApiKeyPolicyInput(form, editing);
-  if (context.kind === 'create')
-    return { ok: true, command: { kind: 'create', input } };
+  if (context.kind === 'create') return { ok: true, command: { kind: 'create', input } };
   const { project_id: _project, ...update } = input;
   void _project;
-  return {
-    ok: true,
-    command: { kind: 'update', key: context.key, input: update }
-  };
+  return { ok: true, command: { kind: 'update', key: context.key, input: update } };
 }

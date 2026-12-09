@@ -35,8 +35,7 @@ const definitions = [
   },
   {
     label: 'Build and activate a route',
-    description:
-      'Choose your model targets, simulate the route, then activate it.',
+    description: 'Choose your model targets, simulate the route, then activate it.',
     href: 'routes/new',
     viewHref: 'routes',
     route: 'POST /api/v1/route-drafts'
@@ -58,24 +57,14 @@ const definitions = [
 
 export function setupProgress(input: SetupInput) {
   const settled = !input.loading && !input.failed;
-  const completed = settled
-    ? [
-        true,
-        input.activeProvider,
-        input.enabledModels,
-        input.activeRoute,
-        input.apiKey
-      ]
-    : [];
+  const completed = settled ? [true, input.activeProvider, input.enabledModels, input.activeRoute, input.apiKey] : [];
   const currentIndex = completed.findIndex((value) => !value);
   const steps = definitions.map((definition, index) => {
-    const allowed =
-      !('route' in definition) || allows(input.grant, definition.route);
+    const allowed = !('route' in definition) || allows(input.grant, definition.route);
     return {
       label: definition.label,
       description: definition.description,
-      href:
-        allowed && !completed[index] ? definition.href : definition.viewHref,
+      href: allowed && !completed[index] ? definition.href : definition.viewHref,
       allowed,
       complete: completed[index] ?? false,
       current: index === currentIndex,
@@ -93,9 +82,7 @@ export function setupProgress(input: SetupInput) {
     completeCount,
     complete: settled && completeCount === definitions.length,
     steps,
-    nextStep: settled
-      ? steps.find((step) => !step.complete && step.allowed)
-      : undefined
+    nextStep: settled ? steps.find((step) => !step.complete && step.allowed) : undefined
   };
 }
 

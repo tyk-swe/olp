@@ -10,46 +10,28 @@
 <fieldset {disabled}>
   <legend>Attribution policy</legend>
   <p class="section-help">
-    Required labels must be supplied by the caller or a pinned default. Project
-    requirements also apply. Callers cannot change pinned values.
+    Required labels must be supplied by the caller or a pinned default. Project requirements also apply. Callers cannot
+    change pinned values.
   </p>
   <div class="form-field">
     <label for={`${prefix}-required`}>Required attribution keys</label>
-    <input
-      id={`${prefix}-required`}
-      bind:value={form.required}
-      placeholder="team, environment"
-    />
-    <small>
-      Separate keys with commas. Caller-supplied keys must also be in the key's
-      allowed attribution keys.
-    </small>
+    <input id={`${prefix}-required`} bind:value={form.required} placeholder="team, environment" />
+    <small> Separate keys with commas. Caller-supplied keys must also be in the key's allowed attribution keys. </small>
   </div>
   {#each form.defaults as row (row.id)}
     <div class="pin">
       <div class="form-field">
         <label for={`${prefix}-${row.id}-key`}>Pinned label</label>
-        <input
-          id={`${prefix}-${row.id}-key`}
-          bind:value={row.key}
-          maxlength="32"
-        />
+        <input id={`${prefix}-${row.id}-key`} bind:value={row.key} maxlength="32" />
       </div>
       <div class="form-field">
         <label for={`${prefix}-${row.id}-value`}>Pinned value</label>
-        <input
-          id={`${prefix}-${row.id}-value`}
-          bind:value={row.value}
-          maxlength="64"
-        />
+        <input id={`${prefix}-${row.id}-value`} bind:value={row.value} maxlength="64" />
       </div>
       <button
         class="button button-quiet button-sm"
         type="button"
-        onclick={() =>
-          (form.defaults = form.defaults.filter(
-            (entry) => entry.id !== row.id
-          ))}
+        onclick={() => (form.defaults = form.defaults.filter((entry) => entry.id !== row.id))}
       >
         Remove pinned label
       </button>
@@ -59,8 +41,7 @@
     class="button button-secondary button-sm"
     type="button"
     disabled={form.defaults.length >= 4}
-    onclick={() =>
-      form.defaults.push({ id: crypto.randomUUID(), key: '', value: '' })}
+    onclick={() => form.defaults.push({ id: crypto.randomUUID(), key: '', value: '' })}
   >
     Add pinned label
   </button>

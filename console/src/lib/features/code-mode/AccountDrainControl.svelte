@@ -5,8 +5,7 @@
   import { setCodeAccountDrain, type CodeAccount } from './api';
   import { codeKeys } from './codeKeys';
 
-  let { account, disabled }: { account: CodeAccount; disabled: boolean } =
-    $props();
+  let { account, disabled }: { account: CodeAccount; disabled: boolean } = $props();
   const client = useQueryClient();
   const refresh = () => client.invalidateQueries({ queryKey: codeKeys.root });
   const action = useAction(refresh);

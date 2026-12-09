@@ -36,14 +36,9 @@
 </script>
 
 {#if canCreate}<div class="toolbar">
-    <p class="section-help">
-      Choose which prompts and responses are kept, for which projects, and where
-      they go.
-    </p>
+    <p class="section-help">Choose which prompts and responses are kept, for which projects, and where they go.</p>
     <div class="page-actions">
-      <button class="button button-primary" type="button" onclick={onCreate}>
-        New policy
-      </button>
+      <button class="button button-primary" type="button" onclick={onCreate}> New policy </button>
     </div>
   </div>{/if}
 
@@ -63,13 +58,9 @@
     <table class="data-table">
       <thead>
         <tr>
-          <th scope="col">Scope</th><th scope="col">Sink</th><th scope="col">
-            Ratio
-          </th><th scope="col">Includes</th><th scope="col">Redactors</th><th
-            scope="col"
-          >
-            Enabled
-          </th><th scope="col">Expires</th><th scope="col">
+          <th scope="col">Scope</th><th scope="col">Sink</th><th scope="col"> Ratio </th><th scope="col">
+            Includes
+          </th><th scope="col">Redactors</th><th scope="col"> Enabled </th><th scope="col">Expires</th><th scope="col">
             <span class="sr-only">Actions</span>
           </th>
         </tr>
@@ -78,9 +69,7 @@
         {#each list.data ?? [] as policy (policy.id)}
           <tr>
             <td>
-              {policy.project_id ? 'Project' : 'Installation'}{policy.route_slug
-                ? ` · ${policy.route_slug}`
-                : ''}
+              {policy.project_id ? 'Project' : 'Installation'}{policy.route_slug ? ` · ${policy.route_slug}` : ''}
             </td><td>{sinkOptionLabel(policy.sink)}</td><td>
               <span class="mono">{policy.sample_ratio}</span>
             </td><td>{stateTitle(policy.include.join(', '))}</td><td>

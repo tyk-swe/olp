@@ -6,11 +6,7 @@
   import type { ProjectMembership } from '#lib/domain/projects/api.js';
   import { projectOptions } from '#lib/domain/projects/projectOptions.js';
   import type { ExportSink } from './api';
-  import {
-    changeSinkDelivery,
-    toggleSinkStream,
-    type SinkDelivery
-  } from './sinkSettings';
+  import { changeSinkDelivery, toggleSinkStream, type SinkDelivery } from './sinkSettings';
   import {
     isSinkType,
     sinkOutcomeLabels,
@@ -73,13 +69,9 @@
   const focusVisible = $derived(delivery.format === 'csv_gzip');
   const outcomeVisible = $derived(delivery.format !== 'csv_gzip');
 
-  function selectDelivery(
-    type: ExportSink['type'],
-    format?: ExportSink['format']
-  ) {
+  function selectDelivery(type: ExportSink['type'], format?: ExportSink['format']) {
     delivery = changeSinkDelivery(delivery, type, format);
-    if (type === 'stripe_meter' && !sinkDestination.trim())
-      sinkDestination = 'https://api.stripe.com';
+    if (type === 'stripe_meter' && !sinkDestination.trim()) sinkDestination = 'https://api.stripe.com';
   }
   function toggleStream(stream: ExportSink['streams'][number]) {
     delivery = toggleSinkStream(delivery, stream);
@@ -96,11 +88,7 @@
     <fieldset disabled={busy}>
       <div class="form-grid">
         <div class="form-field">
-          <label for="sink-name">Name</label><input
-            id="sink-name"
-            bind:value={sinkName}
-            required
-          />
+          <label for="sink-name">Name</label><input id="sink-name" bind:value={sinkName} required />
         </div>
         <div class="form-field">
           <label for="sink-type">Type</label><select
@@ -112,9 +100,7 @@
             }}
             disabled={!!editingSink}
           >
-            {#each Object.keys(sinkTypeFormats) as type (type)}<option
-                value={type}
-              >
+            {#each Object.keys(sinkTypeFormats) as type (type)}<option value={type}>
                 {sinkTypeLabels[type] ?? type}
               </option>{/each}
           </select>
@@ -145,9 +131,7 @@
             }}
             disabled={!!editingSink}
           >
-            {#each sinkTypeFormats[delivery.type] ?? [] as option (option.value)}<option
-                value={option.value}
-              >
+            {#each sinkTypeFormats[delivery.type] ?? [] as option (option.value)}<option value={option.value}>
                 {option.label}
               </option>{/each}
           </select>
@@ -159,9 +143,7 @@
               <label class="check-field">
                 <input
                   type="checkbox"
-                  checked={delivery.streams.some(
-                    (value) => value === stream.value
-                  )}
+                  checked={delivery.streams.some((value) => value === stream.value)}
                   disabled={!!editingSink || streamLock !== null}
                   onchange={() => toggleStream(stream.value)}
                 />{stream.label}
@@ -217,11 +199,8 @@
                 ? 'Optional replacement, blank keeps the current one'
                 : 'Optional sealed credential object'}></textarea>
             {#if editingSink}<label class="check-field">
-                <input
-                  type="checkbox"
-                  aria-label="Clear stored credential"
-                  bind:checked={sinkClearCredential}
-                />Clear stored credential
+                <input type="checkbox" aria-label="Clear stored credential" bind:checked={sinkClearCredential} />Clear
+                stored credential
               </label>{/if}
           </div>{/if}
         {#if delivery.format === 'csv_gzip'}
@@ -231,21 +210,15 @@
               bind:value={delivery.focusCostBasis}
               disabled={!!editingSink}
             >
-              <option value="cost">Provider cost</option><option value="charge">
-                Charge
-              </option>
-            </select>{#if editingSink}<small>
-                Cost basis cannot change after creation.
-              </small>{/if}
+              <option value="cost">Provider cost</option><option value="charge"> Charge </option>
+            </select>{#if editingSink}<small> Cost basis cannot change after creation. </small>{/if}
           </div>
           <div class="form-field">
             <label for="sink-focus-start">FOCUS start date</label><input
               id="sink-focus-start"
               type="date"
               bind:value={delivery.focusStartDate}
-            /><small>
-              Optional, new dates must be within the retained usage window.
-            </small>
+            /><small> Optional, new dates must be within the retained usage window. </small>
           </div>
         {:else if delivery.format === 'cloudevents'}
           <div class="form-field">
@@ -268,21 +241,11 @@
         class="button button-primary"
         type="submit"
         aria-busy={busy}
-        disabled={busy ||
-          !sinkName.trim() ||
-          !sinkDestination.trim() ||
-          (!editingSink && !delivery.streams.length)}
+        disabled={busy || !sinkName.trim() || !sinkDestination.trim() || (!editingSink && !delivery.streams.length)}
       >
         {busy ? 'Saving…' : editingSink ? 'Save sink' : 'Create sink'}
       </button>
-      <button
-        class="button button-secondary"
-        type="button"
-        disabled={busy}
-        onclick={onCancel}
-      >
-        Cancel
-      </button>
+      <button class="button button-secondary" type="button" disabled={busy} onclick={onCancel}> Cancel </button>
     </div>
   </form>
 </Dialog>

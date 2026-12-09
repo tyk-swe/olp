@@ -20,13 +20,8 @@
   const pagination = $state(emptyCursorHistory());
   const projects = createQuery(projectQueries.memberships);
   const calls = createQuery(() => ({
-    queryKey: agentKeys.toolCalls(
-      applied.project,
-      applied.key,
-      pagination.cursor
-    ),
-    queryFn: ({ signal }) =>
-      listToolCalls(applied.project, applied.key, pagination.cursor, signal),
+    queryKey: agentKeys.toolCalls(applied.project, applied.key, pagination.cursor),
+    queryFn: ({ signal }) => listToolCalls(applied.project, applied.key, pagination.cursor, signal),
     placeholderData: keepPreviousData
   }));
 </script>
@@ -51,10 +46,7 @@
   </label>
   <label class="form-field">
     API key UUID (optional)
-    <input
-      bind:value={key}
-      pattern={'[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}'}
-    />
+    <input bind:value={key} pattern={'[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}'} />
   </label>
   <button class="button button-secondary" type="submit">Filter</button>
 </form>
@@ -89,12 +81,7 @@
               <code>{value.tool_alias}</code>
               <details>
                 <summary>Attempt {value.id}</summary>
-                <a
-                  class="table-link"
-                  href={resolve(`activity/tool-calls/${value.id}`)}
-                >
-                  Inspect and resolve
-                </a>
+                <a class="table-link" href={resolve(`activity/tool-calls/${value.id}`)}> Inspect and resolve </a>
 
                 <dl class="detail-list">
                   <dt>Dispatch</dt>
@@ -113,9 +100,7 @@
                   <dd><code>{value.result_digest ?? 'Not observed'}</code></dd>
                   <dt>Completed</dt>
                   <dd>
-                    {value.completed_at
-                      ? formatDate(value.completed_at)
-                      : 'Pending'}
+                    {value.completed_at ? formatDate(value.completed_at) : 'Pending'}
                   </dd>
                 </dl>
                 {#if value.identity_decisions.length}
@@ -126,11 +111,7 @@
                 {/if}
                 {#if value.guardrail_decisions.length}
                   <h3>Guardrail decisions</h3>
-                  <pre class="code-block">{JSON.stringify(
-                      value.guardrail_decisions,
-                      null,
-                      2
-                    )}</pre>
+                  <pre class="code-block">{JSON.stringify(value.guardrail_decisions, null, 2)}</pre>
                 {/if}
               </details>
             </td>

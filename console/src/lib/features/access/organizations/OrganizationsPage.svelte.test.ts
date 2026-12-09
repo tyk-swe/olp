@@ -30,37 +30,21 @@ it('gives other screens the new name straight after a rename', async () => {
         return json({
           etag: 'budget-version',
           policy: null,
-          usage: {
-            daily: { accrued: '0' },
-            monthly: { accrued: '0' },
-            unpriced_attempts: 0
-          }
+          usage: { daily: { accrued: '0' }, monthly: { accrued: '0' }, unpriced_attempts: 0 }
         });
-      return json({
-        items: path === '/api/v1/organizations' ? [current] : [],
-        next_cursor: null
-      });
+      return json({ items: path === '/api/v1/organizations' ? [current] : [], next_cursor: null });
     },
     ['read', 'manage_projects', 'manage_organization']
   );
   const { target, client } = mountWithState(
     OrganizationsPage,
     {},
-    {
-      attach: true,
-      configureClient: (client) =>
-        client.setDefaultOptions({ queries: { staleTime: Infinity } })
-    }
+    { attach: true, configureClient: (client) => client.setDefaultOptions({ queries: { staleTime: Infinity } }) }
   );
-  const otherScreen = async () =>
-    (await client.fetchQuery(organizationQueries.all())).map(
-      (item) => item.name
-    );
+  const otherScreen = async () => (await client.fetchQuery(organizationQueries.all())).map((item) => item.name);
   expect(await otherScreen()).toEqual(['Operations']);
   const rename = await eventually(() => {
-    const input = target.querySelector<HTMLInputElement>(
-      'input[placeholder="Operations"]'
-    );
+    const input = target.querySelector<HTMLInputElement>('input[placeholder="Operations"]');
     expect(input).not.toBeNull();
     return input!;
   });
@@ -68,11 +52,7 @@ it('gives other screens the new name straight after a rename', async () => {
   setFieldValue(rename, 'Platform');
   clickButton(target, 'Save name');
 
-  await eventually(() =>
-    expect(target.querySelector('option:checked')?.textContent?.trim()).toBe(
-      'Platform'
-    )
-  );
+  await eventually(() => expect(target.querySelector('option:checked')?.textContent?.trim()).toBe('Platform'));
   expect(await otherScreen()).toEqual(['Platform']);
 });
 
@@ -92,24 +72,15 @@ it('clears rename and membership drafts when their scope changes', async () => {
           usage: { daily: { accrued: '0' }, monthly: { accrued: '0' } }
         });
       return json({
-        items:
-          path === '/api/v1/organizations'
-            ? [organization, second]
-            : path.endsWith('/projects')
-              ? projects
-              : []
+        items: path === '/api/v1/organizations' ? [organization, second] : path.endsWith('/projects') ? projects : []
       });
     },
     ['read', 'manage_projects', 'manage_organization']
   );
   const { target } = mountWithState(OrganizationsPage, {}, { attach: true });
-  const input = (selector: string) =>
-    target.querySelector<HTMLInputElement>(selector)!;
-  const select = (option: string) =>
-    target.querySelector(`option[value="${option}"]`)!.closest('select')!;
-  await eventually(() =>
-    expect(input('input[placeholder="Project A"]')).not.toBeNull()
-  );
+  const input = (selector: string) => target.querySelector<HTMLInputElement>(selector)!;
+  const select = (option: string) => target.querySelector(`option[value="${option}"]`)!.closest('select')!;
+  await eventually(() => expect(input('input[placeholder="Project A"]')).not.toBeNull());
 
   setFieldValue(input('input[placeholder="Project A"]'), 'A draft');
   setFieldValue(input('#organization-project-member'), 'person-a');

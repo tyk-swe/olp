@@ -1,96 +1,52 @@
 import type { components } from '#lib/management/schema.js';
 import { apiClient } from '#lib/session/client.js';
-import {
-  ensureOk,
-  unwrap,
-  createHeaders,
-  ifMatch,
-  mutationHeaders
-} from '#lib/management/http.js';
-import type {
-  Project,
-  ProjectMember,
-  ProjectMembership
-} from '#lib/domain/projects/api.js';
+import { ensureOk, unwrap, createHeaders, ifMatch, mutationHeaders } from '#lib/management/http.js';
+import type { Project, ProjectMember, ProjectMembership } from '#lib/domain/projects/api.js';
 
 type Schemas = components['schemas'];
 
 export type ProjectRole = ProjectMembership['role'];
 
-export async function getProject(
-  projectId: string,
-  signal?: AbortSignal
-): Promise<Project> {
+export async function getProject(projectId: string, signal?: AbortSignal): Promise<Project> {
   return unwrap(
-    await apiClient.GET('/api/v1/projects/{project_id}', {
-      params: { path: { project_id: projectId } },
-      signal
-    })
+    await apiClient.GET('/api/v1/projects/{project_id}', { params: { path: { project_id: projectId } }, signal })
   );
 }
 
-export async function createProject(
-  name: string,
-  requestId: string
-): Promise<Project> {
+export async function createProject(name: string, requestId: string): Promise<Project> {
   return unwrap(
-    await apiClient.POST('/api/v1/projects', {
-      params: { header: createHeaders(requestId) },
-      body: { name }
-    })
+    await apiClient.POST('/api/v1/projects', { params: { header: createHeaders(requestId) }, body: { name } })
   );
 }
 
-export async function renameProject(
-  project: Project,
-  name: string
-): Promise<Project> {
+export async function renameProject(project: Project, name: string): Promise<Project> {
   return unwrap(
     await apiClient.PATCH('/api/v1/projects/{project_id}', {
-      params: {
-        path: { project_id: project.id },
-        header: ifMatch(project.etag)
-      },
+      params: { path: { project_id: project.id }, header: ifMatch(project.etag) },
       body: { name }
     })
   );
 }
 
-export async function putProjectMember(
-  project: Project,
-  userId: string,
-  role: ProjectRole
-): Promise<ProjectMember> {
+export async function putProjectMember(project: Project, userId: string, role: ProjectRole): Promise<ProjectMember> {
   return unwrap(
     await apiClient.PUT('/api/v1/projects/{project_id}/members/{user_id}', {
-      params: {
-        path: { project_id: project.id, user_id: userId },
-        header: ifMatch(project.etag)
-      },
+      params: { path: { project_id: project.id, user_id: userId }, header: ifMatch(project.etag) },
       body: { role }
     })
   );
 }
 
-export async function removeProjectMember(
-  project: Project,
-  userId: string
-): Promise<void> {
+export async function removeProjectMember(project: Project, userId: string): Promise<void> {
   ensureOk(
     await apiClient.DELETE('/api/v1/projects/{project_id}/members/{user_id}', {
-      params: {
-        path: { project_id: project.id, user_id: userId },
-        header: ifMatch(project.etag)
-      }
+      params: { path: { project_id: project.id, user_id: userId }, header: ifMatch(project.etag) }
     })
   );
 }
 
 export type ProjectEndUserPolicy = Schemas['ProjectEndUserPolicy'];
-export async function getProjectEndUserPolicy(
-  projectId: string,
-  signal?: AbortSignal
-): Promise<ProjectEndUserPolicy> {
+export async function getProjectEndUserPolicy(projectId: string, signal?: AbortSignal): Promise<ProjectEndUserPolicy> {
   return unwrap(
     await apiClient.GET('/api/v1/projects/{project_id}/end-user-policy', {
       params: { path: { project_id: projectId } },
@@ -105,10 +61,7 @@ export async function putProjectEndUserPolicy(
 ): Promise<ProjectEndUserPolicy> {
   return unwrap(
     await apiClient.PUT('/api/v1/projects/{project_id}/end-user-policy', {
-      params: {
-        path: { project_id: projectId },
-        header: ifMatch(etag)
-      },
+      params: { path: { project_id: projectId }, header: ifMatch(etag) },
       body: { policy }
     })
   );
@@ -133,10 +86,7 @@ export async function putProjectAttributionPolicy(
 ): Promise<ProjectAttributionPolicy> {
   return unwrap(
     await apiClient.PUT('/api/v1/projects/{project_id}/attribution-policy', {
-      params: {
-        path: { project_id: projectId },
-        header: ifMatch(etag)
-      },
+      params: { path: { project_id: projectId }, header: ifMatch(etag) },
       body: { policy }
     })
   );
@@ -149,10 +99,7 @@ export async function putProjectRouteGroups(
 ): Promise<Schemas['ProjectRouteGroups']> {
   return unwrap(
     await apiClient.PUT('/api/v1/projects/{project_id}/route-groups', {
-      params: {
-        path: { project_id: projectId },
-        header: ifMatch(etag)
-      },
+      params: { path: { project_id: projectId }, header: ifMatch(etag) },
       body: { groups }
     })
   );
@@ -177,10 +124,7 @@ export async function putProjectLimitTemplates(
 ): Promise<ProjectLimitTemplates> {
   return unwrap(
     await apiClient.PUT('/api/v1/projects/{project_id}/limit-templates', {
-      params: {
-        path: { project_id: projectId },
-        header: ifMatch(etag)
-      },
+      params: { path: { project_id: projectId }, header: ifMatch(etag) },
       body: { templates }
     })
   );
@@ -205,31 +149,19 @@ export async function putProjectAttributionBudgets(
 ): Promise<ProjectAttributionBudgets> {
   return unwrap(
     await apiClient.PUT('/api/v1/projects/{project_id}/attribution-budgets', {
-      params: {
-        path: { project_id: projectId },
-        header: ifMatch(etag)
-      },
+      params: { path: { project_id: projectId }, header: ifMatch(etag) },
       body: { budgets }
     })
   );
 }
 
 export type Publication = Schemas['CatalogPublicationResponse'];
-export async function getPublication(
-  id: string,
-  signal?: AbortSignal
-): Promise<Publication> {
+export async function getPublication(id: string, signal?: AbortSignal): Promise<Publication> {
   return unwrap(
-    await apiClient.GET('/api/v1/projects/{project_id}/catalog', {
-      params: { path: { project_id: id } },
-      signal
-    })
+    await apiClient.GET('/api/v1/projects/{project_id}/catalog', { params: { path: { project_id: id } }, signal })
   );
 }
-export async function putPublication(
-  id: string,
-  value: Publication
-): Promise<Publication> {
+export async function putPublication(id: string, value: Publication): Promise<Publication> {
   return unwrap(
     await apiClient.PUT('/api/v1/projects/{project_id}/catalog', {
       params: { path: { project_id: id }, header: ifMatch(value.etag) },
@@ -238,15 +170,9 @@ export async function putPublication(
   );
 }
 
-export const deleteProject = async (
-  value: { id: string; etag: string },
-  requestId: string
-) =>
+export const deleteProject = async (value: { id: string; etag: string }, requestId: string) =>
   ensureOk(
     await apiClient.DELETE('/api/v1/projects/{project_id}', {
-      params: {
-        path: { project_id: value.id },
-        header: mutationHeaders(value.etag, requestId)
-      }
+      params: { path: { project_id: value.id }, header: mutationHeaders(value.etag, requestId) }
     })
   );

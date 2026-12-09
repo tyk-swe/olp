@@ -13,12 +13,7 @@
   import RoutingPreferencesForm from './RoutingPreferencesForm.svelte';
   import { createQuery } from '@tanstack/svelte-query';
   import { errorMessage } from '#lib/management/http.js';
-  import {
-    getRoutingPolicy,
-    replaceRoutingPolicy,
-    type RoutingPolicy,
-    type RoutingPolicyScope
-  } from './api';
+  import { getRoutingPolicy, replaceRoutingPolicy, type RoutingPolicy, type RoutingPolicyScope } from './api';
   import { routeKeys } from '#lib/domain/routes/routeKeys.js';
 
   type Policy = RoutingPolicy;
@@ -54,9 +49,7 @@
     staged = false;
     conflict = false;
   });
-  const invalidSections = $derived(
-    Object.values(sections).some((value) => parseJsonObject(value) === null)
-  );
+  const invalidSections = $derived(Object.values(sections).some((value) => parseJsonObject(value) === null));
   guardUnsavedChanges(() => dirty);
   const policy = createQuery(() => ({
     queryKey: routeKeys.policy(scope, id, resourceEtag),
@@ -106,8 +99,7 @@
     const action = ++actionSerial;
     const alive = captureLifetime();
     const response = await policy.refetch();
-    if (!alive() || action !== actionSerial || resource !== `${scope}:${id}`)
-      return;
+    if (!alive() || action !== actionSerial || resource !== `${scope}:${id}`) return;
     if (!response.data || response.error) return;
     text = JSON.stringify(response.data.policy, null, 2);
     syncSections();
@@ -134,21 +126,12 @@
       text = JSON.stringify({ ...base, [key]: sectionValue.value }, null, 2);
       saveMutation.dismiss();
     } else {
-      saveMutation.check(
-        formProblem('Correct the policy JSON before changing fields.')
-      );
+      saveMutation.check(formProblem('Correct the policy JSON before changing fields.'));
     }
   }
   async function save(event: SubmitEvent) {
     event.preventDefault();
-    if (
-      !policy.data ||
-      conflict ||
-      busy ||
-      policy.isFetching ||
-      invalidSections
-    )
-      return;
+    if (!policy.data || conflict || busy || policy.isFetching || invalidSections) return;
     const parsed = parseJsonObject(text);
     if (!parsed) {
       saveMutation.check(formProblem('Enter a valid routing policy.'));
@@ -161,8 +144,7 @@
     const action = ++actionSerial;
     const submittedEdit = editSerial;
     const alive = captureLifetime();
-    const isCurrent = () =>
-      alive() && action === actionSerial && resource === `${scope}:${id}`;
+    const isCurrent = () => alive() && action === actionSerial && resource === `${scope}:${id}`;
     busy = true;
     staged = false;
     const previousEtag = policy.data.etag;
@@ -189,17 +171,12 @@
 <section class="card stack-card">
   <h2>Provider routing policy</h2>
   <p class="section-help">
-    Restrictions apply together with installation, route, and API-key policies.
-    Requests can narrow provider access.
+    Restrictions apply together with installation, route, and API-key policies. Requests can narrow provider access.
   </p>
   {#if policy.isError}<Callout tone="danger">
       Policy could not be loaded.
       {#snippet actions()}
-        <button
-          class="button button-secondary button-sm"
-          type="button"
-          onclick={() => policy.refetch()}
-        >
+        <button class="button button-secondary button-sm" type="button" onclick={() => policy.refetch()}>
           Retry
         </button>
       {/snippet}
@@ -210,24 +187,15 @@
   {#if invalidSections}<p class="inline-problem" role="alert">
       Enter valid JSON objects in both preference sections before saving.
     </p>{/if}
-  {#if conflict || saveMutation.error || invalidSections}<Callout
-      tone="warning"
-    >
+  {#if conflict || saveMutation.error || invalidSections}<Callout tone="warning">
       Your input is preserved. Reload to use the latest saved policy.
       {#snippet actions()}
-        <button
-          class="button button-secondary button-sm"
-          type="button"
-          disabled={busy}
-          onclick={reload}
-        >
+        <button class="button button-secondary button-sm" type="button" disabled={busy} onclick={reload}>
           Reload policy
         </button>
       {/snippet}
     </Callout>{/if}
-  {#if staged}<Callout tone="success">
-      Routing policy staged. Activate the route to apply it.
-    </Callout>{/if}
+  {#if staged}<Callout tone="success">Routing policy staged. Activate the route to apply it.</Callout>{/if}
   {#if policy.data}
     <form onsubmit={save}>
       <fieldset disabled={!canManage || busy || policy.isFetching}>
@@ -247,9 +215,7 @@
         />
         <Advanced label="Advanced policy and permitted strategies">
           <div class="form-field">
-            <label for="routing-policy-{scope}-{id}">
-              Policy configuration
-            </label>
+            <label for="routing-policy-{scope}-{id}"> Policy configuration </label>
             <textarea
               id="routing-policy-{scope}-{id}"
               class="mono"
@@ -270,18 +236,15 @@
             <code>provider:UUID</code>. Privacy controls are
             <code>deny_data_collection</code> and
             <code>require_zero_data_retention</code>,
-            <code>require_parameters</code> requires declared parameter support,
-            and defaults support <code>order</code>, <code>strategy</code> and
+            <code>require_parameters</code> requires declared parameter support, and defaults support
+            <code>order</code>, <code>strategy</code> and
             <code>allow_fallbacks</code>.
           </p>
         </Advanced>
       </fieldset>
       {#if canManage}<div class="form-actions is-sticky">
           <button
-            class={[
-              'button',
-              scope === 'route-draft' ? 'button-secondary' : 'button-primary'
-            ]}
+            class={['button', scope === 'route-draft' ? 'button-secondary' : 'button-primary']}
             type="submit"
             disabled={busy || policy.isFetching || conflict || invalidSections}
             aria-busy={busy || undefined}

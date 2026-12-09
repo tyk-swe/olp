@@ -13,11 +13,7 @@
   import { codeQueries } from './queries.svelte';
   import { validateAccount } from './drafts';
   import { mutationError, suggestRouteSlug } from './presentation';
-  import {
-    runWizardProvision,
-    validateWizardStep2,
-    type WizardProgress
-  } from './setupWizard';
+  import { runWizardProvision, validateWizardStep2, type WizardProgress } from './setupWizard';
   import SetupWizardAccountStep from './SetupWizardAccountStep.svelte';
   import SetupWizardRouteStep from './SetupWizardRouteStep.svelte';
 
@@ -26,12 +22,8 @@
     gatewayURL,
     onGatewayURLChange,
     onClose
-  }: {
-    projectId: string;
-    gatewayURL: string;
-    onGatewayURLChange: (value: string) => void;
-    onClose: () => void;
-  } = $props();
+  }: { projectId: string; gatewayURL: string; onGatewayURLChange: (value: string) => void; onClose: () => void } =
+    $props();
 
   const access = useRole();
   const client = useQueryClient();
@@ -56,58 +48,36 @@
   let step1Error = $state('');
   let step2Error = $state('');
 
-  let progress = $state<WizardProgress>({
-    account: null,
-    pool: null,
-    route: null
-  });
+  let progress = $state<WizardProgress>({ account: null, pool: null, route: null });
   let publishedRoute = $state<CodeRoute | null>(null);
 
-  const existingAccounts = createQuery(() =>
-    codeQueries.allAccounts(projectId)
-  );
+  const existingAccounts = createQuery(() => codeQueries.allAccounts(projectId));
   const existingPools = createQuery(() => codeQueries.allPools(projectId));
-  const keys = createQuery(() => ({
-    ...apiKeyQueries.all(),
-    enabled: access.allows('GET /api/v1/api-keys')
-  }));
-  const credentials = createQuery(() => ({
-    ...providerQueries.credentials(providerId),
-    enabled: !!providerId
-  }));
+  const keys = createQuery(() => ({ ...apiKeyQueries.all(), enabled: access.allows('GET /api/v1/api-keys') }));
+  const credentials = createQuery(() => ({ ...providerQueries.credentials(providerId), enabled: !!providerId }));
   const selectedProvider = createQuery(() => ({
     ...providerQueries.detail(providerId),
     enabled: accountMode === 'new' && !!providerId
   }));
 
-  const eligibleAccounts = $derived(
-    (existingAccounts.data ?? []).filter((account) => account.enabled)
-  );
+  const eligibleAccounts = $derived((existingAccounts.data ?? []).filter((account) => account.enabled));
   const reusablePools = $derived(
     accountMode === 'existing' && selectedAccountId
-      ? (existingPools.data ?? []).filter((pool) =>
-          pool.account_ids.includes(selectedAccountId)
-        )
+      ? (existingPools.data ?? []).filter((pool) => pool.account_ids.includes(selectedAccountId))
       : []
   );
   const requiresAntigravityOptIn = $derived(
     accountMode === 'existing'
-      ? eligibleAccounts.find((item) => item.id === selectedAccountId)
-          ?.adapter === 'antigravity'
-      : selectedProvider.data?.configuration.profile_id ===
-          'antigravity-subscription'
+      ? eligibleAccounts.find((item) => item.id === selectedAccountId)?.adapter === 'antigravity'
+      : selectedProvider.data?.configuration.profile_id === 'antigravity-subscription'
   );
   const projectKeys = $derived(
     (keys.data ?? []).filter(
       (key) =>
-        key.project_id === projectId &&
-        !key.revoked_at &&
-        (poolKind === 'shared' || key.created_by === access.user?.id)
+        key.project_id === projectId && !key.revoked_at && (poolKind === 'shared' || key.created_by === access.user?.id)
     )
   );
-  const enrolledCredentials = $derived(
-    (credentials.data ?? []).filter((item) => item.grant && !item.revoked_at)
-  );
+  const enrolledCredentials = $derived((credentials.data ?? []).filter((item) => item.grant && !item.revoked_at));
 
   $effect(() => {
     if (providerId && !credentialId && enrolledCredentials.length > 0) {
@@ -127,17 +97,14 @@
 
   const activeModels = $derived(
     accountMode === 'existing'
-      ? (eligibleAccounts.find((item) => item.id === selectedAccountId)
-          ?.models ?? [])
+      ? (eligibleAccounts.find((item) => item.id === selectedAccountId)?.models ?? [])
       : accountModels
   );
 
   function goToStep2() {
     step1Error = '';
     if (accountMode === 'existing') {
-      const chosen = eligibleAccounts.find(
-        (item) => item.id === selectedAccountId
-      );
+      const chosen = eligibleAccounts.find((item) => item.id === selectedAccountId);
       if (!chosen) {
         step1Error = 'Choose an account to continue.';
         return;
@@ -265,9 +232,7 @@
         slugLocked={!!progress.route}
         publishPending={!!progress.pendingPublishRequestId}
         existingPools={reusablePools}
-        canReusePool={accountMode === 'existing' &&
-          !progress.pool &&
-          reusablePools.length > 0}
+        canReusePool={accountMode === 'existing' && !progress.pool && reusablePools.length > 0}
         {projectKeys}
         busy={publishAction.busy}
         error={step2Error}
@@ -277,18 +242,11 @@
     {:else if publishedRoute}
       <div class="wizard-body">
         <Callout tone="success" title={`/code/${publishedRoute.slug} is ready`}>
-          Copy the client setup below and set <code>OLP_API_KEY</code> in your shell
-          to start coding.
+          Copy the client setup below and set <code>OLP_API_KEY</code> in your shell to start coding.
         </Callout>
-        <ClientConfiguration
-          route={publishedRoute}
-          {gatewayURL}
-          {onGatewayURLChange}
-        />
+        <ClientConfiguration route={publishedRoute} {gatewayURL} {onGatewayURLChange} />
         <div class="form-actions is-sticky">
-          <button type="button" class="button button-primary" onclick={close}>
-            Done
-          </button>
+          <button type="button" class="button button-primary" onclick={close}> Done </button>
         </div>
       </div>
     {/if}

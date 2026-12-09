@@ -1,13 +1,6 @@
 <script lang="ts">
   import { resolve } from '$app/paths';
-  import {
-    formatCost,
-    formatDate,
-    formatInteger,
-    stateTitle,
-    statusLabel,
-    statusTone
-  } from '#lib/format.js';
+  import { formatCost, formatDate, formatInteger, stateTitle, statusLabel, statusTone } from '#lib/format.js';
   import type { RequestDetail } from '#lib/features/usage/history/api.js';
 
   let { data }: { data: RequestDetail } = $props();
@@ -42,9 +35,7 @@
     {#if data.charge != null}<small>
         Charge {formatCost(data.charge, data.currency)}
       </small>{/if}
-    {#if data.unpriced}<small class="unpriced">
-        Unpriced. No published price covered part of this request.
-      </small>{/if}
+    {#if data.unpriced}<small class="unpriced"> Unpriced. No published price covered part of this request. </small>{/if}
     {#if data.estimated_cost != null}<details>
         <summary>Exact amount</summary>
         <p>{data.estimated_cost} {data.currency ?? ''}</p>
@@ -55,12 +46,7 @@
       <p>Session</p>
 
       <strong>
-        <a
-          href={resolve(
-            `requests?session_id=${encodeURIComponent(data.attribution.session)}`
-          )}
-          class="mono"
-        >
+        <a href={resolve(`requests?session_id=${encodeURIComponent(data.attribution.session)}`)} class="mono">
           {data.attribution.session}
         </a>
       </strong>
@@ -123,9 +109,7 @@
         {formatInteger(data.cache_write_input_tokens)}
         {#if data.cache_write_5m_input_tokens || data.cache_write_1h_input_tokens}
           <small>
-            5m {formatInteger(data.cache_write_5m_input_tokens)} · 1h {formatInteger(
-              data.cache_write_1h_input_tokens
-            )}
+            5m {formatInteger(data.cache_write_5m_input_tokens)} · 1h {formatInteger(data.cache_write_1h_input_tokens)}
           </small>
         {/if}
       </dd>
@@ -137,29 +121,16 @@
     <div>
       <dt>Capture</dt>
       <dd>
-        {#if data.payload_captured}<span
-            class="badge"
-            title="Queued for capture, so delivery is not guaranteed"
-          >
+        {#if data.payload_captured}<span class="badge" title="Queued for capture, so delivery is not guaranteed">
             Capture queued
-          </span><small>
-            Queued does not mean delivered. Check the audit records.
-          </small>{:else}Not captured{/if}
+          </span><small> Queued does not mean delivered. Check the audit records. </small>{:else}Not captured{/if}
       </dd>
     </div>
     <div>
       <dt>Usage completeness</dt>
       <dd>
-        <span
-          class="badge"
-          class:success={data.usage_complete === true}
-          class:warning={data.usage_complete === false}
-        >
-          {data.usage_complete == null
-            ? 'Unknown'
-            : data.usage_complete
-              ? 'Complete'
-              : 'Incomplete'}
+        <span class="badge" class:success={data.usage_complete === true} class:warning={data.usage_complete === false}>
+          {data.usage_complete == null ? 'Unknown' : data.usage_complete ? 'Complete' : 'Incomplete'}
         </span>
       </dd>
     </div>
@@ -167,12 +138,7 @@
       <div>
         <dt>Session</dt>
         <dd>
-          <a
-            href={resolve(
-              `requests?session_id=${encodeURIComponent(data.attribution.session)}`
-            )}
-            class="mono"
-          >
+          <a href={resolve(`requests?session_id=${encodeURIComponent(data.attribution.session)}`)} class="mono">
             {data.attribution.session}
           </a>
         </dd>

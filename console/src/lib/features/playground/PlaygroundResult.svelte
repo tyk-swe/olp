@@ -19,25 +19,17 @@
       response?.output_text ||
       response?.tool_calls?.length ||
       response?.response !== undefined ||
-      (response?.structured_output !== undefined &&
-        response?.structured_output !== null)
+      (response?.structured_output !== undefined && response?.structured_output !== null)
     )
   );
-  const usageFacts = (
-    term: string,
-    count: number | null | undefined
-  ): Fact => ({ term, value: formatInteger(count) });
+  const usageFacts = (term: string, count: number | null | undefined): Fact => ({ term, value: formatInteger(count) });
 </script>
 
 {#snippet block(title: string, value: string, testId?: string)}
   <div class="output">
     <div class="output-head">
       <h3>{title}</h3>
-      <CopyButton
-        {value}
-        ariaLabel={`Copy ${title.toLowerCase()}`}
-        class="button button-quiet button-sm"
-      />
+      <CopyButton {value} ariaLabel={`Copy ${title.toLowerCase()}`} class="button button-quiet button-sm" />
     </div>
     <pre class="code-block" data-testid={testId}>{value}</pre>
   </div>
@@ -89,10 +81,7 @@
     <Skeleton label="Waiting for the route…" />
   {:else if playground.mutation.isError}
     <Callout tone="danger">
-      {errorMessage(
-        playground.mutation.error,
-        'The playground request failed.'
-      )}
+      {errorMessage(playground.mutation.error, 'The playground request failed.')}
     </Callout>
   {:else if response}
     {#if response.refusal}
@@ -104,8 +93,7 @@
     {/if}
     {#if !hasResultContent}
       <EmptyState title="No content returned">
-        The route answered without text, a tool call, or structured output. The
-        finish reason below says why.
+        The route answered without text, a tool call, or structured output. The finish reason below says why.
       </EmptyState>
     {/if}
     {#if response.response !== undefined}
@@ -120,30 +108,16 @@
       {@render block('Text', response.output_text)}
     {/if}
     {#if response.tool_calls?.length}
-      {@render block(
-        'Tool calls',
-        JSON.stringify(response.tool_calls, null, 2)
-      )}
+      {@render block('Tool calls', JSON.stringify(response.tool_calls, null, 2))}
     {/if}
     {#if response.structured_output !== undefined && response.structured_output !== null}
-      {@render block(
-        'Structured output',
-        JSON.stringify(response.structured_output, null, 2)
-      )}
+      {@render block('Structured output', JSON.stringify(response.structured_output, null, 2))}
     {/if}
     {@render facts([
       { term: 'Response ID', value: response.id, code: true },
       { term: 'Route', value: response.model },
-      {
-        term: 'Provider model',
-        value: response.provider_model ?? 'Not reported'
-      },
-      {
-        term: 'Finish reason',
-        value: response.finish_reason
-          ? stateTitle(response.finish_reason)
-          : 'Not reported'
-      },
+      { term: 'Provider model', value: response.provider_model ?? 'Not reported' },
+      { term: 'Finish reason', value: response.finish_reason ? stateTitle(response.finish_reason) : 'Not reported' },
       usageFacts('Input tokens', response.usage?.input_tokens),
       usageFacts('Cached input tokens', response.usage?.cached_input_tokens),
       usageFacts('Output tokens', response.usage?.output_tokens),

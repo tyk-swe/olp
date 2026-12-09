@@ -4,11 +4,7 @@
   import type { NotificationDestination, NotificationRule } from './api';
   import type { RuleConfigurationDraft, RuleField } from './ruleDraft';
   import type { FieldErrors } from '#lib/editing/validation.js';
-  import {
-    budgetThresholdLabel,
-    subjectLabel,
-    windowLabel
-  } from './presentation';
+  import { budgetThresholdLabel, subjectLabel, windowLabel } from './presentation';
 
   let {
     rule,
@@ -38,12 +34,7 @@
 
   const id = $props.id();
   function reported(field: RuleField) {
-    return errors[field]
-      ? {
-          'aria-invalid': 'true' as const,
-          'aria-describedby': `${id}-${field}`
-        }
-      : {};
+    return errors[field] ? { 'aria-invalid': 'true' as const, 'aria-describedby': `${id}-${field}` } : {};
   }
 </script>
 
@@ -55,13 +46,9 @@
 
 <tr>
   <td>
-    <input
-      {...reported('name')}
-      aria-label="Rule name"
-      bind:value={name}
-      disabled={busy}
-      required
-    />{@render problemAt('name')}<small>
+    <input {...reported('name')} aria-label="Rule name" bind:value={name} disabled={busy} required />{@render problemAt(
+      'name'
+    )}<small>
       {rule.project_name ?? 'Installation-wide'}
     </small>
   </td><td>{notificationEvents[rule.event].label}</td><td>
@@ -78,11 +65,7 @@
             inputmode={field.inputmode}
             value={configuration.values[field.key] ?? ''}
             disabled={busy}
-            oninput={(e) =>
-              (configuration.values = {
-                ...configuration.values,
-                [field.key]: e.currentTarget.value
-              })}
+            oninput={(e) => (configuration.values = { ...configuration.values, [field.key]: e.currentTarget.value })}
             placeholder="Default"
           />
         </label>
@@ -92,32 +75,23 @@
           bind:value={configuration.metric}
           disabled={busy}
         >
-          <option value="ttft">Time to first token</option><option
-            value="latency"
-          >
-            Total latency
-          </option>
+          <option value="ttft">Time to first token</option><option value="latency"> Total latency </option>
         </select>{/if}
       {#if configuration.event === 'report.spend'}<select
           aria-label="Period"
           bind:value={configuration.period}
           disabled={busy}
         >
-          <option value="daily">Daily</option><option value="weekly">
-            Weekly
-          </option><option value="monthly">Monthly</option>
+          <option value="daily">Daily</option><option value="weekly"> Weekly </option><option value="monthly">
+            Monthly
+          </option>
         </select>{/if}
     </div>
     {#each notificationEvents[rule.event].fields as field (field.key)}
       {@render problemAt(field.key)}
     {/each}
   </td><td>
-    <select
-      {...reported('destinationId')}
-      aria-label="Destination"
-      bind:value={destinationId}
-      disabled={busy}
-    >
+    <select {...reported('destinationId')} aria-label="Destination" bind:value={destinationId} disabled={busy}>
       {#each destinations.filter((d) => (d.project_id ?? null) === (rule.project_id ?? null)) as destination (destination.id)}<option
           value={destination.id}
         >
@@ -134,12 +108,7 @@
         onclick={() => onSave()}
       >
         {busy ? 'Saving…' : 'Save'}
-      </button><button
-        class="button button-quiet button-sm"
-        type="button"
-        disabled={busy}
-        onclick={onCancel}
-      >
+      </button><button class="button button-quiet button-sm" type="button" disabled={busy} onclick={onCancel}>
         Cancel
       </button>
     </div>
@@ -148,11 +117,7 @@
 {#if editingRule?.event === 'route.latency' && editingRule.project_id && destinations.some((destination) => destination.id === editingRule?.destination_id && destination.type === 'webhook')}
   <tr>
     <td colspan="8">
-      <RuleSilenceEditor
-        rule={editingRule}
-        disabled={busy}
-        saved={onSilenceSaved}
-      />
+      <RuleSilenceEditor rule={editingRule} disabled={busy} saved={onSilenceSaved} />
     </td>
   </tr>
 {/if}

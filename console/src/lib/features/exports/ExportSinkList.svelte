@@ -52,26 +52,16 @@
   } = $props();
   let deliverySinkId = $state('');
   function toggleDelivery(sink: ExportSink) {
-    deliverySinkId =
-      deliverySinkId === sink.export_sink_id ? '' : sink.export_sink_id;
+    deliverySinkId = deliverySinkId === sink.export_sink_id ? '' : sink.export_sink_id;
   }
-  const streamTones: Record<string, string> = {
-    failing: 'danger',
-    pending: 'warning',
-    idle: 'success'
-  };
+  const streamTones: Record<string, string> = { failing: 'danger', pending: 'warning', idle: 'success' };
   const streamName = (stream = '') => sinkStreamLabels[stream] ?? stream;
 </script>
 
 {#if canCreate}<div class="toolbar">
-    <p class="section-help">
-      Send logs, traces and metrics to an OpenTelemetry collector or another
-      endpoint.
-    </p>
+    <p class="section-help">Send logs, traces and metrics to an OpenTelemetry collector or another endpoint.</p>
     <div class="page-actions">
-      <button class="button button-primary" type="button" onclick={onCreate}>
-        New sink
-      </button>
+      <button class="button button-primary" type="button" onclick={onCreate}> New sink </button>
     </div>
   </div>{/if}
 <QueryView
@@ -83,21 +73,17 @@
   emptyWhen={!list.data?.length}
 >
   {#snippet empty()}
-    <EmptyState title="No telemetry sinks yet">
-      Add a sink to send logs and traces to your own collector.
-    </EmptyState>
+    <EmptyState title="No telemetry sinks yet">Add a sink to send logs and traces to your own collector.</EmptyState>
   {/snippet}
   <ScrollTable label="Export sinks" busy={list.isFetching}>
     <table class="data-table">
       <thead>
         <tr>
-          <th scope="col">Name</th><th scope="col">Type</th><th scope="col">
-            Project
-          </th><th scope="col">Streams</th><th scope="col">Delivery</th><th
-            scope="col"
-          >
-            Enabled
-          </th><th scope="col"><span class="sr-only">Actions</span></th>
+          <th scope="col">Name</th><th scope="col">Type</th><th scope="col"> Project </th><th scope="col">
+            Streams
+          </th><th scope="col">Delivery</th><th scope="col"> Enabled </th><th scope="col">
+            <span class="sr-only">Actions</span>
+          </th>
         </tr>
       </thead>
       <tbody>
@@ -128,8 +114,7 @@
                   </small>{#if errorCodes.length}<small>
                       Errors: {errorCodes.join(', ')}
                     </small>{/if}{#if (st.pending ?? 0) > 0}<small>
-                      {st.oldest_pending_at &&
-                      Number.isFinite(Date.parse(st.oldest_pending_at))
+                      {st.oldest_pending_at && Number.isFinite(Date.parse(st.oldest_pending_at))
                         ? `Lag about ${Math.round(lagSeconds(st))}s`
                         : 'Lag unknown'}
                     </small>{/if}{#if st.last_success_at}<small>
@@ -215,10 +200,7 @@
           {#if datasetSinkId === sink.export_sink_id}
             <tr class="gap-row">
               <td colspan="7">
-                <ExportSinkHistory
-                  sinkId={sink.export_sink_id}
-                  kind="datasets"
-                />
+                <ExportSinkHistory sinkId={sink.export_sink_id} kind="datasets" />
               </td>
             </tr>
           {/if}

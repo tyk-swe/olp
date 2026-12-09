@@ -8,10 +8,7 @@
   import type { FieldErrors } from '#lib/editing/validation.js';
   import { usePrincipalLifetime } from '#lib/editing/mutationIntent.svelte.js';
   import { FIXED_ROLES } from '#lib/management/enums.js';
-  import type {
-    InvitationDraft,
-    InvitationField
-  } from './invitationValidation';
+  import type { InvitationDraft, InvitationField } from './invitationValidation';
 
   let {
     canManage,
@@ -44,11 +41,7 @@
   ];
 
   function newDraft(): InvitationDraft {
-    return {
-      email: '',
-      role: 'developer',
-      expiresInHours: DEFAULT_EXPIRY_HOURS
-    };
+    return { email: '', role: 'developer', expiresInHours: DEFAULT_EXPIRY_HOURS };
   }
 
   let draft = $state(newDraft());
@@ -67,26 +60,20 @@
 
 <section class="card stack-card" aria-labelledby="invite-heading">
   <h2 id="invite-heading">Invite by email</h2>
-  <p class="section-help">
-    The invitation link is shown once. No email service is required.
-  </p>
+  <p class="section-help">The invitation link is shown once. No email service is required.</p>
   {#if pending}
     <Skeleton label="Checking invitation availability…" rows={1} />
   {:else if failed}
     <Callout tone="danger">
       Invitation availability could not be checked.
-      {#snippet actions()}<button
-          class="button button-secondary button-sm"
-          type="button"
-          onclick={onRetry}
-        >
+      {#snippet actions()}<button class="button button-secondary button-sm" type="button" onclick={onRetry}>
           Retry
         </button>{/snippet}
     </Callout>
   {:else if !loginEnabled}
     <Callout>
-      Password invitations require local sign-in. Configure an OIDC role mapping
-      and ask the member to sign in with single sign-on.
+      Password invitations require local sign-in. Configure an OIDC role mapping and ask the member to sign in with
+      single sign-on.
     </Callout>
   {/if}
   <form class="invite-form" onsubmit={invite} novalidate>
@@ -99,12 +86,7 @@
       placeholder="person@example.com"
       disabled={!canManage || !loginEnabled}
     />
-    <SelectField
-      label="Role"
-      error={errors.role}
-      bind:value={draft.role}
-      disabled={!canManage || !loginEnabled}
-    >
+    <SelectField label="Role" error={errors.role} bind:value={draft.role} disabled={!canManage || !loginEnabled}>
       {#each FIXED_ROLES as fixedRole (fixedRole)}<option value={fixedRole}>
           {stateTitle(fixedRole)}
         </option>{/each}
@@ -115,9 +97,7 @@
       bind:value={draft.expiresInHours}
       disabled={!canManage || !loginEnabled}
     >
-      {#each expiryChoices as choice (choice.hours)}<option
-          value={choice.hours}
-        >
+      {#each expiryChoices as choice (choice.hours)}<option value={choice.hours}>
           {choice.label}
         </option>{/each}
     </SelectField>

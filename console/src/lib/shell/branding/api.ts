@@ -13,8 +13,5 @@ async function getBranding(signal?: AbortSignal): Promise<Branding> {
 }
 
 export function useBranding() {
-  return createQuery(() => ({
-    queryKey: brandingKey,
-    queryFn: ({ signal }) => getBranding(signal)
-  }));
+  return createQuery(() => ({ queryKey: brandingKey, queryFn: ({ signal }) => getBranding(signal) }));
 }

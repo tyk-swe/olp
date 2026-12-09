@@ -29,31 +29,18 @@
   let actionIssue = $state('');
   const value = $derived(draft.at(path));
   const present = $derived(value !== undefined);
-  const issue = $derived(
-    actionIssue ||
-      (value instanceof IncompleteJSON ? value.issue : '') ||
-      problem
-  );
+  const issue = $derived(actionIssue || (value instanceof IncompleteJSON ? value.issue : '') || problem);
   const stringField = $derived(schema.type === 'string' && !native);
   const choices = $derived(
-    stringField && Array.isArray(schema.enum)
-      ? schema.enum.filter((choice) => typeof choice === 'string')
-      : []
+    stringField && Array.isArray(schema.enum) ? schema.enum.filter((choice) => typeof choice === 'string') : []
   );
   const multiline = $derived(stringField && path.at(-1) === 'trust_roots_pem');
-  const source = $derived(
-    stringField ? (typeof value === 'string' ? value : '') : draft.json(path)
-  );
+  const source = $derived(stringField ? (typeof value === 'string' ? value : '') : draft.json(path));
   function edit(source: string) {
     actionIssue = '';
-    const result = captureResult(() =>
-      stringField ? draft.set(path, source) : draft.setJSON(path, source)
-    );
+    const result = captureResult(() => (stringField ? draft.set(path, source) : draft.setJSON(path, source)));
     if (!result.ok) {
-      actionIssue =
-        result.error instanceof Error
-          ? result.error.message
-          : 'Correct the advanced configuration first.';
+      actionIssue = result.error instanceof Error ? result.error.message : 'Correct the advanced configuration first.';
       return;
     }
     onChange();
@@ -72,13 +59,7 @@
   <div class="field-heading">
     <label for={id}>{label}</label>
     <span class="presence">
-      {present
-        ? value === null
-          ? 'Native null'
-          : 'Configured'
-        : required
-          ? 'Required'
-          : 'Not configured'}
+      {present ? (value === null ? 'Native null' : 'Configured') : required ? 'Required' : 'Not configured'}
     </span>
   </div>
   {#if choices.length}
@@ -136,27 +117,16 @@
   <small id={`${id}-help`}>
     {#if issue}<span role="alert">{issue}</span>
     {:else if schema.description}{schema.description}
-    {:else if native}Enter a JSON value. Null, zero, false, empty strings and
-      arrays remain distinct.
+    {:else if native}Enter a JSON value. Null, zero, false, empty strings and arrays remain distinct.
     {:else if schema.minimum !== undefined}Allowed range: {schema.minimum}–{schema.maximum}.
     {:else if required}Set a value; it is required.
     {:else}Leave unconfigured to use the profile's ordinary behavior.{/if}
   </small>
   <div class="field-actions">
-    {#if native}<button
-        class="button button-quiet button-sm"
-        type="button"
-        onclick={setNull}
-        {disabled}
-      >
+    {#if native}<button class="button button-quiet button-sm" type="button" onclick={setNull} {disabled}>
         Use native null
       </button>{/if}
-    <button
-      class="button button-quiet button-sm"
-      type="button"
-      onclick={remove}
-      disabled={disabled || !present}
-    >
+    <button class="button button-quiet button-sm" type="button" onclick={remove} disabled={disabled || !present}>
       Remove value
     </button>
   </div>

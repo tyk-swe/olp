@@ -1,10 +1,4 @@
-import type {
-  Draft,
-  Publication,
-  PublicationCommand,
-  PublicationLabel,
-  ToolPin
-} from './publicationApi';
+import type { Draft, Publication, PublicationCommand, PublicationLabel, ToolPin } from './publicationApi';
 import type { MCPServer, MCPServerUpdate } from './serverApi';
 import type { PublicationKind } from '#lib/domain/publications/api.js';
 import { validated, type Validation } from '#lib/editing/validation.js';
@@ -29,8 +23,7 @@ export function serverPricingForm(server: MCPServer): ServerPricingForm {
     perKeyMaxConcurrency: String(server.per_key_max_concurrency)
   };
 }
-export type ServerPricingField =
-  Exclude<keyof ServerPricingForm, 'toolPrices'> | `toolPrice:${string}`;
+export type ServerPricingField = Exclude<keyof ServerPricingForm, 'toolPrices'> | `toolPrice:${string}`;
 type CatalogTools = readonly { name: string }[];
 type ServerPricing = Pick<
   MCPServerUpdate,
@@ -48,11 +41,8 @@ function unitPriceError(price: string) {
 }
 function toolPriceError(name: string, price: string, tools: CatalogTools) {
   if (!price) return undefined;
-  if (!tools.some((tool) => tool.name === name))
-    return `Price only certified tools. ${name} is not in the catalog.`;
-  return pricePattern.test(price)
-    ? undefined
-    : `Use a non-negative decimal price for ${name}.`;
+  if (!tools.some((tool) => tool.name === name)) return `Price only certified tools. ${name} is not in the catalog.`;
+  return pricePattern.test(price) ? undefined : `Use a non-negative decimal price for ${name}.`;
 }
 function limitError(raw: string, ceiling: number, label: string) {
   const value = Number(raw);
@@ -65,34 +55,17 @@ export function validateServerPricing(
   form: ServerPricingForm
 ): Validation<ServerPricing, ServerPricingField> {
   const unitPrice = form.unitPrice.trim();
-  const toolPrices = Object.entries(form.toolPrices).map(
-    ([name, raw]) => [name, raw.trim()] as const
-  );
+  const toolPrices = Object.entries(form.toolPrices).map(([name, raw]) => [name, raw.trim()] as const);
   return validated<ServerPricing, ServerPricingField>(
     {
       unitPrice: unitPriceError(unitPrice),
       ...Object.fromEntries(
-        toolPrices.map(([name, price]) => [
-          `toolPrice:${name}`,
-          toolPriceError(name, price, tools)
-        ])
+        toolPrices.map(([name, price]) => [`toolPrice:${name}`, toolPriceError(name, price, tools)])
       ),
-      callsPerMinute: limitError(
-        form.callsPerMinute,
-        60000,
-        'Calls per minute'
-      ),
+      callsPerMinute: limitError(form.callsPerMinute, 60000, 'Calls per minute'),
       maxConcurrency: limitError(form.maxConcurrency, 1024, 'Max concurrency'),
-      perKeyCallsPerMinute: limitError(
-        form.perKeyCallsPerMinute,
-        60000,
-        'Per-key calls per minute'
-      ),
-      perKeyMaxConcurrency: limitError(
-        form.perKeyMaxConcurrency,
-        1024,
-        'Per-key max concurrency'
-      )
+      perKeyCallsPerMinute: limitError(form.perKeyCallsPerMinute, 60000, 'Per-key calls per minute'),
+      perKeyMaxConcurrency: limitError(form.perKeyMaxConcurrency, 1024, 'Per-key max concurrency')
     },
     () => ({
       unit_price: unitPrice || null,
@@ -104,19 +77,14 @@ export function validateServerPricing(
     })
   );
 }
-export type ServerPricingResult =
-  { ok: true; input: MCPServerUpdate } | { ok: false; message: string };
+export type ServerPricingResult = { ok: true; input: MCPServerUpdate } | { ok: false; message: string };
 export function serverPricingInput(
-  server: Pick<MCPServer, 'name' | 'enabled' | 'endpoint'> & {
-    catalog: { tools: CatalogTools };
-  },
+  server: Pick<MCPServer, 'name' | 'enabled' | 'endpoint'> & { catalog: { tools: CatalogTools } },
   form: ServerPricingForm
 ): ServerPricingResult {
   const prices = validateServerPricing(server.catalog.tools, form);
   if (!prices.ok) {
-    const [message = ''] = Object.values(prices.fieldErrors).filter(
-      (error) => error !== undefined
-    );
+    const [message = ''] = Object.values(prices.fieldErrors).filter((error) => error !== undefined);
     return { ok: false, message };
   }
   const { name, endpoint, enabled } = server;
@@ -154,9 +122,7 @@ export type PublicationForm = {
   routeRevisions: string;
 };
 const resourceIDs = (raw: string) => raw.split(/[\s,]+/).filter(Boolean);
-export function publicationForm(
-  current: Publication | null = null
-): PublicationForm {
+export function publicationForm(current: Publication | null = null): PublicationForm {
   const d = current?.draft;
   return {
     project: d?.project_id ?? '',
@@ -168,8 +134,7 @@ export function publicationForm(
       : [{ role: 'user', content: '' }],
     temperature: d?.prompt?.default_parameters?.temperature?.toString() ?? '',
     topP: d?.prompt?.default_parameters?.top_p?.toString() ?? '',
-    maxOutputTokens:
-      d?.prompt?.default_parameters?.max_output_tokens?.toString() ?? '',
+    maxOutputTokens: d?.prompt?.default_parameters?.max_output_tokens?.toString() ?? '',
     protocol: d?.agent?.protocol ?? 'a2a-1.0.0',
     endpoint: d?.agent?.endpoint ?? '',
     cardDigest: d?.agent?.card_digest ?? '',
@@ -186,49 +151,28 @@ export function publicationForm(
     maxCost: d?.agent?.max_cost ?? '',
     messagePrice: d?.agent?.message_price ?? '',
     remoteWorkBoundSeconds:
-      d?.agent?.remote_work_bound_seconds === undefined
-        ? ''
-        : String(d.agent.remote_work_bound_seconds),
-    maxTaskContinuations:
-      d?.agent?.max_task_continuations === undefined
-        ? ''
-        : String(d.agent.max_task_continuations),
-    taskDeadlineSeconds:
-      d?.agent?.task_deadline_seconds === undefined
-        ? ''
-        : String(d.agent.task_deadline_seconds),
+      d?.agent?.remote_work_bound_seconds === undefined ? '' : String(d.agent.remote_work_bound_seconds),
+    maxTaskContinuations: d?.agent?.max_task_continuations === undefined ? '' : String(d.agent.max_task_continuations),
+    taskDeadlineSeconds: d?.agent?.task_deadline_seconds === undefined ? '' : String(d.agent.task_deadline_seconds),
     toolsetRevisions: d?.agent?.toolset_revisions.join('\n') ?? '',
     routeRevisions: d?.agent?.route_revisions.join('\n') ?? ''
   };
 }
-export function publicationInput(
-  kind: PublicationKind,
-  form: PublicationForm
-): Draft {
+export function publicationInput(kind: PublicationKind, form: PublicationForm): Draft {
   const base = { project_id: form.project, name: form.name.trim() };
-  if (kind === 'toolsets')
-    return {
-      ...base,
-      toolset: { tools: form.tools.map((tool) => ({ ...tool })) }
-    };
+  if (kind === 'toolsets') return { ...base, toolset: { tools: form.tools.map((tool) => ({ ...tool })) } };
   if (kind === 'prompts') {
     const names = resourceIDs(form.variables);
     const defaults = {
-      ...(form.temperature.trim() !== ''
-        ? { temperature: Number(form.temperature) }
-        : {}),
+      ...(form.temperature.trim() !== '' ? { temperature: Number(form.temperature) } : {}),
       ...(form.topP.trim() !== '' ? { top_p: Number(form.topP) } : {}),
-      ...(form.maxOutputTokens.trim() !== ''
-        ? { max_output_tokens: Number(form.maxOutputTokens) }
-        : {})
+      ...(form.maxOutputTokens.trim() !== '' ? { max_output_tokens: Number(form.maxOutputTokens) } : {})
     };
     const prompt: NonNullable<Draft['prompt']> = {
       messages: form.messages.map((message) => ({ ...message })),
       variable_schema: {
         type: 'object',
-        properties: Object.fromEntries(
-          names.map((name) => [name, { type: 'string' as const }])
-        ),
+        properties: Object.fromEntries(names.map((name) => [name, { type: 'string' as const }])),
         required: names,
         additionalProperties: false
       },
@@ -250,31 +194,19 @@ export function publicationInput(
               scopes: form.oauthScopes.split(/\s+/).filter(Boolean),
               ...(form.oauthEntra
                 ? { entra_obo: { issuer: form.oauthEntraIssuer.trim() } }
-                : {
-                    authorization_endpoint:
-                      form.oauthAuthorizationEndpoint.trim()
-                  }),
+                : { authorization_endpoint: form.oauthAuthorizationEndpoint.trim() }),
               token_endpoint: form.oauthTokenEndpoint.trim(),
               ...(!form.oauthEntra && form.oauthDeviceEndpoint.trim()
-                ? {
-                    device_authorization_endpoint:
-                      form.oauthDeviceEndpoint.trim()
-                  }
+                ? { device_authorization_endpoint: form.oauthDeviceEndpoint.trim() }
                 : {})
             }
           }
         : {}),
       pricing_revision_id: form.pricingRevision.trim(),
       max_cost: form.maxCost.trim(),
-      ...(form.messagePrice.trim() !== ''
-        ? { message_price: form.messagePrice.trim() }
-        : {}),
+      ...(form.messagePrice.trim() !== '' ? { message_price: form.messagePrice.trim() } : {}),
       ...(form.remoteWorkBoundSeconds.trim() !== ''
-        ? {
-            remote_work_bound_seconds: Number(
-              form.remoteWorkBoundSeconds.trim()
-            )
-          }
+        ? { remote_work_bound_seconds: Number(form.remoteWorkBoundSeconds.trim()) }
         : {}),
       ...(form.maxTaskContinuations.trim() !== ''
         ? { max_task_continuations: Number(form.maxTaskContinuations.trim()) }
@@ -287,10 +219,8 @@ export function publicationInput(
     }
   };
 }
-export type PublicationAction =
-  'save' | 'publish' | 'retire' | PublicationLabel;
-export type PublicationCommandResult =
-  { ok: true; command: PublicationCommand } | { ok: false; message: string };
+export type PublicationAction = 'save' | 'publish' | 'retire' | PublicationLabel;
+export type PublicationCommandResult = { ok: true; command: PublicationCommand } | { ok: false; message: string };
 
 type PublicationEdits = {
   kind: PublicationKind;
@@ -303,9 +233,7 @@ type PublicationEdits = {
   revision: string;
 };
 
-export function publicationCommand(
-  edits: PublicationEdits
-): PublicationCommandResult {
+export function publicationCommand(edits: PublicationEdits): PublicationCommandResult {
   const { kind, current, action, form } = edits;
   if (action === 'save') {
     const draft = publicationInput(kind, form);
@@ -326,56 +254,24 @@ export function publicationCommand(
     return {
       ok: true,
       command: current
-        ? {
-            action: 'update',
-            kind,
-            observed: { id: current.id, etag: current.etag },
-            input
-          }
+        ? { action: 'update', kind, observed: { id: current.id, etag: current.etag }, input }
         : { action: 'create', kind, input }
     };
   }
   if (!current) return { ok: false, message: 'Save the draft first.' };
   const observed = { id: current.id, etag: current.etag };
-  if (action === 'publish' || action === 'retire')
-    return { ok: true, command: { action, kind, observed } };
-  if (kind !== 'prompts')
-    return { ok: false, message: 'Only prompts have publication labels.' };
-  if (!edits.revision)
-    return { ok: false, message: 'Choose a revision first.' };
-  return {
-    ok: true,
-    command: {
-      action: 'label',
-      observed,
-      label: action,
-      revision: edits.revision
-    }
-  };
+  if (action === 'publish' || action === 'retire') return { ok: true, command: { action, kind, observed } };
+  if (kind !== 'prompts') return { ok: false, message: 'Only prompts have publication labels.' };
+  if (!edits.revision) return { ok: false, message: 'Choose a revision first.' };
+  return { ok: true, command: { action: 'label', observed, label: action, revision: edits.revision } };
 }
 
-export type ToolPinResult =
-  { ok: true; pin: ToolPin } | { ok: false; message: string };
-export async function toolPin(
-  server: MCPServer,
-  name: string
-): Promise<ToolPinResult> {
-  if (
-    !server.enabled ||
-    server.retired_at ||
-    !server.catalog.tools.some((tool) => tool.name === name)
-  )
-    return {
-      ok: false,
-      message: 'Choose a tool from an enabled certified server.'
-    };
-  const digest = await crypto.subtle.digest(
-    'SHA-256',
-    new TextEncoder().encode(name)
-  );
-  const suffix = [...new Uint8Array(digest).slice(0, 16)]
-    .map((byte) => byte.toString(16).padStart(2, '0'))
-    .join('');
+export type ToolPinResult = { ok: true; pin: ToolPin } | { ok: false; message: string };
+export async function toolPin(server: MCPServer, name: string): Promise<ToolPinResult> {
+  if (!server.enabled || server.retired_at || !server.catalog.tools.some((tool) => tool.name === name))
+    return { ok: false, message: 'Choose a tool from an enabled certified server.' };
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(name));
+  const suffix = [...new Uint8Array(digest).slice(0, 16)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
   return {
     ok: true,
     pin: {

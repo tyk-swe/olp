@@ -2,30 +2,19 @@
   import { untrack } from 'svelte';
   import Callout from '#lib/components/Callout.svelte';
   import Skeleton from '#lib/components/Skeleton.svelte';
-  import {
-    useMutationIntents,
-    usePrincipalLifetime
-  } from '#lib/editing/mutationIntent.svelte.js';
+  import { useMutationIntents, usePrincipalLifetime } from '#lib/editing/mutationIntent.svelte.js';
   import { useAction } from '#lib/editing/action.svelte.js';
   import { readResult } from '#lib/editing/result.js';
 
   import { createQuery } from '@tanstack/svelte-query';
   import { routeQueries } from '#lib/domain/routes/queries.js';
-  import {
-    activateProvider,
-    disableProvider,
-    restoreProviderAsDraft
-  } from './providers';
+  import { activateProvider, disableProvider, restoreProviderAsDraft } from './providers';
   import { type ProviderSummary } from '#lib/domain/providers/api.js';
   import { ApiProblem, errorMessage } from '#lib/management/http.js';
 
   const intents = useMutationIntents();
   const rowAction = useAction();
-  let {
-    selected,
-    onChanged
-  }: { selected: ProviderSummary[]; onChanged: () => void | Promise<void> } =
-    $props();
+  let { selected, onChanged }: { selected: ProviderSummary[]; onChanged: () => void | Promise<void> } = $props();
   let preview = $state<'disable' | 'activate' | 'restore' | null>(null);
   let busy = $state(false);
   let outcomes = $state<string[]>([]);
@@ -42,13 +31,9 @@
   };
   let review: Review | undefined;
   let generation = 0;
-  const selectionScope = $derived(
-    JSON.stringify(selected.map((provider) => provider.id).sort())
-  );
+  const selectionScope = $derived(JSON.stringify(selected.map((provider) => provider.id).sort()));
   function retire(principalChanged: boolean) {
-    const stopped =
-      busy &&
-      review?.targets.some((target) => !review?.confirmed.has(target.id));
+    const stopped = busy && review?.targets.some((target) => !review?.confirmed.has(target.id));
     generation += 1;
     review = undefined;
     intents.reset();
@@ -56,8 +41,7 @@
     preview = null;
     refreshPending = false;
     if (principalChanged) outcomes = [];
-    else if (stopped)
-      outcomes = [...outcomes, 'Selection changed; stopped this bulk action.'];
+    else if (stopped) outcomes = [...outcomes, 'Selection changed; stopped this bulk action.'];
   }
   const capturePrincipal = usePrincipalLifetime(() => retire(true));
   let previousSelection = untrack(() => selectionScope);
@@ -70,11 +54,7 @@
   });
   function beginReview(action: Action) {
     if (busy) return;
-    if (
-      !review ||
-      review.action !== action ||
-      review.scope !== selectionScope
-    ) {
+    if (!review || review.action !== action || review.scope !== selectionScope) {
       generation += 1;
       intents.reset();
       refreshPending = false;
@@ -91,8 +71,7 @@
       // Re-review can adopt a changed precondition only where the previous
       // request was definitely rejected and no earlier response was lost.
       review.targets = review.targets.map((target) => {
-        if (!review?.refused.has(target.id) || review.ambiguous.has(target.id))
-          return target;
+        if (!review?.refused.has(target.id) || review.ambiguous.has(target.id)) return target;
         const current = selected.find((provider) => provider.id === target.id);
         if (!current || current.etag === target.etag) return target;
         review.refused.delete(target.id);
@@ -103,15 +82,10 @@
     outcomes = [...review.outcomes.values()];
     void routes.refetch();
   }
-  const routes = createQuery(() => ({
-    ...routeQueries.all(),
-    enabled: Boolean(preview)
-  }));
+  const routes = createQuery(() => ({ ...routeQueries.all(), enabled: Boolean(preview) }));
   const affected = $derived(
     routes.data?.filter((route) =>
-      route.latest_revision.targets.some((target) =>
-        selected.some((provider) => provider.id === target.provider_id)
-      )
+      route.latest_revision.targets.some((target) => selected.some((provider) => provider.id === target.provider_id))
     ) ?? []
   );
   async function refresh(isCurrent: () => boolean) {
@@ -139,22 +113,11 @@
     busy = true;
     const result = await readResult(() => refresh(isCurrent));
     if (!result.ok && isCurrent())
-      outcomes = [
-        ...submittedReview.outcomes.values(),
-        `Refreshing failed: ${errorMessage(result.error)}`
-      ];
+      outcomes = [...submittedReview.outcomes.values(), `Refreshing failed: ${errorMessage(result.error)}`];
     if (generation === submittedGeneration && principalCurrent()) busy = false;
   }
   async function apply() {
-    if (
-      busy ||
-      refreshPending ||
-      !preview ||
-      !review ||
-      routes.isPending ||
-      routes.isFetching ||
-      routes.isError
-    )
+    if (busy || refreshPending || !preview || !review || routes.isPending || routes.isFetching || routes.isError)
       return;
     const submittedReview = review;
     const submittedGeneration = generation;
@@ -200,13 +163,9 @@
               error.problem.status < 500 &&
               ![408, 429].includes(error.problem.status) &&
               !error.problem.type?.endsWith('/idempotency_conflict');
-            if (refused && !submittedReview.ambiguous.has(provider.id))
-              submittedReview.refused.add(provider.id);
+            if (refused && !submittedReview.ambiguous.has(provider.id)) submittedReview.refused.add(provider.id);
             else submittedReview.ambiguous.add(provider.id);
-            submittedReview.outcomes.set(
-              provider.id,
-              `${provider.name}: ${errorMessage(error)}`
-            );
+            submittedReview.outcomes.set(provider.id, `${provider.name}: ${errorMessage(error)}`);
             return errorMessage(error);
           }
         }
@@ -217,10 +176,7 @@
     if (!isCurrent()) return;
     const result = await readResult(() => refresh(isCurrent));
     if (!result.ok && isCurrent())
-      outcomes = [
-        ...submittedReview.outcomes.values(),
-        `Refreshing failed: ${errorMessage(result.error)}`
-      ];
+      outcomes = [...submittedReview.outcomes.values(), `Refreshing failed: ${errorMessage(result.error)}`];
     if (generation === submittedGeneration && principalCurrent()) busy = false;
   }
 </script>
@@ -267,10 +223,7 @@
               : 'Connections return as drafts. Review and validate them before activation.'}
         </p>
         <button
-          class={[
-            'button',
-            preview === 'disable' ? 'button-danger' : 'button-primary'
-          ]}
+          class={['button', preview === 'disable' ? 'button-danger' : 'button-primary']}
           type="button"
           aria-busy={busy}
           disabled={busy || refreshPending}
@@ -283,11 +236,7 @@
 {/if}
 {#if refreshPending && !busy}<Callout tone="warning">
     The list has not been refreshed since the last change.
-    {#snippet actions()}<button
-        class="button button-secondary button-sm"
-        type="button"
-        onclick={retryRefresh}
-      >
+    {#snippet actions()}<button class="button button-secondary button-sm" type="button" onclick={retryRefresh}>
         Retry refresh
       </button>{/snippet}
   </Callout>{/if}

@@ -50,17 +50,13 @@ describe('project reads', () => {
       route(request, 'GET', path);
       const query = new URL(request.url).searchParams;
       expect(query.get('limit')).toBe('200');
-      return query.has('cursor')
-        ? json({ items: [second] })
-        : json({ items: [first], next_cursor: 'next-page' });
+      return query.has('cursor') ? json({ items: [second] }) : json({ items: [first], next_cursor: 'next-page' });
     });
     serve(handler, ['read']);
 
     await expect(load()).resolves.toEqual([first, second]);
     expect(handler).toHaveBeenCalledTimes(2);
-    expect(
-      new URL(handler.mock.calls[1][0].url).searchParams.get('cursor')
-    ).toBe('next-page');
+    expect(new URL(handler.mock.calls[1][0].url).searchParams.get('cursor')).toBe('next-page');
   });
 
   it('loads the current principal’s project memberships', async () => {

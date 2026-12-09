@@ -2,11 +2,7 @@ import { expect, it, vi } from 'vitest';
 import { flushSync } from 'svelte';
 import { json, serve } from '#lib/session/test/transport.js';
 import { eventually } from '#test/eventually.js';
-import {
-  findButton as button,
-  mountWithState,
-  setFieldValue
-} from '#test/mount.js';
+import { findButton as button, mountWithState, setFieldValue } from '#test/mount.js';
 import ExportSinksPanel from './ExportSinksPanel.svelte';
 import type { ExportSink } from './api';
 
@@ -28,12 +24,7 @@ const sink: ExportSink = {
 function renderPanel() {
   return mountWithState(
     ExportSinksPanel,
-    {
-      canManageInstallation: true,
-      canManageProjects: true,
-      canMutate: () => true,
-      memberships: []
-    },
+    { canManageInstallation: true, canManageProjects: true, canMutate: () => true, memberships: [] },
     { attach: true }
   ).target;
 }
@@ -47,8 +38,7 @@ it('deletes a sink only after the deletion is confirmed', async () => {
         deleted(new URL(request.url).pathname);
         return deletion.promise;
       }
-      if (new URL(request.url).pathname === '/api/v1/observability/sinks')
-        return json({ items: [sink] });
+      if (new URL(request.url).pathname === '/api/v1/observability/sinks') return json({ items: [sink] });
       return json({ items: [] });
     },
     ['read', 'settings']
@@ -67,47 +57,32 @@ it('deletes a sink only after the deletion is confirmed', async () => {
   await eventually(() => expect(button(document, 'Delete sink')).toBeDefined());
   button(document, 'Delete sink')?.click();
   await eventually(() =>
-    expect(deleted).toHaveBeenCalledExactlyOnceWith(
-      `/api/v1/observability/sinks/${sink.export_sink_id}`
-    )
+    expect(deleted).toHaveBeenCalledExactlyOnceWith(`/api/v1/observability/sinks/${sink.export_sink_id}`)
   );
   expect(button(target, 'Disable')?.disabled).toBe(true);
   expect(button(target, 'Delete')?.disabled).toBe(true);
   deletion.resolve(new Response(null, { status: 204 }));
-  await eventually(() =>
-    expect(button(target, 'Disable')?.disabled).toBe(false)
-  );
+  await eventually(() => expect(button(target, 'Disable')?.disabled).toBe(false));
 });
 
 it('refreshes a delivery lookup when the same attempt is submitted again', async () => {
   const attempt = '00000000-0000-4000-8000-000000000020';
   const lookupPath = `/api/v1/observability/sinks/${sink.export_sink_id}/metering-deliveries/${attempt}`;
-  const outcome = vi
-    .fn<() => string>()
-    .mockReturnValueOnce('pending')
-    .mockReturnValue('accepted');
+  const outcome = vi.fn<() => string>().mockReturnValueOnce('pending').mockReturnValue('accepted');
   serve(
     (request) => {
       const path = new URL(request.url).pathname;
       if (path === '/api/v1/observability/sinks')
-        return json({
-          items: [{ ...sink, streams: ['metering'], format: 'cloudevents' }]
-        });
+        return json({ items: [{ ...sink, streams: ['metering'], format: 'cloudevents' }] });
       if (path === lookupPath)
-        return json({
-          export_sink_id: sink.export_sink_id,
-          attempt_id: attempt,
-          outcome: outcome()
-        });
+        return json({ export_sink_id: sink.export_sink_id, attempt_id: attempt, outcome: outcome() });
       return json({ items: [] });
     },
     ['read', 'settings']
   );
   const target = renderPanel();
 
-  await eventually(() =>
-    expect(button(target, 'Delivery lookup')).toBeDefined()
-  );
+  await eventually(() => expect(button(target, 'Delivery lookup')).toBeDefined());
   button(target, 'Delivery lookup')?.click();
   flushSync();
   const input = target.querySelector<HTMLInputElement>('#metering-attempt')!;
@@ -136,11 +111,7 @@ it('keeps datasets on screen without paging on from them while older ones load',
     (request) => {
       const url = new URL(request.url);
       if (url.pathname === '/api/v1/observability/sinks')
-        return json({
-          items: [
-            { ...sink, type: 's3', streams: ['focus'], format: 'csv_gzip' }
-          ]
-        });
+        return json({ items: [{ ...sink, type: 's3', streams: ['focus'], format: 'csv_gzip' }] });
       if (!url.pathname.endsWith('/focus-datasets')) return json({ items: [] });
       return url.searchParams.get('cursor')
         ? older.promise
@@ -151,9 +122,7 @@ it('keeps datasets on screen without paging on from them while older ones load',
   const target = renderPanel();
   await eventually(() => expect(button(target, 'Datasets')).toBeDefined());
   button(target, 'Datasets')?.click();
-  await eventually(() =>
-    expect(button(target, 'Older datasets')?.disabled).toBe(false)
-  );
+  await eventually(() => expect(button(target, 'Older datasets')?.disabled).toBe(false));
 
   button(target, 'Older datasets')?.click();
   flushSync();

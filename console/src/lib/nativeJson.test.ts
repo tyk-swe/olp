@@ -15,16 +15,13 @@ import {
 
 describe('native JSON documents', () => {
   it('round trips exact numeric spelling and member order, including numeric keys', () => {
-    const source =
-      '{"10":9007199254740993,"2":-0,"nested":[{"4":1.2300e+3,"1":0.00000000000000001}]}';
+    const source = '{"10":9007199254740993,"2":-0,"nested":[{"4":1.2300e+3,"1":0.00000000000000001}]}';
     const value = parseNativeJSON(source);
 
     expect(stringifyNativeJSON(value)).toBe(source);
     expect(nativeAt(value, ['10'])).toBeInstanceOf(NativeNumber);
     expect(String(nativeAt(value, ['10']))).toBe('9007199254740993');
-    expect(
-      nativeObject(value) && nativeEntries(value).map(([key]) => key)
-    ).toEqual(['10', '2', 'nested']);
+    expect(nativeObject(value) && nativeEntries(value).map(([key]) => key)).toEqual(['10', '2', 'nested']);
   });
 
   it.each([
@@ -43,60 +40,38 @@ describe('native JSON documents', () => {
   });
 
   it('rejects oversized and excessively nested documents', () => {
-    expect(() => parseNativeJSON(`"${'a'.repeat(4 * 1024 * 1024)}"`)).toThrow(
-      '4 MiB'
-    );
-    expect(() =>
-      parseNativeJSON(`${'['.repeat(130)}0${']'.repeat(130)}`)
-    ).toThrow('nesting');
+    expect(() => parseNativeJSON(`"${'a'.repeat(4 * 1024 * 1024)}"`)).toThrow('4 MiB');
+    expect(() => parseNativeJSON(`${'['.repeat(130)}0${']'.repeat(130)}`)).toThrow('nesting');
   });
 
   it('prevents native numbers from being silently coerced or made invalid', () => {
     expect(() => new NativeNumber('01')).toThrow('Invalid JSON number');
-    expect(() => Number(new NativeNumber('9007199254740993'))).toThrow(
-      'without numeric coercion'
-    );
-    expect(JSON.stringify(new NativeNumber('12345678901234567890'))).toBe(
-      '12345678901234567890'
-    );
+    expect(() => Number(new NativeNumber('9007199254740993'))).toThrow('without numeric coercion');
+    expect(JSON.stringify(new NativeNumber('12345678901234567890'))).toBe('12345678901234567890');
   });
 
   it('replaces and removes members atomically while leaving the original document intact', () => {
-    const original = parseNativeJSON(
-      '{"first":1,"nested":{"before":2},"last":3}'
-    );
+    const original = parseNativeJSON('{"first":1,"nested":{"before":2},"last":3}');
     const replaced = replaceNative(original, ['nested', 'before'], null);
     const added = replaceNative(replaced, ['nested', 'new', 'value'], 'ok');
     const removed = replaceNative(added, ['first'], undefined);
 
-    expect(stringifyNativeJSON(original)).toBe(
-      '{"first":1,"nested":{"before":2},"last":3}'
-    );
-    expect(stringifyNativeJSON(removed)).toBe(
-      '{"nested":{"before":null,"new":{"value":"ok"}},"last":3}'
-    );
+    expect(stringifyNativeJSON(original)).toBe('{"first":1,"nested":{"before":2},"last":3}');
+    expect(stringifyNativeJSON(removed)).toBe('{"nested":{"before":null,"new":{"value":"ok"}},"last":3}');
     expect(nativeAt(removed, ['nested', 'new', 'value'])).toBe('ok');
     expect(nativeAt(removed, ['first'])).toBeUndefined();
     expect(replaceNative(removed, ['missing'], undefined)).toBe(removed);
-    expect(() => replaceNative(original, ['first', 'child'], true)).toThrow(
-      'object is required'
-    );
-    expect(() => replaceNative(original, [], undefined)).toThrow(
-      'root document cannot be removed'
-    );
+    expect(() => replaceNative(original, ['first', 'child'], true)).toThrow('object is required');
+    expect(() => replaceNative(original, [], undefined)).toThrow('root document cannot be removed');
   });
 
   it('treats special object member names as document data', () => {
-    const original = parseNativeJSON(
-      '{"__proto__":{"safe":true},"constructor":"value"}'
-    );
+    const original = parseNativeJSON('{"__proto__":{"safe":true},"constructor":"value"}');
     const edited = replaceNative(original, ['__proto__', 'safe'], false);
 
     expect(nativeAt(edited, ['__proto__', 'safe'])).toBe(false);
     expect(nativeAt(edited, ['constructor'])).toBe('value');
-    expect(stringifyNativeJSON(edited)).toBe(
-      '{"__proto__":{"safe":false},"constructor":"value"}'
-    );
+    expect(stringifyNativeJSON(edited)).toBe('{"__proto__":{"safe":false},"constructor":"value"}');
     expect(({} as { safe?: boolean }).safe).toBeUndefined();
   });
 
@@ -105,9 +80,7 @@ describe('native JSON documents', () => {
     const snapshot = snapshotNativeJSON(original);
     const changed = replaceNative(original, ['items'], []);
 
-    expect(stringifyNativeJSON(snapshot)).toBe(
-      '{"items":[{"amount":9007199254740993}]}'
-    );
+    expect(stringifyNativeJSON(snapshot)).toBe('{"items":[{"amount":9007199254740993}]}');
     expect(stringifyNativeJSON(changed)).toBe('{"items":[]}');
     expect(Object.isFrozen(snapshot)).toBe(true);
     expect(Object.isFrozen(nativeAt(snapshot, ['items']))).toBe(true);
@@ -115,9 +88,7 @@ describe('native JSON documents', () => {
   });
 
   it('displays an incomplete draft while refusing to submit it', () => {
-    const draft = {
-      nested: [new IncompleteJSON('{"value":', 'Finish the value')]
-    };
+    const draft = { nested: [new IncompleteJSON('{"value":', 'Finish the value')] };
 
     expect(nativeIssue(draft)).toBe('Finish the value');
     expect(nativeIssue({ nested: [true, null] })).toBeNull();
@@ -126,29 +97,20 @@ describe('native JSON documents', () => {
   });
 
   it('rejects values that cannot be submitted as JSON', () => {
-    expect(() => stringifyNativeJSON(Number.POSITIVE_INFINITY)).toThrow(
-      'Non-finite'
-    );
+    expect(() => stringifyNativeJSON(Number.POSITIVE_INFINITY)).toThrow('Non-finite');
     expect(() => stringifyNativeJSON(undefined)).toThrow('JSON value');
   });
 
   it('parses and serializes losslessly without ES2025 JSON.rawJSON', () => {
     const jsonGlobal = JSON as typeof JSON & { rawJSON?: unknown };
     const descriptor = Object.getOwnPropertyDescriptor(jsonGlobal, 'rawJSON');
-    Object.defineProperty(jsonGlobal, 'rawJSON', {
-      value: undefined,
-      configurable: true,
-      writable: true
-    });
+    Object.defineProperty(jsonGlobal, 'rawJSON', { value: undefined, configurable: true, writable: true });
     try {
-      const source =
-        '{"status":200,"configuration":{"limit":9007199254740993,"rate":1.2500e+2}}';
+      const source = '{"status":200,"configuration":{"limit":9007199254740993,"rate":1.2500e+2}}';
       const parsed = parseNativeJSON(source);
       expect(stringifyNativeJSON(parsed)).toBe(source);
 
-      expect(() => JSON.stringify(new NativeNumber('42'))).toThrow(
-        'stringifyNativeJSON'
-      );
+      expect(() => JSON.stringify(new NativeNumber('42'))).toThrow('stringifyNativeJSON');
     } finally {
       if (descriptor) Object.defineProperty(jsonGlobal, 'rawJSON', descriptor);
       else delete jsonGlobal.rawJSON;

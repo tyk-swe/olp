@@ -9,25 +9,15 @@
     delivery = $bindable(),
     memberships,
     sinkStripeAdvanced
-  }: {
-    delivery: SinkDelivery;
-    memberships: ProjectMembership[];
-    sinkStripeAdvanced: boolean;
-  } = $props();
+  }: { delivery: SinkDelivery; memberships: ProjectMembership[]; sinkStripeAdvanced: boolean } = $props();
 
   function removeCustomer(index: number) {
     if (delivery.format !== 'stripe') return;
-    delivery = {
-      ...delivery,
-      customers: delivery.customers.filter((_, position) => position !== index)
-    };
+    delivery = { ...delivery, customers: delivery.customers.filter((_, position) => position !== index) };
   }
   function addCustomer() {
     if (delivery.format !== 'stripe') return;
-    delivery = {
-      ...delivery,
-      customers: [...delivery.customers, { project: '', customer: '' }]
-    };
+    delivery = { ...delivery, customers: [...delivery.customers, { project: '', customer: '' }] };
   }
 </script>
 
@@ -41,13 +31,8 @@
     />
   </div>
   <div class="form-field">
-    <label for="sink-stripe-value">Meter value</label><select
-      id="sink-stripe-value"
-      bind:value={delivery.stripeValue}
-    >
-      {#each stripeMeterValues as option (option.value)}<option
-          value={option.value}
-        >
+    <label for="sink-stripe-value">Meter value</label><select id="sink-stripe-value" bind:value={delivery.stripeValue}>
+      {#each stripeMeterValues as option (option.value)}<option value={option.value}>
           {option.label}
         </option>{/each}
     </select>
@@ -57,9 +42,7 @@
     {#each delivery.customers as row, i (i)}
       <div class="customer-row">
         <select aria-label="Project" bind:value={row.project}>
-          {#each memberships as membership (membership.id)}<option
-              value={membership.id}
-            >
+          {#each memberships as membership (membership.id)}<option value={membership.id}>
               {membership.name ?? membership.id}
             </option>{/each}
         </select><input
@@ -78,13 +61,7 @@
         </button>
       </div>
     {/each}
-    <button
-      class="button button-secondary button-sm add"
-      type="button"
-      onclick={addCustomer}
-    >
-      Add mapping
-    </button>
+    <button class="button button-secondary button-sm add" type="button" onclick={addCustomer}> Add mapping </button>
   </fieldset>
   <div class="form-field full">
     <Advanced open={sinkStripeAdvanced}>

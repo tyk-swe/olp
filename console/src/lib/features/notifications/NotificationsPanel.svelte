@@ -11,9 +11,7 @@
   const access = useRole();
   const canManage = $derived(
     access.allows(
-      view === 'destinations'
-        ? 'POST /api/v1/notifications/destinations'
-        : 'POST /api/v1/notifications/rules'
+      view === 'destinations' ? 'POST /api/v1/notifications/destinations' : 'POST /api/v1/notifications/rules'
     )
   );
   const installationWide = $derived(holds(access.user, 'settings'));
@@ -25,17 +23,13 @@
   <NotificationDestinations
     {canManage}
     {installationWide}
-    canDelete={access.allows(
-      'DELETE /api/v1/notifications/destinations/{notification_destination_id}'
-    )}
+    canDelete={access.allows('DELETE /api/v1/notifications/destinations/{notification_destination_id}')}
   />
 {:else if view === 'rules'}
   <NotificationRules
     {canManage}
     {installationWide}
-    canDelete={access.allows(
-      'DELETE /api/v1/notifications/rules/{notification_rule_id}'
-    )}
+    canDelete={access.allows('DELETE /api/v1/notifications/rules/{notification_rule_id}')}
   />
 {:else}
   <NotificationDeliveries />

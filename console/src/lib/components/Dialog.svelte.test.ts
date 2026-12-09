@@ -25,11 +25,7 @@ describe('Dialog', () => {
     opener.focus();
     const { target, unmount } = mountWithState(
       Dialog,
-      {
-        title: 'Confirm action',
-        description: 'Review before continuing.',
-        children: contentWithAutofocus
-      },
+      { title: 'Confirm action', description: 'Review before continuing.', children: contentWithAutofocus },
       { attach: true }
     );
 
@@ -38,42 +34,24 @@ describe('Dialog', () => {
     expect(dialog?.getAttribute('aria-labelledby')).toBeTruthy();
     expect(dialog?.getAttribute('aria-describedby')).toBeTruthy();
     expect(document.activeElement).toBe(target.querySelector('#dialog-input'));
-    expect(document.documentElement.classList.contains('dialog-open')).toBe(
-      true
-    );
+    expect(document.documentElement.classList.contains('dialog-open')).toBe(true);
 
     await unmount();
-    expect(document.documentElement.classList.contains('dialog-open')).toBe(
-      false
-    );
+    expect(document.documentElement.classList.contains('dialog-open')).toBe(false);
     expect(document.activeElement).toBe(opener);
     opener.remove();
   });
 
   it('keeps html.dialog-open locked while another Dialog remains open and unlocks when the last unmounts', async () => {
-    const first = mountWithState(
-      Dialog,
-      { title: 'First', children: contentWithAutofocus },
-      { attach: true }
-    );
-    const second = mountWithState(
-      Dialog,
-      { title: 'Second', children: contentWithAutofocus },
-      { attach: true }
-    );
-    expect(document.documentElement.classList.contains('dialog-open')).toBe(
-      true
-    );
+    const first = mountWithState(Dialog, { title: 'First', children: contentWithAutofocus }, { attach: true });
+    const second = mountWithState(Dialog, { title: 'Second', children: contentWithAutofocus }, { attach: true });
+    expect(document.documentElement.classList.contains('dialog-open')).toBe(true);
 
     await second.unmount();
-    expect(document.documentElement.classList.contains('dialog-open')).toBe(
-      true
-    );
+    expect(document.documentElement.classList.contains('dialog-open')).toBe(true);
 
     await first.unmount();
-    expect(document.documentElement.classList.contains('dialog-open')).toBe(
-      false
-    );
+    expect(document.documentElement.classList.contains('dialog-open')).toBe(false);
   });
 
   it('reports closing only after the exit animation has finished', async () => {
@@ -100,11 +78,7 @@ describe('Dialog', () => {
     const onCloseDefault = vi.fn();
     const dismissible = mountWithState(
       Dialog,
-      {
-        title: 'Dismissible',
-        onClose: onCloseDefault,
-        children: contentWithAutofocus
-      },
+      { title: 'Dismissible', onClose: onCloseDefault, children: contentWithAutofocus },
       { attach: true }
     );
     dismissible.target.querySelector('dialog')?.click();
@@ -113,12 +87,7 @@ describe('Dialog', () => {
     const onCloseLocked = vi.fn();
     const locked = mountWithState(
       Dialog,
-      {
-        title: 'Locked',
-        dismissOnBackdrop: false,
-        onClose: onCloseLocked,
-        children: contentWithAutofocus
-      },
+      { title: 'Locked', dismissOnBackdrop: false, onClose: onCloseLocked, children: contentWithAutofocus },
       { attach: true }
     );
     const lockedDialog = locked.target.querySelector('dialog');
@@ -131,18 +100,11 @@ describe('Dialog', () => {
     const onClose = vi.fn();
     const { target } = mountWithState(
       Dialog,
-      {
-        title: 'Protected',
-        canClose: () => false,
-        onClose,
-        children: contentWithAutofocus
-      },
+      { title: 'Protected', canClose: () => false, onClose, children: contentWithAutofocus },
       { attach: true }
     );
     const dialog = target.querySelector('dialog');
-    target
-      .querySelector<HTMLButtonElement>('button[aria-label="Close"]')
-      ?.click();
+    target.querySelector<HTMLButtonElement>('button[aria-label="Close"]')?.click();
     dialog?.click();
     const cancel = new Event('cancel', { cancelable: true });
     dialog?.dispatchEvent(cancel);
@@ -158,19 +120,12 @@ describe('SecretDialog', () => {
     const onClose = vi.fn();
     const { target, unmount } = mountWithState(
       SecretDialog,
-      {
-        title: 'Copy this secret now.',
-        description: 'Shown once.',
-        onClose,
-        children: contentWithCloseAction
-      },
+      { title: 'Copy this secret now.', description: 'Shown once.', onClose, children: contentWithCloseAction },
       { attach: true }
     );
     const dialog = target.querySelector('dialog');
     expect(dialog?.classList.contains('dialog')).toBe(true);
-    expect(document.documentElement.classList.contains('dialog-open')).toBe(
-      true
-    );
+    expect(document.documentElement.classList.contains('dialog-open')).toBe(true);
 
     dialog?.click();
     expect(onClose).not.toHaveBeenCalled();
@@ -179,8 +134,6 @@ describe('SecretDialog', () => {
     expect(onClose).toHaveBeenCalledOnce();
 
     await unmount();
-    expect(document.documentElement.classList.contains('dialog-open')).toBe(
-      false
-    );
+    expect(document.documentElement.classList.contains('dialog-open')).toBe(false);
   });
 });

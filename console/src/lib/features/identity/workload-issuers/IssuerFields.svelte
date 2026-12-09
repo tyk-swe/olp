@@ -10,24 +10,14 @@
     existing,
     disabled,
     errors
-  }: {
-    draft: IssuerDraft;
-    existing: boolean;
-    disabled: boolean;
-    errors: FieldErrors<IssuerField>;
-  } = $props();
+  }: { draft: IssuerDraft; existing: boolean; disabled: boolean; errors: FieldErrors<IssuerField> } = $props();
 
   const id = $props.id();
 </script>
 
 <fieldset {disabled}>
   <div class="form-field">
-    <label for="issuer-name">Name</label><input
-      id="issuer-name"
-      bind:value={draft.name}
-      required
-      maxlength={100}
-    />
+    <label for="issuer-name">Name</label><input id="issuer-name" bind:value={draft.name} required maxlength={100} />
   </div>
   <div class="form-field">
     <label for="issuer-url">Issuer URL</label><input
@@ -36,9 +26,7 @@
       bind:value={draft.issuer}
       required
       readonly={existing}
-    /><small>
-      Must exactly match the token’s issuer. This identity cannot be renamed.
-    </small>
+    /><small> Must exactly match the token’s issuer. This identity cannot be renamed. </small>
   </div>
   <div class="form-field">
     <label for="issuer-jwks">JWKS URL</label><input
@@ -47,8 +35,7 @@
       bind:value={draft.jwks}
       required
     /><small>
-      Fetched through the separate identity egress policy. Redirects and unsafe
-      destinations are refused.
+      Fetched through the separate identity egress policy. Redirects and unsafe destinations are refused.
     </small>
   </div>
   <label class="check-field">
@@ -62,11 +49,7 @@
       rows={2}></textarea><small> Enter one exact audience per line. </small>
   </div>
   <fieldset class="algorithms">
-    <legend>
-      Signature algorithms
-    </legend>{#each SIGNATURE_ALGORITHMS as alg (alg)}<label
-        class="check-field"
-      >
+    <legend> Signature algorithms </legend>{#each SIGNATURE_ALGORITHMS as alg (alg)}<label class="check-field">
         <input
           type="checkbox"
           bind:group={draft.algorithms}
@@ -89,24 +72,17 @@
     required
   />
   <div class="form-field">
-    <label for="issuer-disabled-keys">
-      Disabled signing key IDs (one per line)
-    </label><textarea
+    <label for="issuer-disabled-keys"> Disabled signing key IDs (one per line) </label><textarea
       id="issuer-disabled-keys"
       bind:value={draft.disabledKeys}
       rows={2}></textarea>
   </div>
   <FormField label="Claim mappings (JSON)" error={errors.mappings}>
     {#snippet control(attributes)}
-      <textarea
-        {...attributes}
-        bind:value={draft.mappings}
-        rows={17}
-        spellcheck="false"></textarea><small>
-        Ordered mappings use exact string matches at JSON pointers. Create the
-        project template and route groups first. The first matching mapping
-        wins. An optional end_user_claim must contain a bounded machine
-        identifier; the gateway retains only its digest.
+      <textarea {...attributes} bind:value={draft.mappings} rows={17} spellcheck="false"></textarea><small>
+        Ordered mappings use exact string matches at JSON pointers. Create the project template and route groups first.
+        The first matching mapping wins. An optional end_user_claim must contain a bounded machine identifier; the
+        gateway retains only its digest.
       </small>
     {/snippet}
   </FormField>

@@ -9,8 +9,7 @@ it('keeps previous routes read only while the next page loads', async () => {
   serve(
     (request) => {
       const url = new URL(request.url);
-      if (url.searchParams.has('cursor'))
-        return new Promise<Response>(() => {});
+      if (url.searchParams.has('cursor')) return new Promise<Response>(() => {});
       if (url.pathname !== '/api/v1/routes') return json({ items: [] });
       return json({
         items: [
@@ -35,16 +34,12 @@ it('keeps previous routes read only while the next page loads', async () => {
   );
   const listState = $state(routeList.empty());
   const { target } = mountWithState(RouteList, { listState }, { attach: true });
-  await eventually(() =>
-    expect(findButton(target, 'Retire')?.disabled).toBe(false)
-  );
+  await eventually(() => expect(findButton(target, 'Retire')?.disabled).toBe(false));
 
   const next = [...target.querySelectorAll('button')].find(
     (button) => button.textContent?.trim() === 'Next' && !button.disabled
   )!;
   next.click();
 
-  await eventually(() =>
-    expect(findButton(target, 'Retire')?.disabled).toBe(true)
-  );
+  await eventually(() => expect(findButton(target, 'Retire')?.disabled).toBe(true));
 });

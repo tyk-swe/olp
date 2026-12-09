@@ -7,13 +7,7 @@
   import { useMutation } from '#lib/editing/action.svelte.js';
   import { focusFormError } from '#lib/editing/focusError.js';
   import QueryView from '#lib/components/QueryView.svelte';
-  import {
-    listIssuers,
-    saveIssuer,
-    issuerInput,
-    type Issuer,
-    type IssuerWrite
-  } from './api';
+  import { listIssuers, saveIssuer, issuerInput, type Issuer, type IssuerWrite } from './api';
   import { issuerDraft, validateIssuer, type IssuerField } from './issuerDraft';
   import IssuerFields from './IssuerFields.svelte';
   import { workloadIssuerKeys } from './workloadIssuerKeys';
@@ -73,19 +67,12 @@
       async () => {
         opened = false;
         notify(editing ? 'Workload issuer saved' : 'Workload issuer added');
-        await client.invalidateQueries(
-          { queryKey: workloadIssuerKeys.root },
-          { throwOnError: true }
-        );
+        await client.invalidateQueries({ queryKey: workloadIssuerKeys.root }, { throwOnError: true });
       },
       {
         failure: (cause, stage) =>
-          (stage === 'accept'
-            ? 'Issuer saved, but refreshing the view failed: '
-            : '') +
-          (cause instanceof Error
-            ? cause.message
-            : 'Unable to save the workload issuer.')
+          (stage === 'accept' ? 'Issuer saved, but refreshing the view failed: ' : '') +
+          (cause instanceof Error ? cause.message : 'Unable to save the workload issuer.')
       }
     );
     if (!accepted && opened) await focusFormError(form);
@@ -104,24 +91,16 @@
     saveWrite.dismiss();
     await disableWrite.submit(
       { input: { ...issuerInput(value), enabled: false }, current: value },
-      (attempt, attemptId) =>
-        saveIssuer(attempt.input, attemptId, attempt.current),
+      (attempt, attemptId) => saveIssuer(attempt.input, attemptId, attempt.current),
       async (saved) => {
         if (editing?.id === value.id) open(saved);
         notify('Issuer disabled');
-        await client.invalidateQueries(
-          { queryKey: workloadIssuerKeys.root },
-          { throwOnError: true }
-        );
+        await client.invalidateQueries({ queryKey: workloadIssuerKeys.root }, { throwOnError: true });
       },
       {
         failure: (cause, stage) =>
-          (stage === 'accept'
-            ? 'Issuer disabled, but refreshing the view failed: '
-            : '') +
-          (cause instanceof Error
-            ? cause.message
-            : 'Unable to disable the issuer.')
+          (stage === 'accept' ? 'Issuer disabled, but refreshing the view failed: ' : '') +
+          (cause instanceof Error ? cause.message : 'Unable to disable the issuer.')
       }
     );
   }
@@ -130,17 +109,11 @@
 <PageTitle title="Workload identity" />
 <div class="toolbar">
   <p class="lede">
-    Let workloads sign in with short-lived tokens from an issuer you trust, such
-    as a cloud or CI identity provider. No shared secret is handed out.
+    Let workloads sign in with short-lived tokens from an issuer you trust, such as a cloud or CI identity provider. No
+    shared secret is handed out.
   </p>
   {#if editable}<div class="page-actions">
-      <button
-        class="button button-primary"
-        disabled={busy}
-        onclick={() => open()}
-      >
-        New issuer
-      </button>
+      <button class="button button-primary" disabled={busy} onclick={() => open()}> New issuer </button>
     </div>{/if}
 </div>
 {#if pageError && !opened}<div class="problem">
@@ -160,11 +133,9 @@
     <table class="data-table">
       <thead>
         <tr>
-          <th scope="col">Name</th><th scope="col">Issuer URL</th><th
-            scope="col"
-          >
-            Status
-          </th><th scope="col"><span class="sr-only">Actions</span></th>
+          <th scope="col">Name</th><th scope="col">Issuer URL</th><th scope="col"> Status </th><th scope="col">
+            <span class="sr-only">Actions</span>
+          </th>
         </tr>
       </thead>
       <tbody>
@@ -223,21 +194,12 @@
         errors={saveWrite.fieldErrors}
       />
       {#if pending}<Callout>
-          The submitted configuration is locked for a safe retry. Reopen the
-          issuer to change it.
+          The submitted configuration is locked for a safe retry. Reopen the issuer to change it.
         </Callout>{/if}
       <FormErrorSummary message={saveWrite.error} />
       <div class="form-actions">
-        <button
-          class="button button-primary"
-          disabled={busy || !editable}
-          aria-busy={saveWrite.busy}
-        >
-          {saveWrite.busy
-            ? 'Saving…'
-            : pending
-              ? 'Retry save'
-              : 'Save workload issuer'}
+        <button class="button button-primary" disabled={busy || !editable} aria-busy={saveWrite.busy}>
+          {saveWrite.busy ? 'Saving…' : pending ? 'Retry save' : 'Save workload issuer'}
         </button><button
           type="button"
           class="button button-secondary"

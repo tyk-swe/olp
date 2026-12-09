@@ -4,10 +4,7 @@
   import NavIcon from '#lib/components/NavIcon.svelte';
   import type { SetupProgress } from './setupProgress';
 
-  const {
-    progress,
-    onRetry
-  }: { progress: SetupProgress; onRetry: () => void } = $props();
+  const { progress, onRetry }: { progress: SetupProgress; onRetry: () => void } = $props();
 </script>
 
 <section class="card section checklist" aria-labelledby="setup-checklist-title">
@@ -16,11 +13,7 @@
       {progress.complete ? 'Setup complete' : 'Publish your first route'}
     </h2>
     <span class="section-help completion">
-      {progress.loading
-        ? 'Checking…'
-        : progress.failed
-          ? 'Unknown'
-          : `${progress.completeCount} of 5`}
+      {progress.loading ? 'Checking…' : progress.failed ? 'Unknown' : `${progress.completeCount} of 5`}
     </span>
   </div>
 
@@ -39,11 +32,7 @@
     <div class="failure">
       <Callout tone="danger">
         Setup progress could not be refreshed.
-        {#snippet actions()}<button
-            class="button button-secondary button-sm"
-            type="button"
-            onclick={onRetry}
-          >
+        {#snippet actions()}<button class="button button-secondary button-sm" type="button" onclick={onRetry}>
             Try again
           </button>{/snippet}
       </Callout>
@@ -51,9 +40,7 @@
   {/if}
 
   {#if progress.complete}
-    <p class="section-help summary">
-      Your provider, models, route, and API key are configured.
-    </p>
+    <p class="section-help summary">Your provider, models, route, and API key are configured.</p>
   {:else}
     <ol>
       {#each progress.steps as step, index (step.label)}
@@ -66,10 +53,7 @@
             {/if}
           </span>
           <div>
-            <a
-              href={resolve(step.href)}
-              aria-current={step.current ? 'step' : undefined}
-            >
+            <a href={resolve(step.href)} aria-current={step.current ? 'step' : undefined}>
               {step.label}
             </a>
             <p>{step.description}</p>

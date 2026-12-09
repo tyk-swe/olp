@@ -33,9 +33,7 @@
     </thead>
     <tbody>
       {#each items as pool (pool.id)}
-        {@const ownerEmail = pool.owner_user_id
-          ? directory.members.get(pool.owner_user_id)
-          : undefined}
+        {@const ownerEmail = pool.owner_user_id ? directory.members.get(pool.owner_user_id) : undefined}
         <tr>
           <td><strong>{pool.name}</strong></td>
           <td>

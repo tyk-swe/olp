@@ -15,21 +15,12 @@
   import { errorMessage } from '#lib/management/http.js';
   import { projectQueries } from '#lib/domain/projects/queries.js';
   import { stateTitle } from '#lib/format.js';
-  import {
-    createInvestigation,
-    type InvestigationEvidence
-  } from './investigationApi';
-  import {
-    investigationServerFields,
-    validateInvestigationDraft,
-    type InvestigationField
-  } from './investigationDraft';
+  import { createInvestigation, type InvestigationEvidence } from './investigationApi';
+  import { investigationServerFields, validateInvestigationDraft, type InvestigationField } from './investigationDraft';
 
   const initialProject = page.url.searchParams.get('project') ?? '';
   const initialRun = page.url.searchParams.get('run') ?? '';
-  let evidence = $state<InvestigationEvidence[]>(
-    initialRun ? [{ kind: 'run', id: initialRun }] : []
-  );
+  let evidence = $state<InvestigationEvidence[]>(initialRun ? [{ kind: 'run', id: initialRun }] : []);
   let evidenceKind = $state<InvestigationEvidence['kind']>('run');
   const evidenceKindLabels: Record<InvestigationEvidence['kind'], string> = {
     run: 'Run',
@@ -44,12 +35,8 @@
   const saveAction = useMutation<InvestigationField>();
   const projects = createQuery(projectQueries.memberships);
   let projectID = $state(initialProject);
-  const writableProjects = $derived(
-    (projects.data ?? []).filter((project) => project.role === 'manager')
-  );
-  const validProject = $derived(
-    writableProjects.some((project) => project.id === projectID)
-  );
+  const writableProjects = $derived((projects.data ?? []).filter((project) => project.role === 'manager'));
+  const validProject = $derived(writableProjects.some((project) => project.id === projectID));
 
   function addEvidence() {
     if (!evidenceID.trim()) {
@@ -70,9 +57,7 @@
     const form = event.currentTarget;
     if (saveAction.busy) return;
     if (holdsIncompleteDateTime(form)) {
-      saveAction.check(
-        formProblem('Finish or clear the date and time fields.')
-      );
+      saveAction.check(formProblem('Finish or clear the date and time fields.'));
       await focusFormError(form);
       return;
     }
@@ -117,11 +102,7 @@
   <Callout tone="danger" title="Project memberships didn’t load">
     {errorMessage(projects.error)}
     {#snippet actions()}
-      <button
-        class="button button-secondary button-sm"
-        type="button"
-        onclick={() => projects.refetch()}
-      >
+      <button class="button button-secondary button-sm" type="button" onclick={() => projects.refetch()}>
         Retry memberships
       </button>
     {/snippet}
@@ -159,32 +140,14 @@
       <label class="form-field">
         Tool <input name="tool" maxlength="256" />
       </label>
-      <FormField
-        label="Minimum duration (ms)"
-        error={saveAction.fieldErrors.minDuration}
-      >
+      <FormField label="Minimum duration (ms)" error={saveAction.fieldErrors.minDuration}>
         {#snippet control(attributes)}
-          <input
-            {...attributes}
-            type="number"
-            name="min_duration_ms"
-            min="0"
-            step="1"
-          />
+          <input {...attributes} type="number" name="min_duration_ms" min="0" step="1" />
         {/snippet}
       </FormField>
-      <FormField
-        label="Maximum duration (ms)"
-        error={saveAction.fieldErrors.maxDuration}
-      >
+      <FormField label="Maximum duration (ms)" error={saveAction.fieldErrors.maxDuration}>
         {#snippet control(attributes)}
-          <input
-            {...attributes}
-            type="number"
-            name="max_duration_ms"
-            min="0"
-            step="1"
-          />
+          <input {...attributes} type="number" name="max_duration_ms" min="0" step="1" />
         {/snippet}
       </FormField>
       <label class="form-field">
@@ -199,10 +162,7 @@
   </fieldset>
   <fieldset>
     <legend>Evidence references ({evidence.length} of 100)</legend>
-    <p class="section-help">
-      References must belong to the chosen project. Source evidence may expire
-      independently.
-    </p>
+    <p class="section-help">References must belong to the chosen project. Source evidence may expire independently.</p>
     {#if evidence.length}
       <ul>
         {#each evidence as item, index (index)}
@@ -212,8 +172,7 @@
               class="button button-quiet button-sm"
               type="button"
               aria-label={`Remove ${item.kind} ${item.id}`}
-              onclick={() =>
-                (evidence = evidence.filter((_, i) => i !== index))}
+              onclick={() => (evidence = evidence.filter((_, i) => i !== index))}
             >
               Remove
             </button>
@@ -233,13 +192,7 @@
       <label class="form-field">
         Evidence ID <input bind:value={evidenceID} />
       </label>
-      <button
-        class="button button-secondary"
-        type="button"
-        onclick={addEvidence}
-      >
-        Add evidence
-      </button>
+      <button class="button button-secondary" type="button" onclick={addEvidence}> Add evidence </button>
     </div>
     {#if evidenceError}<p class="inline-problem" role="alert">
         {evidenceError}
@@ -247,12 +200,7 @@
   </fieldset>
   <FormField label="Summary" error={saveAction.fieldErrors.summary}>
     {#snippet control(attributes)}
-      <textarea
-        {...attributes}
-        name="summary"
-        required
-        maxlength="4096"
-        rows="5"></textarea>
+      <textarea {...attributes} name="summary" required maxlength="4096" rows="5"></textarea>
     {/snippet}
   </FormField>
   <div class="form-actions is-sticky">

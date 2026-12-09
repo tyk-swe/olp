@@ -4,10 +4,7 @@
   import ProjectScopeField from '#lib/domain/projects/ProjectScopeField.svelte';
   import { usePrincipalLifetime } from '#lib/editing/mutationIntent.svelte.js';
   import { destinationTypes, isChat } from './presentation';
-  import {
-    newDestinationDraft,
-    type DestinationDraft
-  } from './destinationDraft';
+  import { newDestinationDraft, type DestinationDraft } from './destinationDraft';
 
   let {
     busy,
@@ -28,11 +25,7 @@
   let draft = $state<DestinationDraft>(newDestinationDraft('webhook'));
 
   function resetDestinationForm() {
-    draft = newDestinationDraft(draft.type, {
-      name: '',
-      url: '',
-      projectId: draft.projectId
-    });
+    draft = newDestinationDraft(draft.type, { name: '', url: '', projectId: draft.projectId });
   }
 
   usePrincipalLifetime(resetDestinationForm);
@@ -57,20 +50,14 @@
       <fieldset disabled={busy}>
         <div class="form-grid">
           <div class="form-field">
-            <label for="dest-name">Name</label><input
-              id="dest-name"
-              bind:value={draft.name}
-              required
-            />
+            <label for="dest-name">Name</label><input id="dest-name" bind:value={draft.name} required />
           </div>
           <div class="form-field">
             <label for="dest-type">Type</label><select
               id="dest-type"
               value={draft.type}
               onchange={(event) => {
-                const selected = destinationTypes.find(
-                  (option) => option.value === event.currentTarget.value
-                );
+                const selected = destinationTypes.find((option) => option.value === event.currentTarget.value);
                 if (selected)
                   draft = newDestinationDraft(selected.value, {
                     name: draft.name,
@@ -79,19 +66,15 @@
                   });
               }}
             >
-              {#each destinationTypes as option (option.value)}<option
-                  value={option.value}
-                >
+              {#each destinationTypes as option (option.value)}<option value={option.value}>
                   {option.label}
                 </option>{/each}
             </select>
           </div>
           <div class="form-field">
             <label for="dest-url">
-              {#if draft.type === 'slack' || draft.type === 'msteams' || draft.type === 'discord'}Channel
-                origin URL{:else if draft.type === 'pagerduty'}Events API
-                endpoint{:else if draft.type === 'email'}SMTP URL{:else}Webhook
-                URL{/if}
+              {#if draft.type === 'slack' || draft.type === 'msteams' || draft.type === 'discord'}Channel origin URL{:else if draft.type === 'pagerduty'}Events
+                API endpoint{:else if draft.type === 'email'}SMTP URL{:else}Webhook URL{/if}
             </label><input
               id="dest-url"
               type="url"
@@ -106,11 +89,7 @@
                     : 'https://hooks.example.com/olp'}
             />
           </div>
-          <ProjectScopeField
-            id="dest-project"
-            bind:value={draft.projectId}
-            unassigned={installationWide}
-          />
+          <ProjectScopeField id="dest-project" bind:value={draft.projectId} unassigned={installationWide} />
           {#if draft.type === 'slack' || draft.type === 'msteams' || draft.type === 'discord'}
             <div class="form-field">
               <label for="dest-webhook-url">Channel webhook URL</label><input
@@ -120,10 +99,7 @@
                 required
                 placeholder="Full tokenized webhook URL, sealed"
               />
-              <small>
-                Stored sealed and never shown again. It must use the same origin
-                as the URL above.
-              </small>
+              <small> Stored sealed and never shown again. It must use the same origin as the URL above. </small>
             </div>
           {:else if draft.type === 'pagerduty'}
             <div class="form-field">
@@ -145,9 +121,7 @@
               />
             </div>
             <div class="form-field">
-              <label for="dest-email-to">
-                To addresses (one per line)
-              </label><textarea
+              <label for="dest-email-to"> To addresses (one per line) </label><textarea
                 id="dest-email-to"
                 bind:value={draft.to}
                 required
@@ -209,14 +183,7 @@
         >
           {busy ? 'Creating…' : 'Create destination'}
         </button>
-        <button
-          class="button button-secondary"
-          type="button"
-          disabled={busy}
-          onclick={close}
-        >
-          Cancel
-        </button>
+        <button class="button button-secondary" type="button" disabled={busy} onclick={close}> Cancel </button>
       </div>
     </form>
   {/snippet}

@@ -21,10 +21,7 @@
     retry: false
   }));
   type Outcome = components['schemas']['MCPToolCallResolveRequest']['outcome'];
-  const outcomeLabels: Record<Outcome, string> = {
-    settled: 'Settled',
-    not_accepted: 'Not accepted'
-  };
+  const outcomeLabels: Record<Outcome, string> = { settled: 'Settled', not_accepted: 'Not accepted' };
   let outcome = $state<Outcome>('settled');
   let evidence = $state('');
   let cost = $state('0');
@@ -34,9 +31,7 @@
     const body = {
       outcome,
       evidence_digest: evidence,
-      ...(outcome === 'settled'
-        ? { observed_cost: cost, observed_charge: charge }
-        : {})
+      ...(outcome === 'settled' ? { observed_cost: cost, observed_charge: charge } : {})
     };
     await action.submit(
       { id: callID, body },
@@ -52,10 +47,7 @@
 </script>
 
 <PageTitle title="Tool call" />
-<PageHeader
-  title="Tool call"
-  back={{ href: resolve('activity/tool-calls'), label: 'All tool calls' }}
-/>
+<PageHeader title="Tool call" back={{ href: resolve('activity/tool-calls'), label: 'All tool calls' }} />
 <QueryView query={call} loading="Loading tool call…" updating={call.isFetching}>
   {#if call.data}
     <p class="section">
@@ -66,9 +58,8 @@
       <form class="card form-card" onsubmit={submit}>
         <h2>Resolve reserved amounts</h2>
         <p class="inline-status">
-          Review upstream evidence before resolving this call. Resolution
-          settles the held amounts or records proof that the upstream never
-          accepted the call.
+          Review upstream evidence before resolving this call. Resolution settles the held amounts or records proof that
+          the upstream never accepted the call.
         </p>
         <label class="form-field">
           Outcome<select bind:value={outcome}>
@@ -78,39 +69,21 @@
           </select>
         </label>
         <label class="form-field">
-          Evidence SHA256 digest<input
-            required
-            pattern={'[a-f0-9]{64}'}
-            bind:value={evidence}
-          />
+          Evidence SHA256 digest<input required pattern={'[a-f0-9]{64}'} bind:value={evidence} />
         </label>
         {#if outcome === 'settled'}
           <label class="form-field">
-            Observed cost<input
-              required
-              pattern="[0-9]+(\.[0-9]+)?"
-              bind:value={cost}
-            />
+            Observed cost<input required pattern="[0-9]+(\.[0-9]+)?" bind:value={cost} />
           </label>
           <label class="form-field">
-            Observed charge<input
-              required
-              pattern="[0-9]+(\.[0-9]+)?"
-              bind:value={charge}
-            />
+            Observed charge<input required pattern="[0-9]+(\.[0-9]+)?" bind:value={charge} />
           </label>
         {/if}
         <label class="check-field">
           <input type="checkbox" required />I reviewed the evidence and amounts
         </label>
         <div class="page-actions">
-          <button
-            class="button button-primary"
-            disabled={action.busy}
-            aria-busy={action.busy}
-          >
-            Resolve call
-          </button>
+          <button class="button button-primary" disabled={action.busy} aria-busy={action.busy}> Resolve call </button>
         </div>
       </form>
     {/if}

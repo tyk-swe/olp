@@ -1,23 +1,12 @@
 <script lang="ts">
   import Advanced from '#lib/components/Advanced.svelte';
   import Fields from './AttributionBudgetFields.svelte';
-  import {
-    budgetError,
-    budgetForm,
-    budgetInput
-  } from './attributionBudgetPolicy';
-  import {
-    getProjectAttributionBudgets,
-    putProjectAttributionBudgets,
-    type ProjectAttributionBudgets
-  } from './api';
+  import { budgetError, budgetForm, budgetInput } from './attributionBudgetPolicy';
+  import { getProjectAttributionBudgets, putProjectAttributionBudgets, type ProjectAttributionBudgets } from './api';
   import { projectKeys } from '#lib/domain/projects/projectKeys.js';
   import ProjectPolicyEditor from './ProjectPolicyEditor.svelte';
 
-  let {
-    projectId,
-    editable = true
-  }: { projectId: string; editable?: boolean } = $props();
+  let { projectId, editable = true }: { projectId: string; editable?: boolean } = $props();
 </script>
 
 <ProjectPolicyEditor
@@ -41,8 +30,8 @@
           {#each Object.entries(doc.usage) as [label, values] (label)}
             {#each Object.entries(values) as [value, usage] (value)}
               <li>
-                {label}={value}: ${usage.daily.accrued} today, ${usage.weekly
-                  ?.accrued ?? '0'} this week, ${usage.monthly.accrued} this month.
+                {label}={value}: ${usage.daily.accrued} today, ${usage.weekly?.accrued ?? '0'} this week, ${usage
+                  .monthly.accrued} this month.
                 {usage.unpriced_attempts} unpriced attempts this month.
               </li>
             {/each}

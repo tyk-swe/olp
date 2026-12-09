@@ -12,12 +12,7 @@ describe('route selector input', () => {
           operations: ['generation'],
           streaming: true,
           min_input_tokens: 10,
-          classifier: {
-            route: 'classifier',
-            labels: ['technical'],
-            timeout_ms: 1000,
-            min_score: 0.8
-          }
+          classifier: { route: 'classifier', labels: ['technical'], timeout_ms: 1000, min_score: 0.8 }
         },
         tags: ['large']
       },

@@ -1,13 +1,7 @@
 import type { ReadonlyURLSearchParams } from '$app/state';
-import type {
-  AuditEvent,
-  AuditFilters
-} from '#lib/features/access/audit/api.js';
+import type { AuditEvent, AuditFilters } from '#lib/features/access/audit/api.js';
 import { AUDIT_PAGE_SIZE } from '#lib/management/pageSizes.js';
-import {
-  filteredListState,
-  type FilteredListState
-} from '#lib/listing/pagination.js';
+import { filteredListState, type FilteredListState } from '#lib/listing/pagination.js';
 import {
   formTimeValue,
   preservedTime,
@@ -42,25 +36,14 @@ const params = {
   occurredBefore: 'occurred_before'
 } as const;
 
-export const AUDIT_RANGE_MESSAGE =
-  'Occurred before must be later than occurred after.';
+export const AUDIT_RANGE_MESSAGE = 'Occurred before must be later than occurred after.';
 
-function auditRangeError(
-  state: AuditForm,
-  applied?: AuditQuery
-): string | null {
+function auditRangeError(state: AuditForm, applied?: AuditQuery): string | null {
   const query = auditFilters(state, applied);
-  return rangeProblem(
-    query.occurred_after,
-    query.occurred_before,
-    AUDIT_RANGE_MESSAGE
-  );
+  return rangeProblem(query.occurred_after, query.occurred_before, AUDIT_RANGE_MESSAGE);
 }
 
-export function auditFilters(
-  state: AuditForm,
-  applied?: AuditQuery
-): AuditQuery {
+export function auditFilters(state: AuditForm, applied?: AuditQuery): AuditQuery {
   return {
     limit: AUDIT_PAGE_SIZE,
     action: state.action.trim() || undefined,
@@ -69,10 +52,7 @@ export function auditFilters(
     actor_user_id: state.actorUserId.trim() || undefined,
     outcome: state.outcome || undefined,
     occurred_after: preservedTime(state.occurredAfter, applied?.occurred_after),
-    occurred_before: preservedTime(
-      state.occurredBefore,
-      applied?.occurred_before
-    )
+    occurred_before: preservedTime(state.occurredBefore, applied?.occurred_before)
   };
 }
 
@@ -89,15 +69,10 @@ export const auditList = filteredListState({
   toQuery: auditFilters
 });
 
-export function auditProblem(
-  form: AuditForm,
-  fromUrl = false,
-  applied?: AuditQuery
-): string | null {
+export function auditProblem(form: AuditForm, fromUrl = false, applied?: AuditQuery): string | null {
   const actor = uuidProblem([[form.actorUserId, 'Actor user ID']]);
   if (actor) return actor;
-  if (form.outcome && !['success', 'failure'].includes(form.outcome))
-    return `Unknown audit outcome: ${form.outcome}`;
+  if (form.outcome && !['success', 'failure'].includes(form.outcome)) return `Unknown audit outcome: ${form.outcome}`;
   return (
     timeProblem(
       [
@@ -138,12 +113,7 @@ export const auditUrl: ListUrlSpec<AuditListState> = {
 };
 
 type AuditActor = Pick<AuditEvent, 'actor_type'> &
-  Partial<
-    Pick<
-      AuditEvent,
-      'actor_label' | 'actor_user_id' | 'actor_management_token_id'
-    >
-  >;
+  Partial<Pick<AuditEvent, 'actor_label' | 'actor_user_id' | 'actor_management_token_id'>>;
 
 /** Names who performed an audited action, keeping token actors distinct from system events. */
 export function auditActorLabel(event: AuditActor): string {

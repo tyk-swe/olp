@@ -2,17 +2,9 @@
 export const CHECKPOINT_STALE_SECONDS = 20;
 export const PENDING_RECOVERY_SECONDS = 35;
 
-export type AgeStatus = {
-  seconds: number | null;
-  label: string;
-  stale: boolean;
-  tone: '' | 'warning';
-};
+export type AgeStatus = { seconds: number | null; label: string; stale: boolean; tone: '' | 'warning' };
 
-export function secondsSince(
-  at: string | null | undefined,
-  now: number
-): number | null {
+export function secondsSince(at: string | null | undefined, now: number): number | null {
   if (!at) return null;
   const parsed = Date.parse(at);
   if (Number.isNaN(parsed)) return null;
@@ -33,12 +25,7 @@ export function formatAge(seconds: number | null | undefined): string {
 
 function status(seconds: number | null, threshold: number): AgeStatus {
   const stale = seconds !== null && seconds > threshold;
-  return {
-    seconds,
-    label: formatAge(seconds),
-    stale,
-    tone: stale ? 'warning' : ''
-  };
+  return { seconds, label: formatAge(seconds), stale, tone: stale ? 'warning' : '' };
 }
 
 export function ageStatus(

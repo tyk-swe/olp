@@ -8,15 +8,9 @@
 
   import { createQuery, keepPreviousData } from '@tanstack/svelte-query';
   import { logout } from '#lib/session/api.js';
-  import {
-    listSessionPage,
-    revokeSession
-  } from '#lib/features/identity/sessions/api.js';
+  import { listSessionPage, revokeSession } from '#lib/features/identity/sessions/api.js';
   import { authLifecycle } from '#lib/session/lifecycle.js';
-  import {
-    cursorPaginationProps,
-    emptyCursorHistory
-  } from '#lib/listing/pagination.js';
+  import { cursorPaginationProps, emptyCursorHistory } from '#lib/listing/pagination.js';
   import CursorPagination from '#lib/components/CursorPagination.svelte';
   import { formatDate } from '#lib/format.js';
 
@@ -26,33 +20,24 @@
 
   const sessions = createQuery(() => ({
     queryKey: profileKeys.sessions(pagination.cursor),
-    queryFn: ({ signal }) =>
-      listSessionPage(undefined, pagination.cursor, signal),
+    queryFn: ({ signal }) => listSessionPage(undefined, pagination.cursor, signal),
     placeholderData: keepPreviousData
   }));
-  const nextCursor = $derived(
-    sessions.isPlaceholderData ? undefined : sessions.data?.nextCursor
-  );
+  const nextCursor = $derived(sessions.isPlaceholderData ? undefined : sessions.data?.nextCursor);
 
   async function endSession(id: string, current: boolean) {
     if (revoke.busy || exit.busy) return;
     if (
       !(await confirmAction({
         title: current ? 'Sign out here?' : 'Sign out that session?',
-        body: current
-          ? 'You’ll go back to the sign-in page.'
-          : 'Whoever is using it is signed out right away.',
+        body: current ? 'You’ll go back to the sign-in page.' : 'Whoever is using it is signed out right away.',
         confirmLabel: 'Sign out',
         danger: true
       }))
     )
       return;
     if (current) {
-      await exit.run(
-        () => authLifecycle.endCurrentSession((signal) => logout(signal)),
-        undefined,
-        { key: id }
-      );
+      await exit.run(() => authLifecycle.endCurrentSession((signal) => logout(signal)), undefined, { key: id });
       return;
     }
     await revoke.run(
@@ -71,9 +56,7 @@
   <div class="section-heading">
     <div>
       <h2 id="sessions-title">Active sessions</h2>
-      <p class="section-help">
-        Review signed-in browsers and revoke anything you do not recognize.
-      </p>
+      <p class="section-help">Review signed-in browsers and revoke anything you do not recognize.</p>
     </div>
     <button
       class="button button-secondary button-sm"
@@ -103,18 +86,14 @@
               <strong>
                 {session.current ? 'Current session' : 'Browser session'}
               </strong>
-              {#if session.current}<span class="badge success">
-                  This device
-                </span>{/if}
+              {#if session.current}<span class="badge success"> This device </span>{/if}
             </div>
             <p>
               Last verified {formatDate(session.last_seen_at)} · Expires
               {formatDate(session.expires_at)}
             </p>
             <small>
-              {session.browser_hint || 'Unknown browser'} · Created {formatDate(
-                session.created_at
-              )}
+              {session.browser_hint || 'Unknown browser'} · Created {formatDate(session.created_at)}
             </small>
           </div>
           <button
@@ -133,10 +112,7 @@
       {/each}
     </ul>
     {#if pagination.history.length > 0 || nextCursor}
-      <CursorPagination
-        {...cursorPaginationProps(pagination, nextCursor)}
-        label="Session pages"
-      />
+      <CursorPagination {...cursorPaginationProps(pagination, nextCursor)} label="Session pages" />
     {/if}
   </QueryView>
 </section>

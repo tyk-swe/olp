@@ -36,10 +36,7 @@ it('collects mcp-servers pages without losing the cursor', async () => {
       ? json({ items: [{ id: 'second' }], next_cursor: null })
       : json({ items: [{ id: 'first' }], next_cursor: 'next-page' });
   });
-  expect((await api.listServers()).map((item) => item.id)).toEqual([
-    'first',
-    'second'
-  ]);
+  expect((await api.listServers()).map((item) => item.id)).toEqual(['first', 'second']);
 });
 
 it('reads and conditionally replaces exactly one server, preserving all submitted authorization data', async () => {
@@ -47,10 +44,7 @@ it('reads and conditionally replaces exactly one server, preserving all submitte
     name: 'Updated',
     endpoint: server.endpoint,
     enabled: true,
-    delegation: {
-      issuer: 'https://issuer.example.test',
-      audience: 'audience'
-    },
+    delegation: { issuer: 'https://issuer.example.test', audience: 'audience' },
     delegation_private_key: 'private-fixture',
     oauth: null
   };
@@ -64,15 +58,9 @@ it('reads and conditionally replaces exactly one server, preserving all submitte
     return json({ ...server, name: input.name, etag: 'after' });
   });
   expect(await api.getServer(id)).toEqual(server);
-  expect(await api.saveServer(server, input, 'server-write')).toEqual({
-    ...server,
-    name: 'Updated',
-    etag: 'after'
-  });
+  expect(await api.saveServer(server, input, 'server-write')).toEqual({ ...server, name: 'Updated', etag: 'after' });
   serve(() => json({ status: 409, title: 'Write identity already used' }, 409));
-  await expect(
-    api.saveServer(server, input, 'server-write')
-  ).rejects.toMatchObject({ problem: { status: 409 } });
+  await expect(api.saveServer(server, input, 'server-write')).rejects.toMatchObject({ problem: { status: 409 } });
 });
 
 it('previews a catalog without write identity and approves only the reviewed discovery', async () => {
@@ -101,14 +89,9 @@ it('previews a catalog without write identity and approves only the reviewed dis
     route(request, 'POST', `/api/v1/mcp-servers/${id}/catalog-approval`);
     expect(request.headers.get('If-Match')).toBe('"before"');
     expect(request.headers.get('Idempotency-Key')).toBe('catalog-write');
-    expect(await request.json()).toEqual({
-      protocol_version: '2025-11-25',
-      digest: 'b'.repeat(64)
-    });
+    expect(await request.json()).toEqual({ protocol_version: '2025-11-25', digest: 'b'.repeat(64) });
     return json({ ...server, revision: 2 });
   });
   expect(await api.previewServerCatalog(id)).toEqual(preview);
-  expect(
-    (await api.approveServerCatalog(preview, 'catalog-write')).revision
-  ).toBe(2);
+  expect((await api.approveServerCatalog(preview, 'catalog-write')).revision).toBe(2);
 });

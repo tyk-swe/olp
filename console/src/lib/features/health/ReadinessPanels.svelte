@@ -19,24 +19,15 @@
     readiness,
     observedAt,
     persistence
-  }: {
-    readiness: Readiness;
-    observedAt: number;
-    persistence: CreateQueryResult<UsageCompleteness> | null;
-  } = $props();
+  }: { readiness: Readiness; observedAt: number; persistence: CreateQueryResult<UsageCompleteness> | null } = $props();
 
   // Ages are measured against the moment the snapshot arrived, so a paused tab
   // does not silently age every checkpoint past its threshold.
   const ages = $derived.by(() => {
     const now = observedAt || Date.now();
     return {
-      planeProgress: ageStatus(
-        readiness.asynchronous_plane_last_progress_at,
-        now
-      ),
-      metadataCheckpoint: reportedAgeStatus(
-        readiness.request_metadata_consumer_heartbeat_age_seconds
-      ),
+      planeProgress: ageStatus(readiness.asynchronous_plane_last_progress_at, now),
+      metadataCheckpoint: reportedAgeStatus(readiness.request_metadata_consumer_heartbeat_age_seconds),
       metadataOldestPending: oldestPendingStatus(
         readiness.request_metadata_consumer_oldest_pending_at,
         readiness.request_metadata_consumer_oldest_pending_age_seconds,
@@ -83,12 +74,7 @@
   </article>
 {/snippet}
 
-{#snippet heading(
-  id: string,
-  title: string,
-  help: string,
-  state: string | undefined
-)}
+{#snippet heading(id: string, title: string, help: string, state: string | undefined)}
   <div class="section-heading">
     <div>
       <h2 {id}>{title}</h2>
@@ -153,16 +139,11 @@
       <div>
         <h2 id="persistence-title">Usage accounting</h2>
         <p class="section-help">
-          Last 24 hours. Missing or uncertain metadata is reported, never
-          silently counted as zero cost.
+          Last 24 hours. Missing or uncertain metadata is reported, never silently counted as zero cost.
         </p>
       </div>
       {#if persistence.data && !persistence.isError}
-        <span
-          class="badge"
-          class:success={persistence.data.complete}
-          class:warning={!persistence.data.complete}
-        >
+        <span class="badge" class:success={persistence.data.complete} class:warning={!persistence.data.complete}>
           {persistence.data.complete ? 'Complete' : 'Needs attention'}
         </span>
       {/if}
@@ -171,10 +152,7 @@
       query={persistence}
       compact
       loading="Checking usage accounting…"
-      failure={errorMessage(
-        persistence.error,
-        'Usage accounting completeness is unavailable.'
-      )}
+      failure={errorMessage(persistence.error, 'Usage accounting completeness is unavailable.')}
     >
       {#if persistence.data}
         <dl class="card facts">
@@ -186,21 +164,13 @@
             'Uncertain metadata epochs',
             formatInteger(persistence.data.uncertain_request_metadata_gap_count)
           )}
-          {@render fact(
-            'Incomplete requests',
-            formatInteger(persistence.data.incomplete_count)
-          )}
-          {@render fact(
-            'Unpriced requests',
-            formatInteger(persistence.data.unpriced_count)
-          )}
+          {@render fact('Incomplete requests', formatInteger(persistence.data.incomplete_count))}
+          {@render fact('Unpriced requests', formatInteger(persistence.data.unpriced_count))}
         </dl>
       {/if}
     </QueryView>
     <p class="section-link">
-      <a class="table-link" href={resolve('usage')}>
-        Open usage for priced totals and range coverage
-      </a>
+      <a class="table-link" href={resolve('usage')}> Open usage for priced totals and range coverage </a>
     </p>
   </section>
 {/if}
@@ -218,14 +188,8 @@
       readiness.request_metadata_complete ? 'Complete' : 'Incomplete',
       !readiness.request_metadata_complete
     )}
-    {@render fact(
-      'Pending acknowledgements',
-      formatInteger(readiness.request_metadata_consumer_pending_events)
-    )}
-    {@render fact(
-      'Stream lag',
-      formatInteger(readiness.request_metadata_consumer_lag_events)
-    )}
+    {@render fact('Pending acknowledgements', formatInteger(readiness.request_metadata_consumer_pending_events))}
+    {@render fact('Stream lag', formatInteger(readiness.request_metadata_consumer_lag_events))}
     {@render timedFact(
       'Oldest pending event',
       readiness.request_metadata_consumer_oldest_pending_at,
@@ -238,22 +202,10 @@
       ages.metadataCheckpoint,
       'No checkpoint'
     )}
-    {@render fact(
-      'Reclaimed events',
-      formatInteger(readiness.request_metadata_reclaimed_events_total)
-    )}
-    {@render fact(
-      'Recovered events',
-      formatInteger(readiness.request_metadata_recovered_events_total)
-    )}
-    {@render fact(
-      'Duplicate persistence',
-      formatInteger(readiness.request_metadata_duplicate_persistence_total)
-    )}
-    {@render fact(
-      'Open gateway epochs',
-      formatInteger(readiness.request_metadata_gateway_open_epochs)
-    )}
+    {@render fact('Reclaimed events', formatInteger(readiness.request_metadata_reclaimed_events_total))}
+    {@render fact('Recovered events', formatInteger(readiness.request_metadata_recovered_events_total))}
+    {@render fact('Duplicate persistence', formatInteger(readiness.request_metadata_duplicate_persistence_total))}
+    {@render fact('Open gateway epochs', formatInteger(readiness.request_metadata_gateway_open_epochs))}
     {@render fact(
       'Unresolved gateway epochs',
       formatInteger(readiness.request_metadata_gateway_unresolved_epochs),
@@ -261,14 +213,9 @@
     )}
     {@render fact(
       'Unresolved event lower bound',
-      formatInteger(
-        readiness.request_metadata_gateway_unresolved_event_lower_bound
-      )
+      formatInteger(readiness.request_metadata_gateway_unresolved_event_lower_bound)
     )}
-    {@render fact(
-      'Historical uncertain gaps',
-      formatInteger(readiness.request_metadata_historical_uncertain_gaps)
-    )}
+    {@render fact('Historical uncertain gaps', formatInteger(readiness.request_metadata_historical_uncertain_gaps))}
   </dl>
 </section>
 
@@ -280,10 +227,7 @@
     readiness.media_reconciliation
   )}
   <dl class="card facts">
-    {@render fact(
-      'Pending',
-      formatInteger(readiness.media_reconciliation_pending)
-    )}
+    {@render fact('Pending', formatInteger(readiness.media_reconciliation_pending))}
     {@render fact(
       'Stale',
       formatInteger(readiness.media_reconciliation_stale),
@@ -299,13 +243,7 @@
       formatInteger(readiness.media_reconciliation_gaps_total),
       (readiness.media_reconciliation_gaps_total ?? 0) > 0
     )}
-    {@render fact(
-      'Media spool',
-      spoolUsage(
-        readiness.media_spool_used_bytes,
-        readiness.media_spool_capacity_bytes
-      )
-    )}
+    {@render fact('Media spool', spoolUsage(readiness.media_spool_used_bytes, readiness.media_spool_capacity_bytes))}
   </dl>
   <p class="section-link">
     <a class="table-link" href={resolve('media-jobs')}>Open media jobs</a>

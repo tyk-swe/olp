@@ -7,10 +7,7 @@
   import { authLifecycle } from '#lib/session/lifecycle.js';
   import Callout from '#lib/components/Callout.svelte';
   import PageHeader from '#lib/components/PageHeader.svelte';
-  import {
-    PASSWORD_MAX_LENGTH,
-    PASSWORD_MIN_LENGTH
-  } from '#lib/passwordPolicy.js';
+  import { PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH } from '#lib/passwordPolicy.js';
   import {
     type OwnerFormValues,
     ownerServerFields,
@@ -31,9 +28,7 @@
   const errors = $derived(action.fieldErrors);
 
   function describedBy(field: keyof OwnerFormValues, hint?: string) {
-    const parts = [hint, errors[field] ? `${field}-error` : undefined].filter(
-      Boolean
-    );
+    const parts = [hint, errors[field] ? `${field}-error` : undefined].filter(Boolean);
     return parts.length ? parts.join(' ') : undefined;
   }
 
@@ -51,9 +46,7 @@
               display_name: values.displayName.trim(),
               // Omitted rather than sent blank: the API rejects an empty name and
               // applies its own default when the field is absent.
-              ...(installationName
-                ? { installation_name: installationName }
-                : {}),
+              ...(installationName ? { installation_name: installationName } : {}),
               email: values.email.trim(),
               password: values.password
             },
@@ -118,19 +111,11 @@
       maxlength="100"
       bind:value={values.installationName}
       aria-invalid={errors.installationName ? 'true' : undefined}
-      aria-describedby={describedBy(
-        'installationName',
-        'installation-name-hint'
-      )}
+      aria-describedby={describedBy('installationName', 'installation-name-hint')}
       disabled={action.busy}
     />
-    <small id="installation-name-hint">
-      Names this deployment in the console. Leave blank to keep the default.
-    </small>
-    {#if errors.installationName}<p
-        class="field-error"
-        id="installationName-error"
-      >
+    <small id="installation-name-hint"> Names this deployment in the console. Leave blank to keep the default. </small>
+    {#if errors.installationName}<p class="field-error" id="installationName-error">
         {errors.installationName}
       </p>{/if}
   </div>
@@ -190,10 +175,7 @@
       aria-describedby={describedBy('confirmPassword')}
       disabled={action.busy}
     />
-    {#if errors.confirmPassword}<p
-        class="field-error"
-        id="confirmPassword-error"
-      >
+    {#if errors.confirmPassword}<p class="field-error" id="confirmPassword-error">
         {errors.confirmPassword}
       </p>{/if}
   </div>
@@ -212,28 +194,19 @@
       disabled={action.busy}
     />
     <small id="setup-token-hint">
-      Print it on the server with <code>olp setup-token</code>. It is not saved
-      by this console.
+      Print it on the server with <code>olp setup-token</code>. It is not saved by this console.
     </small>
     {#if errors.setupToken}<p class="field-error" id="setupToken-error">
         {errors.setupToken}
       </p>{/if}
   </div>
 
-  <button
-    class="button button-primary"
-    type="submit"
-    disabled={action.busy}
-    aria-busy={action.busy}
-  >
+  <button class="button button-primary" type="submit" disabled={action.busy} aria-busy={action.busy}>
     {action.busy ? 'Creating owner…' : 'Create owner account'}
   </button>
 </form>
 
-<p class="privacy-note">
-  Credentials are sent only to this installation and are never written to
-  console storage.
-</p>
+<p class="privacy-note">Credentials are sent only to this installation and are never written to console storage.</p>
 
 <style>
   form {

@@ -75,15 +75,10 @@ export function newBillingImportForm(): BillingImportFormValues {
 function scopeLines(document: BillingImport): string {
   const scope = document.scope;
   if ('payer_account_id' in scope) return '';
-  if ('billing_scope' in scope)
-    return (scope.subscription_ids ?? []).join('\n');
+  if ('billing_scope' in scope) return (scope.subscription_ids ?? []).join('\n');
 
   const entries =
-    'project_ids' in scope
-      ? (scope.project_ids ?? [])
-      : 'workspace_ids' in scope
-        ? (scope.workspace_ids ?? [])
-        : [];
+    'project_ids' in scope ? (scope.project_ids ?? []) : 'workspace_ids' in scope ? (scope.workspace_ids ?? []) : [];
 
   return entries.join('\n');
 }
@@ -114,10 +109,7 @@ function lines(text: string): string[] {
     .filter(Boolean);
 }
 
-function scopeBody(
-  form: BillingImportFormValues,
-  kind: string
-): NonNullable<PutBillingImportInput['scope']> {
+function scopeBody(form: BillingImportFormValues, kind: string): NonNullable<PutBillingImportInput['scope']> {
   if (kind === 'bedrock') {
     const ids = lines(form.linkedAccounts);
     return {
@@ -154,18 +146,11 @@ function scopeBody(
 
 const unless = (met: unknown, message: string) => (met ? undefined : message);
 
-function bedrockProblems(
-  form: BillingImportFormValues,
-  editing: boolean
-): FieldErrors<BillingField> {
+function bedrockProblems(form: BillingImportFormValues, editing: boolean): FieldErrors<BillingField> {
   const linked = lines(form.linkedAccounts);
-  const keys =
-    (!editing || form.replaceCredential) && form.awsAuthMode === 'static';
+  const keys = (!editing || form.replaceCredential) && form.awsAuthMode === 'static';
   return {
-    payerAccount: unless(
-      /^\d{12}$/.test(form.payerAccount.trim()),
-      'Enter the 12-digit payer account ID'
-    ),
+    payerAccount: unless(/^\d{12}$/.test(form.payerAccount.trim()), 'Enter the 12-digit payer account ID'),
     bucket: unless(form.bucket.trim(), 'Enter the bucket'),
     reportPrefix: unless(form.reportPrefix.trim(), 'Enter the report prefix'),
     region: unless(form.region.trim(), 'Enter the region'),
@@ -173,33 +158,18 @@ function bedrockProblems(
       linked.length <= 100 && linked.every((id) => /^\d{12}$/.test(id)),
       'Enter at most 100 12-digit linked account IDs'
     ),
-    accessKeyId: unless(
-      !keys || form.accessKeyId.trim(),
-      'Enter an access key ID'
-    ),
-    secretAccessKey: unless(
-      !keys || form.secretAccessKey.trim(),
-      'Enter a secret access key'
-    )
+    accessKeyId: unless(!keys || form.accessKeyId.trim(), 'Enter an access key ID'),
+    secretAccessKey: unless(!keys || form.secretAccessKey.trim(), 'Enter a secret access key')
   };
 }
 
-function azureProblems(
-  form: BillingImportFormValues,
-  editing: boolean
-): FieldErrors<BillingField> {
+function azureProblems(form: BillingImportFormValues, editing: boolean): FieldErrors<BillingField> {
   const ids = lines(form.scopeText);
   const secret = form.authMode === 'azure_client_secret';
   return {
-    billingScope: unless(
-      form.billingScope.trim(),
-      'Enter the billing scope resource ID.'
-    ),
+    billingScope: unless(form.billingScope.trim(), 'Enter the billing scope resource ID.'),
     exportName: unless(form.exportName.trim(), 'Enter the export name.'),
-    storageAccount: unless(
-      form.storageAccount.trim(),
-      'Enter the storage account.'
-    ),
+    storageAccount: unless(form.storageAccount.trim(), 'Enter the storage account.'),
     container: unless(form.container.trim(), 'Enter the container.'),
     scopeText:
       ids.length > 100
@@ -208,16 +178,10 @@ function azureProblems(
             ids.every((id) => UUID.test(id)),
             'Subscription IDs must be UUIDs.'
           ),
-    authMode: unless(
-      editing || form.authMode,
-      'Choose an Azure credential mode.'
-    ),
+    authMode: unless(editing || form.authMode, 'Choose an Azure credential mode.'),
     tenantId: unless(!secret || form.tenantId.trim(), 'Enter the tenant ID.'),
     clientId: unless(!secret || form.clientId.trim(), 'Enter the client ID.'),
-    clientSecret: unless(
-      !secret || form.clientSecret,
-      'Enter the client secret.'
-    )
+    clientSecret: unless(!secret || form.clientSecret, 'Enter the client secret.')
   };
 }
 
@@ -229,44 +193,28 @@ function projectProblems(
   serviceAccount: Record<string, unknown> | undefined
 ): FieldErrors<BillingField> {
   const ids = lines(form.scopeText);
-  const rejected = ids.find(
-    (id) =>
-      !(kind === 'anthropic' && id === 'default') && !scopePattern.test(id)
-  );
+  const rejected = ids.find((id) => !(kind === 'anthropic' && id === 'default') && !scopePattern.test(id));
   const scopeText =
     ids.length > 100
       ? 'At most 100 scope IDs can be listed.'
-      : rejected &&
-        `${rejected} is not a valid ${kind === 'anthropic' ? 'workspace' : 'project'} ID.`;
+      : rejected && `${rejected} is not a valid ${kind === 'anthropic' ? 'workspace' : 'project'} ID.`;
   if (kind !== 'vertex_ai')
     return {
       scopeText,
-      adminKey: unless(
-        editing || form.adminKey.trim(),
-        'An admin key is required to create the import.'
-      )
+      adminKey: unless(editing || form.adminKey.trim(), 'An admin key is required to create the import.')
     };
   const usesKey = form.googleAuthMode === 'service_account';
   return {
     scopeText,
-    billingAccountID: unless(
-      form.billingAccountID.trim(),
-      'Enter the billing account ID.'
-    ),
-    bigQueryProjectID: unless(
-      form.bigQueryProjectID.trim(),
-      'Enter the BigQuery project ID.'
-    ),
+    billingAccountID: unless(form.billingAccountID.trim(), 'Enter the billing account ID.'),
+    bigQueryProjectID: unless(form.bigQueryProjectID.trim(), 'Enter the BigQuery project ID.'),
     datasetID: unless(form.datasetID.trim(), 'Enter the dataset ID.'),
     tableID: unless(form.tableID.trim(), 'Enter the detailed export table ID.'),
     adminKey: !usesKey
       ? undefined
       : !form.adminKey.trim()
         ? 'A service account key is required.'
-        : unless(
-            serviceAccount,
-            'The service account key must be a JSON object.'
-          )
+        : unless(serviceAccount, 'The service account key must be a JSON object.')
   };
 }
 
@@ -283,9 +231,7 @@ function credentialInput(
       auth_mode: 'static',
       access_key_id: form.accessKeyId.trim(),
       secret_access_key: form.secretAccessKey.trim(),
-      ...(form.sessionToken.trim()
-        ? { session_token: form.sessionToken.trim() }
-        : {})
+      ...(form.sessionToken.trim() ? { session_token: form.sessionToken.trim() } : {})
     };
   }
   if (kind === 'azure_openai') {
@@ -322,11 +268,7 @@ export function validateBillingImport(
         : projectProblems(form, kind, editing, scopePattern, serviceAccount);
   return validated<PutBillingImportInput, BillingField>(problems, () => {
     const credential = credentialInput(form, kind, editing, serviceAccount);
-    return {
-      enabled: form.enabled,
-      scope: scopeBody(form, kind),
-      ...(credential === undefined ? {} : { credential })
-    };
+    return { enabled: form.enabled, scope: scopeBody(form, kind), ...(credential === undefined ? {} : { credential }) };
   });
 }
 
@@ -352,10 +294,7 @@ export function billingImportServerFields(
   };
 }
 
-export function hydrateBillingImport(
-  document: BillingImport | null,
-  form: BillingImportFormValues
-): void {
+export function hydrateBillingImport(document: BillingImport | null, form: BillingImportFormValues): void {
   const scope = document?.scope;
   form.scopeText = document ? scopeLines(document) : '';
   const aws = scope && 'payer_account_id' in scope ? scope : null;

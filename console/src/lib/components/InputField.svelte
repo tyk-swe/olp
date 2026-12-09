@@ -4,30 +4,10 @@
 
   type Props = Omit<
     HTMLInputAttributes,
-    | 'id'
-    | 'value'
-    | 'aria-invalid'
-    | 'aria-describedby'
-    | 'bind:value'
-    | 'bind:checked'
-    | 'bind:group'
-    | 'bind:files'
-  > & {
-    label: string;
-    error: string | undefined;
-    hint?: string;
-    full?: boolean;
-    value: Value;
-  };
+    'id' | 'value' | 'aria-invalid' | 'aria-describedby' | 'bind:value' | 'bind:checked' | 'bind:group' | 'bind:files'
+  > & { label: string; error: string | undefined; hint?: string; full?: boolean; value: Value };
 
-  let {
-    label,
-    error,
-    hint,
-    full = false,
-    value = $bindable(),
-    ...input
-  }: Props = $props();
+  let { label, error, hint, full = false, value = $bindable(), ...input }: Props = $props();
 </script>
 
 <FormField {label} {error} {hint} {full}>

@@ -1,9 +1,6 @@
 <script lang="ts">
   import CursorPagination from '#lib/components/CursorPagination.svelte';
-  import {
-    cursorPaginationProps,
-    type CursorHistory
-  } from '#lib/listing/pagination.js';
+  import { cursorPaginationProps, type CursorHistory } from '#lib/listing/pagination.js';
 
   let {
     pagination,
@@ -35,9 +32,7 @@
   <CursorPagination
     {...cursorPaginationProps(
       pagination,
-      query.isError || query.isFetching || query.isPlaceholderData
-        ? null
-        : query.data?.nextCursor
+      query.isError || query.isFetching || query.isPlaceholderData ? null : query.data?.nextCursor
     )}
     {label}
   />

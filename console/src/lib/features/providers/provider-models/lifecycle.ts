@@ -5,10 +5,7 @@ export type ModelLifecycle = components['schemas']['ModelLifecycle'];
 /** Retirements this close count as imminent. */
 const RETIREMENT_WARNING_DAYS = 90;
 
-export type LifecycleNotice = {
-  tone: 'warning' | 'danger';
-  text: string;
-};
+export type LifecycleNotice = { tone: 'warning' | 'danger'; text: string };
 
 const DAY = 24 * 60 * 60 * 1000;
 
@@ -17,11 +14,7 @@ function day(date: string): number {
 }
 
 function startOfDay(today: Date): number {
-  return Date.UTC(
-    today.getUTCFullYear(),
-    today.getUTCMonth(),
-    today.getUTCDate()
-  );
+  return Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate());
 }
 
 /**
@@ -36,16 +29,11 @@ export function lifecycleNotice(
 ): LifecycleNotice | null {
   if (!lifecycle) return null;
   const now = startOfDay(today);
-  const replacement = lifecycle.replacement
-    ? ` Its vendor names ${lifecycle.replacement} as the replacement.`
-    : '';
+  const replacement = lifecycle.replacement ? ` Its vendor names ${lifecycle.replacement} as the replacement.` : '';
   if (lifecycle.retires_at) {
     const retires = day(lifecycle.retires_at);
     if (retires <= now)
-      return {
-        tone: 'danger',
-        text: `Retired by its vendor on ${lifecycle.retires_at}.${replacement}`
-      };
+      return { tone: 'danger', text: `Retired by its vendor on ${lifecycle.retires_at}.${replacement}` };
     const days = Math.ceil((retires - now) / DAY);
     if (days <= RETIREMENT_WARNING_DAYS)
       return {

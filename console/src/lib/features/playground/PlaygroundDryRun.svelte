@@ -13,9 +13,8 @@
 <details class="dry-run" bind:open={playground.dryRunOpen}>
   <summary>Inspect effective plan without running</summary>
   <p class="section-help">
-    Shows current target eligibility and, in Advanced mode, the native request
-    the interaction planner would prepare. Basic mode checks target eligibility
-    only. No provider inference, job, or tool is started, and nothing is billed.
+    Shows current target eligibility and, in Advanced mode, the native request the interaction planner would prepare.
+    Basic mode checks target eligibility only. No provider inference, job, or tool is started, and nothing is billed.
   </p>
   {#if playground.composer === 'advanced'}
     <div class="form-field">
@@ -24,8 +23,7 @@
         id="playground-inspect-dialect"
         value={playground.plan.inspection.dialect ?? ''}
         onchange={(event) => {
-          if (playground.plan.inspection.registeredNative)
-            playground.nativeDialect = event.currentTarget.value;
+          if (playground.plan.inspection.registeredNative) playground.nativeDialect = event.currentTarget.value;
           else playground.inspectDialect = event.currentTarget.value;
         }}
       >
@@ -34,28 +32,19 @@
           <option value={dialect}>{dialect}</option>
         {/each}
       </select>
-      <small>
-        The request JSON above must name this route when its native dialect
-        carries a model field.
-      </small>
+      <small> The request JSON above must name this route when its native dialect carries a model field. </small>
     </div>
   {/if}
   <div class="form-grid">
     <div class="form-field">
       <label for="playground-simulate-key">Evaluate as API key</label>
-      <select
-        id="playground-simulate-key"
-        bind:value={playground.simulateKeyId}
-        aria-describedby="simulate-key-help"
-      >
+      <select id="playground-simulate-key" bind:value={playground.simulateKeyId} aria-describedby="simulate-key-help">
         <option value="">No API key authority</option>
         {#each playground.apiKeys.data ?? [] as key (key.id)}
           {#if !key.revoked_at}<option value={key.id}>{key.name}</option>{/if}
         {/each}
       </select>
-      <small id="simulate-key-help">
-        Applies that key's route allowlist and scopes to the explanation.
-      </small>
+      <small id="simulate-key-help"> Applies that key's route allowlist and scopes to the explanation. </small>
     </div>
     <div class="form-field">
       <label for="playground-simulate-seed">Seed</label>
@@ -68,9 +57,7 @@
         aria-describedby="simulate-seed-help"
         onkeydown={handleSeedKeydown}
       />
-      <small id="simulate-seed-help">
-        Fixes weighted tie-breaks so the order is reproducible.
-      </small>
+      <small id="simulate-seed-help"> Fixes weighted tie-breaks so the order is reproducible. </small>
     </div>
   </div>
   {#if playground.simulationError}<p class="field-error" role="alert">

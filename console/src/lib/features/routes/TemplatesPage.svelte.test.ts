@@ -6,13 +6,7 @@ import { flushSync } from 'svelte';
 import { json, serve } from '#lib/session/test/transport.js';
 import type { ManagementOperation } from '#lib/management/requirements.js';
 import { eventually } from '#test/eventually.js';
-import {
-  findButton,
-  mountWithState,
-  reportedError,
-  setFieldValue,
-  submitForm
-} from '#test/mount.js';
+import { findButton, mountWithState, reportedError, setFieldValue, submitForm } from '#test/mount.js';
 import TemplatesPage from './TemplatesPage.svelte';
 
 it('requires confirmation before publishing template placements and displays skipped reasons', async () => {
@@ -63,9 +57,7 @@ it('requires confirmation before publishing template placements and displays ski
   expect(apply).not.toHaveBeenCalled();
   expect(target.textContent).toContain('publish generated routes immediately');
   button('Confirm apply template')?.click();
-  await eventually(() =>
-    expect(target.textContent).toContain('No active price')
-  );
+  await eventually(() => expect(target.textContent).toContain('No active price'));
   expect(apply.mock.calls[0][0].headers.get('Idempotency-Key')).toBeTruthy();
   expect(apply.mock.calls[0][0].headers.get('If-Match')).toBe('"version"');
   expect(target.textContent).toContain('Skipped');
@@ -96,18 +88,12 @@ it.each(['draft', 'conflict', 'project'] as const)(
         if (request.method === 'PUT') {
           writes(request);
           return json(
-            {
-              title: 'Changed elsewhere',
-              status: 412,
-              type: 'https://openllmproxy.dev/problems/etag_mismatch'
-            },
+            { title: 'Changed elsewhere', status: 412, type: 'https://openllmproxy.dev/problems/etag_mismatch' },
             412
           );
         }
         if (path.endsWith('/project-memberships'))
-          return json({
-            items: [{ id: 'project', name: 'Project', role: 'manager' }]
-          });
+          return json({ items: [{ id: 'project', name: 'Project', role: 'manager' }] });
         return path.endsWith('/template') ? detail() : json({ items: [value] });
       },
       ['read', 'configure']
@@ -116,53 +102,31 @@ it.each(['draft', 'conflict', 'project'] as const)(
     const button = (name: string) => findButton(target, name);
     await eventually(() => expect(button('Inspect and edit')).toBeDefined());
     button('Inspect and edit')?.click();
-    await eventually(() =>
-      expect(
-        (target.querySelector('form input') as HTMLInputElement)?.value
-      ).toBe('original')
-    );
+    await eventually(() => expect((target.querySelector('form input') as HTMLInputElement)?.value).toBe('original'));
     if (check === 'project') {
-      expect(
-        target.querySelector<HTMLSelectElement>('form select')?.disabled
-      ).toBe(true);
+      expect(target.querySelector<HTMLSelectElement>('form select')?.disabled).toBe(true);
       button('New template')?.click();
       flushSync();
-      expect(
-        target.querySelector<HTMLSelectElement>('form select')?.disabled
-      ).toBe(false);
+      expect(target.querySelector<HTMLSelectElement>('form select')?.disabled).toBe(false);
       return;
     }
     const name = target.querySelector('form input') as HTMLInputElement;
     setFieldValue(name, 'my-draft');
-    detail.mockImplementation(() =>
-      json({ ...value, name: 'remote', etag: 'remote' })
-    );
+    detail.mockImplementation(() => json({ ...value, name: 'remote', etag: 'remote' }));
     if (check === 'draft') {
-      await client.invalidateQueries({
-        queryKey: routeKeys.template(value.id)
-      });
+      await client.invalidateQueries({ queryKey: routeKeys.template(value.id) });
     }
     flushSync();
-    expect((target.querySelector('form input') as HTMLInputElement).value).toBe(
-      'my-draft'
-    );
-    target
-      .querySelector('form')
-      ?.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    expect((target.querySelector('form input') as HTMLInputElement).value).toBe('my-draft');
+    target.querySelector('form')?.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
     await eventually(() => expect(writes).toHaveBeenCalledOnce());
     expect(writes.mock.calls[0][0].headers.get('If-Match')).toBe('"before"');
-    await eventually(() =>
-      expect(target.textContent).toContain('Changed elsewhere')
-    );
+    await eventually(() => expect(target.textContent).toContain('Changed elsewhere'));
     await eventually(() => expect(button('Reload')?.disabled).toBe(false));
-    expect((target.querySelector('form input') as HTMLInputElement).value).toBe(
-      'my-draft'
-    );
+    expect((target.querySelector('form input') as HTMLInputElement).value).toBe('my-draft');
     button('Reload')?.click();
     flushSync();
-    expect((target.querySelector('form input') as HTMLInputElement).value).toBe(
-      'remote'
-    );
+    expect((target.querySelector('form input') as HTMLInputElement).value).toBe('remote');
   }
 );
 
@@ -179,10 +143,7 @@ it.each([false, true])(
           return json({ results: [], runtime_generation: null });
         }
         if (path === '/api/v1/routes' || path === '/api/v1/route-drafts')
-          return json({
-            items: applied.mock.calls.length ? [placed] : [],
-            next_cursor: null
-          });
+          return json({ items: applied.mock.calls.length ? [placed] : [], next_cursor: null });
         if (path === '/api/v1/project-memberships') return json({ items: [] });
         return json({
           items: [
@@ -202,16 +163,8 @@ it.each([false, true])(
     const { target, client } = mountWithState(TemplatesPage);
     const fetchListing = () =>
       publish
-        ? client.fetchQuery({
-            queryKey: routeKeys.page(),
-            queryFn: () => listRoutePage(),
-            staleTime: 60000
-          })
-        : client.fetchQuery({
-            queryKey: routeKeys.draftPage(),
-            queryFn: () => listRouteDraftPage(),
-            staleTime: 60000
-          });
+        ? client.fetchQuery({ queryKey: routeKeys.page(), queryFn: () => listRoutePage(), staleTime: 60000 })
+        : client.fetchQuery({ queryKey: routeKeys.draftPage(), queryFn: () => listRouteDraftPage(), staleTime: 60000 });
     expect((await fetchListing()).items).toEqual([]);
     const button = (label: string) => findButton(target, label);
     await eventually(() => expect(button('Apply template')).toBeDefined());
@@ -219,9 +172,7 @@ it.each([false, true])(
     flushSync();
     button('Confirm apply template')?.click();
     await eventually(() => expect(applied).toHaveBeenCalledOnce());
-    await eventually(() =>
-      expect(button('Apply template')?.disabled).toBe(false)
-    );
+    await eventually(() => expect(button('Apply template')?.disabled).toBe(false));
     expect((await fetchListing()).items).toEqual([placed]);
   }
 );
@@ -247,11 +198,7 @@ it('requires a fresh confirmation when the template changes from draft-only to p
     expect(request.headers.get('If-Match')).toBe('"new-version"');
     return json({ results: [], runtime_generation: null });
   });
-  const published = {
-    ...storedTemplate,
-    etag: 'new-version',
-    auto_publish: true
-  };
+  const published = { ...storedTemplate, etag: 'new-version', auto_publish: true };
   const templates = vi.fn(() => json({ items: [storedTemplate] }));
   serve(
     (request) => {
@@ -271,9 +218,7 @@ it('requires a fresh confirmation when the template changes from draft-only to p
 
   templates.mockImplementation(() => json({ items: [published] }));
   await client.invalidateQueries({ queryKey: routeKeys.templates() });
-  await eventually(() =>
-    expect(button('Confirm apply template')).toBeUndefined()
-  );
+  await eventually(() => expect(button('Confirm apply template')).toBeUndefined());
   expect(apply).not.toHaveBeenCalled();
 
   button('Apply template')?.click();
@@ -286,14 +231,7 @@ it('requires a fresh confirmation when the template changes from draft-only to p
 it('refreshes the template after a stale Apply is rejected', async () => {
   const apply = vi.fn((request: Request) =>
     request.headers.get('If-Match') === '"version"'
-      ? json(
-          {
-            type: 'https://openllmproxy.dev/problems/etag_mismatch',
-            status: 412,
-            title: 'Changed elsewhere'
-          },
-          412
-        )
+      ? json({ type: 'https://openllmproxy.dev/problems/etag_mismatch', status: 412, title: 'Changed elsewhere' }, 412)
       : json({ results: [], runtime_generation: null })
   );
   serve(
@@ -303,9 +241,7 @@ it('refreshes the template after a stale Apply is rejected', async () => {
       if (path.endsWith('/projects')) return json({ items: [] });
       return json({
         items: [
-          apply.mock.calls.length
-            ? { ...storedTemplate, etag: 'new-version', auto_publish: true }
-            : storedTemplate
+          apply.mock.calls.length ? { ...storedTemplate, etag: 'new-version', auto_publish: true } : storedTemplate
         ]
       });
     },
@@ -323,9 +259,7 @@ it('refreshes the template after a stale Apply is rejected', async () => {
   });
   button('Apply template')?.click();
   flushSync();
-  await eventually(() =>
-    expect(target.textContent).toContain('publish generated routes immediately')
-  );
+  await eventually(() => expect(target.textContent).toContain('publish generated routes immediately'));
   button('Confirm apply template')?.click();
   await eventually(() => expect(apply).toHaveBeenCalledTimes(2));
   expect(apply.mock.calls[1][0].headers.get('If-Match')).toBe('"new-version"');
@@ -335,9 +269,7 @@ function mountTemplates(operations: ManagementOperation[]) {
   serve((request) => {
     const path = new URL(request.url).pathname;
     if (path === '/api/v1/project-memberships') return json({ items: [] });
-    return path.endsWith('/route-templates')
-      ? json({ items: [storedTemplate] })
-      : json(storedTemplate);
+    return path.endsWith('/route-templates') ? json({ items: [storedTemplate] }) : json(storedTemplate);
   }, operations);
   const { target } = mountWithState(TemplatesPage);
   const button = (name: string) => findButton(target, name);
@@ -365,11 +297,7 @@ it('keeps an edited template draft when the operator declines to discard it', as
   const { target, button } = mountTemplates(['read', 'configure']);
   await eventually(() => expect(button('Inspect and edit')).toBeDefined());
   button('Inspect and edit')?.click();
-  await eventually(() =>
-    expect(
-      (target.querySelector('form input') as HTMLInputElement)?.value
-    ).toBe('stored')
-  );
+  await eventually(() => expect((target.querySelector('form input') as HTMLInputElement)?.value).toBe('stored'));
   const name = () => target.querySelector('form input') as HTMLInputElement;
   name().value = 'my-draft';
   name().dispatchEvent(new Event('input', { bubbles: true }));
@@ -393,17 +321,13 @@ it('reports a refused template at the field that holds the problem', async () =>
           {
             title: 'Validation failed',
             status: 422,
-            errors: {
-              slug_pattern: [{ code: 'invalid', message: 'Include {model}.' }]
-            }
+            errors: { slug_pattern: [{ code: 'invalid', message: 'Include {model}.' }] }
           },
           422
         );
       }
       if (path === '/api/v1/project-memberships') return json({ items: [] });
-      return path.endsWith('/route-templates')
-        ? json({ items: [storedTemplate] })
-        : json(storedTemplate);
+      return path.endsWith('/route-templates') ? json({ items: [storedTemplate] }) : json(storedTemplate);
     },
     ['read', 'configure']
   );
@@ -411,8 +335,7 @@ it('reports a refused template at the field that holds the problem', async () =>
   const button = (name: string) => findButton(target, name);
   await eventually(() => expect(button('Inspect and edit')).toBeDefined());
   button('Inspect and edit')?.click();
-  const control = (selector: string) =>
-    target.querySelector<HTMLInputElement>(`form ${selector}`)!;
+  const control = (selector: string) => target.querySelector<HTMLInputElement>(`form ${selector}`)!;
   await eventually(() => expect(control('input')?.value).toBe('stored'));
   const policy = control('textarea');
   const slug = [...target.querySelectorAll('label')].find(

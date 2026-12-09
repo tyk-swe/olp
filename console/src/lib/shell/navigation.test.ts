@@ -1,10 +1,7 @@
 import { setupProgress } from '#lib/features/overview/setupProgress.js';
 import { describe, expect, it } from 'vitest';
 import type { Grant } from '#lib/session/authorization.js';
-import {
-  MANAGEMENT_REQUIREMENTS,
-  type ManagementOperation
-} from '#lib/management/requirements.js';
+import { MANAGEMENT_REQUIREMENTS, type ManagementOperation } from '#lib/management/requirements.js';
 import {
   breadcrumbs,
   NAVIGATION_SECTIONS,
@@ -23,13 +20,8 @@ const everyOperation = [
 ] as ManagementOperation[];
 
 const fullGrant: Grant = { operations: everyOperation, access_scope: 'global' };
-const items = [
-  ...NAVIGATION_SECTIONS.flatMap((section) => section.items),
-  SETTINGS
-];
-const pages = items.flatMap((item) =>
-  (item.tabs ?? [item]).map((leaf) => [item.label, leaf.href] as const)
-);
+const items = [...NAVIGATION_SECTIONS.flatMap((section) => section.items), SETTINGS];
+const pages = items.flatMap((item) => (item.tabs ?? [item]).map((leaf) => [item.label, leaf.href] as const));
 
 describe('navigation', () => {
   it.each(pages)('highlights %s on %s and its detail pages', (label, href) => {
@@ -37,28 +29,22 @@ describe('navigation', () => {
     expect(owningItem(`${href}/detail`)?.label).toBe(label);
   });
 
-  it.each([false, true])(
-    'keeps setup links aligned with navigation when completed is %s',
-    (complete) => {
-      const progress = setupProgress({
-        loading: false,
-        failed: false,
-        activeProvider: true,
-        enabledModels: complete,
-        activeRoute: true,
-        apiKey: complete,
-        grant: fullGrant
-      });
-      const entries = paletteEntries(fullGrant);
-      const destination = (label: string) =>
-        entries.find((entry) => entry.label === label)?.href;
+  it.each([false, true])('keeps setup links aligned with navigation when completed is %s', (complete) => {
+    const progress = setupProgress({
+      loading: false,
+      failed: false,
+      activeProvider: true,
+      enabledModels: complete,
+      activeRoute: true,
+      apiKey: complete,
+      grant: fullGrant
+    });
+    const entries = paletteEntries(fullGrant);
+    const destination = (label: string) => entries.find((entry) => entry.label === label)?.href;
 
-      expect(`/${progress.steps[2].href}`).toBe(destination('Models'));
-      expect(`/${progress.steps[4].href}`).toBe(
-        destination(complete ? 'API keys' : 'Create an API key')
-      );
-    }
-  );
+    expect(`/${progress.steps[2].href}`).toBe(destination('Models'));
+    expect(`/${progress.steps[4].href}`).toBe(destination(complete ? 'API keys' : 'Create an API key'));
+  });
 
   it('gives pages nested under another item to their own owner', () => {
     expect(owningItem('/settings/profile')).toBe(PROFILE);
@@ -67,10 +53,7 @@ describe('navigation', () => {
   });
 
   it('opens an item on the first tab the grant can read', () => {
-    const members = visibleSections({
-      operations: ['access_read'],
-      access_scope: 'global'
-    })
+    const members = visibleSections({ operations: ['access_read'], access_scope: 'global' })
       .flatMap((section) => section.items)
       .find(({ item }) => item.label === 'Members');
 
@@ -79,21 +62,17 @@ describe('navigation', () => {
   });
 
   it('names the section, page and tab in breadcrumbs', () => {
-    expect(
-      breadcrumbs('/pricing/discounts', fullGrant).map(({ label }) => label)
-    ).toEqual(['Spend', 'Pricing', 'Discounts']);
+    expect(breadcrumbs('/pricing/discounts', fullGrant).map(({ label }) => label)).toEqual([
+      'Spend',
+      'Pricing',
+      'Discounts'
+    ]);
     expect(breadcrumbs('/', fullGrant)).toEqual([]);
   });
 
   it('links Members to Sessions for a viewer', () => {
-    const viewer: Grant = {
-      operations: ['read', 'usage', 'self'],
-      access_scope: 'global'
-    };
-    expect(breadcrumbs('/members/sessions', viewer)).toContainEqual({
-      label: 'Members',
-      href: '/members/sessions'
-    });
+    const viewer: Grant = { operations: ['read', 'usage', 'self'], access_scope: 'global' };
+    expect(breadcrumbs('/members/sessions', viewer)).toContainEqual({ label: 'Members', href: '/members/sessions' });
   });
 
   it('appends a detail crumb with a clickable parent link on nested routes', () => {
@@ -121,8 +100,6 @@ describe('navigation', () => {
         .map(({ label }) => label);
 
     expect(labels(fullGrant)).toContain('Create an API key');
-    expect(labels({ operations: ['read'], access_scope: 'global' })).toEqual(
-      []
-    );
+    expect(labels({ operations: ['read'], access_scope: 'global' })).toEqual([]);
   });
 });

@@ -28,9 +28,7 @@
   const saveAction = useMutation();
   const rowAction = useAction();
   const masterAction = useAction();
-  const error = $derived(
-    saveAction.error || rowAction.error || masterAction.error
-  );
+  const error = $derived(saveAction.error || rowAction.error || masterAction.error);
   let {
     canManageInstallation,
     canManageProjects,
@@ -75,10 +73,7 @@
   let policyRoute = $state('');
   let policySinkId = $state('');
   let policyRatio = $state('1');
-  let policyInclude = $state<string[]>([
-    'input',
-    'output'
-  ] satisfies CapturePolicy['include']);
+  let policyInclude = $state<string[]>(['input', 'output'] satisfies CapturePolicy['include']);
   let policyRedactors = $state<string[]>([]);
   let redactorName = $state('');
   let refreshRedactors = $state(false);
@@ -144,31 +139,17 @@
     await masterAction.run(
       () => updateCaptureConfiguration(config, { enabled: !config.enabled }),
       async () => {
-        await queryClient.invalidateQueries({
-          queryKey: observabilityKeys.capture()
-        });
+        await queryClient.invalidateQueries({ queryKey: observabilityKeys.capture() });
       },
-      {
-        key: 'master',
-        failure: (cause) => errorMessage(cause, 'Capture could not be changed.')
-      }
+      { key: 'master', failure: (cause) => errorMessage(cause, 'Capture could not be changed.') }
     );
   }
 
   async function submitPolicy(event: SubmitEvent) {
     event.preventDefault();
     const editing = editingPolicy;
-    const allowed = canMutate(
-      editing ? editing.project_id : policyProjectId || null
-    );
-    if (
-      !allowed ||
-      saveAction.busy ||
-      !policySinkId ||
-      !policyRatio.trim() ||
-      !policyInclude.length
-    )
-      return;
+    const allowed = canMutate(editing ? editing.project_id : policyProjectId || null);
+    if (!allowed || saveAction.busy || !policySinkId || !policyRatio.trim() || !policyInclude.length) return;
     const maxBytes = Number(policyMaxBytes);
     if (!Number.isInteger(maxBytes) || maxBytes < 1) {
       saveAction.check(formProblem('Max bytes must be a positive integer.'));
@@ -177,9 +158,7 @@
     rowAction.dismiss();
     masterAction.dismiss();
     const fields = {
-      ...(!editing ||
-      refreshRedactors ||
-      JSON.stringify(policyRedactors) !== JSON.stringify(editing.redact)
+      ...(!editing || refreshRedactors || JSON.stringify(policyRedactors) !== JSON.stringify(editing.redact)
         ? { redact: [...policyRedactors] }
         : {}),
       sink: policySinkId,
@@ -201,10 +180,7 @@
       creating = false;
       notify(editing ? 'Capture policy updated' : 'Capture policy created');
       resetPolicyForm();
-      await queryClient.invalidateQueries(
-        { queryKey: observabilityKeys.capturePolicies() },
-        { throwOnError: true }
-      );
+      await queryClient.invalidateQueries({ queryKey: observabilityKeys.capturePolicies() }, { throwOnError: true });
     };
     const feedback = {
       key: 'save',
@@ -213,24 +189,16 @@
           ? `Saved, but the list could not be refreshed. ${errorMessage(cause)}`
           : errorMessage(
               cause,
-              editing
-                ? 'The capture policy could not be updated.'
-                : 'The capture policy could not be created.'
+              editing ? 'The capture policy could not be updated.' : 'The capture policy could not be created.'
             )
     };
     if (editing) {
-      await saveAction.run(
-        () => updateCapturePolicy(editing, fields),
-        accept,
-        feedback
-      );
+      await saveAction.run(() => updateCapturePolicy(editing, fields), accept, feedback);
     } else {
       await saveAction.submit(
-        {
-          project_id: policyProjectId || null,
-          route_slug: policyRoute.trim() || null,
-          ...fields
-        } satisfies Parameters<typeof createCapturePolicy>[0],
+        { project_id: policyProjectId || null, route_slug: policyRoute.trim() || null, ...fields } satisfies Parameters<
+          typeof createCapturePolicy
+        >[0],
         (input, requestId) => createCapturePolicy(input, requestId),
         accept,
         feedback
@@ -245,15 +213,9 @@
     await rowAction.run(
       () => updateCapturePolicy(policy, { enabled: !policy.enabled }),
       async () => {
-        await queryClient.invalidateQueries({
-          queryKey: observabilityKeys.capturePolicies()
-        });
+        await queryClient.invalidateQueries({ queryKey: observabilityKeys.capturePolicies() });
       },
-      {
-        key: policy.id,
-        failure: (cause) =>
-          errorMessage(cause, 'The capture policy could not be updated.')
-      }
+      { key: policy.id, failure: (cause) => errorMessage(cause, 'The capture policy could not be updated.') }
     );
   }
 
@@ -274,22 +236,14 @@
       () => deleteCapturePolicy(policy),
       async () => {
         notify('Capture policy deleted.');
-        await queryClient.invalidateQueries({
-          queryKey: observabilityKeys.capturePolicies()
-        });
+        await queryClient.invalidateQueries({ queryKey: observabilityKeys.capturePolicies() });
       },
-      {
-        key: policy.id,
-        failure: (cause) =>
-          errorMessage(cause, 'The capture policy could not be deleted.')
-      }
+      { key: policy.id, failure: (cause) => errorMessage(cause, 'The capture policy could not be deleted.') }
     );
   }
 
   function sinkOptionLabel(id: string) {
-    const option = (sinkOptions.data ?? []).find(
-      (s) => s.export_sink_id === id
-    );
+    const option = (sinkOptions.data ?? []).find((s) => s.export_sink_id === id);
     return option ? `${option.name} (${option.type})` : id;
   }
 </script>
@@ -298,25 +252,17 @@
 
 <div class="warning">
   <Callout tone="warning">
-    Capture is opt-in and sends content from memory to an installation sink.
-    Policies without redactors capture <strong>unredacted</strong> content. Local
-    detectors check selected fields first and drop the whole capture if inspection
-    fails or is incomplete, but they can't guarantee that every secret or personal
-    detail is removed.
+    Capture is opt-in and sends content from memory to an installation sink. Policies without redactors capture <strong>
+      unredacted
+    </strong> content. Local detectors check selected fields first and drop the whole capture if inspection fails or is incomplete,
+    but they can't guarantee that every secret or personal detail is removed.
   </Callout>
 </div>
-<QueryView
-  query={captureConfig}
-  loading="Loading capture…"
-  errorTitle="Capture settings are unavailable."
-  compact
->
+<QueryView query={captureConfig} loading="Loading capture…" errorTitle="Capture settings are unavailable." compact>
   {#if captureConfig.data}
     <div class="toolbar">
       <p class="section-help">
-        Installation capture is {captureConfig.data.enabled
-          ? 'enabled'
-          : 'disabled'}.
+        Installation capture is {captureConfig.data.enabled ? 'enabled' : 'disabled'}.
         {#if !ownerOnly}Only the installation owner can change this.{/if}
       </p>
       {#if ownerOnly}

@@ -10,11 +10,7 @@
   import { formatDate, stateTitle } from '#lib/format.js';
   import { errorMessage } from '#lib/management/http.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
-  import {
-    requestRetainedReconciliation,
-    submitRetainedEvidence,
-    type ProviderResource
-  } from './api';
+  import { requestRetainedReconciliation, submitRetainedEvidence, type ProviderResource } from './api';
   import { draftRetainedEvidence } from './lifecycle';
   import {
     evidenceServerFields,
@@ -27,18 +23,10 @@
     resource,
     stale = false,
     changed
-  }: {
-    resource: ProviderResource;
-    stale?: boolean;
-    changed: () => void;
-  } = $props();
+  }: { resource: ProviderResource; stale?: boolean; changed: () => void } = $props();
   const access = useRole();
-  const canReconcile = $derived(
-    access.allows('POST /api/v1/provider-resources/{id}/reconcile')
-  );
-  const canEvidence = $derived(
-    access.allows('POST /api/v1/provider-resources/{id}/usage-evidence')
-  );
+  const canReconcile = $derived(access.allows('POST /api/v1/provider-resources/{id}/reconcile'));
+  const canEvidence = $derived(access.allows('POST /api/v1/provider-resources/{id}/usage-evidence'));
   let hint = $state('');
   let evidence = $state('');
   const controlAction = useAction<RetainedField>();
@@ -66,17 +54,13 @@
       () => requestRetainedReconciliation(selectedId, hint),
       () => {
         if (resource.id !== selectedId) return;
-        notify(
-          'Reconciliation scheduled. Refresh to inspect settlement progress.'
-        );
+        notify('Reconciliation scheduled. Refresh to inspect settlement progress.');
         changed();
       },
       {
         key: 'reconcile',
         failure: (error) =>
-          resource.id === selectedId
-            ? errorMessage(error, 'Reconciliation could not be scheduled.')
-            : '',
+          resource.id === selectedId ? errorMessage(error, 'Reconciliation could not be scheduled.') : '',
         serverFields: reconciliationServerFields
       }
     );
@@ -93,17 +77,13 @@
       () => submitRetainedEvidence(selectedId, checked.value),
       (result) => {
         if (resource.id !== selectedId) return;
-        notify(
-          `Usage evidence recorded. Settlement ${result.settlement_status ?? 'pending'}.`
-        );
+        notify(`Usage evidence recorded. Settlement ${result.settlement_status ?? 'pending'}.`);
         changed();
       },
       {
         key: 'evidence',
         failure: (error) =>
-          resource.id === selectedId
-            ? errorMessage(error, 'Usage evidence could not be recorded.')
-            : '',
+          resource.id === selectedId ? errorMessage(error, 'Usage evidence could not be recorded.') : '',
         serverFields: evidenceServerFields
       }
     );
@@ -111,11 +91,7 @@
   }
 </script>
 
-<section
-  bind:this={section}
-  class="card stack-card"
-  aria-label="Retained resource settlement controls"
->
+<section bind:this={section} class="card stack-card" aria-label="Retained resource settlement controls">
   <h2>Settlement · <code>{resource.id}</code></h2>
   <dl class="detail-list">
     <dt>State</dt>
@@ -124,9 +100,7 @@
     </dd>
     <dt>Expiry</dt>
     <dd>
-      {resource.expires_at
-        ? formatDate(resource.expires_at)
-        : 'Provider managed'}
+      {resource.expires_at ? formatDate(resource.expires_at) : 'Provider managed'}
     </dd>
   </dl>
   {#if resource.retained_settlement?.last_error}<Callout tone="warning">
@@ -141,27 +115,12 @@
       maxlength={512}
       disabled={busy}
     />
-    <p class="section-help">
-      A hint is verified against the original submission before a resource can
-      be adopted.
-    </p>
-    <button
-      class="button button-secondary"
-      type="button"
-      onclick={reconcile}
-      disabled={busy}
-    >
-      Reconcile
-    </button>
+    <p class="section-help">A hint is verified against the original submission before a resource can be adopted.</p>
+    <button class="button button-secondary" type="button" onclick={reconcile} disabled={busy}> Reconcile </button>
   {/if}
   {#if canEvidence}
     <form onsubmit={submitEvidence}>
-      <button
-        class="button button-secondary"
-        type="button"
-        onclick={draftEvidence}
-        disabled={busy}
-      >
+      <button class="button button-secondary" type="button" onclick={draftEvidence} disabled={busy}>
         Prepare usage evidence
       </button>
       <TextareaField
@@ -175,18 +134,10 @@
         required
       />
       <p class="section-help">
-        Use UTC interval boundaries and an evidence SHA-256 digest. Enter
-        verified quantities only; omitted quantities remain unknown. Terminal
-        evidence closes liability only after verified remote termination and
-        complete coverage.
+        Use UTC interval boundaries and an evidence SHA-256 digest. Enter verified quantities only; omitted quantities
+        remain unknown. Terminal evidence closes liability only after verified remote termination and complete coverage.
       </p>
-      <button
-        class="button button-primary"
-        type="submit"
-        disabled={busy || !evidence.trim()}
-      >
-        Record evidence
-      </button>
+      <button class="button button-primary" type="submit" disabled={busy || !evidence.trim()}> Record evidence </button>
     </form>
   {/if}
   <FormErrorSummary message={controlAction.error} />

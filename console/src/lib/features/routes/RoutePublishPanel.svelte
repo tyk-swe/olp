@@ -12,8 +12,7 @@
       (example) =>
         example.operation === editor.simulationOperation &&
         (editor.simulationDialect
-          ? (example.inspectDialect ?? example.nativeDialect) ===
-            editor.simulationDialect
+          ? (example.inspectDialect ?? example.nativeDialect) === editor.simulationDialect
           : (example.surface ?? 'openai') === editor.simulationSurface)
     )
   );
@@ -22,12 +21,10 @@
 <aside class="card publish-panel" aria-labelledby="publish-heading">
   <h2 id="publish-heading">Test before activation</h2>
   <p>
-    Save before you simulate or validate. Saving clears earlier validation, and
-    activation validates the saved draft.
+    Save before you simulate or validate. Saving clears earlier validation, and activation validates the saved draft.
   </p>
   {#if editor.policyDirty}<p role="status">
-      Save or reload the routing policy before previewing or activating this
-      route.
+      Save or reload the routing policy before previewing or activating this route.
     </p>{/if}
 
   {#if !editor.isNew && editor.draft.data}
@@ -53,17 +50,12 @@
       </button>
     </div>
     {#if editor.activation}
-      <Callout
-        tone="success"
-        title={`Revision ${editor.activation.revision} active`}
-      >
+      <Callout tone="success" title={`Revision ${editor.activation.revision} active`}>
         Runtime generation {editor.activation.runtime_generation.sequence}
         {#snippet actions()}
           <a
             class="button button-secondary button-sm"
-            href={resolve(
-              `routes/${editor.activation?.route_id ?? ''}/revisions`
-            )}
+            href={resolve(`routes/${editor.activation?.route_id ?? ''}/revisions`)}
           >
             View revision history
           </a>
@@ -110,8 +102,7 @@
           // Enter would implicitly submit the studio form and re-save the draft.
           if (event.key !== 'Enter' || event.isComposing) return;
           event.preventDefault();
-          if (editor.canManage && !editor.publicationBlocked && !editor.busy)
-            void editor.simulate(draft);
+          if (editor.canManage && !editor.publicationBlocked && !editor.busy) void editor.simulate(draft);
         }}
       />
     </div>
@@ -131,22 +122,16 @@
           id="simulation-example"
           value=""
           onchange={(event) => {
-            const example = examples.find(
-              (item) => item.key === event.currentTarget.value
-            );
+            const example = examples.find((item) => item.key === event.currentTarget.value);
             if (example) {
-              editor.simulationSurface = example.nativeDialect
-                ? 'native'
-                : (example.surface ?? 'openai');
-              editor.simulationDialect =
-                example.inspectDialect ?? example.nativeDialect ?? '';
+              editor.simulationSurface = example.nativeDialect ? 'native' : (example.surface ?? 'openai');
+              editor.simulationDialect = example.inspectDialect ?? example.nativeDialect ?? '';
 
               editor.simulationRequestJson = JSON.stringify(
                 {
                   ...example.request,
                   ...('model' in example.request ? { model: editor.slug } : {}),
-                  ...(example.operation === 'generation' &&
-                  ['openai', 'anthropic'].includes(editor.simulationSurface)
+                  ...(example.operation === 'generation' && ['openai', 'anthropic'].includes(editor.simulationSurface)
                     ? { stream: editor.simulationMode === 'streaming' }
                     : {})
                 },
@@ -175,11 +160,9 @@
         placeholder={`{"model":"${editor.slug}","messages":[{"role":"user","content":"Example"}]}`}
         aria-describedby="simulation-request-help"></textarea>
       <small id="simulation-request-help">
-        Leave empty to check target eligibility only, or paste a native request
-        naming this route to inspect the prepared plan and check each target's
-        context window against its token count. Simulation sends the request to
-        the management server and redacts request content from the result. It
-        runs no inference, jobs or tools.
+        Leave empty to check target eligibility only, or paste a native request naming this route to inspect the
+        prepared plan and check each target's context window against its token count. Simulation sends the request to
+        the management server and redacts request content from the result. It runs no inference, jobs or tools.
       </small>
     </div>
     <div class="form-actions">
@@ -192,9 +175,7 @@
       >
         {editor.busy === 'simulate' ? 'Simulating…' : 'Simulate order'}
       </button>
-      <a class="table-link" href="#route-fixtures">
-        Check saved request fixtures
-      </a>
+      <a class="table-link" href="#route-fixtures"> Check saved request fixtures </a>
     </div>
   {/if}
 </aside>

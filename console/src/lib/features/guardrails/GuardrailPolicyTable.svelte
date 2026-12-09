@@ -21,9 +21,7 @@
   } = $props();
 </script>
 
-{#if !items.length}<EmptyState title="No policies yet">
-    Create a policy from one or more checks.
-  </EmptyState>{:else}
+{#if !items.length}<EmptyState title="No policies yet">Create a policy from one or more checks.</EmptyState>{:else}
   <ScrollTable label="Policies">
     <table class="data-table">
       <thead>

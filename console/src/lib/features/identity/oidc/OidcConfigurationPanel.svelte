@@ -7,11 +7,7 @@
   import { onDestroy } from 'svelte';
   import { createQuery, useQueryClient } from '@tanstack/svelte-query';
   import { isEtagMismatch } from '#lib/management/http.js';
-  import {
-    beginOidcLink,
-    getOidcConfiguration,
-    putOidcConfiguration
-  } from '#lib/features/identity/oidc/api.js';
+  import { beginOidcLink, getOidcConfiguration, putOidcConfiguration } from '#lib/features/identity/oidc/api.js';
   import { listOidcIdentities } from '#lib/domain/profile/api.js';
   import { beginIdentityReauthentication } from '#lib/features/identity/profile/api.js';
   import { reauthenticateWithPassword } from '#lib/features/identity/profile/reauthentication.js';
@@ -36,12 +32,7 @@
     reconcile
   } from '#lib/editing/concurrentEdit.js';
   import { errorMessage } from '#lib/management/http.js';
-  import {
-    oidcDraft,
-    oidcServerFields,
-    validateOidc,
-    type OidcField
-  } from './oidcDraft';
+  import { oidcDraft, oidcServerFields, validateOidc, type OidcField } from './oidcDraft';
 
   const queryClient = useQueryClient();
   const access = useRole();
@@ -95,24 +86,15 @@
     const submittedClientSecret = draft.clientSecret;
     const etag = sync.snapshotEtag;
     const saved = await write.run(
-      () =>
-        putOidcConfiguration(
-          checked.value,
-          etag && etag !== 'new' ? etag : undefined
-        ),
+      () => putOidcConfiguration(checked.value, etag && etag !== 'new' ? etag : undefined),
       (updated) => {
-        if (draft.clientSecret === submittedClientSecret)
-          draft.clientSecret = '';
+        if (draft.clientSecret === submittedClientSecret) draft.clientSecret = '';
         sync = markSaved(updated.etag, editVersion !== submittedVersion);
         queryClient.setQueryData(oidcKeys.configuration(), updated);
         const savedNotice = updated.enabled
           ? 'OIDC configuration validated and enabled.'
           : 'OIDC configuration saved but disabled.';
-        notify(
-          sync.dirty
-            ? `${savedNotice} You have additional unsaved changes.`
-            : savedNotice
-        );
+        notify(sync.dirty ? `${savedNotice} You have additional unsaved changes.` : savedNotice);
       },
       {
         key: 'oidc-save',
@@ -134,14 +116,11 @@
       async () => {
         const identities = await listOidcIdentities();
         if (identities.has_local_password) return { reauth: true as const };
-        return {
-          redirect: await beginIdentityReauthentication('oidc_link')
-        };
+        return { redirect: await beginIdentityReauthentication('oidc_link') };
       },
       (outcome) => {
         if ('redirect' in outcome) {
-          if (outcome.redirect !== undefined)
-            window.location.assign(outcome.redirect);
+          if (outcome.redirect !== undefined) window.location.assign(outcome.redirect);
           return;
         }
         reauth.reset();
@@ -181,44 +160,23 @@
   />
 {/if}
 
-<QueryView
-  query={oidc}
-  loading="Loading OIDC configuration…"
-  failure={errorMessage(oidc.error)}
->
+<QueryView query={oidc} loading="Loading OIDC configuration…" failure={errorMessage(oidc.error)}>
   {#if !canManage}
-    <ReadOnlyNote>
-      Your role can view the OIDC configuration but not change it.
-    </ReadOnlyNote>
+    <ReadOnlyNote>Your role can view the OIDC configuration but not change it.</ReadOnlyNote>
   {/if}
-  <ConflictNotice
-    notice={concurrentNotice}
-    onReload={reload}
-    disabled={write.busy}
-  />
-  <form
-    class="oidc-grid"
-    onsubmit={save}
-    oninput={touch}
-    onchange={touch}
-    novalidate
-  >
+  <ConflictNotice notice={concurrentNotice} onReload={reload} disabled={write.busy} />
+  <form class="oidc-grid" onsubmit={save} oninput={touch} onchange={touch} novalidate>
     <FormErrorSummary message={write.error} flush full />
     <section class="card stack-card" aria-labelledby="oidc-heading">
       <div class="heading-row">
         <h2 id="oidc-heading">OpenID Connect</h2>
         <label class="check-field">
-          <input
-            type="checkbox"
-            bind:checked={draft.enabled}
-            disabled={!canManage}
-          /> Enabled
+          <input type="checkbox" bind:checked={draft.enabled} disabled={!canManage} /> Enabled
         </label>
       </div>
       <p class="section-help">
-        The discovery document must match the issuer from your identity
-        provider. Every sign-in uses PKCE, state and nonce, and people link
-        identities explicitly.
+        The discovery document must match the issuer from your identity provider. Every sign-in uses PKCE, state and
+        nonce, and people link identities explicitly.
       </p>
       {#if oidc.data}<p class="section-help">
           Updated by {oidc.data.updated_by_email ?? 'a removed account'}
@@ -259,9 +217,7 @@
           autocomplete="new-password"
           bind:value={draft.clientSecret}
           disabled={!canManage}
-          placeholder={oidc.data?.has_client_secret
-            ? 'Leave blank to keep current secret'
-            : 'Write-only secret'}
+          placeholder={oidc.data?.has_client_secret ? 'Leave blank to keep current secret' : 'Write-only secret'}
         />
         <InputField
           label="Scopes"
@@ -288,9 +244,9 @@
           bind:value={draft.defaultRole}
           disabled={!canManage}
         >
-          <option value="">
-            No default (mapping required)
-          </option>{#each FIXED_ROLES as role (role)}<option value={role}>
+          <option value=""> No default (mapping required) </option>{#each FIXED_ROLES as role (role)}<option
+              value={role}
+            >
               {stateTitle(role)}
             </option>{/each}
         </SelectField>
@@ -307,11 +263,7 @@
       onLinkIdentity={linkIdentity}
     />
     <div class="form-actions is-sticky">
-      <button
-        class="button button-primary"
-        type="submit"
-        disabled={!canManage || write.busy}
-      >
+      <button class="button button-primary" type="submit" disabled={!canManage || write.busy}>
         {write.key === 'oidc-save' ? 'Validating…' : 'Save and validate'}
       </button>
     </div>

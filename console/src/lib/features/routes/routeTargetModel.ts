@@ -17,25 +17,16 @@ export type EditableTarget = {
    * copy of the identity to render instead of dropping it. Absent on rows the
    * operator has just added.
    */
-  stored?: {
-    providerModelId: string;
-    available: boolean;
-    providerName: string;
-    providerModel: string;
-  };
+  stored?: { providerModelId: string; available: boolean; providerName: string; providerModel: string };
 };
 
 export function storedTargetLabel(target: EditableTarget): string {
-  if (target.stored?.providerModelId !== target.providerModelId)
-    return 'Unknown model';
+  if (target.stored?.providerModelId !== target.providerModelId) return 'Unknown model';
   return `${target.stored.providerName} · ${target.stored.providerModel}`;
 }
 
 export function targetUnavailable(target: EditableTarget): boolean {
-  return (
-    target.stored?.providerModelId === target.providerModelId &&
-    target.stored.available === false
-  );
+  return target.stored?.providerModelId === target.providerModelId && target.stored.available === false;
 }
 
 export type RouteModelOption = {
@@ -48,9 +39,7 @@ export type RouteModelOption = {
   lifecycle: ProviderModelInventory['lifecycle'];
 };
 
-export function toRouteModelOptions(
-  inventory: ProviderModelInventory[]
-): RouteModelOption[] {
+export function toRouteModelOptions(inventory: ProviderModelInventory[]): RouteModelOption[] {
   return inventory.map((entry) => ({
     id: entry.model.id,
     providerId: entry.provider_id,
@@ -62,22 +51,13 @@ export function toRouteModelOptions(
   }));
 }
 
-export function providerModel(
-  target: EditableTarget,
-  modelOptions: RouteModelOption[]
-) {
+export function providerModel(target: EditableTarget, modelOptions: RouteModelOption[]) {
   return modelOptions.find((option) => option.id === target.providerModelId);
 }
 
-export function certifiedCapabilities(
-  target: EditableTarget,
-  modelOptions: RouteModelOption[],
-  operations: string[]
-) {
+export function certifiedCapabilities(target: EditableTarget, modelOptions: RouteModelOption[], operations: string[]) {
   return (providerModel(target, modelOptions)?.capabilities ?? []).filter(
-    (capability) =>
-      capability.source === 'certified' &&
-      operations.includes(capability.operation)
+    (capability) => capability.source === 'certified' && operations.includes(capability.operation)
   );
 }
 
@@ -87,10 +67,7 @@ export function missingTargetOperations(
   operations: string[]
 ): string[] {
   const capabilities = certifiedCapabilities(target, modelOptions, operations);
-  return operations.filter(
-    (operation) =>
-      !capabilities.some((capability) => capability.operation === operation)
-  );
+  return operations.filter((operation) => !capabilities.some((capability) => capability.operation === operation));
 }
 
 export function eligibleTargetTuples(
@@ -99,8 +76,7 @@ export function eligibleTargetTuples(
   operations: string[]
 ): string[] {
   return certifiedCapabilities(target, modelOptions, operations).map(
-    (capability) =>
-      `${capability.operation} · ${capability.surface} · ${capability.mode}`
+    (capability) => `${capability.operation} · ${capability.surface} · ${capability.mode}`
   );
 }
 
@@ -112,17 +88,12 @@ export function routeEligibilityWarnings(
   return operations.filter(
     (operation) =>
       !targets.some((target) =>
-        certifiedCapabilities(target, modelOptions, operations).some(
-          (capability) => capability.operation === operation
-        )
+        certifiedCapabilities(target, modelOptions, operations).some((capability) => capability.operation === operation)
       )
   );
 }
 
-export type TargetLifecycleWarning = {
-  label: string;
-  notice: LifecycleNotice;
-};
+export type TargetLifecycleWarning = { label: string; notice: LifecycleNotice };
 
 export function routeLifecycleWarnings(
   targets: EditableTarget[],
@@ -140,6 +111,5 @@ export function retiringTargets(
   targets: { lifecycle?: ProviderModelInventory['lifecycle'] }[],
   today: Date = new Date()
 ): number {
-  return targets.filter((target) => lifecycleNotice(target.lifecycle, today))
-    .length;
+  return targets.filter((target) => lifecycleNotice(target.lifecycle, today)).length;
 }

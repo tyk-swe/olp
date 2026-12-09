@@ -15,9 +15,7 @@
   let projectID = $state('');
   const pagination = $state(emptyCursorHistory());
   const projects = createQuery(projectQueries.memberships);
-  const tasks = createQuery(() =>
-    agentQueries.tasks(projectID, pagination.cursor)
-  );
+  const tasks = createQuery(() => agentQueries.tasks(projectID, pagination.cursor));
 </script>
 
 <PageTitle title="A2A tasks" />
@@ -39,9 +37,9 @@
     <table class="data-table">
       <thead>
         <tr>
-          <th scope="col">Task</th><th scope="col">Project</th><th scope="col">
-            State
-          </th><th scope="col">Callbacks</th><th scope="col">Started</th>
+          <th scope="col">Task</th><th scope="col">Project</th><th scope="col"> State </th><th scope="col">
+            Callbacks
+          </th><th scope="col">Started</th>
         </tr>
       </thead>
       <tbody>
@@ -53,8 +51,7 @@
               </a>
             </td>
             <td>
-              {projects.data?.find((project) => project.id === task.project_id)
-                ?.name ?? task.project_id}
+              {projects.data?.find((project) => project.id === task.project_id)?.name ?? task.project_id}
             </td>
             <td>{stateTitle(task.state)}</td>
             <td>{task.callback_attempts}</td>

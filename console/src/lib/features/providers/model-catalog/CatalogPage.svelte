@@ -14,18 +14,11 @@
   const catalog = createQuery(() => routeQueries.catalog(publicProjectId));
   let search = $state('');
   const models = $derived(
-    (catalog.data?.items ?? []).filter((model) =>
-      model.id.toLowerCase().includes(search.trim().toLowerCase())
-    )
+    (catalog.data?.items ?? []).filter((model) => model.id.toLowerCase().includes(search.trim().toLowerCase()))
   );
-  const declaration = (value: boolean | null) =>
-    value === null ? 'Unknown' : value ? 'Yes' : 'No';
+  const declaration = (value: boolean | null) => (value === null ? 'Unknown' : value ? 'Yes' : 'No');
   const range = (value?: { minimum: string; maximum: string } | null) =>
-    value
-      ? value.minimum === value.maximum
-        ? value.minimum
-        : `${value.minimum}–${value.maximum}`
-      : 'Unknown';
+    value ? (value.minimum === value.maximum ? value.minimum : `${value.minimum}–${value.maximum}`) : 'Unknown';
 </script>
 
 <PageTitle title="Model catalog" />
@@ -45,26 +38,20 @@
   />
 {:else}<div class="toolbar">
     <p class="section-help">
-      Published routes available to your account, with common capabilities and
-      current declared prices.
+      Published routes available to your account, with common capabilities and current declared prices.
     </p>
     {@render refresh()}
   </div>
 {/if}
 <label class="form-field catalog-search">
-  Find a route<input
-    type="search"
-    bind:value={search}
-    placeholder="Route name"
-  />
+  Find a route<input type="search" bind:value={search} placeholder="Route name" />
 </label>
 {#if !publicProjectId}<DisclosureSettings />{/if}
 <QueryView
   query={catalog}
   loading="Loading the model catalog…"
   failure={errorMessage(catalog.error)}
-  keepOnRefreshError={!(catalog.error instanceof ApiProblem) ||
-    catalog.error.problem.status >= 500}
+  keepOnRefreshError={!(catalog.error instanceof ApiProblem) || catalog.error.problem.status >= 500}
   emptyWhen={models.length === 0}
 >
   {#snippet empty()}
@@ -125,11 +112,8 @@
             <dd>{model.privacy.regions.join(', ') || 'Unknown'}</dd>
           </div>
         </dl>
-        {#if model.capabilities.unknown.length || model.privacy.unknown.length}<p
-            class="muted"
-          >
-            Some target facts are unknown. Capabilities reflect the common
-            published declarations.
+        {#if model.capabilities.unknown.length || model.privacy.unknown.length}<p class="muted">
+            Some target facts are unknown. Capabilities reflect the common published declarations.
           </p>{/if}
         {#if model.upstream_models?.length}<p>
             <strong>Disclosed upstream models:</strong>
@@ -170,17 +154,14 @@
             </dl>
           {/each}
         {:else}<p class="muted">
-            {#if catalog.data?.prices_visible}No current price declaration is
-              available.{:else}Prices are not published for this catalog.{/if}
+            {#if catalog.data?.prices_visible}No current price declaration is available.{:else}Prices are not published
+              for this catalog.{/if}
           </p>{/if}
         {#each model.samples as sample (`${sample.sdk}:${sample.operation}`)}
           <details class="sample">
             <summary>{sample.sdk} SDK · {stateLabel(sample.operation)}</summary>
             <div class="copy">
-              <CopyButton
-                value={sample.code}
-                label="Copy {sample.sdk} example"
-              />
+              <CopyButton value={sample.code} label="Copy {sample.sdk} example" />
             </div>
             <!-- svelte-ignore a11y_no_noninteractive_tabindex (Keyboard focus enables scrolling the complete example.) -->
             <pre

@@ -7,10 +7,7 @@
   import { authLifecycle } from '#lib/session/lifecycle.js';
   import { useAction } from '#lib/editing/action.svelte.js';
   import { profileKeys } from '#lib/domain/profile/profileKeys.js';
-  import {
-    reauthenticateWithPassword,
-    beginIdentityReauthentication
-  } from '../profile/api';
+  import { reauthenticateWithPassword, beginIdentityReauthentication } from '../profile/api';
   import { listSAMLIdentities, beginSAMLLink, unlinkSAML } from './api';
   type SamlOutcome = { redirect: string } | { unlinked: boolean };
   let { hasLocalPassword = false }: { hasLocalPassword?: boolean } = $props();
@@ -26,8 +23,7 @@
       async (): Promise<SamlOutcome> => {
         const verified =
           page.url.searchParams.get('reauthenticated') === kind &&
-          (kind === 'saml_link' ||
-            page.url.searchParams.get('resource_id') === id);
+          (kind === 'saml_link' || page.url.searchParams.get('resource_id') === id);
         if (!verified) {
           if (hasLocalPassword) {
             await reauthenticateWithPassword(password, kind, id);
@@ -62,9 +58,8 @@
 <section class="card stack-card" aria-label="SAML identities">
   <h2>Linked SAML identities</h2>
   <p class="section-help">
-    Linking requires fresh authentication and a new signed identity-provider
-    response. An email match alone never links an account. Unlinking must leave
-    another usable sign-in method.
+    Linking requires fresh authentication and a new signed identity-provider response. An email match alone never links
+    an account. Unlinking must leave another usable sign-in method.
   </p>
   {#if saml.error}<p class="inline-problem" role="alert">
       {saml.error}
@@ -76,9 +71,7 @@
     compact
   >
     {#if hasLocalPassword}<div class="form-field">
-        <label for="saml-identity-password">
-          Current password for SAML changes
-        </label><input
+        <label for="saml-identity-password"> Current password for SAML changes </label><input
           id="saml-identity-password"
           type="password"
           autocomplete="current-password"
@@ -86,9 +79,7 @@
           disabled={saml.busy}
         />
       </div>{/if}
-    {#each identities.data?.items ?? [] as identity (identity.id)}<div
-        class="identity"
-      >
+    {#each identities.data?.items ?? [] as identity (identity.id)}<div class="identity">
         <div>
           <strong>{identity.email_at_link}</strong>
           <small>{identity.issuer}</small>

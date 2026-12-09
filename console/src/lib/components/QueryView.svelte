@@ -42,11 +42,7 @@
 {#snippet problem(title: string | undefined)}
   <Callout tone="danger" {title}>
     {failure ?? errorMessage(query.error)}
-    {#snippet actions()}<button
-        class="button button-secondary button-sm"
-        type="button"
-        onclick={() => query.refetch()}
-      >
+    {#snippet actions()}<button class="button button-secondary button-sm" type="button" onclick={() => query.refetch()}>
         {retryLabel}
       </button>{/snippet}
   </Callout>

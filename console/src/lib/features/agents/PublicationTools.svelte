@@ -28,36 +28,22 @@
     onAddTool: (name: string) => void;
   } = $props();
 
-  const classificationLabels: Record<
-    NonNullable<ToolPin['classification']>,
-    string
-  > = {
+  const classificationLabels: Record<NonNullable<ToolPin['classification']>, string> = {
     read_only: 'Read-only',
     approval_required: 'Approval required'
   };
 
   function classifyTool(alias: string, value: string) {
-    const classification =
-      value === 'read_only' || value === 'approval_required'
-        ? value
-        : undefined;
-    form.tools = form.tools.map((tool) =>
-      tool.alias === alias ? { ...tool, classification } : tool
-    );
+    const classification = value === 'read_only' || value === 'approval_required' ? value : undefined;
+    form.tools = form.tools.map((tool) => (tool.alias === alias ? { ...tool, classification } : tool));
   }
 </script>
 
-<a class="text-button" href={resolve('mcp-servers')}>
-  Register or manage MCP servers
-</a>
+<a class="text-button" href={resolve('mcp-servers')}> Register or manage MCP servers </a>
 
 <label class="form-field">
   Certified MCP server
-  <select
-    aria-label="Certified MCP server"
-    bind:value={serverID}
-    onchange={onChooseServer}
-  >
+  <select aria-label="Certified MCP server" bind:value={serverID} onchange={onChooseServer}>
     <option value="">Choose a server</option>
     {#each servers.filter((value) => value.project_id === form.project && value.enabled) as value (value.id)}
       <option value={value.id}>{value.name}</option>
@@ -77,10 +63,7 @@
         type="button"
         onclick={() => onAddTool(tool.name)}
         disabled={form.tools.length >= 128 ||
-          form.tools.some(
-            (value) =>
-              value.server_id === server?.id && value.name === tool.name
-          )}
+          form.tools.some((value) => value.server_id === server?.id && value.name === tool.name)}
       >
         Add {tool.name}
       </button>
@@ -97,8 +80,7 @@
           <select
             aria-label={`Execution classification for ${tool.name}`}
             value={tool.classification ?? ''}
-            onchange={(event) =>
-              classifyTool(tool.alias, event.currentTarget.value)}
+            onchange={(event) => classifyTool(tool.alias, event.currentTarget.value)}
           >
             <option value="">Unclassified</option>
             {#each Object.entries(classificationLabels) as [value, label] (value)}
@@ -109,10 +91,7 @@
         <button
           class="button button-quiet button-sm"
           type="button"
-          onclick={() =>
-            (form.tools = form.tools.filter(
-              (value) => value.alias !== tool.alias
-            ))}
+          onclick={() => (form.tools = form.tools.filter((value) => value.alias !== tool.alias))}
         >
           Remove
         </button>
@@ -121,9 +100,8 @@
   </ul>
 {/if}
 <p class="section-help">
-  Each tool is pinned to its certified server revision, and a catalog change
-  revokes its live access. Only tools marked read-only can run automatically in
-  a gateway workflow.
+  Each tool is pinned to its certified server revision, and a catalog change revokes its live access. Only tools marked
+  read-only can run automatically in a gateway workflow.
 </p>
 {#if server && pricing}
   <fieldset>
@@ -136,10 +114,7 @@
       {#each server.catalog.tools as tool (tool.name)}
         <label class="form-field">
           {tool.name} unit price
-          <input
-            bind:value={pricing.toolPrices[tool.name]}
-            inputmode="decimal"
-          />
+          <input bind:value={pricing.toolPrices[tool.name]} inputmode="decimal" />
         </label>
       {/each}
       <label class="form-field">
@@ -160,9 +135,8 @@
       </label>
     </div>
     <p class="section-help">
-      Prices use the installation pricing currency and are pinned to the
-      certified server revision. Saving recertifies the server, so republish
-      toolsets to use the new revision.
+      Prices use the installation pricing currency and are pinned to the certified server revision. Saving recertifies
+      the server, so republish toolsets to use the new revision.
     </p>
     <div class="page-actions">
       <button

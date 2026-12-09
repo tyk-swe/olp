@@ -10,18 +10,9 @@
   import { apiKeyQueries } from '#lib/domain/api-keys/queries.js';
   import { projectQueries } from '#lib/domain/projects/queries.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
-  import {
-    saveCodePool,
-    type CodeAccount,
-    type CodePool,
-    type CodePoolWrite
-  } from '#lib/features/code-mode/api.js';
+  import { saveCodePool, type CodeAccount, type CodePool, type CodePoolWrite } from '#lib/features/code-mode/api.js';
   import { validatePool, type ResourceEditorProps } from './drafts';
-  import {
-    accountStatusBadge,
-    adapterLabel,
-    poolKindLabels
-  } from './presentation';
+  import { accountStatusBadge, adapterLabel, poolKindLabels } from './presentation';
   import ResourceEditorForm from './ResourceEditorForm.svelte';
 
   let {
@@ -39,19 +30,12 @@
   const initial = untrack(() => current);
   let name = $state(initial?.name ?? '');
   let kind = $state<CodePool['kind']>(initial?.kind ?? 'personal');
-  let owner = $state(
-    initial?.owner_user_id ?? untrack(() => access.user?.id) ?? ''
-  );
+  let owner = $state(initial?.owner_user_id ?? untrack(() => access.user?.id) ?? '');
   let accountIds = $state([...(initial?.account_ids ?? [])]);
-  let accountWeights = $state<Record<string, number>>(
-    initial?.account_weights ?? {}
-  );
+  let accountWeights = $state<Record<string, number>>(initial?.account_weights ?? {});
   let keyIds = $state([...(initial?.api_key_ids ?? [])]);
 
-  const keys = createQuery(() => ({
-    ...apiKeyQueries.all(),
-    enabled: access.allows('GET /api/v1/api-keys')
-  }));
+  const keys = createQuery(() => ({ ...apiKeyQueries.all(), enabled: access.allows('GET /api/v1/api-keys') }));
   const members = createQuery(() => ({
     ...projectQueries.allMembers(projectId),
     enabled: access.allows('GET /api/v1/projects/{project_id}/members')
@@ -65,33 +49,19 @@
         (!key.revoked_at || keyIds.includes(key.id))
     )
   );
-  const selectedUnavailableKeys = $derived(
-    keyIds.filter((id) => !eligibleKeys.some((key) => key.id === id))
-  );
+  const selectedUnavailableKeys = $derived(keyIds.filter((id) => !eligibleKeys.some((key) => key.id === id)));
   const selectedUnavailableAccounts = $derived(
     accountIds.filter((id) => !accounts.some((account) => account.id === id))
   );
-  const hasCustomWeights = $derived(
-    accountIds.some((id) => (accountWeights[id] ?? 1) !== 1)
-  );
+  const hasCustomWeights = $derived(accountIds.some((id) => (accountWeights[id] ?? 1) !== 1));
 
   function validate() {
-    return validatePool({
-      projectId,
-      name,
-      kind,
-      owner,
-      accountIds,
-      accountWeights,
-      keyIds
-    });
+    return validatePool({ projectId, name, kind, owner, accountIds, accountWeights, keyIds });
   }
 
   function persist(input: CodePoolWrite, requestId: string) {
     return saveCodePool(
-      current
-        ? { kind: 'update', body: input, current }
-        : { kind: 'create', body: input, requestId }
+      current ? { kind: 'update', body: input, current } : { kind: 'create', body: input, requestId }
     );
   }
 </script>
@@ -134,13 +104,7 @@
     </SelectField>
 
     {#if kind === 'personal'}
-      <SelectField
-        label="Owner"
-        error={fieldErrors.owner}
-        full
-        bind:value={owner}
-        disabled={!!current}
-      >
+      <SelectField label="Owner" error={fieldErrors.owner} full bind:value={owner} disabled={!!current}>
         <option value="">Choose a project member</option>
         {#each members.data ?? [] as member (member.user_id)}
           <option value={member.user_id}>{member.email}</option>
@@ -172,26 +136,16 @@
         </label>
       {/each}
       {#if !accounts.length}
-        <p class="section-help">
-          No subscription accounts in this project yet. Add one under Accounts
-          first.
-        </p>
+        <p class="section-help">No subscription accounts in this project yet. Add one under Accounts first.</p>
       {/if}
     </fieldset>
 
     {#if accountIds.length > 1 || hasCustomWeights}
-      <Advanced
-        label="Traffic weights (equal by default)"
-        open={hasCustomWeights}
-      >
+      <Advanced label="Traffic weights (equal by default)" open={hasCustomWeights}>
         {#each accountIds as id (id)}
           {@const account = accounts.find((item) => item.id === id)}
           {#if account}
-            <FormField
-              label={`Weight for ${account.name}`}
-              error={undefined}
-              full
-            >
+            <FormField label={`Weight for ${account.name}`} error={undefined} full>
               {#snippet control(attributes)}
                 <input
                   {...attributes}
@@ -201,10 +155,7 @@
                   step="1"
                   value={accountWeights[account.id] ?? 1}
                   oninput={(event) => {
-                    accountWeights = {
-                      ...accountWeights,
-                      [account.id]: event.currentTarget.valueAsNumber
-                    };
+                    accountWeights = { ...accountWeights, [account.id]: event.currentTarget.valueAsNumber };
                   }}
                 />
               {/snippet}

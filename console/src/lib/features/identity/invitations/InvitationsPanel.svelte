@@ -4,10 +4,7 @@
   import { notify } from '#lib/components/toasts.svelte.js';
   import EmptyState from '#lib/components/EmptyState.svelte';
   import { confirmAction } from '#lib/components/confirm.js';
-  import {
-    useMutationIntents,
-    usePrincipalLifetime
-  } from '#lib/editing/mutationIntent.svelte.js';
+  import { useMutationIntents, usePrincipalLifetime } from '#lib/editing/mutationIntent.svelte.js';
   import { useAction } from '#lib/editing/action.svelte.js';
   import QueryView from '#lib/components/QueryView.svelte';
   import InvitationForm from './InvitationForm.svelte';
@@ -29,10 +26,7 @@
     type InvitationSecret
   } from '#lib/features/identity/invitations/api.js';
   import { errorMessage } from '#lib/management/http.js';
-  import {
-    cursorPaginationProps,
-    emptyCursorHistory
-  } from '#lib/listing/pagination.js';
+  import { cursorPaginationProps, emptyCursorHistory } from '#lib/listing/pagination.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
   import CursorPagination from '#lib/components/CursorPagination.svelte';
   import ReadOnlyNote from '#lib/components/ReadOnlyNote.svelte';
@@ -58,9 +52,7 @@
     queryFn: ({ signal }) => listInvitationPage(pagination.cursor, signal),
     placeholderData: keepPreviousData
   }));
-  const nextCursor = $derived(
-    invitations.isPlaceholderData ? undefined : invitations.data?.nextCursor
-  );
+  const nextCursor = $derived(invitations.isPlaceholderData ? undefined : invitations.data?.nextCursor);
 
   usePrincipalLifetime(() => {
     invitationSecret = null;
@@ -73,12 +65,7 @@
     const created = await write.run(
       () =>
         intents.submit('create', checked.value, (submission, requestId) =>
-          createInvitation(
-            submission.email,
-            submission.role,
-            submission.expiresInHours,
-            requestId
-          )
+          createInvitation(submission.email, submission.role, submission.expiresInHours, requestId)
         ),
       (result) => {
         invitationSecret = result;
@@ -87,15 +74,10 @@
       { key: 'invite', serverFields: invitationServerFields }
     );
     if (created)
-      await write.run(
-        () => invitations.refetch({ throwOnError: true }),
-        undefined,
-        {
-          key: 'invite',
-          failure: (cause) =>
-            `Invitation created, but refreshing failed. ${errorMessage(cause)}`
-        }
-      );
+      await write.run(() => invitations.refetch({ throwOnError: true }), undefined, {
+        key: 'invite',
+        failure: (cause) => `Invitation created, but refreshing failed. ${errorMessage(cause)}`
+      });
     return created;
   }
 
@@ -110,10 +92,7 @@
     )
       return;
     await write.run(
-      () =>
-        intents.submit(`invitation-${id}`, id, (input, requestId) =>
-          revokeInvitation(input, requestId)
-        ),
+      () => intents.submit(`invitation-${id}`, id, (input, requestId) => revokeInvitation(input, requestId)),
       async () => {
         await invitations.refetch();
         notify('Invitation revoked.');
@@ -145,14 +124,7 @@
           copiedLabel="Link copied"
           class="button button-secondary"
         />
-        <button
-          class="button button-primary"
-          type="button"
-          data-autofocus
-          onclick={close}
-        >
-          I have shared it
-        </button>
+        <button class="button button-primary" type="button" data-autofocus onclick={close}> I have shared it </button>
       </div>
     {/snippet}
   </SecretDialog>
@@ -163,9 +135,7 @@
   </div>{/if}
 
 {#if !canManage}
-  <ReadOnlyNote>
-    Your role can view invitations but not create or revoke them.
-  </ReadOnlyNote>
+  <ReadOnlyNote>Your role can view invitations but not create or revoke them.</ReadOnlyNote>
 {/if}
 <InvitationForm
   {canManage}
@@ -186,17 +156,15 @@
   updating={invitations.isPlaceholderData}
 >
   {#snippet empty()}
-    <EmptyState title="No invitations yet">
-      Invite someone by email and choose their role.
-    </EmptyState>
+    <EmptyState title="No invitations yet">Invite someone by email and choose their role.</EmptyState>
   {/snippet}
   <ScrollTable label="Invitations" busy={invitations.isPlaceholderData}>
     <table class="data-table">
       <thead>
         <tr>
-          <th>Email / invited by</th><th>Role</th><th>Status</th><th>
-            Expires / created
-          </th><th><span class="sr-only">Actions</span></th>
+          <th>Email / invited by</th><th>Role</th><th>Status</th><th> Expires / created </th><th>
+            <span class="sr-only">Actions</span>
+          </th>
         </tr>
       </thead>
       <tbody>
@@ -218,14 +186,10 @@
               >
                 {stateTitle(invitation.status)}
               </span>{#if invitation.accepted_at}<br /><small>
-                  Accepted {formatDate(
-                    invitation.accepted_at
-                  )}{#if invitation.accepted_by_email}
+                  Accepted {formatDate(invitation.accepted_at)}{#if invitation.accepted_by_email}
                     by {invitation.accepted_by_email}{/if}
                 </small>{/if}{#if invitation.revoked_at}<br /><small>
-                  Revoked {formatDate(
-                    invitation.revoked_at
-                  )}{#if invitation.revoked_by_email}
+                  Revoked {formatDate(invitation.revoked_at)}{#if invitation.revoked_by_email}
                     by {invitation.revoked_by_email}{/if}
                 </small>{/if}
             </td>
@@ -238,8 +202,7 @@
               {#if canManage && invitation.status === 'pending'}<button
                   class="button button-danger button-sm"
                   type="button"
-                  onclick={() =>
-                    removeInvitation(invitation.id, invitation.email)}
+                  onclick={() => removeInvitation(invitation.id, invitation.email)}
                   disabled={write.busy || invitations.isPlaceholderData}
                 >
                   Revoke
@@ -250,10 +213,7 @@
       </tbody>
     </table>
   </ScrollTable>
-  <CursorPagination
-    {...cursorPaginationProps(pagination, nextCursor)}
-    label="Invitation pages"
-  />
+  <CursorPagination {...cursorPaginationProps(pagination, nextCursor)} label="Invitation pages" />
 </QueryView>
 
 <style>

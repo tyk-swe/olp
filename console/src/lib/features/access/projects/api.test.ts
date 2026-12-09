@@ -45,29 +45,17 @@ const policies = [
     name: 'end-user policy',
     path: 'end-user-policy',
     body: { policy: { blocked: ['end-user-digest'] } },
-    response: {
-      policy: { blocked: ['end-user-digest'] },
-      etag: 'policy-version'
-    },
+    response: { policy: { blocked: ['end-user-digest'] }, etag: 'policy-version' },
     read: () => getProjectEndUserPolicy(project.id),
-    write: () =>
-      putProjectEndUserPolicy(project.id, 'policy-version', {
-        blocked: ['end-user-digest']
-      })
+    write: () => putProjectEndUserPolicy(project.id, 'policy-version', { blocked: ['end-user-digest'] })
   },
   {
     name: 'attribution policy',
     path: 'attribution-policy',
     body: { policy: { required_attribution_keys: ['team'] } },
-    response: {
-      policy: { required_attribution_keys: ['team'] },
-      etag: 'policy-version'
-    },
+    response: { policy: { required_attribution_keys: ['team'] }, etag: 'policy-version' },
     read: () => getProjectAttributionPolicy(project.id),
-    write: () =>
-      putProjectAttributionPolicy(project.id, 'policy-version', {
-        required_attribution_keys: ['team']
-      })
+    write: () => putProjectAttributionPolicy(project.id, 'policy-version', { required_attribution_keys: ['team'] })
   },
   {
     name: 'route groups',
@@ -75,10 +63,7 @@ const policies = [
     body: { groups: { approved: ['route-a'] } },
     response: { groups: { approved: ['route-a'] }, etag: 'policy-version' },
     read: () => getProjectRouteGroups(project.id),
-    write: () =>
-      putProjectRouteGroups(project.id, 'policy-version', {
-        approved: ['route-a']
-      })
+    write: () => putProjectRouteGroups(project.id, 'policy-version', { approved: ['route-a'] })
   },
   {
     name: 'limit templates',
@@ -86,23 +71,16 @@ const policies = [
     body: { templates: { default: {} } },
     response: { templates: { default: {} }, etag: 'policy-version' },
     read: () => getProjectLimitTemplates(project.id),
-    write: () =>
-      putProjectLimitTemplates(project.id, 'policy-version', { default: {} })
+    write: () => putProjectLimitTemplates(project.id, 'policy-version', { default: {} })
   },
   {
     name: 'attribution budgets',
     path: 'attribution-budgets',
     body: { budgets: { team: { research: { daily_cost_limit: '1.25' } } } },
-    response: {
-      budgets: { team: { research: { daily_cost_limit: '1.25' } } },
-      usage: {},
-      etag: 'policy-version'
-    },
+    response: { budgets: { team: { research: { daily_cost_limit: '1.25' } } }, usage: {}, etag: 'policy-version' },
     read: () => getProjectAttributionBudgets(project.id),
     write: () =>
-      putProjectAttributionBudgets(project.id, 'policy-version', {
-        team: { research: { daily_cost_limit: '1.25' } }
-      })
+      putProjectAttributionBudgets(project.id, 'policy-version', { team: { research: { daily_cost_limit: '1.25' } } })
   }
 ];
 
@@ -118,28 +96,14 @@ describe('project API', () => {
       ['configure']
     );
 
-    await expect(
-      createProject(project.name, 'create-request')
-    ).resolves.toEqual(project);
+    await expect(createProject(project.name, 'create-request')).resolves.toEqual(project);
   });
 
   it('quotes the displayed revision when renaming a project or changing its members', async () => {
     const handler = vi.fn(async (request: Request) => {
       const path = new URL(request.url).pathname;
-      expect(path).toBe(
-        request.method === 'PATCH'
-          ? projectPath
-          : `${projectPath}/members/${member.user_id}`
-      );
-      route(
-        request,
-        request.method === 'PATCH'
-          ? 'PATCH'
-          : request.method === 'PUT'
-            ? 'PUT'
-            : 'DELETE',
-        path
-      );
+      expect(path).toBe(request.method === 'PATCH' ? projectPath : `${projectPath}/members/${member.user_id}`);
+      route(request, request.method === 'PATCH' ? 'PATCH' : request.method === 'PUT' ? 'PUT' : 'DELETE', path);
       expect(request.headers.get('If-Match')).toBe(`"${project.etag}"`);
       if (request.method === 'PATCH') {
         expect(await request.json()).toEqual({ name: 'Renamed' });
@@ -153,38 +117,25 @@ describe('project API', () => {
     });
     serve(handler, ['configure']);
 
-    await expect(renameProject(project, 'Renamed')).resolves.toMatchObject({
-      name: 'Renamed'
-    });
-    await expect(
-      putProjectMember(project, member.user_id, 'manager')
-    ).resolves.toEqual(member);
-    await expect(
-      removeProjectMember(project, member.user_id)
-    ).resolves.toBeUndefined();
+    await expect(renameProject(project, 'Renamed')).resolves.toMatchObject({ name: 'Renamed' });
+    await expect(putProjectMember(project, member.user_id, 'manager')).resolves.toEqual(member);
+    await expect(removeProjectMember(project, member.user_id)).resolves.toBeUndefined();
     expect(handler).toHaveBeenCalledTimes(3);
   });
 
-  it.each(policies)(
-    'reads and updates $name with its own revision',
-    async ({ path, body, response, read, write }) => {
-      const handler = vi.fn(async (request: Request) => {
-        route(
-          request,
-          request.method === 'GET' ? 'GET' : 'PUT',
-          `${projectPath}/${path}`
-        );
-        if (request.method === 'PUT') {
-          expect(request.headers.get('If-Match')).toBe('"policy-version"');
-          expect(await request.json()).toEqual(body);
-        }
-        return json(response);
-      });
-      serve(handler, ['read', 'configure']);
+  it.each(policies)('reads and updates $name with its own revision', async ({ path, body, response, read, write }) => {
+    const handler = vi.fn(async (request: Request) => {
+      route(request, request.method === 'GET' ? 'GET' : 'PUT', `${projectPath}/${path}`);
+      if (request.method === 'PUT') {
+        expect(request.headers.get('If-Match')).toBe('"policy-version"');
+        expect(await request.json()).toEqual(body);
+      }
+      return json(response);
+    });
+    serve(handler, ['read', 'configure']);
 
-      await expect(read()).resolves.toEqual(response);
-      await expect(write()).resolves.toEqual(response);
-      expect(handler).toHaveBeenCalledTimes(2);
-    }
-  );
+    await expect(read()).resolves.toEqual(response);
+    await expect(write()).resolves.toEqual(response);
+    expect(handler).toHaveBeenCalledTimes(2);
+  });
 });

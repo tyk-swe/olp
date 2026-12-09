@@ -31,16 +31,9 @@
   function add(event: SubmitEvent) {
     event.preventDefault();
     error = '';
-    const result = addBookmark(
-      () => window.localStorage,
-      origin,
-      bookmarks,
-      bookmarkName,
-      bookmarkURL
-    );
+    const result = addBookmark(() => window.localStorage, origin, bookmarks, bookmarkName, bookmarkURL);
     if (!result.ok) {
-      error =
-        result.formError ?? 'The installation bookmark could not be saved.';
+      error = result.formError ?? 'The installation bookmark could not be saved.';
       return;
     }
     bookmarks = result.value;
@@ -50,8 +43,7 @@
   function remove(target: string) {
     const result = removeBookmark(() => window.localStorage, bookmarks, target);
     if (!result.ok) {
-      error =
-        result.formError ?? 'The installation bookmark could not be removed.';
+      error = result.formError ?? 'The installation bookmark could not be removed.';
       return;
     }
     bookmarks = result.value;
@@ -88,13 +80,7 @@
   <span class="name">{name}</span>
   <NavIcon name="chevron" size={14} />
 </button>
-<div
-  bind:this={panel}
-  id="{id}-installations"
-  class="switcher-menu popover-surface"
-  popover="auto"
-  ontoggle={place}
->
+<div bind:this={panel} id="{id}-installations" class="switcher-menu popover-surface" popover="auto" ontoggle={place}>
   <div class="form-field">
     <label for="{id}-current">Installation</label>
     <select
@@ -104,26 +90,19 @@
       onchange={(event) => switchTo(event.currentTarget.value)}
     >
       <option value={origin}>{name} (current)</option>
-      {#each bookmarks.filter((entry) => entry.origin !== origin) as entry (entry.origin)}<option
-          value={entry.origin}
-        >
+      {#each bookmarks.filter((entry) => entry.origin !== origin) as entry (entry.origin)}<option value={entry.origin}>
           {entry.name} ({entry.origin})
         </option>{/each}
     </select>
   </div>
   <p class="muted">
-    Switching opens that installation with its own session. Bookmarks contain
-    names and origins, while keys and data stay separate.
+    Switching opens that installation with its own session. Bookmarks contain names and origins, while keys and data
+    stay separate.
   </p>
   <form onsubmit={add}>
     <div class="form-field">
       <label for="{id}-name">Bookmark name</label>
-      <input
-        id="{id}-name"
-        bind:value={bookmarkName}
-        maxlength="100"
-        required
-      />
+      <input id="{id}-name" bind:value={bookmarkName} maxlength="100" required />
     </div>
     <div class="form-field">
       <label for="{id}-origin">Installation origin</label>

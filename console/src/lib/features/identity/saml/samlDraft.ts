@@ -25,13 +25,9 @@ export const samlServerFields: Readonly<Record<string, SamlField>> = {
   email_role_mappings: 'emailMappings',
   group_role_mappings: 'groupMappings'
 };
-export const samlImportServerFields: Readonly<Record<string, SamlField>> = {
-  url: 'url'
-};
+export const samlImportServerFields: Readonly<Record<string, SamlField>> = { url: 'url' };
 
-export function samlDraft(
-  saved?: NonNullable<Awaited<ReturnType<typeof getSAML>>>
-): SamlDraft {
+export function samlDraft(saved?: NonNullable<Awaited<ReturnType<typeof getSAML>>>): SamlDraft {
   return {
     enabled: saved?.enabled ?? false,
     metadata: saved?.metadata_xml ?? '',
@@ -46,14 +42,10 @@ export function samlDraft(
 }
 
 function parseMappings(text: string) {
-  return captureResult((): SAMLWrite['email_role_mappings'] =>
-    JSON.parse(text)
-  );
+  return captureResult((): SAMLWrite['email_role_mappings'] => JSON.parse(text));
 }
 
-export function validateSaml(
-  draft: SamlDraft
-): Validation<SAMLWrite, SamlField> {
+export function validateSaml(draft: SamlDraft): Validation<SAMLWrite, SamlField> {
   const email = parseMappings(draft.emailMappings);
   const groups = parseMappings(draft.groupMappings);
   if (!email.ok || !groups.ok)

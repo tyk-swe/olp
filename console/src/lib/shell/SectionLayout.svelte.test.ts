@@ -17,15 +17,11 @@ vi.mock('$app/state', () => ({
   }
 }));
 
-vi.mock('$app/navigation', () => ({
-  goto: navigation.goto
-}));
+vi.mock('$app/navigation', () => ({ goto: navigation.goto }));
 
 const { default: SectionLayout } = await import('./SectionLayout.svelte');
 
-const body = createRawSnippet(() => ({
-  render: () => '<p data-testid="section-body">Section content</p>'
-}));
+const body = createRawSnippet(() => ({ render: () => '<p data-testid="section-body">Section content</p>' }));
 
 beforeEach(() => {
   navigation.goto.mockClear();
@@ -37,9 +33,7 @@ describe('SectionLayout', () => {
     serve(() => json({}), ['read', 'usage', 'self']);
     const { target } = mountWithState(SectionLayout, { children: body });
 
-    await eventually(() =>
-      expect(target.textContent).toContain('Nothing here for your role')
-    );
+    await eventually(() => expect(target.textContent).toContain('Nothing here for your role'));
     expect(target.querySelector('[data-testid="section-body"]')).toBeNull();
     expect(navigation.goto).not.toHaveBeenCalled();
   });
@@ -49,11 +43,7 @@ describe('SectionLayout', () => {
     serve(() => json({}), ['read', 'self']);
     mountWithState(SectionLayout, { children: body });
 
-    await eventually(() =>
-      expect(navigation.goto).toHaveBeenCalledWith('/members/sessions', {
-        replace: true
-      })
-    );
+    await eventually(() => expect(navigation.goto).toHaveBeenCalledWith('/members/sessions', { replace: true }));
   });
 
   it('renders authorized section content directly', async () => {
@@ -61,10 +51,6 @@ describe('SectionLayout', () => {
     serve(() => json({}), ['read']);
     const { target } = mountWithState(SectionLayout, { children: body });
 
-    await eventually(() =>
-      expect(
-        target.querySelector('[data-testid="section-body"]')
-      ).not.toBeNull()
-    );
+    await eventually(() => expect(target.querySelector('[data-testid="section-body"]')).not.toBeNull());
   });
 });

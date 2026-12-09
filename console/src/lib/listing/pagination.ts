@@ -1,9 +1,6 @@
 import { createContext } from 'svelte';
 
-export type CursorHistory = {
-  cursor: string | undefined;
-  history: Array<string | undefined>;
-};
+export type CursorHistory = { cursor: string | undefined; history: Array<string | undefined> };
 
 export function emptyCursorHistory(): CursorHistory {
   return { cursor: undefined, history: [] };
@@ -29,17 +26,11 @@ export function listState<T extends object>(empty: () => T) {
   return { get, set, empty };
 }
 
-export type FilteredListState<Form, Query> = CursorHistory &
-  Form & { applied: Query };
+export type FilteredListState<Form, Query> = CursorHistory & Form & { applied: Query };
 
-export type FilteredListSpec<Form extends object, Query> = {
-  emptyForm: () => Form;
-  toQuery: (form: Form) => Query;
-};
+export type FilteredListSpec<Form extends object, Query> = { emptyForm: () => Form; toQuery: (form: Form) => Query };
 
-export function filteredListState<Form extends object, Query>(
-  spec: FilteredListSpec<Form, Query>
-) {
+export function filteredListState<Form extends object, Query>(spec: FilteredListSpec<Form, Query>) {
   const [get, set] = createContext<FilteredListState<Form, Query>>();
   const empty = (): FilteredListState<Form, Query> => ({
     ...emptyCursorHistory(),

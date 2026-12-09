@@ -70,8 +70,7 @@
           disabled={Boolean(pageState.fields.entraIssuer.trim())}
           required={!pageState.fields.entraIssuer.trim()}
           value={pageState.fields.authorizationEndpoint}
-          oninput={(event) =>
-            setField('authorizationEndpoint', event.currentTarget.value)}
+          oninput={(event) => setField('authorizationEndpoint', event.currentTarget.value)}
         />
       </label>
       <label class="form-field">
@@ -79,8 +78,7 @@
           type="url"
           required
           value={pageState.fields.tokenEndpoint}
-          oninput={(event) =>
-            setField('tokenEndpoint', event.currentTarget.value)}
+          oninput={(event) => setField('tokenEndpoint', event.currentTarget.value)}
         />
       </label>
       <label class="form-field">
@@ -88,24 +86,21 @@
           type="url"
           disabled={Boolean(pageState.fields.entraIssuer.trim())}
           value={pageState.fields.deviceEndpoint}
-          oninput={(event) =>
-            setField('deviceEndpoint', event.currentTarget.value)}
+          oninput={(event) => setField('deviceEndpoint', event.currentTarget.value)}
         />
       </label>
       <fieldset>
         <legend>Entra on-behalf-of authorization</legend>
         <p class="section-help">
-          Use a registered workload issuer and the middle-tier client ID, with
-          target scopes that start with the audience. This mode needs a verified
-          delegated user request and cannot be combined with local delegated
+          Use a registered workload issuer and the middle-tier client ID, with target scopes that start with the
+          audience. This mode needs a verified delegated user request and cannot be combined with local delegated
           signing.
         </p>
         <label class="form-field">
           Trusted Entra issuer <input
             type="url"
             value={pageState.fields.entraIssuer}
-            oninput={(event) =>
-              setField('entraIssuer', event.currentTarget.value)}
+            oninput={(event) => setField('entraIssuer', event.currentTarget.value)}
           />
         </label>
         <label class="form-field">
@@ -113,34 +108,29 @@
             type="password"
             autocomplete="new-password"
             value={pageState.fields.entraClientSecret}
-            oninput={(event) =>
-              setField('entraClientSecret', event.currentTarget.value)}
+            oninput={(event) => setField('entraClientSecret', event.currentTarget.value)}
           />
         </label>
         <p class="section-help">
-          Leave the secret empty to keep the installed value. Clear the issuer
-          to use browser authorization.
+          Leave the secret empty to keep the installed value. Clear the issuer to use browser authorization.
         </p>
       </fieldset>
       <fieldset>
         <legend>Delegated identity</legend>
         <p class="section-help">
-          Leave the issuer empty to disable signing. The private key stays in
-          this installation.
+          Leave the issuer empty to disable signing. The private key stays in this installation.
         </p>
         <label class="form-field">
           Delegated issuer <input
             type="url"
             value={pageState.fields.delegatedIssuer}
-            oninput={(event) =>
-              setField('delegatedIssuer', event.currentTarget.value)}
+            oninput={(event) => setField('delegatedIssuer', event.currentTarget.value)}
           />
         </label>
         <label class="form-field">
           Delegated audience <input
             value={pageState.fields.delegatedAudience}
-            oninput={(event) =>
-              setField('delegatedAudience', event.currentTarget.value)}
+            oninput={(event) => setField('delegatedAudience', event.currentTarget.value)}
           />
         </label>
         <label class="form-field full">
@@ -148,19 +138,15 @@
             autocomplete="off"
             spellcheck="false"
             value={pageState.fields.signingKey}
-            oninput={(event) =>
-              setField('signingKey', event.currentTarget.value)}></textarea>
+            oninput={(event) => setField('signingKey', event.currentTarget.value)}></textarea>
         </label>
       </fieldset>
       <div class="form-actions is-sticky">
-        <button class="button button-primary" disabled={working}>
-          Save authorization settings
-        </button>
+        <button class="button button-primary" disabled={working}> Save authorization settings </button>
       </div>
     </form>
     {#if pageState.server.oauth?.entra_obo}<Callout>
-        Entra grants are created by verified delegated user requests. Browser
-        enrollment is unavailable for this server.
+        Entra grants are created by verified delegated user requests. Browser enrollment is unavailable for this server.
       </Callout>{/if}
     <form
       class="card form-card"
@@ -179,9 +165,7 @@
       <div class="page-actions">
         <button
           class="button button-secondary"
-          disabled={working ||
-            !pageState.server.oauth ||
-            Boolean(pageState.server.oauth.entra_obo)}
+          disabled={working || !pageState.server.oauth || Boolean(pageState.server.oauth.entra_obo)}
         >
           Start key enrollment
         </button>

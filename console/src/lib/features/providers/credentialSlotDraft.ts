@@ -3,15 +3,7 @@ import type { Validation } from '#lib/editing/validation.js';
 import type { ExternalCredentialReference } from './credentials';
 import { parseExternalReference } from './externalReference';
 
-export type SlotField =
-  | 'name'
-  | 'priority'
-  | 'weight'
-  | 'credential'
-  | 'reference'
-  | 'models'
-  | 'routes'
-  | 'keys';
+export type SlotField = 'name' | 'priority' | 'weight' | 'credential' | 'reference' | 'models' | 'routes' | 'keys';
 
 export function newCredentialSlot(): CredentialSlot {
   return {
@@ -32,10 +24,7 @@ export function newCredentialSlot(): CredentialSlot {
   };
 }
 
-export function slotServerFields(
-  grant: boolean,
-  useExternal: boolean
-): Readonly<Record<string, SlotField>> {
+export function slotServerFields(grant: boolean, useExternal: boolean): Readonly<Record<string, SlotField>> {
   const fields: Readonly<Record<string, SlotField>> = {
     'slot.name': 'name',
     'slot.priority': 'priority',
@@ -45,9 +34,7 @@ export function slotServerFields(
     'slot.allowed_api_keys': 'keys'
   };
   if (grant) return fields;
-  return useExternal
-    ? { ...fields, credential_reference: 'reference' }
-    : { ...fields, credential: 'credential' };
+  return useExternal ? { ...fields, credential_reference: 'reference' } : { ...fields, credential: 'credential' };
 }
 
 export function validateSlotReference(
@@ -58,11 +45,5 @@ export function validateSlotReference(
   const parsed = parseExternalReference(value);
   return parsed.ok
     ? parsed
-    : {
-        ok: false,
-        fieldErrors: {
-          reference:
-            parsed.formError ?? 'Enter a valid external credential reference.'
-        }
-      };
+    : { ok: false, fieldErrors: { reference: parsed.formError ?? 'Enter a valid external credential reference.' } };
 }

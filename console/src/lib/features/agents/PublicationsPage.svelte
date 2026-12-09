@@ -46,14 +46,8 @@
       title: 'No toolsets yet',
       body: 'A toolset bundles MCP tools so routes and agents can use them together.'
     },
-    agents: {
-      title: 'No agents yet',
-      body: 'Publish an agent so other agents and API keys can delegate work to it.'
-    },
-    prompts: {
-      title: 'No prompts yet',
-      body: 'Publish a prompt so it can be reused by name.'
-    }
+    agents: { title: 'No agents yet', body: 'Publish an agent so other agents and API keys can delegate work to it.' },
+    prompts: { title: 'No prompts yet', body: 'Publish a prompt so it can be reused by name.' }
   };
   let current = $state<Publication | null>(null);
   let form = $state(publicationForm());
@@ -61,12 +55,8 @@
   const pubMutation = useMutation();
   const pricingMutation = useMutation();
   const readAction = useAction();
-  const busy = $derived(
-    readAction.busy || pubMutation.busy || pricingMutation.busy
-  );
-  const error = $derived(
-    pubMutation.error || pricingMutation.error || readAction.error
-  );
+  const busy = $derived(readAction.busy || pubMutation.busy || pricingMutation.busy);
+  const error = $derived(pubMutation.error || pricingMutation.error || readAction.error);
   let pendingReceipt = $state<PublicationReceipt | null>(null);
   let credential = $state('');
   let entraClientSecret = $state('');
@@ -93,21 +83,13 @@
   });
   const items = createQuery(() => publicationQueries.list(kind));
   const projects = createQuery(projectQueries.memberships);
-  const servers = createQuery(() => ({
-    ...agentQueries.servers(),
-    enabled: kind === 'toolsets'
-  }));
+  const servers = createQuery(() => ({ ...agentQueries.servers(), enabled: kind === 'toolsets' }));
   const canManage = $derived(access.allows('POST /api/v1/toolsets'));
-  const canPrice = $derived(
-    access.allows('PUT /api/v1/mcp-servers/{server_id}')
-  );
-  const canTrust = $derived(
-    access.user?.operations.includes('access') && access.globalScope
-  );
+  const canPrice = $derived(access.allows('PUT /api/v1/mcp-servers/{server_id}'));
+  const canTrust = $derived(access.user?.operations.includes('access') && access.globalScope);
   const unsaved = $derived(
     current !== null &&
-      JSON.stringify(publicationInput(kind, form)) !==
-        JSON.stringify(publicationInput(kind, publicationForm(current)))
+      JSON.stringify(publicationInput(kind, form)) !== JSON.stringify(publicationInput(kind, publicationForm(current)))
   );
 
   guardUnsavedChanges(() => unsaved);
@@ -160,8 +142,7 @@
     if (!selected) return;
     const result = await readResult(() => getServer(selected));
     if (!result.ok) {
-      if (isCurrent() && version === epoch)
-        readAction.check(formProblem(errorMessage(result.error)));
+      if (isCurrent() && version === epoch) readAction.check(formProblem(errorMessage(result.error)));
       return;
     }
     if (isCurrent() && version === epoch && selected === serverID) {
@@ -183,8 +164,7 @@
     const input = pricingResult.input;
     await pricingMutation.submit(
       { action: 'server-pricing', observed, input },
-      (submission, requestId) =>
-        saveServer(submission.observed, submission.input, requestId),
+      (submission, requestId) => saveServer(submission.observed, submission.input, requestId),
       async (result, live) => {
         if (!live() || version !== epoch) return;
         server = result;
@@ -193,17 +173,12 @@
         notify(
           'Server pricing and limits saved. Republish toolsets to pin new prices, and limits apply to the server now.'
         );
-        await client.invalidateQueries(
-          { queryKey: agentKeys.servers() },
-          { throwOnError: true }
-        );
+        await client.invalidateQueries({ queryKey: agentKeys.servers() }, { throwOnError: true });
       },
       {
         key: 'pricing',
         failure: (cause, stage) =>
-          stage === 'accept'
-            ? `Write saved, but refreshing failed. ${errorMessage(cause)}`
-            : errorMessage(cause)
+          stage === 'accept' ? `Write saved, but refreshing failed. ${errorMessage(cause)}` : errorMessage(cause)
       }
     );
   }
@@ -214,22 +189,16 @@
     const pinned = server;
     const result = await readResult(() => toolPin(pinned, name));
     if (!result.ok) {
-      if (isCurrent() && version === epoch)
-        readAction.check(formProblem(errorMessage(result.error)));
+      if (isCurrent() && version === epoch) readAction.check(formProblem(errorMessage(result.error)));
       return;
     }
     const pinnedResult = result.value;
     if (!pinnedResult.ok) {
-      if (isCurrent() && version === epoch)
-        readAction.check(formProblem(pinnedResult.message));
+      if (isCurrent() && version === epoch) readAction.check(formProblem(pinnedResult.message));
       return;
     }
     const pin = pinnedResult.pin;
-    if (
-      isCurrent() &&
-      version === epoch &&
-      !form.tools.some((tool) => tool.alias === pin.alias)
-    )
+    if (isCurrent() && version === epoch && !form.tools.some((tool) => tool.alias === pin.alias))
       form.tools = [...form.tools, pin];
   }
   async function inspect() {
@@ -240,12 +209,10 @@
     const revision = revisionID;
     const result = await readResult(() => getRevision(kind, id, revision));
     if (!result.ok) {
-      if (isCurrent() && version === epoch)
-        readAction.check(formProblem(errorMessage(result.error)));
+      if (isCurrent() && version === epoch) readAction.check(formProblem(errorMessage(result.error)));
       return;
     }
-    if (isCurrent() && version === epoch && revision === revisionID)
-      inspected = result.value;
+    if (isCurrent() && version === epoch && revision === revisionID) inspected = result.value;
   }
   async function retryRefresh() {
     const receipt = pendingReceipt;
@@ -253,19 +220,11 @@
     const version = epoch;
     clearErrors();
     await readAction.run(
-      () =>
-        client.invalidateQueries(
-          { queryKey: publicationKeys.root },
-          { throwOnError: true }
-        ),
+      () => client.invalidateQueries({ queryKey: publicationKeys.root }, { throwOnError: true }),
       () => {
         if (version === epoch) pendingReceipt = null;
       },
-      {
-        key: 'refresh',
-        failure: (cause) =>
-          `Write saved, but refreshing failed. ${errorMessage(cause)}`
-      }
+      { key: 'refresh', failure: (cause) => `Write saved, but refreshing failed. ${errorMessage(cause)}` }
     );
   }
   async function write(action: PublicationAction) {
@@ -303,18 +262,13 @@
         } else editor = false;
         notify(receipt.notice);
         pendingReceipt = receipt;
-        await client.invalidateQueries(
-          { queryKey: publicationKeys.root },
-          { throwOnError: true }
-        );
+        await client.invalidateQueries({ queryKey: publicationKeys.root }, { throwOnError: true });
         if (live() && version === epoch) pendingReceipt = null;
       },
       {
         key: 'publication',
         failure: (cause, stage) =>
-          stage === 'accept'
-            ? `Write saved, but refreshing failed. ${errorMessage(cause)}`
-            : errorMessage(cause)
+          stage === 'accept' ? `Write saved, but refreshing failed. ${errorMessage(cause)}` : errorMessage(cause)
       }
     );
   }
@@ -323,12 +277,7 @@
 {#snippet problem()}
   {#if error}<p class="inline-problem" role="alert">{error}</p>{/if}
   {#if pendingReceipt}
-    <button
-      class="button button-secondary"
-      type="button"
-      disabled={busy}
-      onclick={retryRefresh}
-    >
+    <button class="button button-secondary" type="button" disabled={busy} onclick={retryRefresh}>
       Retry refresh
     </button>
   {/if}

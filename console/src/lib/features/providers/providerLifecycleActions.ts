@@ -11,16 +11,9 @@ import {
   updateProvider
 } from './providers';
 import type { ProviderModelPage } from './models';
-import {
-  buildUpdateProviderInput,
-  type ProviderEditValues
-} from './providerEditor';
+import { buildUpdateProviderInput, type ProviderEditValues } from './providerEditor';
 import { disableNotice, probeSummary } from './providerReadiness';
-import {
-  activationReceipt,
-  followUpReceipt,
-  type ProviderWrite
-} from './providerWrite';
+import { activationReceipt, followUpReceipt, type ProviderWrite } from './providerWrite';
 
 export async function saveDraft(
   write: ProviderWrite,
@@ -36,28 +29,20 @@ export async function saveDraft(
   const { values } = draft;
   if (!current || !values) return false;
   return write.run('save', async (isCurrent) => {
-    if (!draft.snapshotEtag)
-      throw new Error('Reload the provider before saving.');
+    if (!draft.snapshotEtag) throw new Error('Reload the provider before saving.');
     const submittedVersion = draft.version();
-    const updated = await updateProvider(
-      current.id,
-      draft.snapshotEtag,
-      buildUpdateProviderInput(values)
-    );
+    const updated = await updateProvider(current.id, draft.snapshotEtag, buildUpdateProviderInput(values));
     if (!isCurrent()) return;
     const stillDirty = draft.version() !== submittedVersion;
     draft.onSaved(updated.etag, stillDirty);
-    queryClient.setQueriesData<ProviderModelPage>(
-      { queryKey: providerKeys.modelsOf(current.id) },
-      (page) => (page ? { ...page, provider: updated } : page)
+    queryClient.setQueriesData<ProviderModelPage>({ queryKey: providerKeys.modelsOf(current.id) }, (page) =>
+      page ? { ...page, provider: updated } : page
     );
     write.resetModelPage();
     await write.observe(
       activationReceipt(
         current.id,
-        stillDirty
-          ? 'Draft saved. You have additional unsaved changes.'
-          : 'Provider draft settings saved.'
+        stillDirty ? 'Draft saved. You have additional unsaved changes.' : 'Provider draft settings saved.'
       ),
       isCurrent
     );
@@ -71,41 +56,19 @@ export async function probe(write: ProviderWrite, dirty: boolean) {
     const { result } = await probeProvider(current);
     if (!isCurrent()) return;
     if (!result.succeeded) throw new Error(result.detail);
-    await write.observe(
-      activationReceipt(
-        current.id,
-        `Connection succeeded: ${probeSummary(result)}`
-      ),
-      isCurrent
-    );
+    await write.observe(activationReceipt(current.id, `Connection succeeded: ${probeSummary(result)}`), isCurrent);
   });
 }
 
-export async function activate(
-  write: ProviderWrite,
-  intent: MutationIntent,
-  dirty: boolean
-) {
+export async function activate(write: ProviderWrite, intent: MutationIntent, dirty: boolean) {
   const current = write.writable();
   if (!current || dirty) return false;
   return write.run('detail-activate', async (isCurrent) => {
-    const submission = intent.prepare(current.id, () => ({
-      id: current.id,
-      etag: current.etag
-    }));
-    const generation = await activateProvider(
-      submission.input,
-      submission.requestId
-    );
+    const submission = intent.prepare(current.id, () => ({ id: current.id, etag: current.etag }));
+    const generation = await activateProvider(submission.input, submission.requestId);
     if (!isCurrent()) return;
     intent.reset();
-    await write.observe(
-      activationReceipt(
-        current.id,
-        `Activated in runtime generation ${generation}.`
-      ),
-      isCurrent
-    );
+    await write.observe(activationReceipt(current.id, `Activated in runtime generation ${generation}.`), isCurrent);
   });
 }
 
@@ -117,21 +80,12 @@ export async function disable(
   const current = write.writable();
   if (!current) return false;
   return write.run('detail-disable', async (isCurrent) => {
-    const submission = intent.prepare(current.id, () => ({
-      id: current.id,
-      etag: current.etag
-    }));
+    const submission = intent.prepare(current.id, () => ({ id: current.id, etag: current.etag }));
     try {
-      const generation = await disableProvider(
-        submission.input,
-        submission.requestId
-      );
+      const generation = await disableProvider(submission.input, submission.requestId);
       if (!isCurrent()) return;
       intent.reset();
-      await write.observe(
-        activationReceipt(current.id, disableNotice(generation)),
-        isCurrent
-      );
+      await write.observe(activationReceipt(current.id, disableNotice(generation)), isCurrent);
     } catch (error) {
       if (!isCurrent()) return;
       if (!isProviderInUse(error)) throw error;
@@ -140,17 +94,11 @@ export async function disable(
   });
 }
 
-export async function restoreAsDraft(
-  write: ProviderWrite,
-  intent: MutationIntent
-) {
+export async function restoreAsDraft(write: ProviderWrite, intent: MutationIntent) {
   const current = write.writable();
   if (!current) return false;
   return write.run('detail-restore-draft', async (isCurrent) => {
-    const submission = intent.prepare(current.id, () => ({
-      id: current.id,
-      etag: current.etag
-    }));
+    const submission = intent.prepare(current.id, () => ({ id: current.id, etag: current.etag }));
     await restoreProviderAsDraft(submission.input, submission.requestId);
     if (!isCurrent()) return;
     intent.reset();

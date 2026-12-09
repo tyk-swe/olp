@@ -15,21 +15,14 @@ export function useSavedProvider() {
   const pagination = $state(emptyCursorHistory());
   const modelsQuery = (providerId: string, cursor: string | undefined) => ({
     queryKey: providerKeys.models(providerId, cursor),
-    queryFn: ({ signal }: { signal: AbortSignal }) =>
-      listProviderModelPage(providerId, cursor, signal)
+    queryFn: ({ signal }: { signal: AbortSignal }) => listProviderModelPage(providerId, cursor, signal)
   });
-  const models = createQuery(() => ({
-    ...modelsQuery(id, pagination.cursor),
-    enabled: Boolean(id)
-  }));
+  const models = createQuery(() => ({ ...modelsQuery(id, pagination.cursor), enabled: Boolean(id) }));
   const capabilityOptions = createQuery(() => {
     const kind = models.data?.provider.configuration.kind;
     return {
       queryKey: providerKeys.capabilityOptions(kind ?? ''),
-      queryFn: kind
-        ? ({ signal }: { signal: AbortSignal }) =>
-            getProviderCapabilityOptions(kind, signal)
-        : skipToken
+      queryFn: kind ? ({ signal }: { signal: AbortSignal }) => getProviderCapabilityOptions(kind, signal) : skipToken
     };
   });
   onDestroy(() => {
@@ -58,10 +51,7 @@ export function useSavedProvider() {
       resetCursor(pagination);
     },
     refetch() {
-      return queryClient.fetchQuery({
-        ...modelsQuery(id, pagination.cursor),
-        staleTime: 0
-      });
+      return queryClient.fetchQuery({ ...modelsQuery(id, pagination.cursor), staleTime: 0 });
     },
     async test(provider: Provider, isCurrent: () => boolean): Promise<void> {
       const { result } = await probeProvider(provider);

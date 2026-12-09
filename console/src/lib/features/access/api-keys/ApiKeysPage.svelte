@@ -11,9 +11,7 @@
   let { listState = $bindable() }: { listState: ApiKeyListState } = $props();
 
   const access = useRole();
-  let rotated = $state.raw<{ secret: ApiKeySecret; policy: ApiKey } | null>(
-    null
-  );
+  let rotated = $state.raw<{ secret: ApiKeySecret; policy: ApiKey } | null>(null);
 
   usePrincipalLifetime(() => {
     rotated = null;
@@ -23,11 +21,7 @@
 <PageTitle title="API keys" />
 
 {#if rotated}
-  <ApiKeySecretDialog
-    {...rotated}
-    context="rotated"
-    onClose={() => (rotated = null)}
-  />
+  <ApiKeySecretDialog {...rotated} context="rotated" onClose={() => (rotated = null)} />
 {/if}
 
 <ApiKeyInventory

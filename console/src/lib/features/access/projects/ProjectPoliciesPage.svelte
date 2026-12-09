@@ -31,15 +31,11 @@
   const access = useRole();
   const projects = createQuery(projectQueries.memberships);
   let { projectId }: { projectId: string } = $props();
-  const selected = $derived(
-    projects.data?.find((project) => project.id === projectId)
-  );
+  const selected = $derived(projects.data?.find((project) => project.id === projectId));
   const queryClient = useQueryClient();
   const rename = useAction();
   const removal = useMutation();
-  const canManage = $derived(
-    access.allows('GET /api/v1/projects/{project_id}')
-  );
+  const canManage = $derived(access.allows('GET /api/v1/projects/{project_id}'));
   const detail = createQuery(() => ({
     queryKey: projectKeys.detail(projectId),
     enabled: canManage,
@@ -50,9 +46,7 @@
   let renameValue = $state('');
 
   const conflict = (error: unknown) =>
-    isEtagMismatch(error)
-      ? 'Someone else changed this project. Reload the page and try again.'
-      : errorMessage(error);
+    isEtagMismatch(error) ? 'Someone else changed this project. Reload the page and try again.' : errorMessage(error);
 
   async function submitRename(event: SubmitEvent) {
     event.preventDefault();
@@ -117,19 +111,11 @@
   {#snippet empty()}
     <EmptyState title="Project not found">
       It may have been removed, or you may not be a member.
-      {#snippet action()}<a
-          class="button button-secondary"
-          href={resolve('projects')}
-        >
-          All projects
-        </a>{/snippet}
+      {#snippet action()}<a class="button button-secondary" href={resolve('projects')}> All projects </a>{/snippet}
     </EmptyState>
   {/snippet}
   {#if selected}
-    <PageHeader
-      title={selected.name}
-      back={{ href: resolve('projects'), label: 'Projects' }}
-    >
+    <PageHeader title={selected.name} back={{ href: resolve('projects'), label: 'Projects' }}>
       {#snippet actions()}{#if detail.data}<Menu label="Project actions">
             {#if access.allows('PATCH /api/v1/projects/{project_id}')}<button
                 type="button"
@@ -157,8 +143,7 @@
     </PageHeader>
     {#if !editable}
       <ReadOnlyNote>
-        You can see these settings. Changing them needs a project manager who
-        can manage keys.
+        You can see these settings. Changing them needs a project manager who can manage keys.
       </ReadOnlyNote>
     {/if}
     {#if (rename.error || removal.error) && !renaming}<Callout tone="danger">
@@ -208,9 +193,7 @@
         </div>
         {#if rename.error}<Callout tone="danger">{rename.error}</Callout>{/if}
         <div class="form-actions">
-          <button class="button button-secondary" type="button" onclick={close}>
-            Cancel
-          </button>
+          <button class="button button-secondary" type="button" onclick={close}> Cancel </button>
           <button
             class="button button-primary"
             type="submit"

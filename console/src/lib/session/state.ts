@@ -11,14 +11,9 @@ export type AuthenticatedUser = {
   operations: readonly ManagementOperation[];
 };
 
-export type AuthenticatedSession = {
-  user: AuthenticatedUser;
-  csrf_token: string;
-  session_id?: string;
-};
+export type AuthenticatedSession = { user: AuthenticatedUser; csrf_token: string; session_id?: string };
 
-export type AuthenticationPhase =
-  'anonymous' | 'checking' | 'authenticated' | 'transitioning' | 'unavailable';
+export type AuthenticationPhase = 'anonymous' | 'checking' | 'authenticated' | 'transitioning' | 'unavailable';
 
 export type PrincipalAbsentSnapshot = {
   phase: Exclude<AuthenticationPhase, 'authenticated'>;
@@ -37,28 +32,17 @@ type AuthenticatedSnapshot = {
   lastValidatedAt: number;
 };
 
-export type AuthenticationSnapshot =
-  PrincipalAbsentSnapshot | AuthenticatedSnapshot;
+export type AuthenticationSnapshot = PrincipalAbsentSnapshot | AuthenticatedSnapshot;
 
 export type AuthenticationAction =
   | { type: 'gate'; phase: PrincipalAbsentSnapshot['phase']; error?: string }
   | { type: 'anonymous' }
-  | {
-      type: 'authenticated';
-      session: AuthenticatedSession;
-      validatedAt: number;
-    }
+  | { type: 'authenticated'; session: AuthenticatedSession; validatedAt: number }
   | { type: 'validation-error'; error: string }
   | { type: 'principal-exit-error'; error: string };
 
 export function anonymousAuthenticationSnapshot(): PrincipalAbsentSnapshot {
-  return {
-    phase: 'anonymous',
-    user: null,
-    error: '',
-    principalExitError: '',
-    lastValidatedAt: null
-  };
+  return { phase: 'anonymous', user: null, error: '', principalExitError: '', lastValidatedAt: null };
 }
 
 export function reduceAuthentication(
@@ -80,17 +64,13 @@ export function reduceAuthentication(
       return {
         phase: 'authenticated',
         user: action.session.user,
-        ...(action.session.session_id
-          ? { sessionId: action.session.session_id }
-          : {}),
+        ...(action.session.session_id ? { sessionId: action.session.session_id } : {}),
         error: '',
         principalExitError: snapshot.principalExitError,
         lastValidatedAt: action.validatedAt
       };
     case 'validation-error':
-      return snapshot.phase === 'authenticated'
-        ? { ...snapshot, error: action.error }
-        : snapshot;
+      return snapshot.phase === 'authenticated' ? { ...snapshot, error: action.error } : snapshot;
     case 'principal-exit-error':
       return { ...snapshot, principalExitError: action.error };
   }

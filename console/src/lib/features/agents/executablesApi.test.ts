@@ -16,10 +16,7 @@ describe('MCP executable HTTP contracts', () => {
       route(request, 'GET', '/api/v1/mcp-executables');
       return json({ enabled: true, items: [native] });
     });
-    expect(await api.listMCPExecutables(controller.signal)).toEqual({
-      enabled: true,
-      items: [native]
-    });
+    expect(await api.listMCPExecutables(controller.signal)).toEqual({ enabled: true, items: [native] });
 
     serve((request) => {
       route(request, 'POST', `/api/v1/mcp-executables/${native.name}/review`);
@@ -30,28 +27,19 @@ describe('MCP executable HTTP contracts', () => {
 
     serve(async (request) => {
       route(request, 'POST', `/api/v1/mcp-executables/${native.name}/permit`);
-      expect(await request.json()).toEqual({
-        digest: native.digest,
-        acknowledge_risk: true
-      });
+      expect(await request.json()).toEqual({ digest: native.digest, acknowledge_risk: true });
       return json({ ...native, permitted: true });
     });
     expect((await api.permitMCPExecutable(native)).permitted).toBe(true);
 
     serve((request) => {
-      route(
-        request,
-        'DELETE',
-        `/api/v1/mcp-executables/${native.name}/permissions/${native.digest}`
-      );
+      route(request, 'DELETE', `/api/v1/mcp-executables/${native.name}/permissions/${native.digest}`);
       return new Response(null, { status: 204 });
     });
     await expect(api.revokeMCPExecutable(native)).resolves.toBeUndefined();
 
     serve(() => json({ status: 428, title: 'Authenticate again' }, 428));
-    const error = await api
-      .permitMCPExecutable(native)
-      .catch((cause: unknown) => cause);
+    const error = await api.permitMCPExecutable(native).catch((cause: unknown) => cause);
     expect(api.needsReauthentication(error)).toBe(true);
     expect(api.needsReauthentication(new Error('offline'))).toBe(false);
   });

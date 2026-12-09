@@ -2,10 +2,7 @@
   import EmptyState from '#lib/components/EmptyState.svelte';
   import QueryView from '#lib/components/QueryView.svelte';
   import ScrollTable from '#lib/components/ScrollTable.svelte';
-  import type {
-    PublicationKind,
-    PublicationSummary
-  } from '#lib/domain/publications/api.js';
+  import type { PublicationKind, PublicationSummary } from '#lib/domain/publications/api.js';
 
   let {
     kind,
@@ -37,12 +34,7 @@
 
 <section class="section" aria-label="Publications">
   <div class="page-actions">
-    <button
-      class="button button-primary"
-      type="button"
-      disabled={busy || !canCreate}
-      onclick={onCreate}
-    >
+    <button class="button button-primary" type="button" disabled={busy || !canCreate} onclick={onCreate}>
       New {kind.slice(0, -1)}
     </button>
   </div>
@@ -60,11 +52,11 @@
       <table class="data-table">
         <thead>
           <tr>
-            <th scope="col">Name</th><th scope="col">Project</th><th
+            <th scope="col">Name</th><th scope="col">Project</th><th scope="col"> Published revision </th><th
               scope="col"
             >
-              Published revision
-            </th><th scope="col">Inspect</th>
+              Inspect
+            </th>
           </tr>
         </thead>
         <tbody>
@@ -72,8 +64,7 @@
             <tr>
               <td>{item.name}</td>
               <td>
-                {projects.find((project) => project.id === item.project_id)
-                  ?.name ?? item.project_id}
+                {projects.find((project) => project.id === item.project_id)?.name ?? item.project_id}
               </td>
               <td>
                 {#if item.revision_id}<code>

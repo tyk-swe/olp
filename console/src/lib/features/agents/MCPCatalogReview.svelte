@@ -2,23 +2,14 @@
   import { useQueryClient } from '@tanstack/svelte-query';
   import { useAction, useMutation } from '#lib/editing/action.svelte.js';
   import { stateLabel } from '#lib/format.js';
-  import {
-    approveServerCatalog,
-    previewServerCatalog,
-    type MCPCatalogPreview,
-    type MCPServer
-  } from './serverApi';
+  import { approveServerCatalog, previewServerCatalog, type MCPCatalogPreview, type MCPServer } from './serverApi';
   import { agentKeys } from './agentKeys';
 
   let {
     current,
     canApprove,
     onsaved
-  }: {
-    current: MCPServer;
-    canApprove: () => boolean;
-    onsaved: (server: MCPServer) => Promise<void>;
-  } = $props();
+  }: { current: MCPServer; canApprove: () => boolean; onsaved: (server: MCPServer) => Promise<void> } = $props();
   let review = $state<MCPCatalogPreview | null>(null);
   const client = useQueryClient();
   const preview = useAction();
@@ -58,18 +49,11 @@
 <section class="stack-card">
   <h3>Live catalog review</h3>
   <p class="section-help">
-    Rediscover the tools this server offers now and compare them with the
-    certified catalog. Previewing never calls a tool and never changes the
-    certified catalog.
+    Rediscover the tools this server offers now and compare them with the certified catalog. Previewing never calls a
+    tool and never changes the certified catalog.
   </p>
   <div class="page-actions">
-    <button
-      class="button button-secondary"
-      type="button"
-      disabled={busy}
-      aria-busy={preview.busy}
-      onclick={runPreview}
-    >
+    <button class="button button-secondary" type="button" disabled={busy} aria-busy={preview.busy} onclick={runPreview}>
       {review ? 'Preview again' : 'Preview live catalog'}
     </button>
   </div>
@@ -116,9 +100,7 @@
         <details>
           <summary>
             <code>{tool.name}</code> changed
-            {tool.changed_fields
-              .map((field) => stateLabel(field))
-              .join(' and ')}
+            {tool.changed_fields.map((field) => stateLabel(field)).join(' and ')}
           </summary>
           <p>Certified description: {tool.saved_description}</p>
           <p>Live description: {tool.discovered_description}</p>
@@ -132,8 +114,8 @@
     {#if review.toolsets.length}
       <h4>Published toolsets pinning this server</h4>
       <p>
-        Approval creates a new server revision. These toolsets serve this
-        server's tools again only after they are republished.
+        Approval creates a new server revision. These toolsets serve this server's tools again only after they are
+        republished.
       </p>
       <ul>
         {#each review.toolsets as toolset (toolset.id)}

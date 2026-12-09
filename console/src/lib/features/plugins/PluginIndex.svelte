@@ -10,9 +10,8 @@
   <h2 id="plugin-index-heading">Plugin index</h2>
   <p class="section-help">
     Reviewed for this release and signed with key {index.key_id} on
-    {formatDate(index.published_at)}. Browsing installs nothing. Upload a module
-    above and OLP links it to a reviewed release only when the digest matches.
-    An owner still approves its origins.
+    {formatDate(index.published_at)}. Browsing installs nothing. Upload a module above and OLP links it to a reviewed
+    release only when the digest matches. An owner still approves its origins.
   </p>
   <ul>
     {#each index.items as plugin (plugin.name)}
@@ -22,13 +21,7 @@
           <span>{plugin.description}</span>
           <small>
             Maintained by {plugin.maintainer} ·
-            <a
-              href={plugin.documentation_url}
-              target="_blank"
-              rel="noreferrer noopener"
-            >
-              Documentation
-            </a>
+            <a href={plugin.documentation_url} target="_blank" rel="noreferrer noopener"> Documentation </a>
           </small>
         </div>
         {#each plugin.releases as release (release.digest)}
@@ -62,11 +55,7 @@
               <dt>Module</dt>
               <dd>
                 ABI {release.abi_version} · {formatBytes(release.size_bytes)} ·
-                <a
-                  href={sourceURL(plugin, release)}
-                  target="_blank"
-                  rel="noreferrer noopener"
-                >
+                <a href={sourceURL(plugin, release)} target="_blank" rel="noreferrer noopener">
                   source at {release.commit.slice(0, 12)}
                 </a>
               </dd>

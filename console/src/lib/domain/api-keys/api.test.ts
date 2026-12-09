@@ -17,11 +17,7 @@ describe('API key reads', () => {
       const cursor = url.searchParams.get('cursor');
       cursors(cursor);
       expect(url.searchParams.get('limit')).toBe('200');
-      return json(
-        cursor
-          ? { items: [{ ...key, id: 'second' }] }
-          : { items: [key], next_cursor: 'next' }
-      );
+      return json(cursor ? { items: [{ ...key, id: 'second' }] } : { items: [key], next_cursor: 'next' });
     });
 
     expect(await listApiKeys()).toEqual([key, { ...key, id: 'second' }]);
@@ -38,8 +34,6 @@ describe('API key reads', () => {
       return json({ items: [key] });
     });
 
-    expect((await listApiKeyPage('next', undefined, 'owner')).items).toEqual([
-      key
-    ]);
+    expect((await listApiKeyPage('next', undefined, 'owner')).items).toEqual([key]);
   });
 });

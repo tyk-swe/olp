@@ -8,19 +8,11 @@
   import InputField from '#lib/components/InputField.svelte';
   import { useMutation } from '#lib/editing/action.svelte.js';
   import { focusFormError } from '#lib/editing/focusError.js';
-  import {
-    guardUnsavedChanges,
-    hasChanges
-  } from '#lib/editing/unsavedChanges.js';
+  import { guardUnsavedChanges, hasChanges } from '#lib/editing/unsavedChanges.js';
   import ConflictNotice from '#lib/components/ConflictNotice.svelte';
   import { fidelityOptions } from './routeFidelity';
   import { saveTemplate, type RouteTemplate } from './api';
-  import {
-    templateDraft,
-    templateServerFields,
-    validateTemplate,
-    type TemplateField
-  } from './templateDraft';
+  import { templateDraft, templateServerFields, validateTemplate, type TemplateField } from './templateDraft';
   import { routeKeys } from '#lib/domain/routes/routeKeys.js';
   let {
     current,
@@ -38,14 +30,10 @@
   const draft = $state(templateDraft(initial));
   let clean = $state.raw(templateDraft(initial));
   const client = useQueryClient();
-  const action = useMutation<TemplateField>(() =>
-    client.invalidateQueries({ queryKey: routeKeys.templates() })
-  );
+  const action = useMutation<TemplateField>(() => client.invalidateQueries({ queryKey: routeKeys.templates() }));
   const errors = $derived(action.fieldErrors);
 
-  async function submit(
-    event: SubmitEvent & { currentTarget: HTMLFormElement }
-  ) {
+  async function submit(event: SubmitEvent & { currentTarget: HTMLFormElement }) {
     event.preventDefault();
     const form = event.currentTarget;
     const checked = validateTemplate(draft);
@@ -70,22 +58,9 @@
 
 <form class="card form-card" onsubmit={submit}>
   <h2>{current ? 'Edit template' : 'Create template'}</h2>
-  <InputField
-    label="Name"
-    error={errors.name}
-    required
-    pattern={'[a-z0-9][a-z0-9\\-]{0,62}'}
-    bind:value={draft.name}
-  />
-  <SelectField
-    label="Project"
-    error={errors.project}
-    disabled={Boolean(baseline)}
-    bind:value={draft.project}
-  >
-    <option value="">
-      Installation
-    </option>{#each projects as item (item.id)}<option value={item.id}>
+  <InputField label="Name" error={errors.name} required pattern={'[a-z0-9][a-z0-9\\-]{0,62}'} bind:value={draft.name} />
+  <SelectField label="Project" error={errors.project} disabled={Boolean(baseline)} bind:value={draft.project}>
+    <option value=""> Installation </option>{#each projects as item (item.id)}<option value={item.id}>
         {item.name}
       </option>{/each}
   </SelectField>
@@ -96,12 +71,7 @@
     placeholder="provider UUID or vendor ID, prefixed with provider: or vendor:"
     bind:value={draft.selector}
   />
-  <InputField
-    label="Model filter"
-    error={errors.filter}
-    required
-    bind:value={draft.filter}
-  />
+  <InputField label="Model filter" error={errors.filter} required bind:value={draft.filter} />
   <InputField
     label="Route slug pattern"
     error={errors.slug}
@@ -127,14 +97,8 @@
     required
     bind:value={draft.attempts}
   />
-  <SelectField
-    label="Fidelity"
-    error={errors.fidelity}
-    bind:value={draft.fidelity}
-  >
-    {#each fidelityOptions as option (option.value)}<option
-        value={option.value}
-      >
+  <SelectField label="Fidelity" error={errors.fidelity} bind:value={draft.fidelity}>
+    {#each fidelityOptions as option (option.value)}<option value={option.value}>
         {option.label}
       </option>{/each}
   </SelectField>
@@ -146,23 +110,17 @@
     placeholder="Leave blank to inherit"
   />
   <label class="check-field">
-    <input type="checkbox" bind:checked={draft.publish} />Automatically publish
-    generated routes
+    <input type="checkbox" bind:checked={draft.publish} />Automatically publish generated routes
   </label>
   {#if draft.publish}<Callout tone="warning">
-      Applying this template or activating a matching provider can publish
-      routes immediately
+      Applying this template or activating a matching provider can publish routes immediately
     </Callout>{/if}
   {#if reload && current?.etag !== baseline?.etag}
     <ConflictNotice notice="newer" onReload={reload} disabled={action.busy} />
   {/if}
   <FormErrorSummary message={action.error} />
   <div class="form-actions is-sticky">
-    <button
-      class="button button-primary"
-      disabled={action.busy}
-      aria-busy={action.busy || undefined}
-    >
+    <button class="button button-primary" disabled={action.busy} aria-busy={action.busy || undefined}>
       Save template
     </button>
   </div>

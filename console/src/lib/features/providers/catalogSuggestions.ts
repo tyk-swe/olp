@@ -10,9 +10,7 @@ const FACT_LABELS: Record<string, string> = {
 };
 
 /** The suggestions an operator can accept: unconflicted ones that change something. */
-export function acceptableSuggestions(
-  items: readonly CatalogSuggestion[]
-): CatalogSuggestion[] {
+export function acceptableSuggestions(items: readonly CatalogSuggestion[]): CatalogSuggestion[] {
   return items.filter((item) => !item.conflict && item.changes.length > 0);
 }
 

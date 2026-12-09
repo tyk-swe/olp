@@ -5,8 +5,7 @@ import { COLLECTION_PAGE_SIZE } from '#lib/management/pageSizes.js';
 import { collectCursorPages } from '#lib/management/pagination.js';
 
 export type PublicationKind = 'toolsets' | 'agents' | 'prompts';
-export type PublicationSummary =
-  components['schemas']['AgentPublicationSummary'];
+export type PublicationSummary = components['schemas']['AgentPublicationSummary'];
 
 export const publicationCollections = {
   toolsets: '/api/v1/toolsets',

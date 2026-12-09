@@ -29,12 +29,7 @@ function emptyDiscovery(provider: Provider) {
     : 'The upstream returned no models. Verify its identity and cloud context, then retry discovery.';
 }
 
-async function certifySaved(
-  saved: SavedProvider,
-  current: Provider,
-  modelId: string,
-  isCurrent: () => boolean
-) {
+async function certifySaved(saved: SavedProvider, current: Provider, modelId: string, isCurrent: () => boolean) {
   const tested = certificationPrerequisiteReady(current);
   if (!tested) await saved.test(current, isCurrent);
   if (!isCurrent()) return;
@@ -48,8 +43,7 @@ export function useWizardModels(dependencies: Dependencies) {
   const queryClient = useQueryClient();
   let manualNames = $state('');
   let results = $state.raw<Record<string, CapabilityCertification>>({});
-  const refreshCatalog = () =>
-    queryClient.invalidateQueries({ queryKey: providerKeys.modelCatalog });
+  const refreshCatalog = () => queryClient.invalidateQueries({ queryKey: providerKeys.modelCatalog });
   function changed() {
     retireActivation();
     results = {};
@@ -77,8 +71,7 @@ export function useWizardModels(dependencies: Dependencies) {
       await operation.run('discover', async (isCurrent) => {
         const discovered = await discoverProviderModels(provider);
         if (!isCurrent()) return;
-        if (discovered.model_count === 0)
-          throw new Error(emptyDiscovery(discovered));
+        if (discovered.model_count === 0) throw new Error(emptyDiscovery(discovered));
         changed();
         await showInventory(isCurrent);
       });
@@ -105,12 +98,7 @@ export function useWizardModels(dependencies: Dependencies) {
       const provider = saved.provider;
       if (!provider) return false;
       return operation.run(`model-${modelId}`, async (isCurrent) => {
-        await setProviderModel(
-          { ...provider, etag: providerEtag },
-          modelId,
-          enabled,
-          capabilities
-        );
+        await setProviderModel({ ...provider, etag: providerEtag }, modelId, enabled, capabilities);
         if (!isCurrent()) return;
         changed();
         await saved.refetch();

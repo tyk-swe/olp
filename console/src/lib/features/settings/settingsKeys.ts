@@ -1,5 +1,3 @@
 const root = ['settings'] as const;
 
-export const settingsKeys = {
-  all: () => root
-};
+export const settingsKeys = { all: () => root };

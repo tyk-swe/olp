@@ -4,11 +4,7 @@
   import type { CodeAccount } from '#lib/features/code-mode/api.js';
   import AccountDrainControl from './AccountDrainControl.svelte';
   import { shortId, type CodeDirectory } from './inventory';
-  import {
-    accountStatusBadge,
-    adapterLabel,
-    allowanceShortSummary
-  } from './presentation';
+  import { accountStatusBadge, adapterLabel, allowanceShortSummary } from './presentation';
 
   let {
     items,
@@ -90,11 +86,7 @@
                 </button>
                 <AccountDrainControl {account} disabled={busy} />
               {/if}
-              <button
-                class="button button-quiet button-sm"
-                type="button"
-                onclick={() => onInspect(account)}
-              >
+              <button class="button button-quiet button-sm" type="button" onclick={() => onInspect(account)}>
                 Details
               </button>
             </div>

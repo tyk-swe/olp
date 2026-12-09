@@ -3,11 +3,7 @@
   import PublicationPromptFields from './PublicationPromptFields.svelte';
   import PublicationTools from './PublicationTools.svelte';
   import PublicationTrustFields from './PublicationTrustFields.svelte';
-  import type {
-    PublicationAction,
-    PublicationForm,
-    ServerPricingForm
-  } from './form.js';
+  import type { PublicationAction, PublicationForm, ServerPricingForm } from './form.js';
   import { listServers, type MCPServer } from './serverApi.js';
   import type { Publication, Revision } from './publicationApi.js';
   import type { PublicationKind } from '#lib/domain/publications/api.js';
@@ -120,13 +116,7 @@
       {:else if kind === 'prompts'}
         <PublicationPromptFields bind:form />
       {:else}
-        <PublicationTrustFields
-          bind:form
-          {canTrust}
-          bind:credential
-          bind:removeCredential
-          bind:entraClientSecret
-        />
+        <PublicationTrustFields bind:form {canTrust} bind:credential bind:removeCredential bind:entraClientSecret />
       {/if}
     </fieldset>
   </form>
@@ -140,20 +130,13 @@
         <button
           class="button button-secondary"
           type="button"
-          disabled={busy ||
-            !canManage ||
-            unsaved ||
-            !!credential ||
-            !!entraClientSecret ||
-            removeCredential}
+          disabled={busy || !canManage || unsaved || !!credential || !!entraClientSecret || removeCredential}
           onclick={() => onWrite('publish')}
         >
           Publish saved draft
         </button>
       </div>
-      {#if unsaved}<p class="inline-status">
-          Save edits before publishing.
-        </p>{/if}
+      {#if unsaved}<p class="inline-status">Save edits before publishing.</p>{/if}
     </div>
     <div class="group">
       <h3>Revisions</h3>
@@ -161,12 +144,7 @@
         Revision UUID <input bind:value={revisionID} disabled={busy} />
       </label>
       <div class="page-actions">
-        <button
-          class="button button-secondary"
-          type="button"
-          disabled={busy || !revisionID}
-          onclick={onInspect}
-        >
+        <button class="button button-secondary" type="button" disabled={busy || !revisionID} onclick={onInspect}>
           Inspect immutable revision
         </button>
         {#if kind === 'prompts'}
@@ -190,25 +168,15 @@
       </div>
       {#if inspected}
         <p class="section-help">
-          Digest: <code>{inspected.digest}</code>, labels: {inspected.labels.join(
-            ', '
-          ) || 'none'}
+          Digest: <code>{inspected.digest}</code>, labels: {inspected.labels.join(', ') || 'none'}
         </p>
-        <pre class="code-block">{JSON.stringify(
-            inspected.definition,
-            null,
-            2
-          )}</pre>
+        <pre class="code-block">{JSON.stringify(inspected.definition, null, 2)}</pre>
       {/if}
     </div>
     <div class="group">
       <h3>Retire</h3>
       <label class="check-field">
-        <input
-          type="checkbox"
-          bind:checked={confirmRetire}
-          disabled={busy || !canManage}
-        /> Retire and revoke this publication
+        <input type="checkbox" bind:checked={confirmRetire} disabled={busy || !canManage} /> Retire and revoke this publication
       </label>
       <div class="page-actions">
         <button
@@ -224,22 +192,10 @@
   {/if}
   <div class="form-actions is-sticky">
     {@render status()}
-    <button
-      class="button button-primary"
-      type="submit"
-      form={formID}
-      disabled={busy || !canManage}
-    >
+    <button class="button button-primary" type="submit" form={formID} disabled={busy || !canManage}>
       Save draft
     </button>
-    <button
-      class="button button-quiet"
-      type="button"
-      disabled={busy}
-      onclick={onAbandon}
-    >
-      Close
-    </button>
+    <button class="button button-quiet" type="button" disabled={busy} onclick={onAbandon}> Close </button>
   </div>
 </section>
 

@@ -4,21 +4,14 @@
   import type { UsagePoint } from '#lib/features/usage/usage.js';
   import { formatCost } from '#lib/format.js';
 
-  let {
-    points,
-    bucketLabel
-  }: {
-    points: UsagePoint[];
-    bucketLabel: (value: string | null | undefined) => string;
-  } = $props();
+  let { points, bucketLabel }: { points: UsagePoint[]; bucketLabel: (value: string | null | undefined) => string } =
+    $props();
 </script>
 
 <Advanced label="View chart data">
   <ScrollTable label="Chart data table">
     <table class="data-table">
-      <caption class="sr-only">
-        Exact usage values shown in the time-series chart
-      </caption>
+      <caption class="sr-only"> Exact usage values shown in the time-series chart </caption>
       <thead>
         <tr>
           <th scope="col">Bucket</th>

@@ -2,10 +2,7 @@ import { abortError, errorMessage } from '#lib/management/http.js';
 import type { AuthenticationAction } from '#lib/session/state.js';
 
 export type SignInBoundary = {
-  unauthenticatedDestination(
-    signal: AbortSignal,
-    sessionExpired: boolean
-  ): Promise<string>;
+  unauthenticatedDestination(signal: AbortSignal, sessionExpired: boolean): Promise<string>;
   navigate(destination: string): Promise<void>;
 };
 
@@ -23,10 +20,7 @@ export async function redirectToSignIn(
       report({ type: 'anonymous' });
       return;
     }
-    const destination = await boundary.unauthenticatedDestination(
-      signal,
-      sessionExpired
-    );
+    const destination = await boundary.unauthenticatedDestination(signal, sessionExpired);
     if (signal.aborted) return;
     await boundary.navigate(destination);
   } catch (error) {

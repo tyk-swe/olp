@@ -26,13 +26,7 @@
     type RequestListState
   } from '#lib/features/usage/history/requestListState.js';
 
-  let {
-    requestId = '',
-    listState = $bindable()
-  }: {
-    requestId?: string;
-    listState: RequestListState;
-  } = $props();
+  let { requestId = '', listState = $bindable() }: { requestId?: string; listState: RequestListState } = $props();
 
   const services = useServiceCapabilities();
   let validation = $state<string | null>(null);
@@ -46,10 +40,7 @@
 
   const requests = createQuery(() => {
     const applied = urlFilters;
-    const cursor =
-      requestSearch(applied) === requestSearch(listState.applied)
-        ? listState.cursor
-        : undefined;
+    const cursor = requestSearch(applied) === requestSearch(listState.applied) ? listState.cursor : undefined;
     return {
       ...requestQueries.page(applied, cursor),
       placeholderData: (previous) => previous,
@@ -67,11 +58,7 @@
     event.preventDefault();
     validation = requestProblem(listState, false, listState.applied);
     if (validation) return;
-    applyListSearch(
-      listState,
-      requestUrl,
-      requestSearch(requestFilters(listState, listState.applied))
-    );
+    applyListSearch(listState, requestUrl, requestSearch(requestFilters(listState, listState.applied)));
   }
 
   function resetFilters() {
@@ -87,17 +74,14 @@
   description={requestId
     ? 'How this request was routed and what each upstream attempt returned. Prompts and responses are never stored.'
     : 'Every request the gateway handled. Prompts and responses are never stored.'}
-  back={requestId
-    ? { href: resolve(`requests${page.url.search}`), label: 'All requests' }
-    : undefined}
+  back={requestId ? { href: resolve(`requests${page.url.search}`), label: 'All requests' } : undefined}
 />
 
 {#if !requestId}<div class="toolbar">
     <SavedFilters
       scope="history"
       search={`?${requestSearch(urlFilters)}`}
-      apply={(search) =>
-        applyListSearch(listState, requestUrl, search.replace(/^\?/, ''))}
+      apply={(search) => applyListSearch(listState, requestUrl, search.replace(/^\?/, ''))}
     />
   </div>{/if}
 
@@ -107,19 +91,14 @@
 {:else if services.error}<div class="service-state">
     <Callout tone="danger">
       Request history capabilities are unavailable.
-      {#snippet actions()}<button
-          class="button button-secondary"
-          type="button"
-          onclick={() => services.retry()}
-        >
+      {#snippet actions()}<button class="button button-secondary" type="button" onclick={() => services.retry()}>
           Try again
         </button>{/snippet}
     </Callout>
   </div>
 {:else if !services.limitsEnforced}<div class="service-state">
     <EmptyState title="Request history is not retained">
-      Request history is not retained by this installation yet, so request
-      metadata cannot be explored here.
+      Request history is not retained by this installation yet, so request metadata cannot be explored here.
     </EmptyState>
   </div>
 {:else if requestId}

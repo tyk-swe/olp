@@ -3,19 +3,13 @@ import { assert, expect, it, vi } from 'vitest';
 import { flushSync } from 'svelte';
 import { json, serve } from '#lib/session/test/transport.js';
 import { eventually } from '#test/eventually.js';
-import {
-  clickButton as clickTargetButton,
-  findButton as findTargetButton,
-  mountWithState
-} from '#test/mount.js';
+import { clickButton as clickTargetButton, findButton as findTargetButton, mountWithState } from '#test/mount.js';
 import ProjectLimitTemplatesPanel from './ProjectLimitTemplatesPanel.svelte';
 import ProjectRouteGroupsPanel from './ProjectRouteGroupsPanel.svelte';
 
 const projectId = '00000000-0000-4000-8000-000000000010';
 
-function mountPanel(
-  Panel: typeof ProjectRouteGroupsPanel | typeof ProjectLimitTemplatesPanel
-) {
+function mountPanel(Panel: typeof ProjectRouteGroupsPanel | typeof ProjectLimitTemplatesPanel) {
   return mountWithState(Panel, { projectId }, { attach: true }).target;
 }
 
@@ -40,11 +34,7 @@ it('keeps a conflicting edit until reload and saves with the refreshed etag', as
       )
     )
     .mockReturnValueOnce(json(saved));
-  serve((request) =>
-    request.method === 'PUT'
-      ? write(request)
-      : json(revisions[write.mock.calls.length] ?? final)
-  );
+  serve((request) => (request.method === 'PUT' ? write(request) : json(revisions[write.mock.calls.length] ?? final)));
 
   const target = mountPanel(ProjectRouteGroupsPanel);
   const memberRoutes = () => {
@@ -89,10 +79,7 @@ it('keeps a conflicting edit until reload and saves with the refreshed etag', as
   await waitForSuccessfulSave();
 
   const submitted = await Promise.all(
-    write.mock.calls.map(async ([request]) => [
-      request.headers.get('If-Match'),
-      await request.json()
-    ])
+    write.mock.calls.map(async ([request]) => [request.headers.get('If-Match'), await request.json()])
   );
   expect(submitted).toEqual([
     ['"loaded"', { groups: { chat: ['beta'] } }],
@@ -105,10 +92,7 @@ it('saves edits to the remaining limit template with the loaded etag', async () 
   const saved = vi.fn<(request: Request) => void>();
   const policy = {
     etag: 'loaded',
-    templates: {
-      retired: { requests_per_minute: 5 },
-      standard: { daily_cost_limit: '2.50', cost_basis: 'charge' }
-    }
+    templates: { retired: { requests_per_minute: 5 }, standard: { daily_cost_limit: '2.50', cost_basis: 'charge' } }
   };
   serve((request) => {
     if (request.method === 'PUT') saved(request);
@@ -127,9 +111,7 @@ it('saves edits to the remaining limit template with the loaded etag', async () 
     ['Template name', 'standard', ' priority '],
     ['Daily budget (USD)', '2.50', '3.75']
   ]) {
-    const field = [...target.querySelectorAll('label')].find(
-      (item) => item.textContent.trim() === label
-    )?.control;
+    const field = [...target.querySelectorAll('label')].find((item) => item.textContent.trim() === label)?.control;
     assert.instanceOf(field, HTMLInputElement);
     expect(field.value).toBe(original);
     field.value = edited;
@@ -160,33 +142,20 @@ it('shows why a policy did not load and loads it on retry', async () => {
   serve(() =>
     reachable
       ? json({ groups: { chat: ['alpha'] }, etag: 'loaded' })
-      : json(
-          { title: 'Service Unavailable', status: 503, detail: unavailable },
-          503
-        )
+      : json({ title: 'Service Unavailable', status: 503, detail: unavailable }, 503)
   );
   const { target } = mountWithState(
     ProjectRouteGroupsPanel,
     { projectId },
-    {
-      attach: true,
-      configureClient: (client) =>
-        client.setDefaultOptions({ queries: { retry: false } })
-    }
+    { attach: true, configureClient: (client) => client.setDefaultOptions({ queries: { retry: false } }) }
   );
 
-  await eventually(() =>
-    expect(target.querySelector('[role="alert"]')?.textContent).toContain(
-      unavailable
-    )
-  );
+  await eventually(() => expect(target.querySelector('[role="alert"]')?.textContent).toContain(unavailable));
   expect(target.querySelector('form')).toBeNull();
 
   reachable = true;
   clickTargetButton(target, 'Retry route groups');
-  await eventually(() =>
-    expect(target.querySelector('textarea')?.value).toBe('alpha')
-  );
+  await eventually(() => expect(target.querySelector('textarea')?.value).toBe('alpha'));
   expect(target.querySelector('[role="alert"]')).toBeNull();
 });
 
@@ -196,19 +165,12 @@ it('preserves the unsaved edit after a policy reload fails', async () => {
   serve(() =>
     online
       ? json({ groups: { chat: ['alpha'] }, etag: 'loaded' })
-      : json(
-          { title: 'Service Unavailable', status: 503, detail: unavailable },
-          503
-        )
+      : json({ title: 'Service Unavailable', status: 503, detail: unavailable }, 503)
   );
   const { target, client } = mountWithState(
     ProjectRouteGroupsPanel,
     { projectId },
-    {
-      attach: true,
-      configureClient: (client) =>
-        client.setDefaultOptions({ queries: { retry: false } })
-    }
+    { attach: true, configureClient: (client) => client.setDefaultOptions({ queries: { retry: false } }) }
   );
   const field = () => target.querySelector('textarea');
   const alert = () => target.querySelector('[role="alert"]');
@@ -227,9 +189,7 @@ it('preserves the unsaved edit after a policy reload fails', async () => {
   expect(field()?.value).toBe('beta');
 
   online = true;
-  await client.invalidateQueries({
-    queryKey: projectKeys.routeGroups(projectId)
-  });
+  await client.invalidateQueries({ queryKey: projectKeys.routeGroups(projectId) });
   await eventually(() => expect(alert()).toBeNull());
   expect(field()?.value).toBe('beta');
 });

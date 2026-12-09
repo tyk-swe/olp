@@ -25,21 +25,12 @@ function apply(environment: ThemeEnvironment, choice: ThemeChoice) {
   else environment.root.dataset.theme = choice;
   for (const meta of environment.colorMetas()) {
     const scheme = meta.dataset.scheme;
-    meta.media =
-      choice === 'system'
-        ? `(prefers-color-scheme: ${scheme})`
-        : choice === scheme
-          ? 'all'
-          : 'not all';
+    meta.media = choice === 'system' ? `(prefers-color-scheme: ${scheme})` : choice === scheme ? 'all' : 'not all';
   }
 }
 
 export function createTheme(environment: ThemeEnvironment) {
-  let choice = $state(
-    parseThemeChoice(
-      whenStorageAllows(() => environment.storage().getItem(storageKey))
-    )
-  );
+  let choice = $state(parseThemeChoice(whenStorageAllows(() => environment.storage().getItem(storageKey))));
   return {
     get choice() {
       return choice;
@@ -62,7 +53,6 @@ export function useTheme() {
   return (shared ??= createTheme({
     storage: () => localStorage,
     root: document.documentElement,
-    colorMetas: () =>
-      document.querySelectorAll<HTMLMetaElement>('meta[data-scheme]')
+    colorMetas: () => document.querySelectorAll<HTMLMetaElement>('meta[data-scheme]')
   }));
 }

@@ -28,9 +28,7 @@ const endpoint: NativeEndpoint = {
   ancestors: [],
   metered: true
 };
-const request = (
-  changes: Partial<NativeResourceRequest> = {}
-): NativeResourceRequest => ({
+const request = (changes: Partial<NativeResourceRequest> = {}): NativeResourceRequest => ({
   endpoint,
   apiKey: 'inference-key',
   route: 'training',
@@ -69,10 +67,7 @@ describe('native resource lifecycle requests', () => {
       response: new Response('{}')
     } as never);
     expect(await listNativeEndpoints()).toEqual([endpoint]);
-    vi.mocked(apiClient.GET).mockResolvedValue({
-      data: {},
-      response: new Response('{}')
-    } as never);
+    vi.mocked(apiClient.GET).mockResolvedValue({ data: {}, response: new Response('{}') } as never);
     expect(await listNativeEndpoints()).toEqual([]);
   });
   it('binds each nested ID to its declared parent kind', () => {
@@ -86,42 +81,20 @@ describe('native resource lifecycle requests', () => {
       ancestors: ['eval', 'eval_run'],
       metered: false
     };
-    expect(
-      nativeResourcePath(nested, local('eval_output_item'), [
-        local('eval'),
-        local('eval_run')
-      ])
-    ).toEqual({
+    expect(nativeResourcePath(nested, local('eval_output_item'), [local('eval'), local('eval_run')])).toEqual({
       ok: true,
       value: `/v1/evals/${local('eval')}/runs/${local('eval_run')}/output_items/${local('eval_output_item')}`
     });
-    expect(
-      nativeResourcePath(nested, local('eval_output_item'), [
-        local('eval_run'),
-        local('eval')
-      ])
-    ).toMatchObject({ ok: false });
-    expect(
-      nativeResourcePath(nested, 'native-id', [
-        local('eval'),
-        local('eval_run')
-      ])
-    ).toMatchObject({ ok: false });
-    expect(
-      nativeResourcePath(
-        { ...nested, pattern: 'https://foreign.test/x' },
-        '',
-        []
-      )
-    ).toMatchObject({ ok: false });
+    expect(nativeResourcePath(nested, local('eval_output_item'), [local('eval_run'), local('eval')])).toMatchObject({
+      ok: false
+    });
+    expect(nativeResourcePath(nested, 'native-id', [local('eval'), local('eval_run')])).toMatchObject({ ok: false });
+    expect(nativeResourcePath({ ...nested, pattern: 'https://foreign.test/x' }, '', [])).toMatchObject({ ok: false });
   });
   it('keeps submission identities stable across equivalent JSON edits without losing numbers', async () => {
     const first = expectValid(
       prepareNativeResourceRequest(
-        request({
-          body: '{"seed":9007199254740993,"metadata":{"b":2,"a":1}}',
-          query: '{"limit":"10","order":"asc"}'
-        })
+        request({ body: '{"seed":9007199254740993,"metadata":{"b":2,"a":1}}', query: '{"limit":"10","order":"asc"}' })
       )
     );
     const second = expectValid(
@@ -135,21 +108,12 @@ describe('native resource lifecycle requests', () => {
     );
     const changed = expectValid(
       prepareNativeResourceRequest(
-        request({
-          body: '{"seed":9007199254740992,"metadata":{"b":2,"a":1}}',
-          query: '{"limit":"10","order":"asc"}'
-        })
+        request({ body: '{"seed":9007199254740992,"metadata":{"b":2,"a":1}}', query: '{"limit":"10","order":"asc"}' })
       )
     );
-    expect(await nativeResourceFingerprint(first)).toBe(
-      await nativeResourceFingerprint(second)
-    );
-    expect(await nativeResourceFingerprint(first)).not.toBe(
-      await nativeResourceFingerprint(changed)
-    );
-    vi.mocked(gatewayFetch).mockResolvedValue(
-      new Response(`{"id":"${local('fine_tuning_job')}"}`)
-    );
+    expect(await nativeResourceFingerprint(first)).toBe(await nativeResourceFingerprint(second));
+    expect(await nativeResourceFingerprint(first)).not.toBe(await nativeResourceFingerprint(changed));
+    vi.mocked(gatewayFetch).mockResolvedValue(new Response(`{"id":"${local('fine_tuning_job')}"}`));
     await runNativeResourceRequest(first, { submissionKey: 'submission' });
     const [path, options] = vi.mocked(gatewayFetch).mock.calls.at(-1)!;
     expect(path).toBe('/v1/fine_tuning/jobs?limit=10&order=asc');
@@ -163,21 +127,16 @@ describe('native resource lifecycle requests', () => {
   });
   it('preserves unknown-acceptance resource IDs without retrying the mutation', async () => {
     vi.mocked(gatewayFetch).mockResolvedValue(
-      new Response('unknown acceptance', {
-        status: 409,
-        headers: { 'X-OLP-Resource-ID': local('fine_tuning_job') }
-      })
+      new Response('unknown acceptance', { status: 409, headers: { 'X-OLP-Resource-ID': local('fine_tuning_job') } })
     );
     const prepared = expectValid(prepareNativeResourceRequest(request()));
-    await expect(
-      runNativeResourceRequest(prepared, { submissionKey: 'submission' })
-    ).rejects.toMatchObject({
+    await expect(runNativeResourceRequest(prepared, { submissionKey: 'submission' })).rejects.toMatchObject({
       resourceId: local('fine_tuning_job')
     });
     expect(vi.mocked(gatewayFetch)).toHaveBeenCalledOnce();
-    await expect(
-      runNativeResourceRequest(prepared, { submissionKey: 'submission' })
-    ).rejects.toBeInstanceOf(ResourceRequestError);
+    await expect(runNativeResourceRequest(prepared, { submissionKey: 'submission' })).rejects.toBeInstanceOf(
+      ResourceRequestError
+    );
   });
   it('uses bounded native multipart skill files and string metadata', async () => {
     const skill: NativeEndpoint = {
@@ -194,19 +153,11 @@ describe('native resource lifecycle requests', () => {
       endpoint: skill,
       multipart: true,
       body: '{"display_title":"My skill","beta":"fixture"}',
-      files: [
-        new File(['instructions'], 'SKILL.md', { type: 'text/markdown' }),
-        new File(['notes'], 'notes.txt')
-      ]
+      files: [new File(['instructions'], 'SKILL.md', { type: 'text/markdown' }), new File(['notes'], 'notes.txt')]
     });
-    const reordered = {
-      ...upload,
-      body: '{ "beta": "fixture", "display_title": "My skill" }'
-    };
+    const reordered = { ...upload, body: '{ "beta": "fixture", "display_title": "My skill" }' };
     const preparedUpload = expectValid(prepareNativeResourceRequest(upload));
-    const preparedReordered = expectValid(
-      prepareNativeResourceRequest(reordered)
-    );
+    const preparedReordered = expectValid(prepareNativeResourceRequest(reordered));
     const before = await nativeResourceFingerprint(preparedUpload);
     expect(await nativeResourceFingerprint(preparedReordered)).toBe(before);
     vi.mocked(gatewayFetch).mockResolvedValue(new Response('{}'));
@@ -215,39 +166,25 @@ describe('native resource lifecycle requests', () => {
       const [, options] = vi.mocked(gatewayFetch).mock.calls.at(-1)!;
       expect(options?.headers).not.toHaveProperty('Content-Type');
       const form = options?.body as FormData;
-      expect([...form.keys()]).toEqual([
-        'beta',
-        'display_title',
-        'files[]',
-        'files[]'
-      ]);
+      expect([...form.keys()]).toEqual(['beta', 'display_title', 'files[]', 'files[]']);
       expect(form.get('display_title')).toBe('My skill');
       expect(form.get('beta')).toBe('fixture');
-      expect(form.getAll('files[]').map((file) => (file as File).name)).toEqual(
-        ['SKILL.md', 'notes.txt']
-      );
+      expect(form.getAll('files[]').map((file) => (file as File).name)).toEqual(['SKILL.md', 'notes.txt']);
     }
     const edited = expectValid(
       prepareNativeResourceRequest({
         ...upload,
-        files: [
-          new File(['changed'], 'SKILL.md', { type: 'text/markdown' }),
-          upload.files[1]
-        ]
+        files: [new File(['changed'], 'SKILL.md', { type: 'text/markdown' }), upload.files[1]]
       })
     );
     expect(await nativeResourceFingerprint(edited)).not.toBe(before);
     const within = expectValid(
       prepareNativeResourceRequest({
         ...upload,
-        files: [
-          new File([new Uint8Array(nativeResourceByteLimit - 1024)], 'within')
-        ]
+        files: [new File([new Uint8Array(nativeResourceByteLimit - 1024)], 'within')]
       })
     );
-    await expect(
-      runNativeResourceRequest(within, { submissionKey: 'submission' })
-    ).resolves.toBeDefined();
+    await expect(runNativeResourceRequest(within, { submissionKey: 'submission' })).resolves.toBeDefined();
     expect(
       prepareNativeResourceRequest({
         ...upload,
@@ -268,21 +205,13 @@ describe('native resource lifecycle requests', () => {
     };
     const prepared = expectValid(
       prepareNativeResourceRequest(
-        request({
-          endpoint: content,
-          id: local('container_file'),
-          parents: [local('container')]
-        })
+        request({ endpoint: content, id: local('container_file'), parents: [local('container')] })
       )
     );
-    vi.mocked(gatewayFetch).mockResolvedValue(
-      new Response(new Uint8Array([0, 255, 7]))
-    );
+    vi.mocked(gatewayFetch).mockResolvedValue(new Response(new Uint8Array([0, 255, 7])));
     const result = await runNativeResourceRequest(prepared);
     expect(result.text).toBe('');
-    expect(new Uint8Array(await result.download!.arrayBuffer())).toEqual(
-      new Uint8Array([0, 255, 7])
-    );
+    expect(new Uint8Array(await result.download!.arrayBuffer())).toEqual(new Uint8Array([0, 255, 7]));
     const cancel = vi.fn();
     vi.mocked(gatewayFetch).mockResolvedValue(
       new Response(

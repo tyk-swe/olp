@@ -13,22 +13,12 @@ type SetupUser = Schemas['UserResponse'] & {
   operations: readonly Schemas['ManagementOperation'][];
 };
 
-export type CreateOwnerResponse = Omit<Schemas['SessionResponse'], 'user'> & {
-  user: SetupUser;
-};
+export type CreateOwnerResponse = Omit<Schemas['SessionResponse'], 'user'> & { user: SetupUser };
 
-export async function getSetupStatus(
-  signal?: AbortSignal
-): Promise<SetupStatus> {
-  const { data, error, response } = await apiClient.GET(
-    '/api/v1/setup/status',
-    { signal }
-  );
+export async function getSetupStatus(signal?: AbortSignal): Promise<SetupStatus> {
+  const { data, error, response } = await apiClient.GET('/api/v1/setup/status', { signal });
   const value = unwrap({ data, error, response });
-  if (
-    typeof value?.setup_required !== 'boolean' ||
-    typeof value.bootstrap_token_configured !== 'boolean'
-  ) {
+  if (typeof value?.setup_required !== 'boolean' || typeof value.bootstrap_token_configured !== 'boolean') {
     throw new ApiProblem({
       type: 'urn:olp:problem:invalid-api-response',
       title: 'The setup status response is invalid',
@@ -69,8 +59,5 @@ export async function createOwner(
     });
   }
 
-  return {
-    ...value,
-    user: { ...(value.user as SetupUser), operations: value.operations }
-  };
+  return { ...value, user: { ...(value.user as SetupUser), operations: value.operations } };
 }

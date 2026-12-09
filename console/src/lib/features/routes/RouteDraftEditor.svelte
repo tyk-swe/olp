@@ -11,10 +11,7 @@
   import RouteToolExecutionEditor from './RouteToolExecutionEditor.svelte';
   import RoutePassthroughEditor from './RoutePassthroughEditor.svelte';
   import RoutingPolicyEditor from './RoutingPolicyEditor.svelte';
-  import {
-    focusErrorSummary,
-    focusFormError
-  } from '#lib/editing/focusError.js';
+  import { focusErrorSummary, focusFormError } from '#lib/editing/focusError.js';
   import RouteTargets from '#lib/features/routes/RouteTargets.svelte';
   import RouteResilienceEditor from './RouteResilienceEditor.svelte';
   import RouteCacheEditor from './cache/RouteCacheEditor.svelte';
@@ -27,20 +24,14 @@
   import { formatDate } from '#lib/format.js';
   import { RouteDraftEditorState } from '#lib/features/routes/routeDraftEditor.svelte.js';
   import ProjectScopeField from '#lib/domain/projects/ProjectScopeField.svelte';
-  let {
-    draftId
-  }: {
-    draftId?: string;
-  } = $props();
+  let { draftId }: { draftId?: string } = $props();
   const editor = new RouteDraftEditorState(() => draftId);
 </script>
 
 <PageTitle title="Routes" />
 
 <PageHeader
-  title={editor.isNew
-    ? 'New route'
-    : (editor.draft.data?.slug ?? 'Route draft')}
+  title={editor.isNew ? 'New route' : (editor.draft.data?.slug ?? 'Route draft')}
   description={editor.draft.data
     ? `Draft started ${formatDate(editor.draft.data.created_at)} by ${editor.draft.data.created_by_email ?? 'a removed account'}${editor.draft.data.based_on_revision_id ? `, based on revision ${editor.draft.data.based_on_revision_id}` : ''}`
     : 'Pick which models can serve this route and what happens when one fails.'}
@@ -61,10 +52,7 @@
   {/snippet}
 </PageHeader>
 {#if editor.draft.data?.route_id}
-  <Tabs
-    label="Route"
-    tabs={routeTabs(editor.draft.data.id, editor.draft.data.route_id)}
-  />
+  <Tabs label="Route" tabs={routeTabs(editor.draft.data.id, editor.draft.data.route_id)} />
 {/if}
 {#if !editor.canManage}<ReadOnlyNote>
     Your role can view this route draft but not change or activate it.
@@ -81,21 +69,13 @@
 <p class="sr-only" role="status">
   {editor.busy ? 'Operation in progress. Please wait.' : ''}
 </p>
-<ConflictNotice
-  notice={editor.concurrentNotice}
-  onReload={editor.reload}
-  disabled={Boolean(editor.busy)}
-/>
+<ConflictNotice notice={editor.concurrentNotice} onReload={editor.reload} disabled={Boolean(editor.busy)} />
 {#if !editor.isNew && editor.draft.isError && !editor.draft.data}
   <div class="load-error">
     <Callout tone="danger">
       {errorMessage(editor.draft.error)}
       {#snippet actions()}
-        <button
-          class="button button-secondary button-sm"
-          type="button"
-          onclick={() => editor.draft.refetch()}
-        >
+        <button class="button button-secondary button-sm" type="button" onclick={() => editor.draft.refetch()}>
           Retry
         </button>
       {/snippet}
@@ -118,10 +98,7 @@
   >
     <div class="studio">
       <div class="studio-main">
-        <section
-          class="card stack-card"
-          aria-labelledby="route-contract-heading"
-        >
+        <section class="card stack-card" aria-labelledby="route-contract-heading">
           <h2 id="route-contract-heading">Slug and operations</h2>
           <div class="form-grid">
             <div class="form-field full">
@@ -133,8 +110,7 @@
                 oninput={editor.touch}
                 disabled={!editor.canManage}
               /><small id="route-slug-help">
-                Clients send this value as their model. Direct provider/model
-                addressing is unavailable.
+                Clients send this value as their model. Direct provider/model addressing is unavailable.
               </small>
             </div>
             {#if editor.isNew}<ProjectScopeField
@@ -147,20 +123,14 @@
                 </span>
               </div>{/if}
             <fieldset class="form-field full operations">
-              <legend>
-                Supported operations
-              </legend>{#each editor.operationOptions as option (option[0])}<label
+              <legend> Supported operations </legend>{#each editor.operationOptions as option (option[0])}<label
                   class="check-field"
                 >
                   <input
                     type="checkbox"
                     checked={editor.operations.includes(option[0])}
                     disabled={!editor.canManage}
-                    onchange={(event) =>
-                      editor.toggleOperation(
-                        option[0],
-                        event.currentTarget.checked
-                      )}
+                    onchange={(event) => editor.toggleOperation(option[0], event.currentTarget.checked)}
                   />
                   {option[1]}
                 </label>{/each}
@@ -201,12 +171,10 @@
           </div>
           <Advanced label="When OLP tries another target">
             <p class="section-help">
-              OLP tries another target only before any response bytes are sent,
-              after a connection or transport failure, a configured timeout, or
-              an HTTP 401, 429 or 5xx response. It uses only the retries and
-              fallback routes in this draft, with no hidden SDK retries, hedges
-              or retries after bytes reach the client, and weighted rendezvous
-              ordering is deterministic inside each priority group.
+              OLP tries another target only before any response bytes are sent, after a connection or transport failure,
+              a configured timeout, or an HTTP 401, 429 or 5xx response. It uses only the retries and fallback routes in
+              this draft, with no hidden SDK retries, hedges or retries after bytes reach the client, and weighted
+              rendezvous ordering is deterministic inside each priority group.
             </p>
           </Advanced>
         </section>
@@ -218,19 +186,12 @@
     {#if editor.canManage}
       <div class="form-actions is-sticky">
         <button
-          class={[
-            'button',
-            editor.isNew ? 'button-primary' : 'button-secondary'
-          ]}
+          class={['button', editor.isNew ? 'button-primary' : 'button-secondary']}
           type="submit"
           disabled={Boolean(editor.busy)}
           aria-busy={editor.busy === 'save' || undefined}
         >
-          {editor.busy === 'save'
-            ? 'Saving…'
-            : editor.isNew
-              ? 'Create draft'
-              : 'Save draft'}
+          {editor.busy === 'save' ? 'Saving…' : editor.isNew ? 'Create draft' : 'Save draft'}
         </button>
       </div>
     {/if}

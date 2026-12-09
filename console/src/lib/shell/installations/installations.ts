@@ -5,8 +5,7 @@ import { errorMessage } from '#lib/management/http.js';
 export type InstallationBookmark = { name: string; origin: string };
 const storageKey = 'olp.installations.v1';
 
-const ORIGIN_ERROR =
-  'Use an HTTPS installation origin, or HTTP on loopback, without a path or credentials.';
+const ORIGIN_ERROR = 'Use an HTTPS installation origin, or HTTP on loopback, without a path or credentials.';
 
 function parseOriginUrl(value: string): URL | null {
   try {
@@ -20,9 +19,7 @@ export function installationOrigin(value: string): Validation<string, never> {
   const url = parseOriginUrl(value);
   if (!url) return formProblem(ORIGIN_ERROR);
   const loopback =
-    url.hostname === 'localhost' ||
-    url.hostname === '[::1]' ||
-    /^127\.\d+\.\d+\.\d+$/.test(url.hostname);
+    url.hostname === 'localhost' || url.hostname === '[::1]' || /^127\.\d+\.\d+\.\d+$/.test(url.hostname);
   if (
     url.username ||
     url.password ||
@@ -54,24 +51,16 @@ export function bookmarkOrigin(
   return target;
 }
 
-export function readInstallations(
-  storage: Pick<Storage, 'getItem'>
-): InstallationBookmark[] {
+export function readInstallations(storage: Pick<Storage, 'getItem'>): InstallationBookmark[] {
   try {
     const value: unknown = JSON.parse(storage.getItem(storageKey) || '[]');
     if (!Array.isArray(value)) return [];
     const seen = new Set<string>();
     return value.slice(0, 20).flatMap((entry) => {
-      if (
-        !entry ||
-        typeof entry.name !== 'string' ||
-        typeof entry.origin !== 'string'
-      )
-        return [];
+      if (!entry || typeof entry.name !== 'string' || typeof entry.origin !== 'string') return [];
       const name = entry.name.trim();
       const parsed = installationOrigin(entry.origin);
-      if (!parsed.ok || !name || name.length > 100 || seen.has(parsed.value))
-        return [];
+      if (!parsed.ok || !name || name.length > 100 || seen.has(parsed.value)) return [];
       seen.add(parsed.value);
       return [{ name, origin: parsed.value }];
     });
@@ -80,10 +69,7 @@ export function readInstallations(
   }
 }
 
-export function saveInstallations(
-  storage: Pick<Storage, 'setItem'>,
-  bookmarks: InstallationBookmark[]
-) {
+export function saveInstallations(storage: Pick<Storage, 'setItem'>, bookmarks: InstallationBookmark[]) {
   storage.setItem(storageKey, JSON.stringify(bookmarks));
 }
 
@@ -110,14 +96,9 @@ export function addBookmark(
   const target = bookmarkOrigin(url, current, bookmarks);
   if (!target.ok) return target;
   const label = name.trim();
-  if (!label || label.length > 100)
-    return formProblem('Use a name of 1–100 characters.');
-  const next = [
-    ...bookmarks.filter((entry) => entry.origin !== target.value),
-    { name: label, origin: target.value }
-  ];
-  if (next.length > 20)
-    return formProblem('Keep at most 20 installation bookmarks.');
+  if (!label || label.length > 100) return formProblem('Use a name of 1–100 characters.');
+  const next = [...bookmarks.filter((entry) => entry.origin !== target.value), { name: label, origin: target.value }];
+  if (next.length > 20) return formProblem('Keep at most 20 installation bookmarks.');
   const saved = captureResult(() => saveInstallations(storage(), next));
   if (!saved.ok) return formProblem(errorMessage(saved.error));
   return { ok: true, value: next };

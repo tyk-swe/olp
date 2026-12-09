@@ -22,15 +22,11 @@ describe('API key SDK snippets', () => {
         construct(options);
       }
     }
-    const source = sdkSnippet(
-      { sdk: 'anthropic', method: 'messages' },
-      secret,
-      `${endpoint}/`,
-      route
-    ).replace(/^import[^\n]+\n/, '');
-    const run = runInNewContext(`(async (Anthropic) => { ${source} })`) as (
-      client: typeof Anthropic
-    ) => Promise<void>;
+    const source = sdkSnippet({ sdk: 'anthropic', method: 'messages' }, secret, `${endpoint}/`, route).replace(
+      /^import[^\n]+\n/,
+      ''
+    );
+    const run = runInNewContext(`(async (Anthropic) => { ${source} })`) as (client: typeof Anthropic) => Promise<void>;
     await run(Anthropic);
     expect(construct).toHaveBeenCalledWith({
       apiKey: secret,
@@ -51,19 +47,14 @@ describe('API key SDK snippets', () => {
     class GoogleGenAI {
       models = { generateContent };
 
-      constructor(options: {
-        apiKey: string;
-        httpOptions: { baseUrl: string; apiVersion: string };
-      }) {
+      constructor(options: { apiKey: string; httpOptions: { baseUrl: string; apiVersion: string } }) {
         construct(options);
       }
     }
-    const source = sdkSnippet(
-      { sdk: 'gemini', method: 'generateContent' },
-      secret,
-      `${endpoint}/`,
-      route
-    ).replace(/^import[^\n]+\n/, '');
+    const source = sdkSnippet({ sdk: 'gemini', method: 'generateContent' }, secret, `${endpoint}/`, route).replace(
+      /^import[^\n]+\n/,
+      ''
+    );
     const run = runInNewContext(`(async (GoogleGenAI) => { ${source} })`) as (
       client: typeof GoogleGenAI
     ) => Promise<void>;
@@ -72,19 +63,11 @@ describe('API key SDK snippets', () => {
       apiKey: secret,
       httpOptions: { baseUrl: `${endpoint}/gemini`, apiVersion: 'v1beta' }
     });
-    expect(generateContent).toHaveBeenCalledWith({
-      model: route,
-      contents: 'Hello'
-    });
+    expect(generateContent).toHaveBeenCalledWith({ model: route, contents: 'Hello' });
   });
 
   it('includes the selected credentials, endpoint and route in the OpenAI snippet', () => {
-    const source = sdkSnippet(
-      { sdk: 'openai', method: 'responses' },
-      secret,
-      `${endpoint}/`,
-      route
-    );
+    const source = sdkSnippet({ sdk: 'openai', method: 'responses' }, secret, `${endpoint}/`, route);
     expect(source).toContain(JSON.stringify(secret));
     expect(source).toContain(JSON.stringify(`${endpoint}/v1`));
     expect(source).toContain(JSON.stringify(route));

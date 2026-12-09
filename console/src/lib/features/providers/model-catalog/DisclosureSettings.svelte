@@ -6,10 +6,7 @@
   import ExposurePanel from './ExposurePanel.svelte';
   let open = $state(false);
   let selected = $state('');
-  const routes = createQuery(() => ({
-    ...routeQueries.all(),
-    enabled: open
-  }));
+  const routes = createQuery(() => ({ ...routeQueries.all(), enabled: open }));
 </script>
 
 <details bind:open>
@@ -26,9 +23,7 @@
     </Callout>{/if}
   <label class="form-field">
     Published route<select aria-label="Published route" bind:value={selected}>
-      <option value="">
-        Choose a published route
-      </option>{#each routes.data ?? [] as route (route.id)}<option
+      <option value=""> Choose a published route </option>{#each routes.data ?? [] as route (route.id)}<option
           value={route.id}
         >
           {route.slug}

@@ -31,8 +31,7 @@
   afterNavigate(() => drawer?.close());
 
   function shortcut(event: KeyboardEvent) {
-    if (event.key.toLowerCase() !== 'k' || !(event.metaKey || event.ctrlKey))
-      return;
+    if (event.key.toLowerCase() !== 'k' || !(event.metaKey || event.ctrlKey)) return;
     event.preventDefault();
     paletteOpen = !paletteOpen;
   }
@@ -82,15 +81,9 @@
           <ol>
             {#each crumbs as crumb, index (index)}
               <li>
-                {#if crumb.href && index < crumbs.length - 1}<a
-                    href={crumb.href}
-                  >
+                {#if crumb.href && index < crumbs.length - 1}<a href={crumb.href}>
                     {crumb.label}
-                  </a>{:else}<span
-                    aria-current={index === crumbs.length - 1
-                      ? 'page'
-                      : undefined}
-                  >
+                  </a>{:else}<span aria-current={index === crumbs.length - 1 ? 'page' : undefined}>
                     {crumb.label}
                   </span>{/if}
               </li>
@@ -115,13 +108,7 @@
             <strong>Sign out failed</strong>
             <p>{signOutError} Your session may still be active.</p>
           </div>
-          <button
-            class="button button-secondary"
-            type="button"
-            onclick={onSignOut}
-          >
-            Try again
-          </button>
+          <button class="button button-secondary" type="button" onclick={onSignOut}> Try again </button>
         </div>
       {/if}
       {@render children()}
@@ -150,10 +137,7 @@
 </dialog>
 
 {#if paletteOpen}
-  <CommandPalette
-    entries={paletteEntries(user)}
-    onClose={() => (paletteOpen = false)}
-  />
+  <CommandPalette entries={paletteEntries(user)} onClose={() => (paletteOpen = false)} />
 {/if}
 
 <style>

@@ -9,9 +9,6 @@ export type Definition = components['schemas']['GuardrailResponse'];
 export const listDefinitions = (signal?: AbortSignal): Promise<Definition[]> =>
   collectCursorPages(async (cursor) =>
     unwrapPage(
-      await apiClient.GET('/api/v1/guardrails', {
-        params: { query: { limit: COLLECTION_PAGE_SIZE, cursor } },
-        signal
-      })
+      await apiClient.GET('/api/v1/guardrails', { params: { query: { limit: COLLECTION_PAGE_SIZE, cursor } }, signal })
     )
   );

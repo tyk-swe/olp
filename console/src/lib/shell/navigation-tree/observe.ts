@@ -36,11 +36,7 @@ export const OBSERVE_SECTION: NavigationSection = {
           href: resolve('notifications/destinations'),
           route: 'GET /api/v1/notifications/destinations'
         },
-        {
-          label: 'Rules',
-          href: resolve('notifications/rules'),
-          route: 'GET /api/v1/notifications/rules'
-        },
+        { label: 'Rules', href: resolve('notifications/rules'), route: 'GET /api/v1/notifications/rules' },
         {
           label: 'Delivery log',
           href: resolve('notifications/deliveries'),
@@ -52,24 +48,15 @@ export const OBSERVE_SECTION: NavigationSection = {
       label: 'Exports',
       href: resolve('exports'),
       icon: 'export',
-      description:
-        'Send logs, traces and signed usage records to other systems',
+      description: 'Send logs, traces and signed usage records to other systems',
       tabs: [
-        {
-          label: 'Telemetry',
-          href: resolve('exports/telemetry'),
-          route: 'GET /api/v1/observability/sinks'
-        },
+        { label: 'Telemetry', href: resolve('exports/telemetry'), route: 'GET /api/v1/observability/sinks' },
         {
           label: 'Prompt capture',
           href: resolve('exports/capture'),
           route: 'GET /api/v1/observability/capture-policies'
         },
-        {
-          label: 'Signed usage records',
-          href: resolve('exports/signed'),
-          route: 'GET /api/v1/sinks'
-        }
+        { label: 'Signed usage records', href: resolve('exports/signed'), route: 'GET /api/v1/sinks' }
       ]
     },
     {

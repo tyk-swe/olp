@@ -10,22 +10,14 @@
   const access = useRole();
   const globalScope = $derived(access.user?.access_scope === 'global');
   const ownerOnly = $derived(access.user?.role === 'owner' && globalScope);
-  const canManageInstallation = $derived(
-    globalScope && holds(access.user, 'settings')
-  );
+  const canManageInstallation = $derived(globalScope && holds(access.user, 'settings'));
   const canManageProjects = $derived(
     access.allows(
-      view === 'telemetry'
-        ? 'POST /api/v1/observability/sinks'
-        : 'POST /api/v1/observability/capture-policies'
+      view === 'telemetry' ? 'POST /api/v1/observability/sinks' : 'POST /api/v1/observability/capture-policies'
     )
   );
   const memberships = createQuery(projectQueries.memberships);
-  const writableProjects = $derived(
-    (memberships.data ?? [])
-      .filter((m) => m.role === 'manager')
-      .map((m) => m.id)
-  );
+  const writableProjects = $derived((memberships.data ?? []).filter((m) => m.role === 'manager').map((m) => m.id));
 
   function canMutate(resourceProject: string | null | undefined) {
     if (resourceProject == null) return canManageInstallation;
@@ -34,17 +26,7 @@
 </script>
 
 {#if view === 'telemetry'}
-  <ExportSinksPanel
-    {canManageInstallation}
-    {canManageProjects}
-    {canMutate}
-    memberships={memberships.data ?? []}
-  />
+  <ExportSinksPanel {canManageInstallation} {canManageProjects} {canMutate} memberships={memberships.data ?? []} />
 {:else}
-  <CapturePoliciesPanel
-    {canManageInstallation}
-    {canManageProjects}
-    {canMutate}
-    {ownerOnly}
-  />
+  <CapturePoliciesPanel {canManageInstallation} {canManageProjects} {canMutate} {ownerOnly} />
 {/if}

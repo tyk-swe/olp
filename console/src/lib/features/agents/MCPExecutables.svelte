@@ -52,9 +52,7 @@
     const search = new URLSearchParams(window.location.search);
     if (search.get('reauthenticated') === 'mcp_executable_permit') {
       goto(resolve('mcp-servers'), { shallow: true, replace: true });
-      notify(
-        'Identity verified. Review the executable and permit it within five minutes.'
-      );
+      notify('Identity verified. Review the executable and permit it within five minutes.');
     }
   });
 
@@ -78,17 +76,12 @@
     await mcpAction.run(
       async () => {
         const identities = await listOidcIdentities();
-        if (identities.has_local_password)
-          return { kind: 'password' as const, identities };
-        return {
-          kind: 'sso' as const,
-          redirect: await beginIdentityReauthentication('mcp_executable_permit')
-        };
+        if (identities.has_local_password) return { kind: 'password' as const, identities };
+        return { kind: 'sso' as const, redirect: await beginIdentityReauthentication('mcp_executable_permit') };
       },
       (result) => {
         if (result.kind === 'password') {
-          singleSignOn =
-            result.identities.oidc_reauthentication_available === true;
+          singleSignOn = result.identities.oidc_reauthentication_available === true;
           reauthenticating = true;
           return;
         }
@@ -122,11 +115,9 @@
   }
 
   async function confirm(password: string) {
-    const ok = await mcpAction.run(
-      () => reauthenticateWithPassword(password, 'mcp_executable_permit'),
-      undefined,
-      { key: 'confirm' }
-    );
+    const ok = await mcpAction.run(() => reauthenticateWithPassword(password, 'mcp_executable_permit'), undefined, {
+      key: 'confirm'
+    });
     if (!ok) return;
     reauthenticating = false;
     await permit();
@@ -135,9 +126,7 @@
   async function singleSignOnIdentity() {
     await mcpAction.run(
       async () => {
-        window.location.assign(
-          await beginIdentityReauthentication('mcp_executable_permit')
-        );
+        window.location.assign(await beginIdentityReauthentication('mcp_executable_permit'));
       },
       undefined,
       { key: 'sso' }
@@ -177,9 +166,7 @@
     <span class="badge warning">Experimental</span>
   </header>
   {#if !canManage}
-    <ReadOnlyNote>
-      Only an owner can review, permit or revoke native MCP executable digests
-    </ReadOnlyNote>
+    <ReadOnlyNote>Only an owner can review, permit or revoke native MCP executable digests</ReadOnlyNote>
   {:else}
     {#if mcpAction.error}<Callout tone="danger">{mcpAction.error}</Callout>{/if}
     {#if refreshAction.error}<Callout tone="danger">
@@ -200,20 +187,16 @@
       emptyWhen={files.data?.enabled === true && !files.data.items.length}
     >
       {#snippet empty()}
-        <EmptyState title="No executables">
-          No executables are installed in the deployment directory
-        </EmptyState>
+        <EmptyState title="No executables">No executables are installed in the deployment directory</EmptyState>
       {/snippet}
       {#if files.data && !files.data.enabled}
         <p class="section-help">
-          The deployment must set <code>OLP_MCP_EXECUTABLE_DIR</code> before installed
-          native MCP executables are available
+          The deployment must set <code>OLP_MCP_EXECUTABLE_DIR</code> before installed native MCP executables are available
         </p>
       {:else if files.data}
         <p class="section-help">
-          These processes run with the gateway's operating system privileges and
-          can access its files and network. Review and permit only a build you
-          trust. Registration alone does not permit execution
+          These processes run with the gateway's operating system privileges and can access its files and network.
+          Review and permit only a build you trust. Registration alone does not permit execution
         </p>
         <ScrollTable label="MCP executables">
           <table class="data-table">
@@ -246,16 +229,9 @@
         <h3>Review {review.name}</h3>
         <p>Metadata review does not start the executable</p>
         <p><code>{review.digest}</code></p>
-        {#if review.permitted}<p role="status">
-            This digest is permitted for MCP execution
-          </p>
+        {#if review.permitted}<p role="status">This digest is permitted for MCP execution</p>
           <div class="form-actions">
-            <button
-              class="button button-danger"
-              type="button"
-              disabled={busy}
-              onclick={revoke}
-            >
+            <button class="button button-danger" type="button" disabled={busy} onclick={revoke}>
               Revoke MCP permission
             </button>
           </div>
@@ -268,16 +244,11 @@
             /> I understand this executable runs natively with the gateway's privileges
           </label>
           <p class="section-help">
-            Permission requires recent authentication. After single sign-on,
-            review this executable again and choose Permit
+            Permission requires recent authentication. After single sign-on, review this executable again and choose
+            Permit
           </p>
           <div class="form-actions">
-            <button
-              class="button button-primary"
-              type="button"
-              disabled={busy || !acknowledged}
-              onclick={permit}
-            >
+            <button class="button button-primary" type="button" disabled={busy || !acknowledged} onclick={permit}>
               Permit MCP executable
             </button>
           </div>

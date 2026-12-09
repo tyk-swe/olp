@@ -10,13 +10,8 @@
   let {
     providers,
     windowMinutes = $bindable()
-  }: {
-    providers: CreateQueryResult<{
-      window_minutes: number;
-      items: ProviderHealth[];
-    }>;
-    windowMinutes: number;
-  } = $props();
+  }: { providers: CreateQueryResult<{ window_minutes: number; items: ProviderHealth[] }>; windowMinutes: number } =
+    $props();
 
   // The backend accepts 1 through 1440 minutes; these are the operator-facing
   // windows worth one click.
@@ -28,9 +23,7 @@
   ];
 
   function percent(success: number, total: number) {
-    return total === 0
-      ? 'No traffic'
-      : `${((success / total) * 100).toFixed(1)}%`;
+    return total === 0 ? 'No traffic' : `${((success / total) * 100).toFixed(1)}%`;
   }
 </script>
 
@@ -41,17 +34,15 @@
       {#if providers.data}
         <p class="section-help">
           Last {providers.data.window_minutes}
-          {providers.data.window_minutes === 1 ? 'minute' : 'minutes'}. Probe
-          failures are counted apart from gateway admission failures.
+          {providers.data.window_minutes === 1 ? 'minute' : 'minutes'}. Probe failures are counted apart from gateway
+          admission failures.
         </p>
       {/if}
     </div>
     <label class="window-select">
       Window
       <select bind:value={windowMinutes}>
-        {#each windowOptions as option (option.minutes)}<option
-            value={option.minutes}
-          >
+        {#each windowOptions as option (option.minutes)}<option value={option.minutes}>
             {option.label}
           </option>{/each}
       </select>
@@ -61,31 +52,21 @@
     query={providers}
     compact
     loading="Loading provider outcomes…"
-    failure={errorMessage(
-      providers.error,
-      'Provider outcomes are unavailable.'
-    )}
+    failure={errorMessage(providers.error, 'Provider outcomes are unavailable.')}
     updating={providers.isPlaceholderData}
     emptyWhen={providers.data?.items.length === 0}
   >
     {#snippet empty()}
-      <EmptyState title="No providers yet">
-        Health appears here once a provider is connected.
-      </EmptyState>
+      <EmptyState title="No providers yet">Health appears here once a provider is connected.</EmptyState>
     {/snippet}
-    <div
-      class="provider-grid"
-      aria-busy={providers.isPlaceholderData || undefined}
-    >
+    <div class="provider-grid" aria-busy={providers.isPlaceholderData || undefined}>
       {#each providers.data?.items ?? [] as provider (provider.provider_id)}
         <article class="card provider-card">
           <div class="provider-heading">
             <div>
               <h3>{provider.provider_name}</h3>
               <p>
-                {stateLabel(provider.provider_kind)} · {stateTitle(
-                  provider.provider_state
-                )}
+                {stateLabel(provider.provider_kind)} · {stateTitle(provider.provider_state)}
               </p>
             </div>
             <span class="badge {healthTone(provider.status)}">
@@ -102,9 +83,7 @@
             <div>
               <dt>Average latency</dt>
               <dd>
-                {provider.average_latency_ms == null
-                  ? '—'
-                  : `${provider.average_latency_ms.toFixed(0)} ms`}
+                {provider.average_latency_ms == null ? '—' : `${provider.average_latency_ms.toFixed(0)} ms`}
               </dd>
             </div>
             <div>
@@ -123,9 +102,7 @@
               <dt>Last probe</dt>
               <dd>
                 {provider.last_probe_detail ??
-                  (provider.last_probe_status
-                    ? stateTitle(provider.last_probe_status)
-                    : 'Not probed')}
+                  (provider.last_probe_status ? stateTitle(provider.last_probe_status) : 'Not probed')}
                 {#if provider.last_probe_at}<small>
                     {formatDate(provider.last_probe_at)}
                   </small>{/if}
@@ -134,9 +111,7 @@
             <div>
               <dt>Last live attempt</dt>
               <dd>
-                {provider.last_attempt_at
-                  ? formatDate(provider.last_attempt_at)
-                  : 'No traffic in this window'}
+                {provider.last_attempt_at ? formatDate(provider.last_attempt_at) : 'No traffic in this window'}
               </dd>
             </div>
           </dl>

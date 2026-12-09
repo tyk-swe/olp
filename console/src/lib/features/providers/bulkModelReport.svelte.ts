@@ -6,9 +6,7 @@ export function useBulkModelReport() {
   let status = $state('');
   let refreshPending = $state(false);
   let failures = $state.raw<readonly BulkFailure[]>([]);
-  const failedIds = $derived(
-    failures.flatMap((failure) => (failure.id ? [failure.id] : []))
-  );
+  const failedIds = $derived(failures.flatMap((failure) => (failure.id ? [failure.id] : [])));
   return {
     get status() {
       return status;

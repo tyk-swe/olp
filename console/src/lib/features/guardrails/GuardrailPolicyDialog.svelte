@@ -6,12 +6,7 @@
   import { stateTitle } from '#lib/format.js';
   import { GUARDRAIL_ACTIONS } from '#lib/management/enums.js';
   import { useMutation } from '#lib/editing/action.svelte.js';
-  import {
-    activatePolicy,
-    savePolicy as savePolicyAPI,
-    type Entry,
-    type Policy
-  } from './api';
+  import { activatePolicy, savePolicy as savePolicyAPI, type Entry, type Policy } from './api';
   import { type Definition } from '#lib/domain/guardrails/api.js';
 
   let {
@@ -45,12 +40,7 @@
 
   function chooseDefinition(index: number, id: string) {
     const definition = definitions.find((value) => value.id === id);
-    if (definition)
-      entries[index] = {
-        ...entries[index],
-        guardrail_id: id,
-        revision_id: definition.revision_id
-      };
+    if (definition) entries[index] = { ...entries[index], guardrail_id: id, revision_id: definition.revision_id };
   }
 
   async function savePolicy(event: SubmitEvent) {
@@ -59,13 +49,8 @@
     activateMutation.dismiss();
     const editor = policyEditor;
     await saveMutation.submit(
-      {
-        selected: selectedPolicy,
-        project,
-        body: { name: policyName, entries }
-      },
-      (input, requestId) =>
-        savePolicyAPI(input.selected, input.project, input.body, requestId),
+      { selected: selectedPolicy, project, body: { name: policyName, entries } },
+      (input, requestId) => savePolicyAPI(input.selected, input.project, input.body, requestId),
       async (saved, current) => {
         if (!current()) return;
         if (editor === policyEditor) {
@@ -87,9 +72,7 @@
       (input, requestId) => activatePolicy(input, requestId),
       async (_, current) => {
         if (!current()) return;
-        notify(
-          'Policy activated. Existing attachments keep their pinned revision'
-        );
+        notify('Policy activated. Existing attachments keep their pinned revision');
         onClose();
         await refresh(current);
       },
@@ -98,12 +81,7 @@
   }
 </script>
 
-<Dialog
-  title={selectedPolicy ? selectedPolicy.name : 'New policy'}
-  placement="side"
-  size="wide"
-  {onClose}
->
+<Dialog title={selectedPolicy ? selectedPolicy.name : 'New policy'} placement="side" size="wide" {onClose}>
   {#if error}<Callout tone="danger">{error}</Callout>{/if}
   <form onsubmit={savePolicy}>
     <div class="form-grid">
@@ -111,14 +89,8 @@
         Name<input required maxlength="100" bind:value={policyName} />
       </label>
       <label class="form-field">
-        Project<select
-          required
-          bind:value={project}
-          disabled={!!selectedPolicy}
-        >
-          <option value="">
-            Choose a project
-          </option>{#each projects as value (value.id)}<option value={value.id}>
+        Project<select required bind:value={project} disabled={!!selectedPolicy}>
+          <option value=""> Choose a project </option>{#each projects as value (value.id)}<option value={value.id}>
               {value.name}
             </option>{/each}
         </select>
@@ -131,8 +103,7 @@
                 Guardrail<select
                   required
                   value={entry.guardrail_id}
-                  onchange={(event) =>
-                    chooseDefinition(i, event.currentTarget.value)}
+                  onchange={(event) => chooseDefinition(i, event.currentTarget.value)}
                 >
                   <option value="">
                     Choose a definition
@@ -160,14 +131,10 @@
             </div>
             <div class="entry-options">
               <label class="check-field">
-                <input type="checkbox" bind:checked={entry.monitor} />Monitor
-                only
+                <input type="checkbox" bind:checked={entry.monitor} />Monitor only
               </label>
               <label class="check-field">
-                <input
-                  type="checkbox"
-                  bind:checked={entry.mandatory}
-                />Mandatory
+                <input type="checkbox" bind:checked={entry.mandatory} />Mandatory
               </label>
               <button
                 class="button button-quiet button-sm"
@@ -187,26 +154,14 @@
       onclick={() => {
         entries = [
           ...entries,
-          {
-            guardrail_id: '',
-            revision_id: '',
-            phase: 'input',
-            action: 'block',
-            monitor: false,
-            mandatory: true
-          }
+          { guardrail_id: '', revision_id: '', phase: 'input', action: 'block', monitor: false, mandatory: true }
         ];
       }}
     >
       Add guardrail
     </button>
     <div class="form-actions is-sticky">
-      <button
-        class="button button-primary"
-        type="submit"
-        disabled={busy}
-        aria-busy={saveMutation.busy || undefined}
-      >
+      <button class="button button-primary" type="submit" disabled={busy} aria-busy={saveMutation.busy || undefined}>
         Save policy draft
       </button>
       {#if selectedPolicy}<button

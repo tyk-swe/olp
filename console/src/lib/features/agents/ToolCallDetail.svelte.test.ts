@@ -26,9 +26,7 @@ it('resolves held amounts from the call screen and shows the resulting recorded 
   const inputs = target.querySelectorAll('input');
   setFieldValue(inputs[0], evidence);
   setFieldValue(inputs[1], '0.123456789012');
-  target
-    .querySelector('form')
-    ?.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+  target.querySelector('form')?.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
   await eventually(() =>
     expect(resolve).toHaveBeenCalledWith({
       outcome: 'settled',
@@ -37,9 +35,7 @@ it('resolves held amounts from the call screen and shows the resulting recorded 
       observed_charge: '0'
     })
   );
-  await eventually(() =>
-    expect(target.textContent).toContain('Outcome Settled')
-  );
+  await eventually(() => expect(target.textContent).toContain('Outcome Settled'));
   expect(target.querySelector('form')).toBeNull();
   expect(target.textContent).toContain('"remaining_cost": "0"');
 });

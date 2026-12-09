@@ -1,22 +1,12 @@
 import { useQueryClient } from '@tanstack/svelte-query';
-import {
-  useMutationIntent,
-  usePrincipalLifetime
-} from '#lib/editing/mutationIntent.svelte.js';
+import { useMutationIntent, usePrincipalLifetime } from '#lib/editing/mutationIntent.svelte.js';
 import { refreshProviderReceipt } from '../providerChanges';
 import { probeSummary } from '../providerReadiness';
-import {
-  commitProviderActivation,
-  type ActivationProgress
-} from './connectionProgress';
+import { commitProviderActivation, type ActivationProgress } from './connectionProgress';
 import type { WizardOperation } from './operation.svelte';
 import type { SavedProvider } from './savedProvider.svelte';
 
-type Dependencies = {
-  operation: WizardOperation;
-  saved: SavedProvider;
-  showStep: (step: 3) => void;
-};
+type Dependencies = { operation: WizardOperation; saved: SavedProvider; showStep: (step: 3) => void };
 
 export function useWizardActivation(dependencies: Dependencies) {
   const { operation, saved, showStep } = dependencies;
@@ -42,8 +32,7 @@ export function useWizardActivation(dependencies: Dependencies) {
         if (!isCurrent() || !saved.probe) return;
         const summary = probeSummary(saved.probe);
         await saved.refetch();
-        if (isCurrent())
-          operation.announce(`Final draft test passed: ${summary}`);
+        if (isCurrent()) operation.announce(`Final draft test passed: ${summary}`);
       });
     },
     async activate() {
@@ -79,8 +68,7 @@ export function useWizardActivation(dependencies: Dependencies) {
               },
               isCurrent
             );
-            if (refreshed.kind === 'refresh-failed')
-              operation.reportRefreshFailure(refreshed.message);
+            if (refreshed.kind === 'refresh-failed') operation.reportRefreshFailure(refreshed.message);
           }
         }
       );

@@ -14,14 +14,7 @@
     onApply,
     onClear
   }: {
-    filterForm: {
-      attempt: string;
-      route: string;
-      key: string;
-      account: string;
-      binding: string;
-      endUser: string;
-    };
+    filterForm: { attempt: string; route: string; key: string; account: string; binding: string; endUser: string };
     section: (typeof diagnosticSections)[CodeDiagnosticsKind];
     kind: CodeDiagnosticsKind;
     routes?: readonly CodeRoute[];
@@ -31,12 +24,8 @@
     onClear: () => void;
   } = $props();
 
-  const hasIdFilters = $derived(
-    kind === 'attempts' || section.filters.binding || section.filters.endUser
-  );
-  const hasActiveIdFilter = $derived(
-    !!filterForm.attempt || !!filterForm.binding || !!filterForm.endUser
-  );
+  const hasIdFilters = $derived(kind === 'attempts' || section.filters.binding || section.filters.endUser);
+  const hasActiveIdFilter = $derived(!!filterForm.attempt || !!filterForm.binding || !!filterForm.endUser);
 </script>
 
 {#if section.filters.route || section.filters.key}
@@ -75,16 +64,8 @@
           </select>
         </div>
       {/if}
-      <button class="button button-secondary button-sm" type="submit">
-        Apply
-      </button>
-      <button
-        class="button button-quiet button-sm"
-        type="button"
-        onclick={onClear}
-      >
-        Clear
-      </button>
+      <button class="button button-secondary button-sm" type="submit"> Apply </button>
+      <button class="button button-quiet button-sm" type="button" onclick={onClear}> Clear </button>
     </div>
 
     {#if hasIdFilters}
@@ -93,21 +74,13 @@
           {#if kind === 'attempts'}
             <div class="form-field">
               <label for="code-filter-attempt">Attempt ID</label>
-              <input
-                id="code-filter-attempt"
-                bind:value={filterForm.attempt}
-                placeholder="UUID"
-              />
+              <input id="code-filter-attempt" bind:value={filterForm.attempt} placeholder="UUID" />
             </div>
           {/if}
           {#if section.filters.binding}
             <div class="form-field">
               <label for="code-filter-binding">Binding ID</label>
-              <input
-                id="code-filter-binding"
-                bind:value={filterForm.binding}
-                placeholder="UUID"
-              />
+              <input id="code-filter-binding" bind:value={filterForm.binding} placeholder="UUID" />
             </div>
           {/if}
           {#if section.filters.endUser}

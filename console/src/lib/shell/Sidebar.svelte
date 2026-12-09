@@ -9,18 +9,8 @@
   import { stateTitle } from '#lib/format.js';
   import { isApplePlatform } from '#lib/platform.js';
   import ThemeToggle from '#lib/shell/theme/ThemeToggle.svelte';
-  import {
-    owningItem,
-    visibleItem,
-    visibleSections,
-    type VisibleItem
-  } from '#lib/shell/navigation.js';
-  import {
-    OVERVIEW,
-    PLAYGROUND,
-    PROFILE,
-    SETTINGS
-  } from '#lib/shell/navigation-tree/pinned.js';
+  import { owningItem, visibleItem, visibleSections, type VisibleItem } from '#lib/shell/navigation.js';
+  import { OVERVIEW, PLAYGROUND, PROFILE, SETTINGS } from '#lib/shell/navigation-tree/pinned.js';
 
   let {
     user,
@@ -39,9 +29,7 @@
   const branding = useBranding();
   const sections = $derived(visibleSections(user));
   const pinned = $derived(
-    [OVERVIEW, PLAYGROUND]
-      .map((item) => visibleItem(item, user))
-      .filter((item): item is VisibleItem => item !== null)
+    [OVERVIEW, PLAYGROUND].map((item) => visibleItem(item, user)).filter((item): item is VisibleItem => item !== null)
   );
   const settings = $derived(visibleItem(SETTINGS, user));
   const current = $derived(owningItem(page.url.pathname));
@@ -49,9 +37,7 @@
 
   $effect(() => {
     if (!current) return;
-    navigation
-      ?.querySelector('[aria-current="page"]')
-      ?.scrollIntoView?.({ block: 'nearest' });
+    navigation?.querySelector('[aria-current="page"]')?.scrollIntoView?.({ block: 'nearest' });
   });
   const isMac = isApplePlatform();
 </script>
@@ -76,11 +62,7 @@
     <InstallationSwitcher name={branding.data?.name ?? productName} />
   </div>
 
-  <button
-    class="button button-secondary search"
-    type="button"
-    onclick={onSearch}
-  >
+  <button class="button button-secondary search" type="button" onclick={onSearch}>
     <NavIcon name="search" size={16} />
     <span>Search</span>
     <kbd>{isMac ? '⌘' : 'Ctrl'} K</kbd>
@@ -93,9 +75,7 @@
     {#each sections as section (section.label)}
       <h2>{section.label}</h2>
       <ul>
-        {#each section.items as entry (entry.item.href)}{@render link(
-            entry
-          )}{/each}
+        {#each section.items as entry (entry.item.href)}{@render link(entry)}{/each}
       </ul>
     {/each}
   </nav>
@@ -121,12 +101,7 @@
       <Menu label="Account">
         <a href={PROFILE.href} onclick={onNavigate}>Your profile</a>
         <hr />
-        <button
-          type="button"
-          onclick={onSignOut}
-          disabled={signingOut}
-          aria-busy={signingOut}
-        >
+        <button type="button" onclick={onSignOut} disabled={signingOut} aria-busy={signingOut}>
           {signingOut ? 'Signing out…' : 'Sign out'}
         </button>
       </Menu>

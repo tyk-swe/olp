@@ -4,9 +4,7 @@ import type { IncreaseRequestInput } from './api';
 
 export type IncreaseRequestField = keyof IncreaseRequestInput;
 
-export const increaseRequestServerFields: Readonly<
-  Record<string, IncreaseRequestField>
-> = {
+export const increaseRequestServerFields: Readonly<Record<string, IncreaseRequestField>> = {
   project_id: 'project_id',
   window: 'window',
   amount: 'amount',

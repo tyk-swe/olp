@@ -3,40 +3,22 @@
   import { stringifyNativeJSON } from '#lib/nativeJson.js';
   import { downloadBlob } from '#lib/download.js';
   import { stateLabel } from '#lib/format.js';
-  import {
-    nativeCountFields,
-    rerankRows,
-    vectorRows
-  } from './operationPresentation';
+  import { nativeCountFields, rerankRows, vectorRows } from './operationPresentation';
 
   let {
     operation,
     response,
     responseRaw,
     request
-  }: {
-    operation: string;
-    response: unknown;
-    responseRaw?: string;
-    request?: Record<string, unknown>;
-  } = $props();
+  }: { operation: string; response: unknown; responseRaw?: string; request?: Record<string, unknown> } = $props();
 
-  const vectors = $derived(
-    operation === 'embeddings' ? vectorRows(response, request) : []
-  );
-  const ranks = $derived(
-    operation === 'rerank' ? rerankRows(response, request) : []
-  );
-  const counts = $derived(
-    operation === 'token_count' ? nativeCountFields(response) : []
-  );
+  const vectors = $derived(operation === 'embeddings' ? vectorRows(response, request) : []);
+  const ranks = $derived(operation === 'rerank' ? rerankRows(response, request) : []);
+  const counts = $derived(operation === 'token_count' ? nativeCountFields(response) : []);
   const raw = $derived(responseRaw ?? stringifyNativeJSON(response));
 
   function download() {
-    downloadBlob(
-      new Blob([raw], { type: 'application/json' }),
-      `${operation}-native-result.json`
-    );
+    downloadBlob(new Blob([raw], { type: 'application/json' }), `${operation}-native-result.json`);
   }
 </script>
 
@@ -44,17 +26,14 @@
   <h3>Operation result · {stateLabel(operation)}</h3>
   {#if operation === 'embeddings'}
     <p class="section-help">
-      Native vector storage is retained. A declared dtype and logical dimension
-      are shown separately from observed storage; unknown dimensions stay
-      unknown. No vector is converted to float for display.
+      Native vector storage is retained. A declared dtype and logical dimension are shown separately from observed
+      storage; unknown dimensions stay unknown. No vector is converted to float for display.
     </p>
     <ScrollTable label="Vector shapes">
       <table class="data-table">
         <thead>
           <tr>
-            <th>Result</th><th>Input index</th><th>Layout / dtype</th><th>
-              Logical shape
-            </th><th>Storage shape</th>
+            <th>Result</th><th>Input index</th><th>Layout / dtype</th><th> Logical shape </th><th>Storage shape</th>
           </tr>
         </thead>
         <tbody>
@@ -72,16 +51,14 @@
     </ScrollTable>
   {:else if operation === 'rerank'}
     <p class="section-help">
-      Native rank order, input identity, scores, and ties are shown unchanged.
-      Scores are not normalized or compared across models.
+      Native rank order, input identity, scores, and ties are shown unchanged. Scores are not normalized or compared
+      across models.
     </p>
     <ScrollTable label="Native ranked results">
       <table class="data-table">
         <thead>
           <tr>
-            <th>Rank</th><th>Input index</th><th>Input ID</th><th>
-              Native score
-            </th>
+            <th>Rank</th><th>Input index</th><th>Input ID</th><th> Native score </th>
           </tr>
         </thead>
         <tbody>
@@ -97,10 +74,7 @@
       </table>
     </ScrollTable>
   {:else if operation === 'token_count'}
-    <p class="section-help">
-      These are native counting-operation fields, separate from estimates and
-      billed usage.
-    </p>
+    <p class="section-help">These are native counting-operation fields, separate from estimates and billed usage.</p>
     <dl class="detail-list">
       {#each counts as count (count.name)}
         <dt>{count.name}</dt>
@@ -116,11 +90,7 @@
         : 'Decoded JSON value; numeric spelling is retained when supplied by the current server.'}
     </p>
     <pre class="code-block" data-testid="native-operation-result">{raw}</pre>
-    <button
-      type="button"
-      class="button button-secondary button-sm"
-      onclick={download}
-    >
+    <button type="button" class="button button-secondary button-sm" onclick={download}>
       Download native result JSON
     </button>
   </details>

@@ -33,37 +33,23 @@
     </thead>
     <tbody>
       {#each items as budget (budget.id)}
-        {@const route = budget.route_id
-          ? directory.routes.get(budget.route_id)
-          : undefined}
-        {@const keyName = budget.api_key_id
-          ? directory.keys.get(budget.api_key_id)
-          : undefined}
+        {@const route = budget.route_id ? directory.routes.get(budget.route_id) : undefined}
+        {@const keyName = budget.api_key_id ? directory.keys.get(budget.api_key_id) : undefined}
         <tr>
           <td>
             <strong>
-              {budget.route_id
-                ? route
-                  ? `/code/${route.slug}`
-                  : shortId(budget.route_id)
-                : 'All project routes'}
+              {budget.route_id ? (route ? `/code/${route.slug}` : shortId(budget.route_id)) : 'All project routes'}
             </strong>
             <br />
             <small class="muted">
-              {budget.api_key_id
-                ? (keyName ?? shortId(budget.api_key_id))
-                : 'All project keys'}
+              {budget.api_key_id ? (keyName ?? shortId(budget.api_key_id)) : 'All project keys'}
             </small>
           </td>
           <td>
-            {budget.daily_tokens == null
-              ? 'No cap'
-              : `${tokenCount(budget.daily_tokens)} tokens`}
+            {budget.daily_tokens == null ? 'No cap' : `${tokenCount(budget.daily_tokens)} tokens`}
           </td>
           <td>
-            {budget.monthly_tokens == null
-              ? 'No cap'
-              : `${tokenCount(budget.monthly_tokens)} tokens`}
+            {budget.monthly_tokens == null ? 'No cap' : `${tokenCount(budget.monthly_tokens)} tokens`}
           </td>
           <td>
             <StatusBadge

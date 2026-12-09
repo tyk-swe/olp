@@ -22,23 +22,12 @@
 
 <div class="form-grid">
   <div class="form-field">
-    <label for={`edit-name-${source.id}`}>Name</label><input
-      id={`edit-name-${source.id}`}
-      bind:value={name}
-      required
-    />
+    <label for={`edit-name-${source.id}`}>Name</label><input id={`edit-name-${source.id}`} bind:value={name} required />
   </div>
   <div class="form-field">
     <label for={`edit-url-${source.id}`}>
-      Document URL{source.format === 'catalog'
-        ? ' (empty for the bundled catalog)'
-        : ''}
-    </label><input
-      id={`edit-url-${source.id}`}
-      type="url"
-      bind:value={url}
-      required={source.format === 'prices'}
-    />
+      Document URL{source.format === 'catalog' ? ' (empty for the bundled catalog)' : ''}
+    </label><input id={`edit-url-${source.id}`} type="url" bind:value={url} required={source.format === 'prices'} />
   </div>
   <label class="check-field">
     <input type="checkbox" bind:checked={enabled} />
@@ -46,19 +35,9 @@
   </label>
 </div>
 <div class="form-actions">
-  <button
-    class="button button-primary button-sm"
-    type="button"
-    disabled={busy === source.id}
-    onclick={onSave}
-  >
+  <button class="button button-primary button-sm" type="button" disabled={busy === source.id} onclick={onSave}>
     {busy === source.id ? 'Saving…' : 'Save'}
-  </button><button
-    class="button button-quiet button-sm"
-    type="button"
-    disabled={Boolean(busy)}
-    onclick={onCancel}
-  >
+  </button><button class="button button-quiet button-sm" type="button" disabled={Boolean(busy)} onclick={onCancel}>
     Cancel
   </button>
 </div>

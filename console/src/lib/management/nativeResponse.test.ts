@@ -1,10 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  nativeAt,
-  nativeObject,
-  snapshotNativeJSON,
-  stringifyNativeJSON
-} from '#lib/nativeJson.js';
+import { nativeAt, nativeObject, snapshotNativeJSON, stringifyNativeJSON } from '#lib/nativeJson.js';
 import { parseManagementJSON } from './nativeResponse';
 
 describe('management native responses', () => {
@@ -17,15 +12,9 @@ describe('management native responses', () => {
     expect(nativeObject(parsed)).toBe(true);
     if (!nativeObject(parsed)) return;
     expect(parsed.status).toBe(429);
-    expect(stringifyNativeJSON(parsed.configuration)).toContain(
-      '"limit":9007199254740993'
-    );
-    expect(
-      stringifyNativeJSON(snapshotNativeJSON(parsed.configuration))
-    ).toContain('"limit":9007199254740993');
-    expect(stringifyNativeJSON(nativeAt(parsed, ['result', 'response']))).toBe(
-      '{"amount":9007199254740993}'
-    );
+    expect(stringifyNativeJSON(parsed.configuration)).toContain('"limit":9007199254740993');
+    expect(stringifyNativeJSON(snapshotNativeJSON(parsed.configuration))).toContain('"limit":9007199254740993');
+    expect(stringifyNativeJSON(nativeAt(parsed, ['result', 'response']))).toBe('{"amount":9007199254740993}');
     expect(nativeAt(parsed, ['result', 'latency_ms'])).toBe(3);
     expect(Object.isFrozen(parsed.configuration)).toBe(true);
   });
@@ -33,22 +22,12 @@ describe('management native responses', () => {
   it('preserves native projections without ES2025 JSON.rawJSON', () => {
     const jsonGlobal = JSON as typeof JSON & { rawJSON?: unknown };
     const descriptor = Object.getOwnPropertyDescriptor(jsonGlobal, 'rawJSON');
-    Object.defineProperty(jsonGlobal, 'rawJSON', {
-      value: undefined,
-      configurable: true,
-      writable: true
-    });
+    Object.defineProperty(jsonGlobal, 'rawJSON', { value: undefined, configurable: true, writable: true });
     try {
-      const source =
-        '{"status":200,"configuration":{"limit":9007199254740993,"rate":1.2500e+2}}';
-      const managed = parseManagementJSON(source, [['configuration']]) as {
-        status: number;
-        configuration: unknown;
-      };
+      const source = '{"status":200,"configuration":{"limit":9007199254740993,"rate":1.2500e+2}}';
+      const managed = parseManagementJSON(source, [['configuration']]) as { status: number; configuration: unknown };
       expect(managed.status).toBe(200);
-      expect(stringifyNativeJSON(managed.configuration)).toBe(
-        '{"limit":9007199254740993,"rate":1.2500e+2}'
-      );
+      expect(stringifyNativeJSON(managed.configuration)).toBe('{"limit":9007199254740993,"rate":1.2500e+2}');
     } finally {
       if (descriptor) Object.defineProperty(jsonGlobal, 'rawJSON', descriptor);
       else delete jsonGlobal.rawJSON;

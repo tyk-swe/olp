@@ -34,11 +34,9 @@
 
 {#snippet unavailablePlugin(item: ConfigurationPlanItem)}
   {@const approval = item.detail === 'plugin_not_approved'}
-  Plugin build <span class="mono">{item.key}</span> (pinned by {pinnedBy(
-    item.key
-  )}) {approval ? 'awaits approval' : 'is not installed here'}: {approval
-    ? 'an owner approves it'
-    : 'install and approve it'} on the
+  Plugin build <span class="mono">{item.key}</span> (pinned by {pinnedBy(item.key)}) {approval
+    ? 'awaits approval'
+    : 'is not installed here'}: {approval ? 'an owner approves it' : 'install and approve it'} on the
   <a href={resolve('plugins')}>Plugins page</a>, then plan again.
 {/snippet}
 
@@ -55,9 +53,8 @@
   {#if enrollments.length}
     <h3>Grant enrollment</h3>
     <p>
-      Exports never carry grants. After applying, enroll a grant for each of
-      these credential slots. Their providers activate only once the slots they
-      serve with hold one.
+      Exports never carry grants. After applying, enroll a grant for each of these credential slots. Their providers
+      activate only once the slots they serve with hold one.
     </p>
     <ul data-testid="plan-grant-enrollments">
       {#each enrollments as ref (ref)}<li class="mono">{ref}</li>{/each}
@@ -75,9 +72,7 @@
     <h3>Blockers</h3>
     <ul data-testid="plan-blockers" class="problems">
       {#each plan.blockers as item (item.kind + item.key)}<li>
-          {#if item.kind === 'plugin'}{@render unavailablePlugin(
-              item
-            )}{:else}{itemLabel(item)}{/if}
+          {#if item.kind === 'plugin'}{@render unavailablePlugin(item)}{:else}{itemLabel(item)}{/if}
         </li>{/each}
     </ul>
   {/if}
@@ -86,23 +81,12 @@
       <label for={`secret-${ref}`}>
         Credential <span class="mono">{ref}</span>
       </label>
-      <input
-        id={`secret-${ref}`}
-        type="password"
-        autocomplete="off"
-        bind:value={secrets[ref]}
-      />
+      <input id={`secret-${ref}`} type="password" autocomplete="off" bind:value={secrets[ref]} />
     </div>
   {/each}
   {#if plan.blockers.length === 0 && plan.conflicts.length === 0}
     <div class="form-actions">
-      <button
-        class="button button-primary"
-        type="button"
-        onclick={apply}
-        disabled={busy}
-        aria-busy={applying}
-      >
+      <button class="button button-primary" type="button" onclick={apply} disabled={busy} aria-busy={applying}>
         {applying ? 'Applying…' : 'Apply'}
       </button>
     </div>

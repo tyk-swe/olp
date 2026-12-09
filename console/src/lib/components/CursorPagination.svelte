@@ -17,23 +17,11 @@
 </script>
 
 <nav class="pagination" aria-label={label}>
-  <button
-    class="button button-secondary button-sm"
-    type="button"
-    onclick={onPrevious}
-    disabled={!hasPrevious}
-  >
+  <button class="button button-secondary button-sm" type="button" onclick={onPrevious} disabled={!hasPrevious}>
     Previous
   </button>
   <span aria-live="polite" aria-atomic="true">Page {page}</span>
-  <button
-    class="button button-secondary button-sm"
-    type="button"
-    onclick={onNext}
-    disabled={!hasNext}
-  >
-    Next
-  </button>
+  <button class="button button-secondary button-sm" type="button" onclick={onNext} disabled={!hasNext}> Next </button>
 </nav>
 
 <style>

@@ -32,14 +32,7 @@
 >
   {#snippet children(close)}
     <div class="choices">
-      <button
-        class="button button-secondary"
-        type="button"
-        data-autofocus
-        onclick={close}
-      >
-        Cancel
-      </button>
+      <button class="button button-secondary" type="button" data-autofocus onclick={close}> Cancel </button>
       <button
         class="button"
         class:button-primary={!danger}

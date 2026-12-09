@@ -6,37 +6,21 @@
   import { enrollMFA, mfaKindLabels, verifyMFA, type MFAKind } from './api';
   import type { components } from '#lib/management/schema.js';
   import { webauthnCredential } from './webauthn';
-  import type {
-    MFAEnrollment,
-    MFAVerification
-  } from '#lib/session/mfaChallenge.js';
+  import type { MFAEnrollment, MFAVerification } from '#lib/session/mfaChallenge.js';
   import type { MFARequest } from '#lib/session/mfaPrompt.svelte.js';
-  let {
-    request,
-    onComplete
-  }: {
-    request: MFARequest;
-    onComplete: (result?: MFAVerification) => void;
-  } = $props();
-  const challenge = $derived(
-    request.kind === 'challenge' ? request.challenge : undefined
-  );
-  const enrollment = $derived(
-    request.kind === 'enrollment' ? request.enrollment : undefined
-  );
+  let { request, onComplete }: { request: MFARequest; onComplete: (result?: MFAVerification) => void } = $props();
+  const challenge = $derived(request.kind === 'challenge' ? request.challenge : undefined);
+  const enrollment = $derived(request.kind === 'enrollment' ? request.enrollment : undefined);
   let started = $state<MFAEnrollment | null>(null);
   const current = $derived(started ?? enrollment);
-  let method =
-    $state<components['schemas']['MFAVerificationRequest']['method']>('totp');
+  let method = $state<components['schemas']['MFAVerificationRequest']['method']>('totp');
   let code = $state('');
   let name = $state('My authenticator');
   let kind = $state<MFAKind>('totp');
   const mfa = useAction();
   let codes = $state<string[] | null>(null);
   let completed = $state<MFAVerification>();
-  const methods = $derived(
-    current ? [current.kind] : (challenge?.methods ?? [])
-  );
+  const methods = $derived(current ? [current.kind] : (challenge?.methods ?? []));
   const selected = $derived(methods.includes(method) ? method : methods[0]);
   const controller = new AbortController();
   onDestroy(() => controller.abort());
@@ -67,21 +51,13 @@
               )
             : undefined;
         return await verifyMFA(
-          {
-            challenge: token,
-            method: selected,
-            ...(credential ? { credential } : { code })
-          },
+          { challenge: token, method: selected, ...(credential ? { credential } : { code }) },
           controller.signal
         );
       },
       (result) => {
         code = '';
-        if (
-          result &&
-          'recovery_codes' in result &&
-          result.recovery_codes?.length
-        ) {
+        if (result && 'recovery_codes' in result && result.recovery_codes?.length) {
           codes = result.recovery_codes;
           completed = result;
         } else onComplete(result);
@@ -95,10 +71,7 @@
   {#if mfa.error}<Callout tone="danger">{mfa.error}</Callout>{/if}
   {#if codes}
     <h3>Save your recovery codes</h3>
-    <p>
-      Each code works once. Store them somewhere private before continuing. They
-      are shown only now.
-    </p>
+    <p>Each code works once. Store them somewhere private before continuing. They are shown only now.</p>
     <div class="form-field">
       <label for="mfa-recovery-output">Recovery codes</label><textarea
         id="mfa-recovery-output"
@@ -106,17 +79,13 @@
         readonly
         value={codes.join('\n')}></textarea>
     </div>
-    <button
-      class="button button-primary"
-      type="button"
-      onclick={() => onComplete(completed)}
-    >
+    <button class="button button-primary" type="button" onclick={() => onComplete(completed)}>
       I saved my recovery codes
     </button>
   {:else if challenge?.enrollment_required && !current}
     <p>
-      This installation requires a second factor before local sign-in completes.
-      Enroll an authenticator app or a security key.
+      This installation requires a second factor before local sign-in completes. Enroll an authenticator app or a
+      security key.
     </p>
     <form
       onsubmit={(e) => {
@@ -125,17 +94,9 @@
       }}
     >
       <div class="form-field">
-        <label for="mfa-kind">Authenticator</label><select
-          id="mfa-kind"
-          bind:value={kind}
-          disabled={mfa.busy}
-        >
+        <label for="mfa-kind">Authenticator</label><select id="mfa-kind" bind:value={kind} disabled={mfa.busy}>
           {#each Object.entries(mfaKindLabels) as [value, label] (value)}
-            <option
-              {value}
-              disabled={value === 'webauthn' &&
-                challenge.webauthn_available === false}
-            >
+            <option {value} disabled={value === 'webauthn' && challenge.webauthn_available === false}>
               {label}
             </option>
           {/each}
@@ -150,33 +111,17 @@
           disabled={mfa.busy}
         />
       </div>
-      <button
-        class="button button-primary"
-        type="submit"
-        disabled={mfa.busy}
-        aria-busy={mfa.busy}
-      >
+      <button class="button button-primary" type="submit" disabled={mfa.busy} aria-busy={mfa.busy}>
         {mfa.busy ? 'Starting…' : 'Start enrollment'}
       </button>
     </form>
   {:else}
     {#if current?.kind === 'totp'}<p>
-        Scan this code with your authenticator app, then enter its current
-        six-digit code.
+        Scan this code with your authenticator app, then enter its current six-digit code.
       </p>
-      <img
-        class="qr"
-        src={current.qr_code}
-        alt="Authenticator enrollment QR code"
-        width="256"
-        height="256"
-      />
+      <img class="qr" src={current.qr_code} alt="Authenticator enrollment QR code" width="256" height="256" />
       <div class="form-field">
-        <label for="mfa-seed">Manual setup key</label><input
-          id="mfa-seed"
-          readonly
-          value={current.secret}
-        />
+        <label for="mfa-seed">Manual setup key</label><input id="mfa-seed" readonly value={current.secret} />
       </div>{/if}
     <form onsubmit={verify}>
       {#if methods.length > 1}<div class="form-field">
@@ -207,21 +152,9 @@
             autocomplete="one-time-code"
             disabled={mfa.busy}
           />
-        </div>{:else}<p>
-          Use your security key or passkey and confirm its PIN or device
-          verification.
-        </p>{/if}
-      <button
-        class="button button-primary"
-        type="submit"
-        disabled={mfa.busy}
-        aria-busy={mfa.busy}
-      >
-        {mfa.busy
-          ? 'Verifying…'
-          : selected === 'webauthn'
-            ? 'Use security key'
-            : 'Verify'}
+        </div>{:else}<p>Use your security key or passkey and confirm its PIN or device verification.</p>{/if}
+      <button class="button button-primary" type="submit" disabled={mfa.busy} aria-busy={mfa.busy}>
+        {mfa.busy ? 'Verifying…' : selected === 'webauthn' ? 'Use security key' : 'Verify'}
       </button>
     </form>
   {/if}

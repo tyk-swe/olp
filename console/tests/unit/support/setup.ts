@@ -9,9 +9,5 @@ beforeEach(() => {
 afterEach(() => {
   toasts.clear();
   authLifecycle.reset();
-  expect(
-    vi
-      .mocked(console.warn)
-      .mock.calls.filter(([message]) => String(message).includes('[svelte]'))
-  ).toEqual([]);
+  expect(vi.mocked(console.warn).mock.calls.filter(([message]) => String(message).includes('[svelte]'))).toEqual([]);
 });

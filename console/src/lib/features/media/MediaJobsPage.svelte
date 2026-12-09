@@ -12,11 +12,7 @@
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
   import { applyListSearch } from '#lib/listing/urlSync.svelte.js';
-  import {
-    createQuery,
-    keepPreviousData,
-    useQueryClient
-  } from '@tanstack/svelte-query';
+  import { createQuery, keepPreviousData, useQueryClient } from '@tanstack/svelte-query';
   import {
     deleteMediaJob,
     downloadMediaJobContent,
@@ -39,13 +35,7 @@
     type MediaJobListState
   } from '#lib/features/media/mediaJobListState.js';
 
-  let {
-    jobId = '',
-    listState = $bindable()
-  }: {
-    jobId?: string;
-    listState: MediaJobListState;
-  } = $props();
+  let { jobId = '', listState = $bindable() }: { jobId?: string; listState: MediaJobListState } = $props();
 
   let validation = $state<string | null>(null);
   const urlForm = $derived(readMediaJobForm(page.url.searchParams));
@@ -58,9 +48,7 @@
 
   const queryClient = useQueryClient();
   const access = useRole();
-  const canOperate = $derived(
-    access.allows('DELETE /api/v1/media-jobs/{job_id}')
-  );
+  const canOperate = $derived(access.allows('DELETE /api/v1/media-jobs/{job_id}'));
 
   const jobAction = useAction();
   const actionBusy = $derived(jobAction.key || null);
@@ -69,29 +57,20 @@
 
   const jobs = createQuery(() => {
     const applied = urlFilters;
-    const cursor =
-      mediaJobSearch(applied) === mediaJobSearch(listState.applied)
-        ? listState.cursor
-        : undefined;
+    const cursor = mediaJobSearch(applied) === mediaJobSearch(listState.applied) ? listState.cursor : undefined;
     return {
       queryKey: mediaJobKeys.page(applied, cursor),
       queryFn: ({ signal }) => listMediaJobs({ ...applied, cursor }, signal),
       placeholderData: keepPreviousData,
       enabled: !jobId && !urlProblem,
-      refetchInterval: (query) =>
-        mediaJobPollInterval(
-          query.state.data?.items.some(mediaJobPending) ?? false
-        )
+      refetchInterval: (query) => mediaJobPollInterval(query.state.data?.items.some(mediaJobPending) ?? false)
     };
   });
   const detail = createQuery(() => ({
     queryKey: mediaJobKeys.detail(jobId),
     queryFn: ({ signal }) => getMediaJob(jobId, signal),
     enabled: Boolean(jobId),
-    refetchInterval: (query) =>
-      mediaJobPollInterval(
-        query.state.data != null && mediaJobPending(query.state.data)
-      )
+    refetchInterval: (query) => mediaJobPollInterval(query.state.data != null && mediaJobPending(query.state.data))
   }));
 
   async function refreshNow() {
@@ -102,11 +81,7 @@
         queryClient.setQueryData(mediaJobKeys.detail(jobId), updated);
         void queryClient.invalidateQueries({ queryKey: mediaJobKeys.pages() });
       },
-      {
-        key: 'refresh',
-        failure: (error) =>
-          errorMessage(error, 'The refresh could not be completed.')
-      }
+      { key: 'refresh', failure: (error) => errorMessage(error, 'The refresh could not be completed.') }
     );
   }
 
@@ -117,11 +92,7 @@
       ({ blob, filename }) => {
         downloadBlob(blob, filename);
       },
-      {
-        key: 'download',
-        failure: (error) =>
-          errorMessage(error, 'The content could not be downloaded.')
-      }
+      { key: 'download', failure: (error) => errorMessage(error, 'The content could not be downloaded.') }
     );
   }
 
@@ -161,11 +132,7 @@
     event.preventDefault();
     validation = mediaJobProblem(listState, false, listState.applied);
     if (validation) return;
-    applyListSearch(
-      listState,
-      mediaJobUrl,
-      mediaJobSearch(mediaJobFilters(listState, listState.applied))
-    );
+    applyListSearch(listState, mediaJobUrl, mediaJobSearch(mediaJobFilters(listState, listState.applied)));
   }
 
   function clear() {
@@ -180,10 +147,7 @@
   <PageHeader
     title="Media job"
     description="Lifecycle and reconciliation metadata only. Uploaded and generated media never appears in the console."
-    back={{
-      href: resolve(`media-jobs${page.url.search}`),
-      label: 'All media jobs'
-    }}
+    back={{ href: resolve(`media-jobs${page.url.search}`), label: 'All media jobs' }}
   >
     {#snippet actions()}
       <button

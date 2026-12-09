@@ -4,11 +4,7 @@
   import StatusBadge from '#lib/components/StatusBadge.svelte';
   import type { CodeRoute } from '#lib/features/code-mode/api.js';
   import { shortId, type CodeDirectory } from './inventory';
-  import {
-    adapterLabel,
-    poolKindLabels,
-    routeStatusBadge
-  } from './presentation';
+  import { adapterLabel, poolKindLabels, routeStatusBadge } from './presentation';
 
   let {
     items,
@@ -48,8 +44,7 @@
         {@const status = routeStatusBadge(route)}
         {@const pool = directory.pools.get(route.pool_id)}
         {@const paidCount = Object.keys(route.paid_targets ?? {}).length}
-        {@const needsPublish =
-          !route.published_at || route.has_unpublished_changes}
+        {@const needsPublish = !route.published_at || route.has_unpublished_changes}
         <tr>
           <td>
             <div class="route-name">
@@ -60,10 +55,7 @@
             </div>
             <div class="route-path">
               <code>/code/{route.slug}</code>
-              <CopyButton
-                value={`/code/${route.slug}`}
-                ariaLabel={`Copy path for ${route.slug}`}
-              />
+              <CopyButton value={`/code/${route.slug}`} ariaLabel={`Copy path for ${route.slug}`} />
             </div>
           </td>
           <td>
@@ -148,11 +140,7 @@
                 </button>
               {/if}
               {#if route.published_at}
-                <button
-                  class="button button-quiet button-sm"
-                  type="button"
-                  onclick={() => onRevisions(route)}
-                >
+                <button class="button button-quiet button-sm" type="button" onclick={() => onRevisions(route)}>
                   Revisions
                 </button>
               {/if}

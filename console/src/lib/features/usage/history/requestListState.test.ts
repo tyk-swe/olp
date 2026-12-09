@@ -54,9 +54,7 @@ describe('request history filters', () => {
     });
     expect(requestFilters(state, state.applied)).toEqual(state.applied);
     expect(requestProblem(state, false, state.applied)).toBeNull();
-    expect(
-      requestState(new URLSearchParams(requestSearch(state.applied))).applied
-    ).toEqual(state.applied);
+    expect(requestState(new URLSearchParams(requestSearch(state.applied))).applied).toEqual(state.applied);
     expect(requestUrl.search(source)).toBe(requestSearch(state.applied));
   });
 
@@ -73,42 +71,22 @@ describe('request history filters', () => {
     [{ providerId: 'bad' }, 'Provider ID must be a UUID: bad'],
     [{ apiKeyId: 'bad' }, 'API key ID must be a UUID: bad'],
     [{ projectId: 'bad' }, 'Project ID must be a UUID: bad'],
-    [
-      { sessionId: 'one', attributionKey: 'team' },
-      'The session filter conflicts with the attribution key.'
-    ],
-    [
-      { sessionId: 'one', attributionValue: 'two' },
-      'The session filter conflicts with the attribution value.'
-    ],
+    [{ sessionId: 'one', attributionKey: 'team' }, 'The session filter conflicts with the attribution key.'],
+    [{ sessionId: 'one', attributionValue: 'two' }, 'The session filter conflicts with the attribution value.'],
     [{ operation: 'unknown' }, 'Unknown operation: unknown'],
-    [
-      { statusCode: '-1' },
-      'Status code must be an integer from 0 to 65535: -1'
-    ],
-    [
-      { statusCode: '1.5' },
-      'Status code must be an integer from 0 to 65535: 1.5'
-    ],
-    [
-      { statusCode: '65536' },
-      'Status code must be an integer from 0 to 65535: 65536'
-    ],
+    [{ statusCode: '-1' }, 'Status code must be an integer from 0 to 65535: -1'],
+    [{ statusCode: '1.5' }, 'Status code must be an integer from 0 to 65535: 1.5'],
+    [{ statusCode: '65536' }, 'Status code must be an integer from 0 to 65535: 65536'],
     [
       { startedAfter: '2025-04-02T00:00', startedBefore: '2025-04-01T00:00' },
       'Started before must be later than started after.'
     ]
-  ] satisfies [Partial<RequestForm>, string][])(
-    'rejects invalid filters %o',
-    (fields, error) => {
-      expect(requestProblem({ ...blank, ...fields })).toBe(error);
-    }
-  );
+  ] satisfies [Partial<RequestForm>, string][])('rejects invalid filters %o', (fields, error) => {
+    expect(requestProblem({ ...blank, ...fields })).toBe(error);
+  });
 
   it('accepts the upper status-code boundary', () => {
     expect(requestProblem({ ...blank, statusCode: '65535' })).toBeNull();
-    expect(requestFilters({ ...blank, statusCode: '65535' }).status_code).toBe(
-      65535
-    );
+    expect(requestFilters({ ...blank, statusCode: '65535' }).status_code).toBe(65535);
   });
 });

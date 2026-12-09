@@ -10,12 +10,7 @@
   import { useMutation } from '#lib/editing/action.svelte.js';
   import QueryView from '#lib/components/QueryView.svelte';
   import ManagementTokenForm from './ManagementTokenForm.svelte';
-  import {
-    tokenServerFields,
-    validateToken,
-    type TokenDraft,
-    type TokenField
-  } from './tokenDraft';
+  import { tokenServerFields, validateToken, type TokenDraft, type TokenField } from './tokenDraft';
   import { createQuery, keepPreviousData } from '@tanstack/svelte-query';
   import { managementTokenKeys } from '#lib/features/identity/tokens/tokenKeys.js';
   import {
@@ -27,10 +22,7 @@
   } from '#lib/features/identity/tokens/api.js';
   import { projectQueries } from '#lib/domain/projects/queries.js';
   import { errorMessage } from '#lib/management/http.js';
-  import {
-    cursorPaginationProps,
-    emptyCursorHistory
-  } from '#lib/listing/pagination.js';
+  import { cursorPaginationProps, emptyCursorHistory } from '#lib/listing/pagination.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
   import CursorPagination from '#lib/components/CursorPagination.svelte';
   import ReadOnlyNote from '#lib/components/ReadOnlyNote.svelte';
@@ -60,16 +52,9 @@
     enabled: isOwner,
     placeholderData: keepPreviousData
   }));
-  const nextCursor = $derived(
-    tokens.isPlaceholderData ? undefined : tokens.data?.nextCursor
-  );
-  const projects = createQuery(() => ({
-    ...projectQueries.all(),
-    enabled: isOwner
-  }));
-  const projectNames = $derived(
-    new Map((projects.data ?? []).map((item) => [item.id, item.name]))
-  );
+  const nextCursor = $derived(tokens.isPlaceholderData ? undefined : tokens.data?.nextCursor);
+  const projects = createQuery(() => ({ ...projectQueries.all(), enabled: isOwner }));
+  const projectNames = $derived(new Map((projects.data ?? []).map((item) => [item.id, item.name])));
 
   usePrincipalLifetime(() => {
     tokenSecret = null;
@@ -78,9 +63,7 @@
 
   function projectScopeLabel(token: ManagementToken): string {
     if (token.all_projects) return 'All projects';
-    const names = (token.project_ids ?? [])
-      .map((id) => projectNames.get(id) ?? id)
-      .join(', ');
+    const names = (token.project_ids ?? []).map((id) => projectNames.get(id) ?? id).join(', ');
     return names || 'No projects';
   }
 
@@ -93,9 +76,7 @@
       checked.value,
       () => ({
         ...checked.value,
-        expiresAt: new Date(
-          Date.now() + checked.value.expiresInDays * 24 * 60 * 60 * 1000
-        ).toISOString()
+        expiresAt: new Date(Date.now() + checked.value.expiresInDays * 24 * 60 * 60 * 1000).toISOString()
       }),
       (submission, requestId) =>
         createManagementToken(
@@ -161,14 +142,7 @@
           copiedLabel="Token copied"
           class="button button-secondary"
         />
-        <button
-          class="button button-primary"
-          type="button"
-          data-autofocus
-          onclick={close}
-        >
-          I have saved it
-        </button>
+        <button class="button button-primary" type="button" data-autofocus onclick={close}> I have saved it </button>
       </div>
     {/snippet}
   </SecretDialog>
@@ -183,8 +157,7 @@
 {:else}
   <div class="toolbar">
     <p class="lede">
-      Tokens let scripts and CI call the management API with only the
-      permissions you pick. Each secret is shown once.
+      Tokens let scripts and CI call the management API with only the permissions you pick. Each secret is shown once.
     </p>
     <div class="page-actions">
       <button
@@ -201,11 +174,7 @@
   </div>
 {/if}
 {#if isOwner && creating}
-  <Dialog
-    title="New management token"
-    placement="side"
-    onClose={() => (creating = false)}
-  >
+  <Dialog title="New management token" placement="side" onClose={() => (creating = false)}>
     <ManagementTokenForm
       submitting={createMutation.busy}
       error={createMutation.error}
@@ -234,9 +203,7 @@
       <table class="data-table">
         <thead>
           <tr>
-            <th>Name / created by</th><th>Scopes</th><th>Projects</th><th>
-              Status
-            </th><th>Expires / created</th><th>
+            <th>Name / created by</th><th>Scopes</th><th>Projects</th><th> Status </th><th>Expires / created</th><th>
               <span class="sr-only">Actions</span>
             </th>
           </tr>
@@ -282,10 +249,7 @@
         </tbody>
       </table>
     </ScrollTable>
-    <CursorPagination
-      {...cursorPaginationProps(pagination, nextCursor)}
-      label="Management token pages"
-    />
+    <CursorPagination {...cursorPaginationProps(pagination, nextCursor)} label="Management token pages" />
   </QueryView>
 {/if}
 

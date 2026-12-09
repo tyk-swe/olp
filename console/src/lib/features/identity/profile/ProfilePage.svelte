@@ -58,9 +58,7 @@
     queryKey: profileKeys.saml(),
     queryFn: ({ signal }) => listSAMLIdentities(signal)
   }));
-  let passwordEnrollmentNeeded = $derived(
-    identities.data ? !identities.data.has_local_password : false
-  );
+  let passwordEnrollmentNeeded = $derived(identities.data ? !identities.data.has_local_password : false);
   const password = useLocalPassword({
     profile: () => profile.data,
     snapshotEtag: () => profileSync.snapshotEtag,
@@ -103,11 +101,7 @@
 
   onMount(() => {
     identity.identity.check(
-      formProblem(
-        oidcFailureMessage(
-          new URLSearchParams(window.location.search).get('oidc_error')
-        )
-      )
+      formProblem(oidcFailureMessage(new URLSearchParams(window.location.search).get('oidc_error')))
     );
     const callback = parseRecentAuthenticationCallback(window.location.search);
     if (callback) {
@@ -125,9 +119,7 @@
     profileEditVersion += 1;
     profileSync = markDirty(profileSync);
     const checked = validateDisplayName(value);
-    displayNameError = checked.ok
-      ? ''
-      : (checked.formError ?? 'Enter a valid display name.');
+    displayNameError = checked.ok ? '' : (checked.formError ?? 'Enter a valid display name.');
   }
 
   async function saveProfile(event: SubmitEvent) {
@@ -147,22 +139,14 @@
     }
     const submittedVersion = profileEditVersion;
     await profileSave.run(
-      () =>
-        updateProfile(
-          { ...profile.data, etag: snapshotEtag },
-          { display_name: checked.value }
-        ),
+      () => updateProfile({ ...profile.data, etag: snapshotEtag }, { display_name: checked.value }),
       async (updated) => {
         const hasInterveningEdits = profileEditVersion !== submittedVersion;
         profileSync = markSaved(updated.etag, hasInterveningEdits);
         if (!hasInterveningEdits) displayName = updated.display_name;
         queryClient.setQueryData(profileKeys.current(), updated);
         await queryClient.invalidateQueries({ queryKey: userKeys.root });
-        notify(
-          hasInterveningEdits
-            ? 'Profile updated. You have additional unsaved changes.'
-            : 'Profile updated.'
-        );
+        notify(hasInterveningEdits ? 'Profile updated. You have additional unsaved changes.' : 'Profile updated.');
         await authLifecycle.validateSession();
       },
       {
@@ -199,9 +183,7 @@
     await Promise.all([
       refetchProfile(),
       identities.refetch(),
-      queryClient.invalidateQueries({
-        queryKey: profileKeys.sessionsRoot
-      })
+      queryClient.invalidateQueries({ queryKey: profileKeys.sessionsRoot })
     ]);
   }
 
@@ -214,10 +196,7 @@
 
 <PageTitle title="Your profile" />
 
-<PageHeader
-  title="Your profile"
-  description="Your name, password, linked sign-ins, and where you’re signed in."
-/>
+<PageHeader title="Your profile" description="Your name, password, linked sign-ins, and where you’re signed in." />
 {#if identity.reauthenticationRequest}
   <ReauthenticateDialog
     title={identity.reauthenticationRequest.purpose === 'oidc_link'
@@ -228,8 +207,7 @@
       : 'Unlinking an OIDC identity revokes every other session, so verify with your password or a usable linked identity.'}
     busy={identity.reauth.busy}
     error={identity.reauth.error}
-    onOidc={identities.data?.oidc_reauthentication_available ||
-    samlIdentities.data?.reauthentication_available
+    onOidc={identities.data?.oidc_reauthentication_available || samlIdentities.data?.reauthentication_available
       ? identity.confirmWithOidc
       : undefined}
     onConfirm={identity.confirmReauthentication}
@@ -240,11 +218,7 @@
 {#if message}<div class="profile-message">
     <Callout tone="success">{message}</Callout>
   </div>{/if}
-<ConflictNotice
-  notice={profileConcurrentNotice}
-  onReload={reloadProfile}
-  disabled={profileSave.busy}
-/>
+<ConflictNotice notice={profileConcurrentNotice} onReload={reloadProfile} disabled={profileSave.busy} />
 
 <QueryView
   query={profile}
@@ -262,9 +236,7 @@
         onDisplayName={changeDisplayName}
         onSave={saveProfile}
       />
-      <SAMLIdentitiesPanel
-        hasLocalPassword={identities.data?.has_local_password ?? false}
-      />
+      <SAMLIdentitiesPanel hasLocalPassword={identities.data?.has_local_password ?? false} />
       <MFAPanel
         hasLocalPassword={identities.data?.has_local_password ?? false}
         hasLinkedIdentity={(identities.data?.items.length ?? 0) > 0 ||

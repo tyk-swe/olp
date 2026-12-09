@@ -17,11 +17,4 @@
   } = $props();
 </script>
 
-<Dialog
-  {title}
-  {description}
-  {size}
-  dismissOnBackdrop={false}
-  {onClose}
-  {children}
-/>
+<Dialog {title} {description} {size} dismissOnBackdrop={false} {onClose} {children} />

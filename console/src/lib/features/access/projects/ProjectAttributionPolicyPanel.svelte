@@ -1,22 +1,11 @@
 <script lang="ts">
   import Fields from '../attribution/AttributionFields.svelte';
-  import {
-    attributionError,
-    attributionForm,
-    attributionInput
-  } from '../attribution/policy';
-  import {
-    getProjectAttributionPolicy,
-    putProjectAttributionPolicy,
-    type ProjectAttributionPolicy
-  } from './api';
+  import { attributionError, attributionForm, attributionInput } from '../attribution/policy';
+  import { getProjectAttributionPolicy, putProjectAttributionPolicy, type ProjectAttributionPolicy } from './api';
   import { projectKeys } from '#lib/domain/projects/projectKeys.js';
   import ProjectPolicyEditor from './ProjectPolicyEditor.svelte';
 
-  let {
-    projectId,
-    editable = true
-  }: { projectId: string; editable?: boolean } = $props();
+  let { projectId, editable = true }: { projectId: string; editable?: boolean } = $props();
 </script>
 
 <ProjectPolicyEditor

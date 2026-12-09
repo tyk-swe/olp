@@ -1,15 +1,6 @@
 <script lang="ts">
-  import {
-    formatDate,
-    formatInteger,
-    formatTime,
-    stateTitle
-  } from '#lib/format.js';
-  import {
-    inputBreakdownRows,
-    orderedRows,
-    type ExplanationRow
-  } from '#lib/features/routes/routingExplanation.js';
+  import { formatDate, formatInteger, formatTime, stateTitle } from '#lib/format.js';
+  import { inputBreakdownRows, orderedRows, type ExplanationRow } from '#lib/features/routes/routingExplanation.js';
   import InteractionInspector from './InteractionInspector.svelte';
   let { rows }: { rows: ExplanationRow[] } = $props();
   const ordered = $derived(orderedRows(rows));
@@ -18,9 +9,7 @@
 </script>
 
 <div class="routing-decisions" aria-label="Routing explanation">
-  {#if !attempted}<p role="status">
-      No eligible attempt matches these constraints.
-    </p>{/if}
+  {#if !attempted}<p role="status">No eligible attempt matches these constraints.</p>{/if}
   {#each ordered as row (row.key)}
     <article class:excluded={!row.eligible || row.attempt === null}>
       <div class="decision-heading">
@@ -46,18 +35,15 @@
         <dd>{row.credentialSlotId ?? 'Connection authentication'}</dd>
         <dt>Price</dt>
         <dd>
-          {#if row.price}{row.price.currency} · input {row.price
-              .input_per_million ?? 'unknown'} / output {row.price
+          {#if row.price}{row.price.currency} · input {row.price.input_per_million ?? 'unknown'} / output {row.price
               .output_per_million ?? 'unknown'} per million tokens{#if row.price.unit_price}
               · {row.price.unit_price} per unit{/if}{:else}Unknown{/if}
         </dd>
         <dt>Performance</dt>
         <dd>
-          {#if row.performance}{row.performance.latency_ms} ms · {row
-              .performance.output_tokens_per_second ?? 'unknown'} output tokens/s
-            · {row.performance.samples} samples (observed {formatTime(
-              row.performance.observed_at
-            )}){:else}Not enough recent measurements{/if}
+          {#if row.performance}{row.performance.latency_ms} ms · {row.performance.output_tokens_per_second ?? 'unknown'} output
+            tokens/s · {row.performance.samples} samples (observed {formatTime(row.performance.observed_at)}){:else}Not
+            enough recent measurements{/if}
         </dd>
         {#if row.estimate && !row.contextWindow}<dt>Estimated input</dt>
           <dd>{row.estimate}</dd>{/if}
@@ -66,9 +52,7 @@
             {row.estimatedCost.minimum} – {row.estimatedCost.maximum}
             {row.estimatedCost
               .currency}{#if row.estimatedCost.priced_input_tokens != null && row.estimatedCost.reserved_output_tokens != null}
-              · upper estimate prices {tokens(
-                row.estimatedCost.priced_input_tokens
-              )} in and reserves {tokens(
+              · upper estimate prices {tokens(row.estimatedCost.priced_input_tokens)} in and reserves {tokens(
                 row.estimatedCost.reserved_output_tokens
               )} out{/if}
           </dd>{/if}
@@ -82,17 +66,11 @@
           <dd>{row.notes.join(' · ')}</dd>{/if}
         <dt>Model facts observed</dt>
         <dd>
-          {row.metadataObservedAt
-            ? formatDate(row.metadataObservedAt)
-            : 'Unknown'}
+          {row.metadataObservedAt ? formatDate(row.metadataObservedAt) : 'Unknown'}
         </dd>
       </dl>
       {#if row.contextWindow}
-        {@const {
-          input_breakdown,
-          remaining_tokens,
-          retained_context_unknown
-        } = row.contextWindow}
+        {@const { input_breakdown, remaining_tokens, retained_context_unknown } = row.contextWindow}
         <section class="context-window" aria-label="Context window">
           <h4>Context window</h4>
           <p>Planning estimates only. No billed usage.</p>
@@ -108,19 +86,12 @@
             </dd>
             <dt>Output reservation</dt>
             <dd>
-              {row.contextOutput == null
-                ? 'No bound applied'
-                : tokens(row.contextOutput)}
+              {row.contextOutput == null ? 'No bound applied' : tokens(row.contextOutput)}
             </dd>
             <dt>
-              {row.contextOutput == null
-                ? 'Headroom after input'
-                : 'Remaining headroom'}
+              {row.contextOutput == null ? 'Headroom after input' : 'Remaining headroom'}
             </dt>
-            <dd
-              class:over-limit={remaining_tokens != null &&
-                remaining_tokens < 0}
-            >
+            <dd class:over-limit={remaining_tokens != null && remaining_tokens < 0}>
               {#if remaining_tokens == null}Unknown
               {:else if remaining_tokens < 0}{`${tokens(-remaining_tokens)} over the limit`}
               {:else}{tokens(remaining_tokens)}{/if}
@@ -141,10 +112,7 @@
           {/if}
         </section>
       {/if}
-      <InteractionInspector
-        inspection={row.interaction}
-        incompatibility={row.incompatibility}
-      />
+      <InteractionInspector inspection={row.interaction} incompatibility={row.incompatibility} />
     </article>
   {/each}
 </div>

@@ -30,23 +30,14 @@ export const playgroundTemplates: PlaygroundTemplate[] = [
     surface: 'openai',
     request: {
       model: '',
-      messages: [
-        {
-          role: 'user',
-          content: 'Weather and time in Paris?'
-        }
-      ],
+      messages: [{ role: 'user', content: 'Weather and time in Paris?' }],
       tools: [
         {
           type: 'function',
           function: {
             name: 'weather',
             description: 'Weather in a city',
-            parameters: {
-              type: 'object',
-              properties: { city: { type: 'string' } },
-              required: ['city']
-            }
+            parameters: { type: 'object', properties: { city: { type: 'string' } }, required: ['city'] }
           }
         },
         {
@@ -54,11 +45,7 @@ export const playgroundTemplates: PlaygroundTemplate[] = [
           function: {
             name: 'clock',
             description: 'Time in a zone',
-            parameters: {
-              type: 'object',
-              properties: { zone: { type: 'string' } },
-              required: ['zone']
-            }
+            parameters: { type: 'object', properties: { zone: { type: 'string' } }, required: ['zone'] }
           }
         }
       ]
@@ -89,21 +76,10 @@ export const playgroundTemplates: PlaygroundTemplate[] = [
         {
           role: 'assistant',
           tool_calls: [
-            {
-              id: 'call_weather',
-              type: 'function',
-              function: {
-                name: 'get_weather',
-                arguments: '{"city":"Paris"}'
-              }
-            }
+            { id: 'call_weather', type: 'function', function: { name: 'get_weather', arguments: '{"city":"Paris"}' } }
           ]
         },
-        {
-          role: 'tool',
-          tool_call_id: 'call_weather',
-          content: '{"temp_c":18,"condition":"clear"}'
-        }
+        { role: 'tool', tool_call_id: 'call_weather', content: '{"temp_c":18,"condition":"clear"}' }
       ],
       tools: [
         {
@@ -111,11 +87,7 @@ export const playgroundTemplates: PlaygroundTemplate[] = [
           function: {
             name: 'get_weather',
             description: 'Get weather for a city',
-            parameters: {
-              type: 'object',
-              properties: { city: { type: 'string' } },
-              required: ['city']
-            }
+            parameters: { type: 'object', properties: { city: { type: 'string' } }, required: ['city'] }
           }
         }
       ]
@@ -160,20 +132,13 @@ export const playgroundTemplates: PlaygroundTemplate[] = [
     label: 'Generation · Gemini generate',
     operation: 'generation',
     surface: 'gemini',
-    request: {
-      contents: [
-        { role: 'user', parts: [{ text: 'Say hello in one sentence.' }] }
-      ]
-    }
+    request: { contents: [{ role: 'user', parts: [{ text: 'Say hello in one sentence.' }] }] }
   },
   {
     key: 'embeddings',
     label: 'Embeddings',
     operation: 'embeddings',
-    request: {
-      model: '',
-      input: ['First document to embed', 'Second document to embed']
-    }
+    request: { model: '', input: ['First document to embed', 'Second document to embed'] }
   },
   {
     key: 'voyage-packed-embeddings',
@@ -212,10 +177,7 @@ export const playgroundTemplates: PlaygroundTemplate[] = [
     key: 'moderation',
     label: 'Moderation',
     operation: 'moderation',
-    request: {
-      model: '',
-      input: 'Text to classify for policy categories.'
-    }
+    request: { model: '', input: 'Text to classify for policy categories.' }
   },
   {
     key: 'rerank',
@@ -239,10 +201,7 @@ export const playgroundTemplates: PlaygroundTemplate[] = [
     request: {
       model: '',
       query: 'asynchronous media lifecycle',
-      documents: [
-        'A media job tracks generation.',
-        'Static assets are cached.'
-      ],
+      documents: ['A media job tracks generation.', 'Static assets are cached.'],
       top_n: 2,
       max_tokens_per_doc: 128
     }
@@ -254,10 +213,7 @@ export const playgroundTemplates: PlaygroundTemplate[] = [
     nativeDialect: 'tei-rerank',
     request: {
       query: 'media lifecycle',
-      texts: [
-        'A media job tracks generation state.',
-        'A static asset is cached.'
-      ],
+      texts: ['A media job tracks generation state.', 'A static asset is cached.'],
       raw_scores: true
     }
   },
@@ -267,11 +223,7 @@ export const playgroundTemplates: PlaygroundTemplate[] = [
     label: 'Generation · legacy text completions',
     operation: 'generation',
     surface: 'openai',
-    request: {
-      model: '',
-      prompt: 'Explain an API gateway in one sentence.',
-      max_tokens: 64
-    }
+    request: { model: '', prompt: 'Explain an API gateway in one sentence.', max_tokens: 64 }
   },
   {
     key: 'openai-decisions',
@@ -281,13 +233,7 @@ export const playgroundTemplates: PlaygroundTemplate[] = [
     request: {
       model: '',
       input: 'The customer asks for a refund.',
-      questions: [
-        {
-          name: 'refund',
-          type: 'predicate',
-          instructions: 'Is a refund requested?'
-        }
-      ]
+      questions: [{ name: 'refund', type: 'predicate', instructions: 'Is a refund requested?' }]
     }
   },
   {
@@ -298,9 +244,7 @@ export const playgroundTemplates: PlaygroundTemplate[] = [
     request: {
       model: '',
       state: 'The customer asks for a refund.',
-      questions: {
-        refund: { type: 'noul', instructions: 'Is a refund requested?' }
-      }
+      questions: { refund: { type: 'noul', instructions: 'Is a refund requested?' } }
     }
   },
   {
@@ -313,9 +257,7 @@ export const playgroundTemplates: PlaygroundTemplate[] = [
     request: {
       model: '',
       input: 'The customer asks for a refund.',
-      questions: {
-        refund: { type: 'noul', instructions: 'Is a refund requested?' }
-      }
+      questions: { refund: { type: 'noul', instructions: 'Is a refund requested?' } }
     }
   },
   {
@@ -339,8 +281,7 @@ export const playgroundTemplates: PlaygroundTemplate[] = [
     nativeDialect: 'azure-document-intelligence-ocr',
     request: {
       model: '',
-      base64Source:
-        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=='
+      base64Source: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=='
     }
   },
   {
@@ -350,8 +291,7 @@ export const playgroundTemplates: PlaygroundTemplate[] = [
     nativeDialect: 'vertex-document-processing-ocr',
     request: {
       rawDocument: {
-        content:
-          'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
+        content: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
         mimeType: 'image/png'
       }
     }
@@ -375,21 +315,14 @@ export const playgroundTemplates: PlaygroundTemplate[] = [
     label: 'Web search · Exa',
     operation: 'search',
     nativeDialect: 'exa-search',
-    request: {
-      query: 'What is an API gateway?',
-      numResults: 3,
-      contents: { highlights: true }
-    }
+    request: { query: 'What is an API gateway?', numResults: 3, contents: { highlights: true } }
   },
   {
     key: 'parallel-search',
     label: 'Web search · Parallel',
     operation: 'search',
     nativeDialect: 'parallel-search',
-    request: {
-      search_queries: ['What is an API gateway?'],
-      advanced_settings: { max_results: 3 }
-    }
+    request: { search_queries: ['What is an API gateway?'], advanced_settings: { max_results: 3 } }
   },
   {
     key: 'brave-search',
@@ -410,12 +343,7 @@ export const playgroundTemplates: PlaygroundTemplate[] = [
     label: 'Scoring · TEI similarity',
     operation: 'scoring',
     nativeDialect: 'tei-scoring',
-    request: {
-      inputs: {
-        source_sentence: 'A media job',
-        sentences: ['Async task', 'Static file']
-      }
-    }
+    request: { inputs: { source_sentence: 'A media job', sentences: ['Async task', 'Static file'] } }
   },
   {
     key: 'tei-tokenize',
@@ -428,10 +356,7 @@ export const playgroundTemplates: PlaygroundTemplate[] = [
     key: 'token-count',
     label: 'Token count',
     operation: 'token_count',
-    request: {
-      model: '',
-      messages: [{ role: 'user', content: 'Count the tokens in this message.' }]
-    }
+    request: { model: '', messages: [{ role: 'user', content: 'Count the tokens in this message.' }] }
   }
 ];
 

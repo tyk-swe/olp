@@ -4,10 +4,7 @@
   import Callout from '#lib/components/Callout.svelte';
   import type { ProviderEditValues } from './providerEditor';
   import type { ProviderEditor } from './providerEditor.svelte';
-  import {
-    getConfigurationSchemas,
-    listProviderProfiles
-  } from './providerProfiles';
+  import { getConfigurationSchemas, listProviderProfiles } from './providerProfiles';
   import { providerKeys } from '#lib/domain/providers/providerKeys.js';
   import { vendorSpeaks } from './profiles';
   import NativeValueField from './NativeValueField.svelte';
@@ -48,33 +45,20 @@
   // Profiles in a generation dialect the vendor's contract does not document
   // are refused for it, so they are not offered.
   const vendorDialects = $derived(
-    vendors.data?.find(
-      (vendor) => vendor.id === draft.text(['options', 'vendor_id'])
-    )?.dialects
+    vendors.data?.find((vendor) => vendor.id === draft.text(['options', 'vendor_id']))?.dialects
   );
   const compatible = $derived(
-    profiles.data?.filter(
-      (profile) =>
-        profile.kind === kind && vendorSpeaks(profile, vendorDialects)
-    ) ?? []
+    profiles.data?.filter((profile) => profile.kind === kind && vendorSpeaks(profile, vendorDialects)) ?? []
   );
   const selected = $derived(
-    compatible.find(
-      (profile) =>
-        profile.id === values.profileId &&
-        profile.revision === values.profileRevision
-    )
+    compatible.find((profile) => profile.id === values.profileId && profile.revision === values.profileRevision)
   );
   const editDisabled = $derived(disabled || !draft.fieldsAvailable);
   const networkFields = $derived(
-    Object.entries(
-      schemas.data?.ProviderNetworkOptions?.properties ?? {}
-    ).filter(([name]) => name !== 'credential_id')
+    Object.entries(schemas.data?.ProviderNetworkOptions?.properties ?? {}).filter(([name]) => name !== 'credential_id')
   );
   function chooseProfile(value: string) {
-    const profile = compatible.find(
-      (profile) => `${profile.id}@${profile.revision}` === value
-    );
+    const profile = compatible.find((profile) => `${profile.id}@${profile.revision}` === value);
     draft.set(['profile_id'], profile?.id);
     draft.set(['profile_revision'], profile?.revision);
     onChange();
@@ -97,18 +81,14 @@
       <label for={`${idPrefix}-profile`}>API profile</label>
       <select
         id={`${idPrefix}-profile`}
-        value={values.profileId
-          ? `${values.profileId}@${values.profileRevision}`
-          : ''}
+        value={values.profileId ? `${values.profileId}@${values.profileRevision}` : ''}
         onchange={(event) => chooseProfile(event.currentTarget.value)}
         disabled={editDisabled || profiles.isPending || profiles.isError}
         aria-invalid={Boolean(error)}
         aria-describedby={error ? `${idPrefix}-profile-error` : undefined}
       >
         <option value="" disabled>Select an API profile</option>
-        {#if values.profileId && !selected}<option
-            value={`${values.profileId}@${values.profileRevision}`}
-          >
+        {#if values.profileId && !selected}<option value={`${values.profileId}@${values.profileRevision}`}>
             {values.profileId} · revision {values.profileRevision}
           </option>{/if}
         {#each compatible as profile (`${profile.id}@${profile.revision}`)}<option
@@ -117,17 +97,12 @@
             {profile.label} · revision {profile.revision}
           </option>{/each}
       </select>
-      {#if error}<p
-          id={`${idPrefix}-profile-error`}
-          class="inline-problem"
-          role="alert"
-        >
+      {#if error}<p id={`${idPrefix}-profile-error`} class="inline-problem" role="alert">
           {error}
         </p>{/if}
       <small>
-        Profiles select the API dialect, hosting and supported configuration.
-        They do not establish model quality or complete interaction
-        compatibility.
+        Profiles select the API dialect, hosting and supported configuration. They do not establish model quality or
+        complete interaction compatibility.
       </small>
     </div>{/if}
   {#if profiles.isError || schemas.isError}
@@ -196,8 +171,8 @@
   {/if}
   <Advanced label="Network connection">
     <p class="muted">
-      Proxy destinations use the configured egress policy and local DNS
-      validation. Trust roots contain public certificates only.
+      Proxy destinations use the configured egress policy and local DNS validation. Trust roots contain public
+      certificates only.
     </p>
     <div class="form-grid">
       {#each networkFields as [name, definition] (name)}<NativeValueField
@@ -210,15 +185,10 @@
           {onChange}
         />{/each}
     </div>
-    {#if editor}<NetworkCredentialsEditor
-        {editor}
-        {draft}
-        {idPrefix}
-        disabled={editDisabled}
-        {onChange}
-      />{:else}<p class="muted">
-        Save the connection before adding encrypted proxy or client-certificate
-        credentials.
+    {#if editor}<NetworkCredentialsEditor {editor} {draft} {idPrefix} disabled={editDisabled} {onChange} />{:else}<p
+        class="muted"
+      >
+        Save the connection before adding encrypted proxy or client-certificate credentials.
       </p>{/if}
     {#if draft.at(['options', 'network']) !== undefined}<button
         class="button button-secondary"
@@ -234,9 +204,8 @@
   </Advanced>
   <Advanced label="Advanced configuration JSON">
     <p class="muted">
-      This is the same draft as the fields above. Unknown native values, exact
-      numbers, member order and arrays are retained. Remove a member to reset
-      it; native JSON null remains a value.
+      This is the same draft as the fields above. Unknown native values, exact numbers, member order and arrays are
+      retained. Remove a member to reset it; native JSON null remains a value.
     </p>
     <div class="form-field">
       <label for={`${idPrefix}-native-json`}>Native configuration JSON</label>

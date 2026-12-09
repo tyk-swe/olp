@@ -37,9 +37,7 @@ const server: MCPServer = {
   catalog: {
     protocol_version: '2025-11-25',
     digest: 'a'.repeat(64),
-    tools: [
-      { name: 'lookup', description: '', input_schema: { type: 'object' } }
-    ]
+    tools: [{ name: 'lookup', description: '', input_schema: { type: 'object' } }]
   }
 };
 
@@ -101,14 +99,9 @@ describe('publication configuration', () => {
       draft: input
     };
     const form = publicationForm(current);
-    expect(publicationInput('agents', form).agent?.oauth?.scopes).toEqual([
-      'send,read',
-      'query'
-    ]);
+    expect(publicationInput('agents', form).agent?.oauth?.scopes).toEqual(['send,read', 'query']);
     expect(publicationInput('agents', form)).toEqual(input);
-    expect(
-      publicationInput('agents', { ...form, oauthEnabled: false }).agent?.oauth
-    ).toBeUndefined();
+    expect(publicationInput('agents', { ...form, oauthEnabled: false }).agent?.oauth).toBeUndefined();
   });
   it('round trips structured prompt messages, declared string variables and defaults', () => {
     const input = publicationInput('prompts', {
@@ -135,11 +128,7 @@ describe('publication configuration', () => {
         required: ['name'],
         additionalProperties: false
       },
-      default_parameters: {
-        temperature: 0.2,
-        top_p: 0.8,
-        max_output_tokens: 128
-      }
+      default_parameters: { temperature: 0.2, top_p: 0.8, max_output_tokens: 128 }
     });
     const current: Publication = {
       id,
@@ -151,9 +140,7 @@ describe('publication configuration', () => {
       retired: false,
       draft: input
     };
-    expect(publicationInput('prompts', publicationForm(current))).toEqual(
-      input
-    );
+    expect(publicationInput('prompts', publicationForm(current))).toEqual(input);
   });
 
   it('builds one typed definition without credential material', () => {
@@ -205,10 +192,7 @@ describe('publication configuration', () => {
   it('refuses disabled, retired or undiscovered tools', async () => {
     for (const refused of [
       await toolPin({ ...server, enabled: false }, 'lookup'),
-      await toolPin(
-        { ...server, retired_at: '2026-10-22T00:00:00Z' },
-        'lookup'
-      ),
+      await toolPin({ ...server, retired_at: '2026-10-22T00:00:00Z' }, 'lookup'),
       await toolPin(server, 'unknown')
     ]) {
       expect(refused.ok).toBe(false);
@@ -272,11 +256,7 @@ describe('publication configuration', () => {
   });
 
   it('keeps unpriced, free and blank tool prices distinct', () => {
-    const form = serverPricingForm({
-      ...server,
-      unit_price: null,
-      tool_prices: {}
-    });
+    const form = serverPricingForm({ ...server, unit_price: null, tool_prices: {} });
     expect(form.unitPrice).toBe('');
     const unpriced = serverPricingInput(server, form);
     expect(unpriced.ok && unpriced.input.unit_price).toBeNull();
@@ -385,44 +365,25 @@ describe('publication editor boundaries', () => {
 
   it('keeps an omitted agent message price absent and includes a declared price for new agents', () => {
     const form = publicationForm();
-    expect(publicationInput('agents', form).agent).not.toHaveProperty(
-      'message_price'
-    );
-    expect(
-      publicationInput('agents', { ...form, messagePrice: ' 0.35 ' }).agent
-        ?.message_price
-    ).toBe('0.35');
+    expect(publicationInput('agents', form).agent).not.toHaveProperty('message_price');
+    expect(publicationInput('agents', { ...form, messagePrice: ' 0.35 ' }).agent?.message_price).toBe('0.35');
   });
 
   it('preserves an agent remote work duration when editing its publication', () => {
     const form = publicationForm();
-    expect(publicationInput('agents', form).agent).not.toHaveProperty(
-      'remote_work_bound_seconds'
-    );
+    expect(publicationInput('agents', form).agent).not.toHaveProperty('remote_work_bound_seconds');
     expect(
-      publicationInput('agents', { ...form, remoteWorkBoundSeconds: ' 120 ' })
-        .agent?.remote_work_bound_seconds
+      publicationInput('agents', { ...form, remoteWorkBoundSeconds: ' 120 ' }).agent?.remote_work_bound_seconds
     ).toBe(120);
   });
 
   it('preserves configurable task bounds when editing an agent publication', () => {
     const form = publicationForm();
-    expect(publicationInput('agents', form).agent).not.toHaveProperty(
-      'max_task_continuations'
-    );
-    expect(publicationInput('agents', form).agent).not.toHaveProperty(
-      'task_deadline_seconds'
-    );
+    expect(publicationInput('agents', form).agent).not.toHaveProperty('max_task_continuations');
+    expect(publicationInput('agents', form).agent).not.toHaveProperty('task_deadline_seconds');
     expect(
-      publicationInput('agents', {
-        ...form,
-        maxTaskContinuations: ' 64 ',
-        taskDeadlineSeconds: ' 900 '
-      }).agent
-    ).toMatchObject({
-      max_task_continuations: 64,
-      task_deadline_seconds: 900
-    });
+      publicationInput('agents', { ...form, maxTaskContinuations: ' 64 ', taskDeadlineSeconds: ' 900 ' }).agent
+    ).toMatchObject({ max_task_continuations: 64, task_deadline_seconds: 900 });
   });
 
   it('round trips prompt variables and removes empty separators from edited variables', () => {
@@ -433,10 +394,7 @@ describe('publication editor boundaries', () => {
         messages: [{ role: 'user', content: 'Hello {{name}} in {{language}}' }],
         variable_schema: {
           type: 'object',
-          properties: {
-            name: { type: 'string' },
-            language: { type: 'string' }
-          },
+          properties: { name: { type: 'string' }, language: { type: 'string' } },
           required: ['name', 'language'],
           additionalProperties: false
         }
@@ -455,10 +413,7 @@ describe('publication editor boundaries', () => {
     const form = publicationForm(current);
     expect(publicationInput('prompts', form)).toEqual(draft);
     expect(
-      publicationInput('prompts', {
-        ...form,
-        variables: ' , name,\n\tlanguage , '
-      }).prompt?.variable_schema.required
+      publicationInput('prompts', { ...form, variables: ' , name,\n\tlanguage , ' }).prompt?.variable_schema.required
     ).toEqual(['name', 'language']);
   });
 
@@ -468,10 +423,7 @@ describe('publication editor boundaries', () => {
         ...server,
         catalog: {
           ...server.catalog,
-          tools: [
-            ...server.catalog.tools,
-            { name: 'other', description: '', input_schema: { type: 'object' } }
-          ]
+          tools: [...server.catalog.tools, { name: 'other', description: '', input_schema: { type: 'object' } }]
         }
       },
       'lookup'
@@ -500,26 +452,11 @@ describe('publication editor boundaries', () => {
       per_key_calls_per_minute: 1,
       per_key_max_concurrency: 1
     });
-    for (const price of [
-      '1234567890123',
-      '0.1234567890123',
-      '12x',
-      '+12',
-      '.5',
-      '5.'
-    ]) {
-      expect(
-        serverPricingInput(server, {
-          ...serverPricingForm(server),
-          unitPrice: price
-        }).ok
-      ).toBe(false);
-      expect(
-        serverPricingInput(server, {
-          ...serverPricingForm(server),
-          toolPrices: { lookup: price }
-        }).ok
-      ).toBe(false);
+    for (const price of ['1234567890123', '0.1234567890123', '12x', '+12', '.5', '5.']) {
+      expect(serverPricingInput(server, { ...serverPricingForm(server), unitPrice: price }).ok).toBe(false);
+      expect(serverPricingInput(server, { ...serverPricingForm(server), toolPrices: { lookup: price } }).ok).toBe(
+        false
+      );
     }
   });
 });
@@ -530,16 +467,10 @@ describe('pricing editor feedback', () => {
       ...server,
       catalog: {
         ...server.catalog,
-        tools: [
-          ...server.catalog.tools,
-          { name: 'other', description: '', input_schema: { type: 'object' } }
-        ]
+        tools: [...server.catalog.tools, { name: 'other', description: '', input_schema: { type: 'object' } }]
       }
     };
-    const result = serverPricingInput(catalog, {
-      ...serverPricingForm(catalog),
-      toolPrices: { lookup: '12.5' }
-    });
+    const result = serverPricingInput(catalog, { ...serverPricingForm(catalog), toolPrices: { lookup: '12.5' } });
     expect(result.ok && result.input.tool_prices).toEqual({ lookup: '12.5' });
   });
   it.each([
@@ -548,10 +479,7 @@ describe('pricing editor feedback', () => {
     ['perKeyCallsPerMinute', 'Per-key calls per minute'],
     ['perKeyMaxConcurrency', 'Per-key max concurrency']
   ] as const)('identifies the invalid %s field', (field, label) => {
-    const result = serverPricingInput(server, {
-      ...serverPricingForm(server),
-      [field]: 'invalid'
-    });
+    const result = serverPricingInput(server, { ...serverPricingForm(server), [field]: 'invalid' });
     expect(result.ok).toBe(false);
     if (!result.ok) expect(result.message).toContain(label);
   });
@@ -559,11 +487,7 @@ describe('pricing editor feedback', () => {
     const result = await toolPin(server, 'lookup');
     expect(result.ok).toBe(true);
     if (!result.ok) return;
-    const draft: Publication['draft'] = {
-      project_id: id,
-      name: 'Pinned',
-      toolset: { tools: [result.pin] }
-    };
+    const draft: Publication['draft'] = { project_id: id, name: 'Pinned', toolset: { tools: [result.pin] } };
     const current: Publication = {
       id,
       project_id: id,
@@ -601,10 +525,7 @@ it('compiles publication actions without carrying form credentials into publicat
     kind: 'prompts',
     current,
     action: 'publish',
-    form: {
-      ...publicationForm(current),
-      messages: [{ role: 'user', content: 'Unsaved' }]
-    },
+    form: { ...publicationForm(current), messages: [{ role: 'user', content: 'Unsaved' }] },
     credential: 'private-bearer',
     entraClientSecret: 'private-client-secret',
     removeCredential: false,
@@ -612,35 +533,19 @@ it('compiles publication actions without carrying form credentials into publicat
   };
   expect(publicationCommand(edits)).toEqual({
     ok: true,
-    command: {
-      action: 'publish',
-      kind: 'prompts',
-      observed: { id, etag: 'observed' }
-    }
+    command: { action: 'publish', kind: 'prompts', observed: { id, etag: 'observed' } }
   });
   expect(publicationCommand({ ...edits, action: 'production' })).toEqual({
     ok: true,
-    command: {
-      action: 'label',
-      observed: { id, etag: 'observed' },
-      label: 'production',
-      revision: 'selected'
-    }
+    command: { action: 'label', observed: { id, etag: 'observed' }, label: 'production', revision: 'selected' }
   });
   expect(publicationCommand({ ...edits, current: null }).ok).toBe(false);
   const saved = publicationCommand({ ...edits, action: 'save' });
-  expect(
-    saved.ok && saved.command.action === 'update' && saved.command.input
-  ).toEqual({
+  expect(saved.ok && saved.command.action === 'update' && saved.command.input).toEqual({
     ...draft,
     prompt: {
       messages: [{ role: 'user', content: 'Unsaved' }],
-      variable_schema: {
-        type: 'object',
-        properties: {},
-        required: [],
-        additionalProperties: false
-      }
+      variable_schema: { type: 'object', properties: {}, required: [], additionalProperties: false }
     }
   });
 });

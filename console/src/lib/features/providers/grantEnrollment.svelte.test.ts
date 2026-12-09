@@ -20,11 +20,7 @@ const deviceEnrollment: GrantEnrollment = {
   provider_id: enrollment.provider_id,
   slot_id: enrollment.slot_id,
   expires_at: enrollment.expires_at,
-  device: {
-    interval: 5,
-    user_code: 'device-code',
-    verification_url: 'https://example.test/device'
-  }
+  device: { interval: 5, user_code: 'device-code', verification_url: 'https://example.test/device' }
 };
 const completion: GrantEnrollmentCompletion = {
   provider_id: provider.id,
@@ -39,9 +35,7 @@ const enrollmentPath = `${basePath}/${enrollment.id}`;
 function grant() {
   const error = vi.fn();
   const completed = vi.fn();
-  const { value: state } = mountState(
-    () => new GrantEnrollmentState({ allowed: () => true, error, completed })
-  );
+  const { value: state } = mountState(() => new GrantEnrollmentState({ allowed: () => true, error, completed }));
   return { state, error, completed };
 }
 
@@ -83,9 +77,7 @@ describe('provider grant enrollment', () => {
 
     state.input = '   ';
     await state.continue();
-    expect(error).toHaveBeenLastCalledWith(
-      'Paste the callback URL, code or key the upstream issued.'
-    );
+    expect(error).toHaveBeenLastCalledWith('Paste the callback URL, code or key the upstream issued.');
     expect(handler).toHaveBeenCalledTimes(1);
 
     state.input = ' upstream-secret ';
@@ -95,10 +87,7 @@ describe('provider grant enrollment', () => {
     expect(state.input).toBe('');
     expect(state.enrollment).toBeNull();
     expect(completed).toHaveBeenCalledOnce();
-    expect(completed).toHaveBeenCalledWith(
-      completion,
-      expect.objectContaining({ secret: true })
-    );
+    expect(completed).toHaveBeenCalledWith(completion, expect.objectContaining({ secret: true }));
   });
 
   it('keeps polling a pending device grant and completes it when approved', async () => {
@@ -108,8 +97,7 @@ describe('provider grant enrollment', () => {
       .mockReturnValueOnce(json({ status: 'completed', completion }));
     serve(
       (request) => {
-        if (new URL(request.url).pathname === basePath)
-          return json(deviceEnrollment);
+        if (new URL(request.url).pathname === basePath) return json(deviceEnrollment);
         route(request, 'POST', `${enrollmentPath}/poll`);
         return poll();
       },
@@ -122,10 +110,7 @@ describe('provider grant enrollment', () => {
     expect(state.enrollment).toEqual(deviceEnrollment);
     await expect(state.poll()).resolves.toBeNull();
     expect(state.enrollment).toBeNull();
-    expect(completed).toHaveBeenCalledWith(
-      completion,
-      expect.objectContaining({ secret: false })
-    );
+    expect(completed).toHaveBeenCalledWith(completion, expect.objectContaining({ secret: false }));
   });
 
   it.each([
@@ -134,8 +119,7 @@ describe('provider grant enrollment', () => {
   ])('ends a device grant that is %s', async (status, reason) => {
     serve(
       (request) => {
-        if (new URL(request.url).pathname === basePath)
-          return json(deviceEnrollment);
+        if (new URL(request.url).pathname === basePath) return json(deviceEnrollment);
         route(request, 'POST', `${enrollmentPath}/poll`);
         return json({ status });
       },
@@ -146,9 +130,7 @@ describe('provider grant enrollment', () => {
 
     await expect(state.poll()).resolves.toBeNull();
     expect(state.enrollment).toBeNull();
-    expect(error).toHaveBeenLastCalledWith(
-      `The device sign-in ${reason}. Start enrollment again.`
-    );
+    expect(error).toHaveBeenLastCalledWith(`The device sign-in ${reason}. Start enrollment again.`);
     expect(completed).not.toHaveBeenCalled();
   });
 
@@ -159,8 +141,7 @@ describe('provider grant enrollment', () => {
       .mockReturnValueOnce(json({ title: 'Access denied', status: 403 }, 403));
     serve(
       (request) => {
-        if (new URL(request.url).pathname === basePath)
-          return json(deviceEnrollment);
+        if (new URL(request.url).pathname === basePath) return json(deviceEnrollment);
         route(request, 'POST', `${enrollmentPath}/poll`);
         return poll();
       },

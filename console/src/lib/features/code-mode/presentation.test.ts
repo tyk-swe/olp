@@ -78,8 +78,7 @@ describe('code configuration input', () => {
     (value) => {
       const checked = nativeModels(value);
       expect(checked.ok).toBe(false);
-      if (!checked.ok)
-        expect(checked.formError).toMatch(/native model identifiers/);
+      if (!checked.ok) expect(checked.formError).toMatch(/native model identifiers/);
     }
   );
 
@@ -88,16 +87,12 @@ describe('code configuration input', () => {
     (value) => {
       const checked = nativeModels(value);
       expect(checked.ok).toBe(false);
-      if (!checked.ok)
-        expect(checked.formError).toMatch(/native model identifiers/);
+      if (!checked.ok) expect(checked.formError).toMatch(/native model identifiers/);
     }
   );
 
   it('accepts the declared model capacity and refuses overflow', () => {
-    const models = Array.from(
-      { length: 100 },
-      (_, index) => `fixture-${index}`
-    );
+    const models = Array.from({ length: 100 }, (_, index) => `fixture-${index}`);
     expect(nativeModels(models.join(','))).toEqual({ ok: true, value: models });
     expect(nativeModels([...models, 'one-more'].join(',')).ok).toBe(false);
   });
@@ -107,26 +102,17 @@ describe('code configuration input', () => {
     expect(tokenLimit(' \n ')).toEqual({ ok: true, value: null });
     expect(tokenLimit('1')).toEqual({ ok: true, value: 1 });
     expect(tokenLimit('0012')).toEqual({ ok: true, value: 12 });
-    expect(tokenLimit(String(Number.MAX_SAFE_INTEGER))).toEqual({
-      ok: true,
-      value: Number.MAX_SAFE_INTEGER
-    });
+    expect(tokenLimit(String(Number.MAX_SAFE_INTEGER))).toEqual({ ok: true, value: Number.MAX_SAFE_INTEGER });
   });
 
-  it.each([
-    '0',
-    '-1',
-    '1.5',
-    '1e3',
-    '+1',
-    'Infinity',
-    String(Number.MAX_SAFE_INTEGER + 1)
-  ])('rejects an invalid token cap %s', (value) => {
-    const checked = tokenLimit(value);
-    expect(checked.ok).toBe(false);
-    if (!checked.ok)
-      expect(checked.formError).toMatch(/positive whole numbers/);
-  });
+  it.each(['0', '-1', '1.5', '1e3', '+1', 'Infinity', String(Number.MAX_SAFE_INTEGER + 1)])(
+    'rejects an invalid token cap %s',
+    (value) => {
+      const checked = tokenLimit(value);
+      expect(checked.ok).toBe(false);
+      if (!checked.ok) expect(checked.formError).toMatch(/positive whole numbers/);
+    }
+  );
 });
 
 describe('code diagnostics', () => {
@@ -148,29 +134,13 @@ describe('code diagnostics', () => {
 
   it('does not infer confirmed zero from a missing or merely reported total', () => {
     expect(usageCertaintyLabel(attempt)).toBe('Unknown consumption');
-    expect(usageCertaintyLabel({ ...attempt, reported_tokens: 0 })).toBe(
-      'Reported total'
+    expect(usageCertaintyLabel({ ...attempt, reported_tokens: 0 })).toBe('Reported total');
+    expect(usageCertaintyLabel({ ...attempt, reported_tokens: 0, nonexecution: true })).toBe(
+      'Confirmed zero consumption'
     );
-    expect(
-      usageCertaintyLabel({
-        ...attempt,
-        reported_tokens: 0,
-        nonexecution: true
-      })
-    ).toBe('Confirmed zero consumption');
-    expect(usageCertaintyLabel({ ...attempt, reported_tokens: 12 })).toBe(
-      'Reported total'
-    );
-    expect(usageCertaintyLabel({ ...attempt, nonexecution: true })).toBe(
-      'Unknown consumption'
-    );
-    expect(
-      usageCertaintyLabel({
-        ...attempt,
-        nonexecution: true,
-        reported_tokens: 12
-      })
-    ).toBe('Reported total');
+    expect(usageCertaintyLabel({ ...attempt, reported_tokens: 12 })).toBe('Reported total');
+    expect(usageCertaintyLabel({ ...attempt, nonexecution: true })).toBe('Unknown consumption');
+    expect(usageCertaintyLabel({ ...attempt, nonexecution: true, reported_tokens: 12 })).toBe('Reported total');
   });
 
   it('distinguishes pending, undispatched and retained uncertain attempts', () => {
@@ -183,33 +153,24 @@ describe('code diagnostics', () => {
     expect(reservationLabel(pending)).toBe('Pending reservation');
     expect(reservationLabel(uncertain)).toBe('Retained uncertain reservation');
     expect(reservationLabel(attempt)).toBe('Original reservation');
-    expect(
-      reservationLabel({ ...attempt, state: 'bound_violation' })
-    ).toContain('budgeted admission blocked');
+    expect(reservationLabel({ ...attempt, state: 'bound_violation' })).toContain('budgeted admission blocked');
   });
 
   it('reports only recorded recovery evidence', () => {
     expect(recoveryReasonLabel(attempt)).toBe('Recovery reason not recorded');
-    expect(
-      recoveryReasonLabel({
-        ...attempt,
-        recovery_reason: 'credential_rejected'
-      })
-    ).toBe('Credential rejection, proven not executed');
-    expect(
-      recoveryReasonLabel({ ...attempt, recovery_reason: 'quota_rejected' })
-    ).toBe('Quota rejection, proven not executed');
+    expect(recoveryReasonLabel({ ...attempt, recovery_reason: 'credential_rejected' })).toBe(
+      'Credential rejection, proven not executed'
+    );
+    expect(recoveryReasonLabel({ ...attempt, recovery_reason: 'quota_rejected' })).toBe(
+      'Quota rejection, proven not executed'
+    );
   });
 
   it('distinguishes current serving health while retaining unfamiliar identifiers', () => {
     expect(servingHealthLabel('healthy')).toBe('Healthy');
     expect(servingHealthLabel('unknown')).toBe('Unknown');
-    expect(servingHealthLabel('unavailable')).toBe(
-      'Temporary upstream failure'
-    );
-    expect(servingHealthLabel('quota_limited')).toBe(
-      'Provider rate or quota limit'
-    );
+    expect(servingHealthLabel('unavailable')).toBe('Temporary upstream failure');
+    expect(servingHealthLabel('quota_limited')).toBe('Provider rate or quota limit');
     expect(adapterLabel(null)).toBe('No adapter');
     expect(adapterLabel(undefined)).toBe('No adapter');
     expect(adapterLabel('')).toBe('No adapter');
@@ -220,20 +181,12 @@ describe('code diagnostics', () => {
   it('names the failure class and scope behind a live cooldown', () => {
     expect(cooldownClassLabel('quota')).toBe('Quota');
     expect(cooldownClassLabel('capacity')).toBe('Capacity');
-    expect(
-      cooldownSummary({
-        class: 'quota',
-        model: null,
-        retry_at: '2026-11-05T12:00:00Z'
-      })
-    ).toBe('Quota · All models');
-    expect(
-      cooldownSummary({
-        class: 'capacity',
-        model: 'fixture-model',
-        retry_at: '2026-11-05T12:00:00Z'
-      })
-    ).toBe('Capacity · fixture-model');
+    expect(cooldownSummary({ class: 'quota', model: null, retry_at: '2026-11-05T12:00:00Z' })).toBe(
+      'Quota · All models'
+    );
+    expect(cooldownSummary({ class: 'capacity', model: 'fixture-model', retry_at: '2026-11-05T12:00:00Z' })).toBe(
+      'Capacity · fixture-model'
+    );
   });
 
   it('uses operator-facing names for supported subscription families and clients', () => {
@@ -245,55 +198,28 @@ describe('code diagnostics', () => {
     expect(clientLabel('opencode')).toBe('OpenCode');
   });
 
-  it.each([
-    'code_invalid_attribution',
-    'code_pinned_attribution_override',
-    'code_attribution_changed'
-  ])('keeps %s focused on repairing attribution', (code) => {
-    expect(refusalAdvice(code)).toBe(refusalAdvice('code_missing_attribution'));
-  });
+  it.each(['code_invalid_attribution', 'code_pinned_attribution_override', 'code_attribution_changed'])(
+    'keeps %s focused on repairing attribution',
+    (code) => {
+      expect(refusalAdvice(code)).toBe(refusalAdvice('code_missing_attribution'));
+    }
+  );
 
   it('directs different refusal classes to their own recovery action', () => {
-    expect(refusalAdvice('code_ip_not_allowed')).toContain(
-      'allowed client networks'
-    );
-    expect(refusalAdvice('code_missing_attribution')).toContain(
-      'attribution labels'
-    );
-    expect(refusalAdvice('code_authority_revoked')).toContain(
-      'issuer and route permissions'
-    );
-    expect(refusalAdvice('code_workload_changed')).toContain(
-      'issuer and route permissions'
-    );
-    expect(refusalAdvice('code_end_user_required')).toContain(
-      'end-user source'
-    );
+    expect(refusalAdvice('code_ip_not_allowed')).toContain('allowed client networks');
+    expect(refusalAdvice('code_missing_attribution')).toContain('attribution labels');
+    expect(refusalAdvice('code_authority_revoked')).toContain('issuer and route permissions');
+    expect(refusalAdvice('code_workload_changed')).toContain('issuer and route permissions');
+    expect(refusalAdvice('code_end_user_required')).toContain('end-user source');
     expect(refusalAdvice('code_tree_retired')).toContain('permanently retired');
-    expect(refusalAdvice('code_parent_unresolved')).toContain(
-      'parent identifiers'
-    );
-    expect(refusalAdvice('code_token_bound_unavailable')).toContain(
-      'proven safe token bound'
-    );
-    expect(refusalAdvice('code_budget_exceeded')).toContain(
-      'Missing usage is not zero'
-    );
-    expect(refusalAdvice('code_account_unavailable')).toContain(
-      'pinned account'
-    );
-    expect(refusalAdvice('code_model_unavailable')).toContain(
-      'native model permissions'
-    );
-    expect(refusalAdvice('code_operation_invalid')).toContain(
-      'native model permissions'
-    );
-    expect(refusalAdvice('code_protocol_unsupported')).toContain(
-      'native model permissions'
-    );
-    expect(refusalAdvice('fixture_unknown')).toContain(
-      'never overrides revoked access'
-    );
+    expect(refusalAdvice('code_parent_unresolved')).toContain('parent identifiers');
+    expect(refusalAdvice('code_token_bound_unavailable')).toContain('proven safe token bound');
+    expect(refusalAdvice('code_budget_exceeded')).toContain('Missing usage is not zero');
+    expect(refusalAdvice('code_account_unavailable')).toContain('pinned account');
+    expect(refusalAdvice('code_model_unavailable')).toContain('native model permissions');
+    expect(refusalAdvice('code_operation_invalid')).toContain('native model permissions');
+    expect(refusalAdvice('code_protocol_unsupported')).toContain('native model permissions');
+    expect(refusalAdvice('fixture_unknown')).toContain('never overrides revoked access');
   });
 
   it('preserves field feedback and identifies edits protected by a stale ETag', () => {
@@ -305,9 +231,7 @@ describe('code diagnostics', () => {
         models: [{ code: 'invalid', message: 'Choose a qualified model' }]
       }
     });
-    expect(mutationError(fields)).toBe(
-      'name: Pick an unused name models: Choose a qualified model'
-    );
+    expect(mutationError(fields)).toBe('name: Pick an unused name models: Choose a qualified model');
     expect(mutationError(new Error('Fixture failure'))).toBe('Fixture failure');
     const stale = new ApiProblem({
       type: 'https://openllmproxy.dev/problems/etag_mismatch',
@@ -319,11 +243,9 @@ describe('code diagnostics', () => {
   });
 
   it('retains the problem summary when field feedback is empty', () => {
-    expect(
-      mutationError(
-        new ApiProblem({ title: 'Admission denied', status: 403, errors: {} })
-      )
-    ).toBe('Admission denied');
+    expect(mutationError(new ApiProblem({ title: 'Admission denied', status: 403, errors: {} }))).toBe(
+      'Admission denied'
+    );
   });
 
   it.each([null, undefined])('explains missing failure detail %s', (error) => {
@@ -347,9 +269,7 @@ describe('allowance window presentation', () => {
   };
 
   it('shows percent windows as percentages', () => {
-    expect(allowanceWindowSummary(percentWindow)).toBe(
-      '25% used · 75% remaining'
-    );
+    expect(allowanceWindowSummary(percentWindow)).toBe('25% used · 75% remaining');
   });
 
   it('shows non-percent windows in the vendor unit', () => {
@@ -435,9 +355,7 @@ describe('extra usage presentation', () => {
     expect(extraUsageAdapterFor(null, true, 'kimi-code-cn')).toBe('kimi_code');
     expect(extraUsageAdapterFor(null, true, 'qwen-token-plan')).toBeNull();
     expect(extraUsageAdapterFor(null, true, undefined)).toBeNull();
-    expect(extraUsageAdapterFor('kimi_code', false, undefined)).toBe(
-      'kimi_code'
-    );
+    expect(extraUsageAdapterFor('kimi_code', false, undefined)).toBe('kimi_code');
     expect(extraUsageAdapterFor('codex', false, 'kimi-code')).toBe('codex');
   });
 
@@ -460,25 +378,15 @@ describe('extra usage presentation', () => {
 describe('qwen cycle reset presentation', () => {
   // Source: https://www.alibabacloud.com/help/en/model-studio/token-plan-team-faq (fetched 2026-11-05), seat quotas reset at the end of each subscription month.
   it('reports the next monthly anniversary of the anchor, clamped to month end', () => {
-    expect(
-      nextMonthlyReset('2026-01-15', new Date('2026-11-05T10:00:00Z'))
-    ).toBe('2026-11-15');
-    expect(
-      nextMonthlyReset('2026-01-15', new Date('2026-11-15T00:00:00Z'))
-    ).toBe('2026-12-15');
-    expect(
-      nextMonthlyReset('2026-01-31', new Date('2026-02-10T00:00:00Z'))
-    ).toBe('2026-02-28');
-    expect(
-      nextMonthlyReset('2026-01-31', new Date('2026-03-01T00:00:00Z'))
-    ).toBe('2026-03-31');
+    expect(nextMonthlyReset('2026-01-15', new Date('2026-11-05T10:00:00Z'))).toBe('2026-11-15');
+    expect(nextMonthlyReset('2026-01-15', new Date('2026-11-15T00:00:00Z'))).toBe('2026-12-15');
+    expect(nextMonthlyReset('2026-01-31', new Date('2026-02-10T00:00:00Z'))).toBe('2026-02-28');
+    expect(nextMonthlyReset('2026-01-31', new Date('2026-03-01T00:00:00Z'))).toBe('2026-03-31');
   });
 
   it('reports no reset without a valid anchor', () => {
     expect(nextMonthlyReset(null, new Date('2026-11-05T10:00:00Z'))).toBeNull();
-    expect(
-      nextMonthlyReset('2026-13-15', new Date('2026-11-05T10:00:00Z'))
-    ).toBeNull();
+    expect(nextMonthlyReset('2026-13-15', new Date('2026-11-05T10:00:00Z'))).toBeNull();
   });
 });
 
@@ -494,9 +402,7 @@ describe('observed allowance charge presentation', () => {
       ...attempt,
       allowance_charge: { billing_source: 'go', allowance: 0.0021 }
     });
-    expect(summary).toBe(
-      'Observed charge $0.0021 of monthly limit, billed from go'
-    );
+    expect(summary).toBe('Observed charge $0.0021 of monthly limit, billed from go');
     expect(summary).not.toMatch(/remaining/i);
   });
 
@@ -515,23 +421,11 @@ describe('account unavailability expiry', () => {
 
   it('ignores expired unavailable_until timestamps when determining badge and summary', () => {
     const now = Date.parse('2026-06-01T12:00:00Z');
-    const expired = {
-      ...baseAccount,
-      unavailable_until: '2026-06-01T11:00:00Z'
-    };
-    const active = {
-      ...baseAccount,
-      unavailable_until: '2026-06-01T13:00:00Z'
-    };
-    expect(accountStatusBadge(expired, now)).toEqual({
-      label: 'Eligible',
-      tone: 'success'
-    });
+    const expired = { ...baseAccount, unavailable_until: '2026-06-01T11:00:00Z' };
+    const active = { ...baseAccount, unavailable_until: '2026-06-01T13:00:00Z' };
+    expect(accountStatusBadge(expired, now)).toEqual({ label: 'Eligible', tone: 'success' });
     expect(allowanceShortSummary(expired, now)).toBe('Healthy');
-    expect(accountStatusBadge(active, now)).toEqual({
-      label: 'Cooldown',
-      tone: 'warning'
-    });
+    expect(accountStatusBadge(active, now)).toEqual({ label: 'Cooldown', tone: 'warning' });
     expect(allowanceShortSummary(active, now)).toMatch(/^Retry /);
   });
 });

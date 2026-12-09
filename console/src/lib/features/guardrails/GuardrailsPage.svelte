@@ -60,10 +60,7 @@
   }));
   const projects = createQuery(() => ({
     ...projectQueries.memberships(),
-    enabled:
-      tab === 'credentials' ||
-      (tab === 'checks' && definitionOpen) ||
-      (tab === 'policies' && policyOpen)
+    enabled: tab === 'credentials' || (tab === 'checks' && definitionOpen) || (tab === 'policies' && policyOpen)
   }));
   const credentials = createQuery(() => ({
     queryKey: guardrailKeys.credentials(),
@@ -87,18 +84,10 @@
   };
   const inventory = $derived(
     combinedQuery(
-      {
-        checks: [definitions],
-        policies: [policies],
-        attachments: [attachments],
-        credentials: [],
-        try: [policies]
-      }[tab]
+      { checks: [definitions], policies: [policies], attachments: [attachments], credentials: [], try: [policies] }[tab]
     )
   );
-  const choices = $derived(
-    tab === 'policies' ? definitions : tab === 'attachments' ? policies : null
-  );
+  const choices = $derived(tab === 'policies' ? definitions : tab === 'attachments' ? policies : null);
   const choiceName = $derived(tab === 'policies' ? 'checks' : 'policies');
   let definitionEditor = $state(0);
   let selected = $state<Definition | null>(null);
@@ -122,13 +111,10 @@
   // Content stays in component memory and never enters a query cache or storage.
   let text = $state('');
   let result = $state<Result | null>(null);
-  const external = $derived(
-    !type.startsWith('builtin.') && !internalTypes.includes(type)
-  );
+  const external = $derived(!type.startsWith('builtin.') && !internalTypes.includes(type));
   const canEdit = $derived(access.allows('POST /api/v1/guardrails'));
   async function refresh(current: () => boolean) {
-    if (current())
-      await client.invalidateQueries({ queryKey: guardrailKeys.root });
+    if (current()) await client.invalidateQueries({ queryKey: guardrailKeys.root });
   }
   function clearEvaluation() {
     text = '';
@@ -156,18 +142,11 @@
     name = value?.name ?? '';
     project = value?.project_id ?? project;
     type = value?.type ?? 'builtin.keywords';
-    configuration = JSON.stringify(
-      value?.configuration ?? { words: ['restricted'] },
-      null,
-      2
-    );
+    configuration = JSON.stringify(value?.configuration ?? { words: ['restricted'] }, null, 2);
     timeout = value?.timeout_ms ?? 1000;
     onError = value?.on_error ?? 'fail_closed';
     egress = value?.configuration?.content_egress === true;
-    credentialID =
-      typeof value?.configuration?.credential_ref === 'string'
-        ? value.configuration.credential_ref
-        : '';
+    credentialID = typeof value?.configuration?.credential_ref === 'string' ? value.configuration.credential_ref : '';
     creatingCredential = false;
   }
   function editPolicy(value: Policy | null) {
@@ -194,30 +173,20 @@
 {#if tab === 'checks'}
   <div class="toolbar">
     <p class="lede">
-      A check inspects prompts or responses, for example for blocked words or
-      personal data. Group checks into a policy to use them.
+      A check inspects prompts or responses, for example for blocked words or personal data. Group checks into a policy
+      to use them.
     </p>
     {#if canEdit}<div class="page-actions">
-        <button
-          class="button button-primary"
-          onclick={() => openDefinition(null)}
-        >
-          New check
-        </button>
+        <button class="button button-primary" onclick={() => openDefinition(null)}> New check </button>
       </div>{/if}
   </div>
 {:else if tab === 'policies'}
   <div class="toolbar">
     <p class="lede">
-      A policy runs its checks in order. Attach a policy to apply it to an
-      installation, project, route or key.
+      A policy runs its checks in order. Attach a policy to apply it to an installation, project, route or key.
     </p>
     {#if canEdit}<div class="page-actions">
-        <button
-          class="button button-primary"
-          disabled={!definitions.data}
-          onclick={() => openPolicy(null)}
-        >
+        <button class="button button-primary" disabled={!definitions.data} onclick={() => openPolicy(null)}>
           New policy
         </button>
       </div>{/if}
@@ -225,31 +194,17 @@
 {/if}
 
 {#if choices?.isError}
-  <Callout
-    tone="danger"
-    title={choices.data
-      ? `Couldn’t refresh ${choiceName}`
-      : `Couldn’t load ${choiceName}`}
-  >
+  <Callout tone="danger" title={choices.data ? `Couldn’t refresh ${choiceName}` : `Couldn’t load ${choiceName}`}>
     {errorMessage(choices.error)}
     {#snippet actions()}
-      <button
-        class="button button-secondary button-sm"
-        type="button"
-        onclick={() => choices?.refetch()}
-      >
+      <button class="button button-secondary button-sm" type="button" onclick={() => choices?.refetch()}>
         Retry {choiceName}
       </button>
     {/snippet}
   </Callout>
 {/if}
 
-<QueryView
-  query={inventory}
-  loading={loadingLabels[tab]}
-  errorTitle="Guardrails didn’t load"
-  keepOnRefreshError
->
+<QueryView query={inventory} loading={loadingLabels[tab]} errorTitle="Guardrails didn’t load" keepOnRefreshError>
   {#if tab === 'checks'}
     <GuardrailDefinitionTable
       items={definitions.data ?? []}

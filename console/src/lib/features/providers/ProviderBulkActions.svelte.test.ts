@@ -43,8 +43,7 @@ it('holds a bulk action until the routes that use its connections are read again
       }
     }
   );
-  const apply = () =>
-    findButton(target, 'Apply disable to reviewed connections');
+  const apply = () => findButton(target, 'Apply disable to reviewed connections');
 
   clickButton(target, 'Disable selected');
 
@@ -53,18 +52,11 @@ it('holds a bulk action until the routes that use its connections are read again
 
   published.resolve(
     json({
-      items: [
-        {
-          slug: 'support-chat',
-          latest_revision: { targets: [{ provider_id: connection.id }] }
-        }
-      ],
+      items: [{ slug: 'support-chat', latest_revision: { targets: [{ provider_id: connection.id }] } }],
       next_cursor: null
     })
   );
 
   await eventually(() => expect(apply()).toBeDefined());
-  expect(target.textContent).toContain(
-    'Published routes referencing these connections: support-chat.'
-  );
+  expect(target.textContent).toContain('Published routes referencing these connections: support-chat.');
 });

@@ -8,57 +8,24 @@
     disabled = false,
     prefix,
     onChange
-  }: {
-    value?: Limits | null;
-    disabled?: boolean;
-    prefix: string;
-    onChange: (next: Limits | null) => void;
-  } = $props();
+  }: { value?: Limits | null; disabled?: boolean; prefix: string; onChange: (next: Limits | null) => void } = $props();
 
-  const integerFields: {
-    key: IntegerField;
-    label: string;
-    min: number;
-    max: number;
-  }[] = [
-    {
-      key: 'max_iterations',
-      label: 'Maximum model iterations',
-      min: 1,
-      max: 32
-    },
+  const integerFields: { key: IntegerField; label: string; min: number; max: number }[] = [
+    { key: 'max_iterations', label: 'Maximum model iterations', min: 1, max: 32 },
     { key: 'max_tool_calls', label: 'Maximum tool calls', min: 0, max: 128 },
-    {
-      key: 'max_duration_seconds',
-      label: 'Maximum run duration in seconds',
-      min: 1,
-      max: 600
-    },
-    {
-      key: 'max_concurrent_runs',
-      label: 'Maximum concurrent runs per key',
-      min: 1,
-      max: 2147483647
-    }
+    { key: 'max_duration_seconds', label: 'Maximum run duration in seconds', min: 1, max: 600 },
+    { key: 'max_concurrent_runs', label: 'Maximum concurrent runs per key', min: 1, max: 2147483647 }
   ];
 
   function update(key: keyof Limits, raw: string) {
-    const next = {
-      ...value,
-      [key]: raw === '' ? undefined : key === 'max_run_cost' ? raw : Number(raw)
-    };
-    onChange(
-      Object.values(next).some((entry) => entry !== undefined) ? next : null
-    );
+    const next = { ...value, [key]: raw === '' ? undefined : key === 'max_run_cost' ? raw : Number(raw) };
+    onChange(Object.values(next).some((entry) => entry !== undefined) ? next : null);
   }
 </script>
 
 <fieldset {disabled}>
   <legend>Workflow run limits</legend>
-  <small>
-    Leave a field empty to use the applicable default or another configured
-    limit.
-  </small>
+  <small> Leave a field empty to use the applicable default or another configured limit. </small>
   <div class="form-grid">
     {#each integerFields as field (field.key)}
       <div class="form-field">

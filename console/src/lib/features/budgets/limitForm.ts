@@ -11,21 +11,13 @@ export const limitFields = [
 ] as const;
 export type LimitKey = (typeof limitFields)[number]['key'];
 export type LimitForm = Record<LimitKey | 'cost_basis', string>;
-export const costBasisLabels: Record<
-  NonNullable<AdmissionLimits['cost_basis']>,
-  string
-> = {
+export const costBasisLabels: Record<NonNullable<AdmissionLimits['cost_basis']>, string> = {
   cost: 'Provider cost',
   charge: 'Consumer charge'
 };
-export function limitForm(
-  limits?: AdmissionLimits,
-  defaultBasis: 'cost' | '' = 'cost'
-): LimitForm {
+export function limitForm(limits?: AdmissionLimits, defaultBasis: 'cost' | '' = 'cost'): LimitForm {
   return {
-    ...Object.fromEntries(
-      limitFields.map(({ key }) => [key, limits?.[key]?.toString() ?? ''])
-    ),
+    ...Object.fromEntries(limitFields.map(({ key }) => [key, limits?.[key]?.toString() ?? ''])),
     cost_basis: limits?.cost_basis ?? defaultBasis
   } as LimitForm;
 }
@@ -38,35 +30,24 @@ export function limitsInput(form: LimitForm): AdmissionLimits {
         return [key, value ? (numeric ? Number(value) : value) : null];
       })
     ),
-    ...(form.cost_basis === 'cost' || form.cost_basis === 'charge'
-      ? { cost_basis: form.cost_basis }
-      : {})
+    ...(form.cost_basis === 'cost' || form.cost_basis === 'charge' ? { cost_basis: form.cost_basis } : {})
   };
 }
 
-function limitError(
-  { key, numeric }: (typeof limitFields)[number],
-  value: string
-) {
+function limitError({ key, numeric }: (typeof limitFields)[number], value: string) {
   if (!value) return undefined;
   if (!numeric)
     return /^\d{1,12}(?:\.\d{1,12})?$/.test(value) && /[1-9]/.test(value)
       ? undefined
       : 'Budgets must be positive decimals with at most 12 digits before and after the decimal point.';
-  const maximum =
-    key === 'tokens_per_minute' ? Number.MAX_SAFE_INTEGER : 2147483647;
+  const maximum = key === 'tokens_per_minute' ? Number.MAX_SAFE_INTEGER : 2147483647;
   return /^\d+$/.test(value) && Number(value) >= 1 && Number(value) <= maximum
     ? undefined
     : 'Rate and concurrency limits must be positive whole numbers within the supported range.';
 }
 
 export function limitErrors(limits: LimitForm): FieldErrors<LimitKey> {
-  return Object.fromEntries(
-    limitFields.map((field) => [
-      field.key,
-      limitError(field, limits[field.key].trim())
-    ])
-  );
+  return Object.fromEntries(limitFields.map((field) => [field.key, limitError(field, limits[field.key].trim())]));
 }
 
 export function limitsError(limits: LimitForm): string {

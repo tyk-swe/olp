@@ -1,27 +1,16 @@
 const LOCALE = 'en-US';
 
-const dateTimeFormat = new Intl.DateTimeFormat(LOCALE, {
-  dateStyle: 'medium',
-  timeStyle: 'medium'
-});
+const dateTimeFormat = new Intl.DateTimeFormat(LOCALE, { dateStyle: 'medium', timeStyle: 'medium' });
 // Daily buckets are UTC midnights; formatting locally shifts western time zones back a day.
-const dayFormat = new Intl.DateTimeFormat(LOCALE, {
-  dateStyle: 'medium',
-  timeZone: 'UTC'
-});
+const dayFormat = new Intl.DateTimeFormat(LOCALE, { dateStyle: 'medium', timeZone: 'UTC' });
 const utcDateTimeFormat = new Intl.DateTimeFormat(LOCALE, {
   dateStyle: 'medium',
   timeStyle: 'medium',
   timeZone: 'UTC'
 });
 const timeFormat = new Intl.DateTimeFormat(LOCALE, { timeStyle: 'medium' });
-const compactFormat = new Intl.NumberFormat(LOCALE, {
-  notation: 'compact',
-  maximumFractionDigits: 1
-});
-const integerFormat = new Intl.NumberFormat(LOCALE, {
-  maximumFractionDigits: 0
-});
+const compactFormat = new Intl.NumberFormat(LOCALE, { notation: 'compact', maximumFractionDigits: 1 });
+const integerFormat = new Intl.NumberFormat(LOCALE, { maximumFractionDigits: 0 });
 const signedPercentFormat = new Intl.NumberFormat(LOCALE, {
   style: 'percent',
   signDisplay: 'exceptZero',
@@ -29,11 +18,7 @@ const signedPercentFormat = new Intl.NumberFormat(LOCALE, {
   maximumFractionDigits: 1
 });
 const fixedFormats = [0, 1, 2].map(
-  (digits) =>
-    new Intl.NumberFormat(LOCALE, {
-      minimumFractionDigits: digits,
-      maximumFractionDigits: digits
-    })
+  (digits) => new Intl.NumberFormat(LOCALE, { minimumFractionDigits: digits, maximumFractionDigits: digits })
 );
 
 export function formatDate(value?: string | null): string {
@@ -70,9 +55,7 @@ export function dateTimeLocalValue(value: Date | string): string {
   return local.toISOString().slice(0, 16);
 }
 
-export function formatCompact(
-  value: number | string | null | undefined
-): string {
+export function formatCompact(value: number | string | null | undefined): string {
   if (value === null || value === undefined || value === '') return '—';
   const number = typeof value === 'number' ? value : Number(value);
   if (!Number.isFinite(number)) return String(value);
@@ -80,14 +63,11 @@ export function formatCompact(
 }
 
 export function formatSignedPercent(ratio: number | null | undefined): string {
-  if (ratio === null || ratio === undefined || !Number.isFinite(ratio))
-    return '—';
+  if (ratio === null || ratio === undefined || !Number.isFinite(ratio)) return '—';
   return signedPercentFormat.format(ratio);
 }
 
-export function formatInteger(
-  value: number | string | null | undefined
-): string {
+export function formatInteger(value: number | string | null | undefined): string {
   if (value === null || value === undefined || value === '') return '—';
   const number = typeof value === 'number' ? value : Number(value);
   if (!Number.isFinite(number)) return String(value);
@@ -96,53 +76,35 @@ export function formatInteger(
 
 const costFormats = new Map<string, Intl.NumberFormat>();
 
-function costFormat(
-  currency: string | null | undefined,
-  subCent: boolean
-): Intl.NumberFormat {
+function costFormat(currency: string | null | undefined, subCent: boolean): Intl.NumberFormat {
   const key = `${currency ?? ''}|${subCent}`;
   const existing = costFormats.get(key);
   if (existing) return existing;
-  const fractionDigits = {
-    minimumFractionDigits: subCent ? 4 : 2,
-    maximumFractionDigits: subCent ? 6 : 2
-  };
+  const fractionDigits = { minimumFractionDigits: subCent ? 4 : 2, maximumFractionDigits: subCent ? 6 : 2 };
   const format = new Intl.NumberFormat(
     LOCALE,
-    currency
-      ? { style: 'currency', currency, ...fractionDigits }
-      : fractionDigits
+    currency ? { style: 'currency', currency, ...fractionDigits } : fractionDigits
   );
   costFormats.set(key, format);
   return format;
 }
 
-export function formatCost(
-  value?: string | null,
-  currency?: string | null
-): string {
+export function formatCost(value?: string | null, currency?: string | null): string {
   if (value === null || value === undefined || value === '') return 'Unpriced';
   const number = Number(value);
-  if (!Number.isFinite(number))
-    return currency ? `${value} ${currency}` : String(value);
-  if (number > 0 && number < 0.000001)
-    return `<${costFormat(currency, true).format(0.000001)}`;
-  if (Math.abs(number) > Number.MAX_SAFE_INTEGER)
-    return formatBudget(value, currency);
+  if (!Number.isFinite(number)) return currency ? `${value} ${currency}` : String(value);
+  if (number > 0 && number < 0.000001) return `<${costFormat(currency, true).format(0.000001)}`;
+  if (Math.abs(number) > Number.MAX_SAFE_INTEGER) return formatBudget(value, currency);
   return costFormat(currency, number < 0.01).format(number);
 }
 
-export function formatBudget(
-  value?: string | null,
-  currency?: string | null
-): string {
+export function formatBudget(value?: string | null, currency?: string | null): string {
   if (value === null || value === undefined || value === '') return '—';
   const parsed = /^(\d+)(?:\.(\d+))?$/.exec(value.trim());
   if (!parsed) return currency ? `${value} ${currency}` : value;
   const integer = parsed[1].replace(/^0+(?=\d)/, '');
   const fraction = (parsed[2] ?? '').replace(/0+$/, '');
-  const subCent =
-    integer === '0' && fraction.slice(0, 2).padEnd(2, '0') === '00';
+  const subCent = integer === '0' && fraction.slice(0, 2).padEnd(2, '0') === '00';
   const exactFraction = fraction.padEnd(subCent ? 4 : 2, '0');
   return costFormat(currency, subCent)
     .formatToParts(BigInt(integer))
@@ -151,19 +113,13 @@ export function formatBudget(
 }
 
 export function statusTone(status?: number | null, errorClass?: string | null) {
-  if (errorClass || (status !== null && status !== undefined && status >= 500))
-    return 'danger';
-  if (status !== null && status !== undefined && status >= 400)
-    return 'warning';
-  if (status !== null && status !== undefined && status >= 200 && status < 400)
-    return 'success';
+  if (errorClass || (status !== null && status !== undefined && status >= 500)) return 'danger';
+  if (status !== null && status !== undefined && status >= 400) return 'warning';
+  if (status !== null && status !== undefined && status >= 200 && status < 400) return 'success';
   return '';
 }
 
-export function statusLabel(
-  status?: number | null,
-  errorClass?: string | null
-): string {
+export function statusLabel(status?: number | null, errorClass?: string | null): string {
   if (errorClass) return errorClass;
   if (status === null || status === undefined) return 'In progress';
   return String(status);

@@ -5,10 +5,7 @@ import ConfirmAction from './ConfirmAction.svelte';
 
 it('runs the confirmed action while the dialog is still closing', () => {
   const unfinished = () => [{ finished: new Promise(() => {}) }];
-  Object.defineProperty(HTMLDialogElement.prototype, 'getAnimations', {
-    configurable: true,
-    value: unfinished
-  });
+  Object.defineProperty(HTMLDialogElement.prototype, 'getAnimations', { configurable: true, value: unfinished });
   onTestFinished(() => {
     Reflect.deleteProperty(HTMLDialogElement.prototype, 'getAnimations');
   });

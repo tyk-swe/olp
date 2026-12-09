@@ -1,18 +1,8 @@
 import type { components } from '#lib/management/schema.js';
-import {
-  limitFields,
-  limitForm,
-  limitsError,
-  type LimitForm
-} from '#lib/features/budgets/limitForm.js';
+import { limitFields, limitForm, limitsError, type LimitForm } from '#lib/features/budgets/limitForm.js';
 type Budgets = components['schemas']['AttributionBudgets'];
 export const costFields = limitFields.filter((field) => !field.numeric);
-export type BudgetForm = {
-  id: string;
-  label: string;
-  value: string;
-  limits: LimitForm;
-}[];
+export type BudgetForm = { id: string; label: string; value: string; limits: LimitForm }[];
 export function budgetForm(budgets?: Budgets | null): BudgetForm {
   return Object.entries(budgets ?? {}).flatMap(([label, values]) =>
     Object.entries(values).map(([value, limits]) => ({
@@ -24,27 +14,20 @@ export function budgetForm(budgets?: Budgets | null): BudgetForm {
   );
 }
 export function budgetInput(form: BudgetForm): Budgets {
-  const groups = new Map<
-    string,
-    [string, components['schemas']['BudgetPolicy']][]
-  >();
+  const groups = new Map<string, [string, components['schemas']['BudgetPolicy']][]>();
   for (const row of form) {
     const label = row.label.trim();
     const entries = groups.get(label) ?? [];
     entries.push([
       row.value.trim(),
       {
-        ...Object.fromEntries(
-          costFields.map(({ key }) => [key, row.limits[key].trim() || null])
-        ),
+        ...Object.fromEntries(costFields.map(({ key }) => [key, row.limits[key].trim() || null])),
         cost_basis: row.limits.cost_basis === 'charge' ? 'charge' : 'cost'
       }
     ]);
     groups.set(label, entries);
   }
-  return Object.fromEntries(
-    [...groups].map(([label, entries]) => [label, Object.fromEntries(entries)])
-  );
+  return Object.fromEntries([...groups].map(([label, entries]) => [label, Object.fromEntries(entries)]));
 }
 export function budgetError(form: BudgetForm): string {
   if (form.length > 64) return 'Use at most 64 label/value budgets.';

@@ -9,21 +9,12 @@
   import { agentQueries } from './queries';
 
   let { investigationID }: { investigationID: string } = $props();
-  const investigation = createQuery(() =>
-    agentQueries.investigation(investigationID)
-  );
+  const investigation = createQuery(() => agentQueries.investigation(investigationID));
 </script>
 
 <PageTitle title="Investigation" />
-<PageHeader
-  title="Investigation"
-  back={{ href: resolve('investigations'), label: 'All investigations' }}
-/>
-<QueryView
-  query={investigation}
-  loading="Loading investigation…"
-  updating={investigation.isFetching}
->
+<PageHeader title="Investigation" back={{ href: resolve('investigations'), label: 'All investigations' }} />
+<QueryView query={investigation} loading="Loading investigation…" updating={investigation.isFetching}>
   {#if investigation.data}
     {@const item = investigation.data}
     <dl class="detail-list">
@@ -47,10 +38,7 @@
         </dd>
         <dt>Run</dt>
         <dd>
-          {#if item.filters.run_id}<a
-              class="table-link"
-              href={resolve(`activity/runs/${item.filters.run_id}`)}
-            >
+          {#if item.filters.run_id}<a class="table-link" href={resolve(`activity/runs/${item.filters.run_id}`)}>
               <code>{item.filters.run_id}</code>
             </a>
           {:else}
@@ -59,23 +47,15 @@
         </dd>
         <dt>Minimum duration</dt>
         <dd>
-          {item.filters.min_duration_ms === undefined
-            ? 'Any'
-            : `${item.filters.min_duration_ms} ms`}
+          {item.filters.min_duration_ms === undefined ? 'Any' : `${item.filters.min_duration_ms} ms`}
         </dd>
         <dt>Maximum duration</dt>
         <dd>
-          {item.filters.max_duration_ms === undefined
-            ? 'Any'
-            : `${item.filters.max_duration_ms} ms`}
+          {item.filters.max_duration_ms === undefined ? 'Any' : `${item.filters.max_duration_ms} ms`}
         </dd>
         <dt>Error</dt>
         <dd>
-          {item.filters.error === undefined
-            ? 'Any'
-            : item.filters.error
-              ? 'Error'
-              : 'No error'}
+          {item.filters.error === undefined ? 'Any' : item.filters.error ? 'Error' : 'No error'}
         </dd>
         <dt>Tool</dt>
         <dd>{item.filters.tool ?? 'Any'}</dd>
@@ -83,10 +63,7 @@
     </section>
     <section class="section" aria-labelledby="evidence-heading">
       <h2 id="evidence-heading">Evidence references</h2>
-      <p class="section-help">
-        Evidence is accessed separately and may expire under its own retention
-        policy.
-      </p>
+      <p class="section-help">Evidence is accessed separately and may expire under its own retention policy.</p>
       {#if !item.evidence.length}
         <EmptyState title="No references saved" />
       {:else}
@@ -95,17 +72,11 @@
             <li>
               {stateTitle(reference.kind)}
               {#if reference.kind === 'run'}
-                <a
-                  class="table-link"
-                  href={resolve(`activity/runs/${reference.id}`)}
-                >
+                <a class="table-link" href={resolve(`activity/runs/${reference.id}`)}>
                   <code>{reference.id}</code>
                 </a>
               {:else if reference.kind === 'task'}
-                <a
-                  class="table-link"
-                  href={resolve(`activity/tasks/${reference.id}`)}
-                >
+                <a class="table-link" href={resolve(`activity/tasks/${reference.id}`)}>
                   <code>{reference.id}</code>
                 </a>
               {:else if reference.kind === 'delegation'}
@@ -130,9 +101,7 @@
             </li>
           {/each}
         </ul>
-        <p class="section-help">
-          Links to steps, approvals and spans open their associated run.
-        </p>
+        <p class="section-help">Links to steps, approvals and spans open their associated run.</p>
       {/if}
     </section>
   {/if}

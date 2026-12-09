@@ -21,12 +21,7 @@ it('retries publication refresh after a saved write without submitting the write
       name: 'Original',
       prompt: {
         messages: [{ role: 'user', content: 'Hello' }],
-        variable_schema: {
-          type: 'object',
-          properties: {},
-          required: [],
-          additionalProperties: false
-        }
+        variable_schema: { type: 'object', properties: {}, required: [], additionalProperties: false }
       }
     }
   };
@@ -36,18 +31,11 @@ it('retries publication refresh after a saved write without submitting the write
     async (request) => {
       const path = new URL(request.url).pathname;
       if (path.endsWith('/project-memberships'))
-        return json({
-          items: [{ id: 'project', name: 'Project', role: 'manager' }]
-        });
+        return json({ items: [{ id: 'project', name: 'Project', role: 'manager' }] });
       if (request.method === 'PUT') {
         const input = await request.json();
         writes(input);
-        return json({
-          ...publication,
-          name: 'Saved',
-          etag: 'after',
-          draft: input
-        });
+        return json({ ...publication, name: 'Saved', etag: 'after', draft: input });
       }
       if (path.endsWith('/prompt')) return json(publication);
       if (writes.mock.calls.length && !recovered.mock.calls.length)
@@ -59,10 +47,7 @@ it('retries publication refresh after a saved write without submitting the write
   const { target } = mountWithState(
     PublicationsPage,
     { kind: 'prompts' },
-    {
-      configureClient: (client) =>
-        client.setQueryDefaults(publicationKeys.root, { retry: false })
-    }
+    { configureClient: (client) => client.setQueryDefaults(publicationKeys.root, { retry: false }) }
   );
   const button = (name: string) => findButton(target, name);
   await eventually(() => expect(button('Open')).toBeDefined());
@@ -72,21 +57,15 @@ it('retries publication refresh after a saved write without submitting the write
   expect(name).not.toBeNull();
   if (!name) return;
   setFieldValue(name, 'Saved');
-  target
-    .querySelector('form')
-    ?.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+  target.querySelector('form')?.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
   await eventually(() => expect(button('Retry refresh')?.disabled).toBe(false));
   expect(writes).toHaveBeenCalledOnce();
   expect(name.value).toBe('Saved');
   expect(button('Open')).toBeDefined();
-  expect(toasts.items.map((toast) => toast.message)).toContain(
-    'Draft saved. Publication is a separate action.'
-  );
+  expect(toasts.items.map((toast) => toast.message)).toContain('Draft saved. Publication is a separate action.');
   recovered();
   button('Retry refresh')?.click();
   await eventually(() => expect(button('Retry refresh')).toBeUndefined());
   expect(writes).toHaveBeenCalledOnce();
-  expect(target.textContent).not.toContain(
-    'Write saved, but refreshing failed.'
-  );
+  expect(target.textContent).not.toContain('Write saved, but refreshing failed.');
 });

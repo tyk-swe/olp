@@ -1,9 +1,7 @@
 <script lang="ts">
-  export type StatusTone =
-    'neutral' | 'accent' | 'success' | 'warning' | 'danger';
+  export type StatusTone = 'neutral' | 'accent' | 'success' | 'warning' | 'danger';
 
-  let { label, tone = 'neutral' }: { label: string; tone?: StatusTone } =
-    $props();
+  let { label, tone = 'neutral' }: { label: string; tone?: StatusTone } = $props();
 </script>
 
 <span

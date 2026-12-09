@@ -4,11 +4,7 @@
     form = $bindable(),
     prefix,
     allowInheritedBasis = false
-  }: {
-    form: LimitForm;
-    prefix: string;
-    allowInheritedBasis?: boolean;
-  } = $props();
+  }: { form: LimitForm; prefix: string; allowInheritedBasis?: boolean } = $props();
 </script>
 
 <div class="limits-grid">

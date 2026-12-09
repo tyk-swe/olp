@@ -28,8 +28,8 @@
 <section class="card stack-card" aria-labelledby="mapping-heading">
   <h2 id="mapping-heading">Roles from your identity provider</h2>
   <p class="section-help">
-    One mapping per line in <code>claim-value=role</code> form. Email mappings take
-    precedence over group mappings and the default.
+    One mapping per line in <code>claim-value=role</code> form. Email mappings take precedence over group mappings and the
+    default.
   </p>
   <TextareaField
     label="Email mappings"
@@ -48,16 +48,9 @@
     placeholder="platform-team=operator"
   />
   {#if !oidcEnabled}
-    <ReadOnlyNote role={undefined}>
-      Save with OIDC enabled before linking your identity.
-    </ReadOnlyNote>
+    <ReadOnlyNote role={undefined}>Save with OIDC enabled before linking your identity.</ReadOnlyNote>
   {/if}
-  <button
-    class="button button-secondary"
-    type="button"
-    onclick={onLinkIdentity}
-    disabled={!oidcEnabled || busy}
-  >
+  <button class="button button-secondary" type="button" onclick={onLinkIdentity} disabled={!oidcEnabled || busy}>
     {busyKey === 'oidc-link' ? 'Redirecting…' : 'Link my identity'}
   </button>
 </section>

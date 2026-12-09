@@ -3,26 +3,19 @@
   import { providerKeys } from '#lib/domain/providers/providerKeys.js';
 
   import { createQuery, keepPreviousData } from '@tanstack/svelte-query';
-  import {
-    cursorPaginationProps,
-    emptyCursorHistory
-  } from '#lib/listing/pagination.js';
+  import { cursorPaginationProps, emptyCursorHistory } from '#lib/listing/pagination.js';
   import Callout from '#lib/components/Callout.svelte';
   import CursorPagination from '#lib/components/CursorPagination.svelte';
   import EmptyState from '#lib/components/EmptyState.svelte';
   import QueryView from '#lib/components/QueryView.svelte';
-  import {
-    listProviderRevisionPage,
-    type ProviderRevisionDiff
-  } from '#lib/features/providers/revisions.js';
+  import { listProviderRevisionPage, type ProviderRevisionDiff } from '#lib/features/providers/revisions.js';
   import { type Provider } from '#lib/domain/providers/api.js';
   import { formatDate } from '#lib/format.js';
   import type { ProviderEditor } from './providerEditor.svelte';
   import ProviderRevisionComparison from './ProviderRevisionComparison.svelte';
   import ProviderRevisionDetail from './ProviderRevisionDetail.svelte';
 
-  let { current, editor }: { current: Provider; editor: ProviderEditor } =
-    $props();
+  let { current, editor }: { current: Provider; editor: ProviderEditor } = $props();
   const editorView = $derived(editor.view);
   const busy = $derived(editorView.busy);
   const canManage = $derived(editor.canManage);
@@ -35,8 +28,7 @@
   let comparisonError = $state('');
   const revisions = createQuery(() => ({
     queryKey: providerKeys.revisions(current.id, pagination.cursor),
-    queryFn: ({ signal }) =>
-      listProviderRevisionPage(current.id, pagination.cursor, signal),
+    queryFn: ({ signal }) => listProviderRevisionPage(current.id, pagination.cursor, signal),
     placeholderData: keepPreviousData
   }));
 
@@ -83,8 +75,8 @@
   <div>
     <h2 id="provider-revisions-heading">Provider revisions</h2>
     <p class="section-help">
-      Restoring copies non-secret settings into a new draft and keeps the
-      current credential. Old secrets and credential IDs are never shown.
+      Restoring copies non-secret settings into a new draft and keeps the current credential. Old secrets and credential
+      IDs are never shown.
     </p>
   </div>
   {#if refreshPending}<Callout tone="warning">
@@ -114,17 +106,13 @@
       >
         <label class="form-field">
           From<select bind:value={revisionFrom}>
-            {#each revisions.data?.items ?? [] as item (item.id)}<option
-                value={item.id}
-              >
+            {#each revisions.data?.items ?? [] as item (item.id)}<option value={item.id}>
                 Revision {item.revision}
               </option>{/each}
           </select>
         </label><label class="form-field">
           To<select bind:value={revisionTo}>
-            {#each revisions.data?.items ?? [] as item (item.id)}<option
-                value={item.id}
-              >
+            {#each revisions.data?.items ?? [] as item (item.id)}<option value={item.id}>
                 Revision {item.revision}
               </option>{/each}
           </select>
@@ -143,16 +131,13 @@
       </p>{/if}
     <ProviderRevisionComparison {revisionDiff} />
     <div aria-busy={revisions.isPlaceholderData}>
-      {#each revisions.data?.items ?? [] as item (item.id)}<article
-          class="revision-row"
-        >
+      {#each revisions.data?.items ?? [] as item (item.id)}<article class="revision-row">
           <div>
             <strong>Revision {item.revision}</strong><small>
               Activated {formatDate(item.activated_at)} by
               <code>{item.activated_by}</code>
             </small><small>
-              {item.model_count} models, {item.historical_credential_version ==
-              null
+              {item.model_count} models, {item.historical_credential_version == null
                 ? 'workload identity'
                 : `credential version ${item.historical_credential_version}`}
             </small>
@@ -170,13 +155,9 @@
                 class="button button-secondary button-sm"
                 type="button"
                 onclick={() => restore(item.id, item.revision)}
-                disabled={Boolean(busy) ||
-                  refreshPending ||
-                  revisions.isPlaceholderData}
+                disabled={Boolean(busy) || refreshPending || revisions.isPlaceholderData}
               >
-                {busy === 'revision-restore'
-                  ? 'Restoring…'
-                  : 'Restore as draft'}
+                {busy === 'revision-restore' ? 'Restoring…' : 'Restore as draft'}
               </button>{/if}
           </div>
         </article>{/each}

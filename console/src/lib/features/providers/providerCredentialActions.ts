@@ -1,20 +1,9 @@
 import { nativeObject, parseNativeJSON } from '#lib/nativeJson.js';
 import type { MutationIntent } from '#lib/editing/mutationIntent.js';
 import type { ProviderCredential } from '#lib/domain/providers/api.js';
-import {
-  revokeProviderCredential,
-  rotateProviderCredential,
-  type ExternalCredentialReference
-} from './credentials';
-import {
-  createNetworkCredential,
-  revokeNetworkCredential
-} from './providerProfiles';
-import {
-  activationReceipt,
-  followUpReceipt,
-  type ProviderWrite
-} from './providerWrite';
+import { revokeProviderCredential, rotateProviderCredential, type ExternalCredentialReference } from './credentials';
+import { createNetworkCredential, revokeNetworkCredential } from './providerProfiles';
+import { activationReceipt, followUpReceipt, type ProviderWrite } from './providerWrite';
 
 export async function stageCredential(
   write: ProviderWrite,
@@ -43,11 +32,7 @@ export async function stageCredential(
   });
 }
 
-export async function revokeCredential(
-  write: ProviderWrite,
-  intent: MutationIntent,
-  credential: ProviderCredential
-) {
+export async function revokeCredential(write: ProviderWrite, intent: MutationIntent, credential: ProviderCredential) {
   const current = write.writable();
   if (!current) return false;
   return write.run(`revoke-${credential.id}`, async (isCurrent) => {
@@ -58,13 +43,7 @@ export async function revokeCredential(
     await revokeProviderCredential(...submission.input, submission.requestId);
     if (!isCurrent()) return;
     intent.reset();
-    await write.observe(
-      activationReceipt(
-        current.id,
-        `Credential version ${credential.version} revoked.`
-      ),
-      isCurrent
-    );
+    await write.observe(activationReceipt(current.id, `Credential version ${credential.version} revoked.`), isCurrent);
   });
 }
 
@@ -77,36 +56,27 @@ export async function stageNetworkCredential(
   const current = write.writable();
   if (!current) return;
   return write.run('network-credential', async (isCurrent) => {
-    if (!nativeObject(parseNativeJSON(secret)))
-      throw new Error('Enter a network credential JSON object.');
+    if (!nativeObject(parseNativeJSON(secret))) throw new Error('Enter a network credential JSON object.');
     const submission = intent.prepare(
       { providerId: current.id, secret },
       () => [current.id, current.etag, secret] as const
     );
-    const created = await createNetworkCredential(
-      ...submission.input,
-      submission.requestId
-    );
+    const created = await createNetworkCredential(...submission.input, submission.requestId);
     if (!isCurrent()) return;
     intent.reset();
     onStored(created.credential_id);
     await write.observe(
-      activationReceipt(
-        current.id,
-        'Network credential stored and selected in the draft.',
-        { previousEtag: submission.input[1], etag: created.etag }
-      ),
+      activationReceipt(current.id, 'Network credential stored and selected in the draft.', {
+        previousEtag: submission.input[1],
+        etag: created.etag
+      }),
       isCurrent
     );
     return true;
   });
 }
 
-export async function retireNetworkCredential(
-  write: ProviderWrite,
-  intent: MutationIntent,
-  credentialId: string
-) {
+export async function retireNetworkCredential(write: ProviderWrite, intent: MutationIntent, credentialId: string) {
   const current = write.writable();
   if (!current) return;
   return write.run('revoke-network-credential', async (isCurrent) => {
@@ -114,10 +84,7 @@ export async function retireNetworkCredential(
       { providerId: current.id, credentialId },
       () => [current.id, current.etag, credentialId] as const
     );
-    const revoked = await revokeNetworkCredential(
-      ...submission.input,
-      submission.requestId
-    );
+    const revoked = await revokeNetworkCredential(...submission.input, submission.requestId);
     if (!isCurrent()) return;
     intent.reset();
     await write.observe(

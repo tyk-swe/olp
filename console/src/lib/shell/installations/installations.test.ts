@@ -34,36 +34,19 @@ describe('installation bookmarks', () => {
 
   it('rejects another installation on the same hostname because cookies are shared across ports', () => {
     const current = 'https://current.example.test';
-    const bookmarks = [
-      { name: 'Other', origin: 'https://other.example.test:8443' }
-    ];
+    const bookmarks = [{ name: 'Other', origin: 'https://other.example.test:8443' }];
 
-    expect(bookmarkOrigin(current, current, bookmarks)).toEqual({
-      ok: true,
-      value: current
-    });
-    expect(
-      bookmarkOrigin('https://new.example.test', current, bookmarks)
-    ).toEqual({
+    expect(bookmarkOrigin(current, current, bookmarks)).toEqual({ ok: true, value: current });
+    expect(bookmarkOrigin('https://new.example.test', current, bookmarks)).toEqual({
       ok: true,
       value: 'https://new.example.test'
     });
-    const sameCurrent = bookmarkOrigin(
-      'https://current.example.test:8443',
-      current,
-      bookmarks
-    );
+    const sameCurrent = bookmarkOrigin('https://current.example.test:8443', current, bookmarks);
     expect(sameCurrent.ok).toBe(false);
-    if (!sameCurrent.ok)
-      expect(sameCurrent.formError).toMatch(/distinct hostname/i);
-    const sameBookmark = bookmarkOrigin(
-      'https://other.example.test:9443',
-      current,
-      bookmarks
-    );
+    if (!sameCurrent.ok) expect(sameCurrent.formError).toMatch(/distinct hostname/i);
+    const sameBookmark = bookmarkOrigin('https://other.example.test:9443', current, bookmarks);
     expect(sameBookmark.ok).toBe(false);
-    if (!sameBookmark.ok)
-      expect(sameBookmark.formError).toMatch(/distinct hostname/i);
+    if (!sameBookmark.ok) expect(sameBookmark.formError).toMatch(/distinct hostname/i);
   });
 
   it('restores valid bookmarks with normalized names, origins and duplicate removal', () => {
@@ -90,9 +73,7 @@ describe('installation bookmarks', () => {
 
   it('ignores unreadable or malformed saved bookmarks', () => {
     expect(readInstallations({ getItem: () => '{broken' })).toEqual([]);
-    expect(
-      readInstallations({ getItem: () => '{"name":"not a list"}' })
-    ).toEqual([]);
+    expect(readInstallations({ getItem: () => '{"name":"not a list"}' })).toEqual([]);
     expect(
       readInstallations({
         getItem: () => {
@@ -107,49 +88,29 @@ describe('installation bookmarks', () => {
       name: `Gateway ${index}`,
       origin: `https://gateway-${index}.example.test`
     }));
-    const restored = readInstallations({
-      getItem: () => JSON.stringify(saved)
-    });
+    const restored = readInstallations({ getItem: () => JSON.stringify(saved) });
 
     expect(restored.length).toBeLessThan(saved.length);
     expect(restored).toEqual(saved.slice(0, restored.length));
   });
 
   it('saves bookmarks so the same values can be restored', () => {
-    const bookmarks = [
-      { name: 'Gateway', origin: 'https://gateway.example.test' }
-    ];
+    const bookmarks = [{ name: 'Gateway', origin: 'https://gateway.example.test' }];
     const setItem = vi.fn<(key: string, value: string) => void>();
     saveInstallations({ setItem }, bookmarks);
     const [key, value] = setItem.mock.lastCall ?? ['', ''];
 
     expect(setItem).toHaveBeenCalledOnce();
-    expect(
-      readInstallations({
-        getItem: (requested) => (requested === key ? value : null)
-      })
-    ).toEqual(bookmarks);
+    expect(readInstallations({ getItem: (requested) => (requested === key ? value : null) })).toEqual(bookmarks);
   });
 });
 
 describe('installation bookmark helpers', () => {
   it('reads bookmarks through the accessor only inside the result capture', () => {
-    const getItem = vi
-      .fn()
-      .mockReturnValue(
-        JSON.stringify([
-          { name: 'Other', origin: 'https://other.example.test' }
-        ])
-      );
-    const result = storedBookmarks(
-      () => ({ getItem }),
-      'https://current.example.test'
-    );
+    const getItem = vi.fn().mockReturnValue(JSON.stringify([{ name: 'Other', origin: 'https://other.example.test' }]));
+    const result = storedBookmarks(() => ({ getItem }), 'https://current.example.test');
 
-    expect(result).toEqual({
-      ok: true,
-      value: [{ name: 'Other', origin: 'https://other.example.test' }]
-    });
+    expect(result).toEqual({ ok: true, value: [{ name: 'Other', origin: 'https://other.example.test' }] });
     expect(getItem).toHaveBeenCalledOnce();
   });
 
@@ -173,10 +134,7 @@ describe('installation bookmark helpers', () => {
       'https://current.example.test'
     );
 
-    expect(result).toEqual({
-      ok: true,
-      value: [{ name: 'Other', origin: 'https://other.example.test' }]
-    });
+    expect(result).toEqual({ ok: true, value: [{ name: 'Other', origin: 'https://other.example.test' }] });
   });
 
   it('adds and persists a validated bookmark, returning the saved list', () => {
@@ -219,16 +177,9 @@ describe('installation bookmark helpers', () => {
       { name: 'Old', origin: 'https://old.example.test' },
       { name: 'Other', origin: 'https://other.example.test' }
     ];
-    const result = removeBookmark(
-      () => ({ setItem }),
-      bookmarks,
-      'https://old.example.test'
-    );
+    const result = removeBookmark(() => ({ setItem }), bookmarks, 'https://old.example.test');
 
-    expect(result).toEqual({
-      ok: true,
-      value: [{ name: 'Other', origin: 'https://other.example.test' }]
-    });
+    expect(result).toEqual({ ok: true, value: [{ name: 'Other', origin: 'https://other.example.test' }] });
     expect(setItem).toHaveBeenCalledOnce();
   });
 });

@@ -38,12 +38,8 @@
   const ruleEvent = $derived(draft.event);
   const watchesBudget = $derived(ruleEvent === 'budget.threshold');
   const watchesKey = $derived(ruleEvent === 'key.expiring');
-  const genericRule = $derived(
-    !watchesBudget && ruleEvent !== 'provider.grant.lapsed'
-  );
-  const ruleProjectScoped = $derived(
-    notificationEvents[ruleEvent].scope === 'project'
-  );
+  const genericRule = $derived(!watchesBudget && ruleEvent !== 'provider.grant.lapsed');
+  const ruleProjectScoped = $derived(notificationEvents[ruleEvent].scope === 'project');
   const eventHelp = $derived(
     watchesBudget
       ? "Sends when a subject's accrued spend crosses the threshold within the window."
@@ -67,12 +63,7 @@
     <form onsubmit={onSubmit}>
       <fieldset disabled={busy}>
         <div class="form-grid">
-          <InputField
-            label="Rule name"
-            error={errors.name}
-            bind:value={draft.name}
-            required
-          />
+          <InputField label="Rule name" error={errors.name} bind:value={draft.name} required />
           <div class="form-field">
             <label for="rule-event">Event</label><select
               id="rule-event"
@@ -114,16 +105,12 @@
               </select>
             </div>
             <SelectField
-              label={draft.subjectKind === 'api_key'
-                ? 'API key'
-                : 'Budget group'}
+              label={draft.subjectKind === 'api_key' ? 'API key' : 'Budget group'}
               error={errors.subjectId}
               bind:value={watched.subjectId}
               required
             >
-              <option value="" disabled>
-                Choose a subject
-              </option>{#each subjectOptions as subject (subject.id)}<option
+              <option value="" disabled> Choose a subject </option>{#each subjectOptions as subject (subject.id)}<option
                   value={subject.id}
                 >
                   {subject.name}
@@ -132,10 +119,7 @@
             {#if draft.event === 'budget.threshold'}
               {@const budget = draft}
               <div class="form-field">
-                <label for="rule-window">Window</label><select
-                  id="rule-window"
-                  bind:value={draft.window}
-                >
+                <label for="rule-window">Window</label><select id="rule-window" bind:value={draft.window}>
                   {#each Object.entries(ruleWindowLabels) as [value, label] (value)}
                     <option {value}>{label}</option>
                   {/each}
@@ -157,11 +141,7 @@
                   {...attributes}
                   inputmode={field.inputmode}
                   value={draft.values[field.key] ?? ''}
-                  oninput={(e) =>
-                    (draft.values = {
-                      ...draft.values,
-                      [field.key]: e.currentTarget.value
-                    })}
+                  oninput={(e) => (draft.values = { ...draft.values, [field.key]: e.currentTarget.value })}
                   placeholder="Default"
                 />
               {/snippet}
@@ -169,41 +149,24 @@
           {/each}
           {#if draft.event === 'route.latency'}
             <div class="form-field">
-              <label for="rule-metric">Metric</label><select
-                id="rule-metric"
-                bind:value={draft.metric}
-              >
-                <option value="ttft">Time to first token</option><option
-                  value="latency"
-                >
-                  Total latency
-                </option>
+              <label for="rule-metric">Metric</label><select id="rule-metric" bind:value={draft.metric}>
+                <option value="ttft">Time to first token</option><option value="latency"> Total latency </option>
               </select>
             </div>
           {/if}
           {#if draft.event === 'report.spend'}
             <div class="form-field">
-              <label for="rule-period">Period</label><select
-                id="rule-period"
-                bind:value={draft.period}
-              >
-                <option value="daily">Daily</option><option value="weekly">
-                  Weekly
-                </option><option value="monthly">Monthly</option>
+              <label for="rule-period">Period</label><select id="rule-period" bind:value={draft.period}>
+                <option value="daily">Daily</option><option value="weekly"> Weekly </option><option value="monthly">
+                  Monthly
+                </option>
               </select>
             </div>
           {/if}
-          <SelectField
-            label="Destination"
-            error={errors.destinationId}
-            bind:value={draft.destinationId}
-            required
-          >
+          <SelectField label="Destination" error={errors.destinationId} bind:value={draft.destinationId} required>
             <option value="" disabled>
               Choose a destination
-            </option>{#each destinationOptions as destination (destination.id)}<option
-                value={destination.id}
-              >
+            </option>{#each destinationOptions as destination (destination.id)}<option value={destination.id}>
                 {destination.name}
               </option>{/each}
           </SelectField>
@@ -217,21 +180,11 @@
           class="button button-primary"
           type="submit"
           aria-busy={busy}
-          disabled={busy ||
-            !draft.name.trim() ||
-            ('subjectId' in draft && !draft.subjectId) ||
-            !draft.destinationId}
+          disabled={busy || !draft.name.trim() || ('subjectId' in draft && !draft.subjectId) || !draft.destinationId}
         >
           {busy ? 'Creating…' : 'Create rule'}
         </button>
-        <button
-          class="button button-secondary"
-          type="button"
-          disabled={busy}
-          onclick={close}
-        >
-          Cancel
-        </button>
+        <button class="button button-secondary" type="button" disabled={busy} onclick={close}> Cancel </button>
       </div>
     </form>
   {/snippet}

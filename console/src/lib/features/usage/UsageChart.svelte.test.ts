@@ -54,38 +54,26 @@ const points: UsagePoint[] = [
 
 it('renders an empty state when there are no usage points', () => {
   const { target } = mountWithState(UsageChart, { points: [] });
-  expect(target.textContent).toContain(
-    'No usage was recorded in this time range.'
-  );
+  expect(target.textContent).toContain('No usage was recorded in this time range.');
   expect(target.querySelector('svg')).toBeNull();
 });
 
 it('keeps keyboard inspection through pointer leave until Escape or blur', () => {
-  const { target } = mountWithState(
-    UsageChart,
-    { points, granularity: 'hour' },
-    { attach: true }
-  );
+  const { target } = mountWithState(UsageChart, { points, granularity: 'hour' }, { attach: true });
 
   expect(target.querySelector('svg')).not.toBeNull();
 
-  const stage = target.querySelector<HTMLInputElement>(
-    'input[type="range"][aria-label="Inspect usage bucket"]'
-  );
+  const stage = target.querySelector<HTMLInputElement>('input[type="range"][aria-label="Inspect usage bucket"]');
   const chart = target.querySelector('.chart');
   expect(chart).not.toBeNull();
   stage?.focus();
   expect(stage).toBe(document.activeElement);
 
-  stage?.dispatchEvent(
-    new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true })
-  );
+  stage?.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
   flushSync();
   expect(target.querySelector('.readout')?.textContent).toContain('12 req');
 
-  stage?.dispatchEvent(
-    new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true })
-  );
+  stage?.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
   flushSync();
   expect(target.querySelector('.readout')?.textContent).toContain('28 req');
 
@@ -95,25 +83,17 @@ it('keeps keyboard inspection through pointer leave until Escape or blur', () =>
   expect(target.querySelector('.readout')?.textContent).toContain('28 req');
   expect(stage?.getAttribute('aria-valuetext')).toContain('28 requests');
 
-  stage?.dispatchEvent(
-    new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })
-  );
+  stage?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
   flushSync();
-  expect(target.querySelector('.readout')?.textContent).toContain(
-    'Hover or focus chart to inspect buckets'
-  );
+  expect(target.querySelector('.readout')?.textContent).toContain('Hover or focus chart to inspect buckets');
 
-  stage?.dispatchEvent(
-    new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true })
-  );
+  stage?.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
   flushSync();
   expect(target.querySelector('.readout')?.textContent).toContain('12 req');
 
   stage?.blur();
   flushSync();
-  expect(target.querySelector('.readout')?.textContent).toContain(
-    'Hover or focus chart to inspect buckets'
-  );
+  expect(target.querySelector('.readout')?.textContent).toContain('Hover or focus chart to inspect buckets');
   expect(stage?.getAttribute('aria-valuetext')).toBe('No bucket selected');
 });
 
@@ -128,22 +108,15 @@ it('selects the bucket plotted under the pointer when buckets are unevenly space
   });
   const chart = target.querySelector<HTMLElement>('.chart');
   if (!chart) throw new Error('chart did not render');
-  chart.getBoundingClientRect = () =>
-    ({ left: 0, top: 0, width: 640, height: 288 }) as DOMRect;
-  const secondX = Number(
-    target.querySelectorAll('circle.point')[1]?.getAttribute('cx')
-  );
+  chart.getBoundingClientRect = () => ({ left: 0, top: 0, width: 640, height: 288 }) as DOMRect;
+  const secondX = Number(target.querySelectorAll('circle.point')[1]?.getAttribute('cx'));
 
-  chart.dispatchEvent(
-    new MouseEvent('pointerdown', { clientX: secondX, bubbles: true })
-  );
+  chart.dispatchEvent(new MouseEvent('pointerdown', { clientX: secondX, bubbles: true }));
   flushSync();
 
   expect(target.querySelector('.readout')?.textContent).toContain('28 req');
 
   chart.dispatchEvent(new MouseEvent('pointerleave'));
   flushSync();
-  expect(target.querySelector('.readout')?.textContent).toContain(
-    'Hover or focus chart to inspect buckets'
-  );
+  expect(target.querySelector('.readout')?.textContent).toContain('Hover or focus chart to inspect buckets');
 });

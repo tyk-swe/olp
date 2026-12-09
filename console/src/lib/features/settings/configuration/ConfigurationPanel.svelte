@@ -34,9 +34,7 @@
   let applyResult = $state<'staged' | ''>('');
   const applyMutation = useMutation();
   const busy = $derived(applyMutation.busy || planAction.busy);
-  const error = $derived(
-    applyMutation.error || planAction.error || exportAction.error
-  );
+  const error = $derived(applyMutation.error || planAction.error || exportAction.error);
   let artifactRevision = 0;
   const captureOwner = usePrincipalLifetime(() => {
     retireArtifact();
@@ -85,9 +83,7 @@
 
   function parseArtifact() {
     retireArtifact();
-    const parsed = captureResult(
-      () => parseNativeJSON(artifact) as ConfigurationDocument
-    );
+    const parsed = captureResult(() => parseNativeJSON(artifact) as ConfigurationDocument);
     if (parsed.ok) artifactDocument = parsed.value;
     else {
       artifactDocument = null;
@@ -121,11 +117,7 @@
     exportAction.dismiss();
     applyMutation.dismiss();
     applyResult = '';
-    const checked = parseBindingInputs(
-      secrets,
-      externalBindingsJSON,
-      codeBindingsJSON
-    );
+    const checked = parseBindingInputs(secrets, externalBindingsJSON, codeBindingsJSON);
     if (!planAction.check(checked)) return;
     const succeeded = await planAction.run(
       () =>
@@ -140,10 +132,7 @@
         if (artifactDocument !== planned) return;
         plan = value;
       },
-      {
-        failure: (cause) =>
-          artifactDocument === planned ? errorMessage(cause) : ''
-      }
+      { failure: (cause) => (artifactDocument === planned ? errorMessage(cause) : '') }
     );
     if (!succeeded && artifactDocument === planned) plan = null;
   }
@@ -155,11 +144,7 @@
     exportAction.dismiss();
     planAction.dismiss();
     applyResult = '';
-    const inputs = parseBindingInputs(
-      secrets,
-      externalBindingsJSON,
-      codeBindingsJSON
-    );
+    const inputs = parseBindingInputs(secrets, externalBindingsJSON, codeBindingsJSON);
     if (!applyMutation.check(inputs)) return;
     await applyMutation.submit(
       { document: applied, ...inputs.value },
@@ -187,8 +172,7 @@
                 submission.codeBindings
               )
             );
-            if (isCurrent() && artifactDocument === applied && replanned.ok)
-              plan = replanned.value;
+            if (isCurrent() && artifactDocument === applied && replanned.ok) plan = replanned.value;
           }
           return Promise.reject(problem);
         }),
@@ -197,39 +181,28 @@
         plan = result;
         applyResult = 'staged';
       },
-      {
-        key: 'apply',
-        failure: (cause) =>
-          isCurrent() && artifactDocument === applied ? errorMessage(cause) : ''
-      }
+      { key: 'apply', failure: (cause) => (isCurrent() && artifactDocument === applied ? errorMessage(cause) : '') }
     );
   }
 
   const requiredSecrets = $derived(plan ? missingSecretBindings(plan) : []);
   const enrollments = $derived(plan ? grantEnrollments(plan) : []);
-  const actions = $derived(
-    plan?.actions.filter((item) => item.action !== 'enroll') ?? []
-  );
+  const actions = $derived(plan?.actions.filter((item) => item.action !== 'enroll') ?? []);
 
   function pinnedBy(digest: string): string {
-    return artifactDocument
-      ? pinningProviders(artifactDocument, digest).join(', ')
-      : '';
+    return artifactDocument ? pinningProviders(artifactDocument, digest).join(', ') : '';
   }
 
   function itemLabel(item: ConfigurationPlanItem): string {
-    return item.detail
-      ? `${item.key} · ${item.action}: ${item.detail}`
-      : `${item.key} · ${item.action}`;
+    return item.detail ? `${item.key} · ${item.action}: ${item.detail}` : `${item.key} · ${item.action}`;
   }
 </script>
 
 <section class="promotion" aria-labelledby="promotion-title">
   <h2 id="promotion-title">Configuration promotion</h2>
   <p class="section-help">
-    Export a copy of the configuration without secrets, then plan and apply it
-    on another installation or project. Providers and ordinary routes arrive as
-    drafts. Coding routes keep their draft and latest publication, which goes
+    Export a copy of the configuration without secrets, then plan and apply it on another installation or project.
+    Providers and ordinary routes arrive as drafts. Coding routes keep their draft and latest publication, which goes
     live when you apply, so enroll destination credentials and bind them first.
   </p>
 
@@ -246,18 +219,8 @@
         {exportAction.busy ? 'Exporting…' : 'Export configuration'}
       </button>
       {#if exportedJSON}
-        <button
-          class="button button-secondary"
-          type="button"
-          onclick={downloadExport}
-        >
-          Download JSON
-        </button>
-        <CopyButton
-          value={exportedJSON}
-          label="Copy JSON"
-          class="button button-secondary"
-        />
+        <button class="button button-secondary" type="button" onclick={downloadExport}> Download JSON </button>
+        <CopyButton value={exportedJSON} label="Copy JSON" class="button button-secondary" />
       {/if}
     </div>
     {#if exportDigest}<small class="mono muted" data-testid="export-digest">
@@ -279,18 +242,10 @@
         readonly={busy}
         oninput={parseArtifact}></textarea>
     </div>
-    <input
-      aria-label="Upload artifact"
-      type="file"
-      accept="application/json,.json"
-      disabled={busy}
-      onchange={upload}
-    />
+    <input aria-label="Upload artifact" type="file" accept="application/json,.json" disabled={busy} onchange={upload} />
     {#if artifactDocument}
       <div class="form-field">
-        <label for="promotion-external-bindings">
-          External credential bindings
-        </label>
+        <label for="promotion-external-bindings"> External credential bindings </label>
         <textarea
           id="promotion-external-bindings"
           class="mono"
@@ -307,9 +262,8 @@
           placeholder={'{"provider/primary":{"store":"gcp","secret_id":"projects/project/secrets/provider","version":"1"}}'}
         ></textarea>
         <small id="promotion-external-bindings-help">
-          Optionally bind artifact references to immutable secret-store
-          versions. A reference must use either an external binding or a
-          plaintext binding.
+          Optionally bind artifact references to immutable secret-store versions. A reference must use either an
+          external binding or a plaintext binding.
         </small>
       </div>
       {#if artifactDocument.code}
@@ -331,9 +285,8 @@
             placeholder={'{"credentials":{"account-ref":"destination-credential-id"},"users":{},"api_keys":{}}'}
           ></textarea>
           <small id="promotion-code-bindings-help">
-            Enroll destination credentials first, then bind every credential,
-            personal owner and API key reference to its destination ID. Rename
-            route slugs when copying into another project on this installation.
+            Enroll destination credentials first, then bind every credential, personal owner and API key reference to
+            its destination ID. Rename route slugs when copying into another project on this installation.
           </small>
         </div>
       {/if}

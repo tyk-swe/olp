@@ -12,15 +12,7 @@
     onSave: (event: SubmitEvent) => void | Promise<void>;
   };
 
-  let {
-    profile,
-    displayName,
-    displayNameError,
-    profileError,
-    saving,
-    onDisplayName,
-    onSave
-  }: Props = $props();
+  let { profile, displayName, displayNameError, profileError, saving, onDisplayName, onSave }: Props = $props();
 </script>
 
 <form class="card stack-card" onsubmit={onSave}>
@@ -33,14 +25,10 @@
       value={displayName}
       oninput={(event) => onDisplayName(event.currentTarget.value)}
       autocomplete="name"
-      aria-describedby={displayNameError
-        ? 'profile-name-help profile-name-error'
-        : 'profile-name-help'}
+      aria-describedby={displayNameError ? 'profile-name-help profile-name-error' : 'profile-name-help'}
       aria-invalid={Boolean(displayNameError)}
     />
-    <small id="profile-name-help">
-      Your email and fixed role are managed by an owner.
-    </small>
+    <small id="profile-name-help"> Your email and fixed role are managed by an owner. </small>
     {#if displayNameError}<small id="profile-name-error" class="field-error">
         {displayNameError}
       </small>{/if}
@@ -54,12 +42,7 @@
   {#if profileError}<p id="profile-error" class="field-error" role="alert">
       {profileError}
     </p>{/if}
-  <button
-    class="button button-primary"
-    type="submit"
-    disabled={saving}
-    aria-busy={saving}
-  >
+  <button class="button button-primary" type="submit" disabled={saving} aria-busy={saving}>
     {saving ? 'Saving…' : 'Save profile'}
   </button>
 </form>

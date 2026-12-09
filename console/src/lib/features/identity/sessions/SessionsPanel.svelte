@@ -11,18 +11,11 @@
   import Callout from '#lib/components/Callout.svelte';
   import StatusBadge from '#lib/components/StatusBadge.svelte';
   import { logout } from '#lib/session/api.js';
-  import {
-    listSessionPage,
-    revokeSession
-  } from '#lib/features/identity/sessions/api.js';
+  import { listSessionPage, revokeSession } from '#lib/features/identity/sessions/api.js';
   import { authLifecycle } from '#lib/session/lifecycle.js';
   import { holds } from '#lib/session/authorization.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
-  import {
-    cursorPaginationProps,
-    emptyCursorHistory,
-    resetCursor
-  } from '#lib/listing/pagination.js';
+  import { cursorPaginationProps, emptyCursorHistory, resetCursor } from '#lib/listing/pagination.js';
   import CursorPagination from '#lib/components/CursorPagination.svelte';
   import { formatDate } from '#lib/format.js';
   import { userQueries } from '#lib/domain/users/queries.js';
@@ -41,8 +34,7 @@
   }));
   const sessions = createQuery(() => ({
     queryKey: userKeys.sessions(selectedUser, pagination.cursor),
-    queryFn: ({ signal }) =>
-      listSessionPage(selectedUser || undefined, pagination.cursor, signal),
+    queryFn: ({ signal }) => listSessionPage(selectedUser || undefined, pagination.cursor, signal),
     placeholderData: keepPreviousData
   }));
 
@@ -58,20 +50,14 @@
     if (
       !(await confirmAction({
         title: current ? 'Sign out here?' : 'Sign out that session?',
-        body: current
-          ? 'You’ll go back to the sign-in page.'
-          : 'Whoever is using it is signed out right away.',
+        body: current ? 'You’ll go back to the sign-in page.' : 'Whoever is using it is signed out right away.',
         confirmLabel: 'Sign out',
         danger: true
       }))
     )
       return;
     if (current) {
-      await exit.run(
-        () => authLifecycle.endCurrentSession((signal) => logout(signal)),
-        undefined,
-        { key: id }
-      );
+      await exit.run(() => authLifecycle.endCurrentSession((signal) => logout(signal)), undefined, { key: id });
       return;
     }
     await revoke.run(
@@ -90,10 +76,7 @@
   {#if canManage}
     <label class="form-field">
       <span>Member</span>
-      <select
-        value={selectedUser}
-        onchange={(event) => selectMember(event.currentTarget.value)}
-      >
+      <select value={selectedUser} onchange={(event) => selectMember(event.currentTarget.value)}>
         <option value="">My sessions</option>
         {#each users.data ?? [] as user (user.id)}<option value={user.id}>
             {user.display_name}
@@ -114,17 +97,15 @@
   updating={sessions.isPlaceholderData}
 >
   {#snippet empty()}
-    <EmptyState title="No active sessions">
-      No one matching this view is signed in.
-    </EmptyState>
+    <EmptyState title="No active sessions">No one matching this view is signed in.</EmptyState>
   {/snippet}
   <ScrollTable label="Sessions" busy={sessions.isPlaceholderData}>
     <table class="data-table">
       <thead>
         <tr>
-          <th>Browser or device</th><th>Status</th><th>Created</th><th>
-            Last verified
-          </th><th>Expires</th><th><span class="sr-only">Actions</span></th>
+          <th>Browser or device</th><th>Status</th><th>Created</th><th> Last verified </th><th>Expires</th><th>
+            <span class="sr-only">Actions</span>
+          </th>
         </tr>
       </thead>
       <tbody>
@@ -144,11 +125,8 @@
                   class="button button-danger button-sm"
                   type="button"
                   onclick={() => removeSession(session.id, session.current)}
-                  disabled={revoke.busy ||
-                    exit.busy ||
-                    sessions.isPlaceholderData}
-                  aria-busy={revoke.key === session.id ||
-                    exit.key === session.id}
+                  disabled={revoke.busy || exit.busy || sessions.isPlaceholderData}
+                  aria-busy={revoke.key === session.id || exit.key === session.id}
                 >
                   {session.current
                     ? exit.key === session.id
@@ -165,10 +143,7 @@
     </table>
   </ScrollTable>
   <CursorPagination
-    {...cursorPaginationProps(
-      pagination,
-      sessions.isPlaceholderData ? null : sessions.data?.nextCursor
-    )}
+    {...cursorPaginationProps(pagination, sessions.isPlaceholderData ? null : sessions.data?.nextCursor)}
     label="Session pages"
   />
 </QueryView>

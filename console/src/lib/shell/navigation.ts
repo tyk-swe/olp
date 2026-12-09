@@ -7,17 +7,8 @@ import { AGENTS_SECTION } from '#lib/shell/navigation-tree/agents.js';
 import { ACCESS_SECTION } from '#lib/shell/navigation-tree/access.js';
 import { SPEND_SECTION } from '#lib/shell/navigation-tree/spend.js';
 import { OBSERVE_SECTION } from '#lib/shell/navigation-tree/observe.js';
-import {
-  OVERVIEW,
-  PLAYGROUND,
-  PROFILE,
-  SETTINGS
-} from '#lib/shell/navigation-tree/pinned.js';
-import type {
-  NavigationItem,
-  NavigationLeaf,
-  NavigationSection
-} from '#lib/shell/navigation-tree/types.js';
+import { OVERVIEW, PLAYGROUND, PROFILE, SETTINGS } from '#lib/shell/navigation-tree/pinned.js';
+import type { NavigationItem, NavigationLeaf, NavigationSection } from '#lib/shell/navigation-tree/types.js';
 
 export type VisibleItem = {
   readonly item: NavigationItem;
@@ -25,10 +16,7 @@ export type VisibleItem = {
   readonly tabs: readonly NavigationLeaf[];
 };
 
-export type VisibleSection = {
-  readonly label: string;
-  readonly items: readonly VisibleItem[];
-};
+export type VisibleSection = { readonly label: string; readonly items: readonly VisibleItem[] };
 
 export type PaletteEntry = {
   readonly label: string;
@@ -83,13 +71,9 @@ const CREATE_ACTIONS: readonly (PaletteEntry & NavigationLeaf)[] = [
   }
 ];
 
-const leafVisible = (leaf: NavigationLeaf, grant: Grant) =>
-  !leaf.route || allows(grant, leaf.route);
+const leafVisible = (leaf: NavigationLeaf, grant: Grant) => !leaf.route || allows(grant, leaf.route);
 
-export function visibleItem(
-  item: NavigationItem,
-  grant: Grant
-): VisibleItem | null {
+export function visibleItem(item: NavigationItem, grant: Grant): VisibleItem | null {
   const tabs = (item.tabs ?? [item]).filter((leaf) => leafVisible(leaf, grant));
   if (!tabs.length) return null;
   return { item, href: tabs[0].href, tabs: item.tabs ? tabs : [] };
@@ -112,8 +96,7 @@ const ALL_ITEMS: readonly NavigationItem[] = [
   PROFILE
 ];
 
-const sectionOf = (item: NavigationItem) =>
-  NAVIGATION_SECTIONS.find((section) => section.items.includes(item))?.label;
+const sectionOf = (item: NavigationItem) => NAVIGATION_SECTIONS.find((section) => section.items.includes(item))?.label;
 
 export function owningItem(path: string): NavigationItem | undefined {
   const scored = ALL_ITEMS.map((item) => ({
@@ -141,24 +124,14 @@ export function breadcrumbs(path: string, grant: Grant): readonly Crumb[] {
   const leafHref = tab?.href ?? item.tabs?.[0].href ?? item.href;
   const normalized = path === '/' ? '/' : path.replace(/\/+$/, '');
   const detailSuffix =
-    normalized !== leafHref && normalized.startsWith(`${leafHref}/`)
-      ? normalized.slice(leafHref.length + 1)
-      : '';
+    normalized !== leafHref && normalized.startsWith(`${leafHref}/`) ? normalized.slice(leafHref.length + 1) : '';
   const lastSegment = detailSuffix.split('/').filter(Boolean).at(-1);
   const detailLabel =
-    lastSegment === 'new'
-      ? 'New'
-      : lastSegment === 'revisions'
-        ? 'Revisions'
-        : lastSegment
-          ? 'Details'
-          : null;
+    lastSegment === 'new' ? 'New' : lastSegment === 'revisions' ? 'Revisions' : lastSegment ? 'Details' : null;
   return [
     ...(section ? [{ label: section }] : []),
     { label: item.label, href: visible?.href },
-    ...(tab && tab.label !== item.label
-      ? [{ label: tab.label, href: tab.href }]
-      : []),
+    ...(tab && tab.label !== item.label ? [{ label: tab.label, href: tab.href }] : []),
     ...(detailLabel ? [{ label: detailLabel }] : [])
   ];
 }
@@ -173,12 +146,7 @@ export function paletteEntries(grant: Grant): readonly PaletteEntry[] {
       section.items.map((visible) => ({ section: section.label, visible }))
     )
   ].flatMap(({ section, visible }) => [
-    {
-      label: visible.item.label,
-      href: visible.href,
-      group: section,
-      icon: visible.item.icon
-    },
+    { label: visible.item.label, href: visible.href, group: section, icon: visible.item.icon },
     ...visible.tabs
       .filter((tab) => tab.label !== visible.item.label)
       .map((tab) => ({
@@ -188,8 +156,11 @@ export function paletteEntries(grant: Grant): readonly PaletteEntry[] {
         icon: visible.item.icon
       }))
   ]);
-  const actions = CREATE_ACTIONS.filter((action) =>
-    leafVisible(action, grant)
-  ).map(({ label, href, group, icon }) => ({ label, href, group, icon }));
+  const actions = CREATE_ACTIONS.filter((action) => leafVisible(action, grant)).map(({ label, href, group, icon }) => ({
+    label,
+    href,
+    group,
+    icon
+  }));
   return [...actions, ...pages];
 }

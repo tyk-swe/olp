@@ -14,22 +14,9 @@ import {
   type PlaygroundRequest,
   type PlaygroundStreamDone
 } from './api';
-import {
-  resolvePlaygroundPlan,
-  type Composer,
-  type Mode,
-  type PlaygroundSurface
-} from './playgroundPlan';
-import {
-  playgroundTemplates,
-  templateFor,
-  type PlaygroundOperation
-} from '#lib/requestTemplates.js';
-import {
-  buildInspectionInput,
-  buildPlaygroundRequest,
-  parseRoutingPreferences
-} from './validation';
+import { resolvePlaygroundPlan, type Composer, type Mode, type PlaygroundSurface } from './playgroundPlan';
+import { playgroundTemplates, templateFor, type PlaygroundOperation } from '#lib/requestTemplates.js';
+import { buildInspectionInput, buildPlaygroundRequest, parseRoutingPreferences } from './validation';
 import { apiKeyQueries } from '#lib/domain/api-keys/queries.js';
 
 const defaultToolsJson =
@@ -38,8 +25,7 @@ const defaultToolsJson =
 const defaultSchemaJson =
   '{\n  "type": "object",\n  "properties": {\n    "answer": { "type": "string" }\n  },\n  "required": ["answer"],\n  "additionalProperties": false\n}';
 
-const streamVerifyFailed =
-  'Streaming capability could not be verified; the route may reject the stream.';
+const streamVerifyFailed = 'Streaming capability could not be verified; the route may reject the stream.';
 const streamCheckDebounceMs = 200;
 
 export class PlaygroundState {
@@ -64,9 +50,7 @@ export class PlaygroundState {
   nativeDialect = $state('');
   inspectDialect = $state('');
   streamEnabled = $state(false);
-  streamCheck = $state<'idle' | 'checking' | 'ok' | 'unsupported' | 'unknown'>(
-    'idle'
-  );
+  streamCheck = $state<'idle' | 'checking' | 'ok' | 'unsupported' | 'unknown'>('idle');
   streamCheckMessage = $state('');
   streaming = $state(false);
   streamText = $state('');
@@ -83,31 +67,14 @@ export class PlaygroundState {
   schemaJson = $state(defaultSchemaJson);
   validationError = $state('');
   completedRequest = $state<PlaygroundRequest | null>(null);
-  routes = createQuery(() => ({
-    ...routeQueries.all(),
-    select: selectActiveRoutes
-  }));
-  apiKeys = createQuery(() => ({
-    ...apiKeyQueries.all(),
-    enabled: this.dryRunOpen
-  }));
+  routes = createQuery(() => ({ ...routeQueries.all(), select: selectActiveRoutes }));
+  apiKeys = createQuery(() => ({ ...apiKeyQueries.all(), enabled: this.dryRunOpen }));
   mutation = createMutation(() => ({ mutationFn: runPlayground }));
-  selectedRoute = $derived(
-    (this.routes.data ?? []).find((route) => route.slug === this.model.trim())
-  );
-  strictSelected = $derived(
-    this.selectedRoute?.latest_revision?.fidelity?.mode === 'strict'
-  );
-  routeOperations = $derived(
-    this.selectedRoute?.latest_revision?.operations ?? null
-  );
-  activeOperation = $derived<PlaygroundOperation>(
-    this.composer === 'advanced' ? this.operation : 'generation'
-  );
-  operationKnown = $derived(
-    this.routeOperations == null ||
-      this.routeOperations.includes(this.activeOperation)
-  );
+  selectedRoute = $derived((this.routes.data ?? []).find((route) => route.slug === this.model.trim()));
+  strictSelected = $derived(this.selectedRoute?.latest_revision?.fidelity?.mode === 'strict');
+  routeOperations = $derived(this.selectedRoute?.latest_revision?.operations ?? null);
+  activeOperation = $derived<PlaygroundOperation>(this.composer === 'advanced' ? this.operation : 'generation');
+  operationKnown = $derived(this.routeOperations == null || this.routeOperations.includes(this.activeOperation));
   plan = $derived(
     resolvePlaygroundPlan({
       composer: this.composer,
@@ -121,16 +88,13 @@ export class PlaygroundState {
       operationKnown: this.operationKnown
     })
   );
-  simulation = createMutation(() => ({
-    mutationFn: (input: InspectRoutingInput) => inspectRouting(input)
-  }));
+  simulation = createMutation(() => ({ mutationFn: (input: InspectRoutingInput) => inspectRouting(input) }));
   simulateKeyId = $state('');
   simulateSeed = $state('');
   private inspectedInputs = $state('');
   simulationError = $state('');
   explanation = $derived(
-    this.simulation.data?.length &&
-      this.inspectedInputs === this.inspectionInputs()
+    this.simulation.data?.length && this.inspectedInputs === this.inspectionInputs()
       ? { dryRun: true, decisions: this.simulation.data }
       : this.streamDone?.routing?.length
         ? { dryRun: false, decisions: this.streamDone.routing }
@@ -209,22 +173,12 @@ export class PlaygroundState {
     this.streamCheck = 'checking';
     const result = await readResult(() =>
       simulateRouting(
-        {
-          route: this.model.trim(),
-          surface: this.surface,
-          mode: 'streaming',
-          preferences: preferences.value
-        },
+        { route: this.model.trim(), surface: this.surface, mode: 'streaming', preferences: preferences.value },
         controller.signal
       )
     );
     if (this.streamCheckAbort === controller) this.streamCheckAbort = null;
-    if (
-      !isCurrent() ||
-      serial !== this.streamCheckSerial ||
-      controller.signal.aborted
-    )
-      return;
+    if (!isCurrent() || serial !== this.streamCheckSerial || controller.signal.aborted) return;
     if (!result.ok) {
       this.setStreamStatus('unknown', streamVerifyFailed);
       return;
@@ -294,15 +248,10 @@ export class PlaygroundState {
       return;
     }
     const isCurrent = this.capturePrincipal();
-    const result = await readResult(() =>
-      this.simulation.mutateAsync(input.value)
-    );
+    const result = await readResult(() => this.simulation.mutateAsync(input.value));
     if (!isCurrent()) return;
     if (!result.ok) {
-      this.simulationError = errorMessage(
-        result.error,
-        'The routing explanation could not be produced.'
-      );
+      this.simulationError = errorMessage(result.error, 'The routing explanation could not be produced.');
       return;
     }
     this.inspectedInputs = version;
@@ -332,8 +281,7 @@ export class PlaygroundState {
           error: (problem) => {
             if (!isCurrent()) return;
             terminal = true;
-            this.streamProblem =
-              problem.message ?? 'The playground stream failed.';
+            this.streamProblem = problem.message ?? 'The playground stream failed.';
           }
         },
         abort.signal
@@ -343,10 +291,7 @@ export class PlaygroundState {
     if (!isCurrent()) return;
     if (!result.ok) {
       if (!abortError(result.error)) {
-        this.streamProblem = errorMessage(
-          result.error,
-          'The playground stream failed.'
-        );
+        this.streamProblem = errorMessage(result.error, 'The playground stream failed.');
       }
     } else if (!terminal && !abort.signal.aborted) {
       this.streamProblem = 'The stream ended before completion.';
@@ -369,8 +314,7 @@ export class PlaygroundState {
       return;
     }
     if (this.streamEnabled && this.streamCheck !== 'ok') {
-      this.validationError =
-        'Streaming has not been verified as available for this route.';
+      this.validationError = 'Streaming has not been verified as available for this route.';
       return;
     }
     const built = buildPlaygroundRequest({
@@ -399,9 +343,7 @@ export class PlaygroundState {
       return;
     }
     const isCurrent = this.capturePrincipal();
-    const result = await readResult(() =>
-      this.mutation.mutateAsync(built.value)
-    );
+    const result = await readResult(() => this.mutation.mutateAsync(built.value));
     if (!isCurrent()) return;
     if (!result.ok) this.validationError = '';
   };

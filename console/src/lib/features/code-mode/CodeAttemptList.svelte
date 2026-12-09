@@ -3,11 +3,7 @@
   import StatusBadge from '#lib/components/StatusBadge.svelte';
   import { formatDate, stateLabel, stateTitle } from '#lib/format.js';
   import { errorMessage } from '#lib/management/http.js';
-  import type {
-    CodeAccount,
-    CodeAttempt,
-    CodeDecision
-  } from '#lib/features/code-mode/api.js';
+  import type { CodeAccount, CodeAttempt, CodeDecision } from '#lib/features/code-mode/api.js';
   import { shortId, type CodeDirectory } from './inventory';
   import {
     allowanceChargeSummary,
@@ -48,18 +44,12 @@
 
   function accountName(id: string | null | undefined): string {
     if (!id) return 'None';
-    return (
-      directory?.accounts.get(id)?.name ??
-      accounts.find((account) => account.id === id)?.name ??
-      id
-    );
+    return directory?.accounts.get(id)?.name ?? accounts.find((account) => account.id === id)?.name ?? id;
   }
 </script>
 
 {#each items as attempt (attempt.id)}
-  {@const currentAccount = accounts.find(
-    (account) => account.id === attempt.account_id
-  )}
+  {@const currentAccount = accounts.find((account) => account.id === attempt.account_id)}
   {@const route = directory?.routes.get(attempt.route_id)}
   {@const keyName = directory?.keys.get(attempt.api_key_id)}
   {@const decision = decisionByAttempt.get(attempt.id)}
@@ -69,8 +59,7 @@
         type="button"
         class="button button-secondary button-sm"
         disabled={stale}
-        onclick={() =>
-          onShowConversation((attempt.paid_binding_id ?? attempt.binding_id)!)}
+        onclick={() => onShowConversation((attempt.paid_binding_id ?? attempt.binding_id)!)}
       >
         Conversation attempts
       </button>
@@ -97,8 +86,7 @@
     <dl class="detail-list">
       <dt>Route & key</dt>
       <dd>
-        {route ? `/code/${route.slug}` : shortId(attempt.route_id)} · {keyName ??
-          shortId(attempt.api_key_id)}
+        {route ? `/code/${route.slug}` : shortId(attempt.route_id)} · {keyName ?? shortId(attempt.api_key_id)}
       </dd>
       <dt>Target</dt>
       <dd>
@@ -115,19 +103,14 @@
         {#if attempt.paid_provider_id}
           Paid target
         {:else if decision}
-          {decisionReasonLabel(decision.reason)} · {accountName(
-            decision.chosen_account_id
-          )}
+          {decisionReasonLabel(decision.reason)} · {accountName(decision.chosen_account_id)}
           {#if decision.recovery_envelope}
             · recovery {decision.recovery_envelope} #{decision.recovery_ordinal}
           {/if}
           {#if decision.skipped.length}
             <p class="muted">
               Skipped: {decision.skipped
-                .map(
-                  (skipped) =>
-                    `${accountName(skipped.account_id)} (${skipClassLabel(skipped.class)})`
-                )
+                .map((skipped) => `${accountName(skipped.account_id)} (${skipClassLabel(skipped.class)})`)
                 .join(', ')}
             </p>
           {/if}
@@ -136,22 +119,18 @@
             Could not load account decision. {errorMessage(decisionsError)}
           </span>
         {:else}
-          {decisionsPending
-            ? 'Loading account decision…'
-            : 'No decision recorded for this attempt'}
+          {decisionsPending ? 'Loading account decision…' : 'No decision recorded for this attempt'}
         {/if}
       </dd>
       <dt>Tokens</dt>
       <dd>
-        Measured: {tokenCount(attempt.reported_tokens)} ({usageCertaintyLabel(
-          attempt
-        )}) · {reservationLabel(attempt)}: {tokenCount(attempt.reserved_tokens)}
+        Measured: {tokenCount(attempt.reported_tokens)} ({usageCertaintyLabel(attempt)}) · {reservationLabel(attempt)}: {tokenCount(
+          attempt.reserved_tokens
+        )}
       </dd>
       <dt>Started / finished</dt>
       <dd>
-        {formatDate(attempt.created_at)} / {attempt.finished_at
-          ? formatDate(attempt.finished_at)
-          : 'In progress'}
+        {formatDate(attempt.created_at)} / {attempt.finished_at ? formatDate(attempt.finished_at) : 'In progress'}
       </dd>
       {#if attempt.refusal}
         <dt>Refusal</dt>
@@ -164,8 +143,7 @@
 
     {#if attempt.state === 'uncertain'}
       <p class="section-help">
-        Consumption is uncertain. The reservation stays charged durably and OLP
-        will not replay this request.
+        Consumption is uncertain. The reservation stays charged durably and OLP will not replay this request.
       </p>
     {/if}
 
@@ -177,19 +155,16 @@
         <dd><code>{attempt.paid_binding_id ?? attempt.binding_id}</code></dd>
         <dt>Outcome</dt>
         <dd>
-          {attempt.outcome_origin ?? 'Not observed'} / {attempt.outcome ??
-            'Not observed'}
+          {attempt.outcome_origin ?? 'Not observed'} / {attempt.outcome ?? 'Not observed'}
           {#if attempt.outcome_observed_at}
             · {formatDate(attempt.outcome_observed_at)}
           {/if}
         </dd>
         <dt>Token breakdown</dt>
         <dd>
-          Input {tokenCount(attempt.input_tokens)} · Output {tokenCount(
-            attempt.output_tokens
-          )} · Cached {tokenCount(attempt.cached_tokens)} · Reasoning {tokenCount(
-            attempt.reasoning_tokens
-          )}
+          Input {tokenCount(attempt.input_tokens)} · Output {tokenCount(attempt.output_tokens)} · Cached {tokenCount(
+            attempt.cached_tokens
+          )} · Reasoning {tokenCount(attempt.reasoning_tokens)}
         </dd>
         {#if attempt.allowance_charge}
           <dt>Observed charge</dt>
@@ -201,9 +176,7 @@
         {/if}
         <dt>Recovery</dt>
         <dd>
-          {attempt.nonexecution
-            ? 'Proven not executed'
-            : 'Nonexecution not proven'}
+          {attempt.nonexecution ? 'Proven not executed' : 'Nonexecution not proven'}
           {#if attempt.recovery_from}
             · {recoveryReasonLabel(attempt)} from
             <button
@@ -220,9 +193,8 @@
           <dt>Current account state</dt>
           <dd>
             {#if currentAccount}
-              {currentAccount.eligible ? 'Eligible' : 'Ineligible'} · {servingHealthLabel(
-                currentAccount.health
-              )} · grant {stateLabel(currentAccount.grant_state)}
+              {currentAccount.eligible ? 'Eligible' : 'Ineligible'} · {servingHealthLabel(currentAccount.health)} · grant
+              {stateLabel(currentAccount.grant_state)}
             {:else}
               {accountsPending ? 'Loading…' : 'Unknown'}
             {/if}

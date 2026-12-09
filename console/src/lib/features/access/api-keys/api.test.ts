@@ -21,16 +21,8 @@ const key: ApiKey = {
   regional_limits: {},
   scopes: [],
   budget: {
-    daily: {
-      accrued: '0',
-      limit: null,
-      window_ends_at: '2025-01-02T00:00:00Z'
-    },
-    monthly: {
-      accrued: '0',
-      limit: null,
-      window_ends_at: '2025-02-01T00:00:00Z'
-    },
+    daily: { accrued: '0', limit: null, window_ends_at: '2025-01-02T00:00:00Z' },
+    monthly: { accrued: '0', limit: null, window_ends_at: '2025-02-01T00:00:00Z' },
     unpriced_attempts: 0
   }
 };
@@ -57,10 +49,7 @@ describe('API key management', () => {
 
   it('updates a key using its quoted revision', async () => {
     const input = { name: 'Renamed' };
-    const updated = {
-      etag: 'next-version',
-      runtime_generation: runtimeGeneration
-    };
+    const updated = { etag: 'next-version', runtime_generation: runtimeGeneration };
     serve(async (request) => {
       route(request, 'PATCH', `/api/v1/api-keys/${key.id}`);
       expect(request.headers.get('If-Match')).toBe(`"${key.etag}"`);
@@ -89,10 +78,7 @@ describe('API key management', () => {
       route(request, 'POST', `/api/v1/api-keys/${key.id}/revoke`);
       expect(request.headers.get('If-Match')).toBe(`"${key.etag}"`);
       expect(request.headers.get('Idempotency-Key')).toBe('revoke-request');
-      return json({
-        etag: 'next-version',
-        runtime_generation: runtimeGeneration
-      });
+      return json({ etag: 'next-version', runtime_generation: runtimeGeneration });
     });
 
     await expect(revokeApiKey(key, 'revoke-request')).resolves.toBeUndefined();

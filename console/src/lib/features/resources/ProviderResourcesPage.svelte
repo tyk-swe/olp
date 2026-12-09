@@ -6,11 +6,7 @@
   import QueryView from '#lib/components/QueryView.svelte';
   import ScrollTable from '#lib/components/ScrollTable.svelte';
   import { formatDate, stateLabel, stateTitle } from '#lib/format.js';
-  import {
-    cursorPaginationProps,
-    emptyCursorHistory,
-    resetCursor
-  } from '#lib/listing/pagination.js';
+  import { cursorPaginationProps, emptyCursorHistory, resetCursor } from '#lib/listing/pagination.js';
   import { PROVIDER_RESOURCE_KINDS } from '#lib/management/enums.js';
   import { errorMessage } from '#lib/management/http.js';
   import { DEFAULT_PAGE_SIZE } from '#lib/management/pageSizes.js';
@@ -31,20 +27,15 @@
   let apiKeyId = $state('');
   let providerId = $state('');
 
-  let applied = $state<Omit<ProviderResourceFilters, 'cursor'>>({
-    limit: DEFAULT_PAGE_SIZE
-  });
+  let applied = $state<Omit<ProviderResourceFilters, 'cursor'>>({ limit: DEFAULT_PAGE_SIZE });
   const paging = $state(emptyCursorHistory());
 
   const resources = createQuery(() => ({
     queryKey: resourceKeys.page(applied, paging.cursor),
-    queryFn: ({ signal }) =>
-      listProviderResources({ ...applied, cursor: paging.cursor }, signal),
+    queryFn: ({ signal }) => listProviderResources({ ...applied, cursor: paging.cursor }, signal),
     placeholderData: keepPreviousData
   }));
-  const selected = $derived(
-    resources.data?.items.find((item) => item.id === selectedId) ?? null
-  );
+  const selected = $derived(resources.data?.items.find((item) => item.id === selectedId) ?? null);
 
   function apply(event: SubmitEvent) {
     event.preventDefault();
@@ -96,16 +87,10 @@
 <AgentResources />
 <NativeResources />
 <RetrievalBindings />
-<form
-  class="filter-bar"
-  aria-label="Provider resource filters"
-  onsubmit={apply}
->
+<form class="filter-bar" aria-label="Provider resource filters" onsubmit={apply}>
   <label class="form-field">
     Kind <select bind:value={kind}>
-      <option value="">
-        All kinds
-      </option>{#each PROVIDER_RESOURCE_KINDS as value (value)}<option {value}>
+      <option value=""> All kinds </option>{#each PROVIDER_RESOURCE_KINDS as value (value)}<option {value}>
           {stateTitle(value)}
         </option>{/each}
     </select>
@@ -117,23 +102,17 @@
     State <input bind:value={resourceState} placeholder="All states" />
   </label>
   <label class="form-field">
-    API key ID <input
-      bind:value={apiKeyId}
-      class="mono"
-      placeholder="All keys"
-    />
+    API key ID <input bind:value={apiKeyId} class="mono" placeholder="All keys" />
   </label>
   <label class="form-field">
-    Provider ID <input
-      bind:value={providerId}
-      class="mono"
-      placeholder="All providers"
-    />
+    Provider ID <input bind:value={providerId} class="mono" placeholder="All providers" />
   </label>
   <div class="form-actions">
-    <button class="button button-secondary" type="submit">
-      Apply filters
-    </button><button class="button button-quiet" type="button" onclick={clear}>
+    <button class="button button-secondary" type="submit"> Apply filters </button><button
+      class="button button-quiet"
+      type="button"
+      onclick={clear}
+    >
       Clear
     </button>
   </div>
@@ -155,42 +134,30 @@
   emptyWhen={resources.data?.items.length === 0 && paging.history.length === 0}
 >
   {#snippet empty()}
-    <EmptyState title="No provider resources found">
-      No provider resources match these filters.
-    </EmptyState>
+    <EmptyState title="No provider resources found">No provider resources match these filters.</EmptyState>
   {/snippet}
-  <ScrollTable
-    label="Provider resource results"
-    busy={resources.isPlaceholderData}
-  >
+  <ScrollTable label="Provider resource results" busy={resources.isPlaceholderData}>
     <table class="data-table">
       <caption class="sr-only">Provider resource mappings</caption><thead>
         <tr>
-          <th scope="col">ID</th><th scope="col">Kind</th><th scope="col">
-            Route
-          </th><th scope="col">Provider</th><th scope="col">API key</th><th
+          <th scope="col">ID</th><th scope="col">Kind</th><th scope="col"> Route </th><th scope="col">Provider</th><th
             scope="col"
           >
-            State
-          </th><th scope="col">Expires</th><th scope="col">Updated</th>
+            API key
+          </th><th scope="col"> State </th><th scope="col">Expires</th><th scope="col">Updated</th>
         </tr>
       </thead><tbody>
         {#each resources.data?.items ?? [] as item (item.id)}<tr>
-            <td data-label="ID"><code>{item.id}</code></td><td
-              data-label="Kind"
-            >
+            <td data-label="ID"><code>{item.id}</code></td><td data-label="Kind">
               {stateTitle(item.kind)}
-            </td><td data-label="Route">{item.route}</td><td
-              data-label="Provider"
-            >
+            </td><td data-label="Route">{item.route}</td><td data-label="Provider">
               {item.provider_name}<small>{item.upstream_model}</small>
             </td><td data-label="API key">
               {item.api_key_name}<small class="mono">{item.api_key_id}</small>
             </td><td data-label="State">
               <span class="badge">{stateTitle(item.state)}</span>
               {#if item.retained_settlement}<small>
-                  Settlement {stateLabel(item.retained_settlement.state)}{item
-                    .retained_settlement.missing_evidence
+                  Settlement {stateLabel(item.retained_settlement.state)}{item.retained_settlement.missing_evidence
                     ? ' · usage evidence pending'
                     : ''}
                 </small><button
@@ -206,8 +173,7 @@
               {#if item.settlement}
                 <small>
                   Settlement {stateLabel(item.settlement.state)} ·
-                  {item.settlement.settled_results}/{item.settlement
-                    .expected_results ?? '—'} settled · {item.settlement
+                  {item.settlement.settled_results}/{item.settlement.expected_results ?? '—'} settled · {item.settlement
                     .uncertain_results} uncertain
                 </small>
               {/if}
@@ -219,10 +185,7 @@
     </table>
   </ScrollTable>
   <CursorPagination
-    {...cursorPaginationProps(
-      paging,
-      resources.isPlaceholderData ? null : resources.data?.nextCursor
-    )}
+    {...cursorPaginationProps(paging, resources.isPlaceholderData ? null : resources.data?.nextCursor)}
     label="Provider resource pages"
   />
 </QueryView>

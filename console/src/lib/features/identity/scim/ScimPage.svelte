@@ -13,11 +13,7 @@
   import { projectKeys } from '#lib/domain/projects/projectKeys.js';
   import { projectQueries } from '#lib/domain/projects/queries.js';
   import { listGroups, saveMapping, type Group } from './api';
-  import {
-    validateMapping,
-    type MappingDraft,
-    type Membership
-  } from './mappingDraft';
+  import { validateMapping, type MappingDraft, type Membership } from './mappingDraft';
   import { scimKeys } from './scimKeys';
   const roleLabels: Record<Exclude<MappingDraft['role'], ''>, string> = {
     viewer: 'Viewer',
@@ -25,24 +21,13 @@
     operator: 'Operator',
     owner: 'Owner'
   };
-  const scopeLabels: Record<MappingDraft['scope'], string> = {
-    assigned: 'Assigned projects',
-    global: 'All projects'
-  };
-  const projectRoleLabels: Record<Membership['role'], string> = {
-    viewer: 'Viewer',
-    manager: 'Manager'
-  };
+  const scopeLabels: Record<MappingDraft['scope'], string> = { assigned: 'Assigned projects', global: 'All projects' };
+  const projectRoleLabels: Record<Membership['role'], string> = { viewer: 'Viewer', manager: 'Manager' };
   const access = useRole();
   const client = useQueryClient();
-  const groups = createQuery(() => ({
-    queryKey: scimKeys.groups(),
-    queryFn: ({ signal }) => listGroups(signal)
-  }));
+  const groups = createQuery(() => ({ queryKey: scimKeys.groups(), queryFn: ({ signal }) => listGroups(signal) }));
   const projects = createQuery(projectQueries.all);
-  const editable = $derived(
-    access.allows('PUT /api/v1/scim/groups/{scim_id}/mapping')
-  );
+  const editable = $derived(access.allows('PUT /api/v1/scim/groups/{scim_id}/mapping'));
   let current = $state<Group | null>(null);
   let role = $state<MappingDraft['role']>('');
   let scope = $state<MappingDraft['scope']>('assigned');
@@ -52,10 +37,7 @@
     current = group;
     role = group.mapping.role ?? '';
     scope = group.mapping.accessScope ?? 'assigned';
-    memberships = (group.mapping.projects ?? []).map((p) => ({
-      ...p,
-      id: crypto.randomUUID()
-    }));
+    memberships = (group.mapping.projects ?? []).map((p) => ({ ...p, id: crypto.randomUUID() }));
     write.reset();
   }
   async function submit(event: SubmitEvent) {
@@ -83,24 +65,22 @@
 <section class="card stack-card" aria-labelledby="scim-setup">
   <h2 id="scim-setup">Connect a directory</h2>
   <p class="section-help">
-    Use this installation’s public origin with <code>/scim/v2</code> as the base
-    URL. Create an installation-wide management token with the
+    Use this installation’s public origin with <code>/scim/v2</code> as the base URL. Create an installation-wide
+    management token with the
     <code>access</code>
     scope in
-    <a href={resolve('identity/tokens')}>Management tokens</a>, and supply it as
-    the Bearer credential in your directory.
+    <a href={resolve('identity/tokens')}>Management tokens</a>, and supply it as the Bearer credential in your
+    directory.
   </p>
   <p class="section-help">
     Discovery is available at <code>/ServiceProviderConfig</code>,
-    <code>/ResourceTypes</code>, and <code>/Schemas</code>. Users start with the
-    viewer role and assigned project access. Passwords are managed separately,
-    and SCIM does not create sign-in credentials.
+    <code>/ResourceTypes</code>, and <code>/Schemas</code>. Users start with the viewer role and assigned project
+    access. Passwords are managed separately, and SCIM does not create sign-in credentials.
   </p>
   <p class="section-help">
-    Group grants below combine with base user grants. Removing a group removes
-    its inherited access, while direct memberships remain. Disabling a user
-    revokes their sessions. An owner’s local takeover prevents further SCIM
-    edits to that identity.
+    Group grants below combine with base user grants. Removing a group removes its inherited access, while direct
+    memberships remain. Disabling a user revokes their sessions. An owner’s local takeover prevents further SCIM edits
+    to that identity.
   </p>
 </section>
 <QueryView
@@ -124,16 +104,10 @@
               {group.member_count} managed members · {group.mapping.role
                 ? roleLabels[group.mapping.role]
                 : 'No additional role'} · {group.mapping.projects?.length ?? 0}
-              {(group.mapping.projects?.length ?? 0) === 1
-                ? 'project'
-                : 'projects'}
+              {(group.mapping.projects?.length ?? 0) === 1 ? 'project' : 'projects'}
             </p>
           </div>
-          <button
-            class="button button-secondary button-sm"
-            disabled={write.busy}
-            onclick={() => edit(group)}
-          >
+          <button class="button button-secondary button-sm" disabled={write.busy} onclick={() => edit(group)}>
             {editable ? 'Edit' : 'View'}
             {group.display_name}
           </button>
@@ -141,23 +115,15 @@
     </ul>
   </section>
 </QueryView>
-{#if current}<form
-    class="card stack-card"
-    onsubmit={submit}
-    aria-label="SCIM group mapping"
-  >
+{#if current}<form class="card stack-card" onsubmit={submit} aria-label="SCIM group mapping">
     <h2>{current.display_name}</h2>
     <p class="section-help">
-      Edits revoke affected managed-user sessions. A directory update preserves
-      an omitted OLP extension, and explicitly supplied mappings replace these
-      values.
+      Edits revoke affected managed-user sessions. A directory update preserves an omitted OLP extension, and explicitly
+      supplied mappings replace these values.
     </p>
     <fieldset disabled={!editable || write.busy}>
       <div class="form-field">
-        <label for="scim-role">Additional installation role</label><select
-          id="scim-role"
-          bind:value={role}
-        >
+        <label for="scim-role">Additional installation role</label><select id="scim-role" bind:value={role}>
           <option value="">No additional role</option>
           {#each Object.entries(roleLabels) as [value, label] (value)}
             <option {value}>{label}</option>
@@ -165,25 +131,17 @@
         </select>
       </div>
       <div class="form-field">
-        <label for="scim-scope">Access scope</label><select
-          id="scim-scope"
-          bind:value={scope}
-        >
+        <label for="scim-scope">Access scope</label><select id="scim-scope" bind:value={scope}>
           {#each Object.entries(scopeLabels) as [value, label] (value)}
             <option {value}>{label}</option>
           {/each}
         </select><small>
-          Installation operations still require their existing role. Global
-          scope broadens access to all projects.
+          Installation operations still require their existing role. Global scope broadens access to all projects.
         </small>
       </div>
       <h3>Inherited project memberships</h3>
       {#each memberships as member (member.id)}<div class="membership">
-          <SelectField
-            label="Project"
-            error={write.fieldErrors[member.id]}
-            bind:value={member.value}
-          >
+          <SelectField label="Project" error={write.fieldErrors[member.id]} bind:value={member.value}>
             <option value="">Choose a project</option>
 
             {#each projects.data ?? [] as project (project.id)}
@@ -191,9 +149,7 @@
             {/each}
           </SelectField>
           <div class="form-field">
-            <label for={`scim-project-role-${member.id}`}>
-              Project role
-            </label><select
+            <label for={`scim-project-role-${member.id}`}> Project role </label><select
               id={`scim-project-role-${member.id}`}
               bind:value={member.role}
             >
@@ -205,8 +161,7 @@
           <button
             type="button"
             class="button button-quiet button-sm"
-            onclick={() =>
-              (memberships = memberships.filter((p) => p.id !== member.id))}
+            onclick={() => (memberships = memberships.filter((p) => p.id !== member.id))}
           >
             Remove membership
           </button>
@@ -216,11 +171,7 @@
         type="button"
         class="button button-secondary"
         disabled={memberships.length >= 100}
-        onclick={() =>
-          (memberships = [
-            ...memberships,
-            { id: crypto.randomUUID(), value: '', role: 'viewer' }
-          ])}
+        onclick={() => (memberships = [...memberships, { id: crypto.randomUUID(), value: '', role: 'viewer' }])}
       >
         Add project membership
       </button>

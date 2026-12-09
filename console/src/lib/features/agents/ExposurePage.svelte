@@ -29,10 +29,7 @@
   }}
 >
   <label class="form-field">
-    API key UUID (optional) <input
-      bind:value={key}
-      pattern={'[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}'}
-    />
+    API key UUID (optional) <input bind:value={key} pattern={'[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}'} />
   </label><button class="button button-secondary" type="submit">Filter</button>
 </form>
 <QueryView
@@ -48,13 +45,11 @@
     <table class="data-table">
       <thead>
         <tr>
-          <th scope="col">Dispatch / API key</th><th scope="col">State</th><th
+          <th scope="col">Dispatch / API key</th><th scope="col">State</th><th scope="col"> Currency </th><th
             scope="col"
           >
-            Currency
-          </th><th scope="col">Provisional cost / charge</th><th scope="col">
-            Observed cost / charge
-          </th><th scope="col">Bound violation</th>
+            Provisional cost / charge
+          </th><th scope="col"> Observed cost / charge </th><th scope="col">Bound violation</th>
         </tr>
       </thead><tbody>
         {#each exposure.data?.items ?? [] as value (value.id)}<tr>

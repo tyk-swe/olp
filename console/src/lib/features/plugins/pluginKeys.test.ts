@@ -10,14 +10,12 @@ it('keeps inventories separate and invalidates every affected view after install
   ];
   for (const entry of entries) client.setQueryData(entry.key, entry.value);
   client.setQueryData(['unrelated'], 'retained');
-  for (const entry of entries)
-    expect(client.getQueryData(entry.key)).toBe(entry.value);
+  for (const entry of entries) expect(client.getQueryData(entry.key)).toBe(entry.value);
   await client.invalidateQueries({ queryKey: pluginKeys.index() });
   expect(client.getQueryState(pluginKeys.index())?.isInvalidated).toBe(true);
   expect(client.getQueryState(pluginKeys.list())?.isInvalidated).toBe(false);
   await client.invalidateQueries({ queryKey: pluginKeys.root });
-  for (const entry of entries)
-    expect(client.getQueryState(entry.key)?.isInvalidated).toBe(true);
+  for (const entry of entries) expect(client.getQueryState(entry.key)?.isInvalidated).toBe(true);
   expect(client.getQueryState(['unrelated'])?.isInvalidated).toBe(false);
   client.clear();
 });

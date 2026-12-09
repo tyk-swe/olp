@@ -31,11 +31,7 @@
 </script>
 
 <PageTitle title="A2A task" />
-<PageHeader
-  title="Task"
-  description={taskID}
-  back={{ href: resolve('activity/tasks'), label: 'All A2A tasks' }}
->
+<PageHeader title="Task" description={taskID} back={{ href: resolve('activity/tasks'), label: 'All A2A tasks' }}>
   {#snippet actions()}
     {#if task.data && !task.isError}
       <button
@@ -85,8 +81,7 @@
     <section class="section" aria-labelledby="remote-fees">
       <h2 id="remote-fees">Remote message fees</h2>
       <p class="section-help">
-        Observed amounts are accounted usage. Unresolved exposure remains
-        reserved and is not a charge
+        Observed amounts are accounted usage. Unresolved exposure remains reserved and is not a charge
       </p>
       {#if !task.data.remote_fees.length}
         <EmptyState title="No remote message fees recorded" />
@@ -107,10 +102,7 @@
               {#each task.data.remote_fees as fee (fee.dispatch_id)}
                 <tr>
                   <td>
-                    <a
-                      class="table-link"
-                      href={resolve(`activity/runs/${fee.run_id}`)}
-                    >
+                    <a class="table-link" href={resolve(`activity/runs/${fee.run_id}`)}>
                       <code>{fee.run_id}</code>
                     </a>
                   </td>
@@ -140,11 +132,11 @@
           <table class="data-table">
             <thead>
               <tr>
-                <th scope="col">Request</th><th scope="col">Pricing</th><th
+                <th scope="col">Request</th><th scope="col">Pricing</th><th scope="col"> Observed cost / charge </th><th
                   scope="col"
                 >
-                  Observed cost / charge
-                </th><th scope="col">Unresolved cost / charge</th>
+                  Unresolved cost / charge
+                </th>
               </tr>
             </thead>
             <tbody>
@@ -154,13 +146,11 @@
                     {stateTitle(model.state)}
                   </td>
                   <td>
-                    {model.observed_cost ?? 'Unknown'} / {model.observed_charge ??
-                      'Unknown'}
+                    {model.observed_cost ?? 'Unknown'} / {model.observed_charge ?? 'Unknown'}
                     {model.currency ?? ''}
                   </td>
                   <td>
-                    {model.remaining_cost ?? 'Unknown'} / {model.remaining_charge ??
-                      'Unknown'}
+                    {model.remaining_cost ?? 'Unknown'} / {model.remaining_charge ?? 'Unknown'}
                     {model.currency ?? ''}
                   </td>
                 </tr>
@@ -191,23 +181,18 @@
               {#each task.data.callback_tools as tool (tool.dispatch_id)}
                 <tr>
                   <td>
-                    <a
-                      class="table-link"
-                      href={resolve(`activity/runs/${tool.run_id}`)}
-                    >
+                    <a class="table-link" href={resolve(`activity/runs/${tool.run_id}`)}>
                       <code>{tool.run_id}</code>
                     </a>
                   </td>
                   <td>{stateTitle(tool.state)}</td>
                   <td>{stateTitle(tool.pricing_state)}</td>
                   <td>
-                    {tool.observed_cost ?? 'Unknown'} / {tool.observed_charge ??
-                      'Unknown'}
+                    {tool.observed_cost ?? 'Unknown'} / {tool.observed_charge ?? 'Unknown'}
                     {tool.currency}
                   </td>
                   <td>
-                    {tool.remaining_cost ?? 'Unknown'} / {tool.remaining_charge ??
-                      'Unknown'}
+                    {tool.remaining_cost ?? 'Unknown'} / {tool.remaining_charge ?? 'Unknown'}
                     {tool.currency}
                   </td>
                 </tr>

@@ -8,8 +8,8 @@ for (const streamed of [false, true]) {
     const result = await askPlayground(page, streamed);
 
     await expect(result).toContainText(vendor.answer);
-    await expect(
-      result.getByText('Total tokens', { exact: true }).locator('..')
-    ).toContainText(String(vendor.inputTokens + vendor.outputTokens));
+    await expect(result.getByText('Total tokens', { exact: true }).locator('..')).toContainText(
+      String(vendor.inputTokens + vendor.outputTokens)
+    );
   });
 }

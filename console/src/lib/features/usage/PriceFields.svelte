@@ -6,11 +6,7 @@
     idPrefix,
     canEdit,
     values = $bindable()
-  }: {
-    idPrefix: string;
-    canEdit: boolean;
-    values: PriceFieldValues;
-  } = $props();
+  }: { idPrefix: string; canEdit: boolean; values: PriceFieldValues } = $props();
 </script>
 
 {#each priceInputs as field (field.key)}

@@ -2,10 +2,7 @@
   import { tick } from 'svelte';
   import Advanced from '#lib/components/Advanced.svelte';
   import { dateTimeLocalValue } from '#lib/format.js';
-  import {
-    dimensionLabels,
-    type UsageDraft
-  } from '#lib/features/usage/usageState.js';
+  import { dimensionLabels, type UsageDraft } from '#lib/features/usage/usageState.js';
 
   let {
     draft = $bindable(),
@@ -77,53 +74,28 @@
         Route <input bind:value={draft.route} placeholder="All routes" />
       </label>
       <label class="form-field">
-        Provider ID <input
-          bind:value={draft.provider_id}
-          class="mono"
-          placeholder="All providers"
-        />
+        Provider ID <input bind:value={draft.provider_id} class="mono" placeholder="All providers" />
       </label>
       <label class="form-field">
         Model <input bind:value={draft.model} placeholder="All models" />
       </label>
       <label class="form-field">
-        API key ID <input
-          bind:value={draft.api_key_id}
-          class="mono"
-          placeholder="All keys"
-        />
+        API key ID <input bind:value={draft.api_key_id} class="mono" placeholder="All keys" />
       </label>
       <label class="form-field">
-        Operation <input
-          bind:value={draft.operation}
-          placeholder="All operations"
-        />
+        Operation <input bind:value={draft.operation} placeholder="All operations" />
       </label>
       <label class="form-field">
-        Project ID <input
-          bind:value={draft.project_id}
-          class="mono"
-          placeholder="All projects"
-        />
+        Project ID <input bind:value={draft.project_id} class="mono" placeholder="All projects" />
       </label>
       <label class="form-field">
-        Session ID <input
-          bind:value={draft.session_id}
-          class="mono"
-          placeholder="All sessions"
-        />
+        Session ID <input bind:value={draft.session_id} class="mono" placeholder="All sessions" />
       </label>
       <label class="form-field">
-        Attribution key <input
-          bind:value={draft.attribution_key}
-          placeholder="e.g. team"
-        />
+        Attribution key <input bind:value={draft.attribution_key} placeholder="e.g. team" />
       </label>
       <label class="form-field">
-        Attribution value <input
-          bind:value={draft.attribution_value}
-          placeholder="Any value"
-        />
+        Attribution value <input bind:value={draft.attribution_value} placeholder="Any value" />
       </label>
     </div>
   </Advanced>

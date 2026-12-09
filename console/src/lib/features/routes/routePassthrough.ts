@@ -40,9 +40,7 @@ export function parsePassthroughLines(text: string): string[] {
     .filter((line) => line !== '');
 }
 
-export function validatePassthroughConfig(
-  config: PassthroughConfig | null | undefined
-): string | null {
+export function validatePassthroughConfig(config: PassthroughConfig | null | undefined): string | null {
   if (!config) return null;
   if (!config.acknowledge_opaque_unmetered)
     return 'Pass-through requires acknowledging opaque provider state and unmetered work.';
@@ -54,11 +52,7 @@ export function validatePassthroughConfig(
     config.methods.some((method) => !PASSTHROUGH_METHODS.includes(method))
   )
     return 'Choose distinct pass-through methods.';
-  if (
-    !config.paths.length ||
-    config.paths.length > 32 ||
-    new Set(config.paths).size !== config.paths.length
-  )
+  if (!config.paths.length || config.paths.length > 32 || new Set(config.paths).size !== config.paths.length)
     return 'Declare 1 to 32 pass-through path patterns.';
   for (const pattern of config.paths) {
     if (
@@ -73,10 +67,7 @@ export function validatePassthroughConfig(
         .slice(1)
         .some(
           (segment) =>
-            segment === '' ||
-            segment === '.' ||
-            segment === '..' ||
-            (segment.includes('*') && segment !== '*')
+            segment === '' || segment === '.' || segment === '..' || (segment.includes('*') && segment !== '*')
         )
     )
       return 'Pass-through path patterns are anchored segment paths where * is a whole segment.';
@@ -99,11 +90,7 @@ export function validatePassthroughConfig(
         header !==
           header
             .toLowerCase()
-            .replace(
-              /(^|-)([a-z])/g,
-              (_, prefix: string, letter: string) =>
-                prefix + letter.toUpperCase()
-            ) ||
+            .replace(/(^|-)([a-z])/g, (_, prefix: string, letter: string) => prefix + letter.toUpperCase()) ||
         header.toLowerCase().startsWith('x-olp-') ||
         forbiddenHeaders.has(header.toLowerCase())
     )

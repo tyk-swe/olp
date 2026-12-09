@@ -8,10 +8,8 @@ it('keeps previous gateway epochs read only while the next page loads', async ()
   serve(
     (request) => {
       const url = new URL(request.url);
-      if (url.pathname === '/api/v1/health/ready')
-        return json({ status: 'ready', generation: 1 });
-      if (url.pathname !== '/api/v1/request-metadata/gateway-epochs')
-        return new Promise<Response>(() => {});
+      if (url.pathname === '/api/v1/health/ready') return json({ status: 'ready', generation: 1 });
+      if (url.pathname !== '/api/v1/request-metadata/gateway-epochs') return new Promise<Response>(() => {});
       return url.searchParams.has('cursor')
         ? new Promise<Response>(() => {})
         : json({
@@ -36,20 +34,12 @@ it('keeps previous gateway epochs read only while the next page loads', async ()
     ['read', 'settings', 'usage']
   );
   const { target } = mountWithState(HealthPage, undefined, { attach: true });
-  await eventually(() =>
-    expect(findButton(target, 'Acknowledge epoch')?.disabled).toBe(false)
-  );
+  await eventually(() => expect(findButton(target, 'Acknowledge epoch')?.disabled).toBe(false));
 
-  const pages = target.querySelector(
-    'nav[aria-label="Unresolved gateway epoch pages"]'
-  )!;
-  [...pages.querySelectorAll('button')]
-    .find((button) => button.textContent?.trim() === 'Next')!
-    .click();
+  const pages = target.querySelector('nav[aria-label="Unresolved gateway epoch pages"]')!;
+  [...pages.querySelectorAll('button')].find((button) => button.textContent?.trim() === 'Next')!.click();
 
-  await eventually(() =>
-    expect(findButton(target, 'Acknowledge epoch')?.disabled).toBe(true)
-  );
+  await eventually(() => expect(findButton(target, 'Acknowledge epoch')?.disabled).toBe(true));
 });
 
 it('skips usage completeness polling when the user lacks usage permission', async () => {
@@ -58,10 +48,8 @@ it('skips usage completeness polling when the user lacks usage permission', asyn
     (request) => {
       const path = new URL(request.url).pathname;
       requested(path);
-      if (path === '/api/v1/health/ready')
-        return json({ status: 'ready', generation: 1 });
-      if (path === '/api/v1/provider-health')
-        return json({ window_minutes: 15, items: [] });
+      if (path === '/api/v1/health/ready') return json({ status: 'ready', generation: 1 });
+      if (path === '/api/v1/provider-health') return json({ window_minutes: 15, items: [] });
       if (path === '/api/v1/runtime-generations') return json({ items: [] });
       return json({ title: 'Forbidden', status: 403 }, 403);
     },
@@ -69,9 +57,7 @@ it('skips usage completeness polling when the user lacks usage permission', asyn
   );
   const { target } = mountWithState(HealthPage, undefined, { attach: true });
 
-  await eventually(() =>
-    expect(target.textContent).toContain('Background workers')
-  );
+  await eventually(() => expect(target.textContent).toContain('Background workers'));
   expect(requested).not.toHaveBeenCalledWith('/api/v1/usage/completeness');
   expect(target.textContent).not.toContain('Usage accounting');
 });

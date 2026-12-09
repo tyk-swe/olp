@@ -1,8 +1,7 @@
 <script lang="ts">
   import NavIcon from '#lib/components/NavIcon.svelte';
 
-  let { items }: { items: readonly { label: string; done: boolean }[] } =
-    $props();
+  let { items }: { items: readonly { label: string; done: boolean }[] } = $props();
 </script>
 
 <ol class="checklist" aria-label="Provider activation requirements">

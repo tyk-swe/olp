@@ -4,10 +4,7 @@
   import NavIcon from '#lib/components/NavIcon.svelte';
   import type { PaletteEntry } from '#lib/shell/navigation.js';
 
-  let {
-    entries,
-    onClose
-  }: { entries: readonly PaletteEntry[]; onClose: () => void } = $props();
+  let { entries, onClose }: { entries: readonly PaletteEntry[]; onClose: () => void } = $props();
 
   const id = $props.id();
   let dialog: HTMLDialogElement;
@@ -49,9 +46,7 @@
       event.preventDefault();
       const step = event.key === 'ArrowDown' ? 1 : -1;
       cursor = (cursor + step + matches.length) % Math.max(matches.length, 1);
-      document
-        .getElementById(`${id}-${cursor}`)
-        ?.scrollIntoView({ block: 'nearest' });
+      document.getElementById(`${id}-${cursor}`)?.scrollIntoView({ block: 'nearest' });
       return;
     }
     if (event.key === 'Enter') {
@@ -78,9 +73,7 @@
       role="combobox"
       aria-expanded="true"
       aria-controls="{id}-list"
-      aria-activedescendant={selected
-        ? `${id}-${matches.indexOf(selected)}`
-        : undefined}
+      aria-activedescendant={selected ? `${id}-${matches.indexOf(selected)}` : undefined}
       autocomplete="off"
       spellcheck="false"
       bind:value={query}
@@ -105,10 +98,7 @@
             onclick={() => choose(entry)}
             onpointermove={() => (cursor = index)}
           >
-            <NavIcon
-              name={entry.group === 'Create' ? 'plus' : entry.icon}
-              size={16}
-            />
+            <NavIcon name={entry.group === 'Create' ? 'plus' : entry.icon} size={16} />
             <span>{entry.label}</span>
           </div>
         {/each}

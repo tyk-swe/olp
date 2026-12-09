@@ -46,11 +46,7 @@ it('does not display an unknown limit or unmeasured context as zero', () => {
   const panel = preview({
     ...decision,
     context_length: null,
-    context_window: {
-      input_breakdown: null,
-      remaining_tokens: null,
-      retained_context_unknown: true
-    },
+    context_window: { input_breakdown: null, remaining_tokens: null, retained_context_unknown: true },
     requested_output_tokens: null,
     estimate_provenance: null
   });
@@ -67,14 +63,9 @@ it('does not display an unknown limit or unmeasured context as zero', () => {
 
 function preview(row: typeof decision): HTMLElement {
   const target = document.createElement('div');
-  const component = mount(RoutingDecisions, {
-    target,
-    props: { rows: decisionRows([row]) }
-  });
+  const component = mount(RoutingDecisions, { target, props: { rows: decisionRows([row]) } });
   onTestFinished(() => unmount(component));
-  const panel = target.querySelector<HTMLElement>(
-    'section[aria-label="Context window"]'
-  );
+  const panel = target.querySelector<HTMLElement>('section[aria-label="Context window"]');
   if (!panel) throw new Error('Missing context window preview');
   return panel;
 }

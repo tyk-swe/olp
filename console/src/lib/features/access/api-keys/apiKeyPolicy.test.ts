@@ -1,36 +1,19 @@
 import { expect, it } from 'vitest';
 import type { ApiKey } from '#lib/domain/api-keys/api.js';
-import {
-  buildApiKeyPolicyInput,
-  compileApiKeyPolicy,
-  createApiKeyFormState
-} from './apiKeyPolicy';
+import { buildApiKeyPolicyInput, compileApiKeyPolicy, createApiKeyFormState } from './apiKeyPolicy';
 import { validateApiKey } from './keyValidation';
 
 it('checks the default priority against the highest permitted priority', () => {
-  expect(
-    validateApiKey({ name: 'key', priority: 'critical', maxPriority: 'high' })
-  ).toHaveProperty('priority');
-  expect(validateApiKey({ name: 'key', maxPriority: 'low' })).toHaveProperty(
-    'priority'
-  );
-  expect(
-    validateApiKey({ name: 'key', priority: 'low', maxPriority: 'high' })
-  ).not.toHaveProperty('priority');
-  expect(
-    validateApiKey({ name: 'key', priority: 'high', maxPriority: 'high' })
-  ).not.toHaveProperty('priority');
+  expect(validateApiKey({ name: 'key', priority: 'critical', maxPriority: 'high' })).toHaveProperty('priority');
+  expect(validateApiKey({ name: 'key', maxPriority: 'low' })).toHaveProperty('priority');
+  expect(validateApiKey({ name: 'key', priority: 'low', maxPriority: 'high' })).not.toHaveProperty('priority');
+  expect(validateApiKey({ name: 'key', priority: 'high', maxPriority: 'high' })).not.toHaveProperty('priority');
 });
 
 it('includes workflow run limits in a key policy', () => {
   const form = {
     ...createApiKeyFormState(null),
-    runLimits: {
-      max_iterations: 3,
-      max_tool_calls: 0,
-      max_concurrent_runs: 2,
-      max_run_cost: '0.25'
-    }
+    runLimits: { max_iterations: 3, max_tool_calls: 0, max_concurrent_runs: 2, max_run_cost: '0.25' }
   };
   expect(buildApiKeyPolicyInput(form).run_limits).toEqual(form.runLimits);
 });
@@ -91,10 +74,7 @@ it('serializes chosen key permissions and limits without adding access', () => {
     forbidResponseCache: true,
     limitTemplate: ' standard ',
     allowedAttributionKeys: ['department'],
-    attributionPolicy: {
-      required: 'department',
-      defaults: [{ id: 'row', key: 'department', value: 'research' }]
-    },
+    attributionPolicy: { required: 'department', defaults: [{ id: 'row', key: 'department', value: 'research' }] },
     priority: 'high',
     maxPriority: 'critical'
   };
@@ -157,11 +137,7 @@ it('preserves configured key permissions, spending limits and expiry when editin
     attribution_defaults: { department: 'research' },
     run_limits: { max_iterations: 4, max_tool_calls: 6, max_run_cost: '1' },
     end_user_source: 'header',
-    end_user_policy: {
-      limit_template: 'paid',
-      defaults: {},
-      overrides: { ['a'.repeat(64)]: { cost_basis: 'cost' } }
-    },
+    end_user_policy: { limit_template: 'paid', defaults: {}, overrides: { ['a'.repeat(64)]: { cost_basis: 'cost' } } },
     route_limits: {
       'route-a': {
         requests_per_minute: 25,
@@ -173,13 +149,7 @@ it('preserves configured key permissions, spending limits and expiry when editin
         cost_basis: 'charge'
       }
     },
-    budget: {
-      daily: window,
-      monthly: window,
-      weekly: window,
-      unpriced_attempts: 0,
-      cost_basis: 'charge'
-    },
+    budget: { daily: window, monthly: window, weekly: window, unpriced_attempts: 0, cost_basis: 'charge' },
     expires_at: '2030-01-03T12:45:36Z',
     etag: 'etag',
     created_at: '2026-01-01',
@@ -189,9 +159,7 @@ it('preserves configured key permissions, spending limits and expiry when editin
   const saved = buildApiKeyPolicyInput(state, key);
   expect(saved.end_user_policy?.limit_template).toBe('paid');
   expect(saved.end_user_policy?.defaults).not.toHaveProperty('cost_basis');
-  expect(saved.end_user_policy?.overrides?.['a'.repeat(64)]?.cost_basis).toBe(
-    'cost'
-  );
+  expect(saved.end_user_policy?.overrides?.['a'.repeat(64)]?.cost_basis).toBe('cost');
   expect(saved.route_limits).toEqual(key.route_limits);
   expect(saved).not.toHaveProperty('cost_basis');
   expect(saved).toMatchObject({
@@ -218,11 +186,7 @@ it('preserves configured key permissions, spending limits and expiry when editin
     run_limits: key.run_limits
   });
   expect(saved).not.toHaveProperty('expires_at');
-  const compiled = compileApiKeyPolicy(
-    state,
-    { kind: 'update', key },
-    new Date('2040-01-01')
-  );
+  const compiled = compileApiKeyPolicy(state, { kind: 'update', key }, new Date('2040-01-01'));
   expect(compiled.ok).toBe(true);
   if (compiled.ok && compiled.command.kind === 'update') {
     expect(compiled.command.key).toBe(key);
@@ -231,9 +195,7 @@ it('preserves configured key permissions, spending limits and expiry when editin
     expect(compiled.command.input.scopes).toEqual(key.scopes);
   }
   const changed = { ...state, expiresAt: '2031-02-04T03:30' };
-  expect(buildApiKeyPolicyInput(changed, key).expires_at).toBe(
-    new Date(changed.expiresAt).toISOString()
-  );
+  expect(buildApiKeyPolicyInput(changed, key).expires_at).toBe(new Date(changed.expiresAt).toISOString());
 });
 
 it('opens an older key without optional limits or allowlists for editing', () => {
@@ -257,32 +219,24 @@ it('opens an older key without optional limits or allowlists for editing', () =>
     created_at: '2026-01-01',
     regional_limits: {}
   };
-  expect(buildApiKeyPolicyInput(createApiKeyFormState(key), key)).toMatchObject(
-    {
-      allowed_toolsets: [],
-      allowed_agents: [],
-      allowed_route_groups: [],
-      allowed_cidrs: [],
-      requests_per_minute: null,
-      tokens_per_minute: null,
-      max_concurrency: null,
-      run_limits: null,
-      weekly_cost_limit: null,
-      required_attribution_keys: [],
-      attribution_defaults: {}
-    }
-  );
+  expect(buildApiKeyPolicyInput(createApiKeyFormState(key), key)).toMatchObject({
+    allowed_toolsets: [],
+    allowed_agents: [],
+    allowed_route_groups: [],
+    allowed_cidrs: [],
+    requests_per_minute: null,
+    tokens_per_minute: null,
+    max_concurrency: null,
+    run_limits: null,
+    weekly_cost_limit: null,
+    required_attribution_keys: [],
+    attribution_defaults: {}
+  });
 });
 
 it('requires a name and limits its length after trimming', () => {
-  expect(validateApiKey({ name: '  ' })).toHaveProperty(
-    'name',
-    'Enter a name.'
-  );
-  expect(validateApiKey({ name: 'x'.repeat(101) })).toHaveProperty(
-    'name',
-    'Use 100 characters or fewer.'
-  );
+  expect(validateApiKey({ name: '  ' })).toHaveProperty('name', 'Enter a name.');
+  expect(validateApiKey({ name: 'x'.repeat(101) })).toHaveProperty('name', 'Use 100 characters or fewer.');
   expect(validateApiKey({ name: ` ${'x'.repeat(100)} ` })).toEqual({});
 });
 
@@ -290,10 +244,7 @@ it.each(['requestsPerMinute', 'tokensPerMinute', 'maxConcurrency'] as const)(
   'requires a positive whole number for %s when provided',
   (field) => {
     for (const value of [0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY]) {
-      expect(validateApiKey({ name: 'key', [field]: value })).toHaveProperty(
-        field,
-        'Use a positive whole number.'
-      );
+      expect(validateApiKey({ name: 'key', [field]: value })).toHaveProperty(field, 'Use a positive whole number.');
     }
     expect(validateApiKey({ name: 'key', [field]: 1 })).toEqual({});
   }
@@ -302,9 +253,7 @@ it.each(['requestsPerMinute', 'tokensPerMinute', 'maxConcurrency'] as const)(
 it.each(['requestsPerMinute', 'maxConcurrency'] as const)(
   'rejects %s above 2147483647 and accepts 2147483647',
   (field) => {
-    expect(validateApiKey({ name: 'key', [field]: 2147483648 })).toHaveProperty(
-      field
-    );
+    expect(validateApiKey({ name: 'key', [field]: 2147483648 })).toHaveProperty(field);
     expect(validateApiKey({ name: 'key', [field]: 2147483647 })).toEqual({});
   }
 );
@@ -312,26 +261,10 @@ it.each(['requestsPerMinute', 'maxConcurrency'] as const)(
 it.each(['dailyCostLimit', 'weeklyCostLimit', 'monthlyCostLimit'] as const)(
   'validates the precision and positivity of %s',
   (field) => {
-    for (const value of [
-      '0',
-      '0.000',
-      '-1',
-      '.1',
-      '1.',
-      '1e3',
-      '1234567890123',
-      '0.1234567890123'
-    ]) {
-      expect(validateApiKey({ name: 'key', [field]: value })).toHaveProperty(
-        field
-      );
+    for (const value of ['0', '0.000', '-1', '.1', '1.', '1e3', '1234567890123', '0.1234567890123']) {
+      expect(validateApiKey({ name: 'key', [field]: value })).toHaveProperty(field);
     }
-    for (const value of [
-      '',
-      '  ',
-      ' 0.000000000001 ',
-      '123456789012.123456789012'
-    ]) {
+    for (const value of ['', '  ', ' 0.000000000001 ', '123456789012.123456789012']) {
       expect(validateApiKey({ name: 'key', [field]: value })).toEqual({});
     }
   }
@@ -339,28 +272,21 @@ it.each(['dailyCostLimit', 'weeklyCostLimit', 'monthlyCostLimit'] as const)(
 
 it('requires a valid future expiry relative to the supplied clock', () => {
   const now = new Date('2030-01-02T12:00');
-  expect(
-    validateApiKey({ name: 'key', now, expiresAt: 'invalid' })
-  ).toHaveProperty('expiresAt', 'Enter a valid expiry date and time.');
+  expect(validateApiKey({ name: 'key', now, expiresAt: 'invalid' })).toHaveProperty(
+    'expiresAt',
+    'Enter a valid expiry date and time.'
+  );
   for (const expiresAt of ['2030-01-01T12:00', '2030-01-02T12:00']) {
     expect(validateApiKey({ name: 'key', now, expiresAt })).toHaveProperty(
       'expiresAt',
       'Choose an expiry in the future.'
     );
   }
-  expect(
-    validateApiKey({ name: 'key', now, expiresAt: '2030-01-03T12:00' })
-  ).toEqual({});
+  expect(validateApiKey({ name: 'key', now, expiresAt: '2030-01-03T12:00' })).toEqual({});
 });
 
 it('reports network and limit errors together so the form can correct them', () => {
-  expect(
-    validateApiKey({
-      name: '',
-      allowedCIDRs: '192.0.2.1/33',
-      requestsPerMinute: 0
-    })
-  ).toMatchObject({
+  expect(validateApiKey({ name: '', allowedCIDRs: '192.0.2.1/33', requestsPerMinute: 0 })).toMatchObject({
     name: 'Enter a name.',
     allowedCIDRs: expect.stringContaining('Use IPv4 or IPv6 CIDR ranges'),
     requestsPerMinute: 'Use a positive whole number.'
@@ -368,64 +294,31 @@ it('reports network and limit errors together so the form can correct them', () 
 });
 
 it('compiles only valid project-scoped policies into creation commands', () => {
-  const form = {
-    ...createApiKeyFormState(),
-    name: 'Key',
-    allowedRouteGroups: 'research'
-  };
+  const form = { ...createApiKeyFormState(), name: 'Key', allowedRouteGroups: 'research' };
   const now = new Date('2030-01-01T00:00:00Z');
   const invalid = compileApiKeyPolicy(form, { kind: 'create' }, now);
-  expect(invalid).toMatchObject({
-    ok: false,
-    formError: 'Route groups require a project-scoped key.'
-  });
-  const valid = compileApiKeyPolicy(
-    { ...form, projectId: 'project' },
-    { kind: 'create' },
-    now
-  );
+  expect(invalid).toMatchObject({ ok: false, formError: 'Route groups require a project-scoped key.' });
+  const valid = compileApiKeyPolicy({ ...form, projectId: 'project' }, { kind: 'create' }, now);
   expect(valid).toMatchObject({
     ok: true,
-    command: {
-      kind: 'create',
-      input: { project_id: 'project', allowed_route_groups: ['research'] }
-    }
+    command: { kind: 'create', input: { project_id: 'project', allowed_route_groups: ['research'] } }
   });
 });
 
 it('returns field errors for invalid expiry and numeric values before serialization', () => {
-  const form = {
-    ...createApiKeyFormState(),
-    name: 'Key',
-    expiresAt: 'invalid',
-    requestsPerMinute: '9007199254740993'
-  };
-  const invalid = compileApiKeyPolicy(
-    form,
-    { kind: 'create' },
-    new Date('2030-01-01T00:00:00Z')
-  );
+  const form = { ...createApiKeyFormState(), name: 'Key', expiresAt: 'invalid', requestsPerMinute: '9007199254740993' };
+  const invalid = compileApiKeyPolicy(form, { kind: 'create' }, new Date('2030-01-01T00:00:00Z'));
   expect(invalid).toMatchObject({
     ok: false,
-    errors: {
-      expiresAt: 'Enter a valid expiry date and time.',
-      requestsPerMinute: 'Use a positive whole number.'
-    }
+    errors: { expiresAt: 'Enter a valid expiry date and time.', requestsPerMinute: 'Use a positive whole number.' }
   });
 });
 
 it('rejects a half-typed expiry input instead of creating a non-expiring key', () => {
   const form = { ...createApiKeyFormState(), name: 'Key', expiresAt: '' };
-  const invalid = compileApiKeyPolicy(
-    form,
-    { kind: 'create' },
-    new Date('2030-01-01T00:00:00Z'),
-    true
-  );
+  const invalid = compileApiKeyPolicy(form, { kind: 'create' }, new Date('2030-01-01T00:00:00Z'), true);
   expect(invalid).toMatchObject({
     ok: false,
-    errors: {
-      expiresAt: 'Enter a complete date and time, or leave it blank.'
-    }
+    errors: { expiresAt: 'Enter a complete date and time, or leave it blank.' }
   });
 });

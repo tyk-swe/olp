@@ -2,15 +2,7 @@
   import { page } from '$app/state';
   import { slidingIndicator } from '#lib/components/indicator.js';
   import { activeTab, type TabLink } from '#lib/components/tabLinks.js';
-  let {
-    tabs,
-    label,
-    active
-  }: {
-    tabs: readonly TabLink[];
-    label: string;
-    active?: string;
-  } = $props();
+  let { tabs, label, active }: { tabs: readonly TabLink[]; label: string; active?: string } = $props();
   const current = $derived(active ?? activeTab(page.url.pathname, tabs)?.href);
 </script>
 
@@ -55,8 +47,8 @@
     inset: 0;
     background: var(--surface-hover);
     clip-path: inset(
-      0 calc(100% - var(--indicator-x, 0px) - var(--indicator-w, 0) * 1px) 0
-        var(--indicator-x, 0px) round var(--radius-pill)
+      0 calc(100% - var(--indicator-x, 0px) - var(--indicator-w, 0) * 1px) 0 var(--indicator-x, 0px) round
+        var(--radius-pill)
     );
     opacity: 0;
   }

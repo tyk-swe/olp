@@ -16,10 +16,7 @@ export function useServiceCapabilities() {
       return capabilities.data?.management_network_restricted === true;
     },
     get limitsEnforced() {
-      return (
-        capabilities.data !== undefined &&
-        capabilities.data.limits_enforced !== false
-      );
+      return capabilities.data !== undefined && capabilities.data.limits_enforced !== false;
     },
     get pending() {
       return capabilities.isPending;

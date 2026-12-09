@@ -1,22 +1,11 @@
 import { validated, type Validation } from '#lib/editing/validation.js';
-import {
-  ConfigurationDraft,
-  type ConfigurationPatch
-} from './configurationDraft.svelte';
+import { ConfigurationDraft, type ConfigurationPatch } from './configurationDraft.svelte';
 import { ProviderCreateDraft, ProviderEditDraft } from './providerDraft.svelte';
 import type { ExternalCredentialReference } from './credentials';
 import { parseExternalReference } from './externalReference';
 import { nativeObject } from '#lib/nativeJson.js';
-import type {
-  Provider,
-  ProviderKind,
-  ProviderKindCapability
-} from '#lib/domain/providers/api.js';
-import type {
-  CreateProviderInput,
-  ProviderAuthMode,
-  UpdateProviderInput
-} from '#lib/features/providers/providers.js';
+import type { Provider, ProviderKind, ProviderKindCapability } from '#lib/domain/providers/api.js';
+import type { CreateProviderInput, ProviderAuthMode, UpdateProviderInput } from '#lib/features/providers/providers.js';
 import type { ProviderPreset } from '#lib/features/providers/models.js';
 import { pluginOptionFields } from './profiles';
 import type { ProviderProfile } from './providerProfiles';
@@ -48,16 +37,8 @@ export type ProviderDraft = ProviderEditValues & {
   credentialHeaders: string;
 };
 
-export function emptyProviderOptions(): NonNullable<
-  Provider['configuration']['options']
-> {
-  return {
-    vendor_id: null,
-    limits: null,
-    credential_headers: [],
-    models: {},
-    shared_token_quotas: []
-  };
+export function emptyProviderOptions(): NonNullable<Provider['configuration']['options']> {
+  return { vendor_id: null, limits: null, credential_headers: [], models: {}, shared_token_quotas: [] };
 }
 
 export function createProviderDraft(
@@ -80,10 +61,7 @@ export function createProviderDraft(
   );
 }
 
-export function setProviderDraftKind(
-  draft: ProviderDraft,
-  kind: ProviderKind
-): void {
+export function setProviderDraftKind(draft: ProviderDraft, kind: ProviderKind): void {
   if (draft.kind === kind) return;
   // Connector fields are kind-specific. Carrying an Azure resource endpoint or
   // a preset-resolved URL into the next connector silently persists a value the
@@ -93,9 +71,7 @@ export function setProviderDraftKind(
   draft.document.patch([
     [['kind'], kind],
     [['profile_id'], undefined],
-    ...(hadProfile
-      ? ([[['batch_storage'], null]] as ConfigurationPatch[])
-      : []),
+    ...(hadProfile ? ([[['batch_storage'], null]] as ConfigurationPatch[]) : []),
     [['profile_revision'], undefined],
     [['options'], undefined],
     [['endpoint'], null],
@@ -115,34 +91,24 @@ export function selectProviderPreset(
   spec: ProviderKindCapability,
   presetId: string
 ): ProviderPreset | null {
-  const previous = spec.presets.find(
-    (candidate) => candidate.id === draft.presetId
-  );
-  const preset = presetId
-    ? spec.presets.find((candidate) => candidate.id === presetId)
-    : undefined;
-  if (presetId && !preset)
-    throw new Error('The selected provider preset is unavailable.');
+  const previous = spec.presets.find((candidate) => candidate.id === draft.presetId);
+  const preset = presetId ? spec.presets.find((candidate) => candidate.id === presetId) : undefined;
+  if (presetId && !preset) throw new Error('The selected provider preset is unavailable.');
 
   const changedPreset = draft.presetId !== presetId;
   // A preset's profile follows the preset only while the operator has not
   // chosen another: an untouched profile is replaced, a chosen one is kept.
   const followPresetProfile =
-    draft.profileId === (previous?.profile_id ?? '') &&
-    draft.profileRevision === (previous?.profile_revision ?? '');
+    draft.profileId === (previous?.profile_id ?? '') && draft.profileRevision === (previous?.profile_revision ?? '');
   const nextProfileId = preset?.profile_id ?? '';
   const nextProfileRevision = preset?.profile_revision ?? '';
 
   draft.document.patch([
-    ...(changedPreset
-      ? ([[['options'], undefined]] as ConfigurationPatch[])
-      : []),
+    ...(changedPreset ? ([[['options'], undefined]] as ConfigurationPatch[]) : []),
     ...(followPresetProfile
       ? ([
           [['profile_id'], nextProfileId || undefined],
-          ...(draft.profileId !== nextProfileId
-            ? ([[['batch_storage'], null]] as ConfigurationPatch[])
-            : []),
+          ...(draft.profileId !== nextProfileId ? ([[['batch_storage'], null]] as ConfigurationPatch[]) : []),
           [['profile_revision'], nextProfileRevision || undefined]
         ] as ConfigurationPatch[])
       : []),
@@ -169,44 +135,27 @@ export function selectProviderPreset(
 
 export function selectPluginProfile(
   values: ProviderEditValues & { credential?: string },
-  profile:
-    | Pick<
-        ProviderProfile,
-        'id' | 'revision' | 'options_schema' | 'authentication'
-      >
-    | undefined
+  profile: Pick<ProviderProfile, 'id' | 'revision' | 'options_schema' | 'authentication'> | undefined
 ): void {
   const nextProfileId = profile?.id ?? '';
   const nextProfileRevision = profile?.revision ?? '';
-  if (
-    values.profileId !== nextProfileId ||
-    values.profileRevision !== nextProfileRevision
-  ) {
+  if (values.profileId !== nextProfileId || values.profileRevision !== nextProfileRevision) {
     values.credential = '';
   }
   const authentication = profile?.authentication[0];
   const previousProfileId = values.document.text(['profile_id']);
   const updates: ConfigurationPatch[] = [
     [['profile_id'], nextProfileId || undefined],
-    ...(previousProfileId !== nextProfileId
-      ? ([[['batch_storage'], null]] as ConfigurationPatch[])
-      : []),
+    ...(previousProfileId !== nextProfileId ? ([[['batch_storage'], null]] as ConfigurationPatch[]) : []),
     [['profile_revision'], nextProfileRevision || undefined],
     [['endpoint'], null],
-    ...(authentication
-      ? ([[['auth_mode'], authentication]] as ConfigurationPatch[])
-      : [])
+    ...(authentication ? ([[['auth_mode'], authentication]] as ConfigurationPatch[]) : [])
   ];
   const options = values.document.at(['options', 'plugin_options']);
   if (nativeObject(options)) {
     const declared = pluginOptionFields(profile).map((option) => option.name);
-    const kept = Object.entries(options).filter(([name]) =>
-      declared.includes(name)
-    );
-    updates.push([
-      ['options', 'plugin_options'],
-      kept.length ? Object.fromEntries(kept) : undefined
-    ]);
+    const kept = Object.entries(options).filter(([name]) => declared.includes(name));
+    updates.push([['options', 'plugin_options'], kept.length ? Object.fromEntries(kept) : undefined]);
   }
   values.document.patch(updates);
 }
@@ -225,51 +174,29 @@ export function buildCreateProviderInput(
           credential_reference:
             credentialReference ??
             (() => {
-              const parsed = parseExternalReference(
-                draft.externalCredentialReference
-              );
+              const parsed = parseExternalReference(draft.externalCredentialReference);
               return parsed.ok ? parsed.value : undefined;
             })()
         }
       : {}),
-    credential:
-      requiresCredential(spec, draft.authMode) && !draft.useExternalCredential
-        ? draft.credential
-        : undefined,
+    credential: requiresCredential(spec, draft.authMode) && !draft.useExternalCredential ? draft.credential : undefined,
     model: draft.model.trim() || undefined,
     display_name: draft.model.trim() ? draft.name.trim() : undefined
   };
 }
 
-export function providerEditValues(
-  current: Pick<Provider, 'name' | 'configuration'>
-): ProviderEditValues {
-  return new ProviderEditDraft(
-    current.name,
-    current.configuration,
-    current.configuration.kind
-  );
+export function providerEditValues(current: Pick<Provider, 'name' | 'configuration'>): ProviderEditValues {
+  return new ProviderEditDraft(current.name, current.configuration, current.configuration.kind);
 }
 
-export function buildUpdateProviderInput(
-  values: ProviderEditValues
-): UpdateProviderInput {
-  return {
-    name: values.name.trim(),
-    configuration: values.document.configuration()
-  };
+export function buildUpdateProviderInput(values: ProviderEditValues): UpdateProviderInput {
+  return { name: values.name.trim(), configuration: values.document.configuration() };
 }
 
-export function validateModelNames(
-  value: string
-): Validation<string[], 'manualModelNames'> {
+export function validateModelNames(value: string): Validation<string[], 'manualModelNames'> {
   const names = parseManualModelNames(value);
   return validated(
-    {
-      manualModelNames: names.length
-        ? undefined
-        : 'Enter at least one upstream model identifier.'
-    },
+    { manualModelNames: names.length ? undefined : 'Enter at least one upstream model identifier.' },
     () => names
   );
 }

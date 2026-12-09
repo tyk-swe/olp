@@ -4,10 +4,7 @@
   import QueryView from '#lib/components/QueryView.svelte';
   import PageHeader from '#lib/components/PageHeader.svelte';
   import ProviderBulkModels from './ProviderBulkModels.svelte';
-  import {
-    focusErrorSummary,
-    focusFormError
-  } from '#lib/editing/focusError.js';
+  import { focusErrorSummary, focusFormError } from '#lib/editing/focusError.js';
   import { resolve } from '$app/paths';
   import ConflictNotice from '#lib/components/ConflictNotice.svelte';
   import ReadOnlyNote from '#lib/components/ReadOnlyNote.svelte';
@@ -20,18 +17,11 @@
   import ProviderValidationIssues from '#lib/features/providers/ProviderValidationIssues.svelte';
   import { useProviderWizard } from '#lib/features/providers/wizard/wizard.svelte.js';
 
-  let {
-    copyFrom,
-    onAddAnother
-  }: { copyFrom: string | null; onAddAnother: () => void } = $props();
+  let { copyFrom, onAddAnother }: { copyFrom: string | null; onAddAnother: () => void } = $props();
 
   const wizard = useProviderWizard(untrack(() => copyFrom));
   const { operation, saved, form, connection, models, activation } = wizard;
-  const stepLabels = [
-    'Connection',
-    'Models and capabilities',
-    'Activation'
-  ] as const;
+  const stepLabels = ['Connection', 'Models and capabilities', 'Activation'] as const;
 </script>
 
 <PageHeader
@@ -55,15 +45,10 @@
       aria-current={wizard.step === index + 1 ? 'step' : undefined}
     >
       <span class="marker" aria-hidden="true">
-        {#if wizard.step > index + 1}<NavIcon
-            name="check"
-            size={14}
-          />{:else}{index + 1}{/if}
+        {#if wizard.step > index + 1}<NavIcon name="check" size={14} />{:else}{index + 1}{/if}
       </span>
       <span>
-        {label}{#if wizard.step > index + 1}<span class="sr-only">
-            , completed
-          </span>{/if}
+        {label}{#if wizard.step > index + 1}<span class="sr-only"> , completed </span>{/if}
       </span>
     </li>
   {/each}
@@ -71,17 +56,9 @@
 
 <div class="wizard-body">
   {#if !wizard.canManage}
-    <ReadOnlyNote>
-      Your role can view providers but not connect or activate them.
-    </ReadOnlyNote>
+    <ReadOnlyNote>Your role can view providers but not connect or activate them.</ReadOnlyNote>
   {/if}
-  {#if operation.error}<div
-      class="inline-problem"
-      role="alert"
-      tabindex="-1"
-      data-error-summary
-      use:focusErrorSummary
-    >
+  {#if operation.error}<div class="inline-problem" role="alert" tabindex="-1" data-error-summary use:focusErrorSummary>
       {operation.error}
       <ProviderValidationIssues issues={operation.issues} />
     </div>{/if}
@@ -116,9 +93,7 @@
             grantEnrolled={connection.grantEnrolled}
             onSubmit={async (event) => {
               event.preventDefault();
-              const root = (event.currentTarget as HTMLFormElement).closest(
-                'main'
-              );
+              const root = (event.currentTarget as HTMLFormElement).closest('main');
               await connection.submit();
               if (root) await focusFormError(root);
             }}
@@ -171,12 +146,7 @@
         />
       </section>
       <div class="form-actions is-sticky">
-        <button
-          class="button button-quiet"
-          type="button"
-          onclick={wizard.goBack}
-          disabled={Boolean(wizard.busy)}
-        >
+        <button class="button button-quiet" type="button" onclick={wizard.goBack} disabled={Boolean(wizard.busy)}>
           Back
         </button>
         <button

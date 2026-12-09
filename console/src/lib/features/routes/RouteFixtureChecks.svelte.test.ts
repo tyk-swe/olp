@@ -14,22 +14,14 @@ it('compares the selected local file and shows the assertion and omitted classif
         operation: 'generation',
         surface: 'openai',
         mode: 'unary',
-        request: {
-          model: 'sample',
-          messages: [{ role: 'user', content: 'Green square' }]
-        },
+        request: { model: 'sample', messages: [{ role: 'user', content: 'Green square' }] },
         seed: 'sample',
         expect_eligible: true
       }
     ]
   });
   const published: RouteFixturePlan = {
-    winner: {
-      route: 'sample',
-      model: 'sample-model',
-      provider_id: 'example',
-      provider_name: 'Sample provider'
-    },
+    winner: { route: 'sample', model: 'sample-model', provider_id: 'example', provider_name: 'Sample provider' },
     reason: null,
     targets: [],
     selectors: [],
@@ -50,14 +42,7 @@ it('compares the selected local file and shows the assertion and omitted classif
           ...published,
           winner: null,
           reason: 'no_eligible_targets',
-          selectors: [
-            {
-              route: 'sample',
-              id: 'classifier',
-              matched: false,
-              outcome: 'classifier_not_simulated'
-            }
-          ]
+          selectors: [{ route: 'sample', id: 'classifier', matched: false, outcome: 'classifier_not_simulated' }]
         },
         changes: ['winner', 'eligibility', 'selector'],
         expect_eligible: true,
@@ -86,24 +71,17 @@ it('compares the selected local file and shows the assertion and omitted classif
   expect(button.disabled).toBe(true);
 
   const select = (file: File) => {
-    Object.defineProperty(picker, 'files', {
-      value: [file],
-      configurable: true
-    });
+    Object.defineProperty(picker, 'files', { value: [file], configurable: true });
     picker.dispatchEvent(new Event('change', { bubbles: true }));
     flushSync();
   };
   select(new File(['a'.repeat(256 * 1024 + 1)], 'oversized.json'));
-  expect(target.querySelector('[role=alert]')?.textContent).toContain(
-    '256 KiB'
-  );
+  expect(target.querySelector('[role=alert]')?.textContent).toContain('256 KiB');
   expect(picker.getAttribute('aria-invalid')).toBe('true');
   expect(button.disabled).toBe(true);
   expect(compare).not.toHaveBeenCalled();
 
-  const file = new File([sample], 'fixtures.json', {
-    type: 'application/json'
-  });
+  const file = new File([sample], 'fixtures.json', { type: 'application/json' });
   Object.defineProperty(file, 'text', { value: async () => sample });
   select(file);
   expect(compare).not.toHaveBeenCalled();
@@ -112,9 +90,7 @@ it('compares the selected local file and shows the assertion and omitted classif
   expect(button.disabled).toBe(false);
   button.click();
 
-  await eventually(() =>
-    expect(target.textContent).toContain('Fixture assertions failed')
-  );
+  await eventually(() => expect(target.textContent).toContain('Fixture assertions failed'));
   expect(target.textContent).toContain('Structured example');
   expect(target.textContent).toContain('Classifier verdict omitted');
   expect(target.textContent).toContain('Sample provider / sample-model');

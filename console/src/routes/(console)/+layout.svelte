@@ -33,24 +33,16 @@
   }
 
   async function signOut() {
-    await exit.run(
-      () => authLifecycle.signOut((signal) => logout(signal), resolve('login')),
-      undefined,
-      { fallback: 'The sign-out request could not be completed.' }
-    );
+    await exit.run(() => authLifecycle.signOut((signal) => logout(signal), resolve('login')), undefined, {
+      fallback: 'The sign-out request could not be completed.'
+    });
   }
 
   onMount(() => {
     const unsubscribe = authLifecycle.subscribe((snapshot) => {
       if (snapshot.phase === 'authenticated' && pendingCapabilities) {
-        if (
-          queryClient.getQueryData(sessionKeys.serviceCapabilities) ===
-          undefined
-        ) {
-          queryClient.setQueryData(
-            sessionKeys.serviceCapabilities,
-            pendingCapabilities
-          );
+        if (queryClient.getQueryData(sessionKeys.serviceCapabilities) === undefined) {
+          queryClient.setQueryData(sessionKeys.serviceCapabilities, pendingCapabilities);
         }
         pendingCapabilities = null;
       }
@@ -65,19 +57,14 @@
           authLifecycle.snapshot().phase === 'authenticated'
             ? Promise.resolve(null)
             : authenticationCapabilities(signal).catch(() => null);
-        const [session, fetched] = await Promise.all([
-          currentSession(signal),
-          capabilities
-        ]);
+        const [session, fetched] = await Promise.all([currentSession(signal), capabilities]);
         pendingCapabilities = fetched;
         return session;
       },
       async unauthenticatedDestination(signal, sessionExpired) {
         const setup = await getSetupStatus(signal);
 
-        return setup.setup_required
-          ? resolve('setup')
-          : loginDestination(sessionExpired);
+        return setup.setup_required ? resolve('setup') : loginDestination(sessionExpired);
       },
       loginDestination,
       async navigate(destination) {
@@ -87,10 +74,7 @@
     });
 
     const revalidate = () => {
-      if (
-        document.visibilityState === 'visible' &&
-        authLifecycle.snapshot().phase === 'authenticated'
-      ) {
+      if (document.visibilityState === 'visible' && authLifecycle.snapshot().phase === 'authenticated') {
         void authLifecycle.revalidateWhenStale();
       }
     };
@@ -126,11 +110,7 @@
             {authentication.error} Protected console content has not been loaded.
           </p>
         </div>
-        <button
-          class="button button-secondary"
-          type="button"
-          onclick={() => authLifecycle.validateSession()}
-        >
+        <button class="button button-secondary" type="button" onclick={() => authLifecycle.validateSession()}>
           Retry
         </button>
       </div>
@@ -150,15 +130,10 @@
           <div>
             <strong>Session verification unavailable</strong>
             <p>
-              {authentication.error} Previously loaded content is shown. Changes require
-              successful verification.
+              {authentication.error} Previously loaded content is shown. Changes require successful verification.
             </p>
           </div>
-          <button
-            class="button button-secondary"
-            type="button"
-            onclick={() => authLifecycle.validateSession()}
-          >
+          <button class="button button-secondary" type="button" onclick={() => authLifecycle.validateSession()}>
             Retry
           </button>
         </div>

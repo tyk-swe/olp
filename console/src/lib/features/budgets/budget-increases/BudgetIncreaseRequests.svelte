@@ -1,11 +1,7 @@
 <script lang="ts">
   import EntityPicker from '#lib/components/EntityPicker.svelte';
   import { projectOptions } from '#lib/domain/projects/projectOptions.js';
-  import {
-    createQuery,
-    keepPreviousData,
-    useQueryClient
-  } from '@tanstack/svelte-query';
+  import { createQuery, keepPreviousData, useQueryClient } from '@tanstack/svelte-query';
   import { formatDate, stateTitle } from '#lib/format.js';
   import FormField from '#lib/components/FormField.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
@@ -44,26 +40,18 @@
     queryFn: ({ signal }) => listIncreaseRequests(before, signal),
     placeholderData: keepPreviousData
   }));
-  const canRequest = $derived(
-    access.allows('POST /api/v1/budget-increase-requests')
-  );
+  const canRequest = $derived(access.allows('POST /api/v1/budget-increase-requests'));
   const canCreate = $derived(access.allows('POST /api/v1/budget-increases'));
-  const canReview = $derived(
-    access.allows('POST /api/v1/budget-increase-requests/{request_id}/approve')
-  );
+  const canReview = $derived(access.allows('POST /api/v1/budget-increase-requests/{request_id}/approve'));
   let creating = $state(false);
   const draft = $state(increaseRequestDraft());
   const refresh = async () => {
-    await client.invalidateQueries({
-      queryKey: budgetIncreaseKeys.requestsRoot
-    });
+    await client.invalidateQueries({ queryKey: budgetIncreaseKeys.requestsRoot });
     await client.invalidateQueries({ queryKey: budgetIncreaseKeys.root });
   };
   const create = useMutation<IncreaseRequestField>(refresh);
   const decide = useMutation(refresh);
-  async function submit(
-    event: SubmitEvent & { currentTarget: HTMLFormElement }
-  ) {
+  async function submit(event: SubmitEvent & { currentTarget: HTMLFormElement }) {
     event.preventDefault();
     const form = event.currentTarget;
     if (!canRequest) return;
@@ -121,11 +109,7 @@
     );
   }
   const statusTone = (status: BudgetIncreaseRequest['status']) =>
-    status === 'approved'
-      ? 'success'
-      : status === 'pending'
-        ? 'warning'
-        : 'neutral';
+    status === 'approved' ? 'success' : status === 'pending' ? 'warning' : 'neutral';
 </script>
 
 <section class="section">
@@ -133,9 +117,8 @@
     <div>
       <h2>Increase requests</h2>
       <p class="section-help">
-        Members ask to raise a project budget by an exact amount for its current
-        window. Someone other than the requester approves or declines it, and
-        asking never changes the cap.
+        Members ask to raise a project budget by an exact amount for its current window. Someone other than the
+        requester approves or declines it, and asking never changes the cap.
       </p>
     </div>
     {#if canRequest}<div class="page-actions">
@@ -152,11 +135,7 @@
       {decide.error}
     </Callout>{/if}
   {#if canRequest && creating}
-    <Dialog
-      title="Request a budget increase"
-      placement="side"
-      onClose={() => (creating = false)}
-    >
+    <Dialog title="Request a budget increase" placement="side" onClose={() => (creating = false)}>
       {#snippet children(close)}
         <form novalidate onsubmit={submit}>
           {#if create.error}<Callout tone="danger">{create.error}</Callout>{/if}
@@ -173,11 +152,7 @@
                   />
                 {/snippet}
               </FormField>
-              <SelectField
-                label="Budget window"
-                error={create.fieldErrors.window}
-                bind:value={draft.window}
-              >
+              <SelectField label="Budget window" error={create.fieldErrors.window} bind:value={draft.window}>
                 {#each Object.entries(budgetWindowLabels) as [value, label] (value)}
                   <option {value}>{label}</option>
                 {/each}
@@ -191,35 +166,19 @@
               />
               <FormField label="Reason" error={create.fieldErrors.reason}>
                 {#snippet control(attributes)}
-                  <input
-                    {...attributes}
-                    bind:value={draft.reason}
-                    required
-                    maxlength={256}
-                  /><small>
-                    The request binds to the current window and cap, so a
-                    changed cap or a new window needs a new request.
+                  <input {...attributes} bind:value={draft.reason} required maxlength={256} /><small>
+                    The request binds to the current window and cap, so a changed cap or a new window needs a new
+                    request.
                   </small>
                 {/snippet}
               </FormField>
             </div>
           </fieldset>
           <div class="form-actions">
-            <button
-              class="button button-secondary"
-              type="button"
-              disabled={create.busy}
-              onclick={close}
-            >
+            <button class="button button-secondary" type="button" disabled={create.busy} onclick={close}>
               Cancel
             </button>
-            <button
-              class="button button-primary"
-              disabled={create.busy}
-              type="submit"
-            >
-              Request increase
-            </button>
+            <button class="button button-primary" disabled={create.busy} type="submit"> Request increase </button>
           </div>
         </form>
       {/snippet}
@@ -237,20 +196,13 @@
         Requests from project members show up here for review.
       </EmptyState>
     {/snippet}
-    <ScrollTable
-      label="Budget increase requests"
-      busy={query.isPlaceholderData}
-    >
+    <ScrollTable label="Budget increase requests" busy={query.isPlaceholderData}>
       <table class="data-table">
         <thead>
           <tr>
-            <th scope="col">Project</th><th scope="col">Amount</th><th
-              scope="col"
-            >
-              Reason
-            </th><th scope="col">Status</th><th scope="col">Requested</th><th
-              scope="col"
-            >
+            <th scope="col">Project</th><th scope="col">Amount</th><th scope="col"> Reason </th><th scope="col">
+              Status
+            </th><th scope="col">Requested</th><th scope="col">
               <span class="sr-only">Actions</span>
             </th>
           </tr>
@@ -267,10 +219,7 @@
               </td>
               <td>{item.reason}</td>
               <td>
-                <StatusBadge
-                  label={stateTitle(item.status)}
-                  tone={statusTone(item.status)}
-                />
+                <StatusBadge label={stateTitle(item.status)} tone={statusTone(item.status)} />
               </td>
               <td>
                 {formatDate(item.created_at)}<span class="muted">
@@ -286,9 +235,7 @@
                       onclick={() => approve(item)}
                     >
                       Approve
-                    </button>{:else}<span class="muted">
-                      Another reviewer must approve this
-                    </span>{/if}
+                    </button>{:else}<span class="muted"> Another reviewer must approve this </span>{/if}
                   <button
                     type="button"
                     class="text-button danger"

@@ -6,12 +6,7 @@
   import type { useServiceCapabilities } from '#lib/session/serviceCapabilities.svelte.js';
   import { currentBudgetLimit } from '#lib/features/budgets/budgetLimit.js';
   import { type listBudgetGroups } from '#lib/domain/budget-groups/api.js';
-  import {
-    budgetStateNote,
-    budgetWindowState,
-    type ApiKeyBudget,
-    type BudgetState
-  } from './budgetPresentation.js';
+  import { budgetStateNote, budgetWindowState, type ApiKeyBudget, type BudgetState } from './budgetPresentation.js';
   import { formatBudget, formatDate, formatInteger } from '#lib/format.js';
 
   let {
@@ -28,10 +23,7 @@
     canManage: boolean;
     editing: ApiKey | null;
     services: ReturnType<typeof useServiceCapabilities>;
-    groups: {
-      isPending: boolean;
-      data?: Awaited<ReturnType<typeof listBudgetGroups>>;
-    };
+    groups: { isPending: boolean; data?: Awaited<ReturnType<typeof listBudgetGroups>> };
     matchingGroups: Awaited<ReturnType<typeof listBudgetGroups>>;
   } = $props();
 </script>
@@ -39,32 +31,22 @@
 <section aria-labelledby="budget-heading">
   <h2 id="budget-heading">Spending limits</h2>
   <p class="section-help">
-    {#if services.limitsEnforced}Amounts use the installation currency and time
-      zone. Requests are refused once the spend so far plus requests still
-      running would pass the limit. These are estimates, so treat them as guard
-      rails rather than invoice caps.{:else}Save daily and monthly budget
-      amounts for future enforcement. Spending is not measured or restricted
-      yet.{/if}
+    {#if services.limitsEnforced}Amounts use the installation currency and time zone. Requests are refused once the
+      spend so far plus requests still running would pass the limit. These are estimates, so treat them as guard rails
+      rather than invoice caps.{:else}Save daily and monthly budget amounts for future enforcement. Spending is not
+      measured or restricted yet.{/if}
   </p>
   <div class="form-grid budget-inputs">
     <div class="form-field">
-      <label for="budget-group">
-        Shared budget group (optional)
-      </label>{#if groups.isPending}<Skeleton
+      <label for="budget-group"> Shared budget group (optional) </label>{#if groups.isPending}<Skeleton
           label="Loading groups…"
           rows={1}
-        />{:else}<select
-          id="budget-group"
-          bind:value={form.budgetGroupId}
-          disabled={!canManage}
-        >
+        />{:else}<select id="budget-group" bind:value={form.budgetGroupId} disabled={!canManage}>
           <option value="">No shared group</option>
           {#each matchingGroups as group (group.id)}<option value={group.id}>
               {group.name}
             </option>{/each}
-        </select><small>
-          All keys in the group share its cost budget and keep their own limits.
-        </small>{/if}
+        </select><small> All keys in the group share its cost budget and keep their own limits. </small>{/if}
     </div>
     <InputField
       label="Daily cost budget (optional)"
@@ -91,19 +73,13 @@
       disabled={!canManage}
     />
   </div>
-  {#snippet budgetWindow(
-    label: string,
-    window: ApiKeyBudget['daily'],
-    state: BudgetState
-  )}
+  {#snippet budgetWindow(label: string, window: ApiKeyBudget['daily'], state: BudgetState)}
     {@const note = budgetStateNote(state)}
     {@const limit = currentBudgetLimit(window)}
     <div>
       <span>{label} accrued / limit</span>
       <strong class:danger-text={state === 'exhausted'}>
-        {formatBudget(window.accrued)} / {limit === null
-          ? 'No limit'
-          : formatBudget(limit)}
+        {formatBudget(window.accrued)} / {limit === null ? 'No limit' : formatBudget(limit)}
       </strong>
       <small>
         Window ends (local time) {formatDate(window.window_ends_at)}
@@ -120,11 +96,7 @@
     <div class="budget-detail" role="region" aria-label="Current spend budget">
       {@render budgetWindow('Daily', editing.budget.daily, daily)}
       {#if editing.budget.weekly}
-        {@render budgetWindow(
-          'Weekly',
-          editing.budget.weekly,
-          budgetWindowState(editing.budget, 'weekly')
-        )}
+        {@render budgetWindow('Weekly', editing.budget.weekly, budgetWindowState(editing.budget, 'weekly'))}
       {/if}
       {@render budgetWindow('Monthly', editing.budget.monthly, monthly)}
       <div>

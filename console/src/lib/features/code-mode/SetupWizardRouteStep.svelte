@@ -131,27 +131,17 @@
       {#if projectKeys.length}
         {#each projectKeys as key (key.id)}
           <label class="check-field">
-            <input
-              type="checkbox"
-              bind:group={keyIds}
-              value={key.id}
-              disabled={busy || publishPending}
-            />
+            <input type="checkbox" bind:group={keyIds} value={key.id} disabled={busy || publishPending} />
             <span>{key.name}</span>
             <small class="muted">{key.created_by_email}</small>
           </label>
         {/each}
       {:else}
         <Callout tone="warning">
-          No matching active API keys in this project yet. You can publish now
-          and assign keys later under Pools, or create one first.
+          No matching active API keys in this project yet. You can publish now and assign keys later under Pools, or
+          create one first.
           {#snippet actions()}
-            <a
-              class="button button-secondary button-sm"
-              href={resolve('keys/new')}
-            >
-              Create API key
-            </a>
+            <a class="button button-secondary button-sm" href={resolve('keys/new')}> Create API key </a>
           {/snippet}
         </Callout>
       {/if}
@@ -161,17 +151,12 @@
   {#if requiresAntigravityOptIn}
     <div class="form-field">
       <label class="check-field">
-        <input
-          type="checkbox"
-          bind:checked={chatToAntigravity}
-          disabled={busy || publishPending}
-        />
+        <input type="checkbox" bind:checked={chatToAntigravity} disabled={busy || publishPending} />
         Enable Chat Completions translation through Antigravity
       </label>
       <small>
-        Required for Antigravity Gemini models over Chat Completions. Applies
-        the Antigravity compatibility profile; media and signed reasoning are
-        refused.
+        Required for Antigravity Gemini models over Chat Completions. Applies the Antigravity compatibility profile;
+        media and signed reasoning are refused.
       </small>
     </div>
   {/if}
@@ -181,25 +166,10 @@
   {/if}
 
   <div class="form-actions is-sticky">
-    <button
-      type="button"
-      class="button button-primary"
-      disabled={busy}
-      aria-busy={busy}
-      onclick={onSubmit}
-    >
-      {busy
-        ? 'Publishing…'
-        : publishPending
-          ? 'Retry publish'
-          : 'Create & publish route'}
+    <button type="button" class="button button-primary" disabled={busy} aria-busy={busy} onclick={onSubmit}>
+      {busy ? 'Publishing…' : publishPending ? 'Retry publish' : 'Create & publish route'}
     </button>
-    <button
-      type="button"
-      class="button button-secondary"
-      disabled={busy || publishPending}
-      onclick={onBack}
-    >
+    <button type="button" class="button button-secondary" disabled={busy || publishPending} onclick={onBack}>
       Back
     </button>
   </div>

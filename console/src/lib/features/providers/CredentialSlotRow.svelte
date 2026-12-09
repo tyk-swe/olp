@@ -1,9 +1,6 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
-  import type {
-    CredentialSlot,
-    CredentialSlotPool
-  } from '#lib/domain/providers/api.js';
+  import type { CredentialSlot, CredentialSlotPool } from '#lib/domain/providers/api.js';
 
   let {
     slot,
@@ -45,33 +42,25 @@
               : 'Revoked, stage a replacement secret'
             : lapsed
               ? 'Grant lapsed, re-enroll it'
-              : health.active_credential_version_id ===
-                    slot.credential_version_id && slot.credential_version_id
+              : health.active_credential_version_id === slot.credential_version_id && slot.credential_version_id
                 ? 'Active'
                 : health.active_credential_version_id
                   ? 'Change staged'
                   : 'Draft'}
         </span>
-        · {health.cooling_down
-          ? 'Cooling down'
-          : health.cooling_down === false
-            ? 'Available'
-            : 'Live health unknown'} · {health.validated_at
+        · {health.cooling_down ? 'Cooling down' : health.cooling_down === false ? 'Available' : 'Live health unknown'} · {health.validated_at
           ? 'Access validated'
           : 'Access validation required'}
       </small>{#if health.usage}<small>
-          {health.usage.requests_this_minute} / {slot.requests_per_minute ??
-            'unlimited'} requests this minute · {health.usage
-            .tokens_this_minute} / {slot.tokens_per_minute ?? 'unlimited'} tokens{#if slot.input_tokens_per_minute != null}
+          {health.usage.requests_this_minute} / {slot.requests_per_minute ?? 'unlimited'} requests this minute · {health
+            .usage.tokens_this_minute} / {slot.tokens_per_minute ?? 'unlimited'} tokens{#if slot.input_tokens_per_minute != null}
             · {health.usage.input_tokens_this_minute} / {slot.input_tokens_per_minute}
             input tokens{/if}{#if slot.output_tokens_per_minute != null}
             · {health.usage.output_tokens_this_minute} / {slot.output_tokens_per_minute}
             output tokens{/if}
-          · {health.usage.concurrent_requests} / {slot.max_concurrency ??
-            'unlimited'} concurrent
+          · {health.usage.concurrent_requests} / {slot.max_concurrency ?? 'unlimited'} concurrent
         </small>{/if}{/if}<small>
-      {slot.allowed_models?.length || 'All'} models · {slot.allowed_routes
-        ?.length || 'All'} routes
+      {slot.allowed_models?.length || 'All'} models · {slot.allowed_routes?.length || 'All'} routes
     </small>
   </div>
   <div class="form-actions">
@@ -83,10 +72,7 @@
       >
         {grant ? 'Edit' : 'Edit / rotate'}
       </button>{#if grant}<button
-          class={[
-            'button button-sm',
-            lapsed ? 'button-primary' : 'button-secondary'
-          ]}
+          class={['button button-sm', lapsed ? 'button-primary' : 'button-secondary']}
           type="button"
           aria-busy={busy === `enroll-${slot.id}`}
           disabled={Boolean(busy) || enrolling}

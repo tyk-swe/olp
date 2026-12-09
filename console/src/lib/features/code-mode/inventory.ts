@@ -1,16 +1,8 @@
 import type { ApiKey } from '#lib/domain/api-keys/api.js';
 import type { ProjectMember } from '#lib/domain/projects/api.js';
-import {
-  listCredentialSlots,
-  listProviders,
-  type ProviderSummary
-} from '#lib/domain/providers/api.js';
+import { listCredentialSlots, listProviders, type ProviderSummary } from '#lib/domain/providers/api.js';
 import type { ProviderProfile } from '#lib/features/providers/providerProfiles.js';
-import type {
-  CodeAccount,
-  CodePool,
-  CodeRoute
-} from '#lib/features/code-mode/api.js';
+import type { CodeAccount, CodePool, CodeRoute } from '#lib/features/code-mode/api.js';
 
 type SubscriptionProfileMeta = {
   readonly profileId: string;
@@ -21,18 +13,8 @@ type SubscriptionProfileMeta = {
 };
 
 const SUBSCRIPTION_PROFILES: readonly SubscriptionProfileMeta[] = [
-  {
-    profileId: 'codex-subscription',
-    adapter: 'codex',
-    label: 'Codex',
-    defaultSlug: 'codex-coding'
-  },
-  {
-    profileId: 'claude-subscription',
-    adapter: 'claude',
-    label: 'Claude',
-    defaultSlug: 'claude-coding'
-  },
+  { profileId: 'codex-subscription', adapter: 'codex', label: 'Codex', defaultSlug: 'codex-coding' },
+  { profileId: 'claude-subscription', adapter: 'claude', label: 'Claude', defaultSlug: 'claude-coding' },
   {
     profileId: 'opencode-go',
     adapter: 'opencode_go',
@@ -41,48 +23,23 @@ const SUBSCRIPTION_PROFILES: readonly SubscriptionProfileMeta[] = [
     modelHint:
       'MiniMax and Qwen models use Anthropic Messages; GPT and Grok use Responses; others use Chat Completions.'
   },
-  {
-    profileId: 'zai-coding-plan',
-    adapter: 'zai_coding',
-    label: 'GLM Coding Plan (Z.ai)',
-    defaultSlug: 'glm-coding'
-  },
+  { profileId: 'zai-coding-plan', adapter: 'zai_coding', label: 'GLM Coding Plan (Z.ai)', defaultSlug: 'glm-coding' },
   {
     profileId: 'bigmodel-coding-plan',
     adapter: 'zai_coding',
     label: 'GLM Coding Plan (BigModel)',
     defaultSlug: 'glm-coding'
   },
-  {
-    profileId: 'minimax-plan',
-    adapter: 'minimax_plan',
-    label: 'MiniMax M Plan',
-    defaultSlug: 'minimax-coding'
-  },
+  { profileId: 'minimax-plan', adapter: 'minimax_plan', label: 'MiniMax M Plan', defaultSlug: 'minimax-coding' },
   {
     profileId: 'minimax-plan-cn',
     adapter: 'minimax_plan',
     label: 'MiniMax M Plan (China)',
     defaultSlug: 'minimax-coding'
   },
-  {
-    profileId: 'kimi-code',
-    adapter: 'kimi_code',
-    label: 'Kimi Code',
-    defaultSlug: 'kimi-coding'
-  },
-  {
-    profileId: 'kimi-code-cn',
-    adapter: 'kimi_code',
-    label: 'Kimi Code (China)',
-    defaultSlug: 'kimi-coding'
-  },
-  {
-    profileId: 'qwen-token-plan',
-    adapter: 'qwen_token_plan',
-    label: 'Qwen Token Plan',
-    defaultSlug: 'qwen-coding'
-  },
+  { profileId: 'kimi-code', adapter: 'kimi_code', label: 'Kimi Code', defaultSlug: 'kimi-coding' },
+  { profileId: 'kimi-code-cn', adapter: 'kimi_code', label: 'Kimi Code (China)', defaultSlug: 'kimi-coding' },
+  { profileId: 'qwen-token-plan', adapter: 'qwen_token_plan', label: 'Qwen Token Plan', defaultSlug: 'qwen-coding' },
   {
     profileId: 'qwen-token-plan-cn',
     adapter: 'qwen_token_plan',
@@ -102,15 +59,11 @@ const profileMetaById = new Map<string, SubscriptionProfileMeta>(
   SUBSCRIPTION_PROFILES.map((meta) => [meta.profileId, meta])
 );
 
-export function subscriptionProfileMeta(
-  profileId: string | null | undefined
-): SubscriptionProfileMeta | undefined {
+export function subscriptionProfileMeta(profileId: string | null | undefined): SubscriptionProfileMeta | undefined {
   return profileId ? profileMetaById.get(profileId) : undefined;
 }
 
-function isCodeSubscriptionProfile(
-  profile: Pick<ProviderProfile, 'kind' | 'id'>
-): boolean {
+function isCodeSubscriptionProfile(profile: Pick<ProviderProfile, 'kind' | 'id'>): boolean {
   return profile.kind === 'plugin' && profileMetaById.has(profile.id);
 }
 
@@ -118,15 +71,10 @@ export function subscriptionPluginProviders(
   providers: readonly ProviderSummary[],
   projectId: string
 ): ProviderSummary[] {
-  return providers.filter(
-    (provider) =>
-      provider.project_id === projectId && provider.kind === 'plugin'
-  );
+  return providers.filter((provider) => provider.project_id === projectId && provider.kind === 'plugin');
 }
 
-export function codeSubscriptionProfiles(
-  profiles: readonly ProviderProfile[]
-): ProviderProfile[] {
+export function codeSubscriptionProfiles(profiles: readonly ProviderProfile[]): ProviderProfile[] {
   return profiles.filter(isCodeSubscriptionProfile);
 }
 
@@ -149,24 +97,14 @@ export function buildCodeDirectory(parts: {
   currentUser?: { id: string; email: string } | null;
 }): CodeDirectory {
   const memberEntries: [string, string][] = [
-    ...(parts.currentUser
-      ? ([[parts.currentUser.id, parts.currentUser.email]] as [
-          string,
-          string
-        ][])
-      : []),
-    ...(parts.members ?? []).map((item): [string, string] => [
-      item.user_id,
-      item.email
-    ])
+    ...(parts.currentUser ? ([[parts.currentUser.id, parts.currentUser.email]] as [string, string][]) : []),
+    ...(parts.members ?? []).map((item): [string, string] => [item.user_id, item.email])
   ];
   return {
     accounts: new Map((parts.accounts ?? []).map((item) => [item.id, item])),
     pools: new Map((parts.pools ?? []).map((item) => [item.id, item])),
     routes: new Map((parts.routes ?? []).map((item) => [item.id, item])),
-    providers: new Map(
-      (parts.providers ?? []).map((item) => [item.id, item.name])
-    ),
+    providers: new Map((parts.providers ?? []).map((item) => [item.id, item.name])),
     keys: new Map((parts.keys ?? []).map((item) => [item.id, item.name])),
     members: new Map(memberEntries)
   };
@@ -176,10 +114,7 @@ export function shortId(id: string): string {
   return id.length > 12 ? `${id.slice(0, 8)}…` : id;
 }
 
-export function poolModels(
-  pool: CodePool | undefined,
-  accounts: readonly CodeAccount[]
-): string[] {
+export function poolModels(pool: CodePool | undefined, accounts: readonly CodeAccount[]): string[] {
   if (!pool) return [];
   const assigned = new Set(pool.account_ids);
   const seen = new Set<string>();
@@ -222,8 +157,7 @@ export function siblingAdapterModels(
   const seen = new Set<string>();
   const ordered: string[] = [];
   for (const account of accounts) {
-    if (account.id === excludeAccountId || account.adapter !== adapter)
-      continue;
+    if (account.id === excludeAccountId || account.adapter !== adapter) continue;
     for (const model of account.models) {
       if (seen.has(model)) continue;
       seen.add(model);
@@ -256,15 +190,9 @@ export function saveStoredGatewayURL(value: string): void {
   }
 }
 
-export async function fetchPaidRouteProviders(
-  projectId: string,
-  signal?: AbortSignal
-) {
+export async function fetchPaidRouteProviders(projectId: string, signal?: AbortSignal) {
   const eligible = (await listProviders(signal)).filter(
-    (provider) =>
-      provider.project_id === projectId &&
-      provider.state === 'active' &&
-      provider.kind !== 'plugin'
+    (provider) => provider.project_id === projectId && provider.state === 'active' && provider.kind !== 'plugin'
   );
   return Promise.all(
     eligible.map(async (provider) => ({
@@ -277,9 +205,7 @@ export async function fetchPaidRouteProviders(
   );
 }
 
-export async function readTextFile(
-  file: File
-): Promise<{ ok: true; text: string } | { ok: false; error: string }> {
+export async function readTextFile(file: File): Promise<{ ok: true; text: string } | { ok: false; error: string }> {
   try {
     return { ok: true, text: await file.text() };
   } catch {

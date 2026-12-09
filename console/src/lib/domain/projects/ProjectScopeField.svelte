@@ -25,17 +25,11 @@
   const offerUnassigned = $derived(unassigned ?? globalScope);
   const memberships = createQuery(projectQueries.memberships);
   const writable = $derived(
-    (memberships.data ?? []).filter(
-      (membership) => globalScope || membership.role === 'manager'
-    )
+    (memberships.data ?? []).filter((membership) => globalScope || membership.role === 'manager')
   );
 
   $effect(() => {
-    if (
-      !offerUnassigned &&
-      writable.length &&
-      !writable.some((membership) => membership.id === value)
-    ) {
+    if (!offerUnassigned && writable.length && !writable.some((membership) => membership.id === value)) {
       value = writable[0].id;
     }
   });
@@ -45,36 +39,17 @@
   <label for={id}>Project</label>
   {#if memberships.isPending}<span class="inline-status" role="status">
       Loading projects…
-    </span>{:else if memberships.isLoadingError}<span
-      class="field-error"
-      role="alert"
-    >
+    </span>{:else if memberships.isLoadingError}<span class="field-error" role="alert">
       Projects are unavailable.
-      <button
-        class="text-button"
-        type="button"
-        onclick={() => memberships.refetch()}
-      >
-        Retry
-      </button>
-    </span>{:else}<select
-      {id}
-      bind:value
-      {disabled}
-      required={!offerUnassigned}
-      aria-label="Project"
-    >
+      <button class="text-button" type="button" onclick={() => memberships.refetch()}> Retry </button>
+    </span>{:else}<select {id} bind:value {disabled} required={!offerUnassigned} aria-label="Project">
       {#if offerUnassigned}<option value="">
           Installation-wide
-        </option>{/if}{#each writable as membership (membership.id)}<option
-          value={membership.id}
-        >
+        </option>{/if}{#each writable as membership (membership.id)}<option value={membership.id}>
           {membership.name}
         </option>{/each}
     </select>{#if !offerUnassigned && !writable.length}<small>
-        {#if globalScope}No project exists yet, and installation-wide resources
-          of this kind need an operator or owner.{:else}Your project memberships
-          are read-only. A project manager membership is required to create
-          resources.{/if}
+        {#if globalScope}No project exists yet, and installation-wide resources of this kind need an operator or owner.{:else}Your
+          project memberships are read-only. A project manager membership is required to create resources.{/if}
       </small>{/if}{/if}
 </div>

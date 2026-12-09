@@ -3,10 +3,7 @@
   import { formatDate } from '#lib/format.js';
   import type { PublicationField } from './publicationDraft';
   import { catalogProvenanceLabel } from './pricingSourcePresentation.js';
-  import type {
-    PricingSourceRefresh,
-    PricingSourceSnapshot
-  } from './pricingSources.js';
+  import type { PricingSourceRefresh, PricingSourceSnapshot } from './pricingSources.js';
 
   let {
     fetched,
@@ -37,12 +34,7 @@
   const id = $props.id();
 
   function reported(field: PublicationField) {
-    return errors[field]
-      ? {
-          'aria-invalid': 'true' as const,
-          'aria-describedby': `${id}-${field}`
-        }
-      : {};
+    return errors[field] ? { 'aria-invalid': 'true' as const, 'aria-describedby': `${id}-${field}` } : {};
   }
 
   function diffKeys(entries: Record<string, string>[]) {
@@ -75,8 +67,7 @@
       </p>{/if}
     {#if fetched.snapshot.document.unrepresentable?.length}<details>
         <summary>
-          {fetched.snapshot.document.unrepresentable.length} price components no revision
-          can hold
+          {fetched.snapshot.document.unrepresentable.length} price components no revision can hold
         </summary>
         <ul>
           {#each fetched.snapshot.document.unrepresentable as entry (`${entry.vendor_id}/${entry.model}/${entry.operation}/${entry.component}`)}<li>
@@ -107,9 +98,7 @@
     {#each snapshots as snapshot (snapshot.id)}
       <div class="snapshot-row">
         <span class="mono">{snapshot.sha256.slice(0, 16)}…</span><small>
-          {snapshot.price_count} prices · fetched {formatDate(
-            snapshot.fetched_at
-          )}
+          {snapshot.price_count} prices · fetched {formatDate(snapshot.fetched_at)}
         </small>{#if snapshot.catalog}<small>
             {catalogProvenanceLabel(snapshot)}
           </small>{/if}

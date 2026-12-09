@@ -18,16 +18,9 @@
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
   import { resolve } from '$app/paths';
-  import {
-    createQuery,
-    keepPreviousData,
-    useQueryClient
-  } from '@tanstack/svelte-query';
+  import { createQuery, keepPreviousData, useQueryClient } from '@tanstack/svelte-query';
   import { errorMessage } from '#lib/management/http.js';
-  import {
-    cursorPaginationProps,
-    resetCursor
-  } from '#lib/listing/pagination.js';
+  import { cursorPaginationProps, resetCursor } from '#lib/listing/pagination.js';
 
   import {
     getApiKeyPauseRollout,
@@ -47,21 +40,9 @@
   const pauseMutation = useMutation();
   const resumeMutation = useMutation();
   const revokeMutation = useMutation();
-  const busy = $derived(
-    rotateMutation.busy ||
-      pauseMutation.busy ||
-      resumeMutation.busy ||
-      revokeMutation.busy
-  );
-  const busyKey = $derived(
-    rotateMutation.key ||
-      pauseMutation.key ||
-      resumeMutation.key ||
-      revokeMutation.key
-  );
-  const tableError = $derived(
-    pauseMutation.error || resumeMutation.error || revokeMutation.error
-  );
+  const busy = $derived(rotateMutation.busy || pauseMutation.busy || resumeMutation.busy || revokeMutation.busy);
+  const busyKey = $derived(rotateMutation.key || pauseMutation.key || resumeMutation.key || revokeMutation.key);
+  const tableError = $derived(pauseMutation.error || resumeMutation.error || revokeMutation.error);
 
   let {
     listState = $bindable(),
@@ -88,18 +69,11 @@
     queryKey: apiKeyKeys.pauseRollout(pauseSavedFor),
     queryFn: ({ signal }) => getApiKeyPauseRollout(pauseSavedFor, signal),
     enabled: Boolean(pauseSavedFor),
-    refetchInterval: (query) =>
-      query.state.status === 'error' || query.state.data?.enforced
-        ? false
-        : 5000
+    refetchInterval: (query) => (query.state.status === 'error' || query.state.data?.enforced ? false : 5000)
   }));
-  const createdBy = $derived(
-    page.url.searchParams.get('created_by')?.trim().toLowerCase() || undefined
-  );
+  const createdBy = $derived(page.url.searchParams.get('created_by')?.trim().toLowerCase() || undefined);
   let issuer = $state('');
-  const cursor = $derived(
-    listState.createdBy === createdBy ? listState.cursor : undefined
-  );
+  const cursor = $derived(listState.createdBy === createdBy ? listState.cursor : undefined);
   $effect(() => {
     issuer = createdBy ?? '';
     if (listState.createdBy !== createdBy) {
@@ -137,11 +111,7 @@
   async function rotate(key: ApiKey) {
     if (busy) return;
     if (!/^\d+$/.test(overlapSeconds) || Number(overlapSeconds) > 86400) {
-      rotateMutation.check(
-        formProblem(
-          'Overlap must be a whole number of seconds from 0 to 86400.'
-        )
-      );
+      rotateMutation.check(formProblem('Overlap must be a whole number of seconds from 0 to 86400.'));
       return;
     }
     rotationAttempted = true;
@@ -227,21 +197,15 @@
   description="Manage client access with scoped API keys, route permissions, and usage limits."
 >
   {#snippet actions()}
-    {#if canManage}<a class="button button-primary" href={resolve('keys/new')}>
-        New API key
-      </a>
+    {#if canManage}<a class="button button-primary" href={resolve('keys/new')}> New API key </a>
     {/if}
   {/snippet}
 </PageHeader>
 {#if !services.limitsEnforced}<div class="key-notice">
-    <Callout tone="info">
-      Limit and budget policies are saved but not enforced yet.
-    </Callout>
+    <Callout tone="info">Limit and budget policies are saved but not enforced yet.</Callout>
   </div>{/if}
 {#if !canManage}
-  <ReadOnlyNote>
-    Your role can view API keys but not create, edit, rotate, or revoke them.
-  </ReadOnlyNote>
+  <ReadOnlyNote>Your role can view API keys but not create, edit, rotate, or revoke them.</ReadOnlyNote>
 {/if}
 {#if tableError}<div class="key-notice">
     <Callout tone="danger">{tableError}</Callout>
@@ -269,32 +233,17 @@
   query={keys}
   loading="Loading API keys…"
   failure={errorMessage(keys.error)}
-  emptyWhen={!keys.isPlaceholderData &&
-    !keys.data?.items.length &&
-    listState.history.length === 0}
+  emptyWhen={!keys.isPlaceholderData && !keys.data?.items.length && listState.history.length === 0}
   updating={keys.isPlaceholderData}
 >
   {#snippet empty()}
-    <EmptyState
-      title={createdBy ? 'No API keys created by this person' : 'No API keys'}
-    >
-      {createdBy
-        ? 'Pick someone else or show every key.'
-        : 'Create a scoped key for your clients.'}
+    <EmptyState title={createdBy ? 'No API keys created by this person' : 'No API keys'}>
+      {createdBy ? 'Pick someone else or show every key.' : 'Create a scoped key for your clients.'}
       {#snippet action()}
-        {#if createdBy}<button
-            class="button button-secondary"
-            type="button"
-            onclick={() => filterIssuer('')}
-          >
+        {#if createdBy}<button class="button button-secondary" type="button" onclick={() => filterIssuer('')}>
             Show all keys
           </button>{/if}
-        {#if canManage && !createdBy}<a
-            class="button button-primary"
-            href={resolve('keys/new')}
-          >
-            Create first key
-          </a>
+        {#if canManage && !createdBy}<a class="button button-primary" href={resolve('keys/new')}> Create first key </a>
         {/if}
       {/snippet}
     </EmptyState>
@@ -312,10 +261,7 @@
     onRevoke={revoke}
   />
   <CursorPagination
-    {...cursorPaginationProps(
-      listState,
-      keys.isPlaceholderData ? null : keys.data?.nextCursor
-    )}
+    {...cursorPaginationProps(listState, keys.isPlaceholderData ? null : keys.data?.nextCursor)}
     label="API key pages"
   />
 </QueryView>
@@ -337,9 +283,7 @@
         }}
       >
         <div class="form-field">
-          <label for="rotation-overlap">
-            Previous-secret overlap (seconds)
-          </label><input
+          <label for="rotation-overlap"> Previous-secret overlap (seconds) </label><input
             id="rotation-overlap"
             data-autofocus
             inputmode="numeric"
@@ -347,24 +291,16 @@
             disabled={busy || rotationAttempted}
             aria-describedby="rotation-overlap-help"
           /><small id="rotation-overlap-help">
-            0 ends all previous overlaps when gateways refresh. A positive value
-            allows up to 24 hours, bounded by key expiry. Existing overlap
-            deadlines stay unchanged.
+            0 ends all previous overlaps when gateways refresh. A positive value allows up to 24 hours, bounded by key
+            expiry. Existing overlap deadlines stay unchanged.
           </small>
         </div>
         {#if rotateMutation.error}<Callout tone="danger">
-            {rotateMutation.error} Retry uses the same request and overlap to recover
-            its result. Close this dialog to start a new rotation.
+            {rotateMutation.error} Retry uses the same request and overlap to recover its result. Close this dialog to start
+            a new rotation.
           </Callout>{/if}
         <div class="form-actions">
-          <button
-            class="button button-secondary"
-            type="button"
-            onclick={close}
-            disabled={busy}
-          >
-            Cancel
-          </button><button
+          <button class="button button-secondary" type="button" onclick={close} disabled={busy}> Cancel </button><button
             class="button button-primary"
             type="submit"
             disabled={busy}

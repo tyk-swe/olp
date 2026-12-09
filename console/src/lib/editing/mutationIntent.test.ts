@@ -9,9 +9,7 @@ it('keeps its request identity when an unchanged submission is retried', async (
     if (keys.length === 1) throw new Error('response lost');
     return 'saved';
   });
-  await expect(intent.submit({ name: 'policy' }, send)).rejects.toThrow(
-    'response lost'
-  );
+  await expect(intent.submit({ name: 'policy' }, send)).rejects.toThrow('response lost');
   await expect(intent.submit({ name: 'policy' }, send)).resolves.toBe('saved');
   expect(keys).toHaveLength(2);
   expect(keys[0]).toBeTruthy();
@@ -51,9 +49,7 @@ it('drops the pending submission when reset', async () => {
     keys.push(requestId);
     throw new Error('response lost');
   });
-  await expect(intent.submit({ name: 'policy' }, failing)).rejects.toThrow(
-    'response lost'
-  );
+  await expect(intent.submit({ name: 'policy' }, failing)).rejects.toThrow('response lost');
   intent.reset();
   const send = vi.fn(async (_input: { name: string }, requestId: string) => {
     keys.push(requestId);
@@ -68,9 +64,7 @@ it('keeps each bulk row request ID until that row succeeds', async () => {
   const intents = new MutationIntents();
   const input = { name: 'policy' };
   const lost = new Error('response lost');
-  const send = vi
-    .fn(async (_input: typeof input, requestId: string) => requestId)
-    .mockRejectedValueOnce(lost);
+  const send = vi.fn(async (_input: typeof input, requestId: string) => requestId).mockRejectedValueOnce(lost);
 
   await expect(intents.submit('first-row', input, send)).rejects.toBe(lost);
   const failedRequestId = send.mock.calls[0][1];
@@ -78,10 +72,6 @@ it('keeps each bulk row request ID until that row succeeds', async () => {
   expect(failedRequestId).toBeTruthy();
   expect(successfulRequestId).not.toBe(failedRequestId);
 
-  await expect(intents.submit('first-row', input, send)).resolves.toBe(
-    failedRequestId
-  );
-  await expect(intents.submit('second-row', input, send)).resolves.not.toBe(
-    successfulRequestId
-  );
+  await expect(intents.submit('first-row', input, send)).resolves.toBe(failedRequestId);
+  await expect(intents.submit('second-row', input, send)).resolves.not.toBe(successfulRequestId);
 });

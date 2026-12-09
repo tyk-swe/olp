@@ -7,17 +7,13 @@ import type { Provider } from '#lib/domain/providers/api.js';
 type Schemas = components['schemas'];
 
 export type CatalogSuggestion = Schemas['ProviderCatalogSuggestion'];
-export type CatalogSuggestionList =
-  Schemas['ProviderCatalogSuggestionListResponse'];
+export type CatalogSuggestionList = Schemas['ProviderCatalogSuggestionListResponse'];
 
-export async function listCatalogSuggestions(
-  providerId: string,
-  signal?: AbortSignal
-): Promise<CatalogSuggestionList> {
-  const response = await apiClient.GET(
-    '/api/v1/providers/{provider_id}/catalog-suggestions',
-    { params: { path: { provider_id: providerId } }, signal }
-  );
+export async function listCatalogSuggestions(providerId: string, signal?: AbortSignal): Promise<CatalogSuggestionList> {
+  const response = await apiClient.GET('/api/v1/providers/{provider_id}/catalog-suggestions', {
+    params: { path: { provider_id: providerId } },
+    signal
+  });
   return unwrap(response);
 }
 
@@ -37,10 +33,7 @@ export async function acceptCatalogSuggestions(
     'post',
     '/api/v1/providers/{provider_id}/catalog-suggestions/accept',
     {
-      params: {
-        path: { provider_id: provider.id },
-        header: mutationHeaders(provider.etag, requestId)
-      },
+      params: { path: { provider_id: provider.id }, header: mutationHeaders(provider.etag, requestId) },
       body: { catalog_sha256: catalogSHA256, upstream_models: upstreamModels }
     },
     [['configuration']]

@@ -6,8 +6,7 @@ import { useServiceCapabilities } from './serviceCapabilities.svelte';
 
 function capabilities() {
   return mountState(() => useServiceCapabilities(), {
-    configureClient: (client) =>
-      client.setDefaultOptions({ queries: { retry: false } })
+    configureClient: (client) => client.setDefaultOptions({ queries: { retry: false } })
   }).value;
 }
 
@@ -23,9 +22,7 @@ describe('service capabilities', () => {
     expect(state.pending).toBe(true);
     expect(state.localLoginEnabled).toBe(false);
     expect(state.limitsEnforced).toBe(false);
-    response.resolve(
-      json({ local_login_enabled: true, oidc_login_enabled: false })
-    );
+    response.resolve(json({ local_login_enabled: true, oidc_login_enabled: false }));
     await eventually(() => expect(state.pending).toBe(false));
 
     expect(state.localLoginEnabled).toBe(true);

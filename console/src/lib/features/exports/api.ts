@@ -1,17 +1,7 @@
 import type { components } from '#lib/management/schema.js';
 import { apiClient } from '#lib/session/client.js';
-import {
-  ensureOk,
-  unwrap,
-  unwrapPage,
-  type CursorPage,
-  createHeaders,
-  ifMatch
-} from '#lib/management/http.js';
-import {
-  COLLECTION_PAGE_SIZE,
-  DEFAULT_PAGE_SIZE
-} from '#lib/management/pageSizes.js';
+import { ensureOk, unwrap, unwrapPage, type CursorPage, createHeaders, ifMatch } from '#lib/management/http.js';
+import { COLLECTION_PAGE_SIZE, DEFAULT_PAGE_SIZE } from '#lib/management/pageSizes.js';
 import { collectCursorPages } from '#lib/management/pagination.js';
 
 type Schemas = components['schemas'];
@@ -28,9 +18,7 @@ export type CaptureConfiguration = Schemas['CaptureConfiguration'];
 export type FocusDataset = Schemas['FocusDataset'];
 export type MeteringDelivery = Schemas['MeteringDeliveryLookup'];
 
-export async function listExportSinks(
-  signal?: AbortSignal
-): Promise<ExportSink[]> {
+export async function listExportSinks(signal?: AbortSignal): Promise<ExportSink[]> {
   return collectCursorPages((cursor) => listExportSinkPage(cursor, signal));
 }
 
@@ -45,10 +33,7 @@ async function listExportSinkPage(
   return unwrapPage(response);
 }
 
-export async function createExportSink(
-  input: CreateExportSinkInput,
-  requestId: string
-): Promise<ExportSink> {
+export async function createExportSink(input: CreateExportSinkInput, requestId: string): Promise<ExportSink> {
   const response = await apiClient.POST('/api/v1/observability/sinks', {
     params: { header: createHeaders(requestId) },
     body: input
@@ -56,43 +41,23 @@ export async function createExportSink(
   return unwrap(response);
 }
 
-export async function updateExportSink(
-  sink: ExportSink,
-  input: UpdateExportSinkInput
-): Promise<ExportSink> {
-  const response = await apiClient.PATCH(
-    '/api/v1/observability/sinks/{export_sink_id}',
-    {
-      params: {
-        path: { export_sink_id: sink.export_sink_id },
-        header: ifMatch(sink.etag)
-      },
-      body: input
-    }
-  );
+export async function updateExportSink(sink: ExportSink, input: UpdateExportSinkInput): Promise<ExportSink> {
+  const response = await apiClient.PATCH('/api/v1/observability/sinks/{export_sink_id}', {
+    params: { path: { export_sink_id: sink.export_sink_id }, header: ifMatch(sink.etag) },
+    body: input
+  });
   return unwrap(response);
 }
 
 export async function deleteExportSink(sink: ExportSink): Promise<void> {
-  const response = await apiClient.DELETE(
-    '/api/v1/observability/sinks/{export_sink_id}',
-    {
-      params: {
-        path: { export_sink_id: sink.export_sink_id },
-        header: ifMatch(sink.etag)
-      }
-    }
-  );
+  const response = await apiClient.DELETE('/api/v1/observability/sinks/{export_sink_id}', {
+    params: { path: { export_sink_id: sink.export_sink_id }, header: ifMatch(sink.etag) }
+  });
   ensureOk(response);
 }
 
-export async function listExportSinkGaps(
-  sinkId: string,
-  signal?: AbortSignal
-): Promise<ExportSinkGap[]> {
-  return collectCursorPages((cursor) =>
-    listExportSinkGapPage(sinkId, cursor, signal)
-  );
+export async function listExportSinkGaps(sinkId: string, signal?: AbortSignal): Promise<ExportSinkGap[]> {
+  return collectCursorPages((cursor) => listExportSinkGapPage(sinkId, cursor, signal));
 }
 
 async function listExportSinkGapPage(
@@ -100,16 +65,10 @@ async function listExportSinkGapPage(
   cursor?: string,
   signal?: AbortSignal
 ): Promise<import('#lib/management/http.js').CursorPage<ExportSinkGap>> {
-  const response = await apiClient.GET(
-    '/api/v1/observability/sinks/{export_sink_id}/gaps',
-    {
-      params: {
-        path: { export_sink_id: sinkId },
-        query: { limit: COLLECTION_PAGE_SIZE, cursor }
-      },
-      signal
-    }
-  );
+  const response = await apiClient.GET('/api/v1/observability/sinks/{export_sink_id}/gaps', {
+    params: { path: { export_sink_id: sinkId }, query: { limit: COLLECTION_PAGE_SIZE, cursor } },
+    signal
+  });
   return unwrapPage(response);
 }
 
@@ -118,16 +77,10 @@ export async function listExportSinkFocusDatasets(
   cursor?: string,
   signal?: AbortSignal
 ): Promise<CursorPage<FocusDataset>> {
-  const response = await apiClient.GET(
-    '/api/v1/observability/sinks/{export_sink_id}/focus-datasets',
-    {
-      params: {
-        path: { export_sink_id: sinkId },
-        query: { limit: DEFAULT_PAGE_SIZE, cursor }
-      },
-      signal
-    }
-  );
+  const response = await apiClient.GET('/api/v1/observability/sinks/{export_sink_id}/focus-datasets', {
+    params: { path: { export_sink_id: sinkId }, query: { limit: DEFAULT_PAGE_SIZE, cursor } },
+    signal
+  });
   return unwrapPage(response);
 }
 
@@ -138,20 +91,13 @@ export async function getMeteringDelivery(
 ): Promise<MeteringDelivery> {
   const response = await apiClient.GET(
     '/api/v1/observability/sinks/{export_sink_id}/metering-deliveries/{attempt_id}',
-    {
-      params: { path: { export_sink_id: sinkId, attempt_id: attemptId } },
-      signal
-    }
+    { params: { path: { export_sink_id: sinkId, attempt_id: attemptId } }, signal }
   );
   return unwrap(response);
 }
 
-export async function getCaptureConfiguration(
-  signal?: AbortSignal
-): Promise<CaptureConfiguration> {
-  const response = await apiClient.GET('/api/v1/observability/capture', {
-    signal
-  });
+export async function getCaptureConfiguration(signal?: AbortSignal): Promise<CaptureConfiguration> {
+  const response = await apiClient.GET('/api/v1/observability/capture', { signal });
   return unwrap(response);
 }
 
@@ -166,9 +112,7 @@ export async function updateCaptureConfiguration(
   return unwrap(response);
 }
 
-export async function listCapturePolicies(
-  signal?: AbortSignal
-): Promise<CapturePolicy[]> {
+export async function listCapturePolicies(signal?: AbortSignal): Promise<CapturePolicy[]> {
   return collectCursorPages((cursor) => listCapturePolicyPage(cursor, signal));
 }
 
@@ -176,36 +120,23 @@ async function listCapturePolicyPage(
   cursor?: string,
   signal?: AbortSignal
 ): Promise<import('#lib/management/http.js').CursorPage<CapturePolicy>> {
-  const response = await apiClient.GET(
-    '/api/v1/observability/capture-policies',
-    {
-      params: { query: { limit: COLLECTION_PAGE_SIZE, cursor } },
-      signal
-    }
-  );
+  const response = await apiClient.GET('/api/v1/observability/capture-policies', {
+    params: { query: { limit: COLLECTION_PAGE_SIZE, cursor } },
+    signal
+  });
   return unwrapPage(response);
 }
 
-export async function listCaptureSinkOptions(
-  signal?: AbortSignal
-): Promise<CaptureSinkOption[]> {
-  const response = await apiClient.GET('/api/v1/observability/capture-sinks', {
-    signal
-  });
+export async function listCaptureSinkOptions(signal?: AbortSignal): Promise<CaptureSinkOption[]> {
+  const response = await apiClient.GET('/api/v1/observability/capture-sinks', { signal });
   return unwrap(response).items ?? [];
 }
 
-export async function createCapturePolicy(
-  input: CreateCapturePolicyInput,
-  requestId: string
-): Promise<CapturePolicy> {
-  const response = await apiClient.POST(
-    '/api/v1/observability/capture-policies',
-    {
-      params: { header: createHeaders(requestId) },
-      body: input
-    }
-  );
+export async function createCapturePolicy(input: CreateCapturePolicyInput, requestId: string): Promise<CapturePolicy> {
+  const response = await apiClient.POST('/api/v1/observability/capture-policies', {
+    params: { header: createHeaders(requestId) },
+    body: input
+  });
   return unwrap(response);
 }
 
@@ -213,30 +144,16 @@ export async function updateCapturePolicy(
   policy: CapturePolicy,
   input: UpdateCapturePolicyInput
 ): Promise<CapturePolicy> {
-  const response = await apiClient.PATCH(
-    '/api/v1/observability/capture-policies/{capture_policy_id}',
-    {
-      params: {
-        path: { capture_policy_id: policy.id },
-        header: ifMatch(policy.etag)
-      },
-      body: input
-    }
-  );
+  const response = await apiClient.PATCH('/api/v1/observability/capture-policies/{capture_policy_id}', {
+    params: { path: { capture_policy_id: policy.id }, header: ifMatch(policy.etag) },
+    body: input
+  });
   return unwrap(response);
 }
 
-export async function deleteCapturePolicy(
-  policy: CapturePolicy
-): Promise<void> {
-  const response = await apiClient.DELETE(
-    '/api/v1/observability/capture-policies/{capture_policy_id}',
-    {
-      params: {
-        path: { capture_policy_id: policy.id },
-        header: ifMatch(policy.etag)
-      }
-    }
-  );
+export async function deleteCapturePolicy(policy: CapturePolicy): Promise<void> {
+  const response = await apiClient.DELETE('/api/v1/observability/capture-policies/{capture_policy_id}', {
+    params: { path: { capture_policy_id: policy.id }, header: ifMatch(policy.etag) }
+  });
   ensureOk(response);
 }

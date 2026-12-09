@@ -18,9 +18,7 @@
   let projectID = $state('');
   const pagination = $state(emptyCursorHistory());
   const projects = createQuery(projectQueries.memberships);
-  const investigations = createQuery(() =>
-    agentQueries.investigations(projectID, pagination.cursor)
-  );
+  const investigations = createQuery(() => agentQueries.investigations(projectID, pagination.cursor));
 </script>
 
 <PageTitle title="Investigations" />
@@ -30,9 +28,7 @@
 >
   {#snippet actions()}
     {#if access.allows('POST /api/v1/investigations')}
-      <a class="button button-primary" href={resolve('investigations/new')}>
-        New investigation
-      </a>
+      <a class="button button-primary" href={resolve('investigations/new')}> New investigation </a>
     {/if}
   {/snippet}
 </PageHeader>
@@ -47,39 +43,28 @@
   query={investigations}
   loading="Loading investigations…"
   updating={investigations.isFetching}
-  emptyWhen={!investigations.isPlaceholderData &&
-    !investigations.data?.items.length}
+  emptyWhen={!investigations.isPlaceholderData && !investigations.data?.items.length}
 >
-  {#snippet empty()}<EmptyState
-      title="No investigations in this view"
-    />{/snippet}
+  {#snippet empty()}<EmptyState title="No investigations in this view" />{/snippet}
   <ScrollTable label="Investigations" busy={investigations.isFetching}>
     <table class="data-table">
       <thead>
         <tr>
-          <th scope="col">Summary</th><th scope="col">Project</th><th
-            scope="col"
-          >
-            Saved
-          </th>
+          <th scope="col">Summary</th><th scope="col">Project</th><th scope="col"> Saved </th>
         </tr>
       </thead>
       <tbody>
         {#each investigations.data?.items ?? [] as investigation (investigation.id)}
           <tr>
             <td>
-              <a
-                class="table-link"
-                href={resolve(`investigations/${investigation.id}`)}
-              >
+              <a class="table-link" href={resolve(`investigations/${investigation.id}`)}>
                 {investigation.summary}
               </a>
             </td>
 
             <td>
-              {projects.data?.find(
-                (project) => project.id === investigation.project_id
-              )?.name ?? investigation.project_id}
+              {projects.data?.find((project) => project.id === investigation.project_id)?.name ??
+                investigation.project_id}
             </td>
             <td>{formatDate(investigation.created_at)}</td>
           </tr>

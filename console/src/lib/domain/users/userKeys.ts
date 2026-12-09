@@ -6,6 +6,5 @@ export const userKeys = {
   page: (cursor?: string) => [...root, 'page', cursor ?? 'first'] as const,
   roster: [...root, 'roster'] as const,
   sessionsRoot,
-  sessions: (userId: string, cursor?: string) =>
-    [...sessionsRoot, userId, cursor ?? 'first'] as const
+  sessions: (userId: string, cursor?: string) => [...sessionsRoot, userId, cursor ?? 'first'] as const
 };

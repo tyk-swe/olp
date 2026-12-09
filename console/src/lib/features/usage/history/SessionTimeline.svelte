@@ -5,8 +5,7 @@
   import { timeOrder } from '#lib/listing/filters.js';
   import type { RequestSummary } from '#lib/domain/requests/api.js';
 
-  let { items, sessionId }: { items: RequestSummary[]; sessionId: string } =
-    $props();
+  let { items, sessionId }: { items: RequestSummary[]; sessionId: string } = $props();
 
   const sessionItems = $derived(
     [...items].sort((a, b) =>
@@ -26,8 +25,7 @@
     Session timeline <small class="mono">{sessionId}</small>
   </h2>
   <p class="section-help">
-    Shows this page of requests, oldest first. Use the page controls to see
-    earlier or later requests.
+    Shows this page of requests, oldest first. Use the page controls to see earlier or later requests.
   </p>
   {#if sessionItems.length}
     <ol class="session-list">
@@ -37,17 +35,9 @@
             {formatDate(request.started_at)}
           </time>
           <span>
-            {request.route} · {stateTitle(request.operation)} · {statusLabel(
-              request.status_code,
-              request.error_class
-            )}
+            {request.route} · {stateTitle(request.operation)} · {statusLabel(request.status_code, request.error_class)}
           </span>
-          <a
-            class="table-link"
-            href={resolve(`requests/${request.id}${page.url.search}`)}
-          >
-            View
-          </a>
+          <a class="table-link" href={resolve(`requests/${request.id}${page.url.search}`)}> View </a>
         </li>
       {/each}
     </ol>

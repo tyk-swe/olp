@@ -27,9 +27,7 @@
   let draft = $state('');
   let inputError = $state('');
 
-  const unselectedSuggestions = $derived(
-    suggestions.filter((item) => !models.includes(item))
-  );
+  const unselectedSuggestions = $derived(suggestions.filter((item) => !models.includes(item)));
 
   function addMany(raw: string) {
     const tokens = parseModelTokens(raw);
@@ -135,24 +133,14 @@
           <div class="suggestions-head">
             <span class="suggestions-label">{suggestionLabel}</span>
             {#if unselectedSuggestions.length > 1}
-              <button
-                type="button"
-                class="text-button"
-                {disabled}
-                onclick={selectAllSuggestions}
-              >
+              <button type="button" class="text-button" {disabled} onclick={selectAllSuggestions}>
                 Select all ({unselectedSuggestions.length})
               </button>
             {/if}
           </div>
           <div class="suggestion-pills">
             {#each unselectedSuggestions as item (item)}
-              <button
-                type="button"
-                class="suggestion"
-                {disabled}
-                onclick={() => addSuggestion(item)}
-              >
+              <button type="button" class="suggestion" {disabled} onclick={() => addSuggestion(item)}>
                 + <code>{item}</code>
               </button>
             {/each}

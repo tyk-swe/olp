@@ -31,10 +31,7 @@
         {fidelityLabel(revisionDiff.fidelity_before)} to
         {fidelityLabel(revisionDiff.fidelity_after)}
       </strong>
-      <p>
-        Review client, continuation, mutation-policy, and state obligations
-        before using the changed route.
-      </p>
+      <p>Review client, continuation, mutation-policy, and state obligations before using the changed route.</p>
     </article>
   {/if}
   <article class="card">
@@ -58,16 +55,12 @@
         {#each revisionDiff.targets_added as item (item)}<li>
             <code>{item}</code>
           </li>{/each}
-      </ul>{/if}{#if revisionDiff.targets_removed.length}<strong>
-        Removed
-      </strong>
+      </ul>{/if}{#if revisionDiff.targets_removed.length}<strong> Removed </strong>
       <ul>
         {#each revisionDiff.targets_removed as item (item)}<li>
             <code>{item}</code>
           </li>{/each}
-      </ul>{/if}{#if revisionDiff.targets_changed.length}<strong>
-        Changed
-      </strong>
+      </ul>{/if}{#if revisionDiff.targets_changed.length}<strong> Changed </strong>
       <ul>
         {#each revisionDiff.targets_changed as item (item)}<li>
             <code>{item}</code>
@@ -80,19 +73,11 @@
       <h3>Routing policy changes</h3>
       <details open>
         <summary>Before (revision {revisionDiff.from_revision})</summary>
-        <pre class="code-block">{JSON.stringify(
-            revisionDiff.routing_policy_before,
-            null,
-            2
-          )}</pre>
+        <pre class="code-block">{JSON.stringify(revisionDiff.routing_policy_before, null, 2)}</pre>
       </details>
       <details open>
         <summary>After (revision {revisionDiff.to_revision})</summary>
-        <pre class="code-block">{JSON.stringify(
-            revisionDiff.routing_policy_after,
-            null,
-            2
-          )}</pre>
+        <pre class="code-block">{JSON.stringify(revisionDiff.routing_policy_after, null, 2)}</pre>
       </details>
     </article>{/if}
 </section>

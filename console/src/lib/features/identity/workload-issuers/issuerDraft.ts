@@ -34,8 +34,7 @@ export function issuerDraft(saved?: Issuer): IssuerDraft {
 const lines = (text: string) => text.split('\n').filter(Boolean);
 
 function mappingsProblem(parsed: Result<unknown>) {
-  if (!parsed.ok)
-    return errorMessage(parsed.error, 'Enter the claim mappings as JSON.');
+  if (!parsed.ok) return errorMessage(parsed.error, 'Enter the claim mappings as JSON.');
   const { value } = parsed;
   return !Array.isArray(value) || value.length < 1 || value.length > 32
     ? 'Provide one to 32 claim mappings.'
@@ -47,10 +46,7 @@ export function validateIssuer(draft: IssuerDraft) {
   const seconds = Number(draft.lifetime);
   return validated<IssuerWrite, IssuerField>(
     {
-      algorithms:
-        draft.algorithms.length === 0
-          ? 'Choose a signature algorithm.'
-          : undefined,
+      algorithms: draft.algorithms.length === 0 ? 'Choose a signature algorithm.' : undefined,
       lifetime:
         !Number.isInteger(seconds) || seconds < 60 || seconds > 86400
           ? 'Enter a lifetime from 60 to 86400 seconds.'

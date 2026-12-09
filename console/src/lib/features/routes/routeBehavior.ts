@@ -14,10 +14,7 @@ const fallbackLabels: Record<FallbackCondition, string> = {
   rate_limit: 'Rate limited',
   budget: 'Spend cap exhausted'
 };
-export const fallbackConditions = Object.entries(fallbackLabels) as [
-  FallbackCondition,
-  string
-][];
+export const fallbackConditions = Object.entries(fallbackLabels) as [FallbackCondition, string][];
 
 const retryLabels: Record<RetryClass, string> = {
   connect: 'Connection failures',
@@ -25,10 +22,7 @@ const retryLabels: Record<RetryClass, string> = {
   rate_limit: 'Rate limits',
   upstream_server: 'Upstream server errors'
 };
-export const retryClasses = Object.entries(retryLabels) as [
-  RetryClass,
-  string
-][];
+export const retryClasses = Object.entries(retryLabels) as [RetryClass, string][];
 
 export function emptyBehavior(): RouteBehavior {
   return {
@@ -48,17 +42,13 @@ export function emptyBehavior(): RouteBehavior {
 export function parseSelectors(text: string): RouteSelector[] | string {
   if (!text.trim()) return [];
   const parsed = parseJson(text);
-  return parsed.ok &&
-    Array.isArray(parsed.value) &&
-    parsed.value.every(isSelector)
+  return parsed.ok && Array.isArray(parsed.value) && parsed.value.every(isSelector)
     ? parsed.value
     : 'Selectors must be a JSON array of selector objects.';
 }
 
 function isStringArray(value: unknown): value is string[] {
-  return (
-    Array.isArray(value) && value.every((item) => typeof item === 'string')
-  );
+  return Array.isArray(value) && value.every((item) => typeof item === 'string');
 }
 
 function isSelector(value: unknown): value is RouteSelector {
@@ -68,9 +58,7 @@ function isSelector(value: unknown): value is RouteSelector {
     !isJsonObject(value.when) ||
     (value.route !== undefined && typeof value.route !== 'string') ||
     (value.tags !== undefined && !isStringArray(value.tags)) ||
-    Object.keys(value).some(
-      (key) => !['id', 'when', 'route', 'tags'].includes(key)
-    )
+    Object.keys(value).some((key) => !['id', 'when', 'route', 'tags'].includes(key))
   )
     return false;
   return Object.entries(value.when).every(([key, field]) => {
@@ -96,9 +84,7 @@ function isSelector(value: unknown): value is RouteSelector {
             isStringArray(field.labels) &&
             Number.isSafeInteger(field.timeout_ms) &&
             (field.min_score == null || typeof field.min_score === 'number') &&
-            Object.keys(field).every((name) =>
-              ['route', 'labels', 'timeout_ms', 'min_score'].includes(name)
-            ))
+            Object.keys(field).every((name) => ['route', 'labels', 'timeout_ms', 'min_score'].includes(name)))
         );
       case 'plugin':
         return (

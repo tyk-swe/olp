@@ -3,10 +3,7 @@
   import type { HTMLSelectAttributes } from 'svelte/elements';
   import FormField from './FormField.svelte';
 
-  type Props = Omit<
-    HTMLSelectAttributes,
-    'id' | 'value' | 'aria-invalid' | 'aria-describedby' | 'bind:value'
-  > & {
+  type Props = Omit<HTMLSelectAttributes, 'id' | 'value' | 'aria-invalid' | 'aria-describedby' | 'bind:value'> & {
     label: string;
     error: string | undefined;
     hint?: string;
@@ -15,15 +12,7 @@
     children: Snippet;
   };
 
-  let {
-    label,
-    error,
-    hint,
-    full = false,
-    value = $bindable(),
-    children,
-    ...input
-  }: Props = $props();
+  let { label, error, hint, full = false, value = $bindable(), children, ...input }: Props = $props();
 </script>
 
 <FormField {label} {error} {hint} {full}>

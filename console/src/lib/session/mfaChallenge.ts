@@ -5,10 +5,7 @@ type Schemas = components['schemas'];
 export type MFAChallenge = Schemas['MFAChallenge'];
 export type MFAEnrollment = Schemas['MFAEnrollment'];
 export type MFAVerification =
-  | Schemas['MFAEnrollmentComplete']
-  | Schemas['MFABootstrapSession']
-  | Schemas['SessionResponse']
-  | undefined;
+  Schemas['MFAEnrollmentComplete'] | Schemas['MFABootstrapSession'] | Schemas['SessionResponse'] | undefined;
 export function parseMFAChallenge(value: unknown): ApiOutcome<MFAChallenge> {
   if (
     typeof value === 'object' &&
@@ -21,14 +18,9 @@ export function parseMFAChallenge(value: unknown): ApiOutcome<MFAChallenge> {
     typeof value.enrollment_required === 'boolean' &&
     'methods' in value &&
     Array.isArray(value.methods) &&
-    value.methods.every(
-      (method: unknown) =>
-        method === 'totp' || method === 'webauthn' || method === 'recovery'
-    ) &&
+    value.methods.every((method: unknown) => method === 'totp' || method === 'webauthn' || method === 'recovery') &&
     'public_key' in value &&
-    (value.public_key === null ||
-      (typeof value.public_key === 'object' &&
-        !Array.isArray(value.public_key))) &&
+    (value.public_key === null || (typeof value.public_key === 'object' && !Array.isArray(value.public_key))) &&
     (!('webauthn_available' in value) ||
       value.webauthn_available === undefined ||
       typeof value.webauthn_available === 'boolean')

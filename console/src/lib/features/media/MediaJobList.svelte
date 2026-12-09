@@ -12,10 +12,7 @@
   import CursorPagination from '#lib/components/CursorPagination.svelte';
   import { cursorPaginationProps } from '#lib/listing/pagination.js';
   import { errorMessage, type CursorPage } from '#lib/management/http.js';
-  import {
-    MEDIA_JOB_LIFECYCLES,
-    MEDIA_JOB_STATES
-  } from '#lib/management/enums.js';
+  import { MEDIA_JOB_LIFECYCLES, MEDIA_JOB_STATES } from '#lib/management/enums.js';
   import { mediaJobTone } from './mediaJobListState.js';
   import type { MediaJob } from './api.js';
   import type { MediaJobListState } from './mediaJobListState.js';
@@ -39,11 +36,7 @@
   const items = $derived(query.data?.items ?? []);
 </script>
 
-<form
-  class="card filter-bar filters"
-  aria-label="Media job filters"
-  onsubmit={onApply}
->
+<form class="card filter-bar filters" aria-label="Media job filters" onsubmit={onApply}>
   <label class="form-field">
     Route <input bind:value={listState.route} placeholder="All routes" />
   </label>
@@ -79,35 +72,19 @@
   <label class="form-field">
     API key ID
 
-    <input
-      bind:value={listState.apiKeyId}
-      class="mono"
-      placeholder="All keys"
-    />
+    <input bind:value={listState.apiKeyId} class="mono" placeholder="All keys" />
   </label>
   <label class="form-field">
-    Provider ID <input
-      bind:value={listState.providerId}
-      class="mono"
-      placeholder="All providers"
-    />
+    Provider ID <input bind:value={listState.providerId} class="mono" placeholder="All providers" />
   </label>
   <label class="form-field">
-    Created after <input
-      bind:value={listState.createdAfter}
-      type={timeInputType(listState.createdAfter)}
-    />
+    Created after <input bind:value={listState.createdAfter} type={timeInputType(listState.createdAfter)} />
   </label>
   <label class="form-field">
-    Created before <input
-      bind:value={listState.createdBefore}
-      type={timeInputType(listState.createdBefore)}
-    />
+    Created before <input bind:value={listState.createdBefore} type={timeInputType(listState.createdBefore)} />
   </label>
   <div class="form-actions">
-    <button class="button button-primary" type="submit">
-      Apply filters
-    </button><button
+    <button class="button button-primary" type="submit"> Apply filters </button><button
       class="button button-secondary"
       type="button"
       onclick={onClear}
@@ -126,27 +103,21 @@
       loading="Loading media jobs…"
       failure={errorMessage(query.error, 'Media jobs are unavailable.')}
       updating={query.isPlaceholderData}
-      emptyWhen={!query.isPlaceholderData &&
-        items.length === 0 &&
-        listState.history.length === 0}
+      emptyWhen={!query.isPlaceholderData && items.length === 0 && listState.history.length === 0}
     >
       {#snippet empty()}
-        <EmptyState title="No matching media jobs">
-          No media jobs match these filters.
-        </EmptyState>
+        <EmptyState title="No matching media jobs">No media jobs match these filters.</EmptyState>
       {/snippet}
       <div class="job-table-shell">
         <ScrollTable label="Media job results" busy={query.isPlaceholderData}>
           <table class="data-table job-table">
             <caption class="sr-only">Asynchronous media jobs</caption><thead>
               <tr>
-                <th scope="col">Route / operation</th><th scope="col">
-                  Provider
-                </th><th scope="col">State</th><th scope="col">Lifecycle</th><th
+                <th scope="col">Route / operation</th><th scope="col"> Provider </th><th scope="col">State</th><th
                   scope="col"
                 >
-                  Progress
-                </th><th scope="col">Created</th><th scope="col">Updated</th><th
+                  Lifecycle
+                </th><th scope="col"> Progress </th><th scope="col">Created</th><th scope="col">Updated</th><th
                   scope="col"
                 >
                   <span class="sr-only">Actions</span>
@@ -159,22 +130,15 @@
                       {stateTitle(job.operation)}
                     </small>
                   </td><td data-label="Provider">
-                    {job.provider_name}<small>{job.provider_model}</small><small
-                      class="mono"
-                    >
+                    {job.provider_name}<small>{job.provider_model}</small><small class="mono">
                       {job.provider_id}
                     </small>
                   </td><td data-label="State">
-                    <StatusBadge
-                      label={stateTitle(job.state)}
-                      tone={mediaJobTone(job.state)}
-                    />
+                    <StatusBadge label={stateTitle(job.state)} tone={mediaJobTone(job.state)} />
                   </td><td data-label="Lifecycle">
                     {stateTitle(job.lifecycle)}
                   </td><td data-label="Progress">
-                    {job.progress_percent == null
-                      ? '—'
-                      : `${job.progress_percent}%`}
+                    {job.progress_percent == null ? '—' : `${job.progress_percent}%`}
                   </td><td data-label="Created">
                     {formatDate(job.created_at)}
                   </td><td data-label="Updated">
@@ -194,10 +158,7 @@
         </ScrollTable>
       </div>
       <CursorPagination
-        {...cursorPaginationProps(
-          listState,
-          query.isPlaceholderData ? null : query.data?.nextCursor
-        )}
+        {...cursorPaginationProps(listState, query.isPlaceholderData ? null : query.data?.nextCursor)}
         label="Media job pages"
       />
     </QueryView>

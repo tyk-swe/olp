@@ -10,18 +10,10 @@
 
   import { resolve } from '$app/paths';
   import type { Component } from 'svelte';
-  import {
-    createQuery,
-    keepPreviousData,
-    useQueryClient
-  } from '@tanstack/svelte-query';
+  import { createQuery, keepPreviousData, useQueryClient } from '@tanstack/svelte-query';
   import CursorPagination from '#lib/components/CursorPagination.svelte';
   import ReadOnlyNote from '#lib/components/ReadOnlyNote.svelte';
-  import {
-    cursorPaginationProps,
-    emptyCursorHistory,
-    resetCursor
-  } from '#lib/listing/pagination.js';
+  import { cursorPaginationProps, emptyCursorHistory, resetCursor } from '#lib/listing/pagination.js';
   import { debouncedSearch } from '#lib/listing/search.svelte.js';
   import { getProvider } from '#lib/domain/providers/api.js';
   import {
@@ -36,16 +28,8 @@
 
   let {
     BulkRoutes
-  }: {
-    BulkRoutes: Component<{
-      models: ProviderModelInventory[];
-      canManage: boolean;
-      outdated: boolean;
-    }>;
-  } = $props();
-  const surfaceLabels: Partial<
-    Record<components['schemas']['Surface'] | 'all', string>
-  > = {
+  }: { BulkRoutes: Component<{ models: ProviderModelInventory[]; canManage: boolean; outdated: boolean }> } = $props();
+  const surfaceLabels: Partial<Record<components['schemas']['Surface'] | 'all', string>> = {
     all: 'All surfaces',
     openai: 'OpenAI',
     anthropic: 'Anthropic',
@@ -61,12 +45,7 @@
   const applied = $state({ search: '', surface: 'all', eligibility: 'all' });
 
   function applyFilters() {
-    if (
-      applied.search === search &&
-      applied.surface === surface &&
-      applied.eligibility === eligibility
-    )
-      return;
+    if (applied.search === search && applied.surface === surface && applied.eligibility === eligibility) return;
     applied.search = search;
     applied.surface = surface;
     applied.eligibility = eligibility;
@@ -83,30 +62,13 @@
 
   const models = createQuery(() => {
     const cursor = pagination.cursor;
-    const enabled =
-      applied.eligibility === 'all'
-        ? undefined
-        : applied.eligibility === 'enabled';
+    const enabled = applied.eligibility === 'all' ? undefined : applied.eligibility === 'enabled';
     const text = applied.search;
     const surfaceFilter =
-      applied.surface === 'all'
-        ? undefined
-        : (applied.surface as 'openai' | 'anthropic' | 'gemini');
+      applied.surface === 'all' ? undefined : (applied.surface as 'openai' | 'anthropic' | 'gemini');
     return {
-      queryKey: providerKeys.filteredModelInventory(
-        cursor,
-        applied.search,
-        applied.surface,
-        applied.eligibility
-      ),
-      queryFn: ({ signal }) =>
-        listProviderModelInventoryPage(
-          cursor,
-          enabled,
-          signal,
-          text,
-          surfaceFilter
-        ),
+      queryKey: providerKeys.filteredModelInventory(cursor, applied.search, applied.surface, applied.eligibility),
+      queryFn: ({ signal }) => listProviderModelInventoryPage(cursor, enabled, signal, text, surfaceFilter),
       placeholderData: keepPreviousData
     };
   });
@@ -117,20 +79,10 @@
   let eligibilityVersion = $state(0);
 
   const inventory = $derived(models.data?.items ?? []);
-  const filtering = $derived(
-    Boolean(applied.search) ||
-      applied.surface !== 'all' ||
-      applied.eligibility !== 'all'
-  );
-  const enabledCount = $derived(
-    inventory.filter(({ model }) => model.enabled).length
-  );
-  const capabilityCount = $derived(
-    inventory.reduce((count, { model }) => count + model.capabilities.length, 0)
-  );
-  const providerCount = $derived(
-    new Set(inventory.map((entry) => entry.provider_id)).size
-  );
+  const filtering = $derived(Boolean(applied.search) || applied.surface !== 'all' || applied.eligibility !== 'all');
+  const enabledCount = $derived(inventory.filter(({ model }) => model.enabled).length);
+  const capabilityCount = $derived(inventory.reduce((count, { model }) => count + model.capabilities.length, 0));
+  const providerCount = $derived(new Set(inventory.map((entry) => entry.provider_id)).size);
 
   function message(error: unknown) {
     return errorMessage(error, 'The model inventory could not be loaded.');
@@ -145,25 +97,17 @@
       },
       async () => {
         await Promise.all([
-          queryClient.invalidateQueries({
-            queryKey: providerKeys.summaries
-          }),
-          queryClient.invalidateQueries({
-            queryKey: providerKeys.modelCatalog
-          }),
+          queryClient.invalidateQueries({ queryKey: providerKeys.summaries }),
+          queryClient.invalidateQueries({ queryKey: providerKeys.modelCatalog }),
           queryClient.invalidateQueries({ queryKey: overviewKeys.root })
         ]);
-        notify(
-          `Model eligibility staged. Activate ${entry.provider_name} to apply the change.`
-        );
+        notify(`Model eligibility staged. Activate ${entry.provider_name} to apply the change.`);
       },
       {
         key: entry.model.id,
         failure: (error) => {
           eligibilityVersion += 1;
-          void queryClient.invalidateQueries({
-            queryKey: providerKeys.modelCatalog
-          });
+          void queryClient.invalidateQueries({ queryKey: providerKeys.modelCatalog });
           return message(error);
         }
       }
@@ -213,39 +157,24 @@
     />
   </label>
   <label class="form-field">
-    <span>Client surface</span><select
-      bind:value={surface}
-      onchange={debounce.applyNow}
-    >
+    <span>Client surface</span><select bind:value={surface} onchange={debounce.applyNow}>
       {#each Object.entries(surfaceLabels) as [value, label] (value)}
         <option {value}>{label}</option>
       {/each}
     </select>
   </label>
   <label class="form-field">
-    <span>Route eligibility</span><select
-      bind:value={eligibility}
-      onchange={debounce.applyNow}
-    >
-      <option value="all">Any eligibility</option><option value="enabled">
-        Enabled
-      </option><option value="disabled">Disabled</option>
+    <span>Route eligibility</span><select bind:value={eligibility} onchange={debounce.applyNow}>
+      <option value="all">Any eligibility</option><option value="enabled"> Enabled </option><option value="disabled">
+        Disabled
+      </option>
     </select>
   </label>
-  {#if canManage}<a
-      class="button button-primary"
-      href={resolve('providers/new')}
-    >
-      Discover models
-    </a>
+  {#if canManage}<a class="button button-primary" href={resolve('providers/new')}> Discover models </a>
   {/if}
 </div>
 
-<BulkRoutes
-  models={inventory}
-  {canManage}
-  outdated={models.isPlaceholderData}
-/>
+<BulkRoutes models={inventory} {canManage} outdated={models.isPlaceholderData} />
 
 <QueryView
   query={models}
@@ -258,21 +187,12 @@
     {#if !filtering}
       <EmptyState title="No models discovered">
         Run a provider probe and capability review first.
-        {#snippet action()}<a
-            class="button button-secondary"
-            href={resolve('providers')}
-          >
-            Open providers
-          </a>{/snippet}
+        {#snippet action()}<a class="button button-secondary" href={resolve('providers')}> Open providers </a>{/snippet}
       </EmptyState>
     {:else}
       <EmptyState title="No matching models">
         Clear the filters, or use the pagination below to search another page.
-        {#snippet action()}<button
-            class="button button-secondary"
-            type="button"
-            onclick={clearFilters}
-          >
+        {#snippet action()}<button class="button button-secondary" type="button" onclick={clearFilters}>
             Clear filters
           </button>{/snippet}
       </EmptyState>
@@ -289,17 +209,14 @@
 </QueryView>
 
 {#if !models.isPending && !models.isError}<CursorPagination
-    {...cursorPaginationProps(
-      pagination,
-      models.isPlaceholderData ? null : models.data?.nextCursor
-    )}
+    {...cursorPaginationProps(pagination, models.isPlaceholderData ? null : models.data?.nextCursor)}
     label="Model pages"
   />{/if}
 
 <div class="policy">
   <Callout title="Unsupported operations are rejected">
-    Cross-protocol routes reject what a target cannot represent faithfully, and
-    unknown source fields do not count as certified support.
+    Cross-protocol routes reject what a target cannot represent faithfully, and unknown source fields do not count as
+    certified support.
   </Callout>
 </div>
 

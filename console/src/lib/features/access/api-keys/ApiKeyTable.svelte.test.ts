@@ -21,16 +21,8 @@ const active: ApiKey = {
   regional_limits: {},
   scopes: ['inference'],
   budget: {
-    daily: {
-      accrued: '0',
-      limit: null,
-      window_ends_at: '2025-01-02T00:00:00Z'
-    },
-    monthly: {
-      accrued: '0',
-      limit: null,
-      window_ends_at: '2025-02-01T00:00:00Z'
-    },
+    daily: { accrued: '0', limit: null, window_ends_at: '2025-01-02T00:00:00Z' },
+    monthly: { accrued: '0', limit: null, window_ends_at: '2025-02-01T00:00:00Z' },
     unpriced_attempts: 0
   }
 };
@@ -43,9 +35,7 @@ const paused: ApiKey = {
 };
 
 function button(row: Element, label: string) {
-  return [...row.querySelectorAll('button')].find(
-    (candidate) => candidate.textContent?.trim() === label
-  );
+  return [...row.querySelectorAll('button')].find((candidate) => candidate.textContent?.trim() === label);
 }
 
 it('marks paused keys and offers the matching pause or resume action', () => {

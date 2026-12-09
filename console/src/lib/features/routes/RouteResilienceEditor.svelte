@@ -1,21 +1,14 @@
 <script lang="ts">
   import type { RouteDraftEditorState } from './routeDraftEditor.svelte';
-  import {
-    fallbackConditions,
-    retryClasses,
-    type FallbackCondition,
-    type RetryClass
-  } from './routeBehavior';
+  import { fallbackConditions, retryClasses, type FallbackCondition, type RetryClass } from './routeBehavior';
   import type { components } from '#lib/management/schema.js';
-  const affinityLabels: Record<
-    components['schemas']['RouteAffinity']['source'],
-    string
-  > = { cache_key: 'Prompt cache key', label: 'Attribution label' };
+  const affinityLabels: Record<components['schemas']['RouteAffinity']['source'], string> = {
+    cache_key: 'Prompt cache key',
+    label: 'Attribution label'
+  };
   let { editor }: { editor: RouteDraftEditorState } = $props();
   const locked = $derived(!editor.canManage || Boolean(editor.busy));
-  const selectorProblem = $derived(
-    typeof editor.selectors === 'string' ? editor.selectors : ''
-  );
+  const selectorProblem = $derived(typeof editor.selectors === 'string' ? editor.selectors : '');
 
   function addFallback() {
     editor.behavior.fallbacks.push({ route: '', on: ['exhausted'] });
@@ -45,24 +38,13 @@
   }
   function setAffinity(source: string) {
     editor.behavior.affinity =
-      source === 'label'
-        ? { source: 'label', label: '' }
-        : source === 'cache_key'
-          ? { source: 'cache_key' }
-          : null;
+      source === 'label' ? { source: 'label', label: '' } : source === 'cache_key' ? { source: 'cache_key' } : null;
     editor.touch();
   }
-  function setCap(
-    field: 'daily_cost_limit' | 'monthly_cost_limit',
-    value: string
-  ) {
-    const budget = editor.behavior.budget ?? {
-      daily_cost_limit: null,
-      monthly_cost_limit: null
-    };
+  function setCap(field: 'daily_cost_limit' | 'monthly_cost_limit', value: string) {
+    const budget = editor.behavior.budget ?? { daily_cost_limit: null, monthly_cost_limit: null };
     budget[field] = value.trim() || null;
-    editor.behavior.budget =
-      budget.daily_cost_limit || budget.monthly_cost_limit ? budget : null;
+    editor.behavior.budget = budget.daily_cost_limit || budget.monthly_cost_limit ? budget : null;
     editor.touch();
   }
 </script>
@@ -72,16 +54,12 @@
   <fieldset disabled={locked}>
     <legend>Caller-paid usage</legend>
     <label class="check-field">
-      <input
-        type="checkbox"
-        bind:checked={editor.behavior.caller_cost_exempt}
-        onchange={() => editor.touch()}
-      /> Exempt caller-paid attempts from cost budgets
+      <input type="checkbox" bind:checked={editor.behavior.caller_cost_exempt} onchange={() => editor.touch()} /> Exempt caller-paid
+      attempts from cost budgets
     </label>
     <p class="section-help">
-      All foreground targets must use caller credentials. Usage and prices
-      remain visible, and request, token and concurrency limits still apply.
-      Fallback and selector routes must use the same policy.
+      All foreground targets must use caller credentials. Usage and prices remain visible, and request, token and
+      concurrency limits still apply. Fallback and selector routes must use the same policy.
     </p>
   </fieldset>
   <fieldset disabled={locked}>
@@ -94,8 +72,8 @@
       /> Allow the provider to fetch https document URLs named by callers
     </label>
     <p class="section-help">
-      The gateway never fetches document bytes itself. Leave this off unless
-      this route is meant to send caller-named document URLs to the provider.
+      The gateway never fetches document bytes itself. Leave this off unless this route is meant to send caller-named
+      document URLs to the provider.
     </p>
   </fieldset>
   <fieldset disabled={locked}>
@@ -111,17 +89,14 @@
         placeholder="Installation limit"
         value={editor.behavior.max_body_bytes ?? ''}
         oninput={(event) => {
-          editor.behavior.max_body_bytes =
-            event.currentTarget.value === ''
-              ? null
-              : Number(event.currentTarget.value);
+          editor.behavior.max_body_bytes = event.currentTarget.value === '' ? null : Number(event.currentTarget.value);
           editor.touch();
         }}
         aria-describedby="route-max-body-help"
       />
       <small id="route-max-body-help">
-        Lowers the installation limit for JSON, uploads and client WebSocket
-        messages. Empty inherits the installation limit.
+        Lowers the installation limit for JSON, uploads and client WebSocket messages. Empty inherits the installation
+        limit.
       </small>
     </div>
   </fieldset>
@@ -133,9 +108,8 @@
   <fieldset>
     <legend>Fallback routes</legend>
     <p class="section-help">
-      When this route cannot serve a request for a named reason, OLP tries these
-      routes in order, within this route's deadline and attempt budget. A
-      committed stream never falls back.
+      When this route cannot serve a request for a named reason, OLP tries these routes in order, within this route's
+      deadline and attempt budget. A committed stream never falls back.
     </p>
     {#each editor.behavior.fallbacks as fallback, index (index)}
       <div class="fallback">
@@ -147,11 +121,7 @@
             disabled={locked}
           />
         </div>
-        <div
-          class="conditions"
-          role="group"
-          aria-label={`Conditions for fallback ${index + 1}`}
-        >
+        <div class="conditions" role="group" aria-label={`Conditions for fallback ${index + 1}`}>
           {#each fallbackConditions as [condition, label] (condition)}
             <label class="check-field">
               <input
@@ -187,8 +157,8 @@
   <fieldset>
     <legend>Retries on the same target</legend>
     <p class="section-help">
-      Retries wait with full jitter, count against the attempt budget and the
-      deadline, and never follow a committed response or an ambiguous creation.
+      Retries wait with full jitter, count against the attempt budget and the deadline, and never follow a committed
+      response or an ambiguous creation.
     </p>
     {#each retryClasses as [kind, label] (kind)}
       {@const rule = editor.behavior.retry[kind]}
@@ -263,8 +233,7 @@
         {/each}
       </select>
       <small id="affinity-help">
-        Keeps one session on the same target and slot while it stays eligible,
-        raising provider prompt-cache hits.
+        Keeps one session on the same target and slot while it stays eligible, raising provider prompt-cache hits.
       </small>
     </div>
     {#if editor.behavior.affinity?.source === 'label'}
@@ -283,8 +252,7 @@
         inputmode="decimal"
         placeholder="No cap"
         value={editor.behavior.budget?.daily_cost_limit ?? ''}
-        oninput={(event) =>
-          setCap('daily_cost_limit', event.currentTarget.value)}
+        oninput={(event) => setCap('daily_cost_limit', event.currentTarget.value)}
         disabled={locked}
       />
     </div>
@@ -294,8 +262,7 @@
         inputmode="decimal"
         placeholder="No cap"
         value={editor.behavior.budget?.monthly_cost_limit ?? ''}
-        oninput={(event) =>
-          setCap('monthly_cost_limit', event.currentTarget.value)}
+        oninput={(event) => setCap('monthly_cost_limit', event.currentTarget.value)}
         disabled={locked}
       />
     </div>
@@ -314,11 +281,10 @@
       aria-describedby="selectors-help"
       aria-invalid={Boolean(selectorProblem)}></textarea>
     <small id="selectors-help">
-      The first selector whose predicate matches narrows the route to targets
-      carrying its tags, or delegates to another route. For example
+      The first selector whose predicate matches narrows the route to targets carrying its tags, or delegates to another
+      route. For example
       <code>
-        [{'{'}"id": "short", "when": {'{'}"max_input_tokens": 2000}, "tags":
-        ["small"]}]
+        [{'{'}"id": "short", "when": {'{'}"max_input_tokens": 2000}, "tags": ["small"]}]
       </code>. Simulation explains which selector matched.
     </small>
     {#if selectorProblem}<p class="inline-problem" role="alert">

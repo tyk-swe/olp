@@ -9,13 +9,9 @@ export type RateCard = components['schemas']['RateCard'];
 export type RateCardRevision = components['schemas']['RateCardRevision'];
 export type CardPriceDraft = components['schemas']['RateCardPriceEntry'];
 export type RateCardOwnerKind = components['schemas']['RateCardOwner']['kind'];
-export type RateCardRevisionInput =
-  components['schemas']['RateCardRevisionRequest'];
+export type RateCardRevisionInput = components['schemas']['RateCardRevisionRequest'];
 
-export async function listRateCards(
-  cursor?: string,
-  signal?: AbortSignal
-): Promise<CursorPage<RateCard>> {
+export async function listRateCards(cursor?: string, signal?: AbortSignal): Promise<CursorPage<RateCard>> {
   const { data, error, response } = await apiClient.GET('/api/v1/rate-cards', {
     params: { query: compactQuery({ cursor, limit: PRICING_PAGE_SIZE }) },
     signal
@@ -39,15 +35,9 @@ export async function createRateCardRevision(
   draft: RateCardRevisionInput,
   requestId: string
 ): Promise<RateCardRevision> {
-  const { data, error, response } = await apiClient.POST(
-    '/api/v1/rate-cards/{rate_card_id}/revisions',
-    {
-      params: {
-        path: { rate_card_id: cardId },
-        header: createHeaders(requestId)
-      },
-      body: draft
-    }
-  );
+  const { data, error, response } = await apiClient.POST('/api/v1/rate-cards/{rate_card_id}/revisions', {
+    params: { path: { rate_card_id: cardId }, header: createHeaders(requestId) },
+    body: draft
+  });
   return unwrap({ data, error, response });
 }

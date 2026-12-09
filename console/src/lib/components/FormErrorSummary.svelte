@@ -3,22 +3,11 @@
     message,
     flush = false,
     full = false
-  }: {
-    message: string | undefined;
-    flush?: boolean;
-    full?: boolean;
-  } = $props();
+  }: { message: string | undefined; flush?: boolean; full?: boolean } = $props();
 </script>
 
 {#if message}
-  <p
-    class="inline-problem"
-    class:flush
-    class:full
-    role="alert"
-    tabindex="-1"
-    data-error-summary
-  >
+  <p class="inline-problem" class:flush class:full role="alert" tabindex="-1" data-error-summary>
     {message}
   </p>
 {/if}

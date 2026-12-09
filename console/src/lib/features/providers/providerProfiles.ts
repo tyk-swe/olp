@@ -22,65 +22,34 @@ export type FieldSchema = {
 };
 export type ConfigurationSchemas = Record<string, FieldSchema>;
 
-export async function listProviderProfiles(
-  signal?: AbortSignal
-): Promise<ProviderProfile[]> {
-  return unwrap(await apiClient.GET('/api/v1/provider-profiles', { signal }))
-    .items;
+export async function listProviderProfiles(signal?: AbortSignal): Promise<ProviderProfile[]> {
+  return unwrap(await apiClient.GET('/api/v1/provider-profiles', { signal })).items;
 }
 
-export async function getConfigurationSchemas(
-  signal?: AbortSignal
-): Promise<ConfigurationSchemas> {
-  const document = unwrap(
-    await apiClient.GET('/api/v1/openapi.json', { signal })
-  );
-  if (
-    !nativeObject(document) ||
-    !nativeObject(document.components) ||
-    !nativeObject(document.components.schemas)
-  )
+export async function getConfigurationSchemas(signal?: AbortSignal): Promise<ConfigurationSchemas> {
+  const document = unwrap(await apiClient.GET('/api/v1/openapi.json', { signal }));
+  if (!nativeObject(document) || !nativeObject(document.components) || !nativeObject(document.components.schemas))
     throw new Error('The management configuration schemas are unavailable.');
   return document.components.schemas as ConfigurationSchemas;
 }
 
-export async function listNetworkCredentials(
-  providerId: string,
-  signal?: AbortSignal
-): Promise<NetworkCredential[]> {
+export async function listNetworkCredentials(providerId: string, signal?: AbortSignal): Promise<NetworkCredential[]> {
   return collectCursorPages(async (cursor) =>
     unwrapPage(
-      await apiClient.GET(
-        '/api/v1/providers/{provider_id}/network-credentials',
-        {
-          params: {
-            path: { provider_id: providerId },
-            query: { cursor, limit: COLLECTION_PAGE_SIZE }
-          },
-          signal
-        }
-      )
+      await apiClient.GET('/api/v1/providers/{provider_id}/network-credentials', {
+        params: { path: { provider_id: providerId }, query: { cursor, limit: COLLECTION_PAGE_SIZE } },
+        signal
+      })
     )
   );
 }
 
-export async function createNetworkCredential(
-  providerId: string,
-  etag: string,
-  credential: string,
-  requestId: string
-) {
+export async function createNetworkCredential(providerId: string, etag: string, credential: string, requestId: string) {
   return unwrap(
-    await apiClient.POST(
-      '/api/v1/providers/{provider_id}/network-credentials',
-      {
-        params: {
-          path: { provider_id: providerId },
-          header: mutationHeaders(etag, requestId)
-        },
-        body: { credential }
-      }
-    )
+    await apiClient.POST('/api/v1/providers/{provider_id}/network-credentials', {
+      params: { path: { provider_id: providerId }, header: mutationHeaders(etag, requestId) },
+      body: { credential }
+    })
   );
 }
 
@@ -91,14 +60,11 @@ export async function revokeNetworkCredential(
   requestId: string
 ) {
   return unwrap(
-    await apiClient.POST(
-      '/api/v1/providers/{provider_id}/network-credentials/{credential_id}/revoke',
-      {
-        params: {
-          path: { provider_id: providerId, credential_id: credentialId },
-          header: mutationHeaders(etag, requestId)
-        }
+    await apiClient.POST('/api/v1/providers/{provider_id}/network-credentials/{credential_id}/revoke', {
+      params: {
+        path: { provider_id: providerId, credential_id: credentialId },
+        header: mutationHeaders(etag, requestId)
       }
-    )
+    })
   );
 }

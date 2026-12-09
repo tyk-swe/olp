@@ -25,8 +25,7 @@
   onNavigate((navigation) =>
     pageTransition(navigation, {
       startViewTransition: document.startViewTransition?.bind(document),
-      reducedMotion: () =>
-        matchMedia('(prefers-reduced-motion: reduce)').matches
+      reducedMotion: () => matchMedia('(prefers-reduced-motion: reduce)').matches
     })
   );
 

@@ -20,16 +20,14 @@
   } = $props();
 </script>
 
-{#if !items.length}<EmptyState title="No checks yet">
-    Create a check, then add it to a policy.
-  </EmptyState>{:else}
+{#if !items.length}<EmptyState title="No checks yet">Create a check, then add it to a policy.</EmptyState>{:else}
   <ScrollTable label="Checks">
     <table class="data-table">
       <thead>
         <tr>
-          <th scope="col">Name</th><th scope="col">Type</th><th scope="col">
-            Revision
-          </th><th scope="col"><span class="sr-only">Actions</span></th>
+          <th scope="col">Name</th><th scope="col">Type</th><th scope="col"> Revision </th><th scope="col">
+            <span class="sr-only">Actions</span>
+          </th>
         </tr>
       </thead>
       <tbody>
@@ -43,12 +41,8 @@
             <td>
               {value.revision}
               <StatusBadge
-                label={value.active_revision_id === value.revision_id
-                  ? 'Active'
-                  : 'Draft'}
-                tone={value.active_revision_id === value.revision_id
-                  ? 'success'
-                  : 'warning'}
+                label={value.active_revision_id === value.revision_id ? 'Active' : 'Draft'}
+                tone={value.active_revision_id === value.revision_id ? 'success' : 'warning'}
               />
             </td>
             <td>

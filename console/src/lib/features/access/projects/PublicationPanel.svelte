@@ -20,9 +20,7 @@
   let pricesPublic = $state(false);
   let etag = $state('');
   const action = useAction();
-  const allowed = $derived(
-    access.allows('PUT /api/v1/projects/{project_id}/catalog')
-  );
+  const allowed = $derived(access.allows('PUT /api/v1/projects/{project_id}/catalog'));
   $effect(() => {
     if (publication.data && !etag) {
       enabled = publication.data.enabled;
@@ -41,12 +39,7 @@
   async function save(event: SubmitEvent) {
     event.preventDefault();
     await action.run(
-      () =>
-        putPublication(projectId, {
-          enabled,
-          prices_public: pricesPublic,
-          etag
-        }),
+      () => putPublication(projectId, { enabled, prices_public: pricesPublic, etag }),
       async (result) => {
         client.setQueryData(projectKeys.publication(projectId), result);
         etag = result.etag;
@@ -59,16 +52,14 @@
 <section class="card stack-card" aria-label="Public model catalog">
   <h2>Public model catalog</h2>
   <p class="section-help">
-    Share this project's published routes, capabilities, privacy declarations
-    and SDK examples without requiring a login. Prices need a separate opt-in.
+    Share this project's published routes, capabilities, privacy declarations and SDK examples without requiring a
+    login. Prices need a separate opt-in.
   </p>
   {#if publication.isError}<Callout tone="danger">
       {errorMessage(publication.error)}
     </Callout>{/if}
   {#if action.error}<Callout tone="danger">{action.error}</Callout>{/if}
-  {#if !allowed}<ReadOnlyNote>
-      An installation owner can change public catalog publication.
-    </ReadOnlyNote>{/if}
+  {#if !allowed}<ReadOnlyNote>An installation owner can change public catalog publication.</ReadOnlyNote>{/if}
   {#if publication.isPending}
     <Skeleton label="Loading catalog publication…" rows={2} />
   {:else}
@@ -78,16 +69,11 @@
           <input type="checkbox" bind:checked={enabled} /> Publish project catalog
         </label>
         <label class="check-field">
-          <input type="checkbox" bind:checked={pricesPublic} /> Include current declared
-          prices in the public catalog
+          <input type="checkbox" bind:checked={pricesPublic} /> Include current declared prices in the public catalog
         </label>
       </fieldset>
       <div class="form-actions">
-        <button
-          class="button button-primary"
-          disabled={action.busy || !etag || !allowed}
-          aria-busy={action.busy}
-        >
+        <button class="button button-primary" disabled={action.busy || !etag || !allowed} aria-busy={action.busy}>
           Save publication
         </button><button
           class="button button-quiet"
@@ -101,9 +87,7 @@
     </form>
   {/if}
   {#if publication.data?.enabled}<p>
-      <a href={`/catalog/public/${projectId}`} target="_blank" rel="noreferrer">
-        Open public model catalog
-      </a>
+      <a href={`/catalog/public/${projectId}`} target="_blank" rel="noreferrer"> Open public model catalog </a>
     </p>{/if}
 </section>
 

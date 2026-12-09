@@ -1,9 +1,5 @@
 <script lang="ts">
-  import {
-    createQuery,
-    keepPreviousData,
-    useQueryClient
-  } from '@tanstack/svelte-query';
+  import { createQuery, keepPreviousData, useQueryClient } from '@tanstack/svelte-query';
   import { confirmAction } from '#lib/components/confirm.js';
   import CursorPagination from '#lib/components/CursorPagination.svelte';
   import EmptyState from '#lib/components/EmptyState.svelte';
@@ -12,11 +8,7 @@
   import { notify } from '#lib/components/toasts.svelte.js';
   import { apiKeyQueries } from '#lib/domain/api-keys/queries.js';
   import { useMutation } from '#lib/editing/action.svelte.js';
-  import {
-    cursorPaginationProps,
-    emptyCursorHistory,
-    resetCursor
-  } from '#lib/listing/pagination.js';
+  import { cursorPaginationProps, emptyCursorHistory, resetCursor } from '#lib/listing/pagination.js';
   import { errorMessage } from '#lib/management/http.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
   import {
@@ -41,11 +33,7 @@
   import { codeQueries } from './queries.svelte';
   import { buildCodeDirectory, shortId } from './inventory';
   import { mutationError } from './presentation';
-  import {
-    diagnosticSections,
-    emptyFilterForm,
-    type CodeDiagnosticsKind
-  } from './sections';
+  import { diagnosticSections, emptyFilterForm, type CodeDiagnosticsKind } from './sections';
 
   const retireMutation = useMutation();
   const access = useRole();
@@ -54,11 +42,7 @@
     projectId,
     kind: initialKind = 'attempts',
     allowed
-  }: {
-    projectId: string;
-    kind?: CodeDiagnosticsKind;
-    allowed: boolean;
-  } = $props();
+  }: { projectId: string; kind?: CodeDiagnosticsKind; allowed: boolean } = $props();
 
   let kind = $derived<CodeDiagnosticsKind>(initialKind);
 
@@ -66,29 +50,18 @@
     { value: 'attempts', label: diagnosticSections.attempts.label },
     { value: 'bindings', label: diagnosticSections.bindings.label },
     { value: 'refusals', label: diagnosticSections.refusals.label },
-    {
-      value: 'token-windows',
-      label: diagnosticSections['token-windows'].label
-    }
+    { value: 'token-windows', label: diagnosticSections['token-windows'].label }
   ];
 
   const section = $derived(diagnosticSections[kind]);
   let filterForm = $state({ ...emptyFilterForm });
   let applied = $state<
-    CodeDecisionsQuery &
-      CodeRefusalsQuery &
-      CodeBindingsQuery &
-      CodeAttemptsQuery &
-      CodeTokenWindowsQuery
+    CodeDecisionsQuery & CodeRefusalsQuery & CodeBindingsQuery & CodeAttemptsQuery & CodeTokenWindowsQuery
   >({});
   let paging = $state(emptyCursorHistory());
   const client = useQueryClient();
 
-  const filters = $derived({
-    ...applied,
-    project_id: projectId,
-    cursor: paging.cursor
-  });
+  const filters = $derived({ ...applied, project_id: projectId, cursor: paging.cursor });
 
   const bindings = createQuery(() => ({
     queryKey: codeKeys.collection('bindings', filters),
@@ -102,46 +75,27 @@
     enabled: kind === 'attempts',
     placeholderData: keepPreviousData
   }));
-  const accounts = createQuery(() => ({
-    ...codeQueries.allAccounts(projectId),
-    enabled: section.filters.account
-  }));
-  const refRoutes = createQuery(() => ({
-    ...codeQueries.allRoutes(projectId),
-    enabled: section.filters.route
-  }));
+  const accounts = createQuery(() => ({ ...codeQueries.allAccounts(projectId), enabled: section.filters.account }));
+  const refRoutes = createQuery(() => ({ ...codeQueries.allRoutes(projectId), enabled: section.filters.route }));
   const refKeys = createQuery(() => ({
     ...apiKeyQueries.all(),
     enabled: section.filters.key && access.allows('GET /api/v1/api-keys')
   }));
 
   const decisionAttemptIds = $derived(
-    (attempts.data?.items ?? [])
-      .filter((attempt) => !attempt.paid_provider_id)
-      .map((attempt) => attempt.id)
+    (attempts.data?.items ?? []).filter((attempt) => !attempt.paid_provider_id).map((attempt) => attempt.id)
   );
   const decisions = createQuery(() => {
     const ids = decisionAttemptIds;
     return {
       queryKey: codeKeys.attemptDecisions(projectId, ids),
       queryFn: ({ signal }) =>
-        listCodeDecisions(
-          {
-            project_id: projectId,
-            attempt_ids: ids.join(','),
-            limit: ids.length
-          },
-          signal
-        ),
+        listCodeDecisions({ project_id: projectId, attempt_ids: ids.join(','), limit: ids.length }, signal),
       enabled: kind === 'attempts' && ids.length > 0
     };
   });
   const decisionByAttempt = $derived(
-    new Map(
-      (decisions.data?.items ?? []).map(
-        (decision) => [decision.attempt_id, decision] as const
-      )
-    )
+    new Map((decisions.data?.items ?? []).map((decision) => [decision.attempt_id, decision] as const))
   );
   const refusals = createQuery(() => ({
     queryKey: codeKeys.collection('refusals', filters),
@@ -156,14 +110,7 @@
     placeholderData: keepPreviousData
   }));
 
-  const selected = $derived(
-    {
-      bindings,
-      attempts,
-      refusals,
-      'token-windows': windows
-    }[kind]
-  );
+  const selected = $derived({ bindings, attempts, refusals, 'token-windows': windows }[kind]);
 
   const directory = $derived(
     buildCodeDirectory({
@@ -185,24 +132,12 @@
   function apply(event: SubmitEvent) {
     event.preventDefault();
     applied = {
-      ...(kind === 'attempts'
-        ? { attempt_id: filterForm.attempt.trim() || undefined }
-        : {}),
-      ...(section.filters.endUser
-        ? { end_user_digest: filterForm.endUser.trim() || undefined }
-        : {}),
-      ...(section.filters.route
-        ? { route_id: filterForm.route.trim() || undefined }
-        : {}),
-      ...(section.filters.key
-        ? { api_key_id: filterForm.key.trim() || undefined }
-        : {}),
-      ...(section.filters.account
-        ? { account_id: filterForm.account.trim() || undefined }
-        : {}),
-      ...(section.filters.binding
-        ? { binding_id: filterForm.binding.trim() || undefined }
-        : {})
+      ...(kind === 'attempts' ? { attempt_id: filterForm.attempt.trim() || undefined } : {}),
+      ...(section.filters.endUser ? { end_user_digest: filterForm.endUser.trim() || undefined } : {}),
+      ...(section.filters.route ? { route_id: filterForm.route.trim() || undefined } : {}),
+      ...(section.filters.key ? { api_key_id: filterForm.key.trim() || undefined } : {}),
+      ...(section.filters.account ? { account_id: filterForm.account.trim() || undefined } : {}),
+      ...(section.filters.binding ? { binding_id: filterForm.binding.trim() || undefined } : {})
     };
     resetCursor(paging);
   }
@@ -235,9 +170,7 @@
   async function refresh() {
     await Promise.all([
       selected.refetch(),
-      ...(kind === 'attempts' && decisionAttemptIds.length
-        ? [decisions.refetch()]
-        : []),
+      ...(kind === 'attempts' && decisionAttemptIds.length ? [decisions.refetch()] : []),
       ...(section.filters.account ? [accounts.refetch()] : [])
     ]);
   }
@@ -258,20 +191,13 @@
       item.id,
       (input, requestId) => retireCodeBinding(input, requestId),
       async () => {
-        notify(
-          'Tree permanently retired. Start a fresh conversation to use another eligible account.'
-        );
-        await client.invalidateQueries(
-          { queryKey: codeKeys.root },
-          { throwOnError: true }
-        );
+        notify('Tree permanently retired. Start a fresh conversation to use another eligible account.');
+        await client.invalidateQueries({ queryKey: codeKeys.root }, { throwOnError: true });
       },
       {
         key: item.id,
         failure: (cause, stage) =>
-          stage === 'accept'
-            ? `Binding retired, but refreshing failed. ${errorMessage(cause)}`
-            : mutationError(cause)
+          stage === 'accept' ? `Binding retired, but refreshing failed. ${errorMessage(cause)}` : mutationError(cause)
       }
     );
   }
@@ -289,9 +215,7 @@
     <button
       type="button"
       class="button button-secondary button-sm"
-      disabled={selected.isFetching ||
-        accounts.isFetching ||
-        !!retireMutation.key}
+      disabled={selected.isFetching || accounts.isFetching || !!retireMutation.key}
       aria-busy={selected.isFetching}
       onclick={refresh}
     >
@@ -299,10 +223,7 @@
     </button>
   </div>
 
-  <p class="section-help">
-    Shows routing and accounting metadata only, never prompts, outputs, or
-    credentials.
-  </p>
+  <p class="section-help">Shows routing and accounting metadata only, never prompts, outputs, or credentials.</p>
 
   <CodeDiagnosticFilters
     bind:filterForm
@@ -328,8 +249,7 @@
     {#snippet empty()}
       <EmptyState title={`No matching ${section.empty}`}>
         {#if kind === 'attempts' && applied.attempt_id}
-          The source attempt may be unavailable under your current project
-          access.
+          The source attempt may be unavailable under your current project access.
         {/if}
       </EmptyState>
     {/snippet}
@@ -369,10 +289,7 @@
   </QueryView>
 
   <CursorPagination
-    {...cursorPaginationProps(
-      paging,
-      selected.isPlaceholderData ? undefined : selected.data?.nextCursor
-    )}
+    {...cursorPaginationProps(paging, selected.isPlaceholderData ? undefined : selected.data?.nextCursor)}
     label="Activity pages"
   />
 </section>

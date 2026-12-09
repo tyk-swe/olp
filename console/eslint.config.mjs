@@ -4,11 +4,7 @@ import globals from 'globals';
 import tseslint from 'typescript-eslint';
 
 const tsFiles = ['**/*.{ts,tsx}'];
-const scriptFiles = [
-  'eslint.config.mjs',
-  'scripts/**/*.mjs',
-  'prettier.config.js'
-];
+const scriptFiles = ['eslint.config.mjs', 'scripts/**/*.mjs', 'prettier.config.js'];
 const svelteFiles = ['src/**/*.svelte', 'tests/**/*.svelte'];
 const typeScriptRecommendedRules = tseslint.configs.recommended.reduce(
   (rules, config) => ({ ...rules, ...config.rules }),
@@ -30,23 +26,11 @@ export default [
   {
     ...js.configs.recommended,
     files: scriptFiles,
-    languageOptions: {
-      sourceType: 'module',
-      globals: globals.node
-    },
-    rules: {
-      ...js.configs.recommended.rules,
-      'prefer-const': 'error'
-    }
+    languageOptions: { sourceType: 'module', globals: globals.node },
+    rules: { ...js.configs.recommended.rules, 'prefer-const': 'error' }
   },
-  {
-    ...js.configs.recommended,
-    files: tsFiles
-  },
-  ...tseslint.configs.recommended.map((config) => ({
-    ...config,
-    files: tsFiles
-  })),
+  { ...js.configs.recommended, files: tsFiles },
+  ...tseslint.configs.recommended.map((config) => ({ ...config, files: tsFiles })),
   {
     files: tsFiles,
     languageOptions: {
@@ -58,10 +42,7 @@ export default [
   {
     files: svelteFiles,
     plugins: { '@typescript-eslint': tseslint.plugin },
-    languageOptions: {
-      globals: globals.browser,
-      parserOptions: { parser: tseslint.parser }
-    },
+    languageOptions: { globals: globals.browser, parserOptions: { parser: tseslint.parser } },
     rules: {
       ...js.configs.recommended.rules,
       ...typeScriptRecommendedRules,

@@ -24,19 +24,9 @@
   let issue = $state('');
   const value = $derived(draft.at(['options', 'bindings']));
   const entries = $derived(nativeObject(value) ? nativeEntries(value) : []);
-  const active = $derived(
-    entries.some(([key]) => key === selected)
-      ? selected
-      : (entries[0]?.[0] ?? '')
-  );
-  const binding = $derived(
-    active ? draft.at(['options', 'bindings', active]) : undefined
-  );
-  const fields = $derived(
-    Object.entries(schema.properties ?? {}).filter(
-      ([key]) => key !== 'defaults'
-    )
-  );
+  const active = $derived(entries.some(([key]) => key === selected) ? selected : (entries[0]?.[0] ?? ''));
+  const binding = $derived(active ? draft.at(['options', 'bindings', active]) : undefined);
+  const fields = $derived(Object.entries(schema.properties ?? {}).filter(([key]) => key !== 'defaults'));
   function add() {
     if (!name) {
       issue = 'Enter the configured upstream model name.';
@@ -52,15 +42,13 @@
     onChange();
   }
   function label(name: string) {
-    return name
-      .replaceAll('_', ' ')
-      .replace(/^./, (letter) => letter.toUpperCase());
+    return name.replaceAll('_', ' ').replace(/^./, (letter) => letter.toUpperCase());
   }
 </script>
 
 <p class="muted">
-  Bindings belong to configured upstream model names. Principal, snapshot,
-  region and resource scope are declarations until independently observed.
+  Bindings belong to configured upstream model names. Principal, snapshot, region and resource scope are declarations
+  until independently observed.
 </p>
 {#if entries.length}<div class="form-field">
     <label for={`${idPrefix}-selected`}>Edit model binding</label><select
@@ -94,8 +82,7 @@
       {onChange}
     />
   {:else}<p class="inline-problem" role="alert">
-      This binding must be a JSON object. Correct the advanced JSON or remove
-      it.
+      This binding must be a JSON object. Correct the advanced JSON or remove it.
     </p>{/if}
   <button
     class="button button-secondary remove"

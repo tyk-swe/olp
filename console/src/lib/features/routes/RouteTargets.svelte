@@ -24,10 +24,7 @@
   const inventoryReady = $derived(editor.providerModels.isSuccess);
 
   function targetNotice(target: EditableTarget) {
-    return lifecycleNotice(
-      editor.modelOptions.find((option) => option.id === target.providerModelId)
-        ?.lifecycle
-    );
+    return lifecycleNotice(editor.modelOptions.find((option) => option.id === target.providerModelId)?.lifecycle);
   }
 </script>
 
@@ -38,23 +35,16 @@
       class="button button-secondary"
       type="button"
       onclick={editor.addTarget}
-      disabled={!editor.canManage ||
-        !inventoryReady ||
-        !editor.modelOptions.length}
+      disabled={!editor.canManage || !inventoryReady || !editor.modelOptions.length}
     >
       Add target
     </button>
   </div>
   {#if editor.providerModels.isError}
     <Callout tone="danger">
-      {errorMessage(editor.providerModels.error)} Target selection is unavailable
-      until the model inventory loads.
+      {errorMessage(editor.providerModels.error)} Target selection is unavailable until the model inventory loads.
       {#snippet actions()}
-        <button
-          class="button button-secondary button-sm"
-          type="button"
-          onclick={() => editor.providerModels.refetch()}
-        >
+        <button class="button button-secondary button-sm" type="button" onclick={() => editor.providerModels.refetch()}>
           Retry
         </button>
       {/snippet}
@@ -64,9 +54,7 @@
   {:else if !editor.modelOptions.length}
     <EmptyState title="No enabled models are available">
       {#snippet action()}
-        <a class="button button-secondary" href={resolve('models')}>
-          Review model eligibility
-        </a>
+        <a class="button button-secondary" href={resolve('models')}> Review model eligibility </a>
       {/snippet}
     </EmptyState>
   {/if}
@@ -74,16 +62,8 @@
     {#each editor.targets as target, index (index)}
       {@const unavailable = targetUnavailable(target)}
       {@const notice = inventoryReady ? targetNotice(target) : null}
-      {@const tuples = inventoryReady
-        ? eligibleTargetTuples(target, editor.modelOptions, editor.operations)
-        : []}
-      {@const missing = inventoryReady
-        ? missingTargetOperations(
-            target,
-            editor.modelOptions,
-            editor.operations
-          )
-        : []}
+      {@const tuples = inventoryReady ? eligibleTargetTuples(target, editor.modelOptions, editor.operations) : []}
+      {@const missing = inventoryReady ? missingTargetOperations(target, editor.modelOptions, editor.operations) : []}
       <li>
         <span class="target-number" aria-hidden="true">{index + 1}</span>
         <div class="target-fields">
@@ -96,9 +76,7 @@
             >
               {#if !editor.modelOptions.some((option) => option.id === target.providerModelId)}
                 <option value={target.providerModelId}>
-                  {storedTargetLabel(target)}{unavailable || inventoryReady
-                    ? ' (unavailable)'
-                    : ''}
+                  {storedTargetLabel(target)}{unavailable || inventoryReady ? ' (unavailable)' : ''}
                 </option>
               {/if}{#each editor.modelOptions as option (option.id)}
                 <option value={option.id}>{option.label}</option>
@@ -166,9 +144,7 @@
               disabled={!editor.canManage}
               aria-describedby={`shadow-help-${index}`}
             />
-            <small id={`shadow-help-${index}`}>
-              Mirror this share of requests here; leave empty to serve.
-            </small>
+            <small id={`shadow-help-${index}`}> Mirror this share of requests here; leave empty to serve. </small>
           </div>
         </div>
         <button
@@ -181,14 +157,10 @@
           <NavIcon name="close" size={18} />
         </button>
         {#if unavailable || inventoryReady}
-          <div
-            class:warning={unavailable || missing.length > 0}
-            class="target-eligibility"
-          >
+          <div class:warning={unavailable || missing.length > 0} class="target-eligibility">
             {#if unavailable}<span>
-                <strong>Unavailable:</strong> the connection was disabled, or this
-                model left its activated revision. The target stays in the route until
-                you remove it.
+                <strong>Unavailable:</strong> the connection was disabled, or this model left its activated revision. The
+                target stays in the route until you remove it.
               </span>{/if}
             {#if tuples.length}
               <span>
@@ -196,9 +168,7 @@
                 {tuples.join(', ')}
               </span>
             {:else if inventoryReady}
-              <span>
-                No selected operation has a certified tuple on this target.
-              </span>
+              <span> No selected operation has a certified tuple on this target. </span>
             {/if}
             {#if missing.length}
               <span><strong>Missing:</strong> {missing.join(', ')}</span>
@@ -215,22 +185,15 @@
       </li>
     {/each}
   </ol>
-  {#if inventoryReady && editor.routeLifecycleWarnings.length}<div
-      role="status"
-    >
+  {#if inventoryReady && editor.routeLifecycleWarnings.length}<div role="status">
       <Callout tone="warning" title="Some targets are deprecated or retiring.">
-        {editor.routeLifecycleWarnings
-          .map((warning) => `${warning.label}: ${warning.notice.text}`)
-          .join(' ')} Add a replacement target before the vendor retires them.
+        {editor.routeLifecycleWarnings.map((warning) => `${warning.label}: ${warning.notice.text}`).join(' ')} Add a replacement
+        target before the vendor retires them.
       </Callout>
     </div>{/if}
-  {#if inventoryReady && editor.routeEligibilityWarnings.length}<div
-      role="status"
-    >
+  {#if inventoryReady && editor.routeEligibilityWarnings.length}<div role="status">
       <Callout tone="warning" title="Route eligibility is incomplete.">
-        No selected target has a certified tuple for: {editor.routeEligibilityWarnings.join(
-          ', '
-        )}.
+        No selected target has a certified tuple for: {editor.routeEligibilityWarnings.join(', ')}.
       </Callout>
     </div>{/if}
 </section>

@@ -7,9 +7,10 @@ const modeLabels: Record<FidelityMode, string> = {
   transformed: 'Transformed · translate or redact deliberately'
 };
 
-export const fidelityOptions = (Object.keys(modeLabels) as FidelityMode[]).map(
-  (value) => ({ value, label: modeLabels[value] })
-);
+export const fidelityOptions = (Object.keys(modeLabels) as FidelityMode[]).map((value) => ({
+  value,
+  label: modeLabels[value]
+}));
 
 export function fidelityLabel(
   fidelity?: components['schemas']['RouteFidelity'] | null,

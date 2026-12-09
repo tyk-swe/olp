@@ -7,7 +7,4 @@ export type EntitySource = () => {
   readonly isPending: boolean;
 };
 
-export const named = (entity: { id: string; name: string }): EntityOption => ({
-  value: entity.id,
-  label: entity.name
-});
+export const named = (entity: { id: string; name: string }): EntityOption => ({ value: entity.id, label: entity.name });

@@ -17,40 +17,29 @@ const publication: api.Publication = {
 };
 
 describe('publication HTTP contracts', () => {
-  it.each(['toolsets', 'agents', 'prompts'] as const)(
-    'reads every %s page and the selected revision',
-    async (kind) => {
-      serve((request) => {
-        const url = new URL(request.url);
-        if (url.pathname.endsWith('/revisions/revision-b')) {
-          route(request, 'GET', `/api/v1/${kind}/${id}/revisions/revision-b`);
-          return json({ revision_id: 'revision-b' });
-        }
-        if (url.pathname.endsWith(id)) {
-          route(request, 'GET', `/api/v1/${kind}/${id}`);
-          return json(publication);
-        }
-        route(request, 'GET', `/api/v1/${kind}`);
-        expect(url.searchParams.get('limit')).toBe('200');
-        const cursor = url.searchParams.get('cursor');
-        expect([null, 'next-page']).toContain(cursor);
-        return cursor === null
-          ? json({ items: [publication], next_cursor: 'next-page' })
-          : json({
-              items: [{ ...publication, id: 'second' }],
-              next_cursor: null
-            });
-      });
-      expect((await listPublications(kind)).map((item) => item.id)).toEqual([
-        id,
-        'second'
-      ]);
-      expect(await api.getPublication(kind, id)).toEqual(publication);
-      expect(await api.getRevision(kind, id, 'revision-b')).toEqual({
-        revision_id: 'revision-b'
-      });
-    }
-  );
+  it.each(['toolsets', 'agents', 'prompts'] as const)('reads every %s page and the selected revision', async (kind) => {
+    serve((request) => {
+      const url = new URL(request.url);
+      if (url.pathname.endsWith('/revisions/revision-b')) {
+        route(request, 'GET', `/api/v1/${kind}/${id}/revisions/revision-b`);
+        return json({ revision_id: 'revision-b' });
+      }
+      if (url.pathname.endsWith(id)) {
+        route(request, 'GET', `/api/v1/${kind}/${id}`);
+        return json(publication);
+      }
+      route(request, 'GET', `/api/v1/${kind}`);
+      expect(url.searchParams.get('limit')).toBe('200');
+      const cursor = url.searchParams.get('cursor');
+      expect([null, 'next-page']).toContain(cursor);
+      return cursor === null
+        ? json({ items: [publication], next_cursor: 'next-page' })
+        : json({ items: [{ ...publication, id: 'second' }], next_cursor: null });
+    });
+    expect((await listPublications(kind)).map((item) => item.id)).toEqual([id, 'second']);
+    expect(await api.getPublication(kind, id)).toEqual(publication);
+    expect(await api.getRevision(kind, id, 'revision-b')).toEqual({ revision_id: 'revision-b' });
+  });
 
   it.each(['toolsets', 'agents', 'prompts'] as const)(
     'creates, updates, publishes and retires %s with the correct write identity',
@@ -78,19 +67,10 @@ describe('publication HTTP contracts', () => {
         expect(request.method).toBe('DELETE');
         return new Response(null, { status: 204 });
       });
-      expect(
-        await api.savePublication(kind, null, input, 'write-identity')
-      ).toEqual(publication);
-      expect(
-        (await api.savePublication(kind, publication, input, 'write-identity'))
-          .name
-      ).toBe('Changed');
-      expect(
-        (await api.publish(kind, publication, 'write-identity')).revision_id
-      ).toBe('published');
-      await expect(
-        api.retire(kind, publication, 'write-identity')
-      ).resolves.toBeUndefined();
+      expect(await api.savePublication(kind, null, input, 'write-identity')).toEqual(publication);
+      expect((await api.savePublication(kind, publication, input, 'write-identity')).name).toBe('Changed');
+      expect((await api.publish(kind, publication, 'write-identity')).revision_id).toBe('published');
+      await expect(api.retire(kind, publication, 'write-identity')).resolves.toBeUndefined();
     }
   );
 
@@ -102,28 +82,15 @@ describe('publication HTTP contracts', () => {
       expect(await request.json()).toEqual({ revision_id: 'pinned' });
       return json(publication);
     });
-    expect(
-      await api.setLabel(publication, 'staging', 'pinned', 'label-write')
-    ).toEqual(publication);
+    expect(await api.setLabel(publication, 'staging', 'pinned', 'label-write')).toEqual(publication);
     serve(() =>
-      json(
-        {
-          title: 'Changed elsewhere',
-          detail: 'Refresh before changing this resource',
-          status: 412
-        },
-        412
-      )
+      json({ title: 'Changed elsewhere', detail: 'Refresh before changing this resource', status: 412 }, 412)
     );
-    await expect(
-      api.setLabel(publication, 'production', 'pinned', 'label-write')
-    ).rejects.toMatchObject({
+    await expect(api.setLabel(publication, 'production', 'pinned', 'label-write')).rejects.toMatchObject({
       problem: { status: 412 },
       message: 'Refresh before changing this resource'
     });
-    await expect(
-      api.retire('prompts', publication, 'retire-write')
-    ).rejects.toBeInstanceOf(ApiProblem);
+    await expect(api.retire('prompts', publication, 'retire-write')).rejects.toBeInstanceOf(ApiProblem);
   });
 });
 
@@ -150,11 +117,7 @@ it('returns publication receipts after the captured command commits', async () =
   });
   expect(
     await api.executePublication(
-      {
-        action: 'retire',
-        kind: 'toolsets',
-        observed: { id, etag: committed.etag }
-      },
+      { action: 'retire', kind: 'toolsets', observed: { id, etag: committed.etag } },
       'retirement-write'
     )
   ).toMatchObject({ kind: 'retired', id });

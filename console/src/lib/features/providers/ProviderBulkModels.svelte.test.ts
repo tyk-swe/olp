@@ -8,10 +8,7 @@ import type { Provider } from '#lib/domain/providers/api.js';
 
 type Reply = (write: string) => Response | Promise<Response> | undefined;
 
-function connection(
-  kind: 'openai' | 'openai_compatible',
-  version: number
-): Provider {
+function connection(kind: 'openai' | 'openai_compatible', version: number): Provider {
   return {
     capability_count: 0,
     certified_capability_count: 0,
@@ -36,29 +33,18 @@ function connection(
   };
 }
 
-async function bulk(
-  names: string[],
-  options: { kind?: 'openai' | 'openai_compatible'; reply?: Reply } = {}
-) {
+async function bulk(names: string[], options: { kind?: 'openai' | 'openai_compatible'; reply?: Reply } = {}) {
   const kind = options.kind ?? 'openai_compatible';
   const writes: string[] = [];
   const server = { version: 1, probed: false };
   const current = () => ({
     ...connection(kind, server.version),
-    ...(server.probed
-      ? {
-          last_probe_at: '2026-01-02T00:00:00Z',
-          last_probe_status: 'succeeded'
-        }
-      : {})
+    ...(server.probed ? { last_probe_at: '2026-01-02T00:00:00Z', last_probe_status: 'succeeded' } : {})
   });
   const advance = () => ({ ETag: `version-${++server.version}` });
   serve(
     async (request) => {
-      const path = new URL(request.url).pathname.replace(
-        '/api/v1/providers/provider-id',
-        ''
-      );
+      const path = new URL(request.url).pathname.replace('/api/v1/providers/provider-id', '');
       if (request.method === 'GET') {
         if (path === '/models')
           return json({
@@ -74,9 +60,7 @@ async function bulk(
         if (path.endsWith('/capabilities'))
           return json({
             provider_kind: kind,
-            capabilities: [
-              { operation: 'generation', surface: 'openai', mode: 'unary' }
-            ]
+            capabilities: [{ operation: 'generation', surface: 'openai', mode: 'unary' }]
           });
         return json(current());
       }
@@ -86,16 +70,9 @@ async function bulk(
       if (reply) return reply;
       if (path === '/probe') {
         server.probed = true;
-        return Response.json(
-          { succeeded: true, detail: 'Connection succeeded' },
-          { headers: advance() }
-        );
+        return Response.json({ succeeded: true, detail: 'Connection succeeded' }, { headers: advance() });
       }
-      if (path.endsWith('/certify'))
-        return Response.json(
-          { results: [{ succeeded: true }] },
-          { headers: advance() }
-        );
+      if (path.endsWith('/certify')) return Response.json({ results: [{ succeeded: true }] }, { headers: advance() });
       advance();
       return json(current());
     },
@@ -107,14 +84,11 @@ async function bulk(
     { provider: connection(kind, 1), canManage: true, onChanged },
     { attach: true }
   );
-  const boxes = () => [
-    ...target.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')
-  ];
+  const boxes = () => [...target.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')];
   await eventually(() => expect(boxes()).toHaveLength(names.length));
   for (const box of boxes()) box.click();
   flushSync();
-  const validate = () =>
-    clickButton(target, `Validate ${names.length} selected models`);
+  const validate = () => clickButton(target, `Validate ${names.length} selected models`);
   return { target, writes, onChanged, validate };
 }
 
@@ -128,9 +102,7 @@ describe('bulk model validation', () => {
 
     run.validate();
 
-    await eventually(() =>
-      expect(run.target.textContent).toContain('Checked 2 models.')
-    );
+    await eventually(() => expect(run.target.textContent).toContain('Checked 2 models.'));
     expect(run.writes).toEqual([
       'POST /probe "version-1"',
       'PATCH /models/model-a "version-2"',
@@ -147,32 +119,18 @@ describe('bulk model validation', () => {
       reply: (write) => {
         if (!failing || !write.includes('/model-b/certify')) return undefined;
         failing = false;
-        return Response.json(
-          { results: [{ succeeded: false }] },
-          { headers: { ETag: 'version-5' } }
-        );
+        return Response.json({ results: [{ succeeded: false }] }, { headers: { ETag: 'version-5' } });
       }
     });
     run.validate();
-    await eventually(() =>
-      expect(
-        findButton(run.target, 'Retry 1 failed models')
-      ).not.toBeUndefined()
-    );
-    expect(run.target.textContent).toContain(
-      'model-b: one or more capabilities failed validation.'
-    );
+    await eventually(() => expect(findButton(run.target, 'Retry 1 failed models')).not.toBeUndefined());
+    expect(run.target.textContent).toContain('model-b: one or more capabilities failed validation.');
     run.writes.length = 0;
 
     clickButton(run.target, 'Retry 1 failed models');
 
-    await eventually(() =>
-      expect(run.target.textContent).toContain('Checked 1 models.')
-    );
-    expect(run.writes.map((write) => write.split(' ')[1])).toEqual([
-      '/models/model-b',
-      '/models/model-b/certify'
-    ]);
+    await eventually(() => expect(run.target.textContent).toContain('Checked 1 models.'));
+    expect(run.writes.map((write) => write.split(' ')[1])).toEqual(['/models/model-b', '/models/model-b/certify']);
     expect(run.target.textContent).not.toContain('failed validation');
   });
 
@@ -187,22 +145,16 @@ describe('bulk model validation', () => {
 
     run.validate();
 
-    await eventually(() =>
-      expect(run.target.textContent).toContain('Stopped after 1 models.')
-    );
+    await eventually(() => expect(run.target.textContent).toContain('Stopped after 1 models.'));
     expect(run.target.textContent).toContain('model-a: Not allowed');
     expect(run.target.textContent).toContain('model-b: Unavailable');
     expect(run.writes).toHaveLength(2);
-    expect(findButton(run.target, 'Validate 3 selected models')?.disabled).toBe(
-      true
-    );
+    expect(findButton(run.target, 'Validate 3 selected models')?.disabled).toBe(true);
     expect(run.onChanged).not.toHaveBeenCalled();
 
     clickButton(run.target, 'Retry refresh');
 
-    await eventually(() =>
-      expect(findButton(run.target, 'Retry refresh')).toBeUndefined()
-    );
+    await eventually(() => expect(findButton(run.target, 'Retry refresh')).toBeUndefined());
     expect(run.onChanged).toHaveBeenCalledOnce();
   });
 
@@ -218,9 +170,7 @@ describe('bulk model validation', () => {
     run.validate();
 
     await eventually(() =>
-      expect(run.target.textContent).toContain(
-        'The connection changed. Refresh before validating these models.'
-      )
+      expect(run.target.textContent).toContain('The connection changed. Refresh before validating these models.')
     );
     expect(run.writes).toEqual([]);
     expect(findButton(run.target, 'Retry refresh')).not.toBeUndefined();
@@ -228,18 +178,14 @@ describe('bulk model validation', () => {
 
   it('sends no further write after validation is stopped', async () => {
     const held = Promise.withResolvers<Response>();
-    const run = await bulk(['model-a', 'model-b'], {
-      reply: () => held.promise
-    });
+    const run = await bulk(['model-a', 'model-b'], { reply: () => held.promise });
     run.validate();
     await eventually(() => expect(run.writes).toHaveLength(1));
 
     clickButton(run.target, 'Stop validation');
     held.resolve(json(connection('openai_compatible', 2)));
 
-    await eventually(() =>
-      expect(run.target.textContent).toContain('Stopped after 0 models.')
-    );
+    await eventually(() => expect(run.target.textContent).toContain('Stopped after 0 models.'));
     expect(run.writes).toHaveLength(1);
     expect(findButton(run.target, 'Stop validation')).toBeUndefined();
   });

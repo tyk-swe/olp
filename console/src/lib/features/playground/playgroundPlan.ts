@@ -2,11 +2,7 @@ import { inspectionDialects } from '#lib/features/routes/inspectionDialects.js';
 import { SIMULATION_DIALECTS } from '#lib/management/enums.js';
 import type { PlaygroundOperation } from '#lib/requestTemplates.js';
 import type { InspectRoutingInput } from './api';
-import {
-  nativeDialects,
-  publicNativeOperations,
-  type NativeOperation
-} from './nativeOperation';
+import { nativeDialects, publicNativeOperations, type NativeOperation } from './nativeOperation';
 
 export type Mode = 'text' | 'tools' | 'structured';
 export type Composer = 'basic' | 'advanced';
@@ -47,15 +43,11 @@ export type PlaygroundPlan = PlaygroundClient & {
   };
 };
 
-function toSimulationDialect(
-  value: string | undefined
-): SimulationDialect | undefined {
+function toSimulationDialect(value: string | undefined): SimulationDialect | undefined {
   return SIMULATION_DIALECTS.find((candidate) => candidate === value);
 }
 
-function nativeOperationFor(
-  operation: PlaygroundOperation
-): NativeOperation | null {
+function nativeOperationFor(operation: PlaygroundOperation): NativeOperation | null {
   switch (operation) {
     case 'decision':
     case 'embeddings':
@@ -113,11 +105,7 @@ function resolveClient(
   }
   if (advanced && operation === 'generation' && input.surface === 'openai') {
     if (input.template === 'legacy-completions') {
-      return {
-        kind: 'native',
-        operation: 'completions',
-        dialect: 'openai-completions'
-      };
+      return { kind: 'native', operation: 'completions', dialect: 'openai-completions' };
     }
     return { kind: 'strict' };
   }
@@ -145,59 +133,35 @@ function resolveSubmissionError(
   if (client.kind === 'realtime') {
     return 'Use the local realtime event viewer below; it does not open a provider session.';
   }
-  if (
-    client.kind !== 'composer' ||
-    operation === 'classification' ||
-    operation === 'scoring'
-  ) {
+  if (client.kind !== 'composer' || operation === 'classification' || operation === 'scoring') {
     return 'Use the public native client below with a route certified for this operation.';
   }
   return null;
 }
 
-export function resolvePlaygroundPlan(
-  input: PlaygroundPlanInput
-): PlaygroundPlan {
+export function resolvePlaygroundPlan(input: PlaygroundPlanInput): PlaygroundPlan {
   const advanced = input.composer === 'advanced';
   const operation = advanced ? input.operation : 'generation';
   const options = nativeDialects(operation);
-  const nativeDialect = options.includes(input.nativeDialect)
-    ? input.nativeDialect
-    : (options[0] ?? '');
-  const registeredNative =
-    advanced &&
-    (input.strict || publicNativeOperations.has(operation)) &&
-    options.length > 0;
+  const nativeDialect = options.includes(input.nativeDialect) ? input.nativeDialect : (options[0] ?? '');
+  const registeredNative = advanced && (input.strict || publicNativeOperations.has(operation)) && options.length > 0;
   const inspectOptions = inspectionDialects(operation, input.surface);
   const selectedDialect = registeredNative
     ? nativeDialect
     : advanced && inspectOptions.includes(input.inspectDialect)
       ? input.inspectDialect
       : undefined;
-  const client = resolveClient(
-    input,
-    operation,
-    nativeDialect,
-    options.length > 0
-  );
+  const client = resolveClient(input, operation, nativeDialect, options.length > 0);
   return {
     ...client,
     activeOperation: operation,
     submissionError: resolveSubmissionError(input, operation, client),
     inspection: {
-      surface: resolveInspectionSurface(
-        operation,
-        input.surface,
-        nativeDialect,
-        registeredNative
-      ),
+      surface: resolveInspectionSurface(operation, input.surface, nativeDialect, registeredNative),
       mode: resolveInspectionMode(operation, registeredNative, input.stream),
       dialect: toSimulationDialect(selectedDialect),
       registeredNative,
-      clientContract:
-        registeredNative && operation === 'embeddings'
-          ? 'raw-vector-storage/1'
-          : undefined,
+      clientContract: registeredNative && operation === 'embeddings' ? 'raw-vector-storage/1' : undefined,
       dialects: registeredNative ? options : inspectOptions
     }
   };

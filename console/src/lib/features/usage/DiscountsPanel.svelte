@@ -9,33 +9,18 @@
   import { holdsIncompleteDateTime } from '#lib/editing/dateInput.js';
   import { focusFormError } from '#lib/editing/focusError.js';
   import { providerOptions } from '#lib/domain/providers/providerOptions.js';
-  import {
-    createQuery,
-    keepPreviousData,
-    useQueryClient
-  } from '@tanstack/svelte-query';
+  import { createQuery, keepPreviousData, useQueryClient } from '@tanstack/svelte-query';
   import { notify } from '#lib/components/toasts.svelte.js';
   import CursorPagination from '#lib/components/CursorPagination.svelte';
   import ReadOnlyNote from '#lib/components/ReadOnlyNote.svelte';
-  import {
-    cursorPaginationProps,
-    emptyCursorHistory
-  } from '#lib/listing/pagination.js';
+  import { cursorPaginationProps, emptyCursorHistory } from '#lib/listing/pagination.js';
   import { errorMessage } from '#lib/management/http.js';
   import { formatDate } from '#lib/format.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
   import { useMutation } from '#lib/editing/action.svelte.js';
   import { providerQueries } from '#lib/domain/providers/queries.js';
-  import {
-    createDiscount,
-    listDiscounts
-  } from '#lib/features/usage/discounts.js';
-  import {
-    discountServerFields,
-    emptyDiscountDraft,
-    validateDiscount,
-    type DiscountField
-  } from './discountDraft';
+  import { createDiscount, listDiscounts } from '#lib/features/usage/discounts.js';
+  import { discountServerFields, emptyDiscountDraft, validateDiscount, type DiscountField } from './discountDraft';
   import { discountKeys } from '#lib/features/usage/discountKeys.js';
 
   const create = useMutation<DiscountField>();
@@ -50,8 +35,7 @@
   const providerVendors = createQuery(providerQueries.vendors);
 
   $effect(() => {
-    if (!draft.providerKind && providerKinds.data?.[0])
-      draft.providerKind = providerKinds.data[0].kind;
+    if (!draft.providerKind && providerKinds.data?.[0]) draft.providerKind = providerKinds.data[0].kind;
   });
 
   const discounts = createQuery(() => {
@@ -63,28 +47,17 @@
     };
   });
 
-  function scope(discount: {
-    provider_kind: string;
-    vendor_id: string | null;
-    provider_name?: string | null;
-  }): string {
-    if (discount.provider_name)
-      return `${discount.provider_kind} / ${discount.provider_name}`;
-    if (discount.vendor_id)
-      return `${discount.provider_kind} / ${discount.vendor_id}`;
+  function scope(discount: { provider_kind: string; vendor_id: string | null; provider_name?: string | null }): string {
+    if (discount.provider_name) return `${discount.provider_kind} / ${discount.provider_name}`;
+    if (discount.vendor_id) return `${discount.provider_kind} / ${discount.vendor_id}`;
     return discount.provider_kind;
   }
 
-  async function addDiscount(
-    event: SubmitEvent & { currentTarget: HTMLFormElement }
-  ) {
+  async function addDiscount(event: SubmitEvent & { currentTarget: HTMLFormElement }) {
     event.preventDefault();
     const form = event.currentTarget;
     if (!canEdit || create.busy) return;
-    const checked = validateDiscount(
-      $state.snapshot(draft),
-      holdsIncompleteDateTime(form)
-    );
+    const checked = validateDiscount($state.snapshot(draft), holdsIncompleteDateTime(form));
     if (!create.check(checked)) return focusFormError(form);
     const accepted = await create.submit(
       checked.value,
@@ -92,9 +65,7 @@
       async () => {
         notify('Discount published. New usage will price under it.');
         draft = { ...draft, multiplier: '', providerId: '' };
-        await queryClient.invalidateQueries({
-          queryKey: discountKeys.all
-        });
+        await queryClient.invalidateQueries({ queryKey: discountKeys.all });
       },
       { serverFields: discountServerFields }
     );
@@ -105,12 +76,10 @@
 <section aria-labelledby="discounts-title">
   <h2 class="sr-only" id="discounts-title">Provider cost discounts</h2>
   <p class="section-help">
-    Discounts multiply provider cost, cannot be edited once published, and the
-    newest one for a scope wins. Publish a multiplier of 1 to end a scope.
+    Discounts multiply provider cost, cannot be edited once published, and the newest one for a scope wins. Publish a
+    multiplier of 1 to end a scope.
   </p>
-  {#if !canEdit}<ReadOnlyNote>
-      Your role can view discounts but not publish them.
-    </ReadOnlyNote>{/if}
+  {#if !canEdit}<ReadOnlyNote>Your role can view discounts but not publish them.</ReadOnlyNote>{/if}
   <form class="card stack-card" novalidate onsubmit={addDiscount}>
     <div class="form-grid">
       <SelectField
@@ -119,9 +88,7 @@
         bind:value={draft.providerKind}
         disabled={!canEdit || providerKinds.isPending || providerKinds.isError}
       >
-        {#each providerKinds.data ?? [] as option (option.kind)}<option
-            value={option.kind}
-          >
+        {#each providerKinds.data ?? [] as option (option.kind)}<option value={option.kind}>
             {option.label}
           </option>{/each}
       </SelectField>
@@ -159,36 +126,23 @@
             placeholder="0.90"
             required
             disabled={!canEdit}
-          /><small>
-            Provider cost is multiplied by this; 1 ends the scope.
-          </small>
+          /><small> Provider cost is multiplied by this; 1 ends the scope. </small>
         {/snippet}
       </FormField>
       <FormField label="Effective at" error={create.fieldErrors.effectiveAt}>
         {#snippet control(attributes)}
           <input
             {...attributes}
-            aria-describedby={[
-              attributes['aria-describedby'],
-              'discount-effective-help'
-            ]
-              .filter(Boolean)
-              .join(' ')}
+            aria-describedby={[attributes['aria-describedby'], 'discount-effective-help'].filter(Boolean).join(' ')}
             bind:value={draft.effectiveAt}
             type="datetime-local"
             disabled={!canEdit}
-          /><small id="discount-effective-help">
-            Leave blank to apply immediately.
-          </small>
+          /><small id="discount-effective-help"> Leave blank to apply immediately. </small>
         {/snippet}
       </FormField>
     </div>
     <FormErrorSummary message={create.error} />
-    <button
-      class="button button-primary"
-      type="submit"
-      disabled={!canEdit || create.busy || !draft.providerKind}
-    >
+    <button class="button button-primary" type="submit" disabled={!canEdit || create.busy || !draft.providerKind}>
       {create.busy ? 'Publishing…' : 'Publish discount'}
     </button>
   </form>
@@ -198,9 +152,7 @@
     failure={errorMessage(discounts.error)}
     retryLabel="Try again"
     updating={discounts.isPlaceholderData}
-    emptyWhen={!discounts.isPlaceholderData &&
-      !discounts.data?.items.length &&
-      pagination.history.length === 0}
+    emptyWhen={!discounts.isPlaceholderData && !discounts.data?.items.length && pagination.history.length === 0}
   >
     {#snippet empty()}
       <EmptyState title="No discounts yet">
@@ -212,11 +164,9 @@
         <caption class="sr-only">Discounts, newest first</caption>
         <thead>
           <tr>
-            <th scope="col">Scope</th><th scope="col">Multiplier</th><th
-              scope="col"
-            >
-              Effective at
-            </th><th scope="col">Created</th>
+            <th scope="col">Scope</th><th scope="col">Multiplier</th><th scope="col"> Effective at </th><th scope="col">
+              Created
+            </th>
           </tr>
         </thead>
         <tbody>
@@ -231,10 +181,7 @@
       </table>
     </ScrollTable>
     <CursorPagination
-      {...cursorPaginationProps(
-        pagination,
-        discounts.isPlaceholderData ? null : discounts.data?.nextCursor
-      )}
+      {...cursorPaginationProps(pagination, discounts.isPlaceholderData ? null : discounts.data?.nextCursor)}
       label="Discount pages"
     />
   </QueryView>

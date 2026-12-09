@@ -3,10 +3,7 @@
   import { parseJsonObject } from '#lib/editing/json.js';
   import { parseManualModelNames } from '#lib/features/providers/modelNames.js';
   import type { components } from '#lib/management/schema.js';
-  const strategyLabels: Record<
-    components['schemas']['RoutingStrategy'],
-    string
-  > = {
+  const strategyLabels: Record<components['schemas']['RoutingStrategy'], string> = {
     weighted: 'Weighted',
     price: 'Price',
     latency: 'Latency',
@@ -51,9 +48,7 @@
   /** The price ceiling is one nested object, so it is read and written whole. */
   function ceiling(): Record<string, unknown> {
     const field = current.max_price;
-    return field && typeof field === 'object' && !Array.isArray(field)
-      ? (field as Record<string, unknown>)
-      : {};
+    return field && typeof field === 'object' && !Array.isArray(field) ? (field as Record<string, unknown>) : {};
   }
   function price(key: string) {
     const field = ceiling()[key];
@@ -71,36 +66,13 @@
   }
   function setCount(key: string, field: string) {
     const parsed = Number(field.trim());
-    set(
-      key,
-      field.trim() && Number.isInteger(parsed) && parsed > 0
-        ? parsed
-        : undefined
-    );
+    set(key, field.trim() && Number.isInteger(parsed) && parsed > 0 ? parsed : undefined);
   }
-  const customised = Object.keys(read()).some(
-    (key) => key !== 'strategy' && key !== 'allow_fallbacks'
-  );
+  const customised = Object.keys(read()).some((key) => key !== 'strategy' && key !== 'allow_fallbacks');
   const listFields = $derived([
-    {
-      key: 'only',
-      label: 'Only these vendors or connections',
-      hint: 'vendor:deepseek, provider:UUID'
-    },
-    {
-      key: 'ignore',
-      label: 'Exclude vendors or connections',
-      hint: 'vendor:deepseek, provider:UUID'
-    },
-    ...(constraintsOnly
-      ? []
-      : [
-          {
-            key: 'order',
-            label: 'Preferred order',
-            hint: 'vendor:deepseek, provider:UUID'
-          }
-        ]),
+    { key: 'only', label: 'Only these vendors or connections', hint: 'vendor:deepseek, provider:UUID' },
+    { key: 'ignore', label: 'Exclude vendors or connections', hint: 'vendor:deepseek, provider:UUID' },
+    ...(constraintsOnly ? [] : [{ key: 'order', label: 'Preferred order', hint: 'vendor:deepseek, provider:UUID' }]),
     { key: 'regions', label: 'Allowed regions', hint: 'us-east, eu-west' },
     { key: 'quantizations', label: 'Allowed quantizations', hint: 'fp8, int4' }
   ]);
@@ -150,15 +122,13 @@
           value={typeof current.max_cost === 'string' ? current.max_cost : ''}
           inputmode="decimal"
           placeholder="No ceiling"
-          oninput={(e) =>
-            set('max_cost', e.currentTarget.value.trim() || undefined)}
+          oninput={(e) => set('max_cost', e.currentTarget.value.trim() || undefined)}
         />
       </div>
     </div>
     <p class="section-help">
-      Decimal amounts in the model's own currency. A target priced above any
-      ceiling you set is excluded, and the maximum cost compares each target's
-      worst-case request cost.
+      Decimal amounts in the model's own currency. A target priced above any ceiling you set is excluded, and the
+      maximum cost compares each target's worst-case request cost.
     </p>
   </div>
   {#if !constraintsOnly}
@@ -166,38 +136,31 @@
       <p class="group-heading" id="{id}-performance-heading">Performance</p>
       <div class="fields">
         <div class="form-field">
-          <label for="{id}-preferred_max_latency_ms">
-            Preferred maximum latency
-          </label><input
+          <label for="{id}-preferred_max_latency_ms"> Preferred maximum latency </label><input
             id="{id}-preferred_max_latency_ms"
             value={count('preferred_max_latency_ms')}
             type="number"
             min="1"
             step="1"
             placeholder="No preference"
-            oninput={(e) =>
-              setCount('preferred_max_latency_ms', e.currentTarget.value)}
+            oninput={(e) => setCount('preferred_max_latency_ms', e.currentTarget.value)}
           />
         </div>
         <div class="form-field">
-          <label for="{id}-preferred_min_throughput">
-            Preferred minimum throughput
-          </label><input
+          <label for="{id}-preferred_min_throughput"> Preferred minimum throughput </label><input
             id="{id}-preferred_min_throughput"
             value={count('preferred_min_throughput')}
             type="number"
             min="1"
             step="1"
             placeholder="No preference"
-            oninput={(e) =>
-              setCount('preferred_min_throughput', e.currentTarget.value)}
+            oninput={(e) => setCount('preferred_min_throughput', e.currentTarget.value)}
           />
         </div>
       </div>
       <p class="section-help">
-        Latency in milliseconds and throughput in output tokens per second,
-        measured from recent traffic. These order the attempts and never exclude
-        a target on their own.
+        Latency in milliseconds and throughput in output tokens per second, measured from recent traffic. These order
+        the attempts and never exclude a target on their own.
       </p>
     </div>
   {/if}
@@ -211,8 +174,7 @@
         rows="8"
         spellcheck="false"></textarea>
       <small>
-        Every control above writes into this document. Edit it directly to set
-        fields the form does not render.
+        Every control above writes into this document. Edit it directly to set fields the form does not render.
       </small>
     </div>
   </Advanced>
@@ -239,22 +201,14 @@
       <div class="form-field">
         <label for="{id}-fallbacks">Fallback attempts</label><select
           id="{id}-fallbacks"
-          value={current.allow_fallbacks === true
-            ? 'true'
-            : current.allow_fallbacks === false
-              ? 'false'
-              : ''}
-          onchange={(e) =>
-            set(
-              'allow_fallbacks',
-              e.currentTarget.value
-                ? e.currentTarget.value === 'true'
-                : undefined
-            )}
+          value={current.allow_fallbacks === true ? 'true' : current.allow_fallbacks === false ? 'false' : ''}
+          onchange={(e) => set('allow_fallbacks', e.currentTarget.value ? e.currentTarget.value === 'true' : undefined)}
         >
-          <option value="">Use configured default</option><option value="true">
-            Allow fallback attempts
-          </option><option value="false">Disable fallback</option>
+          <option value="">Use configured default</option><option value="true"> Allow fallback attempts </option><option
+            value="false"
+          >
+            Disable fallback
+          </option>
         </select>
       </div>
     </div>

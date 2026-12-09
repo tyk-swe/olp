@@ -16,27 +16,16 @@
     onRemove,
     onAdd
   }: {
-    members: {
-      isPending: boolean;
-      isError: boolean;
-      error: unknown;
-      data?: ProjectMember[];
-    };
+    members: { isPending: boolean; isError: boolean; error: unknown; data?: ProjectMember[] };
     editable: boolean;
     busy: boolean;
     onRemove: (member: ProjectMember) => void;
-    onAdd: (
-      userId: string,
-      role: ProjectMember['project_role']
-    ) => Promise<boolean>;
+    onAdd: (userId: string, role: ProjectMember['project_role']) => Promise<boolean>;
   } = $props();
 
   let projectUser = $state('');
   let projectRole = $state<ProjectMember['project_role']>('viewer');
-  const roleLabels: Record<ProjectMember['project_role'], string> = {
-    viewer: 'Viewer',
-    manager: 'Manager'
-  };
+  const roleLabels: Record<ProjectMember['project_role'], string> = { viewer: 'Viewer', manager: 'Manager' };
 
   async function add(event: SubmitEvent) {
     event.preventDefault();
@@ -45,9 +34,7 @@
 </script>
 
 <h3>Direct project members</h3>
-<p class="section-help">
-  Organization memberships above apply in addition to this list.
-</p>
+<p class="section-help">Organization memberships above apply in addition to this list.</p>
 {#if members.isError}<Callout tone="danger">
     {errorMessage(members.error)}
   </Callout>{/if}
@@ -72,9 +59,7 @@
       </li>
     {/each}
   </ul>
-{:else if !members.isError}<p class="section-help">
-    No direct project members yet.
-  </p>{/if}
+{:else if !members.isError}<p class="section-help">No direct project members yet.</p>{/if}
 {#if editable}<form class="filter-bar" onsubmit={add}>
     <label class="form-field">
       Person<EntityPicker
@@ -91,9 +76,7 @@
           <option {value}>{label}</option>
         {/each}
       </select>
-    </label><button class="button button-secondary" disabled={busy}>
-      Add to project
-    </button>
+    </label><button class="button button-secondary" disabled={busy}> Add to project </button>
   </form>{/if}
 
 <style>
