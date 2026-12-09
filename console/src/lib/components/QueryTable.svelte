@@ -26,6 +26,7 @@
     retryLabel,
     keepOnRefreshError,
     busy,
+    updating,
     compact,
     row
   }: {
@@ -48,12 +49,19 @@
     emptyText?: string;
     emptyAction?: Snippet;
     emptyWhen?: boolean;
-    pages?: { state: CursorHistory; next: string | null | undefined; label: string; onPageChange?: () => void };
+    pages?: {
+      state: CursorHistory;
+      next: string | null | undefined;
+      label: string;
+      onPageChange?: () => void;
+      keepOnError?: boolean;
+    };
     errorTitle?: string;
     failure?: string;
     retryLabel?: string;
     keepOnRefreshError?: boolean;
     busy?: boolean;
+    updating?: boolean;
     compact?: boolean;
     row: Snippet<[Row, number]>;
   } = $props();
@@ -69,7 +77,7 @@
   {retryLabel}
   {keepOnRefreshError}
   {compact}
-  updating={busy ?? query.isFetching}
+  updating={updating ?? busy ?? query.isFetching}
   emptyWhen={emptyWhen ?? (!query.isPlaceholderData && !rows?.length)}
 >
   {#snippet empty()}<EmptyState
@@ -102,7 +110,7 @@
     </table>
   </ScrollTable>
 </QueryView>
-{#if pages && !query.isPending && !query.isError}
+{#if pages && !query.isPending && (!query.isError || (pages.keepOnError && pages.state.history.length))}
   <CursorPagination
     {...cursorPaginationProps(pages.state, query.isPlaceholderData ? null : pages.next, pages.onPageChange)}
     label={pages.label}

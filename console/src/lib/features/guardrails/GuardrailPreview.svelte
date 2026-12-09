@@ -215,7 +215,7 @@
 
 {#if submitted}
   <section class="section" aria-label="Preview result" aria-live="polite">
-    {#if preview.data}
+    {#if preview.data && !preview.isError}
       {@const result = preview.data}
       <h2>Serving release {result.release_sequence}</h2>
       <p class="section-help identifier">Release ID <code>{result.release_id}</code></p>
@@ -254,7 +254,7 @@
         <td>{entry.notes.map((note) => notes[note]).join(' ') || 'None'}</td>
       {/snippet}
     </QueryTable>
-    {#if preview.data}
+    {#if preview.data && !preview.isError}
       <p class="section-help">
         Static checks do not verify key permissions, provider support, fallback routes or request-specific content.
       </p>

@@ -102,8 +102,10 @@
             <SelectField
               label={draft.subjectKind === 'api_key' ? 'API key' : 'Budget group'}
               error={errors.subjectId}
-              placeholder="Choose a subject"
-              options={subjectOptions.map((subject) => ({ value: subject.id, label: subject.name }))}
+              options={[
+                { value: '', label: 'Choose a subject', disabled: true },
+                ...subjectOptions.map((subject) => ({ value: subject.id, label: subject.name }))
+              ]}
               required
               bind:value={watched.subjectId}
             />
@@ -156,8 +158,10 @@
           <SelectField
             label="Destination"
             error={errors.destinationId}
-            placeholder="Choose a destination"
-            options={destinationOptions.map((destination) => ({ value: destination.id, label: destination.name }))}
+            options={[
+              { value: '', label: 'Choose a destination', disabled: true },
+              ...destinationOptions.map((destination) => ({ value: destination.id, label: destination.name }))
+            ]}
             required
             bind:value={draft.destinationId}
           />

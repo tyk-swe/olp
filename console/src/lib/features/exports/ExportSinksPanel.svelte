@@ -44,6 +44,8 @@
   const saveAction = useMutation<ExportSinkField>(() =>
     queryClient.invalidateQueries({ queryKey: observabilityKeys.root })
   );
+  const rowsBusy = $derived(saveAction.busy || rowAction.busy);
+  const error = $derived(saveAction.error || Object.values(saveAction.fieldErrors).join(' ') || rowAction.error);
   const sinks = createQuery(() => ({
     queryKey: observabilityKeys.sinks(),
     queryFn: ({ signal }) => listExportSinks(signal)
@@ -65,6 +67,7 @@
   }
 
   function closeEditor() {
+    if (!saveAction.busy) saveAction.reset();
     editorOpen = false;
     editingSink = null;
   }
@@ -76,6 +79,7 @@
 
   async function toggleSink(sink: ExportSink) {
     if (!canMutate(sink.project_id)) return;
+    saveAction.dismiss();
     await rowAction.run(
       () => updateExportSink(sink, { enabled: !sink.enabled }),
       async () => {
@@ -96,6 +100,7 @@
       }))
     )
       return;
+    saveAction.dismiss();
     await rowAction.run(
       () => deleteExportSink(sink),
       async () => {
@@ -119,7 +124,7 @@
   }
 </script>
 
-{#if rowAction.error && !editorOpen}<Callout tone="danger">{rowAction.error}</Callout>{/if}
+{#if error && !editorOpen}<Callout tone="danger">{error}</Callout>{/if}
 
 {#if editorOpen}
   <ExportSinkDialog
@@ -226,13 +231,11 @@
                   </Button>
                 {/if}
                 {#if canMutate(sink.project_id)}
-                  <Button small variant="quiet" disabled={rowAction.busy} onclick={() => openEditor(sink)}>Edit</Button>
-                  <Button small variant="quiet" disabled={rowAction.busy} onclick={() => toggleSink(sink)}>
+                  <Button small variant="quiet" disabled={rowsBusy} onclick={() => openEditor(sink)}>Edit</Button>
+                  <Button small variant="quiet" disabled={rowsBusy} onclick={() => toggleSink(sink)}>
                     {sink.enabled ? 'Disable' : 'Enable'}
                   </Button>
-                  <Button small variant="quiet" disabled={rowAction.busy} onclick={() => removeSink(sink)}>
-                    Delete
-                  </Button>
+                  <Button small variant="quiet" disabled={rowsBusy} onclick={() => removeSink(sink)}>Delete</Button>
                 {/if}
               </div>
             </td>

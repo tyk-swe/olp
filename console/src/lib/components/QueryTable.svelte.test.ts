@@ -1,4 +1,4 @@
-import { createRawSnippet } from 'svelte';
+import { createRawSnippet, type ComponentProps } from 'svelte';
 import { expect, it } from 'vitest';
 import { emptyCursorHistory } from '#lib/listing/pagination.js';
 import { clickButton, mountWithState } from '#test/mount.js';
@@ -20,19 +20,28 @@ function query(overrides: Partial<{ isPending: boolean; isError: boolean; isPlac
   };
 }
 
-function render(rows: Row[], state = emptyCursorHistory(), next: string | null = null, placeholder = false) {
+function table(overrides: Partial<ComponentProps<typeof QueryTable<Row>>> = {}) {
   return mountWithState(QueryTable<Row>, {
-    query: query({ isPlaceholderData: placeholder }),
-    rows,
+    query: query(),
+    rows: [],
     key: (item: Row) => item.id,
     label: 'Things',
     loading: 'Loading things…',
     columns: ['Name', { label: 'Count', num: true }, { label: 'Actions', hidden: true }],
     emptyTitle: 'No things yet',
     emptyText: 'Create one first.',
-    pages: { state, next, label: 'Thing pages' },
-    row
+    pages: { state: emptyCursorHistory(), next: null, label: 'Thing pages' },
+    row,
+    ...overrides
   }).target;
+}
+
+function render(rows: Row[], state = emptyCursorHistory(), next: string | null = null, placeholder = false) {
+  return table({
+    query: query({ isPlaceholderData: placeholder }),
+    rows,
+    pages: { state, next, label: 'Thing pages' }
+  });
 }
 
 it('lists each row under the column headings', () => {
@@ -64,4 +73,25 @@ it('moves to the next page and holds Next while a placeholder page is shown', ()
   expect(state.cursor).toBe('cursor-2');
   const held = render([{ id: 'a', name: 'Alpha' }], emptyCursorHistory(), 'cursor-2', true);
   expect(held.querySelector<HTMLButtonElement>('nav button:last-child')?.disabled).toBe(true);
+});
+
+it('keeps Previous after a later page fails only when the list asks for it', () => {
+  const failed = (keepOnError: boolean) => {
+    const state = { cursor: 'cursor-2', history: [undefined] };
+    const pages = { state, next: null, label: 'Thing pages', keepOnError };
+    return { state, target: table({ query: query({ isError: true }), rows: undefined, pages }) };
+  };
+
+  expect(failed(false).target.querySelector('nav')).toBeNull();
+  const kept = failed(true);
+  expect(kept.target.querySelector('table')).toBeNull();
+  clickButton(kept.target, 'Previous');
+  expect(kept.state.cursor).toBeUndefined();
+});
+
+it('marks the table busy without announcing an update when only busy is set', () => {
+  const target = table({ rows: [{ id: 'a', name: 'Alpha' }], busy: true, updating: false });
+
+  expect(target.querySelector('[aria-busy="true"]')).not.toBeNull();
+  expect(target.textContent).not.toContain('Updating…');
 });

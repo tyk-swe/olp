@@ -3,7 +3,6 @@
   import CheckField from '#lib/components/CheckField.svelte';
   import InputField from '#lib/components/InputField.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
-  import TextareaField from '#lib/components/TextareaField.svelte';
   import Advanced from '#lib/components/Advanced.svelte';
   import Skeleton from '#lib/components/Skeleton.svelte';
   import NamedLimitFields from '#lib/features/budgets/NamedLimitFields.svelte';
@@ -139,17 +138,27 @@
         prefix="key-end-user"
         disabled={!canManage || Boolean(busy) || publicationBlocked}
       />
-      <TextareaField
-        label="Allowed client networks"
-        full
-        rows={3}
-        bind:value={form.allowedCIDRs}
-        disabled={!canManage || Boolean(busy)}
-        error={errors.allowedCIDRs}
-        placeholder="192.0.2.0/24
-    2001:db8::/32"
-        hint="One IPv4 or IPv6 CIDR range per line. Leave empty to allow any client address. Forwarded addresses are accepted only through configured trusted proxies."
-      />
+      <div class="form-field full">
+        <label for="key-allowed-cidrs">Allowed client networks</label>
+        <textarea
+          id="key-allowed-cidrs"
+          rows="3"
+          bind:value={form.allowedCIDRs}
+          disabled={!canManage || Boolean(busy)}
+          aria-invalid={!!errors.allowedCIDRs}
+          aria-describedby={errors.allowedCIDRs
+            ? 'key-allowed-cidrs-help key-allowed-cidrs-error'
+            : 'key-allowed-cidrs-help'}
+          placeholder="192.0.2.0/24
+    2001:db8::/32"></textarea>
+        <small id="key-allowed-cidrs-help">
+          One IPv4 or IPv6 CIDR range per line. Leave empty to allow any client address. Forwarded addresses are
+          accepted only through configured trusted proxies.
+        </small>
+        {#if errors.allowedCIDRs}<p id="key-allowed-cidrs-error" class="field-error" role="alert">
+            {errors.allowedCIDRs}
+          </p>{/if}
+      </div>
       <InputField
         label="Allowed route groups"
         full

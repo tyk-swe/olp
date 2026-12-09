@@ -37,6 +37,7 @@ it('discards page state when the signed-in principal changes', async () => {
   flushSync();
 
   const next = target.querySelector<HTMLInputElement>('input[aria-label="Draft"]');
-  expect(draft.isConnected).toBe(false);
+  expect(next).not.toBeNull();
+  expect(next).not.toBe(draft);
   expect(next?.value).toBe('');
 });

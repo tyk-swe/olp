@@ -41,7 +41,10 @@
   const saveAction = useMutation<CapturePolicyField>(() =>
     queryClient.invalidateQueries({ queryKey: observabilityKeys.capturePolicies() })
   );
-  const error = $derived(rowAction.error || masterAction.error);
+  const error = $derived(
+    saveAction.error || Object.values(saveAction.fieldErrors).join(' ') || rowAction.error || masterAction.error
+  );
+  const rowsBusy = $derived(saveAction.busy || rowAction.busy);
   const captureConfig = createQuery(() => ({
     queryKey: observabilityKeys.capture(),
     queryFn: ({ signal }) => getCaptureConfiguration(signal)
@@ -71,6 +74,7 @@
   }
 
   function closeEditor() {
+    if (!saveAction.busy) saveAction.reset();
     editorOpen = false;
     editingPolicy = null;
   }
@@ -83,6 +87,7 @@
   async function toggleMaster() {
     if (!ownerOnly || !captureConfig.data) return;
     rowAction.dismiss();
+    saveAction.dismiss();
     const config = captureConfig.data;
     await masterAction.run(
       () => updateCaptureConfiguration(config, { enabled: !config.enabled }),
@@ -96,6 +101,7 @@
   async function togglePolicy(policy: CapturePolicy) {
     if (!canMutate(policy.project_id)) return;
     masterAction.dismiss();
+    saveAction.dismiss();
     await rowAction.run(
       () => updateCapturePolicy(policy, { enabled: !policy.enabled }),
       async () => {
@@ -117,6 +123,7 @@
     )
       return;
     masterAction.dismiss();
+    saveAction.dismiss();
     await rowAction.run(
       () => deleteCapturePolicy(policy),
       async () => {
@@ -221,11 +228,11 @@
     <td>
       {#if canMutate(policy.project_id)}
         <div class="page-actions">
-          <Button small variant="quiet" disabled={rowAction.busy} onclick={() => openEditor(policy)}>Edit</Button>
-          <Button small variant="quiet" disabled={rowAction.busy} onclick={() => togglePolicy(policy)}>
+          <Button small variant="quiet" disabled={rowsBusy} onclick={() => openEditor(policy)}>Edit</Button>
+          <Button small variant="quiet" disabled={rowsBusy} onclick={() => togglePolicy(policy)}>
             {policy.enabled ? 'Disable' : 'Enable'}
           </Button>
-          <Button small variant="quiet" disabled={rowAction.busy} onclick={() => removePolicy(policy)}>Delete</Button>
+          <Button small variant="quiet" disabled={rowsBusy} onclick={() => removePolicy(policy)}>Delete</Button>
         </div>
       {/if}
     </td>

@@ -41,7 +41,9 @@
   columns={['Scope', 'Daily limit (UTC)', 'Monthly limit (UTC)', 'Status', { label: 'Actions', hidden: true }]}
   emptyTitle="No budgets in this project"
   {emptyAction}
-  pages={{ state: paging, next: query.data?.nextCursor, label: 'budgets pages' }}
+  {busy}
+  updating={query.isPlaceholderData}
+  pages={{ state: paging, next: query.data?.nextCursor, label: 'budgets pages', keepOnError: true }}
 >
   {#snippet row(budget)}
     {@const route = budget.route_id ? directory.routes.get(budget.route_id) : undefined}

@@ -44,7 +44,9 @@
   columns={['Account', 'Subscription', 'Status', 'Health & allowance', 'Models', { label: 'Actions', hidden: true }]}
   emptyTitle="No accounts in this project"
   {emptyAction}
-  pages={{ state: paging, next: query.data?.nextCursor, label: 'accounts pages' }}
+  {busy}
+  updating={query.isPlaceholderData}
+  pages={{ state: paging, next: query.data?.nextCursor, label: 'accounts pages', keepOnError: true }}
 >
   {#snippet row(account)}
     {@const status = accountStatusBadge(account)}

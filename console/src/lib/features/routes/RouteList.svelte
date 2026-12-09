@@ -111,6 +111,8 @@
         { label: 'Actions', hidden: true }
       ]}
       emptyTitle="No published routes on this page"
+      busy={activeRoutes.isPlaceholderData}
+      compact
       emptyWhen={!activeRoutes.data?.items.length}
       pages={{ state: listState.route, next: activeRoutes.data?.nextCursor, label: 'Published route pages' }}
     >
@@ -173,6 +175,8 @@
         { label: 'Actions', hidden: true }
       ]}
       emptyTitle="No unpublished drafts on this page"
+      busy={drafts.isPlaceholderData}
+      compact
       emptyWhen={!drafts.data?.items.length}
       pages={{ state: listState.draft, next: drafts.data?.nextCursor, label: 'Route draft pages' }}
     >

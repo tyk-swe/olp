@@ -1,6 +1,7 @@
 import { flushSync, getAllContexts, mount, unmount, type ComponentProps } from 'svelte';
 import { assert, expect, it, onTestFinished, vi } from 'vitest';
 import { confirmAction } from '#lib/components/confirm.js';
+import { emptyCursorHistory } from '#lib/listing/pagination.js';
 import { COLLECTION_PAGE_SIZE } from '#lib/management/pageSizes.js';
 import { json, problem, routes, serve } from '#lib/session/test/transport.js';
 import { eventually } from '#test/eventually.js';
@@ -585,7 +586,15 @@ it('keeps Republish available for published routes with unchanged drafts', () =>
   const { target } = mountWithState(
     CodeRouteList,
     {
-      items: [route],
+      query: {
+        data: { items: [route], nextCursor: null },
+        error: null,
+        isError: false,
+        isFetching: false,
+        isPending: false,
+        refetch: async () => {}
+      },
+      paging: emptyCursorHistory(),
       directory: buildCodeDirectory({}),
       allowed: true,
       busy: false,

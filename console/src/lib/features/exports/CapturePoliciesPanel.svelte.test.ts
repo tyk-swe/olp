@@ -74,9 +74,36 @@ it('finishes a policy save that is still running when its editor closes', async 
   await eventually(() => expect(findButton(document, 'Saving…')).toBeDefined());
   document.querySelector('dialog')?.close();
   await eventually(() => expect(document.querySelector('dialog')).toBeNull());
+  expect(findButton(document, 'Delete')?.disabled).toBe(true);
   update.resolve(json(policy));
 
   await eventually(() => expect(toasts.items.map(({ message }) => message)).toEqual(['Capture policy updated']));
+  expect(findButton(document, 'Delete')?.disabled).toBe(false);
+});
+
+it('drops a refused edit from the panel once the editor is cancelled', async () => {
+  serve(
+    routes({
+      'GET /api/v1/observability/capture': { enabled: true, etag: 'configuration' },
+      'GET /api/v1/observability/capture-policies': { items: [policy] },
+      'GET /api/v1/observability/capture-sinks': captureSinks
+    }),
+    ['read', 'settings']
+  );
+  const { target } = mountWithState(
+    CapturePoliciesPanel,
+    { canManageInstallation: true, canManageProjects: true, canMutate: () => true, ownerOnly: true },
+    { attach: true }
+  );
+
+  await eventually(() => clickButton(target, 'Edit'));
+  setFieldValue(findControl(target, 'Max bytes'), '');
+  clickButton(target, 'Save capture policy');
+  await eventually(() => expect(target.textContent).toContain('Max bytes must be a positive integer.'));
+  clickButton(target, 'Cancel');
+
+  await eventually(() => expect(document.querySelector('dialog')).toBeNull());
+  expect(target.textContent).not.toContain('Max bytes must be a positive integer.');
 });
 
 it('starts a new capture policy with defaults after editing a scoped policy', async () => {

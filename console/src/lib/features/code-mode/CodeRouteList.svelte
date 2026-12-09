@@ -21,7 +21,6 @@
 
   let {
     query,
-    items,
     paging,
     directory,
     allowed,
@@ -33,9 +32,8 @@
     onConnect,
     onRevisions
   }: {
-    query?: RouteQuery;
-    items?: CodeRoute[];
-    paging?: CursorHistory;
+    query: RouteQuery;
+    paging: CursorHistory;
     directory: CodeDirectory;
     allowed: boolean;
     busy: boolean;
@@ -46,17 +44,6 @@
     onConnect: (route: CodeRoute) => void;
     onRevisions: (route: CodeRoute) => void;
   } = $props();
-
-  const tableQuery = $derived(
-    query ?? {
-      data: { items: items ?? [], nextCursor: null },
-      error: null,
-      isError: false,
-      isFetching: false,
-      isPending: false,
-      refetch: async () => {}
-    }
-  );
 </script>
 
 {#snippet emptyAction()}
@@ -69,8 +56,8 @@
 {/snippet}
 
 <QueryTable
-  query={tableQuery}
-  rows={items ?? tableQuery.data?.items}
+  {query}
+  rows={query.data?.items}
   key={(route) => route.id}
   label="Code routes table"
   loading="Loading routes…"
@@ -78,7 +65,9 @@
   emptyTitle="No code routes yet"
   emptyText="Connect a subscription account, assign an API key, and generate setup for Codex CLI, Claude Code, or OpenCode in one guided flow."
   {emptyAction}
-  pages={query && paging ? { state: paging, next: query.data?.nextCursor, label: 'routes pages' } : undefined}
+  {busy}
+  updating={query.isPlaceholderData}
+  pages={{ state: paging, next: query.data?.nextCursor, label: 'routes pages', keepOnError: true }}
 >
   {#snippet row(route)}
     {@const status = routeStatusBadge(route)}

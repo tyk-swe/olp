@@ -73,8 +73,9 @@
   );
   const focusVisible = $derived(draft.delivery.format === 'csv_gzip');
   const outcomeVisible = $derived(draft.delivery.format !== 'csv_gzip');
-  const stripeAdvanced = $derived(
-    draft.delivery.format === 'stripe' && Boolean(draft.delivery.stripeCustomerKey || draft.delivery.stripeValueKey)
+  const stripeAdvanced = untrack(
+    () =>
+      draft.delivery.format === 'stripe' && Boolean(draft.delivery.stripeCustomerKey || draft.delivery.stripeValueKey)
   );
 
   function selectDelivery(type: ExportSink['type'], format?: ExportSink['format']) {
@@ -90,8 +91,8 @@
     const checked = validateExportSink($state.snapshot(draft), current, !canManageInstallation);
     if (!action.check(checked)) return focusFormError(form);
     const accept = async () => {
-      await client.invalidateQueries({ queryKey: observabilityKeys.root }, { throwOnError: true });
       saved(Boolean(current));
+      await client.invalidateQueries({ queryKey: observabilityKeys.root }, { throwOnError: true });
     };
     const feedback = {
       key: 'save',
@@ -256,6 +257,9 @@
 </Dialog>
 
 <style>
+  form :global(.form-actions.is-sticky) {
+    margin-top: 1rem;
+  }
   legend {
     margin-bottom: 0.375rem;
     font-weight: 500;

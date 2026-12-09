@@ -52,6 +52,8 @@
     label="Focus datasets"
     loading="Loading datasets…"
     errorTitle="Focus datasets are unavailable."
+    retryLabel="Retry datasets"
+    compact
     emptyWhen={!focusDatasets.isPlaceholderData && !focusDatasets.data?.items.length}
     emptyTitle="No datasets delivered yet"
     columns={['Charge date', 'Revision', 'Delivered', 'Rows', 'Billed cost', 'Commitments', 'Status']}

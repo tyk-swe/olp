@@ -96,8 +96,8 @@
     const checked = validateCapturePolicy($state.snapshot(draft), current, !canManageInstallation);
     if (!action.check(checked)) return focusFormError(form);
     const accept = async () => {
-      await client.invalidateQueries({ queryKey: observabilityKeys.capturePolicies() }, { throwOnError: true });
       saved(Boolean(current));
+      await client.invalidateQueries({ queryKey: observabilityKeys.capturePolicies() }, { throwOnError: true });
     };
     const feedback = {
       key: 'save',
@@ -148,8 +148,7 @@
             label="Sink"
             error={action.fieldErrors.sink}
             required
-            placeholder="Choose an installation sink"
-            options={sinkChoices}
+            options={[{ value: '', label: 'Choose an installation sink', disabled: true }, ...sinkChoices]}
             bind:value={draft.sink}
           />
           <InputField
@@ -270,6 +269,9 @@
 </Dialog>
 
 <style>
+  form :global(.form-actions.is-sticky) {
+    margin-top: 1rem;
+  }
   legend {
     margin-bottom: 0.375rem;
     font-weight: 500;

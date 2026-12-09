@@ -41,7 +41,9 @@
   columns={['Pool', 'Access', 'Accounts', 'Authorized keys', { label: 'Actions', hidden: true }]}
   emptyTitle="No pools in this project"
   {emptyAction}
-  pages={{ state: paging, next: query.data?.nextCursor, label: 'pools pages' }}
+  {busy}
+  updating={query.isPlaceholderData}
+  pages={{ state: paging, next: query.data?.nextCursor, label: 'pools pages', keepOnError: true }}
 >
   {#snippet row(pool)}
     {@const ownerEmail = pool.owner_user_id ? directory.members.get(pool.owner_user_id) : undefined}

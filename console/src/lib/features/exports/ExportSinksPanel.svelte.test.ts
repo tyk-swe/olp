@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vitest';
 import { toasts } from '#lib/components/toasts.svelte.js';
-import { json, routes, serve } from '#lib/session/test/transport.js';
+import { json, problem, routes, serve } from '#lib/session/test/transport.js';
 import { eventually } from '#test/eventually.js';
 import { clickButton, findButton as button, findControl, mountWithState, setFieldValue } from '#test/mount.js';
 import ExportSinksPanel from './ExportSinksPanel.svelte';
@@ -12,7 +12,7 @@ function renderPanel() {
   return mountWithState(
     ExportSinksPanel,
     { canManageInstallation: true, canManageProjects: true, canMutate: () => true, memberships: [] },
-    { attach: true }
+    { attach: true, configureClient: (client) => client.setDefaultOptions({ queries: { retry: false } }) }
   ).target;
 }
 
@@ -64,11 +64,56 @@ it('finishes a sink save that is still running when its editor closes', async ()
   await eventually(() => expect(button(document, 'Saving…')).toBeDefined());
   document.querySelector('dialog')?.close();
   await eventually(() => expect(document.querySelector('dialog')).toBeNull());
+  expect(button(target, 'Delete')?.disabled).toBe(true);
   const reads = listed.mock.calls.length;
   update.resolve(json(sink));
 
   await eventually(() => expect(toasts.items.map(({ message }) => message)).toEqual(['Sink updated']));
   expect(listed.mock.calls.length).toBeGreaterThan(reads);
+  expect(button(target, 'Delete')?.disabled).toBe(false);
+});
+
+it.each([
+  { refusal: 'The collector rejected the destination.', errors: undefined },
+  {
+    refusal: 'Destination must use https.',
+    errors: { destination: [{ code: 'invalid', message: 'Destination must use https.' }] }
+  }
+])('reports a sink save refusal that lands after its editor closes: $refusal', async ({ refusal, errors }) => {
+  const update = Promise.withResolvers<Response>();
+  serve(
+    routes({
+      'GET /api/v1/observability/sinks': { items: [sink] },
+      'PATCH /api/v1/observability/sinks/*': () => update.promise
+    }),
+    ['read', 'settings']
+  );
+  const target = renderPanel();
+
+  await eventually(() => clickButton(target, 'Edit'));
+  clickButton(document, 'Save sink');
+  await eventually(() => expect(button(document, 'Saving…')).toBeDefined());
+  document.querySelector('dialog')?.close();
+  update.resolve(json({ title: 'The collector rejected the destination.', status: 422, errors }, 422));
+
+  await eventually(() => expect(target.textContent).toContain(refusal));
+});
+
+it('closes the sink editor and confirms the save before the list refresh fails', async () => {
+  const listed = vi.fn<() => object>(() => ({ items: [sink] }));
+  serve(routes({ 'GET /api/v1/observability/sinks': () => listed(), 'PATCH /api/v1/observability/sinks/*': sink }), [
+    'read',
+    'settings'
+  ]);
+  const target = renderPanel();
+
+  await eventually(() => clickButton(target, 'Edit'));
+  listed.mockReturnValue(problem(503, 'Sinks are unavailable.'));
+  clickButton(document, 'Save sink');
+
+  await eventually(() => expect(target.textContent).toContain('Saved, but the list could not be refreshed.'));
+  expect(document.querySelector('dialog')).toBeNull();
+  expect(toasts.items.map(({ message }) => message)).toEqual(['Sink updated']);
 });
 
 it('refreshes a delivery lookup when the same attempt is submitted again', async () => {

@@ -69,6 +69,8 @@
     label="Guardrail credentials"
     loading="Loading credentials…"
     caption="Guardrail credentials"
+    updating={false}
+    compact
     emptyTitle="No guardrail credentials yet"
     columns={['Credential', 'Project', { label: 'Actions', hidden: true }]}
   >
