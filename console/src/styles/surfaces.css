@@ -7,6 +7,11 @@
   gap: var(--space-tight);
 }
 
+.stack {
+  display: grid;
+  gap: var(--space);
+}
+
 .toolbar {
   justify-content: space-between;
   margin: 1.5rem 0 0.75rem;

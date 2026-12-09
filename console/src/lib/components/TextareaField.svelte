@@ -4,7 +4,7 @@
 
   type Props = Omit<HTMLTextareaAttributes, 'id' | 'value' | 'aria-invalid' | 'aria-describedby' | 'bind:value'> & {
     label: string;
-    error: string | undefined;
+    error?: string;
     hint?: string;
     full?: boolean;
     value: Value;

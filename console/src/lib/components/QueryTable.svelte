@@ -1,0 +1,93 @@
+<script lang="ts" generics="Row">
+  import type { Snippet } from 'svelte';
+  import { cursorPaginationProps, type CursorHistory } from '#lib/listing/pagination.js';
+  import QueryView from './QueryView.svelte';
+  import ScrollTable from './ScrollTable.svelte';
+  import EmptyState from './EmptyState.svelte';
+  import CursorPagination from './CursorPagination.svelte';
+
+  type Column = string | { label: string; num?: boolean };
+
+  let {
+    query,
+    rows,
+    key,
+    label,
+    loading,
+    columns,
+    caption,
+    emptyTitle,
+    emptyText,
+    emptyAction,
+    emptyWhen,
+    pages,
+    errorTitle,
+    keepOnRefreshError,
+    row
+  }: {
+    query: {
+      isPending: boolean;
+      isError: boolean;
+      isFetching: boolean;
+      isPlaceholderData?: boolean;
+      isRefetchError?: boolean;
+      error: unknown;
+      refetch: () => Promise<unknown>;
+    };
+    rows: readonly Row[] | undefined;
+    key: (row: Row) => string | number;
+    label: string;
+    loading: string;
+    columns: readonly Column[];
+    caption?: string;
+    emptyTitle: string;
+    emptyText?: string;
+    emptyAction?: Snippet;
+    emptyWhen?: boolean;
+    pages?: { state: CursorHistory; next: string | null | undefined; label: string; onPageChange?: () => void };
+    errorTitle?: string;
+    keepOnRefreshError?: boolean;
+    row: Snippet<[Row, number]>;
+  } = $props();
+</script>
+
+{#snippet text()}{emptyText}{/snippet}
+
+<QueryView
+  {query}
+  {loading}
+  {errorTitle}
+  {keepOnRefreshError}
+  updating={query.isFetching}
+  emptyWhen={emptyWhen ?? (!query.isPlaceholderData && !rows?.length)}
+>
+  {#snippet empty()}<EmptyState
+      title={emptyTitle}
+      action={emptyAction}
+      children={emptyText ? text : undefined}
+    />{/snippet}
+  <ScrollTable {label} busy={query.isFetching}>
+    <table class="data-table">
+      {#if caption}<caption class="sr-only">{caption}</caption>{/if}
+      <thead>
+        <tr>
+          {#each columns as column, index (index)}
+            {#if typeof column === 'string'}<th scope="col">{column}</th>
+            {:else}<th scope="col" class:num={column.num}>{column.label}</th>{/if}
+          {/each}
+        </tr>
+      </thead>
+      <tbody>
+        {#each rows ?? [] as item, index (key(item))}
+          <tr>{@render row(item, index)}</tr>
+        {/each}
+      </tbody>
+    </table>
+  </ScrollTable>
+</QueryView>
+{#if pages && !query.isPending && !query.isError}
+  <CursorPagination
+    {...cursorPaginationProps(pages.state, query.isPlaceholderData ? null : pages.next, pages.onPageChange)}
+    label={pages.label}
+  />
+{/if}

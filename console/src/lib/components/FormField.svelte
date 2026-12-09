@@ -9,13 +9,7 @@
     hint,
     full = false,
     control
-  }: {
-    label: string;
-    error: string | undefined;
-    hint?: string;
-    full?: boolean;
-    control: Snippet<[ControlAttributes]>;
-  } = $props();
+  }: { label: string; error?: string; hint?: string; full?: boolean; control: Snippet<[ControlAttributes]> } = $props();
 
   const id = $props.id();
   const errorId = `${id}-error`;

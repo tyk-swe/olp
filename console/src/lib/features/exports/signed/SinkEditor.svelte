@@ -8,6 +8,8 @@
   import ConflictNotice from '#lib/components/ConflictNotice.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
   import InputField from '#lib/components/InputField.svelte';
+  import CheckField from '#lib/components/CheckField.svelte';
+  import FormActions from '#lib/components/FormActions.svelte';
   import { usePrincipalLifetime } from '#lib/editing/mutationIntent.svelte.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
   import { stateLabel } from '#lib/format.js';
@@ -71,14 +73,9 @@
     required={!canInstallScope}
     disabled={Boolean(current)}
     bind:value={draft.project}
-  >
-    <option value="">
-      {canInstallScope ? 'Installation' : 'Choose project'}
-    </option>
-    {#each projects as item (item.id)}<option value={item.id}>
-        {item.name}
-      </option>{/each}
-  </SelectField>
+    placeholder={canInstallScope ? 'Installation' : 'Choose project'}
+    options={projects.map((item) => ({ value: item.id, label: item.name }))}
+  />
   <InputField
     label="HTTPS destination"
     error={action.fieldErrors.destination}
@@ -115,20 +112,14 @@
       ? 'A signing credential is configured'
       : 'No signing credential is configured'}
   </p>
-  {#if baseline?.has_credential}<label class="check-field">
-      <input type="checkbox" bind:checked={draft.removeCredential} />Remove signing credential
-    </label>{/if}
-  <label class="check-field">
-    <input type="checkbox" bind:checked={draft.enabled} />Enabled
-  </label>
+  {#if baseline?.has_credential}<CheckField
+      label="Remove signing credential"
+      bind:checked={draft.removeCredential}
+    />{/if}
+  <CheckField label="Enabled" bind:checked={draft.enabled} />
   {#if reload && current?.etag !== baseline?.etag}
     <ConflictNotice notice="newer" onReload={reload} disabled={action.busy} />
   {/if}
   <FormErrorSummary message={action.error} />
-  <div class="form-actions is-sticky">
-    <button class="button button-primary" disabled={action.busy} aria-busy={action.busy}> Save export </button>
-    {#if cancel}
-      <button class="button button-secondary" type="button" disabled={action.busy} onclick={cancel}> Cancel </button>
-    {/if}
-  </div>
+  <FormActions sticky submit="Save export" busy={action.busy} onCancel={cancel} />
 </form>
