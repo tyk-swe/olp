@@ -43,43 +43,32 @@
   <QueryView query={revisionDetail} loading="Loading revision…">
     {#if revisionDetail.data}
       {@const detail = revisionDetail.data}
-      <dl class="detail-list">
-        <dt>Name</dt>
-        <dd>{detail.name}</dd>
-        <dt>Connector</dt>
-        <dd>{spec?.label ?? stateLabel(detail.configuration.kind)}</dd>
-        <dt>Authentication</dt>
-        <dd>
-          {spec?.auth_modes.find((auth) => auth.mode === detail.configuration.auth_mode)?.label ??
-            stateLabel(detail.configuration.auth_mode)}
-        </dd>
-        <dt>Endpoint</dt>
-        <dd>{detail.configuration.endpoint ?? 'Connector default'}</dd>
-        <dt>Cloud region</dt>
-        <dd>{detail.configuration.cloud_region ?? 'Not set'}</dd>
-        <dt>Cloud project</dt>
-        <dd>{detail.configuration.cloud_project ?? 'Not set'}</dd>
-        <dt>Deployment</dt>
-        <dd>{detail.configuration.deployment ?? 'Not set'}</dd>
-        <dt>API version</dt>
-        <dd>{detail.configuration.api_version ?? 'Not set'}</dd>
-        <dt>Models</dt>
-        <dd>
-          {detail.model_count} total, {detail.enabled_model_count} enabled
-        </dd>
-        <dt>Capabilities</dt>
-        <dd>
-          {detail.capability_count} total, {detail.certified_capability_count}
-          certified
-        </dd>
-        <dt>Connector available</dt>
-        <dd>{detail.connector_ready ? 'Yes' : 'No'}</dd>
-        <dt>Credential</dt>
-        <dd>
-          {detail.historical_credential_version == null
+      {@const rows = [
+        ['Name', detail.name],
+        ['Connector', spec?.label ?? stateLabel(detail.configuration.kind)],
+        [
+          'Authentication',
+          spec?.auth_modes.find((auth) => auth.mode === detail.configuration.auth_mode)?.label ??
+            stateLabel(detail.configuration.auth_mode)
+        ],
+        ['Endpoint', detail.configuration.endpoint ?? 'Connector default'],
+        ['Cloud region', detail.configuration.cloud_region ?? 'Not set'],
+        ['Cloud project', detail.configuration.cloud_project ?? 'Not set'],
+        ['Deployment', detail.configuration.deployment ?? 'Not set'],
+        ['API version', detail.configuration.api_version ?? 'Not set'],
+        ['Models', `${detail.model_count} total, ${detail.enabled_model_count} enabled`],
+        ['Capabilities', `${detail.capability_count} total, ${detail.certified_capability_count} certified`],
+        ['Connector available', detail.connector_ready ? 'Yes' : 'No'],
+        [
+          'Credential',
+          detail.historical_credential_version == null
             ? 'Workload identity'
-            : `Version ${detail.historical_credential_version}`}
-        </dd>
+            : `Version ${detail.historical_credential_version}`
+        ]
+      ]}
+      <dl class="detail-list">
+        {#each rows as [label, value] (label)}<dt>{label}</dt>
+          <dd>{value}</dd>{/each}
         <dt>Activated</dt>
         <dd>
           {formatDate(detail.activated_at)} by

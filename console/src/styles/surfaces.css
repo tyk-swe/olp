@@ -12,6 +12,10 @@
   gap: var(--space);
 }
 
+.self-start {
+  justify-self: start;
+}
+
 .toolbar {
   justify-content: space-between;
   margin: 1.5rem 0 0.75rem;

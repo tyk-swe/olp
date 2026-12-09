@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Button from '#lib/components/Button.svelte';
   import Callout from '#lib/components/Callout.svelte';
   import EmptyState from '#lib/components/EmptyState.svelte';
   import ScrollTable from '#lib/components/ScrollTable.svelte';
@@ -57,16 +58,14 @@
 </script>
 
 <h2 id="capability-heading">Review model capabilities</h2>
-<p class="description">
+<p class="muted">
   Your review is recorded as <code>declared</code>. Every native and compatible capability tuple also needs server
   certification for this exact draft.
 </p>
 {#if modelsError}
   <Callout tone="danger">
     The discovered models could not be loaded.
-    {#snippet actions()}<button class="button button-secondary button-sm" type="button" onclick={onRetryModels}>
-        Retry
-      </button>{/snippet}
+    {#snippet actions()}<Button small onclick={onRetryModels}>Retry</Button>{/snippet}
   </Callout>
 {:else if modelsPending}
   <Skeleton label="Loading discovered models…" />
@@ -82,7 +81,7 @@
             <td>
               <strong>{model.display_name}</strong><br />
               <code>{model.upstream_model}</code>
-              {#if model.discovered_at}<br /><small class="discovered">
+              {#if model.discovered_at}<br /><small class="muted">
                   Discovered {formatDate(model.discovered_at)}
                 </small>{/if}
             </td>
@@ -99,15 +98,14 @@
                 onSave={(enabled, capabilities, providerEtag) => onSave(model.id, enabled, capabilities, providerEtag)}
               />
               <div class="certification-action">
-                <button
-                  class="button button-secondary button-sm"
-                  type="button"
+                <Button
+                  small
                   onclick={() => onCertify(model.id)}
-                  aria-busy={busy === `certify-${model.id}`}
+                  busy={busy === `certify-${model.id}`}
                   disabled={disabled || !model.capabilities.length}
                 >
                   {busy === `certify-${model.id}` ? 'Server-certifying…' : 'Server-certify capabilities'}
-                </button>
+                </Button>
                 {#if certificationResults[model.id]}
                   {@const certification = certificationResults[model.id]}
                   <span class="badge {certification.status === 'succeeded' ? 'success' : 'warning'}">
@@ -128,14 +126,6 @@
 <style>
   h2 {
     margin-bottom: 0.5rem;
-  }
-
-  .description {
-    color: var(--foreground-muted);
-  }
-
-  .discovered {
-    color: var(--foreground-muted);
   }
 
   .certification-action {

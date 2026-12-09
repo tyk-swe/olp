@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Button from '#lib/components/Button.svelte';
   import Callout from '#lib/components/Callout.svelte';
   import NavIcon from '#lib/components/NavIcon.svelte';
   import QueryView from '#lib/components/QueryView.svelte';
@@ -54,7 +55,7 @@
   {/each}
 </ol>
 
-<div class="wizard-body">
+<div class="wizard-body stack">
   {#if !wizard.canManage}
     <ReadOnlyNote>Your role can view providers but not connect or activate them.</ReadOnlyNote>
   {/if}
@@ -146,17 +147,10 @@
         />
       </section>
       <div class="form-actions is-sticky">
-        <button class="button button-quiet" type="button" onclick={wizard.goBack} disabled={Boolean(wizard.busy)}>
-          Back
-        </button>
-        <button
-          class="button button-primary"
-          type="button"
-          disabled={Boolean(wizard.busy)}
-          onclick={wizard.continueToActivation}
-        >
+        <Button variant="quiet" onclick={wizard.goBack} disabled={Boolean(wizard.busy)}>Back</Button>
+        <Button variant="primary" disabled={Boolean(wizard.busy)} onclick={wizard.continueToActivation}>
           Continue to activation
-        </button>
+        </Button>
       </div>
     {:else if wizard.step === 3 && saved.provider}
       <ProviderActivationStage
@@ -233,9 +227,7 @@
   }
 
   .wizard-body {
-    display: grid;
     max-width: 66rem;
-    gap: var(--space);
   }
 
   @media (max-width: 40rem) {

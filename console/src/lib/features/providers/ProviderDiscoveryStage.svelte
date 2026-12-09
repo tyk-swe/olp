@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Button from '#lib/components/Button.svelte';
   import { createQuery } from '@tanstack/svelte-query';
   import Advanced from '#lib/components/Advanced.svelte';
   import TextareaField from '#lib/components/TextareaField.svelte';
@@ -52,15 +53,9 @@
     bind:value={manualModelNames}
     placeholder="model-a&#10;model-b"
   />
-  <button
-    class="button button-secondary"
-    type="button"
-    onclick={declare}
-    aria-busy={busy === 'declare-models'}
-    {disabled}
-  >
+  <Button onclick={declare} busy={busy === 'declare-models'} {disabled}>
     {busy === 'declare-models' ? 'Adding…' : 'Add identifiers for review'}
-  </button>
+  </Button>
 {/snippet}
 
 {#snippet probed()}
@@ -73,7 +68,7 @@
     </p>{/if}
 {/snippet}
 
-<section class="card stage" aria-labelledby="discovery-heading" bind:this={stage}>
+<section class="card stage stack" aria-labelledby="discovery-heading" bind:this={stage}>
   {#if declared}
     <h2 id="discovery-heading">Declare upstream models</h2>
     {@render probed()}
@@ -89,9 +84,9 @@
       The connector calls the upstream model-list API with the stored identity. Discovered models stay disabled until
       their capabilities are certified and reviewed.
     </p>
-    <button class="button button-primary" type="button" onclick={onDiscover} aria-busy={busy === 'discover'} {disabled}>
+    <Button variant="primary" onclick={onDiscover} busy={busy === 'discover'} {disabled}>
       {busy === 'discover' ? 'Discovering…' : 'Discover upstream models'}
-    </button>
+    </Button>
     {#if provider?.configuration.kind === 'openai_compatible'}
       <Advanced label="Endpoint has no model-list API?">
         <p>
@@ -105,9 +100,7 @@
 
 <style>
   .stage {
-    display: grid;
     justify-items: start;
-    gap: var(--space);
     padding: var(--pad-card);
   }
 

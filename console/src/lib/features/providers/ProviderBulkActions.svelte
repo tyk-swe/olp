@@ -1,7 +1,9 @@
 <script lang="ts">
+  import Button from '#lib/components/Button.svelte';
   import { untrack } from 'svelte';
   import Callout from '#lib/components/Callout.svelte';
   import Skeleton from '#lib/components/Skeleton.svelte';
+  import QueryError from '#lib/components/QueryError.svelte';
   import { useMutationIntents, usePrincipalLifetime } from '#lib/editing/mutationIntent.svelte.js';
   import { useAction } from '#lib/editing/action.svelte.js';
   import { readResult } from '#lib/editing/result.js';
@@ -185,14 +187,13 @@
   <section class="card stack-card" aria-label="Selected connections">
     <strong>{selected.length} connections selected</strong>
     <div class="actions">
-      {#each [{ action: 'activate', label: 'Activate selected' }, { action: 'disable', label: 'Disable selected' }, { action: 'restore', label: 'Restore as drafts' }] as item (item.action)}<button
-          type="button"
-          class="button button-secondary button-sm"
+      {#each [{ action: 'activate', label: 'Activate selected' }, { action: 'disable', label: 'Disable selected' }, { action: 'restore', label: 'Restore as drafts' }] as item (item.action)}<Button
+          small
           disabled={busy}
           onclick={() => beginReview(item.action as Action)}
         >
           {item.label}
-        </button>{/each}
+        </Button>{/each}
     </div>
     {#if preview}<p>
         Review {selected.map((provider) => provider.name).join(', ')} before applying
@@ -201,16 +202,9 @@
       {#if routes.isPending || routes.isFetching}<Skeleton
           label="Checking affected routes…"
           rows={2}
-        />{:else if routes.isError}<Callout tone="danger">
-          Route preview unavailable.
-          {#snippet actions()}<button
-              class="button button-secondary button-sm"
-              type="button"
-              onclick={() => routes.refetch()}
-            >
-              Retry
-            </button>{/snippet}
-        </Callout>{:else}<p class="section-help">
+        />{:else if routes.isError}<QueryError query={routes} message="Route preview unavailable." />{:else}<p
+          class="section-help"
+        >
           {affected.length
             ? `Published routes referencing these connections: ${affected.map((route) => route.slug).join(', ')}.`
             : 'No published routes reference these connections.'}
@@ -222,23 +216,15 @@
               ? 'Each connection must have valid credentials and certified models. Changes apply to the listed routes.'
               : 'Connections return as drafts. Review and validate them before activation.'}
         </p>
-        <button
-          class={['button', preview === 'disable' ? 'button-danger' : 'button-primary']}
-          type="button"
-          aria-busy={busy}
-          disabled={busy || refreshPending}
-          onclick={apply}
-        >
+        <Button variant={preview === 'disable' ? 'danger' : 'primary'} {busy} disabled={refreshPending} onclick={apply}>
           {busy ? 'Applying…' : `Apply ${preview} to reviewed connections`}
-        </button>{/if}
+        </Button>{/if}
     {/if}
   </section>
 {/if}
 {#if refreshPending && !busy}<Callout tone="warning">
     The list has not been refreshed since the last change.
-    {#snippet actions()}<button class="button button-secondary button-sm" type="button" onclick={retryRefresh}>
-        Retry refresh
-      </button>{/snippet}
+    {#snippet actions()}<Button small onclick={retryRefresh}>Retry refresh</Button>{/snippet}
   </Callout>{/if}
 {#if outcomes.length}<ul class="outcomes" role="status">
     {#each outcomes as outcome (outcome)}<li>{outcome}</li>{/each}

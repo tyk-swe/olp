@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Button from '#lib/components/Button.svelte';
   import { createQuery } from '@tanstack/svelte-query';
   import { resolve } from '$app/paths';
   import FormField from '#lib/components/FormField.svelte';
@@ -93,13 +94,7 @@
   {/snippet}
 </FormField>
 {#if profiles.isError}<div class="inline-problem full" role="alert">
-    The plugin profiles could not be loaded. <button
-      class="button button-secondary"
-      type="button"
-      onclick={() => profiles.refetch()}
-    >
-      Retry
-    </button>
+    The plugin profiles could not be loaded. <Button onclick={() => profiles.refetch()}>Retry</Button>
   </div>
 {:else if profiles.isSuccess && !groups.length}
   <p class="plugin-note full">
@@ -195,9 +190,6 @@
   .plugin-options {
     display: grid;
     gap: 0.75rem;
-    margin: 0;
-    padding: 0;
-    border: 0;
   }
   .plugin-options legend {
     margin-bottom: 0.5rem;

@@ -365,7 +365,7 @@ it('leaves nothing of a removed billing import in the form', async () => {
   await eventually(() => expect(findButton(target, 'Remove')).toHaveProperty('disabled', false));
   findControl(target, 'Replace billing credential').click();
   flushSync();
-  setFieldValue(target.querySelector('#aws-auth')!, 'workload');
+  setFieldValue(findControl(target, 'Authentication', HTMLSelectElement), 'workload');
 
   clickButton(target, 'Remove');
   await eventually(() => assert.isDefined(findButton(document, 'Delete')));
@@ -377,7 +377,7 @@ it('leaves nothing of a removed billing import in the form', async () => {
   ];
   expect(typed.length).toBeGreaterThan(0);
   expect(typed.map((field) => field.value)).toEqual(typed.map(() => ''));
-  expect(target.querySelector<HTMLSelectElement>('#aws-auth')?.value).toBe('static');
+  expect(findControl(target, 'Authentication', HTMLSelectElement).value).toBe('static');
   expect(findControl(target, 'Enabled').checked).toBe(true);
 });
 

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Button from '#lib/components/Button.svelte';
   import { confirmAction } from '#lib/components/confirm.js';
   import { providerKeys } from '#lib/domain/providers/providerKeys.js';
 
@@ -8,6 +9,7 @@
   import CursorPagination from '#lib/components/CursorPagination.svelte';
   import EmptyState from '#lib/components/EmptyState.svelte';
   import QueryView from '#lib/components/QueryView.svelte';
+  import SelectField from '#lib/components/SelectField.svelte';
   import { listProviderRevisionPage, type ProviderRevisionDiff } from '#lib/features/providers/revisions.js';
   import { type Provider } from '#lib/domain/providers/api.js';
   import { formatDate } from '#lib/format.js';
@@ -31,6 +33,10 @@
     queryFn: ({ signal }) => listProviderRevisionPage(current.id, pagination.cursor, signal),
     placeholderData: keepPreviousData
   }));
+
+  const revisionOptions = $derived(
+    (revisions.data?.items ?? []).map((item) => ({ value: item.id, label: `Revision ${item.revision}` }))
+  );
 
   $effect(() => {
     const items = revisions.data?.items ?? [];
@@ -81,14 +87,9 @@
   </div>
   {#if refreshPending}<Callout tone="warning">
       The draft was restored. Refresh the view before another restore.
-      {#snippet actions()}<button
-          type="button"
-          class="button button-secondary button-sm"
-          disabled={Boolean(busy)}
-          onclick={editor.retryRefresh}
-        >
+      {#snippet actions()}<Button small disabled={Boolean(busy)} onclick={editor.retryRefresh}>
           Retry refresh
-        </button>{/snippet}
+        </Button>{/snippet}
     </Callout>{/if}
   <QueryView
     query={revisions}
@@ -104,27 +105,11 @@
         role="group"
         aria-label="Compare provider revisions"
       >
-        <label class="form-field">
-          From<select bind:value={revisionFrom}>
-            {#each revisions.data?.items ?? [] as item (item.id)}<option value={item.id}>
-                Revision {item.revision}
-              </option>{/each}
-          </select>
-        </label><label class="form-field">
-          To<select bind:value={revisionTo}>
-            {#each revisions.data?.items ?? [] as item (item.id)}<option value={item.id}>
-                Revision {item.revision}
-              </option>{/each}
-          </select>
-        </label><button
-          class="button button-secondary"
-          type="button"
-          onclick={compare}
-          aria-busy={busy === 'revision-diff'}
-          disabled={Boolean(busy)}
-        >
+        <SelectField label="From" bind:value={revisionFrom} options={revisionOptions} />
+        <SelectField label="To" bind:value={revisionTo} options={revisionOptions} />
+        <Button onclick={compare} busy={busy === 'revision-diff'} disabled={Boolean(busy)}>
           {busy === 'revision-diff' ? 'Comparing…' : 'Compare'}
-        </button>
+        </Button>
       </div>{/if}
     {#if comparisonError}<p class="field-error" role="alert">
         {comparisonError}
@@ -133,32 +118,31 @@
     <div aria-busy={revisions.isPlaceholderData}>
       {#each revisions.data?.items ?? [] as item (item.id)}<article class="revision-row">
           <div>
-            <strong>Revision {item.revision}</strong><small>
+            <strong>Revision {item.revision}</strong><small class="muted">
               Activated {formatDate(item.activated_at)} by
               <code>{item.activated_by}</code>
-            </small><small>
+            </small><small class="muted">
               {item.model_count} models, {item.historical_credential_version == null
                 ? 'workload identity'
                 : `credential version ${item.historical_credential_version}`}
             </small>
           </div>
           <div class="revision-actions">
-            <button
-              class="button button-quiet button-sm"
-              type="button"
+            <Button
+              variant="quiet"
+              small
               aria-label={`View revision ${item.revision}`}
               onclick={() => view(item.id, item.revision)}
             >
               View
-            </button>
-            {#if canManage}<button
-                class="button button-secondary button-sm"
-                type="button"
+            </Button>
+            {#if canManage}<Button
+                small
                 onclick={() => restore(item.id, item.revision)}
                 disabled={Boolean(busy) || refreshPending || revisions.isPlaceholderData}
               >
                 {busy === 'revision-restore' ? 'Restoring…' : 'Restore as draft'}
-              </button>{/if}
+              </Button>{/if}
           </div>
         </article>{/each}
     </div>
@@ -189,7 +173,7 @@
     align-items: end;
     gap: var(--space-tight) var(--space);
   }
-  .revision-compare .form-field {
+  .revision-compare :global(.form-field) {
     min-width: 10rem;
   }
   .revision-row {
@@ -212,7 +196,6 @@
     gap: var(--space-tight);
   }
   small {
-    color: var(--foreground-muted);
     overflow-wrap: anywhere;
   }
   code {

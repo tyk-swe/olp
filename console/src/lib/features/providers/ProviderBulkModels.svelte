@@ -1,6 +1,6 @@
 <script lang="ts">
   import { createQuery } from '@tanstack/svelte-query';
-  import Callout from '#lib/components/Callout.svelte';
+  import QueryError from '#lib/components/QueryError.svelte';
   import { providerKeys } from '#lib/domain/providers/providerKeys.js';
   import type { Provider } from '#lib/domain/providers/api.js';
   import { listProviderModelSnapshot } from './models';
@@ -33,21 +33,12 @@
   });
 </script>
 
-<section class="card bulk" aria-labelledby="bulk-heading">
+<section class="card bulk stack" aria-labelledby="bulk-heading">
   <h2 id="bulk-heading">Validate models in bulk</h2>
-  <p class="description">
+  <p class="description muted">
     Select the models to enable. Validation uses bounded upstream requests and records a result for each capability.
   </p>
-  {#if models.isError}<Callout tone="danger">
-      Models could not be loaded.
-      {#snippet actions()}<button
-          class="button button-secondary button-sm"
-          type="button"
-          onclick={() => models.refetch()}
-        >
-          Retry
-        </button>{/snippet}
-    </Callout>{/if}
+  <QueryError query={models} message="Models could not be loaded." />
   <BulkModelInputs
     items={models.data?.items ?? []}
     bind:operation={run.selection.operation}
@@ -72,13 +63,10 @@
 
 <style>
   .bulk {
-    display: grid;
-    gap: var(--space);
     padding: var(--pad-card);
   }
 
   .description {
     margin-top: -0.5rem;
-    color: var(--foreground-muted);
   }
 </style>

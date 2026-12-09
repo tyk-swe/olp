@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Button from '#lib/components/Button.svelte';
   import { createQuery } from '@tanstack/svelte-query';
   import { listCatalogSuggestions } from '#lib/features/providers/catalog.js';
   import type { Provider } from '#lib/domain/providers/api.js';
@@ -94,17 +95,16 @@
         </li>
       {/each}
     </ul>
-    {#if canManage}<button
-        class="button button-secondary"
-        aria-busy={busy === 'catalog-accept'}
-        type="button"
+    {#if canManage}<Button
+        class="self-start"
+        busy={busy === 'catalog-accept'}
         disabled={locked || editorView.refreshPending || !selected.length || Boolean(busy)}
         onclick={accept}
       >
         {busy === 'catalog-accept'
           ? 'Storing facts…'
           : `Accept facts for ${selected.length} model${selected.length === 1 ? '' : 's'}`}
-      </button>{/if}
+      </Button>{/if}
   </section>
 {/if}
 
@@ -152,8 +152,5 @@
   }
   dt {
     color: var(--foreground-muted);
-  }
-  button {
-    justify-self: start;
   }
 </style>

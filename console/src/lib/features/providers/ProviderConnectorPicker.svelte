@@ -1,6 +1,7 @@
 <script lang="ts">
   import { createQuery } from '@tanstack/svelte-query';
-  import Callout from '#lib/components/Callout.svelte';
+  import QueryError from '#lib/components/QueryError.svelte';
+  import SelectField from '#lib/components/SelectField.svelte';
   import {
     emptyProviderOptions,
     selectProviderPreset,
@@ -53,29 +54,15 @@
 
 <fieldset disabled={lockKind}>
   <legend>Choose a vendor</legend>
-  <div class="form-field">
-    <label for="provider-vendor">Vendor</label><select
-      id="provider-vendor"
-      value={draft.presetId || draft.options?.vendor_id || ''}
-      onchange={chooseVendor}
-    >
-      <option value=""> Custom connection </option>{#each vendors.data ?? [] as vendor (vendor.id)}<option
-          value={vendor.id}
-        >
-          {vendor.name}
-        </option>{/each}
-    </select><small> Each connection can have its own account, endpoint, region, and credential pool. </small>
-  </div>
-  {#if vendors.isError}<Callout tone="danger">
-      Vendor catalog unavailable.
-      {#snippet actions()}<button
-          class="button button-secondary button-sm"
-          type="button"
-          onclick={() => vendors.refetch()}
-        >
-          Retry
-        </button>{/snippet}
-    </Callout>{/if}
+  <SelectField
+    label="Vendor"
+    value={draft.presetId || draft.options?.vendor_id || ''}
+    onchange={chooseVendor}
+    placeholder="Custom connection"
+    options={(vendors.data ?? []).map((vendor) => ({ value: vendor.id, label: vendor.name }))}
+    hint="Each connection can have its own account, endpoint, region, and credential pool."
+  />
+  <QueryError query={vendors} message="Vendor catalog unavailable." />
   <fieldset class="connectors">
     <legend>Connector protocol</legend>
     <div class="connector-grid">
@@ -104,16 +91,11 @@
 <style>
   fieldset {
     display: grid;
-    min-width: 0;
     gap: 0.75rem;
-    margin: 0;
-    padding: 0;
-    border: 0;
   }
 
   legend {
     margin-bottom: 0.75rem;
-    padding: 0;
     font-weight: 600;
   }
 

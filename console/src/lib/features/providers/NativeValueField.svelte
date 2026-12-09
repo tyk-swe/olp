@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Button from '#lib/components/Button.svelte';
   import { IncompleteJSON, type NativePath } from '#lib/nativeJson.js';
   import { captureResult } from '#lib/editing/result.js';
   import type { ConfigurationDraft } from './configurationDraft.svelte';
@@ -123,12 +124,8 @@
     {:else}Leave unconfigured to use the profile's ordinary behavior.{/if}
   </small>
   <div class="field-actions">
-    {#if native}<button class="button button-quiet button-sm" type="button" onclick={setNull} {disabled}>
-        Use native null
-      </button>{/if}
-    <button class="button button-quiet button-sm" type="button" onclick={remove} disabled={disabled || !present}>
-      Remove value
-    </button>
+    {#if native}<Button variant="quiet" small onclick={setNull} {disabled}>Use native null</Button>{/if}
+    <Button variant="quiet" small onclick={remove} disabled={disabled || !present}>Remove value</Button>
   </div>
 </div>
 

@@ -7,6 +7,9 @@
   import PluginProfileField from './PluginProfileField.svelte';
   import ProjectScopeField from '#lib/domain/projects/ProjectScopeField.svelte';
   import Callout from '#lib/components/Callout.svelte';
+  import CheckField from '#lib/components/CheckField.svelte';
+  import FormActions from '#lib/components/FormActions.svelte';
+  import SelectField from '#lib/components/SelectField.svelte';
   import FormField from '#lib/components/FormField.svelte';
   import type { FieldErrors } from '#lib/editing/validation.js';
   import type { ConnectionField } from './wizard/connectionValidation';
@@ -70,18 +73,11 @@
   }
 </script>
 
-<form class="card editor" aria-busy={Boolean(busy)} onsubmit={onSubmit} novalidate>
+<form class="card editor stack" aria-busy={Boolean(busy)} onsubmit={onSubmit} novalidate>
   <ProviderConnectorPicker {draft} {providerKinds} {lockKind} />
   <div class="form-grid">
     <ProjectScopeField id="provider-project" bind:value={draft.projectId} disabled={Boolean(busy) || lockKind} />
-    <ProviderConnectionFields
-      bind:values={draft}
-      spec={selectedSpec}
-      idPrefix="provider"
-      authEditable
-      endpointReadonly={false}
-      {errors}
-    />
+    <ProviderConnectionFields bind:values={draft} spec={selectedSpec} authEditable endpointReadonly={false} {errors} />
     {#if plugin}<PluginProfileField
         values={draft}
         idPrefix="provider"
@@ -89,18 +85,15 @@
         {issues}
         error={errors.profileId}
       />{/if}
-    {#if draft.kind === 'openai_compatible'}<div class="form-field full">
-        <label for="compatible-provider">Compatible provider</label><select
-          id="compatible-provider"
-          value={draft.presetId}
-          onchange={chooseCompatibleProvider}
-        >
-          <option value="">Custom endpoint</option>
-          {#each selectedSpec.presets as preset (preset.id)}
-            <option value={preset.id}>{preset.label}</option>
-          {/each}
-        </select><small> Presets fill reviewed connector values. Custom endpoint keeps every field manual. </small>
-      </div>{/if}
+    {#if draft.kind === 'openai_compatible'}<SelectField
+        label="Compatible provider"
+        full
+        value={draft.presetId}
+        onchange={chooseCompatibleProvider}
+        placeholder="Custom endpoint"
+        options={selectedSpec.presets.map((preset) => ({ value: preset.id, label: preset.label }))}
+        hint="Presets fill reviewed connector values. Custom endpoint keeps every field manual."
+      />{/if}
     {#if selectedVendor}<div class="vendor-note full" aria-live="polite">
         <strong>{selectedVendor.name}</strong>
         {#if selectedPreset}<span>{selectedPreset.description}</span>{/if}
@@ -171,9 +164,7 @@
           OLP keeps the grant encrypted and the console never sees it.
         </Callout>
       </div>{:else if credentialRequired}<div class="form-field full">
-        <label class="check-field">
-          <input type="checkbox" bind:checked={draft.useExternalCredential} />Use an external credential version
-        </label>
+        <CheckField label="Use an external credential version" bind:checked={draft.useExternalCredential} />
         {#if draft.useExternalCredential}<ExternalReferenceEditor
             bind:value={draft.externalCredentialReference}
             error={errors.externalCredentialReference}
@@ -208,23 +199,17 @@
     error={plugin ? undefined : errors.profileId}
     onChange={() => {}}
   />
-  <div class="form-actions is-sticky">
-    <button class="button button-primary" type="submit" aria-busy={busy === 'create'} disabled={Boolean(busy)}>
-      {busy === 'create'
-        ? signInNext
-          ? 'Saving…'
-          : 'Saving and testing…'
-        : signInNext
-          ? 'Save and sign in upstream'
-          : 'Save and test connection'}
-    </button>
-  </div>
+  <FormActions
+    sticky
+    submit={signInNext ? 'Save and sign in upstream' : 'Save and test connection'}
+    busyLabel={signInNext ? 'Saving…' : 'Saving and testing…'}
+    busy={busy === 'create'}
+    disabled={Boolean(busy)}
+  />
 </form>
 
 <style>
   .editor {
-    display: grid;
-    gap: var(--space);
     padding: var(--pad-card);
   }
 

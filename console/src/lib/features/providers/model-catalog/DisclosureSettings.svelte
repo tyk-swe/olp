@@ -1,8 +1,7 @@
 <script lang="ts">
   import { createQuery } from '@tanstack/svelte-query';
-  import Callout from '#lib/components/Callout.svelte';
+  import QueryError from '#lib/components/QueryError.svelte';
   import { routeQueries } from '#lib/domain/routes/queries.js';
-  import { errorMessage } from '#lib/management/http.js';
   import ExposurePanel from './ExposurePanel.svelte';
   let open = $state(false);
   let selected = $state('');
@@ -11,16 +10,7 @@
 
 <details bind:open>
   <summary>Catalog disclosure settings</summary>
-  {#if routes.isError}<Callout tone="danger">
-      {errorMessage(routes.error)}
-      {#snippet actions()}<button
-          class="button button-secondary button-sm"
-          type="button"
-          onclick={() => routes.refetch()}
-        >
-          Reload published routes
-        </button>{/snippet}
-    </Callout>{/if}
+  <QueryError query={routes} retryLabel="Reload published routes" />
   <label class="form-field">
     Published route<select aria-label="Published route" bind:value={selected}>
       <option value=""> Choose a published route </option>{#each routes.data ?? [] as route (route.id)}<option

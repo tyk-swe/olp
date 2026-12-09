@@ -1,8 +1,9 @@
 <script lang="ts">
+  import Button from '#lib/components/Button.svelte';
   import Callout from '#lib/components/Callout.svelte';
   import QueryView from '#lib/components/QueryView.svelte';
+  import CheckField from '#lib/components/CheckField.svelte';
   import { confirmAction } from '#lib/components/confirm.js';
-  import { usePrincipalLifetime } from '#lib/editing/mutationIntent.svelte.js';
   import { useAction } from '#lib/editing/action.svelte.js';
   import ExternalReferenceEditor from './ExternalReferenceEditor.svelte';
   import { parseExternalReference } from './externalReference';
@@ -29,10 +30,6 @@
   let useExternal = $state(false);
   let externalValue = $state('');
   const rotateAction = useAction();
-  usePrincipalLifetime(() => {
-    credentialValue = externalValue = '';
-    useExternal = false;
-  });
   async function rotate(event: SubmitEvent) {
     event.preventDefault();
     if (!(useExternal ? externalValue : credentialValue) || !canManage || editingLocked || refreshPending) return;
@@ -73,18 +70,13 @@
   }
 </script>
 
-<section class="card editor" aria-labelledby="credential-heading">
+<section class="card editor stack" aria-labelledby="credential-heading">
   {#if refreshPending}
     <Callout tone="warning">
       The credential change succeeded. Refresh the view before another change.
-      {#snippet actions()}<button
-          type="button"
-          class="button button-secondary button-sm"
-          disabled={Boolean(busy)}
-          onclick={editor.retryRefresh}
-        >
+      {#snippet actions()}<Button small disabled={Boolean(busy)} onclick={editor.retryRefresh}>
           Retry refresh
-        </button>{/snippet}
+        </Button>{/snippet}
     </Callout>
   {/if}
   <div class="intro">
@@ -104,14 +96,12 @@
       Identity is supplied by this deployment, so there is no encrypted credential version.
     </Callout>
   {:else}
-    <form class="credential-form" onsubmit={rotate}>
-      <label class="check-field">
-        <input
-          type="checkbox"
-          bind:checked={useExternal}
-          disabled={!canManage || editingLocked || refreshPending || Boolean(busy)}
-        />Use an external credential version
-      </label>
+    <form class="credential-form stack" onsubmit={rotate}>
+      <CheckField
+        label="Use an external credential version"
+        bind:checked={useExternal}
+        disabled={!canManage || editingLocked || refreshPending || Boolean(busy)}
+      />
       {#if useExternal}
         <ExternalReferenceEditor
           bind:value={externalValue}
@@ -130,10 +120,9 @@
           />
         </div>
       {/if}
-      <button
-        class="button button-secondary"
+      <Button
         type="submit"
-        aria-busy={busy === 'rotate-credential'}
+        busy={busy === 'rotate-credential'}
         disabled={!canManage ||
           !(useExternal ? externalValue : credentialValue) ||
           Boolean(busy) ||
@@ -142,7 +131,7 @@
           refreshPending}
       >
         {busy === 'rotate-credential' ? 'Staging…' : 'Stage rotation'}
-      </button>
+      </Button>
     </form>
     {#if editingLocked}<p class="section-help">{DISABLED_EDIT_NOTE}</p>{/if}
   {/if}
@@ -184,37 +173,35 @@
               href="#credential-pool-heading"
             >
               Re-enroll grant
-            </a>{/if}{#if canManage && !credential.active && !credential.draft_selected && !credential.revoked_at}<button
-              class="button button-secondary button-sm"
-              type="button"
+            </a>{/if}{#if canManage && !credential.active && !credential.draft_selected && !credential.revoked_at}<Button
+              small
               onclick={() => revoke(credential)}
               disabled={Boolean(busy) || refreshPending}
             >
               Revoke
-            </button>{/if}
+            </Button>{/if}
         </li>{/each}
     </ul>
   </QueryView>
 </section>
 
 <style>
-  .editor,
-  .intro,
-  .credential-form {
-    display: grid;
-    align-content: start;
-    gap: var(--space);
-  }
-
   .editor {
+    align-content: start;
     padding: var(--pad-card);
   }
 
   .intro {
+    display: grid;
+    align-content: start;
     gap: var(--space-tight);
   }
 
-  .credential-form > button {
+  .credential-form {
+    align-content: start;
+  }
+
+  .credential-form > :global(.button) {
     justify-self: start;
   }
 

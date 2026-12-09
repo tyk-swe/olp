@@ -1,4 +1,5 @@
 <script lang="ts">
+  import SelectField from '#lib/components/SelectField.svelte';
   import type { ProviderModel } from './models.js';
 
   let {
@@ -10,17 +11,17 @@
   }: { items: ProviderModel[]; operation: string; selected: string[]; busy: boolean; canManage: boolean } = $props();
 </script>
 
-<div class="form-field">
-  <label for="bulk-operation">Capabilities to validate</label><select
-    id="bulk-operation"
-    bind:value={operation}
-    disabled={busy || !canManage}
-  >
-    <option value="configured">Keep configured capabilities</option><option value="generation">
-      Generation (unary and streaming)
-    </option><option value="embeddings">Embeddings</option><option value="token_count"> Token count </option>
-  </select>
-</div>
+<SelectField
+  label="Capabilities to validate"
+  bind:value={operation}
+  disabled={busy || !canManage}
+  options={{
+    configured: 'Keep configured capabilities',
+    generation: 'Generation (unary and streaming)',
+    embeddings: 'Embeddings',
+    token_count: 'Token count'
+  }}
+/>
 <div class="model-list">
   {#each items as model (model.id)}<label class="check-field">
       <input type="checkbox" value={model.id} bind:group={selected} disabled={!canManage || busy} /><span>

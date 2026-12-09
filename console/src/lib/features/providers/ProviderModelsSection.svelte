@@ -1,11 +1,13 @@
 <script lang="ts">
+  import Button from '#lib/components/Button.svelte';
   import Advanced from '#lib/components/Advanced.svelte';
   import Callout from '#lib/components/Callout.svelte';
   import EmptyState from '#lib/components/EmptyState.svelte';
   import ScrollTable from '#lib/components/ScrollTable.svelte';
   import Skeleton from '#lib/components/Skeleton.svelte';
+  import QueryError from '#lib/components/QueryError.svelte';
+  import TextareaField from '#lib/components/TextareaField.svelte';
   import { providerKeys } from '#lib/domain/providers/providerKeys.js';
-  import { usePrincipalLifetime } from '#lib/editing/mutationIntent.svelte.js';
 
   import { resolve } from '$app/paths';
   import { createQuery } from '@tanstack/svelte-query';
@@ -41,10 +43,6 @@
   let manualModelNames = $state('');
   let certificationResults = $state<Record<string, CapabilityCertification>>({});
   let previousProviderEtag = $state('');
-  usePrincipalLifetime(() => {
-    manualModelNames = '';
-    certificationResults = {};
-  });
   // Discovery, manual declaration and capability review all fail with the same
   // 409 on a disabled provider, so they stay locked until it is a draft again.
   const editingLocked = $derived(providerDisabled(current));
@@ -109,14 +107,9 @@
   </div>
   {#if refreshPending}<Callout tone="warning">
       The model change succeeded. Refresh the view before another change.
-      {#snippet actions()}<button
-          type="button"
-          class="button button-secondary button-sm"
-          disabled={Boolean(busy)}
-          onclick={editor.retryRefresh}
-        >
+      {#snippet actions()}<Button small disabled={Boolean(busy)} onclick={editor.retryRefresh}>
           Retry refresh
-        </button>{/snippet}
+        </Button>{/snippet}
     </Callout>{/if}
   <div class="discovery-row">
     <p class="section-help">
@@ -124,15 +117,13 @@
         declare more below.{:else}Refresh the model list from the upstream API. The server reconciles existing
         certifications.{/if}
     </p>
-    <button
-      class="button button-secondary"
-      type="button"
+    <Button
       onclick={discover}
-      aria-busy={busy === 'detail-discover'}
+      busy={busy === 'detail-discover'}
       disabled={!canManage || Boolean(busy) || refreshPending || editingLocked}
     >
       {busy === 'detail-discover' ? 'Discovering…' : declared ? 'Recheck declared models' : 'Run upstream discovery'}
-    </button>
+    </Button>
   </div>
   {#if editingLocked}<p class="read-only-note">{DISABLED_EDIT_NOTE}</p>{/if}
   <ProviderListingComparison {current} {editor} />
@@ -146,37 +137,26 @@
           ? 'Declare the upstream models this plugin provider serves.'
           : 'Use only if this compatible endpoint has no list API.'} Models remain disabled until capability review.
       </p>
-      <div class="form-field">
-        <label for="manual-models-detail">Upstream model identifiers</label>
-        <textarea
-          id="manual-models-detail"
-          class="mono"
-          bind:value={manualModelNames}
-          placeholder="model-a
-model-b"></textarea>
-      </div>
-      <button
-        class="button button-secondary declare"
-        type="button"
+      <TextareaField
+        label="Upstream model identifiers"
+        class="mono"
+        bind:value={manualModelNames}
+        placeholder="model-a
+model-b"
+      />
+      <Button
+        class="self-start"
         onclick={declareModels}
-        aria-busy={busy === 'detail-declare'}
+        busy={busy === 'detail-declare'}
         disabled={!canManage || Boolean(busy)}
       >
         {busy === 'detail-declare' ? 'Adding…' : 'Add identifiers for review'}
-      </button>
+      </Button>
     </Advanced>{/if}
-  {#if error}<Callout tone="danger">
-      {errorMessage(error)}
-      {#if visibleModelPage}The last loaded model page remains available below.{/if}
-      {#snippet actions()}<button
-          class="button button-secondary button-sm"
-          type="button"
-          onclick={() => editor.snapshot.refetch()}
-        >
-          Retry
-        </button>{/snippet}
-    </Callout>
-  {/if}
+  <QueryError
+    query={editor.snapshot}
+    message={`${errorMessage(error)}${visibleModelPage ? ' The last loaded model page remains available below.' : ''}`}
+  />
 
   {#if current.model_count === 0}
     <EmptyState title="No models yet">Run discovery or declare model identifiers to add them.</EmptyState>
@@ -210,11 +190,10 @@ model-b"></textarea>
                     reviewModel({ ...modelPage.provider, etag: providerEtag }, model, enabled, capabilities)}
                 />
                 <div class="certification-action">
-                  <button
-                    class="button button-secondary button-sm"
-                    type="button"
+                  <Button
+                    small
                     onclick={() => certifyModel(modelPage.provider, model.id)}
-                    aria-busy={busy === `certify-${model.id}`}
+                    busy={busy === `certify-${model.id}`}
                     disabled={!canManage ||
                       Boolean(busy) ||
                       refreshPending ||
@@ -222,7 +201,7 @@ model-b"></textarea>
                       !model.capabilities.length}
                   >
                     {busy === `certify-${model.id}` ? 'Server-certifying…' : 'Server-certify capabilities'}
-                  </button>
+                  </Button>
                   {#if certificationResults[model.id]}{@const result = certificationResults[model.id]}<span
                       class={['badge', result.status === 'succeeded' ? 'success' : 'warning']}
                     >
@@ -256,9 +235,6 @@ model-b"></textarea>
   }
   .discovery-row p {
     flex: 1 1 18rem;
-  }
-  .declare {
-    justify-self: start;
   }
   td {
     vertical-align: top;

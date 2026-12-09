@@ -2,6 +2,8 @@
   import { createQuery } from '@tanstack/svelte-query';
   import FormField from '#lib/components/FormField.svelte';
   import InputField from '#lib/components/InputField.svelte';
+  import SelectField from '#lib/components/SelectField.svelte';
+  import TextareaField from '#lib/components/TextareaField.svelte';
   import type { FieldErrors } from '#lib/editing/validation.js';
   import type { ConnectionField } from './wizard/connectionValidation';
   import { listProviderProfiles } from './providerProfiles';
@@ -23,7 +25,6 @@
   let {
     values = $bindable(),
     spec,
-    idPrefix,
     disabled = false,
     authEditable = false,
     endpointReadonly = false,
@@ -32,7 +33,6 @@
   }: {
     values: Values;
     spec: ProviderKindCapability;
-    idPrefix: string;
     disabled?: boolean;
     authEditable?: boolean;
     endpointReadonly?: boolean;
@@ -48,6 +48,11 @@
     'headers',
     'static'
   ] satisfies components['schemas']['ProviderAuthMode'][];
+  const callerCredentialDisabled = $derived(spec.kind === 'plugin' || !callerAuthModes.includes(values.authMode));
+  const credentialSourceOptions = $derived([
+    { value: 'operator', label: credentialSourceLabels.operator, disabled: false },
+    { value: 'caller', label: credentialSourceLabels.caller, disabled: callerCredentialDisabled }
+  ]);
   const profiles = createQuery(() => ({
     queryKey: providerKeys.profiles(),
     queryFn: ({ signal }) => listProviderProfiles(signal),
@@ -115,31 +120,18 @@
     {/if}
   {/snippet}
 </FormField>
-<div class="form-field full">
-  <label for={`${idPrefix}-credential-source`}>Serving credentials</label>
-  <select
-    id={`${idPrefix}-credential-source`}
-    value={values.document.text(['credential_source']) || 'operator'}
-    disabled={fieldsDisabled}
-    onchange={(event) => {
-      values.document.set(['credential_source'], event.currentTarget.value);
-      onChange?.();
-    }}
-  >
-    {#each Object.entries(credentialSourceLabels) as [value, label] (value)}
-      <option
-        {value}
-        disabled={value === 'caller' && (spec.kind === 'plugin' || !callerAuthModes.includes(values.authMode))}
-      >
-        {label}
-      </option>
-    {/each}
-  </select>
-  <small>
-    Caller mode requires X-OLP-Provider-Credential and keeps the endpoint and profile fixed. Keep an operator credential
-    for probes and certification. Caller secrets are never saved or shared between targets.
-  </small>
-</div>
+<SelectField
+  label="Serving credentials"
+  full
+  value={values.document.text(['credential_source']) || 'operator'}
+  disabled={fieldsDisabled}
+  onchange={(event) => {
+    values.document.set(['credential_source'], event.currentTarget.value);
+    onChange?.();
+  }}
+  options={credentialSourceOptions}
+  hint="Caller mode requires X-OLP-Provider-Credential and keeps the endpoint and profile fixed. Keep an operator credential for probes and certification. Caller secrets are never saved or shared between targets."
+/>
 <!-- A plugin provider's endpoint is its profile's address, which the server sets. -->
 {#if showsEndpoint(values, spec)}
   <InputField
@@ -155,23 +147,15 @@
   />
 {/if}
 {#if hasApiVersion(spec)}
-  <FormField label="API version" error={errors.apiVersion}>
-    {#snippet control(attributes)}
-      <input
-        {...attributes}
-        bind:value={values.apiVersion}
-        oninput={onChange}
-        disabled={fieldsDisabled}
-        required={!v1}
-        aria-describedby={[attributes['aria-describedby'], v1 && `${idPrefix}-version-help`]
-          .filter(Boolean)
-          .join(' ') || undefined}
-      />
-      {#if v1}<small id={`${idPrefix}-version-help`}>
-          Azure v1 does not use a dated API version. Clear this field explicitly when migrating.
-        </small>{/if}
-    {/snippet}
-  </FormField>
+  <InputField
+    label="API version"
+    error={errors.apiVersion}
+    hint={v1 ? 'Azure v1 does not use a dated API version. Clear this field explicitly when migrating.' : undefined}
+    bind:value={values.apiVersion}
+    oninput={onChange}
+    disabled={fieldsDisabled}
+    required={!v1}
+  />
 {/if}
 {#if hasCloudRegion(spec)}
   <InputField
@@ -194,57 +178,46 @@
   />
 {/if}
 {#if batchStorageProfile}
-  <div class="form-field full">
-    <label for={`${idPrefix}-batch-input-uri-prefix`}> Batch input URI prefix </label>
-    <input
-      id={`${idPrefix}-batch-input-uri-prefix`}
-      value={batchStorageValue('input_uri_prefix')}
-      oninput={(event) => setBatchStorageValue('input_uri_prefix', event.currentTarget.value)}
-      disabled={fieldsDisabled}
-      placeholder={batchStoragePlaceholder('input')}
-    />
-    <small>Allowed object storage prefix for batch input files.</small>
-  </div>
-  <div class="form-field full">
-    <label for={`${idPrefix}-batch-output-uri-prefix`}> Batch output URI prefix </label>
-    <input
-      id={`${idPrefix}-batch-output-uri-prefix`}
-      value={batchStorageValue('output_uri_prefix')}
-      oninput={(event) => setBatchStorageValue('output_uri_prefix', event.currentTarget.value)}
-      disabled={fieldsDisabled}
-      placeholder={batchStoragePlaceholder('output')}
-    />
-    <small>Prefix must be owned by the operator and ends with a slash.</small>
-  </div>
+  <InputField
+    label="Batch input URI prefix"
+    full
+    value={batchStorageValue('input_uri_prefix')}
+    oninput={(event) => setBatchStorageValue('input_uri_prefix', event.currentTarget.value)}
+    disabled={fieldsDisabled}
+    placeholder={batchStoragePlaceholder('input')}
+    hint="Allowed object storage prefix for batch input files."
+  />
+  <InputField
+    label="Batch output URI prefix"
+    full
+    value={batchStorageValue('output_uri_prefix')}
+    oninput={(event) => setBatchStorageValue('output_uri_prefix', event.currentTarget.value)}
+    disabled={fieldsDisabled}
+    placeholder={batchStoragePlaceholder('output')}
+    hint="Prefix must be owned by the operator and ends with a slash."
+  />
   {#if values.profileId === 'bedrock-batch-inference'}
-    <div class="form-field full">
-      <label for={`${idPrefix}-batch-role-arn`}>Batch job IAM role ARN</label>
-      <input
-        id={`${idPrefix}-batch-role-arn`}
-        value={batchStorageValue('role_arn')}
-        oninput={(event) => setBatchStorageValue('role_arn', event.currentTarget.value)}
-        disabled={fieldsDisabled}
-        placeholder="arn:aws:iam::123456789012:role/BedrockBatch"
-      />
-    </div>
+    <InputField
+      label="Batch job IAM role ARN"
+      full
+      value={batchStorageValue('role_arn')}
+      oninput={(event) => setBatchStorageValue('role_arn', event.currentTarget.value)}
+      disabled={fieldsDisabled}
+      placeholder="arn:aws:iam::123456789012:role/BedrockBatch"
+    />
   {/if}
 {/if}
 {#if documentProcessingProfile}
-  <div class="form-field full">
-    <label for={`${idPrefix}-document-uri-prefixes`}> Document URI prefixes </label>
-    <textarea
-      id={`${idPrefix}-document-uri-prefixes`}
-      value={documentPrefixes()}
-      oninput={(event) => setDocumentPrefixes(event.currentTarget.value)}
-      disabled={fieldsDisabled}
-      placeholder="gs://bucket/documents/"
-      rows={3}></textarea>
-    <small>
-      One GCS prefix per line. Native document locations outside these prefixes are refused, and an empty list grants no
-      document locations. Inline documents need no prefix. The cloud region is the Document AI location, such as us or
-      eu, and each model names a processor ID.
-    </small>
-  </div>
+  <TextareaField
+    label="Document URI prefixes"
+    full
+    value={documentPrefixes()}
+    oninput={(event) => setDocumentPrefixes(event.currentTarget.value)}
+    disabled={fieldsDisabled}
+    placeholder="gs://bucket/documents/"
+    rows={3}
+    hint="One GCS prefix per line. Native document locations outside these prefixes are refused, and an empty list grants no document locations. Inline documents need no prefix. The cloud region is the Document AI location, such as us or eu, and each model names a processor ID."
+  />
 {/if}
 {#if hasDeployment(spec)}
   <InputField

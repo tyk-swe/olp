@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Button from '#lib/components/Button.svelte';
   import CopyButton from '#lib/components/CopyButton.svelte';
   import { formatDate } from '#lib/format.js';
   import type { GrantEnrollment } from './grants';
@@ -53,12 +54,12 @@
   }
 </script>
 
-<section class="card grant" aria-labelledby="grant-enrollment-heading">
+<section class="card grant stack" aria-labelledby="grant-enrollment-heading">
   <h2 id="grant-enrollment-heading">
     {secret && !oauthSecret ? 'Issue an upstream API key' : 'Sign in upstream'}
   </h2>
   {#if device}
-    <ol>
+    <ol class="stack">
       <li>
         <p>Open the verification page on any device and sign in to the upstream account this provider should use.</p>
         <div class="authorization">
@@ -86,12 +87,10 @@
       Waiting for upstream approval until {formatDate(enrollment.expires_at)}. OLP continues on its own.
     </p>
     <div class="form-actions">
-      <button class="button button-secondary" type="button" disabled={Boolean(busy)} onclick={() => onCancel()}>
-        Cancel sign-in
-      </button>
+      <Button disabled={Boolean(busy)} onclick={() => onCancel()}>Cancel sign-in</Button>
     </div>
   {:else}
-    <ol>
+    <ol class="stack">
       <li>
         <p>
           {#if secret && !oauthSecret}
@@ -115,7 +114,7 @@
         </div>
       </li>
       <li>
-        <form onsubmit={submit} aria-busy={busy === 'grant'}>
+        <form class="stack" onsubmit={submit} aria-busy={busy === 'grant'}>
           <div class="form-field">
             {#if secret}
               <label for="grant-input">
@@ -156,12 +155,12 @@
             {/if}
           </div>
           <div class="form-actions">
-            <button class="button button-primary" type="submit" aria-busy={busy === 'grant'} disabled={Boolean(busy)}>
+            <Button variant="primary" type="submit" busy={busy === 'grant'} disabled={Boolean(busy)}>
               {busy === 'grant' ? (secret ? 'Enrolling the key…' : 'Enrolling the grant…') : 'Continue'}
-            </button>
-            <button class="button button-secondary" type="button" disabled={Boolean(busy)} onclick={() => onCancel()}>
+            </Button>
+            <Button disabled={Boolean(busy)} onclick={() => onCancel()}>
               {secret ? 'Cancel enrollment' : 'Cancel sign-in'}
-            </button>
+            </Button>
           </div>
         </form>
       </li>
@@ -170,13 +169,6 @@
 </section>
 
 <style>
-  .grant,
-  ol,
-  form {
-    display: grid;
-    gap: var(--space);
-  }
-
   .grant {
     padding: var(--pad-card);
   }

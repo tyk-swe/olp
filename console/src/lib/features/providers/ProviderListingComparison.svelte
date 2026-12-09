@@ -1,6 +1,6 @@
 <script lang="ts">
+  import Button from '#lib/components/Button.svelte';
   import Callout from '#lib/components/Callout.svelte';
-  import { usePrincipalLifetime } from '#lib/editing/mutationIntent.svelte.js';
   import { formatDate } from '#lib/format.js';
   import type { ProviderListingComparison } from '#lib/features/providers/models.js';
   import type { Provider } from '#lib/domain/providers/api.js';
@@ -10,9 +10,6 @@
   const busy = $derived(editor.view.busy);
   const comparing = $derived(busy === 'listing-comparison');
   let result = $state<ProviderListingComparison>();
-  usePrincipalLifetime(() => {
-    result = undefined;
-  });
 
   async function compare() {
     const comparison = await editor.compareListing();
@@ -21,7 +18,7 @@
 </script>
 
 {#if current.configuration.kind === 'anthropic' && current.state === 'active' && current.active_revision != null}
-  <div class="listing-comparison">
+  <div class="listing-comparison stack">
     <div class="listing-heading">
       <div>
         <h3>Published listing comparison</h3>
@@ -30,15 +27,9 @@
           with the published models. It changes nothing.
         </p>
       </div>
-      <button
-        class="button button-secondary button-sm"
-        type="button"
-        onclick={compare}
-        aria-busy={comparing}
-        disabled={!editor.canManage || Boolean(busy)}
-      >
+      <Button small onclick={compare} busy={comparing} disabled={!editor.canManage || Boolean(busy)}>
         {comparing ? 'Comparing…' : 'Compare upstream listing'}
-      </button>
+      </Button>
     </div>
     {#if result}
       <div aria-live="polite">
@@ -136,8 +127,6 @@
 
 <style>
   .listing-comparison {
-    display: grid;
-    gap: var(--space);
     padding-top: var(--space);
     border-top: 1px solid var(--border-hairline);
   }

@@ -10,7 +10,6 @@
 
   import { resolve } from '$app/paths';
   import { createQuery, useQueryClient } from '@tanstack/svelte-query';
-  import { errorMessage } from '#lib/management/http.js';
   import CursorPagination from '#lib/components/CursorPagination.svelte';
   import ReadOnlyNote from '#lib/components/ReadOnlyNote.svelte';
   import { listProviderPage } from '#lib/domain/providers/api.js';
@@ -95,7 +94,6 @@
 <QueryView
   query={providers}
   loading="Loading providers…"
-  failure={errorMessage(providers.error)}
   updating={providers.isPlaceholderData}
   emptyWhen={providers.data?.items.length === 0 && listState.history.length === 0}
 >
@@ -145,11 +143,11 @@
                     {item.name}
                   </a>
                   <br />
-                  <small>{item.project_name ?? 'Installation-wide'}</small>
+                  <small class="muted">{item.project_name ?? 'Installation-wide'}</small>
                 </td>
                 <td>
                   {item.vendor_id ?? 'Custom'}
-                  <small class="connector-name">{stateLabel(item.kind)}</small>
+                  <small class="connector-name muted">{stateLabel(item.kind)}</small>
                 </td>
                 <td>
                   <span class="badge {providerStatusTone(item)}">
@@ -194,11 +192,6 @@
 
   .search input {
     width: 100%;
-  }
-
-  small,
-  .connector-name {
-    color: var(--foreground-muted);
   }
 
   .connector-name {

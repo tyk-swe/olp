@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Button from '#lib/components/Button.svelte';
   let {
     canManage,
     busy,
@@ -27,25 +28,14 @@
 </script>
 
 <div class="form-actions">
-  {#if canManage}<button
-      class="button button-primary"
-      type="button"
-      disabled={busy || refreshPending || !selectedCount}
-      onclick={onValidate}
-    >
+  {#if canManage}<Button variant="primary" disabled={busy || refreshPending || !selectedCount} onclick={onValidate}>
       Validate {selectedCount} selected models
-    </button>{/if}
-  {#if failedCount && !busy && !refreshPending}<button
-      class="button button-secondary"
-      type="button"
-      onclick={onRetryFailed}
-    >
+    </Button>{/if}
+  {#if failedCount && !busy && !refreshPending}<Button onclick={onRetryFailed}>
       Retry {failedCount} failed models
-    </button>{/if}
-  {#if refreshPending && !busy}<button class="button button-secondary" type="button" onclick={onRetryRefresh}>
-      Retry refresh
-    </button>{/if}
-  {#if busy}<button class="button button-secondary" type="button" onclick={onStop}> Stop validation </button>{/if}
+    </Button>{/if}
+  {#if refreshPending && !busy}<Button onclick={onRetryRefresh}>Retry refresh</Button>{/if}
+  {#if busy}<Button onclick={onStop}>Stop validation</Button>{/if}
 </div>
 {#if status}<p class="status" role="status">{status}</p>{/if}
 {#if failures.length}<ul class="inline-problem" role="alert">

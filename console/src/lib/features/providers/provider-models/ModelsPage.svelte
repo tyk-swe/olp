@@ -1,8 +1,11 @@
 <script lang="ts">
+  import Button from '#lib/components/Button.svelte';
   import PageTitle from '#lib/shell/branding/PageTitle.svelte';
   import Callout from '#lib/components/Callout.svelte';
   import { notify } from '#lib/components/toasts.svelte.js';
   import EmptyState from '#lib/components/EmptyState.svelte';
+  import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
+  import SelectField from '#lib/components/SelectField.svelte';
   import QueryView from '#lib/components/QueryView.svelte';
   import ModelInventoryTable from './ModelInventoryTable.svelte';
   import { overviewKeys } from '#lib/features/overview/overviewKeys.js';
@@ -29,20 +32,27 @@
   let {
     BulkRoutes
   }: { BulkRoutes: Component<{ models: ProviderModelInventory[]; canManage: boolean; outdated: boolean }> } = $props();
-  const surfaceLabels: Partial<Record<components['schemas']['Surface'] | 'all', string>> = {
+  const surfaceLabels = {
     all: 'All surfaces',
     openai: 'OpenAI',
     anthropic: 'Anthropic',
     gemini: 'Gemini'
-  };
+  } satisfies Partial<Record<components['schemas']['Surface'] | 'all', string>>;
+  type SurfaceFilter = keyof typeof surfaceLabels;
+  const eligibilityLabels = { all: 'Any eligibility', enabled: 'Enabled', disabled: 'Disabled' } as const;
+  type EligibilityFilter = keyof typeof eligibilityLabels;
   const access = useRole();
   const canManage = $derived(access.allows('POST /api/v1/providers'));
   const queryClient = useQueryClient();
   const pagination = $state(emptyCursorHistory());
   let search = $state('');
-  let surface = $state('all');
-  let eligibility = $state('all');
-  const applied = $state({ search: '', surface: 'all', eligibility: 'all' });
+  let surface = $state<SurfaceFilter>('all');
+  let eligibility = $state<EligibilityFilter>('all');
+  const applied = $state<{ search: string; surface: SurfaceFilter; eligibility: EligibilityFilter }>({
+    search: '',
+    surface: 'all',
+    eligibility: 'all'
+  });
 
   function applyFilters() {
     if (applied.search === search && applied.surface === surface && applied.eligibility === eligibility) return;
@@ -64,8 +74,7 @@
     const cursor = pagination.cursor;
     const enabled = applied.eligibility === 'all' ? undefined : applied.eligibility === 'enabled';
     const text = applied.search;
-    const surfaceFilter =
-      applied.surface === 'all' ? undefined : (applied.surface as 'openai' | 'anthropic' | 'gemini');
+    const surfaceFilter = applied.surface === 'all' ? undefined : applied.surface;
     return {
       queryKey: providerKeys.filteredModelInventory(cursor, applied.search, applied.surface, applied.eligibility),
       queryFn: ({ signal }) => listProviderModelInventoryPage(cursor, enabled, signal, text, surfaceFilter),
@@ -140,9 +149,7 @@
   </article>
 </div>
 
-{#if toggleAction.error}
-  <Callout tone="danger">{toggleAction.error}</Callout>
-{/if}
+<FormErrorSummary message={toggleAction.error} />
 
 <div class="filter-bar" role="search">
   <label class="form-field search">
@@ -156,20 +163,13 @@
       placeholder="Search models or providers"
     />
   </label>
-  <label class="form-field">
-    <span>Client surface</span><select bind:value={surface} onchange={debounce.applyNow}>
-      {#each Object.entries(surfaceLabels) as [value, label] (value)}
-        <option {value}>{label}</option>
-      {/each}
-    </select>
-  </label>
-  <label class="form-field">
-    <span>Route eligibility</span><select bind:value={eligibility} onchange={debounce.applyNow}>
-      <option value="all">Any eligibility</option><option value="enabled"> Enabled </option><option value="disabled">
-        Disabled
-      </option>
-    </select>
-  </label>
+  <SelectField label="Client surface" bind:value={surface} onchange={debounce.applyNow} options={surfaceLabels} />
+  <SelectField
+    label="Route eligibility"
+    bind:value={eligibility}
+    onchange={debounce.applyNow}
+    options={eligibilityLabels}
+  />
   {#if canManage}<a class="button button-primary" href={resolve('providers/new')}> Discover models </a>
   {/if}
 </div>
@@ -192,9 +192,7 @@
     {:else}
       <EmptyState title="No matching models">
         Clear the filters, or use the pagination below to search another page.
-        {#snippet action()}<button class="button button-secondary" type="button" onclick={clearFilters}>
-            Clear filters
-          </button>{/snippet}
+        {#snippet action()}<Button onclick={clearFilters}>Clear filters</Button>{/snippet}
       </EmptyState>
     {/if}
   {/snippet}

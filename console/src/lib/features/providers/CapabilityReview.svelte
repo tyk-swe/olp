@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Button from '#lib/components/Button.svelte';
   import { guardUnsavedChanges } from '#lib/editing/unsavedChanges.js';
   import {
     type CapabilityCertification,
@@ -7,6 +8,7 @@
   } from '#lib/features/providers/models.js';
   import { capabilityLimitReached, MAX_REVIEWED_CAPABILITIES } from '#lib/features/providers/providerReadiness.js';
   import Callout from '#lib/components/Callout.svelte';
+  import CheckField from '#lib/components/CheckField.svelte';
   import ConflictNotice from '#lib/components/ConflictNotice.svelte';
   import Skeleton from '#lib/components/Skeleton.svelte';
   import CapabilityEvidence from './CapabilityEvidence.svelte';
@@ -150,17 +152,12 @@
 
 <div class="review">
   <div class="review-heading">
-    <label class="check-field enable">
-      <input type="checkbox" bind:checked={enabled} onchange={touch} {disabled} /> Eligible for routes
-    </label>
-    <button
-      class="button button-secondary button-sm"
-      type="button"
-      onclick={addCapability}
-      disabled={disabled || limitReached || !unusedOptions.length}
-    >
+    <CheckField bind:checked={enabled} onchange={touch} {disabled}>
+      <span class="enable">Eligible for routes</span>
+    </CheckField>
+    <Button small onclick={addCapability} disabled={disabled || limitReached || !unusedOptions.length}>
       Add capability
-    </button>
+    </Button>
   </div>
   {#if limitReached}<p class="note">
       This model carries the maximum of {MAX_REVIEWED_CAPABILITIES} reviewed tuples. Remove one before adding another.
@@ -198,7 +195,7 @@
     <span>
       The server owns these options. New tuples are stored as declared, and unchanged tuples keep their certification.
     </span>
-    <button class="button button-secondary" type="button" onclick={save} {disabled}> Save capability review </button>
+    <Button onclick={save} {disabled}>Save capability review</Button>
   </div>
 </div>
 

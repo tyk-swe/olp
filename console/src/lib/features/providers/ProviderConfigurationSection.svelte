@@ -32,14 +32,8 @@
   </p>
   <div class="form-grid">
     {#if providerSpec && editValues}
-      <ProviderConnectionFields
-        values={editValues}
-        spec={providerSpec}
-        idPrefix="detail"
-        disabled={!canManage}
-        onChange={editor.touch}
-      />
-      <ProviderCommitmentEditor values={editValues} idPrefix="detail" disabled={!canManage} onChange={editor.touch} />
+      <ProviderConnectionFields values={editValues} spec={providerSpec} disabled={!canManage} onChange={editor.touch} />
+      <ProviderCommitmentEditor values={editValues} disabled={!canManage} onChange={editor.touch} />
     {/if}
     {#if current.configuration.kind === 'plugin' && editValues}<PluginProfileField
         values={editValues}

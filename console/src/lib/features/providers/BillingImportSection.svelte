@@ -1,6 +1,6 @@
 <script lang="ts">
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
-  import Callout from '#lib/components/Callout.svelte';
+  import QueryError from '#lib/components/QueryError.svelte';
   import Skeleton from '#lib/components/Skeleton.svelte';
   import { notify } from '#lib/components/toasts.svelte.js';
   import { confirmAction } from '#lib/components/confirm.js';
@@ -11,7 +11,6 @@
   import ConflictNotice from '#lib/components/ConflictNotice.svelte';
   import { formatDate } from '#lib/format.js';
   import { useAction, useMutation } from '#lib/editing/action.svelte.js';
-  import { usePrincipalLifetime } from '#lib/editing/mutationIntent.svelte.js';
   import { focusFormError } from '#lib/editing/focusError.js';
   import BillingImportFields from './BillingImportFields.svelte';
 
@@ -64,11 +63,6 @@
   let form = $state(newBillingImportForm());
   let section = $state<HTMLElement>();
   let initialized = $state(false);
-
-  usePrincipalLifetime(() => {
-    Object.assign(form, newBillingImportForm());
-    initialized = false;
-  });
 
   const busy = $derived(saveMutation.busy || runMutation.busy || removal.busy || reloadAction.busy);
   const error = $derived(saveMutation.error || runMutation.error || removal.error || reloadAction.error);
@@ -176,7 +170,7 @@
 </script>
 
 {#if supported}
-  <section bind:this={section} class="card billing-import" aria-labelledby="billing-import-heading">
+  <section bind:this={section} class="card billing-import stack" aria-labelledby="billing-import-heading">
     <div class="intro">
       <h2 id="billing-import-heading">Billing import</h2>
       <p class="section-help">
@@ -193,16 +187,7 @@
     {#if billing.isPending}
       <Skeleton label="Loading billing import…" rows={2} />
     {:else if billing.isError && billing.data === undefined}
-      <Callout tone="danger">
-        {errorMessage(billing.error, 'The billing import could not be loaded.')}
-        {#snippet actions()}<button
-            class="button button-secondary button-sm"
-            type="button"
-            onclick={() => billing.refetch()}
-          >
-            Retry
-          </button>{/snippet}
-      </Callout>
+      <QueryError query={billing} message={errorMessage(billing.error, 'The billing import could not be loaded.')} />
     {:else}
       {#if detail}
         <dl class="detail-list">
@@ -261,18 +246,14 @@
 {/if}
 
 <style>
-  .billing-import,
-  .intro {
-    display: grid;
-    align-content: start;
-    gap: var(--space);
-  }
-
   .billing-import {
+    align-content: start;
     padding: var(--pad-card);
   }
 
   .intro {
+    display: grid;
+    align-content: start;
     gap: var(--space-tight);
   }
 

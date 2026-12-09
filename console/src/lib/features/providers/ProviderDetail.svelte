@@ -1,6 +1,8 @@
 <script lang="ts">
+  import Button from '#lib/components/Button.svelte';
   import Callout from '#lib/components/Callout.svelte';
   import PageHeader from '#lib/components/PageHeader.svelte';
+  import QueryError from '#lib/components/QueryError.svelte';
   import Skeleton from '#lib/components/Skeleton.svelte';
   import Tabs from '#lib/components/Tabs.svelte';
   import { page } from '$app/state';
@@ -75,14 +77,9 @@
   {#if editorView.refreshError}
     <Callout tone="danger">
       The provider change succeeded, but refreshing failed. {editorView.refreshError}
-      {#snippet actions()}<button
-          class="button button-secondary button-sm"
-          type="button"
-          disabled={Boolean(busy)}
-          onclick={editor.retryRefresh}
-        >
+      {#snippet actions()}<Button small disabled={Boolean(busy)} onclick={editor.retryRefresh}>
           Retry refresh
-        </button>{/snippet}
+        </Button>{/snippet}
     </Callout>
   {/if}
   {#if editorView.error}<div class="inline-problem" role="alert" tabindex="-1" use:focusErrorSummary>
@@ -93,29 +90,15 @@
       {editorView.notice}
     </Callout>{/if}
   <ConflictNotice notice={editorView.concurrentNotice} onReload={editor.reload} disabled={Boolean(busy)} />
-  {#if providerKinds.isError}
-    <Callout tone="danger">
-      Provider capabilities could not be loaded. Configuration editing is unavailable until a retry succeeds.
-      {#snippet actions()}<button
-          class="button button-secondary button-sm"
-          type="button"
-          onclick={() => providerKinds.refetch()}
-        >
-          Retry
-        </button>{/snippet}
-    </Callout>
-  {/if}
-  {#if snapshot.isError && current && !editorView.refreshError}
-    <Callout tone="danger">
-      {providerDetailError(snapshot.error)} The last loaded provider remains available below.
-      {#snippet actions()}<button
-          class="button button-secondary button-sm"
-          type="button"
-          onclick={() => snapshot.refetch()}
-        >
-          Retry
-        </button>{/snippet}
-    </Callout>
+  <QueryError
+    query={providerKinds}
+    message="Provider capabilities could not be loaded. Configuration editing is unavailable until a retry succeeds."
+  />
+  {#if current && !editorView.refreshError}
+    <QueryError
+      query={snapshot}
+      message={`${providerDetailError(snapshot.error)} The last loaded provider remains available below.`}
+    />
   {/if}
 </div>
 
@@ -124,13 +107,7 @@
 {:else if !current}
   <Callout tone="danger">
     {providerDetailError(snapshot.error)}
-    {#snippet actions()}<button
-        class="button button-secondary button-sm"
-        type="button"
-        onclick={() => snapshot.refetch()}
-      >
-        Retry
-      </button>{/snippet}
+    {#snippet actions()}<Button small onclick={() => snapshot.refetch()}>Retry</Button>{/snippet}
   </Callout>
 {:else}
   {#key editorView.explicitReloadEpoch}
@@ -148,7 +125,7 @@
     {#if view === 'settings'}
       <div class="detail-grid">
         <ProviderConfigurationSection {current} {providerSpec} {editor} />
-        <div class="side">
+        <div class="side stack">
           <ProviderCredentialsSection {current} {providerSpec} {editor} />
           <BillingImportSection provider={current} {canManage} />
         </div>
@@ -198,9 +175,7 @@
   }
 
   .side {
-    display: grid;
     min-width: 0;
-    gap: var(--space);
   }
 
   @media (max-width: 64rem) {

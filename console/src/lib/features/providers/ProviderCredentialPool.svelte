@@ -1,13 +1,13 @@
 <script lang="ts">
+  import Button from '#lib/components/Button.svelte';
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
-  import Callout from '#lib/components/Callout.svelte';
   import Skeleton from '#lib/components/Skeleton.svelte';
   import { notify } from '#lib/components/toasts.svelte.js';
   import ConfirmAction from '#lib/components/ConfirmAction.svelte';
+  import QueryError from '#lib/components/QueryError.svelte';
   import { useAction, useMutation } from '#lib/editing/action.svelte.js';
   import { formProblem } from '#lib/editing/validation.js';
   import { focusFormError } from '#lib/editing/focusError.js';
-  import { usePrincipalLifetime } from '#lib/editing/mutationIntent.svelte.js';
 
   import { useRole } from '#lib/session/useRole.svelte.js';
   import CredentialSlotForm from './CredentialSlotForm.svelte';
@@ -70,9 +70,6 @@
   let models = $state('');
   let routes = $state('');
   let keys = $state('');
-  usePrincipalLifetime(() => {
-    clearDraft();
-  });
   const pool = createQuery(() => ({
     queryKey: providerKeys.slots(provider.id, provider.etag),
     queryFn: ({ signal }) => listCredentialSlots(provider.id, signal),
@@ -170,7 +167,7 @@
   }
 </script>
 
-<section bind:this={section} class="card pool" aria-labelledby="credential-pool-heading">
+<section bind:this={section} class="card pool stack" aria-labelledby="credential-pool-heading">
   <div class="intro">
     <h2 id="credential-pool-heading">Credential pool</h2>
     <p class="section-help">
@@ -184,18 +181,7 @@
     </p>
   </div>
   <FormErrorSummary message={saveMutation.error || validateAction.error || grantAction.error} />
-  {#if pool.isError}
-    <Callout tone="danger">
-      Credentials could not be loaded.
-      {#snippet actions()}<button
-          class="button button-secondary button-sm"
-          type="button"
-          onclick={() => pool.refetch()}
-        >
-          Retry
-        </button>{/snippet}
-    </Callout>
-  {/if}
+  <QueryError query={pool} message="Credentials could not be loaded." />
   {#if pool.isPending}
     <Skeleton label="Loading credentials…" rows={2} />
   {/if}
@@ -247,14 +233,13 @@
       onPoll={() => grantState.poll()}
       onCancel={() => grantState.cancel()}
     />{/if}
-  {#if canManage && !editing}<button
-      class="button button-secondary add"
-      type="button"
+  {#if canManage && !editing}<Button
+      class="self-start"
       disabled={!pool.data || pool.isFetching || Boolean(busy)}
       onclick={() => edit()}
     >
       Add credential
-    </button>{/if}
+    </Button>{/if}
   {#if editing}
     <CredentialSlotForm
       {canManage}
@@ -275,28 +260,18 @@
 </section>
 
 <style>
-  .pool,
-  .intro {
-    display: grid;
-    gap: var(--space);
-  }
-
   .pool {
     margin-top: var(--space);
     padding: var(--pad-card);
   }
 
   .intro {
+    display: grid;
     gap: var(--space-tight);
-  }
-
-  .add {
-    justify-self: start;
   }
 
   .pool > :global(.grant) {
     padding: var(--space) 0 0;
-    border: 0;
     border-top: 1px solid var(--border-hairline);
     border-radius: 0;
     background: transparent;
