@@ -3,6 +3,7 @@ import { expect, it, vi } from 'vitest';
 import { flushSync } from 'svelte';
 import { json, problem, routes, serve } from '#lib/session/test/transport.js';
 import type { ManagementOperation } from '#lib/management/requirements.js';
+import { toasts } from '#lib/components/toasts.svelte.js';
 import { eventually } from '#test/eventually.js';
 import {
   clickButton,
@@ -13,37 +14,42 @@ import {
   setFieldValue,
   submitForm
 } from '#test/mount.js';
-import SinkEditor from './SinkEditor.svelte';
 import type { Sink } from './api';
 import { signedSink } from './test/fixtures';
 
 it('preserves the signing credential when editing other fields and supports explicit removal', async () => {
   const writes = vi.fn<(body: unknown, etag: string | null) => void>();
-  const saved = vi.fn();
   const current = signedSink({ etag: 'observed-version', enabled: false, has_credential: true });
+  const listed = vi.fn(() => ({ items: [current] }));
   serve(
     routes({
+      'GET /api/v1/project-memberships': { items: [] },
+      'GET /api/v1/sinks': () => listed(),
       'PUT /api/v1/sinks/*': async (request) => {
         writes(await request.json(), request.headers.get('If-Match'));
+        listed.mockReturnValue({ items: [{ ...current, etag: 'saved-version' }] });
         return { ...current, etag: 'saved-version' };
       }
     }),
     ['read', 'settings']
   );
-  const { target } = mountWithState(SinkEditor, { current, projects: [], saved });
-  setFieldValue(target.querySelectorAll('input')[0], 'Renamed facts');
+  const { target } = mountWithState(SinksPage, {}, { attach: true });
+  await eventually(() => clickButton(target, 'Edit'));
+  setFieldValue(findControl(target, 'Name'), 'Renamed facts');
   submitForm(target);
-  await eventually(() => expect(saved).toHaveBeenCalledOnce());
+  await eventually(() => expect(findButton(target, 'Edit')?.disabled).toBe(false));
+  expect(target.querySelector('form')).toBeNull();
   expect(writes.mock.calls[0][0]).toMatchObject({ name: 'Renamed facts' });
   expect(writes.mock.calls[0][0]).not.toHaveProperty('credential');
   expect(writes.mock.calls[0][1]).toBe('"observed-version"');
 
+  clickButton(target, 'Edit');
   const remove = findControl(target, 'Remove signing credential');
   remove.checked = true;
   remove.dispatchEvent(new Event('change', { bubbles: true }));
   flushSync();
   submitForm(target);
-  await eventually(() => expect(saved).toHaveBeenCalledTimes(2));
+  await eventually(() => expect(writes).toHaveBeenCalledTimes(2));
   expect(writes.mock.calls[1][0]).toHaveProperty('credential', null);
   expect(writes.mock.calls[1][1]).toBe('"saved-version"');
 });
@@ -141,25 +147,29 @@ it('clears a new draft when the operator accepts discarding it', async () => {
   expect(name().value).toBe('');
 });
 
-function mountEditor(respond: (body: unknown) => Response, current: Sink | null = sink) {
+async function mountEditor(respond: (body: unknown) => Response, open: 'Edit' | 'New export' = 'Edit') {
   const writes = vi.fn<(body: unknown) => void>();
   const write = async (request: Request) => {
     const body: unknown = await request.json();
     writes(body);
     return respond(body);
   };
-  serve(routes({ 'POST /api/v1/sinks': write, 'PUT /api/v1/sinks/*': write }), ['read', 'settings']);
-  const saved = vi.fn();
-  const { target } = mountWithState(
-    SinkEditor,
-    { current, projects: [{ id: 'search', name: 'Search' }], saved },
-    { attach: true }
+  serve(
+    routes({
+      'GET /api/v1/project-memberships': { items: [{ id: 'search', name: 'Search', role: 'manager' }] },
+      'GET /api/v1/sinks': { items: [sink] },
+      'POST /api/v1/sinks': write,
+      'PUT /api/v1/sinks/*': write
+    }),
+    ['read', 'settings']
   );
-  return { target, writes, saved };
+  const { target } = mountWithState(SinksPage, {}, { attach: true });
+  await eventually(() => clickButton(target, open));
+  return { target, writes };
 }
 
 it('reports a rejected draft on its inputs without writing, then saves the corrected one', async () => {
-  const { target, writes, saved } = mountEditor(() => json(sink));
+  const { target, writes } = await mountEditor(() => json(sink));
   const name = findControl(target, 'Name');
   const destination = findControl(target, 'HTTPS destination');
   const requests = findControl(target, 'requests');
@@ -179,19 +189,19 @@ it('reports a rejected draft on its inputs without writing, then saves the corre
   requests.click();
   submitForm(target);
 
-  await eventually(() => expect(saved).toHaveBeenCalledOnce());
+  await eventually(() => expect(target.querySelector('form')).toBeNull());
   expect(writes.mock.calls).toMatchObject([
     [{ name: 'Corrected', destination: 'https://export.example.test/corrected', streams: ['requests'] }]
   ]);
-  expect(target.querySelector('[aria-invalid="true"]')).toBeNull();
 });
 
 it('lets the operator remove audit events from a project export', async () => {
-  const { target, writes } = mountEditor(() => json(sink), null);
+  const { target, writes } = await mountEditor(() => json(sink), 'New export');
   setFieldValue(findControl(target, 'Name'), 'Search facts');
   setFieldValue(findControl(target, 'HTTPS destination'), 'https://export.example.test/search');
   const audit = findControl(target, 'audit');
   audit.click();
+  await eventually(() => expect(target.querySelector('option[value="search"]')).not.toBeNull());
   const scope = target.querySelector('select') as HTMLSelectElement;
   setFieldValue(scope, 'search');
   submitForm(target);
@@ -223,7 +233,7 @@ it('shows a refused field on its input and any other refusal above the form', as
     .fn<() => Response>()
     .mockReturnValueOnce(refuse('destination', 'The endpoint is refused.'))
     .mockReturnValueOnce(refuse('sinks', 'Too many exports.'));
-  const { target, saved } = mountEditor(respond);
+  const { target } = await mountEditor(respond);
   const destination = findControl(target, 'HTTPS destination');
   setFieldValue(destination, 'https://export.example.test/facts?team=a');
   submitForm(target);
@@ -239,7 +249,15 @@ it('shows a refused field on its input and any other refusal above the form', as
   await eventually(() => expect(summary()?.textContent?.trim()).toBe('Too many exports.'));
   await eventually(() => expect(document.activeElement).toBe(summary()));
   expect(reportedError(destination)).toBeUndefined();
-  expect(saved).not.toHaveBeenCalled();
+  expect(target.querySelector('form')).not.toBeNull();
+
+  vi.stubGlobal(
+    'confirm',
+    vi.fn(() => true)
+  );
+  clickButton(target, 'Cancel');
+  await eventually(() => expect(target.querySelector('form')).toBeNull());
+  expect(target.textContent).not.toContain('Too many exports.');
 });
 
 it('asks to discard a changed stream list but not one switched back', async () => {
@@ -282,3 +300,65 @@ it('asks before Cancel discards an edited draft', async () => {
   clickButton(target, 'Cancel');
   await eventually(() => expect(target.querySelector('form')).toBeNull());
 });
+
+async function closeDuringSave() {
+  const update = Promise.withResolvers<Response>();
+  const listed = vi.fn(() => ({ items: [sink] }));
+  serve(
+    routes({
+      'GET /api/v1/project-memberships': { items: [] },
+      'GET /api/v1/sinks': () => listed(),
+      'PUT /api/v1/sinks/*': () => update.promise
+    }),
+    ['read', 'settings']
+  );
+  const { target } = mountWithState(SinksPage, {}, { attach: true });
+  await eventually(() => clickButton(target, 'Edit'));
+  setFieldValue(findControl(target, 'Name'), 'Renamed facts');
+  submitForm(target);
+  await eventually(() => expect(findButton(target, 'Save export')?.disabled).toBe(true));
+  vi.stubGlobal(
+    'confirm',
+    vi.fn(() => true)
+  );
+  const dialog = target.querySelector('dialog')!;
+  const exit = Promise.withResolvers<void>();
+  dialog.getAnimations = () => [{ finished: exit.promise } as never];
+  target.querySelector<HTMLButtonElement>('dialog [aria-label="Close"]')?.click();
+  expect(dialog.open).toBe(false);
+  return { target, update, listed, exit };
+}
+
+it('keeps a signed export save that lands after its editor closes', async () => {
+  const { target, update, listed, exit } = await closeDuringSave();
+  exit.resolve();
+  await eventually(() => expect(target.querySelector('form')).toBeNull());
+  expect(['New export', 'Edit', 'Retire export'].map((name) => findButton(target, name)?.disabled)).toEqual([
+    true,
+    true,
+    true
+  ]);
+  const renamed = { ...sink, name: 'Renamed facts' };
+  listed.mockReturnValue({ items: [renamed] });
+  update.resolve(json(renamed));
+
+  await eventually(() => expect(toasts.items.map(({ message }) => message)).toEqual(['Saved Renamed facts']));
+  expect(target.querySelector('tbody strong')?.textContent).toBe('Renamed facts');
+  expect(findButton(target, 'Edit')?.disabled).toBe(false);
+});
+
+it.each([
+  { fields: 'no', errors: undefined },
+  { fields: 'only', errors: { destination: [{ code: 'validation_failed', message: 'The endpoint is refused.' }] } }
+])(
+  'reports a signed export refusal with $fields field errors that lands after its editor closes',
+  async ({ errors }) => {
+    const { target, update, exit } = await closeDuringSave();
+    update.resolve(json({ title: 'Validation failed', status: 422, detail: 'The endpoint is refused.', errors }, 422));
+    await eventually(() => expect(findButton(target, 'Edit')?.disabled).toBe(false));
+    exit.resolve();
+
+    await eventually(() => expect(target.querySelector('form')).toBeNull());
+    expect(target.textContent).toContain('The endpoint is refused.');
+  }
+);

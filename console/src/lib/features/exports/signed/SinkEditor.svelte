@@ -1,8 +1,7 @@
 <script lang="ts">
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import { untrack } from 'svelte';
-  import { useQueryClient } from '@tanstack/svelte-query';
-  import { useMutation } from '#lib/editing/action.svelte.js';
+  import type { useMutation } from '#lib/editing/action.svelte.js';
   import { focusFormError } from '#lib/editing/focusError.js';
   import { guardUnsavedChanges, hasChanges } from '#lib/editing/unsavedChanges.js';
   import ConflictNotice from '#lib/components/ConflictNotice.svelte';
@@ -15,14 +14,15 @@
   import { SIGNED_SINK_STREAMS } from '#lib/management/enums.js';
   import { saveSink, type Sink } from './api';
   import { sinkDraft, sinkServerFields, validateSink, type SinkField } from './sinkDraft';
-  import { sinkKeys } from './sinkKeys';
   let {
+    action,
     current,
     projects,
     saved,
     reload,
     cancel
   }: {
+    action: ReturnType<typeof useMutation<SinkField>>;
     current: Sink | null;
     projects: { id: string; name: string }[];
     reload?: () => void;
@@ -36,8 +36,6 @@
   let draft = $state(sinkDraft(initial));
   const access = useRole();
   const canInstallScope = $derived(access.allows('PUT /api/v1/settings/{key}'));
-  const client = useQueryClient();
-  const action = useMutation<SinkField>(() => client.invalidateQueries({ queryKey: sinkKeys.all }));
   async function submit(event: SubmitEvent & { currentTarget: HTMLFormElement }) {
     event.preventDefault();
     const form = event.currentTarget;
