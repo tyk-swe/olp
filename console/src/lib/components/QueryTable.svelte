@@ -23,6 +23,8 @@
     pages,
     errorTitle,
     keepOnRefreshError,
+    busy,
+    compact,
     row
   }: {
     query: {
@@ -47,6 +49,8 @@
     pages?: { state: CursorHistory; next: string | null | undefined; label: string; onPageChange?: () => void };
     errorTitle?: string;
     keepOnRefreshError?: boolean;
+    busy?: boolean;
+    compact?: boolean;
     row: Snippet<[Row, number]>;
   } = $props();
 </script>
@@ -58,7 +62,8 @@
   {loading}
   {errorTitle}
   {keepOnRefreshError}
-  updating={query.isFetching}
+  {compact}
+  updating={busy ?? query.isFetching}
   emptyWhen={emptyWhen ?? (!query.isPlaceholderData && !rows?.length)}
 >
   {#snippet empty()}<EmptyState
@@ -66,7 +71,7 @@
       action={emptyAction}
       children={emptyText ? text : undefined}
     />{/snippet}
-  <ScrollTable {label} busy={query.isFetching}>
+  <ScrollTable {label} busy={busy ?? query.isFetching}>
     <table class="data-table">
       {#if caption}<caption class="sr-only">{caption}</caption>{/if}
       <thead>
