@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Button from './Button.svelte';
   import type { ConflictNoticeKind } from '#lib/editing/concurrentEdit.js';
 
   let {
@@ -25,7 +26,7 @@
       </span>
       <small>Reloading discards your unsaved changes.</small>
     </div>
-    <button class="button button-secondary button-sm" type="button" onclick={onReload} {disabled}> Reload </button>
+    <Button small onclick={onReload} {disabled}>Reload</Button>
   </div>
 {/if}
 

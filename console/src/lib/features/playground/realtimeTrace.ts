@@ -52,16 +52,12 @@ function toEventRow(event: NativeValue, position: number): RealtimeEventRow {
 
 export function parseRealtimeTrace(source: string): RealtimeTraceResult {
   const parsed = captureResult(() => parseNativeJSON(source));
-  if (!parsed.ok) {
+  if (!parsed.ok)
     return { ok: false, error: parsed.error instanceof Error ? parsed.error.message : 'Invalid event trace.' };
-  }
   const events = Array.isArray(parsed.value) ? parsed.value : nativeAt(parsed.value, ['events']);
-  if (!Array.isArray(events) || events.length > maxEvents) {
+  if (!Array.isArray(events) || events.length > maxEvents)
     return { ok: false, error: 'Paste a JSON array with at most 1024 native events.' };
-  }
   const invalidIndex = events.findIndex((event) => !nativeObject(event));
-  if (invalidIndex !== -1) {
-    return { ok: false, error: `Event ${invalidIndex + 1} must be a JSON object.` };
-  }
+  if (invalidIndex !== -1) return { ok: false, error: `Event ${invalidIndex + 1} must be a JSON object.` };
   return { ok: true, value: events.map(toEventRow) };
 }

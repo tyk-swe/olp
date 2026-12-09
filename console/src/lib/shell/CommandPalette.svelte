@@ -104,7 +104,7 @@
         {/each}
       </div>
     {:else}
-      <p class="none">Nothing matches “{query}”</p>
+      <p class="none muted">Nothing matches “{query}”</p>
     {/each}
   </div>
   <footer class="hints" aria-hidden="true">
@@ -147,8 +147,6 @@
     min-height: 3.5rem;
     flex: 1;
     padding: 0;
-    border: 0;
-    background: transparent;
     color: var(--foreground);
     font-size: var(--text-body);
     outline: none;
@@ -207,7 +205,6 @@
   }
   .none {
     padding: 1.5rem 0.75rem;
-    color: var(--foreground-muted);
     text-align: center;
     overflow-wrap: anywhere;
   }

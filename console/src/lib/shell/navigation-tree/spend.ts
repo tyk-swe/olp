@@ -1,44 +1,32 @@
-import { resolve } from '$app/paths';
 import type { NavigationSection } from './types.js';
+import { item, tab } from './helpers.js';
 
 export const SPEND_SECTION: NavigationSection = {
   label: 'Spend',
   items: [
-    {
-      label: 'Usage',
-      href: resolve('usage'),
-      icon: 'usage',
-      description: 'Tokens, requests and cost across your traffic',
+    item('Usage', 'usage', 'usage', 'Tokens, requests and cost across your traffic', {
       tabs: [
-        { label: 'Summary', href: resolve('usage'), route: 'GET /api/v1/usage/summary' },
-        { label: 'Routing savings', href: resolve('usage/routing'), route: 'GET /api/v1/usage/selector-savings' },
-        { label: 'Reconciliation', href: resolve('usage/reconciliation'), route: 'GET /api/v1/usage/reconciliation' },
-        { label: 'Cost calculator', href: resolve('usage/calculator'), route: 'POST /api/v1/pricing/quote' }
+        tab('Summary', 'usage', 'GET /api/v1/usage/summary'),
+        tab('Routing savings', 'usage/routing', 'GET /api/v1/usage/selector-savings'),
+        tab('Reconciliation', 'usage/reconciliation', 'GET /api/v1/usage/reconciliation'),
+        tab('Cost calculator', 'usage/calculator', 'POST /api/v1/pricing/quote')
       ]
-    },
-    {
-      label: 'Budgets',
-      href: resolve('budgets'),
-      icon: 'wallet',
-      description: 'Spending limits and requests to raise them',
+    }),
+    item('Budgets', 'budgets', 'wallet', 'Spending limits and requests to raise them', {
       tabs: [
-        { label: 'Installation limit', href: resolve('budgets/limit'), route: 'GET /api/v1/budgets/installation' },
-        { label: 'Budget groups', href: resolve('budgets/groups'), route: 'GET /api/v1/budget-groups' },
-        { label: 'Increase requests', href: resolve('budgets/increases'), route: 'GET /api/v1/budget-increases' },
-        { label: 'Pending agent spend', href: resolve('budgets/exposure'), route: 'GET /api/v1/execution-debits' }
+        tab('Installation limit', 'budgets/limit', 'GET /api/v1/budgets/installation'),
+        tab('Budget groups', 'budgets/groups', 'GET /api/v1/budget-groups'),
+        tab('Increase requests', 'budgets/increases', 'GET /api/v1/budget-increases'),
+        tab('Pending agent spend', 'budgets/exposure', 'GET /api/v1/execution-debits')
       ]
-    },
-    {
-      label: 'Pricing',
-      href: resolve('pricing'),
-      icon: 'tag',
-      description: 'How request costs are calculated',
+    }),
+    item('Pricing', 'pricing', 'tag', 'How request costs are calculated', {
       tabs: [
-        { label: 'Price lists', href: resolve('pricing/sources'), route: 'GET /api/v1/pricing/sources' },
-        { label: 'Discounts', href: resolve('pricing/discounts'), route: 'GET /api/v1/pricing/discounts' },
-        { label: 'Rate cards', href: resolve('pricing/rate-cards'), route: 'GET /api/v1/rate-cards' },
-        { label: 'Price changes', href: resolve('pricing/revisions'), route: 'GET /api/v1/pricing/revisions' }
+        tab('Price lists', 'pricing/sources', 'GET /api/v1/pricing/sources'),
+        tab('Discounts', 'pricing/discounts', 'GET /api/v1/pricing/discounts'),
+        tab('Rate cards', 'pricing/rate-cards', 'GET /api/v1/rate-cards'),
+        tab('Price changes', 'pricing/revisions', 'GET /api/v1/pricing/revisions')
       ]
-    }
+    })
   ]
 };

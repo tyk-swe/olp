@@ -1,5 +1,8 @@
 <script lang="ts">
+  import Button from '#lib/components/Button.svelte';
   import Callout from '#lib/components/Callout.svelte';
+  import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
+  import TextareaField from '#lib/components/TextareaField.svelte';
   import { stateTitle } from '#lib/format.js';
   import PublicKeyField from './PublicKeyField.svelte';
   import {
@@ -41,10 +44,11 @@
     pending = null;
   }
 
-  async function begin() {
-    if (client.busy) return;
-    reset();
-    const built = nativeChatRequest(requestText, route);
+  async function runTurn(
+    built: ReturnType<typeof nativeChatRequest>,
+    actionKey: 'first' | 'next',
+    send: (request: ReadyTurn['request'], submission: string, signal: AbortSignal) => Promise<ReadyTurn>
+  ) {
     if (!built.ok) {
       client.refuse(built.error);
       return;
@@ -52,24 +56,28 @@
     const request = built.value;
     const submission = submissionID();
     pending = { submission, request };
-    await client.run((signal) => streamTurn(key, request, submission, signal), addTurn, 'first');
+    await client.run((signal) => send(request, submission, signal), addTurn, actionKey);
+  }
+
+  async function begin() {
+    if (client.busy) return;
+    reset();
+    await runTurn(nativeChatRequest(requestText, route), 'first', (request, submission, signal) =>
+      streamTurn(key, request, submission, signal)
+    );
   }
 
   async function continueWithResults() {
     if (client.busy || !active || !calls.length) return;
-    const built = nextTurn(
-      active,
-      calls.map((call, index) => ({ tool_call_id: call.id, content: results[index] ?? '' }))
-    );
-    if (!built.ok) {
-      client.refuse(built.error);
-      return;
-    }
-    const request = built.value;
-    const submission = submissionID();
-    pending = { submission, request };
     const handle = active.handle;
-    await client.run((signal) => unaryTurn(key, request, submission, handle, signal), addTurn, 'next');
+    await runTurn(
+      nextTurn(
+        active,
+        calls.map((call, index) => ({ tool_call_id: call.id, content: results[index] ?? '' }))
+      ),
+      'next',
+      (request, submission, signal) => unaryTurn(key, request, submission, handle, signal)
+    );
   }
 
   async function recover() {
@@ -97,7 +105,6 @@
     each tool call. It never runs tools for you.
   </p>
   <PublicKeyField
-    id="strict-api-key"
     label="Inference API key with provider-state permission"
     help="Use a key allowed for this route with inference and provider-state permission. It stays in this tab and is sent only to the same-origin public API."
     bind:value={key}
@@ -108,34 +115,20 @@
     </code>. The first turn streams, and later tool results use the exact retained history and prior handle.
   </p>
   <div class="form-actions">
-    <button
-      type="button"
-      class="button button-primary"
-      onclick={begin}
-      disabled={client.busy || !key || !route}
-      aria-busy={client.key === 'first' || undefined}
-    >
+    <Button variant="primary" onclick={begin} busy={client.key === 'first'} disabled={client.busy || !key || !route}>
       {client.key === 'first' ? 'Waiting for ready continuation…' : 'Run strict first turn'}
-    </button>
-    {#if client.busy}<button type="button" class="button button-secondary" onclick={client.cancel}>
-        Cancel delivery
-      </button>{/if}
-    {#if turns.length || pending}<button type="button" class="button button-quiet" onclick={reset}>
-        Clear interaction
-      </button>{/if}
+    </Button>
+    {#if client.busy}<Button onclick={client.cancel}>Cancel delivery</Button>{/if}
+    {#if turns.length || pending}<Button variant="quiet" onclick={reset}>Clear interaction</Button>{/if}
   </div>
-  {#if client.error}<p class="inline-problem" role="alert">
-      {client.error}
-    </p>{/if}
+  <FormErrorSummary message={client.error} />
   {#if pending && !client.busy}
     <div role="status">
       <Callout tone="warning">
         The request may have reached the provider. Recover the same submission to check for a committed delivery.
         Starting a new one would be new inference.
         {#snippet actions()}
-          <button type="button" class="button button-secondary button-sm" onclick={recover} disabled={!key}>
-            Recover committed delivery
-          </button>
+          <Button small onclick={recover} disabled={!key}>Recover committed delivery</Button>
         {/snippet}
       </Callout>
     </div>
@@ -143,14 +136,9 @@
   {#if turns.length > 1}
     <div class="branches" aria-label="Ready continuation branches">
       {#each turns as turn, index (turn.submission)}
-        <button
-          type="button"
-          class="button button-secondary button-sm"
-          aria-pressed={activeIndex === index}
-          onclick={() => select(index)}
-        >
+        <Button small aria-pressed={activeIndex === index} onclick={() => select(index)}>
           Turn {index + 1}{turn.assistant.tool_calls?.length ? ' · tools' : ' · final'}
-        </button>
+        </Button>
       {/each}
     </div>
   {/if}
@@ -204,24 +192,22 @@
               <summary>Arguments</summary>
               <pre class="code-block">{call.function.arguments}</pre>
             </details>
-            <div class="form-field">
-              <label for={`strict-tool-result-${index}`}>
-                Result for call {index + 1}
-              </label>
-              <textarea id={`strict-tool-result-${index}`} bind:value={results[index]} rows="3" spellcheck="false"
-              ></textarea>
-            </div>
+            <TextareaField
+              label={`Result for call ${index + 1}`}
+              bind:value={results[index]}
+              rows={3}
+              spellcheck="false"
+            />
           </div>
         {/each}
-        <button
-          type="button"
-          class="button button-primary"
+        <Button
+          variant="primary"
           onclick={continueWithResults}
+          busy={client.key === 'next'}
           disabled={client.busy || !key || results.some((value) => !value?.trim())}
-          aria-busy={client.key === 'next' || undefined}
         >
           {client.key === 'next' ? 'Submitting tool results…' : 'Submit ordered tool results'}
-        </button>
+        </Button>
       </div>
     {/if}
   {/if}
@@ -233,7 +219,7 @@
     flex-wrap: wrap;
     gap: 0.5rem;
   }
-  .branches button[aria-pressed='true'] {
+  .branches :global(.button[aria-pressed='true']) {
     border-color: var(--foreground);
     background: var(--surface-selected);
   }

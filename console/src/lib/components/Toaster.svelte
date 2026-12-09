@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Button from '#lib/components/Button.svelte';
   import NavIcon from '#lib/components/NavIcon.svelte';
   import { toasts } from '#lib/components/toasts.svelte.js';
 </script>
@@ -14,14 +15,9 @@
       onfocusout={() => toasts.release(toast.id, 'focus')}
     >
       <p>{toast.message}</p>
-      <button
-        class="button button-quiet button-icon button-sm"
-        type="button"
-        aria-label="Dismiss"
-        onclick={() => toasts.dismiss(toast.id)}
-      >
+      <Button variant="quiet" icon small aria-label="Dismiss" onclick={() => toasts.dismiss(toast.id)}>
         <NavIcon name="close" size={14} />
-      </button>
+      </Button>
     </div>
   {/each}
 </div>

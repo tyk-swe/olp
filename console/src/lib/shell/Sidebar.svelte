@@ -2,6 +2,7 @@
   import { page } from '$app/state';
   import type { SessionUser } from '#lib/session/api.js';
   import InstallationSwitcher from '#lib/shell/installations/InstallationSwitcher.svelte';
+  import Button from '#lib/components/Button.svelte';
   import Menu from '#lib/components/Menu.svelte';
   import InstallationMark from '#lib/shell/branding/InstallationMark.svelte';
   import { productName, useBranding } from '#lib/shell/branding/api.js';
@@ -62,11 +63,11 @@
     <InstallationSwitcher name={branding.data?.name ?? productName} />
   </div>
 
-  <button class="button button-secondary search" type="button" onclick={onSearch}>
+  <Button class="search" onclick={onSearch}>
     <NavIcon name="search" size={16} />
     <span>Search</span>
     <kbd>{isMac ? '⌘' : 'Ctrl'} K</kbd>
-  </button>
+  </Button>
 
   <nav aria-label="Primary" bind:this={navigation}>
     <ul>
@@ -126,12 +127,12 @@
     gap: 0.25rem;
     padding: 0 var(--sidebar-identity-inset, 0) 0 0.5rem;
   }
-  .search {
+  .sidebar :global(.search) {
     justify-content: flex-start;
     color: var(--foreground-muted);
     font-weight: 400;
   }
-  .search span {
+  .sidebar :global(.search span) {
     flex: 1;
     text-align: left;
   }

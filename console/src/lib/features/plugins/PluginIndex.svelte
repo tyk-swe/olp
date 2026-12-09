@@ -1,4 +1,5 @@
 <script lang="ts">
+  import StatusBadge from '#lib/components/StatusBadge.svelte';
   import type { PluginIndex } from './api';
   import { releaseStatus, sourceURL } from './pluginIndex';
   import { formatBytes, formatDate } from '#lib/format.js';
@@ -13,7 +14,7 @@
     {formatDate(index.published_at)}. Browsing installs nothing. Upload a module above and OLP links it to a reviewed
     release only when the digest matches. An owner still approves its origins.
   </p>
-  <ul>
+  <ul class="stack">
     {#each index.items as plugin (plugin.name)}
       <li>
         <div class="plugin-head">
@@ -30,13 +31,10 @@
               <dt>Version</dt>
               <dd>
                 {release.version}
-                <span
-                  class="badge"
-                  class:success={release.approved}
-                  class:warning={release.installed && !release.approved}
-                >
-                  {releaseStatus(release)}
-                </span>
+                <StatusBadge
+                  label={releaseStatus(release)}
+                  tone={release.approved ? 'success' : release.installed ? 'warning' : 'neutral'}
+                />
               </dd>
             </div>
             <div>
@@ -68,10 +66,6 @@
 </section>
 
 <style>
-  ul {
-    display: grid;
-    gap: var(--space);
-  }
   li {
     padding-top: var(--space);
     border-top: 1px solid var(--border-hairline);

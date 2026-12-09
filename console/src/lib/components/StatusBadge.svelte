@@ -4,12 +4,4 @@
   let { label, tone = 'neutral' }: { label: string; tone?: StatusTone } = $props();
 </script>
 
-<span
-  class="badge"
-  class:accent={tone === 'accent'}
-  class:success={tone === 'success'}
-  class:warning={tone === 'warning'}
-  class:danger={tone === 'danger'}
->
-  {label}
-</span>
+<span class={['badge', tone !== 'neutral' && tone]}>{label}</span>

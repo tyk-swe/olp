@@ -1,16 +1,17 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
+  import Button from '#lib/components/Button.svelte';
   import NavIcon from '#lib/components/NavIcon.svelte';
 
   let { label, children }: { label: string; children: Snippet } = $props();
 
   const id = $props.id();
-  let trigger: HTMLButtonElement;
   let panel: HTMLDivElement;
 
   function place(event: ToggleEvent) {
     if (event.newState !== 'open') return;
-    const anchor = trigger.getBoundingClientRect();
+    const anchor = panel.ownerDocument.getElementById(`${id}-trigger`)?.getBoundingClientRect();
+    if (!anchor) return;
     const width = panel.offsetWidth;
     const left = Math.max(8, Math.min(anchor.right - width, innerWidth - width - 8));
     const below = anchor.bottom + 4;
@@ -24,15 +25,9 @@
   }
 </script>
 
-<button
-  bind:this={trigger}
-  class="button button-quiet button-icon trigger"
-  type="button"
-  popovertarget="{id}-menu"
-  aria-label={label}
->
+<Button id="{id}-trigger" class="trigger muted" variant="quiet" icon popovertarget="{id}-menu" aria-label={label}>
   <NavIcon name="more" size={18} />
-</button>
+</Button>
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions (Clicks bubble from the menu's own buttons and links, which handle keyboard activation.) -->
 <div
   bind:this={panel}
@@ -47,10 +42,6 @@
 </div>
 
 <style>
-  .trigger {
-    color: var(--foreground-muted);
-  }
-
   .menu {
     position: fixed;
     inset: auto;

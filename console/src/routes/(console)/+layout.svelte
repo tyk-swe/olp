@@ -18,6 +18,7 @@
   import AppShell from '#lib/shell/AppShell.svelte';
   import BrandingHead from '#lib/shell/branding/BrandingHead.svelte';
   import BrandMark from '#lib/shell/BrandMark.svelte';
+  import Button from '#lib/components/Button.svelte';
 
   let { children } = $props();
   const queryClient = useQueryClient();
@@ -98,7 +99,6 @@
 {:else if authentication.phase !== 'authenticated' || !authentication.user}
   <main class="session-gate" aria-busy={authentication.phase === 'anonymous'}>
     {#if authentication.phase === 'anonymous'}
-      <!-- Anonymous here means the redirect to login is still being resolved. -->
       <p role="status">
         <BrandMark size={36} />Verifying your session…
       </p>
@@ -110,9 +110,7 @@
             {authentication.error} Protected console content has not been loaded.
           </p>
         </div>
-        <button class="button button-secondary" type="button" onclick={() => authLifecycle.validateSession()}>
-          Retry
-        </button>
+        <Button onclick={() => authLifecycle.validateSession()}>Retry</Button>
       </div>
     {/if}
   </main>
@@ -133,9 +131,7 @@
               {authentication.error} Previously loaded content is shown. Changes require successful verification.
             </p>
           </div>
-          <button class="button button-secondary" type="button" onclick={() => authLifecycle.validateSession()}>
-            Retry
-          </button>
+          <Button onclick={() => authLifecycle.validateSession()}>Retry</Button>
         </div>
       {/if}
       {@render children()}

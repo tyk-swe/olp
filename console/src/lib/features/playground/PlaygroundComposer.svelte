@@ -1,5 +1,11 @@
 <script lang="ts">
   import RoutingPreferencesForm from '#lib/features/routes/RoutingPreferencesForm.svelte';
+  import Button from '#lib/components/Button.svelte';
+  import CheckField from '#lib/components/CheckField.svelte';
+  import FormActions from '#lib/components/FormActions.svelte';
+  import InputField from '#lib/components/InputField.svelte';
+  import SelectField from '#lib/components/SelectField.svelte';
+  import TextareaField from '#lib/components/TextareaField.svelte';
   import QueryView from '#lib/components/QueryView.svelte';
   import SegmentedRadioGroup from '#lib/components/SegmentedRadioGroup.svelte';
   import PlaygroundDryRun from './PlaygroundDryRun.svelte';
@@ -60,7 +66,7 @@
   }
 </script>
 
-<form class="card composer" onsubmit={playground.submit}>
+<form class="card composer stack" onsubmit={playground.submit}>
   <SegmentedRadioGroup
     label="Composer"
     name="playground-composer"
@@ -92,17 +98,13 @@
           The local trace viewer below does not use a route or request template and starts no session.
         </p>
       {:else}
-        <div class="form-field">
-          <label for="playground-template">Template</label><select
-            id="playground-template"
-            value={playground.templateKey}
-            onchange={(event) => playground.applyTemplate(event.currentTarget.value)}
-          >
-            {#each playgroundTemplates as template (template.key)}<option value={template.key}>
-                {template.label}
-              </option>{/each}
-          </select><small> Loads a request document; tools are never executed. </small>
-        </div>
+        <SelectField
+          label="Template"
+          value={playground.templateKey}
+          hint="Loads a request document; tools are never executed."
+          options={playgroundTemplates.map((template) => ({ value: template.key, label: template.label }))}
+          onchange={(event) => playground.applyTemplate(event.currentTarget.value)}
+        />
       {/if}
     </div>
   {:else}
@@ -146,103 +148,81 @@
         </QueryView>
       </div>
     </div>
-    <div class="form-field">
-      <label for="playground-surface">Client surface</label><select
-        id="playground-surface"
-        bind:value={
-          () => clientSurface,
-          (surface: PlaygroundState['plan']['inspection']['surface']) => {
-            if (surface !== 'native' && surface !== 'bedrock') playground.surface = surface;
-          }
+    <SelectField
+      label="Client surface"
+      bind:value={
+        () => clientSurface,
+        (surface: PlaygroundState['plan']['inspection']['surface']) => {
+          if (surface !== 'native' && surface !== 'bedrock') playground.surface = surface;
         }
-        disabled={surfaceLocked}
-      >
-        {#each Object.entries(surfaceLabels) as [value, label] (value)}
-          <option {value}>{label}</option>
-        {/each}
-        {#if clientSurface === 'native'}<option value="native"> Native </option>{/if}
-      </select>
-      {#if !surfaceLocked}
-        <small>Capability filtering uses this originating protocol.</small>
-      {/if}
-    </div>
+      }
+      disabled={surfaceLocked}
+      hint={surfaceLocked ? undefined : 'Capability filtering uses this originating protocol.'}
+      options={Object.entries(surfaceLabels).map(([value, label]) => ({ value, label }))}
+    >
+      {#if clientSurface === 'native'}<option value="native">Native</option>{/if}
+    </SelectField>
   </div>
   {#if playground.composer === 'basic'}
     <div class="route-grid">
-      <div class="form-field">
-        <label for="playground-temperature">Temperature</label><input
-          id="playground-temperature"
-          bind:value={playground.temperature}
-          inputmode="decimal"
-          autocomplete="off"
-          placeholder="Provider default"
-          aria-describedby="temperature-help"
-        /><small id="temperature-help">0 through 2.</small>
-      </div>
-      <div class="form-field">
-        <label for="playground-max-output">Max output tokens</label><input
-          id="playground-max-output"
-          bind:value={playground.maxOutputTokens}
-          inputmode="numeric"
-          autocomplete="off"
-          placeholder="Provider default"
-          aria-describedby="max-output-help"
-        /><small id="max-output-help">1 through 1048576.</small>
-      </div>
+      <InputField
+        label="Temperature"
+        bind:value={playground.temperature}
+        inputmode="decimal"
+        autocomplete="off"
+        placeholder="Provider default"
+        hint="0 through 2."
+      />
+      <InputField
+        label="Max output tokens"
+        bind:value={playground.maxOutputTokens}
+        inputmode="numeric"
+        autocomplete="off"
+        placeholder="Provider default"
+        hint="1 through 1048576."
+      />
     </div>
-    <div class="form-field">
-      <label for="playground-input">Prompt</label><textarea
-        id="playground-input"
-        bind:value={playground.input}
-        rows="9"
-        onkeydown={submitShortcut}
-        placeholder="Ask the model something…"></textarea>
-    </div>
-    {#if playground.mode === 'tools'}<div class="form-field">
-        <label for="playground-tools">Tools JSON</label><textarea
-          id="playground-tools"
-          bind:value={playground.toolsJson}
-          rows="12"
-          class="mono"
-          onkeydown={submitShortcut}
-          spellcheck="false"></textarea>
-      </div>{/if}
-    {#if playground.mode === 'structured'}<div class="form-field">
-        <label for="playground-schema">JSON Schema</label><textarea
-          id="playground-schema"
-          bind:value={playground.schemaJson}
-          rows="12"
-          class="mono"
-          onkeydown={submitShortcut}
-          spellcheck="false"></textarea>
-      </div>{/if}
-  {:else if playground.operation !== 'realtime' && playground.operation !== 'translation'}
-    <div class="form-field">
-      <label for="playground-raw">Request JSON</label><textarea
-        id="playground-raw"
-        bind:value={playground.rawJson}
-        rows="16"
+    <TextareaField
+      label="Prompt"
+      bind:value={playground.input}
+      rows={9}
+      onkeydown={submitShortcut}
+      placeholder="Ask the model something…"
+    />
+    {#if playground.mode === 'tools'}<TextareaField
+        label="Tools JSON"
+        bind:value={playground.toolsJson}
+        rows={12}
         class="mono"
         onkeydown={submitShortcut}
         spellcheck="false"
-        aria-describedby="raw-help"></textarea>
-      <small id="raw-help">
-        Raw public request body. The route slug above replaces its model field, and provider addresses cannot be set
-        here.
-      </small>
-    </div>
+      />{/if}
+    {#if playground.mode === 'structured'}<TextareaField
+        label="JSON Schema"
+        bind:value={playground.schemaJson}
+        rows={12}
+        class="mono"
+        onkeydown={submitShortcut}
+        spellcheck="false"
+      />{/if}
+  {:else if playground.operation !== 'realtime' && playground.operation !== 'translation'}
+    <TextareaField
+      label="Request JSON"
+      bind:value={playground.rawJson}
+      rows={16}
+      class="mono"
+      onkeydown={submitShortcut}
+      spellcheck="false"
+      hint="Raw public request body. The route slug above replaces its model field, and provider addresses cannot be set here."
+    />
   {/if}
   {#if playground.activeOperation === 'generation'}
     <div class="form-field">
-      <label class="check-field">
-        <input
-          type="checkbox"
-          checked={playground.streamEnabled}
-          disabled={playground.streaming}
-          onchange={(event) => playground.toggleStream(event.currentTarget.checked)}
-        />
-        Stream the response
-      </label>
+      <CheckField
+        label="Stream the response"
+        bind:checked={() => playground.streamEnabled, (checked) => playground.toggleStream(checked)}
+        disabled={playground.streaming}
+      />
       {#if playground.streamEnabled && playground.streamCheck === 'checking'}<small class="inline-status" role="status">
           Checking streaming eligibility…
         </small>{:else if playground.streamEnabled && playground.streamCheckMessage}<small
@@ -263,36 +243,26 @@
   <RoutingPreferencesForm bind:value={playground.routing} id="playground-routing" disabled={running} />
   <PlaygroundDryRun {playground} />
 
-  <div class="form-actions is-sticky">
-    <button
-      class="button button-primary"
-      type="submit"
-      disabled={running || Boolean(playground.plan.submissionError)}
-      aria-busy={running || undefined}
-    >
-      {running ? 'Running…' : 'Run test'}
-    </button>
-    {#if playground.streaming}<button class="button button-secondary" type="button" onclick={playground.cancelStream}>
-        Cancel
-      </button>{/if}
-    {#if playground.streamText || playground.streamDone || playground.streamProblem || playground.mutation.data}<button
-        class="button button-secondary"
-        type="button"
-        onclick={playground.clearResult}
-      >
-        Clear
-      </button>{/if}
+  <FormActions
+    sticky
+    submit="Run test"
+    busyLabel="Running…"
+    busy={running}
+    disabled={Boolean(playground.plan.submissionError)}
+  >
+    {#if playground.streaming}<Button onclick={playground.cancelStream}>Cancel</Button>{/if}
+    {#if playground.streamText || playground.streamDone || playground.streamProblem || playground.mutation.data}
+      <Button onclick={playground.clearResult}>Clear</Button>
+    {/if}
     <span class="shortcut-hint" aria-hidden="true">
       <kbd>{isMac ? '⌘' : 'Ctrl'}</kbd><kbd>↵</kbd>
     </span>
-  </div>
+  </FormActions>
 </form>
 
 <style>
   .composer {
-    display: grid;
     min-width: 0;
-    gap: var(--space);
     padding: var(--pad-card);
   }
   .route-grid {
@@ -316,9 +286,6 @@
     font-family: var(--font-mono);
   }
   .policy-note {
-    color: var(--warning);
-  }
-  .form-field small.policy-note {
     color: var(--warning);
   }
   @media (max-width: 40rem) {

@@ -43,9 +43,7 @@ export function publicGatewayHeaders(key: string, extra?: Readonly<Record<string
 
 export function parseNativeValue(source: string, fallbackError: string, maxBytes?: number): Outcome<NativeValue> {
   const result = captureResult(() => parseNativeJSON(source, maxBytes));
-  if (!result.ok) {
-    return fail(result.error instanceof Error ? result.error.message : fallbackError);
-  }
+  if (!result.ok) return fail(result.error instanceof Error ? result.error.message : fallbackError);
   return { ok: true, value: result.value };
 }
 

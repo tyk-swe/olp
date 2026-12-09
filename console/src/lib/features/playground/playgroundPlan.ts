@@ -100,19 +100,14 @@ function resolveClient(
   if (operation === 'realtime') return { kind: 'realtime' };
   if (operation === 'translation') return { kind: 'audio' };
   const advanced = input.composer === 'advanced';
-  if (!input.strict && !publicNativeOperations.has(operation)) {
-    return { kind: 'composer', advanced };
-  }
+  if (!input.strict && !publicNativeOperations.has(operation)) return { kind: 'composer', advanced };
   if (advanced && operation === 'generation' && input.surface === 'openai') {
-    if (input.template === 'legacy-completions') {
+    if (input.template === 'legacy-completions')
       return { kind: 'native', operation: 'completions', dialect: 'openai-completions' };
-    }
     return { kind: 'strict' };
   }
   const nativeOp = nativeOperationFor(operation);
-  if (advanced && hasNativeDialects && nativeOp) {
-    return { kind: 'native', operation: nativeOp, dialect: nativeDialect };
-  }
+  if (advanced && hasNativeDialects && nativeOp) return { kind: 'native', operation: nativeOp, dialect: nativeDialect };
   return { kind: 'unavailable' };
 }
 
@@ -121,21 +116,15 @@ function resolveSubmissionError(
   operation: PlaygroundOperation,
   client: PlaygroundClient
 ): string | null {
-  if (input.composer === 'advanced' && !input.operationKnown) {
+  if (input.composer === 'advanced' && !input.operationKnown)
     return `The route does not offer the ${operation} operation.`;
-  }
-  if (input.strict && operation !== 'realtime') {
-    return 'Use the qualified public client below for this strict route.';
-  }
-  if (client.kind === 'audio') {
-    return 'Use the audio upload form below.';
-  }
+  if (input.strict && operation !== 'realtime') return 'Use the qualified public client below for this strict route.';
+  if (client.kind === 'audio') return 'Use the audio upload form below.';
   if (client.kind === 'realtime') {
     return 'Use the local realtime event viewer below; it does not open a provider session.';
   }
-  if (client.kind !== 'composer' || operation === 'classification' || operation === 'scoring') {
+  if (client.kind !== 'composer' || operation === 'classification' || operation === 'scoring')
     return 'Use the public native client below with a route certified for this operation.';
-  }
   return null;
 }
 

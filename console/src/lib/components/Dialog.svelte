@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount, type Snippet } from 'svelte';
+  import Button from '#lib/components/Button.svelte';
   import NavIcon from '#lib/components/NavIcon.svelte';
 
   let {
@@ -72,15 +73,9 @@
     <div class="header-group">
       <header>
         <h2 id="{id}-title">{title}</h2>
-        <button
-          class="close button button-quiet button-icon button-sm"
-          type="button"
-          aria-label="Close"
-          disabled={busy || undefined}
-          onclick={close}
-        >
+        <Button class="close" variant="quiet" icon small aria-label="Close" disabled={busy} onclick={close}>
           <NavIcon name="close" size={16} />
-        </button>
+        </Button>
       </header>
       {#if description}<p id="{id}-description" class="description">
           {description}
@@ -223,7 +218,7 @@
     padding: 0.75rem 1.5rem 1.5rem;
   }
 
-  .close {
+  header :global(.close) {
     margin: -0.25rem -0.5rem 0 0;
   }
 

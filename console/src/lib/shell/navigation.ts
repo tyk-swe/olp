@@ -1,13 +1,15 @@
-import { resolve } from '$app/paths';
+import type { Path } from '$app/types';
 import { activeTab, isAtOrBelow } from '#lib/components/tabLinks.js';
 import { allows, type Grant } from '#lib/session/authorization.js';
 import type { IconName } from '#lib/components/icons.js';
+import type { ManagementRoute } from '#lib/management/requirements.js';
 import { BUILD_SECTION } from '#lib/shell/navigation-tree/build.js';
 import { AGENTS_SECTION } from '#lib/shell/navigation-tree/agents.js';
 import { ACCESS_SECTION } from '#lib/shell/navigation-tree/access.js';
 import { SPEND_SECTION } from '#lib/shell/navigation-tree/spend.js';
 import { OBSERVE_SECTION } from '#lib/shell/navigation-tree/observe.js';
 import { OVERVIEW, PLAYGROUND, PROFILE, SETTINGS } from '#lib/shell/navigation-tree/pinned.js';
+import { tab } from '#lib/shell/navigation-tree/helpers.js';
 import type { NavigationItem, NavigationLeaf, NavigationSection } from '#lib/shell/navigation-tree/types.js';
 
 export type VisibleItem = {
@@ -33,42 +35,18 @@ export const NAVIGATION_SECTIONS: readonly NavigationSection[] = [
   OBSERVE_SECTION
 ];
 
+const createAction = (label: string, path: Path, icon: IconName, route: ManagementRoute) => ({
+  ...tab(label, path, route),
+  group: 'Create',
+  icon
+});
+
 const CREATE_ACTIONS: readonly (PaletteEntry & NavigationLeaf)[] = [
-  {
-    label: 'Add a provider',
-    href: resolve('providers/new'),
-    group: 'Create',
-    icon: 'provider',
-    route: 'POST /api/v1/providers'
-  },
-  {
-    label: 'Create a route',
-    href: resolve('routes/new'),
-    group: 'Create',
-    icon: 'route',
-    route: 'POST /api/v1/route-drafts'
-  },
-  {
-    label: 'Create an API key',
-    href: resolve('keys/new'),
-    group: 'Create',
-    icon: 'key',
-    route: 'POST /api/v1/api-keys'
-  },
-  {
-    label: 'Invite a member',
-    href: resolve('members/invitations'),
-    group: 'Create',
-    icon: 'access',
-    route: 'POST /api/v1/invitations'
-  },
-  {
-    label: 'Start an investigation',
-    href: resolve('investigations/new'),
-    group: 'Create',
-    icon: 'search',
-    route: 'POST /api/v1/investigations'
-  }
+  createAction('Add a provider', 'providers/new', 'provider', 'POST /api/v1/providers'),
+  createAction('Create a route', 'routes/new', 'route', 'POST /api/v1/route-drafts'),
+  createAction('Create an API key', 'keys/new', 'key', 'POST /api/v1/api-keys'),
+  createAction('Invite a member', 'members/invitations', 'access', 'POST /api/v1/invitations'),
+  createAction('Start an investigation', 'investigations/new', 'search', 'POST /api/v1/investigations')
 ];
 
 const leafVisible = (leaf: NavigationLeaf, grant: Grant) => !leaf.route || allows(grant, leaf.route);

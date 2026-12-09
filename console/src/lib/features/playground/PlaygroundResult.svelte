@@ -46,7 +46,7 @@
   </dl>
 {/snippet}
 
-<section class="card result" aria-labelledby="result-title" aria-live="polite">
+<section class="card result stack" aria-labelledby="result-title" aria-live="polite">
   <div class="result-heading">
     <h2 id="result-title">Result</h2>
     {#if response && !playground.mutation.isPending}<span class="badge success">
@@ -133,9 +133,7 @@
 
 <style>
   .result {
-    display: grid;
     min-width: 0;
-    gap: var(--space);
     padding: var(--pad-card);
   }
   .result-heading,

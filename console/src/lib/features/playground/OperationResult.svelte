@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Button from '#lib/components/Button.svelte';
   import ScrollTable from '#lib/components/ScrollTable.svelte';
   import { stringifyNativeJSON } from '#lib/nativeJson.js';
   import { downloadBlob } from '#lib/download.js';
@@ -90,9 +91,7 @@
         : 'Decoded JSON value; numeric spelling is retained when supplied by the current server.'}
     </p>
     <pre class="code-block" data-testid="native-operation-result">{raw}</pre>
-    <button type="button" class="button button-secondary button-sm" onclick={download}>
-      Download native result JSON
-    </button>
+    <Button small onclick={download}>Download native result JSON</Button>
   </details>
 </div>
 

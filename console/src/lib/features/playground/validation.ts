@@ -58,13 +58,11 @@ export function parseTools(value: string): Outcome<PlaygroundTool[] | undefined>
   if (!value.trim()) return { ok: true, value: undefined };
   const parsed = parseJson(value);
   if (!parsed.ok) return parsed;
-  if (!Array.isArray(parsed.value)) {
+  if (!Array.isArray(parsed.value))
     return fail('Tools must be an array of name, description, and input_schema objects.');
-  }
   const tools = parsed.value.map(parseTool);
-  if (tools.some((tool) => tool === null)) {
+  if (tools.some((tool) => tool === null))
     return fail('Tools must be an array of name, description, and input_schema objects.');
-  }
   return { ok: true, value: tools.filter((tool): tool is PlaygroundTool => tool !== null) };
 }
 
@@ -72,9 +70,7 @@ export function parseResponseSchema(value: string): Outcome<PlaygroundResponseSc
   if (!value.trim()) return { ok: true, value: undefined };
   const parsed = parseJson(value);
   if (!parsed.ok) return parsed;
-  if (!isJsonObject(parsed.value)) {
-    return fail('The response schema must be a JSON object.');
-  }
+  if (!isJsonObject(parsed.value)) return fail('The response schema must be a JSON object.');
   return { ok: true, value: { type: 'json_schema', name: 'playground_response', strict: true, schema: parsed.value } };
 }
 
@@ -82,9 +78,8 @@ export function parseTemperature(value: string): Outcome<number | undefined> {
   const trimmed = value.trim();
   if (!trimmed) return { ok: true, value: undefined };
   const temperature = Number(trimmed);
-  if (!Number.isFinite(temperature) || temperature < 0 || temperature > 2) {
+  if (!Number.isFinite(temperature) || temperature < 0 || temperature > 2)
     return fail('Temperature must be from 0 through 2.');
-  }
   return { ok: true, value: temperature };
 }
 
@@ -92,9 +87,8 @@ export function parseMaxOutputTokens(value: string): Outcome<number | undefined>
   const trimmed = value.trim();
   if (!trimmed) return { ok: true, value: undefined };
   const tokens = Number(trimmed);
-  if (!Number.isInteger(tokens) || tokens < 1 || tokens > 1_048_576) {
+  if (!Number.isInteger(tokens) || tokens < 1 || tokens > 1_048_576)
     return fail('Maximum output tokens must be from 1 through 1048576.');
-  }
   return { ok: true, value: tokens };
 }
 
@@ -116,14 +110,10 @@ function parseAdvancedRequest(
   model: string,
   rawJson: string
 ): Outcome<Record<string, unknown>> {
-  if (operation === 'translation') {
-    return { ok: true, value: { model } };
-  }
+  if (operation === 'translation') return { ok: true, value: { model } };
   const raw = parseNativeValue(rawJson, 'The request document must be valid JSON.');
   if (!raw.ok) return raw;
-  if (!nativeObject(raw.value)) {
-    return fail('The request document must be a JSON object.');
-  }
+  if (!nativeObject(raw.value)) return fail('The request document must be a JSON object.');
   return { ok: true, value: raw.value };
 }
 
@@ -178,9 +168,7 @@ export function buildInspectionInput(input: InspectionRequestInput): Outcome<Ins
     seed: input.simulateSeed,
     clientContract: input.plan.inspection.clientContract
   };
-  if (input.composer !== 'advanced' || input.plan.kind === 'realtime') {
-    return { ok: true, value: base };
-  }
+  if (input.composer !== 'advanced' || input.plan.kind === 'realtime') return { ok: true, value: base };
   const dialect = input.plan.inspection.dialect;
   const request =
     input.plan.inspection.registeredNative || dialect === 'openai-completions'

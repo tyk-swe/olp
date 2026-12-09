@@ -1,5 +1,6 @@
 <script lang="ts">
   import { resolve } from '$app/paths';
+  import Button from '#lib/components/Button.svelte';
   import Callout from '#lib/components/Callout.svelte';
   import NavIcon from '#lib/components/NavIcon.svelte';
   import type { SetupProgress } from './setupProgress';
@@ -25,16 +26,14 @@
     aria-valuemax="5"
     aria-valuenow={progress.settled ? progress.completeCount : undefined}
   >
-    <span class={`progress-${progress.completeCount}`}></span>
+    <span style:transform={`scaleX(${progress.completeCount / 5})`}></span>
   </div>
 
   {#if progress.failed}
     <div class="failure">
       <Callout tone="danger">
         Setup progress could not be refreshed.
-        {#snippet actions()}<button class="button button-secondary button-sm" type="button" onclick={onRetry}>
-            Try again
-          </button>{/snippet}
+        {#snippet actions()}<Button small onclick={onRetry}>Try again</Button>{/snippet}
       </Callout>
     </div>
   {/if}
@@ -93,25 +92,6 @@
     background: var(--foreground);
     transform-origin: left;
     transition: transform var(--duration-dialog) var(--ease-out);
-  }
-
-  .progress-0 {
-    transform: scaleX(0);
-  }
-  .progress-1 {
-    transform: scaleX(0.2);
-  }
-  .progress-2 {
-    transform: scaleX(0.4);
-  }
-  .progress-3 {
-    transform: scaleX(0.6);
-  }
-  .progress-4 {
-    transform: scaleX(0.8);
-  }
-  .progress-5 {
-    transform: scaleX(1);
   }
 
   .failure,

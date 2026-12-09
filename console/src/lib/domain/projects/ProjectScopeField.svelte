@@ -8,17 +8,7 @@
     id = 'project-scope',
     disabled = false,
     unassigned
-  }: {
-    value: string;
-    id?: string;
-    disabled?: boolean;
-    /**
-     * Whether the installation-wide (unassigned) boundary is offered. It
-     * defaults to the member's installation reach; a resource whose
-     * installation-wide form needs more narrows it.
-     */
-    unassigned?: boolean;
-  } = $props();
+  }: { value: string; id?: string; disabled?: boolean; unassigned?: boolean } = $props();
 
   const access = useRole();
   const globalScope = $derived(access.user?.access_scope !== 'assigned');

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Button from '#lib/components/Button.svelte';
   import Callout from '#lib/components/Callout.svelte';
   import EmptyState from '#lib/components/EmptyState.svelte';
   import QueryView from '#lib/components/QueryView.svelte';
@@ -36,13 +37,7 @@
   {:else if services.error}
     <Callout tone="danger">
       Request history capabilities are unavailable.
-      {#snippet actions()}<button
-          class="button button-secondary button-sm"
-          type="button"
-          onclick={() => services.retry()}
-        >
-          Try again
-        </button>{/snippet}
+      {#snippet actions()}<Button small onclick={() => services.retry()}>Try again</Button>{/snippet}
     </Callout>
   {:else if !services.limitsEnforced}
     <EmptyState title="Request history is not retained yet">

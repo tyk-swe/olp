@@ -1,5 +1,7 @@
 <script lang="ts">
+  import Button from '#lib/components/Button.svelte';
   import Callout from '#lib/components/Callout.svelte';
+  import TextareaField from '#lib/components/TextareaField.svelte';
   import { parseRealtimeTrace, type RealtimeTraceResult } from './realtimeTrace';
 
   let source = $state(
@@ -19,11 +21,8 @@
     runs no inference, opens no realtime session and sends no event content to the gateway. Browsers cannot send the
     bearer header the public realtime endpoint requires, so capture the trace with a supported SDK.
   </p>
-  <div class="form-field">
-    <label for="realtime-events">Native event JSON</label>
-    <textarea id="realtime-events" class="mono" bind:value={source} rows="9" spellcheck="false"></textarea>
-  </div>
-  <button class="button button-secondary" type="button" onclick={inspect}> Inspect event order locally </button>
+  <TextareaField label="Native event JSON" class="mono" bind:value={source} rows={9} spellcheck="false" />
+  <Button class="self-start" onclick={inspect}>Inspect event order locally</Button>
   {#if trace && !trace.ok}
     <Callout tone="danger">{trace.error}</Callout>
   {:else if trace && trace.value.length}

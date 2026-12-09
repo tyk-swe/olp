@@ -109,15 +109,9 @@ function describeVectorStorage(observed: unknown, dtype: string, declared: strin
       storageShape: `${observed.length} index/value pairs`
     };
   }
-  if (isNestedArray(observed)) {
-    return formatMultivectorShape(observed, declared);
-  }
-  if (Array.isArray(observed)) {
-    return formatDenseArrayShape(observed.length, dtype, declared);
-  }
-  if (typeof observed === 'string') {
-    return formatBase64Shape(observed, dtype, declared);
-  }
+  if (isNestedArray(observed)) return formatMultivectorShape(observed, declared);
+  if (Array.isArray(observed)) return formatDenseArrayShape(observed.length, dtype, declared);
+  if (typeof observed === 'string') return formatBase64Shape(observed, dtype, declared);
   return { layout: 'Native / unknown', logicalShape: declared ?? 'Unknown', storageShape: 'Unknown' };
 }
 

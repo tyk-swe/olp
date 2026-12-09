@@ -1,5 +1,7 @@
 <script lang="ts">
+  import Button from '#lib/components/Button.svelte';
   import ScrollTable from '#lib/components/ScrollTable.svelte';
+  import StatusBadge from '#lib/components/StatusBadge.svelte';
   import { formatBytes, formatDate, shortDigest } from '#lib/format.js';
   import { indexEntryForDigest, pluginTitle } from './pluginIndex.js';
   import type { Plugin } from './api';
@@ -24,15 +26,30 @@
   const approved = $derived(Boolean(plugin.approved_at));
   const headingId = $derived(`plugin-${plugin.digest}`);
   const status = $derived(plugin.approved_at ? 'Approved' : 'Pending approval');
+  const approving = $derived(actionKey === `approve-${plugin.digest}`);
+  const uninstalling = $derived(actionKey === `uninstall-${plugin.digest}`);
 </script>
+
+{#snippet fact(term: string, date: string | null | undefined, person: string | null)}
+  <div>
+    <dt>{term}</dt>
+    <dd>{formatDate(date)}<br /><small>by {person}</small></dd>
+  </div>
+{/snippet}
+
+{#snippet originList()}
+  <ul class="origins">
+    {#each plugin.manifest.origins as origin (origin)}
+      <li><code>{origin}</code></li>
+    {/each}
+  </ul>
+{/snippet}
 
 <article class="card stack-card plugin" aria-labelledby={headingId}>
   <header>
     <div>
       <h2 id={headingId}>{pluginTitle(plugin)}</h2>
-      {#if plugin.manifest.description}<p class="section-help">
-          {plugin.manifest.description}
-        </p>{/if}
+      {#if plugin.manifest.description}<p class="section-help">{plugin.manifest.description}</p>{/if}
       <p class="listing">
         {listed
           ? `Listed in the reviewed plugin index as ${listed.plugin.name} ${listed.release.version}.`
@@ -40,11 +57,9 @@
       </p>
     </div>
     <div class="badges">
-      {#if plugin.manifest.capabilities?.guardrail}<span class="badge"> Guardrail </span>{/if}
-      {#if plugin.manifest.capabilities?.route_predicate}<span class="badge"> Route predicate </span>{/if}
-      <span class="badge" class:success={approved} class:warning={!approved}>
-        {status}
-      </span>
+      {#if plugin.manifest.capabilities?.guardrail}<StatusBadge label="Guardrail" />{/if}
+      {#if plugin.manifest.capabilities?.route_predicate}<StatusBadge label="Route predicate" />{/if}
+      <StatusBadge label={status} tone={approved ? 'success' : 'warning'} />
     </div>
   </header>
   <dl class="facts">
@@ -67,24 +82,8 @@
       <dt>Size</dt>
       <dd>{formatBytes(plugin.size_bytes)}</dd>
     </div>
-    <div>
-      <dt>Installed</dt>
-      <dd>
-        {formatDate(plugin.installed_at)}<br /><small>
-          by {plugin.installed_by_email}
-        </small>
-      </dd>
-    </div>
-    {#if approved}
-      <div>
-        <dt>Approved</dt>
-        <dd>
-          {formatDate(plugin.approved_at)}<br /><small>
-            by {plugin.approved_by_email}
-          </small>
-        </dd>
-      </div>
-    {/if}
+    {@render fact('Installed', plugin.installed_at, plugin.installed_by_email)}
+    {#if approved}{@render fact('Approved', plugin.approved_at, plugin.approved_by_email)}{/if}
   </dl>
   <div class="declarations">
     <section aria-labelledby={`${headingId}-profiles`}>
@@ -94,19 +93,17 @@
           <table class="data-table">
             <thead>
               <tr>
-                <th>Profile</th><th>Label</th><th>Dialect</th><th> Authentication </th><th>Address</th>
+                <th>Profile</th><th>Label</th><th>Dialect</th><th>Authentication</th><th>Address</th>
               </tr>
             </thead>
             <tbody>
               {#each plugin.manifest.profiles as profile (profile.id)}
                 <tr>
-                  <td><code>{profile.id}</code></td><td>{profile.label}</td><td>
-                    <code>{profile.dialect}</code>
-                  </td><td>
-                    {profile.grant ? 'Grant, enrolled by the plugin' : 'Static credential'}
-                  </td><td>
-                    <code class="address">{profile.hosting.address}</code>
-                  </td>
+                  <td><code>{profile.id}</code></td>
+                  <td>{profile.label}</td>
+                  <td><code>{profile.dialect}</code></td>
+                  <td>{profile.grant ? 'Grant, enrolled by the plugin' : 'Static credential'}</td>
+                  <td><code class="address">{profile.hosting.address}</code></td>
                 </tr>
               {/each}
             </tbody>
@@ -119,11 +116,7 @@
     <section aria-labelledby={`${headingId}-origins`}>
       <h3 id={`${headingId}-origins`}>Declared origins</h3>
       {#if plugin.manifest.origins.length}
-        <ul class="origins">
-          {#each plugin.manifest.origins as origin (origin)}
-            <li><code>{origin}</code></li>
-          {/each}
-        </ul>
+        {@render originList()}
       {:else}
         <p class="muted">None. This plugin reaches no upstream origin.</p>
       {/if}
@@ -138,44 +131,24 @@
           {plugin.manifest.origins.length === 1 ? 'this origin' : `these ${plugin.manifest.origins.length} origins`}.
           Its origins never change for this digest.
         </p>
-        {#if plugin.manifest.origins.length}
-          <ul class="origins">
-            {#each plugin.manifest.origins as origin (origin)}
-              <li><code>{origin}</code></li>
-            {/each}
-          </ul>
-        {/if}
+        {#if plugin.manifest.origins.length}{@render originList()}{/if}
         <div class="form-actions">
-          <button
-            class="button button-primary"
-            type="button"
-            aria-busy={actionKey === `approve-${plugin.digest}`}
-            disabled={Boolean(actionKey)}
-            onclick={() => approve(plugin)}
-          >
-            {actionKey === `approve-${plugin.digest}` ? 'Approving…' : 'Approve origins'}
-          </button><button class="button button-quiet" type="button" onclick={() => (reviewing = '')}> Cancel </button>
+          <Button variant="primary" busy={approving} disabled={Boolean(actionKey)} onclick={() => approve(plugin)}>
+            {approving ? 'Approving…' : 'Approve origins'}
+          </Button>
+          <Button variant="quiet" onclick={() => (reviewing = '')}>Cancel</Button>
         </div>
       </section>
     {/if}
     <div class="form-actions">
-      {#if !approved && reviewing !== plugin.digest}<button
-          class="button button-primary"
-          type="button"
-          disabled={Boolean(actionKey)}
-          onclick={() => (reviewing = plugin.digest)}
-        >
+      {#if !approved && reviewing !== plugin.digest}
+        <Button variant="primary" disabled={Boolean(actionKey)} onclick={() => (reviewing = plugin.digest)}>
           Review and approve
-        </button>{/if}
-      <button
-        class="button button-danger"
-        type="button"
-        aria-busy={actionKey === `uninstall-${plugin.digest}`}
-        disabled={Boolean(actionKey)}
-        onclick={() => uninstall(plugin)}
-      >
-        {actionKey === `uninstall-${plugin.digest}` ? 'Uninstalling…' : 'Uninstall'}
-      </button>
+        </Button>
+      {/if}
+      <Button variant="danger" busy={uninstalling} disabled={Boolean(actionKey)} onclick={() => uninstall(plugin)}>
+        {uninstalling ? 'Uninstalling…' : 'Uninstall'}
+      </Button>
     </div>
   {/if}
 </article>
