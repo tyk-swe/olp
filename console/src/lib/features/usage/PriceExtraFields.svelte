@@ -168,6 +168,7 @@
   }
   legend {
     margin-bottom: var(--space-tight);
+    padding: 0;
     font-weight: 600;
   }
   .component-rows {

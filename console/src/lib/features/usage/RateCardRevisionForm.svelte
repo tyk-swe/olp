@@ -119,6 +119,7 @@
   }
   legend {
     margin-bottom: 0.75rem;
+    padding: 0;
     font-weight: 600;
   }
   .explicit-price > :global(.button) {

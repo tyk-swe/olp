@@ -196,13 +196,11 @@
     />
     <SelectField label="On evaluation error" options={onErrorOptions} bind:value={draft.onError} />
     <FormErrorSummary full message={error} />
-    <div class="full">
-      <FormActions sticky submit="Save draft" busy={saveMutation.busy} disabled={busy}>
-        {#if selected}<Button busy={activateMutation.busy} disabled={busy} onclick={activateDefinitionRevision}>
-            Activate revision {selected.revision}
-          </Button>{/if}
-      </FormActions>
-    </div>
+    <FormActions sticky submit="Save draft" busy={saveMutation.busy} disabled={busy}>
+      {#if selected}<Button busy={activateMutation.busy} disabled={busy} onclick={activateDefinitionRevision}>
+          Activate revision {selected.revision}
+        </Button>{/if}
+    </FormActions>
   </form>
   {#if draft.creatingCredential}<CredentialsPanel
       {projects}
@@ -222,5 +220,9 @@
 
   .replacement {
     justify-self: start;
+  }
+
+  form > :global(.form-actions) {
+    grid-column: 1 / -1;
   }
 </style>

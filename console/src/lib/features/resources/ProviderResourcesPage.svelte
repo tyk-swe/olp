@@ -1,7 +1,6 @@
 <script lang="ts">
   import { createQuery, keepPreviousData } from '@tanstack/svelte-query';
   import Button from '#lib/components/Button.svelte';
-  import FormActions from '#lib/components/FormActions.svelte';
   import InputField from '#lib/components/InputField.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
   import PageHeader from '#lib/components/PageHeader.svelte';
@@ -92,7 +91,9 @@
   <InputField label="State" placeholder="All states" bind:value={resourceState} />
   <InputField label="API key ID" class="mono" placeholder="All keys" bind:value={apiKeyId} />
   <InputField label="Provider ID" class="mono" placeholder="All providers" bind:value={providerId} />
-  <FormActions submit="Apply filters" onCancel={clear} cancelLabel="Clear" />
+  <div class="form-actions">
+    <Button type="submit">Apply filters</Button><Button variant="quiet" onclick={clear}>Clear</Button>
+  </div>
 </form>
 {#if selected}{#key selected.id}<div tabindex="-1" use:reveal>
       <RetainedResourceControls

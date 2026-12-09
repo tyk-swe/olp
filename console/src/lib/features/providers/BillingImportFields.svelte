@@ -1,7 +1,6 @@
 <script lang="ts">
   import Button from '#lib/components/Button.svelte';
   import CheckField from '#lib/components/CheckField.svelte';
-  import FormActions from '#lib/components/FormActions.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
   import InputField from '#lib/components/InputField.svelte';
   import TextareaField from '#lib/components/TextareaField.svelte';
@@ -174,12 +173,13 @@
       {/if}
       <CheckField label="Enabled" bind:checked={form.enabled} />
     </div>
-    <FormActions submit={editing ? 'Save import' : 'Create import'} busyLabel="Saving…" {busy}>
+    <div class="form-actions">
+      <Button type="submit" {busy}>{busy ? 'Saving…' : editing ? 'Save import' : 'Create import'}</Button>
       {#if editing}
         <Button disabled={busy || !savedEnabled} onclick={onRunNow}>Run now</Button>
         <Button variant="quiet" disabled={busy} onclick={onRemove}>Remove</Button>
       {/if}
-    </FormActions>
+    </div>
     {#if editing && !savedEnabled}
       <p class="section-help">Enable and save the billing import to run it manually.</p>
     {/if}

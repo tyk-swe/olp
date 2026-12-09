@@ -18,9 +18,6 @@
 :where(fieldset) {
   min-width: 0;
   margin: 0;
-}
-
-:where(fieldset, legend) {
   padding: 0;
 }
 

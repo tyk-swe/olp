@@ -64,6 +64,7 @@
         <div class="target-fields">
           <SelectField
             label="Provider model"
+            full
             bind:value={target.providerModelId}
             onchange={editor.touch}
             disabled={!editor.canManage || !inventoryReady}

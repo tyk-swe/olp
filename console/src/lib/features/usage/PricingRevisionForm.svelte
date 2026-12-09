@@ -97,3 +97,9 @@
     disabled={!canEdit || !limitsEnforced || !form.providerKind || kindsError}
   />
 </form>
+
+<style>
+  small {
+    font-size: var(--text-caption);
+  }
+</style>

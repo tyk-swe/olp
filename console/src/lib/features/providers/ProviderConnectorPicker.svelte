@@ -96,6 +96,7 @@
 
   legend {
     margin-bottom: 0.75rem;
+    padding: 0;
     font-weight: 600;
   }
 

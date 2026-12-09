@@ -43,6 +43,7 @@
 <style>
   legend {
     margin-bottom: 0.375rem;
+    padding: 0;
     font-weight: 500;
   }
   .segmented-root {
