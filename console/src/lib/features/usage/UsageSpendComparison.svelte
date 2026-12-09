@@ -2,6 +2,9 @@
   import { createQuery } from '@tanstack/svelte-query';
   import { projectQueries } from '#lib/domain/projects/queries.js';
   import QueryView from '#lib/components/QueryView.svelte';
+  import Button from '#lib/components/Button.svelte';
+  import InputField from '#lib/components/InputField.svelte';
+  import SelectField from '#lib/components/SelectField.svelte';
   import ScrollTable from '#lib/components/ScrollTable.svelte';
   import { formatBudget, formatCost } from '#lib/format.js';
   import { errorMessage } from '#lib/management/http.js';
@@ -96,26 +99,16 @@
     start and an exclusive end.
   </p>
   <form class="filter-bar" onsubmit={compare}>
-    <label class="form-field">
-      Project
-      <select bind:value={draft.project} required>
-        <option value="">Select a project</option>
-        {#each projects.data ?? [] as project (project.id)}
-          <option value={project.id}>{project.name}</option>
-        {/each}
-      </select>
-    </label>
-    <label class="form-field">
-      From (UTC)
-      <input type="date" bind:value={draft.start} required />
-    </label>
-    <label class="form-field">
-      To (UTC, exclusive)
-      <input type="date" bind:value={draft.end} max={today()} required />
-    </label>
-    <button class="button button-primary" type="submit" disabled={comparison.isFetching || projects.isPending}>
-      Compare
-    </button>
+    <SelectField
+      label="Project"
+      placeholder="Select a project"
+      options={(projects.data ?? []).map((project) => ({ value: project.id, label: project.name }))}
+      required
+      bind:value={draft.project}
+    />
+    <InputField label="From (UTC)" type="date" required bind:value={draft.start} />
+    <InputField label="To (UTC, exclusive)" type="date" max={today()} required bind:value={draft.end} />
+    <Button type="submit" variant="primary" disabled={comparison.isFetching || projects.isPending}>Compare</Button>
   </form>
   {#if projects.isError}
     <p class="inline-problem" role="alert">

@@ -27,6 +27,13 @@
   }
 </script>
 
+{#snippet fact(term: string, value: string)}
+  <div>
+    <dt>{term}</dt>
+    <dd>{value}</dd>
+  </div>
+{/snippet}
+
 <section class="section" aria-labelledby="providers-title">
   <div class="section-heading">
     <div>
@@ -59,7 +66,7 @@
     {#snippet empty()}
       <EmptyState title="No providers yet">Health appears here once a provider is connected.</EmptyState>
     {/snippet}
-    <div class="provider-grid" aria-busy={providers.isPlaceholderData || undefined}>
+    <div class="provider-grid stack" aria-busy={providers.isPlaceholderData || undefined}>
       {#each providers.data?.items ?? [] as provider (provider.provider_id)}
         <article class="card provider-card">
           <div class="provider-heading">
@@ -74,28 +81,13 @@
             </span>
           </div>
           <dl class="outcomes">
-            <div>
-              <dt>Success rate</dt>
-              <dd>
-                {percent(provider.success_count, provider.attempt_count)}
-              </dd>
-            </div>
-            <div>
-              <dt>Average latency</dt>
-              <dd>
-                {provider.average_latency_ms == null ? '—' : `${provider.average_latency_ms.toFixed(0)} ms`}
-              </dd>
-            </div>
-            <div>
-              <dt>Rate limited</dt>
-              <dd>{provider.rate_limit_count}</dd>
-            </div>
-            <div>
-              <dt>5xx / transport</dt>
-              <dd>
-                {provider.server_error_count} / {provider.transport_error_count}
-              </dd>
-            </div>
+            {@render fact('Success rate', percent(provider.success_count, provider.attempt_count))}
+            {@render fact(
+              'Average latency',
+              provider.average_latency_ms == null ? '—' : `${provider.average_latency_ms.toFixed(0)} ms`
+            )}
+            {@render fact('Rate limited', String(provider.rate_limit_count))}
+            {@render fact('5xx / transport', `${provider.server_error_count} / ${provider.transport_error_count}`)}
           </dl>
           <dl class="activity">
             <div>
@@ -108,12 +100,10 @@
                   </small>{/if}
               </dd>
             </div>
-            <div>
-              <dt>Last live attempt</dt>
-              <dd>
-                {provider.last_attempt_at ? formatDate(provider.last_attempt_at) : 'No traffic in this window'}
-              </dd>
-            </div>
+            {@render fact(
+              'Last live attempt',
+              provider.last_attempt_at ? formatDate(provider.last_attempt_at) : 'No traffic in this window'
+            )}
           </dl>
         </article>
       {/each}
@@ -134,9 +124,7 @@
     width: auto;
   }
   .provider-grid {
-    display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: var(--space);
   }
   .provider-card {
     padding: var(--pad-card);

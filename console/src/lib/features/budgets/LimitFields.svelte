@@ -1,34 +1,29 @@
 <script lang="ts">
+  import InputField from '#lib/components/InputField.svelte';
+  import SelectField from '#lib/components/SelectField.svelte';
   import { costBasisLabels, limitFields, type LimitForm } from './limitForm';
   let {
     form = $bindable(),
-    prefix,
     allowInheritedBasis = false
   }: { form: LimitForm; prefix: string; allowInheritedBasis?: boolean } = $props();
 </script>
 
 <div class="limits-grid">
   {#each limitFields as field (field.key)}
-    <div class="form-field">
-      <label for={`${prefix}-${field.key}`}>{field.label}</label>
-      <input
-        id={`${prefix}-${field.key}`}
-        type="text"
-        inputmode={field.numeric ? 'numeric' : 'decimal'}
-        bind:value={form[field.key]}
-        placeholder="Unlimited"
-      />
-    </div>
+    <InputField
+      label={field.label}
+      type="text"
+      inputmode={field.numeric ? 'numeric' : 'decimal'}
+      placeholder="Unlimited"
+      bind:value={form[field.key]}
+    />
   {/each}
-  <div class="form-field">
-    <label for={`${prefix}-cost-basis`}>Budget basis</label>
-    <select id={`${prefix}-cost-basis`} bind:value={form.cost_basis}>
-      {#if allowInheritedBasis}<option value=""> Use default </option>{/if}
-      {#each Object.entries(costBasisLabels) as [value, label] (value)}
-        <option {value}>{label}</option>
-      {/each}
-    </select>
-  </div>
+  <SelectField
+    label="Budget basis"
+    placeholder={allowInheritedBasis ? 'Use default' : undefined}
+    options={costBasisLabels}
+    bind:value={form.cost_basis}
+  />
 </div>
 
 <style>

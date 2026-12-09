@@ -1,12 +1,12 @@
 <script lang="ts">
-  import Callout from '#lib/components/Callout.svelte';
+  import Button from '#lib/components/Button.svelte';
+  import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import Dialog from '#lib/components/Dialog.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
   import InputField from '#lib/components/InputField.svelte';
   import ProjectScopeField from '#lib/domain/projects/ProjectScopeField.svelte';
   import type { useMutation } from '#lib/editing/action.svelte.js';
   import { focusFormError } from '#lib/editing/focusError.js';
-  import { usePrincipalLifetime } from '#lib/editing/mutationIntent.svelte.js';
   import { costBasisLabels, limitFields } from '../limitForm.js';
   import type { createBudgetGroup } from './api.js';
   import { budgetGroupDraft, validateNewBudgetGroup, type BudgetGroupField } from './budgetGroupDraft';
@@ -23,17 +23,13 @@
     onSubmit: (input: BudgetGroupInput) => Promise<boolean>;
   } = $props();
 
-  let draft = $state(budgetGroupDraft());
+  const draft = $state(budgetGroupDraft());
   const rateFields = limitFields.filter((field) => field.numeric);
   const costFields = [
     { key: 'daily_cost_limit', label: 'Daily cost limit', example: '10.00' },
     { key: 'weekly_cost_limit', label: 'Weekly cost limit', example: '100.00' },
     { key: 'monthly_cost_limit', label: 'Monthly cost limit', example: '100.00' }
   ] as const;
-
-  usePrincipalLifetime(() => {
-    draft = budgetGroupDraft();
-  });
 
   async function submit(event: SubmitEvent & { currentTarget: HTMLFormElement }) {
     event.preventDefault();
@@ -54,8 +50,8 @@
 >
   {#snippet children(close)}
     <form onsubmit={submit}>
-      <fieldset class="submission-fields" disabled={action.busy}>
-        {#if action.error}<Callout tone="danger">{action.error}</Callout>{/if}
+      <fieldset class="stack" disabled={action.busy}>
+        <FormErrorSummary message={action.error} />
         <div class="form-grid">
           <InputField label="Group name" error={action.fieldErrors.name} bind:value={draft.name} required />
           <ProjectScopeField id="group-project" bind:value={draft.project_id} />
@@ -78,17 +74,18 @@
               placeholder={example}
               bind:value={draft[key]}
             />{/each}
-          <SelectField label="Budget basis" error={action.fieldErrors.cost_basis} bind:value={draft.cost_basis}>
-            {#each Object.entries(costBasisLabels) as [value, label] (value)}
-              <option {value}>{label}</option>
-            {/each}
-          </SelectField>
+          <SelectField
+            label="Budget basis"
+            error={action.fieldErrors.cost_basis}
+            options={costBasisLabels}
+            bind:value={draft.cost_basis}
+          />
         </div>
         <div class="form-actions">
-          <button class="button button-secondary" type="button" onclick={close}> Cancel </button>
-          <button class="button button-primary" type="submit" disabled={action.busy || !draft.name.trim()}>
+          <Button onclick={close}>Cancel</Button>
+          <Button type="submit" variant="primary" busy={action.busy} disabled={!draft.name.trim()}>
             {action.busy ? 'Creating…' : 'Create group'}
-          </button>
+          </Button>
         </div>
       </fieldset>
     </form>
@@ -96,14 +93,6 @@
 </Dialog>
 
 <style>
-  .submission-fields {
-    display: grid;
-    gap: var(--space);
-    border: 0;
-    padding: 0;
-    margin: 0;
-    min-width: 0;
-  }
   .form-actions {
     justify-content: flex-end;
   }

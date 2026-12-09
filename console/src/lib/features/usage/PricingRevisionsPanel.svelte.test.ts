@@ -2,7 +2,7 @@ import { expect, it, vi } from 'vitest';
 import { json, serve } from '#lib/session/test/transport.js';
 import type { ManagementOperation } from '#lib/management/requirements.js';
 import { eventually } from '#test/eventually.js';
-import { clickButton, findButton, mountWithState, setFieldValue } from '#test/mount.js';
+import { clickButton, findButton, findControl, mountWithState, setFieldValue } from '#test/mount.js';
 import PricingRevisionsPanel from './PricingRevisionsPanel.svelte';
 
 function mountPanel(operations: ManagementOperation[], pending?: Promise<void>) {
@@ -136,19 +136,19 @@ it('keeps a tool fee edited after the submitted revision was sent', async () => 
   const response = Promise.withResolvers<void>();
   const { target, created } = mountPanel(['usage', 'settings'], response.promise);
   await eventually(() => expect(findButton(target, submit)?.disabled).toBe(false));
-  const field = (id: string) => target.querySelector<HTMLInputElement>(`#${id}`)!;
-  setFieldValue(field('price-model'), 'example-model');
+  setFieldValue(findControl(target, 'Upstream model'), 'example-model');
   clickButton(target, 'Add tool fee');
-  setFieldValue(field('price-tool-name-0'), 'example_tool');
-  setFieldValue(field('price-tool-fee-0'), '0.01');
+  setFieldValue(findControl(target, 'Tool name'), 'example_tool');
+  const fee = () => findControl(target, 'Fee');
+  setFieldValue(fee(), '0.01');
   clickButton(target, submit);
   await eventually(() =>
     expect(created).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({ prices: [expect.objectContaining({ tool_calls: { example_tool: '0.01' } })] })
     )
   );
-  setFieldValue(field('price-tool-fee-0'), '0.02');
+  setFieldValue(fee(), '0.02');
   response.resolve();
   await eventually(() => expect(findButton(target, submit)?.disabled).toBe(false));
-  expect(field('price-tool-fee-0')?.value).toBe('0.02');
+  expect(fee().value).toBe('0.02');
 });

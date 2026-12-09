@@ -12,14 +12,14 @@
   import { focusFormError } from '#lib/editing/focusError.js';
   import { holdsIncompleteDateTime } from '#lib/editing/dateInput.js';
   import { increaseDraft, increaseServerFields, validateIncrease, type IncreaseField } from './increaseDraft';
-  import { usePrincipalLifetime } from '#lib/editing/mutationIntent.svelte.js';
   import { useAction, useMutation } from '#lib/editing/action.svelte.js';
   import BudgetIncreaseForm from './BudgetIncreaseForm.svelte';
   import Dialog from '#lib/components/Dialog.svelte';
   import { budgetIncreaseKeys } from './budgetIncreaseKeys';
   import { budgetWindowLabels } from './increaseDraft';
   import BudgetIncreaseRequests from './BudgetIncreaseRequests.svelte';
-  import Callout from '#lib/components/Callout.svelte';
+  import Button from '#lib/components/Button.svelte';
+  import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import EmptyState from '#lib/components/EmptyState.svelte';
   import QueryView from '#lib/components/QueryView.svelte';
   import ScrollTable from '#lib/components/ScrollTable.svelte';
@@ -63,11 +63,6 @@
   const revokes = useAction();
   const busy = $derived(increases.busy || revokes.busy);
   const problem = $derived(increases.error || revokes.error);
-  usePrincipalLifetime(() => {
-    reset();
-    draft = increaseDraft();
-    before = undefined;
-  });
   function reset() {
     submitted = null;
     increases.reset();
@@ -131,24 +126,23 @@
     applies.
   </p>
   {#if canCreate}<div class="page-actions">
-      <button
-        class="button button-primary"
-        type="button"
+      <Button
+        variant="primary"
         onclick={() => {
           increases.dismiss();
           creating = true;
         }}
       >
         New increase
-      </button>
+      </Button>
     </div>{/if}
 </div>
-{#if problem && !creating}<Callout tone="danger">{problem}</Callout>{/if}
+{#if problem && !creating}<FormErrorSummary message={problem} />{/if}
 {#if canCreate && creating}
   <Dialog title="New budget increase" placement="side" onClose={() => (creating = false)}>
     {#snippet children(close)}
-      <div class="dialog-body">
-        {#if problem}<Callout tone="danger">{problem}</Callout>{/if}
+      <div class="dialog-body stack">
+        <FormErrorSummary message={problem} />
         <BudgetIncreaseForm
           bind:draft
           errors={increases.fieldErrors}
@@ -235,42 +229,31 @@
     </table>
   </ScrollTable>
   <div class="list-pager">
-    {#if before}<button
-        type="button"
-        class="button button-secondary"
+    {#if before}<Button
         disabled={query.isPlaceholderData}
         onclick={() => {
           before = undefined;
         }}
       >
         Newest
-      </button>{/if}{#if query.data?.next_cursor}<button
-        type="button"
-        class="button button-secondary"
+      </Button>{/if}{#if query.data?.next_cursor}<Button
         disabled={query.isPlaceholderData}
         onclick={() => {
           before = query.data?.next_cursor ?? undefined;
         }}
       >
         Older
-      </button>{/if}
+      </Button>{/if}
   </div>
 </QueryView>
 
 <BudgetIncreaseRequests />
 
 <style>
-  .dialog-body {
-    display: grid;
-    gap: var(--space);
-  }
   td code,
   .muted {
     display: block;
     overflow-wrap: anywhere;
-  }
-  .muted {
-    color: var(--foreground-muted);
     font-size: var(--text-caption);
   }
 </style>

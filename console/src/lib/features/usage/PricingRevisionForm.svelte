@@ -1,5 +1,9 @@
 <script lang="ts">
   import EntityPicker from '#lib/components/EntityPicker.svelte';
+  import FormActions from '#lib/components/FormActions.svelte';
+  import FormField from '#lib/components/FormField.svelte';
+  import InputField from '#lib/components/InputField.svelte';
+  import SelectField from '#lib/components/SelectField.svelte';
   import { providerOptions } from '#lib/domain/providers/providerOptions.js';
   import PriceFields from './PriceFields.svelte';
   import { OPERATION_KINDS } from '#lib/management/enums.js';
@@ -28,104 +32,68 @@
     vendors: ProviderVendor[];
     onSubmit: (event: SubmitEvent) => void;
   } = $props();
+
+  const operationOptions = OPERATION_KINDS.map((value) => ({ value, label: stateTitle(value) }));
 </script>
 
 <form class="card stack-card" onsubmit={onSubmit}>
   <div class="form-grid">
-    <div class="form-field">
-      <label for="provider-kind">Provider kind</label><select
-        id="provider-kind"
-        bind:value={form.providerKind}
-        onchange={() => {
-          form.vendorId = '';
-        }}
-        disabled={!canEdit || kindsPending || kindsError}
-      >
-        {#each kinds ?? [] as option (option.kind)}<option value={option.kind}>
-            {option.label}
-          </option>{/each}
-      </select>{#if kindsPending}<small> Loading provider capabilities… </small>{:else if kindsError}<small
-          class="inline-problem"
+    <FormField label="Provider kind">
+      {#snippet control(attributes)}
+        <select
+          {...attributes}
+          bind:value={form.providerKind}
+          onchange={() => {
+            form.vendorId = '';
+          }}
+          disabled={!canEdit || kindsPending || kindsError}
         >
-          Provider capabilities are unavailable; pricing changes are disabled.
-        </small>{/if}
-    </div>
-    <div class="form-field">
-      <label for="price-vendor">Vendor scope</label><select
-        id="price-vendor"
-        bind:value={form.vendorId}
-        disabled={!canEdit}
-      >
-        <option value="">
-          All vendors using this connector
-        </option>{#each vendors.filter((vendor) => vendor.connector === form.providerKind) as vendor (vendor.id)}<option
-            value={vendor.id}
-          >
-            {vendor.name}
-          </option>{/each}
-      </select>
-    </div>
-    <div class="form-field">
-      <label for="provider-id">Only for provider</label><EntityPicker
-        id="provider-id"
-        source={providerOptions}
-        bind:value={form.providerId}
-        emptyLabel="Every provider of this kind"
-        disabled={!canEdit}
-      />
-    </div>
-    <div class="form-field">
-      <label for="price-model">Upstream model</label><input
-        id="price-model"
-        bind:value={form.model}
-        required
-        disabled={!canEdit}
-      />
-    </div>
-    <div class="form-field">
-      <label for="price-operation">Operation</label><select
-        id="price-operation"
-        bind:value={form.operation}
-        disabled={!canEdit}
-      >
-        {#each OPERATION_KINDS as option (option)}<option value={option}>
-            {stateTitle(option)}
-          </option>{/each}
-      </select>
-    </div>
-    <PriceFields idPrefix="price" {canEdit} bind:values={form} />
-    <div class="form-field full">
-      <label for="currency">Currency</label><input
-        id="currency"
-        bind:value={form.currency}
-        maxlength="3"
-        required
-        disabled={!canEdit}
-      />
-    </div>
-    <div class="form-field full">
-      <label for="effective-at">Effective at</label><input
-        id="effective-at"
-        bind:value={form.effectiveAt}
-        type="datetime-local"
-        required
-        disabled={!canEdit}
-      />
-    </div>
+          {#each kinds as option (option.kind)}<option value={option.kind}>{option.label}</option>{/each}
+        </select>
+        {#if kindsPending}<small>Loading provider capabilities…</small>
+        {:else if kindsError}<small class="inline-problem">
+            Provider capabilities are unavailable; pricing changes are disabled.
+          </small>{/if}
+      {/snippet}
+    </FormField>
+    <SelectField
+      label="Vendor scope"
+      placeholder="All vendors using this connector"
+      options={vendors
+        .filter((vendor) => vendor.connector === form.providerKind)
+        .map((vendor) => ({ value: vendor.id, label: vendor.name }))}
+      disabled={!canEdit}
+      bind:value={form.vendorId}
+    />
+    <FormField label="Only for provider">
+      {#snippet control(attributes)}
+        <EntityPicker
+          {...attributes}
+          source={providerOptions}
+          emptyLabel="Every provider of this kind"
+          disabled={!canEdit}
+          bind:value={form.providerId}
+        />
+      {/snippet}
+    </FormField>
+    <InputField label="Upstream model" required disabled={!canEdit} bind:value={form.model} />
+    <SelectField label="Operation" options={operationOptions} disabled={!canEdit} bind:value={form.operation} />
+    <PriceFields {canEdit} bind:values={form} />
+    <InputField label="Currency" maxlength={3} required disabled={!canEdit} full bind:value={form.currency} />
+    <InputField
+      label="Effective at"
+      type="datetime-local"
+      required
+      disabled={!canEdit}
+      full
+      bind:value={form.effectiveAt}
+    />
   </div>
-  <div class="form-actions is-sticky">
-    <button
-      class="button button-primary"
-      type="submit"
-      disabled={!canEdit || !limitsEnforced || busy || !form.providerKind || kindsError}
-    >
-      {busy ? 'Creating…' : 'Create pricing revision'}
-    </button>
-  </div>
+  <FormActions
+    sticky
+    submit="Create pricing revision"
+    busyLabel="Creating…"
+    {busy}
+    disabled={!canEdit || !limitsEnforced || !form.providerKind || kindsError}
+  />
 </form>
-
-<style>
-  .form-field small {
-    font-size: var(--text-caption);
-  }
-</style>

@@ -3,6 +3,9 @@
   import { resolve } from '$app/paths';
   import type { CreateQueryResult } from '@tanstack/svelte-query';
   import Callout from '#lib/components/Callout.svelte';
+  import FormActions from '#lib/components/FormActions.svelte';
+  import InputField from '#lib/components/InputField.svelte';
+  import SelectField from '#lib/components/SelectField.svelte';
   import EmptyState from '#lib/components/EmptyState.svelte';
   import QueryView from '#lib/components/QueryView.svelte';
   import ScrollTable from '#lib/components/ScrollTable.svelte';
@@ -34,64 +37,38 @@
   } = $props();
 
   const items = $derived(query.data?.items ?? []);
+  const stateOptions = $derived([
+    ...(listState.jobState && !(MEDIA_JOB_STATES as readonly string[]).includes(listState.jobState)
+      ? [{ value: listState.jobState, label: listState.jobState }]
+      : []),
+    ...MEDIA_JOB_STATES.map((value) => ({ value, label: stateTitle(value) }))
+  ]);
+  const lifecycleOptions = $derived([
+    ...(listState.lifecycle && !(MEDIA_JOB_LIFECYCLES as readonly string[]).includes(listState.lifecycle)
+      ? [{ value: listState.lifecycle, label: listState.lifecycle }]
+      : []),
+    ...MEDIA_JOB_LIFECYCLES.map((value) => ({ value, label: stateTitle(value) }))
+  ]);
 </script>
 
 <form class="card filter-bar filters" aria-label="Media job filters" onsubmit={onApply}>
-  <label class="form-field">
-    Route <input bind:value={listState.route} placeholder="All routes" />
-  </label>
-
-  <label class="form-field">
-    State
-
-    <select bind:value={listState.jobState}>
-      <option value="">All states</option>
-
-      {#if listState.jobState && !(MEDIA_JOB_STATES as readonly string[]).includes(listState.jobState)}
-        <option value={listState.jobState}>{listState.jobState}</option>
-      {/if}{#each MEDIA_JOB_STATES as value (value)}
-        <option {value}>{stateTitle(value)}</option>
-      {/each}
-    </select>
-  </label>
-
-  <label class="form-field">
-    Lifecycle
-
-    <select bind:value={listState.lifecycle}>
-      <option value="">All lifecycles</option>
-
-      {#if listState.lifecycle && !(MEDIA_JOB_LIFECYCLES as readonly string[]).includes(listState.lifecycle)}
-        <option value={listState.lifecycle}>{listState.lifecycle}</option>
-      {/if}{#each MEDIA_JOB_LIFECYCLES as value (value)}
-        <option {value}>{stateTitle(value)}</option>
-      {/each}
-    </select>
-  </label>
-
-  <label class="form-field">
-    API key ID
-
-    <input bind:value={listState.apiKeyId} class="mono" placeholder="All keys" />
-  </label>
-  <label class="form-field">
-    Provider ID <input bind:value={listState.providerId} class="mono" placeholder="All providers" />
-  </label>
-  <label class="form-field">
-    Created after <input bind:value={listState.createdAfter} type={timeInputType(listState.createdAfter)} />
-  </label>
-  <label class="form-field">
-    Created before <input bind:value={listState.createdBefore} type={timeInputType(listState.createdBefore)} />
-  </label>
-  <div class="form-actions">
-    <button class="button button-primary" type="submit"> Apply filters </button><button
-      class="button button-secondary"
-      type="button"
-      onclick={onClear}
-    >
-      Clear
-    </button>
-  </div>
+  <InputField label="Route" placeholder="All routes" bind:value={listState.route} />
+  <SelectField label="State" placeholder="All states" options={stateOptions} bind:value={listState.jobState} />
+  <SelectField
+    label="Lifecycle"
+    placeholder="All lifecycles"
+    options={lifecycleOptions}
+    bind:value={listState.lifecycle}
+  />
+  <InputField label="API key ID" class="mono" placeholder="All keys" bind:value={listState.apiKeyId} />
+  <InputField label="Provider ID" class="mono" placeholder="All providers" bind:value={listState.providerId} />
+  <InputField label="Created after" type={timeInputType(listState.createdAfter)} bind:value={listState.createdAfter} />
+  <InputField
+    label="Created before"
+    type={timeInputType(listState.createdBefore)}
+    bind:value={listState.createdBefore}
+  />
+  <FormActions submit="Apply filters" onCancel={onClear} cancelLabel="Clear" />
 </form>
 {#if problem}<div class="job-problem">
     <Callout tone="danger">{problem}</Callout>
@@ -172,7 +149,7 @@
   .filters {
     padding: var(--pad-card);
   }
-  .filters .form-field {
+  .filters :global(.form-field) {
     flex: 1 1 11rem;
   }
   .job-results {

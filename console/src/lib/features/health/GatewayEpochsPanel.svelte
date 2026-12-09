@@ -1,6 +1,7 @@
 <script lang="ts">
   import { useAction } from '#lib/editing/action.svelte.js';
-  import Callout from '#lib/components/Callout.svelte';
+  import Button from '#lib/components/Button.svelte';
+  import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import EmptyState from '#lib/components/EmptyState.svelte';
   import QueryView from '#lib/components/QueryView.svelte';
   import ScrollTable from '#lib/components/ScrollTable.svelte';
@@ -61,9 +62,7 @@
       </p>
     </div>
   </div>
-  {#if epochAction.error}<div class="epoch-problem">
-      <Callout tone="danger">{epochAction.error}</Callout>
-    </div>{/if}
+  {#if epochAction.error}<div class="epoch-problem"><FormErrorSummary message={epochAction.error} /></div>{/if}
   <QueryView
     query={epochs}
     compact
@@ -116,15 +115,14 @@
                     {epoch.acknowledged_by}
                   </small>{/if}
               </td><td>
-                <button
-                  class="button button-secondary button-sm"
-                  type="button"
+                <Button
+                  small
                   onclick={() => acknowledgeEpoch(epoch.process_epoch, epoch.gateway_instance)}
-                  disabled={Boolean(busyEpoch) || epochs.isPlaceholderData}
-                  aria-busy={busyEpoch === epoch.process_epoch || undefined}
+                  busy={busyEpoch === epoch.process_epoch}
+                  disabled={(Boolean(busyEpoch) && busyEpoch !== epoch.process_epoch) || epochs.isPlaceholderData}
                 >
                   {busyEpoch === epoch.process_epoch ? 'Acknowledging…' : 'Acknowledge epoch'}
-                </button>
+                </Button>
               </td>
             </tr>{/each}
         </tbody>

@@ -6,6 +6,7 @@
   import { confirmAction } from '#lib/components/confirm.js';
   import PageHeader from '#lib/components/PageHeader.svelte';
   import QueryView from '#lib/components/QueryView.svelte';
+  import Button from '#lib/components/Button.svelte';
   import { mediaJobKeys } from '#lib/features/media/mediaJobKeys.js';
 
   import { resolve } from '$app/paths';
@@ -150,14 +151,7 @@
     back={{ href: resolve(`media-jobs${page.url.search}`), label: 'All media jobs' }}
   >
     {#snippet actions()}
-      <button
-        class="button button-secondary"
-        type="button"
-        onclick={() => detail.refetch()}
-        disabled={detail.isFetching}
-      >
-        Refresh
-      </button>
+      <Button onclick={() => detail.refetch()} disabled={detail.isFetching}>Refresh</Button>
     {/snippet}
   </PageHeader>
   <QueryView
@@ -184,14 +178,7 @@
     description="Video and other long-running media requests. Uploaded and generated files are never shown here."
   >
     {#snippet actions()}
-      <button
-        class="button button-secondary"
-        type="button"
-        onclick={() => jobs.refetch()}
-        disabled={jobs.isFetching || Boolean(urlProblem)}
-      >
-        Refresh
-      </button>
+      <Button onclick={() => jobs.refetch()} disabled={jobs.isFetching || Boolean(urlProblem)}>Refresh</Button>
     {/snippet}
   </PageHeader>
   <MediaJobList

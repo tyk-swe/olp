@@ -1,7 +1,7 @@
 import { expect, it, vi } from 'vitest';
 import { json, serve } from '#lib/session/test/transport.js';
 import { eventually } from '#test/eventually.js';
-import { clickButton, findButton, mountWithState, setFieldValue } from '#test/mount.js';
+import { clickButton, findButton, findControl, mountWithState, setFieldValue } from '#test/mount.js';
 import ConfigurationPanel from './ConfigurationPanel.svelte';
 
 it('retires the ready plan when external credential bindings change', async () => {
@@ -20,9 +20,7 @@ it('retires the ready plan when external credential bindings change', async () =
   const { target } = mountWithState(ConfigurationPanel);
   const button = (name: string) => findButton(target, name);
   const click = (name: string) => clickButton(target, name);
-  const artifact = target.querySelector<HTMLTextAreaElement>('#promotion-artifact');
-  expect(artifact).not.toBeNull();
-  if (!artifact) return;
+  const artifact = findControl(target, 'Artifact', HTMLTextAreaElement);
   setFieldValue(
     artifact,
     JSON.stringify({
@@ -36,8 +34,7 @@ it('retires the ready plan when external credential bindings change', async () =
   click('Plan');
   await eventually(() => expect(target.querySelector('[data-testid="promotion-plan"]')).not.toBeNull());
   await eventually(() => expect(button('Apply')).toBeDefined());
-  const external = target.querySelectorAll<HTMLTextAreaElement>('textarea')[1];
-  expect(external).toBeDefined();
+  const external = findControl(target, 'External credential bindings', HTMLTextAreaElement);
   setFieldValue(
     external,
     '{"provider/primary":{"store":"gcp","secret_id":"projects/project/secrets/provider","version":"1"}}'
@@ -64,8 +61,7 @@ it('ignores a deferred plan result after the artifact changed', async () => {
   const button = (name: string) => findButton(target, name);
   const click = (name: string) => clickButton(target, name);
   const setArtifact = (id: string) => {
-    const field = target.querySelector<HTMLTextAreaElement>('#promotion-artifact');
-    if (!field) throw new Error('Missing artifact field');
+    const field = findControl(target, 'Artifact', HTMLTextAreaElement);
     setFieldValue(
       field,
       JSON.stringify({
@@ -104,7 +100,7 @@ it('keeps Apply and Plan disabled until a conflict refresh finishes', async () =
   const { target } = mountWithState(ConfigurationPanel);
   const button = (name: string) =>
     [...target.querySelectorAll('button')].find((item) => item.textContent?.trim().startsWith(name));
-  const artifact = target.querySelector<HTMLTextAreaElement>('#promotion-artifact')!;
+  const artifact = findControl(target, 'Artifact', HTMLTextAreaElement);
   setFieldValue(
     artifact,
     JSON.stringify({

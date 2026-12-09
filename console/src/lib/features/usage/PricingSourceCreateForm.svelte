@@ -1,7 +1,9 @@
 <script lang="ts">
+  import Button from '#lib/components/Button.svelte';
+  import InputField from '#lib/components/InputField.svelte';
+  import SelectField from '#lib/components/SelectField.svelte';
   import { bundledCatalogHint } from './pricingSourcePresentation.js';
-  import type { ReferenceCatalog } from './pricingSources.js';
-  import type { PricingSourceFormat } from './pricingSources.js';
+  import type { PricingSourceFormat, ReferenceCatalog } from './pricingSources.js';
 
   let {
     name = $bindable(),
@@ -28,34 +30,23 @@
 
 <form class="card stack-card" onsubmit={onSubmit}>
   <div class="form-grid">
-    <div class="form-field">
-      <label for="source-name">Source name</label><input id="source-name" bind:value={name} required />
-    </div>
-    <div class="form-field">
-      <label for="source-format">Format</label><select id="source-format" bind:value={format}>
-        {#each Object.entries(formatLabels) as [value, label] (value)}
-          <option {value}>{label}</option>
-        {/each}
-      </select>
-    </div>
-    <div class="form-field full">
-      <label for="source-url">
-        Document URL{format === 'catalog' ? ' (optional)' : ''}
-      </label><input
-        id="source-url"
-        type="url"
-        aria-describedby="source-url-help"
-        bind:value={url}
-        required={format === 'prices'}
-        placeholder={format === 'catalog'
-          ? 'https://raw.githubusercontent.com/tyk-swe/olp/main/internal/providers/catalog/catalog.json'
-          : 'https://prices.example.com/openai.json'}
-      /><small id="source-url-help">
-        {format === 'catalog' ? bundledCatalogHint(catalog) : 'A JSON price list, fetched through the egress policy.'}
-      </small>
-    </div>
+    <InputField label="Source name" required bind:value={name} />
+    <SelectField label="Format" options={formatLabels} bind:value={format} />
+    <InputField
+      label={`Document URL${format === 'catalog' ? ' (optional)' : ''}`}
+      hint={format === 'catalog'
+        ? bundledCatalogHint(catalog)
+        : 'A JSON price list, fetched through the egress policy.'}
+      type="url"
+      required={format === 'prices'}
+      placeholder={format === 'catalog'
+        ? 'https://raw.githubusercontent.com/tyk-swe/olp/main/internal/providers/catalog/catalog.json'
+        : 'https://prices.example.com/openai.json'}
+      full
+      bind:value={url}
+    />
   </div>
-  <button class="button button-primary" type="submit" disabled={busy || !ready}>
+  <Button type="submit" variant="primary" disabled={!ready} {busy}>
     {busy ? 'Creating…' : 'Create pricing source'}
-  </button>
+  </Button>
 </form>

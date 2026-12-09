@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Button from '#lib/components/Button.svelte';
   import Callout from '#lib/components/Callout.svelte';
   import EmptyState from '#lib/components/EmptyState.svelte';
   import PageTitle from '#lib/shell/branding/PageTitle.svelte';
@@ -91,9 +92,7 @@
 {:else if services.error}<div class="service-state">
     <Callout tone="danger">
       Request history capabilities are unavailable.
-      {#snippet actions()}<button class="button button-secondary" type="button" onclick={() => services.retry()}>
-          Try again
-        </button>{/snippet}
+      {#snippet actions()}<Button onclick={() => services.retry()}>Try again</Button>{/snippet}
     </Callout>
   </div>
 {:else if !services.limitsEnforced}<div class="service-state">

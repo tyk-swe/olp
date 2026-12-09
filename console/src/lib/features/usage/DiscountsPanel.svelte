@@ -1,10 +1,12 @@
 <script lang="ts">
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import ScrollTable from '#lib/components/ScrollTable.svelte';
+  import Button from '#lib/components/Button.svelte';
   import EmptyState from '#lib/components/EmptyState.svelte';
   import EntityPicker from '#lib/components/EntityPicker.svelte';
   import QueryView from '#lib/components/QueryView.svelte';
   import FormField from '#lib/components/FormField.svelte';
+  import InputField from '#lib/components/InputField.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
   import { holdsIncompleteDateTime } from '#lib/editing/dateInput.js';
   import { focusFormError } from '#lib/editing/focusError.js';
@@ -14,7 +16,6 @@
   import CursorPagination from '#lib/components/CursorPagination.svelte';
   import ReadOnlyNote from '#lib/components/ReadOnlyNote.svelte';
   import { cursorPaginationProps, emptyCursorHistory } from '#lib/listing/pagination.js';
-  import { errorMessage } from '#lib/management/http.js';
   import { formatDate } from '#lib/format.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
   import { useMutation } from '#lib/editing/action.svelte.js';
@@ -85,27 +86,20 @@
       <SelectField
         label="Provider kind"
         error={create.fieldErrors.providerKind}
-        bind:value={draft.providerKind}
+        options={(providerKinds.data ?? []).map((option) => ({ value: option.kind, label: option.label }))}
         disabled={!canEdit || providerKinds.isPending || providerKinds.isError}
-      >
-        {#each providerKinds.data ?? [] as option (option.kind)}<option value={option.kind}>
-            {option.label}
-          </option>{/each}
-      </SelectField>
+        bind:value={draft.providerKind}
+      />
       <SelectField
         label="Vendor scope"
         error={create.fieldErrors.vendorId}
-        bind:value={draft.vendorId}
+        placeholder="All vendors using this connector"
+        options={(providerVendors.data ?? [])
+          .filter((vendor) => vendor.connector === draft.providerKind)
+          .map((vendor) => ({ value: vendor.id, label: vendor.name }))}
         disabled={!canEdit}
-      >
-        <option value="">
-          All vendors using this connector
-        </option>{#each (providerVendors.data ?? []).filter((vendor) => vendor.connector === draft.providerKind) as vendor (vendor.id)}<option
-            value={vendor.id}
-          >
-            {vendor.name}
-          </option>{/each}
-      </SelectField>
+        bind:value={draft.vendorId}
+      />
       <FormField label="Provider" error={create.fieldErrors.providerId}>
         {#snippet control(attributes)}
           <EntityPicker
@@ -117,39 +111,33 @@
           />
         {/snippet}
       </FormField>
-      <FormField label="Multiplier" error={create.fieldErrors.multiplier}>
-        {#snippet control(attributes)}
-          <input
-            {...attributes}
-            bind:value={draft.multiplier}
-            inputmode="decimal"
-            placeholder="0.90"
-            required
-            disabled={!canEdit}
-          /><small> Provider cost is multiplied by this; 1 ends the scope. </small>
-        {/snippet}
-      </FormField>
-      <FormField label="Effective at" error={create.fieldErrors.effectiveAt}>
-        {#snippet control(attributes)}
-          <input
-            {...attributes}
-            aria-describedby={[attributes['aria-describedby'], 'discount-effective-help'].filter(Boolean).join(' ')}
-            bind:value={draft.effectiveAt}
-            type="datetime-local"
-            disabled={!canEdit}
-          /><small id="discount-effective-help"> Leave blank to apply immediately. </small>
-        {/snippet}
-      </FormField>
+      <InputField
+        label="Multiplier"
+        error={create.fieldErrors.multiplier}
+        hint="Provider cost is multiplied by this; 1 ends the scope."
+        inputmode="decimal"
+        placeholder="0.90"
+        required
+        disabled={!canEdit}
+        bind:value={draft.multiplier}
+      />
+      <InputField
+        label="Effective at"
+        error={create.fieldErrors.effectiveAt}
+        hint="Leave blank to apply immediately."
+        type="datetime-local"
+        disabled={!canEdit}
+        bind:value={draft.effectiveAt}
+      />
     </div>
     <FormErrorSummary message={create.error} />
-    <button class="button button-primary" type="submit" disabled={!canEdit || create.busy || !draft.providerKind}>
+    <Button type="submit" variant="primary" busy={create.busy} disabled={!canEdit || !draft.providerKind}>
       {create.busy ? 'Publishing…' : 'Publish discount'}
-    </button>
+    </Button>
   </form>
   <QueryView
     query={discounts}
     loading="Loading discounts…"
-    failure={errorMessage(discounts.error)}
     retryLabel="Try again"
     updating={discounts.isPlaceholderData}
     emptyWhen={!discounts.isPlaceholderData && !discounts.data?.items.length && pagination.history.length === 0}

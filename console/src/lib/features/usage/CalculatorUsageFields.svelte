@@ -1,5 +1,10 @@
 <script lang="ts">
   import Advanced from '#lib/components/Advanced.svelte';
+  import Button from '#lib/components/Button.svelte';
+  import CheckField from '#lib/components/CheckField.svelte';
+  import FormActions from '#lib/components/FormActions.svelte';
+  import InputField from '#lib/components/InputField.svelte';
+  import SelectField from '#lib/components/SelectField.svelte';
   import { stateTitle } from '#lib/format.js';
   import { OPERATION_KINDS } from '#lib/management/enums.js';
   import { additionalTokenFields, primaryTokenFields, type CalculatorForm } from './calculatorUsage';
@@ -18,66 +23,41 @@
     busy: boolean;
     onSubmit: () => void;
   } = $props();
+
+  const operationOptions = OPERATION_KINDS.map((value) => ({ value, label: stateTitle(value) }));
 </script>
 
 <form
-  class="usage-form"
+  class="usage-form stack"
   onsubmit={(event) => {
     event.preventDefault();
     onSubmit();
   }}
 >
   <div class="form-grid">
-    <label class="form-field">
-      Provider
-      <select bind:value={form.providerId}>
-        {#each providers as provider (provider.id)}<option value={provider.id}>
-            {provider.name}
-          </option>{/each}
-      </select>
-    </label>
-    <label class="form-field">
-      Model
-      <input bind:value={form.model} />
-    </label>
-    <label class="form-field">
-      Operation
-      <select bind:value={form.operation}>
-        {#each OPERATION_KINDS as option (option)}<option value={option}>
-            {stateTitle(option)}
-          </option>{/each}
-      </select>
-    </label>
+    <SelectField
+      label="Provider"
+      options={providers.map((provider) => ({ value: provider.id, label: provider.name }))}
+      bind:value={form.providerId}
+    />
+    <InputField label="Model" bind:value={form.model} />
+    <SelectField label="Operation" options={operationOptions} bind:value={form.operation} />
     {#each primaryTokenFields as [key, label] (key)}
-      <label class="form-field">
-        {label}
-        <input bind:value={form.tokens[key]} inputmode="numeric" />
-      </label>
+      <InputField {label} inputmode="numeric" bind:value={form.tokens[key]} />
     {/each}
-    <label class="form-field">
-      Media units
-      <input bind:value={form.mediaUnits} inputmode="decimal" />
-    </label>
-    <label class="form-field">
-      Started at
-      <input type="datetime-local" bind:value={form.startedAt} />
-    </label>
-    <label class="form-field">
-      Consumer project
-      <select bind:value={form.projectId}>
-        <option value=""> Installation card </option>{#each projects as project (project.id)}<option value={project.id}>
-            {project.name}
-          </option>{/each}
-      </select>
-    </label>
+    <InputField label="Media units" inputmode="decimal" bind:value={form.mediaUnits} />
+    <InputField label="Started at" type="datetime-local" bind:value={form.startedAt} />
+    <SelectField
+      label="Consumer project"
+      placeholder="Installation card"
+      options={projects.map((project) => ({ value: project.id, label: project.name }))}
+      bind:value={form.projectId}
+    />
   </div>
   <Advanced label="More usage">
     <div class="form-grid">
       {#each additionalTokenFields as [key, label] (key)}
-        <label class="form-field">
-          {label}
-          <input bind:value={form.tokens[key]} inputmode="numeric" />
-        </label>
+        <InputField {label} inputmode="numeric" bind:value={form.tokens[key]} />
       {/each}
     </div>
     {#each form.toolCalls as row, index (index)}
@@ -95,33 +75,17 @@
       </div>
     {/each}
     <div>
-      <button
-        type="button"
-        class="button button-secondary button-sm"
-        onclick={() => (form.toolCalls = [...form.toolCalls, { name: '', count: '1' }])}
-      >
+      <Button small onclick={() => (form.toolCalls = [...form.toolCalls, { name: '', count: '1' }])}>
         Add tool call
-      </button>
+      </Button>
     </div>
   </Advanced>
-  <label class="check-field">
-    <input type="checkbox" bind:checked={form.batch} />Batch discount applies
-  </label>
-  <label class="check-field">
-    <input type="checkbox" bind:checked={form.successful} />Successful attempt
-  </label>
-  <div class="form-actions">
-    <button class="button button-primary" type="submit" disabled={busy} aria-busy={busy}>
-      {busy ? 'Pricing…' : 'Quote'}
-    </button>
-  </div>
+  <CheckField label="Batch discount applies" bind:checked={form.batch} />
+  <CheckField label="Successful attempt" bind:checked={form.successful} />
+  <FormActions submit="Quote" busyLabel="Pricing…" {busy} />
 </form>
 
 <style>
-  .usage-form {
-    display: grid;
-    gap: var(--space);
-  }
   .tool-call-row {
     display: grid;
     grid-template-columns: minmax(0, 1fr) 7rem auto;

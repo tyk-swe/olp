@@ -1,6 +1,9 @@
 <script lang="ts">
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
-  import FormField from '#lib/components/FormField.svelte';
+  import Button from '#lib/components/Button.svelte';
+  import FormActions from '#lib/components/FormActions.svelte';
+  import InputField from '#lib/components/InputField.svelte';
+  import SelectField from '#lib/components/SelectField.svelte';
   import QueryView from '#lib/components/QueryView.svelte';
   import { useAction } from '#lib/editing/action.svelte.js';
   import { focusFormError } from '#lib/editing/focusError.js';
@@ -25,7 +28,6 @@
   }: { organizationId?: string; projectId?: string; editable?: boolean } = $props();
   const client = useQueryClient();
   const title = $derived(organizationId ? 'Organization budget' : projectId ? 'Project budget' : 'Installation budget');
-  const basisId = $props.id();
   const budgetKey = $derived(aggregateBudgetKeys.detail(organizationId ?? projectId ?? 'installation'));
   const query = createQuery(() => ({
     queryKey: budgetKey,
@@ -87,45 +89,40 @@
     retryLabel="Retry budget"
     keepOnRefreshError
   >
-    <form onsubmit={submit}>
+    <form class="stack" onsubmit={submit}>
       <fieldset disabled={action.busy || !editable}>
-        <div class="form-field">
-          <label for={basisId}>Budget basis</label>
-          <select id={basisId} bind:value={draft.cost_basis}>
-            {#each Object.entries(costBasisLabels) as [value, label] (value)}
-              <option {value}>{label}</option>
-            {/each}
-          </select>
-          <small>
-            {#if (query.data?.usage as { cost_basis?: string }).cost_basis === 'charge'}
-              Enforced on consumer charge.
-            {:else}Enforced on provider cost.{/if}
-          </small>
-        </div>
-        <FormField label="Daily cost limit (USD)" error={action.fieldErrors.daily_cost_limit}>
-          {#snippet control(attributes)}
-            <input {...attributes} inputmode="decimal" placeholder="Unlimited" bind:value={draft.daily_cost_limit} />
-            <small>
-              {query.data?.usage.daily.accrued ?? '0'} USD accrued this day.
-            </small>
-          {/snippet}
-        </FormField>
-        <FormField label="Weekly cost limit (USD)" error={action.fieldErrors.weekly_cost_limit}>
-          {#snippet control(attributes)}
-            <input {...attributes} inputmode="decimal" placeholder="Unlimited" bind:value={draft.weekly_cost_limit} />
-            <small>
-              {query.data?.usage.weekly?.accrued ?? '0'} USD accrued this ISO week.
-            </small>
-          {/snippet}
-        </FormField>
-        <FormField label="Monthly cost limit (USD)" error={action.fieldErrors.monthly_cost_limit}>
-          {#snippet control(attributes)}
-            <input {...attributes} inputmode="decimal" placeholder="Unlimited" bind:value={draft.monthly_cost_limit} />
-            <small>
-              {query.data?.usage.monthly.accrued ?? '0'} USD accrued this month.
-            </small>
-          {/snippet}
-        </FormField>
+        <SelectField
+          label="Budget basis"
+          hint={(query.data?.usage as { cost_basis?: string }).cost_basis === 'charge'
+            ? 'Enforced on consumer charge.'
+            : 'Enforced on provider cost.'}
+          options={costBasisLabels}
+          bind:value={draft.cost_basis}
+        />
+        <InputField
+          label="Daily cost limit (USD)"
+          error={action.fieldErrors.daily_cost_limit}
+          hint={`${query.data?.usage.daily.accrued ?? '0'} USD accrued this day.`}
+          inputmode="decimal"
+          placeholder="Unlimited"
+          bind:value={draft.daily_cost_limit}
+        />
+        <InputField
+          label="Weekly cost limit (USD)"
+          error={action.fieldErrors.weekly_cost_limit}
+          hint={`${query.data?.usage.weekly?.accrued ?? '0'} USD accrued this ISO week.`}
+          inputmode="decimal"
+          placeholder="Unlimited"
+          bind:value={draft.weekly_cost_limit}
+        />
+        <InputField
+          label="Monthly cost limit (USD)"
+          error={action.fieldErrors.monthly_cost_limit}
+          hint={`${query.data?.usage.monthly.accrued ?? '0'} USD accrued this month.`}
+          inputmode="decimal"
+          placeholder="Unlimited"
+          bind:value={draft.monthly_cost_limit}
+        />
       </fieldset>
       <p class="section-help">
         Blank limits remove the cap without resetting spend. Windows currently follow the installation budget time zone;
@@ -133,14 +130,9 @@
       </p>
       <FormErrorSummary message={action.error} />
 
-      <div class="form-actions">
-        {#if editable}<button class="button button-primary" type="submit" disabled={action.busy}>
-            Save {title.toLowerCase()}
-          </button>{/if}
-        <button class="button button-secondary" type="button" disabled={action.busy} onclick={reload}>
-          Reload budget
-        </button>
-      </div>
+      <FormActions submit={editable ? `Save ${title.toLowerCase()}` : undefined} busy={action.busy}>
+        <Button disabled={action.busy} onclick={reload}>Reload budget</Button>
+      </FormActions>
     </form>
   </QueryView>
 </section>
@@ -151,14 +143,9 @@
     padding-top: 1.5rem;
   }
   form {
-    display: grid;
-    gap: var(--space);
     margin-top: var(--space);
   }
   fieldset {
-    border: 0;
-    padding: 0;
-    margin: 0;
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
     gap: 1rem;

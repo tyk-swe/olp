@@ -3,6 +3,9 @@
   import PageTitle from '#lib/shell/branding/PageTitle.svelte';
   import { createQuery, useQueryClient } from '@tanstack/svelte-query';
   import BrandingPanel from './BrandingPanel.svelte';
+  import Button from '#lib/components/Button.svelte';
+  import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
+  import QueryError from '#lib/components/QueryError.svelte';
   import Callout from '#lib/components/Callout.svelte';
   import EmptyState from '#lib/components/EmptyState.svelte';
   import QueryView from '#lib/components/QueryView.svelte';
@@ -134,26 +137,18 @@
   <div class="notice">
     <Callout tone="warning" title="Someone else changed this setting">
       Reload to see their value, then make your change again.
-      {#snippet actions()}<button class="button button-secondary button-sm" type="button" onclick={reloadConflict}>
-          Reload
-        </button>{/snippet}
+      {#snippet actions()}<Button small onclick={reloadConflict}>Reload</Button>{/snippet}
     </Callout>
   </div>
 {/if}
-{#if saveAction.error}<div class="notice">
-    <Callout tone="danger">{saveAction.error}</Callout>
-  </div>{/if}
+{#if saveAction.error}<div class="notice"><FormErrorSummary message={saveAction.error} /></div>{/if}
 {#if settings.isRefetchError}<div class="notice">
-    <Callout tone="danger" title="Settings didn’t refresh">
-      {errorMessage(settings.error)}
-      {#snippet actions()}<button
-          class="button button-secondary button-sm"
-          type="button"
-          onclick={() => settings.refetch()}
-        >
-          Try again
-        </button>{/snippet}
-    </Callout>
+    <QueryError
+      query={settings}
+      title="Settings didn’t refresh"
+      message={errorMessage(settings.error)}
+      retryLabel="Try again"
+    />
   </div>{/if}
 
 <QueryView
@@ -250,17 +245,15 @@
             </small>{/if}
           <div class="actions">
             {#if dirty}
-              <button class="button button-secondary" type="button" onclick={() => discard(setting.key)}>
-                Cancel
-              </button>
-              <button
-                class="button button-primary"
+              <Button onclick={() => discard(setting.key)}>Cancel</Button>
+              <Button
                 type="submit"
-                disabled={Boolean(savingKey)}
-                aria-busy={savingKey === setting.key}
+                variant="primary"
+                busy={savingKey === setting.key}
+                disabled={Boolean(savingKey) && savingKey !== setting.key}
               >
                 {savingKey === setting.key ? 'Saving…' : 'Save'}
-              </button>
+              </Button>
             {/if}
           </div>
         </div>

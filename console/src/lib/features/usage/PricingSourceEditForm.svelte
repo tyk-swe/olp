@@ -1,4 +1,7 @@
 <script lang="ts">
+  import Button from '#lib/components/Button.svelte';
+  import CheckField from '#lib/components/CheckField.svelte';
+  import InputField from '#lib/components/InputField.svelte';
   import type { PricingSource } from './pricingSources.js';
 
   let {
@@ -21,23 +24,18 @@
 </script>
 
 <div class="form-grid">
-  <div class="form-field">
-    <label for={`edit-name-${source.id}`}>Name</label><input id={`edit-name-${source.id}`} bind:value={name} required />
-  </div>
-  <div class="form-field">
-    <label for={`edit-url-${source.id}`}>
-      Document URL{source.format === 'catalog' ? ' (empty for the bundled catalog)' : ''}
-    </label><input id={`edit-url-${source.id}`} type="url" bind:value={url} required={source.format === 'prices'} />
-  </div>
-  <label class="check-field">
-    <input type="checkbox" bind:checked={enabled} />
-    Enabled
-  </label>
+  <InputField label="Name" required bind:value={name} />
+  <InputField
+    label={`Document URL${source.format === 'catalog' ? ' (empty for the bundled catalog)' : ''}`}
+    type="url"
+    required={source.format === 'prices'}
+    bind:value={url}
+  />
+  <CheckField label="Enabled" bind:checked={enabled} />
 </div>
 <div class="form-actions">
-  <button class="button button-primary button-sm" type="button" disabled={busy === source.id} onclick={onSave}>
+  <Button variant="primary" small busy={busy === source.id} onclick={onSave}>
     {busy === source.id ? 'Saving…' : 'Save'}
-  </button><button class="button button-quiet button-sm" type="button" disabled={Boolean(busy)} onclick={onCancel}>
-    Cancel
-  </button>
+  </Button>
+  <Button variant="quiet" small disabled={Boolean(busy)} onclick={onCancel}>Cancel</Button>
 </div>

@@ -1,7 +1,7 @@
 import { expect, it, vi } from 'vitest';
 import { json, serve } from '#lib/session/test/transport.js';
 import { eventually } from '#test/eventually.js';
-import { findButton, mountWithState, reportedError, setFieldValue } from '#test/mount.js';
+import { findButton, findControl, mountWithState, reportedError, setFieldValue } from '#test/mount.js';
 import PricingSourcesPanel from './PricingSourcesPanel.svelte';
 
 const source = {
@@ -51,7 +51,7 @@ it('reports a refused publication at the input that holds it', async () => {
       expect(found).toBeDefined();
       return found!;
     });
-  const input = (label: string) => target.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`)!;
+  const input = (label: string) => findControl(target, label);
 
   (await button('Refresh')).click();
   (await button('Publish…')).click();

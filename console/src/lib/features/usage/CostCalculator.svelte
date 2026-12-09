@@ -1,6 +1,9 @@
 <script lang="ts">
   import { createQuery } from '@tanstack/svelte-query';
   import ScrollTable from '#lib/components/ScrollTable.svelte';
+  import FormActions from '#lib/components/FormActions.svelte';
+  import InputField from '#lib/components/InputField.svelte';
+  import SelectField from '#lib/components/SelectField.svelte';
   import SegmentedRadioGroup from '#lib/components/SegmentedRadioGroup.svelte';
   import { stateTitle } from '#lib/format.js';
   import { useAction } from '#lib/editing/action.svelte.js';
@@ -81,7 +84,7 @@
   }
 </script>
 
-<section class="card calculator" aria-labelledby="calculator-title">
+<section class="card calculator stack" aria-labelledby="calculator-title">
   <h2 class="sr-only" id="calculator-title">Cost calculator</h2>
   <p class="section-help">
     Estimate the cost range of a route's attempts, or price usage numbers the same way accounting records them.
@@ -96,35 +99,28 @@
 
   {#if mode === 'route'}
     <form
-      class="route-form"
+      class="route-form stack"
       onsubmit={(event) => {
         event.preventDefault();
         void simulate();
       }}
     >
       <div class="form-grid">
-        <label class="form-field full">
-          Route
-          <select bind:value={route}>
-            {#each routes.data ?? [] as option (option.id)}<option value={option.slug}>
-                {option.slug}
-              </option>{/each}
-          </select>
-        </label>
-        <label class="form-field">
-          Input tokens
-          <input bind:value={routeInput} inputmode="numeric" placeholder="Counted estimate" />
-        </label>
-        <label class="form-field">
-          Output token limit
-          <input bind:value={routeOutput} inputmode="numeric" placeholder="Default reply allowance" />
-        </label>
+        <SelectField
+          label="Route"
+          options={(routes.data ?? []).map((option) => ({ value: option.slug, label: option.slug }))}
+          full
+          bind:value={route}
+        />
+        <InputField label="Input tokens" inputmode="numeric" placeholder="Counted estimate" bind:value={routeInput} />
+        <InputField
+          label="Output token limit"
+          inputmode="numeric"
+          placeholder="Default reply allowance"
+          bind:value={routeOutput}
+        />
       </div>
-      <div class="form-actions">
-        <button class="button button-primary" type="submit" disabled={routeAction.busy} aria-busy={routeAction.busy}>
-          {routeAction.busy ? 'Simulating…' : 'Simulate'}
-        </button>
-      </div>
+      <FormActions submit="Simulate" busyLabel="Simulating…" busy={routeAction.busy} />
     </form>
     {#if routeAction.error}<p class="field-error" role="alert">
         {routeAction.error}
@@ -194,15 +190,9 @@
 
 <style>
   .calculator {
-    display: grid;
     min-width: 0;
-    gap: var(--space);
     margin-top: 1.5rem;
     padding: var(--pad-card);
-  }
-  .route-form {
-    display: grid;
-    gap: var(--space);
   }
   .calculator :global(.scroll-table),
   .calculator .detail-list {

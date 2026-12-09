@@ -1,4 +1,5 @@
 <script lang="ts">
+  import InputField from '#lib/components/InputField.svelte';
   import type { components } from '#lib/management/schema.js';
 
   type Limits = components['schemas']['WorkflowRunLimits'];
@@ -6,7 +7,6 @@
   let {
     value = null,
     disabled = false,
-    prefix,
     onChange
   }: { value?: Limits | null; disabled?: boolean; prefix: string; onChange: (next: Limits | null) => void } = $props();
 
@@ -25,43 +25,31 @@
 
 <fieldset {disabled}>
   <legend>Workflow run limits</legend>
-  <small> Leave a field empty to use the applicable default or another configured limit. </small>
+  <small>Leave a field empty to use the applicable default or another configured limit.</small>
   <div class="form-grid">
     {#each integerFields as field (field.key)}
-      <div class="form-field">
-        <label for={`${prefix}-${field.key}`}>{field.label}</label>
-        <input
-          id={`${prefix}-${field.key}`}
-          type="number"
-          min={field.min}
-          max={field.max}
-          step="1"
-          value={value?.[field.key] ?? ''}
-          oninput={(event) => update(field.key, event.currentTarget.value)}
-        />
-      </div>
-    {/each}
-    <div class="form-field">
-      <label for={`${prefix}-max_run_cost`}>Maximum run cost</label>
-      <input
-        id={`${prefix}-max_run_cost`}
-        type="text"
-        inputmode="decimal"
-        value={value?.max_run_cost ?? ''}
-        oninput={(event) => update('max_run_cost', event.currentTarget.value)}
+      <InputField
+        label={field.label}
+        type="number"
+        min={field.min}
+        max={field.max}
+        step="1"
+        value={value?.[field.key] ?? ''}
+        oninput={(event) => update(field.key, event.currentTarget.value)}
       />
-      <small>Uses the installation pricing currency.</small>
-    </div>
+    {/each}
+    <InputField
+      label="Maximum run cost"
+      hint="Uses the installation pricing currency."
+      type="text"
+      inputmode="decimal"
+      value={value?.max_run_cost ?? ''}
+      oninput={(event) => update('max_run_cost', event.currentTarget.value)}
+    />
   </div>
 </fieldset>
 
 <style>
-  fieldset {
-    min-width: 0;
-    margin: 0;
-    padding: 0;
-    border: 0;
-  }
   legend {
     margin-bottom: 0.375rem;
     font-weight: 600;

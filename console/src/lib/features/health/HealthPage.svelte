@@ -1,5 +1,6 @@
 <script lang="ts">
-  import Callout from '#lib/components/Callout.svelte';
+  import Button from '#lib/components/Button.svelte';
+  import QueryError from '#lib/components/QueryError.svelte';
   import PageTitle from '#lib/shell/branding/PageTitle.svelte';
   import QueryView from '#lib/components/QueryView.svelte';
   import ScrollTable from '#lib/components/ScrollTable.svelte';
@@ -92,7 +93,7 @@
 
 <PageHeader title="Health" description="Gateway dependencies, background workers, providers, and usage accounting.">
   {#snippet actions()}
-    <button class="button button-secondary" type="button" onclick={refresh} disabled={fetching}> Refresh </button>
+    <Button onclick={refresh} disabled={fetching}>Refresh</Button>
   {/snippet}
 </PageHeader>
 <p class="inline-status" aria-live="polite">
@@ -103,17 +104,11 @@
 
 {#if readiness.isError}
   <div class="health-problem">
-    <Callout tone="danger" title="Control health is unavailable">
-      {errorMessage(readiness.error, 'The control API did not respond.')} The gateway may still be serving its last-known-good
-      runtime.
-      {#snippet actions()}<button
-          class="button button-secondary button-sm"
-          type="button"
-          onclick={() => readiness.refetch()}
-        >
-          Retry
-        </button>{/snippet}
-    </Callout>
+    <QueryError
+      query={readiness}
+      title="Control health is unavailable"
+      message={`${errorMessage(readiness.error, 'The control API did not respond.')} The gateway may still be serving its last-known-good runtime.`}
+    />
   </div>
 {:else if !readiness.data}
   <Skeleton label="Checking the installation…" rows={8} />

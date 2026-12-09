@@ -1,4 +1,6 @@
 <script lang="ts">
+  import Button from '#lib/components/Button.svelte';
+  import InputField from '#lib/components/InputField.svelte';
   import type { FieldErrors } from '#lib/editing/validation.js';
   import { formatDate } from '#lib/format.js';
   import type { PublicationField } from './publicationDraft';
@@ -30,12 +32,6 @@
     onSubmitPublish: (snapshot: PricingSourceSnapshot) => void;
     onCancelPublish: () => void;
   } = $props();
-
-  const id = $props.id();
-
-  function reported(field: PublicationField) {
-    return errors[field] ? { 'aria-invalid': 'true' as const, 'aria-describedby': `${id}-${field}` } : {};
-  }
 
   function diffKeys(entries: Record<string, string>[]) {
     return entries.map((entry) => Object.values(entry).join('·')).join(', ');
@@ -87,12 +83,6 @@
       </details>{/if}
   </div>
 {/if}
-{#snippet problemAt(field: PublicationField)}
-  {#if errors[field]}<p class="field-error" id="{id}-{field}">
-      {errors[field]}
-    </p>{/if}
-{/snippet}
-
 {#if snapshots.length}
   <div class="snapshot-list">
     {#each snapshots as snapshot (snapshot.id)}
@@ -105,56 +95,28 @@
         {#if canEdit}
           {#if publishId === snapshot.id}
             <div class="publish-form">
-              <div class="form-field">
-                <label for="{id}-effective-at-input">Effective at</label>
-                <input
-                  id="{id}-effective-at-input"
-                  aria-label="Effective at"
-                  type="datetime-local"
-                  bind:value={publishEffectiveAt}
-                  {...reported('effective_at')}
-                />
-                {@render problemAt('effective_at')}
-              </div>
-              <div class="form-field">
-                <label for="{id}-overrides-input">Overrides JSON</label>
-                <input
-                  id="{id}-overrides-input"
-                  aria-label="Overrides JSON"
-                  class="mono"
-                  bind:value={publishOverrides}
-                  placeholder="Optional overrides JSON array"
-                  {...reported('overrides')}
-                />
-                {@render problemAt('overrides')}
-              </div>
+              <InputField
+                label="Effective at"
+                error={errors.effective_at}
+                type="datetime-local"
+                bind:value={publishEffectiveAt}
+              />
+              <InputField
+                label="Overrides JSON"
+                error={errors.overrides}
+                class="mono"
+                placeholder="Optional overrides JSON array"
+                bind:value={publishOverrides}
+              />
               <div class="form-actions">
-                <button
-                  class="button button-primary button-sm"
-                  type="button"
-                  disabled={busy === snapshot.id}
-                  onclick={() => onSubmitPublish(snapshot)}
-                >
+                <Button variant="primary" small busy={busy === snapshot.id} onclick={() => onSubmitPublish(snapshot)}>
                   {busy === snapshot.id ? 'Publishing…' : 'Publish'}
-                </button><button
-                  class="button button-quiet button-sm"
-                  type="button"
-                  disabled={Boolean(busy)}
-                  onclick={onCancelPublish}
-                >
-                  Cancel
-                </button>
+                </Button>
+                <Button variant="quiet" small disabled={Boolean(busy)} onclick={onCancelPublish}>Cancel</Button>
               </div>
             </div>
           {:else}
-            <button
-              class="button button-secondary button-sm"
-              type="button"
-              disabled={Boolean(busy)}
-              onclick={() => onStartPublish(snapshot)}
-            >
-              Publish…
-            </button>
+            <Button small disabled={Boolean(busy)} onclick={() => onStartPublish(snapshot)}>Publish…</Button>
           {/if}
         {/if}
       </div>

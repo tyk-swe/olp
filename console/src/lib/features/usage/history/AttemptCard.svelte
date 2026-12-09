@@ -46,7 +46,7 @@
       {statusLabel(attempt.status_code, attempt.error_class)}
     </span>
   </div>
-  <dl>
+  <dl class="stack">
     {#if attempt.provider_request_id}
       <div class="provider-request-id">
         <dt>Provider request ID</dt>
@@ -88,7 +88,7 @@
   {#if attempt.charge_status == null}
     <p>No usage or pricing facts were recorded.</p>
   {:else}
-    <dl aria-label="Attempt usage and pricing">
+    <dl class="stack" aria-label="Attempt usage and pricing">
       <div>
         <dt>Charge status</dt>
         <dd>{chargeLabel(attempt.charge_status)}</dd>
@@ -289,9 +289,7 @@
     color: var(--foreground-muted);
   }
   dl {
-    display: grid;
     grid-template-columns: repeat(auto-fill, minmax(min(100%, 11rem), 1fr));
-    gap: var(--space);
     margin-top: var(--space);
   }
   dl[aria-label='Attempt usage and pricing'] {

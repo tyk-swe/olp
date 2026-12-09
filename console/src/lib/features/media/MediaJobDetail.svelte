@@ -1,6 +1,9 @@
 <script lang="ts">
   import { formatDate, stateTitle } from '#lib/format.js';
+  import Button from '#lib/components/Button.svelte';
   import Callout from '#lib/components/Callout.svelte';
+  import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
+  import SelectField from '#lib/components/SelectField.svelte';
   import StatusBadge from '#lib/components/StatusBadge.svelte';
   import MediaTimeline from './MediaTimeline.svelte';
   import { mediaJobTone } from './mediaJobListState.js';
@@ -41,7 +44,12 @@
   };
 </script>
 
-<section class="card job-detail" aria-labelledby="job-state-heading">
+{#snippet fact(term: string, value: string)}
+  <dt>{term}</dt>
+  <dd>{value}</dd>
+{/snippet}
+
+<section class="card job-detail stack" aria-labelledby="job-state-heading">
   <div class="job-heading">
     <div>
       <h2 id="job-state-heading">{job.route}</h2>
@@ -50,42 +58,23 @@
     <StatusBadge label={stateTitle(job.state)} tone={mediaJobTone(job.state)} />
   </div>
   <dl class="detail-list">
-    <dt>Lifecycle</dt>
-    <dd>{stateTitle(job.lifecycle)}</dd>
-    <dt>Progress</dt>
-    <dd>
-      {job.progress_percent == null ? '—' : `${job.progress_percent}%`}
-    </dd>
+    {@render fact('Lifecycle', stateTitle(job.lifecycle))}
+    {@render fact('Progress', job.progress_percent == null ? '—' : `${job.progress_percent}%`)}
     <dt>Provider</dt>
     <dd>
       {job.provider_name}<small>{job.provider_model}</small>
     </dd>
-    <dt>Client surface</dt>
-    <dd>{surfaceLabels[job.surface] ?? job.surface}</dd>
-    <dt>Content status</dt>
-    <dd>
-      {job.content_available ? 'Available through the authenticated vendor API' : 'Not available'}
-    </dd>
-    <dt>Created</dt>
-    <dd>{formatDate(job.created_at)}</dd>
-    <dt>Completed</dt>
-    <dd>
-      {job.completed_at ? formatDate(job.completed_at) : 'Not finished'}
-    </dd>
-    <dt>Last polled</dt>
-    <dd>
-      {job.last_polled_at ? formatDate(job.last_polled_at) : 'Never polled'}
-    </dd>
-    <dt>Expires</dt>
-    <dd>
-      {job.expires_at ? formatDate(job.expires_at) : 'No retention deadline'}
-    </dd>
-    <dt>Deleted</dt>
-    <dd>
-      {job.deleted_at ? formatDate(job.deleted_at) : 'Not deleted'}
-    </dd>
-    <dt>Updated</dt>
-    <dd>{formatDate(job.updated_at)}</dd>
+    {@render fact('Client surface', surfaceLabels[job.surface] ?? job.surface)}
+    {@render fact(
+      'Content status',
+      job.content_available ? 'Available through the authenticated vendor API' : 'Not available'
+    )}
+    {@render fact('Created', formatDate(job.created_at))}
+    {@render fact('Completed', job.completed_at ? formatDate(job.completed_at) : 'Not finished')}
+    {@render fact('Last polled', job.last_polled_at ? formatDate(job.last_polled_at) : 'Never polled')}
+    {@render fact('Expires', job.expires_at ? formatDate(job.expires_at) : 'No retention deadline')}
+    {@render fact('Deleted', job.deleted_at ? formatDate(job.deleted_at) : 'Not deleted')}
+    {@render fact('Updated', formatDate(job.updated_at))}
   </dl>
   <MediaTimeline {job} />
   {#if job.error_class || job.reconciliation_error}<Callout
@@ -106,39 +95,41 @@
   </dl>
   {#if canOperate}
     <div class="form-actions job-actions">
-      <button class="button button-secondary" type="button" onclick={onRefresh} disabled={actionBusy !== null}>
+      <Button
+        onclick={onRefresh}
+        busy={actionBusy === 'refresh'}
+        disabled={actionBusy !== null && actionBusy !== 'refresh'}
+      >
         {actionBusy === 'refresh' ? 'Refreshing…' : 'Refresh now'}
-      </button>
+      </Button>
       {#if job.content_available && job.state === 'succeeded'}
-        <label class="form-field">
-          Variant
-          <select bind:value={downloadVariant}>
-            {#each Object.entries(variantLabels) as [value, label] (value)}
-              <option {value}>{label}</option>
-            {/each}
-          </select>
-        </label>
-        <button class="button button-secondary" type="button" onclick={onDownload} disabled={actionBusy !== null}>
+        <SelectField label="Variant" options={variantLabels} bind:value={downloadVariant} />
+        <Button
+          onclick={onDownload}
+          busy={actionBusy === 'download'}
+          disabled={actionBusy !== null && actionBusy !== 'download'}
+        >
           {actionBusy === 'download' ? 'Downloading…' : 'Download content'}
-        </button>
+        </Button>
       {/if}
       {#if job.lifecycle !== 'deleted'}
-        <button class="button button-danger" type="button" onclick={onRemove} disabled={actionBusy !== null}>
+        <Button
+          variant="danger"
+          onclick={onRemove}
+          busy={actionBusy === 'delete'}
+          disabled={actionBusy !== null && actionBusy !== 'delete'}
+        >
           {actionBusy === 'delete' ? 'Deleting…' : 'Delete content'}
-        </button>
+        </Button>
       {/if}
     </div>
   {/if}
-  {#if actionError}<div class="inline-problem" role="alert">
-      {actionError}
-    </div>{/if}
+  <FormErrorSummary message={actionError ?? undefined} />
 </section>
 
 <style>
   .job-detail {
-    display: grid;
     max-width: 64rem;
-    gap: var(--space);
     padding: var(--pad-card);
   }
   .job-heading {

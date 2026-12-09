@@ -6,7 +6,7 @@
 </script>
 
 {#if routing}
-  <dl aria-label="Credential and routing provenance">
+  <dl class="stack" aria-label="Credential and routing provenance">
     {#if routing.policy}<div>
         <dt>Routing policy</dt>
         <dd class="mono">
@@ -80,9 +80,7 @@
 
 <style>
   dl {
-    display: grid;
     grid-template-columns: repeat(auto-fill, minmax(min(100%, 11rem), 1fr));
-    gap: var(--space);
     margin-top: var(--space);
     padding-top: var(--space);
     border-top: 1px solid var(--border-hairline);

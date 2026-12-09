@@ -1,6 +1,7 @@
 <script lang="ts">
   import ScrollTable from '#lib/components/ScrollTable.svelte';
-  import Callout from '#lib/components/Callout.svelte';
+  import Button from '#lib/components/Button.svelte';
+  import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import EmptyState from '#lib/components/EmptyState.svelte';
   import { notify } from '#lib/components/toasts.svelte.js';
   import ConfirmAction from '#lib/components/ConfirmAction.svelte';
@@ -14,7 +15,6 @@
   import { type BudgetGroup } from '#lib/domain/budget-groups/api.js';
   import { budgetGroupKeys } from '#lib/domain/budget-groups/budgetGroupKeys.js';
   import { formatBudget, formatDate, formatInteger } from '#lib/format.js';
-  import { usePrincipalLifetime } from '#lib/editing/mutationIntent.svelte.js';
   import { useAction, useMutation } from '#lib/editing/action.svelte.js';
   import { focusFormError } from '#lib/editing/focusError.js';
   import BudgetGroupCreateDialog from './BudgetGroupCreateDialog.svelte';
@@ -48,12 +48,6 @@
   let editingGroup = $state.raw<BudgetGroup | null>(null);
   let editDraft = $state(budgetGroupDraft());
   let table = $state<HTMLTableElement>();
-
-  usePrincipalLifetime(() => {
-    editingId = '';
-    editDraft = budgetGroupDraft();
-    editingGroup = null;
-  });
 
   function startEdit(group: BudgetGroup) {
     if (edit.busy) return;
@@ -134,22 +128,19 @@
       {#if !services.limitsEnforced}Limits are saved but not enforced yet.{/if}
     </p>
     {#if canManage}<div class="page-actions">
-        <button
-          class="button button-primary"
-          type="button"
+        <Button
+          variant="primary"
           onclick={() => {
             create.dismiss();
             creating = true;
           }}
         >
           New group
-        </button>
+        </Button>
       </div>{/if}
   </div>
 
-  {#if (create.error || edit.error) && !creating}<Callout tone="danger">
-      {create.error || edit.error}
-    </Callout>{/if}
+  {#if !creating}<FormErrorSummary message={create.error || edit.error} />{/if}
 
   {#if creating}
     <BudgetGroupCreateDialog action={create} onClose={() => (creating = false)} onSubmit={submitCreate} />

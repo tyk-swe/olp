@@ -1,5 +1,6 @@
 <script lang="ts">
-  import Callout from '#lib/components/Callout.svelte';
+  import Button from '#lib/components/Button.svelte';
+  import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import EmptyState from '#lib/components/EmptyState.svelte';
   import QueryView from '#lib/components/QueryView.svelte';
   import ReadOnlyNote from '#lib/components/ReadOnlyNote.svelte';
@@ -209,7 +210,7 @@
   </p>
 
   {#if !canEdit}<ReadOnlyNote>Your role can view pricing sources but not change them.</ReadOnlyNote>{/if}
-  {#if error}<Callout tone="danger">{error}</Callout>{/if}
+  <FormErrorSummary message={error} />
 
   {#if canEdit}
     <PricingSourceCreateForm
@@ -226,7 +227,6 @@
   <QueryView
     query={sources}
     loading="Loading pricing sources…"
-    failure={errorMessage(sources.error)}
     retryLabel="Try again"
     emptyWhen={!(sources.data ?? []).length}
   >
@@ -259,28 +259,18 @@
               </div>
               {#if canEdit}
                 <div class="row-actions">
-                  <button
-                    class="button button-secondary button-sm"
-                    type="button"
-                    disabled={Boolean(busy)}
+                  <Button
+                    small
+                    busy={busy === source.id}
+                    disabled={Boolean(busy) && busy !== source.id}
                     onclick={() => refresh(source)}
                   >
                     {busy === source.id ? 'Fetching…' : 'Refresh'}
-                  </button><button
-                    class="button button-quiet button-sm"
-                    type="button"
-                    disabled={Boolean(busy)}
-                    onclick={() => startEdit(source)}
-                  >
-                    Edit
-                  </button><button
-                    class="button button-quiet button-sm"
-                    type="button"
-                    disabled={Boolean(busy)}
-                    onclick={() => toggle(source)}
-                  >
+                  </Button>
+                  <Button variant="quiet" small disabled={Boolean(busy)} onclick={() => startEdit(source)}>Edit</Button>
+                  <Button variant="quiet" small disabled={Boolean(busy)} onclick={() => toggle(source)}>
                     {source.enabled ? 'Disable' : 'Enable'}
-                  </button>
+                  </Button>
                 </div>
               {/if}
             </div>

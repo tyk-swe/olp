@@ -23,7 +23,7 @@
 {#if apiKey}
   {@const budget = apiKey.budget}
   {@const currency = summary.currency}
-  <section class="card budget-line" aria-label="Filtered API key budget">
+  <section class="card budget-line stack" aria-label="Filtered API key budget">
     <div class="budget-key">
       <p>API key budget</p>
       <strong>{apiKey.name}</strong>
@@ -122,9 +122,7 @@
 
 <style>
   .budget-line {
-    display: grid;
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
-    gap: var(--space);
     margin-top: 1rem;
     padding: var(--pad-card);
   }

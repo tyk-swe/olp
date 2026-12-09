@@ -24,7 +24,8 @@
   } from './increaseRequestDraft';
   import { budgetIncreaseKeys } from './budgetIncreaseKeys';
   import { budgetWindowLabels } from './increaseDraft';
-  import Callout from '#lib/components/Callout.svelte';
+  import Button from '#lib/components/Button.svelte';
+  import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import Dialog from '#lib/components/Dialog.svelte';
   import EmptyState from '#lib/components/EmptyState.svelte';
   import QueryView from '#lib/components/QueryView.svelte';
@@ -122,23 +123,17 @@
       </p>
     </div>
     {#if canRequest}<div class="page-actions">
-        <button
-          class={['button', canCreate ? 'button-secondary' : 'button-primary']}
-          type="button"
-          onclick={() => (creating = true)}
-        >
+        <Button variant={canCreate ? 'secondary' : 'primary'} onclick={() => (creating = true)}>
           Request increase
-        </button>
+        </Button>
       </div>{/if}
   </div>
-  {#if decide.error && !creating}<Callout tone="danger">
-      {decide.error}
-    </Callout>{/if}
+  {#if !creating}<FormErrorSummary message={decide.error} />{/if}
   {#if canRequest && creating}
     <Dialog title="Request a budget increase" placement="side" onClose={() => (creating = false)}>
       {#snippet children(close)}
-        <form novalidate onsubmit={submit}>
-          {#if create.error}<Callout tone="danger">{create.error}</Callout>{/if}
+        <form class="stack" novalidate onsubmit={submit}>
+          <FormErrorSummary message={create.error} />
           <fieldset disabled={create.busy}>
             <div class="form-grid">
               <FormField label="Project" error={create.fieldErrors.project_id}>
@@ -152,11 +147,12 @@
                   />
                 {/snippet}
               </FormField>
-              <SelectField label="Budget window" error={create.fieldErrors.window} bind:value={draft.window}>
-                {#each Object.entries(budgetWindowLabels) as [value, label] (value)}
-                  <option {value}>{label}</option>
-                {/each}
-              </SelectField>
+              <SelectField
+                label="Budget window"
+                error={create.fieldErrors.window}
+                options={budgetWindowLabels}
+                bind:value={draft.window}
+              />
               <InputField
                 label="Additional USD"
                 error={create.fieldErrors.amount}
@@ -164,21 +160,19 @@
                 inputmode="decimal"
                 required
               />
-              <FormField label="Reason" error={create.fieldErrors.reason}>
-                {#snippet control(attributes)}
-                  <input {...attributes} bind:value={draft.reason} required maxlength={256} /><small>
-                    The request binds to the current window and cap, so a changed cap or a new window needs a new
-                    request.
-                  </small>
-                {/snippet}
-              </FormField>
+              <InputField
+                label="Reason"
+                error={create.fieldErrors.reason}
+                hint="The request binds to the current window and cap, so a changed cap or a new window needs a new request."
+                required
+                maxlength={256}
+                bind:value={draft.reason}
+              />
             </div>
           </fieldset>
           <div class="form-actions">
-            <button class="button button-secondary" type="button" disabled={create.busy} onclick={close}>
-              Cancel
-            </button>
-            <button class="button button-primary" disabled={create.busy} type="submit"> Request increase </button>
+            <Button disabled={create.busy} onclick={close}>Cancel</Button>
+            <Button variant="primary" busy={create.busy} type="submit">Request increase</Button>
           </div>
         </form>
       {/snippet}
@@ -252,40 +246,26 @@
       </table>
     </ScrollTable>
     <div class="list-pager">
-      {#if before}<button
-          type="button"
-          class="button button-secondary"
+      {#if before}<Button
           disabled={query.isPlaceholderData}
           onclick={() => {
             before = undefined;
           }}
         >
           Newest
-        </button>{/if}{#if query.data?.next_cursor}<button
-          type="button"
-          class="button button-secondary"
+        </Button>{/if}{#if query.data?.next_cursor}<Button
           disabled={query.isPlaceholderData}
           onclick={() => {
             before = query.data?.next_cursor ?? undefined;
           }}
         >
           Older
-        </button>{/if}
+        </Button>{/if}
     </div>
   </QueryView>
 </section>
 
 <style>
-  form {
-    display: grid;
-    gap: var(--space);
-  }
-  fieldset {
-    min-width: 0;
-    border: 0;
-    padding: 0;
-    margin: 0;
-  }
   .form-actions {
     justify-content: flex-end;
   }
@@ -293,9 +273,6 @@
   .muted {
     display: block;
     overflow-wrap: anywhere;
-  }
-  .muted {
-    color: var(--foreground-muted);
     font-size: var(--text-caption);
   }
 </style>

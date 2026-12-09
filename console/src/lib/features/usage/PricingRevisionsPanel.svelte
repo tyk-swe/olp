@@ -1,5 +1,7 @@
 <script lang="ts">
   import ScrollTable from '#lib/components/ScrollTable.svelte';
+  import Button from '#lib/components/Button.svelte';
+  import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import Callout from '#lib/components/Callout.svelte';
   import EmptyState from '#lib/components/EmptyState.svelte';
   import QueryView from '#lib/components/QueryView.svelte';
@@ -93,7 +95,7 @@
     input rate bills cached tokens at the full input rate.
   </p>
   {#if !canEditPricing}<ReadOnlyNote>Your role can view pricing revisions but not create them.</ReadOnlyNote>{/if}
-  {#if create.error}<Callout tone="danger">{create.error}</Callout>{/if}
+  <FormErrorSummary message={create.error} />
   <PricingRevisionForm
     bind:form
     canEdit={canEditPricing}
@@ -110,9 +112,7 @@
     <Skeleton label="Loading installation capabilities…" />
   {:else if services.error}<Callout tone="danger">
       Installation capabilities are unavailable, so pricing revisions cannot be listed.
-      {#snippet actions()}<button class="button button-secondary" type="button" onclick={() => services.retry()}>
-          Try again
-        </button>{/snippet}
+      {#snippet actions()}<Button onclick={() => services.retry()}>Try again</Button>{/snippet}
     </Callout>
   {:else if !services.limitsEnforced}<EmptyState title="Pricing revisions unavailable">
       Pricing revisions become available once limits and accounting are enforced by this installation.
@@ -121,7 +121,6 @@
     <QueryView
       query={pricing}
       loading="Loading revisions…"
-      failure={errorMessage(pricing.error)}
       retryLabel="Try again"
       updating={pricing.isPlaceholderData}
       emptyWhen={!pricing.isPlaceholderData &&

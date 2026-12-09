@@ -1,5 +1,7 @@
 <script lang="ts">
   import PageTitle from '#lib/shell/branding/PageTitle.svelte';
+  import Button from '#lib/components/Button.svelte';
+  import InputField from '#lib/components/InputField.svelte';
   import { createQuery, keepPreviousData } from '@tanstack/svelte-query';
   import EmptyState from '#lib/components/EmptyState.svelte';
   import QueryView from '#lib/components/QueryView.svelte';
@@ -60,16 +62,12 @@
 
 <PageTitle title="Routing reports" />
 <form class="card form-card" onsubmit={apply}>
-  <label class="form-field">
-    Start<input required type="datetime-local" bind:value={start} />
-  </label>
-  <label class="form-field">
-    End<input required type="datetime-local" bind:value={end} />
-  </label>
-  <label class="form-field">Route<input bind:value={route} /></label>
-  <label class="form-field">Project ID<input bind:value={project} /></label>
+  <InputField label="Start" required type="datetime-local" bind:value={start} />
+  <InputField label="End" required type="datetime-local" bind:value={end} />
+  <InputField label="Route" bind:value={route} />
+  <InputField label="Project ID" bind:value={project} />
   <div class="page-actions">
-    <button class="button button-primary">Apply filters</button>
+    <Button type="submit" variant="primary">Apply filters</Button>
   </div>
 </form>
 {#if error}<p class="inline-problem" role="alert">{error}</p>{/if}

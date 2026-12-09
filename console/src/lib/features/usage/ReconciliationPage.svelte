@@ -3,6 +3,8 @@
   import { goto } from '$app/navigation';
   import { resolve } from '$app/paths';
   import { page } from '$app/state';
+  import Button from '#lib/components/Button.svelte';
+  import InputField from '#lib/components/InputField.svelte';
   import Callout from '#lib/components/Callout.svelte';
   import ReconciliationPanel from './ReconciliationPanel.svelte';
   import {
@@ -29,13 +31,9 @@
 <PageTitle title="Reconciliation" />
 
 <form class="filter-bar" aria-label="Time range" onsubmit={apply}>
-  <label class="form-field">
-    From <input name="start" value={shown.start} type="datetime-local" required />
-  </label>
-  <label class="form-field">
-    To <input name="end" value={shown.end} type="datetime-local" required />
-  </label>
-  <button class="button button-secondary" type="submit">Apply</button>
+  <InputField label="From" name="start" value={shown.start} type="datetime-local" required />
+  <InputField label="To" name="end" value={shown.end} type="datetime-local" required />
+  <Button type="submit">Apply</Button>
 </form>
 
 {#if problem}

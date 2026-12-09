@@ -1,6 +1,9 @@
 <script lang="ts">
   import PlanPreview from './PlanPreview.svelte';
+  import Button from '#lib/components/Button.svelte';
   import CopyButton from '#lib/components/CopyButton.svelte';
+  import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
+  import TextareaField from '#lib/components/TextareaField.svelte';
   import { usePrincipalLifetime } from '#lib/editing/mutationIntent.svelte.js';
   import { useAction, useMutation } from '#lib/editing/action.svelte.js';
   import { formProblem } from '#lib/editing/validation.js';
@@ -209,17 +212,11 @@
   <div class="card stack-card">
     <h3>Export</h3>
     <div class="page-actions">
-      <button
-        class="button button-secondary"
-        type="button"
-        onclick={loadExport}
-        disabled={exportAction.busy}
-        aria-busy={exportAction.busy}
-      >
+      <Button onclick={loadExport} busy={exportAction.busy}>
         {exportAction.busy ? 'Exporting…' : 'Export configuration'}
-      </button>
+      </Button>
       {#if exportedJSON}
-        <button class="button button-secondary" type="button" onclick={downloadExport}> Download JSON </button>
+        <Button onclick={downloadExport}>Download JSON</Button>
         <CopyButton value={exportedJSON} label="Copy JSON" class="button button-secondary" />
       {/if}
     </div>
@@ -230,76 +227,59 @@
 
   <div class="card stack-card">
     <h3>Import</h3>
-    <div class="form-field">
-      <label for="promotion-artifact">Artifact</label>
-      <textarea
-        id="promotion-artifact"
-        class="mono"
-        rows="8"
-        placeholder="Paste an exported artifact, or choose a file"
-        spellcheck="false"
-        bind:value={artifact}
-        readonly={busy}
-        oninput={parseArtifact}></textarea>
-    </div>
+    <TextareaField
+      label="Artifact"
+      class="mono"
+      rows={8}
+      placeholder="Paste an exported artifact, or choose a file"
+      spellcheck="false"
+      readonly={busy}
+      oninput={parseArtifact}
+      bind:value={artifact}
+    />
     <input aria-label="Upload artifact" type="file" accept="application/json,.json" disabled={busy} onchange={upload} />
     {#if artifactDocument}
-      <div class="form-field">
-        <label for="promotion-external-bindings"> External credential bindings </label>
-        <textarea
-          id="promotion-external-bindings"
+      <TextareaField
+        label="External credential bindings"
+        hint="Optionally bind artifact references to immutable secret-store versions. A reference must use either an external binding or a plaintext binding."
+        class="mono"
+        rows={4}
+        maxlength={65536}
+        spellcheck="false"
+        placeholder={'{"provider/primary":{"store":"gcp","secret_id":"projects/project/secrets/provider","version":"1"}}'}
+        readonly={busy}
+        oninput={() => {
+          plan = null;
+          applyResult = '';
+        }}
+        bind:value={externalBindingsJSON}
+      />
+      {#if artifactDocument.code}
+        <TextareaField
+          label="Code destination bindings"
+          hint="Enroll destination credentials first, then bind every credential, personal owner and API key reference to its destination ID. Rename route slugs when copying into another project on this installation."
           class="mono"
-          aria-describedby="promotion-external-bindings-help"
-          bind:value={externalBindingsJSON}
+          rows={4}
+          maxlength={65536}
+          spellcheck="false"
+          placeholder={'{"credentials":{"account-ref":"destination-credential-id"},"users":{},"api_keys":{}}'}
+          readonly={busy}
           oninput={() => {
             plan = null;
             applyResult = '';
           }}
-          readonly={busy}
-          rows="4"
-          maxlength="65536"
-          spellcheck="false"
-          placeholder={'{"provider/primary":{"store":"gcp","secret_id":"projects/project/secrets/provider","version":"1"}}'}
-        ></textarea>
-        <small id="promotion-external-bindings-help">
-          Optionally bind artifact references to immutable secret-store versions. A reference must use either an
-          external binding or a plaintext binding.
-        </small>
-      </div>
-      {#if artifactDocument.code}
-        <div class="form-field">
-          <label for="promotion-code-bindings">Code destination bindings</label>
-          <textarea
-            id="promotion-code-bindings"
-            class="mono"
-            aria-describedby="promotion-code-bindings-help"
-            bind:value={codeBindingsJSON}
-            oninput={() => {
-              plan = null;
-              applyResult = '';
-            }}
-            readonly={busy}
-            rows="4"
-            maxlength="65536"
-            spellcheck="false"
-            placeholder={'{"credentials":{"account-ref":"destination-credential-id"},"users":{},"api_keys":{}}'}
-          ></textarea>
-          <small id="promotion-code-bindings-help">
-            Enroll destination credentials first, then bind every credential, personal owner and API key reference to
-            its destination ID. Rename route slugs when copying into another project on this installation.
-          </small>
-        </div>
+          bind:value={codeBindingsJSON}
+        />
       {/if}
       <div class="form-actions">
-        <button
-          class={['button', plan ? 'button-secondary' : 'button-primary']}
-          type="button"
+        <Button
+          variant={plan ? 'secondary' : 'primary'}
           onclick={runPlan}
-          disabled={busy}
-          aria-busy={planAction.busy}
+          busy={planAction.busy}
+          disabled={busy && !planAction.busy}
         >
           Plan
-        </button>
+        </Button>
       </div>
     {/if}
   </div>
@@ -318,7 +298,7 @@
       {itemLabel}
       {pinnedBy}
     />{/if}
-  {#if error}<p class="inline-problem" role="alert">{error}</p>{/if}
+  <FormErrorSummary message={error} />
 </section>
 
 <style>

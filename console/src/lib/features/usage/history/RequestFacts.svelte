@@ -58,7 +58,7 @@
 
 <section class="card request-facts" aria-labelledby="decision-title">
   <h2 id="decision-title">Route decision</h2>
-  <dl>
+  <dl class="stack">
     <div>
       <dt>Request ID</dt>
       <dd class="mono">{data.id}</dd>
@@ -205,9 +205,7 @@
     font-size: var(--text-caption);
   }
   dl {
-    display: grid;
     grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: var(--space);
     margin-top: var(--space);
   }
   dl div {

@@ -1,5 +1,6 @@
 <script lang="ts">
   import { resolve } from '$app/paths';
+  import Button from '#lib/components/Button.svelte';
   import Callout from '#lib/components/Callout.svelte';
   import type { ConfigurationPlan, ConfigurationPlanItem } from './api.js';
 
@@ -86,9 +87,9 @@
   {/each}
   {#if plan.blockers.length === 0 && plan.conflicts.length === 0}
     <div class="form-actions">
-      <button class="button button-primary" type="button" onclick={apply} disabled={busy} aria-busy={applying}>
+      <Button variant="primary" onclick={apply} busy={applying} disabled={busy && !applying}>
         {applying ? 'Applying…' : 'Apply'}
-      </button>
+      </Button>
     </div>
   {/if}
   {#if applyResult === 'staged'}<Callout tone="success">

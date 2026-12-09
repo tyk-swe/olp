@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Button from '#lib/components/Button.svelte';
   import Callout from '#lib/components/Callout.svelte';
   import CursorPagination from '#lib/components/CursorPagination.svelte';
   import EmptyState from '#lib/components/EmptyState.svelte';
@@ -44,23 +45,8 @@
       {/if}
     </p>
     <div class="page-actions">
-      <button
-        class="button button-secondary button-sm"
-        type="button"
-        onclick={onExport}
-        disabled={exporting}
-        aria-busy={exporting}
-      >
-        {exporting ? 'Exporting…' : 'Export CSV'}
-      </button>
-      <button
-        class="button button-secondary button-sm"
-        type="button"
-        onclick={() => requests.refetch()}
-        disabled={requests.isFetching}
-      >
-        Refresh
-      </button>
+      <Button small onclick={onExport} busy={exporting}>{exporting ? 'Exporting…' : 'Export CSV'}</Button>
+      <Button small onclick={() => requests.refetch()} disabled={requests.isFetching}>Refresh</Button>
     </div>
   </div>
   {#if exportError}<div class="export-problem">
@@ -177,7 +163,7 @@
                 Capture queued
               </small>{/if}
           </div>
-          <dl>
+          <dl class="stack">
             <div>
               <dt>Started</dt>
               <dd>{formatDate(request.started_at)}</dd>
@@ -274,9 +260,7 @@
     color: var(--foreground-muted);
   }
   dl {
-    display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: var(--space);
     margin-top: var(--space);
   }
   dl div {

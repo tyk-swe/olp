@@ -1,12 +1,10 @@
 <script lang="ts">
+  import Button from '#lib/components/Button.svelte';
+  import InputField from '#lib/components/InputField.svelte';
   import { stateTitle } from '#lib/format.js';
   import { rateFieldPairs, type PriceFieldValues } from './priceEntry.js';
 
-  let {
-    idPrefix,
-    canEdit,
-    values = $bindable()
-  }: { idPrefix: string; canEdit: boolean; values: PriceFieldValues } = $props();
+  let { canEdit, values = $bindable() }: { canEdit: boolean; values: PriceFieldValues } = $props();
 
   const rateFields = $derived(rateFieldPairs(values));
 
@@ -21,7 +19,7 @@
   ] as const;
 </script>
 
-<fieldset class="extra-components" disabled={!canEdit}>
+<fieldset class="extra-components stack" disabled={!canEdit}>
   <legend>Additional components</legend>
   <p class="section-help">
     Tool fees bill each call. Tiers replace the per-million rates above an input threshold. Time windows multiply the
@@ -31,111 +29,81 @@
     <p>Container session fees by memory tier</p>
     {#each values.containerFees as row, index (index)}
       <div class="component-row">
-        <div class="form-field">
-          <label for={`${idPrefix}-container-tier-${index}`}> Container memory tier </label>
-          <input id={`${idPrefix}-container-tier-${index}`} bind:value={row.tier} placeholder="1g" class="mono" />
-        </div>
-        <div class="form-field">
-          <label for={`${idPrefix}-container-fee-${index}`}> Fee per session </label>
-          <input
-            id={`${idPrefix}-container-fee-${index}`}
-            bind:value={row.fee}
-            inputmode="decimal"
-            placeholder="0.03"
-          />
-        </div>
-        <button
-          type="button"
-          class="button button-quiet button-sm"
+        <InputField label="Container memory tier" placeholder="1g" class="mono" bind:value={row.tier} />
+        <InputField label="Fee per session" inputmode="decimal" placeholder="0.03" bind:value={row.fee} />
+        <Button
+          variant="quiet"
+          small
           onclick={() => {
             values.containerFees = values.containerFees.filter((_, at) => at !== index);
           }}
         >
           Remove
-        </button>
+        </Button>
       </div>
     {/each}
-    <button
-      type="button"
-      class="button button-secondary button-sm add"
+    <Button
+      small
+      class="self-start"
       onclick={() => {
         values.containerFees = [...values.containerFees, { tier: '', fee: '' }];
       }}
     >
       Add container tier
-    </button>
+    </Button>
   </div>
   <div class="component-rows" role="group" aria-label="Tool fees">
     {#each values.toolFees as row, index (index)}
       <div class="component-row">
-        <div class="form-field">
-          <label for={`${idPrefix}-tool-name-${index}`}>Tool name</label>
-          <input id={`${idPrefix}-tool-name-${index}`} bind:value={row.name} placeholder="web_search" class="mono" />
-        </div>
-        <div class="form-field">
-          <label for={`${idPrefix}-tool-fee-${index}`}>Fee</label>
-          <input id={`${idPrefix}-tool-fee-${index}`} bind:value={row.fee} inputmode="decimal" placeholder="0.010" />
-        </div>
-        <button
-          type="button"
-          class="button button-quiet button-sm"
+        <InputField label="Tool name" placeholder="web_search" class="mono" bind:value={row.name} />
+        <InputField label="Fee" inputmode="decimal" placeholder="0.010" bind:value={row.fee} />
+        <Button
+          variant="quiet"
+          small
           onclick={() => {
             values.toolFees = values.toolFees.filter((_, at) => at !== index);
           }}
         >
           Remove
-        </button>
+        </Button>
       </div>
     {/each}
-    <button
-      type="button"
-      class="button button-secondary button-sm add"
+    <Button
+      small
+      class="self-start"
       onclick={() => {
         values.toolFees = [...values.toolFees, { name: '', fee: '' }];
       }}
     >
       Add tool fee
-    </button>
+    </Button>
   </div>
   <div class="component-rows" role="group" aria-label="Input-token tiers">
     {#each values.tiers as row, index (index)}
       <div class="component-row">
-        <div class="form-field">
-          <label for={`${idPrefix}-tier-threshold-${index}`}> Above input tokens </label>
-          <input
-            id={`${idPrefix}-tier-threshold-${index}`}
-            bind:value={row.threshold}
-            inputmode="numeric"
-            placeholder="1000000"
-          />
-        </div>
+        <InputField label="Above input tokens" inputmode="numeric" placeholder="1000000" bind:value={row.threshold} />
         {#each rateFields.filter(([, value]) => value.trim() !== '') as [field, parentValue] (field)}
-          <div class="form-field">
-            <label for={`${idPrefix}-tier-${index}-${field}`}>
-              {stateTitle(field)}
-            </label>
-            <input
-              id={`${idPrefix}-tier-${index}-${field}`}
-              bind:value={row.rates[field]}
-              inputmode="decimal"
-              placeholder={parentValue}
-            />
-          </div>
+          <InputField
+            label={stateTitle(field)}
+            inputmode="decimal"
+            placeholder={parentValue}
+            bind:value={row.rates[field]}
+          />
         {/each}
-        <button
-          type="button"
-          class="button button-quiet button-sm"
+        <Button
+          variant="quiet"
+          small
           onclick={() => {
             values.tiers = values.tiers.filter((_, at) => at !== index);
           }}
         >
           Remove
-        </button>
+        </Button>
       </div>
     {/each}
-    <button
-      type="button"
-      class="button button-secondary button-sm add"
+    <Button
+      small
+      class="self-start"
       onclick={() => {
         const rates = Object.fromEntries(
           rateFields.filter(([, value]) => value.trim() !== '').map(([field]) => [field, ''])
@@ -144,102 +112,62 @@
       }}
     >
       Add tier
-    </button>
+    </Button>
   </div>
   <div class="component-rows" role="group" aria-label="Time windows">
     <div class="component-row">
-      <div class="form-field">
-        <label for={`${idPrefix}-window-zone`}>Window time zone</label>
-        <input
-          id={`${idPrefix}-window-zone`}
-          bind:value={values.windowZone}
-          class="mono"
-          placeholder="America/New_York"
-        />
-      </div>
+      <InputField label="Window time zone" class="mono" placeholder="America/New_York" bind:value={values.windowZone} />
     </div>
     {#each values.windowPeriods as period, index (index)}
       <div class="component-row">
         <div class="weekday-toggles" role="group" aria-label={`Window ${index + 1} days`}>
           {#each weekDays as [day, label] (day)}
-            <button
-              type="button"
-              class={['button button-sm', period.days.includes(Number(day)) ? 'button-primary' : 'button-secondary']}
-              aria-pressed={period.days.includes(Number(day))}
+            {@const active = period.days.includes(Number(day))}
+            <Button
+              small
+              variant={active ? 'primary' : 'secondary'}
+              aria-pressed={active}
               onclick={() => {
                 const value = Number(day);
-                period.days = period.days.includes(value)
-                  ? period.days.filter((d) => d !== value)
-                  : [...period.days, value];
+                period.days = active ? period.days.filter((d) => d !== value) : [...period.days, value];
               }}
             >
               {label}
-            </button>
+            </Button>
           {/each}
         </div>
-        <div class="form-field">
-          <label for={`${idPrefix}-window-start-${index}`}>Start</label>
-          <input
-            id={`${idPrefix}-window-start-${index}`}
-            bind:value={period.start}
-            placeholder="00:00"
-            inputmode="numeric"
-          />
-        </div>
-        <div class="form-field">
-          <label for={`${idPrefix}-window-end-${index}`}>End</label>
-          <input
-            id={`${idPrefix}-window-end-${index}`}
-            bind:value={period.end}
-            placeholder="24:00"
-            inputmode="numeric"
-          />
-        </div>
-        <div class="form-field">
-          <label for={`${idPrefix}-window-multiplier-${index}`}> Multiplier </label>
-          <input
-            id={`${idPrefix}-window-multiplier-${index}`}
-            bind:value={period.multiplier}
-            inputmode="decimal"
-            placeholder="0.75"
-          />
-        </div>
-        <button
-          type="button"
-          class="button button-quiet button-sm"
+        <InputField label="Start" placeholder="00:00" inputmode="numeric" bind:value={period.start} />
+        <InputField label="End" placeholder="24:00" inputmode="numeric" bind:value={period.end} />
+        <InputField label="Multiplier" inputmode="decimal" placeholder="0.75" bind:value={period.multiplier} />
+        <Button
+          variant="quiet"
+          small
           onclick={() => {
             values.windowPeriods = values.windowPeriods.filter((_, at) => at !== index);
           }}
         >
           Remove
-        </button>
+        </Button>
       </div>
     {/each}
-    <button
-      type="button"
-      class="button button-secondary button-sm add"
+    <Button
+      small
+      class="self-start"
       onclick={() => {
         values.windowPeriods = [...values.windowPeriods, { days: [], start: '', end: '', multiplier: '' }];
       }}
     >
       Add window period
-    </button>
+    </Button>
   </div>
 </fieldset>
 
 <style>
   .extra-components {
-    display: grid;
     grid-column: 1 / -1;
-    min-width: 0;
-    gap: var(--space);
-    margin: 0;
-    padding: 0;
-    border: 0;
   }
   legend {
     margin-bottom: var(--space-tight);
-    padding: 0;
     font-weight: 600;
   }
   .component-rows {
@@ -258,8 +186,7 @@
     flex-wrap: wrap;
     gap: var(--space-tight);
   }
-  .component-row > .button,
-  .add {
+  .component-row > :global(.button) {
     justify-self: start;
   }
 </style>

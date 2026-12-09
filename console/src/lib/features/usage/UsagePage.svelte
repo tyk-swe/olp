@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Button from '#lib/components/Button.svelte';
   import Callout from '#lib/components/Callout.svelte';
   import QueryView from '#lib/components/QueryView.svelte';
   import SavedFilters from './SavedFilters.svelte';
@@ -125,22 +126,10 @@
     }}
   />
   <div class="page-actions">
-    <button
-      class="button button-secondary"
-      type="button"
-      onclick={refreshUsage}
-      disabled={usage.isFetching || Boolean(urlProblem)}
-    >
-      Refresh
-    </button><button
-      class="button button-secondary"
-      type="button"
-      onclick={exportCsv}
-      disabled={exporting || Boolean(urlProblem)}
-      aria-busy={exporting}
-    >
+    <Button onclick={refreshUsage} disabled={usage.isFetching || Boolean(urlProblem)}>Refresh</Button>
+    <Button onclick={exportCsv} busy={exporting} disabled={Boolean(urlProblem)}>
       {exporting ? 'Exporting…' : 'Download CSV'}
-    </button>
+    </Button>
   </div>
 </div>
 {#if exportError}<div class="problem-row">

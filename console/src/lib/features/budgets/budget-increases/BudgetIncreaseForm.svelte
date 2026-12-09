@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Button from '#lib/components/Button.svelte';
   import EntityPicker from '#lib/components/EntityPicker.svelte';
   import FormField from '#lib/components/FormField.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
@@ -41,14 +42,10 @@
   ]);
 </script>
 
-<form onsubmit={onSubmit}>
+<form class="stack" onsubmit={onSubmit}>
   <fieldset disabled={busy || submitted !== null}>
     <div class="form-grid">
-      <SelectField label="Budget boundary" error={errors.kind} bind:value={draft.kind}>
-        {#each targets as option (option.value)}<option value={option.value}>
-            {option.label}
-          </option>{/each}
-      </SelectField>
+      <SelectField label="Budget boundary" error={errors.kind} options={targets} bind:value={draft.kind} />
       {#if targetPicker}<FormField label={targetPicker.label} error={errors.resourceId}>
           {#snippet control(attributes)}
             {#key targetPicker.source}<EntityPicker
@@ -72,43 +69,25 @@
           bind:value={draft.route}
           required
         />{/if}
-      {#if draft.kind === 'key_end_user' || draft.kind === 'project_end_user'}<FormField
+      {#if draft.kind === 'key_end_user' || draft.kind === 'project_end_user'}<InputField
           label="End-user digest"
           error={errors.digest}
-        >
-          {#snippet control(attributes)}
-            <input {...attributes} bind:value={draft.digest} required pattern={'[0-9a-f]{64}'} /><small>
-              Use the digest from end-user lookup, never a raw identifier.
-            </small>
-          {/snippet}
-        </FormField>{/if}
-      {#if draft.kind === 'attribution'}<div class="form-field">
-          <label for="increase-label">Attribution label</label><input
-            id="increase-label"
-            bind:value={draft.label}
-            required
-          />
-        </div>
-        <div class="form-field">
-          <label for="increase-value">Attribution value</label><input
-            id="increase-value"
-            bind:value={draft.value}
-            required
-          />
-        </div>{/if}
-      <SelectField label="Budget window" error={errors.window} bind:value={draft.window}>
-        {#each Object.entries(budgetWindowLabels) as [value, label] (value)}
-          <option {value}>{label}</option>
-        {/each}
-      </SelectField>
+          hint="Use the digest from end-user lookup, never a raw identifier."
+          required
+          pattern={'[0-9a-f]{64}'}
+          bind:value={draft.digest}
+        />{/if}
+      {#if draft.kind === 'attribution'}<InputField label="Attribution label" required bind:value={draft.label} />
+        <InputField label="Attribution value" required bind:value={draft.value} />{/if}
+      <SelectField label="Budget window" error={errors.window} options={budgetWindowLabels} bind:value={draft.window} />
       <InputField label="Additional USD" error={errors.amount} bind:value={draft.amount} inputmode="decimal" required />
-      <FormField label="Earlier expiry (optional)" error={errors.expires}>
-        {#snippet control(attributes)}
-          <input {...attributes} type="datetime-local" bind:value={draft.expires} /><small>
-            Your local time. Blank uses the budget-window end.
-          </small>
-        {/snippet}
-      </FormField>
+      <InputField
+        label="Earlier expiry (optional)"
+        error={errors.expires}
+        hint="Your local time. Blank uses the budget-window end."
+        type="datetime-local"
+        bind:value={draft.expires}
+      />
       <InputField label="Reason" error={errors.reason} bind:value={draft.reason} required maxlength={256} />
     </div>
   </fieldset>
@@ -116,27 +95,15 @@
       Retry preserves the original request to recover a lost response without adding another increase.
     </p>{/if}
   <div class="form-actions">
-    <button class="button button-secondary" type="button" disabled={busy} onclick={onCancel}> Cancel </button>
-    {#if submitted}<button class="button button-secondary" type="button" disabled={busy} onclick={onReset}>
-        Start another request
-      </button>{/if}
-    <button class="button button-primary" disabled={busy} type="submit">
+    <Button disabled={busy} onclick={onCancel}>Cancel</Button>
+    {#if submitted}<Button disabled={busy} onclick={onReset}>Start another request</Button>{/if}
+    <Button variant="primary" {busy} type="submit">
       {submitted ? 'Retry increase' : 'Create increase'}
-    </button>
+    </Button>
   </div>
 </form>
 
 <style>
-  form {
-    display: grid;
-    gap: var(--space);
-  }
-  fieldset {
-    min-width: 0;
-    border: 0;
-    padding: 0;
-    margin: 0;
-  }
   .form-actions {
     justify-content: flex-end;
   }
