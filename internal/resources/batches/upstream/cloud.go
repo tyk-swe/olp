@@ -119,7 +119,7 @@ func completedAt(status CloudStatus, values ...json.RawMessage) *int64 {
 	if !status.Terminal() {
 		return nil
 	}
-	return optionalUnix(values...)
+	return OptionalUnix(values...)
 }
 
 func cloudError(code providerCode, message string) *CloudError {
@@ -154,7 +154,7 @@ func cloudAdoption(adapter connectors.BatchAdapter, settlement batches.Settlemen
 	return Adoption{State: string(job.Status), Metadata: metadata}, err
 }
 
-func optionalUnix(values ...json.RawMessage) *int64 {
+func OptionalUnix(values ...json.RawMessage) *int64 {
 	for _, raw := range values {
 		if seconds, ok := UnixSeconds(raw); ok {
 			return &seconds

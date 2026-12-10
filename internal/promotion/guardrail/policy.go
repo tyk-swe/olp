@@ -169,7 +169,7 @@ type rule = struct {
 }
 
 func toRule(e Entry) rule {
-	return rule{Action: contract.ConfigurationGuardrailPolicyEntryEntriesAction(e.Action), Guardrail: e.Guardrail, Mandatory: promotion.NonZero(e.Mandatory), Monitor: promotion.NonZero(e.Monitor), Phase: contract.ConfigurationGuardrailPolicyEntryEntriesPhase(e.Phase)}
+	return rule{Action: contract.ConfigurationGuardrailPolicyEntryEntriesAction(e.Action), Guardrail: e.Guardrail, Mandatory: ptr.NonZero(e.Mandatory), Monitor: ptr.NonZero(e.Monitor), Phase: contract.ConfigurationGuardrailPolicyEntryEntriesPhase(e.Phase)}
 }
 
 func planPolicies(desired, current Section) ([]promotion.Item, map[portable]bool) {

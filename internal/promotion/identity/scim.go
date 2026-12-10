@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/oapi-codegen/nullable"
 	"github.com/tyk-swe/olp/internal/access/authz"
+	"github.com/tyk-swe/olp/internal/access/httpkit"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 
 	"github.com/tyk-swe/olp/internal/access/contract"
@@ -85,7 +86,7 @@ func readSCIM(ctx context.Context, q database.Queryer) ([]group, error) {
 	return promotion.Map(stored, func(mapping scim.SCIMGroupMapping) group {
 		return group{
 			Name:        mapping.Name,
-			Role:        promotion.Nullable((*contract.ConfigurationSCIMGroupMappingRole)(mapping.Role)),
+			Role:        httpkit.Nullable((*contract.ConfigurationSCIMGroupMappingRole)(mapping.Role)),
 			AccessScope: contract.ConfigurationSCIMGroupMappingAccessScope(mapping.AccessScope),
 			Projects: promotion.Map(mapping.Projects, func(g scim.SCIMProjectGrant) grant {
 				return grant{Project: g.Project, Role: contract.ConfigurationSCIMGroupMappingProjectsRole(g.Role)}

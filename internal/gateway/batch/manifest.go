@@ -137,7 +137,7 @@ func decodeProviderFile(adapter connectors.BatchAdapter, response []byte) (FileO
 	if err := json.Unmarshal(response, &file); err != nil {
 		return FileObject{}, err
 	}
-	return FileObject{Bytes: file.Bytes, CreatedAt: optionalUnix(file.CreatedAt), Filename: file.Filename, Purpose: managedPurpose(adapter, file.Purpose)}, nil
+	return FileObject{Bytes: file.Bytes, CreatedAt: upstream.OptionalUnix(file.CreatedAt), Filename: file.Filename, Purpose: managedPurpose(adapter, file.Purpose)}, nil
 }
 
 func managedPurpose(adapter connectors.BatchAdapter, purpose *string) *string {
@@ -164,7 +164,7 @@ func decodeGeminiProviderFile(response []byte) (FileObject, error) {
 	}
 	file := cmp.Or(envelope.File, &envelope.geminiFileFields)
 	return FileObject{
-		Bytes: file.SizeBytes, CreatedAt: optionalUnix(file.CreateTime),
+		Bytes: file.SizeBytes, CreatedAt: upstream.OptionalUnix(file.CreateTime),
 		Filename: new(cmp.Or(file.DisplayName, strings.TrimPrefix(file.Name, "files/"))), Purpose: new("batch"),
 	}, nil
 }

@@ -59,12 +59,12 @@ func (c Identity[T]) PointerIdentity() Identity[*string] {
 		ProfileRevision:  c.ProfileRevision,
 		Kind:             c.Kind,
 		AuthMode:         c.AuthMode,
-		Endpoint:         optional(Value(c.Endpoint)),
-		CloudRegion:      optional(Value(c.CloudRegion)),
-		CloudProject:     optional(Value(c.CloudProject)),
+		Endpoint:         ptr.NonZero(Value(c.Endpoint)),
+		CloudRegion:      ptr.NonZero(Value(c.CloudRegion)),
+		CloudProject:     ptr.NonZero(Value(c.CloudProject)),
 		BatchStorage:     ptr.Clone(c.BatchStorage),
-		Deployment:       optional(Value(c.Deployment)),
-		APIVersion:       optional(Value(c.APIVersion)),
+		Deployment:       ptr.NonZero(Value(c.Deployment)),
+		APIVersion:       ptr.NonZero(Value(c.APIVersion)),
 	}
 }
 
@@ -133,16 +133,9 @@ func (o Options[T]) PointerOptions() Options[*string] {
 		Bindings:                 cloned.Bindings,
 		CredentialHeaders:        cloned.CredentialHeaders,
 		Models:                   cloned.Models,
-		VendorID:                 optional(Value(cloned.VendorID)),
+		VendorID:                 ptr.NonZero(Value(cloned.VendorID)),
 		PluginOptions:            cloned.PluginOptions,
 	}
-}
-
-func optional(value string) *string {
-	if value == "" {
-		return nil
-	}
-	return &value
 }
 
 func cloneValue[T string | *string](value T) T {

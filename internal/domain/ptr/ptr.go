@@ -34,3 +34,11 @@ func NonNilMap[M ~map[K]V, K comparable, V any](values M) M {
 	}
 	return values
 }
+
+func NonZero[T comparable](value T) *T {
+	var zero T
+	if value == zero {
+		return nil
+	}
+	return &value
+}

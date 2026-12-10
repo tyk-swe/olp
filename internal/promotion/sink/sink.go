@@ -8,6 +8,7 @@ import (
 
 	"github.com/oapi-codegen/nullable"
 	"github.com/tyk-swe/olp/internal/access/contract"
+	"github.com/tyk-swe/olp/internal/access/httpkit"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/domain/ptr"
 	"github.com/tyk-swe/olp/internal/export/sinks"
@@ -87,7 +88,7 @@ func trim(raw contract.ConfigurationSink) entry {
 			Signed:      signed,
 		},
 		kind: string(raw.Type),
-		ref:  promotion.Pointer(raw.CredentialRef),
+		ref:  httpkit.Pointer(raw.CredentialRef),
 	}
 }
 

@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/access/contract"
+	"github.com/tyk-swe/olp/internal/access/httpkit"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/domain/ptr"
 	"github.com/tyk-swe/olp/internal/platform/database"
@@ -112,7 +113,7 @@ func validateCard(i int, entry contract.ConfigurationRateCardEntry, card RateCar
 	if duplicate {
 		return problem.Invalid(field+".owner", "The document owns this card twice.")
 	}
-	if j := slices.IndexFunc(ptr.Value(entry.Prices), func(price contract.ConfigurationPriceEntry) bool { return promotion.Pointer(price.Provider) != nil }); j >= 0 {
+	if j := slices.IndexFunc(ptr.Value(entry.Prices), func(price contract.ConfigurationPriceEntry) bool { return httpkit.Pointer(price.Provider) != nil }); j >= 0 {
 		return problem.Invalid(field+".prices."+strconv.Itoa(j)+".provider", "Rate card prices cannot scope a provider.")
 	}
 	return nil

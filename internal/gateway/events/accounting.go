@@ -8,6 +8,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
+	"github.com/tyk-swe/olp/internal/domain/ptr"
 	"github.com/tyk-swe/olp/internal/usage/delivery"
 	"github.com/tyk-swe/olp/internal/usage/ingest"
 
@@ -62,7 +63,7 @@ func UsageEvent(e Envelope) (*usage.Event, error) {
 	event := &usage.Event{
 		CacheLookupReason:    e.CacheLookupReason,
 		CacheResult:          e.CacheResult,
-		EvaluatorGuardrailID: OptionalText(e.EvaluatorGuardrailID),
+		EvaluatorGuardrailID: ptr.NonZero(e.EvaluatorGuardrailID),
 		Version:              usage.WireVersion,
 		EventID:              eventID.String(),
 		RequestID:            e.AccountingID,
@@ -72,7 +73,7 @@ func UsageEvent(e Envelope) (*usage.Event, error) {
 		MemberPrincipalID:    e.MemberPrincipalID,
 		DelegationPairDigest: e.DelegationPairDigest,
 		Origin:               e.Origin,
-		ParentRequestID:      OptionalText(e.ParentRequestID),
+		ParentRequestID:      ptr.NonZero(e.ParentRequestID),
 		Attribution:          e.Attribution,
 		EndUserDigest:        e.EndUserDigest,
 		BudgetBoundary:       e.BudgetBoundary,
@@ -85,7 +86,7 @@ func UsageEvent(e Envelope) (*usage.Event, error) {
 		RequestCompletedAt:   e.CompletedAt,
 		ObservedAt:           e.CompletedAt,
 		StatusCode:           OptionalStatus(e.Status),
-		ErrorClass:           OptionalText(e.ErrorClass),
+		ErrorClass:           ptr.NonZero(e.ErrorClass),
 		LatencyMS:            Milliseconds(e.Duration),
 		PayloadCaptured:      e.PayloadCaptured,
 		Attempts:             make([]usage.Attempt, 0, len(e.Attempts)),
@@ -104,8 +105,8 @@ func UsageEvent(e Envelope) (*usage.Event, error) {
 	// field that would describe one stays absent.
 	if final := len(e.Attempts) - 1; final >= 0 {
 		fact := &e.Attempts[final]
-		event.ProviderID = OptionalText(fact.ProviderID)
-		event.UpstreamModel = OptionalText(fact.UpstreamModel)
+		event.ProviderID = ptr.NonZero(fact.ProviderID)
+		event.UpstreamModel = ptr.NonZero(fact.UpstreamModel)
 		event.Committed = fact.Committed
 		event.FirstByteMS = OptionalMilliseconds(e.FirstByte)
 		// The request is settled when the attempt that served it reported its
@@ -169,13 +170,13 @@ func UsageAttempt(e Envelope, index int) (usage.Attempt, error) {
 			Prompt:           fact.Prompt,
 			Cache:            fact.Cache,
 			Interaction:      fact.Interaction,
-			Mode:             OptionalText(fact.Mode),
-			CredentialSlotID: OptionalText(fact.SlotID),
+			Mode:             ptr.NonZero(fact.Mode),
+			CredentialSlotID: ptr.NonZero(fact.SlotID),
 			CredentialSource: fact.CredentialSource, BudgetExempt: fact.BudgetExempt,
-			CredentialVersionID: OptionalText(fact.CredentialID),
+			CredentialVersionID: ptr.NonZero(fact.CredentialID),
 			ProviderRevisionID:  fact.ProviderRevisionID,
 			Leg:                 fact.Leg,
-			Selector:            OptionalText(fact.Selector),
+			Selector:            ptr.NonZero(fact.Selector),
 			Baseline:            fact.Baseline,
 		},
 	}
@@ -210,7 +211,7 @@ func UsageAttempt(e Envelope, index int) (usage.Attempt, error) {
 		}
 	}
 	if fact.Class != ClassSuccess && fact.Class != ClassCacheHit {
-		attempt.ErrorClass = OptionalText(fact.Class)
+		attempt.ErrorClass = ptr.NonZero(fact.Class)
 	}
 	if fact.UsageObserved {
 		attempt.Routing.StreamedOutputTokens = streamedTokens(fact)
@@ -276,14 +277,6 @@ func streamedTokens(fact *AttemptFact) *int64 {
 	}
 	streamed := max(fact.Usage.OutputTokens-reasoning, 0)
 	return &streamed
-}
-
-// OptionalText omits an empty string rather than storing one.
-func OptionalText(value string) *string {
-	if value == "" {
-		return nil
-	}
-	return &value
 }
 
 // OptionalStatus keeps only a status that was actually sent.

@@ -9,6 +9,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	openapi_types "github.com/oapi-codegen/runtime/types"
 	"github.com/tyk-swe/olp/internal/access/authz"
+	"github.com/tyk-swe/olp/internal/access/httpkit"
 	codeaccounts "github.com/tyk-swe/olp/internal/code/sessions/accounts"
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
@@ -31,7 +32,7 @@ func parseAccount(e contract.ConfigurationCodeAccount) (Account, error) {
 	if problem.ValidateText("code", e.Project, 100) != nil || problem.ValidateText("code", e.Provider, 100) != nil || problem.ValidateText("code", e.CredentialRef, 200) != nil {
 		return Account{}, problem.Invalid("code.accounts", "Name the project, provider and destination credential reference.")
 	}
-	account := Account{ID: e.Id.String(), Project: e.Project, Provider: e.Provider, CredentialRef: e.CredentialRef, Settings: codeaccounts.Settings{Name: e.Name, Enabled: e.Enabled, Models: ptr.NonNil(slices.Clone(e.Models)), ExtraUsageEnabled: promotion.Pointer(e.ExtraUsageEnabled), CycleAnchor: anchor(promotion.Pointer(e.CycleAnchor)), MaxConcurrency: promotion.Pointer(e.MaxConcurrency)}}
+	account := Account{ID: e.Id.String(), Project: e.Project, Provider: e.Provider, CredentialRef: e.CredentialRef, Settings: codeaccounts.Settings{Name: e.Name, Enabled: e.Enabled, Models: ptr.NonNil(slices.Clone(e.Models)), ExtraUsageEnabled: httpkit.Pointer(e.ExtraUsageEnabled), CycleAnchor: anchor(httpkit.Pointer(e.CycleAnchor)), MaxConcurrency: httpkit.Pointer(e.MaxConcurrency)}}
 	return account, account.Settings.Validate()
 }
 
@@ -66,7 +67,7 @@ func renderAccount(a Account) (contract.ConfigurationCodeAccount, error) {
 	if err != nil {
 		return contract.ConfigurationCodeAccount{}, err
 	}
-	return contract.ConfigurationCodeAccount{Id: id, Project: a.Project, Provider: a.Provider, CredentialRef: a.CredentialRef, Name: a.Name, Enabled: a.Enabled, Models: ptr.NonNil(slices.Clone(a.Models)), ExtraUsageEnabled: promotion.Nullable(a.ExtraUsageEnabled), CycleAnchor: promotion.Nullable(cycle), MaxConcurrency: promotion.Nullable(a.MaxConcurrency)}, nil
+	return contract.ConfigurationCodeAccount{Id: id, Project: a.Project, Provider: a.Provider, CredentialRef: a.CredentialRef, Name: a.Name, Enabled: a.Enabled, Models: ptr.NonNil(slices.Clone(a.Models)), ExtraUsageEnabled: httpkit.Nullable(a.ExtraUsageEnabled), CycleAnchor: httpkit.Nullable(cycle), MaxConcurrency: httpkit.Nullable(a.MaxConcurrency)}, nil
 }
 
 func date(value *string) (*openapi_types.Date, error) {

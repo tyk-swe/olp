@@ -9,6 +9,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/tyk-swe/olp/internal/domain/protocols/gemini"
+	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
 	"github.com/tyk-swe/olp/internal/usage"
 	"github.com/tyk-swe/olp/internal/usage/ingest"
@@ -58,7 +59,7 @@ func (s *ContractStore) PutInteractionContract(ctx context.Context, r *Resource,
 	if len(prepared.Metadata) == 0 {
 		prepared.Metadata = []byte(`{}`)
 	}
-	return withTxValue(ctx, s.pool, func(tx pgx.Tx) (*Resource, error) {
+	return database.WithTxValue(ctx, s.pool, func(tx pgx.Tx) (*Resource, error) {
 		if err := authorizeOwner(ctx, tx, prepared.APIKeyID); err != nil {
 			return nil, err
 		}
@@ -97,7 +98,7 @@ func (s *ContractStore) ObserveInteraction(ctx context.Context, owner, localID, 
 	if err != nil || parsedKind != KindInteraction {
 		return ingest.Persisted{}, ErrNotFound
 	}
-	return withTxValue(ctx, s.pool, func(tx pgx.Tx) (ingest.Persisted, error) {
+	return database.WithTxValue(ctx, s.pool, func(tx pgx.Tx) (ingest.Persisted, error) {
 		var current string
 		var pending []byte
 		err := tx.QueryRow(ctx, `SELECT state,metadata->'pending_usage' FROM olp.provider_resources
@@ -135,7 +136,7 @@ func (s *ContractStore) DeleteInteractionContract(ctx context.Context, owner, lo
 	if err != nil || parsedKind != KindInteraction {
 		return ErrNotFound
 	}
-	return withTx(ctx, s.pool, func(tx pgx.Tx) error {
+	return database.WithTx(ctx, s.pool, func(tx pgx.Tx) error {
 		if err := authorizeOwner(ctx, tx, owner); err != nil {
 			return err
 		}

@@ -8,6 +8,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
+	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/usage"
 	"github.com/tyk-swe/olp/internal/usage/ingest"
 )
@@ -17,7 +18,7 @@ func (s *RetainedStore) ObserveResponseUsage(ctx context.Context, localID, statu
 	if err != nil || (kind != KindResponse && kind != KindStrictResponse) {
 		return ingest.Persisted{}, ErrNotFound
 	}
-	return withTxValue(ctx, s.pool, func(tx pgx.Tx) (ingest.Persisted, error) {
+	return database.WithTxValue(ctx, s.pool, func(tx pgx.Tx) (ingest.Persisted, error) {
 		var current string
 		var raw []byte
 		err := tx.QueryRow(ctx, `SELECT state,metadata->'pending_usage' FROM olp.provider_resources

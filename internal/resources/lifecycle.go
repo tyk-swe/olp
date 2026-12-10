@@ -14,6 +14,7 @@ import (
 
 	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/retained"
+	"github.com/tyk-swe/olp/internal/platform/database"
 )
 
 var ErrSubmissionConflict = errors.New("retained submission identity conflicts")
@@ -220,7 +221,7 @@ func (s *LifecycleStore) prepareLifecycle(ctx context.Context, resource *Resourc
 	if resource == nil || len(key) < 1 || len(key) > 128 || len(digest) != 32 {
 		return preparedLifecycle{}, ErrSubmissionConflict
 	}
-	return withTxValue(ctx, s.pool, func(tx pgx.Tx) (preparedLifecycle, error) {
+	return database.WithTxValue(ctx, s.pool, func(tx pgx.Tx) (preparedLifecycle, error) {
 		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1,0))`, resource.APIKeyID+":"+operation+":"+key); err != nil {
 			return preparedLifecycle{}, err
 		}
@@ -277,7 +278,7 @@ func (s *LifecycleStore) completeLifecycleChildren(ctx context.Context, r *Resou
 	if r == nil || r.UpstreamID == "" || len(r.UpstreamID) > 512 || len(r.Metadata) > metadataLimit {
 		return ErrContract
 	}
-	updated, err := withTxValue(ctx, s.pool, func(tx pgx.Tx) (time.Time, error) {
+	updated, err := database.WithTxValue(ctx, s.pool, func(tx pgx.Tx) (time.Time, error) {
 		tag, err := tx.Exec(ctx, `UPDATE olp.retained_submissions SET state='accepted',updated_at=now() WHERE resource_id=$1 AND state IN ('dispatched','submission_unknown')`, r.UUID)
 		if err != nil {
 			return time.Time{}, err
@@ -310,7 +311,7 @@ func (s *LifecycleStore) BindDiscovered(ctx context.Context, child *Resource, su
 	if child == nil || child.ParentID == nil {
 		return nil, ErrContract
 	}
-	return withTxValue(ctx, s.pool, func(tx pgx.Tx) (*Resource, error) {
+	return database.WithTxValue(ctx, s.pool, func(tx pgx.Tx) (*Resource, error) {
 		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1,0))`, child.APIKeyID+":"+child.ParentID.String()+":"+child.Kind+":"+child.UpstreamID); err != nil {
 			return nil, err
 		}

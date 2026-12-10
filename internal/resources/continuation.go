@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
 )
 
@@ -115,7 +116,7 @@ func (s *ContractStore) ClaimForDispatch(ctx context.Context, r *Resource, paylo
 	if len(prepared.Metadata) == 0 {
 		prepared.Metadata = []byte(`{}`)
 	}
-	out, err := withTxValue(ctx, s.pool, func(tx pgx.Tx) (*Resource, error) {
+	out, err := database.WithTxValue(ctx, s.pool, func(tx pgx.Tx) (*Resource, error) {
 		claimed, err := insertClaim(ctx, tx, prepared, s.keys.Active)
 		if err != nil {
 			return nil, err
@@ -154,7 +155,7 @@ func insertClaim(ctx context.Context, tx pgx.Tx, prepared Resource, keyVersion i
 }
 
 func (s *ContractStore) existingClaim(ctx context.Context, r *Resource) (*Resource, error) {
-	return withReadTxValue(ctx, s.pool, func(tx pgx.Tx) (*Resource, error) {
+	return database.WithReadTxValue(ctx, s.pool, func(tx pgx.Tx) (*Resource, error) {
 		if err := authorizeOwner(ctx, tx, r.APIKeyID); err != nil {
 			return nil, err
 		}
@@ -204,7 +205,7 @@ func (s *ContractStore) CompleteContinuation(ctx context.Context, r *Resource, p
 	if err := s.validateContract(r, payload); err != nil {
 		return err
 	}
-	return withTx(ctx, s.pool, func(tx pgx.Tx) error {
+	return database.WithTx(ctx, s.pool, func(tx pgx.Tx) error {
 		if err := markReady(ctx, tx, r, s.keys.Active); err != nil {
 			return err
 		}
@@ -257,7 +258,7 @@ func (s *ContractStore) readSealedContract(ctx context.Context, kind, owner, loc
 	if err != nil || parsedKind != kind {
 		return nil, nil, ErrNotFound
 	}
-	sealed, err := withReadTxValue(ctx, s.pool, func(tx pgx.Tx) (sealedContract, error) {
+	sealed, err := database.WithReadTxValue(ctx, s.pool, func(tx pgx.Tx) (sealedContract, error) {
 		if err := authorizeOwner(ctx, tx, owner); err != nil {
 			return sealedContract{}, err
 		}
@@ -326,7 +327,7 @@ func (s *ContractStore) PutContract(ctx context.Context, r *Resource, payload []
 	if len(prepared.Metadata) == 0 {
 		prepared.Metadata = []byte(`{}`)
 	}
-	return withTxValue(ctx, s.pool, func(tx pgx.Tx) (*Resource, error) {
+	return database.WithTxValue(ctx, s.pool, func(tx pgx.Tx) (*Resource, error) {
 		if err := authorizeOwner(ctx, tx, prepared.APIKeyID); err != nil {
 			return nil, err
 		}

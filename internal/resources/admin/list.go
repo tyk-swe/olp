@@ -168,7 +168,7 @@ func (a *API) list(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
 	}
 	return httpkit.OK(contract.ProviderResourceListResponse{
 		Items:      items,
-		NextCursor: nullableValue(next),
+		NextCursor: httpkit.Nullable(next),
 	}), nil
 }
 
@@ -184,7 +184,7 @@ func toProviderResourceItem(record listRecord) contract.ProviderResourceItem {
 		UpstreamId:         record.upstreamID,
 		UpstreamModel:      record.upstreamModel,
 		State:              record.state,
-		ExpiresAt:          nullableValue(record.expiresAt),
+		ExpiresAt:          httpkit.Nullable(record.expiresAt),
 		CreatedAt:          record.createdAt,
 		UpdatedAt:          record.updatedAt,
 		RetainedSettlement: record.retained,
@@ -192,12 +192,12 @@ func toProviderResourceItem(record listRecord) contract.ProviderResourceItem {
 	if record.settlement != nil {
 		item.Settlement = nullable.NewNullableWithValue(providerResourceSettlement{
 			State:            record.settlement.state,
-			ExpectedResults:  nullableValue(record.settlement.expectedResults),
+			ExpectedResults:  httpkit.Nullable(record.settlement.expectedResults),
 			SettledResults:   record.settlement.settledResults,
 			UncertainResults: record.settlement.uncertainResults,
-			LastErrorClass:   nullableValue(record.settlement.lastErrorClass),
+			LastErrorClass:   httpkit.Nullable(record.settlement.lastErrorClass),
 			CloseAfter:       record.settlement.closeAfter,
-			ClosedAt:         nullableValue(record.settlement.closedAt),
+			ClosedAt:         httpkit.Nullable(record.settlement.closedAt),
 		})
 	}
 	return item
@@ -339,11 +339,4 @@ func listPageQuery(q listQuery) (string, []any) {
 	args = append(args, q.limit+1)
 	fmt.Fprintf(&b, " ORDER BY e.created_at DESC, e.id DESC LIMIT $%d", len(args))
 	return b.String(), args
-}
-
-func nullableValue[T any](v *T) nullable.Nullable[T] {
-	if v == nil {
-		return nullable.NewNullNullable[T]()
-	}
-	return nullable.NewNullableWithValue(*v)
 }

@@ -9,6 +9,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/oapi-codegen/nullable"
 	"github.com/tyk-swe/olp/internal/access/contract"
+	"github.com/tyk-swe/olp/internal/access/httpkit"
 	"github.com/tyk-swe/olp/internal/code"
 	"github.com/tyk-swe/olp/internal/code/admin"
 	"github.com/tyk-swe/olp/internal/domain/ptr"
@@ -42,7 +43,7 @@ func policyOf(e contract.ConfigurationCodeRoutePolicy) Policy {
 		ModelRewriting: ptr.Value(e.ModelRewriting), CodexCLIIdentity: ptr.Value(e.CodexCliIdentity), ChatToCodex: ptr.Value(e.ChatToCodex), MessagesToCodex: ptr.Value(e.MessagesToCodex),
 		ChatToAntigravity: ptr.Value(e.ChatToAntigravity), PaidParticipation: ptr.Value(e.PaidParticipation),
 		PaidTargets: promotion.MapValues(ptr.Value(e.PaidTargets), targetOf), PaidFallbackTargets: promotion.MapValues(ptr.Value(e.PaidFallbackTargets), targetOf),
-		Tools: toolsOf(promotion.Pointer(e.Tools)), MaxBodyBytes: widened(promotion.Pointer(e.MaxBodyBytes)),
+		Tools: toolsOf(httpkit.Pointer(e.Tools)), MaxBodyBytes: widened(httpkit.Pointer(e.MaxBodyBytes)),
 	}
 }
 

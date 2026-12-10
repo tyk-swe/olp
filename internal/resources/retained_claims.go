@@ -9,6 +9,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/platform/worker"
 )
 
@@ -94,7 +95,7 @@ func (s *SettlementStore) CommitPoll(ctx context.Context, c RetainedClaim, r *Re
 	if r == nil {
 		return ErrContract
 	}
-	committedErr, err := withTxValue(ctx, s.pool, func(tx pgx.Tx) (error, error) {
+	committedErr, err := database.WithTxValue(ctx, s.pool, func(tx pgx.Tx) (error, error) {
 		if err := commitPollResourceTx(ctx, tx, c, r, adopt); err != nil {
 			return nil, err
 		}
@@ -166,7 +167,7 @@ func (s *SettlementStore) Checkpoint(ctx context.Context, outcome worker.Outcome
 // CloseUndispatched uses the durable submission fence as proof that no outbound
 // paid mutation occurred and never redispatches a prepared intent.
 func (s *SettlementStore) CloseUndispatched(ctx context.Context, c RetainedClaim) (bool, error) {
-	return withTxValue(ctx, s.pool, func(tx pgx.Tx) (bool, error) {
+	return database.WithTxValue(ctx, s.pool, func(tx pgx.Tx) (bool, error) {
 		var active bool
 		err := tx.QueryRow(ctx, `SELECT true FROM olp.retained_settlements WHERE resource_id=$1 AND claim_id=$2 AND lease_until>clock_timestamp() FOR UPDATE`, c.ResourceID, c.ClaimID).Scan(&active)
 		if errors.Is(err, pgx.ErrNoRows) {

@@ -411,7 +411,7 @@ func TestToProviderResourceItemWireJSON(t *testing.T) {
 		t.Parallel()
 		emptyWire, err := json.Marshal(contract.ProviderResourceListResponse{
 			Items:      make([]contract.ProviderResourceItem, 0),
-			NextCursor: nullableValue[string](nil),
+			NextCursor: httpkit.Nullable[string](nil),
 		})
 		if err != nil {
 			t.Fatalf("marshal empty list: %v", err)
@@ -544,7 +544,7 @@ func TestToProviderResourceItemWireJSON(t *testing.T) {
 		})
 		raw, err := json.Marshal(contract.ProviderResourceListResponse{
 			Items:      []contract.ProviderResourceItem{item},
-			NextCursor: nullableValue(&cursor),
+			NextCursor: httpkit.Nullable(&cursor),
 		})
 		if err != nil {
 			t.Fatalf("marshal populated list: %v", err)

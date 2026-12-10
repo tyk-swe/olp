@@ -2,6 +2,7 @@ package providers
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"time"
 
@@ -166,4 +167,20 @@ func (s *credentialService) createNetworkCredentialVersion(ctx context.Context, 
 		return createdNetworkCredential{}, err
 	}
 	return createdNetworkCredential{ID: id, ETag: etag}, nil
+}
+
+func connectionPolicyFor(policy *egress.Policy, q database.Queryer) connection.Policy {
+	return connection.Policy{Egress: policy, Plugins: installedPlugins{q: q}}
+}
+
+func validateNetworkReference(ctx context.Context, q database.Queryer, providerID string, network *egress.ConnectionOptions) error {
+	if network == nil || network.CredentialID == "" {
+		return nil
+	}
+	var valid bool
+	err := q.QueryRow(ctx, "SELECT revoked_at IS NULL FROM olp.provider_network_credentials WHERE id=$1 AND provider_id=$2", network.CredentialID, providerID).Scan(&valid)
+	if errors.Is(err, pgx.ErrNoRows) || err == nil && !valid {
+		return problem.Invalid("configuration.options.network.credential_id", "Select an unrevoked network credential owned by this provider.")
+	}
+	return err
 }

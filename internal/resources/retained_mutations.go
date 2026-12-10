@@ -7,13 +7,14 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/tyk-swe/olp/internal/platform/database"
 )
 
 func (s *RetainedStore) prepareRetainedMutation(ctx context.Context, r *Resource, operation, key string, digest []byte, paid bool) error {
 	if r == nil || len(key) < 1 || len(key) > 128 || len(digest) != 32 {
 		return ErrSubmissionConflict
 	}
-	version, err := withTxValue(ctx, s.pool, func(tx pgx.Tx) (int64, error) {
+	version, err := database.WithTxValue(ctx, s.pool, func(tx pgx.Tx) (int64, error) {
 		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1,0))`, r.APIKeyID+":"+operation+":"+key); err != nil {
 			return 0, err
 		}
@@ -98,7 +99,7 @@ func (s *RetainedStore) saveRetainedResult(ctx context.Context, r *Resource, mut
 }
 
 func (s *RetainedStore) rejectRetained(ctx context.Context, r *Resource, key, operation string, create bool) error {
-	return withTx(ctx, s.pool, func(tx pgx.Tx) error {
+	return database.WithTx(ctx, s.pool, func(tx pgx.Tx) error {
 		if !create {
 			tag, err := tx.Exec(ctx, `UPDATE olp.retained_mutations SET state='not_accepted',updated_at=clock_timestamp() WHERE resource_id=$1 AND submission_key=$2 AND operation=$3 AND state='dispatched'`, r.UUID, key, operation)
 			if err != nil {

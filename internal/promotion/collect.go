@@ -6,14 +6,6 @@ import (
 	"slices"
 )
 
-func NonZero[T comparable](value T) *T {
-	var zero T
-	if value == zero {
-		return nil
-	}
-	return &value
-}
-
 func OptionalMap[K comparable, V any](values map[K]V) *map[K]V {
 	if len(values) == 0 {
 		return nil

@@ -5,6 +5,7 @@ import (
 	"slices"
 
 	"github.com/tyk-swe/olp/internal/access/contract"
+	"github.com/tyk-swe/olp/internal/access/httpkit"
 	"github.com/tyk-swe/olp/internal/domain/ptr"
 	"github.com/tyk-swe/olp/internal/promotion"
 	"github.com/tyk-swe/olp/internal/routing"
@@ -55,8 +56,8 @@ func renderServer(server Server) (contract.ConfigurationMCPServer, error) {
 		return contract.ConfigurationMCPServer{}, err
 	}
 	if configured, ok := promotion.Present(oauth); ok {
-		configured.AuthorizationEndpoint = promotion.NonZero(ptr.Value(configured.AuthorizationEndpoint))
-		configured.DeviceAuthorizationEndpoint = promotion.NonZero(ptr.Value(configured.DeviceAuthorizationEndpoint))
+		configured.AuthorizationEndpoint = ptr.NonZero(ptr.Value(configured.AuthorizationEndpoint))
+		configured.DeviceAuthorizationEndpoint = ptr.NonZero(ptr.Value(configured.DeviceAuthorizationEndpoint))
 		oauth.Set(configured)
 	}
 	delegation, err := promotion.ConvertNullable[contract.MCPDelegationConfiguration](flat.delegation)
@@ -67,14 +68,14 @@ func renderServer(server Server) (contract.ConfigurationMCPServer, error) {
 		Project:              server.Project,
 		Name:                 server.Name,
 		Transport:            contract.ConfigurationMCPServerTransport(flat.transport),
-		Endpoint:             promotion.NonZero(flat.endpoint),
+		Endpoint:             ptr.NonZero(flat.endpoint),
 		Stdio:                stdio,
 		Oauth:                oauth,
 		Delegation:           delegation,
 		CredentialRef:        (*string)(flat.bearer),
 		Enabled:              server.Enabled,
 		CatalogDigest:        server.CatalogDigest,
-		UnitPrice:            promotion.Nullable(server.UnitPrice),
+		UnitPrice:            httpkit.Nullable(server.UnitPrice),
 		ToolPrices:           promotion.OptionalMap(maps.Clone(server.ToolPrices)),
 		CallsPerMinute:       narrow(server.Limits.CallsPerMinute),
 		MaxConcurrency:       narrow(server.Limits.MaxConcurrency),

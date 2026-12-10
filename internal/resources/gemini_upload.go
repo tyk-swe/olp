@@ -10,6 +10,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
 )
 
@@ -20,7 +21,7 @@ func (s *GeminiStore) PutGeminiUploadSession(ctx context.Context, contracts *Con
 		resource.ExpiresAt.After(now.Add(time.Hour)) || uploadURL == "" {
 		return nil, ErrContract
 	}
-	return withTxValue(ctx, s.pool, func(tx pgx.Tx) (*Resource, error) {
+	return database.WithTxValue(ctx, s.pool, func(tx pgx.Tx) (*Resource, error) {
 		out, err := putResource(ctx, tx, resource)
 		if err != nil {
 			return nil, err
@@ -93,7 +94,7 @@ func (s *GeminiStore) FinalizeGeminiUpload(ctx context.Context, contracts *Contr
 	if err != nil {
 		return nil, err
 	}
-	return withTxValue(ctx, s.pool, func(tx pgx.Tx) (*Resource, error) {
+	return database.WithTxValue(ctx, s.pool, func(tx pgx.Tx) (*Resource, error) {
 		if err := lockActiveGeminiUpload(ctx, tx, owner, sessionID, finalOffset); err != nil {
 			return nil, err
 		}

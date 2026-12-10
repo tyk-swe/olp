@@ -8,6 +8,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/tyk-swe/olp/internal/domain/oif"
+	"github.com/tyk-swe/olp/internal/platform/database"
 )
 
 func isTuningDiscoveryKind(kind string) bool {
@@ -22,7 +23,7 @@ func (s *RetainedStore) discoverRetainedModel(ctx context.Context, parent *Resou
 	if err != nil {
 		return err
 	}
-	return withTx(ctx, s.pool, func(tx pgx.Tx) error {
+	return database.WithTx(ctx, s.pool, func(tx pgx.Tx) error {
 		return recordTunedModel(ctx, tx, tunedModel{
 			ID: id, UpstreamModel: model, JobID: parent.UUID, APIKeyID: parent.APIKeyID, ProviderID: parent.ProviderID,
 		})

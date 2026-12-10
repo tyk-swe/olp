@@ -1,30 +1,14 @@
 package resources
 
 import (
-	"context"
 	"fmt"
 	"slices"
 	"strings"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/tyk-swe/olp/internal/domain/retained"
-	"github.com/tyk-swe/olp/internal/platform/database"
 )
-
-func withTx(ctx context.Context, pool *pgxpool.Pool, fn func(pgx.Tx) error) error {
-	return database.WithTx(ctx, pool, fn)
-}
-
-func withTxValue[T any](ctx context.Context, pool *pgxpool.Pool, fn func(pgx.Tx) (T, error)) (T, error) {
-	return database.WithTxValue(ctx, pool, fn)
-}
-
-func withReadTxValue[T any](ctx context.Context, pool *pgxpool.Pool, fn func(pgx.Tx) (T, error)) (T, error) {
-	return database.WithReadTxValue(ctx, pool, fn)
-}
 
 func newUUIDv7() (uuid.UUID, error) {
 	id, err := uuid.NewV7()

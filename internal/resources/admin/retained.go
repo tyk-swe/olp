@@ -199,9 +199,9 @@ func retainedEvidenceLines(operation, model string, input contract.RetainedUsage
 	baseUsage := usage.AttemptUsage{
 		UsageQuantities: usage.UsageQuantities{
 			InvocationCount:    input.InvocationCount,
-			TrainingTokens:     nullablePtr(input.TrainingTokens),
-			StorageByteSeconds: nullablePtr(input.StorageByteSeconds),
-			CacheTokenSeconds:  nullablePtr(input.CacheTokenSeconds),
+			TrainingTokens:     httpkit.Pointer(input.TrainingTokens),
+			StorageByteSeconds: httpkit.Pointer(input.StorageByteSeconds),
+			CacheTokenSeconds:  httpkit.Pointer(input.CacheTokenSeconds),
 			ContainerSessions:  sessions,
 			InputTokens:        input.InputTokens,
 			OutputTokens:       input.OutputTokens,
@@ -250,14 +250,6 @@ func operationComponent(operation string) (string, bool) {
 	default:
 		return "", false
 	}
-}
-
-func nullablePtr[T any](v nullable.Nullable[T]) *T {
-	if !v.IsSpecified() || v.IsNull() {
-		return nil
-	}
-	value := v.MustGet()
-	return &value
 }
 
 func nullableMap[K comparable, V any](v nullable.Nullable[map[K]V]) map[K]V {

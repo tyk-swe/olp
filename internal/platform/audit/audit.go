@@ -7,6 +7,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/tyk-swe/olp/internal/domain/ids"
+	"github.com/tyk-swe/olp/internal/domain/ptr"
 )
 
 type Entry struct {
@@ -32,12 +33,5 @@ func Purge(ctx context.Context, tx pgx.Tx, before time.Time, limit int) (int64, 
 }
 
 func (e Entry) values() []any {
-	return []any{ids.New(), optional(e.UserID), optional(e.TokenID), e.Action, e.ResourceType, e.ResourceID, e.Outcome, optional(e.SourceIP), e.UserAgentFamily, e.ProjectID}
-}
-
-func optional(value string) *string {
-	if value == "" {
-		return nil
-	}
-	return &value
+	return []any{ids.New(), ptr.NonZero(e.UserID), ptr.NonZero(e.TokenID), e.Action, e.ResourceType, e.ResourceID, e.Outcome, ptr.NonZero(e.SourceIP), e.UserAgentFamily, e.ProjectID}
 }
