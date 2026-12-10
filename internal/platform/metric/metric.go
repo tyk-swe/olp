@@ -6,6 +6,8 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/prometheus/client_golang/prometheus"
+
+	"github.com/tyk-swe/olp/internal/platform/database"
 )
 
 type Family struct {
@@ -48,11 +50,7 @@ func (c Collector) Collect(ch chan<- prometheus.Metric) {
 	}
 }
 
-type Querier interface {
-	Query(context.Context, string, ...any) (pgx.Rows, error)
-}
-
-func Rows(ctx context.Context, q Querier, sql string, scan func(pgx.CollectableRow) ([]prometheus.Metric, error)) []prometheus.Metric {
+func Rows(ctx context.Context, q database.Queryer, sql string, scan func(pgx.CollectableRow) ([]prometheus.Metric, error)) []prometheus.Metric {
 	rows, err := q.Query(ctx, sql)
 	if err != nil {
 		return nil

@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"slices"
 
-	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/tyk-swe/olp/internal/platform/database"
 )
 
 type Reporter struct {
@@ -15,11 +15,7 @@ type Reporter struct {
 
 func New(task Task, region string) Reporter { return Reporter{task: task, region: region} }
 
-// Execer is the subset of pgx used to write health rows, so a checkpoint can
-// join a caller's transaction or run on the pool.
-type Execer interface {
-	Exec(context.Context, string, ...any) (pgconn.CommandTag, error)
-}
+type Execer = database.Execer
 
 // Task names a fixed worker responsibility that checkpoints its liveness into
 // worker_task_health. The values are the stored task labels.
@@ -144,7 +140,7 @@ const regionalCheckpointTaskSQL = `INSERT INTO olp.regional_worker_task_health
 // Checkpoint records one pass of a worker task. `progress` says whether the
 // pass actually moved work, which is what readiness distinguishes from a worker
 // that is merely awake.
-func (r Reporter) Checkpoint(ctx context.Context, q Execer, outcome Outcome, progress bool) error {
+func (r Reporter) Checkpoint(ctx context.Context, q database.Execer, outcome Outcome, progress bool) error {
 	var success bool
 	var successes, failures, skipped int64
 	switch outcome {

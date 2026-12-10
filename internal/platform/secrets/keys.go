@@ -7,18 +7,22 @@ import (
 	"context"
 	"crypto/aes"
 	"crypto/cipher"
+	"crypto/ed25519"
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
+	"crypto/x509"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"hash"
 	"io"
 	"math"
 	"os"
+	"strings"
 	"sync"
 
 	"github.com/tyk-swe/olp/internal/domain/oif"
@@ -71,6 +75,17 @@ func ReadBootstrapToken(path string) (string, bool) {
 	return string(trimmed), true
 }
 
+func ParseBearer(raw json.RawMessage) ([]byte, error) {
+	if len(raw) == 0 || bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
+		return nil, nil
+	}
+	var value string
+	if json.Unmarshal(raw, &value) != nil || len(value) < 1 || len(value) > 4096 || strings.ContainsAny(value, "\r\n\x00") {
+		return nil, errors.New("Supply bounded bearer material, or null to remove it.")
+	}
+	return []byte(value), nil
+}
+
 func DecodeKey(raw string) ([]byte, error) {
 	if b, err := hex.DecodeString(raw); err == nil && len(b) == 32 {
 		return b, nil
@@ -79,6 +94,26 @@ func DecodeKey(raw string) ([]byte, error) {
 		return b, nil
 	}
 	return nil, errors.New("key must encode exactly 32 bytes as hex or base64")
+}
+
+func MCPPrivateKey(material []byte) (ed25519.PrivateKey, error) {
+	if len(material) > 8192 {
+		return nil, errors.New("signing key exceeds size limit")
+	}
+	block, rest := pem.Decode(material)
+	if block == nil || block.Type != "PRIVATE KEY" || len(rest) != 0 {
+		return nil, errors.New("use a PKCS8 Ed25519 private key")
+	}
+	parsed, err := x509.ParsePKCS8PrivateKey(block.Bytes)
+	clear(block.Bytes)
+	if err != nil {
+		return nil, errors.New("invalid PKCS8 private key")
+	}
+	key, ok := parsed.(ed25519.PrivateKey)
+	if !ok {
+		return nil, errors.New("use an Ed25519 private key")
+	}
+	return key, nil
 }
 
 type KeyRing struct {
@@ -248,4 +283,21 @@ func (a *AuthKey) Digest(purpose DigestPurpose, value string) []byte {
 	_, _ = h.Write(payload)
 	return h.Sum(make([]byte, 0, sha256.Size))
 }
+
+// DigestEndUser separates both the installation and project boundaries. A nil
+// project names the installation's unassigned boundary, never a wildcard.
+func DigestEndUser(auth *AuthKey, projectID *string, identifier string) string {
+	value, _ := json.Marshal([]any{projectID, identifier})
+	return hex.EncodeToString(auth.Digest(EndUserDigest, string(value)))
+}
+
+func DelegationPair(auth *AuthKey, project, key, agent string, member *string) string {
+	if member == nil {
+		pair, _ := json.Marshal([3]string{project, key, agent})
+		return hex.EncodeToString(auth.Digest(DelegationPairDigest, string(pair)))
+	}
+	pair, _ := json.Marshal([4]string{project, "member", *member, agent})
+	return hex.EncodeToString(auth.Digest(DelegationPairDigest, string(pair)))
+}
+
 func Token() string { return rand.Text() }

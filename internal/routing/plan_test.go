@@ -11,6 +11,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/tyk-swe/olp/internal/connectors/config"
+	"github.com/tyk-swe/olp/internal/limits"
 	"github.com/tyk-swe/olp/internal/usage/rates"
 	"github.com/tyk-swe/olp/internal/usage/signals"
 )
@@ -290,6 +291,31 @@ func TestPublishedRoutingOwnsConfigurationAndReturnedValues(t *testing.T) {
 	after, err := Select(published, slug, "generation", "openai", "unary", []byte("seed"), options)
 	if err != nil || !reflect.DeepEqual(before, after) {
 		t.Fatalf("borrowed values changed published routing, plan %+v, error %v", after, err)
+	}
+}
+
+func TestWithRouteDetachesConfiguration(t *testing.T) {
+	snapshot, slug, ids := planningFixture()
+	published := snapshot.ReadOnly()
+	route := published.Route(slug)
+	route.Toolsets = []string{"original"}
+	route.RunLimits = &limits.WorkflowBounds{MaxToolCalls: new(int64(3))}
+	derived := published.WithRoute(route)
+
+	route.Toolsets[0] = "changed"
+	*route.RunLimits.MaxToolCalls = 1
+	found, ok := derived.FindRoute(slug)
+	if !ok || found.Toolsets[0] != "original" || *found.RunLimits.MaxToolCalls != 3 {
+		t.Fatalf("replacing the route retained mutable input: %+v", found.Behavior)
+	}
+
+	provider, ok := derived.LookupProvider(ids[0])
+	if !ok {
+		t.Fatal("derived view lost the provider")
+	}
+	provider.Capabilities[0].Model = "changed"
+	if got := published.Provider(ids[0]).Capabilities[0].Model; got != "wire-model" {
+		t.Fatalf("changing the derived provider changed the published provider: %q", got)
 	}
 }
 

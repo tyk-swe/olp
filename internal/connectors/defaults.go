@@ -17,8 +17,8 @@ import (
 
 type DefaultSet struct {
 	Dialect       string                     `json:"dialect"`
-	Values        map[string]json.RawMessage `json:"values,omitempty"`
-	NativeOptions map[string]json.RawMessage `json:"native_options,omitempty"`
+	Values        map[string]json.RawMessage `json:"values,omitempty" httpwire:"nonnull"`
+	NativeOptions map[string]json.RawMessage `json:"native_options,omitempty" httpwire:"nonnull"`
 }
 
 type Binding struct {

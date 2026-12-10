@@ -1,20 +1,17 @@
 package signals
 
 import (
-	"context"
 	"encoding/json"
 	"iter"
 	"math"
 	"slices"
 	"time"
 
-	"github.com/jackc/pgx/v5"
+	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/usage/rates"
 )
 
-type Querier interface {
-	Query(context.Context, string, ...any) (pgx.Rows, error)
-}
+type Querier = database.Queryer
 
 const RefreshInterval = 10 * time.Second
 

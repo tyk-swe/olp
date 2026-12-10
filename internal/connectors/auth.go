@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"net/http"
 	"strings"
 	"time"
@@ -39,7 +40,7 @@ func newAuth(dependencies cloud.Dependencies) *Auth {
 }
 
 func (a *Auth) Apply(ctx context.Context, req *http.Request, c Config, secret, body []byte) (egress.Sensitive, error) {
-	if c.Kind == KindVertexAI && !c.vertexDestination(req.URL) {
+	if c.Kind == KindVertexAI && !vertexDestination(c, req.URL) {
 		return egress.Sensitive{}, ErrAuthentication
 	}
 	if c.CredentialSource == "caller" {
@@ -291,4 +292,40 @@ func (a *Auth) awsCredentials(ctx context.Context, c Config, secret []byte) (aws
 
 func (a *Auth) AWSWorkloadCredentials(ctx context.Context, region string) (aws.Credentials, error) {
 	return a.cloud.AWSWorkloadCredentials(ctx, cacheKey(Config{AuthMode: AuthDefaultChain, CloudRegion: region}, nil), region)
+}
+
+func ValidateCredentialSource(source string, kind Kind, mode AuthMode) error {
+	switch source {
+	case "", "operator":
+		return nil
+	case "caller":
+		if kind != KindPlugin && (mode == AuthAPIKey || mode == AuthHeaders || mode == AuthStatic) {
+			return nil
+		}
+		return errors.New("Caller credentials require API-key, declared-header, or static AWS authentication on a built-in connector.")
+	default:
+		return errors.New("Choose operator or caller credentials.")
+	}
+}
+
+func NewBillingAuth(policy *egress.Policy, client *http.Client, getenv func(string) string) *Auth {
+	return newAuth(cloud.Billing(policy, client.Transport, getenv))
+}
+
+func (a *Auth) ApplyGoogleBigQuery(ctx context.Context, req *http.Request, mode AuthMode, secret []byte) (egress.Sensitive, error) {
+	if req.URL == nil || req.URL.Scheme != "https" || req.URL.Hostname() != "bigquery.googleapis.com" ||
+		req.URL.User != nil || req.URL.Opaque != "" || (req.URL.Port() != "" && req.URL.Port() != "443") {
+		return egress.Sensitive{}, ErrAuthentication
+	}
+	if mode != AuthADC && mode != AuthServiceAccount {
+		return egress.Sensitive{}, ErrCredentialRejected
+	}
+	token, err := a.googleToken(ctx, Config{Kind: KindVertexAI, AuthMode: mode}, secret)
+	if err != nil {
+		return egress.Sensitive{}, err
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+	var sensitive egress.Sensitive
+	sensitive.Add(string(secret), token)
+	return sensitive, nil
 }

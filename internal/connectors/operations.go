@@ -37,7 +37,7 @@ func (c Config) OperationURL(d operations.Dialect, model string) (string, error)
 		} else if strings.ContainsAny(path, "{}") {
 			return "", errors.New("invalid registered operation path")
 		}
-		base, err := url.Parse(c.profileBase())
+		base, err := url.Parse(profileBase(c))
 		if err != nil {
 			return "", err
 		}

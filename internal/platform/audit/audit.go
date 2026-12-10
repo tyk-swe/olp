@@ -26,11 +26,6 @@ func Insert(ctx context.Context, tx pgx.Tx, entry Entry) error {
 	return err
 }
 
-func InsertInResourceProject(ctx context.Context, tx pgx.Tx, entry Entry) error {
-	_, err := tx.Exec(ctx, insertInResourceProjectSQL, entry.values()...)
-	return err
-}
-
 func Purge(ctx context.Context, tx pgx.Tx, before time.Time, limit int) (int64, error) {
 	tag, err := tx.Exec(ctx, purgeSQL, before, limit)
 	return tag.RowsAffected(), err

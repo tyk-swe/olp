@@ -16,7 +16,7 @@ func (c Config) DuplexURL(model string) (string, error) {
 	if hosting != "vertex-live" && hosting != "xai-realtime" {
 		return "", errors.New("provider profile does not support native duplex sessions")
 	}
-	base, ok := c.bareEndpoint()
+	base, ok := bareEndpoint(c)
 	if !ok {
 		return "", errors.New("native duplex endpoint must be an absolute URL without query or fragment")
 	}
@@ -59,12 +59,4 @@ func (c Config) DuplexBoundModel(model string) (string, error) {
 		return "", errors.New("Vertex Live model must be a bare publisher model name")
 	}
 	return prefix + bound, nil
-}
-
-func (c Config) bareEndpoint() (string, bool) {
-	u, err := url.Parse(c.Endpoint)
-	if err != nil || u.Host == "" || c.validateProfileEndpoint(u) != nil || u.RawQuery != "" || u.Fragment != "" {
-		return "", false
-	}
-	return strings.TrimRight(c.Endpoint, "/"), true
 }

@@ -181,6 +181,8 @@ func (s *Snapshot) compileRoutingCache() {
 }
 
 func (s *Snapshot) attachCompiled(src *Snapshot) {
+	s.contracts = src.contracts
+	s.artifacts = src.artifacts
 	s.policies = src.policies
 	for id, provider := range s.Providers {
 		orig := src.Providers[id]

@@ -16,6 +16,66 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/retained"
 )
 
+type compiledContracts struct {
+	interactions map[string]map[string]*interaction.Template
+	operations   map[string]map[string]*unary.Template
+	media        map[string]map[string]*media.Template
+	durable      map[string]map[string]*DurableTemplate
+	realtime     map[string]map[string]*RealtimeTemplate
+	webrtc       map[string]map[string]*RealtimeTemplate
+	duplex       map[string]map[string]*duplex.Template
+}
+
+func (s *Snapshot) compileContracts() (compiledContracts, error) {
+	compiled := compiledContracts{
+		interactions: make(map[string]map[string]*interaction.Template, len(s.Routes)),
+		operations:   make(map[string]map[string]*unary.Template, len(s.Routes)),
+		media:        make(map[string]map[string]*media.Template, len(s.Routes)),
+		durable:      make(map[string]map[string]*DurableTemplate, len(s.Routes)),
+		realtime:     make(map[string]map[string]*RealtimeTemplate, len(s.Routes)),
+		webrtc:       make(map[string]map[string]*RealtimeTemplate, len(s.Routes)),
+		duplex:       make(map[string]map[string]*duplex.Template, len(s.Routes)),
+	}
+	for slug, r := range s.Routes {
+		templates, err := s.compileRouteExecution(r)
+		if err != nil {
+			return compiledContracts{}, fmt.Errorf("route %q interaction: %w", slug, err)
+		}
+		compiled.interactions[slug] = templates
+		operations, err := s.compileOperations(r)
+		if err != nil {
+			return compiledContracts{}, err
+		}
+		compiled.operations[slug] = operations
+		media, err := s.compileMedia(r)
+		if err != nil {
+			return compiledContracts{}, fmt.Errorf("route %q media: %w", slug, err)
+		}
+		compiled.media[slug] = media
+		durable, err := s.compileDurable(r)
+		if err != nil {
+			return compiledContracts{}, fmt.Errorf("route %q durable: %w", slug, err)
+		}
+		compiled.durable[slug] = durable
+		realtimeTemplates, err := s.compileRealtime(r)
+		if err != nil {
+			return compiledContracts{}, fmt.Errorf("route %q realtime: %w", slug, err)
+		}
+		compiled.realtime[slug] = realtimeTemplates
+		calls, err := s.compileWebRTC(r)
+		if err != nil {
+			return compiledContracts{}, fmt.Errorf("route %q webrtc: %w", slug, err)
+		}
+		compiled.webrtc[slug] = calls
+		duplex, err := s.compileDuplex(r)
+		if err != nil {
+			return compiledContracts{}, fmt.Errorf("route %q duplex: %w", slug, err)
+		}
+		compiled.duplex[slug] = duplex
+	}
+	return compiled, nil
+}
+
 // ValidateRouteContracts validates the complete configured links of a route.
 // Request values are bound later; no provider request or discovery runs here.
 func (s *Snapshot) ValidateRouteContracts(route Route) error {
@@ -98,13 +158,6 @@ func (s *Snapshot) compileRouteExecution(route Route) (map[string]*interaction.T
 		templates[target.ID] = template
 	}
 	return templates, nil
-}
-
-// interactionTemplate is compiled with the pinned release, never cached by a
-// caller-controlled prompt or schema. Its cardinality is bounded by route targets.
-func (s *Snapshot) interactionTemplate(slug, target string) (*interaction.Template, bool) {
-	template, ok := s.interactions[slug][target]
-	return template, ok
 }
 
 // Shadowed reports whether any of the route's targets mirrors traffic.
@@ -233,11 +286,6 @@ func (s *Snapshot) compileRealtime(route Route) (map[string]*RealtimeTemplate, e
 	return templates, nil
 }
 
-func (s *Snapshot) realtimeTemplate(slug, target string) (*RealtimeTemplate, bool) {
-	template, ok := s.realtime[slug][target]
-	return template, ok
-}
-
 func (s *Snapshot) compileWebRTC(route Route) (map[string]*RealtimeTemplate, error) {
 	if !route.Fidelity.Strict() || !slices.Contains(route.Operations, "realtime") {
 		return nil, nil
@@ -261,11 +309,6 @@ func (s *Snapshot) compileWebRTC(route Route) (map[string]*RealtimeTemplate, err
 		templates[target.ID] = template
 	}
 	return templates, nil
-}
-
-func (s *Snapshot) webRTCTemplate(slug, target string) (*RealtimeTemplate, bool) {
-	template, ok := s.webrtc[slug][target]
-	return template, ok
 }
 
 func (s *Snapshot) compileDuplex(route Route) (map[string]*duplex.Template, error) {
@@ -293,11 +336,6 @@ func (s *Snapshot) compileDuplex(route Route) (map[string]*duplex.Template, erro
 	return templates, nil
 }
 
-func (s *Snapshot) duplexTemplate(slug, target string) (*duplex.Template, bool) {
-	template, ok := s.duplex[slug][target]
-	return template, ok
-}
-
 func (s *Snapshot) compileMedia(route Route) (map[string]*media.Template, error) {
 	if !route.Fidelity.Strict() {
 		return nil, nil
@@ -320,11 +358,6 @@ func (s *Snapshot) compileMedia(route Route) (map[string]*media.Template, error)
 		}
 	}
 	return templates, nil
-}
-
-func (s *Snapshot) mediaTemplate(slug, target, operation string) (*media.Template, bool) {
-	template, ok := s.media[slug][operation+"/"+target]
-	return template, ok
 }
 
 func (s *Snapshot) compileDurable(route Route) (map[string]*DurableTemplate, error) {
@@ -357,13 +390,4 @@ func (s *Snapshot) compileDurable(route Route) (map[string]*DurableTemplate, err
 		templates[target.ID] = template
 	}
 	return templates, nil
-}
-
-func (s *Snapshot) durableTemplate(slug, target string) (*DurableTemplate, bool) {
-	template, ok := s.durable[slug][target]
-	return template, ok
-}
-func (s *Snapshot) operationTemplate(slug, target, operation string) (*unary.Template, bool) {
-	template, ok := s.operations[slug][operation+"/"+target]
-	return template, ok
 }

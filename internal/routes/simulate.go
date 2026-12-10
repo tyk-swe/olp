@@ -36,8 +36,8 @@ type simulationInput struct {
 	Request              json.RawMessage      `json:"request"`
 	Dialect              string               `json:"dialect"`
 	ClientContract       string               `json:"client_contract"`
-	SemanticHeaders      map[string]string    `json:"semantic_headers"`
-	QuerySettings        map[string]string    `json:"query_settings"`
+	SemanticHeaders      map[string]string    `json:"semantic_headers" httpwire:"nonnull"`
+	QuerySettings        map[string]string    `json:"query_settings" httpwire:"nonnull"`
 	APIKeyID             *string              `json:"api_key_id"`
 	Attribution          map[string]string    `json:"attribution"`
 	ClassifierLabels     map[string]string    `json:"classifier_labels"`
@@ -213,8 +213,8 @@ type simulationRequest struct {
 	EstimatedInputTokens *int64                     `json:"estimated_input_tokens"`
 	MaxOutputTokens      *int64                     `json:"max_output_tokens"`
 	Dialect              string                     `json:"dialect"`
-	SemanticHeaders      map[string]string          `json:"semantic_headers"`
-	QuerySettings        map[string]string          `json:"query_settings"`
+	SemanticHeaders      map[string]string          `json:"semantic_headers" httpwire:"nonnull"`
+	QuerySettings        map[string]string          `json:"query_settings" httpwire:"nonnull"`
 	Attribution          map[string]string          `json:"attribution"`
 	ClassifierLabels     map[string]string          `json:"classifier_labels"`
 }

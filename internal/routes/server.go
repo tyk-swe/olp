@@ -14,6 +14,7 @@ import (
 	"github.com/tyk-swe/olp/internal/access"
 	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/access/httpkit"
+	"github.com/tyk-swe/olp/internal/connectors"
 	"github.com/tyk-swe/olp/internal/domain/cache"
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
@@ -58,11 +59,7 @@ const (
 	maxTargetWeight = 1000000
 )
 
-var supportedOperations = slices.Concat(
-	[]string{"generation", "decision", "token_count", "embeddings", "moderation", "rerank", "ocr", "search"},
-	vendors.MediaOperations(),
-	[]string{"batch", "realtime", "bedrock_invoke", "passthrough"},
-)
+var supportedOperations = connectors.SupportedOperations()
 
 type draft struct {
 	ID               string

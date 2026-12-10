@@ -4,38 +4,24 @@ import (
 	"fmt"
 	"slices"
 
+	"github.com/tyk-swe/olp/internal/connectors"
 	"github.com/tyk-swe/olp/internal/domain/operations/registry"
 	"github.com/tyk-swe/olp/internal/routing"
 )
 
-type Capability struct {
-	Operation string `json:"operation"`
-	Surface   string `json:"surface"`
-	Mode      string `json:"mode"`
-}
+type Capability connectors.Capability
 
 const maxCapabilities = 64
 
-var vocabulary = []Capability{
-	{"generation", "openai", "unary"}, {"generation", "openai", "streaming"}, {"token_count", "openai", "unary"},
-	{"generation", "anthropic", "unary"}, {"generation", "anthropic", "streaming"}, {"token_count", "anthropic", "unary"},
-	{"generation", "gemini", "unary"}, {"generation", "gemini", "streaming"}, {"token_count", "gemini", "unary"},
-	{"batch", "gemini", "unary"},
-	{"embeddings", "openai", "unary"}, {"moderation", "openai", "unary"}, {"rerank", "openai", "unary"}, {"translation", "openai", "unary"}, {"decision", "openai", "unary"},
-	{"ocr", "openai", "unary"}, {"ocr", "native", "unary"}, {"search", "openai", "unary"}, {"search", "native", "unary"},
-	{"image_generation", "openai", "unary"}, {"image_generation", "openai", "streaming"},
-	{"image_edit", "openai", "unary"}, {"image_edit", "openai", "streaming"},
-	{"speech", "openai", "unary"}, {"speech", "openai", "streaming"},
-	{"transcription", "openai", "unary"}, {"transcription", "openai", "streaming"},
-	{"image_variation", "openai", "unary"}, {"video_list", "openai", "unary"}, {"video_get", "openai", "unary"}, {"video_content", "openai", "unary"}, {"video_delete", "openai", "unary"},
-	{"video_create", "openai", "async"}, {"batch", "openai", "unary"}, {"batch", "anthropic", "unary"},
-	{"realtime", "openai", "realtime"}, {"realtime", "openai", "webrtc"}, {"realtime", "gemini", "realtime"}, {"realtime", "native", "realtime"},
-	{"generation", "bedrock", "unary"}, {"generation", "bedrock", "streaming"}, {"bedrock_invoke", "bedrock", "unary"}, {"bedrock_invoke", "bedrock", "streaming"},
-	{"generation", "native", "unary"}, {"generation", "native", "streaming"}, {"batch", "native", "unary"},
-	{"decision", "gemini", "unary"}, {"decision", "native", "unary"},
-	{"agent_resource", "gemini", "unary"},
-	{"vector_store", "openai", "unary"}, {"conversation", "openai", "unary"}, {"container", "openai", "unary"}, {"eval", "openai", "unary"}, {"retrieval", "openai", "unary"},
-	{"fine_tuning", "openai", "unary"}, {"fine_tuning", "native", "unary"}, {"skill", "anthropic", "unary"}, {"context_cache", "gemini", "unary"},
+var vocabulary = capabilityVocabulary()
+
+func capabilityVocabulary() []Capability {
+	canonical := connectors.CapabilityVocabulary()
+	vocabulary := make([]Capability, len(canonical))
+	for i, capability := range canonical {
+		vocabulary[i] = Capability(capability)
+	}
+	return vocabulary
 }
 
 func Vocabulary() []Capability { return slices.Clone(vocabulary) }

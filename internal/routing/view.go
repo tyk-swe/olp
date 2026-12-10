@@ -24,18 +24,6 @@ func (s *Snapshot) ReadOnly() *View {
 		return nil
 	}
 	owned := s.Clone()
-	owned.mcpTools = s.mcpTools
-	owned.guardrailEngines = s.guardrailEngines
-	owned.toolGuardrailEngines = s.toolGuardrailEngines
-	owned.hasBodyLimits = s.hasBodyLimits
-	owned.codeRevisions = s.codeRevisions
-	owned.interactions = s.interactions
-	owned.operations = s.operations
-	owned.media = s.media
-	owned.durable = s.durable
-	owned.realtime = s.realtime
-	owned.webrtc = s.webrtc
-	owned.duplex = s.duplex
 	owned.attachCompiled(s)
 	return &View{snapshot: owned}
 }
@@ -47,26 +35,22 @@ func (v *View) RouteCount() int        { return len(v.snapshot.Routes) }
 func (v *View) RouteSlugs() []string   { return slices.Sorted(maps.Keys(v.snapshot.Routes)) }
 func (v *View) HasBodyLimits() bool    { return v != nil && v.snapshot.HasBodyLimits() }
 
+func (v *View) LookupRoute(slug string) (Route, bool) { return v.lookupRoute(slug) }
 func (v *View) FindRoute(slug string) (Route, bool) {
-	route, ok := v.snapshot.Routes[slug]
+	route, ok := v.LookupRoute(slug)
 	return cloneRoute(route), ok
 }
 func (v *View) Route(slug string) Route { route, _ := v.FindRoute(slug); return route }
-func (v *View) LookupRoute(slug string) (Route, bool) {
-	route, ok := v.snapshot.Routes[slug]
-	return route, ok
-}
+
+func (v *View) LookupProvider(id string) (Provider, bool) { return v.lookupProvider(id) }
 func (v *View) FindProvider(id string) (Provider, bool) {
-	provider, ok := v.snapshot.Providers[id]
-	copy := cloneProvider(provider)
-	copy.metadata = provider.metadata
-	return copy, ok
+	provider, ok := v.LookupProvider(id)
+	cloned := cloneProvider(provider)
+	cloned.metadata = provider.metadata
+	return cloned, ok
 }
 func (v *View) Provider(id string) Provider { provider, _ := v.FindProvider(id); return provider }
-func (v *View) LookupProvider(id string) (Provider, bool) {
-	provider, ok := v.snapshot.Providers[id]
-	return provider, ok
-}
+
 func (v *View) RequiresParameters(keyID string) bool {
 	if v == nil {
 		return false
@@ -196,45 +180,45 @@ func (v *View) resolvePolicy(route Route, keyID string, requested *Preferences) 
 }
 
 func (v *View) InteractionTemplate(slug, target string) (*interaction.Template, bool) {
-	template, ok := v.snapshot.interactionTemplate(slug, target)
-	return ptr.Clone(template), ok
+	template, ok := v.snapshot.contracts.interactions[slug][target]
+	return template, ok
 }
 
 func (v *View) RealtimeTemplate(slug, target string) (*RealtimeTemplate, bool) {
-	template, ok := v.snapshot.realtimeTemplate(slug, target)
-	return ptr.Clone(template), ok
+	template, ok := v.snapshot.contracts.realtime[slug][target]
+	return template, ok
 }
 
 func (v *View) WebRTCTemplate(slug, target string) (*RealtimeTemplate, bool) {
-	template, ok := v.snapshot.webRTCTemplate(slug, target)
-	return ptr.Clone(template), ok
+	template, ok := v.snapshot.contracts.webrtc[slug][target]
+	return template, ok
 }
 
 func (v *View) DuplexTemplate(slug, target string) (*duplex.Template, bool) {
-	template, ok := v.snapshot.duplexTemplate(slug, target)
-	return ptr.Clone(template), ok
+	template, ok := v.snapshot.contracts.duplex[slug][target]
+	return template, ok
 }
 
 func (v *View) MediaTemplate(slug, target, operation string) (*media.Template, bool) {
-	template, ok := v.snapshot.mediaTemplate(slug, target, operation)
-	return ptr.Clone(template), ok
+	template, ok := v.snapshot.contracts.media[slug][operation+"/"+target]
+	return template, ok
 }
 
 func (v *View) DurableTemplate(slug, target string) (*DurableTemplate, bool) {
-	template, ok := v.snapshot.durableTemplate(slug, target)
-	return ptr.Clone(template), ok
+	template, ok := v.snapshot.contracts.durable[slug][target]
+	return template, ok
 }
 
 func (v *View) OperationTemplate(slug, target, operation string) (*unary.Template, bool) {
-	template, ok := v.snapshot.operationTemplate(slug, target, operation)
-	return ptr.Clone(template), ok
+	template, ok := v.snapshot.contracts.operations[slug][operation+"/"+target]
+	return template, ok
 }
 
 func (v *View) WithRoute(route Route) *View {
 	snapshot := *v.snapshot
-	snapshot.Routes = map[string]Route{route.Slug: cloneRoute(route)}
+	snapshot.Routes = map[string]Route{route.Slug: route}
 	snapshot.policies = nil
-	return &View{snapshot: &snapshot}
+	return snapshot.ReadOnly()
 }
 
 func (v *View) GuardrailWindow() int { return v.snapshot.Guardrails.Window() }

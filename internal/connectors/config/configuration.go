@@ -26,10 +26,10 @@ type Options[T string | *string] struct {
 	TuningDatasetURIPrefixes []string                         `json:"tuning_dataset_uri_prefixes,omitempty"`
 	DocumentURIPrefixes      []string                         `json:"document_uri_prefixes,omitempty"`
 	Network                  *egress.ConnectionOptions        `json:"network,omitempty"`
-	SemanticHeaders          map[string]string                `json:"semantic_headers,omitempty"`
-	QuerySettings            map[string]string                `json:"query_settings,omitempty"`
-	OperationDefaults        map[string]connectors.DefaultSet `json:"operation_defaults,omitempty"`
-	Bindings                 map[string]connectors.Binding    `json:"bindings,omitempty"`
+	SemanticHeaders          map[string]string                `json:"semantic_headers,omitempty" httpwire:"nonnull"`
+	QuerySettings            map[string]string                `json:"query_settings,omitempty" httpwire:"nonnull"`
+	OperationDefaults        map[string]connectors.DefaultSet `json:"operation_defaults,omitempty" httpwire:"nonnull"`
+	Bindings                 map[string]connectors.Binding    `json:"bindings,omitempty" httpwire:"nonnull"`
 	CredentialHeaders        []string                         `json:"credential_headers"`
 	Models                   map[string]json.RawMessage       `json:"models"`
 	VendorID                 T                                `json:"vendor_id"`

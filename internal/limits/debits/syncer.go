@@ -13,6 +13,15 @@ import (
 	"github.com/tyk-swe/olp/internal/limits/scripts"
 )
 
+type Session struct {
+	*Store
+	*Syncer
+}
+
+func NewSession(store *Store, syncer *Syncer) *Session {
+	return &Session{Store: store, Syncer: syncer}
+}
+
 const (
 	versionCacheSize = 8192
 	reconcileBatch   = 128

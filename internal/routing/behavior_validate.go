@@ -1,6 +1,7 @@
 package routing
 
 import (
+	"errors"
 	"math"
 	"slices"
 	"strconv"
@@ -15,6 +16,29 @@ import (
 
 	"github.com/tyk-swe/olp/internal/platform/upstream"
 )
+
+// ValidationError reports an invalid routing control. HTTP boundaries choose its representation.
+type ValidationError struct{ Field, Message string }
+
+func (e *ValidationError) Error() string { return e.Message }
+func invalidValue(field, message string) error {
+	return &ValidationError{Field: field, Message: message}
+}
+
+func (e *ValidationError) RoutingValidation() (string, string) { return e.Field, e.Message }
+
+func (r Route) ValidateCaching() error {
+	if err := r.Cache.Validate(); err != nil {
+		return err
+	}
+	if err := r.PromptCache.Validate(); err != nil {
+		return err
+	}
+	if r.Fidelity.Strict() && (r.PromptCache != nil || r.Cache != nil && r.Cache.Mode == "semantic") {
+		return errors.New("semantic caching and prompt-cache insertion require a transformed route")
+	}
+	return nil
+}
 
 // Validate checks the behavior's own shape. tagged reports whether a primary
 // target of the route carries a tag, so a selector cannot steer to nothing.

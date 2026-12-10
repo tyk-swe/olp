@@ -10,17 +10,10 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/tyk-swe/olp/internal/domain/ids"
+	"github.com/tyk-swe/olp/internal/platform/database"
 )
 
-// RowQuerier is the read-only part of a database handle needed to load a
-// secret. It permits callers that do not write to avoid opening a transaction.
-type RowQuerier interface {
-	QueryRow(context.Context, string, ...any) pgx.Row
-}
-
-type RowsQuerier interface {
-	Query(context.Context, string, ...any) (pgx.Rows, error)
-}
+type RowQuerier = database.Queryer
 
 var errUnknownPurpose = errors.New("an encrypted secret names an unknown purpose")
 
@@ -28,7 +21,7 @@ var errUnknownPurpose = errors.New("an encrypted secret names an unknown purpose
 // old key versions, and counts the records under each key version. A version
 // number alone does not identify key material, so a process refuses a ring
 // that cannot open everything the installation stores.
-func (k *KeyRing) VerifyAll(ctx context.Context, q RowsQuerier, installation string) (map[int]int, error) {
+func (k *KeyRing) VerifyAll(ctx context.Context, q database.Queryer, installation string) (map[int]int, error) {
 	rows, err := q.Query(ctx, "SELECT id::text,purpose,key_version,ciphertext FROM olp.secrets ORDER BY id")
 	if err != nil {
 		// The database error names the failure, such as a missing grant, and
@@ -121,7 +114,7 @@ func PurgeExpired(ctx context.Context, tx pgx.Tx, before time.Time, limit int) (
 	return tag.RowsAffected(), err
 }
 
-func (k *KeyRing) Read(ctx context.Context, query RowQuerier, installation, id string, purpose SealPurpose) ([]byte, error) {
+func (k *KeyRing) Read(ctx context.Context, query database.Queryer, installation, id string, purpose SealPurpose) ([]byte, error) {
 	var version int
 	var encrypted []byte
 	err := query.QueryRow(ctx, "SELECT key_version,ciphertext FROM olp.secrets WHERE id=$1 AND purpose=$2 AND (expires_at IS NULL OR expires_at>now())", id, purpose).Scan(&version, &encrypted)

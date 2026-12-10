@@ -5,75 +5,182 @@ import (
 	"strings"
 
 	"github.com/tyk-swe/olp/internal/domain/operations/registry"
+	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/domain/retained"
 	"github.com/tyk-swe/olp/internal/domain/vendors"
 )
 
+type Capability struct {
+	Operation string `json:"operation"`
+	Surface   string `json:"surface"`
+	Mode      string `json:"mode"`
+}
+
 type offer struct {
+	modes       []string
+	kinds       []Kind
+	vendors     []string
+	allSurfaces bool
+	vendorKind  bool
+	batchAPI    bool
+}
+
+type capabilityGroup struct {
+	operation  string
 	surface    string
 	modes      []string
-	kinds      []Kind
-	vendors    []string
-	vendorKind bool
-	batchAPI   bool
+	routeOrder int
+	offers     []offer
 }
 
 var (
-	surfaces    = []string{"openai", "anthropic", "gemini", "bedrock", "native"}
-	modes       = []string{"unary", "streaming", "async", "realtime", "webrtc"}
-	unary       = []string{"unary"}
-	generating  = []string{"unary", "streaming"}
-	reviewed    = []Kind{KindOpenAI, KindOpenAICompatible, KindAnthropic, KindGemini, KindVertexAI, KindAzureOpenAI, KindBedrock}
-	openAIKinds = []Kind{KindOpenAI, KindAzureOpenAI, KindOpenAICompatible}
+	unary        = []string{"unary"}
+	generating   = []string{"unary", "streaming"}
+	asynchronous = []string{"async"}
+	realtime     = []string{"realtime"}
+	webRTC       = []string{"webrtc"}
+	reviewed     = []Kind{KindOpenAI, KindOpenAICompatible, KindAnthropic, KindGemini, KindVertexAI, KindAzureOpenAI, KindBedrock}
+	openAIKinds  = []Kind{KindOpenAI, KindAzureOpenAI, KindOpenAICompatible}
 
-	openAIUnary      = []offer{{surface: "openai", modes: unary, kinds: openAIKinds}}
-	openAIGenerating = []offer{{surface: "openai", modes: generating, kinds: openAIKinds}}
-	vendorUnary      = []offer{{surface: "openai", modes: unary, vendorKind: true}}
-	nativeClouds     = []Kind{KindVertexAI, KindBedrock}
+	openAIOffer  = []offer{{kinds: openAIKinds}}
+	vendorOffer  = []offer{{vendorKind: true}}
+	nativeClouds = []Kind{KindVertexAI, KindBedrock}
 
 	openAIEndpoint = DefaultEndpoint(KindOpenAI, "", "")
 )
 
-var offers = map[string][]offer{
-	"generation":      {{modes: generating}},
-	"token_count":     {{modes: unary}},
-	"bedrock_invoke":  {{surface: "bedrock", modes: generating, kinds: []Kind{KindBedrock}}},
-	"embeddings":      {{surface: "openai", modes: unary, kinds: slices.Concat(openAIKinds, []Kind{KindGemini, KindVertexAI, KindBedrock})}},
-	"rerank":          {{surface: "openai", modes: unary, kinds: []Kind{KindOpenAICompatible, KindBedrock}, vendorKind: true}},
-	"ocr":             vendorUnary,
-	"search":          vendorUnary,
-	"moderation":      openAIUnary,
-	"image_variation": openAIUnary,
-	"translation":     openAIUnary,
-	"image_generation": {
-		{surface: "openai", modes: generating, kinds: openAIKinds},
-		{surface: "openai", modes: unary, kinds: []Kind{KindVertexAI, KindBedrock}},
-	},
-	"image_edit":    openAIGenerating,
-	"speech":        openAIGenerating,
-	"transcription": openAIGenerating,
-	"video_create":  {{surface: "openai", modes: []string{"async"}, kinds: openAIKinds}},
-	"video_list":    openAIUnary,
-	"video_get":     openAIUnary,
-	"video_content": openAIUnary,
-	"video_delete":  openAIUnary,
-	"realtime": {
-		{surface: "openai", modes: []string{"webrtc"}, kinds: []Kind{KindOpenAI}},
-		{surface: "openai", modes: []string{"realtime"}, kinds: []Kind{KindOpenAI, KindAzureOpenAI}},
-	},
-	"batch": {
-		{surface: "anthropic", modes: unary, kinds: []Kind{KindAnthropic}},
-		{surface: "gemini", modes: unary, kinds: []Kind{KindGemini}},
-		{surface: "openai", modes: unary, kinds: []Kind{KindGemini}, vendors: []string{vendors.DefaultFor(string(KindGemini))}},
-		{surface: "openai", modes: unary, kinds: []Kind{KindOpenAI, KindAzureOpenAI}},
-		{surface: "openai", modes: unary, kinds: []Kind{KindOpenAICompatible}, batchAPI: true},
-	},
+const (
+	routeExcluded = iota
+	routeGeneration
+	routeDecision
+	routeTokenCount
+	routeEmbeddings
+	routeModeration
+	routeRerank
+	routeOCR
+	routeSearch
+	routeMedia
+	routeBatch
+	routeRealtime
+	routeBedrockInvoke
+	routePassthrough
+	routeOperationLimit
+)
+
+var capabilityGroups = []capabilityGroup{
+	{operation: wire.OperationGeneration, surface: "openai", modes: generating, routeOrder: routeGeneration, offers: []offer{{allSurfaces: true}}},
+	{operation: wire.InputTokens.Operation(), surface: "openai", modes: unary, routeOrder: routeTokenCount, offers: []offer{{allSurfaces: true}}},
+	{operation: wire.OperationGeneration, surface: "anthropic", modes: generating},
+	{operation: wire.AnthropicCount.Operation(), surface: "anthropic", modes: unary},
+	{operation: wire.OperationGeneration, surface: "gemini", modes: generating},
+	{operation: wire.GeminiCount.Operation(), surface: "gemini", modes: unary},
+	{operation: wire.GeminiBatch.Operation(), surface: "gemini", modes: unary, offers: []offer{{kinds: []Kind{KindGemini}}}},
+	{operation: wire.Embeddings.Operation(), surface: "openai", modes: unary, routeOrder: routeEmbeddings,
+		offers: []offer{{kinds: slices.Concat(openAIKinds, []Kind{KindGemini, KindVertexAI, KindBedrock})}}},
+	{operation: wire.Moderation.Operation(), surface: "openai", modes: unary, routeOrder: routeModeration, offers: openAIOffer},
+	{operation: wire.Rerank.Operation(), surface: "openai", modes: unary, routeOrder: routeRerank,
+		offers: []offer{{kinds: []Kind{KindOpenAICompatible, KindBedrock}, vendorKind: true}}},
+	{operation: wire.Translation.Operation(), surface: "openai", modes: unary, offers: openAIOffer},
+	{operation: wire.Decisions.Operation(), surface: "openai", modes: unary, routeOrder: routeDecision},
+	{operation: wire.OCR.Operation(), surface: "openai", modes: unary, routeOrder: routeOCR, offers: vendorOffer},
+	{operation: wire.OCR.Operation(), surface: "native", modes: unary},
+	{operation: wire.Search.Operation(), surface: "openai", modes: unary, routeOrder: routeSearch, offers: vendorOffer},
+	{operation: wire.Search.Operation(), surface: "native", modes: unary},
+	{operation: wire.ImageGeneration.Operation(), surface: "openai", modes: generating, offers: []offer{
+		{kinds: openAIKinds},
+		{modes: unary, kinds: []Kind{KindVertexAI, KindBedrock}},
+	}},
+	{operation: wire.ImageEdit.Operation(), surface: "openai", modes: generating, offers: openAIOffer},
+	{operation: wire.Speech.Operation(), surface: "openai", modes: generating, offers: openAIOffer},
+	{operation: wire.Transcription.Operation(), surface: "openai", modes: generating, offers: openAIOffer},
+	{operation: wire.ImageVariation.Operation(), surface: "openai", modes: unary, offers: openAIOffer},
+	{operation: wire.VideoList.Operation(), surface: "openai", modes: unary, offers: openAIOffer},
+	{operation: wire.VideoGet.Operation(), surface: "openai", modes: unary, offers: openAIOffer},
+	{operation: wire.VideoContent.Operation(), surface: "openai", modes: unary, offers: openAIOffer},
+	{operation: wire.VideoDelete.Operation(), surface: "openai", modes: unary, offers: openAIOffer},
+	{operation: wire.VideoCreate.Operation(), surface: "openai", modes: asynchronous, offers: openAIOffer},
+	{operation: wire.Batch.Operation(), surface: "openai", modes: unary, routeOrder: routeBatch, offers: []offer{
+		{kinds: []Kind{KindGemini}, vendors: []string{vendors.DefaultFor(string(KindGemini))}},
+		{kinds: []Kind{KindOpenAI, KindAzureOpenAI}},
+		{kinds: []Kind{KindOpenAICompatible}, batchAPI: true},
+	}},
+	{operation: wire.AnthropicBatch.Operation(), surface: "anthropic", modes: unary, offers: []offer{{kinds: []Kind{KindAnthropic}}}},
+	{operation: wire.Realtime.Operation(), surface: "openai", modes: realtime, routeOrder: routeRealtime, offers: []offer{{kinds: []Kind{KindOpenAI, KindAzureOpenAI}}}},
+	{operation: wire.Realtime.Operation(), surface: "openai", modes: webRTC, offers: []offer{{kinds: []Kind{KindOpenAI}}}},
+	{operation: wire.GeminiLive.Operation(), surface: "gemini", modes: realtime},
+	{operation: wire.NativeDuplex.Operation(), surface: "native", modes: realtime},
+	{operation: wire.OperationGeneration, surface: "bedrock", modes: generating},
+	{operation: wire.BedrockInvoke.Operation(), surface: "bedrock", modes: generating, routeOrder: routeBedrockInvoke, offers: []offer{{kinds: []Kind{KindBedrock}}}},
+	{operation: wire.OperationGeneration, surface: "native", modes: generating},
+	{operation: wire.CloudBatch.Operation(), surface: "native", modes: unary},
+	{operation: wire.GeminiDecisions.Operation(), surface: "gemini", modes: unary},
+	{operation: wire.SystemOne.Operation(), surface: "native", modes: unary},
+	{operation: "agent_resource", surface: "gemini", modes: unary},
+	{operation: "vector_store", surface: "openai", modes: unary},
+	{operation: "conversation", surface: "openai", modes: unary},
+	{operation: "container", surface: "openai", modes: unary},
+	{operation: "eval", surface: "openai", modes: unary},
+	{operation: "retrieval", surface: "openai", modes: unary},
+	{operation: "fine_tuning", surface: "openai", modes: unary},
+	{operation: "fine_tuning", surface: "native", modes: unary},
+	{operation: "skill", surface: "anthropic", modes: unary},
+	{operation: "context_cache", surface: "gemini", modes: unary},
+	{operation: wire.Passthrough.Operation(), routeOrder: routePassthrough},
 }
 
-func (o offer) serves(kind Kind, vendor, surface, mode string) bool {
-	if o.surface != "" && o.surface != surface || !slices.Contains(o.modes, mode) {
-		return false
+func CapabilityVocabulary() []Capability {
+	var capabilities []Capability
+	for _, group := range capabilityGroups {
+		for _, mode := range group.modes {
+			capabilities = append(capabilities, Capability{Operation: group.operation, Surface: group.surface, Mode: mode})
+		}
 	}
+	return capabilities
+}
+
+func SupportedOperations() []string {
+	var operations [routeOperationLimit]string
+	for _, group := range capabilityGroups {
+		if group.routeOrder != routeExcluded {
+			operations[group.routeOrder] = group.operation
+		}
+	}
+	return slices.Concat(operations[routeGeneration:routeMedia], vendors.MediaOperations(), operations[routeMedia+1:])
+}
+
+var groupsByOperation, capabilitySurfaces, capabilityModes = indexCapabilityGroups()
+
+func indexCapabilityGroups() (map[string][]capabilityGroup, map[string]struct{}, map[string]struct{}) {
+	groups := make(map[string][]capabilityGroup)
+	surfaces := make(map[string]struct{})
+	modes := make(map[string]struct{})
+	for _, group := range capabilityGroups {
+		if len(group.offers) > 0 {
+			groups[group.operation] = append(groups[group.operation], group)
+		}
+		if group.surface != "" {
+			surfaces[group.surface] = struct{}{}
+		}
+		for _, mode := range group.modes {
+			modes[mode] = struct{}{}
+		}
+	}
+	return groups, surfaces, modes
+}
+
+func (g capabilityGroup) serves(kind Kind, vendor, surface, mode string) bool {
+	return slices.ContainsFunc(g.offers, func(o offer) bool {
+		if !o.allSurfaces && g.surface != surface {
+			return false
+		}
+		if o.modes != nil {
+			return slices.Contains(o.modes, mode) && o.serves(kind, vendor)
+		}
+		return slices.Contains(g.modes, mode) && o.serves(kind, vendor)
+	})
+}
+
+func (o offer) serves(kind Kind, vendor string) bool {
 	if o.kinds != nil && !slices.Contains(o.kinds, kind) || o.vendors != nil && !slices.Contains(o.vendors, vendor) {
 		return false
 	}
@@ -91,7 +198,7 @@ func Supports(kind Kind, vendor, operation, surface, mode string) bool {
 	if retained.Operation(operation) {
 		return (operation != "agent_resource" || vendor == vendors.DefaultFor(string(KindGemini))) && retained.Supports(string(kind), operation, surface, mode)
 	}
-	if !slices.Contains(surfaces, surface) {
+	if _, known := capabilitySurfaces[surface]; !known {
 		return false
 	}
 	generates := operation == "generation" && slices.Contains(generating, mode)
@@ -100,7 +207,7 @@ func Supports(kind Kind, vendor, operation, surface, mode string) bool {
 			return supported
 		}
 	}
-	if !slices.Contains(modes, mode) {
+	if _, known := capabilityModes[mode]; !known {
 		return false
 	}
 	if matched, supported := supportsSpecialKind(kind, vendor, operation, surface, generates); matched {
@@ -159,7 +266,7 @@ func supportsReviewedOffer(kind Kind, vendor, operation, surface, mode string) b
 		creates := operation == "video_create" && mode == "async"
 		return Kind(connector) == kind && surface == "openai" && (mode == "unary" || creates)
 	}
-	return slices.ContainsFunc(offers[operation], func(o offer) bool { return o.serves(kind, vendor, surface, mode) })
+	return slices.ContainsFunc(groupsByOperation[operation], func(g capabilityGroup) bool { return g.serves(kind, vendor, surface, mode) })
 }
 
 func supportsOpenAICompatible(vendor, operation, surface string) bool {

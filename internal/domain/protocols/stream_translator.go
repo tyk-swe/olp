@@ -16,56 +16,38 @@ type streamCall struct {
 }
 
 type streamTranslator struct {
-	source, target            wire.Format
-	route, quotedRoute        string
-	limit                     int
-	includeUsage              bool
-	showReasoning             bool
-	collectReasoning          bool
-	candidateIndex            int
-	suppressDone              bool
-	emit                      wire.Emit
-	started                   bool
-	id, quotedID              string
-	text                      strings.Builder
-	calls                     map[int]*streamCall
-	responseTexts             map[int]*strings.Builder
-	responseRefusals          map[int]*strings.Builder
-	responseReasoning         map[responseSummaryKey]*strings.Builder
-	reasoning                 strings.Builder
-	blocks                    map[int]int
-	textBlock                 *int
-	refusalBlock              *int
-	refusal                   strings.Builder
-	refused                   bool
-	sequence, nextBlock, size int
-	retained                  *int
+	source, target           wire.Format
+	emitter                  streamEmitter
+	limit, size              int
+	retained                 *int
+	showReasoning            bool
+	collectReasoning         bool
+	started                  bool
+	id                       string
+	text, reasoning, refusal strings.Builder
+	calls                    map[int]*streamCall
+	responses                responsesStreamDecoder
+	refused                  bool
 }
 
 func newStreamTranslator(source, target wire.Format, route string, limit int, includeUsage bool, emit wire.Emit, showReasoning bool) *streamTranslator {
-	return &streamTranslator{
-		source: source, target: target, route: route, quotedRoute: wire.QuoteJSON(route),
-		limit: limit, includeUsage: includeUsage, emit: emit, showReasoning: showReasoning,
-		calls: map[int]*streamCall{}, responseTexts: map[int]*strings.Builder{},
-		responseRefusals: map[int]*strings.Builder{}, blocks: map[int]int{},
-	}
+	return newStreamTranslatorWithEmitter(source, target, limit, showReasoning, newStreamEmitter(target, route, includeUsage, emit, showReasoning, 0, false))
 }
 
-func responseBuffer(buffers map[int]*strings.Builder, index int) *strings.Builder {
-	buffer := buffers[index]
-	if buffer == nil {
-		buffer = &strings.Builder{}
-		buffers[index] = buffer
+func newStreamTranslatorWithEmitter(source, target wire.Format, limit int, showReasoning bool, emitter streamEmitter) *streamTranslator {
+	t := &streamTranslator{
+		source: source, target: target, emitter: emitter, limit: limit, showReasoning: showReasoning,
+		calls: map[int]*streamCall{},
 	}
-	return buffer
+	if source == wire.Responses {
+		t.responses = responsesStreamDecoder{texts: map[int]*strings.Builder{}, refusals: map[int]*strings.Builder{}}
+	}
+	return t
 }
 
-func (t *streamTranslator) send(event string, f Object) error {
-	if t.target == wire.Responses {
-		f["sequence_number"] = raw(t.sequence)
-		t.sequence++
-	}
-	return t.emit(eventFrame(event, f))
+type bufferedToolEmitter interface {
+	toolOpened(index int) bool
+	emitToolBlock(index int, call *streamCall, partial string) error
 }
 
 func (t *streamTranslator) start(id string) error {
@@ -78,144 +60,7 @@ func (t *streamTranslator) start(id string) error {
 	} else {
 		t.id = strings.Clone(id)
 	}
-	t.quotedID = wire.QuoteJSON(t.id)
-	if t.quotedRoute == "" {
-		t.quotedRoute = wire.QuoteJSON(t.route)
-	}
-	switch t.target {
-	case wire.Chat:
-		return t.emitChatRoleStart()
-	case wire.Anthropic:
-		out := make([]byte, 0, len(t.quotedID)+len(t.quotedRoute)+192)
-		out = append(out, "event: message_start\ndata: {\"message\":{\"content\":[],\"id\":"...)
-		out = append(out, t.quotedID...)
-		out = append(out, ",\"model\":"...)
-		out = append(out, t.quotedRoute...)
-		out = append(out, ",\"role\":\"assistant\",\"stop_reason\":null,\"stop_sequence\":null,\"type\":\"message\",\"usage\":{\"input_tokens\":0,\"output_tokens\":0}},\"type\":\"message_start\"}\n\n"...)
-		return t.emit(out)
-	case wire.Responses:
-		seq := t.sequence
-		t.sequence++
-		out := make([]byte, 0, len(t.quotedID)+len(t.quotedRoute)+192)
-		out = append(out, "event: response.created\ndata: {\"response\":{\"created_at\":0,\"id\":"...)
-		out = append(out, t.quotedID...)
-		out = append(out, ",\"model\":"...)
-		out = append(out, t.quotedRoute...)
-		out = append(out, ",\"object\":\"response\",\"output\":[],\"status\":\"in_progress\"},\"sequence_number\":"...)
-		out = strconv.AppendInt(out, int64(seq), 10)
-		out = append(out, ",\"type\":\"response.created\"}\n\n"...)
-		return t.emit(out)
-	}
-	return nil
-}
-
-func (t *streamTranslator) appendChatChunkEnd(out []byte) []byte {
-	out = append(out, "}],\"created\":0,\"id\":"...)
-	out = append(out, t.quotedID...)
-	out = append(out, ",\"model\":"...)
-	out = append(out, t.quotedRoute...)
-	return append(out, ",\"object\":\"chat.completion.chunk\"}\n\n"...)
-}
-
-func (t *streamTranslator) emitChatRoleStart() error {
-	out := make([]byte, 0, len(t.quotedID)+len(t.quotedRoute)+128)
-	out = append(out, "data: {\"choices\":[{\"delta\":{\"role\":\"assistant\"},\"finish_reason\":null,\"index\":"...)
-	out = strconv.AppendInt(out, int64(t.candidateIndex), 10)
-	return t.emit(t.appendChatChunkEnd(out))
-}
-
-func (t *streamTranslator) emitChatDeltaString(field, text string) error {
-	out := make([]byte, 0, len(t.quotedID)+len(t.quotedRoute)+len(text)+140)
-	out = append(out, "data: {\"choices\":[{\"delta\":{\""...)
-	out = append(out, field...)
-	out = append(out, "\":"...)
-	out = wire.AppendJSONString(out, text)
-	out = append(out, "},\"finish_reason\":null,\"index\":"...)
-	out = strconv.AppendInt(out, int64(t.candidateIndex), 10)
-	return t.emit(t.appendChatChunkEnd(out))
-}
-
-func (t *streamTranslator) emitChatToolDelta(position int, id, name, args string) error {
-	out := make([]byte, 0, len(t.quotedID)+len(t.quotedRoute)+len(id)+len(name)+len(args)+180)
-	out = append(out, "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"function\":{"...)
-	first := true
-	if args != "" {
-		out = append(out, "\"arguments\":"...)
-		out = wire.AppendJSONString(out, args)
-		first = false
-	}
-	if name != "" {
-		if !first {
-			out = append(out, ',')
-		}
-		out = append(out, "\"name\":"...)
-		out = wire.AppendJSONString(out, name)
-	}
-	out = append(out, '}')
-	if id != "" {
-		out = append(out, ",\"id\":"...)
-		out = wire.AppendJSONString(out, id)
-	}
-	out = append(out, ",\"index\":"...)
-	out = strconv.AppendInt(out, int64(position), 10)
-	if id != "" {
-		out = append(out, ",\"type\":\"function\""...)
-	}
-	out = append(out, "}]},\"finish_reason\":null,\"index\":"...)
-	out = strconv.AppendInt(out, int64(t.candidateIndex), 10)
-	return t.emit(t.appendChatChunkEnd(out))
-}
-
-func (t *streamTranslator) emitAnthropicDelta(block int, field, kind, text string) error {
-	out := make([]byte, 0, len(text)+128)
-	out = append(out, "event: content_block_delta\ndata: {\"delta\":{\""...)
-	out = append(out, field...)
-	out = append(out, "\":"...)
-	out = wire.AppendJSONString(out, text)
-	out = append(out, ",\"type\":\""...)
-	out = append(out, kind...)
-	out = append(out, "\"},\"index\":"...)
-	out = strconv.AppendInt(out, int64(block), 10)
-	out = append(out, ",\"type\":\"content_block_delta\"}\n\n"...)
-	return t.emit(out)
-}
-
-func (t *streamTranslator) emitAnthropicTextDelta(block int, text string) error {
-	return t.emitAnthropicDelta(block, "text", "text_delta", text)
-}
-
-func (t *streamTranslator) emitAnthropicToolDelta(block int, partial string) error {
-	return t.emitAnthropicDelta(block, "partial_json", "input_json_delta", partial)
-}
-
-func (t *streamTranslator) emitResponsesDelta(event, prefix, itemID string, block int, delta string) error {
-	seq := t.sequence
-	t.sequence++
-	out := make([]byte, 0, len(itemID)+len(delta)+len(event)+160)
-	out = append(out, "event: "...)
-	out = append(out, event...)
-	out = append(out, "\ndata: {"...)
-	out = append(out, prefix...)
-	out = append(out, "\"delta\":"...)
-	out = wire.AppendJSONString(out, delta)
-	out = append(out, ",\"item_id\":"...)
-	out = wire.AppendJSONString(out, itemID)
-	out = append(out, ",\"output_index\":"...)
-	out = strconv.AppendInt(out, int64(block), 10)
-	out = append(out, ",\"sequence_number\":"...)
-	out = strconv.AppendInt(out, int64(seq), 10)
-	out = append(out, ",\"type\":\""...)
-	out = append(out, event...)
-	out = append(out, "\"}\n\n"...)
-	return t.emit(out)
-}
-
-func (t *streamTranslator) emitResponsesTextDelta(block int, text string) error {
-	return t.emitResponsesDelta("response.output_text.delta", "\"content_index\":0,", "msg_"+t.id, block, text)
-}
-
-func (t *streamTranslator) emitResponsesToolDelta(callID string, block int, partial string) error {
-	return t.emitResponsesDelta("response.function_call_arguments.delta", "", "fc_"+callID, block, partial)
+	return t.emitter.start(t.id)
 }
 
 func (t *streamTranslator) reserve(n int) error {
@@ -237,49 +82,15 @@ func (t *streamTranslator) textDelta(text string) error {
 	if e := t.start(""); e != nil {
 		return e
 	}
-	if t.source == wire.Responses && t.target != wire.Responses {
+	if t.source == wire.Responses || t.target == wire.Responses {
 		if err := t.reserve(len(text)); err != nil {
 			return err
 		}
-		t.text.WriteString(text)
+		if t.target != wire.Responses {
+			t.text.WriteString(text)
+		}
 	}
-	switch t.target {
-	case wire.Chat:
-		return t.emitChatDeltaString("content", text)
-	case wire.Anthropic:
-		if t.textBlock == nil {
-			index := t.nextBlock
-			t.nextBlock++
-			t.textBlock = &index
-			out := make([]byte, 0, 128)
-			out = append(out, "event: content_block_start\ndata: {\"content_block\":{\"text\":\"\",\"type\":\"text\"},\"index\":"...)
-			out = strconv.AppendInt(out, int64(index), 10)
-			out = append(out, ",\"type\":\"content_block_start\"}\n\n"...)
-			if e := t.emit(out); e != nil {
-				return e
-			}
-		}
-		return t.emitAnthropicTextDelta(*t.textBlock, text)
-	case wire.Responses:
-		if e := t.reserve(len(text)); e != nil {
-			return e
-		}
-		if t.textBlock == nil {
-			index := t.nextBlock
-			t.nextBlock++
-			t.textBlock = &index
-			if e := t.send("response.output_item.added", Object{"type": raw("response.output_item.added"), "output_index": raw(index), "item": raw(map[string]any{"id": "msg_" + t.id, "type": "message", "role": "assistant", "status": "in_progress", "content": []any{}})}); e != nil {
-				return e
-			}
-			if e := t.send("response.content_part.added", Object{"type": raw("response.content_part.added"), "item_id": raw("msg_" + t.id), "output_index": raw(index), "content_index": raw(0), "part": raw(map[string]any{"type": "output_text", "text": "", "annotations": []any{}})}); e != nil {
-				return e
-			}
-		}
-		t.text.WriteString(text)
-		return t.emitResponsesTextDelta(*t.textBlock, text)
-	default:
-		return t.emitGeminiTextDelta(text, false)
-	}
+	return t.emitter.textDelta(text)
 }
 
 func (t *streamTranslator) toolDelta(index int, id, name, args string) error {
@@ -312,15 +123,7 @@ func (t *streamTranslator) toolDelta(index int, id, name, args string) error {
 		return e
 	}
 	call.arguments.WriteString(args)
-	if t.target == wire.Chat {
-		position, ok := t.blocks[index]
-		if !ok {
-			position = len(t.blocks)
-			t.blocks[index] = position
-		}
-		return t.emitChatToolDelta(position, id, name, args)
-	}
-	if t.buffersChatTools() {
+	if t.bufferedTools() != nil {
 		if args != "" {
 			if err := t.reserve(strconv.IntSize / 8); err != nil {
 				return err
@@ -329,76 +132,23 @@ func (t *streamTranslator) toolDelta(index int, id, name, args string) error {
 		}
 		return nil
 	}
-	if call.id == "" || call.name == "" || call.arguments.Len() == 0 {
+	return t.emitter.toolDelta(index, call, wire.ToolCall{ID: id, Name: name, Arguments: args})
+}
+
+func (t *streamTranslator) bufferedTools() bufferedToolEmitter {
+	if t.source != wire.Chat {
 		return nil
 	}
-	partial := args
-	if _, opened := t.blocks[index]; !opened {
-		partial = call.arguments.String()
-	}
-	return t.emitToolBlock(index, call, partial)
-}
-
-func (t *streamTranslator) buffersChatTools() bool {
-	return t.source == wire.Chat && (t.target == wire.Responses || t.target == wire.Anthropic)
-}
-
-func (t *streamTranslator) chat(delta Object, finish *string, usage *wire.Usage) error {
-	choices := []Object{}
-	if delta != nil || finish != nil {
-		choices = append(choices, Object{"index": raw(t.candidateIndex), "delta": raw(delta), "finish_reason": raw(finish)})
-	}
-	f := Object{"id": raw(t.id), "object": raw("chat.completion.chunk"), "created": raw(0), "model": raw(t.route), "choices": raw(choices)}
-	if usage != nil {
-		f["usage"] = raw(buildRenderChatUsage(usage))
-	}
-	return t.send("", f)
-}
-
-func (t *streamTranslator) responseToolSnapshotValues(index int, id, name, arguments string) error {
-	if id == "" || name == "" {
-		return protocolError("incomplete translated tool identity")
-	}
-	if _, err := object([]byte(arguments)); err != nil {
-		return protocolError("incomplete translated tool arguments")
-	}
-	call := t.calls[index]
-	if call == nil {
-		return t.toolDelta(index, id, name, arguments)
-	}
-	if call.id != id || call.name != name || !strings.HasPrefix(arguments, call.arguments.String()) {
-		return protocolError("translated tool snapshot disagrees with deltas")
-	}
-	return t.toolDelta(index, "", "", strings.TrimPrefix(arguments, call.arguments.String()))
-}
-
-func (t *streamTranslator) responseTextDelta(index int, text string) error {
-	responseBuffer(t.responseTexts, index).WriteString(text)
-	return t.textDelta(text)
-}
-
-func (t *streamTranslator) responseRefusalDelta(index int, text string) error {
-	responseBuffer(t.responseRefusals, index).WriteString(text)
-	return t.refusalDelta(text)
-}
-
-func (t *streamTranslator) responseMessageSnapshotValues(index int, text, refusal string) error {
-	texts, refusals := responseBuffer(t.responseTexts, index), responseBuffer(t.responseRefusals, index)
-	if !strings.HasPrefix(text, texts.String()) || !strings.HasPrefix(refusal, refusals.String()) {
-		return protocolError("Responses message snapshot disagrees with streamed deltas")
-	}
-	if err := t.responseTextDelta(index, text[texts.Len():]); err != nil {
-		return err
-	}
-	return t.responseRefusalDelta(index, refusal[refusals.Len():])
+	emitter, _ := t.emitter.(bufferedToolEmitter)
+	return emitter
 }
 
 func (t *streamTranslator) finishTool(index int, call *streamCall) error {
 	if call.id == "" || call.name == "" {
 		return protocolError("incomplete translated tool call")
 	}
-	_, opened := t.blocks[index]
-	if t.buffersChatTools() && opened {
+	blocks := t.bufferedTools()
+	if blocks != nil && blocks.toolOpened(index) {
 		return nil
 	}
 	if call.arguments.Len() == 0 {
@@ -410,9 +160,12 @@ func (t *streamTranslator) finishTool(index int, call *streamCall) error {
 	if _, err := object([]byte(arguments)); err != nil {
 		return protocolError("incomplete translated tool arguments")
 	}
+	if blocks == nil {
+		return nil
+	}
 	start := 0
 	for _, end := range call.argumentEnds {
-		if err := t.emitToolBlock(index, call, arguments[start:end]); err != nil {
+		if err := blocks.emitToolBlock(index, call, arguments[start:end]); err != nil {
 			return err
 		}
 		start = end
@@ -425,6 +178,9 @@ func (t *streamTranslator) summary(c *wire.Completion) (*wire.Completion, error)
 	summary := *c
 	summary.UpstreamID = t.id
 	summary.OutputText = t.text.String()
+	if responses, ok := t.emitter.(*responsesEmitter); ok {
+		summary.OutputText = responses.text.String()
+	}
 	summary.ReasoningText = t.reasoning.String()
 	summary.Refusal = t.refusal.String()
 	if t.refused && summary.FinishReason == "stop" && t.target.Surface() != "openai" {
@@ -452,28 +208,5 @@ func (t *streamTranslator) finish(c *wire.Completion) error {
 	if err != nil {
 		return err
 	}
-	switch t.target {
-	case wire.Chat:
-		if e := t.chat(Object{}, &summary.FinishReason, nil); e != nil {
-			return e
-		}
-		if t.includeUsage && summary.Usage != nil {
-			if e := t.chat(nil, nil, summary.Usage); e != nil {
-				return e
-			}
-		}
-		if t.suppressDone {
-			return nil
-		}
-		return t.emit([]byte("data: [DONE]\n\n"))
-	case wire.Anthropic:
-		return t.finishAnthropic(summary)
-	case wire.Responses:
-		return t.finishResponses(summary)
-	default:
-		summary.OutputText = ""
-		summary.ReasoningText = ""
-		body := renderGeminiCandidateCompletion(summary, t.id, t.route, t.candidateIndex, t.showReasoning)
-		return t.emit(wire.SSEFrame("", string(body)))
-	}
+	return t.emitter.finish(summary, t.calls)
 }

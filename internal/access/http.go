@@ -19,6 +19,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/access/httpkit"
+	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/platform/audit"
 	"github.com/tyk-swe/olp/internal/platform/database"
@@ -338,9 +339,15 @@ func AuditForProject(ctx context.Context, tx pgx.Tx, r *http.Request, actor auth
 			break
 		}
 	}
+	var resourceProjectID *string
+	if projectID == nil && ids.Valid(id) {
+		if err := tx.QueryRow(ctx, auditResourceProjectSQL, resource, id).Scan(&resourceProjectID); err != nil {
+			return err
+		}
+	}
 	userID, tokenID := actor.Subject()
-	return audit.InsertInResourceProject(ctx, tx, audit.Entry{
+	return audit.Insert(ctx, tx, audit.Entry{
 		UserID: userID, TokenID: tokenID, Action: action, ResourceType: resource, ResourceID: id, Outcome: outcome,
-		SourceIP: source, UserAgentFamily: family, ProjectID: projectID,
+		SourceIP: source, UserAgentFamily: family, ProjectID: cmp.Or(projectID, resourceProjectID),
 	})
 }

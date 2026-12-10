@@ -75,7 +75,7 @@ func ValidateUnique(data []byte, destination any, limit int64) error {
 	if err != nil {
 		return problem.Fail(400, "invalid_json", "Configuration must contain one valid, unambiguous JSON document within its structural limits.")
 	}
-	if err := validateMembers(document.Root(), reflect.TypeOf(destination), ""); err != nil {
+	if err := validateMembers(document.Root(), reflect.TypeOf(destination), false); err != nil {
 		return problem.Fail(400, "invalid_json", "Configuration members must use their declared names and types; reset a default by removing it, not by replacing its definition with null.")
 	}
 	return nil
@@ -85,24 +85,30 @@ func ValidateUnique(data []byte, destination any, limit int64) error {
 // zero value. Those coercions are unsafe for explicit model configuration. Raw
 // native JSON remains opaque here, so distinct schema properties foo/Foo and
 // native null retain their meaning instead of being conflated by reflection.
-func validateMembers(value oif.Value, shape reflect.Type, fieldName string) error {
-	if shape == nil || shape == reflect.TypeFor[json.RawMessage]() {
+func validateMembers(value oif.Value, shape reflect.Type, nonNull bool) error {
+	if shape == nil {
 		return nil
 	}
+	originalShape := shape
 	for shape.Kind() == reflect.Pointer {
-		if value.Kind() == oif.Null {
-			return nil
-		}
 		shape = shape.Elem()
 	}
 	if shape == reflect.TypeFor[json.RawMessage]() {
 		return nil
 	}
+	if value.Kind() == oif.Null {
+		if nonNull && shape.Kind() == reflect.Map {
+			return errors.New("configuration definition cannot be null")
+		}
+		if shape != originalShape {
+			return nil
+		}
+	}
 	if shape.PkgPath() == nullablePackage && shape.Kind() == reflect.Map {
 		if value.Kind() == oif.Null {
 			return nil
 		}
-		return validateMembers(value, shape.Elem(), fieldName)
+		return validateMembers(value, shape.Elem(), nonNull)
 	}
 	if opaqueScalar(shape) {
 		if value.Kind() == oif.Null {
@@ -123,23 +129,19 @@ func validateMembers(value oif.Value, shape reflect.Type, fieldName string) erro
 			if !ok {
 				return errors.New("undeclared field")
 			}
-			if err := validateMembers(member.Value, field, member.Name); err != nil {
+			if err := validateMembers(member.Value, field.Type, field.Tag.Get("httpwire") == "nonnull"); err != nil {
 				return err
 			}
 		}
 	case reflect.Map:
 		if value.Kind() == oif.Null {
-			switch fieldName {
-			case "semantic_headers", "query_settings", "operation_defaults", "bindings", "values", "native_options":
-				return errors.New("configuration definition cannot be null")
-			}
 			return nil
 		}
 		if value.Kind() != oif.Object {
 			return errors.New("object required")
 		}
 		for _, member := range value.Members() {
-			if err := validateMembers(member.Value, shape.Elem(), member.Name); err != nil {
+			if err := validateMembers(member.Value, shape.Elem(), false); err != nil {
 				return err
 			}
 		}
@@ -151,7 +153,7 @@ func validateMembers(value oif.Value, shape reflect.Type, fieldName string) erro
 			return errors.New("array required")
 		}
 		for _, item := range value.Elements() {
-			if err := validateMembers(item, shape.Elem(), fieldName); err != nil {
+			if err := validateMembers(item, shape.Elem(), false); err != nil {
 				return err
 			}
 		}
@@ -172,13 +174,13 @@ func opaqueScalar(shape reflect.Type) bool {
 // declaredFields follows encoding/json's embedded-field selection: shallower
 // fields win, explicit JSON names win at equal depth, and equally dominant
 // names are ambiguous. Anonymous struct carriers are not wire members.
-func declaredFields(root reflect.Type) map[string]reflect.Type {
+func declaredFields(root reflect.Type) map[string]reflect.StructField {
 	type level struct {
 		shape reflect.Type
 		depth int
 	}
 	type candidate struct {
-		shape             reflect.Type
+		field             reflect.StructField
 		depth             int
 		tagged, ambiguous bool
 	}
@@ -213,7 +215,7 @@ func declaredFields(root reflect.Type) map[string]reflect.Type {
 			if name == "" {
 				name = field.Name
 			}
-			next := candidate{shape: field.Type, depth: current.depth, tagged: tag != ""}
+			next := candidate{field: field, depth: current.depth, tagged: tag != ""}
 			previous, exists := candidates[name]
 			switch {
 			case !exists || next.depth < previous.depth || next.depth == previous.depth && next.tagged && !previous.tagged:
@@ -224,10 +226,10 @@ func declaredFields(root reflect.Type) map[string]reflect.Type {
 			}
 		}
 	}
-	fields := make(map[string]reflect.Type, len(candidates))
+	fields := make(map[string]reflect.StructField, len(candidates))
 	for name, field := range candidates {
 		if !field.ambiguous {
-			fields[name] = field.shape
+			fields[name] = field.field
 		}
 	}
 	return fields

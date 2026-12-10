@@ -19,10 +19,11 @@ type uniqueInner struct {
 }
 
 type uniqueDocument struct {
-	Zone  nullable.Nullable[string]      `json:"zone,omitempty"`
-	Inner nullable.Nullable[uniqueInner] `json:"inner,omitempty"`
-	At    time.Time                      `json:"at,omitempty"`
-	ID    uuid.UUID                      `json:"id,omitempty"`
+	Options map[string]string              `json:"options,omitempty" httpwire:"nonnull"`
+	Zone    nullable.Nullable[string]      `json:"zone,omitempty"`
+	Inner   nullable.Nullable[uniqueInner] `json:"inner,omitempty"`
+	At      time.Time                      `json:"at,omitempty"`
+	ID      uuid.UUID                      `json:"id,omitempty"`
 }
 
 func decodeUniqueBody(body string) (uniqueDocument, error) {
@@ -91,6 +92,7 @@ func TestDecodeUniqueGeneratedContractShapes(t *testing.T) {
 		"alias inside nullable": `{"inner":{"Name":"a"}}`,
 		"null scalar":           `{"at":null}`,
 		"null uuid":             `{"id":null}`,
+		"null tagged map":       `{"options":null}`,
 	} {
 		if _, err := decodeUniqueBody(body); err == nil {
 			t.Errorf("%s accepted", name)

@@ -1,4 +1,4 @@
-// Package operationplan compiles strict unary contracts without a generation
+// Package unary compiles strict unary contracts without a generation
 // representation. Live authority, retries and accounting remain gateway-owned.
 package unary
 

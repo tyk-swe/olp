@@ -83,11 +83,3 @@ func (c Config) awsService() string {
 	}
 	return "bedrock"
 }
-
-func (c Config) profileBase() string {
-	base := strings.TrimRight(c.Endpoint, "/")
-	if suffix := c.traits().baseSuffix; suffix != "" && !strings.HasSuffix(base, suffix) {
-		base += suffix
-	}
-	return base
-}

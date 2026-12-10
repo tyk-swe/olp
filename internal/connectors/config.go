@@ -2,10 +2,12 @@ package connectors
 
 import (
 	"encoding/json"
+	"net/http"
 	"regexp"
 	"strings"
 
 	"github.com/tyk-swe/olp/internal/domain/ids"
+	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/platform/egress"
 )
 
@@ -74,14 +76,14 @@ func ModelValid(kind Kind, model string) bool {
 }
 
 func (c Config) Model(model string) string {
-	model = c.boundModel(model)
+	bound := boundModel(c, model)
 	if c.Kind == KindGemini || c.Kind == KindVertexAI || c.Kind == KindAzureOpenAI {
-		return strings.TrimPrefix(model, "models/")
+		return strings.TrimPrefix(bound, "models/")
 	}
-	return model
+	return bound
 }
 
-func (c Config) boundModel(model string) string {
+func boundModel(c Config, model string) string {
 	if binding, ok := c.Bindings[model]; ok {
 		if binding.Deployment != "" {
 			return binding.Deployment
@@ -112,4 +114,23 @@ func (c Config) ServingPrincipal(model string) string {
 		return c.ObservedPrincipal
 	}
 	return c.Bindings[model].PrincipalID
+}
+
+func IsServingIdentityHeader(name string) bool {
+	switch http.CanonicalHeaderKey(name) {
+	case "Openai-Organization", "Openai-Project", "X-Goog-User-Project", "X-Goog-Request-Params", "X-Ms-Region", "X-Ms-Routing-Name":
+		return true
+	default:
+		return false
+	}
+}
+
+func (c Config) ServingIdentity(providerID, revisionID, model string) oif.ServingIdentity {
+	profile, _ := c.Profile()
+	binding := c.Bindings[model]
+	region := c.CloudRegion
+	if binding.Region != "" {
+		region = binding.Region
+	}
+	return oif.ServingIdentity{ProviderID: providerID, RevisionID: revisionID, Model: c.Model(model), ProfileID: profile.ID, ProfileRevision: profile.Revision, PrincipalID: c.ServingPrincipal(model), Snapshot: binding.Snapshot, Region: region, ResourceScope: binding.ResourceScope}
 }

@@ -10,7 +10,6 @@ import (
 	"github.com/tyk-swe/olp/internal/connectors/contracts/unary"
 	"github.com/tyk-swe/olp/internal/domain/guardrail"
 	"github.com/tyk-swe/olp/internal/domain/oif"
-	"github.com/tyk-swe/olp/internal/domain/operations/decision"
 	"github.com/tyk-swe/olp/internal/domain/operations/registry"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/gateway/events"
@@ -137,11 +136,11 @@ func (x *Call) workflowModelCost(attempt routing.Attempt) *fault.Error {
 }
 
 func (s *Server) runPruningDecision(ctx context.Context, parent *Call, route *routing.Route, current keyauthority.Authority, policy guardrails.TypeSafePolicy, body []byte) ([]byte, *fault.Error) {
-	codec, ok := registry.Lookup(decision.SystemOne)
+	codec, ok := registry.Lookup(string(wire.SystemOne))
 	if !ok {
 		return nil, guardrailError(guardrails.ErrSurface)
 	}
-	source, err := unary.Parse(decision.SystemOne, body, int(s.Config.MaxBodyBytes))
+	source, err := unary.Parse(string(wire.SystemOne), body, int(s.Config.MaxBodyBytes))
 	if err != nil {
 		if policy.Revision.OnError == guardrail.FailOpen {
 			return nil, nil

@@ -11,11 +11,11 @@ const GeminiLiveMethod = "google.ai.generativelanguage.v1beta.GenerativeService.
 
 var geminiInteractionID = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,511}$`)
 
-func (c Config) geminiLifecycleBase(hosting string) (string, error) {
+func geminiLifecycleBase(c Config, hosting string) (string, error) {
 	if err := c.ValidateProfile(); err != nil || c.Hosting() != hosting {
 		return "", errors.New("provider profile does not support this Gemini lifecycle")
 	}
-	base, ok := c.bareEndpoint()
+	base, ok := bareEndpoint(c)
 	if !ok {
 		return "", errors.New("Gemini lifecycle endpoint must be an absolute /v1beta URL")
 	}
@@ -23,7 +23,7 @@ func (c Config) geminiLifecycleBase(hosting string) (string, error) {
 }
 
 func (c Config) InteractionsURL(id, action string) (string, error) {
-	base, err := c.geminiLifecycleBase("direct-gemini-interactions")
+	base, err := geminiLifecycleBase(c, "direct-gemini-interactions")
 	if err != nil {
 		return "", err
 	}
@@ -48,7 +48,7 @@ func (c Config) InteractionsURL(id, action string) (string, error) {
 }
 
 func (c Config) GeminiLiveURL() (string, error) {
-	base, err := c.geminiLifecycleBase("direct-gemini-live")
+	base, err := geminiLifecycleBase(c, "direct-gemini-live")
 	if err != nil {
 		return "", err
 	}
