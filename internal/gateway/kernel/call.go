@@ -5,16 +5,20 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/url"
+	"slices"
 	"sync"
 	"time"
 
+	"github.com/tyk-swe/olp/internal/connectors"
 	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/domain/surface"
 	"github.com/tyk-swe/olp/internal/export/capture"
 	"github.com/tyk-swe/olp/internal/gateway/events"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
-	"github.com/tyk-swe/olp/internal/guardrails"
+	"github.com/tyk-swe/olp/internal/gateway/ingress"
+	"github.com/tyk-swe/olp/internal/gateway/respcache"
+	"github.com/tyk-swe/olp/internal/gateway/workflow"
 	"github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/limits"
 	"github.com/tyk-swe/olp/internal/limits/admission"
@@ -38,15 +42,13 @@ type Call struct {
 	callWork
 
 	// Sub-operation attachments.
-	guard                 guardrailCall
-	cache                 *responseCacheCall
-	cacheRateLease        *admission.Lease
-	sessionDebit          *sessionDebit
-	retained              retainedOperation
-	retainedAdmission     *RetainedAdmissionPlan
-	strictServing         func(targetID string) (oif.ServingIdentity, bool)
-	workflowRecovery      []guardrails.Segment
-	workflowRecoveryCalls []string
+	guard             guardrailCall
+	workflowRecovery  workflow.Recovery
+	cache             *respcache.State
+	sessionDebit      *sessionDebit
+	retained          retainedOperation
+	retainedAdmission *RetainedAdmissionPlan
+	strictServing     func(targetID string) (oif.ServingIdentity, bool)
 
 	// Terminal recording state initialized or inspected directly by tests/surfaces.
 	Failure *fault.Error
@@ -83,7 +85,7 @@ type callWork struct {
 	deadline           time.Time
 	authorize          func(*routing.Route) *fault.Error
 	historicalSnapshot *routing.View
-	workflow           *workflowCall
+	workflow           *workflow.State
 	unary              *unaryCall
 	facts              []events.AttemptFact
 	callSemantics
@@ -119,7 +121,6 @@ type callPricing struct {
 	currentCommitments *routing.View
 	commitmentsAt      time.Time
 	cardPinned         bool
-	cardRevisionID     *string
 	cardRev            *rates.RoutingCardRevision
 	routingInputs      *signals.Inputs
 	fixedUsage         *FixedUsageBound
@@ -202,7 +203,6 @@ type generationCall struct {
 	toolsets         []string
 	toolsetsSelected bool
 	emit             wire.Emit
-	responseContract *StoredResponseContract
 	continuation     *continuationExecution
 	responseBinding  *responseStreamBinding
 	generationHTTP   *generationHTTPFinalizer
@@ -285,10 +285,6 @@ func (x *Call) SummarizeAttemptVendors() {
 	}
 }
 
-func (x *Call) RouteContext(ctx context.Context) (context.Context, context.CancelFunc) {
-	return x.routeContext(ctx)
-}
-
 func (x *Call) StartAttemptTrace(ctx context.Context, providerKind, revisionID, model string) (context.Context, *telemetry.AttemptTrace) {
 	return x.request.trace.Attempt(ctx, providerKind, revisionID, model)
 }
@@ -303,6 +299,69 @@ func (x *Call) RoutingInputs() *signals.Inputs { return x.routingInputs }
 
 func (x *Call) StartedAt() time.Time { return x.request.startedAt }
 
-func (x *Call) AttemptCardRevisionForRoute(providerID string, route *routing.Route, at time.Time) *rates.RoutingCardRevision {
-	return x.attemptCardRevisionForRoute(providerID, route, at)
+func (x *Call) CheckBody(route *routing.Route) *fault.Error {
+	if route == nil || x.request.body == nil {
+		return nil
+	}
+	// Retained resources may return a historical serving route; ingress policy
+	// comes from the request's pinned release.
+	if x.request.release != nil && x.request.release.Snapshot() != nil {
+		if current, ok := x.request.release.Snapshot().LookupRoute(route.Slug); ok {
+			route = &current
+		}
+	}
+	if route.MaxBodyBytes != nil && x.request.body.Size() > *route.MaxBodyBytes {
+		return ingress.BodyTooLarge()
+	}
+	return nil
 }
+
+func semanticHeaders(header http.Header) http.Header {
+	names := [...]string{"X-Olp-Cache", "X-Olp-End-User", "X-Olp-Attribution", "X-Olp-Agent-Identity", "X-Olp-Delegating-Key", callerCredentialHeader}
+	if !connectors.CallerHeadersNeedNormalization(header) && !slices.ContainsFunc(names[:], func(name string) bool {
+		_, present := header[name]
+		return present
+	}) {
+		return header
+	}
+	filtered := header.Clone()
+	for _, name := range names {
+		filtered.Del(name)
+	}
+	connectors.NormalizeCallerHeaders(filtered)
+	return filtered
+}
+
+func (x *Call) ResourceCall() bool { return x.actor == "api_key_resource" }
+
+func (x *Call) Mode() string { return x.mode }
+
+func (x *Call) Dispatched() bool { return x.dispatched }
+
+func (x *Call) Authority() authority.Authority { return x.authority }
+
+func (x *Call) KeyID() string { return x.keyID }
+
+func (x *Call) RoutingControls(r *http.Request, authority authority.Authority) *fault.Error {
+	var e *fault.Error
+	x.preferences, x.priority, e = routingControls(r, authority.Policy)
+	return e
+}
+
+func (x *Call) Priority() string { return x.priority }
+
+func (x *Call) SessionEstimate() { x.estimate = ResourceEstimate }
+
+func (x *Call) LastAttemptFact() *events.AttemptFact {
+	if len(x.facts) == 0 {
+		return nil
+	}
+	return &x.facts[len(x.facts)-1]
+}
+
+func (x *Call) SizedBody(bodyBytes int) {
+	sized := int64(bodyBytes) / 4
+	x.estimate, x.sizedInput = max(ResourceEstimate, sized), &sized
+}
+
+func (x *Call) Sensitive() egress.Sensitive { return x.sensitive }

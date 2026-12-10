@@ -15,6 +15,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/retained"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
+	"github.com/tyk-swe/olp/internal/gateway/pinned"
 	"github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/resources"
 	"github.com/tyk-swe/olp/internal/routing"
@@ -32,7 +33,7 @@ type agentRequest struct {
 }
 
 func (s surface) retainedLifecycle(w http.ResponseWriter, r *http.Request, e retained.Endpoint) {
-	x, authority, done := s.kernel.StateBegin(w, r, wire.GeminiFile)
+	x, authority, done := s.kernel.StateBegin(w, r, wire.GeminiFile, true)
 	if done {
 		return
 	}
@@ -143,7 +144,7 @@ func (q agentRequest) create() {
 		q.reply.fail(err)
 		return
 	}
-	defer s.kernel.SettleFence(q.r.Context(), lifecycle.Close)
+	defer s.pinned.SettleFence(q.r.Context(), lifecycle.Close)
 	q.exchange(ctx, pin, endpoint, body, lifecycle.Resource(), lifecycle)
 }
 
@@ -159,7 +160,7 @@ func (q agentRequest) submission() (retainedSubmission, *fault.Error) {
 	if len(key) > 128 {
 		return retainedSubmission{}, fault.InvalidRequest("invalid_idempotency_key", "Idempotency-Key must be at most 128 bytes.", nil)
 	}
-	digest, err := q.server.kernel.RetainedSubmissionDigest(q.endpoint, slug, q.body)
+	digest, err := q.server.pinned.RetainedSubmissionDigest(q.endpoint, slug, q.body)
 	if err != nil {
 		return retainedSubmission{}, err
 	}
@@ -205,7 +206,7 @@ func (q agentRequest) baseAgent(route *routing.Route) (*resources.Resource, *fau
 func (q agentRequest) bindBase(pin *kernel.Pin, route *routing.Route) ([]byte, *fault.Error) {
 	bound, err := retained.Rewrite(q.source, map[string]string{"base_agent": "agent_resource"}, func(kind, id string) (string, error) {
 		base, getErr := q.server.store.Get(q.r.Context(), kind, q.x.KeyID(), id)
-		if getErr != nil || !kernel.RetainedAffinity(base, pin, route) || kernel.RetainedUnsettled(base.State) {
+		if getErr != nil || !pinned.RetainedAffinity(base, pin, route) || kernel.RetainedUnsettled(base.State) {
 			return "", resources.ErrNotFound
 		}
 		return base.UpstreamID, nil
@@ -316,7 +317,7 @@ func (q agentRequest) exchange(ctx context.Context, pin *kernel.Pin, endpoint st
 		return
 	}
 	defer func() { _ = native.Body.Close() }()
-	response, readErr := native.ReadBody(s.kernel.RetainedResponseLimit())
+	response, readErr := native.ReadBody(s.pinned.RetainedResponseLimit())
 	if readErr != nil {
 		q.reply.fail(fault.ServerError(502, "provider_protocol_error", "The provider response exceeded the supported resource contract."))
 		return
@@ -351,14 +352,9 @@ func (q agentRequest) refused(ctx context.Context, resource *resources.Resource,
 		return err
 	}
 	if q.endpoint.Action == "create" || failure.Status != http.StatusNotFound {
-		return kernel.RetainedPublicError(kernel.UpstreamError(failure), failure.Status)
+		return pinned.RetainedPublicError(kernel.UpstreamError(failure), failure.Status)
 	}
-	commitCtx, cancel := kernel.ResourceCommitContext(ctx)
-	defer cancel()
-	if err := q.server.store.Tombstone(commitCtx, resource.ID); err != nil {
-		return fault.ServerError(503, "provider_state_unavailable", "The deleted resource could not be reconciled.")
-	}
-	return retainedMissing()
+	return q.server.pinned.ReconcileNotFound(ctx, resource.ID, retainedMissing(), fault.ServerError(503, "provider_state_unavailable", "The deleted resource could not be reconciled."))
 }
 
 func (q agentRequest) forget(ctx context.Context, native *kernel.PinnedResponse, resource *resources.Resource) {
@@ -377,7 +373,7 @@ func (q agentRequest) forget(ctx context.Context, native *kernel.PinnedResponse,
 }
 
 func (q agentRequest) keep(ctx context.Context, native *kernel.PinnedResponse, response []byte, resource *resources.Resource, creation *resources.Lifecycle) (*resources.Resource, retained.PreparedRewrite, *fault.Error) {
-	nativeID, valid := kernel.NativeResourceID(response, kernel.RetainedBodyLimit)
+	nativeID, valid := kernel.NativeResourceID(response, pinned.RetainedBodyLimit)
 	if !valid {
 		return nil, retained.PreparedRewrite{}, fault.ServerError(502, "provider_protocol_error", "The provider response omitted a valid resource identity.")
 	}

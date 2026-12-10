@@ -27,16 +27,16 @@ type StreamWriter struct {
 	// Headers adds the streamed request's own headers, once as the stream is
 	// committed and once as it finishes. A writer that only reports an error
 	// has none.
-	Headers          StreamHeaders
+	Headers          *StreamHeaders
 	Committed        bool
 	SSEErrorDeadline time.Time
 	rc               *http.ResponseController
 	deadlineUpdated  time.Time
 }
 
-type StreamHeaders interface {
-	Opening(http.Header)
-	Closing(h http.Header, committed bool)
+type StreamHeaders struct {
+	Opening func(http.Header)
+	Closing func(http.Header, bool)
 }
 
 // ResponseWriteTimeout bounds unary delivery and each streamed frame.

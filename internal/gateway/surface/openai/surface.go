@@ -9,6 +9,7 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
 	"github.com/tyk-swe/olp/internal/gateway/models"
+	"github.com/tyk-swe/olp/internal/gateway/pinned"
 	"github.com/tyk-swe/olp/internal/gateway/traces"
 	"github.com/tyk-swe/olp/internal/platform/staging"
 	"github.com/tyk-swe/olp/internal/resources"
@@ -17,11 +18,12 @@ import (
 
 type RetainedHooks struct {
 	DigestBody func(e retained.Endpoint, slug string, body []byte, contentType string) ([]byte, *fault.Error)
-	Dispatch   func(w http.ResponseWriter, r *http.Request, req kernel.RetainedDispatchRequest) int
+	Dispatch   func(w http.ResponseWriter, r *http.Request, req pinned.RetainedDispatchRequest) int
 }
 
 type surface struct {
 	kernel     *kernel.Server
+	pinned     *pinned.Service
 	store      *resources.Store
 	contracts  *resources.ContractStore
 	lifecycle  *resources.LifecycleStore
@@ -32,24 +34,24 @@ type surface struct {
 	retained   RetainedHooks
 }
 
-func Register(k *kernel.Server, mux *http.ServeMux, deps kernel.Dependencies, catalog *models.Handler, traceStore *traces.Store, hooks RetainedHooks) {
+func Register(k *kernel.Server, service *pinned.Service, mux *http.ServeMux, deps kernel.Dependencies, catalog *models.Handler, traceStore *traces.Store, hooks RetainedHooks) {
 	mux.Handle("POST /v1/delegations", newDelegationHandler(delegationDeps{
 		Gate:  k.Gate,
 		Keys:  deps.Runtime,
 		Begin: func(w http.ResponseWriter, r *http.Request) { k.BeginRelease(w, r) },
 	}))
 	mux.Handle("POST /v1/traces", traces.New(deps.Runtime, k.Config.TrustedProxies, traceStore))
-	mux.HandleFunc("POST /v1/chat/completions", k.InferenceHandler(wire.Chat))
-	mux.HandleFunc("POST /v1/responses", k.InferenceHandler(wire.Responses))
-	mux.HandleFunc("POST /v1/completions", k.InferenceHandler(wire.Completions))
-	mux.HandleFunc("POST /v1/decisions", k.InferenceHandler(wire.Decisions))
-	mux.HandleFunc("POST /v1/ocr", k.InferenceHandler(wire.OCR))
-	mux.HandleFunc("POST /v1/search", k.InferenceHandler(wire.Search))
-	mux.HandleFunc("POST /v1/systemone", k.InferenceHandler(wire.SystemOne))
-	mux.HandleFunc("POST /v1/responses/input_tokens", k.InferenceHandler(wire.InputTokens))
-	mux.HandleFunc("POST /v1/embeddings", k.InferenceHandler(wire.Embeddings))
-	mux.HandleFunc("POST /v1/rerank", k.InferenceHandler(wire.Rerank))
-	mux.HandleFunc("POST /v1/moderations", k.InferenceHandler(wire.Moderation))
+	mux.HandleFunc("POST /v1/chat/completions", k.InferenceHandler(wire.Chat, kernel.InferenceOptions{}))
+	mux.HandleFunc("POST /v1/responses", k.InferenceHandler(wire.Responses, kernel.InferenceOptions{}))
+	mux.HandleFunc("POST /v1/completions", k.InferenceHandler(wire.Completions, kernel.InferenceOptions{}))
+	mux.HandleFunc("POST /v1/decisions", k.InferenceHandler(wire.Decisions, kernel.InferenceOptions{}))
+	mux.HandleFunc("POST /v1/ocr", k.InferenceHandler(wire.OCR, kernel.InferenceOptions{}))
+	mux.HandleFunc("POST /v1/search", k.InferenceHandler(wire.Search, kernel.InferenceOptions{}))
+	mux.HandleFunc("POST /v1/systemone", k.InferenceHandler(wire.SystemOne, kernel.InferenceOptions{}))
+	mux.HandleFunc("POST /v1/responses/input_tokens", k.InferenceHandler(wire.InputTokens, kernel.InferenceOptions{}))
+	mux.HandleFunc("POST /v1/embeddings", k.InferenceHandler(wire.Embeddings, kernel.InferenceOptions{}))
+	mux.HandleFunc("POST /v1/rerank", k.InferenceHandler(wire.Rerank, kernel.InferenceOptions{}))
+	mux.HandleFunc("POST /v1/moderations", k.InferenceHandler(wire.Moderation, kernel.InferenceOptions{}))
 	mux.HandleFunc("GET /v1/models", catalog.List)
 	mux.HandleFunc("GET /v1/models/{model}", catalog.Get)
 	mux.HandleFunc("OPTIONS /v1/", k.Preflight)
@@ -59,7 +61,7 @@ func Register(k *kernel.Server, mux *http.ServeMux, deps kernel.Dependencies, ca
 		return
 	}
 	s := surface{
-		kernel:     k,
+		kernel: k, pinned: service,
 		store:      deps.Resources,
 		contracts:  deps.Contracts,
 		lifecycle:  deps.Lifecycle,

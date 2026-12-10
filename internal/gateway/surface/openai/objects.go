@@ -14,6 +14,7 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/batch"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
+	"github.com/tyk-swe/olp/internal/gateway/pinned"
 	"github.com/tyk-swe/olp/internal/resources"
 )
 
@@ -246,7 +247,7 @@ func (s surface) mapUpstreamFile(ctx context.Context, owner *resources.Resource,
 }
 
 func resultFileMetadata(owner *resources.Resource, role string) (json.RawMessage, error) {
-	metadata := kernel.DurableMetadata(kernel.ResourceModel(owner))
+	metadata := pinned.DurableMetadata(kernel.ResourceModel(owner))
 	adapter, err := batch.ResourceAdapter(owner)
 	if err != nil {
 		return nil, err

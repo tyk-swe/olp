@@ -2,7 +2,6 @@ package kernel
 
 import (
 	"context"
-	"slices"
 	"time"
 
 	"github.com/tyk-swe/olp/internal/gateway/events"
@@ -92,7 +91,7 @@ func (x *Call) settledTokensFor(facts []events.AttemptFact, estimate int64) *int
 	var total int64
 	for index := range facts {
 		fact := &facts[index]
-		if fact.Cache != nil && x.cache != nil && !slices.Contains(x.cache.policy.CountHitsAgainst, "tokens") {
+		if fact.Cache != nil && x.cache != nil && !x.cache.CountsTokens() {
 			continue
 		}
 		actual := quota.SettledAttemptTokens(fact, estimate)

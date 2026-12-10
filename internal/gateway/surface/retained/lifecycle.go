@@ -10,6 +10,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/retained"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
+	"github.com/tyk-swe/olp/internal/gateway/pinned"
 	"github.com/tyk-swe/olp/internal/resources"
 )
 
@@ -48,7 +49,7 @@ func retainedAgentInput(source oif.Document) *fault.Error {
 }
 
 func prepareRetainedAgent(body []byte) (retained.PreparedRewrite, error) {
-	source, err := oif.ParseJSON(body, oif.Limits{MaxBytes: kernel.RetainedBodyLimit})
+	source, err := oif.ParseJSON(body, oif.Limits{MaxBytes: pinned.RetainedBodyLimit})
 	if err != nil {
 		return retained.PreparedRewrite{}, err
 	}
@@ -87,7 +88,7 @@ func encodeRetainedPage(response map[string]any) ([]byte, *fault.Error) {
 	if err != nil {
 		return nil, fault.ServerError(500, "internal_error", "The resource list could not be encoded.")
 	}
-	if len(body) > kernel.RetainedBodyLimit {
+	if len(body) > pinned.RetainedBodyLimit {
 		return nil, fault.ServerError(502, "provider_protocol_error", "The resource page exceeds the supported response size; request a smaller page.")
 	}
 	return body, nil

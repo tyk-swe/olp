@@ -11,6 +11,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/protocols"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/gateway/events"
+	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/guardstream"
 	"github.com/tyk-swe/olp/internal/gateway/refs"
 	"github.com/tyk-swe/olp/internal/resources"
@@ -79,7 +80,7 @@ func (run attemptRun) stream(sent attemptSent, clock attemptClock) (attemptReply
 	clock.limit.Reset(MaxStreamDuration)
 	guarded, err := run.guardedStream(plan.format)
 	if err != nil {
-		return attemptReply{fact: sent.fact}, ended(classPolicy, &AttemptFailure{policyCode: guardrailError(err).Code, overall: true, noRetry: true}), nil
+		return attemptReply{fact: sent.fact}, ended(classPolicy, &AttemptFailure{policyCode: fault.Guardrail(err).Code, overall: true, noRetry: true}), nil
 	}
 	stream := &attemptStream{attemptRun: run, sent: sent, clock: clock, guarded: guarded}
 	completion, seen, err := stream.relay()
@@ -205,7 +206,7 @@ func (stream *attemptStream) clientFrame(provided []byte, fact *events.AttemptFa
 		}
 	}
 	if x.family == wire.Responses && refs.FrameHasReferenceCandidate(frame) {
-		mapped, err := s.mapGenerationReferenceFrame(stream.ctx, x, liveResult(responseNativeIdentity(x, fact, "")), frame)
+		mapped, err := s.mapGenerationReferenceFrame(stream.ctx, x, responseNativeIdentity(x, fact, ""), frame)
 		if err != nil {
 			return nil, &responseLocalRefusal{cause: err}
 		}

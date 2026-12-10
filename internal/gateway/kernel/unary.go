@@ -6,18 +6,17 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/tyk-swe/olp/internal/domain/guardrail"
-	"github.com/tyk-swe/olp/internal/domain/protocols"
-	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
-	"github.com/tyk-swe/olp/internal/routing"
-
 	"github.com/tyk-swe/olp/internal/connectors/contracts/unary"
+	"github.com/tyk-swe/olp/internal/domain/guardrail"
 	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/operations"
 	"github.com/tyk-swe/olp/internal/domain/operations/registry"
+	"github.com/tyk-swe/olp/internal/domain/protocols"
+	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/gateway/events"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/quota"
+	"github.com/tyk-swe/olp/internal/routing"
 	"github.com/tyk-swe/olp/internal/usage"
 )
 
@@ -273,7 +272,7 @@ func (s *Server) serveUnary(w http.ResponseWriter, r *http.Request, x *Call) (*O
 	}
 	x.estimate = requestEstimate(x)
 	overall := time.Duration(x.primary.OverallTimeout) * time.Millisecond
-	ctx, cancel := x.routeContext(r.Context())
+	ctx, cancel := x.RouteContext(r.Context())
 	defer cancel()
 	if e = s.Gate.AwaitAdmission(ctx, x.priority); e != nil {
 		return fail(e)
@@ -284,17 +283,15 @@ func (s *Server) serveUnary(w http.ResponseWriter, r *http.Request, x *Call) (*O
 		return fail(e)
 	}
 	var result attemptOutcome[unary.Result]
-	if x.cacheHit() {
+	if x.cache.Hit() {
 		s.recordCacheHit(x)
-		result.result.Body = x.cache.entry.Body
+		result.result.Body = x.cache.Completion().Body
 	} else {
 		result = runAttempts(ctx, s, x, attemptAdapter[unary.Result]{demand: x.attemptDemand, dispatch: func(ctx context.Context, a routing.Attempt, p *routing.Provider, slot routing.Slot, fact events.AttemptFact) (events.AttemptFact, unary.Result, *AttemptFailure) {
 			return s.unaryAttempt(ctx, x, a, p, slot, fact)
 		}})
 	}
-	if x.cache != nil && !x.cacheHit() {
-		x.cache.body = result.result.Body
-	}
+	x.cache.SetBody(result.result.Body)
 	if result.err != nil {
 		out, status := fail(result.err)
 		out.Committed, out.Cancelled = result.committed, out.Cancelled || result.cancelled

@@ -90,10 +90,9 @@ func (s *Server) responsesStateGate(ctx context.Context, x *Call, authority keya
 	// A retained response whose contract the route no longer promises is
 	// refused when prepare resolves this pin, before any provider work.
 	if contract != nil {
-		if e := s.authorizeResponseContract(ctx, x, authority, res, contract, RetainedNewWork); e != nil {
+		if _, _, e := s.AdmitStoredResponse(ctx, x, authority, res, contract, RetainedNewWork); e != nil {
 			return e
 		}
-		x.generation.responseContract = contract
 		x.serving = &contract.Receipt.Serving
 		x.servingSlot = res.SlotID
 		x.servingBinding = contract.Binding

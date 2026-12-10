@@ -7,16 +7,13 @@ import (
 	"maps"
 	"net/http"
 	"strings"
-	"time"
 
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/gateway/events"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
-	"github.com/tyk-swe/olp/internal/gateway/quota"
 	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/platform/egress"
-	"github.com/tyk-swe/olp/internal/routing"
 )
 
 func (s surface) enter(w http.ResponseWriter, r *http.Request) (*kernel.Call, keyauthority.Authority, bool) {
@@ -46,25 +43,13 @@ func (s surface) authorize(r *http.Request, x *kernel.Call) (keyauthority.Author
 	return authority, x.NoteAttribution(r, authority)
 }
 
-func (s surface) selectTarget(ctx context.Context, x *kernel.Call) (kernel.Pin, *fault.Error) {
-	return s.kernel.SelectBoundTarget(ctx, x, routing.PassthroughOperation, "native", "unary")
-}
-
-func (s surface) gate(ctx context.Context, x *kernel.Call, p kernel.Pin, deadline time.Time) (kernel.Pin, *fault.Error) {
-	return s.kernel.GateBoundPin(ctx, x, p, quota.CombinedDemand(max(kernel.ResourceEstimate, x.Estimate())), deadline)
-}
-
-func (s surface) settle(ctx context.Context, x *kernel.Call, p *kernel.Pin) {
-	s.kernel.SettleBoundPin(ctx, x, p, quota.SettledAttemptTokens(x.LastAttemptFact(), max(kernel.ResourceEstimate, x.Estimate())))
-}
-
-func (s surface) dispatch(ctx context.Context, x *kernel.Call, p kernel.Pin, method, upstream string, headers http.Header, body []byte) (*http.Response, *fault.Error) {
+func (s surface) dispatch(ctx context.Context, attempt *kernel.BoundAttempt, method, upstream string, headers http.Header, body []byte) (*http.Response, *fault.Error) {
 	req, err := http.NewRequestWithContext(ctx, method, upstream, bytes.NewReader(body))
 	if err != nil {
 		return nil, fault.ServerError(http.StatusBadGateway, "upstream_error", "The provider request could not be built.")
 	}
 	maps.Copy(req.Header, headers)
-	client, fact, e := s.kernel.BeginDirectAttempt(ctx, x, p, req, body)
+	client, fact, e := attempt.Begin(ctx, req, body)
 	if e != nil {
 		return nil, e
 	}

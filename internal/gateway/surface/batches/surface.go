@@ -5,19 +5,21 @@ import (
 
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
+	"github.com/tyk-swe/olp/internal/gateway/pinned"
 	"github.com/tyk-swe/olp/internal/resources"
 )
 
 type surface struct {
 	kernel *kernel.Server
+	pinned *pinned.Service
 	store  *resources.Store
 }
 
-func Register(k *kernel.Server, mux *http.ServeMux, store *resources.Store) {
+func Register(k *kernel.Server, service *pinned.Service, mux *http.ServeMux, store *resources.Store) {
 	if store == nil {
 		return
 	}
-	s := surface{kernel: k, store: store}
+	s := surface{kernel: k, pinned: service, store: store}
 	mux.HandleFunc("POST /native/{dialect}/batch-jobs", s.create)
 	mux.HandleFunc("GET /native/{dialect}/batch-jobs", s.list)
 	mux.HandleFunc("GET /native/{dialect}/batch-jobs/{id}", s.get)

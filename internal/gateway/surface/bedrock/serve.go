@@ -31,7 +31,7 @@ func (t turn) refuse(e *fault.Error) { t.kernel.Refuse(t.x, t.w, e) }
 
 func (s surface) serve(w http.ResponseWriter, r *http.Request, mode, upstreamOp string) {
 	x := s.kernel.SessionCall(w, r, wire.BedrockInvoke, mode)
-	authority, ok := s.kernel.EnterCall(w, r, x, func(r *http.Request) (keyauthority.Authority, *fault.Error) {
+	authority, ok := s.kernel.EnterCall(w, r, x, false, func(r *http.Request) (keyauthority.Authority, *fault.Error) {
 		return s.kernel.Gate.Authenticate(r, "inference")
 	})
 	if !ok {

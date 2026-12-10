@@ -149,7 +149,7 @@ func receivedOffset(header http.Header, state sessionState, length int64) (int64
 }
 
 func (s stateSurface) continueUpload(w http.ResponseWriter, r *http.Request) {
-	x, authority, done := s.kernel.StateBegin(w, r, wire.GeminiFile)
+	x, authority, done := s.kernel.StateBegin(w, r, wire.GeminiFile, true)
 	if done {
 		return
 	}

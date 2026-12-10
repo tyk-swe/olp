@@ -13,6 +13,7 @@ import (
 	managedbatch "github.com/tyk-swe/olp/internal/gateway/batch"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
+	"github.com/tyk-swe/olp/internal/gateway/pinned"
 	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/resources"
 	"github.com/tyk-swe/olp/internal/resources/batches/upstream"
@@ -20,45 +21,27 @@ import (
 )
 
 func (s surface) batchCall(w http.ResponseWriter, r *http.Request, use kernel.RetainedUse, op func(context.Context, *kernel.Call, keyauthority.Authority, *resources.Resource, *kernel.Pin, *routing.Route) *fault.Error) {
-	x, authority, done := s.kernel.StateBegin(w, r, wire.Batch)
-	if done {
-		return
+	lookup := pinned.ResourceLookup{
+		Kind: kernel.DurableKind(resources.KindBatch, r.PathValue("id")), ID: r.PathValue("id"),
+		Missing: "No batch with this identifier exists for this key.", Unreadable: "The batch mapping could not be read.",
 	}
-	defer s.kernel.Gate.Release(r.Context())
-	kind := kernel.DurableKind(resources.KindBatch, r.PathValue("id"))
-	if kind == resources.KindStrictBatch && !authority.Policy.AllowProviderState {
-		s.kernel.Refuse(x, w, kernel.ProviderStateForbidden())
-		return
-	}
-	res, contract, err := s.kernel.ReadDurable(r.Context(), kind, authority.ID, r.PathValue("id"))
-	if errors.Is(err, resources.ErrNotFound) {
-		s.kernel.Refuse(x, w, fault.NotFoundError("not_found", "No batch with this identifier exists for this key."))
-		return
-	}
-	if err != nil {
-		s.kernel.Refuse(x, w, fault.ServerError(http.StatusInternalServerError, "internal_error", "The batch mapping could not be read."))
-		return
-	}
-	p, route, e := s.kernel.AdmitDurable(r.Context(), x, authority, res, contract, "batch", use)
-	if e != nil {
-		s.kernel.Refuse(x, w, e)
-		return
-	}
-	x.Route = route
-	ctx, cancel := s.kernel.StateDeadline(r.Context(), route)
-	defer cancel()
-	defer s.kernel.ResourceSettle(ctx, x, p)
-	if e := s.kernel.ReserveStateAndSlot(ctx, x, authority, p, route); e != nil {
-		s.kernel.Refuse(x, w, e)
-		return
-	}
-	if e := op(ctx, x, authority, res, p, route); e != nil {
-		s.kernel.Refuse(x, w, e)
-	}
+	s.pinned.ServeResource(w, r, wire.Batch, false, s.kernel.StateBegin, func(ctx context.Context, x *kernel.Call, key keyauthority.Authority) (pinned.ResourceTarget, *fault.Error) {
+		if lookup.Kind == resources.KindStrictBatch && !key.Policy.AllowProviderState {
+			return pinned.ResourceTarget{}, kernel.ProviderStateForbidden()
+		}
+		resource, contract, err := s.kernel.ReadDurable(ctx, lookup.Kind, key.ID, lookup.ID)
+		if err != nil {
+			return pinned.ResourceTarget{}, lookup.Fault(err)
+		}
+		pin, route, failure := s.kernel.AdmitDurable(ctx, x, key, resource, contract, "batch", use)
+		return pinned.ResourceTarget{Resource: resource, Pin: pin, Route: route}, failure
+	}, func(ctx context.Context, x *kernel.Call, key keyauthority.Authority, target pinned.ResourceTarget) *fault.Error {
+		return op(ctx, x, key, target.Resource, target.Pin, target.Route)
+	})
 }
 
 func (s surface) listBatches(w http.ResponseWriter, r *http.Request) {
-	x, authority, done := s.kernel.StateBegin(w, r, wire.Batch)
+	x, authority, done := s.kernel.StateBegin(w, r, wire.Batch, false)
 	if done {
 		return
 	}
@@ -206,7 +189,7 @@ func (s surface) batchRefresh(ctx context.Context, x *kernel.Call, res *resource
 }
 
 func (s surface) fetchBatch(ctx context.Context, x *kernel.Call, p *kernel.Pin, method, path string, body []byte) ([]byte, *kernel.PinnedExchange, *fault.Error) {
-	return s.kernel.ReadPinnedResource(ctx, x, p, kernel.PinnedResourceRequest{
+	return s.pinned.ReadPinnedResource(ctx, x, p, pinned.PinnedResourceRequest{
 		Method: method, Path: path, Body: body, ContentType: "application/json",
 		NotFound: func() *fault.Error {
 			return fault.NotFoundError("not_found", "No batch with this identifier exists for this key.")
@@ -275,7 +258,7 @@ func (s surface) commitStrictBatchRefresh(ctx, commitCtx context.Context, exchan
 	_, contract, err := s.kernel.ReadDurable(ctx, res.Kind, res.APIKeyID, res.ID)
 	if err != nil {
 		exchange.Interrupt(kernel.ClassProtocol, true)
-		return kernel.DurableError(err)
+		return pinned.DurableError(err)
 	}
 	if !strictBatchInputMatches(validated, contract.Effective) {
 		return fault.ServerError(http.StatusBadGateway, "fidelity_protocol_violation", "The provider changed the batch input file identity.")
@@ -284,10 +267,10 @@ func (s surface) commitStrictBatchRefresh(ctx, commitCtx context.Context, exchan
 	contract.Result = result
 	payload, err := json.Marshal(contract)
 	if err != nil {
-		return kernel.DurableError(err)
+		return pinned.DurableError(err)
 	}
 	if _, _, err = s.contracts.UpdateDurableContract(commitCtx, res.Kind, res.APIKeyID, res.ID, state, payload); err != nil {
-		return kernel.DurableError(err)
+		return pinned.DurableError(err)
 	}
 	return nil
 }

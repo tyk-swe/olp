@@ -310,7 +310,7 @@ func (x *Call) costOf(owner string) rates.Cost {
 }
 
 func (x *Call) responseCost() (rates.Cost, bool) {
-	if x.cacheHit() {
+	if x.cache.Hit() {
 		return rates.Cost{}, true
 	}
 	var total rates.Cost
@@ -341,18 +341,17 @@ func (x *Call) responseCost() (rates.Cost, bool) {
 
 func (s *Server) SettleAdmission(ctx context.Context, x *Call) {
 	settled, refunded := s.takeCapLeases(x)
-	if x.cacheRateLease != nil {
-		consumed := x.dispatched || x.cacheHit() || x.cache != nil && x.cache.embeddingDispatched
-		if consumed {
-			settled = append(settled, x.cacheRateLease)
-		} else {
-			refunded = append(refunded, x.cacheRateLease)
-		}
+	cacheSettled, cacheRefunded := x.cache.Release(x.dispatched)
+	if cacheSettled != nil {
+		settled = append(settled, cacheSettled)
+	}
+	if cacheRefunded != nil {
+		refunded = append(refunded, cacheRefunded)
 	}
 	var tokenUsage *admission.TokenUsage
 	if x.lease != nil {
 		s.recordCost(x)
-		dispatched := x.dispatched || x.cacheHit()
+		dispatched := x.dispatched || x.cache.Hit()
 		var actual *int64
 		switch {
 		case x.operationOverride == "guardrail":
@@ -420,10 +419,10 @@ func (s *Server) settledCharge(x *Call) rates.Cost {
 }
 
 func (x *Call) attemptCardRevision(providerID string, at time.Time) *rates.RoutingCardRevision {
-	return x.attemptCardRevisionForRoute(providerID, x.Route, at)
+	return x.AttemptCardRevisionForRoute(providerID, x.Route, at)
 }
 
-func (x *Call) attemptCardRevisionForRoute(providerID string, route *routing.Route, at time.Time) *rates.RoutingCardRevision {
+func (x *Call) AttemptCardRevisionForRoute(providerID string, route *routing.Route, at time.Time) *rates.RoutingCardRevision {
 	revision, _ := x.resolveAttemptCardRevision(providerID, route, at)
 	return revision
 }
@@ -453,8 +452,8 @@ func (p callPricing) resolveCardRevision(keyProject *string, snapshot *routing.V
 }
 
 func (s *Server) recordCost(x *Call) {
-	if x.cacheHit() && x.lease.HasCostReservation() {
-		x.lease.SetActualCost(x.cache.budgetCost, x.cache.budgetCharge)
+	if x.cache.Hit() && x.lease.HasCostReservation() {
+		x.lease.SetActualCost(x.cache.Spend())
 		return
 	}
 	if x.dispatched && x.lease.HasCostReservation() {

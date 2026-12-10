@@ -22,6 +22,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/tyk-swe/olp/internal/gateway/workflow"
+
 	"github.com/google/uuid"
 	"github.com/tyk-swe/olp/internal/access"
 	"github.com/tyk-swe/olp/internal/agents/runs"
@@ -107,7 +109,7 @@ type storedPlan struct {
 	profile     string
 	version     string
 	toolsets    []string
-	tools       kernel.WorkflowToolRunner
+	tools       workflow.ToolRunner
 	secure      bool
 	streams     bool
 	fidelity    string

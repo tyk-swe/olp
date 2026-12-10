@@ -86,7 +86,7 @@ func (t turn) readGeneration() (gemini.InteractionRequest, []byte, *fault.Error)
 		return gemini.InteractionRequest{}, nil, fault.InvalidRequest("invalid_interaction_request", "The Gemini Interaction request is malformed.", nil)
 	}
 	if input.Stream {
-		t.x.Streams()
+		t.x.SetMode("streaming")
 	}
 	return input, body, nil
 }

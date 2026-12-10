@@ -4,21 +4,21 @@ import (
 	"encoding/json"
 	"sync"
 
-	"github.com/tyk-swe/olp/internal/domain/guardrail"
-	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
-	"github.com/tyk-swe/olp/internal/providers/catalog"
-	"github.com/tyk-swe/olp/internal/routing"
-
 	"github.com/tyk-swe/olp/internal/connectors"
 	"github.com/tyk-swe/olp/internal/connectors/contracts/interaction"
+	"github.com/tyk-swe/olp/internal/domain/guardrail"
 	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/operations/tokenization/estimate"
 	"github.com/tyk-swe/olp/internal/domain/protocols"
+	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/gateway/events"
 	"github.com/tyk-swe/olp/internal/gateway/quota"
+	"github.com/tyk-swe/olp/internal/gateway/respcache"
 	"github.com/tyk-swe/olp/internal/guardrails"
 	"github.com/tyk-swe/olp/internal/limits"
+	"github.com/tyk-swe/olp/internal/providers/catalog"
 	"github.com/tyk-swe/olp/internal/providers/invoke"
+	"github.com/tyk-swe/olp/internal/routing"
 )
 
 type preparedProvider struct {
@@ -325,7 +325,7 @@ func (x *Call) prepareTransformed(provider *routing.Provider, cfg connectors.Con
 		err = x.checkGenerationResourceDestination(provider, model, invocation.Wire, invocation.Prepared.Document())
 	}
 	if err == nil && x.Route != nil && x.Route.PromptCache != nil {
-		invocation, err = invoke.ApplyPromptCache(invocation, cfg, x.Route.PromptCache, x.promptCacheKey())
+		invocation, err = invoke.ApplyPromptCache(invocation, cfg, x.Route.PromptCache, respcache.PromptKey(x.Route, x.captureProject(), x.keyID, x.attribution))
 	}
 	if err != nil || invocation.Wire != wire.Responses || x.authority.Policy.AllowProviderState {
 		return invocation, err

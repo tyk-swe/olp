@@ -14,6 +14,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/retained"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
+	"github.com/tyk-swe/olp/internal/gateway/pinned"
 	"github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/platform/staging"
 	"github.com/tyk-swe/olp/internal/resources"
@@ -145,8 +146,8 @@ func (s surface) uploadRetainedFile(w http.ResponseWriter, r *http.Request, x *k
 		fail(fault.ServerError(503, "provider_state_unavailable", "The file submission could not be fenced."))
 		return
 	}
-	defer s.kernel.SettleFence(r.Context(), lifecycle.Close)
-	status = s.retained.Dispatch(w, r.WithContext(ctx), kernel.RetainedDispatchRequest{
+	defer s.pinned.SettleFence(r.Context(), lifecycle.Close)
+	status = s.retained.Dispatch(w, r.WithContext(ctx), pinned.RetainedDispatchRequest{
 		Call: x, Pin: p, Endpoint: e, Resource: lifecycle.Resource(), URL: endpoint, Body: body, ContentType: contentType, Lifecycle: lifecycle, Fail: fail,
 	})
 }

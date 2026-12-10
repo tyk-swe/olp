@@ -10,11 +10,13 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
+
 	"github.com/tyk-swe/olp/internal/domain/protocols/gemini"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	managedbatch "github.com/tyk-swe/olp/internal/gateway/batch"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
+	"github.com/tyk-swe/olp/internal/gateway/pinned"
 	"github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/resources"
 	"github.com/tyk-swe/olp/internal/resources/batches/upstream"
@@ -109,12 +111,11 @@ func (s stateSurface) relayBatch(w http.ResponseWriter, r *http.Request, use ker
 		if cancel {
 			path += ":cancel"
 		}
-		body, exchange, e := s.kernel.ReadPinnedResource(ctx, x, p, kernel.PinnedResourceRequest{
+		body, exchange, e := s.pinned.ReadPinnedResource(ctx, x, p, pinned.PinnedResourceRequest{
 			Method: method, Path: path,
 			AddressMessage: "The Gemini batch address could not be resolved.", ReadMessage: "The Gemini batch response could not be read.",
 			NotFound: func() *fault.Error {
-				_ = s.store.Tombstone(ctx, resource.ID)
-				return fault.NotFoundError("not_found", "No Gemini batch with this name exists for this key.")
+				return s.pinned.TombstoneNotFound(ctx, resource.ID, fault.NotFoundError("not_found", "No Gemini batch with this name exists for this key."), nil)
 			},
 		})
 		if e != nil {
@@ -163,7 +164,7 @@ func (s stateSurface) getBatch(w http.ResponseWriter, r *http.Request) {
 func (s stateSurface) cancelBatch(w http.ResponseWriter, r *http.Request) {
 	localID, action, ok := strings.Cut(r.PathValue("action"), ":")
 	if !ok || action != "cancel" || localID == "" {
-		x, _, done := s.kernel.StateBegin(w, r, wire.GeminiBatch)
+		x, _, done := s.kernel.StateBegin(w, r, wire.GeminiBatch, true)
 		if !done {
 			defer s.kernel.Gate.Release(r.Context())
 			s.kernel.Refuse(x, w, fault.NotFoundError("not_found", "Unknown Gemini batch action."))
@@ -176,7 +177,7 @@ func (s stateSurface) cancelBatch(w http.ResponseWriter, r *http.Request) {
 
 func (s stateSurface) deleteBatch(w http.ResponseWriter, r *http.Request) {
 	s.batchCall(w, r, kernel.RetainedHousekeeping, func(ctx context.Context, x *kernel.Call, _ authority.Authority, resource *resources.Resource, p *kernel.Pin) *fault.Error {
-		if err := s.kernel.RequireBatchEvidenceSettled(ctx, resource.UUID); err != nil {
+		if err := s.pinned.RequireBatchEvidenceSettled(ctx, resource.UUID); err != nil {
 			return err
 		}
 		endpoint, err := kernel.ResourceURL(p.Provider.Connector(), p.Model, "batches/"+url.PathEscape(resource.UpstreamID), nil)
@@ -215,7 +216,7 @@ func batchPageCursor(query url.Values) (int, string, *fault.Error) {
 		pageSize = parsed
 	}
 	token := query.Get("pageToken")
-	if token != "" && !strings.HasPrefix(token, kernel.RetainedListCursorPrefix) && !validResourceID(token, resources.KindGeminiBatch) {
+	if token != "" && !strings.HasPrefix(token, pinned.RetainedListCursorPrefix) && !validResourceID(token, resources.KindGeminiBatch) {
 		param := "pageToken"
 		return 0, "", fault.InvalidRequest("invalid_value", "pageToken must be a local Gemini batch identifier.", &param)
 	}

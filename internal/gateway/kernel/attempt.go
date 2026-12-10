@@ -10,6 +10,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/protocols"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/gateway/events"
+	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/platform/telemetry"
 	"github.com/tyk-swe/olp/internal/platform/upstream"
 	"github.com/tyk-swe/olp/internal/providers/invoke"
@@ -167,7 +168,7 @@ func (run attemptRun) fail(fact events.AttemptFact, parallel *parallelGuardrail,
 		retry := f.retryAfter
 		failed.RetryAfter = &retry
 	}
-	failed.RecordEvidence(f.billingUncertain())
+	failed.RecordEvidence(f.BillingUncertain())
 	run.finishTrace(failed)
 	return failed, nil, f
 }
@@ -181,7 +182,7 @@ func (run attemptRun) failure(fact events.AttemptFact, parallel *parallelGuardra
 	}
 	if parallel != nil {
 		if guardErr := parallel.join(x, true); guardErr != nil {
-			f.class, f.policyCode, f.noRetry, f.overall = classPolicy, guardrailError(guardErr).Code, true, true
+			f.class, f.policyCode, f.noRetry, f.overall = classPolicy, fault.Guardrail(guardErr).Code, true, true
 		}
 	}
 	f.dispatched = st.dispatched.Load() || (x.workflow != nil && st.connected.Load() && !st.notSent.Load())

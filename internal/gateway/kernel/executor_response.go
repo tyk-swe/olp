@@ -24,7 +24,9 @@ func (s *Server) Finish(x *Call, out *Outcome, status int) {
 func (s *Server) finishContext(ctx context.Context, x *Call, out *Outcome, status int) {
 	x.once.Do(func() {
 		completedAt := s.Now()
-		s.storeCache(x, out, status)
+		if out != nil {
+			s.deps.Cache.Store(x.cache, x.OperationName(), x.facts, out.Completion, out.Err, status)
+		}
 		x.finalizePinned()
 		env := x.envelope(out, status, completedAt)
 		x.traceTerminal(env)
@@ -90,8 +92,9 @@ func (x *Call) scopeEnvelope(env *events.Envelope) {
 		}
 	}
 	if x.cache != nil {
-		env.CacheResult = x.cache.result
-		env.CacheLookupReason = x.cache.lookupReason
+		cached := x.cache.Observe()
+		env.CacheResult = cached.Result
+		env.CacheLookupReason = cached.LookupReason
 	}
 }
 
@@ -214,7 +217,8 @@ func (s *Server) recordBusiness(env events.Envelope, x *Call) {
 		s.deps.Business.Request(requestLabels, env.Operation, status, kind, env.Duration, x.request.trace.SpanContext())
 	}
 	if x.cache != nil {
-		s.deps.Business.Cache(env.Route, x.cache.result, x.cache.storedBytes, x.cache.backendIssue)
+		cached := x.cache.Observe()
+		s.deps.Business.Cache(env.Route, cached.Result, cached.StoredBytes, cached.BackendIssue)
 	}
 	for _, decision := range env.GuardrailDecisions {
 		s.deps.Business.Guardrail(telemetry.BusinessLabels{Route: env.Route, Project: project, Key: env.KeyID}, string(decision.Phase), string(decision.Action), string(decision.Outcome), decision.LatencyMS)
@@ -302,4 +306,20 @@ func completionBody(out *Outcome) []byte {
 		return nil
 	}
 	return out.Completion.Body
+}
+
+// inBandStatus is the status an in-band stream failure presents to the
+// client, as if the upstream had answered with it.
+func inBandStatus(class string) int {
+	switch class {
+	case classContextWindow, ClassUpstreamClient, classContentFilter:
+		return http.StatusBadRequest
+	case ClassCredential:
+		return http.StatusUnauthorized
+	case classRateLimit:
+		return http.StatusTooManyRequests
+	case ClassTimeout:
+		return http.StatusGatewayTimeout
+	}
+	return http.StatusBadGateway
 }

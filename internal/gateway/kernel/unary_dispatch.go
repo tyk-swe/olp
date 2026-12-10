@@ -5,16 +5,16 @@ import (
 	"errors"
 	"time"
 
-	"github.com/tyk-swe/olp/internal/domain/guardrail"
-	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
-	"github.com/tyk-swe/olp/internal/platform/telemetry"
-	"github.com/tyk-swe/olp/internal/routing"
-
 	"github.com/tyk-swe/olp/internal/connectors/contracts/unary"
+	"github.com/tyk-swe/olp/internal/domain/guardrail"
 	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/operations"
+	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/gateway/events"
+	"github.com/tyk-swe/olp/internal/gateway/fault"
+	"github.com/tyk-swe/olp/internal/platform/telemetry"
 	"github.com/tyk-swe/olp/internal/platform/upstream"
+	"github.com/tyk-swe/olp/internal/routing"
 )
 
 type unaryRun struct {
@@ -134,13 +134,13 @@ func (run unaryRun) decode(sent unarySent) (unary.Result, events.AttemptFact, *a
 func (run unaryRun) inspect(sent unarySent, result unary.Result) *attemptEnd {
 	x := run.x
 	if guardErr := sent.parallel.join(x, true); guardErr != nil {
-		return ended(classPolicy, &AttemptFailure{policyCode: guardrailError(guardErr).Code, noRetry: true, overall: true})
+		return ended(classPolicy, &AttemptFailure{policyCode: fault.Guardrail(guardErr).Code, noRetry: true, overall: true})
 	}
 	if !x.guard.engine.HasPhase(guardrail.Output) {
 		return nil
 	}
 	if guardErr := run.inspectOutput(sent.plan, result); guardErr != nil {
-		return ended(classPolicy, &AttemptFailure{policyCode: guardrailError(guardErr).Code, noRetry: true, overall: true})
+		return ended(classPolicy, &AttemptFailure{policyCode: fault.Guardrail(guardErr).Code, noRetry: true, overall: true})
 	}
 	return nil
 }
@@ -178,7 +178,7 @@ func (run unaryRun) fail(fact events.AttemptFact, parallel *parallelGuardrail, e
 	if failed.Interaction != nil {
 		failed.Interaction.UpstreamState = f.Acceptance
 	}
-	failed.RecordEvidence(f.billingUncertain())
+	failed.RecordEvidence(f.BillingUncertain())
 	run.finishTrace(failed)
 	return failed, unary.Result{}, f
 }
@@ -191,7 +191,7 @@ func (run unaryRun) failure(parallel *parallelGuardrail, end *attemptEnd) *Attem
 		f.class = end.class
 	}
 	if err := parallel.join(run.x, true); err != nil {
-		f.class, f.policyCode, f.noRetry, f.overall = classPolicy, guardrailError(err).Code, true, true
+		f.class, f.policyCode, f.noRetry, f.overall = classPolicy, fault.Guardrail(err).Code, true, true
 	}
 	f.dispatched = state.dispatched.Load()
 	f.Acceptance = state.evidence().Acceptance()

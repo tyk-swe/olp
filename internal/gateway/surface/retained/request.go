@@ -2,6 +2,7 @@ package retained
 
 import (
 	"context"
+	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"net/http"
 	"strconv"
 
@@ -59,7 +60,8 @@ type retainedRequest struct {
 }
 
 func (s surface) retainedGeneric(w http.ResponseWriter, r *http.Request, e retained.Endpoint) {
-	x, authority, done := s.kernel.StateBegin(w, r, retainedSurfaceFormat(e.Surface))
+	family := retainedSurfaceFormat(e.Surface)
+	x, authority, done := s.kernel.StateBegin(w, r, family, family != wire.File)
 	if done {
 		return
 	}

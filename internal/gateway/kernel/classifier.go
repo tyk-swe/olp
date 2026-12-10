@@ -8,15 +8,14 @@ import (
 	"strings"
 	"time"
 
-	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
-	"github.com/tyk-swe/olp/internal/routing"
-
 	"github.com/tyk-swe/olp/internal/connectors/contracts/unary"
 	"github.com/tyk-swe/olp/internal/domain/operations/registry"
 	"github.com/tyk-swe/olp/internal/domain/protocols"
+	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/ingress"
 	"github.com/tyk-swe/olp/internal/gateway/quota"
+	"github.com/tyk-swe/olp/internal/routing"
 	"github.com/tyk-swe/olp/internal/usage"
 	"github.com/tyk-swe/olp/plugin/abi"
 )
@@ -231,4 +230,41 @@ func (s *Server) admitClassifier(ctx context.Context, x *Call) *fault.Error {
 	admitted := x.AdmissionAuthority(x.authority)
 	x.lease, e = s.deps.Admission.ReserveKeyCosted(ctx, &admitted, x.clientSurface(), quota.KeyReservationEstimate(x.estimate, s.dispatchableAttempts(x)), ttl, s.costReservation(x, x.authority), x.limitRoute())
 	return e
+}
+
+func (s *Server) executeEmbeddingCall(ctx context.Context, x *Call, route *routing.Route, body []byte, authorize func(*routing.Route) *fault.Error) ([]byte, *Outcome, error) {
+	if route.Fidelity.Strict() {
+		codec, _ := registry.Lookup("openai-embeddings")
+		source, err := unary.Parse("openai-embeddings", body, int(s.Config.MaxBodyBytes))
+		if err != nil {
+			return nil, nil, err
+		}
+		x.unary = &unaryCall{source: source, dialect: codec, route: route.Slug, surface: "openai"}
+		if e := s.prepareUnary(ctx, x); e != nil {
+			return nil, &Outcome{Err: e}, nil
+		}
+		embeddingCtx, cancel := x.RouteContext(ctx)
+		defer cancel()
+		if e := s.admitClassifier(embeddingCtx, x); e != nil {
+			return nil, &Outcome{Err: e}, nil
+		}
+		result := s.runUnaryAttempts(embeddingCtx, x)
+		return result.result.Body, &Outcome{Err: result.err, Committed: result.committed, Cancelled: result.cancelled}, nil
+	}
+	parsed, err := protocols.Parse(wire.Embeddings, body, "")
+	if err != nil {
+		return nil, nil, err
+	}
+	x.generation.parsed = parsed
+	if e := s.prepare(ctx, x, authorize); e != nil {
+		return nil, &Outcome{Err: e}, nil
+	}
+	if e := s.admitClassifier(ctx, x); e != nil {
+		return nil, &Outcome{Err: e}, nil
+	}
+	out := s.execute(ctx, x)
+	if out.Completion != nil {
+		return out.Completion.Body, out, nil
+	}
+	return nil, out, nil
 }

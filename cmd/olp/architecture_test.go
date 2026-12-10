@@ -110,7 +110,7 @@ func TestArchitectureBoundaries(t *testing.T) {
 			}
 
 			if ip == "internal/gateway/kernel" {
-				if strings.HasPrefix(imp, "internal/gateway/surface") {
+				if strings.HasPrefix(imp, "internal/gateway/surface") || imp == "internal/gateway/pinned" {
 					t.Errorf("kernel boundary violation: %s imports %s", ip, imp)
 				}
 			}
@@ -118,7 +118,8 @@ func TestArchitectureBoundaries(t *testing.T) {
 			if strings.HasPrefix(ip, "internal/gateway/") &&
 				!strings.HasPrefix(ip, "internal/gateway/surface") &&
 				ip != "internal/gateway/kernel" &&
-				ip != "internal/gateway/probes" {
+				ip != "internal/gateway/probes" &&
+				ip != "internal/gateway/pinned" {
 				if imp == "internal/gateway/kernel" {
 					t.Errorf("gateway layering violation: %s imports %s", ip, imp)
 				}

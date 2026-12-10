@@ -5,15 +5,12 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/tyk-swe/olp/internal/domain/oif"
-	"github.com/tyk-swe/olp/internal/domain/protocols/openai"
-	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/quota"
 	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/limits/admission"
-	"github.com/tyk-swe/olp/internal/resources"
 	"github.com/tyk-swe/olp/internal/routing"
+	"github.com/tyk-swe/olp/internal/usage/rates"
 	"github.com/tyk-swe/olp/internal/usage/signals"
 )
 
@@ -71,27 +68,9 @@ func (x *Call) unpricedRetainedControl() bool {
 	return x.retainedAdmission == nil && x.retained.billing != retainedMeteredWork
 }
 
-type RetainedListEntry struct {
-	Resource  *resources.Resource
-	Pin       *Pin
-	Route     *routing.Route
-	Admission RetainedAdmissionPlan
-}
-
-// A continuation candidate has no effect on the caller's page admission until
-// it is actually read. Refills can acquire cost admission before a paid read.
-func retainedPageFree(entries []RetainedListEntry, limit int) bool {
-	for _, entry := range entries[:min(len(entries), limit)] {
-		if entry.Admission.billing != retainedFree {
-			return false
-		}
-	}
-	return true
-}
-
 // An initially free page may need paid reads after provider tombstones are
 // removed. Add cost leases without reserving its request rates a second time.
-func (s *Server) admitRetainedPageCost(ctx context.Context, x *Call, authority keyauthority.Authority, ttl time.Duration) *fault.Error {
+func (s *Server) AdmitRetainedPageCost(ctx context.Context, x *Call, authority keyauthority.Authority, ttl time.Duration) *fault.Error {
 	current := retainedCostAuthority(authority.WithRequestContext(x.attribution, authority.EndUserDigest))
 	current.Policy.RouteLimits = nil // each route has its own page lease
 	lease, failure := s.deps.Admission.ReserveKey(ctx, current, x.clientSurface(), ResourceEstimate, ttl)
@@ -168,21 +147,6 @@ func (s *Server) AdmitRetainedRequest(ctx context.Context, x *Call, a keyauthori
 	return s.GateRetainedSlot(ctx, x, p, route)
 }
 
-func (s *Server) ReserveRetainedPage(ctx context.Context, x *Call, authority keyauthority.Authority, entries []RetainedListEntry, limit int, ttl time.Duration) (*RetainedPageLedger, *fault.Error) {
-	free := retainedPageFree(entries, limit)
-	ledger := &RetainedPageLedger{server: s, x: x, authority: authority, callerCosts: !free, routes: map[string]*retainedRouteAccount{}}
-	if len(entries) == 0 {
-		return ledger, nil
-	}
-	current := authority.WithRequestContext(x.attribution, authority.EndUserDigest)
-	if free {
-		current = quota.RequestRateAuthority(current, false)
-	}
-	lease, failure := s.deps.Admission.ReserveKey(ctx, current, x.clientSurface(), max(ResourceEstimate, x.estimate), ttl)
-	x.lease = lease
-	return ledger, failure
-}
-
 func (s *Server) PrepareRetainedAdmission(x *Call, p *Pin, deferred bool) (RetainedAdmissionPlan, *fault.Error) {
 	if p.Provider.CredentialSource == "caller" {
 		return RetainedAdmissionPlan{}, PolicyUnavailable("unsupported_provider_credentials", "Retained resources require managed provider credentials.")
@@ -209,27 +173,6 @@ func (s *Server) PrepareRetainedAdmission(x *Call, p *Pin, deferred bool) (Retai
 		}
 	}
 	return RetainedAdmissionPlan{attempt: attempt, billing: retainedPriced}, nil
-}
-
-func ObserveRetainedUsage(exchange *PinnedExchange, source oif.Document, generation bool) error {
-	fact := exchange.fact()
-	if !generation {
-		// A completed control/search request has no generated tokens. Its
-		// per-request price still applies through observed request usage.
-		fact.ObserveUsage(&wire.Usage{}, true)
-		fact.TokenlessUsage = true
-		return nil
-	}
-	observation, err := openai.ObserveResponseDocumentUsage(source)
-	if err != nil {
-		return err
-	}
-	if observation.Usage == nil {
-		return &wire.ProtocolError{Detail: "compaction response is missing usage"}
-	}
-	// Compaction is a terminal unary result and has no response status field.
-	fact.ObserveUsage(observation.Usage, true)
-	return nil
 }
 
 func (s *Server) reserveRetainedCost(ctx context.Context, x *Call, p *Pin, route *routing.Route) *fault.Error {
@@ -290,4 +233,43 @@ func (s *Server) retainedUnboundedLimits(x *Call, p *Pin) *fault.Error {
 		return fault.InvalidRequest("unbounded_work_budget", "This retained operation cannot bound future monetary usage under an applicable budget.", nil)
 	}
 	return nil
+}
+
+func (p RetainedAdmissionPlan) Free() bool {
+	return p.billing == retainedFree
+}
+
+func (s *Server) ReserveRetainedPageKey(ctx context.Context, x *Call, authority keyauthority.Authority, free bool, ttl time.Duration) *fault.Error {
+	current := authority.WithRequestContext(x.attribution, authority.EndUserDigest)
+	if free {
+		current = quota.RequestRateAuthority(current, false)
+	}
+	lease, failure := s.deps.Admission.ReserveKey(ctx, current, x.clientSurface(), max(ResourceEstimate, x.estimate), ttl)
+	x.lease = lease
+	return failure
+}
+
+func (x *Call) BindRetainedRead(p *Pin, route *routing.Route, plan RetainedAdmissionPlan) {
+	x.bindRetainedAdmission(p, plan)
+	x.Route = route
+}
+
+func (s *Server) ReserveRetainedReadCost(ctx context.Context, x *Call, p *Pin, route *routing.Route) (rates.Cost, rates.Cost, *fault.Error) {
+	s.refreshCommitments(x)
+	bound := x.attemptCostBound(p.attempt)
+	charge := x.attemptChargeBound(p.attempt, bound)
+	return bound, charge, s.reserveRetainedCost(ctx, x, p, route)
+}
+
+func (s *Server) ReserveRetainedPageRoute(ctx context.Context, x *Call, key keyauthority.Authority, route *routing.Route, plan RetainedAdmissionPlan, costsOnly bool, overall time.Duration, checked *bool) (*admission.Lease, *fault.Error) {
+	current := plan.authority(key, x.callerCostExempt())
+	authority := current.WithRequestContext(x.attribution, current.EndUserDigest)
+	if costsOnly {
+		authority = retainedCostAuthority(authority)
+	}
+	return s.deps.Admission.ReserveRouteLimits(ctx, &authority, route.Slug, ResourceEstimate, overall, quota.CostReservation{}, checked)
+}
+
+func (s *Server) GrowRetainedPageRoute(ctx context.Context, x *Call, lease *admission.Lease, route *routing.Route, cost, charge rates.Cost) *fault.Error {
+	return s.growCost(ctx, lease, cost.String(), charge.String(), x.request.accountingID(), time.Duration(route.OverallTimeout)*time.Millisecond)
 }

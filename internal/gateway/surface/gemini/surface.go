@@ -10,15 +10,16 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
 	"github.com/tyk-swe/olp/internal/gateway/models"
+	"github.com/tyk-swe/olp/internal/gateway/pinned"
 	"github.com/tyk-swe/olp/internal/platform/staging"
 	"github.com/tyk-swe/olp/internal/resources"
 )
 
 type liveSurface struct{ kernel *kernel.Server }
 
-func Register(k *kernel.Server, mux *http.ServeMux, catalog *models.Handler, store *resources.Store, gemini *resources.GeminiStore, contracts *resources.ContractStore, spool *staging.Spool, resolver *resources.Resolver, admission snapshotInstaller, digester batch.Digester) {
-	state := newStateSurface(k, store, gemini, contracts, spool, digester)
-	mux.HandleFunc("POST /gemini/v1beta/decisions", k.InferenceHandler(wire.GeminiDecisions))
+func Register(k *kernel.Server, service *pinned.Service, mux *http.ServeMux, catalog *models.Handler, store *resources.Store, gemini *resources.GeminiStore, contracts *resources.ContractStore, spool *staging.Spool, resolver *resources.Resolver, admission snapshotInstaller, digester batch.Digester) {
+	state := newStateSurface(k, service, store, gemini, contracts, spool, digester)
+	mux.HandleFunc("POST /gemini/v1beta/decisions", k.InferenceHandler(wire.GeminiDecisions, kernel.InferenceOptions{Ingress: "gemini"}))
 	for _, prefix := range []string{"/gemini/v1", "/gemini/v1beta"} {
 		mux.HandleFunc("GET "+prefix+"/models", catalog.Native)
 		mux.HandleFunc("GET "+prefix+"/models/{model}", catalog.Native)
@@ -58,7 +59,7 @@ func Register(k *kernel.Server, mux *http.ServeMux, catalog *models.Handler, sto
 				return
 			}
 			r.SetPathValue("model", model)
-			k.InferenceHandler(family)(w, r)
+			k.InferenceHandler(family, kernel.InferenceOptions{Ingress: "gemini"})(w, r)
 		})
 	}
 

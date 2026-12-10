@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
 	"github.com/tyk-swe/olp/internal/connectors"
 	"github.com/tyk-swe/olp/internal/connectors/config"
 	"github.com/tyk-swe/olp/internal/domain/guardrail"
@@ -16,8 +17,9 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/events"
 	"github.com/tyk-swe/olp/internal/gateway/health"
 	"github.com/tyk-swe/olp/internal/gateway/quota"
+	"github.com/tyk-swe/olp/internal/gateway/workflow"
 	"github.com/tyk-swe/olp/internal/guardrails"
-	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
+	"github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/limits"
 	"github.com/tyk-swe/olp/internal/routing"
 	"github.com/tyk-swe/olp/internal/usage"
@@ -69,7 +71,7 @@ func TestWorkflowCostRejectsPartiallyDecodedModelFacts(t *testing.T) {
 						t.Fatal(err)
 					}
 				}
-				x := &Call{family: wire.Chat, callWork: callWork{historicalSnapshot: snapshot.ReadOnly(), workflow: &workflowCall{}, unary: &unaryCall{}, generation: generationCall{runLimits: limits.WorkflowBounds{MaxRunCost: new("1")}}}}
+				x := &Call{family: wire.Chat, callWork: callWork{historicalSnapshot: snapshot.ReadOnly(), workflow: &workflow.State{}, unary: &unaryCall{}, generation: generationCall{runLimits: limits.WorkflowBounds{MaxRunCost: new("1")}}}}
 				err := x.workflowModelCost(routing.Attempt{ProviderID: id, UpstreamModel: "model", Price: costPrice()})
 				if tc.want == "" {
 					if err != nil {
@@ -113,8 +115,8 @@ func costExecution(t *testing.T, body string, family wire.Format, budget int, at
 	}
 }
 
-func budgeted() keyauthority.Authority {
-	return admissionAuthority(keyauthority.KeyPolicy{DailyCostLimit: costText("5.00")})
+func budgeted() authority.Authority {
+	return admissionAuthority(authority.KeyPolicy{DailyCostLimit: costText("5.00")})
 }
 
 func TestProfiledReservationsPriceEffectiveGeminiOutputControls(t *testing.T) {
@@ -326,7 +328,7 @@ func TestSettledChargeRetainsEachAttemptCardRevision(t *testing.T) {
 				routing.Attempt{Price: costPrice()})
 			x.request.startedAt = now
 			project := uuid.NewString()
-			authority := keyauthority.Authority{}
+			authority := authority.Authority{}
 			card := signals.RoutingRateCard{ProjectID: &project, Revisions: []rates.RoutingCardRevision{*loadedCardRevision(t, rates.RoutingCardRevision{
 				ID: uuid.NewString(), Markup: "2", EffectiveAt: now.Add(-time.Hour),
 			})}}
@@ -385,66 +387,6 @@ func TestSettledChargeRetainsEachAttemptCardRevision(t *testing.T) {
 					wantID = card.Revisions[0].ID
 				}
 				assertAccountingCardPin(t, fact, true, wantID)
-			}
-		})
-	}
-}
-
-func TestRetainedPageOnlyAdmitsCostsForEntriesBeingRead(t *testing.T) {
-	now := time.Now()
-	provider := routing.Provider{ID: uuid.NewString(), Identity: config.Identity[string]{Kind: "openai", ProfileID: "openai-chat", ProfileRevision: "1"}}
-	x := &Call{
-		callIdentity: callIdentity{actor: "api_key_resource"},
-		retained:     retainedOperation{use: RetainedHousekeeping, usage: retainedTokenlessUsage},
-		request:      request{startedAt: now},
-		callWork: callWork{
-			operationOverride:  "fine_tuning",
-			historicalSnapshot: (&routing.Snapshot{Providers: map[string]routing.Provider{provider.ID: provider}}).ReadOnly(),
-			callPricing: callPricing{
-				routingInputs: &signals.Inputs{RefreshedAt: now, Prices: []rates.RoutingPrice{
-					*rates.NewRoutingPrice(rates.RoutingPrice{Price: rates.Price{ProviderKind: string(provider.Kind), Model: "free", Operation: "fine_tuning", PerRequest: new("0")}}),
-					*rates.NewRoutingPrice(rates.RoutingPrice{Price: rates.Price{ProviderKind: string(provider.Kind), Model: "paid", Operation: "fine_tuning", PerRequest: new("1")}}),
-				}},
-			},
-		},
-	}
-	s := &Server{Now: func() time.Time { return now }, deps: Dependencies{Admission: &quota.Admission{
-		CostAccountingReady: func(context.Context) error { return errors.New("accounting unavailable") },
-	}}}
-	route := &routing.Route{Slug: "tuning"}
-	prepare := func(model string) RetainedListEntry {
-		t.Helper()
-		pin := &Pin{Provider: provider, Model: model, attempt: routing.Attempt{ProviderID: provider.ID, UpstreamModel: model}}
-		admission, err := s.PrepareRetainedAdmission(x, pin, false)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return RetainedListEntry{Pin: pin, Route: route, Admission: admission}
-	}
-	free, paid := prepare("free"), prepare("paid")
-	for _, tc := range []struct {
-		name    string
-		entries []RetainedListEntry
-		limit   int
-		blocked bool
-	}{
-		{"free page with paid continuation", []RetainedListEntry{free, paid}, 1, false},
-		{"mixed page", []RetainedListEntry{free, paid}, 2, true},
-		{"paid page with free continuation", []RetainedListEntry{paid, free}, 1, true},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			ledger, failure := s.ReserveRetainedPage(context.Background(), x, budgeted(), tc.entries, tc.limit, time.Second)
-			if tc.blocked && (failure == nil || failure.Code != "cost_accounting_incomplete") {
-				t.Fatalf("paid page admission = %v", failure)
-			}
-			if tc.blocked {
-				return
-			}
-			if failure != nil {
-				t.Fatalf("free page admission = %v", failure)
-			}
-			if _, failure := ledger.Admit(context.Background(), paid, time.Second); failure == nil || failure.Code != "cost_accounting_incomplete" {
-				t.Fatalf("paid refill admission = %v", failure)
 			}
 		})
 	}
@@ -539,7 +481,7 @@ func TestAttemptCardAbsenceDistinguishesFreshAndStaleInputs(t *testing.T) {
 			}
 			rt := &fakeRuntime{inputs: &signals.Inputs{RefreshedAt: refreshed}}
 			s := &Server{Now: func() time.Time { return now }, fleet: &health.Fleet{}, deps: Dependencies{Runtime: rt}}
-			s.BindAuthority(x, keyauthority.Authority{})
+			s.BindAuthority(x, authority.Authority{})
 			provider := x.Snapshot().Provider(x.attempts[0].ProviderID)
 			fact := s.newFact(x, x.attempts[0], provider.Slots[0], 1)
 			assertAccountingCardPin(t, fact, fresh, "")
@@ -587,4 +529,39 @@ func TestCommittedRespectsRequestStartTime(t *testing.T) {
 	if hold := s.costReservation(x, budgeted()); hold.Amount != "" {
 		t.Fatalf("costReservation during active commitment = %+v, want empty", hold)
 	}
+}
+
+func RetainedPageFixture(t *testing.T) (*Server, *Call, authority.Authority, *routing.Route, func(string) (*Pin, RetainedAdmissionPlan)) {
+	t.Helper()
+	now := time.Now()
+	provider := routing.Provider{ID: uuid.NewString(), Identity: config.Identity[string]{Kind: "openai", ProfileID: "openai-chat", ProfileRevision: "1"}}
+	x := &Call{
+		callIdentity: callIdentity{actor: "api_key_resource"},
+		retained:     retainedOperation{use: RetainedHousekeeping, usage: retainedTokenlessUsage},
+		request:      request{startedAt: now},
+		callWork: callWork{
+			operationOverride:  "fine_tuning",
+			historicalSnapshot: (&routing.Snapshot{Providers: map[string]routing.Provider{provider.ID: provider}}).ReadOnly(),
+			callPricing: callPricing{
+				routingInputs: &signals.Inputs{RefreshedAt: now, Prices: []rates.RoutingPrice{
+					*rates.NewRoutingPrice(rates.RoutingPrice{Price: rates.Price{ProviderKind: string(provider.Kind), Model: "free", Operation: "fine_tuning", PerRequest: new("0")}}),
+					*rates.NewRoutingPrice(rates.RoutingPrice{Price: rates.Price{ProviderKind: string(provider.Kind), Model: "paid", Operation: "fine_tuning", PerRequest: new("1")}}),
+				}},
+			},
+		},
+	}
+	s := &Server{Now: func() time.Time { return now }, deps: Dependencies{Admission: &quota.Admission{
+		CostAccountingReady: func(context.Context) error { return errors.New("accounting unavailable") },
+	}}}
+	route := &routing.Route{Slug: "tuning"}
+	prepare := func(model string) (*Pin, RetainedAdmissionPlan) {
+		t.Helper()
+		pin := &Pin{Provider: provider, Model: model, attempt: routing.Attempt{ProviderID: provider.ID, UpstreamModel: model}}
+		admission, err := s.PrepareRetainedAdmission(x, pin, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return pin, admission
+	}
+	return s, x, budgeted(), route, prepare
 }

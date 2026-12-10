@@ -9,6 +9,7 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/events"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
 	"github.com/tyk-swe/olp/internal/gateway/quota"
+	"github.com/tyk-swe/olp/internal/gateway/respcache"
 	"github.com/tyk-swe/olp/internal/gateway/traces"
 	limitadmission "github.com/tyk-swe/olp/internal/limits/admission"
 	"github.com/tyk-swe/olp/internal/platform/concurrency"
@@ -63,7 +64,7 @@ func gatewayTemplates(in gatewayInputs) gatewayAssembly {
 		}
 		assembly.traces = &traces.Store{Pool: in.pool, Limiter: in.limiter, Auth: core.auth}
 		assembly.deps.Batches = batches.NewStore(in.pool)
-		assembly.deps.Cache = core.responseCache
+		assembly.deps.Cache = respcache.New(core.responseCache)
 		assembly.deps.Business = core.business
 		if in.limiter != nil {
 			var outagePolicy func() limitadmission.OutagePolicy

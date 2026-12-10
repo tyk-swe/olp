@@ -27,7 +27,7 @@ import (
 	"github.com/tyk-swe/olp/internal/export/focus"
 	"github.com/tyk-swe/olp/internal/export/sinks"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
-	"github.com/tyk-swe/olp/internal/gateway/kernel"
+	"github.com/tyk-swe/olp/internal/gateway/guardeval"
 	"github.com/tyk-swe/olp/internal/gateway/quota"
 	"github.com/tyk-swe/olp/internal/gateway/surface/playground"
 	personaladmin "github.com/tyk-swe/olp/internal/grants/personal/admin"
@@ -194,17 +194,17 @@ func (m Management) registerGuardrails(mux *http.ServeMux) {
 	credential.NewAPI(m.Access, m.installationSecrets()).Register(mux)
 	definition.NewAPI(m.Access, publishRuntime).Register(mux)
 	policy.NewAPI(m.Access, publishRuntime, func(r *http.Request, p authz.Principal, pinned guardrails.Pinned, in guardrails.Application) (guardrails.Result, error) {
-		result, err := m.serving.gateway.EvaluateGuardrails(r, guardrailsMember(p), pinned, in)
+		result, err := m.serving.guardrails.EvaluateGuardrails(r, guardrailsMember(p), pinned, in)
 		return result, guardrailsHTTPError(err)
 	}, func(r *http.Request, p authz.Principal, batch []guardrails.PinnedApplication) ([]guardrails.Result, error) {
-		results, err := m.serving.gateway.EvaluateGuardrailsBatch(r, guardrailsMember(p), batch)
+		results, err := m.serving.guardrails.EvaluateGuardrailsBatch(r, guardrailsMember(p), batch)
 		return results, guardrailsHTTPError(err)
 	}).Register(mux)
 	attachment.NewAPI(m.Access, publishRuntime).Register(mux)
 }
 
-func guardrailsMember(p authz.Principal) kernel.Member {
-	return kernel.Member{
+func guardrailsMember(p authz.Principal) guardeval.Member {
+	return guardeval.Member{
 		UserID: p.UserID(),
 		Admit: func(route *routing.Route) *fault.Error {
 			if err := p.Authorize(authz.Playground); err != nil {

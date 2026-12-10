@@ -50,28 +50,6 @@ func (s *Server) boundGuardrails(x *Call, engine *guardrails.Engine) *guardrails
 	}))
 }
 
-func guardrailError(err error) *fault.Error {
-	if err == nil {
-		return nil
-	}
-	var existing *fault.Error
-	if errors.As(err, &existing) {
-		return existing
-	}
-	var failure guardrails.Failure
-	if errors.As(err, &failure) {
-		return &fault.Error{Status: guardrailStatus(failure), Type: "invalid_request_error", Code: string(failure), Message: "The request could not satisfy the configured guardrails."}
-	}
-	return fault.ServerError(500, "guardrail_unavailable", "The guardrail could not be evaluated.")
-}
-
-func guardrailStatus(failure guardrails.Failure) int {
-	if failure == guardrails.ErrSurface {
-		return http.StatusUnprocessableEntity
-	}
-	return http.StatusBadRequest
-}
-
 func (s *Server) bindGuardrails(ctx context.Context, x *Call) *fault.Error {
 	x.guard.metadata = x.request.guardrailMetadata
 	x.guard.engine = s.boundGuardrails(x, x.Snapshot().GuardrailEngine(x.Route.Slug, x.keyID))
@@ -85,7 +63,7 @@ func (s *Server) bindGuardrails(ctx context.Context, x *Call) *fault.Error {
 	// segments to their typed request and result documents.
 	if x.unary != nil {
 		if err := x.guard.engine.ValidateRewrites(); err != nil {
-			return guardrailError(err)
+			return fault.Guardrail(err)
 		}
 	}
 	x.guard.ctx = ctx
@@ -116,21 +94,21 @@ func (s *Server) bindGuardrails(ctx context.Context, x *Call) *fault.Error {
 			result, err := x.guard.engine.Unavailable(phase)
 			x.guard.record(result.Decisions)
 			if err != nil {
-				return guardrailError(err)
+				return fault.Guardrail(err)
 			}
 		}
 	}
 	if retainsOutput {
 		if err := x.guard.engine.ValidateRetainedOutput(); err != nil {
-			return guardrailError(err)
+			return fault.Guardrail(err)
 		}
 	}
 	if x.generation.parsed != nil && x.generation.parsed.Stream {
 		if err := x.guardrailStreamSurface(x.generation.parsed.OIF().Document()); err != nil {
-			return guardrailError(err)
+			return fault.Guardrail(err)
 		}
 		if err := x.guard.engine.ValidateStream(x.Snapshot().GuardrailWindow()); err != nil {
-			return guardrailError(err)
+			return fault.Guardrail(err)
 		}
 	}
 	return nil
@@ -187,14 +165,14 @@ func (x *Call) evaluateGuardrailInput(ctx context.Context, document oif.Document
 	evaluation := guardrails.Evaluation{RequestID: x.request.accountingID(), Route: x.Route.Slug, Phase: guardrail.Input, Segments: surface.Segments, InternalModel: x.internalModel, WorkflowRecovery: recoverable && x.workflow != nil}
 	evaluation.CompressionExemptIDs = slices.Collect(func(yield func(string) bool) {
 		for _, segment := range surface.Segments {
-			if segment.Kind == guardrails.ToolResult && slices.Contains(x.workflowRecoveryCalls, segment.ToolCallID) && !yield(segment.ID) {
+			if segment.Kind == guardrails.ToolResult && slices.Contains(x.workflowRecovery.Calls, segment.ToolCallID) && !yield(segment.ID) {
 				return
 			}
 		}
 	})
 	result, err := x.guard.engine.Evaluate(ctx, evaluation, x.guard.masks)
 	if recoverable && x.workflow != nil && len(result.Recovery) > 0 {
-		x.workflowRecovery = result.Recovery
+		x.workflowRecovery.Segments = result.Recovery
 	}
 	if err != nil {
 		return guardrailInput{document: document, segments: result.Segments, decisions: result.Decisions}, err
@@ -296,7 +274,7 @@ func (s *Server) startParallel(ctx context.Context, x *Call, cancelUpstream cont
 	if !x.guard.engine.HasPhase(guardrail.InputParallel) {
 		return nil
 	}
-	if x.cache != nil && x.cache.parallelEngine == x.guard.engine && slices.Equal(x.cache.parallelInput, x.guard.input) {
+	if x.cache.CheckedParallel(x.guard.engine, x.guard.input) {
 		return nil
 	}
 	evalctx, cancel := context.WithCancel(ctx)
@@ -379,7 +357,7 @@ func (x *Call) GuardrailSurfaceGate(route *routing.Route) *fault.Error {
 		result, err := engine.Unavailable()
 		x.guard.record(result.Decisions)
 		if err != nil {
-			return guardrailError(err)
+			return fault.Guardrail(err)
 		}
 	}
 	return nil

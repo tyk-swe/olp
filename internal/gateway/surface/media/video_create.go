@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/tyk-swe/olp/internal/domain/ids"
+	"github.com/tyk-swe/olp/internal/gateway/events"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
 	"github.com/tyk-swe/olp/internal/gateway/quota"
@@ -37,7 +38,7 @@ func videoCreateUsage(request *media.Request) kernel.FixedUsageBound {
 }
 
 func (s surface) readVideoCreate(w http.ResponseWriter, r *http.Request, authority keyauthority.Authority) (*staging.Form, *media.Request, *fault.Error) {
-	form, parseError := s.kernel.ParseMultipartForm(w, r, authority.ID, media.DefaultVideoReferenceLimit, 1)
+	form, parseError := s.pinned.ParseMultipartForm(w, r, authority.ID, media.DefaultVideoReferenceLimit, 1)
 	if parseError != nil {
 		return nil, nil, parseError
 	}
@@ -76,20 +77,20 @@ func (s surface) createVideoJob(w http.ResponseWriter, r *http.Request, x *kerne
 	defer s.kernel.SettleAdmission(ctx, x)
 
 	deadline, _ := ctx.Deadline()
-	hold, e := s.kernel.AdmitSingleTarget(ctx, x, target, quota.CombinedDemand(x.Estimate()), deadline)
+	hold, e := target.Admit(ctx, quota.CombinedDemand(x.Estimate()), deadline)
 	if hold == nil {
 		s.kernel.Refuse(x, w, e)
 		return
 	}
-	defer s.kernel.SettleSingleHold(ctx, x, hold)
+	defer hold.Settle(ctx)
 
 	reserved, jobErr := s.deps.Store.Reserve(ctx, videoReservation(x, authority, target.Attempt, hold.Slot, jobID, deadline))
 	if jobErr != nil {
-		s.kernel.ReleaseSingleHold(ctx, hold)
+		hold.Release(ctx)
 		s.kernel.Refuse(x, w, jobError(jobErr))
 		return
 	}
-	s.submitVideo(ctx, w, x, request, target, hold, reserved, deadline)
+	s.submitVideo(ctx, w, x, request, hold, reserved, deadline)
 }
 
 func videoReservation(x *kernel.Call, authority keyauthority.Authority, attempt routing.Attempt, slot routing.Slot, jobID string, deadline time.Time) jobs.Reservation {
@@ -109,12 +110,12 @@ func videoReservation(x *kernel.Call, authority keyauthority.Authority, attempt 
 	}
 }
 
-func (s surface) submitVideo(ctx context.Context, w http.ResponseWriter, x *kernel.Call, request *media.Request, target kernel.SingleTarget, hold *kernel.SingleSlotHold, reserved jobs.Record, deadline time.Time) {
+func (s surface) submitVideo(ctx context.Context, w http.ResponseWriter, x *kernel.Call, request *media.Request, hold *kernel.SingleAttempt, reserved jobs.Record, deadline time.Time) {
 	dispatchCtx, dispatchCancel := context.WithDeadline(context.WithoutCancel(ctx), deadline)
 	defer dispatchCancel()
-	planned := s.kernel.NewSingleAttemptFact(x, target.Attempt, hold)
-	fact, result, dispatchFailure := s.mediaAttempt(dispatchCtx, w, x, request, target.Attempt, target.Provider, hold.Slot, planned)
-	s.kernel.CompleteSingleAttempt(x, hold, target.Attempt, target.Provider.ID, fact, dispatchFailure)
+	result, dispatchFailure := kernel.ExecuteSingle(hold, func(attempt routing.Attempt, provider *routing.Provider, slot routing.Slot, fact events.AttemptFact) (events.AttemptFact, *transport.Result, *kernel.AttemptFailure) {
+		return s.mediaAttempt(dispatchCtx, w, x, request, attempt, provider, slot, fact)
+	})
 	commitCtx, stopCommit := kernel.ResourceCommitContext(ctx)
 	defer stopCommit()
 	if dispatchFailure != nil {

@@ -6,9 +6,11 @@ import (
 	"slices"
 
 	"github.com/google/uuid"
+
 	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
+	"github.com/tyk-swe/olp/internal/gateway/pinned"
 	"github.com/tyk-swe/olp/internal/retrieval"
 	"github.com/tyk-swe/olp/internal/routing"
 )
@@ -122,7 +124,8 @@ func (t turn) encoded(binding *retrieval.Binding, route *routing.Route) ([]byte,
 }
 
 func (t turn) pin(binding *retrieval.Binding, route *routing.Route, encoded []byte) (*kernel.Pin, *fault.Error) {
-	pin, e := t.kernel.SelectRetrievalPin(t.r.Context(), t.x, route, int64(len(encoded)), func(provider *routing.Provider, model string) bool {
+	t.x.EstimateRetainedBody(len(encoded))
+	pin, e := t.kernel.SelectBoundPinSurface(t.r.Context(), t.x, route, "retrieval", "openai", "unary", kernel.ResourceDemand(t.x), nil, func(provider *routing.Provider, model string) bool {
 		return provider.ID == binding.ProviderID && provider.CredentialSource != "caller" && provider.Connector().RetrievalBackend() == binding.Backend && provider.Connector().Model(model) == binding.Resource && provider.Connector().Supports("retrieval", "openai", "unary")
 	})
 	t.end.pin = pin
@@ -143,7 +146,7 @@ func (t turn) answer(binding *retrieval.Binding, route *routing.Route, encoded [
 	}
 	native, failure := t.kernel.PinnedDo(ctx, t.x, pin, http.MethodPost, endpoint, encoded, "application/json")
 	if failure != nil {
-		t.refuse(kernel.RetainedPublicError(kernel.UpstreamError(failure), failure.Status))
+		t.refuse(pinned.RetainedPublicError(kernel.UpstreamError(failure), failure.Status))
 		return
 	}
 	defer func() { _ = native.Body.Close() }()
@@ -157,7 +160,7 @@ func (t turn) answer(binding *retrieval.Binding, route *routing.Route, encoded [
 }
 
 func (t turn) result(binding *retrieval.Binding, native *kernel.PinnedResponse) ([]byte, *fault.Error) {
-	response, responseErr := native.ReadBody(t.kernel.RetainedResponseLimit())
+	response, responseErr := native.ReadBody(t.pinned.RetainedResponseLimit())
 	if responseErr != nil || native.StatusCode < 200 || native.StatusCode >= 300 {
 		return nil, fault.ServerError(502, "provider_protocol_error", "The provider returned an unsupported retrieval response.")
 	}

@@ -2,10 +2,13 @@ package refs
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"errors"
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
@@ -275,4 +278,25 @@ func (resolve Resolve) bind(value oif.Value, pointer, kind string) ([]oif.Change
 		return nil, resources.ErrNotFound
 	}
 	return []oif.Change{{Pointer: pointer, Value: quoted(local), Origin: oif.ResourceBinding, Reason: "owned generation result reference"}}, nil
+}
+
+func NativeResultLookup(ctx context.Context, store *resources.Store, identity resources.NativeIdentity, storedAt *time.Time) func(kind, upstream string) (*resources.Resource, error) {
+	find := func(kind, upstream string) (*resources.Resource, error) {
+		binding := identity
+		binding.Kind, binding.UpstreamID, binding.ParentID = kind, upstream, nil
+		if storedAt == nil {
+			return store.GetByUpstreamIncludingDeleted(ctx, binding)
+		}
+		return store.GetByUpstreamAsOf(ctx, binding, *storedAt)
+	}
+	return func(kind, upstream string) (*resources.Resource, error) {
+		if store == nil {
+			return nil, resources.ErrNotFound
+		}
+		resource, err := find(kind, upstream)
+		if errors.Is(err, resources.ErrNotFound) && kind == resources.KindFile {
+			return find(resources.KindStrictFile, upstream)
+		}
+		return resource, err
+	}
 }

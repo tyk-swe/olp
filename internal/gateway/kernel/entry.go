@@ -40,7 +40,7 @@ func (s *Server) EnterPrioritized(w http.ResponseWriter, r *http.Request, family
 	return x, authority, false
 }
 
-func (s *Server) EnterCall(w http.ResponseWriter, r *http.Request, x *Call, authenticate func(*http.Request) (keyauthority.Authority, *fault.Error)) (keyauthority.Authority, bool) {
+func (s *Server) EnterCall(w http.ResponseWriter, r *http.Request, x *Call, requireProviderState bool, authenticate func(*http.Request) (keyauthority.Authority, *fault.Error)) (keyauthority.Authority, bool) {
 	if !s.Gate.Admit(r.Context()) {
 		s.Refuse(x, w, fault.Overloaded)
 		return keyauthority.Authority{}, false
@@ -48,7 +48,9 @@ func (s *Server) EnterCall(w http.ResponseWriter, r *http.Request, x *Call, auth
 	authority, e := authenticate(r)
 	if e == nil {
 		s.BindAuthority(x, authority)
-		e = providerStatePermitted(x.family, authority)
+		if requireProviderState && !authority.Policy.AllowProviderState {
+			e = ProviderStateForbidden()
+		}
 	}
 	if e == nil {
 		x.attribution, e = ingress.ParseAttribution(r, authority)
@@ -63,16 +65,6 @@ func (s *Server) EnterCall(w http.ResponseWriter, r *http.Request, x *Call, auth
 
 func (s *Server) authenticateInference(r *http.Request) (keyauthority.Authority, *fault.Error) {
 	return s.Gate.Authenticate(r, "inference")
-}
-
-func providerStatePermitted(family wire.Format, authority keyauthority.Authority) *fault.Error {
-	switch family {
-	case wire.AnthropicFile, wire.AnthropicBatch, wire.GeminiFile, wire.GeminiBatch, wire.CloudBatch:
-		if !authority.Policy.AllowProviderState {
-			return ProviderStateForbidden()
-		}
-	}
-	return nil
 }
 
 func (x *Call) NoteAttribution(r *http.Request, authority keyauthority.Authority) *fault.Error {
@@ -95,4 +87,18 @@ func (s *Server) RefuseOn(x *Call, w http.ResponseWriter, e *fault.Error, surfac
 	x.Failure = e
 	defer s.Finish(x, nil, e.Status)
 	fault.WriteSurfaceError(w, e, surface)
+}
+
+func (s *Server) Enter(w http.ResponseWriter, r *http.Request, family wire.Format, resource bool, authenticate func(*http.Request) (keyauthority.Authority, *fault.Error)) (*Call, keyauthority.Authority, bool) {
+	actor := "api_key"
+	if resource {
+		actor = "api_key_resource"
+	}
+	x := newCall(s.begin(w, r), family, callIdentity{actor: actor}, callLineage{}, callWork{mode: "unary"})
+	authority, ok := s.EnterCall(w, r, x, false, authenticate)
+	return x, authority, ok
+}
+
+func (s *Server) SessionCall(w http.ResponseWriter, r *http.Request, family wire.Format, mode string) *Call {
+	return newCall(s.begin(w, r), family, callIdentity{actor: "api_key"}, callLineage{}, callWork{mode: mode})
 }

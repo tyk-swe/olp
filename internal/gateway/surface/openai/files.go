@@ -14,6 +14,7 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/batch"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
+	"github.com/tyk-swe/olp/internal/gateway/pinned"
 	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/platform/staging"
 	"github.com/tyk-swe/olp/internal/resources"
@@ -21,7 +22,7 @@ import (
 )
 
 func (s surface) listFiles(w http.ResponseWriter, r *http.Request) {
-	x, authority, done := s.kernel.StateBegin(w, r, wire.File)
+	x, authority, done := s.kernel.StateBegin(w, r, wire.File, false)
 	if done {
 		return
 	}
@@ -102,7 +103,7 @@ func (s surface) deleteFile(w http.ResponseWriter, r *http.Request) {
 				return nil
 			}
 		} else if res.ParentID != nil {
-			if err := s.kernel.RequireBatchEvidenceSettled(ctx, *res.ParentID); err != nil {
+			if err := s.pinned.RequireBatchEvidenceSettled(ctx, *res.ParentID); err != nil {
 				return err
 			}
 		}
@@ -117,12 +118,7 @@ func (s surface) deleteFile(w http.ResponseWriter, r *http.Request) {
 		resp, failure := s.kernel.PinnedDo(ctx, x, p, http.MethodDelete, endpoint, nil, "")
 		if failure != nil {
 			if failure.Status == http.StatusNotFound {
-				commitCtx, stopCommit := kernel.ResourceCommitContext(ctx)
-				defer stopCommit()
-				if err := s.store.Tombstone(commitCtx, res.ID); err != nil {
-					return fault.ServerError(http.StatusServiceUnavailable, "provider_resource_unavailable", "The missing file state could not be recorded.")
-				}
-				return fault.NotFoundError("not_found", "No file with this identifier exists for this key.")
+				return s.pinned.ReconcileNotFound(ctx, res.ID, fault.NotFoundError("not_found", "No file with this identifier exists for this key."), fault.ServerError(http.StatusServiceUnavailable, "provider_resource_unavailable", "The missing file state could not be recorded."))
 			}
 			return kernel.UpstreamError(failure)
 		}
@@ -162,7 +158,7 @@ func (s surface) fileContent(w http.ResponseWriter, r *http.Request) {
 			return kernel.UpstreamError(failure)
 		}
 		defer func() { _ = resp.Body.Close() }()
-		return s.kernel.DeliverStagedResponse(ctx, w, x, resp, kernel.StagedDownload{
+		return s.pinned.DeliverStagedResponse(ctx, w, x, resp, pinned.StagedDownload{
 			Spool:              s.spool,
 			Filename:           "file-content",
 			DefaultContentType: "application/octet-stream",
@@ -177,69 +173,34 @@ func (s surface) fileContent(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s surface) fileCall(w http.ResponseWriter, r *http.Request, use kernel.RetainedUse, op func(context.Context, *kernel.Call, keyauthority.Authority, *resources.Resource, *kernel.Pin, *routing.Route) *fault.Error) {
-	x, authority, done := s.kernel.StateBegin(w, r, wire.File)
-	if done {
-		return
+	lookup := pinned.ResourceLookup{
+		Kind: kernel.DurableKind(resources.KindFile, r.PathValue("id")), ID: r.PathValue("id"),
+		Missing: "No file with this identifier exists for this key.", Unreadable: "The file mapping could not be read.",
 	}
-	defer s.kernel.Gate.Release(r.Context())
-	kind := kernel.DurableKind(resources.KindFile, r.PathValue("id"))
-	if kind == resources.KindStrictFile && !authority.Policy.AllowProviderState {
-		s.kernel.Refuse(x, w, kernel.ProviderStateForbidden())
-		return
-	}
-	res, contract, err := s.kernel.ReadDurable(r.Context(), kind, authority.ID, r.PathValue("id"))
-	if errors.Is(err, resources.ErrNotFound) {
-		s.kernel.Refuse(x, w, fault.NotFoundError("not_found", "No file with this identifier exists for this key."))
-		return
-	}
-	if err != nil {
-		s.kernel.Refuse(x, w, fault.ServerError(http.StatusInternalServerError, "internal_error", "The file mapping could not be read."))
-		return
-	}
-	if operation := kernel.RetainedFileOperation(res); operation != "batch" {
-		if !authority.Policy.AllowProviderState {
-			s.kernel.Refuse(x, w, kernel.ProviderStateForbidden())
-			return
+	s.pinned.ServeResource(w, r, wire.File, false, s.kernel.StateBegin, func(ctx context.Context, x *kernel.Call, key keyauthority.Authority) (pinned.ResourceTarget, *fault.Error) {
+		if lookup.Kind == resources.KindStrictFile && !key.Policy.AllowProviderState {
+			return pinned.ResourceTarget{}, kernel.ProviderStateForbidden()
 		}
-		if kernel.RetainedUnsettled(res.State) {
-			s.kernel.Refuse(x, w, fault.ServerError(http.StatusConflict, "submission_unknown", "The file upload has no reconciled native identity yet."))
-			return
+		resource, contract, err := s.kernel.ReadDurable(ctx, lookup.Kind, key.ID, lookup.ID)
+		if err != nil {
+			return pinned.ResourceTarget{}, lookup.Fault(err)
 		}
-		x.HousekeepingOperation(operation)
-		p, route, e := s.kernel.ResolveResource(r.Context(), x, authority, res, operation, use)
-		if e != nil {
-			s.kernel.Refuse(x, w, e)
-			return
+		if operation := kernel.RetainedFileOperation(resource); operation != "batch" {
+			if !key.Policy.AllowProviderState {
+				return pinned.ResourceTarget{}, kernel.ProviderStateForbidden()
+			}
+			if kernel.RetainedUnsettled(resource.State) {
+				return pinned.ResourceTarget{}, fault.ServerError(http.StatusConflict, "submission_unknown", "The file upload has no reconciled native identity yet.")
+			}
+			x.HousekeepingOperation(operation)
+			pin, route, err := s.kernel.ResolveResource(ctx, x, key, resource, operation, use)
+			return pinned.ResourceTarget{Resource: resource, Pin: pin, Route: route, Retained: true}, err
 		}
-		x.Route = route
-		ctx, cancel := s.kernel.StateDeadline(r.Context(), route)
-		defer cancel()
-		defer s.kernel.SettlePinnedAdmission(ctx, x, p)
-		if e := s.kernel.AdmitRetainedRequest(ctx, x, authority, p, route, false); e != nil {
-			s.kernel.Refuse(x, w, e)
-			return
-		}
-		if e := op(ctx, x, authority, res, p, route); e != nil {
-			s.kernel.Refuse(x, w, e)
-		}
-		return
-	}
-	p, route, e := s.kernel.AdmitDurable(r.Context(), x, authority, res, contract, "batch", use)
-	if e != nil {
-		s.kernel.Refuse(x, w, e)
-		return
-	}
-	x.Route = route
-	ctx, cancel := s.kernel.StateDeadline(r.Context(), route)
-	defer cancel()
-	defer s.kernel.ResourceSettle(ctx, x, p)
-	if e := s.kernel.ReserveStateAndSlot(ctx, x, authority, p, route); e != nil {
-		s.kernel.Refuse(x, w, e)
-		return
-	}
-	if e := op(ctx, x, authority, res, p, route); e != nil {
-		s.kernel.Refuse(x, w, e)
-	}
+		pin, route, failure := s.kernel.AdmitDurable(ctx, x, key, resource, contract, "batch", use)
+		return pinned.ResourceTarget{Resource: resource, Pin: pin, Route: route}, failure
+	}, func(ctx context.Context, x *kernel.Call, key keyauthority.Authority, target pinned.ResourceTarget) *fault.Error {
+		return op(ctx, x, key, target.Resource, target.Pin, target.Route)
+	})
 }
 
 func (s surface) detachGeminiResultFile(ctx context.Context, res *resources.Resource) (bool, *fault.Error) {

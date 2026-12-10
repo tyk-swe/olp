@@ -20,7 +20,7 @@ func Register(k *kernel.Server, mux *http.ServeMux, store *resources.Store) {
 		return
 	}
 	s := surface{kernel: k}
-	converse := k.InferenceHandler(wire.Bedrock)
+	converse := k.InferenceHandler(wire.Bedrock, kernel.InferenceOptions{})
 	mux.HandleFunc("POST /bedrock/model/{model}/converse", converse)
 	mux.HandleFunc("POST /bedrock/model/{model}/converse-stream", converse)
 	mux.HandleFunc("POST /bedrock/model/{model}/invoke", s.invoke)

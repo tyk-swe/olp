@@ -3,16 +3,16 @@ package anthropic
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"net/http"
 	"net/url"
 	"strings"
 	"time"
 
-	"github.com/tyk-swe/olp/internal/gateway/kernel"
-
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
+	"github.com/tyk-swe/olp/internal/gateway/kernel"
+	"github.com/tyk-swe/olp/internal/gateway/pinned"
+	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/resources"
 )
 
@@ -27,17 +27,17 @@ func filesQuery() url.Values {
 }
 
 func (s surface) uploadFile(w http.ResponseWriter, r *http.Request) {
-	x, authority, done := s.begin(w, r, wire.AnthropicFile)
+	x, authority, done := s.begin(w, r, wire.AnthropicFile, true)
 	if done {
 		return
 	}
 	defer s.kernel.Gate.Release(r.Context())
-	route, err := s.kernel.NativeStateRoute(x, authority, r, "", stateRouteWording)
+	route, err := s.pinned.NativeStateRoute(x, authority, r, "", stateRouteWording)
 	if err != nil {
 		s.kernel.Refuse(x, w, err)
 		return
 	}
-	form, err := s.kernel.ParseMultipartForm(w, r, authority.ID, s.kernel.Config.MaxMediaBodyBytes, 1)
+	form, err := s.pinned.ParseMultipartForm(w, r, authority.ID, s.kernel.Config.MaxMediaBodyBytes, 1)
 	if err != nil {
 		s.kernel.Refuse(x, w, err)
 		return
@@ -54,7 +54,7 @@ func (s surface) uploadFile(w http.ResponseWriter, r *http.Request) {
 	}
 	form.Disarm()
 	defer func() { _ = s.spool.Remove(file.Handle) }()
-	p, err := s.kernel.NativeStatePin(r.Context(), x, route)
+	p, err := s.pinned.NativeStatePin(r.Context(), x, route, "anthropic")
 	if err != nil {
 		s.kernel.Refuse(x, w, err)
 		return
@@ -76,7 +76,7 @@ func (s surface) uploadFile(w http.ResponseWriter, r *http.Request) {
 		s.kernel.Refuse(x, w, fault.ServerError(http.StatusBadGateway, "upstream_error", "The provider address could not be resolved."))
 		return
 	}
-	resp, failure := s.kernel.UploadMultipart(ctx, x, p, endpoint, "", nil, file, false)
+	resp, failure := s.pinned.UploadMultipart(ctx, x, p, endpoint, "", nil, file, false)
 	if failure != nil {
 		s.kernel.Refuse(x, w, kernel.UpstreamError(failure))
 		return
@@ -112,50 +112,24 @@ func (s surface) uploadFile(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s surface) fileCall(w http.ResponseWriter, r *http.Request, use kernel.RetainedUse, op func(context.Context, *kernel.Call, *resources.Resource, *kernel.Pin) *fault.Error) {
-	x, authority, done := s.begin(w, r, wire.AnthropicFile)
-	if done {
-		return
+	lookup := pinned.ResourceLookup{
+		Kind: resources.KindAnthropicFile, ID: r.PathValue("id"),
+		Missing: "No file with this identifier exists for this key.", Unreadable: "The file mapping could not be read.",
 	}
-	defer s.kernel.Gate.Release(r.Context())
-	res, err := s.store.Get(r.Context(), resources.KindAnthropicFile, authority.ID, r.PathValue("id"))
-	if errors.Is(err, resources.ErrNotFound) {
-		s.kernel.Refuse(x, w, fault.NotFoundError("not_found", "No file with this identifier exists for this key."))
-		return
-	}
-	if err != nil {
-		s.kernel.Refuse(x, w, fault.ServerError(http.StatusInternalServerError, "internal_error", "The file mapping could not be read."))
-		return
-	}
-	p, route, e := s.kernel.ResolveResource(r.Context(), x, authority, res, "batch", use)
-	if e != nil {
-		s.kernel.Refuse(x, w, e)
-		return
-	}
-	if !p.Provider.Connector().Supports("batch", "anthropic", "unary") || !p.Provider.Supports(p.Model, "batch", "anthropic", "unary") {
-		s.kernel.Refuse(x, w, fault.NotFoundError("not_found", "No file with this identifier exists for this key."))
-		return
-	}
-	x.Route = route
-	ctx, cancel := s.kernel.StateDeadline(r.Context(), route)
-	defer cancel()
-	defer s.kernel.ResourceSettle(ctx, x, p)
-	if e = s.kernel.ReserveStateAndSlot(ctx, x, authority, p, route); e != nil {
-		s.kernel.Refuse(x, w, e)
-		return
-	}
-	if e = op(ctx, x, res, p); e != nil {
-		s.kernel.Refuse(x, w, e)
-	}
+	s.pinned.ServeResource(w, r, wire.AnthropicFile, true, s.begin, func(ctx context.Context, x *kernel.Call, authority keyauthority.Authority) (pinned.ResourceTarget, *fault.Error) {
+		return s.pinned.ResolveStateResource(ctx, x, authority, lookup, "anthropic", use)
+	}, func(ctx context.Context, x *kernel.Call, authority keyauthority.Authority, target pinned.ResourceTarget) *fault.Error {
+		return op(ctx, x, target.Resource, target.Pin)
+	})
 }
 
 func (s surface) getFile(w http.ResponseWriter, r *http.Request) {
 	s.fileCall(w, r, kernel.RetainedRetrieval, func(ctx context.Context, x *kernel.Call, res *resources.Resource, p *kernel.Pin) *fault.Error {
 		x.PinnedHeaders = filesHeaders()
-		body, exchange, e := s.kernel.ReadPinnedResource(ctx, x, p, kernel.PinnedResourceRequest{
+		body, exchange, e := s.pinned.ReadPinnedResource(ctx, x, p, pinned.PinnedResourceRequest{
 			Method: http.MethodGet, Path: "files/" + url.PathEscape(res.UpstreamID), Query: filesQuery(),
 			NotFound: func() *fault.Error {
-				_ = s.store.Tombstone(ctx, res.ID)
-				return fault.NotFoundError("not_found", "No file with this identifier exists for this key.")
+				return s.pinned.TombstoneNotFound(ctx, res.ID, fault.NotFoundError("not_found", "No file with this identifier exists for this key."), nil)
 			},
 		})
 		if e != nil {
@@ -184,11 +158,10 @@ func (s surface) getFile(w http.ResponseWriter, r *http.Request) {
 func (s surface) deleteFile(w http.ResponseWriter, r *http.Request) {
 	s.fileCall(w, r, kernel.RetainedHousekeeping, func(ctx context.Context, x *kernel.Call, res *resources.Resource, p *kernel.Pin) *fault.Error {
 		x.PinnedHeaders = filesHeaders()
-		exchange, e := s.kernel.DoPinnedResource(ctx, x, p, kernel.PinnedResourceRequest{
+		exchange, e := s.pinned.DoPinnedResource(ctx, x, p, pinned.PinnedResourceRequest{
 			Method: http.MethodDelete, Path: "files/" + url.PathEscape(res.UpstreamID), Query: filesQuery(),
 			NotFound: func() *fault.Error {
-				_ = s.store.Tombstone(ctx, res.ID)
-				return fault.NotFoundError("not_found", "No file with this identifier exists for this key.")
+				return s.pinned.TombstoneNotFound(ctx, res.ID, fault.NotFoundError("not_found", "No file with this identifier exists for this key."), nil)
 			},
 		})
 		if e != nil {
@@ -217,7 +190,7 @@ func (s surface) fileContent(w http.ResponseWriter, r *http.Request) {
 			return kernel.UpstreamError(failure)
 		}
 		defer func() { _ = resp.Body.Close() }()
-		return s.kernel.DeliverStagedResponse(ctx, w, x, resp, kernel.StagedDownload{
+		return s.pinned.DeliverStagedResponse(ctx, w, x, resp, pinned.StagedDownload{
 			Spool:              s.spool,
 			Filename:           "file-content",
 			DefaultContentType: "application/octet-stream",

@@ -8,11 +8,13 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
+
 	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/domain/retained"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
+	"github.com/tyk-swe/olp/internal/gateway/pinned"
 	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/resources"
 	"github.com/tyk-swe/olp/internal/routing"
@@ -65,7 +67,7 @@ func (s surface) retainedCompact(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s surface) retainedProxy(w http.ResponseWriter, r *http.Request, work retainedWork) {
-	x, authority, done := s.kernel.StateBegin(w, r, wire.File)
+	x, authority, done := s.kernel.StateBegin(w, r, wire.File, false)
 	if done {
 		return
 	}
@@ -262,7 +264,7 @@ func (q retainedWorkRequest) perform(ctx context.Context, target retainedWorkTar
 	}
 	native, failure := q.server.kernel.PinnedDo(ctx, q.x, target.pin, http.MethodPost, endpoint, body, "application/json")
 	if failure != nil {
-		return kernel.RetainedPublicError(kernel.UpstreamError(failure), failure.Status)
+		return pinned.RetainedPublicError(kernel.UpstreamError(failure), failure.Status)
 	}
 	defer func() { _ = native.Body.Close() }()
 	projected, err := q.accept(ctx, target, native)
@@ -276,15 +278,15 @@ func (q retainedWorkRequest) perform(ctx context.Context, target retainedWorkTar
 }
 
 func (q retainedWorkRequest) accept(ctx context.Context, target retainedWorkTarget, native *kernel.PinnedResponse) ([]byte, *fault.Error) {
-	response, readErr := native.ReadBody(q.server.kernel.RetainedResponseLimit())
+	response, readErr := native.ReadBody(q.server.pinned.RetainedResponseLimit())
 	if readErr != nil || native.StatusCode < 200 || native.StatusCode >= 300 {
 		return nil, fault.ServerError(502, "provider_protocol_error", "The provider returned an unsupported resource response.")
 	}
-	source, parseErr := oif.ParseJSON(response, oif.Limits{MaxBytes: kernel.RetainedBodyLimit})
+	source, parseErr := oif.ParseJSON(response, oif.Limits{MaxBytes: pinned.RetainedBodyLimit})
 	if parseErr != nil || source.Root().Kind() != oif.Object {
 		return nil, fault.ServerError(502, "provider_protocol_error", "The provider returned an invalid response.")
 	}
-	if q.work.generates() && kernel.ObserveRetainedUsage(native.Exchange, source, true) != nil {
+	if q.work.generates() && pinned.ObserveRetainedUsage(native.Exchange, source, true) != nil {
 		return nil, fault.ServerError(502, "provider_protocol_error", "The provider returned invalid usage.")
 	}
 	codec := q.work.codec()
@@ -297,7 +299,7 @@ func (q retainedWorkRequest) accept(ctx context.Context, target retainedWorkTarg
 		return nil, projectionError(native.Exchange, projectErr)
 	}
 	if !q.work.generates() {
-		_ = kernel.ObserveRetainedUsage(native.Exchange, source, false)
+		_ = pinned.ObserveRetainedUsage(native.Exchange, source, false)
 	}
 	return projected, nil
 }

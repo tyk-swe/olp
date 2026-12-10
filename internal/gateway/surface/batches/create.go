@@ -2,7 +2,6 @@ package batches
 
 import (
 	"context"
-	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
 	"net/http"
 	"slices"
 	"strings"
@@ -14,6 +13,8 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/ingress"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
+	"github.com/tyk-swe/olp/internal/gateway/pinned"
+	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/resources"
 	"github.com/tyk-swe/olp/internal/resources/batches"
 	"github.com/tyk-swe/olp/internal/resources/batches/upstream"
@@ -21,7 +22,7 @@ import (
 )
 
 func (s surface) create(w http.ResponseWriter, r *http.Request) {
-	x, authority, done := s.kernel.StateBegin(w, r, wire.CloudBatch)
+	x, authority, done := s.kernel.StateBegin(w, r, wire.CloudBatch, true)
 	if done {
 		return
 	}
@@ -33,7 +34,7 @@ func (s surface) create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	x.Route = route
-	body, e := s.kernel.ReadResourceBody(w, r)
+	body, e := s.pinned.ReadResourceBody(w, r)
 	if e != nil {
 		s.fail(x, w, e)
 		return
@@ -60,7 +61,7 @@ func (s surface) create(w http.ResponseWriter, r *http.Request) {
 		s.fail(x, w, fault.ServerError(http.StatusBadGateway, "upstream_error", "The cloud batch control-plane URL could not be resolved."))
 		return
 	}
-	submission, e := s.kernel.BeginBatch(ctx, x, authority.ID, p, kernel.BatchIntent{
+	submission, e := s.pinned.BeginBatch(ctx, x, authority.ID, p, pinned.BatchIntent{
 		ResourceID: plan.id, Kind: resources.KindCloudBatch, Adapter: adapter, Surface: batches.SurfaceNative,
 		Operation: wire.LineGeneration, Window: plan.window, Submission: plan.submission,
 		Source: source, Body: source.Bytes(), Effective: plan.body,
@@ -69,19 +70,19 @@ func (s surface) create(w http.ResponseWriter, r *http.Request) {
 		s.fail(x, w, e)
 		return
 	}
-	result, exchange, e := s.kernel.SendBatch(ctx, x, p, plan.id, plan.endpoint, plan.body)
+	result, exchange, e := s.pinned.SendBatch(ctx, x, p, plan.id, plan.endpoint, plan.body)
 	if e != nil {
 		s.fail(x, w, e)
 		return
 	}
 	accepted, err := acceptedJob(adapter, result, s.kernel.Now())
 	if err != nil {
-		s.fail(x, w, s.kernel.BatchSubmissionUnknown(ctx, plan.id, "The cloud provider returned an invalid batch job; the job may have been accepted."))
+		s.fail(x, w, s.pinned.BatchSubmissionUnknown(ctx, plan.id, "The cloud provider returned an invalid batch job; the job may have been accepted."))
 		return
 	}
 	job, err := upstream.DecodeCloudJob(adapter, accepted)
 	if err != nil {
-		s.fail(x, w, s.kernel.BatchSubmissionUnknown(ctx, plan.id, "The cloud provider returned an invalid batch job; the job may have been accepted."))
+		s.fail(x, w, s.pinned.BatchSubmissionUnknown(ctx, plan.id, "The cloud provider returned an invalid batch job; the job may have been accepted."))
 		return
 	}
 	record := upstream.CloudRecord{
@@ -89,7 +90,7 @@ func (s surface) create(w http.ResponseWriter, r *http.Request) {
 		InputURI: input.InputURI, OutputURIPrefix: input.OutputURIPrefix, ProviderJob: accepted,
 	}
 	exchange.Complete(kernel.ClassSuccess)
-	stored, e := s.kernel.ActivateBatch(ctx, submission, kernel.AcceptedBatch{UpstreamID: job.ID, State: string(job.Status), Metadata: kernel.MustJSON(record)})
+	stored, e := s.pinned.ActivateBatch(ctx, submission, pinned.AcceptedBatch{UpstreamID: job.ID, State: string(job.Status), Metadata: kernel.MustJSON(record)})
 	if e != nil {
 		s.fail(x, w, e)
 		return

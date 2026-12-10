@@ -24,7 +24,7 @@ const (
 const HeaderMutationStatus = "X-OLP-Mutation-Status"
 
 func (x *Call) metadataHeaders(l *fault.HeaderList, text []byte, streamed bool) []byte {
-	if x.attemptCount == 0 && !x.cacheHit() {
+	if x.attemptCount == 0 && !x.cache.Hit() {
 		return text
 	}
 	text = l.Integer(text, headerAttempts, int64(x.attemptCount))
@@ -55,14 +55,14 @@ func (x *Call) metadataHeaders(l *fault.HeaderList, text []byte, streamed bool) 
 // A key that limits nothing, a request that was admitted without a reservation,
 // and a surface with no rate-limit headers add none.
 func (x *Call) ResponseHeaders(h http.Header, streamed bool) {
-	x.cacheHeaders(h)
+	x.cache.Headers(h)
 	x.guardrailHeaders(h, streamed, false)
 	surface, state := x.clientSurface(), x.lease.RateState()
 	reset := x.lease.RateReset()
-	if x.cacheRateLease != nil {
-		state = withCacheRequestAllowance(state, x.cacheRateLease.RateState())
+	if lease := x.cache.RateLease(); lease != nil {
+		state = withCacheRequestAllowance(state, lease.RateState())
 		if !state.LimitsTokens() {
-			reset = x.cacheRateLease.RateReset()
+			reset = lease.RateReset()
 		}
 	}
 	if !x.responseMetadata && (!fault.ReportsRate(surface) || !state.Limited()) {
@@ -91,14 +91,9 @@ func withCacheRequestAllowance(state, requests limits.RateState) limits.RateStat
 	return merged
 }
 
-type streamedHeaders struct{ x *Call }
-
-func (h streamedHeaders) Opening(header http.Header) { h.x.ResponseHeaders(header, true) }
-
-func (h streamedHeaders) Closing(header http.Header, committed bool) {
-	h.x.guardrailHeaders(header, true, committed)
-}
-
 func (x *Call) StreamWriter(w http.ResponseWriter) *fault.StreamWriter {
-	return &fault.StreamWriter{W: w, Family: x.family, Headers: streamedHeaders{x}}
+	return &fault.StreamWriter{W: w, Family: x.family, Headers: &fault.StreamHeaders{
+		Opening: func(header http.Header) { x.ResponseHeaders(header, true) },
+		Closing: func(header http.Header, committed bool) { x.guardrailHeaders(header, true, committed) },
+	}}
 }

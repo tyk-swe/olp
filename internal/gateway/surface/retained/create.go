@@ -11,6 +11,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/retained"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
+	"github.com/tyk-swe/olp/internal/gateway/pinned"
 	"github.com/tyk-swe/olp/internal/resources"
 	"github.com/tyk-swe/olp/internal/routing"
 )
@@ -71,8 +72,8 @@ func (q retainedRequest) create() {
 		q.reply.fail(err)
 		return
 	}
-	defer s.kernel.SettleFence(q.r.Context(), lifecycle.Close)
-	end.status = s.dispatch(q.reply.w, q.r.WithContext(ctx), kernel.RetainedDispatchRequest{
+	defer s.pinned.SettleFence(q.r.Context(), lifecycle.Close)
+	end.status = s.dispatch(q.reply.w, q.r.WithContext(ctx), pinned.RetainedDispatchRequest{
 		Call: q.x, Pin: pin, Endpoint: e, Resource: lifecycle.Resource(), Parent: q.parent, URL: endpoint, Body: body, ContentType: contentType, Lifecycle: lifecycle, Fail: q.reply.fail,
 	})
 }
@@ -93,7 +94,7 @@ func (q retainedRequest) submission() (retainedSubmission, *fault.Error) {
 	if q.parent != nil {
 		scope += "\x00" + q.parent.ID
 	}
-	digest, err := bodyDigest(q.server.kernel, q.endpoint, scope, q.input.body, q.input.contentType)
+	digest, err := bodyDigest(q.server.pinned, q.endpoint, scope, q.input.body, q.input.contentType)
 	if err != nil {
 		return retainedSubmission{}, err
 	}

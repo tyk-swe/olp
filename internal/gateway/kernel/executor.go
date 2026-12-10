@@ -11,6 +11,7 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/events"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/quota"
+	"github.com/tyk-swe/olp/internal/gateway/workflow"
 	"github.com/tyk-swe/olp/internal/guardrails"
 	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/limits"
@@ -75,7 +76,7 @@ func (x *Call) Delivered(at time.Time) {
 // outcome is the terminal result of the attempt loop.
 type Outcome struct {
 	Completion *wire.Completion
-	approval   *Pause
+	approval   *workflow.Pause
 	Err        *fault.Error
 	Committed  bool
 	Cancelled  bool
@@ -183,12 +184,10 @@ func NewAttemptFailure(spec AttemptFailureSpec) *AttemptFailure {
 	}
 }
 
-func (f *AttemptFailure) Class() string          { return f.class }
-func (f *AttemptFailure) Committed() bool        { return f.committed }
-func (f *AttemptFailure) Dispatched() bool       { return f.dispatched }
-func (f *AttemptFailure) Quota() string          { return f.quota }
-func (f *AttemptFailure) BillingUncertain() bool { return f.billingUncertain() }
-
+func (f *AttemptFailure) Class() string    { return f.class }
+func (f *AttemptFailure) Committed() bool  { return f.committed }
+func (f *AttemptFailure) Dispatched() bool { return f.dispatched }
+func (f *AttemptFailure) Quota() string    { return f.quota }
 func (f *AttemptFailure) RejectedWithoutWork() bool {
 	if f == nil {
 		return false
@@ -206,7 +205,7 @@ func (f *AttemptFailure) RejectedWithoutWork() bool {
 	return false
 }
 
-// billingUncertain reports whether the upstream may have served and billed
+// BillingUncertain reports whether the upstream may have served and billed
 // work this attempt cannot account for. Anything already delivered to the
 // client was served, and work the upstream may hold is what its acceptance
 // leaves unresolved. A successful response may be billable even when its
@@ -215,7 +214,7 @@ func (f *AttemptFailure) RejectedWithoutWork() bool {
 // gateway is free. Exchange evidence, not the class, decides: a declared rule
 // changes how the failure is routed, never what was billed. A failure built
 // without classified evidence falls back to its class.
-func (f *AttemptFailure) billingUncertain() bool {
+func (f *AttemptFailure) BillingUncertain() bool {
 	if f.committed || f.accepted {
 		return true
 	}
@@ -239,7 +238,7 @@ func (f *AttemptFailure) Fault() (result *fault.Error) {
 		return fault.ServerError(http.StatusBadGateway, f.contractCode, "The provider result did not satisfy the admitted interaction contract.")
 	}
 	if f.policyCode == string(guardrails.ErrSurface) {
-		return guardrailError(guardrails.ErrSurface)
+		return fault.Guardrail(guardrails.ErrSurface)
 	}
 	if f.policyCode != "" {
 		message := "The provider result was blocked by the route's guardrails."
@@ -339,10 +338,10 @@ func (s *Server) executeModelStep(ctx context.Context, x *Call, source *wire.Req
 		x.generation.firstStep = &modelStepAccounting{factEnd: len(x.facts), estimate: x.estimate}
 		return out
 	}
-	if source.Route != x.named().Slug || source.Family != x.generation.parsed.Family || x.cache != nil && x.cache.result != "bypass" {
+	if source.Route != x.named().Slug || source.Family != x.generation.parsed.Family || !x.cache.Bypassed() {
 		return &Outcome{Err: fault.InvalidRequest("invalid_request", "The model step must use the original route and format without response caching.", nil)}
 	}
-	stepCtx, cancel := x.routeContext(ctx)
+	stepCtx, cancel := x.RouteContext(ctx)
 	defer cancel()
 	first := x.generation.firstStep
 	actual := x.settledTokensFor(x.facts[:first.factEnd], first.estimate)
@@ -360,7 +359,7 @@ func (s *Server) executeModelStep(ctx context.Context, x *Call, source *wire.Req
 		return &Outcome{Err: e}
 	}
 	x.estimate = requestEstimate(x)
-	authority := cacheAuthority(x.AdmissionAuthority(current), false, true, false)
+	authority := quota.FilterAuthorityLimits(x.AdmissionAuthority(current), quota.LimitFilter{Tokens: true})
 	reservation := quota.KeyReservationEstimate(x.estimate, s.dispatchableAttempts(x))
 	lease, e := s.deps.Admission.ReserveKeyCosted(stepCtx, &authority, x.clientSurface(), reservation, time.Duration(x.named().OverallTimeout)*time.Millisecond, quota.CostReservation{}, x.limitRoute())
 	if e != nil {
@@ -380,10 +379,10 @@ func (s *Server) executeModelStep(ctx context.Context, x *Call, source *wire.Req
 // execute adapts canonical inference to shared attempt execution. The
 // canonical transport retains its first-byte and streaming idle deadlines.
 func (s *Server) execute(ctx context.Context, x *Call) *Outcome {
-	if x.cacheHit() {
+	if x.cache.Hit() {
 		return s.replayCache(ctx, x)
 	}
-	ctx, cancel := x.routeContext(ctx)
+	ctx, cancel := x.RouteContext(ctx)
 	defer cancel()
 	out := runAttempts(ctx, s, x, attemptAdapter[*wire.Completion]{
 		demand: x.attemptDemand,

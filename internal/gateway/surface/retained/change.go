@@ -12,6 +12,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/retained"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
+	"github.com/tyk-swe/olp/internal/gateway/pinned"
 	"github.com/tyk-swe/olp/internal/resources"
 	"github.com/tyk-swe/olp/internal/routing"
 )
@@ -49,8 +50,8 @@ func (q retainedRequest) change() {
 		q.reply.fail(err)
 		return
 	}
-	defer s.kernel.SettleFence(ctx, mutation.Close)
-	end.status = s.dispatch(q.reply.w, q.r.WithContext(ctx), kernel.RetainedDispatchRequest{
+	defer s.pinned.SettleFence(ctx, mutation.Close)
+	end.status = s.dispatch(q.reply.w, q.r.WithContext(ctx), pinned.RetainedDispatchRequest{
 		Call: q.x, Pin: pin, Endpoint: q.endpoint, Resource: resource, Parent: q.parent, URL: endpoint, Body: body, ContentType: q.input.contentType, Lifecycle: mutation, Fail: q.reply.fail,
 	})
 }

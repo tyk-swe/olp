@@ -16,15 +16,14 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/ingress"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
+	"github.com/tyk-swe/olp/internal/gateway/quota"
 	"github.com/tyk-swe/olp/internal/platform/egress"
 	"github.com/tyk-swe/olp/internal/platform/httpwire"
 	"github.com/tyk-swe/olp/internal/routing"
 )
 
-type exchangeEnd struct{ pin *kernel.Pin }
-
 func (s surface) exchange(w http.ResponseWriter, r *http.Request, x *kernel.Call, path string, query url.Values) {
-	pin, e := s.selectTarget(r.Context(), x)
+	pin, e := s.kernel.SelectBoundTarget(r.Context(), x, routing.PassthroughOperation, "native", "unary")
 	if e != nil {
 		s.refuse(x, w, e)
 		return
@@ -43,16 +42,17 @@ func (s surface) exchange(w http.ResponseWriter, r *http.Request, x *kernel.Call
 		s.refuse(x, w, e)
 		return
 	}
-	end := &exchangeEnd{}
-	defer func() { s.settle(r.Context(), x, end.pin) }()
-	gated, e := s.gate(ctx, x, pin, deadline)
+	defer s.kernel.SettleCaps(r.Context(), x)
+	attempt, e := pin.Admit(ctx, quota.CombinedDemand(max(kernel.ResourceEstimate, x.Estimate())), deadline)
 	if e != nil {
 		s.refuse(x, w, e)
 		return
 	}
-	end.pin = &gated
+	defer func() {
+		attempt.Settle(r.Context(), quota.SettledAttemptTokens(x.LastAttemptFact(), max(kernel.ResourceEstimate, x.Estimate())))
+	}()
 	headers := forwardPassthroughHeaders(r.Header, x.Route.Passthrough.Headers, len(body) > 0)
-	resp, e := s.dispatch(ctx, x, gated, r.Method, upstream, headers, body)
+	resp, e := s.dispatch(ctx, attempt, r.Method, upstream, headers, body)
 	if e != nil {
 		s.refuse(x, w, e)
 		return

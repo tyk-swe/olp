@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/url"
 	"time"
@@ -36,7 +37,7 @@ type PinnedResponse struct {
 	Exchange *PinnedExchange
 }
 
-func (e *PinnedExchange) fact() *events.AttemptFact {
+func (e *PinnedExchange) Fact() *events.AttemptFact {
 	return &e.request.facts[e.index]
 }
 
@@ -44,17 +45,19 @@ func (e *PinnedExchange) Call() *Call {
 	return e.request
 }
 
-func (e *PinnedExchange) Fact() *events.AttemptFact {
-	return e.fact()
-}
-
 func (e *PinnedExchange) DeferGenerationUsage() {
-	e.fact().GenerationUsageDeferred = true
+	e.Fact().GenerationUsageDeferred = true
 	e.recordEvidence()
 }
 
 func (e *PinnedExchange) ObserveUsage(observed *wire.Usage, complete bool) {
-	e.fact().ObserveUsage(observed, complete)
+	e.Fact().ObserveUsage(observed, complete)
+}
+
+func (e *PinnedExchange) ObserveTokenlessUsage() {
+	fact := e.Fact()
+	fact.ObserveUsage(&wire.Usage{}, true)
+	fact.TokenlessUsage = true
 }
 
 func (e *PinnedExchange) RecordEvidence() {
@@ -151,7 +154,7 @@ func (e *PinnedExchange) fail(class string, failure *AttemptFailure) *AttemptFai
 	failure.credentialRefused = e.state.credentialRefused
 	failure.Acceptance = e.state.evidence().Acceptance()
 	failure.accepted = e.state.accepted
-	fact := e.fact()
+	fact := e.Fact()
 	fact.Class = class
 	if failure.Status != 0 && fact.Status == 0 {
 		fact.Status = failure.Status
@@ -177,10 +180,10 @@ func (s *Server) doPinnedRequest(ctx context.Context, p *Pin, exchange *PinnedEx
 		x.spendCaps(exchange.hold.budgets, p.attempt)
 	}
 	if err != nil {
-		exchange.fact().LocalRefusal = errors.Is(err, errPinnedUploadRead)
+		exchange.Fact().LocalRefusal = errors.Is(err, errPinnedUploadRead)
 		return nil, exchange.fail(exchange.state.classify(err, false), nil)
 	}
-	fact := exchange.fact()
+	fact := exchange.Fact()
 	received := s.Now().Sub(fact.StartedAt)
 	fact.FirstByte, fact.Status = &received, resp.StatusCode
 	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
@@ -205,7 +208,7 @@ func (e *PinnedExchange) Complete(class string) {
 		return
 	}
 	e.state.settled = true
-	e.fact().Class = class
+	e.Fact().Class = class
 	e.end()
 }
 
@@ -213,7 +216,7 @@ func (e *PinnedExchange) Interrupt(class string, local bool) {
 	if e.state.settled {
 		return
 	}
-	fact := e.fact()
+	fact := e.Fact()
 	fact.Class = class
 	fact.LocalRefusal = local
 	e.end()
@@ -221,8 +224,8 @@ func (e *PinnedExchange) Interrupt(class string, local bool) {
 
 func (e *PinnedExchange) InvalidNative() {
 	if e.state.settled {
-		if e.fact().Class == ClassSuccess {
-			e.fact().Class = ClassProtocol
+		if e.Fact().Class == ClassSuccess {
+			e.Fact().Class = ClassProtocol
 		}
 		return
 	}
@@ -238,7 +241,7 @@ func (e *PinnedExchange) end() {
 }
 
 func (e *PinnedExchange) recordEvidence() {
-	fact := e.fact()
+	fact := e.Fact()
 	if !e.endedAt.IsZero() {
 		fact.Duration = e.endedAt.Sub(fact.StartedAt)
 	}
@@ -256,7 +259,7 @@ func (x *Call) finalizePinned() {
 }
 
 func (e *PinnedExchange) Delivery(state usage.ClientState) {
-	fact := e.fact()
+	fact := e.Fact()
 	fact.Committed = true
 	if fact.Interaction == nil {
 		return
@@ -288,7 +291,7 @@ func (s *Server) SettlePinnedHold(ctx context.Context, hold *dispatchHold) {
 			continue
 		}
 		latest = exchange
-		fact := exchange.fact()
+		fact := exchange.Fact()
 		usage := quota.SettledAttemptUsage(fact, hold.demand)
 		if usage == nil {
 			settled.Input = quota.AddBounded(settled.Input, hold.demand.Input)
@@ -314,7 +317,7 @@ func (s *Server) SettlePinnedHold(ctx context.Context, hold *dispatchHold) {
 	hold.settle(ctx, true, usage)
 	if hold.probed {
 		hold.probed = false
-		s.health.Record(hold.provider, *latest.fact(), true)
+		s.health.Record(hold.provider, *latest.Fact(), true)
 	}
 }
 
@@ -343,7 +346,7 @@ func (e *PinnedExchange) readFailure() {
 	}
 }
 
-func (r *PinnedResponse) stageBody(ctx context.Context, spool *staging.Spool, filename, contentType string, maximumLength int64) (*staging.Artifact, error) {
+func (r *PinnedResponse) StageBody(ctx context.Context, spool *staging.Spool, filename, contentType string, maximumLength int64) (*staging.Artifact, error) {
 	if spool == nil {
 		r.Exchange.Interrupt(ClassProtocol, true)
 		return nil, staging.ErrUnavailable
@@ -368,7 +371,79 @@ type PinnedUploadSource struct{ io.Reader }
 func (r PinnedUploadSource) Read(buffer []byte) (int, error) {
 	n, err := r.Reader.Read(buffer)
 	if err != nil && err != io.EOF {
-		return n, fmt.Errorf("%w: %w", errPinnedUploadRead, err)
+		return n, PinnedUploadReadError(err)
 	}
 	return n, err
+}
+
+func (s *Server) PinnedUpload(ctx context.Context, x *Call, p *Pin, endpoint, contentType string, body io.Reader, finishUpload func() error) (*PinnedResponse, *AttemptFailure) {
+	exchange := s.beginPinned(ctx, x, p, http.MethodPost)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, body)
+	if err != nil {
+		return nil, exchange.fail(ClassConnect, nil)
+	}
+	req.Header.Set("Content-Type", contentType)
+	req.Header.Set("User-Agent", "olp/gateway")
+	req.Header.Set("Accept", "application/json")
+	if err := s.applySlotCredential(ctx, x, req, p.Provider.Connector(), p.Slot, nil, &p.Provider, p.Model); err != nil {
+		return nil, exchange.fail(ClassCredential, nil)
+	}
+	maps.Copy(req.Header, x.PinnedHeaders)
+	resp, failure := s.doPinnedRequest(ctx, p, exchange, req, openai.ParseErrorBody)
+	sendErr := finishUpload()
+	if failure != nil {
+		if failure.Status == 0 && errors.Is(sendErr, errPinnedUploadRead) {
+			exchange.Fact().LocalRefusal = true
+		}
+		return nil, failure
+	}
+	if sendErr != nil {
+		exchange.Fact().LocalRefusal = errors.Is(sendErr, errPinnedUploadRead)
+		_ = resp.Body.Close()
+		return nil, exchange.fail(exchange.state.classify(sendErr, false), nil)
+	}
+	return resp, nil
+}
+
+func PinnedUploadReadError(err error) error {
+	return fmt.Errorf("%w: %w", errPinnedUploadRead, err)
+}
+
+func (s *Server) PinnedDo(ctx context.Context, x *Call, p *Pin, method, endpoint string, body []byte, contentType string) (*PinnedResponse, *AttemptFailure) {
+	exchange := s.beginPinned(ctx, x, p, method)
+	if err := exchange.bound.validateEndpoint(endpoint); err != nil {
+		return nil, exchange.fail(ClassConnect, nil)
+	}
+	var reader io.Reader
+	if body != nil {
+		reader = bytes.NewReader(body)
+	}
+	req, err := exchange.bound.request(ctx, method, endpoint, reader, make(http.Header))
+	if err != nil {
+		return nil, exchange.fail(ClassConnect, nil)
+	}
+	if contentType != "" {
+		req.Header.Set("Content-Type", contentType)
+	}
+	req.Header.Set("User-Agent", "olp/gateway")
+	accept := "application/json"
+	if x.PinnedBinary {
+		accept = "application/binary"
+	}
+	req.Header.Set("Accept", accept)
+	if x.mode == "streaming" && (x.family == wire.GeminiInteractions || x.family == wire.Responses) {
+		req.Header.Set("Accept", "text/event-stream")
+	}
+	if err := exchange.bound.authenticate(ctx, req, body); err != nil {
+		if ctx.Err() != nil {
+			return nil, exchange.fail(ClassCancelled, nil)
+		}
+		return nil, exchange.fail(ClassCredential, nil)
+	}
+	maps.Copy(req.Header, x.PinnedHeaders)
+	// Skills use the GA contract the pinned SDK parses (id-addressed
+	// versions, latest_version_id). The dated beta header would opt
+	// into legacy response shapes with incompatible identities, so
+	// it is deliberately not sent.
+	return s.doPinnedRequest(ctx, p, exchange, req, openai.ParseErrorBody)
 }

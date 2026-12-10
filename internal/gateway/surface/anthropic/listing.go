@@ -11,16 +11,17 @@ import (
 	"strings"
 	"time"
 
-	"github.com/tyk-swe/olp/internal/gateway/kernel"
-
 	"github.com/google/uuid"
+
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
+	"github.com/tyk-swe/olp/internal/gateway/kernel"
+	"github.com/tyk-swe/olp/internal/gateway/pinned"
 	"github.com/tyk-swe/olp/internal/resources"
 )
 
 func (s surface) listResources(w http.ResponseWriter, r *http.Request, kind string, family wire.Format) {
-	x, authority, done := s.begin(w, r, family)
+	x, authority, done := s.begin(w, r, family, true)
 	if done {
 		return
 	}
@@ -52,13 +53,13 @@ func (s surface) listResources(w http.ResponseWriter, r *http.Request, kind stri
 		return batch, nil
 	}
 	authorize := func(row *resources.Resource) *fault.Error {
-		return s.kernel.AuthorizeListedResource(ctx, authority, row)
+		return s.pinned.AuthorizeListedResource(ctx, authority, row)
 	}
 	var rows []*resources.Resource
 	var continuation string
 	var listErr *fault.Error
 	for token := cursor; ; token = continuation {
-		rows, continuation, listErr = s.kernel.ListedResourcePage(authority.ID, param, limit, token, fetch, authorize)
+		rows, continuation, listErr = s.pinned.ListedResourcePage(authority.ID, param, limit, token, fetch, authorize)
 		if kind != resources.KindAnthropicBatch || len(rows) != 0 || continuation == "" || listErr != nil || ctx.Err() != nil {
 			break
 		}
@@ -138,7 +139,7 @@ func listCursor(query url.Values, kind string) (int, string, string, *fault.Erro
 	if cursor == "" {
 		cursor = after
 	}
-	if cursor != "" && !strings.HasPrefix(cursor, kernel.RetainedListCursorPrefix) && !validCursor(kind, cursor) {
+	if cursor != "" && !strings.HasPrefix(cursor, pinned.RetainedListCursorPrefix) && !validCursor(kind, cursor) {
 		param := "after_id"
 		if before != "" {
 			param = "before_id"

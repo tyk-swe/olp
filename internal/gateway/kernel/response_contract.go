@@ -37,16 +37,6 @@ type NativeResponse struct {
 	upstreamID string
 }
 
-func (x *Call) BindResponseContract(contract *StoredResponseContract) {
-	if contract != nil {
-		x.generation.responseContract = contract
-	}
-}
-
-func (x *Call) ResponseContract() *StoredResponseContract {
-	return x.generation.responseContract
-}
-
 func ValidateNativeResponse(source oif.Document, pointer, expectedID string) (NativeResponse, error) {
 	value, present := source.Lookup(pointer)
 	if !present || value.Kind() != oif.Object {
@@ -115,16 +105,6 @@ func (p ResponseProjection) project(source oif.Document, pointer string) (oif.Do
 func QuotedResponseID(value string) string {
 	raw, _ := json.Marshal(value)
 	return string(raw)
-}
-
-func ResponseParentProjection(res *resources.Resource, contract *StoredResponseContract) (string, string, error) {
-	if res.ParentID == nil {
-		return "", "", nil
-	}
-	if contract == nil || contract.PreviousUpstreamID == "" {
-		return "", "", resources.ErrContract
-	}
-	return contract.PreviousUpstreamID, resources.LocalID(resources.KindStrictResponse, *res.ParentID), nil
 }
 
 func responseResourceKind(x *Call) string {

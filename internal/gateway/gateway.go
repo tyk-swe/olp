@@ -7,6 +7,7 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/code"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
 	"github.com/tyk-swe/olp/internal/gateway/models"
+	"github.com/tyk-swe/olp/internal/gateway/pinned"
 	"github.com/tyk-swe/olp/internal/gateway/surface/anthropic"
 	"github.com/tyk-swe/olp/internal/gateway/surface/batches"
 	"github.com/tyk-swe/olp/internal/gateway/surface/bedrock"
@@ -23,24 +24,25 @@ import (
 )
 
 func Register(k *kernel.Server, mux *http.ServeMux, deps kernel.Dependencies, mediaDeps *media.Deps, traceStore *traces.Store) {
+	pins := pinned.New(k, deps)
 	catalog := models.New(models.Dependencies{
 		Gate:     k.Gate,
 		Begin:    k.BeginRelease,
 		Now:      k.Now,
 		Workflow: k.WorkflowCapability,
 	})
-	openai.Register(k, mux, deps, catalog, traceStore, openai.RetainedHooks{
-		DigestBody: retained.BodyDigest(k),
-		Dispatch:   retained.Dispatch(k, deps.Resources, deps.Lifecycle, deps.Retained),
+	openai.Register(k, pins, mux, deps, catalog, traceStore, openai.RetainedHooks{
+		DigestBody: retained.BodyDigest(pins),
+		Dispatch:   retained.Dispatch(k, pins, deps.Resources, deps.Lifecycle, deps.Retained),
 	})
-	anthropic.Register(k, mux, catalog, deps.Resources, deps.Staging)
-	gemini.Register(k, mux, catalog, deps.Resources, deps.Gemini, deps.Contracts, deps.Staging, deps.Resolver, deps.Admission, deps.Digester)
+	anthropic.Register(k, pins, mux, catalog, deps.Resources, deps.Staging)
+	gemini.Register(k, pins, mux, catalog, deps.Resources, deps.Gemini, deps.Contracts, deps.Staging, deps.Resolver, deps.Admission, deps.Digester)
 	native.Register(k, mux)
-	batches.Register(k, mux, deps.Resources)
+	batches.Register(k, pins, mux, deps.Resources)
 	guardrails.Register(k, mux)
-	retrieval.Register(k, mux, deps.Resources)
-	retained.Register(k, mux, deps.Resources, deps.Lifecycle, deps.Retained, deps.Admission, retrieval.Handler(k, deps.Resources))
-	media.Register(k, mux, mediaDeps, deps.Staging, deps.Admission)
+	retrieval.Register(k, pins, mux, deps.Resources)
+	retained.Register(k, pins, mux, deps.Resources, deps.Lifecycle, deps.Retained, deps.Admission, retrieval.Handler(k, pins, deps.Resources))
+	media.Register(k, pins, mux, mediaDeps, deps.Staging, deps.Admission)
 	passthrough.Register(k, mux)
 	bedrock.Register(k, mux, deps.Resources)
 	realtime.Register(k, mux, deps.Resources)

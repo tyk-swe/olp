@@ -16,11 +16,13 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
 	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/retained"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/ingress"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
+	"github.com/tyk-swe/olp/internal/gateway/pinned"
 	"github.com/tyk-swe/olp/internal/resources"
 )
 
@@ -42,15 +44,15 @@ func projectionError(exchange *kernel.PinnedExchange, err error) *fault.Error {
 	return fault.ServerError(http.StatusBadGateway, "provider_protocol_error", "The provider response contained an unbound resource identity.")
 }
 
-func BodyDigest(k *kernel.Server) func(retained.Endpoint, string, []byte, string) ([]byte, *fault.Error) {
+func BodyDigest(p *pinned.Service) func(retained.Endpoint, string, []byte, string) ([]byte, *fault.Error) {
 	return func(e retained.Endpoint, slug string, body []byte, contentType string) ([]byte, *fault.Error) {
-		return bodyDigest(k, e, slug, body, contentType)
+		return bodyDigest(p, e, slug, body, contentType)
 	}
 }
 
-func bodyDigest(k *kernel.Server, e retained.Endpoint, slug string, body []byte, contentType string) ([]byte, *fault.Error) {
+func bodyDigest(p *pinned.Service, e retained.Endpoint, slug string, body []byte, contentType string) ([]byte, *fault.Error) {
 	if !strings.HasPrefix(contentType, "multipart/") {
-		return k.RetainedSubmissionDigest(e, slug, body)
+		return p.RetainedSubmissionDigest(e, slug, body)
 	}
 	_, params, err := mime.ParseMediaType(contentType)
 	if err != nil {
@@ -85,7 +87,7 @@ func bodyDigest(k *kernel.Server, e retained.Endpoint, slug string, body []byte,
 	}
 	sorted := slices.SortedStableFunc(slices.Values(parts), compare)
 	encoded, _ := json.Marshal(sorted)
-	return k.RetainedPayloadDigest(e, slug, encoded)
+	return p.RetainedPayloadDigest(e, slug, encoded)
 }
 
 func multipartMetadataField(part *multipart.Part) string {
@@ -205,7 +207,7 @@ func responseRefs(e retained.Endpoint, source oif.Document) map[string]string {
 }
 
 func createIDs(e retained.Endpoint, body []byte) ([]string, error) {
-	source, err := oif.ParseJSON(body, oif.Limits{MaxBytes: kernel.RetainedBodyLimit})
+	source, err := oif.ParseJSON(body, oif.Limits{MaxBytes: pinned.RetainedBodyLimit})
 	if err != nil || source.Root().Kind() != oif.Object {
 		return nil, resources.ErrContract
 	}
@@ -250,7 +252,7 @@ func discoveredChild(parent *resources.Resource, kind, id string, item oif.Value
 	}
 	child.Metadata, _ = json.Marshal(metadata)
 	if item.Kind() == oif.Object {
-		document, err := oif.ParseJSON([]byte(item.Raw()), oif.Limits{MaxBytes: kernel.RetainedBodyLimit})
+		document, err := oif.ParseJSON([]byte(item.Raw()), oif.Limits{MaxBytes: pinned.RetainedBodyLimit})
 		if err != nil {
 			return nil, err
 		}
@@ -344,7 +346,7 @@ func (s surface) projectGeneric(ctx context.Context, resource *resources.Resourc
 			return "", bindingStoreError(findErr)
 		}
 		if kind == "fine_tuning_checkpoint" && nativeItems[id].Kind() == oif.Object {
-			checkpoint, err := oif.ParseJSON([]byte(nativeItems[id].Raw()), oif.Limits{MaxBytes: kernel.RetainedBodyLimit})
+			checkpoint, err := oif.ParseJSON([]byte(nativeItems[id].Raw()), oif.Limits{MaxBytes: pinned.RetainedBodyLimit})
 			if err != nil {
 				return "", err
 			}

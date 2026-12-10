@@ -12,7 +12,7 @@ import (
 )
 
 func (s surface) recoverContinuation(w http.ResponseWriter, r *http.Request) {
-	x, authority, done := s.kernel.StateBegin(w, r, wire.Chat)
+	x, authority, done := s.kernel.StateBegin(w, r, wire.Chat, false)
 	if done {
 		return
 	}

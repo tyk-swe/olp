@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
+
 	"github.com/tyk-swe/olp/internal/connectors"
 	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
@@ -18,6 +19,7 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/ingress"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
+	"github.com/tyk-swe/olp/internal/gateway/pinned"
 	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/resources"
 	"github.com/tyk-swe/olp/internal/resources/batches"
@@ -47,7 +49,7 @@ type batchPlan struct {
 }
 
 func (s surface) createBatch(w http.ResponseWriter, r *http.Request) {
-	x, authority, done := s.kernel.StateBegin(w, r, wire.Batch)
+	x, authority, done := s.kernel.StateBegin(w, r, wire.Batch, false)
 	if done {
 		return
 	}
@@ -101,7 +103,7 @@ func (s surface) createBatch(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s surface) batchCreateRequest(w http.ResponseWriter, r *http.Request) (batchCreateRequest, *fault.Error) {
-	body, e := s.kernel.ReadResourceBody(w, r)
+	body, e := s.pinned.ReadResourceBody(w, r)
 	if e != nil {
 		return batchCreateRequest{}, e
 	}
@@ -329,7 +331,7 @@ func openAIBatchBody(source oif.Document, upstreamFile string, p *kernel.Pin, wi
 }
 
 func (s surface) submitBatch(ctx context.Context, x *kernel.Call, authority keyauthority.Authority, p *kernel.Pin, request batchCreateRequest, plan batchPlan) (*resources.Resource, *kernel.PinnedExchange, *fault.Error) {
-	submission, e := s.kernel.BeginBatch(ctx, x, authority.ID, p, kernel.BatchIntent{
+	submission, e := s.pinned.BeginBatch(ctx, x, authority.ID, p, pinned.BatchIntent{
 		ResourceID: plan.id, Kind: plan.kind, Adapter: plan.adapter, Surface: batches.SurfaceOpenAI,
 		Operation: request.operation, Window: plan.window.Length, Expected: plan.expected, Submission: plan.submission,
 		Source: request.source, Body: request.source.Bytes(), Effective: plan.body, Serving: plan.serving,
@@ -337,7 +339,7 @@ func (s surface) submitBatch(ctx context.Context, x *kernel.Call, authority keya
 	if e != nil {
 		return nil, nil, e
 	}
-	result, exchange, e := s.kernel.SendBatch(ctx, x, p, plan.id, plan.endpoint, plan.body)
+	result, exchange, e := s.pinned.SendBatch(ctx, x, p, plan.id, plan.endpoint, plan.body)
 	if e != nil {
 		return nil, nil, e
 	}
@@ -346,59 +348,59 @@ func (s surface) submitBatch(ctx context.Context, x *kernel.Call, authority keya
 		return nil, nil, e
 	}
 	exchange.Complete(kernel.ClassSuccess)
-	resource, activationErr := s.kernel.ActivateBatch(ctx, submission, accepted)
+	resource, activationErr := s.pinned.ActivateBatch(ctx, submission, accepted)
 	return resource, exchange, activationErr
 }
 
-func (s surface) acceptFilesBatch(ctx context.Context, p *kernel.Pin, request batchCreateRequest, plan batchPlan, result []byte) (kernel.AcceptedBatch, *fault.Error) {
+func (s surface) acceptFilesBatch(ctx context.Context, p *kernel.Pin, request batchCreateRequest, plan batchPlan, result []byte) (pinned.AcceptedBatch, *fault.Error) {
 	switch {
 	case plan.kind == resources.KindStrictBatch:
 		return s.acceptStrictBatch(ctx, p, request, plan, result)
 	case plan.adapter == connectors.BatchGeminiManaged:
 		batch, err := upstream.DecodeGeminiBatch(result)
 		if err != nil {
-			return kernel.AcceptedBatch{}, s.kernel.BatchSubmissionUnknown(ctx, plan.id, "The provider accepted a batch with an invalid operation name.")
+			return pinned.AcceptedBatch{}, s.pinned.BatchSubmissionUnknown(ctx, plan.id, "The provider accepted a batch with an invalid operation name.")
 		}
 		managed, err := managedbatch.GeminiBatchMetadata(result, p.Model, managedbatch.NewGeminiRecord(request.localFile, plan.manifest, plan.clientMetadata))
 		if err != nil {
-			return kernel.AcceptedBatch{}, s.kernel.MarkBatchUnknown(ctx, plan.id, fault.ServerError(http.StatusBadGateway, "fidelity_protocol_violation", "The provider returned an invalid Gemini batch object."))
+			return pinned.AcceptedBatch{}, s.pinned.MarkBatchUnknown(ctx, plan.id, fault.ServerError(http.StatusBadGateway, "fidelity_protocol_violation", "The provider returned an invalid Gemini batch object."))
 		}
-		return kernel.AcceptedBatch{UpstreamID: batch.ID, State: managed.Status, Metadata: managed.Metadata}, nil
+		return pinned.AcceptedBatch{UpstreamID: batch.ID, State: managed.Status, Metadata: managed.Metadata}, nil
 	case plan.adapter.Managed():
 		projected, upstreamID, err := upstream.ProjectManagedBatch(plan.adapter, result, plan.window.Label)
 		if err != nil {
-			return kernel.AcceptedBatch{}, s.kernel.MarkBatchUnknown(ctx, plan.id, fault.ServerError(http.StatusBadGateway, "fidelity_protocol_violation", "The provider returned an invalid managed batch result."))
+			return pinned.AcceptedBatch{}, s.pinned.MarkBatchUnknown(ctx, plan.id, fault.ServerError(http.StatusBadGateway, "fidelity_protocol_violation", "The provider returned an invalid managed batch result."))
 		}
 		adoption, err := upstream.FilesMetadata(plan.adapter, projected, p.Model, request.localFile, plan.clientMetadata)
 		if err != nil {
-			return kernel.AcceptedBatch{}, s.kernel.MarkBatchUnknown(ctx, plan.id, fault.ServerError(http.StatusBadGateway, "fidelity_protocol_violation", "The provider returned an invalid managed batch result."))
+			return pinned.AcceptedBatch{}, s.pinned.MarkBatchUnknown(ctx, plan.id, fault.ServerError(http.StatusBadGateway, "fidelity_protocol_violation", "The provider returned an invalid managed batch result."))
 		}
-		return kernel.AcceptedBatch{UpstreamID: upstreamID, State: adoption.State, Metadata: adoption.Metadata}, nil
+		return pinned.AcceptedBatch{UpstreamID: upstreamID, State: adoption.State, Metadata: adoption.Metadata}, nil
 	default:
 		upstreamID, valid := kernel.NativeResourceID(result, s.kernel.Config.MaxResponseBytes)
 		adoption, err := upstream.FilesMetadata(connectors.BatchOpenAI, result, p.Model, request.localFile, nil)
 		if !valid || err != nil {
-			return kernel.AcceptedBatch{}, s.kernel.BatchSubmissionUnknown(ctx, plan.id, "The provider returned a malformed batch object. The batch may have been accepted.")
+			return pinned.AcceptedBatch{}, s.pinned.BatchSubmissionUnknown(ctx, plan.id, "The provider returned a malformed batch object. The batch may have been accepted.")
 		}
-		return kernel.AcceptedBatch{UpstreamID: upstreamID, State: adoption.State, Metadata: adoption.Metadata, Expected: batchExpectedResults(result)}, nil
+		return pinned.AcceptedBatch{UpstreamID: upstreamID, State: adoption.State, Metadata: adoption.Metadata, Expected: batchExpectedResults(result)}, nil
 	}
 }
 
-func (s surface) acceptStrictBatch(ctx context.Context, p *kernel.Pin, request batchCreateRequest, plan batchPlan, result []byte) (kernel.AcceptedBatch, *fault.Error) {
+func (s surface) acceptStrictBatch(ctx context.Context, p *kernel.Pin, request batchCreateRequest, plan batchPlan, result []byte) (pinned.AcceptedBatch, *fault.Error) {
 	validated, upstreamID, err := strictBatchResult(result, "")
 	if err != nil || !strictBatchInputMatches(validated, plan.body) {
-		return kernel.AcceptedBatch{}, s.kernel.BatchSubmissionUnknown(ctx, plan.id, "The provider returned an invalid native batch result. The batch may have been accepted.")
+		return pinned.AcceptedBatch{}, s.pinned.BatchSubmissionUnknown(ctx, plan.id, "The provider returned an invalid native batch result. The batch may have been accepted.")
 	}
 	adoption, err := upstream.FilesMetadata(connectors.BatchOpenAI, result, p.Model, request.localFile, nil)
 	if err != nil {
-		return kernel.AcceptedBatch{}, s.kernel.BatchSubmissionUnknown(ctx, plan.id, "The provider returned an invalid native batch result. The batch may have been accepted.")
+		return pinned.AcceptedBatch{}, s.pinned.BatchSubmissionUnknown(ctx, plan.id, "The provider returned an invalid native batch result. The batch may have been accepted.")
 	}
 	contract, err := json.Marshal(kernel.DurableDocument{
 		Version: resources.DurableContractVersion, Source: request.source.Bytes(), Effective: plan.body,
 		Result: result, Binding: p.Model, Serving: plan.serving,
 	})
 	if err != nil {
-		return kernel.AcceptedBatch{}, s.kernel.BatchSubmissionUnknown(ctx, plan.id, "The accepted batch contract could not be encoded.")
+		return pinned.AcceptedBatch{}, s.pinned.BatchSubmissionUnknown(ctx, plan.id, "The accepted batch contract could not be encoded.")
 	}
-	return kernel.AcceptedBatch{UpstreamID: upstreamID, State: adoption.State, Metadata: kernel.DurableMetadata(p.Model), Expected: batchExpectedResults(result), Contract: contract}, nil
+	return pinned.AcceptedBatch{UpstreamID: upstreamID, State: adoption.State, Metadata: pinned.DurableMetadata(p.Model), Expected: batchExpectedResults(result), Contract: contract}, nil
 }
