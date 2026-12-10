@@ -264,8 +264,8 @@ func TestReadWritesActiveAllowanceFromMiniMaxRemains(t *testing.T) {
 		if seen.Header.Get("Authorization") != "Bearer token" {
 			t.Fatalf("profile %q remains must carry the authorized bearer credential, got %v", tc.profile, seen.Header)
 		}
-		if ua := seen.Header.Get("User-Agent"); ua != code.ClaudeCLIUserAgent {
-			t.Fatalf("profile %q remains User-Agent = %q, want %q", tc.profile, ua, code.ClaudeCLIUserAgent)
+		if ua := seen.Header.Get("User-Agent"); ua != minimaxUserAgent {
+			t.Fatalf("profile %q remains User-Agent = %q, want %q", tc.profile, ua, minimaxUserAgent)
 		}
 		if len(store.observed) != 1 || len(store.completed) != 1 {
 			t.Fatalf("profile %q observed %v completed %v", tc.profile, store.observed, store.completed)

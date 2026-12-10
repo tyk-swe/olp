@@ -244,7 +244,7 @@ func (m Management) registerAgents(mux *http.ServeMux) {
 }
 
 func (m Management) registerRouting(mux *http.ServeMux) *routes.Server {
-	releaseadmin.NewAPI(m.Access, m.core.rt).Register(mux)
+	releaseadmin.NewAPI(m.Access).Register(mux)
 	cacheadmin.NewAPI(m.Access, m.core.responseCache).Register(mux)
 	(&catalog.Server{Access: m.Access, Runtime: m.core.rt, AuthenticateKey: m.catalogAuthority, Origin: m.Access.Origin}).Register(mux)
 	routeServer := &routes.Server{Access: m.Access, Catalog: m.documents.catalog}

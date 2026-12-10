@@ -7,7 +7,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/tyk-swe/olp/internal/gateway/duplex"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
 	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
@@ -66,7 +65,7 @@ func (s surface) route(r *http.Request, x *kernel.Call, authority keyauthority.A
 }
 
 func upstreamPath(r *http.Request, route *routing.Route) (string, url.Values, *fault.Error) {
-	if duplex.RealtimeUpgrade(r) {
+	if isWebSocketUpgrade(r) {
 		return "", nil, fault.InvalidRequest("passthrough_websocket_refused", "Pass-through routes do not accept WebSocket upgrades.", nil)
 	}
 	if r.URL.IsAbs() || r.URL.Host != "" || r.URL.Fragment != "" {
@@ -102,6 +101,10 @@ func pathRefused() *fault.Error {
 
 func pathMismatch() *fault.Error {
 	return fault.NotFoundError("route_not_found", "The pass-through path does not match this route.")
+}
+
+func isWebSocketUpgrade(r *http.Request) bool {
+	return strings.EqualFold(r.Header.Get("Upgrade"), "websocket") || strings.Contains(strings.ToLower(r.Header.Get("Connection")), "upgrade")
 }
 
 func passthroughSuffix(r *http.Request) (string, bool) {

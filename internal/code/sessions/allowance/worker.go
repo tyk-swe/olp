@@ -21,10 +21,11 @@ import (
 const ReadFreshFor = 5 * time.Minute
 
 const (
-	readEvery       = 15 * time.Second
-	readTimeout     = 30 * time.Second
-	readsPerPass    = 50
-	allowanceLockID = int64(0x4f4c505f414c5752)
+	readEvery        = 15 * time.Second
+	readTimeout      = 30 * time.Second
+	readsPerPass     = 50
+	allowanceLockID  = int64(0x4f4c505f414c5752)
+	minimaxUserAgent = "claude-cli/2.1.332 (external, cli)"
 )
 
 type DueAccount struct {
@@ -287,7 +288,7 @@ func (r *Reader) fetchMiniMax(ctx context.Context, entry DueAccount, now time.Ti
 	}
 	headers := auth.Headers.Clone()
 	headers.Set("Accept", "application/json")
-	headers.Set("User-Agent", code.ClaudeCLIUserAgent)
+	headers.Set("User-Agent", minimaxUserAgent)
 	body, ok := r.fetchJSON(ctx, entry, targetURL, headers)
 	if !ok {
 		return code.Allowance{}, false

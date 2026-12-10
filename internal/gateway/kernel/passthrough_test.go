@@ -179,3 +179,18 @@ func TestPassthroughClassifiesResponseFailuresAfterCancellation(t *testing.T) {
 		})
 	}
 }
+
+func TestPassthroughRefusesPartialWebSocketUpgrade(t *testing.T) {
+	rec := runPassthroughCase(t, passthroughCase{
+		name:     "partial websocket upgrade",
+		method:   http.MethodPost,
+		path:     passthroughURL,
+		key:      fullKey,
+		body:     "opaque-body",
+		headers:  map[string]string{"Upgrade": "websocket"},
+		upstream: func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) },
+	})
+	if rec.Status != http.StatusBadRequest || len(rec.Envelopes) != 1 || rec.Envelopes[0].ErrorClass != "passthrough_websocket_refused" || rec.Upstream != 0 || len(rec.Forwarded) != 0 {
+		t.Fatalf("partial websocket upgrade = %+v, want 400 passthrough_websocket_refused with 0 upstream calls", rec)
+	}
+}

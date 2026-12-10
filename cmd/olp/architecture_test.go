@@ -63,6 +63,24 @@ func TestArchitectureBoundaries(t *testing.T) {
 
 	for _, p := range pkgs {
 		ip := trim(p.ImportPath)
+		if ip == "internal/routing" || strings.HasPrefix(ip, "internal/routing/") {
+			for _, rawDep := range p.Deps {
+				dep := trim(rawDep)
+				if dep == "internal/access" || dep == "internal/access/authz" || dep == "internal/access/httpkit" ||
+					dep == "internal/release" || strings.HasPrefix(dep, "internal/release/") {
+					t.Errorf("routing transitive boundary violation: %s depends on %s", ip, dep)
+				}
+			}
+		}
+		if ip == "internal/usage/rates" {
+			for _, rawDep := range p.Deps {
+				dep := trim(rawDep)
+				if strings.Contains(dep, "github.com/jackc/pgx") ||
+					dep == "internal/platform/database" || strings.HasPrefix(dep, "internal/platform/database/") {
+					t.Errorf("rates boundary violation: %s depends on %s", ip, dep)
+				}
+			}
+		}
 		for _, rawImp := range p.Imports {
 			imp := trim(rawImp)
 

@@ -8,14 +8,13 @@ import (
 	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/access/httpkit"
 	"github.com/tyk-swe/olp/internal/platform/database"
-	"github.com/tyk-swe/olp/internal/release"
 )
 
 type API struct {
 	server *access.Server
 }
 
-func NewAPI(server *access.Server, _ *release.Manager) *API {
+func NewAPI(server *access.Server) *API {
 	return &API{server: server}
 }
 

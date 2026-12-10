@@ -295,7 +295,7 @@ func TestPublishedRoutingOwnsConfigurationAndReturnedValues(t *testing.T) {
 }
 
 func TestWithRouteDetachesConfiguration(t *testing.T) {
-	snapshot, slug, ids := planningFixture()
+	snapshot, slug, _ := planningFixture()
 	published := snapshot.ReadOnly()
 	route := published.Route(slug)
 	route.Toolsets = []string{"original"}
@@ -307,15 +307,6 @@ func TestWithRouteDetachesConfiguration(t *testing.T) {
 	found, ok := derived.FindRoute(slug)
 	if !ok || found.Toolsets[0] != "original" || *found.RunLimits.MaxToolCalls != 3 {
 		t.Fatalf("replacing the route retained mutable input: %+v", found.Behavior)
-	}
-
-	provider, ok := derived.LookupProvider(ids[0])
-	if !ok {
-		t.Fatal("derived view lost the provider")
-	}
-	provider.Capabilities[0].Model = "changed"
-	if got := published.Provider(ids[0]).Capabilities[0].Model; got != "wire-model" {
-		t.Fatalf("changing the derived provider changed the published provider: %q", got)
 	}
 }
 

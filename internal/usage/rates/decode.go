@@ -5,8 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-
-	"github.com/jackc/pgx/v5"
 )
 
 // DecodePriceRowJSON decodes a PostgreSQL to_jsonb(olp.prices) or
@@ -126,7 +124,11 @@ const PriceRowColumns = `p.provider_kind, p.vendor_id, p.model, p.operation,
  p.training_per_million::text, p.storage_per_gib_day::text, p.cache_storage_per_million_token_hour::text,
  p.container_per_session::text`
 
-func ScanPriceRow(row pgx.Row, label string, prefix ...any) (*Price, error) {
+type RowScanner interface {
+	Scan(dest ...any) error
+}
+
+func ScanPriceRow(row RowScanner, label string, prefix ...any) (*Price, error) {
 	var p Price
 	var kind, model, operation, currency *string
 	var toolCalls, tiers, windows, containerSessions *string

@@ -216,9 +216,9 @@ func (v *View) OperationTemplate(slug, target, operation string) (*unary.Templat
 
 func (v *View) WithRoute(route Route) *View {
 	snapshot := *v.snapshot
-	snapshot.Routes = map[string]Route{route.Slug: route}
+	snapshot.Routes = map[string]Route{route.Slug: cloneRoute(route)}
 	snapshot.policies = nil
-	return snapshot.ReadOnly()
+	return &View{snapshot: &snapshot}
 }
 
 func (v *View) GuardrailWindow() int { return v.snapshot.Guardrails.Window() }

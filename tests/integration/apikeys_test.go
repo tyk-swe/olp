@@ -218,7 +218,7 @@ func TestDelegationOptionsHideUnreachableKeysAndAnswerBesideAManagementWrite(t *
 		if err := runtime.Refresh(t.Context()); err != nil {
 			t.Fatal(err)
 		}
-		releaseadmin.NewAPI(server, runtime).Register(mux)
+		releaseadmin.NewAPI(server).Register(mux)
 		delegationadmin.NewAPI(server, runtime, security.auth).Register(mux)
 	})
 	owner := manager.as(t, ownerID)
