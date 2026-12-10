@@ -23,6 +23,9 @@ type RetainedHooks struct {
 type surface struct {
 	kernel     *kernel.Server
 	store      *resources.Store
+	contracts  *resources.ContractStore
+	lifecycle  *resources.LifecycleStore
+	gemini     *resources.GeminiStore
 	spool      *staging.Spool
 	batches    *batches.Store
 	lineDigest func(string) ([]byte, bool)
@@ -58,6 +61,9 @@ func Register(k *kernel.Server, mux *http.ServeMux, deps kernel.Dependencies, ca
 	s := surface{
 		kernel:     k,
 		store:      deps.Resources,
+		contracts:  deps.Contracts,
+		lifecycle:  deps.Lifecycle,
+		gemini:     deps.Gemini,
 		spool:      deps.Staging,
 		batches:    deps.Batches,
 		lineDigest: batch.LineDigest(deps.Digester),
@@ -74,7 +80,7 @@ func Register(k *kernel.Server, mux *http.ServeMux, deps kernel.Dependencies, ca
 		mux.HandleFunc("GET /v1/batches/{id}", s.getBatch)
 		mux.HandleFunc("POST /v1/batches/{id}/cancel", s.cancelBatch)
 	}
-	if deps.Resources.Encrypted() {
+	if deps.Contracts.Encrypted() {
 		mux.HandleFunc("GET /v1/continuations/{id}", s.recoverContinuation)
 		mux.HandleFunc("GET /v1/continuation-submissions/{submission}", s.recoverContinuation)
 	}

@@ -16,8 +16,8 @@ import (
 
 type liveSurface struct{ kernel *kernel.Server }
 
-func Register(k *kernel.Server, mux *http.ServeMux, catalog *models.Handler, store *resources.Store, spool *staging.Spool, resolver *resources.Resolver, admission snapshotInstaller, digester batch.Digester) {
-	state := newStateSurface(k, store, spool, digester)
+func Register(k *kernel.Server, mux *http.ServeMux, catalog *models.Handler, store *resources.Store, gemini *resources.GeminiStore, contracts *resources.ContractStore, spool *staging.Spool, resolver *resources.Resolver, admission snapshotInstaller, digester batch.Digester) {
+	state := newStateSurface(k, store, gemini, contracts, spool, digester)
 	mux.HandleFunc("POST /gemini/v1beta/decisions", k.InferenceHandler(wire.GeminiDecisions))
 	for _, prefix := range []string{"/gemini/v1", "/gemini/v1beta"} {
 		mux.HandleFunc("GET "+prefix+"/models", catalog.Native)
@@ -64,7 +64,7 @@ func Register(k *kernel.Server, mux *http.ServeMux, catalog *models.Handler, sto
 
 	state.register(mux)
 
-	interactions := interactionsSurface{kernel: k, store: store, resolver: resolver, admission: admission}
+	interactions := interactionsSurface{kernel: k, store: contracts, resolver: resolver, admission: admission}
 	interactions.register(mux)
 
 	live := liveSurface{kernel: k}

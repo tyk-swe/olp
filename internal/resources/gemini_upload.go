@@ -13,30 +13,30 @@ import (
 	"github.com/tyk-swe/olp/internal/platform/secrets"
 )
 
-func (s *Store) PutGeminiUploadSession(ctx context.Context, resource *Resource, uploadURL string) (*Resource, error) {
+func (s *GeminiStore) PutGeminiUploadSession(ctx context.Context, contracts *ContractStore, resource *Resource, uploadURL string) (*Resource, error) {
 	now := time.Now()
-	if !s.Encrypted() || resource == nil || resource.Kind != KindGeminiUpload ||
+	if !contracts.Encrypted() || resource == nil || resource.Kind != KindGeminiUpload ||
 		resource.UUID == uuid.Nil || resource.ExpiresAt == nil || !resource.ExpiresAt.After(now) ||
 		resource.ExpiresAt.After(now.Add(time.Hour)) || uploadURL == "" {
 		return nil, ErrContract
 	}
 	return withTxValue(ctx, s.pool, func(tx pgx.Tx) (*Resource, error) {
-		out, err := s.PutTx(ctx, tx, resource)
+		out, err := putResource(ctx, tx, resource)
 		if err != nil {
 			return nil, err
 		}
-		if err := s.keys.Store(ctx, tx, s.installation, out.UUID.String(), secrets.ProviderUploadSession, []byte(uploadURL), out.ExpiresAt); err != nil {
+		if err := contracts.keys.Store(ctx, tx, contracts.installation, out.UUID.String(), secrets.ProviderUploadSession, []byte(uploadURL), out.ExpiresAt); err != nil {
 			return nil, err
 		}
 		return out, nil
 	})
 }
 
-func (s *Store) ReadGeminiUploadURL(ctx context.Context, id uuid.UUID) (string, error) {
-	if !s.Encrypted() || id == uuid.Nil {
+func (s *GeminiStore) ReadGeminiUploadURL(ctx context.Context, contracts *ContractStore, id uuid.UUID) (string, error) {
+	if !contracts.Encrypted() || id == uuid.Nil {
 		return "", ErrContract
 	}
-	plain, err := s.keys.Read(ctx, s.pool, s.installation, id.String(), secrets.ProviderUploadSession)
+	plain, err := contracts.keys.Read(ctx, s.pool, contracts.installation, id.String(), secrets.ProviderUploadSession)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", ErrNotFound
 	}
@@ -83,8 +83,8 @@ func closeGeminiUploadTx(ctx context.Context, tx pgx.Tx, owner string, sessionID
 	return secrets.Delete(ctx, tx, secrets.ProviderUploadSession, sessionID.String())
 }
 
-func (s *Store) FinalizeGeminiUpload(ctx context.Context, owner string, sessionID uuid.UUID, finalOffset int64, file *Resource) (*Resource, error) {
-	if !s.Encrypted() || sessionID == uuid.Nil || file == nil || file.Kind != KindGeminiFile || file.APIKeyID != owner {
+func (s *GeminiStore) FinalizeGeminiUpload(ctx context.Context, contracts *ContractStore, owner string, sessionID uuid.UUID, finalOffset int64, file *Resource) (*Resource, error) {
+	if !contracts.Encrypted() || sessionID == uuid.Nil || file == nil || file.Kind != KindGeminiFile || file.APIKeyID != owner {
 		return nil, ErrContract
 	}
 	offsetMeta, err := json.Marshal(struct {
@@ -97,7 +97,7 @@ func (s *Store) FinalizeGeminiUpload(ctx context.Context, owner string, sessionI
 		if err := lockActiveGeminiUpload(ctx, tx, owner, sessionID, finalOffset); err != nil {
 			return nil, err
 		}
-		created, err := s.PutTx(ctx, tx, file)
+		created, err := putResource(ctx, tx, file)
 		if err != nil {
 			return nil, err
 		}

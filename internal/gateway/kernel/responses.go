@@ -68,7 +68,7 @@ func (s *Server) responsesStateGate(ctx context.Context, x *Call, authority keya
 	if s.deps.Resources == nil {
 		return fault.ServerError(http.StatusServiceUnavailable, "provider_state_unavailable", "Provider state is not configured on this installation.")
 	}
-	if route, ok := x.request.release.Snapshot().LookupRoute(parsed.Route); ok && route.Fidelity.Strict() && !s.deps.Resources.Encrypted() {
+	if route, ok := x.request.release.Snapshot().LookupRoute(parsed.Route); ok && route.Fidelity.Strict() && !s.deps.Contracts.Encrypted() {
 		return fault.ServerError(http.StatusServiceUnavailable, "provider_state_unavailable", "Strict retained Responses requires encrypted resource authority.")
 	}
 	x.providerState = true

@@ -13,6 +13,7 @@ import (
 	"github.com/tyk-swe/olp/internal/access/httpkit"
 	"github.com/tyk-swe/olp/internal/agents"
 	"github.com/tyk-swe/olp/internal/agents/a2a"
+	delegationadmin "github.com/tyk-swe/olp/internal/agents/delegation/admin"
 	"github.com/tyk-swe/olp/internal/agents/investigations"
 	"github.com/tyk-swe/olp/internal/agents/publications"
 	"github.com/tyk-swe/olp/internal/agents/runs"
@@ -56,10 +57,12 @@ import (
 	"github.com/tyk-swe/olp/internal/providers/grants"
 	"github.com/tyk-swe/olp/internal/providers/grants/personal"
 	"github.com/tyk-swe/olp/internal/release"
+	releaseadmin "github.com/tyk-swe/olp/internal/release/admin"
 	resourcesadmin "github.com/tyk-swe/olp/internal/resources/admin"
-	"github.com/tyk-swe/olp/internal/resources/retrieval"
+	retrievaladmin "github.com/tyk-swe/olp/internal/retrieval/admin"
 	"github.com/tyk-swe/olp/internal/routes"
 	"github.com/tyk-swe/olp/internal/routes/catalog"
+	"github.com/tyk-swe/olp/internal/routes/simulate"
 	"github.com/tyk-swe/olp/internal/routing"
 	"github.com/tyk-swe/olp/internal/usage/billing/imports"
 	"github.com/tyk-swe/olp/internal/usage/billing/reconcile"
@@ -172,7 +175,6 @@ func (m Management) registerGuardrails(mux *http.ServeMux) {
 		return results, guardrailsHTTPError(err)
 	}).Register(mux)
 	attachment.NewAPI(m.Access, publishRuntime).Register(mux)
-	routes.RegisterGuardrailPreview(m.Access, mux, m.core.rt.Release)
 }
 
 func guardrailsMember(p authz.Principal) kernel.Member {
@@ -208,6 +210,7 @@ func (m Management) registerAgents(mux *http.ServeMux) {
 	runs.NewManagement(m.Access).Register(mux)
 	tasks.NewManagement(m.Access).Register(mux)
 	investigations.NewManagement(m.Access).Register(mux)
+	delegationadmin.NewAPI(m.Access, m.core.rt, m.core.auth).Register(mux)
 	mcpServers := registration.New(m.Access, m.core.policy, registration.NewExecutables(m.core.mcpExecutables, m.Access.Pool), m.installationSecrets(), publishRuntime)
 	mcpServers.Register(mux)
 	accounting.NewAPI(m.Access).Register(mux)
@@ -215,17 +218,17 @@ func (m Management) registerAgents(mux *http.ServeMux) {
 }
 
 func (m Management) registerRouting(mux *http.ServeMux) *routes.Server {
-	release.NewAPI(m.Access, m.core.rt, m.core.auth).Register(mux)
+	releaseadmin.NewAPI(m.Access, m.core.rt).Register(mux)
 	cacheadmin.NewAPI(m.Access, m.core.responseCache).Register(mux)
 	(&catalog.Server{Access: m.Access, Runtime: m.core.rt, AuthenticateKey: m.catalogAuthority, Origin: m.Access.Origin}).Register(mux)
-	routeServer := &routes.Server{
-		Access: m.Access, DurableContinuation: m.core.keys != nil, InlineMedia: m.serving.gateway.InlineMediaLimits(),
-		Workflows: m.serving.gateway.WorkflowResolver(), WorkflowRelease: m.core.rt.Release,
-		Inputs: m.core.rt.RoutingInputs, Region: m.core.rt.Region(),
-		Catalog: m.documents.catalog,
-		Supply:  m.routeSupply(), Fleet: m.fleetHealth(),
-	}
+	routeServer := &routes.Server{Access: m.Access, Catalog: m.documents.catalog}
 	routeServer.Register(mux)
+	simulate.NewAPI(m.Access, simulate.Config{
+		DurableContinuation: m.core.keys != nil, InlineMedia: m.serving.gateway.InlineMediaLimits(),
+		Workflows: m.serving.gateway.WorkflowResolver(), Release: m.core.rt.Release,
+		Inputs: m.core.rt.RoutingInputs, Region: m.core.rt.Region(),
+		Supply: m.routeSupply(), Fleet: m.fleetHealth(),
+	}).Register(mux)
 	return routeServer
 }
 
@@ -282,7 +285,7 @@ func playgroundCaller(principal authz.Principal) playground.Caller {
 }
 
 func (m Management) registerInference(mux *http.ServeMux) {
-	retrieval.NewAPI(m.Access).Register(mux)
+	retrievaladmin.NewAPI(m.Access).Register(mux)
 	runner := playground.New(m.serving.gateway)
 	playgroundLimits := []access.RouteOption{access.MaxBody(playground.BodyLimit), access.Deadline(playground.Timeout)}
 	m.Access.Route(mux, "POST /api/v1/playground", func(r *http.Request, principal authz.Principal) (httpkit.Reply, error) {

@@ -106,7 +106,7 @@ func (s *Server) BeginBatch(ctx context.Context, x *Call, authorityID string, p 
 		s.abandonBatch(ctx, resource.UUID)
 		return batchSubmission{}, DurableError(err)
 	}
-	if err = s.deps.Resources.StageDurableContract(ctx, resource.UUID, payload, resource.ExpiresAt); err != nil {
+	if err = s.deps.Contracts.StageDurableContract(ctx, resource.UUID, payload, resource.ExpiresAt); err != nil {
 		s.abandonBatch(ctx, resource.UUID)
 		return batchSubmission{}, fault.ServerError(http.StatusInternalServerError, "internal_error", "The native batch contract could not be staged.")
 	}
@@ -198,7 +198,7 @@ func (s *Server) commitAcceptedBatch(ctx context.Context, submission batchSubmis
 	if expected == nil {
 		expected = accepted.Expected
 	}
-	return s.deps.Batches.ActivateResource(ctx, s.deps.Resources, &resource, accepted.Contract, expected)
+	return s.deps.Batches.ActivateResource(ctx, s.deps.Resources, s.deps.Contracts, &resource, accepted.Contract, expected)
 }
 
 func (s *Server) RequireBatchEvidenceSettled(ctx context.Context, resourceID uuid.UUID) *fault.Error {

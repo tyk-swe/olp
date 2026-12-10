@@ -224,7 +224,7 @@ func (s surface) mapUpstreamFile(ctx context.Context, owner *resources.Resource,
 		resource.ExpiresAt = owner.ExpiresAt
 		source := kernel.MustJSON(map[string]string{"batch_id": owner.ID, "upstream_file_id": upstreamID})
 		payload := kernel.MustJSON(kernel.DurableDocument{Version: version, Source: source, Binding: kernel.ResourceModel(owner), Serving: batch.Serving})
-		created, err := s.store.PutDurableContract(ctx, resource, payload)
+		created, err := s.contracts.PutDurableContract(ctx, resource, payload)
 		if err == nil {
 			return created, nil
 		}

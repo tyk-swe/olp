@@ -16,7 +16,7 @@ const profile = "gemini-interactions"
 
 type interactionsSurface struct {
 	kernel    *kernel.Server
-	store     *resources.Store
+	store     *resources.ContractStore
 	resolver  *resources.Resolver
 	admission snapshotInstaller
 }

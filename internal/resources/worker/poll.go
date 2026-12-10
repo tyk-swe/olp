@@ -202,7 +202,7 @@ func (w *Worker) observePollResponse(ctx context.Context, settlements settlement
 	if err := resources.EnrichRetained(&observed, e, document, now); err != nil {
 		return "invalid_observation"
 	}
-	resStore := w.resourceClient()
+	resStore := w.Retained
 	if resStore == nil {
 		return "model_discovery_failed"
 	}

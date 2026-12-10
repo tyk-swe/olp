@@ -14,6 +14,12 @@ type API struct{ server *access.Server }
 func NewAPI(server *access.Server) *API { return &API{server: server} }
 
 func (a *API) Register(mux *http.ServeMux) {
+	a.server.Route(mux, "GET /api/v1/code/routes", a.codeRoutes)
+	a.server.Route(mux, "POST /api/v1/code/routes", a.writeCodeRoute)
+	a.server.Route(mux, "PUT /api/v1/code/routes/{id}", a.writeCodeRoute)
+	a.server.Route(mux, "POST /api/v1/code/routes/{id}/publish", a.publishCodeRoute)
+	a.server.Route(mux, "GET /api/v1/code/routes/{id}/revisions", a.codeRevisions)
+	a.server.Route(mux, "GET /api/v1/code/routes/{id}/client-config", a.codeClientConfiguration)
 	a.server.Route(mux, "GET /api/v1/code/pools", a.pools)
 	a.server.Route(mux, "POST /api/v1/code/pools", a.writePool)
 	a.server.Route(mux, "PUT /api/v1/code/pools/{id}", a.writePool)

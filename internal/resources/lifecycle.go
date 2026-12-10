@@ -10,6 +10,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/retained"
@@ -44,8 +45,17 @@ const (
 	lifecycleMutation
 )
 
+type LifecycleStore struct {
+	pool     *pgxpool.Pool
+	retained *RetainedStore
+}
+
+func NewLifecycleStore(pool *pgxpool.Pool) *LifecycleStore {
+	return &LifecycleStore{pool: pool, retained: NewRetainedStore(pool)}
+}
+
 type Lifecycle struct {
-	store      *Store
+	store      *LifecycleStore
 	resource   *Resource
 	submission Submission
 	action     lifecycleAction
@@ -57,7 +67,7 @@ type preparedLifecycle struct {
 	fresh    bool
 }
 
-func (s *Store) BeginCreate(ctx context.Context, candidate *Resource, submission Submission) (*Lifecycle, error) {
+func (s *LifecycleStore) BeginCreate(ctx context.Context, candidate *Resource, submission Submission) (*Lifecycle, error) {
 	prepared, err := s.prepareLifecycle(ctx, candidate, submission)
 	if err != nil {
 		return nil, err
@@ -65,14 +75,14 @@ func (s *Store) BeginCreate(ctx context.Context, candidate *Resource, submission
 	return &Lifecycle{store: s, resource: prepared.resource, submission: submission, action: lifecycleCreate, fresh: prepared.fresh}, nil
 }
 
-func (s *Store) BeginMutation(ctx context.Context, resource *Resource, submission Submission) (*Lifecycle, error) {
-	if err := s.prepareRetainedMutation(ctx, resource, submission.Operation, submission.Key, submission.Digest, true); err != nil {
+func (s *LifecycleStore) BeginMutation(ctx context.Context, resource *Resource, submission Submission) (*Lifecycle, error) {
+	if err := s.retained.prepareRetainedMutation(ctx, resource, submission.Operation, submission.Key, submission.Digest, true); err != nil {
 		return nil, err
 	}
 	return &Lifecycle{store: s, resource: resource, submission: submission, action: lifecycleMutation}, nil
 }
 
-func (s *Store) BeginDeletion(ctx context.Context, resource *Resource) (*Lifecycle, error) {
+func (s *LifecycleStore) BeginDeletion(ctx context.Context, resource *Resource) (*Lifecycle, error) {
 	if resource == nil || resource.Kind != "context_cache" {
 		return nil, ErrContract
 	}
@@ -82,7 +92,7 @@ func (s *Store) BeginDeletion(ctx context.Context, resource *Resource) (*Lifecyc
 	}
 	key := identity.String()
 	digest := sha256.Sum256([]byte(resource.ID + ":delete:" + key))
-	if err := s.prepareRetainedMutation(ctx, resource, "context_cache:delete", key, digest[:], false); err != nil {
+	if err := s.retained.prepareRetainedMutation(ctx, resource, "context_cache:delete", key, digest[:], false); err != nil {
 		return nil, err
 	}
 	return &Lifecycle{
@@ -93,8 +103,8 @@ func (s *Store) BeginDeletion(ctx context.Context, resource *Resource) (*Lifecyc
 	}, nil
 }
 
-func (s *Store) OpenOwned(ctx context.Context, kind, owner, id string) (*Lifecycle, error) {
-	resource, err := s.Get(ctx, kind, owner, id)
+func (s *LifecycleStore) OpenOwned(ctx context.Context, kind, owner, id string) (*Lifecycle, error) {
+	resource, err := getResource(ctx, s.pool, kind, owner, id)
 	if err != nil {
 		return nil, err
 	}
@@ -120,7 +130,7 @@ func (l *Lifecycle) Close(ctx context.Context) error {
 	case lifecycleCreate:
 		return l.store.unknownLifecycle(ctx, l.resource.UUID)
 	case lifecycleMutation:
-		return l.store.unknownRetainedMutation(ctx, l.resource.UUID, l.submission.Key, l.submission.Operation)
+		return l.store.retained.unknownRetainedMutation(ctx, l.resource.UUID, l.submission.Key, l.submission.Operation)
 	default:
 		return nil
 	}
@@ -130,7 +140,7 @@ func (l *Lifecycle) Reject(ctx context.Context) error {
 	if l == nil || l.action == lifecycleRead {
 		return nil
 	}
-	return l.store.rejectRetained(ctx, l.resource, l.submission.Key, l.submission.Operation, l.action == lifecycleCreate)
+	return l.store.retained.rejectRetained(ctx, l.resource, l.submission.Key, l.submission.Operation, l.action == lifecycleCreate)
 }
 
 func (l *Lifecycle) AcceptMutation(ctx context.Context) error {
@@ -140,13 +150,13 @@ func (l *Lifecycle) AcceptMutation(ctx context.Context) error {
 	if l.action != lifecycleMutation {
 		return ErrSubmissionConflict
 	}
-	return l.store.acceptRetainedMutation(ctx, l.resource.UUID, l.submission.Key, l.submission.Operation)
+	return l.store.retained.acceptRetainedMutation(ctx, l.resource.UUID, l.submission.Key, l.submission.Operation)
 }
 
 type PreparedCreation struct {
 	resource *Resource
 	children []*Resource
-	store    *Store
+	store    *LifecycleStore
 }
 
 func (p *PreparedCreation) Resource() *Resource { return p.resource }
@@ -181,7 +191,7 @@ func (l *Lifecycle) PrepareCreated(result CreationResult) (*PreparedCreation, er
 	return &PreparedCreation{resource: &resource, children: children, store: l.store}, nil
 }
 
-func (s *Store) LookupLifecycle(ctx context.Context, owner string, submission Submission) (*Resource, error) {
+func (s *LifecycleStore) LookupLifecycle(ctx context.Context, owner string, submission Submission) (*Resource, error) {
 	return lookupLifecycle(ctx, s.pool, owner, submission)
 }
 
@@ -205,7 +215,7 @@ func lookupLifecycle(ctx context.Context, query resourceRowQuerier, owner string
 	return scan(query.QueryRow(ctx, `SELECT `+columns+` FROM olp.provider_resources WHERE id=$1 AND api_key_id=$2`, id, owner))
 }
 
-func (s *Store) prepareLifecycle(ctx context.Context, resource *Resource, submission Submission) (preparedLifecycle, error) {
+func (s *LifecycleStore) prepareLifecycle(ctx context.Context, resource *Resource, submission Submission) (preparedLifecycle, error) {
 	operation, key, digest := submission.Operation, submission.Key, submission.Digest
 	if resource == nil || len(key) < 1 || len(key) > 128 || len(digest) != 32 {
 		return preparedLifecycle{}, ErrSubmissionConflict
@@ -231,7 +241,7 @@ func (s *Store) prepareLifecycle(ctx context.Context, resource *Resource, submis
 		}
 		candidate.UpstreamID = "pending:" + candidate.UUID.String()
 		candidate.State = "submitting"
-		out, err := s.PutTx(ctx, tx, &candidate)
+		out, err := putResource(ctx, tx, &candidate)
 		if err != nil {
 			return preparedLifecycle{}, err
 		}
@@ -240,14 +250,14 @@ func (s *Store) prepareLifecycle(ctx context.Context, resource *Resource, submis
 		}
 		persisted := *out
 		persisted.RetainedAccounting = resource.RetainedAccounting
-		if err = s.prepareRetainedTx(ctx, tx, &persisted); err != nil {
+		if err = s.retained.prepareRetainedTx(ctx, tx, &persisted); err != nil {
 			return preparedLifecycle{}, err
 		}
 		return preparedLifecycle{resource: out, fresh: true}, nil
 	})
 }
 
-func (s *Store) dispatchLifecycle(ctx context.Context, id uuid.UUID) error {
+func (s *LifecycleStore) dispatchLifecycle(ctx context.Context, id uuid.UUID) error {
 	tag, err := s.pool.Exec(ctx, `UPDATE olp.retained_submissions SET state='dispatched',updated_at=now() WHERE resource_id=$1 AND state='prepared'`, id)
 	if err != nil {
 		return err
@@ -258,12 +268,12 @@ func (s *Store) dispatchLifecycle(ctx context.Context, id uuid.UUID) error {
 	return nil
 }
 
-func (s *Store) unknownLifecycle(ctx context.Context, id uuid.UUID) error {
+func (s *LifecycleStore) unknownLifecycle(ctx context.Context, id uuid.UUID) error {
 	_, err := s.pool.Exec(ctx, `WITH changed AS (UPDATE olp.retained_submissions SET state='submission_unknown',updated_at=now() WHERE resource_id=$1 AND state='dispatched' RETURNING resource_id) UPDATE olp.provider_resources SET state='submission_unknown',updated_at=now() WHERE id IN (SELECT resource_id FROM changed)`, id)
 	return err
 }
 
-func (s *Store) completeLifecycleChildren(ctx context.Context, r *Resource, children []*Resource) error {
+func (s *LifecycleStore) completeLifecycleChildren(ctx context.Context, r *Resource, children []*Resource) error {
 	if r == nil || r.UpstreamID == "" || len(r.UpstreamID) > 512 || len(r.Metadata) > metadataLimit {
 		return ErrContract
 	}
@@ -281,7 +291,7 @@ func (s *Store) completeLifecycleChildren(ctx context.Context, r *Resource, chil
 			return time.Time{}, fmt.Errorf("complete retained resource: %w", err)
 		}
 		for _, child := range children {
-			if _, err = s.PutTx(ctx, tx, child); err != nil {
+			if _, err = putResource(ctx, tx, child); err != nil {
 				return time.Time{}, err
 			}
 		}
@@ -294,17 +304,9 @@ func (s *Store) completeLifecycleChildren(ctx context.Context, r *Resource, chil
 	return nil
 }
 
-func (s *Store) GetByUUID(ctx context.Context, id uuid.UUID, owner string) (*Resource, error) {
-	r, err := scan(s.pool.QueryRow(ctx, `SELECT `+columns+` FROM olp.provider_resources WHERE id=$1 AND api_key_id=$2`, id, owner))
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, ErrNotFound
-	}
-	return r, err
-}
-
 // A correlated in-flight submission keeps its original ownership and billing
 // pins and queues reconciliation rather than inserting a duplicate identity.
-func (s *Store) BindDiscovered(ctx context.Context, child *Resource, submission ...uuid.UUID) (*Resource, error) {
+func (s *LifecycleStore) BindDiscovered(ctx context.Context, child *Resource, submission ...uuid.UUID) (*Resource, error) {
 	if child == nil || child.ParentID == nil {
 		return nil, ErrContract
 	}
@@ -312,7 +314,7 @@ func (s *Store) BindDiscovered(ctx context.Context, child *Resource, submission 
 		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1,0))`, child.APIKeyID+":"+child.ParentID.String()+":"+child.Kind+":"+child.UpstreamID); err != nil {
 			return nil, err
 		}
-		bound, err := s.getByUpstream(ctx, tx, child.NativeIdentity(), newestUpstream())
+		bound, err := getByUpstream(ctx, tx, child.NativeIdentity(), newestUpstream())
 		if err == nil {
 			return bound, nil
 		}
@@ -325,11 +327,11 @@ func (s *Store) BindDiscovered(ctx context.Context, child *Resource, submission 
 				return original, err
 			}
 		}
-		return s.PutTx(ctx, tx, child)
+		return putResource(ctx, tx, child)
 	})
 }
 
-func (s *Store) bindPendingSubmission(ctx context.Context, tx pgx.Tx, child *Resource, submissionID uuid.UUID) (*Resource, bool, error) {
+func (s *LifecycleStore) bindPendingSubmission(ctx context.Context, tx pgx.Tx, child *Resource, submissionID uuid.UUID) (*Resource, bool, error) {
 	original, err := scan(tx.QueryRow(ctx, `SELECT `+columns+` FROM olp.provider_resources WHERE id=$1 AND api_key_id=$2`, submissionID, child.APIKeyID))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, false, nil
@@ -361,7 +363,7 @@ func (s *Store) bindPendingSubmission(ctx context.Context, tx pgx.Tx, child *Res
 		}
 		return current, true, nil
 	case "dispatched", "submission_unknown":
-		if err := s.Settlements().RequestReconciliationTx(ctx, tx, original.UUID, child.UpstreamID); err != nil {
+		if err := NewSettlementStore(s.pool).RequestReconciliationTx(ctx, tx, original.UUID, child.UpstreamID); err != nil {
 			return nil, false, err
 		}
 		return original, true, nil

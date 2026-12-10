@@ -10,6 +10,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/tyk-swe/olp/internal/usage"
 	"github.com/tyk-swe/olp/internal/usage/ingest"
@@ -61,7 +62,15 @@ type lockedSettlement struct {
 	leaseActive   bool
 }
 
-func (s *Store) prepareRetainedTx(ctx context.Context, tx pgx.Tx, r *Resource) error {
+type RetainedStore struct {
+	pool *pgxpool.Pool
+}
+
+func NewRetainedStore(pool *pgxpool.Pool) *RetainedStore {
+	return &RetainedStore{pool: pool}
+}
+
+func (s *RetainedStore) prepareRetainedTx(ctx context.Context, tx pgx.Tx, r *Resource) error {
 	a := r.RetainedAccounting
 	if a == nil {
 		return nil
@@ -287,7 +296,7 @@ func resolveSettlementState(ctx context.Context, tx pgx.Tx, id uuid.UUID, row lo
 	return terminated, terminalAt, state, nil
 }
 
-func (s *Store) RecordRetainedObservation(ctx context.Context, r *Resource, o RetainedObservation, claim *uuid.UUID) error {
+func (s *RetainedStore) RecordRetainedObservation(ctx context.Context, r *Resource, o RetainedObservation, claim *uuid.UUID) error {
 	if len(o.Lines) == 0 && !o.RemoteTerminated {
 		return nil
 	}
@@ -303,7 +312,7 @@ func (s *Store) RecordRetainedObservation(ctx context.Context, r *Resource, o Re
 		Observation: o,
 		Claim:       claim,
 	}
-	_, err = s.Settlements().applyEvidence(ctx, sub)
+	_, err = NewSettlementStore(s.pool).applyEvidence(ctx, sub)
 	if errors.Is(err, ErrNotFound) {
 		return nil
 	}
@@ -314,11 +323,11 @@ type pendingTokenQuerier interface {
 	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
 }
 
-func (s *Store) CheckPendingTokenOwner(ctx context.Context, owner string) error {
+func (s *RetainedStore) CheckPendingTokenOwner(ctx context.Context, owner string) error {
 	return checkPendingTokenOwners(ctx, s.pool, []string{owner})
 }
 
-func (s *Store) CheckPendingTokenOwners(ctx context.Context, owners []string) error {
+func (s *RetainedStore) CheckPendingTokenOwners(ctx context.Context, owners []string) error {
 	return checkPendingTokenOwners(ctx, s.pool, owners)
 }
 

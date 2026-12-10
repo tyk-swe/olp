@@ -8,7 +8,7 @@ import (
 	"github.com/tyk-swe/olp/internal/access"
 	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/promotion"
-	"github.com/tyk-swe/olp/internal/resources/retrieval"
+	"github.com/tyk-swe/olp/internal/retrieval"
 )
 
 func Applier(desired Desired, directory promotion.Directory) promotion.Applier {

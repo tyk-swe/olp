@@ -35,11 +35,20 @@ type sealedContract struct {
 	payload  []byte
 }
 
-func NewEncrypted(pool *pgxpool.Pool, installation string, keys *secrets.KeyRing) *Store {
-	return &Store{pool: pool, installation: installation, keys: keys}
+type ContractStore struct {
+	pool         *pgxpool.Pool
+	installation string
+	keys         *secrets.KeyRing
 }
 
-func (s *Store) Encrypted() bool { return s != nil && s.keys != nil && s.installation != "" }
+func NewContractStore(pool *pgxpool.Pool, installation string, keys *secrets.KeyRing) *ContractStore {
+	if installation == "" || keys == nil {
+		return nil
+	}
+	return &ContractStore{pool: pool, installation: installation, keys: keys}
+}
+
+func (s *ContractStore) Encrypted() bool { return s != nil && s.keys != nil && s.installation != "" }
 
 func SubmissionID(at time.Time, id uuid.UUID) string {
 	return strconv.FormatInt(at.UnixMilli(), 10) + "." + id.String()
@@ -59,7 +68,7 @@ func ValidateSubmission(value string, now time.Time) error {
 	return nil
 }
 
-func (s *Store) validateContract(r *Resource, payload []byte) error {
+func (s *ContractStore) validateContract(r *Resource, payload []byte) error {
 	return validateContractAt(s.Encrypted(), r, payload, time.Now())
 }
 
@@ -82,7 +91,7 @@ func validateContractAt(encrypted bool, r *Resource, payload []byte, now time.Ti
 	return nil
 }
 
-func (s *Store) ClaimForDispatch(ctx context.Context, r *Resource, payload []byte) (*Resource, bool, error) {
+func (s *ContractStore) ClaimForDispatch(ctx context.Context, r *Resource, payload []byte) (*Resource, bool, error) {
 	if err := s.validateContract(r, payload); err != nil {
 		return nil, false, err
 	}
@@ -144,7 +153,7 @@ func insertClaim(ctx context.Context, tx pgx.Tx, prepared Resource, keyVersion i
 		prepared.UUID, prepared.Kind, prepared.APIKeyID, prepared.RouteSlug, prepared.ProviderID, prepared.ProviderRevisionID, prepared.RouteRevisionID, prepared.SlotID, prepared.CredentialID, prepared.UpstreamID, prepared.State, prepared.Metadata, prepared.ExpiresAt, prepared.ContractVersion, prepared.ParentID, prepared.SubmissionID, keyVersion, StateReady, prepared.TargetID))
 }
 
-func (s *Store) existingClaim(ctx context.Context, r *Resource) (*Resource, error) {
+func (s *ContractStore) existingClaim(ctx context.Context, r *Resource) (*Resource, error) {
 	return withReadTxValue(ctx, s.pool, func(tx pgx.Tx) (*Resource, error) {
 		if err := authorizeOwner(ctx, tx, r.APIKeyID); err != nil {
 			return nil, err
@@ -173,7 +182,10 @@ func (s *Store) existingClaim(ctx context.Context, r *Resource) (*Resource, erro
 	})
 }
 
-func (s *Store) MarkUnknown(ctx context.Context, r *Resource) error {
+func (s *ContractStore) MarkUnknown(ctx context.Context, r *Resource) error {
+	if !s.Encrypted() {
+		return ErrContract
+	}
 	return transitionContinuation(ctx, s.pool, r, StateDispatching, StateUnknown)
 }
 
@@ -188,11 +200,11 @@ func transitionContinuation(ctx context.Context, pool *pgxpool.Pool, r *Resource
 	return nil
 }
 
-func (s *Store) CompleteContinuation(ctx context.Context, r *Resource, payload []byte) error {
+func (s *ContractStore) CompleteContinuation(ctx context.Context, r *Resource, payload []byte) error {
 	if err := s.validateContract(r, payload); err != nil {
 		return err
 	}
-	return s.withTx(ctx, func(tx pgx.Tx) error {
+	return withTx(ctx, s.pool, func(tx pgx.Tx) error {
 		if err := markReady(ctx, tx, r, s.keys.Active); err != nil {
 			return err
 		}
@@ -230,14 +242,14 @@ SELECT EXISTS(SELECT 1 FROM owner),
 	return nil
 }
 
-func (s *Store) ReadContract(ctx context.Context, kind, owner, localID string) (*Resource, []byte, error) {
+func (s *ContractStore) ReadContract(ctx context.Context, kind, owner, localID string) (*Resource, []byte, error) {
 	if kind != KindContinuation && kind != KindStrictResponse {
 		return nil, nil, ErrContract
 	}
 	return s.readSealedContract(ctx, kind, owner, localID, MaxContinuationBytes, nil)
 }
 
-func (s *Store) readSealedContract(ctx context.Context, kind, owner, localID string, maxBytes int, valid func(*Resource) bool) (*Resource, []byte, error) {
+func (s *ContractStore) readSealedContract(ctx context.Context, kind, owner, localID string, maxBytes int, valid func(*Resource) bool) (*Resource, []byte, error) {
 	if !s.Encrypted() {
 		return nil, nil, ErrContract
 	}
@@ -271,7 +283,10 @@ func (s *Store) readSealedContract(ctx context.Context, kind, owner, localID str
 	return sealed.resource, sealed.payload, nil
 }
 
-func (s *Store) FindSubmission(ctx context.Context, owner, submission string) (*Resource, []byte, error) {
+func (s *ContractStore) FindSubmission(ctx context.Context, owner, submission string) (*Resource, []byte, error) {
+	if !s.Encrypted() {
+		return nil, nil, ErrContract
+	}
 	var id uuid.UUID
 	err := s.pool.QueryRow(ctx, `SELECT id FROM olp.provider_resources WHERE api_key_id=$1 AND submission_id=$2 AND kind=$3`, owner, submission, KindContinuation).Scan(&id)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -295,7 +310,7 @@ func authorizeOwner(ctx context.Context, tx pgx.Tx, owner string) error {
 	return nil
 }
 
-func (s *Store) PutContract(ctx context.Context, r *Resource, payload []byte) (*Resource, error) {
+func (s *ContractStore) PutContract(ctx context.Context, r *Resource, payload []byte) (*Resource, error) {
 	if err := s.validateContract(r, payload); err != nil {
 		return nil, err
 	}
@@ -319,7 +334,7 @@ func (s *Store) PutContract(ctx context.Context, r *Resource, payload []byte) (*
 	})
 }
 
-func (s *Store) insertSealedContract(ctx context.Context, tx pgx.Tx, r *Resource, payload []byte) (*Resource, error) {
+func (s *ContractStore) insertSealedContract(ctx context.Context, tx pgx.Tx, r *Resource, payload []byte) (*Resource, error) {
 	out, err := insertResource(ctx, tx, r)
 	if err != nil {
 		return nil, err

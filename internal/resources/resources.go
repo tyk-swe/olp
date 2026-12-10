@@ -79,9 +79,7 @@ func LocalID(kind string, id uuid.UUID) string {
 }
 
 type Store struct {
-	pool         *pgxpool.Pool
-	installation string
-	keys         *secrets.KeyRing
+	pool *pgxpool.Pool
 }
 
 func New(pool *pgxpool.Pool) *Store { return &Store{pool: pool} }
@@ -187,11 +185,15 @@ func insertResource(ctx context.Context, query resourceRowQuerier, r *Resource) 
 }
 
 func (s *Store) Get(ctx context.Context, kind, apiKeyID, localID string) (*Resource, error) {
+	return getResource(ctx, s.pool, kind, apiKeyID, localID)
+}
+
+func getResource(ctx context.Context, q resourceRowQuerier, kind, apiKeyID, localID string) (*Resource, error) {
 	parsedKind, id, err := ParseLocalID(localID)
 	if err != nil || parsedKind != kind {
 		return nil, ErrNotFound
 	}
-	r, err := scan(s.pool.QueryRow(ctx, `SELECT `+columns+` FROM olp.provider_resources
+	r, err := scan(q.QueryRow(ctx, `SELECT `+columns+` FROM olp.provider_resources
 		WHERE kind=$1 AND id=$2 AND api_key_id=$3 AND state<>$4 AND (expires_at IS NULL OR expires_at>now())`,
 		kind, id, apiKeyID, StateDeleted))
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -201,6 +203,14 @@ func (s *Store) Get(ctx context.Context, kind, apiKeyID, localID string) (*Resou
 		return nil, fmt.Errorf("provider resource get: %w", err)
 	}
 	return r, nil
+}
+
+func (s *Store) GetByUUID(ctx context.Context, id uuid.UUID, owner string) (*Resource, error) {
+	r, err := scan(s.pool.QueryRow(ctx, `SELECT `+columns+` FROM olp.provider_resources WHERE id=$1 AND api_key_id=$2`, id, owner))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	return r, err
 }
 
 type NativeIdentity struct {
@@ -217,23 +227,23 @@ func (r *Resource) NativeIdentity() NativeIdentity {
 }
 
 func (s *Store) GetByUpstream(ctx context.Context, identity NativeIdentity) (*Resource, error) {
-	return s.getByUpstream(ctx, s.pool, identity, liveUpstream())
+	return getByUpstream(ctx, s.pool, identity, liveUpstream())
 }
 
 func (s *Store) GetByUpstreamIncludingDeleted(ctx context.Context, identity NativeIdentity) (*Resource, error) {
-	return s.getByUpstream(ctx, s.pool, identity, newestUpstream())
+	return getByUpstream(ctx, s.pool, identity, newestUpstream())
 }
 
 func (s *Store) GetBatchFileByUpstream(ctx context.Context, identity NativeIdentity, batchID uuid.UUID) (*Resource, error) {
-	return s.getByUpstream(ctx, s.pool, identity, batchUpstream(batchID))
+	return getByUpstream(ctx, s.pool, identity, batchUpstream(batchID))
 }
 
 func (s *Store) GetByUpstreamAsOf(ctx context.Context, identity NativeIdentity, at time.Time) (*Resource, error) {
-	return s.getByUpstream(ctx, s.pool, identity, upstreamAsOf(at, nil))
+	return getByUpstream(ctx, s.pool, identity, upstreamAsOf(at, nil))
 }
 
 func (s *Store) GetReferenceOf(ctx context.Context, owner *Resource, identity NativeIdentity) (*Resource, error) {
-	return s.getByUpstream(ctx, s.pool, identity, upstreamAsOf(owner.CreatedAt, &owner.UUID))
+	return getByUpstream(ctx, s.pool, identity, upstreamAsOf(owner.CreatedAt, &owner.UUID))
 }
 
 type upstreamChoice struct {
@@ -260,7 +270,7 @@ func upstreamAsOf(at time.Time, owner *uuid.UUID) upstreamChoice {
  (state='deleted') ASC,updated_at DESC,id DESC LIMIT 1`, []any{at, owner}}
 }
 
-func (s *Store) getByUpstream(ctx context.Context, query secrets.RowQuerier, identity NativeIdentity, choice upstreamChoice) (*Resource, error) {
+func getByUpstream(ctx context.Context, query resourceRowQuerier, identity NativeIdentity, choice upstreamChoice) (*Resource, error) {
 	if identity.TargetID == "" {
 		return nil, ErrContract
 	}
@@ -309,7 +319,7 @@ func (s *Store) Tombstone(ctx context.Context, localID string) error {
 	if err != nil {
 		return ErrNotFound
 	}
-	return s.withTx(ctx, func(tx pgx.Tx) error {
+	return withTx(ctx, s.pool, func(tx pgx.Tx) error {
 		var kind string
 		var pending []byte
 		err := tx.QueryRow(ctx, `SELECT kind,metadata->'pending_usage' FROM olp.provider_resources WHERE id=$1 AND state<>$2 FOR UPDATE`, id, StateDeleted).Scan(&kind, &pending)
@@ -342,4 +352,20 @@ func nilIfEmpty(s string) any {
 		return nil
 	}
 	return s
+}
+
+type tunedModel struct {
+	ID            uuid.UUID
+	UpstreamModel string
+	JobID         uuid.UUID
+	APIKeyID      string
+	ProviderID    string
+}
+
+func recordTunedModel(ctx context.Context, tx pgx.Tx, model tunedModel) error {
+	_, err := tx.Exec(ctx, `INSERT INTO olp.provider_models(id,provider_id,upstream_model,display_name,enabled,capabilities,discovered_at)
+SELECT $1,provider_id,$2,$2,false,'[]',now() FROM olp.provider_resources
+WHERE id=$3 AND api_key_id=$4 AND provider_id=$5 AND kind IN ('fine_tuning_job','vertex_tuning_job','fine_tuning_checkpoint')
+ON CONFLICT(provider_id,upstream_model) DO NOTHING`, model.ID, model.UpstreamModel, model.JobID, model.APIKeyID, model.ProviderID)
+	return err
 }

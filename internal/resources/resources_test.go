@@ -142,18 +142,18 @@ func TestValidateContract(t *testing.T) {
 		}
 	}
 
-	unencrypted := New(nil)
+	unencrypted := NewContractStore(nil, "install-1", nil)
 	if err := unencrypted.validateContract(base(), []byte("x")); !errors.Is(err, ErrContract) {
 		t.Fatalf("unencrypted store validateContract = %v, want ErrContract", err)
 	}
-	var nilStore *Store
+	var nilStore *ContractStore
 	if nilStore.Encrypted() {
-		t.Fatalf("nil Store.Encrypted() = true, want false")
+		t.Fatalf("nil ContractStore.Encrypted() = true, want false")
 	}
-	if NewEncrypted(nil, "", &secrets.KeyRing{}).Encrypted() {
+	if NewContractStore(nil, "", &secrets.KeyRing{}).Encrypted() {
 		t.Fatalf("empty installation Encrypted() = true, want false")
 	}
-	if !NewEncrypted(nil, "install-1", &secrets.KeyRing{}).Encrypted() {
+	if !NewContractStore(nil, "install-1", &secrets.KeyRing{}).Encrypted() {
 		t.Fatalf("configured encrypted store Encrypted() = false, want true")
 	}
 
@@ -295,7 +295,7 @@ func TestValidateDurable(t *testing.T) {
 		}
 	}
 
-	if err := New(nil).validateDurable(base(KindStrictFile), []byte("x")); !errors.Is(err, ErrContract) {
+	if err := NewContractStore(nil, "install-1", nil).validateDurable(base(KindStrictFile), []byte("x")); !errors.Is(err, ErrContract) {
 		t.Fatalf("unencrypted validateDurable = %v, want ErrContract", err)
 	}
 

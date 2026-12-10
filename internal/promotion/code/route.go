@@ -19,7 +19,6 @@ import (
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/promotion"
 	"github.com/tyk-swe/olp/internal/promotion/provider"
-	"github.com/tyk-swe/olp/internal/routes"
 )
 
 type Route struct {
@@ -39,7 +38,7 @@ type scope struct {
 }
 
 type routeInput struct {
-	draft     routes.CodeRouteInput
+	draft     admin.CodeRouteInput
 	published *frozen
 }
 
@@ -149,7 +148,7 @@ func renderRoute(r Route) (contract.ConfigurationCodeRoute, error) {
 }
 
 func readRoutes(ctx context.Context, q database.Queryer) ([]Route, error) {
-	stored, err := routes.ReadStoredCodeRoutes(ctx, q)
+	stored, err := admin.ReadStoredCodeRoutes(ctx, q)
 	if err != nil {
 		return nil, err
 	}
@@ -157,10 +156,10 @@ func readRoutes(ctx context.Context, q database.Queryer) ([]Route, error) {
 	if err != nil {
 		return nil, err
 	}
-	return promotion.TryMap(stored, func(s routes.StoredCodeRoute) (Route, error) { return portableRoute(ctx, q, s, slots) })
+	return promotion.TryMap(stored, func(s admin.StoredCodeRoute) (Route, error) { return portableRoute(ctx, q, s, slots) })
 }
 
-func portableRoute(ctx context.Context, q database.Queryer, s routes.StoredCodeRoute, slots map[string]PaidTarget) (Route, error) {
+func portableRoute(ctx context.Context, q database.Queryer, s admin.StoredCodeRoute, slots map[string]PaidTarget) (Route, error) {
 	draft, err := portablePolicy(s.Draft, slots)
 	if err != nil {
 		return Route{}, err
@@ -174,14 +173,14 @@ func resolveRoute(ctx context.Context, q database.Queryer, r Route, in scope) (r
 	if err != nil {
 		return resolved[routeInput]{}, err
 	}
-	taken, err := routes.CodeSlugTaken(ctx, q, r.Slug, projectID)
+	taken, err := admin.CodeSlugTaken(ctx, q, r.Slug, projectID)
 	if err != nil {
 		return resolved[routeInput]{}, err
 	}
 	if taken {
 		return resolved[routeInput]{}, problem.Invalid("code.routes.slug", "Choose an unused slug or a code route in the destination project.")
 	}
-	existing, err := routes.CodeRouteIDs(ctx, q, r.Slug, projectID)
+	existing, err := admin.CodeRouteIDs(ctx, q, r.Slug, projectID)
 	if err != nil {
 		return resolved[routeInput]{}, err
 	}
@@ -218,7 +217,7 @@ func routeAction(ctx context.Context, q database.Queryer, r resolved[routeInput]
 	if !r.to.existing {
 		return contract.ConfigurationPlanItemActionCreate, r.input.published != nil, nil
 	}
-	current, err := routes.ReadCodeRouteState(ctx, q, r.to.id)
+	current, err := admin.ReadCodeRouteState(ctx, q, r.to.id)
 	if err != nil {
 		return "", false, err
 	}
@@ -233,19 +232,19 @@ func routeAction(ctx context.Context, q database.Queryer, r resolved[routeInput]
 func saveRoute(ctx context.Context, tx pgx.Tx, p authz.Principal, r resolved[routeInput], republished bool) error {
 	published := r.input.published
 	if republished && published != nil {
-		saved, err := routes.SaveCodeRoute(ctx, tx, p, r.to.id, ids.New(), published.Policy, r.to.existing)
+		saved, err := admin.SaveCodeRoute(ctx, tx, p, r.to.id, ids.New(), published.Policy, r.to.existing)
 		if err != nil {
 			return err
 		}
-		if _, err := routes.SaveCodePublication(ctx, tx, p, r.to.id, saved.Route, published.Connections, published.Paid); err != nil {
+		if _, err := admin.SaveCodePublication(ctx, tx, p, r.to.id, saved.Route, published.Connections, published.Paid); err != nil {
 			return err
 		}
 	}
-	if _, err := routes.SaveCodeRoute(ctx, tx, p, r.to.id, ids.New(), r.input.draft, r.to.existing || republished && published != nil); err != nil {
+	if _, err := admin.SaveCodeRoute(ctx, tx, p, r.to.id, ids.New(), r.input.draft, r.to.existing || republished && published != nil); err != nil {
 		return err
 	}
 	if republished && published == nil {
-		return routes.UnpublishCodeRoute(ctx, tx, r.to.id)
+		return admin.UnpublishCodeRoute(ctx, tx, r.to.id)
 	}
 	return nil
 }

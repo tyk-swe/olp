@@ -134,7 +134,7 @@ func (s surface) uploadBatchFile(w http.ResponseWriter, r *http.Request, x *kern
 		s.kernel.Refuse(x, w, fault.InvalidRequest("invalid_request", "The model `"+route.Slug+"` does not allow batch operations.", nil))
 		return
 	}
-	if x.Strict() && !s.store.Encrypted() {
+	if x.Strict() && !s.contracts.Encrypted() {
 		s.kernel.Refuse(x, w, kernel.ProviderStateForbidden())
 		return
 	}
@@ -337,7 +337,7 @@ func (u batchFileUpload) keep(ctx context.Context, manifest batch.Manifest, cont
 		return nil, kernel.DurableError(err)
 	}
 	strict := u.resource(resources.KindStrictFile, sent.upstreamID, state, kernel.DurableMetadata(p.Model), s.DurableExpiry(expires), &version)
-	kept, err := u.store.PutDurableContract(commitCtx, strict, payload)
+	kept, err := u.contracts.PutDurableContract(commitCtx, strict, payload)
 	if err != nil {
 		return nil, unstoredFileMapping()
 	}

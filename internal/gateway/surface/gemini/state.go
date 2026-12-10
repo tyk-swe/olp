@@ -12,14 +12,18 @@ import (
 type stateSurface struct {
 	kernel     *kernel.Server
 	store      *resources.Store
+	gemini     *resources.GeminiStore
+	contracts  *resources.ContractStore
 	spool      *staging.Spool
 	lineDigest func(string) ([]byte, bool)
 }
 
-func newStateSurface(k *kernel.Server, store *resources.Store, spool *staging.Spool, digester batch.Digester) stateSurface {
+func newStateSurface(k *kernel.Server, store *resources.Store, gemini *resources.GeminiStore, contracts *resources.ContractStore, spool *staging.Spool, digester batch.Digester) stateSurface {
 	return stateSurface{
 		kernel:     k,
 		store:      store,
+		gemini:     gemini,
+		contracts:  contracts,
 		spool:      spool,
 		lineDigest: batch.LineDigest(digester),
 	}

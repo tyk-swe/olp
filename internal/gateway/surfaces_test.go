@@ -495,7 +495,11 @@ func newSurfaceHarness(t *testing.T, limited bool) *surfaceHarness {
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	dependencies := kernel.Dependencies{
 		Runtime: rt, Egress: &policy, Log: log, Sink: sink, Getenv: func(string) string { return "" },
-		Resources: resources.NewEncrypted(nil, "surface-golden", keys),
+		Resources: resources.New(nil),
+		Contracts: resources.NewContractStore(nil, "surface-golden", keys),
+		Lifecycle: resources.NewLifecycleStore(nil),
+		Retained:  resources.NewRetainedStore(nil),
+		Gemini:    resources.NewGeminiStore(nil),
 		Staging:   spool, Uploads: staging.NewAdmission(spool.CapacityBytes()),
 	}
 	mediaDeps := media.Deps{Transport: transport.New(transport.Deps{

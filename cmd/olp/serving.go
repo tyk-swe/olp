@@ -213,7 +213,11 @@ func (f foundation) inferenceDependencies(templates kernel.Dependencies) kernel.
 	if pool == nil {
 		return deps
 	}
-	deps.Resources = resources.NewEncrypted(pool, f.stores.installation, core.keys)
+	deps.Resources = resources.New(pool)
+	deps.Contracts = resources.NewContractStore(pool, f.stores.installation, core.keys)
+	deps.Lifecycle = resources.NewLifecycleStore(pool)
+	deps.Retained = resources.NewRetainedStore(pool)
+	deps.Gemini = resources.NewGeminiStore(pool)
 	deps.Resolver = resources.NewResolver(pool)
 	return deps
 }

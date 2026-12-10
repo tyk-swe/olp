@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -375,7 +376,7 @@ func (s *Server) replaceTemplate(r *http.Request, _ authz.Principal) (httpkit.Re
 		if err = httpkit.Match(r, current.ETag); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
-		if input.ProjectID != nil && !sameProject(input.ProjectID, current.ProjectID) {
+		if input.ProjectID != nil && !SameProject(input.ProjectID, current.ProjectID) {
 			return httpkit.Reply{}, access.Event{}, problem.Invalid("project_id", "The template's project is set at creation and cannot change.")
 		}
 		if err = ValidateTemplateInput(&input); err != nil {
@@ -457,4 +458,34 @@ func (s *Server) applyTemplate(r *http.Request, _ authz.Principal) (httpkit.Repl
 		result := httpkit.Reply{Status: 200, Body: templateApplyReply{Results: results, RuntimeGeneration: generation}}
 		return result, access.Event{Action: "route_template.apply", Resource: "route_template", ID: id}, nil
 	})
+}
+
+type StoredTemplate struct {
+	TemplateInput
+	ID string
+}
+
+func ReadTemplateInputs(ctx context.Context, q database.Queryer) ([]TemplateInput, error) {
+	stored, err := loadTemplates(ctx, q)
+	if err != nil {
+		return nil, err
+	}
+	return slices.Collect(func(yield func(TemplateInput) bool) {
+		for _, t := range stored {
+			if !yield(t.TemplateInput) {
+				return
+			}
+		}
+	}), nil
+}
+
+func LockTemplateNamed(ctx context.Context, tx pgx.Tx, name string) (StoredTemplate, bool, error) {
+	stored, err := scanTemplate(tx.QueryRow(ctx, "SELECT "+templateColumns+" FROM olp.route_templates WHERE name=$1 FOR UPDATE", name))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return StoredTemplate{}, false, nil
+	}
+	if err != nil {
+		return StoredTemplate{}, false, err
+	}
+	return StoredTemplate{TemplateInput: stored.TemplateInput, ID: stored.ID}, true, nil
 }

@@ -336,6 +336,7 @@ func TestTuningResultsAreDiscoveredOnceForTheOwningJobOnly(t *testing.T) {
 	pool, _ := harness.Database(t)
 	fixture := newUsageFixture(t, pool)
 	store := resources.New(pool)
+	retainedStore := resources.NewRetainedStore(pool)
 	job, err := store.Put(ctx, fixture.resource("fine_tuning_job", fixture.keyID, "ftjob-discovery"))
 	if err != nil {
 		t.Fatal(err)
@@ -350,7 +351,7 @@ func TestTuningResultsAreDiscoveredOnceForTheOwningJobOnly(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := store.DiscoverRetainedModels(ctx, &parent, document); err != nil {
+		if err := retainedStore.DiscoverRetainedModels(ctx, &parent, document); err != nil {
 			t.Fatalf("discover %s: %v", model, err)
 		}
 	}

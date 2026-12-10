@@ -57,7 +57,7 @@ func (s *Server) writePublished(r *http.Request, id string) (httpkit.Reply, erro
 			if input.Slug != previous.Slug {
 				return httpkit.Reply{}, access.Event{}, problem.Invalid("slug", "A published route's slug is immutable.")
 			}
-			if input.ProjectID != nil && !sameProject(input.ProjectID, previous.ProjectID) {
+			if input.ProjectID != nil && !SameProject(input.ProjectID, previous.ProjectID) {
 				return httpkit.Reply{}, access.Event{}, problem.Invalid("project_id", "A published route's project is immutable.")
 			}
 			input.ProjectID = previous.ProjectID

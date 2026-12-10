@@ -154,7 +154,7 @@ type routeRow struct {
 }
 
 func (s *Server) routeJSON(ctx context.Context, q database.Queryer, row *routeRow) (routeView, error) {
-	live, err := s.resolve(ctx, q, row.Latest.Targets)
+	live, err := resolveTargets(ctx, q, row.Latest.Targets, s.Catalog)
 	if err != nil {
 		return routeView{}, err
 	}
@@ -224,7 +224,7 @@ func (s *Server) routes(r *http.Request, p authz.Principal) (httpkit.Reply, erro
 	for _, route := range routes {
 		targets = append(targets, route.Latest.Targets...)
 	}
-	live, err := s.resolve(r.Context(), s.Access.Pool, targets)
+	live, err := resolveTargets(r.Context(), s.Access.Pool, targets, s.Catalog)
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
@@ -296,7 +296,7 @@ func (s *Server) revisions(r *http.Request, p authz.Principal) (httpkit.Reply, e
 		return httpkit.Reply{}, err
 	}
 	rows.Close()
-	live, err := s.resolve(r.Context(), s.Access.Pool, all)
+	live, err := resolveTargets(r.Context(), s.Access.Pool, all, s.Catalog)
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
@@ -323,7 +323,7 @@ func (s *Server) revision(r *http.Request, p authz.Principal) (httpkit.Reply, er
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	live, err := s.resolve(r.Context(), s.Access.Pool, v.Targets)
+	live, err := resolveTargets(r.Context(), s.Access.Pool, v.Targets, s.Catalog)
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
@@ -452,4 +452,29 @@ func (s *Server) restoreRevision(r *http.Request, _ authz.Principal) (httpkit.Re
 		result.Status, result.Location = 201, "/api/v1/route-drafts/"+draftID
 		return result, access.Event{Action: "route_draft.restore", Resource: "route_draft", ID: draftID}, nil
 	})
+}
+
+type SlugOwner struct {
+	RouteID   string
+	ProjectID *string
+}
+
+func RouteSlug(ctx context.Context, q database.Queryer, id string) (string, error) {
+	var slug string
+	err := q.QueryRow(ctx, "SELECT slug FROM olp.routes WHERE id=$1", id).Scan(&slug)
+	return slug, err
+}
+
+func RouteBySlug(ctx context.Context, q database.Queryer, slug string) (SlugOwner, error) {
+	var owner SlugOwner
+	err := q.QueryRow(ctx, "SELECT id::text,project_id::text FROM olp.routes WHERE slug=$1", slug).Scan(&owner.RouteID, &owner.ProjectID)
+	return owner, err
+}
+
+func SlugProjectIDs(ctx context.Context, q database.Queryer, slugs []string) ([]*string, error) {
+	rows, err := q.Query(ctx, `SELECT r.project_id::text FROM (SELECT slug,project_id FROM olp.routes UNION ALL SELECT slug,project_id FROM olp.code_routes) r WHERE r.slug=ANY($1::text[])`, slugs)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[*string])
 }

@@ -359,7 +359,8 @@ func normalizedDependencies(deps Dependencies) Dependencies {
 		TaskCapabilityAuthenticator: deps.TaskCapabilityAuthenticator, DelegationReauthenticator: deps.DelegationReauthenticator,
 		ObserveOverlap: deps.ObserveOverlap,
 		Sink:           configuredSink(deps.Sink, deps.Log), Admission: deps.Admission, Debits: deps.Debits, WorkflowRuns: deps.WorkflowRuns, WorkflowTools: deps.WorkflowTools,
-		Staging: deps.Staging, Uploads: deps.Uploads, Capture: deps.Capture, Business: deps.Business, Resources: deps.Resources, Batches: deps.Batches, Resolver: deps.Resolver,
+		Staging: deps.Staging, Uploads: deps.Uploads, Capture: deps.Capture, Business: deps.Business,
+		Resources: deps.Resources, Contracts: deps.Contracts, Lifecycle: deps.Lifecycle, Retained: deps.Retained, Gemini: deps.Gemini, Batches: deps.Batches, Resolver: deps.Resolver,
 	}
 }
 

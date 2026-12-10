@@ -34,8 +34,8 @@ type retainedAnswer struct {
 	referenceErr error
 }
 
-func Dispatch(k *kernel.Server, store *resources.Store) func(http.ResponseWriter, *http.Request, kernel.RetainedDispatchRequest) int {
-	s := surface{kernel: k, store: store}
+func Dispatch(k *kernel.Server, store *resources.Store, lifecycle *resources.LifecycleStore, retained *resources.RetainedStore) func(http.ResponseWriter, *http.Request, kernel.RetainedDispatchRequest) int {
+	s := surface{kernel: k, store: store, lifecycle: lifecycle, retained: retained}
 	return s.dispatch
 }
 
@@ -94,7 +94,7 @@ func (s surface) dispatchFence(ctx context.Context, resource *resources.Resource
 	if !deletion {
 		return lifecycle, nil
 	}
-	return s.store.BeginDeletion(ctx, resource)
+	return s.lifecycle.BeginDeletion(ctx, resource)
 }
 
 func (c retainedExchange) refused(ctx context.Context, headers http.Header, failure *kernel.AttemptFailure) *fault.Error {
@@ -176,7 +176,7 @@ func (c retainedExchange) forget(w http.ResponseWriter, a retainedAnswer) (bool,
 		return false, nil
 	}
 	observation, observeErr := resources.ObserveRetained(c.resource, c.endpoint, a.parsed, s.kernel.Now())
-	if observeErr != nil || s.store.RecordRetainedObservation(a.commit, c.resource, observation, nil) != nil {
+	if observeErr != nil || s.retained.RecordRetainedObservation(a.commit, c.resource, observation, nil) != nil {
 		return false, fault.ServerError(503, "provider_state_unavailable", "Deletion evidence could not be committed.")
 	}
 	s.kernel.WriteStateJSONStatus(w, c.x, nil, a.native.StatusCode, a.native.Exchange)
@@ -290,7 +290,7 @@ func (c retainedExchange) record(ctx context.Context, a retainedAnswer, creation
 		_ = kernel.ObserveRetainedUsage(native.Exchange, a.parsed, false)
 		native.Exchange.Complete(kernel.ClassSuccess)
 	}
-	if s.store.RecordRetainedObservation(a.commit, resource, observation, nil) != nil {
+	if s.retained.RecordRetainedObservation(a.commit, resource, observation, nil) != nil {
 		return nil, fault.ServerError(503, "provider_state_unavailable", "Resource usage evidence could not be committed.")
 	}
 	if e.Metered && (e.Action == "update" || e.Action == "patch") {
@@ -330,16 +330,16 @@ func (s surface) persistResult(ctx context.Context, r *resources.Resource, e ret
 		return nil
 	}
 	if e.Action != "create" {
-		save := s.store.SaveRetainedResult
+		save := s.retained.SaveRetainedResult
 		if e.Metered && (e.Action == "update" || e.Action == "patch") {
-			save = s.store.SaveRetainedMutationResult
+			save = s.retained.SaveRetainedMutationResult
 		}
 		if err := save(ctx, r); err != nil {
 			return err
 		}
 	}
 	if e.Operation == "fine_tuning" {
-		return s.store.DiscoverRetainedModels(ctx, r, source)
+		return s.retained.DiscoverRetainedModels(ctx, r, source)
 	}
 	return nil
 }

@@ -1,5 +1,4 @@
-// Package routes serves route drafts, published routes, revision history, and
-// routing simulation on the management surface.
+// Package routes serves route drafts, published routes, and revision history on the management surface.
 package routes
 
 import (
@@ -14,41 +13,52 @@ import (
 	"github.com/tyk-swe/olp/internal/access"
 	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/access/httpkit"
-	"github.com/tyk-swe/olp/internal/connectors"
 	"github.com/tyk-swe/olp/internal/domain/cache"
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
-	"github.com/tyk-swe/olp/internal/domain/protocols"
 	"github.com/tyk-swe/olp/internal/domain/ptr"
 	"github.com/tyk-swe/olp/internal/domain/vendors"
 	"github.com/tyk-swe/olp/internal/limits"
-	"github.com/tyk-swe/olp/internal/mcp"
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/platform/httpwire"
 	"github.com/tyk-swe/olp/internal/providers/catalog"
-	"github.com/tyk-swe/olp/internal/release"
 	"github.com/tyk-swe/olp/internal/routing"
-	"github.com/tyk-swe/olp/internal/usage/signals"
 )
 
 // Server serves the route management surface.
 type Server struct {
-	Region              string
-	Access              *access.Server
-	DurableContinuation bool
-	Inputs              func() *signals.Inputs
-	Workflows           mcp.WorkflowResolver
-	WorkflowRelease     func() *release.Release
-	InlineMedia         protocols.InlineMediaLimits
+	Access *access.Server
 	// Catalog is the reference catalog this release ships, whose documented
 	// retirements targets carry.
 	Catalog *catalog.Signed
-	// Supply and Fleet give simulation the capacity, spend-cap and shared
-	// circuit state the gateways plan with; nil without shared state.
-	Supply routing.SupplyReader
-	Fleet  interface {
-		Circuits(ctx context.Context, now time.Time) (map[string]time.Time, error)
-	}
+}
+
+func (s *Server) Register(mux *http.ServeMux) {
+	s.Access.Route(mux, "GET /api/v1/route-drafts", s.drafts)
+	s.Access.Route(mux, "POST /api/v1/route-drafts", s.createDraft)
+	s.Access.Route(mux, "GET /api/v1/route-drafts/{draft_id}", s.draft)
+	s.Access.Route(mux, "PUT /api/v1/route-drafts/{draft_id}", s.replaceDraft)
+	s.Access.Route(mux, "DELETE /api/v1/route-drafts/{draft_id}", s.deleteDraft)
+	s.Access.Route(mux, "POST /api/v1/route-drafts/{draft_id}/validate", s.validateDraft)
+	s.Access.Route(mux, "POST /api/v1/route-drafts/{draft_id}/activate", s.activateDraft)
+	s.Access.Route(mux, "GET /api/v1/routes", s.routes)
+	s.Access.Route(mux, "POST /api/v1/routes", s.createRoute)
+	s.Access.Route(mux, "PUT /api/v1/routes/{route_id}", s.updateRoute)
+	s.Access.Route(mux, "GET /api/v1/routes/{route_id}", s.route)
+	s.Access.Route(mux, "POST /api/v1/routes/{route_id}/retire", s.retireRoute)
+	s.Access.Route(mux, "GET /api/v1/routes/{route_id}/revisions", s.revisions)
+	s.Access.Route(mux, "GET /api/v1/routes/{route_id}/revisions/diff", s.revisionDiff)
+	s.Access.Route(mux, "GET /api/v1/routes/{route_id}/revisions/{revision_id}", s.revision)
+	s.Access.Route(mux, "POST /api/v1/routes/{route_id}/revisions/{revision_id}/restore-as-draft", s.restoreRevision)
+	s.Access.Route(mux, "GET /api/v1/route-templates", s.templates)
+	s.Access.Route(mux, "POST /api/v1/route-templates", s.createTemplate)
+	s.Access.Route(mux, "GET /api/v1/route-templates/{template_id}", s.template)
+	s.Access.Route(mux, "PUT /api/v1/route-templates/{template_id}", s.replaceTemplate)
+	s.Access.Route(mux, "DELETE /api/v1/route-templates/{template_id}", s.deleteTemplate)
+	s.Access.Route(mux, "POST /api/v1/route-templates/{template_id}/apply", s.applyTemplate)
+	s.Access.Route(mux, "GET /api/v1/routing-policies/{scope}/{id}", s.policy)
+	s.Access.Route(mux, "PUT /api/v1/routing-policies/{scope}/{id}", s.putPolicy)
+	s.Access.Route(mux, "DELETE /api/v1/routing-policies/{scope}/{id}", s.deletePolicy)
 }
 
 const (
@@ -59,27 +69,16 @@ const (
 	maxTargetWeight = 1000000
 )
 
-var supportedOperations = connectors.SupportedOperations()
-
 type draft struct {
-	ID               string
-	Slug             string
-	State            string
-	Operations       []string
-	OverallTimeoutMS int
-	MaxAttempts      int
-	Targets          []routing.PublishedTarget
-	Fidelity         []byte
-	Behavior         []byte
-	BasedOnRevision  *string
-	ETag             string
-	CreatedBy        string
-	CreatedAt        time.Time
-	UpdatedAt        time.Time
-	CreatedByEmail   *string
-	ProjectID        *string
-	ProjectName      *string
-	RouteID          *string
+	DraftPlan
+	State           string
+	BasedOnRevision *string
+	CreatedBy       string
+	CreatedAt       time.Time
+	UpdatedAt       time.Time
+	CreatedByEmail  *string
+	ProjectName     *string
+	RouteID         *string
 }
 
 const draftColumns = "d.id::text,d.slug,d.state,d.operations,d.overall_timeout_ms,d.max_attempts,d.targets,d.based_on_revision_id::text,d.etag::text,d.created_by::text,d.created_at,d.updated_at,u.email,d.project_id::text,pr.name,d.fidelity,d.behavior,r.id::text"
@@ -88,10 +87,10 @@ const draftFrom = " FROM olp.route_drafts d JOIN olp.users u ON u.id=d.created_b
 func scanDraft(row pgx.Row) (*draft, error) {
 	var d draft
 	var operations, targets []byte
-	if err := row.Scan(&d.ID, &d.Slug, &d.State, &operations, &d.OverallTimeoutMS, &d.MaxAttempts, &targets, &d.BasedOnRevision, &d.ETag, &d.CreatedBy, &d.CreatedAt, &d.UpdatedAt, &d.CreatedByEmail, &d.ProjectID, &d.ProjectName, &d.Fidelity, &d.Behavior, &d.RouteID); err != nil {
+	if err := row.Scan(&d.ID, &d.Slug, &d.State, &operations, &d.overallTimeoutMS, &d.maxAttempts, &targets, &d.BasedOnRevision, &d.ETag, &d.CreatedBy, &d.CreatedAt, &d.UpdatedAt, &d.CreatedByEmail, &d.ProjectID, &d.ProjectName, &d.fidelity, &d.behavior, &d.RouteID); err != nil {
 		return nil, err
 	}
-	if err := json.Unmarshal(operations, &d.Operations); err != nil {
+	if err := json.Unmarshal(operations, &d.operations); err != nil {
 		return nil, err
 	}
 	if err := json.Unmarshal(targets, &d.Targets); err != nil {
@@ -127,10 +126,10 @@ func (r *resolved) available() bool {
 	return r != nil && r.ProviderState == "active" && r.Published && len(r.Certified) > 0
 }
 
-// resolve looks up every provider model referenced by the targets against the
+// resolveTargets looks up every provider model referenced by the targets against the
 // providers' activated revisions, which is what the gateway will serve, and
 // the reference catalog's documented lifecycle of each.
-func (s *Server) resolve(ctx context.Context, q database.Queryer, targets []routing.PublishedTarget) (map[string]*resolved, error) {
+func resolveTargets(ctx context.Context, q database.Queryer, targets []routing.PublishedTarget, reference *catalog.Signed) (map[string]*resolved, error) {
 	ids := make([]string, 0, len(targets))
 	for _, t := range targets {
 		ids = append(ids, t.ProviderModelID)
@@ -161,7 +160,7 @@ func (s *Server) resolve(ctx context.Context, q database.Queryer, targets []rout
 		if vendorID == "" {
 			vendorID = vendors.DefaultFor(kind)
 		}
-		r.Lifecycle = s.Catalog.Lifecycle(vendorID, r.ProviderModel, canonical)
+		r.Lifecycle = reference.Lifecycle(vendorID, r.ProviderModel, canonical)
 		if err = json.Unmarshal(slots, &r.Slots); err != nil {
 			return nil, err
 		}
@@ -310,22 +309,22 @@ func targetsJSON(targets []routing.PublishedTarget, live map[string]*resolved) [
 }
 
 func (d *draft) summary() draftSummaryView {
-	return draftSummaryView{ID: d.ID, Slug: d.Slug, State: d.State, ETag: d.ETag, ProjectID: d.ProjectID, ProjectName: d.ProjectName, Fidelity: json.RawMessage(d.Fidelity)}
+	return draftSummaryView{ID: d.ID, Slug: d.Slug, State: d.State, ETag: d.ETag, ProjectID: d.ProjectID, ProjectName: d.ProjectName, Fidelity: json.RawMessage(d.fidelity)}
 }
 
 func (d *draft) detail(live map[string]*resolved) draftDetailView {
 	return draftDetailView{
-		ID: d.ID, Slug: d.Slug, State: d.State, OverallTimeoutMS: d.OverallTimeoutMS, MaxAttempts: d.MaxAttempts,
-		ETag: d.ETag, Operations: d.Operations, Targets: targetsJSON(d.Targets, live),
+		ID: d.ID, Slug: d.Slug, State: d.State, OverallTimeoutMS: d.overallTimeoutMS, MaxAttempts: d.maxAttempts,
+		ETag: d.ETag, Operations: d.operations, Targets: targetsJSON(d.Targets, live),
 		CreatedAt: d.CreatedAt, UpdatedAt: d.UpdatedAt, BasedOnRevision: d.BasedOnRevision,
 		CreatedByEmail: d.CreatedByEmail, ProjectID: d.ProjectID, ProjectName: d.ProjectName,
-		RouteID: d.RouteID, Fidelity: json.RawMessage(d.Fidelity),
-		behaviorView: decodeBehaviorView(d.Behavior),
+		RouteID: d.RouteID, Fidelity: json.RawMessage(d.fidelity),
+		behaviorView: decodeBehaviorView(d.behavior),
 	}
 }
 
 func (s *Server) draftDetail(ctx context.Context, q database.Queryer, d *draft) (httpkit.Reply, error) {
-	live, err := s.resolve(ctx, q, d.Targets)
+	live, err := resolveTargets(ctx, q, d.Targets, s.Catalog)
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
@@ -356,7 +355,7 @@ func (s *Server) drafts(r *http.Request, p authz.Principal) (httpkit.Reply, erro
 		return httpkit.Reply{}, err
 	}
 	rows.Close()
-	live, err := s.resolve(r.Context(), s.Access.Pool, all)
+	live, err := resolveTargets(r.Context(), s.Access.Pool, all, s.Catalog)
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
@@ -426,7 +425,7 @@ func (s *Server) replaceDraft(r *http.Request, _ authz.Principal) (httpkit.Reply
 		if err = httpkit.Match(r, current.ETag); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
-		if input.ProjectID != nil && !sameProject(input.ProjectID, current.ProjectID) {
+		if input.ProjectID != nil && !SameProject(input.ProjectID, current.ProjectID) {
 			return httpkit.Reply{}, access.Event{}, problem.Invalid("project_id", "The draft's project is set at creation and cannot change.")
 		}
 		targets, err := ValidateAndNormalizeDraftInput(r.Context(), tx, &input, current.ProjectID, current.Targets)

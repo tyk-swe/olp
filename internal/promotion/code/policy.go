@@ -10,10 +10,10 @@ import (
 	"github.com/oapi-codegen/nullable"
 	"github.com/tyk-swe/olp/internal/access/contract"
 	"github.com/tyk-swe/olp/internal/code"
+	"github.com/tyk-swe/olp/internal/code/admin"
 	"github.com/tyk-swe/olp/internal/domain/ptr"
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/promotion"
-	"github.com/tyk-swe/olp/internal/routes"
 )
 
 type Policy struct {
@@ -60,8 +60,8 @@ func widened(limit *int) *int64 {
 	return new(int64(*limit))
 }
 
-func (p Policy) input(project, slug, pool string, tools *code.ResearchTools, targets, fallback map[string]code.PaidTarget) routes.CodeRouteInput {
-	return routes.CodeRouteInput{
+func (p Policy) input(project, slug, pool string, tools *code.ResearchTools, targets, fallback map[string]code.PaidTarget) admin.CodeRouteInput {
+	return admin.CodeRouteInput{
 		ProjectID: project, Slug: slug, PoolID: pool, Models: ptr.NonNil(slices.Clone(p.Models)), Enabled: p.Enabled,
 		ModelPools: ptr.NonNilMap(maps.Clone(p.ModelPools)), Aliases: ptr.NonNilMap(maps.Clone(p.Aliases)), InitialRecoveryAttempts: p.InitialRecoveryAttempts,
 		ModelRewriting: p.ModelRewriting, CodexCLIIdentity: p.CodexCLIIdentity, ChatToCodex: p.ChatToCodex, MessagesToCodex: p.MessagesToCodex,
@@ -70,7 +70,7 @@ func (p Policy) input(project, slug, pool string, tools *code.ResearchTools, tar
 	}
 }
 
-func inputOf(route code.Route) routes.CodeRouteInput {
+func inputOf(route code.Route) admin.CodeRouteInput {
 	return stored(route, nil, nil).input(route.ProjectID, route.Slug, route.PoolID, route.Tools, route.PaidTargets, route.PaidFallbackTargets)
 }
 
@@ -92,14 +92,14 @@ func portablePolicy(route code.Route, slots map[string]PaidTarget) (Policy, erro
 	return stored(route, targets, fallback), err
 }
 
-func (p Policy) resolve(ctx context.Context, q database.Queryer, slug, projectID string, in scope) (routes.CodeRouteInput, error) {
+func (p Policy) resolve(ctx context.Context, q database.Queryer, slug, projectID string, in scope) (admin.CodeRouteInput, error) {
 	targets, err := resolveTargets(ctx, q, p.PaidTargets, projectID, in.bindings.credentials)
 	if err != nil {
-		return routes.CodeRouteInput{}, err
+		return admin.CodeRouteInput{}, err
 	}
 	fallback, err := resolveTargets(ctx, q, p.PaidFallbackTargets, projectID, in.bindings.credentials)
 	if err != nil {
-		return routes.CodeRouteInput{}, err
+		return admin.CodeRouteInput{}, err
 	}
 	return p.input(projectID, slug, destinations(in.pools)[p.Pool], onAccount(p.Tools, destinations(in.accounts)), targets, fallback), nil
 }

@@ -5,13 +5,60 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 
 	"github.com/tyk-swe/olp/internal/identity/authority"
+	"github.com/tyk-swe/olp/internal/identity/workload"
 	"github.com/tyk-swe/olp/internal/limits/ledger"
+	"github.com/tyk-swe/olp/internal/routing"
 )
+
+type authorityCache struct {
+	authority            atomic.Pointer[authorityState]
+	authorityMu          sync.Mutex
+	authorityRefresh     sync.Mutex
+	workloadKeys         *workload.Cache
+	workloadRegistration sync.Mutex
+}
+
+type keyRecord struct {
+	expiresAt *time.Time
+	authority authority.Authority
+	digest    []byte
+}
+
+type authorityState struct {
+	mcpTools                  map[string]mcpToolAuthority
+	agentPrincipals           map[string]authority.Authority
+	agentResources            map[string]agentResourceAuthority
+	workloadIssuers           map[string]workloadIssuer
+	workloadPrincipals        map[string]authority.Authority
+	budgetIncreases           map[string]string
+	installationBudget        *authority.BudgetPolicy
+	projectOrganizations      map[string]string
+	organizationBudgets       map[string]*authority.BudgetPolicy
+	projectBudgets            map[string]*authority.BudgetPolicy
+	projectAttributionBudgets map[string]authority.AttributionBudgets
+	loaded                    bool
+	readAt                    time.Time
+	id                        string
+	sequence                  int64
+	keys                      map[string]*keyRecord
+	// ineligible holds the credential versions and network credentials that
+	// may not serve, with why.
+	ineligible map[string]routing.Eligibility
+}
+
+func (c *authorityCache) currentAuthority() *authorityState {
+	if a := c.authority.Load(); a != nil {
+		return a
+	}
+	return &authorityState{}
+}
 
 func (m *Manager) refreshAuthority(ctx context.Context) error {
 	m.authorityRefresh.Lock()
@@ -33,10 +80,10 @@ func (m *Manager) refreshAuthority(ctx context.Context) error {
 	if installation != m.installation {
 		return errors.New("runtime read database belongs to another installation")
 	}
-	m.mu.Lock()
+	m.authorityMu.Lock()
 	prev := m.currentAuthority()
 	if prev.loaded && prev.id == id && sequence < prev.sequence {
-		m.mu.Unlock()
+		m.authorityMu.Unlock()
 		return ErrStaleAuthority
 	}
 	unchanged := prev.loaded && prev.id == id && prev.sequence == sequence
@@ -45,7 +92,7 @@ func (m *Manager) refreshAuthority(ctx context.Context) error {
 		updated.readAt = start
 		m.authority.Store(&updated)
 	}
-	m.mu.Unlock()
+	m.authorityMu.Unlock()
 	if unchanged {
 		return nil
 	}
@@ -85,9 +132,9 @@ func (m *Manager) refreshAuthority(ctx context.Context) error {
 	if state.mcpTools, err = loadMCPToolAuthority(ctx, tx); err != nil {
 		return err
 	}
-	m.mu.Lock()
+	m.authorityMu.Lock()
 	m.authority.Store(&state)
-	m.mu.Unlock()
+	m.authorityMu.Unlock()
 	m.log.Info("authority refreshed", "sequence", sequence, "keys", len(state.keys), "ineligible_credentials", len(state.ineligible))
 	return nil
 }

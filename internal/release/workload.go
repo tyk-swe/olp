@@ -242,7 +242,7 @@ func (m *Manager) registerWorkload(ctx context.Context, state *authorityState, i
 	}
 	// This cache entry carries revocation metadata only; permissions always come
 	// from the current issuer mapping. It is discarded at authority refresh.
-	m.mu.Lock()
+	m.authorityMu.Lock()
 	if cur := m.currentAuthority(); cur.id == state.id {
 		updated := *cur
 		updated.workloadPrincipals = maps.Clone(cur.workloadPrincipals)
@@ -252,7 +252,7 @@ func (m *Manager) registerWorkload(ctx context.Context, state *authorityState, i
 		updated.workloadPrincipals[digest] = a
 		m.authority.Store(&updated)
 	}
-	m.mu.Unlock()
+	m.authorityMu.Unlock()
 	return a, nil
 }
 
@@ -263,4 +263,19 @@ func workloadIdentityDigest(auth *secrets.AuthKey, issuer string, identity workl
 	}
 	claims, _ := json.Marshal([2]string{issuer, identity.Subject})
 	return hex.EncodeToString(auth.Digest(secrets.WorkloadDigest, string(claims)))
+}
+
+func (m *Manager) VerifyEntraUser(ctx context.Context, raw string, expected authority.Authority, issuer, audience string) (workload.UserAssertion, error) {
+	if ctx.Err() != nil || expected.WorkloadIssuerID == nil || expected.EndUserDigest == "" {
+		return workload.UserAssertion{}, ErrInvalidKey
+	}
+	current, err := m.Authenticate(raw)
+	if err != nil || current.WorkloadIssuerID == nil || *current.WorkloadIssuerID != *expected.WorkloadIssuerID || current.ID != expected.ID || current.EndUserDigest != expected.EndUserDigest || current.WorkloadRevision != expected.WorkloadRevision {
+		return workload.UserAssertion{}, ErrInvalidKey
+	}
+	token, parseErr := workload.Parse(raw)
+	if parseErr != nil {
+		return workload.UserAssertion{}, ErrInvalidKey
+	}
+	return token.EntraUser(issuer, audience)
 }

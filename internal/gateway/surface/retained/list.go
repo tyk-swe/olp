@@ -371,7 +371,7 @@ func (l retainedListing) commit(ctx context.Context, resource *resources.Resourc
 	if err := s.persistResult(commitCtx, resource, object, accepted.source); err != nil {
 		return fault.ServerError(503, "provider_state_unavailable", "Resource billing metadata could not be committed.")
 	}
-	if err := s.store.RecordRetainedObservation(commitCtx, resource, accepted.observation, nil); err != nil {
+	if err := s.retained.RecordRetainedObservation(commitCtx, resource, accepted.observation, nil); err != nil {
 		return fault.ServerError(503, "provider_state_unavailable", "Resource billing metadata could not be committed.")
 	}
 	return nil

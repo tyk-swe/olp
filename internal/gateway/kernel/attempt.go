@@ -190,7 +190,7 @@ func (run attemptRun) failure(fact events.AttemptFact, parallel *parallelGuardra
 	f.accepted = st.accepted
 	if x.generation.continuation != nil && x.generation.continuation.resource != nil {
 		cleanup, cancel := context.WithTimeout(context.WithoutCancel(run.ctx), 2*time.Second)
-		_ = run.server.deps.Resources.MarkUnknown(cleanup, x.generation.continuation.resource)
+		_ = run.server.deps.Contracts.MarkUnknown(cleanup, x.generation.continuation.resource)
 		cancel()
 	}
 	if fact.Interaction != nil || (run.retained && f.Acceptance.Unresolved()) {

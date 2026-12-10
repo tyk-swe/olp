@@ -286,7 +286,7 @@ func (s surface) commitStrictBatchRefresh(ctx, commitCtx context.Context, exchan
 	if err != nil {
 		return kernel.DurableError(err)
 	}
-	if _, _, err = s.store.UpdateDurableContract(commitCtx, res.Kind, res.APIKeyID, res.ID, state, payload); err != nil {
+	if _, _, err = s.contracts.UpdateDurableContract(commitCtx, res.Kind, res.APIKeyID, res.ID, state, payload); err != nil {
 		return kernel.DurableError(err)
 	}
 	return nil

@@ -12,7 +12,7 @@ import (
 	"github.com/tyk-swe/olp/internal/usage/ingest"
 )
 
-func (s *Store) ObserveResponseUsage(ctx context.Context, localID, status string, evidence usage.AttemptUsage, now time.Time) (ingest.Persisted, error) {
+func (s *RetainedStore) ObserveResponseUsage(ctx context.Context, localID, status string, evidence usage.AttemptUsage, now time.Time) (ingest.Persisted, error) {
 	kind, id, err := ParseLocalID(localID)
 	if err != nil || (kind != KindResponse && kind != KindStrictResponse) {
 		return ingest.Persisted{}, ErrNotFound

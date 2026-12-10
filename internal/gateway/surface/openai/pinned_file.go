@@ -87,7 +87,7 @@ func (s surface) commitStrictFile(ctx context.Context, owner string, res *resour
 	}
 	commitCtx, stopCommit := kernel.ResourceCommitContext(ctx)
 	defer stopCommit()
-	if _, _, commitErr := s.store.UpdateDurableContract(commitCtx, res.Kind, owner, res.ID, state, payload); commitErr != nil {
+	if _, _, commitErr := s.contracts.UpdateDurableContract(commitCtx, res.Kind, owner, res.ID, state, payload); commitErr != nil {
 		return nil, kernel.DurableError(commitErr)
 	}
 	return projectedFile(durableProjection(body, res.ID, nil))

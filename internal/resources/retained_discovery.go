@@ -14,7 +14,7 @@ func isTuningDiscoveryKind(kind string) bool {
 	return kind == "fine_tuning_job" || kind == "vertex_tuning_job" || kind == "fine_tuning_checkpoint"
 }
 
-func (s *Store) discoverRetainedModel(ctx context.Context, parent *Resource, model string) error {
+func (s *RetainedStore) discoverRetainedModel(ctx context.Context, parent *Resource, model string) error {
 	if parent == nil || parent.UUID == uuid.Nil || !isTuningDiscoveryKind(parent.Kind) || model == "" || len(model) > 512 || strings.ContainsAny(model, "\x00\r\n") {
 		return ErrContract
 	}
@@ -22,14 +22,14 @@ func (s *Store) discoverRetainedModel(ctx context.Context, parent *Resource, mod
 	if err != nil {
 		return err
 	}
-	return s.withTx(ctx, func(tx pgx.Tx) error {
+	return withTx(ctx, s.pool, func(tx pgx.Tx) error {
 		return recordTunedModel(ctx, tx, tunedModel{
 			ID: id, UpstreamModel: model, JobID: parent.UUID, APIKeyID: parent.APIKeyID, ProviderID: parent.ProviderID,
 		})
 	})
 }
 
-func (s *Store) DiscoverRetainedModels(ctx context.Context, parent *Resource, source oif.Document) error {
+func (s *RetainedStore) DiscoverRetainedModels(ctx context.Context, parent *Resource, source oif.Document) error {
 	if parent == nil || !isTuningDiscoveryKind(parent.Kind) {
 		return nil
 	}

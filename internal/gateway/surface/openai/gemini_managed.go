@@ -44,7 +44,7 @@ func (s surface) mapGeminiManagedResultFiles(ctx context.Context, owner *resourc
 	}
 	commitCtx, stop := kernel.ResourceCommitContext(ctx)
 	defer stop()
-	return s.store.EnsureGeminiResultViews(commitCtx, fileName, view("output"), view("error"))
+	return s.gemini.EnsureGeminiResultViews(commitCtx, fileName, view("output"), view("error"))
 }
 
 func geminiManagedFileName(resource *resources.Resource) (string, error) {

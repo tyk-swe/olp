@@ -64,7 +64,7 @@ func (s *Server) ReadDurable(ctx context.Context, kind, owner, id string) (*reso
 		r, err := s.deps.Resources.Get(ctx, kind, owner, id)
 		return r, nil, err
 	}
-	r, payload, err := s.deps.Resources.ReadDurableContract(ctx, kind, owner, id)
+	r, payload, err := s.deps.Contracts.ReadDurableContract(ctx, kind, owner, id)
 	if err != nil {
 		return nil, nil, err
 	}

@@ -8,7 +8,6 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/surface/bedrock"
 	"github.com/tyk-swe/olp/internal/gateway/surface/openai"
 	"github.com/tyk-swe/olp/internal/gateway/surface/retained"
-	"github.com/tyk-swe/olp/internal/resources"
 )
 
 func init() {
@@ -17,7 +16,7 @@ func init() {
 	}
 	kernel.RegisterBedrock = bedrock.Register
 	kernel.StreamStoredResponseTest = openai.StreamStoredResponse
-	kernel.RetainedDispatchTest = func(k *kernel.Server, store *resources.Store, w http.ResponseWriter, r *http.Request, req kernel.RetainedDispatchRequest) int {
-		return retained.Dispatch(k, store)(w, r, req)
+	kernel.RetainedDispatchTest = func(k *kernel.Server, deps kernel.Dependencies, w http.ResponseWriter, r *http.Request, req kernel.RetainedDispatchRequest) int {
+		return retained.Dispatch(k, deps.Resources, deps.Lifecycle, deps.Retained)(w, r, req)
 	}
 }

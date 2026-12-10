@@ -123,6 +123,10 @@ type Dependencies struct {
 	Business                    *telemetry.BusinessMetrics
 
 	Resources *resources.Store
+	Contracts *resources.ContractStore
+	Lifecycle *resources.LifecycleStore
+	Retained  *resources.RetainedStore
+	Gemini    *resources.GeminiStore
 	Batches   *batches.Store
 
 	Resolver *resources.Resolver

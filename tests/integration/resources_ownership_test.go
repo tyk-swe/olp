@@ -134,7 +134,8 @@ func TestDurableContractsAreSealedForTheirOwner(t *testing.T) {
 	if err := access.PrepareInstallation(ctx, pool, installation, auth, keys); err != nil {
 		t.Fatal(err)
 	}
-	store := resources.NewEncrypted(pool, installation, keys)
+	store := resources.NewContractStore(pool, installation, keys)
+	core := resources.New(pool)
 	payload := []byte(`{"native":"the caller's uploaded file"}`)
 	contract := func(upstream string) *resources.Resource {
 		version, expires := resources.DurableContractVersion, time.Now().Add(time.Hour)
@@ -143,7 +144,7 @@ func TestDurableContractsAreSealedForTheirOwner(t *testing.T) {
 		return resource
 	}
 
-	if _, err := resources.New(pool).PutDurableContract(ctx, contract("unsealed"), payload); !errors.Is(err, resources.ErrContract) {
+	if _, err := resources.NewContractStore(pool, installation, nil).PutDurableContract(ctx, contract("unsealed"), payload); !errors.Is(err, resources.ErrContract) {
 		t.Fatalf("storing a payload without a key ring: %v, want %v", err, resources.ErrContract)
 	}
 	sealed := contract("sealed")
@@ -160,13 +161,13 @@ func TestDurableContractsAreSealedForTheirOwner(t *testing.T) {
 	}
 
 	refusals := map[string]struct {
-		store *resources.Store
+		store *resources.ContractStore
 		owner string
 		want  error
 	}{
 		"another key":          {store, otherKey, resources.ErrNotFound},
-		"another master key":   {resources.NewEncrypted(pool, installation, keyRing(t, "02")), fixture.keyID, resources.ErrContract},
-		"another installation": {resources.NewEncrypted(pool, uuid.NewString(), keys), fixture.keyID, resources.ErrContract},
+		"another master key":   {resources.NewContractStore(pool, installation, keyRing(t, "02")), fixture.keyID, resources.ErrContract},
+		"another installation": {resources.NewContractStore(pool, uuid.NewString(), keys), fixture.keyID, resources.ErrContract},
 	}
 	for name, refusal := range refusals {
 		if _, got, err := refusal.store.ReadDurableContract(ctx, resources.KindStrictFile, refusal.owner, stored.ID); !errors.Is(err, refusal.want) || got != nil {
@@ -174,7 +175,7 @@ func TestDurableContractsAreSealedForTheirOwner(t *testing.T) {
 		}
 	}
 
-	if err := store.Tombstone(ctx, stored.ID); err != nil {
+	if err := core.Tombstone(ctx, stored.ID); err != nil {
 		t.Fatal(err)
 	}
 	var kept int
@@ -196,7 +197,7 @@ func TestDurableContractsAreSealedForTheirOwner(t *testing.T) {
 	if _, _, err := store.ReadDurableContract(ctx, resources.KindStrictFile, fixture.keyID, stored.ID); !errors.Is(err, resources.ErrNotFound) {
 		t.Fatalf("reading the deleted payload after replacement: %v, want %v", err, resources.ErrNotFound)
 	}
-	if mapped, err := store.GetByUpstreamIncludingDeleted(ctx, stored.NativeIdentity()); err != nil || mapped.ID != replacement.ID {
+	if mapped, err := core.GetByUpstreamIncludingDeleted(ctx, stored.NativeIdentity()); err != nil || mapped.ID != replacement.ID {
 		t.Fatalf("projecting the reused native file identifier: %+v, %v, want %q", mapped, err, replacement.ID)
 	}
 	if _, err := pool.Exec(ctx, `UPDATE olp.api_keys SET revoked_at=now() WHERE id=$1`, fixture.keyID); err != nil {
@@ -217,7 +218,7 @@ func TestAContinuationAndItsSealedPayloadAreWrittenTogether(t *testing.T) {
 	if err := access.PrepareInstallation(ctx, pool, installation, auth, keys); err != nil {
 		t.Fatal(err)
 	}
-	store := resources.NewEncrypted(pool, installation, keys)
+	store := resources.NewContractStore(pool, installation, keys)
 	version, expires := "turn-contract", time.Now().Add(time.Hour)
 	submission := resources.SubmissionID(time.Now(), uuid.New())
 	turn := fixture.resource(resources.KindContinuation, fixture.keyID, "")
@@ -256,7 +257,8 @@ func TestStoredCreationKeepsOneIdentityAcrossReplayAndChildren(t *testing.T) {
 	store := resources.New(pool)
 	candidate := fixture.resource(resources.KindFile, fixture.keyID, "")
 	submission := resources.Submission{Operation: "batch:file", Key: uuid.NewString(), Digest: bytes.Repeat([]byte{1}, 32)}
-	creation, err := store.BeginCreate(ctx, candidate, submission)
+	lifecycle := resources.NewLifecycleStore(pool)
+	creation, err := lifecycle.BeginCreate(ctx, candidate, submission)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -275,7 +277,7 @@ func TestStoredCreationKeepsOneIdentityAcrossReplayAndChildren(t *testing.T) {
 		t.Fatal(err)
 	}
 	replayedCandidate := *candidate
-	replayed, err := store.BeginCreate(ctx, &replayedCandidate, submission)
+	replayed, err := lifecycle.BeginCreate(ctx, &replayedCandidate, submission)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -308,7 +310,7 @@ func TestDetachGeminiResultAndCloseUndispatchedErrors(t *testing.T) {
 
 	missing := fixture.resource(resources.KindFile, fixture.keyID, "files/missing#output")
 	missing.UUID = uuid.New()
-	if detached, err := store.DetachGeminiResultView(ctx, missing, "files/missing"); detached || !errors.Is(err, resources.ErrNotFound) {
+	if detached, err := resources.NewGeminiStore(pool).DetachGeminiResultView(ctx, missing, "files/missing"); detached || !errors.Is(err, resources.ErrNotFound) {
 		t.Fatalf("DetachGeminiResultView on missing row = (%t, %v), want (false, ErrNotFound)", detached, err)
 	}
 
@@ -321,19 +323,20 @@ func TestDetachGeminiResultAndCloseUndispatchedErrors(t *testing.T) {
 		settlementResource.UUID); err != nil {
 		t.Fatal(err)
 	}
-	claims, err := store.Settlements().Claim(ctx, 1)
+	settlements := resources.NewSettlementStore(pool)
+	claims, err := settlements.Claim(ctx, 1)
 	if err != nil || len(claims) != 1 {
 		t.Fatalf("Claim = (%+v, %v), want 1 claim", claims, err)
 	}
 	mismatched := claims[0]
 	mismatched.ClaimID = uuid.New()
-	if closed, err := store.Settlements().CloseUndispatched(ctx, mismatched); closed || !errors.Is(err, resources.ErrSubmissionConflict) {
+	if closed, err := settlements.CloseUndispatched(ctx, mismatched); closed || !errors.Is(err, resources.ErrSubmissionConflict) {
 		t.Fatalf("CloseUndispatched on mismatched claim = (%t, %v), want (false, ErrSubmissionConflict)", closed, err)
 	}
 	if _, err := pool.Exec(ctx, `UPDATE olp.retained_settlements SET lease_until=now()-interval '1 second' WHERE resource_id=$1`, settlementResource.UUID); err != nil {
 		t.Fatal(err)
 	}
-	if closed, err := store.Settlements().CloseUndispatched(ctx, claims[0]); closed || !errors.Is(err, resources.ErrSubmissionConflict) {
+	if closed, err := settlements.CloseUndispatched(ctx, claims[0]); closed || !errors.Is(err, resources.ErrSubmissionConflict) {
 		t.Fatalf("CloseUndispatched on expired claim = (%t, %v), want (false, ErrSubmissionConflict)", closed, err)
 	}
 }

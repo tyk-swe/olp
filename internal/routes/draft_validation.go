@@ -9,6 +9,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/tyk-swe/olp/internal/connectors"
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/operations/registry"
 	"github.com/tyk-swe/olp/internal/domain/problem"
@@ -40,7 +41,7 @@ type DraftInput struct {
 	ProjectID        *string         `json:"project_id"`
 }
 
-func sameProject(a, b *string) bool {
+func SameProject(a, b *string) bool {
 	if a == nil || b == nil {
 		return a == nil && b == nil
 	}
@@ -55,7 +56,7 @@ func ValidateAndNormalizeDraftInput(ctx context.Context, q database.Queryer, in 
 		in.Operations = []string{"generation"}
 	}
 	for _, op := range in.Operations {
-		if !slices.Contains(supportedOperations, op) && !registeredOperation(op) {
+		if !SupportsOperation(op) {
 			return nil, problem.Fail(422, "operation_unavailable", "The "+op+" operation is not available in this release.")
 		}
 	}
@@ -151,7 +152,7 @@ func lookupDraftTarget(ctx context.Context, q database.Queryer, t TargetInput, p
 	if err != nil {
 		return "", "", "", "", err
 	}
-	if !sameProject(providerProject, projectID) {
+	if !SameProject(providerProject, projectID) {
 		return "", "", "", "", problem.Fail(422, "target_project_mismatch", "Target "+strconv.Itoa(i)+" belongs to a different project than the draft.")
 	}
 	return modelID, providerID, providerName, providerModel, nil
@@ -200,8 +201,10 @@ func reserveOrdinarySlug(ctx context.Context, q database.Queryer, slug string) e
 	return nil
 }
 
-func registeredOperation(operation string) bool {
-	if retained.Operation(operation) {
+var supportedOperations = connectors.SupportedOperations()
+
+func SupportsOperation(operation string) bool {
+	if slices.Contains(supportedOperations, operation) || retained.Operation(operation) {
 		return true
 	}
 	for _, d := range registry.Catalog().Dialects() {

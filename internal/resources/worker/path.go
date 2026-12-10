@@ -84,7 +84,7 @@ func (w *Worker) childPath(ctx context.Context, r *resources.Resource, upstream 
 	if r.ParentID == nil {
 		return "", errors.New("missing parent")
 	}
-	lookup := w.resourceClient()
+	lookup := w.Store
 	if lookup == nil {
 		return "", errors.New("resource store unavailable")
 	}

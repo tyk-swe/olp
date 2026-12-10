@@ -107,13 +107,14 @@ func (r *running) inferenceWorkers() []func(context.Context) {
 	batchAuth := connectors.NewSigningAuth(core.policy, os.Getenv, core.pluginHost)
 	batchWorker := reconcile.New(reconcile.Deps{
 		Pool: pool, Store: batches.NewStore(pool),
-		Resources: resources.NewEncrypted(pool, r.stores.installation, core.keys),
+		Resources: resources.New(pool),
+		Contracts: resources.NewContractStore(pool, r.stores.installation, core.keys),
 		Resolver:  resources.NewResolver(pool), Credentials: core.rt,
 		DigestKey: core.auth, Readers: upstream.New(batchAuth, core.policy), Egress: core.policy,
 		Client: core.policy.Client(5 * time.Minute), Connections: egress.NewConnectionClientCache(128),
 		Limiter: r.stores.limiter, Log: r.log, Now: time.Now,
 	})
-	retained := &retainedworker.Worker{Store: resources.New(pool), Resolver: resources.NewResolver(pool), Credentials: core.rt, Auth: batchAuth, Egress: core.policy, Connections: egress.NewConnectionClientCache(128), Log: r.log}
+	retained := &retainedworker.Worker{Store: resources.New(pool), Retained: resources.NewRetainedStore(pool), Settlements: resources.NewSettlementStore(pool), Resolver: resources.NewResolver(pool), Credentials: core.rt, Auth: batchAuth, Egress: core.policy, Connections: egress.NewConnectionClientCache(128), Log: r.log}
 	return []func(context.Context){r.media.service.Run, batchWorker.Run, retained.Run}
 }
 

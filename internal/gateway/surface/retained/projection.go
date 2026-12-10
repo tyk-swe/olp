@@ -338,7 +338,7 @@ func (s surface) projectGeneric(ctx context.Context, resource *resources.Resourc
 					submission = append(submission, original)
 				}
 			}
-			bound, findErr = s.store.BindDiscovered(ctx, child, submission...)
+			bound, findErr = s.lifecycle.BindDiscovered(ctx, child, submission...)
 		}
 		if findErr != nil {
 			return "", bindingStoreError(findErr)
@@ -348,7 +348,7 @@ func (s surface) projectGeneric(ctx context.Context, resource *resources.Resourc
 			if err != nil {
 				return "", err
 			}
-			if err := s.store.DiscoverRetainedModels(ctx, bound, checkpoint); err != nil {
+			if err := s.retained.DiscoverRetainedModels(ctx, bound, checkpoint); err != nil {
 				return "", bindingStoreError(err)
 			}
 		}

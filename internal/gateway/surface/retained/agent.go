@@ -239,7 +239,7 @@ func (q agentRequest) begin(ctx context.Context, pin *kernel.Pin, route *routing
 	meta, _ := json.Marshal(map[string]string{"upstream_model": pin.Model, "contract_revision": retained.Revision})
 	version := retained.Revision
 	candidate := &resources.Resource{Kind: e.Kind, APIKeyID: q.x.KeyID(), RouteSlug: route.Slug, ProviderID: pin.Provider.ID, ProviderRevisionID: pin.Provider.RevisionID, RouteRevisionID: route.RevisionID, TargetID: pin.Target.ID, SlotID: pin.Slot.ID, CredentialID: pin.Slot.CredentialID, Metadata: meta, ContractVersion: &version}
-	lifecycle, err := q.server.store.BeginCreate(ctx, candidate, submission.identity)
+	lifecycle, err := q.server.lifecycle.BeginCreate(ctx, candidate, submission.identity)
 	if errors.Is(err, resources.ErrSubmissionConflict) {
 		return nil, retainedSubmissionConflict()
 	}
@@ -258,7 +258,7 @@ func (q agentRequest) begin(ctx context.Context, pin *kernel.Pin, route *routing
 
 func (q agentRequest) change() {
 	s, e, end := q.server, q.endpoint, q.reply.end
-	lifecycle, getErr := s.store.OpenOwned(q.r.Context(), e.Kind, q.x.KeyID(), q.r.PathValue("id"))
+	lifecycle, getErr := s.lifecycle.OpenOwned(q.r.Context(), e.Kind, q.x.KeyID(), q.r.PathValue("id"))
 	if getErr != nil {
 		q.reply.fail(retainedMissing())
 		return

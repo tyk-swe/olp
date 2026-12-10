@@ -144,8 +144,6 @@ func TestArchitectureBoundaries(t *testing.T) {
 		"internal/projects/settings":         true,
 		"internal/providers/grants":          true,
 		"internal/providers/grants/personal": true,
-		"internal/release":                   true,
-		"internal/resources/retrieval":       true,
 		"internal/usage/completeness":        true,
 		"internal/usage/pricebook":           true,
 		"internal/usage/reports":             true,

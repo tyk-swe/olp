@@ -26,10 +26,6 @@ func withReadTxValue[T any](ctx context.Context, pool *pgxpool.Pool, fn func(pgx
 	return database.WithReadTxValue(ctx, pool, fn)
 }
 
-func (s *Store) withTx(ctx context.Context, fn func(pgx.Tx) error) error {
-	return withTx(ctx, s.pool, fn)
-}
-
 func newUUIDv7() (uuid.UUID, error) {
 	id, err := uuid.NewV7()
 	if err != nil {

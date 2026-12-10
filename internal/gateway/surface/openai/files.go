@@ -253,7 +253,7 @@ func (s surface) detachGeminiResultFile(ctx context.Context, res *resources.Reso
 	name := cmp.Or(record.ResponsesFile, res.UpstreamID)
 	commitCtx, stop := kernel.ResourceCommitContext(ctx)
 	defer stop()
-	detached, err := s.store.DetachGeminiResultView(commitCtx, res, name)
+	detached, err := s.gemini.DetachGeminiResultView(commitCtx, res, name)
 	if errors.Is(err, resources.ErrNotFound) {
 		return false, fault.NotFoundError("not_found", "No file with this identifier exists for this key.")
 	}

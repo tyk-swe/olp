@@ -179,7 +179,7 @@ func (s *Store) MarkUnknown(ctx context.Context, resourceID uuid.UUID, errorClas
 	return nil
 }
 
-func (s *Store) ActivateResource(ctx context.Context, store *resources.Store, resource *resources.Resource, contract []byte, expected *int64) (*resources.Resource, error) {
+func (s *Store) ActivateResource(ctx context.Context, store *resources.Store, contracts *resources.ContractStore, resource *resources.Resource, contract []byte, expected *int64) (*resources.Resource, error) {
 	tx, err := store.Begin(ctx)
 	if err != nil {
 		return nil, err
@@ -187,7 +187,7 @@ func (s *Store) ActivateResource(ctx context.Context, store *resources.Store, re
 	defer func() { _ = tx.Rollback(ctx) }()
 	var stored *resources.Resource
 	if contract != nil {
-		stored, err = store.PutDurableContractTx(ctx, tx, resource, contract)
+		stored, err = contracts.PutDurableContractTx(ctx, tx, resource, contract)
 	} else {
 		stored, err = store.PutTx(ctx, tx, resource)
 	}

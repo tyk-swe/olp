@@ -64,3 +64,12 @@ func (a Authority) Delegated(spec DelegationDerivation) *Authority {
 	next.ExpiresAt = &expiresAt
 	return &next
 }
+
+func CanConsentToDelegation(role, scope, projectRole string) bool {
+	switch role {
+	case "owner", "operator", "developer":
+		return scope == "global" || projectRole == "manager"
+	default:
+		return false
+	}
+}

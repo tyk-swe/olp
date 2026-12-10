@@ -102,7 +102,7 @@ func (q retainedRequest) submission() (retainedSubmission, *fault.Error) {
 }
 
 func (s surface) unsubmitted(ctx context.Context, reply retainedReply, submission resources.Submission) *fault.Error {
-	prior, err := s.store.LookupLifecycle(ctx, reply.x.KeyID(), submission)
+	prior, err := s.lifecycle.LookupLifecycle(ctx, reply.x.KeyID(), submission)
 	if errors.Is(err, resources.ErrSubmissionConflict) {
 		return retainedSubmissionConflict()
 	}
@@ -205,7 +205,7 @@ func (q retainedRequest) beginCreation(ctx context.Context, p *kernel.Pin, route
 	if err := s.prepareAccounting(q.x, p, route, candidate, e); err != nil {
 		return nil, nil, err
 	}
-	lifecycle, err := s.store.BeginCreate(ctx, candidate, submission.identity)
+	lifecycle, err := s.lifecycle.BeginCreate(ctx, candidate, submission.identity)
 	if errors.Is(err, resources.ErrSubmissionConflict) {
 		return nil, nil, retainedSubmissionConflict()
 	}

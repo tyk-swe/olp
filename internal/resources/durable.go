@@ -31,7 +31,7 @@ type BatchRecoveryEvidence struct {
 }
 
 type BatchRecovery struct {
-	store    *Store
+	store    *ContractStore
 	resource Resource
 	payload  []byte
 }
@@ -43,15 +43,15 @@ func (r BatchRecovery) Persist(ctx context.Context, tx pgx.Tx) error {
 		_, err := r.store.putRecoveredDurableContractTx(ctx, tx, &r.resource, r.payload)
 		return err
 	}
-	_, err := r.store.PutTx(ctx, tx, &r.resource)
+	_, err := putResource(ctx, tx, &r.resource)
 	return err
 }
 
-func (s *Store) PrepareBatchRecovery(ctx context.Context, candidate Resource, evidence BatchRecoveryEvidence) (BatchRecovery, error) {
+func (s *ContractStore) PrepareBatchRecovery(ctx context.Context, candidate Resource, evidence BatchRecoveryEvidence) (BatchRecovery, error) {
 	resource := candidate
 	resource.State, resource.Metadata = evidence.State, evidence.Metadata
 	if candidate.Kind != KindStrictBatch {
-		return BatchRecovery{store: s, resource: resource}, nil
+		return BatchRecovery{resource: resource}, nil
 	}
 	if evidence.SubmittedFileID == "" || candidate.UpstreamID == "" || evidence.ObservedFileID != evidence.SubmittedFileID || wire.BatchStageOf(evidence.NativeStatus) == wire.BatchUnknown {
 		return BatchRecovery{}, ErrContract
@@ -99,7 +99,7 @@ func recoverBatchContract(staged []byte, inputFileID string, body []byte) ([]byt
 
 func durableKind(kind string) bool { return kind == KindStrictFile || kind == KindStrictBatch }
 
-func (s *Store) validateDurable(r *Resource, payload []byte) error {
+func (s *ContractStore) validateDurable(r *Resource, payload []byte) error {
 	return validateDurableAt(s.Encrypted(), r, payload, time.Now())
 }
 
@@ -122,7 +122,7 @@ func validateDurableAt(encrypted bool, r *Resource, payload []byte, now time.Tim
 	return nil
 }
 
-func (s *Store) PutDurableContract(ctx context.Context, r *Resource, payload []byte) (*Resource, error) {
+func (s *ContractStore) PutDurableContract(ctx context.Context, r *Resource, payload []byte) (*Resource, error) {
 	if err := s.validateDurable(r, payload); err != nil {
 		return nil, err
 	}
@@ -131,18 +131,18 @@ func (s *Store) PutDurableContract(ctx context.Context, r *Resource, payload []b
 	})
 }
 
-func (s *Store) PutDurableContractTx(ctx context.Context, tx pgx.Tx, r *Resource, payload []byte) (*Resource, error) {
+func (s *ContractStore) PutDurableContractTx(ctx context.Context, tx pgx.Tx, r *Resource, payload []byte) (*Resource, error) {
 	return s.putDurableContractTx(ctx, tx, r, payload, true)
 }
 
-func (s *Store) putRecoveredDurableContractTx(ctx context.Context, tx pgx.Tx, r *Resource, payload []byte) (*Resource, error) {
+func (s *ContractStore) putRecoveredDurableContractTx(ctx context.Context, tx pgx.Tx, r *Resource, payload []byte) (*Resource, error) {
 	if r == nil || r.Kind != KindStrictBatch {
 		return nil, ErrContract
 	}
 	return s.putDurableContractTx(ctx, tx, r, payload, false)
 }
 
-func (s *Store) putDurableContractTx(ctx context.Context, tx pgx.Tx, r *Resource, payload []byte, authorize bool) (*Resource, error) {
+func (s *ContractStore) putDurableContractTx(ctx context.Context, tx pgx.Tx, r *Resource, payload []byte, authorize bool) (*Resource, error) {
 	if err := s.validateDurable(r, payload); err != nil {
 		return nil, err
 	}
@@ -168,18 +168,18 @@ func (s *Store) putDurableContractTx(ctx context.Context, tx pgx.Tx, r *Resource
 	return s.insertSealedContract(ctx, tx, &prepared, payload)
 }
 
-func (s *Store) StageDurableContract(ctx context.Context, id uuid.UUID, payload []byte, expiresAt *time.Time) error {
+func (s *ContractStore) StageDurableContract(ctx context.Context, id uuid.UUID, payload []byte, expiresAt *time.Time) error {
 	now := time.Now()
 	if !s.Encrypted() || id == uuid.Nil || expiresAt == nil || !expiresAt.After(now) ||
 		expiresAt.After(now.Add(DurableLifetime)) || len(payload) == 0 || len(payload) > MaxContinuationBytes {
 		return ErrContract
 	}
-	return s.withTx(ctx, func(tx pgx.Tx) error {
+	return withTx(ctx, s.pool, func(tx pgx.Tx) error {
 		return s.keys.Store(ctx, tx, s.installation, id.String(), secrets.ProviderContinuation, payload, expiresAt)
 	})
 }
 
-func (s *Store) readStagedDurableContract(ctx context.Context, id uuid.UUID) ([]byte, error) {
+func (s *ContractStore) readStagedDurableContract(ctx context.Context, id uuid.UUID) ([]byte, error) {
 	if !s.Encrypted() || id == uuid.Nil {
 		return nil, ErrContract
 	}
@@ -190,7 +190,7 @@ func (s *Store) readStagedDurableContract(ctx context.Context, id uuid.UUID) ([]
 	return payload, nil
 }
 
-func (s *Store) ReadDurableContract(ctx context.Context, kind, owner, localID string) (*Resource, []byte, error) {
+func (s *ContractStore) ReadDurableContract(ctx context.Context, kind, owner, localID string) (*Resource, []byte, error) {
 	if !durableKind(kind) {
 		return nil, nil, ErrContract
 	}
@@ -219,7 +219,7 @@ func validateDurableUpdate(encrypted bool, kind, state string, payload []byte) e
 	return nil
 }
 
-func (s *Store) readDurablePayload(ctx context.Context, tx pgx.Tx, id uuid.UUID) ([]byte, error) {
+func (s *ContractStore) readDurablePayload(ctx context.Context, tx pgx.Tx, id uuid.UUID) ([]byte, error) {
 	current, err := s.keys.Read(ctx, tx, s.installation, id.String(), secrets.ProviderContinuation)
 	if err != nil || len(current) == 0 || len(current) > MaxContinuationBytes {
 		return nil, ErrContract
@@ -227,7 +227,7 @@ func (s *Store) readDurablePayload(ctx context.Context, tx pgx.Tx, id uuid.UUID)
 	return current, nil
 }
 
-func (s *Store) updateDurableContractTx(ctx context.Context, tx pgx.Tx, id uuid.UUID, kind, owner, state string, payload []byte) (sealedContract, error) {
+func (s *ContractStore) updateDurableContractTx(ctx context.Context, tx pgx.Tx, id uuid.UUID, kind, owner, state string, payload []byte) (sealedContract, error) {
 	if err := authorizeOwner(ctx, tx, owner); err != nil {
 		return sealedContract{}, err
 	}
@@ -259,7 +259,7 @@ func (s *Store) updateDurableContractTx(ctx context.Context, tx pgx.Tx, id uuid.
 	return sealedContract{resource: r, payload: payload}, nil
 }
 
-func (s *Store) UpdateDurableContract(ctx context.Context, kind, owner, localID, state string, payload []byte) (*Resource, []byte, error) {
+func (s *ContractStore) UpdateDurableContract(ctx context.Context, kind, owner, localID, state string, payload []byte) (*Resource, []byte, error) {
 	if err := validateDurableUpdate(s.Encrypted(), kind, state, payload); err != nil {
 		return nil, nil, err
 	}

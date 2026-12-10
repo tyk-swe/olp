@@ -31,15 +31,15 @@ func Register(k *kernel.Server, mux *http.ServeMux, deps kernel.Dependencies, me
 	})
 	openai.Register(k, mux, deps, catalog, traceStore, openai.RetainedHooks{
 		DigestBody: retained.BodyDigest(k),
-		Dispatch:   retained.Dispatch(k, deps.Resources),
+		Dispatch:   retained.Dispatch(k, deps.Resources, deps.Lifecycle, deps.Retained),
 	})
 	anthropic.Register(k, mux, catalog, deps.Resources, deps.Staging)
-	gemini.Register(k, mux, catalog, deps.Resources, deps.Staging, deps.Resolver, deps.Admission, deps.Digester)
+	gemini.Register(k, mux, catalog, deps.Resources, deps.Gemini, deps.Contracts, deps.Staging, deps.Resolver, deps.Admission, deps.Digester)
 	native.Register(k, mux)
 	batches.Register(k, mux, deps.Resources)
 	guardrails.Register(k, mux)
 	retrieval.Register(k, mux, deps.Resources)
-	retained.Register(k, mux, deps.Resources, deps.Admission, retrieval.Handler(k, deps.Resources))
+	retained.Register(k, mux, deps.Resources, deps.Lifecycle, deps.Retained, deps.Admission, retrieval.Handler(k, deps.Resources))
 	media.Register(k, mux, mediaDeps, deps.Staging, deps.Admission)
 	passthrough.Register(k, mux)
 	bedrock.Register(k, mux, deps.Resources)

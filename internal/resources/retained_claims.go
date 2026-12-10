@@ -31,10 +31,6 @@ func NewSettlementStore(pool *pgxpool.Pool) *SettlementStore {
 	return &SettlementStore{pool: pool}
 }
 
-func (s *Store) Settlements() *SettlementStore {
-	return &SettlementStore{pool: s.pool}
-}
-
 func (s *SettlementStore) Claim(ctx context.Context, limit int) ([]RetainedClaim, error) {
 	if limit < 1 || limit > 16 {
 		return nil, ErrContract
