@@ -92,10 +92,9 @@ func retainedPageFree(entries []RetainedListEntry, limit int) bool {
 // An initially free page may need paid reads after provider tombstones are
 // removed. Add cost leases without reserving its request rates a second time.
 func (s *Server) admitRetainedPageCost(ctx context.Context, x *Call, authority keyauthority.Authority, ttl time.Duration) *fault.Error {
-	authority = retainedCostAuthority(authority)
-	authority.Attribution = x.attribution
-	authority.Policy.RouteLimits = nil // each route has its own page lease
-	lease, failure := s.deps.Admission.ReserveKey(ctx, authority, x.clientSurface(), ResourceEstimate, ttl)
+	current := retainedCostAuthority(authority.WithRequestContext(x.attribution, authority.EndUserDigest))
+	current.Policy.RouteLimits = nil // each route has its own page lease
+	lease, failure := s.deps.Admission.ReserveKey(ctx, current, x.clientSurface(), ResourceEstimate, ttl)
 	if failure != nil {
 		return failure
 	}
@@ -175,11 +174,11 @@ func (s *Server) ReserveRetainedPage(ctx context.Context, x *Call, authority key
 	if len(entries) == 0 {
 		return ledger, nil
 	}
-	authority.Attribution = x.attribution
+	current := authority.WithRequestContext(x.attribution, authority.EndUserDigest)
 	if free {
-		authority = quota.RequestRateAuthority(authority, false)
+		current = quota.RequestRateAuthority(current, false)
 	}
-	lease, failure := s.deps.Admission.ReserveKey(ctx, authority, x.clientSurface(), max(ResourceEstimate, x.estimate), ttl)
+	lease, failure := s.deps.Admission.ReserveKey(ctx, current, x.clientSurface(), max(ResourceEstimate, x.estimate), ttl)
 	x.lease = lease
 	return ledger, failure
 }
@@ -259,8 +258,7 @@ func (s *Server) retainedUnboundedLimits(x *Call, p *Pin) *fault.Error {
 	if x.Route == nil {
 		return fault.ServerError(503, "provider_state_unavailable", "A retained operation requires a pinned route.")
 	}
-	authority := x.authority
-	authority.Attribution = x.attribution
+	authority := x.authority.WithRequestContext(x.attribution, x.authority.EndUserDigest)
 	if x.OperationName() == "fine_tuning" || x.OperationName() == "eval" {
 		return s.UnboundedPinLimits(authority, p, x.Route)
 	}

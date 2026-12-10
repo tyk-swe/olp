@@ -94,23 +94,24 @@ func (f *Forwarder) researchAuthority(r *http.Request, route code.Route, service
 	if fresh.ID != authority.ID || account.ID != route.Tools.AccountID || account.ProjectID != route.ProjectID {
 		return fresh, account, code.Refuse(403, "code_research_account_unavailable")
 	}
-	if err = bindCodeWorkload(&fresh, authority); err != nil {
+	current, err := bindCodeWorkload(fresh, authority)
+	if err != nil {
 		return fresh, account, err
 	}
-	failure := f.gate.CheckKeyAddress(r, fresh)
+	failure := f.gate.CheckKeyAddress(r, current)
 	if failure == nil {
-		fresh, failure = f.gate.IdentifyEndUser(r, fresh)
+		current, failure = f.gate.IdentifyEndUser(r, current)
 	}
 	if failure != nil {
-		return fresh, account, code.Refuse(failure.Status, "code_permission_denied")
+		return current, account, code.Refuse(failure.Status, "code_permission_denied")
 	}
-	if !fresh.AllowsEndUser(fresh.EndUserDigest) {
-		return fresh, account, code.Refuse(403, "code_permission_denied")
+	if !current.AllowsEndUser(current.EndUserDigest) {
+		return current, account, code.Refuse(403, "code_permission_denied")
 	}
-	if _, failure = ingress.ParseAttribution(r, fresh); failure != nil {
-		return fresh, account, code.Refuse(failure.Status, "code_invalid_attribution")
+	if _, failure = ingress.ParseAttribution(r, current); failure != nil {
+		return current, account, code.Refuse(failure.Status, "code_invalid_attribution")
 	}
-	return fresh, account, nil
+	return current, account, nil
 }
 
 func (f *Forwarder) researchAuthorization(ctx context.Context, config routing.Configuration, account code.Account, service string) (code.Authorization, error) {

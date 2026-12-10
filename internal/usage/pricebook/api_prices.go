@@ -80,7 +80,7 @@ func (s *API) listPricingRevisions(r *http.Request, p authz.Principal) (httpkit.
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	return httpkit.OK(param.Page{Items: items, NextCursor: next}), nil
+	return httpkit.OK(param.Page[Revision]{Items: items, NextCursor: next}), nil
 }
 
 // pricingRevisionInput is the documented creation payload. effective_at is a
@@ -209,4 +209,17 @@ func (s *API) quotePricing(r *http.Request, _ authz.Principal) (httpkit.Reply, e
 		"commitment":            commitment,
 	}
 	return httpkit.Reply{Status: http.StatusOK, Body: reply}, nil
+}
+
+// quoteInput is what POST /api/v1/pricing/quote prices: one attempt's usage
+// against a provider's price, discount and consumer rate card, exactly as
+// accounting would record it.
+type quoteInput struct {
+	ProviderID string          `json:"provider_id"`
+	Model      string          `json:"model"`
+	Operation  string          `json:"operation"`
+	Usage      json.RawMessage `json:"usage"`
+	StartedAt  *time.Time      `json:"started_at"`
+	Successful *bool           `json:"successful"`
+	ProjectID  *string         `json:"project_id"`
 }

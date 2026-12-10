@@ -179,18 +179,19 @@ func (f *Forwarder) preparePaidCode(req codeRequest, operation code.Operation, v
 }
 
 func (f *Forwarder) reservePaidCodeAttempt(r *http.Request, a *codeAttempt, verified authority.Authority, labels map[string]string, route code.Route, priced paidCodePricing, attemptID string) error {
-	if err := bindCodeWorkload(&a.paid.authority, verified); err != nil {
+	current, err := bindCodeWorkload(a.paid.authority, verified)
+	if err != nil {
 		return err
 	}
-	if failure := f.gate.CheckKeyAddress(r, a.paid.authority); failure != nil {
+	a.paid.authority = current
+	if failure := f.gate.CheckKeyAddress(r, current); failure != nil {
 		return code.Refuse(failure.Status, "code_ip_not_allowed")
 	}
-	fresh, failure := f.gate.IdentifyEndUser(r, a.paid.authority)
+	fresh, failure := f.gate.IdentifyEndUser(r, current)
 	if failure != nil || fresh.EndUserDigest != verified.EndUserDigest {
 		return code.Refuse(403, "code_end_user_invalid")
 	}
-	a.paid.authority = fresh
-	a.paid.authority.Attribution = labels
+	a.paid.authority = fresh.WithRequestContext(labels, fresh.EndUserDigest)
 	hold := quota.CostReservation{Amount: priced.cost.String(), Charge: priced.charge.String(), RequestID: attemptID}
 	lease, failure := f.admission.ReserveKeyCosted(r.Context(), &a.paid.authority, "code", priced.demand.Tokens(), codeGenerationTimeout+time.Minute, hold, route.Slug)
 	if failure != nil {
@@ -350,7 +351,7 @@ func (a *codeAttempt) finishPaid(ctx context.Context) {
 		return
 	}
 	if a.forwarder.sink != nil {
-		a.forwarder.sink.Terminal(events.Envelope{SpanContext: trace.SpanContextFromContext(ctx), RequestID: a.permit.Attempt.ID, AccountingID: a.permit.Attempt.ID, KeyID: p.authority.ID, EndUserDigest: p.authority.EndUserDigest, BudgetGroupID: p.authority.BudgetGroupID, Attribution: p.authority.Attribution, Route: p.route.Slug, RouteRevisionID: p.route.RevisionID, RuntimeGenerationID: p.release.Snapshot().Generation().ID, ReleaseSequence: p.release.Sequence, Family: string(p.family), Operation: "generation", Surface: p.family.Surface(), Mode: fact.Mode, Outcome: outcome, Status: p.status, Committed: true, StartedAt: p.started, CompletedAt: a.forwarder.clock(), Duration: a.forwarder.clock().Sub(p.started), Usage: measured, Attempts: []events.AttemptFact{fact}})
+		a.forwarder.sink.Terminal(events.Envelope{SpanContext: trace.SpanContextFromContext(ctx), RequestID: a.permit.Attempt.ID, AccountingID: a.permit.Attempt.ID, KeyID: p.authority.ID, EndUserDigest: p.authority.EndUserDigest, BudgetGroupID: p.authority.BudgetGroup.ID, Attribution: p.authority.Attribution, Route: p.route.Slug, RouteRevisionID: p.route.RevisionID, RuntimeGenerationID: p.release.Snapshot().Generation().ID, ReleaseSequence: p.release.Sequence, Family: string(p.family), Operation: "generation", Surface: p.family.Surface(), Mode: fact.Mode, Outcome: outcome, Status: p.status, Committed: true, StartedAt: p.started, CompletedAt: a.forwarder.clock(), Duration: a.forwarder.clock().Sub(p.started), Usage: measured, Attempts: []events.AttemptFact{fact}})
 	}
 }
 

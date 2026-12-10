@@ -180,12 +180,12 @@ func collectCallerPendingOwners(authority *keyauthority.Authority, route string)
 			}
 		}
 	}
-	if authority.BudgetGroupID != nil {
-		if authority.BudgetGroupTPM != nil {
-			tokenOwners = append(tokenOwners, *authority.BudgetGroupID)
+	if authority.BudgetGroup.ID != nil {
+		if authority.BudgetGroup.Limits.TokensPerMinute != nil {
+			tokenOwners = append(tokenOwners, *authority.BudgetGroup.ID)
 		}
-		if authority.BudgetGroupDailyCostLimit != nil || authority.BudgetGroupWeeklyCostLimit != nil || authority.BudgetGroupMonthlyCostLimit != nil {
-			costOwners = append(costOwners, *authority.BudgetGroupID)
+		if authority.BudgetGroup.Limits.CostBudgeted() {
+			costOwners = append(costOwners, *authority.BudgetGroup.ID)
 		}
 	}
 	if authority.Policy.TokensPerMinute != nil {

@@ -433,9 +433,8 @@ func (m *Manager) HasHardLimits() bool {
 			return true
 		}
 		p := record.authority.Policy
-		if p.RequestsPerMinute != nil || p.TokensPerMinute != nil || p.MaxConcurrency != nil ||
-			p.DailyCostLimit != nil || p.MonthlyCostLimit != nil || p.WeeklyCostLimit != nil || p.EndUserPolicy != nil || record.authority.ProjectEndUserPolicy != nil ||
-			record.authority.BudgetGroupRPM != nil || record.authority.BudgetGroupTPM != nil || record.authority.BudgetGroupConcurrency != nil || record.authority.BudgetGroupDailyCostLimit != nil || record.authority.BudgetGroupMonthlyCostLimit != nil || record.authority.BudgetGroupWeeklyCostLimit != nil {
+		if p.AdmissionLimits().Limited() || p.EndUserPolicy != nil || record.authority.ProjectEndUserPolicy != nil ||
+			record.authority.BudgetGroup.Limits.Limited() {
 			return true
 		}
 	}

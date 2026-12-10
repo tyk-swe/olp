@@ -107,8 +107,8 @@ func (g *RetainedPageLedger) admitRoute(ctx context.Context, entry RetainedListE
 	if account.admitted && (entry.Admission.billing == retainedFree || account.costsAdmitted) {
 		return nil
 	}
-	authority := entry.Admission.authority(g.authority, g.x.callerCostExempt())
-	authority.Attribution = g.x.attribution
+	current := entry.Admission.authority(g.authority, g.x.callerCostExempt())
+	authority := current.WithRequestContext(g.x.attribution, current.EndUserDigest)
 	if account.admitted {
 		// Earlier free reads reserved only this route's rates.
 		authority = retainedCostAuthority(authority)

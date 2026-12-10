@@ -12,7 +12,6 @@ import (
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
 	"github.com/tyk-swe/olp/internal/promotion"
-	"github.com/tyk-swe/olp/internal/promotion/project"
 )
 
 type Prepared map[string]string
@@ -21,13 +20,9 @@ func NeedsPrepare(desired []Publication) bool {
 	return slices.ContainsFunc(desired, Publication.publishesAgent)
 }
 
-func Prepare(ctx context.Context, q database.Queryer, p authz.Principal, desired []Publication, bindings promotion.Bindings, deps Deps) (Prepared, error) {
+func Prepare(ctx context.Context, q database.Queryer, p authz.Principal, directory promotion.Directory, desired []Publication, bindings promotion.Bindings, deps Deps) (Prepared, error) {
 	if !NeedsPrepare(desired) {
 		return nil, nil
-	}
-	directory, err := project.ReadDirectory(ctx, q)
-	if err != nil {
-		return nil, err
 	}
 	agents := promotion.Filter(desired, Publication.publishesAgent)
 	stamps, err := promotion.TryMap(agents, func(publication Publication) (string, error) {

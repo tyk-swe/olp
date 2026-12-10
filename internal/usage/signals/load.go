@@ -88,32 +88,19 @@ func loadRoutingPrices(ctx context.Context, q Querier, now time.Time, in *Inputs
  (PARTITION BY p.provider_kind,p.provider_id,p.vendor_id,p.model,p.operation,(r.effective_at>$1)
  ORDER BY r.effective_at DESC,r.revision DESC) AS rank
  FROM olp.prices p JOIN olp.pricing_revisions r ON r.id=p.pricing_revision_id)
- SELECT rid::text,revision,effective_at,provider_kind,provider_id::text,vendor_id,model,operation,
- input_per_million::text,output_per_million::text,cached_input_per_million::text,
- cache_write_input_per_million::text,cache_write_5m_input_per_million::text,cache_write_1h_input_per_million::text,
- audio_input_per_million::text,cached_audio_input_per_million::text,audio_output_per_million::text,
- image_input_per_million::text,cached_image_input_per_million::text,image_output_per_million::text,
- per_request::text,batch_multiplier::text,tool_calls::text,tiers::text,windows::text,
- unit_price::text,btrim(currency), training_per_million::text, storage_per_gib_day::text, cache_storage_per_million_token_hour::text, container_per_session::text
- FROM ranked WHERE rank=1 OR effective_at>$1 LIMIT 100001`, now)
+ SELECT rid::text,revision,effective_at,p.provider_id::text, `+rates.PriceRowColumns+`
+ FROM ranked p WHERE rank=1 OR effective_at>$1 LIMIT 100001`, now)
 	if err != nil {
 		return err
 	}
 	for rows.Next() {
 		var p rates.RoutingPrice
-		var toolCalls, tiers, windows, containerSessions *string
-		if err = rows.Scan(&p.RevisionID, &p.Revision, &p.EffectiveAt, &p.ProviderKind, &p.ProviderID, &p.VendorID, &p.Model, &p.Operation, &p.InputPerMillion, &p.OutputPerMillion, &p.CachedInputPerMillion, &p.CacheWriteInputPerMillion, &p.CacheWrite5MInputPerMillion, &p.CacheWrite1HInputPerMillion, &p.AudioInputPerMillion, &p.CachedAudioInputPerMillion, &p.AudioOutputPerMillion, &p.ImageInputPerMillion, &p.CachedImageInputPerMillion, &p.ImageOutputPerMillion, &p.PerRequest, &p.BatchMultiplier, &toolCalls, &tiers, &windows, &p.UnitPrice, &p.Currency, &p.TrainingPerMillion, &p.StoragePerGiBDay, &p.CacheStoragePerMillionTokenHour, &containerSessions); err != nil {
+		price, err := rates.ScanPriceRow(rows, "routing", &p.RevisionID, &p.Revision, &p.EffectiveAt)
+		if err != nil {
 			rows.Close()
 			return err
 		}
-		if err = rates.DecodeContainerRates(&p.Price, containerSessions); err != nil {
-			rows.Close()
-			return err
-		}
-		if err = rates.UnmarshalPriceComponents(&p.Price, toolCalls, tiers, windows, "routing"); err != nil {
-			rows.Close()
-			return err
-		}
+		p.Price = *price
 		in.Prices = append(in.Prices, *rates.NewRoutingPrice(p))
 	}
 	rows.Close()
@@ -295,14 +282,8 @@ func loadRoutingRateCards(ctx context.Context, q Querier, now time.Time, in *Inp
 }
 
 func loadCardPrices(ctx context.Context, q Querier, revisionIDs []string, revisions map[string]*rates.RoutingCardRevision) error {
-	rows, err := q.Query(ctx, `SELECT rate_card_revision_id::text,provider_kind,vendor_id,model,operation,
- input_per_million::text,cached_input_per_million::text,cache_write_input_per_million::text,
- cache_write_5m_input_per_million::text,cache_write_1h_input_per_million::text,
- output_per_million::text,audio_input_per_million::text,cached_audio_input_per_million::text,
- audio_output_per_million::text,image_input_per_million::text,cached_image_input_per_million::text,
- image_output_per_million::text,unit_price::text,per_request::text,batch_multiplier::text,
- tool_calls::text,tiers::text,windows::text,btrim(currency), training_per_million::text, storage_per_gib_day::text, cache_storage_per_million_token_hour::text, container_per_session::text
- FROM olp.rate_card_prices WHERE rate_card_revision_id=ANY($1::uuid[]) LIMIT 100001`, revisionIDs)
+	rows, err := q.Query(ctx, `SELECT rate_card_revision_id::text,NULL::text, `+rates.PriceRowColumns+`
+ FROM olp.rate_card_prices p WHERE rate_card_revision_id=ANY($1::uuid[]) LIMIT 100001`, revisionIDs)
 	if err != nil {
 		return err
 	}
@@ -310,28 +291,13 @@ func loadCardPrices(ctx context.Context, q Querier, revisionIDs []string, revisi
 	for rows.Next() {
 		priceCount++
 		var revisionID string
-		var p rates.RoutingPrice
-		var toolCalls, tiers, windows, containerSessions *string
-		if err = rows.Scan(&revisionID, &p.ProviderKind, &p.VendorID, &p.Model, &p.Operation,
-			&p.InputPerMillion, &p.CachedInputPerMillion, &p.CacheWriteInputPerMillion,
-			&p.CacheWrite5MInputPerMillion, &p.CacheWrite1HInputPerMillion,
-			&p.OutputPerMillion, &p.AudioInputPerMillion, &p.CachedAudioInputPerMillion,
-			&p.AudioOutputPerMillion, &p.ImageInputPerMillion, &p.CachedImageInputPerMillion,
-			&p.ImageOutputPerMillion, &p.UnitPrice, &p.PerRequest, &p.BatchMultiplier,
-			&toolCalls, &tiers, &windows, &p.Currency, &p.TrainingPerMillion, &p.StoragePerGiBDay, &p.CacheStoragePerMillionTokenHour, &containerSessions); err != nil {
-			rows.Close()
-			return err
-		}
-		if err = rates.DecodeContainerRates(&p.Price, containerSessions); err != nil {
-			rows.Close()
-			return err
-		}
-		if err = rates.UnmarshalPriceComponents(&p.Price, toolCalls, tiers, windows, "routing rate card"); err != nil {
+		price, err := rates.ScanPriceRow(rows, "routing rate card", &revisionID)
+		if err != nil {
 			rows.Close()
 			return err
 		}
 		if revision, ok := revisions[revisionID]; ok {
-			revision.Prices = append(revision.Prices, *rates.NewRoutingPrice(p))
+			revision.Prices = append(revision.Prices, *rates.NewRoutingPrice(rates.RoutingPrice{Price: *price}))
 		}
 	}
 	rows.Close()

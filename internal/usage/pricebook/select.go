@@ -121,17 +121,17 @@ var selectPricingInputsSQL = `SELECT selected.pricing_revision_id::text,
         commitment.id::text,
         commitment.amount::text,
         commitment.period,
-        olp.commitment_bucket(commitment.period, $5::timestamptz),
+        olp.commitment_bucket(commitment.period, @started_at::timestamptz),
         cardrev.rate_card_revision_id::text,
         cardrev.markup::text,
         explicit.doc
     FROM olp.providers provider
     LEFT JOIN olp.provider_revisions provider_revision
-        ON provider_revision.id = COALESCE($7::uuid, provider.active_revision_id)
+        ON provider_revision.id = COALESCE(@provider_revision_id::uuid, provider.active_revision_id)
        AND provider_revision.provider_id = provider.id
     CROSS JOIN LATERAL (
         SELECT COALESCE(provider_revision.configuration->>'kind', provider.kind) AS kind,
-               CASE WHEN $8::boolean THEN $9::text
+               CASE WHEN @pricing_pinned::boolean THEN @vendor_id::text
                     ELSE COALESCE(CASE WHEN provider_revision.id IS NOT NULL
                                       THEN provider_revision.configuration->'options'->>'vendor_id'
                                       ELSE provider.configuration->'options'->>'vendor_id' END,
@@ -145,22 +145,22 @@ var selectPricingInputsSQL = `SELECT selected.pricing_revision_id::text,
                btrim(price.currency::text) AS currency
         FROM olp.pricing_revisions revision
         JOIN olp.prices price ON price.pricing_revision_id = revision.id
-        WHERE revision.effective_at <= $4
-          AND ($7::uuid IS NULL OR provider_revision.id IS NOT NULL)
-          AND (NOT $8::boolean OR revision.id = $6::uuid)
+        WHERE revision.effective_at <= @observed_at
+          AND (@provider_revision_id::uuid IS NULL OR provider_revision.id IS NOT NULL)
+          AND (NOT @pricing_pinned::boolean OR revision.id = @pricing_revision_id::uuid)
           AND price.provider_kind = derived.kind
           AND (price.vendor_id IS NULL OR price.vendor_id = derived.vendor)
           AND (price.provider_id IS NULL OR price.provider_id = provider.id)
-          AND price.model = $2 AND price.operation = $3
+          AND price.model = @model AND price.operation = @operation
         ORDER BY (price.provider_id IS NOT NULL) DESC, (price.vendor_id IS NOT NULL) DESC,
                  revision.effective_at DESC, revision.revision DESC
         LIMIT 1) selected ON true
     LEFT JOIN LATERAL (
         SELECT d.id, d.multiplier
         FROM olp.pricing_discounts d
-        WHERE ($10::boolean AND d.id = $11::uuid)
-           OR (NOT $10::boolean
-               AND d.effective_at <= $4
+        WHERE (@discount_pinned::boolean AND d.id = @discount_id::uuid)
+           OR (NOT @discount_pinned::boolean
+               AND d.effective_at <= @observed_at
                AND d.provider_kind = derived.kind
                AND (d.vendor_id IS NULL OR d.vendor_id = derived.vendor)
                AND (d.provider_id IS NULL OR d.provider_id = provider.id))
@@ -171,23 +171,23 @@ var selectPricingInputsSQL = `SELECT selected.pricing_revision_id::text,
         SELECT s.id, s.amount, s.period
         FROM olp.commitment_schedules s
         WHERE s.provider_id = provider.id AND
-          (($18::boolean AND s.id = $19::uuid) OR (NOT $18::boolean AND s.effective_at <= $5 AND (s.ends_at IS NULL OR s.ends_at > $5)))
+          ((@commitment_pinned::boolean AND s.id = @commitment_id::uuid) OR (NOT @commitment_pinned::boolean AND s.effective_at <= @started_at AND (s.ends_at IS NULL OR s.ends_at > @started_at)))
         ORDER BY s.effective_at DESC LIMIT 1
     ) commitment ON true
     CROSS JOIN LATERAL (
-        SELECT CASE WHEN $16::boolean
-                    THEN NULLIF($17::text, '')::uuid
+        SELECT CASE WHEN @consumer_set::boolean
+                    THEN NULLIF(@consumer_project::text, '')::uuid
                     ELSE COALESCE(
-                        (SELECT k.project_id FROM olp.api_keys k WHERE k.id = NULLIF($14::text, '')::uuid),
+                        (SELECT k.project_id FROM olp.api_keys k WHERE k.id = NULLIF(@api_key_id::text, '')::uuid),
                         (SELECT p.project_id FROM olp.providers p WHERE p.id = provider.id),
-                        (SELECT r.project_id FROM olp.routes r WHERE r.slug = $15)) END AS project_id
+                        (SELECT r.project_id FROM olp.routes r WHERE r.slug = @route_slug)) END AS project_id
     ) consumer
     LEFT JOIN LATERAL (
         SELECT rev.id AS rate_card_revision_id, rev.markup
         FROM olp.rate_card_revisions rev
         JOIN olp.rate_cards card ON card.id = rev.rate_card_id
-        WHERE ($12::boolean AND rev.id = $13::uuid)
-           OR (NOT $12::boolean AND rev.effective_at <= $4
+        WHERE (@rate_card_pinned::boolean AND rev.id = @rate_card_revision_id::uuid)
+           OR (NOT @rate_card_pinned::boolean AND rev.effective_at <= @observed_at
                AND (card.project_id = consumer.project_id
                     OR card.organization_id = (SELECT p.organization_id FROM olp.projects p
                                                WHERE p.id = consumer.project_id)
@@ -201,10 +201,10 @@ var selectPricingInputsSQL = `SELECT selected.pricing_revision_id::text,
         WHERE cp.rate_card_revision_id = cardrev.rate_card_revision_id
           AND cp.provider_kind = derived.kind
           AND (cp.vendor_id IS NULL OR cp.vendor_id = derived.vendor)
-          AND cp.model = $2 AND cp.operation = $3
+          AND cp.model = @model AND cp.operation = @operation
         ORDER BY (cp.vendor_id IS NOT NULL) DESC
         LIMIT 1) explicit ON true
-    WHERE provider.id = $1::uuid`
+    WHERE provider.id = @provider_id::uuid`
 
 type pricingInputs struct {
 	pricingRevisionID  *string
@@ -273,12 +273,27 @@ func priceUsageQuoted(ctx context.Context, tx pgx.Tx, event *usage.Event, u usag
 	}
 	var in pricingInputs
 	var effectiveAt *time.Time
-	err := tx.QueryRow(ctx, selectPricingInputsSQL,
-		providerID, model, event.Operation, event.ObservedAt, startedAt,
-		pin.pricingRevisionID, pin.providerRevisionID, pin.pinned, pin.vendorID,
-		pin.discountPinned, pin.discountID, pin.rateCardPinned, pin.rateCardRevisionID,
-		event.APIKeyID, event.RouteSlug, consumer.set, consumer.project, pin.commitmentPinned, pin.commitmentID,
-	).Scan(
+	err := tx.QueryRow(ctx, selectPricingInputsSQL, pgx.NamedArgs{
+		"started_at":            startedAt,
+		"provider_revision_id":  pin.providerRevisionID,
+		"pricing_pinned":        pin.pinned,
+		"vendor_id":             pin.vendorID,
+		"observed_at":           event.ObservedAt,
+		"pricing_revision_id":   pin.pricingRevisionID,
+		"model":                 model,
+		"operation":             event.Operation,
+		"discount_pinned":       pin.discountPinned,
+		"discount_id":           pin.discountID,
+		"commitment_pinned":     pin.commitmentPinned,
+		"commitment_id":         pin.commitmentID,
+		"consumer_set":          consumer.set,
+		"consumer_project":      consumer.project,
+		"api_key_id":            event.APIKeyID,
+		"route_slug":            event.RouteSlug,
+		"rate_card_pinned":      pin.rateCardPinned,
+		"rate_card_revision_id": pin.rateCardRevisionID,
+		"provider_id":           providerID,
+	}).Scan(
 		&in.pricingRevisionID, &effectiveAt, &in.currency, &in.priceDoc,
 		&in.discountID, &in.discountMultiplier,
 		&in.commitmentID, &in.commitmentAmount, &in.commitmentPeriod, &in.commitmentBucket,

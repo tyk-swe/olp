@@ -152,17 +152,18 @@ func keyRequest(authority keyauthority.Authority, estimate int64, ttl time.Durat
 }
 
 func groupRequest(authority *keyauthority.Authority, estimate int64, ttl time.Duration) *admission.Request {
-	if authority.BudgetGroupID == nil {
+	group := authority.BudgetGroup
+	if group.ID == nil {
 		return nil
 	}
-	owner := limits.Owner{ID: *authority.BudgetGroupID, Kind: limits.OwnerGroup, Basis: limits.Basis(authority.BudgetGroupCostBasis)}
+	owner := limits.Owner{ID: *group.ID, Kind: limits.OwnerGroup, Basis: limits.Basis(group.Limits.CostBasis)}
 	request := admission.Request{
 		Lookup: limits.BudgetGroupLookup(owner.ID), LeaseTTL: ttl,
 		Rate: admission.RateLimits{
-			RequestsPerMinute: authority.BudgetGroupRPM, TokensPerMinute: authority.BudgetGroupTPM, MaxConcurrency: authority.BudgetGroupConcurrency,
+			RequestsPerMinute: group.Limits.RequestsPerMinute, TokensPerMinute: group.Limits.TokensPerMinute, MaxConcurrency: group.Limits.MaxConcurrency,
 			Tokens: estimate,
 		},
-		Cost: limits.Budget(owner, authority.BudgetGroupDailyCostLimit, authority.BudgetGroupWeeklyCostLimit, authority.BudgetGroupMonthlyCostLimit, authority.BudgetIncreases[owner.ID]),
+		Cost: limits.Budget(owner, group.Limits.DailyCostLimit, group.Limits.WeeklyCostLimit, group.Limits.MonthlyCostLimit, authority.BudgetIncreases[owner.ID]),
 	}
 	if !request.HasHardLimits() {
 		return nil
@@ -175,7 +176,7 @@ func (a *Admission) ReserveKey(ctx context.Context, authority keyauthority.Autho
 }
 
 func (a *Admission) ReserveKeyCosted(ctx context.Context, authority *keyauthority.Authority, surface string, estimate int64, ttl time.Duration, hold CostReservation, route ...string) (*admission.Lease, *fault.Error) {
-	if authority.DelegationAgentLimits == nil && keyBoundariesOnly(authority) && authority.BudgetGroupID == nil && !keyHasHardLimits(&authority.Policy) {
+	if authority.DelegationAgentLimits == nil && keyBoundariesOnly(authority) && authority.BudgetGroup.ID == nil && !keyHasHardLimits(&authority.Policy) {
 		return nil, nil
 	}
 	return a.reserveKeyWithLimits(ctx, authority, surface, estimate, ttl, hold, route...)
@@ -302,7 +303,7 @@ func (a *Admission) reserveKeyAndGroup(ctx context.Context, authority *keyauthor
 	var group *admission.Lease
 	if request := groupRequest(authority, estimate, ttl); request != nil {
 		if request.Rate.TokensPerMinute != nil {
-			if e := tracker.checkToken(ctx, a, *authority.BudgetGroupID); e != nil {
+			if e := tracker.checkToken(ctx, a, *authority.BudgetGroup.ID); e != nil {
 				return nil, e
 			}
 		}

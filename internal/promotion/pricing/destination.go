@@ -9,7 +9,6 @@ import (
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/projects"
 	"github.com/tyk-swe/olp/internal/promotion"
-	"github.com/tyk-swe/olp/internal/promotion/project"
 	"github.com/tyk-swe/olp/internal/providers"
 )
 
@@ -19,7 +18,7 @@ type destination struct {
 	projects      promotion.Directory
 }
 
-func readDestination(ctx context.Context, q database.Queryer) (destination, error) {
+func readDestination(ctx context.Context, q database.Queryer, directory promotion.Directory) (destination, error) {
 	providerDirectory, err := readProviders(ctx, q)
 	if err != nil {
 		return destination{}, err
@@ -28,14 +27,10 @@ func readDestination(ctx context.Context, q database.Queryer) (destination, erro
 	if organizationErr != nil {
 		return destination{}, organizationErr
 	}
-	projectDirectory, projectErr := project.ReadDirectory(ctx, q)
-	if projectErr != nil {
-		return destination{}, projectErr
-	}
 	return destination{
 		providers:     providerDirectory,
 		organizations: promotion.DirectoryOf(organizations),
-		projects:      projectDirectory,
+		projects:      directory,
 	}, nil
 }
 

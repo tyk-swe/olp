@@ -16,14 +16,14 @@ import (
 
 func Planner(desired []Project, names promotion.Names) promotion.Planner {
 	return promotion.Planner{
-		Authorize: func(ctx context.Context, q database.Queryer, p authz.Principal) error {
+		Authorize: func(ctx context.Context, q database.Queryer, p authz.Principal, _ promotion.Directory) error {
 			current, err := Read(ctx, q)
 			if err != nil {
 				return err
 			}
 			return authorizeCatalog(p, desired, current)
 		},
-		Plan: func(ctx context.Context, q database.Queryer) ([]promotion.Item, error) {
+		Plan: func(ctx context.Context, q database.Queryer, _ promotion.Directory) ([]promotion.Item, error) {
 			if err := checkOrganizations(ctx, q, desired, names); err != nil {
 				return nil, err
 			}

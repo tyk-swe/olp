@@ -16,7 +16,7 @@ import (
 const mfaDetail = "Change the local sign-in policy; factors, challenges and recovery codes remain installation-local."
 
 func Planner(desired Settings) promotion.Planner {
-	return promotion.Planner{Plan: func(ctx context.Context, q database.Queryer) ([]promotion.Item, error) {
+	return promotion.Planner{Plan: func(ctx context.Context, q database.Queryer, _ promotion.Directory) ([]promotion.Item, error) {
 		current, err := Read(ctx, q)
 		if err != nil {
 			return nil, err

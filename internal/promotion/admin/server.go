@@ -17,16 +17,15 @@ import (
 	"github.com/tyk-swe/olp/internal/access/contract"
 	"github.com/tyk-swe/olp/internal/access/httpkit"
 	"github.com/tyk-swe/olp/internal/domain/problem"
-	"github.com/tyk-swe/olp/internal/export/sinks"
 	"github.com/tyk-swe/olp/internal/mcp/stdio"
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/platform/egress"
 	"github.com/tyk-swe/olp/internal/platform/httpwire"
 	"github.com/tyk-swe/olp/internal/promotion"
 	"github.com/tyk-swe/olp/internal/promotion/agents"
-	"github.com/tyk-swe/olp/internal/promotion/guardrail"
 	"github.com/tyk-swe/olp/internal/promotion/identity"
 	"github.com/tyk-swe/olp/internal/promotion/mcp"
+	"github.com/tyk-swe/olp/internal/promotion/project"
 	"github.com/tyk-swe/olp/internal/promotion/provider"
 	"github.com/tyk-swe/olp/internal/usage/pricebook"
 )
@@ -51,8 +50,7 @@ type server struct {
 	normalizer   pricebook.Normalizer
 	identity     identity.Deps
 	providers    provider.Deps
-	sinks        sinks.Credentials
-	vault        guardrail.Vault
+	vault        promotion.Vault
 	servers      mcp.Deps
 	publications agents.Deps
 }
@@ -77,18 +75,16 @@ type notApplicable struct {
 func (notApplicable) Error() string { return "configuration_not_applicable" }
 
 func Register(mux *http.ServeMux, deps Deps) {
-	keys := deps.Secrets.Keys
-	installation := deps.Secrets.Installation
+	vault := promotion.Vault{Keys: deps.Secrets.Keys, Installation: deps.Secrets.Installation}
 	s := server{
 		access:       deps.Access,
 		egress:       deps.Egress,
 		normalizer:   deps.Normalizer,
 		identity:     identity.Deps{Access: deps.Access, SignIn: deps.SignIn, Identity: deps.Identity},
-		providers:    provider.Deps{Egress: deps.Egress, Keys: keys, Installation: installation, Drafts: deps.Drafts},
-		sinks:        sinks.Credentials{Keys: keys, Installation: installation},
-		vault:        guardrail.Vault{Keys: keys, Installation: installation},
-		servers:      mcp.Deps{Keys: mcp.Keys{Ring: keys, Installation: installation}, Egress: deps.Egress, MCPExecutables: deps.MCPExecutables},
-		publications: agents.Deps{Keys: keys, Installation: installation, Egress: deps.Egress, RuntimePublisher: deps.RuntimePublisher},
+		providers:    provider.Deps{Egress: deps.Egress, Vault: vault, Drafts: deps.Drafts},
+		vault:        vault,
+		servers:      mcp.Deps{Vault: vault, Egress: deps.Egress, MCPExecutables: deps.MCPExecutables},
+		publications: agents.Deps{Vault: vault, Egress: deps.Egress, RuntimePublisher: deps.RuntimePublisher},
 	}
 	deps.Access.Route(mux, "GET /api/v1/configuration/export", s.export)
 	deps.Access.Route(mux, "POST /api/v1/configuration/plan", s.plan, access.MaxBody(maxDocument))
@@ -120,10 +116,12 @@ func (s server) plan(r *http.Request, p authz.Principal) (httpkit.Reply, error) 
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	if err := authorize(r.Context(), s.access.Pool, p, d); err != nil {
+	ctx := r.Context()
+	directory, err := authorize(ctx, s.access.Pool, p, d)
+	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	result, err := evaluate(r.Context(), s.access.Pool, d)
+	result, err := evaluate(ctx, s.access.Pool, directory, d)
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
@@ -140,7 +138,10 @@ func (s server) apply(r *http.Request, _ authz.Principal) (httpkit.Reply, error)
 		return httpkit.Reply{}, err
 	}
 	ctx := r.Context()
-	admitted := func(tx pgx.Tx, p authz.Principal) (authz.Principal, error) { return p, authorize(ctx, tx, p, d) }
+	admitted := func(tx pgx.Tx, p authz.Principal) (admission, error) {
+		directory, err := authorize(ctx, tx, p, d)
+		return admission{principal: p, directory: directory}, err
+	}
 	ready, replayed, err := s.ready(r, d, requestPrint, admitted)
 	if err != nil {
 		return applyReply(httpkit.Reply{}, err)
@@ -148,15 +149,13 @@ func (s server) apply(r *http.Request, _ authz.Principal) (httpkit.Reply, error)
 	if replayed != nil {
 		return *replayed, nil
 	}
-	reply, err := access.Mutate(s.access, r, requestPrint, admitted, func(tx pgx.Tx, p authz.Principal, _ authz.Principal) (httpkit.Reply, access.Event, error) {
-		result, err := applicable(ctx, tx, d)
+	reply, err := access.Mutate(s.access, r, requestPrint, admitted, func(tx pgx.Tx, p authz.Principal, current admission) (httpkit.Reply, access.Event, error) {
+		result, err := applicable(ctx, tx, current.directory, d)
 		if err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
-		for _, step := range s.appliers(d, ptr.Value(ready), r) {
-			if err := step(ctx, tx, p); err != nil {
-				return httpkit.Reply{}, access.Event{}, applyConflict(result, err)
-			}
+		if err := s.applySections(r, tx, p, d, ptr.Value(ready)); err != nil {
+			return httpkit.Reply{}, access.Event{}, applyConflict(result, err)
 		}
 		return httpkit.OK(result), access.Event{Action: "configuration.apply", Resource: "configuration", ID: result.Digest}, nil
 	})
@@ -172,18 +171,23 @@ func applyReply(reply httpkit.Reply, err error) (httpkit.Reply, error) {
 	return reply, err
 }
 
-func (s server) ready(r *http.Request, d desired, requestPrint fingerprint, admitted func(pgx.Tx, authz.Principal) (authz.Principal, error)) (*prepared, *httpkit.Reply, error) {
+type admission struct {
+	principal authz.Principal
+	directory promotion.Directory
+}
+
+func (s server) ready(r *http.Request, d desired, requestPrint fingerprint, admitted func(pgx.Tx, authz.Principal) (admission, error)) (*prepared, *httpkit.Reply, error) {
 	if !d.needsPrepare() {
 		return nil, nil, nil
 	}
-	p, replayed, err := access.Preflight(s.access, r, requestPrint, admitted)
+	current, replayed, err := access.Preflight(s.access, r, requestPrint, admitted)
 	if err != nil || replayed != nil {
 		return nil, replayed, err
 	}
-	if _, err := applicable(r.Context(), s.access.Pool, d); err != nil {
+	if _, err := applicable(r.Context(), s.access.Pool, current.directory, d); err != nil {
 		return nil, nil, err
 	}
-	ready, err := s.prepare(r.Context(), p, d)
+	ready, err := s.prepare(r.Context(), current, d)
 	return &ready, nil, err
 }
 
@@ -210,7 +214,7 @@ func (s server) decode(r *http.Request) (desired, error) {
 	if err := promotion.Claimed(bindings, claims(planners)); err != nil {
 		return desired{}, err
 	}
-	rendered, err := parsed.snapshot().render(nil)
+	rendered, err := parsed.render(nil)
 	if err != nil {
 		return desired{}, err
 	}
@@ -240,16 +244,16 @@ func expectedDigest(value nullable.Nullable[string]) *string {
 	return &digest
 }
 
-func (s server) prepare(ctx context.Context, p authz.Principal, d desired) (prepared, error) {
-	workload, err := identity.Prepare(ctx, d.identity, p, s.identity)
+func (s server) prepare(ctx context.Context, current admission, d desired) (prepared, error) {
+	workload, err := identity.Prepare(ctx, d.identity, current.principal, s.identity)
 	if err != nil {
 		return prepared{}, err
 	}
-	servers, err := mcp.Prepare(ctx, s.access.Pool, p, d.servers, d.bindings, s.servers)
+	servers, err := mcp.Prepare(ctx, s.access.Pool, current.principal, current.directory, d.servers, d.bindings, s.servers)
 	if err != nil {
 		return prepared{}, err
 	}
-	publications, err := agents.Prepare(ctx, s.access.Pool, p, d.publications, d.bindings, s.publications)
+	publications, err := agents.Prepare(ctx, s.access.Pool, current.principal, current.directory, d.publications, d.bindings, s.publications)
 	if err != nil {
 		return prepared{}, err
 	}
@@ -260,19 +264,23 @@ func (d desired) needsPrepare() bool {
 	return d.identity.NeedsPrepare() || len(d.servers) > 0 || agents.NeedsPrepare(d.publications)
 }
 
-func authorize(ctx context.Context, q database.Queryer, p authz.Principal, d desired) error {
+func authorize(ctx context.Context, q database.Queryer, p authz.Principal, d desired) (promotion.Directory, error) {
 	if d.bindings.HasExternal() {
 		if err := p.Authorize(authz.Settings); err != nil {
-			return err
+			return promotion.Directory{}, err
 		}
+	}
+	directory, err := project.ReadDirectory(ctx, q)
+	if err != nil {
+		return promotion.Directory{}, err
 	}
 	for _, planner := range d.planners {
 		if planner.Authorize == nil {
 			continue
 		}
-		if err := planner.Authorize(ctx, q, p); err != nil {
-			return err
+		if err := planner.Authorize(ctx, q, p, directory); err != nil {
+			return promotion.Directory{}, err
 		}
 	}
-	return nil
+	return directory, nil
 }

@@ -350,8 +350,7 @@ func (e *workflowEngineState) runToolCall(ctx context.Context, s *Server, x *Cal
 	if index < 0 || call.ID == "" || slices.Contains(x.workflowRecoveryCalls, call.ID) || !json.Valid([]byte(call.Arguments)) {
 		return nil, fault.InvalidRequest("invalid_tool_call", "The model requested an unavailable tool or invalid arguments.", nil)
 	}
-	toolAuthority := *authority
-	toolAuthority.Attribution = x.attribution
+	toolAuthority := authority.WithRequestContext(x.attribution, authority.EndUserDigest)
 	toolCost, costKnown, costErr := workflowToolCost(wf, x.generation.runLimits, wf.Tools[index], x.settledCost())
 	if costErr != nil {
 		return nil, costErr

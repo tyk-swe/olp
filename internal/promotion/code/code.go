@@ -161,13 +161,27 @@ func Render(code Code) (*contract.ConfigurationCode, error) {
 	return &contract.ConfigurationCode{Accounts: nullable.NewNullableWithValue(accounts), Pools: nullable.NewNullableWithValue(pools), Routes: nullable.NewNullableWithValue(routes), Budgets: nullable.NewNullableWithValue(budgets)}, nil
 }
 
-func Planner(desired Desired, deps provider.Deps) promotion.Planner {
+type standalonePlanner struct{ promotion.Planner }
+
+func Planner(desired Desired, deps provider.Deps) standalonePlanner {
+	return standalonePlanner{SectionPlanner(desired, deps)}
+}
+
+func (p standalonePlanner) Plan(ctx context.Context, q database.Queryer) ([]promotion.Item, error) {
+	directory, err := project.ReadDirectory(ctx, q)
+	if err != nil {
+		return nil, err
+	}
+	return p.Planner.Plan(ctx, q, directory)
+}
+
+func SectionPlanner(desired Desired, deps provider.Deps) promotion.Planner {
 	return promotion.Planner{
-		Authorize: func(ctx context.Context, q database.Queryer, p authz.Principal) error {
-			return authorize(ctx, q, p, desired.Code)
+		Authorize: func(_ context.Context, _ database.Queryer, p authz.Principal, directory promotion.Directory) error {
+			return authorize(p, desired.Code, directory)
 		},
-		Plan: func(ctx context.Context, q database.Queryer) ([]promotion.Item, error) {
-			changes, err := plan(ctx, q, desired, deps)
+		Plan: func(ctx context.Context, q database.Queryer, directory promotion.Directory) ([]promotion.Item, error) {
+			changes, err := plan(ctx, q, desired, deps, directory)
 			if err != nil {
 				return nil, err
 			}
@@ -178,7 +192,17 @@ func Planner(desired Desired, deps provider.Deps) promotion.Planner {
 
 func Applier(desired Desired, deps provider.Deps) promotion.Applier {
 	return func(ctx context.Context, tx pgx.Tx, p authz.Principal) error {
-		changes, err := plan(ctx, tx, desired, deps)
+		directory, err := project.ReadDirectory(ctx, tx)
+		if err != nil {
+			return err
+		}
+		return ApplierWithDirectory(desired, deps, directory)(ctx, tx, p)
+	}
+}
+
+func ApplierWithDirectory(desired Desired, deps provider.Deps, directory promotion.Directory) promotion.Applier {
+	return func(ctx context.Context, tx pgx.Tx, p authz.Principal) error {
+		changes, err := plan(ctx, tx, desired, deps, directory)
 		if err != nil {
 			return err
 		}
@@ -196,11 +220,7 @@ func Applier(desired Desired, deps provider.Deps) promotion.Applier {
 	}
 }
 
-func authorize(ctx context.Context, q database.Queryer, p authz.Principal, code Code) error {
-	directory, err := project.ReadDirectory(ctx, q)
-	if err != nil {
-		return err
-	}
+func authorize(p authz.Principal, code Code, directory promotion.Directory) error {
 	names := slices.Concat(
 		promotion.Map(code.Accounts, func(a Account) string { return a.Project }),
 		promotion.Map(code.Pools, func(p Pool) string { return p.Project }),
@@ -219,11 +239,7 @@ func authorize(ctx context.Context, q database.Queryer, p authz.Principal, code 
 	return nil
 }
 
-func plan(ctx context.Context, q database.Queryer, desired Desired, deps provider.Deps) ([]change, error) {
-	directory, err := project.ReadDirectory(ctx, q)
-	if err != nil {
-		return nil, err
-	}
+func plan(ctx context.Context, q database.Queryer, desired Desired, deps provider.Deps, directory promotion.Directory) ([]change, error) {
 	r, err := resolve(ctx, q, desired, directory, deps)
 	if err != nil {
 		return nil, err

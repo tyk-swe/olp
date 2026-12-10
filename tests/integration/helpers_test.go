@@ -102,7 +102,7 @@ func (f usageFixture) event(attempts ...usage.Attempt) *usage.Event {
 		RouteSlug: "usage-fixture", UpstreamModel: &final.UpstreamModel, Operation: "generation", Surface: "openai",
 		RequestStartedAt: f.observedAt, RequestCompletedAt: f.observedAt, ObservedAt: f.observedAt,
 		StatusCode: final.StatusCode, Committed: final.Committed, UsageComplete: true,
-		InputTokens: final.Usage.InputTokens, OutputTokens: final.Usage.OutputTokens, Attempts: attempts,
+		UsageQuantities: usage.UsageQuantities{InputTokens: final.Usage.InputTokens, OutputTokens: final.Usage.OutputTokens}, Attempts: attempts,
 	}
 }
 

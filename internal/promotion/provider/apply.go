@@ -11,7 +11,6 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/promotion"
-	"github.com/tyk-swe/olp/internal/promotion/project"
 	"github.com/tyk-swe/olp/internal/providers"
 	"github.com/tyk-swe/olp/internal/providers/connection"
 )
@@ -22,12 +21,8 @@ type applying struct {
 	createdBy string
 }
 
-func Applier(entries []Entry, bindings promotion.Bindings, deps Deps) promotion.Applier {
+func Applier(entries []Entry, bindings promotion.Bindings, deps Deps, directory promotion.Directory) promotion.Applier {
 	return func(ctx context.Context, tx pgx.Tx, p authz.Principal) error {
-		directory, err := project.ReadDirectory(ctx, tx)
-		if err != nil {
-			return err
-		}
 		destinations, err := readDestinations(ctx, tx)
 		if err != nil {
 			return err

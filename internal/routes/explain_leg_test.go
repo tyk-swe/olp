@@ -37,7 +37,7 @@ func TestExplainKeepsWeightedOrderWhenCallerCostExempt(t *testing.T) {
 		}}
 		price := func(provider, input, output string) rates.RoutingPrice {
 			return *rates.NewRoutingPrice(rates.RoutingPrice{Price: rates.Price{ProviderID: &provider, ProviderKind: "openai", Model: "fixture-model", Operation: "generation",
-				InputPerMillion: &input, OutputPerMillion: &output, Currency: "USD"}, RevisionID: uuid.NewString(), Revision: 1, EffectiveAt: now.Add(-time.Hour)})
+				TokenRates: rates.TokenRates{InputPerMillion: &input, OutputPerMillion: &output}, Currency: "USD"}, RevisionID: uuid.NewString(), Revision: 1, EffectiveAt: now.Add(-time.Hour)})
 		}
 		inputs := &signals.Inputs{RefreshedAt: now, Prices: []rates.RoutingPrice{price(cheap, "1", "10"), price(dear, "4", "2")}}
 		input := simulationInput{Operation: "generation", Surface: "openai", Mode: "unary", Seed: "seed",

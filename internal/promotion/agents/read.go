@@ -10,14 +10,9 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/agent"
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/promotion"
-	"github.com/tyk-swe/olp/internal/promotion/project"
 )
 
-func Read(ctx context.Context, q database.Queryer) ([]Publication, error) {
-	directory, err := project.ReadDirectory(ctx, q)
-	if err != nil {
-		return nil, err
-	}
+func Read(ctx context.Context, q database.Queryer, directory promotion.Directory) ([]Publication, error) {
 	records, err := publications.ReadActive(ctx, q)
 	if err != nil {
 		return nil, err

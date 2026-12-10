@@ -784,7 +784,7 @@ func TestACacheHitReportsTheSpendItAvoidedAndCountsAgainstBudgetsOnlyWhenTheRout
 	var kind string
 	h.republish(func(_ *routing.Snapshot, a, _ routing.Provider) { kind = string(a.Kind) })
 	h.rt.inputs = &signals.Inputs{RefreshedAt: time.Now(), Prices: []rates.RoutingPrice{
-		*rates.NewRoutingPrice(rates.RoutingPrice{Price: rates.Price{ProviderKind: kind, Model: modelA, Operation: "generation", InputPerMillion: new("1000000"), OutputPerMillion: new("2000000"), Currency: "USD"}}),
+		*rates.NewRoutingPrice(rates.RoutingPrice{Price: rates.Price{ProviderKind: kind, Model: modelA, Operation: "generation", TokenRates: rates.TokenRates{InputPerMillion: new("1000000"), OutputPerMillion: new("2000000")}, Currency: "USD"}}),
 	}}
 	body := `{"model":"` + routeSlug + `","messages":[{"role":"user","content":"hello"}]}`
 	hit := func(policy cachepolicy.Policy) *usage.CacheEvidence {

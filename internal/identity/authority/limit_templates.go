@@ -108,7 +108,7 @@ func (t LimitTemplates) EndUser(p *EndUserPolicy) (*EndUserPolicy, error) {
 }
 
 func (a Authority) UsesLimitTemplates() bool {
-	return a.Policy.LimitTemplate != nil || a.BudgetGroupTemplate != nil || (a.Policy.EndUserPolicy != nil && a.Policy.EndUserPolicy.LimitTemplate != nil) || (a.ProjectEndUserPolicy != nil && a.ProjectEndUserPolicy.LimitTemplate != nil)
+	return a.Policy.LimitTemplate != nil || a.BudgetGroup.LimitTemplate != nil || (a.Policy.EndUserPolicy != nil && a.Policy.EndUserPolicy.LimitTemplate != nil) || (a.ProjectEndUserPolicy != nil && a.ProjectEndUserPolicy.LimitTemplate != nil)
 }
 
 // BindLimitTemplates compiles immutable effective policies at authority refresh.
@@ -133,17 +133,10 @@ func (a *Authority) BindLimitTemplates(t LimitTemplates) error {
 	if a.ProjectEndUserPolicy, err = t.EndUser(a.ProjectEndUserPolicy); err != nil {
 		return err
 	}
-	group, err := t.Resolve(a.BudgetGroupTemplate, AdmissionLimits{a.BudgetGroupRPM, a.BudgetGroupTPM, a.BudgetGroupConcurrency, a.BudgetGroupDailyCostLimit, a.BudgetGroupMonthlyCostLimit, a.BudgetGroupWeeklyCostLimit, a.BudgetGroupCostBasis})
+	group, err := t.Resolve(a.BudgetGroup.LimitTemplate, a.BudgetGroup.Limits)
 	if err != nil {
 		return err
 	}
-	a.BudgetGroupCostBasis = group.CostBasis
-	a.BudgetGroupRPM, a.BudgetGroupTPM, a.BudgetGroupConcurrency = group.RequestsPerMinute, group.TokensPerMinute, group.MaxConcurrency
-	a.BudgetGroupDailyCostLimit, a.BudgetGroupMonthlyCostLimit = group.DailyCostLimit, group.MonthlyCostLimit
-	a.BudgetGroupWeeklyCostLimit = group.WeeklyCostLimit
+	a.BudgetGroup.Limits = group
 	return nil
-}
-
-func (a Authority) GroupLimits() AdmissionLimits {
-	return AdmissionLimits{RequestsPerMinute: a.BudgetGroupRPM, TokensPerMinute: a.BudgetGroupTPM, MaxConcurrency: a.BudgetGroupConcurrency, DailyCostLimit: a.BudgetGroupDailyCostLimit, WeeklyCostLimit: a.BudgetGroupWeeklyCostLimit, MonthlyCostLimit: a.BudgetGroupMonthlyCostLimit, CostBasis: a.BudgetGroupCostBasis}
 }

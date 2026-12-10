@@ -85,63 +85,23 @@ type priceRates struct {
 	windows    []parsedWindow
 }
 
-type tokenRates struct {
-	input, cached, cacheWrite, cacheWrite5m, cacheWrite1h, output *string
-	audioInput, cachedAudioInput, audioOutput                     *string
-	imageInput, cachedImageInput, imageOutput                     *string
-}
-
-func (p *Price) tokenRates() tokenRates {
-	return tokenRates{
-		input:            p.InputPerMillion,
-		cached:           p.CachedInputPerMillion,
-		cacheWrite:       p.CacheWriteInputPerMillion,
-		cacheWrite5m:     p.CacheWrite5MInputPerMillion,
-		cacheWrite1h:     p.CacheWrite1HInputPerMillion,
-		output:           p.OutputPerMillion,
-		audioInput:       p.AudioInputPerMillion,
-		cachedAudioInput: p.CachedAudioInputPerMillion,
-		audioOutput:      p.AudioOutputPerMillion,
-		imageInput:       p.ImageInputPerMillion,
-		cachedImageInput: p.CachedImageInputPerMillion,
-		imageOutput:      p.ImageOutputPerMillion,
-	}
-}
-
-func (t PriceTier) tokenRates() tokenRates {
-	return tokenRates{
-		input:            t.InputPerMillion,
-		cached:           t.CachedInputPerMillion,
-		cacheWrite:       t.CacheWriteInputPerMillion,
-		cacheWrite5m:     t.CacheWrite5MInputPerMillion,
-		cacheWrite1h:     t.CacheWrite1HInputPerMillion,
-		output:           t.OutputPerMillion,
-		audioInput:       t.AudioInputPerMillion,
-		cachedAudioInput: t.CachedAudioInputPerMillion,
-		audioOutput:      t.AudioOutputPerMillion,
-		imageInput:       t.ImageInputPerMillion,
-		cachedImageInput: t.CachedImageInputPerMillion,
-		imageOutput:      t.ImageOutputPerMillion,
-	}
-}
-
-func parseRateSet(dst *rateSet, rates tokenRates) bool {
+func parseRateSet(dst *rateSet, rates TokenRates) bool {
 	for _, field := range [...]struct {
 		text *string
 		into **big.Int
 	}{
-		{rates.input, &dst.input},
-		{rates.cached, &dst.cached},
-		{rates.cacheWrite, &dst.cacheWrite},
-		{rates.cacheWrite5m, &dst.cacheWrite5m},
-		{rates.cacheWrite1h, &dst.cacheWrite1h},
-		{rates.output, &dst.output},
-		{rates.audioInput, &dst.audioInput},
-		{rates.cachedAudioInput, &dst.cachedAudioInput},
-		{rates.audioOutput, &dst.audioOutput},
-		{rates.imageInput, &dst.imageInput},
-		{rates.cachedImageInput, &dst.cachedImageInput},
-		{rates.imageOutput, &dst.imageOutput},
+		{rates.InputPerMillion, &dst.input},
+		{rates.CachedInputPerMillion, &dst.cached},
+		{rates.CacheWriteInputPerMillion, &dst.cacheWrite},
+		{rates.CacheWrite5MInputPerMillion, &dst.cacheWrite5m},
+		{rates.CacheWrite1HInputPerMillion, &dst.cacheWrite1h},
+		{rates.OutputPerMillion, &dst.output},
+		{rates.AudioInputPerMillion, &dst.audioInput},
+		{rates.CachedAudioInputPerMillion, &dst.cachedAudioInput},
+		{rates.AudioOutputPerMillion, &dst.audioOutput},
+		{rates.ImageInputPerMillion, &dst.imageInput},
+		{rates.CachedImageInputPerMillion, &dst.cachedImageInput},
+		{rates.ImageOutputPerMillion, &dst.imageOutput},
 	} {
 		if field.text == nil {
 			continue
@@ -173,7 +133,7 @@ func parseRates(p *Price) *priceRates {
 			return fail()
 		}
 	}
-	if !parseRateSet(&r.rateSet, p.tokenRates()) {
+	if !parseRateSet(&r.rateSet, p.TokenRates) {
 		return fail()
 	}
 	for _, field := range [...]struct {
@@ -205,7 +165,7 @@ func parseRates(p *Price) *priceRates {
 	}
 	for _, tier := range p.Tiers {
 		parsed := parsedTier{above: tier.AboveInputTokens}
-		if !parseRateSet(&parsed.rates, tier.tokenRates()) {
+		if !parseRateSet(&parsed.rates, tier.TokenRates) {
 			return fail()
 		}
 		r.tiers = append(r.tiers, parsed)

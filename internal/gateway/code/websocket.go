@@ -99,9 +99,11 @@ func (f *Forwarder) prepareCodeWebSocket(r *http.Request, release *release.Relea
 	if err != nil {
 		return handshake, err
 	}
-	if err := bindCodeWorkload(&permit.Authority, authority); err != nil {
+	current, err := bindCodeWorkload(permit.Authority, authority)
+	if err != nil {
 		return handshake, err
 	}
+	permit.Authority = current
 	labels, failure := ingress.ParseAttribution(r, permit.Authority)
 	if failure != nil {
 		return handshake, code.Refuse(failure.Status, "code_"+failure.Code)

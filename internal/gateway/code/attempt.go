@@ -452,14 +452,14 @@ func (a *codeAttempt) response(ctx context.Context, status int, headers http.Hea
 	}
 }
 
-func bindCodeWorkload(fresh *keyauthority.Authority, verified keyauthority.Authority) error {
+func bindCodeWorkload(fresh, verified keyauthority.Authority) (keyauthority.Authority, error) {
 	if fresh.WorkloadIssuerID == nil && verified.WorkloadIssuerID == nil {
-		return nil
+		return fresh, nil
 	}
 	if fresh.WorkloadIssuerID == nil || verified.WorkloadIssuerID == nil || *fresh.WorkloadIssuerID != *verified.WorkloadIssuerID || fresh.WorkloadDigest != verified.WorkloadDigest || fresh.WorkloadMapping != verified.WorkloadMapping || fresh.WorkloadRevision != verified.WorkloadRevision {
-		return codemode.Refuse(409, "code_workload_changed")
+		return fresh, codemode.Refuse(409, "code_workload_changed")
 	}
-	fresh.EndUserDigest = verified.EndUserDigest
-	fresh.ExpiresAt = verified.ExpiresAt
-	return nil
+	current := fresh.WithRequestContext(fresh.Attribution, verified.EndUserDigest)
+	current.ExpiresAt = verified.ExpiresAt
+	return current, nil
 }

@@ -14,7 +14,6 @@ import (
 	"github.com/tyk-swe/olp/internal/access/contract"
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/platform/egress"
-	"github.com/tyk-swe/olp/internal/platform/secrets"
 	"github.com/tyk-swe/olp/internal/platform/secrets/store"
 	"github.com/tyk-swe/olp/internal/promotion"
 	"github.com/tyk-swe/olp/internal/providers"
@@ -41,10 +40,9 @@ type Drafts interface {
 }
 
 type Deps struct {
-	Egress       *egress.Policy
-	Keys         *secrets.KeyRing
-	Installation string
-	Drafts       Drafts
+	Egress *egress.Policy
+	promotion.Vault
+	Drafts Drafts
 }
 
 type Entry struct {
@@ -232,3 +230,16 @@ func normalizeCapabilities(capabilities []connection.Capability) []connection.Ca
 		return cmp.Compare(a.Operation+"/"+a.Surface+"/"+a.Mode, b.Operation+"/"+b.Surface+"/"+b.Mode)
 	}))
 }
+
+type path string
+
+func (p path) field(name string) string {
+	if p == "" {
+		return name
+	}
+	return string(p) + "." + name
+}
+
+func (p path) index(i int) path { return path(string(p) + "." + strconv.Itoa(i)) }
+
+func (p path) at(name string, i int) path { return path(p.field(name) + "." + strconv.Itoa(i)) }

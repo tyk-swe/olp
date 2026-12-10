@@ -49,8 +49,7 @@ func (s *Server) CheckSessionAuthority(ctx context.Context, x *Call, token, keyI
 	if eligibility := s.PinEligibility(p); eligibility != routing.Eligible {
 		return SessionAuthCheck{Status: SessionCredentialIneligible, Eligibility: eligibility}
 	}
-	current := *authority
-	current.EndUserDigest = x.endUserDigest
+	current := authority.WithRequestContext(authority.Attribution, x.endUserDigest)
 	if e := s.UnboundedPinLimits(x.AdmissionAuthority(current), p, x.Route); e != nil {
 		return SessionAuthCheck{Status: SessionBudgetChanged, Err: e}
 	}

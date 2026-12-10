@@ -37,15 +37,32 @@ const insertFactSQL = `INSERT INTO olp.attempt_usage_facts
          tool_calls, batch, pricing_components,
          commitment_weight, commitment_amount, commitment_period,
          discount_id, charge, rate_card_revision_id,
-         list_cost, contracted_cost, caller_credential, cost_lines, charge_lines, commitment_schedule_id, commitment_bucket, training_tokens, storage_byte_seconds, cache_token_seconds, container_sessions, invocation_count, agent_principal_id, delegation_pair_digest, member_principal_id, unpriced_cause, response_cache, cache_avoided_cost, cache_budget_cost, cache_budget_charge)
-    VALUES ($1::uuid, $2::uuid, $3::uuid, $4, $5, NULLIF($6, '')::uuid, $24::uuid, $7::uuid, $8, $9, $10, $11, $12,
-            $13, $14, $15, $16, $17, $18, $25, $26, $27, $19::numeric, $20::numeric, $21, $22::uuid, $23,
-            $67, $67, $67, $67, $68, $68, $68, $68, $69, $69, $69, $69, $28::jsonb,
-            $29, $30, $31, $32, $33::numeric, $34, $35,
-            $36, $37, $38, $39, $40, $41, $42::jsonb, $43, $44::text[],
-            $45::numeric, $46::numeric, $47,
-            $48::uuid, $49::numeric, $50::uuid,
-            $51::numeric, $52::numeric, $53, $54::jsonb, $55::jsonb, $56::uuid, $57::timestamptz, $58, $59::text::numeric, $60::text::numeric, $61::jsonb, $62, NULLIF($63, '')::uuid, NULLIF($64, ''), NULLIF($65, '')::uuid, NULLIF($66, ''), $70, $71::numeric, $72::numeric, $73::numeric)
+         list_cost, contracted_cost, caller_credential, cost_lines, charge_lines,
+         commitment_schedule_id, commitment_bucket, training_tokens, storage_byte_seconds, cache_token_seconds,
+         container_sessions, invocation_count, agent_principal_id, delegation_pair_digest, member_principal_id,
+         unpriced_cause, response_cache, cache_avoided_cost, cache_budget_cost, cache_budget_charge)
+    VALUES (@attempt_id::uuid, @event_id::uuid, @request_id::uuid, @request_started_at, @attempt_ordinal,
+            NULLIF(@api_key_id, '')::uuid, @budget_group_id::uuid, @provider_id::uuid, @route_slug,
+            @upstream_model, @operation, @surface, @observed_at, @charge_status, @usage_observed, @usage_complete,
+            @input_tokens, @output_tokens, @cached_input_tokens, @cache_write_input_tokens,
+            @cache_write_5m_input_tokens, @cache_write_1h_input_tokens,
+            @media_units::numeric, @estimated_cost::numeric, @unpriced, @pricing_revision_id::uuid, @currency,
+            @counted, @counted, @counted, @counted,
+            @unpriced_counted, @unpriced_counted, @unpriced_counted, @unpriced_counted,
+            @incomplete_counted, @incomplete_counted, @incomplete_counted, @incomplete_counted, @attribution::jsonb,
+            @estimated_input_tokens, @estimate_provenance, @model_family, @selector, @baseline_cost::numeric,
+            @end_user_digest, @budget_exempt,
+            @audio_input_tokens, @cached_audio_input_tokens, @audio_output_tokens,
+            @image_input_tokens, @cached_image_input_tokens, @image_output_tokens,
+            @tool_calls::jsonb, @batch, @pricing_components::text[],
+            @commitment_weight::numeric, @commitment_amount::numeric, @commitment_period,
+            @discount_id::uuid, @charge::numeric, @rate_card_revision_id::uuid,
+            @list_cost::numeric, @contracted_cost::numeric, @caller_credential, @cost_lines::jsonb, @charge_lines::jsonb,
+            @commitment_schedule_id::uuid, @commitment_bucket::timestamptz, @training_tokens,
+            @storage_byte_seconds::text::numeric, @cache_token_seconds::text::numeric,
+            @container_sessions::jsonb, @invocation_count, NULLIF(@agent_principal_id, '')::uuid,
+            NULLIF(@delegation_pair_digest, ''), NULLIF(@member_principal_id, '')::uuid, NULLIF(@unpriced_cause, ''),
+            @response_cache, @cache_avoided_cost::numeric, @cache_budget_cost::numeric, @cache_budget_charge::numeric)
     ON CONFLICT (request_id, attempt_ordinal) DO NOTHING`
 
 // factTotalsSQL sums exactly the facts this event inserted. The receipt
@@ -80,7 +97,7 @@ func singleAttemptMarkers(singleAttempt bool, status string, unpriced, usageComp
 }
 
 type preparedFact struct {
-	args   []any
+	args   pgx.NamedArgs
 	charge factCharge
 }
 
@@ -139,27 +156,80 @@ func prepareFact(ctx context.Context, tx pgx.Tx, ev *usage.Event, attempt usage.
 	}
 	budgetExempt := attempt.Attempt.Routing != nil && attempt.Attempt.Routing.BudgetExempt
 	estimatedTokens, estimateProvenance := attempt.Attempt.InputEstimate.Columns()
-	args := []any{
-		attempt.Attempt.ID, ev.EventID, ev.RequestID, ev.RequestStartedAt, attempt.Ordinal,
-		ev.APIKeyID, attempt.Attempt.ProviderID, ev.RouteSlug, attempt.Attempt.UpstreamModel,
-		ev.Operation, ev.Surface, ev.ObservedAt, status, u.Evidence.Observed(), usageComplete,
-		u.InputTokens, u.OutputTokens, u.CachedInputTokens, u.MediaUnits,
-		pricing.EstimatedCost, unpriced, pricing.PricingRevisionID, pricing.Currency,
-		ev.BudgetGroupID, u.CacheWriteInputTokens, u.CacheWrite5MInputTokens,
-		u.CacheWrite1HInputTokens, string(attribution.JSON(ev.Attribution)),
-		estimatedTokens, estimateProvenance, attempt.Attempt.ModelFamily,
-		selector, baselineCost, ev.EndUserDigest, budgetExempt,
-		u.AudioInputTokens, u.CachedAudioInputTokens, u.AudioOutputTokens,
-		u.ImageInputTokens, u.CachedImageInputTokens, u.ImageOutputTokens,
-		toolCalls, u.Batch, pricing.Components,
-		pricing.CommitmentWeight, pricing.CommitmentAmount, pricing.CommitmentPeriod,
-		pricing.DiscountID, pricing.Charge, pricing.RateCardRevisionID,
-		pricing.ListCost, pricing.ContractedCost,
-		attempt.Attempt.Routing != nil && attempt.Attempt.Routing.CredentialSource == "caller",
-		pricing.CostLines, pricing.ChargeLines, pricing.CommitmentScheduleID, pricing.CommitmentBucket,
-		u.TrainingTokens, u.StorageByteSeconds, u.CacheTokenSeconds, pricebook.OptionalJSON(u.ContainerSessions), u.InvocationCount, ev.AgentPrincipalID, ev.DelegationPairDigest, ev.MemberPrincipalID,
-		cause, markers.counted, markers.unpricedCounted, markers.incompleteCounted,
-		responseCache, avoidedCost, cacheBudgetCost, cacheBudgetCharge,
+	args := pgx.NamedArgs{
+		"attempt_id":                  attempt.Attempt.ID,
+		"event_id":                    ev.EventID,
+		"request_id":                  ev.RequestID,
+		"request_started_at":          ev.RequestStartedAt,
+		"attempt_ordinal":             attempt.Ordinal,
+		"api_key_id":                  ev.APIKeyID,
+		"budget_group_id":             ev.BudgetGroupID,
+		"provider_id":                 attempt.Attempt.ProviderID,
+		"route_slug":                  ev.RouteSlug,
+		"upstream_model":              attempt.Attempt.UpstreamModel,
+		"operation":                   ev.Operation,
+		"surface":                     ev.Surface,
+		"observed_at":                 ev.ObservedAt,
+		"charge_status":               status,
+		"usage_observed":              u.Evidence.Observed(),
+		"usage_complete":              usageComplete,
+		"input_tokens":                u.InputTokens,
+		"output_tokens":               u.OutputTokens,
+		"cached_input_tokens":         u.CachedInputTokens,
+		"cache_write_input_tokens":    u.CacheWriteInputTokens,
+		"cache_write_5m_input_tokens": u.CacheWrite5MInputTokens,
+		"cache_write_1h_input_tokens": u.CacheWrite1HInputTokens,
+		"media_units":                 u.MediaUnits,
+		"estimated_cost":              pricing.EstimatedCost,
+		"unpriced":                    unpriced,
+		"pricing_revision_id":         pricing.PricingRevisionID,
+		"currency":                    pricing.Currency,
+		"counted":                     markers.counted,
+		"unpriced_counted":            markers.unpricedCounted,
+		"incomplete_counted":          markers.incompleteCounted,
+		"attribution":                 string(attribution.JSON(ev.Attribution)),
+		"estimated_input_tokens":      estimatedTokens,
+		"estimate_provenance":         estimateProvenance,
+		"model_family":                attempt.Attempt.ModelFamily,
+		"selector":                    selector,
+		"baseline_cost":               baselineCost,
+		"end_user_digest":             ev.EndUserDigest,
+		"budget_exempt":               budgetExempt,
+		"audio_input_tokens":          u.AudioInputTokens,
+		"cached_audio_input_tokens":   u.CachedAudioInputTokens,
+		"audio_output_tokens":         u.AudioOutputTokens,
+		"image_input_tokens":          u.ImageInputTokens,
+		"cached_image_input_tokens":   u.CachedImageInputTokens,
+		"image_output_tokens":         u.ImageOutputTokens,
+		"tool_calls":                  toolCalls,
+		"batch":                       u.Batch,
+		"pricing_components":          pricing.Components,
+		"commitment_weight":           pricing.CommitmentWeight,
+		"commitment_amount":           pricing.CommitmentAmount,
+		"commitment_period":           pricing.CommitmentPeriod,
+		"discount_id":                 pricing.DiscountID,
+		"charge":                      pricing.Charge,
+		"rate_card_revision_id":       pricing.RateCardRevisionID,
+		"list_cost":                   pricing.ListCost,
+		"contracted_cost":             pricing.ContractedCost,
+		"caller_credential":           attempt.Attempt.Routing != nil && attempt.Attempt.Routing.CredentialSource == "caller",
+		"cost_lines":                  pricing.CostLines,
+		"charge_lines":                pricing.ChargeLines,
+		"commitment_schedule_id":      pricing.CommitmentScheduleID,
+		"commitment_bucket":           pricing.CommitmentBucket,
+		"training_tokens":             u.TrainingTokens,
+		"storage_byte_seconds":        u.StorageByteSeconds,
+		"cache_token_seconds":         u.CacheTokenSeconds,
+		"container_sessions":          pricebook.OptionalJSON(u.ContainerSessions),
+		"invocation_count":            u.InvocationCount,
+		"agent_principal_id":          ev.AgentPrincipalID,
+		"delegation_pair_digest":      ev.DelegationPairDigest,
+		"member_principal_id":         ev.MemberPrincipalID,
+		"unpriced_cause":              cause,
+		"response_cache":              responseCache,
+		"cache_avoided_cost":          avoidedCost,
+		"cache_budget_cost":           cacheBudgetCost,
+		"cache_budget_charge":         cacheBudgetCharge,
 	}
 	return preparedFact{
 		args: args,
@@ -181,7 +251,7 @@ func insertFact(ctx context.Context, tx pgx.Tx, ev *usage.Event, attempt usage.V
 	if err != nil {
 		return factCharge{}, err
 	}
-	if _, err := tx.Exec(ctx, insertFactSQL, prepared.args...); err != nil {
+	if _, err := tx.Exec(ctx, insertFactSQL, prepared.args); err != nil {
 		return factCharge{}, fmt.Errorf("persist attempt usage fact: %w", err)
 	}
 	return prepared.charge, nil

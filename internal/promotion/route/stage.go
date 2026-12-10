@@ -16,8 +16,8 @@ import (
 )
 
 func Planner(desired Desired, names promotion.Names) promotion.Planner {
-	return promotion.Planner{Plan: func(ctx context.Context, q database.Queryer) ([]promotion.Item, error) {
-		state, err := Read(ctx, q)
+	return promotion.Planner{Plan: func(ctx context.Context, q database.Queryer, directory promotion.Directory) ([]promotion.Item, error) {
+		state, err := Read(ctx, q, directory)
 		if err != nil {
 			return nil, err
 		}
@@ -77,9 +77,9 @@ func lifecycle(r Route, state State) []promotion.Item {
 	return nil
 }
 
-func Applier(desired Desired) promotion.Applier {
+func Applier(desired Desired, directory promotion.Directory) promotion.Applier {
 	return func(ctx context.Context, tx pgx.Tx, p authz.Principal) error {
-		state, err := Read(ctx, tx)
+		state, err := Read(ctx, tx, directory)
 		if err != nil {
 			return err
 		}

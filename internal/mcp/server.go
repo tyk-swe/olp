@@ -200,8 +200,7 @@ func (s *Server) identifyEndUser(r *http.Request, authority keyauthority.Authori
 		}
 		return keyauthority.Authority{}, fail(failure.Status, failure.Code, "api_error", failure.Message)
 	}
-	authority.EndUserDigest = digest
-	return authority, nil
+	return authority.WithRequestContext(authority.Attribution, digest), nil
 }
 
 type resolvedToolset struct {

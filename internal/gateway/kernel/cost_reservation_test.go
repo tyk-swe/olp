@@ -40,7 +40,7 @@ func loadedCardRevision(t *testing.T, loaded rates.RoutingCardRevision) *rates.R
 
 func costPrice() *rates.RoutingPrice {
 	return rates.NewRoutingPrice(rates.RoutingPrice{Price: rates.Price{
-		InputPerMillion: costText("1"), OutputPerMillion: costText("10"),
+		TokenRates: rates.TokenRates{InputPerMillion: costText("1"), OutputPerMillion: costText("10")},
 	}})
 }
 
@@ -203,7 +203,7 @@ func TestProfiledReservationsPriceEffectiveGeminiOutputControls(t *testing.T) {
 
 func TestSettledCostPricesWhatEachAttemptReported(t *testing.T) {
 	price := rates.NewRoutingPrice(rates.RoutingPrice{Price: rates.Price{
-		InputPerMillion: costText("2"), OutputPerMillion: costText("8"), CachedInputPerMillion: costText("0.5"),
+		TokenRates: rates.TokenRates{InputPerMillion: costText("2"), OutputPerMillion: costText("8"), CachedInputPerMillion: costText("0.5")},
 	}})
 	observed := func(input, output int64) events.AttemptFact {
 		return events.AttemptFact{
@@ -251,7 +251,7 @@ func TestSettledCostPricesWhatEachAttemptReported(t *testing.T) {
 func TestReservationCoversTheTargetSelectedAfterACooldown(t *testing.T) {
 	t.Parallel()
 	expensive := rates.NewRoutingPrice(rates.RoutingPrice{Price: rates.Price{
-		InputPerMillion: costText("100"), OutputPerMillion: costText("100"),
+		TokenRates: rates.TokenRates{InputPerMillion: costText("100"), OutputPerMillion: costText("100")},
 	}})
 	x := costExecution(t, `{"model":"team-chat","max_tokens":1000,"messages":[{"role":"user","content":"hello"}]}`, wire.Chat, 1,
 		routing.Attempt{Price: costPrice()}, routing.Attempt{Price: expensive})
@@ -274,18 +274,18 @@ func TestReservationCoversTheTargetSelectedAfterACooldown(t *testing.T) {
 func TestRouteChargeBoundSortsDearestRetriesAndVideoCard(t *testing.T) {
 	cheap := routing.Attempt{UpstreamModel: "cheap", Price: rates.NewRoutingPrice(rates.RoutingPrice{Price: rates.Price{
 		Model: "cheap", Operation: "generation",
-		InputPerMillion: costText("1"), OutputPerMillion: costText("1"),
+		TokenRates: rates.TokenRates{InputPerMillion: costText("1"), OutputPerMillion: costText("1")},
 	}})}
 	dear := routing.Attempt{UpstreamModel: "dear", Price: rates.NewRoutingPrice(rates.RoutingPrice{Price: rates.Price{
 		Model: "dear", Operation: "generation",
-		InputPerMillion: costText("1"), OutputPerMillion: costText("1"),
+		TokenRates: rates.TokenRates{InputPerMillion: costText("1"), OutputPerMillion: costText("1")},
 	}})}
 	x := costExecution(t, `{"model":"team-chat","max_tokens":1000,"messages":[{"role":"user","content":"hello"}]}`, wire.Chat, 2, cheap, dear)
 	x.Route.Retry = routing.Retry{classRateLimit: {MaxRetries: 1}}
 	x.cardPinned = true
 	x.cardRev = loadedCardRevision(t, rates.RoutingCardRevision{Markup: "1", Prices: []rates.RoutingPrice{*rates.NewRoutingPrice(rates.RoutingPrice{Price: rates.Price{
 		Model: "dear", Operation: "generation",
-		InputPerMillion: costText("100"), OutputPerMillion: costText("100"),
+		TokenRates: rates.TokenRates{InputPerMillion: costText("100"), OutputPerMillion: costText("100")},
 	}})}})
 	s := &Server{}
 	got := s.routeChargeBound(x)

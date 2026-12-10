@@ -20,8 +20,8 @@ import (
 
 type Planner struct {
 	Claims    []Claim
-	Authorize func(context.Context, database.Queryer, authz.Principal) error
-	Plan      func(context.Context, database.Queryer) ([]Item, error)
+	Authorize func(context.Context, database.Queryer, authz.Principal, Directory) error
+	Plan      func(context.Context, database.Queryer, Directory) ([]Item, error)
 }
 
 type Applier func(context.Context, pgx.Tx, authz.Principal) error
@@ -94,4 +94,32 @@ func UnknownOrganization(name string) error {
 
 func UnknownProvider(name string) error {
 	return problem.Fail(http.StatusConflict, "provider_unknown", "Provider "+name+" is not in the destination.")
+}
+
+type Directory struct {
+	ids   map[string]string
+	names map[string]string
+}
+
+func DirectoryOf(names map[string]string) Directory {
+	return Directory{
+		ids: maps.Collect(func(yield func(string, string) bool) {
+			for id, name := range names {
+				if !yield(Fold(name), id) {
+					return
+				}
+			}
+		}),
+		names: names,
+	}
+}
+
+func (d Directory) ID(name string) (string, bool) {
+	id, ok := d.ids[Fold(name)]
+	return id, ok
+}
+
+func (d Directory) Name(id string) (string, bool) {
+	name, ok := d.names[id]
+	return name, ok
 }

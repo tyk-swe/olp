@@ -32,7 +32,8 @@ func resolveSimulationAttribution(input simulationInput, key *inspectionKeyConte
 	if err != nil {
 		return simulationInput{}, problem.Invalid("attribution", "Attribution does not satisfy the key and project policies.")
 	}
-	key.authority.Attribution, input.Attribution = labels, labels
+	key.authority = key.authority.WithRequestContext(labels, key.authority.EndUserDigest)
+	input.Attribution = labels
 	return input, nil
 }
 

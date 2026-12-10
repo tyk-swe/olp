@@ -8,22 +8,11 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/guardrails/credential"
 	"github.com/tyk-swe/olp/internal/platform/database"
-	"github.com/tyk-swe/olp/internal/platform/secrets"
 	"github.com/tyk-swe/olp/internal/promotion"
-	"github.com/tyk-swe/olp/internal/promotion/project"
 )
 
-type Vault struct {
-	Keys         *secrets.KeyRing
-	Installation string
-}
-
-func CredentialApplier(desired Section, bindings promotion.Bindings, vault Vault) promotion.Applier {
+func CredentialApplier(desired Section, bindings promotion.Bindings, vault promotion.Vault, directory promotion.Directory) promotion.Applier {
 	return func(ctx context.Context, tx pgx.Tx, p authz.Principal) error {
-		directory, err := project.ReadDirectory(ctx, tx)
-		if err != nil {
-			return err
-		}
 		return promotion.Every(promotion.Filter(desired.Guardrails, func(g Guardrail) bool { return len(g.credentials) > 0 }), func(g Guardrail) error {
 			project, err := projectID(directory, g.Project)
 			if err != nil {
@@ -37,7 +26,7 @@ func CredentialApplier(desired Section, bindings promotion.Bindings, vault Vault
 	}
 }
 
-func ensureCredential(ctx context.Context, tx pgx.Tx, p authz.Principal, vault Vault, binding promotion.Credential, project *string, ref promotion.Ref) error {
+func ensureCredential(ctx context.Context, tx pgx.Tx, p authz.Principal, vault promotion.Vault, binding promotion.Credential, project *string, ref promotion.Ref) error {
 	_, found, err := credential.FindID(ctx, tx, project, string(ref))
 	if err != nil || found {
 		return err

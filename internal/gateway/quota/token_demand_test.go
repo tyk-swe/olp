@@ -168,17 +168,18 @@ func TestAdmissionBatchesPendingOwnerChecks(t *testing.T) {
 	org := orgID
 	group := groupID
 	auth := authority.Authority{
-		ID:                        keyID,
-		LookupID:                  "lookup_one_abc",
-		InstallationID:            instID,
-		OrganizationID:            &org,
-		ProjectID:                 &proj,
-		BudgetGroupID:             &group,
-		BudgetGroupTPM:            &tpm,
-		BudgetGroupDailyCostLimit: &cap10,
-		InstallationBudget:        &authority.BudgetPolicy{DailyCostLimit: &cap10},
-		OrganizationBudget:        &authority.BudgetPolicy{DailyCostLimit: &cap10},
-		ProjectBudget:             &authority.BudgetPolicy{DailyCostLimit: &cap10},
+		ID:             keyID,
+		LookupID:       "lookup_one_abc",
+		InstallationID: instID,
+		OrganizationID: &org,
+		ProjectID:      &proj,
+		BudgetGroup: authority.BudgetGroupPolicy{
+			ID:     &group,
+			Limits: authority.AdmissionLimits{TokensPerMinute: &tpm, DailyCostLimit: &cap10},
+		},
+		InstallationBudget: &authority.BudgetPolicy{DailyCostLimit: &cap10},
+		OrganizationBudget: &authority.BudgetPolicy{DailyCostLimit: &cap10},
+		ProjectBudget:      &authority.BudgetPolicy{DailyCostLimit: &cap10},
 		Policy: authority.KeyPolicy{
 			TokensPerMinute: &tpm,
 			DailyCostLimit:  &cap10,

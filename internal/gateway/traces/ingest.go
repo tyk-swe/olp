@@ -218,10 +218,10 @@ func (d *Store) reserveTraceKey(ctx context.Context, authority keyauthority.Auth
 }
 
 func (d *Store) reserveTraceGroup(ctx context.Context, authority keyauthority.Authority) (*admission.Lease, error) {
-	if authority.BudgetGroupID == nil || authority.BudgetGroupRPM == nil && authority.BudgetGroupConcurrency == nil {
+	if authority.BudgetGroup.ID == nil || authority.BudgetGroup.Limits.RequestsPerMinute == nil && authority.BudgetGroup.Limits.MaxConcurrency == nil {
 		return nil, nil
 	}
-	return d.Limiter.Reserve(ctx, rateRequest(limits.BudgetGroupLookup(*authority.BudgetGroupID), authority.BudgetGroupRPM, authority.BudgetGroupConcurrency))
+	return d.Limiter.Reserve(ctx, rateRequest(limits.BudgetGroupLookup(*authority.BudgetGroup.ID), authority.BudgetGroup.Limits.RequestsPerMinute, authority.BudgetGroup.Limits.MaxConcurrency))
 }
 
 func rateRequest(lookup string, requests, concurrency *int64) admission.Request {

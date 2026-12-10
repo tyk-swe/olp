@@ -6,13 +6,11 @@ import (
 	"reflect"
 	"slices"
 
-	"github.com/jackc/pgx/v5"
 	"github.com/tyk-swe/olp/internal/access/contract"
 	"github.com/tyk-swe/olp/internal/mcp/registration"
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
 	"github.com/tyk-swe/olp/internal/promotion"
-	"github.com/tyk-swe/olp/internal/promotion/project"
 )
 
 const (
@@ -20,17 +18,8 @@ const (
 	planDetail  = "Recertify changed registrations against the reviewed catalog digest; history and credentials remain local."
 )
 
-type Keys struct {
-	Ring         *secrets.KeyRing
-	Installation string
-}
-
-func (k Keys) read(ctx context.Context, q secrets.RowQuerier, id string) ([]byte, error) {
-	return k.Ring.Read(ctx, q, k.Installation, id, secrets.MCPCredential)
-}
-
-func (k Keys) store(ctx context.Context, tx pgx.Tx, id, secret string) error {
-	return k.Ring.Store(ctx, tx, k.Installation, id, secrets.MCPCredential, []byte(secret), nil)
+func readCredential(ctx context.Context, q secrets.RowQuerier, vault promotion.Vault, id string) ([]byte, error) {
+	return vault.Keys.Read(ctx, q, vault.Installation, id, secrets.MCPCredential)
 }
 
 type planned struct {
@@ -38,29 +27,25 @@ type planned struct {
 	creates bool
 }
 
-func Planner(servers []Server, names promotion.Names, bindings promotion.Bindings, keys Keys) promotion.Planner {
+func Planner(servers []Server, names promotion.Names, bindings promotion.Bindings, vault promotion.Vault) promotion.Planner {
 	if len(servers) == 0 {
 		return promotion.Planner{}
 	}
 	return promotion.Planner{
 		Claims: promotion.BearerClaims(promotion.Compact(promotion.Map(servers, func(server Server) *promotion.Ref { return flatten(server.Transport).bearer }))),
-		Plan: func(ctx context.Context, q database.Queryer) ([]promotion.Item, error) {
-			return plan(ctx, q, servers, names, bindings, keys)
+		Plan: func(ctx context.Context, q database.Queryer, directory promotion.Directory) ([]promotion.Item, error) {
+			return plan(ctx, q, directory, servers, names, bindings, vault)
 		},
 	}
 }
 
-func plan(ctx context.Context, q database.Queryer, servers []Server, names promotion.Names, bindings promotion.Bindings, keys Keys) ([]promotion.Item, error) {
-	directory, err := project.ReadDirectory(ctx, q)
-	if err != nil {
-		return nil, err
-	}
+func plan(ctx context.Context, q database.Queryer, directory promotion.Directory, servers []Server, names promotion.Names, bindings promotion.Bindings, vault promotion.Vault) ([]promotion.Item, error) {
 	active, err := registration.ListActive(ctx, q)
 	if err != nil {
 		return nil, err
 	}
 	plans, err := promotion.TryMap(servers, func(server Server) (planned, error) {
-		return planServer(ctx, q, names, directory, bindings, keys, current(active, directory, server), server)
+		return planServer(ctx, q, names, directory, bindings, vault, current(active, directory, server), server)
 	})
 	if err != nil {
 		return nil, err
@@ -74,7 +59,7 @@ func plan(ctx context.Context, q database.Queryer, servers []Server, names promo
 	return slices.Concat(promotion.ConcatMap(plans, func(plan planned) []promotion.Item { return plan.items }), overflow), nil
 }
 
-func planServer(ctx context.Context, q database.Queryer, names promotion.Names, directory promotion.Directory, bindings promotion.Bindings, keys Keys, existing *registration.Definition, server Server) (planned, error) {
+func planServer(ctx context.Context, q database.Queryer, names promotion.Names, directory promotion.Directory, bindings promotion.Bindings, vault promotion.Vault, existing *registration.Definition, server Server) (planned, error) {
 	if absent(names, directory, server.Project) {
 		return planned{items: []promotion.Item{promotion.Conflict(kind, server.Name, "The owning project is not declared or present.")}}, nil
 	}
@@ -84,7 +69,7 @@ func planServer(ctx context.Context, q database.Queryer, names promotion.Names, 
 		return planned{items: slices.Concat(entra, []promotion.Item{promotion.Conflict(kind, server.Name, "Install this server's delegation signing key locally before applying its metadata.")})}, nil
 	}
 	unbound := flat.bearer != nil && bindings[*flat.bearer] == nil && (existing == nil || !existing.HasCredential || existing.Endpoint != flat.endpoint)
-	action, err := actionOf(ctx, q, bindings, keys, existing, server)
+	action, err := actionOf(ctx, q, bindings, vault, existing, server)
 	if err != nil {
 		return planned{}, err
 	}
@@ -105,18 +90,18 @@ func unretainedEntra(flat wire, existing *registration.Definition) bool {
 	return flat.oauth != nil && flat.oauth.EntraOBO != nil && !registration.CanRetainEntraClientSecret(existing, flat.oauth)
 }
 
-func actionOf(ctx context.Context, q database.Queryer, bindings promotion.Bindings, keys Keys, existing *registration.Definition, server Server) (contract.ConfigurationPlanItemAction, error) {
+func actionOf(ctx context.Context, q database.Queryer, bindings promotion.Bindings, vault promotion.Vault, existing *registration.Definition, server Server) (contract.ConfigurationPlanItemAction, error) {
 	if existing == nil {
 		return contract.ConfigurationPlanItemActionCreate, nil
 	}
-	equal, err := matches(ctx, q, bindings, keys, *existing, server)
+	equal, err := matches(ctx, q, bindings, vault, *existing, server)
 	if err != nil || !equal {
 		return contract.ConfigurationPlanItemActionReplace, err
 	}
 	return contract.ConfigurationPlanItemActionReuse, nil
 }
 
-func matches(ctx context.Context, q database.Queryer, bindings promotion.Bindings, keys Keys, existing registration.Definition, server Server) (bool, error) {
+func matches(ctx context.Context, q database.Queryer, bindings promotion.Bindings, vault promotion.Vault, existing registration.Definition, server Server) (bool, error) {
 	if !reflect.DeepEqual(fromDefinition(existing, server.Project), server) {
 		return false, nil
 	}
@@ -128,7 +113,7 @@ func matches(ctx context.Context, q database.Queryer, bindings promotion.Binding
 	if !bound {
 		return true, nil
 	}
-	secret, err := keys.read(ctx, q, *existing.CredentialID)
+	secret, err := readCredential(ctx, q, vault, *existing.CredentialID)
 	if err != nil {
 		return false, err
 	}

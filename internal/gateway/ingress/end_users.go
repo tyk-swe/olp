@@ -41,16 +41,14 @@ func (g *Gate) IdentifyEndUser(r *http.Request, authority keyauthority.Authority
 			}
 			return keyauthority.Authority{}, fault.ServerError(failure.Status, failure.Code, failure.Message)
 		}
-		authority.EndUserDigest = digest
-		return authority, nil
+		return authority.WithRequestContext(authority.Attribution, digest), nil
 	case "native":
 		project := ""
 		if authority.ProjectID != nil {
 			project = *authority.ProjectID
 		}
 		if identity, ok := r.Context().Value(endUserIdentityKey{}).(endUserIdentity); ok && identity.key == authority.ID && identity.project == project {
-			authority.EndUserDigest = identity.digest
-			return authority, nil
+			return authority.WithRequestContext(authority.Attribution, identity.digest), nil
 		}
 		// Native identification is defined only for JSON OpenAI and Anthropic
 		// bodies. Other surfaces must use the header source.
@@ -85,15 +83,15 @@ func (g *Gate) IdentifyEndUser(r *http.Request, authority keyauthority.Authority
 	if !ok {
 		return keyauthority.Authority{}, fault.ServerError(http.StatusServiceUnavailable, "authority_unavailable", "End-user identity is unavailable.")
 	}
-	authority.EndUserDigest = digester.EndUserDigest(authority.ProjectID, identifier)
+	current := authority.WithRequestContext(authority.Attribution, digester.EndUserDigest(authority.ProjectID, identifier))
 	if *authority.Policy.EndUserSource == "native" {
-		identity := endUserIdentity{key: authority.ID, digest: authority.EndUserDigest}
+		identity := endUserIdentity{key: current.ID, digest: current.EndUserDigest}
 		if authority.ProjectID != nil {
 			identity.project = *authority.ProjectID
 		}
 		*r = *r.WithContext(context.WithValue(r.Context(), endUserIdentityKey{}, identity))
 	}
-	return authority, nil
+	return current, nil
 }
 
 func nativeEndUser(body []byte, surface string) string {

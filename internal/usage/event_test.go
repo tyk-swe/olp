@@ -69,7 +69,7 @@ func metadataEvent() *Event {
 		Committed:           true,
 		LatencyMS:           25,
 		FirstByteMS:         &firstByte,
-		InputTokens:         &tokens,
+		UsageQuantities:     UsageQuantities{InputTokens: &tokens},
 		UsageComplete:       true,
 		Attempts: []Attempt{
 			metadataAttempt(1, firstProvider, "model-a", false),

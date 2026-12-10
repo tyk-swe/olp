@@ -1,8 +1,9 @@
 package quota
 
 import (
-	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
 	"maps"
+
+	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
 )
 
 type LimitFilter struct {
@@ -18,25 +19,20 @@ func FilterAuthorityLimits(authority keyauthority.Authority, keep LimitFilter) k
 		agent.Limits = filterAdmissionLimits(agent.Limits, keep)
 		authority.DelegationAgentLimits = &agent
 	}
+	authority.BudgetGroup.Limits = filterAdmissionLimits(authority.BudgetGroup.Limits, keep)
 	if !keep.Requests {
 		authority.Policy.RequestsPerMinute = nil
-		authority.BudgetGroupRPM = nil
 	}
 	if !keep.Concurrency {
 		authority.Policy.MaxConcurrency = nil
-		authority.BudgetGroupConcurrency = nil
 	}
 	if !keep.Tokens {
 		authority.Policy.TokensPerMinute = nil
-		authority.BudgetGroupTPM = nil
 	}
 	if !keep.Budgets {
 		authority.Policy.DailyCostLimit = nil
 		authority.Policy.WeeklyCostLimit = nil
 		authority.Policy.MonthlyCostLimit = nil
-		authority.BudgetGroupDailyCostLimit = nil
-		authority.BudgetGroupWeeklyCostLimit = nil
-		authority.BudgetGroupMonthlyCostLimit = nil
 		authority.InstallationBudget = nil
 		authority.OrganizationBudget = nil
 		authority.ProjectBudget = nil

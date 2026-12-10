@@ -29,7 +29,7 @@ func rate(text string) *string { return &text }
 
 func basePrice() rates.Price {
 	return rates.Price{ProviderKind: "openai", Model: "m", Operation: "generation",
-		InputPerMillion: rate("1"), OutputPerMillion: rate("2"), Currency: "USD"}
+		TokenRates: rates.TokenRates{InputPerMillion: rate("1"), OutputPerMillion: rate("2")}, Currency: "USD"}
 }
 
 func TestPriceRateAgreesWithDecimalNormalization(t *testing.T) {
@@ -75,7 +75,7 @@ func TestPriceValidationComponents(t *testing.T) {
 		}},
 		{"tiers carry the entry's per-million set", func() rates.Price {
 			p := basePrice()
-			p.Tiers = []rates.PriceTier{{AboveInputTokens: 1000, InputPerMillion: rate("2"), OutputPerMillion: rate("4")}}
+			p.Tiers = []rates.PriceTier{{AboveInputTokens: 1000, TokenRates: rates.TokenRates{InputPerMillion: rate("2"), OutputPerMillion: rate("4")}}}
 			return p
 		}},
 		{"windows normalize and sort the week", func() rates.Price {
@@ -115,32 +115,36 @@ func TestPriceValidationComponents(t *testing.T) {
 		}},
 		{"a tier missing an entry rate", func() rates.Price {
 			p := basePrice()
-			p.Tiers = []rates.PriceTier{{AboveInputTokens: 1000, InputPerMillion: rate("2")}}
+			p.Tiers = []rates.PriceTier{{AboveInputTokens: 1000, TokenRates: rates.TokenRates{InputPerMillion: rate("2")}}}
 			return p
 		}},
 		{"a tier adding a rate the entry lacks", func() rates.Price {
 			p := basePrice()
-			p.Tiers = []rates.PriceTier{{AboveInputTokens: 1000, InputPerMillion: rate("2"),
-				OutputPerMillion: rate("4"), AudioInputPerMillion: rate("9")}}
+			p.Tiers = []rates.PriceTier{{AboveInputTokens: 1000, TokenRates: rates.TokenRates{
+				InputPerMillion:      rate("2"),
+				OutputPerMillion:     rate("4"),
+				AudioInputPerMillion: rate("9"),
+			},
+			}}
 			return p
 		}},
 		{"unordered tiers", func() rates.Price {
 			p := basePrice()
 			p.Tiers = []rates.PriceTier{
-				{AboveInputTokens: 2000, InputPerMillion: rate("2"), OutputPerMillion: rate("4")},
-				{AboveInputTokens: 1000, InputPerMillion: rate("3"), OutputPerMillion: rate("5")}}
+				{AboveInputTokens: 2000, TokenRates: rates.TokenRates{InputPerMillion: rate("2"), OutputPerMillion: rate("4")}},
+				{AboveInputTokens: 1000, TokenRates: rates.TokenRates{InputPerMillion: rate("3"), OutputPerMillion: rate("5")}}}
 			return p
 		}},
 		{"a non-positive threshold", func() rates.Price {
 			p := basePrice()
-			p.Tiers = []rates.PriceTier{{AboveInputTokens: 0, InputPerMillion: rate("2"), OutputPerMillion: rate("4")}}
+			p.Tiers = []rates.PriceTier{{AboveInputTokens: 0, TokenRates: rates.TokenRates{InputPerMillion: rate("2"), OutputPerMillion: rate("4")}}}
 			return p
 		}},
 		{"too many tiers", func() rates.Price {
 			p := basePrice()
 			for index := range pricing.MaxTiers + 1 {
 				p.Tiers = append(p.Tiers, rates.PriceTier{AboveInputTokens: int64(index + 1),
-					InputPerMillion: rate("2"), OutputPerMillion: rate("4")})
+					TokenRates: rates.TokenRates{InputPerMillion: rate("2"), OutputPerMillion: rate("4")}})
 			}
 			return p
 		}},

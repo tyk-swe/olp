@@ -16,7 +16,7 @@ import (
 func samplePriceEntry() rates.Price {
 	rate := "1.5"
 	return rates.Price{ProviderKind: "openai", Model: "gpt-test", Operation: "generation",
-		InputPerMillion: &rate, Currency: "USD"}
+		TokenRates: rates.TokenRates{InputPerMillion: &rate}, Currency: "USD"}
 }
 
 func sampleVendorKind(vendor string) (string, bool) {

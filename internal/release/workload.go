@@ -202,7 +202,7 @@ func (m *Manager) authenticateWorkload(raw string) (*authority.Authority, error)
 		if !authority.ValidEndUserIdentifier(identity.EndUser) {
 			return nil, ErrInvalidKey
 		}
-		base.EndUserDigest = m.EndUserDigest(base.ProjectID, identity.EndUser)
+		base = base.WithRequestContext(base.Attribution, m.EndUserDigest(base.ProjectID, identity.EndUser))
 	}
 	if !base.AllowsEndUser(base.EndUserDigest) {
 		return nil, ErrInvalidKey

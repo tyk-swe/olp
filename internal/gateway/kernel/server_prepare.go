@@ -283,7 +283,7 @@ func (s *Server) BindAuthority(x *Call, authority keyauthority.Authority) {
 	x.authority.SecretOverlap = nil
 	x.keyID, x.affinity = authority.ID, []byte(authority.ID)
 	x.endUserDigest = authority.EndUserDigest
-	x.budgetGroupID = authority.BudgetGroupID
+	x.budgetGroupID = authority.BudgetGroup.ID
 	x.responseMetadata = authority.Policy.ResponseMetadata
 	if s.deps.Runtime == nil {
 		return

@@ -169,7 +169,7 @@ func TestReadWritesActiveAllowanceFromUpstream(t *testing.T) {
 	if seen.Header.Get("Authorization") != "Bearer token" || seen.Header.Get("Chatgpt-Account-Id") != "account-1" {
 		t.Fatalf("credential headers must come from the authorizer, got %v", seen.Header)
 	}
-	if ua := seen.Header.Get("User-Agent"); ua == "" || strings.HasPrefix(ua, "Go-http-client") || seen.Header.Get("Originator") != codexOriginator {
+	if ua := seen.Header.Get("User-Agent"); ua != code.CodexCLIUserAgent || seen.Header.Get("Originator") != code.CodexOriginator {
 		t.Fatalf("codex allowance probe must set authentic User-Agent and Originator, got UA=%q Originator=%q", ua, seen.Header.Get("Originator"))
 	}
 	if len(store.observed) != 1 || len(store.completed) != 1 {
@@ -264,8 +264,8 @@ func TestReadWritesActiveAllowanceFromMiniMaxRemains(t *testing.T) {
 		if seen.Header.Get("Authorization") != "Bearer token" {
 			t.Fatalf("profile %q remains must carry the authorized bearer credential, got %v", tc.profile, seen.Header)
 		}
-		if ua := seen.Header.Get("User-Agent"); ua == "" || strings.HasPrefix(ua, "Go-http-client") {
-			t.Fatalf("profile %q remains must set authentic User-Agent, got %q", tc.profile, ua)
+		if ua := seen.Header.Get("User-Agent"); ua != code.ClaudeCLIUserAgent {
+			t.Fatalf("profile %q remains User-Agent = %q, want %q", tc.profile, ua, code.ClaudeCLIUserAgent)
 		}
 		if len(store.observed) != 1 || len(store.completed) != 1 {
 			t.Fatalf("profile %q observed %v completed %v", tc.profile, store.observed, store.completed)
@@ -348,8 +348,8 @@ func TestReaderHonorsProviderNetworkOptionsAndSecret(t *testing.T) {
 	secret, clientCAs := testClientCertSecret(t)
 	var sawClientCert bool
 	server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if ua := r.Header.Get("User-Agent"); ua != codexUserAgent {
-			t.Errorf("server observed User-Agent %q, want %q", ua, codexUserAgent)
+		if ua := r.Header.Get("User-Agent"); ua != code.CodexCLIUserAgent {
+			t.Errorf("server observed User-Agent %q, want %q", ua, code.CodexCLIUserAgent)
 		}
 		if r.TLS != nil && len(r.TLS.PeerCertificates) > 0 {
 			sawClientCert = true
@@ -382,7 +382,7 @@ func TestReaderHonorsProviderNetworkOptionsAndSecret(t *testing.T) {
 		TrustRootsPEM: certPEM,
 		CredentialID:  "net-cred-1",
 	}
-	headers := http.Header{"User-Agent": {codexUserAgent}, "Accept": {"application/json"}}
+	headers := http.Header{"User-Agent": {code.CodexCLIUserAgent}, "Accept": {"application/json"}}
 	body, ok := r.fetchJSON(t.Context(), trusted, server.URL, headers)
 	if !ok || string(body) != `{"ok":true}` {
 		t.Fatalf("fetchJSON with provider TrustRootsPEM+mTLS failed: ok=%v body=%q", ok, string(body))

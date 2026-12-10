@@ -53,9 +53,9 @@ p.organization_id::text,o.budget_policy,(SELECT budget_policy FROM olp.installat
 FROM olp.api_keys k LEFT JOIN olp.budget_groups g ON g.id=k.budget_group_id
 LEFT JOIN olp.projects p ON p.id=k.project_id LEFT JOIN olp.organizations o ON o.id=p.organization_id
 WHERE k.id=$1`, key.id).Scan(&raw, &authority.ExpiresAt, &authority.RevokedAt, &authority.PausedAt, &authority.ProjectID,
-		&groups, &templates, &authority.BudgetGroupID, &authority.BudgetGroupTemplate, &authority.BudgetGroupRPM,
-		&authority.BudgetGroupTPM, &authority.BudgetGroupConcurrency, &authority.BudgetGroupDailyCostLimit,
-		&authority.BudgetGroupWeeklyCostLimit, &authority.BudgetGroupMonthlyCostLimit, &authority.BudgetGroupCostBasis,
+		&groups, &templates, &authority.BudgetGroup.ID, &authority.BudgetGroup.LimitTemplate, &authority.BudgetGroup.Limits.RequestsPerMinute,
+		&authority.BudgetGroup.Limits.TokensPerMinute, &authority.BudgetGroup.Limits.MaxConcurrency, &authority.BudgetGroup.Limits.DailyCostLimit,
+		&authority.BudgetGroup.Limits.WeeklyCostLimit, &authority.BudgetGroup.Limits.MonthlyCostLimit, &authority.BudgetGroup.Limits.CostBasis,
 		&authority.ProjectEndUserPolicy, &authority.ProjectAttributionPolicy, &authority.ProjectBudget,
 		&authority.ProjectAttributionBudgets, &authority.OrganizationID, &authority.OrganizationBudget, &authority.InstallationBudget); err != nil {
 		return key, err

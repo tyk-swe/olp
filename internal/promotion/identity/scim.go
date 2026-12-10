@@ -16,7 +16,6 @@ import (
 	"github.com/tyk-swe/olp/internal/access/contract"
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/promotion"
-	"github.com/tyk-swe/olp/internal/promotion/project"
 )
 
 type grant = struct {
@@ -107,15 +106,11 @@ func sortedGrants(grants []grant) []grant {
 	}))
 }
 
-func planSCIM(ctx context.Context, q database.Queryer, d Desired) ([]promotion.Item, error) {
+func planSCIM(ctx context.Context, q database.Queryer, directory promotion.Directory, d Desired) ([]promotion.Item, error) {
 	if len(d.groups) == 0 {
 		return nil, nil
 	}
 	current, err := readSCIM(ctx, q)
-	if err != nil {
-		return nil, err
-	}
-	directory, err := project.ReadDirectory(ctx, q)
 	if err != nil {
 		return nil, err
 	}
@@ -141,16 +136,12 @@ func planSCIM(ctx context.Context, q database.Queryer, d Desired) ([]promotion.I
 	}), nil
 }
 
-func SCIMApplier(d Desired, deps Deps) promotion.Applier {
+func SCIMApplier(d Desired, deps Deps, directory promotion.Directory) promotion.Applier {
 	return func(ctx context.Context, tx pgx.Tx, p authz.Principal) error {
 		if len(d.groups) == 0 {
 			return nil
 		}
 		current, err := readSCIM(ctx, tx)
-		if err != nil {
-			return err
-		}
-		directory, err := project.ReadDirectory(ctx, tx)
 		if err != nil {
 			return err
 		}

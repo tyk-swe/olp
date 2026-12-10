@@ -19,7 +19,7 @@ func NeedsCallerTokenEstimate(authority *keyauthority.Authority, route string) b
 	if authority.Policy.TokensPerMinute != nil {
 		return true
 	}
-	if authority.BudgetGroupID != nil && authority.BudgetGroupTPM != nil {
+	if authority.BudgetGroup.ID != nil && authority.BudgetGroup.Limits.TokensPerMinute != nil {
 		return true
 	}
 	if authority.DelegationAgentLimits != nil && authority.DelegationAgentLimits.Limits.TokensPerMinute != nil {

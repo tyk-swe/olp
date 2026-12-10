@@ -14,6 +14,11 @@ import (
 
 const MaxSecret = 64 << 10
 
+type Vault struct {
+	Keys         *secrets.KeyRing
+	Installation string
+}
+
 type Ref string
 
 type Credential interface{ credential() }

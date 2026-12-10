@@ -7,11 +7,10 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
+	"github.com/tyk-swe/olp/internal/code"
 )
 
 const (
-	claudeCLIVersion       = "2.1.321"
-	claudeUserAgent        = "claude-cli/" + claudeCLIVersion + " (external, cli)"
 	claudePackageVersion   = "0.128.0"
 	claudeRuntimeVersion   = "v26.12.1"
 	claudeStainlessOS      = "MacOS"
@@ -154,7 +153,7 @@ func (e *Engine) applyClaudePayloadCloaking(body []byte, input RequestInput, ses
 	}
 	billing := generateBillingHeader(
 		true,
-		claudeCLIVersion,
+		code.ClaudeCLIVersion,
 		firstUser,
 		"cli",
 		"",
@@ -182,7 +181,7 @@ func applyClaudeOAuthNativeIdentity(body []byte, input RequestInput, sessionID s
 		return updated, nil
 	}
 	firstUser := extractFirstUserText(updated)
-	fallbackBilling := generateBillingHeader(true, claudeCLIVersion, firstUser, "cli", "", input.IsSubagent, input.PrevRequestID, "", "")
+	fallbackBilling := generateBillingHeader(true, code.ClaudeCLIVersion, firstUser, "cli", "", input.IsSubagent, input.PrevRequestID, "", "")
 	withCCH, err := ensureClaudeBillingCCHPlaceholder(updated, fallbackBilling)
 	if err != nil {
 		return nil, err
@@ -206,7 +205,7 @@ func buildClaudeHeaders(input RequestInput, body []byte, sessionID string, count
 		h.Set(name, fallback)
 	}
 
-	set("User-Agent", claudeUserAgent)
+	set("User-Agent", code.ClaudeCLIUserAgent)
 	set("Anthropic-Version", claudeAnthropicVersion)
 	set("Anthropic-Dangerous-Direct-Browser-Access", "true")
 	set("X-App", "cli")

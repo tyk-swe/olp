@@ -57,8 +57,7 @@ func (s *Server) guardrailCaller(r *http.Request) (callIdentity, *fault.Error) {
 	if unattributed != nil {
 		return callIdentity{}, unattributed
 	}
-	authority.Attribution = labels
-	return callIdentity{actor: "api_key", keyID: authority.ID, authority: authority, budgetGroupID: authority.BudgetGroupID, attribution: labels, endUserDigest: authority.EndUserDigest}, nil
+	return callIdentity{actor: "api_key", keyID: authority.ID, authority: authority.WithRequestContext(labels, authority.EndUserDigest), budgetGroupID: authority.BudgetGroup.ID, attribution: labels, endUserDigest: authority.EndUserDigest}, nil
 }
 
 func (s *Server) ApplyGuardrails(ctx context.Context, h http.Header, x *Call, in guardrails.Application) (guardrails.AppliedResult, *fault.Error) {
@@ -80,7 +79,7 @@ func (s *Server) EvaluateToolGuardrails(ctx context.Context, authority keyauthor
 	parent := newCall(request{id: requestID, minted: true, startedAt: s.Now(), release: release}, wire.Chat, callIdentity{
 		actor:         "api_key",
 		keyID:         authority.ID,
-		budgetGroupID: authority.BudgetGroupID,
+		budgetGroupID: authority.BudgetGroup.ID,
 		authority:     authority,
 		attribution:   authority.Attribution,
 		endUserDigest: authority.EndUserDigest,

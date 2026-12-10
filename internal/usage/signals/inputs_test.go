@@ -12,7 +12,7 @@ import (
 func TestRoutingPriceSelectsApplicableRevision(t *testing.T) {
 	now := time.Unix(1700000000, 0)
 	price := func(id, kind, model, operation string, provider, vendor *string, at time.Time, revision int) rates.RoutingPrice {
-		return *rates.NewRoutingPrice(rates.RoutingPrice{Price: rates.Price{ProviderKind: kind, Model: model, Operation: operation, ProviderID: provider, VendorID: vendor, InputPerMillion: new("1.25"), OutputPerMillion: new("2.5"), Currency: "USD"}, RevisionID: id, Revision: revision, EffectiveAt: at})
+		return *rates.NewRoutingPrice(rates.RoutingPrice{Price: rates.Price{ProviderKind: kind, Model: model, Operation: operation, ProviderID: provider, VendorID: vendor, TokenRates: rates.TokenRates{InputPerMillion: new("1.25"), OutputPerMillion: new("2.5")}, Currency: "USD"}, RevisionID: id, Revision: revision, EffectiveAt: at})
 	}
 	prices := []rates.RoutingPrice{
 		price("kind", "openai", "model", "generation", nil, nil, now.Add(-time.Hour), 1),

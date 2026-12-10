@@ -7,7 +7,6 @@ import (
 	apikeys "github.com/tyk-swe/olp/internal/identity/keys"
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/promotion"
-	"github.com/tyk-swe/olp/internal/promotion/project"
 	"github.com/tyk-swe/olp/internal/providers"
 	"github.com/tyk-swe/olp/internal/resources/retrieval"
 	"github.com/tyk-swe/olp/internal/routes"
@@ -21,11 +20,7 @@ type installed struct {
 	providers promotion.Directory
 }
 
-func readInstalled(ctx context.Context, q database.Queryer) (installed, error) {
-	directory, err := project.ReadDirectory(ctx, q)
-	if err != nil {
-		return installed{}, err
-	}
+func readInstalled(ctx context.Context, q database.Queryer, directory promotion.Directory) (installed, error) {
 	names, err := providers.ReadProviderNames(ctx, q)
 	if err != nil {
 		return installed{}, err

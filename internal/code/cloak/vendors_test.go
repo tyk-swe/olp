@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/klauspost/compress/zstd"
+	"github.com/tyk-swe/olp/internal/code"
 )
 
 func TestCodexCloakHeadersZstdTurnStateAndBodyShaping(t *testing.T) {
@@ -43,7 +44,7 @@ func TestCodexCloakHeadersZstdTurnStateAndBodyShaping(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Cloak(Codex) error: %v", err)
 	}
-	if resA.Headers.Get("User-Agent") != codexUserAgent || resA.Headers.Get("Originator") != codexTUIOriginator {
+	if resA.Headers.Get("User-Agent") != code.CodexTUIUserAgent || resA.Headers.Get("Originator") != code.CodexTUIOriginator {
 		t.Fatalf("unexpected codex identity headers: %v", resA.Headers)
 	}
 	if resA.Headers.Get("Anthropic-Beta") != "" {

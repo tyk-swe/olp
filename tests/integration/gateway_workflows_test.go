@@ -354,7 +354,7 @@ func TestGatewayToolLoopRunsTheRouteToolFeedsItsResultBackAndSettlesEveryModelTu
 	})
 	price := rates.NewRoutingPrice(rates.RoutingPrice{
 		Price: rates.Price{ProviderKind: "openai_compatible", Model: model, Operation: "generation",
-			InputPerMillion: new("1"), OutputPerMillion: new("2"), Currency: "USD"},
+			TokenRates: rates.TokenRates{InputPerMillion: new("1"), OutputPerMillion: new("2")}, Currency: "USD"},
 		RevisionID: pricingID, Revision: 1, EffectiveAt: fixture.observedAt.Add(-time.Hour),
 	})
 	tools := &routeTools{}
@@ -676,7 +676,7 @@ func TestGatewayToolLoopStreamsOnlyTheFinalAnswerStopsAtItsRunLimitsAndRefusesCa
 	}
 	price := rates.NewRoutingPrice(rates.RoutingPrice{
 		Price: rates.Price{ProviderKind: "openai_compatible", Model: vendor.Model, Operation: "generation",
-			InputPerMillion: new("1"), OutputPerMillion: new("2"), Currency: "USD"},
+			TokenRates: rates.TokenRates{InputPerMillion: new("1"), OutputPerMillion: new("2")}, Currency: "USD"},
 		RevisionID: pricingID, Revision: 1, EffectiveAt: fixture.observedAt.Add(-time.Hour),
 	})
 	model, tools := &toolModel{turns: map[string]int{}}, &routeTools{}

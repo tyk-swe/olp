@@ -11,8 +11,8 @@ import (
 	"github.com/tyk-swe/olp/internal/usage"
 )
 
-type Page struct {
-	Items      any     `json:"items"`
+type Page[T any] struct {
+	Items      []T     `json:"items"`
 	NextCursor *string `json:"next_cursor"`
 }
 

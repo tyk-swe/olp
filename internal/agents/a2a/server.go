@@ -135,7 +135,7 @@ func (s *Server) resolve(r *http.Request) (keyauthority.Authority, agent.Revisio
 			if failure != nil {
 				return keyauthority.Authority{}, agent.Revision{}, nil, failure.Status
 			}
-			authority.EndUserDigest = digest
+			authority = authority.WithRequestContext(authority.Attribution, digest)
 		}
 	}
 	if !authority.AllowsEndUser(authority.EndUserDigest) {

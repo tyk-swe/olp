@@ -8,14 +8,15 @@ import (
 	"testing"
 	"time"
 
+	"github.com/tyk-swe/olp/internal/code"
 	"github.com/tyk-swe/olp/internal/domain/protocols/sse"
 )
 
 func TestClaudeCCHSigningInvariantsAndZeroReserialization(t *testing.T) {
 	t.Parallel()
 
-	billing := generateBillingHeader(true, claudeCLIVersion, "Hello world, please inspect main.go!", "cli", "", false, "req_prev123", "11111111-2222-3333-4444-555555555555", "human")
-	if !strings.HasPrefix(billing, "x-anthropic-billing-header: cc_version=2.1.321.") {
+	billing := generateBillingHeader(true, code.ClaudeCLIVersion, "Hello world, please inspect main.go!", "cli", "", false, "req_prev123", "11111111-2222-3333-4444-555555555555", "human")
+	if !strings.HasPrefix(billing, "x-anthropic-billing-header: cc_version="+code.ClaudeCLIVersion+".") {
 		t.Fatalf("unexpected billing header prefix: %q", billing)
 	}
 	if !strings.Contains(billing, "cch=00000;") || !strings.Contains(billing, "cc_turn_origin=human;") {
@@ -256,8 +257,8 @@ func TestClaudeFullCloakHeadersBetasMetadataPromptAndDatePinning(t *testing.T) {
 	if res1.Headers.Get("Originator") != "" || res1.Headers.Get("X-Opencode-Session") != "" || res1.Headers.Get("X-Msh-Platform") != "" {
 		t.Fatalf("cross-client headers leaked: %v", res1.Headers)
 	}
-	if res1.Headers.Get("User-Agent") != claudeUserAgent {
-		t.Fatalf("User-Agent = %q, want %q", res1.Headers.Get("User-Agent"), claudeUserAgent)
+	if res1.Headers.Get("User-Agent") != code.ClaudeCLIUserAgent {
+		t.Fatalf("User-Agent = %q, want %q", res1.Headers.Get("User-Agent"), code.ClaudeCLIUserAgent)
 	}
 	if res1.Query != "beta=true" {
 		t.Fatalf("Query = %q, want beta=true", res1.Query)

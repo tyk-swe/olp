@@ -20,7 +20,6 @@ import (
 	"github.com/tyk-swe/olp/internal/platform/egress"
 	"github.com/tyk-swe/olp/internal/plugins"
 	"github.com/tyk-swe/olp/internal/promotion"
-	"github.com/tyk-swe/olp/internal/promotion/project"
 )
 
 const (
@@ -109,13 +108,9 @@ func claim(r reference) promotion.Claim {
 	})}
 }
 
-func planGuardrails(ctx context.Context, q database.Queryer, desired []Guardrail, names promotion.Names) ([]promotion.Item, error) {
+func planGuardrails(ctx context.Context, q database.Queryer, directory promotion.Directory, desired []Guardrail, names promotion.Names) ([]promotion.Item, error) {
 	if len(desired) == 0 {
 		return nil, nil
-	}
-	directory, err := project.ReadDirectory(ctx, q)
-	if err != nil {
-		return nil, err
 	}
 	planned, err := promotion.TryMap(desired, func(g Guardrail) ([]promotion.Item, error) {
 		plugin, err := planPlugin(ctx, q, g)
@@ -177,12 +172,8 @@ func planDefinition(ctx context.Context, q database.Queryer, directory promotion
 	return item(contract.ConfigurationPlanItemKindGuardrail, key, contract.ConfigurationPlanItemActionReplace, detail), nil
 }
 
-func GuardrailApplier(desired Section) promotion.Applier {
+func GuardrailApplier(desired Section, directory promotion.Directory) promotion.Applier {
 	return func(ctx context.Context, tx pgx.Tx, p authz.Principal) error {
-		directory, err := project.ReadDirectory(ctx, tx)
-		if err != nil {
-			return err
-		}
 		return promotion.Every(desired.Guardrails, func(g Guardrail) error { return applyGuardrail(ctx, tx, p, directory, g) })
 	}
 }

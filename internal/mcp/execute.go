@@ -48,8 +48,8 @@ func toolRateRequests(in CallRequest) []admission.Request {
 		return requests
 	}
 	callers := []admission.Request{toolRate(authority.LimitsLookup(), authority.Policy.RequestsPerMinute, authority.Policy.MaxConcurrency)}
-	if authority.BudgetGroupID != nil {
-		callers = append(callers, toolRate(limits.BudgetGroupLookup(*authority.BudgetGroupID), authority.BudgetGroupRPM, authority.BudgetGroupConcurrency))
+	if authority.BudgetGroup.ID != nil {
+		callers = append(callers, toolRate(limits.BudgetGroupLookup(*authority.BudgetGroup.ID), authority.BudgetGroup.Limits.RequestsPerMinute, authority.BudgetGroup.Limits.MaxConcurrency))
 	}
 	if agent := authority.DelegationAgentLimits; agent != nil {
 		callers = append(callers, toolRate(agent.LookupID, agent.Limits.RequestsPerMinute, agent.Limits.MaxConcurrency))

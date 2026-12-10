@@ -12,21 +12,25 @@ import (
 func TestEvaluatePriceProducesMatchingTotalsComponentsAndMergedLines(t *testing.T) {
 	t.Parallel()
 	price := Price{
-		ProviderKind:          "openai",
-		Model:                 "m",
-		Operation:             "generation",
-		Currency:              "USD",
-		InputPerMillion:       rate("2"),
-		CachedInputPerMillion: rate("0.5"),
-		OutputPerMillion:      rate("8"),
-		PerRequest:            rate("0.01"),
-		BatchMultiplier:       rate("0.5"),
-		ToolCalls:             map[string]string{"web_search": "0.02"},
+		ProviderKind: "openai",
+		Model:        "m",
+		Operation:    "generation",
+		Currency:     "USD",
+		TokenRates: TokenRates{
+			InputPerMillion:       rate("2"),
+			CachedInputPerMillion: rate("0.5"),
+			OutputPerMillion:      rate("8"),
+		},
+		PerRequest:      rate("0.01"),
+		BatchMultiplier: rate("0.5"),
+		ToolCalls:       map[string]string{"web_search": "0.02"},
 		Tiers: []PriceTier{{
-			AboveInputTokens:      100_000,
-			InputPerMillion:       rate("4"),
-			CachedInputPerMillion: rate("1"),
-			OutputPerMillion:      rate("12"),
+			AboveInputTokens: 100_000,
+			TokenRates: TokenRates{
+				InputPerMillion:       rate("4"),
+				CachedInputPerMillion: rate("1"),
+				OutputPerMillion:      rate("12"),
+			},
 		}},
 		Windows: &PriceWindows{
 			TimeZone: "UTC",

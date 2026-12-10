@@ -41,7 +41,7 @@ func (s *API) listGatewayEpochs(r *http.Request, p authz.Principal) (httpkit.Rep
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	return httpkit.OK(param.Page{Items: items, NextCursor: next}), nil
+	return httpkit.OK(param.Page[GatewayEpoch]{Items: items, NextCursor: next}), nil
 }
 
 func epochStateParam(query url.Values) (*EpochState, error) {
