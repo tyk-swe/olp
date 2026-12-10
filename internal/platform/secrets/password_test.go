@@ -52,3 +52,19 @@ func TestVerifyPasswordRejectsMalformedRecords(t *testing.T) {
 		t.Fatal("an overlong password verifies")
 	}
 }
+
+func TestDummyPasswordHashMatchesEncodedParametersAndRejectsPasswords(t *testing.T) {
+	t.Parallel()
+	first := DummyPasswordHash()
+	second := DummyPasswordHash()
+	if first == second {
+		t.Fatal("two dummy hashes are identical")
+	}
+	parts := strings.Split(first, "$")
+	if len(parts) != 6 || strings.Join(parts[:4], "$") != passwordHashPrefix {
+		t.Fatalf("dummy hash has unexpected prefix: %q", first)
+	}
+	if VerifyPassword("correct horse", first) {
+		t.Fatal("password verified against dummy hash")
+	}
+}

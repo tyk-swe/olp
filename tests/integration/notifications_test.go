@@ -710,8 +710,13 @@ func notificationManagementAs(t *testing.T, pool *pgxpool.Pool, userID string) *
 
 func notificationManagementWithPolicy(t *testing.T, pool *pgxpool.Pool, userID string, policy egress.Policy) *managementClient {
 	t.Helper()
+	return notificationManagementWithSender(t, pool, userID, policy, notifications.NewSender(policy))
+}
+
+func notificationManagementWithSender(t *testing.T, pool *pgxpool.Pool, userID string, policy egress.Policy, sender *notifications.Sender) *managementClient {
+	t.Helper()
 	return managementHTTPAs(t, pool, userID, func(mux *http.ServeMux, server *access.Server, security managementSecurity) {
-		notifications.NewManagement(server, policy, security.store).Register(mux)
+		notifications.NewManagementWithSender(server, policy, sender, security.store).Register(mux)
 	})
 }
 

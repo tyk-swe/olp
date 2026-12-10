@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -88,9 +89,16 @@ func (c codeGrantCredentials) NetworkSecret(context.Context, *release.Release, s
 func TestCodeDecisionJourneys(t *testing.T) {
 	t.Parallel()
 	pool, _ := harness.Database(t)
-	t.Run("chosen and pinned", func(t *testing.T) { codeAdmissionRecordsChosenAndPinnedDecisions(t, pool) })
-	t.Run("weighted selection and availability", func(t *testing.T) { codeSelectionWeighsRootsAndHonorsAvailability(t, pool) })
+	t.Run("chosen and pinned", func(t *testing.T) {
+		t.Parallel()
+		codeAdmissionRecordsChosenAndPinnedDecisions(t, pool)
+	})
+	t.Run("weighted selection and availability", func(t *testing.T) {
+		t.Parallel()
+		codeSelectionWeighsRootsAndHonorsAvailability(t, pool)
+	})
 	t.Run("credential must match the published connection", func(t *testing.T) {
+		t.Parallel()
 		journey := seedCooldownJourney(t, pool)
 		mustExec(t, pool, `UPDATE olp.code_accounts SET enabled=false WHERE id=$1`, journey.second)
 		admission := journey.admission("model", "credential-mismatch")
@@ -408,9 +416,35 @@ func codeSelectionWeighsRootsAndHonorsAvailability(t *testing.T, pool *pgxpool.P
 		t.Fatalf("chosen decision = %+v", decision)
 	}
 
+	type shareResult struct {
+		accountID string
+		err       error
+	}
+	const shareTrials = 100
+	results := make(chan shareResult, shareTrials)
+	sem := make(chan struct{}, 6)
+	var group sync.WaitGroup
+	for index := range shareTrials {
+		sem <- struct{}{}
+		group.Go(func() {
+			defer func() { <-sem }()
+			permit, err := store.Admit(t.Context(), sessions.Admission{
+				Route:     bySlug["select-share"],
+				APIKeyID:  key,
+				Operation: code.Operation{Name: "responses", Model: "model", Identity: code.Identity{Conversation: fmt.Sprintf("select-share-%d", index)}},
+				Providers: []string{provider},
+			})
+			results <- shareResult{accountID: permit.Account.ID, err: err}
+		})
+	}
+	group.Wait()
+	close(results)
 	wins := map[string]int{}
-	for index := range 100 {
-		wins[admit(bySlug["select-share"], fmt.Sprintf("select-share-%d", index)).Account.ID]++
+	for result := range results {
+		if result.err != nil {
+			t.Fatal(result.err)
+		}
+		wins[result.accountID]++
 	}
 	if wins[shareA]+wins[shareB] != 100 || wins[shareB] < 10 || wins[shareA] < 2*wins[shareB] {
 		t.Fatalf("weights must share roots, got %v", wins)

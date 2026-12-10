@@ -3,7 +3,9 @@ services:
     command:
       - postgres
       - -c
-      - max_connections=400
+      - max_connections=600
+      - -c
+      - shared_buffers=256MB
       - -c
       - fsync=off
       - -c
@@ -12,3 +14,25 @@ services:
       - full_page_writes=off
       - -c
       - jit=off
+    volumes: !reset []
+    tmpfs:
+      - /var/lib/postgresql
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U olp -d olp']
+      interval: 200ms
+      timeout: 3s
+      retries: 150
+      start_period: 5s
+      start_interval: 100ms
+  valkey:
+    command: ['valkey-server', '--appendonly', 'no', '--save', '', '--requirepass', 'olp-local']
+    volumes: !reset []
+    tmpfs:
+      - /data
+    healthcheck:
+      test: ['CMD', 'valkey-cli', '-a', 'olp-local', 'ping']
+      interval: 200ms
+      timeout: 3s
+      retries: 150
+      start_period: 5s
+      start_interval: 100ms

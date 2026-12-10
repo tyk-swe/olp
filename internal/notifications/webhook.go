@@ -32,7 +32,7 @@ func (w webhook) send(ctx context.Context, s *Sender, m message) error {
 	if len(w.key) != 0 {
 		egress.SignBody(header, w.key, m.body)
 	}
-	status, _, err := post(ctx, s.webhooks, webhookTimeout, w.url, header, m.body)
+	status, _, err := post(ctx, s.webhooks, s.webhookTimeout, w.url, header, m.body)
 	if err != nil {
 		return err
 	}

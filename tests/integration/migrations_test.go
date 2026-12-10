@@ -51,8 +51,8 @@ func TestMigrationsApplyConcurrentlyAndRefuseChangedHistory(t *testing.T) {
 
 func TestMigrationsIgnoreSessionStatementAndLockTimeouts(t *testing.T) {
 	t.Parallel()
-	const statementTimeout = time.Second
-	const lockTimeout = 100 * time.Millisecond
+	const statementTimeout = 200 * time.Millisecond
+	const lockTimeout = 50 * time.Millisecond
 	holder, address := harness.EmptyDatabase(t)
 	config, err := database.Configuration(address, 2, 10*time.Second)
 	if err != nil {

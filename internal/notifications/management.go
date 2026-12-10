@@ -24,7 +24,11 @@ type Server struct {
 }
 
 func NewManagement(auth *access.Server, policy egress.Policy, store access.SecretStore) *Server {
-	return &Server{access: auth, egress: policy, sender: NewSender(policy), secrets: store}
+	return NewManagementWithSender(auth, policy, NewSender(policy), store)
+}
+
+func NewManagementWithSender(auth *access.Server, policy egress.Policy, sender *Sender, store access.SecretStore) *Server {
+	return &Server{access: auth, egress: policy, sender: sender, secrets: store}
 }
 
 func (s *Server) Register(mux *http.ServeMux) {

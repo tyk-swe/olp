@@ -24,6 +24,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/tyk-swe/olp/internal/access/contract"
+	"github.com/tyk-swe/olp/internal/notifications"
 	"github.com/tyk-swe/olp/internal/platform/egress"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
 	"github.com/tyk-swe/olp/tests/harness"
@@ -207,7 +208,8 @@ func testNotificationReplicas(t *testing.T) (*pgxpool.Pool, usageFixture, *manag
 	pool, _ := harness.Database(t)
 	fixture := newUsageFixture(t, pool)
 	policy := egress.Policy{AllowedNetworks: []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")}, PlainHTTPHosts: []string{"127.0.0.1"}}
-	return pool, fixture, notificationManagementWithPolicy(t, pool, fixture.ownerID, policy), notificationManagementWithPolicy(t, pool, fixture.ownerID, policy)
+	sender := notifications.NewSenderWithWebhookTimeout(policy, 200*time.Millisecond)
+	return pool, fixture, notificationManagementWithSender(t, pool, fixture.ownerID, policy, sender), notificationManagementWithSender(t, pool, fixture.ownerID, policy, sender)
 }
 
 func checkDestinationTestPermissions(t *testing.T, pool *pgxpool.Pool, f usageFixture, owner *managementClient) {
