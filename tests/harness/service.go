@@ -58,6 +58,7 @@ func NewEnvironment(t *testing.T, databaseURL, label string) Environment {
 		label:     label,
 		Values: map[string]string{
 			"OLP_DATABASE_URL":                     databaseURL,
+			"OLP_DATABASE_MAX_CONNECTIONS":         "6",
 			"OLP_VALKEY_URL":                       Required(t, "OLP_TEST_VALKEY_URL"),
 			"OLP_AUTH_HMAC_KEY_FILE":               write("auth.key", secret()),
 			"OLP_BOOTSTRAP_TOKEN_FILE":             write("bootstrap.token", bootstrap),

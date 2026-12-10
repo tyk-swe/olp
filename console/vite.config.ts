@@ -25,7 +25,8 @@ export default defineConfig({
   build: {
     // Keep packaged fonts compatible with the production `font-src 'self'`
     // policy even when a small Unicode subset falls below Vite's inline limit.
-    assetsInlineLimit: 0
+    assetsInlineLimit: 0,
+    reportCompressedSize: false
   },
   plugins: [sveltekit({ adapter: adapter({ fallback: 'index.html', precompress: true, strict: true }) })],
   test: {

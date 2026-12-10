@@ -40,36 +40,39 @@ func Database(t testing.TB) (*pgxpool.Pool, string) {
 		t.Fatalf("migrated template database: %v", err)
 	}
 	pool, address := create(t, "CREATE DATABASE %s TEMPLATE "+templateName)
-	if err := database.Migrate(t.Context(), pool); err != nil {
+	if _, err := pool.Exec(t.Context(),
+		"INSERT INTO olp.installation(singleton,id,authority_id) VALUES(true,$1,$2) ON CONFLICT DO NOTHING",
+		uuid.NewString(), uuid.NewString()); err != nil {
 		t.Fatal(err)
 	}
 	return pool, address
 }
 
+var adminPool = sync.OnceValues(func() (*pgxpool.Pool, error) {
+	raw := os.Getenv("OLP_TEST_DATABASE_URL")
+	config, err := database.Configuration(raw, 8, 10*time.Second)
+	if err != nil {
+		return nil, err
+	}
+	return database.Open(context.Background(), config)
+})
+
 func create(t testing.TB, statement string) (*pgxpool.Pool, string) {
 	t.Helper()
 	raw := Required(t, "OLP_TEST_DATABASE_URL")
-	admin, err := pgx.Connect(t.Context(), raw)
+	admin, err := adminPool()
 	if err != nil {
 		t.Fatal(err)
 	}
 	name := "test_" + strings.ReplaceAll(uuid.NewString(), "-", "")
 	identifier := pgx.Identifier{name}.Sanitize()
-	_, createErr := admin.Exec(t.Context(), strings.Replace(statement, "%s", identifier, 1))
-	_ = admin.Close(t.Context())
-	if createErr != nil {
-		t.Fatal(createErr)
+	if _, err := admin.Exec(t.Context(), strings.Replace(statement, "%s", identifier, 1)); err != nil {
+		t.Fatal(err)
 	}
 	drop := func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
-		conn, err := pgx.Connect(ctx, raw)
-		if err != nil {
-			t.Errorf("connect to drop database: %v", err)
-			return
-		}
-		defer func() { _ = conn.Close(ctx) }()
-		if _, err := conn.Exec(ctx, "DROP DATABASE IF EXISTS "+identifier+" WITH (FORCE)"); err != nil {
+		if _, err := admin.Exec(ctx, "DROP DATABASE IF EXISTS "+identifier+" WITH (FORCE)"); err != nil {
 			t.Errorf("drop database: %v", err)
 		}
 	}
@@ -91,7 +94,7 @@ func open(ctx context.Context, raw, name string) (*pgxpool.Pool, string, error) 
 		return nil, "", err
 	}
 	u.Path = "/" + name
-	config, err := database.Configuration(u.String(), 10, 10*time.Second)
+	config, err := database.Configuration(u.String(), 6, 10*time.Second)
 	if err != nil {
 		return nil, "", err
 	}

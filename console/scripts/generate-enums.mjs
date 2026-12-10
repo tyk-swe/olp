@@ -1,6 +1,5 @@
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { format, resolveConfig } from 'prettier';
 import { consoleRoot, contract, generatedHeader } from './contract.mjs';
 
 const { schemas } = contract.components;
@@ -50,10 +49,10 @@ function declaration([name, schema]) {
   if (!values?.every((value) => typeof value === 'string')) {
     throw new Error(`${name} is not a string enum in the management contract`);
   }
-  return `export const ${name} = ${JSON.stringify(values)} as const;`;
+  const items = values.map((value) => JSON.stringify(value)).join(', ');
+  return `export const ${name} = [${items}] as const;`;
 }
 
 const target = join(consoleRoot, 'src/lib/management/enums.ts');
-const source = `${generatedHeader('generate-enums.mjs')}${Object.entries(enums).map(declaration).join('\n\n')}
-`;
-await writeFile(target, await format(source, { ...(await resolveConfig(target)), filepath: target }));
+const source = `${generatedHeader('generate-enums.mjs')}${Object.entries(enums).map(declaration).join('\n\n')}\n`;
+await writeFile(target, source);

@@ -19,13 +19,13 @@ func TestKeyCreationsReplayAfterTheirExpiryPasses(t *testing.T) {
 	t.Parallel()
 	s := startService(t)
 	owner := s.Owner()
-	expiry := time.Now().Add(time.Second).UTC().Format(time.RFC3339Nano)
+	expiry := time.Now().Add(300 * time.Millisecond).UTC().Format(time.RFC3339Nano)
 	keyBody := map[string]any{"name": "short lived", "scopes": []string{"inference"}, "expires_at": expiry}
 	tokenBody := map[string]any{"name": "short lived", "scopes": []string{"keys"}, "expires_at": expiry}
 	keyRetry, tokenRetry := harness.Idempotent(), harness.Idempotent()
 	key := s.Want(owner, "POST", "/api/v1/api-keys", keyBody, keyRetry, http.StatusCreated)["id"]
 	token := s.Want(owner, "POST", "/api/v1/management-tokens", tokenBody, tokenRetry, http.StatusCreated)["id"]
-	time.Sleep(1100 * time.Millisecond)
+	time.Sleep(350 * time.Millisecond)
 	if replayed := s.Want(owner, "POST", "/api/v1/api-keys", keyBody, keyRetry, http.StatusCreated)["id"]; replayed != key {
 		t.Errorf("API key retried after expiry created %v, want replay of %v", replayed, key)
 	}

@@ -138,16 +138,26 @@ func transportError(err error) error {
 }
 
 type Sender struct {
-	policy   egress.Policy
-	webhooks *http.Client
-	channels *http.Client
+	policy         egress.Policy
+	webhooks       *http.Client
+	channels       *http.Client
+	webhookTimeout time.Duration
 }
 
 func NewSender(policy egress.Policy) *Sender {
+	return NewSenderWithWebhookTimeout(policy, webhookTimeout)
+}
+
+func NewSenderWithWebhookTimeout(policy egress.Policy, timeout time.Duration) *Sender {
+	effective := webhookTimeout
+	if timeout > 0 {
+		effective = timeout
+	}
 	return &Sender{
-		policy:   policy,
-		webhooks: policy.Client(webhookTimeout),
-		channels: policy.Client(channelTimeout),
+		policy:         policy,
+		webhooks:       policy.Client(effective),
+		channels:       policy.Client(channelTimeout),
+		webhookTimeout: effective,
 	}
 }
 

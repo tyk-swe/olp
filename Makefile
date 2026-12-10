@@ -75,8 +75,7 @@ lint: ## Run golangci-lint
 ##@ Tests
 test: ## Run every tier, cheapest first
 	$(MAKE) test-unit
-	$(MAKE) test-integration
-	$(MAKE) test-e2e
+	./scripts/test-all.sh
 
 test-unit: ## Run both unit suites at once
 	$(MAKE) -j2 --output-sync=target test-unit-go test-unit-console
@@ -92,7 +91,7 @@ test-integration: ## Run Go code against real PostgreSQL and Valkey
 	./scripts/test-integration.sh
 
 test-e2e: ## Run both end to end suites
-	$(MAKE) -j2 --output-sync=target test-e2e-api test-e2e-browser
+	./scripts/test-e2e.sh all
 
 test-e2e-api: ## Drive the olp binary over HTTP
 	./scripts/test-e2e.sh api

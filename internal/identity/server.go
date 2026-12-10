@@ -27,7 +27,7 @@ type passwordGate struct {
 func newPasswordGate() *passwordGate {
 	return &passwordGate{
 		slots:     make(chan struct{}, 4),
-		dummyHash: secrets.HashPassword(secrets.Token()),
+		dummyHash: secrets.DummyPasswordHash(),
 	}
 }
 
