@@ -39,15 +39,23 @@ Always use `--model gpt-6.2-sol` with `-c model_reasoning_effort=medium`
 
 Pass prompts via stdin (`<<'EOF'`) to `codex --yolo exec`. Always pass
 `CODEX_WORKER=1`, `--yolo`, `exec`, `--model gpt-6.2-sol`,
-`-c model_reasoning_effort=medium`, and `-c service_tier=fast`.
+`-c model_reasoning_effort=medium`, `-c service_tier=fast`, and `-o <out-file>`
+with stdout/stderr redirected to a log file so only the final summary enters
+parent context (saving tokens; inspect the log only on failure).
 
 ```bash
+out=/tmp/cdx-worker-<name>.out
+log=/tmp/cdx-worker-<name>.log
 CODEX_WORKER=1 codex --yolo exec \
   --model gpt-6.2-sol \
   -c model_reasoning_effort=medium \
-  -c service_tier=fast <<'EOF'
+  -c service_tier=fast \
+  -o "$out" >"$log" 2>&1 <<'EOF'
 <ready-to-implement brief>
 EOF
+status=$?
+cat "$out" 2>/dev/null || tail -n 60 "$log"
+exit $status
 ```
 
 ## Briefs
