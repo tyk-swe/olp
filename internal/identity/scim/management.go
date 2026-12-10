@@ -88,6 +88,10 @@ func (s *API) scimGroups(r *http.Request, _ authz.Principal) (httpkit.Reply, err
 	return httpkit.ListReplyBy(items, page, func(g scimGroupSummary) string { return g.ID }), nil
 }
 
+type scimGroupHeader struct {
+	displayName, externalID, etag string
+}
+
 func (s *API) scimGroupMapping(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
 	id, err := httpkit.IDParam(r, "scim_id")
 	if err != nil {
@@ -102,13 +106,16 @@ func (s *API) scimGroupMapping(r *http.Request, _ authz.Principal) (httpkit.Repl
 	if input.Mapping == nil {
 		return httpkit.Reply{}, problem.Invalid("mapping", "Provide an explicit mapping object.")
 	}
-	return access.Transact(s.access, r, access.Unlocked, func(tx pgx.Tx, p authz.Principal, _ struct{}) (httpkit.Reply, access.Event, error) {
+	return access.Transact(s.access, r, func(tx pgx.Tx, _ authz.Principal) (scimGroupHeader, error) {
 		ctx := r.Context()
 		displayName, externalID, etag, err := readSCIMGroupHeader(ctx, tx, id)
 		if err != nil {
-			return httpkit.Reply{}, access.Event{}, err
+			return scimGroupHeader{}, err
 		}
-		if err = httpkit.Match(r, etag); err != nil {
+		return scimGroupHeader{displayName: displayName, externalID: externalID, etag: etag}, nil
+	}, func(tx pgx.Tx, p authz.Principal, header scimGroupHeader) (httpkit.Reply, access.Event, error) {
+		ctx := r.Context()
+		if err := httpkit.Match(r, header.etag); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
 		members, err := readProvisionedGroupMembers(ctx, tx, id)
@@ -119,7 +126,7 @@ func (s *API) scimGroupMapping(r *http.Request, _ authz.Principal) (httpkit.Repl
 		if err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
-		group := parsedSCIMGroup{display: displayName, external: externalID, extension: extension, members: members}
+		group := parsedSCIMGroup{display: header.displayName, external: header.externalID, extension: extension, members: members}
 		if err = s.applyGroupMapping(ctx, tx, r, p, id, group, false); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}

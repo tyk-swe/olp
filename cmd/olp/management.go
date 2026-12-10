@@ -348,7 +348,7 @@ func (m Management) registerAccounting(mux *http.ServeMux) {
 }
 
 func (m Management) registerPromotion(mux *http.ServeMux, providerServer *providers.Server) {
-	promotionadmin.Register(mux, promotionadmin.Deps{
+	promotionadmin.NewAPI(promotionadmin.Deps{
 		Access:           m.Access,
 		SAML:             m.saml,
 		SCIM:             m.scim,
@@ -359,5 +359,5 @@ func (m Management) registerPromotion(mux *http.ServeMux, providerServer *provid
 		Drafts:           providerServer,
 		Secrets:          m.installationSecrets(),
 		RuntimePublisher: publishRuntime,
-	})
+	}).Register(mux)
 }

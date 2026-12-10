@@ -122,14 +122,16 @@ func loadMFAFactors(ctx context.Context, q database.Queryer, userID string) ([]m
 }
 
 func (s *API) mfaManageChallenge(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
-	return access.Transact(s.access, r, access.Unlocked, func(tx pgx.Tx, p authz.Principal, _ struct{}) (httpkit.Reply, access.Event, error) {
+	return access.Transact(s.access, r, func(tx pgx.Tx, p authz.Principal) (struct{}, error) {
 		enabled, err := identity.MFAConfigured(r.Context(), tx, p.ID)
 		if err != nil {
-			return httpkit.Reply{}, access.Event{}, err
+			return struct{}{}, err
 		}
 		if !enabled {
-			return httpkit.Reply{}, access.Event{}, problem.Fail(428, "reauthentication_required", "Confirm your password or linked identity before enrolling your first factor.")
+			return struct{}{}, problem.Fail(428, "reauthentication_required", "Confirm your password or linked identity before enrolling your first factor.")
 		}
+		return struct{}{}, nil
+	}, func(tx pgx.Tx, p authz.Principal, _ struct{}) (httpkit.Reply, access.Event, error) {
 		reply, err := s.mfaChallenge(r, tx, p.ID, "manage", &p.SessionID, mfaFlowData{RecentPurpose: "mfa_manage"})
 		if err != nil {
 			return httpkit.Reply{}, access.Event{}, err

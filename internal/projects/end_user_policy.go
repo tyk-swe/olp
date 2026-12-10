@@ -52,25 +52,18 @@ func (s *Server) putProjectEndUserPolicy(r *http.Request, _ authz.Principal) (ht
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	return access.Transact(s.access, r, access.Unlocked, func(tx pgx.Tx, p authz.Principal, _ struct{}) (httpkit.Reply, access.Event, error) {
-		if err = p.Project(&id, authz.Change); err != nil {
-			return httpkit.Reply{}, access.Event{}, err
-		}
-		current, etag, err := ReadPolicies(r.Context(), tx, id)
-		if err != nil {
-			return httpkit.Reply{}, access.Event{}, err
-		}
-		if err = httpkit.Match(r, etag); err != nil {
+	return access.Transact(s.access, r, LockPolicies(r, id), func(tx pgx.Tx, _ authz.Principal, current LockedPolicies) (httpkit.Reply, access.Event, error) {
+		if err := httpkit.Match(r, current.ETag); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
 		var template *string
 		if input.Policy != nil {
 			template = input.Policy.LimitTemplate
 		}
-		if err = CheckLimitTemplates(r.Context(), tx, &id, template); err != nil {
+		if err := CheckLimitTemplates(r.Context(), tx, &id, template); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
-		etag, err = WritePolicies(r.Context(), tx, id, Policies{EndUser: normalized, Attribution: current.Attribution, RouteGroups: current.RouteGroups, Budget: current.Budget, Templates: current.Templates, AttributionBudgets: current.AttributionBudgets})
+		etag, err := WritePolicies(r.Context(), tx, id, Policies{EndUser: normalized, Attribution: current.Attribution, RouteGroups: current.RouteGroups, Budget: current.Budget, Templates: current.Templates, AttributionBudgets: current.AttributionBudgets})
 		if err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}

@@ -32,7 +32,7 @@ type prepared struct {
 	publications agents.Prepared
 }
 
-func (s server) planners(d sections, names promotion.Names, bindings promotion.Bindings) []promotion.Planner {
+func (s *API) planners(d sections, names promotion.Names, bindings promotion.Bindings) []promotion.Planner {
 	return []promotion.Planner{
 		install.Planner(d.installation),
 		org.Planner(d.organizations),
@@ -50,7 +50,7 @@ func (s server) planners(d sections, names promotion.Names, bindings promotion.B
 	}
 }
 
-func (s server) applySections(r *http.Request, tx pgx.Tx, p authz.Principal, d desired, ready prepared) error {
+func (s *API) applySections(r *http.Request, tx pgx.Tx, p authz.Principal, d desired, ready prepared) error {
 	ctx := r.Context()
 	for _, step := range []promotion.Applier{
 		install.MFAApplier(d.installation),
@@ -75,7 +75,7 @@ func (s server) applySections(r *http.Request, tx pgx.Tx, p authz.Principal, d d
 	return nil
 }
 
-func (s server) appliers(d desired, ready prepared, r *http.Request, directory promotion.Directory) []promotion.Applier {
+func (s *API) appliers(d desired, ready prepared, r *http.Request, directory promotion.Directory) []promotion.Applier {
 	return []promotion.Applier{
 		project.PolicyApplier(d.projects, directory),
 		identity.SCIMApplier(d.identity, s.identity, directory),

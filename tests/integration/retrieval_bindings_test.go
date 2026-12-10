@@ -242,10 +242,10 @@ func TestPromotionKeepsRetrievalBindingOnPublishedTarget(t *testing.T) {
 		(&routes.Server{Access: a}).Register(mux)
 		retrievaladmin.NewAPI(a).Register(mux)
 		policy := &egress.Policy{}
-		admin.Register(mux, admin.Deps{
+		admin.NewAPI(admin.Deps{
 			Access: a, Egress: policy, Secrets: security.store,
 			Drafts: providers.New(providers.Deps{Access: a, Egress: policy, Secrets: security.store, Getenv: func(string) string { return "" }}),
-		})
+		}).Register(mux)
 	})
 	const bindingPath, name, backend = "/api/v1/retrieval-bindings", "Primary KB", "bedrock_knowledge_base"
 	binding := retrieval.Input{
