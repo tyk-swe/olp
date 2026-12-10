@@ -37,7 +37,7 @@ This guide maps OLP's feature ownership, package layering, and runtime publicati
 
 ## Structure conventions
 
-Keep the Go package layering below intact so serving, management, pure domain logic, and shared infrastructure stay decoupled. [`cmd/olp/architecture_test.go`](../../cmd/olp/architecture_test.go) checks internal imports and rejects new paths from the gateway to the management kit through other packages. The test keeps an allowlist of existing indirect dependencies and requires removing entries as those dependencies are split. Frontend boundaries are documented in [`console/README.md`](../../console/README.md#boundaries).
+Keep the Go package layering below intact so serving, management, pure domain logic, and shared infrastructure stay decoupled. Frontend boundaries are documented in [`console/README.md`](../../console/README.md#boundaries).
 
 | Area | Scope | Convention |
 | --- | --- | --- |
