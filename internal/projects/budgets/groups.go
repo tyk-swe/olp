@@ -13,7 +13,6 @@ import (
 	"github.com/tyk-swe/olp/internal/access/httpkit"
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
-
 	"github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/limits/ledger"
 	"github.com/tyk-swe/olp/internal/platform/database"
@@ -207,7 +206,7 @@ func (a *API) updateGroup(r *http.Request, _ authz.Principal) (httpkit.Reply, er
 		if _, err := tx.Exec(r.Context(), "UPDATE olp.budget_groups SET name=$1,daily_cost_limit=$2,monthly_cost_limit=$3,etag=$4,updated_at=now(),limit_template=$6,requests_per_minute=$7,tokens_per_minute=$8,max_concurrency=$9,weekly_cost_limit=$10,cost_basis=$11 WHERE id=$5", input.Name, input.DailyCostLimit, input.MonthlyCostLimit, etag, id, input.LimitTemplate, input.RequestsPerMinute, input.TokensPerMinute, input.MaxConcurrency, input.WeeklyCostLimit, input.CostBasis); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
-		_, err = access.AdvanceAuthority(r.Context(), tx)
+		_, err = database.AdvanceAuthority(r.Context(), tx)
 		return httpkit.Detail(map[string]any{"etag": etag}, etag), access.Event{Action: "budget_group.update", Resource: "budget_group", ID: id}, err
 	})
 }

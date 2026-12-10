@@ -12,8 +12,6 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
-
-	"github.com/tyk-swe/olp/internal/access"
 	"github.com/tyk-swe/olp/internal/connectors"
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
@@ -27,7 +25,7 @@ const (
 	maxExpiresIn = 10 * 365 * 24 * 60 * 60
 )
 
-func Store(ctx context.Context, tx pgx.Tx, store access.SecretStore, credentialID, digest, profileID string, grant abi.Grant) error {
+func Store(ctx context.Context, tx pgx.Tx, store secrets.SecretStore, credentialID, digest, profileID string, grant abi.Grant) error {
 	served, err := json.Marshal(connectors.GrantCredential{PluginDigest: digest, ProfileID: profileID, AccessToken: grant.AccessToken, Facts: grant.Facts})
 	if err != nil {
 		return err

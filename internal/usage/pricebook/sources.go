@@ -1,199 +1,16 @@
 package pricebook
 
 import (
-	"context"
-	"encoding/json"
-	"errors"
-	"net/http"
-	"net/url"
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 
-	"github.com/jackc/pgx/v5"
 	"github.com/shopspring/decimal"
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
-	"github.com/tyk-swe/olp/internal/platform/database"
-	"github.com/tyk-swe/olp/internal/providers/catalog"
 	"github.com/tyk-swe/olp/internal/usage"
 	"github.com/tyk-swe/olp/internal/usage/rates"
 )
-
-// Source formats: a price list document, or a signed reference catalog.
-const (
-	FormatPrices  = "prices"
-	FormatCatalog = "catalog"
-)
-
-type Source struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
-	// Format is how the source document is read. A catalog source without
-	// a URL reads the catalog this release ships.
-	Format    string    `json:"format"`
-	URL       *string   `json:"url"`
-	Enabled   bool      `json:"enabled"`
-	ETag      string    `json:"etag"`
-	CreatedBy string    `json:"created_by"`
-	CreatedAt time.Time `json:"created_at"`
-	UpdatedAt time.Time `json:"updated_at"`
-}
-
-type SourceSnapshot struct {
-	ID         string          `json:"id"`
-	SourceID   string          `json:"source_id"`
-	SHA256     string          `json:"sha256"`
-	Currency   string          `json:"currency"`
-	PriceCount int             `json:"price_count"`
-	FetchedAt  time.Time       `json:"fetched_at"`
-	Document   json.RawMessage `json:"document"`
-	// Catalog is the signed catalog the snapshot was mapped from, for a
-	// catalog source.
-	Catalog *SnapshotCatalog `json:"catalog"`
-}
-
-type SourceDiff struct {
-	Added        []map[string]string `json:"added"`
-	Removed      []map[string]string `json:"removed"`
-	Changed      []map[string]string `json:"changed"`
-	AddedCount   int                 `json:"added_count"`
-	RemovedCount int                 `json:"removed_count"`
-	ChangedCount int                 `json:"changed_count"`
-}
-
-type SourceRefresh struct {
-	Source   Source         `json:"source"`
-	Snapshot SourceSnapshot `json:"snapshot"`
-	Diff     SourceDiff     `json:"diff"`
-	// Skipped are catalog prices this build cannot store.
-	Skipped []SkippedPrice `json:"skipped"`
-}
-
-const sourceFetchTimeout = 15 * time.Second
-
-const maxSourceDocumentBytes = 4 << 20
-
-type sourceDocument struct {
-	Currency    string        `json:"currency"`
-	EffectiveAt *time.Time    `json:"effective_at"`
-	Prices      []rates.Price `json:"prices"`
-	// Unrepresentable are the components a catalog lists that no price
-	// holds; publishing a snapshot never prices them.
-	Unrepresentable []UnrepresentablePrice `json:"unrepresentable,omitempty"`
-}
-
-const sourceReturning = `id::text, name, format, url, enabled, etag::text, created_by::text,
-        created_at, updated_at`
-
-const sourceColumns = `SELECT ` + sourceReturning + ` FROM olp.pricing_sources`
-
-const snapshotReturning = `id::text, source_id::text, sha256, document, fetched_at,
-        catalog_sha256, catalog_published_at, catalog_key_id`
-
-const snapshotColumns = `SELECT ` + snapshotReturning + ` FROM olp.pricing_source_snapshots`
-
-func scanSource(row pgx.Row) (Source, error) {
-	var source Source
-	err := row.Scan(&source.ID, &source.Name, &source.Format, &source.URL, &source.Enabled,
-		&source.ETag, &source.CreatedBy, &source.CreatedAt, &source.UpdatedAt)
-	source.CreatedAt = source.CreatedAt.UTC()
-	source.UpdatedAt = source.UpdatedAt.UTC()
-	return source, err
-}
-
-func scanSnapshot(row pgx.Row) (SourceSnapshot, error) {
-	var snapshot SourceSnapshot
-	var document []byte
-	var catalogSHA256, catalogKeyID *string
-	var catalogPublishedAt *time.Time
-	err := row.Scan(&snapshot.ID, &snapshot.SourceID, &snapshot.SHA256,
-		&document, &snapshot.FetchedAt, &catalogSHA256, &catalogPublishedAt, &catalogKeyID)
-	if err != nil {
-		return snapshot, err
-	}
-	if catalogSHA256 != nil && catalogPublishedAt != nil && catalogKeyID != nil {
-		snapshot.Catalog = &SnapshotCatalog{SHA256: *catalogSHA256, PublishedAt: catalogPublishedAt.UTC().Format(time.RFC3339), KeyID: *catalogKeyID}
-	}
-	snapshot.FetchedAt = snapshot.FetchedAt.UTC()
-	snapshot.Document = json.RawMessage(document)
-	var doc sourceDocument
-	if err = json.Unmarshal(document, &doc); err != nil {
-		return snapshot, errors.New("stored pricing source snapshot is invalid")
-	}
-	snapshot.Currency = doc.Currency
-	snapshot.PriceCount = len(doc.Prices)
-	return snapshot, nil
-}
-
-func loadSource(ctx context.Context, q database.Queryer, id string) (Source, error) {
-	return scanSource(q.QueryRow(ctx, sourceColumns+" WHERE id=$1", id))
-}
-
-type sourceInput struct {
-	Name    string  `json:"name"`
-	Format  string  `json:"format"`
-	URL     *string `json:"url"`
-	Enabled *bool   `json:"enabled"`
-}
-
-// fetchedSource is a fetched, validated source document and its encoded
-// bytes, with the signed catalog it was mapped from, for a catalog source.
-type fetchedSource struct {
-	Document sourceDocument
-	Encoded  []byte
-	Catalog  *catalog.Signed
-	Skipped  []SkippedPrice
-}
-
-// signatureURL is where a fetched catalog's detached signature lives: the
-// catalog's URL with ".sig" appended to its path.
-func signatureURL(rawURL string) (string, error) {
-	u, err := url.Parse(rawURL)
-	if err != nil || u.Path == "" {
-		return "", errors.New("the catalog URL has no path")
-	}
-	escapedPath := u.EscapedPath() + ".sig"
-	u.Path += ".sig"
-	u.RawPath = escapedPath
-	return u.String(), nil
-}
-
-func encodeSourceDocument(doc sourceDocument) []byte {
-	prices := slices.Clone(doc.Prices)
-	slices.SortFunc(prices, func(a, b rates.Price) int {
-		return strings.Compare(dimensionKey(a), dimensionKey(b))
-	})
-	sorted := sourceDocument{Currency: doc.Currency, EffectiveAt: doc.EffectiveAt, Prices: prices, Unrepresentable: doc.Unrepresentable}
-	data, err := json.Marshal(sorted)
-	if err != nil {
-		return nil
-	}
-	return data
-}
-
-// advanceCatalog records the newest catalog a source took, refusing an older
-// one: a replayed signed catalog must never roll the source's prices back.
-func advanceCatalog(ctx context.Context, tx pgx.Tx, sourceID string, published time.Time) error {
-	var newest *time.Time
-	if err := tx.QueryRow(ctx, "SELECT catalog_published_at FROM olp.pricing_sources WHERE id=$1 FOR UPDATE", sourceID).Scan(&newest); err != nil {
-		return err
-	}
-	if newest != nil && published.Before(*newest) {
-		return problem.Fail(http.StatusUnprocessableEntity, "catalog_outdated", "The catalog is older than one this source already took.")
-	}
-	_, err := tx.Exec(ctx, "UPDATE olp.pricing_sources SET catalog_published_at=$2 WHERE id=$1", sourceID, published)
-	return err
-}
-
-func dimensionSortKey(dimensions map[string]string) string {
-	parts := make([]string, 0, len(dimensions))
-	for _, key := range []string{"provider_kind", "provider_id", "vendor_id", "model", "operation"} {
-		parts = append(parts, dimensions[key])
-	}
-	return strings.Join(parts, "\x00")
-}
 
 // SamePrice reports whether two prices carry the same currency and rates across
 // every component, comparing decimals by numeric value.
@@ -328,15 +145,10 @@ func sameRate(a, b string) bool {
 	return x.Equal(y)
 }
 
-type publishInput struct {
-	EffectiveAt *time.Time    `json:"effective_at"`
-	Overrides   []rates.Price `json:"overrides"`
-}
-
-func mergeSourceOverrides(source, overrides []rates.Price, normalizer Normalizer) ([]rates.Price, error) {
+func MergeSourceOverrides(source, overrides []rates.Price, normalizer Normalizer) ([]rates.Price, error) {
 	merged := map[string]rates.Price{}
 	for _, price := range source {
-		merged[dimensionKey(price)] = price
+		merged[DimensionKey(price)] = price
 	}
 	for _, override := range overrides {
 		if isRemoval(override) {
@@ -344,21 +156,21 @@ func mergeSourceOverrides(source, overrides []rates.Price, normalizer Normalizer
 			if err != nil {
 				return nil, err
 			}
-			delete(merged, dimensionKey(entry))
+			delete(merged, DimensionKey(entry))
 			continue
 		}
 		entry, err := normalizePrice(override, normalizer)
 		if err != nil {
 			return nil, err
 		}
-		merged[dimensionKey(entry)] = entry
+		merged[DimensionKey(entry)] = entry
 	}
 	prices := make([]rates.Price, 0, len(merged))
 	for _, price := range merged {
 		prices = append(prices, price)
 	}
 	slices.SortFunc(prices, func(a, b rates.Price) int {
-		return strings.Compare(dimensionKey(a), dimensionKey(b))
+		return strings.Compare(DimensionKey(a), DimensionKey(b))
 	})
 	return prices, nil
 }
@@ -373,7 +185,7 @@ func normalizeRemovalDimensions(price rates.Price, normalizer Normalizer) (rates
 	}
 	if entry.VendorID != nil {
 		vendor := strings.TrimSpace(*entry.VendorID)
-		kind, known := normalizer.vendorKind(vendor)
+		kind, known := normalizer.VendorKind(vendor)
 		if !known || kind != entry.ProviderKind {
 			return rates.Price{}, problem.Invalid("overrides", "The pricing vendor must match the connector.")
 		}

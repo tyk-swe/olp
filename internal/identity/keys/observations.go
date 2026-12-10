@@ -147,7 +147,7 @@ func overlapWriteCause(err error) string {
 	}
 }
 
-func (r *OverlapRecorder) pendingFailures(keyID string) map[string]time.Time {
+func (r *OverlapRecorder) PendingFailures(keyID string) map[string]time.Time {
 	failures := make(map[string]time.Time)
 	if r == nil {
 		return failures

@@ -46,41 +46,6 @@ type CardRevision struct {
 	CreatedBy   string        `json:"created_by"`
 }
 
-type rateCardInput struct {
-	Owner struct {
-		Kind string  `json:"kind"`
-		ID   *string `json:"id"`
-	} `json:"owner"`
-}
-
-type cardRevisionInput struct {
-	EffectiveAt *time.Time    `json:"effective_at"`
-	Markup      *string       `json:"markup"`
-	Prices      []rates.Price `json:"prices"`
-}
-
-// cardColumns joins each card to its owner names for display.
-const cardColumns = `SELECT c.id::text, c.organization_id::text, o.name, c.project_id::text, p.name, c.created_at
-    FROM olp.rate_cards c
-    LEFT JOIN olp.organizations o ON o.id = c.organization_id
-    LEFT JOIN olp.projects p ON p.id = c.project_id`
-
-func scanCard(row interface{ Scan(...any) error }) (RateCard, error) {
-	var c RateCard
-	var organizationID, organization, projectID, project *string
-	err := row.Scan(&c.ID, &organizationID, &organization, &projectID, &project, &c.CreatedAt)
-	c.Owner.Kind = "installation"
-	switch {
-	case projectID != nil:
-		c.Owner.Kind = "project"
-		c.Owner.ProjectID, c.Owner.Project = projectID, project
-	case organizationID != nil:
-		c.Owner.Kind = "organization"
-		c.Owner.OrganizationID, c.Owner.Organization = organizationID, organization
-	}
-	return c, err
-}
-
 // cardPrice validates a card's explicit rates with the price-entry rules,
 // refusing the connection scope a card cannot have.
 func cardPrices(ctx context.Context, tx pgx.Tx, prices []rates.Price, currency string,
@@ -99,7 +64,7 @@ func cardPrices(ctx context.Context, tx pgx.Tx, prices []rates.Price, currency s
 		}
 		prices[i].Currency = currency
 	}
-	normalized, _, err := validatePrices(prices, normalizer)
+	normalized, _, err := ValidatePrices(prices, normalizer)
 	if err != nil {
 		return nil, err
 	}
@@ -155,11 +120,11 @@ func insertCardPrice(ctx context.Context, tx pgx.Tx, revisionID string, price ra
 	return nil
 }
 
-const cardRevisionColumns = `SELECT r.id::text, r.rate_card_id::text, r.revision, r.markup::text,
+const CardRevisionColumns = `SELECT r.id::text, r.rate_card_id::text, r.revision, r.markup::text,
         r.effective_at, r.created_at, r.created_by::text
     FROM olp.rate_card_revisions r`
 
-func scanCardRevision(row interface{ Scan(...any) error }) (CardRevision, error) {
+func ScanCardRevision(row interface{ Scan(...any) error }) (CardRevision, error) {
 	var r CardRevision
 	err := row.Scan(&r.ID, &r.RateCardID, &r.Revision, &r.Markup, &r.EffectiveAt, &r.CreatedAt, &r.CreatedBy)
 	return r, err
@@ -252,7 +217,7 @@ func createCardRevision(ctx context.Context, tx pgx.Tx, actor, cardID, markup st
 			return revision, err
 		}
 	}
-	revision, err = scanCardRevision(tx.QueryRow(ctx, cardRevisionColumns+" WHERE r.id=$1::uuid", revision.ID))
+	revision, err = ScanCardRevision(tx.QueryRow(ctx, CardRevisionColumns+" WHERE r.id=$1::uuid", revision.ID))
 	if err != nil {
 		return revision, fmt.Errorf("store rate card revision: %w", err)
 	}
@@ -261,45 +226,6 @@ func createCardRevision(ctx context.Context, tx pgx.Tx, actor, cardID, markup st
 		return revision, fmt.Errorf("store rate card revision: %w", err)
 	}
 	return revision, nil
-}
-
-// loadCardRevisionSummaries lists a card's in-force and latest revisions
-// without their price rows.
-func loadCardRevisionSummaries(ctx context.Context, q database.Queryer, cardID string) ([]CardRevision, error) {
-	summaries, err := loadCardRevisionSummariesByCards(ctx, q, []string{cardID})
-	if err != nil {
-		return nil, err
-	}
-	if revisions := summaries[cardID]; revisions != nil {
-		return revisions, nil
-	}
-	return []CardRevision{}, nil
-}
-
-func loadCardRevisionSummariesByCards(ctx context.Context, q database.Queryer, cardIDs []string) (map[string][]CardRevision, error) {
-	if len(cardIDs) == 0 {
-		return nil, nil
-	}
-	rows, err := q.Query(ctx, cardRevisionColumns+
-		` WHERE r.rate_card_id = ANY($1::uuid[])
-		  AND (r.revision=(SELECT MAX(revision) FROM olp.rate_card_revisions WHERE rate_card_id=r.rate_card_id)
-		   OR r.id=(SELECT id FROM olp.rate_card_revisions
-		            WHERE rate_card_id=r.rate_card_id AND effective_at <= now()
-		            ORDER BY effective_at DESC, revision DESC LIMIT 1))
-		  ORDER BY r.rate_card_id, r.revision DESC`, cardIDs)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	byCard := make(map[string][]CardRevision, len(cardIDs))
-	for rows.Next() {
-		revision, err := scanCardRevision(rows)
-		if err != nil {
-			return nil, err
-		}
-		byCard[revision.RateCardID] = append(byCard[revision.RateCardID], revision)
-	}
-	return byCard, rows.Err()
 }
 
 func CreateRateCard(ctx context.Context, tx pgx.Tx, actor string, owner Owner) (string, error) {

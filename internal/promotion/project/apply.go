@@ -4,7 +4,6 @@ import (
 	"context"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/tyk-swe/olp/internal/access"
 	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/projects"
@@ -45,7 +44,7 @@ func PolicyApplier(desired []Project, directory promotion.Directory) promotion.A
 		if err != nil || !changed {
 			return err
 		}
-		_, err = access.AdvanceAuthority(ctx, tx)
+		_, err = database.AdvanceAuthority(ctx, tx)
 		return err
 	}
 }

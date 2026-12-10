@@ -6,7 +6,6 @@ import (
 	"strings"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/tyk-swe/olp/internal/access"
 	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/agents/publications"
 	agentcontract "github.com/tyk-swe/olp/internal/domain/agent"
@@ -102,7 +101,7 @@ func apply(ctx context.Context, tx pgx.Tx, p authz.Principal, directory promotio
 	if err := publications.SetLatestRevision(ctx, tx, next.ID, published); err != nil {
 		return err
 	}
-	_, err = access.AdvanceAuthority(ctx, tx)
+	_, err = database.AdvanceAuthority(ctx, tx)
 	return err
 }
 

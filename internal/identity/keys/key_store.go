@@ -51,3 +51,8 @@ func ExpireKeyOverlaps(ctx context.Context, pool *pgxpool.Pool) error {
 	_, err := pool.Exec(ctx, expireKeyOverlapsSQL)
 	return err
 }
+
+func SetETag(ctx context.Context, tx pgx.Tx, id, etag string) error {
+	_, err := tx.Exec(ctx, "UPDATE olp.api_keys SET etag=$2 WHERE id=$1", id, etag)
+	return err
+}

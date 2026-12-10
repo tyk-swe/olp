@@ -46,7 +46,7 @@ type Revision struct {
 // that makes a stored rate meaningful.
 func CreateRevision(ctx context.Context, tx pgx.Tx, actor string, effectiveAt time.Time,
 	prices []rates.Price, normalizer Normalizer) (Revision, error) {
-	normalized, currency, err := validatePrices(prices, normalizer)
+	normalized, currency, err := ValidatePrices(prices, normalizer)
 	if err != nil {
 		return Revision{}, err
 	}

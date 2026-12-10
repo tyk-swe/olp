@@ -121,6 +121,11 @@ type KeyRing struct {
 	aeads  map[int]cipher.AEAD
 }
 
+type SecretStore struct {
+	Installation string
+	Keys         *KeyRing
+}
+
 func (k *KeyRing) String() string { return "KeyRing([REDACTED])" }
 
 type KeyUnwrapper interface {

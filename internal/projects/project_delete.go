@@ -42,7 +42,7 @@ func (s *Server) deleteProject(r *http.Request, _ authz.Principal) (httpkit.Repl
 			}
 			return httpkit.Reply{}, access.Event{}, err
 		}
-		if _, err := access.AdvanceAuthority(r.Context(), tx); err != nil {
+		if _, err := database.AdvanceAuthority(r.Context(), tx); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
 		result := httpkit.Reply{Status: http.StatusNoContent}

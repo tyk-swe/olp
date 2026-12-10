@@ -20,7 +20,7 @@ type candidate struct {
 	definition guardrails.Revision
 }
 
-func pin(ctx context.Context, q database.Queryer, project string, names []string) ([]Redactor, error) {
+func Pin(ctx context.Context, q database.Queryer, project string, names []string) ([]Redactor, error) {
 	if len(names) == 0 {
 		return []Redactor{}, nil
 	}
@@ -86,7 +86,7 @@ func compile(project string, names []string, pins []Redactor, definitions map[st
 	return guardrails.Compile(entries, pinned)
 }
 
-func storePins(ctx context.Context, tx pgx.Tx, policyID string, pins []Redactor) error {
+func StorePins(ctx context.Context, tx pgx.Tx, policyID string, pins []Redactor) error {
 	if _, err := tx.Exec(ctx, clearPinsSQL, policyID); err != nil {
 		return err
 	}

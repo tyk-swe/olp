@@ -62,11 +62,11 @@ type mfaRecoveryCodesResponse struct {
 type API struct {
 	access   *access.Server
 	sessions *identity.Sessions
-	store    access.SecretStore
+	store    secrets.SecretStore
 	auth     *secrets.AuthKey
 }
 
-func NewAPI(server *access.Server, store access.SecretStore, auth *secrets.AuthKey, sessions *identity.Sessions) *API {
+func NewAPI(server *access.Server, store secrets.SecretStore, auth *secrets.AuthKey, sessions *identity.Sessions) *API {
 	return &API{access: server, store: store, auth: auth, sessions: sessions}
 }
 

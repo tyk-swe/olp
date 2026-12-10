@@ -13,7 +13,6 @@ import (
 	"github.com/tyk-swe/olp/internal/access/httpkit"
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
-
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
 )
@@ -278,7 +277,7 @@ func (s *accountService) applyUserChange(r *http.Request, tx pgx.Tx, p authz.Pri
 			return httpkit.Reply{}, access.Event{}, err
 		}
 	}
-	if _, err := access.AdvanceAuthority(r.Context(), tx); err != nil {
+	if _, err := database.AdvanceAuthority(r.Context(), tx); err != nil {
 		return httpkit.Reply{}, access.Event{}, err
 	}
 	reloaded, err := access.ScanUser(tx.QueryRow(r.Context(), "SELECT "+access.UserColumns+" FROM olp.users u WHERE id=$1", id))

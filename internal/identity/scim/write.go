@@ -16,6 +16,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/ptr"
 	"github.com/tyk-swe/olp/internal/identity"
+	"github.com/tyk-swe/olp/internal/platform/database"
 )
 
 type scimUserExtension struct {
@@ -135,7 +136,7 @@ func (s *API) finishSCIMWrite(ctx context.Context, tx pgx.Tx, managed []string) 
 	if err = s.ownerCheck(ctx, tx, s.access.LocalLoginDisabled()); err != nil {
 		return err
 	}
-	_, err = access.AdvanceAuthority(ctx, tx)
+	_, err = database.AdvanceAuthority(ctx, tx)
 	return err
 }
 

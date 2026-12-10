@@ -25,9 +25,9 @@ func usageFilterRange(t *testing.T, start, end string) Filters {
 func TestUsageReportsRejectUnknownGroupings(t *testing.T) {
 	filters := usageFilterRange(t, "2026-01-01T00:00:00Z", "2026-01-02T00:00:00Z")
 	key := "team"
-	_, unknownDimension := parseDimension("sideways", filters)
-	_, unkeyedAttribution := parseDimension(string(DimensionAttribution), filters)
-	_, unknownGranularity := parseGranularity("fortnight")
+	_, unknownDimension := ParseDimension("sideways", filters)
+	_, unkeyedAttribution := ParseDimension(string(DimensionAttribution), filters)
+	_, unknownGranularity := ParseGranularity("fortnight")
 	cases := []struct {
 		name, code, detail string
 		err                error
@@ -45,13 +45,13 @@ func TestUsageReportsRejectUnknownGroupings(t *testing.T) {
 		})
 	}
 	filters.AttributionKey = &key
-	if dimension, err := parseDimension(string(DimensionAttribution), filters); err != nil || dimension != DimensionAttribution {
+	if dimension, err := ParseDimension(string(DimensionAttribution), filters); err != nil || dimension != DimensionAttribution {
 		t.Fatalf("attribution with its key = %q, %v", dimension, err)
 	}
 }
 
 func TestUsageBreakdownDefaultsToRoute(t *testing.T) {
-	dimension, err := parseDimension("", Filters{})
+	dimension, err := ParseDimension("", Filters{})
 	if err != nil || dimension != DimensionRoute {
 		t.Fatalf("omitted dimension = %q, %v; want route", dimension, err)
 	}
@@ -72,4 +72,26 @@ func usageProblem(t *testing.T, err error) *problem.Problem {
 		t.Fatalf("error %v is not a management problem", err)
 	}
 	return mapped
+}
+
+func TestRequestFiltersApplyAttribution(t *testing.T) {
+	key, value, bad := "team", "billing", "not a key!"
+	if problem := usageProblem(t, RequestFilters{AttributionValue: &value}.Validate()); problem.Status != 400 || problem.Code != "invalid_filter" {
+		t.Fatalf("value without key gave %d %s, want 400 invalid_filter", problem.Status, problem.Code)
+	}
+	if problem := usageProblem(t, RequestFilters{AttributionKey: &bad}.Validate()); problem.Status != 400 || problem.Code != "invalid_filter" {
+		t.Fatalf("invalid key gave %d %s, want 400 invalid_filter", problem.Status, problem.Code)
+	}
+	filters := RequestFilters{AttributionKey: &key, AttributionValue: &value, Projects: AllProjects()}
+	if err := filters.Validate(); err != nil {
+		t.Fatalf("a valid attribution filter was rejected: %v", err)
+	}
+	var q filterQuery
+	filters.push(&q)
+	if got, want := q.sql(), " AND r.attribution ? $1 AND r.attribution->>$2 = $3"; got != want {
+		t.Fatalf("sql = %q, want %q", got, want)
+	}
+	if len(q.args) != 3 || q.args[0] != key || q.args[1] != key || q.args[2] != value {
+		t.Fatalf("args = %v", q.args)
+	}
 }

@@ -121,8 +121,11 @@ it, resolve the fragments and run `make api` again.
 
 ## Adding a management endpoint
 
-Copy `internal/guardrails/credential/api.go`. It is the reference for every
-management endpoint and shows the complete shape in one file.
+Copy `internal/guardrails/credential/admin/api.go`. It is the reference for every
+management endpoint and shows the complete shape in one file. It sits in an
+`admin/` subpackage because serving code imports `internal/guardrails/credential`,
+and [where new code goes](architecture.md#where-new-code-goes) says when a
+feature needs one.
 
 1. Describe the operation in its [contract fragment](#contract-fragments) and
    run `make api`.

@@ -19,18 +19,18 @@ import (
 
 // Normalizer validates price book input against the vendors this binary ships.
 type Normalizer struct {
-	vendorKind func(vendor string) (string, bool)
+	VendorKind func(vendor string) (string, bool)
 }
 
 func NewNormalizer(vendorKind func(vendor string) (string, bool)) Normalizer {
-	return Normalizer{vendorKind: vendorKind}
+	return Normalizer{VendorKind: vendorKind}
 }
 
 func validProviderKind(value string) bool { return contract.ProviderKind(value).Valid() }
 
-// validatePrices checks one revision as a whole and returns the normalized
+// ValidatePrices checks one revision as a whole and returns the normalized
 // rates plus the revision currency.
-func validatePrices(prices []rates.Price, normalizer Normalizer) ([]rates.Price, string, error) {
+func ValidatePrices(prices []rates.Price, normalizer Normalizer) ([]rates.Price, string, error) {
 	if len(prices) < 1 || len(prices) > MaxRevisionPrices {
 		return nil, "", problem.Invalid("prices",
 			"A pricing revision must contain 1–"+strconv.Itoa(MaxRevisionPrices)+" entries.")
@@ -48,7 +48,7 @@ func validatePrices(prices []rates.Price, normalizer Normalizer) ([]rates.Price,
 		} else if currency != entry.Currency {
 			return nil, "", problem.Invalid("prices", "A pricing revision cannot mix currencies.")
 		}
-		key := dimensionKey(entry)
+		key := DimensionKey(entry)
 		if dimensions[key] {
 			return nil, "", problem.Invalid("prices",
 				"A pricing revision cannot repeat the same scoped dimensions.")
@@ -96,7 +96,7 @@ func validatePriceScope(entry *rates.Price, normalizer Normalizer) error {
 	}
 	if entry.VendorID != nil {
 		vendor := strings.TrimSpace(*entry.VendorID)
-		kind, known := normalizer.vendorKind(vendor)
+		kind, known := normalizer.VendorKind(vendor)
 		if !known || kind != entry.ProviderKind {
 			return problem.Invalid("prices", "The pricing vendor must match the connector.")
 		}
@@ -331,12 +331,12 @@ func OptionalJSON(value any) any {
 	return string(data)
 }
 
-func dimensionKey(p rates.Price) string {
+func DimensionKey(p rates.Price) string {
 	return p.ProviderKind + "\x00" + optional(p.ProviderID) + "\x00" +
 		optional(p.VendorID) + "\x00" + p.Model + "\x00" + p.Operation
 }
 
-func priceDimensions(p rates.Price) map[string]string {
+func PriceDimensions(p rates.Price) map[string]string {
 	dimensions := map[string]string{
 		"provider_kind": p.ProviderKind,
 		"model":         p.Model,

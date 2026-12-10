@@ -3,11 +3,8 @@ package reports
 import (
 	"cmp"
 	"context"
-	"net/http"
 	"time"
 
-	"github.com/tyk-swe/olp/internal/access/authz"
-	"github.com/tyk-swe/olp/internal/access/httpkit"
 	"github.com/tyk-swe/olp/internal/platform/database"
 )
 
@@ -205,28 +202,4 @@ func ReadExperiments(ctx context.Context, q database.Queryer, f Filters) (Experi
 	}
 	report.Currency, err = labelCurrency(ctx, q, report.Currency)
 	return report, err
-}
-
-func (s *API) selectorSavings(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
-	filters, err := usageFilters(r, p)
-	if err != nil {
-		return httpkit.Reply{}, err
-	}
-	report, err := ReadSelectorSavings(r.Context(), s.Access.Pool, filters)
-	if err != nil {
-		return httpkit.Reply{}, err
-	}
-	return httpkit.OK(report), nil
-}
-
-func (s *API) shadowExperiments(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
-	filters, err := usageFilters(r, p)
-	if err != nil {
-		return httpkit.Reply{}, err
-	}
-	report, err := ReadExperiments(r.Context(), s.Access.Pool, filters)
-	if err != nil {
-		return httpkit.Reply{}, err
-	}
-	return httpkit.OK(report), nil
 }

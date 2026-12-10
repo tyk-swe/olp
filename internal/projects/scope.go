@@ -5,9 +5,9 @@ import (
 	"net/http"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/tyk-swe/olp/internal/access"
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
+	"github.com/tyk-swe/olp/internal/platform/database"
 )
 
 // CreateProject creates a project managed by its creator, so every project
@@ -43,7 +43,7 @@ func CreateProjectInOrganization(ctx context.Context, tx pgx.Tx, name, creator s
 		err = problem.Fail(409, "project_name_taken", "A project with this name already exists.")
 	}
 	if err == nil {
-		_, err = access.AdvanceAuthority(ctx, tx)
+		_, err = database.AdvanceAuthority(ctx, tx)
 	}
 	return id, etag, err
 }

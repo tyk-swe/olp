@@ -11,13 +11,13 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/oapi-codegen/nullable"
 	openapi_types "github.com/oapi-codegen/runtime/types"
-
 	"github.com/tyk-swe/olp/internal/access"
 	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/access/contract"
 	"github.com/tyk-swe/olp/internal/access/httpkit"
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
+	"github.com/tyk-swe/olp/internal/platform/secrets"
 	"github.com/tyk-swe/olp/internal/usage/billing/reconcile"
 	"github.com/tyk-swe/olp/internal/usage/billing/source"
 )
@@ -33,7 +33,7 @@ type API struct {
 	vault  Vault
 }
 
-func NewAPI(server *access.Server, store access.SecretStore) *API {
+func NewAPI(server *access.Server, store secrets.SecretStore) *API {
 	return &API{server: server, vault: Vault{Keys: store.Keys, Installation: store.Installation}}
 }
 

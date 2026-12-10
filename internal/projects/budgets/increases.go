@@ -113,7 +113,7 @@ func (a *API) createIncrease(r *http.Request, _ authz.Principal) (httpkit.Reply,
 		if err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
-		if _, err = access.AdvanceAuthority(r.Context(), tx); err != nil {
+		if _, err = database.AdvanceAuthority(r.Context(), tx); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
 		var data json.RawMessage
@@ -157,7 +157,7 @@ func (a *API) revokeIncrease(r *http.Request, _ authz.Principal) (httpkit.Reply,
 		if _, err := tx.Exec(r.Context(), `UPDATE olp.budget_increases SET revoked_at=COALESCE(revoked_at,now()),revoked_by=COALESCE(revoked_by,$2),etag=$3 WHERE id=$1`, id, p.UserID(), ids.New()); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
-		_, err := access.AdvanceAuthority(r.Context(), tx)
+		_, err := database.AdvanceAuthority(r.Context(), tx)
 		return httpkit.Reply{Status: http.StatusNoContent}, access.Event{Action: "budget.increase.revoke", Resource: "budget_increase", ID: id}, err
 	})
 }

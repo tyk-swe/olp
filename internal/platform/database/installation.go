@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/tyk-swe/olp/internal/domain/ids"
 )
 
 func CompleteInstallationSetup(ctx context.Context, tx pgx.Tx, name string) error {
@@ -38,6 +39,16 @@ func AdvanceInstallationAuthority(ctx context.Context, tx pgx.Tx, authorityID st
 		return "", 0, err
 	}
 	return id, sequence, nil
+}
+
+type AuthorityGeneration struct {
+	ID       string `json:"id"`
+	Sequence int64  `json:"sequence"`
+}
+
+func AdvanceAuthority(ctx context.Context, tx pgx.Tx) (AuthorityGeneration, error) {
+	id, sequence, err := AdvanceInstallationAuthority(ctx, tx, ids.New())
+	return AuthorityGeneration{ID: id, Sequence: sequence}, err
 }
 
 func NextReleaseSequence(ctx context.Context, tx pgx.Tx) (int64, error) {

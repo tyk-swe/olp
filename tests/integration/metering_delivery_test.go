@@ -23,8 +23,9 @@ import (
 	"github.com/tyk-swe/olp/internal/access"
 	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/access/httpkit"
-	"github.com/tyk-swe/olp/internal/export/capture"
+	captureadmin "github.com/tyk-swe/olp/internal/export/capture/admin"
 	"github.com/tyk-swe/olp/internal/export/destination"
+	destinationadmin "github.com/tyk-swe/olp/internal/export/destination/admin"
 	"github.com/tyk-swe/olp/internal/export/stream"
 	"github.com/tyk-swe/olp/internal/platform/egress"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
@@ -44,8 +45,8 @@ func TestExportCreateAuthorizesTargetBeforeValidatingReferences(t *testing.T) {
 	mustExec(t, pool, `INSERT INTO olp.project_members(project_id,user_id,role,added_by)
 		VALUES($1,$3,'viewer',$4),($2,$3,'viewer',$4)`, f.projectID, filterProject, viewerID, f.ownerID)
 	owner := managementHTTPAs(t, pool, f.ownerID, func(mux *http.ServeMux, server *access.Server, security managementSecurity) {
-		destination.NewAPI(server, &egress.Policy{}, security.store).Register(mux)
-		capture.NewAPI(server).Register(mux)
+		destinationadmin.NewAPI(server, &egress.Policy{}, security.store).Register(mux)
+		captureadmin.NewAPI(server).Register(mux)
 	})
 	viewer := owner.as(t, viewerID)
 
@@ -128,9 +129,9 @@ func TestMeteringDeliveryLookup(t *testing.T) {
 	}
 
 	owner := authz.Principal{AllProjects: true}
-	lookup := func(sink, attempt string, p authz.Principal) destination.MeteringDelivery {
+	lookup := func(sink, attempt string, p authz.Principal) destinationadmin.MeteringDelivery {
 		t.Helper()
-		delivery, err := destination.LookupMeteringDelivery(ctx, pool, p, sink, attempt)
+		delivery, err := destinationadmin.LookupMeteringDelivery(ctx, pool, p, sink, attempt)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -175,15 +176,15 @@ func TestMeteringDeliveryLookup(t *testing.T) {
 	}
 
 	attempt1 := persist()
-	if got := lookup(sinkAccepted, attempt1, owner); got.Outcome != destination.MeteringPending || got.EventID == nil {
+	if got := lookup(sinkAccepted, attempt1, owner); got.Outcome != destinationadmin.MeteringPending || got.EventID == nil {
 		t.Fatalf("queued lookup = %+v, want pending with an event id", got)
 	}
 
 	run()
-	if got := lookup(sinkAccepted, attempt1, owner); got.Outcome != destination.MeteringRetrying || got.LastErrorCode == nil || *got.LastErrorCode != "status" {
+	if got := lookup(sinkAccepted, attempt1, owner); got.Outcome != destinationadmin.MeteringRetrying || got.LastErrorCode == nil || *got.LastErrorCode != "status" {
 		t.Fatalf("after 503 lookup = %+v, want retrying with status", got)
 	}
-	if got := lookup(sinkDropped, attempt1, owner); got.Outcome != destination.MeteringRetrying {
+	if got := lookup(sinkDropped, attempt1, owner); got.Outcome != destinationadmin.MeteringRetrying {
 		t.Fatalf("after dropped connection lookup = %+v, want retrying", got)
 	}
 	select {
@@ -203,7 +204,7 @@ func TestMeteringDeliveryLookup(t *testing.T) {
 	}
 	run()
 	accepted := lookup(sinkAccepted, attempt1, owner)
-	if accepted.Outcome != destination.MeteringAccepted || accepted.SettledAt == nil || accepted.LastErrorCode != nil {
+	if accepted.Outcome != destinationadmin.MeteringAccepted || accepted.SettledAt == nil || accepted.LastErrorCode != nil {
 		t.Fatalf("after 2xx lookup = %+v, want accepted", accepted)
 	}
 	select {
@@ -226,41 +227,41 @@ func TestMeteringDeliveryLookup(t *testing.T) {
 	if records != 0 {
 		t.Fatalf("queue record survived expiry cleanup: %d", records)
 	}
-	if got := lookup(sinkAccepted, attempt1, owner); got.Outcome != destination.MeteringAccepted || got.EventID == nil || *got.EventID != *accepted.EventID {
+	if got := lookup(sinkAccepted, attempt1, owner); got.Outcome != destinationadmin.MeteringAccepted || got.EventID == nil || *got.EventID != *accepted.EventID {
 		t.Fatalf("accepted receipt after cleanup = %+v, want accepted under the same event id", got)
 	}
-	if got := lookup(sinkDropped, attempt1, owner); got.Outcome != destination.MeteringDeliveryUnconfirmed {
+	if got := lookup(sinkDropped, attempt1, owner); got.Outcome != destinationadmin.MeteringDeliveryUnconfirmed {
 		t.Fatalf("dropped receipt after expiry = %+v, want delivery_unconfirmed, never expired", got)
 	}
 
 	client := managementHTTPAs(t, pool, f.ownerID, func(mux *http.ServeMux, server *access.Server, security managementSecurity) {
-		destination.NewAPI(server, policy, security.store).Register(mux)
+		destinationadmin.NewAPI(server, policy, security.store).Register(mux)
 	})
-	get := func(sink, attempt string) destination.MeteringDelivery {
+	get := func(sink, attempt string) destinationadmin.MeteringDelivery {
 		t.Helper()
 		res := expectStatus(t, "lookup", client.call(t, http.MethodGet, "/api/v1/observability/sinks/"+sink+"/metering-deliveries/"+attempt, "", ""), http.StatusOK)
-		var delivery destination.MeteringDelivery
+		var delivery destinationadmin.MeteringDelivery
 		if err := json.Unmarshal(res.body, &delivery); err != nil {
 			t.Fatalf("lookup body=%s err=%v", res.body, err)
 		}
 		return delivery
 	}
-	if got := get(sinkDropped, attempt1); got.Outcome != destination.MeteringDeliveryUnconfirmed {
+	if got := get(sinkDropped, attempt1); got.Outcome != destinationadmin.MeteringDeliveryUnconfirmed {
 		t.Fatalf("HTTP lookup = %+v, want delivery_unconfirmed", got)
 	}
-	if got := get(sinkAccepted, uuid.NewString()); got.Outcome != destination.MeteringNoRetainedEvidence || got.EventID != nil {
+	if got := get(sinkAccepted, uuid.NewString()); got.Outcome != destinationadmin.MeteringNoRetainedEvidence || got.EventID != nil {
 		t.Fatalf("HTTP unknown attempt = %+v, want no retained evidence", got)
 	}
 
 	attempt2 := persist()
-	if got := lookup(sinkDropped, attempt2, owner); got.Outcome != destination.MeteringPending {
+	if got := lookup(sinkDropped, attempt2, owner); got.Outcome != destinationadmin.MeteringPending {
 		t.Fatalf("never claimed lookup = %+v, want pending", got)
 	}
 	if _, err := pool.Exec(ctx, `UPDATE olp.export_records SET occurred_at=now()-interval '35 days' WHERE stream='metering' AND source_id=$1`, attempt2); err != nil {
 		t.Fatal(err)
 	}
 	maintain()
-	if got := lookup(sinkDropped, attempt2, owner); got.Outcome != destination.MeteringExpiredBeforeDeliver {
+	if got := lookup(sinkDropped, attempt2, owner); got.Outcome != destinationadmin.MeteringExpiredBeforeDeliver {
 		t.Fatalf("never claimed receipt = %+v, want expired_before_delivery", got)
 	}
 	select {
@@ -280,12 +281,12 @@ func TestMeteringDeliveryLookup(t *testing.T) {
 		t.Fatal(err)
 	}
 	maintain()
-	if got := lookup(sinkAccepted, attempt1, owner); got.Outcome != destination.MeteringNoRetainedEvidence || got.EventID != nil {
+	if got := lookup(sinkAccepted, attempt1, owner); got.Outcome != destinationadmin.MeteringNoRetainedEvidence || got.EventID != nil {
 		t.Fatalf("aged out receipt = %+v, want no retained evidence despite the aggregate gap", got)
 	}
 
 	outsider := authz.Principal{Projects: map[string]string{uuid.NewString(): "member"}}
-	if _, err := destination.LookupMeteringDelivery(ctx, pool, outsider, sinkAccepted, attempt2); err == nil {
+	if _, err := destinationadmin.LookupMeteringDelivery(ctx, pool, outsider, sinkAccepted, attempt2); err == nil {
 		t.Fatal("outsider lookup succeeded, want not found")
 	} else if problem, known := httpkit.ProblemFor(err); !known || problem.Status != http.StatusNotFound {
 		t.Fatalf("outsider lookup error = %v, want 404", err)
@@ -297,7 +298,7 @@ func TestMeteringDeliveryLookup(t *testing.T) {
 	}
 	attempt3 := persist()
 	member := authz.Principal{Projects: map[string]string{f.projectID: "member"}}
-	if got := lookup(sinkScoped, attempt3, member); got.Outcome != destination.MeteringPending {
+	if got := lookup(sinkScoped, attempt3, member); got.Outcome != destinationadmin.MeteringPending {
 		t.Fatalf("member lookup = %+v, want pending", got)
 	}
 	otherProject := uuid.NewString()
@@ -307,10 +308,10 @@ func TestMeteringDeliveryLookup(t *testing.T) {
 	if _, err := pool.Exec(ctx, `UPDATE olp.export_records SET project_id=$2 WHERE stream='metering' AND source_id=$1`, attempt3, otherProject); err != nil {
 		t.Fatal(err)
 	}
-	if got := lookup(sinkScoped, attempt3, member); got.Outcome != destination.MeteringNoRetainedEvidence || got.EventID != nil {
+	if got := lookup(sinkScoped, attempt3, member); got.Outcome != destinationadmin.MeteringNoRetainedEvidence || got.EventID != nil {
 		t.Fatalf("foreign consumer lookup = %+v, want no retained evidence and no existence hint", got)
 	}
-	if got := lookup(sinkScoped, attempt3, owner); got.Outcome != destination.MeteringPending {
+	if got := lookup(sinkScoped, attempt3, owner); got.Outcome != destinationadmin.MeteringPending {
 		t.Fatalf("owner lookup after consumer move = %+v, want pending", got)
 	}
 }
@@ -421,7 +422,7 @@ func TestExportRetryPreservesSettings(t *testing.T) {
 			}
 			run()
 			client := managementHTTPAs(t, pool, f.ownerID, func(mux *http.ServeMux, server *access.Server, security managementSecurity) {
-				destination.NewAPI(server, policy, security.store).Register(mux)
+				destinationadmin.NewAPI(server, policy, security.store).Register(mux)
 			})
 			expectStatus(t, "PATCH export sink", client.call(t, http.MethodPatch, "/api/v1/observability/sinks/"+sink, `"`+sink+`"`, patch), http.StatusOK)
 

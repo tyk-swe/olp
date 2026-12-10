@@ -14,6 +14,7 @@ import (
 	"github.com/tyk-swe/olp/internal/limits/fleet"
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/platform/egress"
+	"github.com/tyk-swe/olp/internal/platform/secrets"
 	"github.com/tyk-swe/olp/internal/platform/secrets/store"
 	"github.com/tyk-swe/olp/internal/plugins"
 	"github.com/tyk-swe/olp/internal/providers/catalog"
@@ -32,7 +33,7 @@ type QuotaSource interface {
 
 type Deps struct {
 	Access          *access.Server
-	Secrets         access.SecretStore
+	Secrets         secrets.SecretStore
 	Egress          *egress.Policy
 	Getenv          func(string) string
 	ExternalSecrets release.ExternalSecrets
@@ -63,7 +64,7 @@ type draftService struct {
 
 type credentialService struct {
 	access   *access.Server
-	secrets  access.SecretStore
+	secrets  secrets.SecretStore
 	external release.ExternalSecrets
 	prober   *probe.Prober
 }
@@ -93,7 +94,7 @@ type inventoryService struct {
 
 type enrollmentService struct {
 	access  *access.Server
-	secrets access.SecretStore
+	secrets secrets.SecretStore
 	plugins *plugins.Host
 	prober  *probe.Prober
 }

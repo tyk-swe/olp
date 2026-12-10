@@ -11,13 +11,14 @@ import (
 	"github.com/tyk-swe/olp/internal/access/httpkit"
 	"github.com/tyk-swe/olp/internal/domain/agent"
 	"github.com/tyk-swe/olp/internal/platform/egress"
+	"github.com/tyk-swe/olp/internal/platform/secrets"
 )
 
 type Server struct {
 	access           *access.Server
 	egress           *egress.Policy
 	validateAgent    func(context.Context, agent.Definition) error
-	secrets          access.SecretStore
+	secrets          secrets.SecretStore
 	runtimePublisher func(context.Context, pgx.Tx, string) error
 }
 
@@ -108,6 +109,6 @@ type publicationSummary struct {
 	Retired    bool    `json:"retired"`
 }
 
-func New(a *access.Server, policy *egress.Policy, validate func(context.Context, agent.Definition) error, store access.SecretStore, publish func(context.Context, pgx.Tx, string) error) *Server {
+func New(a *access.Server, policy *egress.Policy, validate func(context.Context, agent.Definition) error, store secrets.SecretStore, publish func(context.Context, pgx.Tx, string) error) *Server {
 	return &Server{access: a, egress: policy, validateAgent: validate, secrets: store, runtimePublisher: publish}
 }

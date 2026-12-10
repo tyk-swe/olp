@@ -15,6 +15,7 @@ import (
 	"github.com/tyk-swe/olp/internal/usage"
 	"github.com/tyk-swe/olp/internal/usage/ingest"
 	"github.com/tyk-swe/olp/internal/usage/reports"
+	reportsadmin "github.com/tyk-swe/olp/internal/usage/reports/admin"
 	"github.com/tyk-swe/olp/tests/harness"
 )
 
@@ -160,7 +161,7 @@ func requestReports(t *testing.T, fixture usageFixture) func(string, string) (in
 		t.Fatal(err)
 	}
 	owner := managementHTTPAs(t, pool, fixture.ownerID, func(mux *http.ServeMux, server *access.Server, security managementSecurity) {
-		(&reports.API{Access: server}).Register(mux)
+		(&reportsadmin.API{Access: server}).Register(mux)
 	})
 	clients := map[string]*managementClient{
 		"owner-session":         owner,

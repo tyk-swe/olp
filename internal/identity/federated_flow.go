@@ -12,6 +12,7 @@ import (
 	"github.com/tyk-swe/olp/internal/access/httpkit"
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
+	"github.com/tyk-swe/olp/internal/platform/database"
 )
 
 const (
@@ -177,7 +178,7 @@ func SyncFederatedAuthority(r *http.Request, tx pgx.Tx, userID, mapped, source s
 			return false, false, err
 		}
 	}
-	if _, err = access.AdvanceAuthority(r.Context(), tx); err != nil {
+	if _, err = database.AdvanceAuthority(r.Context(), tx); err != nil {
 		return false, false, err
 	}
 	err = access.Audit(r.Context(), tx, r, authz.System, "user.role_sync_"+source, "user", userID, "success")

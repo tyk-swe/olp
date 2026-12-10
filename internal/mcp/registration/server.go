@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
-
 	"github.com/tyk-swe/olp/internal/access"
 	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/access/httpkit"
@@ -18,7 +17,9 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/domain/ptr"
 	"github.com/tyk-swe/olp/internal/mcp/upstream"
+	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/platform/egress"
+	"github.com/tyk-swe/olp/internal/platform/secrets"
 	"github.com/tyk-swe/olp/internal/routing"
 )
 
@@ -26,11 +27,11 @@ type Server struct {
 	executables      *Executables
 	access           *access.Server
 	egress           *egress.Policy
-	secrets          access.SecretStore
+	secrets          secrets.SecretStore
 	runtimePublisher func(context.Context, pgx.Tx, string) error
 }
 
-func New(a *access.Server, policy *egress.Policy, executables *Executables, store access.SecretStore, publish func(context.Context, pgx.Tx, string) error) *Server {
+func New(a *access.Server, policy *egress.Policy, executables *Executables, store secrets.SecretStore, publish func(context.Context, pgx.Tx, string) error) *Server {
 	return &Server{executables: executables, access: a, egress: policy, secrets: store, runtimePublisher: publish}
 }
 
@@ -412,7 +413,7 @@ func (s *Server) publishChange(ctx context.Context, tx pgx.Tx, principal authz.P
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	if _, err := access.AdvanceAuthority(ctx, tx); err != nil {
+	if _, err := database.AdvanceAuthority(ctx, tx); err != nil {
 		return httpkit.Reply{}, err
 	}
 	if s.runtimePublisher == nil {

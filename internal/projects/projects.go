@@ -5,14 +5,12 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/tyk-swe/olp/internal/domain/ids"
-
 	"github.com/jackc/pgx/v5"
 	"github.com/tyk-swe/olp/internal/access"
 	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/access/httpkit"
+	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
-
 	"github.com/tyk-swe/olp/internal/platform/database"
 )
 
@@ -269,7 +267,7 @@ func (s *Server) writeProjectMember(r *http.Request, remove bool) (httpkit.Reply
 		if !hasManager {
 			return httpkit.Reply{}, access.Event{}, problem.Fail(409, "last_project_manager", "Keep at least one project manager.")
 		}
-		if _, err := access.AdvanceAuthority(r.Context(), tx); err != nil {
+		if _, err := database.AdvanceAuthority(r.Context(), tx); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
 		if err := s.ownerCheck(r.Context(), tx, s.access.LocalLoginDisabled()); err != nil {

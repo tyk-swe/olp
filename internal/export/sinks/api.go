@@ -12,15 +12,16 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/platform/egress"
+	"github.com/tyk-swe/olp/internal/platform/secrets"
 )
 
 type API struct {
 	server  *access.Server
 	egress  *egress.Policy
-	secrets access.SecretStore
+	secrets secrets.SecretStore
 }
 
-func NewAPI(server *access.Server, policy *egress.Policy, store access.SecretStore) *API {
+func NewAPI(server *access.Server, policy *egress.Policy, store secrets.SecretStore) *API {
 	return &API{server: server, egress: policy, secrets: store}
 }
 

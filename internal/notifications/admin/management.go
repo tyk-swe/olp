@@ -14,20 +14,21 @@ import (
 	"github.com/tyk-swe/olp/internal/notifications"
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/platform/egress"
+	"github.com/tyk-swe/olp/internal/platform/secrets"
 )
 
 type API struct {
 	access  *access.Server
 	egress  egress.Policy
 	sender  *notifications.Sender
-	secrets access.SecretStore
+	secrets secrets.SecretStore
 }
 
-func NewAPI(auth *access.Server, policy egress.Policy, store access.SecretStore) *API {
+func NewAPI(auth *access.Server, policy egress.Policy, store secrets.SecretStore) *API {
 	return NewAPIWithSender(auth, policy, notifications.NewSender(policy), store)
 }
 
-func NewAPIWithSender(auth *access.Server, policy egress.Policy, sender *notifications.Sender, store access.SecretStore) *API {
+func NewAPIWithSender(auth *access.Server, policy egress.Policy, sender *notifications.Sender, store secrets.SecretStore) *API {
 	return &API{access: auth, egress: policy, sender: sender, secrets: store}
 }
 

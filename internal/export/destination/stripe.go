@@ -38,7 +38,7 @@ func (v meteringKind) valid() bool {
 	return false
 }
 
-type stripeMeterSpec struct {
+type StripeMeterSpec struct {
 	EventName   string            `json:"event_name"`
 	Value       meteringKind      `json:"value"`
 	Customers   map[string]string `json:"customers"`
@@ -66,7 +66,7 @@ func parseStripeMeter(_ Type, settings json.RawMessage) (Spec, error) {
 	if input.EventName == nil || !stripeEventName.MatchString(*input.EventName) {
 		return nil, problem.Invalid("settings.event_name", "event_name is required: 1 to 100 of letters, digits, underscore, dot, colon or dash")
 	}
-	spec := stripeMeterSpec{EventName: *input.EventName, Value: meterCharge, Customers: input.Customers, CustomerKey: "stripe_customer_id", ValueKey: "value"}
+	spec := StripeMeterSpec{EventName: *input.EventName, Value: meterCharge, Customers: input.Customers, CustomerKey: "stripe_customer_id", ValueKey: "value"}
 	if input.Value != nil {
 		if !input.Value.valid() {
 			return nil, problem.Invalid("settings.value", "value must be charge, cost, input_tokens, output_tokens, total_tokens or requests")
@@ -103,11 +103,11 @@ func parseStripeMeter(_ Type, settings json.RawMessage) (Spec, error) {
 }
 
 type stripeMeter struct {
-	spec   stripeMeterSpec
+	spec   StripeMeterSpec
 	apiKey string
 }
 
-func (m stripeMeterSpec) transport(raw []byte, strict bool) (transport, error) {
+func (m StripeMeterSpec) transport(raw []byte, strict bool) (transport, error) {
 	var credential struct {
 		APIKey string `json:"api_key"`
 	}
@@ -137,7 +137,7 @@ type meterReading struct {
 	value    decimal.Decimal
 }
 
-func (m stripeMeterSpec) reading(record Record) (meterReading, error) {
+func (m StripeMeterSpec) reading(record Record) (meterReading, error) {
 	envelope, err := readEnvelope(record)
 	if err != nil {
 		return meterReading{}, sendError("endpoint", err)

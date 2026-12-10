@@ -2,34 +2,14 @@ package reports
 
 import (
 	"context"
-	"net/http"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/access/contract"
-	"github.com/tyk-swe/olp/internal/access/httpkit"
 	"github.com/tyk-swe/olp/internal/platform/database"
-	"github.com/tyk-swe/olp/internal/usage/param"
 )
 
-func (s *API) unpricedBreakdown(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
-	filters, err := usageFilters(r, p)
-	if err != nil {
-		return httpkit.Reply{}, err
-	}
-	limit, err := param.Limit(r.URL.Query())
-	if err != nil {
-		return httpkit.Reply{}, err
-	}
-	report, err := ReadUnpricedBreakdown(r.Context(), s.Access.Pool, filters, limit)
-	if err != nil {
-		return httpkit.Reply{}, err
-	}
-	return httpkit.OK(report), nil
-}
-
 func ReadUnpricedBreakdown(ctx context.Context, q database.Queryer, f Filters, limit int) (contract.UnpricedBreakdownResponse, error) {
-	if err := f.validate(); err != nil {
+	if err := f.Validate(); err != nil {
 		return contract.UnpricedBreakdownResponse{}, err
 	}
 	b := &filterQuery{}

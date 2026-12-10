@@ -52,12 +52,12 @@ func TestRetainedOnlySourceOverridesAreNotRemovals(t *testing.T) {
 			for _, rate := range []string{"2", "0"} {
 				override := base
 				set(&override, rate)
-				merged, err := mergeSourceOverrides([]rates.Price{base}, []rates.Price{override}, Normalizer{})
+				merged, err := MergeSourceOverrides([]rates.Price{base}, []rates.Price{override}, Normalizer{})
 				if err != nil || len(merged) != 1 || !SamePrice(merged[0], override) {
 					t.Fatalf("retained-only override removed its price: %+v %v", merged, err)
 				}
 			}
-			removed, err := mergeSourceOverrides([]rates.Price{base}, []rates.Price{{ProviderKind: "openai", Model: "m", Operation: "fine_tuning"}}, Normalizer{})
+			removed, err := MergeSourceOverrides([]rates.Price{base}, []rates.Price{{ProviderKind: "openai", Model: "m", Operation: "fine_tuning"}}, Normalizer{})
 			if err != nil || len(removed) != 0 {
 				t.Fatalf("dimension-only deletion stopped working: %+v %v", removed, err)
 			}
