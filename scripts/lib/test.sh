@@ -27,11 +27,11 @@ bg_run() {
 }
 
 wait_bg_job() {
-  local pid="$1" log="$2"
-  if wait "$pid"; then
+  local pid="$1" log="$2" status=0
+  wait "$pid" || status=$?
+  if [[ $status -eq 0 ]]; then
     return 0
   fi
-  local status=$?
   [[ ! -s $log ]] || cat "$log" >&2
   return "$status"
 }
