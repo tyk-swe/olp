@@ -120,7 +120,7 @@ This codebase is yours: what it's for and how it's built are your call, and you'
 
 ## Architecture rules
 
-A management endpoint copies `internal/guardrails/credential/api.go`. Reads query the pool and check scope on the principal. Writes return `access.Mutate`, `access.Remove` or `access.Transact`, which own the transaction, the idempotent replay, the audit row and the commit. A write that calls an upstream first runs `access.Preflight` before `access.Mutate`. A step whose result is a value and not a reply runs `access.Run`. The functions that open the management transaction and read the replay record are unexported, so never call `tx.Commit` in a handler. The steps are in "Adding a management endpoint" in `docs/develop/management.md`
+A management endpoint copies `internal/guardrails/credential/admin/api.go`. Reads query the pool and check scope on the principal. Writes return `access.Mutate`, `access.Remove` or `access.Transact`, which own the transaction, the idempotent replay, the audit row and the commit. A write that calls an upstream first runs `access.Preflight` before `access.Mutate`. A step whose result is a value and not a reply runs `access.Run`. The functions that open the management transaction and read the replay record are unexported, so never call `tx.Commit` in a handler. The steps are in "Adding a management endpoint" in `docs/develop/management.md`
 
 The management contract is edited in `management/openapi/`, one fragment per tag with shared components in `shared.json`. `make api` writes `management/management.json`, so never edit that file
 

@@ -38,11 +38,11 @@ type DiscountInput struct {
 	EffectiveAt  *time.Time `json:"effective_at"`
 }
 
-const discountColumns = `SELECT d.id::text, d.provider_kind, d.vendor_id, d.provider_id::text,
+const DiscountColumns = `SELECT d.id::text, d.provider_kind, d.vendor_id, d.provider_id::text,
         p.name, d.multiplier::text, d.effective_at, d.created_at, d.created_by::text
     FROM olp.pricing_discounts d LEFT JOIN olp.providers p ON p.id = d.provider_id`
 
-func scanDiscount(row interface{ Scan(...any) error }) (Discount, error) {
+func ScanDiscount(row interface{ Scan(...any) error }) (Discount, error) {
 	var d Discount
 	err := row.Scan(&d.ID, &d.ProviderKind, &d.VendorID, &d.ProviderID,
 		&d.ProviderName, &d.Multiplier, &d.EffectiveAt, &d.CreatedAt, &d.CreatedBy)
@@ -61,7 +61,7 @@ func NormalizeDiscount(ctx context.Context, tx pgx.Tx, input DiscountInput,
 	}
 	if input.VendorID != nil {
 		vendor := strings.TrimSpace(*input.VendorID)
-		kind, known := normalizer.vendorKind(vendor)
+		kind, known := normalizer.VendorKind(vendor)
 		if !known || kind != d.ProviderKind {
 			return d, problem.Invalid("vendor_id", "The discount vendor must match the connector.")
 		}
@@ -115,7 +115,7 @@ func CreateDiscount(ctx context.Context, tx pgx.Tx, actor string,
 		d.ID, d.ProviderKind, d.VendorID, d.ProviderID, d.Multiplier, d.EffectiveAt, actor); err != nil {
 		return Discount{}, fmt.Errorf("store discount: %w", err)
 	}
-	row, err := scanDiscount(tx.QueryRow(ctx, discountColumns+" WHERE d.id=$1::uuid", d.ID))
+	row, err := ScanDiscount(tx.QueryRow(ctx, DiscountColumns+" WHERE d.id=$1::uuid", d.ID))
 	if err != nil {
 		return Discount{}, fmt.Errorf("store discount: %w", err)
 	}

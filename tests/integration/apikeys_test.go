@@ -23,6 +23,7 @@ import (
 	"github.com/tyk-swe/olp/internal/access"
 	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/identity/keys"
+	keysadmin "github.com/tyk-swe/olp/internal/identity/keys/admin"
 
 	"github.com/tyk-swe/olp/internal/access/contract"
 	delegationadmin "github.com/tyk-swe/olp/internal/agents/delegation/admin"
@@ -108,7 +109,7 @@ func TestRoutingPolicyWritesMoveOnlyTheirKeysETag(t *testing.T) {
 	pool, _ := harness.Database(t)
 	ownerID, projectID := keyOwner(t, pool)
 	client := managementHTTPAs(t, pool, ownerID, func(mux *http.ServeMux, server *access.Server, security managementSecurity) {
-		keys.NewAPI(server, keys.NewOverlapRecorder(pool, slog.New(slog.DiscardHandler)), security.auth).Register(mux)
+		keysadmin.NewAPI(server, keys.NewOverlapRecorder(pool, slog.New(slog.DiscardHandler)), security.auth).Register(mux)
 		(&routes.Server{Access: server}).Register(mux)
 	})
 	created := func(name string) (string, string) {
@@ -148,7 +149,7 @@ func TestWorkloadTokensEnrollOneKeyPerSubjectAcrossReplicas(t *testing.T) {
 	ownerID, projectID := keyOwner(t, pool)
 	identity, sign := workloadIssuerKeys(t)
 	client := managementHTTPAs(t, pool, ownerID, func(mux *http.ServeMux, server *access.Server, security managementSecurity) {
-		keys.NewAPI(server, keys.NewOverlapRecorder(pool, slog.New(slog.DiscardHandler)), security.auth).Register(mux)
+		keysadmin.NewAPI(server, keys.NewOverlapRecorder(pool, slog.New(slog.DiscardHandler)), security.auth).Register(mux)
 	}, func(config access.Config) access.Config {
 		config.OIDCClient = identity
 		return config

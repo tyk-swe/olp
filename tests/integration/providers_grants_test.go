@@ -31,6 +31,7 @@ import (
 	"github.com/tyk-swe/olp/internal/platform/secrets/store"
 	"github.com/tyk-swe/olp/internal/platform/worker"
 	"github.com/tyk-swe/olp/internal/plugins"
+	pluginsadmin "github.com/tyk-swe/olp/internal/plugins/admin"
 	"github.com/tyk-swe/olp/internal/providers"
 	"github.com/tyk-swe/olp/internal/providers/codeimport"
 	"github.com/tyk-swe/olp/internal/providers/grants"
@@ -790,7 +791,7 @@ func TestPluginUninstallRetiresOnlyItsUnrevokedGrants(t *testing.T) {
 	exec(`INSERT INTO olp.providers(id,name,kind,state,configuration,etag,slots_etag,created_by) VALUES($1,'uninstall-fixture','openai_compatible','draft',$2,$3,$3,$4)`,
 		providerID, providerEndpoint, uuid.NewString(), ownerID)
 	client := managementHTTPAs(t, pool, ownerID, func(mux *http.ServeMux, accessServer *access.Server, security managementSecurity) {
-		plugins.NewAPI(accessServer, nil, plugins.NewHost(nil, pool), nil, grants.RetireByPlugin).Register(mux)
+		pluginsadmin.NewAPI(accessServer, nil, plugins.NewHost(nil, pool), nil, grants.RetireByPlugin).Register(mux)
 	})
 	removed, kept, unused := strings.Repeat("a", 64), strings.Repeat("b", 64), strings.Repeat("c", 64)
 	etag := uuid.NewString()

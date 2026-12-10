@@ -38,7 +38,7 @@ func (o Owner) columns() (organizationID, projectID *string) {
 	}
 }
 
-func parseOwner(kind string, id *string) (Owner, error) {
+func ParseOwner(kind string, id *string) (Owner, error) {
 	switch ownerKind(kind) {
 	case ownerInstallation:
 		if id != nil {
@@ -59,7 +59,7 @@ func parseOwner(kind string, id *string) (Owner, error) {
 	}
 }
 
-func ownerExists(ctx context.Context, q database.Queryer, owner Owner) error {
+func OwnerExists(ctx context.Context, q database.Queryer, owner Owner) error {
 	var query string
 	switch owner.kind {
 	case ownerOrganization:

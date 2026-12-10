@@ -10,7 +10,7 @@ import (
 
 	"github.com/tyk-swe/olp/internal/access"
 	"github.com/tyk-swe/olp/internal/export/sinks"
-	"github.com/tyk-swe/olp/internal/guardrails/credential"
+	credentialadmin "github.com/tyk-swe/olp/internal/guardrails/credential/admin"
 	"github.com/tyk-swe/olp/internal/platform/egress"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
 	"github.com/tyk-swe/olp/tests/harness"
@@ -21,7 +21,7 @@ func TestManagementWritesDiscardTheSecretsTheyRetire(t *testing.T) {
 	pool, _ := harness.Database(t)
 	fixture := newUsageFixture(t, pool)
 	client := managementHTTPAs(t, pool, fixture.ownerID, func(mux *http.ServeMux, server *access.Server, security managementSecurity) {
-		credential.NewAPI(server, security.store).Register(mux)
+		credentialadmin.NewAPI(server, security.store).Register(mux)
 		sinks.NewAPI(server, &egress.Policy{}, security.store).Register(mux)
 	})
 	created := func(step, path, body string) (string, string) {

@@ -13,6 +13,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/identity/keys"
+	keysadmin "github.com/tyk-swe/olp/internal/identity/keys/admin"
 
 	"github.com/tyk-swe/olp/internal/access/contract"
 	"github.com/tyk-swe/olp/internal/identity/workload"
@@ -56,7 +57,7 @@ func validIssuer(issuer contract.ConfigurationWorkloadIssuer) error {
 	if err != nil {
 		return err
 	}
-	return keys.ValidateWorkloadConfig(config)
+	return keysadmin.ValidateWorkloadConfig(config)
 }
 
 func readWorkload(ctx context.Context, q database.Queryer, directory promotion.Directory) ([]contract.ConfigurationWorkloadIssuer, error) {
@@ -109,7 +110,7 @@ func planIssuer(ctx context.Context, q database.Queryer, issuer contract.Configu
 	if !exists {
 		return issuerItem(issuer, contract.ConfigurationPlanItemActionCreate), nil
 	}
-	if err := keys.ValidateWorkloadBindings(ctx, q, current.ID, config); err != nil {
+	if err := keysadmin.ValidateWorkloadBindings(ctx, q, current.ID, config); err != nil {
 		return promotion.Item{}, err
 	}
 	return issuerItem(issuer, promotion.ChangeAction(true, sameConfig(current.Config, config))), nil
@@ -240,7 +241,7 @@ func applyIssuer(ctx context.Context, tx pgx.Tx, p authz.Principal, deps Deps, d
 	if exists && sameConfig(current.Config, config) {
 		return nil
 	}
-	_, stored := keys.StoreWorkloadIssuer(ctx, deps.Access, tx, p, issuerID(current, exists), config, !exists)
+	_, stored := keysadmin.StoreWorkloadIssuer(ctx, deps.Access, tx, p, issuerID(current, exists), config, !exists)
 	return stored
 }
 

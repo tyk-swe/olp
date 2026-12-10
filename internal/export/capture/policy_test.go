@@ -28,14 +28,14 @@ func validSettings() Settings {
 
 func TestSettingsValidateBoundaries(t *testing.T) {
 	t.Parallel()
-	if err := validSettings().validate(); err != nil {
+	if err := validSettings().Validate(); err != nil {
 		t.Fatalf("validSettings rejected: %v", err)
 	}
 
 	routeOnly := validSettings()
 	routeOnly.ProjectID = nil
 	routeOnly.Route = strPtr("team-chat")
-	if err := routeOnly.validate(); err != nil {
+	if err := routeOnly.Validate(); err != nil {
 		t.Fatalf("route-scoped settings rejected: %v", err)
 	}
 
@@ -74,7 +74,7 @@ func TestSettingsValidateBoundaries(t *testing.T) {
 			t.Parallel()
 			s := validSettings()
 			mutate(&s)
-			if err := s.validate(); err == nil {
+			if err := s.Validate(); err == nil {
 				t.Fatalf("expected validation error for %s", name)
 			}
 		})

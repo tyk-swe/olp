@@ -29,7 +29,6 @@ const (
 )
 
 const (
-	maxPolicies   = 1000
 	maxRecord     = 1 << 20
 	fieldMax      = 65536
 	maxSelectors  = 256
@@ -73,7 +72,7 @@ func invalid(message string) error {
 	return problem.Invalid("capture_policy", message)
 }
 
-func (p Settings) validate() error {
+func (p Settings) Validate() error {
 	if p.ProjectID == nil && p.Route == nil {
 		return invalid("scope the policy to a project or a route")
 	}

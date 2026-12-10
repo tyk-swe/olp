@@ -409,10 +409,10 @@ func GetRequest(ctx context.Context, q database.Queryer, id string) (RequestDeta
 	return detail, nil
 }
 
-// validate refuses a filter set that cannot describe any request. An impossible
+// Validate refuses a filter set that cannot describe any request. An impossible
 // window or an unknown operation is an error, not an empty page: the caller
 // would otherwise read "no traffic" from a typo.
-func (f RequestFilters) validate() error {
+func (f RequestFilters) Validate() error {
 	if f.StartedAfter != nil && f.StartedBefore != nil && !f.StartedBefore.After(*f.StartedAfter) {
 		return problem.Fail(http.StatusBadRequest, "invalid_range", "Use a positive started_after to started_before range.")
 	}
@@ -422,7 +422,7 @@ func (f RequestFilters) validate() error {
 	return validateAttributionFilter(f.AttributionKey, f.AttributionValue)
 }
 
-func readKeyProject(ctx context.Context, q database.Queryer, apiKeyID string) (*string, error) {
+func ReadKeyProject(ctx context.Context, q database.Queryer, apiKeyID string) (*string, error) {
 	var project *string
 	err := q.QueryRow(ctx, "SELECT project_id::text FROM olp.api_keys WHERE id=$1", apiKeyID).Scan(&project)
 	return project, err

@@ -1,0 +1,313 @@
+package admin
+
+import (
+	"context"
+	"net/http"
+	"net/url"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/tyk-swe/olp/internal/access"
+	"github.com/tyk-swe/olp/internal/access/authz"
+	"github.com/tyk-swe/olp/internal/access/httpkit"
+	"github.com/tyk-swe/olp/internal/domain/problem"
+	"github.com/tyk-swe/olp/internal/usage/param"
+	"github.com/tyk-swe/olp/internal/usage/reports"
+)
+
+type API struct {
+	Access *access.Server
+}
+
+func (s *API) Register(mux *http.ServeMux) {
+	s.Access.Route(mux, "GET /api/v1/usage/summary", s.usageSummary)
+	s.Access.Route(mux, "GET /api/v1/usage/breakdown", s.usageBreakdown)
+	s.Access.Route(mux, "GET /api/v1/usage/unpriced-breakdown", s.unpricedBreakdown)
+	s.Access.Route(mux, "GET /api/v1/usage/time-series", s.usageTimeSeries)
+	s.Access.Route(mux, "GET /api/v1/usage/completeness", s.usageCompleteness)
+	s.Access.Route(mux, "GET /api/v1/usage/comparison", s.usageComparison)
+	s.Access.Route(mux, "GET /api/v1/usage/selector-savings", s.selectorSavings)
+	s.Access.Route(mux, "GET /api/v1/usage/shadow-experiments", s.shadowExperiments)
+	s.Access.Stream(mux, "GET /api/v1/requests/export.csv", s.exportRequestsCSV)
+	s.Access.Stream(mux, "GET /api/v1/usage/export.csv", s.exportUsageCSV)
+	s.Access.Route(mux, "GET /api/v1/requests", s.listRequests)
+	s.Access.Route(mux, "GET /api/v1/requests/{request_id}", s.getRequest)
+}
+
+func (s *API) usageSummary(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
+	filters, err := usageFilters(r, p)
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+	summary, err := reports.ReadSummary(r.Context(), s.Access.Pool, filters, time.Now())
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+	return httpkit.OK(summary), nil
+}
+
+func (s *API) usageCompleteness(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
+	filters, err := usageFilters(r, p)
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+	report, err := reports.ReadCompleteness(r.Context(), s.Access.Pool, filters, time.Now())
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+	return httpkit.OK(report), nil
+}
+
+func (s *API) usageBreakdown(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
+	filters, err := usageFilters(r, p)
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+	limit, err := param.Limit(r.URL.Query())
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+	dimension, err := reports.ParseDimension(r.URL.Query().Get("dimension"), filters)
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+	report, err := reports.ReadBreakdown(r.Context(), s.Access.Pool, filters, dimension, limit)
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+	return httpkit.OK(report), nil
+}
+
+func (s *API) usageTimeSeries(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
+	filters, err := usageFilters(r, p)
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+	raw := strings.TrimSpace(r.URL.Query().Get("granularity"))
+	if raw == "" {
+		raw = string(reports.GranularityHour)
+	}
+	granularity, err := reports.ParseGranularity(raw)
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+	series, err := reports.ReadSeries(r.Context(), s.Access.Pool, filters, granularity)
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+	return httpkit.OK(series), nil
+}
+
+func (s *API) requestFilters(r *http.Request, p authz.Principal) (reports.RequestFilters, error) {
+	var err error
+	query := r.URL.Query()
+	filters := reports.RequestFilters{
+		Route:            param.Text(query, "route"),
+		Model:            param.Text(query, "model"),
+		Operation:        param.Text(query, "operation"),
+		ErrorClass:       param.Text(query, "error_class"),
+		AttributionKey:   param.Text(query, "attribution_key"),
+		AttributionValue: param.Text(query, "attribution_value"),
+		Projects:         visibleProjects(p),
+	}
+	if filters.ProviderID, err = param.UUID(query, "provider_id"); err != nil {
+		return filters, err
+	}
+	if filters.APIKey, err = param.UUID(query, "api_key_id"); err != nil {
+		return filters, err
+	}
+	if filters.StatusCode, err = param.Status(query); err != nil {
+		return filters, err
+	}
+	if filters.StartedAfter, err = param.Time(query, "started_after"); err != nil {
+		return filters, err
+	}
+	if filters.StartedBefore, err = param.Time(query, "started_before"); err != nil {
+		return filters, err
+	}
+	if filters.ProjectID, err = param.UUID(query, "project_id"); err != nil {
+		return filters, err
+	}
+	if filters.ProjectID != nil {
+		if err = p.Project(filters.ProjectID, authz.View); err != nil {
+			return filters, err
+		}
+	}
+	if filters.AttributionKey, filters.AttributionValue, err = sessionAttribution(query, filters.AttributionKey, filters.AttributionValue); err != nil {
+		return filters, err
+	}
+	return filters, filters.Validate()
+}
+
+func (s *API) listRequests(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
+	filters, err := s.requestFilters(r, p)
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+	query := r.URL.Query()
+	cursor, err := param.Cursor(query)
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+	limit, err := param.Limit(query)
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+	items, next, err := reports.ListRequests(r.Context(), s.Access.Pool, filters, cursor, limit)
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+	return httpkit.OK(param.Page[reports.RequestSummary]{Items: items, NextCursor: next}), nil
+}
+
+func (s *API) getRequest(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
+	id, err := httpkit.IDParam(r, "request_id")
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+	detail, err := reports.GetRequest(r.Context(), s.Access.Pool, id)
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+	// A keyless request is the installation's own and belongs to no project.
+	var keyProject *string
+	if detail.APIKeyID != nil {
+		if keyProject, err = reports.ReadKeyProject(r.Context(), s.Access.Pool, *detail.APIKeyID); err != nil {
+			return httpkit.Reply{}, err
+		}
+	}
+	if p.Project(keyProject, authz.View) != nil {
+		return httpkit.Reply{}, problem.Fail(404, "not_found", "The request does not exist.")
+	}
+	return httpkit.OK(detail), nil
+}
+
+func visibleProjects(p authz.Principal) reports.ProjectScope {
+	if p.AllProjects {
+		return reports.AllProjects()
+	}
+	return reports.OnlyProjects(p.ProjectIDs()...)
+}
+
+func sessionAttribution(query url.Values, key, value *string) (*string, *string, error) {
+	session := param.Text(query, "session_id")
+	if session == nil {
+		return key, value, nil
+	}
+	if key != nil && *key != "session" || value != nil && *value != *session {
+		return nil, nil, problem.Fail(422, "invalid_filter", "session_id conflicts with the attribution filters.")
+	}
+	sessionKey := "session"
+	return &sessionKey, session, nil
+}
+
+func usageFilters(r *http.Request, p authz.Principal) (reports.Filters, error) {
+	query := r.URL.Query()
+	start, err := param.RequiredTime(query, "start")
+	if err != nil {
+		return reports.Filters{}, err
+	}
+	end, err := param.RequiredTime(query, "end")
+	if err != nil {
+		return reports.Filters{}, err
+	}
+	filters := reports.Filters{
+		Start:            start,
+		End:              end,
+		Route:            param.Text(query, "route"),
+		Model:            param.Text(query, "model"),
+		Operation:        param.Text(query, "operation"),
+		AttributionKey:   param.Text(query, "attribution_key"),
+		AttributionValue: param.Text(query, "attribution_value"),
+	}
+	if filters.ProviderID, err = param.UUID(query, "provider_id"); err != nil {
+		return reports.Filters{}, err
+	}
+	if filters.APIKey, err = param.UUID(query, "api_key_id"); err != nil {
+		return reports.Filters{}, err
+	}
+	filters.Projects = visibleProjects(p)
+	if project, err := param.UUID(query, "project_id"); err != nil {
+		return reports.Filters{}, err
+	} else if project != nil {
+		if err := p.Project(project, authz.View); err != nil {
+			return reports.Filters{}, err
+		}
+		filters.Projects = reports.OnlyProjects(*project)
+	}
+	if filters.AttributionKey, filters.AttributionValue, err = sessionAttribution(query, filters.AttributionKey, filters.AttributionValue); err != nil {
+		return reports.Filters{}, err
+	}
+	if err = filters.Validate(); err != nil {
+		return reports.Filters{}, err
+	}
+	return filters, nil
+}
+
+func (s *API) usageComparison(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
+	query := r.URL.Query()
+	if len(query["project_id"]) != 1 || param.Text(query, "project_id") == nil {
+		return httpkit.Reply{}, problem.Fail(http.StatusBadRequest, "invalid_filter", "Select one project to compare its usage.")
+	}
+	filters, err := usageFilters(r, p)
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+	now := time.Now()
+	previous, err := reports.ComparisonBaseline(filters, now)
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+	ctx := r.Context()
+	tx, err := s.Access.Pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
+	report, err := reports.ReadComparison(ctx, tx, previous, filters, now)
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+	return httpkit.OK(report), nil
+}
+
+func (s *API) selectorSavings(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
+	filters, err := usageFilters(r, p)
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+	report, err := reports.ReadSelectorSavings(r.Context(), s.Access.Pool, filters)
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+	return httpkit.OK(report), nil
+}
+
+func (s *API) shadowExperiments(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
+	filters, err := usageFilters(r, p)
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+	report, err := reports.ReadExperiments(r.Context(), s.Access.Pool, filters)
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+	return httpkit.OK(report), nil
+}
+
+func (s *API) unpricedBreakdown(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
+	filters, err := usageFilters(r, p)
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+	limit, err := param.Limit(r.URL.Query())
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+	report, err := reports.ReadUnpricedBreakdown(r.Context(), s.Access.Pool, filters, limit)
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+	return httpkit.OK(report), nil
+}

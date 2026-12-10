@@ -23,8 +23,8 @@ import (
 	codeadmin "github.com/tyk-swe/olp/internal/code/admin"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/domain/vendors"
-	"github.com/tyk-swe/olp/internal/export/capture"
-	"github.com/tyk-swe/olp/internal/export/destination"
+	captureadmin "github.com/tyk-swe/olp/internal/export/capture/admin"
+	destinationadmin "github.com/tyk-swe/olp/internal/export/destination/admin"
 	"github.com/tyk-swe/olp/internal/export/focus"
 	"github.com/tyk-swe/olp/internal/export/sinks"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
@@ -34,13 +34,13 @@ import (
 	personaladmin "github.com/tyk-swe/olp/internal/grants/personal/admin"
 	"github.com/tyk-swe/olp/internal/guardrails"
 	"github.com/tyk-swe/olp/internal/guardrails/attachment"
-	"github.com/tyk-swe/olp/internal/guardrails/credential"
+	credentialadmin "github.com/tyk-swe/olp/internal/guardrails/credential/admin"
 	"github.com/tyk-swe/olp/internal/guardrails/definition"
 	"github.com/tyk-swe/olp/internal/guardrails/policy"
 	"github.com/tyk-swe/olp/internal/identity"
 	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/identity/consumer"
-	"github.com/tyk-swe/olp/internal/identity/keys"
+	keysadmin "github.com/tyk-swe/olp/internal/identity/keys/admin"
 	"github.com/tyk-swe/olp/internal/identity/mfa"
 	"github.com/tyk-swe/olp/internal/identity/oidc"
 	"github.com/tyk-swe/olp/internal/identity/saml"
@@ -56,6 +56,7 @@ import (
 	"github.com/tyk-swe/olp/internal/platform/secrets"
 	"github.com/tyk-swe/olp/internal/platform/secrets/store"
 	"github.com/tyk-swe/olp/internal/plugins"
+	pluginsadmin "github.com/tyk-swe/olp/internal/plugins/admin"
 	"github.com/tyk-swe/olp/internal/projects"
 	"github.com/tyk-swe/olp/internal/projects/budgets"
 	"github.com/tyk-swe/olp/internal/projects/settings"
@@ -73,9 +74,10 @@ import (
 	"github.com/tyk-swe/olp/internal/routing"
 	"github.com/tyk-swe/olp/internal/usage/billing/imports"
 	"github.com/tyk-swe/olp/internal/usage/billing/reconcile"
-	"github.com/tyk-swe/olp/internal/usage/completeness"
+	completenessadmin "github.com/tyk-swe/olp/internal/usage/completeness/admin"
 	"github.com/tyk-swe/olp/internal/usage/pricebook"
-	"github.com/tyk-swe/olp/internal/usage/reports"
+	pricebookadmin "github.com/tyk-swe/olp/internal/usage/pricebook/admin"
+	reportsadmin "github.com/tyk-swe/olp/internal/usage/reports/admin"
 )
 
 // Management is everything the management API is composed from, so processes
@@ -188,12 +190,12 @@ func (m Management) registerAccess(mux *http.ServeMux) {
 	projects.New(m.Access, m.ownerCheck).Register(mux)
 	settings.NewAPI(m.Access, m.stores.installation, publishRuntime, m.ownerCheck).Register(mux)
 	budgets.NewAPI(m.Access, m.stores.installation).Register(mux)
-	keys.NewAPI(m.Access, m.serving.overlaps, m.core.auth).Register(mux)
+	keysadmin.NewAPI(m.Access, m.serving.overlaps, m.core.auth).Register(mux)
 	audit.NewAPI(m.Access).Register(mux)
 }
 
 func (m Management) registerGuardrails(mux *http.ServeMux) {
-	credential.NewAPI(m.Access, m.installationSecrets()).Register(mux)
+	credentialadmin.NewAPI(m.Access, m.installationSecrets()).Register(mux)
 	definition.NewAPI(m.Access, publishRuntime).Register(mux)
 	policy.NewAPI(m.Access, publishRuntime, func(r *http.Request, p authz.Principal, pinned guardrails.Pinned, in guardrails.Application) (guardrails.Result, error) {
 		result, err := m.serving.guardrails.EvaluateGuardrails(r, guardrailsMember(p), pinned, in)
@@ -292,7 +294,7 @@ func (m Management) registerProviders(mux *http.ServeMux, activated func(context
 	})
 	providerServer.Register(mux)
 	codeimport.NewAPI(m.Access, providerServer, m.core.pluginHost).Register(mux)
-	plugins.NewAPI(m.Access, m.PluginRuntime, m.core.pluginHost, m.documents.pluginIndex, grants.RetireByPlugin).Register(mux)
+	pluginsadmin.NewAPI(m.Access, m.PluginRuntime, m.core.pluginHost, m.documents.pluginIndex, grants.RetireByPlugin).Register(mux)
 	return providerServer
 }
 
@@ -335,12 +337,12 @@ func (m Management) registerAccounting(mux *http.ServeMux) {
 	// Usage, pricing, request history and recovery reporting are part
 	// of the management surface; their patterns are more specific than
 	// its catch-all, which answers everything no surface claims.
-	(&reports.API{Access: m.Access}).Register(mux)
-	(&pricebook.API{Access: m.Access, Normalizer: pricebook.NewNormalizer(vendors.Kind), Egress: m.core.policy, Catalog: m.documents.catalog, CatalogKeys: m.documents.catalogKeys}).Register(mux)
-	(&completeness.API{Access: m.Access}).Register(mux)
-	destination.NewAPI(m.Access, m.core.policy, m.installationSecrets()).Register(mux)
+	(&reportsadmin.API{Access: m.Access}).Register(mux)
+	(&pricebookadmin.API{Access: m.Access, Normalizer: pricebook.NewNormalizer(vendors.Kind), Egress: m.core.policy, Catalog: m.documents.catalog, CatalogKeys: m.documents.catalogKeys}).Register(mux)
+	(&completenessadmin.API{Access: m.Access}).Register(mux)
+	destinationadmin.NewAPI(m.Access, m.core.policy, m.installationSecrets()).Register(mux)
 	focus.NewAPI(m.Access).Register(mux)
-	capture.NewAPI(m.Access).Register(mux)
+	captureadmin.NewAPI(m.Access).Register(mux)
 	imports.NewAPI(m.Access, m.installationSecrets()).Register(mux)
 	reconcile.NewAPI(m.Access, time.Now).Register(mux)
 }

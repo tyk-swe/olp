@@ -48,7 +48,7 @@ func Load(sinkID, rawURL string, spec Spec, credential []byte) (Target, error) {
 	return Target{sinkID: sinkID, url: rawURL, transport: t}, nil
 }
 
-func validateCredential(spec Spec, credential []byte) error {
+func ValidateCredential(spec Spec, credential []byte) error {
 	_, err := spec.transport(credential, true)
 	return err
 }

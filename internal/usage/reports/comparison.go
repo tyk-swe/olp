@@ -8,11 +8,8 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/tyk-swe/olp/internal/access/authz"
-	"github.com/tyk-swe/olp/internal/access/httpkit"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/platform/database"
-	"github.com/tyk-swe/olp/internal/usage/param"
 )
 
 const comparisonDay = 24 * time.Hour
@@ -26,7 +23,7 @@ const (
 	comparisonNoPricedUsage        comparisonState = "no_priced_usage"
 )
 
-type usageComparison struct {
+type Comparison struct {
 	Previous comparisonPeriod   `json:"previous"`
 	Current  comparisonPeriod   `json:"current"`
 	Status   comparisonState    `json:"status"`
@@ -54,7 +51,7 @@ type routeSpendChange struct {
 	PercentChange *string `json:"percent_change"`
 }
 
-func comparisonBaseline(f Filters, now time.Time) (Filters, error) {
+func ComparisonBaseline(f Filters, now time.Time) (Filters, error) {
 	duration := f.End.Sub(f.Start)
 	if duration < comparisonDay || duration > 31*comparisonDay ||
 		!f.Start.Equal(f.Start.Truncate(comparisonDay)) || !f.End.Equal(f.End.Truncate(comparisonDay)) ||
@@ -64,51 +61,24 @@ func comparisonBaseline(f Filters, now time.Time) (Filters, error) {
 	return f.withRange(f.Start.Add(-duration), f.Start), nil
 }
 
-func (s *API) usageComparison(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
-	query := r.URL.Query()
-	if len(query["project_id"]) != 1 || param.Text(query, "project_id") == nil {
-		return httpkit.Reply{}, problem.Fail(http.StatusBadRequest, "invalid_filter", "Select one project to compare its usage.")
-	}
-	filters, err := usageFilters(r, p)
-	if err != nil {
-		return httpkit.Reply{}, err
-	}
-	now := time.Now()
-	previous, err := comparisonBaseline(filters, now)
-	if err != nil {
-		return httpkit.Reply{}, err
-	}
-	ctx := r.Context()
-	tx, err := s.Access.Pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
-	if err != nil {
-		return httpkit.Reply{}, err
-	}
-	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
-	report, err := readComparison(ctx, tx, previous, filters, now)
-	if err != nil {
-		return httpkit.Reply{}, err
-	}
-	return httpkit.OK(report), nil
-}
-
-func readComparison(ctx context.Context, q database.Queryer, previous, current Filters, now time.Time) (usageComparison, error) {
+func ReadComparison(ctx context.Context, q database.Queryer, previous, current Filters, now time.Time) (Comparison, error) {
 	prior, err := readComparisonPeriod(ctx, q, previous, now)
 	if err != nil {
-		return usageComparison{}, err
+		return Comparison{}, err
 	}
 	selected, err := readComparisonPeriod(ctx, q, current, now)
 	if err != nil {
-		return usageComparison{}, err
+		return Comparison{}, err
 	}
 	status, currency := comparisonStatus(prior, selected)
 	items := []routeSpendChange{}
 	if status == comparisonAvailable {
 		items, err = readRouteSpendChanges(ctx, q, previous, current)
 		if err != nil {
-			return usageComparison{}, err
+			return Comparison{}, err
 		}
 	}
-	return usageComparison{Previous: prior, Current: selected, Status: status, Currency: currency, Items: items}, nil
+	return Comparison{Previous: prior, Current: selected, Status: status, Currency: currency, Items: items}, nil
 }
 
 func comparisonStatus(previous, current comparisonPeriod) (comparisonState, *string) {

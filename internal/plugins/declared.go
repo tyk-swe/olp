@@ -3,6 +3,7 @@ package plugins
 import "fmt"
 
 const (
+	MaxModuleBytes    = 32 << 20
 	maxTableElements  = 1 << 16
 	maxFunctionLocals = 1 << 12
 	maxModuleLocals   = 1 << 22
@@ -39,7 +40,7 @@ const wasmHeader = "\x00asm\x01\x00\x00\x00"
 
 // declare bounds allocation-driving lengths before wazero decodes the module.
 func declare(module []byte) (declarations, error) {
-	if len(module) > maxModuleBytes {
+	if len(module) > MaxModuleBytes {
 		return declarations{}, errNotModule
 	}
 	budget := uint64(maxModuleEntries)

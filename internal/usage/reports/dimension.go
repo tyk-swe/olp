@@ -40,7 +40,7 @@ var dimensionExpressions = map[Dimension]string{
 	DimensionAttribution:        "",
 }
 
-func parseDimension(raw string, f Filters) (Dimension, error) {
+func ParseDimension(raw string, f Filters) (Dimension, error) {
 	if raw == "" {
 		return DimensionRoute, nil
 	}
@@ -76,7 +76,7 @@ const (
 	GranularityDay  Granularity = "day"
 )
 
-func parseGranularity(raw string) (Granularity, error) {
+func ParseGranularity(raw string) (Granularity, error) {
 	switch granularity := Granularity(raw); granularity {
 	case GranularityHour, GranularityDay:
 		return granularity, nil

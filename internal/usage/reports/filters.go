@@ -76,7 +76,7 @@ func scopeFor(f Filters) countScope {
 	}
 }
 
-func (f Filters) validate() error {
+func (f Filters) Validate() error {
 	if !f.End.After(f.Start) || f.End.Sub(f.Start) > MaxUsageRangeDays*24*time.Hour {
 		return problem.Fail(http.StatusBadRequest, "invalid_range",
 			"Use a positive usage range no longer than 366 days.")

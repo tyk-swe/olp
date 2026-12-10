@@ -15,7 +15,7 @@ import (
 	"github.com/tyk-swe/olp/internal/access/contract"
 	"github.com/tyk-swe/olp/internal/usage"
 	"github.com/tyk-swe/olp/internal/usage/ingest"
-	"github.com/tyk-swe/olp/internal/usage/reports"
+	reportsadmin "github.com/tyk-swe/olp/internal/usage/reports/admin"
 	"github.com/tyk-swe/olp/tests/harness"
 	"github.com/tyk-swe/olp/tests/harness/vendor"
 )
@@ -170,7 +170,7 @@ func usageComparisonClient(t *testing.T, f usageFixture, start, end time.Time) f
 		t.Fatal(err)
 	}
 	client := managementHTTPAs(t, f.pool, f.ownerID, func(mux *http.ServeMux, server *access.Server, security managementSecurity) {
-		(&reports.API{Access: server}).Register(mux)
+		(&reportsadmin.API{Access: server}).Register(mux)
 	})
 	return func(extra url.Values) contract.UsageComparisonResponse {
 		t.Helper()
