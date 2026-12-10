@@ -329,11 +329,6 @@ func (s *API) saveOIDCClientSecret(ctx context.Context, tx pgx.Tx, configID stri
 	return false, err
 }
 
-type storedOIDCConfiguration struct {
-	old    oidcConfiguration
-	exists bool
-}
-
 func (s *API) putOIDCConfiguration(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
 	var input oidcConfigInput
 	if err := httpkit.Decode(r, &input); err != nil {
@@ -350,16 +345,15 @@ func (s *API) putOIDCConfiguration(r *http.Request, _ authz.Principal) (httpkit.
 		}
 		c.DiscoveryBinding = binding
 	}
-	return access.Transact(s.access, r, func(tx pgx.Tx, _ authz.Principal) (storedOIDCConfiguration, error) {
+	return access.Transact(s.access, r, func(tx pgx.Tx, _ authz.Principal) (oidcConfiguration, error) {
 		old, err := loadOIDC(r.Context(), tx)
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-			return storedOIDCConfiguration{}, err
+			return oidcConfiguration{}, err
 		}
-		return storedOIDCConfiguration{old: old, exists: err == nil}, nil
-	}, func(tx pgx.Tx, p authz.Principal, stored storedOIDCConfiguration) (httpkit.Reply, access.Event, error) {
-		old := stored.old
+		return old, nil
+	}, func(tx pgx.Tx, p authz.Principal, old oidcConfiguration) (httpkit.Reply, access.Event, error) {
 		next := c
-		if stored.exists {
+		if old.ID != "" {
 			if err := httpkit.Match(r, old.ETag); err != nil {
 				return httpkit.Reply{}, access.Event{}, err
 			}

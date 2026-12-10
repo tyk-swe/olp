@@ -139,8 +139,8 @@ feature needs one.
    paginated by timestamp and UUID, as `internal/resources/admin/list.go` does.
    Build the next cursor with `httpkit.FormatTimeUUIDCursor`. A list that spans
    projects filters its rows in the query with `p.AllProjects` and
-   `p.ProjectIDs()`, as the reference endpoint does, and a list that takes a
-   `project_id` parameter resolves it with `p.ProjectFilter`.
+   `p.ProjectIDs()`, as the reference endpoint does, and a list that takes an
+   optional `project_id` query parameter resolves it with `p.ProjectFilter`.
 4. A write handler decodes and validates the body, then uses the applicable
    helper in `internal/access/mutation.go` below. Use `httpkit.DecodeUnique`
    for configuration that must reject duplicate JSON keys before typed decoding.
@@ -151,8 +151,8 @@ feature needs one.
    nothing to load). The `apply` step checks `httpkit.Match`, writes the change,
    and returns the `httpkit.Reply` together with the `access.Event` to audit.
    `lock` only reads and authorizes, so a step that writes, such as consuming a
-   recent authentication, belongs in `apply`. `Mutate` and `Preflight` serve a
-   stored replay between `lock` and `apply`, which is why authorization against
+   recent authentication, belongs in `apply`. `Mutate` and `Preflight` check
+   for a stored replay right after `lock`, which is why authorization against
    the current row sits in `lock`.
 
 | Helper | Steps | Behavior |
