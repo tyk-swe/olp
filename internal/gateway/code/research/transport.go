@@ -1,6 +1,7 @@
-package code
+package research
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"mime"
@@ -10,9 +11,11 @@ import (
 
 	"github.com/tyk-swe/olp/internal/code"
 	"github.com/tyk-swe/olp/internal/domain/protocols/sse"
-	"github.com/tyk-swe/olp/internal/gateway/code/research"
+	"github.com/tyk-swe/olp/internal/gateway/code/internal/requestpolicy"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/ingress"
+	"github.com/tyk-swe/olp/internal/release"
+	"github.com/tyk-swe/olp/internal/routing"
 )
 
 type researchResponse struct {
@@ -31,8 +34,8 @@ func researchOriginAllowed(r *http.Request) bool {
 
 // copyResearchResponse reports whether a valid InitializeResult reached the
 // caller. Tentative sessions must be removed when it returns false.
-func (f *Forwarder) copyResearchResponse(w http.ResponseWriter, r *http.Request, response *http.Response, forwarding researchResponse) bool {
-	refuse := func() { codeWriteError(w, r, code.Refuse(502, "code_research_response_invalid")) }
+func (h *Handler) copyResearchResponse(w http.ResponseWriter, r *http.Request, response *http.Response, forwarding researchResponse) bool {
+	refuse := func() { requestpolicy.WriteError(w, r, code.Refuse(502, "code_research_response_invalid")) }
 	if encoding := response.Header.Get("Content-Encoding"); encoding != "" && encoding != "identity" {
 		refuse()
 		return false
@@ -52,8 +55,8 @@ func (f *Forwarder) copyResearchResponse(w http.ResponseWriter, r *http.Request,
 }
 
 func copyResearchUnaryResponse(w http.ResponseWriter, r *http.Request, response *http.Response, media string, forwarding researchResponse, refuse func()) bool {
-	raw, err := io.ReadAll(io.LimitReader(response.Body, research.MaxResponse+1))
-	if err != nil || len(raw) > research.MaxResponse {
+	raw, err := io.ReadAll(io.LimitReader(response.Body, MaxResponse+1))
+	if err != nil || len(raw) > MaxResponse {
 		refuse()
 		return false
 	}
@@ -62,7 +65,7 @@ func copyResearchUnaryResponse(w http.ResponseWriter, r *http.Request, response 
 			refuse()
 			return false
 		}
-		raw, err = research.Response(raw, forwarding.method, forwarding.service)
+		raw, err = Response(raw, forwarding.method, forwarding.service)
 		if err != nil {
 			refuse()
 			return false
@@ -74,7 +77,7 @@ func copyResearchUnaryResponse(w http.ResponseWriter, r *http.Request, response 
 	w.WriteHeader(response.StatusCode)
 	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(fault.ResponseWriteTimeout))
 	n, err := w.Write(raw)
-	if err != nil || n != len(raw) || response.StatusCode != http.StatusOK || forwarding.method != "initialize" || !research.Initialized(raw, forwarding.requestID) || r.Context().Err() != nil {
+	if err != nil || n != len(raw) || response.StatusCode != http.StatusOK || forwarding.method != "initialize" || !Initialized(raw, forwarding.requestID) || r.Context().Err() != nil {
 		return false
 	}
 	// Write may only acknowledge net/http'f local response buffer. Flush the
@@ -86,8 +89,8 @@ func copyResearchStreamResponse(w http.ResponseWriter, r *http.Request, response
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("X-Accel-Buffering", "no")
 	w.WriteHeader(response.StatusCode)
-	reader := &io.LimitedReader{R: response.Body, N: research.MaxResponse + 1}
-	decoder := sse.NewDecoder(reader, research.MaxEvent)
+	reader := &io.LimitedReader{R: response.Body, N: MaxResponse + 1}
+	decoder := sse.NewDecoder(reader, MaxEvent)
 	controller := http.NewResponseController(w)
 	_ = controller.SetWriteDeadline(time.Now().Add(fault.ResponseWriteTimeout))
 	if err := controller.Flush(); err != nil {
@@ -116,7 +119,7 @@ func copyResearchStreamResponse(w http.ResponseWriter, r *http.Request, response
 			return initialized
 		}
 		if !frame.Control && strings.TrimSpace(frame.Data) != "" {
-			reply, err := research.PingResponse([]byte(frame.Data))
+			reply, err := PingResponse([]byte(frame.Data))
 			if err != nil {
 				return initialized
 			}
@@ -129,7 +132,7 @@ func copyResearchStreamResponse(w http.ResponseWriter, r *http.Request, response
 				}
 				continue
 			}
-			filtered, err := research.Response([]byte(frame.Data), forwarding.method, forwarding.service)
+			filtered, err := Response([]byte(frame.Data), forwarding.method, forwarding.service)
 			if err != nil {
 				return initialized
 			}
@@ -139,7 +142,7 @@ func copyResearchStreamResponse(w http.ResponseWriter, r *http.Request, response
 			frame.Data = string(filtered)
 		}
 		if frame.ID != nil && *frame.ID != "" {
-			sealed, err := research.SealEventID(session, *frame.ID, forwarding.resumeKey)
+			sealed, err := SealEventID(session, *frame.ID, forwarding.resumeKey)
 			if err != nil {
 				return initialized
 			}
@@ -148,8 +151,25 @@ func copyResearchStreamResponse(w http.ResponseWriter, r *http.Request, response
 		if err = write(frame.Encode()); err != nil {
 			return initialized
 		}
-		if forwarding.method == "initialize" && !frame.Control && research.Initialized([]byte(frame.Data), forwarding.requestID) {
+		if forwarding.method == "initialize" && !frame.Control && Initialized([]byte(frame.Data), forwarding.requestID) {
 			initialized = true
 		}
 	}
+}
+
+func (h *Handler) client(ctx context.Context, rel *release.Release, cfg routing.Configuration, providerID string) (*http.Client, error) {
+	network := cfg.Options.Network
+	var secret []byte
+	if network != nil && network.CredentialID != "" {
+		resolved, err := h.runtime.NetworkSecret(ctx, rel, providerID, network.CredentialID)
+		if err != nil {
+			return nil, code.Refuse(503, "code_network_credential_unavailable")
+		}
+		secret = resolved
+	}
+	client, err := h.egress.RawConnectionClient(network, secret, h.headerTimeout)
+	if err != nil {
+		return nil, code.Refuse(502, "code_connection_invalid")
+	}
+	return client, nil
 }

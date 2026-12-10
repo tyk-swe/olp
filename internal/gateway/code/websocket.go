@@ -14,6 +14,7 @@ import (
 	"github.com/tyk-swe/olp/internal/code/adapter"
 	"github.com/tyk-swe/olp/internal/code/wire"
 	"github.com/tyk-swe/olp/internal/domain/surface"
+	"github.com/tyk-swe/olp/internal/gateway/code/internal/requestpolicy"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/ingress"
 	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
@@ -86,7 +87,7 @@ func (f *Forwarder) prepareCodeWebSocket(r *http.Request, release *release.Relea
 			return handshake, code.Refuse(400, "code_paid_operation_unsupported")
 		}
 	}
-	permit, err := f.ledgerAdmitter().BindConnection(r.Context(), route, authority.ID, identity, r.Header.Get("X-OLP-Code-Model"), release.Snapshot().CodeProviders(route, inbound.path, adapter.WebSocket))
+	permit, err := f.admitter.BindConnection(r.Context(), route, authority.ID, identity, r.Header.Get("X-OLP-Code-Model"), release.Snapshot().CodeProviders(route, inbound.path, adapter.WebSocket))
 	if err != nil {
 		return handshake, err
 	}
@@ -99,7 +100,7 @@ func (f *Forwarder) prepareCodeWebSocket(r *http.Request, release *release.Relea
 	if err != nil {
 		return handshake, err
 	}
-	current, err := bindCodeWorkload(permit.Authority, authority)
+	current, err := requestpolicy.BindWorkload(permit.Authority, authority)
 	if err != nil {
 		return handshake, err
 	}
@@ -122,7 +123,7 @@ func (f *Forwarder) prepareCodeWebSocket(r *http.Request, release *release.Relea
 	}
 	if err := target.adapter.ValidateAuthorization(target.endpoint, auth, permit.Pin.Principal); err != nil {
 		// Keep the handshake'f existing principal-refusal envelope.
-		if codeRefusal(err).Code == "code_principal_mismatch" {
+		if requestpolicy.Refusal(err).Code == "code_principal_mismatch" {
 			err = code.Refuse(503, "code_account_unavailable")
 		}
 		return handshake, err
@@ -270,7 +271,7 @@ func (l *codeWSLoop) refuse(ctx context.Context, err error) {
 	if l.active != nil {
 		l.active.outcome(ctx, code.Outcome{Origin: "gateway", Kind: "rejected"})
 	}
-	refusal := codeRefusal(err)
+	refusal := requestpolicy.Refusal(err)
 	l.f.recordCodeRefusal(ctx, l.route, l.authority.ID, l.authority.EndUserDigest, refusal.Code)
 	if refusal.Code == "code_account_busy" {
 		_ = l.client.Close(websocket.StatusTryAgainLater, refusal.Code)
@@ -347,7 +348,7 @@ func (l *codeWSLoop) handleClient(ctx context.Context, message codeMessage, open
 	}
 	genCtx, stop := context.WithTimeout(ctx, codeGenerationTimeout)
 	l.stopGeneration = stop
-	l.active, err = l.f.prepareCode(codeRequest{
+	l.active, _, err = l.f.prepareCode(codeRequest{
 		r: l.r.WithContext(genCtx), release: l.release, route: l.route, observation: observation,
 		inbound: l.inbound, transport: adapter.WebSocket, body: message.body,
 	}, nil)

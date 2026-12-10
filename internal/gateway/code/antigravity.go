@@ -4,6 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
+	"log/slog"
+	"net/http"
+	"slices"
+	"strings"
+	"time"
+
 	codemode "github.com/tyk-swe/olp/internal/code"
 	"github.com/tyk-swe/olp/internal/code/adapter"
 	codewire "github.com/tyk-swe/olp/internal/code/wire"
@@ -11,14 +18,9 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/protocols"
 	"github.com/tyk-swe/olp/internal/domain/protocols/sse"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
+	"github.com/tyk-swe/olp/internal/gateway/code/internal/requestpolicy"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/platform/panics"
-	"io"
-	"log/slog"
-	"net/http"
-	"slices"
-	"strings"
-	"time"
 )
 
 func codeTranslateAntigravity(body []byte, r *http.Request, model, project string) (codePayload, error) {
@@ -70,7 +72,7 @@ func (a *codeAttempt) antigravityResponse(ctx context.Context, w http.ResponseWr
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
 		a.observeTranslatedRejection(ctx, response)
 		a.end.terminal = true
-		codeWriteError(w, r, codemode.Refuse(response.StatusCode, "code_upstream_rejected"))
+		requestpolicy.WriteError(w, r, codemode.Refuse(response.StatusCode, "code_upstream_rejected"))
 		return
 	}
 	writer := &fault.StreamWriter{W: w, Family: wire.Chat}

@@ -16,6 +16,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/protocols"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
+	"github.com/tyk-swe/olp/internal/gateway/code/internal/requestpolicy"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 )
 
@@ -171,7 +172,7 @@ func codeTextContent(parent oif.Value, key string) bool {
 
 func (a *codeAttempt) translateResponse(ctx context.Context, w http.ResponseWriter, r *http.Request, response *http.Response, model string, stream bool, family wire.Format, includeUsage bool) {
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
-		refusal := codeError(r, code.Refuse(response.StatusCode, "code_upstream_rejected"))
+		refusal := requestpolicy.Error(r, code.Refuse(response.StatusCode, "code_upstream_rejected"))
 		surface := fault.RequestSurface(r)
 		w.Header().Set("Content-Length", strconv.Itoa(len(refusal.SurfaceBody(surface))))
 		fault.WriteSurfaceError(w, refusal, surface)

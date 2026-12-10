@@ -41,15 +41,19 @@ type attemptSpec struct {
 	upstreamHost       string
 }
 
+type attemptResult struct {
+	dispatched  bool
+	usage       codemode.Usage
+	terminal    bool
+	conflicting bool
+	finished    bool
+	status      int
+}
+
 type attemptEnd struct {
+	attemptResult
 	lease           *admission.Lease
 	providerLease   *admission.Lease
-	dispatched      bool
-	usage           codemode.Usage
-	terminal        bool
-	conflicting     bool
-	finished        bool
-	status          int
 	responseHeaders http.Header
 	pendingHealth   *codemode.HealthObservation
 }
@@ -58,33 +62,33 @@ type codeAttempt struct {
 	attemptSpec
 	end      attemptEnd
 	observer wire.Observer
-	paid     *paidCodeAttempt
 }
 
-func (f *Forwarder) prepareCode(req codeRequest, recovery *sessions.Recovery) (*codeAttempt, error) {
-	authority, operation, paidAttempt, err := f.resolveCodeIngress(req, recovery)
-	if err != nil || paidAttempt != nil {
-		return paidAttempt, err
+func (f *Forwarder) prepareCode(req codeRequest, recovery *sessions.Recovery) (*codeAttempt, *paidAttempt, error) {
+	authority, operation, paid, err := f.resolveCodeIngress(req, recovery)
+	if err != nil || paid != nil {
+		return nil, paid, err
 	}
 	providers := req.release.Snapshot().CodeModelProviders(req.route, req.inbound.path, operation.Model, req.transport)
 	if len(providers) == 0 && len(req.route.PaidFallbackTargets) == 0 && (!req.route.ModelRewriting || len(req.release.Snapshot().CodeProviders(req.route, req.inbound.path, req.transport)) == 0) {
-		return nil, codemode.Refuse(400, "code_operation_unsupported")
+		return nil, nil, codemode.Refuse(400, "code_operation_unsupported")
 	}
 	labels, failure := ingress.ParseAttribution(req.r, authority)
 	if failure != nil {
-		return nil, codemode.Refuse(failure.Status, "code_"+failure.Code)
+		return nil, nil, codemode.Refuse(failure.Status, "code_"+failure.Code)
 	}
 	lease, failure := f.admission.ReserveCodeRate(req.r.Context(), authority, req.initialRateEstimate(), codeGenerationTimeout+time.Minute, req.route.Slug)
 	if failure != nil {
-		return nil, codemode.Refuse(failure.Status, "code_rate_limited")
+		return nil, nil, codemode.Refuse(failure.Status, "code_rate_limited")
 	}
 	permit, fallbackAttempt, err := f.admitCodePermit(req, codePermitInput{
 		operation: operation, authority: authority, labels: labels, providers: providers, lease: lease, recovery: recovery,
 	})
 	if err != nil || fallbackAttempt != nil {
-		return fallbackAttempt, err
+		return nil, fallbackAttempt, err
 	}
-	return f.finalizePreparedCode(req, permit, authority, labels, operation, lease, recovery)
+	attempt, err := f.finalizePreparedCode(req, permit, authority, labels, operation, lease, recovery)
+	return attempt, nil, err
 }
 
 func (f *Forwarder) finalizePreparedCode(req codeRequest, permit sessions.Permit, authority keyauthority.Authority, labels map[string]string, operation codemode.Operation, initialLease *admission.Lease, recovery *sessions.Recovery) (*codeAttempt, error) {
@@ -142,10 +146,14 @@ func (f *Forwarder) finalizePreparedCode(req codeRequest, permit sessions.Permit
 }
 
 func (a *codeAttempt) dispatch(ctx context.Context) error {
-	if err := a.forwarder.ledgerAdmitter().MarkDispatched(ctx, a.permit.Attempt.ID); err != nil {
+	return a.end.dispatch(ctx, a.forwarder.admitter, a.permit.Attempt.ID)
+}
+
+func (r *attemptResult) dispatch(ctx context.Context, ledger Admitter, id string) error {
+	if err := ledger.MarkDispatched(ctx, id); err != nil {
 		return codemode.Refuse(503, "code_dispatch_unavailable")
 	}
-	a.end.dispatched = true
+	r.dispatched = true
 	return nil
 }
 
@@ -161,13 +169,17 @@ func (a *codeAttempt) warnLedger(msg string, err error) {
 }
 
 func (a *codeAttempt) observeUnary(ctx context.Context, body []byte) {
-	observation := a.observer.Unary(body)
-	if a.end.status >= 400 && len(observation.RejectionBody) == 0 {
-		a.observe(ctx, codemode.Observation{RejectionBody: wire.RejectionBody(body)})
+	a.end.observeUnary(ctx, a.observer, body, a.observe)
+}
+
+func (r *attemptResult) observeUnary(ctx context.Context, observer wire.Observer, body []byte, observe func(context.Context, codemode.Observation)) {
+	observation := observer.Unary(body)
+	if r.status >= 400 && len(observation.RejectionBody) == 0 {
+		observe(ctx, codemode.Observation{RejectionBody: wire.RejectionBody(body)})
 	}
-	a.observe(ctx, observation)
-	if a.end.status >= 400 {
-		a.end.terminal = true
+	observe(ctx, observation)
+	if r.status >= 400 {
+		r.terminal = true
 	}
 }
 
@@ -180,10 +192,7 @@ func (a *codeAttempt) observeEncodedUnary(ctx context.Context, body []byte, enco
 
 func (a *codeAttempt) observe(ctx context.Context, o codemode.Observation) {
 	if o.ResponseID != "" {
-		refCtx, cancel := a.ledgerContext(ctx)
-		err := a.forwarder.ledgerObserver().ObserveReference(refCtx, a.permit.Attempt.ID, o.ResponseID)
-		cancel()
-		a.warnLedger("code reference unavailable", err)
+		a.forwarder.recordCodeReference(ctx, a.permit.Attempt.ID, o.ResponseID)
 	}
 	if a.end.status == http.StatusBadRequest && len(o.RejectionBody) > 0 && a.usesAnthropicBetas() && a.forwarder != nil && a.forwarder.cloak != nil {
 		a.forwarder.cloak.RecordBetaRefusal(a.upstreamKey(), a.end.status, o.RejectionBody)
@@ -211,16 +220,20 @@ func (a *codeAttempt) observe(ctx context.Context, o codemode.Observation) {
 	if o.Successful && !a.prewarm {
 		a.health(ctx, "healthy")
 	}
+	a.end.recordTerminal(o)
+}
+
+func (r *attemptResult) recordTerminal(o codemode.Observation) {
 	if !o.Terminal {
 		return
 	}
-	if a.end.terminal && !reflect.DeepEqual(a.end.usage, o.Usage) {
-		a.end.conflicting = true
+	if r.terminal && !reflect.DeepEqual(r.usage, o.Usage) {
+		r.conflicting = true
 	}
-	a.end.terminal = true
-	a.end.usage = o.Usage
-	if a.end.conflicting {
-		a.end.usage = codemode.Usage{}
+	r.terminal = true
+	r.usage = o.Usage
+	if r.conflicting {
+		r.usage = codemode.Usage{}
 	}
 }
 
@@ -230,34 +243,40 @@ func (a *codeAttempt) finish(ctx context.Context) {
 	}
 	a.end.finished = true
 	a.flushPendingHealth(ctx)
-	if !a.end.dispatched {
-		a.outcome(ctx, codemode.Outcome{Origin: "gateway", Kind: "rejected"})
-	} else if !a.end.terminal {
+	id := a.permit.Attempt.ID
+	a.forwarder.recordCodeEnd(ctx, id, a.end.attemptResult)
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	a.forwarder.settleCodeAttempt(ctx, id, a.end.attemptResult)
+	quota.SettleKey(ctx, a.end.lease, a.end.dispatched, a.end.usage.Total, a.forwarder.log)
+	quota.SettleLease(ctx, a.end.providerLease, a.end.dispatched, settledCodeUsage(a.end.usage), a.forwarder.log)
+}
+
+func (f *Forwarder) recordCodeEnd(ctx context.Context, id string, result attemptResult) {
+	if !result.dispatched {
+		f.recordCodeOutcome(ctx, id, codemode.Outcome{Origin: "gateway", Kind: "rejected"})
+	} else if !result.terminal {
 		outcome := codemode.Outcome{Origin: "gateway", Kind: "interrupted"}
 		if errors.Is(ctx.Err(), context.Canceled) {
 			outcome.Origin, outcome.Kind = "client", "canceled"
 		}
-		a.outcome(ctx, outcome)
+		f.recordCodeOutcome(ctx, id, outcome)
 	}
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-	defer cancel()
-	var err error
-	if a.end.dispatched {
-		err = a.forwarder.ledgerAdmitter().Settle(ctx, a.permit.Attempt.ID, a.end.usage)
-	} else {
-		err = a.forwarder.ledgerAdmitter().Abort(ctx, a.permit.Attempt.ID)
-		if err != nil {
-			err = a.forwarder.ledgerAdmitter().Settle(ctx, a.permit.Attempt.ID, codemode.Usage{})
+}
+
+func (f *Forwarder) settleCodeAttempt(ctx context.Context, id string, result attemptResult) {
+	if result.dispatched {
+		if err := f.admitter.Settle(ctx, id, result.usage); err != nil && f.log != nil {
+			f.log.Warn("code accounting unavailable", "attempt_id", id)
 		}
+		return
 	}
-	if err != nil && a.forwarder != nil && a.forwarder.log != nil {
-		a.forwarder.log.Warn("code accounting unavailable", "attempt_id", a.permit.Attempt.ID)
+	if err := f.admitter.Abort(ctx, id); err == nil {
+		return
 	}
-	if a.paid != nil {
-		a.finishPaid(ctx)
+	if err := f.admitter.Settle(ctx, id, codemode.Usage{}); err != nil && f.log != nil {
+		f.log.Warn("code accounting unavailable", "attempt_id", id)
 	}
-	quota.SettleKey(ctx, a.end.lease, a.end.dispatched, a.end.usage.Total, a.forwarder.log)
-	quota.SettleLease(ctx, a.end.providerLease, a.end.dispatched, settledCodeUsage(a.end.usage), a.forwarder.log)
 }
 
 func codeProviderDemand(request codemode.Request) quota.TokenDemand {
@@ -279,16 +298,28 @@ func settledCodeUsage(usage codemode.Usage) *admission.TokenUsage {
 }
 
 func (a *codeAttempt) outcome(ctx context.Context, outcome codemode.Outcome) {
-	if a.permit.Attempt.ID == "" {
+	a.forwarder.recordCodeOutcome(ctx, a.permit.Attempt.ID, outcome)
+}
+
+func (f *Forwarder) recordCodeReference(ctx context.Context, id, responseID string) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
+	defer cancel()
+	if err := f.observer.ObserveReference(ctx, id, responseID); err != nil && f.log != nil {
+		f.log.Warn("code reference unavailable", "attempt_id", id, "error", err.Error())
+	}
+}
+
+func (f *Forwarder) recordCodeOutcome(ctx context.Context, id string, outcome codemode.Outcome) {
+	if id == "" {
 		return
 	}
 	if outcome.ObservedAt.IsZero() {
-		outcome.ObservedAt = a.forwarder.clock().UTC()
+		outcome.ObservedAt = f.clock().UTC()
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
 	defer cancel()
-	if err := a.forwarder.ledgerObserver().ObserveOutcome(ctx, a.permit.Attempt.ID, outcome); err != nil && a.forwarder.log != nil {
-		a.forwarder.log.Warn("code outcome unavailable", "attempt_id", a.permit.Attempt.ID)
+	if err := f.observer.ObserveOutcome(ctx, id, outcome); err != nil && f.log != nil {
+		f.log.Warn("code outcome unavailable", "attempt_id", id)
 	}
 }
 
@@ -308,21 +339,18 @@ func codeUnavailableClose(err error) bool {
 }
 
 func (a *codeAttempt) observeAllowanceCharge(ctx context.Context, charge json.RawMessage) {
-	if a.paid != nil || a.adapter != codemode.AdapterOpenCodeGo || a.permit.Attempt.ID == "" {
+	if a.adapter != codemode.AdapterOpenCodeGo || a.permit.Attempt.ID == "" {
 		return
 	}
 	writeCtx, cancel := a.ledgerContext(ctx)
 	defer cancel()
-	a.warnLedger("code allowance charge unavailable", a.forwarder.ledgerObserver().ObserveAllowanceCharge(writeCtx, a.permit.Attempt.ID, charge))
+	a.warnLedger("code allowance charge unavailable", a.forwarder.observer.ObserveAllowanceCharge(writeCtx, a.permit.Attempt.ID, charge))
 }
 
 func (a *codeAttempt) observeAllowance(ctx context.Context, allowance codemode.Allowance) {
-	if a.paid != nil {
-		return
-	}
 	writeCtx, cancel := a.ledgerContext(ctx)
 	defer cancel()
-	a.warnLedger("code allowance unavailable", a.forwarder.ledgerObserver().ObserveAllowance(writeCtx, a.permit.Account.ID, allowance))
+	a.warnLedger("code allowance unavailable", a.forwarder.observer.ObserveAllowance(writeCtx, a.permit.Account.ID, allowance))
 }
 
 func (a *codeAttempt) health(ctx context.Context, status string) {
@@ -330,12 +358,9 @@ func (a *codeAttempt) health(ctx context.Context, status string) {
 }
 
 func (a *codeAttempt) observeHealth(ctx context.Context, observation codemode.HealthObservation) {
-	if a.paid != nil {
-		return
-	}
 	writeCtx, cancel := a.ledgerContext(ctx)
 	defer cancel()
-	a.warnLedger("code health unavailable", a.forwarder.ledgerObserver().ObserveHealth(writeCtx, a.permit.Account.ID, observation))
+	a.warnLedger("code health unavailable", a.forwarder.observer.ObserveHealth(writeCtx, a.permit.Account.ID, observation))
 }
 
 func (a *codeAttempt) flushPendingHealth(ctx context.Context) {
@@ -361,7 +386,7 @@ func (a *codeAttempt) evictEdgeHost() {
 }
 
 func (a *codeAttempt) observeCooldownClass(ctx context.Context, o codemode.Observation) (codeadapter.Classification, bool) {
-	if a.paid != nil || len(o.RejectionBody) == 0 || a.permit.Account.ID == "" {
+	if len(o.RejectionBody) == 0 || a.permit.Account.ID == "" {
 		return codeadapter.Classification{}, false
 	}
 	adapter, ok := codeadapter.ForConnection(a.config.Kind, a.config.AuthMode, a.config.ProfileID)
@@ -394,7 +419,7 @@ func (a *codeAttempt) observeCooldownClass(ctx context.Context, o codemode.Obser
 	classification = codeadapter.WithCycleReset(classification, a.permit.Account.CycleAnchor, now)
 	writeCtx, cancel := a.ledgerContext(ctx)
 	defer cancel()
-	err := a.forwarder.ledgerObserver().ObserveCooldownClass(writeCtx, a.permit.Account.ID, a.model, classification, now)
+	err := a.forwarder.observer.ObserveCooldownClass(writeCtx, a.permit.Account.ID, a.model, classification, now)
 	a.warnLedger("code cooldown classification unavailable", err)
 	return classification, err == nil
 }
@@ -417,14 +442,7 @@ func (a *codeAttempt) response(ctx context.Context, status int, headers http.Hea
 	if headers != nil {
 		a.end.responseHeaders = headers.Clone()
 	}
-	if a.paid != nil {
-		a.paid.status = status
-	}
-	outcome := codemode.Outcome{Origin: "upstream", Kind: "headers", UpstreamStatus: &status}
-	if status >= 400 {
-		outcome.Kind = "rejected"
-	}
-	a.outcome(ctx, outcome)
+	a.outcome(ctx, codeResponseOutcome(status))
 	if status == http.StatusUnauthorized && a.forwarder != nil && a.forwarder.runtime != nil {
 		a.forwarder.runtime.CredentialRefused(a.auth.CredentialID, a.auth.GrantGeneration)
 	}
@@ -452,14 +470,9 @@ func (a *codeAttempt) response(ctx context.Context, status int, headers http.Hea
 	}
 }
 
-func bindCodeWorkload(fresh, verified keyauthority.Authority) (keyauthority.Authority, error) {
-	if fresh.WorkloadIssuerID == nil && verified.WorkloadIssuerID == nil {
-		return fresh, nil
+func codeResponseOutcome(status int) codemode.Outcome {
+	if status >= 400 {
+		return codemode.Outcome{Origin: "upstream", Kind: "rejected", UpstreamStatus: &status}
 	}
-	if fresh.WorkloadIssuerID == nil || verified.WorkloadIssuerID == nil || *fresh.WorkloadIssuerID != *verified.WorkloadIssuerID || fresh.WorkloadDigest != verified.WorkloadDigest || fresh.WorkloadMapping != verified.WorkloadMapping || fresh.WorkloadRevision != verified.WorkloadRevision {
-		return fresh, codemode.Refuse(409, "code_workload_changed")
-	}
-	current := fresh.WithRequestContext(fresh.Attribution, verified.EndUserDigest)
-	current.ExpiresAt = verified.ExpiresAt
-	return current, nil
+	return codemode.Outcome{Origin: "upstream", Kind: "headers", UpstreamStatus: &status}
 }

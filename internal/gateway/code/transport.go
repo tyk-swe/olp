@@ -58,34 +58,26 @@ func (f *Forwarder) resolveNetworkSecret(ctx context.Context, rel *release.Relea
 	return secret, nil
 }
 
-func (f *Forwarder) codeClient(ctx context.Context, rel *release.Release, cfg routing.Configuration, providerID string) (*http.Client, error) {
-	secret, err := f.resolveNetworkSecret(ctx, rel, cfg, providerID)
-	if err != nil {
-		return nil, err
-	}
-	client, err := f.egress.RawConnectionClient(cfg.Options.Network, secret, f.headerTimeout)
-	if err != nil {
-		return nil, code.Refuse(502, "code_connection_invalid")
-	}
-	return client, nil
+func (f *Forwarder) codePooledClient(ctx context.Context, rel *release.Release, attempt *codeAttempt, fp egress.FingerprintConfig) (*http.Client, bool, error) {
+	return f.pooledClient(ctx, rel, attempt.config, attempt.permit.Account.ProviderID, attempt.scopeKey(), fp)
 }
 
-func (f *Forwarder) codePooledClient(ctx context.Context, rel *release.Release, attempt *codeAttempt, fp egress.FingerprintConfig) (*http.Client, bool, error) {
-	secret, err := f.resolveNetworkSecret(ctx, rel, attempt.config, attempt.providerID())
+func (f *Forwarder) pooledClient(ctx context.Context, rel *release.Release, cfg routing.Configuration, providerID, scope string, fp egress.FingerprintConfig) (*http.Client, bool, error) {
+	secret, err := f.resolveNetworkSecret(ctx, rel, cfg, providerID)
 	if err != nil {
 		return nil, false, err
 	}
 	if f.pool == nil {
-		client, rawErr := f.egress.RawConnectionClient(attempt.config.Options.Network, secret, f.headerTimeout)
+		client, rawErr := f.egress.RawConnectionClient(cfg.Options.Network, secret, f.headerTimeout)
 		if rawErr != nil {
 			return nil, false, code.Refuse(502, "code_connection_invalid")
 		}
 		return client, false, nil
 	}
 	client, err := f.pool.Client(
-		attempt.scopeKey(),
+		scope,
 		fp,
-		egress.WithConnectionOptions(attempt.config.Options.Network),
+		egress.WithConnectionOptions(cfg.Options.Network),
 		egress.WithNetworkSecret(secret),
 		egress.WithResponseHeaderTimeout(f.headerTimeout),
 	)
@@ -96,7 +88,7 @@ func (f *Forwarder) codePooledClient(ctx context.Context, rel *release.Release, 
 }
 
 func (f *Forwarder) codeWebSocketClient(ctx context.Context, rel *release.Release, attempt *codeAttempt) (*http.Client, error) {
-	secret, err := f.resolveNetworkSecret(ctx, rel, attempt.config, attempt.providerID())
+	secret, err := f.resolveNetworkSecret(ctx, rel, attempt.config, attempt.permit.Account.ProviderID)
 	if err != nil {
 		return nil, err
 	}

@@ -46,9 +46,6 @@ func readTranslatedRejection(ctx context.Context, body io.ReadCloser, limit int6
 }
 
 func (a *codeAttempt) recover(ctx context.Context, response *http.Response, route code.Route, previous *sessions.Recovery, translated bool) (*sessions.Recovery, error) {
-	if a.paid != nil {
-		return nil, nil
-	}
 	ordinal := recoveryOrdinal(previous)
 	if route.InitialRecoveryAttempts < 1 || response.StatusCode != 401 && response.StatusCode != 429 || ctx.Err() != nil {
 		return nil, nil
@@ -74,7 +71,7 @@ func (a *codeAttempt) recover(ctx context.Context, response *http.Response, rout
 	if !ok || !proven {
 		return nil, nil
 	}
-	if err := a.forwarder.ledgerAdmitter().ConfirmNonexecution(ctx, a.permit.Attempt.ID, response.StatusCode); err != nil {
+	if err := a.forwarder.admitter.ConfirmNonexecution(ctx, a.permit.Attempt.ID, response.StatusCode); err != nil {
 		return nil, nil
 	}
 	rejection = codeadapter.RejectionWithCycleReset(rejection, a.permit.Account.CycleAnchor, a.forwarder.clock().UTC())
@@ -95,7 +92,7 @@ func (a *codeAttempt) recover(ctx context.Context, response *http.Response, rout
 		return nil, nil
 	}
 	if rejection.Class == upstream.Credential {
-		if err := a.forwarder.ledgerObserver().ObserveCooldown(ctx, a.permit.Account.ID, rejection.RetryAt); err != nil {
+		if err := a.forwarder.observer.ObserveCooldown(ctx, a.permit.Account.ID, rejection.RetryAt); err != nil {
 			return nil, nil
 		}
 	}

@@ -42,12 +42,12 @@ func threadStatusForwarder(t *testing.T, ledger *fakeCodeLedger, now time.Time, 
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &Forwarder{
-		gate:    ingress.NewGate(key, concurrency.NewPool(4), nil, 0, func() time.Time { return now }),
-		ledger:  ledger,
-		runtime: threadStatusRuntime{current: snapshot},
-		now:     func() time.Time { return now },
-	}, route
+	return New(Dependencies{
+		Services: Services{Ledger: ledger},
+		Gate:     ingress.NewGate(key, concurrency.NewPool(4), nil, 0, func() time.Time { return now }),
+		Runtime:  threadStatusRuntime{current: snapshot},
+		Now:      func() time.Time { return now },
+	}), route
 }
 
 func TestCodeThreadStatusReturnsLedgerStatusWithoutDispatch(t *testing.T) {

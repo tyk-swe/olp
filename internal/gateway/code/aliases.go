@@ -17,7 +17,29 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 )
 
+type nativeResponseObserver interface {
+	observe(context.Context, code.Observation)
+	observeUnary(context.Context, []byte)
+	outcome(context.Context, code.Outcome)
+	response(context.Context, int, http.Header)
+	transportFailed(context.Context, error)
+}
+
+type nativeResponse struct {
+	nativeResponseObserver
+	body               io.Reader
+	result             *attemptResult
+	observer           wire.Observer
+	protocol           code.Protocol
+	model, publicModel string
+}
+
 func (a *codeAttempt) deliverNativeResponse(ctx context.Context, w http.ResponseWriter, response *http.Response, acceptEncoding string, uncloaker cloak.ResponseUncloaker) {
+	delivery := nativeResponse{nativeResponseObserver: a, body: response.Body, result: &a.end.attemptResult, observer: a.observer, protocol: a.endpoint.Protocol, model: a.model, publicModel: a.publicModel}
+	delivery.deliver(ctx, w, response, acceptEncoding, uncloaker)
+}
+
+func (a nativeResponse) deliver(ctx context.Context, w http.ResponseWriter, response *http.Response, acceptEncoding string, uncloaker cloak.ResponseUncloaker) {
 	streaming := strings.HasPrefix(strings.ToLower(response.Header.Get("Content-Type")), "text/event-stream")
 	needsDecode := !callerAcceptsEncoding(acceptEncoding, response.Header.Get("Content-Encoding"))
 	needsTransform := a.model != a.publicModel || uncloaker != nil || needsDecode
@@ -27,15 +49,12 @@ func (a *codeAttempt) deliverNativeResponse(ctx context.Context, w http.Response
 	}
 	copyResponseHeaders(w, response, needsTransform)
 	w.WriteHeader(response.StatusCode)
-	meteredResponse, finishUsage := a.meterPaidResponse(response)
-	defer finishUsage()
-	defer func() { _ = meteredResponse.Body.Close() }()
 	if needsTransform {
-		if err := a.copyTransformedStream(ctx, w, meteredResponse, uncloaker); err != nil {
+		if err := a.copyTransformedStream(ctx, w, response, uncloaker); err != nil {
 			a.transportFailed(ctx, err)
 		}
 	} else {
-		a.copyRawResponse(ctx, w, meteredResponse, streaming)
+		a.copyRawResponse(ctx, w, response, streaming)
 	}
 	copyResponseTrailers(w, response)
 }
@@ -108,7 +127,7 @@ func copyResponseTrailers(w http.ResponseWriter, response *http.Response) {
 	}
 }
 
-func (a *codeAttempt) writeFlushed(ctx context.Context, rc *http.ResponseController, w http.ResponseWriter, body []byte) bool {
+func (a nativeResponse) writeFlushed(ctx context.Context, rc *http.ResponseController, w http.ResponseWriter, body []byte) bool {
 	_ = rc.SetWriteDeadline(time.Now().Add(fault.ResponseWriteTimeout))
 	if _, err := w.Write(body); err != nil {
 		a.outcome(ctx, code.Outcome{Origin: "client", Kind: "canceled"})
@@ -121,11 +140,8 @@ func (a *codeAttempt) writeFlushed(ctx context.Context, rc *http.ResponseControl
 	return true
 }
 
-func (a *codeAttempt) deliverTransformedUnary(ctx context.Context, w http.ResponseWriter, response *http.Response, uncloaker cloak.ResponseUncloaker) {
-	meteredResponse, finishUsage := a.meterPaidResponse(response)
-	defer finishUsage()
-	defer func() { _ = meteredResponse.Body.Close() }()
-	reader, err := wire.OpenDecoder(meteredResponse.Body, response.Header.Get("Content-Encoding"), wire.MaxBody)
+func (a nativeResponse) deliverTransformedUnary(ctx context.Context, w http.ResponseWriter, response *http.Response, uncloaker cloak.ResponseUncloaker) {
+	reader, err := wire.OpenDecoder(a.body, response.Header.Get("Content-Encoding"), wire.MaxBody)
 	if err != nil {
 		a.transportFailed(ctx, code.Refuse(502, "code_upstream_invalid"))
 		w.WriteHeader(http.StatusBadGateway)
@@ -162,8 +178,8 @@ func (a *codeAttempt) deliverTransformedUnary(ctx context.Context, w http.Respon
 	copyResponseTrailers(w, response)
 }
 
-func (a *codeAttempt) copyTransformedStream(ctx context.Context, w http.ResponseWriter, response *http.Response, uncloaker cloak.ResponseUncloaker) error {
-	reader, err := wire.OpenDecoder(response.Body, response.Header.Get("Content-Encoding"), wire.MaxBody)
+func (a nativeResponse) copyTransformedStream(ctx context.Context, w http.ResponseWriter, response *http.Response, uncloaker cloak.ResponseUncloaker) error {
+	reader, err := wire.OpenDecoder(a.body, response.Header.Get("Content-Encoding"), wire.MaxBody)
 	if err != nil {
 		return code.Refuse(502, "code_upstream_invalid")
 	}
@@ -182,7 +198,7 @@ func (a *codeAttempt) copyTransformedStream(ctx context.Context, w http.Response
 		if frame.HasData {
 			a.observe(ctx, a.observer.Event(frame.Data))
 		}
-		out := transformSSEFrame(frame, a.endpoint.Protocol, a.model, a.publicModel, uncloaker)
+		out := transformSSEFrame(frame, a.protocol, a.model, a.publicModel, uncloaker)
 		if !a.writeFlushed(ctx, rc, w, out) {
 			return nil
 		}
@@ -212,7 +228,7 @@ func reparseSingleFrame(raw []byte) (sse.RawFrame, error) {
 	return sse.NewRawDecoder(bytes.NewReader(raw), wire.MaxBody).Next()
 }
 
-func (a *codeAttempt) copyRawResponse(ctx context.Context, w http.ResponseWriter, response *http.Response, streaming bool) {
+func (a nativeResponse) copyRawResponse(ctx context.Context, w http.ResponseWriter, response *http.Response, streaming bool) {
 	encoded := response.Header.Get("Content-Encoding")
 	events := wire.NewEvents(wire.MaxBody, func(data []byte) { a.observe(ctx, a.observer.Event(data)) })
 	var observed []byte
@@ -220,7 +236,7 @@ func (a *codeAttempt) copyRawResponse(ctx context.Context, w http.ResponseWriter
 	buffer := make([]byte, 32<<10)
 	rc := http.NewResponseController(w)
 	for {
-		n, err := response.Body.Read(buffer)
+		n, err := a.body.Read(buffer)
 		if n > 0 {
 			part := buffer[:n]
 			if streaming && (encoded == "" || encoded == "identity") {
@@ -249,7 +265,7 @@ func (a *codeAttempt) copyRawResponse(ctx context.Context, w http.ResponseWriter
 			}
 			if err == io.EOF {
 				a.finishCodeStream(ctx)
-			} else if !a.end.terminal && ctx.Err() == nil {
+			} else if !a.result.terminal && ctx.Err() == nil {
 				a.outcome(ctx, code.Outcome{Origin: "gateway", Kind: "transport_error"})
 			}
 			return
@@ -257,13 +273,13 @@ func (a *codeAttempt) copyRawResponse(ctx context.Context, w http.ResponseWriter
 	}
 }
 
-func (a *codeAttempt) finishCodeStream(ctx context.Context) {
-	if !a.end.terminal {
+func (a nativeResponse) finishCodeStream(ctx context.Context) {
+	if !a.result.terminal {
 		if observation, ok := a.observer.Finish(); ok {
 			a.observe(ctx, observation)
 		}
 	}
-	if !a.end.terminal && ctx.Err() == nil {
+	if !a.result.terminal && ctx.Err() == nil {
 		a.outcome(ctx, code.Outcome{Origin: "upstream", Kind: "incomplete"})
 	}
 }

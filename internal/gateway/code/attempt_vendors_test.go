@@ -33,7 +33,7 @@ func glmAttempt(t *testing.T, ledger *fakeCodeLedger, now time.Time, path string
 	if !ok {
 		t.Fatal("glm endpoint missing")
 	}
-	server := &Forwarder{now: func() time.Time { return now }, log: slog.New(slog.NewTextHandler(io.Discard, nil)), ledger: ledger}
+	server := &Forwarder{now: func() time.Time { return now }, log: slog.New(slog.NewTextHandler(io.Discard, nil)), admitter: ledger, observer: ledger}
 	return &codeAttempt{
 		attemptSpec: attemptSpec{
 			forwarder:   server,
@@ -110,7 +110,7 @@ func qwenAttempt(t *testing.T, ledger *fakeCodeLedger, now time.Time, anchor *st
 	if !ok {
 		t.Fatal("qwen messages endpoint missing")
 	}
-	server := &Forwarder{now: func() time.Time { return now }, log: slog.New(slog.NewTextHandler(io.Discard, nil)), ledger: ledger}
+	server := &Forwarder{now: func() time.Time { return now }, log: slog.New(slog.NewTextHandler(io.Discard, nil)), admitter: ledger, observer: ledger}
 	return &codeAttempt{
 		attemptSpec: attemptSpec{
 			forwarder:   server,
@@ -189,7 +189,7 @@ func minimaxAttempt(t *testing.T, ledger *fakeCodeLedger, now time.Time, path st
 	if !ok {
 		t.Fatal("minimax endpoint missing")
 	}
-	server := &Forwarder{now: func() time.Time { return now }, log: slog.New(slog.NewTextHandler(io.Discard, nil)), ledger: ledger}
+	server := &Forwarder{now: func() time.Time { return now }, log: slog.New(slog.NewTextHandler(io.Discard, nil)), admitter: ledger, observer: ledger}
 	return &codeAttempt{
 		attemptSpec: attemptSpec{
 			forwarder:   server,
@@ -291,7 +291,7 @@ func kimiAttempt(t *testing.T, ledger *fakeCodeLedger, now time.Time, path strin
 	if !ok {
 		t.Fatal("kimi endpoint missing")
 	}
-	server := &Forwarder{now: func() time.Time { return now }, log: slog.New(slog.NewTextHandler(io.Discard, nil)), ledger: ledger}
+	server := &Forwarder{now: func() time.Time { return now }, log: slog.New(slog.NewTextHandler(io.Discard, nil)), admitter: ledger, observer: ledger}
 	return &codeAttempt{
 		attemptSpec: attemptSpec{
 			forwarder:   server,
@@ -414,11 +414,14 @@ func TestCodeAttemptStoresAllowanceChargeOnlyForOpenCodeGo(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			ledger := &chargeLedger{}
-			attempt := &codeAttempt{attemptSpec: attemptSpec{forwarder: &Forwarder{ledger: ledger}, adapter: tc.adapter, permit: sessions.Permit{Attempt: code.Attempt{ID: "attempt-1"}}}}
+			attempt := &codeAttempt{attemptSpec: attemptSpec{forwarder: &Forwarder{observer: ledger}, adapter: tc.adapter, permit: sessions.Permit{Attempt: code.Attempt{ID: "attempt-1"}}}}
+			observation := code.Observation{Terminal: true, AllowanceCharge: reported}
 			if tc.paid {
-				attempt.paid = &paidCodeAttempt{}
+				paid := &paidAttempt{forwarder: attempt.forwarder, attemptID: attempt.permit.Attempt.ID}
+				paid.observe(t.Context(), observation)
+			} else {
+				attempt.observe(t.Context(), observation)
 			}
-			attempt.observe(t.Context(), code.Observation{Terminal: true, AllowanceCharge: reported})
 			if tc.want && (ledger.attempt != "attempt-1" || string(ledger.charge) != string(reported)) {
 				t.Fatalf("ledger = %s %s, want the reported charge on attempt-1", ledger.attempt, ledger.charge)
 			}
@@ -431,7 +434,7 @@ func TestCodeAttemptStoresAllowanceChargeOnlyForOpenCodeGo(t *testing.T) {
 
 func TestCodeAttemptLastTerminalChargeWins(t *testing.T) {
 	ledger := &chargeLedger{}
-	attempt := &codeAttempt{attemptSpec: attemptSpec{forwarder: &Forwarder{ledger: ledger}, adapter: code.AdapterOpenCodeGo, permit: sessions.Permit{Attempt: code.Attempt{ID: "attempt-1"}}}}
+	attempt := &codeAttempt{attemptSpec: attemptSpec{forwarder: &Forwarder{observer: ledger}, adapter: code.AdapterOpenCodeGo, permit: sessions.Permit{Attempt: code.Attempt{ID: "attempt-1"}}}}
 	attempt.observe(t.Context(), code.Observation{Terminal: true, AllowanceCharge: json.RawMessage(`{"billing_source":"go","allowance":0.001}`)})
 	terminal := json.RawMessage(`{"billing_source":"go","allowance":0.0021}`)
 	attempt.observe(t.Context(), code.Observation{Terminal: true, AllowanceCharge: terminal})

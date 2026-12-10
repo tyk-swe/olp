@@ -1,4 +1,4 @@
-package code
+package research
 
 import (
 	"context"
@@ -9,6 +9,7 @@ import (
 	"github.com/tyk-swe/olp/internal/code"
 	"github.com/tyk-swe/olp/internal/code/adapter"
 	"github.com/tyk-swe/olp/internal/code/plans"
+	"github.com/tyk-swe/olp/internal/gateway/code/internal/requestpolicy"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/ingress"
 	"github.com/tyk-swe/olp/internal/gateway/quota"
@@ -29,13 +30,13 @@ type researchAttempt struct {
 	dispatched           bool
 }
 
-func (f *Forwarder) prepareResearch(r *http.Request, release *release.Release, route code.Route, service string, authority keyauthority.Authority, notification bool) (*researchAttempt, error) {
+func (h *Handler) prepareResearch(r *http.Request, release *release.Release, route code.Route, service string, authority keyauthority.Authority, notification bool) (*researchAttempt, error) {
 	ctx := r.Context()
-	fresh, account, err := f.researchAuthority(r, route, service, authority)
+	fresh, account, err := h.researchAuthority(r, route, service, authority)
 	if err != nil {
 		return nil, err
 	}
-	a := &researchAttempt{log: f.log, account: account}
+	a := &researchAttempt{log: h.log, account: account}
 	prepared := false
 	defer func() {
 		if !prepared {
@@ -46,7 +47,7 @@ func (f *Forwarder) prepareResearch(r *http.Request, release *release.Release, r
 	streamAuthority := fresh
 	control := notification || r.Method == http.MethodGet
 	fresh = quota.RequestRateAuthority(fresh, control)
-	a.lease, failure = f.admission.ReserveCodeRate(ctx, fresh, 0, researchTimeout+time.Minute, route.Slug)
+	a.lease, failure = h.admission.ReserveCodeRate(ctx, fresh, 0, researchTimeout+time.Minute, route.Slug)
 	if failure != nil {
 		return nil, code.Refuse(failure.Status, "code_rate_limited")
 	}
@@ -66,17 +67,17 @@ func (f *Forwarder) prepareResearch(r *http.Request, release *release.Release, r
 		}
 		limited.Options.Limits = &copy
 	}
-	a.providerLease, failure = f.admission.ReserveCodeProvider(ctx, account.ProviderID, limited, quota.TokenDemand{}, researchTimeout+time.Minute)
+	a.providerLease, failure = h.admission.ReserveCodeProvider(ctx, account.ProviderID, limited, quota.TokenDemand{}, researchTimeout+time.Minute)
 	if failure != nil {
 		return nil, code.Refuse(failure.Status, "code_provider_rate_limited")
 	}
 	if r.Method == http.MethodGet {
-		a.streamLease, failure = f.admission.ReserveResearchStream(ctx, streamAuthority, route.Slug, service, account.ProviderID, a.config.Options.Limits, researchTimeout)
+		a.streamLease, failure = h.admission.ReserveResearchStream(ctx, streamAuthority, route.Slug, service, account.ProviderID, a.config.Options.Limits, researchTimeout)
 		if failure != nil {
 			return nil, code.Refuse(failure.Status, "code_research_stream_limited")
 		}
 	}
-	a.auth, err = f.researchAuthorization(ctx, a.config, account, service)
+	a.auth, err = h.researchAuthorization(ctx, a.config, account, service)
 	if err != nil {
 		return nil, err
 	}
@@ -85,22 +86,22 @@ func (f *Forwarder) prepareResearch(r *http.Request, release *release.Release, r
 	return a, nil
 }
 
-func (f *Forwarder) researchAuthority(r *http.Request, route code.Route, service string, authority keyauthority.Authority) (keyauthority.Authority, code.Account, error) {
+func (h *Handler) researchAuthority(r *http.Request, route code.Route, service string, authority keyauthority.Authority) (keyauthority.Authority, code.Account, error) {
 	ctx := r.Context()
-	fresh, account, err := f.research.AuthorizeResearch(ctx, route, authority.ID, service)
+	fresh, account, err := h.ledger.AuthorizeResearch(ctx, route, authority.ID, service)
 	if err != nil {
 		return fresh, account, err
 	}
 	if fresh.ID != authority.ID || account.ID != route.Tools.AccountID || account.ProjectID != route.ProjectID {
 		return fresh, account, code.Refuse(403, "code_research_account_unavailable")
 	}
-	current, err := bindCodeWorkload(fresh, authority)
+	current, err := requestpolicy.BindWorkload(fresh, authority)
 	if err != nil {
 		return fresh, account, err
 	}
-	failure := f.gate.CheckKeyAddress(r, current)
+	failure := h.gate.CheckKeyAddress(r, current)
 	if failure == nil {
-		current, failure = f.gate.IdentifyEndUser(r, current)
+		current, failure = h.gate.IdentifyEndUser(r, current)
 	}
 	if failure != nil {
 		return current, account, code.Refuse(failure.Status, "code_permission_denied")
@@ -114,8 +115,8 @@ func (f *Forwarder) researchAuthority(r *http.Request, route code.Route, service
 	return current, account, nil
 }
 
-func (f *Forwarder) researchAuthorization(ctx context.Context, config routing.Configuration, account code.Account, service string) (code.Authorization, error) {
-	auth, err := f.researchAuth.AuthorizeResearch(ctx, config, account, service)
+func (h *Handler) researchAuthorization(ctx context.Context, config routing.Configuration, account code.Account, service string) (code.Authorization, error) {
+	auth, err := h.authorizer.AuthorizeResearch(ctx, config, account, service)
 	if err != nil {
 		return auth, err
 	}

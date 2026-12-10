@@ -4,16 +4,7 @@ import (
 	"net/http"
 
 	"github.com/tyk-swe/olp/internal/domain/protocols"
-	"github.com/tyk-swe/olp/internal/gateway/duplex"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
-)
-
-var (
-	errDuplexProviderError  = duplex.ErrProviderError
-	errDuplexProtocol       = duplex.ErrProtocol
-	errDuplexClientProtocol = duplex.ErrClientProtocol
-	errDuplexClientClosed   = duplex.ErrClientClosed
-	errDuplexIncomplete     = duplex.ErrIncomplete
 )
 
 type surface struct{ kernel *kernel.Server }

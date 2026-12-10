@@ -80,34 +80,34 @@ func (s surface) relayNativeDuplex(ctx context.Context, x *kernel.Call, p *kerne
 
 func (st *duplexRelay) onClientFrame(kind websocket.MessageType, payload []byte) ([]byte, error) {
 	if kind != websocket.MessageText {
-		return nil, errDuplexClientProtocol
+		return nil, duplexrelay.ErrClientProtocol
 	}
 	if err := st.observer.ClientFrame(payload); err != nil {
-		return nil, fmt.Errorf("%w: %v", errDuplexClientProtocol, err)
+		return nil, fmt.Errorf("%w: %v", duplexrelay.ErrClientProtocol, err)
 	}
 	return payload, nil
 }
 
 func (st *duplexRelay) onProviderFrame(kind websocket.MessageType, payload []byte) (duplexrelay.FrameAction, error) {
 	if kind != websocket.MessageText {
-		return duplexrelay.FrameAction{}, errDuplexProtocol
+		return duplexrelay.FrameAction{}, duplexrelay.ErrProtocol
 	}
 	frame, err := st.observer.ServerFrame(payload)
 	if err != nil {
-		return duplexrelay.FrameAction{}, fmt.Errorf("%w: %v", errDuplexProtocol, err)
+		return duplexrelay.FrameAction{}, fmt.Errorf("%w: %v", duplexrelay.ErrProtocol, err)
 	}
 	if !frame.ProviderError {
 		return duplexrelay.FrameAction{Payload: payload}, nil
 	}
 	doc, parseErr := oif.ParseJSON(payload, oif.Limits{MaxBytes: st.maxBytes})
 	if parseErr != nil {
-		return duplexrelay.FrameAction{}, fmt.Errorf("%w: provider error could not be parsed", errDuplexProtocol)
+		return duplexrelay.FrameAction{}, fmt.Errorf("%w: provider error could not be parsed", duplexrelay.ErrProtocol)
 	}
 	scrubbed, redactErr := fault.RedactNativeFailureDocument(doc, st.x.Sensitive())
 	if redactErr != nil {
-		return duplexrelay.FrameAction{}, fmt.Errorf("%w: provider error could not be redacted", errDuplexProtocol)
+		return duplexrelay.FrameAction{}, fmt.Errorf("%w: provider error could not be redacted", duplexrelay.ErrProtocol)
 	}
-	return duplexrelay.FrameAction{Payload: scrubbed.Bytes(), StopErr: errDuplexProviderError}, nil
+	return duplexrelay.FrameAction{Payload: scrubbed.Bytes(), StopErr: duplexrelay.ErrProviderError}, nil
 }
 
 func (st *duplexRelay) reauthorize(ctx context.Context) (string, error) {
@@ -118,10 +118,10 @@ func (st *duplexRelay) resolveClose(first duplexrelay.Result) (websocket.StatusC
 	err := first.FirstErr
 	code := websocket.CloseStatus(err)
 	if st.transport == duplex.TransportBedrockBidi && !first.ClientFailed && st.observer.PendingResponse() && (code == websocket.StatusNormalClosure || code == websocket.StatusGoingAway) {
-		err = fmt.Errorf("%w: %v", errDuplexIncomplete, err)
+		err = fmt.Errorf("%w: %v", duplexrelay.ErrIncomplete, err)
 		code = websocket.StatusInternalError
 	}
-	if errors.Is(err, errDuplexProviderError) {
+	if errors.Is(err, duplexrelay.ErrProviderError) {
 		code = websocket.StatusInternalError
 	}
 	if code < 0 {
@@ -132,7 +132,7 @@ func (st *duplexRelay) resolveClose(first duplexrelay.Result) (websocket.StatusC
 
 func (st *duplexRelay) finalize(res duplexrelay.Result) (*wire.Usage, bool, error) {
 	if st.transport == duplex.TransportBedrockBidi && res.ClientFailed && !errors.Is(res.FirstErr, context.Canceled) && !errors.Is(res.FirstErr, context.DeadlineExceeded) && (st.observer.PendingResponse() || res.DeliveryFailed) {
-		return st.observer.Usage(), false, fmt.Errorf("%w: %v", errDuplexClientClosed, res.FirstErr)
+		return st.observer.Usage(), false, fmt.Errorf("%w: %v", duplexrelay.ErrClientClosed, res.FirstErr)
 	}
 	if res.CloseCode == websocket.StatusNormalClosure || res.CloseCode == websocket.StatusGoingAway {
 		return st.observer.Usage(), st.observer.Complete(), nil

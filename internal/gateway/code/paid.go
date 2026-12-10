@@ -6,54 +6,62 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
+	"strings"
 	"time"
 
 	"go.opentelemetry.io/otel/trace"
 
-	"github.com/tyk-swe/olp/internal/code/sessions"
-	providerconfig "github.com/tyk-swe/olp/internal/connectors/config"
-	"github.com/tyk-swe/olp/internal/providers/catalog"
-	"github.com/tyk-swe/olp/internal/usage/rates"
-
 	"github.com/tyk-swe/olp/internal/code"
 	"github.com/tyk-swe/olp/internal/code/adapter"
+	"github.com/tyk-swe/olp/internal/code/cloak"
+	"github.com/tyk-swe/olp/internal/code/sessions"
+	codewire "github.com/tyk-swe/olp/internal/code/wire"
 	"github.com/tyk-swe/olp/internal/connectors"
+	providerconfig "github.com/tyk-swe/olp/internal/connectors/config"
 	"github.com/tyk-swe/olp/internal/domain/operations/tokenization/estimate"
 	"github.com/tyk-swe/olp/internal/domain/protocols"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
+	"github.com/tyk-swe/olp/internal/gateway/code/internal/requestpolicy"
+	"github.com/tyk-swe/olp/internal/gateway/events"
+	"github.com/tyk-swe/olp/internal/gateway/ingress"
+	"github.com/tyk-swe/olp/internal/gateway/quota"
 	"github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/limits"
 	"github.com/tyk-swe/olp/internal/limits/admission"
 	"github.com/tyk-swe/olp/internal/platform/egress"
+	"github.com/tyk-swe/olp/internal/providers/catalog"
 	"github.com/tyk-swe/olp/internal/release"
-
-	"github.com/tyk-swe/olp/internal/gateway/events"
-	"github.com/tyk-swe/olp/internal/gateway/ingress"
-	"github.com/tyk-swe/olp/internal/gateway/quota"
 	"github.com/tyk-swe/olp/internal/routing"
 	"github.com/tyk-swe/olp/internal/usage"
+	"github.com/tyk-swe/olp/internal/usage/rates"
 )
 
-type paidCodeAttempt struct {
-	sensitive     egress.Sensitive
-	provider      routing.Provider
-	slot          routing.Slot
-	connector     connectors.Config
-	family        wire.Format
-	route         code.Route
-	release       *release.Release
-	authority     authority.Authority
-	targetLease   *quota.TargetReservation
-	demand        quota.TokenDemand
-	supplyLeases  []*admission.Lease
-	price         *rates.RoutingPrice
-	discount      *rates.RoutingDiscount
-	card          *rates.RoutingCardRevision
-	started       time.Time
-	status        int
-	usage         *wire.Usage
-	usageComplete bool
-	stream        bool
+type paidAttempt struct {
+	forwarder            *Forwarder
+	end                  attemptResult
+	attemptID            string
+	lease                *admission.Lease
+	observer             codewire.Observer
+	model, publicModel   string
+	credentialGeneration int64
+	sensitive            egress.Sensitive
+	provider             routing.Provider
+	slot                 routing.Slot
+	connector            connectors.Config
+	family               wire.Format
+	route                code.Route
+	release              *release.Release
+	authority            authority.Authority
+	targetLease          *quota.TargetReservation
+	demand               quota.TokenDemand
+	supplyLeases         []*admission.Lease
+	price                *rates.RoutingPrice
+	discount             *rates.RoutingDiscount
+	card                 *rates.RoutingCardRevision
+	started              time.Time
+	usage                *wire.Usage
+	usageComplete        bool
+	stream               bool
 }
 
 func codeFamily(protocol code.Protocol) wire.Format {
@@ -140,7 +148,7 @@ func (f *Forwarder) resolvePaidCodeTarget(req codeRequest, operation code.Operat
 	return paidCodePricing{provider: provider, slot: slot, family: family, stream: parsed.Stream, demand: demand, now: now, price: price, discount: discount, card: card, cost: cost, charge: charge}, nil
 }
 
-func (f *Forwarder) preparePaidCode(req codeRequest, operation code.Operation, verified authority.Authority, recovery *sessions.Recovery, fallback bool) (*codeAttempt, error) {
+func (f *Forwarder) preparePaidCode(req codeRequest, operation code.Operation, verified authority.Authority, recovery *sessions.Recovery, fallback bool) (*paidAttempt, error) {
 	priced, err := f.resolvePaidCodeTarget(req, operation, verified, fallback)
 	if err != nil {
 		return nil, err
@@ -149,21 +157,16 @@ func (f *Forwarder) preparePaidCode(req codeRequest, operation code.Operation, v
 	if labelErr != nil {
 		return nil, code.Refuse(labelErr.Status, "code_"+labelErr.Code)
 	}
-	permit, err := f.ledgerPaid().AdmitPaid(req.r.Context(), sessions.PaidAdmission{Admission: sessions.Admission{Route: req.route, APIKeyID: verified.ID, EndUserDigest: verified.EndUserDigest, Attribution: labels, Operation: operation, PreviousResponse: req.observation.PreviousResponse, InitialRecovery: req.observation.Recoverable, Recovery: recovery, ModelSource: req.release.Snapshot(), ModelPath: req.inbound.path, ModelTransport: req.transport}, Fallback: fallback, Authority: verified, Provider: priced.provider, Slot: priced.slot})
+	permit, err := f.paidLedger.AdmitPaid(req.r.Context(), sessions.PaidAdmission{Admission: sessions.Admission{Route: req.route, APIKeyID: verified.ID, EndUserDigest: verified.EndUserDigest, Attribution: labels, Operation: operation, PreviousResponse: req.observation.PreviousResponse, InitialRecovery: req.observation.Recoverable, Recovery: recovery, ModelSource: req.release.Snapshot(), ModelPath: req.inbound.path, ModelTransport: req.transport}, Fallback: fallback, Authority: verified, Provider: priced.provider, Slot: priced.slot})
 	if err != nil {
 		return nil, err
 	}
-	a := &codeAttempt{
-		attemptSpec: attemptSpec{
-			forwarder:   f,
-			model:       operation.Model,
-			publicModel: operation.PublicModel(),
-			permit:      sessions.Permit{Authority: permit.Authority, Attempt: permit.Attempt},
-			endpoint:    adapter.Endpoint{Protocol: req.inbound.protocol, ClientPath: req.inbound.path},
-			config:      paidCodeConfiguration(priced.provider),
-		},
+	a := &paidAttempt{
+		forwarder: f, attemptID: permit.Attempt.ID, model: operation.Model, publicModel: operation.PublicModel(),
 		observer: codeObserver(adapter.Endpoint{Protocol: req.inbound.protocol}, req.observation.ChatChoices),
-		paid:     &paidCodeAttempt{provider: priced.provider, slot: priced.slot, connector: priced.provider.Connector(), family: priced.family, route: req.route, release: req.release, authority: permit.Authority, price: priced.price, discount: priced.discount, card: priced.card, started: priced.now, stream: priced.stream},
+		provider: priced.provider, slot: priced.slot, connector: priced.provider.Connector(), family: priced.family,
+		route: req.route, release: req.release, authority: permit.Authority, price: priced.price,
+		discount: priced.discount, card: priced.card, started: priced.now, stream: priced.stream,
 	}
 	ready := false
 	defer func() {
@@ -171,19 +174,20 @@ func (f *Forwarder) preparePaidCode(req codeRequest, operation code.Operation, v
 			a.finish(req.r.Context())
 		}
 	}()
-	if err := f.reservePaidCodeAttempt(req.r, a, verified, labels, req.route, priced, permit.Attempt.ID); err != nil {
+	if err := a.reserve(req.r, verified, labels, priced); err != nil {
 		return nil, err
 	}
 	ready = true
 	return a, nil
 }
 
-func (f *Forwarder) reservePaidCodeAttempt(r *http.Request, a *codeAttempt, verified authority.Authority, labels map[string]string, route code.Route, priced paidCodePricing, attemptID string) error {
-	current, err := bindCodeWorkload(a.paid.authority, verified)
+func (a *paidAttempt) reserve(r *http.Request, verified authority.Authority, labels map[string]string, priced paidCodePricing) error {
+	f := a.forwarder
+	current, err := requestpolicy.BindWorkload(a.authority, verified)
 	if err != nil {
 		return err
 	}
-	a.paid.authority = current
+	a.authority = current
 	if failure := f.gate.CheckKeyAddress(r, current); failure != nil {
 		return code.Refuse(failure.Status, "code_ip_not_allowed")
 	}
@@ -191,24 +195,24 @@ func (f *Forwarder) reservePaidCodeAttempt(r *http.Request, a *codeAttempt, veri
 	if failure != nil || fresh.EndUserDigest != verified.EndUserDigest {
 		return code.Refuse(403, "code_end_user_invalid")
 	}
-	a.paid.authority = fresh.WithRequestContext(labels, fresh.EndUserDigest)
-	hold := quota.CostReservation{Amount: priced.cost.String(), Charge: priced.charge.String(), RequestID: attemptID}
-	lease, failure := f.admission.ReserveKeyCosted(r.Context(), &a.paid.authority, "code", priced.demand.Tokens(), codeGenerationTimeout+time.Minute, hold, route.Slug)
+	a.authority = fresh.WithRequestContext(labels, fresh.EndUserDigest)
+	hold := quota.CostReservation{Amount: priced.cost.String(), Charge: priced.charge.String(), RequestID: a.attemptID}
+	lease, failure := f.admission.ReserveKeyCosted(r.Context(), &a.authority, "code", priced.demand.Tokens(), codeGenerationTimeout+time.Minute, hold, a.route.Slug)
 	if failure != nil {
 		return code.Refuse(failure.Status, "code_"+failure.Code)
 	}
-	a.end.lease = lease
-	a.paid.demand = quota.DemandOf(priced.demand)
-	targetLease, rejection, skip := f.admission.ReserveTarget(r.Context(), &priced.provider, &priced.slot, a.paid.demand, codeGenerationTimeout+time.Minute, "code", "", 0)
+	a.lease = lease
+	a.demand = quota.DemandOf(priced.demand)
+	targetLease, rejection, skip := f.admission.ReserveTarget(r.Context(), &priced.provider, &priced.slot, a.demand, codeGenerationTimeout+time.Minute, "code", "", 0)
 	if rejection != nil {
 		return code.Refuse(429, "code_paid_target_rate_limited")
 	}
 	if skip {
 		return code.Refuse(503, "code_limits_unavailable")
 	}
-	a.paid.targetLease = targetLease
+	a.targetLease = targetLease
 	supply, err := f.reservePaidSupply(r.Context(), priced.provider, priced.slot, hold)
-	a.paid.supplyLeases = supply
+	a.supplyLeases = supply
 	return err
 }
 
@@ -253,18 +257,79 @@ func (f *Forwarder) reservePaidCaps(ctx context.Context, owners []quota.CappedOw
 	return append([]*admission.Lease{lease}, tail...), tailErr
 }
 
-func (a *codeAttempt) providerID() string {
-	if a.paid != nil {
-		return a.paid.provider.ID
+func (a *paidAttempt) execute(w http.ResponseWriter, req codeRequest) error {
+	ctx := req.r.Context()
+	body, err := a.requestBody(req)
+	if err != nil {
+		return err
 	}
-	return a.permit.Account.ProviderID
+	rewritten := a.model != a.publicModel
+	cfg := paidCodeConfiguration(a.provider)
+	fp := fingerprintConfig(cloak.ProfileNone, nil, !rewritten)
+	client, pooled, err := a.forwarder.pooledClient(ctx, req.release, cfg, a.provider.ID, "paid:"+a.slot.ID, fp)
+	if err != nil {
+		return err
+	}
+	if !pooled {
+		defer client.CloseIdleConnections()
+	}
+	if err := a.end.dispatch(ctx, a.forwarder.admitter, a.attemptID); err != nil {
+		return err
+	}
+	request, err := a.buildRequest(req.r, body, rewritten, pooled)
+	if err != nil {
+		return err
+	}
+	upstream, err := client.Do(request)
+	if err != nil {
+		a.transportFailed(ctx, err)
+		return code.Refuse(502, "code_upstream_unavailable")
+	}
+	defer func() { _ = upstream.Body.Close() }()
+	a.response(ctx, upstream.StatusCode, upstream.Header)
+	response, err := a.safePaidResponse(upstream)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = response.Body.Close() }()
+	metered, finishUsage := a.meterPaidResponse(response)
+	defer finishUsage()
+	delivery := nativeResponse{nativeResponseObserver: a, body: metered, result: &a.end, observer: a.observer, protocol: req.inbound.protocol, model: a.model, publicModel: a.publicModel}
+	delivery.deliver(ctx, w, response, strings.Join(req.r.Header.Values("Accept-Encoding"), ","), nil)
+	return nil
 }
 
-func (a *codeAttempt) requestURL(query string, stream bool) (string, error) {
-	if a.paid == nil {
-		return a.forwarder.codeEndpoint(a.config, a.endpoint.Path(stream), query)
+func (a *paidAttempt) requestBody(req codeRequest) ([]byte, error) {
+	if a.model == a.publicModel {
+		return req.raw, nil
 	}
-	target, err := a.paid.connector.URL(a.paid.family, a.model, a.paid.stream)
+	return codewire.RewriteRequestModel(req.body, a.publicModel, a.model)
+}
+
+func (a *paidAttempt) buildRequest(r *http.Request, body []byte, rewritten, pooled bool) (*http.Request, error) {
+	target, err := a.requestURL(r.URL.RawQuery)
+	if err != nil {
+		return nil, err
+	}
+	headers := codewire.ForwardHeaders(r.Header, true)
+	if _, present := headers["User-Agent"]; !present {
+		headers["User-Agent"] = []string{""}
+	}
+	request, err := newCodeHTTPRequest(r.Context(), target, body, headers, rewritten, rewritten)
+	if err != nil {
+		return nil, err
+	}
+	request.Trailer = codewire.ForwardTrailers(r.Trailer, r.Header, true)
+	frameCodeHTTPRequest(request, pooled)
+	if err := a.authorize(request, body); err != nil {
+		return nil, err
+	}
+	normalizeCodeUserAgent(request.Header)
+	return request, nil
+}
+
+func (a *paidAttempt) requestURL(query string) (string, error) {
+	target, err := a.connector.URL(a.family, a.model, a.stream)
 	if err != nil {
 		return "", code.Refuse(502, "code_connection_invalid")
 	}
@@ -284,74 +349,118 @@ func (a *codeAttempt) requestURL(query string, stream bool) (string, error) {
 	return u.String(), nil
 }
 
-func (a *codeAttempt) authorizePaid(request *http.Request, body []byte) error {
-	if a.paid == nil {
-		return nil
-	}
-	secret, generation, err := a.forwarder.runtime.Secret(request.Context(), a.paid.release, *a.paid.slot.CredentialID)
+func (a *paidAttempt) authorize(request *http.Request, body []byte) error {
+	secret, generation, err := a.forwarder.runtime.Secret(request.Context(), a.release, *a.slot.CredentialID)
 	if err != nil {
 		return code.Refuse(503, "code_paid_credential_unavailable")
 	}
-	if err := a.paid.connector.ApplySemantic(request); err != nil {
+	if err := a.connector.ApplySemantic(request); err != nil {
 		return code.Refuse(503, "code_paid_configuration_unsupported")
 	}
-	sensitive, err := a.forwarder.auth.Apply(request.Context(), request, a.paid.connector, secret, body)
+	sensitive, err := a.forwarder.auth.Apply(request.Context(), request, a.connector, secret, body)
 	if err != nil {
 		return code.Refuse(503, "code_paid_credential_unavailable")
 	}
-	a.paid.sensitive = sensitive
-	a.auth = code.Authorization{CredentialID: *a.paid.slot.CredentialID, GrantGeneration: generation}
+	a.sensitive = sensitive
+	a.credentialGeneration = generation
 	return nil
 }
 
-func (a *codeAttempt) finishPaid(ctx context.Context) {
-	p := a.paid
-	observed := p.usage != nil && p.usageComplete && a.end.terminal && !a.end.conflicting
-	measured := p.usage
+func (a *paidAttempt) observe(ctx context.Context, observation code.Observation) {
+	if observation.ResponseID != "" {
+		a.forwarder.recordCodeReference(ctx, a.attemptID, observation.ResponseID)
+	}
+	if observation.Status != 0 {
+		a.response(ctx, observation.Status, nil)
+	}
+	if observation.Outcome != nil {
+		a.outcome(ctx, *observation.Outcome)
+	}
+	a.end.recordTerminal(observation)
+}
+
+func (a *paidAttempt) observeUnary(ctx context.Context, body []byte) {
+	a.end.observeUnary(ctx, a.observer, body, a.observe)
+}
+
+func (a *paidAttempt) response(ctx context.Context, status int, _ http.Header) {
+	a.end.status = status
+	a.outcome(ctx, codeResponseOutcome(status))
+	if status == http.StatusUnauthorized {
+		a.forwarder.runtime.CredentialRefused(*a.slot.CredentialID, a.credentialGeneration)
+	}
+}
+
+func (a *paidAttempt) outcome(ctx context.Context, outcome code.Outcome) {
+	a.forwarder.recordCodeOutcome(ctx, a.attemptID, outcome)
+}
+
+func (a *paidAttempt) transportFailed(ctx context.Context, _ error) {
+	if ctx.Err() == nil {
+		a.outcome(ctx, code.Outcome{Origin: "gateway", Kind: "transport_error"})
+	}
+}
+
+func (a *paidAttempt) finish(ctx context.Context) {
+	if a.end.finished {
+		return
+	}
+	a.end.finished = true
+	a.forwarder.recordCodeEnd(ctx, a.attemptID, a.end)
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	a.forwarder.settleCodeAttempt(ctx, a.attemptID, a.end)
+	a.settlePaidUsage(ctx)
+	quota.SettleKey(ctx, a.lease, a.end.dispatched, a.end.usage.Total, a.forwarder.log)
+}
+
+func (a *paidAttempt) settlePaidUsage(ctx context.Context) {
+	observed := a.usage != nil && a.usageComplete && a.end.terminal && !a.end.conflicting
+	measured := a.usage
 	money := func() (string, string) {
 		if !a.end.dispatched || measured == nil {
 			return "", ""
 		}
-		cost, known := p.price.Cost(usage.ObservedAttemptUsage(measured, observed, "generation"), p.started, p.status >= 200 && p.status < 300, p.discount)
+		cost, known := a.price.Cost(usage.ObservedAttemptUsage(measured, observed, "generation"), a.started, a.end.status >= 200 && a.end.status < 300, a.discount)
 		if !known {
 			return "", ""
 		}
-		if p.card == nil {
+		if a.card == nil {
 			return cost.String(), cost.String()
 		}
-		charge, chargeKnown := p.card.Charge(usage.ObservedAttemptUsage(measured, observed, "generation"), p.started, p.status >= 200 && p.status < 300, &cost, string(p.provider.Kind), p.provider.VendorID, a.model, "generation")
+		charge, chargeKnown := a.card.Charge(usage.ObservedAttemptUsage(measured, observed, "generation"), a.started, a.end.status >= 200 && a.end.status < 300, &cost, string(a.provider.Kind), a.provider.VendorID, a.model, "generation")
 		if !chargeKnown {
 			return cost.String(), ""
 		}
 		return cost.String(), charge.String()
 	}
 	cost, charge := money()
-	a.end.lease.SetActualCost(cost, charge)
-	for _, lease := range p.supplyLeases {
+	a.lease.SetActualCost(cost, charge)
+	for _, lease := range a.supplyLeases {
 		lease.SetActualCost(cost, cost)
 	}
 	mode := func() string {
-		if p.stream {
+		if a.stream {
 			return "streaming"
 		}
 		return "unary"
 	}()
 	outcome := func() string {
-		if p.status >= 200 && p.status < 300 {
+		if a.end.status >= 200 && a.end.status < 300 {
 			return "success"
 		}
 		return "failure"
 	}()
-	fact := events.AttemptFact{VendorID: p.provider.VendorID, Class: outcome, TargetID: p.slot.ID, ProviderID: p.provider.ID, ProviderRevisionID: p.provider.RevisionID, UpstreamModel: a.model, SlotID: p.slot.ID, CredentialID: *p.slot.CredentialID, CredentialVersion: *p.slot.CredentialVersion, Price: p.price, PricingPinned: true, Discount: p.discount, CardPinned: true, CardRev: p.card, Budgets: []string{p.route.ID, p.provider.ID, p.slot.ID}, Ordinal: 1, Mode: mode, StartedAt: p.started, Duration: a.forwarder.clock().Sub(p.started), Status: p.status, Usage: measured, UsageObserved: measured != nil, UsageComplete: observed, BillingUncertain: a.end.dispatched && !observed}
-	p.targetLease.Settle(ctx, a.end.dispatched, quota.SettledAttemptUsage(&fact, p.demand))
-	for _, lease := range p.supplyLeases {
+	fact := events.AttemptFact{VendorID: a.provider.VendorID, Class: outcome, TargetID: a.slot.ID, ProviderID: a.provider.ID, ProviderRevisionID: a.provider.RevisionID, UpstreamModel: a.model, SlotID: a.slot.ID, CredentialID: *a.slot.CredentialID, CredentialVersion: *a.slot.CredentialVersion, Price: a.price, PricingPinned: true, Discount: a.discount, CardPinned: true, CardRev: a.card, Budgets: []string{a.route.ID, a.provider.ID, a.slot.ID}, Ordinal: 1, Mode: mode, StartedAt: a.started, Duration: a.forwarder.clock().Sub(a.started), Status: a.end.status, Usage: measured, UsageObserved: measured != nil, UsageComplete: observed, BillingUncertain: a.end.dispatched && !observed}
+	a.targetLease.Settle(ctx, a.end.dispatched, quota.SettledAttemptUsage(&fact, a.demand))
+	for _, lease := range a.supplyLeases {
 		quota.SettleKey(ctx, lease, a.end.dispatched, a.end.usage.Total, a.forwarder.log)
 	}
 	if !a.end.dispatched {
 		return
 	}
 	if a.forwarder.sink != nil {
-		a.forwarder.sink.Terminal(events.Envelope{SpanContext: trace.SpanContextFromContext(ctx), RequestID: a.permit.Attempt.ID, AccountingID: a.permit.Attempt.ID, KeyID: p.authority.ID, EndUserDigest: p.authority.EndUserDigest, BudgetGroupID: p.authority.BudgetGroup.ID, Attribution: p.authority.Attribution, Route: p.route.Slug, RouteRevisionID: p.route.RevisionID, RuntimeGenerationID: p.release.Snapshot().Generation().ID, ReleaseSequence: p.release.Sequence, Family: string(p.family), Operation: "generation", Surface: p.family.Surface(), Mode: fact.Mode, Outcome: outcome, Status: p.status, Committed: true, StartedAt: p.started, CompletedAt: a.forwarder.clock(), Duration: a.forwarder.clock().Sub(p.started), Usage: measured, Attempts: []events.AttemptFact{fact}})
+		a.forwarder.sink.Terminal(events.Envelope{SpanContext: trace.SpanContextFromContext(ctx), RequestID: a.attemptID, AccountingID: a.attemptID, KeyID: a.authority.ID, EndUserDigest: a.authority.EndUserDigest, BudgetGroupID: a.authority.BudgetGroup.ID, Attribution: a.authority.Attribution, Route: a.route.Slug, RouteRevisionID: a.route.RevisionID, RuntimeGenerationID: a.release.Snapshot().Generation().ID, ReleaseSequence: a.release.Sequence, Family: string(a.family), Operation: "generation", Surface: a.family.Surface(), Mode: fact.Mode, Outcome: outcome, Status: a.end.status, Committed: true, StartedAt: a.started, CompletedAt: a.forwarder.clock(), Duration: a.forwarder.clock().Sub(a.started), Usage: measured, Attempts: []events.AttemptFact{fact}})
 	}
 }
 

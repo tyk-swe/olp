@@ -13,6 +13,10 @@ type LimitFilter struct {
 	Budgets     bool
 }
 
+func RequestRateAuthority(authority keyauthority.Authority, control bool) keyauthority.Authority {
+	return FilterAuthorityLimits(authority, LimitFilter{Requests: true, Concurrency: !control})
+}
+
 func FilterAuthorityLimits(authority keyauthority.Authority, keep LimitFilter) keyauthority.Authority {
 	if authority.DelegationAgentLimits != nil {
 		agent := *authority.DelegationAgentLimits

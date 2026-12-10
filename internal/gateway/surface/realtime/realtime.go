@@ -41,7 +41,6 @@ func (e *realtimeCredentialError) Error() string {
 
 type sessionTurn struct {
 	surface
-	w         http.ResponseWriter
 	r         *http.Request
 	x         *kernel.Call
 	authority keyauthority.Authority
@@ -53,49 +52,51 @@ type sessionEnd struct {
 	pin *kernel.Pin
 }
 
-func (t sessionTurn) refuse(e *fault.Error) { t.kernel.Refuse(t.x, t.w, e) }
-
 func (s surface) realtime(w http.ResponseWriter, r *http.Request) {
 	x := s.kernel.SessionCall(w, r, wire.Realtime, "realtime")
-	if !s.kernel.Gate.Admit(r.Context()) {
-		s.kernel.Refuse(x, w, fault.Overloaded)
-		return
+	refuse := func(e *fault.Error) { s.kernel.Refuse(x, w, e) }
+	handshake := duplex.SessionHandshake{
+		OriginForbidden: "This origin is not allowed to open realtime sessions.",
+		UpgradeRequired: "This endpoint requires a WebSocket upgrade request.",
+		UpgradeFailed:   "The WebSocket upgrade could not be completed.",
 	}
-	defer s.kernel.Gate.Release(r.Context())
-	authority, token, e := s.admitRealtimeCaller(x, r)
-	if e != nil {
-		s.kernel.Refuse(x, w, e)
-		return
-	}
-	t := sessionTurn{surface: s, w: w, r: r, x: x, authority: authority, token: token, end: &sessionEnd{}}
-	route, e := t.route()
-	if e != nil {
-		t.refuse(e)
-		return
-	}
-	ctx, cancel := context.WithTimeout(r.Context(), realtimeSession)
-	defer cancel()
-	x.SessionEstimate()
-	defer func() { s.kernel.SettleSession(r.Context(), x, t.end.pin) }()
-	pin, e := t.pin(ctx, route)
-	if e != nil {
-		t.refuse(e)
-		return
-	}
-	if e := t.reserve(ctx, route); e != nil {
-		t.refuse(e)
-		return
-	}
-	t.connectAndRelay(ctx, route, pin)
+	handshake.ServeSession(r, s.kernel.Gate, s.kernel.BrowserOriginAllowed, refuse, func() {
+		authority, token, e := s.admitRealtimeCaller(x, r)
+		if e != nil {
+			refuse(e)
+			return
+		}
+		t := sessionTurn{surface: s, r: r, x: x, authority: authority, token: token, end: &sessionEnd{}}
+		route, e := t.route()
+		if e != nil {
+			refuse(e)
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), realtimeSession)
+		defer cancel()
+		x.SessionEstimate()
+		defer func() { s.kernel.SettleSession(r.Context(), x, t.end.pin) }()
+		pin, e := t.pin(ctx, route)
+		if e != nil {
+			refuse(e)
+			return
+		}
+		if e := t.reserve(ctx, route); e != nil {
+			refuse(e)
+			return
+		}
+		dialURL, e := t.dialURL(pin)
+		if e != nil {
+			refuse(e)
+			return
+		}
+		handshake.WithClient(w, r, refuse, func(client *websocket.Conn) {
+			t.connectAndRelay(ctx, route, pin, dialURL, client)
+		})
+	})
 }
 
 func (s surface) admitRealtimeCaller(x *kernel.Call, r *http.Request) (keyauthority.Authority, string, *fault.Error) {
-	if !s.kernel.BrowserOriginAllowed(r) {
-		return keyauthority.Authority{}, "", fault.PermissionError("origin_forbidden", "This origin is not allowed to open realtime sessions.")
-	}
-	if !duplex.RealtimeUpgrade(r) {
-		return keyauthority.Authority{}, "", fault.InvalidRequest("websocket_upgrade_required", "This endpoint requires a WebSocket upgrade request.", nil)
-	}
 	token := ingress.BearerToken(r)
 	if token == "" {
 		return keyauthority.Authority{}, "", fault.AuthenticationError("missing_authorization", "Provide an Authorization bearer API key.")
@@ -188,21 +189,7 @@ func (t sessionTurn) dialURL(p *kernel.Pin) (string, *fault.Error) {
 	return dialURL, nil
 }
 
-func (t sessionTurn) connectAndRelay(ctx context.Context, route *routing.Route, p *kernel.Pin) {
-	dialURL, e := t.dialURL(p)
-	if e != nil {
-		t.refuse(e)
-		return
-	}
-	// The upgrade carries no allowance or metadata headers. The provider is not
-	// dialled until the session is accepted, so there is no attempt to describe,
-	// and a WebSocket client does not read the rate-limit headers of an HTTP API.
-	client, err := websocket.Accept(t.w, t.r, &websocket.AcceptOptions{InsecureSkipVerify: true})
-	if err != nil {
-		t.refuse(fault.ServerError(http.StatusBadRequest, "websocket_upgrade_failed", "The WebSocket upgrade could not be completed."))
-		return
-	}
-	defer func() { _ = client.Close(websocket.StatusNormalClosure, "") }()
+func (t sessionTurn) connectAndRelay(ctx context.Context, route *routing.Route, p *kernel.Pin, dialURL string, client *websocket.Conn) {
 	terminalStatus := http.StatusOK
 	if t.x.Strict() {
 		// A strict WebSocket has already committed HTTP 101 at this boundary.
@@ -211,8 +198,7 @@ func (t sessionTurn) connectAndRelay(ctx context.Context, route *routing.Route, 
 	}
 	conn, e := t.kernel.RealtimeDial(ctx, t.x, p, dialURL)
 	if e != nil {
-		_ = client.Close(websocket.StatusInternalError, "upstream unavailable")
-		t.x.Failure = e
+		t.x.Failure = duplex.FailClose(client, &duplex.CloseError{Fault: e, Code: websocket.StatusInternalError, Reason: "upstream unavailable"})
 		if t.x.Strict() {
 			t.kernel.Finish(t.x, &kernel.Outcome{Err: e, Committed: true}, terminalStatus)
 		} else {
@@ -220,7 +206,7 @@ func (t sessionTurn) connectAndRelay(ctx context.Context, route *routing.Route, 
 		}
 		return
 	}
-	defer func() { _ = conn.Close(websocket.StatusNormalClosure, "") }()
+	defer duplex.CloseNormally(conn)
 	limit := t.kernel.Config.MaxEventBytes
 	if limit <= 0 {
 		limit = 1 << 20

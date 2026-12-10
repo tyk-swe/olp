@@ -1,9 +1,11 @@
-package code
+package research
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io"
+	"log/slog"
 	"mime"
 	"net/http"
 	"strings"
@@ -12,12 +14,69 @@ import (
 	"github.com/tyk-swe/olp/internal/code"
 	"github.com/tyk-swe/olp/internal/code/cloak"
 	"github.com/tyk-swe/olp/internal/domain/surface"
-	"github.com/tyk-swe/olp/internal/gateway/code/research"
+	"github.com/tyk-swe/olp/internal/gateway/code/internal/requestpolicy"
+	"github.com/tyk-swe/olp/internal/gateway/ingress"
+	"github.com/tyk-swe/olp/internal/gateway/quota"
 	"github.com/tyk-swe/olp/internal/identity/authority"
+	"github.com/tyk-swe/olp/internal/platform/egress"
 	"github.com/tyk-swe/olp/internal/release"
+	"github.com/tyk-swe/olp/internal/routing"
 )
 
 const researchTimeout = 2 * time.Minute
+
+type Authorizer interface {
+	AuthorizeResearch(context.Context, routing.Configuration, code.Account, string) (code.Authorization, error)
+}
+
+type Ledger interface {
+	AuthorizeResearch(context.Context, code.Route, string, string) (authority.Authority, code.Account, error)
+	ResearchSession(context.Context, string, code.ResearchSessionBinding) (string, error)
+	CreateResearchSession(context.Context, code.ResearchSessionBinding, string) (string, error)
+	DeleteResearchSession(context.Context, string, string) error
+}
+type Runtime interface {
+	Release() *release.Release
+	NetworkSecret(context.Context, *release.Release, string, string) ([]byte, error)
+}
+
+type Dependencies struct {
+	Ledger        Ledger
+	Authorizer    Authorizer
+	Runtime       Runtime
+	Admission     *quota.Admission
+	Gate          *ingress.Gate
+	Egress        *egress.Policy
+	Log           *slog.Logger
+	Now           func() time.Time
+	MaxBodyBytes  int64
+	HeaderTimeout time.Duration
+}
+
+type Handler struct {
+	ledger        Ledger
+	authorizer    Authorizer
+	runtime       Runtime
+	admission     *quota.Admission
+	gate          *ingress.Gate
+	egress        *egress.Policy
+	log           *slog.Logger
+	now           func() time.Time
+	maxBody       int64
+	headerTimeout time.Duration
+}
+
+func New(deps Dependencies) *Handler {
+	now := deps.Now
+	if now == nil {
+		now = time.Now
+	}
+	return &Handler{
+		ledger: deps.Ledger, authorizer: deps.Authorizer, runtime: deps.Runtime,
+		admission: deps.Admission, gate: deps.Gate, egress: deps.Egress, log: deps.Log,
+		now: now, maxBody: surface.LowerBodyLimit(MaxRequest, &deps.MaxBodyBytes), headerTimeout: deps.HeaderTimeout,
+	}
+}
 
 type researchIngress struct {
 	authority authority.Authority
@@ -29,16 +88,14 @@ type researchIngress struct {
 	body      []byte
 }
 
-// serveCodeResearch is deliberately independent of inference admission, model
-// selection and conversation pinning. Every HTTP request rechecks live authority.
-func (f *Forwarder) serveCodeResearch(w http.ResponseWriter, r *http.Request) {
-	refuse := func(err error) { codeWriteError(w, r, err) }
-	if !f.gate.Admit(r.Context()) {
+func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	refuse := func(err error) { requestpolicy.WriteError(w, r, err) }
+	if !h.gate.Admit(r.Context()) {
 		refuse(code.Refuse(503, "code_overloaded"))
 		return
 	}
-	defer f.gate.Release(r.Context())
-	in, err := f.admitResearchRequest(w, r)
+	defer h.gate.Release(r.Context())
+	in, err := h.admitResearchRequest(w, r)
 	if err != nil {
 		refuse(err)
 		return
@@ -48,13 +105,13 @@ func (f *Forwarder) serveCodeResearch(w http.ResponseWriter, r *http.Request) {
 	r = r.WithContext(ctx)
 	// Request has already restricted notifications to the supported lifecycle
 	// and progress methods. They cannot start tool work.
-	attempt, err := f.prepareResearch(r, in.release, in.route, in.service, in.authority, strings.HasPrefix(in.method, "notifications/"))
+	attempt, err := h.prepareResearch(r, in.release, in.route, in.service, in.authority, strings.HasPrefix(in.method, "notifications/"))
 	if err != nil {
 		refuse(err)
 		return
 	}
 	defer attempt.finish(ctx)
-	lastEvent, upstreamSession, done, err := f.resolveResearchSession(ctx, w, r, in, attempt)
+	lastEvent, upstreamSession, done, err := h.resolveResearchSession(ctx, w, r, in, attempt)
 	if err != nil {
 		refuse(err)
 		return
@@ -62,10 +119,10 @@ func (f *Forwarder) serveCodeResearch(w http.ResponseWriter, r *http.Request) {
 	if done {
 		return
 	}
-	f.dispatchResearch(ctx, w, r, in, attempt, lastEvent, upstreamSession, refuse)
+	h.dispatchResearch(ctx, w, r, in, attempt, lastEvent, upstreamSession, refuse)
 }
 
-func (f *Forwarder) admitResearchRequest(w http.ResponseWriter, r *http.Request) (researchIngress, error) {
+func (h *Handler) admitResearchRequest(w http.ResponseWriter, r *http.Request) (researchIngress, error) {
 	if !researchOriginAllowed(r) || r.URL.RawPath != "" || r.URL.RawQuery != "" {
 		return researchIngress{}, code.Refuse(403, "code_research_origin_denied")
 	}
@@ -73,36 +130,36 @@ func (f *Forwarder) admitResearchRequest(w http.ResponseWriter, r *http.Request)
 		w.Header().Set("Allow", "POST, GET, DELETE")
 		return researchIngress{}, code.Refuse(405, "code_research_method_denied")
 	}
-	authority, failure := f.gate.Authenticate(r, "inference")
+	authority, failure := h.gate.Authenticate(r, "inference")
 	if failure != nil {
 		return researchIngress{}, code.Refuse(failure.Status, "code_authentication_refused")
 	}
-	rel := f.runtime.Release()
+	rel := h.runtime.Release()
 	if rel == nil || rel.Snapshot() == nil {
 		return researchIngress{}, code.Refuse(503, "code_research_unavailable")
 	}
 	route, found := rel.Snapshot().FindCodeRoute(r.PathValue("slug"))
 	service := r.PathValue("service")
-	if !found || !route.Enabled || !route.Tools.Enables(service) || !authority.Allows("inference", route.Slug, &route.ProjectID, f.now()) {
+	if !found || !route.Enabled || !route.Tools.Enables(service) || !authority.Allows("inference", route.Slug, &route.ProjectID, h.now()) {
 		return researchIngress{}, code.Refuse(404, "code_research_disabled")
 	}
-	if f.research == nil || f.researchAuth == nil {
+	if h.ledger == nil || h.authorizer == nil {
 		return researchIngress{}, code.Refuse(503, "code_research_unavailable")
 	}
 	session := r.Header.Get("Mcp-Session-Id")
 	for _, name := range []string{"Mcp-Session-Id", "Mcp-Protocol-Version"} {
-		if values := r.Header.Values(name); len(values) > 1 || len(values) == 1 && !research.ValidSession(values[0]) {
+		if values := r.Header.Values(name); len(values) > 1 || len(values) == 1 && !ValidSession(values[0]) {
 			return researchIngress{}, code.Refuse(400, "code_research_header_invalid")
 		}
 	}
-	body, method, err := f.readResearchBody(w, r, route, service, session)
+	body, method, err := h.readResearchBody(w, r, route, service, session)
 	if err != nil {
 		return researchIngress{}, err
 	}
 	return researchIngress{authority: authority, release: rel, route: route, service: service, session: session, method: method, body: body}, nil
 }
 
-func (f *Forwarder) readResearchBody(w http.ResponseWriter, r *http.Request, route code.Route, service, session string) ([]byte, string, error) {
+func (h *Handler) readResearchBody(w http.ResponseWriter, r *http.Request, route code.Route, service, session string) ([]byte, string, error) {
 	if r.Method != http.MethodPost {
 		return nil, "", nil
 	}
@@ -110,16 +167,16 @@ func (f *Forwarder) readResearchBody(w http.ResponseWriter, r *http.Request, rou
 	if media != "application/json" || r.Header.Get("Content-Encoding") != "" && r.Header.Get("Content-Encoding") != "identity" {
 		return nil, "", code.Refuse(415, "code_research_content_type_invalid")
 	}
-	limit := surface.LowerBodyLimit(min(f.codeBodyLimit(), research.MaxRequest), route.MaxBodyBytes)
+	limit := surface.LowerBodyLimit(h.maxBody, route.MaxBodyBytes)
 	_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(30 * time.Second))
 	raw, err := io.ReadAll(io.LimitReader(r.Body, limit+1))
 	_ = http.NewResponseController(w).SetReadDeadline(time.Time{})
 	if err != nil || int64(len(raw)) > limit {
 		return nil, "", code.Refuse(413, "code_research_body_invalid")
 	}
-	body, method, err := research.Request(raw, service)
+	body, method, err := Request(raw, service)
 	if err != nil {
-		if errors.Is(err, research.ErrProtocol) {
+		if errors.Is(err, ErrProtocol) {
 			return nil, "", code.Refuse(400, "code_research_message_invalid")
 		}
 		return nil, "", err
@@ -130,7 +187,7 @@ func (f *Forwarder) readResearchBody(w http.ResponseWriter, r *http.Request, rou
 	return body, method, nil
 }
 
-func (f *Forwarder) resolveResearchSession(ctx context.Context, w http.ResponseWriter, r *http.Request, in researchIngress, attempt *researchAttempt) (string, string, bool, error) {
+func (h *Handler) resolveResearchSession(ctx context.Context, w http.ResponseWriter, r *http.Request, in researchIngress, attempt *researchAttempt) (string, string, bool, error) {
 	if in.method != "initialize" && in.session == "" {
 		return "", "", false, code.Refuse(400, "code_research_session_required")
 	}
@@ -139,7 +196,7 @@ func (f *Forwarder) resolveResearchSession(ctx context.Context, w http.ResponseW
 		if len(values) != 1 || r.Method != http.MethodGet || in.session == "" {
 			return "", "", false, code.Refuse(400, "code_research_resume_invalid")
 		}
-		opened, err := research.OpenEventID(in.session, values[0], attempt.auth.Headers.Get("Authorization"))
+		opened, err := OpenEventID(in.session, values[0], attempt.auth.Headers.Get("Authorization"))
 		if err != nil {
 			return "", "", false, code.Refuse(400, "code_research_resume_invalid")
 		}
@@ -147,7 +204,7 @@ func (f *Forwarder) resolveResearchSession(ctx context.Context, w http.ResponseW
 	}
 	upstreamSession := ""
 	if in.session != "" {
-		resolved, err := f.research.ResearchSession(ctx, in.session, attempt.binding)
+		resolved, err := h.ledger.ResearchSession(ctx, in.session, attempt.binding)
 		if err != nil {
 			return "", "", false, err
 		}
@@ -156,7 +213,7 @@ func (f *Forwarder) resolveResearchSession(ctx context.Context, w http.ResponseW
 	if r.Method == http.MethodDelete && upstreamSession == "" {
 		// Stateless vendors have no session to terminate. Retire the local
 		// authorization state without requiring an upstream DELETE capability.
-		if err := f.research.DeleteResearchSession(ctx, in.session, attempt.binding.APIKeyID); err != nil {
+		if err := h.ledger.DeleteResearchSession(ctx, in.session, attempt.binding.APIKeyID); err != nil {
 			return "", "", false, err
 		}
 		attempt.dispatched = true // Count the completed request in rate limits.
@@ -166,13 +223,13 @@ func (f *Forwarder) resolveResearchSession(ctx context.Context, w http.ResponseW
 	return lastEvent, upstreamSession, false, nil
 }
 
-func (f *Forwarder) dispatchResearch(ctx context.Context, w http.ResponseWriter, r *http.Request, in researchIngress, attempt *researchAttempt, lastEvent, upstreamSession string, refuse func(error)) {
+func (h *Handler) dispatchResearch(ctx context.Context, w http.ResponseWriter, r *http.Request, in researchIngress, attempt *researchAttempt, lastEvent, upstreamSession string, refuse func(error)) {
 	target := code.ResearchEndpoint(in.service)
-	if _, err := f.egress.ValidateEndpoint(target); err != nil {
+	if _, err := h.egress.ValidateEndpoint(target); err != nil {
 		refuse(code.Refuse(502, "code_egress_refused"))
 		return
 	}
-	client, err := f.codeClient(ctx, in.release, attempt.config, attempt.account.ProviderID)
+	client, err := h.client(ctx, in.release, attempt.config, attempt.account.ProviderID)
 	if err != nil {
 		refuse(err)
 		return
@@ -191,7 +248,7 @@ func (f *Forwarder) dispatchResearch(ctx context.Context, w http.ResponseWriter,
 		return
 	}
 	defer func() { _ = response.Body.Close() }()
-	session, err := f.applyResearchSessionResponse(ctx, w, r, in, attempt, response, upstreamSession)
+	session, err := h.applyResearchSessionResponse(ctx, w, r, in, attempt, response, upstreamSession)
 	if err != nil {
 		refuse(err)
 		return
@@ -204,23 +261,23 @@ func (f *Forwarder) dispatchResearch(ctx context.Context, w http.ResponseWriter,
 				// tentative handshake in the key'f bounded session allowance.
 				cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
 				defer cancel()
-				if err := f.research.DeleteResearchSession(cleanup, session, attempt.binding.APIKeyID); err != nil {
-					f.log.Warn("research session cleanup unavailable", "session_id", session)
+				if err := h.ledger.DeleteResearchSession(cleanup, session, attempt.binding.APIKeyID); err != nil {
+					h.log.Warn("research session cleanup unavailable", "session_id", session)
 				}
 			}
 		}()
 	}
 	forwarding := researchResponse{
-		method: in.method, service: in.service, resumeKey: attempt.auth.Headers.Get("Authorization"), requestID: research.MessageID(in.body),
+		method: in.method, service: in.service, resumeKey: attempt.auth.Headers.Get("Authorization"), requestID: MessageID(in.body),
 		answerPing: func(reply []byte) error {
-			return f.answerResearchPing(r, in.release, in.route, in.service, in.authority, attempt, session, reply)
+			return h.answerResearchPing(r, in.release, in.route, in.service, in.authority, attempt, session, reply)
 		},
 	}
-	initialized = f.copyResearchResponse(w, r, response, forwarding)
+	initialized = h.copyResearchResponse(w, r, response, forwarding)
 }
 
 func buildResearchUpstreamRequest(ctx context.Context, r *http.Request, target string, body []byte, authHeaders http.Header, lastEvent, upstreamSession string) (*http.Request, error) {
-	request, err := http.NewRequestWithContext(ctx, r.Method, target, &codeRequestBody{data: body})
+	request, err := http.NewRequestWithContext(ctx, r.Method, target, io.NopCloser(bytes.NewReader(body)))
 	if err != nil {
 		return nil, code.Refuse(502, "code_connection_invalid")
 	}
@@ -250,18 +307,18 @@ func buildResearchUpstreamRequest(ctx context.Context, r *http.Request, target s
 	return request, nil
 }
 
-func (f *Forwarder) applyResearchSessionResponse(ctx context.Context, w http.ResponseWriter, r *http.Request, in researchIngress, attempt *researchAttempt, response *http.Response, upstreamSession string) (string, error) {
+func (h *Handler) applyResearchSessionResponse(ctx context.Context, w http.ResponseWriter, r *http.Request, in researchIngress, attempt *researchAttempt, response *http.Response, upstreamSession string) (string, error) {
 	session := in.session
 	if response.StatusCode == http.StatusNotFound || r.Method == http.MethodDelete && response.StatusCode >= 200 && response.StatusCode < 300 {
 		if session != "" {
-			if err := f.research.DeleteResearchSession(ctx, session, attempt.binding.APIKeyID); err != nil {
+			if err := h.ledger.DeleteResearchSession(ctx, session, attempt.binding.APIKeyID); err != nil {
 				return "", code.Refuse(503, "code_research_session_unavailable")
 			}
 		}
 	}
 	upstreamID := response.Header.Get("Mcp-Session-Id")
 	if upstreamID != "" {
-		if !research.ValidSession(upstreamID) || len(response.Header.Values("Mcp-Session-Id")) != 1 ||
+		if !ValidSession(upstreamID) || len(response.Header.Values("Mcp-Session-Id")) != 1 ||
 			(in.method != "initialize" && upstreamID != upstreamSession) {
 			return "", code.Refuse(502, "code_research_session_invalid")
 		}
@@ -269,7 +326,7 @@ func (f *Forwarder) applyResearchSessionResponse(ctx context.Context, w http.Res
 	if in.method == "initialize" && response.StatusCode == http.StatusOK {
 		// An OLP session also fences stateless upstreams: event IDs and stream
 		// resumes must not cross caller keys sharing one subscription bearer.
-		created, err := f.research.CreateResearchSession(ctx, attempt.binding, upstreamID)
+		created, err := h.ledger.CreateResearchSession(ctx, attempt.binding, upstreamID)
 		if err != nil {
 			return "", err
 		}

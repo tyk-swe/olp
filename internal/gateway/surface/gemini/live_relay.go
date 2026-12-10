@@ -52,10 +52,10 @@ func (s liveSurface) relayLive(ctx context.Context, x *kernel.Call, p *kernel.Pi
 
 func (st *liveRelay) onClientFrame(kind websocket.MessageType, payload []byte) ([]byte, error) {
 	if kind != websocket.MessageText {
-		return nil, errLiveClientProtocol
+		return nil, duplex.ErrClientProtocol
 	}
 	if err := gemini.ValidateLiveClientFrame(payload, st.maxBytes); err != nil {
-		return nil, fmt.Errorf("%w: %v", errLiveClientProtocol, err)
+		return nil, fmt.Errorf("%w: %v", duplex.ErrClientProtocol, err)
 	}
 	if st.x.Strict() {
 		st.mu.Lock()
@@ -67,7 +67,7 @@ func (st *liveRelay) onClientFrame(kind websocket.MessageType, payload []byte) (
 
 func (st *liveRelay) onProviderFrame(kind websocket.MessageType, payload []byte) (duplex.FrameAction, error) {
 	if kind != websocket.MessageText {
-		return duplex.FrameAction{}, errLiveProtocol
+		return duplex.FrameAction{}, duplex.ErrProtocol
 	}
 	out, providerError, err := st.providerPayload(payload)
 	if err != nil {
@@ -75,7 +75,7 @@ func (st *liveRelay) onProviderFrame(kind websocket.MessageType, payload []byte)
 	}
 	var stopErr error
 	if st.x.Strict() && providerError {
-		stopErr = errLiveProviderError
+		stopErr = duplex.ErrProviderError
 	}
 	return duplex.FrameAction{Payload: out, StopErr: stopErr}, nil
 }
@@ -83,10 +83,10 @@ func (st *liveRelay) onProviderFrame(kind websocket.MessageType, payload []byte)
 func (st *liveRelay) providerPayload(payload []byte) ([]byte, bool, error) {
 	frame, err := gemini.ObserveLiveServerFrame(payload, st.maxBytes)
 	if err != nil {
-		return nil, false, fmt.Errorf("%w: %v", errLiveProtocol, err)
+		return nil, false, fmt.Errorf("%w: %v", duplex.ErrProtocol, err)
 	}
 	if frame.Kind == "setupComplete" {
-		return nil, false, fmt.Errorf("%w: repeated setup completion", errLiveProtocol)
+		return nil, false, fmt.Errorf("%w: repeated setup completion", duplex.ErrProtocol)
 	}
 	doc := frame.Source
 	var usageValue *wire.Usage
@@ -98,7 +98,7 @@ func (st *liveRelay) providerPayload(payload []byte) ([]byte, bool, error) {
 	if frame.Kind == "error" {
 		scrubbed, err := fault.RedactNativeFailureDocument(doc, st.x.Sensitive())
 		if err != nil {
-			return nil, false, fmt.Errorf("%w: provider error could not be redacted", errLiveProtocol)
+			return nil, false, fmt.Errorf("%w: provider error could not be redacted", duplex.ErrProtocol)
 		}
 		out = scrubbed.Bytes()
 	}
@@ -165,10 +165,10 @@ func (st *liveRelay) resolveClose(first duplex.Result) (websocket.StatusCode, er
 	err := first.FirstErr
 	code := websocket.CloseStatus(err)
 	if st.x.Strict() && first.FromProvider && pending && (code == websocket.StatusNormalClosure || code == websocket.StatusGoingAway) {
-		err = fmt.Errorf("%w: %v", errLiveIncomplete, err)
+		err = fmt.Errorf("%w: %v", duplex.ErrIncomplete, err)
 		code = websocket.StatusInternalError
 	}
-	if st.x.Strict() && errors.Is(err, errLiveProviderError) {
+	if st.x.Strict() && errors.Is(err, duplex.ErrProviderError) {
 		code = websocket.StatusInternalError
 	}
 	if code < 0 {
@@ -182,11 +182,41 @@ func (st *liveRelay) finalize(res duplex.Result) (*wire.Usage, bool, error) {
 	defer st.mu.Unlock()
 	if st.x.Strict() && !errors.Is(res.FirstErr, context.DeadlineExceeded) {
 		if res.ClientFailed && (res.FromProvider || res.SourceClosed && (st.inFlight || res.DeliveryFailed)) {
-			return st.observed, false, fmt.Errorf("%w: %v", errLiveClientClosed, res.FirstErr)
+			return st.observed, false, fmt.Errorf("%w: %v", duplex.ErrClientClosed, res.FirstErr)
 		}
 	}
 	if res.CloseCode == websocket.StatusNormalClosure || res.CloseCode == websocket.StatusGoingAway {
 		return st.observed, !st.missingTurnUsage && st.turn == nil && st.ground == 0 && st.observed != nil, nil
 	}
 	return st.observed, false, res.FirstErr
+}
+
+func geminiLiveModality(u *wire.Usage, native *gemini.LiveUsage) {
+	if u == nil {
+		return
+	}
+	if audio, image := gemini.UsageDetails(native.PromptDetails); audio > 0 || image > 0 {
+		if audio > 0 {
+			u.AudioInputTokens = &audio
+		}
+		if image > 0 {
+			u.ImageInputTokens = &image
+		}
+	}
+	if audio, image := gemini.UsageDetails(native.CacheDetails); audio > 0 || image > 0 {
+		if audio > 0 {
+			u.CachedAudioInputTokens = &audio
+		}
+		if image > 0 {
+			u.CachedImageInputTokens = &image
+		}
+	}
+	if audio, image := gemini.UsageDetails(native.ResponseDetails); audio > 0 || image > 0 {
+		if audio > 0 {
+			u.AudioOutputTokens = &audio
+		}
+		if image > 0 {
+			u.ImageOutputTokens = &image
+		}
+	}
 }

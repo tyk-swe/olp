@@ -505,7 +505,7 @@ func TestAntigravityCloakEnvelopeProtoOrderRewordingAndTOSDeactivation(t *testin
 	}
 }
 
-func TestPlanCloaksZhipuUnwrapResearchUAEdgeEvictAndQwenInPlaceRetry(t *testing.T) {
+func TestPlanCloaksZhipuUnwrapEdgeEvictAndQwenInPlaceRetry(t *testing.T) {
 	now := time.Date(2026, 11, 29, 10, 0, 0, 0, time.UTC)
 
 	f := newTestForwarder(&fakeCodeLedger{}, &fakeRuntime{}, now)
@@ -575,16 +575,6 @@ func TestPlanCloaksZhipuUnwrapResearchUAEdgeEvictAndQwenInPlaceRetry(t *testing.
 	}
 	if len(glmLedger.cooldowns) != 1 || glmLedger.cooldowns[0].classification.Envelope != "glm_1302" {
 		t.Fatalf("Zhipu unwrapped 429 did not record glm_1302 cooldown: %+v", glmLedger.cooldowns)
-	}
-
-	researchReq := httptest.NewRequest(http.MethodPost, "http://olp.local/code/team/mcp/search", nil)
-	researchReq.Header.Set("User-Agent", "Go-http-client/1.1")
-	upResearch, err := buildResearchUpstreamRequest(t.Context(), researchReq, "https://api.z.ai/api/mcp/web_search_prime/mcp", []byte(`{}`), http.Header{"Authorization": {"Bearer k"}}, "", "")
-	if err != nil {
-		t.Fatalf("buildResearchUpstreamRequest: %v", err)
-	}
-	if ua := upResearch.Header.Get("User-Agent"); ua == "" || strings.HasPrefix(strings.ToLower(ua), "go-http-client") {
-		t.Fatalf("research MCP leaked Go User-Agent: %q", ua)
 	}
 
 	var qwenCalls atomic.Int32
