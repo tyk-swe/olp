@@ -176,10 +176,12 @@
       "gridPos": { "h": 8, "w": 12, "x": 12, "y": 45 },
       "fieldConfig": { "defaults": {}, "overrides": [] },
       "targets": [
-        { "refId": "A", "expr": "rate(olp_capture_queued_total{namespace=~\"$namespace\"}[5m])", "legendFormat": "queued/s" },
-        { "refId": "B", "expr": "rate(olp_capture_delivered_total{namespace=~\"$namespace\"}[5m])", "legendFormat": "delivered/s" },
-        { "refId": "C", "expr": "rate(olp_capture_dropped_total{namespace=~\"$namespace\"}[5m])", "legendFormat": "dropped/s" },
-        { "refId": "D", "expr": "rate(olp_capture_failed_total{namespace=~\"$namespace\"}[5m])", "legendFormat": "failed/s" }
+        { "refId": "A", "expr": "sum(rate(olp_capture_queued_total{namespace=~\"$namespace\"}[5m]))", "legendFormat": "queued/s" },
+        { "refId": "B", "expr": "sum(rate(olp_capture_delivered_total{namespace=~\"$namespace\"}[5m]))", "legendFormat": "delivered/s" },
+        { "refId": "C", "expr": "sum(rate(olp_capture_dropped_total{namespace=~\"$namespace\"}[5m]))", "legendFormat": "dropped/s" },
+        { "refId": "D", "expr": "sum(rate(olp_capture_failed_total{namespace=~\"$namespace\"}[5m]))", "legendFormat": "failed/s" },
+        { "refId": "E", "expr": "sum(rate(olp_capture_dropped_by_reason_total{namespace=~\"$namespace\",reason=~\"redaction_unavailable|redaction_failed\"}[5m]))", "legendFormat": "redaction failed/s" },
+        { "refId": "F", "expr": "sum by (reason) (rate(olp_capture_dropped_by_reason_total{namespace=~\"$namespace\"}[5m]))", "legendFormat": "dropped/s {{reason}}" }
       ]
     },
     {
@@ -197,6 +199,85 @@
       "gridPos": { "h": 8, "w": 12, "x": 12, "y": 53 },
       "fieldConfig": { "defaults": { "unit": "s" }, "overrides": [] },
       "targets": [{ "refId": "A", "expr": "histogram_quantile(0.95, sum by (route, le) (rate(olp_request_duration_seconds_bucket{namespace=~\"$namespace\"}[5m])))", "legendFormat": "{{route}}" }]
+    },
+    {
+      "type": "timeseries",
+      "title": "Gateway overhead and attempt latency p95 (5m)",
+      "id": 21,
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 61 },
+      "fieldConfig": { "defaults": { "unit": "s" }, "overrides": [] },
+      "targets": [
+        { "refId": "A", "expr": "histogram_quantile(0.95, sum by (le) (rate(olp_gateway_overhead_seconds_bucket{namespace=~\"$namespace\"}[5m])))", "legendFormat": "gateway overhead" },
+        { "refId": "B", "expr": "histogram_quantile(0.95, sum by (le, provider_kind) (rate(olp_attempt_duration_seconds_bucket{namespace=~\"$namespace\"}[5m])))", "legendFormat": "attempt {{provider_kind}}" }
+      ]
+    },
+    {
+      "type": "timeseries",
+      "title": "Guardrails and response cache (5m)",
+      "id": 22,
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 61 },
+      "targets": [
+        { "refId": "A", "expr": "sum by (action, outcome) (rate(olp_guardrail_decisions_total{namespace=~\"$namespace\"}[5m]))", "legendFormat": "decisions/s {{action}} {{outcome}}" },
+        { "refId": "B", "expr": "sum by (result) (rate(olp_cache_requests_total{namespace=~\"$namespace\"}[5m]))", "legendFormat": "lookups/s {{result}}" },
+        { "refId": "C", "expr": "sum(rate(olp_cache_errors_total{namespace=~\"$namespace\"}[5m]))", "legendFormat": "cache errors/s" }
+      ]
+    },
+    {
+      "type": "timeseries",
+      "title": "Distributed tracing export",
+      "id": 23,
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 69 },
+      "targets": [
+        { "refId": "A", "expr": "sum(rate(olp_trace_exported_spans_total{namespace=~\"$namespace\"}[5m]))", "legendFormat": "exported spans/s" },
+        { "refId": "B", "expr": "sum by (reason) (rate(olp_trace_export_dropped_total{namespace=~\"$namespace\"}[5m]))", "legendFormat": "dropped spans/s {{reason}}" },
+        { "refId": "C", "expr": "sum(olp_trace_export_queue_depth{namespace=~\"$namespace\"})", "legendFormat": "queued spans" },
+        { "refId": "D", "expr": "sum(olp_trace_retention_held_traces{namespace=~\"$namespace\"})", "legendFormat": "held traces" }
+      ]
+    },
+    {
+      "type": "timeseries",
+      "title": "Inbound OTLP trace ingestion (5m)",
+      "id": 24,
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 69 },
+      "targets": [
+        { "refId": "A", "expr": "sum by (outcome) (rate(olp_trace_ingest_requests_total{namespace=~\"$namespace\"}[5m]))", "legendFormat": "requests/s {{outcome}}" },
+        { "refId": "B", "expr": "sum by (outcome) (rate(olp_trace_ingest_spans_total{namespace=~\"$namespace\"}[5m]))", "legendFormat": "spans/s {{outcome}}" }
+      ]
+    },
+    {
+      "type": "timeseries",
+      "title": "Admission queue and shadow mirroring",
+      "id": 25,
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 77 },
+      "targets": [
+        { "refId": "A", "expr": "sum by (class) (olp_admission_queue_depth{namespace=~\"$namespace\"})", "legendFormat": "queued {{class}}" },
+        { "refId": "B", "expr": "sum by (class) (rate(olp_admission_queue_rejections_total{namespace=~\"$namespace\"}[5m]))", "legendFormat": "rejections/s {{class}}" },
+        { "refId": "C", "expr": "sum by (outcome) (rate(olp_shadow_requests_total{namespace=~\"$namespace\"}[5m]))", "legendFormat": "shadow requests/s {{outcome}}" }
+      ]
+    },
+    {
+      "type": "timeseries",
+      "title": "Managed exports, FOCUS, and notifications",
+      "id": 26,
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 77 },
+      "targets": [
+        { "refId": "A", "expr": "max by (sink) (olp_managed_export_pending{namespace=~\"$namespace\"})", "legendFormat": "pending exports {{sink}}" },
+        { "refId": "B", "expr": "max by (sink) (olp_managed_export_lag_seconds{namespace=~\"$namespace\"})", "legendFormat": "export lag (s) {{sink}}" },
+        { "refId": "C", "expr": "max by (sink) (olp_focus_pending_datasets{namespace=~\"$namespace\"})", "legendFormat": "pending datasets {{sink}}" },
+        { "refId": "D", "expr": "max(olp_notification_deliveries{namespace=~\"$namespace\",status=\"pending\"})", "legendFormat": "pending notifications" },
+        { "refId": "E", "expr": "max(olp_notification_deliveries_oldest_pending_age_seconds{namespace=~\"$namespace\"})", "legendFormat": "oldest pending notification (s)" }
+      ]
+    },
+    {
+      "type": "timeseries",
+      "title": "Database connection pools",
+      "id": 27,
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 85 },
+      "targets": [
+        { "refId": "A", "expr": "sum by (pool, state) (olp_db_pool_connections{namespace=~\"$namespace\"})", "legendFormat": "{{pool}} {{state}}" },
+        { "refId": "B", "expr": "sum by (pool) (olp_db_pool_max_connections{namespace=~\"$namespace\"})", "legendFormat": "{{pool}} capacity" },
+        { "refId": "C", "expr": "sum by (pool) (rate(olp_db_pool_empty_acquire_count_total{namespace=~\"$namespace\"}[5m]))", "legendFormat": "{{pool}} waits/s" }
+      ]
     }
   ],
   "refresh": "15s",
@@ -220,5 +301,5 @@
   "timezone": "utc",
   "title": "OpenLLMProxy Operations",
   "uid": "openllmproxy",
-  "version": 4
+  "version": 5
 }

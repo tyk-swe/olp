@@ -115,11 +115,15 @@ Integration tests cover capture admission, delivery, and `capture.delivered` aud
 
 ## Distributed tracing
 
-Configure outbound tracing through the [runtime tracing variables](configuration.md#runtime-variables) using a full OTLP/HTTP `/v1/traces` endpoint and a private JSON headers file. Start production sampling low (such as `0.01`), remembering that inbound trace acceptance and upstream context propagation are independent toggles. Watch `olp_trace_export_dropped_total` because bounded asynchronous export never delays provider calls. Spans carry only allowlisted content-free attributes, including OpenTelemetry `gen_ai.*` schema `1.41.0` metadata.
+Configure outbound tracing through the [runtime tracing variables](configuration.md#runtime-variables) using a full OTLP/HTTP `/v1/traces` endpoint and a private JSON headers file. Start production sampling low (such as `0.01`), remembering that inbound trace acceptance and upstream context propagation are independent toggles. Trace export runs asynchronously. The root request span reports `OK` on success and `ERROR` for HTTP 4xx or 5xx responses, a terminal error class, or client cancellation.
+
+Request and attempt spans use OpenTelemetry GenAI v1.41.0 attributes. When observed, `gen_ai.usage.cache_read.input_tokens` and `gen_ai.usage.cache_creation.input_tokens` count input tokens read from or written to the provider cache. `gen_ai.usage.reasoning.output_tokens` counts reasoning tokens and `gen_ai.response.time_to_first_chunk` measures seconds from each span's request start until the first streaming chunk.
 
 Set `OLP_TRACE_KEEP_ERRORS=true` to retain locally rooted requests ending in an error, including HTTP refusals. Set `OLP_TRACE_KEEP_SLOWER_THAN` to a duration such as `2s` to retain requests exceeding that wall time. Either setting makes the gateway record locally rooted requests that miss the sampling ratio and decide at completion. The upstream sampled flag stays clear for these requests, so a provider that honors it omits its side of the trace. The gateway honors an inbound parent’s sampling decision.
 
-Held traces can use up to 64 spans each, including the request span. Retention holds up to 2,048 spans separately from the 2,048-slot export queue. Head-sampled spans can use the full queue while requests are in flight. Monitor `olp_trace_export_dropped_total` by `reason`: `trace_limit` counts spans beyond the per-trace bound, `queue_full` counts drops when either buffer is full, and `export_error` counts spans lost during export. Fast successes discarded by the retention policy do not count as export drops.
+Held traces can use up to 64 spans each, including the request span. Retention holds up to 2,048 spans separately from the 2,048-slot export queue. Head-sampled spans can use the full queue while requests are in flight. Compare the `olp_trace_export_queue_depth` and `olp_trace_export_queue_capacity` gauges on the same replica to see queue usage. The `olp_trace_retention_held_traces` and `olp_trace_retention_held_spans` gauges show how many traces and spans await a retention decision.
+
+`olp_trace_retention_decisions_total` counts held traces by outcome, either `retained` or `discarded`. A policy discard does not increment the export drop counter. `olp_trace_exported_spans_total` counts spans in OTLP export batches that succeeded without error. Inspect `olp_trace_export_dropped_total` by `reason` to distinguish spans lost during export (`export_error`), when either buffer is full (`queue_full`), or beyond the per-trace limit (`trace_limit`).
 
 On a Linux amd64 Intel Xeon with Go 1.27.4, five 5,000-request runs of `BenchmarkUnaryTraceRetention` against a local unary provider measured 458 allocations per request with tracing disabled, both before and after adding retention. With tracing enabled and the ratio set to zero, enabling error retention on the same successful request raised allocations from 473 to 488 and allocated bytes from about 56,805 to 65,990 per request. Both retention settings default to off. Cost varies with the number of spans recorded for a request.
 
@@ -141,9 +145,11 @@ Set **Trace URL template** in Settings to an HTTPS URL such as `https://traces.e
 
 The inference gateway exposes `POST /v1/traces` (`internal/gateway/traces`) so agent runtimes and instrumented applications can send content-free OTLP trace batches directly into OLP for correlation with agent runs and downstream export.
 
-Callers authenticate with `Authorization: Bearer <api_key>` using a project-owned API key granted the `traces_write` scope for that project. Keys lacking `traces_write`, unassigned keys, or keys forbidden for the project receive a protobuf error with HTTP 401 or 403. Ingestion requires both PostgreSQL and the Valkey limiter, returning HTTP 503 when either store is unavailable. In addition to the key's and budget group's configured RPM and concurrency limits, OLP enforces a built-in per-key ingestion cap of 60 requests per minute (returning HTTP 429 when exceeded).
+Callers authenticate with `Authorization: Bearer <api_key>` using a project-owned API key granted the `traces_write` scope for that project. Keys lacking `traces_write`, unassigned keys, or keys forbidden for the project receive HTTP 401 or 403. Ingestion requires both PostgreSQL and the Valkey limiter, returning HTTP 503 when either store is unavailable. In addition to the key's and budget group's configured RPM and concurrency limits, OLP enforces a built-in per-key ingestion cap of 60 requests per minute (returning HTTP 429 when exceeded).
 
-Requests must send `Content-Type: application/x-protobuf` with an OTLP `ExportTraceServiceRequest` protobuf payload using identity or `gzip` `Content-Encoding`. Decompressed bodies are capped at 1 MiB (HTTP 413 when exceeded) and batches at 256 spans (HTTP 400 when exceeded). Error responses serialize a protobuf `google.rpc.Status` payload with `Content-Type: application/x-protobuf`. Each span must carry a non-zero 16-byte `trace_id`, a non-zero 8-byte `span_id`, either an empty or 8-byte `parent_span_id`, and `end_time_unix_nano >= start_time_unix_nano`, with at most 32 allowlisted attributes and string values of at most 256 bytes.
+Send an OTLP `ExportTraceServiceRequest` with `Content-Type: application/x-protobuf` or `Content-Type: application/json`. Both accept identity or `gzip` content encoding. In OTLP/HTTP JSON, encode `traceId`, `spanId`, and any `parentSpanId` as hex strings. Success responses and `google.rpc.Status` errors use the request’s supported content type.
+
+Decompressed bodies are capped at 1 MiB (HTTP 413 when exceeded) and batches at 256 spans (HTTP 400 when exceeded). Each span must carry a non-zero 16-byte `trace_id`, a non-zero 8-byte `span_id`, either an empty or 8-byte `parent_span_id`, and `end_time_unix_nano >= start_time_unix_nano`, with at most 32 allowlisted attributes and string values of at most 256 bytes.
 
 OLP drops every attribute outside its content-free allowlist so prompts, outputs, and arbitrary tags are never stored.
 
@@ -158,13 +164,19 @@ OLP drops every attribute outside its content-free allowlist so prompts, outputs
 
 Accepted spans insert idempotently into `olp.trace_spans` deduplicated by `(project_id, api_key_id, principal_digest, trace_id, span_id)`. Retained spans expire after `retention.requests_days` (default 30 days) and can be streamed to external backends through the `trace_spans` stream on `/api/v1/observability/sinks` or `/api/v1/sinks`.
 
+| Ingestion metric | Type | Meaning |
+| --- | --- | --- |
+| `olp_trace_ingest_requests_total` | Counter | Batches by `outcome` (`accepted`, `unauthenticated`, `forbidden`, `rate_limited`, `invalid`, `too_large`, `unsupported_media_type`, or `unavailable`) |
+| `olp_trace_ingest_spans_total` | Counter | Spans by `outcome` (`accepted`, `deduplicated`, or `rejected`) |
+| `olp_trace_ingest_duration_seconds` | Histogram | Time spent handling inbound trace requests, in seconds |
+
 ## Business metrics
 
 Outbound trace spans carry the OpenTelemetry GenAI attributes for operation, provider, requested model (the route slug), response model, token usage, and finish reasons at the schema version documented in the [configuration reference](configuration.md#runtime-variables). Content stays out of trace spans, while payload-capture policies targeting OTLP send captured data as separate OTLP log records.
 
 Prometheus scrapes on private port 9090 expose bounded process-local business series (`internal/platform/telemetry/business.go`). Opt in to `project`, `key`, or `end_user` tenant labels through `OLP_METRICS_TENANT_LABELS`. Active sample series stay bounded by `OLP_METRICS_SERIES_CAP` (default 20,000, where each histogram counts its buckets plus three series), refusing new series once full and incrementing `olp_metrics_series_overflow_total`. Cost series approximate the exact-decimal ledger stored in PostgreSQL and must not replace accounting totals.
 
-Scrape `/metrics` with `Accept: application/openmetrics-text` to receive trace exemplars on `olp_request_duration_seconds` and `olp_attempt_duration_seconds`. A sampled observation supplies a `trace_id` for opening that trace from a latency panel. Unsampled requests contribute to the histogram without attaching a trace ID. Classic text and protobuf scrapes carry the same duration samples without exemplars.
+Scrape `/metrics` with `Accept: application/openmetrics-text` to receive trace exemplars on `olp_request_duration_seconds`, `olp_attempt_duration_seconds`, and `olp_time_to_first_token_seconds`. A sampled observation supplies a `trace_id` for opening that trace from a latency panel. Unsampled requests contribute to the histogram without attaching a trace ID. Classic text and protobuf scrapes carry the same duration samples without exemplars.
 
 | Metric | Type | Labels | Purpose |
 | --- | --- | --- | --- |
@@ -174,8 +186,9 @@ Scrape `/metrics` with `Accept: application/openmetrics-text` to receive trace e
 | `olp_attempt_duration_seconds` | Histogram | `route`, `provider_kind`, `outcome_class` | Wall time of individual attempts |
 | `olp_gateway_overhead_seconds` | Histogram | `route` | Time outside upstream attempts and admission queue waits for requests that dispatched |
 | `olp_tokens_total` | Counter | `route`, `provider_kind`, `direction` (plus opt-in tenant labels) | Observed provider attempt tokens (`input` or `output`), omitting unknown usage |
+| `olp_token_breakdown_total` | Counter | `route`, `provider_kind`, `kind` (plus opt-in tenant labels) | Observed provider attempt token subsets (`cache_read`, `cache_creation`, or `reasoning`), emitted only when positive; subsets of `olp_tokens_total` |
 | `olp_cost_total` | Counter | `route`, `currency` (plus opt-in tenant labels) | Approximate process-local cost from pinned attempt prices |
-| `olp_time_to_first_token_seconds` | Histogram | `route` (plus opt-in tenant labels) | Time to first meaningful streaming output token |
+| `olp_time_to_first_token_seconds` | Histogram | `route` (plus opt-in tenant labels) | Time to first meaningful streaming output token, with trace exemplars on sampled OpenMetrics observations |
 | `olp_output_tokens_per_second` | Histogram | `route` (plus opt-in tenant labels) | Observed streaming output throughput after first meaningful output |
 | `olp_guardrail_decisions_total` | Counter | `route`, `phase`, `action`, `outcome` (plus opt-in tenant labels) | Guardrail evaluations by phase, action, and outcome |
 | `olp_guardrail_duration_seconds` | Histogram | `route`, `phase`, `action`, `outcome` (plus opt-in tenant labels) | Guardrail evaluation latency by phase, action, and outcome |
@@ -191,9 +204,9 @@ With 50 routes reporting both request outcomes, the request histogram uses 50 ×
 
 The Grafana route panels aggregate rates across replicas. Availability is the fraction of all completed requests that succeeded, including client errors and cancellations in the denominator. To alert on availability, set `monitoring.rules.slo.availability.enabled` in the Helm values. The `objective` is the desired success fraction, default 0.999. Fast burn fires above 14.4 times the allowed failure fraction over both 1h and 5m, slow burn above 6 times over both 6h and 30m. Set `monitoring.rules.slo.latency.enabled` to alert when a route's 5m latency quantile stays above its objective for 5m. The default `quantile` is 0.95 and the default `seconds` is 5. Both require `monitoring.enabled` and `monitoring.rules.enabled`.
 
-### Export, capture, admission queue, and shadow metrics
+### Operational metrics
 
-The observability endpoint also exposes Prometheus series for durable exports, FOCUS datasets, in-memory payload capture, opt-in priority admission queueing, and shadow mirroring.
+Managed export, notification, and pending FOCUS dataset metrics report shared database state. Take the maximum across replicas of the same installation for each set of metric labels before adding counts across sinks. For process-local counters, take the rate on each replica before summing. Sum queue depths and connection counts for fleet totals. To find a saturated replica, take the maximum of the per-replica usage ratios.
 
 | Metric | Type | Labels | Purpose |
 | --- | --- | --- | --- |
@@ -203,19 +216,35 @@ The observability endpoint also exposes Prometheus series for durable exports, F
 | `olp_export_pending` | Gauge | None | Total export records currently awaiting delivery across sinks |
 | `olp_export_delivery_attempts_total` | Counter | None | Process-local export delivery attempts claimed by this worker |
 | `olp_export_delivery_failed_total` | Counter | None | Process-local export delivery attempts that failed in this worker |
+| `olp_managed_export_pending` | Gauge | `sink` | Records awaiting delivery for each `/api/v1/sinks` sink |
+| `olp_managed_export_lag_seconds` | Gauge | `sink` | Age of the oldest pending managed export in seconds |
+| `olp_managed_export_deliveries_total` | Counter | `sink`, `outcome` | Managed export deliveries recorded as `delivered`, `failed`, or `expired` |
+| `olp_notification_deliveries` | Gauge | `status` | Notification deliveries currently `pending`, `delivered`, `failed`, or `cancelled` |
+| `olp_notification_deliveries_oldest_pending_age_seconds` | Gauge | None | Age in seconds of the oldest retryable notification delivery for enabled rules and destinations |
 | `olp_focus_pending_datasets` | Gauge | `sink` | FOCUS datasets awaiting initial delivery or restatement per sink |
 | `olp_focus_dataset_deliveries_total` | Counter | `sink`, `outcome` | Process-local FOCUS dataset deliveries (`delivered` or `failed`) per sink |
 | `olp_capture_queued_total` | Counter | None | Payload captures accepted into the process-local memory queue |
 | `olp_capture_delivered_total` | Counter | None | Payload captures successfully delivered to their sink |
 | `olp_capture_dropped_total` | Counter | None | Payload captures dropped due to memory, rate, or staleness bounds |
+| `olp_capture_dropped_by_reason_total` | Counter | `reason` | Dropped captures by cause (`redaction_unavailable`, `redaction_failed`, `collector_limit`, `too_large`, `budget_exceeded`, `queue_full`, `spoiled`, `empty`, or `stale`) |
+| `olp_capture_queue_depth` | Gauge | None | Captures waiting in the local delivery queue |
+| `olp_capture_active_collectors` | Gauge | None | Active payload collectors on this replica |
 | `olp_capture_failed_total` | Counter | None | Payload capture sink deliveries that failed |
 | `olp_capture_redaction_failed_total` | Counter | None | Payload captures refused because redaction could not complete safely |
 | `olp_admission_queue_depth` | Gauge | `class` | Inference requests waiting in the admission queue by priority class (`critical`, `high`, `normal`, `low`) |
 | `olp_admission_queue_wait_seconds` | Summary | `class` | Time admitted requests spent waiting in the admission queue by priority class |
 | `olp_admission_queue_rejections_total` | Counter | `class` | Queued inference requests refused because their queue timeout, route deadline, or caller context expired |
 | `olp_shadow_requests_total` | Counter | `outcome` | Mirrored shadow attempts `mirrored` or `dropped` because the shadow pool was full |
+| `olp_db_pool_connections` | Gauge | `pool`, `state` | Connections currently `acquired`, `idle`, or `constructing` |
+| `olp_db_pool_max_connections` | Gauge | `pool` | Connection limit for this replica's pool |
+| `olp_db_pool_acquire_count_total` | Counter | `pool` | Successful connection acquisitions |
+| `olp_db_pool_empty_acquire_count_total` | Counter | `pool` | Successful acquisitions that waited for a connection |
+| `olp_db_pool_acquire_duration_seconds_total` | Counter | `pool` | Total seconds spent acquiring connections |
+| `olp_build_info` | Gauge | `version`, `mode`, `region`, `go_version` | Constant 1 identifying the running build and process |
 
-The bundled [Grafana dashboard](../../deploy/monitoring/grafana-dashboard.json) and Helm PrometheusRule templates cover core availability, worker health, metadata completeness, export lag, export gaps, and basic capture counters. Add custom panels or alert rules for FOCUS dataset queues, admission queues, shadow mirroring, and `olp_capture_redaction_failed_total` where enabled. See [Metric aggregation and incidents](operations.md#metric-aggregation-and-incidents) for multi-replica aggregation rules.
+The bundled [Grafana dashboard](../../deploy/monitoring/grafana-dashboard.json) covers availability, worker health, metadata completeness, and export lag and gaps. It also shows gateway overhead and attempt latency, guardrails and cache results, trace export and ingestion, capture drops by reason, admission queues and shadow traffic, managed export and notification backlogs, pending FOCUS datasets, and database pool usage.
+
+The Helm PrometheusRule warns on trace export drops, capture redaction failures (`redaction_unavailable` or `redaction_failed`), and database pools that stay at least 90% acquired for five minutes. Gateway rules also warn on admission queue rejections. Worker rules cover managed delivery failures, pending managed exports, and the age of the oldest retryable notification for enabled rules and destinations. Under `monitoring.rules`, `traceExportDroppedThreshold` defaults to zero spans in ten minutes and `notificationPendingAgeSecondsThreshold` defaults to 600 seconds. See [Metric aggregation and incidents](operations.md#metric-aggregation-and-incidents) for multi-replica aggregation rules.
 
 ## Notifications
 

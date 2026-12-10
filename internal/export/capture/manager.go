@@ -46,6 +46,7 @@ type Manager struct {
 	queued          atomic.Int64
 	delivered       atomic.Int64
 	dropped         atomic.Int64
+	droppedByReason [len(reasonLabels)]atomic.Int64
 	failed          atomic.Int64
 	redactionFailed atomic.Int64
 }
@@ -105,22 +106,21 @@ func (m *Manager) Resolve(project, route, key, endUser, requestID string) *Colle
 	policy := cached.policies[i]
 	engine, ok := policy.redaction.engineFor(project)
 	if !ok {
-		m.drop(true)
+		m.redactionFailed.Add(1)
+		m.drop(dropRedactionUnavailable)
 		return nil
 	}
 	if m.collectors.Add(1) > maxCollectors {
 		m.collectors.Add(-1)
-		m.dropped.Add(1)
+		m.drop(dropCollectorLimit)
 		return nil
 	}
 	return &Collector{manager: m, policyID: policy.ID, etag: policy.ETag, requestID: requestID, maxBytes: policy.MaxBytes, include: policy.Include, redactor: engine, expiresAt: policy.ExpiresAt}
 }
 
-func (m *Manager) drop(redactionFailed bool) {
+func (m *Manager) drop(reason dropReason) {
 	m.dropped.Add(1)
-	if redactionFailed {
-		m.redactionFailed.Add(1)
-	}
+	m.droppedByReason[reason].Add(1)
 }
 
 func (m *Manager) Run(ctx context.Context) {
@@ -210,7 +210,14 @@ type queued struct {
 }
 
 func (m *Manager) enqueue(item queued, expiresAt *time.Time) bool {
-	if len(item.record) > maxRecord || !m.budget.admit(item.projectID, len(item.record), item.at, func() bool {
+	if len(item.record) > maxRecord {
+		if beforeExpiry(expiresAt, time.Now()) {
+			m.drop(dropTooLarge)
+		}
+		return false
+	}
+	reason := dropBudgetExceeded
+	if !m.budget.admit(item.projectID, len(item.record), item.at, func() bool {
 		if !beforeExpiry(expiresAt, time.Now()) {
 			return false
 		}
@@ -218,11 +225,12 @@ func (m *Manager) enqueue(item queued, expiresAt *time.Time) bool {
 		case m.queue <- item:
 			return true
 		default:
+			reason = dropQueueFull
 			return false
 		}
 	}) {
 		if beforeExpiry(expiresAt, time.Now()) {
-			m.dropped.Add(1)
+			m.drop(reason)
 		}
 		return false
 	}

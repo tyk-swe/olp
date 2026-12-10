@@ -62,7 +62,7 @@ func gatewayTemplates(in gatewayInputs) gatewayAssembly {
 			Signer:             core.pluginHost,
 			Predicates:         core.pluginHost,
 		}
-		assembly.traces = &traces.Store{Pool: in.pool, Limiter: in.limiter, Auth: core.auth}
+		assembly.traces = &traces.Store{Pool: in.pool, Limiter: in.limiter, Auth: core.auth, Metrics: traces.NewMetrics()}
 		assembly.deps.Batches = batches.NewStore(in.pool)
 		assembly.deps.Cache = respcache.New(core.responseCache)
 		assembly.deps.Business = core.business

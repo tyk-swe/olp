@@ -2,12 +2,14 @@ package telemetry
 
 import (
 	"context"
+	"time"
 
 	"go.opentelemetry.io/otel/attribute"
 	semconv "go.opentelemetry.io/otel/semconv/v1.41.0"
 	"go.opentelemetry.io/otel/trace"
 
 	"github.com/tyk-swe/olp/internal/domain/guardrail"
+	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 )
 
 const (
@@ -68,19 +70,56 @@ func genAIProvider(kind string) attribute.KeyValue {
 	return semconv.GenAIProviderNameKey.String(kind)
 }
 
-func responseAttributes(model string, inputTokens, outputTokens *int64, finishReasons []string) []attribute.KeyValue {
-	attrs := []attribute.KeyValue{}
+type Usage struct {
+	InputTokens         *int64
+	OutputTokens        *int64
+	CacheReadTokens     *int64
+	CacheCreationTokens *int64
+	ReasoningTokens     *int64
+	MediaUnits          *string
+}
+
+func UsageFromWire(u *wire.Usage) Usage {
+	if u == nil {
+		return Usage{}
+	}
+	return Usage{
+		InputTokens: &u.InputTokens, OutputTokens: &u.OutputTokens,
+		CacheReadTokens: u.CachedInputTokens, CacheCreationTokens: u.CacheWriteInputTokens,
+		ReasoningTokens: u.ReasoningTokens, MediaUnits: u.MediaUnits,
+	}
+}
+
+func usageAttributes(u Usage) []attribute.KeyValue {
+	var attrs []attribute.KeyValue
+	if u.InputTokens != nil {
+		attrs = append(attrs, semconv.GenAIUsageInputTokensKey.Int64(*u.InputTokens))
+	}
+	if u.OutputTokens != nil {
+		attrs = append(attrs, semconv.GenAIUsageOutputTokensKey.Int64(*u.OutputTokens))
+	}
+	if u.CacheReadTokens != nil {
+		attrs = append(attrs, semconv.GenAIUsageCacheReadInputTokensKey.Int64(*u.CacheReadTokens))
+	}
+	if u.CacheCreationTokens != nil {
+		attrs = append(attrs, semconv.GenAIUsageCacheCreationInputTokensKey.Int64(*u.CacheCreationTokens))
+	}
+	if u.ReasoningTokens != nil {
+		attrs = append(attrs, semconv.GenAIUsageReasoningOutputTokensKey.Int64(*u.ReasoningTokens))
+	}
+	return attrs
+}
+
+func responseAttributes(model string, finishReasons []string, firstChunk *time.Duration) []attribute.KeyValue {
+	var attrs []attribute.KeyValue
 	if model != "" {
 		attrs = append(attrs, semconv.GenAIResponseModelKey.String(model))
 	}
-	if inputTokens != nil {
-		attrs = append(attrs, semconv.GenAIUsageInputTokensKey.Int64(*inputTokens))
-	}
-	if outputTokens != nil {
-		attrs = append(attrs, semconv.GenAIUsageOutputTokensKey.Int64(*outputTokens))
-	}
 	if len(finishReasons) != 0 {
 		attrs = append(attrs, semconv.GenAIResponseFinishReasonsKey.StringSlice(finishReasons))
+	}
+	if firstChunk != nil && *firstChunk > 0 {
+		attrs = append(attrs, semconv.GenAIResponseTimeToFirstChunk(firstChunk.Seconds()))
 	}
 	return attrs
 }

@@ -3,6 +3,7 @@ package kernel
 import (
 	"bytes"
 	"encoding/json"
+	"io"
 	"time"
 
 	"github.com/tyk-swe/olp/internal/connectors/contracts/interaction"
@@ -101,13 +102,35 @@ func (run attemptRun) guardedStream(format wire.Format) (*guardstream.Stream, er
 	return x.guardrailStream(translated)
 }
 
+type firstChunkReader struct {
+	reader     io.Reader
+	now        func() time.Time
+	startedAt  time.Time
+	firstChunk **time.Duration
+}
+
+func (r *firstChunkReader) Read(p []byte) (int, error) {
+	n, err := r.reader.Read(p)
+	if n > 0 && *r.firstChunk == nil {
+		elapsed := r.now().Sub(r.startedAt)
+		*r.firstChunk = &elapsed
+	}
+	return n, err
+}
+
 func (stream *attemptStream) relay() (*wire.Completion, attemptStreamed, error) {
 	plan := stream.sent.plan
 	if plan.contract != nil && plan.contract.ToolContinuation() {
 		return stream.continuation()
 	}
 	seen := attemptStreamed{fact: stream.sent.fact}
-	completion, err := plan.codec.Stream(plan.reader.Stream(stream.sent.response.Body), int(stream.server.Config.MaxEventBytes), func(frame []byte) error {
+	body := &firstChunkReader{
+		reader:     plan.reader.Stream(stream.sent.response.Body),
+		now:        stream.server.Now,
+		startedAt:  seen.fact.StartedAt,
+		firstChunk: &seen.fact.FirstChunk,
+	}
+	completion, err := plan.codec.Stream(body, int(stream.server.Config.MaxEventBytes), func(frame []byte) error {
 		return stream.emit(frame, &seen)
 	}, stream.observer(func(event oif.Event) error {
 		return stream.observe(event, &seen)
@@ -279,7 +302,13 @@ func (stream *attemptStream) continuation() (*wire.Completion, attemptStreamed, 
 	if err != nil {
 		return nil, seen, err
 	}
-	completion, err := plan.codec.StreamNative(plan.reader.Stream(stream.sent.response.Body), int(s.Config.MaxEventBytes), func([]byte) error { return nil }, func(event oif.Event) error {
+	body := &firstChunkReader{
+		reader:     plan.reader.Stream(stream.sent.response.Body),
+		now:        s.Now,
+		startedAt:  seen.fact.StartedAt,
+		firstChunk: &seen.fact.FirstChunk,
+	}
+	completion, err := plan.codec.StreamNative(body, int(s.Config.MaxEventBytes), func([]byte) error { return nil }, func(event oif.Event) error {
 		frames, err := projection.Observe(event)
 		if err != nil {
 			return err

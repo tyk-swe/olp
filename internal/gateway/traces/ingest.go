@@ -29,14 +29,19 @@ import (
 	tracepb "go.opentelemetry.io/proto/otlp/trace/v1"
 	statuspb "google.golang.org/genproto/googleapis/rpc/status"
 	"google.golang.org/grpc/codes"
+	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 )
+
+const protobufType = "application/x-protobuf"
+const jsonType = "application/json"
 
 const traceBodyLimit = 1 << 20
 const traceSpanLimit = 256
 const traceAttributeLimit = 32
 
 type Store struct {
+	Metrics *Metrics
 	Pool    *pgxpool.Pool
 	Limiter *admission.Limiter
 	Auth    *secrets.AuthKey
@@ -61,66 +66,85 @@ type traceRecord struct {
 	Attributes traceAttributes `json:"attributes"`
 }
 
+type traceStore interface {
+	reserve(context.Context, keyauthority.Authority) ([]*admission.Lease, error)
+	persist(context.Context, keyauthority.Authority, []traceRecord) (int64, error)
+}
+
 type Ingester struct {
 	keys    consumer.Authenticator
 	trusted []netip.Prefix
-	store   *Store
+	store   traceStore
+	metrics *Metrics
 }
 
 func New(keys consumer.Authenticator, trusted []netip.Prefix, store *Store) *Ingester {
-	return &Ingester{keys: keys, trusted: trusted, store: store}
+	ingester := &Ingester{keys: keys, trusted: trusted}
+	if store == nil {
+		return ingester
+	}
+	ingester.metrics = store.Metrics
+	if store.Pool != nil && store.Limiter != nil && store.Auth != nil {
+		ingester.store = store
+	}
+	return ingester
 }
 
 func (i *Ingester) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	started := time.Now()
+	contentType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	if err != nil {
+		contentType = ""
+	}
+	status, message := i.ingest(r, contentType)
+	writeTraceResponse(w, contentType, status, message)
+	if i.metrics != nil {
+		i.metrics.requests.WithLabelValues(traceOutcome(status)).Inc()
+		i.metrics.duration.Observe(time.Since(started).Seconds())
+	}
+}
+
+func (i *Ingester) ingest(r *http.Request, contentType string) (int, string) {
 	token, _ := consumer.Bearer(r.Header.Get("Authorization"))
 	authority, failure := consumer.Authenticate(i.keys, r, token, "traces_write", i.trusted, time.Now())
 	if failure != nil {
-		writeTraceError(w, failure.Status, failure.Message)
-		return
+		return failure.Status, failure.Message
 	}
 	if authority.ProjectID == nil || !authority.AllowsResource("traces_write", "", *authority.ProjectID, time.Now()) {
-		writeTraceError(w, http.StatusForbidden, "This API key cannot write traces for a project.")
-		return
+		return http.StatusForbidden, "This API key cannot write traces for a project."
 	}
-	if i.store == nil || i.store.Pool == nil || i.store.Limiter == nil || i.store.Auth == nil {
-		writeTraceError(w, http.StatusServiceUnavailable, "Trace ingestion is unavailable.")
-		return
+	if i.store == nil {
+		return http.StatusServiceUnavailable, "Trace ingestion is unavailable."
 	}
 	leases, err := i.store.reserve(r.Context(), authority)
 	if err != nil {
 		var exceeded *limits.ExceededError
 		if errors.As(err, &exceeded) {
-			writeTraceError(w, http.StatusTooManyRequests, "Trace ingestion rate limit exceeded.")
-			return
+			return http.StatusTooManyRequests, "Trace ingestion rate limit exceeded."
 		}
-		writeTraceError(w, http.StatusServiceUnavailable, "Trace ingestion limits are unavailable.")
-		return
+		return http.StatusServiceUnavailable, "Trace ingestion limits are unavailable."
 	}
 	defer releaseTraceLeases(r.Context(), leases)
-	contentType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
-	if err != nil || contentType != "application/x-protobuf" {
-		writeTraceError(w, http.StatusUnsupportedMediaType, "Trace requests require OTLP protobuf.")
-		return
+	if contentType != protobufType && contentType != jsonType {
+		return http.StatusUnsupportedMediaType, "Trace requests require OTLP protobuf or JSON."
 	}
 	body, failureStatus := readTraceBody(r.Body, r.Header.Get("Content-Encoding"))
 	if failureStatus != 0 {
-		writeTraceError(w, failureStatus, "Trace request encoding or size is invalid.")
-		return
+		return failureStatus, "Trace request encoding or size is invalid."
 	}
-	request := &collector.ExportTraceServiceRequest{}
-	if err := (proto.UnmarshalOptions{DiscardUnknown: true}).Unmarshal(body, request); err != nil {
-		writeTraceError(w, http.StatusBadRequest, "The OTLP trace batch is invalid.")
-		return
+	request, err := decodeTraceBatch(body, contentType)
+	if err != nil {
+		return http.StatusBadRequest, "The OTLP trace batch is invalid."
 	}
 	spans := traceSpans(request)
 	if len(spans) > traceSpanLimit {
-		writeTraceError(w, http.StatusBadRequest, "Trace batches are limited to 256 spans.")
-		return
+		i.metrics.countSpans("rejected", int64(len(spans)))
+		return http.StatusBadRequest, "Trace batches are limited to 256 spans."
 	}
 	for _, span := range spans {
 		if !validTraceSpan(span) {
-			writeTraceError(w, http.StatusBadRequest, "A trace span has invalid identifiers or too many attributes.")
-			return
+			i.metrics.countSpans("rejected", int64(len(spans)))
+			return http.StatusBadRequest, "A trace span has invalid identifiers or too many attributes."
 		}
 	}
 	records := slices.Collect(func(yield func(traceRecord) bool) {
@@ -131,13 +155,14 @@ func (i *Ingester) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	})
 	if len(records) > 0 {
-		if err := i.store.persist(r.Context(), authority, records); err != nil {
-			writeTraceError(w, http.StatusServiceUnavailable, "Trace ingestion is unavailable.")
-			return
+		accepted, err := i.store.persist(r.Context(), authority, records)
+		if err != nil {
+			return http.StatusServiceUnavailable, "Trace ingestion is unavailable."
 		}
+		i.metrics.countSpans("accepted", accepted)
+		i.metrics.countSpans("deduplicated", int64(len(records))-accepted)
 	}
-	w.Header().Set("Content-Type", "application/x-protobuf")
-	w.WriteHeader(http.StatusOK)
+	return http.StatusOK, ""
 }
 
 func traceErrorCode(httpStatus int) codes.Code {
@@ -155,11 +180,30 @@ func traceErrorCode(httpStatus int) codes.Code {
 	}
 }
 
-func writeTraceError(w http.ResponseWriter, httpStatus int, message string) {
-	body, _ := proto.Marshal(&statuspb.Status{Code: int32(traceErrorCode(httpStatus)), Message: message})
-	w.Header().Set("Content-Type", "application/x-protobuf")
-	w.WriteHeader(httpStatus)
+func writeTraceResponse(w http.ResponseWriter, contentType string, status int, message string) {
+	format, marshal := protobufType, proto.Marshal
+	if contentType == jsonType {
+		format, marshal = jsonType, protojson.Marshal
+	}
+	w.Header().Set("Content-Type", format)
+	w.WriteHeader(status)
+	if status == http.StatusOK {
+		if format == jsonType {
+			_, _ = io.WriteString(w, "{}")
+		}
+		return
+	}
+	body, _ := marshal(&statuspb.Status{Code: int32(traceErrorCode(status)), Message: message})
 	_, _ = w.Write(body)
+}
+
+func decodeTraceBatch(body []byte, contentType string) (*collector.ExportTraceServiceRequest, error) {
+	if contentType == jsonType {
+		return decodeOTLPJSON(body)
+	}
+	request := &collector.ExportTraceServiceRequest{}
+	err := (proto.UnmarshalOptions{DiscardUnknown: true}).Unmarshal(body, request)
+	return request, err
 }
 
 func readTraceBody(body io.Reader, encoding string) ([]byte, int) {
@@ -330,7 +374,11 @@ func makeTraceRecord(span *tracepb.Span) traceRecord {
 		TraceID: hex.EncodeToString(span.TraceId), SpanID: hex.EncodeToString(span.SpanId), ParentID: hex.EncodeToString(span.ParentSpanId),
 		RunID: traceID(span.Attributes, "olp.run_id"), AttemptID: traceID(span.Attributes, "olp.attempt_id"),
 		StartNanos: span.StartTimeUnixNano, EndNanos: span.EndTimeUnixNano, Category: traceCategory(span.Attributes), Status: traceStatus(span),
-		Attributes: traceAttributes{InputTokens: traceInteger(span.Attributes, "gen_ai.usage.input_tokens"), OutputTokens: traceInteger(span.Attributes, "gen_ai.usage.output_tokens"), HTTPStatus: traceInteger(span.Attributes, "http.response.status_code")},
+		Attributes: traceAttributes{
+			InputTokens:  traceInteger(span.Attributes, "gen_ai.usage.input_tokens"),
+			OutputTokens: traceInteger(span.Attributes, "gen_ai.usage.output_tokens"),
+			HTTPStatus:   traceInteger(span.Attributes, "http.response.status_code"),
+		},
 	}
 }
 
@@ -345,13 +393,13 @@ LEFT JOIN olp.agent_steps s ON s.dispatch_id=NULLIF(v.attempt_id,'')::uuid
 LEFT JOIN olp.agent_runs sr ON sr.id=s.run_id AND sr.project_id=$1 AND sr.api_key_id=$2 AND sr.principal_digest=$3
 ON CONFLICT(project_id,api_key_id,principal_digest,trace_id,span_id) DO NOTHING`
 
-func (d *Store) persist(ctx context.Context, authority keyauthority.Authority, records []traceRecord) error {
+func (d *Store) persist(ctx context.Context, authority keyauthority.Authority, records []traceRecord) (int64, error) {
 	payload, err := json.Marshal(records)
 	if err != nil {
-		return err
+		return 0, err
 	}
-	_, err = d.Pool.Exec(ctx, insertTraceSpansSQL, *authority.ProjectID, authority.ID, runs.PrincipalDigest(d.Auth, authority), string(payload))
-	return err
+	tag, err := d.Pool.Exec(ctx, insertTraceSpansSQL, *authority.ProjectID, authority.ID, runs.PrincipalDigest(d.Auth, authority), string(payload))
+	return tag.RowsAffected(), err
 }
 
 const purgeSpansSQL = `WITH expired AS (

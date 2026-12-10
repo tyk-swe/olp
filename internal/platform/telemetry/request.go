@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/propagation"
 	semconv "go.opentelemetry.io/otel/semconv/v1.41.0"
 	"go.opentelemetry.io/otel/trace"
@@ -39,6 +40,9 @@ type contextKey struct{}
 type RequestTrace struct {
 	span              trace.Span
 	owned             bool
+	terminalRecorded  bool
+	terminalStatus    int
+	terminalError     string
 	propagateUpstream bool
 	operation         attribute.KeyValue
 	requestModel      string
@@ -104,16 +108,23 @@ func (t *RequestTrace) genAIRequestAttributes() []attribute.KeyValue {
 	return attrs
 }
 
-func (t *RequestTrace) RecordResponse(providerKind, model string, inputTokens, outputTokens *int64, finishReasons []string) {
+func (t *RequestTrace) RecordResponse(providerKind, model string, u Usage, finishReasons []string, firstOutput *time.Duration) {
 	if providerKind != "" {
 		t.record(genAIProvider(providerKind))
 	}
-	t.record(responseAttributes(model, inputTokens, outputTokens, finishReasons)...)
+	t.record(usageAttributes(u)...)
+	t.record(responseAttributes(model, finishReasons, firstOutput)...)
 }
 
 // RecordTerminal overrides the status and latencies the writer recorded,
 // because the gateway knows the attempt-level values the writer cannot see.
 func (t *RequestTrace) RecordTerminal(status int, errorClass string, attemptCount int, firstByte, total time.Duration) {
+	if t == nil || !t.owned {
+		return
+	}
+	t.terminalRecorded = true
+	t.terminalStatus = status
+	t.terminalError = errorClass
 	if status > 0 {
 		t.record(attrStatus.Int(status))
 	}
@@ -122,6 +133,17 @@ func (t *RequestTrace) RecordTerminal(status int, errorClass string, attemptCoun
 	}
 	t.record(errorClassAttributes(errorClass)...)
 	t.record(attribute.Int("olp.attempt_count", attemptCount), attrTotalMS.Int64(total.Milliseconds()))
+}
+
+func recordStatus(span trace.Span, status int, errorClass string) {
+	switch {
+	case errorClass != "":
+		span.SetStatus(codes.Error, errorClass)
+	case status >= 400:
+		span.SetStatus(codes.Error, http.StatusText(status))
+	case status > 0:
+		span.SetStatus(codes.Ok, "")
+	}
 }
 
 func admittedRequest(tracer trace.Tracer, installationID string, propagation Propagation, next http.Handler) http.Handler {
@@ -143,9 +165,13 @@ func admittedRequest(tracer trace.Tracer, installationID string, propagation Pro
 		ctx, span := tracer.Start(parent, "request", trace.WithSpanKind(trace.SpanKindServer), trace.WithAttributes(attrs...))
 		defer span.End()
 		request := &RequestTrace{span: span, owned: true, propagateUpstream: propagation.Upstream}
-		writer := &tracedWriter{ResponseWriter: w, span: span, started: time.Now()}
+		writer := &tracedWriter{ResponseWriter: w, span: span, request: request, started: time.Now()}
+		completed := false
+		defer func() {
+			writer.finish(r.Context().Err() != nil, !completed)
+		}()
 		next.ServeHTTP(writer, r.WithContext(context.WithValue(ctx, contextKey{}, request)))
-		writer.finish(r.Context().Err() != nil)
+		completed = true
 	})
 }
 
@@ -167,6 +193,7 @@ func extractRemoteParent(r *http.Request) context.Context {
 
 type tracedWriter struct {
 	http.ResponseWriter
+	request   *RequestTrace
 	span      trace.Span
 	started   time.Time
 	status    int
@@ -190,6 +217,10 @@ func (w *tracedWriter) WriteHeader(status int) {
 }
 
 func (w *tracedWriter) Write(p []byte) (int, error) {
+	if w.status == 0 {
+		w.status = http.StatusOK
+		w.span.SetAttributes(attrStatus.Int(http.StatusOK))
+	}
 	w.recordFirstByte()
 	return w.ResponseWriter.Write(p)
 }
@@ -198,7 +229,7 @@ func (w *tracedWriter) Flush() { _ = http.NewResponseController(w.ResponseWriter
 
 func (w *tracedWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
 
-func (w *tracedWriter) finish(cancelled bool) {
+func (w *tracedWriter) finish(cancelled, panicked bool) {
 	if w.status != 0 {
 		w.recordFirstByte()
 	}
@@ -206,4 +237,29 @@ func (w *tracedWriter) finish(cancelled bool) {
 	if cancelled {
 		w.span.SetAttributes(errorClassAttributes(errorClassClientCancelled)...)
 	}
+	if w.request != nil && w.request.terminalRecorded {
+		errorClass := w.request.terminalError
+		if errorClass == "" {
+			switch {
+			case cancelled:
+				errorClass = errorClassClientCancelled
+			case panicked:
+				errorClass = "panic"
+			}
+		}
+		recordStatus(w.span, w.request.terminalStatus, errorClass)
+		return
+	}
+	errorClass := ""
+	switch {
+	case cancelled:
+		errorClass = errorClassClientCancelled
+	case panicked:
+		errorClass = "panic"
+	}
+	status := w.status
+	if status == 0 && errorClass == "" {
+		status = http.StatusOK
+	}
+	recordStatus(w.span, status, errorClass)
 }

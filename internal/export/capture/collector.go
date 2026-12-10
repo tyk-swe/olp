@@ -186,13 +186,29 @@ func (c *Collector) Finish(ctx context.Context, identity Identity, at time.Time)
 	case !beforeExpiry(c.expiresAt, time.Now()), errors.Is(err, errClosed):
 		return false
 	case errors.Is(err, errEmpty):
-		c.manager.dropped.Add(1)
+		c.manager.drop(dropEmpty)
 		return false
 	case err != nil:
-		c.manager.drop(c.redactor != nil)
+		if c.redactor != nil {
+			c.manager.redactionFailed.Add(1)
+		}
+		c.manager.drop(recordDropReason(err))
 		return false
 	}
 	return c.manager.enqueue(queued{policyID: c.policyID, etag: c.etag, requestID: c.requestID, projectID: identity.ProjectID, at: at, record: record}, c.expiresAt)
+}
+
+func recordDropReason(err error) dropReason {
+	switch {
+	case errors.Is(err, errTooLarge):
+		return dropTooLarge
+	case errors.Is(err, errRedaction):
+		return dropRedactionFailed
+	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
+		return dropStale
+	default:
+		return dropSpoiled
+	}
 }
 
 func (c *Collector) record(ctx context.Context, identity Identity, at time.Time) ([]byte, error) {
@@ -205,7 +221,7 @@ func (c *Collector) record(ctx context.Context, identity Identity, at time.Time)
 	}
 	collected, err := c.redacted(ctx, sealed)
 	if err != nil {
-		return nil, err
+		return nil, errRedaction
 	}
 	body := payload{
 		RequestID: c.requestID, Route: identity.Route, ProjectID: identity.ProjectID, KeyID: identity.KeyID,

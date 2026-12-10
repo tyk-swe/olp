@@ -19,6 +19,7 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
 	"github.com/tyk-swe/olp/internal/gateway/probes"
 	"github.com/tyk-swe/olp/internal/gateway/surface/media"
+	"github.com/tyk-swe/olp/internal/gateway/traces"
 	"github.com/tyk-swe/olp/internal/gateway/workflow"
 	"github.com/tyk-swe/olp/internal/grants/personal"
 	"github.com/tyk-swe/olp/internal/guardrails"
@@ -71,13 +72,14 @@ type agentPlane struct {
 }
 
 type serving struct {
-	gateway    *kernel.Server
-	guardrails guardeval.Evaluator
-	prober     *probes.Prober
-	accounting *delivery.Delivery
-	overlaps   *keys.OverlapRecorder
-	agents     agentPlane
-	monitor    *agents.TaskMonitor
+	gateway      *kernel.Server
+	guardrails   guardeval.Evaluator
+	prober       *probes.Prober
+	accounting   *delivery.Delivery
+	overlaps     *keys.OverlapRecorder
+	agents       agentPlane
+	monitor      *agents.TaskMonitor
+	traceMetrics *traces.Metrics
 }
 
 func newServing(f foundation) (serving, error) {
@@ -95,7 +97,11 @@ func newServing(f foundation) (serving, error) {
 	if inference.workflowTools != nil {
 		gw.BindWorkflow(inference.workflowRuns, inference.workflowTools)
 	}
-	built := serving{gateway: gw, guardrails: evaluator, prober: f.prober(assembly, accounting), accounting: accounting, overlaps: overlaps, agents: plane, monitor: inference.monitor}
+	var traceMetrics *traces.Metrics
+	if c.Mode.Inference() && assembly.traces != nil {
+		traceMetrics = assembly.traces.Metrics
+	}
+	built := serving{gateway: gw, guardrails: evaluator, prober: f.prober(assembly, accounting), accounting: accounting, overlaps: overlaps, agents: plane, monitor: inference.monitor, traceMetrics: traceMetrics}
 	if c.Mode.Inference() {
 		gateway.Register(gw, f.public, deps, &media.Deps{
 			Transport: f.media.transport,

@@ -275,6 +275,8 @@ monitoring:
     exportDeliveryFailedThreshold: 0
     exportPendingThreshold: 500
     captureFailedThreshold: 0
+    traceExportDroppedThreshold: 0
+    notificationPendingAgeSecondsThreshold: 600
     slo:
       availability:
         enabled: false

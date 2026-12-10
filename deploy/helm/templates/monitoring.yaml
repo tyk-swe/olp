@@ -15,6 +15,7 @@
 {{- $observabilityServiceNames = append $observabilityServiceNames (include "olp.observabilityServiceFullname" (dict "root" . "component" "worker")) -}}
 {{- end -}}
 {{- $observabilityServices := join "|" $observabilityServiceNames -}}
+{{- $monitored := printf "namespace=%q,service=~%q" .Release.Namespace $observabilityServices -}}
 {{- $readinessExpressions := list -}}
 {{- range $service := $observabilityServiceNames -}}
 {{- $readinessExpressions = append $readinessExpressions (printf "(olp_ready{namespace=%q,service=%q} < 1)" $root.Release.Namespace $service) -}}
@@ -105,6 +106,13 @@ spec:
           annotations:
             summary: Route latency exceeds its objective
 {{ end }}
+        - alert: OLPAdmissionQueueRejections
+          expr: >-
+            sum(increase(olp_admission_queue_rejections_total{ {{- $gateway }}}[5m])) > 0
+          for: 0m
+          labels: { severity: warning }
+          annotations:
+            summary: The gateway is rejecting queued requests
         - alert: OLPRequestMetadataEventsDropped
           expr: increase(olp_request_metadata_events_dropped_total{namespace={{ .Release.Namespace | quote }},service={{ $gatewayService | quote }}}[5m]) > 0
           for: 0m
@@ -134,6 +142,27 @@ spec:
             summary: OpenLLMProxy request metadata backlog is sustained
             description: The local metadata backlog has remained above the configured threshold.
 {{ end }}
+        - alert: OLPTraceExportDropped
+          expr: >-
+            sum(increase(olp_trace_export_dropped_total{ {{- $monitored }}}[10m])) > {{ .Values.monitoring.rules.traceExportDroppedThreshold | default 0 }}
+          for: 0m
+          labels: { severity: warning }
+          annotations:
+            summary: Trace export is dropping spans
+        - alert: OLPCaptureRedactionFailed
+          expr: >-
+            sum(increase(olp_capture_dropped_by_reason_total{ {{- $monitored }},reason=~"redaction_unavailable|redaction_failed"}[10m])) > 0
+          for: 0m
+          labels: { severity: warning }
+          annotations:
+            summary: Payload capture redaction is failing
+        - alert: OLPDatabasePoolSaturation
+          expr: >-
+            (olp_db_pool_connections{ {{- $monitored }},state="acquired"} / ignoring (state) clamp_min(olp_db_pool_max_connections{ {{- $monitored }}}, 1)) >= 0.9
+          for: 5m
+          labels: { severity: warning }
+          annotations:
+            summary: A database pool has been at least 90% occupied for five minutes
         - alert: OLPProviderMetricsIncomplete
           expr: >-
             min(olp_provider_metrics_complete{namespace={{ .Release.Namespace | quote }},service=~{{ $observabilityServices | quote }}}) == 0
@@ -179,6 +208,27 @@ spec:
           annotations:
             summary: OpenLLMProxy export queue backlog is sustained
             description: Queued durable export records remain above the configured threshold.
+        - alert: OLPManagedExportDeliveryFailed
+          expr: >-
+            sum(max by (namespace,sink,outcome) (increase(olp_managed_export_deliveries_total{ {{- $monitored }},outcome="failed"}[10m]))) > {{ .Values.monitoring.rules.exportDeliveryFailedThreshold }}
+          for: 0m
+          labels: { severity: warning }
+          annotations:
+            summary: Managed export deliveries are failing
+        - alert: OLPManagedExportPendingBacklog
+          expr: >-
+            sum(max by (namespace,sink) (olp_managed_export_pending{ {{- $monitored }}})) > {{ .Values.monitoring.rules.exportPendingThreshold }}
+          for: 10m
+          labels: { severity: warning }
+          annotations:
+            summary: The managed export backlog exceeds its threshold
+        - alert: OLPNotificationDeliveryBacklog
+          expr: >-
+            max(olp_notification_deliveries_oldest_pending_age_seconds{ {{- $monitored }}}) > {{ dig "notificationPendingAgeSecondsThreshold" 600 .Values.monitoring.rules }}
+          for: 10m
+          labels: { severity: warning }
+          annotations:
+            summary: The oldest pending notification exceeds its age threshold
         - alert: OLPCaptureDeliveryFailed
           expr: increase(olp_capture_failed_total{namespace={{ .Release.Namespace | quote }},service=~{{ $observabilityServices | quote }}}[10m]) > {{ .Values.monitoring.rules.captureFailedThreshold }}
           for: 10m

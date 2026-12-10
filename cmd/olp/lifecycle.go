@@ -9,10 +9,13 @@ import (
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
+	"github.com/tyk-swe/olp/internal/export/sinks"
 	"github.com/tyk-swe/olp/internal/media/jobs"
+	"github.com/tyk-swe/olp/internal/notifications"
 	"github.com/tyk-swe/olp/internal/observability"
 	"github.com/tyk-swe/olp/internal/platform/concurrency"
 	"github.com/tyk-swe/olp/internal/platform/coordination"
+	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/platform/panics"
 	"github.com/tyk-swe/olp/internal/platform/telemetry"
 	"github.com/tyk-swe/olp/internal/providers/catalog"
@@ -226,7 +229,15 @@ func (r *running) observed() *observability.Sources {
 			if err != nil {
 				log.Warn("billing capture rates could not be computed", "error", err)
 			}
-			return slices.Concat(core.exporter.Metrics(ctx), core.focusWorker.Metrics(ctx), core.capturer.Metrics(), core.importer.Metrics(), captureRates)
+			return slices.Concat(
+				core.exporter.Metrics(ctx),
+				core.focusWorker.Metrics(ctx),
+				sinks.Metrics(ctx, stores.pool),
+				notifications.Metrics(ctx, stores.pool),
+				core.capturer.Metrics(),
+				core.importer.Metrics(),
+				captureRates,
+			)
 		},
 	})
 }
@@ -275,7 +286,22 @@ func (r *running) startWorkers() {
 
 func (r *running) listen(startup context.Context) error {
 	c := r.config
-	live := []prometheus.Collector{runtimeMetrics(r.core.rt), concurrency.Metrics(r.inferencePool, r.managementPool), r.traces.Metrics(), r.core.business}
+	live := []prometheus.Collector{
+		buildInfoMetrics(Version, c.Mode, c.Region),
+		runtimeMetrics(r.core.rt),
+		concurrency.Metrics(r.inferencePool, r.managementPool),
+		r.traces.Metrics(),
+		r.core.business,
+	}
+	if r.serving.traceMetrics != nil {
+		live = append(live, r.serving.traceMetrics)
+	}
+	if r.stores.pool != nil {
+		live = append(live, database.PoolMetrics("primary", r.stores.pool))
+	}
+	if r.stores.readPool != nil && r.stores.readPool != r.stores.pool {
+		live = append(live, database.PoolMetrics("read", r.stores.readPool))
+	}
 	private, err := observability.NewHandler(r.health, live...)
 	if err != nil {
 		return err
