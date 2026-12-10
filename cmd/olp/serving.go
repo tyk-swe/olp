@@ -182,7 +182,7 @@ func (f foundation) inference(plane agentPlane, evaluator guardeval.Evaluator) (
 		return inferencePlane{}, nil
 	}
 	executor := agents.New(agents.Options{Tasks: plane.tasks, Peers: plane.peers, Grants: plane.grants, Entra: core.rt})
-	a2a.New(a2a.Options{Runtime: core.rt, Executor: executor, Peers: plane.peers, Grants: plane.grants, TrustedProxies: c.TrustedProxyCIDRs, PublicOrigin: c.PublicOrigin}).Register(f.public)
+	a2a.New(a2a.Options{Runtime: core.rt, Executor: executor, Peers: plane.peers, Grants: plane.grants, TrustedProxies: c.HTTP.TrustedProxyCIDRs, PublicOrigin: c.HTTP.PublicOrigin}).Register(f.public)
 	monitor := agents.NewMonitor(plane.tasks, agents.NewTaskOperations(plane.tasks, plane.peers, plane.grants), core.rt, f.log)
 	sessionStore, err := f.toolSessions()
 	if err != nil {
@@ -196,7 +196,7 @@ func (f foundation) inference(plane agentPlane, evaluator guardeval.Evaluator) (
 			return evaluator.EvaluateToolGuardrails(ctx, in.Authority, in.Release, in.Engine, in.RequestID, in.Phase, in.Segments, in.Masks)
 		},
 	})
-	toolServer := mcp.New(mcp.ServerOptions{Runtime: core.rt, Executor: toolExecutor, Auth: core.auth, Grants: plane.grants, Sessions: sessionStore, TrustedProxies: c.TrustedProxyCIDRs})
+	toolServer := mcp.New(mcp.ServerOptions{Runtime: core.rt, Executor: toolExecutor, Auth: core.auth, Grants: plane.grants, Sessions: sessionStore, TrustedProxies: c.HTTP.TrustedProxyCIDRs})
 	toolServer.Register(f.public)
 	if stores.limiter == nil {
 		return inferencePlane{monitor: monitor}, nil

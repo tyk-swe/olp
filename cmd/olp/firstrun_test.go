@@ -27,7 +27,7 @@ func TestInitSecretsProducesAStartableInstallationAndKeepsExistingFiles(t *testi
 	if err := initSecrets([]string{"--dir", dir, "--database-dir", databaseDir}, &created); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := loadSecrets(context.Background(), Config{Mode: All, AuthHMACKeyFile: filepath.Join(dir, "olp_auth_hmac_key"), MasterKeyFile: filepath.Join(dir, "olp_master_key")}, "installation"); err != nil {
+	if _, _, err := loadSecrets(context.Background(), Config{Mode: All, Secrets: SecretsConfig{AuthHMACKeyFile: filepath.Join(dir, "olp_auth_hmac_key"), MasterKeyFile: filepath.Join(dir, "olp_master_key")}}, "installation"); err != nil {
 		t.Fatalf("generated keys do not load: %v", err)
 	}
 	t.Setenv("OLP_BOOTSTRAP_TOKEN_FILE", filepath.Join(dir, "olp_bootstrap_token"))
@@ -102,7 +102,7 @@ func TestInitSecretsProducesAStartableInstallationAndKeepsExistingFiles(t *testi
 				if err != nil {
 					t.Fatal(err)
 				}
-				database, err := pgconn.ParseConfig(c.DatabaseURL)
+				database, err := pgconn.ParseConfig(c.Database.URL)
 				if err != nil || database.Password != tc.want {
 					t.Fatal("the connection did not use the expected password")
 				}

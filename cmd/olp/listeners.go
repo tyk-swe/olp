@@ -31,7 +31,7 @@ type boundListener struct {
 
 // bindListeners opens every socket before serving traffic and closes earlier
 // sockets if a later bind fails. Request lifetimes are independent of startup.
-func bindListeners(startup context.Context, configs []listenerConfig, c Config, requests context.Context, log *slog.Logger) ([]boundListener, error) {
+func bindListeners(startup context.Context, configs []listenerConfig, c HTTPConfig, requests context.Context, log *slog.Logger) ([]boundListener, error) {
 	errorLog := slog.NewLogLogger(log.Handler(), slog.LevelError)
 	listeners := make([]boundListener, 0, len(configs))
 	for _, config := range configs {

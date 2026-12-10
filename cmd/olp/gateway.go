@@ -25,7 +25,7 @@ type gatewayInputs struct {
 	inferencePool *concurrency.Pool
 	limiter       *limitadmission.Limiter
 	shared        *sharedLimits
-	outage        *outagePolicy
+	outage        *limitadmission.OutagePolicyWatcher
 	accounting    *delivery.Delivery
 	log           *slog.Logger
 }
@@ -49,15 +49,15 @@ func gatewayTemplates(in gatewayInputs) gatewayAssembly {
 	if c.Mode.Management() || c.Mode.Inference() {
 		assembly.config = kernel.Config{
 			Region:             c.Region,
-			MaxInFlight:        c.MaxInFlightInference,
-			MaxShadowInFlight:  c.MaxInFlightShadow,
-			CORSAllowedOrigins: c.GatewayCORSAllowedOrigins,
-			InlineMedia:        protocols.InlineMediaLimits{Items: c.MaxInlineMediaItems, ItemBytes: c.MaxInlineMediaItemBytes, TotalBytes: c.MaxInlineMediaTotalBytes},
-			MaxBodyBytes:       c.MaxJSONBodyBytes,
-			MaxMediaBodyBytes:  c.MaxMediaBodyBytes,
-			MaxResponseBytes:   c.ProviderMaxResponseBytes,
-			MaxEventBytes:      c.ProviderMaxEventBytes,
-			TrustedProxies:     c.TrustedProxyCIDRs,
+			MaxInFlight:        c.Admission.MaxInFlightInference,
+			MaxShadowInFlight:  c.Admission.MaxInFlightShadow,
+			CORSAllowedOrigins: c.HTTP.GatewayCORSAllowedOrigins,
+			InlineMedia:        protocols.InlineMediaLimits{Items: c.Media.MaxInlineItems, ItemBytes: c.Media.MaxInlineItemBytes, TotalBytes: c.Media.MaxInlineTotalBytes},
+			MaxBodyBytes:       c.HTTP.MaxJSONBodyBytes,
+			MaxMediaBodyBytes:  c.Media.MaxBodyBytes,
+			MaxResponseBytes:   c.Egress.MaxResponseBytes,
+			MaxEventBytes:      c.Egress.MaxEventBytes,
+			TrustedProxies:     c.HTTP.TrustedProxyCIDRs,
 			AdmissionPool:      in.inferencePool,
 			Signer:             core.pluginHost,
 			Predicates:         core.pluginHost,
@@ -81,8 +81,8 @@ func gatewayTemplates(in gatewayInputs) gatewayAssembly {
 		assembly.probeConfig = kernel.Config{
 			Region:           c.Region,
 			MaxInFlight:      1,
-			MaxResponseBytes: c.ProviderMaxResponseBytes,
-			MaxEventBytes:    c.ProviderMaxEventBytes,
+			MaxResponseBytes: c.Egress.MaxResponseBytes,
+			MaxEventBytes:    c.Egress.MaxEventBytes,
 			Signer:           core.pluginHost,
 		}
 		assembly.probeDeps.Business = core.business

@@ -29,7 +29,6 @@ import (
 	"github.com/tyk-swe/olp/internal/platform/secrets/store"
 	"github.com/tyk-swe/olp/internal/platform/telemetry"
 	"github.com/tyk-swe/olp/internal/usage/completeness"
-	"github.com/tyk-swe/olp/internal/usage/delivery"
 )
 
 // Version is the build identity recorded on exported traces.
@@ -53,10 +52,9 @@ func Run(ctx context.Context, c Config, log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	var shutdownDeadline time.Time
-	defer flushTraces(traces, &shutdownDeadline, log)
-	closing := func(d namedCloser) { closeDependency(&shutdownDeadline, c.ShutdownTimeout, log, d.name, d.close) }
-	pgConfig, err := database.Configuration(c.DatabaseURL, c.DatabaseMaxConnections, c.RequestTimeout)
+	life := newLifecycle(ctx, stop, c.Timeouts.Shutdown, log, traces)
+	defer life.closeResources()
+	pgConfig, err := database.Configuration(c.Database.URL, c.Database.MaxConnections, c.Timeouts.Request)
 	if err != nil {
 		return err
 	}
@@ -68,33 +66,26 @@ func Run(ctx context.Context, c Config, log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	defer func() { _ = closeAssets() }()
-	startup, cancelStartup := context.WithTimeout(ctx, c.StartupTimeout)
+	life.closeAssets = closeAssets
+	startup, cancelStartup := context.WithTimeout(ctx, c.Timeouts.Startup)
 	defer cancelStartup()
-	stores, err := openDatastores(startup, c, pgConfig, openValkey, &shutdownDeadline, log)
+	stores, err := openDatastores(startup, c, pgConfig, openValkey, life, log)
 	if err != nil {
 		return err
 	}
-	for _, closer := range stores.closers {
-		defer closing(closer)
-	}
-	core, err := newRuntimeCore(startup, c, stores.pool, stores.readPool, stores.installation, stores.vk, stores.limiter, &shutdownDeadline, log)
+	core, err := newRuntimeCore(startup, c, stores.pool, stores.readPool, stores.installation, stores.vk, stores.limiter, life, log)
 	if err != nil {
 		return err
-	}
-	for _, closer := range core.closers {
-		defer closing(closer)
 	}
 	var mediaGaps atomic.Uint64
-	media, err := newMediaPlane(c, stores.pool, core.policy, core.rt, &mediaGaps, log)
+	media, err := newMediaPlane(c, stores.pool, core.policy, core.rt, &mediaGaps, life, log)
 	if err != nil {
 		return err
 	}
-	defer closing(media.closer)
 	base := foundation{
 		config: c, log: log, stores: stores, core: core, media: media, public: public,
-		inferencePool:  concurrency.NewPool(c.MaxInFlightInference).Queue(c.AdmissionQueueDepth, c.AdmissionQueueTimeout),
-		managementPool: concurrency.NewPool(c.MaxInFlightManagement),
+		inferencePool:  concurrency.NewPool(c.Admission.MaxInFlightInference).Queue(c.Admission.QueueDepth, c.Admission.QueueTimeout),
+		managementPool: concurrency.NewPool(c.Admission.MaxInFlightManagement),
 		health:         observability.NewCache(), loss: &completeness.LossCounters{}, mediaGaps: &mediaGaps,
 	}
 	serving, err := newServing(base)
@@ -106,7 +97,7 @@ func Run(ctx context.Context, c Config, log *slog.Logger) error {
 		if err != nil {
 			return err
 		}
-		defer closing(namedCloser{name: "management plugin runtime", close: mgmt.PluginRuntime.Close})
+		life.addResource("management plugin runtime", mgmt.PluginRuntime.Close)
 		mgmt.Register(public)
 	}
 	if err := startup.Err(); err != nil {
@@ -117,11 +108,10 @@ func Run(ctx context.Context, c Config, log *slog.Logger) error {
 		return err
 	}
 	if feed.reader != nil {
-		defer closing(namedCloser{name: "worker Valkey reader", close: feed.close})
+		life.addResource("worker Valkey reader", feed.close)
 	}
 	run := &running{
-		foundation: base, lifetimes: newLifetimes(ctx, stop), serving: serving, feed: feed, traces: traces,
-		reference: documents.catalog, deadline: &shutdownDeadline, supervise: supervisor(log, stop),
+		foundation: base, lifecycle: life, serving: serving, feed: feed, reference: documents.catalog,
 	}
 	defer run.shutdown()
 	if err := run.start(startup); err != nil {
@@ -132,32 +122,21 @@ func Run(ctx context.Context, c Config, log *slog.Logger) error {
 
 func installTracing(c Config) (*telemetry.Handle, error) {
 	return telemetry.Install(telemetry.Config{
-		Endpoint:    c.OTLPTracesEndpoint,
-		HeadersFile: c.OTLPHeadersFile,
-		SampleRatio: c.TraceSampleRatio,
-		Retention:   telemetry.Retention{KeepErrors: c.TraceKeepErrors, SlowerThan: c.TraceKeepSlowerThan},
-		Propagation: telemetry.Propagation{Upstream: c.TracePropagateUpstream, AcceptInbound: c.TraceAcceptInbound},
+		Endpoint:    c.Telemetry.OTLPTracesEndpoint,
+		HeadersFile: c.Telemetry.OTLPHeadersFile,
+		SampleRatio: c.Telemetry.TraceSampleRatio,
+		Retention:   telemetry.Retention{KeepErrors: c.Telemetry.TraceKeepErrors, SlowerThan: c.Telemetry.TraceKeepSlowerThan},
+		Propagation: telemetry.Propagation{Upstream: c.Telemetry.TracePropagateUpstream, AcceptInbound: c.Telemetry.TraceAcceptInbound},
 		Mode:        string(c.Mode),
 		Version:     Version,
 	}, os.LookupEnv)
 }
 
-func flushTraces(traces *telemetry.Handle, deadline *time.Time, log *slog.Logger) {
-	if deadline.IsZero() {
-		*deadline = time.Now().Add(5 * time.Second)
-	}
-	shutdown, cancel := context.WithDeadline(context.Background(), *deadline)
-	defer cancel()
-	if err := traces.Shutdown(shutdown); err != nil {
-		log.Warn("trace export did not flush cleanly", "error", err)
-	}
-}
-
 func valkeyOpener(c Config) (func(context.Context) (*coordination.Client, error), error) {
-	if c.ValkeyURL == "" {
+	if c.Valkey.URL == "" {
 		return nil, nil
 	}
-	configuration, err := coordination.Configuration(c.ValkeyURL, c.ValkeyCAFile, c.RequestTimeout)
+	configuration, err := coordination.Configuration(c.Valkey.URL, c.Valkey.CAFile, c.Timeouts.Request)
 	if err != nil {
 		return nil, err
 	}
@@ -170,7 +149,7 @@ func publicMux(c Config) (*http.ServeMux, func() error, error) {
 		reservePublicPaths(public, c.Mode)
 		return public, func() error { return nil }, nil
 	}
-	assets, closeAssets, err := console.Handler(c.ConsoleDir)
+	assets, closeAssets, err := console.Handler(c.HTTP.ConsoleDir)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -214,40 +193,11 @@ func reservePublicPaths(public *http.ServeMux, mode Mode) {
 	}
 }
 
-// drainProbes stops synthetic request production before metadata intake closes.
-// A producer that exceeds the drain budget leaves its epoch open because a
-// terminal event may still arrive after delivery stops.
-func drainProbes(ctx context.Context, stop context.CancelFunc, stopped <-chan struct{}, accounting *delivery.Delivery, log *slog.Logger) {
-	stop()
-	if stopped != nil && !awaitPlane(ctx, func() { <-stopped }, log, "health probes") && accounting != nil {
-		accounting.MarkUnclean()
-	}
-}
-
-// awaitPlane waits for a plane to finish after intake is closed or its context
-// is cancelled. All planes share one deadline, including HTTP draining.
-// A plane that outlives it records a completeness gap rather than extending
-// the deployment grace period.
-func awaitPlane(ctx context.Context, wait func(), log *slog.Logger, plane string) bool {
-	done := make(chan struct{})
-	go func() {
-		wait()
-		close(done)
-	}()
-	select {
-	case <-done:
-		return true
-	case <-ctx.Done():
-		log.Warn("shutdown budget reached before the plane closed", "plane", plane)
-		return false
-	}
-}
-
 func loadSecrets(ctx context.Context, c Config, installation string) (*secrets.AuthKey, *secrets.KeyRing, error) {
-	if c.AuthHMACKeyFile == "" || c.MasterKeyFile == "" && (c.Mode.Management() || c.Mode == Worker || c.ConnectorConfigFile == "") {
+	if c.Secrets.AuthHMACKeyFile == "" || c.Secrets.MasterKeyFile == "" && (c.Mode.Management() || c.Mode == Worker || c.Egress.ConnectorConfigFile == "") {
 		return nil, nil, errors.New("this mode requires OLP_AUTH_HMAC_KEY_FILE and OLP_MASTER_KEY_FILE")
 	}
-	raw, err := secrets.ReadFile(c.AuthHMACKeyFile)
+	raw, err := secrets.ReadFile(c.Secrets.AuthHMACKeyFile)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -256,8 +206,8 @@ func loadSecrets(ctx context.Context, c Config, installation string) (*secrets.A
 		return nil, nil, err
 	}
 	var keys *secrets.KeyRing
-	if c.MasterKeyFile != "" {
-		keys, err = secrets.LoadRingWithUnwrapper(ctx, c.MasterKeyFile, store.New(egress.Policy{AllowedNetworks: c.ProviderEgressAllowCIDRs, PlainHTTPHosts: c.ProviderEgressAllowHTTPHosts}, os.Getenv))
+	if c.Secrets.MasterKeyFile != "" {
+		keys, err = secrets.LoadRingWithUnwrapper(ctx, c.Secrets.MasterKeyFile, store.New(egress.Policy{AllowedNetworks: c.Egress.AllowCIDRs, PlainHTTPHosts: c.Egress.AllowHTTPHosts}, os.Getenv))
 		if err != nil {
 			return nil, nil, err
 		}
@@ -269,15 +219,15 @@ func loadSecrets(ctx context.Context, c Config, installation string) (*secrets.A
 // denylist. They are installation-wide trust decisions that let every
 // provider reach the listed networks, so each process says so at startup.
 func warnEgressExceptions(log *slog.Logger, c Config) {
-	if len(c.ProviderEgressAllowCIDRs) == 0 && len(c.ProviderEgressAllowHTTPHosts) == 0 {
+	if len(c.Egress.AllowCIDRs) == 0 && len(c.Egress.AllowHTTPHosts) == 0 {
 		return
 	}
-	cidrs := make([]string, len(c.ProviderEgressAllowCIDRs))
-	for i, prefix := range c.ProviderEgressAllowCIDRs {
+	cidrs := make([]string, len(c.Egress.AllowCIDRs))
+	for i, prefix := range c.Egress.AllowCIDRs {
 		cidrs[i] = prefix.String()
 	}
 	log.Warn("provider egress exceptions widen what providers may reach",
-		"allowed_cidrs", cidrs, "plain_http_hosts", c.ProviderEgressAllowHTTPHosts)
+		"allowed_cidrs", cidrs, "plain_http_hosts", c.Egress.AllowHTTPHosts)
 }
 
 func (r *running) rejectOverload(w http.ResponseWriter, req *http.Request, surfaceName string) {

@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"log/slog"
-	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/tyk-swe/olp/internal/limits/admission"
@@ -22,8 +21,7 @@ type datastores struct {
 	vk           *coordination.Client
 	shared       *sharedLimits
 	limiter      *admission.Limiter
-	outage       *outagePolicy
-	closers      []namedCloser
+	outage       *admission.OutagePolicyWatcher
 }
 
 func (d datastores) limitState() sharedLimits {
@@ -33,45 +31,38 @@ func (d datastores) limitState() sharedLimits {
 	return *d.shared
 }
 
-func openDatastores(startup context.Context, c Config, pgConfig *pgxpool.Config, openValkey func(context.Context) (*coordination.Client, error), deadline *time.Time, log *slog.Logger) (datastores, error) {
+func openDatastores(startup context.Context, c Config, pgConfig *pgxpool.Config, openValkey func(context.Context) (*coordination.Client, error), life *lifecycle, log *slog.Logger) (datastores, error) {
 	var stores datastores
-	fail := func(err error) (datastores, error) {
-		for i := len(stores.closers) - 1; i >= 0; i-- {
-			closer := stores.closers[i]
-			closeDependency(deadline, c.ShutdownTimeout, log, closer.name, closer.close)
-		}
-		return datastores{}, err
-	}
 	pool, err := database.Open(startup, pgConfig)
 	if err != nil {
 		return datastores{}, err
 	}
 	stores.pool = pool
-	stores.closers = append(stores.closers, namedCloser{name: "PostgreSQL", close: func(context.Context) error { pool.Close(); return nil }})
-	if c.DatabaseReadURL != "" && (c.Mode.Inference() || c.Mode == Worker) {
-		readConfig, err := database.Configuration(c.DatabaseReadURL, c.DatabaseMaxConnections, c.RequestTimeout)
+	life.addResource("PostgreSQL", func(context.Context) error { pool.Close(); return nil })
+	if c.Database.ReadURL != "" && (c.Mode.Inference() || c.Mode == Worker) {
+		readConfig, err := database.Configuration(c.Database.ReadURL, c.Database.MaxConnections, c.Timeouts.Request)
 		if err != nil {
-			return fail(errors.New("invalid OLP_DATABASE_READ_URL"))
+			return datastores{}, errors.New("invalid OLP_DATABASE_READ_URL")
 		}
 		readPool, err := database.Open(startup, readConfig)
 		if err != nil {
-			return fail(errors.New("runtime read database connection failed"))
+			return datastores{}, errors.New("runtime read database connection failed")
 		}
 		stores.readPool = readPool
-		stores.closers = append(stores.closers, namedCloser{name: "runtime read PostgreSQL", close: func(context.Context) error { readPool.Close(); return nil }})
+		life.addResource("runtime read PostgreSQL", func(context.Context) error { readPool.Close(); return nil })
 	}
 	installation, err := database.Installation(startup, pool)
 	if err != nil {
-		return fail(err)
+		return datastores{}, err
 	}
 	stores.installation = installation
 	if stores.readPool != nil {
 		readInstallation, err := database.Installation(startup, stores.readPool)
 		if err != nil {
-			return fail(errors.New("runtime read database is not initialized at the current schema"))
+			return datastores{}, errors.New("runtime read database is not initialized at the current schema")
 		}
 		if readInstallation != installation {
-			return fail(errors.New("runtime read database belongs to another installation"))
+			return datastores{}, errors.New("runtime read database belongs to another installation")
 		}
 	}
 	// Shared state comes up before anything that admits or accounts for
@@ -82,20 +73,20 @@ func openDatastores(startup context.Context, c Config, pgConfig *pgxpool.Config,
 	if openValkey != nil {
 		vk, err := openValkey(startup)
 		if err != nil {
-			return fail(err)
+			return datastores{}, err
 		}
 		stores.vk = vk
-		stores.closers = append(stores.closers, namedCloser{name: "Valkey", close: func(context.Context) error { vk.Close(); return nil }})
+		life.addResource("Valkey", func(context.Context) error { vk.Close(); return nil })
 		shared, err := newSharedLimits(vk, stores.prefix+"limits", stores.debitStore)
 		if err != nil {
-			return fail(err)
+			return datastores{}, err
 		}
 		stores.shared = shared
 		stores.limiter = shared.Limiter
 		if c.Mode.Inference() {
-			outage, err := newOutagePolicy(startup, pool, log)
+			outage, err := admission.NewOutagePolicyWatcher(startup, pool, log)
 			if err != nil {
-				return fail(err)
+				return datastores{}, err
 			}
 			stores.outage = outage
 		}

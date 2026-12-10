@@ -82,7 +82,7 @@ func TestListenerLogsHandlerPanicsAsStructuredErrors(t *testing.T) {
 	var output syncBuffer
 	log := slog.New(slog.NewJSONHandler(&output, nil))
 	handler := http.HandlerFunc(func(http.ResponseWriter, *http.Request) { panic("handler exploded") })
-	listeners, err := bindListeners(t.Context(), []listenerConfig{{name: "public", address: "127.0.0.1:0", handler: handler}}, Config{MaxConnections: 4, ConnectionMaxAgeSeconds: 60, ConnectionDrainTimeoutSeconds: 1}, t.Context(), log)
+	listeners, err := bindListeners(t.Context(), []listenerConfig{{name: "public", address: "127.0.0.1:0", handler: handler}}, HTTPConfig{MaxConnections: 4, ConnectionMaxAgeSeconds: 60, ConnectionDrainTimeoutSeconds: 1}, t.Context(), log)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -264,9 +264,8 @@ func TestDoctorSkipConsoleBehavior(t *testing.T) {
 		t.Fatalf("doctor --skip-console --help: %v, want flag.ErrHelp", err)
 	}
 	cfg := Config{
-		ConsoleDir:              t.TempDir(),
-		MediaSpoolDir:           t.TempDir(),
-		MediaSpoolCapacityBytes: staging.DefaultCapacityBytes,
+		HTTP:  HTTPConfig{ConsoleDir: t.TempDir()},
+		Media: MediaConfig{SpoolDir: t.TempDir(), SpoolCapacityBytes: staging.DefaultCapacityBytes},
 	}
 	if err := inspectDoctor(t.Context(), cfg, false, map[string]any{}); err == nil || err.Error() != "console index.html is unavailable" {
 		t.Fatalf("inspectDoctor(skipConsole=false) = %v, want console index.html is unavailable", err)

@@ -102,7 +102,7 @@ func (m Management) Register(mux *http.ServeMux) {
 	m.registerAgents(mux)
 	routeServer := m.registerRouting(mux)
 	providerServer := m.registerProviders(mux, routeServer.Activated)
-	m.registerCode(mux)
+	codeadmin.NewAPI(m.Access).Register(mux)
 	m.registerInference(mux)
 	m.registerAccounting(mux)
 	m.registerPromotion(mux, providerServer)
@@ -115,8 +115,8 @@ func (m Management) fleetHealth() observability.FleetHealth {
 	return m.stores.shared.Fleet
 }
 
-func (m Management) installationSecrets() access.SecretStore {
-	return access.SecretStore{Installation: m.stores.installation, Keys: m.core.keys}
+func (f foundation) installationSecrets() access.SecretStore {
+	return access.SecretStore{Installation: f.stores.installation, Keys: f.core.keys}
 }
 
 func publishRuntime(ctx context.Context, tx pgx.Tx, actor string) error {
@@ -131,25 +131,25 @@ func newManagement(startup context.Context, base foundation, served serving, doc
 	}
 	identityClient := egress.IdentityHTTPClient()
 	control := access.New(access.Config{
-		Pool: stores.pool, Installation: stores.installation, Origin: c.PublicOrigin, Auth: core.auth, Keys: core.keys, Egress: core.policy, Log: log,
+		Pool: stores.pool, Installation: stores.installation, Origin: c.HTTP.PublicOrigin, Auth: core.auth, Keys: core.keys, Egress: core.policy, Log: log,
 		OIDCClient:         identityClient,
 		ConsumeRecent:      identity.ConsumeRecent,
-		ClientIP:           func(r *http.Request) string { return consumer.ClientIP(r, c.TrustedProxyCIDRs) },
+		ClientIP:           func(r *http.Request) string { return consumer.ClientIP(r, c.HTTP.TrustedProxyCIDRs) },
 		LocalLoginDisabled: !c.LocalLoginEnabled, LimitsEnforced: stores.limiter != nil,
 	})
 	checks := identity.SignInChecks{
 		SAML: identity.FederatedSignInChecks{UsableOwner: saml.UsableOwner, HasUsableIdentity: saml.HasUsableIdentity},
 		OIDC: identity.FederatedSignInChecks{UsableOwner: oidc.UsableOwner, HasUsableIdentity: oidc.HasUsableIdentity},
 	}
-	security := access.SecretStore{Installation: stores.installation, Keys: core.keys}
+	security := base.installationSecrets()
 	sessions := identity.NewSessions(control, security, core.auth)
 	localMFA := mfa.NewAPI(control, security, core.auth, sessions)
 	signIn := identity.New(sessions, identity.Config{
 		MFA:                         localMFA,
 		OwnerCheck:                  checks.EnsureUsableOwner,
-		Bootstrap:                   func() (string, bool) { return secrets.ReadBootstrapToken(c.BootstrapTokenFile) },
+		Bootstrap:                   func() (string, bool) { return secrets.ReadBootstrapToken(c.Secrets.BootstrapTokenFile) },
 		SeedSettings:                settings.SeedDefaults,
-		ManagementNetworkRestricted: len(c.ManagementAllowedCIDRs) != 0,
+		ManagementNetworkRestricted: len(c.HTTP.ManagementAllowedCIDRs) != 0,
 		ResponseCacheConfigured:     core.responseCache != nil,
 	})
 	// Installing reads a module's manifest once, which the
@@ -278,25 +278,20 @@ func (m Management) catalogAuthority(r *http.Request) (keyauthority.Authority, e
 }
 
 func (m Management) registerProviders(mux *http.ServeMux, activated func(context.Context, pgx.Tx, string, string) error) *providers.Server {
+	var quotas providers.QuotaSource
+	if shared := m.stores.shared; shared != nil {
+		quotas = shared.Fleet
+	}
 	providerServer := providers.New(providers.Deps{
 		Access: m.Access, Secrets: m.installationSecrets(), Egress: m.core.policy, Getenv: os.Getenv, ExternalSecrets: store.New(*m.core.policy, os.Getenv),
 		Log: m.log, Plugins: m.core.pluginHost, Catalog: m.documents.catalog,
 		Activated: activated,
-		Quotas: func() providers.QuotaSource {
-			if m.stores.shared == nil {
-				return nil
-			}
-			return m.stores.shared.Fleet
-		}(),
+		Quotas:    quotas,
 	})
 	providerServer.Register(mux)
 	codeimport.NewAPI(m.Access, providerServer, m.core.pluginHost).Register(mux)
 	plugins.NewAPI(m.Access, m.PluginRuntime, m.core.pluginHost, m.documents.pluginIndex, grants.RetireByPlugin).Register(mux)
 	return providerServer
-}
-
-func (m Management) registerCode(mux *http.ServeMux) {
-	codeadmin.NewAPI(m.Access).Register(mux)
 }
 
 func playgroundCaller(principal authz.Principal) playground.Caller {

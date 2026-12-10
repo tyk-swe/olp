@@ -45,8 +45,8 @@ func TestCommandFlagsPreserveValuesWithoutReadingConfigurationEnvironment(t *tes
 		if dryRun != test.dryRun {
 			t.Errorf("%v: dry run=%v, want %v", test.args, dryRun, test.dryRun)
 		}
-		if cfg.ConsoleDir != test.consoleDir {
-			t.Errorf("console directory=%q, want %q", cfg.ConsoleDir, test.consoleDir)
+		if cfg.HTTP.ConsoleDir != test.consoleDir {
+			t.Errorf("console directory=%q, want %q", cfg.HTTP.ConsoleDir, test.consoleDir)
 		}
 	}
 }

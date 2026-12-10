@@ -71,13 +71,13 @@ func maintenanceTimeout(c Config, command string) time.Duration {
 	if command == "migrate" || command == "reencrypt" {
 		return 30 * time.Minute
 	}
-	return c.StartupTimeout
+	return c.Timeouts.Startup
 }
 
 func Maintenance(ctx context.Context, c Config, command string, options MaintenanceOptions, output io.Writer) error {
 	ctx, cancel := context.WithTimeout(ctx, maintenanceTimeout(c, command))
 	defer cancel()
-	connection, err := database.Configuration(c.DatabaseURL, c.DatabaseMaxConnections, c.RequestTimeout)
+	connection, err := database.Configuration(c.Database.URL, c.Database.MaxConnections, c.Timeouts.Request)
 	if err != nil {
 		return err
 	}
@@ -101,8 +101,8 @@ func Maintenance(ctx context.Context, c Config, command string, options Maintena
 		if err = database.Migrate(ctx, pool); err != nil {
 			return err
 		}
-		if c.RuntimeDatabaseRole != "" {
-			role := pgx.Identifier{c.RuntimeDatabaseRole}.Sanitize()
+		if c.Database.RuntimeRole != "" {
+			role := pgx.Identifier{c.Database.RuntimeRole}.Sanitize()
 			tx, err := pool.Begin(ctx)
 			if err != nil {
 				return errors.New("cannot grant runtime privileges")
@@ -174,8 +174,8 @@ func inspectDoctor(ctx context.Context, c Config, skipConsole bool, report map[s
 		return err
 	}
 	report["plugin_index"] = map[string]any{"sha256": pluginIndex.SHA256, "key_id": pluginIndex.KeyID, "published_at": pluginIndex.Index.PublishedAt}
-	if c.ValkeyURL != "" {
-		vc, err := coordination.Configuration(c.ValkeyURL, c.ValkeyCAFile, c.RequestTimeout)
+	if c.Valkey.URL != "" {
+		vc, err := coordination.Configuration(c.Valkey.URL, c.Valkey.CAFile, c.Timeouts.Request)
 		if err != nil {
 			return err
 		}
@@ -189,10 +189,10 @@ func inspectDoctor(ctx context.Context, c Config, skipConsole bool, report map[s
 		}
 	}
 	if !skipConsole {
-		if _, err := os.Stat(filepath.Join(c.ConsoleDir, "index.html")); err != nil {
+		if _, err := os.Stat(filepath.Join(c.HTTP.ConsoleDir, "index.html")); err != nil {
 			return errors.New("console index.html is unavailable")
 		}
-		_, closeAssets, err := console.Handler(c.ConsoleDir)
+		_, closeAssets, err := console.Handler(c.HTTP.ConsoleDir)
 		if err != nil {
 			return err
 		}
@@ -200,13 +200,13 @@ func inspectDoctor(ctx context.Context, c Config, skipConsole bool, report map[s
 			return err
 		}
 	}
-	if c.ConnectorConfigFile != "" {
-		policy := egress.Policy{AllowedNetworks: c.ProviderEgressAllowCIDRs, PlainHTTPHosts: c.ProviderEgressAllowHTTPHosts}
-		if _, err = providerconnection.LoadMounted(c.ConnectorConfigFile, &policy); err != nil {
+	if c.Egress.ConnectorConfigFile != "" {
+		policy := egress.Policy{AllowedNetworks: c.Egress.AllowCIDRs, PlainHTTPHosts: c.Egress.AllowHTTPHosts}
+		if _, err = providerconnection.LoadMounted(c.Egress.ConnectorConfigFile, &policy); err != nil {
 			return err
 		}
 	}
-	spool, err := staging.NewSpool(c.spoolDirectory(), c.MediaSpoolCapacityBytes, slog.New(slog.NewJSONHandler(io.Discard, nil)))
+	spool, err := staging.NewSpool(c.Media.spoolDirectory(), c.Media.SpoolCapacityBytes, slog.New(slog.NewJSONHandler(io.Discard, nil)))
 	if err != nil {
 		return err
 	}
