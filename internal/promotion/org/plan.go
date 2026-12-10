@@ -12,6 +12,7 @@ import (
 	"github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/projects"
+	"github.com/tyk-swe/olp/internal/projects/budgets"
 	"github.com/tyk-swe/olp/internal/promotion"
 )
 
@@ -99,7 +100,7 @@ func setBudget(ctx context.Context, tx pgx.Tx, p authz.Principal, current projec
 	if err := p.Organization(current.ID, authz.Change); err != nil {
 		return false, err
 	}
-	if _, err := projects.SetOrganizationBudget(ctx, tx, current.ID, desired); err != nil {
+	if _, err := budgets.SetOrganizationBudget(ctx, tx, current.ID, desired); err != nil {
 		return false, err
 	}
 	return true, nil

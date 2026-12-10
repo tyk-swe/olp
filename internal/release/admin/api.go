@@ -32,9 +32,19 @@ func (a *API) listGenerations(r *http.Request, _ authz.Principal) (httpkit.Reply
 	if itemsErr != nil {
 		return httpkit.Reply{}, itemsErr
 	}
-	return httpkit.ListReply(items, page)
+	return httpkit.ListReplyBy(items, page, func(item runtimeGenerationListItem) string { return item.ID }), nil
 }
 
-func runtimeGenerations(ctx context.Context, q database.Queryer, page database.Pagination) ([]map[string]any, error) {
-	return database.QueryJSON(ctx, q, "SELECT jsonb_build_object('id',g.id,'sequence',g.sequence,'sha256',g.sha256,'created_by',g.created_by,'created_by_email',u.email,'created_at',g.created_at) FROM olp.runtime_releases g JOIN olp.users u ON u.id=g.created_by WHERE g.id<$1 ORDER BY g.id DESC LIMIT $2", page.Before, page.Limit+1)
+type runtimeGenerationListItem struct {
+	CreatedAt      string `json:"created_at"`
+	CreatedBy      string `json:"created_by"`
+	CreatedByEmail string `json:"created_by_email"`
+	ID             string `json:"id"`
+	Sequence       int64  `json:"sequence"`
+	SHA256         string `json:"sha256"`
+}
+
+func runtimeGenerations(ctx context.Context, q database.Queryer, page database.Pagination) ([]runtimeGenerationListItem, error) {
+	return database.QueryRows[runtimeGenerationListItem](ctx, q, `SELECT to_json(g.created_at)#>>'{}',g.created_by::text,u.email,
+	g.id::text,g.sequence,g.sha256 FROM olp.runtime_releases g JOIN olp.users u ON u.id=g.created_by WHERE g.id<$1 ORDER BY g.id DESC LIMIT $2`, page.Before, page.Limit+1)
 }

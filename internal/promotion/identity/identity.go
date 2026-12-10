@@ -5,18 +5,18 @@ import (
 	"net/http"
 	"slices"
 
-	signin "github.com/tyk-swe/olp/internal/identity"
-
 	"github.com/oapi-codegen/nullable"
 	"github.com/tyk-swe/olp/internal/access"
 	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/access/contract"
+	"github.com/tyk-swe/olp/internal/identity/saml"
+	"github.com/tyk-swe/olp/internal/identity/scim"
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/promotion"
 )
 
 type Desired struct {
-	saml     *signin.SAMLDefinition
+	saml     *saml.SAMLDefinition
 	groups   []contract.ConfigurationSCIMGroupMapping
 	issuers  []contract.ConfigurationWorkloadIssuer
 	declared map[string]contract.ConfigurationProjectEntry
@@ -30,7 +30,8 @@ type Fragment struct {
 
 type Deps struct {
 	Access   *access.Server
-	SignIn   *signin.Server
+	SAML     *saml.API
+	SCIM     *scim.API
 	Identity *http.Client
 }
 

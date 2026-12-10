@@ -23,7 +23,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/tyk-swe/olp/internal/access"
 	"github.com/tyk-swe/olp/internal/agents"
-	"github.com/tyk-swe/olp/internal/agents/a2a"
+	a2aadmin "github.com/tyk-swe/olp/internal/agents/a2a/admin"
 	"github.com/tyk-swe/olp/internal/agents/runs"
 	"github.com/tyk-swe/olp/internal/agents/tasks"
 	"github.com/tyk-swe/olp/internal/connectors"
@@ -81,7 +81,7 @@ func TestA2ACancellationAuditsProjectActorBeforePeerDispatch(t *testing.T) {
 	}}
 	store := tasks.New(pool, tasks.Limits{}, nil, slog.New(slog.DiscardHandler))
 	call := managementHTTPAs(t, pool, actor, func(mux *http.ServeMux, server *access.Server, security managementSecurity) {
-		a2a.NewManagement(server, store, agents.NewTaskOperations(store, peer, nil)).Register(mux)
+		a2aadmin.NewAPI(server, store, agents.NewTaskOperations(store, peer, nil)).Register(mux)
 	})
 	if result := call.call(t, "POST", "/api/v1/a2a-tasks/"+completedTask+"/cancel", "", ""); result.status != http.StatusOK {
 		t.Fatalf("successful cancellation = %d %s, want 200", result.status, result.body)

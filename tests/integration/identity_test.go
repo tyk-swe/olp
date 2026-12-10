@@ -28,9 +28,12 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/pquerna/otp/totp"
 	dsig "github.com/russellhaering/goxmldsig"
-
 	"github.com/tyk-swe/olp/internal/access"
 	"github.com/tyk-swe/olp/internal/identity"
+	"github.com/tyk-swe/olp/internal/identity/mfa"
+	"github.com/tyk-swe/olp/internal/identity/oidc"
+	samlidentity "github.com/tyk-swe/olp/internal/identity/saml"
+	"github.com/tyk-swe/olp/internal/identity/scim"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
 	"github.com/tyk-swe/olp/internal/projects/settings"
 	"github.com/tyk-swe/olp/tests/harness"
@@ -176,9 +179,8 @@ func TestSetupNamesTheInstallationAndAdmitsOneOwner(t *testing.T) {
 	t.Parallel()
 	pool, _ := harness.Database(t)
 	client := managementHTTP(t, pool, func(mux *http.ServeMux, server *access.Server, security managementSecurity) {
-		identity.New(server, identity.Config{
-			Secrets:      security.store,
-			Auth:         security.auth,
+		sessions := identity.NewSessions(server, security.store, security.auth)
+		identity.New(sessions, identity.Config{
 			Bootstrap:    func() (string, bool) { return "bootstrap-token", true },
 			SeedSettings: settings.SeedDefaults,
 		}).Register(mux)
@@ -244,7 +246,17 @@ func identityOwner(t *testing.T, pool *pgxpool.Pool) (string, string) {
 func identityHTTP(t *testing.T, pool *pgxpool.Pool, userID string, configure ...func(access.Config) access.Config) *managementClient {
 	t.Helper()
 	return managementHTTPAs(t, pool, userID, func(mux *http.ServeMux, server *access.Server, security managementSecurity) {
-		identity.New(server, identity.Config{Secrets: security.store, Auth: security.auth}).Register(mux)
+		checks := identity.SignInChecks{
+			SAML: identity.FederatedSignInChecks{UsableOwner: samlidentity.UsableOwner, HasUsableIdentity: samlidentity.HasUsableIdentity},
+			OIDC: identity.FederatedSignInChecks{UsableOwner: oidc.UsableOwner, HasUsableIdentity: oidc.HasUsableIdentity},
+		}
+		sessions := identity.NewSessions(server, security.store, security.auth)
+		localMFA := mfa.NewAPI(server, security.store, security.auth, sessions)
+		scim.NewAPI(server, checks.EnsureUsableOwner).Register(mux)
+		samlidentity.NewAPI(server, security.store, security.auth, sessions, checks).Register(mux)
+		oidc.NewAPI(server, security.store, security.auth, sessions, checks).Register(mux)
+		localMFA.Register(mux)
+		identity.New(sessions, identity.Config{MFA: localMFA, OwnerCheck: checks.EnsureUsableOwner}).Register(mux)
 	}, configure...)
 }
 

@@ -98,16 +98,16 @@ func matchValue(field, value string, many bool) (any, error) {
 	return parsed, nil
 }
 
-func List(s *access.Server, r *http.Request, p authz.Principal, selectSQL string, matches ...Match) (httpkit.Reply, error) {
-	return list(s, r, p, selectSQL, false, matches)
+func List[T any](s *access.Server, r *http.Request, p authz.Principal, id func(T) string, selectSQL string, matches ...Match) (httpkit.Reply, error) {
+	return list(s, r, p, id, selectSQL, false, matches)
 }
 
 // UsageList adds digest filtering for the two content-free usage ledgers.
-func UsageList(s *access.Server, r *http.Request, p authz.Principal, selectSQL string, matches ...Match) (httpkit.Reply, error) {
-	return list(s, r, p, selectSQL, true, matches)
+func UsageList[T any](s *access.Server, r *http.Request, p authz.Principal, id func(T) string, selectSQL string, matches ...Match) (httpkit.Reply, error) {
+	return list(s, r, p, id, selectSQL, true, matches)
 }
 
-func list(s *access.Server, r *http.Request, p authz.Principal, selectSQL string, endUsers bool, matches []Match) (httpkit.Reply, error) {
+func list[T any](s *access.Server, r *http.Request, p authz.Principal, id func(T) string, selectSQL string, endUsers bool, matches []Match) (httpkit.Reply, error) {
 	page, err := httpkit.Page(r)
 	if err != nil {
 		return httpkit.Reply{}, err
@@ -150,11 +150,11 @@ func list(s *access.Server, r *http.Request, p authz.Principal, selectSQL string
 			where += " AND " + condition
 		}
 	}
-	items, err := database.QueryJSON(r.Context(), s.Pool, selectSQL+where+` ORDER BY x.id DESC LIMIT $5`, args...)
+	items, err := database.QueryRows[T](r.Context(), s.Pool, selectSQL+where+` ORDER BY x.id DESC LIMIT $5`, args...)
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	return httpkit.ListReply(items, page)
+	return httpkit.ListReplyBy(items, page, id), nil
 }
 
 func scoped(ctx context.Context, tx pgx.Tx, table, id, project string) error {

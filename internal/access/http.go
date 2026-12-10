@@ -127,26 +127,6 @@ func (s *Server) LocalLoginDisabled() bool { return s.localLoginDisabled }
 
 func (s *Server) IdentityClient() *http.Client { return s.oidcClient }
 
-func (s *Server) guard(w http.ResponseWriter, r *http.Request, o routeOptions) (*http.Request, context.CancelFunc, error) {
-	// Management responses carry credentials and member data; the public
-	// perimeter adds the rest of the API's security headers.
-	w.Header().Set("Cache-Control", "no-store")
-	ctx, cancel := context.WithTimeout(r.Context(), o.timeout)
-	deadline, _ := ctx.Deadline()
-	if err := http.NewResponseController(w).SetReadDeadline(deadline); err != nil {
-		cancel()
-		return r, cancel, err
-	}
-	// Resolve the client once so audit rows written by any package attribute
-	// the same trusted-proxy client address that admission uses.
-	r = r.WithContext(context.WithValue(ctx, clientIPKey{}, s.ClientIP(r)))
-	r.Body = http.MaxBytesReader(w, r.Body, o.maxBody)
-	if _, machine := managementBearer(r); machine || o.browser == anyOrigin {
-		return r, cancel, nil
-	}
-	return r, cancel, s.checkBrowser(r, o.browser)
-}
-
 func (s *Server) checkBrowser(r *http.Request, policy browserPolicy) error {
 	if err := checkCookies(r); err != nil {
 		return err
@@ -350,4 +330,24 @@ func AuditForProject(ctx context.Context, tx pgx.Tx, r *http.Request, actor auth
 		UserID: userID, TokenID: tokenID, Action: action, ResourceType: resource, ResourceID: id, Outcome: outcome,
 		SourceIP: source, UserAgentFamily: family, ProjectID: cmp.Or(projectID, resourceProjectID),
 	})
+}
+
+type AuthorityGeneration struct {
+	ID       string `json:"id"`
+	Sequence int64  `json:"sequence"`
+}
+
+func AdvanceAuthority(ctx context.Context, tx pgx.Tx) (AuthorityGeneration, error) {
+	id, sequence, err := database.AdvanceInstallationAuthority(ctx, tx, ids.New())
+	return AuthorityGeneration{ID: id, Sequence: sequence}, err
+}
+
+// ConsumeRecent spends the recent authentication the principal's session
+// holds for purpose and resource, refusing with 428 reauthentication_required
+// unless the session reauthenticated for them within five minutes.
+func (s *Server) ConsumeRecent(r *http.Request, tx pgx.Tx, p authz.Principal, purpose, resource string) error {
+	if s.consumeRecent == nil {
+		return errors.New("recent authentication consumer is not configured")
+	}
+	return s.consumeRecent(r.Context(), tx, s.auth.Digest(secrets.RecentAuthDigest, CookieValue(r, RecentCookie)), p.SessionID, purpose, resource)
 }

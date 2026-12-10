@@ -11,7 +11,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/tyk-swe/olp/internal/identity"
+	"github.com/tyk-swe/olp/internal/identity/scim"
 
 	"github.com/tyk-swe/olp/internal/access/console"
 	"github.com/tyk-swe/olp/internal/access/httpkit"
@@ -296,7 +296,7 @@ func rejectPublic(w http.ResponseWriter, r *http.Request, surface string) {
 	if surface == "management" {
 		problem := problem.Fail(http.StatusServiceUnavailable, "request_admission_overloaded", "The service is temporarily overloaded.")
 		if strings.HasPrefix(r.URL.Path, "/scim/") {
-			identity.WriteSCIMError(w, problem)
+			scim.WriteSCIMError(w, problem)
 		} else {
 			httpkit.WriteProblem(w, problem)
 		}

@@ -136,3 +136,7 @@ func unique(values []string, min, max, width int) bool {
 	}
 	return true
 }
+
+func ConsumerScopes() []string {
+	return []string{"inference", "models_read", "guardrails", "tools", "agents", "traces_write", "delegate"}
+}

@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -18,9 +17,9 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/domain/ptr"
 	"github.com/tyk-swe/olp/internal/platform/database"
-	"github.com/tyk-swe/olp/internal/platform/httpwire"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
 	"github.com/tyk-swe/olp/internal/platform/secrets/store"
+	"github.com/tyk-swe/olp/internal/providers/connection"
 	"github.com/tyk-swe/olp/internal/providers/grants"
 	"github.com/tyk-swe/olp/internal/providers/probe"
 	"github.com/tyk-swe/olp/internal/release"
@@ -127,7 +126,7 @@ func (s *credentialService) rotate(r *http.Request, _ authz.Principal) (httpkit.
 		return httpkit.Reply{}, err
 	}
 	var input rotateRequest
-	if err = httpwire.DecodeUnique(r, &input, 1<<20); err != nil {
+	if err = httpkit.DecodeUnique(r, &input); err != nil {
 		return httpkit.Reply{}, err
 	}
 	var plain *string
@@ -318,15 +317,6 @@ func (s *credentialService) revokeCredential(ctx context.Context, tx pgx.Tx, cur
 	return revokedCredential{Version: version, Generation: generation, ETag: etag}, nil
 }
 
-const maxCredentialBytes = 65536
-
-func ValidCredential(value string) error {
-	if len(value) == 0 || len(value) > maxCredentialBytes || strings.ContainsRune(value, 0) || strings.ContainsAny(value, "\r\n") && !json.Valid([]byte(value)) {
-		return problem.Invalid("credential", "Use a credential of 1–65536 bytes; multiline credentials must be JSON.")
-	}
-	return nil
-}
-
 func (s *credentialService) storePlainCredential(ctx context.Context, tx pgx.Tx, providerID, secret string) (string, int, error) {
 	id, version, err := insertCredentialVersion(ctx, tx, providerID, nil)
 	if err != nil {
@@ -340,7 +330,7 @@ func (s *credentialService) resolveReference(ctx context.Context, reference stor
 	if err != nil {
 		return nil, problem.Fail(422, "external_secret_unavailable", "The external credential store could not resolve the pinned version.")
 	}
-	if err = ValidCredential(string(value)); err != nil {
+	if err = connection.ValidCredential(string(value)); err != nil {
 		clear(value)
 		return nil, err
 	}

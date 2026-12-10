@@ -55,7 +55,7 @@ func WritePolicies(ctx context.Context, tx pgx.Tx, id string, desired Policies) 
 			return "", err
 		}
 	}
-	if err := EnsureAttributionBudgetAccounts(ctx, tx, id, desired.AttributionBudgets); err != nil {
+	if err := ensureAttributionBudgetAccounts(ctx, tx, id, desired.AttributionBudgets); err != nil {
 		return "", err
 	}
 	routeGroups, err := desired.RouteGroups.JSON()
@@ -143,4 +143,15 @@ func equalAttributionPolicy(current, desired *attribution.Policy) bool {
 		return current == desired
 	}
 	return slices.Equal(current.Required, desired.Required) && maps.Equal(current.Defaults, desired.Defaults)
+}
+
+func ensureAttributionBudgetAccounts(ctx context.Context, tx pgx.Tx, project string, b authority.AttributionBudgets) error {
+	for key, values := range b {
+		for value := range values {
+			if err := ledger.EnsureAttributionBudget(ctx, tx, project, key, value); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }

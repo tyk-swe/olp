@@ -9,13 +9,11 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
-	"reflect"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/tyk-swe/olp/internal/access/contract"
 	"github.com/tyk-swe/olp/internal/platform/egress"
 )
 
@@ -26,26 +24,26 @@ func loopbackPolicy() egress.Policy {
 	}
 }
 
-func openDestination(typ contract.NotificationDestinationType, rawURL, configuration, secret string) error {
+func openDestination(typ DestinationType, rawURL, configuration, secret string) error {
 	policy := loopbackPolicy()
-	stored, err := configurationObject(json.RawMessage(configuration))
+	stored, err := DestinationConfiguration(json.RawMessage(configuration))
 	if err != nil {
 		return err
 	}
-	if _, err := kindOf(typ).open(&policy, destination{Type: typ, URL: rawURL, Configuration: stored}, []byte(secret)); err != nil {
+	if _, err := kindOf(typ).open(&policy, Destination{Type: typ, URL: rawURL, Configuration: stored}, []byte(secret)); err != nil {
 		return err
 	}
 	return nil
 }
 
-func sendDestination(ctx context.Context, t *testing.T, typ contract.NotificationDestinationType, rawURL, secret string) Failure {
+func sendDestination(ctx context.Context, t *testing.T, typ DestinationType, rawURL, secret string) Failure {
 	t.Helper()
 	m, err := newMessage([]byte(`{"version":1,"event":"worker.stale","evidence":{"task":"usage"}}`),
-		contract.NotificationEventWorkerStale, "stale workers", "olp:incident:1", false, time.Date(2026, time.March, 1, 12, 0, 0, 0, time.UTC))
+		EventWorkerStale, "stale workers", "olp:incident:1", false, time.Date(2026, time.March, 1, 12, 0, 0, 0, time.UTC))
 	if err != nil {
 		t.Fatal(err)
 	}
-	return sendErrorCode(NewSender(loopbackPolicy()).send(ctx, destination{Type: typ, URL: rawURL, Configuration: json.RawMessage(`{}`)}, []byte(secret), m))
+	return sendErrorCode(NewSender(loopbackPolicy()).send(ctx, Destination{Type: typ, URL: rawURL, Configuration: json.RawMessage(`{}`)}, []byte(secret), m))
 }
 
 type openCase struct {
@@ -71,7 +69,7 @@ func TestOpenWebhookDestination(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()
-			if err := openDestination(contract.NotificationDestinationTypeWebhook, test.url, test.configuration, test.secret); (err == nil) != test.ok {
+			if err := openDestination(DestinationTypeWebhook, test.url, test.configuration, test.secret); (err == nil) != test.ok {
 				t.Fatalf("open() error = %v, want ok %t", err, test.ok)
 			}
 		})
@@ -112,7 +110,7 @@ func TestOpenChatDestination(t *testing.T) {
 		{name: "hook host case", url: "https://hooks.example.com", secret: `{"webhook_url":"https://HOOKS.example.com/services/x"}`, ok: true},
 		{name: "hook without the custom port", url: "https://hooks.example.com:8443", secret: hook},
 	}
-	for _, typ := range []contract.NotificationDestinationType{contract.NotificationDestinationTypeSlack, contract.NotificationDestinationTypeMsteams, contract.NotificationDestinationTypeDiscord} {
+	for _, typ := range []DestinationType{DestinationTypeSlack, DestinationTypeMsteams, DestinationTypeDiscord} {
 		for _, test := range cases {
 			t.Run(string(typ)+"/"+test.name, func(t *testing.T) {
 				t.Parallel()
@@ -141,7 +139,7 @@ func TestOpenPagerDutyDestination(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()
-			if err := openDestination(contract.NotificationDestinationTypePagerduty, test.url, test.configuration, test.secret); (err == nil) != test.ok {
+			if err := openDestination(DestinationTypePagerduty, test.url, test.configuration, test.secret); (err == nil) != test.ok {
 				t.Fatalf("open() error = %v, want ok %t", err, test.ok)
 			}
 		})
@@ -195,7 +193,7 @@ func TestOpenEmailDestination(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()
-			if err := openDestination(contract.NotificationDestinationTypeEmail, test.url, test.configuration, test.secret); (err == nil) != test.ok {
+			if err := openDestination(DestinationTypeEmail, test.url, test.configuration, test.secret); (err == nil) != test.ok {
 				t.Fatalf("open() error = %v, want ok %t", err, test.ok)
 			}
 		})
@@ -247,7 +245,7 @@ func TestWebhookSignsBodyWhenSecretIsSet(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()
 			server, requests := captureServer(t, noContent)
-			if code := sendDestination(t.Context(), t, contract.NotificationDestinationTypeWebhook, server.URL+"/olp", test.secret); code != "" {
+			if code := sendDestination(t.Context(), t, DestinationTypeWebhook, server.URL+"/olp", test.secret); code != "" {
 				t.Fatalf("send() failure code %q", code)
 			}
 			got := <-requests
@@ -268,13 +266,13 @@ func TestWebhookSignsBodyWhenSecretIsSet(t *testing.T) {
 func TestChatPostsRenderedMessageToHook(t *testing.T) {
 	t.Parallel()
 	for _, test := range []struct {
-		typ        contract.NotificationDestinationType
+		typ        DestinationType
 		titleField string
 		fields     []string
 	}{
-		{contract.NotificationDestinationTypeSlack, "text", []string{"blocks", "text"}},
-		{contract.NotificationDestinationTypeMsteams, "type", []string{"attachments", "type"}},
-		{contract.NotificationDestinationTypeDiscord, "content", []string{"allowed_mentions", "content", "embeds"}},
+		{DestinationTypeSlack, "text", []string{"blocks", "text"}},
+		{DestinationTypeMsteams, "type", []string{"attachments", "type"}},
+		{DestinationTypeDiscord, "content", []string{"allowed_mentions", "content", "embeds"}},
 	} {
 		t.Run(string(test.typ), func(t *testing.T) {
 			t.Parallel()
@@ -294,7 +292,7 @@ func TestChatPostsRenderedMessageToHook(t *testing.T) {
 			if keys := slices.Sorted(maps.Keys(body)); !slices.Equal(keys, test.fields) {
 				t.Errorf("body fields = %v, want %v", keys, test.fields)
 			}
-			if test.typ != contract.NotificationDestinationTypeMsteams && !bytes.Contains(body[test.titleField], []byte("worker.stale")) {
+			if test.typ != DestinationTypeMsteams && !bytes.Contains(body[test.titleField], []byte("worker.stale")) {
 				t.Errorf("%s = %s, want the event title", test.titleField, body[test.titleField])
 			}
 		})
@@ -328,7 +326,7 @@ func TestPagerDutyRequiresMatchingAcknowledgement(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()
 			server, requests := captureServer(t, test.respond)
-			if code := sendDestination(t.Context(), t, contract.NotificationDestinationTypePagerduty, server.URL+"/v2/enqueue", `{"routing_key":"R0UT1NG"}`); code != test.code {
+			if code := sendDestination(t.Context(), t, DestinationTypePagerduty, server.URL+"/v2/enqueue", `{"routing_key":"R0UT1NG"}`); code != test.code {
 				t.Fatalf("send() failure code %q, want %q", code, test.code)
 			}
 			var event struct {
@@ -374,7 +372,7 @@ func TestSendMapsFailuresToCodes(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()
 			server, _ := captureServer(t, test.respond)
-			if code := sendDestination(t.Context(), t, contract.NotificationDestinationTypeWebhook, server.URL+"/olp", ""); code != test.code {
+			if code := sendDestination(t.Context(), t, DestinationTypeWebhook, server.URL+"/olp", ""); code != test.code {
 				t.Fatalf("send() failure code %q, want %q", code, test.code)
 			}
 		})
@@ -392,63 +390,22 @@ func TestSendMapsFailuresToCodes(t *testing.T) {
 		t.Cleanup(func() { close(release) })
 		ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
 		defer cancel()
-		if code := sendDestination(ctx, t, contract.NotificationDestinationTypeWebhook, server.URL+"/olp", ""); code != timeoutCode {
-			t.Fatalf("send() failure code %q, want %q", code, timeoutCode)
+		if code := sendDestination(ctx, t, DestinationTypeWebhook, server.URL+"/olp", ""); code != TimeoutCode {
+			t.Fatalf("send() failure code %q, want %q", code, TimeoutCode)
 		}
 	})
 	t.Run("connection refused", func(t *testing.T) {
 		t.Parallel()
 		server := httptest.NewServer(http.NotFoundHandler())
 		server.Close()
-		if code := sendDestination(t.Context(), t, contract.NotificationDestinationTypeWebhook, server.URL+"/olp", ""); code != networkCode {
-			t.Fatalf("send() failure code %q, want %q", code, networkCode)
+		if code := sendDestination(t.Context(), t, DestinationTypeWebhook, server.URL+"/olp", ""); code != NetworkCode {
+			t.Fatalf("send() failure code %q, want %q", code, NetworkCode)
 		}
 	})
 	t.Run("invalid destination", func(t *testing.T) {
 		t.Parallel()
-		if code := sendDestination(t.Context(), t, contract.NotificationDestinationTypeWebhook, "https://hooks.example.com/olp?token=1", ""); code != invalidDestinationCode {
+		if code := sendDestination(t.Context(), t, DestinationTypeWebhook, "https://hooks.example.com/olp?token=1", ""); code != invalidDestinationCode {
 			t.Fatalf("send() failure code %q, want %q", code, invalidDestinationCode)
 		}
 	})
-}
-
-func TestDestinationSecret(t *testing.T) {
-	t.Parallel()
-	longWebhook, err := json.Marshal(strings.Repeat("k", 1025))
-	if err != nil {
-		t.Fatal(err)
-	}
-	largeObject, err := json.Marshal(map[string]string{"credential": strings.Repeat("x", 16384)})
-	if err != nil {
-		t.Fatal(err)
-	}
-	tests := []struct {
-		name    string
-		typ     contract.NotificationDestinationType
-		raw     json.RawMessage
-		want    secretChange
-		wantErr bool
-	}{
-		{name: "absent", typ: "slack", want: keptSecret{}},
-		{name: "webhook string", typ: "webhook", raw: json.RawMessage(`"k"`), want: newSecret{[]byte("k")}},
-		{name: "empty webhook string", typ: "webhook", raw: json.RawMessage(`""`), wantErr: true},
-		{name: "long webhook string", typ: "webhook", raw: longWebhook, wantErr: true},
-		{name: "webhook object", typ: "webhook", raw: json.RawMessage(`{}`), wantErr: true},
-		{name: "slack object", typ: "slack", raw: json.RawMessage(`{"webhook_url":"x"}`), want: newSecret{[]byte(`{"webhook_url":"x"}`)}},
-		{name: "oversized slack object", typ: "slack", raw: largeObject, wantErr: true},
-		{name: "webhook null", typ: "webhook", raw: json.RawMessage(`null`), want: newSecret{}},
-		{name: "slack null", typ: "slack", raw: json.RawMessage(`null`), want: newSecret{}},
-	}
-	for _, test := range tests {
-		t.Run(test.name, func(t *testing.T) {
-			t.Parallel()
-			got, err := destinationSecret(test.typ, test.raw)
-			if (err != nil) != test.wantErr {
-				t.Fatalf("destinationSecret() error = %v, want error %v", err, test.wantErr)
-			}
-			if err == nil && !reflect.DeepEqual(got, test.want) {
-				t.Errorf("destinationSecret() = %q, want %q", got, test.want)
-			}
-		})
-	}
 }

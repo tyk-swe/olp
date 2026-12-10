@@ -1,9 +1,13 @@
 package identity
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/tyk-swe/olp/internal/access"
+)
 
 func TestNewWithoutABootstrapSourceReportsNoTokenConfigured(t *testing.T) {
-	token, configured := New(nil, Config{}).accounts.bootstrap()
+	token, configured := New(NewSessions(nil, access.SecretStore{}, nil), Config{}).accounts.bootstrap()
 	if token != "" || configured {
 		t.Fatalf("bootstrap() = %q, %v, want no token configured", token, configured)
 	}

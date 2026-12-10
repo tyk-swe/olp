@@ -137,7 +137,7 @@ func systemRoots() *x509.CertPool {
 	return roots
 }
 
-func parseEmail(policy *egress.Policy, d destination) (endpoint[credentialFields], error) {
+func parseEmail(policy *egress.Policy, d Destination) (endpoint[credentialFields], error) {
 	target, err := smtpTarget(d.URL)
 	if err != nil {
 		return nil, err

@@ -9,7 +9,6 @@ import (
 	"strings"
 
 	"github.com/tyk-swe/olp/internal/domain/ids"
-	"github.com/tyk-swe/olp/internal/identity"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/tyk-swe/olp/internal/access"
@@ -142,7 +141,7 @@ func (a *API) store(r *http.Request, tx pgx.Tx, p authz.Principal, key, value st
 		return httpkit.Reply{}, err
 	}
 	if key == "auth.local_login_enabled" {
-		if err := identity.EnsureUsableOwner(r.Context(), tx, a.server.LocalLoginDisabled()); err != nil {
+		if err := a.ownerCheck(r.Context(), tx, a.server.LocalLoginDisabled()); err != nil {
 			return httpkit.Reply{}, err
 		}
 	}

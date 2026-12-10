@@ -87,7 +87,7 @@ func parseSetupInput(r *http.Request) (setupInput, error) {
 	if err := httpkit.Decode(r, &raw); err != nil {
 		return setupInput{}, err
 	}
-	address, err := email(raw.Email)
+	address, err := NormalizeEmail(raw.Email)
 	if err != nil {
 		return setupInput{}, err
 	}
@@ -113,7 +113,7 @@ func parseSetupInput(r *http.Request) (setupInput, error) {
 }
 
 func (s *accountService) setup(r *http.Request) (httpkit.Reply, error) {
-	if err := admitAuth(s.access, s.secrets.auth, r, "setup", ""); err != nil {
+	if err := AdmitAuth(s.access, s.secrets.auth, r, "setup", ""); err != nil {
 		return httpkit.Reply{}, err
 	}
 	token, configured := s.bootstrap()
@@ -158,7 +158,7 @@ func (s *accountService) completeSetup(r *http.Request, tx pgx.Tx, input setupIn
 	if err := access.Audit(r.Context(), tx, r, authz.UserActor(id), "installation.setup", "installation", s.secrets.store.Installation, "success"); err != nil {
 		return httpkit.Reply{}, err
 	}
-	return s.sessions.newSession(r, tx, id, sessionAuth{Method: "local"})
+	return s.sessions.NewSession(r, tx, id, SessionAuth{Method: "local"})
 }
 
 func (s *accountService) users(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
@@ -257,24 +257,24 @@ func (s *accountService) applyUserChange(r *http.Request, tx pgx.Tx, p authz.Pri
 	}
 	// Taking over a provisioned user ends the project grants their SCIM groups
 	// gave them, which must not leave a project without a manager.
-	managed, err := scimManagedProjects(r.Context(), tx)
+	managed, err := SCIMManagedProjects(r.Context(), tx)
 	if err != nil {
 		return httpkit.Reply{}, access.Event{}, err
 	}
 	if _, err := tx.Exec(r.Context(), "UPDATE olp.users SET role=$1,active=$2,access_scope=$3,etag=$4,updated_at=now(),role_management=CASE WHEN role_management='provisioned' THEN 'local' ELSE role_management END WHERE id=$5", next.Role, next.Active, next.AccessScope, next.ETag, id); err != nil {
 		return httpkit.Reply{}, access.Event{}, err
 	}
-	if err := EnsureUsableOwner(r.Context(), tx, s.access.LocalLoginDisabled()); err != nil {
+	if err := s.ownerCheck(r.Context(), tx, s.access.LocalLoginDisabled()); err != nil {
 		return httpkit.Reply{}, access.Event{}, err
 	}
-	if err := keepSCIMManagers(r.Context(), tx, managed); err != nil {
+	if err := KeepSCIMManagers(r.Context(), tx, managed); err != nil {
 		return httpkit.Reply{}, access.Event{}, err
 	}
 	if _, err := tx.Exec(r.Context(), "DELETE FROM olp.sessions WHERE user_id=$1", id); err != nil {
 		return httpkit.Reply{}, access.Event{}, err
 	}
 	if !next.Active || next.Role != "owner" || next.AccessScope != "global" {
-		if err := retireIssuedInvitations(r.Context(), tx, r, id, p.Actor(), p.UserID()); err != nil {
+		if err := RetireIssuedInvitations(r.Context(), tx, r, id, p.Actor(), p.UserID()); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
 	}
@@ -288,52 +288,20 @@ func (s *accountService) applyUserChange(r *http.Request, tx pgx.Tx, p authz.Pri
 	return httpkit.Detail(reloaded, reloaded.ETag), access.Event{Action: "user.update", Resource: "user", ID: id}, nil
 }
 
-func EnsureUsableOwner(ctx context.Context, tx pgx.Tx, localLoginDisabled bool) error {
+func (c SignInChecks) EnsureUsableOwner(ctx context.Context, tx pgx.Tx, localLoginDisabled bool) error {
 	var exists bool
 	err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM olp.users WHERE active AND oidc_authorized AND role='owner'
         AND access_scope='global' AND password_hash IS NOT NULL AND $1 AND COALESCE((SELECT value='true' FROM olp.settings WHERE key='auth.local_login_enabled'),true))`, !localLoginDisabled).Scan(&exists)
 	if err != nil || exists {
 		return err
 	}
-	if usable, err := usableSAMLOwner(ctx, tx); err != nil || usable {
+	if usable, err := c.SAML.UsableOwner(ctx, tx); err != nil || usable {
 		return err
 	}
-	if usable, err := usableOIDCOwner(ctx, tx); err != nil || usable {
+	if usable, err := c.OIDC.UsableOwner(ctx, tx); err != nil || usable {
 		return err
 	}
 	return problem.Fail(409, "last_usable_owner", "Keep at least one active owner with a usable sign-in method and an owner role after sign-in.")
-}
-
-func usableOIDCOwner(ctx context.Context, tx pgx.Tx) (bool, error) {
-	c, err := loadOIDC(ctx, tx)
-	if errors.Is(err, pgx.ErrNoRows) || (err == nil && !c.Enabled) {
-		return false, nil
-	}
-	if err != nil {
-		return false, err
-	}
-	rows, err := tx.Query(ctx, `SELECT u.role_management<>'oidc',i.role_claims
-        FROM olp.users u JOIN olp.oidc_identities i ON i.user_id=u.id
-        WHERE u.active AND u.oidc_authorized AND u.role='owner' AND u.access_scope='global' AND i.issuer=$1`, c.Issuer)
-	if err != nil {
-		return false, err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var local bool
-		var data []byte
-		if err := rows.Scan(&local, &data); err != nil {
-			return false, err
-		}
-		role, err := oidcSignInRole(c, local, "owner", data)
-		if err != nil {
-			return false, err
-		}
-		if role == "owner" {
-			return true, nil
-		}
-	}
-	return false, rows.Err()
 }
 
 func (s *accountService) verifyLocalLogin(r *http.Request, address, secret string) (string, string, bool, error) {
@@ -355,7 +323,7 @@ func (s *accountService) verifyLocalLogin(r *http.Request, address, secret strin
 }
 
 func (s *accountService) completeLogin(r *http.Request, tx pgx.Tx, userID, encoded string, valid bool) (httpkit.Reply, bool, error) {
-	local, err := isLocalLoginEnabled(r.Context(), s.access, tx)
+	local, err := IsLocalLoginEnabled(r.Context(), s.access, tx)
 	if err != nil {
 		return httpkit.Reply{}, false, err
 	}
@@ -371,7 +339,7 @@ func (s *accountService) completeLogin(r *http.Request, tx pgx.Tx, userID, encod
 		}
 		return httpkit.Reply{}, true, problem.Fail(401, "invalid_credentials", "Email or password is invalid, or local sign-in is unavailable.")
 	}
-	response, err := s.mfa.localSession(r, tx, userID)
+	response, err := s.mfa.LocalSession(r, tx, userID)
 	if err != nil {
 		return httpkit.Reply{}, false, err
 	}
@@ -397,7 +365,7 @@ func (s *accountService) login(r *http.Request) (httpkit.Reply, error) {
 		return httpkit.Reply{}, err
 	}
 	address := strings.ToLower(strings.TrimSpace(input.Email))
-	if err := admitAuth(s.access, s.secrets.auth, r, "login", address); err != nil {
+	if err := AdmitAuth(s.access, s.secrets.auth, r, "login", address); err != nil {
 		return httpkit.Reply{}, err
 	}
 	userID, encoded, valid, err := s.verifyLocalLogin(r, address, input.Password)
@@ -436,10 +404,10 @@ func (s *accountService) reauthenticate(r *http.Request, p authz.Principal) (htt
 	if err := httpkit.Decode(r, &input); err != nil {
 		return httpkit.Reply{}, err
 	}
-	if err := validatePurpose(input.Purpose, input.Resource); err != nil {
+	if err := ValidatePurpose(input.Purpose, input.Resource); err != nil {
 		return httpkit.Reply{}, err
 	}
-	if err := admitAuth(s.access, s.secrets.auth, r, "reauthentication", p.ID); err != nil {
+	if err := AdmitAuth(s.access, s.secrets.auth, r, "reauthentication", p.ID); err != nil {
 		return httpkit.Reply{}, err
 	}
 	hash, err := s.verifyReauthPassword(r, p.ID, input.Password)
@@ -454,15 +422,15 @@ func (s *accountService) reauthenticate(r *http.Request, p authz.Principal) (htt
 		if !current {
 			return httpkit.Reply{}, access.Event{}, problem.Fail(403, "current_password_invalid", "Authenticate again with the current password.")
 		}
-		configured, err := mfaConfigured(r.Context(), tx, p.ID)
+		configured, err := MFAConfigured(r.Context(), tx, p.ID)
 		if err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
 		if configured {
-			reply, err := s.mfa.mfaChallenge(r, tx, p.ID, "reauth", &p.SessionID, mfaFlowData{RecentPurpose: input.Purpose, RecentResource: input.Resource})
+			reply, err := s.mfa.ReauthenticationChallenge(r, tx, p, input.Purpose, input.Resource)
 			return reply, access.Event{}, err
 		}
-		response, err := s.sessions.grantRecent(r, tx, p, input.Purpose, input.Resource, false)
+		response, err := s.sessions.GrantRecent(r, tx, p, input.Purpose, input.Resource, false)
 		return response, access.Event{Action: "session.reauthenticate", Resource: "session", ID: p.SessionID}, err
 	})
 }

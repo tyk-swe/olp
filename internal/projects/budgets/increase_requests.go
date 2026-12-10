@@ -40,16 +40,40 @@ type increaseRequestDecision struct {
 	policy  *authority.BudgetPolicy
 }
 
+type budgetIncreaseRequestListItem struct {
+	Amount       string  `json:"amount"`
+	BaseCap      string  `json:"base_cap"`
+	CreatedAt    string  `json:"created_at"`
+	DecidedAt    *string `json:"decided_at"`
+	DecidedBy    *string `json:"decided_by"`
+	ETag         string  `json:"etag"`
+	ID           string  `json:"id"`
+	IncreaseID   *string `json:"increase_id"`
+	OwnerID      string  `json:"owner_id"`
+	ProjectID    string  `json:"project_id"`
+	Reason       string  `json:"reason"`
+	RequestedBy  string  `json:"requested_by"`
+	Status       string  `json:"status"`
+	WindowEndsAt string  `json:"window_ends_at"`
+	WindowID     int64   `json:"window_id"`
+	WindowKind   string  `json:"window_kind"`
+}
+
 func (a *API) increaseRequests(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
 	page, err := httpkit.Page(r)
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	items, err := database.QueryJSON(r.Context(), a.server.Pool, "SELECT "+increaseRequestJSON+" FROM olp.budget_increase_requests q WHERE q.id<$1 AND ($2 OR q.project_id=ANY($3::uuid[])) ORDER BY q.id DESC LIMIT $4", page.Before, p.AllProjects, p.ProjectIDs(), page.Limit+1)
+	items, err := database.QueryRows[budgetIncreaseRequestListItem](r.Context(), a.server.Pool, `SELECT q.amount::text,q.base_cap::text,to_json(q.created_at)#>>'{}',
+	to_json(q.decided_at)#>>'{}',q.decided_by::text,q.etag::text,
+	q.id::text,q.increase_id::text,q.owner_id::text,
+	q.project_id::text,q.reason,q.requested_by::text,
+	CASE WHEN q.status='pending' AND q.window_ends_at<=now() THEN 'expired' ELSE q.status END,to_json(q.window_ends_at)#>>'{}',q.window_id,
+	q.window_kind`+" FROM olp.budget_increase_requests q WHERE q.id<$1 AND ($2 OR q.project_id=ANY($3::uuid[])) ORDER BY q.id DESC LIMIT $4", page.Before, p.AllProjects, p.ProjectIDs(), page.Limit+1)
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	return httpkit.ListReply(items, page)
+	return httpkit.ListReplyBy(items, page, func(item budgetIncreaseRequestListItem) string { return item.ID }), nil
 }
 
 func (a *API) increaseRequestByID(r *http.Request, p authz.Principal) (httpkit.Reply, error) {

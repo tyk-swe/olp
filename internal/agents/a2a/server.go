@@ -13,10 +13,10 @@ import (
 	protocol "github.com/a2aproject/a2a-go/v2/a2a"
 	"github.com/tyk-swe/olp/internal/agents"
 	"github.com/tyk-swe/olp/internal/domain/agent"
+	"github.com/tyk-swe/olp/internal/grants/personal"
 	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/identity/consumer"
 	"github.com/tyk-swe/olp/internal/identity/workload"
-	"github.com/tyk-swe/olp/internal/providers/grants/personal"
 	"github.com/tyk-swe/olp/internal/release"
 )
 

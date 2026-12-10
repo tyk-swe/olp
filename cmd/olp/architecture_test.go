@@ -129,25 +129,19 @@ func TestArchitectureBoundaries(t *testing.T) {
 	// Track packages reachable from internal/gateway/** that still import internal/access/**.
 	// Waves 3-4 shrink this allowlist as mixed runtime/management packages are split.
 	allowedTransitiveAccessImporters := map[string]bool{
-		"internal/agents/runs":               true,
-		"internal/export/capture":            true,
-		"internal/export/destination":        true,
-		"internal/guardrails/credential":     true,
-		"internal/guardrails/vendor":         true,
-		"internal/identity":                  true,
-		"internal/identity/keys":             true,
-		"internal/mcp":                       true,
-		"internal/mcp/accounting":            true,
-		"internal/notifications":             true,
-		"internal/plugins":                   true,
-		"internal/projects":                  true,
-		"internal/projects/settings":         true,
-		"internal/providers/grants":          true,
-		"internal/providers/grants/personal": true,
-		"internal/usage/completeness":        true,
-		"internal/usage/pricebook":           true,
-		"internal/usage/reports":             true,
-		"internal/usage/retention":           true,
+		"internal/export/capture":        true,
+		"internal/export/destination":    true,
+		"internal/guardrails/credential": true,
+		"internal/guardrails/vendor":     true,
+		"internal/identity":              true,
+		"internal/identity/keys":         true,
+		"internal/plugins":               true,
+		"internal/projects":              true,
+		"internal/providers/grants":      true,
+		"internal/usage/completeness":    true,
+		"internal/usage/pricebook":       true,
+		"internal/usage/reports":         true,
+		"internal/usage/retention":       true,
 	}
 
 	reachable := map[string]bool{}

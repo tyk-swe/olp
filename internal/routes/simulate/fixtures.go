@@ -15,7 +15,6 @@ import (
 	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/access/httpkit"
 	"github.com/tyk-swe/olp/internal/domain/problem"
-	"github.com/tyk-swe/olp/internal/platform/httpwire"
 	"github.com/tyk-swe/olp/internal/release"
 	"github.com/tyk-swe/olp/internal/routes"
 	"github.com/tyk-swe/olp/internal/routing"
@@ -99,7 +98,7 @@ func (s *Server) checkFixtures(r *http.Request, p authz.Principal) (httpkit.Repl
 		return httpkit.Reply{}, err
 	}
 	var file fixtureFile
-	if err := httpwire.DecodeUnique(r, &file, maxFixtureFileBytes); err != nil {
+	if err := httpkit.DecodeUnique(r, &file); err != nil {
 		return httpkit.Reply{}, err
 	}
 	if err := file.validate(); err != nil {

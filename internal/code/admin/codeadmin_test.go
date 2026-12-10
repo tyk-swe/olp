@@ -128,7 +128,7 @@ func TestListUsesPrincipalProjectFilter(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			req := httptest.NewRequest(http.MethodGet, "/api/v1/code-accounts?project_id="+tc.projectID, nil)
-			_, err := admin.List(nil, req, principal, "SELECT 1")
+			_, err := admin.List(nil, req, principal, func(item struct{ ID string }) string { return item.ID }, "SELECT 1")
 			var p *problem.Problem
 			if !errors.As(err, &p) || p.Status != tc.status || p.Field != tc.field {
 				t.Fatalf("got error %v, want status=%d field=%q", err, tc.status, tc.field)
@@ -147,7 +147,7 @@ func TestListRefusesAMalformedOrOversizedIDList(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			req := httptest.NewRequest(http.MethodGet, "/api/v1/code/decisions?attempt_ids="+url.QueryEscape(value), nil)
-			_, err := admin.List(nil, req, authz.Principal{AllProjects: true}, "SELECT 1", match)
+			_, err := admin.List(nil, req, authz.Principal{AllProjects: true}, func(item struct{ ID string }) string { return item.ID }, "SELECT 1", match)
 			var p *problem.Problem
 			if !errors.As(err, &p) || p.Status != http.StatusUnprocessableEntity || p.Field != match.Field {
 				t.Fatalf("got error %v, want a refusal of %s", err, match.Field)

@@ -18,16 +18,28 @@ import (
 
 const organizationFields = `'id',o.id,'name',o.name,'etag',o.etag,'created_by',o.created_by,'created_at',o.created_at,'updated_at',o.updated_at,'project_count',(SELECT count(*) FROM olp.projects p WHERE p.organization_id=o.id)`
 
+type organizationListItem struct {
+	CreatedAt    string `json:"created_at"`
+	CreatedBy    string `json:"created_by"`
+	ETag         string `json:"etag"`
+	ID           string `json:"id"`
+	Name         string `json:"name"`
+	ProjectCount int64  `json:"project_count"`
+	UpdatedAt    string `json:"updated_at"`
+}
+
 func (s *Server) organizations(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
 	page, err := httpkit.Page(r)
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	items, err := database.QueryJSON(r.Context(), s.access.Pool, "SELECT jsonb_build_object("+organizationFields+") FROM olp.organizations o WHERE o.id<$1 AND ($2 OR o.id=ANY($3::uuid[])) ORDER BY o.id DESC LIMIT $4", page.Before, p.AllProjects, p.OrganizationIDs(), page.Limit+1)
+	items, err := database.QueryRows[organizationListItem](r.Context(), s.access.Pool, `SELECT to_json(o.created_at)#>>'{}',o.created_by::text,o.etag::text,
+	o.id::text,o.name,(SELECT count(*) FROM olp.projects p WHERE p.organization_id=o.id),
+	to_json(o.updated_at)#>>'{}'`+" FROM olp.organizations o WHERE o.id<$1 AND ($2 OR o.id=ANY($3::uuid[])) ORDER BY o.id DESC LIMIT $4", page.Before, p.AllProjects, p.OrganizationIDs(), page.Limit+1)
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	return httpkit.ListReply(items, page)
+	return httpkit.ListReplyBy(items, page, func(item organizationListItem) string { return item.ID }), nil
 }
 
 func (s *Server) organization(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
@@ -117,6 +129,15 @@ func (s *Server) updateOrganization(r *http.Request, _ authz.Principal) (httpkit
 	})
 }
 
+type organizationMemberListItem struct {
+	Active           bool   `json:"active"`
+	DisplayName      string `json:"display_name"`
+	Email            string `json:"email"`
+	InstallationRole string `json:"installation_role"`
+	Role             string `json:"role"`
+	UserID           string `json:"user_id"`
+}
+
 func (s *Server) organizationMembers(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
 	id, err := httpkit.IDParam(r, "organization_id")
 	if err != nil {
@@ -129,11 +150,12 @@ func (s *Server) organizationMembers(r *http.Request, p authz.Principal) (httpki
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	items, err := database.QueryJSON(r.Context(), s.access.Pool, `SELECT jsonb_build_object('user_id',u.id,'email',u.email,'display_name',u.display_name,'role',m.role,'installation_role',u.role,'active',u.active) FROM olp.organization_members m JOIN olp.users u ON u.id=m.user_id WHERE m.organization_id=$1 AND m.user_id<$2 ORDER BY m.user_id DESC LIMIT $3`, id, page.Before, page.Limit+1)
+	items, err := database.QueryRows[organizationMemberListItem](r.Context(), s.access.Pool, `SELECT u.active,u.display_name,u.email,
+	u.role,m.role,u.id::text FROM olp.organization_members m JOIN olp.users u ON u.id=m.user_id WHERE m.organization_id=$1 AND m.user_id<$2 ORDER BY m.user_id DESC LIMIT $3`, id, page.Before, page.Limit+1)
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	return httpkit.ListReplyByKey(items, page, "user_id")
+	return httpkit.ListReplyBy(items, page, func(item organizationMemberListItem) string { return item.UserID }), nil
 }
 
 func (s *Server) putOrganizationMember(r *http.Request, p authz.Principal) (httpkit.Reply, error) {

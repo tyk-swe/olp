@@ -13,17 +13,17 @@ import (
 	"github.com/tyk-swe/olp/internal/access/httpkit"
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
-	"github.com/tyk-swe/olp/internal/platform/httpwire"
 	"github.com/tyk-swe/olp/internal/providers/connection"
 	"github.com/tyk-swe/olp/internal/providers/grants"
+	"github.com/tyk-swe/olp/internal/providers/probe"
 	"github.com/tyk-swe/olp/plugin/abi"
 )
 
-const grantStepTimeout = time.Minute
+const GrantStepTimeout = time.Minute
 
 const maxGrantInput = 8 << 10
 
-const stageGrantTimeout = 15 * time.Second
+const GrantSettlementTimeout = 15 * time.Second
 
 type grantStart struct {
 	SlotID string `json:"slot_id"`
@@ -33,7 +33,7 @@ type grantContinuation struct {
 	Input string `json:"input"`
 }
 
-type enrollmentCompletion struct {
+type GrantCompletion struct {
 	ProviderID        string `json:"provider_id"`
 	ETag              string `json:"etag"`
 	CredentialID      string `json:"credential_id"`
@@ -42,9 +42,9 @@ type enrollmentCompletion struct {
 }
 
 type enrollmentStatus struct {
-	Status     grants.Status         `json:"status"`
-	Interval   *int64                `json:"interval,omitempty"`
-	Completion *enrollmentCompletion `json:"completion,omitempty"`
+	Status     grants.Status    `json:"status"`
+	Interval   *int64           `json:"interval,omitempty"`
+	Completion *GrantCompletion `json:"completion,omitempty"`
 }
 
 type enrollmentStarted struct {
@@ -98,7 +98,7 @@ func (s *enrollmentService) startGrantEnrollment(r *http.Request, p authz.Princi
 	}
 	var input grantStart
 	if r.ContentLength != 0 {
-		if err := httpwire.DecodeUnique(r, &input, 1<<10); err != nil {
+		if err := httpkit.DecodeUnique(r, &input); err != nil {
 			return httpkit.Reply{}, err
 		}
 	}
@@ -172,7 +172,7 @@ func (s *enrollmentService) continueGrantEnrollment(r *http.Request, _ authz.Pri
 		return httpkit.Reply{}, err
 	}
 	var input grantContinuation
-	if err := httpwire.DecodeUnique(r, &input, 2*maxGrantInput); err != nil {
+	if err := httpkit.DecodeUnique(r, &input); err != nil {
 		return httpkit.Reply{}, err
 	}
 	if input.Input == "" || len(input.Input) > maxGrantInput || strings.ContainsRune(input.Input, 0) {
@@ -200,52 +200,52 @@ func (s *enrollmentService) continueGrantEnrollment(r *http.Request, _ authz.Pri
 	return httpkit.Reply{Status: 201, ETag: completed.ETag, Body: completed}, nil
 }
 
-func (s *enrollmentService) exchange(r *http.Request, current *record, enrollment grants.Enrollment, input string) (enrollmentCompletion, error) {
+func (s *enrollmentService) exchange(r *http.Request, current *record, enrollment grants.Enrollment, input string) (GrantCompletion, error) {
 	client, err := s.prober.Client(r.Context(), current.target(nil))
 	if err != nil {
-		return enrollmentCompletion{}, err
+		return GrantCompletion{}, err
 	}
 	grant, err := grants.Exchange(r.Context(), s.plugins, enrollment, input, current.Connection.Document().Options.PluginOptions, client)
 	if err != nil {
-		return enrollmentCompletion{}, err
+		return GrantCompletion{}, err
 	}
 	return s.stage(r, current, enrollment, grant)
 }
 
-func (s *enrollmentService) stage(r *http.Request, current *record, enrollment grants.Enrollment, grant abi.Grant) (enrollmentCompletion, error) {
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), stageGrantTimeout)
+func (s *enrollmentService) stage(r *http.Request, current *record, enrollment grants.Enrollment, grant abi.Grant) (GrantCompletion, error) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), GrantSettlementTimeout)
 	defer cancel()
-	return access.Run(s.access, r.WithContext(ctx), func(tx pgx.Tx, principal authz.Principal) (enrollmentCompletion, access.Event, error) {
+	return access.Run(s.access, r.WithContext(ctx), func(tx pgx.Tx, principal authz.Principal) (GrantCompletion, access.Event, error) {
 		completed, err := s.stageGrant(ctx, tx, principal, current, enrollment, grant)
 		if err != nil {
-			return enrollmentCompletion{}, access.Event{}, err
+			return GrantCompletion{}, access.Event{}, err
 		}
 		return completed, access.Event{Action: grantEnrollAction, Resource: "provider_credential", ID: completed.CredentialID}, nil
 	})
 }
 
-func (s *enrollmentService) stageGrant(ctx context.Context, tx pgx.Tx, principal authz.Principal, current *record, enrollment grants.Enrollment, grant abi.Grant) (enrollmentCompletion, error) {
+func (s *enrollmentService) stageGrant(ctx context.Context, tx pgx.Tx, principal authz.Principal, current *record, enrollment grants.Enrollment, grant abi.Grant) (GrantCompletion, error) {
 	locked, err := lockProvider(ctx, tx, current.ID)
 	if err != nil {
-		return enrollmentCompletion{}, err
+		return GrantCompletion{}, err
 	}
 	if err := principal.Project(locked.ProjectID, authz.Change); err != nil {
-		return enrollmentCompletion{}, err
+		return GrantCompletion{}, err
 	}
 	stale := problem.Fail(409, "grant_enrollment_stale", "The connection's plugin profile, credential boundary or credential slot changed during grant enrollment. Start another.")
 	change, err := connection.Diff(current.Connection.Document(), locked.Connection.Document())
 	if err != nil {
-		return enrollmentCompletion{}, err
+		return GrantCompletion{}, err
 	}
 	if cfg := locked.Connection.Document(); !cfg.Grant() || cfg.ProfileRevision != enrollment.PluginDigest || cfg.ProfileID != enrollment.ProfileID || change.Enrollment {
-		return enrollmentCompletion{}, stale
+		return GrantCompletion{}, stale
 	}
 	credentialID, version, err := s.storeGrantCredential(ctx, tx, current.ID, enrollment.PluginDigest, enrollment.ProfileID, grant)
 	if err != nil {
-		return enrollmentCompletion{}, err
+		return GrantCompletion{}, err
 	}
 	if err := enrollment.Complete(ctx, tx, credentialID); err != nil {
-		return enrollmentCompletion{}, err
+		return GrantCompletion{}, err
 	}
 	return bindGrant(ctx, tx, grantBinding{ProviderID: current.ID, SlotID: enrollment.SlotID, ExpectedCredentialID: enrollment.ExpectedCredentialID, Credential: grants.Credential{ID: credentialID, Version: version, Principal: grant.Principal}}, stale)
 }
@@ -282,24 +282,24 @@ type grantBinding struct {
 	Credential           grants.Credential
 }
 
-func bindGrant(ctx context.Context, tx pgx.Tx, binding grantBinding, stale error) (enrollmentCompletion, error) {
+func bindGrant(ctx context.Context, tx pgx.Tx, binding grantBinding, stale error) (GrantCompletion, error) {
 	bound, err := tx.Exec(ctx, `UPDATE olp.provider_slots SET credential_id=$3,validated_at=NULL,validated_fingerprint=NULL
   WHERE provider_id=$1 AND id=$2 AND credential_id IS NOT DISTINCT FROM $4::uuid`, binding.ProviderID, binding.SlotID, binding.Credential.ID, binding.ExpectedCredentialID)
 	if err != nil {
-		return enrollmentCompletion{}, err
+		return GrantCompletion{}, err
 	}
 	if bound.RowsAffected() != 1 {
-		return enrollmentCompletion{}, stale
+		return GrantCompletion{}, stale
 	}
 	etag, err := touchSlots(ctx, tx, binding.ProviderID)
 	if err != nil {
-		return enrollmentCompletion{}, err
+		return GrantCompletion{}, err
 	}
 	return completion(binding.ProviderID, etag, binding.Credential), nil
 }
 
-func completion(providerID, etag string, credential grants.Credential) enrollmentCompletion {
-	return enrollmentCompletion{ProviderID: providerID, ETag: etag, CredentialID: credential.ID, CredentialVersion: credential.Version, Principal: credential.Principal}
+func completion(providerID, etag string, credential grants.Credential) GrantCompletion {
+	return GrantCompletion{ProviderID: providerID, ETag: etag, CredentialID: credential.ID, CredentialVersion: credential.Version, Principal: credential.Principal}
 }
 
 type watchedEnrollment struct {
@@ -347,7 +347,7 @@ func (s *enrollmentService) pollGrantEnrollment(r *http.Request, _ authz.Princip
 
 func (s *enrollmentService) settlePollFailure(r *http.Request, providerID string, enrollment grants.Enrollment, pollErr error) (grants.Standing, error) {
 	interrupted := r.Context().Err() != nil
-	settleCtx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), stageGrantTimeout)
+	settleCtx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), GrantSettlementTimeout)
 	defer cancel()
 	return access.Run(s.access, r.WithContext(settleCtx), func(tx pgx.Tx, _ authz.Principal) (grants.Standing, access.Event, error) {
 		settled, err := enrollment.Settle(settleCtx, tx, pollErr, interrupted)
@@ -372,14 +372,14 @@ func enrollmentStandingReply(current *record, standing grants.Standing) (httpkit
 	return httpkit.OK(grantStatus(current, standing)), nil
 }
 
-func (s *enrollmentService) poll(r *http.Request, current *record, enrollment grants.Enrollment) (enrollmentCompletion, error) {
+func (s *enrollmentService) poll(r *http.Request, current *record, enrollment grants.Enrollment) (GrantCompletion, error) {
 	client, err := s.prober.Client(r.Context(), current.target(nil))
 	if err != nil {
-		return enrollmentCompletion{}, err
+		return GrantCompletion{}, err
 	}
 	grant, err := grants.Poll(r.Context(), s.plugins, enrollment, current.Connection.Document().Options.PluginOptions, client)
 	if err != nil {
-		return enrollmentCompletion{}, err
+		return GrantCompletion{}, err
 	}
 	return s.stage(r, current, enrollment, grant)
 }
@@ -403,7 +403,7 @@ func (s *enrollmentService) failedEnrollment(r *http.Request, providerID string,
 }
 
 func (s *enrollmentService) auditFailedEnrollment(r *http.Request, providerID string) error {
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), stageGrantTimeout)
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), GrantSettlementTimeout)
 	defer cancel()
 	_, err := access.Run(s.access, r.WithContext(ctx), func(_ pgx.Tx, _ authz.Principal) (struct{}, access.Event, error) {
 		return struct{}{}, access.Event{Action: grantEnrollAction, Resource: "provider", ID: providerID, Failed: true}, nil
@@ -429,4 +429,46 @@ func (s *enrollmentService) cancelGrantEnrollment(r *http.Request, _ authz.Princ
 		return httpkit.Reply{Status: 204}, access.Event{}, nil
 	})
 	return reply, err
+}
+
+type GrantImportTarget struct {
+	probe.Target
+	ProjectID *string
+	ETag      string
+}
+
+func (s *Server) ReadGrantImportTarget(ctx context.Context, id string) (GrantImportTarget, error) {
+	current, err := readProvider(ctx, s.access.Pool, id)
+	if err != nil {
+		return GrantImportTarget{}, err
+	}
+	return GrantImportTarget{Target: current.target(nil), ProjectID: current.ProjectID, ETag: current.ETag}, nil
+}
+
+func (s *Server) GrantImportClient(ctx context.Context, target GrantImportTarget) (*http.Client, error) {
+	return s.enrollments.prober.Client(ctx, target.Target)
+}
+
+func (s *Server) LockGrantImportETag(ctx context.Context, tx pgx.Tx, principal authz.Principal, id string) (string, error) {
+	locked, err := changeable(ctx, id)(tx, principal)
+	if err != nil {
+		return "", err
+	}
+	return locked.ETag, nil
+}
+
+func (s *Server) StoreImportedGrant(ctx context.Context, tx pgx.Tx, current GrantImportTarget, slotID string, expectedCredentialID *string, grant abi.Grant, stale error) (GrantCompletion, error) {
+	cfg := current.Connection.Document()
+	credentialID, version, err := s.enrollments.storeGrantCredential(ctx, tx, current.ProviderID, cfg.ProfileRevision, cfg.ProfileID, grant)
+	if err != nil {
+		return GrantCompletion{}, err
+	}
+	return bindGrant(ctx, tx, grantBinding{
+		ProviderID: current.ProviderID, SlotID: slotID, ExpectedCredentialID: expectedCredentialID,
+		Credential: grants.Credential{ID: credentialID, Version: version, Principal: grant.Principal},
+	}, stale)
+}
+
+func (s *Server) AuditFailedGrantEnrollment(r *http.Request, providerID string) error {
+	return s.enrollments.auditFailedEnrollment(r, providerID)
 }

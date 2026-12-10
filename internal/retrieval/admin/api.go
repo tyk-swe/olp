@@ -11,7 +11,6 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/platform/database"
-	"github.com/tyk-swe/olp/internal/platform/httpwire"
 	"github.com/tyk-swe/olp/internal/retrieval"
 )
 
@@ -81,7 +80,7 @@ func (a *API) viewable(r *http.Request, p authz.Principal, id string) (*retrieva
 
 func decode(r *http.Request) (retrieval.Input, error) {
 	var in retrieval.Input
-	if err := httpwire.DecodeUnique(r, &in, 64<<10); err != nil {
+	if err := httpkit.DecodeUnique(r, &in); err != nil {
 		return retrieval.Input{}, err
 	}
 	return retrieval.NormalizeInput(in)

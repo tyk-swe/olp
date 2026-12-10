@@ -15,6 +15,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/ids"
 
 	"github.com/tyk-swe/olp/internal/domain/pricing"
+	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/domain/vendors"
 	"github.com/tyk-swe/olp/internal/limits"
 	"github.com/tyk-swe/olp/internal/platform/egress"
@@ -393,6 +394,15 @@ func ValidModelName(field, value string) error {
 	}
 	if strings.ContainsFunc(value, unicode.IsControl) {
 		return invalid(field, "Control characters are not allowed.")
+	}
+	return nil
+}
+
+const MaxCredentialBytes = 65536
+
+func ValidCredential(value string) error {
+	if len(value) == 0 || len(value) > MaxCredentialBytes || strings.ContainsRune(value, 0) || strings.ContainsAny(value, "\r\n") && !json.Valid([]byte(value)) {
+		return problem.Invalid("credential", "Use a credential of 1–65536 bytes; multiline credentials must be JSON.")
 	}
 	return nil
 }

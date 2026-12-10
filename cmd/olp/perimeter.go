@@ -10,8 +10,8 @@ import (
 	"github.com/tyk-swe/olp/internal/access/httpkit"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/domain/surface"
-	"github.com/tyk-swe/olp/internal/identity"
 	"github.com/tyk-swe/olp/internal/identity/consumer"
+	"github.com/tyk-swe/olp/internal/identity/scim"
 )
 
 // Perimeter sets the security headers of every public response before
@@ -80,7 +80,7 @@ func managementNetwork(allowed, trusted []netip.Prefix, next http.Handler) http.
 		w.Header().Set("Cache-Control", "no-store")
 		problem := problem.Fail(http.StatusForbidden, "management_ip_not_allowed", "Management access is not allowed from this client address.")
 		if strings.HasPrefix(r.URL.Path, "/scim/") {
-			identity.WriteSCIMError(w, problem)
+			scim.WriteSCIMError(w, problem)
 		} else {
 			httpkit.WriteProblem(w, problem)
 		}

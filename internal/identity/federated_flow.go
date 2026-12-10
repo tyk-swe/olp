@@ -16,34 +16,34 @@ import (
 
 const (
 	maxFederatedReturnLen = 2048
-	expiredCleanupLimit   = 100
+	ExpiredCleanupLimit   = 100
 )
 
-type roleMapping struct {
+type RoleMapping struct {
 	ClaimValue string `json:"claim_value"`
 	Role       string `json:"role"`
 }
 
-type roleMappingPolicy struct {
+type RoleMappingPolicy struct {
 	DefaultRole   *string
-	EmailMappings []roleMapping
-	GroupMappings []roleMapping
+	EmailMappings []RoleMapping
+	GroupMappings []RoleMapping
 }
 
-type authorizationURLResponse struct {
+type AuthorizationURLResponse struct {
 	AuthorizationURL string `json:"authorization_url"`
 }
 
-type federatedBeginInput struct {
+type FederatedBeginInput struct {
 	ReturnTo   string `json:"return_to"`
 	Purpose    string `json:"purpose"`
 	ResourceID string `json:"resource_id"`
 }
 
-func validateRoleMappings(emailMappings, groupMappings []roleMapping, emailField, groupField, invalidDetail string) error {
+func ValidateRoleMappings(emailMappings, groupMappings []RoleMapping, emailField, groupField, invalidDetail string) error {
 	type mappingGroup struct {
 		field           string
-		entries         []roleMapping
+		entries         []RoleMapping
 		caseInsensitive bool
 	}
 	groups := []mappingGroup{
@@ -55,7 +55,7 @@ func validateRoleMappings(emailMappings, groupMappings []roleMapping, emailField
 			return problem.Invalid(g.field, "Use at most 500 mappings.")
 		}
 		for i, m := range g.entries {
-			duplicate := slices.ContainsFunc(g.entries[:i], func(prev roleMapping) bool {
+			duplicate := slices.ContainsFunc(g.entries[:i], func(prev RoleMapping) bool {
 				return prev.ClaimValue == m.ClaimValue || (g.caseInsensitive && strings.EqualFold(prev.ClaimValue, m.ClaimValue))
 			})
 			if !authz.ValidRole(m.Role) || problem.ValidateText(g.field, m.ClaimValue, 254) != nil || duplicate {
@@ -66,7 +66,7 @@ func validateRoleMappings(emailMappings, groupMappings []roleMapping, emailField
 	return nil
 }
 
-func resolveMappedRole(policy roleMappingPolicy, address string, groups []string) string {
+func ResolveMappedRole(policy RoleMappingPolicy, address string, groups []string) string {
 	for _, m := range policy.EmailMappings {
 		if strings.EqualFold(m.ClaimValue, address) {
 			return m.Role
@@ -88,17 +88,17 @@ func resolveMappedRole(policy roleMappingPolicy, address string, groups []string
 	return ""
 }
 
-func parseFederatedBeginInput(r *http.Request, kind string, allowQuery bool) (federatedBeginInput, error) {
-	var input federatedBeginInput
+func ParseFederatedBeginInput(r *http.Request, kind string, allowQuery bool) (FederatedBeginInput, error) {
+	var input FederatedBeginInput
 	if allowQuery && r.Method == http.MethodGet {
 		input.ReturnTo = r.URL.Query().Get("return_to")
 	} else if r.ContentLength != 0 {
 		if err := httpkit.Decode(r, &input); err != nil {
-			return federatedBeginInput{}, err
+			return FederatedBeginInput{}, err
 		}
 	}
-	if !safeReturn(input.ReturnTo) || len(input.ReturnTo) > maxFederatedReturnLen {
-		return federatedBeginInput{}, problem.Invalid("return_to", "Use a local console path.")
+	if !SafeReturn(input.ReturnTo) || len(input.ReturnTo) > maxFederatedReturnLen {
+		return FederatedBeginInput{}, problem.Invalid("return_to", "Use a local console path.")
 	}
 	if input.ReturnTo == "" {
 		input.ReturnTo = "/"
@@ -107,11 +107,11 @@ func parseFederatedBeginInput(r *http.Request, kind string, allowQuery bool) (fe
 		}
 	}
 	if kind == "reauthenticate" {
-		if err := validatePurpose(input.Purpose, input.ResourceID); err != nil {
-			return federatedBeginInput{}, err
+		if err := ValidatePurpose(input.Purpose, input.ResourceID); err != nil {
+			return FederatedBeginInput{}, err
 		}
 	} else if input.Purpose != "" || input.ResourceID != "" {
-		return federatedBeginInput{}, problem.Invalid("purpose", "This flow has no recent-authentication purpose.")
+		return FederatedBeginInput{}, problem.Invalid("purpose", "This flow has no recent-authentication purpose.")
 	}
 	return input, nil
 }
@@ -126,7 +126,7 @@ func reauthenticatedAt(purpose string) string {
 	return "/settings/profile"
 }
 
-func reauthenticatedLocation(purpose, resourceID string) string {
+func ReauthenticatedLocation(purpose, resourceID string) string {
 	location := reauthenticatedAt(purpose) + "?reauthenticated=" + url.QueryEscape(purpose)
 	if resourceID != "" {
 		location += "&resource_id=" + url.QueryEscape(resourceID)
@@ -134,7 +134,7 @@ func reauthenticatedLocation(purpose, resourceID string) string {
 	return location
 }
 
-func authenticateFlowSession(s *access.Server, r *http.Request, tx pgx.Tx, expectedUserID, expectedSessionID, mismatchCode, mismatchMsg string) (authz.Principal, error) {
+func AuthenticateFlowSession(s *access.Server, r *http.Request, tx pgx.Tx, expectedUserID, expectedSessionID, mismatchCode, mismatchMsg string) (authz.Principal, error) {
 	p, err := s.Authenticate(r, tx)
 	if err != nil {
 		return authz.Principal{}, err
@@ -148,7 +148,7 @@ func authenticateFlowSession(s *access.Server, r *http.Request, tx pgx.Tx, expec
 	return p, nil
 }
 
-func syncFederatedAuthority(r *http.Request, tx pgx.Tx, userID, mapped, source string) (changed, allowed bool, err error) {
+func SyncFederatedAuthority(r *http.Request, tx pgx.Tx, userID, mapped, source string) (changed, allowed bool, err error) {
 	var management, role string
 	var authorized bool
 	err = tx.QueryRow(r.Context(), "SELECT role_management,role,oidc_authorized FROM olp.users WHERE id=$1", userID).Scan(&management, &role, &authorized)
@@ -173,7 +173,7 @@ func syncFederatedAuthority(r *http.Request, tx pgx.Tx, userID, mapped, source s
 		return false, false, err
 	}
 	if !allowed || effectiveRole != "owner" {
-		if err = retireIssuedInvitations(r.Context(), tx, r, userID, authz.System, ""); err != nil {
+		if err = RetireIssuedInvitations(r.Context(), tx, r, userID, authz.System, ""); err != nil {
 			return false, false, err
 		}
 	}
@@ -182,4 +182,11 @@ func syncFederatedAuthority(r *http.Request, tx pgx.Tx, userID, mapped, source s
 	}
 	err = access.Audit(r.Context(), tx, r, authz.System, "user.role_sync_"+source, "user", userID, "success")
 	return true, allowed, err
+}
+
+func NonNilRoleMappings(entries []RoleMapping) []RoleMapping {
+	if entries == nil {
+		return []RoleMapping{}
+	}
+	return entries
 }

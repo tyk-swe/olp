@@ -8,19 +8,18 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/tyk-swe/olp/internal/domain/ptr"
-	signin "github.com/tyk-swe/olp/internal/identity"
-
 	"github.com/oapi-codegen/nullable"
 	"github.com/tyk-swe/olp/internal/access"
 	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/access/contract"
 	"github.com/tyk-swe/olp/internal/access/httpkit"
 	"github.com/tyk-swe/olp/internal/domain/problem"
+	"github.com/tyk-swe/olp/internal/domain/ptr"
+	"github.com/tyk-swe/olp/internal/identity/saml"
+	"github.com/tyk-swe/olp/internal/identity/scim"
 	"github.com/tyk-swe/olp/internal/mcp/stdio"
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/platform/egress"
-	"github.com/tyk-swe/olp/internal/platform/httpwire"
 	"github.com/tyk-swe/olp/internal/promotion"
 	"github.com/tyk-swe/olp/internal/promotion/agents"
 	"github.com/tyk-swe/olp/internal/promotion/identity"
@@ -34,7 +33,8 @@ const maxDocument = 4 << 20
 
 type Deps struct {
 	Access           *access.Server
-	SignIn           *signin.Server
+	SAML             *saml.API
+	SCIM             *scim.API
 	Egress           *egress.Policy
 	MCPExecutables   *stdio.Directory
 	Identity         *http.Client
@@ -80,7 +80,7 @@ func Register(mux *http.ServeMux, deps Deps) {
 		access:       deps.Access,
 		egress:       deps.Egress,
 		normalizer:   deps.Normalizer,
-		identity:     identity.Deps{Access: deps.Access, SignIn: deps.SignIn, Identity: deps.Identity},
+		identity:     identity.Deps{Access: deps.Access, SAML: deps.SAML, SCIM: deps.SCIM, Identity: deps.Identity},
 		providers:    provider.Deps{Egress: deps.Egress, Vault: vault, Drafts: deps.Drafts},
 		vault:        vault,
 		servers:      mcp.Deps{Vault: vault, Egress: deps.Egress, MCPExecutables: deps.MCPExecutables},
@@ -193,7 +193,7 @@ func (s server) ready(r *http.Request, d desired, requestPrint fingerprint, admi
 
 func (s server) decode(r *http.Request) (desired, error) {
 	var request contract.ConfigurationPromotionRequest
-	if err := httpwire.DecodeUnique(r, &request, maxDocument); err != nil {
+	if err := httpkit.DecodeUnique(r, &request); err != nil {
 		return desired{}, err
 	}
 	if request.Document.ApiVersion == "" {

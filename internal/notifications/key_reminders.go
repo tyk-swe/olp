@@ -4,8 +4,6 @@ import (
 	"context"
 
 	"github.com/jackc/pgx/v5"
-
-	"github.com/tyk-swe/olp/internal/access/contract"
 )
 
 const (
@@ -43,15 +41,15 @@ const keyReminderCurrentSQL = `SELECT COALESCE(k.revoked_at IS NULL AND r.event=
  WHERE v.id=$1 FOR SHARE OF k,r`
 
 func claimKeyReminders(ctx context.Context, tx pgx.Tx) (int, error) {
-	if _, err := tx.Exec(ctx, cancelSupersededRemindersSQL, contract.NotificationEventKeyExpiring); err != nil {
+	if _, err := tx.Exec(ctx, cancelSupersededRemindersSQL, EventKeyExpiring); err != nil {
 		return 0, err
 	}
-	tag, err := tx.Exec(ctx, insertDueRemindersSQL, contract.NotificationEventKeyExpiring)
+	tag, err := tx.Exec(ctx, insertDueRemindersSQL, EventKeyExpiring)
 	return int(tag.RowsAffected()), err
 }
 
 func keyReminderCurrent(ctx context.Context, tx pgx.Tx, id string) (bool, error) {
 	var current bool
-	err := tx.QueryRow(ctx, keyReminderCurrentSQL, id, contract.NotificationEventKeyExpiring).Scan(&current)
+	err := tx.QueryRow(ctx, keyReminderCurrentSQL, id, EventKeyExpiring).Scan(&current)
 	return current, err
 }

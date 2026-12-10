@@ -13,7 +13,6 @@ import (
 	"github.com/tyk-swe/olp/internal/access/httpkit"
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
-	"github.com/tyk-swe/olp/internal/platform/httpwire"
 	"github.com/tyk-swe/olp/internal/usage"
 	"github.com/tyk-swe/olp/internal/usage/param"
 	"github.com/tyk-swe/olp/internal/usage/rates"
@@ -123,7 +122,7 @@ func (s *API) referenceCatalog(r *http.Request, _ authz.Principal) (httpkit.Repl
 // transaction it never commits, so quoting writes and audits nothing.
 func (s *API) quotePricing(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
 	var input quoteInput
-	if err := httpwire.DecodeUnique(r, &input, 64<<10); err != nil {
+	if err := httpkit.DecodeUnique(r, &input); err != nil {
 		return httpkit.Reply{}, err
 	}
 	providerID, err := ids.Parse(input.ProviderID)

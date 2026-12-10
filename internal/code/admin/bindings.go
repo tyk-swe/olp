@@ -1,6 +1,7 @@
 package admin
 
 import (
+	"encoding/json"
 	"net/http"
 
 	"github.com/jackc/pgx/v5"
@@ -11,8 +12,25 @@ import (
 	"github.com/tyk-swe/olp/internal/code/sessions"
 )
 
+type codeBindingListItem struct {
+	AccountID      *string         `json:"account_id"`
+	APIKeyID       string          `json:"api_key_id"`
+	Conversation   string          `json:"conversation"`
+	CreatedAt      string          `json:"created_at"`
+	ID             string          `json:"id"`
+	PaidProviderID *string         `json:"paid_provider_id"`
+	PaidSlotID     *string         `json:"paid_slot_id"`
+	ParentID       *string         `json:"parent_id"`
+	Pins           json.RawMessage `json:"pins"`
+	Principal      *string         `json:"principal"`
+	ProjectID      string          `json:"project_id"`
+	RetiredAt      *string         `json:"retired_at"`
+	RootID         string          `json:"root_id"`
+	RouteID        string          `json:"route_id"`
+}
+
 func (a *API) listBindings(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
-	return List(a.server, r, p, sessions.BindingListQuery, Match{
+	return List(a.server, r, p, func(item codeBindingListItem) string { return item.ID }, sessions.BindingListQuery, Match{
 		Field: "account_id",
 		SQL:   sessions.BindingAccountMatchSQL,
 	})

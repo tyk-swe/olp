@@ -24,8 +24,8 @@ import (
 	"github.com/tyk-swe/olp/internal/platform/signing"
 	"github.com/tyk-swe/olp/internal/platform/staging"
 	"github.com/tyk-swe/olp/internal/plugins/index"
-	"github.com/tyk-swe/olp/internal/providers"
 	"github.com/tyk-swe/olp/internal/providers/catalog"
+	providerconnection "github.com/tyk-swe/olp/internal/providers/connection"
 )
 
 type MaintenanceOptions struct {
@@ -202,7 +202,7 @@ func inspectDoctor(ctx context.Context, c Config, skipConsole bool, report map[s
 	}
 	if c.ConnectorConfigFile != "" {
 		policy := egress.Policy{AllowedNetworks: c.ProviderEgressAllowCIDRs, PlainHTTPHosts: c.ProviderEgressAllowHTTPHosts}
-		if _, err = providers.LoadMounted(c.ConnectorConfigFile, &policy); err != nil {
+		if _, err = providerconnection.LoadMounted(c.ConnectorConfigFile, &policy); err != nil {
 			return err
 		}
 	}

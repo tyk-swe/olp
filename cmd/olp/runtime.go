@@ -22,7 +22,7 @@ import (
 	"github.com/tyk-swe/olp/internal/platform/secrets/store"
 	"github.com/tyk-swe/olp/internal/platform/telemetry"
 	"github.com/tyk-swe/olp/internal/plugins"
-	"github.com/tyk-swe/olp/internal/providers"
+	providerconnection "github.com/tyk-swe/olp/internal/providers/connection"
 	"github.com/tyk-swe/olp/internal/providers/grants"
 	"github.com/tyk-swe/olp/internal/release"
 	"github.com/tyk-swe/olp/internal/routing"
@@ -88,7 +88,7 @@ func newRuntimeCore(startup context.Context, c Config, pool, readPool *pgxpool.P
 	core.importer = imports.NewWorker(imports.Deps{Pool: pool, Keys: keys, Installation: installation, Egress: *policy, Getenv: os.Getenv, Log: log, Now: time.Now})
 	var mounted map[string]release.MountedProvider
 	if c.ConnectorConfigFile != "" {
-		mounted, err = providers.LoadMounted(c.ConnectorConfigFile, policy)
+		mounted, err = providerconnection.LoadMounted(c.ConnectorConfigFile, policy)
 		if err != nil {
 			return fail(err)
 		}

@@ -15,6 +15,7 @@ import (
 
 	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/access/contract"
+	"github.com/tyk-swe/olp/internal/access/httpkit"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/domain/retained"
 	"github.com/tyk-swe/olp/internal/resources"
@@ -26,20 +27,24 @@ func TestListCursorRoundTripAndMalformed(t *testing.T) {
 	wantTime := time.Date(2026, 4, 5, 14, 30, 15, 123456789, loc)
 	wantID := uuid.MustParse("019605f0-1234-7abc-8def-0123456789ab")
 
-	encoded := listCursor{at: wantTime, id: wantID}.encode()
+	decodeListCursor := func(raw string) (*httpkit.TimeUUIDCursor, error) {
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/provider-resources?"+url.Values{"cursor": {raw}}.Encode(), nil)
+		query, err := parseListQuery(req, authz.Principal{})
+		return query.cursor, err
+	}
+	encoded := httpkit.FormatTimeUUIDCursor(wantTime, wantID.String())
 	decoded, err := decodeListCursor(encoded)
 	if err != nil {
 		t.Fatalf("decodeListCursor(%q) unexpected error: %v", encoded, err)
 	}
-	if !decoded.at.Equal(wantTime) || decoded.id != wantID {
+	if !decoded.At.Equal(wantTime) || decoded.ID != wantID {
 		t.Fatalf("decodeListCursor(%q) = %+v, want at=%s id=%s", encoded, decoded, wantTime.UTC(), wantID)
 	}
-	if encoded != decoded.encode() {
-		t.Fatalf("cursor encode not canonical: %q != %q", encoded, decoded.encode())
+	if encoded != httpkit.FormatTimeUUIDCursor(decoded.At, decoded.ID.String()) {
+		t.Fatalf("cursor encode not canonical: %q != %q", encoded, httpkit.FormatTimeUUIDCursor(decoded.At, decoded.ID.String()))
 	}
 
 	malformed := []string{
-		"",
 		"no-separator",
 		"not-a-timestamp|" + wantID.String(),
 		wantTime.UTC().Format(time.RFC3339Nano) + "|not-a-uuid",
@@ -346,7 +351,7 @@ func TestListQueryValidation(t *testing.T) {
 		"route":       {"my-route"},
 		"state":       {"running"},
 		"limit":       {"25"},
-		"cursor":      {listCursor{at: cursorTime, id: cursorID}.encode()},
+		"cursor":      {httpkit.FormatTimeUUIDCursor(cursorTime, cursorID.String())},
 	}
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/provider-resources?"+validParams.Encode(), nil)
 	got, err := parseListQuery(req, principal)
@@ -358,7 +363,7 @@ func TestListQueryValidation(t *testing.T) {
 		got.filters.providerID == nil || *got.filters.providerID != providerID ||
 		got.filters.route == nil || *got.filters.route != "my-route" ||
 		got.filters.state == nil || *got.filters.state != "running" ||
-		got.cursor == nil || !got.cursor.at.Equal(cursorTime) || got.cursor.id != cursorID {
+		got.cursor == nil || !got.cursor.At.Equal(cursorTime) || got.cursor.ID != cursorID {
 		t.Fatalf("parseListQuery parsed unexpected values: %+v", got)
 	}
 }
@@ -502,7 +507,7 @@ func TestToProviderResourceItemWireJSON(t *testing.T) {
 		expected := int64(42)
 		lastErr := "upstream_timeout"
 		models := []string{"model-a"}
-		cursor := listCursor{at: created, id: resUUID}.encode()
+		cursor := httpkit.FormatTimeUUIDCursor(created, resUUID.String())
 
 		item := toProviderResourceItem(listRecord{
 			uuid:          resUUID,

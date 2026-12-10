@@ -1,6 +1,7 @@
 package admin
 
 import (
+	"encoding/json"
 	"net/http"
 
 	"github.com/jackc/pgx/v5"
@@ -14,8 +15,40 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/problem"
 )
 
+type codeAccountListItem struct {
+	Adapter                  *string         `json:"adapter"`
+	Allowance                json.RawMessage `json:"allowance"`
+	AllowanceReadAt          *string         `json:"allowance_read_at"`
+	AllowanceReadRequestedAt *string         `json:"allowance_read_requested_at"`
+	AllowanceSignal          string          `json:"allowance_signal"`
+	AllowanceSignalReason    *string         `json:"allowance_signal_reason"`
+	Cooldowns                json.RawMessage `json:"cooldowns"`
+	CredentialID             string          `json:"credential_id"`
+	CycleAnchor              *string         `json:"cycle_anchor"`
+	Draining                 bool            `json:"draining"`
+	Eligible                 bool            `json:"eligible"`
+	Enabled                  bool            `json:"enabled"`
+	ETag                     string          `json:"etag"`
+	ExtraUsageEnabled        *bool           `json:"extra_usage_enabled"`
+	GrantState               string          `json:"grant_state"`
+	Health                   string          `json:"health"`
+	HealthObservedAt         *string         `json:"health_observed_at"`
+	ID                       string          `json:"id"`
+	LastActivityAt           *string         `json:"last_activity_at"`
+	MaxConcurrency           *int32          `json:"max_concurrency"`
+	Models                   json.RawMessage `json:"models"`
+	Name                     string          `json:"name"`
+	Principal                string          `json:"principal"`
+	ProjectID                string          `json:"project_id"`
+	ProviderID               string          `json:"provider_id"`
+	RemainingPins            int64           `json:"remaining_pins"`
+	ResearchEligible         bool            `json:"research_eligible"`
+	ResearchServices         json.RawMessage `json:"research_services"`
+	UnavailableUntil         *string         `json:"unavailable_until"`
+}
+
 func (a *API) listAccounts(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
-	return List(a.server, r, p, accounts.AccountListQuery)
+	return List(a.server, r, p, func(item codeAccountListItem) string { return item.ID }, accounts.AccountListQuery)
 }
 
 func (a *API) writeAccount(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {

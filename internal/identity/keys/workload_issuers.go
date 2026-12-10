@@ -15,22 +15,42 @@ import (
 	"github.com/tyk-swe/olp/internal/identity/workload"
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/platform/egress"
-	"github.com/tyk-swe/olp/internal/platform/httpwire"
 	"github.com/tyk-swe/olp/internal/projects"
 )
 
 const workloadIssuerJSON = `i.document||jsonb_build_object('id',i.id,'etag',i.etag,'created_at',i.created_at,'updated_at',i.updated_at,'created_by',i.created_by)`
+
+type workloadIssuerListItem struct {
+	Algorithms         []string        `json:"algorithms"`
+	Audiences          []string        `json:"audiences"`
+	CreatedAt          string          `json:"created_at"`
+	CreatedBy          string          `json:"created_by"`
+	DisabledKeyIds     []string        `json:"disabled_key_ids"`
+	Enabled            bool            `json:"enabled"`
+	ETag               string          `json:"etag"`
+	ID                 string          `json:"id"`
+	Issuer             string          `json:"issuer"`
+	JWKSURL            string          `json:"jwks_url"`
+	Mappings           json.RawMessage `json:"mappings"`
+	MaxLifetimeSeconds int64           `json:"max_lifetime_seconds"`
+	Name               string          `json:"name"`
+	UpdatedAt          string          `json:"updated_at"`
+}
 
 func (a *API) workloadIssuers(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
 	page, e := httpkit.Page(r)
 	if e != nil {
 		return httpkit.Reply{}, e
 	}
-	items, e := database.QueryJSON(r.Context(), a.server.Pool, "SELECT "+workloadIssuerJSON+" FROM olp.workload_issuers i WHERE id<$1 ORDER BY id DESC LIMIT $2", page.Before, page.Limit+1)
+	items, e := database.QueryRows[workloadIssuerListItem](r.Context(), a.server.Pool, `SELECT i.document->'algorithms',i.document->'audiences',to_json(i.created_at)#>>'{}',
+	i.created_by::text,i.document->'disabled_key_ids',(i.document->>'enabled')::boolean,
+	i.etag::text,i.id::text,i.document->>'issuer',
+	i.document->>'jwks_url',i.document->'mappings',(i.document->>'max_lifetime_seconds')::bigint,
+	i.document->>'name',to_json(i.updated_at)#>>'{}'`+" FROM olp.workload_issuers i WHERE id<$1 ORDER BY id DESC LIMIT $2", page.Before, page.Limit+1)
 	if e != nil {
 		return httpkit.Reply{}, e
 	}
-	return httpkit.ListReply(items, page)
+	return httpkit.ListReplyBy(items, page, func(item workloadIssuerListItem) string { return item.ID }), nil
 }
 func (a *API) workloadIssuer(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
 	id, e := httpkit.IDParam(r, "issuer_id")
@@ -44,7 +64,7 @@ func (a *API) workloadIssuer(r *http.Request, _ authz.Principal) (httpkit.Reply,
 }
 func decodeWorkloadIssuer(r *http.Request) (workload.Config, error) {
 	var input workload.Config
-	if err := httpwire.DecodeUnique(r, &input, 65536); err != nil {
+	if err := httpkit.DecodeUnique(r, &input); err != nil {
 		return workload.Config{}, err
 	}
 	return input, ValidateWorkloadConfig(input)

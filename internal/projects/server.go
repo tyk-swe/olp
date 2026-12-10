@@ -4,15 +4,16 @@ import (
 	"net/http"
 
 	"github.com/tyk-swe/olp/internal/access"
+	"github.com/tyk-swe/olp/internal/identity"
 )
 
 type Server struct {
-	access       *access.Server
-	installation string
+	access     *access.Server
+	ownerCheck identity.OwnerCheck
 }
 
-func New(auth *access.Server, installation string) *Server {
-	return &Server{access: auth, installation: installation}
+func New(auth *access.Server, ownerCheck identity.OwnerCheck) *Server {
+	return &Server{access: auth, ownerCheck: ownerCheck}
 }
 
 func (s *Server) Register(mux *http.ServeMux) {
@@ -21,12 +22,6 @@ func (s *Server) Register(mux *http.ServeMux) {
 		"PUT /api/v1/projects/{project_id}/limit-templates":                                      s.putProjectLimitTemplates,
 		"GET /api/v1/projects/{project_id}/route-groups":                                         s.projectRouteGroups,
 		"PUT /api/v1/projects/{project_id}/route-groups":                                         s.putProjectRouteGroups,
-		"GET /api/v1/projects/{project_id}/attribution-budgets":                                  s.projectAttributionBudgets,
-		"PUT /api/v1/projects/{project_id}/attribution-budgets":                                  s.putProjectAttributionBudgets,
-		"GET /api/v1/projects/{project_id}/budget":                                               s.projectBudget,
-		"PUT /api/v1/projects/{project_id}/budget":                                               s.putProjectBudget,
-		"GET /api/v1/budgets/installation":                                                       s.installationBudget,
-		"PUT /api/v1/budgets/installation":                                                       s.putInstallationBudget,
 		"GET /api/v1/projects/{project_id}/attribution-policy":                                   s.projectAttributionPolicy,
 		"PUT /api/v1/projects/{project_id}/attribution-policy":                                   s.putProjectAttributionPolicy,
 		"GET /api/v1/projects/{project_id}/end-user-policy":                                      s.projectEndUserPolicy,
@@ -45,8 +40,6 @@ func (s *Server) Register(mux *http.ServeMux) {
 		"GET /api/v1/organizations/{organization_id}/projects/{project_id}/members":              s.projectMembers,
 		"PUT /api/v1/organizations/{organization_id}/projects/{project_id}/members/{user_id}":    s.putProjectMember,
 		"DELETE /api/v1/organizations/{organization_id}/projects/{project_id}/members/{user_id}": s.deleteProjectMember,
-		"GET /api/v1/organizations/{organization_id}/budget":                                     s.installationBudget,
-		"PUT /api/v1/organizations/{organization_id}/budget":                                     s.putInstallationBudget,
 		"GET /api/v1/projects":                                                                   s.projects,
 		"POST /api/v1/projects":                                                                  s.createProject,
 		"GET /api/v1/project-memberships":                                                        s.projectMemberships,

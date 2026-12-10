@@ -53,6 +53,11 @@ func TestCursorRoundTripAndMalformed(t *testing.T) {
 	created := time.Date(2026, 4, 5, 14, 30, 15, 123456789, loc)
 	id := uuid.MustParse("019605f0-1234-7abc-8def-0123456789ab")
 
+	decodeCursor := func(raw string) (*jobs.Position, error) {
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/media-jobs?"+url.Values{"cursor": {raw}}.Encode(), nil)
+		query, err := parseListQuery(req, authz.Principal{})
+		return query.After, err
+	}
 	if got, err := decodeCursor(""); err != nil || got != nil {
 		t.Fatalf("decodeCursor(\"\") = (%+v, %v), want (nil, nil)", got, err)
 	}

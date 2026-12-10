@@ -13,7 +13,6 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/ptr"
 	"github.com/tyk-swe/olp/internal/mcp/upstream"
 	"github.com/tyk-swe/olp/internal/platform/database"
-	"github.com/tyk-swe/olp/internal/platform/httpwire"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
 	"github.com/tyk-swe/olp/internal/routing"
 )
@@ -22,7 +21,7 @@ type registrationChange struct{ id, etag, action string }
 
 func (s *Server) prepareWrite(r *http.Request, id string) (Input, error) {
 	var decoded Input
-	if err := httpwire.DecodeUnique(r, &decoded, 64<<10); err != nil {
+	if err := httpkit.DecodeUnique(r, &decoded); err != nil {
 		return Input{}, err
 	}
 	merged := func() Input {

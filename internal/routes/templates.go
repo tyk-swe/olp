@@ -19,7 +19,6 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/problem"
 
 	"github.com/tyk-swe/olp/internal/platform/database"
-	"github.com/tyk-swe/olp/internal/platform/httpwire"
 	"github.com/tyk-swe/olp/internal/release"
 	"github.com/tyk-swe/olp/internal/routing"
 )
@@ -304,7 +303,7 @@ func (s *Server) templateDetail(ctx context.Context, q database.Queryer, t *temp
 func (s *Server) createTemplate(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
 	a := s.Access
 	var input TemplateInput
-	if err := httpwire.DecodeUnique(r, &input, 1<<20); err != nil {
+	if err := httpkit.DecodeUnique(r, &input); err != nil {
 		return httpkit.Reply{}, err
 	}
 	return access.Mutate(a, r, input, func(tx pgx.Tx, p authz.Principal) (struct{}, error) {
@@ -363,7 +362,7 @@ func (s *Server) replaceTemplate(r *http.Request, _ authz.Principal) (httpkit.Re
 		return httpkit.Reply{}, err
 	}
 	var input TemplateInput
-	if err = httpwire.DecodeUnique(r, &input, 1<<20); err != nil {
+	if err = httpkit.DecodeUnique(r, &input); err != nil {
 		return httpkit.Reply{}, err
 	}
 	return access.Transact(a, r, func(tx pgx.Tx, p authz.Principal) (*template, error) {

@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	accountingadmin "github.com/tyk-swe/olp/internal/mcp/accounting/admin"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
@@ -320,7 +321,7 @@ func TestMCPManualSettlementPreservesPricingState(t *testing.T) {
 				t.Fatal(err)
 			}
 			client := managementHTTPAs(t, pool, f.ownerID, func(mux *http.ServeMux, a *access.Server, security managementSecurity) {
-				accounting.NewAPI(a).Register(mux)
+				accountingadmin.NewAPI(a).Register(mux)
 			})
 			for range 2 {
 				expectStatus(t, "resolve", client.call(t, http.MethodPost, "/api/v1/mcp-tool-calls/"+call+"/resolve", "", `{"outcome":"settled","evidence_digest":"`+strings.Repeat("a", 64)+`","observed_cost":"0","observed_charge":"0"}`, "audit"), http.StatusOK)

@@ -7,7 +7,6 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/shopspring/decimal"
 
-	"github.com/tyk-swe/olp/internal/access/contract"
 	"github.com/tyk-swe/olp/internal/platform/database"
 )
 
@@ -34,7 +33,7 @@ type dueAlert struct {
 	ruleID      string
 	subjectKind string
 	subjectID   string
-	windowKind  contract.BudgetWindowKind
+	windowKind  budgetWindow
 	threshold   int
 	windowID    int64
 	accrued     string
@@ -58,7 +57,7 @@ func thresholdEvidence(accrued string, limit *string, threshold int) (decimal.De
 }
 
 func (w *deliveryWorker) claimBudgetAlerts(ctx context.Context, tx pgx.Tx) (int, error) {
-	rows, err := tx.Query(ctx, dueAlertSQL, contract.NotificationEventBudgetThreshold, w.Now())
+	rows, err := tx.Query(ctx, dueAlertSQL, EventBudgetThreshold, w.Now())
 	if err != nil {
 		return 0, err
 	}

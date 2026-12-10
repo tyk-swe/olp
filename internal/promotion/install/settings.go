@@ -6,8 +6,8 @@ import (
 	"github.com/oapi-codegen/nullable"
 	"github.com/tyk-swe/olp/internal/access/contract"
 	"github.com/tyk-swe/olp/internal/domain/problem"
-	"github.com/tyk-swe/olp/internal/identity"
 	"github.com/tyk-swe/olp/internal/identity/authority"
+	"github.com/tyk-swe/olp/internal/identity/mfa"
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/projects/settings"
 	"github.com/tyk-swe/olp/internal/promotion"
@@ -46,7 +46,7 @@ func Read(ctx context.Context, q database.Queryer) (Settings, error) {
 	if err != nil {
 		return Settings{}, err
 	}
-	required, err := identity.ReadLocalMFARequired(ctx, q)
+	required, err := mfa.ReadLocalMFARequired(ctx, q)
 	if err != nil {
 		return Settings{}, err
 	}

@@ -53,7 +53,7 @@ func (l *DurableLedger) prepareStepTx(ctx context.Context, tx pgx.Tx, in Reserve
 }
 
 func (l *DurableLedger) Reserve(ctx context.Context, in ReserveInput) (ReserveResult, error) {
-	if _, ok := parseEvidenceDigest(in.CallDigest); l.pool == nil || l.store == nil || l.syncer == nil || l.auth == nil || in.Authority.ProjectID == nil || !ok {
+	if _, ok := ParseEvidenceDigest(in.CallDigest); l.pool == nil || l.store == nil || l.syncer == nil || l.auth == nil || in.Authority.ProjectID == nil || !ok {
 		return ReserveResult{}, debits.ErrAuthority
 	}
 	if in.UnitPrice != nil && !routing.ValidToolPrice(*in.UnitPrice) {

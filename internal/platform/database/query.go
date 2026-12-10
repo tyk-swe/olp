@@ -84,6 +84,14 @@ func rollbackTx(ctx context.Context, tx pgx.Tx) {
 	_ = tx.Rollback(rollbackCtx)
 }
 
+func QueryRows[T any](ctx context.Context, db Queryer, sql string, args ...any) ([]T, error) {
+	rows, err := db.Query(ctx, sql, args...)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowToStructByPos[T])
+}
+
 func QueryJSON(ctx context.Context, db Queryer, sql string, args ...any) ([]map[string]any, error) {
 	rows, err := db.Query(ctx, sql, args...)
 	if err != nil {

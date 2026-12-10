@@ -16,6 +16,14 @@ func NewAPI(server *access.Server, installation string) *API {
 }
 
 func (a *API) Register(mux *http.ServeMux) {
+	a.server.Route(mux, "GET /api/v1/projects/{project_id}/attribution-budgets", a.projectAttributionBudgets)
+	a.server.Route(mux, "PUT /api/v1/projects/{project_id}/attribution-budgets", a.putProjectAttributionBudgets)
+	a.server.Route(mux, "GET /api/v1/projects/{project_id}/budget", a.projectBudget)
+	a.server.Route(mux, "PUT /api/v1/projects/{project_id}/budget", a.putProjectBudget)
+	a.server.Route(mux, "GET /api/v1/budgets/installation", a.installationBudget)
+	a.server.Route(mux, "PUT /api/v1/budgets/installation", a.putInstallationBudget)
+	a.server.Route(mux, "GET /api/v1/organizations/{organization_id}/budget", a.installationBudget)
+	a.server.Route(mux, "PUT /api/v1/organizations/{organization_id}/budget", a.putInstallationBudget)
 	a.server.Route(mux, "GET /api/v1/budget-groups", a.groups)
 	a.server.Route(mux, "POST /api/v1/budget-groups", a.createGroup)
 	a.server.Route(mux, "GET /api/v1/budget-groups/{budget_group_id}", a.group)

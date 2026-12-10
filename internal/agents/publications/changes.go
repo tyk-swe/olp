@@ -33,7 +33,7 @@ func decodeChange(r *http.Request, kind, action string) (change, error) {
 	switch action {
 	case "create", "update":
 		var request draftRequest
-		if err := httpwire.DecodeUnique(r, &request, 1<<20); err != nil {
+		if err := httpkit.DecodeUnique(r, &request); err != nil {
 			return change{}, err
 		}
 		if err := request.Draft.Validate(kind); err != nil {

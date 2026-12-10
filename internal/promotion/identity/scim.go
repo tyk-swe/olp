@@ -6,7 +6,7 @@ import (
 	"slices"
 
 	"github.com/tyk-swe/olp/internal/domain/ptr"
-	signin "github.com/tyk-swe/olp/internal/identity"
+	"github.com/tyk-swe/olp/internal/identity/scim"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/oapi-codegen/nullable"
@@ -78,16 +78,16 @@ func invalidGrant(p grant) bool {
 }
 
 func readSCIM(ctx context.Context, q database.Queryer) ([]group, error) {
-	stored, err := signin.ReadSCIMGroupMappings(ctx, q)
+	stored, err := scim.ReadSCIMGroupMappings(ctx, q)
 	if err != nil {
 		return nil, err
 	}
-	return promotion.Map(stored, func(mapping signin.SCIMGroupMapping) group {
+	return promotion.Map(stored, func(mapping scim.SCIMGroupMapping) group {
 		return group{
 			Name:        mapping.Name,
 			Role:        promotion.Nullable((*contract.ConfigurationSCIMGroupMappingRole)(mapping.Role)),
 			AccessScope: contract.ConfigurationSCIMGroupMappingAccessScope(mapping.AccessScope),
-			Projects: promotion.Map(mapping.Projects, func(g signin.SCIMProjectGrant) grant {
+			Projects: promotion.Map(mapping.Projects, func(g scim.SCIMProjectGrant) grant {
 				return grant{Project: g.Project, Role: contract.ConfigurationSCIMGroupMappingProjectsRole(g.Role)}
 			}),
 		}
@@ -154,28 +154,28 @@ func SCIMApplier(d Desired, deps Deps, directory promotion.Directory) promotion.
 			if err != nil {
 				return err
 			}
-			return deps.SignIn.StoreSCIMMapping(ctx, tx, p, g.Name, mapping)
+			return deps.SCIM.StoreSCIMMapping(ctx, tx, p, g.Name, mapping)
 		})
 	}
 }
 
-func extension(g group, directory promotion.Directory) (signin.SCIMGroupExtension, error) {
-	projects, err := promotion.TryMap(g.Projects, func(p grant) (signin.SCIMGroupProjectRef, error) {
+func extension(g group, directory promotion.Directory) (scim.SCIMGroupExtension, error) {
+	projects, err := promotion.TryMap(g.Projects, func(p grant) (scim.SCIMGroupProjectRef, error) {
 		id, ok := directory.ID(p.Project)
 		if !ok {
-			return signin.SCIMGroupProjectRef{}, problem.Invalid("scim_group_mappings", missingProject)
+			return scim.SCIMGroupProjectRef{}, problem.Invalid("scim_group_mappings", missingProject)
 		}
-		return signin.SCIMGroupProjectRef{Value: id, Role: string(p.Role)}, nil
+		return scim.SCIMGroupProjectRef{Value: id, Role: string(p.Role)}, nil
 	})
 	if err != nil {
-		return signin.SCIMGroupExtension{}, err
+		return scim.SCIMGroupExtension{}, err
 	}
 	role, ok := promotion.Present(g.Role)
 	if !ok {
-		return signin.SCIMGroupExtension{AccessScope: string(g.AccessScope), Projects: projects}, nil
+		return scim.SCIMGroupExtension{AccessScope: string(g.AccessScope), Projects: projects}, nil
 	}
 	roleValue := string(role)
-	return signin.SCIMGroupExtension{Role: &roleValue, AccessScope: string(g.AccessScope), Projects: projects}, nil
+	return scim.SCIMGroupExtension{Role: &roleValue, AccessScope: string(g.AccessScope), Projects: projects}, nil
 }
 
 func sameGroup(a, b group) bool {

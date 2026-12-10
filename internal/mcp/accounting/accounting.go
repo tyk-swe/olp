@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/hex"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/tyk-swe/olp/internal/agents/runs"
@@ -31,10 +32,14 @@ func PricingStateFor(price *string) PricingState {
 	if price == nil {
 		return PricingUnpriced
 	}
-	if resolveAmountIsZero(*price) {
+	if IsZeroAmount(*price) {
 		return PricingFree
 	}
 	return PricingPriced
+}
+
+func IsZeroAmount(amount string) bool {
+	return strings.Trim(amount, "0.") == ""
 }
 
 type Status string
@@ -145,7 +150,7 @@ type ReserveResult struct {
 	Repeat      *RetainedCall
 }
 
-func parseEvidenceDigest(digest string) ([]byte, bool) {
+func ParseEvidenceDigest(digest string) ([]byte, bool) {
 	decoded, err := hex.DecodeString(digest)
 	if err != nil || len(decoded) != 32 || hex.EncodeToString(decoded) != digest {
 		return nil, false

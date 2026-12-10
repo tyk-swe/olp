@@ -3,9 +3,12 @@ package keys
 import (
 	"net/http"
 
-	"github.com/tyk-swe/olp/internal/platform/secrets"
-
 	"github.com/tyk-swe/olp/internal/access"
+	"github.com/tyk-swe/olp/internal/access/authz"
+	"github.com/tyk-swe/olp/internal/access/httpkit"
+	"github.com/tyk-swe/olp/internal/domain/problem"
+	"github.com/tyk-swe/olp/internal/identity/authority"
+	"github.com/tyk-swe/olp/internal/platform/secrets"
 )
 
 type API struct {
@@ -33,4 +36,29 @@ func (a *API) Register(mux *http.ServeMux) {
 	a.server.Route(mux, "POST /api/v1/workload-issuers", a.createWorkloadIssuer)
 	a.server.Route(mux, "GET /api/v1/workload-issuers/{issuer_id}", a.workloadIssuer)
 	a.server.Route(mux, "PUT /api/v1/workload-issuers/{issuer_id}", a.putWorkloadIssuer)
+}
+
+func (a *API) lookupEndUser(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
+	id, err := httpkit.IDParam(r, "api_key_id")
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+	var projectID *string
+	if err = a.server.Pool.QueryRow(r.Context(), "SELECT project_id::text FROM olp.api_keys WHERE id=$1", id).Scan(&projectID); err != nil {
+		return httpkit.Reply{}, err
+	}
+	if err = p.Project(projectID, authz.View); err != nil {
+		return httpkit.Reply{}, err
+	}
+	var input struct {
+		Identifier string `json:"identifier"`
+	}
+	if err = httpkit.Decode(r, &input); err != nil {
+		return httpkit.Reply{}, err
+	}
+	if !authority.ValidEndUserIdentifier(input.Identifier) {
+		return httpkit.Reply{}, problem.Invalid("identifier", "Provide an end-user machine token of 1–128 characters.")
+	}
+	// Deliberately no mutation replay, audit payload, or raw-identifier query.
+	return httpkit.OK(map[string]string{"end_user_digest": secrets.DigestEndUser(a.auth, projectID, input.Identifier)}), nil
 }

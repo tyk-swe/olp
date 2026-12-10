@@ -12,12 +12,12 @@ import (
 	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/access/httpkit"
 	"github.com/tyk-swe/olp/internal/agents"
-	"github.com/tyk-swe/olp/internal/agents/a2a"
+	a2aadmin "github.com/tyk-swe/olp/internal/agents/a2a/admin"
 	delegationadmin "github.com/tyk-swe/olp/internal/agents/delegation/admin"
 	"github.com/tyk-swe/olp/internal/agents/investigations"
 	"github.com/tyk-swe/olp/internal/agents/publications"
-	"github.com/tyk-swe/olp/internal/agents/runs"
-	"github.com/tyk-swe/olp/internal/agents/tasks"
+	runsadmin "github.com/tyk-swe/olp/internal/agents/runs/admin"
+	tasksadmin "github.com/tyk-swe/olp/internal/agents/tasks/admin"
 	cacheadmin "github.com/tyk-swe/olp/internal/cache/admin"
 	codeadmin "github.com/tyk-swe/olp/internal/code/admin"
 	"github.com/tyk-swe/olp/internal/domain/problem"
@@ -30,6 +30,7 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
 	"github.com/tyk-swe/olp/internal/gateway/quota"
 	"github.com/tyk-swe/olp/internal/gateway/surface/playground"
+	personaladmin "github.com/tyk-swe/olp/internal/grants/personal/admin"
 	"github.com/tyk-swe/olp/internal/guardrails"
 	"github.com/tyk-swe/olp/internal/guardrails/attachment"
 	"github.com/tyk-swe/olp/internal/guardrails/credential"
@@ -39,11 +40,15 @@ import (
 	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/identity/consumer"
 	"github.com/tyk-swe/olp/internal/identity/keys"
-	"github.com/tyk-swe/olp/internal/mcp/accounting"
+	"github.com/tyk-swe/olp/internal/identity/mfa"
+	"github.com/tyk-swe/olp/internal/identity/oidc"
+	"github.com/tyk-swe/olp/internal/identity/saml"
+	"github.com/tyk-swe/olp/internal/identity/scim"
+	accountingadmin "github.com/tyk-swe/olp/internal/mcp/accounting/admin"
+	"github.com/tyk-swe/olp/internal/mcp/mgmt"
 	"github.com/tyk-swe/olp/internal/mcp/registration"
-	"github.com/tyk-swe/olp/internal/mcp/tools"
 	mediaadmin "github.com/tyk-swe/olp/internal/media/jobs/admin"
-	"github.com/tyk-swe/olp/internal/notifications"
+	notificationsadmin "github.com/tyk-swe/olp/internal/notifications/admin"
 	"github.com/tyk-swe/olp/internal/observability"
 	"github.com/tyk-swe/olp/internal/platform/egress"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
@@ -54,8 +59,8 @@ import (
 	"github.com/tyk-swe/olp/internal/projects/settings"
 	promotionadmin "github.com/tyk-swe/olp/internal/promotion/admin"
 	"github.com/tyk-swe/olp/internal/providers"
+	"github.com/tyk-swe/olp/internal/providers/codeimport"
 	"github.com/tyk-swe/olp/internal/providers/grants"
-	"github.com/tyk-swe/olp/internal/providers/grants/personal"
 	"github.com/tyk-swe/olp/internal/release"
 	releaseadmin "github.com/tyk-swe/olp/internal/release/admin"
 	resourcesadmin "github.com/tyk-swe/olp/internal/resources/admin"
@@ -79,6 +84,11 @@ type Management struct {
 	documents      signedDocuments
 	Access         *access.Server
 	Identity       *identity.Server
+	mfa            *mfa.API
+	oidc           *oidc.API
+	saml           *saml.API
+	scim           *scim.API
+	ownerCheck     identity.OwnerCheck
 	IdentityClient *http.Client
 	PluginRuntime  *plugins.Runtime
 }
@@ -127,9 +137,16 @@ func newManagement(startup context.Context, base foundation, served serving, doc
 		ClientIP:           func(r *http.Request) string { return consumer.ClientIP(r, c.TrustedProxyCIDRs) },
 		LocalLoginDisabled: !c.LocalLoginEnabled, LimitsEnforced: stores.limiter != nil,
 	})
-	signIn := identity.New(control, identity.Config{
-		Secrets:                     access.SecretStore{Installation: stores.installation, Keys: core.keys},
-		Auth:                        core.auth,
+	checks := identity.SignInChecks{
+		SAML: identity.FederatedSignInChecks{UsableOwner: saml.UsableOwner, HasUsableIdentity: saml.HasUsableIdentity},
+		OIDC: identity.FederatedSignInChecks{UsableOwner: oidc.UsableOwner, HasUsableIdentity: oidc.HasUsableIdentity},
+	}
+	security := access.SecretStore{Installation: stores.installation, Keys: core.keys}
+	sessions := identity.NewSessions(control, security, core.auth)
+	localMFA := mfa.NewAPI(control, security, core.auth, sessions)
+	signIn := identity.New(sessions, identity.Config{
+		MFA:                         localMFA,
+		OwnerCheck:                  checks.EnsureUsableOwner,
 		Bootstrap:                   func() (string, bool) { return secrets.ReadBootstrapToken(c.BootstrapTokenFile) },
 		SeedSettings:                settings.SeedDefaults,
 		ManagementNetworkRestricted: len(c.ManagementAllowedCIDRs) != 0,
@@ -144,21 +161,30 @@ func newManagement(startup context.Context, base foundation, served serving, doc
 	return Management{
 		foundation: base, serving: served, documents: documents,
 		Access: control, Identity: signIn, IdentityClient: identityClient, PluginRuntime: pluginRuntime,
+		mfa:        localMFA,
+		oidc:       oidc.NewAPI(control, security, core.auth, sessions, checks),
+		saml:       saml.NewAPI(control, security, core.auth, sessions, checks),
+		scim:       scim.NewAPI(control, checks.EnsureUsableOwner),
+		ownerCheck: checks.EnsureUsableOwner,
 	}, nil
 }
 
 func (m Management) registerOperations(mux *http.ServeMux) {
 	access.RegisterOpenAPI(mux)
-	tools.NewMCP(m.Access, mux).Register(mux)
-	notifications.NewManagement(m.Access, *m.core.policy, m.installationSecrets()).Register(mux)
+	mgmt.NewMCP(m.Access, mux).Register(mux)
+	notificationsadmin.NewAPI(m.Access, *m.core.policy, m.installationSecrets()).Register(mux)
 	(&access.Overview{Access: m.Access}).Register(mux)
 	(&observability.Management{Access: m.Access, Cache: m.health, Pool: m.Access.Pool, Fleet: m.fleetHealth()}).Register(mux)
 }
 
 func (m Management) registerAccess(mux *http.ServeMux) {
+	m.scim.Register(mux)
+	m.saml.Register(mux)
+	m.oidc.Register(mux)
+	m.mfa.Register(mux)
 	m.Identity.Register(mux)
-	projects.New(m.Access, m.stores.installation).Register(mux)
-	settings.NewAPI(m.Access, m.stores.installation, publishRuntime).Register(mux)
+	projects.New(m.Access, m.ownerCheck).Register(mux)
+	settings.NewAPI(m.Access, m.stores.installation, publishRuntime, m.ownerCheck).Register(mux)
 	budgets.NewAPI(m.Access, m.stores.installation).Register(mux)
 	keys.NewAPI(m.Access, m.serving.overlaps, m.core.auth).Register(mux)
 	access.NewAuditAPI(m.Access).Register(mux)
@@ -205,16 +231,16 @@ func guardrailsHTTPError(err error) error {
 
 func (m Management) registerAgents(mux *http.ServeMux) {
 	plane := m.serving.agents
-	a2a.NewManagement(m.Access, plane.tasks, agents.NewTaskOperations(plane.tasks, plane.peers, plane.grants)).Register(mux)
+	a2aadmin.NewAPI(m.Access, plane.tasks, agents.NewTaskOperations(plane.tasks, plane.peers, plane.grants)).Register(mux)
 	publications.New(m.Access, m.core.policy, plane.peers.ValidateCard, m.installationSecrets(), publishRuntime).Register(mux)
-	runs.NewManagement(m.Access).Register(mux)
-	tasks.NewManagement(m.Access).Register(mux)
+	runsadmin.NewAPI(m.Access).Register(mux)
+	tasksadmin.NewAPI(m.Access).Register(mux)
 	investigations.NewManagement(m.Access).Register(mux)
 	delegationadmin.NewAPI(m.Access, m.core.rt, m.core.auth).Register(mux)
 	mcpServers := registration.New(m.Access, m.core.policy, registration.NewExecutables(m.core.mcpExecutables, m.Access.Pool), m.installationSecrets(), publishRuntime)
 	mcpServers.Register(mux)
-	accounting.NewAPI(m.Access).Register(mux)
-	personal.New(m.Access, mcpServers, m.stores.installation, m.core.auth, m.core.keys).Register(mux)
+	accountingadmin.NewAPI(m.Access).Register(mux)
+	personaladmin.NewAPI(m.Access, mcpServers, plane.grants).Register(mux)
 }
 
 func (m Management) registerRouting(mux *http.ServeMux) *routes.Server {
@@ -264,6 +290,7 @@ func (m Management) registerProviders(mux *http.ServeMux, activated func(context
 		}(),
 	})
 	providerServer.Register(mux)
+	codeimport.NewAPI(m.Access, providerServer, m.core.pluginHost).Register(mux)
 	plugins.NewAPI(m.Access, m.PluginRuntime, m.core.pluginHost, m.documents.pluginIndex, grants.RetireByPlugin).Register(mux)
 	return providerServer
 }
@@ -324,7 +351,8 @@ func (m Management) registerAccounting(mux *http.ServeMux) {
 func (m Management) registerPromotion(mux *http.ServeMux, providerServer *providers.Server) {
 	promotionadmin.Register(mux, promotionadmin.Deps{
 		Access:           m.Access,
-		SignIn:           m.Identity,
+		SAML:             m.saml,
+		SCIM:             m.scim,
 		Egress:           m.core.policy,
 		MCPExecutables:   m.core.mcpExecutables,
 		Identity:         m.IdentityClient,

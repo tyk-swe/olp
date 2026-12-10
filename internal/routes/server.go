@@ -20,7 +20,6 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/vendors"
 	"github.com/tyk-swe/olp/internal/limits"
 	"github.com/tyk-swe/olp/internal/platform/database"
-	"github.com/tyk-swe/olp/internal/platform/httpwire"
 	"github.com/tyk-swe/olp/internal/providers/catalog"
 	"github.com/tyk-swe/olp/internal/routing"
 )
@@ -384,7 +383,7 @@ func (s *Server) draft(r *http.Request, p authz.Principal) (httpkit.Reply, error
 func (s *Server) createDraft(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
 	a := s.Access
 	var input DraftInput
-	if err := httpwire.DecodeUnique(r, &input, 1<<20); err != nil {
+	if err := httpkit.DecodeUnique(r, &input); err != nil {
 		return httpkit.Reply{}, err
 	}
 	return access.Mutate(a, r, input, func(tx pgx.Tx, p authz.Principal) (struct{}, error) {
@@ -412,7 +411,7 @@ func (s *Server) replaceDraft(r *http.Request, _ authz.Principal) (httpkit.Reply
 		return httpkit.Reply{}, err
 	}
 	var input DraftInput
-	if err = httpwire.DecodeUnique(r, &input, 1<<20); err != nil {
+	if err = httpkit.DecodeUnique(r, &input); err != nil {
 		return httpkit.Reply{}, err
 	}
 	return access.Transact(a, r, func(tx pgx.Tx, p authz.Principal) (*draft, error) {

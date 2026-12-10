@@ -11,7 +11,7 @@ import (
 
 const routingKeyLimit = 512
 
-func parsePagerDuty(policy *egress.Policy, d destination) (endpoint[credentialFields], error) {
+func parsePagerDuty(policy *egress.Policy, d Destination) (endpoint[credentialFields], error) {
 	if _, err := decodeKnownFields[struct{}](d.Configuration); err != nil {
 		return nil, err
 	}

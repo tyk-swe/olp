@@ -36,12 +36,44 @@ type codeRoute struct {
 	HasUnpublishedChanges bool           `json:"has_unpublished_changes"`
 }
 
+type codeRouteListItem struct {
+	Adapters                json.RawMessage `json:"adapters"`
+	Aliases                 json.RawMessage `json:"aliases,omitempty"`
+	ChatToAntigravity       json.RawMessage `json:"chat_to_antigravity,omitempty"`
+	ChatToCodex             json.RawMessage `json:"chat_to_codex,omitempty"`
+	CodexCLIIdentity        json.RawMessage `json:"codex_cli_identity,omitempty"`
+	Enabled                 bool            `json:"enabled"`
+	ETag                    string          `json:"etag"`
+	HasUnpublishedChanges   bool            `json:"has_unpublished_changes"`
+	ID                      string          `json:"id"`
+	InitialRecoveryAttempts json.RawMessage `json:"initial_recovery_attempts,omitempty"`
+	MaxBodyBytes            json.RawMessage `json:"max_body_bytes,omitempty"`
+	MessagesToCodex         json.RawMessage `json:"messages_to_codex,omitempty"`
+	ModelPools              json.RawMessage `json:"model_pools,omitempty"`
+	ModelRewriting          json.RawMessage `json:"model_rewriting,omitempty"`
+	Models                  json.RawMessage `json:"models"`
+	PaidFallbackTargets     json.RawMessage `json:"paid_fallback_targets,omitempty"`
+	PaidParticipation       json.RawMessage `json:"paid_participation,omitempty"`
+	PaidTargets             json.RawMessage `json:"paid_targets,omitempty"`
+	PoolID                  string          `json:"pool_id"`
+	ProjectID               string          `json:"project_id"`
+	PublishedAt             *string         `json:"published_at"`
+	Revision                int32           `json:"revision"`
+	RevisionID              string          `json:"revision_id"`
+	Slug                    string          `json:"slug"`
+	Tools                   json.RawMessage `json:"tools,omitempty"`
+}
+
 func (a *API) codeRoutes(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
-	return List(a.server, r, p, `SELECT x.draft||jsonb_build_object('etag',x.etag,
-		'revision_id',coalesce(v.id::text,''),'revision',coalesce(v.revision,0),'published_at',v.published_at,
-		'has_unpublished_changes',`+codeRouteDraftDiffSQL+`)
-		||jsonb_build_object('adapters',`+adapter.SQLAdapters("v.connections")+`)
-		FROM olp.code_routes x LEFT JOIN olp.code_route_revisions v ON v.id=x.latest_revision_id`)
+	return List(a.server, r, p, func(item codeRouteListItem) string { return item.ID }, `SELECT `+adapter.SQLAdapters("v.connections")+`,x.draft->'aliases',x.draft->'chat_to_antigravity',
+	x.draft->'chat_to_codex',x.draft->'codex_cli_identity',(x.draft->>'enabled')::boolean,
+	x.etag::text,`+codeRouteDraftDiffSQL+`,x.draft->>'id',
+	x.draft->'initial_recovery_attempts',x.draft->'max_body_bytes',x.draft->'messages_to_codex',
+	x.draft->'model_pools',x.draft->'model_rewriting',x.draft->'models',
+	x.draft->'paid_fallback_targets',x.draft->'paid_participation',x.draft->'paid_targets',
+	x.draft->>'pool_id',x.draft->>'project_id',to_json(v.published_at)#>>'{}',
+	coalesce(v.revision,0),coalesce(v.id::text,''),x.draft->>'slug',x.draft->'tools'
+	FROM olp.code_routes x LEFT JOIN olp.code_route_revisions v ON v.id=x.latest_revision_id`)
 }
 
 type CodeRouteInput struct {
@@ -118,6 +150,11 @@ func (a *API) publishCodeRoute(r *http.Request, _ authz.Principal) (httpkit.Repl
 	})
 }
 
+type codeRevisionListItem struct {
+	ID    string          `json:"id"`
+	Route json.RawMessage `json:"route"`
+}
+
 func (a *API) codeRevisions(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
 	id, err := httpkit.IDParam(r, "id")
 	if err != nil {
@@ -134,12 +171,12 @@ func (a *API) codeRevisions(r *http.Request, p authz.Principal) (httpkit.Reply, 
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	items, err := database.QueryJSON(r.Context(), a.server.Pool, `SELECT jsonb_build_object('id',id,'route',document||jsonb_build_object('adapters',`+adapter.SQLAdapters("connections")+`))
+	items, err := database.QueryRows[codeRevisionListItem](r.Context(), a.server.Pool, `SELECT id::text,document||jsonb_build_object('adapters',`+adapter.SQLAdapters("connections")+`)
 		FROM olp.code_route_revisions WHERE route_id=$1 AND id<$2 ORDER BY id DESC LIMIT $3`, id, page.Before, page.Limit+1)
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	return httpkit.ListReply(items, page)
+	return httpkit.ListReplyBy(items, page, func(item codeRevisionListItem) string { return item.ID }), nil
 }
 
 // codePublication reads the configurations of the providers behind a pool's

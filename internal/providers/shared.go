@@ -316,7 +316,7 @@ func decodeCredential(plain *string, reference *store.Reference) (credentialSour
 	case plain != nil && reference != nil:
 		return nil, problem.Invalid("credential_reference", "Choose a sealed credential or an external reference.")
 	case plain != nil:
-		if err := ValidCredential(*plain); err != nil {
+		if err := connection.ValidCredential(*plain); err != nil {
 			return nil, err
 		}
 		return pastedCredential(*plain), nil
