@@ -7,6 +7,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/tyk-swe/olp/internal/platform/database"
 )
 
 type GeminiStore struct {
@@ -36,7 +37,7 @@ func (s *GeminiStore) EnsureGeminiResultViews(ctx context.Context, fileName stri
 		geminiResultScope(output, fileName) != geminiResultScope(errorView, fileName) {
 		return nil, nil, ErrContract
 	}
-	views, err := withTxValue(ctx, s.pool, func(tx pgx.Tx) ([2]*Resource, error) {
+	views, err := database.WithTxValue(ctx, s.pool, func(tx pgx.Tx) ([2]*Resource, error) {
 		if err := lockGeminiResult(ctx, tx, output, fileName); err != nil {
 			return [2]*Resource{}, err
 		}
@@ -63,7 +64,7 @@ func (s *GeminiStore) DetachGeminiResultView(ctx context.Context, resource *Reso
 	if resource == nil {
 		return false, ErrContract
 	}
-	return withTxValue(ctx, s.pool, func(tx pgx.Tx) (bool, error) {
+	return database.WithTxValue(ctx, s.pool, func(tx pgx.Tx) (bool, error) {
 		if err := lockGeminiResult(ctx, tx, resource, fileName); err != nil {
 			return false, err
 		}

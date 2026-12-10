@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
+	"github.com/tyk-swe/olp/internal/domain/ptr"
 	"github.com/tyk-swe/olp/internal/gateway/events"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/platform/upstream"
@@ -121,7 +122,7 @@ func (s *Server) finalizeGenerationHTTP(x *Call, env events.Envelope) {
 	completion := usage.HTTPCompletion{
 		EventID: owner.event.EventID, RequestID: owner.event.RequestID, APIKeyID: owner.event.APIKeyID,
 		RequestStartedAt: owner.event.RequestStartedAt, CompletedAt: env.CompletedAt,
-		StatusCode: events.OptionalStatus(env.Status), ErrorClass: events.OptionalText(env.ErrorClass),
+		StatusCode: events.OptionalStatus(env.Status), ErrorClass: ptr.NonZero(env.ErrorClass),
 		LatencyMS: events.Milliseconds(env.Duration), FirstByteMS: events.OptionalMilliseconds(env.FirstByte),
 		BudgetBoundary: env.BudgetBoundary, PayloadCaptured: env.PayloadCaptured,
 		Attempt: usage.HTTPAttemptCompletion{ID: last.ID, Ordinal: last.Ordinal, ProviderID: last.ProviderID, UpstreamModel: last.UpstreamModel,
@@ -129,7 +130,7 @@ func (s *Server) finalizeGenerationHTTP(x *Call, env events.Envelope) {
 			Committed: fact.Committed, LatencyMS: events.Milliseconds(fact.Duration), FirstByteMS: events.OptionalMilliseconds(fact.FirstByte)},
 	}
 	if fact.Class != ClassSuccess {
-		completion.Attempt.ErrorClass = events.OptionalText(fact.Class)
+		completion.Attempt.ErrorClass = ptr.NonZero(fact.Class)
 	}
 	if fact.Interaction != nil {
 		completion.Attempt.ClientState = fact.Interaction.ClientState

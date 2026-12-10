@@ -10,6 +10,7 @@ import (
 	"github.com/tyk-swe/olp/internal/access"
 	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/domain/ids"
+	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
 )
 
@@ -32,7 +33,7 @@ func RecoverPassword(ctx context.Context, pool *pgxpool.Pool, address, secret st
 	}
 	hash := secrets.HashPassword(secret)
 	var userID string
-	err = withPoolTx(ctx, pool, func(tx pgx.Tx) error {
+	err = database.WithTx(ctx, pool, func(tx pgx.Tx) error {
 		id, err := recoverUserPassword(ctx, tx, normalizedEmail, hash, resetMFA)
 		if err != nil {
 			return err

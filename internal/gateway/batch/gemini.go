@@ -98,14 +98,6 @@ func countValue(count *upstream.Count) *int64 {
 	return count.Int64()
 }
 
-func optionalUnix(raw json.RawMessage) *int64 {
-	seconds, ok := upstream.UnixSeconds(raw)
-	if !ok {
-		return nil
-	}
-	return &seconds
-}
-
 func TranslateGeminiStream(src io.Reader, dst io.Writer, routeSlug, role string) error {
 	scanner := bufio.NewScanner(src)
 	scanner.Buffer(make([]byte, 64<<10), LineLimit+2)

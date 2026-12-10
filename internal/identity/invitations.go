@@ -1,6 +1,7 @@
 package identity
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"strings"
@@ -223,4 +224,21 @@ func (s *accountService) requireInvitationLogin(r *http.Request, q database.Quer
 		return problem.Fail(409, "invitation_local_login_required", "Password invitations require local sign-in. Ask an owner to configure an OIDC role mapping, then sign in with single sign-on, or enable local sign-in before using this invitation.")
 	}
 	return nil
+}
+
+func RetireIssuedInvitations(ctx context.Context, tx pgx.Tx, r *http.Request, issuer string, actor authz.Actor, revokedBy string) error {
+	result, err := tx.Exec(ctx, `UPDATE olp.invitations
+		SET revoked_at=now(),revoked_by=NULLIF($2::text,'')::uuid
+		WHERE invited_by=$1 AND accepted_at IS NULL AND revoked_at IS NULL AND expires_at>now()`, issuer, revokedBy)
+	if err != nil {
+		return err
+	}
+	if result.RowsAffected() == 0 {
+		return nil
+	}
+	req := r
+	if req == nil {
+		req = &http.Request{}
+	}
+	return access.Audit(ctx, tx, req, actor, "invitation.revoke_for_access_loss", "user", issuer, "success")
 }

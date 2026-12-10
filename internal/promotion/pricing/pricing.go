@@ -10,6 +10,7 @@ import (
 	"github.com/oapi-codegen/nullable"
 	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/access/contract"
+	"github.com/tyk-swe/olp/internal/access/httpkit"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/domain/ptr"
 	"github.com/tyk-swe/olp/internal/platform/database"
@@ -84,7 +85,7 @@ func Render(state Desired) (Fragment, error) {
 		return Fragment{}, cardErr
 	}
 	return Fragment{
-		Pricing:   promotion.Nullable(pricing),
+		Pricing:   httpkit.Nullable(pricing),
 		Discounts: promotion.Optional(renderDiscounts(state.Discounts)),
 		RateCards: promotion.Optional(cards),
 	}, nil

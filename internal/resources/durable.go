@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
+	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
 )
 
@@ -126,7 +127,7 @@ func (s *ContractStore) PutDurableContract(ctx context.Context, r *Resource, pay
 	if err := s.validateDurable(r, payload); err != nil {
 		return nil, err
 	}
-	return withTxValue(ctx, s.pool, func(tx pgx.Tx) (*Resource, error) {
+	return database.WithTxValue(ctx, s.pool, func(tx pgx.Tx) (*Resource, error) {
 		return s.PutDurableContractTx(ctx, tx, r, payload)
 	})
 }
@@ -174,7 +175,7 @@ func (s *ContractStore) StageDurableContract(ctx context.Context, id uuid.UUID, 
 		expiresAt.After(now.Add(DurableLifetime)) || len(payload) == 0 || len(payload) > MaxContinuationBytes {
 		return ErrContract
 	}
-	return withTx(ctx, s.pool, func(tx pgx.Tx) error {
+	return database.WithTx(ctx, s.pool, func(tx pgx.Tx) error {
 		return s.keys.Store(ctx, tx, s.installation, id.String(), secrets.ProviderContinuation, payload, expiresAt)
 	})
 }
@@ -267,7 +268,7 @@ func (s *ContractStore) UpdateDurableContract(ctx context.Context, kind, owner, 
 	if err != nil || parsedKind != kind {
 		return nil, nil, ErrNotFound
 	}
-	updated, err := withTxValue(ctx, s.pool, func(tx pgx.Tx) (sealedContract, error) {
+	updated, err := database.WithTxValue(ctx, s.pool, func(tx pgx.Tx) (sealedContract, error) {
 		return s.updateDurableContractTx(ctx, tx, id, kind, owner, state, payload)
 	})
 	if err != nil {

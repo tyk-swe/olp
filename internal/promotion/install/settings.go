@@ -5,6 +5,7 @@ import (
 
 	"github.com/oapi-codegen/nullable"
 	"github.com/tyk-swe/olp/internal/access/contract"
+	"github.com/tyk-swe/olp/internal/access/httpkit"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/identity/mfa"
@@ -34,7 +35,7 @@ func Parse(document contract.ConfigurationDocument) (Settings, error) {
 	if err != nil {
 		return Settings{}, err
 	}
-	return Settings{TimeZone: zone, Budget: budget, RequireLocalMFA: promotion.Pointer(document.RequireLocalMfa)}, nil
+	return Settings{TimeZone: zone, Budget: budget, RequireLocalMFA: httpkit.Pointer(document.RequireLocalMfa)}, nil
 }
 
 func Read(ctx context.Context, q database.Queryer) (Settings, error) {
@@ -59,14 +60,14 @@ func Render(current Settings) (Fragment, error) {
 		return Fragment{}, err
 	}
 	return Fragment{
-		BudgetTimeZone:     promotion.Nullable(current.TimeZone),
+		BudgetTimeZone:     httpkit.Nullable(current.TimeZone),
 		InstallationBudget: budget,
-		RequireLocalMfa:    promotion.Nullable(current.RequireLocalMFA),
+		RequireLocalMfa:    httpkit.Nullable(current.RequireLocalMFA),
 	}, nil
 }
 
 func parseTimeZone(value nullable.Nullable[string]) (*string, error) {
-	zone := promotion.Pointer(value)
+	zone := httpkit.Pointer(value)
 	if zone == nil {
 		return nil, nil
 	}

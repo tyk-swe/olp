@@ -11,6 +11,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/ptr"
 
 	"github.com/tyk-swe/olp/internal/access/contract"
+	"github.com/tyk-swe/olp/internal/access/httpkit"
 	"github.com/tyk-swe/olp/internal/promotion"
 	"github.com/tyk-swe/olp/internal/routes"
 	"github.com/tyk-swe/olp/internal/routing"
@@ -104,7 +105,7 @@ func declaredProviders(entries []contract.ConfigurationProviderEntry) map[string
 	return promotion.Index(promotion.Map(entries, func(e contract.ConfigurationProviderEntry) provider {
 		return provider{
 			name:    strings.ToLower(strings.TrimSpace(e.Name)),
-			project: promotion.Trimmed(promotion.Pointer(e.Project)),
+			project: promotion.Trimmed(httpkit.Pointer(e.Project)),
 			models:  promotion.Map(e.Models, func(m contract.ConfigurationModelEntry) string { return strings.TrimSpace(m.UpstreamModel) }),
 		}
 	}), func(p provider) string { return p.name })

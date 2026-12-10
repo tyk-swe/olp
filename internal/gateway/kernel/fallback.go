@@ -5,7 +5,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/tyk-swe/olp/internal/gateway/events"
+	"github.com/tyk-swe/olp/internal/domain/ptr"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/limits"
@@ -112,7 +112,7 @@ func (x *Call) adoptPlan(plan routing.Plan) {
 	x.budget = x.spent + min(plan.Budget, x.allowance-x.spent)
 	x.selector, x.baseline = plan.Selected(), nil
 	if b := plan.Baseline; b != nil {
-		x.baseline = &usage.Baseline{ProviderID: b.ProviderID, UpstreamModel: b.UpstreamModel, VendorID: events.OptionalText(b.VendorID)}
+		x.baseline = &usage.Baseline{ProviderID: b.ProviderID, UpstreamModel: b.UpstreamModel, VendorID: ptr.NonZero(b.VendorID)}
 	}
 	if len(plan.Attempts) == 0 {
 		x.planConditions = plan.Conditions()

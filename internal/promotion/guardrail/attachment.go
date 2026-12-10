@@ -109,7 +109,7 @@ func parseAttachments(entries []contract.ConfigurationGuardrailAttachment, polic
 
 func renderAttachment(a Attachment) contract.ConfigurationGuardrailAttachment {
 	d := describe(a.Scope)
-	return contract.ConfigurationGuardrailAttachment{Scope: d.kind, Name: promotion.NonZero(d.name), Project: promotion.NonZero(d.project), Policy: a.Policy.Name, PolicyProject: a.Policy.Project, Order: a.Order}
+	return contract.ConfigurationGuardrailAttachment{Scope: d.kind, Name: ptr.NonZero(d.name), Project: ptr.NonZero(d.project), Policy: a.Policy.Name, PolicyProject: a.Policy.Project, Order: a.Order}
 }
 
 func planAttachments(desired, current []Attachment, changed map[portable]bool) []promotion.Item {

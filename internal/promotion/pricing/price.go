@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/tyk-swe/olp/internal/access/contract"
+	"github.com/tyk-swe/olp/internal/access/httpkit"
 	"github.com/tyk-swe/olp/internal/domain/ptr"
 	"github.com/tyk-swe/olp/internal/promotion"
 	"github.com/tyk-swe/olp/internal/usage/pricebook"
@@ -32,7 +33,7 @@ func parsePrice(entry contract.ConfigurationPriceEntry) (Price, error) {
 	if rate.Windows != nil {
 		rate.Windows.Periods = ptr.NonNil(rate.Windows.Periods)
 	}
-	return Price{Provider: promotion.Trimmed(promotion.Pointer(entry.Provider)), Rate: rate}, nil
+	return Price{Provider: promotion.Trimmed(httpkit.Pointer(entry.Provider)), Rate: rate}, nil
 }
 
 func renderPrice(price Price) (contract.ConfigurationPriceEntry, error) {
@@ -46,7 +47,7 @@ func renderPrice(price Price) (contract.ConfigurationPriceEntry, error) {
 	if err != nil {
 		return contract.ConfigurationPriceEntry{}, err
 	}
-	entry.Provider = promotion.Nullable(price.Provider)
+	entry.Provider = httpkit.Nullable(price.Provider)
 	return entry, nil
 }
 

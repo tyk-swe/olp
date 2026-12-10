@@ -9,6 +9,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	openapi_types "github.com/oapi-codegen/runtime/types"
 	"github.com/tyk-swe/olp/internal/access/authz"
+	"github.com/tyk-swe/olp/internal/access/httpkit"
 	"github.com/tyk-swe/olp/internal/code/admin"
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
@@ -32,7 +33,7 @@ func parseBudget(e contract.ConfigurationCodeBudget, routes []Route) (Budget, er
 	if problem.ValidateText("code", e.Project, 100) != nil {
 		return Budget{}, problem.Invalid("code.budgets.project", "Name the project.")
 	}
-	budget := Budget{ID: e.Id.String(), Project: e.Project, Route: text(promotion.Pointer(e.Route)), APIKeyRef: promotion.Pointer(e.ApiKeyRef), DailyTokens: promotion.Pointer(e.DailyTokens), MonthlyTokens: promotion.Pointer(e.MonthlyTokens), Enabled: e.Enabled}
+	budget := Budget{ID: e.Id.String(), Project: e.Project, Route: text(httpkit.Pointer(e.Route)), APIKeyRef: httpkit.Pointer(e.ApiKeyRef), DailyTokens: httpkit.Pointer(e.DailyTokens), MonthlyTokens: httpkit.Pointer(e.MonthlyTokens), Enabled: e.Enabled}
 	if budget.Route != nil && !slices.ContainsFunc(routes, func(r Route) bool { return r.ID == *budget.Route && strings.EqualFold(r.Project, budget.Project) }) {
 		return Budget{}, problem.Invalid("code.budgets.route", "The route must resolve within the budget project.")
 	}
@@ -76,7 +77,7 @@ func renderBudget(b Budget) (contract.ConfigurationCodeBudget, error) {
 	if err != nil {
 		return contract.ConfigurationCodeBudget{}, err
 	}
-	return contract.ConfigurationCodeBudget{Id: id, Project: b.Project, Route: promotion.Nullable(route), ApiKeyRef: promotion.Nullable(b.APIKeyRef), DailyTokens: promotion.Nullable(b.DailyTokens), MonthlyTokens: promotion.Nullable(b.MonthlyTokens), Enabled: b.Enabled}, nil
+	return contract.ConfigurationCodeBudget{Id: id, Project: b.Project, Route: httpkit.Nullable(route), ApiKeyRef: httpkit.Nullable(b.APIKeyRef), DailyTokens: httpkit.Nullable(b.DailyTokens), MonthlyTokens: httpkit.Nullable(b.MonthlyTokens), Enabled: b.Enabled}, nil
 }
 
 func parsedOf(value *string) (*openapi_types.UUID, error) {

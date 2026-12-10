@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/oapi-codegen/nullable"
 	"github.com/tyk-swe/olp/internal/access/authz"
+	"github.com/tyk-swe/olp/internal/access/httpkit"
 	"github.com/tyk-swe/olp/internal/code/admin"
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
@@ -33,7 +34,7 @@ func parsePool(e contract.ConfigurationCodePool, accounts []Account) (Pool, erro
 	if problem.ValidateText("code", e.Project, 100) != nil {
 		return Pool{}, problem.Invalid("code.pools.project", "Name the project.")
 	}
-	owner := promotion.Pointer(e.OwnerRef)
+	owner := httpkit.Pointer(e.OwnerRef)
 	if (e.Kind == contract.ConfigurationCodePoolKindPersonal) != (owner != nil) {
 		return Pool{}, problem.Invalid("code.pools.owner_ref", "Personal pools require an explicit owner reference.")
 	}
@@ -117,7 +118,7 @@ func renderPool(p Pool) (contract.ConfigurationCodePool, error) {
 	}
 	accounts := promotion.MapValues(p.Accounts, func(weight int64) int { return int(weight) })
 	keys := slices.Sorted(slices.Values(p.APIKeyRefs))
-	return contract.ConfigurationCodePool{Id: id, Project: p.Project, Name: p.Name, Kind: contract.ConfigurationCodePoolKind(p.kind()), OwnerRef: promotion.Nullable(p.OwnerRef), Accounts: accounts, ApiKeyRefs: nullable.NewNullableWithValue(ptr.NonNil(slices.Clone(keys)))}, nil
+	return contract.ConfigurationCodePool{Id: id, Project: p.Project, Name: p.Name, Kind: contract.ConfigurationCodePoolKind(p.kind()), OwnerRef: httpkit.Nullable(p.OwnerRef), Accounts: accounts, ApiKeyRefs: nullable.NewNullableWithValue(ptr.NonNil(slices.Clone(keys)))}, nil
 }
 
 func resolvePool(ctx context.Context, q database.Queryer, p Pool, desired Desired, directory promotion.Directory, accountIDs map[string]string) (resolved[admin.PoolInput], error) {

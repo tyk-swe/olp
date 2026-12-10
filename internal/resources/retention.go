@@ -9,6 +9,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
 	"github.com/tyk-swe/olp/internal/usage"
 )
@@ -77,7 +78,7 @@ func (s *Store) Expire(ctx context.Context, now time.Time) (int64, error) {
 }
 
 func expireBatch(ctx context.Context, pool *pgxpool.Pool, now time.Time, cursor *expiryCursor) (expiryResult, error) {
-	return withTxValue(ctx, pool, func(tx pgx.Tx) (expiryResult, error) {
+	return database.WithTxValue(ctx, pool, func(tx pgx.Tx) (expiryResult, error) {
 		batch, err := loadExpiredBatch(ctx, tx, now, cursor)
 		if err != nil {
 			return expiryResult{}, err

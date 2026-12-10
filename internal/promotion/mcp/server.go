@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/tyk-swe/olp/internal/access/contract"
+	"github.com/tyk-swe/olp/internal/access/httpkit"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/domain/ptr"
 	"github.com/tyk-swe/olp/internal/mcp/registration"
@@ -84,7 +85,7 @@ func parseEntry(entry contract.ConfigurationMCPServer, prior []contract.Configur
 	prepared, err := registration.Prepare(registration.Input{
 		Delegation: delegation, OAuth: oauth, Stdio: stdio,
 		Name: strings.TrimSpace(entry.Name), Transport: string(entry.Transport), Endpoint: ptr.Value(entry.Endpoint), Enabled: &entry.Enabled,
-		UnitPrice: promotion.Pointer(entry.UnitPrice), ToolPrices: ptr.Value(entry.ToolPrices),
+		UnitPrice: httpkit.Pointer(entry.UnitPrice), ToolPrices: ptr.Value(entry.ToolPrices),
 		CallsPerMinute: widen(entry.CallsPerMinute), MaxConcurrency: widen(entry.MaxConcurrency),
 		PerKeyCallsPerMinute: widen(entry.PerKeyCallsPerMinute), PerKeyMaxConcurrency: widen(entry.PerKeyMaxConcurrency),
 	}, policy)

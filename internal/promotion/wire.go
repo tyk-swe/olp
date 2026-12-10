@@ -59,14 +59,6 @@ func Present[T any](value nullable.Nullable[T]) (T, bool) {
 	return present, err == nil
 }
 
-func Pointer[T any](value nullable.Nullable[T]) *T {
-	present, ok := Present(value)
-	if !ok {
-		return nil
-	}
-	return &present
-}
-
 func ConvertPresent[To, From any](value nullable.Nullable[From]) (*To, error) {
 	present, ok := Present(value)
 	if !ok {
@@ -88,13 +80,6 @@ func ConvertNullable[To, From any](value *From) (nullable.Nullable[To], error) {
 		return nullable.Nullable[To]{}, err
 	}
 	return nullable.NewNullableWithValue(converted), nil
-}
-
-func Nullable[T any](value *T) nullable.Nullable[T] {
-	if value == nil {
-		return nullable.NewNullNullable[T]()
-	}
-	return nullable.NewNullableWithValue(*value)
 }
 
 func DerivedRef(prefix string, parts ...string) Ref {

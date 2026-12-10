@@ -12,6 +12,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/ptr"
 
 	"github.com/tyk-swe/olp/internal/access/contract"
+	"github.com/tyk-swe/olp/internal/access/httpkit"
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/platform/egress"
 	"github.com/tyk-swe/olp/internal/platform/secrets/store"
@@ -213,7 +214,7 @@ func render(entry Entry) (contract.ConfigurationProviderEntry, error) {
 		Models:               ptr.NonNil(models),
 		Name:                 entry.Name,
 		NetworkCredentialRef: renderNetwork(entry),
-		Project:              promotion.Nullable(entry.Project),
+		Project:              httpkit.Nullable(entry.Project),
 		Slots:                slots,
 	}, nil
 }

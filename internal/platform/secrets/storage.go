@@ -9,7 +9,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/tyk-swe/olp/internal/domain/ids"
+	"github.com/tyk-swe/olp/internal/platform/audit"
 	"github.com/tyk-swe/olp/internal/platform/database"
 )
 
@@ -223,7 +223,7 @@ func (k *KeyRing) rotateBatch(ctx context.Context, pool *pgxpool.Pool, installat
 		return 0, err
 	}
 	if active != k.Active {
-		if _, err = tx.Exec(ctx, "INSERT INTO olp.audit(id,action,resource_type,resource_id,outcome,user_agent_family) VALUES($1,'master_key.rotate','installation',$2,'success','olp-cli')", ids.New(), installation); err != nil {
+		if err = audit.Insert(ctx, tx, audit.Entry{Action: "master_key.rotate", ResourceType: "installation", ResourceID: installation, Outcome: "success", UserAgentFamily: "olp-cli"}); err != nil {
 			return 0, err
 		}
 	}

@@ -217,13 +217,6 @@ func scimExtension(d Document, key string, user bool) (scimUserExtension, error)
 	return scimUserExtension{Role: resolvedRole, AccessScope: resolvedScope}, nil
 }
 
-func optionalRole(role string) *string {
-	if role == "" {
-		return nil
-	}
-	return &role
-}
-
 func parseSCIMGroupProjectsRaw(d Document) ([]SCIMGroupProjectRef, error) {
 	ext, ok := d[GroupExtension].(map[string]any)
 	if !ok || ext["projects"] == nil {
@@ -268,7 +261,7 @@ func normalizeSCIMGroupExtension(ctx context.Context, tx pgx.Tx, ext SCIMGroupEx
 	if err != nil {
 		return SCIMGroupExtension{}, err
 	}
-	return SCIMGroupExtension{Role: optionalRole(role), AccessScope: scope, Projects: projects}, nil
+	return SCIMGroupExtension{Role: ptr.NonZero(role), AccessScope: scope, Projects: projects}, nil
 }
 
 func validateSCIMGroupProjects(ctx context.Context, tx pgx.Tx, raw []SCIMGroupProjectRef) ([]SCIMGroupProjectRef, error) {
@@ -359,7 +352,7 @@ func parseSCIMGroupDocument(ctx context.Context, tx pgx.Tx, d Document) (parsedS
 	return parsedSCIMGroup{
 		display:   display,
 		external:  external,
-		extension: SCIMGroupExtension{Role: optionalRole(baseExt.Role), AccessScope: baseExt.AccessScope, Projects: projects},
+		extension: SCIMGroupExtension{Role: ptr.NonZero(baseExt.Role), AccessScope: baseExt.AccessScope, Projects: projects},
 		members:   members,
 	}, nil
 }

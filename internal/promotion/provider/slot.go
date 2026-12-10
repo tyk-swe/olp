@@ -11,6 +11,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/ptr"
 
 	"github.com/tyk-swe/olp/internal/access/contract"
+	"github.com/tyk-swe/olp/internal/access/httpkit"
 	"github.com/tyk-swe/olp/internal/promotion"
 	"github.com/tyk-swe/olp/internal/providers/connection"
 	"github.com/tyk-swe/olp/internal/routing"
@@ -196,11 +197,11 @@ func renderSlots(entry Entry) ([]contract.ConfigurationSlotEntry, error) {
 		if err != nil {
 			return contract.ConfigurationSlotEntry{}, err
 		}
-		limits.MaxConcurrency = promotion.Nullable(slot.Limits.MaxConcurrency)
-		limits.RequestsPerMinute = promotion.Nullable(slot.Limits.RequestsPerMinute)
-		limits.TokensPerMinute = promotion.Nullable(slot.Limits.TokensPerMinute)
+		limits.MaxConcurrency = httpkit.Nullable(slot.Limits.MaxConcurrency)
+		limits.RequestsPerMinute = httpkit.Nullable(slot.Limits.RequestsPerMinute)
+		limits.TokensPerMinute = httpkit.Nullable(slot.Limits.TokensPerMinute)
 		return contract.ConfigurationSlotEntry{
-			CredentialRef: promotion.Nullable(promotion.PointerIf(string(SlotRef(entry.Name, slot.Name)), referenced(slot))),
+			CredentialRef: httpkit.Nullable(promotion.PointerIf(string(SlotRef(entry.Name, slot.Name)), referenced(slot))),
 			Enabled:       slot.Enabled,
 			IsDefault:     slot.Default,
 			Limits:        limits,
