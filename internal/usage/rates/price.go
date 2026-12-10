@@ -18,24 +18,7 @@ type Price struct {
 	ProviderID                      *string           `json:"provider_id"`
 	Model                           string            `json:"model"`
 	Operation                       string            `json:"operation"`
-	InputPerMillion                 *string           `json:"input_per_million"`
-	// CachedInputPerMillion rates the cached share of the input tokens. Absent
-	// means cached tokens bill at the full input rate.
-	CachedInputPerMillion *string `json:"cached_input_per_million"`
-
-	CacheWriteInputPerMillion   *string `json:"cache_write_input_per_million"`
-	CacheWrite5MInputPerMillion *string `json:"cache_write_5m_input_per_million"`
-	CacheWrite1HInputPerMillion *string `json:"cache_write_1h_input_per_million"`
-	OutputPerMillion            *string `json:"output_per_million"`
-
-	// The modality shares bill at their own per-million rates when the price
-	// names them, and fall back to the text rate when it does not.
-	AudioInputPerMillion       *string `json:"audio_input_per_million"`
-	CachedAudioInputPerMillion *string `json:"cached_audio_input_per_million"`
-	AudioOutputPerMillion      *string `json:"audio_output_per_million"`
-	ImageInputPerMillion       *string `json:"image_input_per_million"`
-	CachedImageInputPerMillion *string `json:"cached_image_input_per_million"`
-	ImageOutputPerMillion      *string `json:"image_output_per_million"`
+	TokenRates
 
 	UnitPrice *string `json:"unit_price"`
 	// PerRequest is a fixed fee charged once per successful attempt.
@@ -56,7 +39,11 @@ type Price struct {
 // PriceTier is one input-token threshold and the per-million rates that apply
 // above it. It names exactly the per-million fields its price names.
 type PriceTier struct {
-	AboveInputTokens            int64   `json:"above_input_tokens"`
+	AboveInputTokens int64 `json:"above_input_tokens"`
+	TokenRates
+}
+
+type TokenRates struct {
 	InputPerMillion             *string `json:"input_per_million"`
 	CachedInputPerMillion       *string `json:"cached_input_per_million"`
 	CacheWriteInputPerMillion   *string `json:"cache_write_input_per_million"`
@@ -69,6 +56,23 @@ type PriceTier struct {
 	ImageInputPerMillion        *string `json:"image_input_per_million"`
 	CachedImageInputPerMillion  *string `json:"cached_image_input_per_million"`
 	ImageOutputPerMillion       *string `json:"image_output_per_million"`
+}
+
+func (r *TokenRates) Fields() [12]**string {
+	return [12]**string{
+		&r.InputPerMillion,
+		&r.CachedInputPerMillion,
+		&r.CacheWriteInputPerMillion,
+		&r.CacheWrite5MInputPerMillion,
+		&r.CacheWrite1HInputPerMillion,
+		&r.OutputPerMillion,
+		&r.AudioInputPerMillion,
+		&r.CachedAudioInputPerMillion,
+		&r.AudioOutputPerMillion,
+		&r.ImageInputPerMillion,
+		&r.CachedImageInputPerMillion,
+		&r.ImageOutputPerMillion,
+	}
 }
 
 // PriceWindows scales an attempt's whole usage charge by the time of day and

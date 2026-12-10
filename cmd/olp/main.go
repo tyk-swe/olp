@@ -49,101 +49,114 @@ func main() {
 }
 
 func run(ctx context.Context, args []string) error {
-	if len(args) > 0 {
-		if cli.Handles(args[0]) {
-			return (cli.Runner{Getenv: os.Getenv, Out: os.Stdout, Err: os.Stderr}).Run(ctx, args)
+	if len(args) == 0 {
+		return errors.New(cliUsage)
+	}
+	command, options := args[0], args[1:]
+	if cli.Handles(command) {
+		return (cli.Runner{Getenv: os.Getenv, Out: os.Stdout, Err: os.Stderr}).Run(ctx, args)
+	}
+	switch command {
+	case "version", "--version":
+		fmt.Printf("olp %s\n", Version)
+		return nil
+	case "help", "--help", "-h":
+		fmt.Println(cliUsage)
+		return nil
+	case "account":
+		return runAccountRecovery(ctx, options)
+	case "migrate", "doctor":
+		return runMaintenanceCommand(ctx, command, options, MaintenanceOptions{})
+	case "master-key":
+		return runMasterKey(ctx, options)
+	case "init-secrets":
+		return initSecrets(options, os.Stdout)
+	case "setup-token":
+		if len(options) != 0 {
+			return errors.New("setup-token takes no arguments")
 		}
-		switch args[0] {
-		case "version", "--version":
-			fmt.Printf("olp %s\n", Version)
-			return nil
-		case "help", "--help", "-h":
-			fmt.Println(cliUsage)
-			return nil
-		case "account":
-			if len(args) < 4 || args[1] != "reset-password" || strings.HasPrefix(args[2], "-") || strings.HasPrefix(args[3], "-") {
-				return errors.New("usage: olp account reset-password EMAIL PASSWORD_FILE [--reset-mfa] [flags]")
-			}
-			maintenance := MaintenanceOptions{AccountEmail: args[2], PasswordFile: args[3]}
-			var options []string
-			options, maintenance.ResetMFA = resetMFA(args[4:])
-			c, err := Parse(append([]string{"all"}, options...), os.Getenv, os.Stderr)
-			if err != nil {
-				return err
-			}
-			return Maintenance(ctx, c, "reset-password", maintenance, os.Stdout)
-		case "migrate", "doctor", "master-key":
-			command, options := args[0], args[1:]
-			var maintenance MaintenanceOptions
-			var extraFlags func(*flag.FlagSet)
-			if command == "master-key" {
-				if len(options) == 0 || (options[0] != "status" && options[0] != "reencrypt" && options[0] != "verify-retirement") {
-					return errors.New("usage: olp master-key <status|reencrypt|verify-retirement> [flags]")
-				}
-				command, options = options[0], options[1:]
-				if command == "verify-retirement" {
-					if len(options) == 0 {
-						return errors.New("usage: olp master-key verify-retirement VERSION [flags]")
-					}
-					version, err := strconv.Atoi(options[0])
-					if err != nil || version < 1 {
-						return errors.New("retirement version must be a positive integer")
-					}
-					maintenance.RetirementVersion, options = version, options[1:]
-				}
-				if command == "reencrypt" {
-					extraFlags = func(f *flag.FlagSet) {
-						f.BoolVar(&maintenance.DryRun, "dry-run", false, "authenticate records without changing them")
-					}
-				}
-			}
-			if command == "doctor" {
-				extraFlags = func(f *flag.FlagSet) {
-					f.BoolVar(&maintenance.SkipConsole, "skip-console", false, "skip static console asset verification")
-				}
-			}
-			c, err := parseWithFlags(append([]string{"all"}, options...), os.Getenv, os.Stderr, extraFlags)
-			if err != nil {
-				return err
-			}
-			return Maintenance(ctx, c, command, maintenance, os.Stdout)
-		case "init-secrets":
-			return initSecrets(args[1:], os.Stdout)
-		case "setup-token":
-			if len(args) != 1 {
-				return errors.New("setup-token takes no arguments")
-			}
-			return setupToken(os.Getenv, os.Stdout)
-		case "health-probe":
-			if len(args) != 1 {
-				return errors.New("health-probe takes no arguments")
-			}
-			return healthProbe(ctx)
-		case "internal-pre-stop":
-			f := flag.NewFlagSet(args[0], flag.ContinueOnError)
-			seconds := f.Uint("seconds", 10, "pre-stop delay")
-			if err := f.Parse(args[1:]); err != nil {
-				return err
-			}
-			if f.NArg() != 0 || *seconds > 3600 {
-				return errors.New("invalid pre-stop delay")
-			}
-			timer := time.NewTimer(time.Duration(*seconds) * time.Second)
-			defer timer.Stop()
-			select {
-			case <-ctx.Done():
-				return ctx.Err()
-			case <-timer.C:
-				return nil
-			}
+		return setupToken(os.Getenv, os.Stdout)
+	case "health-probe":
+		if len(options) != 0 {
+			return errors.New("health-probe takes no arguments")
 		}
+		return healthProbe(ctx)
+	case "internal-pre-stop":
+		return preStop(ctx, options)
 	}
 	c, err := Parse(args, os.Getenv, os.Stderr)
 	if err != nil {
 		return err
 	}
-	log := slog.New(telemetry.LogHandler(slog.NewJSONHandler(os.Stderr, &slog.HandlerOptions{Level: c.LogLevel})))
+	log := slog.New(telemetry.LogHandler(slog.NewJSONHandler(os.Stderr, &slog.HandlerOptions{Level: c.Telemetry.LogLevel})))
 	return Run(ctx, c, log)
+}
+
+func runAccountRecovery(ctx context.Context, options []string) error {
+	if len(options) < 3 || options[0] != "reset-password" || strings.HasPrefix(options[1], "-") || strings.HasPrefix(options[2], "-") {
+		return errors.New("usage: olp account reset-password EMAIL PASSWORD_FILE [--reset-mfa] [flags]")
+	}
+	flags, reset := resetMFA(options[3:])
+	maintenance := MaintenanceOptions{AccountEmail: options[1], PasswordFile: options[2], ResetMFA: reset}
+	return runMaintenanceCommand(ctx, "reset-password", flags, maintenance)
+}
+
+func runMasterKey(ctx context.Context, options []string) error {
+	const usage = "usage: olp master-key <status|reencrypt|verify-retirement> [flags]"
+	if len(options) == 0 {
+		return errors.New(usage)
+	}
+	command, flags := options[0], options[1:]
+	switch command {
+	case "status", "reencrypt":
+		return runMaintenanceCommand(ctx, command, flags, MaintenanceOptions{})
+	case "verify-retirement":
+		if len(flags) == 0 {
+			return errors.New("usage: olp master-key verify-retirement VERSION [flags]")
+		}
+		version, err := strconv.Atoi(flags[0])
+		if err != nil || version < 1 {
+			return errors.New("retirement version must be a positive integer")
+		}
+		return runMaintenanceCommand(ctx, command, flags[1:], MaintenanceOptions{RetirementVersion: version})
+	default:
+		return errors.New(usage)
+	}
+}
+
+func runMaintenanceCommand(ctx context.Context, command string, args []string, options MaintenanceOptions) error {
+	maintenance := options
+	c, err := parseWithFlags(append([]string{"all"}, args...), os.Getenv, os.Stderr, func(f *flag.FlagSet) {
+		switch command {
+		case "doctor":
+			f.BoolVar(&maintenance.SkipConsole, "skip-console", false, "skip static console asset verification")
+		case "reencrypt":
+			f.BoolVar(&maintenance.DryRun, "dry-run", false, "authenticate records without changing them")
+		}
+	})
+	if err != nil {
+		return err
+	}
+	return Maintenance(ctx, c, command, maintenance, os.Stdout)
+}
+
+func preStop(ctx context.Context, options []string) error {
+	f := flag.NewFlagSet("internal-pre-stop", flag.ContinueOnError)
+	seconds := f.Uint("seconds", 10, "pre-stop delay")
+	if err := f.Parse(options); err != nil {
+		return err
+	}
+	if f.NArg() != 0 || *seconds > 3600 {
+		return errors.New("invalid pre-stop delay")
+	}
+	timer := time.NewTimer(time.Duration(*seconds) * time.Second)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-timer.C:
+		return nil
+	}
 }
 
 // resetMFA removes the recovery's --reset-mfa option from among the

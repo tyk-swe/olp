@@ -14,6 +14,7 @@ import (
 	"github.com/tyk-swe/olp/internal/code/sessions"
 	"github.com/tyk-swe/olp/internal/code/wire"
 	"github.com/tyk-swe/olp/internal/domain/surface"
+	"github.com/tyk-swe/olp/internal/gateway/code/internal/requestpolicy"
 	"github.com/tyk-swe/olp/internal/gateway/ingress"
 	"github.com/tyk-swe/olp/internal/release"
 )
@@ -29,29 +30,29 @@ func (f *Forwarder) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /code/{slug}/v1/models", f.codeModels)
 	mux.HandleFunc("GET /code/{slug}/status", f.codeThreadStatus)
 	mux.HandleFunc("GET /code/{slug}/v1/status", f.codeThreadStatus)
-	mux.HandleFunc("/code/{slug}/mcp/{service}", f.serveCodeResearch)
+	mux.Handle("/code/{slug}/mcp/{service}", f.researchHandler)
 	mux.HandleFunc("/code/{slug}/{operation...}", f.serveCode)
 }
 
 func (f *Forwarder) serveCode(w http.ResponseWriter, r *http.Request) {
 	if !f.gate.Admit(r.Context()) {
-		codeWriteError(w, r, code.Refuse(503, "code_overloaded"))
+		requestpolicy.WriteError(w, r, code.Refuse(503, "code_overloaded"))
 		return
 	}
 	defer f.gate.Release(r.Context())
 	authority, failure := f.gate.Authenticate(r, "inference")
 	if failure != nil {
-		codeWriteError(w, r, code.Refuse(failure.Status, "code_authentication_refused"))
+		requestpolicy.WriteError(w, r, code.Refuse(failure.Status, "code_authentication_refused"))
 		return
 	}
 	rel := f.runtime.Release()
 	if rel == nil || rel.Snapshot() == nil {
-		codeWriteError(w, r, code.Refuse(503, "code_runtime_unavailable"))
+		requestpolicy.WriteError(w, r, code.Refuse(503, "code_runtime_unavailable"))
 		return
 	}
 	route, ok := rel.Snapshot().FindCodeRoute(r.PathValue("slug"))
 	if !ok {
-		codeWriteError(w, r, code.Refuse(404, "code_route_unavailable"))
+		requestpolicy.WriteError(w, r, code.Refuse(404, "code_route_unavailable"))
 		return
 	}
 	refuse := func(err error) { f.codeRefuse(w, r, route, authority.ID, authority.EndUserDigest, err) }
@@ -79,7 +80,7 @@ func (f *Forwarder) serveCode(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.Method != http.MethodPost || !ok || !rel.Snapshot().HasCodeProviders(route, path, codeadapter.HTTP) && len(route.PaidTargets)+len(route.PaidFallbackTargets) == 0 {
 		if codeProbe(r.Method, path) && rel.Snapshot().HasCodeProviders(route, "v1/messages", codeadapter.HTTP) {
-			codeWriteError(w, r, code.Refuse(404, "code_operation_unsupported"))
+			requestpolicy.WriteError(w, r, code.Refuse(404, "code_operation_unsupported"))
 			return
 		}
 		refuse(code.Refuse(400, "code_operation_unsupported"))
@@ -142,9 +143,16 @@ func (req codeRequest) initialRateEstimate() int64 {
 
 func (f *Forwarder) forwardCode(w http.ResponseWriter, req codeRequest, recovery *sessions.Recovery, refuse func(error)) {
 	ctx := req.r.Context()
-	attempt, err := f.prepareCode(req, recovery)
+	attempt, paid, err := f.prepareCode(req, recovery)
 	if err != nil {
 		refuse(err)
+		return
+	}
+	if paid != nil {
+		defer paid.finish(ctx)
+		if err := paid.execute(w, req); err != nil {
+			refuse(err)
+		}
 		return
 	}
 	defer attempt.finish(ctx)
@@ -180,13 +188,7 @@ func (f *Forwarder) forwardCode(w http.ResponseWriter, req codeRequest, recovery
 	}
 	defer func() { _ = upstreamResponse.Body.Close() }()
 	attempt.response(ctx, upstreamResponse.StatusCode, upstreamResponse.Header)
-	response, safetyErr := attempt.safePaidResponse(upstreamResponse)
-	if safetyErr != nil {
-		refuse(safetyErr)
-		return
-	}
-	defer func() { _ = response.Body.Close() }()
-	next, recoveryErr := attempt.recover(ctx, response, req.route, recovery, payload.translated)
+	next, recoveryErr := attempt.recover(ctx, upstreamResponse, req.route, recovery, payload.translated)
 	if recoveryErr != nil {
 		refuse(recoveryErr)
 		return
@@ -195,7 +197,7 @@ func (f *Forwarder) forwardCode(w http.ResponseWriter, req codeRequest, recovery
 		f.forwardCode(w, req, next, refuse)
 		return
 	}
-	deliverCodeResponse(ctx, w, req.r, attempt, response, req.observation, req.inbound, payload, cloaked.Uncloaker)
+	deliverCodeResponse(ctx, w, req.r, attempt, upstreamResponse, req.observation, req.inbound, payload, cloaked.Uncloaker)
 }
 
 func (f *Forwarder) dispatchCodeHTTP(ctx context.Context, r *http.Request, client *http.Client, attempt *codeAttempt, payload codePayload, cloaked cloak.CloakedRequest, needsTransform, pooled bool) (*http.Response, error) {
@@ -239,7 +241,7 @@ func (f *Forwarder) dispatchCodeHTTP(ctx context.Context, r *http.Request, clien
 }
 
 func (f *Forwarder) inspectUpstreamStatus(ctx context.Context, attempt *codeAttempt, resp *http.Response, inPlace int) (bool, time.Duration) {
-	if attempt.paid != nil || (resp.StatusCode != http.StatusTooManyRequests && resp.StatusCode != http.StatusForbidden && resp.StatusCode != http.StatusBadRequest) {
+	if resp.StatusCode != http.StatusTooManyRequests && resp.StatusCode != http.StatusForbidden && resp.StatusCode != http.StatusBadRequest {
 		return false, 0
 	}
 	peeked, readErr := readTranslatedRejection(ctx, resp.Body, (64<<10)+1)
@@ -310,17 +312,37 @@ func buildCodePayload(attempt *codeAttempt, r *http.Request, inbound codeIngress
 }
 
 func buildCodeHTTPRequest(ctx context.Context, r *http.Request, attempt *codeAttempt, payload codePayload, cloaked cloak.CloakedRequest, needsTransform, pooled bool) (*http.Request, error) {
-	target, err := attempt.requestURL(cloaked.Query, payload.stream)
+	target, err := attempt.forwarder.codeEndpoint(attempt.config, attempt.endpoint.Path(payload.stream), cloaked.Query)
 	if err != nil {
 		return nil, err
 	}
-	request, err := http.NewRequestWithContext(ctx, http.MethodPost, target, &codeRequestBody{data: cloaked.Body})
+	plain := attempt.cloakProfile == "" || attempt.cloakProfile == cloak.ProfileNone
+	rewritten := cloaked.ContentEncoded == "" && (attempt.model != attempt.publicModel || !plain)
+	request, err := newCodeHTTPRequest(ctx, target, cloaked.Body, cloaked.Headers, rewritten, needsTransform)
+	if err != nil {
+		return nil, err
+	}
+	if payload.translated || payload.target != "" {
+		request.Header.Del("Anthropic-Version")
+		request.Header.Del("Anthropic-Beta")
+		request.Header.Set("Content-Type", "application/json")
+	} else if plain {
+		request.Trailer = wire.ForwardTrailers(r.Trailer, r.Header, true)
+	}
+	frameCodeHTTPRequest(request, pooled)
+	normalizeCodeUserAgent(request.Header)
+	cloaked.ApplyWireHeaderCasing(request.Header)
+	return request, nil
+}
+
+func newCodeHTTPRequest(ctx context.Context, target string, body []byte, headers http.Header, rewritten, needsTransform bool) (*http.Request, error) {
+	request, err := http.NewRequestWithContext(ctx, http.MethodPost, target, &codeRequestBody{data: body})
 	if err != nil {
 		return nil, code.Refuse(502, "code_connection_invalid")
 	}
-	request.ContentLength = int64(len(cloaked.Body))
-	request.Header = cloaked.Headers.Clone()
-	if cloaked.ContentEncoded == "" && (attempt.model != attempt.publicModel || attempt.cloakProfile != "" && attempt.cloakProfile != cloak.ProfileNone) {
+	request.ContentLength = int64(len(body))
+	request.Header = headers.Clone()
+	if rewritten {
 		request.Header.Del("Content-Encoding")
 		request.Header.Del("Content-Length")
 	}
@@ -328,27 +350,22 @@ func buildCodeHTTPRequest(ctx context.Context, r *http.Request, attempt *codeAtt
 		request.Header.Del("Content-Length")
 		request.Header.Set("Accept-Encoding", "identity")
 	}
-	if payload.translated || payload.target != "" {
-		request.Header.Del("Anthropic-Version")
-		request.Header.Del("Anthropic-Beta")
-		request.Header.Set("Content-Type", "application/json")
-	} else if attempt.cloakProfile == "" || attempt.cloakProfile == cloak.ProfileNone {
-		request.Trailer = wire.ForwardTrailers(r.Trailer, r.Header, true)
-	}
+	return request, nil
+}
+
+func frameCodeHTTPRequest(request *http.Request, pooled bool) {
 	if len(request.Trailer) != 0 {
 		request.ContentLength = -1
 		request.Header.Del("Content-Length")
 	}
 	request.GetBody = nil
 	request.Close = !pooled
-	if err := attempt.authorizePaid(request, cloaked.Body); err != nil {
-		return nil, err
+}
+
+func normalizeCodeUserAgent(headers http.Header) {
+	if ua := headers.Get("User-Agent"); ua == "" || strings.HasPrefix(strings.ToLower(ua), "go-http-client") {
+		headers["User-Agent"] = []string{""}
 	}
-	if ua := request.Header.Get("User-Agent"); ua == "" || strings.HasPrefix(strings.ToLower(ua), "go-http-client") {
-		request.Header["User-Agent"] = []string{""}
-	}
-	cloaked.ApplyWireHeaderCasing(request.Header)
-	return request, nil
 }
 
 func deliverCodeResponse(ctx context.Context, w http.ResponseWriter, r *http.Request, attempt *codeAttempt, response *http.Response, observation code.Request, inbound codeIngress, payload codePayload, uncloaker cloak.ResponseUncloaker) {

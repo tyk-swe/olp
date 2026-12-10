@@ -5,18 +5,16 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
-
-	"github.com/tyk-swe/olp/internal/access/contract"
 )
 
 type envelope struct {
-	Version    int                        `json:"version"`
-	DeliveryID string                     `json:"delivery_id"`
-	Event      contract.NotificationEvent `json:"event"`
-	RuleID     string                     `json:"rule_id"`
-	RuleName   string                     `json:"rule_name"`
-	DedupKey   string                     `json:"dedup_key"`
-	Resolved   bool                       `json:"resolved"`
+	Version    int    `json:"version"`
+	DeliveryID string `json:"delivery_id"`
+	Event      Event  `json:"event"`
+	RuleID     string `json:"rule_id"`
+	RuleName   string `json:"rule_name"`
+	DedupKey   string `json:"dedup_key"`
+	Resolved   bool   `json:"resolved"`
 }
 
 type message struct {
@@ -28,7 +26,7 @@ type message struct {
 	date     time.Time
 }
 
-func newMessage(body []byte, event contract.NotificationEvent, ruleName, dedupKey string, resolved bool, date time.Time) (message, error) {
+func newMessage(body []byte, event Event, ruleName, dedupKey string, resolved bool, date time.Time) (message, error) {
 	var fields map[string]json.RawMessage
 	if err := json.Unmarshal(body, &fields); err != nil {
 		return message{}, err
@@ -36,7 +34,7 @@ func newMessage(body []byte, event contract.NotificationEvent, ruleName, dedupKe
 	return message{body: body, fields: fields, title: mentionSafe.Replace(messageTitle(event, ruleName)), dedupKey: dedupKey, resolved: resolved, date: date}, nil
 }
 
-func messageTitle(event contract.NotificationEvent, ruleName string) string {
+func messageTitle(event Event, ruleName string) string {
 	if ruleName == "" {
 		return string(event)
 	}

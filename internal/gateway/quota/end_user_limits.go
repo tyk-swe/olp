@@ -1,8 +1,6 @@
 package quota
 
 import (
-	"context"
-	"errors"
 	"net/http"
 	"time"
 
@@ -12,58 +10,36 @@ import (
 	"github.com/tyk-swe/olp/internal/limits/admission"
 )
 
-// Each boundary reserves independently. A later refusal refunds every earlier
-// reservation, while every dispatched request settles the complete chain.
-func (a *Admission) reserveEndUsers(ctx context.Context, authority *keyauthority.Authority, estimate int64, ttl time.Duration, hold CostReservation, tracker *pendingTracker) (*admission.Lease, *fault.Error) {
+func buildEndUserBoundaries(authority *keyauthority.Authority, estimate int64, ttl time.Duration, hold CostReservation) []callerBoundary {
 	if authority.Policy.EndUserPolicy == nil && authority.ProjectEndUserPolicy == nil {
-		return nil, nil
+		return nil
 	}
 	if authority.EndUserDigest == "" {
-		return nil, fault.InvalidRequest("invalid_end_user", "An end-user identity is required by policy.", nil)
+		return []callerBoundary{{endUserFailure: fault.InvalidRequest("invalid_end_user", "An end-user identity is required by policy.", nil)}}
 	}
 	if authority.Policy.EndUserPolicy.Blocks(authority.EndUserDigest) || authority.ProjectEndUserPolicy.Blocks(authority.EndUserDigest) {
-		return nil, &fault.Error{Status: http.StatusForbidden, Type: "permission_error", Code: "end_user_blocked", Message: "This end user is blocked by policy."}
+		return []callerBoundary{{endUserFailure: &fault.Error{Status: http.StatusForbidden, Type: "permission_error", Code: "end_user_blocked", Message: "This end user is blocked by policy."}}}
 	}
-	var chain *admission.Lease
-	for _, boundary := range [...]struct {
+	var boundaries []callerBoundary
+	for _, b := range [...]struct {
 		policy  *keyauthority.EndUserPolicy
 		project bool
+		name    string
+		param   string
 	}{
-		{authority.ProjectEndUserPolicy, true}, {authority.Policy.EndUserPolicy, false},
+		{authority.ProjectEndUserPolicy, true, "project end-user", "end_user.project"},
+		{authority.Policy.EndUserPolicy, false, "key end-user", "end_user.key"},
 	} {
-		policy := boundary.policy.Limits(authority.EndUserDigest)
+		policy := b.policy.Limits(authority.EndUserDigest)
 		if !policy.Limited() {
 			continue
 		}
-		if policy.CostBudgeted() {
-			if e := a.checkCostAccountingOnce(ctx, &tracker.costChecked); e != nil {
-				SettleKey(ctx, chain, false, nil, a.Logger())
-				return nil, e
-			}
-		}
-		owner := limits.EndUserKeyID(authority.ID, authority.EndUserDigest)
-		if boundary.project {
-			if authority.ProjectID == nil {
-				SettleKey(ctx, chain, false, nil, a.Logger())
-				return nil, LimitsUnavailable()
-			}
+		owner := ""
+		switch {
+		case !b.project:
+			owner = limits.EndUserKeyID(authority.ID, authority.EndUserDigest)
+		case authority.ProjectID != nil:
 			owner = limits.EndUserProjectID(*authority.ProjectID, authority.EndUserDigest)
-		}
-		if policy.CostBudgeted() {
-			if e := tracker.checkCost(ctx, a, owner); e != nil {
-				SettleKey(ctx, chain, false, nil, a.Logger())
-				return nil, e
-			}
-		}
-		if policy.TokensPerMinute != nil {
-			if e := tracker.checkToken(ctx, a, owner); e != nil {
-				SettleKey(ctx, chain, false, nil, a.Logger())
-				return nil, e
-			}
-		}
-		if !a.Ready() {
-			SettleKey(ctx, chain, false, nil, a.Logger())
-			return nil, LimitsUnavailable()
 		}
 		request := hold.On(admission.Request{
 			Lookup: limits.EndUserLookup(owner), LeaseTTL: ttl,
@@ -71,31 +47,11 @@ func (a *Admission) reserveEndUsers(ctx context.Context, authority *keyauthority
 			Cost: limits.Budget(limits.Owner{ID: owner, Kind: limits.OwnerEndUser, Basis: limits.Basis(policy.CostBasis)},
 				policy.DailyCostLimit, policy.WeeklyCostLimit, policy.MonthlyCostLimit, authority.BudgetIncreases[owner]),
 		})
-		if policy.TokensPerMinute != nil && estimate > *policy.TokensPerMinute {
-			SettleKey(ctx, chain, false, nil, a.Logger())
-			return nil, fault.InvalidRequest("request_exceeds_token_limit", "This request exceeds the end-user token limit.", nil)
-		}
-		decision, cancel := context.WithTimeout(ctx, ReserveTimeout)
-		lease, err := a.limiter.Reserve(decision, request)
-		cancel()
-		if err == nil {
-			lease.Join(chain)
-			chain = lease
-			continue
-		}
-		if exceeded, ok := errors.AsType[*limits.ExceededError](err); ok {
-			a.RecordRejection(exceeded.Dimension)
-			SettleKey(ctx, chain, false, nil, a.Logger())
-			name, param := "key end-user", "end_user.key"
-			if boundary.project {
-				name, param = "project end-user", "end_user.project"
-			}
-			return nil, budgetBoundaryError(RateLimitedBasis(exceeded.Dimension, exceeded.RetryAfter, exceeded.Estimate, exceeded.Basis), name, param)
-		}
-		if refusal := a.Outage(authority.ID, policy.CostBudgeted(), err); refusal != nil {
-			SettleKey(ctx, chain, false, nil, a.Logger())
-			return nil, refusal
-		}
+		boundary := newCallerBoundary(request, owner, "This request exceeds the end-user token limit.", func(ex *limits.ExceededError) *fault.Error {
+			return budgetBoundaryError(RateLimitedBasis(ex.Dimension, ex.RetryAfter, ex.Estimate, ex.Basis), b.name, b.param)
+		})
+		boundary.missingOwner = b.project && authority.ProjectID == nil
+		boundaries = append(boundaries, boundary)
 	}
-	return chain, nil
+	return boundaries
 }

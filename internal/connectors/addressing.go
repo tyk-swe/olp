@@ -101,7 +101,7 @@ func (c Config) URL(encodedWire wire.Format, model string, stream bool) (string,
 		return "", errors.New("wire dialect does not match the selected provider profile")
 	}
 	upstream := c.Model(model)
-	base, traits := c.profileBase(), c.traits()
+	base, traits := profileBase(c), c.traits()
 	if !c.ValidModel(upstream) {
 		return "", errors.New("invalid upstream model identifier")
 	}
@@ -109,14 +109,14 @@ func (c Config) URL(encodedWire wire.Format, model string, stream bool) (string,
 	case c.Kind == KindSageMaker:
 		return sagemakerURL(base, encodedWire, upstream)
 	case c.Kind == KindWatsonx:
-		return c.watsonxURL(base, encodedWire, stream)
+		return watsonxURL(base, c.APIVersion, encodedWire, stream)
 	case encodedWire == wire.BedrockRerank:
-		return c.bedrockAgentRuntime(base)
+		return bedrockAgentRuntime(c.CloudRegion, base)
 	case encodedWire == wire.Anthropic && traits.messages != (upstreamPath{}):
 		return base + traits.messages.of(upstream, stream), nil
 	}
 	if encodedWire == wire.Rerank {
-		if endpoint, ok := c.operationEndpoint("rerank", base); ok {
+		if endpoint, ok := operationEndpoint(c.VendorID, "rerank", base); ok {
 			return endpoint, nil
 		}
 	}
@@ -127,7 +127,7 @@ func (c Config) URL(encodedWire wire.Format, model string, stream bool) (string,
 	if traits.resourceResponses && (encodedWire == wire.Responses || encodedWire == wire.InputTokens) {
 		return base + "/openai" + path + "?api-version=" + url.QueryEscape(c.APIVersion), nil
 	}
-	deployed, err := c.deploymentBase(base, upstream)
+	deployed, err := deploymentBase(c, base, upstream)
 	if err != nil {
 		return "", err
 	}
@@ -137,8 +137,8 @@ func (c Config) URL(encodedWire wire.Format, model string, stream bool) (string,
 	return deployed + path, nil
 }
 
-func (c Config) operationEndpoint(operation, base string) (string, bool) {
-	contract, ok := vendors.Lookup(c.VendorID)
+func operationEndpoint(vendor, operation, base string) (string, bool) {
+	contract, ok := vendors.Lookup(vendor)
 	if !ok || base != strings.TrimRight(contract.Endpoint, "/") {
 		return "", false
 	}
@@ -146,17 +146,17 @@ func (c Config) operationEndpoint(operation, base string) (string, bool) {
 	return endpoint, ok
 }
 
-func (c Config) deploymentBase(base, deployment string) (string, error) {
+func deploymentBase(c Config, base, deployment string) (string, error) {
 	if !c.traits().deployment {
 		return base, nil
 	}
-	if !c.servesDeployment(deployment) {
+	if !servesDeployment(c, deployment) {
 		return "", errors.New("model has no configured Azure deployment")
 	}
 	return base + "/openai/deployments/" + url.PathEscape(deployment), nil
 }
 
-func (c Config) servesDeployment(deployment string) bool {
+func servesDeployment(c Config, deployment string) bool {
 	if deployment == c.Deployment {
 		return true
 	}
@@ -173,7 +173,7 @@ func (c Config) servesDeployment(deployment string) bool {
 	return false
 }
 
-func (c Config) hostingQuery() url.Values {
+func hostingQuery(c Config) url.Values {
 	if !c.traits().apiVersion {
 		return url.Values{}
 	}
@@ -191,11 +191,11 @@ func (c Config) MediaURL(path, model string, query url.Values) (string, error) {
 	if strings.HasPrefix(path, "/") || strings.Contains(path, "..") || strings.ContainsAny(path, "\\?#") {
 		return "", errors.New("invalid upstream resource path")
 	}
-	base, err := c.deploymentBase(c.profileBase(), c.Model(model))
+	base, err := deploymentBase(c, profileBase(c), c.Model(model))
 	if err != nil {
 		return "", err
 	}
-	merged := c.hostingQuery()
+	merged := hostingQuery(c)
 	maps.Copy(merged, query)
 	return withQuery(base+"/"+path, merged), nil
 }
@@ -204,11 +204,11 @@ func (c Config) ResourceURL(model, path string, query url.Values) (string, error
 	if strings.Contains(path, "..") || strings.ContainsAny(path, "\\?#") {
 		return "", errors.New("invalid upstream resource path")
 	}
-	base, resource, err := c.resourceRoot(model, path)
+	base, resource, err := resourceRoot(c, model, path)
 	if err != nil {
 		return "", err
 	}
-	merged := c.hostingQuery()
+	merged := hostingQuery(c)
 	for name, values := range query {
 		if existing, ok := merged[name]; ok && !slices.Equal(existing, values) {
 			return "", errors.New("query collides with hosting API revision")
@@ -218,8 +218,8 @@ func (c Config) ResourceURL(model, path string, query url.Values) (string, error
 	return withQuery(base+"/"+strings.TrimPrefix(resource, "/"), merged), nil
 }
 
-func (c Config) resourceRoot(model, path string) (string, string, error) {
-	base := c.profileBase()
+func resourceRoot(c Config, model, path string) (string, string, error) {
+	base := profileBase(c)
 	switch {
 	case c.Kind == KindVertexAI && (path == "tuningJobs" || strings.HasPrefix(path, "tuningJobs/")):
 		u, err := url.Parse(base)
@@ -252,7 +252,7 @@ func websocketURL(endpoint string) (string, bool) {
 	return "", false
 }
 
-func (c Config) realtimeSocket(model string, query url.Values) (string, error) {
+func realtimeSocket(c Config, model string, query url.Values) (string, error) {
 	endpoint, err := c.ResourceURL(model, "realtime", query)
 	if err != nil {
 		return "", err
@@ -269,14 +269,14 @@ func (c Config) RealtimeURL(model string) (string, error) {
 		return "", errors.New("profile does not support realtime")
 	}
 	if c.traits().deployment {
-		return c.realtimeSocket(model, url.Values{"deployment": {c.Model(model)}})
+		return realtimeSocket(c, model, url.Values{"deployment": {c.Model(model)}})
 	}
-	return c.realtimeSocket(model, url.Values{"model": {c.Model(model)}})
+	return realtimeSocket(c, model, url.Values{"model": {c.Model(model)}})
 }
 
 var realtimeCallID = regexp.MustCompile(`^[A-Za-z0-9_-]{1,128}$`)
 
-func (c Config) webRTCRefusal() error {
+func webRTCRefusal(c Config) error {
 	if !c.Supports("realtime", "openai", "webrtc") {
 		return errors.New("profile does not support webrtc")
 	}
@@ -284,7 +284,7 @@ func (c Config) webRTCRefusal() error {
 }
 
 func (c Config) RealtimeCallsURL(model string) (string, error) {
-	if err := c.webRTCRefusal(); err != nil {
+	if err := webRTCRefusal(c); err != nil {
 		return "", err
 	}
 	return c.ResourceURL(model, "realtime/calls", nil)
@@ -294,17 +294,17 @@ func (c Config) RealtimeControlURL(model, callID string) (string, error) {
 	if !realtimeCallID.MatchString(callID) {
 		return "", errors.New("invalid realtime call id")
 	}
-	if err := c.webRTCRefusal(); err != nil {
+	if err := webRTCRefusal(c); err != nil {
 		return "", err
 	}
-	return c.realtimeSocket(model, url.Values{"call_id": {callID}})
+	return realtimeSocket(c, model, url.Values{"call_id": {callID}})
 }
 
 func (c Config) RealtimeHangupURL(model, callID string) (string, error) {
 	if !realtimeCallID.MatchString(callID) {
 		return "", errors.New("invalid realtime call id")
 	}
-	if err := c.webRTCRefusal(); err != nil {
+	if err := webRTCRefusal(c); err != nil {
 		return "", err
 	}
 	return c.ResourceURL(model, "realtime/calls/"+url.PathEscape(callID)+"/hangup", nil)
@@ -336,4 +336,20 @@ func withoutDefaultHTTPSPort(u *url.URL) *url.URL {
 		return u
 	}
 	return &url.URL{Scheme: u.Scheme, Opaque: u.Opaque, User: u.User, Host: u.Hostname(), Path: u.Path, RawPath: u.RawPath, OmitHost: u.OmitHost, ForceQuery: u.ForceQuery, RawQuery: u.RawQuery, Fragment: u.Fragment, RawFragment: u.RawFragment}
+}
+
+func profileBase(c Config) string {
+	base := strings.TrimRight(c.Endpoint, "/")
+	if suffix := c.traits().baseSuffix; suffix != "" && !strings.HasSuffix(base, suffix) {
+		base += suffix
+	}
+	return base
+}
+
+func bareEndpoint(c Config) (string, bool) {
+	u, err := url.Parse(c.Endpoint)
+	if err != nil || u.Host == "" || validateProfileEndpoint(c, u) != nil || u.RawQuery != "" || u.Fragment != "" {
+		return "", false
+	}
+	return strings.TrimRight(c.Endpoint, "/"), true
 }

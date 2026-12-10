@@ -144,7 +144,7 @@ func ListArgs(r *http.Request) (int, string, *fault.Error) {
 
 func (e *PinnedExchange) CompleteRetainedControl() {
 	if e.request.retainedAdmission != nil {
-		_ = ObserveRetainedUsage(e, oif.Document{}, false)
+		e.ObserveTokenlessUsage()
 	}
 	e.Complete(ClassSuccess)
 }

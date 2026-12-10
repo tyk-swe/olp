@@ -22,7 +22,7 @@ func (t *streamTranslator) frameDoc(doc oif.Document, kind string) error {
 	case wire.Chat:
 		return t.chatFrameVal(root)
 	case wire.Responses:
-		return t.responsesFrameVal(root)
+		return t.responses.responsesFrameVal(t, root)
 	case wire.Anthropic:
 		return t.anthropicFrameVal(root)
 	case wire.Gemini:
@@ -47,7 +47,7 @@ func (t *streamTranslator) chatFrameVal(root oif.Value) error {
 		if e := t.chatChoiceVal(choice); e != nil {
 			return e
 		}
-		if t.buffersChatTools() && wire.StringValue(wire.Field(choice, "finish_reason")) != "" {
+		if t.bufferedTools() != nil && wire.StringValue(wire.Field(choice, "finish_reason")) != "" {
 			for _, index := range slices.Sorted(maps.Keys(t.calls)) {
 				if err := t.finishTool(index, t.calls[index]); err != nil {
 					return err
@@ -90,7 +90,12 @@ func (t *streamTranslator) chatChoiceVal(choice oif.Value) error {
 	return nil
 }
 
-func (t *streamTranslator) responsesFrameVal(root oif.Value) error {
+type responsesStreamDecoder struct {
+	texts, refusals map[int]*strings.Builder
+	reasoning       map[responseSummaryKey]*strings.Builder
+}
+
+func (d *responsesStreamDecoder) responsesFrameVal(t *streamTranslator, root oif.Value) error {
 	if response := wire.Field(root, "response"); wire.Present(response) {
 		if response.Kind() != oif.Object {
 			return protocolError("expected response object")
@@ -106,7 +111,7 @@ func (t *streamTranslator) responsesFrameVal(root oif.Value) error {
 		if !present {
 			return protocolError("Responses argument snapshot has no tool call")
 		}
-		return t.responseToolSnapshotValues(index, call.id, call.name, wire.StringValue(wire.Field(root, "arguments")))
+		return d.responseToolSnapshotValues(t, index, call.id, call.name, wire.StringValue(wire.Field(root, "arguments")))
 	case "response.output_item.done":
 		item := wire.Field(root, "item")
 		if t.target != wire.Responses {
@@ -115,7 +120,7 @@ func (t *streamTranslator) responsesFrameVal(root oif.Value) error {
 			}
 		}
 		index, _ := wire.Position(wire.Field(root, "output_index"))
-		return t.responseItemSnapshotVal(index, item)
+		return d.responseItemSnapshotVal(t, index, item)
 	case "response.completed", "response.incomplete":
 		response := wire.Field(root, "response")
 		if t.target != wire.Responses {
@@ -125,36 +130,36 @@ func (t *streamTranslator) responsesFrameVal(root oif.Value) error {
 		}
 		output := wire.Field(response, "output")
 		for index := range output.Len() {
-			if err := t.responseItemSnapshotVal(index, output.Elem(index)); err != nil {
+			if err := d.responseItemSnapshotVal(t, index, output.Elem(index)); err != nil {
 				return err
 			}
 		}
 		return nil
 	case "response.reasoning_summary_text.delta":
 		outputIndex, summaryIndex := responseSummaryIndexes(root)
-		return t.responseReasoningDelta(responseSummaryKey{output: outputIndex, index: summaryIndex}, wire.StringValue(wire.Field(root, "delta")))
+		return d.responseReasoningDelta(t, responseSummaryKey{output: outputIndex, index: summaryIndex}, wire.StringValue(wire.Field(root, "delta")))
 	case "response.reasoning_summary_text.done":
 		outputIndex, summaryIndex := responseSummaryIndexes(root)
-		return t.responseReasoningSnapshot(responseSummaryKey{output: outputIndex, index: summaryIndex}, wire.StringValue(wire.Field(root, "text")))
+		return d.responseReasoningSnapshot(t, responseSummaryKey{output: outputIndex, index: summaryIndex}, wire.StringValue(wire.Field(root, "text")))
 	case "response.reasoning_text.delta":
 		outputIndex, contentIndex := responseReasoningIndexes(root, "content_index")
-		return t.responseReasoningDelta(responseSummaryKey{output: outputIndex, index: contentIndex, content: true}, wire.StringValue(wire.Field(root, "delta")))
+		return d.responseReasoningDelta(t, responseSummaryKey{output: outputIndex, index: contentIndex, content: true}, wire.StringValue(wire.Field(root, "delta")))
 	case "response.reasoning_text.done":
 		outputIndex, contentIndex := responseReasoningIndexes(root, "content_index")
-		return t.responseReasoningSnapshot(responseSummaryKey{output: outputIndex, index: contentIndex, content: true}, wire.StringValue(wire.Field(root, "text")))
+		return d.responseReasoningSnapshot(t, responseSummaryKey{output: outputIndex, index: contentIndex, content: true}, wire.StringValue(wire.Field(root, "text")))
 	case "response.reasoning_summary_part.added", "response.reasoning_summary_part.done":
 		outputIndex, summaryIndex := responseSummaryIndexes(root)
 		part := wire.Field(root, "part")
 		if wire.StringValue(wire.Field(part, "type")) != "summary_text" {
 			return nil
 		}
-		return t.responseReasoningSnapshot(responseSummaryKey{output: outputIndex, index: summaryIndex}, wire.StringValue(wire.Field(part, "text")))
+		return d.responseReasoningSnapshot(t, responseSummaryKey{output: outputIndex, index: summaryIndex}, wire.StringValue(wire.Field(part, "text")))
 	case "response.refusal.delta":
 		index, _ := wire.Position(wire.Field(root, "output_index"))
-		return t.responseRefusalDelta(index, wire.StringValue(wire.Field(root, "delta")))
+		return d.responseRefusalDelta(t, index, wire.StringValue(wire.Field(root, "delta")))
 	case "response.output_text.delta":
 		index, _ := wire.Position(wire.Field(root, "output_index"))
-		return t.responseTextDelta(index, wire.StringValue(wire.Field(root, "delta")))
+		return d.responseTextDelta(t, index, wire.StringValue(wire.Field(root, "delta")))
 	case "response.output_item.added":
 		item := wire.Field(root, "item")
 		if item.Kind() == oif.Object && t.target != wire.Responses {
@@ -164,7 +169,7 @@ func (t *streamTranslator) responsesFrameVal(root oif.Value) error {
 		}
 		if wire.StringValue(wire.Field(item, "type")) == "reasoning" {
 			index, _ := wire.Position(wire.Field(root, "output_index"))
-			return t.responseReasoningItemSnapshot(index, item)
+			return d.responseReasoningItemSnapshot(t, index, item)
 		}
 		if wire.StringValue(wire.Field(item, "type")) == "function_call" {
 			index, _ := wire.Position(wire.Field(root, "output_index"))
@@ -177,12 +182,12 @@ func (t *streamTranslator) responsesFrameVal(root oif.Value) error {
 	return nil
 }
 
-func (t *streamTranslator) responseItemSnapshotVal(index int, item oif.Value) error {
+func (d *responsesStreamDecoder) responseItemSnapshotVal(t *streamTranslator, index int, item oif.Value) error {
 	switch wire.StringValue(wire.Field(item, "type")) {
 	case "function_call":
-		return t.responseToolSnapshotValues(index, wire.StringValue(wire.Field(item, "call_id")), wire.StringValue(wire.Field(item, "name")), wire.StringValue(wire.Field(item, "arguments")))
+		return d.responseToolSnapshotValues(t, index, wire.StringValue(wire.Field(item, "call_id")), wire.StringValue(wire.Field(item, "name")), wire.StringValue(wire.Field(item, "arguments")))
 	case "reasoning":
-		return t.responseReasoningItemSnapshot(index, item)
+		return d.responseReasoningItemSnapshot(t, index, item)
 	case "message":
 		var text, refusal strings.Builder
 		content := wire.Field(item, "content")
@@ -195,9 +200,56 @@ func (t *streamTranslator) responseItemSnapshotVal(index int, item oif.Value) er
 				refusal.WriteString(wire.StringValue(wire.Field(part, "refusal")))
 			}
 		}
-		return t.responseMessageSnapshotValues(index, text.String(), refusal.String())
+		return d.responseMessageSnapshotValues(t, index, text.String(), refusal.String())
 	}
 	return nil
+}
+
+func responseBuffer(buffers map[int]*strings.Builder, index int) *strings.Builder {
+	buffer := buffers[index]
+	if buffer == nil {
+		buffer = &strings.Builder{}
+		buffers[index] = buffer
+	}
+	return buffer
+}
+
+func (d *responsesStreamDecoder) responseToolSnapshotValues(t *streamTranslator, index int, id, name, arguments string) error {
+	if id == "" || name == "" {
+		return protocolError("incomplete translated tool identity")
+	}
+	if _, err := object([]byte(arguments)); err != nil {
+		return protocolError("incomplete translated tool arguments")
+	}
+	call := t.calls[index]
+	if call == nil {
+		return t.toolDelta(index, id, name, arguments)
+	}
+	if call.id != id || call.name != name || !strings.HasPrefix(arguments, call.arguments.String()) {
+		return protocolError("translated tool snapshot disagrees with deltas")
+	}
+	return t.toolDelta(index, "", "", strings.TrimPrefix(arguments, call.arguments.String()))
+}
+
+func (d *responsesStreamDecoder) responseTextDelta(t *streamTranslator, index int, text string) error {
+	responseBuffer(d.texts, index).WriteString(text)
+	return t.textDelta(text)
+}
+
+func (d *responsesStreamDecoder) responseRefusalDelta(t *streamTranslator, index int, text string) error {
+	responseBuffer(d.refusals, index).WriteString(text)
+	return t.refusalDelta(text)
+}
+
+func (d *responsesStreamDecoder) responseMessageSnapshotValues(t *streamTranslator, index int, text, refusal string) error {
+	texts, refusals := responseBuffer(d.texts, index), responseBuffer(d.refusals, index)
+	if !strings.HasPrefix(text, texts.String()) || !strings.HasPrefix(refusal, refusals.String()) {
+		return protocolError("Responses message snapshot disagrees with streamed deltas")
+	}
+	if err := d.responseTextDelta(t, index, text[texts.Len():]); err != nil {
+		return err
+	}
+	return d.responseRefusalDelta(t, index, refusal[refusals.Len():])
 }
 
 func validateResponsesOutputValue(response oif.Value) error {
@@ -379,99 +431,4 @@ func (t *streamTranslator) bedrockFrameVal(kind string, root oif.Value) error {
 		}
 	}
 	return nil
-}
-
-func (t *streamTranslator) emitToolBlock(index int, call *streamCall, partial string) error {
-	block, opened := t.blocks[index]
-	if !opened {
-		block = t.nextBlock
-		t.nextBlock++
-		t.blocks[index] = block
-		switch t.target {
-		case wire.Anthropic:
-			if e := t.send("content_block_start", Object{"type": raw("content_block_start"), "index": raw(block), "content_block": raw(map[string]any{"type": "tool_use", "id": call.id, "name": call.name, "input": map[string]any{}})}); e != nil {
-				return e
-			}
-		case wire.Responses:
-			if e := t.send("response.output_item.added", Object{"type": raw("response.output_item.added"), "output_index": raw(block), "item": raw(map[string]any{"type": "function_call", "id": "fc_" + call.id, "call_id": call.id, "name": call.name, "arguments": "", "status": "in_progress"})}); e != nil {
-				return e
-			}
-		}
-	}
-	if partial == "" {
-		return nil
-	}
-	switch t.target {
-	case wire.Anthropic:
-		return t.emitAnthropicToolDelta(block, partial)
-	case wire.Responses:
-		return t.emitResponsesToolDelta(call.id, block, partial)
-	}
-	return nil
-}
-
-func (t *streamTranslator) finishAnthropic(summary *wire.Completion) error {
-	for i := 0; i < t.nextBlock; i++ {
-		if e := t.send("content_block_stop", Object{"type": raw("content_block_stop"), "index": raw(i)}); e != nil {
-			return e
-		}
-	}
-	reason := toAnthropicFinish(summary.FinishReason, summary.Refusal)
-	f := Object{"type": raw("message_delta"), "delta": raw(map[string]any{"stop_reason": reason, "stop_sequence": nil})}
-	if summary.Usage != nil {
-		f["usage"] = raw(buildRenderAnthUsage(summary.Usage))
-	}
-	if e := t.send("message_delta", f); e != nil {
-		return e
-	}
-	return t.send("message_stop", Object{"type": raw("message_stop")})
-}
-
-func (t *streamTranslator) finishResponses(summary *wire.Completion) error {
-	output := make([]Object, t.nextBlock)
-	if t.textBlock != nil {
-		index := *t.textBlock
-		part := Object{"type": raw("output_text"), "text": raw(t.text.String()), "annotations": raw([]any{})}
-		if e := t.send("response.output_text.done", Object{"type": raw("response.output_text.done"), "item_id": raw("msg_" + t.id), "output_index": raw(index), "content_index": raw(0), "text": raw(t.text.String())}); e != nil {
-			return e
-		}
-		if e := t.send("response.content_part.done", Object{"type": raw("response.content_part.done"), "item_id": raw("msg_" + t.id), "output_index": raw(index), "content_index": raw(0), "part": raw(part)}); e != nil {
-			return e
-		}
-		output[index] = Object{"id": raw("msg_" + t.id), "type": raw("message"), "role": raw("assistant"), "status": raw("completed"), "content": raw([]Object{part})}
-	}
-	for _, i := range slices.Sorted(maps.Keys(t.calls)) {
-		call := t.calls[i]
-		index := t.blocks[i]
-		if e := t.send("response.function_call_arguments.done", Object{"type": raw("response.function_call_arguments.done"), "item_id": raw("fc_" + call.id), "output_index": raw(index), "arguments": raw(call.arguments.String())}); e != nil {
-			return e
-		}
-		output[index] = Object{"id": raw("fc_" + call.id), "type": raw("function_call"), "status": raw("completed"), "call_id": raw(call.id), "name": raw(call.name), "arguments": raw(call.arguments.String())}
-	}
-	if e := t.finishRefusal(output); e != nil {
-		return e
-	}
-	for i, item := range output {
-		if e := t.send("response.output_item.done", Object{"type": raw("response.output_item.done"), "output_index": raw(i), "item": raw(item)}); e != nil {
-			return e
-		}
-	}
-	items := make([]any, len(output))
-	for i, item := range output {
-		if item != nil {
-			items[i] = item
-		}
-	}
-	status, incomplete := toResponsesStatus(summary.FinishReason)
-	response := renderRespOut{
-		ID:                summary.UpstreamID,
-		IncompleteDetails: incomplete,
-		Model:             t.route,
-		Object:            "response",
-		Output:            items,
-		Status:            status,
-		Usage:             buildRenderRespUsage(summary.Usage),
-	}
-	kind := "response." + status
-	return t.send(kind, Object{"type": raw(kind), "response": raw(response)})
 }

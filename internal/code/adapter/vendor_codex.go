@@ -14,7 +14,7 @@ func codexVendor() Vendor {
 		credential: codexCredential,
 		compatibilityOriginator: func(route code.Route) string {
 			if route.CodexCLIIdentity {
-				return "codex_cli_rs"
+				return code.CodexOriginator
 			}
 			return ""
 		},

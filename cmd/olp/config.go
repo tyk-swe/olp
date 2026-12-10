@@ -35,58 +35,77 @@ func (m Mode) Management() bool { return m == All || m == Control }
 func (m Mode) Inference() bool  { return m == All || m == Gateway }
 
 type Config struct {
-	Mode                      Mode
-	Hostname                  string
-	DatabaseURL               string
-	DatabaseReadURL           string
-	Region                    string
-	DatabaseMaxConnections    int
-	ValkeyURL                 string
-	ValkeyCAFile              string
-	CacheValkeyURL            string
-	CacheValkeyCAFile         string
-	ListenAddr                string
-	ObservabilityListenAddr   string
-	PublicOrigin              string
-	LocalLoginEnabled         bool
-	GatewayCORSAllowedOrigins []string
-	MaxInlineMediaItems       int
-	MaxInlineMediaItemBytes   int64
-	MaxInlineMediaTotalBytes  int64
-	ConsoleDir                string
-	MediaSpoolDir             string
-	MediaSpoolCapacityBytes   int64
-	AuthHMACKeyFile           string
-	BootstrapTokenFile        string
-	MasterKeyFile             string
-	ConnectorConfigFile       string
-	MCPExecutableDir          string
-	RuntimeDatabaseRole       string
-	LogLevel                  slog.Level
-	RequestTimeout            time.Duration
-	StartupTimeout            time.Duration
-	ShutdownTimeout           time.Duration
-	// Inference and provider egress bounds; names mirror the reference settings.
+	Mode              Mode
+	Hostname          string
+	Region            string
+	LocalLoginEnabled bool
+	MCPExecutableDir  string
+	Database          DatabaseConfig
+	Valkey            ValkeyConfig
+	HTTP              HTTPConfig
+	Admission         AdmissionConfig
+	Media             MediaConfig
+	Egress            EgressConfig
+	Telemetry         TelemetryConfig
+	Secrets           SecretsConfig
+	Timeouts          TimeoutsConfig
+}
+
+type DatabaseConfig struct {
+	URL            string
+	ReadURL        string
+	MaxConnections int
+	RuntimeRole    string
+}
+
+type ValkeyConfig struct {
+	URL         string
+	CAFile      string
+	CacheURL    string
+	CacheCAFile string
+}
+
+type HTTPConfig struct {
+	ListenAddr                    string
+	ObservabilityListenAddr       string
+	PublicOrigin                  string
+	ConsoleDir                    string
+	GatewayCORSAllowedOrigins     []string
 	TrustedProxyCIDRs             []netip.Prefix
 	ManagementAllowedCIDRs        []netip.Prefix
-	ProviderEgressAllowCIDRs      []netip.Prefix
-	ProviderEgressAllowHTTPHosts  []string
 	MaxConnections                int
 	ConnectionMaxAgeSeconds       int
 	ConnectionDrainTimeoutSeconds int
-	MaxInFlightInference          int
-	MaxInFlightManagement         int
-	// A bounded admission queue holds inference work while the pool is full;
-	// a depth of zero answers 503 at once.
-	AdmissionQueueDepth      int
-	AdmissionQueueTimeout    time.Duration
-	MaxInFlightShadow        int
-	MaxJSONBodyBytes         int64
-	MaxMediaBodyBytes        int64
-	ProviderMaxResponseBytes int64
-	ProviderMaxEventBytes    int64
-	// Optional OTLP/HTTP trace export. Credentials live only in the headers
-	// file; ambient OTEL_* header variables are rejected at install time.
+	MaxJSONBodyBytes              int64
+}
+
+type AdmissionConfig struct {
+	MaxInFlightInference  int
+	MaxInFlightManagement int
+	MaxInFlightShadow     int
+	QueueDepth            int
+	QueueTimeout          time.Duration
+}
+
+type MediaConfig struct {
+	MaxInlineItems      int
+	MaxInlineItemBytes  int64
+	MaxInlineTotalBytes int64
+	SpoolDir            string
+	SpoolCapacityBytes  int64
+	MaxBodyBytes        int64
+}
+
+type EgressConfig struct {
+	ConnectorConfigFile string
+	AllowCIDRs          []netip.Prefix
+	AllowHTTPHosts      []string
+	MaxResponseBytes    int64
+	MaxEventBytes       int64
+}
+
+type TelemetryConfig struct {
+	LogLevel               slog.Level
 	OTLPTracesEndpoint     string
 	OTLPHeadersFile        string
 	TraceSampleRatio       float64
@@ -96,6 +115,18 @@ type Config struct {
 	TraceAcceptInbound     bool
 	MetricsTenantLabels    []string
 	MetricsSeriesCap       int
+}
+
+type SecretsConfig struct {
+	AuthHMACKeyFile    string
+	BootstrapTokenFile string
+	MasterKeyFile      string
+}
+
+type TimeoutsConfig struct {
+	Request  time.Duration
+	Startup  time.Duration
+	Shutdown time.Duration
 }
 
 // Parse gives flags precedence over environment variables. File-backed URLs are
@@ -118,7 +149,7 @@ func parseWithFlags(args []string, getenv func(string) string, output io.Writer,
 	c.Hostname = getenv("HOSTNAME")
 	f := flag.NewFlagSet("olp "+args[0], flag.ContinueOnError)
 	f.SetOutput(output)
-	v := registerConfigFlags(f, &c)
+	v := c.registerFlags(f)
 	var configurationFlags []*flag.Flag
 	f.VisitAll(func(v *flag.Flag) { configurationFlags = append(configurationFlags, v) })
 	if extraFlags != nil {
@@ -226,23 +257,74 @@ func secretURL(value, path, name string) (string, error) {
 	return strings.TrimSpace(string(data)), nil
 }
 
-func (c Config) spoolDirectory() string {
-	return cmp.Or(c.MediaSpoolDir, filepath.Join(os.TempDir(), "olp-media-spool"))
+func (c MediaConfig) spoolDirectory() string {
+	return cmp.Or(c.SpoolDir, filepath.Join(os.TempDir(), "olp-media-spool"))
 }
 
 func (c Config) Validate() error {
-	if c.CacheValkeyCAFile != "" && c.CacheValkeyURL == "" {
+	if err := c.Valkey.validateCache(); err != nil {
+		return err
+	}
+	if err := validateRegion(c.Region); err != nil {
+		return err
+	}
+	switch c.Mode {
+	case All, Gateway, Control, Worker:
+	default:
+		return errors.New("invalid process mode")
+	}
+	if err := c.Database.Validate(); err != nil {
+		return err
+	}
+	if err := c.Valkey.Validate(c.Mode); err != nil {
+		return err
+	}
+	if err := c.HTTP.Validate(c.Mode); err != nil {
+		return err
+	}
+	if err := c.Admission.Validate(); err != nil {
+		return err
+	}
+	if err := c.HTTP.validateCORS(); err != nil {
+		return err
+	}
+	if err := c.Media.validateInline(); err != nil {
+		return err
+	}
+	if err := c.HTTP.validateJSONBody(); err != nil {
+		return err
+	}
+	if err := c.Media.Validate(); err != nil {
+		return err
+	}
+	if err := c.Egress.Validate(); err != nil {
+		return err
+	}
+	if err := c.Telemetry.Validate(); err != nil {
+		return err
+	}
+	if c.MCPExecutableDir != "" && !filepath.IsAbs(c.MCPExecutableDir) {
+		return errors.New("OLP_MCP_EXECUTABLE_DIR must be an absolute path")
+	}
+	if err := c.Timeouts.Validate(); err != nil {
+		return err
+	}
+	return c.Admission.validateQueueTimeout()
+}
+
+func (c ValkeyConfig) validateCache() error {
+	if c.CacheCAFile != "" && c.CacheURL == "" {
 		return errors.New("OLP_CACHE_VALKEY_TLS_CA_FILE requires OLP_CACHE_VALKEY_URL")
 	}
-	if c.CacheValkeyURL != "" {
-		cacheURL, err := url.Parse(c.CacheValkeyURL)
+	if c.CacheURL != "" {
+		cacheURL, err := url.Parse(c.CacheURL)
 		if err != nil || cacheURL.Hostname() == "" || (cacheURL.Scheme != "redis" && cacheURL.Scheme != "rediss") || cacheURL.RawQuery != "" || cacheURL.Fragment != "" {
 			return errors.New("invalid OLP_CACHE_VALKEY_URL")
 		}
-		if c.CacheValkeyCAFile != "" && cacheURL.Scheme != "rediss" {
+		if c.CacheCAFile != "" && cacheURL.Scheme != "rediss" {
 			return errors.New("cache TLS trust requires rediss")
 		}
-		mainURL, _ := url.Parse(c.ValkeyURL)
+		mainURL, _ := url.Parse(c.URL)
 		port := func(u *url.URL) string {
 			if u.Port() != "" {
 				return u.Port()
@@ -253,51 +335,57 @@ func (c Config) Validate() error {
 			return errors.New("response cache requires a separate Valkey instance, not a logical database")
 		}
 	}
+	return nil
+}
 
-	if c.Region != "" {
-		if len(c.Region) > 100 {
+func validateRegion(region string) error {
+	if region != "" {
+		if len(region) > 100 {
 			return errors.New("OLP_REGION must be a valid region name")
 		}
-		for i, char := range c.Region {
+		for i, char := range region {
 			if char >= 'a' && char <= 'z' || char >= '0' && char <= '9' || i > 0 && (char == '.' || char == '_' || char == '-') {
 				continue
 			}
 			return errors.New("OLP_REGION must be a valid region name")
 		}
 	}
-	switch c.Mode {
-	case All, Gateway, Control, Worker:
-	default:
-		return errors.New("invalid process mode")
-	}
-	u, err := url.Parse(c.DatabaseURL)
+	return nil
+}
+
+func (c DatabaseConfig) Validate() error {
+	u, err := url.Parse(c.URL)
 	if err != nil || u == nil || (u.Scheme != "postgres" && u.Scheme != "postgresql") || u.Hostname() == "" {
 		return errors.New("OLP_DATABASE_URL must be a PostgreSQL URL")
 	}
-	if c.DatabaseReadURL != "" {
-		u, err := url.Parse(c.DatabaseReadURL)
+	if c.ReadURL != "" {
+		u, err := url.Parse(c.ReadURL)
 		if err != nil || (u.Scheme != "postgres" && u.Scheme != "postgresql") || u.Hostname() == "" {
 			return errors.New("OLP_DATABASE_READ_URL must be a PostgreSQL URL")
 		}
 	}
-	if c.DatabaseMaxConnections < 1 || c.DatabaseMaxConnections > 10000 {
+	if c.MaxConnections < 1 || c.MaxConnections > 10000 {
 		return errors.New("OLP_DATABASE_MAX_CONNECTIONS must be between 1 and 10000")
 	}
-	if c.Mode == Worker && c.ValkeyURL == "" {
-		return errors.New("OLP_VALKEY_URL is required for worker")
-	}
-	if c.ValkeyCAFile != "" && c.ValkeyURL == "" {
-		return errors.New("OLP_VALKEY_TLS_CA_FILE requires OLP_VALKEY_URL")
-	}
-	return c.validateServing()
+	return nil
 }
 
-func (c Config) validateServing() error {
+func (c ValkeyConfig) Validate(mode Mode) error {
+	if mode == Worker && c.URL == "" {
+		return errors.New("OLP_VALKEY_URL is required for worker")
+	}
+	if c.CAFile != "" && c.URL == "" {
+		return errors.New("OLP_VALKEY_TLS_CA_FILE requires OLP_VALKEY_URL")
+	}
+	return nil
+}
+
+func (c HTTPConfig) Validate(mode Mode) error {
 	private, err := netip.ParseAddrPort(c.ObservabilityListenAddr)
 	if err != nil {
 		return errors.New("OLP_OBSERVABILITY_LISTEN_ADDR must be an IP:port")
 	}
-	if c.Mode.Public() {
+	if mode.Public() {
 		public, err := netip.ParseAddrPort(c.ListenAddr)
 		if err != nil {
 			return errors.New("OLP_LISTEN_ADDR must be an IP:port")
@@ -313,45 +401,77 @@ func (c Config) validateServing() error {
 	if c.MaxConnections < 1 || c.MaxConnections > 100000 || c.ConnectionMaxAgeSeconds < 1 || c.ConnectionMaxAgeSeconds > 86400 || c.ConnectionDrainTimeoutSeconds < 1 || c.ConnectionDrainTimeoutSeconds > 600 {
 		return errors.New("invalid HTTP connection capacity, maximum age, or drain timeout")
 	}
+	return nil
+}
+
+func (c AdmissionConfig) Validate() error {
 	if c.MaxInFlightInference < 1 || c.MaxInFlightInference > 100000 {
 		return errors.New("OLP_HTTP_MAX_IN_FLIGHT_INFERENCE_REQUESTS must be between 1 and 100000")
 	}
 	if c.MaxInFlightManagement < 1 || c.MaxInFlightManagement > 100000 {
 		return errors.New("OLP_HTTP_MAX_IN_FLIGHT_MANAGEMENT_REQUESTS must be between 1 and 100000")
 	}
-	if c.AdmissionQueueDepth < 0 || c.AdmissionQueueDepth > 100000 {
+	if c.QueueDepth < 0 || c.QueueDepth > 100000 {
 		return errors.New("OLP_HTTP_ADMISSION_QUEUE_DEPTH must be between 0 and 100000")
 	}
 	if c.MaxInFlightShadow < 1 || c.MaxInFlightShadow > 100000 {
 		return errors.New("OLP_HTTP_MAX_IN_FLIGHT_SHADOW_REQUESTS must be between 1 and 100000")
 	}
+	return nil
+}
+
+func (c AdmissionConfig) validateQueueTimeout() error {
+	return validateTimeout("OLP_HTTP_ADMISSION_QUEUE_TIMEOUT", c.QueueTimeout, time.Minute)
+}
+
+func (c HTTPConfig) validateCORS() error {
 	for _, origin := range c.GatewayCORSAllowedOrigins {
 		u, err := url.Parse(origin)
 		if err != nil || u.Hostname() == "" || (u.Scheme != "https" && u.Scheme != "http") || u.User != nil || u.RawQuery != "" || u.Fragment != "" || u.Path != "" || strings.Contains(origin, "*") {
 			return errors.New("OLP_GATEWAY_CORS_ALLOWED_ORIGINS must contain exact HTTP(S) origins without paths or wildcards")
 		}
 	}
-	if c.MaxInlineMediaItems < 1 || c.MaxInlineMediaItems > 64 || c.MaxInlineMediaItemBytes < 1024 || c.MaxInlineMediaItemBytes > c.MaxInlineMediaTotalBytes || c.MaxInlineMediaTotalBytes > 64<<20 {
+	return nil
+}
+
+func (c MediaConfig) validateInline() error {
+	if c.MaxInlineItems < 1 || c.MaxInlineItems > 64 || c.MaxInlineItemBytes < 1024 || c.MaxInlineItemBytes > c.MaxInlineTotalBytes || c.MaxInlineTotalBytes > 64<<20 {
 		return errors.New("invalid inline media limits: require 1–64 items and 1 KiB <= item <= total <= 64 MiB")
 	}
+	return nil
+}
+
+func (c HTTPConfig) validateJSONBody() error {
 	if c.MaxJSONBodyBytes < 65536 || c.MaxJSONBodyBytes > 64<<20 {
 		return errors.New("OLP_HTTP_MAX_JSON_BODY_BYTES must be between 64 KiB and 64 MiB")
 	}
-	if c.MediaSpoolCapacityBytes < staging.MinCapacityBytes {
+	return nil
+}
+
+func (c MediaConfig) Validate() error {
+	if c.SpoolCapacityBytes < staging.MinCapacityBytes {
 		return errors.New("OLP_MEDIA_SPOOL_CAPACITY_BYTES must be at least 256 MiB")
 	}
-	if c.MaxMediaBodyBytes < 1<<20 || c.MaxMediaBodyBytes > surface.MaxBodyBytes {
+	if c.MaxBodyBytes < 1<<20 || c.MaxBodyBytes > surface.MaxBodyBytes {
 		return errors.New("OLP_HTTP_MAX_MEDIA_BODY_BYTES must be between 1 MiB and 1 GiB")
 	}
-	if c.MaxMediaBodyBytes > c.MediaSpoolCapacityBytes/2 {
+	if c.MaxBodyBytes > c.SpoolCapacityBytes/2 {
 		return errors.New("OLP_HTTP_MAX_MEDIA_BODY_BYTES must stay within half of the media spool capacity")
 	}
-	if c.ProviderMaxResponseBytes < 1<<20 || c.ProviderMaxResponseBytes > 256<<20 {
+	return nil
+}
+
+func (c EgressConfig) Validate() error {
+	if c.MaxResponseBytes < 1<<20 || c.MaxResponseBytes > 256<<20 {
 		return errors.New("OLP_PROVIDER_MAX_RESPONSE_BYTES must be between 1 MiB and 256 MiB")
 	}
-	if c.ProviderMaxEventBytes < 65536 || c.ProviderMaxEventBytes > c.ProviderMaxResponseBytes {
+	if c.MaxEventBytes < 65536 || c.MaxEventBytes > c.MaxResponseBytes {
 		return errors.New("OLP_PROVIDER_MAX_EVENT_BYTES must be between 64 KiB and the response cap")
 	}
+	return nil
+}
+
+func (c TelemetryConfig) Validate() error {
 	if c.TraceKeepSlowerThan < 0 {
 		return errors.New("OLP_TRACE_KEEP_SLOWER_THAN cannot be negative")
 	}
@@ -361,21 +481,28 @@ func (c Config) validateServing() error {
 	if c.MetricsSeriesCap < 64 || c.MetricsSeriesCap > 1000000 {
 		return errors.New("OLP_METRICS_SERIES_CAP must be between 64 and 1000000")
 	}
-	if c.MCPExecutableDir != "" && !filepath.IsAbs(c.MCPExecutableDir) {
-		return errors.New("OLP_MCP_EXECUTABLE_DIR must be an absolute path")
-	}
+	return nil
+}
+
+func (c TimeoutsConfig) Validate() error {
 	for _, setting := range []struct {
 		name       string
 		value, max time.Duration
 	}{
-		{"OLP_DEPENDENCY_REQUEST_TIMEOUT", c.RequestTimeout, time.Minute},
-		{"OLP_STARTUP_TIMEOUT", c.StartupTimeout, time.Minute},
-		{"OLP_SHUTDOWN_TIMEOUT", c.ShutdownTimeout, 10 * time.Minute},
-		{"OLP_HTTP_ADMISSION_QUEUE_TIMEOUT", c.AdmissionQueueTimeout, time.Minute},
+		{"OLP_DEPENDENCY_REQUEST_TIMEOUT", c.Request, time.Minute},
+		{"OLP_STARTUP_TIMEOUT", c.Startup, time.Minute},
+		{"OLP_SHUTDOWN_TIMEOUT", c.Shutdown, 10 * time.Minute},
 	} {
-		if setting.value < time.Millisecond || setting.value > setting.max {
-			return fmt.Errorf("%s must be between 1ms and %s", setting.name, setting.max)
+		if err := validateTimeout(setting.name, setting.value, setting.max); err != nil {
+			return err
 		}
+	}
+	return nil
+}
+
+func validateTimeout(name string, value, max time.Duration) error {
+	if value < time.Millisecond || value > max {
+		return fmt.Errorf("%s must be between 1ms and %s", name, max)
 	}
 	return nil
 }

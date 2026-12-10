@@ -84,7 +84,9 @@ func envelopePlaceholders(known func(name string) error) func(name string) error
 	}
 }
 
-func (e *envelope) wrap(body []byte, values map[string]string) []byte {
+func (e *envelope) wrap(body []byte, options map[string]string, model string) []byte {
+	values := templateValues("", options, nil)
+	values[modelValue] = model
 	var wrapped bytes.Buffer
 	wrapped.Grow(len(body) + 512)
 	wrapped.WriteByte('{')
@@ -145,48 +147,31 @@ func (s *envelopeStream) Read(p []byte) (int, error) {
 	return n, nil
 }
 
-func (c Config) envelope() *envelope {
-	if c.Plugin == nil {
+func (p *PluginProfile) requestEnvelope() *envelope {
+	if p == nil || p.hosting.envelope == nil || p.hosting.envelope.request == "" {
 		return nil
 	}
-	return c.Plugin.hosting.envelope
+	return p.hosting.envelope
 }
 
-func (c Config) envelopeValues(model string) map[string]string {
-	values := templateValues("", c.PluginOptions, nil)
-	values[modelValue] = c.Model(model)
-	return values
+func (p *PluginProfile) responseEnvelope() *envelope {
+	if p == nil || p.hosting.envelope == nil || p.hosting.envelope.response == "" {
+		return nil
+	}
+	return p.hosting.envelope
 }
 
-func (c Config) WrapRequest(body []byte, model string) []byte {
-	switch c.Kind {
-	case KindSageMaker:
-		return sagemakerBody(body)
-	case KindWatsonx:
-		return c.watsonxBody(body)
-	}
-	e := c.envelope()
-	if e == nil || e.request == "" {
-		return body
-	}
-	return e.wrap(body, c.envelopeValues(model))
-}
-
-func (c Config) UnwrapResponse(body []byte) []byte {
-	if c.Kind == KindWatsonx {
-		result, _ := watsonxResult(body, "chat.completion")
-		return result
-	}
-	e := c.envelope()
-	if e == nil || e.response == "" {
+func (p *PluginProfile) unwrapResponse(body []byte) []byte {
+	e := p.responseEnvelope()
+	if e == nil {
 		return body
 	}
 	return e.unwrap(body)
 }
 
-func (c Config) unwrapStream(reader io.Reader, maxEventBytes int) io.Reader {
-	e := c.envelope()
-	if e == nil || e.response == "" {
+func (p *PluginProfile) streamPayload(reader io.Reader, maxEventBytes int) io.Reader {
+	e := p.responseEnvelope()
+	if e == nil {
 		return reader
 	}
 	return &envelopeStream{envelope: e, events: sse.NewDecoder(reader, maxEventBytes)}
@@ -275,13 +260,13 @@ func (r rewrite) change(request oif.Document) (oif.Change, bool, error) {
 	return oif.Change{}, false, nil
 }
 
-func (c Config) Rewrite(prepared oif.Prepared) (oif.Prepared, error) {
-	if c.Plugin == nil || len(c.Plugin.hosting.rewrites) == 0 {
+func (p *PluginProfile) rewrite(prepared oif.Prepared, profileID string) (oif.Prepared, error) {
+	if p == nil || len(p.hosting.rewrites) == 0 {
 		return prepared, nil
 	}
 	document := prepared.Document()
 	var applied []oif.Provenance
-	for _, r := range c.Plugin.hosting.rewrites {
+	for _, r := range p.hosting.rewrites {
 		change, changed, err := r.change(document)
 		if err != nil {
 			return oif.Prepared{}, err
@@ -297,7 +282,7 @@ func (c Config) Rewrite(prepared oif.Prepared) (oif.Prepared, error) {
 	if len(applied) == 0 {
 		return prepared, nil
 	}
-	rewritten, err := oif.PrepareDestination(prepared.Request(), prepared.Descriptor(), document, hostingRewrite, "declared rewrites of plugin profile "+c.ProfileID)
+	rewritten, err := oif.PrepareDestination(prepared.Request(), prepared.Descriptor(), document, hostingRewrite, "declared rewrites of plugin profile "+profileID)
 	if err != nil {
 		return oif.Prepared{}, err
 	}

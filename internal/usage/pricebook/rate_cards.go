@@ -183,14 +183,8 @@ func LoadCardPricesByRevisions(ctx context.Context, q database.Queryer, revision
 	if len(revisionIDs) == 0 {
 		return nil, nil
 	}
-	rows, err := q.Query(ctx, `SELECT rate_card_revision_id::text, provider_kind, vendor_id, model, operation,
-        input_per_million::text, cached_input_per_million::text, cache_write_input_per_million::text,
-        cache_write_5m_input_per_million::text, cache_write_1h_input_per_million::text,
-        output_per_million::text, audio_input_per_million::text, cached_audio_input_per_million::text,
-        audio_output_per_million::text, image_input_per_million::text, cached_image_input_per_million::text,
-        image_output_per_million::text, unit_price::text, per_request::text, batch_multiplier::text,
-        tool_calls::text, tiers::text, windows::text, btrim(currency), training_per_million::text, storage_per_gib_day::text, cache_storage_per_million_token_hour::text, container_per_session::text
-    FROM olp.rate_card_prices
+	rows, err := q.Query(ctx, `SELECT rate_card_revision_id::text, NULL::text, `+rates.PriceRowColumns+`
+    FROM olp.rate_card_prices p
     WHERE rate_card_revision_id = ANY($1::uuid[])
     ORDER BY rate_card_revision_id, provider_kind, vendor_id, model, operation`, revisionIDs)
 	if err != nil {
@@ -200,24 +194,11 @@ func LoadCardPricesByRevisions(ctx context.Context, q database.Queryer, revision
 	byRevision := make(map[string][]rates.Price, len(revisionIDs))
 	for rows.Next() {
 		var revisionID string
-		var p rates.Price
-		var toolCalls, tiers, windows, containerSessions *string
-		if err = rows.Scan(&revisionID, &p.ProviderKind, &p.VendorID, &p.Model, &p.Operation,
-			&p.InputPerMillion, &p.CachedInputPerMillion, &p.CacheWriteInputPerMillion,
-			&p.CacheWrite5MInputPerMillion, &p.CacheWrite1HInputPerMillion,
-			&p.OutputPerMillion, &p.AudioInputPerMillion, &p.CachedAudioInputPerMillion,
-			&p.AudioOutputPerMillion, &p.ImageInputPerMillion, &p.CachedImageInputPerMillion,
-			&p.ImageOutputPerMillion, &p.UnitPrice, &p.PerRequest, &p.BatchMultiplier,
-			&toolCalls, &tiers, &windows, &p.Currency, &p.TrainingPerMillion, &p.StoragePerGiBDay, &p.CacheStoragePerMillionTokenHour, &containerSessions); err != nil {
+		p, err := rates.ScanPriceRow(rows, "rate card", &revisionID)
+		if err != nil {
 			return nil, err
 		}
-		if err = rates.DecodeContainerRates(&p, containerSessions); err != nil {
-			return nil, err
-		}
-		if err = rates.UnmarshalPriceComponents(&p, toolCalls, tiers, windows, "rate card"); err != nil {
-			return nil, err
-		}
-		byRevision[revisionID] = append(byRevision[revisionID], p)
+		byRevision[revisionID] = append(byRevision[revisionID], *p)
 	}
 	return byRevision, rows.Err()
 }
@@ -342,4 +323,30 @@ func InstallationCurrency(ctx context.Context, q database.Queryer) (string, erro
 	err := q.QueryRow(ctx,
 		"SELECT COALESCE((SELECT btrim(currency) FROM olp.pricing_currency WHERE singleton), 'USD')").Scan(&currency)
 	return currency, err
+}
+
+type CardInForce struct {
+	ID           string
+	Organization *string
+	Project      *string
+	RevisionID   *string
+	Markup       *string
+}
+
+func ReadCardsInForce(ctx context.Context, q database.Queryer) ([]CardInForce, error) {
+	rows, err := q.Query(ctx, `SELECT c.id::text,
+ (SELECT name FROM olp.organizations WHERE id=c.organization_id),
+ (SELECT name FROM olp.projects WHERE id=c.project_id),
+ rev.id::text, rev.markup::text
+ FROM olp.rate_cards c
+ LEFT JOIN LATERAL (
+  SELECT r.id, r.markup FROM olp.rate_card_revisions r
+  WHERE r.rate_card_id=c.id AND r.effective_at<=now()
+  ORDER BY r.effective_at DESC,r.revision DESC LIMIT 1
+ ) rev ON true
+ ORDER BY c.id`)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowToStructByPos[CardInForce])
 }

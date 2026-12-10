@@ -10,7 +10,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/promotion"
-	"github.com/tyk-swe/olp/internal/resources/retrieval"
+	"github.com/tyk-swe/olp/internal/retrieval"
 )
 
 const (
@@ -23,8 +23,8 @@ func Planner(desired Desired) promotion.Planner {
 	if len(desired.Bindings) == 0 {
 		return promotion.Planner{}
 	}
-	return promotion.Planner{Plan: func(ctx context.Context, q database.Queryer) ([]promotion.Item, error) {
-		lookup, err := readInstalled(ctx, q)
+	return promotion.Planner{Plan: func(ctx context.Context, q database.Queryer, directory promotion.Directory) ([]promotion.Item, error) {
+		lookup, err := readInstalled(ctx, q, directory)
 		if err != nil {
 			return nil, err
 		}

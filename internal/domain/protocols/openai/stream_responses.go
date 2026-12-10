@@ -139,3 +139,12 @@ func (s *responsesStream) finish() (*wire.Completion, error) {
 	}
 	return s.c, s.terminalErr
 }
+
+func ResponseEventRequiresIdentity(doc oif.Document) bool {
+	kind, found := doc.Root().Lookup("type")
+	if !found {
+		return false
+	}
+	name, valid := kind.Text()
+	return valid && (name == "response.created" || name == "response.in_progress" || name == "response.queued")
+}

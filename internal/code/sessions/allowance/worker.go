@@ -25,8 +25,6 @@ const (
 	readTimeout      = 30 * time.Second
 	readsPerPass     = 50
 	allowanceLockID  = int64(0x4f4c505f414c5752)
-	codexUserAgent   = "codex_cli_rs/0.172.0 (Mac OS 26.5.2; arm64) Apple_Terminal/455"
-	codexOriginator  = "codex_cli_rs"
 	minimaxUserAgent = "claude-cli/2.1.332 (external, cli)"
 )
 
@@ -247,8 +245,8 @@ func (r *Reader) fetchCodex(ctx context.Context, entry DueAccount, now time.Time
 	}
 	headers := auth.Headers.Clone()
 	headers.Set("Accept", "application/json")
-	headers.Set("User-Agent", codexUserAgent)
-	headers.Set("Originator", codexOriginator)
+	headers.Set("User-Agent", code.CodexCLIUserAgent)
+	headers.Set("Originator", code.CodexOriginator)
 	body, ok := r.fetchJSON(ctx, entry, UsageURL, headers)
 	if !ok {
 		return code.Allowance{}, false

@@ -54,9 +54,9 @@ func (l *Ledger) Budget(authority keyauthority.Authority) keyauthority.Authority
 	budgeted.LookupID = cmp.Or(authority.LookupID, "lookupgolden")
 	budgeted.Policy.ResponseMetadata = true
 	budgeted.Policy.DailyCostLimit = new(limit)
-	budgeted.BudgetGroupID = new(BudgetGroup)
-	budgeted.BudgetGroupDailyCostLimit = new(limit)
-	budgeted.BudgetGroupCostBasis = string(limits.BasisCharge)
+	budgeted.BudgetGroup.ID = new(BudgetGroup)
+	budgeted.BudgetGroup.Limits.DailyCostLimit = new(limit)
+	budgeted.BudgetGroup.Limits.CostBasis = string(limits.BasisCharge)
 	return budgeted
 }
 
@@ -94,8 +94,8 @@ func Inputs(t testing.TB, snapshot *routing.Snapshot, operations ...string) *sig
 					RevisionID: priceID, Revision: 1, EffectiveAt: effective,
 					Price: rates.Price{
 						ProviderKind: string(provider.Kind), Model: model, Operation: operation,
-						InputPerMillion: new("2000"), OutputPerMillion: new("8000"),
-						UnitPrice: new("0.04"), PerRequest: new("0.01"), StoragePerGiBDay: new("0.10"), Currency: "USD",
+						TokenRates: rates.TokenRates{InputPerMillion: new("2000"), OutputPerMillion: new("8000")},
+						UnitPrice:  new("0.04"), PerRequest: new("0.01"), StoragePerGiBDay: new("0.10"), Currency: "USD",
 					},
 				}))
 			}

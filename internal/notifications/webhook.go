@@ -7,7 +7,7 @@ import (
 	"github.com/tyk-swe/olp/internal/platform/egress"
 )
 
-func parseWebhook(policy *egress.Policy, d destination) (endpoint[signingKey], error) {
+func parseWebhook(policy *egress.Policy, d Destination) (endpoint[signingKey], error) {
 	if _, err := decodeKnownFields[struct{}](d.Configuration); err != nil {
 		return nil, err
 	}

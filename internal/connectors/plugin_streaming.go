@@ -28,11 +28,19 @@ func aggregated(dialect string) bool {
 }
 
 func (c Config) ForcesStreaming() bool {
-	return c.Plugin != nil && c.Plugin.hosting.forceStreaming
+	return c.Plugin.forcesStreaming()
 }
 
 func (c Config) StreamRequest(prepared oif.Prepared) (oif.Prepared, error) {
-	if stream, _ := prepared.Document().Lookup("/stream"); !c.ForcesStreaming() || stream.Raw() == "true" {
+	return c.Plugin.streamRequest(prepared, c.ProfileID)
+}
+
+func (p *PluginProfile) forcesStreaming() bool {
+	return p != nil && p.hosting.forceStreaming
+}
+
+func (p *PluginProfile) streamRequest(prepared oif.Prepared, profileID string) (oif.Prepared, error) {
+	if stream, _ := prepared.Document().Lookup("/stream"); !p.forcesStreaming() || stream.Raw() == "true" {
 		return prepared, nil
 	}
 	change := oif.Change{Pointer: "/stream", Value: "true", Origin: forcedStreaming, Reason: "forced upstream streaming of the plugin profile's hosting adaptation"}
@@ -40,7 +48,7 @@ func (c Config) StreamRequest(prepared oif.Prepared) (oif.Prepared, error) {
 	if err != nil {
 		return oif.Prepared{}, err
 	}
-	streamed, err := oif.PrepareDestination(prepared.Request(), prepared.Descriptor(), document, forcedStreaming, "forced upstream streaming of plugin profile "+c.ProfileID)
+	streamed, err := oif.PrepareDestination(prepared.Request(), prepared.Descriptor(), document, forcedStreaming, "forced upstream streaming of plugin profile "+profileID)
 	if err != nil {
 		return oif.Prepared{}, err
 	}

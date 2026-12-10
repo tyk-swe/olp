@@ -6,7 +6,6 @@ import (
 	"log/slog"
 	"net/http"
 	"slices"
-	"sync"
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
@@ -47,54 +46,126 @@ func (w workerFeed) close(context.Context) error {
 	return nil
 }
 
-type lifetimes struct {
-	root           context.Context
-	stop           context.CancelCauseFunc
-	auxiliary      context.Context
-	stopAuxiliary  context.CancelFunc
-	delivery       context.Context
-	stopDelivery   context.CancelFunc
-	workers        context.Context
-	stopWorkers    context.CancelFunc
-	probes         context.Context
-	stopProbes     context.CancelFunc
-	requests       context.Context
-	cancelRequests context.CancelFunc
+type taskGroup struct {
+	name string
+	ctx  context.Context
+	stop context.CancelFunc
+	done []<-chan struct{}
 }
 
-func newLifetimes(ctx context.Context, stop context.CancelCauseFunc) lifetimes {
+func newTaskGroup(parent context.Context, name string) taskGroup {
+	ctx, stop := context.WithCancel(parent)
+	return taskGroup{name: name, ctx: ctx, stop: stop}
+}
+
+func (g *taskGroup) wait(ctx context.Context, log *slog.Logger) bool {
+	for _, done := range g.done {
+		select {
+		case <-done:
+			continue
+		default:
+		}
+		select {
+		case <-done:
+		case <-ctx.Done():
+			log.Warn("shutdown budget reached before the plane closed", "plane", g.name)
+			return false
+		}
+	}
+	return true
+}
+
+type namedCloser struct {
+	name  string
+	close func(context.Context) error
+}
+
+type lifecycle struct {
+	root           context.Context
+	stop           context.CancelCauseFunc
+	requests       context.Context
+	cancelRequests context.CancelFunc
+	supervise      func(func()) func()
+
+	auxiliary taskGroup
+	overlaps  taskGroup
+	probes    taskGroup
+	delivery  taskGroup
+	workers   taskGroup
+
+	logger      *slog.Logger
+	budget      time.Duration
+	deadline    time.Time
+	resources   []namedCloser
+	traces      *telemetry.Handle
+	closeAssets func() error
+}
+
+func newLifecycle(ctx context.Context, stop context.CancelCauseFunc, budget time.Duration, log *slog.Logger, traces *telemetry.Handle) *lifecycle {
 	detached := context.WithoutCancel(ctx)
-	auxiliary, stopAuxiliary := context.WithCancel(detached)
-	delivery, stopDelivery := context.WithCancel(detached)
-	workers, stopWorkers := context.WithCancel(detached)
-	probes, stopProbes := context.WithCancel(detached)
 	requests, cancelRequests := context.WithCancel(detached)
-	return lifetimes{
-		root: ctx, stop: stop,
-		auxiliary: auxiliary, stopAuxiliary: stopAuxiliary,
-		delivery: delivery, stopDelivery: stopDelivery,
-		workers: workers, stopWorkers: stopWorkers,
-		probes: probes, stopProbes: stopProbes,
-		requests: requests, cancelRequests: cancelRequests,
+	return &lifecycle{
+		root: ctx, stop: stop, requests: requests, cancelRequests: cancelRequests,
+		supervise: supervisor(log, stop),
+		auxiliary: newTaskGroup(detached, "background tasks"),
+		overlaps:  newTaskGroup(detached, "API key overlap recorder"),
+		probes:    newTaskGroup(detached, "health probes"),
+		delivery:  newTaskGroup(detached, "request metadata delivery"),
+		workers:   newTaskGroup(detached, "worker plane"),
+		logger:    log, budget: budget, traces: traces,
+	}
+}
+
+func (l *lifecycle) startTask(group *taskGroup, run func(context.Context)) {
+	done := make(chan struct{})
+	group.done = append(group.done, done)
+	task := l.supervise(func() { run(group.ctx) })
+	go func() {
+		defer close(done)
+		task()
+	}()
+}
+
+func (l *lifecycle) addResource(name string, close func(context.Context) error) {
+	l.resources = append(l.resources, namedCloser{name: name, close: close})
+}
+
+func (l *lifecycle) closeResources() {
+	if len(l.resources) > 0 {
+		if l.deadline.IsZero() {
+			l.deadline = time.Now().Add(l.budget)
+		}
+		ctx, cancel := context.WithDeadline(context.Background(), l.deadline)
+		defer cancel()
+		for _, resource := range slices.Backward(l.resources) {
+			closeDependency(ctx, l.logger, resource.name, resource.close)
+		}
+	}
+	if l.closeAssets != nil {
+		_ = l.closeAssets()
+	}
+	l.flushTraces()
+}
+
+func (l *lifecycle) flushTraces() {
+	if l.deadline.IsZero() {
+		l.deadline = time.Now().Add(5 * time.Second)
+	}
+	ctx, cancel := context.WithDeadline(context.Background(), l.deadline)
+	defer cancel()
+	if err := l.traces.Shutdown(ctx); err != nil {
+		l.logger.Warn("trace export did not flush cleanly", "error", err)
 	}
 }
 
 type running struct {
 	foundation
-	lifetimes
+	*lifecycle
 	serving   serving
 	feed      workerFeed
-	traces    *telemetry.Handle
 	reference *catalog.Signed
-	deadline  *time.Time
-	supervise func(func()) func()
-
-	background, delivered sync.WaitGroup
-	metadata              *delivery.DeliveryRun
-	overlapsStopped       chan struct{}
-	probesStopped         chan struct{}
-	workersStopped        func()
-	listeners             []boundListener
+	metadata  *delivery.DeliveryRun
+	listeners []boundListener
 }
 
 func (r *running) start(startup context.Context) error {
@@ -108,26 +179,22 @@ func (r *running) start(startup context.Context) error {
 
 func (r *running) startTasks() {
 	core, log := r.core, r.log
-	r.background.Go(r.supervise(func() {
-		if err := core.pluginHost.PreparePinned(r.auxiliary); err != nil && r.auxiliary.Err() == nil {
+	r.startTask(&r.auxiliary, func(ctx context.Context) {
+		if err := core.pluginHost.PreparePinned(ctx); err != nil && ctx.Err() == nil {
 			log.Warn("plugins could not be prepared", "error", err)
 		}
-	}))
+	})
 	// Authority must stay fresh while accepted requests drain, so
 	// polling outlives the listeners and stops once handlers finish.
 	core.rt.Start(context.WithoutCancel(r.root), r.grantRefreshed())
 	if r.serving.monitor != nil {
-		r.background.Go(r.supervise(func() { r.serving.monitor.Run(r.auxiliary) }))
+		r.startTask(&r.auxiliary, r.serving.monitor.Run)
 	}
 	if recorder := r.serving.overlaps; recorder != nil {
-		r.overlapsStopped = make(chan struct{})
-		r.background.Go(r.supervise(func() {
-			defer close(r.overlapsStopped)
-			recorder.Run(r.auxiliary)
-		}))
+		r.startTask(&r.overlaps, recorder.Run)
 	}
 	sources := r.observed()
-	r.background.Go(r.supervise(func() { r.health.Run(r.auxiliary, sources, log) }))
+	r.startTask(&r.auxiliary, func(ctx context.Context) { r.health.Run(ctx, sources, log) })
 }
 
 func (r *running) grantRefreshed() func(string, string) {
@@ -176,14 +243,14 @@ func (r *running) startDelivery(startup context.Context) error {
 		}
 		r.metadata = metadata
 	}
-	r.delivered.Go(r.supervise(func() { r.core.capturer.Run(r.delivery) }))
+	r.startTask(&r.delivery, r.core.capturer.Run)
 	if outage != nil {
-		r.background.Go(r.supervise(func() { outage.run(r.auxiliary) }))
+		r.startTask(&r.auxiliary, outage.Run)
 	}
 	if gw != nil {
 		// Circuits are shared with the fleet only through Valkey; without it
 		// this returns at once and local circuits alone decide.
-		r.background.Go(r.supervise(func() { gw.RunFleetHealth(r.auxiliary) }))
+		r.startTask(&r.auxiliary, gw.RunFleetHealth)
 	}
 	return nil
 }
@@ -197,15 +264,12 @@ func (r *running) startDelivery(startup context.Context) error {
 func (r *running) startWorkers() {
 	c, stores := r.config, r.stores
 	if c.Mode == Worker || c.Mode == All {
-		r.workersStopped = r.startRecoveryPlane()
+		r.startRecoveryPlane()
 	}
 	if prober := r.serving.prober; prober != nil {
-		stopped := make(chan struct{})
-		r.probesStopped = stopped
-		go r.supervise(func() {
-			defer close(stopped)
-			prober.Run(r.probes, probeCheckpoint(stores.pool, r.log, c.Region))
-		})()
+		r.startTask(&r.probes, func(ctx context.Context) {
+			prober.Run(ctx, probeCheckpoint(stores.pool, r.log, c.Region))
+		})
 	}
 }
 
@@ -216,8 +280,8 @@ func (r *running) listen(startup context.Context) error {
 	if err != nil {
 		return err
 	}
-	configs := slices.Concat([]listenerConfig{{name: "private", address: c.ObservabilityListenAddr, handler: private.ServeMux()}}, r.publicListener())
-	listeners, err := bindListeners(startup, configs, c, r.requests, r.log)
+	configs := slices.Concat([]listenerConfig{{name: "private", address: c.HTTP.ObservabilityListenAddr, handler: private.ServeMux()}}, r.publicListener())
+	listeners, err := bindListeners(startup, configs, c.HTTP, r.requests, r.log)
 	if err != nil {
 		return err
 	}
@@ -239,8 +303,8 @@ func (r *running) publicListener() []listenerConfig {
 		InferenceEnabled: c.Mode.Inference(),
 		Reject:           r.rejectOverload,
 	}
-	handler := Perimeter(c.PublicOrigin, managementNetwork(c.ManagementAllowedCIDRs, c.TrustedProxyCIDRs, pools.Wrap(r.traces.Middleware(r.stores.installation)(r.public))))
-	return []listenerConfig{{name: "public", address: c.ListenAddr, handler: handler}}
+	handler := Perimeter(c.HTTP.PublicOrigin, managementNetwork(c.HTTP.ManagementAllowedCIDRs, c.HTTP.TrustedProxyCIDRs, pools.Wrap(r.traces.Middleware(r.stores.installation)(r.public))))
+	return []listenerConfig{{name: "public", address: c.HTTP.ListenAddr, handler: handler}}
 }
 
 func (r *running) serve() error {
@@ -255,41 +319,52 @@ func (r *running) serve() error {
 }
 
 func (r *running) shutdown() {
-	c, log, accounting := r.config, r.log, r.serving.accounting
 	r.stop(nil)
-	*r.deadline = time.Now().Add(c.ShutdownTimeout)
-	shutdown, cancel := context.WithDeadline(context.Background(), *r.deadline)
+	r.deadline = time.Now().Add(r.budget)
+	ctx, cancel := context.WithDeadline(context.Background(), r.deadline)
 	defer cancel()
-	r.stopAuxiliary()
-	drainListeners(shutdown, r.listeners, accounting)
+
+	r.drainProducers(ctx)
+	r.drainDelivery(ctx)
+	r.stopBackground(ctx)
+	r.log.Info("process stopped", "mode", r.config.Mode)
+}
+
+func (r *running) drainProducers(ctx context.Context) {
+	accounting := r.serving.accounting
+	r.auxiliary.stop()
+	r.overlaps.stop()
+	drainListeners(ctx, r.listeners, accounting)
 	r.cancelRequests()
-	if r.overlapsStopped != nil && awaitPlane(shutdown, func() { <-r.overlapsStopped }, log, "API key overlap recorder") {
-		r.serving.overlaps.Flush(shutdown)
+	if recorder := r.serving.overlaps; recorder != nil && r.overlaps.wait(ctx, r.log) {
+		recorder.Flush(ctx)
 	}
-	r.drainShadows(shutdown)
-	drainProbes(shutdown, r.stopProbes, r.probesStopped, accounting, log)
-	// Accepted requests and probes have stopped producing while their live
-	// authority remained available. Runtime joins against the same budget.
-	if err := r.core.rt.StopContext(shutdown); err != nil {
-		log.Warn("shutdown budget reached before runtime stopped", "error", err)
+	r.drainShadows(ctx)
+	r.probes.stop()
+	if !r.probes.wait(ctx, r.log) && accounting != nil {
+		accounting.MarkUnclean()
 	}
+	if err := r.core.rt.StopContext(ctx); err != nil {
+		r.log.Warn("shutdown budget reached before runtime stopped", "error", err)
+	}
+}
+
+func (r *running) drainDelivery(ctx context.Context) {
 	if r.metadata != nil {
-		if err := r.metadata.Drain(shutdown); err != nil {
-			log.Warn("shutdown budget reached before request metadata drained", "error", err)
+		if err := r.metadata.Drain(ctx); err != nil {
+			r.log.Warn("shutdown budget reached before request metadata drained", "error", err)
 		}
 	}
-	r.stopDelivery()
-	awaitPlane(shutdown, r.delivered.Wait, log, "request metadata delivery")
-	r.stopWorkers()
-	if r.workersStopped != nil && !awaitPlane(shutdown, r.workersStopped, log, "worker plane") {
-		// A blocking stream read must be explicitly unblocked at deadline;
-		// closing it normally before cancellation races active consumers.
-		if r.feed.reader != nil {
-			closeDependency(r.deadline, c.ShutdownTimeout, log, "forced worker Valkey reader", r.feed.close)
-		}
+	r.delivery.stop()
+	r.delivery.wait(ctx, r.log)
+}
+
+func (r *running) stopBackground(ctx context.Context) {
+	r.workers.stop()
+	if !r.workers.wait(ctx, r.log) && r.feed.reader != nil {
+		closeDependency(ctx, r.log, "forced worker Valkey reader", r.feed.close)
 	}
-	awaitPlane(shutdown, r.background.Wait, log, "background tasks")
-	log.Info("process stopped", "mode", c.Mode)
+	r.auxiliary.wait(ctx, r.log)
 }
 
 func (r *running) drainShadows(shutdown context.Context) {
@@ -309,11 +384,8 @@ func (r *running) drainShadows(shutdown context.Context) {
 // close can still wait for an acquired connection whose owner failed to join.
 // Such closure remains owned in the background, but must not extend Run's
 // termination budget or be reported as proof that the task finished.
-func closeDependency(deadline *time.Time, budget time.Duration, log *slog.Logger, name string, close func(context.Context) error) {
-	if deadline.IsZero() {
-		*deadline = time.Now().Add(budget)
-	}
-	ctx, cancel := context.WithDeadline(context.Background(), *deadline)
+func closeDependency(ctx context.Context, log *slog.Logger, name string, close func(context.Context) error) {
+	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	done := make(chan error, 1)
 	go func() { done <- close(ctx) }()

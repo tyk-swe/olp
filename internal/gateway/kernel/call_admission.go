@@ -2,7 +2,6 @@ package kernel
 
 import (
 	"context"
-	"slices"
 	"time"
 
 	"github.com/tyk-swe/olp/internal/gateway/events"
@@ -29,7 +28,7 @@ func (s *Server) reserveSystemBudgets(ctx context.Context, x *Call) *fault.Error
 	x.authority.InstallationBudget = authority.InstallationBudget
 	x.authority.ProjectBudget = authority.ProjectBudget
 	x.authority.ProjectAttributionBudgets = authority.ProjectAttributionBudgets
-	authority.Attribution = x.attribution
+	authority = authority.WithRequestContext(x.attribution, authority.EndUserDigest)
 
 	if x.callerCostExempt() {
 		authority = quota.WithoutCostBudgets(authority)
@@ -49,14 +48,14 @@ func (x *Call) AdmissionAuthority(authority keyauthority.Authority) keyauthority
 	if x == nil {
 		return authority
 	}
-	authority.Attribution = x.attribution
+	current := authority.WithRequestContext(x.attribution, authority.EndUserDigest)
 	if x.retainedAdmission != nil {
-		return x.retainedAdmission.authority(authority, x.callerCostExempt())
+		return x.retainedAdmission.authority(current, x.callerCostExempt())
 	}
 	if (x.actor == "api_key_resource" && x.unpricedRetainedControl()) || x.callerCostExempt() {
-		return quota.WithoutCostBudgets(authority)
+		return quota.WithoutCostBudgets(current)
 	}
-	return authority
+	return current
 }
 
 // limitRoute matches the route used by request accounting. Collection reads have
@@ -92,7 +91,7 @@ func (x *Call) settledTokensFor(facts []events.AttemptFact, estimate int64) *int
 	var total int64
 	for index := range facts {
 		fact := &facts[index]
-		if fact.Cache != nil && x.cache != nil && !slices.Contains(x.cache.policy.CountHitsAgainst, "tokens") {
+		if fact.Cache != nil && x.cache != nil && !x.cache.CountsTokens() {
 			continue
 		}
 		actual := quota.SettledAttemptTokens(fact, estimate)
@@ -122,7 +121,7 @@ func (s *Server) ReserveAttemptKeyCosted(ctx context.Context, x *Call, authority
 }
 
 func (s *Server) AdmitKeyRequest(parent context.Context, x *Call, authority keyauthority.Authority, ttl time.Duration) (context.Context, func(), *fault.Error) {
-	x.budgetGroupID = authority.BudgetGroupID
+	x.budgetGroupID = authority.BudgetGroup.ID
 	ctx, cancel := context.WithTimeout(parent, ttl)
 	var e *fault.Error
 	x.lease, e = s.deps.Admission.ReserveKey(ctx, x.AdmissionAuthority(authority), x.clientSurface(), ResourceEstimate, ttl, x.limitRoute())

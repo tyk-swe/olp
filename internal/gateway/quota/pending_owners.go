@@ -3,66 +3,50 @@ package quota
 import (
 	"context"
 	"net/http"
+	"slices"
 
 	"github.com/tyk-swe/olp/internal/gateway/fault"
-	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
-	"github.com/tyk-swe/olp/internal/limits"
 )
 
 type pendingTracker struct {
 	costChecked bool
-	costOwners  map[string]bool
-	tokenOwners map[string]bool
+	costOwners  []string
+	tokenOwners []string
 }
 
-func (p *pendingTracker) checkCost(ctx context.Context, a *Admission, owner string) *fault.Error {
-	if p != nil && p.costOwners[owner] {
-		return nil
-	}
-	if err := a.CheckPendingCostAccounting(ctx, owner); err != nil {
-		return err
-	}
-	if p != nil {
-		if p.costOwners == nil {
-			p.costOwners = map[string]bool{}
+func (p *pendingTracker) checkBoundary(ctx context.Context, a *Admission, boundary callerBoundary) *fault.Error {
+	if boundary.tokenFirst {
+		if failure := p.checkToken(ctx, a, boundary.tokenOwner); failure != nil {
+			return failure
 		}
-		p.costOwners[owner] = true
+	}
+	if boundary.costBudgeted {
+		if failure := a.checkCostAccountingOnce(ctx, &p.costChecked); failure != nil {
+			return failure
+		}
+		owner := boundary.costOwner
+		if !boundary.missingSequentialOwner && owner != "" && !slices.Contains(p.costOwners, owner) {
+			if failure := a.CheckPendingCostAccounting(ctx, owner); failure != nil {
+				return failure
+			}
+			p.costOwners = append(p.costOwners, owner)
+		}
+	}
+	if !boundary.tokenFirst {
+		return p.checkToken(ctx, a, boundary.tokenOwner)
 	}
 	return nil
 }
 
 func (p *pendingTracker) checkToken(ctx context.Context, a *Admission, owner string) *fault.Error {
-	if p != nil && p.tokenOwners[owner] {
+	if owner == "" || slices.Contains(p.tokenOwners, owner) {
 		return nil
 	}
-	if err := a.checkPendingTokenAccounting(ctx, owner); err != nil {
-		return err
+	if failure := a.checkPendingTokenOwners(ctx, []string{owner}); failure != nil {
+		return failure
 	}
-	if p != nil {
-		if p.tokenOwners == nil {
-			p.tokenOwners = map[string]bool{}
-		}
-		p.tokenOwners[owner] = true
-	}
+	p.tokenOwners = append(p.tokenOwners, owner)
 	return nil
-}
-
-func (p *pendingTracker) markCostChecked(owners []string) {
-	if p.costOwners == nil {
-		p.costOwners = make(map[string]bool, len(owners))
-	}
-	for _, owner := range owners {
-		p.costOwners[owner] = true
-	}
-}
-
-func (p *pendingTracker) markTokenChecked(owners []string) {
-	if p.tokenOwners == nil {
-		p.tokenOwners = make(map[string]bool, len(owners))
-	}
-	for _, owner := range owners {
-		p.tokenOwners[owner] = true
-	}
 }
 
 func (a *Admission) CheckPendingCostOwners(ctx context.Context, owners []string) *fault.Error {
@@ -107,20 +91,22 @@ func (a *Admission) checkPendingTokenOwners(ctx context.Context, owners []string
 	return nil
 }
 
-func endUserRejected(authority *keyauthority.Authority) bool {
-	if authority.Policy.EndUserPolicy == nil && authority.ProjectEndUserPolicy == nil {
-		return false
+func (a *Admission) precheckCallerOwners(ctx context.Context, boundaries []callerBoundary, tracker *pendingTracker) *fault.Error {
+	var costOwners, tokenOwners []string
+	for _, boundary := range boundaries {
+		if boundary.endUserFailure != nil {
+			return nil
+		}
+		if boundary.skipOwnerPrecheck || boundary.missingSequentialOwner {
+			continue
+		}
+		if boundary.costOwner != "" {
+			costOwners = append(costOwners, boundary.costOwner)
+		}
+		if boundary.tokenOwner != "" {
+			tokenOwners = append(tokenOwners, boundary.tokenOwner)
+		}
 	}
-	return authority.EndUserDigest == "" ||
-		authority.Policy.EndUserPolicy.Blocks(authority.EndUserDigest) ||
-		authority.ProjectEndUserPolicy.Blocks(authority.EndUserDigest)
-}
-
-func (a *Admission) precheckCallerOwners(ctx context.Context, authority *keyauthority.Authority, route string, tracker *pendingTracker) *fault.Error {
-	if !a.Ready() || endUserRejected(authority) {
-		return nil
-	}
-	costOwners, tokenOwners := collectCallerPendingOwners(authority, route)
 	if len(costOwners) > 0 {
 		if err := a.checkCostAccountingOnce(ctx, &tracker.costChecked); err != nil {
 			return err
@@ -128,83 +114,13 @@ func (a *Admission) precheckCallerOwners(ctx context.Context, authority *keyauth
 		if err := a.CheckPendingCostOwners(ctx, costOwners); err != nil {
 			return err
 		}
-		tracker.markCostChecked(costOwners)
+		tracker.costOwners = costOwners
 	}
-	if len(tokenOwners) > 0 {
-		if err := a.checkPendingTokenOwners(ctx, tokenOwners); err != nil {
-			return err
-		}
-		tracker.markTokenChecked(tokenOwners)
+	if err := a.checkPendingTokenOwners(ctx, tokenOwners); err != nil {
+		return err
 	}
+	tracker.tokenOwners = tokenOwners
 	return nil
-}
-
-func collectCallerPendingOwners(authority *keyauthority.Authority, route string) (costOwners, tokenOwners []string) {
-	if agent := authority.DelegationAgentLimits; agent != nil {
-		if agent.Limits.TokensPerMinute != nil {
-			tokenOwners = append(tokenOwners, agent.ID)
-		}
-		if agent.Limits.DailyCostLimit != nil || agent.Limits.WeeklyCostLimit != nil || agent.Limits.MonthlyCostLimit != nil {
-			costOwners = append(costOwners, agent.ID)
-		}
-	}
-	costOwners = append(costOwners, collectAggregateCostOwners(authority)...)
-	if (authority.Policy.EndUserPolicy != nil || authority.ProjectEndUserPolicy != nil) && !endUserRejected(authority) {
-		if policy := authority.ProjectEndUserPolicy.Limits(authority.EndUserDigest); policy.Limited() && authority.ProjectID != nil {
-			owner := limits.EndUserProjectID(*authority.ProjectID, authority.EndUserDigest)
-			if policy.CostBudgeted() {
-				costOwners = append(costOwners, owner)
-			}
-			if policy.TokensPerMinute != nil {
-				tokenOwners = append(tokenOwners, owner)
-			}
-		}
-		if policy := authority.Policy.EndUserPolicy.Limits(authority.EndUserDigest); policy.Limited() {
-			owner := limits.EndUserKeyID(authority.ID, authority.EndUserDigest)
-			if policy.CostBudgeted() {
-				costOwners = append(costOwners, owner)
-			}
-			if policy.TokensPerMinute != nil {
-				tokenOwners = append(tokenOwners, owner)
-			}
-		}
-	}
-	if route != "" {
-		if policy := authority.Policy.RouteLimits[route]; policy.Limited() {
-			owner := limits.KeyRouteBudgetID(authority.ID, route)
-			if policy.CostBudgeted() {
-				costOwners = append(costOwners, owner)
-			}
-			if policy.TokensPerMinute != nil {
-				tokenOwners = append(tokenOwners, owner)
-			}
-		}
-	}
-	if authority.BudgetGroupID != nil {
-		if authority.BudgetGroupTPM != nil {
-			tokenOwners = append(tokenOwners, *authority.BudgetGroupID)
-		}
-		if authority.BudgetGroupDailyCostLimit != nil || authority.BudgetGroupWeeklyCostLimit != nil || authority.BudgetGroupMonthlyCostLimit != nil {
-			costOwners = append(costOwners, *authority.BudgetGroupID)
-		}
-	}
-	if authority.Policy.TokensPerMinute != nil {
-		tokenOwners = append(tokenOwners, authority.ID)
-	}
-	if authority.Policy.DailyCostLimit != nil || authority.Policy.WeeklyCostLimit != nil || authority.Policy.MonthlyCostLimit != nil {
-		costOwners = append(costOwners, authority.ID)
-	}
-	return uniqueNonEmpty(costOwners), uniqueNonEmpty(tokenOwners)
-}
-
-func collectAggregateCostOwners(authority *keyauthority.Authority) []string {
-	var owners []string
-	for _, boundary := range aggregateCostBoundaries(authority) {
-		if boundary.subject != "" {
-			owners = append(owners, boundary.owner)
-		}
-	}
-	return owners
 }
 
 func uniqueNonEmpty(values []string) []string {

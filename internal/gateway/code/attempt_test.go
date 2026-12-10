@@ -29,6 +29,7 @@ import (
 	providerconfig "github.com/tyk-swe/olp/internal/connectors/config"
 	"github.com/tyk-swe/olp/internal/domain/operations/tokenization/estimate"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
+	"github.com/tyk-swe/olp/internal/gateway/code/internal/requestpolicy"
 	"github.com/tyk-swe/olp/internal/gateway/ingress"
 	"github.com/tyk-swe/olp/internal/gateway/quota"
 	"github.com/tyk-swe/olp/internal/identity/authority"
@@ -49,7 +50,7 @@ func TestCodeModelHintRefusalExplainsRetry(t *testing.T) {
 	deadline := time.Now().Add(time.Minute)
 	recorder := httptest.NewRecorder()
 	request := httptest.NewRequest(http.MethodGet, "/v1/responses", nil)
-	codeWriteError(recorder, request, &code.Refusal{Status: http.StatusBadRequest, Code: "code_connection_model_required", RetryAt: &deadline})
+	requestpolicy.WriteError(recorder, request, &code.Refusal{Status: http.StatusBadRequest, Code: "code_connection_model_required", RetryAt: &deadline})
 	var body struct {
 		Error struct {
 			Code    string `json:"code"`
@@ -90,7 +91,7 @@ func TestCodeAccountBusyReturnsRetryWithoutPaidFallback(t *testing.T) {
 	}
 	key := codeKeyFixture{authority: authority.Authority{ID: "key", ProjectID: &route.ProjectID, Policy: authority.KeyPolicy{Scopes: []string{"inference"}}}}
 	ledger := &busyCodeLedger{}
-	f := &Forwarder{gate: ingress.NewGate(key, nil, nil, 0, time.Now), ledger: ledger, now: time.Now}
+	f := &Forwarder{gate: ingress.NewGate(key, nil, nil, 0, time.Now), admitter: ledger, observer: ledger, paidLedger: ledger, now: time.Now}
 	snapshot, err := release.NewRelease("", 0, &routing.Snapshot{Generation: routing.Generation{ID: uuid.NewString()}}, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -371,7 +372,7 @@ func TestWebSocketHandshakeCapacityCooldownUsesSelectedModel(t *testing.T) {
 			server := &Forwarder{
 				gate: ingress.NewGate(nil, nil, nil, 0, func() time.Time { return now }),
 				now:  func() time.Time { return now }, log: slog.New(slog.NewTextHandler(io.Discard, nil)),
-				egress: &egress.Policy{AllowedNetworks: []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")}, PlainHTTPHosts: []string{"127.0.0.1"}}, ledger: ledger, authorizer: fakeCodeAuthorizer{},
+				egress: &egress.Policy{AllowedNetworks: []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")}, PlainHTTPHosts: []string{"127.0.0.1"}}, admitter: ledger, observer: ledger, authorizer: fakeCodeAuthorizer{},
 			}
 			request := httptest.NewRequest(http.MethodGet, "/responses", nil)
 			request.Header.Set("X-OLP-Code-Affinity", "conversation")
@@ -635,7 +636,7 @@ func codexAttempt(t *testing.T, ledger *fakeCodeLedger, now time.Time) *codeAtte
 	if !ok {
 		t.Fatal("codex responses endpoint missing")
 	}
-	server := &Forwarder{now: func() time.Time { return now }, log: slog.New(slog.NewTextHandler(io.Discard, nil)), ledger: ledger}
+	server := &Forwarder{now: func() time.Time { return now }, log: slog.New(slog.NewTextHandler(io.Discard, nil)), admitter: ledger, observer: ledger}
 	return &codeAttempt{
 		attemptSpec: attemptSpec{
 			forwarder:   server,
@@ -847,9 +848,9 @@ func TestCodeAttemptObserveLogsLedgerFailuresAndPropagatesContextValues(t *testi
 	attempt := &codeAttempt{
 		attemptSpec: attemptSpec{
 			forwarder: &Forwarder{
-				now:    func() time.Time { return now },
-				log:    slog.New(slog.NewTextHandler(&logs, nil)),
-				ledger: ledger,
+				now:      func() time.Time { return now },
+				log:      slog.New(slog.NewTextHandler(&logs, nil)),
+				observer: ledger,
 			},
 			permit: sessions.Permit{
 				Account: code.Account{ID: "acct-1"},
@@ -981,7 +982,7 @@ func TestTranslatedCodexAdmissionUsesPublishedModelLimit(t *testing.T) {
 				t.Fatal(err)
 			}
 			w := httptest.NewRecorder()
-			f.forwardCode(w, codeRequest{r: r, release: rel, route: route, observation: observation, inbound: inbound, transport: adapter.HTTP, raw: []byte(tc.body), body: []byte(tc.body)}, nil, func(err error) { codeWriteError(w, r, err) })
+			f.forwardCode(w, codeRequest{r: r, release: rel, route: route, observation: observation, inbound: inbound, transport: adapter.HTTP, raw: []byte(tc.body), body: []byte(tc.body)}, nil, func(err error) { requestpolicy.WriteError(w, r, err) })
 			if w.Code != tc.status || tc.refusal != "" && !strings.Contains(w.Body.String(), tc.refusal) {
 				t.Fatalf("response = %d %s, want %d %s", w.Code, w.Body, tc.status, tc.refusal)
 			}

@@ -15,9 +15,12 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway"
 	"github.com/tyk-swe/olp/internal/gateway/code"
 	"github.com/tyk-swe/olp/internal/gateway/events"
+	"github.com/tyk-swe/olp/internal/gateway/guardeval"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
 	"github.com/tyk-swe/olp/internal/gateway/probes"
 	"github.com/tyk-swe/olp/internal/gateway/surface/media"
+	"github.com/tyk-swe/olp/internal/gateway/workflow"
+	"github.com/tyk-swe/olp/internal/grants/personal"
 	"github.com/tyk-swe/olp/internal/guardrails"
 	"github.com/tyk-swe/olp/internal/identity/keys"
 	"github.com/tyk-swe/olp/internal/limits"
@@ -32,7 +35,6 @@ import (
 	"github.com/tyk-swe/olp/internal/platform/concurrency"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
 	"github.com/tyk-swe/olp/internal/platform/staging"
-	"github.com/tyk-swe/olp/internal/providers/grants/personal"
 	"github.com/tyk-swe/olp/internal/resources"
 	"github.com/tyk-swe/olp/internal/usage"
 	"github.com/tyk-swe/olp/internal/usage/completeness"
@@ -70,6 +72,7 @@ type agentPlane struct {
 
 type serving struct {
 	gateway    *kernel.Server
+	guardrails guardeval.Evaluator
 	prober     *probes.Prober
 	accounting *delivery.Delivery
 	overlaps   *keys.OverlapRecorder
@@ -84,14 +87,15 @@ func newServing(f foundation) (serving, error) {
 	plane := f.agentPlane()
 	overlaps := f.overlapRecorder()
 	gw, deps := f.baseGateway(assembly, accounting, overlaps)
-	inference, err := f.inference(plane, gw)
+	evaluator := gw.GuardrailEvaluator()
+	inference, err := f.inference(plane, evaluator)
 	if err != nil {
 		return serving{}, err
 	}
 	if inference.workflowTools != nil {
 		gw.BindWorkflow(inference.workflowRuns, inference.workflowTools)
 	}
-	built := serving{gateway: gw, prober: f.prober(assembly, accounting), accounting: accounting, overlaps: overlaps, agents: plane, monitor: inference.monitor}
+	built := serving{gateway: gw, guardrails: evaluator, prober: f.prober(assembly, accounting), accounting: accounting, overlaps: overlaps, agents: plane, monitor: inference.monitor}
 	if c.Mode.Inference() {
 		gateway.Register(gw, f.public, deps, &media.Deps{
 			Transport: f.media.transport,
@@ -167,18 +171,18 @@ func (f foundation) taskLimits() tasks.Limits {
 }
 
 type inferencePlane struct {
-	workflowRuns  kernel.WorkflowRunStore
-	workflowTools kernel.WorkflowToolRunner
+	workflowRuns  workflow.RunStore
+	workflowTools workflow.ToolRunner
 	monitor       *agents.TaskMonitor
 }
 
-func (f foundation) inference(plane agentPlane, gw *kernel.Server) (inferencePlane, error) {
+func (f foundation) inference(plane agentPlane, evaluator guardeval.Evaluator) (inferencePlane, error) {
 	c, stores, core := f.config, f.stores, f.core
 	if !c.Mode.Inference() {
 		return inferencePlane{}, nil
 	}
 	executor := agents.New(agents.Options{Tasks: plane.tasks, Peers: plane.peers, Grants: plane.grants, Entra: core.rt})
-	a2a.New(a2a.Options{Runtime: core.rt, Executor: executor, Peers: plane.peers, Grants: plane.grants, TrustedProxies: c.TrustedProxyCIDRs, PublicOrigin: c.PublicOrigin}).Register(f.public)
+	a2a.New(a2a.Options{Runtime: core.rt, Executor: executor, Peers: plane.peers, Grants: plane.grants, TrustedProxies: c.HTTP.TrustedProxyCIDRs, PublicOrigin: c.HTTP.PublicOrigin}).Register(f.public)
 	monitor := agents.NewMonitor(plane.tasks, agents.NewTaskOperations(plane.tasks, plane.peers, plane.grants), core.rt, f.log)
 	sessionStore, err := f.toolSessions()
 	if err != nil {
@@ -189,10 +193,10 @@ func (f foundation) inference(plane agentPlane, gw *kernel.Server) (inferencePla
 		Ledger: f.toolLedger(), Auth: core.auth, Limiter: f.toolLimiter(), Log: f.log,
 		Credentials: f.secretReader(secrets.MCPCredential),
 		Guardrails: func(ctx context.Context, in mcp.GuardrailEvaluation) (guardrails.Result, error) {
-			return gw.EvaluateToolGuardrails(ctx, in.Authority, in.Release, in.Engine, in.RequestID, in.Phase, in.Segments, in.Masks)
+			return evaluator.EvaluateToolGuardrails(ctx, in.Authority, in.Release, in.Engine, in.RequestID, in.Phase, in.Segments, in.Masks)
 		},
 	})
-	toolServer := mcp.New(mcp.ServerOptions{Runtime: core.rt, Executor: toolExecutor, Auth: core.auth, Grants: plane.grants, Sessions: sessionStore, TrustedProxies: c.TrustedProxyCIDRs})
+	toolServer := mcp.New(mcp.ServerOptions{Runtime: core.rt, Executor: toolExecutor, Auth: core.auth, Grants: plane.grants, Sessions: sessionStore, TrustedProxies: c.HTTP.TrustedProxyCIDRs})
 	toolServer.Register(f.public)
 	if stores.limiter == nil {
 		return inferencePlane{monitor: monitor}, nil
@@ -213,7 +217,11 @@ func (f foundation) inferenceDependencies(templates kernel.Dependencies) kernel.
 	if pool == nil {
 		return deps
 	}
-	deps.Resources = resources.NewEncrypted(pool, f.stores.installation, core.keys)
+	deps.Resources = resources.New(pool)
+	deps.Contracts = resources.NewContractStore(pool, f.stores.installation, core.keys)
+	deps.Lifecycle = resources.NewLifecycleStore(pool)
+	deps.Retained = resources.NewRetainedStore(pool)
+	deps.Gemini = resources.NewGeminiStore(pool)
 	deps.Resolver = resources.NewResolver(pool)
 	return deps
 }

@@ -15,6 +15,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
+	"github.com/tyk-swe/olp/internal/gateway/pinned"
 	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/resources"
 	"github.com/tyk-swe/olp/internal/routing"
@@ -94,12 +95,11 @@ func (s stateSurface) fileCall(w http.ResponseWriter, r *http.Request, use kerne
 
 func (s stateSurface) getFile(w http.ResponseWriter, r *http.Request) {
 	s.fileCall(w, r, kernel.RetainedRetrieval, func(ctx context.Context, x *kernel.Call, _ keyauthority.Authority, res *resources.Resource, p *kernel.Pin) *fault.Error {
-		body, exchange, e := s.kernel.ReadPinnedResource(ctx, x, p, kernel.PinnedResourceRequest{
+		body, exchange, e := s.pinned.ReadPinnedResource(ctx, x, p, pinned.PinnedResourceRequest{
 			Method: http.MethodGet, Path: "files/" + url.PathEscape(res.UpstreamID),
 			AddressMessage: "The Gemini file address could not be resolved.", ReadMessage: "The Gemini file response could not be read.",
 			NotFound: func() *fault.Error {
-				_ = s.store.Tombstone(ctx, res.ID)
-				return fault.NotFoundError("not_found", "No Gemini file with this name exists for this key.")
+				return s.pinned.TombstoneNotFound(ctx, res.ID, fault.NotFoundError("not_found", "No Gemini file with this name exists for this key."), nil)
 			},
 		})
 		if e != nil {
@@ -141,15 +141,14 @@ func (s stateSurface) getFile(w http.ResponseWriter, r *http.Request) {
 func (s stateSurface) deleteFile(w http.ResponseWriter, r *http.Request) {
 	s.fileCall(w, r, kernel.RetainedHousekeeping, func(ctx context.Context, x *kernel.Call, _ keyauthority.Authority, res *resources.Resource, p *kernel.Pin) *fault.Error {
 		if res.ParentID != nil {
-			if err := s.kernel.RequireBatchEvidenceSettled(ctx, *res.ParentID); err != nil {
+			if err := s.pinned.RequireBatchEvidenceSettled(ctx, *res.ParentID); err != nil {
 				return err
 			}
 		}
-		exchange, e := s.kernel.DoPinnedResource(ctx, x, p, kernel.PinnedResourceRequest{
+		exchange, e := s.pinned.DoPinnedResource(ctx, x, p, pinned.PinnedResourceRequest{
 			Method: http.MethodDelete, Path: "files/" + url.PathEscape(res.UpstreamID), AddressMessage: "The Gemini file address could not be resolved.",
 			NotFound: func() *fault.Error {
-				_ = s.store.Tombstone(ctx, res.ID)
-				return fault.NotFoundError("not_found", "No Gemini file with this name exists for this key.")
+				return s.pinned.TombstoneNotFound(ctx, res.ID, fault.NotFoundError("not_found", "No Gemini file with this name exists for this key."), nil)
 			},
 		})
 		if e != nil {
@@ -193,7 +192,7 @@ func downloadURL(cfg connectors.Config, model, fileID string) (string, error) {
 func (s stateSurface) downloadFile(w http.ResponseWriter, r *http.Request) {
 	localID, action, ok := strings.Cut(r.PathValue("action"), ":")
 	if !ok || action != "download" || localID == "" {
-		x, _, done := s.kernel.StateBegin(w, r, wire.GeminiFile)
+		x, _, done := s.kernel.StateBegin(w, r, wire.GeminiFile, true)
 		if !done {
 			defer s.kernel.Gate.Release(r.Context())
 			s.kernel.Refuse(x, w, fault.NotFoundError("not_found", "Unknown Gemini file action."))
@@ -212,7 +211,7 @@ func (s stateSurface) downloadFile(w http.ResponseWriter, r *http.Request) {
 			return kernel.UpstreamError(failure)
 		}
 		defer func() { _ = resp.Body.Close() }()
-		return s.kernel.DeliverStagedResponse(ctx, w, x, resp, kernel.StagedDownload{
+		return s.pinned.DeliverStagedResponse(ctx, w, x, resp, pinned.StagedDownload{
 			Spool:              s.spool,
 			Filename:           "gemini-file",
 			DefaultContentType: "application/octet-stream",
@@ -232,7 +231,7 @@ func filePageCursor(query url.Values) (int, string, *fault.Error) {
 		pageSize = parsed
 	}
 	token := query.Get("pageToken")
-	if token != "" && !strings.HasPrefix(token, kernel.RetainedListCursorPrefix) && !gemini.ValidFileID(token) {
+	if token != "" && !strings.HasPrefix(token, pinned.RetainedListCursorPrefix) && !gemini.ValidFileID(token) {
 		param := "pageToken"
 		return 0, "", fault.InvalidRequest("invalid_value", "pageToken must be a local Gemini file identifier.", &param)
 	}

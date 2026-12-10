@@ -11,7 +11,6 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/ptr"
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/promotion"
-	"github.com/tyk-swe/olp/internal/promotion/project"
 	"github.com/tyk-swe/olp/internal/providers"
 	"github.com/tyk-swe/olp/internal/routes"
 	"github.com/tyk-swe/olp/internal/routing"
@@ -29,11 +28,7 @@ func (s State) DraftVersions() map[string]string {
 	return promotion.MapValues(s.drafts, func(d routes.OpenDraft) string { return d.ETag })
 }
 
-func Read(ctx context.Context, q database.Queryer) (State, error) {
-	directory, err := project.ReadDirectory(ctx, q)
-	if err != nil {
-		return State{}, err
-	}
+func Read(ctx context.Context, q database.Queryer, directory promotion.Directory) (State, error) {
 	names, err := providers.ReadProviderNames(ctx, q)
 	if err != nil {
 		return State{}, err

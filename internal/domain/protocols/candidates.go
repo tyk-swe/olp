@@ -178,9 +178,8 @@ func (m *candidateStream) child(index int) *streamTranslator {
 	if t := m.children[index]; t != nil {
 		return t
 	}
-	t := newStreamTranslator(m.source, m.target, m.route, m.limit, false, m.emit, m.showReasoning)
-	t.candidateIndex = index
-	t.suppressDone = true
+	emitter := newStreamEmitter(m.target, m.route, false, m.emit, m.showReasoning, index, true)
+	t := newStreamTranslatorWithEmitter(m.source, m.target, m.limit, m.showReasoning, emitter)
 	t.retained = &m.retained
 	m.children[index] = t
 	m.retained += 128
@@ -256,8 +255,9 @@ func (m *candidateStream) finish(c *wire.Completion) error {
 		}
 	}
 	if m.target == wire.Chat {
-		if m.includeUsage && c.Usage != nil {
-			if err := m.children[indices[0]].chat(nil, nil, c.Usage); err != nil {
+		chat, ok := m.children[indices[0]].emitter.(*chatEmitter)
+		if ok && m.includeUsage && c.Usage != nil {
+			if err := chat.chat(nil, nil, c.Usage); err != nil {
 				return err
 			}
 		}

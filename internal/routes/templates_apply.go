@@ -117,7 +117,7 @@ func (s *Server) instantiate(ctx context.Context, tx pgx.Tx, templates []*templa
 	for _, t := range templates {
 		match := modelGlob(t.ModelFilter)
 		for _, m := range models {
-			if !routing.SelectorMatches(t.ProviderSelector, m.providerID, m.vendor) || !match.MatchString(m.identity) || !sameProject(m.project, t.ProjectID) {
+			if !routing.SelectorMatches(t.ProviderSelector, m.providerID, m.vendor) || !match.MatchString(m.identity) || !SameProject(m.project, t.ProjectID) {
 				continue
 			}
 			var placed bool
@@ -208,7 +208,7 @@ func (s *Server) join(ctx context.Context, tx pgx.Tx, draftID string, m certifie
 	if err != nil {
 		return result, err
 	}
-	if slices.ContainsFunc(d.Operations, func(op string) bool { return !slices.Contains(m.operations, op) }) {
+	if slices.ContainsFunc(d.operations, func(op string) bool { return !slices.Contains(m.operations, op) }) {
 		return result.skip("operations_not_certified"), nil
 	}
 	if len(d.Targets) >= maxTargets {
@@ -239,8 +239,8 @@ func (s *Server) join(ctx context.Context, tx pgx.Tx, draftID string, m certifie
 	// The new target is validated as a one-target draft of the same shape,
 	// which applies every target rule without revisiting the others.
 	input := DraftInput{
-		Slug: d.Slug, Operations: d.Operations, OverallTimeoutMS: d.OverallTimeoutMS, MaxAttempts: d.MaxAttempts,
-		Targets: []TargetInput{{ProviderModelID: &m.id, Weight: 1, TimeoutMS: d.OverallTimeoutMS}}, Fidelity: d.Fidelity,
+		Slug: d.Slug, Operations: d.operations, OverallTimeoutMS: d.overallTimeoutMS, MaxAttempts: d.maxAttempts,
+		Targets: []TargetInput{{ProviderModelID: &m.id, Weight: 1, TimeoutMS: d.overallTimeoutMS}}, Fidelity: d.fidelity,
 	}
 	added, err := ValidateAndNormalizeDraftInput(ctx, tx, &input, d.ProjectID, nil)
 	if refusal, ok := refusalCode(err); ok {

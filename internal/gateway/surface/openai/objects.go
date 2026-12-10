@@ -14,6 +14,7 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/batch"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
+	"github.com/tyk-swe/olp/internal/gateway/pinned"
 	"github.com/tyk-swe/olp/internal/resources"
 )
 
@@ -224,7 +225,7 @@ func (s surface) mapUpstreamFile(ctx context.Context, owner *resources.Resource,
 		resource.ExpiresAt = owner.ExpiresAt
 		source := kernel.MustJSON(map[string]string{"batch_id": owner.ID, "upstream_file_id": upstreamID})
 		payload := kernel.MustJSON(kernel.DurableDocument{Version: version, Source: source, Binding: kernel.ResourceModel(owner), Serving: batch.Serving})
-		created, err := s.store.PutDurableContract(ctx, resource, payload)
+		created, err := s.contracts.PutDurableContract(ctx, resource, payload)
 		if err == nil {
 			return created, nil
 		}
@@ -246,7 +247,7 @@ func (s surface) mapUpstreamFile(ctx context.Context, owner *resources.Resource,
 }
 
 func resultFileMetadata(owner *resources.Resource, role string) (json.RawMessage, error) {
-	metadata := kernel.DurableMetadata(kernel.ResourceModel(owner))
+	metadata := pinned.DurableMetadata(kernel.ResourceModel(owner))
 	adapter, err := batch.ResourceAdapter(owner)
 	if err != nil {
 		return nil, err

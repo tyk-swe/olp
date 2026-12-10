@@ -2,7 +2,6 @@ package quota
 
 import (
 	"context"
-	"errors"
 	"maps"
 	"slices"
 	"strings"
@@ -16,24 +15,20 @@ import (
 )
 
 func (a *Admission) ReserveAggregateBudgets(ctx context.Context, authority *keyauthority.Authority, ttl time.Duration, hold CostReservation, costChecked *bool) (*admission.Lease, *fault.Error) {
+	boundaries := buildAggregateBoundaries(authority, ttl, hold)
 	tracker := &pendingTracker{costChecked: *costChecked}
-	lease, err := a.reserveAggregateBudgets(ctx, authority, ttl, hold, tracker)
-	*costChecked = tracker.costChecked
-	return lease, err
+	defer func() { *costChecked = tracker.costChecked }()
+	if a.Ready() {
+		if failure := a.precheckCallerOwners(ctx, boundaries, tracker); failure != nil {
+			return nil, failure
+		}
+	}
+	return a.reserveCallerSequential(ctx, authority.ID, boundaries, tracker)
 }
 
-type aggregateCostBoundary struct {
-	owner     string
-	subject   string
-	label     string
-	param     string
-	increases string
-	policy    *keyauthority.BudgetPolicy
-}
-
-func aggregateCostBoundaries(authority *keyauthority.Authority) []aggregateCostBoundary {
-	boundaries := make([]aggregateCostBoundary, 0, 3)
-	for _, boundary := range [...]struct {
+func buildAggregateBoundaries(authority *keyauthority.Authority, ttl time.Duration, hold CostReservation) []callerBoundary {
+	var boundaries []callerBoundary
+	for _, b := range [...]struct {
 		level, subject string
 		policy         *keyauthority.BudgetPolicy
 	}{
@@ -41,17 +36,19 @@ func aggregateCostBoundaries(authority *keyauthority.Authority) []aggregateCostB
 		{"organization", ptr.Value(authority.OrganizationID), authority.OrganizationBudget},
 		{"project", ptr.Value(authority.ProjectID), authority.ProjectBudget},
 	} {
-		if !boundary.policy.Limited() {
+		if !b.policy.Limited() {
 			continue
 		}
 		owner := ""
-		if boundary.subject != "" {
-			owner = limits.AggregateBudgetID(boundary.level, boundary.subject)
+		if b.subject != "" {
+			owner = limits.AggregateBudgetID(b.level, b.subject)
 		}
-		boundaries = append(boundaries, aggregateCostBoundary{
-			owner: owner, subject: boundary.subject, label: boundary.level, param: "budget." + boundary.level,
-			increases: authority.BudgetIncreases[owner], policy: boundary.policy,
-		})
+		boundary := aggregateBoundary(authority, owner, b.level, "budget."+b.level, b.policy, ttl, hold)
+		boundary.missingOwner = b.subject == ""
+		boundaries = append(boundaries, boundary)
+	}
+	if len(authority.ProjectAttributionBudgets) == 0 {
+		return boundaries
 	}
 	projectID := ptr.Value(authority.ProjectID)
 	labels := authority.BudgetAttribution()
@@ -61,98 +58,35 @@ func aggregateCostBoundaries(authority *keyauthority.Authority) []aggregateCostB
 		if !ok || !policy.Limited() {
 			continue
 		}
-		owner := ""
-		if projectID != "" {
-			owner = limits.AttributionBudgetID(projectID, key, value)
-		}
-		boundaries = append(boundaries, aggregateCostBoundary{
-			owner: owner, subject: projectID, label: "project attribution", param: "attribution_budgets." + key + "." + value,
-			increases: authority.BudgetIncreases[owner], policy: &policy,
-		})
+		owner := limits.AttributionBudgetID(projectID, key, value)
+		boundary := aggregateBoundary(authority, owner, "project attribution", "attribution_budgets."+key+"."+value, &policy, ttl, hold)
+		boundary.missingOwner = authority.ProjectID == nil
+		boundary.missingSequentialOwner = projectID == ""
+		boundaries = append(boundaries, boundary)
 	}
 	return boundaries
 }
 
-func (a *Admission) reserveAggregateBudgets(ctx context.Context, authority *keyauthority.Authority, ttl time.Duration, hold CostReservation, tracker *pendingTracker) (*admission.Lease, *fault.Error) {
-	labels := authority.BudgetAttribution()
-	if !authority.OrganizationBudget.Limited() && !authority.InstallationBudget.Limited() && !authority.ProjectBudget.Limited() && !authority.ProjectAttributionBudgets.Matches(labels) {
-		return nil, nil
-	}
-	if a.Ready() {
-		owners := collectAggregateCostOwners(authority)
-		unchecked := make([]string, 0, len(owners))
-		for _, owner := range owners {
-			if !tracker.costOwners[owner] {
-				unchecked = append(unchecked, owner)
-			}
-		}
-		if len(unchecked) > 0 {
-			if e := a.checkCostAccountingOnce(ctx, &tracker.costChecked); e != nil {
-				return nil, e
-			}
-			if e := a.CheckPendingCostOwners(ctx, unchecked); e != nil {
-				return nil, e
-			}
-			tracker.markCostChecked(unchecked)
-		}
-	}
-	var chain *admission.Lease
-	for _, boundary := range aggregateCostBoundaries(authority) {
-		if e := a.checkCostAccountingOnce(ctx, &tracker.costChecked); e != nil {
-			SettleKey(ctx, chain, false, nil, a.Logger())
-			return nil, e
-		}
-		if !a.Ready() || boundary.subject == "" {
-			SettleKey(ctx, chain, false, nil, a.Logger())
-			return nil, LimitsUnavailable()
-		}
-		lease, failure := a.reserveCostBoundary(ctx, authority.ID, boundary.owner, boundary.label, boundary.param, boundary.increases, boundary.policy, ttl, hold, tracker)
-		if failure != nil {
-			SettleKey(ctx, chain, false, nil, a.Logger())
-			return nil, failure
-		}
-		lease.Join(chain)
-		chain = lease
-	}
-	return chain, nil
+func aggregateBoundary(authority *keyauthority.Authority, owner, label, param string, policy *keyauthority.BudgetPolicy, ttl time.Duration, hold CostReservation) callerBoundary {
+	basis := policy.Basis()
+	request := hold.On(admission.Request{
+		Lookup: limits.AggregateBudgetLookup(owner), LeaseTTL: ttl,
+		Cost: limits.Budget(limits.Owner{ID: owner, Kind: limits.OwnerAggregate, Basis: basis},
+			policy.DailyCostLimit, policy.WeeklyCostLimit, policy.MonthlyCostLimit, authority.BudgetIncreases[owner]),
+	})
+	return newCallerBoundary(request, owner, "", func(ex *limits.ExceededError) *fault.Error {
+		failure := RateLimitedBasis(ex.Dimension, ex.RetryAfter, ex.Estimate, ex.Basis)
+		failure.Message = "The " + label + " " + budgetKind(basis) + " was exhausted. Unpriced attempts accrue 0."
+		failure.Param = &param
+		return failure
+	})
 }
 
-// budgetKind names what an owner enforces in a refusal.
 func budgetKind(basis limits.Basis) string {
 	if basis == limits.BasisCharge {
 		return "charge budget"
 	}
 	return "cost budget"
-}
-
-// Every aggregate boundary uses the same reservation and fail-closed semantics.
-// The caller attaches successful leases or refunds earlier boundaries on refusal.
-func (a *Admission) reserveCostBoundary(ctx context.Context, keyID, owner, label, param string, increases string, policy *keyauthority.BudgetPolicy, ttl time.Duration, hold CostReservation, tracker *pendingTracker) (*admission.Lease, *fault.Error) {
-	if e := a.checkCostAccountingOnce(ctx, &tracker.costChecked); e != nil {
-		return nil, e
-	}
-	if e := tracker.checkCost(ctx, a, owner); e != nil {
-		return nil, e
-	}
-	request := hold.On(admission.Request{
-		Lookup: limits.AggregateBudgetLookup(owner), LeaseTTL: ttl,
-		Cost: limits.Budget(limits.Owner{ID: owner, Kind: limits.OwnerAggregate, Basis: policy.Basis()},
-			policy.DailyCostLimit, policy.WeeklyCostLimit, policy.MonthlyCostLimit, increases),
-	})
-	decision, cancel := context.WithTimeout(ctx, ReserveTimeout)
-	defer cancel()
-	lease, err := a.limiter.Reserve(decision, request)
-	if err == nil {
-		return lease, nil
-	}
-	if exceeded, ok := errors.AsType[*limits.ExceededError](err); ok {
-		a.RecordRejection(exceeded.Dimension)
-		failure := RateLimitedBasis(exceeded.Dimension, exceeded.RetryAfter, exceeded.Estimate, exceeded.Basis)
-		failure.Message = "The " + label + " " + budgetKind(policy.Basis()) + " was exhausted. Unpriced attempts accrue 0."
-		failure.Param = &param
-		return nil, failure
-	}
-	return nil, a.Outage(keyID, true, err)
 }
 
 func budgetBoundaryError(e *fault.Error, name, param string) *fault.Error {

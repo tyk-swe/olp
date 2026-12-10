@@ -13,7 +13,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/tyk-swe/olp/internal/access/contract"
+	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/platform/egress"
 )
 
@@ -21,8 +21,8 @@ type Failure string
 
 const (
 	invalidDestinationCode Failure = "invalid_destination"
-	timeoutCode            Failure = "timeout"
-	networkCode            Failure = "network"
+	TimeoutCode            Failure = "timeout"
+	NetworkCode            Failure = "network"
 	http4xxCode            Failure = "http_4xx"
 	http5xxCode            Failure = "http_5xx"
 	smtp4xxCode            Failure = "smtp_4xx"
@@ -32,8 +32,8 @@ const (
 	outcomeUnknownCode     Failure = "outcome_unknown"
 )
 
-type destination struct {
-	Type          contract.NotificationDestinationType
+type Destination struct {
+	Type          DestinationType
 	URL           string
 	Configuration json.RawMessage
 }
@@ -65,21 +65,21 @@ type channel interface {
 }
 
 type destinationKind interface {
-	check(policy *egress.Policy, d destination) error
-	open(policy *egress.Policy, d destination, secret []byte) (channel, error)
+	check(policy *egress.Policy, d Destination) error
+	open(policy *egress.Policy, d Destination, secret []byte) (channel, error)
 }
 
 type kind[C any] struct {
 	credential func(secret []byte) (C, error)
-	parse      func(policy *egress.Policy, d destination) (endpoint[C], error)
+	parse      func(policy *egress.Policy, d Destination) (endpoint[C], error)
 }
 
-func (k kind[C]) check(policy *egress.Policy, d destination) error {
+func (k kind[C]) check(policy *egress.Policy, d Destination) error {
 	_, err := k.parse(policy, d)
 	return err
 }
 
-func (k kind[C]) open(policy *egress.Policy, d destination, secret []byte) (channel, error) {
+func (k kind[C]) open(policy *egress.Policy, d Destination, secret []byte) (channel, error) {
 	credential, err := k.credential(secret)
 	if err != nil {
 		return nil, err
@@ -91,26 +91,26 @@ func (k kind[C]) open(policy *egress.Policy, d destination, secret []byte) (chan
 	return endpoint.bind(policy, credential)
 }
 
-func kindOf(typ contract.NotificationDestinationType) destinationKind {
+func kindOf(typ DestinationType) destinationKind {
 	switch typ {
-	case contract.NotificationDestinationTypeWebhook:
+	case DestinationTypeWebhook:
 		return kind[signingKey]{readSigningKey, parseWebhook}
-	case contract.NotificationDestinationTypeSlack:
+	case DestinationTypeSlack:
 		return kind[credentialFields]{readCredentialFields, chatRenderer(slackMessage).parse}
-	case contract.NotificationDestinationTypeMsteams:
+	case DestinationTypeMsteams:
 		return kind[credentialFields]{readCredentialFields, chatRenderer(teamsMessage).parse}
-	case contract.NotificationDestinationTypeDiscord:
+	case DestinationTypeDiscord:
 		return kind[credentialFields]{readCredentialFields, chatRenderer(discordMessage).parse}
-	case contract.NotificationDestinationTypePagerduty:
+	case DestinationTypePagerduty:
 		return kind[credentialFields]{readCredentialFields, parsePagerDuty}
-	case contract.NotificationDestinationTypeEmail:
+	case DestinationTypeEmail:
 		return kind[credentialFields]{readCredentialFields, parseEmail}
 	default:
 		return kind[credentialFields]{readCredentialFields, parseUnsupported}
 	}
 }
 
-func parseUnsupported(*egress.Policy, destination) (endpoint[credentialFields], error) {
+func parseUnsupported(*egress.Policy, Destination) (endpoint[credentialFields], error) {
 	return nil, errors.New("unsupported destination type")
 }
 
@@ -129,12 +129,12 @@ func transportError(err error) error {
 	}
 	var netErr net.Error
 	if errors.Is(err, context.DeadlineExceeded) || errors.As(err, &netErr) && netErr.Timeout() {
-		return &sendError{timeoutCode, err}
+		return &sendError{TimeoutCode, err}
 	}
 	if errors.Is(err, egress.ErrRedirect) {
 		return &sendError{redirectCode, err}
 	}
-	return &sendError{networkCode, err}
+	return &sendError{NetworkCode, err}
 }
 
 type Sender struct {
@@ -161,7 +161,7 @@ func NewSenderWithWebhookTimeout(policy egress.Policy, timeout time.Duration) *S
 	}
 }
 
-func (s *Sender) send(ctx context.Context, d destination, secret []byte, m message) error {
+func (s *Sender) send(ctx context.Context, d Destination, secret []byte, m message) error {
 	c, err := kindOf(d.Type).open(&s.policy, d, secret)
 	if err != nil {
 		return &sendError{invalidDestinationCode, err}
@@ -177,13 +177,13 @@ func sendErrorCode(err error) Failure {
 	if errors.As(err, &se) {
 		return se.code
 	}
-	return networkCode
+	return NetworkCode
 }
 
-func requiresSecret(typ contract.NotificationDestinationType) bool {
+func (typ DestinationType) RequiresSecret() bool {
 	switch typ {
-	case contract.NotificationDestinationTypeSlack, contract.NotificationDestinationTypeMsteams,
-		contract.NotificationDestinationTypeDiscord, contract.NotificationDestinationTypePagerduty:
+	case DestinationTypeSlack, DestinationTypeMsteams,
+		DestinationTypeDiscord, DestinationTypePagerduty:
 		return true
 	}
 	return false
@@ -233,4 +233,38 @@ func statusError(status int) error {
 		return &sendError{http4xxCode, errors.New("destination refused the request")}
 	}
 	return &sendError{http5xxCode, errors.New("destination failed")}
+}
+
+func (d Destination) ValidateEndpoint(policy *egress.Policy, enabled bool) error {
+	if err := kindOf(d.Type).check(policy, d); err != nil {
+		return problem.Invalid("destination", "The destination or its configuration is invalid.")
+	}
+	if enabled && d.Type.RequiresSecret() {
+		return problem.Invalid("secret", "This destination type requires a credential secret object.")
+	}
+	return nil
+}
+
+func (d Destination) ValidateBinding(policy *egress.Policy, secret []byte) error {
+	_, err := kindOf(d.Type).open(policy, d, secret)
+	if errors.Is(err, errMalformedCredential) {
+		return problem.Invalid("secret", "Use the channel credential object or null.")
+	}
+	if err != nil {
+		return problem.Invalid("destination", "The destination, configuration or secret is invalid.")
+	}
+	return nil
+}
+
+func (s *Sender) SendTest(ctx context.Context, target Destination, secret []byte) Failure {
+	if ctx.Err() != nil {
+		return TimeoutCode
+	}
+	const body = `{"event":"notification.test","test":true,"message":"This is an OLP test notification."}`
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(body), &fields); err != nil {
+		return invalidDestinationCode
+	}
+	m := message{title: "OLP test notification", body: []byte(body), fields: fields, date: time.Now()}
+	return sendErrorCode(s.send(ctx, target, secret, m))
 }

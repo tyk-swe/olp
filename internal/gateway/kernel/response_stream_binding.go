@@ -147,7 +147,7 @@ func (s *Server) mapStreamResponseFrame(ctx context.Context, x *Call, fact *even
 	}
 	response, present := doc.Root().Lookup("response")
 	if !present || response.Kind() == oif.Null {
-		if x.Strict() && isResponseLifecycleIdentityRequired(doc) {
+		if x.Strict() && openai.ResponseEventRequiresIdentity(doc) {
 			return nil, errResponseMapping
 		}
 		return frame, nil
@@ -171,7 +171,7 @@ func (s *Server) mapStreamResponseFrame(ctx context.Context, x *Call, fact *even
 			projection.PreviousUpstream, projection.PreviousLocal = previous.UpstreamID, previous.ID
 		}
 	}
-	mapped, err := projectResponseEventDocument(doc, response, projection, x.Strict(), func(upstream string) string {
+	mapped, err := projection.ProjectEvent(doc, response, x.Strict(), func(upstream string) string {
 		commitCtx, stopCommit := ResourceCommitContext(ctx)
 		defer stopCommit()
 		return s.PreviousResponseLocal(commitCtx, responseNativeIdentity(x, fact, ""), x.pin, upstream)

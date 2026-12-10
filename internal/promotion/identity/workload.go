@@ -19,7 +19,6 @@ import (
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/projects"
 	"github.com/tyk-swe/olp/internal/promotion"
-	"github.com/tyk-swe/olp/internal/promotion/project"
 )
 
 const (
@@ -76,13 +75,9 @@ func renderWorkload(issuers []contract.ConfigurationWorkloadIssuer) []contract.C
 	})
 }
 
-func planWorkload(ctx context.Context, q database.Queryer, d Desired) ([]promotion.Item, error) {
+func planWorkload(ctx context.Context, q database.Queryer, directory promotion.Directory, d Desired) ([]promotion.Item, error) {
 	if len(d.issuers) == 0 {
 		return nil, nil
-	}
-	directory, err := project.ReadDirectory(ctx, q)
-	if err != nil {
-		return nil, err
 	}
 	catalogs, err := readCatalogs(ctx, q)
 	if err != nil {
@@ -212,14 +207,10 @@ func prepareIssuer(ctx context.Context, deps Deps, issuer contract.Configuration
 	return prepared, nil
 }
 
-func WorkloadApplier(desired Desired, prepared Prepared, deps Deps) promotion.Applier {
+func WorkloadApplier(desired Desired, prepared Prepared, deps Deps, directory promotion.Directory) promotion.Applier {
 	return func(ctx context.Context, tx pgx.Tx, p authz.Principal) error {
 		if len(desired.issuers) == 0 {
 			return nil
-		}
-		directory, err := project.ReadDirectory(ctx, tx)
-		if err != nil {
-			return err
 		}
 		return promotion.Every(desired.issuers, func(issuer contract.ConfigurationWorkloadIssuer) error {
 			etag, ok := prepared.etags[issuer.Issuer]

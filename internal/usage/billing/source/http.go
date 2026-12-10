@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/tyk-swe/olp/internal/domain/oif"
 	"io"
 	"net/http"
 	"net/url"
@@ -74,4 +75,10 @@ func endpointURL(endpoint, path string) (string, error) {
 		joined = base + strings.TrimPrefix(path, "/v1")
 	}
 	return (&url.URL{Scheme: u.Scheme, User: u.User, Host: u.Host, Path: joined}).String(), nil
+}
+
+var errTrailingData = oif.ErrTrailingData
+
+func decodeStrict(raw []byte, destination any) error {
+	return oif.DecodeStrict(raw, destination)
 }

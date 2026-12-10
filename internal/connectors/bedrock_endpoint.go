@@ -25,8 +25,8 @@ func BedrockEndpoint(region string, discovery bool) (string, error) {
 	return endpoint.URI.String(), nil
 }
 
-func (c Config) bedrockAgentRuntime(base string) (string, error) {
-	runtime, err := BedrockEndpoint(c.CloudRegion, false)
+func bedrockAgentRuntime(region, base string) (string, error) {
+	runtime, err := BedrockEndpoint(region, false)
 	if err != nil || base != runtime {
 		return "", errors.New("Bedrock rerank needs the region's default Bedrock Runtime endpoint")
 	}

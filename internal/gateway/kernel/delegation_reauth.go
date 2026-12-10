@@ -26,45 +26,44 @@ func (s *Server) SessionStillAuthorized(ctx context.Context, x *Call, token, key
 	return ok
 }
 
-type SessionAuthStatus int
+type sessionAuthStatus int
 
 const (
-	SessionAuthorized SessionAuthStatus = iota
-	SessionAuthorityRevoked
-	SessionCredentialIneligible
-	SessionBudgetChanged
+	sessionAuthorized sessionAuthStatus = iota
+	sessionAuthorityRevoked
+	sessionCredentialIneligible
+	sessionBudgetChanged
 )
 
-type SessionAuthCheck struct {
-	Status      SessionAuthStatus
+type sessionAuthCheck struct {
+	Status      sessionAuthStatus
 	Eligibility routing.Eligibility
 	Err         *fault.Error
 }
 
-func (s *Server) CheckSessionAuthority(ctx context.Context, x *Call, token, keyID string, p *Pin) SessionAuthCheck {
+func (s *Server) checkSessionAuthority(ctx context.Context, x *Call, token, keyID string, p *Pin) sessionAuthCheck {
 	authority, ok := s.sessionAuthorityValue(ctx, x, token, keyID)
 	if !ok {
-		return SessionAuthCheck{Status: SessionAuthorityRevoked}
+		return sessionAuthCheck{Status: sessionAuthorityRevoked}
 	}
 	if eligibility := s.PinEligibility(p); eligibility != routing.Eligible {
-		return SessionAuthCheck{Status: SessionCredentialIneligible, Eligibility: eligibility}
+		return sessionAuthCheck{Status: sessionCredentialIneligible, Eligibility: eligibility}
 	}
-	current := *authority
-	current.EndUserDigest = x.endUserDigest
+	current := authority.WithRequestContext(authority.Attribution, x.endUserDigest)
 	if e := s.UnboundedPinLimits(x.AdmissionAuthority(current), p, x.Route); e != nil {
-		return SessionAuthCheck{Status: SessionBudgetChanged, Err: e}
+		return sessionAuthCheck{Status: sessionBudgetChanged, Err: e}
 	}
-	return SessionAuthCheck{Status: SessionAuthorized}
+	return sessionAuthCheck{Status: sessionAuthorized}
 }
 
 func (s *Server) SessionAuthority(ctx context.Context, x *Call, token, keyID string, p *Pin) *fault.Error {
-	check := s.CheckSessionAuthority(ctx, x, token, keyID, p)
+	check := s.checkSessionAuthority(ctx, x, token, keyID, p)
 	switch check.Status {
-	case SessionAuthorized:
+	case sessionAuthorized:
 		return nil
-	case SessionAuthorityRevoked:
+	case sessionAuthorityRevoked:
 		return fault.PermissionError("key_revoked", "The realtime session no longer has route authority.")
-	case SessionCredentialIneligible:
+	case sessionCredentialIneligible:
 		return fault.PermissionError("provider_credential_"+string(check.Eligibility), "The realtime provider credential is no longer eligible.")
 	default:
 		return check.Err

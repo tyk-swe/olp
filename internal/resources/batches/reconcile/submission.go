@@ -81,7 +81,7 @@ func (w *Worker) adoptedResource(ctx context.Context, settlement batches.Settlem
 	if settlement.Binding.Kind == resources.KindStrictBatch && !isFiles {
 		return resources.BatchRecovery{}, resources.ErrContract
 	}
-	return w.deps.Resources.PrepareBatchRecovery(ctx, resource, resources.BatchRecoveryEvidence{
+	return w.deps.Contracts.PrepareBatchRecovery(ctx, resource, resources.BatchRecoveryEvidence{
 		State: adoption.State, Metadata: adoption.Metadata, Model: settlement.Model(), CreatedAt: settlement.CreatedAt,
 		SubmittedFileID: submission.InputFileID, ObservedFileID: snapshot.InputFileID,
 		NativeStatus: snapshot.Status, Result: snapshot.Body,

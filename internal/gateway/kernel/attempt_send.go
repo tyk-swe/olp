@@ -90,7 +90,7 @@ func (run attemptRun) sendingConfig(plan attemptPlan) connectors.Config {
 	if plan.contract != nil {
 		return plan.config
 	}
-	return anthropicBetaForward(run.x.generation.parsed.Family, plan.format, run.x.semanticHeaders, plan.config)
+	return plan.config.WithTransformedCallerHeaders(run.x.generation.parsed.Family, plan.format, run.x.semanticHeaders)
 }
 
 func (run attemptRun) authenticate(plan attemptPlan, exchange *boundExchange, req *http.Request) *attemptEnd {

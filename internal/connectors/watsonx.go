@@ -23,7 +23,7 @@ func watsonxModelValid(model string) bool {
 	return len(model) <= 256 && watsonxModel.MatchString(model) && !strings.Contains(model, "..")
 }
 
-func (c Config) watsonxURL(base string, encodedWire wire.Format, stream bool) (string, error) {
+func watsonxURL(base, apiVersion string, encodedWire wire.Format, stream bool) (string, error) {
 	if encodedWire != wire.Chat {
 		return "", errors.New("watsonx serves its chat API only")
 	}
@@ -31,7 +31,7 @@ func (c Config) watsonxURL(base string, encodedWire wire.Format, stream bool) (s
 	if stream {
 		path += "_stream"
 	}
-	return base + path + "?version=" + url.QueryEscape(WatsonxVersion(c.APIVersion)), nil
+	return base + path + "?version=" + url.QueryEscape(WatsonxVersion(apiVersion)), nil
 }
 
 func WatsonxVersion(configured string) string {
@@ -41,13 +41,13 @@ func WatsonxVersion(configured string) string {
 	return configured
 }
 
-func (c Config) watsonxBody(body []byte) []byte {
+func watsonxBody(body []byte, project string) []byte {
 	return rewriteObject(body, func(fields map[string]json.RawMessage) {
 		if model, named := fields["model"]; named {
 			fields["model_id"] = model
 			delete(fields, "model")
 		}
-		fields["project_id"], _ = json.Marshal(c.CloudProject)
+		fields["project_id"], _ = json.Marshal(project)
 		// The address selects streaming, and every stream reports its usage.
 		delete(fields, "stream")
 		delete(fields, "stream_options")

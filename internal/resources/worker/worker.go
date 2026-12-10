@@ -40,16 +40,16 @@ type settlementStore interface {
 
 type resourceStore interface {
 	GetByUUID(ctx context.Context, id uuid.UUID, owner string) (*resources.Resource, error)
+}
+
+type retainedStore interface {
 	DiscoverRetainedModels(ctx context.Context, parent *resources.Resource, source oif.Document) error
 }
 
-var (
-	_ settlementStore = (*resources.SettlementStore)(nil)
-	_ resourceStore   = (*resources.Store)(nil)
-)
-
 type Worker struct {
-	Store       *resources.Store
+	Store       resourceStore
+	Retained    retainedStore
+	Settlements settlementStore
 	Resolver    *resources.Resolver
 	Credentials release.Credentials
 	Auth        *connectors.Auth
@@ -57,14 +57,12 @@ type Worker struct {
 	Connections *egress.ConnectionClientCache
 	Log         *slog.Logger
 
-	settlements       settlementStore
-	resources         resourceStore
 	heartbeatInterval time.Duration
 	now               func() time.Time
 }
 
 func (w *Worker) Run(ctx context.Context) {
-	settlements := w.settlementClient()
+	settlements := w.Settlements
 	var checkpoint func(context.Context, worker.Outcome, bool) error
 	if settlements != nil {
 		checkpoint = func(checkpointCtx context.Context, outcome worker.Outcome, _ bool) error {
@@ -94,7 +92,7 @@ func (w *Worker) runPass(ctx context.Context) worker.Outcome {
 }
 
 func (w *Worker) Pass(ctx context.Context) error {
-	settlements := w.settlementClient()
+	settlements := w.Settlements
 	if settlements == nil {
 		return errors.New("settlement store unavailable")
 	}
@@ -180,26 +178,6 @@ func (w *Worker) runHeartbeat(ctx context.Context, cancel context.CancelFunc, se
 			_ = settlements.Checkpoint(ctx, worker.OutcomeSuccess)
 		}
 	}
-}
-
-func (w *Worker) settlementClient() settlementStore {
-	if w.settlements != nil {
-		return w.settlements
-	}
-	if w.Store == nil {
-		return nil
-	}
-	return w.Store.Settlements()
-}
-
-func (w *Worker) resourceClient() resourceStore {
-	if w.resources != nil {
-		return w.resources
-	}
-	if w.Store == nil {
-		return nil
-	}
-	return w.Store
 }
 
 func (w *Worker) heartbeatPeriod() time.Duration {

@@ -43,7 +43,7 @@ func (x *Call) named() *routing.Route {
 // planNamed plans the primary route. A route that cannot plan any attempt for
 // a reason one of its fallbacks names moves the request on before dispatch.
 func (s *Server) planNamed(ctx context.Context, x *Call) *fault.Error {
-	ctx, cancel := x.routeContext(ctx)
+	ctx, cancel := x.RouteContext(ctx)
 	defer cancel()
 	e := s.replan(ctx, x)
 	if e != nil && len(x.planConditions) > 0 && s.fallBack(ctx, x, x.planConditions) {
@@ -54,7 +54,7 @@ func (s *Server) planNamed(ctx context.Context, x *Call) *fault.Error {
 
 // routeContext starts the named route's deadline once, before classifiers and
 // other dynamic planning. Admission, dispatch and fallback share what remains.
-func (x *Call) routeContext(ctx context.Context) (context.Context, context.CancelFunc) {
+func (x *Call) RouteContext(ctx context.Context) (context.Context, context.CancelFunc) {
 	if x.deadline.IsZero() {
 		timeout := time.Duration(x.named().OverallTimeout) * time.Millisecond
 		if x.named().ToolExecution == "gateway" {

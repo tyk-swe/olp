@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/domain/attribution"
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
@@ -41,14 +40,14 @@ func (m *Manager) CreateDelegation(ctx context.Context, agent, key authority.Aut
 	if agent.SnapshotID == "" || agent.SnapshotID != key.SnapshotID {
 		return DelegationGrant{}, ErrStaleAuthority
 	}
-	if !validDelegationBounds(bounds) {
+	if !bounds.Valid() {
 		return DelegationGrant{}, ErrDelegationBounds
 	}
 	now := time.Now()
-	if !delegationResourcesAllowed(agent, key, bounds.AllowedRoutes, bounds.AllowedToolsets, bounds.AllowedAgents, now) {
+	if !bounds.Allowed(agent, key, now) {
 		return DelegationGrant{}, problem.Forbidden()
 	}
-	expiry := boundDelegationExpiry(boundDelegationExpiry(now.Add(delegationTTL(bounds.TTLSeconds)), agent.ExpiresAt), key.ExpiresAt)
+	expiry := boundDelegationExpiry(bounds.Expiry(now, agent.ExpiresAt), key.ExpiresAt)
 	token := "olpd_" + secrets.Token()
 	tx, err := m.delegationTransaction(ctx, agent.SnapshotID)
 	if err != nil {
@@ -65,7 +64,7 @@ func (m *Manager) CreateDelegation(ctx context.Context, agent, key authority.Aut
 	return DelegationGrant{Token: token, ExpiresAt: expiry, DelegationPairDigest: pair}, nil
 }
 
-func validDelegationBounds(bounds DelegationBounds) bool {
+func (bounds DelegationBounds) Valid() bool {
 	if len(bounds.Scopes) == 0 || len(bounds.Scopes) > 3 || len(bounds.AllowedRoutes) > 100 || len(bounds.AllowedToolsets) > 100 || len(bounds.AllowedAgents) > 100 || bounds.TTLSeconds < 0 || bounds.TTLSeconds > 900 {
 		return false
 	}
@@ -100,7 +99,7 @@ func (m *Manager) AuthenticateDelegation(ctx context.Context, token, assertion s
 }
 
 func (m *Manager) ExchangeMemberConsent(ctx context.Context, agent authority.Authority, consent string, bounds DelegationBounds) (DelegationGrant, error) {
-	if !validDelegationBounds(bounds) {
+	if !bounds.Valid() {
 		return DelegationGrant{}, ErrDelegationBounds
 	}
 	if !agent.AgentPrincipal || agent.WorkloadIssuerID == nil || agent.ProjectID == nil || agent.RevokedAt != nil || agent.ExpiresAt == nil || !agent.ExpiresAt.After(time.Now()) {
@@ -150,11 +149,11 @@ func (m *Manager) ExchangeMemberConsent(ctx context.Context, agent authority.Aut
 		}
 	}
 	key, exists := m.currentAuthority().agentPrincipals[keyID]
-	if !exists || key.WorkloadIssuerID != nil || key.ProjectID == nil || *key.ProjectID != project || !slices.Contains(key.Policy.Scopes, "delegate") || !delegationResourcesAllowed(agent, key, bounds.AllowedRoutes, bounds.AllowedToolsets, bounds.AllowedAgents, time.Now()) {
+	if !exists || key.WorkloadIssuerID != nil || key.ProjectID == nil || *key.ProjectID != project || !slices.Contains(key.Policy.Scopes, "delegate") || !bounds.Allowed(agent, key, time.Now()) {
 		return DelegationGrant{}, ErrInvalidKey
 	}
 	token := "olpd_" + secrets.Token()
-	expires := boundDelegationExpiry(boundDelegationExpiry(time.Now().Add(delegationTTL(bounds.TTLSeconds)), &expiry), agent.ExpiresAt)
+	expires := boundDelegationExpiry(bounds.Expiry(time.Now(), &expiry), agent.ExpiresAt)
 	if _, err := tx.Exec(ctx, `UPDATE olp.agent_delegations SET token_digest=$1,consent_digest=NULL,allowed_routes=COALESCE($2,'{}'::text[]),expires_at=$3,scopes=$5,allowed_toolsets=COALESCE($6,'{}'::text[]),allowed_agents=COALESCE($7,'{}'::text[]) WHERE consent_digest=$4`, m.auth.Digest(secrets.DelegationTokenDigest, token), bounds.AllowedRoutes, expires, consentDigest, bounds.Scopes, bounds.AllowedToolsets, bounds.AllowedAgents); err != nil {
 		return DelegationGrant{}, ErrStaleAuthority
 	}
@@ -338,8 +337,7 @@ func memberDelegationAllowed(ctx context.Context, tx pgx.Tx, memberID *string, p
 	if err != nil {
 		return ErrStaleAuthority
 	}
-	principal := authz.Principal{User: authz.User{Role: role}, Kind: "user", AllProjects: scope == "global", Projects: map[string]string{project: projectRole}}
-	if principal.Authorize(authz.Keys) != nil || principal.Project(&project, authz.Change) != nil {
+	if !authority.CanConsentToDelegation(role, scope, projectRole) {
 		return ErrInvalidKey
 	}
 	return nil
@@ -393,11 +391,15 @@ func delegationResourcesAllowed(agent, key authority.Authority, routes, toolsets
 	return true
 }
 
-func delegationTTL(seconds int64) time.Duration {
-	if seconds == 0 {
-		return 5 * time.Minute
+func (bounds DelegationBounds) Allowed(agent, key authority.Authority, now time.Time) bool {
+	return delegationResourcesAllowed(agent, key, bounds.AllowedRoutes, bounds.AllowedToolsets, bounds.AllowedAgents, now)
+}
+
+func (bounds DelegationBounds) Expiry(now time.Time, bound *time.Time) time.Time {
+	if bounds.TTLSeconds == 0 {
+		return boundDelegationExpiry(now.Add(5*time.Minute), bound)
 	}
-	return time.Duration(seconds) * time.Second
+	return boundDelegationExpiry(now.Add(time.Duration(bounds.TTLSeconds)*time.Second), bound)
 }
 
 func boundDelegationExpiry(expiry time.Time, bound *time.Time) time.Time {

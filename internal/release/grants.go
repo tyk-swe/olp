@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"sync"
 
 	"github.com/jackc/pgx/v5"
 
@@ -13,6 +14,27 @@ import (
 	"github.com/tyk-swe/olp/internal/platform/secrets"
 	"github.com/tyk-swe/olp/internal/routing"
 )
+
+type credentialBroker struct {
+	keys                *secrets.KeyRing
+	mounted             map[string]MountedProvider
+	external            externalCredentials
+	externalSecrets     ExternalSecrets
+	grantRefreshed      func(providerID, credentialID string)
+	requestGrantRefresh func(ctx context.Context, credentialID string, generation int64) error
+	grantRefresh        sync.Mutex
+	credentialMu        sync.RWMutex
+
+	// grants holds what the manager serves for the installed release's
+	// credential versions with grants, and refreshRequested the generation
+	// whose access token each asked workers to refresh early.
+	grants           map[string]servedGrant
+	refreshRequested map[string]int64
+	// refreshedGrants holds the refreshed grants, by credential version and
+	// provider, that the notifier telling GrantRefreshed has yet to tell of;
+	// it is non-nil while the notifier runs.
+	refreshedGrants map[string]string
+}
 
 // servedGrant is what a gateway serves for the grant beneath a credential
 // version: the version's secret, which holds the grant's current access
@@ -46,9 +68,9 @@ func (m *Manager) refreshGrants(ctx context.Context) error {
 		return fmt.Errorf("grants: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	m.mu.RLock()
+	m.credentialMu.RLock()
 	known := m.grants
-	m.mu.RUnlock()
+	m.credentialMu.RUnlock()
 	served, err := m.readGrants(ctx, tx, providers, known)
 	if err != nil {
 		return err
@@ -124,13 +146,13 @@ func (m *Manager) grantsRefreshed(refreshed map[string]string) {
 	if m.grantRefreshed == nil || len(refreshed) == 0 {
 		return
 	}
-	m.mu.Lock()
+	m.credentialMu.Lock()
 	idle := m.refreshedGrants == nil
 	if idle {
 		m.refreshedGrants = map[string]string{}
 	}
 	maps.Copy(m.refreshedGrants, refreshed)
-	m.mu.Unlock()
+	m.credentialMu.Unlock()
 	if idle {
 		m.launch(func(context.Context) { m.tellRefreshedGrants() })
 	}
@@ -140,15 +162,15 @@ func (m *Manager) grantsRefreshed(refreshed map[string]string) {
 // left to tell of.
 func (m *Manager) tellRefreshedGrants() {
 	for {
-		m.mu.Lock()
+		m.credentialMu.Lock()
 		pending := m.refreshedGrants
 		if len(pending) == 0 {
 			m.refreshedGrants = nil
-			m.mu.Unlock()
+			m.credentialMu.Unlock()
 			return
 		}
 		m.refreshedGrants = map[string]string{}
-		m.mu.Unlock()
+		m.credentialMu.Unlock()
 		for credentialID, providerID := range pending {
 			m.grantRefreshed(providerID, credentialID)
 		}
@@ -157,25 +179,25 @@ func (m *Manager) tellRefreshedGrants() {
 
 // serveGrants replaces the grants the manager serves, forgetting the refresh
 // requests of access tokens it no longer serves.
-func (m *Manager) serveGrants(served map[string]servedGrant) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	m.serveGrantsLocked(served)
+func (b *credentialBroker) serveGrants(served map[string]servedGrant) {
+	b.credentialMu.Lock()
+	defer b.credentialMu.Unlock()
+	b.serveGrantsLocked(served)
 }
 
-func (m *Manager) serveGrantsLocked(served map[string]servedGrant) {
-	m.grants = served
-	maps.DeleteFunc(m.refreshRequested, func(credentialID string, generation int64) bool {
+func (b *credentialBroker) serveGrantsLocked(served map[string]servedGrant) {
+	b.grants = served
+	maps.DeleteFunc(b.refreshRequested, func(credentialID string, generation int64) bool {
 		return served[credentialID].generation != generation
 	})
 }
 
 // grantSecret returns the secret the manager serves for a credential version
 // with a grant: the one holding the grant's current access token.
-func (m *Manager) grantSecret(credentialID string) (servedGrant, bool) {
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-	grant, ok := m.grants[credentialID]
+func (b *credentialBroker) grantSecret(credentialID string) (servedGrant, bool) {
+	b.credentialMu.RLock()
+	defer b.credentialMu.RUnlock()
+	grant, ok := b.grants[credentialID]
 	return grant, ok
 }
 
@@ -220,17 +242,17 @@ func (m *Manager) CredentialRefused(credentialID string, generation int64) {
 	if m.requestGrantRefresh == nil || m.Eligibility(credentialID) != routing.Eligible {
 		return
 	}
-	m.mu.Lock()
+	m.credentialMu.Lock()
 	grant, ok := m.grants[credentialID]
 	if generation < 1 || ok && generation != grant.generation {
-		m.mu.Unlock()
+		m.credentialMu.Unlock()
 		return
 	}
 	requested := m.refreshRequested[credentialID] == generation
 	if !requested {
 		m.refreshRequested[credentialID] = generation
 	}
-	m.mu.Unlock()
+	m.credentialMu.Unlock()
 	if requested {
 		return
 	}
@@ -240,11 +262,11 @@ func (m *Manager) CredentialRefused(credentialID string, generation int64) {
 		if err := m.requestGrantRefresh(ctx, credentialID, generation); err != nil {
 			m.log.Warn("grant refresh not requested", "credential_id", credentialID, "error", err)
 			// A later refusal asks again.
-			m.mu.Lock()
+			m.credentialMu.Lock()
 			if m.refreshRequested[credentialID] == generation {
 				delete(m.refreshRequested, credentialID)
 			}
-			m.mu.Unlock()
+			m.credentialMu.Unlock()
 		}
 	})
 }

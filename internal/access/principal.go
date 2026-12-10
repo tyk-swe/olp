@@ -1,6 +1,7 @@
 package access
 
 import (
+	"context"
 	"crypto/hmac"
 	"encoding/base64"
 	"encoding/json"
@@ -140,4 +141,38 @@ func (s *Server) machinePrincipal(r *http.Request, q database.Queryer, secret st
 }
 func (s *Server) CSRF(token string) string {
 	return base64.RawURLEncoding.EncodeToString(s.auth.Digest(secrets.CSRFDigest, token))
+}
+
+func decodeOrganizations(data []byte, p *authz.Principal) error {
+	orgs := map[string]string{}
+	if len(data) > 0 {
+		if err := json.Unmarshal(data, &orgs); err != nil {
+			return err
+		}
+	}
+	p.Organizations = orgs
+	return nil
+}
+
+// RequireProject checks that p may place a new resource in projectID. A
+// project that does not exist answers like one outside p's scope, and the
+// unassigned boundary takes an installation-wide principal.
+func (s *Server) RequireProject(ctx context.Context, q database.Queryer, p authz.Principal, projectID *string) error {
+	if projectID == nil {
+		if p.AllProjects {
+			return nil
+		}
+		return problem.Forbidden()
+	}
+	if err := p.Project(projectID, authz.View); err != nil {
+		return err
+	}
+	var exists bool
+	if err := q.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM olp.projects WHERE id=$1)", *projectID).Scan(&exists); err != nil {
+		return err
+	}
+	if !exists {
+		return problem.NotFound
+	}
+	return p.Project(projectID, authz.Change)
 }

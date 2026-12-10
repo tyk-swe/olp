@@ -7,7 +7,6 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/tyk-swe/olp/internal/access/contract"
 	"github.com/tyk-swe/olp/internal/domain/ids"
 )
 
@@ -18,7 +17,7 @@ const insertGrantLapseDeliverySQL = `INSERT INTO olp.notification_deliveries (id
  VALUES ($1, $2, $3, $4, 'pending') ON CONFLICT DO NOTHING`
 
 func NotifyGrantLapsed(ctx context.Context, tx pgx.Tx, lapse GrantLapse) error {
-	rows, err := tx.Query(ctx, subscribedRulesSQL, contract.NotificationEventProviderGrantLapsed)
+	rows, err := tx.Query(ctx, subscribedRulesSQL, EventProviderGrantLapsed)
 	if err != nil {
 		return err
 	}

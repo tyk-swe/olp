@@ -13,7 +13,6 @@ import (
 	"github.com/tyk-swe/olp/internal/access/httpkit"
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
-	"github.com/tyk-swe/olp/internal/platform/httpwire"
 	"github.com/tyk-swe/olp/internal/usage"
 	"github.com/tyk-swe/olp/internal/usage/param"
 	"github.com/tyk-swe/olp/internal/usage/rates"
@@ -80,7 +79,7 @@ func (s *API) listPricingRevisions(r *http.Request, p authz.Principal) (httpkit.
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	return httpkit.OK(param.Page{Items: items, NextCursor: next}), nil
+	return httpkit.OK(param.Page[Revision]{Items: items, NextCursor: next}), nil
 }
 
 // pricingRevisionInput is the documented creation payload. effective_at is a
@@ -123,7 +122,7 @@ func (s *API) referenceCatalog(r *http.Request, _ authz.Principal) (httpkit.Repl
 // transaction it never commits, so quoting writes and audits nothing.
 func (s *API) quotePricing(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
 	var input quoteInput
-	if err := httpwire.DecodeUnique(r, &input, 64<<10); err != nil {
+	if err := httpkit.DecodeUnique(r, &input); err != nil {
 		return httpkit.Reply{}, err
 	}
 	providerID, err := ids.Parse(input.ProviderID)
@@ -209,4 +208,17 @@ func (s *API) quotePricing(r *http.Request, _ authz.Principal) (httpkit.Reply, e
 		"commitment":            commitment,
 	}
 	return httpkit.Reply{Status: http.StatusOK, Body: reply}, nil
+}
+
+// quoteInput is what POST /api/v1/pricing/quote prices: one attempt's usage
+// against a provider's price, discount and consumer rate card, exactly as
+// accounting would record it.
+type quoteInput struct {
+	ProviderID string          `json:"provider_id"`
+	Model      string          `json:"model"`
+	Operation  string          `json:"operation"`
+	Usage      json.RawMessage `json:"usage"`
+	StartedAt  *time.Time      `json:"started_at"`
+	Successful *bool           `json:"successful"`
+	ProjectID  *string         `json:"project_id"`
 }

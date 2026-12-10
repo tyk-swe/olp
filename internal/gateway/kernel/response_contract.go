@@ -37,16 +37,6 @@ type NativeResponse struct {
 	upstreamID string
 }
 
-func (x *Call) BindResponseContract(contract *StoredResponseContract) {
-	if contract != nil {
-		x.generation.responseContract = contract
-	}
-}
-
-func (x *Call) ResponseContract() *StoredResponseContract {
-	return x.generation.responseContract
-}
-
 func ValidateNativeResponse(source oif.Document, pointer, expectedID string) (NativeResponse, error) {
 	value, present := source.Lookup(pointer)
 	if !present || value.Kind() != oif.Object {
@@ -117,16 +107,6 @@ func QuotedResponseID(value string) string {
 	return string(raw)
 }
 
-func ResponseParentProjection(res *resources.Resource, contract *StoredResponseContract) (string, string, error) {
-	if res.ParentID == nil {
-		return "", "", nil
-	}
-	if contract == nil || contract.PreviousUpstreamID == "" {
-		return "", "", resources.ErrContract
-	}
-	return contract.PreviousUpstreamID, resources.LocalID(resources.KindStrictResponse, *res.ParentID), nil
-}
-
 func responseResourceKind(x *Call) string {
 	if x.Strict() {
 		return resources.KindStrictResponse
@@ -149,7 +129,7 @@ func (s *Server) ReadResponseResource(ctx context.Context, owner, id string) (*r
 		r, err := s.deps.Resources.Get(ctx, resources.KindResponse, owner, id)
 		return r, nil, err
 	}
-	r, payload, err := s.deps.Resources.ReadContract(ctx, resources.KindStrictResponse, owner, id)
+	r, payload, err := s.deps.Contracts.ReadContract(ctx, resources.KindStrictResponse, owner, id)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -209,5 +189,5 @@ func (s *Server) putStrictResponse(ctx context.Context, x *Call, fact *events.At
 	if previous := x.previousResponse(); previous != nil {
 		r.ParentID = &previous.UUID
 	}
-	return s.deps.Resources.PutContract(ctx, r, payload)
+	return s.deps.Contracts.PutContract(ctx, r, payload)
 }

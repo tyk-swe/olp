@@ -105,8 +105,8 @@ func paidCodeOwners(authority keyauthority.Authority, in PaidAdmission) []string
 				return
 			}
 		}
-		if authority.BudgetGroupID != nil {
-			if !yield(*authority.BudgetGroupID) {
+		if authority.BudgetGroup.ID != nil {
+			if !yield(*authority.BudgetGroup.ID) {
 				return
 			}
 		}

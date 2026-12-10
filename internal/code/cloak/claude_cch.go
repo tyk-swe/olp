@@ -11,6 +11,7 @@ import (
 	"unicode/utf16"
 
 	"github.com/pierrec/xxHash/xxHash64"
+	"github.com/tyk-swe/olp/internal/code"
 )
 
 const (
@@ -40,7 +41,7 @@ func generateBillingHeader(cchSigning bool, version, firstUserText, entrypoint, 
 		entrypoint = "cli"
 	}
 	if version == "" {
-		version = claudeCLIVersion
+		version = code.ClaudeCLIVersion
 	}
 	buildHash := computeClaudeBuildHash(firstUserText, version)
 	var b strings.Builder

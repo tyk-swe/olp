@@ -12,6 +12,7 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/ingress"
 	"github.com/tyk-swe/olp/internal/gateway/quota"
+	"github.com/tyk-swe/olp/internal/gateway/workflow"
 	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/usage"
 )
@@ -42,28 +43,24 @@ type inferenceCaller struct {
 	body      []byte
 }
 
-func (s *Server) InferenceHandler(family wire.Format) http.HandlerFunc {
-	return s.InferenceOperationHandler(family, "")
+type InferenceOptions struct {
+	Ingress string
+	Dialect string
 }
 
-func (s *Server) InferenceOperationHandler(family wire.Format, dialect string) http.HandlerFunc {
+func (s *Server) InferenceHandler(family wire.Format, options InferenceOptions) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		q := s.newInferenceRequest(w, r, family, dialect)
+		q := s.newInferenceRequest(w, r, family, options)
 		defer q.finish()
 		q.serve()
 	}
 }
 
-func (s *Server) newInferenceRequest(w http.ResponseWriter, r *http.Request, family wire.Format, dialect string) inferenceRequest {
-	x := newCall(s.begin(w, r), family, callIdentity{actor: "api_key"}, callLineage{}, callWork{callSemantics: readSemantics(r)})
-	if dialect == "" && fault.RequestSurface(r) == "gemini" {
-		// Gemini embeddings match OpenAI embedding capabilities but
-		// speak Gemini on the wire.
-		x.ingress = "gemini"
-	}
+func (s *Server) newInferenceRequest(w http.ResponseWriter, r *http.Request, family wire.Format, options InferenceOptions) inferenceRequest {
+	x := newCall(s.begin(w, r), family, callIdentity{actor: "api_key"}, callLineage{}, callWork{ingress: options.Ingress, callSemantics: readSemantics(r)})
 	return inferenceRequest{
 		server: s, w: w, r: r, control: http.NewResponseController(w),
-		family: family, dialect: dialect, x: x, end: &inferenceEnd{status: http.StatusInternalServerError},
+		family: family, dialect: options.Dialect, x: x, end: &inferenceEnd{status: http.StatusInternalServerError},
 	}
 }
 
@@ -186,7 +183,7 @@ func (q inferenceRequest) parse(body []byte) (*wire.Request, *fault.Error) {
 		return nil, RequestError(err)
 	}
 	var err error
-	x.generation.parsed, x.generation.approval, err = stripWorkflowApproval(parsed)
+	x.generation.parsed, x.generation.approval, err = workflow.StripApproval(parsed)
 	if err != nil {
 		return nil, fault.InvalidRequest("invalid_request", "The workflow approval could not be removed from the request.", nil)
 	}
@@ -255,10 +252,14 @@ func (q inferenceRequest) prepareWorkflow(token string) *fault.Error {
 		return nil
 	}
 	engine := s.workflowEngine()
-	if e := engine.Prepare(ctx, s, x, token); e != nil {
+	request := x.workflowRequest()
+	if e := engine.Prepare(ctx, &request, x.guard.engine, token); e != nil {
 		return e
 	}
-	return engine.PrepareResume(ctx, s, x, x.generation.approval)
+	x.generation.parsed, x.workflow = request.Parsed, request.State
+	failure := engine.PrepareResume(ctx, workflowHost{s, x}, &request, x.generation.approval)
+	x.generation.runLimits = request.RunLimits
+	return failure
 }
 
 func (q inferenceRequest) run(authority keyauthority.Authority, parsed *wire.Request) {
@@ -275,13 +276,13 @@ func (q inferenceRequest) run(authority keyauthority.Authority, parsed *wire.Req
 	overall := time.Duration(x.named().OverallTimeout) * time.Millisecond
 	// Admission is part of the same deadline as execution; starting a new
 	// full deadline afterwards could outlive the concurrency reservation.
-	ctx, cancel := x.routeContext(q.r.Context())
+	ctx, cancel := x.RouteContext(q.r.Context())
 	defer cancel()
 	if e := q.admit(ctx, authority, overall); e != nil {
 		q.refuse(e)
 		return
 	}
-	lease, e := workflowReserveRun(ctx, s.deps.Admission, x.workflow, x.keyID, x.generation.runLimits)
+	lease, e := workflow.ReserveRun(ctx, s.deps.Admission, x.workflow, x.keyID, x.generation.runLimits)
 	if e != nil {
 		q.refuse(e)
 		return
@@ -291,7 +292,7 @@ func (q inferenceRequest) run(authority keyauthority.Authority, parsed *wire.Req
 			s.deps.Admission.Logger().Error("release workflow concurrency", "error", err)
 		}
 	}()
-	if e := q.startRun(ctx, authority); e != nil {
+	if e := workflow.StartRun(ctx, s.deps.WorkflowRuns, x.workflow, authority, x.named()); e != nil {
 		q.refuse(e)
 		return
 	}
@@ -314,19 +315,6 @@ func (q inferenceRequest) admit(ctx context.Context, authority keyauthority.Auth
 	if s.deps.Admission.Ready() && callerCostBudgeted(&admitted, x.limitRoute()) {
 		x.costChecked = true
 	}
-	return nil
-}
-
-func (q inferenceRequest) startRun(ctx context.Context, authority keyauthority.Authority) *fault.Error {
-	x := q.x
-	if x.workflow == nil || x.workflow.RunID != "" {
-		return nil
-	}
-	runID, err := q.server.deps.WorkflowRuns.Start(ctx, authority, x.named().ID, x.named().RevisionID)
-	if err != nil {
-		return fault.ServerError(http.StatusServiceUnavailable, "tool_execution_unavailable", "The workflow run could not be reserved.")
-	}
-	x.workflow.RunID = runID
 	return nil
 }
 
@@ -358,7 +346,9 @@ func (q inferenceRequest) respond(ctx context.Context, authority keyauthority.Au
 
 func (q inferenceRequest) execute(ctx context.Context) *Outcome {
 	if q.x.workflow != nil {
-		out := q.server.workflowEngine().Execute(ctx, q.server, q.x)
+		request := q.x.workflowRequest()
+		out := q.server.workflowEngine().Execute(ctx, workflowHost{q.server, q.x}, &request)
+		q.x.generation.parsed = request.Parsed
 		return &Outcome{Completion: out.Completion, approval: out.Approval, Err: out.Err, Committed: out.Committed, Cancelled: out.Cancelled}
 	}
 	return q.server.executeModelStep(ctx, q.x, q.x.generation.parsed, q.x.authority)
@@ -366,11 +356,11 @@ func (q inferenceRequest) execute(ctx context.Context) *Outcome {
 
 func (q inferenceRequest) stream(ctx context.Context) {
 	s, x := q.server, q.x
-	sw := &fault.StreamWriter{W: q.w, Family: q.family, Headers: streamedHeaders{x}}
+	sw := x.StreamWriter(q.w)
 	x.generation.emit = func(frame []byte) error {
 		err := sw.Emit(frame)
 		if err == nil {
-			x.captureCacheFrame(frame)
+			x.cache.CaptureFrame(frame)
 			x.Delivered(s.Now())
 		}
 		return err
@@ -390,7 +380,7 @@ func (q inferenceRequest) pause(streams bool) {
 		}
 		return
 	}
-	frames, err := workflowPauseFrames(q.family, x.named().Slug, x.request.accountingID(), end.out.approval, int(s.Config.MaxEventBytes), int(s.Config.MaxResponseBytes), s.Now())
+	frames, err := workflow.PauseFrames(q.family, x.named().Slug, x.request.accountingID(), end.out.approval, int(s.Config.MaxEventBytes), int(s.Config.MaxResponseBytes), s.Now())
 	if err != nil {
 		q.fail(fault.ServerError(http.StatusBadGateway, "invalid_tool_response", "The approval response could not be prepared."))
 		return
@@ -404,7 +394,7 @@ func (q inferenceRequest) pause(streams bool) {
 
 func (q inferenceRequest) streamWorkflow() {
 	x, out := q.x, q.end.out
-	sw := &fault.StreamWriter{W: q.w, Family: q.family, Headers: streamedHeaders{x}}
+	sw := x.StreamWriter(q.w)
 	if err := sw.Emit(x.workflow.FinalFrames); err != nil {
 		out.Err = (&AttemptFailure{class: ClassCancelled}).Fault()
 		out.Cancelled = true
@@ -456,7 +446,7 @@ func (q inferenceRequest) referenced(body []byte) ([]byte, *fault.Error) {
 		return body, nil
 	}
 	identity := responseNativeIdentity(x, &x.facts[len(x.facts)-1], "")
-	mapped, err := q.server.mapGenerationResultReferences(q.r.Context(), x, liveResult(identity), body)
+	mapped, err := q.server.mapGenerationResultReferences(q.r.Context(), x, identity, body)
 	if err != nil {
 		return nil, fault.ServerError(http.StatusBadGateway, "resource_affinity", "The provider returned an unowned result reference.")
 	}

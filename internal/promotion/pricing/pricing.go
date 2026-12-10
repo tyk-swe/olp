@@ -92,8 +92,8 @@ func Render(state Desired) (Fragment, error) {
 
 func Planner(desired Desired, names promotion.Names) promotion.Planner {
 	return promotion.Planner{
-		Plan: func(ctx context.Context, q database.Queryer) ([]promotion.Item, error) {
-			destination, err := readDestination(ctx, q)
+		Plan: func(ctx context.Context, q database.Queryer, directory promotion.Directory) ([]promotion.Item, error) {
+			destination, err := readDestination(ctx, q, directory)
 			if err != nil {
 				return nil, err
 			}
@@ -117,9 +117,9 @@ func Planner(desired Desired, names promotion.Names) promotion.Planner {
 	}
 }
 
-func Applier(desired Desired, normalizer pricebook.Normalizer) promotion.Applier {
+func Applier(desired Desired, normalizer pricebook.Normalizer, directory promotion.Directory) promotion.Applier {
 	return func(ctx context.Context, tx pgx.Tx, principal authz.Principal) error {
-		destination, err := readDestination(ctx, tx)
+		destination, err := readDestination(ctx, tx, directory)
 		if err != nil {
 			return err
 		}

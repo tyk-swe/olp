@@ -92,14 +92,14 @@ func (s *Server) prepareContinuation(ctx context.Context, x *Call) *fault.Error 
 	if !x.authority.Policy.AllowProviderState {
 		return fault.InvalidRequest("policy_conflict", "Encrypted native continuation requires allow_provider_state on this API key.", nil)
 	}
-	if !s.deps.Resources.Encrypted() {
+	if !s.deps.Contracts.Encrypted() {
 		return fault.ServerError(http.StatusServiceUnavailable, "provider_state_unavailable", "Encrypted continuation authority is not configured.")
 	}
 	c := &continuationExecution{version: values[0], submission: submission[0]}
 	x.generation.continuation = c
 	// Existing ready delivery is recoverable for the resource lifetime even after
 	// the shorter window for claiming a fresh submission has closed.
-	res, payload, err := s.deps.Resources.FindSubmission(ctx, x.keyID, c.submission)
+	res, payload, err := s.deps.Contracts.FindSubmission(ctx, x.keyID, c.submission)
 	if err == nil {
 		state, e := DecodeStoredContinuation(payload)
 		if e != nil {
@@ -127,7 +127,7 @@ func (s *Server) prepareContinuation(ctx context.Context, x *Call) *fault.Error 
 	if len(handles) == 0 {
 		return nil
 	}
-	res, payload, err = s.deps.Resources.ReadContract(ctx, resources.KindContinuation, x.keyID, handles[0])
+	res, payload, err = s.deps.Contracts.ReadContract(ctx, resources.KindContinuation, x.keyID, handles[0])
 	if err != nil || res.State != resources.StateReady {
 		return ContinuationError("continuation_unavailable", "The continuation handle is expired, incomplete, or unavailable to this key.")
 	}
@@ -189,7 +189,7 @@ func (s *Server) claimToolWork(ctx context.Context, x *Call, plan *interaction.P
 	if err != nil {
 		return err
 	}
-	res, created, err := s.deps.Resources.ClaimForDispatch(ctx, r, payload)
+	res, created, err := s.deps.Contracts.ClaimForDispatch(ctx, r, payload)
 	if err != nil {
 		return err
 	}
@@ -212,7 +212,7 @@ func (s *Server) commitToolDelivery(ctx context.Context, x *Call, state *interac
 	if len(payload) > resources.MaxContinuationBytes {
 		return resources.ErrPayloadTooLarge
 	}
-	return s.deps.Resources.CompleteContinuation(ctx, c.resource, payload)
+	return s.deps.Contracts.CompleteContinuation(ctx, c.resource, payload)
 }
 
 // replayContinuation answers a request from the delivery already committed for

@@ -22,6 +22,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/tyk-swe/olp/internal/gateway/workflow"
+
 	"github.com/google/uuid"
 	"github.com/tyk-swe/olp/internal/access"
 	"github.com/tyk-swe/olp/internal/agents/runs"
@@ -107,7 +109,7 @@ type storedPlan struct {
 	profile     string
 	version     string
 	toolsets    []string
-	tools       kernel.WorkflowToolRunner
+	tools       workflow.ToolRunner
 	secure      bool
 	streams     bool
 	fidelity    string
@@ -170,7 +172,7 @@ func newStoredGateway(t *testing.T, fixture usageFixture, plan storedPlan) *stor
 		t.Fatal(err)
 	}
 	g := &storedGateway{
-		t: t, fixture: fixture, plan: plan, store: resources.NewEncrypted(pool, installation, keys),
+		t: t, fixture: fixture, plan: plan, store: resources.New(pool),
 		providerRevisionID: uuid.NewString(), slotID: uuid.NewString(), targetID: uuid.NewString(), modelID: uuid.NewString(), credentialID: uuid.NewString(),
 	}
 	credentialVersion := 1
@@ -293,6 +295,10 @@ func newStoredGateway(t *testing.T, fixture usageFixture, plan storedPlan) *stor
 		Getenv:    func(string) string { return "" },
 		Digester:  secrets.NewAuthKey(make([]byte, 32), "listed-resources"),
 		Resources: g.store,
+		Contracts: resources.NewContractStore(pool, installation, keys),
+		Lifecycle: resources.NewLifecycleStore(pool),
+		Retained:  resources.NewRetainedStore(pool),
+		Gemini:    resources.NewGeminiStore(pool),
 		Resolver:  resources.NewResolver(pool),
 		Batches:   batches.NewStore(pool),
 		Staging:   spool,

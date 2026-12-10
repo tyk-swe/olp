@@ -16,7 +16,6 @@ import (
 	"github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/limits"
 	"github.com/tyk-swe/olp/internal/limits/ledger"
-	"github.com/tyk-swe/olp/internal/projects"
 	"github.com/tyk-swe/olp/internal/projects/budgets"
 	"github.com/tyk-swe/olp/tests/harness"
 )
@@ -227,7 +226,7 @@ func TestInstallationBudgetWritesReplaceTheStoredPolicy(t *testing.T) {
 	t.Parallel()
 	pool, _ := harness.Database(t)
 	owner := managementHTTPAs(t, pool, insertBudgetRequestUser(t, pool, "owner", "global"), func(mux *http.ServeMux, server *access.Server, security managementSecurity) {
-		projects.New(server, security.store.Installation).Register(mux)
+		budgets.NewAPI(server, security.store.Installation).Register(mux)
 	})
 	const path = "/api/v1/budgets/installation"
 	read := func() (string, *authority.BudgetPolicy) {

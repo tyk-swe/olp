@@ -64,7 +64,7 @@ func fingerprintConfig(profile cloak.Profile, headerOrder func(string, string) [
 }
 
 func (a *codeAttempt) cloakRequest(r *http.Request, payload codePayload, isWS, compressZstd bool) (cloak.CloakedRequest, error) {
-	if a.paid != nil || a.cloakProfile == "" || a.cloakProfile == cloak.ProfileNone {
+	if a.cloakProfile == "" || a.cloakProfile == cloak.ProfileNone {
 		return cloak.CloakedRequest{
 			Headers: a.headers(r.Header),
 			Query:   payload.query,
@@ -122,16 +122,13 @@ func isClaudeNativeClient(h http.Header) bool {
 }
 
 func (a *codeAttempt) scopeKey() string {
-	if a.paid != nil && a.paid.slot.ID != "" {
-		return "paid:" + a.paid.slot.ID
-	}
 	if a.permit.Account.ID != "" {
 		return "account:" + a.permit.Account.ID
 	}
 	if a.auth.CredentialID != "" {
 		return "cred:" + a.auth.CredentialID
 	}
-	if id := a.providerID(); id != "" {
+	if id := a.permit.Account.ProviderID; id != "" {
 		return "provider:" + id
 	}
 	return "default"

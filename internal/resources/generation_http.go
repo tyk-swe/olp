@@ -6,17 +6,29 @@ import (
 	"fmt"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/tyk-swe/olp/internal/usage"
 	"github.com/tyk-swe/olp/internal/usage/ingest"
 )
 
-func (s *Store) CompleteGenerationHTTP(ctx context.Context, localID string, completion usage.HTTPCompletion) error {
+func (s *ContractStore) CompleteGenerationHTTP(ctx context.Context, localID string, completion usage.HTTPCompletion) error {
+	if !s.Encrypted() {
+		return ErrContract
+	}
+	return completeGenerationHTTP(ctx, s.pool, localID, completion)
+}
+
+func (s *RetainedStore) CompleteGenerationHTTP(ctx context.Context, localID string, completion usage.HTTPCompletion) error {
+	return completeGenerationHTTP(ctx, s.pool, localID, completion)
+}
+
+func completeGenerationHTTP(ctx context.Context, pool *pgxpool.Pool, localID string, completion usage.HTTPCompletion) error {
 	parsedKind, id, err := ParseLocalID(localID)
 	if err != nil {
 		return err
 	}
-	return s.withTx(ctx, func(tx pgx.Tx) error {
+	return withTx(ctx, pool, func(tx pgx.Tx) error {
 		var kind, owner, provider string
 		var raw []byte
 		queryErr := tx.QueryRow(ctx, `SELECT kind,api_key_id::text,provider_id::text,metadata->'pending_usage' FROM olp.provider_resources

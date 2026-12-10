@@ -8,6 +8,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
+	"github.com/tyk-swe/olp/internal/gateway/pinned"
 	"github.com/tyk-swe/olp/internal/gateway/quota"
 	"github.com/tyk-swe/olp/internal/media"
 	"github.com/tyk-swe/olp/internal/media/jobs"
@@ -23,16 +24,17 @@ type Deps struct {
 
 type surface struct {
 	kernel    *kernel.Server
+	pinned    *pinned.Service
 	deps      *Deps
 	spool     *staging.Spool
 	admission *quota.Admission
 }
 
-func Register(k *kernel.Server, mux *http.ServeMux, deps *Deps, spool *staging.Spool, admission *quota.Admission) {
+func Register(k *kernel.Server, service *pinned.Service, mux *http.ServeMux, deps *Deps, spool *staging.Spool, admission *quota.Admission) {
 	if deps == nil {
 		return
 	}
-	s := surface{kernel: k, deps: deps, spool: spool, admission: admission}
+	s := surface{kernel: k, pinned: service, deps: deps, spool: spool, admission: admission}
 	mux.HandleFunc("POST /v1/images/generations", s.jsonHandler(media.DecodeImageGeneration))
 	mux.HandleFunc("POST /v1/images/edits", s.formHandler(media.DefaultImageUploadLimit, 33, media.DecodeImageEdit))
 	mux.HandleFunc("POST /v1/images/variations", s.formHandler(media.DefaultImageUploadLimit, 1, media.DecodeImageVariation))
@@ -89,7 +91,7 @@ func (s surface) formHandler(maxFileBytes int64, maxFiles int, decode func(*stag
 		if done {
 			return
 		}
-		form, e := s.kernel.ParseMultipartForm(w, r, authority.ID, maxFileBytes, maxFiles)
+		form, e := s.pinned.ParseMultipartForm(w, r, authority.ID, maxFileBytes, maxFiles)
 		if e != nil {
 			s.kernel.Gate.Release(r.Context())
 			s.kernel.Refuse(x, w, e)

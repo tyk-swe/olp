@@ -4,41 +4,45 @@ This guide covers the gateway package layout, request admission and response hea
 
 ## Gateway packages
 
-`internal/gateway/kernel` is the execution kernel. It owns the `Call`, the route leg, the attempt loop, settlement, inference handler builders, `Anthropic-Beta` header validation and forwarding, and the retained steps that read call or pin state, which surfaces call without reaching into internal fields. A package under `internal/gateway/surface/` owns the routes of one vendor or capability surface and calls the kernel through its exported API. `internal/gateway` itself is the assembly, whose `Register` mounts each surface and whose `RegisterCode` mounts `code`. The other packages hold what the kernel uses and never import it back.
+`internal/gateway/kernel` is the execution kernel. It owns the `Call`, the route leg, the attempt loop, settlement, inference handler builders, and the shared steps that need call or pin state. A package under `internal/gateway/surface/` owns the routes of one vendor or capability and uses the kernel's exported API. `internal/gateway` assembles the surfaces in `Register` and mounts code-mode forwarding in `RegisterCode`. Surfaces, pinned operations and probes can import the kernel. Packages such as workflow, response caching and guardrail evaluation take their inputs through typed values and interfaces.
 
 | Package | Owns |
 | --- | --- |
-| `gateway/fault` | Client-visible error values, per-surface error bodies, overload and unknown endpoint replies, rate-limit headers and committed stream writing |
-| `gateway/events` | Terminal request envelope, attempt facts and the log and accounting sinks |
-| `gateway/quota` | Limiter admission, typed key, route, target and aggregate reservations, cost reservations and supply |
-| `gateway/ingress` | Concurrency slots, API key authentication, Gemini client key parsing, attribution, end-user identity and bounded body reading |
-| `gateway/health` | Circuit state, credential cooldowns and fleet health |
-| `gateway/code/research` | Bounding, method filtering and event-ID sealing for the subscription research MCP surface |
-| `gateway/code` | `/code/{slug}` forwarding and the research proxy |
-| `gateway/traces` | OTLP trace ingest on `POST /v1/traces` |
-| `gateway/models` | Model catalog on the OpenAI, Anthropic and Gemini surfaces |
-| `gateway/guardstream` | Streamed output guardrails, with the tool call and text framing of each wire family in its own file |
-| `gateway/prompts` | Replacing a published prompt reference with rendered messages and defaults in each wire family's form |
-| `gateway/refs` | Locating provider resources named in a generation request and rewriting returned or stored input-item IDs to caller identifiers |
-| `gateway/duplex` | Shared bidirectional WebSocket relay loop, upgrade request detection, bounded single-frame writes, bounded upstream writer, delegation reauth and abnormal teardown |
-| `gateway/batch` | Managed batch JSONL line translation and line identity digests, manifest metadata and OpenAI-compatible batch record projection, with shared Gemini lifecycle decoding in `resources/batches/upstream` |
-| `gateway/kernel` | The `Call`, admission, attempt loop, workflow execution, pinned exchanges, settlement, native and generation dispatch, `Anthropic-Beta` forwarding, and retained steps such as retained dispatch, page admission and result projection |
-| `gateway/probes` | Health probe worker, which picks opted-in targets, claims each once per interval across the fleet, sends one small request through `kernel.ProbeGeneration`, and shares the result and fleet circuit |
-| `gateway/surface/openai` | OpenAI `/v1/` generation, embeddings, rerank, moderations, delegations, traces, model catalog, files, batches, stored responses, continuations, and preflight/unknown handlers |
-| `gateway/surface/anthropic` | Anthropic `/anthropic/v1/` messages, token counting, model catalog, files, message batches, and preflight/unknown handlers |
-| `gateway/surface/gemini` | Gemini `/gemini/v1/` and `/gemini/v1beta/` generation, token counting, embeddings, decisions, model catalog, files, resumable uploads, batches (including `:batchGenerateContent`), Interactions, and Gemini Live WebSocket sessions under `/gemini/ws/` and `/ws/` |
-| `gateway/surface/native` | Native `/native/{dialect}/models/{model}` generation and unary operations, plus `/native/{dialect}/sessions` duplex sessions |
-| `gateway/surface/bedrock` | Bedrock Converse and Invoke under `/bedrock/model/{model}` |
-| `gateway/surface/batches` | Vertex and Bedrock batch jobs under `/native/{dialect}/batch-jobs` |
-| `gateway/surface/media` | OpenAI images, audio and video jobs under `/v1/images`, `/v1/audio` and `/v1/videos`, including media execution, delivery and video job lifecycles |
-| `gateway/surface/realtime` | OpenAI realtime WebSocket sessions, WebRTC calls, and response usage tracking under `/v1/realtime` |
-| `gateway/surface/retrieval` | Cloud retrieval queries under `/v1/retrieval/{binding_id}/query` |
-| `gateway/surface/guardrails` | Standalone guardrail evaluation under `/v1/guardrails/apply` |
-| `gateway/surface/passthrough` | Pass-through routes under `/native/{dialect}/routes/{route}/` |
-| `gateway/surface/retained` | Retained provider resources from the `domain/retained` catalog (fine-tuning jobs, vector stores, conversations, containers, evals, Anthropic skills, Gemini cached contents and agents, Vertex tuning jobs), plus `/v1/vector_stores/{id}/search` and `/v1/responses/compact` |
-| `gateway/surface/playground` | Console playground, which runs a route for a caller through `kernel.MemberGeneration` and exposes `Handle` and `Stream` for `cmd/olp` to adapt onto the management API |
+| `internal/gateway/fault` | Client-visible error values, per-surface error bodies, overload and unknown endpoint replies, rate-limit headers and committed stream writing |
+| `internal/gateway/events` | Terminal request envelope, attempt facts and the log and accounting sinks |
+| `internal/gateway/quota` | Limiter admission, typed key, route, target and aggregate reservations, cost reservations and supply |
+| `internal/gateway/ingress` | Concurrency slots, API key authentication, Gemini client key parsing, attribution, end-user identity and bounded body reading |
+| `internal/gateway/health` | Circuit state, credential cooldowns and fleet health |
+| `internal/gateway/code/research` | Subscription research MCP proxy, including request bounds, method filtering, session handling and event ID sealing |
+| `internal/gateway/code` | `/code/{slug}` forwarding and mounting the research proxy |
+| `internal/gateway/traces` | OTLP trace ingest on `POST /v1/traces` |
+| `internal/gateway/models` | Model catalog on the OpenAI, Anthropic and Gemini surfaces |
+| `internal/gateway/guardstream` | Streamed output guardrails, with the tool call and text framing of each wire family in its own file |
+| `internal/gateway/prompts` | Replacing a published prompt reference with rendered messages and defaults in each wire family's form |
+| `internal/gateway/refs` | Locating provider resources named in a generation request and rewriting returned or stored input-item IDs to caller identifiers |
+| `internal/gateway/duplex` | Shared bidirectional WebSocket relay loop, upgrade request detection, bounded single-frame writes, bounded upstream writer, delegation reauth and abnormal teardown |
+| `internal/gateway/batch` | Managed batch JSONL line translation and line identity digests, manifest metadata and OpenAI-compatible batch record projection, with shared Gemini lifecycle decoding in `resources/batches/upstream` |
+| `internal/gateway/kernel` | The `Call`, admission, attempt loop, pinned exchange primitives, settlement, native and generation dispatch, `Anthropic-Beta` forwarding, and the steps that operate on call or pin state |
+| `internal/gateway/pinned` | Shared pinned resource operations, including retained dispatch and listing, file transfer and durable batch submission |
+| `internal/gateway/workflow` | Workflow turns, tool calls, approvals, bounds, accounting and recovery |
+| `internal/gateway/respcache` | Response cache eligibility, lookup, admission, replay and storage |
+| `internal/gateway/guardeval` | Shared guardrail evaluation for standalone requests, management previews and tool execution |
+| `internal/gateway/probes` | Health probe worker, which picks opted-in targets, claims each once per interval across the fleet, sends one small request through `kernel.ProbeGeneration`, and shares the result and fleet circuit |
+| `internal/gateway/surface/openai` | OpenAI `/v1/` generation, embeddings, rerank, moderations, delegations, traces, model catalog, files, batches, stored responses, continuations, and preflight/unknown handlers |
+| `internal/gateway/surface/anthropic` | Anthropic `/anthropic/v1/` messages, token counting, model catalog, files, message batches, and preflight/unknown handlers |
+| `internal/gateway/surface/gemini` | Gemini `/gemini/v1/` and `/gemini/v1beta/` generation, token counting, embeddings, decisions, model catalog, files, resumable uploads, batches (including `:batchGenerateContent`), Interactions, and Gemini Live WebSocket sessions under `/gemini/ws/` and `/ws/` |
+| `internal/gateway/surface/native` | Native `/native/{dialect}/models/{model}` generation and unary operations, plus `/native/{dialect}/sessions` duplex sessions |
+| `internal/gateway/surface/bedrock` | Bedrock Converse and Invoke under `/bedrock/model/{model}` |
+| `internal/gateway/surface/batches` | Vertex and Bedrock batch jobs under `/native/{dialect}/batch-jobs` |
+| `internal/gateway/surface/media` | OpenAI images, audio and video jobs under `/v1/images`, `/v1/audio` and `/v1/videos`, including media execution, delivery and video job lifecycles |
+| `internal/gateway/surface/realtime` | OpenAI realtime WebSocket sessions, WebRTC calls, and response usage tracking under `/v1/realtime` |
+| `internal/gateway/surface/retrieval` | Cloud retrieval queries under `/v1/retrieval/{binding_id}/query`, using binding storage and backend codecs from `internal/retrieval` |
+| `internal/gateway/surface/guardrails` | Standalone `POST /v1/guardrails/apply`, including key authentication and reply writing around shared evaluation |
+| `internal/gateway/surface/passthrough` | Pass-through routes under `/native/{dialect}/routes/{route}/` |
+| `internal/gateway/surface/retained` | Retained provider resources from the `domain/retained` catalog (fine-tuning jobs, vector stores, conversations, containers, evals, Anthropic skills, Gemini cached contents and agents, Vertex tuning jobs), plus `/v1/vector_stores/{id}/search` and `/v1/responses/compact` |
+| `internal/gateway/surface/playground` | Console playground, which runs a route for a caller through `kernel.MemberGeneration` and exposes `Handle` and `Stream` for `cmd/olp` to adapt onto the management API |
 
-Most surface packages follow `surface/anthropic`, exporting one `Register` that takes the kernel, the mux and each collaborator the surface calls itself. Handlers stay on unexported surface types that hold the kernel and those collaborators, and a surface with nothing more to call takes only `k` and `mux`. `gateway.Register` receives the `kernel.Dependencies` that built the kernel, passes each surface its typed fields in `internal/gateway/gateway.go`, and takes assembly-only collaborators such as the trace store explicitly. The kernel keeps its own copy private, so a new surface cannot read dependencies from it. `retained.Register` also takes the retrieval query handler for vector store search. `gateway.Register` passes `(k, mux, mediaDeps, deps.Staging, deps.Admission)` to `media.Register` when the media bundle is present, and `gateway.RegisterCode` mounts `code` when code-mode services are present. The playground wires into management through `playground.New(k *kernel.Server) *Runner`, whose `Handle` and `Stream` methods `cmd/olp` adapts onto the management API mux.
+Most surface packages follow `surface/anthropic`, exporting one `Register` that takes the kernel, the mux and each collaborator the surface calls itself. Handlers stay on unexported surface types that hold the kernel and those collaborators. `gateway.Register` receives the `kernel.Dependencies` that built the kernel, builds one `pinned.Service` for the surfaces that need it and passes dependencies explicitly in `internal/gateway/gateway.go`. `retained.Register` also takes the retrieval query handler for vector store search. `gateway.Register` passes the pinned service, media bundle, staging and admission to `media.Register`. `gateway.RegisterCode` mounts forwarding when code-mode services are present. The playground wires into management through `playground.New(k *kernel.Server) *Runner`, whose `Handle` and `Stream` methods `cmd/olp` adapts onto the management API mux.
 
 The kernel never names a surface or a vendor flag for one. A surface that needs something from a shared step sets a general field on the `Call`, as `PinnedHeaders` carries the Anthropic file header. A kernel step that differs by provider asks the provider's `connectors.Config` or its `domain/vendors` contract, as `ResponsesPath` and `BatchWindowFor` do. The refusal matrix in `internal/gateway/surfaces_test.go` registers the same assembly, so it covers a surface's routes after it moves.
 
@@ -120,7 +124,7 @@ Deferred financial events capture original submission separately from actual HTT
 
 ### Ordinary execution
 
-`routing.Select(..., routing.Options)` owns selection policy, constraints, stable ordering and slot budget. Execution and simulation consume its `routing.Plan`, while request preparation is supplied explicitly by each operation. Gateway attempt state separates request transmission, upstream acceptance, validated native completion, durable mapping and client visibility. Typed upstream evidence applies uniformly to native and plugin traffic.
+`routing.Select(..., routing.Options)` owns selection policy, constraints, stable ordering and slot budget. Gateway execution and `internal/routes/simulate` consume its `routing.Plan`, while request preparation is supplied explicitly by each operation. Gateway attempt state separates request transmission, upstream acceptance, validated native completion, durable mapping and client visibility. Typed upstream evidence applies uniformly to native and plugin traffic.
 
 Strict contracts are per-target and operation-owned, while transformed preparation owns declared defaults and translation. A gateway `Call` owns authority, deadlines, financial state and the shared attempt loop. Its `routeLeg` owns selection and preparation, and `generationCall` and `unaryCall` own their respective source and operation state. Media lifetimes remain with their existing owner, and code mode runs outside the call in `gateway/code`. A planning session owns selection, delegation and plan adoption across operation adapters. The admitted-attempt lease owns final authority checks, reservations and typed completion. The attempt loop owns retries and fallback.
 
@@ -141,14 +145,14 @@ Native usage is observed before projection, persistence or delivery. Validated t
 | `code/cloak` | Adapter compatibility profiles for upstream headers, envelope identity, beta suppression and payload shaping | Shaping is scoped to the selected subscription adapter, never applies to paid targets, and response uncloaking restores caller-facing names where the implementation supports it |
 | `routing`, installed by `release` | Endpoint and model eligibility compiled from the frozen revision | A failed compile leaves the previous release serving |
 | `code/wire` | Native request classification and response observation on copies | Observation does not decide which bytes `code/cloak` sends upstream |
-| `gateway/code`, `code/sessions.Store`, `limits` | Dispatch, durable conversation pinning, admission and settlement, hard token budgets | One `MarkDispatched` per attributed attempt, atomic initial rebinding only after proven nonexecution, no replay of accepted or ambiguous work |
-| `code/client`, `routes`, `code/sessions/accounts.Authorizer` | Generated client configuration, project authority, upstream credential construction | Generated configuration never contains an OLP or vendor key |
+| `internal/gateway/code`, `code/sessions.Store`, `limits` | Dispatch, durable conversation pinning, admission and settlement, hard token budgets | One `MarkDispatched` per attributed attempt, atomic initial rebinding only after proven nonexecution, no replay of accepted or ambiguous work |
+| `code/client`, `code/admin`, `code/sessions/accounts.Authorizer` | Generated client configuration, project authority, upstream credential construction | Generated configuration never contains an OLP or vendor key |
 
 `gateway/code/attempt.go` shares dispatch, observations, settlement and workload binding across HTTP, SSE and WebSockets. Transport files own copying and handshakes, `transport.go` shares endpoint credentials, and `refusal.go` records refusals. `accounts.Authorizer` implements the `gateway/code.Authorizer` interface, checking frozen plugin configuration plus current grant and credential eligibility before delegating credential construction to the adapter. The forwarder validates the principal, credential header and extra single-valued headers before dispatch. Upgrade alone does not admit a generation, so the gateway reauthorizes each generation and retains the credential generation used at handshake for upstream refusals.
 
-`code/client` owns client and model reachability and renderers using the published revision. `routes` retains project authority, account offers and HTTP responses. Console editors own typed payloads and validation and use shared mutation intent, cancellation and stale-callback fences. Secrets clear on abandonment.
+`code/client` owns client and model reachability and renderers using the published revision. `internal/code/admin` checks project authority, gets account offers from `internal/code/sessions` and returns the generated client configuration. Console editors own typed payloads and validation and use shared mutation intent, cancellation and stale-callback fences. Secrets clear on abandonment.
 
-Research uses a separate `/code/{slug}/mcp/{service}` proxy. The published `code.ResearchTools` binding selects one global Z.ai account without model or conversation admission. `gateway/code/research` filters methods and discovery and preserves native tool definitions and results, while the gateway reuses bounded SSE decoding and raw egress with no replay. `code/sessions.Store` rechecks live key, pool and account authority and stores only opaque session metadata bound to key, revision, service, account, credential and grant generation. Research errors do not update inference health. This proxy is separate from the management MCP endpoint and project-owned MCP certification.
+Research uses a separate `/code/{slug}/mcp/{service}` proxy. The published `code.ResearchTools` binding selects one global Z.ai account without model or conversation admission. `internal/gateway/code/research` filters methods and discovery and preserves native tool definitions and results, using bounded SSE decoding and raw egress with no replay. `code/sessions.Store` rechecks live key, pool and account authority and stores only opaque session metadata bound to key, revision, service, account, credential and grant generation. Research errors do not update inference health. This proxy is separate from the management MCP endpoint and project-owned MCP certification.
 
 The forwarder matches the observed principal before one `MarkDispatched`. Prepared aborts can refund, while dispatched unknown usage cannot. Equal settlement is idempotent, conflicting totals refuse and proven overruns record `bound_violation`. Rate estimates, provider allowance and hard token reservations remain independent. No bodies, tools or authentication headers persist.
 
@@ -170,4 +174,4 @@ Pure `internal/domain/agent` and `internal/domain/prompts` definitions stay sepa
 
 `agents/tasks` owns task admission, persistence, settlement and cancellation claims. `release` reads and counts callback capabilities, authenticates live owners and authorizes pinned callback resources. Consumer requests, operator requests and the bounded background monitor share remote task operations while retaining their own authorization rules.
 
-`agents/publications` owns draft changes, immutable revisions, credentials and trust changes. Saving and publishing return new values. `agents/runs` owns run and step accounting, approvals and sealed workflow continuations shared by agents, MCP and gateway execution. `agents/investigations` owns investigation evidence and management. Delegation views remain with delegation management in `release`.
+`agents/publications` owns draft changes, immutable revisions, credentials and trust changes. Saving and publishing return new values. `agents/runs` owns run and step accounting, approvals and sealed workflow continuations shared by agents, MCP and gateway execution. `agents/investigations` owns investigation evidence and management. `internal/agents/delegation/admin` owns delegation views and consent endpoints. `internal/release` supplies live delegation authority.

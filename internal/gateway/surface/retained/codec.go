@@ -17,6 +17,7 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/ingress"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
+	"github.com/tyk-swe/olp/internal/gateway/pinned"
 	"github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/providers/invoke"
 	"github.com/tyk-swe/olp/internal/resources"
@@ -313,7 +314,7 @@ func (s surface) rewriteRetainedRequest(ctx context.Context, x *kernel.Call, a a
 				}
 			}
 		}
-		if err != nil || !kernel.RetainedAffinity(bound, p, route) || kernel.RetainedUnsettled(bound.State) {
+		if err != nil || !pinned.RetainedAffinity(bound, p, route) || kernel.RetainedUnsettled(bound.State) {
 			return "", resources.ErrNotFound
 		}
 		if kind == resources.KindGeminiFile {

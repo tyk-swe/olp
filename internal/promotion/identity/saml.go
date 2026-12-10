@@ -6,7 +6,7 @@ import (
 	"reflect"
 
 	"github.com/tyk-swe/olp/internal/domain/ptr"
-	signin "github.com/tyk-swe/olp/internal/identity"
+	"github.com/tyk-swe/olp/internal/identity/saml"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/oapi-codegen/nullable"
@@ -17,38 +17,38 @@ import (
 	"github.com/tyk-swe/olp/internal/promotion"
 )
 
-func parseSAML(fragment nullable.Nullable[contract.ConfigurationSAML]) (*signin.SAMLDefinition, error) {
+func parseSAML(fragment nullable.Nullable[contract.ConfigurationSAML]) (*saml.SAMLDefinition, error) {
 	declared, ok := promotion.Present(fragment)
 	if !ok {
 		return nil, nil
 	}
-	definition, err := promotion.Convert[signin.SAMLDefinition](declared)
+	definition, err := promotion.Convert[saml.SAMLDefinition](declared)
 	if err != nil {
 		return nil, err
 	}
-	if err := signin.ValidateSAMLDefinition(definition); err != nil {
+	if err := saml.ValidateSAMLDefinition(definition); err != nil {
 		return nil, err
 	}
 	return &definition, nil
 }
 
-func readSAML(ctx context.Context, q database.Queryer) (*signin.SAMLDefinition, error) {
-	definition, ok, err := signin.ReadSAMLDefinition(ctx, q)
+func readSAML(ctx context.Context, q database.Queryer) (*saml.SAMLDefinition, error) {
+	definition, ok, err := saml.ReadSAMLDefinition(ctx, q)
 	if !ok {
 		return nil, err
 	}
 	return &definition, nil
 }
 
-func renderSAML(definition *signin.SAMLDefinition) (nullable.Nullable[contract.ConfigurationSAML], error) {
+func renderSAML(definition *saml.SAMLDefinition) (nullable.Nullable[contract.ConfigurationSAML], error) {
 	return promotion.ConvertNullable[contract.ConfigurationSAML](definition)
 }
 
-func planSAML(ctx context.Context, q database.Queryer, desired *signin.SAMLDefinition) ([]promotion.Item, error) {
+func planSAML(ctx context.Context, q database.Queryer, desired *saml.SAMLDefinition) ([]promotion.Item, error) {
 	if desired == nil {
 		return nil, nil
 	}
-	current, exists, err := signin.ReadSAMLDefinition(ctx, q)
+	current, exists, err := saml.ReadSAMLDefinition(ctx, q)
 	if err != nil {
 		return nil, err
 	}
@@ -65,11 +65,11 @@ func SAMLApplier(desired Desired, deps Deps, request *http.Request) promotion.Ap
 		if desired.saml == nil {
 			return nil
 		}
-		current, exists, err := signin.ReadSAMLDefinition(ctx, tx)
+		current, exists, err := saml.ReadSAMLDefinition(ctx, tx)
 		if err != nil || exists && sameSAML(current, *desired.saml) {
 			return err
 		}
-		stored, err := deps.SignIn.StoreSAMLDefinition(ctx, tx, p, *desired.saml, false)
+		stored, err := deps.SAML.StoreSAMLDefinition(ctx, tx, p, *desired.saml, false)
 		if err != nil {
 			return err
 		}
@@ -77,12 +77,12 @@ func SAMLApplier(desired Desired, deps Deps, request *http.Request) promotion.Ap
 	}
 }
 
-func sameSAML(a, b signin.SAMLDefinition) bool {
+func sameSAML(a, b saml.SAMLDefinition) bool {
 	return reflect.DeepEqual(normalizeSAML(a), normalizeSAML(b))
 }
 
-func normalizeSAML(d signin.SAMLDefinition) signin.SAMLDefinition {
-	return signin.SAMLDefinition{
+func normalizeSAML(d saml.SAMLDefinition) saml.SAMLDefinition {
+	return saml.SAMLDefinition{
 		Enabled:         d.Enabled,
 		Metadata:        d.Metadata,
 		EmailAttribute:  d.EmailAttribute,

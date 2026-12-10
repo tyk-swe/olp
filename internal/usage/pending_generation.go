@@ -41,17 +41,10 @@ func observePendingUsage(event *Event, evidence AttemptUsage, terminal bool) err
 
 func setPendingUsage(event *Event, evidence AttemptUsage) {
 	event.Attempts[len(event.Attempts)-1].Usage = &evidence
-	event.InputTokens, event.OutputTokens = evidence.InputTokens, evidence.OutputTokens
-	event.CachedInputTokens, event.CacheWriteInputTokens = evidence.CachedInputTokens, evidence.CacheWriteInputTokens
-	event.CacheWrite5MInputTokens, event.CacheWrite1HInputTokens = evidence.CacheWrite5MInputTokens, evidence.CacheWrite1HInputTokens
-	event.AudioInputTokens, event.CachedAudioInputTokens, event.AudioOutputTokens = evidence.AudioInputTokens, evidence.CachedAudioInputTokens, evidence.AudioOutputTokens
-	event.ImageInputTokens, event.CachedImageInputTokens, event.ImageOutputTokens = evidence.ImageInputTokens, evidence.CachedImageInputTokens, evidence.ImageOutputTokens
-	event.ToolCalls, event.Batch = evidence.ToolCalls, evidence.Batch
-	event.TrainingTokens = evidence.TrainingTokens
-	event.StorageByteSeconds = evidence.StorageByteSeconds
-	event.CacheTokenSeconds = evidence.CacheTokenSeconds
-	event.ContainerSessions = evidence.ContainerSessions
-	event.MediaUnits, event.UsageComplete = evidence.MediaUnits, evidence.Evidence.Complete()
+	quantities := evidence.UsageQuantities
+	quantities.InvocationCount = nil
+	event.UsageQuantities = quantities
+	event.UsageComplete = evidence.Evidence.Complete()
 }
 
 // A partial snapshot covers another only if it preserves each known dimension

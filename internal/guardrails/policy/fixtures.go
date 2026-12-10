@@ -14,7 +14,6 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/guardrail"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/guardrails"
-	"github.com/tyk-swe/olp/internal/platform/httpwire"
 )
 
 const (
@@ -147,7 +146,7 @@ func fixtureUnevaluable() error {
 
 func (a *API) runFixtures(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
 	var in fixtureRunInput
-	if err := httpwire.DecodeUnique(r, &in, maxFixtureRunBytes); err != nil {
+	if err := httpkit.DecodeUnique(r, &in); err != nil {
 		return httpkit.Reply{}, err
 	}
 	if err := in.validate(); err != nil {

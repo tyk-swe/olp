@@ -12,13 +12,10 @@ import (
 	"github.com/tyk-swe/olp/internal/access"
 	"github.com/tyk-swe/olp/internal/identity"
 	"github.com/tyk-swe/olp/internal/platform/audit"
+	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
 	"github.com/tyk-swe/olp/internal/usage"
 )
-
-type Querier interface {
-	QueryRow(context.Context, string, ...any) pgx.Row
-}
 
 const (
 	maintenanceLockID  = 0x4f4c_505f_4d54
@@ -338,7 +335,7 @@ func purgeExpiringRecords(ctx context.Context, conn *pgx.Conn, now time.Time, wi
 
 const MaintenanceInterval = 60 * time.Second
 
-func RetentionDays(ctx context.Context, q Querier) (int, error) {
+func RetentionDays(ctx context.Context, q database.Queryer) (int, error) {
 	var value string
 	err := q.QueryRow(ctx, `SELECT value FROM olp.settings WHERE key='retention.usage_days'`).Scan(&value)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -352,4 +349,13 @@ func RetentionDays(ctx context.Context, q Querier) (int, error) {
 		return 0, fmt.Errorf("retention setting retention.usage_days is invalid: %q", value)
 	}
 	return days, nil
+}
+
+const commitmentBatch = 512
+
+func MaintainCommitments(ctx context.Context, db database.Execer, now, retained time.Time) error {
+	if _, err := db.Exec(ctx, `SELECT olp.materialize_commitments($1,$2,$3)`, now, retained, commitmentBatch); err != nil {
+		return fmt.Errorf("materialize commitments: %w", err)
+	}
+	return nil
 }

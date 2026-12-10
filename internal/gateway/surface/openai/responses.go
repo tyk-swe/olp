@@ -15,13 +15,11 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
 	genrefs "github.com/tyk-swe/olp/internal/gateway/refs"
-	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/resources"
-	"github.com/tyk-swe/olp/internal/routing"
 )
 
-func (s surface) responseCall(w http.ResponseWriter, r *http.Request, use kernel.RetainedUse, op func(context.Context, *kernel.Call, keyauthority.Authority, *resources.Resource, *kernel.Pin, *routing.Route) *fault.Error) {
-	x, authority, done := s.kernel.StateBegin(w, r, wire.Responses)
+func (s surface) responseCall(w http.ResponseWriter, r *http.Request, use kernel.RetainedUse, op func(context.Context, *kernel.Call, *resources.Resource, *kernel.StoredResponseContract, *kernel.Pin) *fault.Error) {
+	x, authority, done := s.kernel.StateBegin(w, r, wire.Responses, false)
 	if done {
 		return
 	}
@@ -44,7 +42,6 @@ func (s surface) responseCall(w http.ResponseWriter, r *http.Request, use kernel
 		s.kernel.Refuse(x, w, e)
 		return
 	}
-	x.BindResponseContract(contract)
 	x.Route = route
 	ctx, cancel := s.kernel.StateDeadline(r.Context(), route)
 	defer cancel()
@@ -53,12 +50,12 @@ func (s surface) responseCall(w http.ResponseWriter, r *http.Request, use kernel
 		s.kernel.Refuse(x, w, e)
 		return
 	}
-	if e := op(ctx, x, authority, res, p, route); e != nil {
+	if e := op(ctx, x, res, contract, p); e != nil {
 		s.kernel.Refuse(x, w, e)
 	}
 }
 
-func (s surface) responseUpstream(ctx context.Context, x *kernel.Call, res *resources.Resource, p *kernel.Pin, method, suffix string, body []byte, w http.ResponseWriter, query url.Values) *fault.Error {
+func (s surface) responseUpstream(ctx context.Context, x *kernel.Call, res *resources.Resource, contract *kernel.StoredResponseContract, p *kernel.Pin, method, suffix string, body []byte, w http.ResponseWriter, query url.Values) *fault.Error {
 	endpoint, err := kernel.ResourceURL(p.Provider.Connector(), p.Model, p.Provider.Connector().ResponsesPath(suffix), query)
 	if err != nil {
 		return fault.ServerError(http.StatusBadGateway, "upstream_error", "The provider address could not be resolved.")
@@ -113,7 +110,7 @@ func (s surface) responseUpstream(ctx context.Context, x *kernel.Call, res *reso
 	var out []byte
 	if res.Kind == resources.KindStrictResponse {
 		projection := kernel.ResponseProjection{UpstreamID: res.UpstreamID, LocalID: res.ID, Route: res.RouteSlug}
-		projection.PreviousUpstream, projection.PreviousLocal, err = kernel.ResponseParentProjection(res, x.ResponseContract())
+		projection.PreviousUpstream, projection.PreviousLocal, err = responseParentProjection(res, contract)
 		if err != nil {
 			return fault.ServerError(http.StatusConflict, "provider_resource_unavailable", "The retained parent response cannot be reconstructed.")
 		}
@@ -141,7 +138,7 @@ func (s surface) responseUpstream(ctx context.Context, x *kernel.Call, res *reso
 	if err != nil {
 		return fault.ServerError(http.StatusBadGateway, "upstream_error", "The provider returned a malformed response object.")
 	}
-	out, err = genrefs.ProjectBody(out, oif.Limits{MaxBytes: int(s.kernel.Config.MaxResponseBytes)}, s.kernel.StoredGenerationResultResolver(commitCtx, x, res))
+	out, err = genrefs.ProjectBody(out, oif.Limits{MaxBytes: int(s.kernel.Config.MaxResponseBytes)}, s.storedResultResolver(commitCtx, res))
 	if err != nil {
 		return fault.ServerError(http.StatusBadGateway, "resource_affinity", "The retained provider returned an unowned result reference.")
 	}
@@ -158,26 +155,26 @@ func (s surface) responseUpstream(ctx context.Context, x *kernel.Call, res *reso
 }
 
 func (s surface) getResponse(w http.ResponseWriter, r *http.Request) {
-	s.responseCall(w, r, kernel.RetainedRetrieval, func(ctx context.Context, x *kernel.Call, authority keyauthority.Authority, res *resources.Resource, p *kernel.Pin, route *routing.Route) *fault.Error {
+	s.responseCall(w, r, kernel.RetainedRetrieval, func(ctx context.Context, x *kernel.Call, res *resources.Resource, contract *kernel.StoredResponseContract, p *kernel.Pin) *fault.Error {
 		query, stream, e := responseRetrievalQuery(r.URL.RawQuery)
 		if e != nil {
 			return e
 		}
 		if stream {
-			return s.streamStoredResponse(ctx, w, x, res, p, query)
+			return s.streamStoredResponse(ctx, w, x, res, contract, p, query)
 		}
-		return s.responseUpstream(ctx, x, res, p, http.MethodGet, "/"+url.PathEscape(res.UpstreamID), nil, w, query)
+		return s.responseUpstream(ctx, x, res, contract, p, http.MethodGet, "/"+url.PathEscape(res.UpstreamID), nil, w, query)
 	})
 }
 
 func (s surface) cancelResponse(w http.ResponseWriter, r *http.Request) {
-	s.responseCall(w, r, kernel.RetainedHousekeeping, func(ctx context.Context, x *kernel.Call, authority keyauthority.Authority, res *resources.Resource, p *kernel.Pin, route *routing.Route) *fault.Error {
-		return s.responseUpstream(ctx, x, res, p, http.MethodPost, "/"+url.PathEscape(res.UpstreamID)+"/cancel", []byte(`{}`), w, nil)
+	s.responseCall(w, r, kernel.RetainedHousekeeping, func(ctx context.Context, x *kernel.Call, res *resources.Resource, contract *kernel.StoredResponseContract, p *kernel.Pin) *fault.Error {
+		return s.responseUpstream(ctx, x, res, contract, p, http.MethodPost, "/"+url.PathEscape(res.UpstreamID)+"/cancel", []byte(`{}`), w, nil)
 	})
 }
 
 func (s surface) deleteResponse(w http.ResponseWriter, r *http.Request) {
-	s.responseCall(w, r, kernel.RetainedHousekeeping, func(ctx context.Context, x *kernel.Call, authority keyauthority.Authority, res *resources.Resource, p *kernel.Pin, route *routing.Route) *fault.Error {
+	s.responseCall(w, r, kernel.RetainedHousekeeping, func(ctx context.Context, x *kernel.Call, res *resources.Resource, _ *kernel.StoredResponseContract, p *kernel.Pin) *fault.Error {
 		endpoint, err := kernel.ResourceURL(p.Provider.Connector(), p.Model, p.Provider.Connector().ResponsesPath("/"+url.PathEscape(res.UpstreamID)), nil)
 		if err != nil {
 			return fault.ServerError(http.StatusBadGateway, "upstream_error", "The provider address could not be resolved.")
@@ -216,7 +213,7 @@ func (s surface) deleteResponse(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s surface) responseInputItems(w http.ResponseWriter, r *http.Request) {
-	s.responseCall(w, r, kernel.RetainedRetrieval, func(ctx context.Context, x *kernel.Call, authority keyauthority.Authority, res *resources.Resource, p *kernel.Pin, route *routing.Route) *fault.Error {
+	s.responseCall(w, r, kernel.RetainedRetrieval, func(ctx context.Context, x *kernel.Call, res *resources.Resource, _ *kernel.StoredResponseContract, p *kernel.Pin) *fault.Error {
 		query := url.Values{}
 		for _, name := range []string{"limit", "after", "order"} {
 			if value := r.URL.Query().Get(name); value != "" {
@@ -246,7 +243,7 @@ func (s surface) responseInputItems(w http.ResponseWriter, r *http.Request) {
 			return fault.ServerError(http.StatusBadGateway, "fidelity_protocol_violation", "The provider returned input items with unbound resource references.")
 		}
 		resp.Exchange.Complete(kernel.ClassSuccess)
-		projected, err := genrefs.ProjectInputItems(document, refs, s.kernel.StoredGenerationResultResolver(ctx, x, res))
+		projected, err := genrefs.ProjectInputItems(document, refs, s.storedResultResolver(ctx, res))
 		if err != nil {
 			return fault.ServerError(http.StatusBadGateway, "fidelity_protocol_violation", "The provider returned input items with unbound resource references.")
 		}
@@ -305,4 +302,25 @@ func responseRetrievalQuery(raw string) (url.Values, bool, *fault.Error) {
 	}
 	query.Set("stream", "true")
 	return query, true, nil
+}
+
+func responseParentProjection(res *resources.Resource, contract *kernel.StoredResponseContract) (string, string, error) {
+	if res.ParentID == nil {
+		return "", "", nil
+	}
+	if contract == nil || contract.PreviousUpstreamID == "" {
+		return "", "", resources.ErrContract
+	}
+	return contract.PreviousUpstreamID, resources.LocalID(resources.KindStrictResponse, *res.ParentID), nil
+}
+
+func (s surface) storedResultResolver(ctx context.Context, res *resources.Resource) genrefs.Resolve {
+	find := genrefs.NativeResultLookup(ctx, s.store, res.NativeIdentity(), &res.CreatedAt)
+	return func(kind, upstream string) (string, error) {
+		bound, err := find(kind, upstream)
+		if err != nil {
+			return "", err
+		}
+		return bound.ID, nil
+	}
 }

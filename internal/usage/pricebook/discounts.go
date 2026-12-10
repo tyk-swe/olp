@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/tyk-swe/olp/internal/platform/database"
 	"strings"
 	"time"
 
@@ -119,4 +120,22 @@ func CreateDiscount(ctx context.Context, tx pgx.Tx, actor string,
 		return Discount{}, fmt.Errorf("store discount: %w", err)
 	}
 	return row, nil
+}
+
+type DiscountInForce struct {
+	ProviderKind string
+	VendorID     *string
+	ProviderID   *string
+	Multiplier   string
+}
+
+func ReadDiscountsInForce(ctx context.Context, q database.Queryer) ([]DiscountInForce, error) {
+	rows, err := q.Query(ctx, `SELECT DISTINCT ON (provider_kind,COALESCE(vendor_id,''),COALESCE(provider_id::text,''))
+ provider_kind,vendor_id,provider_id::text,multiplier::text
+ FROM olp.pricing_discounts WHERE effective_at<=now()
+ ORDER BY provider_kind,COALESCE(vendor_id,''),COALESCE(provider_id::text,''),effective_at DESC,created_at DESC,id DESC`)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowToStructByPos[DiscountInForce])
 }

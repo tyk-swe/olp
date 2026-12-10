@@ -11,7 +11,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/problem"
 )
 
-func email(value string) (string, error) {
+func NormalizeEmail(value string) (string, error) {
 	normalized := strings.ToLower(strings.TrimSpace(value))
 	a, err := mail.ParseAddress(normalized)
 	if err != nil || a.Address != normalized || len(normalized) > 254 {
@@ -28,7 +28,7 @@ func password(value string) error {
 	return nil
 }
 
-func safeReturn(value string) bool {
+func SafeReturn(value string) bool {
 	if value == "" {
 		return true
 	}
@@ -50,7 +50,7 @@ func safeReturn(value string) bool {
 	return destination.Scheme == base.Scheme && destination.Host == base.Host && destination.User == nil
 }
 
-func validatePurpose(purpose, resource string) error {
+func ValidatePurpose(purpose, resource string) error {
 	switch purpose {
 	case "password_enrollment", "oidc_link", "saml_link", "mcp_executable_permit", "mfa_manage":
 		if resource == "" {

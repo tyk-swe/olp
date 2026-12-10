@@ -78,14 +78,6 @@ func clonePrice(price rates.Price) rates.Price {
 	}
 	if price.Tiers != nil {
 		entry.Tiers = slices.Clone(price.Tiers)
-		for index := range entry.Tiers {
-			for _, pair := range perMillionRates(&rates.Price{}, &entry.Tiers[index]) {
-				if *pair[1] != nil {
-					value := **pair[1]
-					*pair[1] = &value
-				}
-			}
-		}
 	}
 	if price.Windows != nil {
 		windows := *price.Windows
@@ -214,28 +206,6 @@ func normalizeToolCallFees(calls map[string]string) error {
 	return nil
 }
 
-// perMillionRates pairs each per-million rate field of a price and a tier so
-// the tier's key set can be checked against the entry's.
-func perMillionRates(p *rates.Price, t *rates.PriceTier) [][2]**string {
-	if t == nil {
-		return [][2]**string{}
-	}
-	return [][2]**string{
-		{&p.InputPerMillion, &t.InputPerMillion},
-		{&p.CachedInputPerMillion, &t.CachedInputPerMillion},
-		{&p.CacheWriteInputPerMillion, &t.CacheWriteInputPerMillion},
-		{&p.CacheWrite5MInputPerMillion, &t.CacheWrite5MInputPerMillion},
-		{&p.CacheWrite1HInputPerMillion, &t.CacheWrite1HInputPerMillion},
-		{&p.OutputPerMillion, &t.OutputPerMillion},
-		{&p.AudioInputPerMillion, &t.AudioInputPerMillion},
-		{&p.CachedAudioInputPerMillion, &t.CachedAudioInputPerMillion},
-		{&p.AudioOutputPerMillion, &t.AudioOutputPerMillion},
-		{&p.ImageInputPerMillion, &t.ImageInputPerMillion},
-		{&p.CachedImageInputPerMillion, &t.CachedImageInputPerMillion},
-		{&p.ImageOutputPerMillion, &t.ImageOutputPerMillion},
-	}
-}
-
 // normalizeTiers checks the thresholds are positive and strictly increasing,
 // normalizes every rate, and holds each tier to the per-million rate set its
 // entry carries: a tier replaces that set, so it must name exactly it.
@@ -247,6 +217,7 @@ func normalizeTiers(tiers []rates.PriceTier, entry *rates.Price) error {
 		return problem.Invalid("prices",
 			"Pricing tiers name 1–"+strconv.Itoa(pricing.MaxTiers)+" thresholds.")
 	}
+	baseRates := entry.TokenRates.Fields()
 	previous := int64(0)
 	for i := range tiers {
 		tier := &tiers[i]
@@ -255,19 +226,19 @@ func normalizeTiers(tiers []rates.PriceTier, entry *rates.Price) error {
 				"Pricing tiers require strictly increasing positive input thresholds.")
 		}
 		previous = tier.AboveInputTokens
-		for _, pair := range perMillionRates(entry, tier) {
-			if (*pair[0] == nil) != (*pair[1] == nil) {
+		for index, rate := range tier.TokenRates.Fields() {
+			if (*baseRates[index] == nil) != (*rate == nil) {
 				return problem.Invalid("prices",
 					"A pricing tier must carry the same per-million rates as its entry.")
 			}
-			if *pair[1] == nil {
+			if *rate == nil {
 				continue
 			}
-			value, err := normalizePriceAmount(**pair[1])
+			value, err := normalizePriceAmount(**rate)
 			if err != nil {
 				return err
 			}
-			**pair[1] = value
+			*rate = &value
 		}
 	}
 	return nil

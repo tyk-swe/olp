@@ -17,10 +17,6 @@ import (
 	"github.com/google/uuid"
 	"github.com/tyk-swe/olp/internal/connectors"
 	"github.com/tyk-swe/olp/internal/connectors/config"
-	duplexcontract "github.com/tyk-swe/olp/internal/connectors/contracts/duplex"
-	"github.com/tyk-swe/olp/internal/connectors/contracts/interaction"
-	mediacontract "github.com/tyk-swe/olp/internal/connectors/contracts/media"
-	"github.com/tyk-swe/olp/internal/connectors/contracts/unary"
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/guardrails"
 )
@@ -79,6 +75,22 @@ type Limits struct {
 	Supply
 }
 
+// Configured returns nil for a quota that declares no bounds.
+func (l *Limits) Configured() *Limits {
+	if l == nil || (l.RequestsPerMinute == nil && !l.TokenLimited() && l.MaxConcurrency == nil && l.Costs() == nil) {
+		return nil
+	}
+	return l
+}
+
+func (l *Limits) TokenLimited() bool {
+	return l != nil && (l.TokensPerMinute != nil || l.InputTokensPerMinute != nil || l.OutputTokensPerMinute != nil)
+}
+
+func (s *Slot) TokenLimited() bool {
+	return s != nil && s.Limits.TokenLimited()
+}
+
 func ValidCommitmentPeriod(period string) bool {
 	return period == "hour" || period == "day" || period == "month"
 }
@@ -92,6 +104,32 @@ type Commitment struct {
 	EndsAt      *time.Time `json:"ends_at,omitempty"`
 	Amount      string     `json:"amount"`
 	Period      string     `json:"period"`
+}
+
+// Bounds of a connection's active health probe interval, in seconds.
+const (
+	MinProbeIntervalSeconds = 60
+	MaxProbeIntervalSeconds = 86400
+)
+
+// HealthProbe opts a connection into active health probing: one bounded
+// synthetic request per probed model each interval, across the whole fleet.
+// Probes cost money, so a connection without one is never probed.
+type HealthProbe struct {
+	IntervalSeconds int64 `json:"interval_seconds"`
+}
+
+// Validate checks the probe interval.
+func (p *HealthProbe) Validate(field string) error {
+	if p.IntervalSeconds < MinProbeIntervalSeconds || p.IntervalSeconds > MaxProbeIntervalSeconds {
+		return invalidValue(field+".interval_seconds", "Probe at most once a minute and at least once a day.")
+	}
+	return nil
+}
+
+// Interval is the time between two probes of one model.
+func (p *HealthProbe) Interval() time.Duration {
+	return time.Duration(p.IntervalSeconds) * time.Second
 }
 
 type Provider struct {
@@ -154,31 +192,29 @@ type Route struct {
 
 // Snapshot is mutable construction data. ReadOnly detaches the published view.
 type Snapshot struct {
-	AgentPublications    []agent.Revision `json:"agent_publications,omitempty"`
-	MCPServers           []MCPServer      `json:"mcp_servers,omitempty"`
+	AgentPublications   []agent.Revision         `json:"agent_publications,omitempty"`
+	MCPServers          []MCPServer              `json:"mcp_servers,omitempty"`
+	Commitments         map[string][]Commitment  `json:"commitments,omitempty"`
+	Guardrails          *guardrails.Registry     `json:"guardrails,omitempty"`
+	CodeRoutes          map[string]code.Route    `json:"code_routes,omitempty"`
+	CodePaidConnections map[string]Provider      `json:"code_paid_connections,omitempty"`
+	CodeConnections     map[string]Configuration `json:"code_connections,omitempty"`
+	Generation          Generation               `json:"generation"`
+	Providers           map[string]Provider      `json:"providers"`
+	Routes              map[string]Route         `json:"routes"`
+	InstallationPolicy  *Policy                  `json:"installation_policy,omitempty"`
+	KeyPolicies         map[string]*Policy       `json:"key_policies,omitempty"`
+	contracts           compiledContracts
+	artifacts           compiledArtifacts
+	policies            *policyCache
+}
+
+type compiledArtifacts struct {
 	mcpTools             map[string]MCPToolsetResolution
-	Commitments          map[string][]Commitment `json:"commitments,omitempty"`
-	Guardrails           *guardrails.Registry    `json:"guardrails,omitempty"`
 	guardrailEngines     map[string]*guardrails.Engine
 	toolGuardrailEngines map[string]*guardrails.Engine
 	hasBodyLimits        bool
-	CodeRoutes           map[string]code.Route    `json:"code_routes,omitempty"`
-	CodePaidConnections  map[string]Provider      `json:"code_paid_connections,omitempty"`
-	CodeConnections      map[string]Configuration `json:"code_connections,omitempty"`
 	codeRevisions        map[string]codeRevision
-	interactions         map[string]map[string]*interaction.Template
-	operations           map[string]map[string]*unary.Template
-	media                map[string]map[string]*mediacontract.Template
-	durable              map[string]map[string]*DurableTemplate
-	realtime             map[string]map[string]*RealtimeTemplate
-	webrtc               map[string]map[string]*RealtimeTemplate
-	duplex               map[string]map[string]*duplexcontract.Template
-	policies             *policyCache
-	Generation           Generation          `json:"generation"`
-	Providers            map[string]Provider `json:"providers"`
-	Routes               map[string]Route    `json:"routes"`
-	InstallationPolicy   *Policy             `json:"installation_policy,omitempty"`
-	KeyPolicies          map[string]*Policy  `json:"key_policies,omitempty"`
 }
 
 // Digest returns the SHA-256 of the canonical JSON encoding of the serving
@@ -300,6 +336,7 @@ func (s *Snapshot) Compile() error {
 	next.Providers = compileProviderMetadata(s.Providers)
 	next.CodePaidConnections = compileProviderMetadata(s.CodePaidConnections)
 	next.Guardrails = s.Guardrails.Clone()
+	next.artifacts = compiledArtifacts{}
 	if err := next.compileGuardrails(); err != nil {
 		return err
 	}
@@ -307,57 +344,17 @@ func (s *Snapshot) Compile() error {
 		return err
 	}
 	next.compileMCP()
-	next.hasBodyLimits = false
 	for _, route := range next.Routes {
 		if route.MaxBodyBytes != nil {
-			next.hasBodyLimits = true
+			next.artifacts.hasBodyLimits = true
 			break
 		}
 	}
-	next.interactions = make(map[string]map[string]*interaction.Template)
-	next.operations = make(map[string]map[string]*unary.Template)
-	next.media = make(map[string]map[string]*mediacontract.Template)
-	next.durable = make(map[string]map[string]*DurableTemplate)
-	next.realtime = make(map[string]map[string]*RealtimeTemplate)
-	next.webrtc = make(map[string]map[string]*RealtimeTemplate)
-	next.duplex = make(map[string]map[string]*duplexcontract.Template)
-	for slug, r := range next.Routes {
-		templates, err := next.compileRouteExecution(r)
-		if err != nil {
-			return fmt.Errorf("route %q interaction: %w", slug, err)
-		}
-		next.interactions[slug] = templates
-		operations, err := next.compileOperations(r)
-		if err != nil {
-			return err
-		}
-		next.operations[slug] = operations
-		media, err := next.compileMedia(r)
-		if err != nil {
-			return fmt.Errorf("route %q media: %w", slug, err)
-		}
-		next.media[slug] = media
-		durable, err := next.compileDurable(r)
-		if err != nil {
-			return fmt.Errorf("route %q durable: %w", slug, err)
-		}
-		next.durable[slug] = durable
-		realtimeTemplates, err := next.compileRealtime(r)
-		if err != nil {
-			return fmt.Errorf("route %q realtime: %w", slug, err)
-		}
-		next.realtime[slug] = realtimeTemplates
-		calls, err := next.compileWebRTC(r)
-		if err != nil {
-			return fmt.Errorf("route %q webrtc: %w", slug, err)
-		}
-		next.webrtc[slug] = calls
-		duplex, err := next.compileDuplex(r)
-		if err != nil {
-			return fmt.Errorf("route %q duplex: %w", slug, err)
-		}
-		next.duplex[slug] = duplex
+	contracts, err := next.compileContracts()
+	if err != nil {
+		return err
 	}
+	next.contracts = contracts
 	next.compileRoutingCache()
 	*s = next
 	return nil
@@ -377,7 +374,7 @@ func (p *Provider) Connector() connectors.Config {
 }
 
 // HasBodyLimits reports whether ingress needs byte measurements for ordinary routes.
-func (s *Snapshot) HasBodyLimits() bool { return s != nil && s.hasBodyLimits }
+func (s *Snapshot) HasBodyLimits() bool { return s != nil && s.artifacts.hasBodyLimits }
 
 // commitmentAt resolves published effective and pending obligations without IO.
 func (p Provider) CommitmentAt(at time.Time) *Commitment {

@@ -9,6 +9,7 @@ import (
 	"github.com/tyk-swe/olp/internal/code/adapter"
 	"github.com/tyk-swe/olp/internal/code/client"
 	"github.com/tyk-swe/olp/internal/code/sessions"
+	"github.com/tyk-swe/olp/internal/gateway/code/research"
 	"github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/routing"
 )
@@ -55,13 +56,6 @@ type Authorizer interface {
 	AuthorizeCode(context.Context, routing.Configuration, code.Account, code.Dispatch) (code.Authorization, error)
 }
 
-type ResearchAuthorizer interface {
-	AuthorizeResearch(context.Context, routing.Configuration, code.Account, string) (code.Authorization, error)
-}
+type ResearchAuthorizer = research.Authorizer
 
-type ResearchLedger interface {
-	AuthorizeResearch(context.Context, code.Route, string, string) (authority.Authority, code.Account, error)
-	ResearchSession(context.Context, string, code.ResearchSessionBinding) (string, error)
-	CreateResearchSession(context.Context, code.ResearchSessionBinding, string) (string, error)
-	DeleteResearchSession(context.Context, string, string) error
-}
+type ResearchLedger = research.Ledger

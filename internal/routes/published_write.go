@@ -8,7 +8,6 @@ import (
 	"github.com/tyk-swe/olp/internal/access/httpkit"
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
-	"github.com/tyk-swe/olp/internal/platform/httpwire"
 	"github.com/tyk-swe/olp/internal/routing"
 
 	"github.com/tyk-swe/olp/internal/access"
@@ -31,7 +30,7 @@ func (s *Server) updateRoute(r *http.Request, _ authz.Principal) (httpkit.Reply,
 
 func (s *Server) writePublished(r *http.Request, id string) (httpkit.Reply, error) {
 	var input DraftInput
-	if err := httpwire.DecodeUnique(r, &input, 1<<20); err != nil {
+	if err := httpkit.DecodeUnique(r, &input); err != nil {
 		return httpkit.Reply{}, err
 	}
 	a := s.Access
@@ -57,7 +56,7 @@ func (s *Server) writePublished(r *http.Request, id string) (httpkit.Reply, erro
 			if input.Slug != previous.Slug {
 				return httpkit.Reply{}, access.Event{}, problem.Invalid("slug", "A published route's slug is immutable.")
 			}
-			if input.ProjectID != nil && !sameProject(input.ProjectID, previous.ProjectID) {
+			if input.ProjectID != nil && !SameProject(input.ProjectID, previous.ProjectID) {
 				return httpkit.Reply{}, access.Event{}, problem.Invalid("project_id", "A published route's project is immutable.")
 			}
 			input.ProjectID = previous.ProjectID

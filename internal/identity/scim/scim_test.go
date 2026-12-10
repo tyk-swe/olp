@@ -38,7 +38,7 @@ func encodeJSON(t *testing.T, value any) string {
 	return string(encoded)
 }
 
-func problem(err error) string {
+func scimProblem(err error) string {
 	var failure *Error
 	if errors.As(err, &failure) {
 		return failure.Type
@@ -66,8 +66,8 @@ func TestDecodeRefusesNamesThatDifferOnlyByCase(t *testing.T) {
 		`["userName"]`:                                        "invalidSyntax",
 		`{"userName":"` + strings.Repeat("a", MaxBody) + `"}`: "tooLarge",
 	} {
-		if _, err := Decode(strings.NewReader(raw)); problem(err) != want {
-			t.Errorf("%.60s: got %s, want %s", raw, problem(err), want)
+		if _, err := Decode(strings.NewReader(raw)); scimProblem(err) != want {
+			t.Errorf("%.60s: got %s, want %s", raw, scimProblem(err), want)
 		}
 	}
 }
@@ -127,7 +127,7 @@ func TestPatchRejectsRoleChangesAtomically(t *testing.T) {
 	} {
 		body := decode(t, patch(`{"op":"replace","path":"displayName","value":"Countess"},`+operation))
 		patched, err := Patch(current, body, false, unfiltered)
-		if problem(err) != "mutability" || patched != nil {
+		if scimProblem(err) != "mutability" || patched != nil {
 			t.Errorf("%s: patched = %v, error = %v", operation, patched, err)
 		}
 		if encodeJSON(t, current) != before {
@@ -154,13 +154,13 @@ func TestPatchRefusesOperationsItCannotApply(t *testing.T) {
 		strings.TrimSuffix(strings.Repeat(`{"op":"replace","path":"displayName","value":"Countess"},`, 33), ","): "invalidValue",
 	} {
 		selectNothing := func([]any, filter.Expression) ([]int, error) { return nil, nil }
-		if _, err := Patch(decode(t, storedUser), decode(t, patch(operation)), false, selectNothing); problem(err) != want {
-			t.Errorf("%.80s: got %s, want %s", operation, problem(err), want)
+		if _, err := Patch(decode(t, storedUser), decode(t, patch(operation)), false, selectNothing); scimProblem(err) != want {
+			t.Errorf("%.80s: got %s, want %s", operation, scimProblem(err), want)
 		}
 	}
 	withoutSchema := decode(t, `{"schemas":["`+UserSchema+`"],"Operations":[{"op":"remove","path":"displayName"}]}`)
-	if _, err := Patch(decode(t, storedUser), withoutSchema, false, unfiltered); problem(err) != "invalidValue" {
-		t.Errorf("a body without the PATCH schema: got %s", problem(err))
+	if _, err := Patch(decode(t, storedUser), withoutSchema, false, unfiltered); scimProblem(err) != "invalidValue" {
+		t.Errorf("a body without the PATCH schema: got %s", scimProblem(err))
 	}
 }
 
@@ -342,20 +342,20 @@ func TestPatchNestedAndFilteredEdgeCases(t *testing.T) {
 	t.Run("filtered subattribute on non-complex item and non-slice target fail", func(t *testing.T) {
 		scalarItems := decode(t, `{"schemas":["`+UserSchema+`"],"userName":"ada@example.com","emails":["raw"]}`)
 		body := decode(t, patch(`{"op":"replace","path":"emails[value eq \"raw\"].value","value":"next"}`))
-		if _, err := Patch(scalarItems, body, false, selectIndex(0)); problem(err) != "invalidPath" {
-			t.Fatalf("got %q, want invalidPath", problem(err))
+		if _, err := Patch(scalarItems, body, false, selectIndex(0)); scimProblem(err) != "invalidPath" {
+			t.Fatalf("got %q, want invalidPath", scimProblem(err))
 		}
 		noEmails := decode(t, `{"schemas":["`+UserSchema+`"],"userName":"ada@example.com"}`)
-		if _, err := Patch(noEmails, body, false, selectIndex(0)); problem(err) != "noTarget" {
-			t.Fatalf("got %q, want noTarget", problem(err))
+		if _, err := Patch(noEmails, body, false, selectIndex(0)); scimProblem(err) != "noTarget" {
+			t.Fatalf("got %q, want noTarget", scimProblem(err))
 		}
 	})
 
 	t.Run("group patch rejects cross-schema filter", func(t *testing.T) {
 		groupDoc := decode(t, `{"schemas":["`+GroupSchema+`"],"displayName":"Eng","members":[{"value":"u1"}]}`)
 		body := decode(t, patch(`{"op":"remove","path":"members[`+UserSchema+`:value eq \"u1\"]"}`))
-		if _, err := Patch(groupDoc, body, true, selectIndex(0)); problem(err) != "invalidFilter" {
-			t.Fatalf("got %q, want invalidFilter", problem(err))
+		if _, err := Patch(groupDoc, body, true, selectIndex(0)); scimProblem(err) != "invalidFilter" {
+			t.Fatalf("got %q, want invalidFilter", scimProblem(err))
 		}
 	})
 }

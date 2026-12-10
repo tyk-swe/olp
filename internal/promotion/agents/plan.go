@@ -12,7 +12,6 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/promotion"
-	"github.com/tyk-swe/olp/internal/promotion/project"
 )
 
 const planDetail = "Promote reviewed immutable configuration only; execution metadata and secrets remain local."
@@ -28,11 +27,7 @@ func Planner(desired []Publication, names promotion.Names, bindings promotion.Bi
 	}
 	return promotion.Planner{
 		Claims: promotion.BearerClaims(promotion.ConcatMap(desired, Publication.refs)),
-		Plan: func(ctx context.Context, q database.Queryer) ([]promotion.Item, error) {
-			directory, err := project.ReadDirectory(ctx, q)
-			if err != nil {
-				return nil, err
-			}
+		Plan: func(ctx context.Context, q database.Queryer, directory promotion.Directory) ([]promotion.Item, error) {
 			items, err := promotion.TryMap(desired, func(publication Publication) ([]promotion.Item, error) {
 				return planPublication(ctx, q, names, directory, bindings, publication)
 			})

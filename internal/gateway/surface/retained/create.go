@@ -11,6 +11,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/retained"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
+	"github.com/tyk-swe/olp/internal/gateway/pinned"
 	"github.com/tyk-swe/olp/internal/resources"
 	"github.com/tyk-swe/olp/internal/routing"
 )
@@ -71,8 +72,8 @@ func (q retainedRequest) create() {
 		q.reply.fail(err)
 		return
 	}
-	defer s.kernel.SettleFence(q.r.Context(), lifecycle.Close)
-	end.status = s.dispatch(q.reply.w, q.r.WithContext(ctx), kernel.RetainedDispatchRequest{
+	defer s.pinned.SettleFence(q.r.Context(), lifecycle.Close)
+	end.status = s.dispatch(q.reply.w, q.r.WithContext(ctx), pinned.RetainedDispatchRequest{
 		Call: q.x, Pin: pin, Endpoint: e, Resource: lifecycle.Resource(), Parent: q.parent, URL: endpoint, Body: body, ContentType: contentType, Lifecycle: lifecycle, Fail: q.reply.fail,
 	})
 }
@@ -93,7 +94,7 @@ func (q retainedRequest) submission() (retainedSubmission, *fault.Error) {
 	if q.parent != nil {
 		scope += "\x00" + q.parent.ID
 	}
-	digest, err := bodyDigest(q.server.kernel, q.endpoint, scope, q.input.body, q.input.contentType)
+	digest, err := bodyDigest(q.server.pinned, q.endpoint, scope, q.input.body, q.input.contentType)
 	if err != nil {
 		return retainedSubmission{}, err
 	}
@@ -102,7 +103,7 @@ func (q retainedRequest) submission() (retainedSubmission, *fault.Error) {
 }
 
 func (s surface) unsubmitted(ctx context.Context, reply retainedReply, submission resources.Submission) *fault.Error {
-	prior, err := s.store.LookupLifecycle(ctx, reply.x.KeyID(), submission)
+	prior, err := s.lifecycle.LookupLifecycle(ctx, reply.x.KeyID(), submission)
 	if errors.Is(err, resources.ErrSubmissionConflict) {
 		return retainedSubmissionConflict()
 	}
@@ -205,7 +206,7 @@ func (q retainedRequest) beginCreation(ctx context.Context, p *kernel.Pin, route
 	if err := s.prepareAccounting(q.x, p, route, candidate, e); err != nil {
 		return nil, nil, err
 	}
-	lifecycle, err := s.store.BeginCreate(ctx, candidate, submission.identity)
+	lifecycle, err := s.lifecycle.BeginCreate(ctx, candidate, submission.identity)
 	if errors.Is(err, resources.ErrSubmissionConflict) {
 		return nil, nil, retainedSubmissionConflict()
 	}

@@ -12,7 +12,6 @@ import (
 
 	"github.com/tyk-swe/olp/internal/access/contract"
 	"github.com/tyk-swe/olp/internal/promotion"
-	"github.com/tyk-swe/olp/internal/providers"
 	"github.com/tyk-swe/olp/internal/providers/connection"
 	"github.com/tyk-swe/olp/internal/routing"
 )
@@ -246,7 +245,7 @@ func acceptSlot(ref promotion.Ref) func(promotion.Credential) error {
 }
 
 func validSecret(ref promotion.Ref, secret string) error {
-	if providers.ValidCredential(secret) != nil {
+	if connection.ValidCredential(secret) != nil {
 		return problem.Invalid("secret_bindings."+string(ref), "Use a credential of 1–65536 bytes.")
 	}
 	if len(secret) > promotion.MaxSecret {

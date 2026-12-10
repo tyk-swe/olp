@@ -22,7 +22,6 @@ import (
 	"github.com/tyk-swe/olp/internal/guardrails"
 	"github.com/tyk-swe/olp/internal/projects"
 	"github.com/tyk-swe/olp/internal/promotion"
-	"github.com/tyk-swe/olp/internal/promotion/project"
 	"github.com/tyk-swe/olp/internal/routes"
 )
 
@@ -163,11 +162,6 @@ func projectNamer(directory promotion.Directory) namer {
 		}
 		return name, nil
 	}
-}
-
-func readProjectNamer(ctx context.Context, q database.Queryer) (namer, error) {
-	directory, err := project.ReadDirectory(ctx, q)
-	return projectNamer(directory), err
 }
 
 func readAttachment(ctx context.Context, q database.Queryer, projectName namer, reference func(string) (PolicyRef, error), a guardrails.Attachment) (Attachment, error) {

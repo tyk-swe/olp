@@ -45,7 +45,7 @@ func (s *Snapshot) compileGuardrails() error {
 			tools[toolset+"\x00"+key] = e
 		}
 	}
-	s.guardrailEngines, s.toolGuardrailEngines = routes, tools
+	s.artifacts.guardrailEngines, s.artifacts.toolGuardrailEngines = routes, tools
 	return nil
 }
 
@@ -53,18 +53,18 @@ func (s *Snapshot) GuardrailEngine(slug, key string) *guardrails.Engine {
 	if s == nil || s.Guardrails == nil {
 		return nil
 	}
-	if e := s.guardrailEngines[slug+"\x00"+key]; e != nil {
+	if e := s.artifacts.guardrailEngines[slug+"\x00"+key]; e != nil {
 		return e
 	}
-	return s.guardrailEngines[slug+"\x00"]
+	return s.artifacts.guardrailEngines[slug+"\x00"]
 }
 
 func (s *Snapshot) ToolGuardrailEngine(toolsetID, key string) *guardrails.Engine {
 	if s == nil || s.Guardrails == nil {
 		return nil
 	}
-	if e := s.toolGuardrailEngines[toolsetID+"\x00"+key]; e != nil {
+	if e := s.artifacts.toolGuardrailEngines[toolsetID+"\x00"+key]; e != nil {
 		return e
 	}
-	return s.toolGuardrailEngines[toolsetID+"\x00"]
+	return s.artifacts.toolGuardrailEngines[toolsetID+"\x00"]
 }

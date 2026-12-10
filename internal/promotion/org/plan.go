@@ -12,13 +12,14 @@ import (
 	"github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/projects"
+	"github.com/tyk-swe/olp/internal/projects/budgets"
 	"github.com/tyk-swe/olp/internal/promotion"
 )
 
 const detail = "Organization budget; destination memberships are preserved."
 
 func Planner(desired []Organization) promotion.Planner {
-	return promotion.Planner{Plan: func(ctx context.Context, q database.Queryer) ([]promotion.Item, error) {
+	return promotion.Planner{Plan: func(ctx context.Context, q database.Queryer, _ promotion.Directory) ([]promotion.Item, error) {
 		current, err := Read(ctx, q)
 		if err != nil {
 			return nil, err
@@ -53,15 +54,15 @@ func Applier(desired []Organization) promotion.Applier {
 }
 
 func applyAll(ctx context.Context, tx pgx.Tx, p authz.Principal, organizations []Organization) (bool, error) {
-	if len(organizations) == 0 {
-		return false, nil
+	var changed bool
+	for _, organization := range organizations {
+		updated, err := apply(ctx, tx, p, organization)
+		if err != nil {
+			return changed, err
+		}
+		changed = changed || updated
 	}
-	changed, err := apply(ctx, tx, p, organizations[0])
-	if err != nil {
-		return false, err
-	}
-	rest, err := applyAll(ctx, tx, p, organizations[1:])
-	return changed || rest, err
+	return changed, nil
 }
 
 func apply(ctx context.Context, tx pgx.Tx, p authz.Principal, organization Organization) (bool, error) {
@@ -99,7 +100,7 @@ func setBudget(ctx context.Context, tx pgx.Tx, p authz.Principal, current projec
 	if err := p.Organization(current.ID, authz.Change); err != nil {
 		return false, err
 	}
-	if _, err := projects.SetOrganizationBudget(ctx, tx, current.ID, desired); err != nil {
+	if _, err := budgets.SetOrganizationBudget(ctx, tx, current.ID, desired); err != nil {
 		return false, err
 	}
 	return true, nil

@@ -4,22 +4,16 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
-	"errors"
-	"net/http"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/tyk-swe/olp/internal/connectors/contracts/unary"
 	"github.com/tyk-swe/olp/internal/domain/guardrail"
 	"github.com/tyk-swe/olp/internal/domain/operations/registry"
-	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/domain/protocols"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
-	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/ingress"
 	"github.com/tyk-swe/olp/internal/guardrails"
-	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/platform/telemetry"
 	"github.com/tyk-swe/olp/internal/release"
 	"github.com/tyk-swe/olp/internal/routing"
@@ -27,158 +21,10 @@ import (
 	"github.com/tyk-swe/olp/plugin/abi"
 )
 
-func (s *Server) EnterGuardrails(w http.ResponseWriter, r *http.Request) (*Call, bool) {
-	x := newCall(s.begin(w, r), wire.Chat, callIdentity{actor: "api_key"}, callLineage{}, callWork{mode: "unary", operationOverride: "guardrail"})
-	if !s.Gate.Admit(r.Context()) {
-		s.RefuseGuardrails(x, w, fault.Overloaded)
-		return x, false
-	}
-	caller, e := s.guardrailCaller(r)
-	if e != nil {
-		s.Gate.Release(r.Context())
-		s.RefuseGuardrails(x, w, e)
-		return x, false
-	}
-	x.callIdentity = caller
-	return x, true
-}
-
-func (s *Server) RefuseGuardrails(x *Call, w http.ResponseWriter, failure *fault.Error) {
-	fault.WriteError(w, failure)
-	s.deps.Business.Request(telemetry.BusinessLabels{Project: x.captureProject(), Key: x.keyID, EndUser: x.endUserDigest}, x.OperationName(), failure.Status, problem.Kind(failure.Code), s.Now().Sub(x.request.startedAt), x.request.trace.SpanContext())
-}
-
-func (s *Server) guardrailCaller(r *http.Request) (callIdentity, *fault.Error) {
-	authority, unauthenticated := s.Gate.Authenticate(r, "guardrails")
-	if unauthenticated != nil {
-		return callIdentity{}, unauthenticated
-	}
-	labels, unattributed := ingress.ParseAttribution(r, authority)
-	if unattributed != nil {
-		return callIdentity{}, unattributed
-	}
-	authority.Attribution = labels
-	return callIdentity{actor: "api_key", keyID: authority.ID, authority: authority, budgetGroupID: authority.BudgetGroupID, attribution: labels, endUserDigest: authority.EndUserDigest}, nil
-}
-
-func (s *Server) ApplyGuardrails(ctx context.Context, h http.Header, x *Call, in guardrails.Application) (guardrails.AppliedResult, *fault.Error) {
-	result, err := s.evaluateGuardrails(ctx, x, in, func(view *routing.View) (guardrails.PolicyRevision, *guardrails.Engine, error) {
-		return view.CompileGuardrailPolicy(in.PolicyRevisionID)
-	})
-	if err != nil && !errors.Is(err, guardrails.ErrBlocked) {
-		return guardrails.AppliedResult{}, guardrailError(err)
-	}
-	x.guard.metadata = x.request.guardrailMetadata
-	x.guardrailHeaders(h, false, false)
-	return guardrails.Applied(result, err), nil
-}
-
-func (s *Server) EvaluateToolGuardrails(ctx context.Context, authority keyauthority.Authority, release *release.Release, engine *guardrails.Engine, requestID string, phase guardrail.Phase, segments []guardrails.Segment, masks *guardrails.Masking) (guardrails.Result, error) {
-	if s == nil || release == nil || release.Snapshot() == nil {
-		return guardrails.Result{Segments: segments}, guardrails.ErrSurface
-	}
-	parent := newCall(request{id: requestID, minted: true, startedAt: s.Now(), release: release}, wire.Chat, callIdentity{
-		actor:         "api_key",
-		keyID:         authority.ID,
-		budgetGroupID: authority.BudgetGroupID,
-		authority:     authority,
-		attribution:   authority.Attribution,
-		endUserDigest: authority.EndUserDigest,
-	}, callLineage{}, callWork{})
-	evaluation := guardrails.Evaluation{RequestID: parent.request.accountingID(), Phase: phase, Segments: segments}
-	return s.boundGuardrails(parent, engine).Evaluate(ctx, evaluation, masks)
-}
-
-func (s *Server) EvaluateGuardrails(r *http.Request, member Member, pinned guardrails.Pinned, in guardrails.Application) (guardrails.Result, error) {
-	if err := s.admitGuardrailEvaluation(r); err != nil {
-		return guardrails.Result{}, err
-	}
-	defer s.Gate.Release(r.Context())
-	return s.evaluatePinnedGuardrails(r, member, pinned, in)
-}
-
-func (s *Server) EvaluateGuardrailsBatch(r *http.Request, member Member, batch []guardrails.PinnedApplication) ([]guardrails.Result, error) {
-	if err := s.admitGuardrailEvaluation(r); err != nil {
-		return nil, err
-	}
-	defer s.Gate.Release(r.Context())
-	results := make([]guardrails.Result, len(batch))
-	for i, item := range batch {
-		result, err := s.evaluatePinnedGuardrails(r, member, item.Pinned, item.Application)
-		if err != nil && !errors.Is(err, guardrails.ErrBlocked) {
-			return nil, err
-		}
-		results[i] = result
-	}
-	return results, nil
-}
-
-func (s *Server) admitGuardrailEvaluation(r *http.Request) error {
-	if s == nil || s.deps.Runtime == nil {
-		return fault.ServerError(http.StatusServiceUnavailable, "guardrails_unavailable", "The evaluator is unavailable.")
-	}
-	if !s.Gate.Admit(r.Context()) {
-		return fault.Overloaded
-	}
-	return nil
-}
-
 func (s *Server) guardrailRequest(ctx context.Context, clientIP string, release *release.Release) request {
 	req := s.mintedRequest(clientIP, release)
 	req.trace = telemetry.LinkedRequest(ctx)
 	return req
-}
-
-func (s *Server) evaluatePinnedGuardrails(r *http.Request, member Member, pinned guardrails.Pinned, in guardrails.Application) (guardrails.Result, error) {
-	x := newCall(s.guardrailRequest(r.Context(), "", s.deps.Runtime.Release()), wire.Chat, callIdentity{actor: "playground", userID: member.UserID},
-		callLineage{origin: usage.OriginPlayground}, callWork{operationOverride: "guardrail", authorize: member.Admit})
-	result, err := s.evaluateGuardrails(r.Context(), x, in, func(*routing.View) (guardrails.PolicyRevision, *guardrails.Engine, error) {
-		return pinned.Compile()
-	})
-	s.SettleAdmission(context.WithoutCancel(r.Context()), x)
-	if err == nil || errors.Is(err, guardrails.ErrBlocked) {
-		s.Finish(x, &Outcome{}, 200)
-		return result, err
-	}
-	failure := guardrailError(err)
-	s.Finish(x, &Outcome{Err: failure}, failure.Status)
-	return result, failure
-}
-
-func (s *Server) evaluateGuardrails(ctx context.Context, x *Call, in guardrails.Application, policy func(*routing.View) (guardrails.PolicyRevision, *guardrails.Engine, error)) (guardrails.Result, error) {
-	x.Route = &routing.Route{Slug: "guardrails", OverallTimeout: 30000, MaxAttempts: 1}
-	x.primary = x.Route
-	x.mode = "unary"
-	if x.request.release == nil {
-		return guardrails.Result{}, guardrails.ErrSurface
-	}
-	p, compiled, err := policy(x.Snapshot())
-	if err != nil {
-		return guardrails.Result{}, err
-	}
-	if x.keyID != "" && (x.authority.ProjectID == nil || *x.authority.ProjectID != p.ProjectID) {
-		return guardrails.Result{}, guardrails.ErrSurface
-	}
-	engine := s.boundGuardrails(x, compiled)
-	x.guard.engine = engine
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
-	defer cancel()
-	if x.keyID != "" {
-		var n int64
-		for _, segment := range in.Segments {
-			n += int64(len(segment.Text))
-		}
-		x.estimate = max(1, (n+3)/4)
-		lease, e := s.deps.Admission.ReserveKey(ctx, x.authority, "openai", x.estimate, 30*time.Second, "guardrails")
-		if e != nil {
-			return guardrails.Result{}, e
-		}
-		x.lease = lease
-	}
-	x.dispatched = true
-	result, err := engine.Evaluate(ctx, guardrails.Evaluation{RequestID: x.request.accountingID(), Phase: in.Phase, Segments: in.Segments}, &guardrails.Masking{})
-	x.guard.record(result.Decisions)
-	return result, err
 }
 
 func (s *Server) modelGuardrail(ctx context.Context, parent *Call, d guardrails.Revision, spec guardrails.ModelSpec, e guardrails.Evaluation) (verdict guardrails.Verdict, err error) {

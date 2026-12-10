@@ -11,6 +11,7 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/batch"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
+	"github.com/tyk-swe/olp/internal/gateway/pinned"
 	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/resources"
 )
@@ -24,13 +25,12 @@ func (s surface) getPinnedFile(ctx context.Context, w http.ResponseWriter, x *ke
 	if e != nil {
 		return e
 	}
-	body, exchange, e := s.kernel.ReadPinnedResource(ctx, x, p, kernel.PinnedResourceRequest{
+	body, exchange, e := s.pinned.ReadPinnedResource(ctx, x, p, pinned.PinnedResourceRequest{
 		Method: http.MethodGet, Path: path,
 		NotFound: func() *fault.Error {
-			if err := s.store.Tombstone(ctx, res.ID); err != nil {
-				return fault.ServerError(http.StatusServiceUnavailable, "provider_resource_unavailable", "The missing file state could not be recorded.")
-			}
-			return fault.NotFoundError("not_found", "No file with this identifier exists for this key.")
+			return s.pinned.TombstoneNotFound(ctx, res.ID,
+				fault.NotFoundError("not_found", "No file with this identifier exists for this key."),
+				fault.ServerError(http.StatusServiceUnavailable, "provider_resource_unavailable", "The missing file state could not be recorded."))
 		},
 	})
 	if e != nil {
@@ -78,17 +78,17 @@ func (s surface) commitStrictFile(ctx context.Context, owner string, res *resour
 	exchange.CompleteRetainedControl()
 	_, contract, readErr := s.kernel.ReadDurable(ctx, res.Kind, owner, res.ID)
 	if readErr != nil {
-		return nil, kernel.DurableError(readErr)
+		return nil, pinned.DurableError(readErr)
 	}
 	contract.Result = body
 	payload, marshalErr := json.Marshal(contract)
 	if marshalErr != nil {
-		return nil, kernel.DurableError(marshalErr)
+		return nil, pinned.DurableError(marshalErr)
 	}
 	commitCtx, stopCommit := kernel.ResourceCommitContext(ctx)
 	defer stopCommit()
-	if _, _, commitErr := s.store.UpdateDurableContract(commitCtx, res.Kind, owner, res.ID, state, payload); commitErr != nil {
-		return nil, kernel.DurableError(commitErr)
+	if _, _, commitErr := s.contracts.UpdateDurableContract(commitCtx, res.Kind, owner, res.ID, state, payload); commitErr != nil {
+		return nil, pinned.DurableError(commitErr)
 	}
 	return projectedFile(durableProjection(body, res.ID, nil))
 }

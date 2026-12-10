@@ -35,62 +35,44 @@ func Decode(payload []byte) (*Event, error) {
 // The wire types mirror the event shape with every required field behind a
 // pointer, so an absent field is a decode failure instead of a zero value.
 type wireEvent struct {
-	TrainingTokens     *int64           `json:"training_tokens,omitempty"`
-	StorageByteSeconds *string          `json:"storage_byte_seconds,omitempty"`
-	CacheTokenSeconds  *string          `json:"cache_token_seconds,omitempty"`
-	ContainerSessions  map[string]int64 `json:"container_sessions,omitempty"`
-
-	TraceID                 string               `json:"trace_id,omitempty"`
-	CacheLookupReason       CacheLookupReason    `json:"cache_lookup_reason,omitempty"`
-	CacheResult             string               `json:"cache_result,omitempty"`
-	EvaluatorGuardrailID    *string              `json:"evaluator_guardrail_id"`
-	HTTPOutcomePending      bool                 `json:"http_outcome_pending,omitempty"`
-	PayloadCaptured         bool                 `json:"payload_captured"`
-	BudgetBoundary          string               `json:"budget_boundary,omitempty"`
-	EventID                 *string              `json:"event_id"`
-	RequestID               *string              `json:"request_id"`
-	RuntimeGenerationID     *string              `json:"runtime_generation_id"`
-	EndUserDigest           *string              `json:"end_user_digest"`
-	APIKeyID                *string              `json:"api_key_id"`
-	AgentPrincipalID        *string              `json:"agent_principal_id"`
-	MemberPrincipalID       *string              `json:"member_principal_id"`
-	DelegationPairDigest    *string              `json:"delegation_pair_digest"`
-	Attribution             *map[string]string   `json:"attribution"`
-	Origin                  *Origin              `json:"origin"`
-	ParentRequestID         *string              `json:"parent_request_id"`
-	GuardrailDecisions      []guardrail.Evidence `json:"guardrail_decisions"`
-	BudgetGroupID           *string              `json:"budget_group_id"`
-	ProviderID              *string              `json:"provider_id"`
-	RouteSlug               *string              `json:"route_slug"`
-	UpstreamModel           *string              `json:"upstream_model"`
-	Operation               *string              `json:"operation"`
-	Surface                 *string              `json:"surface"`
-	RequestStartedAt        *time.Time           `json:"request_started_at"`
-	RequestCompletedAt      *time.Time           `json:"request_completed_at"`
-	ObservedAt              *time.Time           `json:"observed_at"`
-	StatusCode              *uint16              `json:"status_code"`
-	ErrorClass              *string              `json:"error_class"`
-	Committed               *bool                `json:"committed"`
-	LatencyMS               *uint64              `json:"latency_ms"`
-	FirstByteMS             *uint64              `json:"first_byte_ms"`
-	InputTokens             *int64               `json:"input_tokens"`
-	OutputTokens            *int64               `json:"output_tokens"`
-	CachedInputTokens       *int64               `json:"cached_input_tokens"`
-	CacheWriteInputTokens   *int64               `json:"cache_write_input_tokens"`
-	CacheWrite5MInputTokens *int64               `json:"cache_write_5m_input_tokens"`
-	CacheWrite1HInputTokens *int64               `json:"cache_write_1h_input_tokens"`
-	AudioInputTokens        *int64               `json:"audio_input_tokens"`
-	CachedAudioInputTokens  *int64               `json:"cached_audio_input_tokens"`
-	AudioOutputTokens       *int64               `json:"audio_output_tokens"`
-	ImageInputTokens        *int64               `json:"image_input_tokens"`
-	CachedImageInputTokens  *int64               `json:"cached_image_input_tokens"`
-	ImageOutputTokens       *int64               `json:"image_output_tokens"`
-	MediaUnits              *string              `json:"media_units"`
-	ToolCalls               *map[string]int64    `json:"tool_calls"`
-	Batch                   *bool                `json:"batch"`
-	UsageComplete           *bool                `json:"usage_complete"`
-	Unpriced                *bool                `json:"unpriced"`
-	Attempts                *[]wireAttempt       `json:"attempts"`
+	UsageQuantities
+	InvocationCount      json.RawMessage      `json:"invocation_count"`
+	TraceID              string               `json:"trace_id,omitempty"`
+	CacheLookupReason    CacheLookupReason    `json:"cache_lookup_reason,omitempty"`
+	CacheResult          string               `json:"cache_result,omitempty"`
+	EvaluatorGuardrailID *string              `json:"evaluator_guardrail_id"`
+	HTTPOutcomePending   bool                 `json:"http_outcome_pending,omitempty"`
+	PayloadCaptured      bool                 `json:"payload_captured"`
+	BudgetBoundary       string               `json:"budget_boundary,omitempty"`
+	EventID              *string              `json:"event_id"`
+	RequestID            *string              `json:"request_id"`
+	RuntimeGenerationID  *string              `json:"runtime_generation_id"`
+	EndUserDigest        *string              `json:"end_user_digest"`
+	APIKeyID             *string              `json:"api_key_id"`
+	AgentPrincipalID     *string              `json:"agent_principal_id"`
+	MemberPrincipalID    *string              `json:"member_principal_id"`
+	DelegationPairDigest *string              `json:"delegation_pair_digest"`
+	Attribution          *map[string]string   `json:"attribution"`
+	Origin               *Origin              `json:"origin"`
+	ParentRequestID      *string              `json:"parent_request_id"`
+	GuardrailDecisions   []guardrail.Evidence `json:"guardrail_decisions"`
+	BudgetGroupID        *string              `json:"budget_group_id"`
+	ProviderID           *string              `json:"provider_id"`
+	RouteSlug            *string              `json:"route_slug"`
+	UpstreamModel        *string              `json:"upstream_model"`
+	Operation            *string              `json:"operation"`
+	Surface              *string              `json:"surface"`
+	RequestStartedAt     *time.Time           `json:"request_started_at"`
+	RequestCompletedAt   *time.Time           `json:"request_completed_at"`
+	ObservedAt           *time.Time           `json:"observed_at"`
+	StatusCode           *uint16              `json:"status_code"`
+	ErrorClass           *string              `json:"error_class"`
+	Committed            *bool                `json:"committed"`
+	LatencyMS            *uint64              `json:"latency_ms"`
+	FirstByteMS          *uint64              `json:"first_byte_ms"`
+	UsageComplete        *bool                `json:"usage_complete"`
+	Unpriced             *bool                `json:"unpriced"`
+	Attempts             *[]wireAttempt       `json:"attempts"`
 }
 
 type wireAttempt struct {
@@ -121,33 +103,18 @@ func (usage AttemptUsage) MarshalJSON() ([]byte, error) {
 	return json.Marshal(usage.WireWith(usage.Evidence.Complete()))
 }
 
-func (usage AttemptUsage) WireWith(complete bool) wireUsage {
+func (usage AttemptUsage) WireWith(complete bool) wireUsageJSON {
 	observed, uncertain := usage.Evidence.Observed(), usage.Evidence.Uncertain()
-	return wireUsage{
-		InvocationCount:         usage.InvocationCount,
-		TrainingTokens:          usage.TrainingTokens,
-		StorageByteSeconds:      usage.StorageByteSeconds,
-		CacheTokenSeconds:       usage.CacheTokenSeconds,
-		ContainerSessions:       usage.ContainerSessions,
-		Deferred:                usage.Deferred,
-		Observed:                &observed,
-		Complete:                &complete,
-		BillingUncertain:        &uncertain,
-		InputTokens:             usage.InputTokens,
-		OutputTokens:            usage.OutputTokens,
-		CachedInputTokens:       usage.CachedInputTokens,
-		CacheWriteInputTokens:   usage.CacheWriteInputTokens,
-		CacheWrite5MInputTokens: usage.CacheWrite5MInputTokens,
-		CacheWrite1HInputTokens: usage.CacheWrite1HInputTokens,
-		AudioInputTokens:        usage.AudioInputTokens,
-		CachedAudioInputTokens:  usage.CachedAudioInputTokens,
-		AudioOutputTokens:       usage.AudioOutputTokens,
-		ImageInputTokens:        usage.ImageInputTokens,
-		CachedImageInputTokens:  usage.CachedImageInputTokens,
-		ImageOutputTokens:       usage.ImageOutputTokens,
-		MediaUnits:              usage.MediaUnits,
-		ToolCalls:               usage.ToolCalls,
-		Batch:                   usage.Batch,
+	return wireUsageJSON{
+		InvocationCount:        usage.InvocationCount,
+		wireRetainedQuantities: usage.UsageQuantities.wireRetained(),
+		wireUsage: wireUsage{
+			Deferred:         usage.Deferred,
+			Observed:         &observed,
+			Complete:         &complete,
+			BillingUncertain: &uncertain,
+			UsageQuantities:  usage.UsageQuantities,
+		},
 	}
 }
 
@@ -164,34 +131,34 @@ func (usage *AttemptUsage) UnmarshalJSON(payload []byte) error {
 func flag(value *bool) bool { return value != nil && *value }
 
 type wireUsage struct {
-	InvocationCount    *int64           `json:"invocation_count,omitempty"`
+	Deferred         bool  `json:"deferred,omitempty"`
+	Observed         *bool `json:"observed"`
+	Complete         *bool `json:"complete"`
+	BillingUncertain *bool `json:"billing_uncertain"`
+	UsageQuantities
+}
+
+type wireUsageJSON struct {
+	InvocationCount *int64 `json:"invocation_count,omitempty"`
+	wireRetainedQuantities
+	wireUsage
+}
+
+// Receipt fingerprints depend on these fields preceding the rest of the event or attempt usage.
+type wireRetainedQuantities struct {
 	TrainingTokens     *int64           `json:"training_tokens,omitempty"`
 	StorageByteSeconds *string          `json:"storage_byte_seconds,omitempty"`
 	CacheTokenSeconds  *string          `json:"cache_token_seconds,omitempty"`
 	ContainerSessions  map[string]int64 `json:"container_sessions,omitempty"`
-	Deferred           bool             `json:"deferred,omitempty"`
+}
 
-	Observed                *bool   `json:"observed"`
-	Complete                *bool   `json:"complete"`
-	BillingUncertain        *bool   `json:"billing_uncertain"`
-	InputTokens             *int64  `json:"input_tokens"`
-	OutputTokens            *int64  `json:"output_tokens"`
-	CachedInputTokens       *int64  `json:"cached_input_tokens"`
-	CacheWriteInputTokens   *int64  `json:"cache_write_input_tokens"`
-	CacheWrite5MInputTokens *int64  `json:"cache_write_5m_input_tokens"`
-	CacheWrite1HInputTokens *int64  `json:"cache_write_1h_input_tokens"`
-	AudioInputTokens        *int64  `json:"audio_input_tokens"`
-	CachedAudioInputTokens  *int64  `json:"cached_audio_input_tokens"`
-	AudioOutputTokens       *int64  `json:"audio_output_tokens"`
-	ImageInputTokens        *int64  `json:"image_input_tokens"`
-	CachedImageInputTokens  *int64  `json:"cached_image_input_tokens"`
-	ImageOutputTokens       *int64  `json:"image_output_tokens"`
-	MediaUnits              *string `json:"media_units"`
-	// ToolCalls counts metered server-side tool invocations by tool name, and
-	// Batch marks usage produced at batch terms, which a batch_multiplier
-	// prices. Both are omitted when absent.
-	ToolCalls map[string]int64 `json:"tool_calls,omitempty"`
-	Batch     bool             `json:"batch,omitempty"`
+func (q UsageQuantities) wireRetained() wireRetainedQuantities {
+	return wireRetainedQuantities{
+		TrainingTokens:     q.TrainingTokens,
+		StorageByteSeconds: q.StorageByteSeconds,
+		CacheTokenSeconds:  q.CacheTokenSeconds,
+		ContainerSessions:  q.ContainerSessions,
+	}
 }
 
 type wireRouting struct {
@@ -216,5 +183,22 @@ type wireRouting struct {
 }
 
 func (w wireUsage) attemptUsage() AttemptUsage {
-	return AttemptUsage{Deferred: w.Deferred, UsageQuantities: UsageQuantities{InvocationCount: w.InvocationCount, TrainingTokens: w.TrainingTokens, StorageByteSeconds: w.StorageByteSeconds, CacheTokenSeconds: w.CacheTokenSeconds, ContainerSessions: w.ContainerSessions, InputTokens: w.InputTokens, OutputTokens: w.OutputTokens, CachedInputTokens: w.CachedInputTokens, CacheWriteInputTokens: w.CacheWriteInputTokens, CacheWrite5MInputTokens: w.CacheWrite5MInputTokens, CacheWrite1HInputTokens: w.CacheWrite1HInputTokens, AudioInputTokens: w.AudioInputTokens, CachedAudioInputTokens: w.CachedAudioInputTokens, AudioOutputTokens: w.AudioOutputTokens, ImageInputTokens: w.ImageInputTokens, CachedImageInputTokens: w.CachedImageInputTokens, ImageOutputTokens: w.ImageOutputTokens, MediaUnits: w.MediaUnits, ToolCalls: w.ToolCalls, Batch: w.Batch}}
+	return AttemptUsage{Deferred: w.Deferred, UsageQuantities: w.UsageQuantities}
+}
+
+type eventFields Event
+
+func (e Event) MarshalJSON() ([]byte, error) {
+	return json.Marshal(struct {
+		wireRetainedQuantities
+		eventFields
+		InvocationCount json.RawMessage `json:"invocation_count,omitempty"`
+	}{wireRetainedQuantities: e.UsageQuantities.wireRetained(), eventFields: eventFields(e)})
+}
+
+func (e *Event) UnmarshalJSON(payload []byte) error {
+	return json.Unmarshal(payload, &struct {
+		*eventFields
+		InvocationCount json.RawMessage `json:"invocation_count"`
+	}{eventFields: (*eventFields)(e)})
 }

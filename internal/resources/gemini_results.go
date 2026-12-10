@@ -6,7 +6,16 @@ import (
 	"strings"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
+
+type GeminiStore struct {
+	pool *pgxpool.Pool
+}
+
+func NewGeminiStore(pool *pgxpool.Pool) *GeminiStore {
+	return &GeminiStore{pool: pool}
+}
 
 func geminiResultScope(resource *Resource, fileName string) string {
 	credential := ""
@@ -21,7 +30,7 @@ func lockGeminiResult(ctx context.Context, tx pgx.Tx, resource *Resource, fileNa
 	return err
 }
 
-func (s *Store) EnsureGeminiResultViews(ctx context.Context, fileName string, output, errorView *Resource) (*Resource, *Resource, error) {
+func (s *GeminiStore) EnsureGeminiResultViews(ctx context.Context, fileName string, output, errorView *Resource) (*Resource, *Resource, error) {
 	if output == nil || errorView == nil || output.Kind != KindFile || errorView.Kind != KindFile ||
 		output.UpstreamID != fileName+"#output" || errorView.UpstreamID != fileName+"#error" ||
 		geminiResultScope(output, fileName) != geminiResultScope(errorView, fileName) {
@@ -33,9 +42,9 @@ func (s *Store) EnsureGeminiResultViews(ctx context.Context, fileName string, ou
 		}
 		var out [2]*Resource
 		for i, view := range [2]*Resource{output, errorView} {
-			mapped, readErr := s.getByUpstream(ctx, tx, view.NativeIdentity(), newestUpstream())
+			mapped, readErr := getByUpstream(ctx, tx, view.NativeIdentity(), newestUpstream())
 			if errors.Is(readErr, ErrNotFound) {
-				mapped, readErr = s.PutTx(ctx, tx, view)
+				mapped, readErr = putResource(ctx, tx, view)
 			}
 			if readErr != nil {
 				return [2]*Resource{}, readErr
@@ -50,7 +59,7 @@ func (s *Store) EnsureGeminiResultViews(ctx context.Context, fileName string, ou
 	return views[0], views[1], nil
 }
 
-func (s *Store) DetachGeminiResultView(ctx context.Context, resource *Resource, fileName string) (bool, error) {
+func (s *GeminiStore) DetachGeminiResultView(ctx context.Context, resource *Resource, fileName string) (bool, error) {
 	if resource == nil {
 		return false, ErrContract
 	}

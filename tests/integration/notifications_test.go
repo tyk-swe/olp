@@ -25,6 +25,7 @@ import (
 	"github.com/tyk-swe/olp/internal/access"
 	"github.com/tyk-swe/olp/internal/limits/fleet"
 	"github.com/tyk-swe/olp/internal/notifications"
+	notificationsadmin "github.com/tyk-swe/olp/internal/notifications/admin"
 	"github.com/tyk-swe/olp/internal/platform/egress"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
 	"github.com/tyk-swe/olp/tests/harness"
@@ -716,7 +717,7 @@ func notificationManagementWithPolicy(t *testing.T, pool *pgxpool.Pool, userID s
 func notificationManagementWithSender(t *testing.T, pool *pgxpool.Pool, userID string, policy egress.Policy, sender *notifications.Sender) *managementClient {
 	t.Helper()
 	return managementHTTPAs(t, pool, userID, func(mux *http.ServeMux, server *access.Server, security managementSecurity) {
-		notifications.NewManagementWithSender(server, policy, sender, security.store).Register(mux)
+		notificationsadmin.NewAPIWithSender(server, policy, sender, security.store).Register(mux)
 	})
 }
 

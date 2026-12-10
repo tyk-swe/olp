@@ -6,7 +6,6 @@ import (
 	"strings"
 
 	"github.com/tyk-swe/olp/internal/domain/ids"
-	"github.com/tyk-swe/olp/internal/identity"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/tyk-swe/olp/internal/access"
@@ -21,6 +20,18 @@ const projectFields = `'organization_id',p.organization_id,'id',p.id,'name',p.na
 
 const projectFrom = " FROM olp.projects p JOIN olp.users u ON u.id=p.created_by"
 
+type projectListItem struct {
+	CreatedAt      string  `json:"created_at"`
+	CreatedBy      string  `json:"created_by"`
+	CreatedByEmail string  `json:"created_by_email"`
+	ETag           string  `json:"etag"`
+	ID             string  `json:"id"`
+	MemberCount    int64   `json:"member_count"`
+	Name           string  `json:"name"`
+	OrganizationID *string `json:"organization_id"`
+	UpdatedAt      string  `json:"updated_at"`
+}
+
 func (s *Server) projects(r *http.Request, principal authz.Principal) (httpkit.Reply, error) {
 	if err := organizationProject(r, s.access.Pool, principal, authz.View); err != nil {
 		return httpkit.Reply{}, err
@@ -29,11 +40,13 @@ func (s *Server) projects(r *http.Request, principal authz.Principal) (httpkit.R
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	items, err := database.QueryJSON(r.Context(), s.access.Pool, "SELECT jsonb_build_object("+projectFields+")"+projectFrom+" WHERE p.id<$1 AND ($3::uuid IS NULL OR p.organization_id=$3) ORDER BY p.id DESC LIMIT $2", p.Before, p.Limit+1, nullableOrganizationPath(r))
+	items, err := database.QueryRows[projectListItem](r.Context(), s.access.Pool, `SELECT to_json(p.created_at)#>>'{}',p.created_by::text,u.email,
+	p.etag::text,p.id::text,(SELECT count(*) FROM olp.project_members m WHERE m.project_id=p.id),
+	p.name,p.organization_id::text,to_json(p.updated_at)#>>'{}'`+projectFrom+" WHERE p.id<$1 AND ($3::uuid IS NULL OR p.organization_id=$3) ORDER BY p.id DESC LIMIT $2", p.Before, p.Limit+1, nullableOrganizationPath(r))
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	return httpkit.ListReply(items, p)
+	return httpkit.ListReplyBy(items, p, func(item projectListItem) string { return item.ID }), nil
 }
 
 func (s *Server) project(r *http.Request, principal authz.Principal) (httpkit.Reply, error) {
@@ -129,6 +142,18 @@ const projectMemberFields = `'user_id',m.user_id,'project_role',m.role,'email',u
 
 const projectMemberFrom = " FROM olp.project_members m JOIN olp.users u ON u.id=m.user_id JOIN olp.users a ON a.id=m.added_by"
 
+type projectMemberListItem struct {
+	Active       bool   `json:"active"`
+	AddedBy      string `json:"added_by"`
+	AddedByEmail string `json:"added_by_email"`
+	CreatedAt    string `json:"created_at"`
+	DisplayName  string `json:"display_name"`
+	Email        string `json:"email"`
+	ProjectRole  string `json:"project_role"`
+	Role         string `json:"role"`
+	UserID       string `json:"user_id"`
+}
+
 func (s *Server) projectMembers(r *http.Request, principal authz.Principal) (httpkit.Reply, error) {
 	id, err := httpkit.IDParam(r, "project_id")
 	if err != nil {
@@ -148,11 +173,13 @@ func (s *Server) projectMembers(r *http.Request, principal authz.Principal) (htt
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	items, err := database.QueryJSON(r.Context(), s.access.Pool, "SELECT jsonb_build_object("+projectMemberFields+")"+projectMemberFrom+" WHERE m.project_id=$1 AND m.user_id<$2 ORDER BY m.user_id DESC LIMIT $3", id, p.Before, p.Limit+1)
+	items, err := database.QueryRows[projectMemberListItem](r.Context(), s.access.Pool, `SELECT u.active,m.added_by::text,a.email,
+	to_json(m.created_at)#>>'{}',u.display_name,u.email,
+	m.role,u.role,m.user_id::text`+projectMemberFrom+" WHERE m.project_id=$1 AND m.user_id<$2 ORDER BY m.user_id DESC LIMIT $3", id, p.Before, p.Limit+1)
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	return httpkit.ListReplyByKey(items, p, "user_id")
+	return httpkit.ListReplyBy(items, p, func(item projectMemberListItem) string { return item.UserID }), nil
 }
 
 func (s *Server) projectMemberships(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
@@ -245,7 +272,7 @@ func (s *Server) writeProjectMember(r *http.Request, remove bool) (httpkit.Reply
 		if _, err := access.AdvanceAuthority(r.Context(), tx); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
-		if err := identity.EnsureUsableOwner(r.Context(), tx, s.access.LocalLoginDisabled()); err != nil {
+		if err := s.ownerCheck(r.Context(), tx, s.access.LocalLoginDisabled()); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
 		nextETag := ids.New()

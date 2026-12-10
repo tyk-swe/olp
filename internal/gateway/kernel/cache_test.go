@@ -29,6 +29,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/guardrail"
 	"github.com/tyk-swe/olp/internal/gateway/events"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
+	"github.com/tyk-swe/olp/internal/gateway/respcache"
 	"github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/limits"
 	"github.com/tyk-swe/olp/internal/platform/coordination"
@@ -132,7 +133,7 @@ func enableTestCache(t *testing.T, h *harness) (*harness, *cacheMemory) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h.gateway.deps.Cache = &cache.Store{Client: m, Keys: keys, Auth: secrets.NewAuthKey(bytes.Repeat([]byte{2}, 32), "test"), Installation: "test"}
+	h.gateway.deps.Cache = respcache.New(&cache.Store{Client: m, Keys: keys, Auth: secrets.NewAuthKey(bytes.Repeat([]byte{2}, 32), "test"), Installation: "test"})
 	h.republish(func(s *routing.Snapshot, _, _ routing.Provider) {
 		r := s.Routes[routeSlug]
 		r.Cache = &cachepolicy.Policy{Mode: "exact"}
@@ -784,7 +785,7 @@ func TestACacheHitReportsTheSpendItAvoidedAndCountsAgainstBudgetsOnlyWhenTheRout
 	var kind string
 	h.republish(func(_ *routing.Snapshot, a, _ routing.Provider) { kind = string(a.Kind) })
 	h.rt.inputs = &signals.Inputs{RefreshedAt: time.Now(), Prices: []rates.RoutingPrice{
-		*rates.NewRoutingPrice(rates.RoutingPrice{Price: rates.Price{ProviderKind: kind, Model: modelA, Operation: "generation", InputPerMillion: new("1000000"), OutputPerMillion: new("2000000"), Currency: "USD"}}),
+		*rates.NewRoutingPrice(rates.RoutingPrice{Price: rates.Price{ProviderKind: kind, Model: modelA, Operation: "generation", TokenRates: rates.TokenRates{InputPerMillion: new("1000000"), OutputPerMillion: new("2000000")}, Currency: "USD"}}),
 	}}
 	body := `{"model":"` + routeSlug + `","messages":[{"role":"user","content":"hello"}]}`
 	hit := func(policy cachepolicy.Policy) *usage.CacheEvidence {

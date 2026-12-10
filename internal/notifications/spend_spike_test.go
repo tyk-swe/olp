@@ -6,7 +6,6 @@ import (
 
 	"github.com/shopspring/decimal"
 
-	"github.com/tyk-swe/olp/internal/access/contract"
 	"github.com/tyk-swe/olp/internal/usage/reports"
 )
 
@@ -143,17 +142,5 @@ func TestExtractDaysLeavesGapDaysOutOfBaseline(t *testing.T) {
 	days := extractDays(series, window, []time.Time{time.Date(2026, time.March, 12, 0, 0, 0, 0, time.UTC)})
 	if len(days.baseline) != 1 || days.baseline[0].String() != "20" {
 		t.Fatalf("baseline = %v, want only the day of 20 that has no ingestion gap", days.baseline)
-	}
-}
-
-func TestSpendSpikeRuleRequiresProject(t *testing.T) {
-	t.Parallel()
-	input := ruleInput{Name: "spike", Event: contract.NotificationEventSpendSpike, DestinationID: "0d2f5f4e-2b8a-4a51-8f3c-5c7a3e9b1d20"}
-	if _, err := parseRule(input, nil); err == nil {
-		t.Fatal("installation-wide spike rule accepted, want rejection")
-	}
-	project := "3a5f21c8-7d44-4e91-8b2c-9d0e6f31a507"
-	if _, err := parseRule(input, &project); err != nil {
-		t.Fatalf("project spike rule rejected: %v", err)
 	}
 }

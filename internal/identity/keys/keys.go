@@ -140,19 +140,72 @@ const overlapDetailFields = `,'last_observed_use',o.last_observed_use,
  'observation_status',CASE WHEN ` + overlapErrorAt + ` IS NULL THEN 'ok' ELSE 'degraded' END`
 
 func keyOverlapsSQL(detailFields string) string {
-	return `,'active_overlaps',COALESCE((SELECT jsonb_agg(jsonb_build_object(
+	return `COALESCE((SELECT jsonb_agg(jsonb_build_object(
  'lookup_id',o.lookup_id,'expires_at',LEAST(o.expires_at,k.expires_at)` + detailFields + `) ORDER BY o.expires_at)
  FROM olp.api_key_overlaps o WHERE o.api_key_id=k.id AND LEAST(o.expires_at,k.expires_at)>now() AND k.revoked_at IS NULL),'[]'::jsonb)`
 }
 
 func (a *API) keyJSON(overlapFields string) string {
+	return `jsonb_build_object(` + keyFields + `,'active_overlaps',` + keyOverlapsSQL(overlapFields) + `,'budget',` + a.keyBudgetSQL() + `)`
+}
+
+func (a *API) keyBudgetSQL() string {
 	enforcement := "false"
 	if a.server.LimitsEnforced() {
 		enforcement = "true"
 	}
-	return `jsonb_build_object(` + keyFields + keyOverlapsSQL(overlapFields) + `,'budget',olp.budget_allowances(k.id,k.effective_limits,jsonb_set(jsonb_set(jsonb_set(` + ledger.KeyBudgetSQL("k") +
+	return `olp.budget_allowances(k.id,k.effective_limits,jsonb_set(jsonb_set(jsonb_set(` + ledger.KeyBudgetSQL("k") +
 		`||jsonb_build_object('enforcement_active',` + enforcement +
-		`),'{daily,limit}',COALESCE(k.policy->'daily_cost_limit','null'::jsonb)),'{monthly,limit}',COALESCE(k.policy->'monthly_cost_limit','null'::jsonb)),'{weekly,limit}',COALESCE(k.policy->'weekly_cost_limit','null'::jsonb))))`
+		`),'{daily,limit}',COALESCE(k.policy->'daily_cost_limit','null'::jsonb)),'{monthly,limit}',COALESCE(k.policy->'monthly_cost_limit','null'::jsonb)),'{weekly,limit}',COALESCE(k.policy->'weekly_cost_limit','null'::jsonb)))`
+}
+
+type apiKeyListItem struct {
+	ActiveOverlaps          json.RawMessage `json:"active_overlaps"`
+	AllowProviderState      json.RawMessage `json:"allow_provider_state"`
+	AllowedAgents           json.RawMessage `json:"allowed_agents"`
+	AllowedAttributionKeys  json.RawMessage `json:"allowed_attribution_keys"`
+	AllowedCIDRs            json.RawMessage `json:"allowed_cidrs"`
+	AllowedRouteGroups      json.RawMessage `json:"allowed_route_groups"`
+	AllowedRoutes           json.RawMessage `json:"allowed_routes"`
+	AllowedToolsets         json.RawMessage `json:"allowed_toolsets"`
+	AttributionDefaults     json.RawMessage `json:"attribution_defaults"`
+	Budget                  json.RawMessage `json:"budget"`
+	BudgetGroupID           *string         `json:"budget_group_id"`
+	CostBasis               string          `json:"cost_basis"`
+	CreatedAt               string          `json:"created_at"`
+	CreatedBy               string          `json:"created_by"`
+	CreatedByEmail          string          `json:"created_by_email"`
+	EffectiveLimits         json.RawMessage `json:"effective_limits"`
+	EndUserPolicy           json.RawMessage `json:"end_user_policy"`
+	EndUserSource           json.RawMessage `json:"end_user_source"`
+	ETag                    string          `json:"etag"`
+	ExpiresAt               *string         `json:"expires_at"`
+	ForbidResponseCache     json.RawMessage `json:"forbid_response_cache"`
+	ID                      string          `json:"id"`
+	LimitTemplate           json.RawMessage `json:"limit_template"`
+	LookupID                string          `json:"lookup_id"`
+	MaxConcurrency          json.RawMessage `json:"max_concurrency"`
+	MaxPriority             json.RawMessage `json:"max_priority"`
+	Name                    string          `json:"name"`
+	PausedAt                *string         `json:"paused_at"`
+	Priority                json.RawMessage `json:"priority"`
+	ProjectID               *string         `json:"project_id"`
+	ProjectName             *string         `json:"project_name"`
+	RegionalLimits          json.RawMessage `json:"regional_limits"`
+	RequestsPerMinute       json.RawMessage `json:"requests_per_minute"`
+	RequiredAttributionKeys json.RawMessage `json:"required_attribution_keys"`
+	ResponseMetadata        json.RawMessage `json:"response_metadata"`
+	RevokedAt               *string         `json:"revoked_at"`
+	RotatedAt               *string         `json:"rotated_at"`
+	RotationDueAt           *string         `json:"rotation_due_at"`
+	RotationIntervalDays    json.RawMessage `json:"rotation_interval_days"`
+	RouteLimits             json.RawMessage `json:"route_limits"`
+	RunLimits               json.RawMessage `json:"run_limits"`
+	Scopes                  json.RawMessage `json:"scopes"`
+	TokensPerMinute         json.RawMessage `json:"tokens_per_minute"`
+	WorkloadDigest          *string         `json:"workload_digest"`
+	WorkloadIssuerID        *string         `json:"workload_issuer_id"`
+	WorkloadMapping         *string         `json:"workload_mapping"`
 }
 
 func (a *API) apiKeys(r *http.Request, principal authz.Principal) (httpkit.Reply, error) {
@@ -167,11 +220,26 @@ func (a *API) apiKeys(r *http.Request, principal authz.Principal) (httpkit.Reply
 			return httpkit.Reply{}, err
 		}
 	}
-	items, err := database.QueryJSON(r.Context(), a.server.Pool, "SELECT "+a.keyJSON("")+keyFrom+" WHERE k.id<$1 AND ($2::uuid IS NULL OR k.created_by=$2) AND ($3 OR k.project_id=ANY($4::uuid[])) ORDER BY k.id DESC LIMIT $5", p.Before, issuer, principal.AllProjects, principal.ProjectIDs(), p.Limit+1)
+	items, err := database.QueryRows[apiKeyListItem](r.Context(), a.server.Pool, `SELECT `+keyOverlapsSQL("")+`,COALESCE(k.policy->'allow_provider_state','false'::jsonb),COALESCE(NULLIF(k.policy->'allowed_agents','null'::jsonb),'[]'::jsonb),
+	COALESCE(NULLIF(k.policy->'allowed_attribution_keys','null'::jsonb),'[]'::jsonb),COALESCE(NULLIF(k.policy->'allowed_cidrs','null'::jsonb),'[]'::jsonb),COALESCE(NULLIF(k.policy->'allowed_route_groups','null'::jsonb),'[]'::jsonb),
+	k.policy->'allowed_routes',COALESCE(NULLIF(k.policy->'allowed_toolsets','null'::jsonb),'[]'::jsonb),COALESCE(NULLIF(k.policy->'attribution_defaults','null'::jsonb),'{}'::jsonb),
+	`+a.keyBudgetSQL()+`,k.budget_group_id::text,COALESCE(k.policy->>'cost_basis','cost'),
+	to_json(k.created_at)#>>'{}',k.created_by::text,u.email,
+	k.effective_limits,k.policy->'end_user_policy',k.policy->'end_user_source',
+	k.etag::text,to_json(k.expires_at)#>>'{}',COALESCE(k.policy->'forbid_response_cache','false'::jsonb),
+	k.id::text,k.policy->'limit_template',k.lookup_id,
+	k.policy->'max_concurrency',k.policy->'max_priority',k.name,
+	to_json(k.paused_at)#>>'{}',k.policy->'priority',k.project_id::text,
+	pr.name,COALESCE(NULLIF(k.policy->'regional_limits','null'::jsonb),'{}'::jsonb),k.policy->'requests_per_minute',
+	COALESCE(NULLIF(k.policy->'required_attribution_keys','null'::jsonb),'[]'::jsonb),COALESCE(k.policy->'response_metadata','false'::jsonb),to_json(k.revoked_at)#>>'{}',
+	to_json(k.rotated_at)#>>'{}',to_json(CASE WHEN k.policy->>'rotation_interval_days' IS NOT NULL THEN COALESCE(k.rotated_at,k.created_at)+make_interval(secs=>86400.0*(k.policy->>'rotation_interval_days')::int) END)#>>'{}',k.policy->'rotation_interval_days',
+	COALESCE(NULLIF(k.policy->'route_limits','null'::jsonb),'{}'::jsonb),k.policy->'run_limits',k.policy->'scopes',
+	k.policy->'tokens_per_minute',k.workload_digest,k.workload_issuer_id::text,
+	k.workload_mapping`+keyFrom+" WHERE k.id<$1 AND ($2::uuid IS NULL OR k.created_by=$2) AND ($3 OR k.project_id=ANY($4::uuid[])) ORDER BY k.id DESC LIMIT $5", p.Before, issuer, principal.AllProjects, principal.ProjectIDs(), p.Limit+1)
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	return httpkit.ListReply(items, p)
+	return httpkit.ListReplyBy(items, p, func(item apiKeyListItem) string { return item.ID }), nil
 }
 func (a *API) apiKey(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
 	id, err := httpkit.IDParam(r, "api_key_id")

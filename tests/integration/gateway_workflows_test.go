@@ -18,17 +18,18 @@ import (
 	"testing"
 	"time"
 
+	"github.com/tyk-swe/olp/internal/gateway/workflow"
+
 	protocol "github.com/a2aproject/a2a-go/v2/a2a"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/tyk-swe/olp/internal/access"
 	"github.com/tyk-swe/olp/internal/agents"
-	"github.com/tyk-swe/olp/internal/agents/a2a"
+	a2aadmin "github.com/tyk-swe/olp/internal/agents/a2a/admin"
 	"github.com/tyk-swe/olp/internal/agents/runs"
 	"github.com/tyk-swe/olp/internal/agents/tasks"
 	"github.com/tyk-swe/olp/internal/connectors"
 	"github.com/tyk-swe/olp/internal/domain/agent"
-	"github.com/tyk-swe/olp/internal/gateway/kernel"
 	"github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/limits/fleet"
 	"github.com/tyk-swe/olp/internal/mcp"
@@ -81,7 +82,7 @@ func TestA2ACancellationAuditsProjectActorBeforePeerDispatch(t *testing.T) {
 	}}
 	store := tasks.New(pool, tasks.Limits{}, nil, slog.New(slog.DiscardHandler))
 	call := managementHTTPAs(t, pool, actor, func(mux *http.ServeMux, server *access.Server, security managementSecurity) {
-		a2a.NewManagement(server, store, agents.NewTaskOperations(store, peer, nil)).Register(mux)
+		a2aadmin.NewAPI(server, store, agents.NewTaskOperations(store, peer, nil)).Register(mux)
 	})
 	if result := call.call(t, "POST", "/api/v1/a2a-tasks/"+completedTask+"/cancel", "", ""); result.status != http.StatusOK {
 		t.Fatalf("successful cancellation = %d %s, want 200", result.status, result.body)
@@ -276,19 +277,19 @@ type toolCall struct {
 	arguments string
 }
 
-func (*routeTools) Resolve(_ context.Context, _ authority.Authority, _ *release.Release, toolsets []string) ([]kernel.WorkflowTool, error) {
+func (*routeTools) Resolve(_ context.Context, _ authority.Authority, _ *release.Release, toolsets []string) ([]workflow.Tool, error) {
 	price := "0.01"
-	return []kernel.WorkflowTool{{ToolsetID: toolsets[0], RevisionID: uuid.NewString(), Definition: routing.MCPToolsetTool{
+	return []workflow.Tool{{ToolsetID: toolsets[0], RevisionID: uuid.NewString(), Definition: routing.MCPToolsetTool{
 		Classification: "read_only", Alias: "lookup", Name: "lookup", Description: "Look up a fact.", UnitPrice: &price,
 		InputSchema: json.RawMessage(`{"type":"object","properties":{"q":{"type":"string"}},"required":["q"],"additionalProperties":false}`),
 	}}}, nil
 }
 
-func (*routeTools) AuthorizeWorkflowTool(authority.Authority, kernel.WorkflowTool) error {
+func (*routeTools) AuthorizeWorkflowTool(authority.Authority, workflow.Tool) error {
 	return nil
 }
 
-func (r *routeTools) Call(_ context.Context, _ authority.Authority, _ *release.Release, _ kernel.WorkflowTool, run string, _ int, _ string, arguments json.RawMessage) (json.RawMessage, error) {
+func (r *routeTools) Call(_ context.Context, _ authority.Authority, _ *release.Release, _ workflow.Tool, run string, _ int, _ string, arguments json.RawMessage) (json.RawMessage, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.calls = append(r.calls, toolCall{run: run, arguments: string(arguments)})
@@ -298,7 +299,7 @@ func (r *routeTools) Call(_ context.Context, _ authority.Authority, _ *release.R
 	return json.RawMessage(`{"content":[{"type":"text","text":"forty-two"}]}`), nil
 }
 
-func (*routeTools) CallApproved(context.Context, authority.Authority, *release.Release, kernel.WorkflowTool, string, int, string, json.RawMessage, runs.WorkflowApproval) (json.RawMessage, error) {
+func (*routeTools) CallApproved(context.Context, authority.Authority, *release.Release, workflow.Tool, string, int, string, json.RawMessage, runs.WorkflowApproval) (json.RawMessage, error) {
 	return nil, errors.New("the route tool needs no approval")
 }
 
@@ -354,7 +355,7 @@ func TestGatewayToolLoopRunsTheRouteToolFeedsItsResultBackAndSettlesEveryModelTu
 	})
 	price := rates.NewRoutingPrice(rates.RoutingPrice{
 		Price: rates.Price{ProviderKind: "openai_compatible", Model: model, Operation: "generation",
-			InputPerMillion: new("1"), OutputPerMillion: new("2"), Currency: "USD"},
+			TokenRates: rates.TokenRates{InputPerMillion: new("1"), OutputPerMillion: new("2")}, Currency: "USD"},
 		RevisionID: pricingID, Revision: 1, EffectiveAt: fixture.observedAt.Add(-time.Hour),
 	})
 	tools := &routeTools{}
@@ -676,7 +677,7 @@ func TestGatewayToolLoopStreamsOnlyTheFinalAnswerStopsAtItsRunLimitsAndRefusesCa
 	}
 	price := rates.NewRoutingPrice(rates.RoutingPrice{
 		Price: rates.Price{ProviderKind: "openai_compatible", Model: vendor.Model, Operation: "generation",
-			InputPerMillion: new("1"), OutputPerMillion: new("2"), Currency: "USD"},
+			TokenRates: rates.TokenRates{InputPerMillion: new("1"), OutputPerMillion: new("2")}, Currency: "USD"},
 		RevisionID: pricingID, Revision: 1, EffectiveAt: fixture.observedAt.Add(-time.Hour),
 	})
 	model, tools := &toolModel{turns: map[string]int{}}, &routeTools{}

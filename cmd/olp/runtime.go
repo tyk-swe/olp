@@ -22,17 +22,12 @@ import (
 	"github.com/tyk-swe/olp/internal/platform/secrets/store"
 	"github.com/tyk-swe/olp/internal/platform/telemetry"
 	"github.com/tyk-swe/olp/internal/plugins"
-	"github.com/tyk-swe/olp/internal/providers"
+	providerconnection "github.com/tyk-swe/olp/internal/providers/connection"
 	"github.com/tyk-swe/olp/internal/providers/grants"
 	"github.com/tyk-swe/olp/internal/release"
 	"github.com/tyk-swe/olp/internal/routing"
 	"github.com/tyk-swe/olp/internal/usage/billing/imports"
 )
-
-type namedCloser struct {
-	name  string
-	close func(context.Context) error
-}
 
 type runtimeCore struct {
 	auth           *secrets.AuthKey
@@ -47,38 +42,30 @@ type runtimeCore struct {
 	mcpExecutables *stdio.Directory
 	pluginHost     *plugins.Host
 	rt             *release.Manager
-	closers        []namedCloser
 }
 
-func newRuntimeCore(startup context.Context, c Config, pool, readPool *pgxpool.Pool, installation string, vk *coordination.Client, limiter *admission.Limiter, deadline *time.Time, log *slog.Logger) (runtimeCore, error) {
+func newRuntimeCore(startup context.Context, c Config, pool, readPool *pgxpool.Pool, installation string, vk *coordination.Client, limiter *admission.Limiter, life *lifecycle, log *slog.Logger) (runtimeCore, error) {
 	auth, keys, err := loadSecrets(startup, c, installation)
 	if err != nil {
 		return runtimeCore{}, err
 	}
-	policy := &egress.Policy{AllowedNetworks: c.ProviderEgressAllowCIDRs, PlainHTTPHosts: c.ProviderEgressAllowHTTPHosts}
+	policy := &egress.Policy{AllowedNetworks: c.Egress.AllowCIDRs, PlainHTTPHosts: c.Egress.AllowHTTPHosts}
 	core := runtimeCore{
 		auth:     auth,
 		keys:     keys,
 		policy:   policy,
-		business: telemetry.NewBusinessMetrics(c.MetricsSeriesCap, c.MetricsTenantLabels),
+		business: telemetry.NewBusinessMetrics(c.Telemetry.MetricsSeriesCap, c.Telemetry.MetricsTenantLabels),
 	}
-	fail := func(err error) (runtimeCore, error) {
-		for i := len(core.closers) - 1; i >= 0; i-- {
-			closer := core.closers[i]
-			closeDependency(deadline, c.ShutdownTimeout, log, closer.name, closer.close)
-		}
-		return runtimeCore{}, err
-	}
-	if c.CacheValkeyURL != "" {
+	if c.Valkey.CacheURL != "" {
 		var main cache.Commander
 		if vk != nil {
 			main = vk
 		}
-		remote, err := cache.NewRemote(c.CacheValkeyURL, c.CacheValkeyCAFile, main)
+		remote, err := cache.NewRemote(c.Valkey.CacheURL, c.Valkey.CacheCAFile, main)
 		if err != nil {
 			return runtimeCore{}, err
 		}
-		core.closers = append(core.closers, namedCloser{name: "response cache", close: func(context.Context) error { remote.Close(); return nil }})
+		life.addResource("response cache", func(context.Context) error { remote.Close(); return nil })
 		core.responseCache = &cache.Store{Client: remote, Keys: keys, Auth: auth, Installation: installation}
 	}
 	sender := destination.NewSender(policy, os.Getenv, installation)
@@ -87,10 +74,10 @@ func newRuntimeCore(startup context.Context, c Config, pool, readPool *pgxpool.P
 	core.capturer = capture.NewManager(pool, keys, installation, sender, log)
 	core.importer = imports.NewWorker(imports.Deps{Pool: pool, Keys: keys, Installation: installation, Egress: *policy, Getenv: os.Getenv, Log: log, Now: time.Now})
 	var mounted map[string]release.MountedProvider
-	if c.ConnectorConfigFile != "" {
-		mounted, err = providers.LoadMounted(c.ConnectorConfigFile, policy)
+	if c.Egress.ConnectorConfigFile != "" {
+		mounted, err = providerconnection.LoadMounted(c.Egress.ConnectorConfigFile, policy)
 		if err != nil {
-			return fail(err)
+			return runtimeCore{}, err
 		}
 	}
 	if c.MCPExecutableDir != "" {
@@ -102,9 +89,9 @@ func newRuntimeCore(startup context.Context, c Config, pool, readPool *pgxpool.P
 	}
 	hostRuntime, err := plugins.NewRuntime(startup, engine, log)
 	if err != nil {
-		return fail(err)
+		return runtimeCore{}, err
 	}
-	core.closers = append(core.closers, namedCloser{name: "plugin runtime", close: hostRuntime.Close})
+	life.addResource("plugin runtime", hostRuntime.Close)
 	core.pluginHost = plugins.NewHost(hostRuntime, pool)
 	core.rt = release.NewManager(release.ManagerConfig{
 		Pool: pool, ReadPool: readPool, Installation: installation,
@@ -120,6 +107,6 @@ func newRuntimeCore(startup context.Context, c Config, pool, readPool *pgxpool.P
 		},
 	})
 	pluginHost := core.pluginHost
-	core.closers = append(core.closers, namedCloser{name: "plugin host", close: func(ctx context.Context) error { pluginHost.Close(ctx); return nil }})
+	life.addResource("plugin host", func(ctx context.Context) error { pluginHost.Close(ctx); return nil })
 	return core, nil
 }

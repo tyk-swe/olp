@@ -41,7 +41,7 @@ func TestRetainedPricingMissingRatesAndExactQuantities(t *testing.T) {
 }
 
 func TestRetainedEvalInvocationsPriceModelRequestsWithoutRepeatingSubmissionFee(t *testing.T) {
-	p := Price{InputPerMillion: new("0"), OutputPerMillion: new("0"), PerRequest: new("7")}
+	p := Price{TokenRates: TokenRates{InputPerMillion: new("0"), OutputPerMillion: new("0")}, PerRequest: new("7")}
 	u := usage.AttemptUsage{Evidence: usage.EvidenceObservedComplete, Deferred: true, UsageQuantities: usage.UsageQuantities{InputTokens: new(int64(100)), OutputTokens: new(int64(10)), InvocationCount: new(int64(2))}}
 	got, ok := NewRoutingPrice(RoutingPrice{Price: p}).Cost(u, time.Now(), true, nil)
 	if !ok || got.String() != "14" {

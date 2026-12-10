@@ -181,7 +181,11 @@ func newSurfaceHarness(t *testing.T, limited bool) *surfaceHarness {
 		t.Fatal(err)
 	}
 	admission, ledger := money.Scripted(t)
-	dependencies := Dependencies{Resources: resources.NewEncrypted(nil, "surface-golden", keys), Admission: admission}
+	dependencies := Dependencies{Resources: resources.New(nil),
+		Contracts: resources.NewContractStore(nil, "surface-golden", keys),
+		Lifecycle: resources.NewLifecycleStore(nil),
+		Retained:  resources.NewRetainedStore(nil),
+		Gemini:    resources.NewGeminiStore(nil), Admission: admission}
 	if limited {
 		runner, err := scripts.NewRunner(unreachableValkey{}, "test")
 		if err != nil {

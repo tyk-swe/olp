@@ -61,7 +61,7 @@ type profileResponse struct {
 	Projects    []projectOption `json:"projects"`
 }
 
-func (s *sessionService) register(mux *http.ServeMux) {
+func (s *Sessions) register(mux *http.ServeMux) {
 	routes := map[string]access.Handler{
 		"GET /api/v1/sessions":                 s.sessions,
 		"GET /api/v1/sessions/current":         s.currentSession,
@@ -77,7 +77,7 @@ func (s *sessionService) register(mux *http.ServeMux) {
 	}
 }
 
-func (s *sessionService) sessionBody(r *http.Request, q database.Queryer, u authz.User, token string) (sessionResponse, error) {
+func (s *Sessions) sessionBody(r *http.Request, q database.Queryer, u authz.User, token string) (sessionResponse, error) {
 	var sessionID string
 	err := q.QueryRow(r.Context(), "SELECT COALESCE((SELECT id::text FROM olp.sessions WHERE digest=$1),'')", s.secrets.auth.Digest(secrets.SessionDigest, token)).Scan(&sessionID)
 	ops := (authz.Principal{User: u, Kind: "user", AllProjects: u.AccessScope == "global"}).Operations()
@@ -99,7 +99,7 @@ func (s *sessionService) sessionBody(r *http.Request, q database.Queryer, u auth
 	}, err
 }
 
-func (s *sessionService) newSession(r *http.Request, tx pgx.Tx, userID string, strength sessionAuth) (httpkit.Reply, error) {
+func (s *Sessions) NewSession(r *http.Request, tx pgx.Tx, userID string, strength SessionAuth) (httpkit.Reply, error) {
 	token := secrets.Token()
 	id := ids.New()
 	if _, err := tx.Exec(r.Context(), "DELETE FROM olp.sessions WHERE id IN(SELECT id FROM olp.sessions WHERE expires_at<=now() LIMIT 100)"); err != nil {
@@ -128,7 +128,7 @@ func (s *sessionService) newSession(r *http.Request, tx pgx.Tx, userID string, s
 	}, err
 }
 
-func (s *sessionService) changeSignInMethod(r *http.Request, tx pgx.Tx, userID string, strength sessionAuth) (httpkit.Reply, error) {
+func (s *Sessions) ChangeSignInMethod(r *http.Request, tx pgx.Tx, userID string, strength SessionAuth) (httpkit.Reply, error) {
 	if _, err := tx.Exec(r.Context(), "UPDATE olp.users SET etag=$2,updated_at=now() WHERE id=$1", userID, ids.New()); err != nil {
 		return httpkit.Reply{}, err
 	}
@@ -138,10 +138,10 @@ func (s *sessionService) changeSignInMethod(r *http.Request, tx pgx.Tx, userID s
 	if err := access.Audit(r.Context(), tx, r, authz.UserActor(userID), "user.authentication_method_change", "user", userID, "success"); err != nil {
 		return httpkit.Reply{}, err
 	}
-	return s.newSession(r, tx, userID, strength)
+	return s.NewSession(r, tx, userID, strength)
 }
 
-func (s *sessionService) currentSession(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
+func (s *Sessions) currentSession(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
 	if p.SessionID != "" {
 		if _, err := s.access.Pool.Exec(r.Context(), "UPDATE olp.sessions SET last_seen_at=now() WHERE id=$1 AND last_seen_at<now()-interval '1 minute'", p.SessionID); err != nil {
 			return httpkit.Reply{}, err
@@ -151,7 +151,7 @@ func (s *sessionService) currentSession(r *http.Request, p authz.Principal) (htt
 	return httpkit.OK(body), err
 }
 
-func (s *sessionService) sessions(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
+func (s *Sessions) sessions(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
 	pagination, err := httpkit.Page(r)
 	if err != nil {
 		return httpkit.Reply{}, err
@@ -192,11 +192,11 @@ func (s *sessionService) sessions(r *http.Request, p authz.Principal) (httpkit.R
 	return httpkit.ListReplyBy(items, pagination, func(item sessionSummary) string { return item.ID }), nil
 }
 
-func (s *sessionService) logout(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
+func (s *Sessions) logout(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
 	return s.deleteSession(r, true)
 }
 
-func (s *sessionService) revokeSession(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
+func (s *Sessions) revokeSession(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
 	return s.deleteSession(r, false)
 }
 
@@ -207,7 +207,7 @@ func revokedSession(r *http.Request, p authz.Principal, current bool) (string, e
 	return httpkit.IDParam(r, "session_id")
 }
 
-func (s *sessionService) deleteSession(r *http.Request, current bool) (httpkit.Reply, error) {
+func (s *Sessions) deleteSession(r *http.Request, current bool) (httpkit.Reply, error) {
 	return access.Transact(s.access, r, func(tx pgx.Tx, p authz.Principal) (string, error) {
 		session, err := revokedSession(r, p, current)
 		if err != nil {
@@ -241,11 +241,11 @@ func (s *sessionService) deleteSession(r *http.Request, current bool) (httpkit.R
 	})
 }
 
-func (s *sessionService) profile(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
+func (s *Sessions) profile(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
 	return s.profileBody(r, s.access.Pool, p)
 }
 
-func (s *sessionService) profileBody(r *http.Request, q database.Queryer, p authz.Principal) (httpkit.Reply, error) {
+func (s *Sessions) profileBody(r *http.Request, q database.Queryer, p authz.Principal) (httpkit.Reply, error) {
 	var rows pgx.Rows
 	var err error
 	if p.AllProjects {
@@ -279,7 +279,7 @@ func (s *sessionService) profileBody(r *http.Request, q database.Queryer, p auth
 	return httpkit.Detail(body, p.ETag), nil
 }
 
-func (s *sessionService) updateProfile(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
+func (s *Sessions) updateProfile(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
 	var input struct {
 		Name string `json:"display_name"`
 	}
@@ -310,15 +310,15 @@ func (s *sessionService) updateProfile(r *http.Request, _ authz.Principal) (http
 	})
 }
 
-func (s *sessionService) changePassword(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
+func (s *Sessions) changePassword(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
 	return s.writePassword(r, p, false)
 }
 
-func (s *sessionService) enrollPassword(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
+func (s *Sessions) enrollPassword(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
 	return s.writePassword(r, p, true)
 }
 
-func (s *sessionService) preparePasswordWrite(r *http.Request, p authz.Principal, enroll bool) (string, error) {
+func (s *Sessions) preparePasswordWrite(r *http.Request, p authz.Principal, enroll bool) (string, error) {
 	var input struct {
 		Current string `json:"current_password"`
 		New     string `json:"new_password"`
@@ -329,7 +329,7 @@ func (s *sessionService) preparePasswordWrite(r *http.Request, p authz.Principal
 	if err := password(input.New); err != nil {
 		return "", err
 	}
-	if err := admitAuth(s.access, s.secrets.auth, r, "password", p.ID); err != nil {
+	if err := AdmitAuth(s.access, s.secrets.auth, r, "password", p.ID); err != nil {
 		return "", err
 	}
 	var stored *string
@@ -361,7 +361,7 @@ func (s *sessionService) preparePasswordWrite(r *http.Request, p authz.Principal
 	return hash, nil
 }
 
-func (s *sessionService) commitPasswordWrite(r *http.Request, tx pgx.Tx, p authz.Principal, hash string, enroll bool) (httpkit.Reply, access.Event, error) {
+func (s *Sessions) commitPasswordWrite(r *http.Request, tx pgx.Tx, p authz.Principal, hash string, enroll bool) (httpkit.Reply, access.Event, error) {
 	if err := httpkit.Match(r, p.ETag); err != nil {
 		return httpkit.Reply{}, access.Event{}, err
 	}
@@ -373,14 +373,14 @@ func (s *sessionService) commitPasswordWrite(r *http.Request, tx pgx.Tx, p authz
 	if _, err := tx.Exec(r.Context(), "UPDATE olp.users SET password_hash=$1,etag=$2,updated_at=now() WHERE id=$3", hash, ids.New(), p.ID); err != nil {
 		return httpkit.Reply{}, access.Event{}, err
 	}
-	strength, err := sessionStrength(r.Context(), tx, p.SessionID)
+	strength, err := SessionStrength(r.Context(), tx, p.SessionID)
 	if err != nil {
 		return httpkit.Reply{}, access.Event{}, err
 	}
 	if _, err := tx.Exec(r.Context(), "DELETE FROM olp.sessions WHERE user_id=$1", p.ID); err != nil {
 		return httpkit.Reply{}, access.Event{}, err
 	}
-	sessionReply, err := s.newSession(r, tx, p.ID, strength)
+	sessionReply, err := s.NewSession(r, tx, p.ID, strength)
 	if err != nil {
 		return httpkit.Reply{}, access.Event{}, err
 	}
@@ -398,7 +398,7 @@ func (s *sessionService) commitPasswordWrite(r *http.Request, tx pgx.Tx, p authz
 	return reply, access.Event{Action: "profile.password.update", Resource: "user", ID: p.ID}, nil
 }
 
-func (s *sessionService) writePassword(r *http.Request, p authz.Principal, enroll bool) (httpkit.Reply, error) {
+func (s *Sessions) writePassword(r *http.Request, p authz.Principal, enroll bool) (httpkit.Reply, error) {
 	hash, err := s.preparePasswordWrite(r, p, enroll)
 	if err != nil {
 		return httpkit.Reply{}, err
@@ -408,9 +408,9 @@ func (s *sessionService) writePassword(r *http.Request, p authz.Principal, enrol
 	})
 }
 
-func (s *sessionService) grantRecent(r *http.Request, tx pgx.Tx, p authz.Principal, purpose, resource string, factorVerified bool) (httpkit.Reply, error) {
+func (s *Sessions) GrantRecent(r *http.Request, tx pgx.Tx, p authz.Principal, purpose, resource string, factorVerified bool) (httpkit.Reply, error) {
 	if purpose == "mfa_manage" && !factorVerified {
-		configured, err := mfaConfigured(r.Context(), tx, p.ID)
+		configured, err := MFAConfigured(r.Context(), tx, p.ID)
 		if err != nil {
 			return httpkit.Reply{}, err
 		}

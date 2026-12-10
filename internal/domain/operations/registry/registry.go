@@ -3,7 +3,6 @@ package registry
 import (
 	"slices"
 
-	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/operations"
 	"github.com/tyk-swe/olp/internal/domain/operations/classification"
 	"github.com/tyk-swe/olp/internal/domain/operations/decision"
@@ -22,7 +21,7 @@ func Validate() error { return catalogError }
 
 func builtins() (operations.Registry, error) {
 	dialects := slices.Concat(embeddings.Definitions(), rerank.Definitions(), classification.Definitions(), tokenization.Definitions(), decision.Definitions(), ocr.Definitions(), search.Definitions())
-	return operations.NewRegistry(dialects, slices.Concat(mappings(), decision.Mappings(), search.Mappings(), ocr.Mappings()))
+	return operations.NewRegistry(dialects, slices.Concat(embeddings.Mappings(), rerank.Mappings(), decision.Mappings(), search.Mappings(), ocr.Mappings()))
 }
 
 type Policy struct {
@@ -43,4 +42,3 @@ func PolicyFor(operation string) Policy {
 }
 
 func Lookup(id string) (operations.Dialect, bool) { return catalog.Lookup(id, operations.Revision) }
-func identity(id string) oif.Identity             { return oif.Identity{ID: id, Revision: operations.Revision} }

@@ -11,7 +11,6 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/tyk-swe/olp/internal/access"
-	"github.com/tyk-swe/olp/internal/code"
 	"github.com/tyk-swe/olp/internal/limits/fleet"
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/platform/egress"
@@ -152,12 +151,9 @@ func (s *Server) Register(mux *http.ServeMux) {
 	s.access.Route(mux, "GET /api/v1/providers/{provider_id}/credentials", s.credentials.credentials)
 	s.access.Route(mux, "POST /api/v1/providers/{provider_id}/credentials", s.credentials.rotate, access.MaxBody(65536), access.Deadline(certifyTimeout))
 	s.access.Route(mux, "POST /api/v1/providers/{provider_id}/credentials/{credential_id}/revoke", s.credentials.revoke)
-	for _, adapter := range []code.Adapter{code.AdapterCodex, code.AdapterClaude, code.AdapterAntigravity} {
-		s.access.Route(mux, "POST /api/v1/providers/{provider_id}/"+string(adapter)+"-import", s.enrollments.importCredentials(adapter), access.MaxBody(128<<10), access.Deadline(grantStepTimeout))
-	}
-	s.access.Route(mux, "POST /api/v1/providers/{provider_id}/grant-enrollments", s.enrollments.startGrantEnrollment, access.MaxBody(65536), access.Deadline(grantStepTimeout))
-	s.access.Route(mux, "POST /api/v1/providers/{provider_id}/grant-enrollments/{enrollment_id}/continue", s.enrollments.continueGrantEnrollment, access.MaxBody(65536), access.Deadline(grantStepTimeout))
-	s.access.Route(mux, "POST /api/v1/providers/{provider_id}/grant-enrollments/{enrollment_id}/poll", s.enrollments.pollGrantEnrollment, access.MaxBody(65536), access.Deadline(grantStepTimeout))
+	s.access.Route(mux, "POST /api/v1/providers/{provider_id}/grant-enrollments", s.enrollments.startGrantEnrollment, access.MaxBody(1<<10), access.Deadline(GrantStepTimeout))
+	s.access.Route(mux, "POST /api/v1/providers/{provider_id}/grant-enrollments/{enrollment_id}/continue", s.enrollments.continueGrantEnrollment, access.MaxBody(2*maxGrantInput), access.Deadline(GrantStepTimeout))
+	s.access.Route(mux, "POST /api/v1/providers/{provider_id}/grant-enrollments/{enrollment_id}/poll", s.enrollments.pollGrantEnrollment, access.MaxBody(65536), access.Deadline(GrantStepTimeout))
 	s.access.Route(mux, "DELETE /api/v1/providers/{provider_id}/grant-enrollments/{enrollment_id}", s.enrollments.cancelGrantEnrollment)
 	s.access.Route(mux, "GET /api/v1/providers/{provider_id}/credential-slots", s.slots.slots)
 	s.access.Route(mux, "GET /api/v1/providers/{provider_id}/credential-slots/{slot_id}", s.slots.getSlot)

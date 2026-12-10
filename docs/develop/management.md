@@ -40,12 +40,26 @@ credential binding must be claimed by a section reference, and unclaimed
 bindings are refused before any planner runs.
 
 `providers.Server` owns provider draft, slot, credential, certification,
-activation and grant enrollment changes. Promotion writes drafts through the
-narrower `provider.Drafts` interface it declares. The stored configuration
-document and the kind registry live in `providers/connection`, upstream probes
-in `providers/probe`, and code accounts in `code/sessions/accounts`. Network
-steps run outside mutation locks, with authority and slot identity checked again
-before commit. Personal grant enrollment remains a separate protocol.
+activation and provider grant enrollment changes. Promotion writes drafts
+through the `provider.Drafts` interface in `internal/promotion/provider`.
+The stored configuration document, kind registry and mounted provider loader
+live in `internal/providers/connection`. Upstream probes live in
+`internal/providers/probe`. Subscription credential import endpoints live in
+`internal/providers/codeimport`, and code account authorization lives in
+`internal/code/sessions/accounts`. Network steps run outside mutation locks,
+with authority and slot identity checked again before commit.
+
+`internal/routes` owns inference route drafts and publication.
+`internal/routes/catalog` serves catalog views, and `internal/routes/simulate`
+owns simulation and fixture checks. `internal/code/admin` owns code-mode route
+writes, publication, list and revision endpoints, and client configuration.
+`internal/release/admin` serves runtime generation history, and
+`internal/release` publishes and installs the serving release.
+
+`internal/retrieval` owns retrieval binding storage, validation and backend
+codecs. `internal/retrieval/admin` serves binding and revision endpoints.
+`internal/resources/admin` serves retained resource views.
+`internal/notifications/admin` owns notification management endpoints.
 
 `internal/agents/publications` keeps two publication commands. `Publish` validates
 current references even when the draft digest already exists. Promotion uses
@@ -70,13 +84,15 @@ and workflow adapters translate explicit execution outcomes into
 their response contracts. `mcp/accounting` owns durable accounting and recovery,
 while `mcp/sessions` owns session identity, capacity, expiry and Valkey
 persistence. `mcp/messages` supplies bounded JSON-RPC handling with raw request
-IDs to consumer, upstream and management adapters. Management keeps its own
-authorization and administrative dispatch.
+IDs to consumer, upstream and management adapters. `internal/mcp/mgmt` owns
+authorization and administrative dispatch for `POST /api/v1/mcp`.
+`internal/mcp/accounting/admin` serves tool-call records and resolution actions.
 
-`providers/grants/personal` owns personal OAuth, Entra exchange, renewal and delegated
-signing for MCP and agent calls. Configure-time validation remains with
-registration over the shared types in `domain/agent`. Registration hands
-`providers/grants/personal` its server lookup through the constructor in `cmd/olp`.
+`internal/grants/personal` owns personal OAuth, Entra exchange, renewal and
+delegated signing for MCP and agent calls. Registration validates configuration
+using shared types in `internal/domain/agent`. `internal/grants/personal/admin`
+owns enrollment and revocation endpoints and receives the registration server
+lookup through its constructor in `cmd/olp`.
 
 ## Contract fragments
 
@@ -116,9 +132,13 @@ management endpoint and shows the complete shape in one file.
    `server.Route(mux, "METHOD /api/v1/...", handler)`.
 3. A read handler queries the pool, checks the caller's scope with
    `p.Project(&projectID, authz.View)` and returns `httpkit.OK`,
-   `httpkit.Detail` or a list reply.
-4. A write handler decodes and validates the body, then runs one of the six
-   helpers in `internal/access/mutation.go` listed below.
+   `httpkit.Detail` or a list reply. Use `httpkit.TimeUUIDPage` for lists
+   paginated by timestamp and UUID, as `internal/resources/admin/list.go` does.
+   Build the next cursor with `httpkit.FormatTimeUUIDCursor`.
+4. A write handler decodes and validates the body, then uses the applicable
+   helper in `internal/access/mutation.go` below. Use `httpkit.DecodeUnique`
+   for configuration that must reject duplicate JSON keys before typed decoding.
+   It uses the route's body limit.
 5. For `Mutate`, `Remove`, `Transact` and `Preflight`, provide a `lock` step
    that loads the current row `FOR UPDATE` and authorizes the caller against it,
    or calls `RequireProject` for a create (use `access.Unlocked` when there is

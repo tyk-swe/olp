@@ -3,6 +3,7 @@ package access
 import (
 	"context"
 	"fmt"
+	client "github.com/tyk-swe/olp/management"
 	"net/http"
 	"strings"
 	"time"
@@ -70,11 +71,31 @@ func CrossSiteNavigation() RouteOption {
 func AnyOrigin() RouteOption { return func(o *routeOptions) { o.browser = anyOrigin } }
 
 func options(opts []RouteOption) routeOptions {
-	o := routeOptions{maxBody: 65536, timeout: 15 * time.Second}
+	o := routeOptions{maxBody: httpkit.DefaultMaxBody, timeout: 15 * time.Second}
 	for _, opt := range opts {
 		opt(&o)
 	}
 	return o
+}
+
+func (s *Server) guard(w http.ResponseWriter, r *http.Request, o routeOptions) (*http.Request, context.CancelFunc, error) {
+	// Management responses carry credentials and member data; the public
+	// perimeter adds the rest of the API's security headers.
+	w.Header().Set("Cache-Control", "no-store")
+	ctx, cancel := context.WithTimeout(httpkit.WithMaxBody(r.Context(), o.maxBody), o.timeout)
+	deadline, _ := ctx.Deadline()
+	if err := http.NewResponseController(w).SetReadDeadline(deadline); err != nil {
+		cancel()
+		return r, cancel, err
+	}
+	// Resolve the client once so audit rows written by any package attribute
+	// the same trusted-proxy client address that admission uses.
+	r = r.WithContext(context.WithValue(ctx, clientIPKey{}, s.ClientIP(r)))
+	r.Body = http.MaxBytesReader(w, r.Body, o.maxBody)
+	if _, machine := managementBearer(r); machine || o.browser == anyOrigin {
+		return r, cancel, nil
+	}
+	return r, cancel, s.checkBrowser(r, o.browser)
 }
 
 type requirementKey struct{}
@@ -214,4 +235,18 @@ func (s *Server) beginMutation(r *http.Request) (pgx.Tx, authz.Principal, error)
 		return nil, authz.Principal{}, err
 	}
 	return tx, principal, nil
+}
+
+func RegisterOpenAPI(mux *http.ServeMux) {
+	mux.HandleFunc("GET /api/v1/openapi.json", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Cache-Control", "no-cache")
+		_, _ = w.Write(client.Document)
+	})
+	mux.HandleFunc("/api/v1/", notFound)
+}
+
+func notFound(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	httpkit.WriteProblem(w, problem.Fail(404, "operation_not_found", "The requested management operation does not exist."))
 }

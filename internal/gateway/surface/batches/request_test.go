@@ -8,6 +8,7 @@ import (
 	"github.com/tyk-swe/olp/internal/connectors"
 	"github.com/tyk-swe/olp/internal/connectors/config"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
+	"github.com/tyk-swe/olp/internal/gateway/pinned"
 	"github.com/tyk-swe/olp/internal/resources/batches"
 	"github.com/tyk-swe/olp/internal/resources/batches/upstream"
 	"github.com/tyk-swe/olp/internal/routing"
@@ -111,7 +112,7 @@ func TestVertexPlanLabelsTheJobWithItsSubmissionAndDefaultsTheName(t *testing.T)
 		job.OutputConfig.GCSDestination.OutputURIPrefix != input.OutputURIPrefix {
 		t.Fatalf("job = %s", plan.body)
 	}
-	if plan.window != kernel.DefaultBatchCompletionWindow || !strings.HasSuffix(plan.endpoint, "/batchPredictionJobs") {
+	if plan.window != pinned.DefaultBatchCompletionWindow || !strings.HasSuffix(plan.endpoint, "/batchPredictionJobs") {
 		t.Fatalf("window %s, endpoint %s", plan.window, plan.endpoint)
 	}
 	if _, err := planJob(&kernel.Pin{Model: "provider-model", Provider: routing.Provider{Identity: config.Identity[string]{Kind: connectors.KindVertexAI, ProfileID: "vertex-batch-prediction", ProfileRevision: connectors.ProfileRevision}}}, connectors.BatchVertex, input); err == nil {

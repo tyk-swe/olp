@@ -1,12 +1,11 @@
 package httpkit
 
 import (
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"net/http"
-	"strconv"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -88,6 +87,22 @@ func Decode(r *http.Request, v any) error {
 	return httpwire.DecodeJSON(r, v)
 }
 
+const DefaultMaxBody = 64 << 10
+
+type maxBodyKey struct{}
+
+func WithMaxBody(ctx context.Context, limit int64) context.Context {
+	return context.WithValue(ctx, maxBodyKey{}, limit)
+}
+
+func DecodeUnique(r *http.Request, dst any) error {
+	limit, ok := r.Context().Value(maxBodyKey{}).(int64)
+	if !ok {
+		return httpwire.DecodeUnique(r, dst, DefaultMaxBody)
+	}
+	return httpwire.DecodeUnique(r, dst, limit)
+}
+
 func Match(r *http.Request, etag string) error {
 	value := r.Header.Get("If-Match")
 	if value == "" {
@@ -116,15 +131,12 @@ func Page(r *http.Request) (database.Pagination, error) {
 }
 
 func PageBy(r *http.Request, first string, cursor func(string) (string, error)) (database.Pagination, error) {
-	limit := 50
-	if raw := r.URL.Query().Get("limit"); raw != "" {
-		n, err := strconv.Atoi(raw)
-		if err != nil || n < 1 || n > 200 {
-			return database.Pagination{}, problem.Invalid("limit", "Use a page size from 1 to 200.")
-		}
-		limit = n
+	query := r.URL.Query()
+	limit, err := pageLimit(query.Get("limit"), "Use a page size from 1 to 200.")
+	if err != nil {
+		return database.Pagination{}, err
 	}
-	raw := r.URL.Query().Get("cursor")
+	raw := query.Get("cursor")
 	if raw == "" {
 		return database.Pagination{Limit: limit, Before: first}, nil
 	}
@@ -137,29 +149,6 @@ func PageBy(r *http.Request, first string, cursor func(string) (string, error)) 
 		return database.Pagination{}, problem.Invalid("cursor", "Invalid pagination cursor.")
 	}
 	return database.Pagination{Limit: limit, Before: before}, nil
-}
-
-func ListReply(items []map[string]any, p database.Pagination) (Reply, error) {
-	return ListReplyByKey(items, p, "id")
-}
-
-func ListReplyByKey(items []map[string]any, p database.Pagination, key string) (Reply, error) {
-	cursor, err := pageCursor(items, p.Limit, key)
-	if err != nil {
-		return Reply{}, err
-	}
-	return ListReplyBy(items, p, func(map[string]any) string { return cursor }), nil
-}
-
-func pageCursor(items []map[string]any, limit int, key string) (string, error) {
-	if len(items) <= limit {
-		return "", nil
-	}
-	cursor, ok := items[limit-1][key].(string)
-	if !ok {
-		return "", fmt.Errorf("list record has no string %q for its page cursor", key)
-	}
-	return cursor, nil
 }
 
 // ListReplyBy paginates records using the identifier ordered by their query.

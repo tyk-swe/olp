@@ -12,7 +12,7 @@ import (
 )
 
 func (s surface) recoverContinuation(w http.ResponseWriter, r *http.Request) {
-	x, authority, done := s.kernel.StateBegin(w, r, wire.Chat)
+	x, authority, done := s.kernel.StateBegin(w, r, wire.Chat, false)
 	if done {
 		return
 	}
@@ -29,9 +29,9 @@ func (s surface) recoverContinuation(w http.ResponseWriter, r *http.Request) {
 	var payload []byte
 	var err error
 	if submission := r.PathValue("submission"); submission != "" {
-		res, payload, err = s.store.FindSubmission(r.Context(), authority.ID, submission)
+		res, payload, err = s.contracts.FindSubmission(r.Context(), authority.ID, submission)
 	} else {
-		res, payload, err = s.store.ReadContract(r.Context(), resources.KindContinuation, authority.ID, r.PathValue("id"))
+		res, payload, err = s.contracts.ReadContract(r.Context(), resources.KindContinuation, authority.ID, r.PathValue("id"))
 	}
 	if err != nil {
 		s.kernel.Refuse(x, w, fault.NotFoundError("continuation_unavailable", "No unexpired continuation with this identity is available to this key."))

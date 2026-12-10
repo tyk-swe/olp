@@ -224,8 +224,8 @@ func TestMemberConsentOffersOnlySharedResourcesUnderCurrentAuthority(t *testing.
 			},
 		}},
 	})
-	resources := delegatableResources{routes: []string{"alpha", "beta", "gamma"}, toolsets: []string{"toolset", "unshared"}, agents: []string{"target"}}
-	options, err := manager.memberConsentOptions("current", project, "delegating", resources)
+	resources := DelegatableResources{Routes: []string{"alpha", "beta", "gamma"}, Toolsets: []string{"toolset", "unshared"}, Agents: []string{"target"}}
+	options, err := manager.MemberConsentOptions("current", project, "delegating", resources)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -247,14 +247,14 @@ func TestMemberConsentOffersOnlySharedResourcesUnderCurrentAuthority(t *testing.
 		{name: "key without delegate scope", authority: "current", key: "plain", code: "permission_denied"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			options, err := manager.memberConsentOptions(test.authority, project, test.key, resources)
+			options, err := manager.MemberConsentOptions(test.authority, project, test.key, resources)
 			var refusal *problem.Problem
 			if options != nil || !errors.As(err, &refusal) || refusal.Code != test.code {
 				t.Fatalf("consent options = %v and error %v, want %s", options, err, test.code)
 			}
 		})
 	}
-	if target, err := manager.memberConsentTarget("replaced", "router", "delegating"); err == nil {
+	if target, err := manager.MemberConsentTarget("replaced", "router", "delegating"); err == nil {
 		t.Fatalf("replaced authority resolved a consent target: %+v", target)
 	}
 }

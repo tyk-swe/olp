@@ -7,8 +7,11 @@ import (
 	"errors"
 	"fmt"
 	goruntime "runtime"
+	"sync"
+	"sync/atomic"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/tyk-swe/olp/internal/connectors"
 	"github.com/tyk-swe/olp/internal/guardrails"
@@ -16,6 +19,18 @@ import (
 	"github.com/tyk-swe/olp/internal/platform/secrets"
 	"github.com/tyk-swe/olp/internal/routing"
 )
+
+type releaseInstaller struct {
+	release                atomic.Pointer[Release]
+	desired                atomic.Int64
+	installMu              sync.Mutex
+	failed                 int64
+	replica                replicaProgress
+	prepareGuardrailPlugin func(context.Context, string) (func(), error)
+	syncSharedQuotas       func(ctx context.Context, previous, next *routing.View, skippedGroupIDs ...string) error
+	instanceID             string
+	runtimeChanged         chan struct{}
+}
 
 func (m *Manager) refreshRelease(ctx context.Context) error {
 	var id, digest, installation string
@@ -43,10 +58,10 @@ func (m *Manager) refreshRelease(ctx context.Context) error {
 	}
 	candidate, err := m.install(ctx, id, sequence, digest, raw)
 	if err != nil {
-		m.mu.Lock()
+		m.installMu.Lock()
 		repeat := m.failed == sequence
 		m.failed = max(m.failed, sequence)
-		m.mu.Unlock()
+		m.installMu.Unlock()
 		if repeat {
 			return nil
 		}
@@ -85,10 +100,10 @@ func (m *Manager) install(ctx context.Context, id string, sequence int64, digest
 		return nil, errors.New("snapshot digest mismatch")
 	}
 	release := &Release{ID: id, Sequence: sequence, Digest: digest, credentials: map[string][]byte{}}
-	m.mu.RLock()
+	m.credentialMu.RLock()
 	candidate := &releaseCandidate{release: release, baseSequence: m.Release().Sequence}
 	knownGrants := m.grants
-	m.mu.RUnlock()
+	m.credentialMu.RUnlock()
 	if m.keys == nil {
 		credentials, err := installMounted(snapshot, m.mounted)
 		if err != nil {
@@ -225,7 +240,7 @@ func (m *Manager) publishRelease(ctx context.Context, candidate *releaseCandidat
 	m.grantRefresh.Lock()
 	defer m.grantRefresh.Unlock()
 	// grantRefresh serializes every release replacement, so current stays
-	// installed while shared quota membership syncs outside m.mu.
+	// installed while shared quota membership syncs outside m.credentialMu.
 	current := m.Release()
 	// Waiting for a poll must not let cancelled or expired installation work
 	// publish afterward. The last-good release remains owned by the manager.
@@ -250,7 +265,7 @@ func (m *Manager) publishRelease(ctx context.Context, candidate *releaseCandidat
 			return false, err
 		}
 	}
-	m.mu.Lock()
+	m.credentialMu.Lock()
 	for credentialID, previous := range m.grants {
 		if seeded, ok := candidate.grants[credentialID]; ok && previous.generation >= seeded.generation {
 			candidate.grants[credentialID] = previous
@@ -259,7 +274,7 @@ func (m *Manager) publishRelease(ctx context.Context, candidate *releaseCandidat
 	refreshed := advancedGrants(grantProviders(candidate.release.Snapshot()), m.grants, candidate.grants)
 	m.serveGrantsLocked(candidate.grants)
 	m.release.Store(candidate.release)
-	m.mu.Unlock()
+	m.credentialMu.Unlock()
 	m.grantsRefreshed(refreshed)
 	return true, nil
 }
@@ -282,4 +297,52 @@ func (m *Manager) sharedQuotaRetirements(ctx context.Context, current, next int6
 		}
 		return routing.SharedTokenQuotaGroupID(project, group), nil
 	})
+}
+
+const recordInstallStatusSQL = `INSERT INTO olp.runtime_install_status(gateway_instance,desired_generation,installed_generation,failed,authority_sequence)
+ VALUES($1,$2,$3,$4,$5) ON CONFLICT(gateway_instance) DO UPDATE SET desired_generation=EXCLUDED.desired_generation,
+ installed_generation=EXCLUDED.installed_generation,failed=EXCLUDED.failed,authority_sequence=EXCLUDED.authority_sequence,checked_at=now()`
+
+const expireInstallStatusSQL = `DELETE FROM olp.runtime_install_status WHERE checked_at<now()-interval '1 day'`
+
+func (m *Manager) recordInstallStatus(ctx context.Context) error {
+	desired, installed, failed, authoritySequence := m.installStatus()
+	_, err := m.pool.Exec(ctx, recordInstallStatusSQL, m.instanceID, desired, installed, failed, authoritySequence)
+	return err
+}
+
+func (m *Manager) installStatus() (int64, int64, bool, int64) {
+	m.installMu.Lock()
+	failed := m.failed
+	m.installMu.Unlock()
+	desired, installed := m.desired.Load(), m.Release().Sequence
+	return desired, installed, desired > installed && failed == desired, m.currentAuthority().sequence
+}
+
+func ExpireInstallStatus(ctx context.Context, pool *pgxpool.Pool) error {
+	_, err := pool.Exec(ctx, expireInstallStatusSQL)
+	return err
+}
+
+// A release owns these cache references. Its GC cleanup can only run after
+// the manager and all requests have stopped retaining the release.
+type guardrailPluginPins struct {
+	mu      sync.Mutex
+	release []func()
+}
+
+func (p *guardrailPluginPins) add(release func()) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.release = append(p.release, release)
+}
+func (p *guardrailPluginPins) close() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for _, release := range p.release {
+		if release != nil {
+			release()
+		}
+	}
+	p.release = nil
 }

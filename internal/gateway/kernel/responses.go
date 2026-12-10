@@ -68,7 +68,7 @@ func (s *Server) responsesStateGate(ctx context.Context, x *Call, authority keya
 	if s.deps.Resources == nil {
 		return fault.ServerError(http.StatusServiceUnavailable, "provider_state_unavailable", "Provider state is not configured on this installation.")
 	}
-	if route, ok := x.request.release.Snapshot().LookupRoute(parsed.Route); ok && route.Fidelity.Strict() && !s.deps.Resources.Encrypted() {
+	if route, ok := x.request.release.Snapshot().LookupRoute(parsed.Route); ok && route.Fidelity.Strict() && !s.deps.Contracts.Encrypted() {
 		return fault.ServerError(http.StatusServiceUnavailable, "provider_state_unavailable", "Strict retained Responses requires encrypted resource authority.")
 	}
 	x.providerState = true
@@ -90,10 +90,9 @@ func (s *Server) responsesStateGate(ctx context.Context, x *Call, authority keya
 	// A retained response whose contract the route no longer promises is
 	// refused when prepare resolves this pin, before any provider work.
 	if contract != nil {
-		if e := s.authorizeResponseContract(ctx, x, authority, res, contract, RetainedNewWork); e != nil {
+		if _, _, e := s.AdmitStoredResponse(ctx, x, authority, res, contract, RetainedNewWork); e != nil {
 			return e
 		}
-		x.generation.responseContract = contract
 		x.serving = &contract.Receipt.Serving
 		x.servingSlot = res.SlotID
 		x.servingBinding = contract.Binding

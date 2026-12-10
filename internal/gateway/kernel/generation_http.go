@@ -136,9 +136,16 @@ func (s *Server) finalizeGenerationHTTP(x *Call, env events.Envelope) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
-	if err := s.deps.Resources.CompleteGenerationHTTP(ctx, owner.localID, completion); err != nil {
+	if err := s.completeGenerationHTTP(ctx, owner.localID, completion); err != nil {
 		s.Log.Warn("deferred generation HTTP outcome not recorded", "request_id", env.RequestID, "error", err)
 	}
+}
+
+func (s *Server) completeGenerationHTTP(ctx context.Context, localID string, completion usage.HTTPCompletion) error {
+	if s.deps.Contracts.Encrypted() {
+		return s.deps.Contracts.CompleteGenerationHTTP(ctx, localID, completion)
+	}
+	return s.deps.Retained.CompleteGenerationHTTP(ctx, localID, completion)
 }
 
 func (s *Server) ObserveStoredResponseUsage(ctx context.Context, localID, status string, observed *wire.Usage, complete bool) *fault.Error {
@@ -146,7 +153,7 @@ func (s *Server) ObserveStoredResponseUsage(ctx context.Context, localID, status
 	if observed != nil {
 		evidence = events.ObservedUsage(observed, complete, "generation")
 	}
-	result, err := s.deps.Resources.ObserveResponseUsage(ctx, localID, status, evidence, s.Now())
+	result, err := s.deps.Retained.ObserveResponseUsage(ctx, localID, status, evidence, s.Now())
 	if err != nil {
 		return fault.ServerError(http.StatusServiceUnavailable, "response_usage_unavailable", "The stored response usage could not be reconciled; retry the request.")
 	}

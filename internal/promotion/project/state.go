@@ -86,3 +86,11 @@ func templates(current authority.LimitTemplates) *authority.LimitTemplates {
 	}
 	return &current
 }
+
+func ReadDirectory(ctx context.Context, q database.Queryer) (promotion.Directory, error) {
+	names, err := projects.ReadProjectNames(ctx, q)
+	if err != nil {
+		return promotion.Directory{}, err
+	}
+	return promotion.DirectoryOf(names), nil
+}

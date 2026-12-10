@@ -12,7 +12,6 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/platform/egress"
-	"github.com/tyk-swe/olp/internal/platform/httpwire"
 )
 
 type API struct {
@@ -49,7 +48,7 @@ func (in input) spec(project *string) Spec {
 
 func decode(r *http.Request) (input, error) {
 	var in input
-	err := httpwire.DecodeUnique(r, &in, 64<<10)
+	err := httpkit.DecodeUnique(r, &in)
 	return in, err
 }
 

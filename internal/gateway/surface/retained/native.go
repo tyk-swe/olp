@@ -12,6 +12,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/protocols/gemini"
 	"github.com/tyk-swe/olp/internal/domain/retained"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
+	"github.com/tyk-swe/olp/internal/gateway/pinned"
 	"github.com/tyk-swe/olp/internal/resources"
 	"github.com/tyk-swe/olp/internal/routing"
 )
@@ -212,7 +213,7 @@ func validateEvalSource(root oif.Value, e retained.Endpoint) error {
 // dictionary. Its value is a gateway-generated identity, never a caller hint.
 func retainedCorrelationBody(e retained.Endpoint, r *resources.Resource, body []byte) ([]byte, error) {
 	if r != nil && e.Kind == "vertex_tuning_job" && e.Action == "create" {
-		source, err := oif.ParseJSON(body, oif.Limits{MaxBytes: kernel.RetainedBodyLimit})
+		source, err := oif.ParseJSON(body, oif.Limits{MaxBytes: pinned.RetainedBodyLimit})
 		if err != nil {
 			return nil, err
 		}
@@ -234,7 +235,7 @@ func retainedCorrelationBody(e retained.Endpoint, r *resources.Resource, body []
 	if r == nil || e.Action != "create" && e.Action != "update" || !slices.Contains([]string{"fine_tuning_job", "vector_store", "eval", "eval_run"}, e.Kind) {
 		return body, nil
 	}
-	source, err := oif.ParseJSON(body, oif.Limits{MaxBytes: kernel.RetainedBodyLimit})
+	source, err := oif.ParseJSON(body, oif.Limits{MaxBytes: pinned.RetainedBodyLimit})
 	if err != nil {
 		return nil, err
 	}

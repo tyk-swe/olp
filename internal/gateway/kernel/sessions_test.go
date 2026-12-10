@@ -237,7 +237,7 @@ func TestVertexNativeVideoUsage(t *testing.T) {
 		t.Fatal(err)
 	}
 	rate := func(s string) *string { return &s }
-	price := rates.NewRoutingPrice(rates.RoutingPrice{Price: rates.Price{InputPerMillion: rate("1"), CachedInputPerMillion: rate("0.5"), ImageInputPerMillion: rate("5"), CachedImageInputPerMillion: rate("2"), OutputPerMillion: rate("1")}})
+	price := rates.NewRoutingPrice(rates.RoutingPrice{Price: rates.Price{TokenRates: rates.TokenRates{InputPerMillion: rate("1"), CachedInputPerMillion: rate("0.5"), ImageInputPerMillion: rate("5"), CachedImageInputPerMillion: rate("2"), OutputPerMillion: rate("1")}}})
 	reference := usage.AttemptUsage{
 		Evidence: usage.EvidenceObservedComplete,
 		UsageQuantities: usage.UsageQuantities{

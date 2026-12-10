@@ -28,8 +28,8 @@ func (a *Admission) ReserveResearchStream(ctx context.Context, authority keyauth
 		{scope: "route:" + authority.ID + ":" + route, max: authority.Policy.RouteLimits[route].MaxConcurrency},
 		{scope: "key-end-user:" + authority.ID + ":" + authority.EndUserDigest, max: authority.Policy.EndUserPolicy.Limits(authority.EndUserDigest).MaxConcurrency},
 	}
-	if authority.BudgetGroupID != nil {
-		boundaries = append(boundaries, boundary{scope: "group:" + *authority.BudgetGroupID, max: authority.BudgetGroupConcurrency})
+	if authority.BudgetGroup.ID != nil {
+		boundaries = append(boundaries, boundary{scope: "group:" + *authority.BudgetGroup.ID, max: authority.BudgetGroup.Limits.MaxConcurrency})
 	}
 	if authority.ProjectID != nil {
 		boundaries = append(boundaries, boundary{scope: "project-end-user:" + *authority.ProjectID + ":" + authority.EndUserDigest, max: authority.ProjectEndUserPolicy.Limits(authority.EndUserDigest).MaxConcurrency})

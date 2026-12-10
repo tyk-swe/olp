@@ -11,6 +11,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/tyk-swe/olp/internal/connectors/config"
+	"github.com/tyk-swe/olp/internal/limits"
 	"github.com/tyk-swe/olp/internal/usage/rates"
 	"github.com/tyk-swe/olp/internal/usage/signals"
 )
@@ -141,7 +142,7 @@ func TestPricePriorityFallbackAndPerformanceShareOneOrdering(t *testing.T) {
 	inputs := &signals.Inputs{RefreshedAt: now, Performance: map[string]signals.Performance{}}
 	for i, id := range ids[:2] {
 		amount := []string{"0.000000000002", "0.000000000001"}[i]
-		inputs.Prices = append(inputs.Prices, *rates.NewRoutingPrice(rates.RoutingPrice{Price: rates.Price{ProviderID: &id, ProviderKind: "openai", Model: "wire-model", Operation: "generation", InputPerMillion: &amount, OutputPerMillion: &amount, Currency: "USD"}, RevisionID: uuid.NewString(), Revision: 1, EffectiveAt: now.Add(-time.Hour)}))
+		inputs.Prices = append(inputs.Prices, *rates.NewRoutingPrice(rates.RoutingPrice{Price: rates.Price{ProviderID: &id, ProviderKind: "openai", Model: "wire-model", Operation: "generation", TokenRates: rates.TokenRates{InputPerMillion: &amount, OutputPerMillion: &amount}, Currency: "USD"}, RevisionID: uuid.NewString(), Revision: 1, EffectiveAt: now.Add(-time.Hour)}))
 	}
 	options := Options{Inputs: inputs, Now: now, Preferences: &Preferences{Strategy: new("price")}}
 	plan, e := Select(&s, slug, "generation", "openai", "unary", []byte("seed"), options)
@@ -151,7 +152,7 @@ func TestPricePriorityFallbackAndPerformanceShareOneOrdering(t *testing.T) {
 	t.Run("equivalent prices keep rendezvous order", func(t *testing.T) {
 		tied := &signals.Inputs{RefreshedAt: now, Prices: []rates.RoutingPrice{
 			inputs.Prices[0],
-			*rates.NewRoutingPrice(rates.RoutingPrice{Price: rates.Price{ProviderID: &ids[1], ProviderKind: "openai", Model: "wire-model", Operation: "generation", InputPerMillion: new("0.0000000000010"), OutputPerMillion: new("0.00000000000300"), Currency: "USD"}, EffectiveAt: now.Add(-time.Hour)}),
+			*rates.NewRoutingPrice(rates.RoutingPrice{Price: rates.Price{ProviderID: &ids[1], ProviderKind: "openai", Model: "wire-model", Operation: "generation", TokenRates: rates.TokenRates{InputPerMillion: new("0.0000000000010"), OutputPerMillion: new("0.00000000000300")}, Currency: "USD"}, EffectiveAt: now.Add(-time.Hour)}),
 		}}
 		for _, seed := range []string{"a", "b", "c", "d"} {
 			weighted, err := Select(&s, slug, "generation", "openai", "unary", []byte(seed), Options{Now: now})
@@ -210,7 +211,7 @@ func TestDecisionPriceStrategyUsesTokenRates(t *testing.T) {
 	inputs := &signals.Inputs{RefreshedAt: now}
 	for i, id := range ids[:2] {
 		amount := []string{"2", "1"}[i]
-		inputs.Prices = append(inputs.Prices, *rates.NewRoutingPrice(rates.RoutingPrice{Price: rates.Price{ProviderID: &id, ProviderKind: "openai", Model: "wire-model", Operation: "decision", InputPerMillion: &amount, OutputPerMillion: &amount, Currency: "USD"}, EffectiveAt: now.Add(-time.Hour)}))
+		inputs.Prices = append(inputs.Prices, *rates.NewRoutingPrice(rates.RoutingPrice{Price: rates.Price{ProviderID: &id, ProviderKind: "openai", Model: "wire-model", Operation: "decision", TokenRates: rates.TokenRates{InputPerMillion: &amount, OutputPerMillion: &amount}, Currency: "USD"}, EffectiveAt: now.Add(-time.Hour)}))
 	}
 	if cheap, expensive := inputs.Prices[1].Scalar("decision"), inputs.Prices[0].Scalar("decision"); cheap == nil || expensive == nil || cheap.Cmp(expensive) >= 0 {
 		t.Fatal("decision token rates did not produce ordered scalar prices")
@@ -293,11 +294,27 @@ func TestPublishedRoutingOwnsConfigurationAndReturnedValues(t *testing.T) {
 	}
 }
 
+func TestWithRouteDetachesConfiguration(t *testing.T) {
+	snapshot, slug, _ := planningFixture()
+	published := snapshot.ReadOnly()
+	route := published.Route(slug)
+	route.Toolsets = []string{"original"}
+	route.RunLimits = &limits.WorkflowBounds{MaxToolCalls: new(int64(3))}
+	derived := published.WithRoute(route)
+
+	route.Toolsets[0] = "changed"
+	*route.RunLimits.MaxToolCalls = 1
+	found, ok := derived.FindRoute(slug)
+	if !ok || found.Toolsets[0] != "original" || *found.RunLimits.MaxToolCalls != 3 {
+		t.Fatalf("replacing the route retained mutable input: %+v", found.Behavior)
+	}
+}
+
 func boundedCostOptions(now time.Time, prices map[string][2]string, demand TokenDemand, preferences Preferences) Options {
 	inputs := &signals.Inputs{RefreshedAt: now}
 	for id, rate := range prices {
 		input, output := rate[0], rate[1]
-		inputs.Prices = append(inputs.Prices, *rates.NewRoutingPrice(rates.RoutingPrice{Price: rates.Price{ProviderID: &id, ProviderKind: "openai", Model: "wire-model", Operation: "generation", InputPerMillion: &input, OutputPerMillion: &output, Currency: "USD"}, RevisionID: uuid.NewString(), Revision: 1, EffectiveAt: now.Add(-time.Hour)}))
+		inputs.Prices = append(inputs.Prices, *rates.NewRoutingPrice(rates.RoutingPrice{Price: rates.Price{ProviderID: &id, ProviderKind: "openai", Model: "wire-model", Operation: "generation", TokenRates: rates.TokenRates{InputPerMillion: &input, OutputPerMillion: &output}, Currency: "USD"}, RevisionID: uuid.NewString(), Revision: 1, EffectiveAt: now.Add(-time.Hour)}))
 	}
 	return Options{Inputs: inputs, Now: now, TokenDemand: &demand, EstimateCost: true, Preferences: &preferences, WorstCost: func(_ Provider, _ Target, price *rates.RoutingPrice, discount *rates.RoutingDiscount) (CostBound, bool) {
 		cost, ok := price.CostBound(demand.EstimatedInputTokens, *demand.MaxOutputTokens, true, now, discount)
@@ -531,7 +548,7 @@ func TestCheckPreparedAndInvalidCeilingsFailClosed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	price := &rates.RoutingPrice{Price: rates.Price{InputPerMillion: new("1.0"), OutputPerMillion: new("1.0")}}
+	price := &rates.RoutingPrice{Price: rates.Price{TokenRates: rates.TokenRates{InputPerMillion: new("1.0"), OutputPerMillion: new("1.0")}}}
 	if reason := constraintReason(invalidPricePolicy, provider, ModelMetadata{}, price, nil); reason != "price_ceiling_exceeded_or_unknown" {
 		t.Fatalf("invalid MaxPrice reason = %q, want price_ceiling_exceeded_or_unknown", reason)
 	}

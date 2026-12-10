@@ -4,22 +4,26 @@ import (
 	"net/http"
 
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
+	"github.com/tyk-swe/olp/internal/gateway/pinned"
 	"github.com/tyk-swe/olp/internal/gateway/quota"
 	"github.com/tyk-swe/olp/internal/resources"
 )
 
 type surface struct {
 	kernel         *kernel.Server
+	pinned         *pinned.Service
 	store          *resources.Store
+	lifecycle      *resources.LifecycleStore
+	retained       *resources.RetainedStore
 	admission      *quota.Admission
 	retrievalQuery http.HandlerFunc
 }
 
-func Register(k *kernel.Server, mux *http.ServeMux, store *resources.Store, admission *quota.Admission, retrievalQuery http.HandlerFunc) {
+func Register(k *kernel.Server, service *pinned.Service, mux *http.ServeMux, store *resources.Store, lifecycle *resources.LifecycleStore, retained *resources.RetainedStore, admission *quota.Admission, retrievalQuery http.HandlerFunc) {
 	if store == nil {
 		return
 	}
-	s := surface{kernel: k, store: store, admission: admission, retrievalQuery: retrievalQuery}
+	s := surface{kernel: k, pinned: service, store: store, lifecycle: lifecycle, retained: retained, admission: admission, retrievalQuery: retrievalQuery}
 	s.registerRetainedLifecycle(mux)
 	s.registerRetainedGeneric(mux)
 }

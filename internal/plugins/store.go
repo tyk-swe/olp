@@ -3,6 +3,7 @@ package plugins
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -158,4 +159,23 @@ func pinningResources(ctx context.Context, q database.Queryer, digest string) (s
 		listed += fmt.Sprintf(" and %d more resources", len(names)-shown)
 	}
 	return listed, nil
+}
+
+type GuardrailBuild struct {
+	Name      string
+	Approved  bool
+	Guardrail bool
+}
+
+func FindGuardrailBuild(ctx context.Context, q database.Queryer, digest string) (*GuardrailBuild, error) {
+	var b GuardrailBuild
+	err := q.QueryRow(ctx, "SELECT manifest->>'name', approved_at IS NOT NULL, COALESCE((manifest->'capabilities'->>'guardrail')::boolean, false) FROM olp.plugins WHERE digest=$1", digest).
+		Scan(&b.Name, &b.Approved, &b.Guardrail)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &b, nil
 }

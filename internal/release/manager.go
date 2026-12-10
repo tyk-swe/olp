@@ -110,34 +110,6 @@ type AuthorityStatus struct {
 	Stale    bool
 }
 
-type keyRecord struct {
-	expiresAt *time.Time
-	authority authority.Authority
-	digest    []byte
-}
-
-type authorityState struct {
-	mcpTools                  map[string]mcpToolAuthority
-	agentPrincipals           map[string]authority.Authority
-	agentResources            map[string]agentResourceAuthority
-	workloadIssuers           map[string]workloadIssuer
-	workloadPrincipals        map[string]authority.Authority
-	budgetIncreases           map[string]string
-	installationBudget        *authority.BudgetPolicy
-	projectOrganizations      map[string]string
-	organizationBudgets       map[string]*authority.BudgetPolicy
-	projectBudgets            map[string]*authority.BudgetPolicy
-	projectAttributionBudgets map[string]authority.AttributionBudgets
-	loaded                    bool
-	readAt                    time.Time
-	id                        string
-	sequence                  int64
-	keys                      map[string]*keyRecord
-	// ineligible holds the credential versions and network credentials that
-	// may not serve, with why.
-	ineligible map[string]routing.Eligibility
-}
-
 type ManagerConfig struct {
 	Pool                   *pgxpool.Pool
 	ReadPool               *pgxpool.Pool
@@ -157,84 +129,72 @@ type ManagerConfig struct {
 }
 
 type Manager struct {
-	prepareGuardrailPlugin func(context.Context, string) (func(), error)
-	workloadKeys           *workload.Cache
-	workloadRegistration   sync.Mutex
-	pool                   *pgxpool.Pool
-	readPool               *pgxpool.Pool
-	region                 string
-	externalSecrets        ExternalSecrets
-	external               externalCredentials
-	authorityRefresh       sync.Mutex
-	grantRefresh           sync.Mutex
-	replica                replicaProgress
-	installation           string
-	auth                   *secrets.AuthKey
-	keys                   *secrets.KeyRing
-	mounted                map[string]MountedProvider
-	log                    *slog.Logger
-	instanceID             string
+	authorityCache
+	credentialBroker
+	releaseInstaller
+	taskLifecycle
 
-	grantRefreshed      func(providerID, credentialID string)
-	requestGrantRefresh func(ctx context.Context, credentialID string, generation int64) error
-
-	syncSharedQuotas func(ctx context.Context, previous, next *routing.View, skippedGroupIDs ...string) error
-
+	pool              *pgxpool.Pool
+	readPool          *pgxpool.Pool
+	region            string
+	installation      string
+	auth              *secrets.AuthKey
+	log               *slog.Logger
+	taskStore         taskCapabilityDatabase
 	countTaskCallback TaskCallbackCounter
 
-	mu        sync.RWMutex
-	taskStore taskCapabilityDatabase
-	authority atomic.Pointer[authorityState]
-	release   atomic.Pointer[Release]
-	failed    int64
-	inputs    atomic.Pointer[signals.Inputs]
-	desired   atomic.Int64
-	// grants holds what the manager serves for the installed release's
-	// credential versions with grants, and refreshRequested the generation
-	// whose access token each asked workers to refresh early.
-	grants           map[string]servedGrant
-	refreshRequested map[string]int64
-	// refreshedGrants holds the refreshed grants, by credential version and
-	// provider, that the notifier telling GrantRefreshed has yet to tell of;
-	// it is non-nil while the notifier runs.
-	refreshedGrants map[string]string
+	inputsMu sync.Mutex
+	inputs   atomic.Pointer[signals.Inputs]
+}
 
-	stop           chan struct{}
-	runtimeChanged chan struct{}
-	wg             sync.WaitGroup
-	tasksMu        sync.Mutex
-	taskCtx        context.Context
-	cancelTask     context.CancelFunc
-	started        bool
-	stopping       bool
-	waitStop       sync.Once
-	stopped        chan struct{}
+type taskLifecycle struct {
+	stop       chan struct{}
+	wg         sync.WaitGroup
+	tasksMu    sync.Mutex
+	taskCtx    context.Context
+	cancelTask context.CancelFunc
+	started    bool
+	stopping   bool
+	waitStop   sync.Once
+	stopped    chan struct{}
 }
 
 func NewManager(config ManagerConfig) *Manager {
 	tasks, cancel := context.WithCancel(context.Background())
 	m := &Manager{
-		workloadKeys: workload.NewCache(cmp.Or(config.IdentityClient, egress.IdentityHTTPClient())),
-		pool:         config.Pool, readPool: config.ReadPool, installation: config.Installation,
-		auth: config.Auth, keys: config.Keys, log: config.Log, region: config.Region,
-		externalSecrets: config.ExternalSecrets, mounted: cloneMounted(config.Mounted),
-		prepareGuardrailPlugin: config.PrepareGuardrailPlugin, syncSharedQuotas: config.SyncSharedQuotas,
-		requestGrantRefresh: config.RequestGrantRefresh,
-		stop:                make(chan struct{}), runtimeChanged: make(chan struct{}, 1), taskCtx: tasks,
-		cancelTask: cancel, stopped: make(chan struct{}), countTaskCallback: config.CountTaskCallback,
-		instanceID:       completeness.GatewayInstance(config.Hostname),
-		refreshRequested: map[string]int64{},
+		authorityCache: authorityCache{
+			workloadKeys: workload.NewCache(cmp.Or(config.IdentityClient, egress.IdentityHTTPClient())),
+		},
+		credentialBroker: credentialBroker{
+			keys:                config.Keys,
+			externalSecrets:     config.ExternalSecrets,
+			mounted:             cloneMounted(config.Mounted),
+			requestGrantRefresh: config.RequestGrantRefresh,
+			refreshRequested:    map[string]int64{},
+		},
+		releaseInstaller: releaseInstaller{
+			instanceID:             completeness.GatewayInstance(config.Hostname),
+			prepareGuardrailPlugin: config.PrepareGuardrailPlugin,
+			syncSharedQuotas:       config.SyncSharedQuotas,
+			runtimeChanged:         make(chan struct{}, 1),
+		},
+		taskLifecycle: taskLifecycle{
+			stop:       make(chan struct{}),
+			taskCtx:    tasks,
+			cancelTask: cancel,
+			stopped:    make(chan struct{}),
+		},
+		pool:              config.Pool,
+		readPool:          config.ReadPool,
+		installation:      config.Installation,
+		auth:              config.Auth,
+		log:               config.Log,
+		region:            config.Region,
+		countTaskCallback: config.CountTaskCallback,
 	}
 	m.release.Store(emptyRelease())
 	m.authority.Store(&authorityState{})
 	return m
-}
-
-func (m *Manager) currentAuthority() *authorityState {
-	if a := m.authority.Load(); a != nil {
-		return a
-	}
-	return &authorityState{}
 }
 
 func (m *Manager) Region() string { return m.region }
@@ -311,13 +271,13 @@ func (m *Manager) StopContext(ctx context.Context) error {
 
 // launch registers ownership before a task starts, including grant refresh
 // requests initiated by serving handlers during drain.
-func (m *Manager) launch(task func(context.Context)) bool {
-	m.tasksMu.Lock()
-	defer m.tasksMu.Unlock()
-	if m.stopping {
+func (t *taskLifecycle) launch(task func(context.Context)) bool {
+	t.tasksMu.Lock()
+	defer t.tasksMu.Unlock()
+	if t.stopping {
 		return false
 	}
-	m.wg.Go(func() { task(m.taskCtx) })
+	t.wg.Go(func() { task(t.taskCtx) })
 	return true
 }
 
@@ -433,9 +393,8 @@ func (m *Manager) HasHardLimits() bool {
 			return true
 		}
 		p := record.authority.Policy
-		if p.RequestsPerMinute != nil || p.TokensPerMinute != nil || p.MaxConcurrency != nil ||
-			p.DailyCostLimit != nil || p.MonthlyCostLimit != nil || p.WeeklyCostLimit != nil || p.EndUserPolicy != nil || record.authority.ProjectEndUserPolicy != nil ||
-			record.authority.BudgetGroupRPM != nil || record.authority.BudgetGroupTPM != nil || record.authority.BudgetGroupConcurrency != nil || record.authority.BudgetGroupDailyCostLimit != nil || record.authority.BudgetGroupMonthlyCostLimit != nil || record.authority.BudgetGroupWeeklyCostLimit != nil {
+		if p.AdmissionLimits().Limited() || p.EndUserPolicy != nil || record.authority.ProjectEndUserPolicy != nil ||
+			record.authority.BudgetGroup.Limits.Limited() {
 			return true
 		}
 	}
@@ -455,11 +414,11 @@ func (m *Manager) refreshInputs(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("routing measurements: %w", err)
 	}
-	m.mu.Lock()
+	m.inputsMu.Lock()
 	if prev := m.inputs.Load(); prev == nil || inputs.RefreshedAt.After(prev.RefreshedAt) {
 		m.inputs.Store(inputs)
 	}
-	m.mu.Unlock()
+	m.inputsMu.Unlock()
 	return nil
 }
 

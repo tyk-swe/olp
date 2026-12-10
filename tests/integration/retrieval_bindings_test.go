@@ -18,7 +18,8 @@ import (
 	"github.com/tyk-swe/olp/internal/platform/egress"
 	"github.com/tyk-swe/olp/internal/promotion/admin"
 	"github.com/tyk-swe/olp/internal/providers"
-	"github.com/tyk-swe/olp/internal/resources/retrieval"
+	"github.com/tyk-swe/olp/internal/retrieval"
+	retrievaladmin "github.com/tyk-swe/olp/internal/retrieval/admin"
 	"github.com/tyk-swe/olp/internal/routes"
 	"github.com/tyk-swe/olp/internal/routing"
 	"github.com/tyk-swe/olp/tests/harness"
@@ -94,7 +95,7 @@ func TestRetrievalBindingHTTPLifecycle(t *testing.T) {
 	}
 
 	register := func(mux *http.ServeMux, a *access.Server, security managementSecurity) {
-		retrieval.NewAPI(a).Register(mux)
+		retrievaladmin.NewAPI(a).Register(mux)
 	}
 	manager := managementHTTPAs(t, pool, managerID, register)
 	outsider := managementHTTPAs(t, pool, outsiderID, register)
@@ -239,7 +240,7 @@ func TestPromotionKeepsRetrievalBindingOnPublishedTarget(t *testing.T) {
 
 	client := managementHTTPAs(t, pool, ownerID, func(mux *http.ServeMux, a *access.Server, security managementSecurity) {
 		(&routes.Server{Access: a}).Register(mux)
-		retrieval.NewAPI(a).Register(mux)
+		retrievaladmin.NewAPI(a).Register(mux)
 		policy := &egress.Policy{}
 		admin.Register(mux, admin.Deps{
 			Access: a, Egress: policy, Secrets: security.store,

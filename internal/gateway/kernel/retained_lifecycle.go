@@ -5,74 +5,11 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/tyk-swe/olp/internal/domain/retained"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/quota"
-	"github.com/tyk-swe/olp/internal/platform/httpwire"
-	"github.com/tyk-swe/olp/internal/platform/secrets"
-	"github.com/tyk-swe/olp/internal/resources"
 	"github.com/tyk-swe/olp/internal/routing"
 	"github.com/tyk-swe/olp/internal/usage/signals"
 )
-
-type RetainedDispatchRequest struct {
-	Call        *Call
-	Pin         *Pin
-	Endpoint    retained.Endpoint
-	Resource    *resources.Resource
-	Parent      *resources.Resource
-	URL         string
-	Body        []byte
-	ContentType string
-	Lifecycle   *resources.Lifecycle
-	Fail        func(*fault.Error)
-}
-
-func (s *Server) RetainedPayloadDigest(endpoint retained.Endpoint, slug string, payload []byte) ([]byte, *fault.Error) {
-	digester := s.deps.Digester
-	if digester == nil {
-		return nil, fault.ServerError(503, "authority_unavailable", "Resource submission identity is unavailable.")
-	}
-	return digester.Digest(secrets.RetainedSubmissionDigest, endpoint.Operation+"\x00"+endpoint.Kind+"\x00"+slug+"\x00"+string(payload)), nil
-}
-
-func (s *Server) RetainedSubmissionDigest(endpoint retained.Endpoint, slug string, body []byte) ([]byte, *fault.Error) {
-	normalized, err := httpwire.NormalizeJSON(body)
-	if err != nil {
-		return nil, fault.InvalidRequest("invalid_request", "A valid JSON object is required.", nil)
-	}
-	return s.RetainedPayloadDigest(endpoint, slug, normalized)
-}
-
-func RetainedAffinity(resource *resources.Resource, p *Pin, route *routing.Route) bool {
-	return resource != nil && resource.RouteSlug == route.Slug && resource.RouteRevisionID == route.RevisionID && resource.ProviderID == p.Provider.ID && resource.ProviderRevisionID == p.Provider.RevisionID && resource.TargetID == p.Target.ID && resource.SlotID == p.Slot.ID && sameCredential(resource.CredentialID, p.Slot.CredentialID)
-}
-func sameCredential(a, b *string) bool {
-	return a == nil && b == nil || a != nil && b != nil && *a == *b
-}
-
-func (s *Server) RetainedResponseLimit() int64 {
-	if s.Config.MaxResponseBytes > 0 && s.Config.MaxResponseBytes < RetainedBodyLimit {
-		return s.Config.MaxResponseBytes
-	}
-	return RetainedBodyLimit
-}
-
-// Provider errors may echo native resource identifiers. Preserve the stable
-// HTTP status while keeping provider identities outside public errors.
-func RetainedPublicError(err *fault.Error, status int) *fault.Error {
-	out := *err
-	if status >= http.StatusBadRequest && status <= 599 {
-		out.Status = status
-	}
-	out.Message = "The provider could not complete this resource operation."
-	out.Param = nil
-	out.Code = "provider_resource_error"
-	out.Type = "provider_error"
-	return &out
-}
-
-const RetainedBodyLimit = 4 << 20
 
 func (s *Server) GateRetainedSlot(ctx context.Context, x *Call, p *Pin, route *routing.Route) *fault.Error {
 	if p.Hold != nil {
@@ -126,12 +63,12 @@ func (s *Server) RetainedControlPolicy(x *Call, p *Pin, route *routing.Route) *f
 	if p.attempt.Price == nil {
 		p.attempt.Price = x.routingInputs.Price(string(p.Provider.Kind), p.Provider.ID, p.Provider.VendorID, p.Model, x.OperationName(), x.request.startedAt)
 	}
-	if p.attempt.Price != nil || x.attemptCardRevisionForRoute(p.Provider.ID, route, x.request.startedAt) != nil {
+	if p.attempt.Price != nil || x.AttemptCardRevisionForRoute(p.Provider.ID, route, x.request.startedAt) != nil {
 		return PolicyUnavailable("unsupported_pricing", "Agent resource control does not support priced execution. Use an unpriced resource route.")
 	}
 	return nil
 }
 
-func RetainedUnsettled(state string) bool {
-	return state == "submitting" || state == "submission_unknown" || state == "not_accepted"
+func SameCredential(a, b *string) bool {
+	return a == nil && b == nil || a != nil && b != nil && *a == *b
 }

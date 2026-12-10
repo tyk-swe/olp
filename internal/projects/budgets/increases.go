@@ -21,16 +21,41 @@ import (
 
 const increaseJSON = `to_jsonb(i)||jsonb_build_object('amount',i.amount::text)`
 
+type budgetIncreaseListItem struct {
+	Amount         string          `json:"amount"`
+	CreatedAt      string          `json:"created_at"`
+	CreatedBy      string          `json:"created_by"`
+	ETag           string          `json:"etag"`
+	ExpiresAt      string          `json:"expires_at"`
+	ID             string          `json:"id"`
+	OrganizationID *string         `json:"organization_id"`
+	OwnerID        string          `json:"owner_id"`
+	ProjectID      *string         `json:"project_id"`
+	Reason         string          `json:"reason"`
+	RevokedAt      *string         `json:"revoked_at"`
+	RevokedBy      *string         `json:"revoked_by"`
+	StartsAt       string          `json:"starts_at"`
+	Target         json.RawMessage `json:"target"`
+	WindowEndsAt   string          `json:"window_ends_at"`
+	WindowID       int64           `json:"window_id"`
+	WindowKind     string          `json:"window_kind"`
+}
+
 func (a *API) increases(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
 	page, err := httpkit.Page(r)
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	items, err := database.QueryJSON(r.Context(), a.server.Pool, "SELECT "+increaseJSON+" FROM olp.budget_increases i WHERE i.id<$1 AND ($2 OR i.project_id=ANY($3::uuid[]) OR i.organization_id=ANY($5::uuid[])) ORDER BY i.id DESC LIMIT $4", page.Before, p.AllProjects, p.ProjectIDs(), page.Limit+1, p.OrganizationIDs())
+	items, err := database.QueryRows[budgetIncreaseListItem](r.Context(), a.server.Pool, `SELECT i.amount::text,to_json(i.created_at)#>>'{}',i.created_by::text,
+	i.etag::text,to_json(i.expires_at)#>>'{}',i.id::text,
+	i.organization_id::text,i.owner_id::text,i.project_id::text,
+	i.reason,to_json(i.revoked_at)#>>'{}',i.revoked_by::text,
+	to_json(i.starts_at)#>>'{}',i.target,to_json(i.window_ends_at)#>>'{}',
+	i.window_id,i.window_kind`+" FROM olp.budget_increases i WHERE i.id<$1 AND ($2 OR i.project_id=ANY($3::uuid[]) OR i.organization_id=ANY($5::uuid[])) ORDER BY i.id DESC LIMIT $4", page.Before, p.AllProjects, p.ProjectIDs(), page.Limit+1, p.OrganizationIDs())
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	return httpkit.ListReply(items, page)
+	return httpkit.ListReplyBy(items, page, func(item budgetIncreaseListItem) string { return item.ID }), nil
 }
 
 func (a *API) createIncrease(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {

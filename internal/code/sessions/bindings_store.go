@@ -20,7 +20,12 @@ const pinsSelect = `(SELECT coalesce(jsonb_agg(` + pinProjection + ` ORDER BY p.
 const bindingPins = `CASE WHEN x.paid_provider_id IS NULL THEN ` + pinsSelect + `x.root_id)` + ` ELSE (SELECT coalesce(jsonb_agg(jsonb_build_object('model',p.model,'target_model',p.selected_model,'account_id',NULL,'principal',NULL,'paid_provider_id',p.provider_id,'paid_slot_id',p.slot_id,'created_at',p.created_at) ORDER BY p.created_at,p.id),'[]'::jsonb) FROM olp.code_paid_bindings p WHERE p.root_id=x.root_id) END`
 
 const (
-	BindingListQuery       = `SELECT to_jsonb(x)||jsonb_build_object('pins',` + bindingPins + `) FROM ` + bindingRows + ` x`
+	BindingListQuery = `SELECT x.account_id::text,x.api_key_id::text,x.conversation,
+	to_json(x.created_at)#>>'{}',x.id::text,x.paid_provider_id::text,
+	x.paid_slot_id::text,x.parent_id::text,` + bindingPins + `,
+	x.principal,x.project_id::text,to_json(x.retired_at)#>>'{}',
+	x.root_id::text,x.route_id::text FROM ` + bindingRows + ` x`
+	bindingDocumentQuery   = `SELECT to_jsonb(x)||jsonb_build_object('pins',` + bindingPins + `) FROM ` + bindingRows + ` x`
 	BindingAccountMatchSQL = `(x.account_id=$%[1]d::uuid OR EXISTS(SELECT 1 FROM olp.code_pins p WHERE p.root_id=x.root_id AND p.account_id=$%[1]d::uuid))`
 )
 
@@ -52,6 +57,6 @@ func RetireBinding(ctx context.Context, tx pgx.Tx, scope BindingScope) (json.Raw
 		return nil, err
 	}
 	var body json.RawMessage
-	err := tx.QueryRow(ctx, BindingListQuery+` WHERE x.id=$1`, scope.RootID).Scan(&body)
+	err := tx.QueryRow(ctx, bindingDocumentQuery+` WHERE x.id=$1`, scope.RootID).Scan(&body)
 	return body, err
 }

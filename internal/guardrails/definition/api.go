@@ -15,7 +15,6 @@ import (
 	"github.com/tyk-swe/olp/internal/guardrails"
 	"github.com/tyk-swe/olp/internal/guardrails/activation"
 	"github.com/tyk-swe/olp/internal/platform/database"
-	"github.com/tyk-swe/olp/internal/platform/httpwire"
 )
 
 type API struct {
@@ -173,7 +172,7 @@ func (a *API) retire(r *http.Request, _ authz.Principal) (httpkit.Reply, error) 
 
 func decode(r *http.Request) (input, edit, error) {
 	var in input
-	if err := httpwire.DecodeUnique(r, &in, 128<<10); err != nil {
+	if err := httpkit.DecodeUnique(r, &in); err != nil {
 		return input{}, edit{}, err
 	}
 	change, err := parseEdit(in)

@@ -14,7 +14,6 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/tyk-swe/olp/internal/access/contract"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
 )
 
@@ -31,7 +30,7 @@ const (
 
 type delivery struct {
 	id, ruleID, ruleName string
-	event                contract.NotificationEvent
+	event                Event
 	attempts             int
 	kind                 deliveryKind
 }
@@ -70,7 +69,7 @@ func (storedPayload) sealedDeliveryKind() {}
 
 type pendingRow struct {
 	id, ruleID, ruleName               string
-	event                              contract.NotificationEvent
+	event                              Event
 	attempts                           int
 	subjectKind, subjectID, windowKind pgtype.Text
 	windowID                           pgtype.Int8
@@ -134,10 +133,10 @@ func (d delivery) message(now time.Time) (message, error) {
 }
 
 type deliveryIdentity struct {
-	Event      contract.NotificationEvent `json:"event"`
-	RuleID     string                     `json:"rule_id"`
-	RuleName   string                     `json:"rule_name"`
-	DeliveryID string                     `json:"delivery_id"`
+	Event      Event  `json:"event"`
+	RuleID     string `json:"rule_id"`
+	RuleName   string `json:"rule_name"`
+	DeliveryID string `json:"delivery_id"`
 }
 
 type budgetAlertBody struct {
@@ -315,20 +314,20 @@ func (w *deliveryWorker) attempt(ctx context.Context, db deliveryDB, d delivery)
 	return true
 }
 
-func attemptOutcome(code Failure) (contract.NotificationDeliveryStatus, *Failure) {
+func attemptOutcome(code Failure) (deliveryStatus, *Failure) {
 	if code == "" {
-		return contract.NotificationDeliveryStatusDelivered, nil
+		return deliveryStatusDelivered, nil
 	}
-	return contract.NotificationDeliveryStatusFailed, &code
+	return deliveryStatusFailed, &code
 }
 
-func (w *deliveryWorker) send(ctx context.Context, d delivery, target destination, secret []byte) Failure {
+func (w *deliveryWorker) send(ctx context.Context, d delivery, target Destination, secret []byte) Failure {
 	m, err := d.message(w.Now())
 	if err != nil {
 		return invalidDestinationCode
 	}
 	code := sendErrorCode(w.Sender.send(ctx, target, secret, m))
-	if ctx.Err() != nil && (code == networkCode || code == timeoutCode) {
+	if ctx.Err() != nil && (code == NetworkCode || code == TimeoutCode) {
 		return outcomeUnknownCode
 	}
 	return code
@@ -341,8 +340,8 @@ func cancelSuperseded(ctx context.Context, tx pgx.Tx, id string) error {
 	return tx.Commit(ctx)
 }
 
-func (w *deliveryWorker) notificationDestination(ctx context.Context, tx pgx.Tx, ruleID string) (destination, []byte, error) {
-	var d destination
+func (w *deliveryWorker) notificationDestination(ctx context.Context, tx pgx.Tx, ruleID string) (Destination, []byte, error) {
+	var d Destination
 	var secretID *string
 	if err := tx.QueryRow(ctx, readChannelDestinationSQL, ruleID).Scan(&d.URL, &secretID, &d.Type, &d.Configuration); err != nil {
 		return d, nil, err

@@ -14,6 +14,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/retained"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
+	"github.com/tyk-swe/olp/internal/gateway/pinned"
 	"github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/platform/staging"
 	"github.com/tyk-swe/olp/internal/resources"
@@ -83,7 +84,7 @@ func (s surface) uploadRetainedFile(w http.ResponseWriter, r *http.Request, x *k
 		return
 	}
 	submission := resources.Submission{Operation: operation + ":file", Key: idempotency, Digest: digest}
-	prior, lookupErr := s.store.LookupLifecycle(ctx, x.KeyID(), submission)
+	prior, lookupErr := s.lifecycle.LookupLifecycle(ctx, x.KeyID(), submission)
 	if errors.Is(lookupErr, resources.ErrSubmissionConflict) {
 		fail(fault.ServerError(409, "idempotency_conflict", "This submission identity is already bound to another upload."))
 		return
@@ -122,7 +123,7 @@ func (s surface) uploadRetainedFile(w http.ResponseWriter, r *http.Request, x *k
 		Bytes: file.Size, Filename: file.Filename, UploadDigest: file.Digest,
 	})
 	candidate := &resources.Resource{Kind: resources.KindFile, APIKeyID: x.KeyID(), RouteSlug: route.Slug, RouteRevisionID: route.RevisionID, ProviderID: p.Provider.ID, ProviderRevisionID: p.Provider.RevisionID, TargetID: p.Target.ID, SlotID: p.Slot.ID, CredentialID: p.Slot.CredentialID, ContractVersion: &version, Metadata: meta}
-	lifecycle, prepareErr := s.store.BeginCreate(ctx, candidate, submission)
+	lifecycle, prepareErr := s.lifecycle.BeginCreate(ctx, candidate, submission)
 	if errors.Is(prepareErr, resources.ErrSubmissionConflict) {
 		fail(fault.ServerError(409, "idempotency_conflict", "This submission identity is already bound to another upload."))
 		return
@@ -145,8 +146,8 @@ func (s surface) uploadRetainedFile(w http.ResponseWriter, r *http.Request, x *k
 		fail(fault.ServerError(503, "provider_state_unavailable", "The file submission could not be fenced."))
 		return
 	}
-	defer s.kernel.SettleFence(r.Context(), lifecycle.Close)
-	status = s.retained.Dispatch(w, r.WithContext(ctx), kernel.RetainedDispatchRequest{
+	defer s.pinned.SettleFence(r.Context(), lifecycle.Close)
+	status = s.retained.Dispatch(w, r.WithContext(ctx), pinned.RetainedDispatchRequest{
 		Call: x, Pin: p, Endpoint: e, Resource: lifecycle.Resource(), URL: endpoint, Body: body, ContentType: contentType, Lifecycle: lifecycle, Fail: fail,
 	})
 }

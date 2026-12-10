@@ -7,12 +7,12 @@ import (
 
 	"github.com/tyk-swe/olp/internal/access/contract"
 	"github.com/tyk-swe/olp/internal/code"
+	"github.com/tyk-swe/olp/internal/code/admin"
 	"github.com/tyk-swe/olp/internal/domain/ptr"
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/promotion"
 	"github.com/tyk-swe/olp/internal/promotion/provider"
 	"github.com/tyk-swe/olp/internal/providers/connection"
-	"github.com/tyk-swe/olp/internal/routes"
 	"github.com/tyk-swe/olp/internal/routing"
 )
 
@@ -23,7 +23,7 @@ type Publication struct {
 }
 
 type frozen struct {
-	Policy      routes.CodeRouteInput
+	Policy      admin.CodeRouteInput
 	Connections map[string]connection.Configuration
 	Paid        map[string]routing.Provider
 }
@@ -76,7 +76,7 @@ func (p Publication) resolve(ctx context.Context, q database.Queryer, slug, proj
 	if err != nil {
 		return nil, err
 	}
-	if _, err := routes.CodePaidProviders(ctx, q, paidRoute(policy)); err != nil {
+	if _, err := admin.CodePaidProviders(ctx, q, paidRoute(policy)); err != nil {
 		return nil, err
 	}
 	connections := promotion.Associate(pinned, func(c pin) (string, connection.Configuration) { return c.provider, c.configuration })

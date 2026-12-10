@@ -16,7 +16,6 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/ptr"
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/promotion"
-	"github.com/tyk-swe/olp/internal/promotion/project"
 	"github.com/tyk-swe/olp/internal/providers"
 	"github.com/tyk-swe/olp/internal/routes"
 	"github.com/tyk-swe/olp/internal/routing"
@@ -181,12 +180,8 @@ func sameTemplate(desired, current Template) (bool, error) {
 	return bytes.Equal(left, right), nil
 }
 
-func TemplateApplier(desired Desired) promotion.Applier {
+func TemplateApplier(desired Desired, directory promotion.Directory) promotion.Applier {
 	return func(ctx context.Context, tx pgx.Tx, p authz.Principal) error {
-		directory, err := project.ReadDirectory(ctx, tx)
-		if err != nil {
-			return err
-		}
 		return promotion.Every(desired.Templates, func(t Template) error {
 			projectID, err := projectIDOf(directory, t.Project)
 			if err != nil {

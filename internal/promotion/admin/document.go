@@ -22,24 +22,8 @@ import (
 	"github.com/tyk-swe/olp/internal/promotion/sink"
 )
 
-type snapshot struct {
-	draftVersions map[string]string
-	installation  install.Settings
-	organizations []org.Organization
-	projects      []project.Project
-	identity      identity.Desired
-	providers     []provider.Entry
-	routes        route.Configuration
-	pricing       pricing.Desired
-	sinks         []sink.Sink
-	guardrails    guardrail.Section
-	servers       []mcp.Server
-	retrieval     []promoretrieval.Binding
-	publications  []agents.Publication
-	code          code.Code
-}
-
 type sections struct {
+	draftVersions map[string]string
 	installation  install.Settings
 	organizations []org.Organization
 	projects      []project.Project
@@ -53,24 +37,6 @@ type sections struct {
 	retrieval     promoretrieval.Desired
 	publications  []agents.Publication
 	code          code.Desired
-}
-
-func (s sections) snapshot() snapshot {
-	return snapshot{
-		installation:  s.installation,
-		organizations: s.organizations,
-		projects:      s.projects,
-		identity:      s.identity,
-		providers:     s.providers,
-		routes:        s.routes.Configuration,
-		pricing:       s.pricing,
-		sinks:         s.sinks,
-		guardrails:    s.guardrails,
-		servers:       s.servers,
-		retrieval:     s.retrieval.Bindings,
-		publications:  s.publications,
-		code:          s.code.Code,
-	}
 }
 
 func (s server) parse(document contract.ConfigurationDocument, declared *contract.ConfigurationCodeBindings) (sections, error) {
@@ -144,82 +110,86 @@ func (s server) parse(document contract.ConfigurationDocument, declared *contrac
 	}, nil
 }
 
-func read(ctx context.Context, q database.Queryer) (snapshot, error) {
+func read(ctx context.Context, q database.Queryer) (sections, error) {
 	directory, err := project.ReadDirectory(ctx, q)
 	if err != nil {
-		return snapshot{}, err
+		return sections{}, err
 	}
+	return readSections(ctx, q, directory)
+}
+
+func readSections(ctx context.Context, q database.Queryer, directory promotion.Directory) (sections, error) {
 	settings, err := install.Read(ctx, q)
 	if err != nil {
-		return snapshot{}, err
+		return sections{}, err
 	}
 	organizations, err := org.Read(ctx, q)
 	if err != nil {
-		return snapshot{}, err
+		return sections{}, err
 	}
 	projects, err := project.Read(ctx, q)
 	if err != nil {
-		return snapshot{}, err
+		return sections{}, err
 	}
-	identities, err := identity.Read(ctx, q)
+	identities, err := identity.Read(ctx, q, directory)
 	if err != nil {
-		return snapshot{}, err
+		return sections{}, err
 	}
 	providers, err := provider.Read(ctx, q)
 	if err != nil {
-		return snapshot{}, err
+		return sections{}, err
 	}
-	routes, err := route.Read(ctx, q)
+	routes, err := route.Read(ctx, q, directory)
 	if err != nil {
-		return snapshot{}, err
+		return sections{}, err
 	}
 	prices, err := pricing.Read(ctx, q)
 	if err != nil {
-		return snapshot{}, err
+		return sections{}, err
 	}
 	sinks, err := sink.Read(ctx, q)
 	if err != nil {
-		return snapshot{}, err
+		return sections{}, err
 	}
-	guardrails, err := guardrail.Read(ctx, q)
+	guardrails, err := guardrail.Read(ctx, q, directory)
 	if err != nil {
-		return snapshot{}, err
+		return sections{}, err
 	}
 	servers, err := mcp.Read(ctx, q, directory)
 	if err != nil {
-		return snapshot{}, err
+		return sections{}, err
 	}
 	retrieval, err := promoretrieval.Read(ctx, q, directory)
 	if err != nil {
-		return snapshot{}, err
+		return sections{}, err
 	}
-	publications, err := agents.Read(ctx, q)
+	publications, err := agents.Read(ctx, q, directory)
 	if err != nil {
-		return snapshot{}, err
+		return sections{}, err
 	}
 	codes, err := code.Read(ctx, q)
 	if err != nil {
-		return snapshot{}, err
+		return sections{}, err
 	}
-	return snapshot{
+	return sections{
 		installation:  settings,
 		organizations: organizations,
 		projects:      projects.Projects(),
 		identity:      identities,
 		providers:     providers,
-		routes:        routes.Configuration,
+		routes:        route.Desired{Configuration: routes.Configuration},
 		draftVersions: routes.DraftVersions(),
 		pricing:       prices,
 		sinks:         sinks,
 		guardrails:    guardrails,
 		servers:       servers,
-		retrieval:     retrieval,
+		retrieval:     promoretrieval.Desired{Bindings: retrieval},
 		publications:  publications,
-		code:          codes,
+		code:          code.Desired{Code: codes},
 	}, nil
 }
 
-func (s snapshot) render(exportedAt *time.Time) (contract.ConfigurationDocument, error) {
+func (s sections) render(exportedAt *time.Time) (contract.ConfigurationDocument, error) {
 	settings, err := install.Render(s.installation)
 	if err != nil {
 		return contract.ConfigurationDocument{}, err
@@ -236,7 +206,7 @@ func (s snapshot) render(exportedAt *time.Time) (contract.ConfigurationDocument,
 	if err != nil {
 		return contract.ConfigurationDocument{}, err
 	}
-	routes, templates, err := route.Render(s.routes)
+	routes, templates, err := route.Render(s.routes.Configuration)
 	if err != nil {
 		return contract.ConfigurationDocument{}, err
 	}
@@ -248,7 +218,7 @@ func (s snapshot) render(exportedAt *time.Time) (contract.ConfigurationDocument,
 	if err != nil {
 		return contract.ConfigurationDocument{}, err
 	}
-	codes, err := code.Render(s.code)
+	codes, err := code.Render(s.code.Code)
 	if err != nil {
 		return contract.ConfigurationDocument{}, err
 	}
@@ -264,7 +234,7 @@ func (s snapshot) render(exportedAt *time.Time) (contract.ConfigurationDocument,
 	if err != nil {
 		return contract.ConfigurationDocument{}, err
 	}
-	retrieval, err := promoretrieval.Render(s.retrieval)
+	retrieval, err := promoretrieval.Render(s.retrieval.Bindings)
 	if err != nil {
 		return contract.ConfigurationDocument{}, err
 	}

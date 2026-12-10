@@ -168,11 +168,11 @@ func (x *Call) MarkLastAttemptUncertain(class string) {
 }
 
 func (s *Server) ReauthorizeDuplexSession(ctx context.Context, x *Call, token string, p *Pin) (string, error) {
-	check := s.CheckSessionAuthority(ctx, x, token, x.Authority().ID, p)
+	check := s.checkSessionAuthority(ctx, x, token, x.Authority().ID, p)
 	switch check.Status {
-	case SessionAuthorized:
+	case sessionAuthorized:
 		return "", nil
-	case SessionBudgetChanged:
+	case sessionBudgetChanged:
 		return "consumption budget changed", duplex.ErrAuthority
 	default:
 		return "authority revoked", duplex.ErrAuthority

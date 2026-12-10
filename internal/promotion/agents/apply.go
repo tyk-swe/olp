@@ -13,14 +13,11 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/platform/egress"
-	"github.com/tyk-swe/olp/internal/platform/secrets"
 	"github.com/tyk-swe/olp/internal/promotion"
-	"github.com/tyk-swe/olp/internal/promotion/project"
 )
 
 type Deps struct {
-	Keys             *secrets.KeyRing
-	Installation     string
+	promotion.Vault
 	Egress           *egress.Policy
 	RuntimePublisher func(context.Context, pgx.Tx, string) error
 }
@@ -32,14 +29,10 @@ type binder struct {
 	bindings promotion.Bindings
 }
 
-func Applier(desired []Publication, bindings promotion.Bindings, prepared Prepared, deps Deps) promotion.Applier {
+func Applier(desired []Publication, bindings promotion.Bindings, prepared Prepared, deps Deps, directory promotion.Directory) promotion.Applier {
 	return func(ctx context.Context, tx pgx.Tx, p authz.Principal) error {
 		if len(desired) == 0 {
 			return nil
-		}
-		directory, err := project.ReadDirectory(ctx, tx)
-		if err != nil {
-			return err
 		}
 		for _, publication := range slices.SortedStableFunc(slices.Values(desired), toolsetsFirst) {
 			if err := apply(ctx, tx, p, directory, bindings, prepared, deps, publication); err != nil {

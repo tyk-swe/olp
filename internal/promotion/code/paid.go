@@ -13,12 +13,12 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/ptr"
 
 	"github.com/tyk-swe/olp/internal/access/contract"
+	"github.com/tyk-swe/olp/internal/code/admin"
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/promotion"
 	"github.com/tyk-swe/olp/internal/promotion/provider"
 	"github.com/tyk-swe/olp/internal/providers"
 	"github.com/tyk-swe/olp/internal/providers/connection"
-	"github.com/tyk-swe/olp/internal/routes"
 	"github.com/tyk-swe/olp/internal/routing"
 )
 
@@ -98,7 +98,7 @@ func (c PaidConnection) render() (contract.ConfigurationCodePaidConnection, erro
 	return contract.ConfigurationCodePaidConnection{Provider: entries[0], SlotKeyRefs: refs}, nil
 }
 
-func resolvePaid(ctx context.Context, q database.Queryer, connections map[string]PaidConnection, policy routes.CodeRouteInput, values bindings, deps provider.Deps) (map[string]routing.Provider, error) {
+func resolvePaid(ctx context.Context, q database.Queryer, connections map[string]PaidConnection, policy admin.CodeRouteInput, values bindings, deps provider.Deps) (map[string]routing.Provider, error) {
 	frozen, err := promotion.TryMap(slices.Sorted(maps.Keys(connections)), func(name string) (routing.Provider, error) {
 		return connections[name].resolve(ctx, q, policy.ProjectID, values, deps)
 	})
@@ -107,7 +107,7 @@ func resolvePaid(ctx context.Context, q database.Queryer, connections map[string
 	}
 	byProvider := promotion.Index(frozen, func(p routing.Provider) string { return p.ID })
 	route := paidRoute(policy)
-	if err := routes.ValidateCodePaidProviders(route, byProvider); err != nil {
+	if err := admin.ValidateCodePaidProviders(route, byProvider); err != nil {
 		return nil, err
 	}
 	for _, targets := range []map[string]code.PaidTarget{route.PaidTargets, route.PaidFallbackTargets} {
@@ -176,7 +176,7 @@ func (c PaidConnection) resolve(ctx context.Context, q database.Queryer, project
 	return decoded(current, configuration, models, slots)
 }
 
-func paidRoute(policy routes.CodeRouteInput) code.Route {
+func paidRoute(policy admin.CodeRouteInput) code.Route {
 	return code.Route{Models: policy.Models, ProjectID: policy.ProjectID, PaidParticipation: policy.PaidParticipation, PaidTargets: policy.PaidTargets, PaidFallbackTargets: policy.PaidFallbackTargets, InitialRecoveryAttempts: policy.InitialRecoveryAttempts}
 }
 

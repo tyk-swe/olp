@@ -6,19 +6,18 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
-	"github.com/tyk-swe/olp/internal/platform/upstream"
-	"github.com/tyk-swe/olp/internal/release"
-	"github.com/tyk-swe/olp/internal/routing"
-	"github.com/tyk-swe/olp/internal/usage"
-
 	"github.com/tyk-swe/olp/internal/connectors"
+	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/gateway/events"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/health"
 	"github.com/tyk-swe/olp/internal/gateway/quota"
 	"github.com/tyk-swe/olp/internal/limits/admission"
 	"github.com/tyk-swe/olp/internal/limits/fleet"
+	"github.com/tyk-swe/olp/internal/platform/upstream"
+	"github.com/tyk-swe/olp/internal/release"
+	"github.com/tyk-swe/olp/internal/routing"
+	"github.com/tyk-swe/olp/internal/usage"
 )
 
 // gateVerdict is the shared pre-dispatch decision for one candidate slot.
@@ -235,7 +234,7 @@ func (h *dispatchHold) begin(ctx context.Context, s *Server, x *Call, attempt ro
 	if x.workflow == nil {
 		return true, nil
 	}
-	authority, err := s.workflowAuthority(ctx, x, x.Route, "")
+	authority, err := (workflowHost{s, x}).CheckAuthority(ctx, x.Route, "")
 	if err != nil {
 		s.ReleaseHold(ctx, h)
 		return false, err
@@ -295,8 +294,9 @@ func (h *dispatchHold) complete(ctx context.Context, s *Server, x *Call, complet
 	if x.workflow == nil {
 		return completion.authority, false
 	}
+	host := workflowHost{s, x}
 	if completion.failure == nil {
-		settlementErr := s.settleWorkflowModelAttempt(ctx, x, completion.fact)
+		settlementErr := host.settleModelAttempt(ctx, completion.fact)
 		leaseErr := completion.finishLease()
 		if settlementErr != nil {
 			return settlementErr, false
@@ -310,7 +310,7 @@ func (h *dispatchHold) complete(ctx context.Context, s *Server, x *Call, complet
 	if completion.failure.dispatched {
 		s.markSessionUnknown(ctx, x)
 	} else {
-		releaseErr = s.abandonWorkflowDebit(ctx, x)
+		releaseErr = host.abandonDebit(ctx)
 	}
 	leaseErr := completion.finishLease()
 	if releaseErr != nil {
@@ -392,7 +392,7 @@ func acquireDispatchHold(ctx context.Context, s *Server, provider *routing.Provi
 		return gateResult{verdict: gateUnmeterable}
 	}
 	if rejection != nil {
-		return gateResult{verdict: gateRejected, rejection: rateLimitedTarget(rejection)}
+		return gateResult{verdict: gateRejected, rejection: RateLimitedTarget(rejection)}
 	}
 	probed, granted := s.health.Claim(provider.ID)
 	if !granted {
@@ -452,6 +452,6 @@ func (s *Server) GrantRefreshed(providerID, credentialID string) {
 	s.fleet.PublishCooldown(fleet.CredentialScope(providerID, &credentialID, generation), time.Time{})
 }
 
-func rateLimitedTarget(refusal *quota.TargetRefusal) *AttemptFailure {
+func RateLimitedTarget(refusal *quota.TargetRefusal) *AttemptFailure {
 	return &AttemptFailure{class: classRateLimit, quota: refusal.Quota, dimension: refusal.Dimension, retryAfter: refusal.RetryAfter}
 }

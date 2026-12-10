@@ -151,7 +151,7 @@ func (s *API) listRateCardRevisions(r *http.Request, _ authz.Principal) (httpkit
 			items[i].Prices = []rates.Price{}
 		}
 	}
-	return httpkit.OK(param.Page{Items: items, NextCursor: next}), nil
+	return httpkit.OK(param.Page[CardRevision]{Items: items, NextCursor: next}), nil
 }
 
 func (s *API) createRateCardRevision(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {

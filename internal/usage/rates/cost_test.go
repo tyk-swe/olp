@@ -22,7 +22,7 @@ func completeUsage() usage.AttemptUsage {
 func TestPriceCostIsUnpricedWherePostgreSQLRecordsNoCost(t *testing.T) {
 	t.Parallel()
 	full := Price{
-		InputPerMillion: rate("1"), OutputPerMillion: rate("2"), UnitPrice: rate("3"),
+		TokenRates: TokenRates{InputPerMillion: rate("1"), OutputPerMillion: rate("2")}, UnitPrice: rate("3"),
 	}
 	for _, test := range []struct {
 		name  string
@@ -39,43 +39,43 @@ func TestPriceCostIsUnpricedWherePostgreSQLRecordsNoCost(t *testing.T) {
 			u.CachedInputTokens = tokens(10)
 			return u
 		}},
-		{"input without an input rate", Price{OutputPerMillion: rate("2")}, func() usage.AttemptUsage {
+		{"input without an input rate", Price{TokenRates: TokenRates{OutputPerMillion: rate("2")}}, func() usage.AttemptUsage {
 			u := completeUsage()
 			u.InputTokens = tokens(10)
 			return u
 		}},
-		{"output without an output rate", Price{InputPerMillion: rate("1")}, func() usage.AttemptUsage {
+		{"output without an output rate", Price{TokenRates: TokenRates{InputPerMillion: rate("1")}}, func() usage.AttemptUsage {
 			u := completeUsage()
 			u.InputTokens, u.OutputTokens = tokens(10), tokens(10)
 			return u
 		}},
-		{"media without a unit price", Price{InputPerMillion: rate("1")}, func() usage.AttemptUsage {
+		{"media without a unit price", Price{TokenRates: TokenRates{InputPerMillion: rate("1")}}, func() usage.AttemptUsage {
 			u := completeUsage()
 			u.MediaUnits = rate("1")
 			return u
 		}},
-		{"a rate PostgreSQL could not have stored", Price{InputPerMillion: rate("1.0000000000001")}, func() usage.AttemptUsage {
+		{"a rate PostgreSQL could not have stored", Price{TokenRates: TokenRates{InputPerMillion: rate("1.0000000000001")}}, func() usage.AttemptUsage {
 			u := completeUsage()
 			u.InputTokens = tokens(10)
 			return u
 		}},
-		{"a rate that is not a number", Price{InputPerMillion: rate("one")}, func() usage.AttemptUsage {
+		{"a rate that is not a number", Price{TokenRates: TokenRates{InputPerMillion: rate("one")}}, func() usage.AttemptUsage {
 			u := completeUsage()
 			u.InputTokens = tokens(10)
 			return u
 		}},
-		{"cache tiers that exceed their total", Price{InputPerMillion: rate("5"), CachedInputPerMillion: rate("0.1")}, func() usage.AttemptUsage {
+		{"cache tiers that exceed their total", Price{TokenRates: TokenRates{InputPerMillion: rate("5"), CachedInputPerMillion: rate("0.1")}}, func() usage.AttemptUsage {
 			u := completeUsage()
 			u.InputTokens, u.CachedInputTokens = tokens(10), tokens(20)
 			return u
 		}},
-		{"paired audio and image input shares overflowing the input total", Price{InputPerMillion: rate("1"), OutputPerMillion: rate("1")}, func() usage.AttemptUsage {
+		{"paired audio and image input shares overflowing the input total", Price{TokenRates: TokenRates{InputPerMillion: rate("1"), OutputPerMillion: rate("1")}}, func() usage.AttemptUsage {
 			u := completeUsage()
 			u.InputTokens = tokens(10)
 			u.AudioInputTokens, u.ImageInputTokens = tokens(math.MaxInt64), tokens(math.MaxInt64)
 			return u
 		}},
-		{"paired audio and image output shares overflowing the output total", Price{InputPerMillion: rate("1"), OutputPerMillion: rate("1")}, func() usage.AttemptUsage {
+		{"paired audio and image output shares overflowing the output total", Price{TokenRates: TokenRates{InputPerMillion: rate("1"), OutputPerMillion: rate("1")}}, func() usage.AttemptUsage {
 			u := completeUsage()
 			u.InputTokens, u.OutputTokens = tokens(10), tokens(10)
 			u.AudioOutputTokens, u.ImageOutputTokens = tokens(math.MaxInt64), tokens(math.MaxInt64)
@@ -102,8 +102,12 @@ func TestPriceCostIsUnpricedWherePostgreSQLRecordsNoCost(t *testing.T) {
 // settlement once more when it ends, so both are measured.
 func BenchmarkCostBound(b *testing.B) {
 	price := NewRoutingPrice(RoutingPrice{Price: Price{
-		InputPerMillion: rate("3"), CachedInputPerMillion: rate("0.3"), CacheWriteInputPerMillion: rate("3.75"),
-		OutputPerMillion: rate("15"),
+		TokenRates: TokenRates{
+			InputPerMillion:           rate("3"),
+			CachedInputPerMillion:     rate("0.3"),
+			CacheWriteInputPerMillion: rate("3.75"),
+			OutputPerMillion:          rate("15"),
+		},
 	}})
 	price = NewRoutingPrice(*price)
 	b.ReportAllocs()
@@ -116,8 +120,12 @@ func BenchmarkCostBound(b *testing.B) {
 
 func BenchmarkPriceCost(b *testing.B) {
 	price := NewRoutingPrice(RoutingPrice{Price: Price{
-		InputPerMillion: rate("3"), CachedInputPerMillion: rate("0.3"), CacheWriteInputPerMillion: rate("3.75"),
-		OutputPerMillion: rate("15"),
+		TokenRates: TokenRates{
+			InputPerMillion:           rate("3"),
+			CachedInputPerMillion:     rate("0.3"),
+			CacheWriteInputPerMillion: rate("3.75"),
+			OutputPerMillion:          rate("15"),
+		},
 	}})
 	price = NewRoutingPrice(*price)
 	usage := completeUsage()
@@ -139,7 +147,7 @@ func usageOf(input, output int64) usage.AttemptUsage {
 func TestCostPerRequestToolsAndBatch(t *testing.T) {
 	t.Parallel()
 	price := Price{ProviderKind: "openai", Model: "m", Operation: "generation",
-		InputPerMillion: rate("1"), PerRequest: rate("0.05"), BatchMultiplier: rate("0.5"),
+		TokenRates: TokenRates{InputPerMillion: rate("1")}, PerRequest: rate("0.05"), BatchMultiplier: rate("0.5"),
 		ToolCalls: map[string]string{"web_search": "0.01"}, Currency: "USD"}
 	u := usageOf(1_000_000, 0)
 	u.OutputTokens = nil
@@ -168,7 +176,7 @@ func TestCostPerRequestToolsAndBatch(t *testing.T) {
 	}
 	// And is unpriced when the price names no batch multiplier.
 	plain := Price{ProviderKind: "openai", Model: "m", Operation: "generation",
-		InputPerMillion: rate("1"), OutputPerMillion: rate("2"), Currency: "USD"}
+		TokenRates: TokenRates{InputPerMillion: rate("1"), OutputPerMillion: rate("2")}, Currency: "USD"}
 	if _, ok := NewRoutingPrice(RoutingPrice{Price: plain}).Cost(u, settledAt, true, nil); ok {
 		t.Fatal("batch usage priced without a batch multiplier")
 	}
@@ -202,18 +210,26 @@ func TestCostUsesSpecificRatesAndTextFallbacksForEveryTokenShare(t *testing.T) {
 		{
 			name: "specific rates",
 			price: Price{
-				InputPerMillion: rate("1"), CachedInputPerMillion: rate("2"),
-				CacheWriteInputPerMillion: rate("3"), CacheWrite5MInputPerMillion: rate("4"),
-				CacheWrite1HInputPerMillion: rate("5"), OutputPerMillion: rate("6"),
-				AudioInputPerMillion: rate("7"), CachedAudioInputPerMillion: rate("8"),
-				AudioOutputPerMillion: rate("9"), ImageInputPerMillion: rate("10"),
-				CachedImageInputPerMillion: rate("11"), ImageOutputPerMillion: rate("12"),
+				TokenRates: TokenRates{
+					InputPerMillion:             rate("1"),
+					CachedInputPerMillion:       rate("2"),
+					CacheWriteInputPerMillion:   rate("3"),
+					CacheWrite5MInputPerMillion: rate("4"),
+					CacheWrite1HInputPerMillion: rate("5"),
+					OutputPerMillion:            rate("6"),
+					AudioInputPerMillion:        rate("7"),
+					CachedAudioInputPerMillion:  rate("8"),
+					AudioOutputPerMillion:       rate("9"),
+					ImageInputPerMillion:        rate("10"),
+					CachedImageInputPerMillion:  rate("11"),
+					ImageOutputPerMillion:       rate("12"),
+				},
 			},
 			want: "78",
 		},
 		{
 			name:  "text rates fallback",
-			price: Price{InputPerMillion: rate("1"), OutputPerMillion: rate("2")},
+			price: Price{TokenRates: TokenRates{InputPerMillion: rate("1"), OutputPerMillion: rate("2")}},
 			want:  "15",
 		},
 	} {
@@ -231,8 +247,8 @@ func TestCostStartsTierOnlyAboveItsThreshold(t *testing.T) {
 	t.Parallel()
 	const threshold int64 = 1_000_000
 	price := NewRoutingPrice(RoutingPrice{Price: Price{
-		InputPerMillion: rate("1"), OutputPerMillion: rate("0"),
-		Tiers: []PriceTier{{AboveInputTokens: threshold, InputPerMillion: rate("5"), OutputPerMillion: rate("0")}},
+		TokenRates: TokenRates{InputPerMillion: rate("1"), OutputPerMillion: rate("0")},
+		Tiers:      []PriceTier{{AboveInputTokens: threshold, TokenRates: TokenRates{InputPerMillion: rate("5"), OutputPerMillion: rate("0")}}},
 	}})
 	for _, test := range []struct {
 		name  string
@@ -255,13 +271,23 @@ func TestCostStartsTierOnlyAboveItsThreshold(t *testing.T) {
 func TestCostBoundWithComponents(t *testing.T) {
 	t.Parallel()
 	price := NewRoutingPrice(RoutingPrice{Price: Price{
-		InputPerMillion: rate("2"), AudioInputPerMillion: rate("9"),
-		OutputPerMillion: rate("3"), AudioOutputPerMillion: rate("7"),
+		TokenRates: TokenRates{
+			InputPerMillion:       rate("2"),
+			AudioInputPerMillion:  rate("9"),
+			OutputPerMillion:      rate("3"),
+			AudioOutputPerMillion: rate("7"),
+		},
+
 		PerRequest: rate("0.01"),
 		Windows: &PriceWindows{TimeZone: "UTC", Periods: []PriceWindowPeriod{
 			{Days: []int{1, 2, 3, 4, 5, 6, 7}, Start: "00:00", End: "24:00", Multiplier: "2"}}},
-		Tiers: []PriceTier{{AboveInputTokens: 10_000_000, InputPerMillion: rate("5"), AudioInputPerMillion: rate("20"),
-			OutputPerMillion: rate("4"), AudioOutputPerMillion: rate("6")}}}})
+		Tiers: []PriceTier{{AboveInputTokens: 10_000_000, TokenRates: TokenRates{
+			InputPerMillion:       rate("5"),
+			AudioInputPerMillion:  rate("20"),
+			OutputPerMillion:      rate("4"),
+			AudioOutputPerMillion: rate("6"),
+		},
+		}}}})
 	// Below the tier: input at max(2,9)=9 and output at max(3,7)=7, plus the
 	// request fee, then the window multiplier of two, rounded up.
 	got, ok := price.CostBound(1_000_000, 1_000_000, true, settledAt, nil)
@@ -304,10 +330,10 @@ func TestCostBoundsCoverEveryApplicableTierAndWindow(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			price := NewRoutingPrice(RoutingPrice{Price: Price{
-				InputPerMillion: rate("1"), OutputPerMillion: rate("2"), PerRequest: rate("0.10"),
+				TokenRates: TokenRates{InputPerMillion: rate("1"), OutputPerMillion: rate("2")}, PerRequest: rate("0.10"),
 				Tiers: []PriceTier{
-					{AboveInputTokens: 100_000, InputPerMillion: rate("40"), OutputPerMillion: rate("2")},
-					{AboveInputTokens: 200_000, InputPerMillion: rate("3"), OutputPerMillion: rate("2")},
+					{AboveInputTokens: 100_000, TokenRates: TokenRates{InputPerMillion: rate("40"), OutputPerMillion: rate("2")}},
+					{AboveInputTokens: 200_000, TokenRates: TokenRates{InputPerMillion: rate("3"), OutputPerMillion: rate("2")}},
 				},
 				Windows: &PriceWindows{TimeZone: "UTC", Periods: []PriceWindowPeriod{
 					{Days: []int{1}, Start: "09:00", End: "12:00", Multiplier: "1.5"},
@@ -334,7 +360,7 @@ func TestCostBoundsCoverEveryApplicableTierAndWindow(t *testing.T) {
 }
 
 func TestRetainedEvalAggregateUsageCannotChooseInvocationTiers(t *testing.T) {
-	price := Price{ProviderKind: "openai", Model: "m", Operation: "generation", InputPerMillion: new("1"), OutputPerMillion: new("0"), Tiers: []PriceTier{{AboveInputTokens: 100_000, InputPerMillion: new("3"), OutputPerMillion: new("0")}}}
+	price := Price{ProviderKind: "openai", Model: "m", Operation: "generation", TokenRates: TokenRates{InputPerMillion: new("1"), OutputPerMillion: new("0")}, Tiers: []PriceTier{{AboveInputTokens: 100_000, TokenRates: TokenRates{InputPerMillion: new("3"), OutputPerMillion: new("0")}}}}
 	evidence := usage.AttemptUsage{Evidence: usage.EvidenceObservedComplete, Deferred: true, UsageQuantities: usage.UsageQuantities{InvocationCount: new(int64(2)), InputTokens: new(int64(120_000)), OutputTokens: new(int64(0))}}
 	if cost, priced := NewRoutingPrice(RoutingPrice{Price: price}).Cost(evidence, time.Now(), true, nil); priced {
 		t.Fatalf("two 60k invocations charged aggregate tier: %s", cost.String())

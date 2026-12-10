@@ -233,79 +233,35 @@ func contentFilename(jobID, variant, contentType string) string {
 	return "olp-media-" + jobID + "-" + variant + contentExtension(contentType)
 }
 
-func optionalUUID(raw, field, message string) (*string, error) {
-	if raw == "" {
-		return nil, nil
-	}
-	parsed, err := uuid.Parse(raw)
-	if err != nil {
-		return nil, problem.Invalid(field, message)
-	}
-	formatted := parsed.String()
-	return &formatted, nil
-}
-
-func optionalTime(raw, field string) (*time.Time, error) {
-	if raw == "" {
-		return nil, nil
-	}
-	at, err := time.Parse(time.RFC3339, raw)
-	if err != nil {
-		return nil, problem.Invalid(field, "Use an RFC 3339 timestamp.")
-	}
-	return &at, nil
-}
-
-func optionalEnum[T any](raw, field, message string, parse func(string) (T, bool)) (*T, error) {
-	if raw == "" {
-		return nil, nil
-	}
-	value, ok := parse(raw)
-	if !ok {
-		return nil, problem.Invalid(field, message)
-	}
-	return &value, nil
-}
-
-func pageLimit(raw string) (int, error) {
-	if raw == "" {
-		return 50, nil
-	}
-	limit, err := strconv.Atoi(raw)
-	if err != nil || limit < 1 || limit > 200 {
-		return 0, problem.Invalid("limit", "Page size must be between 1 and 200.")
-	}
-	return limit, nil
-}
-
 func encodeCursor(record jobs.Record) string {
-	return record.CreatedAt.UTC().Format(time.RFC3339Nano) + "|" + record.ID
+	return httpkit.FormatTimeUUIDCursor(record.CreatedAt, record.ID)
 }
 
-func decodeCursor(raw string) (*jobs.Position, error) {
-	if raw == "" {
-		return nil, nil
+func jobPosition(cursor *httpkit.TimeUUIDCursor) *jobs.Position {
+	if cursor == nil {
+		return nil
 	}
-	at, id, ok := strings.Cut(raw, "|")
-	created, err := time.Parse(time.RFC3339Nano, at)
-	parsed, idErr := uuid.Parse(id)
-	if !ok || err != nil || idErr != nil {
-		return nil, problem.Fail(http.StatusBadRequest, "invalid_cursor", "The page cursor is malformed; restart the listing.")
+	return &jobs.Position{CreatedAt: cursor.At, ID: cursor.ID.String()}
+}
+
+func jobFilterID(id *uuid.UUID) *string {
+	if id == nil {
+		return nil
 	}
-	return &jobs.Position{CreatedAt: created, ID: parsed.String()}, nil
+	value := id.String()
+	return &value
 }
 
 func parseListQuery(r *http.Request, p authz.Principal) (jobs.Query, error) {
 	query := r.URL.Query()
-	apiKey, keyErr := optionalUUID(query.Get("api_key_id"), "api_key_id", "Use an API key identifier.")
-	provider, providerErr := optionalUUID(query.Get("provider_id"), "provider_id", "Use a provider identifier.")
-	state, stateErr := optionalEnum(query.Get("state"), "state", "State must be queued, running, succeeded, failed, or cancelled.", jobs.ParseState)
-	lifecycle, lifecycleErr := optionalEnum(query.Get("lifecycle"), "lifecycle", "Unknown media-job reconciliation lifecycle.", jobs.ParseLifecycle)
-	after, afterErr := optionalTime(query.Get("created_after"), "created_after")
-	before, beforeErr := optionalTime(query.Get("created_before"), "created_before")
-	limit, limitErr := pageLimit(query.Get("limit"))
-	cursor, cursorErr := decodeCursor(query.Get("cursor"))
-	if err := first(keyErr, providerErr, stateErr, lifecycleErr, afterErr, beforeErr, limitErr, cursorErr); err != nil {
+	apiKey, keyErr := httpkit.OptionalUUID(query.Get("api_key_id"), "api_key_id", "Use an API key identifier.")
+	provider, providerErr := httpkit.OptionalUUID(query.Get("provider_id"), "provider_id", "Use a provider identifier.")
+	state, stateErr := httpkit.OptionalEnum(query.Get("state"), "state", "State must be queued, running, succeeded, failed, or cancelled.", jobs.ParseState)
+	lifecycle, lifecycleErr := httpkit.OptionalEnum(query.Get("lifecycle"), "lifecycle", "Unknown media-job reconciliation lifecycle.", jobs.ParseLifecycle)
+	after, afterErr := httpkit.OptionalTime(query.Get("created_after"), "created_after")
+	before, beforeErr := httpkit.OptionalTime(query.Get("created_before"), "created_before")
+	page, pageErr := httpkit.TimeUUIDPage(r)
+	if err := first(keyErr, providerErr, stateErr, lifecycleErr, afterErr, beforeErr, pageErr); err != nil {
 		return jobs.Query{}, err
 	}
 	if after != nil && before != nil && !after.Before(*before) {
@@ -320,9 +276,9 @@ func parseListQuery(r *http.Request, p authz.Principal) (jobs.Query, error) {
 		routes = jobs.Only([]string{raw})
 	}
 	return jobs.Query{
-		Projects: projects, Routes: routes, APIKeyID: apiKey, ProviderID: provider,
+		Projects: projects, Routes: routes, APIKeyID: jobFilterID(apiKey), ProviderID: jobFilterID(provider),
 		State: state, Lifecycle: lifecycle, CreatedAfter: after, CreatedBefore: before,
-		After: cursor, Order: media.OrderDescending, Limit: limit,
+		After: jobPosition(page.Cursor), Order: media.OrderDescending, Limit: page.Limit,
 	}, nil
 }
 

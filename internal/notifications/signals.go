@@ -15,12 +15,11 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/shopspring/decimal"
 
-	"github.com/tyk-swe/olp/internal/access/contract"
 	"github.com/tyk-swe/olp/internal/limits/fleet"
 	"github.com/tyk-swe/olp/internal/providers/catalog"
 )
 
-const evaluatedRuleLimit = 1000
+const EvaluatedRuleLimit = 1000
 
 type signalEnv struct {
 	now         time.Time
@@ -44,24 +43,24 @@ type signalSource struct {
 
 type announce interface {
 	announces(signalChange) bool
-	event(rule contract.NotificationEvent, change signalChange) contract.NotificationEvent
+	event(rule Event, change signalChange) Event
 }
 
 type triggersAndRecoveries struct{}
 
-type recoveriesAs struct{ recovery contract.NotificationEvent }
+type recoveriesAs struct{ recovery Event }
 
 type recoveriesOnly struct{}
 
 func (triggersAndRecoveries) announces(change signalChange) bool { return change != quiet }
 
-func (triggersAndRecoveries) event(rule contract.NotificationEvent, _ signalChange) contract.NotificationEvent {
+func (triggersAndRecoveries) event(rule Event, _ signalChange) Event {
 	return rule
 }
 
 func (recoveriesAs) announces(change signalChange) bool { return change != quiet }
 
-func (a recoveriesAs) event(rule contract.NotificationEvent, change signalChange) contract.NotificationEvent {
+func (a recoveriesAs) event(rule Event, change signalChange) Event {
 	if change == recovered {
 		return a.recovery
 	}
@@ -70,7 +69,7 @@ func (a recoveriesAs) event(rule contract.NotificationEvent, change signalChange
 
 func (recoveriesOnly) announces(change signalChange) bool { return change == recovered }
 
-func (recoveriesOnly) event(rule contract.NotificationEvent, _ signalChange) contract.NotificationEvent {
+func (recoveriesOnly) event(rule Event, _ signalChange) Event {
 	return rule
 }
 
@@ -101,7 +100,7 @@ func (w *deliveryWorker) claimSignals(ctx context.Context, tx pgx.Tx) (int, erro
 }
 
 func readEvaluatedRules(ctx context.Context, tx pgx.Tx) ([]evaluatedRule, error) {
-	rows, err := tx.Query(ctx, signalRulesSQL, evaluatedEvents, evaluatedRuleLimit+1)
+	rows, err := tx.Query(ctx, signalRulesSQL, evaluatedEvents, EvaluatedRuleLimit+1)
 	if err != nil {
 		return nil, err
 	}
@@ -109,7 +108,7 @@ func readEvaluatedRules(ctx context.Context, tx pgx.Tx) ([]evaluatedRule, error)
 	if err != nil {
 		return nil, err
 	}
-	if len(rules) > evaluatedRuleLimit {
+	if len(rules) > EvaluatedRuleLimit {
 		return nil, errSignalLimit
 	}
 	return rules, nil
@@ -272,7 +271,7 @@ func (s signalState) breachIncident() int64 {
 
 type signalRule struct {
 	id, name  string
-	event     contract.NotificationEvent
+	event     Event
 	project   *string
 	createdAt time.Time
 	silence   silenceWindow

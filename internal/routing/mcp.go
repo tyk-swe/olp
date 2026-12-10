@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"slices"
+	"strings"
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
 	"github.com/tyk-swe/olp/internal/domain/agent"
@@ -48,6 +50,26 @@ const (
 
 type MCPEntraOBO = agent.EntraOBO
 type MCPOAuth = agent.OAuth
+
+type MCPDelegation struct {
+	Issuer   string `json:"issuer"`
+	Audience string `json:"audience"`
+}
+
+func (d *MCPDelegation) Clone() *MCPDelegation {
+	if d == nil {
+		return nil
+	}
+	return &MCPDelegation{Issuer: d.Issuer, Audience: d.Audience}
+}
+
+func (d *MCPDelegation) Valid() bool {
+	if d == nil {
+		return true
+	}
+	parsed, err := url.Parse(d.Issuer)
+	return err == nil && parsed.Scheme == "https" && parsed.Host != "" && parsed.User == nil && parsed.Fragment == "" && parsed.RawQuery == "" && len(d.Issuer) <= 2048 && len(d.Audience) > 0 && len(d.Audience) <= 2048 && !strings.ContainsAny(d.Audience, "\r\n\x00")
+}
 
 type MCPStdioBinding struct {
 	Executable string `json:"executable"`
@@ -263,7 +285,7 @@ func (s *Snapshot) compileMCP() {
 		byID[server.ID] = server
 	}
 	compiled := map[string]*jsonschema.Schema{}
-	s.mcpTools = map[string]MCPToolsetResolution{}
+	s.artifacts.mcpTools = map[string]MCPToolsetResolution{}
 	for _, revision := range s.AgentPublications {
 		if revision.Kind != "toolset" || revision.Definition.Toolset == nil {
 			continue
@@ -322,7 +344,7 @@ func (s *Snapshot) compileMCP() {
 				schema:               schema,
 			})
 		}
-		s.mcpTools[revision.ID] = resolution
+		s.artifacts.mcpTools[revision.ID] = resolution
 	}
 }
 
@@ -330,7 +352,7 @@ func (s *Snapshot) MCPToolset(revisionID string) (MCPToolsetResolution, bool) {
 	if s == nil {
 		return MCPToolsetResolution{}, false
 	}
-	resolution, ok := s.mcpTools[revisionID]
+	resolution, ok := s.artifacts.mcpTools[revisionID]
 	if !ok {
 		return MCPToolsetResolution{}, false
 	}

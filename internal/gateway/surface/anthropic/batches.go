@@ -2,18 +2,17 @@ package anthropic
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"net/url"
 	"strings"
 	"time"
 
-	"github.com/tyk-swe/olp/internal/gateway/kernel"
-
 	"github.com/tyk-swe/olp/internal/connectors"
 	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
+	"github.com/tyk-swe/olp/internal/gateway/kernel"
+	"github.com/tyk-swe/olp/internal/gateway/pinned"
 	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/resources"
 	"github.com/tyk-swe/olp/internal/resources/batches"
@@ -25,12 +24,12 @@ func (s surface) listBatches(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s surface) createBatch(w http.ResponseWriter, r *http.Request) {
-	x, authority, done := s.begin(w, r, wire.AnthropicBatch)
+	x, authority, done := s.begin(w, r, wire.AnthropicBatch, true)
 	if done {
 		return
 	}
 	defer s.kernel.Gate.Release(r.Context())
-	body, err := s.kernel.ReadResourceBody(w, r)
+	body, err := s.pinned.ReadResourceBody(w, r)
 	if err != nil {
 		s.kernel.Refuse(x, w, err)
 		return
@@ -39,7 +38,7 @@ func (s surface) createBatch(w http.ResponseWriter, r *http.Request) {
 	if requestedRoute == "" {
 		requestedRoute, _ = commonModel(body)
 	}
-	route, err := s.kernel.NativeStateRoute(x, authority, r, requestedRoute, stateRouteWording)
+	route, err := s.pinned.NativeStateRoute(x, authority, r, requestedRoute, stateRouteWording)
 	if err != nil {
 		s.kernel.Refuse(x, w, err)
 		return
@@ -97,7 +96,7 @@ func (s surface) createBatch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	expected := int64(len(customIDs))
-	submission, e := s.kernel.BeginBatch(ctx, x, authority.ID, p, kernel.BatchIntent{
+	submission, e := s.pinned.BeginBatch(ctx, x, authority.ID, p, pinned.BatchIntent{
 		Kind: resources.KindAnthropicBatch, Adapter: connectors.BatchAnthropic, Surface: batches.SurfaceAnthropic,
 		Operation: wire.LineGeneration, Window: 24 * time.Hour, Expected: &expected,
 		Submission: batches.AnthropicSubmission{}, Source: source, Body: source.Bytes(), Effective: translated,
@@ -107,18 +106,18 @@ func (s surface) createBatch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := submission.Resource.UUID
-	result, exchange, e := s.kernel.SendBatch(ctx, x, p, id, endpoint, translated)
+	result, exchange, e := s.pinned.SendBatch(ctx, x, p, id, endpoint, translated)
 	if e != nil {
 		s.kernel.Refuse(x, w, e)
 		return
 	}
 	view, projectionErr := projectBatch(result, resources.LocalID(resources.KindAnthropicBatch, id), s.kernel.GatewayOrigin(r), p.Model)
 	if projectionErr != nil {
-		s.kernel.Refuse(x, w, s.kernel.BatchSubmissionUnknown(ctx, id, "The provider returned a malformed batch object. The batch may have been accepted."))
+		s.kernel.Refuse(x, w, s.pinned.BatchSubmissionUnknown(ctx, id, "The provider returned a malformed batch object. The batch may have been accepted."))
 		return
 	}
 	exchange.Complete(kernel.ClassSuccess)
-	if _, e = s.kernel.ActivateBatch(ctx, submission, kernel.AcceptedBatch{UpstreamID: view.upstreamID, State: view.state, Metadata: view.metadata}); e != nil {
+	if _, e = s.pinned.ActivateBatch(ctx, submission, pinned.AcceptedBatch{UpstreamID: view.upstreamID, State: view.state, Metadata: view.metadata}); e != nil {
 		s.kernel.Refuse(x, w, e)
 		return
 	}
@@ -159,7 +158,7 @@ func (s surface) selectPinWithFiles(ctx context.Context, x *kernel.Call, authori
 		files = append(files, file)
 	}
 	if len(files) == 0 {
-		p, err := s.kernel.NativeStatePin(ctx, x, route)
+		p, err := s.pinned.NativeStatePin(ctx, x, route, "anthropic")
 		return p, files, err
 	}
 	if !sameAffinity(files) {
@@ -179,40 +178,15 @@ func (s surface) selectPinWithFiles(ctx context.Context, x *kernel.Call, authori
 }
 
 func (s surface) batchCall(w http.ResponseWriter, r *http.Request, use kernel.RetainedUse, op func(context.Context, *kernel.Call, keyauthority.Authority, *resources.Resource, *kernel.Pin) *fault.Error) {
-	x, authority, done := s.begin(w, r, wire.AnthropicBatch)
-	if done {
-		return
+	lookup := pinned.ResourceLookup{
+		Kind: resources.KindAnthropicBatch, ID: r.PathValue("id"),
+		Missing: "No message batch with this identifier exists for this key.", Unreadable: "The batch mapping could not be read.",
 	}
-	defer s.kernel.Gate.Release(r.Context())
-	res, err := s.store.Get(r.Context(), resources.KindAnthropicBatch, authority.ID, r.PathValue("id"))
-	if errors.Is(err, resources.ErrNotFound) {
-		s.kernel.Refuse(x, w, fault.NotFoundError("not_found", "No message batch with this identifier exists for this key."))
-		return
-	}
-	if err != nil {
-		s.kernel.Refuse(x, w, fault.ServerError(http.StatusInternalServerError, "internal_error", "The batch mapping could not be read."))
-		return
-	}
-	p, route, e := s.kernel.ResolveResource(r.Context(), x, authority, res, "batch", use)
-	if e != nil {
-		s.kernel.Refuse(x, w, e)
-		return
-	}
-	if !p.Provider.Connector().Supports("batch", "anthropic", "unary") || !p.Provider.Supports(p.Model, "batch", "anthropic", "unary") {
-		s.kernel.Refuse(x, w, fault.NotFoundError("not_found", "No message batch with this identifier exists for this key."))
-		return
-	}
-	x.Route = route
-	ctx, cancel := s.kernel.StateDeadline(r.Context(), route)
-	defer cancel()
-	defer s.kernel.ResourceSettle(ctx, x, p)
-	if e = s.kernel.ReserveStateAndSlot(ctx, x, authority, p, route); e != nil {
-		s.kernel.Refuse(x, w, e)
-		return
-	}
-	if e = op(ctx, x, authority, res, p); e != nil {
-		s.kernel.Refuse(x, w, e)
-	}
+	s.pinned.ServeResource(w, r, wire.AnthropicBatch, true, s.begin, func(ctx context.Context, x *kernel.Call, authority keyauthority.Authority) (pinned.ResourceTarget, *fault.Error) {
+		return s.pinned.ResolveStateResource(ctx, x, authority, lookup, "anthropic", use)
+	}, func(ctx context.Context, x *kernel.Call, authority keyauthority.Authority, target pinned.ResourceTarget) *fault.Error {
+		return op(ctx, x, authority, target.Resource, target.Pin)
+	})
 }
 
 func (s surface) batchRequest(w http.ResponseWriter, r *http.Request, use kernel.RetainedUse, method string, cancel bool) {
@@ -221,7 +195,7 @@ func (s surface) batchRequest(w http.ResponseWriter, r *http.Request, use kernel
 		if cancel {
 			path += "/cancel"
 		}
-		body, exchange, e := s.kernel.ReadPinnedResource(ctx, x, p, kernel.PinnedResourceRequest{
+		body, exchange, e := s.pinned.ReadPinnedResource(ctx, x, p, pinned.PinnedResourceRequest{
 			Method: method, Path: path,
 			NotFound: func() *fault.Error {
 				return fault.NotFoundError("not_found", "No message batch with this identifier exists for this key.")
@@ -257,16 +231,13 @@ func (s surface) cancelBatch(w http.ResponseWriter, r *http.Request) {
 
 func (s surface) deleteBatch(w http.ResponseWriter, r *http.Request) {
 	s.batchCall(w, r, kernel.RetainedHousekeeping, func(ctx context.Context, x *kernel.Call, _ keyauthority.Authority, res *resources.Resource, p *kernel.Pin) *fault.Error {
-		if err := s.kernel.RequireBatchEvidenceSettled(ctx, res.UUID); err != nil {
+		if err := s.pinned.RequireBatchEvidenceSettled(ctx, res.UUID); err != nil {
 			return err
 		}
-		response, e := s.kernel.OpenPinnedResource(ctx, x, p, kernel.PinnedResourceRequest{
+		response, e := s.pinned.OpenPinnedResource(ctx, x, p, pinned.PinnedResourceRequest{
 			Method: http.MethodDelete, Path: "messages/batches/" + url.PathEscape(res.UpstreamID),
 			NotFound: func() *fault.Error {
-				commitCtx, stopCommit := kernel.ResourceCommitContext(ctx)
-				defer stopCommit()
-				_ = s.store.Tombstone(commitCtx, res.ID)
-				return fault.NotFoundError("not_found", "No message batch with this identifier exists for this key.")
+				return s.pinned.ReconcileNotFound(ctx, res.ID, fault.NotFoundError("not_found", "No message batch with this identifier exists for this key."), nil)
 			},
 		})
 		if e != nil {
@@ -303,7 +274,7 @@ func (s surface) batchResults(w http.ResponseWriter, r *http.Request) {
 			return kernel.UpstreamError(failure)
 		}
 		defer func() { _ = resp.Body.Close() }()
-		return s.kernel.DeliverStagedResponse(ctx, w, x, resp, kernel.StagedDownload{
+		return s.pinned.DeliverStagedResponse(ctx, w, x, resp, pinned.StagedDownload{
 			Spool:              s.spool,
 			Filename:           "batch-results",
 			DefaultContentType: "application/jsonl",

@@ -1,21 +1,15 @@
 package kernel
 
 import (
-	"bytes"
-	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"io"
-	"maps"
 	"net/http"
 	"net/url"
-	"slices"
-	"strings"
 	"time"
 
 	"github.com/tyk-swe/olp/internal/connectors"
-	"github.com/tyk-swe/olp/internal/domain/protocols/openai"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/quota"
@@ -31,18 +25,10 @@ const ResourceEstimate = 100
 
 // Once a provider has accepted durable work, its owner mapping must outlive
 // a client disconnect. Persistence still has a short independent deadline.
-const resourceCommitTimeout = 5 * time.Second
+const ResourceCommitTimeout = 5 * time.Second
 
 func ResourceCommitContext(ctx context.Context) (context.Context, context.CancelFunc) {
-	return context.WithTimeout(context.WithoutCancel(ctx), resourceCommitTimeout)
-}
-
-func (s *Server) SettleFence(ctx context.Context, settle func(context.Context) error) {
-	commit, cancel := ResourceCommitContext(ctx)
-	defer cancel()
-	if err := settle(commit); err != nil {
-		s.Log.Warn("retained resource fence not settled", "error", err.Error())
-	}
+	return context.WithTimeout(context.WithoutCancel(ctx), ResourceCommitTimeout)
 }
 
 const maxResourceList = 100
@@ -148,7 +134,7 @@ func (s *Server) SelectBoundPinSurface(ctx context.Context, x *Call, route *rout
 			attempt := routing.Attempt{ProviderID: p.ID, UpstreamModel: t.ProviderModel}
 			for i := range p.Slots {
 				slot := &p.Slots[i]
-				if bound != nil && (bound.SlotID != slot.ID || !sameCredential(bound.CredentialID, slot.CredentialID)) {
+				if bound != nil && (bound.SlotID != slot.ID || !SameCredential(bound.CredentialID, slot.CredentialID)) {
 					continue
 				}
 				if qualifiesSlot(&p, slot, t.ProviderModel) && s.slotAvailable(x, attempt, &p, slot) && !s.cooling(ctx, p.ID, slot) {
@@ -193,7 +179,7 @@ func (s *Server) SelectBoundPinSurface(ctx context.Context, x *Call, route *rout
 	}
 	for i := range provider.Slots {
 		slot := &provider.Slots[i]
-		if bound != nil && (bound.SlotID != slot.ID || !sameCredential(bound.CredentialID, slot.CredentialID)) {
+		if bound != nil && (bound.SlotID != slot.ID || !SameCredential(bound.CredentialID, slot.CredentialID)) {
 			continue
 		}
 		if !qualifiesSlot(&provider, slot, attempt.UpstreamModel) {
@@ -215,45 +201,6 @@ func (s *Server) SelectBoundPinSurface(ctx context.Context, x *Call, route *rout
 	return nil, fault.ServerError(http.StatusServiceUnavailable, "upstream_unavailable", "No credential slot is currently able to serve `"+route.Slug+"`.")
 }
 
-func (s *Server) PinnedDo(ctx context.Context, x *Call, p *Pin, method, endpoint string, body []byte, contentType string) (*PinnedResponse, *AttemptFailure) {
-	exchange := s.beginPinned(ctx, x, p, method)
-	if err := exchange.bound.validateEndpoint(endpoint); err != nil {
-		return nil, exchange.fail(ClassConnect, nil)
-	}
-	var reader io.Reader
-	if body != nil {
-		reader = bytes.NewReader(body)
-	}
-	req, err := exchange.bound.request(ctx, method, endpoint, reader, make(http.Header))
-	if err != nil {
-		return nil, exchange.fail(ClassConnect, nil)
-	}
-	if contentType != "" {
-		req.Header.Set("Content-Type", contentType)
-	}
-	req.Header.Set("User-Agent", "olp/gateway")
-	accept := "application/json"
-	if x.PinnedBinary {
-		accept = "application/binary"
-	}
-	req.Header.Set("Accept", accept)
-	if x.mode == "streaming" && (x.family == wire.GeminiInteractions || x.family == wire.Responses) {
-		req.Header.Set("Accept", "text/event-stream")
-	}
-	if err := exchange.bound.authenticate(ctx, req, body); err != nil {
-		if ctx.Err() != nil {
-			return nil, exchange.fail(ClassCancelled, nil)
-		}
-		return nil, exchange.fail(ClassCredential, nil)
-	}
-	maps.Copy(req.Header, x.PinnedHeaders)
-	// Skills use the GA contract the pinned SDK parses (id-addressed
-	// versions, latest_version_id). The dated beta header would opt
-	// into legacy response shapes with incompatible identities, so
-	// it is deliberately not sent.
-	return s.doPinnedRequest(ctx, p, exchange, req, openai.ParseErrorBody)
-}
-
 func UpstreamError(f *AttemptFailure) *fault.Error {
 	if f.upstream != nil && f.upstream.Message != "" {
 		return &fault.Error{Status: f.Status, Type: f.upstream.Type, Code: f.upstream.Code, Message: f.upstream.Message}
@@ -261,9 +208,9 @@ func UpstreamError(f *AttemptFailure) *fault.Error {
 	return fault.ServerError(http.StatusBadGateway, "upstream_error", "The provider could not complete the request.")
 }
 
-func (s *Server) StateBegin(w http.ResponseWriter, r *http.Request, family wire.Format) (*Call, keyauthority.Authority, bool) {
+func (s *Server) StateBegin(w http.ResponseWriter, r *http.Request, family wire.Format, requireProviderState bool) (*Call, keyauthority.Authority, bool) {
 	x := newCall(s.begin(w, r), family, callIdentity{actor: "api_key"}, callLineage{}, callWork{})
-	authority, ok := s.EnterCall(w, r, x, s.authenticateInference)
+	authority, ok := s.EnterCall(w, r, x, requireProviderState, s.authenticateInference)
 	return x, authority, !ok
 }
 
@@ -278,43 +225,6 @@ func (s *Server) ReserveState(ctx context.Context, x *Call, authority keyauthori
 	var e *fault.Error
 	x.lease, e = s.deps.Admission.ReserveKey(ctx, x.AdmissionAuthority(authority), x.clientSurface(), max(ResourceEstimate, x.estimate), overall, x.limitRoute())
 	return e
-}
-
-type StateRouteWording struct {
-	MissingRoute string
-	StrictRoute  string
-}
-
-func (s *Server) NativeStateRoute(x *Call, authority keyauthority.Authority, r *http.Request, requested string, wording StateRouteWording) (*routing.Route, *fault.Error) {
-	slug := cmp.Or(strings.TrimSpace(r.Header.Get(StateRouteHeader)), requested)
-	if slug == "" {
-		return nil, fault.InvalidRequest("missing_required_parameter", wording.MissingRoute, nil)
-	}
-	route, ok := x.Snapshot().FindRoute(slug)
-	if !ok {
-		return nil, fault.ModelNotFound(slug)
-	}
-	x.Route = &route
-	if !authority.Allows("inference", route.Slug, route.ProjectID, s.Now()) {
-		return nil, fault.PermissionError("route_forbidden", "This API key is not allowed to use the model `"+route.Slug+"`.")
-	}
-	if !slices.Contains(route.Operations, "batch") {
-		return nil, fault.InvalidRequest("invalid_request", "The model `"+route.Slug+"` does not allow batch operations.", nil)
-	}
-	if x.Strict() {
-		return nil, PolicyUnavailable("target_capability", wording.StrictRoute)
-	}
-	if e := x.GuardrailSurfaceGate(&route); e != nil {
-		return nil, e
-	}
-	return &route, nil
-}
-
-func (s *Server) NativeStatePin(ctx context.Context, x *Call, route *routing.Route) (*Pin, *fault.Error) {
-	surface := x.family.Surface()
-	return s.SelectPinSurface(ctx, x, route, "batch", surface, "unary", func(p *routing.Provider, model string) bool {
-		return p.Connector().Supports("batch", surface, "unary") && p.Supports(model, "batch", surface, "unary")
-	})
 }
 
 func (s *Server) ReserveStateAndSlot(ctx context.Context, x *Call, authority keyauthority.Authority, p *Pin, route *routing.Route) *fault.Error {

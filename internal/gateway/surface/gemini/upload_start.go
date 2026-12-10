@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
 	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/protocols/gemini"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
@@ -90,12 +91,12 @@ func parseStartBody(body []byte) (string, bool, *fault.Error) {
 }
 
 func (s stateSurface) startUpload(w http.ResponseWriter, r *http.Request) {
-	x, authority, done := s.kernel.StateBegin(w, r, wire.GeminiFile)
+	x, authority, done := s.kernel.StateBegin(w, r, wire.GeminiFile, true)
 	if done {
 		return
 	}
 	defer s.kernel.Gate.Release(r.Context())
-	route, err := s.kernel.NativeStateRoute(x, authority, r, "", stateRouteWording)
+	route, err := s.pinned.NativeStateRoute(x, authority, r, "", stateRouteWording)
 	if err != nil {
 		s.kernel.Refuse(x, w, err)
 		return
@@ -105,7 +106,7 @@ func (s stateSurface) startUpload(w http.ResponseWriter, r *http.Request) {
 		s.kernel.Refuse(x, w, err)
 		return
 	}
-	p, err := s.kernel.NativeStatePin(r.Context(), x, route)
+	p, err := s.pinned.NativeStatePin(r.Context(), x, route, "gemini")
 	if err != nil {
 		s.kernel.Refuse(x, w, err)
 		return
@@ -143,7 +144,7 @@ func (s stateSurface) declared(w http.ResponseWriter, r *http.Request) (declared
 	if err != nil {
 		return declaredUpload{}, err
 	}
-	body, err := s.kernel.ReadResourceBody(w, r)
+	body, err := s.pinned.ReadResourceBody(w, r)
 	if err != nil {
 		return declaredUpload{}, err
 	}
@@ -151,7 +152,7 @@ func (s stateSurface) declared(w http.ResponseWriter, r *http.Request) (declared
 	if err != nil {
 		return declaredUpload{}, err
 	}
-	if !s.store.Encrypted() {
+	if !s.contracts.Encrypted() {
 		return declaredUpload{}, fault.ServerError(http.StatusServiceUnavailable, "provider_state_unavailable", "Gemini upload sessions require encrypted resource storage.")
 	}
 	return declaredUpload{length: length, contentType: r.Header.Get("X-Goog-Upload-Header-Content-Type"), displayName: displayName, named: named}, nil
@@ -195,7 +196,7 @@ func (s stateSurface) storeSession(ctx context.Context, authority keyauthority.A
 	id := uuid.Must(uuid.NewV7())
 	commitCtx, stop := kernel.ResourceCommitContext(ctx)
 	defer stop()
-	resource, err := s.store.PutGeminiUploadSession(commitCtx, &resources.Resource{
+	resource, err := s.gemini.PutGeminiUploadSession(commitCtx, s.contracts, &resources.Resource{
 		UUID: id, Kind: resources.KindGeminiUpload, APIKeyID: authority.ID, RouteSlug: route.Slug,
 		ProviderID: p.Provider.ID, ProviderRevisionID: p.Provider.RevisionID, RouteRevisionID: route.RevisionID,
 		TargetID: p.Target.ID, SlotID: p.Slot.ID, CredentialID: p.Slot.CredentialID,

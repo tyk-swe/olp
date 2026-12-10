@@ -13,6 +13,7 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/batch"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
+	"github.com/tyk-swe/olp/internal/gateway/pinned"
 )
 
 var errUnsupportedBatchEndpoint = fault.InvalidRequest("unsupported_parameter", "The batch endpoint must be a supported operation.", new("endpoint"))
@@ -33,7 +34,7 @@ func batchLineOperation(source oif.Document) (string, wire.LineOperation, *fault
 func batchCompletionWindow(source oif.Document, vendor string) (batch.Window, *fault.Error) {
 	value, present := source.Root().Lookup("completion_window")
 	if !present {
-		return batch.Window{Label: "24h", Length: kernel.DefaultBatchCompletionWindow}, nil
+		return batch.Window{Label: "24h", Length: pinned.DefaultBatchCompletionWindow}, nil
 	}
 	raw, valid := value.Text()
 	if !valid {

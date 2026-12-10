@@ -88,7 +88,7 @@ func (s *accountService) createInvitation(r *http.Request, _ authz.Principal) (h
 	if err := httpkit.Decode(r, &input); err != nil {
 		return httpkit.Reply{}, err
 	}
-	address, err := email(input.Email)
+	address, err := NormalizeEmail(input.Email)
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
@@ -169,7 +169,7 @@ func (s *accountService) acceptInvitation(r *http.Request) (httpkit.Reply, error
 	if err := httpkit.Decode(r, &input); err != nil {
 		return httpkit.Reply{}, err
 	}
-	if err := admitAuth(s.access, s.secrets.auth, r, "invitation", input.Token); err != nil {
+	if err := AdmitAuth(s.access, s.secrets.auth, r, "invitation", input.Token); err != nil {
 		return httpkit.Reply{}, err
 	}
 	if err := password(input.Password); err != nil {
@@ -211,11 +211,11 @@ func (s *accountService) completeInvitationAcceptance(r *http.Request, tx pgx.Tx
 	if err := access.Audit(r.Context(), tx, r, authz.UserActor(userID), "invitation.accept", "invitation", id, "success"); err != nil {
 		return httpkit.Reply{}, err
 	}
-	return s.mfa.localSession(r, tx, userID)
+	return s.mfa.LocalSession(r, tx, userID)
 }
 
 func (s *accountService) requireInvitationLogin(r *http.Request, q database.Queryer) error {
-	enabled, err := isLocalLoginEnabled(r.Context(), s.access, q)
+	enabled, err := IsLocalLoginEnabled(r.Context(), s.access, q)
 	if err != nil {
 		return err
 	}

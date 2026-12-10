@@ -12,7 +12,6 @@ import (
 	"github.com/tyk-swe/olp/internal/export/sinks"
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/promotion"
-	"github.com/tyk-swe/olp/internal/promotion/project"
 )
 
 const (
@@ -20,12 +19,12 @@ const (
 	detail = "Export content-free durable facts; queued events and delivery history remain local."
 )
 
-func Planner(desired []Sink, names promotion.Names, bindings promotion.Bindings, credentials sinks.Credentials) promotion.Planner {
+func Planner(desired []Sink, names promotion.Names, bindings promotion.Bindings, vault promotion.Vault) promotion.Planner {
 	return promotion.Planner{
 		Claims: promotion.Map(promotion.Filter(desired, func(s Sink) bool { return s.Signed }), func(s Sink) promotion.Claim {
 			return promotion.Claim{Ref: s.ref(), Accept: acceptCredential}
 		}),
-		Authorize: func(_ context.Context, _ database.Queryer, principal authz.Principal) error {
+		Authorize: func(_ context.Context, _ database.Queryer, principal authz.Principal, _ promotion.Directory) error {
 			for _, s := range desired {
 				if err := principal.Authorize(operation(s.Owner)); err != nil {
 					return err
@@ -33,8 +32,8 @@ func Planner(desired []Sink, names promotion.Names, bindings promotion.Bindings,
 			}
 			return nil
 		},
-		Plan: func(ctx context.Context, q database.Queryer) ([]promotion.Item, error) {
-			return plan(ctx, q, desired, names, bindings, credentials)
+		Plan: func(ctx context.Context, q database.Queryer, directory promotion.Directory) ([]promotion.Item, error) {
+			return plan(ctx, q, directory, desired, names, bindings, vault)
 		},
 	}
 }
@@ -76,7 +75,7 @@ func (d destination) fresh(s Sink) bool {
 	return d.placeable(s) && !found
 }
 
-func plan(ctx context.Context, q database.Queryer, desired []Sink, names promotion.Names, bindings promotion.Bindings, credentials sinks.Credentials) ([]promotion.Item, error) {
+func plan(ctx context.Context, q database.Queryer, directory promotion.Directory, desired []Sink, names promotion.Names, bindings promotion.Bindings, vault promotion.Vault) ([]promotion.Item, error) {
 	if len(desired) == 0 {
 		return nil, nil
 	}
@@ -84,14 +83,10 @@ func plan(ctx context.Context, q database.Queryer, desired []Sink, names promoti
 	if err != nil {
 		return nil, err
 	}
-	projects, projectErr := project.ReadDirectory(ctx, q)
-	if projectErr != nil {
-		return nil, projectErr
-	}
-	at := destination{stored: index(current), projects: projects, names: names}
+	at := destination{stored: index(current), projects: directory, names: names}
 	planned, err := promotion.TryMapIndex(desired, func(i int, s Sink) ([]promotion.Item, error) {
 		active := len(current) + len(promotion.Filter(desired[:i+1], at.fresh))
-		return planSink(ctx, q, s, at, active, sealedBinding(bindings, s), credentials)
+		return planSink(ctx, q, s, at, active, sealedBinding(bindings, s), vault)
 	})
 	if err != nil {
 		return nil, err
@@ -109,12 +104,12 @@ func sealedBinding(bindings promotion.Bindings, s Sink) binding {
 	return binding{secret: sealed.Secret, bound: s.Signed && ok}
 }
 
-func planSink(ctx context.Context, q database.Queryer, s Sink, at destination, active int, credential binding, credentials sinks.Credentials) ([]promotion.Item, error) {
+func planSink(ctx context.Context, q database.Queryer, s Sink, at destination, active int, credential binding, vault promotion.Vault) ([]promotion.Item, error) {
 	if !at.placeable(s) {
 		return []promotion.Item{promotion.Conflict(kind, s.Name, "The owning project is not declared or present at the destination.")}, nil
 	}
 	current, found := at.stored[s.key()]
-	action, err := sinkAction(ctx, q, s, current, found, credential, credentials)
+	action, err := sinkAction(ctx, q, s, current, found, credential, vault)
 	if err != nil {
 		return nil, err
 	}
@@ -125,14 +120,14 @@ func planSink(ctx context.Context, q database.Queryer, s Sink, at destination, a
 	), nil
 }
 
-func sinkAction(ctx context.Context, q database.Queryer, s Sink, current stored, found bool, credential binding, credentials sinks.Credentials) (contract.ConfigurationPlanItemAction, error) {
+func sinkAction(ctx context.Context, q database.Queryer, s Sink, current stored, found bool, credential binding, vault promotion.Vault) (contract.ConfigurationPlanItemAction, error) {
 	if !found {
 		return contract.ConfigurationPlanItemActionCreate, nil
 	}
 	if !same(current.sink, s) {
 		return contract.ConfigurationPlanItemActionReplace, nil
 	}
-	rotation, err := rotate(ctx, q, s, current, credential, credentials)
+	rotation, err := rotate(ctx, q, s, current, credential, vault)
 	if err != nil {
 		return "", err
 	}
@@ -151,7 +146,7 @@ type rotation struct {
 	secret *string
 }
 
-func rotate(ctx context.Context, q database.Queryer, s Sink, current stored, credential binding, credentials sinks.Credentials) (rotation, error) {
+func rotate(ctx context.Context, q database.Queryer, s Sink, current stored, credential binding, vault promotion.Vault) (rotation, error) {
 	if !s.Signed {
 		return rotation{needed: current.credential != nil}, nil
 	}
@@ -161,14 +156,14 @@ func rotate(ctx context.Context, q database.Queryer, s Sink, current stored, cre
 	if current.credential == nil {
 		return rotation{needed: true, secret: &credential.secret}, nil
 	}
-	matches, err := credentials.Matches(ctx, q, *current.credential, credential.secret)
+	matches, err := sinks.Credentials(vault).Matches(ctx, q, *current.credential, credential.secret)
 	if err != nil || matches {
 		return rotation{}, err
 	}
 	return rotation{needed: true, secret: &credential.secret}, nil
 }
 
-func Applier(desired []Sink, bindings promotion.Bindings, credentials sinks.Credentials) promotion.Applier {
+func Applier(desired []Sink, bindings promotion.Bindings, vault promotion.Vault, directory promotion.Directory) promotion.Applier {
 	return func(ctx context.Context, tx pgx.Tx, principal authz.Principal) error {
 		if len(desired) == 0 {
 			return nil
@@ -177,13 +172,9 @@ func Applier(desired []Sink, bindings promotion.Bindings, credentials sinks.Cred
 		if err != nil {
 			return err
 		}
-		projects, projectErr := project.ReadDirectory(ctx, tx)
-		if projectErr != nil {
-			return projectErr
-		}
 		existing := index(current)
 		for _, s := range desired {
-			if err := applySink(ctx, tx, principal, s, existing, projects, sealedBinding(bindings, s), credentials); err != nil {
+			if err := applySink(ctx, tx, principal, s, existing, directory, sealedBinding(bindings, s), vault); err != nil {
 				return err
 			}
 		}
@@ -191,13 +182,13 @@ func Applier(desired []Sink, bindings promotion.Bindings, credentials sinks.Cred
 	}
 }
 
-func applySink(ctx context.Context, tx pgx.Tx, principal authz.Principal, s Sink, existing map[key]stored, projects promotion.Directory, credential binding, credentials sinks.Credentials) error {
+func applySink(ctx context.Context, tx pgx.Tx, principal authz.Principal, s Sink, existing map[key]stored, projects promotion.Directory, credential binding, vault promotion.Vault) error {
 	projectID, err := owningProject(s.Owner, projects, principal)
 	if err != nil {
 		return err
 	}
 	current, found := existing[s.key()]
-	change, rotateErr := rotate(ctx, tx, s, current, credential, credentials)
+	change, rotateErr := rotate(ctx, tx, s, current, credential, vault)
 	if rotateErr != nil {
 		return rotateErr
 	}
@@ -208,7 +199,7 @@ func applySink(ctx context.Context, tx pgx.Tx, principal authz.Principal, s Sink
 	if writeErr != nil || !change.needed {
 		return writeErr
 	}
-	return credentials.Replace(ctx, tx, id, change.secret)
+	return sinks.Credentials(vault).Replace(ctx, tx, id, change.secret)
 }
 
 func owningProject(owner Owner, projects promotion.Directory, principal authz.Principal) (*string, error) {

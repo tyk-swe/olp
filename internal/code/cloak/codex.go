@@ -10,12 +10,10 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
+	"github.com/tyk-swe/olp/internal/code"
 )
 
 const (
-	codexVersion       = "0.154.0"
-	codexTUIOriginator = "codex-tui"
-	codexUserAgent     = "codex-tui/" + codexVersion + " (Mac OS 26.5.2; arm64) iTerm.app/3.6.11 (codex-tui; " + codexVersion + ")"
 	codexHTTPBeta      = "responses=experimental"
 	codexWebSocketBeta = "responses_websockets=2026-02-06"
 	codexDefaultPrompt = "You are a helpful coding assistant."
@@ -90,12 +88,12 @@ func buildCodexHeaders(input RequestInput, sessionID, model, tier, turnState str
 	delHeaderCI(h, "X-Codex-Turn-State")
 	delHeaderCI(h, "X-Codex-Routing-Hint")
 
-	h.Set("User-Agent", codexUserAgent)
-	h.Set("Originator", codexTUIOriginator)
+	h.Set("User-Agent", code.CodexTUIUserAgent)
+	h.Set("Originator", code.CodexTUIOriginator)
 	if v := strings.TrimSpace(getHeaderCI(input.Headers, "Version")); v != "" {
 		h.Set("Version", v)
 	} else {
-		h.Set("Version", codexVersion)
+		h.Set("Version", code.CodexTUIVersion)
 	}
 	if input.IsWebSocket {
 		h.Set("Openai-Beta", codexWebSocketBeta)

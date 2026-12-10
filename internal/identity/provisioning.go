@@ -53,7 +53,7 @@ func parseProvisionInput(r *http.Request) (provisionInput, error) {
 	if err != nil {
 		return provisionInput{}, err
 	}
-	address, err := email(raw.Email)
+	address, err := NormalizeEmail(raw.Email)
 	if err != nil {
 		return provisionInput{}, err
 	}
@@ -76,7 +76,7 @@ func parseProvisionInput(r *http.Request) (provisionInput, error) {
 	}, nil
 }
 
-func lookupProvisionedUser(ctx context.Context, tx pgx.Tx, source, external string) (string, bool, error) {
+func LookupProvisionedUser(ctx context.Context, tx pgx.Tx, source, external string) (string, bool, error) {
 	var userID, management string
 	err := tx.QueryRow(ctx, "SELECT pu.user_id::text,u.role_management FROM olp.provisioned_users pu JOIN olp.users u ON u.id=pu.user_id WHERE pu.source=$1 AND pu.external_id=$2 FOR UPDATE", source, external).Scan(&userID, &management)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -91,7 +91,7 @@ func lookupProvisionedUser(ctx context.Context, tx pgx.Tx, source, external stri
 	return userID, true, nil
 }
 
-func ensureProvisionEmailAvailable(ctx context.Context, tx pgx.Tx, address, excludeUserID string) error {
+func EnsureProvisionEmailAvailable(ctx context.Context, tx pgx.Tx, address, excludeUserID string) error {
 	var taken bool
 	var err error
 	if excludeUserID != "" {
@@ -139,11 +139,11 @@ func (s *accountService) provisionUser(r *http.Request, _ authz.Principal) (http
 }
 
 func (s *accountService) applyProvisionUser(r *http.Request, tx pgx.Tx, p authz.Principal, input provisionInput) (httpkit.Reply, access.Event, error) {
-	existingID, mapped, err := lookupProvisionedUser(r.Context(), tx, input.source, input.externalID)
+	existingID, mapped, err := LookupProvisionedUser(r.Context(), tx, input.source, input.externalID)
 	if err != nil {
 		return httpkit.Reply{}, access.Event{}, err
 	}
-	if err := ensureProvisionEmailAvailable(r.Context(), tx, input.email, existingID); err != nil {
+	if err := EnsureProvisionEmailAvailable(r.Context(), tx, input.email, existingID); err != nil {
 		return httpkit.Reply{}, access.Event{}, err
 	}
 	userID, err := upsertProvisionedUser(r.Context(), tx, input, existingID, mapped)
@@ -154,11 +154,11 @@ func (s *accountService) applyProvisionUser(r *http.Request, tx pgx.Tx, p authz.
 		return httpkit.Reply{}, access.Event{}, err
 	}
 	if !input.active || input.role != "owner" {
-		if err := retireIssuedInvitations(r.Context(), tx, r, userID, p.Actor(), p.UserID()); err != nil {
+		if err := RetireIssuedInvitations(r.Context(), tx, r, userID, p.Actor(), p.UserID()); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
 	}
-	if err := EnsureUsableOwner(r.Context(), tx, s.access.LocalLoginDisabled()); err != nil {
+	if err := s.ownerCheck(r.Context(), tx, s.access.LocalLoginDisabled()); err != nil {
 		return httpkit.Reply{}, access.Event{}, err
 	}
 	u, err := access.ScanUser(tx.QueryRow(r.Context(), "SELECT "+access.UserColumns+" FROM olp.users u WHERE id=$1", userID))
@@ -178,7 +178,7 @@ func (s *accountService) deprovisionUser(r *http.Request, _ authz.Principal) (ht
 		return httpkit.Reply{}, err
 	}
 	return access.Transact(s.access, r, func(tx pgx.Tx, _ authz.Principal) (string, error) {
-		userID, mapped, err := lookupProvisionedUser(r.Context(), tx, source, external)
+		userID, mapped, err := LookupProvisionedUser(r.Context(), tx, source, external)
 		if err != nil {
 			return "", err
 		}
@@ -196,10 +196,10 @@ func (s *accountService) deprovisionUser(r *http.Request, _ authz.Principal) (ht
 		if _, err := tx.Exec(r.Context(), "DELETE FROM olp.sessions WHERE user_id=$1", userID); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
-		if err := retireIssuedInvitations(r.Context(), tx, r, userID, p.Actor(), p.UserID()); err != nil {
+		if err := RetireIssuedInvitations(r.Context(), tx, r, userID, p.Actor(), p.UserID()); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
-		if err := EnsureUsableOwner(r.Context(), tx, s.access.LocalLoginDisabled()); err != nil {
+		if err := s.ownerCheck(r.Context(), tx, s.access.LocalLoginDisabled()); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
 		return httpkit.Reply{Status: 204}, access.Event{Action: "user.deprovision", Resource: "user", ID: userID}, nil

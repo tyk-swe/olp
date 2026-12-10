@@ -30,11 +30,11 @@ func TestStrictLiveRelayKeepsPolicyFailureWhenDeliveryStops(t *testing.T) {
 	x.Route = &routing.Route{Fidelity: routing.RouteFidelity{Mode: routing.FidelityStrict}}
 	st := liveRelay{x: x}
 	_, complete, err := st.finalize(duplex.Result{
-		FirstErr:       errLiveAuthority,
+		FirstErr:       duplex.ErrAuthority,
 		CloseCode:      websocket.StatusPolicyViolation,
 		DeliveryFailed: true,
 	})
-	if complete || !errors.Is(err, errLiveAuthority) {
+	if complete || !errors.Is(err, duplex.ErrAuthority) {
 		t.Fatalf("session complete = %v, error = %v, want policy failure", complete, err)
 	}
 }

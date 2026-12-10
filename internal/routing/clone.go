@@ -8,6 +8,7 @@ import (
 	"github.com/tyk-swe/olp/internal/code"
 	"github.com/tyk-swe/olp/internal/domain/agent"
 	"github.com/tyk-swe/olp/internal/domain/ptr"
+	"github.com/tyk-swe/olp/internal/limits"
 )
 
 // Clone owns all published configuration values. Derived contracts are omitted
@@ -177,7 +178,10 @@ func cloneRoute(r Route) Route {
 	r.Behavior = cloneBehavior(r.Behavior)
 	return r
 }
-func cloneBehavior(b Behavior) Behavior {
+func cloneBehavior(behavior Behavior) Behavior {
+	b := behavior
+	b.RunLimits = cloneRunLimits(behavior.RunLimits)
+	b.Toolsets = slices.Clone(behavior.Toolsets)
 	b.Cache = ptr.Clone(b.Cache)
 	if b.Cache != nil {
 		b.Cache.Operations = slices.Clone(b.Cache.Operations)
@@ -213,6 +217,19 @@ func cloneBehavior(b Behavior) Behavior {
 	}
 	return b
 }
+func cloneRunLimits(bounds *limits.WorkflowBounds) *limits.WorkflowBounds {
+	if bounds == nil {
+		return nil
+	}
+	return &limits.WorkflowBounds{
+		MaxIterations:      ptr.Clone(bounds.MaxIterations),
+		MaxToolCalls:       ptr.Clone(bounds.MaxToolCalls),
+		MaxDurationSeconds: ptr.Clone(bounds.MaxDurationSeconds),
+		MaxConcurrentRuns:  ptr.Clone(bounds.MaxConcurrentRuns),
+		MaxRunCost:         ptr.Clone(bounds.MaxRunCost),
+	}
+}
+
 func clonePredicate(p Predicate) Predicate {
 	p.Operations = slices.Clone(p.Operations)
 	p.MinInputTokens = ptr.Clone(p.MinInputTokens)

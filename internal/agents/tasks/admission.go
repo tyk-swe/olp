@@ -30,8 +30,8 @@ func rateRequests(authority keyauthority.Authority) []admission.Request {
 	if agent := authority.DelegationAgentLimits; agent != nil {
 		requests = append(requests, rateRequest(agent.LookupID, agent.Limits.RequestsPerMinute, agent.Limits.MaxConcurrency))
 	}
-	if authority.BudgetGroupID != nil {
-		requests = append(requests, rateRequest(limits.BudgetGroupLookup(*authority.BudgetGroupID), authority.BudgetGroupRPM, authority.BudgetGroupConcurrency))
+	if authority.BudgetGroup.ID != nil {
+		requests = append(requests, rateRequest(limits.BudgetGroupLookup(*authority.BudgetGroup.ID), authority.BudgetGroup.Limits.RequestsPerMinute, authority.BudgetGroup.Limits.MaxConcurrency))
 	}
 	merged := make([]admission.Request, 0, len(requests))
 	for _, request := range requests {

@@ -21,7 +21,6 @@ import (
 	"github.com/tyk-swe/olp/internal/guardrails"
 	"github.com/tyk-swe/olp/internal/projects"
 	"github.com/tyk-swe/olp/internal/promotion"
-	"github.com/tyk-swe/olp/internal/promotion/project"
 	"github.com/tyk-swe/olp/internal/routes"
 )
 
@@ -139,12 +138,8 @@ func sameSlot(a, b Attachment) bool {
 		(!toolset || strings.EqualFold(a.Policy.Project, b.Policy.Project))
 }
 
-func PolicyApplier(desired Section) promotion.Applier {
+func PolicyApplier(desired Section, directory promotion.Directory) promotion.Applier {
 	return func(ctx context.Context, tx pgx.Tx, p authz.Principal) error {
-		directory, err := project.ReadDirectory(ctx, tx)
-		if err != nil {
-			return err
-		}
 		if err := promotion.Every(desired.Policies, func(policy Policy) error { return applyPolicy(ctx, tx, p, directory, policy) }); err != nil {
 			return err
 		}
@@ -152,12 +147,8 @@ func PolicyApplier(desired Section) promotion.Applier {
 	}
 }
 
-func ToolsetApplier(desired Section) promotion.Applier {
+func ToolsetApplier(desired Section, directory promotion.Directory) promotion.Applier {
 	return func(ctx context.Context, tx pgx.Tx, p authz.Principal) error {
-		directory, err := project.ReadDirectory(ctx, tx)
-		if err != nil {
-			return err
-		}
 		return promotion.Every(promotion.Filter(desired.Attachments, isToolset), func(a Attachment) error { return applyAttachment(ctx, tx, p, directory, a) })
 	}
 }

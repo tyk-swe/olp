@@ -40,7 +40,7 @@ func validateInteractionContract(encrypted bool, r *Resource, upstreamID string,
 	return nil
 }
 
-func (s *Store) PutInteractionContract(ctx context.Context, r *Resource, upstreamID string) (*Resource, error) {
+func (s *ContractStore) PutInteractionContract(ctx context.Context, r *Resource, upstreamID string) (*Resource, error) {
 	if err := validateInteractionContract(s.Encrypted(), r, upstreamID, time.Now()); err != nil {
 		return nil, err
 	}
@@ -74,7 +74,7 @@ func (s *Store) PutInteractionContract(ctx context.Context, r *Resource, upstrea
 	})
 }
 
-func (s *Store) ReadInteractionContract(ctx context.Context, owner, localID string) (*Resource, string, error) {
+func (s *ContractStore) ReadInteractionContract(ctx context.Context, owner, localID string) (*Resource, string, error) {
 	r, payload, err := s.readSealedContract(ctx, KindInteraction, owner, localID, 1024, func(r *Resource) bool {
 		return r.ContractVersion != nil && *r.ContractVersion == InteractionContract &&
 			r.UpstreamID == r.UUID.String() && interactionState(r.State)
@@ -89,8 +89,8 @@ func (s *Store) ReadInteractionContract(ctx context.Context, owner, localID stri
 	return r, native.UpstreamID, nil
 }
 
-func (s *Store) ObserveInteraction(ctx context.Context, owner, localID, status string, evidence usage.AttemptUsage, now time.Time) (ingest.Persisted, error) {
-	if !interactionState(status) || status == StateDeleted {
+func (s *ContractStore) ObserveInteraction(ctx context.Context, owner, localID, status string, evidence usage.AttemptUsage, now time.Time) (ingest.Persisted, error) {
+	if !s.Encrypted() || !interactionState(status) || status == StateDeleted {
 		return ingest.Persisted{}, ErrContract
 	}
 	parsedKind, id, err := ParseLocalID(localID)
@@ -127,12 +127,15 @@ func (s *Store) ObserveInteraction(ctx context.Context, owner, localID, status s
 	})
 }
 
-func (s *Store) DeleteInteractionContract(ctx context.Context, owner, localID string) error {
+func (s *ContractStore) DeleteInteractionContract(ctx context.Context, owner, localID string) error {
+	if !s.Encrypted() {
+		return ErrContract
+	}
 	parsedKind, id, err := ParseLocalID(localID)
 	if err != nil || parsedKind != KindInteraction {
 		return ErrNotFound
 	}
-	return s.withTx(ctx, func(tx pgx.Tx) error {
+	return withTx(ctx, s.pool, func(tx pgx.Tx) error {
 		if err := authorizeOwner(ctx, tx, owner); err != nil {
 			return err
 		}

@@ -11,6 +11,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
+	"github.com/tyk-swe/olp/internal/gateway/pinned"
 	"github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/resources"
 )
@@ -26,48 +27,23 @@ type geminiStateResource struct {
 type geminiStateResourceCall func(context.Context, *kernel.Call, authority.Authority, *resources.Resource, *kernel.Pin) *fault.Error
 
 func (s stateSurface) stateResourceCall(w http.ResponseWriter, r *http.Request, descriptor geminiStateResource, use kernel.RetainedUse, op geminiStateResourceCall) {
-	x, authority, done := s.kernel.StateBegin(w, r, descriptor.family)
-	if done {
-		return
+	lookup := pinned.ResourceLookup{
+		Kind: descriptor.kind, ID: strings.TrimPrefix(r.PathValue("name"), descriptor.prefix),
+		Missing:    "No Gemini " + descriptor.noun + " with this name exists for this key.",
+		Unreadable: "The Gemini " + descriptor.noun + " mapping could not be read.",
 	}
-	defer s.kernel.Gate.Release(r.Context())
-	missing := func() *fault.Error {
-		return fault.NotFoundError("not_found", "No Gemini "+descriptor.noun+" with this name exists for this key.")
-	}
-	localID := strings.TrimPrefix(r.PathValue("name"), descriptor.prefix)
-	res, err := s.store.Get(r.Context(), descriptor.kind, authority.ID, localID)
-	if errors.Is(err, resources.ErrNotFound) {
-		s.kernel.Refuse(x, w, missing())
-		return
-	}
-	if err != nil {
-		s.kernel.Refuse(x, w, fault.ServerError(http.StatusInternalServerError, "internal_error", "The Gemini "+descriptor.noun+" mapping could not be read."))
-		return
-	}
-	p, route, pinErr := s.kernel.ResolveResource(r.Context(), x, authority, res, "batch", use)
-	if pinErr != nil {
-		s.kernel.Refuse(x, w, pinErr)
-		return
-	}
-	if !p.Provider.Connector().Supports("batch", "gemini", "unary") || !p.Provider.Supports(p.Model, "batch", "gemini", "unary") {
-		s.kernel.Refuse(x, w, missing())
-		return
-	}
-	if route.Fidelity.Strict() {
-		s.kernel.Refuse(x, w, kernel.PolicyUnavailable("target_capability", "Strict routes do not serve Gemini "+descriptor.plural+"."))
-		return
-	}
-	x.Route = route
-	ctx, cancel := s.kernel.StateDeadline(r.Context(), route)
-	defer cancel()
-	defer s.kernel.ResourceSettle(ctx, x, p)
-	if err := s.gates(ctx, x, authority, p, route, false); err != nil {
-		s.kernel.Refuse(x, w, err)
-		return
-	}
-	if err := op(ctx, x, authority, res, p); err != nil {
-		s.kernel.Refuse(x, w, err)
-	}
+	s.pinned.ServeResource(w, r, descriptor.family, true, s.kernel.StateBegin, func(ctx context.Context, x *kernel.Call, key authority.Authority) (pinned.ResourceTarget, *fault.Error) {
+		target, err := s.pinned.ResolveStateResource(ctx, x, key, lookup, "gemini", use)
+		if err != nil {
+			return pinned.ResourceTarget{}, err
+		}
+		if target.Route.Fidelity.Strict() {
+			return pinned.ResourceTarget{}, kernel.PolicyUnavailable("target_capability", "Strict routes do not serve Gemini "+descriptor.plural+".")
+		}
+		return target, nil
+	}, func(ctx context.Context, x *kernel.Call, key authority.Authority, target pinned.ResourceTarget) *fault.Error {
+		return op(ctx, x, key, target.Resource, target.Pin)
+	})
 }
 
 type geminiStateList struct {
@@ -80,7 +56,7 @@ type geminiStateList struct {
 }
 
 func (s stateSurface) listStateResources(w http.ResponseWriter, r *http.Request, descriptor geminiStateList) {
-	x, authority, done := s.kernel.StateBegin(w, r, descriptor.family)
+	x, authority, done := s.kernel.StateBegin(w, r, descriptor.family, true)
 	if done {
 		return
 	}
@@ -90,7 +66,7 @@ func (s stateSurface) listStateResources(w http.ResponseWriter, r *http.Request,
 		s.kernel.Refuse(x, w, cursorErr)
 		return
 	}
-	rows, continuation, listErr := s.kernel.ListedResourcePage(authority.ID, "pageToken", pageSize, pageToken, func(cursor resources.ListCursor, count int) ([]*resources.Resource, *fault.Error) {
+	rows, continuation, listErr := s.pinned.ListedResourcePage(authority.ID, "pageToken", pageSize, pageToken, func(cursor resources.ListCursor, count int) ([]*resources.Resource, *fault.Error) {
 		listed, err := s.store.ListKindsPage(r.Context(), []string{descriptor.kind}, authority.ID, count, cursor, false)
 		if errors.Is(err, resources.ErrNotFound) {
 			param := "pageToken"
@@ -101,7 +77,7 @@ func (s stateSurface) listStateResources(w http.ResponseWriter, r *http.Request,
 		}
 		return listed, nil
 	}, func(row *resources.Resource) *fault.Error {
-		return s.kernel.AuthorizeListedResource(r.Context(), authority, row)
+		return s.pinned.AuthorizeListedResource(r.Context(), authority, row)
 	})
 	if listErr != nil {
 		s.kernel.Refuse(x, w, listErr)

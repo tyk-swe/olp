@@ -10,7 +10,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/domain/ptr"
 	"github.com/tyk-swe/olp/internal/promotion"
-	"github.com/tyk-swe/olp/internal/resources/retrieval"
+	"github.com/tyk-swe/olp/internal/retrieval"
 )
 
 const (

@@ -10,6 +10,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/retained"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
+	"github.com/tyk-swe/olp/internal/gateway/pinned"
 	"github.com/tyk-swe/olp/internal/resources"
 	"github.com/tyk-swe/olp/internal/usage"
 )
@@ -34,22 +35,22 @@ type retainedAnswer struct {
 	referenceErr error
 }
 
-func Dispatch(k *kernel.Server, store *resources.Store) func(http.ResponseWriter, *http.Request, kernel.RetainedDispatchRequest) int {
-	s := surface{kernel: k, store: store}
+func Dispatch(k *kernel.Server, service *pinned.Service, store *resources.Store, lifecycle *resources.LifecycleStore, retained *resources.RetainedStore) func(http.ResponseWriter, *http.Request, pinned.RetainedDispatchRequest) int {
+	s := surface{kernel: k, pinned: service, store: store, lifecycle: lifecycle, retained: retained}
 	return s.dispatch
 }
 
-func (s surface) dispatch(w http.ResponseWriter, r *http.Request, req kernel.RetainedDispatchRequest) int {
+func (s surface) dispatch(w http.ResponseWriter, r *http.Request, req pinned.RetainedDispatchRequest) int {
 	x, p, e, resource, parent, endpoint, body, contentType, lifecycle, fail := req.Call, req.Pin, req.Endpoint, req.Resource, req.Parent, req.URL, req.Body, req.ContentType, req.Lifecycle, req.Fail
 	deletion := e.Action == "delete" && resource.Kind == "context_cache"
 	fence, err := s.dispatchFence(r.Context(), resource, lifecycle, deletion)
 	if err != nil {
-		s.kernel.SettleFence(r.Context(), fence.Reject)
+		s.pinned.SettleFence(r.Context(), fence.Reject)
 		fail(fault.ServerError(503, "provider_state_unavailable", "The deletion intent could not be committed."))
 		return 503
 	}
 	if deletion {
-		defer s.kernel.SettleFence(r.Context(), fence.Close)
+		defer s.pinned.SettleFence(r.Context(), fence.Close)
 	}
 	c := retainedExchange{surface: s, x: x, endpoint: e, resource: resource, parent: parent, fence: fence, deletion: deletion}
 
@@ -60,7 +61,7 @@ func (s surface) dispatch(w http.ResponseWriter, r *http.Request, req kernel.Ret
 		return refusal.Status
 	}
 	defer func() { _ = native.Body.Close() }()
-	response, readErr := native.ReadBody(s.kernel.RetainedResponseLimit())
+	response, readErr := native.ReadBody(s.pinned.RetainedResponseLimit())
 	if readErr != nil || native.StatusCode < 200 || native.StatusCode >= 300 {
 		fail(fault.ServerError(502, "provider_protocol_error", "The provider returned an unsupported resource response."))
 		return 502
@@ -94,7 +95,7 @@ func (s surface) dispatchFence(ctx context.Context, resource *resources.Resource
 	if !deletion {
 		return lifecycle, nil
 	}
-	return s.store.BeginDeletion(ctx, resource)
+	return s.lifecycle.BeginDeletion(ctx, resource)
 }
 
 func (c retainedExchange) refused(ctx context.Context, headers http.Header, failure *kernel.AttemptFailure) *fault.Error {
@@ -107,14 +108,11 @@ func (c retainedExchange) refused(ctx context.Context, headers http.Header, fail
 		failure.Status >= http.StatusBadRequest && failure.Status < http.StatusInternalServerError {
 		headers.Set(kernel.HeaderMutationStatus, "not_accepted")
 	}
+	public := pinned.RetainedPublicError(kernel.UpstreamError(failure), failure.Status)
 	if c.resource != nil && e.Action != "create" && failure.Status == http.StatusNotFound {
-		commit, cancel := kernel.ResourceCommitContext(ctx)
-		defer cancel()
-		if removeErr := c.surface.store.Tombstone(commit, c.resource.ID); removeErr == nil {
-			return fault.NotFoundError("not_found", "No resource with this identifier exists for this key.")
-		}
+		return c.surface.pinned.ReconcileNotFound(ctx, c.resource.ID, retainedMissing(), public)
 	}
-	return kernel.RetainedPublicError(kernel.UpstreamError(failure), failure.Status)
+	return public
 }
 
 func recordRejection(ctx context.Context, fence *resources.Lifecycle, failure *kernel.AttemptFailure) (bool, *fault.Error) {
@@ -134,7 +132,7 @@ func (c retainedExchange) answer(native *kernel.PinnedResponse, body []byte, com
 	if c.endpoint.Action == "content" {
 		return a
 	}
-	parsed, parseErr := oif.ParseJSON(c.document(native, body), oif.Limits{MaxBytes: kernel.RetainedBodyLimit})
+	parsed, parseErr := oif.ParseJSON(c.document(native, body), oif.Limits{MaxBytes: pinned.RetainedBodyLimit})
 	rewrite, referenceErr := c.references(parsed, parseErr)
 	return retainedAnswer{native: native, body: body, commit: commit, parsed: parsed, parseErr: parseErr, rewrite: rewrite, referenceErr: referenceErr}
 }
@@ -161,7 +159,7 @@ func (c retainedExchange) references(parsed oif.Document, parseErr error) (retai
 func (c retainedExchange) forget(w http.ResponseWriter, a retainedAnswer) (bool, *fault.Error) {
 	s := c.surface
 	if a.parseErr == nil && a.parsed.Root().Kind() == oif.Object && a.referenceErr == nil {
-		_ = kernel.ObserveRetainedUsage(a.native.Exchange, a.parsed, false)
+		_ = pinned.ObserveRetainedUsage(a.native.Exchange, a.parsed, false)
 		a.native.Exchange.Complete(kernel.ClassSuccess)
 	}
 	if putErr := s.store.Tombstone(a.commit, c.resource.ID); putErr != nil {
@@ -176,7 +174,7 @@ func (c retainedExchange) forget(w http.ResponseWriter, a retainedAnswer) (bool,
 		return false, nil
 	}
 	observation, observeErr := resources.ObserveRetained(c.resource, c.endpoint, a.parsed, s.kernel.Now())
-	if observeErr != nil || s.store.RecordRetainedObservation(a.commit, c.resource, observation, nil) != nil {
+	if observeErr != nil || s.retained.RecordRetainedObservation(a.commit, c.resource, observation, nil) != nil {
 		return false, fault.ServerError(503, "provider_state_unavailable", "Deletion evidence could not be committed.")
 	}
 	s.kernel.WriteStateJSONStatus(w, c.x, nil, a.native.StatusCode, a.native.Exchange)
@@ -185,7 +183,7 @@ func (c retainedExchange) forget(w http.ResponseWriter, a retainedAnswer) (bool,
 
 func (c retainedExchange) deliverContent(w http.ResponseWriter, a retainedAnswer) int {
 	k, x, native, response := c.surface.kernel, c.x, a.native, a.body
-	_ = kernel.ObserveRetainedUsage(native.Exchange, oif.Document{}, false)
+	_ = pinned.ObserveRetainedUsage(native.Exchange, oif.Document{}, false)
 	native.Exchange.Complete(kernel.ClassSuccess)
 	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(fault.ResponseWriteTimeout))
 	w.Header().Set("Content-Type", "application/octet-stream")
@@ -287,10 +285,10 @@ func (c retainedExchange) record(ctx context.Context, a retainedAnswer, creation
 		return nil, refusal
 	}
 	if e.Action != "delete" {
-		_ = kernel.ObserveRetainedUsage(native.Exchange, a.parsed, false)
+		_ = pinned.ObserveRetainedUsage(native.Exchange, a.parsed, false)
 		native.Exchange.Complete(kernel.ClassSuccess)
 	}
-	if s.store.RecordRetainedObservation(a.commit, resource, observation, nil) != nil {
+	if s.retained.RecordRetainedObservation(a.commit, resource, observation, nil) != nil {
 		return nil, fault.ServerError(503, "provider_state_unavailable", "Resource usage evidence could not be committed.")
 	}
 	if e.Metered && (e.Action == "update" || e.Action == "patch") {
@@ -330,16 +328,16 @@ func (s surface) persistResult(ctx context.Context, r *resources.Resource, e ret
 		return nil
 	}
 	if e.Action != "create" {
-		save := s.store.SaveRetainedResult
+		save := s.retained.SaveRetainedResult
 		if e.Metered && (e.Action == "update" || e.Action == "patch") {
-			save = s.store.SaveRetainedMutationResult
+			save = s.retained.SaveRetainedMutationResult
 		}
 		if err := save(ctx, r); err != nil {
 			return err
 		}
 	}
 	if e.Operation == "fine_tuning" {
-		return s.store.DiscoverRetainedModels(ctx, r, source)
+		return s.retained.DiscoverRetainedModels(ctx, r, source)
 	}
 	return nil
 }

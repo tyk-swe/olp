@@ -21,20 +21,20 @@ type mediaPlane struct {
 	spool     *staging.Spool
 	transport *transport.Transport
 	service   *jobs.Service
-	closer    namedCloser
 }
 
-func newMediaPlane(c Config, pool *pgxpool.Pool, policy *egress.Policy, credentials release.Credentials, gaps *atomic.Uint64, log *slog.Logger) (mediaPlane, error) {
-	spool, err := staging.NewSpool(c.spoolDirectory(), c.MediaSpoolCapacityBytes, log)
+func newMediaPlane(c Config, pool *pgxpool.Pool, policy *egress.Policy, credentials release.Credentials, gaps *atomic.Uint64, life *lifecycle, log *slog.Logger) (mediaPlane, error) {
+	spool, err := staging.NewSpool(c.Media.spoolDirectory(), c.Media.SpoolCapacityBytes, log)
 	if err != nil {
 		return mediaPlane{}, err
 	}
+	life.addResource("media spool", func(context.Context) error { return spool.Close() })
 	mediaTransport := transport.New(transport.Deps{
 		Client:           policy.Client(kernel.UpstreamHeaderTimeout),
 		Auth:             connectors.NewAuth(policy, os.Getenv),
 		Egress:           policy,
 		Spool:            spool,
-		MaxResponseBytes: c.ProviderMaxResponseBytes,
+		MaxResponseBytes: c.Egress.MaxResponseBytes,
 		Log:              log,
 	})
 	return mediaPlane{
@@ -48,6 +48,5 @@ func newMediaPlane(c Config, pool *pgxpool.Pool, policy *egress.Policy, credenti
 			Log:         log,
 			Now:         time.Now,
 		}),
-		closer: namedCloser{name: "media spool", close: func(context.Context) error { return spool.Close() }},
 	}, nil
 }

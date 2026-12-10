@@ -1,4 +1,4 @@
-// Package duplexcontract compiles the native-only duplex profiles admitted
+// Package duplex compiles the native-only duplex profiles admitted
 // by strict routes for providers whose realtime wire is not the OpenAI
 // WebSocket contract. Event payloads stay opaque native frames. The package
 // owns only the setup fields each profile must gate (route model binding and

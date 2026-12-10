@@ -17,6 +17,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
+	"github.com/tyk-swe/olp/internal/gateway/refs"
 	"github.com/tyk-swe/olp/internal/resources"
 	"github.com/tyk-swe/olp/internal/usage"
 )
@@ -59,12 +60,8 @@ func (s surface) storedResponseUpstreamError(ctx context.Context, localID string
 	return fault.NotFoundError("not_found", "No stored response with this identifier exists for this key.")
 }
 
-func StreamStoredResponse(k *kernel.Server, store *resources.Store, ctx context.Context, w http.ResponseWriter, x *kernel.Call, res *resources.Resource, p *kernel.Pin, query url.Values) *fault.Error {
-	return (surface{kernel: k, store: store}).streamStoredResponse(ctx, w, x, res, p, query)
-}
-
-func (s surface) streamStoredResponse(ctx context.Context, w http.ResponseWriter, x *kernel.Call, res *resources.Resource, p *kernel.Pin, query url.Values) *fault.Error {
-	projection, refusal := storedStreamProjection(x, res, p)
+func (s surface) streamStoredResponse(ctx context.Context, w http.ResponseWriter, x *kernel.Call, res *resources.Resource, contract *kernel.StoredResponseContract, p *kernel.Pin, query url.Values) *fault.Error {
+	projection, refusal := storedStreamProjection(res, contract, p)
 	if refusal != nil {
 		return refusal
 	}
@@ -100,7 +97,7 @@ func (s surface) streamStoredResponse(ctx context.Context, w http.ResponseWriter
 	return stream.end(ctx, streamErr, committed, seen)
 }
 
-func storedStreamProjection(x *kernel.Call, res *resources.Resource, p *kernel.Pin) (kernel.ResponseProjection, *fault.Error) {
+func storedStreamProjection(res *resources.Resource, contract *kernel.StoredResponseContract, p *kernel.Pin) (kernel.ResponseProjection, *fault.Error) {
 	projection := kernel.ResponseProjection{UpstreamID: res.UpstreamID, LocalID: res.ID, Route: res.RouteSlug}
 	if res.Kind != resources.KindStrictResponse {
 		return projection, nil
@@ -108,7 +105,7 @@ func storedStreamProjection(x *kernel.Call, res *resources.Resource, p *kernel.P
 	if !p.Provider.Supports(p.Model, "generation", "openai", "streaming") || !p.Provider.Connector().Supports("generation", "openai", "streaming") {
 		return kernel.ResponseProjection{}, fault.InvalidRequest("target_capability", "The retained provider has no qualified Responses stream contract.", nil)
 	}
-	previousUpstream, previousLocal, err := kernel.ResponseParentProjection(res, x.ResponseContract())
+	previousUpstream, previousLocal, err := responseParentProjection(res, contract)
 	if err != nil {
 		return kernel.ResponseProjection{}, fault.ServerError(http.StatusConflict, "provider_resource_unavailable", "The retained parent response cannot be reconstructed.")
 	}
@@ -202,7 +199,7 @@ func (t storedStream) emit(ctx context.Context, w http.ResponseWriter, frame []b
 }
 
 func (t storedStream) project(ctx context.Context, frame []byte) ([]byte, error) {
-	projected, _, err := kernel.ProjectStoredResponseFrame(frame, t.projection, t.strict(), func(upstream string) string {
+	projected, err := projectStoredResponseFrame(frame, t.projection, t.strict(), func(upstream string) string {
 		lookupCtx, stopLookup := kernel.ResourceCommitContext(ctx)
 		defer stopLookup()
 		return t.surface.kernel.PreviousResponseLocal(lookupCtx, t.resource.NativeIdentity(), nil, upstream)
@@ -210,9 +207,12 @@ func (t storedStream) project(ctx context.Context, frame []byte) ([]byte, error)
 	if err != nil || len(projected) > t.limit {
 		return nil, errors.New("retained response event could not be projected")
 	}
-	mapped, err := t.surface.kernel.MapStoredGenerationReferenceFrame(ctx, t.x, t.resource, projected)
-	if err != nil {
-		return nil, &localStreamRefusal{cause: err}
+	mapped := projected
+	if refs.FrameHasReferenceCandidate(projected) {
+		mapped, err = refs.ProjectFrame(projected, oif.Limits{MaxBytes: int(t.surface.kernel.Config.MaxEventBytes)}, t.surface.storedResultResolver(ctx, t.resource))
+		if err != nil {
+			return nil, &localStreamRefusal{cause: err}
+		}
 	}
 	if len(mapped) > t.limit {
 		return nil, &localStreamRefusal{cause: errors.New("projected retained response event exceeds byte limit")}
@@ -271,4 +271,52 @@ func (t storedStream) undelivered(committed bool) *fault.Error {
 	}
 	t.surface.kernel.Finish(t.x, &kernel.Outcome{Err: t.x.Failure, Committed: true}, http.StatusOK)
 	return nil
+}
+
+// The native stream codec has already validated the SSE event grammar and
+// bound its model. A non-strict resource read overlays only the response ID
+// and an echoed previous_response_id, which previous resolves to the caller's
+// local id ("" withholds it); untouched extensions and numeric lexemes stay
+// byte-identical.
+func projectStoredResponseFrame(frame []byte, projection kernel.ResponseProjection, strict bool, previous func(string) string) ([]byte, error) {
+	i := bytes.Index(frame, []byte("\ndata: "))
+	if i < 0 {
+		return nil, errors.New("response stream frame has no data")
+	}
+	payload := bytes.TrimSpace(frame[i+7:])
+	doc, err := oif.ParseJSON(payload, oif.Limits{MaxBytes: len(frame) + 2048})
+	if err != nil || doc.Root().Kind() != oif.Object {
+		return nil, errors.New("response stream frame is malformed")
+	}
+	nativeEvent, err := oif.NewEvent(wire.Descriptor(wire.Responses, true), doc, "", 0)
+	if err != nil {
+		return nil, err
+	}
+	_, lifecycle, err := openai.ObserveResponseEventUsage(nativeEvent)
+	if err != nil {
+		return nil, err
+	}
+	if !lifecycle {
+		return frame, nil
+	}
+	response, present := doc.Root().Lookup("response")
+	if !present {
+		if openai.ResponseEventRequiresIdentity(doc) {
+			return nil, errors.New("response lifecycle event has no resource identity")
+		}
+		return frame, nil
+	}
+	if response.Kind() != oif.Object {
+		return nil, errors.New("response stream frame has no response object")
+	}
+	id, present := response.Lookup("id")
+	identity, valid := id.Text()
+	if !present || !valid || identity != projection.UpstreamID {
+		return nil, errors.New("response stream changed resource identity")
+	}
+	mapped, err := projection.ProjectEvent(doc, response, strict, previous)
+	if err != nil {
+		return nil, err
+	}
+	return bytes.Join([][]byte{frame[:i+7], mapped.Bytes(), []byte("\n\n")}, nil), nil
 }

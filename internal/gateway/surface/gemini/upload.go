@@ -149,7 +149,7 @@ func receivedOffset(header http.Header, state sessionState, length int64) (int64
 }
 
 func (s stateSurface) continueUpload(w http.ResponseWriter, r *http.Request) {
-	x, authority, done := s.kernel.StateBegin(w, r, wire.GeminiFile)
+	x, authority, done := s.kernel.StateBegin(w, r, wire.GeminiFile, true)
 	if done {
 		return
 	}
@@ -327,7 +327,7 @@ func (s stateSurface) unstage(staged chunk) {
 }
 
 func (u upload) send(ctx context.Context, staged chunk) (*kernel.PinnedResponse, *fault.Error) {
-	uploadURL, err := u.store.ReadGeminiUploadURL(ctx, u.session.UUID)
+	uploadURL, err := u.gemini.ReadGeminiUploadURL(ctx, u.contracts, u.session.UUID)
 	generationURL, generationErr := u.pin.Provider.Connector().URL(wire.Gemini, u.pin.Model, false)
 	if err != nil || generationErr != nil || gemini.ValidateUploadURL(uploadURL, generationURL, u.kernel.Egress) != nil {
 		return nil, fault.ServerError(http.StatusServiceUnavailable, "provider_state_unavailable", "The Gemini upload session URL is unavailable.")
@@ -385,7 +385,7 @@ func (u upload) bind(ctx context.Context, resp *kernel.PinnedResponse, offset in
 	}
 	resp.Exchange.Complete(kernel.ClassSuccess)
 	commitCtx, stop := kernel.ResourceCommitContext(ctx)
-	created, storeErr := u.store.FinalizeGeminiUpload(commitCtx, u.authority.ID, u.session.UUID, offset, &resources.Resource{
+	created, storeErr := u.gemini.FinalizeGeminiUpload(commitCtx, u.contracts, u.authority.ID, u.session.UUID, offset, &resources.Resource{
 		Kind: resources.KindGeminiFile, APIKeyID: u.authority.ID, RouteSlug: u.route.Slug,
 		ProviderID: u.pin.Provider.ID, ProviderRevisionID: u.pin.Provider.RevisionID, RouteRevisionID: u.route.RevisionID,
 		TargetID: u.pin.Target.ID, SlotID: u.pin.Slot.ID, CredentialID: u.pin.Slot.CredentialID,

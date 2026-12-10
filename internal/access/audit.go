@@ -21,6 +21,22 @@ func (a *AuditAPI) Register(mux *http.ServeMux) {
 	a.server.Route(mux, "GET /api/v1/audit", a.list)
 }
 
+type auditListItem struct {
+	Action                 string  `json:"action"`
+	ActorEmail             *string `json:"actor_email"`
+	ActorLabel             *string `json:"actor_label"`
+	ActorManagementTokenID *string `json:"actor_management_token_id"`
+	ActorType              string  `json:"actor_type"`
+	ActorUserID            *string `json:"actor_user_id"`
+	ID                     string  `json:"id"`
+	OccurredAt             string  `json:"occurred_at"`
+	Outcome                string  `json:"outcome"`
+	ResourceID             *string `json:"resource_id"`
+	ResourceType           string  `json:"resource_type"`
+	SourceIP               *string `json:"source_ip"`
+	UserAgentFamily        *string `json:"user_agent_family"`
+}
+
 func (a *AuditAPI) list(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
 	var err error
 	page, err := httpkit.Page(r)
@@ -55,14 +71,18 @@ func (a *AuditAPI) list(r *http.Request, _ authz.Principal) (httpkit.Reply, erro
 			return httpkit.Reply{}, problem.Invalid(key, "Invalid audit filter.")
 		}
 	}
-	items, err := database.QueryJSON(r.Context(), a.server.Pool, `SELECT jsonb_build_object('id',a.id,'actor_user_id',a.actor_user_id,'actor_management_token_id',a.actor_management_token_id,'actor_type',CASE WHEN a.actor_user_id IS NOT NULL THEN 'user' WHEN a.actor_management_token_id IS NOT NULL THEN 'management_token' ELSE 'system' END,'actor_label',COALESCE(u.email,t.name),'actor_email',u.email,'action',a.action,'resource_type',a.resource_type,'resource_id',a.resource_id,'outcome',a.outcome,'source_ip',a.source_ip,'user_agent_family',a.user_agent_family,'occurred_at',a.occurred_at)
+	items, err := database.QueryRows[auditListItem](r.Context(), a.server.Pool, `SELECT a.action,u.email,COALESCE(u.email,t.name),
+	a.actor_management_token_id::text,CASE WHEN a.actor_user_id IS NOT NULL THEN 'user' WHEN a.actor_management_token_id IS NOT NULL THEN 'management_token' ELSE 'system' END,a.actor_user_id::text,
+	a.id::text,to_json(a.occurred_at)#>>'{}',a.outcome,
+	a.resource_id,a.resource_type,a.source_ip,
+	a.user_agent_family
         FROM olp.audit a LEFT JOIN olp.users u ON u.id=a.actor_user_id LEFT JOIN olp.management_tokens t ON t.id=a.actor_management_token_id
         WHERE a.id<$1 AND ($2='' OR a.action=$2) AND ($3='' OR a.resource_type=$3) AND ($4='' OR a.resource_id=$4) AND ($5::uuid IS NULL OR a.actor_user_id=$5) AND ($6='' OR a.outcome=$6) AND ($7::timestamptz IS NULL OR a.occurred_at>=$7) AND ($8::timestamptz IS NULL OR a.occurred_at<=$8)
         ORDER BY a.id DESC LIMIT $9`, page.Before, q.Get("action"), q.Get("resource_type"), q.Get("resource_id"), actor, outcome, after, before, page.Limit+1)
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	return httpkit.ListReply(items, page)
+	return httpkit.ListReplyBy(items, page, func(item auditListItem) string { return item.ID }), nil
 }
 
 func auditTimeFilter(query url.Values, key string) (*time.Time, error) {
@@ -76,3 +96,24 @@ func auditTimeFilter(query url.Values, key string) (*time.Time, error) {
 	}
 	return &value, nil
 }
+
+const auditResourceProjectSQL = `SELECT (CASE $1::text
+ WHEN 'project' THEN (SELECT p.id FROM olp.projects p WHERE p.id=$2::uuid)
+ WHEN 'api_key' THEN (SELECT k.project_id FROM olp.api_keys k WHERE k.id=$2::uuid)
+ WHEN 'budget_group' THEN (SELECT g.project_id FROM olp.budget_groups g WHERE g.id=$2::uuid)
+ WHEN 'provider_resource' THEN (SELECT COALESCE(k.project_id,p.project_id,rt.project_id) FROM olp.provider_resources r JOIN olp.api_keys k ON k.id=r.api_key_id JOIN olp.providers p ON p.id=r.provider_id LEFT JOIN olp.routes rt ON rt.slug=r.route_slug WHERE r.id=$2::uuid)
+ WHEN 'provider' THEN (SELECT p.project_id FROM olp.providers p WHERE p.id=$2::uuid)
+ WHEN 'provider_credential' THEN (SELECT p.project_id FROM olp.provider_credentials c JOIN olp.providers p ON p.id=c.provider_id WHERE c.id=$2::uuid)
+ WHEN 'provider_slot' THEN (SELECT p.project_id FROM olp.provider_slots s JOIN olp.providers p ON p.id=s.provider_id WHERE s.id=$2::uuid)
+ WHEN 'provider_model' THEN (SELECT p.project_id FROM olp.provider_models m JOIN olp.providers p ON p.id=m.provider_id WHERE m.id=$2::uuid)
+ WHEN 'route' THEN (SELECT r.project_id FROM olp.routes r WHERE r.id=$2::uuid)
+ WHEN 'route_draft' THEN (SELECT d.project_id FROM olp.route_drafts d WHERE d.id=$2::uuid)
+ WHEN 'route_revision' THEN (SELECT r.project_id FROM olp.route_revisions rr JOIN olp.routes r ON r.id=rr.route_id WHERE rr.id=$2::uuid)
+ WHEN 'notification_destination' THEN (SELECT d.project_id FROM olp.notification_destinations d WHERE d.id=$2::uuid)
+ WHEN 'notification_rule' THEN (SELECT r.project_id FROM olp.notification_rules r WHERE r.id=$2::uuid)
+ WHEN 'export_sink' THEN (SELECT s.project_id FROM olp.export_sinks s WHERE s.id=$2::uuid)
+ WHEN 'sink' THEN (SELECT s.project_id FROM olp.managed_export_sinks s WHERE s.id=$2::uuid)
+ WHEN 'mcp_server' THEN (SELECT s.project_id FROM olp.mcp_servers s WHERE s.id=$2::uuid)
+ WHEN 'retrieval_binding' THEN (SELECT b.project_id FROM olp.retrieval_bindings b WHERE b.id=$2::uuid)
+ WHEN 'capture_policy' THEN (SELECT p.project_id FROM olp.capture_policies p WHERE p.id=$2::uuid)
+ END)::text`

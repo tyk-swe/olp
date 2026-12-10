@@ -148,7 +148,7 @@ func (s *Server) runShadow(parent *Call, attempt routing.Attempt) {
 			return nil
 		}
 	}
-	ctx, cancel := x.routeContext(s.shadows.ctx)
+	ctx, cancel := x.RouteContext(s.shadows.ctx)
 	defer cancel()
 	defer s.SettleAdmission(ctx, x)
 	if e := s.bindGuardrails(ctx, x); e != nil {

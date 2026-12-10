@@ -8,8 +8,10 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
 	"github.com/tyk-swe/olp/internal/connectors"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
+	"github.com/tyk-swe/olp/internal/gateway/pinned"
 	"github.com/tyk-swe/olp/internal/resources/batches"
 )
 
@@ -66,7 +68,7 @@ func planJob(p *kernel.Pin, adapter connectors.BatchAdapter, input request) (job
 	id := uuid.Must(uuid.NewV7())
 	label := strings.ReplaceAll(id.String(), "-", "")
 	display := cmp.Or(input.DisplayName, "olp-"+label)
-	window := kernel.DefaultBatchCompletionWindow
+	window := pinned.DefaultBatchCompletionWindow
 	if input.TimeoutHours > 0 {
 		window = time.Duration(input.TimeoutHours) * time.Hour
 	}

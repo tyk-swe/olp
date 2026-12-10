@@ -18,7 +18,7 @@ func (w wireEvent) decode() (*Event, error) {
 	if w.CacheResult != "" && w.CacheResult != "hit" && w.CacheResult != "semantic-hit" && w.CacheResult != "miss" && w.CacheResult != "bypass" {
 		return nil, errors.New("invalid cache result")
 	}
-	event := &Event{TraceID: w.TraceID, CacheLookupReason: w.CacheLookupReason, CacheResult: w.CacheResult, Version: WireVersion, HTTPOutcomePending: w.HTTPOutcomePending, PayloadCaptured: w.PayloadCaptured}
+	event := &Event{UsageQuantities: w.UsageQuantities, TraceID: w.TraceID, CacheLookupReason: w.CacheLookupReason, CacheResult: w.CacheResult, Version: WireVersion, HTTPOutcomePending: w.HTTPOutcomePending, PayloadCaptured: w.PayloadCaptured}
 	if err := w.decodeAuthority(event); err != nil {
 		return nil, err
 	}
@@ -66,30 +66,8 @@ func (w wireEvent) decode() (*Event, error) {
 	if event.FirstByteMS, err = optionalMilliseconds("first_byte_ms", w.FirstByteMS); err != nil {
 		return nil, err
 	}
-	event.InputTokens = w.InputTokens
-	event.OutputTokens = w.OutputTokens
-	event.CachedInputTokens = w.CachedInputTokens
-	event.CacheWriteInputTokens = w.CacheWriteInputTokens
-	event.CacheWrite5MInputTokens = w.CacheWrite5MInputTokens
-	event.CacheWrite1HInputTokens = w.CacheWrite1HInputTokens
-	event.AudioInputTokens = w.AudioInputTokens
-	event.CachedAudioInputTokens = w.CachedAudioInputTokens
-	event.AudioOutputTokens = w.AudioOutputTokens
-	event.ImageInputTokens = w.ImageInputTokens
-	event.CachedImageInputTokens = w.CachedImageInputTokens
-	event.TrainingTokens = w.TrainingTokens
-	event.StorageByteSeconds = w.StorageByteSeconds
-	event.CacheTokenSeconds = w.CacheTokenSeconds
-	event.ContainerSessions = w.ContainerSessions
-	event.ImageOutputTokens = w.ImageOutputTokens
 	if event.MediaUnits, err = optionalDecimal("media_units", w.MediaUnits); err != nil {
 		return nil, err
-	}
-	if w.ToolCalls != nil {
-		event.ToolCalls = *w.ToolCalls
-	}
-	if w.Batch != nil {
-		event.Batch = *w.Batch
 	}
 	if event.UsageComplete, err = requiredField("usage_complete", w.UsageComplete); err != nil {
 		return nil, err

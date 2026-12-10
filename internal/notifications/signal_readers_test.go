@@ -8,7 +8,6 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/tyk-swe/olp/internal/access/contract"
 	"github.com/tyk-swe/olp/internal/platform/worker"
 	"github.com/tyk-swe/olp/internal/usage/reports"
 )
@@ -58,7 +57,7 @@ func TestSignalMeasurementsKeepUnknownSeparateFromRecovery(t *testing.T) {
 	project, p95, ratio := "01990000-0000-7000-8000-000000000004", "290", "0.25"
 	latency := func(samples int64, milliseconds *string) func(*testing.T) (notificationSignal, error) {
 		return func(t *testing.T) (notificationSignal, error) {
-			rule := signalRule{event: contract.NotificationEventRouteLatency, project: &project}
+			rule := signalRule{event: EventRouteLatency, project: &project}
 			return latencySignal(rule, resolved(t, resolveLatency), reports.RouteLatencyObservation{Route: "route", Samples: samples, Milliseconds: milliseconds})
 		}
 	}
@@ -103,7 +102,7 @@ func TestSignalMeasurementsKeepUnknownSeparateFromRecovery(t *testing.T) {
 
 func TestProjectScopedLatencyKeepsRuleProject(t *testing.T) {
 	project := "01990000-0000-7000-8000-000000000004"
-	rule := signalRule{event: contract.NotificationEventRouteLatency, project: &project}
+	rule := signalRule{event: EventRouteLatency, project: &project}
 	signal, err := latencySignal(rule, resolved(t, resolveLatency), reports.RouteLatencyObservation{Route: "route", Samples: 20})
 	evidence, ok := signal.evidence.(routeLatencyEvidence)
 	if err != nil || !ok || evidence.ProjectID != &project {

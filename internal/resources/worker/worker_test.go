@@ -260,7 +260,7 @@ func TestPathBuilderAllKindsAndErrors(t *testing.T) {
 			var gotParentID uuid.UUID
 			var gotOwner string
 			worker := &Worker{
-				resources: &fakeResourceStore{
+				Store: &fakeResourceStore{
 					getByUUIDFn: func(_ context.Context, id uuid.UUID, owner string) (*resources.Resource, error) {
 						gotParentID = id
 						gotOwner = owner
@@ -304,7 +304,7 @@ func TestPathBuilderAllKindsAndErrors(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			worker := &Worker{
-				resources: &fakeResourceStore{
+				Store: &fakeResourceStore{
 					getByUUIDFn: func(context.Context, uuid.UUID, string) (*resources.Resource, error) {
 						return nil, tc.parentErr
 					},
@@ -351,13 +351,13 @@ func TestObservePollResponseAdoption(t *testing.T) {
 		}
 		worker := &Worker{
 			now: func() time.Time { return now },
-			resources: &fakeResourceStore{
+			Retained: &fakeResourceStore{
 				discoverFn: func(_ context.Context, parent *resources.Resource, _ oif.Document) error {
 					discoveredUpstream = parent.UpstreamID
 					return nil
 				},
 			},
-			settlements: settlements,
+			Settlements: settlements,
 		}
 		payload := fmt.Sprintf(`{"id":"ftjob-1","status":"succeeded","trained_tokens":250,"finished_at":%q,"metadata":{%q:%q}}`,
 			now.Add(-time.Minute).Format(time.RFC3339Nano), resources.RetainedSubmissionMarkerField, resourceUUID.String())
@@ -405,8 +405,8 @@ func TestObservePollResponseAdoption(t *testing.T) {
 		}
 		worker := &Worker{
 			now:         func() time.Time { return now },
-			resources:   &fakeResourceStore{},
-			settlements: settlements,
+			Retained:    &fakeResourceStore{},
+			Settlements: settlements,
 		}
 		upstream := "projects/p/locations/us-central1/tuningJobs/99"
 		payload := fmt.Sprintf(`{"name":%q,"state":"JOB_STATE_RUNNING","labels":{%q:%q}}`,
@@ -502,12 +502,12 @@ func TestObservePollResponseAdoption(t *testing.T) {
 				}
 				worker := &Worker{
 					now: func() time.Time { return now },
-					resources: &fakeResourceStore{
+					Retained: &fakeResourceStore{
 						discoverFn: func(context.Context, *resources.Resource, oif.Document) error {
 							return tc.discoverErr
 						},
 					},
-					settlements: settlements,
+					Settlements: settlements,
 				}
 				resp := &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(tc.payload))}
 				endpoint := retained.Endpoint{Family: retained.Family{Kind: tc.kind, Identity: tc.identity}, Action: "get"}
@@ -543,7 +543,7 @@ func TestObservePollResponseValidation(t *testing.T) {
 	t.Run("identity mismatch", func(t *testing.T) {
 		t.Parallel()
 		settlements := &fakeSettlementStore{}
-		worker := &Worker{resources: &fakeResourceStore{}, settlements: settlements}
+		worker := &Worker{Retained: &fakeResourceStore{}, Settlements: settlements}
 		resp := &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"id":"vs-other"}`))}
 		if got := worker.observePollResponse(t.Context(), settlements, resources.RetainedClaim{}, baseResource(), endpoint, "vs-1", false, resp); got != "resource_identity_mismatch" {
 			t.Fatalf("observePollResponse() = %q, want %q", got, "resource_identity_mismatch")
@@ -553,7 +553,7 @@ func TestObservePollResponseValidation(t *testing.T) {
 	t.Run("payload over 4 MiB rejected", func(t *testing.T) {
 		t.Parallel()
 		settlements := &fakeSettlementStore{}
-		worker := &Worker{resources: &fakeResourceStore{}, settlements: settlements}
+		worker := &Worker{Retained: &fakeResourceStore{}, Settlements: settlements}
 		oversized := `{"id":"vs-1","pad":"` + strings.Repeat("a", maxObservationBytes) + `"}`
 		resp := &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(oversized))}
 		if got := worker.observePollResponse(t.Context(), settlements, resources.RetainedClaim{}, baseResource(), endpoint, "vs-1", false, resp); got != "invalid_observation" {
@@ -564,7 +564,7 @@ func TestObservePollResponseValidation(t *testing.T) {
 	t.Run("non-2xx fails without double draining", func(t *testing.T) {
 		t.Parallel()
 		settlements := &fakeSettlementStore{}
-		worker := &Worker{resources: &fakeResourceStore{}, settlements: settlements}
+		worker := &Worker{Retained: &fakeResourceStore{}, Settlements: settlements}
 
 		body500 := newTrackingBody(bytes.Repeat([]byte("x"), 1024))
 		resp := &http.Response{StatusCode: http.StatusInternalServerError, Body: body500}
@@ -645,7 +645,7 @@ func TestHandleMissingRemote(t *testing.T) {
 				return nil
 			},
 		}
-		worker := &Worker{now: func() time.Time { return now }, settlements: settlements}
+		worker := &Worker{now: func() time.Time { return now }, Settlements: settlements}
 		r := &resources.Resource{UUID: uuid.New(), Kind: "fine_tuning_job"}
 		if got := worker.handleMissingRemote(t.Context(), settlements, resources.RetainedClaim{}, r); got != "remote_termination_unverified" {
 			t.Fatalf("handleMissingRemote() = %q, want %q", got, "remote_termination_unverified")
@@ -671,7 +671,7 @@ func TestHandleMissingRemote(t *testing.T) {
 				return nil
 			},
 		}
-		worker := &Worker{now: func() time.Time { return now }, settlements: settlements}
+		worker := &Worker{now: func() time.Time { return now }, Settlements: settlements}
 		r := &resources.Resource{UUID: uuid.New(), Kind: "context_cache", State: "active", ExpiresAt: &expired, Metadata: json.RawMessage(meta)}
 		if got := worker.handleMissingRemote(t.Context(), settlements, resources.RetainedClaim{ResourceID: r.UUID}, r); got != "" {
 			t.Fatalf("handleMissingRemote() = %q, want empty", got)
@@ -781,7 +781,7 @@ func TestPassBoundedWavesConcurrencyAndImmediateHeartbeat(t *testing.T) {
 		},
 	}
 
-	worker := &Worker{settlements: store, heartbeatInterval: 5 * time.Millisecond}
+	worker := &Worker{Settlements: store, heartbeatInterval: 5 * time.Millisecond}
 	if err := worker.Pass(t.Context()); err != nil {
 		t.Fatalf("Pass() error = %v", err)
 	}
@@ -849,7 +849,7 @@ func TestPassStopsOnPartialWaveAndJoinsWaveErrors(t *testing.T) {
 		},
 	}
 
-	worker := &Worker{settlements: store, heartbeatInterval: time.Hour}
+	worker := &Worker{Settlements: store, heartbeatInterval: time.Hour}
 	err := worker.Pass(t.Context())
 	if err == nil || !strings.Contains(err.Error(), "resource_unavailable") || !strings.Contains(err.Error(), "claim_unavailable") {
 		t.Fatalf("Pass() error = %v, want both resource_unavailable and claim_unavailable", err)
@@ -920,7 +920,7 @@ func TestRunSlowFailedClaimKeepsHealthFreshThenCheckpointsFailure(t *testing.T) 
 		},
 	}
 
-	worker := &Worker{settlements: store, heartbeatInterval: 5 * time.Millisecond}
+	worker := &Worker{Settlements: store, heartbeatInterval: 5 * time.Millisecond}
 	worker.Run(ctx)
 
 	mu.Lock()
@@ -970,7 +970,7 @@ func TestPassHeartbeatFailureCancelsActiveClaim(t *testing.T) {
 		},
 	}
 
-	worker := &Worker{settlements: store, heartbeatInterval: 5 * time.Millisecond}
+	worker := &Worker{Settlements: store, heartbeatInterval: 5 * time.Millisecond}
 	err := worker.Pass(t.Context())
 	if err == nil || !strings.Contains(err.Error(), "claim_unavailable") {
 		t.Fatalf("Pass() error = %v, want claim_unavailable", err)
@@ -999,7 +999,7 @@ func TestPassCancellationStopsFurtherWavesAndReleasesClaimed(t *testing.T) {
 			},
 		}
 
-		worker := &Worker{settlements: store, heartbeatInterval: time.Hour}
+		worker := &Worker{Settlements: store, heartbeatInterval: time.Hour}
 		if err := worker.Pass(ctx); !errors.Is(err, context.Canceled) {
 			t.Fatalf("Pass(cancelled) error = %v, want context.Canceled", err)
 		}
@@ -1053,7 +1053,7 @@ func TestPassCancellationStopsFurtherWavesAndReleasesClaimed(t *testing.T) {
 			},
 		}
 
-		worker := &Worker{settlements: store, heartbeatInterval: time.Hour}
+		worker := &Worker{Settlements: store, heartbeatInterval: time.Hour}
 		if err := worker.Pass(ctx); err == nil {
 			t.Fatal("Pass() succeeded after cancellation, want error")
 		}
@@ -1101,7 +1101,7 @@ func TestPassCancellationStopsFurtherWavesAndReleasesClaimed(t *testing.T) {
 			},
 		}
 
-		worker := &Worker{settlements: store, heartbeatInterval: time.Hour}
+		worker := &Worker{Settlements: store, heartbeatInterval: time.Hour}
 		if err := worker.Pass(ctx); err == nil || !strings.Contains(err.Error(), "poll_cancelled") {
 			t.Fatalf("Pass() error = %v, want poll_cancelled", err)
 		}
@@ -1133,7 +1133,7 @@ func TestRunCheckpointsWithUncancelledContextOnShutdown(t *testing.T) {
 		},
 	}
 
-	worker := &Worker{settlements: store, heartbeatInterval: time.Hour}
+	worker := &Worker{Settlements: store, heartbeatInterval: time.Hour}
 	worker.Run(ctx)
 
 	if checkpointCalls != 1 {

@@ -6,8 +6,6 @@ import (
 	"os"
 	"slices"
 	"testing"
-
-	"github.com/tyk-swe/olp/internal/access/contract"
 )
 
 func TestEveryPublishedEventHasOneSpec(t *testing.T) {
@@ -19,7 +17,7 @@ func TestEveryPublishedEventHasOneSpec(t *testing.T) {
 		Components struct {
 			Schemas struct {
 				NotificationEvent struct {
-					Enum []contract.NotificationEvent `json:"enum"`
+					Enum []Event `json:"enum"`
 				} `json:"NotificationEvent"`
 			} `json:"schemas"`
 		} `json:"components"`

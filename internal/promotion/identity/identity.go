@@ -5,19 +5,18 @@ import (
 	"net/http"
 	"slices"
 
-	signin "github.com/tyk-swe/olp/internal/identity"
-
 	"github.com/oapi-codegen/nullable"
 	"github.com/tyk-swe/olp/internal/access"
 	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/access/contract"
+	"github.com/tyk-swe/olp/internal/identity/saml"
+	"github.com/tyk-swe/olp/internal/identity/scim"
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/promotion"
-	"github.com/tyk-swe/olp/internal/promotion/project"
 )
 
 type Desired struct {
-	saml     *signin.SAMLDefinition
+	saml     *saml.SAMLDefinition
 	groups   []contract.ConfigurationSCIMGroupMapping
 	issuers  []contract.ConfigurationWorkloadIssuer
 	declared map[string]contract.ConfigurationProjectEntry
@@ -31,7 +30,8 @@ type Fragment struct {
 
 type Deps struct {
 	Access   *access.Server
-	SignIn   *signin.Server
+	SAML     *saml.API
+	SCIM     *scim.API
 	Identity *http.Client
 }
 
@@ -51,16 +51,12 @@ func Parse(document contract.ConfigurationDocument) (Desired, error) {
 	return Desired{saml: definition, groups: groups, issuers: issuers, declared: declaredProjects(document.Projects)}, nil
 }
 
-func Read(ctx context.Context, q database.Queryer) (Desired, error) {
+func Read(ctx context.Context, q database.Queryer, directory promotion.Directory) (Desired, error) {
 	definition, err := readSAML(ctx, q)
 	if err != nil {
 		return Desired{}, err
 	}
 	groups, err := readSCIM(ctx, q)
-	if err != nil {
-		return Desired{}, err
-	}
-	directory, err := project.ReadDirectory(ctx, q)
 	if err != nil {
 		return Desired{}, err
 	}
@@ -92,17 +88,19 @@ func Authorize(d Desired, p authz.Principal) error {
 
 func Planner(d Desired) promotion.Planner {
 	return promotion.Planner{
-		Authorize: func(_ context.Context, _ database.Queryer, p authz.Principal) error { return Authorize(d, p) },
-		Plan: func(ctx context.Context, q database.Queryer) ([]promotion.Item, error) {
+		Authorize: func(_ context.Context, _ database.Queryer, p authz.Principal, _ promotion.Directory) error {
+			return Authorize(d, p)
+		},
+		Plan: func(ctx context.Context, q database.Queryer, directory promotion.Directory) ([]promotion.Item, error) {
 			definition, err := planSAML(ctx, q, d.saml)
 			if err != nil {
 				return nil, err
 			}
-			groups, err := planSCIM(ctx, q, d)
+			groups, err := planSCIM(ctx, q, directory, d)
 			if err != nil {
 				return nil, err
 			}
-			issuers, err := planWorkload(ctx, q, d)
+			issuers, err := planWorkload(ctx, q, directory, d)
 			if err != nil {
 				return nil, err
 			}

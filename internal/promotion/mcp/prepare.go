@@ -11,12 +11,11 @@ import (
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/platform/egress"
 	"github.com/tyk-swe/olp/internal/promotion"
-	"github.com/tyk-swe/olp/internal/promotion/project"
 	"github.com/tyk-swe/olp/internal/routing"
 )
 
 type Deps struct {
-	Keys           Keys
+	promotion.Vault
 	Egress         *egress.Policy
 	MCPExecutables *stdio.Directory
 }
@@ -40,13 +39,9 @@ func (reused) outcome()      {}
 func (limited) outcome()     {}
 func (recertified) outcome() {}
 
-func Prepare(ctx context.Context, pool database.Queryer, p authz.Principal, servers []Server, bindings promotion.Bindings, deps Deps) (Prepared, error) {
+func Prepare(ctx context.Context, pool database.Queryer, p authz.Principal, directory promotion.Directory, servers []Server, bindings promotion.Bindings, deps Deps) (Prepared, error) {
 	if len(servers) == 0 {
 		return Prepared{}, nil
-	}
-	directory, err := project.ReadDirectory(ctx, pool)
-	if err != nil {
-		return Prepared{}, err
 	}
 	active, err := registration.ListActive(ctx, pool)
 	if err != nil {
@@ -77,11 +72,11 @@ func prepare(ctx context.Context, pool database.Queryer, p authz.Principal, bind
 		catalog, err := certify(ctx, pool, bindings, deps, existing, server)
 		return certification{outcome: recertified{catalog: catalog}}, err
 	}
-	same, err := matches(ctx, pool, bindings, deps.Keys, *existing, server)
+	same, err := matches(ctx, pool, bindings, deps.Vault, *existing, server)
 	if err != nil || same {
 		return certification{observed: existing.ETag, outcome: reused{}}, err
 	}
-	limitsOnly, err := matches(ctx, pool, bindings, deps.Keys, *existing, withLimits(server, routing.ToolLimits{
+	limitsOnly, err := matches(ctx, pool, bindings, deps.Vault, *existing, withLimits(server, routing.ToolLimits{
 		CallsPerMinute: existing.CallsPerMinute, MaxConcurrency: existing.MaxConcurrency,
 		PerKeyCallsPerMinute: existing.PerKeyCallsPerMinute, PerKeyMaxConcurrency: existing.PerKeyMaxConcurrency,
 	}))
@@ -94,7 +89,7 @@ func prepare(ctx context.Context, pool database.Queryer, p authz.Principal, bind
 
 func certify(ctx context.Context, pool database.Queryer, bindings promotion.Bindings, deps Deps, existing *registration.Definition, server Server) (*upstream.Catalog, error) {
 	flat := flatten(server.Transport)
-	material, err := materialOf(ctx, pool, bindings, deps.Keys, flat, existing)
+	material, err := materialOf(ctx, pool, bindings, deps.Vault, flat, existing)
 	if err != nil {
 		return nil, err
 	}
@@ -108,7 +103,7 @@ func certify(ctx context.Context, pool database.Queryer, bindings promotion.Bind
 	return catalog, nil
 }
 
-func materialOf(ctx context.Context, pool database.Queryer, bindings promotion.Bindings, keys Keys, flat wire, existing *registration.Definition) ([]byte, error) {
+func materialOf(ctx context.Context, pool database.Queryer, bindings promotion.Bindings, vault promotion.Vault, flat wire, existing *registration.Definition) ([]byte, error) {
 	if flat.bearer == nil {
 		return nil, nil
 	}
@@ -121,7 +116,7 @@ func materialOf(ctx context.Context, pool database.Queryer, bindings promotion.B
 	if flat.endpoint != existing.Endpoint {
 		return nil, problem.Invalid("secret_bindings", "Supply a new MCP bearer binding or remove credential_ref when changing the endpoint.")
 	}
-	return keys.read(ctx, pool, *existing.CredentialID)
+	return readCredential(ctx, pool, vault, *existing.CredentialID)
 }
 
 func withLimits(server Server, limits routing.ToolLimits) Server {

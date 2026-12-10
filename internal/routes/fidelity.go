@@ -23,17 +23,10 @@ func normalizedFidelity(raw json.RawMessage) (json.RawMessage, error) {
 	return json.Marshal(f)
 }
 
-func validateFidelity(fidelity json.RawMessage) error {
-	if _, err := routing.DecodeFidelity(fidelity); err != nil {
-		return problem.Invalid("fidelity", err.Error())
-	}
-	return nil
-}
-
 // compileDraftExecution checks the same configured links used by release
 // installation. It is read-only and never performs provider inference or probes.
 func compileDraftExecution(ctx context.Context, tx pgx.Tx, d *draft) error {
-	route, err := draftRoute(d)
+	route, err := d.routingRoute(d.ID)
 	if err != nil {
 		return err
 	}

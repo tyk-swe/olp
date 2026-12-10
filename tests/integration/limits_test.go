@@ -23,6 +23,7 @@ import (
 	"github.com/tyk-swe/olp/internal/limits/scripts"
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/projects"
+	"github.com/tyk-swe/olp/internal/projects/budgets"
 	"github.com/tyk-swe/olp/internal/promotion/project"
 	"github.com/tyk-swe/olp/internal/usage"
 	"github.com/tyk-swe/olp/internal/usage/ingest"
@@ -409,7 +410,7 @@ func TestOrganizationBudgetCountsProjectSpendOnlyAfterCommittedAssignment(t *tes
 			return err
 		}
 		org = id
-		if _, err := projects.SetOrganizationBudget(ctx, tx, id, &authority.BudgetPolicy{DailyCostLimit: new("5")}); err != nil {
+		if _, err := budgets.SetOrganizationBudget(ctx, tx, id, &authority.BudgetPolicy{DailyCostLimit: new("5")}); err != nil {
 			return err
 		}
 		_, err = ledger.ReconcileAggregateBudget(ctx, tx, "organization", id, time.Now())

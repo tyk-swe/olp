@@ -69,12 +69,38 @@ const budgetGroupFields = `'limit_template',g.limit_template,'requests_per_minut
 const budgetGroupFrom = " FROM olp.budget_groups_with_limits g JOIN olp.users u ON u.id=g.created_by LEFT JOIN olp.projects pr ON pr.id=g.project_id"
 
 func (a *API) groupJSON() string {
+	return `jsonb_build_object(` + budgetGroupFields + `,'budget',` + a.groupBudgetSQL() + `)`
+}
+
+func (a *API) groupBudgetSQL() string {
 	enforcement := "false"
 	if a.server.LimitsEnforced() {
 		enforcement = "true"
 	}
-	return `jsonb_build_object(` + budgetGroupFields + `,'budget',olp.budget_allowances(g.id,g.effective_limits,` + ledger.GroupBudgetSQL("g") +
-		`||jsonb_build_object('enforcement_active',` + enforcement + `)))`
+	return `olp.budget_allowances(g.id,g.effective_limits,` + ledger.GroupBudgetSQL("g") +
+		`||jsonb_build_object('enforcement_active',` + enforcement + `))`
+}
+
+type budgetGroupListItem struct {
+	Budget            json.RawMessage `json:"budget"`
+	CostBasis         string          `json:"cost_basis"`
+	CreatedAt         string          `json:"created_at"`
+	CreatedBy         *string         `json:"created_by"`
+	CreatedByEmail    string          `json:"created_by_email"`
+	DailyCostLimit    *string         `json:"daily_cost_limit"`
+	EffectiveLimits   json.RawMessage `json:"effective_limits"`
+	ETag              string          `json:"etag"`
+	ID                string          `json:"id"`
+	LimitTemplate     *string         `json:"limit_template"`
+	MaxConcurrency    *int64          `json:"max_concurrency"`
+	MonthlyCostLimit  *string         `json:"monthly_cost_limit"`
+	Name              string          `json:"name"`
+	ProjectID         *string         `json:"project_id"`
+	ProjectName       *string         `json:"project_name"`
+	RequestsPerMinute *int64          `json:"requests_per_minute"`
+	TokensPerMinute   *int64          `json:"tokens_per_minute"`
+	UpdatedAt         string          `json:"updated_at"`
+	WeeklyCostLimit   *string         `json:"weekly_cost_limit"`
 }
 
 func (a *API) groups(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
@@ -82,11 +108,17 @@ func (a *API) groups(r *http.Request, p authz.Principal) (httpkit.Reply, error) 
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	items, err := database.QueryJSON(r.Context(), a.server.Pool, "SELECT "+a.groupJSON()+budgetGroupFrom+" WHERE g.id<$1 AND ($2 OR g.project_id=ANY($3::uuid[])) ORDER BY g.id DESC LIMIT $4", page.Before, p.AllProjects, p.ProjectIDs(), page.Limit+1)
+	items, err := database.QueryRows[budgetGroupListItem](r.Context(), a.server.Pool, `SELECT `+a.groupBudgetSQL()+`,g.cost_basis,to_json(g.created_at)#>>'{}',
+	g.created_by::text,u.email,g.daily_cost_limit::text,
+	g.effective_limits,g.etag::text,g.id::text,
+	g.limit_template,g.max_concurrency,g.monthly_cost_limit::text,
+	g.name,g.project_id::text,pr.name,
+	g.requests_per_minute,g.tokens_per_minute,to_json(g.updated_at)#>>'{}',
+	g.weekly_cost_limit::text`+budgetGroupFrom+" WHERE g.id<$1 AND ($2 OR g.project_id=ANY($3::uuid[])) ORDER BY g.id DESC LIMIT $4", page.Before, p.AllProjects, p.ProjectIDs(), page.Limit+1)
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	return httpkit.ListReply(items, page)
+	return httpkit.ListReplyBy(items, page, func(item budgetGroupListItem) string { return item.ID }), nil
 }
 
 func (a *API) group(r *http.Request, p authz.Principal) (httpkit.Reply, error) {

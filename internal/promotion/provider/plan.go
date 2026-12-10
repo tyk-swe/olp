@@ -5,13 +5,15 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"slices"
 	"strings"
 
 	"github.com/tyk-swe/olp/internal/access/contract"
+	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/platform/database"
+	"github.com/tyk-swe/olp/internal/plugins"
 	"github.com/tyk-swe/olp/internal/promotion"
-	"github.com/tyk-swe/olp/internal/promotion/project"
 	"github.com/tyk-swe/olp/internal/providers"
 	"github.com/tyk-swe/olp/internal/providers/connection"
 )
@@ -31,17 +33,13 @@ func Planner(entries []Entry, bindings promotion.Bindings, deps Deps) promotion.
 	planner := planning{bindings: bindings, deps: deps}
 	return promotion.Planner{
 		Claims: Claims(entries),
-		Plan: func(ctx context.Context, q database.Queryer) ([]promotion.Item, error) {
-			return planner.plan(ctx, q, entries)
+		Plan: func(ctx context.Context, q database.Queryer, directory promotion.Directory) ([]promotion.Item, error) {
+			return planner.plan(ctx, q, directory, entries)
 		},
 	}
 }
 
-func (p planning) plan(ctx context.Context, q database.Queryer, entries []Entry) ([]promotion.Item, error) {
-	directory, err := project.ReadDirectory(ctx, q)
-	if err != nil {
-		return nil, err
-	}
+func (p planning) plan(ctx context.Context, q database.Queryer, directory promotion.Directory, entries []Entry) ([]promotion.Item, error) {
 	destinations, err := readDestinations(ctx, q)
 	if err != nil {
 		return nil, err
@@ -185,4 +183,27 @@ func lower(value *string) string {
 		return ""
 	}
 	return strings.ToLower(*value)
+}
+
+func Refusal(err error) (string, bool) {
+	problem, ok := errors.AsType[*problem.Problem](err)
+	if !ok {
+		return "", false
+	}
+	switch problem.Code {
+	case plugins.CodeNotInstalled, plugins.CodeNotApproved:
+		return problem.Code, true
+	}
+	return "", false
+}
+
+func (p planning) prepare(ctx context.Context, q database.Queryer, entry Entry) (connection.Configuration, []promotion.Item, error) {
+	prepared, err := connection.Prepare(ctx, p.deps.Drafts.ConnectionPolicy(q), entry.Configuration)
+	if code, refused := Refusal(err); refused {
+		return entry.Configuration, []promotion.Item{promotion.Blocker(contract.ConfigurationPlanItemKindPlugin, entry.Configuration.ProfileRevision, code)}, nil
+	}
+	if err != nil {
+		return connection.Configuration{}, nil, err
+	}
+	return prepared.Document(), nil, nil
 }

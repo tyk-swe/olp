@@ -2,41 +2,14 @@ package kernel
 
 import (
 	"context"
-	"errors"
-	"time"
 
 	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/gateway/refs"
 	"github.com/tyk-swe/olp/internal/resources"
 )
 
-type resultOwner struct {
-	identity resources.NativeIdentity
-	storedAt *time.Time
-}
-
-func liveResult(identity resources.NativeIdentity) resultOwner {
-	return resultOwner{identity: identity}
-}
-
-func storedResult(response *resources.Resource) resultOwner {
-	return resultOwner{identity: response.NativeIdentity(), storedAt: &response.CreatedAt}
-}
-
-func (o resultOwner) find(ctx context.Context, store *resources.Store, kind, upstream string) (*resources.Resource, error) {
-	identity := o.identity
-	identity.Kind, identity.UpstreamID, identity.ParentID = kind, upstream, nil
-	if o.storedAt == nil {
-		return store.GetByUpstreamIncludingDeleted(ctx, identity)
-	}
-	return store.GetByUpstreamAsOf(ctx, identity, *o.storedAt)
-}
-
-func (s *Server) StoredGenerationResultResolver(ctx context.Context, x *Call, response *resources.Resource) refs.Resolve {
-	return s.generationResultResolver(ctx, x, storedResult(response))
-}
-
-func (s *Server) generationResultResolver(ctx context.Context, x *Call, owner resultOwner) refs.Resolve {
+func (s *Server) generationResultResolver(ctx context.Context, x *Call, identity resources.NativeIdentity) refs.Resolve {
+	find := refs.NativeResultLookup(ctx, s.deps.Resources, identity, nil)
 	return func(kind, upstream string) (string, error) {
 		key := kind + "\x00" + upstream
 		if x.generation.resources != nil {
@@ -44,13 +17,7 @@ func (s *Server) generationResultResolver(ctx context.Context, x *Call, owner re
 				return bound.ID, nil
 			}
 		}
-		if s.deps.Resources == nil {
-			return "", resources.ErrNotFound
-		}
-		resource, err := owner.find(ctx, s.deps.Resources, kind, upstream)
-		if errors.Is(err, resources.ErrNotFound) && kind == resources.KindFile {
-			resource, err = owner.find(ctx, s.deps.Resources, resources.KindStrictFile, upstream)
-		}
+		resource, err := find(kind, upstream)
 		if err != nil {
 			return "", err
 		}
@@ -61,17 +28,13 @@ func (s *Server) generationResultResolver(ctx context.Context, x *Call, owner re
 	}
 }
 
-func (s *Server) mapGenerationResultReferences(ctx context.Context, x *Call, owner resultOwner, body []byte) ([]byte, error) {
-	return refs.ProjectBody(body, oif.Limits{MaxBytes: int(s.Config.MaxResponseBytes)}, s.generationResultResolver(ctx, x, owner))
+func (s *Server) mapGenerationResultReferences(ctx context.Context, x *Call, identity resources.NativeIdentity, body []byte) ([]byte, error) {
+	return refs.ProjectBody(body, oif.Limits{MaxBytes: int(s.Config.MaxResponseBytes)}, s.generationResultResolver(ctx, x, identity))
 }
 
-func (s *Server) MapStoredGenerationReferenceFrame(ctx context.Context, x *Call, response *resources.Resource, frame []byte) ([]byte, error) {
-	return s.mapGenerationReferenceFrame(ctx, x, storedResult(response), frame)
-}
-
-func (s *Server) mapGenerationReferenceFrame(ctx context.Context, x *Call, owner resultOwner, frame []byte) ([]byte, error) {
+func (s *Server) mapGenerationReferenceFrame(ctx context.Context, x *Call, identity resources.NativeIdentity, frame []byte) ([]byte, error) {
 	if !refs.FrameHasReferenceCandidate(frame) {
 		return frame, nil
 	}
-	return refs.ProjectFrame(frame, oif.Limits{MaxBytes: int(s.Config.MaxEventBytes)}, s.generationResultResolver(ctx, x, owner))
+	return refs.ProjectFrame(frame, oif.Limits{MaxBytes: int(s.Config.MaxEventBytes)}, s.generationResultResolver(ctx, x, identity))
 }

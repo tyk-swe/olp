@@ -23,7 +23,7 @@ type RecoveryResult struct {
 var errRecovery = errors.New("account recovery failed")
 
 func RecoverPassword(ctx context.Context, pool *pgxpool.Pool, address, secret string, resetMFA bool) (RecoveryResult, error) {
-	normalizedEmail, err := email(address)
+	normalizedEmail, err := NormalizeEmail(address)
 	if err != nil {
 		return RecoveryResult{}, err
 	}

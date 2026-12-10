@@ -62,19 +62,15 @@ func Parse(document contract.ConfigurationDocument) (Section, error) {
 func Planner(desired Section, names promotion.Names) promotion.Planner {
 	return promotion.Planner{
 		Claims: claims(desired.Guardrails),
-		Plan: func(ctx context.Context, q database.Queryer) ([]promotion.Item, error) {
-			definitions, err := planGuardrails(ctx, q, desired.Guardrails, names)
+		Plan: func(ctx context.Context, q database.Queryer, directory promotion.Directory) ([]promotion.Item, error) {
+			definitions, err := planGuardrails(ctx, q, directory, desired.Guardrails, names)
 			if err != nil {
 				return nil, err
 			}
 			if len(desired.Policies) == 0 && len(desired.Attachments) == 0 {
 				return definitions, nil
 			}
-			projectName, err := readProjectNamer(ctx, q)
-			if err != nil {
-				return nil, err
-			}
-			current, err := readStored(ctx, q, projectName)
+			current, err := Read(ctx, q, directory)
 			if err != nil {
 				return nil, err
 			}
@@ -84,12 +80,8 @@ func Planner(desired Section, names promotion.Names) promotion.Planner {
 	}
 }
 
-func Read(ctx context.Context, q database.Queryer) (Section, error) {
-	projectName, err := readProjectNamer(ctx, q)
-	if err != nil {
-		return Section{}, err
-	}
-	return readStored(ctx, q, projectName)
+func Read(ctx context.Context, q database.Queryer, directory promotion.Directory) (Section, error) {
+	return readStored(ctx, q, projectNamer(directory))
 }
 
 func Render(section Section) (Fragment, error) {

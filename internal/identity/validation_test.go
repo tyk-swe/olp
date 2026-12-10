@@ -16,13 +16,13 @@ func TestEmailValidation(t *testing.T) {
 		{strings.Repeat("a", 64) + "@" + strings.Repeat("b", 185) + ".com", strings.Repeat("a", 64) + "@" + strings.Repeat("b", 185) + ".com"},
 	}
 	for _, tc := range valid {
-		got, err := email(tc.input)
+		got, err := NormalizeEmail(tc.input)
 		if err != nil {
-			t.Errorf("email(%q) returned error %v, want %q", tc.input, err, tc.want)
+			t.Errorf("NormalizeEmail(%q) returned error %v, want %q", tc.input, err, tc.want)
 			continue
 		}
 		if got != tc.want {
-			t.Errorf("email(%q) = %q, want %q", tc.input, got, tc.want)
+			t.Errorf("NormalizeEmail(%q) = %q, want %q", tc.input, got, tc.want)
 		}
 	}
 
@@ -40,8 +40,8 @@ func TestEmailValidation(t *testing.T) {
 		strings.Repeat("a", 64) + "@" + strings.Repeat("b", 186) + ".com",
 	}
 	for _, raw := range invalid {
-		if got, err := email(raw); err == nil {
-			t.Errorf("email(%q) = %q, want error", raw, got)
+		if got, err := NormalizeEmail(raw); err == nil {
+			t.Errorf("NormalizeEmail(%q) = %q, want error", raw, got)
 		}
 	}
 }
@@ -83,8 +83,8 @@ func TestSafeReturn(t *testing.T) {
 		"/search?q=hello%20world",
 	}
 	for _, target := range allowed {
-		if !safeReturn(target) {
-			t.Errorf("safeReturn(%q) = false, want true", target)
+		if !SafeReturn(target) {
+			t.Errorf("SafeReturn(%q) = false, want true", target)
 		}
 	}
 
@@ -109,8 +109,8 @@ func TestSafeReturn(t *testing.T) {
 		"/%ff",
 	}
 	for _, target := range rejected {
-		if safeReturn(target) {
-			t.Errorf("safeReturn(%q) = true, want false", target)
+		if SafeReturn(target) {
+			t.Errorf("SafeReturn(%q) = true, want false", target)
 		}
 	}
 }

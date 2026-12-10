@@ -3,11 +3,9 @@ package admin
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net/http"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -18,7 +16,6 @@ import (
 	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/access/contract"
 	"github.com/tyk-swe/olp/internal/access/httpkit"
-	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/domain/ptr"
 	"github.com/tyk-swe/olp/internal/domain/retained"
 	"github.com/tyk-swe/olp/internal/resources"
@@ -77,83 +74,45 @@ type listFilters struct {
 	state       *string
 }
 
-type listCursor struct {
-	at time.Time
-	id uuid.UUID
-}
-
-func (c listCursor) encode() string {
-	return c.at.UTC().Format(time.RFC3339Nano) + "|" + c.id.String()
-}
-
-func decodeListCursor(value string) (*listCursor, error) {
-	at, rawID, ok := strings.Cut(value, "|")
-	if !ok {
-		return nil, errors.New("invalid cursor")
-	}
-	parsedAt, err := time.Parse(time.RFC3339Nano, at)
-	if err != nil {
-		return nil, errors.New("invalid cursor")
-	}
-	parsedID, err := uuid.Parse(rawID)
-	if err != nil {
-		return nil, errors.New("invalid cursor")
-	}
-	return &listCursor{at: parsedAt, id: parsedID}, nil
-}
-
 type listQuery struct {
 	filters listFilters
-	cursor  *listCursor
+	cursor  *httpkit.TimeUUIDCursor
 	limit   int
 }
 
 func parseListQuery(r *http.Request, p authz.Principal) (listQuery, error) {
 	query := r.URL.Query()
-	filters := listFilters{allProjects: p.AllProjects, projects: p.ProjectIDs()}
-	if raw := query.Get("kind"); raw != "" {
-		if !contract.ListProviderResourcesParamsKind(raw).Valid() {
-			return listQuery{}, problem.Invalid("kind", "Use a resource kind from the provider resource contract catalogue.")
-		}
-		filters.kind = &raw
+	kind, err := httpkit.OptionalEnum(query.Get("kind"), "kind", "Use a resource kind from the provider resource contract catalogue.", func(raw string) (string, bool) {
+		return raw, contract.ListProviderResourcesParamsKind(raw).Valid()
+	})
+	if err != nil {
+		return listQuery{}, err
 	}
-	if raw := query.Get("api_key_id"); raw != "" {
-		parsed, err := uuid.Parse(raw)
-		if err != nil {
-			return listQuery{}, problem.Invalid("api_key_id", "Use an API key identifier.")
-		}
-		filters.apiKeyID = &parsed
+	apiKey, err := httpkit.OptionalUUID(query.Get("api_key_id"), "api_key_id", "Use an API key identifier.")
+	if err != nil {
+		return listQuery{}, err
 	}
-	if raw := query.Get("provider_id"); raw != "" {
-		parsed, err := uuid.Parse(raw)
-		if err != nil {
-			return listQuery{}, problem.Invalid("provider_id", "Use a provider identifier.")
-		}
-		filters.providerID = &parsed
+	provider, err := httpkit.OptionalUUID(query.Get("provider_id"), "provider_id", "Use a provider identifier.")
+	if err != nil {
+		return listQuery{}, err
 	}
-	if raw := query.Get("route"); raw != "" {
-		filters.route = &raw
+	page, err := httpkit.TimeUUIDPage(r)
+	if err != nil {
+		return listQuery{}, err
 	}
-	if raw := query.Get("state"); raw != "" {
-		filters.state = &raw
+	filters := listFilters{
+		allProjects: p.AllProjects, projects: p.ProjectIDs(), kind: kind,
+		apiKeyID: apiKey, providerID: provider,
+		route: nonemptyQueryValue(query.Get("route")), state: nonemptyQueryValue(query.Get("state")),
 	}
-	limit := 50
-	if raw := query.Get("limit"); raw != "" {
-		parsed, err := strconv.Atoi(raw)
-		if err != nil || parsed < 1 || parsed > 200 {
-			return listQuery{}, problem.Invalid("limit", "Page size must be between 1 and 200.")
-		}
-		limit = parsed
+	return listQuery{filters: filters, cursor: page.Cursor, limit: page.Limit}, nil
+}
+
+func nonemptyQueryValue(value string) *string {
+	if value == "" {
+		return nil
 	}
-	var cursor *listCursor
-	if raw := query.Get("cursor"); raw != "" {
-		decoded, err := decodeListCursor(raw)
-		if err != nil {
-			return listQuery{}, problem.Fail(http.StatusBadRequest, "invalid_cursor", "The page cursor is malformed; restart the listing.")
-		}
-		cursor = decoded
-	}
-	return listQuery{filters: filters, cursor: cursor, limit: limit}, nil
+	return &value
 }
 
 type listRecord struct {
@@ -266,7 +225,7 @@ func (a *API) listPage(ctx context.Context, q listQuery) ([]listRecord, *string,
 		return records, nil, nil
 	}
 	last := records[q.limit-1]
-	next := listCursor{at: last.createdAt, id: last.uuid}.encode()
+	next := httpkit.FormatTimeUUIDCursor(last.createdAt, last.uuid.String())
 	return records[:q.limit], &next, nil
 }
 
@@ -374,7 +333,7 @@ func listPageQuery(q listQuery) (string, []any) {
 		push(" AND e.state = $%d", *filters.state)
 	}
 	if q.cursor != nil {
-		args = append(args, q.cursor.at, q.cursor.id)
+		args = append(args, q.cursor.At, q.cursor.ID)
 		fmt.Fprintf(&b, " AND (e.created_at, e.id) < ($%d, $%d)", len(args)-1, len(args))
 	}
 	args = append(args, q.limit+1)

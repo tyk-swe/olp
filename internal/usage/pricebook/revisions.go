@@ -195,17 +195,7 @@ func priceJSON(value any) (any, error) {
 }
 
 const revisionColumns = `SELECT r.id::text, r.revision, r.effective_at, r.created_by::text,
-        r.created_at, r.source_snapshot_id::text, src.name, p.vendor_id, p.provider_kind, p.provider_id::text, p.model, p.operation,
-        p.input_per_million::text, p.cached_input_per_million::text, p.output_per_million::text,
-        p.cache_write_input_per_million::text, p.cache_write_5m_input_per_million::text,
-        p.cache_write_1h_input_per_million::text,
-        p.audio_input_per_million::text, p.cached_audio_input_per_million::text,
-        p.audio_output_per_million::text,
-        p.image_input_per_million::text, p.cached_image_input_per_million::text,
-        p.image_output_per_million::text,
-        p.per_request::text, p.batch_multiplier::text,
-        p.tool_calls::text, p.tiers::text, p.windows::text,
-        p.unit_price::text, btrim(p.currency), p.training_per_million::text, p.storage_per_gib_day::text, p.cache_storage_per_million_token_hour::text, p.container_per_session::text
+        r.created_at, r.source_snapshot_id::text, src.name, p.provider_id::text, ` + rates.PriceRowColumns + `
     FROM olp.pricing_revisions r
     LEFT JOIN olp.pricing_source_snapshots snap ON snap.id = r.source_snapshot_id
     LEFT JOIN olp.pricing_sources src ON src.id = snap.source_id
@@ -232,28 +222,10 @@ func ListRevisions(ctx context.Context, q database.Queryer, beforeRevision *int,
 	items := []Revision{}
 	for rows.Next() {
 		var revision Revision
-		var price rates.Price
-		var kind, model, operation, currency *string
-		var toolCalls, tiers, windows, containerSessions *string
-		if err = rows.Scan(&revision.ID, &revision.Revision, &revision.EffectiveAt,
-			&revision.CreatedBy, &revision.CreatedAt, &revision.SourceSnapshotID, &revision.SourceName,
-			&price.VendorID, &kind, &price.ProviderID,
-			&model, &operation, &price.InputPerMillion, &price.CachedInputPerMillion,
-			&price.OutputPerMillion, &price.CacheWriteInputPerMillion,
-			&price.CacheWrite5MInputPerMillion, &price.CacheWrite1HInputPerMillion,
-			&price.AudioInputPerMillion, &price.CachedAudioInputPerMillion,
-			&price.AudioOutputPerMillion, &price.ImageInputPerMillion,
-			&price.CachedImageInputPerMillion, &price.ImageOutputPerMillion,
-			&price.PerRequest, &price.BatchMultiplier,
-			&toolCalls, &tiers, &windows,
-			&price.UnitPrice, &currency, &price.TrainingPerMillion, &price.StoragePerGiBDay, &price.CacheStoragePerMillionTokenHour, &containerSessions); err != nil {
+		price, err := rates.ScanPriceRow(rows, "pricing", &revision.ID, &revision.Revision, &revision.EffectiveAt,
+			&revision.CreatedBy, &revision.CreatedAt, &revision.SourceSnapshotID, &revision.SourceName)
+		if err != nil {
 			return nil, nil, fmt.Errorf("list pricing revisions: %w", err)
-		}
-		if err = rates.DecodeContainerRates(&price, containerSessions); err != nil {
-			return nil, nil, err
-		}
-		if err = rates.UnmarshalPriceComponents(&price, toolCalls, tiers, windows, "pricing"); err != nil {
-			return nil, nil, err
 		}
 		if len(items) == 0 || items[len(items)-1].ID != revision.ID {
 			revision.EffectiveAt = revision.EffectiveAt.UTC()
@@ -261,17 +233,13 @@ func ListRevisions(ctx context.Context, q database.Queryer, beforeRevision *int,
 			revision.Prices = []rates.Price{}
 			items = append(items, revision)
 		}
-		if kind == nil {
+		if price == nil {
 			// A revision with no prices cannot be selected against; it is still
 			// listed so the history stays contiguous.
 			continue
 		}
-		if model == nil || operation == nil || currency == nil {
-			return nil, nil, errors.New("stored price is invalid")
-		}
-		price.ProviderKind, price.Model, price.Operation, price.Currency = *kind, *model, *operation, *currency
 		current := &items[len(items)-1]
-		current.Prices = append(current.Prices, price)
+		current.Prices = append(current.Prices, *price)
 	}
 	if err = rows.Err(); err != nil {
 		return nil, nil, fmt.Errorf("list pricing revisions: %w", err)

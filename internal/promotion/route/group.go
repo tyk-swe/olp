@@ -12,7 +12,6 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/promotion"
-	"github.com/tyk-swe/olp/internal/promotion/project"
 	"github.com/tyk-swe/olp/internal/routes"
 )
 
@@ -47,12 +46,8 @@ func ownedBy(directory promotion.Directory, projectID *string, name string) bool
 	return owner != nil && strings.EqualFold(*owner, name)
 }
 
-func GroupApplier(desired Desired) promotion.Applier {
+func GroupApplier(desired Desired, directory promotion.Directory) promotion.Applier {
 	return func(ctx context.Context, tx pgx.Tx, _ authz.Principal) error {
-		directory, err := project.ReadDirectory(ctx, tx)
-		if err != nil {
-			return err
-		}
 		return checkGroups(ctx, tx, directory, desired.groups)
 	}
 }

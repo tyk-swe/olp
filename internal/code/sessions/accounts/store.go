@@ -132,24 +132,42 @@ const remainingPins = `SELECT count(*) FROM olp.code_pins pin
 	AND v.document->'models' ? pin.target_model
 	AND x.models ? pin.target_model`
 
-var AccountListQuery = `SELECT jsonb_build_object('id',x.id,'project_id',x.project_id,'provider_id',x.provider_id,'credential_id',x.credential_id,'principal',x.principal,'name',x.name,'enabled',x.enabled,'models',x.models,'extra_usage_enabled',x.extra_usage_enabled,'etag',x.etag,'health',x.health,'health_observed_at',x.health_observed_at,'unavailable_until',x.unavailable_until,'cycle_anchor',x.cycle_anchor,
-	'draining',x.draining,
-	'remaining_pins',CASE WHEN x.enabled AND p.state<>'disabled' AND c.revoked_at IS NULL AND ` + grants.LiveCondition + ` THEN (` + remainingPins + `) ELSE 0 END,
-	'last_activity_at',(SELECT d.created_at FROM olp.code_decisions d WHERE d.chosen_account_id=x.id ORDER BY d.created_at DESC LIMIT 1),
-	'max_concurrency',x.max_concurrency,
-	'cooldowns',coalesce((SELECT jsonb_agg(jsonb_build_object('class',cd.class,'model',cd.model,'retry_at',cd.retry_at) ORDER BY cd.retry_at,cd.class,cd.model) FROM olp.code_account_cooldowns cd WHERE cd.account_id=x.id AND cd.retry_at>now()),'[]'::jsonb),
-	'adapter',` + adapter.SQLAdapter("p.configuration") + `,
-	'allowance_signal',` + adapter.SQLAllowanceSignal("p.configuration") + `,
-	'allowance_signal_reason',` + adapter.SQLAllowanceSignalReason("p.configuration") + `,
-	'research_services',CASE WHEN c.profile_id='` + plans.ZAIProfile + `' AND p.configuration->>'profile_id'=c.profile_id THEN '["search","reader","zread"]'::jsonb ELSE '[]'::jsonb END,
-	'research_eligible',coalesce(x.enabled AND p.state<>'disabled' AND p.project_id=x.project_id
+var AccountListQuery = `SELECT ` + adapter.SQLAdapter("p.configuration") + ` AS adapter,
+	x.allowance AS allowance,
+	to_json(x.allowance_read_at)#>>'{}' AS allowance_read_at,
+	to_json(x.allowance_read_requested_at)#>>'{}' AS allowance_read_requested_at,
+	` + adapter.SQLAllowanceSignal("p.configuration") + ` AS allowance_signal,
+	` + adapter.SQLAllowanceSignalReason("p.configuration") + ` AS allowance_signal_reason,
+	coalesce((SELECT jsonb_agg(jsonb_build_object('class',cd.class,'model',cd.model,'retry_at',cd.retry_at) ORDER BY cd.retry_at,cd.class,cd.model) FROM olp.code_account_cooldowns cd WHERE cd.account_id=x.id AND cd.retry_at>now()),'[]'::jsonb) AS cooldowns,
+	x.credential_id::text AS credential_id,
+	to_json(x.cycle_anchor)#>>'{}' AS cycle_anchor,
+	x.draining AS draining,
+	coalesce(x.enabled AND NOT x.draining AND p.state<>'disabled' AND olp.code_account_available(x) AND c.revoked_at IS NULL AND ` + grants.LiveCondition + `
+		AND EXISTS(SELECT 1 FROM jsonb_array_elements_text(x.models) m(model) WHERE NOT EXISTS(SELECT 1 FROM olp.code_account_cooldowns cd WHERE cd.account_id=x.id AND cd.retry_at>now() AND (cd.model IS NULL OR cd.model=m.model))),false) AS eligible,
+	x.enabled AS enabled,
+	x.etag::text AS etag,
+	x.extra_usage_enabled AS extra_usage_enabled,
+	CASE WHEN c.revoked_at IS NOT NULL THEN 'revoked' WHEN g.lapsed_at IS NOT NULL THEN 'lapsed' WHEN g.expires_at<=now() THEN 'expired' ELSE 'current' END AS grant_state,
+	x.health AS health,
+	to_json(x.health_observed_at)#>>'{}' AS health_observed_at,
+	x.id::text AS id,
+	to_json((SELECT d.created_at FROM olp.code_decisions d WHERE d.chosen_account_id=x.id ORDER BY d.created_at DESC LIMIT 1))#>>'{}' AS last_activity_at,
+	x.max_concurrency AS max_concurrency,
+	x.models AS models,
+	x.name AS name,
+	x.principal AS principal,
+	x.project_id::text AS project_id,
+	x.provider_id::text AS provider_id,
+	CASE WHEN x.enabled AND p.state<>'disabled' AND c.revoked_at IS NULL AND ` + grants.LiveCondition + ` THEN (` + remainingPins + `) ELSE 0 END AS remaining_pins,
+	coalesce(x.enabled AND p.state<>'disabled' AND p.project_id=x.project_id
 		AND c.provider_id=x.provider_id AND c.principal=x.principal AND c.profile_id='` + plans.ZAIProfile + `'
 		AND c.revoked_at IS NULL AND g.lapsed_at IS NULL AND g.expires_at IS NULL AND g.refresh_token_id IS NULL
-		AND p.configuration->>'kind'='plugin' AND p.configuration->>'auth_mode'='grant' AND p.configuration->>'profile_id'=c.profile_id,false),
-	'allowance',x.allowance,'allowance_read_requested_at',x.allowance_read_requested_at,'allowance_read_at',x.allowance_read_at,'eligible',coalesce(x.enabled AND NOT x.draining AND p.state<>'disabled' AND olp.code_account_available(x) AND c.revoked_at IS NULL AND ` + grants.LiveCondition + `
-		AND EXISTS(SELECT 1 FROM jsonb_array_elements_text(x.models) m(model) WHERE NOT EXISTS(SELECT 1 FROM olp.code_account_cooldowns cd WHERE cd.account_id=x.id AND cd.retry_at>now() AND (cd.model IS NULL OR cd.model=m.model))),false),
-	'grant_state',CASE WHEN c.revoked_at IS NOT NULL THEN 'revoked' WHEN g.lapsed_at IS NOT NULL THEN 'lapsed' WHEN g.expires_at<=now() THEN 'expired' ELSE 'current' END)
+		AND p.configuration->>'kind'='plugin' AND p.configuration->>'auth_mode'='grant' AND p.configuration->>'profile_id'=c.profile_id,false) AS research_eligible,
+	CASE WHEN c.profile_id='` + plans.ZAIProfile + `' AND p.configuration->>'profile_id'=c.profile_id THEN '["search","reader","zread"]'::jsonb ELSE '[]'::jsonb END AS research_services,
+	to_json(x.unavailable_until)#>>'{}' AS unavailable_until
 	FROM olp.code_accounts x JOIN olp.providers p ON p.id=x.provider_id JOIN olp.provider_credentials c ON c.id=x.credential_id JOIN olp.provider_grants g ON g.credential_id=c.id`
+
+var accountDocumentQuery = `SELECT to_jsonb(account) FROM (` + AccountListQuery + ` WHERE x.id=$1) account`
 
 type AccountProfile struct {
 	ProjectID string
@@ -169,7 +187,7 @@ func SetDraining(ctx context.Context, tx pgx.Tx, id string, draining bool, etag 
 		return nil, err
 	}
 	var body json.RawMessage
-	err := tx.QueryRow(ctx, AccountListQuery+` WHERE x.id=$1`, id).Scan(&body)
+	err := tx.QueryRow(ctx, accountDocumentQuery, id).Scan(&body)
 	return body, err
 }
 
@@ -193,7 +211,7 @@ func RequestAllowanceRead(ctx context.Context, tx pgx.Tx, id string) (json.RawMe
 		return nil, err
 	}
 	var body json.RawMessage
-	err := tx.QueryRow(ctx, AccountListQuery+` WHERE x.id=$1`, id).Scan(&body)
+	err := tx.QueryRow(ctx, accountDocumentQuery, id).Scan(&body)
 	return body, err
 }
 
@@ -244,6 +262,6 @@ func save(ctx context.Context, tx pgx.Tx, p authz.Principal, id, etag string, in
 		return nil, err
 	}
 	var body json.RawMessage
-	err = tx.QueryRow(ctx, AccountListQuery+` WHERE x.id=$1`, id).Scan(&body)
+	err = tx.QueryRow(ctx, accountDocumentQuery, id).Scan(&body)
 	return body, err
 }

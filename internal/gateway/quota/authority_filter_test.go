@@ -46,16 +46,18 @@ func fullTestAuthority() authority.Authority {
 			},
 			EndUserPolicy: endUser(),
 		},
-		ProjectEndUserPolicy:        endUser(),
-		BudgetGroupRPM:              new(int64(20)),
-		BudgetGroupTPM:              new(int64(2000)),
-		BudgetGroupConcurrency:      new(int64(4)),
-		BudgetGroupDailyCostLimit:   new("2.00"),
-		BudgetGroupWeeklyCostLimit:  new("10.00"),
-		BudgetGroupMonthlyCostLimit: new("40.00"),
-		InstallationBudget:          &authority.BudgetPolicy{DailyCostLimit: new("100.00")},
-		OrganizationBudget:          &authority.BudgetPolicy{DailyCostLimit: new("50.00")},
-		ProjectBudget:               &authority.BudgetPolicy{DailyCostLimit: new("25.00")},
+		ProjectEndUserPolicy: endUser(),
+		BudgetGroup: authority.BudgetGroupPolicy{Limits: authority.AdmissionLimits{
+			RequestsPerMinute: new(int64(20)),
+			TokensPerMinute:   new(int64(2000)),
+			MaxConcurrency:    new(int64(4)),
+			DailyCostLimit:    new("2.00"),
+			WeeklyCostLimit:   new("10.00"),
+			MonthlyCostLimit:  new("40.00"),
+		}},
+		InstallationBudget: &authority.BudgetPolicy{DailyCostLimit: new("100.00")},
+		OrganizationBudget: &authority.BudgetPolicy{DailyCostLimit: new("50.00")},
+		ProjectBudget:      &authority.BudgetPolicy{DailyCostLimit: new("25.00")},
 		ProjectAttributionBudgets: authority.AttributionBudgets{
 			"team": {"core": {DailyCostLimit: new("15.00")}},
 		},
@@ -132,13 +134,13 @@ func TestFilterAuthorityLimitsCoversEveryScopeIncludingDelegationAgent(t *testin
 			assertAdmissionLimitsFiltered(t, "ProjectEndUser.Defaults", got.ProjectEndUserPolicy.Defaults, tc.keep)
 			assertAdmissionLimitsFiltered(t, "ProjectEndUser.Overrides", got.ProjectEndUserPolicy.Overrides["user-1"], tc.keep)
 
-			if (got.Policy.RequestsPerMinute != nil) != tc.keep.Requests || (got.BudgetGroupRPM != nil) != tc.keep.Requests {
+			if (got.Policy.RequestsPerMinute != nil) != tc.keep.Requests || (got.BudgetGroup.Limits.RequestsPerMinute != nil) != tc.keep.Requests {
 				t.Fatalf("key/group RPM mismatch")
 			}
-			if (got.Policy.MaxConcurrency != nil) != tc.keep.Concurrency || (got.BudgetGroupConcurrency != nil) != tc.keep.Concurrency {
+			if (got.Policy.MaxConcurrency != nil) != tc.keep.Concurrency || (got.BudgetGroup.Limits.MaxConcurrency != nil) != tc.keep.Concurrency {
 				t.Fatalf("key/group concurrency mismatch")
 			}
-			if (got.Policy.TokensPerMinute != nil) != tc.keep.Tokens || (got.BudgetGroupTPM != nil) != tc.keep.Tokens {
+			if (got.Policy.TokensPerMinute != nil) != tc.keep.Tokens || (got.BudgetGroup.Limits.TokensPerMinute != nil) != tc.keep.Tokens {
 				t.Fatalf("key/group TPM mismatch")
 			}
 			if (got.InstallationBudget != nil) != tc.keep.Budgets || (got.OrganizationBudget != nil) != tc.keep.Budgets ||

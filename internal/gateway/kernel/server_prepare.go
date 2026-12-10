@@ -16,6 +16,7 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/events"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/quota"
+	"github.com/tyk-swe/olp/internal/gateway/workflow"
 	"github.com/tyk-swe/olp/internal/guardrails"
 	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/platform/concurrency"
@@ -66,7 +67,7 @@ func routingPreferences(r *http.Request) (*routing.Preferences, *fault.Error) {
 func RequestError(err error) *fault.Error {
 	var guard guardrails.Failure
 	if errors.As(err, &guard) {
-		return guardrailError(guard)
+		return fault.Guardrail(guard)
 	}
 	if gatewayError, ok := errors.AsType[*fault.Error](err); ok {
 		return gatewayError
@@ -151,14 +152,14 @@ func (s *Server) prepare(ctx context.Context, x *Call, authorize func(*routing.R
 	}
 	if route.ToolExecution == "gateway" && !x.generation.toolsetsSelected {
 		x.mirrors = false
-		bounds, callerBounds, bounded, boundErr := workflowBounds(route.RunLimits, x.authority.Policy.RunLimits, x.generation.parsed)
+		bounds, callerBounds, bounded, boundErr := workflow.Bounds(route.RunLimits, x.authority.Policy.RunLimits, x.generation.parsed)
 		if boundErr != nil {
 			return boundErr
 		}
 		x.generation.runLimits = bounds
 		x.generation.callerRunLimits = callerBounds
 		x.generation.parsed = bounded
-		selected, parsed, e := workflowSelectToolsets(route.Toolsets, x.generation.parsed)
+		selected, parsed, e := workflow.SelectToolsets(route.Toolsets, x.generation.parsed)
 		if e != nil {
 			return e
 		}
@@ -209,7 +210,7 @@ func (s *Server) planInference(ctx context.Context, x *Call) *fault.Error {
 			return e
 		}
 	}
-	if e := checkAnthropicBeta(x); e != nil {
+	if e := checkTransformedCallerHeaders(x); e != nil {
 		return e
 	}
 	session := s.planning(x, inferencePlanning, x.Route, x.family.Operation(), x.family.Surface(), x.mode)
@@ -262,8 +263,8 @@ func (s *Server) planInference(ctx context.Context, x *Call) *fault.Error {
 	return failure
 }
 
-func checkAnthropicBeta(x *Call) *fault.Error {
-	if x.Strict() || !anthropicBetaHasHeader(x.semanticHeaders) {
+func checkTransformedCallerHeaders(x *Call) *fault.Error {
+	if x.Strict() || !connectors.HasTransformedCallerHeaders(x.generation.parsed.Family, x.semanticHeaders) {
 		return nil
 	}
 	snapshot := x.Snapshot()
@@ -272,7 +273,11 @@ func checkAnthropicBeta(x *Call) *fault.Error {
 		provider, _ := snapshot.LookupProvider(target.ProviderID)
 		targets = append(targets, provider.Connector())
 	}
-	return anthropicBetaCheck(false, x.generation.parsed.Family, x.semanticHeaders, targets)
+	param, message := connectors.CheckTransformedCallerHeaders(x.generation.parsed.Family, x.semanticHeaders, targets)
+	if param != "" {
+		return fault.InvalidRequest("invalid_request", message, &param)
+	}
+	return nil
 }
 
 // BindAuthority attaches the authenticated caller's authority to x and pins
@@ -283,7 +288,7 @@ func (s *Server) BindAuthority(x *Call, authority keyauthority.Authority) {
 	x.authority.SecretOverlap = nil
 	x.keyID, x.affinity = authority.ID, []byte(authority.ID)
 	x.endUserDigest = authority.EndUserDigest
-	x.budgetGroupID = authority.BudgetGroupID
+	x.budgetGroupID = authority.BudgetGroup.ID
 	x.responseMetadata = authority.Policy.ResponseMetadata
 	if s.deps.Runtime == nil {
 		return
@@ -294,7 +299,6 @@ func (s *Server) BindAuthority(x *Call, authority keyauthority.Authority) {
 		if revision, known := inputs.RateCardRevision(authority.ProjectID, s.Now()); known {
 			x.cardPinned = true
 			if revision != nil {
-				x.cardRevisionID = &revision.ID
 				x.cardRev = revision
 			}
 		}
@@ -307,7 +311,7 @@ func (s *Server) observeAdmittedGeneration(x *Call, authority keyauthority.Autho
 	}
 }
 
-func (s *Server) WorkflowResolver() WorkflowToolRunner {
+func (s *Server) WorkflowResolver() workflow.ToolRunner {
 	if s == nil || s.deps.WorkflowRuns == nil || s.deps.WorkflowTools == nil || s.deps.Debits == nil {
 		return nil
 	}
@@ -359,7 +363,8 @@ func normalizedDependencies(deps Dependencies) Dependencies {
 		TaskCapabilityAuthenticator: deps.TaskCapabilityAuthenticator, DelegationReauthenticator: deps.DelegationReauthenticator,
 		ObserveOverlap: deps.ObserveOverlap,
 		Sink:           configuredSink(deps.Sink, deps.Log), Admission: deps.Admission, Debits: deps.Debits, WorkflowRuns: deps.WorkflowRuns, WorkflowTools: deps.WorkflowTools,
-		Staging: deps.Staging, Uploads: deps.Uploads, Capture: deps.Capture, Business: deps.Business, Resources: deps.Resources, Batches: deps.Batches, Resolver: deps.Resolver,
+		Staging: deps.Staging, Uploads: deps.Uploads, Capture: deps.Capture, Business: deps.Business,
+		Resources: deps.Resources, Contracts: deps.Contracts, Lifecycle: deps.Lifecycle, Retained: deps.Retained, Gemini: deps.Gemini, Batches: deps.Batches, Resolver: deps.Resolver,
 	}
 }
 
@@ -368,4 +373,17 @@ func configuredSink(sink events.Sink, log *slog.Logger) events.Sink {
 		return sink
 	}
 	return events.LogSink{Log: log}
+}
+
+func (s *Server) CheckRouteFidelity(ctx context.Context, route *routing.Route) *fault.Error {
+	if route.Fidelity.Strict() {
+		if err := s.deps.Runtime.CheckRouteFidelity(ctx, *route); err != nil {
+			return fault.ServerError(http.StatusServiceUnavailable, "route_fidelity_unavailable", "The current strict route contract could not be confirmed. Retry after the gateway refreshes its configuration.")
+		}
+	}
+	return nil
+}
+
+func PolicyUnavailable(code, message string) *fault.Error {
+	return &fault.Error{Status: http.StatusUnprocessableEntity, Type: "invalid_request_error", Code: code, Message: message}
 }

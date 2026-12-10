@@ -14,6 +14,7 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/batch"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
+	"github.com/tyk-swe/olp/internal/gateway/pinned"
 	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/resources"
 	"github.com/tyk-swe/olp/internal/resources/batches"
@@ -22,7 +23,7 @@ import (
 )
 
 func (s stateSurface) createBatch(w http.ResponseWriter, r *http.Request) {
-	x, authority, done := s.kernel.StateBegin(w, r, wire.GeminiBatch)
+	x, authority, done := s.kernel.StateBegin(w, r, wire.GeminiBatch, true)
 	if done {
 		return
 	}
@@ -64,11 +65,11 @@ func (s stateSurface) batchRequest(w http.ResponseWriter, r *http.Request, x *ke
 	if header := strings.TrimSpace(r.Header.Get(kernel.StateRouteHeader)); header != "" && header != slug {
 		return nil, nil, batchInput{}, fault.InvalidRequest("invalid_request", "The Gemini batch model path must match X-OLP-Route.", nil)
 	}
-	route, err := s.kernel.NativeStateRoute(x, authority, r, slug, stateRouteWording)
+	route, err := s.pinned.NativeStateRoute(x, authority, r, slug, stateRouteWording)
 	if err != nil {
 		return nil, nil, batchInput{}, err
 	}
-	body, err := s.kernel.ReadResourceBody(w, r)
+	body, err := s.pinned.ReadResourceBody(w, r)
 	if err != nil {
 		return nil, nil, batchInput{}, err
 	}
@@ -107,7 +108,7 @@ func (s stateSurface) submit(ctx context.Context, x *kernel.Call, authority keya
 	if endpointErr != nil {
 		return nil, nil, fault.ServerError(http.StatusBadGateway, "upstream_error", "The Gemini batch address could not be resolved.")
 	}
-	submission, err := s.kernel.BeginBatch(ctx, x, authority.ID, p, kernel.BatchIntent{
+	submission, err := s.pinned.BeginBatch(ctx, x, authority.ID, p, pinned.BatchIntent{
 		Kind: resources.KindGeminiBatch, Adapter: connectors.BatchGemini, Surface: batches.SurfaceGemini,
 		Operation: wire.LineGeneration, Window: 48 * time.Hour, Expected: input.Expected,
 		Submission: batchSubmission(localInputFile, upstreamFile), Source: source, Body: input.Body, Effective: input.Upstream,
@@ -116,20 +117,20 @@ func (s stateSurface) submit(ctx context.Context, x *kernel.Call, authority keya
 		return nil, nil, err
 	}
 	id := submission.Resource.UUID
-	result, exchange, err := s.kernel.SendBatch(ctx, x, p, id, endpoint, input.Upstream)
+	result, exchange, err := s.pinned.SendBatch(ctx, x, p, id, endpoint, input.Upstream)
 	if err != nil {
 		return nil, nil, err
 	}
 	const unknown = "The provider returned an invalid batch object. The batch may have been accepted."
 	batch, decodeErr := upstream.DecodeGeminiBatch(result)
 	if decodeErr != nil {
-		return nil, nil, s.kernel.BatchSubmissionUnknown(ctx, id, unknown)
+		return nil, nil, s.pinned.BatchSubmissionUnknown(ctx, id, unknown)
 	}
 	object, metadata, metadataErr := settleResult(exchange, result, batch, p.Model, inputNames{Local: localInputFile, Upstream: upstreamFile})
 	if metadataErr != nil {
-		return nil, nil, s.kernel.BatchSubmissionUnknown(ctx, id, unknown)
+		return nil, nil, s.pinned.BatchSubmissionUnknown(ctx, id, unknown)
 	}
-	resource, err := s.kernel.ActivateBatch(ctx, submission, kernel.AcceptedBatch{UpstreamID: batch.ID, State: batch.State, Metadata: metadata})
+	resource, err := s.pinned.ActivateBatch(ctx, submission, pinned.AcceptedBatch{UpstreamID: batch.ID, State: batch.State, Metadata: metadata})
 	if err != nil {
 		return nil, nil, err
 	}
@@ -156,7 +157,7 @@ func batchSubmission(localInputFile, upstreamFile string) batches.Submission {
 
 func (s stateSurface) batchPin(ctx context.Context, x *kernel.Call, authority keyauthority.Authority, route *routing.Route, input batchInput) (*kernel.Pin, *routing.Route, *resources.Resource, *fault.Error) {
 	if input.LocalFileID == "" {
-		p, err := s.kernel.NativeStatePin(ctx, x, route)
+		p, err := s.pinned.NativeStatePin(ctx, x, route, "gemini")
 		return p, route, nil, err
 	}
 	file, err := s.store.Get(ctx, resources.KindGeminiFile, authority.ID, input.LocalFileID)

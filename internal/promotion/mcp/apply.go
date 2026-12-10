@@ -12,8 +12,8 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/mcp/registration"
 	"github.com/tyk-swe/olp/internal/mcp/upstream"
+	"github.com/tyk-swe/olp/internal/platform/secrets"
 	"github.com/tyk-swe/olp/internal/promotion"
-	"github.com/tyk-swe/olp/internal/promotion/project"
 )
 
 type credential struct {
@@ -21,17 +21,13 @@ type credential struct {
 	replaced bool
 }
 
-func Applier(servers []Server, bindings promotion.Bindings, prepared Prepared, keys Keys) promotion.Applier {
+func Applier(servers []Server, bindings promotion.Bindings, prepared Prepared, vault promotion.Vault, directory promotion.Directory) promotion.Applier {
 	return func(ctx context.Context, tx pgx.Tx, p authz.Principal) error {
 		if len(servers) == 0 {
 			return nil
 		}
-		directory, err := project.ReadDirectory(ctx, tx)
-		if err != nil {
-			return err
-		}
 		changed, err := promotion.TryMap(servers, func(server Server) (bool, error) {
-			return apply(ctx, tx, p, directory, bindings, prepared, keys, server)
+			return apply(ctx, tx, p, directory, bindings, prepared, vault, server)
 		})
 		if err != nil || !slices.Contains(changed, true) {
 			return err
@@ -41,7 +37,7 @@ func Applier(servers []Server, bindings promotion.Bindings, prepared Prepared, k
 	}
 }
 
-func apply(ctx context.Context, tx pgx.Tx, p authz.Principal, directory promotion.Directory, bindings promotion.Bindings, prepared Prepared, keys Keys, server Server) (bool, error) {
+func apply(ctx context.Context, tx pgx.Tx, p authz.Principal, directory promotion.Directory, bindings promotion.Bindings, prepared Prepared, vault promotion.Vault, server Server) (bool, error) {
 	projectID, ok := directory.ID(server.Project)
 	if !ok {
 		return false, fmt.Errorf("mcp server project %q is missing", server.Project)
@@ -64,14 +60,14 @@ func apply(ctx context.Context, tx pgx.Tx, p authz.Principal, directory promotio
 	case limited:
 		return true, registration.UpdateLimits(ctx, tx, existing.ID, server.Limits, ids.New())
 	case recertified:
-		return true, save(ctx, tx, p, bindings, keys, projectID, existing, server, outcome.catalog)
+		return true, save(ctx, tx, p, bindings, vault, projectID, existing, server, outcome.catalog)
 	}
 	return false, nil
 }
 
-func save(ctx context.Context, tx pgx.Tx, p authz.Principal, bindings promotion.Bindings, keys Keys, projectID string, existing *registration.Definition, server Server, catalog *upstream.Catalog) error {
+func save(ctx context.Context, tx pgx.Tx, p authz.Principal, bindings promotion.Bindings, vault promotion.Vault, projectID string, existing *registration.Definition, server Server, catalog *upstream.Catalog) error {
 	flat := flatten(server.Transport)
-	bearer, err := credentialOf(ctx, tx, bindings, keys, flat, existing)
+	bearer, err := credentialOf(ctx, tx, bindings, vault, flat, existing)
 	if err != nil {
 		return err
 	}
@@ -91,7 +87,7 @@ func save(ctx context.Context, tx pgx.Tx, p authz.Principal, bindings promotion.
 	return registration.DeleteReplacedCredentials(ctx, tx, existing, registration.Replaced{Credential: bearer.replaced, Delegation: flat.delegation == nil, EntraClient: !retainEntra})
 }
 
-func credentialOf(ctx context.Context, tx pgx.Tx, bindings promotion.Bindings, keys Keys, flat wire, existing *registration.Definition) (credential, error) {
+func credentialOf(ctx context.Context, tx pgx.Tx, bindings promotion.Bindings, vault promotion.Vault, flat wire, existing *registration.Definition) (credential, error) {
 	if flat.bearer == nil {
 		return credential{replaced: true}, nil
 	}
@@ -100,7 +96,7 @@ func credentialOf(ctx context.Context, tx pgx.Tx, bindings promotion.Bindings, k
 		return credential{id: retained(existing, true, func(d registration.Definition) *string { return d.CredentialID })}, nil
 	}
 	id := ids.New()
-	if err := keys.store(ctx, tx, id, sealed.Secret); err != nil {
+	if err := vault.Keys.Store(ctx, tx, vault.Installation, id, secrets.MCPCredential, []byte(sealed.Secret), nil); err != nil {
 		return credential{}, err
 	}
 	return credential{id: &id, replaced: true}, nil

@@ -156,8 +156,7 @@ func (s *Server) generationReferenceBudget(x *Call, p *Pin, route *routing.Route
 	if bindings == nil || !bindings.unknownInput {
 		return nil
 	}
-	authority := x.authority
-	authority.Attribution = x.attribution
+	authority := x.authority.WithRequestContext(x.attribution, x.authority.EndUserDigest)
 	return s.UnboundedPinLimits(authority, p, route)
 }
 

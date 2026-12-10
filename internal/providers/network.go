@@ -12,13 +12,13 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/platform/egress"
-	"github.com/tyk-swe/olp/internal/platform/httpwire"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
+	"github.com/tyk-swe/olp/internal/providers/connection"
 )
 
 // A table of its own keeps API credential slots from selecting TLS keys.
 func (s *credentialService) storeNetworkCredential(ctx context.Context, tx pgx.Tx, providerID, secret string) (string, error) {
-	if len(secret) > maxCredentialBytes {
+	if len(secret) > connection.MaxCredentialBytes {
 		return "", problem.Invalid("credential", "Network credentials must fit within 64 KiB.")
 	}
 	if err := egress.ValidateConnectionSecret([]byte(secret)); err != nil {
@@ -87,7 +87,7 @@ type revokedNetworkCredential struct {
 
 func (s *credentialService) createNetworkCredential(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
 	var input networkCredentialRequest
-	if err := httpwire.DecodeUnique(r, &input, 1<<20); err != nil {
+	if err := httpkit.DecodeUnique(r, &input); err != nil {
 		return httpkit.Reply{}, err
 	}
 	id, err := httpkit.IDParam(r, "provider_id")

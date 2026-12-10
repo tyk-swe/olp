@@ -103,7 +103,7 @@ func Validate(e *Event) (*Validated, error) {
 	if err := guardrail.ValidateEvidence(e.GuardrailDecisions); err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrInvalidEvent, err)
 	}
-	if err := validateUsageDimensions(e.tokenQuantities()); err != nil {
+	if err := validateUsageDimensions(e.UsageQuantities); err != nil {
 		return nil, fmt.Errorf("%w: request %w", ErrInvalidEvent, err)
 	}
 	if err := validateToolCalls(e.ToolCalls); err != nil {
@@ -219,13 +219,6 @@ func (q UsageQuantities) hasTokenCounts() bool {
 		}
 	}
 	return false
-}
-
-func (e *Event) tokenQuantities() UsageQuantities {
-	return UsageQuantities{InputTokens: e.InputTokens, OutputTokens: e.OutputTokens, CachedInputTokens: e.CachedInputTokens,
-		CacheWriteInputTokens: e.CacheWriteInputTokens, CacheWrite5MInputTokens: e.CacheWrite5MInputTokens, CacheWrite1HInputTokens: e.CacheWrite1HInputTokens,
-		AudioInputTokens: e.AudioInputTokens, CachedAudioInputTokens: e.CachedAudioInputTokens, AudioOutputTokens: e.AudioOutputTokens,
-		ImageInputTokens: e.ImageInputTokens, CachedImageInputTokens: e.CachedImageInputTokens, ImageOutputTokens: e.ImageOutputTokens}
 }
 
 func ValidateUsage(usage *AttemptUsage, index int) (*AttemptUsage, error) {

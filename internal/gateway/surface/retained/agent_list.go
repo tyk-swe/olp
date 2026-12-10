@@ -12,6 +12,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/retained"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
+	"github.com/tyk-swe/olp/internal/gateway/pinned"
 	"github.com/tyk-swe/olp/internal/gateway/quota"
 	"github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/resources"
@@ -192,7 +193,7 @@ func (l agentListing) read(ctx context.Context, ready []agentListed) ([]json.Raw
 			continue
 		}
 		size += len(item.body) + 1
-		if size > kernel.RetainedBodyLimit {
+		if size > pinned.RetainedBodyLimit {
 			return nil, nil, fault.ServerError(502, "provider_protocol_error", "The resource page exceeds the supported response size; request a smaller page.")
 		}
 		items = append(items, item.body)
@@ -226,24 +227,22 @@ func (l agentListing) item(ctx context.Context, entry agentListed) (agentItem, *
 
 func (l agentListing) unread(ctx context.Context, resource *resources.Resource, failure *kernel.AttemptFailure) (agentItem, *fault.Error) {
 	if failure.Status != http.StatusNotFound {
-		return agentItem{}, kernel.RetainedPublicError(kernel.UpstreamError(failure), failure.Status)
+		return agentItem{}, pinned.RetainedPublicError(kernel.UpstreamError(failure), failure.Status)
 	}
-	commitCtx, cancel := kernel.ResourceCommitContext(ctx)
-	defer cancel()
-	if err := l.server.store.Tombstone(commitCtx, resource.ID); err != nil {
-		return agentItem{}, fault.ServerError(503, "provider_state_unavailable", "The deleted resource could not be reconciled.")
+	if err := l.server.pinned.ReconcileNotFound(ctx, resource.ID, nil, fault.ServerError(503, "provider_state_unavailable", "The deleted resource could not be reconciled.")); err != nil {
+		return agentItem{}, err
 	}
 	return agentItem{lost: true}, nil
 }
 
 func (l agentListing) accept(ctx context.Context, resource *resources.Resource, native *kernel.PinnedResponse) ([]byte, *fault.Error) {
 	invalid := fault.ServerError(502, "provider_protocol_error", "The provider returned an invalid resource.")
-	body, readErr := native.ReadBody(l.server.kernel.RetainedResponseLimit())
+	body, readErr := native.ReadBody(l.server.pinned.RetainedResponseLimit())
 	_ = native.Body.Close()
 	if readErr != nil {
 		return nil, invalid
 	}
-	if id, valid := kernel.NativeResourceID(body, kernel.RetainedBodyLimit); !valid || id != resource.UpstreamID {
+	if id, valid := kernel.NativeResourceID(body, pinned.RetainedBodyLimit); !valid || id != resource.UpstreamID {
 		return nil, invalid
 	}
 	rewrite, referenceErr := prepareRetainedAgent(body)

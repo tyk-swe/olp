@@ -10,10 +10,8 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 
-	"github.com/tyk-swe/olp/internal/cache"
 	"github.com/tyk-swe/olp/internal/connectors"
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/operations/tokenization/estimate"
@@ -24,11 +22,12 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/health"
 	"github.com/tyk-swe/olp/internal/gateway/ingress"
 	"github.com/tyk-swe/olp/internal/gateway/quota"
+	"github.com/tyk-swe/olp/internal/gateway/respcache"
+	"github.com/tyk-swe/olp/internal/gateway/workflow"
 	"github.com/tyk-swe/olp/internal/guardrails"
 	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/identity/consumer"
 	"github.com/tyk-swe/olp/internal/limits"
-	"github.com/tyk-swe/olp/internal/mcp"
 	"github.com/tyk-swe/olp/internal/platform/concurrency"
 	"github.com/tyk-swe/olp/internal/platform/egress"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
@@ -104,7 +103,7 @@ type Dependencies struct {
 	Egress                      *egress.Policy
 	Getenv                      func(string) string
 	Log                         *slog.Logger
-	Cache                       *cache.Store
+	Cache                       *respcache.Service
 	Guardrails                  func(guardrails.Caller) guardrails.Evaluator
 	Runtime                     Runtime
 	Digester                    Digester
@@ -115,14 +114,18 @@ type Dependencies struct {
 	Sink                        events.Sink
 	Admission                   *quota.Admission
 	Debits                      *SessionDebits
-	WorkflowRuns                WorkflowRunStore
-	WorkflowTools               WorkflowToolRunner
+	WorkflowRuns                workflow.RunStore
+	WorkflowTools               workflow.ToolRunner
 	Staging                     *staging.Spool
 	Uploads                     *staging.Admission
 	Capture                     *capture.Manager
 	Business                    *telemetry.BusinessMetrics
 
 	Resources *resources.Store
+	Contracts *resources.ContractStore
+	Lifecycle *resources.LifecycleStore
+	Retained  *resources.RetainedStore
+	Gemini    *resources.GeminiStore
 	Batches   *batches.Store
 
 	Resolver *resources.Resolver
@@ -142,12 +145,11 @@ type Server struct {
 	fleet       *health.Fleet
 	// unhealthy is fleet.unhealthy bound once, so selection never allocates
 	// a method value per request.
-	unhealthy         func(string) bool
-	shadows           *shadowing
-	Now               func() time.Time
-	counted           func(estimate.Family)
-	exposures         *sessionExposures
-	cacheFingerprints atomic.Pointer[snapshotFingerprintCache]
+	unhealthy func(string) bool
+	shadows   *shadowing
+	Now       func() time.Time
+	counted   func(estimate.Family)
+	exposures *sessionExposures
 }
 
 type sessionExposures struct {
@@ -177,7 +179,7 @@ func New(deps Dependencies, cfg Config) *Server {
 	fleet := health.NewFleet(time.Now)
 	normalized := normalizedDependencies(deps)
 	gate := ingress.NewGate(normalized.Runtime, pool, config.TrustedProxies, config.MaxBodyBytes, time.Now)
-	return &Server{
+	server := &Server{
 		Log:         log,
 		Config:      config,
 		Egress:      policy,
@@ -185,7 +187,6 @@ func New(deps Dependencies, cfg Config) *Server {
 		connections: egress.NewConnectionClientCache(128),
 		auth:        auth,
 		Gate:        gate,
-		health:      health.NewTracker(time.Now),
 		fleet:       fleet,
 		unhealthy:   fleet.Unhealthy,
 		shadows:     newShadowing(config.MaxShadowInFlight),
@@ -193,6 +194,8 @@ func New(deps Dependencies, cfg Config) *Server {
 		exposures:   newSessionExposures(),
 		deps:        normalized,
 	}
+	server.health = health.NewTracker(func() time.Time { return server.Now() })
+	return server
 }
 
 // AdmissionPool exposes the process-local inference admission pool the
@@ -213,7 +216,7 @@ func (s *Server) OpenCircuits() int64 { return s.health.OpenCircuits() }
 // Auth returns the configured provider authenticator for standalone surfaces.
 func (s *Server) Auth() *connectors.Auth { return s.auth }
 
-func (s *Server) BindWorkflow(runs WorkflowRunStore, tools WorkflowToolRunner) {
+func (s *Server) BindWorkflow(runs workflow.RunStore, tools workflow.ToolRunner) {
 	if s == nil {
 		return
 	}
@@ -226,7 +229,7 @@ func (s *Server) BeginRelease(w http.ResponseWriter, r *http.Request) *release.R
 }
 
 func (s *Server) WorkflowCapability(ctx context.Context, rel *release.Release, authority keyauthority.Authority, route routing.Route, surface string) *routing.WorkflowCapability {
-	return mcp.DescribeReachableWorkflow(ctx, s.deps.WorkflowTools, authority, rel, route, surface, s.deps.WorkflowRuns != nil && s.deps.Debits != nil, s.Now())
+	return workflow.DescribeReachable(ctx, s.deps.WorkflowTools, authority, rel, route, surface, s.deps.WorkflowRuns != nil && s.deps.Debits != nil, s.Now())
 }
 
 var requestIDPattern = regexp.MustCompile(`^[A-Za-z0-9._-]{1,128}$`)

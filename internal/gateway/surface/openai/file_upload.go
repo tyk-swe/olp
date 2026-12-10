@@ -15,6 +15,7 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/batch"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
+	"github.com/tyk-swe/olp/internal/gateway/pinned"
 	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/platform/staging"
 	"github.com/tyk-swe/olp/internal/resources"
@@ -63,7 +64,7 @@ type batchFileUpload struct {
 }
 
 func (s surface) uploadFile(w http.ResponseWriter, r *http.Request) {
-	x, authority, done := s.kernel.StateBegin(w, r, wire.File)
+	x, authority, done := s.kernel.StateBegin(w, r, wire.File, false)
 	if done {
 		return
 	}
@@ -78,7 +79,7 @@ func (s surface) uploadFile(w http.ResponseWriter, r *http.Request) {
 		s.kernel.Refuse(x, w, e)
 		return
 	}
-	form, e := s.kernel.ParseMultipartForm(w, r, authority.ID, s.kernel.Config.MaxMediaBodyBytes, 1)
+	form, e := s.pinned.ParseMultipartForm(w, r, authority.ID, s.kernel.Config.MaxMediaBodyBytes, 1)
 	if e != nil {
 		s.kernel.Refuse(x, w, e)
 		return
@@ -134,7 +135,7 @@ func (s surface) uploadBatchFile(w http.ResponseWriter, r *http.Request, x *kern
 		s.kernel.Refuse(x, w, fault.InvalidRequest("invalid_request", "The model `"+route.Slug+"` does not allow batch operations.", nil))
 		return
 	}
-	if x.Strict() && !s.store.Encrypted() {
+	if x.Strict() && !s.contracts.Encrypted() {
 		s.kernel.Refuse(x, w, kernel.ProviderStateForbidden())
 		return
 	}
@@ -290,7 +291,7 @@ func (u batchFileUpload) send(ctx context.Context, sending providerUpload) (prov
 	if err != nil {
 		return providerFile{}, fault.ServerError(http.StatusBadGateway, "upstream_error", "The provider address could not be resolved.")
 	}
-	resp, failure := s.UploadMultipart(ctx, u.x, p, endpoint, sending.purpose, sending.extra, sending.file, u.source.fileFirst)
+	resp, failure := u.pinned.UploadMultipart(ctx, u.x, p, endpoint, sending.purpose, sending.extra, sending.file, u.source.fileFirst)
 	if failure != nil {
 		return providerFile{}, kernel.UpstreamError(failure)
 	}
@@ -314,7 +315,7 @@ func (u batchFileUpload) send(ctx context.Context, sending providerUpload) (prov
 }
 
 func (u batchFileUpload) keep(ctx context.Context, manifest batch.Manifest, contract strictBatchContract, sent providerFile) (*resources.Resource, *fault.Error) {
-	s, p := u.kernel, u.pin
+	p := u.pin
 	provided, state, expires := retainedFileMetadata(sent.body, p.Model)
 	metadata, err := uploadedFileMetadata(provided, sent.body, u.adapter, manifest)
 	if err != nil {
@@ -334,10 +335,10 @@ func (u batchFileUpload) keep(ctx context.Context, manifest batch.Manifest, cont
 	payload, err := json.Marshal(kernel.DurableDocument{Version: version, Source: u.source.document, Result: sent.body, Binding: p.Model, Serving: contract.serving,
 		Asset: &kernel.DurableAsset{SHA256: file.Digest, Filename: file.Filename, ContentType: file.ContentType, Size: file.Size, Endpoint: contract.endpoint, ItemCount: contract.items}})
 	if err != nil {
-		return nil, kernel.DurableError(err)
+		return nil, pinned.DurableError(err)
 	}
-	strict := u.resource(resources.KindStrictFile, sent.upstreamID, state, kernel.DurableMetadata(p.Model), s.DurableExpiry(expires), &version)
-	kept, err := u.store.PutDurableContract(commitCtx, strict, payload)
+	strict := u.resource(resources.KindStrictFile, sent.upstreamID, state, pinned.DurableMetadata(p.Model), u.pinned.DurableExpiry(expires), &version)
+	kept, err := u.contracts.PutDurableContract(commitCtx, strict, payload)
 	if err != nil {
 		return nil, unstoredFileMapping()
 	}

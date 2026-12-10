@@ -29,6 +29,7 @@ type Deps struct {
 	Pool        *pgxpool.Pool
 	Store       *batches.Store
 	Resources   *resources.Store
+	Contracts   *resources.ContractStore
 	Resolver    *resources.Resolver
 	Credentials release.Credentials
 	DigestKey   *secrets.AuthKey

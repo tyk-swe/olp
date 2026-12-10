@@ -5,18 +5,19 @@ import (
 	"net/http"
 
 	"github.com/jackc/pgx/v5"
-
 	"github.com/tyk-swe/olp/internal/access"
+	"github.com/tyk-swe/olp/internal/identity"
 )
 
 type API struct {
+	ownerCheck       identity.OwnerCheck
 	server           *access.Server
 	installation     string
 	runtimePublisher func(context.Context, pgx.Tx, string) error
 }
 
-func NewAPI(server *access.Server, installation string, publish func(context.Context, pgx.Tx, string) error) *API {
-	return &API{server: server, installation: installation, runtimePublisher: publish}
+func NewAPI(server *access.Server, installation string, publish func(context.Context, pgx.Tx, string) error, ownerCheck identity.OwnerCheck) *API {
+	return &API{server: server, installation: installation, runtimePublisher: publish, ownerCheck: ownerCheck}
 }
 
 func (a *API) Register(mux *http.ServeMux) {

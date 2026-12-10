@@ -14,7 +14,6 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/domain/ptr"
 
-	"github.com/tyk-swe/olp/internal/platform/httpwire"
 	"github.com/tyk-swe/olp/internal/providers/connection"
 	"github.com/tyk-swe/olp/internal/providers/grants"
 )
@@ -124,7 +123,7 @@ func (s *slotService) writeSlot(r *http.Request, _ authz.Principal) (httpkit.Rep
 		return httpkit.Reply{}, err
 	}
 	var request slotWrite
-	if err = httpwire.DecodeUnique(r, &request, 1<<20); err != nil {
+	if err = httpkit.DecodeUnique(r, &request); err != nil {
 		return httpkit.Reply{}, err
 	}
 	slot, err := request.Slot.normalized(slotID)

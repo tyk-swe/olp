@@ -139,129 +139,29 @@ func retryHint(dimension limits.Dimension, retryAfter time.Duration) time.Durati
 	return max(retryAfter, time.Second)
 }
 
-func keyRequest(authority keyauthority.Authority, estimate int64, ttl time.Duration) admission.Request {
-	policy := authority.Policy
-	return admission.Request{
-		Lookup: authority.LimitsLookup(), LeaseTTL: ttl,
-		Rate: admission.RateLimits{
-			RequestsPerMinute: policy.RequestsPerMinute, TokensPerMinute: policy.TokensPerMinute, MaxConcurrency: policy.MaxConcurrency,
-			Tokens: estimate, Report: true,
-		},
-		Cost: authority.KeyCostBoundary().Budget,
-	}
-}
-
-func groupRequest(authority *keyauthority.Authority, estimate int64, ttl time.Duration) *admission.Request {
-	if authority.BudgetGroupID == nil {
-		return nil
-	}
-	owner := limits.Owner{ID: *authority.BudgetGroupID, Kind: limits.OwnerGroup, Basis: limits.Basis(authority.BudgetGroupCostBasis)}
-	request := admission.Request{
-		Lookup: limits.BudgetGroupLookup(owner.ID), LeaseTTL: ttl,
-		Rate: admission.RateLimits{
-			RequestsPerMinute: authority.BudgetGroupRPM, TokensPerMinute: authority.BudgetGroupTPM, MaxConcurrency: authority.BudgetGroupConcurrency,
-			Tokens: estimate,
-		},
-		Cost: limits.Budget(owner, authority.BudgetGroupDailyCostLimit, authority.BudgetGroupWeeklyCostLimit, authority.BudgetGroupMonthlyCostLimit, authority.BudgetIncreases[owner.ID]),
-	}
-	if !request.HasHardLimits() {
-		return nil
-	}
-	return &request
-}
-
 func (a *Admission) ReserveKey(ctx context.Context, authority keyauthority.Authority, surface string, estimate int64, ttl time.Duration, route ...string) (*admission.Lease, *fault.Error) {
 	return a.ReserveKeyCosted(ctx, &authority, surface, estimate, ttl, CostReservation{}, route...)
 }
 
 func (a *Admission) ReserveKeyCosted(ctx context.Context, authority *keyauthority.Authority, surface string, estimate int64, ttl time.Duration, hold CostReservation, route ...string) (*admission.Lease, *fault.Error) {
-	if authority.DelegationAgentLimits == nil && keyBoundariesOnly(authority) && authority.BudgetGroupID == nil && !keyHasHardLimits(&authority.Policy) {
+	if authority.DelegationAgentLimits == nil && keyBoundariesOnly(authority) && authority.BudgetGroup.ID == nil && !keyHasHardLimits(&authority.Policy) {
 		return nil, nil
 	}
-	return a.reserveKeyWithLimits(ctx, authority, surface, estimate, ttl, hold, route...)
-}
-
-func (a *Admission) reserveKeyWithLimits(ctx context.Context, authority *keyauthority.Authority, surface string, estimate int64, ttl time.Duration, hold CostReservation, route ...string) (*admission.Lease, *fault.Error) {
 	var named string
 	if len(route) > 0 {
 		named = route[0]
 	}
+	boundaries := buildCallerBoundaries(authority, surface, estimate, ttl, hold, named)
 	tracker := &pendingTracker{}
-	if failure := a.precheckCallerOwners(ctx, authority, named, tracker); failure != nil {
-		return nil, failure
-	}
 	if a.Ready() {
-		if lease, failure, handled := a.reserveCallerBatch(ctx, authority, surface, estimate, ttl, hold, named); handled {
+		if failure := a.precheckCallerOwners(ctx, boundaries, tracker); failure != nil {
+			return nil, failure
+		}
+		if lease, failure, handled := a.reserveCallerBatch(ctx, authority.ID, boundaries); handled {
 			return lease, failure
 		}
 	}
-	if authority.DelegationAgentLimits == nil {
-		return a.reserveCallerLimits(ctx, authority, surface, estimate, ttl, hold, named, tracker)
-	}
-	agent := authority.DelegationAgentLimits
-	principal := keyauthority.Authority{ID: agent.ID, LookupID: agent.LookupID, BudgetIncreases: authority.BudgetIncreases, Policy: keyauthority.KeyPolicy{
-		RequestsPerMinute: agent.Limits.RequestsPerMinute,
-		TokensPerMinute:   agent.Limits.TokensPerMinute,
-		MaxConcurrency:    agent.Limits.MaxConcurrency,
-		DailyCostLimit:    agent.Limits.DailyCostLimit,
-		WeeklyCostLimit:   agent.Limits.WeeklyCostLimit,
-		MonthlyCostLimit:  agent.Limits.MonthlyCostLimit,
-		CostBasis:         agent.Limits.CostBasis,
-	}}
-	agentLease, failure := a.reserveKeyAndGroup(ctx, &principal, "", estimate, ttl, hold, tracker)
-	if failure != nil {
-		return nil, failure
-	}
-	lease, failure := a.reserveCallerLimits(ctx, authority, surface, estimate, ttl, hold, named, tracker)
-	if failure != nil {
-		SettleKey(ctx, agentLease, false, nil, a.Logger())
-		return nil, failure
-	}
-	if lease == nil {
-		return agentLease, nil
-	}
-	lease.Join(agentLease)
-	return lease, nil
-}
-
-func (a *Admission) reserveCallerLimits(ctx context.Context, authority *keyauthority.Authority, surface string, estimate int64, ttl time.Duration, hold CostReservation, named string, tracker *pendingTracker) (*admission.Lease, *fault.Error) {
-	if keyBoundariesOnly(authority) {
-		return a.reserveKeyAndGroup(ctx, authority, surface, estimate, ttl, hold, tracker)
-	}
-	aggregate, err := a.reserveAggregateBudgets(ctx, authority, ttl, hold, tracker)
-	if err != nil {
-		return nil, err
-	}
-
-	endUsers, err := a.reserveEndUsers(ctx, authority, estimate, ttl, hold, tracker)
-	if err != nil {
-		SettleKey(ctx, aggregate, false, nil, a.Logger())
-		return nil, err
-	}
-	if endUsers == nil {
-		endUsers = aggregate
-	} else {
-		endUsers.Join(aggregate)
-	}
-	routeLease, refusal := a.reserveRouteLimits(ctx, authority, named, estimate, ttl, hold, tracker)
-	if refusal != nil {
-		SettleKey(ctx, endUsers, false, nil, a.Logger())
-		return nil, refusal
-	}
-	if routeLease != nil {
-		routeLease.Join(endUsers)
-		endUsers = routeLease
-	}
-	lease, failure := a.reserveKeyAndGroup(ctx, authority, surface, estimate, ttl, hold, tracker)
-	if failure != nil {
-		SettleKey(ctx, endUsers, false, nil, a.Logger())
-		return nil, failure
-	}
-	if lease == nil {
-		return endUsers, nil
-	}
-	lease.Join(endUsers)
-	return lease, nil
+	return a.reserveCallerSequential(ctx, authority.ID, boundaries, tracker)
 }
 
 func (a *Admission) checkCostAccountingOnce(ctx context.Context, checked *bool) *fault.Error {
@@ -296,91 +196,6 @@ func keyBoundariesOnly(authority *keyauthority.Authority) bool {
 func keyHasHardLimits(policy *keyauthority.KeyPolicy) bool {
 	return policy.RequestsPerMinute != nil || policy.TokensPerMinute != nil || policy.MaxConcurrency != nil ||
 		policy.DailyCostLimit != nil || policy.MonthlyCostLimit != nil || policy.WeeklyCostLimit != nil
-}
-
-func (a *Admission) reserveKeyAndGroup(ctx context.Context, authority *keyauthority.Authority, surface string, estimate int64, ttl time.Duration, hold CostReservation, tracker *pendingTracker) (*admission.Lease, *fault.Error) {
-	var group *admission.Lease
-	if request := groupRequest(authority, estimate, ttl); request != nil {
-		if request.Rate.TokensPerMinute != nil {
-			if e := tracker.checkToken(ctx, a, *authority.BudgetGroupID); e != nil {
-				return nil, e
-			}
-		}
-		if request.Cost != nil {
-			if e := a.checkCostAccountingOnce(ctx, &tracker.costChecked); e != nil {
-				return nil, e
-			}
-			if e := tracker.checkCost(ctx, a, request.Cost.Owner.ID); e != nil {
-				return nil, e
-			}
-		}
-		if !a.Ready() {
-			return nil, LimitsUnavailable()
-		}
-		if request.Rate.TokensPerMinute != nil && estimate > *request.Rate.TokensPerMinute {
-			return nil, fault.InvalidRequest("request_exceeds_token_limit", "This request exceeds the budget group token limit.", nil)
-		}
-		decision, cancel := context.WithTimeout(ctx, ReserveTimeout)
-		lease, err := a.limiter.Reserve(decision, hold.On(*request))
-		cancel()
-		if err != nil {
-			if exceeded, ok := errors.AsType[*limits.ExceededError](err); ok {
-				a.RecordRejection(exceeded.Dimension)
-				return nil, budgetBoundaryError(RateLimitedBasis(exceeded.Dimension, exceeded.RetryAfter, exceeded.Estimate, exceeded.Basis), "budget group", "budget_group")
-			}
-			if failure := a.Outage(authority.ID, request.Cost != nil, err); failure != nil {
-				return nil, failure
-			}
-		}
-		group = lease
-	}
-	if !keyHasHardLimits(&authority.Policy) {
-		return group, nil
-	}
-	stated := keyRequest(*authority, estimate, ttl)
-	request := hold.On(admission.Request{Lookup: stated.Lookup, LeaseTTL: ttl, Cost: stated.Cost, Rate: reporting(stated.Rate, fault.ReportsRate(surface))})
-	if request.Rate.TokensPerMinute != nil {
-		if e := tracker.checkToken(ctx, a, authority.ID); e != nil {
-			SettleKey(ctx, group, false, nil, a.Logger())
-			return nil, e
-		}
-	}
-	if request.Cost != nil {
-		if e := a.checkCostAccountingOnce(ctx, &tracker.costChecked); e != nil {
-			SettleKey(ctx, group, false, nil, a.Logger())
-			return nil, e
-		}
-		if e := tracker.checkCost(ctx, a, authority.ID); e != nil {
-			SettleKey(ctx, group, false, nil, a.Logger())
-			return nil, e
-		}
-	}
-	if !a.Ready() {
-		return nil, LimitsUnavailable()
-	}
-	if request.Rate.TokensPerMinute != nil && estimate > *request.Rate.TokensPerMinute {
-		SettleKey(ctx, group, false, nil, a.Logger())
-		return nil, fault.InvalidRequest("request_exceeds_token_limit", "This request needs more tokens than the API key tokens per minute limit allows.", nil)
-	}
-	decision, cancel := context.WithTimeout(ctx, ReserveTimeout)
-	defer cancel()
-	lease, err := a.limiter.Reserve(decision, request)
-	if err == nil {
-		lease.Join(group)
-		return lease, nil
-	}
-	if exceeded, ok := errors.AsType[*limits.ExceededError](err); ok {
-		a.RecordRejection(exceeded.Dimension)
-		SettleKey(ctx, group, false, nil, a.Logger())
-		e := RateLimitedBasis(exceeded.Dimension, exceeded.RetryAfter, exceeded.Estimate, exceeded.Basis)
-		e.Rate = exceeded.Rate
-		return nil, e
-	}
-	if e := a.Outage(authority.ID, request.Cost != nil, err); e != nil {
-		SettleKey(ctx, group, false, nil, a.Logger())
-		return nil, e
-	}
-	return group, nil
 }
 
 func (a *Admission) Outage(keyID string, costBudget bool, cause error) *fault.Error {
@@ -462,8 +277,4 @@ func share(supply routing.Supply, priority string) admission.Share {
 	}
 	priority = cmp.Or(priority, routing.PriorityNormal)
 	return admission.Share{Class: priority, Percent: supply.PriorityShares.Of(priority), SaturationPercent: *supply.SaturationPercent}
-}
-
-func (a *Admission) checkPendingTokenAccounting(ctx context.Context, owner string) *fault.Error {
-	return a.checkPendingTokenOwners(ctx, []string{owner})
 }

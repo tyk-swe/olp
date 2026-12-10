@@ -111,7 +111,7 @@ func (t turn) retrievalControls() (controls, *fault.Error) {
 	}
 	stream := query.Get("stream") == "true"
 	if stream {
-		t.x.Streams()
+		t.x.SetMode("streaming")
 	}
 	resumed := len(query["last_event_id"]) > 0
 	if t.r.Method != http.MethodGet && (len(query["stream"]) > 0 || resumed || len(query["include_input"]) > 0) || resumed && !stream {

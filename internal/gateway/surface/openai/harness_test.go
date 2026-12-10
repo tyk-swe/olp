@@ -10,11 +10,13 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
 	"github.com/tyk-swe/olp/internal/connectors/config"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/gateway/events"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
+	"github.com/tyk-swe/olp/internal/gateway/pinned"
 	"github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/platform/egress"
 	"github.com/tyk-swe/olp/internal/platform/staging"
@@ -53,15 +55,22 @@ type pinnedProvider struct {
 
 func newPinnedProvider(t *testing.T, spool *staging.Spool, answer string) pinnedProvider {
 	t.Helper()
-	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	return newPinnedProviderWithHandler(t, kernel.Dependencies{Staging: spool}, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write([]byte(answer))
 	}))
+}
+
+func newPinnedProviderWithHandler(t *testing.T, deps kernel.Dependencies, handler http.Handler) pinnedProvider {
+	t.Helper()
+	upstream := httptest.NewServer(handler)
 	t.Cleanup(upstream.Close)
+	const model = "gemini-model"
 	credential, version := uuid.NewString(), 1
 	provider := routing.Provider{
 		ID: uuid.NewString(), Name: "pinned", Enabled: true, ActiveCredential: &credential, RevisionID: uuid.NewString(),
-		Identity: config.Identity[string]{Kind: "openai_compatible", ProfileID: "compatible-chat", ProfileRevision: "1", Endpoint: upstream.URL + "/v1", AuthMode: "api_key"},
-		Slots:    []routing.Slot{{ID: uuid.NewString(), Name: "default", Enabled: true, Weight: 1, CredentialID: &credential, CredentialVersion: &version}},
+		Identity:     config.Identity[string]{Kind: "openai_compatible", ProfileID: "compatible-chat", ProfileRevision: "1", Endpoint: upstream.URL + "/v1", AuthMode: "api_key"},
+		Capabilities: []routing.Capability{{Model: model, Operation: "generation", Surface: "openai", Mode: "streaming"}},
+		Slots:        []routing.Slot{{ID: uuid.NewString(), Name: "default", Enabled: true, Weight: 1, CredentialID: &credential, CredentialVersion: &version}},
 	}
 	published, err := release.NewRelease(uuid.NewString(), 1, &routing.Snapshot{
 		Generation: routing.Generation{ID: uuid.NewString(), Ordinal: 1, ActivatedAt: time.Now()},
@@ -71,16 +80,15 @@ func newPinnedProvider(t *testing.T, spool *staging.Spool, answer string) pinned
 		t.Fatal(err)
 	}
 	finished := make(envelopes, 1)
-	server := kernel.New(kernel.Dependencies{
-		Runtime: publishedRuntime{published: published},
-		Egress:  &egress.Policy{AllowedNetworks: []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")}, PlainHTTPHosts: []string{"127.0.0.1"}},
-		Log:     slog.New(slog.DiscardHandler),
-		Sink:    finished,
-		Getenv:  func(string) string { return "" },
-	}, kernel.Config{MaxResponseBytes: 4 << 20})
-	target := routing.Target{ID: uuid.NewString(), ProviderID: provider.ID, ProviderModel: "gemini-model", Weight: 1, Timeout: 2000, RoutingID: uuid.NewString()}
+	deps.Runtime = publishedRuntime{published: published}
+	deps.Egress = &egress.Policy{AllowedNetworks: []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")}, PlainHTTPHosts: []string{"127.0.0.1"}}
+	deps.Log = slog.New(slog.DiscardHandler)
+	deps.Sink = finished
+	deps.Getenv = func(string) string { return "" }
+	server := kernel.New(deps, kernel.Config{MaxResponseBytes: 4 << 20})
+	target := routing.Target{ID: uuid.NewString(), ProviderID: provider.ID, ProviderModel: model, Weight: 1, Timeout: 2000, RoutingID: uuid.NewString()}
 	return pinnedProvider{
-		surface:  surface{kernel: server, spool: spool},
+		surface:  surface{kernel: server, pinned: pinned.New(server, deps), spool: deps.Staging, store: deps.Resources},
 		pin:      &kernel.Pin{Provider: provider, Target: target, Model: target.ProviderModel, Slot: provider.Slots[0]},
 		finished: finished,
 	}

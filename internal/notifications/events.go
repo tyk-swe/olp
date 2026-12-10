@@ -3,14 +3,12 @@ package notifications
 import (
 	"encoding/json"
 	"slices"
-
-	"github.com/tyk-swe/olp/internal/access/contract"
 )
 
-type eventSpec struct {
-	subject         subjectShape
-	projectScoped   bool
-	projectRequired bool
+type RuleEventSpec struct {
+	Subject         SubjectShape
+	ProjectScoped   bool
+	ProjectRequired bool
 	configuration   ruleConfiguration
 }
 
@@ -60,54 +58,54 @@ func cooldownSignals(source signalSource) evaluable {
 	return evaluated(resolveCooldown, func(c cooldownConfig) evaluator { return signals(source, c.CooldownSeconds) })
 }
 
-var events = map[contract.NotificationEvent]eventSpec{
-	contract.NotificationEventBudgetThreshold:     {subject: budgetSubject, configuration: stored(resolveNothing)},
-	contract.NotificationEventProviderGrantLapsed: {configuration: stored(resolveNothing)},
-	contract.NotificationEventKeyExpiring:         {subject: keySubject, configuration: stored(resolveLeadTime)},
-	contract.NotificationEventReportSpend: {
-		projectScoped: true,
+var events = map[Event]RuleEventSpec{
+	EventBudgetThreshold:     {Subject: BudgetSubject, configuration: stored(resolveNothing)},
+	EventProviderGrantLapsed: {configuration: stored(resolveNothing)},
+	EventKeyExpiring:         {Subject: KeySubject, configuration: stored(resolveLeadTime)},
+	EventReportSpend: {
+		ProjectScoped: true,
 		configuration: evaluated(resolveSpendReport, func(c spendReportConfig) evaluator { return c.claim }),
 	},
-	contract.NotificationEventSpendSpike: {
-		projectScoped: true, projectRequired: true,
+	EventSpendSpike: {
+		ProjectScoped: true, ProjectRequired: true,
 		configuration: evaluated(resolveSpendSpike, func(c spendSpikeConfig) evaluator { return c.claim }),
 	},
-	contract.NotificationEventBudgetExhausted: {
-		projectScoped: true,
+	EventBudgetExhausted: {
+		ProjectScoped: true,
 		configuration: cooldownSignals(signalSource{read: budgetExhaustedSignals, recoversMissing: true, announce: triggersAndRecoveries{}}),
 	},
-	contract.NotificationEventProviderErrorRate: {
+	EventProviderErrorRate: {
 		configuration: evaluated(errorRateDefaults.resolve, func(c measuredConfig) evaluator {
 			return signals(signalSource{read: providerErrorSignals(c), recoversMissing: true, announce: triggersAndRecoveries{}}, c.CooldownSeconds)
 		}),
 	},
-	contract.NotificationEventProviderCredentialFailing: {
+	EventProviderCredentialFailing: {
 		configuration: evaluated(credentialDefaults.resolve, func(c measuredConfig) evaluator {
 			return signals(signalSource{read: credentialFailureSignals(c), announce: triggersAndRecoveries{}}, c.CooldownSeconds)
 		}),
 	},
-	contract.NotificationEventRouteLatency: {
-		projectScoped: true,
+	EventRouteLatency: {
+		ProjectScoped: true,
 		configuration: evaluated(resolveLatency, func(c latencyConfig) evaluator {
 			return signals(signalSource{read: routeLatencySignals(c), recoversMissing: true, announce: triggersAndRecoveries{}}, c.CooldownSeconds)
 		}),
 	},
-	contract.NotificationEventModelRetirement: {
-		projectScoped: true,
+	EventModelRetirement: {
+		ProjectScoped: true,
 		configuration: evaluated(resolveRetirement, func(c retirementConfig) evaluator {
 			return signals(signalSource{read: retirementSignals(c), recoversMissing: true, announce: triggersAndRecoveries{}}, c.CooldownSeconds)
 		}),
 	},
-	contract.NotificationEventProviderCircuitOpen: {
-		configuration: cooldownSignals(signalSource{read: circuitSignals, recoversMissing: true, announce: recoveriesAs{recovery: contract.NotificationEventProviderCircuitClosed}}),
+	EventProviderCircuitOpen: {
+		configuration: cooldownSignals(signalSource{read: circuitSignals, recoversMissing: true, announce: recoveriesAs{recovery: EventProviderCircuitClosed}}),
 	},
-	contract.NotificationEventProviderCircuitClosed: {
+	EventProviderCircuitClosed: {
 		configuration: cooldownSignals(signalSource{read: circuitSignals, recoversMissing: true, announce: recoveriesOnly{}}),
 	},
-	contract.NotificationEventRuntimeInstallFailed: {
+	EventRuntimeInstallFailed: {
 		configuration: cooldownSignals(signalSource{read: runtimeInstallSignals, announce: triggersAndRecoveries{}}),
 	},
-	contract.NotificationEventWorkerStale: {
+	EventWorkerStale: {
 		configuration: cooldownSignals(signalSource{read: workerStaleSignals, announce: triggersAndRecoveries{}}),
 	},
 }
@@ -119,3 +117,24 @@ var evaluatedEvents = slices.Sorted(func(yield func(string) bool) {
 		}
 	}
 })
+
+type SubjectShape int
+
+const (
+	NoSubject SubjectShape = iota
+	BudgetSubject
+	KeySubject
+)
+
+func LookupRuleEvent(event Event) (RuleEventSpec, bool) {
+	spec, ok := events[event]
+	return spec, ok
+}
+
+func (s RuleEventSpec) Normalize(raw json.RawMessage) (json.RawMessage, error) {
+	return s.configuration.normalize(raw)
+}
+
+func EvaluatedEvents() []string {
+	return slices.Clone(evaluatedEvents)
+}

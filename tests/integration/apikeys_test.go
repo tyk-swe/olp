@@ -25,7 +25,9 @@ import (
 	"github.com/tyk-swe/olp/internal/identity/keys"
 
 	"github.com/tyk-swe/olp/internal/access/contract"
+	delegationadmin "github.com/tyk-swe/olp/internal/agents/delegation/admin"
 	"github.com/tyk-swe/olp/internal/release"
+	releaseadmin "github.com/tyk-swe/olp/internal/release/admin"
 	"github.com/tyk-swe/olp/internal/routes"
 	"github.com/tyk-swe/olp/tests/harness"
 )
@@ -216,7 +218,8 @@ func TestDelegationOptionsHideUnreachableKeysAndAnswerBesideAManagementWrite(t *
 		if err := runtime.Refresh(t.Context()); err != nil {
 			t.Fatal(err)
 		}
-		release.NewAPI(server, runtime, security.auth).Register(mux)
+		releaseadmin.NewAPI(server).Register(mux)
+		delegationadmin.NewAPI(server, runtime, security.auth).Register(mux)
 	})
 	owner := manager.as(t, ownerID)
 	writer, err := pool.Begin(t.Context())

@@ -13,7 +13,7 @@ import (
 	"github.com/tyk-swe/olp/internal/platform/secrets"
 )
 
-type sessionAuth struct {
+type SessionAuth struct {
 	Method string
 	MFA    bool
 }
@@ -22,7 +22,7 @@ func withPoolTx(ctx context.Context, pool *pgxpool.Pool, fn func(pgx.Tx) error) 
 	return database.WithTx(ctx, pool, fn)
 }
 
-func admitAuth(s *access.Server, auth *secrets.AuthKey, r *http.Request, action, target string) error {
+func AdmitAuth(s *access.Server, auth *secrets.AuthKey, r *http.Request, action, target string) error {
 	source := s.ClientIP(r)
 	sourceLimit := 60
 	if action == "invitation" {
@@ -67,25 +67,25 @@ func admitAuth(s *access.Server, auth *secrets.AuthKey, r *http.Request, action,
 	return nil
 }
 
-func isLocalLoginEnabled(ctx context.Context, s *access.Server, q database.Queryer) (bool, error) {
+func IsLocalLoginEnabled(ctx context.Context, s *access.Server, q database.Queryer) (bool, error) {
 	var enabled bool
 	err := q.QueryRow(ctx, "SELECT COALESCE((SELECT value='true' FROM olp.settings WHERE key='auth.local_login_enabled'),true)").Scan(&enabled)
 	return enabled && !s.LocalLoginDisabled(), err
 }
 
-func sessionStrength(ctx context.Context, q database.Queryer, sessionID string) (sessionAuth, error) {
-	var strength sessionAuth
+func SessionStrength(ctx context.Context, q database.Queryer, sessionID string) (SessionAuth, error) {
+	var strength SessionAuth
 	err := q.QueryRow(ctx, "SELECT auth_method,mfa_verified FROM olp.sessions WHERE id=$1", sessionID).Scan(&strength.Method, &strength.MFA)
 	return strength, err
 }
 
-func mfaConfigured(ctx context.Context, q database.Queryer, userID string) (bool, error) {
+func MFAConfigured(ctx context.Context, q database.Queryer, userID string) (bool, error) {
 	var enabled bool
 	err := q.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM olp.mfa_factors WHERE user_id=$1)", userID).Scan(&enabled)
 	return enabled, err
 }
 
-func retireIssuedInvitations(ctx context.Context, tx pgx.Tx, r *http.Request, issuer string, actor authz.Actor, revokedBy string) error {
+func RetireIssuedInvitations(ctx context.Context, tx pgx.Tx, r *http.Request, issuer string, actor authz.Actor, revokedBy string) error {
 	result, err := tx.Exec(ctx, `UPDATE olp.invitations
 		SET revoked_at=now(),revoked_by=NULLIF($2::text,'')::uuid
 		WHERE invited_by=$1 AND accepted_at IS NULL AND revoked_at IS NULL AND expires_at>now()`, issuer, revokedBy)
@@ -102,13 +102,13 @@ func retireIssuedInvitations(ctx context.Context, tx pgx.Tx, r *http.Request, is
 	return access.Audit(ctx, tx, req, actor, "invitation.revoke_for_access_loss", "user", issuer, "success")
 }
 
-func scimManagedProjects(ctx context.Context, tx pgx.Tx) ([]string, error) {
+func SCIMManagedProjects(ctx context.Context, tx pgx.Tx) ([]string, error) {
 	var ids []string
 	err := tx.QueryRow(ctx, "SELECT COALESCE(array_agg(DISTINCT project_id::text),'{}'::text[]) FROM olp.effective_project_members WHERE role='manager' AND project_id IN (SELECT project_id FROM olp.scim_group_projects WHERE role='manager')").Scan(&ids)
 	return ids, err
 }
 
-func scimOrphansProject(ctx context.Context, tx pgx.Tx, projects []string) (bool, error) {
+func SCIMOrphansProject(ctx context.Context, tx pgx.Tx, projects []string) (bool, error) {
 	if len(projects) == 0 {
 		return false, nil
 	}
@@ -117,15 +117,27 @@ func scimOrphansProject(ctx context.Context, tx pgx.Tx, projects []string) (bool
 	return orphaned, err
 }
 
-func keepSCIMManagers(ctx context.Context, tx pgx.Tx, projects []string) error {
-	orphaned, err := scimOrphansProject(ctx, tx, projects)
+func KeepSCIMManagers(ctx context.Context, tx pgx.Tx, projects []string) error {
+	orphaned, err := SCIMOrphansProject(ctx, tx, projects)
 	if err == nil && orphaned {
 		err = problem.Fail(409, "last_project_manager", "Keep at least one project manager.")
 	}
 	return err
 }
 
-func ensureRemainingSignIn(r *http.Request, tx pgx.Tx, s *access.Server, p authz.Principal) error {
+type OwnerCheck func(context.Context, pgx.Tx, bool) error
+
+type FederatedSignInChecks struct {
+	UsableOwner       func(context.Context, pgx.Tx) (bool, error)
+	HasUsableIdentity func(*http.Request, pgx.Tx, authz.Principal, string) (bool, error)
+}
+
+type SignInChecks struct {
+	SAML FederatedSignInChecks
+	OIDC FederatedSignInChecks
+}
+
+func (c SignInChecks) EnsureRemainingSignIn(r *http.Request, tx pgx.Tx, s *access.Server, p authz.Principal) error {
 	var local bool
 	var management string
 	err := tx.QueryRow(r.Context(), "SELECT password_hash IS NOT NULL AND $2 AND COALESCE((SELECT value='true' FROM olp.settings WHERE key='auth.local_login_enabled'),true), role_management FROM olp.users WHERE id=$1", p.ID, !s.LocalLoginDisabled()).Scan(&local, &management)
@@ -136,22 +148,28 @@ func ensureRemainingSignIn(r *http.Request, tx pgx.Tx, s *access.Server, p authz
 		return nil
 	}
 	if management != "saml" {
-		usableOIDC, err := usableOIDCIdentities(r, tx, p, management != "oidc")
+		usableOIDC, err := c.OIDC.HasUsableIdentity(r, tx, p, management)
 		if err != nil {
 			return err
 		}
-		if len(usableOIDC) > 0 {
+		if usableOIDC {
 			return nil
 		}
 	}
 	if management != "oidc" {
-		usableSAML, err := usableSAMLIdentitiesFor(r.Context(), tx, p.ID, p.Role, management)
+		usableSAML, err := c.SAML.HasUsableIdentity(r, tx, p, management)
 		if err != nil {
 			return err
 		}
-		if len(usableSAML) > 0 {
+		if usableSAML {
 			return nil
 		}
 	}
 	return problem.Fail(409, "last_sign_in_method", "Keep at least one usable sign-in method.")
+}
+
+func TouchSCIMGroupsForProject(ctx context.Context, tx pgx.Tx, projectID string) error {
+	_, err := tx.Exec(ctx, `UPDATE olp.scim_groups g SET etag=uuidv7(),updated_at=now()
+		WHERE EXISTS(SELECT 1 FROM olp.scim_group_projects m WHERE m.group_id=g.id AND m.project_id=$1)`, projectID)
+	return err
 }

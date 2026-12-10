@@ -16,32 +16,32 @@ func TestValidatePurpose(t *testing.T) {
 
 	noResource := []string{"password_enrollment", "oidc_link", "saml_link", "mcp_executable_permit", "mfa_manage"}
 	for _, purpose := range noResource {
-		if err := validatePurpose(purpose, ""); err != nil {
-			t.Errorf("validatePurpose(%q, \"\") = %v, want nil", purpose, err)
+		if err := ValidatePurpose(purpose, ""); err != nil {
+			t.Errorf("ValidatePurpose(%q, \"\") = %v, want nil", purpose, err)
 		}
-		if err := validatePurpose(purpose, validUUID); err == nil {
-			t.Errorf("validatePurpose(%q, uuid) = nil, want error", purpose)
+		if err := ValidatePurpose(purpose, validUUID); err == nil {
+			t.Errorf("ValidatePurpose(%q, uuid) = nil, want error", purpose)
 		}
 	}
 
 	withResource := []string{"oidc_unlink", "saml_unlink", "agent_delegation"}
 	for _, purpose := range withResource {
-		if err := validatePurpose(purpose, validUUID); err != nil {
-			t.Errorf("validatePurpose(%q, uuid) = %v, want nil", purpose, err)
+		if err := ValidatePurpose(purpose, validUUID); err != nil {
+			t.Errorf("ValidatePurpose(%q, uuid) = %v, want nil", purpose, err)
 		}
-		if err := validatePurpose(purpose, ""); err == nil {
-			t.Errorf("validatePurpose(%q, \"\") = nil, want error", purpose)
+		if err := ValidatePurpose(purpose, ""); err == nil {
+			t.Errorf("ValidatePurpose(%q, \"\") = nil, want error", purpose)
 		}
-		if err := validatePurpose(purpose, "not-a-uuid"); err == nil {
-			t.Errorf("validatePurpose(%q, invalid) = nil, want error", purpose)
+		if err := ValidatePurpose(purpose, "not-a-uuid"); err == nil {
+			t.Errorf("ValidatePurpose(%q, invalid) = nil, want error", purpose)
 		}
 	}
 
-	if err := validatePurpose("unknown", ""); err == nil {
-		t.Error("validatePurpose(\"unknown\", \"\") = nil, want error")
+	if err := ValidatePurpose("unknown", ""); err == nil {
+		t.Error("ValidatePurpose(\"unknown\", \"\") = nil, want error")
 	}
-	if err := validatePurpose("unknown", validUUID); err == nil {
-		t.Error("validatePurpose(\"unknown\", uuid) = nil, want error")
+	if err := ValidatePurpose("unknown", validUUID); err == nil {
+		t.Error("ValidatePurpose(\"unknown\", uuid) = nil, want error")
 	}
 }
 

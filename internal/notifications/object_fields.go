@@ -8,6 +8,7 @@ import (
 	"slices"
 
 	"github.com/tyk-swe/olp/internal/domain/oif"
+	"github.com/tyk-swe/olp/internal/domain/problem"
 )
 
 func decodeObject(raw json.RawMessage) (map[string]json.RawMessage, error) {
@@ -48,4 +49,19 @@ func objectFields(raw json.RawMessage, allowed ...string) (map[string]json.RawMe
 		return nil, err
 	}
 	return fields, nil
+}
+
+const configurationLimit = 4096
+
+func DestinationConfiguration(raw json.RawMessage) (json.RawMessage, error) {
+	if len(raw) == 0 || string(raw) == "null" {
+		return json.RawMessage(`{}`), nil
+	}
+	if len(raw) > configurationLimit {
+		return nil, problem.Invalid("configuration", "Use a configuration object of at most 4096 bytes.")
+	}
+	if _, err := decodeObject(raw); err != nil {
+		return nil, problem.Invalid("configuration", "Use a configuration object.")
+	}
+	return raw, nil
 }

@@ -2,49 +2,16 @@ package kernel
 
 import (
 	"context"
-	"net/http"
 	"time"
 
-	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
-	"github.com/tyk-swe/olp/internal/gateway/events"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/quota"
 	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
-	"github.com/tyk-swe/olp/internal/platform/egress"
 	"github.com/tyk-swe/olp/internal/routing"
 )
 
-func (s *Server) Enter(w http.ResponseWriter, r *http.Request, family wire.Format, resource bool, authenticate func(*http.Request) (keyauthority.Authority, *fault.Error)) (*Call, keyauthority.Authority, bool) {
-	actor := "api_key"
-	if resource {
-		actor = "api_key_resource"
-	}
-	x := newCall(s.begin(w, r), family, callIdentity{actor: actor}, callLineage{}, callWork{mode: "unary"})
-	authority, ok := s.EnterCall(w, r, x, authenticate)
-	return x, authority, ok
-}
-
-func (x *Call) ResourceCall() bool { return x.actor == "api_key_resource" }
-
-func (x *Call) Mode() string { return x.mode }
-
-func (x *Call) Streams() { x.mode = "streaming" }
-
-func (x *Call) Dispatched() bool { return x.dispatched }
-
-func (x *Call) Authority() keyauthority.Authority { return x.authority }
-
-func (x *Call) KeyID() string { return x.keyID }
-
-func (x *Call) RoutingControls(r *http.Request, authority keyauthority.Authority) *fault.Error {
-	var e *fault.Error
-	x.preferences, x.priority, e = routingControls(r, authority.Policy)
-	return e
-}
-
 func (s *Server) ReserveGeneration(ctx context.Context, x *Call, authority keyauthority.Authority, bodyBytes int, route *routing.Route) *fault.Error {
-	sized := int64(bodyBytes) / 4
-	x.estimate, x.sizedInput = max(ResourceEstimate, sized), &sized
+	x.SizedBody(bodyBytes)
 	var e *fault.Error
 	x.lease, e = s.deps.Admission.ReserveKey(ctx, x.AdmissionAuthority(authority), x.clientSurface(), x.estimate, time.Duration(route.OverallTimeout)*time.Millisecond, x.limitRoute())
 	return e
@@ -64,26 +31,6 @@ func (s *Server) GatePinnedGeneration(ctx context.Context, x *Call, p *Pin, oper
 	return nil
 }
 
-func (s *Server) SessionCall(w http.ResponseWriter, r *http.Request, family wire.Format, mode string) *Call {
-	return newCall(s.begin(w, r), family, callIdentity{actor: "api_key"}, callLineage{}, callWork{mode: mode})
-}
-
-func (x *Call) Priority() string { return x.priority }
-
-func (x *Call) SessionEstimate() { x.estimate = ResourceEstimate }
-
-func (x *Call) LastAttemptFact() *events.AttemptFact {
-	if len(x.facts) == 0 {
-		return nil
-	}
-	return &x.facts[len(x.facts)-1]
-}
-
-func (x *Call) SizedBody(bodyBytes int) {
-	sized := int64(bodyBytes) / 4
-	x.estimate, x.sizedInput = max(ResourceEstimate, sized), &sized
-}
-
 func (s *Server) ReleaseLease(ctx context.Context, x *Call) {
 	quota.SettleKey(ctx, x.lease, false, nil, s.Log)
 }
@@ -93,17 +40,6 @@ func (s *Server) SettlePinnedRequest(ctx context.Context, x *Call, p *Pin) {
 	s.SettlePinnedHold(ctx, p.Hold)
 	s.recordCost(x)
 	quota.SettleKey(ctx, x.lease, x.dispatched, actual, s.Log)
-}
-
-func (s *Server) EnterRetrieval(w http.ResponseWriter, r *http.Request) (*Call, keyauthority.Authority, bool) {
-	x, authority, done := s.StateBegin(w, r, wire.File)
-	x.BeginRetainedWork("retrieval")
-	return x, authority, done
-}
-
-func (s *Server) SelectRetrievalPin(ctx context.Context, x *Call, route *routing.Route, estimate int64, qualified func(*routing.Provider, string) bool) (*Pin, *fault.Error) {
-	x.estimate = estimate
-	return s.SelectBoundPinSurface(ctx, x, route, "retrieval", "openai", "unary", ResourceDemand(x), nil, qualified)
 }
 
 func (s *Server) ReserveRetrieval(ctx context.Context, x *Call, authority keyauthority.Authority, route *routing.Route) *fault.Error {
@@ -136,10 +72,8 @@ func ClassFailure(class string) *fault.Error {
 	return (&AttemptFailure{class: class}).Fault()
 }
 
-func (x *Call) Sensitive() egress.Sensitive { return x.sensitive }
-
 func (e *PinnedExchange) AcceptUnfinished() {
-	fact := e.fact()
+	fact := e.Fact()
 	fact.Class = ClassSuccess
 	fact.ObserveUsage(fact.Usage, false)
 	e.end()

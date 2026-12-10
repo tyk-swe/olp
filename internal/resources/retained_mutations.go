@@ -9,7 +9,7 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-func (s *Store) prepareRetainedMutation(ctx context.Context, r *Resource, operation, key string, digest []byte, paid bool) error {
+func (s *RetainedStore) prepareRetainedMutation(ctx context.Context, r *Resource, operation, key string, digest []byte, paid bool) error {
 	if r == nil || len(key) < 1 || len(key) > 128 || len(digest) != 32 {
 		return ErrSubmissionConflict
 	}
@@ -54,12 +54,12 @@ func (s *Store) prepareRetainedMutation(ctx context.Context, r *Resource, operat
 	return nil
 }
 
-func (s *Store) unknownRetainedMutation(ctx context.Context, id uuid.UUID, key, operation string) error {
+func (s *RetainedStore) unknownRetainedMutation(ctx context.Context, id uuid.UUID, key, operation string) error {
 	_, err := s.pool.Exec(ctx, `UPDATE olp.retained_mutations SET state='submission_unknown',updated_at=now() WHERE resource_id=$1 AND submission_key=$2 AND operation=$3 AND state='dispatched'`, id, key, operation)
 	return err
 }
 
-func (s *Store) acceptRetainedMutation(ctx context.Context, id uuid.UUID, key, operation string) error {
+func (s *RetainedStore) acceptRetainedMutation(ctx context.Context, id uuid.UUID, key, operation string) error {
 	tag, err := s.pool.Exec(ctx, `UPDATE olp.retained_mutations SET state='accepted',updated_at=now() WHERE resource_id=$1 AND submission_key=$2 AND operation=$3 AND state='dispatched'`, id, key, operation)
 	if err != nil {
 		return err
@@ -70,18 +70,18 @@ func (s *Store) acceptRetainedMutation(ctx context.Context, id uuid.UUID, key, o
 	return nil
 }
 
-func (s *Store) SaveRetainedResult(ctx context.Context, r *Resource) error {
+func (s *RetainedStore) SaveRetainedResult(ctx context.Context, r *Resource) error {
 	return s.saveRetainedResult(ctx, r, false)
 }
 
-func (s *Store) SaveRetainedMutationResult(ctx context.Context, r *Resource) error {
+func (s *RetainedStore) SaveRetainedMutationResult(ctx context.Context, r *Resource) error {
 	if r == nil || r.MutationVersion == 0 {
 		return ErrContract
 	}
 	return s.saveRetainedResult(ctx, r, true)
 }
 
-func (s *Store) saveRetainedResult(ctx context.Context, r *Resource, mutation bool) error {
+func (s *RetainedStore) saveRetainedResult(ctx context.Context, r *Resource, mutation bool) error {
 	if r == nil || len(r.Metadata) > metadataLimit {
 		return ErrContract
 	}
@@ -97,8 +97,8 @@ func (s *Store) saveRetainedResult(ctx context.Context, r *Resource, mutation bo
 	return nil
 }
 
-func (s *Store) rejectRetained(ctx context.Context, r *Resource, key, operation string, create bool) error {
-	return s.withTx(ctx, func(tx pgx.Tx) error {
+func (s *RetainedStore) rejectRetained(ctx context.Context, r *Resource, key, operation string, create bool) error {
+	return withTx(ctx, s.pool, func(tx pgx.Tx) error {
 		if !create {
 			tag, err := tx.Exec(ctx, `UPDATE olp.retained_mutations SET state='not_accepted',updated_at=clock_timestamp() WHERE resource_id=$1 AND submission_key=$2 AND operation=$3 AND state='dispatched'`, r.UUID, key, operation)
 			if err != nil {

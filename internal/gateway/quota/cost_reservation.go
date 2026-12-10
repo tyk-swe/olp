@@ -34,12 +34,6 @@ func (r CostReservation) On(request admission.Request) admission.Request {
 	}
 }
 
-func reporting(rate admission.RateLimits, report bool) admission.RateLimits {
-	reported := rate
-	reported.Report = report
-	return reported
-}
-
 // The quotas that can reject an attempt before it is dispatched.
 const (
 	Connection  = "connection"

@@ -112,12 +112,10 @@ func (w *deliveryWorker) claimDue(ctx context.Context) (int, error) {
 }
 
 const (
-	claimLockKey         = int64(0x4f4c505f414c5254)
-	incidentLockSeed     = int64(502)
-	ruleCreationLockName = "olp.notification_rule_creation"
+	claimLockKey     = int64(0x4f4c505f414c5254)
+	incidentLockSeed = int64(502)
 
-	tryClaimLockSQL     = `SELECT pg_try_advisory_xact_lock($1)`
-	tryIncidentLockSQL  = `SELECT pg_try_advisory_lock(hashtextextended($1,$2))`
-	unlockIncidentSQL   = `SELECT pg_advisory_unlock(hashtextextended($1,$2))`
-	ruleCreationLockSQL = `SELECT pg_advisory_xact_lock(hashtextextended($1,0))`
+	tryClaimLockSQL    = `SELECT pg_try_advisory_xact_lock($1)`
+	tryIncidentLockSQL = `SELECT pg_try_advisory_lock(hashtextextended($1,$2))`
+	unlockIncidentSQL  = `SELECT pg_advisory_unlock(hashtextextended($1,$2))`
 )

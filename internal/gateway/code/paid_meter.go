@@ -28,10 +28,7 @@ func (w paidUsageWriter) Write(data []byte) (int, error) {
 	return len(data), nil
 }
 
-func (a *codeAttempt) meterPaidResponse(response *http.Response) (*http.Response, func()) {
-	if a.paid == nil {
-		return response, func() {}
-	}
+func (a *paidAttempt) meterPaidResponse(response *http.Response) (io.Reader, func()) {
 	reader, writer := io.Pipe()
 	observed := make(chan paidUsageObservation, 1)
 	streaming := strings.HasPrefix(strings.ToLower(response.Header.Get("Content-Type")), "text/event-stream")
@@ -39,15 +36,13 @@ func (a *codeAttempt) meterPaidResponse(response *http.Response) (*http.Response
 	go func() {
 		defer func() { _ = reader.Close() }()
 		defer panics.Recover(a.forwarder.log, "paid usage meter", func(error) { observed <- paidUsageObservation{} })
-		observed <- readPaidUsage(reader, a.paid.family, streaming, encoding, a.paid.route.Slug)
+		observed <- readPaidUsage(reader, a.family, streaming, encoding, a.route.Slug)
 	}()
-	forwarded := *response
-	forwarded.Body = io.NopCloser(io.TeeReader(response.Body, paidUsageWriter{writer: writer}))
-	return &forwarded, func() {
+	return io.TeeReader(response.Body, paidUsageWriter{writer: writer}), func() {
 		_ = writer.Close()
 		result := <-observed
-		a.paid.usage = result.usage
-		a.paid.usageComplete = result.complete
+		a.usage = result.usage
+		a.usageComplete = result.complete
 	}
 }
 
@@ -77,10 +72,7 @@ func readPaidUsage(reader io.Reader, family wire.Format, streaming bool, encodin
 	return paidUsageObservation{usage: completion.Usage, complete: err == nil && completion.Usage != nil}
 }
 
-func (a *codeAttempt) safePaidResponse(response *http.Response) (*http.Response, error) {
-	if a.paid == nil {
-		return response, nil
-	}
+func (a *paidAttempt) safePaidResponse(response *http.Response) (*http.Response, error) {
 	streaming := strings.HasPrefix(strings.ToLower(response.Header.Get("Content-Type")), "text/event-stream")
 	encoding := response.Header.Get("Content-Encoding")
 	if response.StatusCode < 400 && (!streaming || encoding != "" && encoding != "identity") {
@@ -123,13 +115,13 @@ func (a *codeAttempt) safePaidResponse(response *http.Response) (*http.Response,
 	return &safe, nil
 }
 
-func (a *codeAttempt) scrubPaidError(data []byte, failed bool) ([]byte, error) {
+func (a *paidAttempt) scrubPaidError(data []byte, failed bool) ([]byte, error) {
 	doc, err := oif.ParseJSON(data, oif.Limits{MaxBytes: codewire.MaxBody})
 	if err != nil {
 		if !failed {
 			return data, nil
 		}
-		return []byte(a.paid.sensitive.Redact(string(data))), nil
+		return []byte(a.sensitive.Redact(string(data))), nil
 	}
 	_, hasError := doc.Root().Lookup("error")
 	kind, _ := doc.Root().Lookup("type")
@@ -137,14 +129,14 @@ func (a *codeAttempt) scrubPaidError(data []byte, failed bool) ([]byte, error) {
 	if !failed && !hasError && text != "error" && text != "response.failed" && text != "response.incomplete" {
 		return data, nil
 	}
-	scrubbed, err := fault.RedactNativeFailureDocument(doc, a.paid.sensitive)
+	scrubbed, err := fault.RedactNativeFailureDocument(doc, a.sensitive)
 	if err != nil {
 		return nil, err
 	}
 	return scrubbed.Bytes(), nil
 }
 
-func (a *codeAttempt) scrubPaidStream(reader io.Reader, writer io.Writer) error {
+func (a *paidAttempt) scrubPaidStream(reader io.Reader, writer io.Writer) error {
 	var pending bytes.Buffer
 	decoder := sse.NewRawDecoder(io.TeeReader(reader, &pending), codewire.MaxBody)
 	for {

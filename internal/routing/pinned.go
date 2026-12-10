@@ -44,21 +44,22 @@ func (s *Snapshot) pinnedCurrent(route Route, provider Provider, target Target, 
 	if !matchedSlot {
 		return nil, Slot{}, false
 	}
-	if currentRoute.Fidelity.Strict() {
-		if s.interactions[currentRoute.Slug][target.ID] == nil {
-			return nil, Slot{}, false
-		}
+	templates := s.contracts.interactions[route.Slug]
+	if currentRoute.Fidelity.Strict() && templates[target.ID] == nil {
+		return nil, Slot{}, false
 	}
 	currentRoute.Targets = []Target{target}
 	currentProvider.Slots = []Slot{selected}
+	interactions := map[string]map[string]*interaction.Template{}
+	if templates != nil {
+		interactions[route.Slug] = map[string]*interaction.Template{target.ID: templates[target.ID]}
+	}
 	retained := &Snapshot{
 		Generation: s.Generation, Providers: map[string]Provider{provider.ID: currentProvider},
 		Routes: map[string]Route{route.Slug: currentRoute}, InstallationPolicy: s.InstallationPolicy,
-		KeyPolicies: s.KeyPolicies, interactions: map[string]map[string]*interaction.Template{},
-		Guardrails: s.Guardrails, guardrailEngines: s.guardrailEngines,
-	}
-	if templates := s.interactions[route.Slug]; templates != nil {
-		retained.interactions[route.Slug] = map[string]*interaction.Template{target.ID: templates[target.ID]}
+		KeyPolicies: s.KeyPolicies, Guardrails: s.Guardrails,
+		contracts: compiledContracts{interactions: interactions},
+		artifacts: compiledArtifacts{guardrailEngines: s.artifacts.guardrailEngines},
 	}
 	return retained, selected, true
 }

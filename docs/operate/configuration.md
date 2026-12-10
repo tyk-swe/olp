@@ -207,7 +207,7 @@ Selecting a preset does not certify a provider or model. Creation and edits stil
 
 OLP validates the JSON, media, and inline-media caps together at startup. An inline media item must fit inside the inline total, both stay within 64 MiB, and `OLP_HTTP_MAX_MEDIA_BODY_BYTES` must not exceed half of `OLP_MEDIA_SPOOL_CAPACITY_BYTES`. Multipart admission reserves half of the spool for untrusted parsers, so a larger media cap would make every multipart request return HTTP 503. Raise `OLP_MEDIA_SPOOL_CAPACITY_BYTES` and its backing volume before raising `OLP_HTTP_MAX_MEDIA_BODY_BYTES`. Header count and size caps remain fixed.
 
-Multipart upload admission reserves `min(OLP_HTTP_MAX_MEDIA_BODY_BYTES, maxFileBytes * maxFiles)` from the spool budget before parsing (`internal/gateway/kernel/file_multipart.go`), bounded by fixed per-file upload limits on each endpoint.
+Multipart upload admission reserves `min(OLP_HTTP_MAX_MEDIA_BODY_BYTES, maxFileBytes * maxFiles)` from the spool budget before parsing (`internal/gateway/pinned/file_multipart.go`), bounded by fixed per-file upload limits on each endpoint.
 
 | Endpoint | Per-file limit and max files | Reservation formula |
 | --- | --- | --- |

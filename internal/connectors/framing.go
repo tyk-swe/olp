@@ -23,7 +23,7 @@ func (c Config) EventStream() bool {
 
 func (c Config) StreamPayload(reader io.Reader, maxEventBytes int) io.Reader {
 	if c.Plugin != nil {
-		return c.unwrapStream(reader, maxEventBytes)
+		return c.Plugin.streamPayload(reader, maxEventBytes)
 	}
 	if c.Kind == KindWatsonx {
 		return &watsonxStream{events: sse.NewDecoder(reader, maxEventBytes)}
@@ -32,6 +32,32 @@ func (c Config) StreamPayload(reader io.Reader, maxEventBytes int) io.Reader {
 		return reader
 	}
 	return &anthropicInvokeReader{reader: reader, limit: maxEventBytes}
+}
+
+func (c Config) WrapRequest(body []byte, model string) []byte {
+	switch c.Kind {
+	case KindSageMaker:
+		return sagemakerBody(body)
+	case KindWatsonx:
+		return watsonxBody(body, c.CloudProject)
+	}
+	e := c.Plugin.requestEnvelope()
+	if e == nil {
+		return body
+	}
+	return e.wrap(body, c.PluginOptions, c.Model(model))
+}
+
+func (c Config) UnwrapResponse(body []byte) []byte {
+	if c.Kind == KindWatsonx {
+		result, _ := watsonxResult(body, "chat.completion")
+		return result
+	}
+	return c.Plugin.unwrapResponse(body)
+}
+
+func (c Config) Rewrite(prepared oif.Prepared) (oif.Prepared, error) {
+	return c.Plugin.rewrite(prepared, c.ProfileID)
 }
 
 type anthropicInvokeReader struct {

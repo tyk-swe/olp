@@ -12,20 +12,31 @@ import (
 )
 
 func Applier(desired []Project) promotion.Applier {
+	place := PlacementApplier(desired)
 	return func(ctx context.Context, tx pgx.Tx, p authz.Principal) error {
-		current, err := Read(ctx, tx)
-		if err != nil {
+		if err := place(ctx, tx, p); err != nil {
 			return err
-		}
-		for _, project := range desired {
-			if err := ensure(ctx, tx, p, project, current); err != nil {
-				return err
-			}
 		}
 		directory, err := ReadDirectory(ctx, tx)
 		if err != nil {
 			return err
 		}
+		return PolicyApplier(desired, directory)(ctx, tx, p)
+	}
+}
+
+func PlacementApplier(desired []Project) promotion.Applier {
+	return func(ctx context.Context, tx pgx.Tx, p authz.Principal) error {
+		current, err := Read(ctx, tx)
+		if err != nil {
+			return err
+		}
+		return promotion.Every(desired, func(project Project) error { return ensure(ctx, tx, p, project, current) })
+	}
+}
+
+func PolicyApplier(desired []Project, directory promotion.Directory) promotion.Applier {
+	return func(ctx context.Context, tx pgx.Tx, p authz.Principal) error {
 		imported, err := imports(desired, directory)
 		if err != nil {
 			return err
@@ -34,10 +45,8 @@ func Applier(desired []Project) promotion.Applier {
 		if err != nil || !changed {
 			return err
 		}
-		if _, err := access.AdvanceAuthority(ctx, tx); err != nil {
-			return err
-		}
-		return nil
+		_, err = access.AdvanceAuthority(ctx, tx)
+		return err
 	}
 }
 

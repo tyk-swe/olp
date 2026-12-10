@@ -32,26 +32,13 @@ func PassthroughAccessError(err error) error {
 	return err
 }
 
-func draftRoute(d *draft) (routing.Route, error) {
-	fidelity, err := routing.DecodeFidelity(d.Fidelity)
-	if err != nil {
-		return routing.Route{}, problem.Invalid("fidelity", err.Error())
-	}
-	route := simulationRoute(d.ID, d.Slug, fidelity, d.Operations, d.OverallTimeoutMS, d.MaxAttempts, d.Targets)
-	route.ProjectID = d.ProjectID
-	if route.Behavior, err = routing.DecodeBehavior(d.Behavior); err != nil {
-		return routing.Route{}, err
-	}
-	return route, nil
-}
-
 // check verifies that every target can serve the draft's operations from its
 // provider's activated revision.
 func check(d *draft, live map[string]*resolved) error {
-	if err := validateFidelity(d.Fidelity); err != nil {
+	if err := d.ValidateFidelity(); err != nil {
 		return err
 	}
-	route, err := draftRoute(d)
+	route, err := d.routingRoute(d.ID)
 	if err != nil {
 		return err
 	}
@@ -69,7 +56,7 @@ func check(d *draft, live map[string]*resolved) error {
 		case !r.Published:
 			return problem.Fail(422, "model_not_published", "Target "+label+" is not part of the connection's activated revision.")
 		}
-		for _, op := range d.Operations {
+		for _, op := range d.operations {
 			if route.IsPassthrough() && op == routing.PassthroughOperation {
 				continue
 			}
@@ -90,7 +77,7 @@ func check(d *draft, live map[string]*resolved) error {
 // approved confined plugin, so activation never dangles. A route retired
 // afterwards is skipped at request time with a recorded reason.
 func checkReferences(ctx context.Context, q database.Queryer, d *draft) error {
-	behavior, err := routing.DecodeBehavior(d.Behavior)
+	behavior, err := routing.DecodeBehavior(d.behavior)
 	if err != nil {
 		return err
 	}
@@ -157,7 +144,7 @@ func (s *Server) validateDraft(r *http.Request, _ authz.Principal) (httpkit.Repl
 		if err = reserveOrdinarySlug(r.Context(), tx, current.Slug); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
-		live, err := s.resolve(r.Context(), tx, current.Targets)
+		live, err := resolveTargets(r.Context(), tx, current.Targets, s.Catalog)
 		if err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
@@ -208,7 +195,7 @@ func (s *Server) activateDraft(r *http.Request, _ authz.Principal) (httpkit.Repl
 		if err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
-		if behavior, _ := routing.DecodeBehavior(current.Behavior); behavior.Cache != nil && behavior.Cache.AllowUnsealedVectors {
+		if behavior, _ := routing.DecodeBehavior(current.behavior); behavior.Cache != nil && behavior.Cache.AllowUnsealedVectors {
 			if err = access.Audit(r.Context(), tx, r, p.Actor(), "cache.semantic_acknowledge", "route", promoted.routeID, "success"); err != nil {
 				return httpkit.Reply{}, access.Event{}, err
 			}
@@ -232,7 +219,7 @@ func (s *Server) promote(ctx context.Context, tx pgx.Tx, current *draft, actor s
 	if err := reserveOrdinarySlug(ctx, tx, current.Slug); err != nil {
 		return promotion{}, err
 	}
-	live, err := s.resolve(ctx, tx, current.Targets)
+	live, err := resolveTargets(ctx, tx, current.Targets, s.Catalog)
 	if err != nil {
 		return promotion{}, err
 	}
@@ -264,19 +251,19 @@ func (s *Server) promote(ctx context.Context, tx pgx.Tx, current *draft, actor s
 		}
 	case err != nil:
 		return promotion{}, err
-	case !sameProject(routeProject, current.ProjectID):
+	case !SameProject(routeProject, current.ProjectID):
 		return promotion{}, problem.Fail(409, "route_project_mismatch", "An existing route with this slug belongs to a different project.")
 	default:
 		revision++
 	}
-	operations, _ := json.Marshal(current.Operations)
+	operations, _ := json.Marshal(current.operations)
 	targets, _ := json.Marshal(current.Targets)
 	policy, _, err := loadPolicy(ctx, tx, "route-draft", current.ID, false)
 	if err != nil {
 		return promotion{}, err
 	}
 	encodedPolicy, _ := json.Marshal(policy)
-	if _, err = tx.Exec(ctx, "INSERT INTO olp.route_revisions(id,route_id,revision,slug,operations,overall_timeout_ms,max_attempts,targets,source_draft_id,activated_by,routing_policy,fidelity,behavior) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)", revisionID, routeID, revision, current.Slug, operations, current.OverallTimeoutMS, current.MaxAttempts, targets, current.ID, actor, encodedPolicy, current.Fidelity, current.Behavior); err != nil {
+	if _, err = tx.Exec(ctx, "INSERT INTO olp.route_revisions(id,route_id,revision,slug,operations,overall_timeout_ms,max_attempts,targets,source_draft_id,activated_by,routing_policy,fidelity,behavior) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)", revisionID, routeID, revision, current.Slug, operations, current.overallTimeoutMS, current.maxAttempts, targets, current.ID, actor, encodedPolicy, current.fidelity, current.behavior); err != nil {
 		return promotion{}, err
 	}
 	if _, err = tx.Exec(ctx, "UPDATE olp.routes SET latest_revision=$2,latest_revision_id=$3,state='active',retired_at=NULL,retired_by=NULL,etag=$4 WHERE id=$1", routeID, revision, revisionID, ids.New()); err != nil {
@@ -344,3 +331,8 @@ func (s *Server) retireRoute(r *http.Request, _ authz.Principal) (httpkit.Reply,
 }
 
 type retirable struct{ state, etag string }
+
+func SetCatalogExposure(ctx context.Context, tx pgx.Tx, routeID string, exposeUpstreamModels bool, etag string) error {
+	_, err := tx.Exec(ctx, `INSERT INTO olp.model_catalog_route_settings(route_id,expose_upstream_models,etag) VALUES($1,$2,$3) ON CONFLICT(route_id) DO UPDATE SET expose_upstream_models=excluded.expose_upstream_models,etag=excluded.etag`, routeID, exposeUpstreamModels, etag)
+	return err
+}

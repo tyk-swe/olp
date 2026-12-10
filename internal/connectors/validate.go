@@ -136,7 +136,7 @@ func (c Config) validateCredentialHeaderConflicts(p Profile) error {
 	return nil
 }
 
-func (c Config) validateProfileEndpoint(u *url.URL) error {
+func validateProfileEndpoint(c Config, u *url.URL) error {
 	if c.ProfileID == "gemini-decisions" && !strings.HasSuffix(strings.TrimRight(u.Path, "/"), "/v1beta") {
 		return errors.New("Gemini Decisions endpoint must end at /v1beta")
 	}
@@ -150,10 +150,10 @@ func (c Config) validateProfileEndpoint(u *url.URL) error {
 		}
 		return nil
 	}
-	return c.validateHostingEndpoint(u)
+	return validateHostingEndpoint(c, u)
 }
 
-func (c Config) validateHostingEndpoint(u *url.URL) error {
+func validateHostingEndpoint(c Config, u *url.URL) error {
 	switch c.Hosting() {
 	case "bedrock-knowledge-bases":
 		if u.Path != "" {
@@ -199,10 +199,10 @@ func (c Config) Validate(policy *egress.Policy) error {
 	if err != nil {
 		return err
 	}
-	if c.Kind == KindVertexAI && !c.vertexDestination(u) {
+	if c.Kind == KindVertexAI && !vertexDestination(c, u) {
 		return errors.New("Vertex credentials require the Google endpoint for the configured location and system trust roots")
 	}
-	if err := c.validateProfileEndpoint(u); err != nil {
+	if err := validateProfileEndpoint(c, u); err != nil {
 		return err
 	}
 	if hosting := c.Hosting(); hosting == "azure-v1" || hosting == "azure-responses-legacy" {

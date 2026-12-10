@@ -4,8 +4,6 @@ import (
 	"encoding/json"
 	"testing"
 	"time"
-
-	"github.com/tyk-swe/olp/internal/access/contract"
 )
 
 type signalStep struct {
@@ -22,11 +20,11 @@ func TestMeasuredSignalHysteresisAndCooldown(t *testing.T) {
 		return configuration.measuredConfig, err
 	}
 	for _, test := range []struct {
-		event   contract.NotificationEvent
+		event   Event
 		resolve func(json.RawMessage) (measuredConfig, error)
 		steps   []signalStep
 	}{
-		{contract.NotificationEventProviderErrorRate, errorRateDefaults.resolve, []signalStep{
+		{EventProviderErrorRate, errorRateDefaults.resolve, []signalStep{
 			{at: 0, value: "0.09"},
 			{at: time.Minute, value: "0.1", active: true, trigger: true, incident: 1},
 			{at: 2 * time.Minute, value: "0.06", active: true, incident: 1},
@@ -36,7 +34,7 @@ func TestMeasuredSignalHysteresisAndCooldown(t *testing.T) {
 			{at: 18 * time.Minute, value: "0.07", incident: 1},
 			{at: 40 * time.Minute, value: "0.2", active: true, trigger: true, incident: 2},
 		}},
-		{contract.NotificationEventProviderCredentialFailing, credentialDefaults.resolve, []signalStep{
+		{EventProviderCredentialFailing, credentialDefaults.resolve, []signalStep{
 			{at: 0, value: "2"},
 			{at: time.Minute, value: "3", active: true, trigger: true, incident: 1},
 			{at: 2 * time.Minute, value: "1", active: true, incident: 1},
@@ -47,7 +45,7 @@ func TestMeasuredSignalHysteresisAndCooldown(t *testing.T) {
 			{at: 16 * time.Minute, value: "3", active: true, trigger: true, incident: 2},
 			{at: 17 * time.Minute, value: "0", recovered: true, incident: 2},
 		}},
-		{contract.NotificationEventRouteLatency, latency, []signalStep{
+		{EventRouteLatency, latency, []signalStep{
 			{at: 0, value: "999.9"},
 			{at: time.Minute, value: "1000", active: true, trigger: true, incident: 1},
 			{at: 2 * time.Minute, value: "800.1", active: true, incident: 1},
@@ -109,7 +107,7 @@ func TestSilencedLatencyRepeatsDoNotAdvanceCooldown(t *testing.T) {
 	before := time.Date(2026, 3, 1, 11, 45, 0, 0, time.UTC)
 	start, end := before.Add(15*time.Minute), before.Add(time.Hour)
 	rule := signalRule{
-		event:   contract.NotificationEventRouteLatency,
+		event:   EventRouteLatency,
 		silence: silenceWindow{startsAt: &start, endsAt: &end},
 	}
 	trigger, err := rule.transition(signalState{}, observed{active: true}, triggersAndRecoveries{},
