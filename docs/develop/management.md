@@ -137,7 +137,10 @@ feature needs one.
    `p.Project(&projectID, authz.View)` and returns `httpkit.OK`,
    `httpkit.Detail` or a list reply. Use `httpkit.TimeUUIDPage` for lists
    paginated by timestamp and UUID, as `internal/resources/admin/list.go` does.
-   Build the next cursor with `httpkit.FormatTimeUUIDCursor`.
+   Build the next cursor with `httpkit.FormatTimeUUIDCursor`. A list that spans
+   projects filters its rows in the query with `p.AllProjects` and
+   `p.ProjectIDs()`, as the reference endpoint does, and a list that takes an
+   optional `project_id` query parameter resolves it with `p.ProjectFilter`.
 4. A write handler decodes and validates the body, then uses the applicable
    helper in `internal/access/mutation.go` below. Use `httpkit.DecodeUnique`
    for configuration that must reject duplicate JSON keys before typed decoding.
@@ -147,6 +150,10 @@ feature needs one.
    or calls `RequireProject` for a create (use `access.Unlocked` when there is
    nothing to load). The `apply` step checks `httpkit.Match`, writes the change,
    and returns the `httpkit.Reply` together with the `access.Event` to audit.
+   `lock` only reads and authorizes, so a step that writes, such as consuming a
+   recent authentication, belongs in `apply`. `Mutate` and `Preflight` check
+   for a stored replay right after `lock`, which is why authorization against
+   the current row sits in `lock`.
 
 | Helper | Steps | Behavior |
 | --- | --- | --- |
@@ -163,7 +170,9 @@ management transaction and read the replay record are unexported, so only
 `internal/access` can call them. `Mutate`, `Remove`, `Transact` and `Run` record
 their returned `access.Event` through `access.AuditForProject`. Call
 `access.Audit` or `access.AuditForProject` directly only to record an extra
-audit row in the same change or inside `access.Serialize`.
+audit row in the same change or inside `access.Serialize`. `Serialize` is the
+one helper that hands a step the transaction without checking the caller, so
+keep it to the flows the table names.
 
 ## Problem values
 

@@ -259,13 +259,15 @@ func (s *API) putSAMLConfiguration(r *http.Request, _ authz.Principal) (httpkit.
 	if err := ValidateSAMLDefinition(input.SAMLDefinition); err != nil {
 		return httpkit.Reply{}, err
 	}
-	return access.Transact(s.access, r, access.Unlocked, func(tx pgx.Tx, p authz.Principal, _ struct{}) (httpkit.Reply, access.Event, error) {
+	return access.Transact(s.access, r, func(tx pgx.Tx, _ authz.Principal) (samlConfiguration, error) {
 		old, err := loadSAML(r.Context(), tx)
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-			return httpkit.Reply{}, access.Event{}, err
+			return samlConfiguration{}, err
 		}
+		return old, nil
+	}, func(tx pgx.Tx, p authz.Principal, old samlConfiguration) (httpkit.Reply, access.Event, error) {
 		if old.ID != "" {
-			if err = httpkit.Match(r, old.ETag); err != nil {
+			if err := httpkit.Match(r, old.ETag); err != nil {
 				return httpkit.Reply{}, access.Event{}, err
 			}
 		} else if r.Header.Get("If-Match") != "" {

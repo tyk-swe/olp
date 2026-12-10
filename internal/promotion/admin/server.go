@@ -45,7 +45,7 @@ type Deps struct {
 	RuntimePublisher func(context.Context, pgx.Tx, string) error
 }
 
-type server struct {
+type API struct {
 	access       *access.Server
 	egress       *egress.Policy
 	normalizer   pricebook.Normalizer
@@ -75,9 +75,9 @@ type notApplicable struct {
 
 func (notApplicable) Error() string { return "configuration_not_applicable" }
 
-func Register(mux *http.ServeMux, deps Deps) {
+func NewAPI(deps Deps) *API {
 	vault := promotion.Vault{Keys: deps.Secrets.Keys, Installation: deps.Secrets.Installation}
-	s := server{
+	return &API{
 		access:       deps.Access,
 		egress:       deps.Egress,
 		normalizer:   deps.Normalizer,
@@ -87,12 +87,15 @@ func Register(mux *http.ServeMux, deps Deps) {
 		servers:      mcp.Deps{Vault: vault, Egress: deps.Egress, MCPExecutables: deps.MCPExecutables},
 		publications: agents.Deps{Vault: vault, Egress: deps.Egress, RuntimePublisher: deps.RuntimePublisher},
 	}
-	deps.Access.Route(mux, "GET /api/v1/configuration/export", s.export)
-	deps.Access.Route(mux, "POST /api/v1/configuration/plan", s.plan, access.MaxBody(maxDocument))
-	deps.Access.Route(mux, "POST /api/v1/configuration/apply", s.apply, access.MaxBody(maxDocument), access.Deadline(60*time.Second))
 }
 
-func (s server) export(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
+func (s *API) Register(mux *http.ServeMux) {
+	s.access.Route(mux, "GET /api/v1/configuration/export", s.export)
+	s.access.Route(mux, "POST /api/v1/configuration/plan", s.plan, access.MaxBody(maxDocument))
+	s.access.Route(mux, "POST /api/v1/configuration/apply", s.apply, access.MaxBody(maxDocument), access.Deadline(60*time.Second))
+}
+
+func (s *API) export(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
 	current, err := read(r.Context(), s.access.Pool)
 	if err != nil {
 		return httpkit.Reply{}, err
@@ -112,7 +115,7 @@ func (s server) export(r *http.Request, p authz.Principal) (httpkit.Reply, error
 	return httpkit.OK(contract.ConfigurationExportResponse{Digest: digest, Document: document}), nil
 }
 
-func (s server) plan(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
+func (s *API) plan(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
 	d, err := s.decode(r)
 	if err != nil {
 		return httpkit.Reply{}, err
@@ -129,7 +132,7 @@ func (s server) plan(r *http.Request, p authz.Principal) (httpkit.Reply, error) 
 	return httpkit.OK(result), nil
 }
 
-func (s server) apply(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
+func (s *API) apply(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
 	d, err := s.decode(r)
 	if err != nil {
 		return httpkit.Reply{}, err
@@ -177,7 +180,7 @@ type admission struct {
 	directory promotion.Directory
 }
 
-func (s server) ready(r *http.Request, d desired, requestPrint fingerprint, admitted func(pgx.Tx, authz.Principal) (admission, error)) (*prepared, *httpkit.Reply, error) {
+func (s *API) ready(r *http.Request, d desired, requestPrint fingerprint, admitted func(pgx.Tx, authz.Principal) (admission, error)) (*prepared, *httpkit.Reply, error) {
 	if !d.needsPrepare() {
 		return nil, nil, nil
 	}
@@ -192,7 +195,7 @@ func (s server) ready(r *http.Request, d desired, requestPrint fingerprint, admi
 	return &ready, nil, err
 }
 
-func (s server) decode(r *http.Request) (desired, error) {
+func (s *API) decode(r *http.Request) (desired, error) {
 	var request contract.ConfigurationPromotionRequest
 	if err := httpkit.DecodeUnique(r, &request); err != nil {
 		return desired{}, err
@@ -245,7 +248,7 @@ func expectedDigest(value nullable.Nullable[string]) *string {
 	return &digest
 }
 
-func (s server) prepare(ctx context.Context, current admission, d desired) (prepared, error) {
+func (s *API) prepare(ctx context.Context, current admission, d desired) (prepared, error) {
 	workload, err := identity.Prepare(ctx, d.identity, current.principal, s.identity)
 	if err != nil {
 		return prepared{}, err

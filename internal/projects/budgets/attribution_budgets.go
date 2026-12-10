@@ -56,18 +56,11 @@ func (a *API) putProjectAttributionBudgets(r *http.Request, _ authz.Principal) (
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	return access.Transact(a.server, r, access.Unlocked, func(tx pgx.Tx, p authz.Principal, _ struct{}) (httpkit.Reply, access.Event, error) {
-		if err = p.Project(&id, authz.Change); err != nil {
+	return access.Transact(a.server, r, projects.LockPolicies(r, id), func(tx pgx.Tx, _ authz.Principal, current projects.LockedPolicies) (httpkit.Reply, access.Event, error) {
+		if err := httpkit.Match(r, current.ETag); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
-		current, etag, err := projects.ReadPolicies(r.Context(), tx, id)
-		if err != nil {
-			return httpkit.Reply{}, access.Event{}, err
-		}
-		if err = httpkit.Match(r, etag); err != nil {
-			return httpkit.Reply{}, access.Event{}, err
-		}
-		_, err = projects.WritePolicies(r.Context(), tx, id, projects.Policies{EndUser: current.EndUser, Attribution: current.Attribution, RouteGroups: current.RouteGroups, Budget: current.Budget, Templates: current.Templates, AttributionBudgets: normalized})
+		_, err := projects.WritePolicies(r.Context(), tx, id, projects.Policies{EndUser: current.EndUser, Attribution: current.Attribution, RouteGroups: current.RouteGroups, Budget: current.Budget, Templates: current.Templates, AttributionBudgets: normalized})
 		if err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}

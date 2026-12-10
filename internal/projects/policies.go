@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"maps"
+	"net/http"
 	"reflect"
 	"slices"
 
@@ -35,6 +36,24 @@ func ReadPolicies(ctx context.Context, tx pgx.Tx, id string) (Policies, string, 
 	var etag string
 	err := tx.QueryRow(ctx, "SELECT "+policyColumns+",etag::text FROM olp.projects WHERE id=$1 FOR UPDATE", id).Scan(append(current.targets(), &etag)...)
 	return current, etag, err
+}
+
+type LockedPolicies struct {
+	Policies
+	ETag string
+}
+
+func LockPolicies(r *http.Request, id string) func(pgx.Tx, authz.Principal) (LockedPolicies, error) {
+	return func(tx pgx.Tx, p authz.Principal) (LockedPolicies, error) {
+		if err := p.Project(&id, authz.Change); err != nil {
+			return LockedPolicies{}, err
+		}
+		current, etag, err := ReadPolicies(r.Context(), tx, id)
+		if err != nil {
+			return LockedPolicies{}, err
+		}
+		return LockedPolicies{Policies: current, ETag: etag}, nil
+	}
 }
 
 func WritePolicies(ctx context.Context, tx pgx.Tx, id string, desired Policies) (string, error) {

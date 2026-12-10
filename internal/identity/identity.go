@@ -413,18 +413,20 @@ func (s *accountService) reauthenticate(r *http.Request, p authz.Principal) (htt
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	return access.Transact(s.access, r, access.Unlocked, func(tx pgx.Tx, p authz.Principal, _ struct{}) (httpkit.Reply, access.Event, error) {
+	return access.Transact(s.access, r, func(tx pgx.Tx, p authz.Principal) (bool, error) {
 		var current bool
 		if err := tx.QueryRow(r.Context(), "SELECT COALESCE(password_hash=$2,false) FROM olp.users WHERE id=$1", p.ID, hash).Scan(&current); err != nil {
-			return httpkit.Reply{}, access.Event{}, err
+			return false, err
 		}
 		if !current {
-			return httpkit.Reply{}, access.Event{}, problem.Fail(403, "current_password_invalid", "Authenticate again with the current password.")
+			return false, problem.Fail(403, "current_password_invalid", "Authenticate again with the current password.")
 		}
 		configured, err := MFAConfigured(r.Context(), tx, p.ID)
 		if err != nil {
-			return httpkit.Reply{}, access.Event{}, err
+			return false, err
 		}
+		return configured, nil
+	}, func(tx pgx.Tx, p authz.Principal, configured bool) (httpkit.Reply, access.Event, error) {
 		if configured {
 			reply, err := s.mfa.ReauthenticationChallenge(r, tx, p, input.Purpose, input.Resource)
 			return reply, access.Event{}, err

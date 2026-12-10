@@ -39,7 +39,7 @@ type sections struct {
 	code          code.Desired
 }
 
-func (s server) parse(document contract.ConfigurationDocument, declared *contract.ConfigurationCodeBindings) (sections, error) {
+func (s *API) parse(document contract.ConfigurationDocument, declared *contract.ConfigurationCodeBindings) (sections, error) {
 	names := promotion.NamesOf(document)
 	settings, err := install.Parse(document)
 	if err != nil {

@@ -345,14 +345,16 @@ func (s *API) putOIDCConfiguration(r *http.Request, _ authz.Principal) (httpkit.
 		}
 		c.DiscoveryBinding = binding
 	}
-	return access.Transact(s.access, r, access.Unlocked, func(tx pgx.Tx, p authz.Principal, _ struct{}) (httpkit.Reply, access.Event, error) {
+	return access.Transact(s.access, r, func(tx pgx.Tx, _ authz.Principal) (oidcConfiguration, error) {
 		old, err := loadOIDC(r.Context(), tx)
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-			return httpkit.Reply{}, access.Event{}, err
+			return oidcConfiguration{}, err
 		}
+		return old, nil
+	}, func(tx pgx.Tx, p authz.Principal, old oidcConfiguration) (httpkit.Reply, access.Event, error) {
 		next := c
-		if err == nil {
-			if err = httpkit.Match(r, old.ETag); err != nil {
+		if old.ID != "" {
+			if err := httpkit.Match(r, old.ETag); err != nil {
 				return httpkit.Reply{}, access.Event{}, err
 			}
 			next.ID = old.ID

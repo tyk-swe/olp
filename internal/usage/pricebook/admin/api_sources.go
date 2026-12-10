@@ -141,27 +141,29 @@ func (s *API) updatePricingSource(r *http.Request, _ authz.Principal) (httpkit.R
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	return access.Transact(s.Access, r, access.Unlocked, func(tx pgx.Tx, principal authz.Principal, _ struct{}) (httpkit.Reply, access.Event, error) {
+	return access.Transact(s.Access, r, func(tx pgx.Tx, _ authz.Principal) (Source, error) {
 		source, err := scanSource(tx.QueryRow(r.Context(),
 			sourceColumns+" WHERE id=$1 FOR UPDATE", id))
 		if err != nil {
-			return httpkit.Reply{}, access.Event{}, err
+			return Source{}, err
 		}
-		if err = httpkit.Match(r, source.ETag); err != nil {
+		return source, nil
+	}, func(tx pgx.Tx, principal authz.Principal, source Source) (httpkit.Reply, access.Event, error) {
+		if err := httpkit.Match(r, source.ETag); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
 		name, rawURL, enabled := source.Name, source.URL, source.Enabled
 		if raw, ok := patch["name"]; ok {
-			if err = json.Unmarshal(raw, &name); err != nil {
+			if err := json.Unmarshal(raw, &name); err != nil {
 				return httpkit.Reply{}, access.Event{}, problem.Invalid("name", "Use a non-empty source name.")
 			}
-			if err = problem.ValidateText("name", name, 100); err != nil {
+			if err := problem.ValidateText("name", name, 100); err != nil {
 				return httpkit.Reply{}, access.Event{}, err
 			}
 			name = strings.TrimSpace(name)
 		}
 		if raw, ok := patch["url"]; ok {
-			if err = json.Unmarshal(raw, &rawURL); err != nil {
+			if err := json.Unmarshal(raw, &rawURL); err != nil {
 				return httpkit.Reply{}, access.Event{}, problem.Invalid("url", "Use a valid source URL.")
 			}
 			if rawURL == nil {
@@ -170,18 +172,18 @@ func (s *API) updatePricingSource(r *http.Request, _ authz.Principal) (httpkit.R
 				}
 			} else {
 				trimmed := strings.TrimSpace(*rawURL)
-				if err = s.validateSourceURL(trimmed); err != nil {
+				if err := s.validateSourceURL(trimmed); err != nil {
 					return httpkit.Reply{}, access.Event{}, err
 				}
 				rawURL = &trimmed
 			}
 		}
 		if raw, ok := patch["enabled"]; ok {
-			if err = json.Unmarshal(raw, &enabled); err != nil {
+			if err := json.Unmarshal(raw, &enabled); err != nil {
 				return httpkit.Reply{}, access.Event{}, problem.Invalid("enabled", "Use true or false.")
 			}
 		}
-		source, err = scanSource(tx.QueryRow(r.Context(),
+		updated, err := scanSource(tx.QueryRow(r.Context(),
 			`UPDATE olp.pricing_sources SET name=$2, url=$3, enabled=$4, etag=$5, updated_at=now()
 			 WHERE id=$1
 			 RETURNING `+sourceReturning,
@@ -189,7 +191,7 @@ func (s *API) updatePricingSource(r *http.Request, _ authz.Principal) (httpkit.R
 		if err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
-		return httpkit.Detail(source, source.ETag), access.Event{Action: "pricing_source.update", Resource: "pricing_source", ID: source.ID}, nil
+		return httpkit.Detail(updated, updated.ETag), access.Event{Action: "pricing_source.update", Resource: "pricing_source", ID: updated.ID}, nil
 	})
 }
 
