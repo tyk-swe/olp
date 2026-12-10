@@ -7,8 +7,6 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
-
-	"github.com/tyk-swe/olp/internal/access"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
@@ -68,7 +66,7 @@ func (e *Enrollment) authorizeDevice(manifest abi.Manifest, device abi.DeviceAut
 	return nil
 }
 
-func Watch(ctx context.Context, tx pgx.Tx, store access.SecretStore, providerID, id, principal string) (*Enrollment, Standing, error) {
+func Watch(ctx context.Context, tx pgx.Tx, store secrets.SecretStore, providerID, id, principal string) (*Enrollment, Standing, error) {
 	e := Enrollment{ID: id, ProviderID: providerID, StartedBy: principal}
 	var interval int64
 	err := tx.QueryRow(ctx, `UPDATE olp.grant_enrollments SET poll_at=now()+$4::integer*interval '1 second'

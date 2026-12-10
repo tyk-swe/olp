@@ -6,12 +6,12 @@ import (
 	"slices"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/tyk-swe/olp/internal/access"
 	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/mcp/registration"
 	"github.com/tyk-swe/olp/internal/mcp/upstream"
+	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
 	"github.com/tyk-swe/olp/internal/promotion"
 )
@@ -32,7 +32,7 @@ func Applier(servers []Server, bindings promotion.Bindings, prepared Prepared, v
 		if err != nil || !slices.Contains(changed, true) {
 			return err
 		}
-		_, err = access.AdvanceAuthority(ctx, tx)
+		_, err = database.AdvanceAuthority(ctx, tx)
 		return err
 	}
 }

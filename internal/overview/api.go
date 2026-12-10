@@ -1,25 +1,23 @@
-package access
+package overview
 
 import (
 	"net/http"
 
+	"github.com/tyk-swe/olp/internal/access"
 	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/access/contract"
 	"github.com/tyk-swe/olp/internal/access/httpkit"
 )
 
-// Overview serves the console's aggregate readiness counts so the overview
-// page does not paginate full collections just to count them.
-type Overview struct {
-	Access *Server
+type API struct {
+	Access *access.Server
 }
 
-// Register mounts the overview summary on the management surface.
-func (o *Overview) Register(mux *http.ServeMux) {
+func (o *API) Register(mux *http.ServeMux) {
 	o.Access.Route(mux, "GET /api/v1/overview", o.summary)
 }
 
-func (o *Overview) summary(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
+func (o *API) summary(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
 	var err error
 	var response contract.OverviewResponse
 	err = o.Access.Pool.QueryRow(r.Context(),

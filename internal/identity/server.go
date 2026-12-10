@@ -45,7 +45,7 @@ func (g *passwordGate) run(r *http.Request, work func()) error {
 }
 
 type serviceSecrets struct {
-	store access.SecretStore
+	store secrets.SecretStore
 	auth  *secrets.AuthKey
 }
 
@@ -78,7 +78,7 @@ type Server struct {
 	sessions *Sessions
 }
 
-func NewSessions(server *access.Server, store access.SecretStore, auth *secrets.AuthKey) *Sessions {
+func NewSessions(server *access.Server, store secrets.SecretStore, auth *secrets.AuthKey) *Sessions {
 	return &Sessions{access: server, secrets: serviceSecrets{store: store, auth: auth}, passwords: newPasswordGate()}
 }
 

@@ -239,7 +239,7 @@ func (s *draftService) deleteProvider(r *http.Request, _ authz.Principal) (httpk
 		if err = secrets.Delete(r.Context(), tx, secrets.ProviderCredential, secretIDs...); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
-		if _, err = access.AdvanceAuthority(r.Context(), tx); err != nil {
+		if _, err = database.AdvanceAuthority(r.Context(), tx); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
 		return httpkit.Reply{Status: http.StatusNoContent}, access.Event{Action: "provider.delete", Resource: "provider", ID: id, Project: current.ProjectID}, nil

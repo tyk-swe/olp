@@ -6,7 +6,6 @@ import (
 	"strings"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/tyk-swe/olp/internal/access"
 	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/access/contract"
 	"github.com/tyk-swe/olp/internal/identity/authority"
@@ -46,7 +45,7 @@ func Applier(desired []Organization) promotion.Applier {
 		if err != nil || !changed {
 			return err
 		}
-		if _, err := access.AdvanceAuthority(ctx, tx); err != nil {
+		if _, err := database.AdvanceAuthority(ctx, tx); err != nil {
 			return err
 		}
 		return nil

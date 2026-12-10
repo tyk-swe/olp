@@ -10,6 +10,7 @@ import (
 	"github.com/tyk-swe/olp/internal/access/httpkit"
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
+	"github.com/tyk-swe/olp/internal/platform/database"
 )
 
 type pauseChange struct {
@@ -24,10 +25,10 @@ var (
 )
 
 type pauseReply struct {
-	ETag              string                     `json:"etag"`
-	RuntimeGeneration access.AuthorityGeneration `json:"runtime_generation"`
-	Paused            bool                       `json:"paused"`
-	PausedAt          *time.Time                 `json:"paused_at"`
+	ETag              string                       `json:"etag"`
+	RuntimeGeneration database.AuthorityGeneration `json:"runtime_generation"`
+	Paused            bool                         `json:"paused"`
+	PausedAt          *time.Time                   `json:"paused_at"`
 }
 
 type pauseReplica struct {
@@ -88,7 +89,7 @@ func (a *API) changePause(r *http.Request, change pauseChange) (httpkit.Reply, e
 		if err := change.decide(key, time.Now()); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
-		generation, err := access.AdvanceAuthority(r.Context(), tx)
+		generation, err := database.AdvanceAuthority(r.Context(), tx)
 		if err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}

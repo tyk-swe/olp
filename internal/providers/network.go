@@ -11,6 +11,7 @@ import (
 	"github.com/tyk-swe/olp/internal/access/httpkit"
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
+	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/platform/egress"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
 	"github.com/tyk-swe/olp/internal/providers/connection"
@@ -79,10 +80,10 @@ type networkCredentialMutation struct {
 }
 
 type revokedNetworkCredential struct {
-	ProviderID        string                     `json:"provider_id"`
-	CredentialID      string                     `json:"credential_id"`
-	ETag              string                     `json:"etag"`
-	RuntimeGeneration access.AuthorityGeneration `json:"runtime_generation"`
+	ProviderID        string                       `json:"provider_id"`
+	CredentialID      string                       `json:"credential_id"`
+	ETag              string                       `json:"etag"`
+	RuntimeGeneration database.AuthorityGeneration `json:"runtime_generation"`
 }
 
 func (s *credentialService) createNetworkCredential(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
@@ -122,7 +123,7 @@ func (s *credentialService) revokeNetworkCredential(r *http.Request, _ authz.Pri
 
 type networkSecrets struct {
 	server  *access.Server
-	secrets access.SecretStore
+	secrets secrets.SecretStore
 }
 
 func (n networkSecrets) NetworkSecret(ctx context.Context, providerID, credentialID string) ([]byte, error) {
@@ -139,7 +140,7 @@ func (s *credentialService) revokeNetworkCredentialVersion(ctx context.Context, 
 	if err := tx.QueryRow(ctx, "UPDATE olp.provider_network_credentials SET revoked_at=now() WHERE id=$1 AND provider_id=$2 AND revoked_at IS NULL RETURNING version", id, current.ID).Scan(&version); err != nil {
 		return revokedCredential{}, err
 	}
-	generation, err := access.AdvanceAuthority(ctx, tx)
+	generation, err := database.AdvanceAuthority(ctx, tx)
 	if err != nil {
 		return revokedCredential{}, err
 	}

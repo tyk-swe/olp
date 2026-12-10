@@ -5,10 +5,10 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/tyk-swe/olp/internal/access"
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/limits/debits"
 	"github.com/tyk-swe/olp/internal/limits/ledger"
+	"github.com/tyk-swe/olp/internal/platform/database"
 )
 
 func AssignOrganization(ctx context.Context, tx pgx.Tx, project, organization string) error {
@@ -24,6 +24,6 @@ func AssignOrganization(ctx context.Context, tx pgx.Tx, project, organization st
 			return err
 		}
 	}
-	_, err = access.AdvanceAuthority(ctx, tx)
+	_, err = database.AdvanceAuthority(ctx, tx)
 	return err
 }

@@ -20,6 +20,7 @@ import (
 	"github.com/tyk-swe/olp/internal/mcp/stdio"
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/platform/egress"
+	"github.com/tyk-swe/olp/internal/platform/secrets"
 	"github.com/tyk-swe/olp/internal/promotion"
 	"github.com/tyk-swe/olp/internal/promotion/agents"
 	"github.com/tyk-swe/olp/internal/promotion/identity"
@@ -40,7 +41,7 @@ type Deps struct {
 	Identity         *http.Client
 	Normalizer       pricebook.Normalizer
 	Drafts           provider.Drafts
-	Secrets          access.SecretStore
+	Secrets          secrets.SecretStore
 	RuntimePublisher func(context.Context, pgx.Tx, string) error
 }
 

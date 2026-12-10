@@ -26,6 +26,7 @@ import (
 
 	"github.com/tyk-swe/olp/internal/access/contract"
 	delegationadmin "github.com/tyk-swe/olp/internal/agents/delegation/admin"
+	"github.com/tyk-swe/olp/internal/overview"
 	"github.com/tyk-swe/olp/internal/release"
 	releaseadmin "github.com/tyk-swe/olp/internal/release/admin"
 	"github.com/tyk-swe/olp/internal/routes"
@@ -41,7 +42,7 @@ func TestOverviewReportsOnlyUsableAPIKeys(t *testing.T) {
 	mustExec(t, pool, `INSERT INTO olp.users(id,email,display_name,role,access_scope,etag) VALUES($1::uuid,$1::text||'@example.com','Project manager','operator','assigned',$1::uuid)`, managerID)
 	mustExec(t, pool, `INSERT INTO olp.project_members(project_id,user_id,role,added_by) VALUES($1,$2,'manager',$3)`, projectID, managerID, ownerID)
 	client := managementHTTPAs(t, pool, managerID, func(mux *http.ServeMux, server *access.Server, security managementSecurity) {
-		(&access.Overview{Access: server}).Register(mux)
+		(&overview.API{Access: server}).Register(mux)
 	})
 	addKey := func(project string, paused, expired, revoked bool) {
 		t.Helper()
@@ -79,7 +80,7 @@ func TestOverviewExcludesDisabledProvidersFromReadiness(t *testing.T) {
 	pool, _ := harness.Database(t)
 	f := newUsageFixture(t, pool)
 	client := managementHTTPAs(t, pool, f.ownerID, func(mux *http.ServeMux, server *access.Server, security managementSecurity) {
-		(&access.Overview{Access: server}).Register(mux)
+		(&overview.API{Access: server}).Register(mux)
 	})
 	revision := uuid.NewString()
 	mustExec(t, pool, `INSERT INTO olp.provider_revisions(id,provider_id,revision,name,configuration,models,slots,source_etag,activated_by)

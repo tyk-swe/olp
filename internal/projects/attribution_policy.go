@@ -11,6 +11,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/attribution"
 	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/problem"
+	"github.com/tyk-swe/olp/internal/platform/database"
 )
 
 func (s *Server) projectAttributionPolicy(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
@@ -65,7 +66,7 @@ func (s *Server) putProjectAttributionPolicy(r *http.Request, _ authz.Principal)
 		if err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
-		if _, err = access.AdvanceAuthority(r.Context(), tx); err != nil {
+		if _, err = database.AdvanceAuthority(r.Context(), tx); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
 		return httpkit.Detail(map[string]any{"policy": input.Policy, "etag": etag}, etag), access.Event{Action: "project.attribution_policy.update", Resource: "project", ID: id}, nil

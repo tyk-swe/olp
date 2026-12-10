@@ -266,7 +266,7 @@ func StoreWorkloadIssuer(ctx context.Context, server *access.Server, tx pgx.Tx, 
 	if e != nil {
 		return "", e
 	}
-	if _, e = access.AdvanceAuthority(ctx, tx); e != nil {
+	if _, e = database.AdvanceAuthority(ctx, tx); e != nil {
 		return "", e
 	}
 	return etag, nil

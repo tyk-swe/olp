@@ -18,6 +18,7 @@ import (
 	"github.com/tyk-swe/olp/internal/agents/publications"
 	runsadmin "github.com/tyk-swe/olp/internal/agents/runs/admin"
 	tasksadmin "github.com/tyk-swe/olp/internal/agents/tasks/admin"
+	"github.com/tyk-swe/olp/internal/audit"
 	cacheadmin "github.com/tyk-swe/olp/internal/cache/admin"
 	codeadmin "github.com/tyk-swe/olp/internal/code/admin"
 	"github.com/tyk-swe/olp/internal/domain/problem"
@@ -50,6 +51,7 @@ import (
 	mediaadmin "github.com/tyk-swe/olp/internal/media/jobs/admin"
 	notificationsadmin "github.com/tyk-swe/olp/internal/notifications/admin"
 	"github.com/tyk-swe/olp/internal/observability"
+	"github.com/tyk-swe/olp/internal/overview"
 	"github.com/tyk-swe/olp/internal/platform/egress"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
 	"github.com/tyk-swe/olp/internal/platform/secrets/store"
@@ -115,8 +117,8 @@ func (m Management) fleetHealth() observability.FleetHealth {
 	return m.stores.shared.Fleet
 }
 
-func (f foundation) installationSecrets() access.SecretStore {
-	return access.SecretStore{Installation: f.stores.installation, Keys: f.core.keys}
+func (f foundation) installationSecrets() secrets.SecretStore {
+	return secrets.SecretStore{Installation: f.stores.installation, Keys: f.core.keys}
 }
 
 func publishRuntime(ctx context.Context, tx pgx.Tx, actor string) error {
@@ -173,7 +175,7 @@ func (m Management) registerOperations(mux *http.ServeMux) {
 	access.RegisterOpenAPI(mux)
 	mgmt.NewMCP(m.Access, mux).Register(mux)
 	notificationsadmin.NewAPI(m.Access, *m.core.policy, m.installationSecrets()).Register(mux)
-	(&access.Overview{Access: m.Access}).Register(mux)
+	(&overview.API{Access: m.Access}).Register(mux)
 	(&observability.Management{Access: m.Access, Cache: m.health, Pool: m.Access.Pool, Fleet: m.fleetHealth()}).Register(mux)
 }
 
@@ -187,7 +189,7 @@ func (m Management) registerAccess(mux *http.ServeMux) {
 	settings.NewAPI(m.Access, m.stores.installation, publishRuntime, m.ownerCheck).Register(mux)
 	budgets.NewAPI(m.Access, m.stores.installation).Register(mux)
 	keys.NewAPI(m.Access, m.serving.overlaps, m.core.auth).Register(mux)
-	access.NewAuditAPI(m.Access).Register(mux)
+	audit.NewAPI(m.Access).Register(mux)
 }
 
 func (m Management) registerGuardrails(mux *http.ServeMux) {

@@ -178,7 +178,7 @@ func notificationKeys(t *testing.T, pool *pgxpool.Pool) (*secrets.KeyRing, strin
 }
 
 type managementSecurity struct {
-	store access.SecretStore
+	store secrets.SecretStore
 	auth  *secrets.AuthKey
 }
 
@@ -217,7 +217,7 @@ func managementHTTP(t *testing.T, pool *pgxpool.Pool, register func(*http.ServeM
 	}
 	accessServer := access.New(config)
 	mux := http.NewServeMux()
-	security := managementSecurity{store: access.SecretStore{Installation: installation, Keys: keys}, auth: auth}
+	security := managementSecurity{store: secrets.SecretStore{Installation: installation, Keys: keys}, auth: auth}
 	register(mux, accessServer, security)
 	server := httptest.NewServer(mux)
 	t.Cleanup(server.Close)

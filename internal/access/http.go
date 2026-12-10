@@ -33,11 +33,6 @@ const RecentCookie = "__Host-olp_recent_auth"
 const csrfHeader = "X-CSRF-Token"
 const SessionTTL = 24 * time.Hour
 
-type SecretStore struct {
-	Installation string
-	Keys         *secrets.KeyRing
-}
-
 type Config struct {
 	ConsumeRecent        func(ctx context.Context, tx pgx.Tx, digest []byte, sessionID, purpose, resource string) error
 	Pool                 *pgxpool.Pool
@@ -330,16 +325,6 @@ func AuditForProject(ctx context.Context, tx pgx.Tx, r *http.Request, actor auth
 		UserID: userID, TokenID: tokenID, Action: action, ResourceType: resource, ResourceID: id, Outcome: outcome,
 		SourceIP: source, UserAgentFamily: family, ProjectID: cmp.Or(projectID, resourceProjectID),
 	})
-}
-
-type AuthorityGeneration struct {
-	ID       string `json:"id"`
-	Sequence int64  `json:"sequence"`
-}
-
-func AdvanceAuthority(ctx context.Context, tx pgx.Tx) (AuthorityGeneration, error) {
-	id, sequence, err := database.AdvanceInstallationAuthority(ctx, tx, ids.New())
-	return AuthorityGeneration{ID: id, Sequence: sequence}, err
 }
 
 // ConsumeRecent spends the recent authentication the principal's session

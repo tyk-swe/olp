@@ -184,6 +184,6 @@ func (s *API) applyGroupMapping(ctx context.Context, tx pgx.Tx, r *http.Request,
 	if err = s.ownerCheck(ctx, tx, s.access.LocalLoginDisabled()); err != nil {
 		return err
 	}
-	_, err = access.AdvanceAuthority(ctx, tx)
+	_, err = database.AdvanceAuthority(ctx, tx)
 	return err
 }

@@ -248,7 +248,7 @@ func grantPendingIncreaseRequest(r *http.Request, tx pgx.Tx, p authz.Principal, 
 	if _, err := tx.Exec(ctx, `UPDATE olp.budget_increase_requests SET status='approved',decided_by=$2,decided_at=now(),increase_id=$3,etag=$4 WHERE id=$1 AND status='pending'`, request.id, p.UserID(), increaseID, requestETag); err != nil {
 		return httpkit.Reply{}, access.Event{}, err
 	}
-	if _, err := access.AdvanceAuthority(ctx, tx); err != nil {
+	if _, err := database.AdvanceAuthority(ctx, tx); err != nil {
 		return httpkit.Reply{}, access.Event{}, err
 	}
 	if err := access.Audit(ctx, tx, r, p.Actor(), "budget.increase.create", "budget_increase", increaseID, "success"); err != nil {

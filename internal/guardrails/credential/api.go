@@ -6,20 +6,20 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
-
 	"github.com/tyk-swe/olp/internal/access"
 	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/access/httpkit"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/guardrails"
+	"github.com/tyk-swe/olp/internal/platform/secrets"
 )
 
 type API struct {
 	server  *access.Server
-	secrets access.SecretStore
+	secrets secrets.SecretStore
 }
 
-func NewAPI(server *access.Server, store access.SecretStore) *API {
+func NewAPI(server *access.Server, store secrets.SecretStore) *API {
 	return &API{server: server, secrets: store}
 }
 

@@ -8,7 +8,6 @@ import (
 	"strings"
 
 	"github.com/jackc/pgx/v5"
-
 	"github.com/tyk-swe/olp/internal/access"
 	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/access/httpkit"
@@ -17,6 +16,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/ptr"
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/platform/egress"
+	"github.com/tyk-swe/olp/internal/platform/secrets"
 )
 
 const maxSinks = 1000
@@ -24,10 +24,10 @@ const maxSinks = 1000
 type API struct {
 	server  *access.Server
 	egress  *egress.Policy
-	secrets access.SecretStore
+	secrets secrets.SecretStore
 }
 
-func NewAPI(server *access.Server, policy *egress.Policy, store access.SecretStore) *API {
+func NewAPI(server *access.Server, policy *egress.Policy, store secrets.SecretStore) *API {
 	return &API{server: server, egress: policy, secrets: store}
 }
 
