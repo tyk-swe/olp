@@ -5,10 +5,9 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/tyk-swe/olp/internal/routing"
-
 	"github.com/tyk-swe/olp/internal/connectors"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
+	"github.com/tyk-swe/olp/internal/routing"
 )
 
 // Use net/http canonical spelling to avoid allocating during absent-header lookups.
@@ -101,7 +100,7 @@ func (x *Call) callerCostExempt() bool {
 	}
 	if x.request.release != nil && x.request.release.Snapshot() != nil {
 		if current, ok := x.request.release.Snapshot().LookupRoute(x.named().Slug); ok {
-			return current.CallerCostExempt
+			return current.CallerCostExempt()
 		}
 	}
 	return x.named().CallerCostExempt

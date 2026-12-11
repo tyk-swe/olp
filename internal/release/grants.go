@@ -8,7 +8,6 @@ import (
 	"sync"
 
 	"github.com/jackc/pgx/v5"
-
 	"github.com/tyk-swe/olp/internal/connectors"
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
@@ -58,7 +57,7 @@ func (m *Manager) refreshGrants(ctx context.Context) error {
 		// Mounted gateways refuse credentials that have grants.
 		return nil
 	}
-	installed := m.Release()
+	installed := m.release.Load()
 	providers := grantProviders(installed.Snapshot())
 	if len(providers) == 0 {
 		m.serveGrants(installed, nil)
@@ -183,7 +182,7 @@ func (m *Manager) tellRefreshedGrants() {
 func (m *Manager) serveGrants(installed *Release, served map[string]servedGrant) bool {
 	m.credentialMu.Lock()
 	defer m.credentialMu.Unlock()
-	if installed != m.Release() {
+	if installed != m.release.Load() {
 		return false
 	}
 	m.serveGrantsLocked(served)

@@ -12,7 +12,6 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
-
 	"github.com/tyk-swe/olp/internal/connectors"
 	"github.com/tyk-swe/olp/internal/guardrails"
 	"github.com/tyk-swe/olp/internal/guardrails/credential"
@@ -36,7 +35,7 @@ func (m *Manager) refreshRelease(ctx context.Context) error {
 	var id, digest, installation string
 	var sequence int64
 	var raw []byte
-	err := m.runtimeReadPool().QueryRow(ctx, "SELECT r.id::text,r.sequence,r.sha256,r.snapshot,i.id::text FROM olp.runtime_releases r CROSS JOIN olp.installation i WHERE i.singleton AND r.sequence > $1 ORDER BY r.sequence DESC LIMIT 1", m.Release().Sequence).Scan(&id, &sequence, &digest, &raw, &installation)
+	err := m.runtimeReadPool().QueryRow(ctx, "SELECT r.id::text,r.sequence,r.sha256,r.snapshot,i.id::text FROM olp.runtime_releases r CROSS JOIN olp.installation i WHERE i.singleton AND r.sequence > $1 ORDER BY r.sequence DESC LIMIT 1", m.release.Load().Sequence).Scan(&id, &sequence, &digest, &raw, &installation)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
 	}
@@ -52,7 +51,7 @@ func (m *Manager) refreshRelease(ctx context.Context) error {
 			break
 		}
 	}
-	current := m.Release().Sequence
+	current := m.release.Load().Sequence
 	if sequence <= current {
 		return nil
 	}
@@ -105,7 +104,7 @@ func (m *Manager) install(ctx context.Context, id string, sequence int64, digest
 	}
 	release := &Release{ID: id, Sequence: sequence, Digest: digest, credentials: map[string][]byte{}}
 	m.credentialMu.RLock()
-	candidate := &releaseCandidate{release: release, baseSequence: m.Release().Sequence}
+	candidate := &releaseCandidate{release: release, baseSequence: m.release.Load().Sequence}
 	knownGrants := m.grants
 	m.credentialMu.RUnlock()
 	if m.keys == nil {
@@ -243,7 +242,7 @@ func (m *Manager) loadReleaseGuardrails(ctx context.Context, tx pgx.Tx, snapshot
 func (m *Manager) publishRelease(ctx context.Context, candidate *releaseCandidate) (bool, error) {
 	m.publishMu.Lock()
 	defer m.publishMu.Unlock()
-	current := m.Release()
+	current := m.release.Load()
 	if err := ctx.Err(); err != nil {
 		return false, err
 	}
@@ -318,7 +317,7 @@ func (m *Manager) installStatus() (int64, int64, bool, int64) {
 	m.installMu.Lock()
 	failed := m.failed
 	m.installMu.Unlock()
-	desired, installed := m.desired.Load(), m.Release().Sequence
+	desired, installed := m.desired.Load(), m.release.Load().Sequence
 	return desired, installed, desired > installed && failed == desired, m.currentAuthority().sequence
 }
 

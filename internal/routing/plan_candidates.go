@@ -52,11 +52,11 @@ func (e candidateEvaluator) evaluate(target Target) rankedCandidate {
 	metadata, _ := provider.lookupMetadata(target.ProviderModel)
 	row := rankedCandidate{provider: provider, target: target, metadata: metadata, decision: Decision{TargetID: target.ID, ProviderID: target.ProviderID, UpstreamModel: target.ProviderModel, Priority: target.Priority, Strategy: e.policy.Strategy, Shadow: target.Shadow != nil}, order: len(e.policy.Preferences.Order), shadow: target.Shadow != nil}
 	if e.chosen.selector != nil && !row.shadow {
-		row.decision.Selector = &e.chosen.selector.ID
+		row.decision.Selector = new(e.chosen.selector.ID)
 	}
 	row.decision.Unhealthy = e.options.Unhealthy != nil && e.options.Unhealthy(target.ProviderID)
 	if provider.VendorID != "" {
-		row.decision.VendorID = &provider.VendorID
+		row.decision.VendorID = new(provider.VendorID)
 	}
 	connectionRegion := provider.CloudRegion
 	if connectionRegion == "" && metadata.Region != nil {
@@ -65,17 +65,17 @@ func (e candidateEvaluator) evaluate(target Target) rankedCandidate {
 	if e.options.Region != "" && connectionRegion != e.options.Region {
 		row.locality = 1
 	}
-	row.decision.MetadataObservedAt = metadata.ObservedAt
-	row.decision.ContextLength = metadata.ContextLength
-	row.decision.MaxOutputTokens = metadata.MaxOutputTokens
+	row.decision.MetadataObservedAt = ptr.Clone(metadata.ObservedAt)
+	row.decision.ContextLength = ptr.Clone(metadata.ContextLength)
+	row.decision.MaxOutputTokens = ptr.Clone(metadata.MaxOutputTokens)
 	demand := e.options.TokenDemand
 	if e.options.Demand != nil && (!e.options.Live || e.options.EstimateCost || metadata.ContextLength != nil || metadata.MaxOutputTokens != nil) {
-		demand = e.options.Demand(provider, target)
+		demand = e.options.Demand(cloneProvider(provider), cloneTarget(target))
 	}
 	if demand != nil {
 		input := demand.EstimatedInputTokens
 		row.decision.EstimatedInputTokens = &input
-		row.decision.RequestedOutputTokens = demand.MaxOutputTokens
+		row.decision.RequestedOutputTokens = ptr.Clone(demand.MaxOutputTokens)
 	}
 	row.decision.Price = e.options.Inputs.Price(string(provider.Kind), provider.ID, provider.VendorID, target.ProviderModel, e.operation, e.now)
 	row.attempt.Discount = e.options.Inputs.Discount(string(provider.Kind), provider.ID, provider.VendorID, e.now)
@@ -154,7 +154,7 @@ func (e candidateEvaluator) qualify(row *rankedCandidate, provider Provider, exi
 		reason = e.applyPrepared(row, provider, target, metadata)
 	}
 	if reason == "" && e.options.WorstCost != nil && (e.policy.MaxCost != nil || e.policy.Strategy == strategyBoundedCost && e.operation == "generation") {
-		if bound, ok := e.options.WorstCost(provider, target, row.decision.Price, row.attempt.Discount); ok {
+		if bound, ok := e.options.WorstCost(cloneProvider(provider), cloneTarget(target), clonePrice(row.decision.Price), cloneDiscount(row.attempt.Discount)); ok {
 			row.bound = &bound
 		}
 	}
@@ -212,7 +212,7 @@ func prepareRankedCandidates(rows []rankedCandidate, policy EffectivePolicy, opt
 }
 
 func (e candidateEvaluator) applyPrepared(row *rankedCandidate, provider Provider, target Target, metadata ModelMetadata) string {
-	prepared, err := e.options.Prepare(provider, target)
+	prepared, err := e.options.Prepare(cloneProvider(provider), cloneTarget(target))
 	if err != nil {
 		reason := "unsupported_request_semantics"
 		var detail incompatibilityError
@@ -233,7 +233,7 @@ func (e candidateEvaluator) applyPrepared(row *rankedCandidate, provider Provide
 	if prepared.Demand != nil {
 		input := prepared.Demand.EstimatedInputTokens
 		row.decision.EstimatedInputTokens = &input
-		row.decision.RequestedOutputTokens = prepared.Demand.MaxOutputTokens
+		row.decision.RequestedOutputTokens = ptr.Clone(prepared.Demand.MaxOutputTokens)
 		if e.options.EstimateCost && e.options.WorstCost != nil {
 			row.decision.EstimatedCost = estimatedCost(provider, row.decision.Price, row.attempt.Discount, prepared.Demand, e.now, e.options.WorstCost, target)
 		}

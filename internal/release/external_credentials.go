@@ -165,7 +165,7 @@ func (m *Manager) externalSecret(ctx context.Context, id string, reference store
 }
 
 func (m *Manager) refreshExternalCredentials(ctx context.Context) error {
-	release := m.Release()
+	release := m.release.Load()
 	references := map[string]store.Reference{}
 	m.external.mu.Lock()
 	for id, entry := range m.external.entries {

@@ -29,7 +29,7 @@ type SingleAttempt struct {
 
 func (s *Server) FirstPlannedTarget(x *Call) (SingleTarget, *fault.Error) {
 	attempt := x.attempts[0]
-	provider, ok := x.request.release.Snapshot().LookupProvider(attempt.ProviderID)
+	provider, ok := x.request.release.Snapshot().FindProvider(attempt.ProviderID)
 	if !ok {
 		return SingleTarget{}, fault.ServerError(http.StatusServiceUnavailable, "upstream_unavailable", "No provider is currently able to serve `"+x.Route.Slug+"`.")
 	}
@@ -129,7 +129,7 @@ type BoundTarget struct {
 
 func (s *Server) SelectBoundTarget(ctx context.Context, x *Call, operation, surface, mode string) (BoundTarget, *fault.Error) {
 	target := x.Route.Targets[0]
-	provider, ok := x.Snapshot().LookupProvider(target.ProviderID)
+	provider, ok := x.Snapshot().FindProvider(target.ProviderID)
 	if !ok || !provider.Enabled {
 		return BoundTarget{}, fault.ServerError(http.StatusServiceUnavailable, "upstream_unavailable", "The bound connection is unavailable.")
 	}

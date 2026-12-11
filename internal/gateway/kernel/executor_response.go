@@ -141,7 +141,7 @@ func (x *Call) traceTerminal(env events.Envelope) {
 		}
 		if snapshot != nil {
 			if provider, ok := snapshot.LookupProvider(serving.ProviderID); ok {
-				providerKind = string(provider.Kind)
+				providerKind = string(provider.Kind())
 			}
 		}
 		var firstChunk *time.Duration
@@ -240,7 +240,7 @@ func (s *Server) recordBusiness(env events.Envelope, x *Call) {
 		labels := telemetry.BusinessLabels{Route: route, Project: project, Key: env.KeyID, EndUser: env.EndUserDigest}
 		if snapshot != nil {
 			if provider, ok := snapshot.LookupProvider(fact.ProviderID); ok {
-				labels.ProviderKind = string(provider.Kind)
+				labels.ProviderKind = string(provider.Kind())
 			}
 		}
 		if fact.Cache == nil && !fact.AdmissionRefused {

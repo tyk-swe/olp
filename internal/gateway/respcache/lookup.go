@@ -48,7 +48,7 @@ type cacheSearch struct {
 
 func (s *Service) Lookup(ctx context.Context, c *State, x Request) *fault.Error {
 	attempt := x.Attempts[0]
-	provider, _ := x.Snapshot.LookupProvider(attempt.ProviderID)
+	provider, _ := x.Snapshot.FindProvider(attempt.ProviderID)
 	document, refusal := x.Prepare(&provider, attempt)
 	if refusal != nil {
 		return refusal
@@ -148,14 +148,14 @@ func (c *snapshotFingerprintCache) embeddingBytes(slug string) ([]byte, bool) {
 			return cached, true
 		}
 	}
-	embedding, ok := c.snapshot.LookupRoute(slug)
+	embedding, ok := c.snapshot.FindRoute(slug)
 	if !ok {
 		return nil, false
 	}
 	revision, _ := json.Marshal(embedding)
 	for _, target := range embedding.Targets {
 		provider, _ := c.snapshot.LookupProvider(target.ProviderID)
-		revision = append(revision, []byte(provider.RevisionID)...)
+		revision = append(revision, []byte(provider.RevisionID())...)
 	}
 	c.embeddings.Store(slug, revision)
 	return revision, true

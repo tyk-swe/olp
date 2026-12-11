@@ -169,9 +169,7 @@ func cloneRoute(r Route) Route {
 	r.Operations = slices.Clone(r.Operations)
 	r.Targets = slices.Clone(r.Targets)
 	for i := range r.Targets {
-		r.Targets[i].routingUUID = parsedUUID{}
-		r.Targets[i].Tags = slices.Clone(r.Targets[i].Tags)
-		r.Targets[i].Shadow = ptr.Clone(r.Targets[i].Shadow)
+		r.Targets[i] = cloneTarget(r.Targets[i])
 	}
 	r.Policy = r.Policy.Clone()
 	r.ProjectID = ptr.Clone(r.ProjectID)
@@ -198,8 +196,7 @@ func cloneBehavior(behavior Behavior) Behavior {
 	}
 	b.Selectors = slices.Clone(b.Selectors)
 	for i := range b.Selectors {
-		b.Selectors[i].Tags = slices.Clone(b.Selectors[i].Tags)
-		b.Selectors[i].When = clonePredicate(b.Selectors[i].When)
+		b.Selectors[i] = cloneSelector(b.Selectors[i])
 	}
 	b.Retry = maps.Clone(b.Retry)
 	b.Affinity = ptr.Clone(b.Affinity)
@@ -285,3 +282,23 @@ func cloneConfiguration(c Configuration) Configuration {
 }
 
 func (c Configuration) Clone() Configuration { return cloneConfiguration(c) }
+
+func cloneTarget(target Target) Target {
+	copy := target
+	copy.routingUUID = parsedUUID{}
+	copy.Tags = slices.Clone(target.Tags)
+	copy.Shadow = ptr.Clone(target.Shadow)
+	return copy
+}
+
+func cloneSelector(selector Selector) Selector {
+	return Selector{ID: selector.ID, Route: selector.Route, Tags: slices.Clone(selector.Tags), When: clonePredicate(selector.When)}
+}
+
+func (e EffectivePolicy) clone() EffectivePolicy {
+	constraints := slices.Clone(e.Constraints)
+	for i, p := range constraints {
+		constraints[i] = clonePreferences(p)
+	}
+	return EffectivePolicy{Strategy: e.Strategy, Preferences: clonePreferences(e.Preferences), Constraints: constraints, Allowed: slices.Clone(e.Allowed), Digest: e.Digest, MaxCost: ptr.Clone(e.MaxCost), maxCostRat: e.maxCostRat, ceilings: e.ceilings}
+}

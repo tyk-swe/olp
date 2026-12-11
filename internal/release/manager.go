@@ -327,7 +327,7 @@ func refreshObligations(ctx context.Context, budget time.Duration, obligations .
 }
 
 func (m *Manager) Release() *Release {
-	return m.release.Load()
+	return new(*m.release.Load())
 }
 
 // EndUserDigest derives a project-scoped identity without retaining the identifier.

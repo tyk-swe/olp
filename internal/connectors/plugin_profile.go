@@ -31,7 +31,11 @@ type PluginProfile struct {
 }
 
 func NewPluginProfile(digest string, manifest abi.Manifest, id string) (*PluginProfile, error) {
-	return declaredProfile(Plugin{Digest: digest}, manifest, id)
+	raw, err := json.Marshal(manifest)
+	if err != nil {
+		return nil, err
+	}
+	return DecodePluginProfile(digest, raw, id)
 }
 
 func declaredProfile(plugin Plugin, manifest abi.Manifest, id string) (*PluginProfile, error) {

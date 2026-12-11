@@ -84,7 +84,7 @@ func (s *Server) selectUnary(x *Call, family wire.Format, dialect string, body [
 		_ = json.Unmarshal(body, &header)
 		model = header.Model
 	}
-	route, exists := x.request.release.Snapshot().LookupRoute(model)
+	route, exists := x.request.release.Snapshot().FindRoute(model)
 	// The native Gemini embedding methods exist only on strict routes, and the
 	// parser that takes any other request cannot read their bodies, so an
 	// unknown or transformed route is refused here with its own error.
@@ -123,14 +123,14 @@ func (s *Server) selectUnary(x *Call, family wire.Format, dialect string, body [
 	return true, nil
 }
 func (x *Call) unaryPlan(provider *routing.Provider, targetID, model string) (*unary.Plan, error) {
-	prepared, err := x.preparation().operation(providerPreparationKey(provider, targetID, model), true, func() (unaryAdmission, error) {
+	prepared, err := x.preparation().operation(provider, providerPreparationKey(provider, targetID, model), true, func() (unaryAdmission, error) {
 		return x.buildUnary(targetID)
 	})
 	return prepared.plan, err
 }
 
 func (x *Call) unaryAdmission(provider *routing.Provider, targetID, model string) (unaryAdmission, error) {
-	return x.preparation().operation(providerPreparationKey(provider, targetID, model), false, func() (unaryAdmission, error) {
+	return x.preparation().operation(provider, providerPreparationKey(provider, targetID, model), false, func() (unaryAdmission, error) {
 		return x.buildUnary(targetID)
 	})
 }

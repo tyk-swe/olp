@@ -73,9 +73,8 @@ func (x *Call) limitRoute() string {
 // grows with the targets of a route and not with their square.
 func requestEstimate(x *Call) int64 {
 	var reserved int64
-	snapshot := x.Snapshot()
 	for _, attempt := range x.attempts {
-		provider, _ := snapshot.LookupProvider(attempt.ProviderID)
+		provider, _ := x.attemptProvider(attempt)
 		reserved = max(reserved, x.attemptReservation(attempt, &provider))
 	}
 	return max(reserved, 1)

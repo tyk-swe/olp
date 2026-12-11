@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -280,7 +281,11 @@ func TestPublishedRoutingOwnsConfigurationAndReturnedValues(t *testing.T) {
 	}
 	snapshot.Providers[ids[0]].Models["wire-model"] = json.RawMessage(`{"context_length":1}`)
 	snapshot.Routes[slug].Targets[0].ProviderID = "missing"
-	borrowed := published.Provider(ids[0])
+	providerView, ok := published.LookupProvider(ids[0])
+	if !ok {
+		t.Fatal("missing published provider")
+	}
+	borrowed := providerView.Clone()
 	borrowed.Models["wire-model"] = json.RawMessage(`{"context_length":1}`)
 	borrowed.Capabilities[0].Operation = "unsupported"
 	facts, ok := borrowed.Metadata("wire-model")
@@ -288,7 +293,11 @@ func TestPublishedRoutingOwnsConfigurationAndReturnedValues(t *testing.T) {
 		t.Fatal("published model facts are unavailable")
 	}
 	*facts.ContextLength = 1
-	published.Route(slug).Targets[0].ProviderID = "missing"
+	routeView, ok := published.LookupRoute(slug)
+	if !ok {
+		t.Fatal("missing published route")
+	}
+	routeView.Clone().Targets[0].ProviderID = "missing"
 	after, err := Select(published, slug, "generation", "openai", "unary", []byte("seed"), options)
 	if err != nil || !reflect.DeepEqual(before, after) {
 		t.Fatalf("borrowed values changed published routing, plan %+v, error %v", after, err)
@@ -555,5 +564,67 @@ func TestCheckPreparedAndInvalidCeilingsFailClosed(t *testing.T) {
 	}
 	if lessOrEqualRat(new("1.0"), parseRat(new("invalid"))) {
 		t.Fatal("invalid MaxCost ceiling failed open")
+	}
+}
+
+func TestSelectionCallbacksAndPlansDoNotEditPublishedInputs(t *testing.T) {
+	t.Parallel()
+	snapshot, slug, providers := planningFixture()
+	id := providers[0]
+	provider := snapshot.Providers[id]
+	provider.Models = map[string]json.RawMessage{"wire-model": json.RawMessage(`{"context_length":8192}`)}
+	snapshot.Providers[id] = provider
+	route := snapshot.Routes[slug]
+	route.Targets[0].Tags = []string{"chosen"}
+	route.Selectors = []Selector{{ID: "pick", Tags: []string{"chosen"}, When: Predicate{Plugin: &PluginPredicate{Digest: strings.Repeat("a", 64)}}}}
+	route.Policy = &Policy{AllowedStrategies: []string{"weighted"}, Defaults: Preferences{Order: []string{"provider:" + id}}}
+	snapshot.Routes[slug] = route
+	if err := snapshot.Compile(); err != nil {
+		t.Fatal(err)
+	}
+	view := snapshot.ReadOnly()
+	selectOnce := func(options Options) Plan {
+		t.Helper()
+		result, err := Select(view, slug, "generation", "openai", "unary", []byte("affinity"), options)
+		if err != nil || len(result.Attempts) != 1 || result.Attempts[0].ProviderID != id || result.Selected() != "pick" {
+			t.Fatalf("selection changed: %+v, %v", result, err)
+		}
+		return result
+	}
+	digest, err := view.Digest()
+	if err != nil {
+		t.Fatal(err)
+	}
+	options := Options{Features: &Features{}, Evaluate: func(s Selector) PredicateResult { return PredicateResult{Matched: true} }}
+	want := selectOnce(options)
+	mutating := options
+	mutating.Evaluate = func(selector Selector) PredicateResult {
+		selector.Tags[0] = "wrong"
+		selector.When.Plugin.Digest = "wrong"
+		return PredicateResult{Matched: true}
+	}
+	mutating.Prepare = func(provider Provider, target Target) (*CandidatePreparation, error) {
+		provider.Capabilities[0].Operation = "invalid"
+		provider.Models["wire-model"][0] = '!'
+		target.Tags[0] = "wrong"
+		return nil, nil
+	}
+	plan := selectOnce(mutating)
+	plan.Policy.Allowed[0] = "invalid"
+	plan.Policy.Preferences.Order[0] = "invalid"
+	for _, decision := range plan.Decisions {
+		if decision.Selector != nil {
+			*decision.Selector = "invalid"
+		}
+		if decision.ContextLength != nil {
+			*decision.ContextLength = 0
+		}
+	}
+	snapshot.Routes[slug].Policy.Defaults.Order[0] = "invalid"
+	if got := selectOnce(options); !reflect.DeepEqual(got, want) {
+		t.Fatalf("next plan %+v, want %+v", got, want)
+	}
+	if current, err := view.Digest(); err != nil || current != digest {
+		t.Fatalf("publication was changed by a selector: %v", err)
 	}
 }

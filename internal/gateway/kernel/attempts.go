@@ -99,13 +99,12 @@ func runAttempts[Result any](ctx context.Context, s *Server, x *Call, adapter at
 func runRoute[Result any](ctx context.Context, s *Server, x *Call, adapter attemptAdapter[Result]) (attemptOutcome[Result], []string) {
 	deadline, _ := ctx.Deadline()
 	run := routeRun[Result]{ctx: ctx, server: s, call: x, adapter: adapter, deadline: deadline}
-	snapshot := x.Snapshot()
 	var seen routeEvidence
 	for _, attempt := range x.attempts {
 		if run.over() {
 			break
 		}
-		provider, ok := snapshot.LookupProvider(attempt.ProviderID)
+		provider, ok := x.attemptProvider(attempt)
 		if !ok || s.health.Open(provider.ID) {
 			continue
 		}

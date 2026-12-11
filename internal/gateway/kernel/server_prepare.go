@@ -6,7 +6,6 @@ import (
 	"log/slog"
 	"net/http"
 	"slices"
-	"sync"
 
 	"github.com/tyk-swe/olp/internal/connectors"
 	"github.com/tyk-swe/olp/internal/domain/guardrail"
@@ -136,7 +135,7 @@ func (s *Server) prepare(ctx context.Context, x *Call, authorize func(*routing.R
 	if x.generation.parsed.Stream {
 		x.mode = "streaming"
 	}
-	route, ok := x.Snapshot().LookupRoute(x.generation.parsed.Route)
+	route, ok := x.Snapshot().FindRoute(x.generation.parsed.Route)
 	if !ok {
 		return fault.ModelNotFound(x.generation.parsed.Route)
 	}
@@ -217,8 +216,7 @@ func (s *Server) planInference(ctx context.Context, x *Call) *fault.Error {
 	options := s.selectionOptions(ctx, x)
 	options.Live = x.actor == "api_key" && x.origin == ""
 	options.LazyPrepare = options.Live && !x.costBudgeted(x.authority) && !quota.NeedsCallerTokenEstimate(&x.authority, x.limitRoute())
-	parsed := x.generation.parsed
-	options.Parameters = sync.OnceValue(func() []string { return protocols.ParameterNames(parsed) })
+	options.Parameters = x.parametersFor(x.generation.parsed)
 	options.Demand = func(_ routing.Provider, t routing.Target) *routing.TokenDemand {
 		if x.guard.engine.HasAction(guardrail.Input, guardrail.Redact) || x.guard.engine.HasAction(guardrail.Input, guardrail.Mask) {
 			return nil
@@ -270,7 +268,7 @@ func checkTransformedCallerHeaders(x *Call) *fault.Error {
 	snapshot := x.Snapshot()
 	targets := make([]connectors.Config, 0, len(x.Route.Targets))
 	for _, target := range x.Route.Targets {
-		provider, _ := snapshot.LookupProvider(target.ProviderID)
+		provider, _ := snapshot.FindProvider(target.ProviderID)
 		targets = append(targets, provider.Connector())
 	}
 	param, message := connectors.CheckTransformedCallerHeaders(x.generation.parsed.Family, x.semanticHeaders, targets)

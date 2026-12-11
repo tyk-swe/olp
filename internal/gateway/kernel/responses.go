@@ -32,7 +32,7 @@ func (s *Server) responsesStateGate(ctx context.Context, x *Call, authority keya
 	}
 	conversation := parsed.Field("conversation")
 	hasConversation := conversation != nil && !bytes.Equal(bytes.TrimSpace(conversation), []byte("null"))
-	if route, ok := x.request.release.Snapshot().LookupRoute(parsed.Route); ok && route.Fidelity.Strict() {
+	if route, ok := x.request.release.Snapshot().LookupRoute(parsed.Route); ok && route.Strict() {
 		if parsed.Field("store") == nil || bytes.Equal(bytes.TrimSpace(parsed.Field("store")), []byte("null")) {
 			// Native Responses omission requests provider retention. Strict admission
 			// cannot silently inject store:false to avoid the caller's state policy.
@@ -68,7 +68,7 @@ func (s *Server) responsesStateGate(ctx context.Context, x *Call, authority keya
 	if s.deps.Resources == nil {
 		return fault.ServerError(http.StatusServiceUnavailable, "provider_state_unavailable", "Provider state is not configured on this installation.")
 	}
-	if route, ok := x.request.release.Snapshot().LookupRoute(parsed.Route); ok && route.Fidelity.Strict() && !s.deps.Contracts.Encrypted() {
+	if route, ok := x.request.release.Snapshot().LookupRoute(parsed.Route); ok && route.Strict() && !s.deps.Contracts.Encrypted() {
 		return fault.ServerError(http.StatusServiceUnavailable, "provider_state_unavailable", "Strict retained Responses requires encrypted resource authority.")
 	}
 	x.providerState = true

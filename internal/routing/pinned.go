@@ -23,20 +23,20 @@ func (s *Snapshot) pinnedCurrent(route Route, provider Provider, target Target, 
 		!currentProvider.Supports(target.ProviderModel, "generation", surface, mode) {
 		return nil, Slot{}, false
 	}
-	matchedTarget := false
+	var matched *Target
 	for _, candidate := range currentRoute.Targets {
-		if candidate.ID == target.ID && reflect.DeepEqual(candidate, target) && candidate.ProviderID == provider.ID && candidate.ProviderModel == target.ProviderModel {
-			matchedTarget = true
+		if candidate.ID == target.ID && reflect.DeepEqual(cloneTarget(candidate), cloneTarget(target)) && candidate.ProviderID == provider.ID && candidate.ProviderModel == target.ProviderModel {
+			matched = &candidate
 			break
 		}
 	}
-	if !matchedTarget {
+	if matched == nil {
 		return nil, Slot{}, false
 	}
 	var selected Slot
 	matchedSlot := false
 	for _, candidate := range currentProvider.Slots {
-		if candidate.ID == slot.ID && reflect.DeepEqual(candidate, slot) && candidate.Allows(target.ProviderModel, route.Slug, keyID) {
+		if candidate.ID == slot.ID && reflect.DeepEqual(cloneSlot(candidate), cloneSlot(slot)) && candidate.Allows(target.ProviderModel, route.Slug, keyID) {
 			selected, matchedSlot = candidate, true
 			break
 		}
@@ -48,7 +48,7 @@ func (s *Snapshot) pinnedCurrent(route Route, provider Provider, target Target, 
 	if currentRoute.Fidelity.Strict() && templates[target.ID] == nil {
 		return nil, Slot{}, false
 	}
-	currentRoute.Targets = []Target{target}
+	currentRoute.Targets = []Target{*matched}
 	currentProvider.Slots = []Slot{selected}
 	interactions := map[string]map[string]*interaction.Template{}
 	if templates != nil {

@@ -102,7 +102,7 @@ func (s *Server) dispatchableAttempts(x *Call) int {
 }
 
 func (s *Server) dispatchCount(x *Call, attempt routing.Attempt, remaining int) int {
-	provider, ok := x.Snapshot().LookupProvider(attempt.ProviderID)
+	provider, ok := x.attemptProvider(attempt)
 	if !ok {
 		return 0
 	}

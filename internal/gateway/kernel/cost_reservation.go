@@ -175,7 +175,7 @@ func (x *Call) attemptCostBound(attempt routing.Attempt) rates.Cost {
 	var provider routing.Provider
 	if snapshot := x.Snapshot(); snapshot != nil {
 		var ok bool
-		if provider, ok = snapshot.LookupProvider(attempt.ProviderID); !ok && (x.generation.parsed != nil || x.unary != nil) {
+		if provider, ok = x.attemptProvider(attempt); !ok && (x.generation.parsed != nil || x.unary != nil) {
 			return rates.Cost{}
 		}
 	} else if x.generation.parsed != nil || x.unary != nil {
@@ -193,7 +193,7 @@ func (x *Call) attemptChargeBound(attempt routing.Attempt, costBound rates.Cost)
 	if rev == nil {
 		return costBound
 	}
-	provider, ok := x.Snapshot().LookupProvider(attempt.ProviderID)
+	provider, ok := x.attemptProvider(attempt)
 	if !ok {
 		return costBound
 	}
@@ -411,7 +411,7 @@ func (s *Server) settledCharge(x *Call) rates.Cost {
 		}
 		provider, _ := x.Snapshot().LookupProvider(fact.ProviderID)
 		if charge, ok := rev.Charge(events.AttemptUsage(fact, operation), fact.StartedAt, events.AttemptSuccessful(fact), costPtr,
-			string(provider.Kind), provider.VendorID, fact.UpstreamModel, operation); ok {
+			string(provider.Kind()), provider.VendorID(), fact.UpstreamModel, operation); ok {
 			total = total.Add(charge)
 		}
 	}
@@ -442,7 +442,7 @@ func (p callPricing) resolveCardRevision(keyProject *string, snapshot *routing.V
 	project := keyProject
 	if project == nil && snapshot != nil {
 		if provider, ok := snapshot.LookupProvider(providerID); ok {
-			project = provider.ProjectID
+			project = provider.ProjectID()
 		}
 	}
 	if project == nil && route != nil {
@@ -470,5 +470,5 @@ func (x *Call) factCommitted(fact *events.AttemptFact) bool {
 		return false
 	}
 	p, ok := snapshot.LookupProvider(fact.ProviderID)
-	return ok && p.CommitmentAt(fact.StartedAt) != nil
+	return ok && p.CommittedAt(fact.StartedAt)
 }

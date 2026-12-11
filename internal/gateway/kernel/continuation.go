@@ -14,14 +14,13 @@ import (
 	"time"
 
 	"github.com/tyk-swe/olp/internal/connectors"
+	"github.com/tyk-swe/olp/internal/connectors/contracts/interaction"
 	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
-	"github.com/tyk-swe/olp/internal/routing"
-
-	"github.com/tyk-swe/olp/internal/connectors/contracts/interaction"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/providers/invoke"
 	"github.com/tyk-swe/olp/internal/resources"
+	"github.com/tyk-swe/olp/internal/routing"
 )
 
 const ContinuationHeader = "X-OLP-Continuation"
@@ -82,7 +81,7 @@ func (s *Server) prepareContinuation(ctx context.Context, x *Call) *fault.Error 
 	if len(values) != 1 || values[0] != interaction.ContinuationV1 || len(submission) != 1 || len(handles) > 1 || x.family != wire.Chat {
 		return fault.InvalidRequest("state_carrier", "Provide the tested chat-anthropic-tools-v1 continuation contract and one submission identity.", nil)
 	}
-	route, ok := x.request.release.Snapshot().LookupRoute(x.generation.parsed.Route)
+	route, ok := x.request.release.Snapshot().FindRoute(x.generation.parsed.Route)
 	if !ok || !route.Fidelity.Strict() {
 		return fault.InvalidRequest("state_carrier", "Negotiated continuation requires a strict route.", nil)
 	}

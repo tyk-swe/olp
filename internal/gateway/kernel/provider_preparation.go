@@ -68,7 +68,14 @@ func (x *Call) summarize(request *wire.Request) requestSummary {
 	if x.request.counted != nil {
 		prompt.Observe(x.request.counted)
 	}
-	return requestSummary{request: request, parameters: sync.OnceValue(func() []string { return protocols.ParameterNames(request) }), prompt: prompt}
+	return requestSummary{request: request, parameters: x.parametersFor(request), prompt: prompt}
+}
+
+func (x *Call) parametersFor(request *wire.Request) routing.Names {
+	if !x.preparation().requiresParameters {
+		return nil
+	}
+	return sync.OnceValue(func() []string { return protocols.ParameterNames(request) })
 }
 
 func (x *Call) summarizeSource() requestSummary {
@@ -92,13 +99,13 @@ func (x *Call) Strict() bool {
 }
 
 func (x *Call) preparedProvider(provider *routing.Provider, targetID, model string) (preparedProvider, error) {
-	return x.preparation().provider(providerPreparationKey(provider, targetID, model), true, func() (preparedProvider, error) {
+	return x.preparation().provider(provider, providerPreparationKey(provider, targetID, model), true, func() (preparedProvider, error) {
 		return x.buildProvider(provider, targetID, model)
 	})
 }
 
 func (x *Call) providerAdmission(provider *routing.Provider, targetID, model string) (preparedProvider, error) {
-	return x.preparation().provider(providerPreparationKey(provider, targetID, model), false, func() (preparedProvider, error) {
+	return x.preparation().provider(provider, providerPreparationKey(provider, targetID, model), false, func() (preparedProvider, error) {
 		return x.buildProvider(provider, targetID, model)
 	})
 }
@@ -310,7 +317,7 @@ func (x *Call) recordEstimate(fact *events.AttemptFact, a routing.Attempt) {
 	if x.generation.parsed == nil && x.unary == nil {
 		return
 	}
-	provider, _ := x.Snapshot().LookupProvider(a.ProviderID)
+	provider, _ := x.attemptProvider(a)
 	if x.unary == nil && !x.prepared.hasAdmitted(providerPreparationKey(&provider, a.TargetID, a.UpstreamModel)) {
 		return
 	}

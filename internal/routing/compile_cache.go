@@ -161,7 +161,6 @@ func (s *Snapshot) compileRoutingCache() {
 	s.Providers = compileProvidersFast(s.Providers)
 	s.CodePaidConnections = compileProvidersFast(s.CodePaidConnections)
 	routes := make(map[string]Route, len(s.Routes))
-	cache := &policyCache{routes: make(map[string]cachedPolicyResult, len(s.Routes))}
 	for slug, r := range s.Routes {
 		r.routingUUID = parseUUID(r.RoutingID)
 		if len(r.Targets) > 0 {
@@ -173,17 +172,17 @@ func (s *Snapshot) compileRoutingCache() {
 			r.Targets = targets
 		}
 		routes[slug] = r
-		policy, err := resolvePolicy(s.InstallationPolicy, r.Policy, nil, nil)
-		cache.routes[slug] = cachedPolicyResult{policy: policy, err: err}
 	}
 	s.Routes = routes
-	s.policies = cache
+	s.policies = s.policyIndex()
 }
 
 func (s *Snapshot) attachCompiled(src *Snapshot) {
 	s.contracts = src.contracts
 	s.artifacts = src.artifacts
-	s.policies = src.policies
+	if src.policies != nil {
+		s.policies = s.policyIndex()
+	}
 	for id, provider := range s.Providers {
 		orig := src.Providers[id]
 		provider.metadata = orig.metadata
@@ -227,4 +226,13 @@ func (s *Snapshot) resolvePolicy(route Route, keyID string, requested *Preferenc
 		}
 	}
 	return resolvePolicy(s.InstallationPolicy, route.Policy, s.KeyPolicies[keyID], requested)
+}
+
+func (s *Snapshot) policyIndex() *policyCache {
+	cache := &policyCache{routes: make(map[string]cachedPolicyResult, len(s.Routes))}
+	for slug, route := range s.Routes {
+		policy, err := resolvePolicy(s.InstallationPolicy, route.Policy, nil, nil)
+		cache.routes[slug] = cachedPolicyResult{policy: policy, err: err}
+	}
+	return cache
 }

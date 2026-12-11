@@ -5,7 +5,6 @@ import (
 	"errors"
 	"net/http/httptrace"
 	"sync/atomic"
-
 	"time"
 
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
@@ -122,8 +121,9 @@ func (s *Server) buildFact(x *Call, a routing.Attempt, slot routing.Slot, ordina
 	pricing := callPricing{cardPinned: x.cardPinned, cardRev: x.cardRev, routingInputs: inputs}
 	fact.CardRev, fact.CardPinned = pricing.resolveCardRevision(x.authority.ProjectID, x.Snapshot(), a.ProviderID, x.Route, startedAt)
 	provider, known := x.Snapshot().LookupProvider(a.ProviderID)
+	source := provider.CredentialSource()
 	if len(pinned) != 0 && pinned[0] != nil {
-		provider, known = *pinned[0], true
+		source, known = pinned[0].CredentialSource, true
 	}
 	fact.CommitmentPinned = known
 	if known {
@@ -138,7 +138,7 @@ func (s *Server) buildFact(x *Call, a routing.Attempt, slot routing.Slot, ordina
 			fact.CommitmentPinned = false
 		}
 	}
-	if known && provider.CredentialSource == "caller" && x.origin != "probe" {
+	if known && source == "caller" && x.origin != "probe" {
 		fact.CredentialSource = "caller"
 		fact.BudgetExempt = x.callerCostExempt()
 	}

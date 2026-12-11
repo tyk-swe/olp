@@ -305,9 +305,14 @@ func (x *Call) CheckBody(route *routing.Route) *fault.Error {
 	}
 	// Retained resources may return a historical serving route; ingress policy
 	// comes from the request's pinned release.
-	if x.request.release != nil && x.request.release.Snapshot() != nil {
-		if current, ok := x.request.release.Snapshot().LookupRoute(route.Slug); ok {
-			route = &current
+	if x.request.release != nil {
+		if snapshot := x.request.release.Snapshot(); snapshot != nil {
+			if current, ok := snapshot.LookupRoute(route.Slug); ok {
+				if current.ExceedsBodyLimit(x.request.body.Size()) {
+					return ingress.BodyTooLarge()
+				}
+				return nil
+			}
 		}
 	}
 	if route.MaxBodyBytes != nil && x.request.body.Size() > *route.MaxBodyBytes {
