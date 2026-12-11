@@ -20333,6 +20333,16 @@
             },
             "description": "Pricing source not found"
           },
+          "412": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Pricing source changed during refresh"
+          },
           "413": {
             "content": {
               "application/problem+json": {

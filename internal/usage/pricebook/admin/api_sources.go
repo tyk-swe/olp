@@ -162,13 +162,8 @@ func (s *API) updatePricingSource(r *http.Request, _ authz.Principal) (httpkit.R
 		return httpkit.Reply{}, err
 	}
 	return access.Transact(s.Access, r, plan, func(tx pgx.Tx, _ authz.Principal) (Source, error) {
-		source, err := scanSource(tx.QueryRow(r.Context(),
-			sourceColumns+" WHERE id=$1 FOR UPDATE", id))
-		if err != nil {
-			return Source{}, err
-		}
-		return source, nil
-	}, func(tx pgx.Tx, principal authz.Principal, source Source) (httpkit.Reply, access.Event, error) {
+		return loadSource(r.Context(), tx, id)
+	}, func(tx pgx.Tx, _ authz.Principal, source Source) (httpkit.Reply, access.Event, error) {
 		if err := httpkit.Match(r, source.ETag); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
@@ -211,7 +206,11 @@ func (s *API) refreshPricingSource(r *http.Request, _ authz.Principal) (httpkit.
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	source, err := loadSource(r.Context(), s.Access.Pool, id)
+	plan := access.Row("pricing_sources", id)
+	source, err := access.Run(s.Access, r, plan, func(tx pgx.Tx, _ authz.Principal) (Source, access.Event, error) {
+		current, err := loadSource(r.Context(), tx, id)
+		return current, access.Event{}, err
+	})
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
@@ -225,11 +224,16 @@ func (s *API) refreshPricingSource(r *http.Request, _ authz.Principal) (httpkit.
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	return access.Transact(s.Access, r, access.Row("pricing_sources", id), access.Unlocked, func(tx pgx.Tx, principal authz.Principal, _ struct{}) (httpkit.Reply, access.Event, error) {
+	return access.Transact(s.Access, r, plan, func(tx pgx.Tx, _ authz.Principal) (Source, error) {
+		return loadSource(r.Context(), tx, id)
+	}, func(tx pgx.Tx, _ authz.Principal, current Source) (httpkit.Reply, access.Event, error) {
+		if current.ETag != source.ETag {
+			return httpkit.Reply{}, access.Event{}, problem.Fail(412, "etag_mismatch", "The pricing source changed during refresh. Reload and retry.")
+		}
 		var catalogSHA256, catalogKeyID *string
 		var catalogPublishedAt *time.Time
 		if signed := fetched.Catalog; signed != nil {
-			if err = advanceCatalog(r.Context(), tx, source.ID, signed.Catalog.PublishedAt); err != nil {
+			if err := advanceCatalog(r.Context(), tx, source.ID, signed.Catalog.PublishedAt); err != nil {
 				return httpkit.Reply{}, access.Event{}, err
 			}
 			catalogSHA256, catalogKeyID, catalogPublishedAt = &signed.SHA256, &signed.KeyID, &signed.Catalog.PublishedAt

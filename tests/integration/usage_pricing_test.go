@@ -5,13 +5,20 @@ package integration_test
 import (
 	"encoding/json"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"net/netip"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/tyk-swe/olp/internal/access"
+	"github.com/tyk-swe/olp/internal/platform/egress"
 	"github.com/tyk-swe/olp/internal/usage"
 	"github.com/tyk-swe/olp/internal/usage/ingest"
+	priceadmin "github.com/tyk-swe/olp/internal/usage/pricebook/admin"
 	"github.com/tyk-swe/olp/tests/harness"
+	"github.com/tyk-swe/olp/tests/harness/vendor"
 )
 
 func TestUsagePersistsPinnedRateCardsAtLaterObservation(t *testing.T) {
@@ -70,4 +77,43 @@ func TestUsagePersistsPinnedRateCardsAtLaterObservation(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestPricingSourceEditDuringRefreshDiscardsTheOldResponse(t *testing.T) {
+	t.Parallel()
+	pool, _ := harness.Database(t)
+	owner, _ := identityOwner(t, pool)
+	started, resume := make(chan struct{}, 1), make(chan struct{})
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/old" {
+			started <- struct{}{}
+			<-resume
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = fmt.Fprintf(w, `{"currency":"USD","prices":[{"provider_kind":"openai_compatible","model":%q,"operation":"generation","currency":"USD","per_request":"1"}]}`, vendor.Model)
+	}))
+	defer upstream.Close()
+	defer close(resume)
+	client := managementHTTPAs(t, pool, owner, func(mux *http.ServeMux, server *access.Server, _ managementSecurity) {
+		policy := &egress.Policy{AllowedNetworks: []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")}, PlainHTTPHosts: []string{"127.0.0.1"}}
+		(&priceadmin.API{Access: server, Egress: policy}).Register(mux)
+	})
+	body := fmt.Sprintf(`{"name":"rates","url":"%s/old"}`, upstream.URL)
+	source := expectStatus(t, "create pricing source", client.call(t, "POST", "/api/v1/pricing/sources", "", body), http.StatusCreated)
+	refresh := source.location + "/refresh"
+	pending := asyncWrite(t.Context(), client, "POST", refresh, "", "")
+	select {
+	case <-started:
+	case result := <-pending:
+		t.Fatalf("refresh finished before fetching: %d %s", result.status, result.body)
+	}
+	edit := fmt.Sprintf(`{"url":"%s/new"}`, upstream.URL)
+	expectStatus(t, "edit during fetch", client.call(t, "PATCH", source.location, source.etag, edit), http.StatusOK)
+	resume <- struct{}{}
+	expectStatus(t, "stale refresh", <-pending, http.StatusPreconditionFailed)
+	var count int
+	if err := pool.QueryRow(t.Context(), "SELECT count(*) FROM olp.pricing_source_snapshots").Scan(&count); err != nil || count != 0 {
+		t.Fatalf("stale pricing snapshots = %d, error %v", count, err)
+	}
+	expectStatus(t, "refresh current source", client.call(t, "POST", refresh, "", ""), http.StatusOK)
 }
