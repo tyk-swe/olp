@@ -18,6 +18,7 @@ import (
 	"math/big"
 	"net"
 	"net/http"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -37,8 +38,13 @@ const (
 )
 
 type vendorRequest struct {
-	Model  string `json:"model"`
-	Stream bool   `json:"stream"`
+	Model    string          `json:"model"`
+	Stream   bool            `json:"stream"`
+	Tools    []vendorTool    `json:"tools"`
+	Input    json.RawMessage `json:"input"`
+	Messages []vendorMessage `json:"messages"`
+	Include  []string        `json:"include"`
+	raw      []byte
 }
 
 func refuseVendor(w http.ResponseWriter, status int, body string) {
@@ -55,6 +61,7 @@ func decodeVendor(w http.ResponseWriter, r *http.Request, errBody string) (vendo
 		refuseVendor(w, http.StatusNotFound, errBody)
 		return vendorRequest{}, false
 	}
+	request.raw = body
 	return request, true
 }
 
@@ -95,7 +102,12 @@ func newVendorMux(codexToken string) *http.ServeMux {
 		if !ok {
 			return
 		}
-		message := map[string]any{"id": "msg_fixture", "type": "message", "role": "assistant", "status": "completed", "content": []any{map[string]any{"type": "output_text", "text": vendorAnswer, "annotations": []any{}}}}
+		answer, toolCall := responsesToolLoop(request)
+		if toolCall {
+			writeResponsesToolCall(w, request.firstTool(), slices.Contains(request.Include, "reasoning.encrypted_content"))
+			return
+		}
+		message := map[string]any{"id": "msg_fixture", "type": "message", "role": "assistant", "status": "completed", "content": []any{map[string]any{"type": "output_text", "text": answer, "annotations": []any{}}}}
 		response := map[string]any{
 			"id": "resp_fixture", "object": "response", "created_at": 1, "model": vendorModel, "status": "completed", "error": nil, "incomplete_details": nil,
 			"output": []any{message},
@@ -109,7 +121,7 @@ func newVendorMux(codexToken string) *http.ServeMux {
 		created, _ := json.Marshal(map[string]any{"type": "response.created", "sequence_number": 0, "response": map[string]any{"id": "resp_fixture", "object": "response", "created_at": 1, "model": vendorModel, "status": "in_progress", "error": nil, "incomplete_details": nil, "output": []any{}, "usage": nil}})
 		added, _ := json.Marshal(map[string]any{"type": "response.output_item.added", "sequence_number": 1, "output_index": 0, "item": map[string]any{"id": "msg_fixture", "type": "message", "role": "assistant", "status": "in_progress", "content": []any{}}})
 		part, _ := json.Marshal(map[string]any{"type": "response.content_part.added", "sequence_number": 2, "item_id": "msg_fixture", "output_index": 0, "content_index": 0, "part": map[string]any{"type": "output_text", "text": "", "annotations": []any{}}})
-		delta, _ := json.Marshal(map[string]any{"type": "response.output_text.delta", "sequence_number": 3, "item_id": "msg_fixture", "output_index": 0, "content_index": 0, "delta": vendorAnswer, "logprobs": []any{}})
+		delta, _ := json.Marshal(map[string]any{"type": "response.output_text.delta", "sequence_number": 3, "item_id": "msg_fixture", "output_index": 0, "content_index": 0, "delta": answer, "logprobs": []any{}})
 		item, _ := json.Marshal(map[string]any{"type": "response.output_item.done", "sequence_number": 4, "output_index": 0, "item": message})
 		terminal, _ := json.Marshal(map[string]any{"type": "response.completed", "sequence_number": 5, "response": response})
 		w.Header().Set("Content-Type", "text/event-stream")
@@ -124,15 +136,20 @@ func newVendorMux(codexToken string) *http.ServeMux {
 		if !ok {
 			return
 		}
+		answer, toolCall := messagesToolLoop(request)
+		if toolCall {
+			writeMessagesToolCall(w, request.firstTool())
+			return
+		}
 		if !request.Stream {
 			w.Header().Set("Content-Type", "application/json")
-			_, _ = fmt.Fprintf(w, `{"id":"msg_fixture","type":"message","role":"assistant","model":%q,"content":[{"type":"text","text":%q}],"stop_reason":"end_turn","stop_sequence":null,"usage":{"input_tokens":%d,"output_tokens":%d}}`, vendorModel, vendorAnswer, vendorInputTokens, vendorOutputTokens)
+			_, _ = fmt.Fprintf(w, `{"id":"msg_fixture","type":"message","role":"assistant","model":%q,"content":[{"type":"text","text":%q}],"stop_reason":"end_turn","stop_sequence":null,"usage":{"input_tokens":%d,"output_tokens":%d}}`, vendorModel, answer, vendorInputTokens, vendorOutputTokens)
 			return
 		}
 		w.Header().Set("Content-Type", "text/event-stream")
 		_, _ = fmt.Fprintf(w, "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"msg_fixture\",\"type\":\"message\",\"role\":\"assistant\",\"model\":%q,\"content\":[],\"stop_reason\":null,\"stop_sequence\":null,\"usage\":{\"input_tokens\":%d,\"output_tokens\":0}}}\n\n", vendorModel, vendorInputTokens)
 		_, _ = io.WriteString(w, "event: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n\n")
-		_, _ = fmt.Fprintf(w, "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":%q}}\n\n", vendorAnswer)
+		_, _ = fmt.Fprintf(w, "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":%q}}\n\n", answer)
 		_, _ = io.WriteString(w, "event: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":0}\n\n")
 		_, _ = fmt.Fprintf(w, "event: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\",\"stop_sequence\":null},\"usage\":{\"output_tokens\":%d}}\n\n", vendorOutputTokens)
 		_, _ = io.WriteString(w, "event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n")

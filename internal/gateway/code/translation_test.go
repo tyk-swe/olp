@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -15,10 +16,12 @@ import (
 
 	"github.com/tyk-swe/olp/internal/code"
 	"github.com/tyk-swe/olp/internal/code/adapter"
+	"github.com/tyk-swe/olp/internal/code/carrier"
 	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/protocols"
 	"github.com/tyk-swe/olp/internal/domain/protocols/sse"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
+	"github.com/tyk-swe/olp/internal/platform/secrets"
 )
 
 func codeReasoningEffort(t *testing.T, body []byte) (string, map[string]json.RawMessage) {
@@ -489,5 +492,263 @@ func TestCodeTranslationCustomToolResponse(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func carrierAttempt(upstream code.Protocol, vendor code.Adapter, apiKey string) *codeAttempt {
+	endpoint := adapter.Endpoint{Protocol: upstream}
+	f := newTestForwarder(&fakeCodeLedger{}, &fakeRuntime{}, time.Now())
+	f.digester = secrets.NewAuthKey(make([]byte, 32), "test")
+	a := &codeAttempt{attemptSpec: attemptSpec{adapter: vendor, endpoint: endpoint, model: "backend", publicModel: "backend", forwarder: f}, observer: codeObserver(endpoint, 1)}
+	a.permit.Binding = code.Binding{RouteID: "route", APIKeyID: apiKey}
+	a.permit.Account.ID = "account"
+	return a
+}
+
+func carrierStream(t *testing.T, a *codeAttempt, client code.Protocol, body string, events ...string) []oif.Document {
+	t.Helper()
+	r := httptest.NewRequest("POST", "/", nil)
+	inbound := codeIngress{protocol: client}
+	p, err := buildCodePayload(a, r, inbound, []byte(body), []byte(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	reply := &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": {"text/event-stream"}}, Body: io.NopCloser(strings.NewReader("data: " + strings.Join(events, "\n\ndata: ") + "\n\n"))}
+	w := httptest.NewRecorder()
+	deliverCodeResponse(t.Context(), w, r, a, reply, code.Request{Operation: code.Operation{Model: "backend"}}, inbound, p, nil)
+	var docs []oif.Document
+	if err := sse.Decode(w.Body, w.Body.Len(), func(frame sse.Frame) error {
+		doc, err := oif.ParseJSONString(frame.Data, oif.Limits{})
+		if err != nil {
+			return err
+		}
+		docs = append(docs, doc)
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return docs
+}
+
+func carrierContinuation(t *testing.T, a *codeAttempt, client wire.Format, body string) oif.Document {
+	t.Helper()
+	p, err := codeTranslate(a, httptest.NewRequest("POST", "/", nil), client, []byte(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc, err := oif.ParseJSON(p.body, oif.Limits{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return doc
+}
+
+func TestMessagesCarrierRestoresCodexReasoning(t *testing.T) {
+	a := carrierAttempt(code.ProtocolResponses, code.AdapterCodex, "key")
+	const reasoning = `{"type":"reasoning","id":"rs_1","summary":[],"encrypted_content":"native-1"}`
+	const call = `{"type":"function_call","id":"fc_1","call_id":"call_1","name":"lookup","arguments":"{}"}`
+	frames := carrierStream(t, a, code.ProtocolMessages, `{"model":"backend","max_tokens":1024,"messages":[{"role":"user","content":"lookup"}],"stream":true}`,
+		`{"type":"response.created","response":{"id":"reply","status":"in_progress","output":[]}}`,
+		`{"type":"response.output_item.added","output_index":0,"item":{"type":"reasoning","summary":[],"id":"rs_1"}}`,
+		`{"type":"response.output_item.done","output_index":0,"item":`+reasoning+`}`,
+		`{"type":"response.output_item.added","output_index":1,"item":{"type":"function_call","id":"fc_1","call_id":"call_1","name":"lookup","arguments":""}}`,
+		`{"type":"response.output_item.done","output_index":1,"item":`+call+`}`,
+		`{"type":"response.completed","response":{"id":"reply","status":"completed","output":[`+reasoning+","+call+`],"usage":{"input_tokens":3,"output_tokens":2,"total_tokens":5}}}`)
+	var signature string
+	for i, doc := range frames {
+		sig, _ := doc.Lookup("/delta/signature")
+		if !strings.HasPrefix(wire.StringValue(sig), carrier.Prefix) {
+			continue
+		}
+		signature = sig.Raw()
+		if i < 1 || i+2 >= len(frames) {
+			t.Fatal("incomplete thinking block")
+		}
+		start, _ := frames[i-1].Lookup("/content_block/type")
+		if start.Raw() != `"thinking"` || wire.Field(frames[i+1].Root(), "type").Raw() != `"content_block_stop"` || wire.Field(frames[i+2].Root(), "type").Raw() != `"message_delta"` {
+			t.Fatal("misplaced carrier")
+		}
+	}
+	if signature == "" {
+		t.Fatalf("missing signature in %v", frames)
+	}
+	body := `{"model":"backend","max_tokens":1024,"messages":[{"role":"user","content":"lookup"},{"role":"assistant","content":[{"type":"tool_use","name":"lookup","id":"call_1","input":{}},{"type":"thinking","thinking":"","signature":` + signature + `}]},{"role":"user","content":[{"type":"tool_result","tool_use_id":"call_1","content":"ok"}]}]}`
+	doc := carrierContinuation(t, a, wire.Anthropic, body)
+	item, _ := doc.Lookup("/input/1")
+	id, _ := doc.Lookup("/input/2/call_id")
+	if wire.Field(item, "encrypted_content").Raw() != `"native-1"` || wire.Present(wire.Field(item, "id")) || id.Raw() != `"call_1"` {
+		t.Fatal(doc.Raw())
+	}
+	other := carrierContinuation(t, carrierAttempt(code.ProtocolResponses, code.AdapterCodex, "other"), wire.Anthropic, body)
+	if strings.Contains(other.Raw(), "native-1") {
+		t.Fatal("restored across API keys")
+	}
+	moved := carrierAttempt(code.ProtocolResponses, code.AdapterCodex, "key")
+	moved.permit.Account.ID = "moved"
+	if strings.Contains(carrierContinuation(t, moved, wire.Anthropic, body).Raw(), "native-1") {
+		t.Fatal("restored on another account")
+	}
+}
+
+func TestCarrierKeepsReasoningBeforeItsCallFromTerminalOutput(t *testing.T) {
+	a := carrierAttempt(code.ProtocolResponses, code.AdapterCodex, "key")
+	const output = `[{"type":"reasoning","id":"rs_a","summary":[],"encrypted_content":"native-a"},{"type":"function_call","id":"fc_a","call_id":"call_a","name":"lookup","arguments":"{}"},{"type":"reasoning","id":"rs_b","summary":[],"encrypted_content":"native-b"},{"type":"function_call","id":"fc_b","call_id":"call_b","name":"lookup","arguments":"{}"}]`
+	frames := carrierStream(t, a, code.ProtocolMessages, `{"model":"backend","max_tokens":1024,"messages":[{"role":"user","content":"lookup"}],"stream":true}`,
+		`{"type":"response.created","response":{"id":"reply","status":"in_progress","output":[]}}`,
+		`{"type":"response.completed","response":{"id":"reply","status":"completed","output":`+output+`,"usage":{"input_tokens":3,"output_tokens":2,"total_tokens":5}}}`)
+	signature := ""
+	for _, doc := range frames {
+		if sig, _ := doc.Lookup("/delta/signature"); strings.HasPrefix(wire.StringValue(sig), carrier.Prefix) {
+			signature = sig.Raw()
+		}
+	}
+	if signature == "" {
+		t.Fatalf("missing carrier in %v", frames)
+	}
+	body := `{"model":"backend","max_tokens":1024,"messages":[{"role":"user","content":"lookup"},{"role":"assistant","content":[{"type":"tool_use","name":"lookup","id":"call_a","input":{}},{"type":"tool_use","name":"lookup","id":"call_b","input":{}},{"type":"thinking","thinking":"","signature":` + signature + `}]},{"role":"user","content":[{"type":"tool_result","tool_use_id":"call_a","content":"a"},{"type":"tool_result","tool_use_id":"call_b","content":"b"}]}]}`
+	input, _ := carrierContinuation(t, a, wire.Anthropic, body).Lookup("/input")
+	order := slices.Collect(func(yield func(string) bool) {
+		for _, item := range input.Elements() {
+			if !yield(wire.StringValue(wire.Field(item, "encrypted_content")) + wire.StringValue(wire.Field(item, "call_id"))) {
+				return
+			}
+		}
+	})
+	if !slices.Equal(order[1:5], []string{"native-a", "call_a", "native-b", "call_b"}) {
+		t.Fatalf("restored order %v in %s", order, input.Raw())
+	}
+}
+
+func TestResponsesCarrierRestoresMessagesThinking(t *testing.T) {
+	a := carrierAttempt(code.ProtocolMessages, code.AdapterClaude, "key")
+	const request = `{"model":"backend","stream":true,"include":["reasoning.encrypted_content"],"reasoning":{"effort":"high"},"tools":[{"type":"custom","name":"patch"}],"input":[{"role":"user","content":"patch"}]}`
+	frames := carrierStream(t, a, code.ProtocolResponses, request,
+		`{"type":"message_start","message":{"id":"reply","role":"assistant","type":"message","model":"backend","content":[],"usage":{"input_tokens":3,"output_tokens":0}}}`,
+		`{"type":"content_block_start","index":0,"content_block":{"type":"thinking","thinking":"","signature":""}}`,
+		`{"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"t"}}`,
+		`{"type":"content_block_delta","index":0,"delta":{"type":"signature_delta","signature":"sig-1"}}`,
+		`{"type":"content_block_stop","index":0}`,
+		`{"type":"content_block_start","index":1,"content_block":{"type":"tool_use","name":"patch","id":"toolu_1","input":{}}}`,
+		`{"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":"{\"input\":\"edit\"}"}}`,
+		`{"type":"content_block_stop","index":1}`,
+		`{"type":"message_delta","delta":{"stop_reason":"tool_use"},"usage":{"output_tokens":2}}`,
+		`{"type":"message_stop"}`)
+	if len(frames) < 4 {
+		t.Fatalf("missing terminal frames: %v", frames)
+	}
+	last := frames[len(frames)-1]
+	output, _ := last.Lookup("/response/output")
+	item := output.Elem(output.Len() - 1)
+	if !strings.HasPrefix(wire.StringValue(wire.Field(item, "encrypted_content")), carrier.Prefix) {
+		t.Fatal(last.Raw())
+	}
+	var call string
+	for _, entry := range output.Elements() {
+		if wire.Field(entry, "type").Raw() == `"custom_tool_call"` && wire.Field(entry, "call_id").Raw() == `"toolu_1"` {
+			call = entry.Raw()
+		}
+	}
+	if call == "" {
+		t.Fatal(last.Raw())
+	}
+	previous, _ := wire.FieldCount(frames[len(frames)-4].Root(), "sequence_number")
+	for i, kind := range []string{"response.output_item.added", "response.output_item.done", "response.completed"} {
+		doc := frames[len(frames)-3+i]
+		seq, _ := wire.FieldCount(doc.Root(), "sequence_number")
+		if wire.StringValue(wire.Field(doc.Root(), "type")) != kind || seq != previous+int64(i)+1 {
+			t.Fatal(doc.Raw())
+		}
+		if i < 2 {
+			index, _ := wire.FieldCount(doc.Root(), "output_index")
+			if int(index) != output.Len()-1 || wire.Field(doc.Root(), "item").Raw() != item.Raw() {
+				t.Fatal(doc.Raw())
+			}
+		}
+	}
+	body := strings.TrimSuffix(request, "]}") + "," + call + "," + item.Raw() + `,{"type":"custom_tool_call_output","call_id":"toolu_1","output":"ok"}]}`
+	doc := carrierContinuation(t, a, wire.Responses, body)
+	block, _ := doc.Lookup("/messages/1/content/0")
+	anchor, _ := doc.Lookup("/messages/1/content/1/id")
+	if _, ok := doc.Lookup("/thinking"); !ok || wire.Field(block, "thinking").Raw() != `"t"` || wire.Field(block, "signature").Raw() != `"sig-1"` || wire.Field(block, "type").Raw() != `"thinking"` || anchor.Raw() != `"toolu_1"` {
+		t.Fatal(doc.Raw())
+	}
+}
+
+func TestCarrierKeepsInterleavedThinkingBeforeItsToolUse(t *testing.T) {
+	a := carrierAttempt(code.ProtocolMessages, code.AdapterClaude, "key")
+	const request = `{"model":"backend","stream":true,"include":["reasoning.encrypted_content"],"reasoning":{"effort":"high"},"input":[{"role":"user","content":"lookup"}]}`
+	block := func(index int, kind, fields string) string {
+		return fmt.Sprintf(`{"type":"content_block_start","index":%d,"content_block":{"type":%q%s}}`, index, kind, fields)
+	}
+	frames := carrierStream(t, a, code.ProtocolResponses, request,
+		`{"type":"message_start","message":{"id":"reply","role":"assistant","type":"message","model":"backend","content":[],"usage":{"input_tokens":3,"output_tokens":0}}}`,
+		block(0, "thinking", `,"thinking":"a","signature":"sig-a"`), `{"type":"content_block_stop","index":0}`,
+		block(1, "tool_use", `,"id":"toolu_a","name":"lookup","input":{}`), `{"type":"content_block_stop","index":1}`,
+		block(2, "thinking", `,"thinking":"b","signature":"sig-b"`), `{"type":"content_block_stop","index":2}`,
+		block(3, "tool_use", `,"id":"toolu_b","name":"lookup","input":{}`), `{"type":"content_block_stop","index":3}`,
+		`{"type":"message_delta","delta":{"stop_reason":"tool_use"},"usage":{"output_tokens":2}}`,
+		`{"type":"message_stop"}`)
+	output, _ := frames[len(frames)-1].Lookup("/response/output")
+	calls := slices.Collect(func(yield func(string) bool) {
+		for _, item := range output.Elements() {
+			if !yield(item.Raw()) {
+				return
+			}
+		}
+	})
+	outputs := `{"type":"function_call_output","call_id":"toolu_a","output":"a"},{"type":"function_call_output","call_id":"toolu_b","output":"b"}`
+	body := strings.TrimSuffix(request, "]}") + "," + strings.Join(calls, ",") + "," + outputs + "]}"
+	content, _ := carrierContinuation(t, a, wire.Responses, body).Lookup("/messages/1/content")
+	order := slices.Collect(func(yield func(string) bool) {
+		for _, entry := range content.Elements() {
+			if !yield(wire.StringValue(wire.Field(entry, "signature")) + wire.StringValue(wire.Field(entry, "id"))) {
+				return
+			}
+		}
+	})
+	if !slices.Equal(order, []string{"sig-a", "toolu_a", "sig-b", "toolu_b"}) {
+		t.Fatalf("restored order %v in %s", order, content.Raw())
+	}
+}
+
+func TestMissingCarrierDisablesThinkingForToolContinuation(t *testing.T) {
+	a := carrierAttempt(code.ProtocolMessages, code.AdapterClaude, "key")
+	for _, item := range []string{"", `{"type":"reasoning","encrypted_content":"olpr1.tampered","summary":[]},`} {
+		doc := carrierContinuation(t, a, wire.Responses, `{"model":"backend","reasoning":{"effort":"high"},"input":[{"role":"user","content":"lookup"},`+item+`{"type":"function_call","call_id":"toolu_1","name":"lookup","arguments":"{}"},{"type":"function_call_output","call_id":"toolu_1","output":"ok"}]}`)
+		id, _ := doc.Lookup("/messages/1/content/0/id")
+		if _, ok := doc.Lookup("/thinking"); ok || id.Raw() != `"toolu_1"` {
+			t.Fatal(doc.Raw())
+		}
+	}
+}
+
+func TestNativeMessagesStripsCarrier(t *testing.T) {
+	a := carrierAttempt(code.ProtocolMessages, code.AdapterClaude, "key")
+	a.config.Endpoint = "http://127.0.0.1"
+	body := []byte(`{"model":"backend","messages":[{"role":"assistant","content":[{"type":"thinking","thinking":"","signature":"olpr1.echoed"},{"type":"thinking","thinking":"native","signature":"signed"},{"type":"text","text":"ok"}]}]}`)
+	request := httptest.NewRequest("POST", "/", nil)
+	request.Header.Set("Content-Encoding", "gzip")
+	raw := gzipBytes(t, body)
+	request.Header.Set("Content-Length", strconv.Itoa(len(raw)))
+	p, err := buildCodePayload(a, request, codeIngress{protocol: code.ProtocolMessages}, raw, body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cloaked, err := a.cloakRequest(request, p, false, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	upstream, err := buildCodeHTTPRequest(t.Context(), request, a, p, cloaked, false, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = upstream.Body.Close() }()
+	data, err := io.ReadAll(upstream.Body)
+	if err != nil || upstream.Header.Get("Content-Encoding") != "" || upstream.Header.Get("Content-Length") != "" || strings.Contains(string(data), carrier.Prefix) || !strings.Contains(string(data), `"signature":"signed"`) {
+		t.Fatalf("upstream headers %v body %s, err %v", upstream.Header, data, err)
+	}
+	paid, rewritten, err := (&paidAttempt{model: "backend", publicModel: "backend"}).requestBody(codeRequest{raw: raw, body: body, inbound: codeIngress{protocol: code.ProtocolMessages}})
+	if err != nil || !rewritten || strings.Contains(string(paid), carrier.Prefix) || !strings.Contains(string(paid), `"signature":"signed"`) {
+		t.Fatalf("paid body %s rewritten %t, err %v", paid, rewritten, err)
 	}
 }

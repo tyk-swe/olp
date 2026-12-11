@@ -11,39 +11,40 @@ type DigestPurpose struct{ name string }
 func (p DigestPurpose) String() string { return p.name }
 
 var (
-	SAMLStateDigest          = DigestPurpose{"saml_state"}
-	SAMLCookieDigest         = DigestPurpose{"saml_cookie"}
-	SAMLAssertionDigest      = DigestPurpose{"saml_assertion"}
-	MFAChallengeDigest       = DigestPurpose{"mfa_challenge"}
-	MFARecoveryDigest        = DigestPurpose{"mfa_recovery"}
-	WorkloadDigest           = DigestPurpose{"workload_identity"}
-	WorkloadAgentDigest      = DigestPurpose{"workload_agent_identity"}
-	CacheKeyDigest           = DigestPurpose{"cache_key"}
-	APIKeyDigest             = DigestPurpose{"api_key"}
-	EndUserDigest            = DigestPurpose{"end_user"}
-	ManagementTokenDigest    = DigestPurpose{"management_token"}
-	SessionDigest            = DigestPurpose{"session"}
-	RecentAuthDigest         = DigestPurpose{"recent_auth"}
-	DelegationConsentDigest  = DigestPurpose{"delegation_consent"}
-	CSRFDigest               = DigestPurpose{"csrf"}
-	OIDCStateDigest          = DigestPurpose{"oidc_state"}
-	OIDCCookieDigest         = DigestPurpose{"oidc_cookie"}
-	InvitationDigest         = DigestPurpose{"invitation"}
-	AdmissionDigest          = DigestPurpose{"admission"}
-	MutationDigest           = DigestPurpose{"mutation"}
-	InstallationDigest       = DigestPurpose{"installation"}
-	BatchSubmissionDigest    = DigestPurpose{"batch_submission"}
-	RetainedSubmissionDigest = DigestPurpose{"retained_submission"}
-	RetainedListCursorDigest = DigestPurpose{"retained_list_cursor"}
-	ApprovalDigest           = DigestPurpose{"agent_approval"}
-	AgentPrincipalDigest     = DigestPurpose{"agent_principal"}
-	DelegationTokenDigest    = DigestPurpose{"delegation_token"}
-	DelegationPairDigest     = DigestPurpose{"delegation_pair"}
-	TaskCapabilityDigest     = DigestPurpose{"a2a_task_capability"}
-	BatchLineDigest          = DigestPurpose{"batch_line"}
-	ToolInputDigest          = DigestPurpose{"tool_input"}
-	ToolCallDigest           = DigestPurpose{"tool_call"}
-	MCPEnrollmentDigest      = DigestPurpose{"mcp_enrollment"}
+	SAMLStateDigest            = DigestPurpose{"saml_state"}
+	SAMLCookieDigest           = DigestPurpose{"saml_cookie"}
+	SAMLAssertionDigest        = DigestPurpose{"saml_assertion"}
+	MFAChallengeDigest         = DigestPurpose{"mfa_challenge"}
+	MFARecoveryDigest          = DigestPurpose{"mfa_recovery"}
+	WorkloadDigest             = DigestPurpose{"workload_identity"}
+	WorkloadAgentDigest        = DigestPurpose{"workload_agent_identity"}
+	CacheKeyDigest             = DigestPurpose{"cache_key"}
+	APIKeyDigest               = DigestPurpose{"api_key"}
+	EndUserDigest              = DigestPurpose{"end_user"}
+	ManagementTokenDigest      = DigestPurpose{"management_token"}
+	SessionDigest              = DigestPurpose{"session"}
+	RecentAuthDigest           = DigestPurpose{"recent_auth"}
+	DelegationConsentDigest    = DigestPurpose{"delegation_consent"}
+	CSRFDigest                 = DigestPurpose{"csrf"}
+	OIDCStateDigest            = DigestPurpose{"oidc_state"}
+	OIDCCookieDigest           = DigestPurpose{"oidc_cookie"}
+	InvitationDigest           = DigestPurpose{"invitation"}
+	AdmissionDigest            = DigestPurpose{"admission"}
+	MutationDigest             = DigestPurpose{"mutation"}
+	InstallationDigest         = DigestPurpose{"installation"}
+	BatchSubmissionDigest      = DigestPurpose{"batch_submission"}
+	RetainedSubmissionDigest   = DigestPurpose{"retained_submission"}
+	RetainedListCursorDigest   = DigestPurpose{"retained_list_cursor"}
+	CodeReasoningCarrierDigest = DigestPurpose{"code_reasoning_carrier"}
+	ApprovalDigest             = DigestPurpose{"agent_approval"}
+	AgentPrincipalDigest       = DigestPurpose{"agent_principal"}
+	DelegationTokenDigest      = DigestPurpose{"delegation_token"}
+	DelegationPairDigest       = DigestPurpose{"delegation_pair"}
+	TaskCapabilityDigest       = DigestPurpose{"a2a_task_capability"}
+	BatchLineDigest            = DigestPurpose{"batch_line"}
+	ToolInputDigest            = DigestPurpose{"tool_input"}
+	ToolCallDigest             = DigestPurpose{"tool_call"}
+	MCPEnrollmentDigest        = DigestPurpose{"mcp_enrollment"}
 )
 
 // SealPurpose binds an encrypted secret to what it is for: a ciphertext sealed
