@@ -1,10 +1,14 @@
-package connectors
+package connectors_test
 
 import (
 	"encoding/json"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 
+	"github.com/tyk-swe/olp/internal/connectors"
+	"github.com/tyk-swe/olp/internal/connectors/transport"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/platform/egress"
 )
@@ -18,18 +22,18 @@ const (
 	}]}`
 )
 
-func acme(t *testing.T) *PluginProfile {
+func acme(t *testing.T) *connectors.PluginProfile {
 	t.Helper()
-	profile, err := DecodePluginProfile(pluginDigest, []byte(installedPlugin), "acme-chat")
+	profile, err := connectors.DecodePluginProfile(pluginDigest, []byte(installedPlugin), "acme-chat")
 	if err != nil {
 		t.Fatal(err)
 	}
 	return profile
 }
 
-func provider(profile *PluginProfile, options map[string]string) Config {
-	return Config{
-		Kind: KindPlugin, ProfileID: "acme-chat", ProfileRevision: pluginDigest, AuthMode: AuthStaticCredential,
+func provider(profile *connectors.PluginProfile, options map[string]string) connectors.Config {
+	return connectors.Config{
+		Kind: connectors.KindPlugin, ProfileID: "acme-chat", ProfileRevision: pluginDigest, AuthMode: connectors.AuthStaticCredential,
 		Plugin: profile, PluginOptions: options, Endpoint: profile.Address(options),
 	}
 }
@@ -51,8 +55,8 @@ func TestAPluginProfilePlacesItsDialectAtTheAddressItsOptionsFill(t *testing.T) 
 		t.Error("a plugin profile serves generation in its dialect and nothing else")
 	}
 
-	req := upstreamRequest(t, got)
-	if _, err := NewAuth(&egress.Policy{}, unset).Apply(t.Context(), req, c, []byte("secret"), nil); err != nil {
+	req := httptest.NewRequest(http.MethodPost, got, nil)
+	if _, err := transport.NewAuth(&egress.Policy{}, func(string) string { return "" }).Apply(t.Context(), req, c, []byte("secret"), nil); err != nil {
 		t.Fatal(err)
 	}
 	if got, want := req.Header.Get("Authorization"), "Bearer secret"; got != want {
@@ -76,7 +80,7 @@ func TestAPluginProfileRefusesOptionValuesItsDeclarationDoesNotAdmit(t *testing.
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			var refused *OptionError
+			var refused *connectors.OptionError
 			if err := profile.ValidateOptions(tc.options); !errors.As(err, &refused) || refused.Option != tc.option {
 				t.Errorf("ValidateOptions = %v, want a refusal of %q", err, tc.option)
 			}
@@ -97,7 +101,7 @@ func TestAPluginProfileReadsBackFromASnapshotAsItWasPublished(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var read PluginProfile
+	var read connectors.PluginProfile
 	if err := json.Unmarshal(stored, &read); err != nil {
 		t.Fatal(err)
 	}
@@ -133,15 +137,15 @@ func TestAPluginProfileMustDeclareAnIdentityAndDialectOfItsOwn(t *testing.T) {
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			var refused *ProfileError
-			_, err := DecodePluginProfile(pluginDigest, []byte(declare(tc.id, tc.dialect)), tc.id)
+			var refused *connectors.ProfileError
+			_, err := connectors.DecodePluginProfile(pluginDigest, []byte(declare(tc.id, tc.dialect)), tc.id)
 			if !errors.As(err, &refused) || refused.Field != tc.field {
 				t.Errorf("DecodePluginProfile = %v, want a refusal of %q", err, tc.field)
 			}
 		})
 	}
-	for _, dialect := range PluginDialects() {
-		if _, err := DecodePluginProfile(pluginDigest, []byte(declare("acme-"+dialect, dialect)), "acme-"+dialect); err != nil {
+	for _, dialect := range connectors.PluginDialects() {
+		if _, err := connectors.DecodePluginProfile(pluginDigest, []byte(declare("acme-"+dialect, dialect)), "acme-"+dialect); err != nil {
 			t.Errorf("a plugin profile serving %s was refused: %v", dialect, err)
 		}
 	}

@@ -11,7 +11,7 @@ import (
 	"github.com/tyk-swe/olp/internal/code/sessions"
 	"github.com/tyk-swe/olp/internal/code/sessions/accounts"
 	"github.com/tyk-swe/olp/internal/code/sessions/allowance"
-	"github.com/tyk-swe/olp/internal/connectors"
+	"github.com/tyk-swe/olp/internal/connectors/transport"
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/export/sinks"
 	"github.com/tyk-swe/olp/internal/gateway/traces"
@@ -99,7 +99,7 @@ func (r *running) codeWorkers() []func(context.Context) {
 
 func (r *running) inferenceWorkers() []func(context.Context) {
 	pool, core := r.stores.pool, r.core
-	batchAuth := connectors.NewSigningAuth(core.policy, os.Getenv, core.pluginHost)
+	batchAuth := transport.NewSigningAuth(core.policy, os.Getenv, core.pluginHost)
 	batchWorker := reconcile.New(reconcile.Deps{
 		Pool: pool, Store: batches.NewStore(pool),
 		Resources: resources.New(pool),

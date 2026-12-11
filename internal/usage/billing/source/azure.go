@@ -20,8 +20,8 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/storage/azblob"
 	"github.com/Azure/azure-sdk-for-go/sdk/storage/azblob/container"
 	"github.com/shopspring/decimal"
-
 	"github.com/tyk-swe/olp/internal/connectors"
+	"github.com/tyk-swe/olp/internal/connectors/transport"
 )
 
 const (
@@ -98,7 +98,7 @@ type azureExport struct {
 
 type azureTransport struct {
 	client *http.Client
-	auth   *connectors.Auth
+	auth   *transport.Auth
 	mode   connectors.AuthMode
 	secret []byte
 }

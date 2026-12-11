@@ -2,10 +2,16 @@ package connectors
 
 import (
 	"net/http"
+	"net/http/httptest"
 	"testing"
 
 	"github.com/tyk-swe/olp/internal/platform/egress"
 )
+
+func upstreamRequest(t *testing.T, target string) *http.Request {
+	t.Helper()
+	return httptest.NewRequest(http.MethodPost, target, nil)
+}
 
 func changed(c Config, change func(*Config)) Config {
 	change(&c)

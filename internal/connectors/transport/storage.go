@@ -1,4 +1,4 @@
-package connectors
+package transport
 
 import (
 	"context"
@@ -6,10 +6,11 @@ import (
 	"net/url"
 	"strings"
 
+	"github.com/tyk-swe/olp/internal/connectors"
 	"github.com/tyk-swe/olp/internal/platform/egress"
 )
 
-func storageDestination(endpoint *url.URL, kind Kind) bool {
+func storageDestination(endpoint *url.URL, kind connectors.Kind) bool {
 	if endpoint == nil {
 		return false
 	}
@@ -37,14 +38,14 @@ func storageDestination(endpoint *url.URL, kind Kind) bool {
 	return false
 }
 
-func (a *Auth) ApplyGoogleStorage(ctx context.Context, req *http.Request, mode AuthMode, secret []byte) (egress.Sensitive, error) {
+func (a *Auth) ApplyGoogleStorage(ctx context.Context, req *http.Request, mode connectors.AuthMode, secret []byte) (egress.Sensitive, error) {
 	if !storageDestination(req.URL, "gcs") {
-		return egress.Sensitive{}, ErrAuthentication
+		return egress.Sensitive{}, connectors.ErrAuthentication
 	}
-	if mode != AuthADC && mode != AuthServiceAccount {
-		return egress.Sensitive{}, ErrCredentialRejected
+	if mode != connectors.AuthADC && mode != connectors.AuthServiceAccount {
+		return egress.Sensitive{}, connectors.ErrCredentialRejected
 	}
-	token, err := a.googleToken(ctx, Config{Kind: "gcs", AuthMode: mode}, secret)
+	token, err := a.googleToken(ctx, connectors.Config{Kind: "gcs", AuthMode: mode}, secret)
 	if err != nil {
 		return egress.Sensitive{}, err
 	}

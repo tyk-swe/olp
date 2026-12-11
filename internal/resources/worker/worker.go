@@ -8,8 +8,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-
-	"github.com/tyk-swe/olp/internal/connectors"
+	"github.com/tyk-swe/olp/internal/connectors/transport"
 	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/platform/egress"
 	"github.com/tyk-swe/olp/internal/platform/worker"
@@ -52,7 +51,7 @@ type Worker struct {
 	Settlements settlementStore
 	Resolver    *resources.Resolver
 	Credentials release.Credentials
-	Auth        *connectors.Auth
+	Auth        *transport.Auth
 	Egress      *egress.Policy
 	Connections *egress.ConnectionClientCache
 	Log         *slog.Logger

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/tyk-swe/olp/internal/connectors"
+	"github.com/tyk-swe/olp/internal/connectors/transport"
 	"github.com/tyk-swe/olp/internal/domain/protocols"
 	"github.com/tyk-swe/olp/internal/domain/protocols/openai"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
@@ -100,7 +101,7 @@ func (run attemptRun) authenticate(plan attemptPlan, exchange *boundExchange, re
 		return nil
 	case plan.sending.Err() != nil:
 		return ended(run.state.classify(err, false), nil)
-	case errors.Is(err, connectors.ErrSigningUnavailable):
+	case errors.Is(err, transport.ErrSigningUnavailable):
 		// The plugin couldn't sign the request, which says nothing
 		// about the credential: the upstream is out of reach from
 		// here, like one the gateway can't connect to.

@@ -50,3 +50,19 @@ func (c Config) BedrockModelARN(model string) string {
 	}
 	return "arn:" + partition + ":bedrock:" + c.CloudRegion + "::foundation-model/" + model
 }
+
+func (c Config) BedrockDuplexEndpoint() (string, error) {
+	if err := c.ValidateProfile(); err != nil {
+		return "", err
+	}
+	if c.Hosting() != "bedrock-nova-sonic" {
+		return "", errors.New("provider profile does not support Bedrock bidirectional streaming")
+	}
+	if !cloudIdentifier.MatchString(c.CloudRegion) {
+		return "", errors.New("Bedrock bidirectional streaming requires an AWS region")
+	}
+	if c.Endpoint != "" {
+		return c.Endpoint, nil
+	}
+	return BedrockEndpoint(c.CloudRegion, false)
+}

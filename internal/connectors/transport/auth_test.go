@@ -1,4 +1,4 @@
-package connectors
+package transport
 
 import (
 	"context"
@@ -21,7 +21,7 @@ import (
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/policy"
-
+	"github.com/tyk-swe/olp/internal/connectors"
 	"github.com/tyk-swe/olp/internal/connectors/cloud"
 	"github.com/tyk-swe/olp/internal/platform/egress"
 )
@@ -32,6 +32,7 @@ func (e environment) lookup(name string) string { return e[name] }
 
 func unset(string) string { return "" }
 
+const vertexProject = "fixture-project"
 const credential = "sk-fixture-credential-0123456789"
 
 func upstreamRequest(t *testing.T, target string) *http.Request {
@@ -51,19 +52,19 @@ func sent(r *http.Request) string {
 func TestApplySendsTheCredentialInOneHeaderAndReportsItForRedaction(t *testing.T) {
 	auth := NewAuth(&egress.Policy{}, unset)
 	cases := map[string]struct {
-		config Config
+		config connectors.Config
 		secret string
 		hidden []string
 	}{
-		"an API key":           {Config{Kind: "openai", AuthMode: "api_key", ProfileID: "openai-chat", ProfileRevision: ProfileRevision}, credential, []string{credential}},
-		"an Anthropic API key": {Config{Kind: "anthropic", AuthMode: "api_key", ProfileID: "anthropic-messages", ProfileRevision: ProfileRevision}, credential, []string{credential}},
-		"a Gemini API key":     {Config{Kind: "gemini", AuthMode: "api_key", ProfileID: "gemini-generation", ProfileRevision: ProfileRevision}, credential, []string{credential}},
-		"an Azure API key":     {Config{Kind: "azure_openai", AuthMode: "api_key", ProfileID: "azure-legacy-chat", ProfileRevision: ProfileRevision}, credential, []string{credential}},
-		"a caller's API key":   {Config{Kind: "openai", AuthMode: "api_key", ProfileID: "openai-chat", ProfileRevision: ProfileRevision, CredentialSource: "caller"}, credential, []string{credential}},
-		"declared headers":     {Config{Kind: "openai", AuthMode: "headers", ProfileID: "openai-chat", ProfileRevision: ProfileRevision, CredentialHeaders: []string{"X-Tenant-Key", "X-Tenant"}}, `{"X-Tenant-Key":"` + credential + `","X-Tenant":"tenant-7f3a"}`, []string{credential, "tenant-7f3a"}},
-		"static AWS keys":      {Config{Kind: "bedrock", AuthMode: "static", ProfileID: "bedrock-converse", ProfileRevision: ProfileRevision, CloudRegion: "us-east-1"}, `{"access_key_id":"AKIDFIXTURE000000001","secret_access_key":"` + credential + `"}`, []string{credential, "AKIDFIXTURE000000001", "Signature="}},
-		"temporary AWS keys":   {Config{Kind: "bedrock", AuthMode: "static", ProfileID: "bedrock-converse", ProfileRevision: ProfileRevision, CloudRegion: "us-east-1"}, `{"access_key_id":"AKIDFIXTURE000000001","secret_access_key":"` + credential + `","session_token":"session-token-fixture-value"}`, []string{credential, "session-token-fixture-value"}},
-		"no credential at all": {Config{Kind: "openai", AuthMode: "none", ProfileID: "openai-chat", ProfileRevision: ProfileRevision}, "", nil},
+		"an API key":           {connectors.Config{Kind: "openai", AuthMode: "api_key", ProfileID: "openai-chat", ProfileRevision: connectors.ProfileRevision}, credential, []string{credential}},
+		"an Anthropic API key": {connectors.Config{Kind: "anthropic", AuthMode: "api_key", ProfileID: "anthropic-messages", ProfileRevision: connectors.ProfileRevision}, credential, []string{credential}},
+		"a Gemini API key":     {connectors.Config{Kind: "gemini", AuthMode: "api_key", ProfileID: "gemini-generation", ProfileRevision: connectors.ProfileRevision}, credential, []string{credential}},
+		"an Azure API key":     {connectors.Config{Kind: "azure_openai", AuthMode: "api_key", ProfileID: "azure-legacy-chat", ProfileRevision: connectors.ProfileRevision}, credential, []string{credential}},
+		"a caller's API key":   {connectors.Config{Kind: "openai", AuthMode: "api_key", ProfileID: "openai-chat", ProfileRevision: connectors.ProfileRevision, CredentialSource: "caller"}, credential, []string{credential}},
+		"declared headers":     {connectors.Config{Kind: "openai", AuthMode: "headers", ProfileID: "openai-chat", ProfileRevision: connectors.ProfileRevision, CredentialHeaders: []string{"X-Tenant-Key", "X-Tenant"}}, `{"X-Tenant-Key":"` + credential + `","X-Tenant":"tenant-7f3a"}`, []string{credential, "tenant-7f3a"}},
+		"static AWS keys":      {connectors.Config{Kind: "bedrock", AuthMode: "static", ProfileID: "bedrock-converse", ProfileRevision: connectors.ProfileRevision, CloudRegion: "us-east-1"}, `{"access_key_id":"AKIDFIXTURE000000001","secret_access_key":"` + credential + `"}`, []string{credential, "AKIDFIXTURE000000001", "Signature="}},
+		"temporary AWS keys":   {connectors.Config{Kind: "bedrock", AuthMode: "static", ProfileID: "bedrock-converse", ProfileRevision: connectors.ProfileRevision, CloudRegion: "us-east-1"}, `{"access_key_id":"AKIDFIXTURE000000001","secret_access_key":"` + credential + `","session_token":"session-token-fixture-value"}`, []string{credential, "session-token-fixture-value"}},
+		"no credential at all": {connectors.Config{Kind: "openai", AuthMode: "none", ProfileID: "openai-chat", ProfileRevision: connectors.ProfileRevision}, "", nil},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -102,30 +103,30 @@ func TestApplySendsTheCredentialInOneHeaderAndReportsItForRedaction(t *testing.T
 
 func TestApplyRefusesCredentialsItCannotSendSafely(t *testing.T) {
 	auth := NewAuth(&egress.Policy{}, unset)
-	aws := Config{Kind: "bedrock", AuthMode: "static", ProfileID: "bedrock-converse", ProfileRevision: ProfileRevision, CloudRegion: "us-east-1"}
+	aws := connectors.Config{Kind: "bedrock", AuthMode: "static", ProfileID: "bedrock-converse", ProfileRevision: connectors.ProfileRevision, CloudRegion: "us-east-1"}
 	cases := map[string]struct {
-		config Config
+		config connectors.Config
 		secret string
 	}{
-		"an empty API key":                      {Config{Kind: "openai", AuthMode: "api_key", ProfileID: "openai-chat", ProfileRevision: ProfileRevision}, ""},
-		"an API key that ends its header":       {Config{Kind: "openai", AuthMode: "api_key", ProfileID: "openai-chat", ProfileRevision: ProfileRevision}, credential + "\r\nX-Forged: 1"},
-		"an API key with a NUL":                 {Config{Kind: "anthropic", AuthMode: "api_key", ProfileID: "anthropic-messages", ProfileRevision: ProfileRevision}, credential + "\x00"},
-		"an auth mode nobody implements":        {Config{Kind: "openai", AuthMode: "telepathy", ProfileID: "openai-chat", ProfileRevision: ProfileRevision}, credential},
-		"no auth mode":                          {Config{Kind: "openai", ProfileID: "openai-chat", ProfileRevision: ProfileRevision}, credential},
-		"headers missing a declared name":       {Config{Kind: "openai", AuthMode: "headers", ProfileID: "openai-chat", ProfileRevision: ProfileRevision, CredentialHeaders: []string{"X-Tenant-Key"}}, `{"X-Other":"x"}`},
+		"an empty API key":                      {connectors.Config{Kind: "openai", AuthMode: "api_key", ProfileID: "openai-chat", ProfileRevision: connectors.ProfileRevision}, ""},
+		"an API key that ends its header":       {connectors.Config{Kind: "openai", AuthMode: "api_key", ProfileID: "openai-chat", ProfileRevision: connectors.ProfileRevision}, credential + "\r\nX-Forged: 1"},
+		"an API key with a NUL":                 {connectors.Config{Kind: "anthropic", AuthMode: "api_key", ProfileID: "anthropic-messages", ProfileRevision: connectors.ProfileRevision}, credential + "\x00"},
+		"an auth mode nobody implements":        {connectors.Config{Kind: "openai", AuthMode: "telepathy", ProfileID: "openai-chat", ProfileRevision: connectors.ProfileRevision}, credential},
+		"no auth mode":                          {connectors.Config{Kind: "openai", ProfileID: "openai-chat", ProfileRevision: connectors.ProfileRevision}, credential},
+		"headers missing a declared name":       {connectors.Config{Kind: "openai", AuthMode: "headers", ProfileID: "openai-chat", ProfileRevision: connectors.ProfileRevision, CredentialHeaders: []string{"X-Tenant-Key"}}, `{"X-Other":"x"}`},
 		"AWS keys with an unknown field":        {aws, `{"access_key_id":"AKIDFIXTURE000000001","secret_access_key":"` + credential + `","role":"admin"}`},
 		"AWS keys followed by more data":        {aws, `{"access_key_id":"AKIDFIXTURE000000001","secret_access_key":"` + credential + `"}{}`},
 		"an AWS key too short to be one":        {aws, `{"access_key_id":"AKID","secret_access_key":"` + credential + `"}`},
 		"an AWS key with a space in it":         {aws, `{"access_key_id":"AKIDFIXTURE 00000001","secret_access_key":"` + credential + `"}`},
-		"a caller using the gateway's AWS role": {Config{Kind: "bedrock", AuthMode: "default_chain", ProfileID: "bedrock-converse", ProfileRevision: ProfileRevision, CloudRegion: "us-east-1", CredentialSource: "caller"}, ""},
-		"a caller using the gateway's identity": {Config{Kind: "azure_openai", AuthMode: "azure_default", ProfileID: "azure-v1-chat", ProfileRevision: ProfileRevision, CredentialSource: "caller"}, ""},
-		"a caller credential on a plugin":       {Config{Kind: KindPlugin, AuthMode: "api_key", CredentialSource: "caller"}, credential},
+		"a caller using the gateway's AWS role": {connectors.Config{Kind: "bedrock", AuthMode: "default_chain", ProfileID: "bedrock-converse", ProfileRevision: connectors.ProfileRevision, CloudRegion: "us-east-1", CredentialSource: "caller"}, ""},
+		"a caller using the gateway's identity": {connectors.Config{Kind: "azure_openai", AuthMode: "azure_default", ProfileID: "azure-v1-chat", ProfileRevision: connectors.ProfileRevision, CredentialSource: "caller"}, ""},
+		"a caller credential on a plugin":       {connectors.Config{Kind: connectors.KindPlugin, AuthMode: "api_key", CredentialSource: "caller"}, credential},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
 			request := upstreamRequest(t, "https://upstream.example/v1/responses")
 			_, err := auth.Apply(t.Context(), request, c.config, []byte(c.secret), nil)
-			if !errors.Is(err, ErrCredentialRejected) || !errors.Is(err, ErrAuthentication) {
+			if !errors.Is(err, connectors.ErrCredentialRejected) || !errors.Is(err, connectors.ErrAuthentication) {
 				t.Fatalf("got %v, want a rejected credential", err)
 			}
 			if strings.Contains(sent(request), credential) || request.Header.Get("Authorization") != "" || request.Header.Get("X-Forged") != "" {
@@ -137,8 +138,8 @@ func TestApplyRefusesCredentialsItCannotSendSafely(t *testing.T) {
 
 func TestApplyKeepsVertexCredentialsOnTheConfiguredGoogleEndpoint(t *testing.T) {
 	auth := NewAuth(&egress.Policy{}, unset)
-	config := Config{Kind: "vertex_ai", AuthMode: "service_account", ProfileID: "vertex-gemini", ProfileRevision: ProfileRevision, CloudRegion: "us-central1", CloudProject: "fixture-project"}
-	google, err := url.Parse(DefaultEndpoint(config.Kind, config.CloudRegion, config.CloudProject))
+	config := connectors.Config{Kind: "vertex_ai", AuthMode: "service_account", ProfileID: "vertex-gemini", ProfileRevision: connectors.ProfileRevision, CloudRegion: "us-central1", CloudProject: "fixture-project"}
+	google, err := url.Parse(connectors.DefaultEndpoint(config.Kind, config.CloudRegion, config.CloudProject))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -147,7 +148,7 @@ func TestApplyKeepsVertexCredentialsOnTheConfiguredGoogleEndpoint(t *testing.T) 
 	elsewhere := config
 	elsewhere.CloudRegion = "europe-west4"
 	cases := map[string]struct {
-		config  Config
+		config  connectors.Config
 		target  string
 		refused bool
 	}{
@@ -168,7 +169,7 @@ func TestApplyKeepsVertexCredentialsOnTheConfiguredGoogleEndpoint(t *testing.T) 
 			if err == nil {
 				t.Fatal("a malformed service account was accepted")
 			}
-			if refused := !errors.Is(err, ErrCredentialRejected); refused != c.refused {
+			if refused := !errors.Is(err, connectors.ErrCredentialRejected); refused != c.refused {
 				t.Fatalf("got %v, destination refused %t, want %t", err, refused, c.refused)
 			}
 		})
@@ -237,13 +238,22 @@ func authTrusting(authority tokenAuthority, getenv func(string) string) *Auth {
 	return newAuth(dependencies)
 }
 
+func vertexConfig(mode connectors.AuthMode) connectors.Config {
+	const region = "us-central1"
+	return connectors.Config{Kind: connectors.KindVertexAI, ProfileID: "vertex-gemini", ProfileRevision: connectors.ProfileRevision, AuthMode: mode, CloudRegion: region, CloudProject: vertexProject, Endpoint: connectors.DefaultProfileEndpoint(connectors.KindVertexAI, "vertex-gemini", region, vertexProject)}
+}
+
+func watsonConfig() connectors.Config {
+	return connectors.Config{Kind: connectors.KindWatsonx, AuthMode: connectors.AuthIBMIAM, ProfileID: "watsonx-chat", ProfileRevision: connectors.ProfileRevision, CloudRegion: "us-south", CloudProject: vertexProject, Endpoint: "https://us-south.ml.cloud.ibm.com"}
+}
+
 func TestApplyExchangesAStoredCredentialForOneTokenItReuses(t *testing.T) {
 	t.Parallel()
-	watsonx := validConfigs()["watsonx"]
-	google := changed(vertex("vertex-gemini"), func(c *Config) { c.AuthMode = AuthServiceAccount })
-	microsoft := changed(azure("azure-legacy-chat"), func(c *Config) { c.AuthMode = AuthAzureClientSecret })
+	watsonx := watsonConfig()
+	google := vertexConfig(connectors.AuthServiceAccount)
+	microsoft := connectors.Config{Kind: connectors.KindAzureOpenAI, ProfileID: "azure-legacy-chat", ProfileRevision: connectors.ProfileRevision, AuthMode: connectors.AuthAzureClientSecret, Endpoint: "https://fixture.openai.azure.com", APIVersion: "2024-10-21"}
 	cases := map[string]struct {
-		config Config
+		config connectors.Config
 		target string
 		secret func(authority tokenAuthority) []byte
 	}{
@@ -252,7 +262,7 @@ func TestApplyExchangesAStoredCredentialForOneTokenItReuses(t *testing.T) {
 			func(tokenAuthority) []byte { return []byte(credential) },
 		},
 		"a Google service account": {
-			google, vertexLocation + "/publishers/google/models/gemini:generateContent",
+			google, google.Endpoint + "/models/gemini:generateContent",
 			func(authority tokenAuthority) []byte { return serviceAccount(t, authority.URL) },
 		},
 		"a Microsoft Entra client secret": {
@@ -288,7 +298,7 @@ func TestApplyExchangesAStoredCredentialForOneTokenItReuses(t *testing.T) {
 
 func TestApplyTellsARefusedCredentialFromAnAuthorityThatMayRecover(t *testing.T) {
 	t.Parallel()
-	watsonx := validConfigs()["watsonx"]
+	watsonx := watsonConfig()
 	cases := map[string]struct {
 		status   int
 		rejected bool
@@ -303,8 +313,8 @@ func TestApplyTellsARefusedCredentialFromAnAuthorityThatMayRecover(t *testing.T)
 			auth := authTrusting(authority, unset)
 			request := upstreamRequest(t, watsonx.Endpoint+"/ml/v1/text/chat")
 			_, err := auth.Apply(t.Context(), request, watsonx, []byte(credential), nil)
-			if !errors.Is(err, ErrAuthentication) || errors.Is(err, ErrCredentialRejected) != c.rejected {
-				t.Fatalf("got %v, credential rejected %t, want %t", err, errors.Is(err, ErrCredentialRejected), c.rejected)
+			if !errors.Is(err, connectors.ErrAuthentication) || errors.Is(err, connectors.ErrCredentialRejected) != c.rejected {
+				t.Fatalf("got %v, credential rejected %t, want %t", err, errors.Is(err, connectors.ErrCredentialRejected), c.rejected)
 			}
 			if request.Header.Get("Authorization") != "" {
 				t.Fatalf("the refused request still carries a credential: %v", request.Header)
@@ -321,8 +331,9 @@ func TestApplicationDefaultCredentialsComeFromTheFileTheEnvironmentNames(t *test
 		t.Fatal(err)
 	}
 	auth := authTrusting(authority, environment{"GOOGLE_APPLICATION_CREDENTIALS": path}.lookup)
-	request := upstreamRequest(t, vertexLocation+"/publishers/google/models/gemini:generateContent")
-	if _, err := auth.Apply(t.Context(), request, vertex("vertex-gemini"), nil, nil); err != nil {
+	google := vertexConfig(connectors.AuthADC)
+	request := upstreamRequest(t, google.Endpoint+"/models/gemini:generateContent")
+	if _, err := auth.Apply(t.Context(), request, google, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	if got := request.Header.Get("Authorization"); got != "Bearer "+issuedToken {

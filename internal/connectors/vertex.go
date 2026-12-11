@@ -28,7 +28,7 @@ func googleLocation(service, region, project string) string {
 	return "https://" + googleHost(service, region) + "/v1/" + vertexResource(project, region)
 }
 
-func vertexDestination(c Config, u *url.URL) bool {
+func (c Config) VertexDestination(u *url.URL) bool {
 	if u == nil {
 		return false
 	}

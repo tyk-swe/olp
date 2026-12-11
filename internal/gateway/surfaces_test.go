@@ -26,6 +26,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/tyk-swe/olp/internal/connectors"
 	"github.com/tyk-swe/olp/internal/connectors/config"
+	connectortransport "github.com/tyk-swe/olp/internal/connectors/transport"
 	"github.com/tyk-swe/olp/internal/gateway"
 	"github.com/tyk-swe/olp/internal/gateway/events"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
@@ -502,7 +503,7 @@ func newSurfaceHarness(t *testing.T, limited bool) *surfaceHarness {
 		Staging:   spool, Uploads: staging.NewAdmission(spool.CapacityBytes()),
 	}
 	mediaDeps := media.Deps{Transport: transport.New(transport.Deps{
-		Client: policy.Client(kernel.UpstreamHeaderTimeout), Auth: connectors.NewAuth(&policy, func(string) string { return "" }),
+		Client: policy.Client(kernel.UpstreamHeaderTimeout), Auth: connectortransport.NewAuth(&policy, func(string) string { return "" }),
 		Egress: &policy, Spool: spool, MaxResponseBytes: 1 << 20, Log: log,
 		Wait: func(ctx context.Context, _ time.Duration) error { return ctx.Err() },
 	})}

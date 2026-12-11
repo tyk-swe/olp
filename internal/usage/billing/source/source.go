@@ -11,6 +11,7 @@ import (
 
 	"github.com/tyk-swe/olp/internal/access/contract"
 	"github.com/tyk-swe/olp/internal/connectors"
+	"github.com/tyk-swe/olp/internal/connectors/transport"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 )
 
@@ -30,7 +31,7 @@ type Cloud struct {
 	Resume     *Resume
 	Failures   int
 	Client     func(endpoint string) (*http.Client, error)
-	Auth       *connectors.Auth
+	Auth       *transport.Auth
 	S3Endpoint string
 }
 

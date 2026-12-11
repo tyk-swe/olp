@@ -6,8 +6,8 @@ import (
 	"maps"
 	"slices"
 
+	"github.com/tyk-swe/olp/internal/domain/network"
 	"github.com/tyk-swe/olp/internal/domain/ptr"
-	"github.com/tyk-swe/olp/internal/platform/egress"
 )
 
 func (config Config) Clone() Config {
@@ -40,21 +40,21 @@ func (config Config) Clone() Config {
 	}
 }
 
-func cloneNetwork(network *egress.ConnectionOptions) *egress.ConnectionOptions {
-	if network == nil {
+func cloneNetwork(options *network.Options) *network.Options {
+	if options == nil {
 		return nil
 	}
-	return &egress.ConnectionOptions{
-		ProxyURL:                network.ProxyURL,
-		TrustRootsPEM:           network.TrustRootsPEM,
-		CredentialID:            network.CredentialID,
-		ConnectTimeoutMS:        ptr.Clone(network.ConnectTimeoutMS),
-		TLSHandshakeTimeoutMS:   ptr.Clone(network.TLSHandshakeTimeoutMS),
-		ResponseHeaderTimeoutMS: ptr.Clone(network.ResponseHeaderTimeoutMS),
-		IdleConnTimeoutMS:       ptr.Clone(network.IdleConnTimeoutMS),
-		MaxIdleConns:            ptr.Clone(network.MaxIdleConns),
-		MaxIdleConnsPerHost:     ptr.Clone(network.MaxIdleConnsPerHost),
-		MaxConnsPerHost:         ptr.Clone(network.MaxConnsPerHost),
+	return &network.Options{
+		ProxyURL:                options.ProxyURL,
+		TrustRootsPEM:           options.TrustRootsPEM,
+		CredentialID:            options.CredentialID,
+		ConnectTimeoutMS:        ptr.Clone(options.ConnectTimeoutMS),
+		TLSHandshakeTimeoutMS:   ptr.Clone(options.TLSHandshakeTimeoutMS),
+		ResponseHeaderTimeoutMS: ptr.Clone(options.ResponseHeaderTimeoutMS),
+		IdleConnTimeoutMS:       ptr.Clone(options.IdleConnTimeoutMS),
+		MaxIdleConns:            ptr.Clone(options.MaxIdleConns),
+		MaxIdleConnsPerHost:     ptr.Clone(options.MaxIdleConnsPerHost),
+		MaxConnsPerHost:         ptr.Clone(options.MaxConnsPerHost),
 	}
 }
 

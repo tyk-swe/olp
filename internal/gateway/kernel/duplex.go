@@ -11,6 +11,7 @@ import (
 
 	"github.com/coder/websocket"
 	"github.com/tyk-swe/olp/internal/connectors"
+	"github.com/tyk-swe/olp/internal/connectors/transport"
 	"github.com/tyk-swe/olp/internal/domain/protocols/openai"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/gateway/duplex"
@@ -38,7 +39,7 @@ func (p *streamContextPeer) CloseNow() error {
 	return p.DuplexPeer.CloseNow()
 }
 
-type DuplexOpener func(ctx context.Context, auth *connectors.Auth, cfg connectors.Config, secret []byte, client *http.Client) (DuplexPeer, egress.Sensitive, error)
+type DuplexOpener func(ctx context.Context, auth *transport.Auth, cfg connectors.Config, secret []byte, client *http.Client) (DuplexPeer, egress.Sensitive, error)
 
 func (s *Server) DialCustomDuplex(ctx context.Context, x *Call, p *Pin, endpoint string, open DuplexOpener, classifyErr func(error) (string, *fault.Error)) (DuplexPeer, *fault.Error) {
 	fact := s.newFact(x, p.attempt, p.Slot, len(x.facts)+1, &p.Provider)

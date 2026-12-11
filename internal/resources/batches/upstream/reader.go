@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/tyk-swe/olp/internal/connectors"
+	connectortransport "github.com/tyk-swe/olp/internal/connectors/transport"
 	"github.com/tyk-swe/olp/internal/platform/egress"
 	"github.com/tyk-swe/olp/internal/resources/batches"
 )
@@ -56,7 +57,7 @@ type Readers struct {
 	transport transport
 }
 
-func New(auth *connectors.Auth, policy *egress.Policy) Readers {
+func New(auth *connectortransport.Auth, policy *egress.Policy) Readers {
 	return Readers{transport: transport{auth: auth, egress: policy}}
 }
 

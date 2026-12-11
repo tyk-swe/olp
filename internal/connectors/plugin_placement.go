@@ -1,7 +1,6 @@
 package connectors
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -30,32 +29,22 @@ func templateValues(credential string, options, facts map[string]string) map[str
 	return values
 }
 
-func (p *PluginProfile) credential(secret []byte) (token string, facts map[string]string, err error) {
-	token = string(secret)
-	if p.declared.Grant != nil {
-		var grant GrantCredential
-		if json.Unmarshal(secret, &grant) != nil || grant.PluginDigest == "" || grant.ProfileID == "" ||
-			grant.PluginDigest != p.profile.Plugin.Digest || grant.ProfileID != p.profile.ID {
-			return "", nil, ErrCredentialRejected
-		}
-		for _, fact := range p.declared.Grant.Facts {
-			if _, recorded := grant.Facts[fact]; !recorded {
-				return "", nil, ErrCredentialRejected
-			}
-		}
-		token, facts = grant.AccessToken, grant.Facts
+func (p *PluginProfile) RequiresGrant() bool   { return p.declared.Grant != nil }
+func (p *PluginProfile) RequiresSigning() bool { return p.declared.Signing }
+
+func (p *PluginProfile) AcceptsGrant(grant GrantCredential) bool {
+	if p.declared.Grant == nil || grant.PluginDigest == "" || grant.ProfileID == "" || grant.PluginDigest != p.profile.Plugin.Digest || grant.ProfileID != p.profile.ID {
+		return false
 	}
-	if token == "" || strings.ContainsAny(token, "\r\n\x00") {
-		return "", nil, ErrCredentialRejected
+	for _, fact := range p.declared.Grant.Facts {
+		if _, ok := grant.Facts[fact]; !ok {
+			return false
+		}
 	}
-	return token, facts, nil
+	return true
 }
 
-func (p *PluginProfile) place(req *http.Request, secret []byte, options map[string]string) ([]string, error) {
-	token, facts, err := p.credential(secret)
-	if err != nil {
-		return nil, err
-	}
+func (p *PluginProfile) Place(req *http.Request, token string, facts, options map[string]string) ([]string, error) {
 	if p.hosting.base != "" {
 		if err := p.rebase(req, facts[p.hosting.base]); err != nil {
 			return nil, err

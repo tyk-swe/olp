@@ -10,18 +10,12 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
 	"github.com/Azure/azure-sdk-for-go/sdk/azidentity"
 	"github.com/aws/aws-sdk-go-v2/aws"
-
+	"github.com/tyk-swe/olp/internal/connectors"
 	"github.com/tyk-swe/olp/internal/platform/egress"
 )
 
-var ErrUnavailable = errors.New("provider authentication failed")
-
-var ErrRejected error = rejected{}
-
-type rejected struct{}
-
-func (rejected) Error() string        { return ErrUnavailable.Error() }
-func (rejected) Is(target error) bool { return target == ErrUnavailable }
+var ErrUnavailable = connectors.ErrAuthentication
+var ErrRejected = connectors.ErrCredentialRejected
 
 const (
 	Timeout      = 10 * time.Second

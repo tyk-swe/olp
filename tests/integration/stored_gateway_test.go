@@ -27,6 +27,7 @@ import (
 	"github.com/tyk-swe/olp/internal/agents/runs"
 	"github.com/tyk-swe/olp/internal/connectors"
 	"github.com/tyk-swe/olp/internal/connectors/config"
+	connectortransport "github.com/tyk-swe/olp/internal/connectors/transport"
 	"github.com/tyk-swe/olp/internal/gateway"
 	"github.com/tyk-swe/olp/internal/gateway/events"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
@@ -277,7 +278,7 @@ func newStoredGateway(t *testing.T, fixture usageFixture, plan storedPlan) *stor
 	}
 	quiet := slog.New(slog.NewTextHandler(io.Discard, nil))
 	mediaTransport := transport.New(transport.Deps{
-		Client: policy.Client(kernel.UpstreamHeaderTimeout), Auth: connectors.NewAuth(policy, func(string) string { return "" }),
+		Client: policy.Client(kernel.UpstreamHeaderTimeout), Auth: connectortransport.NewAuth(policy, func(string) string { return "" }),
 		Egress: policy, Spool: spool, MaxResponseBytes: 1 << 20, Log: quiet,
 	})
 	jobStore := jobs.NewStore(pool)

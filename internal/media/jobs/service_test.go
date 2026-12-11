@@ -18,8 +18,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
-
-	"github.com/tyk-swe/olp/internal/connectors"
+	connectortransport "github.com/tyk-swe/olp/internal/connectors/transport"
 	"github.com/tyk-swe/olp/internal/media"
 	"github.com/tyk-swe/olp/internal/media/transport"
 	"github.com/tyk-swe/olp/internal/platform/egress"
@@ -391,7 +390,7 @@ func newTestEnv(t *testing.T, handler http.HandlerFunc) *testEnv {
 	}
 	mt := transport.New(transport.Deps{
 		Client:           srv.Client(),
-		Auth:             connectors.NewAuth(policy, func(string) string { return "" }),
+		Auth:             connectortransport.NewAuth(policy, func(string) string { return "" }),
 		Egress:           policy,
 		Spool:            spool,
 		MaxResponseBytes: 1 << 20,

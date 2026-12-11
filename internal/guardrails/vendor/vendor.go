@@ -15,8 +15,8 @@ import (
 
 	"github.com/tyk-swe/olp/internal/access/contract"
 	"github.com/tyk-swe/olp/internal/domain/guardrail"
+	"github.com/tyk-swe/olp/internal/domain/network"
 	"github.com/tyk-swe/olp/internal/domain/oif"
-	"github.com/tyk-swe/olp/internal/platform/egress"
 )
 
 type Type = contract.CreateGuardrailRequestType
@@ -61,10 +61,10 @@ type Credential struct {
 }
 
 type Connection struct {
-	Endpoint      string                    `json:"endpoint"`
-	CredentialRef string                    `json:"credential_ref"`
-	Network       *egress.ConnectionOptions `json:"network,omitempty"`
-	ContentEgress bool                      `json:"content_egress"`
+	Endpoint      string           `json:"endpoint"`
+	CredentialRef string           `json:"credential_ref"`
+	Network       *network.Options `json:"network,omitempty"`
+	ContentEgress bool             `json:"content_egress"`
 }
 
 func ParseConnection(raw json.RawMessage) (Connection, error) {

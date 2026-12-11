@@ -13,8 +13,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/tyk-swe/olp/internal/connectors"
 	"github.com/tyk-swe/olp/internal/connectors/config"
+	connectortransport "github.com/tyk-swe/olp/internal/connectors/transport"
 	"github.com/tyk-swe/olp/internal/platform/egress"
 	"github.com/tyk-swe/olp/internal/providers/connection"
 )
@@ -31,17 +31,14 @@ type NetworkSecrets interface {
 
 type Prober struct {
 	egress      *egress.Policy
-	auth        *connectors.Auth
+	auth        *connectortransport.Auth
 	secrets     NetworkSecrets
 	connections *egress.ConnectionClientCache
 	slots       chan struct{}
 }
 
-func New(policy *egress.Policy, getenv func(string) string, signer connectors.Signer, secrets NetworkSecrets) *Prober {
-	auth := connectors.NewAuth(policy, getenv)
-	if signer != nil {
-		auth.Signer = signer
-	}
+func New(policy *egress.Policy, getenv func(string) string, signer connectortransport.Signer, secrets NetworkSecrets) *Prober {
+	auth := connectortransport.NewSigningAuth(policy, getenv, signer)
 	return &Prober{
 		egress:      policy,
 		auth:        auth,
@@ -141,7 +138,7 @@ func (p *Prober) do(ctx context.Context, t Target, r request) (response, error) 
 	transport.SigningService = r.signingService
 	_, err = p.auth.Apply(ctx, req, transport, t.Credential, r.body)
 	switch {
-	case errors.Is(err, connectors.ErrSigningUnavailable):
+	case errors.Is(err, connectortransport.ErrSigningUnavailable):
 		return response{}, &Failure{Reason: UpstreamUnavailable, Detail: err.Error()}
 	case err != nil:
 		return response{}, &Failure{Reason: CredentialInvalid, Detail: err.Error()}

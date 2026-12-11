@@ -12,7 +12,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/tyk-swe/olp/internal/connectors"
+	"github.com/tyk-swe/olp/internal/connectors/transport"
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/operations/tokenization/estimate"
 	"github.com/tyk-swe/olp/internal/domain/protocols"
@@ -61,7 +61,7 @@ type Config struct {
 	// Predicates runs the route_predicate hooks of confined plugins that
 	// route selectors name. Without it plugin predicates never match.
 	Predicates RoutePredicates
-	Signer     connectors.Signer
+	Signer     transport.Signer
 	// MaxShadowInFlight bounds the mirrored requests in flight on this
 	// gateway; mirrors beyond it are dropped. Zero means the default.
 	MaxShadowInFlight int
@@ -139,7 +139,7 @@ type Server struct {
 	Egress      *egress.Policy
 	client      *http.Client
 	connections *egress.ConnectionClientCache
-	auth        *connectors.Auth
+	auth        *transport.Auth
 	Gate        *ingress.Gate
 	health      *health.Tracker
 	fleet       *health.Fleet
@@ -168,8 +168,7 @@ func New(deps Dependencies, cfg Config) *Server {
 	config := normalizedConfig(cfg)
 	pool := inferencePool(config)
 
-	auth := connectors.NewAuth(policy, deps.Getenv)
-	auth.Signer = config.Signer
+	auth := transport.NewSigningAuth(policy, deps.Getenv, config.Signer)
 	// The tokenizers parse their rank tables on first use, which would land on
 	// the first request that needs one. A table that cannot be read leaves its
 	// family on the heuristic, which says so in every estimate it makes.
@@ -214,7 +213,7 @@ func (s *Server) RunFleetHealth(ctx context.Context) {
 func (s *Server) OpenCircuits() int64 { return s.health.OpenCircuits() }
 
 // Auth returns the configured provider authenticator for standalone surfaces.
-func (s *Server) Auth() *connectors.Auth { return s.auth }
+func (s *Server) Auth() *transport.Auth { return s.auth }
 
 func (s *Server) BindWorkflow(runs workflow.RunStore, tools workflow.ToolRunner) {
 	if s == nil {

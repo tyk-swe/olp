@@ -10,8 +10,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
-
-	"github.com/tyk-swe/olp/internal/connectors"
+	"github.com/tyk-swe/olp/internal/connectors/transport"
 	"github.com/tyk-swe/olp/internal/platform/egress"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
 	"github.com/tyk-swe/olp/internal/platform/worker"
@@ -201,7 +200,7 @@ func (in importInputs) Cloud(ctx context.Context) (source.Cloud, error) {
 		Resume:     in.record.resume(),
 		Failures:   in.record.ConsecutiveFailures,
 		Client:     in.client(network, secret),
-		Auth:       connectors.NewBillingAuth(&in.worker.deps.Egress, authClient, in.worker.deps.Getenv),
+		Auth:       transport.NewBillingAuth(&in.worker.deps.Egress, authClient, in.worker.deps.Getenv),
 		S3Endpoint: in.worker.deps.S3Endpoint,
 	}, nil
 }

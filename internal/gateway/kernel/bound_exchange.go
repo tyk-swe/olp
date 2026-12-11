@@ -8,6 +8,7 @@ import (
 	"net/url"
 
 	"github.com/tyk-swe/olp/internal/connectors"
+	"github.com/tyk-swe/olp/internal/connectors/transport"
 	"github.com/tyk-swe/olp/internal/platform/egress"
 	"github.com/tyk-swe/olp/internal/providers/invoke"
 	"github.com/tyk-swe/olp/internal/routing"
@@ -15,7 +16,7 @@ import (
 
 type boundExchange struct {
 	egress *egress.Policy
-	auth   *connectors.Auth
+	auth   *transport.Auth
 	call   *Call
 	config connectors.Config
 	target invoke.Binding

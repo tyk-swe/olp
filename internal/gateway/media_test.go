@@ -26,8 +26,8 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
-
 	"github.com/tyk-swe/olp/internal/connectors"
+	connectortransport "github.com/tyk-swe/olp/internal/connectors/transport"
 	"github.com/tyk-swe/olp/internal/gateway"
 	"github.com/tyk-swe/olp/internal/gateway/events"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
@@ -273,7 +273,7 @@ func runMediaCase(t *testing.T, tc mediaCase) mediaRecord {
 		mux := http.NewServeMux()
 		mediaDeps := surfacemedia.Deps{Transport: transport.New(transport.Deps{
 			Client: h.gateway.Egress.Client(kernel.UpstreamHeaderTimeout),
-			Auth:   connectors.NewAuth(h.gateway.Egress, func(string) string { return "" }),
+			Auth:   connectortransport.NewAuth(h.gateway.Egress, func(string) string { return "" }),
 			Egress: h.gateway.Egress, Spool: h.deps.Staging, MaxResponseBytes: 1 << 20,
 			Log:  slog.New(slog.DiscardHandler),
 			Wait: func(ctx context.Context, _ time.Duration) error { return ctx.Err() },

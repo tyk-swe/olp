@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/tyk-swe/olp/internal/connectors"
+	connectortransport "github.com/tyk-swe/olp/internal/connectors/transport"
 	"github.com/tyk-swe/olp/internal/media"
 	"github.com/tyk-swe/olp/internal/platform/egress"
 	"github.com/tyk-swe/olp/internal/platform/upstream"
@@ -50,7 +51,7 @@ func newPollHarness(t *testing.T, rt roundTripFunc, endpoint string, targetFn fu
 	client := &http.Client{Transport: rt}
 	tr := New(Deps{
 		Client:           client,
-		Auth:             connectors.NewAuth(policy, func(string) string { return "" }),
+		Auth:             connectortransport.NewAuth(policy, func(string) string { return "" }),
 		Egress:           policy,
 		MaxResponseBytes: 4096,
 		Log:              slog.New(slog.DiscardHandler),

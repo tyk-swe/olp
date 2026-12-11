@@ -1,4 +1,4 @@
-package connectors
+package transport
 
 import (
 	"context"
@@ -9,25 +9,9 @@ import (
 	"github.com/aws/aws-sdk-go-v2/credentials"
 	"github.com/aws/aws-sdk-go-v2/service/bedrockruntime"
 	"github.com/aws/aws-sdk-go-v2/service/bedrockruntime/types"
-
+	"github.com/tyk-swe/olp/internal/connectors"
 	"github.com/tyk-swe/olp/internal/platform/egress"
 )
-
-func (c Config) BedrockDuplexEndpoint() (string, error) {
-	if err := c.ValidateProfile(); err != nil {
-		return "", err
-	}
-	if c.Hosting() != "bedrock-nova-sonic" {
-		return "", errors.New("provider profile does not support Bedrock bidirectional streaming")
-	}
-	if !cloudIdentifier.MatchString(c.CloudRegion) {
-		return "", errors.New("Bedrock bidirectional streaming requires an AWS region")
-	}
-	if c.Endpoint != "" {
-		return c.Endpoint, nil
-	}
-	return BedrockEndpoint(c.CloudRegion, false)
-}
 
 var ErrBedrockStreamClosed = errors.New("Bedrock bidirectional stream closed")
 
@@ -36,7 +20,7 @@ type BedrockStream struct {
 	events <-chan types.InvokeModelWithBidirectionalStreamOutput
 }
 
-func (a *Auth) OpenBedrockDuplex(ctx context.Context, c Config, secret []byte, model string, client *http.Client) (*BedrockStream, egress.Sensitive, error) {
+func (a *Auth) OpenBedrockDuplex(ctx context.Context, c connectors.Config, secret []byte, model string, client *http.Client) (*BedrockStream, egress.Sensitive, error) {
 	var applied egress.Sensitive
 	endpoint, err := c.BedrockDuplexEndpoint()
 	if err != nil {
