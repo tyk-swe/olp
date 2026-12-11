@@ -343,7 +343,7 @@ func (s surface) admitCallCaller(x *kernel.Call, r *http.Request, permit *concur
 	}
 	token := ingress.BearerToken(r)
 	if token == "" {
-		return keyauthority.Authority{}, "", fault.AuthenticationError("missing_authorization", "Provide an Authorization Bearer [REDACTED] key.")
+		return keyauthority.Authority{}, "", fault.AuthenticationError("missing_authorization", "Provide an API key as a Bearer token in the Authorization header.")
 	}
 	authority, e := s.kernel.Gate.AuthenticateRequest(r, token, "inference")
 	if e != nil {
