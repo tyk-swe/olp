@@ -82,14 +82,11 @@ func (run attemptRun) continued(plan attemptPlan, native *wire.Completion) (*wir
 	if !plan.contract.ToolContinuation() {
 		return nil, nil
 	}
-	state, delivery, err := plan.contract.ProjectUnary(native, x.generation.continuation.resource.ID, min(resources.MaxContinuationBytes, int(s.Config.MaxResponseBytes)))
+	state, delivery, err := plan.contract.ProjectUnary(native, x.generation.continuation.ID(), min(resources.MaxContinuationBytes, int(s.Config.MaxResponseBytes)))
 	if err != nil {
 		return nil, err
 	}
-	if err := s.validateToolDelivery(delivery); err != nil {
-		return nil, err
-	}
-	if err := s.commitToolDelivery(run.ctx, x, state, delivery); err != nil {
+	if err := x.generation.continuation.Commit(run.ctx, state, delivery); err != nil {
 		return nil, err
 	}
 	native.Body = delivery.Body

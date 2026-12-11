@@ -19,6 +19,7 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/guardeval"
 	"github.com/tyk-swe/olp/internal/gateway/ingress"
 	"github.com/tyk-swe/olp/internal/gateway/quota"
+	"github.com/tyk-swe/olp/internal/gateway/refs"
 	"github.com/tyk-swe/olp/internal/gateway/respcache"
 	"github.com/tyk-swe/olp/internal/gateway/workflow"
 	"github.com/tyk-swe/olp/internal/identity/authority"
@@ -203,7 +204,7 @@ type generationCall struct {
 	toolsets         []string
 	toolsetsSelected bool
 	emit             wire.Emit
-	continuation     *continuationExecution
+	continuation     *refs.Continuation
 	generationHTTP   *events.Deferred
 }
 

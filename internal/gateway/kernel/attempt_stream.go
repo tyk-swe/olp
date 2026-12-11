@@ -287,6 +287,7 @@ func (stream *attemptStream) endsIncomplete(event oif.Event) bool {
 func (stream *attemptStream) continuation() (*wire.Completion, attemptStreamed, error) {
 	s, x, plan := stream.server, stream.x, stream.sent.plan
 	seen := attemptStreamed{fact: stream.sent.fact}
+	emitted := 0
 	projection, err := plan.contract.NewToolProjection(min(resources.MaxContinuationBytes, int(s.Config.MaxResponseBytes)))
 	if err != nil {
 		return nil, seen, err
@@ -305,7 +306,7 @@ func (stream *attemptStream) continuation() (*wire.Completion, attemptStreamed, 
 			if err := stream.emit(interaction.ContinuationFrame(frame), &seen); err != nil {
 				return err
 			}
-			x.generation.continuation.emitted++
+			emitted++
 		}
 		return nil
 	})
@@ -313,17 +314,14 @@ func (stream *attemptStream) continuation() (*wire.Completion, attemptStreamed, 
 		return completion, seen, err
 	}
 	stream.state.settled = true
-	state, delivery, err := projection.Complete(completion, x.generation.continuation.resource.ID)
+	state, delivery, err := projection.Complete(completion, x.generation.continuation.ID())
 	if err != nil {
 		return completion, seen, err
 	}
-	if err := s.validateToolDelivery(delivery); err != nil {
+	if err := x.generation.continuation.Commit(stream.ctx, state, delivery); err != nil {
 		return completion, seen, err
 	}
-	if err := s.commitToolDelivery(stream.ctx, x, state, delivery); err != nil {
-		return completion, seen, err
-	}
-	err = stream.deliverContinuation(delivery.Frames[x.generation.continuation.emitted:], &seen)
+	err = stream.deliverContinuation(delivery.Frames[emitted:], &seen)
 	return completion, seen, err
 }
 

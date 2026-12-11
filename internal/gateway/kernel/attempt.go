@@ -191,11 +191,7 @@ func (run attemptRun) failure(fact events.AttemptFact, parallel *guardeval.Paral
 	f.credentialRefused = st.credentialRefused
 	f.Acceptance = st.evidence().Acceptance()
 	f.accepted = st.accepted
-	if x.generation.continuation != nil && x.generation.continuation.resource != nil {
-		cleanup, cancel := context.WithTimeout(context.WithoutCancel(run.ctx), 2*time.Second)
-		_ = run.server.deps.Contracts.MarkUnknown(cleanup, x.generation.continuation.resource)
-		cancel()
-	}
+	x.generation.continuation.MarkUnknown(run.ctx)
 	if fact.Interaction != nil || (run.retained && f.Acceptance.Unresolved()) {
 		f.noRetry = f.noRetry || f.dispatched
 	}

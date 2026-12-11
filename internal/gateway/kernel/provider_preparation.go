@@ -137,9 +137,9 @@ func (x *Call) buildStrict(targetID, model string) (preparedProvider, error) {
 	}
 	binding := interaction.Context{Headers: x.semanticHeaders, Query: x.semanticQuery, AllowProviderState: x.authority.Policy.AllowProviderState, RequiredServing: x.serving, RetainedResponses: x.providerState, ResolvedResources: x.resolvedGenerationResources()}
 	if x.generation.continuation != nil {
-		binding.ContinuationVersion = x.generation.continuation.version
+		binding.ContinuationVersion = x.generation.continuation.Version
 		binding.DurableContinuation = true
-		binding.Continuation = x.generation.continuation.prior
+		binding.Continuation = x.generation.continuation.Prior()
 	}
 	plan, err := template.Bind(x.generation.parsed, binding)
 	if err != nil {

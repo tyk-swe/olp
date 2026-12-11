@@ -8,6 +8,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
+	"github.com/tyk-swe/olp/internal/gateway/refs"
 	"github.com/tyk-swe/olp/internal/resources"
 )
 
@@ -17,7 +18,7 @@ func (s surface) recoverContinuation(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer s.kernel.Gate.Release(r.Context())
-	if values := r.Header.Values(kernel.ContinuationHeader); len(values) != 1 || values[0] != interaction.ContinuationV1 {
+	if values := r.Header.Values(refs.ContinuationHeader); len(values) != 1 || values[0] != interaction.ContinuationV1 {
 		s.kernel.Refuse(x, w, fault.InvalidRequest("state_carrier", "Recovery requires the tested chat-anthropic-tools-v1 client contract.", nil))
 		return
 	}
@@ -43,9 +44,9 @@ func (s surface) recoverContinuation(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	x.Route = &route
-	state, err := kernel.DecodeStoredContinuation(payload)
+	state, err := refs.DecodeStoredContinuation(payload)
 	if err != nil {
-		s.kernel.Refuse(x, w, kernel.ContinuationError("continuation_unavailable", "The stored contract is unavailable."))
+		s.kernel.Refuse(x, w, refs.ContinuationError("continuation_unavailable", "The stored contract is unavailable."))
 		return
 	}
 	if e := s.kernel.AuthorizeContinuation(r.Context(), x, res, state); e != nil {
@@ -53,12 +54,12 @@ func (s surface) recoverContinuation(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if res.State != resources.StateReady || state.Interaction == nil {
-		s.kernel.Refuse(x, w, kernel.ContinuationError("continuation_outcome_unknown", "This submission reserved provider work but has no committed ready delivery; fresh inference will not run."))
+		s.kernel.Refuse(x, w, refs.ContinuationError("continuation_outcome_unknown", "This submission reserved provider work but has no committed ready delivery; fresh inference will not run."))
 		return
 	}
 	body, err := json.Marshal(map[string]any{"version": state.Version, "handle": res.ID, "state": "ready", "assistant": state.Interaction.Assistant, "delivery": state.Delivery})
 	if err != nil {
-		s.kernel.Refuse(x, w, kernel.ContinuationError("continuation_unavailable", "The stored delivery could not be encoded."))
+		s.kernel.Refuse(x, w, refs.ContinuationError("continuation_unavailable", "The stored delivery could not be encoded."))
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")

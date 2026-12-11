@@ -114,7 +114,7 @@ func (run attemptRun) authenticate(plan attemptPlan, exchange *boundExchange, re
 func (run attemptRun) announce(plan attemptPlan) (*guardeval.Parallel, *attemptEnd) {
 	s, x := run.server, run.x
 	if plan.contract != nil && plan.contract.ToolContinuation() {
-		if err := s.claimToolWork(plan.sending, x, plan.contract, run.target, run.slot); err != nil {
+		if err := x.generation.continuation.Claim(plan.sending, x.Route, plan.contract, run.target, run.slot); err != nil {
 			return nil, ended(ClassProtocol, &AttemptFailure{contractCode: "continuation_unavailable", noRetry: true})
 		}
 	}

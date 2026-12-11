@@ -115,8 +115,8 @@ func (s *Server) pinAttempts(ctx context.Context, x *Call) *fault.Error {
 	if e != nil {
 		return e
 	}
-	if x.generation.continuation != nil && x.generation.continuation.parentState != nil {
-		if e := s.authorizeContinuationPin(ctx, x, x.generation.continuation.parent, x.generation.continuation.parentState, p); e != nil {
+	if x.generation.continuation != nil && x.generation.continuation.ParentState != nil {
+		if e := s.authorizeContinuationPin(ctx, x, x.generation.continuation.Parent, x.generation.continuation.ParentState, p); e != nil {
 			return e
 		}
 	}

@@ -126,7 +126,7 @@ func (q inferenceRequest) serve() {
 		q.refuse(e)
 		return
 	}
-	if continuation := q.x.generation.continuation; continuation != nil && continuation.replay != nil {
+	if continuation := q.x.generation.continuation; continuation != nil && continuation.Replay != nil {
 		q.replay()
 		return
 	}
