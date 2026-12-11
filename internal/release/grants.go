@@ -58,9 +58,10 @@ func (m *Manager) refreshGrants(ctx context.Context) error {
 		// Mounted gateways refuse credentials that have grants.
 		return nil
 	}
-	providers := grantProviders(m.Release().Snapshot())
+	installed := m.Release()
+	providers := grantProviders(installed.Snapshot())
 	if len(providers) == 0 {
-		m.serveGrants(nil)
+		m.serveGrants(installed, nil)
 		return nil
 	}
 	tx, err := m.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
@@ -76,7 +77,9 @@ func (m *Manager) refreshGrants(ctx context.Context) error {
 		return err
 	}
 	refreshed := advancedGrants(providers, known, served)
-	m.serveGrants(served)
+	if !m.serveGrants(installed, served) {
+		return nil
+	}
 	for credentialID, providerID := range refreshed {
 		m.log.Info("grant access token reloaded", "provider_id", providerID, "credential_id", credentialID, "generation", served[credentialID].generation)
 	}
@@ -177,12 +180,14 @@ func (m *Manager) tellRefreshedGrants() {
 	}
 }
 
-// serveGrants replaces the grants the manager serves, forgetting the refresh
-// requests of access tokens it no longer serves.
-func (b *credentialBroker) serveGrants(served map[string]servedGrant) {
-	b.credentialMu.Lock()
-	defer b.credentialMu.Unlock()
-	b.serveGrantsLocked(served)
+func (m *Manager) serveGrants(installed *Release, served map[string]servedGrant) bool {
+	m.credentialMu.Lock()
+	defer m.credentialMu.Unlock()
+	if installed != m.Release() {
+		return false
+	}
+	m.serveGrantsLocked(served)
+	return true
 }
 
 func (b *credentialBroker) serveGrantsLocked(served map[string]servedGrant) {

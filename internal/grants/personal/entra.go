@@ -9,6 +9,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/identity/workload"
+	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
 	"github.com/tyk-swe/olp/internal/providers/grants"
 	"github.com/tyk-swe/olp/internal/routing"
@@ -60,8 +61,9 @@ func (s *Store) resolveEntra(ctx context.Context, bound Binding, assertion workl
 	if acquireErr != nil {
 		return nil, acquireErr
 	}
-	conn := resource.Hijack()
-	defer func() { _ = conn.Close(context.WithoutCancel(ctx)) }()
+	session := database.Detach(resource, database.PersonalGrant)
+	defer session.Close(context.WithoutCancel(ctx))
+	conn := session.Conn
 	return grants.WithRefreshLock(ctx, conn, "mcp-obo:"+bound.Digest(), true, func() ([]byte, error) {
 		var exists bool
 		if err := conn.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM olp.mcp_user_grants WHERE binding_digest=$1)", bound.Digest()).Scan(&exists); err != nil {
@@ -146,8 +148,9 @@ func (s *Store) renewEntra(ctx context.Context, bound Binding, id string, assert
 	if err != nil {
 		return nil, err
 	}
-	conn := resource.Hijack()
-	defer func() { _ = conn.Close(context.WithoutCancel(ctx)) }()
+	session := database.Detach(resource, database.PersonalGrant)
+	defer session.Close(context.WithoutCancel(ctx))
+	conn := session.Conn
 	return grants.WithRefreshLock(ctx, conn, "mcp:"+id, true, func() ([]byte, error) {
 		current, readErr := readGrant(ctx, conn, bound)
 		if readErr != nil || current.ID != id {

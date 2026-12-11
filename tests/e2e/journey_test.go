@@ -3,11 +3,16 @@
 package e2e_test
 
 import (
+	"bufio"
+	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -322,4 +327,103 @@ func playgroundEvents(t *testing.T, raw []byte) []playgroundEvent {
 		events = append(events, event)
 	}
 	return events
+}
+
+func TestSplitGatewayDrainsDuringDiagnosticFailure(t *testing.T) {
+	t.Parallel()
+	pool, databaseURL := harness.Database(t)
+	env := harness.NewEnvironment(t, databaseURL, "Split planes")
+	env.Mode = "control"
+	control := &service{harness.StartProcess(t, pool, env)}
+	owner := control.Owner()
+	project := text(control.Want(owner, "POST", "/api/v1/projects", map[string]string{"name": "drain"}, harness.Idempotent(), http.StatusCreated), "id")
+	finish := make(chan struct{})
+	var streaming atomic.Bool
+	v := vendor.Handler()
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !streaming.Load() || r.URL.Path != "/v1/chat/completions" {
+			v.ServeHTTP(w, r)
+			return
+		}
+		response := httptest.NewRecorder()
+		v.ServeHTTP(response, r)
+		first, rest, _ := strings.Cut(response.Body.String(), "\n\n")
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = io.WriteString(w, first+"\n\n")
+		if err := http.NewResponseController(w).Flush(); err != nil {
+			return
+		}
+		select {
+		case <-finish:
+			_, _ = io.WriteString(w, rest)
+		case <-r.Context().Done():
+		}
+	}))
+	t.Cleanup(upstream.Close)
+	provider := control.activeProvider(owner, "drain", upstream.URL, project)
+	slug := uniqueName("drain")
+	control.publishedRoute(owner, slug, provider, project)
+	key := control.Want(owner, "POST", "/api/v1/api-keys", map[string]any{"name": "drain", "scopes": []string{"inference"}, "project_id": project}, harness.Idempotent(), http.StatusCreated)
+	env.Mode = "worker"
+	harness.StartProcess(t, pool, env)
+	tx, err := pool.Begin(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(context.Background()) }()
+	if _, err := tx.Exec(t.Context(), "LOCK TABLE olp.request_metadata_gap_hourly IN ACCESS EXCLUSIVE MODE"); err != nil {
+		t.Fatal(err)
+	}
+	env.Mode = "gateway"
+	gateway := harness.StartProcess(t, pool, env)
+	private := &harness.Service{T: t, Origin: gateway.PrivateOrigin}
+	gateway.Eventually("partial gateway readiness", 15*time.Second, func() (bool, string) {
+		status, raw := private.Do(nil, "GET", "/health/ready", nil, nil)
+		var h map[string]json.RawMessage
+		if err := json.Unmarshal(raw, &h); err != nil {
+			t.Fatal(err)
+		}
+		return status == http.StatusOK && string(h["status"]) == `"degraded"` && string(h["media_reconciliation_pending"]) == "0" && string(h["request_metadata_gateway_open_epochs"]) == "null" && string(h["request_metadata_complete"]) == "false", describe(status, raw)
+	})
+	if status, metrics := private.Do(nil, "GET", "/metrics", nil, nil); status != http.StatusOK || !strings.Contains(string(metrics), "olp_ready 1\n") || !strings.Contains(string(metrics), `olp_db_sessions{kind="dedicated",purpose="runtime_listener"} 1`) {
+		t.Fatalf("missing readiness or runtime listener metric, status %d", status)
+	}
+	streaming.Store(true)
+	body := map[string]any{"model": slug, "stream": true, "messages": []any{map[string]string{"role": "user", "content": "hello"}}}
+	request, err := http.NewRequestWithContext(t.Context(), http.MethodPost, gateway.Origin+"/v1/chat/completions", strings.NewReader(sameJSON(t, body)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("Authorization", "Bearer "+text(key, "secret"))
+	response, err := http.DefaultClient.Do(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = response.Body.Close() }()
+	reader := bufio.NewReader(response.Body)
+	first, err := reader.ReadString('\n')
+	if err != nil || response.StatusCode != http.StatusOK || !strings.HasPrefix(first, "data:") {
+		t.Fatalf("start of stream %d %q %v", response.StatusCode, first, err)
+	}
+	if err := gateway.BeginShutdown(); err != nil {
+		t.Fatal(err)
+	}
+	gateway.Eventually("gateway listener closing", time.Second, func() (bool, string) {
+		_, _, err := private.TryDo(nil, "GET", "/health/live", nil, nil)
+		return err != nil, "still accepting requests"
+	})
+	close(finish)
+	rest, err := io.ReadAll(reader)
+	if err != nil || !strings.Contains(string(rest), "[DONE]") {
+		t.Fatalf("stream ended early: %s, %v", rest, err)
+	}
+	if err := tx.Rollback(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	control.Eventually("drained stream accounted once", 10*time.Second, func() (bool, string) {
+		var count int
+		err := pool.QueryRow(t.Context(), `SELECT count(*) FROM olp.attempt_usage_facts WHERE api_key_id=$1 AND output_tokens=$2`, key["id"], vendor.OutputTokens).Scan(&count)
+		return err == nil && count == 1, fmt.Sprintf("attempts=%d err=%v", count, err)
+	})
 }

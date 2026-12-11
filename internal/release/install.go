@@ -29,14 +29,14 @@ type releaseInstaller struct {
 	prepareGuardrailPlugin func(context.Context, string) (func(), error)
 	syncSharedQuotas       func(ctx context.Context, previous, next *routing.View, skippedGroupIDs ...string) error
 	instanceID             string
-	runtimeChanged         chan struct{}
+	publishMu              sync.Mutex
 }
 
 func (m *Manager) refreshRelease(ctx context.Context) error {
 	var id, digest, installation string
 	var sequence int64
 	var raw []byte
-	err := m.runtimeReadPool().QueryRow(ctx, "SELECT r.id::text,r.sequence,r.sha256,r.snapshot,i.id::text FROM olp.runtime_releases r CROSS JOIN olp.installation i WHERE i.singleton ORDER BY r.sequence DESC LIMIT 1").Scan(&id, &sequence, &digest, &raw, &installation)
+	err := m.runtimeReadPool().QueryRow(ctx, "SELECT r.id::text,r.sequence,r.sha256,r.snapshot,i.id::text FROM olp.runtime_releases r CROSS JOIN olp.installation i WHERE i.singleton AND r.sequence > $1 ORDER BY r.sequence DESC LIMIT 1", m.Release().Sequence).Scan(&id, &sequence, &digest, &raw, &installation)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
 	}
@@ -56,6 +56,7 @@ func (m *Manager) refreshRelease(ctx context.Context) error {
 	if sequence <= current {
 		return nil
 	}
+	defer signal(m.statusChanged)
 	candidate, err := m.install(ctx, id, sequence, digest, raw)
 	if err != nil {
 		m.installMu.Lock()
@@ -237,13 +238,9 @@ func (m *Manager) loadReleaseGuardrails(ctx context.Context, tx pgx.Tx, snapshot
 // I/O, but cannot publish old membership after this transition. A seed read
 // before a concurrent rotation never replaces a newer cached token.
 func (m *Manager) publishRelease(ctx context.Context, candidate *releaseCandidate) (bool, error) {
-	m.grantRefresh.Lock()
-	defer m.grantRefresh.Unlock()
-	// grantRefresh serializes every release replacement, so current stays
-	// installed while shared quota membership syncs outside m.credentialMu.
+	m.publishMu.Lock()
+	defer m.publishMu.Unlock()
 	current := m.Release()
-	// Waiting for a poll must not let cancelled or expired installation work
-	// publish afterward. The last-good release remains owned by the manager.
 	if err := ctx.Err(); err != nil {
 		return false, err
 	}
@@ -264,6 +261,9 @@ func (m *Manager) publishRelease(ctx context.Context, candidate *releaseCandidat
 		if err := m.syncSharedQuotas(ctx, current.Snapshot(), candidate.release.Snapshot(), retiredGroupIDs...); err != nil {
 			return false, err
 		}
+	}
+	if err := ctx.Err(); err != nil {
+		return false, err
 	}
 	m.credentialMu.Lock()
 	for credentialID, previous := range m.grants {

@@ -96,6 +96,7 @@ func (m *Manager) refreshAuthority(ctx context.Context) error {
 	if unchanged {
 		return nil
 	}
+	defer signal(m.statusChanged)
 	state := authorityState{loaded: true, readAt: start, id: id, sequence: sequence, keys: map[string]*keyRecord{}}
 	if err = loadAuthorityBudgets(ctx, tx, &state); err != nil {
 		return err

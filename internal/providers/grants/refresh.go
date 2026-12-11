@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/tyk-swe/olp/internal/platform/database"
 	"log/slog"
 	"maps"
 	"net/http"
@@ -89,8 +90,9 @@ func (r *Refresher) Pass(ctx context.Context) (worker.Outcome, bool) {
 		r.Log.Warn("grant refresh connection unavailable", "error", err)
 		return worker.OutcomeFailure, false
 	}
-	conn := resource.Hijack()
-	defer func() { _ = conn.Close(context.WithoutCancel(ctx)) }()
+	session := database.Detach(resource, database.GrantRefresh)
+	defer session.Close(context.WithoutCancel(ctx))
+	conn := session.Conn
 	progress := false
 	for _, credentialID := range due {
 		refreshed, err := r.refresh(ctx, conn, credentialID)

@@ -4,11 +4,11 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/binary"
+	"github.com/tyk-swe/olp/internal/platform/database"
 	"log/slog"
 	"strconv"
 	"time"
 
-	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/tyk-swe/olp/internal/limits"
 )
@@ -27,28 +27,29 @@ type Report struct {
 	MonthlyWindowsReconciled int64
 }
 
-type Leader struct{ conn *pgx.Conn }
+type Leader struct{ session *database.Session }
 
 func TryAcquireLeader(ctx context.Context, pool *pgxpool.Pool, region string) (*Leader, error) {
 	acquired, err := pool.Acquire(ctx)
 	if err != nil {
 		return nil, err
 	}
-	conn := acquired.Hijack()
+	session := database.Detach(acquired, database.Reconciliation)
+	conn := session.Conn
 	if _, err := conn.Exec(ctx, "SET statement_timeout = "+strconv.FormatInt(reconciliationPassTimeout.Milliseconds(), 10)); err != nil {
-		closeLeaderConn(ctx, conn)
+		closeLeaderConn(ctx, session)
 		return nil, err
 	}
 	var held bool
 	if err := conn.QueryRow(ctx, "SELECT pg_try_advisory_lock($1)", lockID(region)).Scan(&held); err != nil {
-		closeLeaderConn(ctx, conn)
+		closeLeaderConn(ctx, session)
 		return nil, err
 	}
 	if !held {
-		closeLeaderConn(ctx, conn)
+		closeLeaderConn(ctx, session)
 		return nil, nil
 	}
-	return &Leader{conn: conn}, nil
+	return &Leader{session: session}, nil
 }
 
 func lockID(region string) int64 {
@@ -59,12 +60,12 @@ func lockID(region string) int64 {
 	return int64(binary.BigEndian.Uint64(digest[:8]))
 }
 
-func (l *Leader) Close(ctx context.Context) { closeLeaderConn(ctx, l.conn) }
+func (l *Leader) Close(ctx context.Context) { closeLeaderConn(ctx, l.session) }
 
-func closeLeaderConn(ctx context.Context, conn *pgx.Conn) {
+func closeLeaderConn(ctx context.Context, session *database.Session) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), leaderCloseTimeout)
 	defer cancel()
-	_ = conn.Close(ctx)
+	session.Close(ctx)
 }
 
 type Installer interface {
@@ -76,7 +77,7 @@ type batchInstaller interface {
 }
 
 func (l *Leader) Reconcile(ctx context.Context, installer Installer, now time.Time) (Report, error) {
-	snapshots, err := Snapshots(ctx, l.conn, now)
+	snapshots, err := Snapshots(ctx, l.session.Conn, now)
 	if err != nil {
 		return Report{LockAcquired: true}, err
 	}
@@ -84,7 +85,7 @@ func (l *Leader) Reconcile(ctx context.Context, installer Installer, now time.Ti
 	if firstErr != nil {
 		return report, firstErr
 	}
-	return report, l.conn.Ping(ctx)
+	return report, l.session.Conn.Ping(ctx)
 }
 
 func reconcileSnapshots(ctx context.Context, installer Installer, snapshots []limits.Snapshot) (Report, error) {

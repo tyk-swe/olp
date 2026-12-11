@@ -89,8 +89,8 @@ one behavior that needs the running binary is `<behavior>_test.go`. Some files
 collect tests by what they cross. `journey_test.go` holds the base journeys, such
 as route publication to durable usage, bootstrap token waiting, origin and CSRF
 transport checks, and playground streaming. `harness_test.go` holds process
-startup behavior, such as port collision retries and split-mode listener
-boundaries. Management write idempotency, `ETag` preconditions, and audit trails
+startup behavior, including a blocked initial refresh, port collision retries and split-mode listener
+boundaries. The split gateway journey checks inference with a blocked diagnostic query and drains an active stream through shutdown. Management write idempotency, `ETag` preconditions, and audit trails
 belong in `management_writes_test.go`, and secured read and cross-project
 isolation sweeps belong in `sweep_test.go`. Restricted runtime role grants and
 Valkey-less epoch recovery are in `runtime_role_test.go`.

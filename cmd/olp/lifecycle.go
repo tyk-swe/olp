@@ -172,6 +172,9 @@ type running struct {
 }
 
 func (r *running) start(startup context.Context) error {
+	if err := r.core.rt.Start(startup, r.grantRefreshed()); err != nil {
+		return err
+	}
 	r.startTasks()
 	if err := r.startDelivery(startup); err != nil {
 		return err
@@ -187,9 +190,6 @@ func (r *running) startTasks() {
 			log.Warn("plugins could not be prepared", "error", err)
 		}
 	})
-	// Authority must stay fresh while accepted requests drain, so
-	// polling outlives the listeners and stops once handlers finish.
-	core.rt.Start(context.WithoutCancel(r.root), r.grantRefreshed())
 	if r.serving.monitor != nil {
 		r.startTask(&r.auxiliary, r.serving.monitor.Run)
 	}
@@ -297,7 +297,7 @@ func (r *running) listen(startup context.Context) error {
 		live = append(live, r.serving.traceMetrics)
 	}
 	if r.stores.pool != nil {
-		live = append(live, database.PoolMetrics("primary", r.stores.pool))
+		live = append(live, database.PoolMetrics("primary", r.stores.pool), database.SessionMetrics())
 	}
 	if r.stores.readPool != nil && r.stores.readPool != r.stores.pool {
 		live = append(live, database.PoolMetrics("read", r.stores.readPool))

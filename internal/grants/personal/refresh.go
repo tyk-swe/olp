@@ -57,8 +57,9 @@ func (s *Store) resolveGrant(ctx context.Context, bound Binding, revisionID stri
 	if acquireErr != nil {
 		return nil, acquireErr
 	}
-	conn := resource.Hijack()
-	defer func() { _ = conn.Close(context.WithoutCancel(ctx)) }()
+	session := database.Detach(resource, database.PersonalGrant)
+	defer session.Close(context.WithoutCancel(ctx))
+	conn := session.Conn
 	return grants.WithRefreshLock(ctx, conn, "mcp:"+current.ID, true, func() ([]byte, error) { return s.refreshLocked(ctx, conn, bound, current.ID, revisionID) })
 }
 

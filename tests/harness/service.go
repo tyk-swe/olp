@@ -116,14 +116,16 @@ func FreeAddresses(t *testing.T) (string, string) {
 }
 
 type Service struct {
-	T      *testing.T
-	Pool   *pgxpool.Pool
-	Origin string
-	Env    Environment
+	T             *testing.T
+	Pool          *pgxpool.Pool
+	Origin        string
+	PrivateOrigin string
+	BeginShutdown func() error
+	Env           Environment
 }
 
 func (s *Service) WithT(t *testing.T) *Service {
-	return &Service{T: t, Pool: s.Pool, Origin: s.Origin, Env: s.Env}
+	return &Service{T: t, Pool: s.Pool, Origin: s.Origin, Env: s.Env, PrivateOrigin: s.PrivateOrigin, BeginShutdown: s.BeginShutdown}
 }
 
 func StartProcess(t *testing.T, pool *pgxpool.Pool, env Environment) *Service {
@@ -198,7 +200,7 @@ func StartProcessAttempt(t *testing.T, pool *pgxpool.Pool, env Environment, addr
 			_ = response.Body.Close()
 			if response.StatusCode == http.StatusOK {
 				t.Cleanup(stopChild)
-				return &Service{T: t, Pool: pool, Origin: origin, Env: env}
+				return &Service{T: t, Pool: pool, Origin: origin, Env: env, PrivateOrigin: "http://" + private, BeginShutdown: func() error { return command.Process.Signal(syscall.SIGTERM) }}
 			}
 		}
 		time.Sleep(10 * time.Millisecond)

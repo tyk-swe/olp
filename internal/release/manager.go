@@ -148,15 +148,17 @@ type Manager struct {
 }
 
 type taskLifecycle struct {
-	stop       chan struct{}
-	wg         sync.WaitGroup
-	tasksMu    sync.Mutex
-	taskCtx    context.Context
-	cancelTask context.CancelFunc
-	started    bool
-	stopping   bool
-	waitStop   sync.Once
-	stopped    chan struct{}
+	authorityChanged chan struct{}
+	releaseChanged   chan struct{}
+	statusChanged    chan struct{}
+	wg               sync.WaitGroup
+	tasksMu          sync.Mutex
+	taskCtx          context.Context
+	cancelTask       context.CancelFunc
+	started          bool
+	stopping         bool
+	waitStop         sync.Once
+	stopped          chan struct{}
 }
 
 func NewManager(config ManagerConfig) *Manager {
@@ -176,13 +178,14 @@ func NewManager(config ManagerConfig) *Manager {
 			instanceID:             completeness.GatewayInstance(config.Hostname),
 			prepareGuardrailPlugin: config.PrepareGuardrailPlugin,
 			syncSharedQuotas:       config.SyncSharedQuotas,
-			runtimeChanged:         make(chan struct{}, 1),
 		},
 		taskLifecycle: taskLifecycle{
-			stop:       make(chan struct{}),
-			taskCtx:    tasks,
-			cancelTask: cancel,
-			stopped:    make(chan struct{}),
+			authorityChanged: make(chan struct{}, 1),
+			releaseChanged:   make(chan struct{}, 1),
+			statusChanged:    make(chan struct{}, 1),
+			taskCtx:          tasks,
+			cancelTask:       cancel,
+			stopped:          make(chan struct{}),
 		},
 		pool:              config.Pool,
 		readPool:          config.ReadPool,
@@ -203,50 +206,68 @@ func emptyRelease() *Release {
 	return &Release{snapshot: (&routing.Snapshot{Providers: map[string]routing.Provider{}, Routes: map[string]routing.Route{}}).ReadOnly()}
 }
 
-// Start performs one synchronous refresh and then polls until ctx ends or
-// StopContext is called. Refresh failures are logged; the gateway keeps serving its
-// last installed state and fails closed once authority goes stale.
-func (m *Manager) Start(ctx context.Context, grantRefreshed func(providerID, credentialID string)) {
+func (m *Manager) Start(startup context.Context, grantRefreshed func(providerID, credentialID string)) error {
+	if err := startup.Err(); err != nil {
+		return err
+	}
 	m.tasksMu.Lock()
 	if m.stopping || m.started {
 		m.tasksMu.Unlock()
-		return
+		return nil
 	}
 	m.started = true
 	m.grantRefreshed = grantRefreshed
 	m.wg.Add(1)
 	m.tasksMu.Unlock()
 	defer m.wg.Done()
-	// Stop cancels in-flight refresh I/O as well as the polling select.
-	stopParent := context.AfterFunc(ctx, m.cancelTask)
-	m.launch(func(ctx context.Context) { m.listenForRuntimeChanges(ctx) })
-	if err := m.Refresh(m.taskCtx); err != nil {
-		m.log.Warn("runtime refresh failed", "error", err.Error())
+	m.launch(m.listenForRuntimeChanges)
+	initial, cancel := context.WithCancel(startup)
+	stop := context.AfterFunc(m.taskCtx, cancel)
+	err := m.Refresh(initial)
+	stop()
+	cancel()
+	if startup.Err() != nil {
+		m.cancelTask()
+		return startup.Err()
 	}
-	if !m.launch(func(ctx context.Context) {
-		defer stopParent()
+	if err != nil {
+		m.log.Warn("runtime refresh failed", "error", err)
+	}
+	m.poll(m.authorityChanged, m.refreshAuthority)
+	m.poll(m.releaseChanged, m.refreshRelease)
+	m.poll(nil, m.refreshGrants)
+	m.poll(nil, m.refreshInputs)
+	m.poll(nil, m.refreshExternalCredentials)
+	m.poll(m.statusChanged, m.recordInstallStatus)
+	return nil
+}
+
+func signal(ch chan<- struct{}) {
+	select {
+	case ch <- struct{}{}:
+	default:
+	}
+}
+
+func (m *Manager) poll(changes <-chan struct{}, refresh func(context.Context) error) {
+	m.launch(func(ctx context.Context) {
 		ticker := time.NewTicker(PollInterval)
 		defer ticker.Stop()
-		refresh := func() {
-			if err := m.Refresh(ctx); err != nil && ctx.Err() == nil {
-				m.log.Warn("runtime refresh failed", "error", err.Error())
-			}
-		}
 		for {
 			select {
 			case <-ctx.Done():
 				return
-			case <-m.stop:
-				return
 			case <-ticker.C:
-				refresh()
-			case <-m.runtimeChanged:
-				refresh()
+			case <-changes:
+			}
+			run, cancel := context.WithTimeout(ctx, PollInterval)
+			err := refresh(run)
+			cancel()
+			if err != nil && ctx.Err() == nil {
+				m.log.Warn("runtime refresh failed", "error", err)
 			}
 		}
-	}) {
-		stopParent()
-	}
+	})
 }
 
 // StopContext cancels all manager-owned tasks, refuses new tasks, and joins
@@ -256,7 +277,6 @@ func (m *Manager) StopContext(ctx context.Context) error {
 	m.tasksMu.Lock()
 	if !m.stopping {
 		m.stopping = true
-		close(m.stop)
 		m.cancelTask()
 	}
 	m.tasksMu.Unlock()

@@ -3,10 +3,13 @@
 package e2e_test
 
 import (
+	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os/exec"
 	"slices"
 	"strings"
 	"testing"
@@ -168,3 +171,37 @@ func TestEveryWorkerTaskTheDeploymentCanServeRecordsASuccess(t *testing.T) {
 }
 
 func describe(status int, raw []byte) string { return fmt.Sprintf("status %d: %s", status, raw) }
+
+func TestStartupDeadlineIncludesRuntimeRefresh(t *testing.T) {
+	t.Parallel()
+	pool, databaseURL := harness.Database(t)
+	env := harness.NewEnvironment(t, databaseURL, "Startup deadline")
+	tx, err := pool.Begin(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(context.Background()) }()
+	if _, err := tx.Exec(t.Context(), "LOCK TABLE olp.runtime_releases IN ACCESS EXCLUSIVE MODE"); err != nil {
+		t.Fatal(err)
+	}
+	public, private := harness.FreeAddresses(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, harness.Required(t, "OLP_TEST_BINARY"), "gateway", "--startup-timeout=1s")
+	cmd.Env = env.List(map[string]string{"OLP_LISTEN_ADDR": public, "OLP_OBSERVABILITY_LISTEN_ADDR": private, "OLP_PUBLIC_ORIGIN": "http://" + public})
+	var logs bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &logs, &logs
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- cmd.Wait() }()
+	harness.Eventually(t, "runtime refresh waiting for the release", 2*time.Second, func() (bool, string) {
+		var blocked bool
+		err := pool.QueryRow(t.Context(), "SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE $1::integer=ANY(pg_blocking_pids(pid)))", int32(tx.Conn().PgConn().PID())).Scan(&blocked)
+		return err == nil && blocked, fmt.Sprint(err)
+	})
+	if err := <-done; err == nil || ctx.Err() != nil || !strings.Contains(logs.String(), context.DeadlineExceeded.Error()) {
+		t.Fatalf("gateway did not stop at the startup deadline, exit=%v limit=%v logs=%s", err, ctx.Err(), logs.String())
+	}
+}

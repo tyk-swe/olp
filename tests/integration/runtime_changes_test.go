@@ -26,7 +26,12 @@ func TestRuntimeChangeNotificationRefreshesAuthorityBeforePolling(t *testing.T) 
 		Pool: pool, Installation: installation, Auth: secrets.NewAuthKey(make([]byte, 32), installation),
 		Log: slog.New(slog.DiscardHandler), Hostname: uuid.NewString(),
 	})
-	manager.Start(t.Context(), nil)
+	startup, stopStartup := context.WithCancel(t.Context())
+	err = manager.Start(startup, nil)
+	stopStartup()
+	if err != nil {
+		t.Fatal(err)
+	}
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
