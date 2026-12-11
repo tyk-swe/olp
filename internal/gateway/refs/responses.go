@@ -11,7 +11,7 @@ import (
 	"github.com/tyk-swe/olp/internal/resources"
 )
 
-const ResponseContractVersion = "native-responses-v2"
+const responseContractVersion = "native-responses-v2"
 
 type StoredResponseContract struct {
 	Version            string      `json:"version"`
@@ -110,11 +110,12 @@ func (s *Service) ReadResponseResource(ctx context.Context, owner, id string) (*
 		return nil, nil, err
 	}
 	var contract StoredResponseContract
-	if json.Unmarshal(payload, &contract) != nil || contract.Version != ResponseContractVersion || contract.Binding == "" || contract.Receipt.Obligations.Continuation != "native_response_resource" {
+	if json.Unmarshal(payload, &contract) != nil || contract.Version != responseContractVersion || contract.Binding == "" || contract.Receipt.Obligations.Continuation != "native_response_resource" {
 		return nil, nil, resources.ErrContract
 	}
 	return r, &contract, nil
 }
+
 func StoreRequested(parsed *wire.Request) bool {
 	raw := parsed.Field("store")
 	if raw == nil || bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
@@ -124,7 +125,7 @@ func StoreRequested(parsed *wire.Request) bool {
 	return json.Unmarshal(raw, &store) == nil && store
 }
 
-func MetadataFields() [5]string {
+func metadataFields() [5]string {
 	return [5]string{"object", "status", "status_details", "created_at", "expires_at"}
 }
 
@@ -146,12 +147,13 @@ func (s *Service) PreviousResponseLocal(ctx context.Context, identity resources.
 // MapPreviousResponse maps a non-strict response object's echoed
 // previous_response_id so callers only see gateway-owned response ids.
 func (s *Service) MapPreviousResponse(ctx context.Context, body []byte, identity resources.NativeIdentity, pin *resources.Resource) ([]byte, error) {
-	upstream, ok := UpstreamString(body, "previous_response_id")
+	upstream, ok := upstreamString(body, "previous_response_id")
 	if !ok {
 		return body, nil
 	}
 	return rewritePrevious(body, s.PreviousResponseLocal(ctx, identity, pin, upstream))
 }
+
 func BackgroundRequested(parsed *wire.Request) bool {
 	var background bool
 	return json.Unmarshal(parsed.Field("background"), &background) == nil && background

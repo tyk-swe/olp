@@ -12,7 +12,7 @@ import (
 	"github.com/tyk-swe/olp/internal/resources"
 )
 
-func UpstreamString(body json.RawMessage, name string) (string, bool) {
+func upstreamString(body json.RawMessage, name string) (string, bool) {
 	var obj map[string]json.RawMessage
 	if json.Unmarshal(body, &obj) != nil {
 		return "", false
@@ -103,9 +103,11 @@ func SamePin(a, b *resources.Resource) bool {
 func RetainedUnsettled(state string) bool {
 	return state == "submitting" || state == "submission_unknown" || state == "not_accepted"
 }
+
 func SameCredential(a, b *string) bool {
 	return a == nil && b == nil || a != nil && b != nil && *a == *b
 }
+
 func ProviderStateForbidden() *fault.Error {
 	return fault.PermissionError("provider_state_forbidden", "This API key does not allow provider state; provider-retained content requires the allow_provider_state policy.")
 }

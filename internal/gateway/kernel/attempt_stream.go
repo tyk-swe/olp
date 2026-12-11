@@ -60,9 +60,10 @@ func (clock attemptClock) stop() {
 
 type attemptStream struct {
 	attemptRun
-	sent    attemptSent
-	clock   attemptClock
-	guarded *guardstream.Stream
+	sent     attemptSent
+	clock    attemptClock
+	guarded  *guardstream.Stream
+	response *refs.Response
 }
 
 type attemptStreamed struct {
@@ -82,7 +83,7 @@ func (run attemptRun) stream(sent attemptSent, clock attemptClock) (attemptReply
 	if err != nil {
 		return attemptReply{fact: sent.fact}, ended(classPolicy, &AttemptFailure{policyCode: fault.Guardrail(err).Code, overall: true, noRetry: true}), nil
 	}
-	stream := &attemptStream{attemptRun: run, sent: sent, clock: clock, guarded: guarded}
+	stream := &attemptStream{attemptRun: run, sent: sent, clock: clock, guarded: guarded, response: run.server.responseBinding(x, &sent.fact)}
 	completion, seen, err := stream.relay()
 	if guarded != nil {
 		flushed, flushErr := stream.flushGuarded(seen, err)
@@ -207,13 +208,14 @@ func (stream *attemptStream) clientFrame(provided []byte, fact *events.AttemptFa
 	frame := provided
 	if x.providerState {
 		var err error
-		frame, err = stream.server.mapStreamResponseFrame(stream.ctx, x, fact, provided, format != wire.Responses)
+		frame, err = stream.response.Frame(stream.ctx, fact, provided, format != wire.Responses)
+		x.bindResponseUsage(stream.response, fact)
 		if err != nil {
 			return nil, err
 		}
 	}
 	if x.family == wire.Responses && refs.FrameHasReferenceCandidate(frame) {
-		mapped, err := s.mapGenerationReferenceFrame(stream.ctx, x, responseNativeIdentity(x, fact, ""), frame)
+		mapped, err := s.mapGenerationReferenceFrame(stream.ctx, x, x.responseIdentity(fact), frame)
 		if err != nil {
 			return nil, &refs.LocalRefusal{Cause: err}
 		}
@@ -248,7 +250,9 @@ func (stream *attemptStream) stateful() bool {
 func (stream *attemptStream) observe(event oif.Event, seen *attemptStreamed) error {
 	stream.recordFirstChunk(seen, &event)
 	if stream.stateful() {
-		if err := stream.server.observeStreamResponseEvent(stream.ctx, stream.x, &seen.fact, event); err != nil {
+		err := stream.response.Observe(stream.ctx, &seen.fact, event)
+		stream.x.bindResponseUsage(stream.response, &seen.fact)
+		if err != nil {
 			return err
 		}
 	}

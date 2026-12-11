@@ -46,6 +46,7 @@ type unaryAdmission struct {
 }
 
 type preparationEvidence struct {
+	receipt    *oif.Receipt
 	guardrails []guardrail.Evidence
 	planClass  string
 	output     *int64
@@ -163,7 +164,7 @@ func (p *requestPreparation) evidence(key preparationKey) preparationEvidence {
 		planClass = receipt.Class
 	}
 	return preparationEvidence{
-		guardrails: slices.Clone(record.guardrailDecisions), planClass: planClass, output: ptr.Clone(output),
+		receipt: receipt, guardrails: slices.Clone(record.guardrailDecisions), planClass: planClass, output: ptr.Clone(output),
 		document: record.provider.invocation.Prepared.Document(),
 	}
 }

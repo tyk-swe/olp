@@ -1,0 +1,194 @@
+package refs
+
+import (
+	"cmp"
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/tyk-swe/olp/internal/domain/oif"
+	"github.com/tyk-swe/olp/internal/domain/protocols/openai"
+	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
+	"github.com/tyk-swe/olp/internal/gateway/events"
+	"github.com/tyk-swe/olp/internal/gateway/fault"
+	"github.com/tyk-swe/olp/internal/resources"
+)
+
+type ResponseSpec struct {
+	Identity resources.NativeIdentity
+	Model    string
+	Previous *resources.Resource
+	Receipt  *oif.Receipt
+	Pending  func(*events.AttemptFact) (*events.Deferred, json.RawMessage, error)
+}
+
+type Response struct {
+	service             *Service
+	spec                ResponseSpec
+	upstreamID, localID string
+	deferred            *events.Deferred
+}
+
+func (s *Service) Response(request *wire.Request, spec ResponseSpec) *Response {
+	if s.store == nil || !StoreRequested(request) {
+		return nil
+	}
+	return &Response{service: s, spec: spec}
+}
+
+func (r *Response) strict() bool { return r.spec.Identity.Kind == resources.KindStrictResponse }
+
+func (r *Response) Deferred() *events.Deferred {
+	if r == nil {
+		return nil
+	}
+	return r.deferred
+}
+
+func responseID(value oif.Value) (string, bool) {
+	id, present := value.Lookup("id")
+	upstream, valid := id.Text()
+	if !present || !valid || upstream == "" || len(upstream) > 512 || strings.HasPrefix(upstream, resources.KindResponse+"_") || strings.HasPrefix(upstream, resources.KindStrictResponse+"_") {
+		return "", false
+	}
+	return upstream, true
+}
+
+func (r *Response) projection() ResponseProjection {
+	projection := ResponseProjection{UpstreamID: r.upstreamID, LocalID: r.localID, Route: r.spec.Identity.RouteSlug}
+	if prior := r.spec.Previous; prior != nil {
+		projection.PreviousUpstream, projection.PreviousLocal = prior.UpstreamID, prior.ID
+	}
+	return projection
+}
+
+func (r *Response) Store(ctx context.Context, body []byte, fact *events.AttemptFact) ([]byte, *fault.Error) {
+	if r == nil {
+		return body, nil
+	}
+	doc, err := oif.ParseJSON(body, oif.Limits{MaxBytes: int(r.service.maxResponseBytes)})
+	if err != nil {
+		return nil, malformedResponse()
+	}
+	upstream, valid := responseID(doc.Root())
+	if !valid {
+		return nil, malformedResponse()
+	}
+	state, _ := wire.FieldString(doc.Root(), "status")
+	commitCtx, stop := CommitContext(ctx)
+	defer stop()
+	if err := r.bind(commitCtx, upstream, state, doc.Root(), fact); err != nil {
+		if r.strict() {
+			return nil, fault.ServerError(http.StatusInternalServerError, "continuation_unavailable", "The strict response contract could not be committed.")
+		}
+		return nil, fault.ServerError(http.StatusInternalServerError, "internal_error", "The stored response mapping could not be recorded.")
+	}
+	if r.deferred != nil {
+		observation, err := openai.ObserveResponseDocumentUsage(doc)
+		if err != nil {
+			return nil, fault.ServerError(http.StatusBadGateway, "fidelity_protocol_violation", "The provider returned malformed response usage.")
+		}
+		if err := r.service.ObserveStoredResponseUsage(commitCtx, r.localID, observation.Status, observation.Usage, observation.Complete); err != nil {
+			return nil, err
+		}
+	}
+	if r.strict() {
+		mapped, err := r.projection().Project(doc, "")
+		if err != nil {
+			return nil, fault.ServerError(http.StatusBadGateway, "fidelity_protocol_violation", "The provider returned an unbound response identity.")
+		}
+		return mapped.Bytes(), nil
+	}
+	out, err := RewriteID(body, "id", r.localID)
+	if err == nil {
+		out, err = r.service.MapPreviousResponse(commitCtx, out, r.spec.Identity, r.spec.Previous)
+	}
+	if err != nil {
+		return nil, malformedResponse()
+	}
+	return out, nil
+}
+
+func malformedResponse() *fault.Error {
+	return fault.ServerError(http.StatusBadGateway, "upstream_error", "The provider returned a malformed response object.")
+}
+
+func (r *Response) bind(ctx context.Context, upstream, state string, source oif.Value, fact *events.AttemptFact) error {
+	var owner *events.Deferred
+	var pending json.RawMessage
+	if r.spec.Pending != nil {
+		var err error
+		owner, pending, err = r.spec.Pending(fact)
+		if err != nil {
+			return err
+		}
+	}
+	identity := r.spec.Identity
+	identity.UpstreamID = upstream
+	res, err := r.service.store.GetByUpstream(ctx, identity)
+	if errors.Is(err, resources.ErrNotFound) {
+		res, err = r.put(ctx, identity, state, source, pending)
+	}
+	if err != nil {
+		return err
+	}
+	if owner != nil {
+		if err := owner.Attach(res); err != nil {
+			return err
+		}
+	}
+	r.upstreamID, r.localID, r.deferred = upstream, res.ID, owner
+	return nil
+}
+
+func (r *Response) put(ctx context.Context, id resources.NativeIdentity, state string, source oif.Value, pending json.RawMessage) (*resources.Resource, error) {
+	metadata := map[string]json.RawMessage{}
+	for _, name := range metadataFields() {
+		if value, ok := source.Lookup(name); ok {
+			metadata[name] = value.Bytes()
+		}
+	}
+	if r.spec.Model != "" {
+		metadata["upstream_model"], _ = json.Marshal(r.spec.Model)
+	}
+	if pending != nil {
+		metadata["pending_usage"] = pending
+	}
+	encoded, err := json.Marshal(metadata)
+	if err != nil {
+		return nil, err
+	}
+	res := resources.Resource{
+		Kind: id.Kind, APIKeyID: id.APIKeyID, RouteSlug: id.RouteSlug, ProviderID: id.ProviderID,
+		ProviderRevisionID: id.ProviderRevisionID, RouteRevisionID: id.RouteRevisionID, TargetID: id.TargetID,
+		SlotID: id.SlotID, CredentialID: id.CredentialID, UpstreamID: id.UpstreamID, State: cmp.Or(state, "created"), Metadata: encoded,
+	}
+	var seconds int64
+	if json.Unmarshal(metadata["expires_at"], &seconds) == nil && seconds > 0 {
+		res.ExpiresAt = new(time.Unix(seconds, 0).UTC())
+	}
+	if !r.strict() {
+		return r.service.store.Put(ctx, &res)
+	}
+	if r.spec.Receipt == nil || r.spec.Receipt.Obligations.Continuation != "native_response_resource" {
+		return nil, resources.ErrContract
+	}
+	expires := r.service.now().Add(resources.ContinuationLifetime - time.Second)
+	if res.ExpiresAt == nil || expires.Before(*res.ExpiresAt) {
+		res.ExpiresAt = &expires
+	}
+	contract := StoredResponseContract{Version: responseContractVersion, Receipt: *r.spec.Receipt, Binding: r.spec.Model}
+	if previous := r.spec.Previous; previous != nil {
+		res.ParentID = &previous.UUID
+		contract.PreviousUpstreamID = previous.UpstreamID
+	}
+	payload, err := json.Marshal(contract)
+	if err != nil {
+		return nil, err
+	}
+	res.ContractVersion = &contract.Version
+	return r.service.contracts.PutContract(ctx, &res, payload)
+}

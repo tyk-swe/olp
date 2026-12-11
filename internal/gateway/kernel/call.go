@@ -204,7 +204,6 @@ type generationCall struct {
 	toolsetsSelected bool
 	emit             wire.Emit
 	continuation     *continuationExecution
-	responseBinding  *responseStreamBinding
 	generationHTTP   *events.Deferred
 }
 

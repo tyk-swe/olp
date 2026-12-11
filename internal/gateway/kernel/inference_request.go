@@ -299,7 +299,7 @@ func (q inferenceRequest) run(authority keyauthority.Authority, parsed *wire.Req
 	if x.OperationName() == "generation" {
 		s.observeAdmittedGeneration(x, authority)
 	}
-	q.respond(ctx, authority, parsed)
+	q.respond(ctx, parsed)
 }
 
 func (q inferenceRequest) admit(ctx context.Context, authority keyauthority.Authority, overall time.Duration) *fault.Error {
@@ -318,7 +318,7 @@ func (q inferenceRequest) admit(ctx context.Context, authority keyauthority.Auth
 	return nil
 }
 
-func (q inferenceRequest) respond(ctx context.Context, authority keyauthority.Authority, parsed *wire.Request) {
+func (q inferenceRequest) respond(ctx context.Context, parsed *wire.Request) {
 	x := q.x
 	if parsed.Stream && x.workflow == nil {
 		q.stream(ctx)
@@ -341,7 +341,7 @@ func (q inferenceRequest) respond(ctx context.Context, authority keyauthority.Au
 		q.streamWorkflow()
 		return
 	}
-	q.deliver(authority)
+	q.deliver()
 }
 
 func (q inferenceRequest) execute(ctx context.Context) *Outcome {
@@ -406,13 +406,13 @@ func (q inferenceRequest) streamWorkflow() {
 	q.end.status = sw.Finish(out.Err, out.Cancelled)
 }
 
-func (q inferenceRequest) deliver(authority keyauthority.Authority) {
+func (q inferenceRequest) deliver() {
 	if err := q.control.SetWriteDeadline(time.Now().Add(fault.ResponseWriteTimeout)); err != nil {
 		q.fail(fault.ServerError(http.StatusInternalServerError, "internal_error", "The response could not be written."))
 		return
 	}
 	q.w.Header().Set("Content-Type", "application/json")
-	body, e := q.project(authority, q.end.out.Completion.Body)
+	body, e := q.project(q.end.out.Completion.Body)
 	q.end.out.Completion.Body = body
 	if e != nil {
 		q.fail(e)
@@ -421,8 +421,8 @@ func (q inferenceRequest) deliver(authority keyauthority.Authority) {
 	q.write()
 }
 
-func (q inferenceRequest) project(authority keyauthority.Authority, body []byte) ([]byte, *fault.Error) {
-	stored, e := q.stored(authority, body)
+func (q inferenceRequest) project(body []byte) ([]byte, *fault.Error) {
+	stored, e := q.stored(body)
 	if e != nil {
 		return body, e
 	}
@@ -433,11 +433,11 @@ func (q inferenceRequest) project(authority keyauthority.Authority, body []byte)
 	return referenced, nil
 }
 
-func (q inferenceRequest) stored(authority keyauthority.Authority, body []byte) ([]byte, *fault.Error) {
+func (q inferenceRequest) stored(body []byte) ([]byte, *fault.Error) {
 	if q.family != wire.Responses || !q.x.providerState {
 		return body, nil
 	}
-	return q.server.mapStoredResponse(q.r.Context(), q.x, authority, body)
+	return q.server.mapStoredResponse(q.r.Context(), q.x, body)
 }
 
 func (q inferenceRequest) referenced(body []byte) ([]byte, *fault.Error) {
@@ -445,7 +445,7 @@ func (q inferenceRequest) referenced(body []byte) ([]byte, *fault.Error) {
 	if q.family != wire.Responses || len(x.facts) == 0 {
 		return body, nil
 	}
-	identity := responseNativeIdentity(x, &x.facts[len(x.facts)-1], "")
+	identity := x.responseIdentity(x.LastAttemptFact())
 	mapped, err := q.server.mapGenerationResultReferences(q.r.Context(), x, identity, body)
 	if err != nil {
 		return nil, fault.ServerError(http.StatusBadGateway, "resource_affinity", "The provider returned an unowned result reference.")

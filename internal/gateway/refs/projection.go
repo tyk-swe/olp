@@ -33,7 +33,7 @@ func (projection ResponseProjection) ProjectEvent(doc oif.Document, response oif
 	return oif.Apply(doc, changes)
 }
 
-func SpliceSSEFrame(frame []byte, payloadOffset int, body []byte) []byte {
+func spliceSSEFrame(frame []byte, payloadOffset int, body []byte) []byte {
 	out := make([]byte, 0, payloadOffset+len(body)+2)
 	out = append(out, frame[:payloadOffset]...)
 	out = append(out, body...)
