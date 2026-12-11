@@ -57,7 +57,7 @@ func (s *Server) RetainedControlPolicy(x *Call, p *Pin, route *routing.Route) *f
 	if x.routingInputs == nil && s.deps.Runtime != nil {
 		x.routingInputs = s.deps.Runtime.RoutingInputs()
 	}
-	if x.routingInputs == nil || x.request.startedAt.Sub(x.routingInputs.RefreshedAt) > signals.PerformanceMaxAge {
+	if x.routingInputs == nil || x.request.startedAt.Sub(x.routingInputs.RefreshedAt()) > signals.PerformanceMaxAge {
 		return fault.ServerError(http.StatusServiceUnavailable, "pricing_unavailable", "Current resource pricing is unavailable; retry shortly.")
 	}
 	if p.attempt.Price == nil {

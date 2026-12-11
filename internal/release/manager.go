@@ -21,6 +21,7 @@ import (
 	"github.com/tyk-swe/olp/internal/platform/secrets/store"
 	"github.com/tyk-swe/olp/internal/routing"
 	"github.com/tyk-swe/olp/internal/usage/completeness"
+	"github.com/tyk-swe/olp/internal/usage/measurements"
 	"github.com/tyk-swe/olp/internal/usage/signals"
 )
 
@@ -144,7 +145,7 @@ type Manager struct {
 	countTaskCallback TaskCallbackCounter
 
 	inputsMu sync.Mutex
-	inputs   atomic.Pointer[signals.Inputs]
+	inputs   atomic.Pointer[measurements.Snapshot]
 }
 
 type taskLifecycle struct {
@@ -422,20 +423,23 @@ func (m *Manager) HasHardLimits() bool {
 }
 
 func (m *Manager) RoutingInputs() *signals.Inputs {
-	return m.inputs.Load()
+	if current := m.inputs.Load(); current != nil {
+		return new(*current.Inputs)
+	}
+	return nil
 }
 func (m *Manager) refreshInputs(ctx context.Context) error {
 	now := time.Now()
-	current := m.RoutingInputs()
-	if current != nil && now.Sub(current.RefreshedAt) < signals.RefreshInterval {
+	current := m.inputs.Load()
+	if current != nil && now.Sub(current.Inputs.RefreshedAt()) < signals.RefreshInterval {
 		return nil
 	}
-	inputs, err := signals.LoadIncremental(ctx, m.pool, now, current)
+	inputs, err := measurements.LoadIncremental(ctx, m.pool, now, current)
 	if err != nil {
 		return fmt.Errorf("routing measurements: %w", err)
 	}
 	m.inputsMu.Lock()
-	if prev := m.inputs.Load(); prev == nil || inputs.RefreshedAt.After(prev.RefreshedAt) {
+	if prev := m.inputs.Load(); prev == nil || inputs.Inputs.RefreshedAt().After(prev.Inputs.RefreshedAt()) {
 		m.inputs.Store(inputs)
 	}
 	m.inputsMu.Unlock()

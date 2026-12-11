@@ -116,7 +116,7 @@ func (p *RoutingPrice) CostFloor(input int64, at time.Time, discount *RoutingDis
 // cost it multiplies, or the usage an explicit rate cannot price.
 func (r *RoutingCardRevision) Charge(u usage.AttemptUsage, startedAt time.Time, successful bool,
 	cost *Cost, kind, vendor, model, operation string) (Cost, bool) {
-	if explicit := r.Explicit(kind, vendor, model, operation); explicit != nil {
+	if explicit := r.explicit(kind, vendor, model, operation); explicit != nil {
 		return explicit.rates.cost(u, startedAt, successful, nil)
 	}
 	if cost == nil {
@@ -133,7 +133,7 @@ func (r *RoutingCardRevision) Charge(u usage.AttemptUsage, startedAt time.Time, 
 // can bound what the consumer pays.
 func (r *RoutingCardRevision) ChargeBound(input, output int64, generation bool, at time.Time,
 	bound Cost, kind, vendor, model, operation string) (Cost, bool) {
-	if explicit := r.Explicit(kind, vendor, model, operation); explicit != nil {
+	if explicit := r.explicit(kind, vendor, model, operation); explicit != nil {
 		return explicit.CostBound(input, output, generation, at, nil)
 	}
 	if bound.units == nil {
@@ -229,11 +229,11 @@ func NewRoutingDiscount(loaded RoutingDiscount) (*RoutingDiscount, error) {
 
 // RoutingCardRevision is one card revision: a markup and explicit prices.
 type RoutingCardRevision struct {
-	ID          string         `json:"id"`
-	Revision    int            `json:"revision"`
-	Markup      string         `json:"markup"`
-	EffectiveAt time.Time      `json:"effective_at"`
-	Prices      []RoutingPrice `json:"prices"`
+	ID          string    `json:"id"`
+	Revision    int       `json:"revision"`
+	Markup      string    `json:"markup"`
+	EffectiveAt time.Time `json:"effective_at"`
+	prices      []RoutingPrice
 
 	markupUnits *big.Int
 }
@@ -278,12 +278,20 @@ func (p *RoutingPrice) Scalar(operation string) *big.Rat {
 // Explicit is the card revision's rate for one attempt's dimensions, the
 // vendor-scoped entry winning over the unscoped one.
 func (r *RoutingCardRevision) Explicit(kind, vendor, model, operation string) *RoutingPrice {
+	price := r.explicit(kind, vendor, model, operation)
+	if price == nil {
+		return nil
+	}
+	return new(price.Clone())
+}
+
+func (r *RoutingCardRevision) explicit(kind, vendor, model, operation string) *RoutingPrice {
 	if r == nil {
 		return nil
 	}
 	var found *RoutingPrice
-	for index := range r.Prices {
-		p := &r.Prices[index]
+	for index := range r.prices {
+		p := &r.prices[index]
 		if p.ProviderKind != kind || p.Model != model || p.Operation != operation ||
 			p.VendorID != nil && *p.VendorID != vendor {
 			continue

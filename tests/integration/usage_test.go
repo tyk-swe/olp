@@ -24,6 +24,7 @@ import (
 	"github.com/tyk-swe/olp/internal/usage"
 	"github.com/tyk-swe/olp/internal/usage/completeness"
 	"github.com/tyk-swe/olp/internal/usage/ingest"
+	"github.com/tyk-swe/olp/internal/usage/measurements"
 	"github.com/tyk-swe/olp/internal/usage/retention"
 	"github.com/tyk-swe/olp/internal/usage/signals"
 	"github.com/tyk-swe/olp/tests/harness"
@@ -640,7 +641,7 @@ func TestRoutingLatencyUsesDispatchedAttempts(t *testing.T) {
 		persist(nil, 120)
 	}
 	now := time.Now()
-	inputs, err := signals.Load(t.Context(), pool, now)
+	inputs, err := measurements.Load(t.Context(), pool, now)
 	if err != nil {
 		t.Fatal(err)
 	}

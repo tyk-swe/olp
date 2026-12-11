@@ -19,10 +19,6 @@ import (
 
 	"github.com/aws/aws-sdk-go-v2/aws/protocol/eventstream"
 	"github.com/google/uuid"
-	"go.opentelemetry.io/otel/attribute"
-	sdktrace "go.opentelemetry.io/otel/sdk/trace"
-	"go.opentelemetry.io/otel/sdk/trace/tracetest"
-
 	"github.com/tyk-swe/olp/internal/cache"
 	"github.com/tyk-swe/olp/internal/connectors"
 	cachepolicy "github.com/tyk-swe/olp/internal/domain/cache"
@@ -41,6 +37,9 @@ import (
 	"github.com/tyk-swe/olp/internal/usage/rates"
 	"github.com/tyk-swe/olp/internal/usage/signals"
 	"github.com/tyk-swe/olp/tests/fixtures"
+	"go.opentelemetry.io/otel/attribute"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 )
 
 // streamedItem is the output item the streaming-only upstream completes.
@@ -784,9 +783,9 @@ func TestACacheHitReportsTheSpendItAvoidedAndCountsAgainstBudgetsOnlyWhenTheRout
 	callers := cacheCallers{t: t, h: h}
 	var kind string
 	h.republish(func(_ *routing.Snapshot, a, _ routing.Provider) { kind = string(a.Kind) })
-	h.rt.inputs = &signals.Inputs{RefreshedAt: time.Now(), Prices: []rates.RoutingPrice{
+	h.rt.inputs = signals.New(signals.Data{RefreshedAt: time.Now(), Prices: []rates.RoutingPrice{
 		*rates.NewRoutingPrice(rates.RoutingPrice{Price: rates.Price{ProviderKind: kind, Model: modelA, Operation: "generation", TokenRates: rates.TokenRates{InputPerMillion: new("1000000"), OutputPerMillion: new("2000000")}, Currency: "USD"}}),
-	}}
+	}})
 	body := `{"model":"` + routeSlug + `","messages":[{"role":"user","content":"hello"}]}`
 	hit := func(policy cachepolicy.Policy) *usage.CacheEvidence {
 		t.Helper()

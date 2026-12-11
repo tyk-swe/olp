@@ -22,8 +22,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/tyk-swe/olp/internal/gateway/workflow"
-
 	"github.com/google/uuid"
 	"github.com/tyk-swe/olp/internal/access"
 	"github.com/tyk-swe/olp/internal/agents/runs"
@@ -35,6 +33,7 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/probes"
 	"github.com/tyk-swe/olp/internal/gateway/quota"
 	"github.com/tyk-swe/olp/internal/gateway/surface/media"
+	"github.com/tyk-swe/olp/internal/gateway/workflow"
 	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/limits"
 	"github.com/tyk-swe/olp/internal/limits/admission"
@@ -237,7 +236,7 @@ func newStoredGateway(t *testing.T, fixture usageFixture, plan storedPlan) *stor
 	g.snapshot, g.secrets = snapshot, map[string][]byte{g.credentialID: []byte("listed-secret")}
 	g.runtime = &listedRuntime{
 		keys:   map[string]keyauthority.Authority{},
-		inputs: &signals.Inputs{Prices: plan.prices, RefreshedAt: time.Now()},
+		inputs: signals.New(signals.Data{Prices: plan.prices, RefreshedAt: time.Now()}),
 	}
 	g.republish(t, func(*routing.Route) {})
 	spool, err := staging.NewSpool(t.TempDir(), staging.MinCapacityBytes, slog.New(slog.NewTextHandler(io.Discard, nil)))

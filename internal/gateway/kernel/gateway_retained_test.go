@@ -14,7 +14,6 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
-
 	"github.com/tyk-swe/olp/internal/connectors"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/domain/retained"
@@ -276,7 +275,7 @@ func TestCompactionRejectsUnavailableProviderUsage(t *testing.T) {
 			h.reissue(func(provider *routing.Provider) {
 				provider.Kind, provider.ProfileID, provider.ProfileRevision = "openai", "openai-responses", connectors.ProfileRevision
 			}, nil)
-			h.rt.inputs = &signals.Inputs{RefreshedAt: time.Now()}
+			h.rt.inputs = signals.New(signals.Data{RefreshedAt: time.Now()})
 			authority := h.rt.keys[fullKey]
 			authority.Policy.AllowProviderState = true
 			h.rt.keys[fullKey] = authority
@@ -315,7 +314,7 @@ func TestCompactionBindingFailurePreservesProviderUsage(t *testing.T) {
 	h.reissue(func(provider *routing.Provider) {
 		provider.Kind, provider.ProfileID, provider.ProfileRevision = "openai", "openai-responses", connectors.ProfileRevision
 	}, nil)
-	h.rt.inputs = &signals.Inputs{RefreshedAt: time.Now()}
+	h.rt.inputs = signals.New(signals.Data{RefreshedAt: time.Now()})
 	authority := h.rt.keys[fullKey]
 	authority.Policy.AllowProviderState = true
 	h.rt.keys[fullKey] = authority

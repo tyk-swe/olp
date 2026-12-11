@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-
 	"github.com/tyk-swe/olp/internal/connectors"
 	"github.com/tyk-swe/olp/internal/connectors/config"
 	"github.com/tyk-swe/olp/internal/domain/guardrail"
@@ -285,10 +284,10 @@ func TestRouteChargeBoundSortsDearestRetriesAndVideoCard(t *testing.T) {
 	x := costExecution(t, `{"model":"team-chat","max_tokens":1000,"messages":[{"role":"user","content":"hello"}]}`, wire.Chat, 2, cheap, dear)
 	x.Route.Retry = routing.Retry{classRateLimit: {MaxRetries: 1}}
 	x.cardPinned = true
-	x.cardRev = loadedCardRevision(t, rates.RoutingCardRevision{Markup: "1", Prices: []rates.RoutingPrice{*rates.NewRoutingPrice(rates.RoutingPrice{Price: rates.Price{
+	x.cardRev = loadedCardRevision(t, rates.RoutingCardRevision{Markup: "1"}.WithPrices([]rates.RoutingPrice{*rates.NewRoutingPrice(rates.RoutingPrice{Price: rates.Price{
 		Model: "dear", Operation: "generation",
 		TokenRates: rates.TokenRates{InputPerMillion: costText("100"), OutputPerMillion: costText("100")},
-	}})}})
+	}})}))
 	s := &Server{}
 	got := s.routeChargeBound(x)
 	want := x.attemptChargeBound(x.attempts[1], x.attemptCostBound(x.attempts[1]))
@@ -347,7 +346,7 @@ func TestSettledChargeRetainsEachAttemptCardRevision(t *testing.T) {
 			case "authority":
 				authority.ProjectID = &project
 			}
-			rt := &fakeRuntime{inputs: &signals.Inputs{RefreshedAt: now, RateCards: []signals.RoutingRateCard{card}}}
+			rt := &fakeRuntime{inputs: signals.New(signals.Data{RefreshedAt: now, RateCards: []signals.RoutingRateCard{card}})}
 			s := &Server{Now: func() time.Time { return now }, fleet: &health.Fleet{}, deps: Dependencies{Runtime: rt}}
 			s.BindAuthority(x, authority)
 			dispatch := func() {
@@ -360,7 +359,7 @@ func TestSettledChargeRetainsEachAttemptCardRevision(t *testing.T) {
 
 			// A retry outlives the original inputs while the runtime refreshes.
 			now = now.Add(signals.PerformanceMaxAge + time.Second)
-			rt.inputs = &signals.Inputs{RefreshedAt: now, RateCards: []signals.RoutingRateCard{card}}
+			rt.inputs = signals.New(signals.Data{RefreshedAt: now, RateCards: []signals.RoutingRateCard{card}})
 			dispatch()
 
 			// Replanning sees only the new in-force revision. Earlier facts
@@ -368,7 +367,7 @@ func TestSettledChargeRetainsEachAttemptCardRevision(t *testing.T) {
 			// happens after that revision is pruned.
 			now = now.Add(signals.PerformanceMaxAge + time.Second)
 			card.Revisions = []rates.RoutingCardRevision{*loadedCardRevision(t, rates.RoutingCardRevision{ID: uuid.NewString(), Markup: "3", EffectiveAt: now})}
-			rt.inputs = &signals.Inputs{RefreshedAt: now, RateCards: []signals.RoutingRateCard{card}}
+			rt.inputs = signals.New(signals.Data{RefreshedAt: now, RateCards: []signals.RoutingRateCard{card}})
 			s.selectionOptions(context.Background(), x)
 			if got := s.settledCharge(x).String(); got != "0.0024" {
 				t.Fatalf("charge after replan = %s, want 0.0024", got)
@@ -479,7 +478,7 @@ func TestAttemptCardAbsenceDistinguishesFreshAndStaleInputs(t *testing.T) {
 			if !fresh {
 				refreshed = now.Add(-signals.PerformanceMaxAge - time.Second)
 			}
-			rt := &fakeRuntime{inputs: &signals.Inputs{RefreshedAt: refreshed}}
+			rt := &fakeRuntime{inputs: signals.New(signals.Data{RefreshedAt: refreshed})}
 			s := &Server{Now: func() time.Time { return now }, fleet: &health.Fleet{}, deps: Dependencies{Runtime: rt}}
 			s.BindAuthority(x, authority.Authority{})
 			provider := x.Snapshot().Provider(x.attempts[0].ProviderID)
@@ -543,10 +542,10 @@ func RetainedPageFixture(t *testing.T) (*Server, *Call, authority.Authority, *ro
 			operationOverride:  "fine_tuning",
 			historicalSnapshot: (&routing.Snapshot{Providers: map[string]routing.Provider{provider.ID: provider}}).ReadOnly(),
 			callPricing: callPricing{
-				routingInputs: &signals.Inputs{RefreshedAt: now, Prices: []rates.RoutingPrice{
+				routingInputs: signals.New(signals.Data{RefreshedAt: now, Prices: []rates.RoutingPrice{
 					*rates.NewRoutingPrice(rates.RoutingPrice{Price: rates.Price{ProviderKind: string(provider.Kind), Model: "free", Operation: "fine_tuning", PerRequest: new("0")}}),
 					*rates.NewRoutingPrice(rates.RoutingPrice{Price: rates.Price{ProviderKind: string(provider.Kind), Model: "paid", Operation: "fine_tuning", PerRequest: new("1")}}),
-				}},
+				}}),
 			},
 		},
 	}

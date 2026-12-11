@@ -105,8 +105,8 @@ func Inputs(t testing.TB, snapshot *routing.Snapshot, operations ...string) *sig
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &signals.Inputs{
+	return signals.New(signals.Data{
 		RefreshedAt: time.Now(), Prices: prices,
 		RateCards: []signals.RoutingRateCard{{ID: cardID, Revisions: []rates.RoutingCardRevision{*revision}}},
-	}
+	})
 }

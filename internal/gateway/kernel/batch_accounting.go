@@ -19,7 +19,7 @@ func (s *Server) SettlementEvent(x *Call, p *Pin, surface, lineOperation string,
 		return nil, events.AttemptFact{}, errors.New("batch pricing inputs are unavailable")
 	}
 	inputs := s.deps.Runtime.RoutingInputs()
-	if inputs == nil || now.Sub(inputs.RefreshedAt) > signals.PerformanceMaxAge {
+	if inputs == nil || now.Sub(inputs.RefreshedAt()) > signals.PerformanceMaxAge {
 		return nil, events.AttemptFact{}, errors.New("batch pricing inputs are unavailable or stale")
 	}
 	fact := s.buildFact(x, p.attempt, p.Slot, 1, now, inputs, &p.Provider)

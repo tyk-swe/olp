@@ -2,16 +2,14 @@ package signals
 
 import (
 	"encoding/json"
-	"iter"
+	"maps"
 	"math"
 	"slices"
 	"time"
 
-	"github.com/tyk-swe/olp/internal/platform/database"
+	"github.com/tyk-swe/olp/internal/domain/ptr"
 	"github.com/tyk-swe/olp/internal/usage/rates"
 )
-
-type Querier = database.Queryer
 
 const RefreshInterval = 10 * time.Second
 
@@ -35,11 +33,35 @@ type rateCardIndex struct {
 type Inputs struct {
 	priceIndex    map[routingPriceKey][]*rates.RoutingPrice
 	discountIndex map[string][]*rates.RoutingDiscount
-	cardIndex     *rateCardIndex
-	watermark     staticWatermark
-	staticAt      time.Time
-	Prices        []rates.RoutingPrice
-	Performance   map[string]Performance
+	cards         *rateCardIndex
+	performance   map[string]Performance
+	organizations map[string]string
+	refreshedAt   time.Time
+}
+
+func (i *Inputs) RefreshedAt() time.Time { return i.refreshedAt }
+
+func (i Inputs) WithPerformance(at time.Time, values map[string]Performance) *Inputs {
+	performance := make(map[string]Performance, len(values))
+	for key, value := range values {
+		performance[key] = Performance{SampleCount: value.SampleCount, LatencyMS: value.LatencyMS, Throughput: ptr.Clone(value.Throughput), ObservedAt: value.ObservedAt}
+	}
+	return &Inputs{priceIndex: i.priceIndex, discountIndex: i.discountIndex, cards: i.cards, organizations: i.organizations, performance: performance, refreshedAt: at}
+}
+
+func New(data Data) *Inputs {
+	index := Inputs{
+		priceIndex:    indexRoutingPrices(data.Prices),
+		discountIndex: indexRoutingDiscounts(data.Discounts),
+		cards:         indexRoutingRateCards(data.RateCards),
+		organizations: maps.Clone(data.ProjectOrganizations),
+	}
+	return index.WithPerformance(data.RefreshedAt, data.Performance)
+}
+
+type Data struct {
+	Prices      []rates.RoutingPrice
+	Performance map[string]Performance
 	// Discounts are the multipliers in force now plus every scheduled one;
 	// the most specific scope at the plan time is pinned on the attempt.
 	Discounts []rates.RoutingDiscount
@@ -55,29 +77,16 @@ type routingPriceKey struct {
 }
 
 func indexRoutingPrices(prices []rates.RoutingPrice) map[routingPriceKey][]*rates.RoutingPrice {
-	if len(prices) < 2 {
+	if len(prices) == 0 {
 		return nil
 	}
 	index := make(map[routingPriceKey][]*rates.RoutingPrice)
 	for n := range prices {
-		price := &prices[n]
+		price := new(prices[n].Clone())
 		key := routingPriceKey{price.ProviderKind, price.Model, price.Operation}
 		index[key] = append(index[key], price)
 	}
 	return index
-}
-
-func candidates[K comparable, T any](index map[K][]*T, key K, source []T) iter.Seq[*T] {
-	if index != nil {
-		return slices.Values(index[key])
-	}
-	return func(yield func(*T) bool) {
-		for n := range source {
-			if !yield(&source[n]) {
-				return
-			}
-		}
-	}
 }
 
 // RoutingRateCard is one owner's card with its revisions and their explicit
@@ -94,12 +103,12 @@ func PerformanceKey(provider, model, operation, mode string) string {
 }
 
 func (i *Inputs) Price(kind, provider, vendor, model, operation string, now time.Time) *rates.RoutingPrice {
-	if i == nil || now.Sub(i.RefreshedAt) > PerformanceMaxAge {
+	if i == nil || now.Sub(i.refreshedAt) > PerformanceMaxAge {
 		return nil
 	}
 	var found *rates.RoutingPrice
-	for v := range candidates(i.priceIndex, routingPriceKey{kind, model, operation}, i.Prices) {
-		if v.ProviderKind != kind || v.Model != model || v.Operation != operation || v.EffectiveAt.After(now) || v.ProviderID != nil && *v.ProviderID != provider || v.VendorID != nil && *v.VendorID != vendor {
+	for _, v := range i.priceIndex[routingPriceKey{kind, model, operation}] {
+		if v.EffectiveAt.After(now) || v.ProviderID != nil && *v.ProviderID != provider || v.VendorID != nil && *v.VendorID != vendor {
 			continue
 		}
 		if found == nil || v.ScopePriority > found.ScopePriority || v.ScopePriority == found.ScopePriority && (v.EffectiveAt.After(found.EffectiveAt) || v.EffectiveAt.Equal(found.EffectiveAt) && v.Revision > found.Revision) {
@@ -109,7 +118,7 @@ func (i *Inputs) Price(kind, provider, vendor, model, operation string, now time
 	if found == nil {
 		return nil
 	}
-	pinned := *found
+	pinned := found.Clone()
 	pinned.ProviderID = &provider
 	return &pinned
 }
@@ -120,7 +129,7 @@ func indexRoutingDiscounts(discounts []rates.RoutingDiscount) map[string][]*rate
 	}
 	index := make(map[string][]*rates.RoutingDiscount)
 	for n := range discounts {
-		d := &discounts[n]
+		d := new(discounts[n].Clone())
 		index[d.ProviderKind] = append(index[d.ProviderKind], d)
 	}
 	return index
@@ -132,7 +141,8 @@ func indexRoutingRateCards(cards []RoutingRateCard) *rateCardIndex {
 		byOrg:     make(map[string]*RoutingRateCard),
 	}
 	for n := range cards {
-		c := &cards[n]
+		source := cards[n]
+		c := &RoutingRateCard{ID: source.ID, OrganizationID: ptr.Clone(source.OrganizationID), ProjectID: ptr.Clone(source.ProjectID), Revisions: slices.Clone(source.Revisions)}
 		switch {
 		case c.ProjectID != nil:
 			idx.byProject[*c.ProjectID] = c
@@ -149,12 +159,12 @@ func indexRoutingRateCards(cards []RoutingRateCard) *rateCardIndex {
 // most specific scope wins (provider over vendor over kind), then the newest
 // effective time, then the newest created time, then the greatest id.
 func (i *Inputs) Discount(kind, provider, vendor string, now time.Time) *rates.RoutingDiscount {
-	if i == nil || now.Sub(i.RefreshedAt) > PerformanceMaxAge {
+	if i == nil || now.Sub(i.refreshedAt) > PerformanceMaxAge {
 		return nil
 	}
 	var winner *rates.RoutingDiscount
-	for candidate := range candidates(i.discountIndex, kind, i.Discounts) {
-		if candidate.ProviderKind != kind || candidate.EffectiveAt.After(now) ||
+	for _, candidate := range i.discountIndex[kind] {
+		if candidate.EffectiveAt.After(now) ||
 			candidate.ProviderID != nil && *candidate.ProviderID != provider ||
 			candidate.VendorID != nil && *candidate.VendorID != vendor {
 			continue
@@ -166,7 +176,7 @@ func (i *Inputs) Discount(kind, provider, vendor string, now time.Time) *rates.R
 	if winner == nil {
 		return nil
 	}
-	return new(*winner)
+	return new(winner.Clone())
 }
 
 // RateCardRevision is the resolved card revision for a consumer at `now`:
@@ -176,12 +186,11 @@ func (i *Inputs) Discount(kind, provider, vendor string, now time.Time) *rates.R
 // inputs are fresh enough to decide; when they are not the caller must leave
 // the attempt unpinned rather than pin "no card".
 func (i *Inputs) RateCardRevision(projectID *string, now time.Time) (revision *rates.RoutingCardRevision, known bool) {
-	if i == nil || now.Sub(i.RefreshedAt) > PerformanceMaxAge {
+	if i == nil || now.Sub(i.refreshedAt) > PerformanceMaxAge {
 		return nil, false
 	}
-	var organization string
-	if projectID != nil {
-		organization = i.ProjectOrganizations[*projectID]
+	if i.cards == nil {
+		return nil, true
 	}
 	inForce := func(card *RoutingRateCard) *rates.RoutingCardRevision {
 		if card == nil {
@@ -200,44 +209,28 @@ func (i *Inputs) RateCardRevision(projectID *string, now time.Time) (revision *r
 		}
 		return found
 	}
-	var projectCard, organizationCard, installationCard *RoutingRateCard
-	if i.cardIndex != nil {
-		if projectID != nil {
-			projectCard = i.cardIndex.byProject[*projectID]
-		}
-		if organization != "" {
-			organizationCard = i.cardIndex.byOrg[organization]
-		}
-		installationCard = i.cardIndex.installation
-	} else {
-		for index := range i.RateCards {
-			candidate := &i.RateCards[index]
-			switch {
-			case projectID != nil && candidate.ProjectID != nil && *candidate.ProjectID == *projectID:
-				projectCard = candidate
-			case organization != "" && candidate.OrganizationID != nil && *candidate.OrganizationID == organization:
-				organizationCard = candidate
-			case candidate.ProjectID == nil && candidate.OrganizationID == nil:
-				installationCard = candidate
-			}
-		}
+	var projectCard, organizationCard *RoutingRateCard
+	if projectID != nil {
+		projectCard = i.cards.byProject[*projectID]
+		organizationCard = i.cards.byOrg[i.organizations[*projectID]]
 	}
-	for _, card := range []*RoutingRateCard{projectCard, organizationCard, installationCard} {
+	for _, card := range []*RoutingRateCard{projectCard, organizationCard, i.cards.installation} {
 		if found := inForce(card); found != nil {
-			return found, true
+			return new(*found), true
 		}
 	}
 	return nil, true
 }
 
 func (i *Inputs) Metrics(provider, model, operation, mode string, now time.Time) *Performance {
-	if i == nil || now.Sub(i.RefreshedAt) > PerformanceMaxAge {
+	if i == nil || now.Sub(i.refreshedAt) > PerformanceMaxAge {
 		return nil
 	}
-	p, ok := i.Performance[PerformanceKey(provider, model, operation, mode)]
+	p, ok := i.performance[PerformanceKey(provider, model, operation, mode)]
 	if !ok || p.SampleCount < PerformanceMinSamples || now.Sub(p.ObservedAt) > 5*time.Minute {
 		return nil
 	}
+	p.Throughput = ptr.Clone(p.Throughput)
 	return &p
 }
 

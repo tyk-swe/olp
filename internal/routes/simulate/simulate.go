@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
-
 	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/access/httpkit"
 	"github.com/tyk-swe/olp/internal/connectors"
@@ -20,6 +19,7 @@ import (
 	"github.com/tyk-swe/olp/internal/release"
 	"github.com/tyk-swe/olp/internal/routes"
 	"github.com/tyk-swe/olp/internal/routing"
+	"github.com/tyk-swe/olp/internal/usage/measurements"
 	"github.com/tyk-swe/olp/internal/usage/signals"
 )
 
@@ -312,7 +312,7 @@ func (s *Server) routingInputs(r *http.Request, q database.Queryer) (*signals.In
 	if s.config.Inputs != nil {
 		return s.config.Inputs(), nil
 	}
-	return signals.Load(r.Context(), q, time.Now())
+	return measurements.Load(r.Context(), q, time.Now())
 }
 
 // Credential revocation and grant lapse are authoritative without publishing a
