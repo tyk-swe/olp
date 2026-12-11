@@ -211,7 +211,7 @@ func (l agentListing) item(ctx context.Context, entry agentListed) (agentItem, *
 	endpoint, urlErr := pin.Provider.Connector().ResourceURL(pin.Model, "agents/"+url.PathEscape(entry.resource.UpstreamID), nil)
 	if urlErr != nil {
 		s.kernel.SettlePinnedHold(ctx, pin.Hold)
-		return agentItem{}, kernel.PinUnavailable()
+		return agentItem{}, pinned.PinUnavailable()
 	}
 	native, failure := s.kernel.PinnedDo(ctx, l.x, pin, http.MethodGet, endpoint, nil, "")
 	if failure != nil {

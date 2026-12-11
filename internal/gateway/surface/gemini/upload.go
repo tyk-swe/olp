@@ -234,7 +234,7 @@ func (s stateSurface) sessionPin(ctx context.Context, x *kernel.Call, authority 
 		return nil, nil, err
 	}
 	if x.Strict() {
-		return nil, nil, kernel.PolicyUnavailable("target_capability", "Strict routes do not serve Gemini files.")
+		return nil, nil, fault.PolicyUnavailable("target_capability", "Strict routes do not serve Gemini files.")
 	}
 	if !p.Provider.Connector().Supports("batch", "gemini", "unary") || !p.Provider.Supports(p.Model, "batch", "gemini", "unary") {
 		return nil, nil, fault.NotFoundError("not_found", "No upload session with this identifier exists for this key.")

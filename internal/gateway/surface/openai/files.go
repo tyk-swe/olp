@@ -16,6 +16,7 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
 	"github.com/tyk-swe/olp/internal/gateway/pinned"
 	"github.com/tyk-swe/olp/internal/gateway/refs"
+	"github.com/tyk-swe/olp/internal/gateway/surface/resourcehttp"
 	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/platform/staging"
 	"github.com/tyk-swe/olp/internal/resources"
@@ -51,12 +52,12 @@ func (s surface) listFiles(w http.ResponseWriter, r *http.Request) {
 	items := make([]json.RawMessage, 0, len(rows))
 	ids := make([]string, 0, len(rows))
 	for _, row := range rows {
-		if kernel.RetainedFileOperation(row) != "batch" {
+		if pinned.RetainedFileOperation(row) != "batch" {
 			if !authority.Policy.AllowProviderState {
 				s.kernel.Refuse(x, w, refs.ProviderStateForbidden())
 				return
 			}
-			if _, _, e := s.kernel.ResolveResource(r.Context(), x, authority, row, kernel.RetainedFileOperation(row), kernel.RetainedHousekeeping); e != nil {
+			if _, _, e := s.kernel.ResolveResource(r.Context(), x, authority, row, pinned.RetainedFileOperation(row), kernel.RetainedHousekeeping); e != nil {
 				s.kernel.Refuse(x, w, e)
 				return
 			}
@@ -159,7 +160,7 @@ func (s surface) fileContent(w http.ResponseWriter, r *http.Request) {
 			return kernel.UpstreamError(failure)
 		}
 		defer func() { _ = resp.Body.Close() }()
-		return s.pinned.DeliverStagedResponse(ctx, w, x, resp, pinned.StagedDownload{
+		return s.pinned.DeliverStagedResponse(ctx, w, x, resp, resourcehttp.StagedDownload{
 			Spool:              s.spool,
 			Filename:           "file-content",
 			DefaultContentType: "application/octet-stream",
@@ -178,28 +179,28 @@ func (s surface) fileCall(w http.ResponseWriter, r *http.Request, use kernel.Ret
 		Kind: refs.DurableKind(resources.KindFile, r.PathValue("id")), ID: r.PathValue("id"),
 		Missing: "No file with this identifier exists for this key.", Unreadable: "The file mapping could not be read.",
 	}
-	s.pinned.ServeResource(w, r, wire.File, false, s.kernel.StateBegin, func(ctx context.Context, x *kernel.Call, key keyauthority.Authority) (pinned.ResourceTarget, *fault.Error) {
+	s.pinned.ServeResource(w, r, wire.File, false, s.kernel.StateBegin, func(ctx context.Context, x *kernel.Call, key keyauthority.Authority) (resourcehttp.ResourceTarget, *fault.Error) {
 		if lookup.Kind == resources.KindStrictFile && !key.Policy.AllowProviderState {
-			return pinned.ResourceTarget{}, refs.ProviderStateForbidden()
+			return resourcehttp.ResourceTarget{}, refs.ProviderStateForbidden()
 		}
 		resource, contract, err := s.kernel.Refs.ReadDurable(ctx, lookup.Kind, key.ID, lookup.ID)
 		if err != nil {
-			return pinned.ResourceTarget{}, lookup.Fault(err)
+			return resourcehttp.ResourceTarget{}, lookup.Fault(err)
 		}
-		if operation := kernel.RetainedFileOperation(resource); operation != "batch" {
+		if operation := pinned.RetainedFileOperation(resource); operation != "batch" {
 			if !key.Policy.AllowProviderState {
-				return pinned.ResourceTarget{}, refs.ProviderStateForbidden()
+				return resourcehttp.ResourceTarget{}, refs.ProviderStateForbidden()
 			}
 			if refs.RetainedUnsettled(resource.State) {
-				return pinned.ResourceTarget{}, fault.ServerError(http.StatusConflict, "submission_unknown", "The file upload has no reconciled native identity yet.")
+				return resourcehttp.ResourceTarget{}, fault.ServerError(http.StatusConflict, "submission_unknown", "The file upload has no reconciled native identity yet.")
 			}
 			x.HousekeepingOperation(operation)
 			pin, route, err := s.kernel.ResolveResource(ctx, x, key, resource, operation, use)
-			return pinned.ResourceTarget{Resource: resource, Pin: pin, Route: route, Retained: true}, err
+			return resourcehttp.ResourceTarget{Resource: resource, Pin: pin, Route: route, Retained: true}, err
 		}
 		pin, route, failure := s.kernel.AdmitDurable(ctx, x, key, resource, contract, "batch", use)
-		return pinned.ResourceTarget{Resource: resource, Pin: pin, Route: route}, failure
-	}, func(ctx context.Context, x *kernel.Call, key keyauthority.Authority, target pinned.ResourceTarget) *fault.Error {
+		return resourcehttp.ResourceTarget{Resource: resource, Pin: pin, Route: route}, failure
+	}, func(ctx context.Context, x *kernel.Call, key keyauthority.Authority, target resourcehttp.ResourceTarget) *fault.Error {
 		return op(ctx, x, key, target.Resource, target.Pin, target.Route)
 	})
 }

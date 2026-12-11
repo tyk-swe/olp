@@ -12,6 +12,7 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
 	"github.com/tyk-swe/olp/internal/gateway/pinned"
 	"github.com/tyk-swe/olp/internal/gateway/refs"
+	"github.com/tyk-swe/olp/internal/gateway/surface/resourcehttp"
 	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/resources"
 	"github.com/tyk-swe/olp/internal/resources/batches/upstream"
@@ -34,7 +35,7 @@ func (s surface) control(w http.ResponseWriter, r *http.Request, cancel bool) {
 		s.fail(x, w, e)
 		return
 	}
-	target := pinned.ResourceTarget{Resource: res, Pin: p, Route: route}
+	target := resourcehttp.ResourceTarget{Resource: res, Pin: p, Route: route}
 	s.pinned.RunResource(r.Context(), x, authority, target, func(ctx context.Context) {
 		cfg := p.Provider.Connector()
 		if cancel {
@@ -128,7 +129,7 @@ func (s surface) pin(r *http.Request, x *kernel.Call, authority keyauthority.Aut
 
 func admissible(x *kernel.Call, route *routing.Route, cancel bool) *fault.Error {
 	if route.Fidelity.Strict() {
-		return kernel.PolicyUnavailable("target_capability", "Cloud batch jobs require a transformed route.")
+		return fault.PolicyUnavailable("target_capability", "Cloud batch jobs require a transformed route.")
 	}
 	if cancel {
 		return nil

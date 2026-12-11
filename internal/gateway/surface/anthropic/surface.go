@@ -6,7 +6,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
 	"github.com/tyk-swe/olp/internal/gateway/models"
-	"github.com/tyk-swe/olp/internal/gateway/pinned"
+	"github.com/tyk-swe/olp/internal/gateway/surface/resourcehttp"
 	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/platform/staging"
 	"github.com/tyk-swe/olp/internal/resources"
@@ -14,12 +14,12 @@ import (
 
 type surface struct {
 	kernel *kernel.Server
-	pinned *pinned.Service
+	pinned *resourcehttp.Service
 	store  *resources.Store
 	spool  *staging.Spool
 }
 
-func Register(k *kernel.Server, service *pinned.Service, mux *http.ServeMux, catalog *models.Handler, store *resources.Store, spool *staging.Spool) {
+func Register(k *kernel.Server, service *resourcehttp.Service, mux *http.ServeMux, catalog *models.Handler, store *resources.Store, spool *staging.Spool) {
 	mux.HandleFunc("POST /anthropic/v1/messages", k.InferenceHandler(wire.Anthropic, kernel.InferenceOptions{}))
 	mux.HandleFunc("POST /anthropic/v1/messages/count_tokens", k.InferenceHandler(wire.AnthropicCount, kernel.InferenceOptions{}))
 	mux.HandleFunc("GET /anthropic/v1/models", catalog.Native)
@@ -44,7 +44,7 @@ func Register(k *kernel.Server, service *pinned.Service, mux *http.ServeMux, cat
 	mux.HandleFunc("GET /anthropic/v1/messages/batches/{id}/results", s.batchResults)
 }
 
-var stateRouteWording = pinned.StateRouteWording{
+var stateRouteWording = resourcehttp.StateRouteWording{
 	MissingRoute: "X-OLP-Route or params.model is required.",
 	StrictRoute:  "Strict routes do not serve Anthropic files and batches.",
 }

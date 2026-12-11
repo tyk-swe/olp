@@ -2,7 +2,6 @@ package kernel
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"math/big"
 	"net/http"
@@ -11,6 +10,7 @@ import (
 
 	"github.com/tyk-swe/olp/internal/gateway/batch"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
+	"github.com/tyk-swe/olp/internal/gateway/pinned"
 	"github.com/tyk-swe/olp/internal/gateway/refs"
 	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/resources"
@@ -23,11 +23,6 @@ import (
 // resource. A resource the key may no longer reach answers exactly like one
 // that does not exist, and a resource whose serving identity is gone answers
 // that it is unavailable.
-
-func PinUnavailable() *fault.Error {
-	return fault.ServerError(http.StatusConflict, "provider_resource_credential_unavailable",
-		"The provider revision, slot, or credential that owns this object is no longer available.")
-}
 
 // retainedUse is what a request does with a retained resource.
 type RetainedUse int
@@ -76,7 +71,7 @@ func strictResourceKind(kind string) (strict, known bool) {
 }
 
 func retainedResourceContract(res *resources.Resource, original, current routing.RouteFidelity, use RetainedUse) *fault.Error {
-	if res.Kind == resources.KindFile && RetainedFileOperation(res) != "batch" {
+	if res.Kind == resources.KindFile && pinned.RetainedFileOperation(res) != "batch" {
 		return RetainedContract(original.Strict(), current, use)
 	}
 	if strict, known := strictResourceKind(res.Kind); known {
@@ -97,7 +92,7 @@ func (x *Call) retainedContentGate(resource *resources.Resource, route *routing.
 		case resources.KindAnthropicFile, resources.KindAnthropicBatch, resources.KindGeminiFile, resources.KindGeminiBatch:
 			return x.GuardrailSurfaceGate(route)
 		case resources.KindFile:
-			if adapter, err := batch.ResourceAdapter(resource); err != nil || RetainedFileOperation(resource) != "batch" || adapter.Managed() {
+			if adapter, err := batch.ResourceAdapter(resource); err != nil || pinned.RetainedFileOperation(resource) != "batch" || adapter.Managed() {
 				return x.GuardrailSurfaceGate(route)
 			}
 		case resources.KindBatch:
@@ -117,7 +112,7 @@ func (s *Server) ResolveResource(ctx context.Context, x *Call, authority keyauth
 	}
 	resolved, err := s.deps.Resolver.ResolveCurrent(ctx, res, operation)
 	if errors.Is(err, resources.ErrUnavailable) || errors.Is(err, resources.ErrNoRows) {
-		return nil, nil, PinUnavailable()
+		return nil, nil, pinned.PinUnavailable()
 	}
 	if err != nil {
 		return nil, nil, fault.ServerError(http.StatusInternalServerError, "internal_error", "The stored target could not be rebuilt.")
@@ -144,7 +139,7 @@ func (s *Server) ResolveResource(ctx context.Context, x *Call, authority keyauth
 	}
 	target := &resolved.Target
 	if target.ProviderModel != refs.ResourceModel(res) {
-		return nil, nil, PinUnavailable()
+		return nil, nil, pinned.PinUnavailable()
 	}
 	if use == RetainedNewWork {
 		if e := restrictRetainedWork(x.request.release.Snapshot(), authority.ID, provider, route, slot, target, operation); e != nil {
@@ -163,7 +158,7 @@ func (s *Server) ResolveResource(ctx context.Context, x *Call, authority keyauth
 		Timeout:            time.Duration(target.Timeout) * time.Millisecond,
 		VendorID:           provider.VendorID,
 	}
-	p := &Pin{Target: *target, Provider: *provider, attempt: attempt, Slot: *slot, Model: target.ProviderModel}
+	p := &Pin{Binding: pinned.Binding{Target: *target, Provider: *provider, Attempt: attempt, Slot: *slot, Model: target.ProviderModel}}
 	return p, route, nil
 }
 
@@ -182,11 +177,11 @@ func (s *Server) AdmitStoredResponse(ctx context.Context, x *Call, authority key
 		return p, route, e
 	}
 	if !p.Provider.Enabled || !p.Slot.Allows(p.Model, res.RouteSlug, authority.ID) || p.Model != contract.Binding || p.Provider.RevisionID != contract.Receipt.Serving.RevisionID || p.Provider.ProfileID != contract.Receipt.ProfileID || p.Provider.ProfileRevision != contract.Receipt.ProfileRevision {
-		return nil, nil, PinUnavailable()
+		return nil, nil, pinned.PinUnavailable()
 	}
 	if p.Provider.Network != nil && p.Provider.Network.CredentialID != "" {
 		if _, err := s.providerNetworkSecret(ctx, x.request.release, &p.Provider); err != nil {
-			return nil, nil, PinUnavailable()
+			return nil, nil, pinned.PinUnavailable()
 		}
 	}
 	return p, route, nil
@@ -208,11 +203,11 @@ func (s *Server) AdmitDurable(ctx context.Context, x *Call, authority keyauthori
 	}
 	profile, profileErr := p.Provider.Connector().Profile()
 	if profileErr != nil || !p.Provider.Enabled || !p.Slot.Allows(p.Model, r.RouteSlug, authority.ID) || p.Model != doc.Binding || p.Provider.RevisionID != doc.Serving.RevisionID || profile.ID != doc.Serving.ProfileID || profile.Revision != doc.Serving.ProfileRevision {
-		return nil, nil, PinUnavailable()
+		return nil, nil, pinned.PinUnavailable()
 	}
 	if p.Provider.Network != nil && p.Provider.Network.CredentialID != "" {
 		if _, err := s.providerNetworkSecret(ctx, x.request.release, &p.Provider); err != nil {
-			return nil, nil, PinUnavailable()
+			return nil, nil, pinned.PinUnavailable()
 		}
 	}
 	return p, route, nil
@@ -223,11 +218,11 @@ func (s *Server) AdmitDurable(ctx context.Context, x *Call, authority keyauthori
 func restrictRetainedWork(current *routing.View, keyID string, provider *routing.Provider, route *routing.Route, slot *routing.Slot, target *routing.Target, operation string) *fault.Error {
 	live, ok := current.FindProvider(provider.ID)
 	if !ok || !live.Enabled {
-		return PinUnavailable()
+		return pinned.PinUnavailable()
 	}
 	liveRoute, ok := current.FindRoute(route.Slug)
 	if !ok || liveRoute.ID != route.ID || !slices.Contains(liveRoute.Operations, operation) {
-		return PinUnavailable()
+		return pinned.PinUnavailable()
 	}
 	foundTarget := false
 	for i := range liveRoute.Targets {
@@ -243,7 +238,7 @@ func restrictRetainedWork(current *routing.View, keyID string, provider *routing
 		}
 	}
 	if !foundTarget {
-		return PinUnavailable()
+		return pinned.PinUnavailable()
 	}
 	var liveSlot *routing.Slot
 	for _, candidate := range live.Slots {
@@ -253,7 +248,7 @@ func restrictRetainedWork(current *routing.View, keyID string, provider *routing
 		}
 	}
 	if liveSlot == nil || !liveSlot.Allows(target.ProviderModel, route.Slug, keyID) || !slot.Allows(target.ProviderModel, route.Slug, keyID) {
-		return PinUnavailable()
+		return pinned.PinUnavailable()
 	}
 	slot.RequestsPerMinute = tighterRetainedLimit(slot.RequestsPerMinute, liveSlot.RequestsPerMinute)
 	slot.TokensPerMinute = tighterRetainedLimit(slot.TokensPerMinute, liveSlot.TokensPerMinute)
@@ -325,14 +320,4 @@ func tighterRetainedCost(old, current *string) *string {
 		return old
 	}
 	return current
-}
-
-func RetainedFileOperation(r *resources.Resource) string {
-	var meta struct {
-		Operation string `json:"file_operation"`
-	}
-	if r != nil && json.Unmarshal(r.Metadata, &meta) == nil && slices.Contains([]string{"fine_tuning", "vector_store", "eval", "generation"}, meta.Operation) {
-		return meta.Operation
-	}
-	return "batch"
 }

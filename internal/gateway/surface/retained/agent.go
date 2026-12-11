@@ -177,13 +177,13 @@ func (q agentRequest) creationRoute(slug string) (*routing.Route, *fault.Error) 
 	route := &candidate
 	q.x.Route = route
 	if !route.Fidelity.Strict() {
-		return nil, kernel.PolicyUnavailable("strict_route_required", "Native agent resources require a strict route.")
+		return nil, fault.PolicyUnavailable("strict_route_required", "Native agent resources require a strict route.")
 	}
 	if !q.authority.Allows("inference", route.Slug, route.ProjectID, q.server.kernel.Now()) {
 		return nil, fault.PermissionError("route_forbidden", "The API key cannot use this route.")
 	}
 	if !slices.Contains(route.Operations, q.endpoint.Operation) {
-		return nil, kernel.PolicyUnavailable("operation_unavailable", "The route does not allow this operation.")
+		return nil, fault.PolicyUnavailable("operation_unavailable", "The route does not allow this operation.")
 	}
 	if err := q.x.GuardrailSurfaceGate(route); err != nil {
 		return nil, err
@@ -207,7 +207,7 @@ func (q agentRequest) baseAgent(route *routing.Route) (*resources.Resource, *fau
 func (q agentRequest) bindBase(pin *kernel.Pin, route *routing.Route) ([]byte, *fault.Error) {
 	bound, err := retained.Rewrite(q.source, map[string]string{"base_agent": "agent_resource"}, func(kind, id string) (string, error) {
 		base, getErr := q.server.store.Get(q.r.Context(), kind, q.x.KeyID(), id)
-		if getErr != nil || !pinned.RetainedAffinity(base, pin, route) || refs.RetainedUnsettled(base.State) {
+		if getErr != nil || !pinned.RetainedAffinity(base, &pin.Binding, route) || refs.RetainedUnsettled(base.State) {
 			return "", resources.ErrNotFound
 		}
 		return base.UpstreamID, nil
@@ -285,7 +285,7 @@ func (q agentRequest) change() {
 func (q agentRequest) resolve(resource *resources.Resource) (*kernel.Pin, *routing.Route, *fault.Error) {
 	e := q.endpoint
 	if resource.ContractVersion == nil || *resource.ContractVersion != retained.Revision {
-		return nil, nil, kernel.PinUnavailable()
+		return nil, nil, pinned.PinUnavailable()
 	}
 	use := kernel.RetainedRetrieval
 	if e.Action == "delete" {
@@ -297,7 +297,7 @@ func (q agentRequest) resolve(resource *resources.Resource) (*kernel.Pin, *routi
 	}
 	q.x.Route = route
 	if !pin.Provider.Connector().Supports(e.Operation, e.Surface, "unary") {
-		return pin, nil, kernel.PinUnavailable()
+		return pin, nil, pinned.PinUnavailable()
 	}
 	if e.Action != "delete" {
 		if err := q.x.GuardrailSurfaceGate(route); err != nil {

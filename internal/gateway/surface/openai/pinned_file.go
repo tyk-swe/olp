@@ -13,6 +13,7 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
 	"github.com/tyk-swe/olp/internal/gateway/pinned"
 	"github.com/tyk-swe/olp/internal/gateway/refs"
+	"github.com/tyk-swe/olp/internal/gateway/surface/resourcehttp"
 	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/resources"
 )
@@ -26,7 +27,7 @@ func (s surface) getPinnedFile(ctx context.Context, w http.ResponseWriter, x *ke
 	if e != nil {
 		return e
 	}
-	body, exchange, e := s.pinned.ReadPinnedResource(ctx, x, p, pinned.PinnedResourceRequest{
+	body, exchange, e := s.pinned.ReadPinnedResource(ctx, x, p, resourcehttp.PinnedResourceRequest{
 		Method: http.MethodGet, Path: path,
 		NotFound: func() *fault.Error {
 			return s.pinned.TombstoneNotFound(ctx, res.ID,

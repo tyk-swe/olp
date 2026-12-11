@@ -61,7 +61,7 @@ func (s surface) create(w http.ResponseWriter, r *http.Request) {
 		s.fail(x, w, fault.ServerError(http.StatusBadGateway, "upstream_error", "The cloud batch control-plane URL could not be resolved."))
 		return
 	}
-	submission, e := s.pinned.BeginBatch(ctx, x, authority.ID, p, pinned.BatchIntent{
+	submission, e := s.pinned.BeginBatch(ctx, s.kernel.BatchAccount(x, p), pinned.BatchIntent{
 		ResourceID: plan.id, Kind: resources.KindCloudBatch, Adapter: adapter, Surface: batches.SurfaceNative,
 		Operation: wire.LineGeneration, Window: plan.window, Submission: plan.submission,
 		Source: source, Body: source.Bytes(), Effective: plan.body,
@@ -135,7 +135,7 @@ func (s surface) accepts(x *kernel.Call, authority keyauthority.Authority, p *ke
 		return "", request{}, fault.NotFoundError("not_found", "No matching cloud batch dialect is available.")
 	}
 	if x.Strict() {
-		return "", request{}, kernel.PolicyUnavailable("target_capability", "Cloud batch jobs require a transformed route.")
+		return "", request{}, fault.PolicyUnavailable("target_capability", "Cloud batch jobs require a transformed route.")
 	}
 	input, e := validate(body, adapter, p.Provider.BatchStorage)
 	if e != nil {

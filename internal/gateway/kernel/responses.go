@@ -6,6 +6,7 @@ import (
 
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
+	"github.com/tyk-swe/olp/internal/gateway/pinned"
 	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/routing"
 )
@@ -60,7 +61,7 @@ func (s *Server) pinAttempts(ctx context.Context, x *Call) *fault.Error {
 		x.historicalSnapshot = retained
 		route := retained.Route(historical.Slug)
 		x.Route = &route
-		x.attempts = []routing.Attempt{p.attempt}
+		x.attempts = []routing.Attempt{p.Attempt}
 		x.budget = 1
 		x.pinnedSlot = &slot
 		return nil
@@ -69,12 +70,12 @@ func (s *Server) pinAttempts(ctx context.Context, x *Call) *fault.Error {
 	p.Provider.Slots = []routing.Slot{p.Slot}
 	retained, err := current.Historical(p.Provider, *historical)
 	if err != nil {
-		return PinUnavailable()
+		return pinned.PinUnavailable()
 	}
 	x.historicalSnapshot = retained
 	route := retained.Route(historical.Slug)
 	x.Route = &route
-	x.attempts = []routing.Attempt{p.attempt}
+	x.attempts = []routing.Attempt{p.Attempt}
 	x.budget = 1
 	x.pinnedSlot = &p.Slot
 	return nil

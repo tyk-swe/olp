@@ -315,7 +315,7 @@ func (s surface) rewriteRetainedRequest(ctx context.Context, x *kernel.Call, a a
 				}
 			}
 		}
-		if err != nil || !pinned.RetainedAffinity(bound, p, route) || refs.RetainedUnsettled(bound.State) {
+		if err != nil || !pinned.RetainedAffinity(bound, &p.Binding, route) || refs.RetainedUnsettled(bound.State) {
 			return "", resources.ErrNotFound
 		}
 		if kind == resources.KindGeminiFile {

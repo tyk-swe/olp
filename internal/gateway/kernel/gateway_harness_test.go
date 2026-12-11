@@ -22,6 +22,7 @@ import (
 	"github.com/tyk-swe/olp/internal/connectors/config"
 	"github.com/tyk-swe/olp/internal/gateway/events"
 	"github.com/tyk-swe/olp/internal/gateway/health"
+	"github.com/tyk-swe/olp/internal/gateway/pinned"
 	"github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/platform/egress"
 	"github.com/tyk-swe/olp/internal/release"
@@ -504,7 +505,7 @@ func testPinnedTarget(h *harness, index int) *Pin {
 	snapshot := h.rt.release.Snapshot().Clone()
 	target := snapshot.Routes[routeSlug].Targets[index]
 	provider := snapshot.Providers[target.ProviderID]
-	return &Pin{Provider: provider, Target: target, Model: target.ProviderModel, Slot: provider.Slots[0], attempt: routing.Attempt{ProviderID: provider.ID, UpstreamModel: target.ProviderModel}}
+	return &Pin{Binding: pinned.Binding{Provider: provider, Target: target, Model: target.ProviderModel, Slot: provider.Slots[0], Attempt: routing.Attempt{ProviderID: provider.ID, UpstreamModel: target.ProviderModel}}}
 }
 
 func openTestProbe(t *testing.T, h *harness, provider string) (bool, bool) {

@@ -11,6 +11,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/protocols/gemini"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
+	"github.com/tyk-swe/olp/internal/gateway/pinned"
 	"github.com/tyk-swe/olp/internal/resources"
 	"github.com/tyk-swe/olp/internal/routing"
 )
@@ -145,7 +146,7 @@ func (t turn) pinGeneration(ctx context.Context, input gemini.InteractionRequest
 	}
 	pin, retained, e := t.kernel.ResolveResource(ctx, t.x, t.authority, parent, "generation", kernel.RetainedNewWork)
 	if e != nil || retained == nil || retained.Slug != route.Slug || !t.supports(&pin.Provider, pin.Model) {
-		return pin, previous{}, kernel.PinUnavailable()
+		return pin, previous{}, pinned.PinUnavailable()
 	}
 	if e := t.kernel.GatePinnedGeneration(ctx, t.x, pin, "generation", input.MaxOutputTokens); e != nil {
 		return pin, previous{}, e

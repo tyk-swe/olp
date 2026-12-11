@@ -401,7 +401,7 @@ func (t callTurn) routeForCall(slug string, callReq *webrtcCallRequest) (*routin
 		return nil, snapshot, e
 	}
 	if !t.x.Strict() {
-		return nil, snapshot, kernel.PolicyUnavailable("webrtc_contract_unavailable", "Governed WebRTC requires a strict route with a compiled calls contract.")
+		return nil, snapshot, fault.PolicyUnavailable("webrtc_contract_unavailable", "Governed WebRTC requires a strict route with a compiled calls contract.")
 	}
 	if held, exposureErr := t.kernel.SessionExposureHeld(t.r.Context(), t.authority.ID); exposureErr != nil {
 		return nil, snapshot, exposureErr
@@ -420,7 +420,7 @@ func (t callTurn) pinCall(bg context.Context, route *routing.Route) (*kernel.Pin
 func (t callTurn) boundSession(snapshot *routing.View, route *routing.Route, p *kernel.Pin, slug string, callReq *webrtcCallRequest) (json.RawMessage, *fault.Error) {
 	template, ok := snapshot.WebRTCTemplate(route.Slug, p.Target.ID)
 	if !ok || !template.WebRTC() {
-		return nil, kernel.PolicyUnavailable("webrtc_contract_unavailable", "The selected target has no compiled governed WebRTC contract.")
+		return nil, fault.PolicyUnavailable("webrtc_contract_unavailable", "The selected target has no compiled governed WebRTC contract.")
 	}
 	bound, e := bindWebRTCSession(callReq.session, slug, template.Model())
 	if e != nil {

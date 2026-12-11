@@ -21,6 +21,7 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/guardeval"
 	"github.com/tyk-swe/olp/internal/gateway/health"
 	"github.com/tyk-swe/olp/internal/gateway/ingress"
+	"github.com/tyk-swe/olp/internal/gateway/pinned"
 	"github.com/tyk-swe/olp/internal/gateway/quota"
 	"github.com/tyk-swe/olp/internal/gateway/refs"
 	"github.com/tyk-swe/olp/internal/gateway/respcache"
@@ -139,6 +140,7 @@ type Core struct {
 	deps     Dependencies
 	recorder *events.Recorder
 	Refs     *refs.Service
+	Pins     *pinned.Service
 	guards   *guardeval.Binder
 
 	Log         *slog.Logger
@@ -193,6 +195,7 @@ func NewCore(deps Dependencies, cfg Config) *Core {
 		Now:         time.Now,
 		deps:        normalized,
 	}
+	server.Pins = pinned.New(pinned.Stores{Resources: deps.Resources, Contracts: deps.Contracts, Batches: deps.Batches, Resolver: deps.Resolver}, deps.Digester, log, func() time.Time { return server.Now() }, config.MaxResponseBytes)
 	server.Refs = refs.New(deps.Resources, deps.Contracts, deps.Retained, deps.Admission, func() time.Time { return server.Now() }, log, config.MaxResponseBytes, config.MaxEventBytes)
 	server.health = health.New(func() time.Time { return server.Now() }, deps.Runtime, deps.Admission.Fleet(), log)
 	return server

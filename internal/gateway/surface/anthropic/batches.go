@@ -14,6 +14,7 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
 	"github.com/tyk-swe/olp/internal/gateway/pinned"
 	"github.com/tyk-swe/olp/internal/gateway/refs"
+	"github.com/tyk-swe/olp/internal/gateway/surface/resourcehttp"
 	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/resources"
 	"github.com/tyk-swe/olp/internal/resources/batches"
@@ -97,7 +98,7 @@ func (s surface) createBatch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	expected := int64(len(customIDs))
-	submission, e := s.pinned.BeginBatch(ctx, x, authority.ID, p, pinned.BatchIntent{
+	submission, e := s.pinned.BeginBatch(ctx, s.kernel.BatchAccount(x, p), pinned.BatchIntent{
 		Kind: resources.KindAnthropicBatch, Adapter: connectors.BatchAnthropic, Surface: batches.SurfaceAnthropic,
 		Operation: wire.LineGeneration, Window: 24 * time.Hour, Expected: &expected,
 		Submission: batches.AnthropicSubmission{}, Source: source, Body: source.Bytes(), Effective: translated,
@@ -183,9 +184,9 @@ func (s surface) batchCall(w http.ResponseWriter, r *http.Request, use kernel.Re
 		Kind: resources.KindAnthropicBatch, ID: r.PathValue("id"),
 		Missing: "No message batch with this identifier exists for this key.", Unreadable: "The batch mapping could not be read.",
 	}
-	s.pinned.ServeResource(w, r, wire.AnthropicBatch, true, s.begin, func(ctx context.Context, x *kernel.Call, authority keyauthority.Authority) (pinned.ResourceTarget, *fault.Error) {
+	s.pinned.ServeResource(w, r, wire.AnthropicBatch, true, s.begin, func(ctx context.Context, x *kernel.Call, authority keyauthority.Authority) (resourcehttp.ResourceTarget, *fault.Error) {
 		return s.pinned.ResolveStateResource(ctx, x, authority, lookup, "anthropic", use)
-	}, func(ctx context.Context, x *kernel.Call, authority keyauthority.Authority, target pinned.ResourceTarget) *fault.Error {
+	}, func(ctx context.Context, x *kernel.Call, authority keyauthority.Authority, target resourcehttp.ResourceTarget) *fault.Error {
 		return op(ctx, x, authority, target.Resource, target.Pin)
 	})
 }
@@ -196,7 +197,7 @@ func (s surface) batchRequest(w http.ResponseWriter, r *http.Request, use kernel
 		if cancel {
 			path += "/cancel"
 		}
-		body, exchange, e := s.pinned.ReadPinnedResource(ctx, x, p, pinned.PinnedResourceRequest{
+		body, exchange, e := s.pinned.ReadPinnedResource(ctx, x, p, resourcehttp.PinnedResourceRequest{
 			Method: method, Path: path,
 			NotFound: func() *fault.Error {
 				return fault.NotFoundError("not_found", "No message batch with this identifier exists for this key.")
@@ -235,7 +236,7 @@ func (s surface) deleteBatch(w http.ResponseWriter, r *http.Request) {
 		if err := s.pinned.RequireBatchEvidenceSettled(ctx, res.UUID); err != nil {
 			return err
 		}
-		response, e := s.pinned.OpenPinnedResource(ctx, x, p, pinned.PinnedResourceRequest{
+		response, e := s.pinned.OpenPinnedResource(ctx, x, p, resourcehttp.PinnedResourceRequest{
 			Method: http.MethodDelete, Path: "messages/batches/" + url.PathEscape(res.UpstreamID),
 			NotFound: func() *fault.Error {
 				return s.pinned.ReconcileNotFound(ctx, res.ID, fault.NotFoundError("not_found", "No message batch with this identifier exists for this key."), nil)
@@ -275,7 +276,7 @@ func (s surface) batchResults(w http.ResponseWriter, r *http.Request) {
 			return kernel.UpstreamError(failure)
 		}
 		defer func() { _ = resp.Body.Close() }()
-		return s.pinned.DeliverStagedResponse(ctx, w, x, resp, pinned.StagedDownload{
+		return s.pinned.DeliverStagedResponse(ctx, w, x, resp, resourcehttp.StagedDownload{
 			Spool:              s.spool,
 			Filename:           "batch-results",
 			DefaultContentType: "application/jsonl",

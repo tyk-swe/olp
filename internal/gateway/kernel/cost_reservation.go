@@ -73,7 +73,7 @@ func (s *Server) ReserveFallbackCost(ctx context.Context, x *Call) *fault.Error 
 }
 
 func (s *Server) ReserveSessionCost(ctx context.Context, x *Call, authority keyauthority.Authority, p *Pin, ttl time.Duration) *fault.Error {
-	return s.reserveSessionCost(ctx, x, authority, p.attempt, ttl)
+	return s.reserveSessionCost(ctx, x, authority, p.Attempt, ttl)
 }
 
 func (s *Server) reserveSessionCost(ctx context.Context, x *Call, authority keyauthority.Authority, attempt routing.Attempt, ttl time.Duration) *fault.Error {

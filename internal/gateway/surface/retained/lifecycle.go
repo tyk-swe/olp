@@ -9,7 +9,6 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/retained"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
-	"github.com/tyk-swe/olp/internal/gateway/kernel"
 	"github.com/tyk-swe/olp/internal/gateway/pinned"
 	"github.com/tyk-swe/olp/internal/resources"
 )
@@ -99,7 +98,7 @@ func encodeRetainedPage(response map[string]any) ([]byte, *fault.Error) {
 func retainedAgentEnvironment(source oif.Document) *fault.Error {
 	v, present := source.Root().Lookup("base_environment")
 	if present && v.Kind() != oif.Null && v.Kind() != oif.Object {
-		return kernel.PolicyUnavailable("unsupported_stateful_reference", "Native environment references are not supported by this agent resource contract.")
+		return fault.PolicyUnavailable("unsupported_stateful_reference", "Native environment references are not supported by this agent resource contract.")
 	}
 	var bindings []oif.Value
 	if env, ok := v.Lookup("env"); ok {
@@ -114,7 +113,7 @@ func retainedAgentEnvironment(source oif.Document) *fault.Error {
 	}
 	for _, binding := range bindings {
 		if credential, ok := binding.Lookup("credential"); ok && credential.Kind() != oif.Null {
-			return kernel.PolicyUnavailable("unsupported_stateful_reference", "Native credential references are not supported by this agent resource contract.")
+			return fault.PolicyUnavailable("unsupported_stateful_reference", "Native credential references are not supported by this agent resource contract.")
 		}
 	}
 	return nil

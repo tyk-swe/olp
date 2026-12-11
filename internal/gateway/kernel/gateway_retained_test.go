@@ -125,7 +125,7 @@ func TestRetainedDeletionSettlesProviderBeforeLocalWrite(t *testing.T) {
 				t.Fatal("could not claim half-open probe")
 			}
 			p.Hold = &dispatchHold{provider: p.Provider.ID, probed: probed}
-			p.attempt.Price = rates.NewRoutingPrice(rates.RoutingPrice{Price: rates.Price{PerRequest: new("0.25")}})
+			p.Attempt.Price = rates.NewRoutingPrice(rates.RoutingPrice{Price: rates.Price{PerRequest: new("0.25")}})
 			x := &Call{request: request{id: uuid.NewString(), startedAt: time.Now(), release: h.rt.release}, family: wire.File, callIdentity: callIdentity{actor: "api_key_resource", keyID: h.keyID}}
 			id := uuid.New()
 			resource := &resources.Resource{UUID: id, ID: resources.LocalID(tc.family.Kind, id), Kind: tc.family.Kind, UpstreamID: "resource-native"}
@@ -176,11 +176,11 @@ func TestRetainedResultPersistenceFailureKeepsProviderProbeAvailable(t *testing.
 		t.Fatal("could not claim half-open probe")
 	}
 	p.Hold = &dispatchHold{provider: p.Provider.ID, probed: probed}
-	p.attempt.Price = rates.NewRoutingPrice(rates.RoutingPrice{Price: rates.Price{PerRequest: new("0.25")}})
+	p.Attempt.Price = rates.NewRoutingPrice(rates.RoutingPrice{Price: rates.Price{PerRequest: new("0.25")}})
 	x := &Call{
 		request: request{id: uuid.NewString(), startedAt: time.Now(), release: h.rt.release},
 		family:  wire.File, callIdentity: callIdentity{actor: "api_key_resource", keyID: h.keyID},
-		retainedAdmission: &RetainedAdmissionPlan{attempt: p.attempt, billing: retainedPriced},
+		retainedAdmission: &RetainedAdmissionPlan{attempt: p.Attempt, billing: retainedPriced},
 	}
 	id := uuid.New()
 	resource := &resources.Resource{UUID: id, ID: resources.LocalID("vector_store", id), Kind: "vector_store", UpstreamID: "store-native"}
@@ -227,7 +227,7 @@ func TestRetainedListBindingFailureDoesNotSettleProviderSuccess(t *testing.T) {
 		t.Fatal("could not claim half-open probe")
 	}
 	p.Hold = &dispatchHold{provider: p.Provider.ID, probed: probed}
-	p.attempt.Price = rates.NewRoutingPrice(rates.RoutingPrice{Price: rates.Price{PerRequest: new("0.25")}})
+	p.Attempt.Price = rates.NewRoutingPrice(rates.RoutingPrice{Price: rates.Price{PerRequest: new("0.25")}})
 	x := &Call{
 		request: request{id: uuid.NewString(), startedAt: time.Now(), release: h.rt.release},
 		family:  wire.File, callIdentity: callIdentity{actor: "api_key_resource", keyID: h.keyID},

@@ -17,6 +17,7 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
 	"github.com/tyk-swe/olp/internal/gateway/pinned"
 	"github.com/tyk-swe/olp/internal/gateway/refs"
+	"github.com/tyk-swe/olp/internal/gateway/surface/resourcehttp"
 	"github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/resources"
 	"github.com/tyk-swe/olp/internal/resources/batches/upstream"
@@ -111,7 +112,7 @@ func (s stateSurface) relayBatch(w http.ResponseWriter, r *http.Request, use ker
 		if cancel {
 			path += ":cancel"
 		}
-		body, exchange, e := s.pinned.ReadPinnedResource(ctx, x, p, pinned.PinnedResourceRequest{
+		body, exchange, e := s.pinned.ReadPinnedResource(ctx, x, p, resourcehttp.PinnedResourceRequest{
 			Method: method, Path: path,
 			AddressMessage: "The Gemini batch address could not be resolved.", ReadMessage: "The Gemini batch response could not be read.",
 			NotFound: func() *fault.Error {

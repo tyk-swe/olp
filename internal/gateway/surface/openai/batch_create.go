@@ -331,7 +331,7 @@ func openAIBatchBody(source oif.Document, upstreamFile string, p *kernel.Pin, wi
 }
 
 func (s surface) submitBatch(ctx context.Context, x *kernel.Call, authority keyauthority.Authority, p *kernel.Pin, request batchCreateRequest, plan batchPlan) (*resources.Resource, *kernel.PinnedExchange, *fault.Error) {
-	submission, e := s.pinned.BeginBatch(ctx, x, authority.ID, p, pinned.BatchIntent{
+	submission, e := s.pinned.BeginBatch(ctx, s.kernel.BatchAccount(x, p), pinned.BatchIntent{
 		ResourceID: plan.id, Kind: plan.kind, Adapter: plan.adapter, Surface: batches.SurfaceOpenAI,
 		Operation: request.operation, Window: plan.window.Length, Expected: plan.expected, Submission: plan.submission,
 		Source: request.source, Body: request.source.Bytes(), Effective: plan.body, Serving: plan.serving,

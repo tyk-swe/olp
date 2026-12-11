@@ -75,7 +75,7 @@ func decoded[T any](t *testing.T, raw []byte) T {
 
 func TestBedrockPlanNamesTheRoleModelAndOneIdempotencyTokenForTheJob(t *testing.T) {
 	t.Parallel()
-	pin := &kernel.Pin{Model: "provider-model", Provider: routing.Provider{Identity: config.Identity[string]{Kind: connectors.KindBedrock, ProfileID: "bedrock-batch-inference", ProfileRevision: connectors.ProfileRevision, CloudRegion: "us-east-1", BatchStorage: storage()}}}
+	pin := &kernel.Pin{Binding: pinned.Binding{Model: "provider-model", Provider: routing.Provider{Identity: config.Identity[string]{Kind: connectors.KindBedrock, ProfileID: "bedrock-batch-inference", ProfileRevision: connectors.ProfileRevision, CloudRegion: "us-east-1", BatchStorage: storage()}}}}
 	input := request{InputURI: "s3://jobs/in/a.jsonl", OutputURIPrefix: "s3://jobs/out/run/", DisplayName: "nightly", TimeoutHours: 48}
 	plan, err := planJob(pin, connectors.BatchBedrock, input)
 	if err != nil {
@@ -97,7 +97,7 @@ func TestBedrockPlanNamesTheRoleModelAndOneIdempotencyTokenForTheJob(t *testing.
 
 func TestVertexPlanLabelsTheJobWithItsSubmissionAndDefaultsTheName(t *testing.T) {
 	t.Parallel()
-	pin := &kernel.Pin{Model: "models/provider-model", Provider: routing.Provider{Identity: config.Identity[string]{Kind: connectors.KindVertexAI, ProfileID: "vertex-batch-prediction", ProfileRevision: connectors.ProfileRevision, CloudRegion: "us-central1", CloudProject: "project-1"}}}
+	pin := &kernel.Pin{Binding: pinned.Binding{Model: "models/provider-model", Provider: routing.Provider{Identity: config.Identity[string]{Kind: connectors.KindVertexAI, ProfileID: "vertex-batch-prediction", ProfileRevision: connectors.ProfileRevision, CloudRegion: "us-central1", CloudProject: "project-1"}}}}
 	input := request{InputURI: "gs://jobs/in/a.jsonl", OutputURIPrefix: "gs://jobs/out/run/"}
 	plan, err := planJob(pin, connectors.BatchVertex, input)
 	if err != nil {
@@ -115,7 +115,7 @@ func TestVertexPlanLabelsTheJobWithItsSubmissionAndDefaultsTheName(t *testing.T)
 	if plan.window != pinned.DefaultBatchCompletionWindow || !strings.HasSuffix(plan.endpoint, "/batchPredictionJobs") {
 		t.Fatalf("window %s, endpoint %s", plan.window, plan.endpoint)
 	}
-	if _, err := planJob(&kernel.Pin{Model: "provider-model", Provider: routing.Provider{Identity: config.Identity[string]{Kind: connectors.KindVertexAI, ProfileID: "vertex-batch-prediction", ProfileRevision: connectors.ProfileRevision}}}, connectors.BatchVertex, input); err == nil {
+	if _, err := planJob(&kernel.Pin{Binding: pinned.Binding{Model: "provider-model", Provider: routing.Provider{Identity: config.Identity[string]{Kind: connectors.KindVertexAI, ProfileID: "vertex-batch-prediction", ProfileRevision: connectors.ProfileRevision}}}}, connectors.BatchVertex, input); err == nil {
 		t.Fatal("a Vertex provider without a project and location produced a job address")
 	}
 }

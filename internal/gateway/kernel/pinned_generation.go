@@ -19,15 +19,15 @@ func (s *Server) ReserveGeneration(ctx context.Context, x *Call, authority keyau
 
 func (s *Server) GatePinnedGeneration(ctx context.Context, x *Call, p *Pin, operation string, replyBound int64) *fault.Error {
 	x.pinnedSlot = &p.Slot
-	p.attempt.Price = s.deps.Runtime.RoutingInputs().Price(string(p.Provider.Kind), p.Provider.ID, p.Provider.VendorID, p.Model, operation, s.Now())
-	p.attempt.Discount = s.deps.Runtime.RoutingInputs().Discount(string(p.Provider.Kind), p.Provider.ID, p.Provider.VendorID, s.Now())
+	p.Attempt.Price = s.deps.Runtime.RoutingInputs().Price(string(p.Provider.Kind), p.Provider.ID, p.Provider.VendorID, p.Model, operation, s.Now())
+	p.Attempt.Discount = s.deps.Runtime.RoutingInputs().Discount(string(p.Provider.Kind), p.Provider.ID, p.Provider.VendorID, s.Now())
 	deadline, _ := ctx.Deadline()
-	gate := s.gateAttempt(ctx, x, p.attempt, &p.Provider, &p.Slot, quota.GenerationDemand(x.estimate, replyBound, 1), deadline)
+	gate := s.gateAttempt(ctx, x, p.Attempt, &p.Provider, &p.Slot, quota.GenerationDemand(x.estimate, replyBound, 1), deadline)
 	if gate.verdict != gateAdmitted {
 		return gateError(gate)
 	}
 	p.Hold = gate.hold
-	x.attempts, x.budget = []routing.Attempt{p.attempt}, 1
+	x.attempts, x.budget = []routing.Attempt{p.Attempt}, 1
 	return nil
 }
 

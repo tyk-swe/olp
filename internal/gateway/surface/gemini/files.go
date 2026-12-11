@@ -17,6 +17,7 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
 	"github.com/tyk-swe/olp/internal/gateway/pinned"
+	"github.com/tyk-swe/olp/internal/gateway/surface/resourcehttp"
 	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/resources"
 	"github.com/tyk-swe/olp/internal/routing"
@@ -96,7 +97,7 @@ func (s stateSurface) fileCall(w http.ResponseWriter, r *http.Request, use kerne
 
 func (s stateSurface) getFile(w http.ResponseWriter, r *http.Request) {
 	s.fileCall(w, r, kernel.RetainedRetrieval, func(ctx context.Context, x *kernel.Call, _ keyauthority.Authority, res *resources.Resource, p *kernel.Pin) *fault.Error {
-		body, exchange, e := s.pinned.ReadPinnedResource(ctx, x, p, pinned.PinnedResourceRequest{
+		body, exchange, e := s.pinned.ReadPinnedResource(ctx, x, p, resourcehttp.PinnedResourceRequest{
 			Method: http.MethodGet, Path: "files/" + url.PathEscape(res.UpstreamID),
 			AddressMessage: "The Gemini file address could not be resolved.", ReadMessage: "The Gemini file response could not be read.",
 			NotFound: func() *fault.Error {
@@ -146,7 +147,7 @@ func (s stateSurface) deleteFile(w http.ResponseWriter, r *http.Request) {
 				return err
 			}
 		}
-		exchange, e := s.pinned.DoPinnedResource(ctx, x, p, pinned.PinnedResourceRequest{
+		exchange, e := s.pinned.DoPinnedResource(ctx, x, p, resourcehttp.PinnedResourceRequest{
 			Method: http.MethodDelete, Path: "files/" + url.PathEscape(res.UpstreamID), AddressMessage: "The Gemini file address could not be resolved.",
 			NotFound: func() *fault.Error {
 				return s.pinned.TombstoneNotFound(ctx, res.ID, fault.NotFoundError("not_found", "No Gemini file with this name exists for this key."), nil)
@@ -212,7 +213,7 @@ func (s stateSurface) downloadFile(w http.ResponseWriter, r *http.Request) {
 			return kernel.UpstreamError(failure)
 		}
 		defer func() { _ = resp.Body.Close() }()
-		return s.pinned.DeliverStagedResponse(ctx, w, x, resp, pinned.StagedDownload{
+		return s.pinned.DeliverStagedResponse(ctx, w, x, resp, resourcehttp.StagedDownload{
 			Spool:              s.spool,
 			Filename:           "gemini-file",
 			DefaultContentType: "application/octet-stream",

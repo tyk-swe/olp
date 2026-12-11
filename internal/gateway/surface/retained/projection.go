@@ -23,6 +23,7 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
 	"github.com/tyk-swe/olp/internal/gateway/pinned"
 	"github.com/tyk-swe/olp/internal/gateway/refs"
+	"github.com/tyk-swe/olp/internal/gateway/surface/resourcehttp"
 	"github.com/tyk-swe/olp/internal/resources"
 )
 
@@ -44,13 +45,13 @@ func projectionError(exchange *kernel.PinnedExchange, err error) *fault.Error {
 	return fault.ServerError(http.StatusBadGateway, "provider_protocol_error", "The provider response contained an unbound resource identity.")
 }
 
-func BodyDigest(p *pinned.Service) func(retained.Endpoint, string, []byte, string) ([]byte, *fault.Error) {
+func BodyDigest(p *resourcehttp.Service) func(retained.Endpoint, string, []byte, string) ([]byte, *fault.Error) {
 	return func(e retained.Endpoint, slug string, body []byte, contentType string) ([]byte, *fault.Error) {
 		return bodyDigest(p, e, slug, body, contentType)
 	}
 }
 
-func bodyDigest(p *pinned.Service, e retained.Endpoint, slug string, body []byte, contentType string) ([]byte, *fault.Error) {
+func bodyDigest(p *resourcehttp.Service, e retained.Endpoint, slug string, body []byte, contentType string) ([]byte, *fault.Error) {
 	if !strings.HasPrefix(contentType, "multipart/") {
 		return p.RetainedSubmissionDigest(e, slug, body)
 	}

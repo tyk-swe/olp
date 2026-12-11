@@ -8,8 +8,8 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
-	"github.com/tyk-swe/olp/internal/gateway/pinned"
 	"github.com/tyk-swe/olp/internal/gateway/quota"
+	"github.com/tyk-swe/olp/internal/gateway/surface/resourcehttp"
 	"github.com/tyk-swe/olp/internal/media"
 	"github.com/tyk-swe/olp/internal/media/jobs"
 	"github.com/tyk-swe/olp/internal/media/transport"
@@ -24,13 +24,13 @@ type Deps struct {
 
 type surface struct {
 	kernel    *kernel.Server
-	pinned    *pinned.Service
+	pinned    *resourcehttp.Service
 	deps      *Deps
 	spool     *staging.Spool
 	admission *quota.Admission
 }
 
-func Register(k *kernel.Server, service *pinned.Service, mux *http.ServeMux, deps *Deps, spool *staging.Spool, admission *quota.Admission) {
+func Register(k *kernel.Server, service *resourcehttp.Service, mux *http.ServeMux, deps *Deps, spool *staging.Spool, admission *quota.Admission) {
 	if deps == nil {
 		return
 	}

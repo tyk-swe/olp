@@ -7,7 +7,6 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/code"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
 	"github.com/tyk-swe/olp/internal/gateway/models"
-	"github.com/tyk-swe/olp/internal/gateway/pinned"
 	"github.com/tyk-swe/olp/internal/gateway/surface/anthropic"
 	"github.com/tyk-swe/olp/internal/gateway/surface/batches"
 	"github.com/tyk-swe/olp/internal/gateway/surface/bedrock"
@@ -18,13 +17,14 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/surface/openai"
 	"github.com/tyk-swe/olp/internal/gateway/surface/passthrough"
 	"github.com/tyk-swe/olp/internal/gateway/surface/realtime"
+	"github.com/tyk-swe/olp/internal/gateway/surface/resourcehttp"
 	"github.com/tyk-swe/olp/internal/gateway/surface/retained"
 	"github.com/tyk-swe/olp/internal/gateway/surface/retrieval"
 	"github.com/tyk-swe/olp/internal/gateway/traces"
 )
 
 func Register(k *kernel.Server, mux *http.ServeMux, deps kernel.Dependencies, mediaDeps *media.Deps, traceStore *traces.Store) {
-	pins := pinned.New(k, deps)
+	pins := resourcehttp.New(k, deps.Staging, deps.Uploads)
 	catalog := models.New(models.Dependencies{
 		Gate:     k.Gate,
 		Begin:    k.BeginRelease,

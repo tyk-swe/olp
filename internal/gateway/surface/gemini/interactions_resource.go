@@ -9,6 +9,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/protocols/gemini"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
+	"github.com/tyk-swe/olp/internal/gateway/pinned"
 	"github.com/tyk-swe/olp/internal/gateway/refs"
 	"github.com/tyk-swe/olp/internal/resources"
 	"github.com/tyk-swe/olp/internal/routing"
@@ -161,7 +162,7 @@ func (t turn) pinStored(ctx context.Context, interaction stored) (*kernel.Pin, *
 	}
 	pin, retained, e := t.kernel.ResolveResource(ctx, t.x, t.authority, interaction.resource, "generation", use)
 	if e != nil || retained == nil || retained.Slug != interaction.route.Slug || !t.supports(&pin.Provider, pin.Model) {
-		return pin, kernel.PinUnavailable()
+		return pin, pinned.PinUnavailable()
 	}
 	return pin, t.kernel.GatePinnedRetrieval(ctx, t.x, pin)
 }
@@ -173,7 +174,7 @@ func (t turn) storedURL(pin *kernel.Pin, interaction stored, asked controls) (st
 	}
 	endpoint, err := pin.Provider.Connector().InteractionsURL(interaction.upstream, action)
 	if err != nil {
-		return "", kernel.PinUnavailable()
+		return "", pinned.PinUnavailable()
 	}
 	if t.r.Method != http.MethodGet || len(asked.forward) == 0 {
 		return endpoint, nil

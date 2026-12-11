@@ -21,7 +21,7 @@ func (s *Server) HoldSessionExposure(keyID string, until time.Time) {
 }
 
 func (s *Server) ReservePinSessionDebit(ctx context.Context, x *Call, authority keyauthority.Authority, p *Pin, supply []quota.CappedOwner) *fault.Error {
-	return s.reserveSessionDebit(ctx, x, authority, p.attempt, supply)
+	return s.reserveSessionDebit(ctx, x, authority, p.Attempt, supply)
 }
 
 func (s *Server) reserveSessionDebit(ctx context.Context, x *Call, authority keyauthority.Authority, attempt routing.Attempt, supply []quota.CappedOwner) *fault.Error {

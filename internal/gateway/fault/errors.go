@@ -191,3 +191,7 @@ func Request(err error) *Error {
 	}
 	return InvalidRequest("invalid_request", err.Error(), nil)
 }
+
+func PolicyUnavailable(code, message string) *Error {
+	return &Error{Status: http.StatusUnprocessableEntity, Type: "invalid_request_error", Code: code, Message: message}
+}

@@ -129,7 +129,7 @@ func (x *Call) JoinLease(lease *admission.Lease) {
 
 func (x *Call) bindRetainedAdmission(p *Pin, plan RetainedAdmissionPlan) {
 	x.retainedAdmission = &plan
-	p.attempt = plan.attempt
+	p.Attempt = plan.attempt
 }
 
 func (s *Server) AdmitRetainedRequest(ctx context.Context, x *Call, a keyauthority.Authority, p *Pin, route *routing.Route, deferred bool) *fault.Error {
@@ -149,7 +149,7 @@ func (s *Server) AdmitRetainedRequest(ctx context.Context, x *Call, a keyauthori
 
 func (s *Server) PrepareRetainedAdmission(x *Call, p *Pin, deferred bool) (RetainedAdmissionPlan, *fault.Error) {
 	if p.Provider.CredentialSource == "caller" {
-		return RetainedAdmissionPlan{}, PolicyUnavailable("unsupported_provider_credentials", "Retained resources require managed provider credentials.")
+		return RetainedAdmissionPlan{}, fault.PolicyUnavailable("unsupported_provider_credentials", "Retained resources require managed provider credentials.")
 	}
 	if deferred {
 		if err := s.retainedUnboundedLimits(x, p); err != nil {
@@ -162,7 +162,7 @@ func (s *Server) PrepareRetainedAdmission(x *Call, p *Pin, deferred bool) (Retai
 	if x.routingInputs == nil || x.request.startedAt.Sub(x.routingInputs.RefreshedAt()) > signals.PerformanceMaxAge {
 		return RetainedAdmissionPlan{}, fault.ServerError(http.StatusServiceUnavailable, "pricing_unavailable", "Current resource pricing is unavailable; retry shortly.")
 	}
-	attempt := p.attempt
+	attempt := p.Attempt
 	attempt.Price = x.routingInputs.Price(string(p.Provider.Kind), p.Provider.ID, p.Provider.VendorID, p.Model, x.OperationName(), x.request.startedAt)
 	attempt.Discount = x.routingInputs.Discount(string(p.Provider.Kind), p.Provider.ID, p.Provider.VendorID, x.request.startedAt)
 	if x.retained.use == RetainedHousekeeping {
@@ -182,7 +182,7 @@ func (s *Server) reserveRetainedCost(ctx context.Context, x *Call, p *Pin, route
 	if x.lease == nil || !x.costBudgeted(x.authority) {
 		return nil
 	}
-	bounds := x.attemptBounds(p.attempt)
+	bounds := x.attemptBounds(p.Attempt)
 	if bounds.Cost.IsZero() && bounds.Charge.IsZero() {
 		return nil
 	}
@@ -249,7 +249,7 @@ func (x *Call) BindRetainedRead(p *Pin, route *routing.Route, plan RetainedAdmis
 
 func (s *Server) ReserveRetainedReadCost(ctx context.Context, x *Call, p *Pin, route *routing.Route) (rates.Cost, rates.Cost, *fault.Error) {
 	s.refreshCommitments(x)
-	bounds := x.attemptBounds(p.attempt)
+	bounds := x.attemptBounds(p.Attempt)
 	return bounds.Cost, bounds.Charge, s.reserveRetainedCost(ctx, x, p, route)
 }
 

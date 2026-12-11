@@ -9,7 +9,7 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
 	"github.com/tyk-swe/olp/internal/gateway/models"
-	"github.com/tyk-swe/olp/internal/gateway/pinned"
+	"github.com/tyk-swe/olp/internal/gateway/surface/resourcehttp"
 	"github.com/tyk-swe/olp/internal/gateway/traces"
 	"github.com/tyk-swe/olp/internal/platform/staging"
 	"github.com/tyk-swe/olp/internal/resources"
@@ -18,12 +18,12 @@ import (
 
 type RetainedHooks struct {
 	DigestBody func(e retained.Endpoint, slug string, body []byte, contentType string) ([]byte, *fault.Error)
-	Dispatch   func(w http.ResponseWriter, r *http.Request, req pinned.RetainedDispatchRequest) int
+	Dispatch   func(w http.ResponseWriter, r *http.Request, req resourcehttp.RetainedDispatchRequest) int
 }
 
 type surface struct {
 	kernel     *kernel.Server
-	pinned     *pinned.Service
+	pinned     *resourcehttp.Service
 	store      *resources.Store
 	contracts  *resources.ContractStore
 	lifecycle  *resources.LifecycleStore
@@ -34,7 +34,7 @@ type surface struct {
 	retained   RetainedHooks
 }
 
-func Register(k *kernel.Server, service *pinned.Service, mux *http.ServeMux, deps kernel.Dependencies, catalog *models.Handler, traceStore *traces.Store, hooks RetainedHooks) {
+func Register(k *kernel.Server, service *resourcehttp.Service, mux *http.ServeMux, deps kernel.Dependencies, catalog *models.Handler, traceStore *traces.Store, hooks RetainedHooks) {
 	mux.Handle("POST /v1/delegations", newDelegationHandler(delegationDeps{
 		Gate:  k.Gate,
 		Keys:  deps.Runtime,

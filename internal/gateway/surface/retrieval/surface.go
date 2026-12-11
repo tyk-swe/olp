@@ -6,22 +6,22 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
-	"github.com/tyk-swe/olp/internal/gateway/pinned"
+	"github.com/tyk-swe/olp/internal/gateway/surface/resourcehttp"
 	"github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/resources"
 )
 
 type surface struct {
 	kernel *kernel.Server
-	pinned *pinned.Service
+	pinned *resourcehttp.Service
 	store  *resources.Store
 }
 
-func Handler(k *kernel.Server, service *pinned.Service, store *resources.Store) http.HandlerFunc {
+func Handler(k *kernel.Server, service *resourcehttp.Service, store *resources.Store) http.HandlerFunc {
 	return surface{kernel: k, pinned: service, store: store}.query
 }
 
-func Register(k *kernel.Server, service *pinned.Service, mux *http.ServeMux, store *resources.Store) {
+func Register(k *kernel.Server, service *resourcehttp.Service, mux *http.ServeMux, store *resources.Store) {
 	if store == nil {
 		return
 	}

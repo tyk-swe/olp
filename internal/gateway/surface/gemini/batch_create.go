@@ -85,7 +85,7 @@ func bindInputFile(input batchInput, file *resources.Resource) (batchInput, *fau
 		Manifest batch.Manifest `json:"batch_manifest"`
 	}
 	if json.Unmarshal(file.Metadata, &metadata) != nil || metadata.Manifest.Adapter != batch.GeminiNativeManifest || metadata.Manifest.LineCount < 1 || metadata.Manifest.ManifestDigest == "" {
-		return batchInput{}, kernel.PolicyUnavailable("target_capability", "File-backed Gemini batches require qualified JSONL uploaded in one complete final chunk.")
+		return batchInput{}, fault.PolicyUnavailable("target_capability", "File-backed Gemini batches require qualified JSONL uploaded in one complete final chunk.")
 	}
 	upstreamFile := "files/" + file.UpstreamID
 	rewritten, err := rewriteInputFile(input.Upstream, upstreamFile)
@@ -108,7 +108,7 @@ func (s stateSurface) submit(ctx context.Context, x *kernel.Call, authority keya
 	if endpointErr != nil {
 		return nil, nil, fault.ServerError(http.StatusBadGateway, "upstream_error", "The Gemini batch address could not be resolved.")
 	}
-	submission, err := s.pinned.BeginBatch(ctx, x, authority.ID, p, pinned.BatchIntent{
+	submission, err := s.pinned.BeginBatch(ctx, s.kernel.BatchAccount(x, p), pinned.BatchIntent{
 		Kind: resources.KindGeminiBatch, Adapter: connectors.BatchGemini, Surface: batches.SurfaceGemini,
 		Operation: wire.LineGeneration, Window: 48 * time.Hour, Expected: input.Expected,
 		Submission: batchSubmission(localInputFile, upstreamFile), Source: source, Body: input.Body, Effective: input.Upstream,

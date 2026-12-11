@@ -42,7 +42,7 @@ func (p *streamContextPeer) CloseNow() error {
 type DuplexOpener func(ctx context.Context, auth *transport.Auth, cfg connectors.Config, secret []byte, client *http.Client) (DuplexPeer, egress.Sensitive, error)
 
 func (s *Server) DialCustomDuplex(ctx context.Context, x *Call, p *Pin, endpoint string, open DuplexOpener, classifyErr func(error) (string, *fault.Error)) (DuplexPeer, *fault.Error) {
-	fact := s.newFact(x, p.attempt, p.Slot, len(x.facts)+1, &p.Provider)
+	fact := s.newFact(x, p.Attempt, p.Slot, len(x.facts)+1, &p.Provider)
 	fact.Mode = "realtime"
 	if p.Hold != nil {
 		fact.Budgets = p.Hold.budgets
@@ -58,7 +58,7 @@ func (s *Server) DialCustomDuplex(ctx context.Context, x *Call, p *Pin, endpoint
 		return finish(ClassConnect, fault.ServerError(http.StatusBadGateway, "upstream_error", "The provider address is not permitted."))
 	}
 	dialCtx, cancel := context.WithCancel(ctx)
-	dialTimer := time.AfterFunc(p.attempt.Timeout, cancel)
+	dialTimer := time.AfterFunc(p.Attempt.Timeout, cancel)
 	peer, err := s.openCustomDuplex(dialCtx, x, p, open)
 	dialTimer.Stop()
 	if err != nil {
@@ -77,7 +77,7 @@ func (s *Server) DialCustomDuplex(ctx context.Context, x *Call, p *Pin, endpoint
 	x.facts = append(x.facts, fact)
 	x.dispatched = true
 	if p.Hold != nil {
-		x.holds.Spend(p.Hold.budgets, x.attemptBounds(p.attempt))
+		x.holds.Spend(p.Hold.budgets, x.attemptBounds(p.Attempt))
 	}
 	return &streamContextPeer{DuplexPeer: peer, cancel: cancel}, nil
 }
@@ -97,7 +97,7 @@ func (s *Server) openCustomDuplex(ctx context.Context, x *Call, p *Pin, open Dup
 }
 
 func (s *Server) RealtimeDial(ctx context.Context, x *Call, p *Pin, endpoint string) (*websocket.Conn, *fault.Error) {
-	fact := s.newFact(x, p.attempt, p.Slot, len(x.facts)+1, &p.Provider)
+	fact := s.newFact(x, p.Attempt, p.Slot, len(x.facts)+1, &p.Provider)
 	fact.Mode = "realtime"
 	state := attemptState{parent: ctx, classifier: upstream.Classifier{Declared: p.Provider.Connector().Classification()}}
 	ctx = httptrace.WithClientTrace(ctx, state.trace())
@@ -122,7 +122,7 @@ func (s *Server) RealtimeDial(ctx context.Context, x *Call, p *Pin, endpoint str
 	}
 	x.dispatched = x.dispatched || state.dispatched.Load()
 	if state.dispatched.Load() && p.Hold != nil {
-		x.holds.Spend(p.Hold.budgets, x.attemptBounds(p.attempt))
+		x.holds.Spend(p.Hold.budgets, x.attemptBounds(p.Attempt))
 	}
 	if err != nil {
 		status := 0
@@ -366,7 +366,7 @@ type SessionCreateResult struct {
 }
 
 func (s *Server) BeginSessionCreate(ctx, createCtx context.Context, x *Call, p *Pin, mode, endpoint, contentType, accept string, body []byte) (SessionCreateResult, *fault.Error) {
-	fact := s.newFact(x, p.attempt, p.Slot, len(x.facts)+1, &p.Provider)
+	fact := s.newFact(x, p.Attempt, p.Slot, len(x.facts)+1, &p.Provider)
 	fact.Mode = mode
 	if p.Hold != nil {
 		fact.Budgets = p.Hold.budgets
@@ -396,7 +396,7 @@ func (s *Server) BeginSessionCreate(ctx, createCtx context.Context, x *Call, p *
 	resp, err := client.Do(req)
 	x.dispatched = x.dispatched || state.dispatched.Load() || resp != nil
 	if x.dispatched && p.Hold != nil {
-		x.holds.Spend(p.Hold.budgets, x.attemptBounds(p.attempt))
+		x.holds.Spend(p.Hold.budgets, x.attemptBounds(p.Attempt))
 	}
 	if err != nil {
 		return s.classifySessionSendError(x, fact, state)

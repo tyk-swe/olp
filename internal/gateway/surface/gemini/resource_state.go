@@ -12,6 +12,7 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
 	"github.com/tyk-swe/olp/internal/gateway/pinned"
+	"github.com/tyk-swe/olp/internal/gateway/surface/resourcehttp"
 	"github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/resources"
 )
@@ -32,16 +33,16 @@ func (s stateSurface) stateResourceCall(w http.ResponseWriter, r *http.Request, 
 		Missing:    "No Gemini " + descriptor.noun + " with this name exists for this key.",
 		Unreadable: "The Gemini " + descriptor.noun + " mapping could not be read.",
 	}
-	s.pinned.ServeResource(w, r, descriptor.family, true, s.kernel.StateBegin, func(ctx context.Context, x *kernel.Call, key authority.Authority) (pinned.ResourceTarget, *fault.Error) {
+	s.pinned.ServeResource(w, r, descriptor.family, true, s.kernel.StateBegin, func(ctx context.Context, x *kernel.Call, key authority.Authority) (resourcehttp.ResourceTarget, *fault.Error) {
 		target, err := s.pinned.ResolveStateResource(ctx, x, key, lookup, "gemini", use)
 		if err != nil {
-			return pinned.ResourceTarget{}, err
+			return resourcehttp.ResourceTarget{}, err
 		}
 		if target.Route.Fidelity.Strict() {
-			return pinned.ResourceTarget{}, kernel.PolicyUnavailable("target_capability", "Strict routes do not serve Gemini "+descriptor.plural+".")
+			return resourcehttp.ResourceTarget{}, fault.PolicyUnavailable("target_capability", "Strict routes do not serve Gemini "+descriptor.plural+".")
 		}
 		return target, nil
-	}, func(ctx context.Context, x *kernel.Call, key authority.Authority, target pinned.ResourceTarget) *fault.Error {
+	}, func(ctx context.Context, x *kernel.Call, key authority.Authority, target resourcehttp.ResourceTarget) *fault.Error {
 		return op(ctx, x, key, target.Resource, target.Pin)
 	})
 }

@@ -6,9 +6,9 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/tyk-swe/olp/internal/gateway/fault"
-	"github.com/tyk-swe/olp/internal/gateway/kernel"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
 	"github.com/tyk-swe/olp/internal/resources"
 )
@@ -39,7 +39,7 @@ func TestListedResourcePageSkipsStaleRowsAndRefills(t *testing.T) {
 	authorize := func(row *resources.Resource) *fault.Error {
 		switch {
 		case strings.HasPrefix(row.ID, "stale"):
-			return kernel.PinUnavailable()
+			return PinUnavailable()
 		case strings.HasPrefix(row.ID, "hidden"):
 			return fault.NotFoundError("not_found", "No resource with this identifier exists for this key.")
 		case row.ID == "broken-1":
@@ -103,7 +103,7 @@ func TestListedResourcePageSkipsStaleRowsAndRefills(t *testing.T) {
 			denied[i] = &resources.Resource{ID: fmt.Sprintf("stale-%d", i)}
 		}
 		fetch := fetchFrom(append(denied, &resources.Resource{ID: "valid-1"}))
-		server := New(nil, kernel.Dependencies{Digester: secrets.NewAuthKey(make([]byte, 32), "test-installation")})
+		server := New(Stores{}, secrets.NewAuthKey(make([]byte, 32), "test-installation"), nil, time.Now, 0)
 		page, cursor, err := server.ListedResourcePage("key-a", "pageToken", 2, "", fetch, authorize)
 		if err != nil || len(page) != 0 || cursor == "" || strings.Contains(cursor, "stale-") {
 			t.Fatalf("first page = %v cursor=%q err=%v, want empty page with an opaque continuation", ids(page), cursor, err)

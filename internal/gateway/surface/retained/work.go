@@ -194,7 +194,7 @@ func (q retainedWorkRequest) route() (*routing.Route, *fault.Error) {
 		return nil, fault.PermissionError("route_forbidden", "The API key cannot use this route.")
 	}
 	if !slices.Contains(route.Operations, q.work.operation) {
-		return nil, kernel.PolicyUnavailable("operation_unavailable", "The route does not allow this operation.")
+		return nil, fault.PolicyUnavailable("operation_unavailable", "The route does not allow this operation.")
 	}
 	if err := q.x.GuardrailSurfaceGate(route); err != nil {
 		return nil, err

@@ -15,6 +15,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/gateway/events"
 	"github.com/tyk-swe/olp/internal/gateway/health"
+	"github.com/tyk-swe/olp/internal/gateway/pinned"
 	"github.com/tyk-swe/olp/internal/gateway/quota"
 	"github.com/tyk-swe/olp/internal/gateway/workflow"
 	"github.com/tyk-swe/olp/internal/guardrails"
@@ -560,7 +561,7 @@ func RetainedPageFixture(t *testing.T) (*Server, *Call, authority.Authority, *ro
 	route := &routing.Route{Slug: "tuning"}
 	prepare := func(model string) (*Pin, RetainedAdmissionPlan) {
 		t.Helper()
-		pin := &Pin{Provider: provider, Model: model, attempt: routing.Attempt{ProviderID: provider.ID, UpstreamModel: model}}
+		pin := &Pin{Binding: pinned.Binding{Provider: provider, Model: model, Attempt: routing.Attempt{ProviderID: provider.ID, UpstreamModel: model}}}
 		admission, err := s.PrepareRetainedAdmission(x, pin, false)
 		if err != nil {
 			t.Fatal(err)

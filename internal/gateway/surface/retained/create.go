@@ -11,8 +11,8 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/retained"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
-	"github.com/tyk-swe/olp/internal/gateway/pinned"
 	"github.com/tyk-swe/olp/internal/gateway/refs"
+	"github.com/tyk-swe/olp/internal/gateway/surface/resourcehttp"
 	"github.com/tyk-swe/olp/internal/resources"
 	"github.com/tyk-swe/olp/internal/routing"
 )
@@ -74,7 +74,7 @@ func (q retainedRequest) create() {
 		return
 	}
 	defer s.pinned.SettleFence(q.r.Context(), lifecycle.Close)
-	end.status = s.dispatch(q.reply.w, q.r.WithContext(ctx), pinned.RetainedDispatchRequest{
+	end.status = s.dispatch(q.reply.w, q.r.WithContext(ctx), resourcehttp.RetainedDispatchRequest{
 		Call: q.x, Pin: pin, Endpoint: e, Resource: lifecycle.Resource(), Parent: q.parent, URL: endpoint, Body: body, ContentType: contentType, Lifecycle: lifecycle, Fail: q.reply.fail,
 	})
 }
@@ -138,7 +138,7 @@ func (q retainedRequest) creationRoute(slug string) (*routing.Route, *fault.Erro
 		return nil, fault.PermissionError("route_forbidden", "The API key cannot use this route.")
 	}
 	if !slices.Contains(route.Operations, q.endpoint.Operation) {
-		return nil, kernel.PolicyUnavailable("operation_unavailable", "The route does not allow this operation.")
+		return nil, fault.PolicyUnavailable("operation_unavailable", "The route does not allow this operation.")
 	}
 	if err := q.x.GuardrailSurfaceGate(route); err != nil {
 		return nil, err

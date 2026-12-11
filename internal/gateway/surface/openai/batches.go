@@ -15,6 +15,7 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
 	"github.com/tyk-swe/olp/internal/gateway/pinned"
 	"github.com/tyk-swe/olp/internal/gateway/refs"
+	"github.com/tyk-swe/olp/internal/gateway/surface/resourcehttp"
 	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/resources"
 	"github.com/tyk-swe/olp/internal/resources/batches/upstream"
@@ -26,17 +27,17 @@ func (s surface) batchCall(w http.ResponseWriter, r *http.Request, use kernel.Re
 		Kind: refs.DurableKind(resources.KindBatch, r.PathValue("id")), ID: r.PathValue("id"),
 		Missing: "No batch with this identifier exists for this key.", Unreadable: "The batch mapping could not be read.",
 	}
-	s.pinned.ServeResource(w, r, wire.Batch, false, s.kernel.StateBegin, func(ctx context.Context, x *kernel.Call, key keyauthority.Authority) (pinned.ResourceTarget, *fault.Error) {
+	s.pinned.ServeResource(w, r, wire.Batch, false, s.kernel.StateBegin, func(ctx context.Context, x *kernel.Call, key keyauthority.Authority) (resourcehttp.ResourceTarget, *fault.Error) {
 		if lookup.Kind == resources.KindStrictBatch && !key.Policy.AllowProviderState {
-			return pinned.ResourceTarget{}, refs.ProviderStateForbidden()
+			return resourcehttp.ResourceTarget{}, refs.ProviderStateForbidden()
 		}
 		resource, contract, err := s.kernel.Refs.ReadDurable(ctx, lookup.Kind, key.ID, lookup.ID)
 		if err != nil {
-			return pinned.ResourceTarget{}, lookup.Fault(err)
+			return resourcehttp.ResourceTarget{}, lookup.Fault(err)
 		}
 		pin, route, failure := s.kernel.AdmitDurable(ctx, x, key, resource, contract, "batch", use)
-		return pinned.ResourceTarget{Resource: resource, Pin: pin, Route: route}, failure
-	}, func(ctx context.Context, x *kernel.Call, key keyauthority.Authority, target pinned.ResourceTarget) *fault.Error {
+		return resourcehttp.ResourceTarget{Resource: resource, Pin: pin, Route: route}, failure
+	}, func(ctx context.Context, x *kernel.Call, key keyauthority.Authority, target resourcehttp.ResourceTarget) *fault.Error {
 		return op(ctx, x, key, target.Resource, target.Pin, target.Route)
 	})
 }
@@ -190,7 +191,7 @@ func (s surface) batchRefresh(ctx context.Context, x *kernel.Call, res *resource
 }
 
 func (s surface) fetchBatch(ctx context.Context, x *kernel.Call, p *kernel.Pin, method, path string, body []byte) ([]byte, *kernel.PinnedExchange, *fault.Error) {
-	return s.pinned.ReadPinnedResource(ctx, x, p, pinned.PinnedResourceRequest{
+	return s.pinned.ReadPinnedResource(ctx, x, p, resourcehttp.PinnedResourceRequest{
 		Method: method, Path: path, Body: body, ContentType: "application/json",
 		NotFound: func() *fault.Error {
 			return fault.NotFoundError("not_found", "No batch with this identifier exists for this key.")
@@ -286,7 +287,7 @@ func vendorBatchRefusal(x *kernel.Call, route *routing.Route) *fault.Error {
 			continue
 		}
 		if reason, refused := vendors.BatchRefusalFor(provider.VendorID); refused {
-			return kernel.PolicyUnavailable("target_capability", reason)
+			return fault.PolicyUnavailable("target_capability", reason)
 		}
 	}
 	return nil
@@ -294,7 +295,7 @@ func vendorBatchRefusal(x *kernel.Call, route *routing.Route) *fault.Error {
 
 func strictBatchTargetRefusal(p *kernel.Pin) *fault.Error {
 	if p != nil && !p.Provider.Connector().NativeOpenAI() {
-		return kernel.PolicyUnavailable("target_capability",
+		return fault.PolicyUnavailable("target_capability",
 			"Strict routes serve files and batches only for OpenAI and Azure.")
 	}
 	return nil

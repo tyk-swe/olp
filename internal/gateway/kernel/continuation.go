@@ -9,6 +9,7 @@ import (
 
 	"github.com/tyk-swe/olp/internal/connectors/contracts/interaction"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
+	"github.com/tyk-swe/olp/internal/gateway/pinned"
 	"github.com/tyk-swe/olp/internal/gateway/refs"
 	"github.com/tyk-swe/olp/internal/resources"
 	"github.com/tyk-swe/olp/internal/routing"
@@ -53,15 +54,15 @@ func (s *Server) AuthorizeContinuation(ctx context.Context, x *Call, res *resour
 }
 func (s *Server) authorizeContinuationPin(ctx context.Context, x *Call, res *resources.Resource, state *refs.StoredContinuation, p *Pin) *fault.Error {
 	if !p.Provider.Enabled || !p.Slot.Allows(p.Model, res.RouteSlug, x.keyID) {
-		return PinUnavailable()
+		return pinned.PinUnavailable()
 	}
 	if p.Provider.Network != nil && p.Provider.Network.CredentialID != "" {
 		if _, err := s.providerNetworkSecret(ctx, x.request.release, &p.Provider); err != nil {
-			return PinUnavailable()
+			return pinned.PinUnavailable()
 		}
 	}
 	if p.Model != state.Binding || p.Provider.RevisionID != state.Receipt.Serving.RevisionID || p.Provider.ProfileID != state.Receipt.ProfileID || p.Provider.ProfileRevision != state.Receipt.ProfileRevision {
-		return PinUnavailable()
+		return pinned.PinUnavailable()
 	}
 	return nil
 }

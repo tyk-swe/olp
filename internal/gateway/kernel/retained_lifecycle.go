@@ -40,7 +40,7 @@ func (s *Server) GateRetainedSlot(ctx context.Context, x *Call, p *Pin, route *r
 		}
 		provider, slot = &copyProvider, &copySlot
 	}
-	gate := s.gateAttempt(ctx, x, p.attempt, provider, slot, quota.CombinedDemand(max(quota.ResourceEstimate, x.estimate)), s.Now().Add(time.Duration(route.OverallTimeout)*time.Millisecond))
+	gate := s.gateAttempt(ctx, x, p.Attempt, provider, slot, quota.CombinedDemand(max(quota.ResourceEstimate, x.estimate)), s.Now().Add(time.Duration(route.OverallTimeout)*time.Millisecond))
 	if gate.verdict != gateAdmitted {
 		return gateError(gate)
 	}
@@ -52,7 +52,7 @@ func (s *Server) GateRetainedSlot(ctx context.Context, x *Call, p *Pin, route *r
 // execution because this contract has no model usage observations.
 func (s *Server) RetainedControlPolicy(x *Call, p *Pin, route *routing.Route) *fault.Error {
 	if p.Provider.CredentialSource == "caller" {
-		return PolicyUnavailable("unsupported_provider_credentials", "Agent resources require managed provider credentials.")
+		return fault.PolicyUnavailable("unsupported_provider_credentials", "Agent resources require managed provider credentials.")
 	}
 	if x.routingInputs == nil && s.deps.Runtime != nil {
 		x.routingInputs = s.deps.Runtime.RoutingInputs()
@@ -60,11 +60,11 @@ func (s *Server) RetainedControlPolicy(x *Call, p *Pin, route *routing.Route) *f
 	if x.routingInputs == nil || x.request.startedAt.Sub(x.routingInputs.RefreshedAt()) > signals.PerformanceMaxAge {
 		return fault.ServerError(http.StatusServiceUnavailable, "pricing_unavailable", "Current resource pricing is unavailable; retry shortly.")
 	}
-	if p.attempt.Price == nil {
-		p.attempt.Price = x.routingInputs.Price(string(p.Provider.Kind), p.Provider.ID, p.Provider.VendorID, p.Model, x.OperationName(), x.request.startedAt)
+	if p.Attempt.Price == nil {
+		p.Attempt.Price = x.routingInputs.Price(string(p.Provider.Kind), p.Provider.ID, p.Provider.VendorID, p.Model, x.OperationName(), x.request.startedAt)
 	}
-	if p.attempt.Price != nil || x.AttemptCardRevisionForRoute(p.Provider.ID, route, x.request.startedAt) != nil {
-		return PolicyUnavailable("unsupported_pricing", "Agent resource control does not support priced execution. Use an unpriced resource route.")
+	if p.Attempt.Price != nil || x.AttemptCardRevisionForRoute(p.Provider.ID, route, x.request.startedAt) != nil {
+		return fault.PolicyUnavailable("unsupported_pricing", "Agent resource control does not support priced execution. Use an unpriced resource route.")
 	}
 	return nil
 }

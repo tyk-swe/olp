@@ -12,11 +12,11 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
-
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/gateway/events"
 	"github.com/tyk-swe/olp/internal/gateway/health"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
+	"github.com/tyk-swe/olp/internal/gateway/pinned"
 	"github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/resources"
 	"github.com/tyk-swe/olp/internal/routing"
@@ -168,7 +168,7 @@ func TestStrictRetainedResponseSettlesAfterNativeValidation(t *testing.T) {
 				nextProbe := afterCooldown.Add(health.CircuitOpenFor + time.Millisecond)
 				k.Now = func() time.Time { return nextProbe }
 				next := storedResponseTestCall(t, h, httptest.NewRecorder(), &route)
-				freshPin := &kernel.Pin{Provider: p.Provider, Target: p.Target, Model: p.Model, Slot: p.Slot}
+				freshPin := &kernel.Pin{Binding: pinned.Binding{Provider: p.Provider, Target: p.Target, Model: p.Model, Slot: p.Slot}}
 				if failure := k.ReserveStateAndSlot(ctx, next, next.Authority(), freshPin, &route); failure != nil {
 					t.Fatalf("previous attempt did not release its probe: %+v", failure)
 				}

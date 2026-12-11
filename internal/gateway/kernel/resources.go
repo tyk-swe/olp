@@ -11,6 +11,7 @@ import (
 	"github.com/tyk-swe/olp/internal/connectors"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
+	"github.com/tyk-swe/olp/internal/gateway/pinned"
 	"github.com/tyk-swe/olp/internal/gateway/quota"
 	"github.com/tyk-swe/olp/internal/gateway/refs"
 	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
@@ -23,22 +24,18 @@ const StateRouteHeader = "X-OLP-Route"
 
 const maxResourceList = 100
 
-func (p *Pin) Timeout() time.Duration { return p.attempt.Timeout }
+func (p *Pin) Timeout() time.Duration { return p.Attempt.Timeout }
 
 func (p *Pin) WithModel(model string) *Pin {
 	cp := *p
 	cp.Model = model
-	cp.attempt.UpstreamModel = model
+	cp.Attempt.UpstreamModel = model
 	return &cp
 }
 
 type Pin struct {
-	Target   routing.Target
-	Provider routing.Provider
-	attempt  routing.Attempt
-	Slot     routing.Slot
-	Model    string
-	Hold     *dispatchHold
+	pinned.Binding
+	Hold *dispatchHold
 }
 
 func ReadBounded(r io.Reader, limit int64) ([]byte, error) {
@@ -173,7 +170,7 @@ func (s *Server) SelectBoundPinSurface(ctx context.Context, x *Call, route *rout
 		gate := s.gateAttempt(ctx, x, attempt, &provider, slot, demand, deadline)
 		switch gate.verdict {
 		case gateAdmitted:
-			return &Pin{Target: target, Provider: provider, attempt: attempt, Slot: *slot, Model: attempt.UpstreamModel, Hold: gate.hold}, nil
+			return &Pin{Binding: pinned.Binding{Target: target, Provider: provider, Attempt: attempt, Slot: *slot, Model: attempt.UpstreamModel}, Hold: gate.hold}, nil
 		case gateRejected:
 			return nil, gate.rejection.Fault()
 		case gateExpired:

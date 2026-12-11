@@ -11,6 +11,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/retained"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
+	"github.com/tyk-swe/olp/internal/gateway/pinned"
 	"github.com/tyk-swe/olp/internal/resources"
 	"github.com/tyk-swe/olp/internal/routing"
 )
@@ -24,7 +25,7 @@ func TestARetainedRequestKeepsOnlyModelAndBillingFactsAndRefusesControlsThatSpen
 		}
 		return out
 	}
-	pin := &kernel.Pin{
+	pin := &kernel.Pin{Binding: pinned.Binding{
 		Model: judge,
 		Slot:  routing.Slot{Enabled: true},
 		Provider: routing.Provider{
@@ -35,7 +36,7 @@ func TestARetainedRequestKeepsOnlyModelAndBillingFactsAndRefusesControlsThatSpen
 				Bindings:                 map[string]connectors.Binding{"alias-model": {Model: judge}},
 			},
 		},
-	}
+	}}
 	route := &routing.Route{Slug: "retained", Operations: []string{"generation", "eval"}, Targets: []routing.Target{
 		{ProviderID: "provider-1", ProviderModel: judge}, {ProviderID: "provider-1", ProviderModel: sampler}, {ProviderID: "provider-1", ProviderModel: "alias-model"},
 	}}

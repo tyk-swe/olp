@@ -14,8 +14,8 @@ import (
 	managedbatch "github.com/tyk-swe/olp/internal/gateway/batch"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
-	"github.com/tyk-swe/olp/internal/gateway/pinned"
 	"github.com/tyk-swe/olp/internal/gateway/refs"
+	"github.com/tyk-swe/olp/internal/gateway/surface/resourcehttp"
 	"github.com/tyk-swe/olp/internal/platform/staging"
 	"github.com/tyk-swe/olp/internal/resources"
 	"github.com/tyk-swe/olp/internal/resources/batches"
@@ -134,7 +134,7 @@ func (s surface) geminiManagedFileContent(ctx context.Context, w http.ResponseWr
 	}
 	defer func() { _ = response.Body.Close() }()
 	limit := min(s.kernel.Config.MaxResponseBytes, batches.MaxBatchBytes)
-	return s.pinned.DeliverStagedResponse(ctx, w, x, response, pinned.StagedDownload{
+	return s.pinned.DeliverStagedResponse(ctx, w, x, response, resourcehttp.StagedDownload{
 		Spool:              s.spool,
 		Filename:           "gemini-managed-results",
 		DefaultContentType: "application/jsonl",
