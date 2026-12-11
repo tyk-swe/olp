@@ -4,6 +4,8 @@
       "provider_id": "018f1f77-9823-7b8a-b847-3658e91e4d01",
       "configuration": {
         "kind": "openai",
+        "profile_id": "openai-chat",
+        "profile_revision": "1",
         "auth_mode": "api_key",
         "endpoint": "https://api.openai.com/v1/"
       },
@@ -13,6 +15,8 @@
       "provider_id": "018f1f77-9823-7b8a-b847-3658e91e4d05",
       "configuration": {
         "kind": "azure_openai",
+        "profile_id": "azure-legacy-chat",
+        "profile_revision": "1",
         "auth_mode": "api_key",
         "endpoint": "https://example-resource.openai.azure.com",
         "deployment": "team-chat",
@@ -24,6 +28,8 @@
       "provider_id": "018f1f77-9823-7b8a-b847-3658e91e4d02",
       "configuration": {
         "kind": "vertex_ai",
+        "profile_id": "vertex-gemini",
+        "profile_revision": "1",
         "auth_mode": "adc",
         "cloud_project": "example-project",
         "cloud_region": "us-central1"
@@ -33,6 +39,8 @@
       "provider_id": "018f1f77-9823-7b8a-b847-3658e91e4d03",
       "configuration": {
         "kind": "bedrock",
+        "profile_id": "bedrock-converse",
+        "profile_revision": "1",
         "auth_mode": "default_chain",
         "cloud_region": "us-east-1"
       }
@@ -41,6 +49,8 @@
       "provider_id": "018f1f77-9823-7b8a-b847-3658e91e4d04",
       "configuration": {
         "kind": "bedrock",
+        "profile_id": "bedrock-converse",
+        "profile_revision": "1",
         "auth_mode": "static",
         "cloud_region": "us-west-2"
       },

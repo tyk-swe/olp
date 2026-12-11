@@ -193,7 +193,7 @@
             </label>{/each}
           <SelectField
             label="Route fidelity"
-            hint="Applies to every draft created here. Strict targets require versioned provider profiles; declare the routes transformed to use Automatic providers or translate between dialects."
+            hint="Applies to every draft created here. Choose Transformed to translate between API dialects. Both modes require a versioned provider profile."
             bind:value={fidelity}
             disabled={busy}
             options={fidelityOptions}
