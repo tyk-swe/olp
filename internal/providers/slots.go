@@ -261,7 +261,7 @@ func (s *slotService) slots(r *http.Request, p authz.Principal) (httpkit.Reply, 
 	return s.slotList(r.Context(), s.access.Pool, current)
 }
 
-func (s *slotService) validateSlot(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
+func (s *slotService) validateSlot(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
 	id, err := httpkit.IDParam(r, "provider_id")
 	if err != nil {
 		return httpkit.Reply{}, err
@@ -270,7 +270,7 @@ func (s *slotService) validateSlot(r *http.Request, p authz.Principal) (httpkit.
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	input, credential, err := s.prepareSlotValidation(r.Context(), p, id, slotID)
+	input, credential, err := s.prepareSlotValidation(r, id, slotID)
 	if err != nil {
 		return httpkit.Reply{}, err
 	}

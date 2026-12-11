@@ -104,8 +104,8 @@ type certificationSnapshot struct {
 	reference  *store.Reference
 }
 
-func (s *modelService) prepareCertification(r *http.Request, p authz.Principal, id, modelID string) (certificationInput, []byte, error) {
-	snapshot, err := readTx(r.Context(), s.access.Pool, func(tx pgx.Tx) (certificationSnapshot, error) {
+func (s *modelService) prepareCertification(r *http.Request, id, modelID string) (certificationInput, []byte, error) {
+	snapshot, err := access.Prepare(s.access, r, providerPlan(id), func(tx pgx.Tx, p authz.Principal) (certificationSnapshot, error) {
 		current, err := readProbeProvider(r, p, tx, id)
 		if err != nil {
 			return certificationSnapshot{}, err
@@ -167,7 +167,7 @@ func certifyStatus(certified, total int) string {
 	}
 }
 
-func (s *modelService) certify(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
+func (s *modelService) certify(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
 	id, err := httpkit.IDParam(r, "provider_id")
 	if err != nil {
 		return httpkit.Reply{}, err
@@ -176,7 +176,7 @@ func (s *modelService) certify(r *http.Request, p authz.Principal) (httpkit.Repl
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	input, credential, err := s.prepareCertification(r, p, id, modelID)
+	input, credential, err := s.prepareCertification(r, id, modelID)
 	if err != nil {
 		return httpkit.Reply{}, err
 	}

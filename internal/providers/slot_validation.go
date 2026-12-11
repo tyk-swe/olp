@@ -3,9 +3,11 @@ package providers
 import (
 	"context"
 	"log/slog"
+	"net/http"
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/tyk-swe/olp/internal/access"
 	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/limits/fleet"
@@ -25,8 +27,9 @@ type slotValidationSnapshot struct {
 	reference  *store.Reference
 }
 
-func (s *slotService) prepareSlotValidation(ctx context.Context, p authz.Principal, id, slotID string) (slotValidationInput, []byte, error) {
-	snapshot, err := readTx(ctx, s.access.Pool, func(tx pgx.Tx) (slotValidationSnapshot, error) {
+func (s *slotService) prepareSlotValidation(r *http.Request, id, slotID string) (slotValidationInput, []byte, error) {
+	ctx := r.Context()
+	snapshot, err := access.Prepare(s.access, r, providerPlan(id), func(tx pgx.Tx, p authz.Principal) (slotValidationSnapshot, error) {
 		current, err := readProvider(ctx, tx, id)
 		if err != nil {
 			return slotValidationSnapshot{}, err

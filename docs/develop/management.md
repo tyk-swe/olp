@@ -180,8 +180,8 @@ feature needs one.
    helper in `internal/access/mutation.go` below. Use `httpkit.DecodeUnique`
    for configuration that must reject duplicate JSON keys before typed decoding.
    It uses the route's body limit.
-5. For `Mutate`, `Remove`, `Transact` and `Preflight`, provide a `lock` step
-   that loads the current row `FOR UPDATE` and authorizes the caller against it,
+5. For `Mutate`, `Remove`, `Transact`, `Prepare` and `Preflight`, provide a `lock` step
+   that loads the locked row and authorizes the caller against it,
    or calls `RequireProject` for a create (use `access.Unlocked` when there is
    nothing to load). The `apply` step checks `httpkit.Match`, writes the change,
    and returns the `httpkit.Reply` together with the `access.Event` to audit.
@@ -195,6 +195,7 @@ feature needs one.
 | `access.Mutate` | `lock` and `apply` | Runs a change carrying `Idempotency-Key`. Locks and authorizes current state first, replays the stored reply if the same key and input already completed, and otherwise runs `apply`, records the audit row, stores the replay and commits. |
 | `access.Remove` | `lock` and `apply` | Runs an idempotent delete, checking the stored replay before `lock` because a completed deletion leaves no row to lock. |
 | `access.Transact` | `lock` and `apply` | Runs a change without `Idempotency-Key`, such as an edit guarded only by `If-Match`. |
+| `access.Prepare` | `lock` only | Loads the inputs for an upstream call without an idempotency key and releases the locks. Use the same plan and check the version again in `access.Transact` before storing the result. |
 | `access.Preflight` | `lock` only | Precedes `access.Mutate` when the change must call an upstream first. Authorizes the caller and serves any stored replay, then releases its locks before the network call. The final mutation reacquires its plan and revalidates the caller and current state, as `internal/providers/credentials.go` does for credential rotation. |
 | `access.Run` | single `step` returning `(T, Event, error)` | Commits a step whose result is a value rather than an HTTP reply, such as claiming a grant enrollment or media-job deletion before an upstream call. |
 | `access.Serialize` | single `step` taking `pgx.Tx` and returning `(T, bool, error)` | Locks the declared scope for a public flow without automatic audit, committing only when the step returns `true`. Used for unauthenticated or setup-stage serialized flows in `internal/identity/` such as initial setup, sign-in, MFA, OIDC and SAML transitions. |

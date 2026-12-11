@@ -207,10 +207,10 @@ func (s *API) refreshPricingSource(r *http.Request, _ authz.Principal) (httpkit.
 		return httpkit.Reply{}, err
 	}
 	plan := access.Row("pricing_sources", id)
-	source, err := access.Run(s.Access, r, plan, func(tx pgx.Tx, _ authz.Principal) (Source, access.Event, error) {
-		current, err := loadSource(r.Context(), tx, id)
-		return current, access.Event{}, err
-	})
+	load := func(tx pgx.Tx, _ authz.Principal) (Source, error) {
+		return loadSource(r.Context(), tx, id)
+	}
+	source, err := access.Prepare(s.Access, r, plan, load)
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
@@ -224,9 +224,7 @@ func (s *API) refreshPricingSource(r *http.Request, _ authz.Principal) (httpkit.
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	return access.Transact(s.Access, r, plan, func(tx pgx.Tx, _ authz.Principal) (Source, error) {
-		return loadSource(r.Context(), tx, id)
-	}, func(tx pgx.Tx, _ authz.Principal, current Source) (httpkit.Reply, access.Event, error) {
+	return access.Transact(s.Access, r, plan, load, func(tx pgx.Tx, _ authz.Principal, current Source) (httpkit.Reply, access.Event, error) {
 		if current.ETag != source.ETag {
 			return httpkit.Reply{}, access.Event{}, problem.Fail(412, "etag_mismatch", "The pricing source changed during refresh. Reload and retry.")
 		}

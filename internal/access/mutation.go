@@ -107,6 +107,13 @@ func Run[T any](s *Server, r *http.Request, plan WritePlan, step func(pgx.Tx, au
 	})
 }
 
+func Prepare[T any](s *Server, r *http.Request, plan WritePlan, load Load[T]) (T, error) {
+	return write(s, r, plan, preflight, func(tx pgx.Tx, p authz.Principal) (T, bool, error) {
+		current, err := load(tx, p)
+		return current, false, err
+	})
+}
+
 func Preflight[T any](s *Server, r *http.Request, plan WritePlan, input any, load Load[T]) (T, *httpkit.Reply, error) {
 	type prepared struct {
 		current T

@@ -54,8 +54,6 @@ func changeable(ctx context.Context, id string) func(pgx.Tx, authz.Principal) (*
 	}
 }
 
-// unchangedSince locks a provider that a probe read without the lock and
-// refuses to store the outcome once the provider has moved on.
 func unchangedSince(ctx context.Context, read *record, during string) func(pgx.Tx, authz.Principal) (*record, error) {
 	lock := changeable(ctx, read.ID)
 	return func(tx pgx.Tx, p authz.Principal) (*record, error) {

@@ -197,6 +197,19 @@ func TestProviderExternalSecretActivationRunsWithoutInstallationLock(t *testing.
 		return etag
 	}
 
+	before := probeCalls.Load()
+	match := `"` + currentETag() + `"`
+	edit := blockedRow(t, env.pool, "UPDATE olp.providers SET etag=uuidv7() WHERE id=$1", providerID)
+	pending := asyncWrite(ctx, env.client, http.MethodPost, "/api/v1/providers/"+providerID+"/probe", match, "")
+	waitForWriters(t, env.pool, edit, 1)
+	if err := edit.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	expectStatus(t, "stale probe", <-pending, http.StatusPreconditionFailed)
+	if probeCalls.Load() != before {
+		t.Fatal("a probe queued behind an edit contacted the external store with the old configuration")
+	}
+
 	etagBeforeConflict := currentETag()
 	external.set(func(resolveCtx context.Context, got store.Reference) ([]byte, error) {
 		if err := assertInstallationLockFree(resolveCtx, env.pool); err != nil {

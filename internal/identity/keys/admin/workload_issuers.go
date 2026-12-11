@@ -115,20 +115,22 @@ func (a *API) putWorkloadIssuer(r *http.Request, _ authz.Principal) (httpkit.Rep
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	needsFetch, err := access.Run(a.server, r, access.Row("workload_issuers", id), func(tx pgx.Tx, _ authz.Principal) (bool, access.Event, error) {
+	plan := access.Row("workload_issuers", id)
+	load := func(tx pgx.Tx, _ authz.Principal) (bool, error) {
 		var etag, issuer, keysURL string
 		var enabled bool
 		if err := tx.QueryRow(r.Context(), "SELECT etag::text,issuer,document->>'jwks_url',(document->>'enabled')::boolean FROM olp.workload_issuers WHERE id=$1", id).Scan(&etag, &issuer, &keysURL, &enabled); err != nil {
-			return false, access.Event{}, err
+			return false, err
 		}
 		if err := httpkit.Match(r, etag); err != nil {
-			return false, access.Event{}, err
+			return false, err
 		}
 		if issuer != input.Issuer {
-			return false, access.Event{}, problem.Invalid("issuer", "An issuer URL is immutable; disable it and register a new issuer.")
+			return false, problem.Invalid("issuer", "An issuer URL is immutable; disable it and register a new issuer.")
 		}
-		return input.Enabled && (!enabled || keysURL != input.JWKSURL), access.Event{}, nil
-	})
+		return input.Enabled && (!enabled || keysURL != input.JWKSURL), nil
+	}
+	needsFetch, err := access.Prepare(a.server, r, plan, load)
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
@@ -137,19 +139,7 @@ func (a *API) putWorkloadIssuer(r *http.Request, _ authz.Principal) (httpkit.Rep
 			return httpkit.Reply{}, err
 		}
 	}
-	return access.Transact(a.server, r, access.Row("workload_issuers", id).Authority(), func(tx pgx.Tx, _ authz.Principal) (struct{}, error) {
-		var etag, issuer string
-		if err := tx.QueryRow(r.Context(), "SELECT etag::text,issuer FROM olp.workload_issuers WHERE id=$1 FOR UPDATE", id).Scan(&etag, &issuer); err != nil {
-			return struct{}{}, err
-		}
-		if err := httpkit.Match(r, etag); err != nil {
-			return struct{}{}, err
-		}
-		if issuer != input.Issuer {
-			return struct{}{}, problem.Invalid("issuer", "An issuer URL is immutable; disable it and register a new issuer.")
-		}
-		return struct{}{}, nil
-	}, func(tx pgx.Tx, p authz.Principal, _ struct{}) (httpkit.Reply, access.Event, error) {
+	return access.Transact(a.server, r, plan.Authority(), load, func(tx pgx.Tx, p authz.Principal, _ bool) (httpkit.Reply, access.Event, error) {
 		return a.writeWorkloadIssuer(r, tx, p, id, input, false)
 	})
 }
