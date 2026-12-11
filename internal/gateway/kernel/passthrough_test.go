@@ -10,6 +10,7 @@ import (
 	"testing/iotest"
 
 	"github.com/tyk-swe/olp/internal/routing"
+	"github.com/tyk-swe/olp/tests/harness/upstream"
 )
 
 const (
@@ -31,8 +32,8 @@ type passthroughCase struct {
 
 type passthroughRecord struct {
 	surfaceRecord
-	Forwarded []recordedRequest `json:"forwarded"`
-	Relayed   map[string]string `json:"relayed,omitempty"`
+	Forwarded []upstream.Request `json:"forwarded"`
+	Relayed   map[string]string  `json:"relayed,omitempty"`
 }
 
 func passthroughCases() []passthroughCase {
@@ -98,9 +99,9 @@ func runPassthroughCase(t *testing.T, c passthroughCase) passthroughRecord {
 	h.price(t, !c.limited)
 	allowPassthrough(h.harness)
 	var mu sync.Mutex
-	forwarded := []recordedRequest{}
+	forwarded := []upstream.Request{}
 	h.mock.set("a", func(w http.ResponseWriter, r *http.Request) {
-		request := recordRequest(t, r, h.upstream.URL)
+		request := upstream.RecordRequest(t, r, h.upstream.URL)
 		mu.Lock()
 		forwarded = append(forwarded, request)
 		mu.Unlock()

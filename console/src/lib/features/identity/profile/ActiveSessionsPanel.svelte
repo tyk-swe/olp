@@ -3,22 +3,17 @@
   import Button from '#lib/components/Button.svelte';
   import { notify } from '#lib/components/toasts.svelte.js';
   import QueryView from '#lib/components/QueryView.svelte';
-  import { useAction } from '#lib/editing/action.svelte.js';
   import { errorMessage } from '#lib/management/http.js';
-  import { confirmAction } from '#lib/components/confirm.js';
   import { profileKeys } from '#lib/domain/profile/profileKeys.js';
 
   import { createQuery, keepPreviousData } from '@tanstack/svelte-query';
-  import { logout } from '#lib/session/api.js';
-  import { listSessionPage, revokeSession } from '#lib/features/identity/sessions/api.js';
-  import { authLifecycle } from '#lib/session/lifecycle.js';
+  import { useEndSession } from '#lib/features/identity/sessions/endSession.svelte.js';
+  import { listSessionPage } from '#lib/features/identity/sessions/api.js';
   import { cursorPaginationProps, emptyCursorHistory } from '#lib/listing/pagination.js';
   import CursorPagination from '#lib/components/CursorPagination.svelte';
   import { formatDate } from '#lib/format.js';
 
   const pagination = $state(emptyCursorHistory());
-  const revoke = useAction();
-  const exit = useAction(undefined, 'authentication');
 
   const sessions = createQuery(() => ({
     queryKey: profileKeys.sessions(pagination.cursor),
@@ -27,31 +22,11 @@
   }));
   const nextCursor = $derived(sessions.isPlaceholderData ? undefined : sessions.data?.nextCursor);
 
-  async function endSession(id: string, current: boolean) {
-    if (revoke.busy || exit.busy) return;
-    if (
-      !(await confirmAction({
-        title: current ? 'Sign out here?' : 'Sign out that session?',
-        body: current ? 'You’ll go back to the sign-in page.' : 'Whoever is using it is signed out right away.',
-        confirmLabel: 'Sign out',
-        danger: true
-      }))
-    )
-      return;
-    if (current) {
-      await exit.run(() => authLifecycle.endCurrentSession((signal) => logout(signal)), undefined, { key: id });
-      return;
-    }
-    await revoke.run(
-      () => revokeSession(id),
-      async (_value, active) => {
-        if (!active()) return;
-        notify('Session revoked.');
-        await sessions.refetch();
-      },
-      { key: id, fallback: 'The session could not be revoked.' }
-    );
-  }
+  const ending = useEndSession(async (active) => {
+    if (!active()) return;
+    notify('Session revoked.');
+    await sessions.refetch();
+  });
 </script>
 
 <section class="section" aria-labelledby="sessions-title">
@@ -63,7 +38,7 @@
     <Button small onclick={() => sessions.refetch()} disabled={sessions.isFetching}>Refresh</Button>
   </div>
 
-  <FormErrorSummary message={revoke.error || exit.error} />
+  <FormErrorSummary message={ending.error} />
   <QueryView
     query={sessions}
     loading="Loading sessions…"
@@ -89,16 +64,8 @@
               {session.browser_hint || 'Unknown browser'} · Created {formatDate(session.created_at)}
             </small>
           </div>
-          <Button
-            small
-            onclick={() => endSession(session.id, session.current)}
-            disabled={revoke.busy || exit.busy || sessions.isPlaceholderData}
-          >
-            {revoke.key === session.id || exit.key === session.id
-              ? 'Revoking…'
-              : session.current
-                ? 'Sign out'
-                : 'Revoke'}
+          <Button small onclick={() => ending.end(session)} disabled={ending.busy || sessions.isPlaceholderData}>
+            {ending.key === session.id ? 'Revoking…' : session.current ? 'Sign out' : 'Revoke'}
           </Button>
         </li>
       {/each}

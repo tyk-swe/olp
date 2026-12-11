@@ -141,20 +141,7 @@ func (s *Server) validateDraft(r *http.Request, _ authz.Principal) (httpkit.Repl
 		if err = httpkit.Match(r, current.ETag); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
-		if err = reserveOrdinarySlug(r.Context(), tx, current.Slug); err != nil {
-			return httpkit.Reply{}, access.Event{}, err
-		}
-		live, err := resolveTargets(r.Context(), tx, current.Targets, s.Catalog)
-		if err != nil {
-			return httpkit.Reply{}, access.Event{}, err
-		}
-		if err = check(current, live); err != nil {
-			return httpkit.Reply{}, access.Event{}, err
-		}
-		if err = checkReferences(r.Context(), tx, current); err != nil {
-			return httpkit.Reply{}, access.Event{}, err
-		}
-		if err = compileDraftExecution(r.Context(), tx, current); err != nil {
+		if _, err := s.checkLockedDraft(r.Context(), tx, current); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
 		etag := ids.New()
@@ -212,24 +199,32 @@ type promotion struct {
 	etag                string
 }
 
+func (s *Server) checkLockedDraft(ctx context.Context, tx pgx.Tx, current *draft) (map[string]*resolved, error) {
+	if err := reserveOrdinarySlug(ctx, tx, current.Slug); err != nil {
+		return nil, err
+	}
+	live, err := resolveTargets(ctx, tx, current.Targets, s.Catalog)
+	if err != nil {
+		return nil, err
+	}
+	if err := check(current, live); err != nil {
+		return nil, err
+	}
+	if err := checkReferences(ctx, tx, current); err != nil {
+		return nil, err
+	}
+	if err := compileDraftExecution(ctx, tx, current); err != nil {
+		return nil, err
+	}
+	return live, nil
+}
+
 // promote checks a locked draft against live provider state and records it
 // as its route's next revision without publishing a release, so a caller can
 // promote several drafts and publish once.
 func (s *Server) promote(ctx context.Context, tx pgx.Tx, current *draft, actor string) (promotion, error) {
-	if err := reserveOrdinarySlug(ctx, tx, current.Slug); err != nil {
-		return promotion{}, err
-	}
-	live, err := resolveTargets(ctx, tx, current.Targets, s.Catalog)
+	live, err := s.checkLockedDraft(ctx, tx, current)
 	if err != nil {
-		return promotion{}, err
-	}
-	if err = check(current, live); err != nil {
-		return promotion{}, err
-	}
-	if err = checkReferences(ctx, tx, current); err != nil {
-		return promotion{}, err
-	}
-	if err = compileDraftExecution(ctx, tx, current); err != nil {
 		return promotion{}, err
 	}
 	for i := range current.Targets {

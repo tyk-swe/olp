@@ -12,6 +12,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/tyk-swe/olp/internal/access"
 	"github.com/tyk-swe/olp/internal/routes"
+	"github.com/tyk-swe/olp/internal/routing"
 	"github.com/tyk-swe/olp/tests/harness"
 )
 
@@ -58,5 +59,54 @@ func TestRouteListNamesTheCurrentProviderOfEveryRoute(t *testing.T) {
 	}
 	if !maps.Equal(listed, current) {
 		t.Errorf("listed provider names = %v, want %v", listed, current)
+	}
+}
+
+func TestRouteDraftRechecksDisabledProvider(t *testing.T) {
+	t.Parallel()
+	pool, _ := harness.Database(t)
+	f := newUsageFixture(t, pool)
+	client := managementHTTPAs(t, pool, f.ownerID, func(mux *http.ServeMux, server *access.Server, _ managementSecurity) {
+		(&routes.Server{Access: server}).Register(mux)
+	})
+	modelID, revisionID := uuid.NewString(), uuid.NewString()
+	model := routing.RevisionModel{
+		ID: modelID, UpstreamModel: "model", DisplayName: "Model",
+		Capabilities: []routing.RevisionCapability{{Operation: "generation", Surface: "openai", Mode: "unary", Source: "certified"}},
+	}
+	mustExec(t, pool, `INSERT INTO olp.provider_models(id,provider_id,upstream_model,display_name,enabled,capabilities)
+		VALUES($1,$2,$3,$4,true,$5)`, modelID, f.providerID, model.UpstreamModel, model.DisplayName, encoded(t, model.Capabilities))
+	mustExec(t, pool, `INSERT INTO olp.provider_revisions(id,provider_id,revision,name,configuration,models,slots,source_etag,activated_by)
+		SELECT $2,id,1,name,configuration,$3,'[]',etag,created_by FROM olp.providers WHERE id=$1`, f.providerID, revisionID, encoded(t, []routing.RevisionModel{model}))
+	mustExec(t, pool, `UPDATE olp.providers SET state='active',active_revision=1,active_revision_id=$2 WHERE id=$1`, f.providerID, revisionID)
+
+	draft := routes.DraftInput{
+		Slug: "chat", ProjectID: &f.projectID, Operations: []string{"generation"}, OverallTimeoutMS: 1000, MaxAttempts: 1,
+		Targets:  []routes.TargetInput{{ProviderModelID: &modelID, Weight: 1, TimeoutMS: 1000}},
+		Fidelity: json.RawMessage(`{"mode":"transformed"}`),
+	}
+	created := expectStatus(t, "create draft", client.call(t, "POST", "/api/v1/route-drafts", "", string(encoded(t, draft))), http.StatusCreated)
+	validated := expectStatus(t, "validate with active provider", client.call(t, "POST", created.location+"/validate", created.etag, ""), http.StatusOK)
+	mustExec(t, pool, `UPDATE olp.providers SET state='disabled' WHERE id=$1`, f.providerID)
+
+	for _, action := range []string{"validate", "activate"} {
+		t.Run(action, func(t *testing.T) {
+			refusal := expectStatus(t, action, client.call(t, "POST", created.location+"/"+action, validated.etag, ""), http.StatusUnprocessableEntity)
+			var problem struct{ Type string }
+			if err := json.Unmarshal(refusal.body, &problem); err != nil || problem.Type != "https://openllmproxy.dev/problems/provider_not_active" {
+				t.Errorf("expected provider_not_active, got %s (%v)", refusal.body, err)
+			}
+			current := expectStatus(t, "get draft", client.call(t, "GET", created.location, "", ""), http.StatusOK)
+			if current.etag != validated.etag {
+				t.Errorf("draft ETag = %q, want %q", current.etag, validated.etag)
+			}
+			var revisions int
+			if err := pool.QueryRow(t.Context(), `SELECT count(*) FROM olp.route_revisions WHERE slug=$1`, draft.Slug).Scan(&revisions); err != nil {
+				t.Fatal(err)
+			}
+			if revisions != 0 {
+				t.Errorf("route revisions = %d, want 0", revisions)
+			}
+		})
 	}
 }

@@ -3,8 +3,6 @@ package kernel
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"flag"
 	"fmt"
@@ -12,7 +10,6 @@ import (
 	"log/slog"
 	"maps"
 	"mime"
-	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -33,28 +30,10 @@ import (
 	"github.com/tyk-swe/olp/internal/resources"
 	"github.com/tyk-swe/olp/internal/routing"
 	"github.com/tyk-swe/olp/tests/harness/money"
+	"github.com/tyk-swe/olp/tests/harness/upstream"
 )
 
 var update = flag.Bool("update", false, "rewrite golden files from the current behavior")
-
-type recordedPart struct {
-	Name        string `json:"name"`
-	Filename    string `json:"filename,omitempty"`
-	ContentType string `json:"content_type,omitempty"`
-	Text        string `json:"text,omitempty"`
-	Digest      string `json:"digest,omitempty"`
-}
-
-type recordedRequest struct {
-	Method  string              `json:"method"`
-	Path    string              `json:"path"`
-	Query   string              `json:"query,omitempty"`
-	Headers map[string]string   `json:"headers"`
-	JSON    json.RawMessage     `json:"json,omitempty"`
-	Parts   []recordedPart      `json:"parts,omitempty"`
-	Digest  string              `json:"digest,omitempty"`
-	Form    map[string][]string `json:"form,omitempty"`
-}
 
 type recordedAttempt struct {
 	Mode      string       `json:"mode"`
@@ -65,75 +44,9 @@ type recordedAttempt struct {
 	Price     *money.Price `json:"price,omitempty"`
 }
 
-func digest(b []byte) string {
-	sum := sha256.Sum256(b)
-	return hex.EncodeToString(sum[:8]) + "/" + strconv.Itoa(len(b))
-}
-
-func normalizeJSON(raw []byte, upstream string) (json.RawMessage, bool) {
-	var v any
-	if json.Unmarshal(raw, &v) != nil {
-		return nil, false
-	}
-	out, err := json.Marshal(v)
-	if err != nil {
-		return nil, false
-	}
-	return json.RawMessage(strings.ReplaceAll(string(out), upstream, "{upstream}")), true
-}
-
 func jsonEqual(a, b []byte) bool {
 	var x, y any
 	return json.Unmarshal(a, &x) == nil && json.Unmarshal(b, &y) == nil && reflect.DeepEqual(x, y)
-}
-
-func recordRequest(t *testing.T, r *http.Request, upstream string) recordedRequest {
-	t.Helper()
-	raw, err := io.ReadAll(r.Body)
-	if err != nil {
-		t.Errorf("read upstream body: %v", err)
-	}
-	headers := map[string]string{}
-	for name, values := range r.Header {
-		switch name {
-		case "Accept-Encoding", "User-Agent", "Content-Length", "Traceparent", "Tracestate":
-			continue
-		}
-		headers[name] = strings.Join(values, ",")
-	}
-	got := recordedRequest{Method: r.Method, Path: strings.TrimPrefix(r.URL.Path, "/a"), Query: r.URL.RawQuery, Headers: headers}
-	mediaType, params, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
-	switch {
-	case mediaType == "multipart/form-data":
-		headers["Content-Type"] = mediaType
-		reader := multipart.NewReader(bytes.NewReader(raw), params["boundary"])
-		for {
-			part, err := reader.NextPart()
-			if err == io.EOF {
-				break
-			}
-			if err != nil {
-				t.Errorf("read upstream multipart: %v", err)
-				break
-			}
-			content, _ := io.ReadAll(part)
-			recorded := recordedPart{Name: part.FormName(), Filename: part.FileName(), ContentType: part.Header.Get("Content-Type")}
-			if part.FileName() == "" {
-				recorded.Text = string(content)
-			} else {
-				recorded.Digest = digest(content)
-			}
-			got.Parts = append(got.Parts, recorded)
-		}
-	case len(raw) == 0:
-	default:
-		if normalized, ok := normalizeJSON(raw, upstream); ok {
-			got.JSON = normalized
-		} else {
-			got.Digest = digest(raw)
-		}
-	}
-	return got
 }
 
 type recordedEnvelope struct {
@@ -245,7 +158,7 @@ func (h *surfaceHarness) record(t *testing.T, response *http.Response) surfaceRe
 	record := surfaceRecord{Status: response.StatusCode, ContentType: mediaType, Upstream: h.mock.count("a") + h.mock.count("b")}
 	record.Body = h.stable(raw)
 	if mediaType == "application/x-protobuf" {
-		record.Body = digest(raw)
+		record.Body = upstream.Digest(raw)
 	}
 	headers := map[string]string{}
 	for _, name := range surfaceRefusalHeaders {
@@ -268,7 +181,7 @@ func (h *surfaceHarness) stable(raw []byte) any {
 		}
 		return []byte("{id}")
 	})
-	if normalized, ok := normalizeJSON(scrubbed, h.upstream.URL); ok {
+	if normalized, ok := upstream.NormalizeJSON(scrubbed, h.upstream.URL); ok {
 		return normalized
 	}
 	return strings.ReplaceAll(string(scrubbed), h.upstream.URL, "{upstream}")

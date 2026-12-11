@@ -2,17 +2,14 @@
   import SelectField from '#lib/components/SelectField.svelte';
   import Button from '#lib/components/Button.svelte';
   import QueryTable from '#lib/components/QueryTable.svelte';
-  import { useAction } from '#lib/editing/action.svelte.js';
   import { notify } from '#lib/components/toasts.svelte.js';
-  import { confirmAction } from '#lib/components/confirm.js';
   import { userKeys } from '#lib/domain/users/userKeys.js';
 
   import { createQuery, keepPreviousData } from '@tanstack/svelte-query';
   import Callout from '#lib/components/Callout.svelte';
   import StatusBadge from '#lib/components/StatusBadge.svelte';
-  import { logout } from '#lib/session/api.js';
-  import { listSessionPage, revokeSession } from '#lib/features/identity/sessions/api.js';
-  import { authLifecycle } from '#lib/session/lifecycle.js';
+  import { useEndSession } from '#lib/features/identity/sessions/endSession.svelte.js';
+  import { listSessionPage } from '#lib/features/identity/sessions/api.js';
   import { holds } from '#lib/session/authorization.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
   import { emptyCursorHistory, resetCursor } from '#lib/listing/pagination.js';
@@ -23,8 +20,6 @@
   const canManage = $derived(holds(access.user, 'manage_sessions'));
   let selectedUser = $state('');
   const pagination = $state(emptyCursorHistory());
-  const revoke = useAction();
-  const exit = useAction(undefined, 'authentication');
 
   const users = createQuery(() => ({
     ...userQueries.all(),
@@ -46,29 +41,10 @@
     resetCursor(pagination);
   }
 
-  async function removeSession(id: string, current: boolean) {
-    if (
-      !(await confirmAction({
-        title: current ? 'Sign out here?' : 'Sign out that session?',
-        body: current ? 'You’ll go back to the sign-in page.' : 'Whoever is using it is signed out right away.',
-        confirmLabel: 'Sign out',
-        danger: true
-      }))
-    )
-      return;
-    if (current) {
-      await exit.run(() => authLifecycle.endCurrentSession((signal) => logout(signal)), undefined, { key: id });
-      return;
-    }
-    await revoke.run(
-      () => revokeSession(id),
-      async (_value, active) => {
-        await sessions.refetch();
-        if (active()) notify('Session revoked.');
-      },
-      { key: id, fallback: 'The session could not be revoked.' }
-    );
-  }
+  const ending = useEndSession(async (active) => {
+    await sessions.refetch();
+    if (active()) notify('Session revoked.');
+  });
 </script>
 
 <div class="toolbar">
@@ -84,8 +60,8 @@
   {/if}
 </div>
 
-{#if revoke.error || exit.error}<div class="problem">
-    <Callout tone="danger">{revoke.error || exit.error}</Callout>
+{#if ending.error}<div class="problem">
+    <Callout tone="danger">{ending.error}</Callout>
   </div>{/if}
 
 <QueryTable
@@ -113,15 +89,15 @@
       {#if canManage || session.current}<Button
           variant="danger"
           small
-          onclick={() => removeSession(session.id, session.current)}
-          disabled={revoke.busy || exit.busy || sessions.isPlaceholderData}
-          aria-busy={revoke.key === session.id || exit.key === session.id}
+          onclick={() => ending.end(session)}
+          disabled={ending.busy || sessions.isPlaceholderData}
+          aria-busy={ending.key === session.id}
         >
           {session.current
-            ? exit.key === session.id
+            ? ending.key === session.id
               ? 'Signing out…'
               : 'Sign out'
-            : revoke.key === session.id
+            : ending.key === session.id
               ? 'Revoking…'
               : 'Revoke'}
         </Button>{/if}
