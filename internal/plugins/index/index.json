@@ -1,6 +1,6 @@
 {
   "api_version": "openllmproxy.dev/plugin-index/v1",
-  "published_at": "2026-12-06T05:15:12Z",
+  "published_at": "2026-12-11T07:14:53Z",
   "plugins": [
     {
       "name": "codex",
@@ -10,6 +10,21 @@
       "repository": "https://github.com/tyk-swe/olp",
       "path": "internal/code/auth/codex/plugin",
       "releases": [
+        {
+          "version": "0.1.0",
+          "digest": "bc0c509a5796a0e859468a01e89491dbc7c5af7f31ff988e0484347412805b3b",
+          "abi_version": 2,
+          "size_bytes": 5355968,
+          "origins": [
+            "https://auth.openai.com",
+            "https://chatgpt.com"
+          ],
+          "profiles": [
+            "codex-subscription"
+          ],
+          "commit": "002aad395319dbbc210f181d3264d9c8db00d410",
+          "reviewed_at": "2026-12-11T07:14:40Z"
+        },
         {
           "version": "0.1.0",
           "digest": "169e926910f386761099fccc69e993472aef6280409a3e3dc1b7290a50ba367b",
@@ -97,6 +112,24 @@
       "releases": [
         {
           "version": "0.1.0",
+          "digest": "0ebb77896f90ed2bf6654064949e6d5f8bb4e452464851687905d58e7c5604a9",
+          "abi_version": 2,
+          "size_bytes": 5157007,
+          "origins": [
+            "https://api.kimi.ai",
+            "https://api.kimi.com",
+            "https://www.kimi.ai",
+            "https://www.kimi.com"
+          ],
+          "profiles": [
+            "kimi-code",
+            "kimi-code-cn"
+          ],
+          "commit": "002aad395319dbbc210f181d3264d9c8db00d410",
+          "reviewed_at": "2026-12-11T07:14:43Z"
+        },
+        {
+          "version": "0.1.0",
           "digest": "b719a93cb54b968be6e6565df2a64dfa15ec6354be5f12336572c8ab8981b713",
           "abi_version": 2,
           "size_bytes": 5154700,
@@ -141,6 +174,24 @@
       "repository": "https://github.com/tyk-swe/olp",
       "path": "internal/code/plans/minimax-plan",
       "releases": [
+        {
+          "version": "0.1.0",
+          "digest": "f5157acfd11abcb3d48370c4af145dfd72c3916d38f70a74b1061586393d7740",
+          "abi_version": 2,
+          "size_bytes": 5157175,
+          "origins": [
+            "https://api.minimax.cn",
+            "https://api.minimax.io",
+            "https://platform.minimax.cn",
+            "https://platform.minimax.io"
+          ],
+          "profiles": [
+            "minimax-plan",
+            "minimax-plan-cn"
+          ],
+          "commit": "002aad395319dbbc210f181d3264d9c8db00d410",
+          "reviewed_at": "2026-12-11T07:14:46Z"
+        },
         {
           "version": "0.1.0",
           "digest": "2cab480e4cdbf621c2a809a727dd5803670aca799eb67879f83e09caedbacd1f",
@@ -189,6 +240,20 @@
       "releases": [
         {
           "version": "0.1.0",
+          "digest": "4f49db8be40bfc6cfdf2cd790477a6a5b8791382ed2115fbaeff509f1e0e3290",
+          "abi_version": 2,
+          "size_bytes": 5155240,
+          "origins": [
+            "https://opencode.ai"
+          ],
+          "profiles": [
+            "opencode-go"
+          ],
+          "commit": "002aad395319dbbc210f181d3264d9c8db00d410",
+          "reviewed_at": "2026-12-11T07:14:48Z"
+        },
+        {
+          "version": "0.1.0",
           "digest": "98e73c74e17141d9b1be8f2af4f40e284137aaf256e3c96a25d5bd38290deac9",
           "abi_version": 2,
           "size_bytes": 5152975,
@@ -225,6 +290,24 @@
       "repository": "https://github.com/tyk-swe/olp",
       "path": "internal/code/plans/qwen-token-plan",
       "releases": [
+        {
+          "version": "0.1.0",
+          "digest": "daa0b11482aff6e7551b8060e8dbc129a7db7aae289bb40ef66bd7ce0e9ef33d",
+          "abi_version": 2,
+          "size_bytes": 5157435,
+          "origins": [
+            "https://bailian.console.aliyun.com",
+            "https://modelstudio.console.alibabacloud.com",
+            "https://token-plan.ap-southeast-1.maas.aliyuncs.com",
+            "https://token-plan.cn-beijing.maas.aliyuncs.com"
+          ],
+          "profiles": [
+            "qwen-token-plan",
+            "qwen-token-plan-cn"
+          ],
+          "commit": "002aad395319dbbc210f181d3264d9c8db00d410",
+          "reviewed_at": "2026-12-11T07:14:51Z"
+        },
         {
           "version": "0.1.0",
           "digest": "aa5a93ca6f31a4a494f5bdb935ba472582682869685e09685db3ad99758f62ba",
@@ -271,6 +354,23 @@
       "repository": "https://github.com/tyk-swe/olp",
       "path": "internal/code/plans/zai-coding",
       "releases": [
+        {
+          "version": "0.1.0",
+          "digest": "ade88e20703181347ec9914ea86b868e6dba4c8c20dc0ec5a92e55e4d44be092",
+          "abi_version": 2,
+          "size_bytes": 5156416,
+          "origins": [
+            "https://api.z.ai",
+            "https://open.bigmodel.cn",
+            "https://z.ai"
+          ],
+          "profiles": [
+            "bigmodel-coding-plan",
+            "zai-coding-plan"
+          ],
+          "commit": "002aad395319dbbc210f181d3264d9c8db00d410",
+          "reviewed_at": "2026-12-11T07:14:53Z"
+        },
         {
           "version": "0.1.0",
           "digest": "c2d1a8cd78b1d8f6e08c893552bd8f8b89764d3cfffda851a5c230b7926cb5d0",
