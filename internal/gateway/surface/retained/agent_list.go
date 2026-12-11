@@ -130,7 +130,7 @@ func (l agentListing) resolve(resource *resources.Resource) (agentListed, bool, 
 	if refs.RetainedUnsettled(resource.State) || resource.ContractVersion == nil || *resource.ContractVersion != retained.Revision {
 		return agentListed{}, false, nil
 	}
-	pin, route, err := l.server.kernel.ResolveResource(l.r.Context(), l.x, l.authority, resource, l.endpoint.Operation, kernel.RetainedRetrieval)
+	pin, route, err := l.server.kernel.ResolveResource(l.r.Context(), l.x, l.authority, resource, l.endpoint.Operation, pinned.RetainedRetrieval)
 	if err != nil {
 		if err.Status != http.StatusNotFound && err.Status != http.StatusConflict {
 			return agentListed{}, false, err

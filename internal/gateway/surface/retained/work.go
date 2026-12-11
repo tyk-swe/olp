@@ -145,7 +145,7 @@ func (q retainedWorkRequest) storeTarget() (retainedWorkTarget, *fault.Error) {
 	if getErr != nil {
 		return retainedWorkTarget{}, retainedMissing()
 	}
-	pin, route, err := q.server.kernel.ResolveResource(q.r.Context(), q.x, q.authority, resource, q.work.operation, kernel.RetainedNewWork)
+	pin, route, err := q.server.kernel.ResolveResource(q.r.Context(), q.x, q.authority, resource, q.work.operation, pinned.RetainedNewWork)
 	q.reply.end.pin = pin
 	if err != nil {
 		return retainedWorkTarget{}, err

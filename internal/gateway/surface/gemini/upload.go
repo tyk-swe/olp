@@ -18,6 +18,7 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/batch"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
+	"github.com/tyk-swe/olp/internal/gateway/pinned"
 	"github.com/tyk-swe/olp/internal/gateway/refs"
 	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/platform/staging"
@@ -229,7 +230,7 @@ func (s stateSurface) session(r *http.Request, authority keyauthority.Authority)
 }
 
 func (s stateSurface) sessionPin(ctx context.Context, x *kernel.Call, authority keyauthority.Authority, session *resources.Resource) (*kernel.Pin, *routing.Route, *fault.Error) {
-	p, route, err := s.kernel.ResolveResource(ctx, x, authority, session, "batch", kernel.RetainedNewWork)
+	p, route, err := s.kernel.ResolveResource(ctx, x, authority, session, "batch", pinned.RetainedNewWork)
 	if err != nil {
 		return nil, nil, err
 	}

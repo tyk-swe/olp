@@ -14,11 +14,12 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
+	"github.com/tyk-swe/olp/internal/gateway/pinned"
 	genrefs "github.com/tyk-swe/olp/internal/gateway/refs"
 	"github.com/tyk-swe/olp/internal/resources"
 )
 
-func (s surface) responseCall(w http.ResponseWriter, r *http.Request, use kernel.RetainedUse, op func(context.Context, *kernel.Call, *resources.Resource, *genrefs.StoredResponseContract, *kernel.Pin) *fault.Error) {
+func (s surface) responseCall(w http.ResponseWriter, r *http.Request, use pinned.RetainedUse, op func(context.Context, *kernel.Call, *resources.Resource, *genrefs.StoredResponseContract, *kernel.Pin) *fault.Error) {
 	x, authority, done := s.kernel.StateBegin(w, r, wire.Responses, false)
 	if done {
 		return
@@ -144,7 +145,7 @@ func (s surface) responseUpstream(ctx context.Context, x *kernel.Call, res *reso
 	}
 	if method == http.MethodPost && res.Kind == resources.KindStrictResponse {
 		current, present := x.Snapshot().FindRoute(res.RouteSlug)
-		if !present || kernel.RetainedContract(true, current.Fidelity, kernel.RetainedRetrieval) != nil || s.kernel.CheckRouteFidelity(ctx, &current) != nil {
+		if !present || pinned.RetainedContract(true, current.Fidelity, pinned.RetainedRetrieval) != nil || s.kernel.CheckRouteFidelity(ctx, &current) != nil {
 			// Cancellation remains available for cleanup, but cannot return content
 			// that the same resource's retrieval guard forbids.
 			out, _ = json.Marshal(map[string]string{"id": res.ID, "object": "response", "status": nativeStatus})
@@ -155,7 +156,7 @@ func (s surface) responseUpstream(ctx context.Context, x *kernel.Call, res *reso
 }
 
 func (s surface) getResponse(w http.ResponseWriter, r *http.Request) {
-	s.responseCall(w, r, kernel.RetainedRetrieval, func(ctx context.Context, x *kernel.Call, res *resources.Resource, contract *genrefs.StoredResponseContract, p *kernel.Pin) *fault.Error {
+	s.responseCall(w, r, pinned.RetainedRetrieval, func(ctx context.Context, x *kernel.Call, res *resources.Resource, contract *genrefs.StoredResponseContract, p *kernel.Pin) *fault.Error {
 		query, stream, e := responseRetrievalQuery(r.URL.RawQuery)
 		if e != nil {
 			return e
@@ -168,13 +169,13 @@ func (s surface) getResponse(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s surface) cancelResponse(w http.ResponseWriter, r *http.Request) {
-	s.responseCall(w, r, kernel.RetainedHousekeeping, func(ctx context.Context, x *kernel.Call, res *resources.Resource, contract *genrefs.StoredResponseContract, p *kernel.Pin) *fault.Error {
+	s.responseCall(w, r, pinned.RetainedHousekeeping, func(ctx context.Context, x *kernel.Call, res *resources.Resource, contract *genrefs.StoredResponseContract, p *kernel.Pin) *fault.Error {
 		return s.responseUpstream(ctx, x, res, contract, p, http.MethodPost, "/"+url.PathEscape(res.UpstreamID)+"/cancel", []byte(`{}`), w, nil)
 	})
 }
 
 func (s surface) deleteResponse(w http.ResponseWriter, r *http.Request) {
-	s.responseCall(w, r, kernel.RetainedHousekeeping, func(ctx context.Context, x *kernel.Call, res *resources.Resource, _ *genrefs.StoredResponseContract, p *kernel.Pin) *fault.Error {
+	s.responseCall(w, r, pinned.RetainedHousekeeping, func(ctx context.Context, x *kernel.Call, res *resources.Resource, _ *genrefs.StoredResponseContract, p *kernel.Pin) *fault.Error {
 		endpoint, err := kernel.ResourceURL(p.Provider.Connector(), p.Model, p.Provider.Connector().ResponsesPath("/"+url.PathEscape(res.UpstreamID)), nil)
 		if err != nil {
 			return fault.ServerError(http.StatusBadGateway, "upstream_error", "The provider address could not be resolved.")
@@ -213,7 +214,7 @@ func (s surface) deleteResponse(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s surface) responseInputItems(w http.ResponseWriter, r *http.Request) {
-	s.responseCall(w, r, kernel.RetainedRetrieval, func(ctx context.Context, x *kernel.Call, res *resources.Resource, _ *genrefs.StoredResponseContract, p *kernel.Pin) *fault.Error {
+	s.responseCall(w, r, pinned.RetainedRetrieval, func(ctx context.Context, x *kernel.Call, res *resources.Resource, _ *genrefs.StoredResponseContract, p *kernel.Pin) *fault.Error {
 		query := url.Values{}
 		for _, name := range []string{"limit", "after", "order"} {
 			if value := r.URL.Query().Get(name); value != "" {

@@ -27,7 +27,7 @@ type geminiStateResource struct {
 
 type geminiStateResourceCall func(context.Context, *kernel.Call, authority.Authority, *resources.Resource, *kernel.Pin) *fault.Error
 
-func (s stateSurface) stateResourceCall(w http.ResponseWriter, r *http.Request, descriptor geminiStateResource, use kernel.RetainedUse, op geminiStateResourceCall) {
+func (s stateSurface) stateResourceCall(w http.ResponseWriter, r *http.Request, descriptor geminiStateResource, use pinned.RetainedUse, op geminiStateResourceCall) {
 	lookup := pinned.ResourceLookup{
 		Kind: descriptor.kind, ID: strings.TrimPrefix(r.PathValue("name"), descriptor.prefix),
 		Missing:    "No Gemini " + descriptor.noun + " with this name exists for this key.",

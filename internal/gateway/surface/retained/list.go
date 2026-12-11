@@ -213,7 +213,7 @@ func (l retainedListing) candidate(ctx context.Context, resource *resources.Reso
 	if refs.RetainedUnsettled(resource.State) || resource.ContractVersion == nil || *resource.ContractVersion != retained.Revision {
 		return resourcehttp.RetainedListEntry{}, false, nil
 	}
-	p, route, resolveErr := s.kernel.ResolveResource(ctx, x, l.authority, resource, l.endpoint.Operation, kernel.RetainedRetrieval)
+	p, route, resolveErr := s.kernel.ResolveResource(ctx, x, l.authority, resource, l.endpoint.Operation, pinned.RetainedRetrieval)
 	if resolveErr != nil {
 		if resolveErr.Status != http.StatusNotFound && resolveErr.Status != http.StatusConflict {
 			return resourcehttp.RetainedListEntry{}, false, resolveErr

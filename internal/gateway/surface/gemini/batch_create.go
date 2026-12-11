@@ -167,7 +167,7 @@ func (s stateSurface) batchPin(ctx context.Context, x *kernel.Call, authority ke
 	if file.RouteSlug != route.Slug {
 		return nil, nil, nil, fault.NotFoundError("not_found", "No Gemini file with this identifier exists for this key.")
 	}
-	p, pinnedRoute, pinErr := s.kernel.ResolveResource(ctx, x, authority, file, "batch", kernel.RetainedNewWork)
+	p, pinnedRoute, pinErr := s.kernel.ResolveResource(ctx, x, authority, file, "batch", pinned.RetainedNewWork)
 	if pinErr != nil || pinnedRoute == nil || pinnedRoute.Slug != route.Slug {
 		if pinErr != nil && pinErr.Code != "not_found" {
 			return nil, nil, nil, pinErr

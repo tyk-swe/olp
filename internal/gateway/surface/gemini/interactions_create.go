@@ -144,7 +144,7 @@ func (t turn) pinGeneration(ctx context.Context, input gemini.InteractionRequest
 	if err != nil {
 		return nil, previous{}, fault.ServerError(http.StatusConflict, "provider_resource_unavailable", "The previous Interaction cannot be read.")
 	}
-	pin, retained, e := t.kernel.ResolveResource(ctx, t.x, t.authority, parent, "generation", kernel.RetainedNewWork)
+	pin, retained, e := t.kernel.ResolveResource(ctx, t.x, t.authority, parent, "generation", pinned.RetainedNewWork)
 	if e != nil || retained == nil || retained.Slug != route.Slug || !t.supports(&pin.Provider, pin.Model) {
 		return pin, previous{}, pinned.PinUnavailable()
 	}

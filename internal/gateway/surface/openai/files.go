@@ -57,14 +57,14 @@ func (s surface) listFiles(w http.ResponseWriter, r *http.Request) {
 				s.kernel.Refuse(x, w, refs.ProviderStateForbidden())
 				return
 			}
-			if _, _, e := s.kernel.ResolveResource(r.Context(), x, authority, row, pinned.RetainedFileOperation(row), kernel.RetainedHousekeeping); e != nil {
+			if _, _, e := s.kernel.ResolveResource(r.Context(), x, authority, row, pinned.RetainedFileOperation(row), pinned.RetainedHousekeeping); e != nil {
 				s.kernel.Refuse(x, w, e)
 				return
 			}
 		}
 		if row.Kind == resources.KindStrictFile {
 			_, contract, readErr := s.kernel.Refs.ReadDurable(r.Context(), row.Kind, authority.ID, row.ID)
-			if readErr != nil || s.authorizeDurable(r.Context(), x, authority, row, contract, "batch", kernel.RetainedHousekeeping) != nil {
+			if readErr != nil || s.authorizeDurable(r.Context(), x, authority, row, contract, "batch", pinned.RetainedHousekeeping) != nil {
 				s.kernel.Refuse(x, w, fault.ServerError(http.StatusServiceUnavailable, "provider_resource_unavailable", "A file in this list is unavailable."))
 				return
 			}
@@ -81,13 +81,13 @@ func (s surface) listFiles(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s surface) getFile(w http.ResponseWriter, r *http.Request) {
-	s.fileCall(w, r, kernel.RetainedRetrieval, func(ctx context.Context, x *kernel.Call, authority keyauthority.Authority, res *resources.Resource, p *kernel.Pin, _ *routing.Route) *fault.Error {
+	s.fileCall(w, r, pinned.RetainedRetrieval, func(ctx context.Context, x *kernel.Call, authority keyauthority.Authority, res *resources.Resource, p *kernel.Pin, _ *routing.Route) *fault.Error {
 		return s.getPinnedFile(ctx, w, x, authority, res, p)
 	})
 }
 
 func (s surface) deleteFile(w http.ResponseWriter, r *http.Request) {
-	s.fileCall(w, r, kernel.RetainedHousekeeping, func(ctx context.Context, x *kernel.Call, authority keyauthority.Authority, res *resources.Resource, p *kernel.Pin, route *routing.Route) *fault.Error {
+	s.fileCall(w, r, pinned.RetainedHousekeeping, func(ctx context.Context, x *kernel.Call, authority keyauthority.Authority, res *resources.Resource, p *kernel.Pin, route *routing.Route) *fault.Error {
 		writeDeleted := func(exchanges ...*kernel.PinnedExchange) {
 			s.kernel.WriteStateJSON(w, x, kernel.MustJSON(map[string]any{"id": res.ID, "object": "file", "deleted": true}), exchanges...)
 		}
@@ -140,7 +140,7 @@ func (s surface) deleteFile(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s surface) fileContent(w http.ResponseWriter, r *http.Request) {
-	s.fileCall(w, r, kernel.RetainedRetrieval, func(ctx context.Context, x *kernel.Call, authority keyauthority.Authority, res *resources.Resource, p *kernel.Pin, route *routing.Route) *fault.Error {
+	s.fileCall(w, r, pinned.RetainedRetrieval, func(ctx context.Context, x *kernel.Call, authority keyauthority.Authority, res *resources.Resource, p *kernel.Pin, route *routing.Route) *fault.Error {
 		adapter, e := storedAdapter(res)
 		if e != nil {
 			return e
@@ -174,7 +174,7 @@ func (s surface) fileContent(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func (s surface) fileCall(w http.ResponseWriter, r *http.Request, use kernel.RetainedUse, op func(context.Context, *kernel.Call, keyauthority.Authority, *resources.Resource, *kernel.Pin, *routing.Route) *fault.Error) {
+func (s surface) fileCall(w http.ResponseWriter, r *http.Request, use pinned.RetainedUse, op func(context.Context, *kernel.Call, keyauthority.Authority, *resources.Resource, *kernel.Pin, *routing.Route) *fault.Error) {
 	lookup := pinned.ResourceLookup{
 		Kind: refs.DurableKind(resources.KindFile, r.PathValue("id")), ID: r.PathValue("id"),
 		Missing: "No file with this identifier exists for this key.", Unreadable: "The file mapping could not be read.",

@@ -61,7 +61,7 @@ func (s stateSurface) mapUpstreamFile(ctx context.Context, owner *resources.Reso
 	return nil, err
 }
 
-func (s stateSurface) batchCall(w http.ResponseWriter, r *http.Request, use kernel.RetainedUse, op geminiStateResourceCall) {
+func (s stateSurface) batchCall(w http.ResponseWriter, r *http.Request, use pinned.RetainedUse, op geminiStateResourceCall) {
 	s.stateResourceCall(w, r, geminiStateResource{family: wire.GeminiBatch, kind: resources.KindGeminiBatch, prefix: "batches/", noun: "batch", plural: "batches"}, use, op)
 }
 
@@ -106,7 +106,7 @@ func (s stateSurface) listBatches(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func (s stateSurface) relayBatch(w http.ResponseWriter, r *http.Request, use kernel.RetainedUse, method string, cancel bool) {
+func (s stateSurface) relayBatch(w http.ResponseWriter, r *http.Request, use pinned.RetainedUse, method string, cancel bool) {
 	s.batchCall(w, r, use, func(ctx context.Context, x *kernel.Call, _ authority.Authority, resource *resources.Resource, p *kernel.Pin) *fault.Error {
 		path := "batches/" + url.PathEscape(resource.UpstreamID)
 		if cancel {
@@ -159,7 +159,7 @@ func (s stateSurface) relayBatch(w http.ResponseWriter, r *http.Request, use ker
 }
 
 func (s stateSurface) getBatch(w http.ResponseWriter, r *http.Request) {
-	s.relayBatch(w, r, kernel.RetainedRetrieval, http.MethodGet, false)
+	s.relayBatch(w, r, pinned.RetainedRetrieval, http.MethodGet, false)
 }
 
 func (s stateSurface) cancelBatch(w http.ResponseWriter, r *http.Request) {
@@ -173,11 +173,11 @@ func (s stateSurface) cancelBatch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	r.SetPathValue("name", localID)
-	s.relayBatch(w, r, kernel.RetainedHousekeeping, http.MethodPost, true)
+	s.relayBatch(w, r, pinned.RetainedHousekeeping, http.MethodPost, true)
 }
 
 func (s stateSurface) deleteBatch(w http.ResponseWriter, r *http.Request) {
-	s.batchCall(w, r, kernel.RetainedHousekeeping, func(ctx context.Context, x *kernel.Call, _ authority.Authority, resource *resources.Resource, p *kernel.Pin) *fault.Error {
+	s.batchCall(w, r, pinned.RetainedHousekeeping, func(ctx context.Context, x *kernel.Call, _ authority.Authority, resource *resources.Resource, p *kernel.Pin) *fault.Error {
 		if err := s.pinned.RequireBatchEvidenceSettled(ctx, resource.UUID); err != nil {
 			return err
 		}

@@ -113,7 +113,7 @@ func (s surface) uploadFile(w http.ResponseWriter, r *http.Request) {
 	s.kernel.WriteStateJSON(w, x, out, resp.Exchange)
 }
 
-func (s surface) fileCall(w http.ResponseWriter, r *http.Request, use kernel.RetainedUse, op func(context.Context, *kernel.Call, *resources.Resource, *kernel.Pin) *fault.Error) {
+func (s surface) fileCall(w http.ResponseWriter, r *http.Request, use pinned.RetainedUse, op func(context.Context, *kernel.Call, *resources.Resource, *kernel.Pin) *fault.Error) {
 	lookup := pinned.ResourceLookup{
 		Kind: resources.KindAnthropicFile, ID: r.PathValue("id"),
 		Missing: "No file with this identifier exists for this key.", Unreadable: "The file mapping could not be read.",
@@ -126,7 +126,7 @@ func (s surface) fileCall(w http.ResponseWriter, r *http.Request, use kernel.Ret
 }
 
 func (s surface) getFile(w http.ResponseWriter, r *http.Request) {
-	s.fileCall(w, r, kernel.RetainedRetrieval, func(ctx context.Context, x *kernel.Call, res *resources.Resource, p *kernel.Pin) *fault.Error {
+	s.fileCall(w, r, pinned.RetainedRetrieval, func(ctx context.Context, x *kernel.Call, res *resources.Resource, p *kernel.Pin) *fault.Error {
 		x.PinnedHeaders = filesHeaders()
 		body, exchange, e := s.pinned.ReadPinnedResource(ctx, x, p, resourcehttp.PinnedResourceRequest{
 			Method: http.MethodGet, Path: "files/" + url.PathEscape(res.UpstreamID), Query: filesQuery(),
@@ -158,7 +158,7 @@ func (s surface) getFile(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s surface) deleteFile(w http.ResponseWriter, r *http.Request) {
-	s.fileCall(w, r, kernel.RetainedHousekeeping, func(ctx context.Context, x *kernel.Call, res *resources.Resource, p *kernel.Pin) *fault.Error {
+	s.fileCall(w, r, pinned.RetainedHousekeeping, func(ctx context.Context, x *kernel.Call, res *resources.Resource, p *kernel.Pin) *fault.Error {
 		x.PinnedHeaders = filesHeaders()
 		exchange, e := s.pinned.DoPinnedResource(ctx, x, p, resourcehttp.PinnedResourceRequest{
 			Method: http.MethodDelete, Path: "files/" + url.PathEscape(res.UpstreamID), Query: filesQuery(),
@@ -180,7 +180,7 @@ func (s surface) deleteFile(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s surface) fileContent(w http.ResponseWriter, r *http.Request) {
-	s.fileCall(w, r, kernel.RetainedRetrieval, func(ctx context.Context, x *kernel.Call, res *resources.Resource, p *kernel.Pin) *fault.Error {
+	s.fileCall(w, r, pinned.RetainedRetrieval, func(ctx context.Context, x *kernel.Call, res *resources.Resource, p *kernel.Pin) *fault.Error {
 		x.PinnedHeaders = filesHeaders()
 		endpoint, err := kernel.ResourceURL(p.Provider.Connector(), p.Model, "files/"+url.PathEscape(res.UpstreamID)+"/content", filesQuery())
 		if err != nil {

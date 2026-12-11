@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/tyk-swe/olp/internal/gateway/fault"
+	"github.com/tyk-swe/olp/internal/gateway/pinned"
 	"github.com/tyk-swe/olp/internal/gateway/quota"
 	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/limits/admission"
@@ -31,7 +32,7 @@ const (
 )
 
 type retainedOperation struct {
-	use     RetainedUse
+	use     pinned.RetainedUse
 	usage   retainedUsage
 	billing retainedBilling
 }
@@ -44,9 +45,9 @@ type RetainedAdmissionPlan struct {
 func retainedOperationForAction(action string) retainedOperation {
 	switch action {
 	case "list", "get", "delete", "cancel", "content":
-		return retainedOperation{use: RetainedHousekeeping}
+		return retainedOperation{use: pinned.RetainedHousekeeping}
 	default:
-		return retainedOperation{use: RetainedNewWork}
+		return retainedOperation{use: pinned.RetainedNewWork}
 	}
 }
 
@@ -87,7 +88,7 @@ func retainedCostAuthority(authority keyauthority.Authority) keyauthority.Author
 
 func (x *Call) HousekeepingOperation(operation string) {
 	x.operationOverride = operation
-	x.retained = retainedOperation{use: RetainedHousekeeping, usage: retainedTokenlessUsage}
+	x.retained = retainedOperation{use: pinned.RetainedHousekeeping, usage: retainedTokenlessUsage}
 }
 
 func (x *Call) BeginRetainedResource(operation string) {
@@ -103,16 +104,16 @@ func (x *Call) BeginRetainedAction(operation, action string) {
 
 func (x *Call) BeginRetainedWork(operation string) {
 	x.BeginRetainedResource(operation)
-	x.retained = retainedOperation{use: RetainedNewWork, billing: retainedMeteredWork}
+	x.retained = retainedOperation{use: pinned.RetainedNewWork, billing: retainedMeteredWork}
 }
 
 func (x *Call) BeginRetainedUpload(operation string) {
 	x.BeginRetainedResource(operation)
-	x.retained = retainedOperation{use: RetainedNewWork, usage: retainedTokenlessUsage}
+	x.retained = retainedOperation{use: pinned.RetainedNewWork, usage: retainedTokenlessUsage}
 }
 
 func (x *Call) MarkRetainedDisplayChange() {
-	x.retained = retainedOperation{use: RetainedHousekeeping}
+	x.retained = retainedOperation{use: pinned.RetainedHousekeeping}
 }
 
 func (x *Call) EstimateRetainedBody(bodyBytes int) {
@@ -165,7 +166,7 @@ func (s *Server) PrepareRetainedAdmission(x *Call, p *Pin, deferred bool) (Retai
 	attempt := p.Attempt
 	attempt.Price = x.routingInputs.Price(string(p.Provider.Kind), p.Provider.ID, p.Provider.VendorID, p.Model, x.OperationName(), x.request.startedAt)
 	attempt.Discount = x.routingInputs.Discount(string(p.Provider.Kind), p.Provider.ID, p.Provider.VendorID, x.request.startedAt)
-	if x.retained.use == RetainedHousekeeping {
+	if x.retained.use == pinned.RetainedHousekeeping {
 		bounds := x.attemptBounds(attempt)
 		if bounds.Cost.IsZero() && bounds.Charge.IsZero() {
 			return RetainedAdmissionPlan{attempt: attempt, billing: retainedFree}, nil

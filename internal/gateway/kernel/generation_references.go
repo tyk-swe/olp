@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/tyk-swe/olp/internal/gateway/fault"
+	"github.com/tyk-swe/olp/internal/gateway/pinned"
 	"github.com/tyk-swe/olp/internal/gateway/refs"
 	"github.com/tyk-swe/olp/internal/resources"
 )
@@ -13,7 +14,7 @@ func (s *Server) bindGenerationReferences(ctx context.Context, x *Call) *fault.E
 		Parsed: x.generation.parsed, KeyID: x.keyID, AllowProviderState: x.authority.Policy.AllowProviderState,
 		Pin: x.pin, Serving: x.serving,
 		Authorize: func(ctx context.Context, resource *resources.Resource, doc *refs.DurableDocument) (refs.GenerationTarget, *fault.Error) {
-			p, route, err := s.AdmitDurable(ctx, x, x.authority, resource, doc, "generation", RetainedNewWork)
+			p, route, err := s.AdmitDurable(ctx, x, x.authority, resource, doc, "generation", pinned.RetainedNewWork)
 			if err != nil {
 				return refs.GenerationTarget{}, err
 			}

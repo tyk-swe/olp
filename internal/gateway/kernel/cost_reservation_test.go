@@ -542,7 +542,7 @@ func RetainedPageFixture(t *testing.T) (*Server, *Call, authority.Authority, *ro
 	provider := routing.Provider{ID: uuid.NewString(), Identity: config.Identity[string]{Kind: "openai", ProfileID: "openai-chat", ProfileRevision: "1"}}
 	x := &Call{
 		callIdentity: callIdentity{actor: "api_key_resource"},
-		retained:     retainedOperation{use: RetainedHousekeeping, usage: retainedTokenlessUsage},
+		retained:     retainedOperation{use: pinned.RetainedHousekeeping, usage: retainedTokenlessUsage},
 		request:      request{startedAt: now},
 		callWork: callWork{
 			operationOverride:  "fine_tuning",

@@ -103,13 +103,13 @@ func (s surface) stored(r *http.Request, authority keyauthority.Authority) (*res
 }
 
 func (s surface) pin(r *http.Request, x *kernel.Call, authority keyauthority.Authority, res *resources.Resource, dialect string, cancel bool) (*kernel.Pin, *routing.Route, *fault.Error) {
-	use := kernel.RetainedHousekeeping
+	use := pinned.RetainedHousekeeping
 	if !cancel {
 		candidate, exists := x.Snapshot().FindRoute(res.RouteSlug)
 		if !exists {
 			return nil, nil, fault.NotFoundError("not_found", "The cloud batch route is unavailable.")
 		}
-		x.Route, use = &candidate, kernel.RetainedRetrieval
+		x.Route, use = &candidate, pinned.RetainedRetrieval
 	}
 	p, route, e := s.kernel.ResolveResource(r.Context(), x, authority, res, "batch", use)
 	if e != nil {

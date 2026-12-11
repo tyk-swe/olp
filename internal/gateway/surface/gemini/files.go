@@ -91,12 +91,12 @@ func projectFile(body []byte, localID, origin string) ([]byte, error) {
 	return json.Marshal(file)
 }
 
-func (s stateSurface) fileCall(w http.ResponseWriter, r *http.Request, use kernel.RetainedUse, op geminiStateResourceCall) {
+func (s stateSurface) fileCall(w http.ResponseWriter, r *http.Request, use pinned.RetainedUse, op geminiStateResourceCall) {
 	s.stateResourceCall(w, r, geminiStateResource{family: wire.GeminiFile, kind: resources.KindGeminiFile, prefix: "files/", noun: "file", plural: "files"}, use, op)
 }
 
 func (s stateSurface) getFile(w http.ResponseWriter, r *http.Request) {
-	s.fileCall(w, r, kernel.RetainedRetrieval, func(ctx context.Context, x *kernel.Call, _ keyauthority.Authority, res *resources.Resource, p *kernel.Pin) *fault.Error {
+	s.fileCall(w, r, pinned.RetainedRetrieval, func(ctx context.Context, x *kernel.Call, _ keyauthority.Authority, res *resources.Resource, p *kernel.Pin) *fault.Error {
 		body, exchange, e := s.pinned.ReadPinnedResource(ctx, x, p, resourcehttp.PinnedResourceRequest{
 			Method: http.MethodGet, Path: "files/" + url.PathEscape(res.UpstreamID),
 			AddressMessage: "The Gemini file address could not be resolved.", ReadMessage: "The Gemini file response could not be read.",
@@ -141,7 +141,7 @@ func (s stateSurface) getFile(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s stateSurface) deleteFile(w http.ResponseWriter, r *http.Request) {
-	s.fileCall(w, r, kernel.RetainedHousekeeping, func(ctx context.Context, x *kernel.Call, _ keyauthority.Authority, res *resources.Resource, p *kernel.Pin) *fault.Error {
+	s.fileCall(w, r, pinned.RetainedHousekeeping, func(ctx context.Context, x *kernel.Call, _ keyauthority.Authority, res *resources.Resource, p *kernel.Pin) *fault.Error {
 		if res.ParentID != nil {
 			if err := s.pinned.RequireBatchEvidenceSettled(ctx, *res.ParentID); err != nil {
 				return err
@@ -202,7 +202,7 @@ func (s stateSurface) downloadFile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	r.SetPathValue("name", localID)
-	s.fileCall(w, r, kernel.RetainedRetrieval, func(ctx context.Context, x *kernel.Call, _ keyauthority.Authority, res *resources.Resource, p *kernel.Pin) *fault.Error {
+	s.fileCall(w, r, pinned.RetainedRetrieval, func(ctx context.Context, x *kernel.Call, _ keyauthority.Authority, res *resources.Resource, p *kernel.Pin) *fault.Error {
 		endpoint, err := downloadURL(p.Provider.Connector(), p.Model, res.UpstreamID)
 		if err != nil {
 			return fault.ServerError(http.StatusBadGateway, "upstream_error", "The Gemini download address could not be resolved.")

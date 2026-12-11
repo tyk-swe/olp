@@ -46,25 +46,14 @@ func (s *Server) prepareContinuation(ctx context.Context, x *Call) *fault.Error 
 }
 
 func (s *Server) AuthorizeContinuation(ctx context.Context, x *Call, res *resources.Resource, state *refs.StoredContinuation) *fault.Error {
-	p, _, e := s.ResolveResource(ctx, x, x.authority, res, operationGeneration, RetainedRetrieval)
+	p, _, e := s.ResolveResource(ctx, x, x.authority, res, operationGeneration, pinned.RetainedRetrieval)
 	if e != nil {
 		return e
 	}
 	return s.authorizeContinuationPin(ctx, x, res, state, p)
 }
 func (s *Server) authorizeContinuationPin(ctx context.Context, x *Call, res *resources.Resource, state *refs.StoredContinuation, p *Pin) *fault.Error {
-	if !p.Provider.Enabled || !p.Slot.Allows(p.Model, res.RouteSlug, x.keyID) {
-		return pinned.PinUnavailable()
-	}
-	if p.Provider.Network != nil && p.Provider.Network.CredentialID != "" {
-		if _, err := s.providerNetworkSecret(ctx, x.request.release, &p.Provider); err != nil {
-			return pinned.PinUnavailable()
-		}
-	}
-	if p.Model != state.Binding || p.Provider.RevisionID != state.Receipt.Serving.RevisionID || p.Provider.ProfileID != state.Receipt.ProfileID || p.Provider.ProfileRevision != state.Receipt.ProfileRevision {
-		return pinned.PinUnavailable()
-	}
-	return nil
+	return s.pinAccess(x, &x.authority).CheckContract(ctx, &p.Binding, res.RouteSlug, state.Binding, state.Receipt)
 }
 
 // replayContinuation answers a request from the delivery already committed for

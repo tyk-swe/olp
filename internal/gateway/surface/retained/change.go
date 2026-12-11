@@ -93,14 +93,14 @@ func (q retainedRequest) owned() (*resources.Resource, *fault.Error) {
 	return resource, nil
 }
 
-func (q retainedRequest) use() kernel.RetainedUse {
+func (q retainedRequest) use() pinned.RetainedUse {
 	switch e := q.endpoint; {
 	case e.Metered && (e.Action == "update" || e.Action == "patch"):
-		return kernel.RetainedNewWork
+		return pinned.RetainedNewWork
 	case e.Action == "delete" || e.Action == "cancel" || e.Action == "list":
-		return kernel.RetainedHousekeeping
+		return pinned.RetainedHousekeeping
 	}
-	return kernel.RetainedRetrieval
+	return pinned.RetainedRetrieval
 }
 
 func (q retainedRequest) resolve(resource *resources.Resource) (*kernel.Pin, *routing.Route, *fault.Error) {

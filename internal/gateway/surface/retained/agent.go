@@ -287,9 +287,9 @@ func (q agentRequest) resolve(resource *resources.Resource) (*kernel.Pin, *routi
 	if resource.ContractVersion == nil || *resource.ContractVersion != retained.Revision {
 		return nil, nil, pinned.PinUnavailable()
 	}
-	use := kernel.RetainedRetrieval
+	use := pinned.RetainedRetrieval
 	if e.Action == "delete" {
-		use = kernel.RetainedHousekeeping
+		use = pinned.RetainedHousekeeping
 	}
 	pin, route, err := q.server.kernel.ResolveResource(q.r.Context(), q.x, q.authority, resource, e.Operation, use)
 	if err != nil {

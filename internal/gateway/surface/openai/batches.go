@@ -22,7 +22,7 @@ import (
 	"github.com/tyk-swe/olp/internal/routing"
 )
 
-func (s surface) batchCall(w http.ResponseWriter, r *http.Request, use kernel.RetainedUse, op func(context.Context, *kernel.Call, keyauthority.Authority, *resources.Resource, *kernel.Pin, *routing.Route) *fault.Error) {
+func (s surface) batchCall(w http.ResponseWriter, r *http.Request, use pinned.RetainedUse, op func(context.Context, *kernel.Call, keyauthority.Authority, *resources.Resource, *kernel.Pin, *routing.Route) *fault.Error) {
 	lookup := pinned.ResourceLookup{
 		Kind: refs.DurableKind(resources.KindBatch, r.PathValue("id")), ID: r.PathValue("id"),
 		Missing: "No batch with this identifier exists for this key.", Unreadable: "The batch mapping could not be read.",
@@ -73,7 +73,7 @@ func (s surface) listBatches(w http.ResponseWriter, r *http.Request) {
 	for _, row := range rows {
 		if row.Kind == resources.KindStrictBatch {
 			_, contract, readErr := s.kernel.Refs.ReadDurable(r.Context(), row.Kind, authority.ID, row.ID)
-			if readErr != nil || s.authorizeDurable(r.Context(), x, authority, row, contract, "batch", kernel.RetainedHousekeeping) != nil {
+			if readErr != nil || s.authorizeDurable(r.Context(), x, authority, row, contract, "batch", pinned.RetainedHousekeeping) != nil {
 				s.kernel.Refuse(x, w, fault.ServerError(http.StatusServiceUnavailable, "provider_resource_unavailable", "A batch in this list is unavailable."))
 				return
 			}
@@ -90,7 +90,7 @@ func (s surface) listBatches(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s surface) getBatch(w http.ResponseWriter, r *http.Request) {
-	s.batchCall(w, r, kernel.RetainedRetrieval, func(ctx context.Context, x *kernel.Call, authority keyauthority.Authority, res *resources.Resource, p *kernel.Pin, route *routing.Route) *fault.Error {
+	s.batchCall(w, r, pinned.RetainedRetrieval, func(ctx context.Context, x *kernel.Call, authority keyauthority.Authority, res *resources.Resource, p *kernel.Pin, route *routing.Route) *fault.Error {
 		adapter, e := storedAdapter(res)
 		if e != nil {
 			return e
@@ -100,7 +100,7 @@ func (s surface) getBatch(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s surface) cancelBatch(w http.ResponseWriter, r *http.Request) {
-	s.batchCall(w, r, kernel.RetainedHousekeeping, func(ctx context.Context, x *kernel.Call, authority keyauthority.Authority, res *resources.Resource, p *kernel.Pin, route *routing.Route) *fault.Error {
+	s.batchCall(w, r, pinned.RetainedHousekeeping, func(ctx context.Context, x *kernel.Call, authority keyauthority.Authority, res *resources.Resource, p *kernel.Pin, route *routing.Route) *fault.Error {
 		adapter, e := storedAdapter(res)
 		if e != nil {
 			return e

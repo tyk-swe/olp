@@ -156,9 +156,9 @@ func (t turn) storedInteraction() (stored, *fault.Error) {
 }
 
 func (t turn) pinStored(ctx context.Context, interaction stored) (*kernel.Pin, *fault.Error) {
-	use := kernel.RetainedHousekeeping
+	use := pinned.RetainedHousekeeping
 	if t.r.Method == http.MethodGet {
-		use = kernel.RetainedRetrieval
+		use = pinned.RetainedRetrieval
 	}
 	pin, retained, e := t.kernel.ResolveResource(ctx, t.x, t.authority, interaction.resource, "generation", use)
 	if e != nil || retained == nil || retained.Slug != interaction.route.Slug || !t.supports(&pin.Provider, pin.Model) {

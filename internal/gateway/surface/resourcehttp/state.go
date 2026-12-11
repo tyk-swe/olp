@@ -25,7 +25,7 @@ type ResourceTarget struct {
 	Retained bool
 }
 
-func (s *Service) ResolveStateResource(ctx context.Context, x *kernel.Call, key authority.Authority, lookup pinned.ResourceLookup, surface string, use kernel.RetainedUse) (ResourceTarget, *fault.Error) {
+func (s *Service) ResolveStateResource(ctx context.Context, x *kernel.Call, key authority.Authority, lookup pinned.ResourceLookup, surface string, use pinned.RetainedUse) (ResourceTarget, *fault.Error) {
 	resource, err := s.GetResource(ctx, key.ID, lookup)
 	if err != nil {
 		return ResourceTarget{}, err

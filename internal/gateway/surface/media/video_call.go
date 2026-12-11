@@ -3,11 +3,15 @@ package media
 import (
 	"context"
 	"errors"
+	"net/http"
+	"time"
+
 	mediacontract "github.com/tyk-swe/olp/internal/connectors/contracts/media"
 	"github.com/tyk-swe/olp/internal/domain/operations/tokenization/estimate"
 	"github.com/tyk-swe/olp/internal/gateway/events"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
+	"github.com/tyk-swe/olp/internal/gateway/pinned"
 	"github.com/tyk-swe/olp/internal/gateway/quota"
 	"github.com/tyk-swe/olp/internal/media"
 	"github.com/tyk-swe/olp/internal/media/jobs"
@@ -16,8 +20,6 @@ import (
 	"github.com/tyk-swe/olp/internal/platform/telemetry"
 	"github.com/tyk-swe/olp/internal/platform/upstream"
 	"github.com/tyk-swe/olp/internal/routing"
-	"net/http"
-	"time"
 )
 
 type videoJobPlan struct {
@@ -264,7 +266,7 @@ func (s surface) pollListRecord(ctx context.Context, x *kernel.Call, record jobs
 		return record, nil, false, nil
 	}
 	if record.StrictContract {
-		if _, current, e := s.jobRoute(ctx, record.RouteSlug); e != nil || kernel.RetainedContract(true, current, kernel.RetainedRetrieval) != nil {
+		if _, current, e := s.jobRoute(ctx, record.RouteSlug); e != nil || pinned.RetainedContract(true, current, pinned.RetainedRetrieval) != nil {
 			return record, nil, false, nil
 		}
 	}
