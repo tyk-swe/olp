@@ -55,6 +55,7 @@ func NewStream(engine *Engine, request Evaluation, window int) (*Stream, error) 
 	request.Phase = guardrail.OutputStream
 	request.Partial = true
 	request.completeSegments = map[string]bool{}
+	request.startsMidWord = map[string]bool{}
 	return &Stream{engine: engine, request: request, window: window, lookbehind: width, texts: map[string]string{}}, nil
 }
 

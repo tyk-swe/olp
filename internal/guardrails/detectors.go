@@ -248,6 +248,20 @@ func regexpWidth(r *syntax.Regexp) int {
 		return 0 // Repetition, anchors and word boundaries require whole input.
 	}
 }
+func (r entityPattern) matches(text string) ([][]int, error) {
+	if r.category == "pii.iban" || r.category == "pii.payment_card" {
+		return r.paymentMatches(text)
+	}
+	matches := r.re.FindAllStringIndex(text, MaxFindings+1)
+	if len(matches) > MaxFindings {
+		return nil, errEvaluation
+	}
+	if r.check != nil {
+		return slices.DeleteFunc(matches, func(span []int) bool { return !r.check(text[span[0]:span[1]]) }), nil
+	}
+	return matches, nil
+}
+
 func (p *patternDetector) detect(ctx context.Context, e Evaluation) (Verdict, error) {
 	var categories []string
 	var redactions []Redaction
@@ -266,27 +280,11 @@ func (p *patternDetector) detect(ctx context.Context, e Evaluation) (Verdict, er
 			if err := ctx.Err(); err != nil {
 				return Verdict{}, err
 			}
-			matches := r.re.FindAllStringIndex(s.Text, MaxFindings+1)
-			if len(matches) > MaxFindings {
-				return Verdict{}, errEvaluation
+			matches, err := r.matches(s.Text)
+			if err != nil {
+				return Verdict{}, err
 			}
 			for _, span := range matches {
-				value := s.Text[span[0]:span[1]]
-				if r.check != nil && !r.check(value) {
-					accepted := false
-					if r.category == "pii.iban" || r.category == "pii.payment_card" {
-						for end := len(value) - 1; end > 0; end-- {
-							if r.check(strings.TrimRight(value[:end], " ")) {
-								span[1] = span[0] + len(strings.TrimRight(value[:end], " "))
-								accepted = true
-								break
-							}
-						}
-					}
-					if !accepted {
-						continue
-					}
-				}
 				categories = appendCategory(categories, r.category)
 				redactions = append(redactions, Redaction{s.ID, span[0], span[1], r.replacement})
 				if len(redactions) > MaxFindings {
