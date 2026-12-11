@@ -108,14 +108,16 @@ func (a *API) createAPIKey(r *http.Request, _ authz.Principal) (httpkit.Reply, e
 		return httpkit.Reply{}, err
 	}
 	input.ProjectID = project
-	return access.Mutate(a.server, r, access.Named("api_keys", project, input.Name).Authority(), input, func(tx pgx.Tx, p authz.Principal) (struct{}, error) {
+	lookup := secrets.Token()
+	plan := access.Create("api_keys", nil, lookup).InProject(project).Authority()
+	return access.Mutate(a.server, r, plan, input, func(tx pgx.Tx, p authz.Principal) (struct{}, error) {
 		return struct{}{}, a.server.RequireProject(r.Context(), tx, p, project)
 	}, func(tx pgx.Tx, p authz.Principal, _ struct{}) (httpkit.Reply, access.Event, error) {
-		return a.insertKey(r, tx, p, input)
+		return a.insertKey(r, tx, p, input, lookup)
 	})
 }
 
-func (a *API) insertKey(r *http.Request, tx pgx.Tx, p authz.Principal, requested keyInput) (httpkit.Reply, access.Event, error) {
+func (a *API) insertKey(r *http.Request, tx pgx.Tx, p authz.Principal, requested keyInput, lookup string) (httpkit.Reply, access.Event, error) {
 	input, err := validateAndNormalizeKey(requested, true)
 	if err != nil {
 		return httpkit.Reply{}, access.Event{}, err
@@ -127,7 +129,7 @@ func (a *API) insertKey(r *http.Request, tx pgx.Tx, p authz.Principal, requested
 	if err := checkKeyReferences(r, tx, input.KeyPolicy, input.KeyPolicy, input.ProjectID); err != nil {
 		return httpkit.Reply{}, access.Event{}, err
 	}
-	id, lookup, etag := ids.New(), secrets.Token(), ids.New()
+	id, etag := ids.New(), ids.New()
 	secret := "olp_" + lookup + "_" + secrets.Token()
 	policy, err := json.Marshal(input.KeyPolicy)
 	if err != nil {

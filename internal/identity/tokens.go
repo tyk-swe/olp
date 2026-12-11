@@ -179,12 +179,13 @@ func (s *accountService) createManagementToken(r *http.Request, _ authz.Principa
 		return httpkit.Reply{}, err
 	}
 	allProjects := input.ProjectIDs == nil
-	return access.Mutate(s.access, r, access.Named("management_tokens", nil, input.Name), input, access.Unlocked, func(tx pgx.Tx, p authz.Principal, _ struct{}) (httpkit.Reply, access.Event, error) {
+	lookup := secrets.Token()
+	return access.Mutate(s.access, r, access.Create("management_tokens", nil, lookup), input, access.Unlocked, func(tx pgx.Tx, p authz.Principal, _ struct{}) (httpkit.Reply, access.Event, error) {
 		projectIDs, err := tokenProjects(r.Context(), tx, input)
 		if err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
-		id, lookup, etag := ids.New(), secrets.Token(), ids.New()
+		id, etag := ids.New(), ids.New()
 		secret := "olpm_" + lookup + "_" + secrets.Token()
 		name := strings.TrimSpace(input.Name)
 		scopes, err := json.Marshal(input.Scopes)

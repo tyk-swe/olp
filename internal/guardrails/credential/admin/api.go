@@ -89,7 +89,7 @@ func (a *API) create(r *http.Request, _ authz.Principal) (httpkit.Reply, error) 
 		return httpkit.Reply{}, problem.Invalid("credential", "Supply a named credential object.")
 	}
 	ctx := r.Context()
-	return access.Mutate(a.server, r, access.Named("guardrail_credentials", &in.ProjectID, in.Name), in, func(tx pgx.Tx, p authz.Principal) (struct{}, error) {
+	return access.Mutate(a.server, r, access.Create("guardrail_credentials", &in.ProjectID, in.Name), in, func(tx pgx.Tx, p authz.Principal) (struct{}, error) {
 		return struct{}{}, a.server.RequireProject(ctx, tx, p, &in.ProjectID)
 	}, func(tx pgx.Tx, p authz.Principal, _ struct{}) (httpkit.Reply, access.Event, error) {
 		id, err := credential.Create(ctx, tx, a.secrets.Keys, a.secrets.Installation, credential.New{ProjectID: &in.ProjectID, Name: in.Name, Secret: in.Credential, CreatedBy: p.UserID()})
