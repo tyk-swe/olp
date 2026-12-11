@@ -417,7 +417,7 @@ func (s *Server) slots(x *Call, attempt routing.Attempt, provider *routing.Provi
 	}
 	out := make([]routing.Slot, 0, len(ordered))
 	for _, slot := range ordered {
-		if !s.slotAvailable(x, attempt, provider, &slot) || (!s.deps.Admission.Ready() && (s.health.CoolingDown(provider.ID, slot.ID) || s.health.CoolingDown(provider.ID, credentialHealthKey(&slot, s.slotGrantGeneration(&slot))))) {
+		if !s.slotAvailable(x, attempt, provider, &slot) || s.health.SkipLocal(provider.ID, &slot) {
 			continue
 		}
 		out = append(out, slot)

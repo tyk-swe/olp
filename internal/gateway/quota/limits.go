@@ -75,7 +75,6 @@ func (a *Admission) RecordRejection(dimension limits.Dimension) {
 
 const (
 	ReserveTimeout          = time.Second
-	coordinationTimeout     = 250 * time.Millisecond
 	maxConcurrencyRetryHint = 5 * time.Second
 )
 

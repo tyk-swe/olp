@@ -141,15 +141,11 @@ type Server struct {
 	connections *egress.ConnectionClientCache
 	auth        *transport.Auth
 	Gate        *ingress.Gate
-	health      *health.Tracker
-	fleet       *health.Fleet
-	// unhealthy is fleet.unhealthy bound once, so selection never allocates
-	// a method value per request.
-	unhealthy func(string) bool
-	shadows   *shadowing
-	Now       func() time.Time
-	counted   func(estimate.Family)
-	exposures *sessionExposures
+	health      *health.Coordinator
+	shadows     *shadowing
+	Now         func() time.Time
+	counted     func(estimate.Family)
+	exposures   *sessionExposures
 }
 
 type sessionExposures struct {
@@ -175,7 +171,6 @@ func New(deps Dependencies, cfg Config) *Server {
 	if err := estimate.Preload(); err != nil {
 		log.Warn("tokenizer unavailable; its models are estimated by the four-characters-per-token rule", "error", err.Error())
 	}
-	fleet := health.NewFleet(time.Now)
 	normalized := normalizedDependencies(deps)
 	gate := ingress.NewGate(normalized.Runtime, pool, config.TrustedProxies, config.MaxBodyBytes, time.Now)
 	server := &Server{
@@ -186,28 +181,16 @@ func New(deps Dependencies, cfg Config) *Server {
 		connections: egress.NewConnectionClientCache(128),
 		auth:        auth,
 		Gate:        gate,
-		fleet:       fleet,
-		unhealthy:   fleet.Unhealthy,
 		shadows:     newShadowing(config.MaxShadowInFlight),
 		Now:         time.Now,
 		exposures:   newSessionExposures(),
 		deps:        normalized,
 	}
-	server.health = health.NewTracker(func() time.Time { return server.Now() })
+	server.health = health.New(func() time.Time { return server.Now() }, deps.Runtime, deps.Admission.Fleet(), log)
 	return server
 }
 
-// AdmissionPool exposes the process-local inference admission pool the
-// metrics endpoint renders.
-// RunFleetHealth shares this gateway's circuit transitions with the fleet
-// and follows the fleet's, until ctx ends. Without shared state it returns at
-// once, and local circuits alone decide.
-func (s *Server) RunFleetHealth(ctx context.Context) {
-	if !s.deps.Admission.Ready() {
-		return
-	}
-	s.fleet.Follow(ctx, s.health, s.deps.Admission.Fleet(), quota.ReserveTimeout, s.Log)
-}
+func (s *Server) RunFleetHealth(ctx context.Context) { s.health.Run(ctx) }
 
 // OpenCircuits counts provider circuits currently open or half-open.
 func (s *Server) OpenCircuits() int64 { return s.health.OpenCircuits() }

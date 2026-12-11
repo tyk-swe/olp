@@ -257,7 +257,7 @@ func TestReservationCoversTheTargetSelectedAfterACooldown(t *testing.T) {
 	x := costExecution(t, `{"model":"team-chat","max_tokens":1000,"messages":[{"role":"user","content":"hello"}]}`, wire.Chat, 1,
 		routing.Attempt{Price: costPrice()}, routing.Attempt{Price: expensive})
 	x.Route.RoutingID = uuid.NewString()
-	server := &Server{health: health.NewTracker(time.Now)}
+	server := &Server{health: health.New(time.Now, nil, nil, nil)}
 	first, second := x.attempts[0], x.attempts[1]
 	firstProvider := x.Snapshot().Provider(first.ProviderID)
 	secondProvider := x.Snapshot().Provider(second.ProviderID)
@@ -347,7 +347,7 @@ func TestSettledChargeRetainsEachAttemptCardRevision(t *testing.T) {
 				authority.ProjectID = &project
 			}
 			rt := &fakeRuntime{inputs: signals.New(signals.Data{RefreshedAt: now, RateCards: []signals.RoutingRateCard{card}})}
-			s := &Server{Now: func() time.Time { return now }, fleet: &health.Fleet{}, deps: Dependencies{Runtime: rt}}
+			s := &Server{Now: func() time.Time { return now }, deps: Dependencies{Runtime: rt}}
 			s.BindAuthority(x, authority)
 			dispatch := func() {
 				fact := s.newFact(x, x.attempts[0], provider.Slots[0], len(x.facts)+1)
@@ -479,7 +479,7 @@ func TestAttemptCardAbsenceDistinguishesFreshAndStaleInputs(t *testing.T) {
 				refreshed = now.Add(-signals.PerformanceMaxAge - time.Second)
 			}
 			rt := &fakeRuntime{inputs: signals.New(signals.Data{RefreshedAt: refreshed})}
-			s := &Server{Now: func() time.Time { return now }, fleet: &health.Fleet{}, deps: Dependencies{Runtime: rt}}
+			s := &Server{Now: func() time.Time { return now }, deps: Dependencies{Runtime: rt}}
 			s.BindAuthority(x, authority.Authority{})
 			provider := x.Snapshot().Provider(x.attempts[0].ProviderID)
 			fact := s.newFact(x, x.attempts[0], provider.Slots[0], 1)

@@ -296,17 +296,6 @@ func requestMetricOutcome(env events.Envelope) (int, problem.ErrorKind) {
 	return status, ""
 }
 
-func credentialHealthKey(slot *routing.Slot, generation int64) string {
-	if slot.CredentialID != nil {
-		key := "credential:" + *slot.CredentialID
-		if generation != 0 {
-			key += ":" + strconv.FormatInt(generation, 10)
-		}
-		return key
-	}
-	return "credential:ambient"
-}
-
 func completionBody(out *Outcome) []byte {
 	if out == nil || out.Completion == nil || len(out.Completion.Body) == 0 {
 		return nil

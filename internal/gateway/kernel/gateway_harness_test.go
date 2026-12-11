@@ -510,7 +510,7 @@ func testPinnedTarget(h *harness, index int) *Pin {
 func openTestProbe(t *testing.T, h *harness, provider string) (bool, bool) {
 	t.Helper()
 	now := time.Now()
-	h.gateway.health = health.NewTracker(func() time.Time { return now })
+	h.gateway.health.Tracker = health.NewTracker(func() time.Time { return now })
 	for range 30 {
 		_, ready := h.gateway.health.Claim(provider)
 		if !ready {

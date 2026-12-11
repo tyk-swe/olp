@@ -13,7 +13,6 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/health"
 	"github.com/tyk-swe/olp/internal/gateway/quota"
 	"github.com/tyk-swe/olp/internal/limits/admission"
-	"github.com/tyk-swe/olp/internal/limits/fleet"
 	"github.com/tyk-swe/olp/internal/platform/upstream"
 	"github.com/tyk-swe/olp/internal/release"
 	"github.com/tyk-swe/olp/internal/routing"
@@ -328,31 +327,6 @@ func (h *dispatchHold) complete(ctx context.Context, s *Server, x *Call, complet
 	return nil, false
 }
 
-// cooling reports whether a candidate slot is parked: the shared credential
-// or slot cooldown when distributed coordination is configured, or this
-// replica's local cooldown when it is not.
-func (s *Server) cooling(ctx context.Context, providerID string, slot *routing.Slot) bool {
-	generation := s.slotGrantGeneration(slot)
-	if s.health.CoolingDown(providerID, slot.ID) ||
-		s.health.CoolingDown(providerID, credentialHealthKey(slot, generation)) {
-		return true
-	}
-	if s.deps.Admission.Ready() {
-		if s.fleet.MirroringCooldowns() {
-			return s.fleet.Cooling(fleet.CredentialScope(providerID, slot.CredentialID, generation), fleet.SlotScope(slot.ID))
-		}
-		return s.deps.Admission.Cooling(ctx, providerID, slot, generation)
-	}
-	return false
-}
-
-func (s *Server) slotGrantGeneration(slot *routing.Slot) int64 {
-	if slot.CredentialID == nil {
-		return 0
-	}
-	return s.deps.Runtime.GrantGeneration(*slot.CredentialID)
-}
-
 // gateSlot is the shared pre-dispatch boundary every new upstream attempt
 // crosses — ordinary inference, media, and durable video create alike. A slot
 // list filtered before an earlier call is not authority for a later sibling,
@@ -380,7 +354,7 @@ func (s *Server) gateSlot(ctx context.Context, provider *routing.Provider, slot 
 	// A cooldown another replica recorded is read here rather than while the
 	// slots are ranked, so a limiter answering slowly costs one round trip
 	// per slot actually tried instead of one per candidate slot.
-	if s.cooling(ctx, provider.ID, slot) {
+	if s.health.Cooling(ctx, provider.ID, slot) {
 		return gateResult{verdict: gateSkip}
 	}
 	return acquireDispatchHold(ctx, s, provider, slot, demand, ttl, priority, model, generation)
@@ -402,54 +376,12 @@ func acquireDispatchHold(ctx context.Context, s *Server, provider *routing.Provi
 	return gateResult{verdict: gateAdmitted, hold: &dispatchHold{provider: provider.ID, reservation: reservation, probed: probed, demand: demand}}
 }
 
-// cooldownFailure parks the credential or slot that produced a retryable
-// upstream failure and reports whether the provider's remaining slots should
-// be skipped: credential and rate-limit failures stay slot-scoped while every
-// other failure belongs to the endpoint the siblings share.
-func (s *Server) cooldownFailure(ctx context.Context, providerID string, slot *routing.Slot, generation int64, failure *AttemptFailure, caller ...bool) bool {
-	if len(caller) != 0 && caller[0] && (failure.class == ClassCredential || failure.class == classRateLimit || failure.credentialRefused) {
-		return true
-	}
-	if failure.dispatched && slot.CredentialID != nil &&
-		(failure.credentialRefused || failure.class == ClassCredential || failure.Status == http.StatusUnauthorized) {
-		// The upstream refused the credential, whatever rule classified the
-		// failure: a grant beneath it is refreshed early, which ends the
-		// cooldown (GrantRefreshed).
-		s.deps.Runtime.CredentialRefused(*slot.CredentialID, generation)
-	}
-	switch failure.class {
-	case ClassCredential:
-		if generation != s.slotGrantGeneration(slot) {
-			return false
-		}
-		// The poll may install a replacement while the shared store is
-		// recording this cooldown. Its generation keeps that write scoped
-		// to the refused token, including across gateway replicas.
-		s.health.Cooldown(providerID, credentialHealthKey(slot, generation), health.CredentialCooldown)
-		s.deps.Admission.Cooldown(ctx, providerID, slot, generation, health.CredentialCooldown, true)
-		s.fleet.PublishCooldown(fleet.CredentialScope(providerID, slot.CredentialID, generation), s.Now().Add(health.CredentialCooldown))
-	case classRateLimit:
-		s.health.Cooldown(providerID, slot.ID, failure.retryAfter)
-		d := health.CooldownDuration(failure.retryAfter)
-		s.deps.Admission.Cooldown(ctx, providerID, slot, generation, d, false)
-		s.fleet.PublishCooldown(fleet.SlotScope(slot.ID), s.Now().Add(d))
-	default:
-		return true
-	}
-	return false
+func (f *AttemptFailure) healthFailure(caller bool) health.Failure {
+	return health.Failure{Class: f.class, Status: f.Status, RetryAfter: f.retryAfter, CredentialRefused: f.credentialRefused, CallerCredential: caller, Dispatched: f.dispatched}
 }
 
-// GrantRefreshed retires the previous token's cooldown. Serving uses the new
-// generation's scope immediately, so this cleanup may wait on the shared
-// store without holding up the refreshed token.
 func (s *Server) GrantRefreshed(providerID, credentialID string) {
-	// Cleanup is best-effort: older generations are already ineligible and
-	// their cooldowns expire. A delayed notifier must never clear a refusal
-	// of the newly served token.
-	generation := max(0, s.deps.Runtime.GrantGeneration(credentialID)-1)
-	s.health.EndCooldown(providerID, credentialHealthKey(&routing.Slot{CredentialID: &credentialID}, generation))
-	s.deps.Admission.EndCredentialCooldown(context.Background(), providerID, credentialID, generation)
-	s.fleet.PublishCooldown(fleet.CredentialScope(providerID, &credentialID, generation), time.Time{})
+	s.health.GrantRefreshed(providerID, credentialID)
 }
 
 func RateLimitedTarget(refusal *quota.TargetRefusal) *AttemptFailure {

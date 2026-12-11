@@ -287,7 +287,7 @@ func (r routeRun[Result]) dispatch(attempt routing.Attempt, provider *routing.Pr
 func (r routeRun[Result]) failed(provider *routing.Provider, slot routing.Slot, retry int, failure *AttemptFailure, callerCredential bool) routeStep[Result] {
 	s, x := r.server, r.call
 	if failure.overall || !failoverAllowed(failure.class, failure.committed) {
-		s.cooldownFailure(r.ctx, provider.ID, &slot, x.grantGeneration, failure, callerCredential)
+		s.health.SkipSiblings(r.ctx, provider.ID, &slot, x.grantGeneration, failure.healthFailure(callerCredential))
 		out := attemptOutcome[Result]{err: failure.Fault(), committed: failure.committed, cancelled: failure.class == ClassCancelled}
 		if failure.class == classContentFilter && !failure.committed {
 			// A content filter refuses the request on every target of the
@@ -304,7 +304,7 @@ func (r routeRun[Result]) failed(provider *routing.Provider, slot routing.Slot, 
 		}
 		return routeStep[Result]{then: retrySlot}
 	}
-	if s.cooldownFailure(r.ctx, provider.ID, &slot, x.grantGeneration, failure, callerCredential) {
+	if s.health.SkipSiblings(r.ctx, provider.ID, &slot, x.grantGeneration, failure.healthFailure(callerCredential)) {
 		return routeStep[Result]{then: tryNextTarget, seen: refusedBy(failure)}
 	}
 	return routeStep[Result]{then: tryNextSlot, seen: refusedBy(failure)}

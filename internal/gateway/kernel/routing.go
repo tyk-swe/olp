@@ -27,9 +27,7 @@ func (s *Server) selectionOptions(ctx context.Context, x *Call) routing.Options 
 	if s.deps.Admission.Ready() {
 		options.Supply = s.deps.Admission
 	}
-	if s.fleet.Marked() {
-		options.Unhealthy = s.unhealthy
-	}
+	options.Unhealthy = s.health.Unhealthy()
 	options.Mirror = x.mirrorSeed()
 	options.WorstCost = func(provider routing.Provider, target routing.Target, price *rates.RoutingPrice, discount *rates.RoutingDiscount) (routing.CostBound, bool) {
 		return x.targetCostBound(provider, target, price, discount)
