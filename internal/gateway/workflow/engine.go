@@ -57,6 +57,7 @@ type Ledger struct {
 
 type Engine struct {
 	Services
+	exposures        exposures
 	MaxBodyBytes     int64
 	MaxEventBytes    int64
 	MaxResponseBytes int64

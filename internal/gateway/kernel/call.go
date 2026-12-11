@@ -45,7 +45,7 @@ type Call struct {
 	guard             guardrailCall
 	workflowRecovery  workflow.Recovery
 	cache             *respcache.State
-	sessionDebit      *sessionDebit
+	sessionDebit      *workflow.Debit
 	retained          retainedOperation
 	retainedAdmission *RetainedAdmissionPlan
 	strictServing     func(targetID string) (oif.ServingIdentity, bool)

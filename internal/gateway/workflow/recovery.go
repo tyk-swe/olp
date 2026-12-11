@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/guardrails"
 	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/limits/debits"
@@ -25,21 +24,6 @@ type recoveryBlock struct {
 
 type recoveryResult struct {
 	Content []recoveryBlock `json:"content"`
-}
-
-func workflowValidSessionID(id string) string {
-	if !ids.Valid(id) {
-		return ""
-	}
-	return id
-}
-
-func newDebitID() (string, error) {
-	id, err := uuid.NewV7()
-	if err != nil {
-		return "", err
-	}
-	return id.String(), nil
 }
 
 func (e *Engine) recoverContent(ctx context.Context, host Host, x *Request, authority keyauthority.Authority, callID string, arguments json.RawMessage) (json.RawMessage, error) {
@@ -114,7 +98,7 @@ func (e *Engine) settleRecoveryDebit(ctx context.Context, host Host, x *Request,
 		ID: dispatchID, APIKeyID: authority.ID, ProjectID: *authority.ProjectID,
 		RunID: wf.RunID, StepID: stepID, Kind: debits.KindTool, ClaimID: claimID,
 		Currency: currency, CostBound: "0", ChargeBound: "0", PreparedUntil: time.Now().Add(90 * time.Second),
-		Affinity: debits.Affinity{ReleaseID: workflowValidSessionID(snapshot.Generation().ID), RevisionID: workflowValidSessionID(route.RevisionID), RouteRevisionID: workflowValidSessionID(route.RevisionID)},
+		Affinity: debits.Affinity{ReleaseID: validSessionID(snapshot.Generation().ID), RevisionID: validSessionID(route.RevisionID), RouteRevisionID: validSessionID(route.RevisionID)},
 	}
 	boundaries := host.CostBoundaries(authority)
 	if !boundaries.Resolved {

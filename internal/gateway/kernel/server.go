@@ -9,7 +9,6 @@ import (
 	"regexp"
 	"slices"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/tyk-swe/olp/internal/connectors/transport"
@@ -149,16 +148,6 @@ type Core struct {
 	shadows     *shadowing
 	Now         func() time.Time
 	counted     func(estimate.Family)
-	exposures   *sessionExposures
-}
-
-type sessionExposures struct {
-	mu   sync.Mutex
-	held map[string]time.Time
-}
-
-func newSessionExposures() *sessionExposures {
-	return &sessionExposures{held: map[string]time.Time{}}
 }
 
 const UpstreamHeaderTimeout = 5 * time.Minute
@@ -197,7 +186,6 @@ func NewCore(deps Dependencies, cfg Config) *Core {
 		Gate:        gate,
 		shadows:     newShadowing(config.MaxShadowInFlight),
 		Now:         time.Now,
-		exposures:   newSessionExposures(),
 		deps:        normalized,
 	}
 	server.health = health.New(func() time.Time { return server.Now() }, deps.Runtime, deps.Admission.Fleet(), log)

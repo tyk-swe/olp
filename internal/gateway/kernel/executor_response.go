@@ -28,6 +28,16 @@ func (s *Server) finishContext(ctx context.Context, x *Call, out *Outcome, statu
 }
 
 func (x *Call) envelope(out *Outcome, status int, completedAt time.Time) events.Envelope {
+	env := x.attemptEnvelope(status, completedAt)
+	env.Outcome = "failure"
+	env.FirstByte = x.firstByte
+	env.Origin, env.ParentRequestID = x.origin, x.parent
+	env.EvaluatorGuardrailID, env.GuardrailDecisions = x.evaluatorGuardrailID, x.guard.evidence()
+	x.resolveEnvelope(&env, out)
+	return env
+}
+
+func (x *Call) attemptEnvelope(status int, completedAt time.Time) events.Envelope {
 	env := events.Envelope{
 		SpanContext:          x.request.trace.SpanContext(),
 		RequestID:            x.request.id,
@@ -41,26 +51,17 @@ func (x *Call) envelope(out *Outcome, status int, completedAt time.Time) events.
 		EndUserDigest:        x.endUserDigest,
 		BudgetGroupID:        x.budgetGroupID,
 		Attribution:          x.attribution,
-		EvaluatorGuardrailID: x.evaluatorGuardrailID, GuardrailDecisions: x.guard.evidence(),
-		UserID:      x.userID,
-		Family:      string(x.family),
-		Mode:        x.mode,
-		Operation:   x.OperationName(),
-		Surface:     x.surfaceName(),
-		Outcome:     "failure",
-		Status:      status,
-		StartedAt:   x.request.startedAt,
-		CompletedAt: completedAt,
-		Duration:    completedAt.Sub(x.request.startedAt),
-		FirstByte:   x.firstByte,
-		Attempts:    x.facts,
+		UserID:               x.userID,
+		Family:               string(x.family),
+		Mode:                 x.mode,
+		Operation:            x.OperationName(),
+		Surface:              x.surfaceName(),
+		Status:               status,
+		StartedAt:            x.request.startedAt,
+		CompletedAt:          completedAt,
+		Duration:             completedAt.Sub(x.request.startedAt),
+		Attempts:             x.facts,
 	}
-	x.scopeEnvelope(&env)
-	x.resolveEnvelope(&env, out)
-	return env
-}
-
-func (x *Call) scopeEnvelope(env *events.Envelope) {
 	if x.request.release != nil {
 		env.ReleaseSequence = x.request.release.Sequence
 		if x.request.release.Snapshot() != nil {
@@ -71,7 +72,7 @@ func (x *Call) scopeEnvelope(env *events.Envelope) {
 		env.Route = x.named().Slug
 		env.RouteRevisionID = x.named().RevisionID
 	}
-	env.Origin, env.ParentRequestID = x.origin, x.parent
+	return env
 }
 
 func (x *Call) resolveEnvelope(env *events.Envelope, out *Outcome) {

@@ -276,7 +276,7 @@ func (h *dispatchHold) dispatchContext(ctx context.Context, s *Server, x *Call) 
 	if x.workflow == nil {
 		return ctx, func() *fault.Error { return nil }
 	}
-	return s.monitorWorkflowModelLease(ctx, x.sessionDebit)
+	return s.flow.MonitorModelLease(ctx, x.sessionDebit)
 }
 
 func (h *dispatchHold) complete(ctx context.Context, s *Server, x *Call, completion attemptCompletion) (*fault.Error, bool) {
@@ -295,7 +295,7 @@ func (h *dispatchHold) complete(ctx context.Context, s *Server, x *Call, complet
 	}
 	host := workflowHost{s, x}
 	if completion.failure == nil {
-		settlementErr := host.settleModelAttempt(ctx, completion.fact)
+		settlementErr := s.flow.SettleModelAttempt(ctx, x.attemptEnvelope(completion.fact.Status, s.Now()), x.sessionDebit)
 		leaseErr := completion.finishLease()
 		if settlementErr != nil {
 			return settlementErr, false
@@ -307,7 +307,7 @@ func (h *dispatchHold) complete(ctx context.Context, s *Server, x *Call, complet
 	}
 	var releaseErr *fault.Error
 	if completion.failure.dispatched {
-		s.markSessionUnknown(ctx, x)
+		s.flow.MarkUnknown(ctx, x.sessionDebit)
 	} else {
 		releaseErr = host.abandonDebit(ctx)
 	}

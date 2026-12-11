@@ -64,7 +64,7 @@ func (e *unaryExchange) do(method, target string, body []byte) (*http.Response, 
 		}
 		return nil, &unaryFailure{class: ClassCredential}
 	}
-	if e.x.workflow != nil && e.x.sessionDebit != nil && !e.x.sessionDebit.dispatched {
+	if e.x.workflow != nil && e.x.sessionDebit != nil && !e.x.sessionDebit.Dispatched() {
 		if failure := e.dispatched(e.ctx, e.x); failure != nil {
 			return nil, &unaryFailure{class: ClassConnect, failure: &AttemptFailure{contractCode: failure.Code, noRetry: true}}
 		}

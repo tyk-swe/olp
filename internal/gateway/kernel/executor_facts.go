@@ -117,7 +117,7 @@ func (s *Server) buildFact(x *Call, a routing.Attempt, slot routing.Slot, ordina
 		Selector:           x.selector,
 		Baseline:           x.baseline,
 	}
-	fact.Execution = x.sessionDebit.reference()
+	fact.Execution = x.sessionDebit.Reference()
 	pricing := callPricing{cardPinned: x.cardPinned, cardRev: x.cardRev, routingInputs: inputs}
 	fact.CardRev, fact.CardPinned = pricing.resolveCardRevision(x.authority.ProjectID, x.Snapshot(), a.ProviderID, x.Route, startedAt)
 	provider, known := x.Snapshot().LookupProvider(a.ProviderID)

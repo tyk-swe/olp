@@ -8,14 +8,14 @@ import (
 	"strings"
 	"time"
 
-	"github.com/tyk-swe/olp/internal/platform/panics"
-
 	"github.com/coder/websocket"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/ingress"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
 	"github.com/tyk-swe/olp/internal/gateway/quota"
+	"github.com/tyk-swe/olp/internal/gateway/workflow"
+	"github.com/tyk-swe/olp/internal/platform/panics"
 )
 
 func (sess *webrtcSession) accumulateUsage(u *wire.Usage) {
@@ -57,7 +57,7 @@ func (s surface) runWebRTCControl(sess *webrtcSession) {
 		case <-reauth.C:
 			if e := s.webrtcAuthority(sess); e != nil {
 				if err := s.hangupWebRTCCall(sess.ctx, sess.x, sess.p, sess.callID, webrtcCloseTimeout); err != nil {
-					s.kernel.HoldSessionExposure(sess.keyID, sess.started.Add(kernel.SessionExposureWindow))
+					s.kernel.HoldSessionExposure(sess.keyID, sess.started.Add(workflow.SessionExposureWindow))
 				}
 				s.settleWebRTC(sess, e)
 				sess.cancel()
@@ -73,7 +73,7 @@ func (s surface) runWebRTCControl(sess *webrtcSession) {
 			}
 		case <-sess.ctx.Done():
 			if err := s.hangupWebRTCCall(sess.ctx, sess.x, sess.p, sess.callID, webrtcCloseTimeout); err != nil {
-				s.kernel.HoldSessionExposure(sess.keyID, sess.started.Add(kernel.SessionExposureWindow))
+				s.kernel.HoldSessionExposure(sess.keyID, sess.started.Add(workflow.SessionExposureWindow))
 			}
 			s.settleWebRTC(sess, fault.ServerError(http.StatusGatewayTimeout, "realtime_session_expired", "The realtime session reached its maximum duration."))
 			return
@@ -92,7 +92,7 @@ func (s surface) finishWebRTCControl(sess *webrtcSession, readErr error) {
 	sess.usageMu.Unlock()
 	if (code == websocket.StatusNormalClosure || code == websocket.StatusGoingAway) && !pending && sess.ctx.Err() == nil {
 		if err := s.hangupWebRTCCall(sess.ctx, sess.x, sess.p, sess.callID, webrtcCloseTimeout); err != nil {
-			s.kernel.HoldSessionExposure(sess.keyID, sess.started.Add(kernel.SessionExposureWindow))
+			s.kernel.HoldSessionExposure(sess.keyID, sess.started.Add(workflow.SessionExposureWindow))
 			s.settleWebRTC(sess, fault.ServerError(http.StatusBadGateway, "realtime_incomplete", "The realtime session ended without a complete transport contract."))
 			sess.cancel()
 			return
@@ -103,13 +103,13 @@ func (s surface) finishWebRTCControl(sess *webrtcSession, readErr error) {
 	}
 	if errors.Is(sess.ctx.Err(), context.DeadlineExceeded) {
 		if err := s.hangupWebRTCCall(sess.ctx, sess.x, sess.p, sess.callID, webrtcCloseTimeout); err != nil {
-			s.kernel.HoldSessionExposure(sess.keyID, sess.started.Add(kernel.SessionExposureWindow))
+			s.kernel.HoldSessionExposure(sess.keyID, sess.started.Add(workflow.SessionExposureWindow))
 		}
 		s.settleWebRTC(sess, fault.ServerError(http.StatusGatewayTimeout, "realtime_session_expired", "The realtime session reached its maximum duration."))
 		return
 	}
 	if err := s.hangupWebRTCCall(sess.ctx, sess.x, sess.p, sess.callID, webrtcCloseTimeout); err != nil {
-		s.kernel.HoldSessionExposure(sess.keyID, sess.started.Add(kernel.SessionExposureWindow))
+		s.kernel.HoldSessionExposure(sess.keyID, sess.started.Add(workflow.SessionExposureWindow))
 	}
 	s.settleWebRTC(sess, fault.ServerError(http.StatusBadGateway, "realtime_incomplete", "The realtime session ended without a complete transport contract."))
 	sess.cancel()

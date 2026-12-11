@@ -65,35 +65,9 @@ func (s *Server) monitorWorkflowAuthority(ctx context.Context, x *Call, toolsetI
 	})
 }
 
-func (h workflowHost) settleModelAttempt(ctx context.Context, fact events.AttemptFact) *fault.Error {
-	s, x := h.server, h.call
-	if x.request.release == nil || x.request.release.Snapshot() == nil {
-		s.markSessionUnknown(ctx, x)
-		if s.Log != nil {
-			s.Log.Warn("workflow model attempt settlement failed", "error", "workflow release is unavailable")
-		}
-		return fault.ServerError(http.StatusServiceUnavailable, "debit_ledger_unavailable", "The workflow model attempt could not be settled.")
-	}
-	completedAt := s.Now()
-	envelope := events.Envelope{
-		SpanContext: x.request.trace.SpanContext(),
-		RequestID:   x.request.id, AccountingID: x.request.accountingID(), ClientIP: x.request.clientIP,
-		Actor: x.actor, KeyID: x.keyID, EndUserDigest: x.endUserDigest, BudgetGroupID: x.budgetGroupID,
-		AgentPrincipalID: x.authority.DelegationAgentID, MemberPrincipalID: x.authority.DelegationMemberID, DelegationPairDigest: x.authority.DelegationPairDigest,
-		Attribution: x.attribution, UserID: x.userID, Family: string(x.family), Mode: x.mode,
-		Operation: x.OperationName(), Surface: x.surfaceName(), Route: x.named().Slug,
-		RouteRevisionID: x.named().RevisionID, Status: fact.Status, StartedAt: x.request.startedAt,
-		CompletedAt: completedAt, Duration: completedAt.Sub(x.request.startedAt), Attempts: x.facts,
-		RuntimeGenerationID: x.request.release.Snapshot().Generation().ID, ReleaseSequence: x.request.release.Sequence,
-	}
-	return s.flow.SettleModelAttempt(ctx, envelope, func() { s.markSessionUnknown(ctx, x) })
-}
-
 func (h workflowHost) abandonDebit(ctx context.Context) *fault.Error {
 	s, x := h.server, h.call
-	err := s.flow.AbandonDebit(ctx, x.sessionDebit.id, x.sessionDebit.claim, x.sessionDebit.dispatched, func() {
-		s.markSessionUnknown(ctx, x)
-	})
+	err := s.flow.AbandonDebit(ctx, x.sessionDebit)
 	if err != nil {
 		return err
 	}
@@ -156,7 +130,7 @@ func (h workflowHost) RunDecision(ctx context.Context, route *routing.Route, cur
 	quota.SettleKey(ctx, lease, x.stepDispatched, x.settledTokensFor(x.facts[priorFacts:], x.estimate), s.Log)
 	parent.facts, parent.spent = x.facts, x.spent
 	if result.err != nil {
-		if policy.Revision.OnError == guardrail.FailOpen && (x.sessionDebit == nil || !x.sessionDebit.dispatched) && (result.err.Code == "upstream_unavailable" || result.err.Code == "gateway_timeout") {
+		if policy.Revision.OnError == guardrail.FailOpen && !x.sessionDebit.Dispatched() && (result.err.Code == "upstream_unavailable" || result.err.Code == "gateway_timeout") {
 			return nil, nil
 		}
 		return nil, result.err

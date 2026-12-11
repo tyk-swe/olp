@@ -23,6 +23,7 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/ingress"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
+	"github.com/tyk-swe/olp/internal/gateway/workflow"
 	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/platform/concurrency"
 	"github.com/tyk-swe/olp/internal/routing"
@@ -287,7 +288,7 @@ func (s surface) realtimeCallsCreate(w http.ResponseWriter, r *http.Request) {
 		t.refuse(e)
 		return
 	}
-	bg, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), kernel.SessionExposureWindow)
+	bg, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), workflow.SessionExposureWindow)
 	x.SessionEstimate()
 	p, e := t.pinCall(bg, route)
 	if e != nil {
@@ -307,7 +308,7 @@ func (s surface) realtimeCallsCreate(w http.ResponseWriter, r *http.Request) {
 		t.refuse(e)
 		return
 	}
-	if e := s.kernel.ReserveState(bg, x, authority, kernel.SessionExposureWindow); e != nil {
+	if e := s.kernel.ReserveState(bg, x, authority, workflow.SessionExposureWindow); e != nil {
 		releasePin()
 		cancel()
 		t.refuse(e)
@@ -320,7 +321,7 @@ func (s surface) realtimeCallsCreate(w http.ResponseWriter, r *http.Request) {
 		t.refuse(e)
 		return
 	}
-	if e := s.kernel.ReserveSessionCost(bg, x, authority, p, kernel.SessionExposureWindow); e != nil {
+	if e := s.kernel.ReserveSessionCost(bg, x, authority, p, workflow.SessionExposureWindow); e != nil {
 		s.kernel.AbandonSessionDebit(r.Context(), x)
 		s.kernel.ReleaseLease(r.Context(), x)
 		releasePin()
@@ -444,7 +445,7 @@ func (t callTurn) launchCall(bg context.Context, cancel context.CancelFunc, sess
 	created, e := t.surface.createWebRTCCall(bg, t.x, sess.p, body, contentType, webrtcCloseTimeout, maxWebRTCSDPBytes)
 	sess.rejected, sess.callID, sess.conn = created.Rejected, created.CallID, created.Conn
 	if created.Exposure {
-		t.kernel.HoldSessionExposure(sess.keyID, sess.started.Add(kernel.SessionExposureWindow))
+		t.kernel.HoldSessionExposure(sess.keyID, sess.started.Add(workflow.SessionExposureWindow))
 	}
 	if e != nil {
 		t.surface.settleWebRTC(sess, e)
@@ -458,7 +459,7 @@ func (t callTurn) deliverCall(bg context.Context, cancel context.CancelFunc, ses
 	abandoned := fault.ServerError(http.StatusBadGateway, "realtime_incomplete", "The realtime session ended without a complete transport contract.")
 	if t.r.Context().Err() != nil {
 		if err := t.surface.hangupWebRTCCall(bg, sess.x, sess.p, sess.callID, webrtcCloseTimeout); err != nil {
-			t.kernel.HoldSessionExposure(sess.keyID, sess.started.Add(kernel.SessionExposureWindow))
+			t.kernel.HoldSessionExposure(sess.keyID, sess.started.Add(workflow.SessionExposureWindow))
 		}
 		t.surface.settleWebRTC(sess, abandoned)
 		cancel()
@@ -475,7 +476,7 @@ func (t callTurn) deliverCall(bg context.Context, cancel context.CancelFunc, ses
 	}
 	if werr != nil || t.r.Context().Err() != nil {
 		if herr := t.surface.hangupWebRTCCall(bg, sess.x, sess.p, sess.callID, webrtcCloseTimeout); herr != nil {
-			t.kernel.HoldSessionExposure(sess.keyID, sess.started.Add(kernel.SessionExposureWindow))
+			t.kernel.HoldSessionExposure(sess.keyID, sess.started.Add(workflow.SessionExposureWindow))
 		}
 		t.surface.settleWebRTC(sess, abandoned)
 		cancel()

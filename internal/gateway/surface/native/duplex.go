@@ -15,6 +15,7 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/ingress"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
+	"github.com/tyk-swe/olp/internal/gateway/workflow"
 	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
 	platformupstream "github.com/tyk-swe/olp/internal/platform/upstream"
 	"github.com/tyk-swe/olp/internal/routing"
@@ -77,7 +78,7 @@ func (s surface) duplex(w http.ResponseWriter, r *http.Request) {
 			fail(e)
 			return
 		}
-		ctx, cancel := context.WithTimeout(r.Context(), kernel.SessionExposureWindow)
+		ctx, cancel := context.WithTimeout(r.Context(), workflow.SessionExposureWindow)
 		defer cancel()
 		handshake.WithClient(w, r, fail, func(client *websocket.Conn) {
 			t.run(ctx, client, route)
@@ -96,7 +97,7 @@ func (t turn) run(ctx context.Context, client *websocket.Conn, route *routing.Ro
 		return
 	}
 	t.x.SessionEstimate()
-	if e := t.kernel.ReserveState(ctx, t.x, t.authority, kernel.SessionExposureWindow); e != nil {
+	if e := t.kernel.ReserveState(ctx, t.x, t.authority, workflow.SessionExposureWindow); e != nil {
 		t.recordFailure(duplexrelay.FailClose(client, duplexrelay.PolicyClose(e, "admission refused")))
 		return
 	}
@@ -211,7 +212,7 @@ func (t turn) pinAndDebit(ctx context.Context, route *routing.Route) (*kernel.Pi
 	if e := t.kernel.ReservePinSessionDebit(ctx, t.x, t.x.Authority(), p, nil); e != nil {
 		return p, nil, duplexrelay.PolicyClose(e, "admission refused")
 	}
-	if e := t.kernel.ReserveSessionCost(ctx, t.x, t.x.Authority(), p, kernel.SessionExposureWindow); e != nil {
+	if e := t.kernel.ReserveSessionCost(ctx, t.x, t.x.Authority(), p, workflow.SessionExposureWindow); e != nil {
 		return p, nil, duplexrelay.PolicyClose(e, "admission refused")
 	}
 	if e := t.kernel.MarkSessionDispatched(ctx, t.x); e != nil {
