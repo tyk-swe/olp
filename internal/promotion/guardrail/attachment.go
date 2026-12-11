@@ -6,21 +6,21 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/tyk-swe/olp/internal/access/authz"
+	"github.com/tyk-swe/olp/internal/access/contract"
+	"github.com/tyk-swe/olp/internal/agents/publications"
 	"github.com/tyk-swe/olp/internal/domain/guardrail"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/domain/ptr"
+	"github.com/tyk-swe/olp/internal/guardrails"
 	"github.com/tyk-swe/olp/internal/guardrails/attachment"
 	"github.com/tyk-swe/olp/internal/guardrails/policy"
 	apikeys "github.com/tyk-swe/olp/internal/identity/keys"
 	"github.com/tyk-swe/olp/internal/platform/database"
-
-	"github.com/jackc/pgx/v5"
-	"github.com/tyk-swe/olp/internal/access/contract"
-	"github.com/tyk-swe/olp/internal/agents/publications"
-	"github.com/tyk-swe/olp/internal/guardrails"
 	"github.com/tyk-swe/olp/internal/projects"
 	"github.com/tyk-swe/olp/internal/promotion"
+	"github.com/tyk-swe/olp/internal/release"
 	"github.com/tyk-swe/olp/internal/routes"
 )
 
@@ -139,18 +139,30 @@ func sameSlot(a, b Attachment) bool {
 }
 
 func PolicyApplier(desired Section, directory promotion.Directory) promotion.Applier {
-	return func(ctx context.Context, tx pgx.Tx, p authz.Principal) error {
-		if err := promotion.Every(desired.Policies, func(policy Policy) error { return applyPolicy(ctx, tx, p, directory, policy) }); err != nil {
-			return err
+	return func(ctx context.Context, tx pgx.Tx, p authz.Principal) (release.Changes, error) {
+		changed, err := promotion.ApplyEach(desired.Policies, func(policy Policy) (bool, error) { return applyPolicy(ctx, tx, p, directory, policy) })
+		if err != nil {
+			return release.Changes{}, err
 		}
-		return promotion.Every(promotion.Filter(desired.Attachments, func(a Attachment) bool { return !isToolset(a) }), func(a Attachment) error { return applyAttachment(ctx, tx, p, directory, a) })
+		attached, err := applyAttachments(ctx, tx, p, directory, desired.Attachments, false)
+		return release.Changes{Snapshot: changed || attached}, err
 	}
 }
 
 func ToolsetApplier(desired Section, directory promotion.Directory) promotion.Applier {
-	return func(ctx context.Context, tx pgx.Tx, p authz.Principal) error {
-		return promotion.Every(promotion.Filter(desired.Attachments, isToolset), func(a Attachment) error { return applyAttachment(ctx, tx, p, directory, a) })
+	return func(ctx context.Context, tx pgx.Tx, p authz.Principal) (release.Changes, error) {
+		changed, err := applyAttachments(ctx, tx, p, directory, desired.Attachments, true)
+		return release.Changes{Snapshot: changed}, err
 	}
+}
+
+func applyAttachments(ctx context.Context, tx pgx.Tx, p authz.Principal, directory promotion.Directory, attachments []Attachment, toolsets bool) (bool, error) {
+	return promotion.ApplyEach(attachments, func(a Attachment) (bool, error) {
+		if isToolset(a) != toolsets {
+			return false, nil
+		}
+		return applyAttachment(ctx, tx, p, directory, a)
+	})
 }
 
 func isToolset(a Attachment) bool {
@@ -167,33 +179,33 @@ type draft struct{ id string }
 func (published) destination() {}
 func (draft) destination()     {}
 
-func applyAttachment(ctx context.Context, tx pgx.Tx, p authz.Principal, directory promotion.Directory, a Attachment) error {
+func applyAttachment(ctx context.Context, tx pgx.Tx, p authz.Principal, directory promotion.Directory, a Attachment) (bool, error) {
 	project, err := projectID(directory, a.Policy.Project)
 	if err != nil {
-		return err
+		return false, err
 	}
 	revision, err := activeRevision(ctx, tx, project, a.Policy.Name)
 	if err != nil {
-		return err
+		return false, err
 	}
 	target, err := resolveScope(ctx, tx, p, directory, a.Scope, project)
 	if err != nil {
-		return err
+		return false, err
 	}
 	if err := p.Project(project, authz.Change); err != nil {
-		return err
+		return false, err
 	}
 	switch t := target.(type) {
 	case draft:
-		return attachment.Stage(ctx, tx, p.UserID(), t.id, revision, a.Order)
+		return false, attachment.Stage(ctx, tx, p.UserID(), t.id, revision, a.Order)
 	case published:
 		placed := guardrails.Attachment{Scope: guardrail.Scope(describe(a.Scope).kind), ScopeID: guardrails.ProjectOf(t.id), PolicyRevisionID: revision, Order: a.Order}
 		if err := attachment.Authorize(ctx, tx, p, placed, authz.Change); err != nil {
-			return err
+			return false, err
 		}
 		return attachment.Place(ctx, tx, p.UserID(), placed)
 	}
-	return problem.Invalid("guardrail_attachments", invalidAttachment)
+	return false, problem.Invalid("guardrail_attachments", invalidAttachment)
 }
 
 func resolveScope(ctx context.Context, tx pgx.Tx, p authz.Principal, directory promotion.Directory, scope Scope, project *string) (destination, error) {

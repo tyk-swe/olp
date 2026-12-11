@@ -191,32 +191,28 @@ func SectionPlanner(desired Desired, deps provider.Deps) promotion.Planner {
 }
 
 func Applier(desired Desired, deps provider.Deps) promotion.Applier {
-	return func(ctx context.Context, tx pgx.Tx, p authz.Principal) error {
+	return func(ctx context.Context, tx pgx.Tx, p authz.Principal) (release.Changes, error) {
 		directory, err := project.ReadDirectory(ctx, tx)
 		if err != nil {
-			return err
+			return release.Changes{}, err
 		}
 		return ApplierWithDirectory(desired, deps, directory)(ctx, tx, p)
 	}
 }
 
 func ApplierWithDirectory(desired Desired, deps provider.Deps, directory promotion.Directory) promotion.Applier {
-	return func(ctx context.Context, tx pgx.Tx, p authz.Principal) error {
+	return func(ctx context.Context, tx pgx.Tx, p authz.Principal) (release.Changes, error) {
 		changes, err := plan(ctx, tx, desired, deps, directory)
 		if err != nil {
-			return err
+			return release.Changes{}, err
 		}
 		pending := promotion.Filter(changes, func(c change) bool { return c.item.Action != contract.ConfigurationPlanItemActionNoop })
 		for _, c := range pending {
 			if err := c.write(ctx, tx, p); err != nil {
-				return err
+				return release.Changes{}, err
 			}
 		}
-		if len(pending) == 0 {
-			return nil
-		}
-		_, published := release.Publish(ctx, tx, p.UserID())
-		return published
+		return release.Changes{Snapshot: len(pending) > 0}, nil
 	}
 }
 

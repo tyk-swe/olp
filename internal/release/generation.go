@@ -31,3 +31,25 @@ func nextReleaseSequence(ctx context.Context, tx pgx.Tx) (int64, error) {
 	_, err := tx.Exec(ctx, "SELECT pg_notify($1,'release')", runtimeChangeChannel)
 	return sequence, err
 }
+
+type Changes struct {
+	Authority bool
+	Snapshot  bool
+}
+
+func (c Changes) Merge(other Changes) Changes {
+	return Changes{Authority: c.Authority || other.Authority, Snapshot: c.Snapshot || other.Snapshot}
+}
+
+func (c Changes) Publish(ctx context.Context, tx pgx.Tx, actor string) error {
+	if c.Authority {
+		if _, err := AdvanceAuthority(ctx, tx); err != nil {
+			return err
+		}
+	}
+	if !c.Snapshot {
+		return nil
+	}
+	_, err := Publish(ctx, tx, actor)
+	return err
+}

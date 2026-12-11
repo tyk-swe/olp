@@ -80,7 +80,11 @@ func (s *Server) createProject(r *http.Request, _ authz.Principal) (httpkit.Repl
 		if err := problem.ValidateText("name", input.Name, 100); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
-		id, etag, err := CreateProjectInOrganization(r.Context(), tx, input.Name, p.UserID(), nullableOrganizationPath(r))
+		organization := nullableOrganizationPath(r)
+		id, etag, err := CreateProjectInOrganization(r.Context(), tx, input.Name, p.UserID(), organization)
+		if err == nil && organization != nil {
+			_, err = release.AdvanceAuthority(r.Context(), tx)
+		}
 		if err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}

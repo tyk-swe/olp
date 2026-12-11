@@ -47,7 +47,7 @@ func ownedBy(directory promotion.Directory, projectID *string, name string) bool
 }
 
 func GroupApplier(desired Desired, directory promotion.Directory) promotion.Applier {
-	return func(ctx context.Context, tx pgx.Tx, _ authz.Principal) error {
+	return promotion.Configure(func(ctx context.Context, tx pgx.Tx, _ authz.Principal) error {
 		return checkGroups(ctx, tx, directory, desired.groups)
-	}
+	})
 }

@@ -7,17 +7,16 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/tyk-swe/olp/internal/access/authz"
+	"github.com/tyk-swe/olp/internal/access/contract"
 	"github.com/tyk-swe/olp/internal/domain/guardrail"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/domain/ptr"
-	"github.com/tyk-swe/olp/internal/platform/database"
-
-	"github.com/jackc/pgx/v5"
-	"github.com/tyk-swe/olp/internal/access/contract"
 	"github.com/tyk-swe/olp/internal/guardrails"
 	"github.com/tyk-swe/olp/internal/guardrails/definition"
 	policystore "github.com/tyk-swe/olp/internal/guardrails/policy"
+	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/promotion"
 	"github.com/tyk-swe/olp/internal/routing"
 )
@@ -201,37 +200,37 @@ func redefined(before, after map[portable]Guardrail, key portable) bool {
 	return !ok || old.Type != next.Type || !equal(old, next)
 }
 
-func applyPolicy(ctx context.Context, tx pgx.Tx, p authz.Principal, directory promotion.Directory, policy Policy) error {
+func applyPolicy(ctx context.Context, tx pgx.Tx, p authz.Principal, directory promotion.Directory, policy Policy) (bool, error) {
 	project, err := projectID(directory, policy.Project)
 	if err != nil {
-		return err
+		return false, err
 	}
 	if err := p.Project(project, authz.Change); err != nil {
-		return err
+		return false, err
 	}
 	entries, err := promotion.TryMap(policy.Entries, func(e Entry) (guardrails.Entry, error) { return pin(ctx, tx, project, e) })
 	if err != nil {
-		return err
+		return false, err
 	}
 	current, err := policystore.FindLatest(ctx, tx, project, policy.Name)
 	if err != nil {
-		return err
+		return false, err
 	}
 	if current != nil && slices.Equal(current.Entries, entries) {
 		if current.ActiveRevisionID != nil && *current.ActiveRevisionID == current.RevisionID {
-			return nil
+			return false, nil
 		}
-		return policystore.Activate(ctx, tx, p.UserID(), current.ID, current.RevisionID)
+		return true, policystore.Activate(ctx, tx, p.UserID(), current.ID, current.RevisionID)
 	}
 	draft, err := policystore.NewDraft(ctx, tx, guardrails.ProjectOf(project), retainedName(current, policy.Name), entries)
 	if err != nil {
-		return err
+		return false, err
 	}
 	saved, err := policystore.Save(ctx, tx, p.UserID(), current, draft)
 	if err != nil {
-		return err
+		return false, err
 	}
-	return policystore.Activate(ctx, tx, p.UserID(), saved.ID, saved.RevisionID)
+	return true, policystore.Activate(ctx, tx, p.UserID(), saved.ID, saved.RevisionID)
 }
 
 func pin(ctx context.Context, q database.Queryer, project *string, e Entry) (guardrails.Entry, error) {

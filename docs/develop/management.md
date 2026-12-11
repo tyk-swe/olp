@@ -37,6 +37,14 @@ and the document digest is computed over the rendered canonical document. Every
 credential binding must be claimed by a section reference, and unclaimed
 bindings are refused before any planner runs.
 
+Each applier reports the changes it made to live authority or serving
+configuration. Staging a draft or reusing a revision leaves the release
+unchanged. After all sections succeed, the release module advances authority
+at most once and compiles at most one snapshot, including guardrail
+attachments and MCP revisions. Publication, configuration, audit and replay
+commit together. A failed install leaves the last successful generation in
+service and the gateway retries the desired generation.
+
 `providers.Server` owns provider draft, slot, credential, certification,
 activation and provider grant enrollment changes. Promotion writes drafts
 through the `provider.Drafts` interface in `internal/promotion/provider`.

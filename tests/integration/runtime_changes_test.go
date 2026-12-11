@@ -4,14 +4,18 @@ package integration_test
 
 import (
 	"context"
+	"errors"
 	"log/slog"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
 	"github.com/tyk-swe/olp/internal/release"
+	"github.com/tyk-swe/olp/internal/routing"
 	"github.com/tyk-swe/olp/tests/harness"
 )
 
@@ -110,5 +114,50 @@ func TestPublishingDoesNotWaitForAnAuthorityEdit(t *testing.T) {
 	}
 	if current := manager.Authority(); current.ID != generation.ID || current.Sequence != generation.Sequence || manager.Release().ID != published.ID || manager.Release().Sequence != published.Sequence {
 		t.Fatalf("runtime missed a committed generation: authority=%+v release=%d", current, manager.Release().Sequence)
+	}
+}
+
+func TestRejectedReleaseRemainsPendingAndRetries(t *testing.T) {
+	t.Parallel()
+	pool, _ := harness.Database(t)
+	owner, _ := keyOwner(t, pool)
+	installation, err := database.Installation(t.Context(), pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var reject atomic.Bool
+	m := release.NewManager(release.ManagerConfig{
+		Pool: pool, Installation: installation, Auth: secrets.NewAuthKey(make([]byte, 32), installation), Log: slog.New(slog.DiscardHandler), Hostname: uuid.NewString(),
+		SyncSharedQuotas: func(context.Context, *routing.View, *routing.View, ...string) error {
+			if reject.Load() {
+				return errors.New("quota state unavailable")
+			}
+			return nil
+		},
+	})
+	publish := func() release.Published {
+		t.Helper()
+		change, err := database.WithTxValue(t.Context(), pool, func(tx pgx.Tx) (release.Published, error) { return release.Publish(t.Context(), tx, owner) })
+		if err != nil {
+			t.Fatal(err)
+		}
+		return change
+	}
+	first := publish()
+	if err := m.Refresh(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	reject.Store(true)
+	next := publish()
+	if err := m.Refresh(t.Context()); err == nil || m.Release().ID != first.ID || m.DesiredGeneration() != next.Sequence {
+		t.Fatalf("release after failed install: current=%s desired=%d err=%v", m.Release().ID, m.DesiredGeneration(), err)
+	}
+	var failed bool
+	if err := pool.QueryRow(t.Context(), "SELECT failed FROM olp.runtime_install_status WHERE desired_generation=$1 AND installed_generation=$2", next.Sequence, first.Sequence).Scan(&failed); err != nil || !failed {
+		t.Fatalf("failed install was not reported: %v, %v", failed, err)
+	}
+	reject.Store(false)
+	if err := m.Refresh(t.Context()); err != nil || m.Release().ID != next.ID {
+		t.Fatalf("retry failed: current=%s desired=%s err=%v", m.Release().ID, next.ID, err)
 	}
 }

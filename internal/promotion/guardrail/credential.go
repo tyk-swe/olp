@@ -12,7 +12,7 @@ import (
 )
 
 func CredentialApplier(desired Section, bindings promotion.Bindings, vault promotion.Vault, directory promotion.Directory) promotion.Applier {
-	return func(ctx context.Context, tx pgx.Tx, p authz.Principal) error {
+	return promotion.Configure(func(ctx context.Context, tx pgx.Tx, p authz.Principal) error {
 		return promotion.Every(promotion.Filter(desired.Guardrails, func(g Guardrail) bool { return len(g.credentials) > 0 }), func(g Guardrail) error {
 			project, err := projectID(directory, g.Project)
 			if err != nil {
@@ -23,7 +23,7 @@ func CredentialApplier(desired Section, bindings promotion.Bindings, vault promo
 			}
 			return promotion.Every(g.credentials, func(r reference) error { return ensureCredential(ctx, tx, p, vault, bindings[r.ref], project, r.ref) })
 		})
-	}
+	})
 }
 
 func ensureCredential(ctx context.Context, tx pgx.Tx, p authz.Principal, vault promotion.Vault, binding promotion.Credential, project *string, ref promotion.Ref) error {

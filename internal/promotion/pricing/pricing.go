@@ -119,18 +119,19 @@ func Planner(desired Desired, names promotion.Names) promotion.Planner {
 }
 
 func Applier(desired Desired, normalizer pricebook.Normalizer, directory promotion.Directory) promotion.Applier {
-	return func(ctx context.Context, tx pgx.Tx, principal authz.Principal) error {
+	return func(ctx context.Context, tx pgx.Tx, principal authz.Principal) (release.Changes, error) {
 		destination, err := readDestination(ctx, tx, directory)
 		if err != nil {
-			return err
+			return release.Changes{}, err
 		}
-		if err := applyPricing(ctx, tx, principal, desired.Pricing, destination.providers, normalizer); err != nil {
-			return err
+		changed, err := applyPricing(ctx, tx, principal, desired.Pricing, destination.providers, normalizer)
+		if err != nil {
+			return release.Changes{}, err
 		}
 		if err := applyDiscounts(ctx, tx, principal, desired.Discounts, destination.providers, normalizer); err != nil {
-			return err
+			return release.Changes{}, err
 		}
-		return applyCards(ctx, tx, principal, desired.RateCards, destination, normalizer)
+		return release.Changes{Snapshot: changed}, applyCards(ctx, tx, principal, desired.RateCards, destination, normalizer)
 	}
 }
 
@@ -198,26 +199,25 @@ func planPricing(ctx context.Context, q database.Queryer, desired *Pricing, prov
 	}
 }
 
-func applyPricing(ctx context.Context, tx pgx.Tx, principal authz.Principal, desired *Pricing, providers promotion.Directory, normalizer pricebook.Normalizer) error {
+func applyPricing(ctx context.Context, tx pgx.Tx, principal authz.Principal, desired *Pricing, providers promotion.Directory, normalizer pricebook.Normalizer) (bool, error) {
 	if desired == nil {
-		return nil
+		return false, nil
 	}
 	current, err := readPricing(ctx, tx, providers)
 	if err != nil || !pricingChanged(desired, current) {
-		return err
+		return false, err
 	}
 	if err := principal.Authorize(authz.Settings); err != nil {
-		return err
+		return false, err
 	}
 	prices, resolveErr := resolvePrices(desired.Prices, providers)
 	if resolveErr != nil {
-		return resolveErr
+		return false, resolveErr
 	}
 	if _, err := pricebook.CreateRevision(ctx, tx, principal.UserID(), rebased(desired.EffectiveAt, time.Now()), prices, normalizer); err != nil {
-		return err
+		return false, err
 	}
-	_, publishErr := release.Publish(ctx, tx, principal.UserID())
-	return publishErr
+	return true, nil
 }
 
 func resolvePrices(prices []Price, providers promotion.Directory) ([]rates.Price, error) {

@@ -5,14 +5,13 @@ import (
 	"net/http"
 	"reflect"
 
-	"github.com/tyk-swe/olp/internal/domain/ptr"
-	"github.com/tyk-swe/olp/internal/identity/saml"
-
 	"github.com/jackc/pgx/v5"
 	"github.com/oapi-codegen/nullable"
 	"github.com/tyk-swe/olp/internal/access"
 	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/access/contract"
+	"github.com/tyk-swe/olp/internal/domain/ptr"
+	"github.com/tyk-swe/olp/internal/identity/saml"
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/promotion"
 )
@@ -61,7 +60,7 @@ func planSAML(ctx context.Context, q database.Queryer, desired *saml.SAMLDefinit
 }
 
 func SAMLApplier(desired Desired, deps Deps, request *http.Request) promotion.Applier {
-	return func(ctx context.Context, tx pgx.Tx, p authz.Principal) error {
+	return promotion.Configure(func(ctx context.Context, tx pgx.Tx, p authz.Principal) error {
 		if desired.saml == nil {
 			return nil
 		}
@@ -74,7 +73,7 @@ func SAMLApplier(desired Desired, deps Deps, request *http.Request) promotion.Ap
 			return err
 		}
 		return access.Audit(ctx, tx, request, p.Actor(), "saml.configuration.update", "saml_configuration", stored.ID, "success")
-	}
+	})
 }
 
 func sameSAML(a, b saml.SAMLDefinition) bool {

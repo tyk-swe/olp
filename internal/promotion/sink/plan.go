@@ -164,7 +164,7 @@ func rotate(ctx context.Context, q database.Queryer, s Sink, current stored, cre
 }
 
 func Applier(desired []Sink, bindings promotion.Bindings, vault promotion.Vault, directory promotion.Directory) promotion.Applier {
-	return func(ctx context.Context, tx pgx.Tx, principal authz.Principal) error {
+	return promotion.Configure(func(ctx context.Context, tx pgx.Tx, principal authz.Principal) error {
 		if len(desired) == 0 {
 			return nil
 		}
@@ -179,7 +179,7 @@ func Applier(desired []Sink, bindings promotion.Bindings, vault promotion.Vault,
 			}
 		}
 		return nil
-	}
+	})
 }
 
 func applySink(ctx context.Context, tx pgx.Tx, principal authz.Principal, s Sink, existing map[key]stored, projects promotion.Directory, credential binding, vault promotion.Vault) error {

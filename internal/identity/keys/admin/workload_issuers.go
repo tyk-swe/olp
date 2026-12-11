@@ -159,6 +159,9 @@ func (a *API) writeWorkloadIssuer(r *http.Request, tx pgx.Tx, p authz.Principal,
 	if err != nil {
 		return httpkit.Reply{}, access.Event{}, err
 	}
+	if _, err := release.AdvanceAuthority(r.Context(), tx); err != nil {
+		return httpkit.Reply{}, access.Event{}, err
+	}
 	var output json.RawMessage
 	if err := tx.QueryRow(r.Context(), "SELECT "+workloadIssuerJSON+" FROM olp.workload_issuers i WHERE id=$1", id).Scan(&output); err != nil {
 		return httpkit.Reply{}, access.Event{}, err
@@ -262,9 +265,6 @@ func StoreWorkloadIssuer(ctx context.Context, server *access.Server, tx pgx.Tx, 
 		_, e = tx.Exec(ctx, "UPDATE olp.workload_issuers SET document=$2,etag=$3,updated_at=now() WHERE id=$1", id, data, etag)
 	}
 	if e != nil {
-		return "", e
-	}
-	if _, e = release.AdvanceAuthority(ctx, tx); e != nil {
 		return "", e
 	}
 	return etag, nil

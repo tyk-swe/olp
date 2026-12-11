@@ -5,18 +5,17 @@ import (
 	"context"
 	"slices"
 
-	"github.com/tyk-swe/olp/internal/domain/ptr"
-	"github.com/tyk-swe/olp/internal/identity/scim"
-
 	"github.com/jackc/pgx/v5"
 	"github.com/oapi-codegen/nullable"
 	"github.com/tyk-swe/olp/internal/access/authz"
+	"github.com/tyk-swe/olp/internal/access/contract"
 	"github.com/tyk-swe/olp/internal/access/httpkit"
 	"github.com/tyk-swe/olp/internal/domain/problem"
-
-	"github.com/tyk-swe/olp/internal/access/contract"
+	"github.com/tyk-swe/olp/internal/domain/ptr"
+	"github.com/tyk-swe/olp/internal/identity/scim"
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/promotion"
+	"github.com/tyk-swe/olp/internal/release"
 )
 
 type grant = struct {
@@ -138,25 +137,26 @@ func planSCIM(ctx context.Context, q database.Queryer, directory promotion.Direc
 }
 
 func SCIMApplier(d Desired, deps Deps, directory promotion.Directory) promotion.Applier {
-	return func(ctx context.Context, tx pgx.Tx, p authz.Principal) error {
+	return func(ctx context.Context, tx pgx.Tx, p authz.Principal) (release.Changes, error) {
 		if len(d.groups) == 0 {
-			return nil
+			return release.Changes{}, nil
 		}
 		current, err := readSCIM(ctx, tx)
 		if err != nil {
-			return err
+			return release.Changes{}, err
 		}
 		existing := byName(current)
-		return promotion.Every(d.groups, func(g group) error {
+		changed, err := promotion.ApplyEach(d.groups, func(g group) (bool, error) {
 			if stored, exists := existing[promotion.Fold(g.Name)]; exists && sameGroup(stored, g) {
-				return nil
+				return false, nil
 			}
 			mapping, err := extension(g, directory)
 			if err != nil {
-				return err
+				return false, err
 			}
-			return deps.SCIM.StoreSCIMMapping(ctx, tx, p, g.Name, mapping)
+			return true, deps.SCIM.StoreSCIMMapping(ctx, tx, p, g.Name, mapping)
 		})
+		return release.Changes{Authority: changed}, err
 	}
 }
 

@@ -7,7 +7,6 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
-	"github.com/tyk-swe/olp/internal/release"
 )
 
 // CreateProject creates a project managed by its creator, so every project
@@ -41,9 +40,6 @@ func CreateProjectInOrganization(ctx context.Context, tx pgx.Tx, name, creator s
 	_, err := tx.Exec(ctx, "INSERT INTO olp.projects(id,name,etag,created_by,organization_id) VALUES($1,$2,$3,$4,$5)", id, name, etag, creator, organization)
 	if duplicateName(err) {
 		err = problem.Fail(409, "project_name_taken", "A project with this name already exists.")
-	}
-	if err == nil {
-		_, err = release.AdvanceAuthority(ctx, tx)
 	}
 	return id, etag, err
 }

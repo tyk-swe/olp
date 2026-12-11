@@ -349,15 +349,14 @@ func (m Management) registerAccounting(mux *http.ServeMux) {
 
 func (m Management) registerPromotion(mux *http.ServeMux, providerServer *providers.Server) {
 	promotionadmin.NewAPI(promotionadmin.Deps{
-		Access:           m.Access,
-		SAML:             m.saml,
-		SCIM:             m.scim,
-		Egress:           m.core.policy,
-		MCPExecutables:   m.core.mcpExecutables,
-		Identity:         m.IdentityClient,
-		Normalizer:       pricebook.NewNormalizer(vendors.Kind),
-		Drafts:           providerServer,
-		Secrets:          m.installationSecrets(),
-		RuntimePublisher: publishRuntime,
+		Access:         m.Access,
+		SAML:           m.saml,
+		SCIM:           m.scim,
+		Egress:         m.core.policy,
+		MCPExecutables: m.core.mcpExecutables,
+		Identity:       m.IdentityClient,
+		Normalizer:     pricebook.NewNormalizer(vendors.Kind),
+		Drafts:         providerServer,
+		Secrets:        m.installationSecrets(),
 	}).Register(mux)
 }

@@ -18,8 +18,7 @@ import (
 
 type Deps struct {
 	promotion.Vault
-	Egress           *egress.Policy
-	RuntimePublisher func(context.Context, pgx.Tx, string) error
+	Egress *egress.Policy
 }
 
 type binder struct {
@@ -30,19 +29,15 @@ type binder struct {
 }
 
 func Applier(desired []Publication, bindings promotion.Bindings, prepared Prepared, deps Deps, directory promotion.Directory) promotion.Applier {
-	return func(ctx context.Context, tx pgx.Tx, p authz.Principal) error {
-		if len(desired) == 0 {
-			return nil
+	return func(ctx context.Context, tx pgx.Tx, p authz.Principal) (release.Changes, error) {
+		labels, err := currentLabels(ctx, tx, desired)
+		if err != nil {
+			return release.Changes{}, err
 		}
-		for _, publication := range slices.SortedStableFunc(slices.Values(desired), toolsetsFirst) {
-			if err := apply(ctx, tx, p, directory, bindings, prepared, deps, publication); err != nil {
-				return err
-			}
-		}
-		if deps.RuntimePublisher == nil {
-			return nil
-		}
-		return deps.RuntimePublisher(ctx, tx, p.UserID())
+		changed, err := promotion.ApplyEach(slices.SortedStableFunc(slices.Values(desired), toolsetsFirst), func(publication Publication) (bool, error) {
+			return apply(ctx, tx, p, directory, bindings, prepared, deps, publication, labels)
+		})
+		return release.Changes{Authority: changed, Snapshot: changed}, err
 	}
 }
 
@@ -60,53 +55,57 @@ func toolsetsFirst(a, b Publication) int {
 	return byKey(a, b)
 }
 
-func apply(ctx context.Context, tx pgx.Tx, p authz.Principal, directory promotion.Directory, bindings promotion.Bindings, prepared Prepared, deps Deps, publication Publication) error {
+func apply(ctx context.Context, tx pgx.Tx, p authz.Principal, directory promotion.Directory, bindings promotion.Bindings, prepared Prepared, deps Deps, publication Publication, labels []publications.PromptLabel) (bool, error) {
 	projectID, ok := directory.ID(publication.Project)
 	if !ok {
-		return promotion.UnknownProject(publication.Project)
+		return false, promotion.UnknownProject(publication.Project)
 	}
 	if err := p.Project(&projectID, authz.Change); err != nil {
-		return err
+		return false, err
 	}
 	current, err := find(ctx, tx, projectID, publication, true)
 	if err != nil {
-		return err
+		return false, err
 	}
 	stamp, verified := prepared[publication.key()]
 	if publication.publishesAgent() && (!verified || stamp != agentETag(current)) {
-		return promotion.ConflictError{Item: promotion.Conflict(kind, publication.key(), "agent_publication_changed")}
+		return false, promotion.ConflictError{Item: promotion.Conflict(kind, publication.key(), "agent_publication_changed")}
 	}
 	previous, err := publishedDefinition(ctx, tx, current)
 	if err != nil {
-		return err
+		return false, err
 	}
 	b := binder{query: tx, deps: deps, project: projectID, bindings: bindings}
 	draft, err := b.bind(ctx, tx, publication.Draft, publication.Kind.bearers().Credential, draftOf(current))
 	if err != nil {
-		return err
+		return false, err
 	}
 	if err := publications.AuthorizeTrustChange(p, current, draft); err != nil {
-		return err
+		return false, err
+	}
+	selected, err := b.selection(ctx, tx, p, publication, current, previous, draft)
+	if err != nil {
+		return false, err
+	}
+	changed := !sameDefinition(previous, selected) || !sameLabels(labels, current, publication)
+	if !changed && sameDefinition(draftOf(current), &draft) {
+		return false, nil
 	}
 	next, err := publications.SaveDraft(ctx, tx, p.UserID(), current, publication.Kind.name(), draft, deps.Egress)
-	if err != nil {
-		return err
+	if err != nil || !changed {
+		return false, err
 	}
-	published, err := publishDeclared(ctx, tx, p, b, publication, next, current, previous, draft)
+	published, err := selectRevision(ctx, tx, p.UserID(), next, selected)
 	if err != nil {
-		return err
+		return false, err
 	}
 	if err := applyLabels(ctx, tx, p, next, publication, projectID); err != nil {
-		return err
+		return false, err
 	}
-	if err := publications.SetLatestRevision(ctx, tx, next.ID, published); err != nil {
-		return err
-	}
-	_, err = release.AdvanceAuthority(ctx, tx)
-	return err
+	return true, publications.SetLatestRevision(ctx, tx, next.ID, published)
 }
 
-func publishDeclared(ctx context.Context, tx pgx.Tx, p authz.Principal, b binder, publication Publication, next agentcontract.Publication, current *agentcontract.Publication, previous *agentcontract.Draft, draft agentcontract.Draft) (*string, error) {
+func (b binder) selection(ctx context.Context, tx pgx.Tx, p authz.Principal, publication Publication, current *agentcontract.Publication, previous *agentcontract.Draft, draft agentcontract.Draft) (*agentcontract.Draft, error) {
 	if publication.Published == nil {
 		return nil, nil
 	}
@@ -117,7 +116,14 @@ func publishDeclared(ctx context.Context, tx pgx.Tx, p authz.Principal, b binder
 	if err := publications.AuthorizeTrustChange(p, priorOf(current, previous), definition); err != nil {
 		return nil, err
 	}
-	revision, err := publishDefinition(ctx, tx, p.UserID(), next, definition)
+	return &definition, nil
+}
+
+func selectRevision(ctx context.Context, tx pgx.Tx, actor string, next agentcontract.Publication, selected *agentcontract.Draft) (*string, error) {
+	if selected == nil {
+		return nil, nil
+	}
+	revision, err := publishDefinition(ctx, tx, actor, next, *selected)
 	return revision.RevisionID, err
 }
 

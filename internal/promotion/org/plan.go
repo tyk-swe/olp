@@ -41,15 +41,9 @@ func action(desired Organization, existing map[string]Organization) contract.Con
 }
 
 func Applier(desired []Organization) promotion.Applier {
-	return func(ctx context.Context, tx pgx.Tx, p authz.Principal) error {
+	return func(ctx context.Context, tx pgx.Tx, p authz.Principal) (release.Changes, error) {
 		changed, err := applyAll(ctx, tx, p, desired)
-		if err != nil || !changed {
-			return err
-		}
-		if _, err := release.AdvanceAuthority(ctx, tx); err != nil {
-			return err
-		}
-		return nil
+		return release.Changes{Authority: changed}, err
 	}
 }
 

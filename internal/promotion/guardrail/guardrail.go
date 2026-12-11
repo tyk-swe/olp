@@ -20,6 +20,7 @@ import (
 	"github.com/tyk-swe/olp/internal/platform/egress"
 	"github.com/tyk-swe/olp/internal/plugins"
 	"github.com/tyk-swe/olp/internal/promotion"
+	"github.com/tyk-swe/olp/internal/release"
 )
 
 const (
@@ -173,42 +174,43 @@ func planDefinition(ctx context.Context, q database.Queryer, directory promotion
 }
 
 func GuardrailApplier(desired Section, directory promotion.Directory) promotion.Applier {
-	return func(ctx context.Context, tx pgx.Tx, p authz.Principal) error {
-		return promotion.Every(desired.Guardrails, func(g Guardrail) error { return applyGuardrail(ctx, tx, p, directory, g) })
+	return func(ctx context.Context, tx pgx.Tx, p authz.Principal) (release.Changes, error) {
+		changed, err := promotion.ApplyEach(desired.Guardrails, func(g Guardrail) (bool, error) { return applyGuardrail(ctx, tx, p, directory, g) })
+		return release.Changes{Snapshot: changed}, err
 	}
 }
 
-func applyGuardrail(ctx context.Context, tx pgx.Tx, p authz.Principal, directory promotion.Directory, g Guardrail) error {
+func applyGuardrail(ctx context.Context, tx pgx.Tx, p authz.Principal, directory promotion.Directory, g Guardrail) (bool, error) {
 	project, err := projectID(directory, g.Project)
 	if err != nil {
-		return err
+		return false, err
 	}
 	if err := p.Project(project, authz.Change); err != nil {
-		return err
+		return false, err
 	}
 	configuration, err := guardrails.RenameCredentials(g.Configuration, credentialID(ctx, tx, project))
 	if err != nil {
-		return err
+		return false, err
 	}
 	current, err := definition.FindActive(ctx, tx, guardrails.ProjectOf(project), g.Name)
 	if err != nil {
-		return err
+		return false, err
 	}
 	if reusable(current, g, configuration) {
 		if current.ActiveRevisionID != nil && *current.ActiveRevisionID == current.RevisionID {
-			return nil
+			return false, nil
 		}
-		return definition.Activate(ctx, tx, p.UserID(), current.ID, current.RevisionID)
+		return true, definition.Activate(ctx, tx, p.UserID(), current.ID, current.RevisionID)
 	}
 	draft, err := definition.NewDraft(guardrails.ProjectOf(project), g.Name, g.Type, configuration, g.TimeoutMS, g.OnError)
 	if err != nil {
-		return err
+		return false, err
 	}
 	saved, err := definition.Save(ctx, tx, p.UserID(), current, draft)
 	if err != nil {
-		return err
+		return false, err
 	}
-	return definition.Activate(ctx, tx, p.UserID(), saved.ID, saved.RevisionID)
+	return true, definition.Activate(ctx, tx, p.UserID(), saved.ID, saved.RevisionID)
 }
 
 func reusable(current *definition.Definition, g Guardrail, configuration json.RawMessage) bool {

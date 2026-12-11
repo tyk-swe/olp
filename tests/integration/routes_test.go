@@ -110,3 +110,44 @@ func TestRouteDraftRechecksDisabledProvider(t *testing.T) {
 		})
 	}
 }
+
+func TestRejectedPublicationRollsBackTheEntireWrite(t *testing.T) {
+	t.Parallel()
+	pool, _ := harness.Database(t)
+	owner, _ := keyOwner(t, pool)
+	client := managementHTTPAs(t, pool, owner, func(mux *http.ServeMux, server *access.Server, _ managementSecurity) {
+		(&routes.Server{Access: server}).Register(mux)
+	})
+	path := "/api/v1/routing-policies/installation/" + uuid.Nil.String()
+	prior := expectStatus(t, "original policy", client.call(t, "GET", path, "", ""), http.StatusOK)
+	key := uuid.NewString()
+	change := func() apiResult {
+		return client.call(t, "PUT", path, prior.etag, `{"allowed_strategies":["weighted"]}`, key)
+	}
+	var before int64
+	if err := pool.QueryRow(t.Context(), "SELECT sequence FROM olp.runtime_publication").Scan(&before); err != nil {
+		t.Fatal(err)
+	}
+	mustExec(t, pool, "ALTER TABLE olp.runtime_releases ADD CONSTRAINT reject_publication CHECK (false) NOT VALID")
+	failure := change()
+	if failure.status != http.StatusServiceUnavailable {
+		t.Fatalf("published despite storage failure: %s", failure.body)
+	}
+	check := func(expected int64) {
+		t.Helper()
+		var sequence, policies, releases, audits, replays int64
+		err := pool.QueryRow(t.Context(), `SELECT sequence,
+			(SELECT count(*) FROM olp.routing_policies WHERE scope='installation'),
+			(SELECT count(*) FROM olp.runtime_releases WHERE sequence>$2),
+			(SELECT count(*) FROM olp.audit WHERE action='routing_policy.update'),
+			(SELECT count(*) FROM olp.replays WHERE key=$1) FROM olp.runtime_publication`, key, before).Scan(&sequence, &policies, &releases, &audits, &replays)
+		if err != nil || sequence != before+expected || policies != expected || releases != expected || audits != expected || replays != expected {
+			t.Fatalf("expected %d change, sequence=%d policies=%d releases=%d audits=%d replays=%d err=%v", expected, sequence, policies, releases, audits, replays, err)
+		}
+	}
+	check(0)
+	mustExec(t, pool, "ALTER TABLE olp.runtime_releases DROP CONSTRAINT reject_publication")
+	expectStatus(t, "retry", change(), http.StatusOK)
+	expectStatus(t, "replay", change(), http.StatusOK)
+	check(1)
+}

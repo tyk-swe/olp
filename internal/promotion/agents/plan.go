@@ -3,7 +3,7 @@ package agents
 import (
 	"context"
 	"errors"
-	"reflect"
+	"maps"
 	"slices"
 
 	"github.com/tyk-swe/olp/internal/access/contract"
@@ -28,15 +28,19 @@ func Planner(desired []Publication, names promotion.Names, bindings promotion.Bi
 	return promotion.Planner{
 		Claims: promotion.BearerClaims(promotion.ConcatMap(desired, Publication.refs)),
 		Plan: func(ctx context.Context, q database.Queryer, directory promotion.Directory) ([]promotion.Item, error) {
+			labels, err := currentLabels(ctx, q, desired)
+			if err != nil {
+				return nil, err
+			}
 			items, err := promotion.TryMap(desired, func(publication Publication) ([]promotion.Item, error) {
-				return planPublication(ctx, q, names, directory, bindings, publication)
+				return planPublication(ctx, q, names, directory, bindings, publication, labels)
 			})
 			return slices.Concat(items...), err
 		},
 	}
 }
 
-func planPublication(ctx context.Context, q database.Queryer, names promotion.Names, directory promotion.Directory, bindings promotion.Bindings, publication Publication) ([]promotion.Item, error) {
+func planPublication(ctx context.Context, q database.Queryer, names promotion.Names, directory promotion.Directory, bindings promotion.Bindings, publication Publication, labels []publications.PromptLabel) ([]promotion.Item, error) {
 	key := publication.key()
 	projectID, present := directory.ID(publication.Project)
 	if !present && !names.Project(publication.Project) {
@@ -61,7 +65,7 @@ func planPublication(ctx context.Context, q database.Queryer, names promotion.Na
 		return nil, err
 	}
 	return slices.Concat(unbound, promotion.When(blocked, promotion.Blocker(kind, key, "Rebind missing immutable destination references explicitly.")), []promotion.Item{
-		{Kind: kind, Key: key, Action: actionOf(current, publication, bindings), Detail: planDetail},
+		{Kind: kind, Key: key, Action: actionOf(current, previous, publication, bindings, labels), Detail: planDetail},
 	}), nil
 }
 
@@ -86,15 +90,36 @@ func referencesBlocked(ctx context.Context, q database.Queryer, publication Publ
 	return false, nil
 }
 
-func actionOf(current *agent.Publication, publication Publication, bindings promotion.Bindings) contract.ConfigurationPlanItemAction {
+func actionOf(current *agent.Publication, previous *agent.Draft, publication Publication, bindings promotion.Bindings, labels []publications.PromptLabel) contract.ConfigurationPlanItemAction {
 	if current == nil {
 		return contract.ConfigurationPlanItemActionCreate
 	}
 	rebinds := slices.ContainsFunc(publication.refs(), func(ref promotion.Ref) bool { return bindings[ref] != nil })
-	if rebinds || publication.Published != nil || current.RevisionID != nil || len(publication.labels()) != 0 || !reflect.DeepEqual(exportDraft(current.Draft), publication.Draft) {
+	if rebinds || !sameDefinition(exportOptional(previous), publication.Published) || !sameLabels(labels, current, publication) || exportedDigest(current.Draft) != exportedDigest(publication.Draft) {
 		return contract.ConfigurationPlanItemActionReplace
 	}
 	return contract.ConfigurationPlanItemActionReuse
+}
+
+func sameDefinition(a, b *agent.Draft) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return agent.DraftDigest(agent.NormalizeDraft(*a)) == agent.DraftDigest(agent.NormalizeDraft(*b))
+}
+
+func currentLabels(ctx context.Context, q database.Queryer, desired []Publication) ([]publications.PromptLabel, error) {
+	if !slices.ContainsFunc(desired, func(p Publication) bool { _, ok := p.Kind.(Prompt); return ok }) {
+		return nil, nil
+	}
+	return publications.ReadActivePromptLabels(ctx, q)
+}
+
+func sameLabels(labels []publications.PromptLabel, current *agent.Publication, desired Publication) bool {
+	if current == nil {
+		return len(desired.labels()) == 0
+	}
+	return maps.EqualFunc(labelsOf(labels, current.ID), desired.labels(), func(a, b agent.Draft) bool { return exportedDigest(a) == exportedDigest(b) })
 }
 
 func reusableCredential(prior, next *agent.Draft) bool {

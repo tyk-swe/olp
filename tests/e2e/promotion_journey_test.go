@@ -27,6 +27,11 @@ import (
 	"github.com/tyk-swe/olp/tests/harness/vendor"
 )
 
+func releaseCount(s *service, owner *harness.Caller) int {
+	response := s.Want(owner, "GET", "/api/v1/runtime-generations?limit=100", nil, nil, http.StatusOK)
+	return len(items(response["items"]))
+}
+
 func testPromotionRoundTrip(t *testing.T, parent *service, owner *harness.Caller, fixture canaryFixture) {
 	s := parent.withT(t)
 	operator, templateID := s.seedPromotion(owner, fixture)
@@ -48,7 +53,11 @@ func testPromotionRoundTrip(t *testing.T, parent *service, owner *harness.Caller
 	}
 	testPromotionRejectsUnusableTemplateProviders(t, s, operator, document)
 
+	before := releaseCount(s, operator)
 	s.Want(operator, "POST", "/api/v1/configuration/apply", request, harness.Idempotent(), http.StatusOK)
+	if got := releaseCount(s, operator); got != before {
+		t.Errorf("unchanged export created %d releases", got-before)
+	}
 	templateAfter := s.Want(operator, "GET", templatePath, nil, nil, http.StatusOK)
 	if templateAfter["etag"].(string) != templateBefore["etag"].(string) {
 		t.Errorf("applying an unchanged template moved its ETag from %v to %v", templateBefore["etag"], templateAfter["etag"])
@@ -64,6 +73,9 @@ func testPromotionRoundTrip(t *testing.T, parent *service, owner *harness.Caller
 	}
 
 	s.Want(operator, "POST", "/api/v1/configuration/apply", map[string]any{"document": installationPolicyDocument(document)}, harness.Idempotent(), http.StatusOK)
+	if got := releaseCount(s, operator); got != before+1 {
+		t.Errorf("guardrail promotion created %d releases", got-before)
+	}
 	policies := items(s.Want(operator, "GET", "/api/v1/guardrail-policies", nil, nil, http.StatusOK)["items"])
 	index := slices.IndexFunc(policies, func(p map[string]any) bool {
 		return p["name"] == "installation-wide" && p["project_id"] == "installation"
@@ -512,13 +524,25 @@ func TestPromotionVerifiesThePublishedAgentCard(t *testing.T) {
 	if got := items(agents["items"]); len(got) != 0 {
 		t.Fatalf("invalid card left an agent behind: %v", got)
 	}
-	s.Want(owner, "POST", applyPath, request(upstream.URL+"/rpc", "1", map[string]string{ref: secret}), harness.Idempotent(), http.StatusOK)
+	initial := request(upstream.URL+"/rpc", "1", map[string]string{ref: secret})
+	initial["document"].(map[string]any)["pricing"] = map[string]any{
+		"effective_at": time.Now().UTC().Format(time.RFC3339),
+		"prices":       []any{map[string]any{"provider_kind": "openai_compatible", "model": vendor.Model, "operation": "generation", "currency": "USD", "input_per_million": "1", "output_per_million": "2"}},
+	}
+	before := releaseCount(s, owner)
+	s.Want(owner, "POST", applyPath, initial, harness.Idempotent(), http.StatusOK)
+	if got := releaseCount(s, owner); got != before+1 {
+		t.Errorf("agent and pricing changes created %d releases", got-before)
+	}
 	created := items(s.Want(owner, "GET", "/api/v1/agents", nil, nil, http.StatusOK)["items"])
 	if len(created) != 1 || text(created[0], "revision_id") == "" {
 		t.Fatalf("expected an agent with a selected revision, got %v", created)
 	}
 	unavailable.Store(true)
 	s.Want(owner, "POST", applyPath, request(upstream.URL+"/rpc", "1", nil, map[string]string{"name": "unrelated-project"}), harness.Idempotent(), http.StatusOK)
+	if got := releaseCount(s, owner); got != before+1 {
+		t.Errorf("reapplying the same agent changed the runtime release count to %d", got)
+	}
 	if got := requests.Load(); got != 2 {
 		t.Fatalf("reapplying the selected revision sent %d total card requests, want 2", got)
 	}

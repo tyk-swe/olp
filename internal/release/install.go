@@ -59,24 +59,27 @@ func (m *Manager) refreshRelease(ctx context.Context) error {
 	defer signal(m.statusChanged)
 	candidate, err := m.install(ctx, id, sequence, digest, raw)
 	if err != nil {
-		m.installMu.Lock()
-		repeat := m.failed == sequence
-		m.failed = max(m.failed, sequence)
-		m.installMu.Unlock()
-		if repeat {
-			return nil
-		}
-		return fmt.Errorf("release %d not installed: %w", sequence, err)
+		return m.installFailure(sequence, err)
 	}
 	installed, err := m.publishRelease(ctx, candidate)
 	if err != nil {
-		return err
+		return m.installFailure(sequence, err)
 	}
 	if installed {
 		release := candidate.release
 		m.log.Info("release installed", "sequence", sequence, "sha256", digest, "providers", release.Snapshot().ProviderCount(), "routes", release.Snapshot().RouteCount())
 	}
 	return nil
+}
+
+func (m *Manager) installFailure(sequence int64, err error) error {
+	m.installMu.Lock()
+	defer m.installMu.Unlock()
+	if m.failed >= sequence {
+		return nil
+	}
+	m.failed = sequence
+	return fmt.Errorf("release %d not installed: %w", sequence, err)
 }
 
 func (m *Manager) install(ctx context.Context, id string, sequence int64, digest string, raw []byte) (*releaseCandidate, error) {

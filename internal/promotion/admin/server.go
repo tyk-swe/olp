@@ -33,16 +33,15 @@ import (
 const maxDocument = 4 << 20
 
 type Deps struct {
-	Access           *access.Server
-	SAML             *saml.API
-	SCIM             *scim.API
-	Egress           *egress.Policy
-	MCPExecutables   *stdio.Directory
-	Identity         *http.Client
-	Normalizer       pricebook.Normalizer
-	Drafts           provider.Drafts
-	Secrets          secrets.SecretStore
-	RuntimePublisher func(context.Context, pgx.Tx, string) error
+	Access         *access.Server
+	SAML           *saml.API
+	SCIM           *scim.API
+	Egress         *egress.Policy
+	MCPExecutables *stdio.Directory
+	Identity       *http.Client
+	Normalizer     pricebook.Normalizer
+	Drafts         provider.Drafts
+	Secrets        secrets.SecretStore
 }
 
 type API struct {
@@ -85,7 +84,7 @@ func NewAPI(deps Deps) *API {
 		providers:    provider.Deps{Egress: deps.Egress, Vault: vault, Drafts: deps.Drafts},
 		vault:        vault,
 		servers:      mcp.Deps{Vault: vault, Egress: deps.Egress, MCPExecutables: deps.MCPExecutables},
-		publications: agents.Deps{Vault: vault, Egress: deps.Egress, RuntimePublisher: deps.RuntimePublisher},
+		publications: agents.Deps{Vault: vault, Egress: deps.Egress},
 	}
 }
 
