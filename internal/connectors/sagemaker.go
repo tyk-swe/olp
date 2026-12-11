@@ -26,16 +26,16 @@ func sagemakerModelValid(model string) bool {
 	return true
 }
 
-func sageMakerEndpoint(region string) (string, error) {
-	return awsEndpoint("runtime.sagemaker", "SageMaker AI Runtime", region)
+func (e Endpoints) sageMakerEndpoint(region string) (string, error) {
+	return e.awsEndpoint("runtime.sagemaker", "SageMaker AI Runtime", region)
 }
 
-func PollyEndpoint(region string) (string, error) {
-	return awsEndpoint("polly", "Amazon Polly", region)
+func (e Endpoints) PollyEndpoint(region string) (string, error) {
+	return e.awsEndpoint("polly", "Amazon Polly", region)
 }
 
-func awsEndpoint(host, service, region string) (string, error) {
-	bedrock, err := BedrockEndpoint(region, false)
+func (e Endpoints) awsEndpoint(host, service, region string) (string, error) {
+	bedrock, err := e.bedrock(region, false)
 	if err != nil {
 		return "", err
 	}

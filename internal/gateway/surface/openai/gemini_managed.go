@@ -8,6 +8,7 @@ import (
 	"net/url"
 
 	"github.com/tyk-swe/olp/internal/connectors"
+	"github.com/tyk-swe/olp/internal/connectors/transport"
 	"github.com/tyk-swe/olp/internal/domain/protocols/gemini"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	managedbatch "github.com/tyk-swe/olp/internal/gateway/batch"
@@ -117,7 +118,7 @@ func (s surface) geminiManagedFileContent(ctx context.Context, w http.ResponseWr
 	if err != nil {
 		return fault.ServerError(http.StatusBadGateway, "fidelity_protocol_violation", "The Gemini file mapping is malformed.")
 	}
-	generation, err := p.Provider.Connector().URL(wire.Gemini, p.Model, false)
+	generation, err := transport.Endpoints().URL(p.Provider.Connector(), wire.Gemini, p.Model, false)
 	if err != nil {
 		return fault.ServerError(http.StatusBadGateway, "upstream_error", "The Gemini download address could not be resolved.")
 	}

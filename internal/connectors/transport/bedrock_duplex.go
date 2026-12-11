@@ -22,7 +22,7 @@ type BedrockStream struct {
 
 func (a *Auth) OpenBedrockDuplex(ctx context.Context, c connectors.Config, secret []byte, model string, client *http.Client) (*BedrockStream, egress.Sensitive, error) {
 	var applied egress.Sensitive
-	endpoint, err := c.BedrockDuplexEndpoint()
+	endpoint, err := Endpoints().BedrockDuplexEndpoint(c)
 	if err != nil {
 		return nil, applied, err
 	}

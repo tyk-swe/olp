@@ -44,7 +44,7 @@ func TestAPluginProfilePlacesItsDialectAtTheAddressItsOptionsFill(t *testing.T) 
 	if err := c.Validate(&egress.Policy{}); err != nil {
 		t.Fatalf("Validate refused the plugin's provider: %v", err)
 	}
-	got, err := c.URL(wire.Chat, "model-a", false)
+	got, err := transport.Endpoints().URL(c, wire.Chat, "model-a", false)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/tyk-swe/olp/internal/connectors"
+	"github.com/tyk-swe/olp/internal/connectors/transport"
 	"github.com/tyk-swe/olp/internal/domain/ptr"
 	"github.com/tyk-swe/olp/internal/platform/staging"
 )
@@ -308,7 +309,7 @@ func encodePollySpeech(r *Request, p Speech, cfg connectors.Config, model string
 	case p.Voice == "":
 		return nil, invalidMedia("Amazon Polly speech names a Polly voice ID, such as Joanna.")
 	}
-	endpoint, err := connectors.PollyEndpoint(cfg.CloudRegion)
+	endpoint, err := transport.Endpoints().PollyEndpoint(cfg.CloudRegion)
 	if err != nil {
 		return nil, invalidMedia(err.Error())
 	}

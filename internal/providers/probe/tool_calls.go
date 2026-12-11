@@ -8,6 +8,7 @@ import (
 	"net/http"
 
 	"github.com/tyk-swe/olp/internal/connectors"
+	connectortransport "github.com/tyk-swe/olp/internal/connectors/transport"
 	"github.com/tyk-swe/olp/internal/domain/protocols"
 	"github.com/tyk-swe/olp/internal/domain/protocols/openai"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
@@ -27,7 +28,7 @@ func (p *Prober) CertifyToolCalls(ctx context.Context, t Target, model string, s
 	if transport.ForcesStreaming() && !stream {
 		return &Failure{Reason: CapabilityUnavailable, Detail: "A unary tool-call probe is unavailable."}
 	}
-	endpoint, err := transport.URL(invocation.Wire, model, stream)
+	endpoint, err := connectortransport.Endpoints().URL(transport, invocation.Wire, model, stream)
 	if err != nil {
 		return err
 	}

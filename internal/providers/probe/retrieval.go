@@ -5,11 +5,12 @@ import (
 	"net/http"
 
 	"github.com/tyk-swe/olp/internal/connectors"
+	"github.com/tyk-swe/olp/internal/connectors/transport"
 	"github.com/tyk-swe/olp/internal/domain/oif"
 )
 
 func (p *Prober) certifyRetrieval(ctx context.Context, t Target, model string) error {
-	endpoint, err := t.Connection.Transport().RetrievalProbeURL(t.Connection.Transport().Model(model))
+	endpoint, err := transport.Endpoints().RetrievalProbeURL(t.Connection.Transport(), t.Connection.Transport().Model(model))
 	if err != nil {
 		return &Failure{Reason: CapabilityUnavailable, Detail: "This binding cannot establish a cost-free native resource metadata probe."}
 	}

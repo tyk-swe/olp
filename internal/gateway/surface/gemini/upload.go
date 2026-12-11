@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/tyk-swe/olp/internal/connectors/transport"
 	"github.com/tyk-swe/olp/internal/domain/protocols/gemini"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/gateway/batch"
@@ -328,7 +329,7 @@ func (s stateSurface) unstage(staged chunk) {
 
 func (u upload) send(ctx context.Context, staged chunk) (*kernel.PinnedResponse, *fault.Error) {
 	uploadURL, err := u.gemini.ReadGeminiUploadURL(ctx, u.contracts, u.session.UUID)
-	generationURL, generationErr := u.pin.Provider.Connector().URL(wire.Gemini, u.pin.Model, false)
+	generationURL, generationErr := transport.Endpoints().URL(u.pin.Provider.Connector(), wire.Gemini, u.pin.Model, false)
 	if err != nil || generationErr != nil || gemini.ValidateUploadURL(uploadURL, generationURL, u.kernel.Egress) != nil {
 		return nil, fault.ServerError(http.StatusServiceUnavailable, "provider_state_unavailable", "The Gemini upload session URL is unavailable.")
 	}

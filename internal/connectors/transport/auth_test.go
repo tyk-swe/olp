@@ -139,7 +139,7 @@ func TestApplyRefusesCredentialsItCannotSendSafely(t *testing.T) {
 func TestApplyKeepsVertexCredentialsOnTheConfiguredGoogleEndpoint(t *testing.T) {
 	auth := NewAuth(&egress.Policy{}, unset)
 	config := connectors.Config{Kind: "vertex_ai", AuthMode: "service_account", ProfileID: "vertex-gemini", ProfileRevision: connectors.ProfileRevision, CloudRegion: "us-central1", CloudProject: "fixture-project"}
-	google, err := url.Parse(connectors.DefaultEndpoint(config.Kind, config.CloudRegion, config.CloudProject))
+	google, err := url.Parse(Endpoints().DefaultEndpoint(config.Kind, config.CloudRegion, config.CloudProject))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -240,7 +240,7 @@ func authTrusting(authority tokenAuthority, getenv func(string) string) *Auth {
 
 func vertexConfig(mode connectors.AuthMode) connectors.Config {
 	const region = "us-central1"
-	return connectors.Config{Kind: connectors.KindVertexAI, ProfileID: "vertex-gemini", ProfileRevision: connectors.ProfileRevision, AuthMode: mode, CloudRegion: region, CloudProject: vertexProject, Endpoint: connectors.DefaultProfileEndpoint(connectors.KindVertexAI, "vertex-gemini", region, vertexProject)}
+	return connectors.Config{Kind: connectors.KindVertexAI, ProfileID: "vertex-gemini", ProfileRevision: connectors.ProfileRevision, AuthMode: mode, CloudRegion: region, CloudProject: vertexProject, Endpoint: Endpoints().DefaultProfileEndpoint(connectors.KindVertexAI, "vertex-gemini", region, vertexProject)}
 }
 
 func watsonConfig() connectors.Config {

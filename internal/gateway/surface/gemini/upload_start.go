@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-
+	"github.com/tyk-swe/olp/internal/connectors/transport"
 	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/protocols/gemini"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
@@ -159,7 +159,7 @@ func (s stateSurface) declared(w http.ResponseWriter, r *http.Request) (declared
 }
 
 func (s stateSurface) openSession(ctx context.Context, x *kernel.Call, p *kernel.Pin, declared declaredUpload) (*kernel.PinnedResponse, string, *fault.Error) {
-	generationURL, generationErr := p.Provider.Connector().URL(wire.Gemini, p.Model, false)
+	generationURL, generationErr := transport.Endpoints().URL(p.Provider.Connector(), wire.Gemini, p.Model, false)
 	if generationErr != nil {
 		return nil, "", fault.ServerError(http.StatusBadGateway, "upstream_error", "The Gemini upload address could not be resolved.")
 	}

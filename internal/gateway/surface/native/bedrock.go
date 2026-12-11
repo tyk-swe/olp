@@ -38,7 +38,7 @@ func (p *bedrockPeer) Close(websocket.StatusCode, string) error { return p.strea
 func (p *bedrockPeer) CloseNow() error                          { return p.stream.Close() }
 
 func (s surface) dialBedrockDuplex(ctx context.Context, x *kernel.Call, p *kernel.Pin) (kernel.DuplexPeer, *fault.Error) {
-	endpoint, err := p.Provider.Connector().BedrockDuplexEndpoint()
+	endpoint, err := transport.Endpoints().BedrockDuplexEndpoint(p.Provider.Connector())
 	if err != nil {
 		return nil, fault.ServerError(http.StatusBadGateway, "upstream_error", "The Bedrock duplex profile cannot address this model.")
 	}

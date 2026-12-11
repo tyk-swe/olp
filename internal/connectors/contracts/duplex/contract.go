@@ -83,7 +83,7 @@ func Compile(c Config) (*Template, error) {
 		return nil, operations.Error("target_capability", "/profile", "native_duplex_contract", "This provider profile has no native duplex contract.")
 	}
 	if descriptor.Transport == TransportBedrockBidi {
-		if _, endpointErr := provider.BedrockDuplexEndpoint(); endpointErr != nil {
+		if endpointErr := provider.ValidateBedrockDuplex(); endpointErr != nil {
 			return nil, operations.Error("resource_affinity", "/model", "duplex_address", "This target cannot address its native duplex model.")
 		}
 	}

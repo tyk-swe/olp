@@ -22,8 +22,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-
 	"github.com/tyk-swe/olp/internal/connectors"
+	"github.com/tyk-swe/olp/internal/connectors/transport"
 	"github.com/tyk-swe/olp/internal/domain/protocols"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/gateway/events"
@@ -131,7 +131,7 @@ func TestNativeMessagesProviderRequestIDsStayWithTheirAttempts(t *testing.T) {
 		successID = "req_Served456"
 		gatewayID = "gateway-messages-1"
 	)
-	official := connectors.DefaultEndpoint(connectors.KindAnthropic, "", "")
+	official := transport.Endpoints().DefaultEndpoint(connectors.KindAnthropic, "", "")
 	officialURL, err := url.Parse(official)
 	if err != nil {
 		t.Fatal(err)

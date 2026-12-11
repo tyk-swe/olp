@@ -11,6 +11,7 @@ import (
 
 	"github.com/tyk-swe/olp/internal/connectors"
 	"github.com/tyk-swe/olp/internal/connectors/config"
+	"github.com/tyk-swe/olp/internal/connectors/transport"
 	"github.com/tyk-swe/olp/internal/domain/vendors"
 	"github.com/tyk-swe/olp/internal/providers/connection"
 )
@@ -82,8 +83,8 @@ func listingFor(t Target) (modelListing, bool, error) {
 		listing.models, listing.id, listing.display = "resources", "model_id", "label"
 	case connectors.KindBedrock:
 		listing.path, listing.models, listing.id, listing.display = "/foundation-models", "modelSummaries", "modelId", "modelName"
-		if config.Value(t.Connection.Document().Endpoint) == connectors.DefaultEndpoint(t.Connection.Document().Kind, config.Value(t.Connection.Document().CloudRegion), "") {
-			endpoint, err := connectors.BedrockEndpoint(config.Value(t.Connection.Document().CloudRegion), true)
+		if config.Value(t.Connection.Document().Endpoint) == transport.Endpoints().DefaultEndpoint(t.Connection.Document().Kind, config.Value(t.Connection.Document().CloudRegion), "") {
+			endpoint, err := transport.BedrockEndpoint(config.Value(t.Connection.Document().CloudRegion), true)
 			if err != nil {
 				return modelListing{}, false, err
 			}

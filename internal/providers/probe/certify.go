@@ -10,6 +10,7 @@ import (
 
 	"github.com/tyk-swe/olp/internal/connectors"
 	"github.com/tyk-swe/olp/internal/connectors/contracts/duplex"
+	connectortransport "github.com/tyk-swe/olp/internal/connectors/transport"
 	"github.com/tyk-swe/olp/internal/domain/protocols"
 	"github.com/tyk-swe/olp/internal/domain/protocols/openai"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
@@ -90,7 +91,7 @@ func (p *Prober) certifyBatch(ctx context.Context, t Target) error {
 		return nil
 	}
 	if t.Connection.Document().ProfileID == "bedrock-batch-inference" {
-		endpoint, err := t.Connection.Transport().BedrockBatchJobsURL("", "")
+		endpoint, err := connectortransport.Endpoints().BedrockBatchJobsURL(t.Connection.Transport(), "", "")
 		if err != nil {
 			return err
 		}
@@ -255,7 +256,7 @@ func (p *Prober) certifyFamily(ctx context.Context, t Target, model string, tupl
 	// A profile that forces streaming serves a non-streaming tuple through
 	// the stream the gateway aggregates.
 	aggregated := tuple.Mode != "streaming" && transport.ForcesStreaming()
-	endpoint, err := transport.URL(encodedWire, model, tuple.Mode == "streaming" || aggregated)
+	endpoint, err := connectortransport.Endpoints().URL(transport, encodedWire, model, tuple.Mode == "streaming" || aggregated)
 	if err != nil {
 		return err
 	}

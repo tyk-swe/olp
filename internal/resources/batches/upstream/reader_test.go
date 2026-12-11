@@ -16,7 +16,7 @@ import (
 	"testing"
 
 	"github.com/tyk-swe/olp/internal/connectors"
-	"github.com/tyk-swe/olp/internal/connectors/transport"
+	connectortransport "github.com/tyk-swe/olp/internal/connectors/transport"
 	"github.com/tyk-swe/olp/internal/platform/egress"
 	"github.com/tyk-swe/olp/internal/resources/batches"
 	"github.com/tyk-swe/olp/internal/usage"
@@ -192,7 +192,7 @@ func TestVertexReconcilePagination(t *testing.T) {
 			Body:       io.NopCloser(strings.NewReader(`{"access_token":"vertex-test-token","token_type":"Bearer","expires_in":3600}`)),
 		}, nil
 	})}
-	auth := transport.NewBillingAuth(policy, tokenClient, func(string) string { return "" })
+	auth := connectortransport.NewBillingAuth(policy, tokenClient, func(string) string { return "" })
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -268,7 +268,7 @@ func TestBedrockManifestUsage(t *testing.T) {
 
 func TestBatchOutputAppearsAfterAnErrorFile(t *testing.T) {
 	policy := &egress.Policy{}
-	reader, _ := New(transport.NewAuth(policy, func(string) string { return "" }), policy).For(connectors.BatchOpenAI)
+	reader, _ := New(connectortransport.NewAuth(policy, func(string) string { return "" }), policy).For(connectors.BatchOpenAI)
 	errorFile := fixture(t, "together/batch.error.jsonl")
 	outputFile := fixture(t, "together/batch.output.jsonl")
 	client := &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/tyk-swe/olp/internal/connectors"
+	"github.com/tyk-swe/olp/internal/connectors/transport"
 	"github.com/tyk-swe/olp/internal/domain/protocols/gemini"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
@@ -182,7 +183,7 @@ func (s stateSurface) listFiles(w http.ResponseWriter, r *http.Request) {
 }
 
 func downloadURL(cfg connectors.Config, model, fileID string) (string, error) {
-	generation, err := cfg.URL(wire.Gemini, model, false)
+	generation, err := transport.Endpoints().URL(cfg, wire.Gemini, model, false)
 	if err != nil {
 		return "", err
 	}

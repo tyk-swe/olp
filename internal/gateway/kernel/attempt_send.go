@@ -53,7 +53,7 @@ func (run attemptRun) prepare() (attemptPlan, *attemptEnd) {
 func (run attemptRun) send(plan attemptPlan, fact events.AttemptFact) (attemptSent, *attemptEnd) {
 	s, x, a := run.server, run.x, run.target
 	unsent := attemptSent{plan: plan, config: plan.config, fact: fact}
-	endpoint, err := plan.config.URL(plan.format, a.UpstreamModel, plan.reader.Streaming())
+	endpoint, err := transport.Endpoints().URL(plan.config, plan.format, a.UpstreamModel, plan.reader.Streaming())
 	if err != nil {
 		return unsent, ended(ClassProtocol, nil)
 	}

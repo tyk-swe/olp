@@ -15,6 +15,7 @@ import (
 	"github.com/coder/websocket"
 	"github.com/tyk-swe/olp/internal/connectors"
 	"github.com/tyk-swe/olp/internal/connectors/contracts/duplex"
+	"github.com/tyk-swe/olp/internal/connectors/transport"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/routing"
@@ -387,7 +388,7 @@ func TestNativeDuplexUsageAccounting(t *testing.T) {
 	}
 	bedrock := connectors.Config{
 		Kind: "bedrock", VendorID: "amazon-bedrock", ProfileID: "bedrock-realtime", ProfileRevision: connectors.ProfileRevision,
-		Endpoint:    connectors.DefaultProfileEndpoint("bedrock", "bedrock-realtime", "us-east-1", ""),
+		Endpoint:    transport.Endpoints().DefaultProfileEndpoint("bedrock", "bedrock-realtime", "us-east-1", ""),
 		CloudRegion: "us-east-1", AuthMode: connectors.AuthStatic,
 	}
 	xai := connectors.Config{

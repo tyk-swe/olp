@@ -9,8 +9,6 @@ import (
 	"strings"
 	"time"
 
-	"go.opentelemetry.io/otel/trace"
-
 	"github.com/tyk-swe/olp/internal/code"
 	"github.com/tyk-swe/olp/internal/code/adapter"
 	"github.com/tyk-swe/olp/internal/code/cloak"
@@ -18,6 +16,7 @@ import (
 	codewire "github.com/tyk-swe/olp/internal/code/wire"
 	"github.com/tyk-swe/olp/internal/connectors"
 	providerconfig "github.com/tyk-swe/olp/internal/connectors/config"
+	connectortransport "github.com/tyk-swe/olp/internal/connectors/transport"
 	"github.com/tyk-swe/olp/internal/domain/operations/tokenization/estimate"
 	"github.com/tyk-swe/olp/internal/domain/protocols"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
@@ -34,6 +33,7 @@ import (
 	"github.com/tyk-swe/olp/internal/routing"
 	"github.com/tyk-swe/olp/internal/usage"
 	"github.com/tyk-swe/olp/internal/usage/rates"
+	"go.opentelemetry.io/otel/trace"
 )
 
 type paidAttempt struct {
@@ -336,7 +336,7 @@ func (a *paidAttempt) buildRequest(r *http.Request, body []byte, rewritten, pool
 }
 
 func (a *paidAttempt) requestURL(query string) (string, error) {
-	target, err := a.connector.URL(a.family, a.model, a.stream)
+	target, err := connectortransport.Endpoints().URL(a.connector, a.family, a.model, a.stream)
 	if err != nil {
 		return "", code.Refuse(502, "code_connection_invalid")
 	}

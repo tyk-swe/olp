@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/tyk-swe/olp/internal/connectors"
+	connectortransport "github.com/tyk-swe/olp/internal/connectors/transport"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/resources/batches"
 	"github.com/tyk-swe/olp/internal/usage"
@@ -76,7 +77,7 @@ func (r bedrockReader) poll(ctx context.Context, target Target, arn string) (Sna
 	if arn == "" {
 		return Snapshot{}, ErrProviderConflict
 	}
-	endpoint, err := target.Config.BedrockBatchJobsURL(arn, "")
+	endpoint, err := connectortransport.Endpoints().BedrockBatchJobsURL(target.Config, arn, "")
 	if err != nil {
 		return Snapshot{}, err
 	}
@@ -99,7 +100,7 @@ func (r bedrockReader) Reconcile(ctx context.Context, settlement batches.Settlem
 	if !ok || submission.ClientRequestToken == "" || len(submission.CreateBody) == 0 {
 		return nil, ErrProviderConflict
 	}
-	endpoint, err := target.Config.BedrockBatchJobsURL("", "create")
+	endpoint, err := connectortransport.Endpoints().BedrockBatchJobsURL(target.Config, "", "create")
 	if err != nil {
 		return nil, err
 	}
@@ -194,7 +195,7 @@ func bedrockManifestURL(config connectors.Config, location string) (string, erro
 	if !ok {
 		return "", ErrStorageScope
 	}
-	endpoint, err := connectors.BedrockEndpoint(config.CloudRegion, true)
+	endpoint, err := connectortransport.BedrockEndpoint(config.CloudRegion, true)
 	if err != nil {
 		return "", err
 	}
