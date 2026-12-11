@@ -6,14 +6,13 @@ import (
 	"maps"
 	"slices"
 
-	"github.com/tyk-swe/olp/internal/domain/network"
 	"github.com/tyk-swe/olp/internal/domain/ptr"
 )
 
 func (config Config) Clone() Config {
 	return Config{
 		CredentialSource:         config.CredentialSource,
-		Network:                  cloneNetwork(config.Network),
+		Network:                  config.Network.Clone(),
 		Plugin:                   ptr.Clone(config.Plugin),
 		PluginOptions:            maps.Clone(config.PluginOptions),
 		ProfileID:                config.ProfileID,
@@ -37,24 +36,6 @@ func (config Config) Clone() Config {
 		CredentialHeaders:        slices.Clone(config.CredentialHeaders),
 		Models:                   cloneRawMap(config.Models),
 		ObservedPrincipal:        config.ObservedPrincipal,
-	}
-}
-
-func cloneNetwork(options *network.Options) *network.Options {
-	if options == nil {
-		return nil
-	}
-	return &network.Options{
-		ProxyURL:                options.ProxyURL,
-		TrustRootsPEM:           options.TrustRootsPEM,
-		CredentialID:            options.CredentialID,
-		ConnectTimeoutMS:        ptr.Clone(options.ConnectTimeoutMS),
-		TLSHandshakeTimeoutMS:   ptr.Clone(options.TLSHandshakeTimeoutMS),
-		ResponseHeaderTimeoutMS: ptr.Clone(options.ResponseHeaderTimeoutMS),
-		IdleConnTimeoutMS:       ptr.Clone(options.IdleConnTimeoutMS),
-		MaxIdleConns:            ptr.Clone(options.MaxIdleConns),
-		MaxIdleConnsPerHost:     ptr.Clone(options.MaxIdleConnsPerHost),
-		MaxConnsPerHost:         ptr.Clone(options.MaxConnsPerHost),
 	}
 }
 

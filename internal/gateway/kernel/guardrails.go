@@ -13,8 +13,10 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/operations"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
+	"github.com/tyk-swe/olp/internal/gateway/guardeval"
 	"github.com/tyk-swe/olp/internal/gateway/guardstream"
 	"github.com/tyk-swe/olp/internal/guardrails"
+	"github.com/tyk-swe/olp/internal/guardrails/external"
 	"github.com/tyk-swe/olp/internal/platform/egress"
 	"github.com/tyk-swe/olp/internal/platform/panics"
 	"github.com/tyk-swe/olp/internal/resources"
@@ -27,7 +29,7 @@ func guardrailRunner(deps Dependencies) func(guardrails.Caller) guardrails.Evalu
 	if deps.Guardrails != nil {
 		return deps.Guardrails
 	}
-	runner := &guardrails.ExternalRunner{Egress: *deps.Egress, Clients: egress.NewConnectionClientCache(128)}
+	runner := &external.Runner{Egress: *deps.Egress, Clients: egress.NewConnectionClientCache(128)}
 	return runner.For
 }
 
@@ -47,7 +49,7 @@ func (s *Server) boundGuardrails(x *Call, engine *guardrails.Engine) *guardrails
 			return s.modelGuardrail(ctx, x, d, spec, e)
 		},
 		Plugin: s.pluginGuardrail,
-	}))
+	})).ObservedBy(guardeval.Observe)
 }
 
 func (s *Server) bindGuardrails(ctx context.Context, x *Call) *fault.Error {

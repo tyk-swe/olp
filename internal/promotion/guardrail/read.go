@@ -11,15 +11,15 @@ import (
 	"slices"
 	"strconv"
 
-	"github.com/tyk-swe/olp/internal/domain/guardrail"
-	"github.com/tyk-swe/olp/internal/domain/problem"
-	"github.com/tyk-swe/olp/internal/guardrails/attachment"
-	"github.com/tyk-swe/olp/internal/identity/keys"
-	"github.com/tyk-swe/olp/internal/platform/database"
-
 	"github.com/tyk-swe/olp/internal/access/contract"
 	"github.com/tyk-swe/olp/internal/agents/publications"
+	"github.com/tyk-swe/olp/internal/domain/guardrail"
+	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/guardrails"
+	"github.com/tyk-swe/olp/internal/guardrails/attachment"
+	"github.com/tyk-swe/olp/internal/guardrails/publication"
+	"github.com/tyk-swe/olp/internal/identity/keys"
+	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/projects"
 	"github.com/tyk-swe/olp/internal/promotion"
 	"github.com/tyk-swe/olp/internal/routes"
@@ -35,11 +35,11 @@ type slot struct {
 type namer func(string) (string, error)
 
 func readStored(ctx context.Context, q database.Queryer, projectName namer) (Section, error) {
-	active, err := guardrails.ReadActiveRevisions(ctx, q)
+	active, err := publication.ReadActiveRevisions(ctx, q)
 	if err != nil {
 		return Section{}, err
 	}
-	registry, err := guardrails.ReadRegistry(ctx, q)
+	registry, err := publication.ReadRegistry(ctx, q)
 	if err != nil {
 		return Section{}, err
 	}
@@ -67,11 +67,11 @@ func readPlatform(ctx context.Context, q database.Queryer, registry *guardrails.
 	if registry == nil {
 		return Section{}, nil
 	}
-	revisions, err := guardrails.ReadNamedPolicyRevisions(ctx, q)
+	revisions, err := publication.ReadNamedPolicyRevisions(ctx, q)
 	if err != nil {
 		return Section{}, err
 	}
-	policyNames, err := promotion.TryMap(revisions, func(r guardrails.NamedPolicyRevision) (named, error) { return policyName(registry, r) })
+	policyNames, err := promotion.TryMap(revisions, func(r publication.NamedPolicyRevision) (named, error) { return policyName(registry, r) })
 	if err != nil {
 		return Section{}, err
 	}
@@ -121,7 +121,7 @@ func readPlatform(ctx context.Context, q database.Queryer, registry *guardrails.
 	}, nil
 }
 
-func policyName(registry *guardrails.Registry, r guardrails.NamedPolicyRevision) (named, error) {
+func policyName(registry *guardrails.Registry, r publication.NamedPolicyRevision) (named, error) {
 	if r.Active {
 		return named{r.ID, r.Name}, nil
 	}

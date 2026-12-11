@@ -14,7 +14,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/tyk-swe/olp/internal/domain/guardrail"
-	"github.com/tyk-swe/olp/internal/platform/telemetry"
 )
 
 // Evaluator is also the shared webhook, model and confined-plugin contract.
@@ -40,7 +39,19 @@ type compiledEntry struct {
 	kind       kind
 	detector   detector
 }
-type Engine struct{ entries []compiledEntry }
+type Observer func(context.Context) func(guardrail.Evidence, int64)
+
+type Engine struct {
+	entries []compiledEntry
+	observe Observer
+}
+
+func (e *Engine) ObservedBy(observe Observer) *Engine {
+	if e == nil {
+		return nil
+	}
+	return &Engine{entries: e.entries, observe: observe}
+}
 
 func (e *Engine) HasCompression() bool {
 	return e != nil && slices.ContainsFunc(e.entries, func(entry compiledEntry) bool {
@@ -66,7 +77,7 @@ func (e *Engine) Bind(external Evaluator) *Engine {
 	if !e.entriesWhere(func(r compiledEntry) bool { _, ok := r.detector.(externalDetector); return ok }) {
 		return e
 	}
-	return &Engine{entries: slices.Collect(func(yield func(compiledEntry) bool) {
+	return &Engine{observe: e.observe, entries: slices.Collect(func(yield func(compiledEntry) bool) {
 		for _, r := range e.entries {
 			if !yield(r.bound(external)) {
 				return
@@ -94,7 +105,7 @@ func (e *Engine) WithoutModelGuardrails() *Engine {
 	if len(entries) == len(e.entries) {
 		return e
 	}
-	return &Engine{entries: entries}
+	return &Engine{entries: entries, observe: e.observe}
 }
 
 // Compile copies configuration before compiling it. No live management object
@@ -245,7 +256,7 @@ func (m *Masking) placeholder(value string) (string, error) {
 		return p, nil
 	}
 	if len(m.values) >= MaxFindings {
-		return "", errEvaluation
+		return "", ErrEvaluation
 	}
 	p := fmt.Sprintf("%s%d]", m.prefix, len(m.values))
 	m.values[p] = value
@@ -317,7 +328,10 @@ func (e *Engine) Evaluate(ctx context.Context, request Evaluation, masks *Maskin
 				continue
 			}
 		}
-		span := telemetry.Guardrail.Start(ctx)
+		var finish func(guardrail.Evidence, int64)
+		if e.observe != nil {
+			finish = e.observe(ctx)
+		}
 		verdict, err := r.detector.detect(bounded, evaluation)
 		if err == nil {
 			err = bounded.Err()
@@ -325,7 +339,7 @@ func (e *Engine) Evaluate(ctx context.Context, request Evaluation, masks *Maskin
 		cancel()
 		ev.LatencyMS = time.Since(started).Milliseconds()
 		if err == nil {
-			err = validateVerdict(verdict, evaluation.Segments)
+			err = ValidateVerdict(verdict, evaluation.Segments)
 		}
 		if err != nil {
 			ev.Outcome = guardrail.FailedOpen
@@ -348,7 +362,9 @@ func (e *Engine) Evaluate(ctx context.Context, request Evaluation, masks *Maskin
 				result, ev.Outcome = r.applyFlagged(result, request, verdict, masks)
 			}
 		}
-		span.EndGuardrail(ev, r.definition.Revision)
+		if finish != nil {
+			finish(ev, r.definition.Revision)
+		}
 		result.Decisions = append(result.Decisions, ev)
 		if blocks(ev.Outcome) {
 			return result, ErrBlocked
@@ -361,13 +377,13 @@ func blocks(outcome guardrail.Outcome) bool {
 	return outcome == guardrail.Blocked || outcome == guardrail.FailedClosed
 }
 
-func validateVerdict(v Verdict, segments []Segment) error {
+func ValidateVerdict(v Verdict, segments []Segment) error {
 	if len(v.categories) > 32 || len(v.redactions) > MaxFindings {
-		return errEvaluation
+		return ErrEvaluation
 	}
 	for _, c := range v.categories {
 		if !guardrail.ValidCategory(c) {
-			return errEvaluation
+			return ErrEvaluation
 		}
 	}
 	if len(v.redactions) == 0 {
@@ -388,7 +404,7 @@ func validateVerdict(v Verdict, segments []Segment) error {
 	for _, r := range redactions {
 		text, ok := texts[r.Segment]
 		if !ok || r.Start < last[r.Segment] || r.End <= r.Start || r.End > len(text) || !utf8.ValidString(text[:r.Start]) || !utf8.ValidString(text[:r.End]) || !utf8.ValidString(r.Replacement) || len(r.Replacement) > 4096 {
-			return errEvaluation
+			return ErrEvaluation
 		}
 		last[r.Segment] = r.End
 	}
@@ -407,7 +423,7 @@ func transform(segments []Segment, edits []Redaction, action guardrail.Action, m
 			replacement := r.Replacement
 			if action == guardrail.Mask {
 				if masks == nil {
-					return errEvaluation
+					return ErrEvaluation
 				}
 				var err error
 				replacement, err = masks.placeholder(text[r.Start:r.End])
@@ -417,7 +433,7 @@ func transform(segments []Segment, edits []Redaction, action guardrail.Action, m
 			}
 			text = text[:r.Start] + replacement + text[r.End:]
 			if len(text) > MaxContentBytes {
-				return errEvaluation
+				return ErrEvaluation
 			}
 		}
 		segments[i].Text = text

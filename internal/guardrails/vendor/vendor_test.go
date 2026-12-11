@@ -1,7 +1,8 @@
-package vendor
+package vendor_test
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -11,6 +12,8 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+	"github.com/tyk-swe/olp/internal/guardrails/external"
+	"github.com/tyk-swe/olp/internal/guardrails/vendor"
 )
 
 const (
@@ -20,8 +23,8 @@ const (
 )
 
 var (
-	inputRequest  = Request{Role: User, Text: sample}
-	outputRequest = Request{Output: true, Role: Assistant, Text: sample}
+	inputRequest  = vendor.Request{Role: vendor.User, Text: sample}
+	outputRequest = vendor.Request{Output: true, Role: vendor.Assistant, Text: sample}
 )
 
 func configuration(endpoint, extra string) json.RawMessage {
@@ -39,13 +42,13 @@ func reply(body string) http.HandlerFunc {
 	return func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, body) }
 }
 
-func evaluate(t *testing.T, server *httptest.Server, kind Type, raw json.RawMessage, r Request) (Decision, error) {
+func evaluate(t *testing.T, server *httptest.Server, kind vendor.Type, raw json.RawMessage, r vendor.Request) (vendor.Decision, error) {
 	t.Helper()
-	spec, err := Parse(kind, raw)
+	spec, err := vendor.Parse(kind, raw)
 	if err != nil {
 		t.Fatalf("parse %s: %v", kind, err)
 	}
-	return spec.Call(t.Context(), server.Client(), Credential{APIKey: secret, ClientID: "client", ClientSecret: "secret", AccessKeyID: "ACCESS", SecretAccessKey: "SECRET"}, r)
+	return spec.Call(t.Context(), external.Client{HTTP: server.Client()}, vendor.Credential{APIKey: secret, ClientID: "client", ClientSecret: "secret", AccessKeyID: "ACCESS", SecretAccessKey: "SECRET"}, r)
 }
 
 func lookup(node any, path []string) any {
@@ -80,7 +83,7 @@ const (
 )
 
 var contracts = []struct {
-	kind                   Type
+	kind                   vendor.Type
 	extra, header, auth    string
 	allow, flag, malformed string
 	field, input, output   string
@@ -131,7 +134,7 @@ func TestContracts(t *testing.T) {
 	for _, tc := range contracts {
 		t.Run(string(tc.kind), func(t *testing.T) {
 			for _, call := range []struct {
-				request Request
+				request vendor.Request
 				payload string
 			}{{inputRequest, tc.input}, {outputRequest, tc.output}} {
 				if call.request.Output && call.payload == "" {
@@ -142,7 +145,7 @@ func TestContracts(t *testing.T) {
 					status         int
 					flagged, fails bool
 				}{{"allow", tc.allow, http.StatusOK, false, false}, {"flag", tc.flag, http.StatusOK, true, false}, {"malformed", tc.malformed, http.StatusOK, false, true}, {"unavailable", tc.allow, http.StatusServiceUnavailable, false, true}} {
-					t.Run(direction(call.request)+"/"+scenario.name, func(t *testing.T) {
+					t.Run(fmt.Sprint("output=", call.request.Output)+"/"+scenario.name, func(t *testing.T) {
 						server := serve(t, func(w http.ResponseWriter, r *http.Request) {
 							raw, err := io.ReadAll(r.Body)
 							if err != nil {
@@ -185,7 +188,7 @@ func TestContracts(t *testing.T) {
 	}
 }
 
-func samePayload(t *testing.T, kind Type, body map[string]any, payload string) {
+func samePayload(t *testing.T, kind vendor.Type, body map[string]any, payload string) {
 	t.Helper()
 	conversation, _ := body["conversation_id"].(string)
 	if kind == "onyx" {
@@ -203,7 +206,7 @@ func samePayload(t *testing.T, kind Type, body map[string]any, payload string) {
 	}
 }
 
-func checkRequest(t *testing.T, kind Type, r *http.Request, body map[string]any) {
+func checkRequest(t *testing.T, kind vendor.Type, r *http.Request, body map[string]any) {
 	t.Helper()
 	if kind == "onyx" {
 		if !strings.HasSuffix(r.URL.Path, "/guard/evaluate/v1/"+secret+"/litellm") {
@@ -249,7 +252,7 @@ func checkRequest(t *testing.T, kind Type, r *http.Request, body map[string]any)
 func TestReplacements(t *testing.T) {
 	const text = "pii é"
 	for _, tc := range []struct {
-		kind                 Type
+		kind                 vendor.Type
 		extra, input, output string
 	}{
 		{kind: "guardrails_ai", input: `{"validationPassed":true,"validatedOutput":"safe"}`},
@@ -278,16 +281,16 @@ func TestReplacements(t *testing.T) {
 	} {
 		t.Run(string(tc.kind), func(t *testing.T) {
 			for _, call := range []struct {
-				request  Request
+				request  vendor.Request
 				response string
-			}{{Request{Role: User, Text: text}, tc.input}, {Request{Output: true, Role: Assistant, Text: text}, tc.output}} {
+			}{{vendor.Request{Role: vendor.User, Text: text}, tc.input}, {vendor.Request{Output: true, Role: vendor.Assistant, Text: text}, tc.output}} {
 				if call.response == "" {
 					continue
 				}
-				t.Run(direction(call.request), func(t *testing.T) {
+				t.Run(fmt.Sprint("output=", call.request.Output), func(t *testing.T) {
 					server := serve(t, reply(call.response))
 					decision, err := evaluate(t, server, tc.kind, configuration(server.URL, tc.extra), call.request)
-					if err != nil || !decision.Flagged() || !reflect.DeepEqual(decision.Spans(), []Span{{End: len(text), Replacement: "safe"}}) {
+					if err != nil || !decision.Flagged() || !reflect.DeepEqual(decision.Spans(), []vendor.Span{{End: len(text), Replacement: "safe"}}) {
 						t.Fatalf("decision=%+v spans=%+v error=%v", decision, decision.Spans(), err)
 					}
 				})
@@ -298,7 +301,7 @@ func TestReplacements(t *testing.T) {
 
 func TestMalformedDecisions(t *testing.T) {
 	for _, tc := range []struct {
-		kind            Type
+		kind            vendor.Type
 		extra, response string
 	}{
 		{kind: "cisco_ai_defense", response: `{"action":"mystery","is_safe":true}`},
@@ -331,7 +334,7 @@ func TestMalformedDecisions(t *testing.T) {
 	} {
 		t.Run(string(tc.kind), func(t *testing.T) {
 			server := serve(t, reply(tc.response))
-			decision, err := evaluate(t, server, tc.kind, configuration(server.URL, tc.extra), Request{Role: User, Text: "private"})
+			decision, err := evaluate(t, server, tc.kind, configuration(server.URL, tc.extra), vendor.Request{Role: vendor.User, Text: "private"})
 			if err == nil {
 				t.Fatalf("accepted malformed decision: %+v", decision)
 			}
@@ -345,7 +348,7 @@ func TestMalformedDecisions(t *testing.T) {
 func TestParseRejectsInvalidConfiguration(t *testing.T) {
 	const endpoint = "https://guardrail.example/scan"
 	for _, tc := range []struct {
-		kind  Type
+		kind  vendor.Type
 		extra string
 	}{
 		{"aporia", `"parameters":{"api_key":"inline-secret"}`},
@@ -382,14 +385,14 @@ func TestParseRejectsInvalidConfiguration(t *testing.T) {
 		{"hiddenlayer", `"auth_endpoint":"ftp://auth.example"`},
 	} {
 		t.Run(string(tc.kind), func(t *testing.T) {
-			if _, err := Parse(tc.kind, configuration(endpoint, tc.extra)); err == nil {
+			if _, err := vendor.Parse(tc.kind, configuration(endpoint, tc.extra)); err == nil {
 				t.Fatalf("accepted %s", tc.extra)
 			}
 		})
 	}
-	for kind := range vendors {
+	for _, kind := range vendor.Types() {
 		t.Run(string(kind)+"/unknown_parameter", func(t *testing.T) {
-			if _, err := Parse(kind, configuration(endpoint, `"parameters":{"unexpected":true}`)); err == nil {
+			if _, err := vendor.Parse(kind, configuration(endpoint, `"parameters":{"unexpected":true}`)); err == nil {
 				t.Fatal("accepted an unknown parameter")
 			}
 		})
@@ -399,7 +402,7 @@ func TestParseRejectsInvalidConfiguration(t *testing.T) {
 		`{"endpoint":"https://guardrail.example","content_egress":true}`,
 		`{"endpoint":"https://user@guardrail.example","credential_ref":"credential","content_egress":true}`,
 	} {
-		if _, err := Parse("lakera", json.RawMessage(raw)); err == nil {
+		if _, err := vendor.Parse("lakera", json.RawMessage(raw)); err == nil {
 			t.Errorf("accepted connection %s", raw)
 		}
 	}
@@ -407,7 +410,7 @@ func TestParseRejectsInvalidConfiguration(t *testing.T) {
 
 func TestOutputMapping(t *testing.T) {
 	for _, tc := range []struct {
-		kind              Type
+		kind              vendor.Type
 		extra, path, want string
 	}{
 		{kind: "aporia", path: "validation_target", want: "response"},
@@ -440,7 +443,7 @@ func TestOutputMapping(t *testing.T) {
 				}
 				_, _ = io.WriteString(w, `{}`)
 			})
-			_, _ = evaluate(t, server, tc.kind, configuration(server.URL, tc.extra), Request{Output: true, Role: Assistant, Text: "answer"})
+			_, _ = evaluate(t, server, tc.kind, configuration(server.URL, tc.extra), vendor.Request{Output: true, Role: vendor.Assistant, Text: "answer"})
 		})
 	}
 }

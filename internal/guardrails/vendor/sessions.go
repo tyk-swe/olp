@@ -102,17 +102,9 @@ func hiddenlayerToken(ctx context.Context, x exchange, authEndpoint string) (str
 	}
 	req.SetBasicAuth(x.credential.ClientID, x.credential.ClientSecret)
 	req.Header.Set("Accept", "application/json")
-	resp, err := x.client.Do(req)
-	if err != nil {
+	raw, status, err := x.client.Send(req)
+	if err != nil || status < 200 || status >= 300 {
 		return "", errUnavailable
-	}
-	defer func() { _ = resp.Body.Close() }()
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return "", errUnavailable
-	}
-	raw, err := readJSON(resp.Body)
-	if err != nil {
-		return "", err
 	}
 	var auth struct {
 		AccessToken string `json:"access_token"`
@@ -342,14 +334,5 @@ func conductCall(ctx context.Context, x exchange, body any, workspace string) ([
 	if workspace != "" {
 		req.Header.Set("X-Workspace-Id", workspace)
 	}
-	resp, err := x.client.Do(req)
-	if err != nil {
-		return nil, 0, errUnavailable
-	}
-	defer func() { _ = resp.Body.Close() }()
-	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
-		return nil, resp.StatusCode, nil
-	}
-	raw, err := readJSON(resp.Body)
-	return raw, resp.StatusCode, err
+	return x.client.Send(req)
 }

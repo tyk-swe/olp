@@ -57,6 +57,10 @@ A console read or picker that two or more features need goes in the [domain laye
 
 ## Runtime and immutable sources
 
+Connector profiles, configuration and contract compilers describe how to serve a target. `internal/connectors/transport` handles request authentication, signing, cloud credentials and the live bidirectional stream. Connection options are data in `internal/domain/network`. Applications supply their endpoint policy at validation time.
+
+`internal/guardrails` compiles and applies rules. `internal/guardrails/publication` reads stored definitions. `internal/guardrails/external` supplies the network client, signing, circuit state and external evaluation callbacks. The gateway attaches tracing when binding the engine for a request.
+
 The SQL loader in `internal/usage/measurements` builds private indexes in `internal/usage/signals`. Performance refreshes reuse the rate and discount indexes when their source data is unchanged. A lookup detaches the selected values, including tier and window data. Cost calculation reuses parsed rates.
 
 Published releases freeze configuration and credential bytes. A `routing.View` keeps published maps private and returns detached selected values while reusing compiled contracts. Serving never copies complete snapshots per request. Live authority refresh progresses independently with monotonic freshness and generation fences. Historical remote-secret lookup occurs outside short authorized database transactions, followed by revocation revalidation.

@@ -29,8 +29,8 @@ type PluginSpec struct {
 }
 
 type builtinSpec struct{ detector }
-type webhookSpec struct{ vendor.Connection }
-type vendorSpec struct{ vendor.Spec }
+type WebhookSpec struct{ vendor.Connection }
+type VendorSpec struct{ vendor.Spec }
 
 func (builtinSpec) References() vendor.References { return vendor.References{} }
 func (ModelSpec) References() vendor.References   { return vendor.References{} }
@@ -74,7 +74,7 @@ func lookup(t Kind) (kind, bool) {
 	}
 	return kind{phases: info.Supports, transforms: info.Transforms, compresses: info.Compresses, parse: func(raw json.RawMessage) (Spec, error) {
 		s, err := vendor.Parse(vendor.Type(t), raw)
-		return vendorSpec{s}, err
+		return VendorSpec{s}, err
 	}}, true
 }
 
@@ -115,12 +115,12 @@ func parseWebhook(raw json.RawMessage) (Spec, error) {
 	if err != nil {
 		return nil, err
 	}
-	return webhookSpec{c}, nil
+	return WebhookSpec{c}, nil
 }
 
 func parsePlugin(raw json.RawMessage) (Spec, error) {
 	var p PluginSpec
-	if err := decodeConfig(raw, &p); err != nil {
+	if err := DecodeConfig(raw, &p); err != nil {
 		return nil, err
 	}
 	if !guardrail.ValidIdentifier(p.ID) || !ids.ValidPluginDigest(p.Version) {
@@ -134,7 +134,7 @@ func parseModel(raw json.RawMessage) (Spec, error) {
 		Route string     `json:"route"`
 		Rule  *ModelRule `json:"rule"`
 	}
-	if err := decodeConfig(raw, &c); err != nil {
+	if err := DecodeConfig(raw, &c); err != nil {
 		return nil, err
 	}
 	if !guardrail.ValidIdentifier(c.Route) || c.Rule == nil || !guardrail.ValidCategory(c.Rule.Category) || !json.Valid(c.Rule.Equals) || len(c.Rule.Pointer) > 512 || len(c.Rule.Prompt) > 8192 {
@@ -148,7 +148,7 @@ func parseSemantic(raw json.RawMessage) (Spec, error) {
 		Route    string        `json:"route"`
 		Semantic *SemanticRule `json:"semantic"`
 	}
-	if err := decodeConfig(raw, &c); err != nil {
+	if err := DecodeConfig(raw, &c); err != nil {
 		return nil, err
 	}
 	if !guardrail.ValidIdentifier(c.Route) || c.Semantic == nil {

@@ -6,10 +6,10 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
-
 	"github.com/tyk-swe/olp/internal/domain/guardrail"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/guardrails"
+	"github.com/tyk-swe/olp/internal/guardrails/publication"
 	"github.com/tyk-swe/olp/internal/platform/database"
 )
 
@@ -49,7 +49,7 @@ func shape(name string, entries []guardrails.Entry) (string, error) {
 
 func pinnable(ctx context.Context, q database.Queryer, project string, entries []guardrails.Entry) error {
 	ids := revisionIDs(entries)
-	definitions, err := guardrails.ReadRevisions(ctx, q, ids)
+	definitions, err := publication.ReadRevisions(ctx, q, ids)
 	if err != nil {
 		return err
 	}

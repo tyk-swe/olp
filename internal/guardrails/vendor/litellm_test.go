@@ -1,4 +1,4 @@
-package vendor
+package vendor_test
 
 import (
 	"encoding/json"
@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+	"github.com/tyk-swe/olp/internal/guardrails/vendor"
 )
 
 func TestOnyxConversationIDsAreFresh(t *testing.T) {
@@ -36,7 +37,7 @@ func TestOnyxConversationIDsAreFresh(t *testing.T) {
 func TestGenericEmptyReplacement(t *testing.T) {
 	server := serve(t, reply(`{"action":"GUARDRAIL_INTERVENED","texts":[""]}`))
 	decision, err := evaluate(t, server, "generic_guardrail_api", configuration(server.URL, ""), outputRequest)
-	if err != nil || !decision.Flagged() || !reflect.DeepEqual(decision.Spans(), []Span{{End: len(sample)}}) {
+	if err != nil || !decision.Flagged() || !reflect.DeepEqual(decision.Spans(), []vendor.Span{{End: len(sample)}}) {
 		t.Fatalf("decision=%+v spans=%+v error=%v", decision, decision.Spans(), err)
 	}
 }

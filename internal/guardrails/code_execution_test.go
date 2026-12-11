@@ -4,9 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"github.com/tyk-swe/olp/internal/domain/guardrail"
 	"strings"
 	"testing"
+
+	"github.com/tyk-swe/olp/internal/domain/guardrail"
 )
 
 func TestCodeExecutionFindingLimit(t *testing.T) {
@@ -29,7 +30,7 @@ func TestCodeExecutionFindingLimit(t *testing.T) {
 			}
 			verdict, err := detector.detect(context.Background(), Evaluation{Phase: tc.phase, Segments: tc.segments})
 			if tc.wantErr {
-				if !errors.Is(err, errEvaluation) {
+				if !errors.Is(err, ErrEvaluation) {
 					t.Fatalf("expected finding limit error, got %v with %d redactions", err, len(verdict.Redactions()))
 				}
 			} else if err != nil || len(verdict.Redactions()) != MaxFindings {

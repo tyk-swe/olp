@@ -10,7 +10,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/tyk-swe/olp/internal/domain/ids"
-	"github.com/tyk-swe/olp/internal/guardrails"
+	"github.com/tyk-swe/olp/internal/guardrails/publication"
 	"github.com/tyk-swe/olp/internal/limits/ledger"
 	"github.com/tyk-swe/olp/internal/routing"
 )
@@ -115,7 +115,7 @@ func ReadSnapshot(ctx context.Context, tx pgx.Tx) (*routing.Snapshot, error) {
 	if snapshot.MCPServers, err = readMCPServers(ctx, tx); err != nil {
 		return nil, err
 	}
-	snapshot.Guardrails, err = guardrails.ReadRegistry(ctx, tx)
+	snapshot.Guardrails, err = publication.ReadRegistry(ctx, tx)
 	if err != nil {
 		return nil, err
 	}

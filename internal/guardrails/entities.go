@@ -196,7 +196,7 @@ func (r entityPattern) paymentMatches(text string) ([][]int, error) {
 			break
 		}
 		if attempts >= MaxFindings {
-			return nil, errEvaluation
+			return nil, ErrEvaluation
 		}
 		start, stop := offset+span[0], offset+span[1]
 		offset = start + 1

@@ -10,8 +10,8 @@ import (
 	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/access/httpkit"
 	"github.com/tyk-swe/olp/internal/domain/problem"
-	"github.com/tyk-swe/olp/internal/guardrails"
 	"github.com/tyk-swe/olp/internal/guardrails/credential"
+	"github.com/tyk-swe/olp/internal/guardrails/external"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
 )
 
@@ -85,7 +85,7 @@ func (a *API) create(r *http.Request, _ authz.Principal) (httpkit.Reply, error) 
 	if err := httpkit.DecodeUnique(r, &in); err != nil {
 		return httpkit.Reply{}, err
 	}
-	if guardrails.ValidateCredential(in.Credential) != nil || in.Name == "" || len(in.Name) > 100 {
+	if external.ValidateCredential(in.Credential) != nil || in.Name == "" || len(in.Name) > 100 {
 		return httpkit.Reply{}, problem.Invalid("credential", "Supply a named credential object.")
 	}
 	ctx := r.Context()

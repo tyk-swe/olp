@@ -43,7 +43,7 @@ type toolPermissionDetector struct {
 
 func compileToolPermission(raw json.RawMessage) (detector, error) {
 	var config toolPermissionConfig
-	if err := decodeConfig(raw, &config); err != nil {
+	if err := DecodeConfig(raw, &config); err != nil {
 		return nil, err
 	}
 	action := strings.ToLower(config.DefaultAction)
@@ -179,31 +179,31 @@ func (d *toolPermissionDetector) detect(ctx context.Context, evaluation Evaluati
 // at a configured path must match, including every item of nested arrays.
 func toolPermissionValues(raw string) (map[string][]string, error) {
 	if len(raw) > MaxContentBytes {
-		return nil, errEvaluation
+		return nil, ErrEvaluation
 	}
 	decoder := json.NewDecoder(bytes.NewBufferString(raw))
 	decoder.UseNumber()
 	var value map[string]any
 	if decoder.Decode(&value) != nil || len(value) == 0 {
-		return nil, errEvaluation
+		return nil, ErrEvaluation
 	}
 	var trailing any
 	if decoder.Decode(&trailing) != io.EOF {
-		return nil, errEvaluation
+		return nil, ErrEvaluation
 	}
 	result := map[string][]string{}
 	count := 0
 	var walk func(any, string, int) error
 	walk = func(current any, path string, depth int) error {
 		if depth > 64 {
-			return errEvaluation
+			return ErrEvaluation
 		}
 		switch typed := current.(type) {
 		case map[string]any:
 			for key, child := range typed {
 				// Empty keys and literal separators can alias another structural path.
 				if key == "" || strings.ContainsAny(key, ".[]") {
-					return errEvaluation
+					return ErrEvaluation
 				}
 				next := key
 				if path != "" {
@@ -222,7 +222,7 @@ func toolPermissionValues(raw string) (map[string][]string, error) {
 		default:
 			count++
 			if count > MaxFindings {
-				return errEvaluation
+				return ErrEvaluation
 			}
 			text := fmt.Sprint(current)
 			switch current {

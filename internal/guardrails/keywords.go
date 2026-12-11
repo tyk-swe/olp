@@ -30,7 +30,7 @@ type keywordDetector struct {
 func (k *keywordDetector) width() int { return k.maxWidth }
 func compileKeywords(raw json.RawMessage) (*keywordDetector, error) {
 	var config keywordConfig
-	if err := decodeConfig(raw, &config); err != nil {
+	if err := DecodeConfig(raw, &config); err != nil {
 		return nil, err
 	}
 	if len(config.Words) < 1 || len(config.Words) > 1000 || len(config.Replacement) > 512 {
@@ -112,7 +112,7 @@ func (k *keywordDetector) emitMatches(e Evaluation, s Segment, starts []int, sta
 		}
 		redactions = append(redactions, Redaction{s.ID, start, end, k.config.Replacement})
 		if len(redactions) > MaxFindings {
-			return nil, false, errEvaluation
+			return nil, false, ErrEvaluation
 		}
 	}
 	return redactions, pending, nil
@@ -155,7 +155,7 @@ func (k *keywordDetector) detect(ctx context.Context, e Evaluation) (Verdict, er
 			return Verdict{}, err
 		}
 	}
-	verdict := redacting(mergeRedactions(cursor.redactions), "keyword.match")
+	verdict := redacting(MergeRedactions(cursor.redactions), "keyword.match")
 	verdict.pendingWords = cursor.pending
 	return verdict, nil
 }
@@ -215,7 +215,7 @@ func (k *keywordDetector) stepUnicode(e Evaluation, s Segment, c *keywordCursor,
 	c.fold.Reset()
 	size, read, err := c.fold.Transform(c.folded[:], c.source[:n], true)
 	if err != nil || read != n {
-		return 0, errEvaluation
+		return 0, ErrEvaluation
 	}
 	for i := 0; i < size; {
 		foldedRune, foldedWidth := utf8.DecodeRune(c.folded[i:size])

@@ -6,20 +6,19 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
+	"maps"
 	"net/http"
 	"net/url"
 	"slices"
 	"strings"
 	"unicode/utf8"
 
-	"github.com/tyk-swe/olp/internal/access/contract"
 	"github.com/tyk-swe/olp/internal/domain/guardrail"
 	"github.com/tyk-swe/olp/internal/domain/network"
 	"github.com/tyk-swe/olp/internal/domain/oif"
 )
 
-type Type = contract.CreateGuardrailRequestType
+type Type string
 
 type Role string
 
@@ -88,6 +87,11 @@ func (c Connection) validate() error {
 	return nil
 }
 
+type Transport interface {
+	Send(*http.Request) ([]byte, int, error)
+	SignBedrock(*http.Request, []byte, string, Credential) error
+}
+
 type Spec struct {
 	Connection
 	endpoints []string
@@ -96,7 +100,7 @@ type Spec struct {
 
 func (s Spec) Endpoints() []string { return slices.Clone(s.endpoints) }
 
-func (s Spec) Call(ctx context.Context, client *http.Client, credential Credential, r Request) (Decision, error) {
+func (s Spec) Call(ctx context.Context, client Transport, credential Credential, r Request) (Decision, error) {
 	return s.call(ctx, exchange{client: client, endpoint: s.Endpoint, credential: credential}, r)
 }
 
@@ -170,6 +174,8 @@ var vendors = map[Type]vendor{
 	"zscaler_ai_guard":      {Info{}, named(zscalerParameters.valid, zscaler)},
 }
 
+func Types() []Type { return slices.Sorted(maps.Keys(vendors)) }
+
 func Lookup(t Type) (Info, bool) {
 	v, ok := vendors[t]
 	return v.Info, ok
@@ -237,7 +243,7 @@ func plain(call func(context.Context, exchange, Request) (Decision, error)) func
 var errUnavailable = errors.New("guardrail vendor unavailable")
 
 type exchange struct {
-	client     *http.Client
+	client     Transport
 	endpoint   string
 	credential Credential
 }
@@ -273,11 +279,10 @@ func (x exchange) keyed(ctx context.Context, body any, header, prefix string) ([
 }
 
 const (
-	maxRequestBytes  = 8 << 20
-	maxResponseBytes = 1 << 20
+	maxRequestBytes = 8 << 20
 )
 
-func PostJSON(ctx context.Context, client *http.Client, endpoint string, body any, auth func(*http.Request, []byte) error) ([]byte, error) {
+func PostJSON(ctx context.Context, client Transport, endpoint string, body any, auth func(*http.Request, []byte) error) ([]byte, error) {
 	encoded, err := json.Marshal(body)
 	if err != nil || len(encoded) > maxRequestBytes {
 		return nil, errUnavailable
@@ -291,20 +296,8 @@ func PostJSON(ctx context.Context, client *http.Client, endpoint string, body an
 	if auth(req, encoded) != nil {
 		return nil, errUnavailable
 	}
-	resp, err := client.Do(req)
-	if err != nil {
-		return nil, errUnavailable
-	}
-	defer func() { _ = resp.Body.Close() }()
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, errUnavailable
-	}
-	return readJSON(resp.Body)
-}
-
-func readJSON(body io.Reader) ([]byte, error) {
-	raw, err := io.ReadAll(io.LimitReader(body, maxResponseBytes+1))
-	if err != nil || len(raw) > maxResponseBytes || !json.Valid(raw) {
+	raw, status, err := client.Send(req)
+	if err != nil || status < 200 || status >= 300 {
 		return nil, errUnavailable
 	}
 	return raw, nil

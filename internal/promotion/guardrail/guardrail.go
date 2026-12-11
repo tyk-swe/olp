@@ -16,6 +16,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/ptr"
 	"github.com/tyk-swe/olp/internal/guardrails"
 	"github.com/tyk-swe/olp/internal/guardrails/definition"
+	"github.com/tyk-swe/olp/internal/guardrails/external"
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/platform/egress"
 	"github.com/tyk-swe/olp/internal/plugins"
@@ -99,7 +100,7 @@ func claims(definitions []Guardrail) []promotion.Claim {
 func claim(r reference) promotion.Claim {
 	return promotion.Claim{Ref: r.ref, Accept: promotion.SealedOnly("Guardrail credentials require sealed secret bindings.", func(secret string) error {
 		field := "secret_bindings." + string(r.ref)
-		if len(secret) > promotion.MaxSecret || guardrails.ValidateCredential([]byte(secret)) != nil {
+		if len(secret) > promotion.MaxSecret || external.ValidateCredential([]byte(secret)) != nil {
 			return problem.Invalid(field, "Supply a bounded guardrail credential object.")
 		}
 		if r.network && egress.ValidateConnectionSecret([]byte(secret)) != nil {

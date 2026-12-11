@@ -527,3 +527,22 @@ func TestLocalPatternDetectorStopsRulesWhenDeadlineExpires(t *testing.T) {
 		t.Fatalf("ran all %d rules despite 10ms deadline", checked)
 	}
 }
+
+func TestExternalEvaluatorCannotChangeCompiledPolicy(t *testing.T) {
+	t.Parallel()
+	external := EvaluatorFunc(func(_ context.Context, revision Revision, spec Spec, _ Evaluation) (Verdict, error) {
+		rule := spec.(ModelSpec).Judge.(ModelRule)
+		if string(rule.Equals) != "true" || !json.Valid(revision.Configuration) {
+			t.Fatal("external callback edited the next evaluation's configuration")
+		}
+		rule.Equals[0] = 'x'
+		revision.Configuration[0] = 'x'
+		return Verdict{}, nil
+	})
+	engine := testEngine(t, "model", `{"route":"judge","rule":{"pointer":"/blocked","equals":true,"category":"verdict"}}`, guardrail.Input, guardrail.Block, false, external)
+	for range 2 {
+		if _, err := evaluateText(t, engine, "hello", guardrail.Input, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+}

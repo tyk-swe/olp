@@ -1,4 +1,4 @@
-package guardrails
+package publication
 
 import (
 	"context"
@@ -7,7 +7,7 @@ import (
 	"strconv"
 
 	"github.com/jackc/pgx/v5"
-
+	"github.com/tyk-swe/olp/internal/guardrails"
 	"github.com/tyk-swe/olp/internal/platform/database"
 )
 
@@ -19,13 +19,13 @@ type NamedPolicyRevision struct {
 	Active bool
 }
 
-func (d *Revision) columns() []any {
+func columns(d *guardrails.Revision) []any {
 	return []any{&d.ID, &d.GuardrailID, &d.ProjectID, &d.Name, &d.Type, &d.Configuration, &d.TimeoutMS, &d.OnError, &d.Revision}
 }
 
-func scanRevision(row pgx.CollectableRow) (Revision, error) {
-	var d Revision
-	return d, row.Scan(d.columns()...)
+func scanRevision(row pgx.CollectableRow) (guardrails.Revision, error) {
+	var d guardrails.Revision
+	return d, row.Scan(columns(&d)...)
 }
 
 func collect[T any](ctx context.Context, q database.Queryer, sql string, scan pgx.RowToFunc[T], args ...any) ([]T, error) {
@@ -45,9 +45,9 @@ func index[T, V any](values []T, entry func(T) (string, V)) map[string]V {
 	return out
 }
 
-func revisionEntry(d Revision) (string, Revision) { return d.ID, d }
+func revisionEntry(d guardrails.Revision) (string, guardrails.Revision) { return d.ID, d }
 
-func ReadRevisions(ctx context.Context, q database.Queryer, ids []string) (map[string]Revision, error) {
+func ReadRevisions(ctx context.Context, q database.Queryer, ids []string) (map[string]guardrails.Revision, error) {
 	revisions, err := collect(ctx, q, "SELECT "+revisionColumns+" FROM olp.guardrails g JOIN olp.guardrail_revisions v ON v.guardrail_id=g.id WHERE v.id=ANY($1::uuid[])", scanRevision, ids)
 	if err != nil {
 		return nil, err
@@ -55,7 +55,7 @@ func ReadRevisions(ctx context.Context, q database.Queryer, ids []string) (map[s
 	return index(revisions, revisionEntry), nil
 }
 
-func ReadActiveRevisions(ctx context.Context, q database.Queryer) ([]Revision, error) {
+func ReadActiveRevisions(ctx context.Context, q database.Queryer) ([]guardrails.Revision, error) {
 	return collect(ctx, q, "SELECT "+revisionColumns+" FROM olp.guardrails g JOIN olp.guardrail_revisions v ON v.id=g.active_revision_id WHERE g.retired_at IS NULL", scanRevision)
 }
 
@@ -64,7 +64,7 @@ func ReadNamedPolicyRevisions(ctx context.Context, q database.Queryer) ([]NamedP
  WHERE (p.retired_at IS NULL AND v.id=p.active_revision_id) OR v.id IN(SELECT policy_revision_id FROM olp.guardrail_attachments UNION SELECT policy_revision_id FROM olp.guardrail_draft_attachments)`, pgx.RowToStructByPos[NamedPolicyRevision])
 }
 
-func ReadRegistry(ctx context.Context, q database.Queryer) (*Registry, error) {
+func ReadRegistry(ctx context.Context, q database.Queryer) (*guardrails.Registry, error) {
 	var unactivated bool
 	if err := q.QueryRow(ctx, `SELECT EXISTS(
  SELECT 1 FROM olp.guardrail_attachments a LEFT JOIN olp.guardrail_policy_revision_activations v ON v.revision_id=a.policy_revision_id WHERE v.revision_id IS NULL
@@ -89,11 +89,11 @@ func ReadRegistry(ctx context.Context, q database.Queryer) (*Registry, error) {
 		return nil, err
 	}
 	policies, err := collect(ctx, q, `SELECT v.id::text,p.id::text,COALESCE(p.project_id::text,'installation'),p.name,v.revision,v.entries FROM olp.guardrail_policies p JOIN olp.guardrail_policy_revisions v ON v.policy_id=p.id
- WHERE v.id=p.active_revision_id OR v.id IN (SELECT policy_revision_id FROM olp.guardrail_attachments UNION SELECT policy_revision_id FROM olp.guardrail_draft_attachments)`, pgx.RowToStructByPos[PolicyRevision])
+ WHERE v.id=p.active_revision_id OR v.id IN (SELECT policy_revision_id FROM olp.guardrail_attachments UNION SELECT policy_revision_id FROM olp.guardrail_draft_attachments)`, pgx.RowToStructByPos[guardrails.PolicyRevision])
 	if err != nil {
 		return nil, err
 	}
-	attachments, err := collect(ctx, q, "SELECT id::text,scope,COALESCE(scope_id::text,'installation'),policy_revision_id::text,position FROM olp.guardrail_attachments ORDER BY position,id", pgx.RowToStructByPos[Attachment])
+	attachments, err := collect(ctx, q, "SELECT id::text,scope,COALESCE(scope_id::text,'installation'),policy_revision_id::text,position FROM olp.guardrail_attachments ORDER BY position,id", pgx.RowToStructByPos[guardrails.Attachment])
 	if err != nil {
 		return nil, err
 	}
@@ -108,9 +108,9 @@ func ReadRegistry(ctx context.Context, q database.Queryer) (*Registry, error) {
 	if len(definitions) == 0 && len(policies) == 0 && len(attachments) == 0 {
 		return nil, nil
 	}
-	r := &Registry{
+	r := &guardrails.Registry{
 		Definitions:          index(definitions, revisionEntry),
-		Policies:             index(policies, func(p PolicyRevision) (string, PolicyRevision) { return p.ID, p }),
+		Policies:             index(policies, func(p guardrails.PolicyRevision) (string, guardrails.PolicyRevision) { return p.ID, p }),
 		Attachments:          attachments,
 		ProjectOrganizations: index(organizations, func(o projectOrganization) (string, string) { return o.Project, o.Organization }),
 		WindowBytes:          window,
@@ -120,17 +120,17 @@ func ReadRegistry(ctx context.Context, q database.Queryer) (*Registry, error) {
 
 type projectOrganization struct{ Project, Organization string }
 
-func requirePublishable(ctx context.Context, q database.Queryer, definitions []Revision) error {
+func requirePublishable(ctx context.Context, q database.Queryer, definitions []guardrails.Revision) error {
 	var credentials, owners, digests, plugins []string
 	for _, d := range definitions {
-		spec, err := ParseRevision(d)
+		spec, err := guardrails.ParseRevision(d)
 		if err != nil {
 			return err
 		}
 		for _, id := range spec.References().IDs() {
 			credentials, owners = append(credentials, id), append(owners, d.ProjectID)
 		}
-		if plugin, ok := spec.(PluginSpec); ok {
+		if plugin, ok := spec.(guardrails.PluginSpec); ok {
 			digests, plugins = append(digests, plugin.Version), append(plugins, plugin.ID)
 		}
 	}
