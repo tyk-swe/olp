@@ -245,6 +245,5 @@ func (s *Server) ResourceSettle(ctx context.Context, x *Call, p *Pin) {
 	if p != nil {
 		s.SettlePinnedHold(ctx, p.Hold)
 	}
-	s.SettleCaps(ctx, x)
-	quota.SettleKey(ctx, x.lease, x.dispatched, nil, s.Log)
+	s.settle(ctx, x, nil)
 }

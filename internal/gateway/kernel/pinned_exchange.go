@@ -177,7 +177,7 @@ func (s *Server) doPinnedRequest(ctx context.Context, p *Pin, exchange *PinnedEx
 	exchange.state.dispatched.Store(dispatched)
 	x.dispatched = x.dispatched || dispatched
 	if dispatched && exchange.hold != nil {
-		x.spendCaps(exchange.hold.budgets, p.attempt)
+		x.holds.Spend(exchange.hold.budgets, x.attemptBounds(p.attempt))
 	}
 	if err != nil {
 		exchange.Fact().LocalRefusal = errors.Is(err, errPinnedUploadRead)

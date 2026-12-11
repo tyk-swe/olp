@@ -8,7 +8,6 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/quota"
 	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
-	"github.com/tyk-swe/olp/internal/limits/admission"
 	"github.com/tyk-swe/olp/internal/routing"
 	"github.com/tyk-swe/olp/internal/usage/rates"
 )
@@ -65,7 +64,7 @@ func (s *Server) ReserveFallbackCost(ctx context.Context, x *Call) *fault.Error 
 	if x.lease == nil || !x.costBudgeted(x.authority) {
 		return nil
 	}
-	hold := x.spentBounds.Add(s.routeBounds(x)).Reservation(x.request.accountingID())
+	hold := x.holds.Including(s.routeBounds(x)).Reservation(x.request.accountingID())
 	if hold.Amount == "" {
 		return nil
 	}
@@ -138,49 +137,29 @@ func (x *Call) evidence() quota.Evidence {
 }
 
 func (s *Server) SettleAdmission(ctx context.Context, x *Call) {
-	settled, refunded := s.takeCapLeases(x)
-	cacheSettled, cacheRefunded := x.cache.Release(x.dispatched)
-	if cacheSettled != nil {
-		settled = append(settled, cacheSettled)
+	s.settle(ctx, x, x.admittedTokens())
+}
+
+func (x *Call) admittedTokens() *int64 {
+	switch {
+	case x.lease == nil:
+		return nil
+	case x.operationOverride == "guardrail":
+		return new(x.estimate)
+	case x.generation.firstStep != nil:
+		first := x.generation.firstStep
+		return x.settledTokensFor(x.facts[:first.factEnd], first.estimate)
+	default:
+		return x.settledTokens()
 	}
-	if cacheRefunded != nil {
-		refunded = append(refunded, cacheRefunded)
-	}
-	var tokenUsage *admission.TokenUsage
-	if x.lease != nil {
-		s.recordCost(x)
-		dispatched := x.dispatched || x.cache.Hit()
-		var actual *int64
-		switch {
-		case x.operationOverride == "guardrail":
-			dispatched = x.dispatched
-			v := x.estimate
-			actual = &v
-		case x.generation.firstStep != nil:
-			first := x.generation.firstStep
-			actual = x.settledTokensFor(x.facts[:first.factEnd], first.estimate)
-		default:
-			actual = x.settledTokens()
-		}
-		if dispatched {
-			if actual != nil {
-				tokenUsage = &admission.TokenUsage{Total: *actual}
-			}
-			settled = append(settled, x.lease)
-		} else {
-			refunded = append(refunded, x.lease)
-		}
-	}
-	if len(settled) > 0 {
-		if err := admission.SettleUsageAll(ctx, tokenUsage, settled...); err != nil {
-			s.Log.Warn("limit reservation settlement failed", "error", err.Error())
-		}
-	}
-	if len(refunded) > 0 {
-		if err := admission.RefundAll(ctx, refunded...); err != nil {
-			s.Log.Warn("limit reservation refund failed", "error", err.Error())
-		}
-	}
+}
+
+func (s *Server) settle(ctx context.Context, x *Call, actual *int64) {
+	x.admissionOnce.Do(func() {
+		x.holds.Settle(ctx, quota.Settlement{
+			Key: x.lease, Dispatched: x.dispatched, Tokens: actual, Evidence: x.evidence(), Cache: x.cache.Settlement(),
+		}, s.Log)
+	})
 }
 
 func (x *Call) attemptCardRevision(providerID string, at time.Time) *rates.RoutingCardRevision {
@@ -214,14 +193,4 @@ func (p callPricing) resolveCardRevision(keyProject *string, snapshot *routing.V
 		project = route.ProjectID
 	}
 	return inputs.RateCardRevision(project, at)
-}
-
-func (s *Server) recordCost(x *Call) {
-	if x.cache.Hit() && x.lease.HasCostReservation() {
-		x.lease.SetActualCost(x.cache.Spend())
-		return
-	}
-	if x.dispatched && x.lease.HasCostReservation() {
-		x.lease.SetActualCost(x.evidence().Cost("").String(), x.evidence().Charge().String())
-	}
 }

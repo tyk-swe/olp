@@ -127,19 +127,16 @@ type callPricing struct {
 	fixedUsage         *quota.FixedUsageBound
 }
 
-// callBudget tracks attempt budgets, walk progress, fallback history, and cost caps.
+// callBudget tracks attempt budgets, walk progress, and fallback history.
 type callBudget struct {
 	planner       planner
 	customPlanner func(context.Context, *Call) *fault.Error
 	fixed         bool
 	spent         int
 	allowance     int
-	spentBounds   quota.Bounds
 	seed          []byte
 	walk          routing.RouteWalk
 	fallbacks     []routing.FallbackStep
-	caps          []capHold
-	costChecked   bool
 	classified    map[string]classification
 	mirrors       bool
 }
@@ -160,6 +157,8 @@ type callPinning struct {
 // callDelivery holds per-request delivery, redaction, capture, and settlement state.
 type callDelivery struct {
 	once             sync.Once
+	admissionOnce    sync.Once
+	holds            quota.Holds
 	capture          *capture.Collector
 	estimate         int64
 	sizedInput       *int64

@@ -41,7 +41,7 @@ func (s interactionsSurface) resource(w http.ResponseWriter, r *http.Request) {
 	defer s.kernel.Gate.Release(r.Context())
 	defer func() {
 		s.kernel.Finish(t.x, t.end.out, t.end.status)
-		s.kernel.SettleRetrieval(r.Context(), t.x, t.end.pin)
+		s.kernel.SettlePinnedAdmission(r.Context(), t.x, t.end.pin)
 	}()
 	asked, e := t.retrievalControls()
 	if e != nil {

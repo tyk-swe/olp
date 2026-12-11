@@ -3,6 +3,7 @@ package kernel
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -19,6 +20,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/retained"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/quota"
+	"github.com/tyk-swe/olp/internal/limits"
 	limitadmission "github.com/tyk-swe/olp/internal/limits/admission"
 	"github.com/tyk-swe/olp/internal/limits/scripts"
 	"github.com/tyk-swe/olp/internal/platform/staging"
@@ -504,4 +506,35 @@ type RetainedDispatchRequest struct {
 	ContentType string
 	Lifecycle   *resources.Lifecycle
 	Fail        func(*fault.Error)
+}
+
+func TestLateRefundCannotReleaseTheNextRequestsAllowance(t *testing.T) {
+	t.Parallel()
+	runner, err := scripts.NewRunner(pinnedLimitCounter{used: make(map[string]bool)}, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	adm := quota.NewAdmission(limitadmission.NewDurable(runner, nil), nil, nil, slog.New(slog.DiscardHandler))
+	server := &Server{Core: &Core{Log: slog.New(slog.DiscardHandler)}}
+	reserve := func() (*Call, error) {
+		lease, err := adm.Reserve(t.Context(), limitadmission.Request{
+			Lookup: "refundtest", LeaseTTL: time.Minute, Rate: limitadmission.RateLimits{RequestsPerMinute: new(int64(1))},
+		})
+		return &Call{family: wire.File, callDelivery: callDelivery{lease: lease}}, err
+	}
+	first, err := reserve()
+	if err != nil {
+		t.Fatal(err)
+	}
+	server.SettleAdmission(t.Context(), first)
+	next, err := reserve()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer server.SettleAdmission(t.Context(), next)
+	server.SettleAdmission(t.Context(), first)
+	_, failure := reserve()
+	if _, ok := errors.AsType[*limits.ExceededError](failure); !ok {
+		t.Fatalf("expected the next request to keep its allowance after duplicate cleanup, got %v", failure)
+	}
 }

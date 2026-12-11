@@ -186,7 +186,7 @@ func (s *Server) reserveRetainedCost(ctx context.Context, x *Call, p *Pin, route
 	if bounds.Cost.IsZero() && bounds.Charge.IsZero() {
 		return nil
 	}
-	hold := x.spentBounds.Add(bounds).Reservation(x.request.accountingID())
+	hold := x.holds.Including(bounds).Reservation(x.request.accountingID())
 	return s.deps.Admission.GrowCost(ctx, x.lease, hold, time.Duration(route.OverallTimeout)*time.Millisecond)
 }
 

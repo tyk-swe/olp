@@ -17,6 +17,7 @@ import (
 	"github.com/tyk-swe/olp/internal/release"
 	"github.com/tyk-swe/olp/internal/routing"
 	"github.com/tyk-swe/olp/internal/usage"
+	"github.com/tyk-swe/olp/internal/usage/rates"
 )
 
 // gateVerdict is the shared pre-dispatch decision for one candidate slot.
@@ -77,16 +78,20 @@ func (s *Server) gateAttempt(ctx context.Context, x *Call, attempt routing.Attem
 		}
 		return gate
 	}
-	caps := s.holdCaps(ctx, x, attempt, provider, slot, deadline)
-	if caps.quota != "" {
-		if caps.refusal != nil {
-			return gateResult{verdict: gateRejected, rejection: caps.refusal}
-		}
-		return gateResult{verdict: gateUnmeterable, quota: caps.quota}
+	x.commitmentsAt = s.Now()
+	var caps quota.CapResult
+	if !x.freeRetainedControl() && !(x.callerCostExempt() && provider.CredentialSource == "caller") {
+		caps = x.holds.Reserve(ctx, s.deps.Admission, quota.AttemptCaps(x.Route, provider, slot), x.request.accountingID(), deadline, func() rates.Cost { return x.attemptBounds(attempt).Cost })
+	}
+	if caps.Refusal != nil {
+		return gateResult{verdict: gateRejected, rejection: &AttemptFailure{class: classBudget, quota: caps.Quota, retryAfter: caps.Refusal.RetryAfter}}
+	}
+	if caps.Quota != "" {
+		return gateResult{verdict: gateUnmeterable, quota: caps.Quota}
 	}
 	gate := s.gateSlot(ctx, provider, slot, demand, deadline, x.priority, attempt.UpstreamModel, generationOrdinal(x))
 	if gate.hold != nil {
-		gate.hold.budgets = caps.owners
+		gate.hold.budgets = caps.Owners
 	}
 	return gate
 }
@@ -139,9 +144,7 @@ func (s *Server) SettleSession(ctx context.Context, x *Call, p *Pin) {
 	if p != nil {
 		s.SettleSessionHold(ctx, x, p.Hold, settled)
 	}
-	s.SettleCaps(ctx, x)
-	s.recordCost(x)
-	quota.SettleKey(ctx, x.lease, x.dispatched, settled, s.Log)
+	s.settle(ctx, x, settled)
 }
 
 func (s *Server) FinishObservedSession(ctx context.Context, x *Call, p *Pin, observed *wire.Usage, pending, rejected bool, failure *fault.Error, failureClass string) {
@@ -182,9 +185,7 @@ func (s *Server) FinishObservedSession(ctx context.Context, x *Call, p *Pin, obs
 	s.Finish(x, out, status)
 	settled := sessionSettlement(x)
 	s.SettleSessionHold(ctx, x, p.Hold, settled)
-	s.recordCost(x)
-	quota.SettleKey(ctx, x.lease, x.dispatched, settled, s.Log)
-	s.SettleCaps(ctx, x)
+	s.settle(ctx, x, settled)
 }
 
 func sessionSettlement(x *Call) *int64 {
@@ -285,7 +286,7 @@ func (h *dispatchHold) complete(ctx context.Context, s *Server, x *Call, complet
 	x.stepDispatched = x.stepDispatched || dispatched
 	h.settle(ctx, dispatched, quota.SettledAttemptUsage(&completion.fact, h.demand))
 	if dispatched {
-		x.spendCaps(h.budgets, completion.attempt)
+		x.holds.Spend(h.budgets, x.attemptBounds(completion.attempt))
 	}
 	x.facts = append(x.facts, completion.fact)
 	s.health.Record(h.provider, completion.fact, h.probed)

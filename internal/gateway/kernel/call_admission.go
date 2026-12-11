@@ -87,21 +87,7 @@ func (x *Call) settledTokens() *int64 {
 }
 
 func (x *Call) settledTokensFor(facts []events.AttemptFact, estimate int64) *int64 {
-	var total int64
-	for index := range facts {
-		fact := &facts[index]
-		if fact.Cache != nil && x.cache != nil && !x.cache.CountsTokens() {
-			continue
-		}
-		actual := quota.SettledAttemptTokens(fact, estimate)
-		switch {
-		case actual != nil:
-			total = quota.AddBounded(total, *actual)
-		case fact.BillingUncertain || fact.UsageObserved:
-			total = quota.AddBounded(total, estimate)
-		}
-	}
-	return &total
+	return quota.SettledTokens(facts, estimate, x.cache == nil || x.cache.CountsTokens())
 }
 
 func (s *Server) ReserveRouteKey(ctx context.Context, x *Call, authority keyauthority.Authority) *fault.Error {
@@ -129,7 +115,7 @@ func (s *Server) AdmitKeyRequest(parent context.Context, x *Call, authority keya
 		return nil, nil, e
 	}
 	return ctx, func() {
-		quota.SettleKey(ctx, x.lease, x.dispatched, x.settledTokens(), s.Log)
+		s.SettleAdmission(ctx, x)
 		cancel()
 	}, nil
 }

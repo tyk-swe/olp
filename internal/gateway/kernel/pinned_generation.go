@@ -31,17 +31,6 @@ func (s *Server) GatePinnedGeneration(ctx context.Context, x *Call, p *Pin, oper
 	return nil
 }
 
-func (s *Server) ReleaseLease(ctx context.Context, x *Call) {
-	quota.SettleKey(ctx, x.lease, false, nil, s.Log)
-}
-
-func (s *Server) SettlePinnedRequest(ctx context.Context, x *Call, p *Pin) {
-	actual := x.settledTokens()
-	s.SettlePinnedHold(ctx, p.Hold)
-	s.recordCost(x)
-	quota.SettleKey(ctx, x.lease, x.dispatched, actual, s.Log)
-}
-
 func (s *Server) ReserveRetrieval(ctx context.Context, x *Call, authority keyauthority.Authority, route *routing.Route) *fault.Error {
 	if e := s.ReserveState(ctx, x, authority, time.Duration(route.OverallTimeout)*time.Millisecond); e != nil {
 		return e
@@ -59,13 +48,6 @@ func (s *Server) GatePinnedRetrieval(ctx context.Context, x *Call, p *Pin) *faul
 	}
 	p.Hold = gate.hold
 	return nil
-}
-
-func (s *Server) SettleRetrieval(ctx context.Context, x *Call, p *Pin) {
-	if p != nil {
-		s.SettlePinnedHold(ctx, p.Hold)
-	}
-	quota.SettleKey(ctx, x.lease, x.dispatched, x.settledTokens(), s.Log)
 }
 
 func ClassFailure(class string) *fault.Error {

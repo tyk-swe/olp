@@ -313,7 +313,7 @@ func (q inferenceRequest) admit(ctx context.Context, authority keyauthority.Auth
 		return e
 	}
 	if s.deps.Admission.Ready() && callerCostBudgeted(&admitted, x.limitRoute()) {
-		x.costChecked = true
+		x.holds.AccountingChecked()
 	}
 	return nil
 }

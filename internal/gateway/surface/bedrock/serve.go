@@ -50,13 +50,13 @@ func (s surface) serve(w http.ResponseWriter, r *http.Request, mode, upstreamOp 
 		return
 	}
 	x.SizedBody(len(body))
-	defer s.kernel.SettleCaps(r.Context(), x)
+	defer s.kernel.SettleAdmission(r.Context(), x)
 	pin, e := t.pin(route)
 	if e != nil {
 		t.refuse(e)
 		return
 	}
-	defer s.kernel.SettlePinnedRequest(r.Context(), x, pin)
+	defer func() { s.kernel.SettlePinnedHold(r.Context(), pin.Hold) }()
 	ctx, cancel, e := t.reserve(route)
 	if e != nil {
 		t.refuse(e)

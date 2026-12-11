@@ -108,7 +108,7 @@ func ExecuteSingle[T any](a *SingleAttempt, dispatch func(routing.Attempt, *rout
 	fact, result, failure := dispatch(target.Attempt, target.provider, a.Slot, planned)
 	x.dispatched = failure == nil || failure.dispatched
 	if x.dispatched {
-		x.spendCaps(a.hold.budgets, target.Attempt)
+		x.holds.Spend(a.hold.budgets, x.attemptBounds(target.Attempt))
 	}
 	x.facts = append(x.facts, fact)
 	s.health.Record(target.provider.ID, fact, a.hold.probed)
@@ -187,7 +187,7 @@ type BoundAttempt struct {
 func (b *BoundAttempt) Settle(ctx context.Context, settled *int64) {
 	s, x := b.target.server, b.target.call
 	if x.dispatched && b.hold != nil {
-		x.spendCaps(b.hold.budgets, b.target.attempt)
+		x.holds.Spend(b.hold.budgets, x.attemptBounds(b.target.attempt))
 	}
 	s.SettleSessionHold(ctx, x, b.hold, settled)
 }

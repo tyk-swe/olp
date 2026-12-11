@@ -77,7 +77,7 @@ func (s *Server) DialCustomDuplex(ctx context.Context, x *Call, p *Pin, endpoint
 	x.facts = append(x.facts, fact)
 	x.dispatched = true
 	if p.Hold != nil {
-		x.spendCaps(p.Hold.budgets, p.attempt)
+		x.holds.Spend(p.Hold.budgets, x.attemptBounds(p.attempt))
 	}
 	return &streamContextPeer{DuplexPeer: peer, cancel: cancel}, nil
 }
@@ -122,7 +122,7 @@ func (s *Server) RealtimeDial(ctx context.Context, x *Call, p *Pin, endpoint str
 	}
 	x.dispatched = x.dispatched || state.dispatched.Load()
 	if state.dispatched.Load() && p.Hold != nil {
-		x.spendCaps(p.Hold.budgets, p.attempt)
+		x.holds.Spend(p.Hold.budgets, x.attemptBounds(p.attempt))
 	}
 	if err != nil {
 		status := 0
@@ -396,7 +396,7 @@ func (s *Server) BeginSessionCreate(ctx, createCtx context.Context, x *Call, p *
 	resp, err := client.Do(req)
 	x.dispatched = x.dispatched || state.dispatched.Load() || resp != nil
 	if x.dispatched && p.Hold != nil {
-		x.spendCaps(p.Hold.budgets, p.attempt)
+		x.holds.Spend(p.Hold.budgets, x.attemptBounds(p.attempt))
 	}
 	if err != nil {
 		return s.classifySessionSendError(x, fact, state)

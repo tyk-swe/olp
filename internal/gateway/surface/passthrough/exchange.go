@@ -42,7 +42,6 @@ func (s surface) exchange(w http.ResponseWriter, r *http.Request, x *kernel.Call
 		s.refuse(x, w, e)
 		return
 	}
-	defer s.kernel.SettleCaps(r.Context(), x)
 	attempt, e := pin.Admit(ctx, quota.CombinedDemand(max(quota.ResourceEstimate, x.Estimate())), deadline)
 	if e != nil {
 		s.refuse(x, w, e)
