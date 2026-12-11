@@ -151,3 +151,44 @@ func TestRejectedPublicationRollsBackTheEntireWrite(t *testing.T) {
 	expectStatus(t, "replay", change(), http.StatusOK)
 	check(1)
 }
+
+func TestConcurrentTemplateNamesConflictAcrossProjects(t *testing.T) {
+	t.Parallel()
+	pool, _ := harness.Database(t)
+	owner, first := keyOwner(t, pool)
+	_, second := keyOwner(t, pool)
+	client := managementHTTPAs(t, pool, owner, func(mux *http.ServeMux, server *access.Server, _ managementSecurity) {
+		(&routes.Server{Access: server}).Register(mux)
+	})
+	body := func(project, name string) string {
+		return string(encoded(t, routes.TemplateInput{
+			Name: name, ProjectID: &project, ProviderSelector: "provider:" + uuid.NewString(),
+			ModelFilter: "*", SlugPattern: "template-{model}", OverallTimeoutMS: 1000, MaxAttempts: 1,
+		}))
+	}
+	const templates = "/api/v1/route-templates"
+	existing := expectStatus(t, "template", client.call(t, "POST", templates, "", body(second, "original")), http.StatusCreated)
+	gate, err := pool.Begin(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = gate.Rollback(t.Context()) }()
+	if _, err := gate.Exec(t.Context(), "LOCK TABLE olp.route_templates IN SHARE MODE"); err != nil {
+		t.Fatal(err)
+	}
+	created := asyncWrite(t.Context(), client, "POST", templates, "", body(first, "global"))
+	waitForWriters(t, pool, gate, 1)
+	competing := asyncWrite(t.Context(), client, "POST", templates, "", body(second, "global"))
+	renamed := asyncWrite(t.Context(), client, "PUT", existing.location, existing.etag, body(second, "global"))
+	waitForWriters(t, pool, gate, 3)
+	if err := gate.Rollback(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	expectStatus(t, "first create", <-created, http.StatusCreated)
+	for _, result := range []apiResult{<-competing, <-renamed} {
+		var problem struct{ Type string }
+		if result.status != http.StatusConflict || json.Unmarshal(result.body, &problem) != nil || problem.Type != "https://openllmproxy.dev/problems/route_template_name_taken" {
+			t.Fatalf("duplicate template = %d %s, want route_template_name_taken", result.status, result.body)
+		}
+	}
+}

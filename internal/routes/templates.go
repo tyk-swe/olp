@@ -304,7 +304,7 @@ func (s *Server) createTemplate(r *http.Request, _ authz.Principal) (httpkit.Rep
 	if err := httpkit.DecodeUnique(r, &input); err != nil {
 		return httpkit.Reply{}, err
 	}
-	return access.Mutate(a, r, access.Named("route_templates", input.ProjectID, input.Name), input, func(tx pgx.Tx, p authz.Principal) (struct{}, error) {
+	return access.Mutate(a, r, access.Create("route_templates", nil, input.Name).InProject(input.ProjectID), input, func(tx pgx.Tx, p authz.Principal) (struct{}, error) {
 		// The stored reply carries what was created, so the caller must reach
 		// its project before a replay is served.
 		return struct{}{}, a.RequireProject(r.Context(), tx, p, input.ProjectID)
@@ -363,7 +363,7 @@ func (s *Server) replaceTemplate(r *http.Request, _ authz.Principal) (httpkit.Re
 	if err = httpkit.DecodeUnique(r, &input); err != nil {
 		return httpkit.Reply{}, err
 	}
-	return access.Transact(a, r, access.ProjectRow("route_templates", id), func(tx pgx.Tx, p authz.Principal) (*template, error) {
+	return access.Transact(a, r, access.ProjectRow("route_templates", id).And(access.Create("route_templates", nil, input.Name)), func(tx pgx.Tx, p authz.Principal) (*template, error) {
 		current, err := loadTemplate(r.Context(), tx, id, true)
 		if err != nil {
 			return nil, err
