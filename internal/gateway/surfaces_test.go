@@ -3,8 +3,6 @@ package gateway_test
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"flag"
 	"fmt"
@@ -46,6 +44,7 @@ import (
 	"github.com/tyk-swe/olp/internal/routing"
 	"github.com/tyk-swe/olp/internal/usage/signals"
 	"github.com/tyk-swe/olp/tests/harness/money"
+	"github.com/tyk-swe/olp/tests/harness/upstream"
 )
 
 const (
@@ -576,8 +575,7 @@ func (h *surfaceHarness) record(t *testing.T, response *http.Response) surfaceRe
 	record := surfaceRecord{Status: response.StatusCode, ContentType: mediaType, Upstream: h.mock.count("a") + h.mock.count("b")}
 	record.Body = h.stable(raw)
 	if mediaType == "application/x-protobuf" {
-		sum := sha256.Sum256(raw)
-		record.Body = hex.EncodeToString(sum[:8]) + "/" + strconv.Itoa(len(raw))
+		record.Body = upstream.Digest(raw)
 	}
 	headers := map[string]string{}
 	for _, name := range surfaceRefusalHeaders {
@@ -600,11 +598,8 @@ func (h *surfaceHarness) stable(raw []byte) any {
 		}
 		return []byte("{id}")
 	})
-	var v any
-	if json.Unmarshal(scrubbed, &v) == nil {
-		if out, err := json.Marshal(v); err == nil {
-			return json.RawMessage(strings.ReplaceAll(string(out), h.upstream.URL, "{upstream}"))
-		}
+	if normalized, ok := upstream.NormalizeJSON(scrubbed, h.upstream.URL); ok {
+		return normalized
 	}
 	return strings.ReplaceAll(string(scrubbed), h.upstream.URL, "{upstream}")
 }

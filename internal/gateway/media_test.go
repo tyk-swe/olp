@@ -3,9 +3,7 @@ package gateway_test
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
 	"encoding/base64"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"image"
@@ -43,6 +41,7 @@ import (
 	"github.com/tyk-swe/olp/internal/platform/staging"
 	"github.com/tyk-swe/olp/internal/routing"
 	"github.com/tyk-swe/olp/tests/harness/money"
+	"github.com/tyk-swe/olp/tests/harness/upstream"
 )
 
 const mediaGolden = "testdata/media.golden.json"
@@ -179,40 +178,16 @@ func TestMediaRefusalInferenceCapacity(t *testing.T) {
 	}
 }
 
-type mediaRecordedPart struct {
-	Name        string `json:"name"`
-	Filename    string `json:"filename,omitempty"`
-	ContentType string `json:"content_type,omitempty"`
-	Text        string `json:"text,omitempty"`
-	Digest      string `json:"digest,omitempty"`
-}
-
-type mediaRecordedRequest struct {
-	Method  string              `json:"method"`
-	Path    string              `json:"path"`
-	Query   string              `json:"query,omitempty"`
-	Headers map[string]string   `json:"headers"`
-	JSON    json.RawMessage     `json:"json,omitempty"`
-	Parts   []mediaRecordedPart `json:"parts,omitempty"`
-	Digest  string              `json:"digest,omitempty"`
-	Form    map[string][]string `json:"form,omitempty"`
-}
-
 type mediaRecord struct {
-	Upstream    []mediaRecordedRequest `json:"upstream"`
-	Status      int                    `json:"status"`
-	ContentType string                 `json:"content_type"`
-	Body        any                    `json:"body"`
-	Operation   string                 `json:"operation"`
-	Usage       any                    `json:"usage,omitempty"`
-	Attempts    []recordedAttempt      `json:"attempts"`
-	Cost        string                 `json:"cost,omitempty"`
-	Holds       []money.Hold           `json:"holds,omitempty"`
-}
-
-func mediaDigest(b []byte) string {
-	sum := sha256.Sum256(b)
-	return hex.EncodeToString(sum[:8]) + "/" + strconv.Itoa(len(b))
+	Upstream    []upstream.Request `json:"upstream"`
+	Status      int                `json:"status"`
+	ContentType string             `json:"content_type"`
+	Body        any                `json:"body"`
+	Operation   string             `json:"operation"`
+	Usage       any                `json:"usage,omitempty"`
+	Attempts    []recordedAttempt  `json:"attempts"`
+	Cost        string             `json:"cost,omitempty"`
+	Holds       []money.Hold       `json:"holds,omitempty"`
 }
 
 func onePixelPNG(t *testing.T) []byte {
@@ -224,73 +199,12 @@ func onePixelPNG(t *testing.T) []byte {
 	return buf.Bytes()
 }
 
-func normalizeMediaJSON(raw []byte, upstream string) (json.RawMessage, bool) {
-	var v any
-	if json.Unmarshal(raw, &v) != nil {
-		return nil, false
-	}
-	out, err := json.Marshal(v)
-	if err != nil {
-		return nil, false
-	}
-	return json.RawMessage(strings.ReplaceAll(string(out), upstream, "{upstream}")), true
-}
-
-func recordMediaRequest(t *testing.T, r *http.Request, upstream string) mediaRecordedRequest {
-	t.Helper()
-	raw, err := io.ReadAll(r.Body)
-	if err != nil {
-		t.Errorf("read upstream body: %v", err)
-	}
-	headers := map[string]string{}
-	for name, values := range r.Header {
-		switch name {
-		case "Accept-Encoding", "User-Agent", "Content-Length", "Traceparent", "Tracestate":
-			continue
-		}
-		headers[name] = strings.Join(values, ",")
-	}
-	got := mediaRecordedRequest{Method: r.Method, Path: strings.TrimPrefix(r.URL.Path, "/a"), Query: r.URL.RawQuery, Headers: headers}
-	mediaType, params, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
-	switch {
-	case mediaType == "multipart/form-data":
-		headers["Content-Type"] = mediaType
-		reader := multipart.NewReader(bytes.NewReader(raw), params["boundary"])
-		for {
-			part, err := reader.NextPart()
-			if err == io.EOF {
-				break
-			}
-			if err != nil {
-				t.Errorf("read upstream multipart: %v", err)
-				break
-			}
-			content, _ := io.ReadAll(part)
-			recorded := mediaRecordedPart{Name: part.FormName(), Filename: part.FileName(), ContentType: part.Header.Get("Content-Type")}
-			if part.FileName() == "" {
-				recorded.Text = string(content)
-			} else {
-				recorded.Digest = mediaDigest(content)
-			}
-			got.Parts = append(got.Parts, recorded)
-		}
-	case len(raw) == 0:
-	default:
-		if normalized, ok := normalizeMediaJSON(raw, upstream); ok {
-			got.JSON = normalized
-		} else {
-			got.Digest = mediaDigest(raw)
-		}
-	}
-	return got
-}
-
-func scriptedMedia(t *testing.T, replies []mediaReply, upstream func() string) (http.HandlerFunc, func() []mediaRecordedRequest) {
+func scriptedMedia(t *testing.T, replies []mediaReply, upstreamURL func() string) (http.HandlerFunc, func() []upstream.Request) {
 	var mu sync.Mutex
-	var seen []mediaRecordedRequest
+	var seen []upstream.Request
 	return func(w http.ResponseWriter, r *http.Request) {
 			mu.Lock()
-			seen = append(seen, recordMediaRequest(t, r, upstream()))
+			seen = append(seen, upstream.RecordRequest(t, r, upstreamURL()))
 			n := len(seen)
 			mu.Unlock()
 			if n > len(replies) {
@@ -300,8 +214,8 @@ func scriptedMedia(t *testing.T, replies []mediaReply, upstream func() string) (
 			reply := replies[n-1]
 			w.Header().Set("Content-Type", reply.contentType)
 			w.WriteHeader(reply.status)
-			_, _ = io.WriteString(w, strings.ReplaceAll(reply.body, "{upstream}", upstream()))
-		}, func() []mediaRecordedRequest {
+			_, _ = io.WriteString(w, strings.ReplaceAll(reply.body, "{upstream}", upstreamURL()))
+		}, func() []upstream.Request {
 			mu.Lock()
 			defer mu.Unlock()
 			return slices.Clone(seen)
@@ -437,12 +351,12 @@ func runMediaCase(t *testing.T, tc mediaCase) mediaRecord {
 		if err != nil {
 			t.Fatal(err)
 		}
-		normalized, _ := normalizeMediaJSON(encoded, h.upstream.URL)
+		normalized, _ := upstream.NormalizeJSON(encoded, h.upstream.URL)
 		record.Body = normalized
 	case strings.HasPrefix(mediaType, "text/"):
 		record.Body = strings.ReplaceAll(string(raw), h.upstream.URL, "{upstream}")
 	default:
-		record.Body = mediaDigest(raw)
+		record.Body = upstream.Digest(raw)
 	}
 	h.sink.mu.Lock()
 	if len(h.sink.envs) == 0 {
