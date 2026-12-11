@@ -31,7 +31,6 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway"
 	"github.com/tyk-swe/olp/internal/gateway/events"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
-	"github.com/tyk-swe/olp/internal/gateway/pinned"
 	"github.com/tyk-swe/olp/internal/gateway/probes"
 	"github.com/tyk-swe/olp/internal/gateway/quota"
 	"github.com/tyk-swe/olp/internal/gateway/surface/media"
@@ -283,6 +282,13 @@ func newStoredGateway(t *testing.T, fixture usageFixture, plan storedPlan) *stor
 	mediaDeps := media.Deps{Transport: mediaTransport, Store: jobStore, Jobs: jobs.New(jobs.Deps{
 		Store: jobStore, Transport: mediaTransport, Credentials: g.runtime, Gaps: &atomic.Uint64{}, Log: quiet, Now: time.Now,
 	})}
+	stores := gateway.SurfaceStores{
+		ResourceStores: kernel.ResourceStores{
+			Resources: g.store, Contracts: resources.NewContractStore(pool, installation, keys),
+			Retained: resources.NewRetainedStore(pool), Resolver: resources.NewResolver(pool), Batches: batches.NewStore(pool),
+		},
+		Lifecycle: resources.NewLifecycleStore(pool), Gemini: resources.NewGeminiStore(pool), Staging: spool,
+	}
 	dependencies := kernel.Options{
 		Debits:    ledger,
 		Runtime:   g.runtime,
@@ -292,21 +298,13 @@ func newStoredGateway(t *testing.T, fixture usageFixture, plan storedPlan) *stor
 		Log:       quiet,
 		Getenv:    func(string) string { return "" },
 		Digester:  secrets.NewAuthKey(make([]byte, 32), "listed-resources"),
-		Stores: pinned.Stores{Resources: g.store,
-			Contracts: resources.NewContractStore(pool, installation, keys),
-			Lifecycle: resources.NewLifecycleStore(pool),
-			Retained:  resources.NewRetainedStore(pool),
-			Gemini:    resources.NewGeminiStore(pool),
-			Resolver:  resources.NewResolver(pool),
-			Batches:   batches.NewStore(pool),
-			Staging:   spool,
-		},
+		Stores:    stores.ResourceStores,
 	}
 	g.digester = dependencies.Digester
 	server := kernel.NewCore(dependencies, kernel.Config{MaxInFlight: 8, MaxBodyBytes: 64 * 1024, MaxMediaBodyBytes: 1 << 20, MaxResponseBytes: 1 << 20, MaxEventBytes: 4096}).Server(services)
 	g.prober = probes.Prober{Kernel: server, Runtime: g.runtime, Admission: dependencies.Admission}
 	g.mux = http.NewServeMux()
-	gateway.Register(server, g.mux, dependencies.Stores, &mediaDeps, nil)
+	gateway.Register(server, g.mux, stores, &mediaDeps, nil)
 	g.server = httptest.NewServer(plan.served(g.mux))
 	t.Cleanup(g.server.Close)
 	return g

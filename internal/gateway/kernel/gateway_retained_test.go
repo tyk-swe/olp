@@ -32,7 +32,15 @@ import (
 	"github.com/tyk-swe/olp/internal/usage/signals"
 )
 
-var RetainedDispatchTest func(*Server, pinned.Stores, http.ResponseWriter, *http.Request, RetainedDispatchRequest) int
+func retainedHarness(t *testing.T, pool *pgxpool.Pool, spool *staging.Spool) *harness {
+	t.Helper()
+	return newStoredHarness(t, Config{}, SurfaceStores{
+		ResourceStores: ResourceStores{Resources: resources.New(pool), Retained: resources.NewRetainedStore(pool)},
+		Lifecycle:      resources.NewLifecycleStore(pool), Staging: spool,
+	})
+}
+
+var RetainedDispatchTest func(*Server, SurfaceStores, http.ResponseWriter, *http.Request, RetainedDispatchRequest) int
 
 func TestInterruptedPinnedExchangeSettlesProbeByAttribution(t *testing.T) {
 	t.Parallel()
@@ -116,7 +124,7 @@ func TestRetainedDeletionSettlesProviderBeforeLocalWrite(t *testing.T) {
 				t.Fatal(err)
 			}
 			pool.Close()
-			h := newHarness(t, Config{}, Options{Stores: pinned.Stores{Resources: resources.New(pool), Lifecycle: resources.NewLifecycleStore(pool), Retained: resources.NewRetainedStore(pool)}})
+			h := retainedHarness(t, pool, nil)
 			h.mock.set("a", func(w http.ResponseWriter, _ *http.Request) {
 				_, _ = io.WriteString(w, tc.body)
 			})
@@ -167,7 +175,7 @@ func TestRetainedResultPersistenceFailureKeepsProviderProbeAvailable(t *testing.
 		t.Fatal(err)
 	}
 	pool.Close()
-	h := newHarness(t, Config{}, Options{Stores: pinned.Stores{Resources: resources.New(pool), Lifecycle: resources.NewLifecycleStore(pool), Retained: resources.NewRetainedStore(pool)}})
+	h := retainedHarness(t, pool, nil)
 	h.mock.set("a", func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = io.WriteString(w, `{"id":"store-native","status":"completed"}`)
 	})
@@ -218,7 +226,7 @@ func TestRetainedListBindingFailureDoesNotSettleProviderSuccess(t *testing.T) {
 		t.Fatal(err)
 	}
 	pool.Close()
-	h := newHarness(t, Config{}, Options{Stores: pinned.Stores{Resources: resources.New(pool), Lifecycle: resources.NewLifecycleStore(pool), Retained: resources.NewRetainedStore(pool)}})
+	h := retainedHarness(t, pool, nil)
 	h.mock.set("a", func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = io.WriteString(w, `{"object":"list","data":[{"id":"file-native","vector_store_id":"store-other"}]}`)
 	})
@@ -274,7 +282,7 @@ func TestCompactionRejectsUnavailableProviderUsage(t *testing.T) {
 		{name: "malformed", usage: `,"usage":{"input_tokens":-1}`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			h := newHarness(t, Config{}, Options{Stores: pinned.Stores{Resources: resources.New(nil)}})
+			h := newStoredHarness(t, Config{}, SurfaceStores{ResourceStores: ResourceStores{Resources: resources.New(nil)}})
 			h.reissue(func(provider *routing.Provider) {
 				provider.Kind, provider.ProfileID, provider.ProfileRevision = "openai", "openai-responses", connectors.ProfileRevision
 			}, nil)
@@ -313,7 +321,7 @@ func TestCompactionBindingFailurePreservesProviderUsage(t *testing.T) {
 		t.Fatal(err)
 	}
 	pool.Close()
-	h := newHarness(t, Config{}, Options{Stores: pinned.Stores{Resources: resources.New(pool), Lifecycle: resources.NewLifecycleStore(pool), Retained: resources.NewRetainedStore(pool)}})
+	h := retainedHarness(t, pool, nil)
 	h.reissue(func(provider *routing.Provider) {
 		provider.Kind, provider.ProfileID, provider.ProfileRevision = "openai", "openai-responses", connectors.ProfileRevision
 	}, nil)
@@ -437,7 +445,7 @@ func TestResourceListsRejectInvalidCursor(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = spool.Close() })
-	h := newHarness(t, Config{}, Options{Stores: pinned.Stores{Resources: resources.New(pool), Lifecycle: resources.NewLifecycleStore(pool), Retained: resources.NewRetainedStore(pool), Staging: spool}})
+	h := retainedHarness(t, pool, spool)
 	for _, list := range []struct{ kind, other, path string }{
 		{"batch", "file", "/v1/batches"},
 		{"file", "batch", "/v1/files"},

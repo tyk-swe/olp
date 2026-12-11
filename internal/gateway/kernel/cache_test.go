@@ -272,13 +272,23 @@ func TestResponseCacheUnaryReplayControlsAndOutage(t *testing.T) {
 }
 
 func TestOverlapObservationCountsAdmittedCacheHits(t *testing.T) {
-	h, _ := cacheHarness(t)
 	const oldKey = "olp_dummy_old"
 	const oldLookup = "dummy"
 	before := time.Now().UTC()
 	var clock atomic.Int64
 	clock.Store(before.UnixNano())
-	h.gateway.Now = func() time.Time { return time.Unix(0, clock.Load()).UTC() }
+	type observation struct {
+		key, lookup string
+		at          time.Time
+	}
+	observations := make(chan observation, 4)
+	observe := func(id string, overlap authority.SecretOverlap, at time.Time) {
+		observations <- observation{key: id, lookup: overlap.LookupID, at: at}
+	}
+	h, _ := enableTestCache(t, newHarness(t, Config{}, Options{
+		Now:            func() time.Time { return time.Unix(0, clock.Load()).UTC() },
+		ObserveOverlap: observe,
+	}))
 
 	h.rt.mu.Lock()
 	current := h.rt.keys[fullKey]
@@ -288,14 +298,6 @@ func TestOverlapObservationCountsAdmittedCacheHits(t *testing.T) {
 	h.rt.keys[oldKey] = previous
 	h.rt.mu.Unlock()
 
-	type observation struct {
-		key, lookup string
-		at          time.Time
-	}
-	observations := make(chan observation, 4)
-	h.gateway.observeOverlap = func(id string, overlap authority.SecretOverlap, at time.Time) {
-		observations <- observation{key: id, lookup: overlap.LookupID, at: at}
-	}
 	for _, tc := range []struct {
 		key   string
 		model string

@@ -6,7 +6,6 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/code"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
 	"github.com/tyk-swe/olp/internal/gateway/models"
-	"github.com/tyk-swe/olp/internal/gateway/pinned"
 	"github.com/tyk-swe/olp/internal/gateway/surface/anthropic"
 	"github.com/tyk-swe/olp/internal/gateway/surface/batches"
 	"github.com/tyk-swe/olp/internal/gateway/surface/bedrock"
@@ -22,9 +21,17 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/surface/retrieval"
 	"github.com/tyk-swe/olp/internal/gateway/traces"
 	"github.com/tyk-swe/olp/internal/platform/staging"
+	"github.com/tyk-swe/olp/internal/resources"
 )
 
-func Register(k *kernel.Server, mux *http.ServeMux, stores pinned.Stores, mediaDeps *media.Deps, traceStore *traces.Store) {
+type SurfaceStores struct {
+	kernel.ResourceStores
+	Lifecycle *resources.LifecycleStore
+	Gemini    *resources.GeminiStore
+	Staging   *staging.Spool
+}
+
+func Register(k *kernel.Server, mux *http.ServeMux, stores SurfaceStores, mediaDeps *media.Deps, traceStore *traces.Store) {
 	var uploads *staging.Admission
 	if stores.Staging != nil {
 		uploads = staging.NewAdmission(stores.Staging.CapacityBytes())

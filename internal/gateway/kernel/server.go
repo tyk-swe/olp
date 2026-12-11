@@ -36,6 +36,8 @@ import (
 	"github.com/tyk-swe/olp/internal/platform/secrets"
 	"github.com/tyk-swe/olp/internal/platform/telemetry"
 	"github.com/tyk-swe/olp/internal/release"
+	"github.com/tyk-swe/olp/internal/resources"
+	"github.com/tyk-swe/olp/internal/resources/batches"
 	"github.com/tyk-swe/olp/internal/routing"
 	"github.com/tyk-swe/olp/internal/usage/signals"
 )
@@ -98,7 +100,26 @@ type TaskAttemptAdmitter interface {
 	AdmitTaskCapabilityAttempt(context.Context, keyauthority.Authority, string, string, string, *string, string) error
 }
 
+type ResourceStores struct {
+	Resources *resources.Store
+	Contracts *resources.ContractStore
+	Retained  *resources.RetainedStore
+	Batches   *batches.Store
+	Resolver  *resources.Resolver
+}
+
+func (stores ResourceStores) completion() events.CompletionStore {
+	if stores.Contracts.Encrypted() {
+		return stores.Contracts
+	}
+	if stores.Retained != nil {
+		return stores.Retained
+	}
+	return nil
+}
+
 type Options struct {
+	Now                         func() time.Time
 	ObserveOverlap              func(string, keyauthority.SecretOverlap, time.Time)
 	Egress                      *egress.Policy
 	Getenv                      func(string) string
@@ -114,9 +135,16 @@ type Options struct {
 	Sink                        events.Sink
 	Admission                   *quota.Admission
 	Debits                      *workflow.Ledger
-	Stores                      pinned.Stores
+	Stores                      ResourceStores
 	Capture                     *capture.Manager
 	Business                    *telemetry.BusinessMetrics
+}
+
+func (o Options) clock() func() time.Time {
+	if o.Now != nil {
+		return o.Now
+	}
+	return time.Now
 }
 
 type Server struct {
@@ -175,24 +203,23 @@ func NewCore(deps Options, cfg Config) *Core {
 		log.Warn("tokenizer unavailable; its models are estimated by the four-characters-per-token rule", "error", err.Error())
 	}
 	sink := configuredSink(deps.Sink, log)
-	var store events.CompletionStore
-	if deps.Stores.Contracts.Encrypted() {
-		store = deps.Stores.Contracts
-	} else if deps.Stores.Retained != nil {
-		store = deps.Stores.Retained
-	}
-	gate := ingress.NewGate(deps.Runtime, pool, config.TrustedProxies, config.MaxBodyBytes, time.Now)
+	stores, now := deps.Stores, deps.clock()
 	plugins, _ := config.Predicates.(guardeval.PluginHost)
-	server := &Core{guards: guardeval.NewBinder(policy, plugins, deps.Guardrails), recorder: events.NewRecorder(sink, deps.Business, store, log),
+	return &Core{
+		guards:          guardeval.NewBinder(policy, plugins, deps.Guardrails),
+		recorder:        events.NewRecorder(sink, deps.Business, stores.completion(), log),
+		Pins:            pinned.New(stores.Resources, stores.Contracts, stores.Batches, stores.Resolver, deps.Digester, log, now, config.MaxResponseBytes),
+		Refs:            refs.New(stores.Resources, stores.Contracts, stores.Retained, deps.Admission, now, log, config.MaxResponseBytes, config.MaxEventBytes),
+		health:          health.New(now, deps.Runtime, deps.Admission.Fleet(), log),
 		Log:             log,
 		Config:          config,
 		Egress:          policy,
 		client:          policy.Client(UpstreamHeaderTimeout),
 		connections:     egress.NewConnectionClientCache(128),
 		auth:            auth,
-		Gate:            gate,
+		Gate:            ingress.NewGate(deps.Runtime, pool, config.TrustedProxies, config.MaxBodyBytes, now),
 		shadows:         newShadowing(config.MaxShadowInFlight),
-		Now:             time.Now,
+		Now:             now,
 		Runtime:         deps.Runtime,
 		Admission:       deps.Admission,
 		Sink:            sink,
@@ -207,10 +234,6 @@ func NewCore(deps Options, cfg Config) *Core {
 		capture:         deps.Capture,
 		business:        deps.Business,
 	}
-	server.Pins = pinned.New(deps.Stores, deps.Digester, log, func() time.Time { return server.Now() }, config.MaxResponseBytes)
-	server.Refs = refs.New(deps.Stores.Resources, deps.Stores.Contracts, deps.Stores.Retained, deps.Admission, func() time.Time { return server.Now() }, log, config.MaxResponseBytes, config.MaxEventBytes)
-	server.health = health.New(func() time.Time { return server.Now() }, deps.Runtime, deps.Admission.Fleet(), log)
-	return server
 }
 
 func (s *Server) RunFleetHealth(ctx context.Context) { s.health.Run(ctx) }
@@ -228,7 +251,7 @@ func (c *Core) Server(services workflow.Services) *Server {
 	return &Server{Core: c, flow: &workflow.Engine{
 		MaxBodyBytes: c.Config.MaxBodyBytes, MaxEventBytes: c.Config.MaxEventBytes, MaxResponseBytes: c.Config.MaxResponseBytes,
 		Services: services, Ledger: c.debits, Admission: c.Admission,
-		Log: c.Log, Now: func() time.Time { return c.Now() },
+		Log: c.Log, Now: c.Now,
 	}}
 }
 

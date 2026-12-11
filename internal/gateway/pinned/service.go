@@ -9,7 +9,6 @@ import (
 
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
-	"github.com/tyk-swe/olp/internal/platform/staging"
 	"github.com/tyk-swe/olp/internal/resources"
 	"github.com/tyk-swe/olp/internal/resources/batches"
 	"github.com/tyk-swe/olp/internal/routing"
@@ -27,17 +26,6 @@ type Digester interface {
 	Digest(secrets.DigestPurpose, string) []byte
 }
 
-type Stores struct {
-	Lifecycle *resources.LifecycleStore
-	Retained  *resources.RetainedStore
-	Gemini    *resources.GeminiStore
-	Staging   *staging.Spool
-	Resources *resources.Store
-	Contracts *resources.ContractStore
-	Batches   *batches.Store
-	Resolver  *resources.Resolver
-}
-
 type Service struct {
 	store            *resources.Store
 	contracts        *resources.ContractStore
@@ -49,8 +37,9 @@ type Service struct {
 	maxResponseBytes int64
 }
 
-func New(stores Stores, digester Digester, log *slog.Logger, now func() time.Time, maxResponseBytes int64) *Service {
-	return &Service{store: stores.Resources, contracts: stores.Contracts, batches: stores.Batches, resolver: stores.Resolver,
+func New(store *resources.Store, contracts *resources.ContractStore, batchStore *batches.Store, resolver *resources.Resolver,
+	digester Digester, log *slog.Logger, now func() time.Time, maxResponseBytes int64) *Service {
+	return &Service{store: store, contracts: contracts, batches: batchStore, resolver: resolver,
 		digester: digester, log: log, now: now, maxResponseBytes: maxResponseBytes}
 }
 

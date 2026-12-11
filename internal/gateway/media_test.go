@@ -274,11 +274,11 @@ func runMediaCase(t *testing.T, tc mediaCase) mediaRecord {
 		mediaDeps := surfacemedia.Deps{Transport: transport.New(transport.Deps{
 			Client: h.gateway.Egress.Client(kernel.UpstreamHeaderTimeout),
 			Auth:   connectortransport.NewAuth(h.gateway.Egress, func(string) string { return "" }),
-			Egress: h.gateway.Egress, Spool: h.deps.Stores.Staging, MaxResponseBytes: 1 << 20,
+			Egress: h.gateway.Egress, Spool: h.stores.Staging, MaxResponseBytes: 1 << 20,
 			Log:  slog.New(slog.DiscardHandler),
 			Wait: func(ctx context.Context, _ time.Duration) error { return ctx.Err() },
 		})}
-		gateway.Register(h.gateway, mux, h.deps.Stores, &mediaDeps, nil)
+		gateway.Register(h.gateway, mux, h.stores, &mediaDeps, nil)
 		done := make(chan struct{}, 1)
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			defer func() { done <- struct{}{} }()

@@ -25,7 +25,9 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/pinned"
 	"github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/platform/egress"
+	"github.com/tyk-swe/olp/internal/platform/staging"
 	"github.com/tyk-swe/olp/internal/release"
+	"github.com/tyk-swe/olp/internal/resources"
 	"github.com/tyk-swe/olp/internal/routing"
 	"github.com/tyk-swe/olp/internal/usage/signals"
 )
@@ -223,11 +225,18 @@ func status(code int, body string) http.HandlerFunc {
 	}
 }
 
+type SurfaceStores struct {
+	ResourceStores
+	Lifecycle *resources.LifecycleStore
+	Gemini    *resources.GeminiStore
+	Staging   *staging.Spool
+}
+
 // RegisterGateway is set from assembly_test.go, which may import the assembly while this package may not.
-var RegisterGateway func(*Server, pinned.Stores, *http.ServeMux)
+var RegisterGateway func(*Server, SurfaceStores, *http.ServeMux)
 
 type harness struct {
-	stores   pinned.Stores
+	stores   SurfaceStores
 	t        testing.TB
 	rt       *fakeRuntime
 	mock     *mock
@@ -245,6 +254,14 @@ func newHarness(t testing.TB, cfg Config, extra ...Options) *harness {
 }
 
 func newHarnessWrapped(t testing.TB, cfg Config, wrap func(http.Handler) http.Handler, extra ...Options) *harness {
+	return buildHarness(t, cfg, wrap, SurfaceStores{}, extra...)
+}
+
+func newStoredHarness(t testing.TB, cfg Config, stores SurfaceStores, extra ...Options) *harness {
+	return buildHarness(t, cfg, func(h http.Handler) http.Handler { return h }, stores, extra...)
+}
+
+func buildHarness(t testing.TB, cfg Config, wrap func(http.Handler) http.Handler, stores SurfaceStores, extra ...Options) *harness {
 	t.Helper()
 	m := &mock{handlers: map[string]http.HandlerFunc{}, calls: map[string]int{}}
 	m.set("a", completion(modelA, answerText))
@@ -311,12 +328,13 @@ func newHarnessWrapped(t testing.TB, cfg Config, wrap func(http.Handler) http.Ha
 	}
 	dependencies.Runtime, dependencies.Egress, dependencies.Log, dependencies.Sink = rt, &policy, slog.New(slog.NewTextHandler(io.Discard, nil)), sink
 	dependencies.Getenv = func(string) string { return "" }
+	dependencies.Stores = stores.ResourceStores
 	gw := New(dependencies, cfg)
 	mux := http.NewServeMux()
-	RegisterGateway(gw, dependencies.Stores, mux)
+	RegisterGateway(gw, stores, mux)
 	server := httptest.NewServer(wrap(mux))
 	t.Cleanup(server.Close)
-	return &harness{stores: dependencies.Stores, t: t, rt: rt, mock: m, sink: sink, gateway: gw, server: server, keyID: keyID, slotA: slotA, credA: credA, upstream: upstream}
+	return &harness{stores: stores, t: t, rt: rt, mock: m, sink: sink, gateway: gw, server: server, keyID: keyID, slotA: slotA, credA: credA, upstream: upstream}
 }
 
 // admissionAuthority builds a key with the limits a case needs.
