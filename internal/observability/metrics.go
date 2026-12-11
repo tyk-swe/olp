@@ -90,16 +90,10 @@ func ageSecondsOrInf(age *int64) float64 {
 	return float64(*age)
 }
 
-func collectMetrics(ctx context.Context, s *Sources) []prometheus.Metric {
+func collectMetrics(ctx context.Context, s *Sources, d diagnostics) []prometheus.Metric {
 	now := time.Now()
 	providers, providersComplete, providersErr := readProviderHealthMetrics(ctx, s.Store)
 	limiterConfigured, limiterHealthy := s.limiter(ctx)
-	consumer, consumerErr := completeness.ReadConsumerStatus(ctx, s.Store, now)
-	if consumerErr != nil {
-		consumer = completeness.ConsumerStatus{State: completeness.ConsumerUnknown}
-	}
-	tasks, tasksErr := readRegionalWorkerTaskHealth(ctx, s.Store, s.Region)
-	counters, countersErr := readWorkerRecoveryCounters(ctx, s.Store)
 	operations, operationsErr := readOperationsSummary(ctx, s.Store)
 	metrics := [][]prometheus.Metric{
 		{
@@ -107,17 +101,17 @@ func collectMetrics(ctx context.Context, s *Sources) []prometheus.Metric {
 			providerMetricsEmitted.Sample(float64(len(providers))),
 			runtimeGeneration.Sample(float64(currentGeneration(s.runtimeProbe()))),
 			limiterAvailable.Sample(metric.Flag(limiterConfigured && limiterHealthy)),
-			asyncObservability.Sample(metric.Flag(consumerErr == nil && tasksErr == nil && countersErr == nil)),
+			asyncObservability.Sample(metric.Flag(d.complete())),
 			operationsAvailable.Sample(metric.Flag(operationsErr == nil)),
 		},
-		metadataMetrics(ctx, s, consumer, consumerErr == nil),
+		metadataMetrics(s, d.consumer, d.epochs),
 		gatewayMetrics(s.Gateway),
-		mediaMetrics(ctx, s, now),
-		asyncPlaneMetrics(tasks, consumer, limiterConfigured, now),
+		mediaMetrics(s, d.media),
+		asyncPlaneMetrics(d.tasks, d.consumer, limiterConfigured, now),
 		providerMetrics(providers),
 	}
-	if countersErr == nil {
-		metrics = append(metrics, recoveryMetrics(counters))
+	if d.counters != nil {
+		metrics = append(metrics, recoveryMetrics(*d.counters))
 	}
 	if operationsErr == nil {
 		metrics = append(metrics, operationsMetrics(operations))
@@ -147,42 +141,45 @@ func currentGeneration(probe RuntimeProbe) int64 {
 	return *probe.Generation
 }
 
-func metadataMetrics(ctx context.Context, s *Sources, consumer completeness.ConsumerStatus, consumerRead bool) []prometheus.Metric {
+func metadataMetrics(s *Sources, consumer *completeness.ConsumerStatus, epochs *epochHealth) []prometheus.Metric {
 	snapshot := completeness.Snapshot{Closed: true}
 	if s.Emitter != nil {
 		snapshot = s.Emitter.Snapshot()
-	}
-	// An absent epoch table reads as zero rather than suppressing the exposition.
-	epochs, _ := readEpochHealth(ctx, s.Store)
-	heartbeatAge := math.Inf(1)
-	if consumerRead {
-		heartbeatAge = ageSecondsOrInf(consumer.HeartbeatAgeSeconds)
 	}
 	var events, dropped, abandoned int64
 	if s.Loss != nil {
 		events, dropped, abandoned = s.Loss.Totals()
 	}
-	return []prometheus.Metric{
+	metrics := []prometheus.Metric{
 		metadataDropped.Sample(float64(snapshot.Dropped)),
 		metadataAbandoned.Sample(float64(snapshot.Abandoned)),
 		metadataPending.Sample(float64(snapshot.Pending())),
 		metadataRetrying.Sample(metric.Flag(snapshot.Retrying)),
 		metadataSinkAvailable.Sample(metric.Flag(!snapshot.Closed)),
-		consumerPending.Sample(float64(consumer.PendingEvents)),
-		consumerLag.Sample(float64(consumer.LagEvents)),
-		consumerHeartbeatAge.Sample(heartbeatAge),
-		consumerHealthy.Sample(metric.Flag(consumerRead && consumer.Complete())),
-		consumerStale.Sample(metric.Flag(consumerRead && consumer.State == completeness.ConsumerStale)),
-		gatewayOpenEpochs.Sample(float64(epochs.OpenEpochs)),
-		gatewayUnresolvedEpochs.Sample(float64(epochs.UnresolvedEpochs)),
-		historicalUncertainGaps.Sample(float64(epochs.HistoricalUncertainGaps)),
-		unresolvedEventLowerBound.Sample(float64(epochs.UnresolvedEventLowerBound)),
 		// All three loss series are emitted at zero too: an absent line means
 		// the exporter is broken rather than that nothing was lost.
 		metadataLossReported.Sample(float64(events), "events"),
 		metadataLossReported.Sample(float64(dropped), "dropped"),
 		metadataLossReported.Sample(float64(abandoned), "abandoned"),
 	}
+	if consumer != nil {
+		metrics = append(metrics,
+			consumerPending.Sample(float64(consumer.PendingEvents)),
+			consumerLag.Sample(float64(consumer.LagEvents)),
+			consumerHeartbeatAge.Sample(ageSecondsOrInf(consumer.HeartbeatAgeSeconds)),
+			consumerHealthy.Sample(metric.Flag(consumer.Complete())),
+			consumerStale.Sample(metric.Flag(consumer.State == completeness.ConsumerStale)),
+		)
+	}
+	if epochs != nil {
+		metrics = append(metrics,
+			gatewayOpenEpochs.Sample(float64(epochs.OpenEpochs)),
+			gatewayUnresolvedEpochs.Sample(float64(epochs.UnresolvedEpochs)),
+			historicalUncertainGaps.Sample(float64(epochs.HistoricalUncertainGaps)),
+			unresolvedEventLowerBound.Sample(float64(epochs.UnresolvedEventLowerBound)),
+		)
+	}
+	return metrics
 }
 
 func gatewayMetrics(gateway gatewayCounters) []prometheus.Metric {
@@ -203,16 +200,14 @@ func gatewayMetrics(gateway gatewayCounters) []prometheus.Metric {
 	}
 }
 
-func mediaMetrics(ctx context.Context, s *Sources, now time.Time) []prometheus.Metric {
-	summary, err := s.Media.Summary(ctx, now)
-	if err != nil {
-		summary = jobs.Summary{}
-	}
-	metrics := []prometheus.Metric{
-		mediaPending.Sample(float64(summary.Pending)),
-		mediaStale.Sample(float64(summary.Stale)),
-		mediaFailed.Sample(float64(summary.Failed)),
-		mediaGaps.Sample(float64(s.mediaGaps())),
+func mediaMetrics(s *Sources, summary *jobs.Summary) []prometheus.Metric {
+	metrics := []prometheus.Metric{mediaGaps.Sample(float64(s.mediaGaps()))}
+	if summary != nil {
+		metrics = append(metrics,
+			mediaPending.Sample(float64(summary.Pending)),
+			mediaStale.Sample(float64(summary.Stale)),
+			mediaFailed.Sample(float64(summary.Failed)),
+		)
 	}
 	// Without a spool the series are absent, which says no spool is configured.
 	if s.Spool == nil {
@@ -225,7 +220,7 @@ func mediaMetrics(ctx context.Context, s *Sources, now time.Time) []prometheus.M
 	return metrics
 }
 
-func asyncPlaneMetrics(tasks *workerTaskHealth, consumer completeness.ConsumerStatus, limiterConfigured bool, now time.Time) []prometheus.Metric {
+func asyncPlaneMetrics(tasks *workerTaskHealth, consumer *completeness.ConsumerStatus, limiterConfigured bool, now time.Time) []prometheus.Metric {
 	if tasks == nil {
 		return nil
 	}
@@ -235,16 +230,18 @@ func asyncPlaneMetrics(tasks *workerTaskHealth, consumer completeness.ConsumerSt
 	if at := tasks.LastProgressFor(worker.Tasks[:]); at != nil {
 		lastProgress = at.Unix()
 	}
-	var oldestPendingAge float64
-	if consumer.OldestPendingAt != nil {
-		oldestPendingAge = max(float64(now.Sub(*consumer.OldestPendingAt)/time.Second), 0)
-	}
 	metrics := []prometheus.Metric{
 		asyncPlaneCurrent.Sample(metric.Flag(current)),
 		asyncPlaneDrained.Sample(metric.Flag(drained)),
 		asyncPlaneHealthy.Sample(metric.Flag(current && drained)),
 		asyncPlaneProgress.Sample(float64(lastProgress)),
-		consumerOldestPendingAge.Sample(oldestPendingAge),
+	}
+	if consumer != nil {
+		var oldestPendingAge float64
+		if consumer.OldestPendingAt != nil {
+			oldestPendingAge = max(float64(now.Sub(*consumer.OldestPendingAt)/time.Second), 0)
+		}
+		metrics = append(metrics, consumerOldestPendingAge.Sample(oldestPendingAge))
 	}
 	for _, task := range tasks.Tasks {
 		name := string(task.Task)

@@ -200,7 +200,10 @@
           "media_reconciliation_failed": {
             "format": "int64",
             "minimum": 0,
-            "type": "integer"
+            "type": [
+              "integer",
+              "null"
+            ]
           },
           "media_reconciliation_gaps_total": {
             "format": "int64",
@@ -210,12 +213,18 @@
           "media_reconciliation_pending": {
             "format": "int64",
             "minimum": 0,
-            "type": "integer"
+            "type": [
+              "integer",
+              "null"
+            ]
           },
           "media_reconciliation_stale": {
             "format": "int64",
             "minimum": 0,
-            "type": "integer"
+            "type": [
+              "integer",
+              "null"
+            ]
           },
           "media_spool_capacity_bytes": {
             "format": "int64",
@@ -257,7 +266,10 @@
           "request_metadata_consumer_lag_events": {
             "format": "int64",
             "minimum": 0,
-            "type": "integer"
+            "type": [
+              "integer",
+              "null"
+            ]
           },
           "request_metadata_consumer_oldest_pending_age_seconds": {
             "format": "int64",
@@ -277,7 +289,10 @@
           "request_metadata_consumer_pending_events": {
             "format": "int64",
             "minimum": 0,
-            "type": "integer"
+            "type": [
+              "integer",
+              "null"
+            ]
           },
           "request_metadata_duplicate_persistence_total": {
             "format": "int64",
@@ -290,22 +305,34 @@
           "request_metadata_gateway_open_epochs": {
             "format": "int64",
             "minimum": 0,
-            "type": "integer"
+            "type": [
+              "integer",
+              "null"
+            ]
           },
           "request_metadata_gateway_unresolved_epochs": {
             "format": "int64",
             "minimum": 0,
-            "type": "integer"
+            "type": [
+              "integer",
+              "null"
+            ]
           },
           "request_metadata_gateway_unresolved_event_lower_bound": {
             "format": "int64",
             "minimum": 0,
-            "type": "integer"
+            "type": [
+              "integer",
+              "null"
+            ]
           },
           "request_metadata_historical_uncertain_gaps": {
             "format": "int64",
             "minimum": 0,
-            "type": "integer"
+            "type": [
+              "integer",
+              "null"
+            ]
           },
           "request_metadata_reclaimed_events_total": {
             "format": "int64",
@@ -329,12 +356,18 @@
           "worker_tasks_stale": {
             "format": "int64",
             "minimum": 0,
-            "type": "integer"
+            "type": [
+              "integer",
+              "null"
+            ]
           },
           "worker_tasks_unknown": {
             "format": "int64",
             "minimum": 0,
-            "type": "integer"
+            "type": [
+              "integer",
+              "null"
+            ]
           }
         },
         "required": [
@@ -350,6 +383,9 @@
           "request_metadata_consumer",
           "request_metadata_consumer_pending_events",
           "request_metadata_consumer_lag_events",
+          "request_metadata_reclaimed_events_total",
+          "request_metadata_recovered_events_total",
+          "request_metadata_duplicate_persistence_total",
           "request_metadata_gateway_open_epochs",
           "request_metadata_gateway_unresolved_epochs",
           "request_metadata_historical_uncertain_gaps",

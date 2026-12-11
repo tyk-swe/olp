@@ -61,3 +61,31 @@ it('skips usage completeness polling when the user lacks usage permission', asyn
   expect(requested).not.toHaveBeenCalledWith('/api/v1/usage/completeness');
   expect(target.textContent).not.toContain('Usage accounting');
 });
+
+it('distinguishes unavailable diagnostics from measured zeroes', async () => {
+  serve(
+    (request) => {
+      if (new URL(request.url).pathname === '/api/v1/health/ready') {
+        return json({
+          status: 'degraded',
+          worker_tasks_stale: null,
+          media_reconciliation_pending: 0,
+          request_metadata_gateway_unresolved_epochs: null,
+          request_metadata_consumer_pending_events: null
+        });
+      }
+      return json({ items: [] });
+    },
+    ['read']
+  );
+  const { target } = mountWithState(HealthPage, undefined, { attach: true });
+  const value = (label: string) =>
+    [...target.querySelectorAll('dt')]
+      .find((term) => term.textContent?.trim() === label)
+      ?.nextElementSibling?.textContent?.trim();
+
+  await eventually(() => expect(value('Stale task checkpoints')).toBe('Unknown'));
+  expect(value('Unresolved gateway epochs')).toBe('Unknown');
+  expect(value('Pending acknowledgements')).toBe('Unknown');
+  expect(value('Pending')).toBe('0');
+});
