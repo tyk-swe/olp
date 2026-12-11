@@ -12,6 +12,7 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
 	"github.com/tyk-swe/olp/internal/gateway/pinned"
+	"github.com/tyk-swe/olp/internal/gateway/refs"
 	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/resources"
 )
@@ -64,7 +65,7 @@ func (s surface) commitRefreshedFile(ctx context.Context, owner string, res *res
 		return nil, fault.ServerError(http.StatusServiceUnavailable, "provider_resource_unavailable", "The refreshed file state could not be committed.")
 	}
 	if !adapter.Managed() {
-		return projectedFile(kernel.RewriteID(body, "id", res.ID))
+		return projectedFile(refs.RewriteID(body, "id", res.ID))
 	}
 	current := *res
 	current.State, current.Metadata, current.ExpiresAt = refreshed.State, refreshed.Metadata, refreshed.Expires
@@ -76,7 +77,7 @@ func (s surface) commitStrictFile(ctx context.Context, owner string, res *resour
 		return nil, fault.ServerError(http.StatusBadGateway, "fidelity_protocol_violation", "The provider returned an invalid native file result.")
 	}
 	exchange.CompleteRetainedControl()
-	_, contract, readErr := s.kernel.ReadDurable(ctx, res.Kind, owner, res.ID)
+	_, contract, readErr := s.kernel.Refs.ReadDurable(ctx, res.Kind, owner, res.ID)
 	if readErr != nil {
 		return nil, pinned.DurableError(readErr)
 	}
@@ -85,7 +86,7 @@ func (s surface) commitStrictFile(ctx context.Context, owner string, res *resour
 	if marshalErr != nil {
 		return nil, pinned.DurableError(marshalErr)
 	}
-	commitCtx, stopCommit := kernel.ResourceCommitContext(ctx)
+	commitCtx, stopCommit := refs.CommitContext(ctx)
 	defer stopCommit()
 	if _, _, commitErr := s.contracts.UpdateDurableContract(commitCtx, res.Kind, owner, res.ID, state, payload); commitErr != nil {
 		return nil, pinned.DurableError(commitErr)

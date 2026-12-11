@@ -12,18 +12,11 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/protocols/openai"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/gateway/events"
+	"github.com/tyk-swe/olp/internal/gateway/refs"
 	"github.com/tyk-swe/olp/internal/resources"
 )
 
 var errResponseMapping = &wire.ProtocolError{Detail: "stored response mapping failed"}
-
-type responseLocalRefusal struct{ cause error }
-
-func (e *responseLocalRefusal) Error() string {
-	return "stored response projection or persistence failed"
-}
-
-func (e *responseLocalRefusal) Unwrap() error { return e.cause }
 
 type responseStreamBinding struct {
 	attemptOrdinal int
@@ -49,7 +42,7 @@ func (binding *responseStreamBinding) mappedID(ordinal int, upstreamID string) (
 }
 
 func (s *Server) observeStreamResponseEvent(ctx context.Context, x *Call, fact *events.AttemptFact, event oif.Event) error {
-	if s.deps.Resources == nil || !responseStoreRequested(x.generation.parsed) {
+	if s.deps.Resources == nil || !refs.StoreRequested(x.generation.parsed) {
 		return nil
 	}
 	observation, lifecycle, err := openai.ObserveResponseEventUsage(event)
@@ -85,36 +78,36 @@ func (s *Server) observeStreamResponseObservation(ctx context.Context, x *Call, 
 	}
 	local := binding.localID
 	if local == "" {
-		commitCtx, stopCommit := ResourceCommitContext(ctx)
+		commitCtx, stopCommit := refs.CommitContext(ctx)
 		res, err := s.deps.Resources.GetByUpstream(commitCtx, responseNativeIdentity(x, fact, upstreamID))
 		if errors.Is(err, resources.ErrNotFound) {
 			res, err = s.putStreamResponse(commitCtx, x, fact, upstreamID, observation.Status, response)
 		}
 		stopCommit()
 		if err != nil {
-			return &responseLocalRefusal{cause: err}
+			return &refs.LocalRefusal{Cause: err}
 		}
 		local = res.ID
-		if backgroundResponseRequested(x.generation.parsed) {
+		if refs.BackgroundRequested(x.generation.parsed) {
 			if err := AttachGenerationHTTP(x, res); err != nil {
-				return &responseLocalRefusal{cause: err}
+				return &refs.LocalRefusal{Cause: err}
 			}
 			fact.GenerationUsageDeferred = true
 		}
 		binding.localID = local
 	}
-	commitCtx, stopCommit := ResourceCommitContext(ctx)
-	settleErr := s.ObserveStoredResponseUsage(commitCtx, local, observation.Status, observation.Usage, observation.Complete)
+	commitCtx, stopCommit := refs.CommitContext(ctx)
+	settleErr := s.Refs.ObserveStoredResponseUsage(commitCtx, local, observation.Status, observation.Usage, observation.Complete)
 	stopCommit()
 	if settleErr != nil {
 		s.Log.Warn("retained response observation persistence failed", "error", settleErr)
-		return &responseLocalRefusal{cause: settleErr}
+		return &refs.LocalRefusal{Cause: settleErr}
 	}
 	return nil
 }
 
 func (s *Server) mapStreamResponseFrame(ctx context.Context, x *Call, fact *events.AttemptFact, frame []byte, observe bool) ([]byte, error) {
-	if s.deps.Resources == nil || !responseStoreRequested(x.generation.parsed) {
+	if s.deps.Resources == nil || !refs.StoreRequested(x.generation.parsed) {
 		return frame, nil
 	}
 	i := bytes.Index(frame, []byte("\ndata: "))
@@ -163,34 +156,34 @@ func (s *Server) mapStreamResponseFrame(ctx context.Context, x *Call, fact *even
 	}
 	local, ok := x.generation.responseBinding.mappedID(fact.Ordinal, upstreamID)
 	if !ok {
-		return nil, &responseLocalRefusal{cause: errResponseMapping}
+		return nil, &refs.LocalRefusal{Cause: errResponseMapping}
 	}
-	projection := ResponseProjection{UpstreamID: upstreamID, LocalID: local, Route: x.Route.Slug}
+	projection := refs.ResponseProjection{UpstreamID: upstreamID, LocalID: local, Route: x.Route.Slug}
 	if x.Strict() {
 		if previous := x.previousResponse(); previous != nil {
 			projection.PreviousUpstream, projection.PreviousLocal = previous.UpstreamID, previous.ID
 		}
 	}
 	mapped, err := projection.ProjectEvent(doc, response, x.Strict(), func(upstream string) string {
-		commitCtx, stopCommit := ResourceCommitContext(ctx)
+		commitCtx, stopCommit := refs.CommitContext(ctx)
 		defer stopCommit()
-		return s.PreviousResponseLocal(commitCtx, responseNativeIdentity(x, fact, ""), x.pin, upstream)
+		return s.Refs.PreviousResponseLocal(commitCtx, responseNativeIdentity(x, fact, ""), x.pin, upstream)
 	})
 	if err != nil {
 		if !x.Strict() {
-			return nil, &responseLocalRefusal{cause: err}
+			return nil, &refs.LocalRefusal{Cause: err}
 		}
-		if _, local := errors.AsType[*responseLocalRefusal](err); local {
+		if _, local := errors.AsType[*refs.LocalRefusal](err); local {
 			return nil, err
 		}
 		return nil, errResponseMapping
 	}
-	return spliceSSEFrame(frame, i+7, mapped.Bytes()), nil
+	return refs.SpliceSSEFrame(frame, i+7, mapped.Bytes()), nil
 }
 
 func (s *Server) putStreamResponse(ctx context.Context, x *Call, fact *events.AttemptFact, upstreamID, state string, response oif.Value) (*resources.Resource, error) {
 	metadata := map[string]json.RawMessage{}
-	for _, name := range responseMetadataFields() {
+	for _, name := range refs.MetadataFields() {
 		if value, present := response.Lookup(name); present {
 			metadata[name] = value.Bytes()
 		}

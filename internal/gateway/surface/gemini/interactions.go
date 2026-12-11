@@ -11,6 +11,7 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/ingress"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
+	"github.com/tyk-swe/olp/internal/gateway/refs"
 	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/resources"
 	"github.com/tyk-swe/olp/internal/routing"
@@ -110,7 +111,7 @@ func (s interactionsSurface) storeInteraction(ctx context.Context, exchange *ker
 	if parent != nil {
 		r.ParentID = &parent.UUID
 	}
-	commitCtx, stopCommit := kernel.ResourceCommitContext(ctx)
+	commitCtx, stopCommit := refs.CommitContext(ctx)
 	defer stopCommit()
 	stored, err := s.store.PutInteractionContract(commitCtx, r, upstreamID)
 	if err == nil && deferUsage {

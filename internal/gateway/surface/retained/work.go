@@ -8,13 +8,13 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
-
 	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/domain/retained"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
 	"github.com/tyk-swe/olp/internal/gateway/pinned"
+	"github.com/tyk-swe/olp/internal/gateway/refs"
 	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/resources"
 	"github.com/tyk-swe/olp/internal/routing"
@@ -80,7 +80,7 @@ func (s surface) retainedProxy(w http.ResponseWriter, r *http.Request, work reta
 	}()
 	reply := retainedReply{w: w, x: x, surface: "openai", end: end}
 	if !authority.Policy.AllowProviderState {
-		reply.fail(kernel.ProviderStateForbidden())
+		reply.fail(refs.ProviderStateForbidden())
 		return
 	}
 	q, err := s.readRetainedWork(r, x, authority, work, reply)
@@ -209,7 +209,7 @@ func (q retainedWorkRequest) boundReference() (*resources.Resource, *fault.Error
 	}
 	bound := referenced[0]
 	for _, candidate := range referenced[1:] {
-		if !kernel.SamePin(candidate, bound) {
+		if !refs.SamePin(candidate, bound) {
 			return nil, retainedReferenceUnavailable()
 		}
 	}
@@ -224,7 +224,7 @@ func (q retainedWorkRequest) referenced() ([]*resources.Resource, *fault.Error) 
 	fileIDs := retainedFileIDs(q.source.Root())
 	files := make([]*resources.Resource, 0, len(fileIDs))
 	for _, fileID := range fileIDs {
-		resolved, _, readErr := q.server.kernel.ReadDurable(q.r.Context(), kernel.DurableKind(resources.KindFile, fileID), q.x.KeyID(), fileID)
+		resolved, _, readErr := q.server.kernel.Refs.ReadDurable(q.r.Context(), refs.DurableKind(resources.KindFile, fileID), q.x.KeyID(), fileID)
 		if readErr != nil {
 			return nil, retainedReferenceUnavailable()
 		}
@@ -242,7 +242,7 @@ func (q retainedWorkRequest) previousResponse() ([]*resources.Resource, *fault.E
 	if !isText || id == "" {
 		return nil, nil
 	}
-	resolved, _, readErr := q.server.kernel.ReadResponseResource(q.r.Context(), q.x.KeyID(), id)
+	resolved, _, readErr := q.server.kernel.Refs.ReadResponseResource(q.r.Context(), q.x.KeyID(), id)
 	if readErr != nil {
 		return nil, retainedReferenceUnavailable()
 	}

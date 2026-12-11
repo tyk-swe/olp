@@ -10,7 +10,6 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
-
 	"github.com/tyk-swe/olp/internal/connectors"
 	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
@@ -20,6 +19,7 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/ingress"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
 	"github.com/tyk-swe/olp/internal/gateway/pinned"
+	"github.com/tyk-swe/olp/internal/gateway/refs"
 	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/resources"
 	"github.com/tyk-swe/olp/internal/resources/batches"
@@ -123,8 +123,8 @@ func (s surface) batchCreateRequest(w http.ResponseWriter, r *http.Request) (bat
 	return batchCreateRequest{source: source, endpoint: endpoint, operation: operation, localFile: localFile}, nil
 }
 
-func (s surface) batchInputFile(ctx context.Context, owner, localFile string) (*resources.Resource, *kernel.DurableDocument, *fault.Error) {
-	file, contract, err := s.kernel.ReadDurable(ctx, kernel.DurableKind(resources.KindFile, localFile), owner, localFile)
+func (s surface) batchInputFile(ctx context.Context, owner, localFile string) (*resources.Resource, *refs.DurableDocument, *fault.Error) {
+	file, contract, err := s.kernel.Refs.ReadDurable(ctx, refs.DurableKind(resources.KindFile, localFile), owner, localFile)
 	if errors.Is(err, resources.ErrNotFound) {
 		return nil, nil, fault.NotFoundError("not_found", "No file with this identifier exists for this key.")
 	}
@@ -134,7 +134,7 @@ func (s surface) batchInputFile(ctx context.Context, owner, localFile string) (*
 	return file, contract, nil
 }
 
-func (s surface) planBatch(ctx context.Context, x *kernel.Call, authority keyauthority.Authority, request batchCreateRequest, file *resources.Resource, contract *kernel.DurableDocument, p *kernel.Pin, route *routing.Route) (batchPlan, *fault.Error) {
+func (s surface) planBatch(ctx context.Context, x *kernel.Call, authority keyauthority.Authority, request batchCreateRequest, file *resources.Resource, contract *refs.DurableDocument, p *kernel.Pin, route *routing.Route) (batchPlan, *fault.Error) {
 	window, e := batchCompletionWindow(request.source, p.Provider.VendorID)
 	if e != nil {
 		return batchPlan{}, e
@@ -198,11 +198,11 @@ func managedBatchShape(source oif.Document, adapter connectors.BatchAdapter) *fa
 	return nil
 }
 
-func (s surface) strictBatchAdmission(ctx context.Context, x *kernel.Call, authority keyauthority.Authority, request batchCreateRequest, file *resources.Resource, contract *kernel.DurableDocument, p *kernel.Pin) *fault.Error {
+func (s surface) strictBatchAdmission(ctx context.Context, x *kernel.Call, authority keyauthority.Authority, request batchCreateRequest, file *resources.Resource, contract *refs.DurableDocument, p *kernel.Pin) *fault.Error {
 	if refusal := strictBatchTargetRefusal(p); refusal != nil {
 		return refusal
 	}
-	if kernel.DurableKind(resources.KindFile, request.localFile) != resources.KindStrictFile || contract == nil || !authority.Policy.AllowProviderState || !s.contracts.Encrypted() {
+	if refs.DurableKind(resources.KindFile, request.localFile) != resources.KindStrictFile || contract == nil || !authority.Policy.AllowProviderState || !s.contracts.Encrypted() {
 		return fault.InvalidRequest("resource_affinity", "Strict batches require a file uploaded under the same strict route and state-enabled key.", new("input_file_id"))
 	}
 	if e := s.authorizeDurable(ctx, x, authority, file, contract, "batch", kernel.RetainedNewWork); e != nil {
@@ -214,7 +214,7 @@ func (s surface) strictBatchAdmission(ctx context.Context, x *kernel.Call, autho
 	return nil
 }
 
-func (s surface) authorizeDurable(ctx context.Context, x *kernel.Call, authority keyauthority.Authority, r *resources.Resource, doc *kernel.DurableDocument, operation string, use kernel.RetainedUse) *fault.Error {
+func (s surface) authorizeDurable(ctx context.Context, x *kernel.Call, authority keyauthority.Authority, r *resources.Resource, doc *refs.DurableDocument, operation string, use kernel.RetainedUse) *fault.Error {
 	if doc == nil {
 		return nil
 	}
@@ -245,7 +245,7 @@ func inputBatchManifest(file *resources.Resource, adapter connectors.BatchAdapte
 	return stored.Manifest, nil
 }
 
-func (s surface) planStrictBatch(x *kernel.Call, request batchCreateRequest, file *resources.Resource, contract *kernel.DurableDocument, p *kernel.Pin, route *routing.Route, plan batchPlan) (batchPlan, *fault.Error) {
+func (s surface) planStrictBatch(x *kernel.Call, request batchCreateRequest, file *resources.Resource, contract *refs.DurableDocument, p *kernel.Pin, route *routing.Route, plan batchPlan) (batchPlan, *fault.Error) {
 	template, ok := x.Snapshot().DurableTemplate(route.Slug, p.Target.ID)
 	if !ok {
 		return batchPlan{}, fault.InvalidRequest("target_capability", "The selected target has no strict batch contract.", nil)
@@ -377,7 +377,7 @@ func (s surface) acceptFilesBatch(ctx context.Context, p *kernel.Pin, request ba
 		}
 		return pinned.AcceptedBatch{UpstreamID: upstreamID, State: adoption.State, Metadata: adoption.Metadata}, nil
 	default:
-		upstreamID, valid := kernel.NativeResourceID(result, s.kernel.Config.MaxResponseBytes)
+		upstreamID, valid := refs.NativeResourceID(result, s.kernel.Config.MaxResponseBytes)
 		adoption, err := upstream.FilesMetadata(connectors.BatchOpenAI, result, p.Model, request.localFile, nil)
 		if !valid || err != nil {
 			return pinned.AcceptedBatch{}, s.pinned.BatchSubmissionUnknown(ctx, plan.id, "The provider returned a malformed batch object. The batch may have been accepted.")
@@ -395,7 +395,7 @@ func (s surface) acceptStrictBatch(ctx context.Context, p *kernel.Pin, request b
 	if err != nil {
 		return pinned.AcceptedBatch{}, s.pinned.BatchSubmissionUnknown(ctx, plan.id, "The provider returned an invalid native batch result. The batch may have been accepted.")
 	}
-	contract, err := json.Marshal(kernel.DurableDocument{
+	contract, err := json.Marshal(refs.DurableDocument{
 		Version: resources.DurableContractVersion, Source: request.source.Bytes(), Effective: plan.body,
 		Result: result, Binding: p.Model, Serving: plan.serving,
 	})

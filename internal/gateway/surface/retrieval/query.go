@@ -6,11 +6,11 @@ import (
 	"slices"
 
 	"github.com/google/uuid"
-
 	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
 	"github.com/tyk-swe/olp/internal/gateway/pinned"
+	"github.com/tyk-swe/olp/internal/gateway/refs"
 	"github.com/tyk-swe/olp/internal/retrieval"
 	"github.com/tyk-swe/olp/internal/routing"
 )
@@ -54,7 +54,7 @@ func (s surface) query(w http.ResponseWriter, r *http.Request) {
 
 func (t turn) binding() (*retrieval.Binding, *fault.Error) {
 	if !t.authority.Policy.AllowProviderState {
-		return nil, kernel.ProviderStateForbidden()
+		return nil, refs.ProviderStateForbidden()
 	}
 	id, err := uuid.Parse(t.r.PathValue("binding_id"))
 	if err != nil {

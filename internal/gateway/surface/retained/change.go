@@ -13,6 +13,7 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
 	"github.com/tyk-swe/olp/internal/gateway/pinned"
+	"github.com/tyk-swe/olp/internal/gateway/refs"
 	"github.com/tyk-swe/olp/internal/resources"
 	"github.com/tyk-swe/olp/internal/routing"
 )
@@ -117,7 +118,7 @@ func (q retainedRequest) resolve(resource *resources.Resource) (*kernel.Pin, *ro
 			return nil, nil, err
 		}
 	}
-	if kernel.RetainedUnsettled(resource.State) {
+	if refs.RetainedUnsettled(resource.State) {
 		return nil, nil, fault.ServerError(409, "submission_unknown", "Creation has not been reconciled; this request cannot be resubmitted.")
 	}
 	return pin, route, nil

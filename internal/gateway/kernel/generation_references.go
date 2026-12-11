@@ -27,7 +27,7 @@ type generationResources struct {
 }
 
 func sameGenerationAffinity(a, b *resources.Resource) bool {
-	return a != nil && b != nil && a.APIKeyID == b.APIKeyID && a.RouteSlug == b.RouteSlug && a.RouteRevisionID == b.RouteRevisionID && SamePin(a, b) && strings.TrimPrefix(ResourceModel(a), "models/") == strings.TrimPrefix(ResourceModel(b), "models/")
+	return a != nil && b != nil && a.APIKeyID == b.APIKeyID && a.RouteSlug == b.RouteSlug && a.RouteRevisionID == b.RouteRevisionID && genrefs.SamePin(a, b) && strings.TrimPrefix(genrefs.ResourceModel(a), "models/") == strings.TrimPrefix(genrefs.ResourceModel(b), "models/")
 }
 
 func (s *Server) bindGenerationReferences(ctx context.Context, x *Call) *fault.Error {
@@ -43,7 +43,7 @@ func (s *Server) bindGenerationReferences(ctx context.Context, x *Call) *fault.E
 		return fault.ServerError(http.StatusServiceUnavailable, "provider_state_unavailable", "Provider resource authority is unavailable.")
 	}
 	if len(refs) > 0 && !x.authority.Policy.AllowProviderState {
-		return ProviderStateForbidden()
+		return genrefs.ProviderStateForbidden()
 	}
 	x.mode = "unary"
 	if parsed.Stream {
@@ -68,7 +68,7 @@ func (s *Server) bindGenerationReferences(ctx context.Context, x *Call) *fault.E
 	var changes []oif.Change
 	for _, ref := range refs {
 		var resource *resources.Resource
-		var durable *DurableDocument
+		var durable *genrefs.DurableDocument
 		localID := ref.ID
 		if ref.Kind == "context_cache" {
 			// Gemini SDKs normalize resource names before generation, including
@@ -76,11 +76,11 @@ func (s *Server) bindGenerationReferences(ctx context.Context, x *Call) *fault.E
 			localID = strings.TrimPrefix(localID, "cachedContents/")
 		}
 		if ref.Kind == resources.KindFile {
-			resource, durable, err = s.ReadDurable(ctx, DurableKind(resources.KindFile, ref.ID), x.keyID, ref.ID)
+			resource, durable, err = s.Refs.ReadDurable(ctx, genrefs.DurableKind(resources.KindFile, ref.ID), x.keyID, ref.ID)
 		} else {
 			resource, err = s.deps.Resources.Get(ctx, ref.Kind, x.keyID, localID)
 		}
-		if err != nil || resource == nil || resource.RouteSlug != parsed.Route || RetainedUnsettled(resource.State) || resource.State == resources.StateDeleted || resource.ExpiresAt != nil && !resource.ExpiresAt.After(s.Now()) {
+		if err != nil || resource == nil || resource.RouteSlug != parsed.Route || genrefs.RetainedUnsettled(resource.State) || resource.State == resources.StateDeleted || resource.ExpiresAt != nil && !resource.ExpiresAt.After(s.Now()) {
 			return fault.InvalidRequest("invalid_resource_reference", "The resource is unavailable to this key and model.", &ref.Pointer)
 		}
 		if ref.Kind != resources.KindFile && (resource.ContractVersion == nil || *resource.ContractVersion != retained.Revision) {
@@ -118,7 +118,7 @@ func (s *Server) bindGenerationReferences(ctx context.Context, x *Call) *fault.E
 		}
 		bindings.resolved[ref.Pointer] = resource.UpstreamID
 		bindings.bound[ref.Kind+"\x00"+resource.UpstreamID] = resource
-		changes = append(changes, oif.Change{Pointer: ref.Pointer, Value: QuotedResponseID(resource.UpstreamID), Origin: oif.ResourceBinding, Reason: "verified generation resource authority"})
+		changes = append(changes, oif.Change{Pointer: ref.Pointer, Value: genrefs.QuotedResponseID(resource.UpstreamID), Origin: oif.ResourceBinding, Reason: "verified generation resource authority"})
 		if ref.Kind == "conversation" {
 			x.providerState = true
 		}

@@ -16,6 +16,7 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
 	"github.com/tyk-swe/olp/internal/gateway/pinned"
+	"github.com/tyk-swe/olp/internal/gateway/refs"
 	"github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/resources"
 	"github.com/tyk-swe/olp/internal/routing"
@@ -46,7 +47,7 @@ func (s surface) retainedLifecycle(w http.ResponseWriter, r *http.Request, e ret
 	}()
 	reply := retainedReply{w: w, x: x, action: e.Action, surface: e.Surface, end: end}
 	if !authority.Policy.AllowProviderState {
-		reply.fail(kernel.ProviderStateForbidden())
+		reply.fail(refs.ProviderStateForbidden())
 		return
 	}
 	if err := agentQuery(r.URL.Query(), e.Action == "list"); err != nil {
@@ -197,7 +198,7 @@ func (q agentRequest) baseAgent(route *routing.Route) (*resources.Resource, *fau
 	}
 	id, _ := value.Text()
 	base, err := q.server.store.Get(q.r.Context(), "agent_resource", q.x.KeyID(), id)
-	if err != nil || base.RouteSlug != route.Slug || base.RouteRevisionID != route.RevisionID || kernel.RetainedUnsettled(base.State) || base.ContractVersion == nil || *base.ContractVersion != retained.Revision {
+	if err != nil || base.RouteSlug != route.Slug || base.RouteRevisionID != route.RevisionID || refs.RetainedUnsettled(base.State) || base.ContractVersion == nil || *base.ContractVersion != retained.Revision {
 		return nil, retainedReferenceUnavailable()
 	}
 	return base, nil
@@ -206,7 +207,7 @@ func (q agentRequest) baseAgent(route *routing.Route) (*resources.Resource, *fau
 func (q agentRequest) bindBase(pin *kernel.Pin, route *routing.Route) ([]byte, *fault.Error) {
 	bound, err := retained.Rewrite(q.source, map[string]string{"base_agent": "agent_resource"}, func(kind, id string) (string, error) {
 		base, getErr := q.server.store.Get(q.r.Context(), kind, q.x.KeyID(), id)
-		if getErr != nil || !pinned.RetainedAffinity(base, pin, route) || kernel.RetainedUnsettled(base.State) {
+		if getErr != nil || !pinned.RetainedAffinity(base, pin, route) || refs.RetainedUnsettled(base.State) {
 			return "", resources.ErrNotFound
 		}
 		return base.UpstreamID, nil
@@ -303,7 +304,7 @@ func (q agentRequest) resolve(resource *resources.Resource) (*kernel.Pin, *routi
 			return pin, nil, err
 		}
 	}
-	if kernel.RetainedUnsettled(resource.State) {
+	if refs.RetainedUnsettled(resource.State) {
 		return pin, nil, fault.ServerError(409, "submission_unknown", "Creation has not been reconciled; this request cannot be resubmitted.")
 	}
 	return pin, route, nil
@@ -326,7 +327,7 @@ func (q agentRequest) exchange(ctx context.Context, pin *kernel.Pin, endpoint st
 		q.reply.fail(fault.ServerError(502, "provider_protocol_error", "The provider returned an unsupported resource response."))
 		return
 	}
-	commitCtx, cancel := kernel.ResourceCommitContext(ctx)
+	commitCtx, cancel := refs.CommitContext(ctx)
 	defer cancel()
 	if e.Action == "delete" {
 		q.forget(commitCtx, native, resource)
@@ -373,7 +374,7 @@ func (q agentRequest) forget(ctx context.Context, native *kernel.PinnedResponse,
 }
 
 func (q agentRequest) keep(ctx context.Context, native *kernel.PinnedResponse, response []byte, resource *resources.Resource, creation *resources.Lifecycle) (*resources.Resource, retained.PreparedRewrite, *fault.Error) {
-	nativeID, valid := kernel.NativeResourceID(response, pinned.RetainedBodyLimit)
+	nativeID, valid := refs.NativeResourceID(response, pinned.RetainedBodyLimit)
 	if !valid {
 		return nil, retained.PreparedRewrite{}, fault.ServerError(502, "provider_protocol_error", "The provider response omitted a valid resource identity.")
 	}

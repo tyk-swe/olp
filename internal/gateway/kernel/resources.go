@@ -2,7 +2,6 @@ package kernel
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -13,6 +12,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/quota"
+	"github.com/tyk-swe/olp/internal/gateway/refs"
 	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/providers/invoke"
 	"github.com/tyk-swe/olp/internal/resources"
@@ -20,14 +20,6 @@ import (
 )
 
 const StateRouteHeader = "X-OLP-Route"
-
-// Once a provider has accepted durable work, its owner mapping must outlive
-// a client disconnect. Persistence still has a short independent deadline.
-const ResourceCommitTimeout = 5 * time.Second
-
-func ResourceCommitContext(ctx context.Context) (context.Context, context.CancelFunc) {
-	return context.WithTimeout(context.WithoutCancel(ctx), ResourceCommitTimeout)
-}
 
 const maxResourceList = 100
 
@@ -72,14 +64,6 @@ func stateQualified(p *routing.Provider, model, operation, mode string) bool {
 
 func ResourceURL(cfg connectors.Config, model, path string, query url.Values) (string, error) {
 	return cfg.ResourceURL(model, path, query)
-}
-
-func ResourceModel(res *resources.Resource) string {
-	var meta struct {
-		UpstreamModel string `json:"upstream_model"`
-	}
-	_ = json.Unmarshal(res.Metadata, &meta)
-	return meta.UpstreamModel
 }
 
 func (s *Server) SelectPin(ctx context.Context, x *Call, route *routing.Route, operation, mode string) (*Pin, *fault.Error) {
@@ -132,7 +116,7 @@ func (s *Server) SelectBoundPinSurface(ctx context.Context, x *Call, route *rout
 			attempt := routing.Attempt{ProviderID: p.ID, UpstreamModel: t.ProviderModel}
 			for i := range p.Slots {
 				slot := &p.Slots[i]
-				if bound != nil && (bound.SlotID != slot.ID || !SameCredential(bound.CredentialID, slot.CredentialID)) {
+				if bound != nil && (bound.SlotID != slot.ID || !refs.SameCredential(bound.CredentialID, slot.CredentialID)) {
 					continue
 				}
 				if qualifiesSlot(&p, slot, t.ProviderModel) && s.slotAvailable(x, attempt, &p, slot) && !s.health.Cooling(ctx, p.ID, slot) {
@@ -177,7 +161,7 @@ func (s *Server) SelectBoundPinSurface(ctx context.Context, x *Call, route *rout
 	}
 	for i := range provider.Slots {
 		slot := &provider.Slots[i]
-		if bound != nil && (bound.SlotID != slot.ID || !SameCredential(bound.CredentialID, slot.CredentialID)) {
+		if bound != nil && (bound.SlotID != slot.ID || !refs.SameCredential(bound.CredentialID, slot.CredentialID)) {
 			continue
 		}
 		if !qualifiesSlot(&provider, slot, attempt.UpstreamModel) {

@@ -1,4 +1,4 @@
-package kernel
+package refs
 
 import (
 	"context"
@@ -55,12 +55,12 @@ func validDurableDocument(doc DurableDocument, r *resources.Resource) bool {
 	return true
 }
 
-func (s *Server) ReadDurable(ctx context.Context, kind, owner, id string) (*resources.Resource, *DurableDocument, error) {
+func (s *Service) ReadDurable(ctx context.Context, kind, owner, id string) (*resources.Resource, *DurableDocument, error) {
 	if kind != resources.KindStrictBatch && kind != resources.KindStrictFile {
-		r, err := s.deps.Resources.Get(ctx, kind, owner, id)
+		r, err := s.store.Get(ctx, kind, owner, id)
 		return r, nil, err
 	}
-	r, payload, err := s.deps.Contracts.ReadDurableContract(ctx, kind, owner, id)
+	r, payload, err := s.contracts.ReadDurableContract(ctx, kind, owner, id)
 	if err != nil {
 		return nil, nil, err
 	}

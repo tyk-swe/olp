@@ -22,6 +22,7 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/health"
 	"github.com/tyk-swe/olp/internal/gateway/ingress"
 	"github.com/tyk-swe/olp/internal/gateway/quota"
+	"github.com/tyk-swe/olp/internal/gateway/refs"
 	"github.com/tyk-swe/olp/internal/gateway/respcache"
 	"github.com/tyk-swe/olp/internal/gateway/workflow"
 	"github.com/tyk-swe/olp/internal/guardrails"
@@ -137,6 +138,7 @@ type Server struct {
 type Core struct {
 	deps     Dependencies
 	recorder *events.Recorder
+	Refs     *refs.Service
 	guards   *guardeval.Binder
 
 	Log         *slog.Logger
@@ -191,6 +193,7 @@ func NewCore(deps Dependencies, cfg Config) *Core {
 		Now:         time.Now,
 		deps:        normalized,
 	}
+	server.Refs = refs.New(deps.Resources, deps.Contracts, deps.Retained, deps.Admission, func() time.Time { return server.Now() }, log, config.MaxResponseBytes, config.MaxEventBytes)
 	server.health = health.New(func() time.Time { return server.Now() }, deps.Runtime, deps.Admission.Fleet(), log)
 	return server
 }

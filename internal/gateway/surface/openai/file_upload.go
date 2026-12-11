@@ -16,6 +16,7 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
 	"github.com/tyk-swe/olp/internal/gateway/pinned"
+	"github.com/tyk-swe/olp/internal/gateway/refs"
 	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/platform/staging"
 	"github.com/tyk-swe/olp/internal/resources"
@@ -111,7 +112,7 @@ func uploadRoute(r *http.Request, x *kernel.Call) (*routing.Route, *fault.Error)
 
 func (s surface) admitUpload(x *kernel.Call, authority keyauthority.Authority, route *routing.Route) *fault.Error {
 	if x.Strict() && !authority.Policy.AllowProviderState {
-		return kernel.ProviderStateForbidden()
+		return refs.ProviderStateForbidden()
 	}
 	if !authority.Allows("inference", route.Slug, route.ProjectID, s.kernel.Now()) {
 		return fault.PermissionError("route_forbidden", "This API key is not allowed to use the model `"+route.Slug+"`.")
@@ -136,7 +137,7 @@ func (s surface) uploadBatchFile(w http.ResponseWriter, r *http.Request, x *kern
 		return
 	}
 	if x.Strict() && !s.contracts.Encrypted() {
-		s.kernel.Refuse(x, w, kernel.ProviderStateForbidden())
+		s.kernel.Refuse(x, w, refs.ProviderStateForbidden())
 		return
 	}
 	source, e := readStrictUploadSource(x, r, form, fields)
@@ -204,9 +205,9 @@ func malformedFileObject() *fault.Error {
 }
 
 type strictSourceField struct {
-	Name  string               `json:"name"`
-	Value string               `json:"value,omitempty"`
-	Asset *kernel.DurableAsset `json:"asset,omitempty"`
+	Name  string             `json:"name"`
+	Value string             `json:"value,omitempty"`
+	Asset *refs.DurableAsset `json:"asset,omitempty"`
 }
 
 func readStrictUploadSource(x *kernel.Call, r *http.Request, form *staging.Form, fields uploadFields) (strictUploadSource, *fault.Error) {
@@ -225,7 +226,7 @@ func readStrictUploadSource(x *kernel.Call, r *http.Request, form *staging.Form,
 			ordered[i] = strictSourceField{Name: part.Name, Value: string(text)}
 			continue
 		}
-		ordered[i] = strictSourceField{Name: part.Name, Asset: &kernel.DurableAsset{SHA256: file.Digest, Filename: file.Filename, ContentType: file.ContentType, Size: file.Size}}
+		ordered[i] = strictSourceField{Name: part.Name, Asset: &refs.DurableAsset{SHA256: file.Digest, Filename: file.Filename, ContentType: file.ContentType, Size: file.Size}}
 	}
 	return strictUploadSource{document: kernel.MustJSON(ordered), fileFirst: parts[0].Name == "file"}, nil
 }
@@ -307,7 +308,7 @@ func (u batchFileUpload) send(ctx context.Context, sending providerUpload) (prov
 		}
 		return providerFile{body: body, upstreamID: upstreamID, exchange: resp.Exchange}, nil
 	}
-	upstreamID, valid := kernel.NativeResourceID(body, s.Config.MaxResponseBytes)
+	upstreamID, valid := refs.NativeResourceID(body, s.Config.MaxResponseBytes)
 	if !valid {
 		return providerFile{}, malformedFileObject()
 	}
@@ -322,7 +323,7 @@ func (u batchFileUpload) keep(ctx context.Context, manifest batch.Manifest, cont
 		return nil, malformedFileObject()
 	}
 	sent.exchange.Complete(kernel.ClassSuccess)
-	commitCtx, stopCommit := kernel.ResourceCommitContext(ctx)
+	commitCtx, stopCommit := refs.CommitContext(ctx)
 	defer stopCommit()
 	if !u.x.Strict() {
 		kept, err := u.store.Put(commitCtx, u.resource(resources.KindFile, sent.upstreamID, state, metadata, expires, nil))
@@ -332,8 +333,8 @@ func (u batchFileUpload) keep(ctx context.Context, manifest batch.Manifest, cont
 		return kept, nil
 	}
 	file, version := u.fields.file, resources.DurableContractVersion
-	payload, err := json.Marshal(kernel.DurableDocument{Version: version, Source: u.source.document, Result: sent.body, Binding: p.Model, Serving: contract.serving,
-		Asset: &kernel.DurableAsset{SHA256: file.Digest, Filename: file.Filename, ContentType: file.ContentType, Size: file.Size, Endpoint: contract.endpoint, ItemCount: contract.items}})
+	payload, err := json.Marshal(refs.DurableDocument{Version: version, Source: u.source.document, Result: sent.body, Binding: p.Model, Serving: contract.serving,
+		Asset: &refs.DurableAsset{SHA256: file.Digest, Filename: file.Filename, ContentType: file.ContentType, Size: file.Size, Endpoint: contract.endpoint, ItemCount: contract.items}})
 	if err != nil {
 		return nil, pinned.DurableError(err)
 	}
@@ -376,5 +377,5 @@ func (u batchFileUpload) object(ctx context.Context, body []byte, kept *resource
 	if u.adapter.Managed() {
 		return u.fileObject(ctx, kept)
 	}
-	return kernel.RewriteID(body, "id", kept.ID)
+	return refs.RewriteID(body, "id", kept.ID)
 }

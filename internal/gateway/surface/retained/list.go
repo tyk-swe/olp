@@ -14,6 +14,7 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
 	"github.com/tyk-swe/olp/internal/gateway/pinned"
+	"github.com/tyk-swe/olp/internal/gateway/refs"
 	"github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/resources"
 )
@@ -208,7 +209,7 @@ func (l retainedListing) advance(ctx context.Context, from retainedScan, target 
 
 func (l retainedListing) candidate(ctx context.Context, resource *resources.Resource) (pinned.RetainedListEntry, bool, *fault.Error) {
 	s, x := l.server, l.x
-	if kernel.RetainedUnsettled(resource.State) || resource.ContractVersion == nil || *resource.ContractVersion != retained.Revision {
+	if refs.RetainedUnsettled(resource.State) || resource.ContractVersion == nil || *resource.ContractVersion != retained.Revision {
 		return pinned.RetainedListEntry{}, false, nil
 	}
 	p, route, resolveErr := s.kernel.ResolveResource(ctx, x, l.authority, resource, l.endpoint.Operation, kernel.RetainedRetrieval)
@@ -362,7 +363,7 @@ func retainedNames(e retained.Endpoint, body []byte, upstreamID string) bool {
 func (l retainedListing) commit(ctx context.Context, resource *resources.Resource, accepted retainedAccepted) *fault.Error {
 	s := l.server
 	object := retained.Endpoint{Family: l.endpoint.Family, Action: "get"}
-	commitCtx, commitCancel := kernel.ResourceCommitContext(ctx)
+	commitCtx, commitCancel := refs.CommitContext(ctx)
 	defer commitCancel()
 	if err := s.persistResult(commitCtx, resource, object, accepted.source); err != nil {
 		return fault.ServerError(503, "provider_state_unavailable", "Resource billing metadata could not be committed.")

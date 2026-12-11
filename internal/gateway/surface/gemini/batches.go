@@ -10,13 +10,13 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
-
 	"github.com/tyk-swe/olp/internal/domain/protocols/gemini"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	managedbatch "github.com/tyk-swe/olp/internal/gateway/batch"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
 	"github.com/tyk-swe/olp/internal/gateway/pinned"
+	"github.com/tyk-swe/olp/internal/gateway/refs"
 	"github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/resources"
 	"github.com/tyk-swe/olp/internal/resources/batches/upstream"
@@ -35,7 +35,7 @@ func (s stateSurface) mapUpstreamFile(ctx context.Context, owner *resources.Reso
 		return nil, err
 	}
 	metadata := map[string]json.RawMessage{}
-	metadata["upstream_model"] = kernel.MustJSON(kernel.ResourceModel(owner))
+	metadata["upstream_model"] = kernel.MustJSON(refs.ResourceModel(owner))
 	metadata["name"] = kernel.MustJSON(upstreamName)
 	resource := &resources.Resource{
 		Kind: resources.KindGeminiFile, APIKeyID: owner.APIKeyID, RouteSlug: owner.RouteSlug,
@@ -48,7 +48,7 @@ func (s stateSurface) mapUpstreamFile(ctx context.Context, owner *resources.Reso
 		expires := *owner.ExpiresAt
 		resource.ExpiresAt = &expires
 	}
-	commitCtx, stop := kernel.ResourceCommitContext(ctx)
+	commitCtx, stop := refs.CommitContext(ctx)
 	defer stop()
 	created, err := s.store.Put(commitCtx, resource)
 	if err == nil {
@@ -140,7 +140,7 @@ func (s stateSurface) relayBatch(w http.ResponseWriter, r *http.Request, use ker
 			exchange.Interrupt(kernel.ClassProtocol, true)
 			return projectionError(managedbatch.ErrGeminiBatchFidelity)
 		}
-		object, metadata, metadataErr := settleResult(exchange, body, batch, kernel.ResourceModel(resource), names)
+		object, metadata, metadataErr := settleResult(exchange, body, batch, refs.ResourceModel(resource), names)
 		if metadataErr != nil {
 			return projectionError(managedbatch.ErrGeminiBatchFidelity)
 		}

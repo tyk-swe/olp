@@ -12,6 +12,7 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/events"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/guardeval"
+	"github.com/tyk-swe/olp/internal/gateway/refs"
 	"github.com/tyk-swe/olp/internal/platform/telemetry"
 	"github.com/tyk-swe/olp/internal/platform/upstream"
 	"github.com/tyk-swe/olp/internal/providers/invoke"
@@ -113,7 +114,7 @@ func (s *Server) newAttemptRun(ctx context.Context, x *Call, a routing.Attempt, 
 	fact := started
 	resolved := x.resolvedGenerationResources()
 	conversationBound := resolved["/conversation"] != "" || resolved["/conversation/id"] != ""
-	retained := x.family == wire.Responses && x.providerState && (responseStoreRequested(x.generation.parsed) || conversationBound)
+	retained := x.family == wire.Responses && x.providerState && (refs.StoreRequested(x.generation.parsed) || conversationBound)
 	atMostOnce := fact.Interaction != nil || retained
 	state := &attemptState{parent: ctx, classifier: upstream.Classifier{ContextWindow: true, AtMostOnce: atMostOnce, Declared: connector.Classification()}}
 	traced, trace := x.request.trace.Attempt(ctx, string(provider.Kind), a.ProviderRevisionID, a.UpstreamModel)

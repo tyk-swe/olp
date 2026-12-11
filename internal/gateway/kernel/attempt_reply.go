@@ -9,6 +9,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/gateway/events"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
+	"github.com/tyk-swe/olp/internal/gateway/refs"
 	"github.com/tyk-swe/olp/internal/guardrails"
 	"github.com/tyk-swe/olp/internal/platform/upstream"
 	"github.com/tyk-swe/olp/internal/providers/invoke"
@@ -70,7 +71,7 @@ func (run attemptRun) readContract(plan attemptPlan, native *wire.Completion) (*
 	model, _ := json.Marshal(x.named().Slug)
 	published, err := oif.Apply(source, []oif.Change{{Pointer: "/model", Value: string(model), Origin: oif.IdentityBinding, Reason: "published response model"}})
 	if err != nil {
-		return native, &responseLocalRefusal{cause: err}
+		return native, &refs.LocalRefusal{Cause: err}
 	}
 	native.Body = published.Bytes()
 	return native, nil
@@ -153,7 +154,7 @@ func (run attemptRun) failed(reply attemptReply, status int, err error) (attempt
 			return reply, &attemptEnd{class: st.classify(err, reply.committed), failure: f, delivered: delivered}
 		}
 	}
-	_, localMapping := errors.AsType[*responseLocalRefusal](err)
+	_, localMapping := errors.AsType[*refs.LocalRefusal](err)
 	if localMapping || openai.IsResponseProjectionError(err) {
 		return run.refusedLocally(reply, f)
 	}

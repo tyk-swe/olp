@@ -11,6 +11,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/protocols/openai"
 	"github.com/tyk-swe/olp/internal/gateway/events"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
+	"github.com/tyk-swe/olp/internal/gateway/refs"
 	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/resources"
 )
@@ -24,18 +25,18 @@ type providerResponse struct {
 }
 
 func readProviderResponse(body []byte, upstreamModel string) (providerResponse, bool) {
-	upstreamID, ok := upstreamString(body, "id")
+	upstreamID, ok := refs.UpstreamString(body, "id")
 	if !ok || len(upstreamID) > 512 {
 		return providerResponse{}, false
 	}
 	state := "created"
-	if status, ok := upstreamString(body, "status"); ok {
+	if status, ok := refs.UpstreamString(body, "status"); ok {
 		state = status
 	}
 	metadata := map[string]json.RawMessage{}
 	var obj map[string]json.RawMessage
 	if json.Unmarshal(body, &obj) == nil {
-		for _, name := range responseMetadataFields() {
+		for _, name := range refs.MetadataFields() {
 			if raw, present := obj[name]; present {
 				metadata[name] = raw
 			}
@@ -57,7 +58,7 @@ func readProviderResponse(body []byte, upstreamModel string) (providerResponse, 
 }
 
 func (s *Server) mapStoredResponse(ctx context.Context, x *Call, authority keyauthority.Authority, body []byte) ([]byte, *fault.Error) {
-	if s.deps.Resources == nil || len(x.facts) == 0 || !responseStoreRequested(x.generation.parsed) {
+	if s.deps.Resources == nil || len(x.facts) == 0 || !refs.StoreRequested(x.generation.parsed) {
 		return body, nil
 	}
 	fact := x.facts[len(x.facts)-1]
@@ -65,7 +66,7 @@ func (s *Server) mapStoredResponse(ctx context.Context, x *Call, authority keyau
 	if !ok {
 		return nil, fault.ServerError(http.StatusBadGateway, "upstream_error", "The provider returned a malformed response object.")
 	}
-	commitCtx, stopCommit := ResourceCommitContext(ctx)
+	commitCtx, stopCommit := refs.CommitContext(ctx)
 	defer stopCommit()
 	if x.Strict() {
 		return s.storeStrictResponse(commitCtx, x, &fact, created)
@@ -89,11 +90,11 @@ func (s *Server) storeStrictResponse(ctx context.Context, x *Call, fact *events.
 	if parseErr != nil {
 		return nil, fault.ServerError(http.StatusBadGateway, "fidelity_protocol_violation", "The provider returned a malformed response object.")
 	}
-	projection := ResponseProjection{UpstreamID: created.upstreamID, LocalID: res.ID, Route: x.Route.Slug}
+	projection := refs.ResponseProjection{UpstreamID: created.upstreamID, LocalID: res.ID, Route: x.Route.Slug}
 	if previous := x.previousResponse(); previous != nil {
 		projection.PreviousUpstream, projection.PreviousLocal = previous.UpstreamID, previous.ID
 	}
-	mapped, err := projection.project(doc, "")
+	mapped, err := projection.Project(doc, "")
 	if err != nil {
 		return nil, fault.ServerError(http.StatusBadGateway, "fidelity_protocol_violation", "The provider returned an unbound response identity.")
 	}
@@ -134,9 +135,9 @@ func (s *Server) storeResponse(ctx context.Context, x *Call, authority keyauthor
 			return nil, e
 		}
 	}
-	out, err := RewriteID(created.body, "id", res.ID)
+	out, err := refs.RewriteID(created.body, "id", res.ID)
 	if err == nil {
-		out, err = s.MapPreviousResponse(ctx, out, identity, x.pin)
+		out, err = s.Refs.MapPreviousResponse(ctx, out, identity, x.pin)
 	}
 	if err != nil {
 		return nil, fault.ServerError(http.StatusBadGateway, "upstream_error", "The provider returned a malformed response object.")
@@ -155,5 +156,5 @@ func (s *Server) deferResponseUsage(ctx context.Context, x *Call, res *resources
 	if err != nil {
 		return fault.ServerError(http.StatusBadGateway, "fidelity_protocol_violation", "The provider returned malformed response usage.")
 	}
-	return s.ObserveStoredResponseUsage(ctx, res.ID, observation.Status, observation.Usage, observation.Complete)
+	return s.Refs.ObserveStoredResponseUsage(ctx, res.ID, observation.Status, observation.Usage, observation.Complete)
 }

@@ -12,6 +12,7 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
 	"github.com/tyk-swe/olp/internal/gateway/pinned"
+	"github.com/tyk-swe/olp/internal/gateway/refs"
 	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/resources"
 )
@@ -88,14 +89,14 @@ func (s surface) uploadFile(w http.ResponseWriter, r *http.Request) {
 		s.kernel.Refuse(x, w, fault.ServerError(http.StatusBadGateway, "upstream_error", "The provider response could not be read."))
 		return
 	}
-	upstreamID, valid := kernel.NativeResourceID(body, s.kernel.Config.MaxResponseBytes)
+	upstreamID, valid := refs.NativeResourceID(body, s.kernel.Config.MaxResponseBytes)
 	if !valid {
 		s.kernel.Refuse(x, w, fault.ServerError(http.StatusBadGateway, "upstream_error", "The provider returned a malformed file object."))
 		return
 	}
 	metadata, state, expires := fileMetadata(body, p.Model)
 	resp.Exchange.Complete(kernel.ClassSuccess)
-	commitCtx, stopCommit := kernel.ResourceCommitContext(ctx)
+	commitCtx, stopCommit := refs.CommitContext(ctx)
 	defer stopCommit()
 	res, putErr := s.store.Put(commitCtx, &resources.Resource{
 		Kind: resources.KindAnthropicFile, APIKeyID: authority.ID, RouteSlug: route.Slug,
@@ -107,7 +108,7 @@ func (s surface) uploadFile(w http.ResponseWriter, r *http.Request) {
 		s.kernel.Refuse(x, w, fault.ServerError(http.StatusInternalServerError, "internal_error", "The file mapping could not be stored."))
 		return
 	}
-	out, _ := kernel.RewriteID(body, "id", res.ID)
+	out, _ := refs.RewriteID(body, "id", res.ID)
 	s.kernel.WriteStateJSON(w, x, out, resp.Exchange)
 }
 
@@ -135,7 +136,7 @@ func (s surface) getFile(w http.ResponseWriter, r *http.Request) {
 		if e != nil {
 			return e
 		}
-		upstreamID, valid := kernel.NativeResourceID(body, s.kernel.Config.MaxResponseBytes)
+		upstreamID, valid := refs.NativeResourceID(body, s.kernel.Config.MaxResponseBytes)
 		if !valid || upstreamID != res.UpstreamID {
 			return fault.ServerError(http.StatusBadGateway, "upstream_error", "The provider returned a mismatched file identity.")
 		}
@@ -146,7 +147,7 @@ func (s surface) getFile(w http.ResponseWriter, r *http.Request) {
 		}
 		res.Metadata = metadata
 
-		out, err := kernel.RewriteID(body, "id", res.ID)
+		out, err := refs.RewriteID(body, "id", res.ID)
 		if err != nil {
 			return fault.ServerError(http.StatusBadGateway, "upstream_error", "The provider returned a malformed file object.")
 		}

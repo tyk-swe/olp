@@ -14,6 +14,7 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
 	"github.com/tyk-swe/olp/internal/gateway/pinned"
+	"github.com/tyk-swe/olp/internal/gateway/refs"
 	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/resources"
 	"github.com/tyk-swe/olp/internal/resources/batches/upstream"
@@ -22,14 +23,14 @@ import (
 
 func (s surface) batchCall(w http.ResponseWriter, r *http.Request, use kernel.RetainedUse, op func(context.Context, *kernel.Call, keyauthority.Authority, *resources.Resource, *kernel.Pin, *routing.Route) *fault.Error) {
 	lookup := pinned.ResourceLookup{
-		Kind: kernel.DurableKind(resources.KindBatch, r.PathValue("id")), ID: r.PathValue("id"),
+		Kind: refs.DurableKind(resources.KindBatch, r.PathValue("id")), ID: r.PathValue("id"),
 		Missing: "No batch with this identifier exists for this key.", Unreadable: "The batch mapping could not be read.",
 	}
 	s.pinned.ServeResource(w, r, wire.Batch, false, s.kernel.StateBegin, func(ctx context.Context, x *kernel.Call, key keyauthority.Authority) (pinned.ResourceTarget, *fault.Error) {
 		if lookup.Kind == resources.KindStrictBatch && !key.Policy.AllowProviderState {
-			return pinned.ResourceTarget{}, kernel.ProviderStateForbidden()
+			return pinned.ResourceTarget{}, refs.ProviderStateForbidden()
 		}
-		resource, contract, err := s.kernel.ReadDurable(ctx, lookup.Kind, key.ID, lookup.ID)
+		resource, contract, err := s.kernel.Refs.ReadDurable(ctx, lookup.Kind, key.ID, lookup.ID)
 		if err != nil {
 			return pinned.ResourceTarget{}, lookup.Fault(err)
 		}
@@ -70,7 +71,7 @@ func (s surface) listBatches(w http.ResponseWriter, r *http.Request) {
 	ids := make([]string, 0, len(rows))
 	for _, row := range rows {
 		if row.Kind == resources.KindStrictBatch {
-			_, contract, readErr := s.kernel.ReadDurable(r.Context(), row.Kind, authority.ID, row.ID)
+			_, contract, readErr := s.kernel.Refs.ReadDurable(r.Context(), row.Kind, authority.ID, row.ID)
 			if readErr != nil || s.authorizeDurable(r.Context(), x, authority, row, contract, "batch", kernel.RetainedHousekeeping) != nil {
 				s.kernel.Refuse(x, w, fault.ServerError(http.StatusServiceUnavailable, "provider_resource_unavailable", "A batch in this list is unavailable."))
 				return
@@ -165,7 +166,7 @@ func (s surface) batchRefresh(ctx context.Context, x *kernel.Call, res *resource
 	}
 	commitCtx, stopCommit := ctx, func() {}
 	if method == http.MethodPost {
-		commitCtx, stopCommit = kernel.ResourceCommitContext(ctx)
+		commitCtx, stopCommit = refs.CommitContext(ctx)
 	}
 	defer stopCommit()
 	current := *res
@@ -214,7 +215,7 @@ func refreshBatchMetadata(res *resources.Resource, adapter connectors.BatchAdapt
 		if upstreamID != res.UpstreamID {
 			return refreshedBatch{}, malformed
 		}
-		adoption, err := upstream.FilesMetadata(adapter, projected, kernel.ResourceModel(res), record.LocalInputFileID, record.Metadata)
+		adoption, err := upstream.FilesMetadata(adapter, projected, refs.ResourceModel(res), record.LocalInputFileID, record.Metadata)
 		if err != nil {
 			return refreshedBatch{}, malformed
 		}
@@ -223,7 +224,7 @@ func refreshBatchMetadata(res *resources.Resource, adapter connectors.BatchAdapt
 		if res.Kind != resources.KindStrictBatch && !retainedIdentityMatches(result, res.UpstreamID, maxBytes) {
 			return refreshedBatch{}, malformed
 		}
-		adoption, err := upstream.FilesMetadata(connectors.BatchOpenAI, result, kernel.ResourceModel(res), record.LocalInputFileID, nil)
+		adoption, err := upstream.FilesMetadata(connectors.BatchOpenAI, result, refs.ResourceModel(res), record.LocalInputFileID, nil)
 		if err != nil {
 			return refreshedBatch{}, malformed
 		}
@@ -240,7 +241,7 @@ func refreshGeminiManagedBatch(res *resources.Resource, result []byte) (refreshe
 	if err != nil {
 		return refreshedBatch{}, fault.ServerError(http.StatusBadGateway, "fidelity_protocol_violation", "The stored Gemini batch could not be projected.")
 	}
-	managed, err := managedbatch.GeminiBatchMetadata(result, kernel.ResourceModel(res), base)
+	managed, err := managedbatch.GeminiBatchMetadata(result, refs.ResourceModel(res), base)
 	if errors.Is(err, managedbatch.ErrGeminiManagedBatchState) {
 		return refreshedBatch{}, fault.ServerError(http.StatusBadGateway, "fidelity_protocol_violation", "The provider returned an unknown Gemini batch status.")
 	}
@@ -255,7 +256,7 @@ func (s surface) commitStrictBatchRefresh(ctx, commitCtx context.Context, exchan
 	if err != nil {
 		return fault.ServerError(http.StatusBadGateway, "fidelity_protocol_violation", "The provider returned an invalid native batch result.")
 	}
-	_, contract, err := s.kernel.ReadDurable(ctx, res.Kind, res.APIKeyID, res.ID)
+	_, contract, err := s.kernel.Refs.ReadDurable(ctx, res.Kind, res.APIKeyID, res.ID)
 	if err != nil {
 		exchange.Interrupt(kernel.ClassProtocol, true)
 		return pinned.DurableError(err)

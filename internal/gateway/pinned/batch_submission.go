@@ -10,12 +10,12 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-
 	"github.com/tyk-swe/olp/internal/connectors"
 	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
+	"github.com/tyk-swe/olp/internal/gateway/refs"
 	"github.com/tyk-swe/olp/internal/platform/httpwire"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
 	"github.com/tyk-swe/olp/internal/resources"
@@ -96,7 +96,7 @@ func (s *Service) BeginBatch(ctx context.Context, x *kernel.Call, authorityID st
 	if intent.Kind != resources.KindStrictBatch {
 		return submission, nil
 	}
-	payload, err := json.Marshal(kernel.DurableDocument{
+	payload, err := json.Marshal(refs.DurableDocument{
 		Version: *resource.ContractVersion, Source: intent.Source.Bytes(), Effective: intent.Effective,
 		Binding: p.Model, Serving: intent.Serving,
 	})
@@ -142,13 +142,13 @@ func batchBinding(resource resources.Resource) batches.Binding {
 func creatorDeadline(ctx context.Context, now time.Time, overallTimeoutMillis int64) time.Time {
 	deadline := now.Add(time.Duration(overallTimeoutMillis) * time.Millisecond)
 	if ctxDeadline, ok := ctx.Deadline(); ok && ctxDeadline.Before(deadline) {
-		return ctxDeadline.Add(kernel.ResourceCommitTimeout)
+		return ctxDeadline.Add(refs.CommitTimeout)
 	}
-	return deadline.Add(kernel.ResourceCommitTimeout)
+	return deadline.Add(refs.CommitTimeout)
 }
 
 func (s *Service) abandonBatch(ctx context.Context, resourceID uuid.UUID) {
-	commitCtx, stop := kernel.ResourceCommitContext(ctx)
+	commitCtx, stop := refs.CommitContext(ctx)
 	defer stop()
 	if err := s.batches.DeleteSubmission(commitCtx, resourceID); err != nil {
 		s.kernel.Log.Warn("batch submission intent could not be removed", "resource_id", resourceID, "error", err)
@@ -174,7 +174,7 @@ func (s *Service) SendBatch(ctx context.Context, x *kernel.Call, p *kernel.Pin, 
 }
 
 func (s *Service) ActivateBatch(ctx context.Context, submission batchSubmission, accepted AcceptedBatch) (*resources.Resource, *fault.Error) {
-	commitCtx, stop := kernel.ResourceCommitContext(ctx)
+	commitCtx, stop := refs.CommitContext(ctx)
 	defer stop()
 	stored, err := s.commitAcceptedBatch(commitCtx, submission, accepted)
 	if err == nil {
@@ -218,7 +218,7 @@ func (s *Service) BatchSubmissionUnknown(ctx context.Context, resourceID uuid.UU
 }
 
 func (s *Service) MarkBatchUnknown(ctx context.Context, resourceID uuid.UUID, failure *fault.Error) *fault.Error {
-	commitCtx, stop := kernel.ResourceCommitContext(ctx)
+	commitCtx, stop := refs.CommitContext(ctx)
 	defer stop()
 	if err := s.batches.MarkUnknown(commitCtx, resourceID, batches.ErrorSubmissionUnknown, s.kernel.Now()); err != nil {
 		s.kernel.Log.Warn("batch submission outcome could not be recorded", "resource_id", resourceID, "error", err)

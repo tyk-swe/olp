@@ -31,7 +31,7 @@ type storedStream struct {
 	surface    surface
 	x          *kernel.Call
 	resource   *resources.Resource
-	projection kernel.ResponseProjection
+	projection refs.ResponseProjection
 	exchange   *kernel.PinnedExchange
 	limit      int
 }
@@ -45,14 +45,14 @@ func (seen storedStreamStatus) after(status string) storedStreamStatus {
 }
 
 func (s surface) applyResponseObservation(ctx context.Context, localID string, observation openai.ResponseUsageObservation) *fault.Error {
-	return s.kernel.ObserveStoredResponseUsage(ctx, localID, observation.Status, observation.Usage, observation.Complete)
+	return s.kernel.Refs.ObserveStoredResponseUsage(ctx, localID, observation.Status, observation.Usage, observation.Complete)
 }
 
 func (s surface) storedResponseUpstreamError(ctx context.Context, localID string, failure *kernel.AttemptFailure) *fault.Error {
 	if failure.Status != http.StatusNotFound {
 		return kernel.UpstreamError(failure)
 	}
-	commitCtx, stopCommit := kernel.ResourceCommitContext(ctx)
+	commitCtx, stopCommit := refs.CommitContext(ctx)
 	defer stopCommit()
 	if err := s.store.Tombstone(commitCtx, localID); err != nil && !errors.Is(err, resources.ErrNotFound) {
 		return fault.ServerError(http.StatusServiceUnavailable, "provider_state_unavailable", "The missing response state could not be recorded.")
@@ -60,7 +60,7 @@ func (s surface) storedResponseUpstreamError(ctx context.Context, localID string
 	return fault.NotFoundError("not_found", "No stored response with this identifier exists for this key.")
 }
 
-func (s surface) streamStoredResponse(ctx context.Context, w http.ResponseWriter, x *kernel.Call, res *resources.Resource, contract *kernel.StoredResponseContract, p *kernel.Pin, query url.Values) *fault.Error {
+func (s surface) streamStoredResponse(ctx context.Context, w http.ResponseWriter, x *kernel.Call, res *resources.Resource, contract *refs.StoredResponseContract, p *kernel.Pin, query url.Values) *fault.Error {
 	projection, refusal := storedStreamProjection(res, contract, p)
 	if refusal != nil {
 		return refusal
@@ -97,19 +97,19 @@ func (s surface) streamStoredResponse(ctx context.Context, w http.ResponseWriter
 	return stream.end(ctx, streamErr, committed, seen)
 }
 
-func storedStreamProjection(res *resources.Resource, contract *kernel.StoredResponseContract, p *kernel.Pin) (kernel.ResponseProjection, *fault.Error) {
-	projection := kernel.ResponseProjection{UpstreamID: res.UpstreamID, LocalID: res.ID, Route: res.RouteSlug}
+func storedStreamProjection(res *resources.Resource, contract *refs.StoredResponseContract, p *kernel.Pin) (refs.ResponseProjection, *fault.Error) {
+	projection := refs.ResponseProjection{UpstreamID: res.UpstreamID, LocalID: res.ID, Route: res.RouteSlug}
 	if res.Kind != resources.KindStrictResponse {
 		return projection, nil
 	}
 	if !p.Provider.Supports(p.Model, "generation", "openai", "streaming") || !p.Provider.Connector().Supports("generation", "openai", "streaming") {
-		return kernel.ResponseProjection{}, fault.InvalidRequest("target_capability", "The retained provider has no qualified Responses stream contract.", nil)
+		return refs.ResponseProjection{}, fault.InvalidRequest("target_capability", "The retained provider has no qualified Responses stream contract.", nil)
 	}
 	previousUpstream, previousLocal, err := responseParentProjection(res, contract)
 	if err != nil {
-		return kernel.ResponseProjection{}, fault.ServerError(http.StatusConflict, "provider_resource_unavailable", "The retained parent response cannot be reconstructed.")
+		return refs.ResponseProjection{}, fault.ServerError(http.StatusConflict, "provider_resource_unavailable", "The retained parent response cannot be reconstructed.")
 	}
-	return kernel.ResponseProjection{UpstreamID: res.UpstreamID, LocalID: res.ID, Route: res.RouteSlug, PreviousUpstream: previousUpstream, PreviousLocal: previousLocal}, nil
+	return refs.ResponseProjection{UpstreamID: res.UpstreamID, LocalID: res.ID, Route: res.RouteSlug, PreviousUpstream: previousUpstream, PreviousLocal: previousLocal}, nil
 }
 
 func (s surface) storedEventLimit() int {
@@ -136,7 +136,7 @@ func (t storedStream) observe(ctx context.Context, event oif.Event, seen storedS
 	}
 	now := seen.after(observation.Status)
 	t.settle(now, observation.Status)
-	commitCtx, stopCommit := kernel.ResourceCommitContext(ctx)
+	commitCtx, stopCommit := refs.CommitContext(ctx)
 	defer stopCommit()
 	if t.surface.applyResponseObservation(commitCtx, t.resource.ID, observation) != nil {
 		return now, &localStreamRefusal{cause: errors.New("retained response observation could not be committed")}
@@ -146,7 +146,7 @@ func (t storedStream) observe(ctx context.Context, event oif.Event, seen storedS
 
 func (t storedStream) identified(event oif.Event) error {
 	if t.strict() {
-		_, err := kernel.ValidateNativeResponse(event.Source(), "/response", t.resource.UpstreamID)
+		_, err := refs.ValidateNativeResponse(event.Source(), "/response", t.resource.UpstreamID)
 		return err
 	}
 	id, present := event.Source().Lookup("/response/id")
@@ -200,9 +200,9 @@ func (t storedStream) emit(ctx context.Context, w http.ResponseWriter, frame []b
 
 func (t storedStream) project(ctx context.Context, frame []byte) ([]byte, error) {
 	projected, err := projectStoredResponseFrame(frame, t.projection, t.strict(), func(upstream string) string {
-		lookupCtx, stopLookup := kernel.ResourceCommitContext(ctx)
+		lookupCtx, stopLookup := refs.CommitContext(ctx)
 		defer stopLookup()
-		return t.surface.kernel.PreviousResponseLocal(lookupCtx, t.resource.NativeIdentity(), nil, upstream)
+		return t.surface.kernel.Refs.PreviousResponseLocal(lookupCtx, t.resource.NativeIdentity(), nil, upstream)
 	})
 	if err != nil || len(projected) > t.limit {
 		return nil, errors.New("retained response event could not be projected")
@@ -220,7 +220,7 @@ func (t storedStream) project(ctx context.Context, frame []byte) ([]byte, error)
 	if !bytes.Contains(mapped, []byte("event: response.failed\n")) && !bytes.Contains(mapped, []byte("event: error\n")) {
 		return mapped, nil
 	}
-	redacted, err := kernel.RedactFailedResponseFrame(mapped, t.x.Sensitive())
+	redacted, err := refs.RedactFailedResponseFrame(mapped, t.x.Sensitive())
 	if err != nil {
 		return nil, err
 	}
@@ -278,7 +278,7 @@ func (t storedStream) undelivered(committed bool) *fault.Error {
 // and an echoed previous_response_id, which previous resolves to the caller's
 // local id ("" withholds it); untouched extensions and numeric lexemes stay
 // byte-identical.
-func projectStoredResponseFrame(frame []byte, projection kernel.ResponseProjection, strict bool, previous func(string) string) ([]byte, error) {
+func projectStoredResponseFrame(frame []byte, projection refs.ResponseProjection, strict bool, previous func(string) string) ([]byte, error) {
 	i := bytes.Index(frame, []byte("\ndata: "))
 	if i < 0 {
 		return nil, errors.New("response stream frame has no data")

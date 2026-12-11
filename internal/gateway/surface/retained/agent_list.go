@@ -14,6 +14,7 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
 	"github.com/tyk-swe/olp/internal/gateway/pinned"
 	"github.com/tyk-swe/olp/internal/gateway/quota"
+	"github.com/tyk-swe/olp/internal/gateway/refs"
 	"github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/resources"
 	"github.com/tyk-swe/olp/internal/routing"
@@ -126,7 +127,7 @@ func (l agentListing) ready(rows []*resources.Resource) ([]agentListed, time.Dur
 }
 
 func (l agentListing) resolve(resource *resources.Resource) (agentListed, bool, *fault.Error) {
-	if kernel.RetainedUnsettled(resource.State) || resource.ContractVersion == nil || *resource.ContractVersion != retained.Revision {
+	if refs.RetainedUnsettled(resource.State) || resource.ContractVersion == nil || *resource.ContractVersion != retained.Revision {
 		return agentListed{}, false, nil
 	}
 	pin, route, err := l.server.kernel.ResolveResource(l.r.Context(), l.x, l.authority, resource, l.endpoint.Operation, kernel.RetainedRetrieval)
@@ -242,7 +243,7 @@ func (l agentListing) accept(ctx context.Context, resource *resources.Resource, 
 	if readErr != nil {
 		return nil, invalid
 	}
-	if id, valid := kernel.NativeResourceID(body, pinned.RetainedBodyLimit); !valid || id != resource.UpstreamID {
+	if id, valid := refs.NativeResourceID(body, pinned.RetainedBodyLimit); !valid || id != resource.UpstreamID {
 		return nil, invalid
 	}
 	rewrite, referenceErr := prepareRetainedAgent(body)

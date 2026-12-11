@@ -11,6 +11,7 @@ import (
 
 	"github.com/tyk-swe/olp/internal/gateway/batch"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
+	"github.com/tyk-swe/olp/internal/gateway/refs"
 	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/resources"
 	"github.com/tyk-swe/olp/internal/routing"
@@ -142,7 +143,7 @@ func (s *Server) ResolveResource(ctx context.Context, x *Call, authority keyauth
 		return nil, nil, e
 	}
 	target := &resolved.Target
-	if target.ProviderModel != ResourceModel(res) {
+	if target.ProviderModel != refs.ResourceModel(res) {
 		return nil, nil, PinUnavailable()
 	}
 	if use == RetainedNewWork {
@@ -169,7 +170,7 @@ func (s *Server) ResolveResource(ctx context.Context, x *Call, authority keyauth
 // AdmitStoredResponse admits a key to a retained response and returns the pin
 // that serves it. A strict response also needs provider state on the key and
 // the serving identity its contract recorded.
-func (s *Server) AdmitStoredResponse(ctx context.Context, x *Call, authority keyauthority.Authority, res *resources.Resource, contract *StoredResponseContract, use RetainedUse) (*Pin, *routing.Route, *fault.Error) {
+func (s *Server) AdmitStoredResponse(ctx context.Context, x *Call, authority keyauthority.Authority, res *resources.Resource, contract *refs.StoredResponseContract, use RetainedUse) (*Pin, *routing.Route, *fault.Error) {
 	if contract != nil {
 		current, ok := x.request.release.Snapshot().FindRoute(res.RouteSlug)
 		if !ok || !authority.Policy.AllowProviderState || !authority.Allows("inference", current.Slug, current.ProjectID, s.Now()) {
@@ -194,7 +195,7 @@ func (s *Server) AdmitStoredResponse(ctx context.Context, x *Call, authority key
 // AdmitDurable admits a key to a retained file or batch and returns the pin
 // that serves it. A strict one also needs provider state on the key and the
 // serving identity its document recorded.
-func (s *Server) AdmitDurable(ctx context.Context, x *Call, authority keyauthority.Authority, r *resources.Resource, doc *DurableDocument, operation string, use RetainedUse) (*Pin, *routing.Route, *fault.Error) {
+func (s *Server) AdmitDurable(ctx context.Context, x *Call, authority keyauthority.Authority, r *resources.Resource, doc *refs.DurableDocument, operation string, use RetainedUse) (*Pin, *routing.Route, *fault.Error) {
 	if doc != nil {
 		current, ok := x.Snapshot().FindRoute(r.RouteSlug)
 		if !ok || !authority.Policy.AllowProviderState || !authority.Allows("inference", current.Slug, current.ProjectID, s.Now()) {
@@ -334,12 +335,4 @@ func RetainedFileOperation(r *resources.Resource) string {
 		return meta.Operation
 	}
 	return "batch"
-}
-
-func SamePin(a, b *resources.Resource) bool {
-	return a.ProviderID == b.ProviderID && a.ProviderRevisionID == b.ProviderRevisionID && a.TargetID == b.TargetID && a.SlotID == b.SlotID && SameCredential(a.CredentialID, b.CredentialID)
-}
-
-func RetainedUnsettled(state string) bool {
-	return state == "submitting" || state == "submission_unknown" || state == "not_accepted"
 }

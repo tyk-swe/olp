@@ -11,6 +11,7 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
 	"github.com/tyk-swe/olp/internal/gateway/pinned"
+	"github.com/tyk-swe/olp/internal/gateway/refs"
 	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/resources"
 	"github.com/tyk-swe/olp/internal/resources/batches/upstream"
@@ -69,7 +70,7 @@ func (s surface) control(w http.ResponseWriter, r *http.Request, cancel bool) {
 		}
 		response.Exchange.Complete(kernel.ClassSuccess)
 		refreshed := record.WithJob(body)
-		commit, release := kernel.ResourceCommitContext(ctx)
+		commit, release := refs.CommitContext(ctx)
 		defer release()
 		if err := s.store.Update(commit, res.ID, string(job.Status), kernel.MustJSON(refreshed), nil); err != nil {
 			s.fail(x, w, fault.ServerError(http.StatusServiceUnavailable, "provider_resource_unavailable", "The cloud job refresh could not be committed."))

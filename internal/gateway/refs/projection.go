@@ -1,4 +1,4 @@
-package kernel
+package refs
 
 import (
 	"bytes"
@@ -12,7 +12,7 @@ import (
 
 func (projection ResponseProjection) ProjectEvent(doc oif.Document, response oif.Value, strict bool, previous func(string) string) (oif.Document, error) {
 	if strict {
-		return projection.project(doc, "/response")
+		return projection.Project(doc, "/response")
 	}
 	local, err := json.Marshal(projection.LocalID)
 	if err != nil {
@@ -33,7 +33,7 @@ func (projection ResponseProjection) ProjectEvent(doc oif.Document, response oif
 	return oif.Apply(doc, changes)
 }
 
-func spliceSSEFrame(frame []byte, payloadOffset int, body []byte) []byte {
+func SpliceSSEFrame(frame []byte, payloadOffset int, body []byte) []byte {
 	out := make([]byte, 0, payloadOffset+len(body)+2)
 	out = append(out, frame[:payloadOffset]...)
 	out = append(out, body...)

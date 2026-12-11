@@ -15,6 +15,7 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
 	"github.com/tyk-swe/olp/internal/gateway/pinned"
+	"github.com/tyk-swe/olp/internal/gateway/refs"
 	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/platform/staging"
 	"github.com/tyk-swe/olp/internal/resources"
@@ -52,7 +53,7 @@ func (s surface) listFiles(w http.ResponseWriter, r *http.Request) {
 	for _, row := range rows {
 		if kernel.RetainedFileOperation(row) != "batch" {
 			if !authority.Policy.AllowProviderState {
-				s.kernel.Refuse(x, w, kernel.ProviderStateForbidden())
+				s.kernel.Refuse(x, w, refs.ProviderStateForbidden())
 				return
 			}
 			if _, _, e := s.kernel.ResolveResource(r.Context(), x, authority, row, kernel.RetainedFileOperation(row), kernel.RetainedHousekeeping); e != nil {
@@ -61,7 +62,7 @@ func (s surface) listFiles(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		if row.Kind == resources.KindStrictFile {
-			_, contract, readErr := s.kernel.ReadDurable(r.Context(), row.Kind, authority.ID, row.ID)
+			_, contract, readErr := s.kernel.Refs.ReadDurable(r.Context(), row.Kind, authority.ID, row.ID)
 			if readErr != nil || s.authorizeDurable(r.Context(), x, authority, row, contract, "batch", kernel.RetainedHousekeeping) != nil {
 				s.kernel.Refuse(x, w, fault.ServerError(http.StatusServiceUnavailable, "provider_resource_unavailable", "A file in this list is unavailable."))
 				return
@@ -127,7 +128,7 @@ func (s surface) deleteFile(w http.ResponseWriter, r *http.Request) {
 		// A successful DELETE status is the operation's terminal contract.
 		resp.Exchange.CompleteRetainedControl()
 		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, kernel.ErrorBodyLimit))
-		commitCtx, stopCommit := kernel.ResourceCommitContext(ctx)
+		commitCtx, stopCommit := refs.CommitContext(ctx)
 		defer stopCommit()
 		if err := s.store.Tombstone(commitCtx, res.ID); err != nil {
 			return fault.ServerError(http.StatusInternalServerError, "internal_error", "The file mapping could not be deleted.")
@@ -174,22 +175,22 @@ func (s surface) fileContent(w http.ResponseWriter, r *http.Request) {
 
 func (s surface) fileCall(w http.ResponseWriter, r *http.Request, use kernel.RetainedUse, op func(context.Context, *kernel.Call, keyauthority.Authority, *resources.Resource, *kernel.Pin, *routing.Route) *fault.Error) {
 	lookup := pinned.ResourceLookup{
-		Kind: kernel.DurableKind(resources.KindFile, r.PathValue("id")), ID: r.PathValue("id"),
+		Kind: refs.DurableKind(resources.KindFile, r.PathValue("id")), ID: r.PathValue("id"),
 		Missing: "No file with this identifier exists for this key.", Unreadable: "The file mapping could not be read.",
 	}
 	s.pinned.ServeResource(w, r, wire.File, false, s.kernel.StateBegin, func(ctx context.Context, x *kernel.Call, key keyauthority.Authority) (pinned.ResourceTarget, *fault.Error) {
 		if lookup.Kind == resources.KindStrictFile && !key.Policy.AllowProviderState {
-			return pinned.ResourceTarget{}, kernel.ProviderStateForbidden()
+			return pinned.ResourceTarget{}, refs.ProviderStateForbidden()
 		}
-		resource, contract, err := s.kernel.ReadDurable(ctx, lookup.Kind, key.ID, lookup.ID)
+		resource, contract, err := s.kernel.Refs.ReadDurable(ctx, lookup.Kind, key.ID, lookup.ID)
 		if err != nil {
 			return pinned.ResourceTarget{}, lookup.Fault(err)
 		}
 		if operation := kernel.RetainedFileOperation(resource); operation != "batch" {
 			if !key.Policy.AllowProviderState {
-				return pinned.ResourceTarget{}, kernel.ProviderStateForbidden()
+				return pinned.ResourceTarget{}, refs.ProviderStateForbidden()
 			}
-			if kernel.RetainedUnsettled(resource.State) {
+			if refs.RetainedUnsettled(resource.State) {
 				return pinned.ResourceTarget{}, fault.ServerError(http.StatusConflict, "submission_unknown", "The file upload has no reconciled native identity yet.")
 			}
 			x.HousekeepingOperation(operation)
@@ -212,7 +213,7 @@ func (s surface) detachGeminiResultFile(ctx context.Context, res *resources.Reso
 		return false, nil
 	}
 	name := cmp.Or(record.ResponsesFile, res.UpstreamID)
-	commitCtx, stop := kernel.ResourceCommitContext(ctx)
+	commitCtx, stop := refs.CommitContext(ctx)
 	defer stop()
 	detached, err := s.gemini.DetachGeminiResultView(commitCtx, res, name)
 	if errors.Is(err, resources.ErrNotFound) {

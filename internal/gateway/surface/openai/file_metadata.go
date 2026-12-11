@@ -7,7 +7,7 @@ import (
 
 	"github.com/tyk-swe/olp/internal/connectors"
 	"github.com/tyk-swe/olp/internal/gateway/batch"
-	"github.com/tyk-swe/olp/internal/gateway/kernel"
+	"github.com/tyk-swe/olp/internal/gateway/refs"
 	"github.com/tyk-swe/olp/internal/resources"
 )
 
@@ -53,7 +53,7 @@ type refreshedFile struct {
 }
 
 func refreshedFileMetadata(res *resources.Resource, body []byte, adapter connectors.BatchAdapter) (refreshedFile, error) {
-	metadata, state, expires := retainedFileMetadata(body, kernel.ResourceModel(res))
+	metadata, state, expires := retainedFileMetadata(body, refs.ResourceModel(res))
 	if res.Kind == resources.KindStrictFile {
 		return refreshedFile{Metadata: metadata, State: state, Expires: expires}, nil
 	}

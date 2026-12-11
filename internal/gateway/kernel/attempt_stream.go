@@ -215,12 +215,12 @@ func (stream *attemptStream) clientFrame(provided []byte, fact *events.AttemptFa
 	if x.family == wire.Responses && refs.FrameHasReferenceCandidate(frame) {
 		mapped, err := s.mapGenerationReferenceFrame(stream.ctx, x, responseNativeIdentity(x, fact, ""), frame)
 		if err != nil {
-			return nil, &responseLocalRefusal{cause: err}
+			return nil, &refs.LocalRefusal{Cause: err}
 		}
 		frame = mapped
 	}
 	if format == wire.Responses && (bytes.Contains(frame, []byte("event: response.failed\n")) || bytes.Contains(frame, []byte("event: error\n"))) {
-		return RedactFailedResponseFrame(frame, x.sensitive)
+		return refs.RedactFailedResponseFrame(frame, x.sensitive)
 	}
 	return frame, nil
 }

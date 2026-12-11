@@ -11,6 +11,7 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
 	"github.com/tyk-swe/olp/internal/gateway/quota"
+	"github.com/tyk-swe/olp/internal/gateway/refs"
 	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/media"
 	"github.com/tyk-swe/olp/internal/media/jobs"
@@ -116,7 +117,7 @@ func (s surface) submitVideo(ctx context.Context, w http.ResponseWriter, x *kern
 	result, dispatchFailure := kernel.ExecuteSingle(hold, func(attempt routing.Attempt, provider *routing.Provider, slot routing.Slot, fact events.AttemptFact) (events.AttemptFact, *transport.Result, *kernel.AttemptFailure) {
 		return s.mediaAttempt(dispatchCtx, w, x, request, attempt, provider, slot, fact)
 	})
-	commitCtx, stopCommit := kernel.ResourceCommitContext(ctx)
+	commitCtx, stopCommit := refs.CommitContext(ctx)
 	defer stopCommit()
 	if dispatchFailure != nil {
 		s.deps.Jobs.Abandon(commitCtx, reserved.ID, dispatchFailure.Class() == kernel.ClassAmbiguous)

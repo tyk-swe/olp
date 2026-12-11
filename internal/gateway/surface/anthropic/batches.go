@@ -13,6 +13,7 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
 	"github.com/tyk-swe/olp/internal/gateway/pinned"
+	"github.com/tyk-swe/olp/internal/gateway/refs"
 	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/resources"
 	"github.com/tyk-swe/olp/internal/resources/batches"
@@ -204,7 +205,7 @@ func (s surface) batchRequest(w http.ResponseWriter, r *http.Request, use kernel
 		if e != nil {
 			return e
 		}
-		view, err := projectBatch(body, res.ID, s.kernel.GatewayOrigin(r), kernel.ResourceModel(res))
+		view, err := projectBatch(body, res.ID, s.kernel.GatewayOrigin(r), refs.ResourceModel(res))
 		if err != nil {
 			return fault.ServerError(http.StatusBadGateway, "upstream_error", "The provider returned a malformed batch object.")
 		}
@@ -247,13 +248,13 @@ func (s surface) deleteBatch(w http.ResponseWriter, r *http.Request) {
 
 		body, _ := response.ReadBody(s.kernel.Config.MaxResponseBytes)
 		response.Exchange.Complete(kernel.ClassSuccess)
-		commitCtx, stopCommit := kernel.ResourceCommitContext(ctx)
+		commitCtx, stopCommit := refs.CommitContext(ctx)
 		defer stopCommit()
 		if err := s.store.Tombstone(commitCtx, res.ID); err != nil {
 			return fault.ServerError(http.StatusServiceUnavailable, "provider_resource_unavailable", "The batch mapping could not be deleted.")
 		}
 
-		view, projectErr := projectBatch(body, res.ID, s.kernel.GatewayOrigin(r), kernel.ResourceModel(res))
+		view, projectErr := projectBatch(body, res.ID, s.kernel.GatewayOrigin(r), refs.ResourceModel(res))
 		if projectErr != nil {
 			s.kernel.WriteStateJSON(w, x, kernel.MustJSON(map[string]string{"id": res.ID, "type": "message_batch_deleted"}), response.Exchange)
 			return nil

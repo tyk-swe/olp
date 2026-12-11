@@ -68,7 +68,3 @@ func (s *Server) RetainedControlPolicy(x *Call, p *Pin, route *routing.Route) *f
 	}
 	return nil
 }
-
-func SameCredential(a, b *string) bool {
-	return a == nil && b == nil || a != nil && b != nil && *a == *b
-}

@@ -11,6 +11,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
+	"github.com/tyk-swe/olp/internal/gateway/refs"
 	"github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/resources"
 	"github.com/tyk-swe/olp/internal/routing"
@@ -111,7 +112,7 @@ func (s *Service) TombstoneNotFound(ctx context.Context, id string, missing, wri
 }
 
 func (s *Service) ReconcileNotFound(ctx context.Context, id string, missing, writeFailure *fault.Error) *fault.Error {
-	commit, cancel := kernel.ResourceCommitContext(ctx)
+	commit, cancel := refs.CommitContext(ctx)
 	defer cancel()
 	return s.TombstoneNotFound(commit, id, missing, writeFailure)
 }

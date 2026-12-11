@@ -16,13 +16,13 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-
 	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/retained"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/ingress"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
 	"github.com/tyk-swe/olp/internal/gateway/pinned"
+	"github.com/tyk-swe/olp/internal/gateway/refs"
 	"github.com/tyk-swe/olp/internal/resources"
 )
 
@@ -326,7 +326,7 @@ func (s surface) projectGeneric(ctx context.Context, resource *resources.Resourc
 			}
 			if resultFile {
 				child.ContractVersion = nil
-				child.Metadata, _ = json.Marshal(map[string]string{"upstream_model": kernel.ResourceModel(resource), "file_operation": "fine_tuning", "purpose": "fine-tune-results"})
+				child.Metadata, _ = json.Marshal(map[string]string{"upstream_model": refs.ResourceModel(resource), "file_operation": "fine_tuning", "purpose": "fine-tune-results"})
 			}
 			var submission []uuid.UUID
 			if kind == "eval_run" {

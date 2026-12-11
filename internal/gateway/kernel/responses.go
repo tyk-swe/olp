@@ -14,10 +14,6 @@ import (
 	"github.com/tyk-swe/olp/internal/routing"
 )
 
-func ProviderStateForbidden() *fault.Error {
-	return fault.PermissionError("provider_state_forbidden", "This API key does not allow provider state; provider-retained content requires the allow_provider_state policy.")
-}
-
 func (s *Server) responsesStateGate(ctx context.Context, x *Call, authority keyauthority.Authority, parsed *wire.Request) *fault.Error {
 	var previous string
 	if raw := parsed.Field("previous_response_id"); raw != nil {
@@ -75,7 +71,7 @@ func (s *Server) responsesStateGate(ctx context.Context, x *Call, authority keya
 	if previous == "" {
 		return nil
 	}
-	res, contract, err := s.ReadResponseResource(ctx, authority.ID, previous)
+	res, contract, err := s.Refs.ReadResponseResource(ctx, authority.ID, previous)
 	if errors.Is(err, resources.ErrNotFound) {
 		param := "previous_response_id"
 		return fault.InvalidRequest("invalid_previous_response_id", "previous_response_id must name a stored response owned by this key.", &param)
@@ -157,42 +153,4 @@ func (s *Server) pinAttempts(ctx context.Context, x *Call) *fault.Error {
 	x.budget = 1
 	x.pinnedSlot = &p.Slot
 	return nil
-}
-
-func responseStoreRequested(parsed *wire.Request) bool {
-	raw := parsed.Field("store")
-	if raw == nil || bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
-		return true
-	}
-	var store bool
-	return json.Unmarshal(raw, &store) == nil && store
-}
-
-func responseMetadataFields() [5]string {
-	return [5]string{"object", "status", "status_details", "created_at", "expires_at"}
-}
-
-func (s *Server) PreviousResponseLocal(ctx context.Context, identity resources.NativeIdentity, pin *resources.Resource, upstream string) string {
-	if pin != nil && pin.UpstreamID == upstream {
-		return pin.ID
-	}
-	if s.deps.Resources == nil {
-		return ""
-	}
-	identity.UpstreamID = upstream
-	res, err := s.deps.Resources.GetByUpstream(ctx, identity)
-	if err != nil {
-		return ""
-	}
-	return res.ID
-}
-
-// MapPreviousResponse maps a non-strict response object's echoed
-// previous_response_id so callers only see gateway-owned response ids.
-func (s *Server) MapPreviousResponse(ctx context.Context, body []byte, identity resources.NativeIdentity, pin *resources.Resource) ([]byte, error) {
-	upstream, ok := upstreamString(body, "previous_response_id")
-	if !ok {
-		return body, nil
-	}
-	return rewritePrevious(body, s.PreviousResponseLocal(ctx, identity, pin, upstream))
 }

@@ -15,6 +15,7 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
 	"github.com/tyk-swe/olp/internal/gateway/pinned"
+	"github.com/tyk-swe/olp/internal/gateway/refs"
 	"github.com/tyk-swe/olp/internal/platform/staging"
 	"github.com/tyk-swe/olp/internal/resources"
 	"github.com/tyk-swe/olp/internal/resources/batches"
@@ -32,7 +33,7 @@ func (s surface) mapGeminiManagedResultFiles(ctx context.Context, owner *resourc
 	}
 	view := func(role string) *resources.Resource {
 		metadata := managedbatch.FileRecord{
-			Manifest: batch.Manifest.WithAdapter(connectors.BatchGeminiManaged), UpstreamModel: kernel.ResourceModel(owner), Role: role,
+			Manifest: batch.Manifest.WithAdapter(connectors.BatchGeminiManaged), UpstreamModel: refs.ResourceModel(owner), Role: role,
 			ResponsesFile: fileName, CompletionWindow: batch.CompletionWindow,
 			ProviderFile: managedbatch.FileObject{Filename: new(fileID + ".jsonl"), Purpose: new("batch")},
 		}
@@ -44,7 +45,7 @@ func (s surface) mapGeminiManagedResultFiles(ctx context.Context, owner *resourc
 			UpstreamID: fileName + "#" + role, State: "processed", Metadata: kernel.MustJSON(metadata),
 		}
 	}
-	commitCtx, stop := kernel.ResourceCommitContext(ctx)
+	commitCtx, stop := refs.CommitContext(ctx)
 	defer stop()
 	return s.gemini.EnsureGeminiResultViews(commitCtx, fileName, view("output"), view("error"))
 }

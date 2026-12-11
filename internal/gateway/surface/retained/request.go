@@ -2,14 +2,15 @@ package retained
 
 import (
 	"context"
-	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"net/http"
 	"strconv"
 
 	"github.com/tyk-swe/olp/internal/domain/oif"
+	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/domain/retained"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
+	"github.com/tyk-swe/olp/internal/gateway/refs"
 	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/resources"
 )
@@ -74,7 +75,7 @@ func (s surface) retainedGeneric(w http.ResponseWriter, r *http.Request, e retai
 	}()
 	reply := retainedReply{w: w, x: x, action: e.Action, surface: e.Surface, end: end}
 	if !authority.Policy.AllowProviderState {
-		reply.fail(kernel.ProviderStateForbidden())
+		reply.fail(refs.ProviderStateForbidden())
 		return
 	}
 	if e.Action == "list" && len(e.Ancestors) == 0 {

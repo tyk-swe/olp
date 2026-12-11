@@ -11,6 +11,7 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
 	"github.com/tyk-swe/olp/internal/gateway/pinned"
+	"github.com/tyk-swe/olp/internal/gateway/refs"
 	"github.com/tyk-swe/olp/internal/resources"
 	"github.com/tyk-swe/olp/internal/usage"
 )
@@ -66,7 +67,7 @@ func (s surface) dispatch(w http.ResponseWriter, r *http.Request, req pinned.Ret
 		fail(fault.ServerError(502, "provider_protocol_error", "The provider returned an unsupported resource response."))
 		return 502
 	}
-	commit, cancel := kernel.ResourceCommitContext(r.Context())
+	commit, cancel := refs.CommitContext(r.Context())
 	defer cancel()
 	a := c.answer(native, response, commit)
 	if e.Action == "delete" {
@@ -119,7 +120,7 @@ func recordRejection(ctx context.Context, fence *resources.Lifecycle, failure *k
 	if fence == nil || !failure.RejectedWithoutWork() {
 		return false, nil
 	}
-	commit, cancel := kernel.ResourceCommitContext(ctx)
+	commit, cancel := refs.CommitContext(ctx)
 	defer cancel()
 	if err := fence.Reject(commit); err != nil {
 		return false, fault.ServerError(503, "provider_state_unavailable", "Provider rejection could not be committed.")

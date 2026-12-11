@@ -9,6 +9,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/guardeval"
+	"github.com/tyk-swe/olp/internal/gateway/refs"
 	"github.com/tyk-swe/olp/internal/guardrails"
 	"github.com/tyk-swe/olp/internal/resources"
 	"github.com/tyk-swe/olp/internal/routing"
@@ -32,7 +33,7 @@ func (s *Server) bindGuardrails(ctx context.Context, x *Call) *fault.Error {
 	}
 	// Retained content is read directly from the provider, outside this
 	// request's output inspection and masking lifetime.
-	retainsOutput := x.providerState && (responseStoreRequested(x.generation.parsed) || backgroundResponseRequested(x.generation.parsed))
+	retainsOutput := x.providerState && (refs.StoreRequested(x.generation.parsed) || refs.BackgroundRequested(x.generation.parsed))
 	opaqueInput := false
 	if x.generation.resources != nil {
 		for _, resource := range x.generation.resources.bound {

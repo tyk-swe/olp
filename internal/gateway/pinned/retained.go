@@ -10,6 +10,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/retained"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
+	"github.com/tyk-swe/olp/internal/gateway/refs"
 	"github.com/tyk-swe/olp/internal/platform/httpwire"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
 	"github.com/tyk-swe/olp/internal/resources"
@@ -33,7 +34,7 @@ func (s *Service) RetainedSubmissionDigest(endpoint retained.Endpoint, slug stri
 }
 
 func RetainedAffinity(resource *resources.Resource, p *kernel.Pin, route *routing.Route) bool {
-	return resource != nil && resource.RouteSlug == route.Slug && resource.RouteRevisionID == route.RevisionID && resource.ProviderID == p.Provider.ID && resource.ProviderRevisionID == p.Provider.RevisionID && resource.TargetID == p.Target.ID && resource.SlotID == p.Slot.ID && kernel.SameCredential(resource.CredentialID, p.Slot.CredentialID)
+	return resource != nil && resource.RouteSlug == route.Slug && resource.RouteRevisionID == route.RevisionID && resource.ProviderID == p.Provider.ID && resource.ProviderRevisionID == p.Provider.RevisionID && resource.TargetID == p.Target.ID && resource.SlotID == p.Slot.ID && refs.SameCredential(resource.CredentialID, p.Slot.CredentialID)
 }
 
 func (s *Service) RetainedResponseLimit() int64 {
@@ -58,7 +59,7 @@ func RetainedPublicError(err *fault.Error, status int) *fault.Error {
 const RetainedBodyLimit = 4 << 20
 
 func (s *Service) SettleFence(ctx context.Context, settle func(context.Context) error) {
-	commit, cancel := kernel.ResourceCommitContext(ctx)
+	commit, cancel := refs.CommitContext(ctx)
 	defer cancel()
 	if err := settle(commit); err != nil {
 		s.kernel.Log.Warn("retained resource fence not settled", "error", err.Error())

@@ -15,6 +15,7 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
 	"github.com/tyk-swe/olp/internal/gateway/pinned"
+	"github.com/tyk-swe/olp/internal/gateway/refs"
 	"github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/platform/staging"
 	"github.com/tyk-swe/olp/internal/resources"
@@ -38,7 +39,7 @@ func retainedFilePurposeOperation(purpose string) string {
 func (s surface) validateRetainedUpload(r *http.Request, a authority.Authority, route *routing.Route, file *staging.Part, purpose string, extra map[string]string) (string, string, *fault.Error) {
 	operation := retainedFilePurposeOperation(purpose)
 	if !a.Policy.AllowProviderState {
-		return "", "", kernel.ProviderStateForbidden()
+		return "", "", refs.ProviderStateForbidden()
 	}
 	if operation == "" || !slices.Contains(route.Operations, operation) {
 		return "", "", fault.InvalidRequest("unsupported_parameter", "This file purpose requires a route which permits the corresponding native operation.", nil)
