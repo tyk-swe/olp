@@ -312,7 +312,7 @@ func (q inferenceRequest) admit(ctx context.Context, authority keyauthority.Auth
 	if e := s.admitCacheAware(ctx, x, &admitted, estimate, overall, s.costReservation(x, authority)); e != nil {
 		return e
 	}
-	if s.deps.Admission.Ready() && callerCostBudgeted(&admitted, x.limitRoute()) {
+	if s.deps.Admission.Ready() && admitted.CostBudgetedForRoute(x.limitRoute()) {
 		x.holds.AccountingChecked()
 	}
 	return nil

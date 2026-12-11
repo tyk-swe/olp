@@ -131,7 +131,7 @@ func (s *Server) beginPinned(ctx context.Context, x *Call, p *Pin, method string
 	if p.Hold != nil {
 		fact.Budgets = p.Hold.budgets
 	}
-	retainedBillable := x.retained.billing == retainedMeteredWork || x.retainedAdmission != nil && (fact.Price != nil || fact.CardRev != nil)
+	retainedBillable := x.retained.Metered || x.retainedAdmission != nil && (fact.Price != nil || fact.CardRev != nil)
 	nativeBillable := (x.family == wire.GeminiInteractions || x.family == wire.Bedrock || x.family == wire.BedrockInvoke) && x.actor != "api_key_resource"
 	exchange := &PinnedExchange{
 		state:   attemptState{parent: ctx, classifier: upstream.Classifier{AtMostOnce: method == http.MethodPost, Declared: p.Provider.Connector().Classification()}},

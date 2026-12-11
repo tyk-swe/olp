@@ -16,6 +16,7 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/ingress"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
+	"github.com/tyk-swe/olp/internal/gateway/quota"
 	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
 	platformupstream "github.com/tyk-swe/olp/internal/platform/upstream"
 	"github.com/tyk-swe/olp/internal/routing"
@@ -150,7 +151,7 @@ func (t liveTurn) readSetup(ctx context.Context, client *websocket.Conn) (gemini
 	if e := t.x.RoutingControls(t.r, t.authority); e != nil {
 		return gemini.LiveSetup{}, nil, limit, nil, duplex.PolicyClose(e, "invalid routing")
 	}
-	if e := kernel.UnboundedWorkLimits(t.x.AdmissionAuthority(t.x.Authority()), nil, nil, &route); e != nil {
+	if e := quota.UnboundedWorkLimits(t.x.AdmissionAuthority(t.x.Authority()), nil, nil, &route); e != nil {
 		return gemini.LiveSetup{}, nil, limit, nil, duplex.PolicyClose(e, "unbounded work cannot enforce budgets")
 	}
 	return setup, initial, limit, &route, nil

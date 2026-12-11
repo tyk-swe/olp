@@ -536,13 +536,13 @@ func TestCommittedRespectsRequestStartTime(t *testing.T) {
 	}
 }
 
-func RetainedPageFixture(t *testing.T) (*Server, *Call, authority.Authority, *routing.Route, func(string) (*Pin, RetainedAdmissionPlan)) {
+func RetainedPageFixture(t *testing.T) (*Server, *Call, authority.Authority, *routing.Route, func(string) (*Pin, pinned.AdmissionPlan)) {
 	t.Helper()
 	now := time.Now()
 	provider := routing.Provider{ID: uuid.NewString(), Identity: config.Identity[string]{Kind: "openai", ProfileID: "openai-chat", ProfileRevision: "1"}}
 	x := &Call{
 		callIdentity: callIdentity{actor: "api_key_resource"},
-		retained:     retainedOperation{use: pinned.RetainedHousekeeping, usage: retainedTokenlessUsage},
+		retained:     pinned.Operation{Use: pinned.RetainedHousekeeping, Tokenless: true},
 		request:      request{startedAt: now},
 		callWork: callWork{
 			operationOverride:  "fine_tuning",
@@ -559,7 +559,7 @@ func RetainedPageFixture(t *testing.T) (*Server, *Call, authority.Authority, *ro
 		CostAccountingReady: func(context.Context) error { return errors.New("accounting unavailable") },
 	}}}}
 	route := &routing.Route{Slug: "tuning"}
-	prepare := func(model string) (*Pin, RetainedAdmissionPlan) {
+	prepare := func(model string) (*Pin, pinned.AdmissionPlan) {
 		t.Helper()
 		pin := &Pin{Binding: pinned.Binding{Provider: provider, Model: model, Attempt: routing.Attempt{ProviderID: provider.ID, UpstreamModel: model}}}
 		admission, err := s.PrepareRetainedAdmission(x, pin, false)

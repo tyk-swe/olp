@@ -12,6 +12,7 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
 	"github.com/tyk-swe/olp/internal/gateway/pinned"
+	"github.com/tyk-swe/olp/internal/gateway/quota"
 	"github.com/tyk-swe/olp/internal/resources"
 	"github.com/tyk-swe/olp/internal/routing"
 )
@@ -123,7 +124,7 @@ func (t turn) admitGeneration(input gemini.InteractionRequest) (*routing.Route, 
 		return nil, e
 	}
 	if input.Background {
-		if e := kernel.UnboundedWorkLimits(t.x.AdmissionAuthority(t.authority), nil, nil, route); e != nil {
+		if e := quota.UnboundedWorkLimits(t.x.AdmissionAuthority(t.authority), nil, nil, route); e != nil {
 			return nil, e
 		}
 	}

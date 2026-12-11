@@ -2,13 +2,11 @@ package kernel
 
 import (
 	"context"
-	"net/http"
 	"time"
 
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/quota"
 	"github.com/tyk-swe/olp/internal/routing"
-	"github.com/tyk-swe/olp/internal/usage/signals"
 )
 
 func (s *Server) GateRetainedSlot(ctx context.Context, x *Call, p *Pin, route *routing.Route) *fault.Error {
@@ -23,23 +21,7 @@ func (s *Server) GateRetainedSlot(ctx context.Context, x *Call, p *Pin, route *r
 	if x.Route == nil {
 		x.Route = route
 	}
-	provider, slot := &p.Provider, &p.Slot
-	if x.freeRetainedControl() {
-		copyProvider := p.Provider
-		copyProvider.SharedTokenQuotas = nil
-		copySlot := p.Slot
-		copySlot.TokensPerMinute = nil
-		copySlot.InputTokensPerMinute = nil
-		copySlot.OutputTokensPerMinute = nil
-		if p.Provider.Limits != nil {
-			copyLimits := *p.Provider.Limits
-			copyLimits.TokensPerMinute = nil
-			copyLimits.InputTokensPerMinute = nil
-			copyLimits.OutputTokensPerMinute = nil
-			copyProvider.Limits = &copyLimits
-		}
-		provider, slot = &copyProvider, &copySlot
-	}
+	provider, slot := p.Supply(x.freeRetainedControl())
 	gate := s.gateAttempt(ctx, x, p.Attempt, provider, slot, quota.CombinedDemand(max(quota.ResourceEstimate, x.estimate)), s.Now().Add(time.Duration(route.OverallTimeout)*time.Millisecond))
 	if gate.verdict != gateAdmitted {
 		return gateError(gate)
@@ -48,23 +30,7 @@ func (s *Server) GateRetainedSlot(ctx context.Context, x *Call, p *Pin, route *r
 	return nil
 }
 
-// Retained controls require durable credential identity and known, unpriced
-// execution because this contract has no model usage observations.
 func (s *Server) RetainedControlPolicy(x *Call, p *Pin, route *routing.Route) *fault.Error {
-	if p.Provider.CredentialSource == "caller" {
-		return fault.PolicyUnavailable("unsupported_provider_credentials", "Agent resources require managed provider credentials.")
-	}
-	if x.routingInputs == nil && s.deps.Runtime != nil {
-		x.routingInputs = s.deps.Runtime.RoutingInputs()
-	}
-	if x.routingInputs == nil || x.request.startedAt.Sub(x.routingInputs.RefreshedAt()) > signals.PerformanceMaxAge {
-		return fault.ServerError(http.StatusServiceUnavailable, "pricing_unavailable", "Current resource pricing is unavailable; retry shortly.")
-	}
-	if p.Attempt.Price == nil {
-		p.Attempt.Price = x.routingInputs.Price(string(p.Provider.Kind), p.Provider.ID, p.Provider.VendorID, p.Model, x.OperationName(), x.request.startedAt)
-	}
-	if p.Attempt.Price != nil || x.AttemptCardRevisionForRoute(p.Provider.ID, route, x.request.startedAt) != nil {
-		return fault.PolicyUnavailable("unsupported_pricing", "Agent resource control does not support priced execution. Use an unpriced resource route.")
-	}
-	return nil
+	pricing := s.retainedPricing(x)
+	return p.ControlPolicy(pricing, x.AttemptCardRevisionForRoute(p.Provider.ID, route, x.request.startedAt))
 }

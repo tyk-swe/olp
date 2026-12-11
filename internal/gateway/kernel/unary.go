@@ -207,7 +207,7 @@ func (s *Server) planUnary(ctx context.Context, x *Call) *fault.Error {
 	budgetRoute := *x.Route
 	budgetRoute.CallerCostExempt = x.callerCostExempt()
 	if !registry.PolicyFor(x.OperationName()).BoundedWork {
-		if err := UnboundedWorkLimits(x.AdmissionAuthority(x.authority), nil, nil, &budgetRoute, x.limitRoute()); err != nil {
+		if err := quota.UnboundedWorkLimits(x.AdmissionAuthority(x.authority), nil, nil, &budgetRoute, x.limitRoute()); err != nil {
 			return err
 		}
 	}
@@ -219,11 +219,11 @@ func (s *Server) planUnary(ctx context.Context, x *Call) *fault.Error {
 		// estimate alone cannot enforce a token or spend cap on this request.
 		if !registry.PolicyFor(x.OperationName()).BoundedWork {
 			if _, _, limited := p.SharedTokenQuotaFor(t.ProviderModel); limited {
-				session.semantic = unboundedWorkBudget()
+				session.semantic = quota.UnboundedWorkBudget()
 				return nil, session.semantic
 			}
 			authority := x.AdmissionAuthority(x.authority)
-			if err := UnboundedWorkLimits(authority, &p, nil, &budgetRoute, x.limitRoute()); err != nil {
+			if err := quota.UnboundedWorkLimits(authority, &p, nil, &budgetRoute, x.limitRoute()); err != nil {
 				session.semantic = err
 				return nil, err
 			}
@@ -231,7 +231,7 @@ func (s *Server) planUnary(ctx context.Context, x *Call) *fault.Error {
 				if options.CredentialEligibility != nil && slot.CredentialID != nil && options.CredentialEligibility(*slot.CredentialID) != routing.Eligible {
 					continue
 				}
-				if err := UnboundedWorkLimits(authority, &p, &slot, &budgetRoute, x.limitRoute()); err != nil {
+				if err := quota.UnboundedWorkLimits(authority, &p, &slot, &budgetRoute, x.limitRoute()); err != nil {
 					session.semantic = err
 					return nil, err
 				}

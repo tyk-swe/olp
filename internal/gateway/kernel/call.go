@@ -18,6 +18,7 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/guardeval"
 	"github.com/tyk-swe/olp/internal/gateway/ingress"
+	"github.com/tyk-swe/olp/internal/gateway/pinned"
 	"github.com/tyk-swe/olp/internal/gateway/quota"
 	"github.com/tyk-swe/olp/internal/gateway/refs"
 	"github.com/tyk-swe/olp/internal/gateway/respcache"
@@ -49,8 +50,8 @@ type Call struct {
 	workflowRecovery  workflow.Recovery
 	cache             *respcache.State
 	sessionDebit      *workflow.Debit
-	retained          retainedOperation
-	retainedAdmission *RetainedAdmissionPlan
+	retained          pinned.Operation
+	retainedAdmission *pinned.AdmissionPlan
 	strictServing     func(targetID string) (oif.ServingIdentity, bool)
 
 	// Terminal recording state initialized or inspected directly by tests/surfaces.

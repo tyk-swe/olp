@@ -221,24 +221,23 @@ func TestDeliverStagedResponseSetsWriteDeadlineBeforeDownloadHeaders(t *testing.
 
 func TestRetainedPageOnlyAdmitsCostsForEntriesBeingRead(t *testing.T) {
 	s, x, key, route, prepare := kernel.RetainedPageFixture(t)
-	service := resourcehttp.New(s, nil, nil)
-	entry := func(model string) resourcehttp.RetainedListEntry {
+	entry := func(model string) kernel.RetainedListEntry {
 		pin, admission := prepare(model)
-		return resourcehttp.RetainedListEntry{Pin: pin, Route: route, Admission: admission}
+		return kernel.RetainedListEntry{Pin: pin, Route: route, Admission: admission}
 	}
 	free, paid := entry("free"), entry("paid")
 	for _, tc := range []struct {
 		name    string
-		entries []resourcehttp.RetainedListEntry
+		entries []kernel.RetainedListEntry
 		limit   int
 		blocked bool
 	}{
-		{"free page with paid continuation", []resourcehttp.RetainedListEntry{free, paid}, 1, false},
-		{"mixed page", []resourcehttp.RetainedListEntry{free, paid}, 2, true},
-		{"paid page with free continuation", []resourcehttp.RetainedListEntry{paid, free}, 1, true},
+		{"free page with paid continuation", []kernel.RetainedListEntry{free, paid}, 1, false},
+		{"mixed page", []kernel.RetainedListEntry{free, paid}, 2, true},
+		{"paid page with free continuation", []kernel.RetainedListEntry{paid, free}, 1, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			ledger, failure := service.ReserveRetainedPage(context.Background(), x, key, tc.entries, tc.limit, time.Second)
+			ledger, failure := s.ReserveRetainedPage(context.Background(), x, key, tc.entries, tc.limit, time.Second)
 			if tc.blocked && (failure == nil || failure.Code != "cost_accounting_incomplete") {
 				t.Fatalf("paid page admission = %v", failure)
 			}

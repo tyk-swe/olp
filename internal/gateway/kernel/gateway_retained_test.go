@@ -19,6 +19,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/domain/retained"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
+	"github.com/tyk-swe/olp/internal/gateway/pinned"
 	"github.com/tyk-swe/olp/internal/gateway/quota"
 	"github.com/tyk-swe/olp/internal/limits"
 	limitadmission "github.com/tyk-swe/olp/internal/limits/admission"
@@ -180,7 +181,7 @@ func TestRetainedResultPersistenceFailureKeepsProviderProbeAvailable(t *testing.
 	x := &Call{
 		request: request{id: uuid.NewString(), startedAt: time.Now(), release: h.rt.release},
 		family:  wire.File, callIdentity: callIdentity{actor: "api_key_resource", keyID: h.keyID},
-		retainedAdmission: &RetainedAdmissionPlan{attempt: p.Attempt, billing: retainedPriced},
+		retainedAdmission: &pinned.AdmissionPlan{Attempt: p.Attempt},
 	}
 	id := uuid.New()
 	resource := &resources.Resource{UUID: id, ID: resources.LocalID("vector_store", id), Kind: "vector_store", UpstreamID: "store-native"}
@@ -231,7 +232,7 @@ func TestRetainedListBindingFailureDoesNotSettleProviderSuccess(t *testing.T) {
 	x := &Call{
 		request: request{id: uuid.NewString(), startedAt: time.Now(), release: h.rt.release},
 		family:  wire.File, callIdentity: callIdentity{actor: "api_key_resource", keyID: h.keyID},
-		retainedAdmission: &RetainedAdmissionPlan{billing: retainedPriced},
+		retainedAdmission: &pinned.AdmissionPlan{},
 	}
 	id := uuid.New()
 	parent := &resources.Resource{UUID: id, ID: resources.LocalID("vector_store", id), Kind: "vector_store", UpstreamID: "store-native", TargetID: p.Target.ID}

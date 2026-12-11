@@ -13,8 +13,8 @@ import (
 )
 
 func (x *Call) costBudgeted(authority keyauthority.Authority) bool {
-	authority = x.AdmissionAuthority(authority)
-	return callerCostBudgeted(&authority, x.limitRoute())
+	admitted := x.AdmissionAuthority(authority)
+	return admitted.CostBudgetedForRoute(x.limitRoute())
 }
 
 func (x *Call) attemptCostReservation(authority keyauthority.Authority, attempt routing.Attempt) quota.CostReservation {
@@ -92,7 +92,7 @@ func (x *Call) pricing(providerID string) quota.Pricing {
 	pricing := quota.Pricing{
 		Operation: x.OperationName(), StartedAt: x.request.startedAt, Exempt: x.callerCostExempt(),
 		Committed: x.committed(providerID, cmp.Or(x.commitmentsAt, x.request.startedAt)),
-		Tokenless: x.retained.usage == retainedTokenlessUsage, Fixed: x.fixedUsage, Estimate: x.estimate,
+		Tokenless: x.retained.Tokenless, Fixed: x.fixedUsage, Estimate: x.estimate,
 	}
 	if x.generation.parsed != nil || x.unary != nil {
 		pricing.Tokens = func(provider *routing.Provider, targetID, model string) (int64, int64, bool) {

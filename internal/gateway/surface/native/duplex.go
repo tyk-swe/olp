@@ -15,6 +15,7 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/ingress"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
+	"github.com/tyk-swe/olp/internal/gateway/quota"
 	"github.com/tyk-swe/olp/internal/gateway/workflow"
 	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
 	platformupstream "github.com/tyk-swe/olp/internal/platform/upstream"
@@ -148,7 +149,7 @@ func (t turn) routeFor(slug string) (*routing.Route, *fault.Error) {
 	if e := t.x.RoutingControls(t.r, t.x.Authority()); e != nil {
 		return nil, e
 	}
-	if e := kernel.UnboundedWorkLimits(t.x.AdmissionAuthority(t.x.Authority()), nil, nil, &route); e != nil {
+	if e := quota.UnboundedWorkLimits(t.x.AdmissionAuthority(t.x.Authority()), nil, nil, &route); e != nil {
 		return nil, e
 	}
 	return &route, nil

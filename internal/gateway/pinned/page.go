@@ -1,0 +1,118 @@
+package pinned
+
+import (
+	"context"
+	"time"
+
+	"github.com/tyk-swe/olp/internal/gateway/events"
+	"github.com/tyk-swe/olp/internal/gateway/fault"
+	"github.com/tyk-swe/olp/internal/gateway/quota"
+	"github.com/tyk-swe/olp/internal/identity/authority"
+	"github.com/tyk-swe/olp/internal/limits/admission"
+	"github.com/tyk-swe/olp/internal/routing"
+)
+
+type Page struct {
+	admission                *quota.Admission
+	key                      authority.Authority
+	surface, requestID       string
+	callerCosts, costChecked bool
+	routes                   map[string]*routeAccount
+}
+
+type routeAccount struct {
+	lease                   *admission.Lease
+	admitted, costsAdmitted bool
+	reserved, actual        quota.Bounds
+	lastRead                func() *events.AttemptFact
+}
+
+func NewPage(admission *quota.Admission, key authority.Authority, surface, requestID string) *Page {
+	return &Page{admission: admission, key: key, surface: surface, requestID: requestID, routes: map[string]*routeAccount{}}
+}
+
+func (p *Page) Reserve(ctx context.Context, paid bool, estimate int64, ttl time.Duration) (*admission.Lease, *fault.Error) {
+	p.callerCosts = paid
+	key := p.key
+	if !paid {
+		key = quota.RequestRateAuthority(key, false)
+	}
+	return p.admission.ReserveKey(ctx, key, p.surface, max(quota.ResourceEstimate, estimate), ttl)
+}
+
+func (p *Page) AdmitRoute(ctx context.Context, slug string, plan AdmissionPlan, exempt bool, ttl time.Duration, join func(*admission.Lease)) *fault.Error {
+	if !plan.Free && !p.callerCosts {
+		budgets := quota.FilterAuthorityLimits(p.key, quota.LimitFilter{Budgets: true})
+		budgets.Policy.RouteLimits = nil
+		lease, err := p.admission.ReserveKey(ctx, budgets, p.surface, quota.ResourceEstimate, ttl)
+		if err != nil {
+			return err
+		}
+		join(lease)
+		p.callerCosts = true
+	}
+	account := p.route(slug)
+	if account.admitted && (plan.Free || account.costsAdmitted) {
+		return nil
+	}
+	key := plan.Authority(p.key, exempt)
+	if account.admitted {
+		key = quota.FilterAuthorityLimits(key, quota.LimitFilter{Budgets: true})
+	}
+	lease, err := p.admission.ReserveRouteLimits(ctx, &key, slug, quota.ResourceEstimate, ttl, quota.CostReservation{}, &p.costChecked)
+	if err != nil {
+		return err
+	}
+	if account.lease == nil {
+		account.lease = lease
+	} else {
+		account.lease.Join(lease)
+	}
+	account.admitted = true
+	account.costsAdmitted = account.costsAdmitted || !plan.Free
+	return nil
+}
+
+func (p *Page) route(slug string) *routeAccount {
+	if account := p.routes[slug]; account != nil {
+		return account
+	}
+	account := &routeAccount{}
+	p.routes[slug] = account
+	return account
+}
+
+func (p *Page) Grow(ctx context.Context, route *routing.Route, bounds quota.Bounds) *fault.Error {
+	account := p.route(route.Slug)
+	if account.lease == nil || bounds.Cost.IsZero() && bounds.Charge.IsZero() {
+		return nil
+	}
+	total := account.reserved.Add(bounds)
+	if err := p.admission.GrowCost(ctx, account.lease, total.Reservation(p.requestID), time.Duration(route.OverallTimeout)*time.Millisecond); err != nil {
+		return err
+	}
+	account.reserved = total
+	return nil
+}
+
+func (p *Page) Answered(slug string, read func() *events.AttemptFact) { p.route(slug).lastRead = read }
+
+func (p *Page) Spent(slug string, cost quota.Bounds) {
+	account := p.route(slug)
+	account.actual = account.actual.Add(cost)
+}
+
+func (p *Page) Settle(ctx context.Context) {
+	zero := int64(0)
+	for _, account := range p.routes {
+		if account.lease == nil {
+			continue
+		}
+		read := account.lastRead
+		if read != nil && !read().BillingUncertain {
+			account.lease.SetActualCost(account.actual.Cost.String(), account.actual.Charge.String())
+		}
+		quota.SettleKey(ctx, account.lease, read != nil, &zero, p.admission.Logger())
+	}
+	p.routes = nil
+}

@@ -40,3 +40,17 @@ func (s *Server) AdmitStoredResponse(ctx context.Context, x *Call, authority key
 func (s *Server) AdmitDurable(ctx context.Context, x *Call, authority keyauthority.Authority, r *resources.Resource, doc *refs.DurableDocument, operation string, use pinned.RetainedUse) (*Pin, *routing.Route, *fault.Error) {
 	return resolvedPin(s.Pins.Durable(ctx, s.pinAccess(x, &authority), r, doc, operation, use))
 }
+
+func (s *Server) currentView() *routing.View {
+	if s.deps.Runtime == nil {
+		return nil
+	}
+	if rel := s.deps.Runtime.Release(); rel != nil {
+		return rel.Snapshot()
+	}
+	return nil
+}
+
+func (s *Server) UnboundedPinLimits(authority keyauthority.Authority, p *Pin, route *routing.Route) *fault.Error {
+	return p.UnboundedLimits(authority, route, s.currentView())
+}

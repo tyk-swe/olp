@@ -33,7 +33,7 @@ func (s *Server) reserveSystemBudgets(ctx context.Context, x *Call) *fault.Error
 	if x.callerCostExempt() {
 		authority = quota.WithoutCostBudgets(authority)
 	}
-	costChecked := callerCostBudgeted(&authority, x.limitRoute())
+	costChecked := authority.CostBudgetedForRoute(x.limitRoute())
 	if costChecked {
 		if failure := s.deps.Admission.CheckCostAccounting(ctx); failure != nil {
 			return failure
@@ -50,7 +50,7 @@ func (x *Call) AdmissionAuthority(authority keyauthority.Authority) keyauthority
 	}
 	current := authority.WithRequestContext(x.attribution, authority.EndUserDigest)
 	if x.retainedAdmission != nil {
-		return x.retainedAdmission.authority(current, x.callerCostExempt())
+		return x.retainedAdmission.Authority(current, x.callerCostExempt())
 	}
 	if (x.actor == "api_key_resource" && x.unpricedRetainedControl()) || x.callerCostExempt() {
 		return quota.WithoutCostBudgets(current)
