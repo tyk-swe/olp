@@ -40,7 +40,6 @@ type contextKey struct{}
 type RequestTrace struct {
 	span              trace.Span
 	owned             bool
-	terminalRecorded  bool
 	terminalStatus    int
 	terminalError     string
 	propagateUpstream bool
@@ -122,7 +121,6 @@ func (t *RequestTrace) RecordTerminal(status int, errorClass string, attemptCoun
 	if t == nil || !t.owned {
 		return
 	}
-	t.terminalRecorded = true
 	t.terminalStatus = status
 	t.terminalError = errorClass
 	if status > 0 {
@@ -163,12 +161,12 @@ func admittedRequest(tracer trace.Tracer, installationID string, propagation Pro
 			attrs = append(attrs, attribute.String("olp.operation", "management"))
 		}
 		ctx, span := tracer.Start(parent, "request", trace.WithSpanKind(trace.SpanKindServer), trace.WithAttributes(attrs...))
-		defer span.End()
 		request := &RequestTrace{span: span, owned: true, propagateUpstream: propagation.Upstream}
 		writer := &tracedWriter{ResponseWriter: w, span: span, request: request, started: time.Now()}
 		completed := false
 		defer func() {
 			writer.finish(r.Context().Err() != nil, !completed)
+			span.End()
 		}()
 		next.ServeHTTP(writer, r.WithContext(context.WithValue(ctx, contextKey{}, request)))
 		completed = true
@@ -234,30 +232,20 @@ func (w *tracedWriter) finish(cancelled, panicked bool) {
 		w.recordFirstByte()
 	}
 	w.span.SetAttributes(attrTotalMS.Int64(time.Since(w.started).Milliseconds()))
-	if cancelled {
-		w.span.SetAttributes(errorClassAttributes(errorClassClientCancelled)...)
+	status := w.request.terminalStatus
+	if status == 0 {
+		status = w.status
 	}
-	if w.request != nil && w.request.terminalRecorded {
-		errorClass := w.request.terminalError
-		if errorClass == "" {
-			switch {
-			case cancelled:
-				errorClass = errorClassClientCancelled
-			case panicked:
-				errorClass = "panic"
-			}
+	errorClass := w.request.terminalError
+	if errorClass == "" {
+		switch {
+		case cancelled:
+			errorClass = errorClassClientCancelled
+		case panicked:
+			errorClass = "panic"
 		}
-		recordStatus(w.span, w.request.terminalStatus, errorClass)
-		return
+		w.span.SetAttributes(errorClassAttributes(errorClass)...)
 	}
-	errorClass := ""
-	switch {
-	case cancelled:
-		errorClass = errorClassClientCancelled
-	case panicked:
-		errorClass = "panic"
-	}
-	status := w.status
 	if status == 0 && errorClass == "" {
 		status = http.StatusOK
 	}

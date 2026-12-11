@@ -3,7 +3,6 @@ package kernel
 import (
 	"bytes"
 	"encoding/json"
-	"io"
 	"time"
 
 	"github.com/tyk-swe/olp/internal/connectors/contracts/interaction"
@@ -102,20 +101,11 @@ func (run attemptRun) guardedStream(format wire.Format) (*guardstream.Stream, er
 	return x.guardrailStream(translated)
 }
 
-type firstChunkReader struct {
-	reader     io.Reader
-	now        func() time.Time
-	startedAt  time.Time
-	firstChunk **time.Duration
-}
-
-func (r *firstChunkReader) Read(p []byte) (int, error) {
-	n, err := r.reader.Read(p)
-	if n > 0 && *r.firstChunk == nil {
-		elapsed := r.now().Sub(r.startedAt)
-		*r.firstChunk = &elapsed
+func (stream *attemptStream) recordFirstChunk(seen *attemptStreamed) {
+	if seen.fact.FirstChunk == nil {
+		elapsed := stream.server.Now().Sub(seen.fact.StartedAt)
+		seen.fact.FirstChunk = &elapsed
 	}
-	return n, err
 }
 
 func (stream *attemptStream) relay() (*wire.Completion, attemptStreamed, error) {
@@ -124,12 +114,7 @@ func (stream *attemptStream) relay() (*wire.Completion, attemptStreamed, error) 
 		return stream.continuation()
 	}
 	seen := attemptStreamed{fact: stream.sent.fact}
-	body := &firstChunkReader{
-		reader:     plan.reader.Stream(stream.sent.response.Body),
-		now:        stream.server.Now,
-		startedAt:  seen.fact.StartedAt,
-		firstChunk: &seen.fact.FirstChunk,
-	}
+	body := plan.reader.Stream(stream.sent.response.Body)
 	completion, err := plan.codec.Stream(body, int(stream.server.Config.MaxEventBytes), func(frame []byte) error {
 		return stream.emit(frame, &seen)
 	}, stream.observer(func(event oif.Event) error {
@@ -148,6 +133,7 @@ func (stream *attemptStream) conclude(completion *wire.Completion, seen attemptS
 }
 
 func (stream *attemptStream) emit(frame []byte, seen *attemptStreamed) error {
+	stream.recordFirstChunk(seen)
 	stream.heard(seen.committed)
 	if stream.guarded == nil {
 		return stream.deliver(frame, seen)
@@ -262,6 +248,7 @@ func (stream *attemptStream) stateful() bool {
 }
 
 func (stream *attemptStream) observe(event oif.Event, seen *attemptStreamed) error {
+	stream.recordFirstChunk(seen)
 	if stream.stateful() {
 		if err := stream.server.observeStreamResponseEvent(stream.ctx, stream.x, &seen.fact, event); err != nil {
 			return err
@@ -302,13 +289,9 @@ func (stream *attemptStream) continuation() (*wire.Completion, attemptStreamed, 
 	if err != nil {
 		return nil, seen, err
 	}
-	body := &firstChunkReader{
-		reader:     plan.reader.Stream(stream.sent.response.Body),
-		now:        s.Now,
-		startedAt:  seen.fact.StartedAt,
-		firstChunk: &seen.fact.FirstChunk,
-	}
+	body := plan.reader.Stream(stream.sent.response.Body)
 	completion, err := plan.codec.StreamNative(body, int(s.Config.MaxEventBytes), func([]byte) error { return nil }, func(event oif.Event) error {
+		stream.recordFirstChunk(&seen)
 		frames, err := projection.Observe(event)
 		if err != nil {
 			return err

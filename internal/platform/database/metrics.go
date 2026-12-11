@@ -28,9 +28,6 @@ var (
 )
 
 func PoolMetrics(poolName string, pool *pgxpool.Pool) prometheus.Collector {
-	if pool == nil {
-		return namedPoolMetrics(poolName, nil)
-	}
 	return namedPoolMetrics(poolName, func() poolStat { return pool.Stat() })
 }
 
@@ -47,9 +44,6 @@ func (p poolMetrics) Describe(ch chan<- *prometheus.Desc) {
 }
 
 func (p poolMetrics) Collect(ch chan<- prometheus.Metric) {
-	if p == nil {
-		return
-	}
 	stat := p()
 	ch <- prometheus.MustNewConstMetric(connections, prometheus.GaugeValue, float64(stat.AcquiredConns()), "acquired")
 	ch <- prometheus.MustNewConstMetric(connections, prometheus.GaugeValue, float64(stat.IdleConns()), "idle")

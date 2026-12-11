@@ -163,7 +163,6 @@ func (run unaryRun) finishTrace(fact events.AttemptFact) {
 	if u := fact.Usage; u != nil {
 		run.trace.RecordUsage(telemetry.UsageFromWire(u))
 	}
-	run.trace.RecordResponse(fact.ResponseModel, fact.FinishReasons, nil)
 	run.trace.Finish(fact.Class, fact.Status)
 }
 

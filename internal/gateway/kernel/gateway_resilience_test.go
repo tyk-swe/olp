@@ -472,6 +472,31 @@ func TestEachKindOfProviderFailureIsClassifiedAndFallsBackOnlyWhileTheReplyIsUnc
 
 type providerCalls struct{ a, b atomic.Int64 }
 
+func TestFirstChunkRequiresAStreamFrame(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name      string
+		provider  http.HandlerFunc
+		wantChunk bool
+	}{
+		{"keepalive only", providerReply(http.StatusOK, map[string]string{"Content-Type": "text/event-stream"}, ": keepalive\n\n"), false},
+		{"streamed answer", streamedChat(answerText), true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newHarness(t, Config{})
+			h.mock.set("a", tc.provider)
+			body := strings.TrimSuffix(entryChat, "}") + `,"stream":true}`
+			resp := h.do(t.Context(), http.MethodPost, "/v1/chat/completions", fullKey, []byte(body), nil)
+			_, _ = io.Copy(io.Discard, resp.Body)
+			_ = resp.Body.Close()
+			first := h.sink.last(t).Attempts[0]
+			if (first.FirstChunk != nil) != tc.wantChunk {
+				t.Fatalf("first chunk %v, want a frame %t", first.FirstChunk, tc.wantChunk)
+			}
+		})
+	}
+}
+
 func TestOversizedProjectedFirstFrameDoesNotCommitStream(t *testing.T) {
 	t.Parallel()
 	const frame = `{"model":"x","choices":[{"index":0,"delta":{"content":"first frame"}}]}`

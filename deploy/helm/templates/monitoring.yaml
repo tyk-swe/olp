@@ -210,14 +210,14 @@ spec:
             description: Queued durable export records remain above the configured threshold.
         - alert: OLPManagedExportDeliveryFailed
           expr: >-
-            sum(max by (namespace,sink,outcome) (increase(olp_managed_export_deliveries_total{ {{- $monitored }},outcome="failed"}[10m]))) > {{ .Values.monitoring.rules.exportDeliveryFailedThreshold }}
+            max by (namespace,sink,outcome) (increase(olp_managed_export_deliveries_total{ {{- $monitored }},outcome="failed"}[10m])) > {{ .Values.monitoring.rules.exportDeliveryFailedThreshold }}
           for: 0m
           labels: { severity: warning }
           annotations:
             summary: Managed export deliveries are failing
         - alert: OLPManagedExportPendingBacklog
           expr: >-
-            sum(max by (namespace,sink) (olp_managed_export_pending{ {{- $monitored }}})) > {{ .Values.monitoring.rules.exportPendingThreshold }}
+            max by (namespace,sink) (olp_managed_export_pending{ {{- $monitored }}}) > {{ .Values.monitoring.rules.exportPendingThreshold }}
           for: 10m
           labels: { severity: warning }
           annotations:

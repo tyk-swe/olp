@@ -23,7 +23,6 @@ func TestPoolMetrics(t *testing.T) {
 	t.Parallel()
 	registry := prometheus.NewPedanticRegistry()
 	registry.MustRegister(
-		PoolMetrics("absent", nil),
 		namedPoolMetrics("primary", func() poolStat { return testPoolStat{} }),
 		namedPoolMetrics("read", func() poolStat { return testPoolStat{} }),
 	)

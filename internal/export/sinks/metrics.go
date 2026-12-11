@@ -17,7 +17,7 @@ var (
 )
 
 const metricsSQL = `SELECT s.id::text, s.enabled, count(d.sink_id),
-	GREATEST(COALESCE(EXTRACT(epoch FROM now() - min(d.created_at)), 0), 0)::double precision,
+	GREATEST(COALESCE(EXTRACT(epoch FROM now() - min(d.created_at) FILTER (WHERE d.stream = ANY(s.streams) AND d.expires_at > now())), 0), 0)::double precision,
 	s.delivered_total, s.failed_total, s.expired_total
 	FROM olp.managed_export_sinks s
 	LEFT JOIN olp.managed_export_deliveries d ON d.sink_id = s.id AND d.status = 'pending'

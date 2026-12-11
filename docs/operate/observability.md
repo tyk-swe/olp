@@ -217,7 +217,7 @@ Managed export, notification, and pending FOCUS dataset metrics report shared da
 | `olp_export_delivery_attempts_total` | Counter | None | Process-local export delivery attempts claimed by this worker |
 | `olp_export_delivery_failed_total` | Counter | None | Process-local export delivery attempts that failed in this worker |
 | `olp_managed_export_pending` | Gauge | `sink` | Records awaiting delivery for each `/api/v1/sinks` sink |
-| `olp_managed_export_lag_seconds` | Gauge | `sink` | Age of the oldest pending managed export in seconds |
+| `olp_managed_export_lag_seconds` | Gauge | `sink` | Age in seconds of the oldest unexpired pending export for a stream still selected by an enabled sink |
 | `olp_managed_export_deliveries_total` | Counter | `sink`, `outcome` | Managed export deliveries recorded as `delivered`, `failed`, or `expired` |
 | `olp_notification_deliveries` | Gauge | `status` | Notification deliveries currently `pending`, `delivered`, `failed`, or `cancelled` |
 | `olp_notification_deliveries_oldest_pending_age_seconds` | Gauge | None | Age in seconds of the oldest retryable notification delivery for enabled rules and destinations |
@@ -244,7 +244,7 @@ Managed export, notification, and pending FOCUS dataset metrics report shared da
 
 The bundled [Grafana dashboard](../../deploy/monitoring/grafana-dashboard.json) covers availability, worker health, metadata completeness, and export lag and gaps. It also shows gateway overhead and attempt latency, guardrails and cache results, trace export and ingestion, capture drops by reason, admission queues and shadow traffic, managed export and notification backlogs, pending FOCUS datasets, and database pool usage.
 
-The Helm PrometheusRule warns on trace export drops, capture redaction failures (`redaction_unavailable` or `redaction_failed`), and database pools that stay at least 90% acquired for five minutes. Gateway rules also warn on admission queue rejections. Worker rules cover managed delivery failures, pending managed exports, and the age of the oldest retryable notification for enabled rules and destinations. Under `monitoring.rules`, `traceExportDroppedThreshold` defaults to zero spans in ten minutes and `notificationPendingAgeSecondsThreshold` defaults to 600 seconds. See [Metric aggregation and incidents](operations.md#metric-aggregation-and-incidents) for multi-replica aggregation rules.
+The Helm PrometheusRule warns on trace export drops, capture redaction failures (`redaction_unavailable` or `redaction_failed`), and database pools that stay at least 90% acquired for five minutes. Gateway rules also warn on admission queue rejections. Worker rules check delivery failures and pending exports per managed sink, and the age of the oldest retryable notification for enabled rules and destinations. Under `monitoring.rules`, `traceExportDroppedThreshold` defaults to zero spans in ten minutes and `notificationPendingAgeSecondsThreshold` defaults to 600 seconds. See [Metric aggregation and incidents](operations.md#metric-aggregation-and-incidents) for multi-replica aggregation rules.
 
 ## Notifications
 

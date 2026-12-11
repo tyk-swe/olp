@@ -106,9 +106,8 @@ func TestRequestSpanStatus(t *testing.T) {
 		}
 	})
 	t.Run("panic before write records error", func(t *testing.T) {
-		recorder := tracetest.NewSpanRecorder()
-		provider := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder))
-		handler := admittedRequest(tracerFrom(provider), "local", Propagation{}, http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		h := retainedTraces(t, Retention{KeepErrors: true})
+		handler := admittedRequest(tracerFrom(h.provider), "local", Propagation{}, http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
 			panic("boom")
 		}))
 		var recovered any
@@ -119,11 +118,21 @@ func TestRequestSpanStatus(t *testing.T) {
 		if recovered != "boom" {
 			t.Fatalf("got panic %v, want boom", recovered)
 		}
-		spans := recorder.Ended()
+		if err := h.provider.ForceFlush(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		spans := h.exporter.GetSpans()
 		if len(spans) != 1 {
 			t.Fatalf("got %d request spans", len(spans))
 		}
-		if status := spans[0].Status(); status.Code != codes.Error || status.Description != "panic" {
+		for _, event := range spans[0].Events {
+			for _, attr := range event.Attributes {
+				if attr.Value.AsString() == "boom" {
+					t.Fatal("exported the panic message")
+				}
+			}
+		}
+		if status := spans[0].Status; status.Code != codes.Error || status.Description != "panic" {
 			t.Errorf("got status %v, want Error panic", status)
 		}
 	})
