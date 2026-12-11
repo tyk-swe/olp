@@ -58,6 +58,14 @@ func TestTimedOutMetricsRefreshKeepsPreviousSnapshot(t *testing.T) {
 	}
 }
 
+func TestManagementHealthReportsUnresolvedEvents(t *testing.T) {
+	t.Parallel()
+	snapshot := &health{requestMetadataHealth: requestMetadataHealth{RequestMetadataGatewayUnresolvedLowerBound: 7}}
+	if got := healthResponse(snapshot).RequestMetadataGatewayUnresolvedEventLowerBound; got != snapshot.RequestMetadataGatewayUnresolvedLowerBound {
+		t.Errorf("management reported %d unresolved events, snapshot reported %d", got, snapshot.RequestMetadataGatewayUnresolvedLowerBound)
+	}
+}
+
 func TestReadyHandlerDistinguishesFailureFromStaleAndUncollected(t *testing.T) {
 	t.Parallel()
 	const problemPrefix = "https://openllmproxy.dev/problems/"

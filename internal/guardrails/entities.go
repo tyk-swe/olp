@@ -188,6 +188,33 @@ func validPhone(v string) bool {
 	}
 	return len(d) == 10 || (len(d) == 11 && d[0] == '1')
 }
+func (r entityPattern) paymentMatches(text string) ([][]int, error) {
+	var matches [][]int
+	for offset, attempts := 0, 0; offset < len(text); attempts++ {
+		span := r.re.FindStringIndex(text[offset:])
+		if span == nil {
+			break
+		}
+		if attempts >= MaxFindings {
+			return nil, errEvaluation
+		}
+		start, stop := offset+span[0], offset+span[1]
+		offset = start + 1
+		for offset < len(text) && text[offset] >= '0' && text[offset] <= '9' {
+			offset++
+		}
+		for end := stop; end > start; {
+			if (end == len(text) || text[end] < '0' || text[end] > '9') && r.check(text[start:end]) {
+				matches = append(matches, []int{start, end})
+				offset = end
+				break
+			}
+			end = start + strings.LastIndexAny(text[start:end], " -")
+		}
+	}
+	return matches, nil
+}
+
 func validLuhn(v string) bool {
 	v = digits(v)
 	if len(v) < 13 || len(v) > 19 || strings.Trim(v, "0") == "" {

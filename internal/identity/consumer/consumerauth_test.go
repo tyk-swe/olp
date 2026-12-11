@@ -16,6 +16,15 @@ func (f authenticatorFunc) Authenticate(secret string) (*authority.Authority, er
 	return f(secret)
 }
 
+func TestMissingKeyExplainsBearerAuthorization(t *testing.T) {
+	t.Parallel()
+	r := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil)
+	_, failure := Authenticate(nil, r, "", "inference", nil, time.Now())
+	if failure == nil || failure.Message != "Provide an API key as a Bearer token in the Authorization header." {
+		t.Fatalf("missing key response = %+v", failure)
+	}
+}
+
 func TestPausedKeyRefusalYieldsToRevocation(t *testing.T) {
 	now := time.Now()
 	key := func(revoked, paused *time.Time) *authority.Authority {

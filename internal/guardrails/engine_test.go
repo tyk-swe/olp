@@ -374,6 +374,25 @@ func TestDetectorCorpus(t *testing.T) {
 	}
 }
 
+func TestRedactAdjacentPaymentDetails(t *testing.T) {
+	t.Parallel()
+	e := testEngine(t, "builtin.pii", `{"categories":["pii.payment_card","pii.iban"]}`, guardrail.Input, guardrail.Redact, false, nil)
+	for _, tc := range []struct{ input, want string }{
+		{"Line 2 4111 1111 1111 1111", "Line 2 [REDACTED]"},
+		{"Room 12 4111-1111-1111-1111", "Room 12 [REDACTED]"},
+		{"Cards 5555 5555 5555 4444 4111 1111 1111 1111", "Cards [REDACTED] [REDACTED]"},
+		{"Accounts GB82 WEST 1234 5698 7654 32 DE89 3704 0044 0532 0130 00", "Accounts [REDACTED] [REDACTED]"},
+	} {
+		result, err := evaluateText(t, e, tc.input, guardrail.Input, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := result.Segments[0].Text; got != tc.want {
+			t.Errorf("got %q, want %q", got, tc.want)
+		}
+	}
+}
+
 func TestSchemaDoesNotFetchRemoteReferences(t *testing.T) {
 	d := Revision{Type: "builtin.schema", Configuration: json.RawMessage(`{"schema":{"$ref":"https://127.0.0.1/private"}}`), TimeoutMS: 100, OnError: guardrail.FailClosed}
 	if _, err := ParseRevision(d); err == nil {

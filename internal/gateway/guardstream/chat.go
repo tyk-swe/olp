@@ -80,7 +80,7 @@ func (g *Stream) rewriteChat(root map[string]any, argument func(string) string) 
 	}
 }
 
-func chatFields(doc oif.Document, translated bool) ([]field, error) {
+func chatFields(doc oif.Document) ([]field, error) {
 	var fields []field
 	choices, _ := doc.Root().Lookup("choices")
 	for i, choice := range choices.Elements() {
@@ -88,17 +88,9 @@ func chatFields(doc oif.Document, translated bool) ([]field, error) {
 			return nil, guardrails.ErrSurface
 		}
 		prefix := "chat_" + index(choice, i) + "_"
-		keys := []string{"content", "refusal"}
-		if translated {
-			keys = append(keys, "reasoning_content")
-		}
-		for _, key := range keys {
+		for _, key := range []string{"content", "refusal", "reasoning_content", "reasoning"} {
 			pointer := "/choices/" + strconv.Itoa(i) + "/delta/" + key
-			if translated {
-				fields = append(fields, groupedText(doc, prefix+key, pointer, false, prefix)...)
-			} else {
-				fields = append(fields, text(doc, prefix+key, pointer, false)...)
-			}
+			fields = append(fields, groupedText(doc, prefix+key, pointer, false, prefix)...)
 		}
 		if reason, ok := choice.Lookup("finish_reason"); ok && reason.Kind() == oif.String {
 			fields = append(fields, field{id: prefix, complete: true})

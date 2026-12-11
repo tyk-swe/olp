@@ -201,7 +201,17 @@ func Terminal(family wire.Format, frame []byte) bool {
 		}
 		return false
 	case wire.Responses:
-		return bytes.Contains(frame, []byte("response.completed")) || bytes.Contains(frame, []byte("response.failed"))
+		for line := range bytes.SplitSeq(frame, []byte("\n")) {
+			if kind, ok := bytes.CutPrefix(line, []byte("event:")); ok && wire.IsTerminalResponseEvent(string(bytes.TrimSpace(kind))) {
+				return true
+			}
+		}
+		doc, _, _, err := frameDocument(frame)
+		if err != nil || doc == nil {
+			return err != nil
+		}
+		kind, _ := wire.FieldString(doc.Root(), "type")
+		return wire.IsTerminalResponseEvent(kind)
 	case wire.Anthropic:
 		return bytes.Contains(frame, []byte("message_stop"))
 	case wire.Gemini, wire.GeminiStream:

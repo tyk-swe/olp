@@ -144,8 +144,8 @@ func inputField(id string) string {
 }
 
 // tokenIDs counts pre-tokenized inputs, reserving one token per ID.
-func tokenIDs(input oif.Value) int64 {
-	if input.Kind() != oif.Array {
+func tokenIDs(id string, input oif.Value) int64 {
+	if input.Kind() != oif.Array || (id != "openai-embeddings" && !strings.HasPrefix(id, "tei-")) {
 		return 0
 	}
 	var n int64
@@ -194,9 +194,7 @@ func liftRequest(source oif.Request, id string) (Request, error) {
 	for _, text := range texts {
 		r.estimate += estimate.HeuristicBytesTokens(len(text.Value))
 	}
-	if id == "openai-embeddings" || strings.HasPrefix(id, "tei-") {
-		r.estimate += tokenIDs(input)
-	}
+	r.estimate += tokenIDs(id, input)
 	if err := applyRequestDimension(&r, root, id); err != nil {
 		return r, err
 	}

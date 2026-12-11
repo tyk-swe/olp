@@ -102,7 +102,7 @@ func (k *keywordDetector) emitMatches(e Evaluation, s Segment, starts []int, sta
 			}
 			before, _ := utf8.DecodeLastRuneInString(s.Text[:start])
 			after, _ := utf8.DecodeRuneInString(s.Text[end:])
-			if wordRune(before) || wordRune(after) {
+			if wordRune(before) || wordRune(after) || start == 0 && e.startsMidWord[s.ID] {
 				continue
 			}
 			if e.Partial && !e.completeSegments[s.ID] && end == len(s.Text) {

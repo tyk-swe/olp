@@ -65,8 +65,8 @@ func newRetainingProcessor(queue *boundedSpanProcessor, policy Retention, traceL
 	return &retainingProcessor{boundedSpanProcessor: queue, policy: policy, traceLimit: traceLimit, held: make(map[trace.TraceID][]sdktrace.ReadOnlySpan)}
 }
 
-func (p *retainingProcessor) full() bool {
-	return p.reserved+len(p.spans) >= cap(p.spans)
+func (p *retainingProcessor) retentionFull() bool {
+	return p.reserved >= exportQueueCapacity
 }
 
 func (p *retainingProcessor) OnStart(_ context.Context, span sdktrace.ReadWriteSpan) {
@@ -75,23 +75,19 @@ func (p *retainingProcessor) OnStart(_ context.Context, span sdktrace.ReadWriteS
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if !p.full() {
+	if !p.retentionFull() {
 		p.held[span.SpanContext().TraceID()] = nil
 		p.reserved++
 	}
 }
 
 func (p *retainingProcessor) OnEnd(span sdktrace.ReadOnlySpan) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
 	if span.SpanContext().IsSampled() {
-		if p.full() {
-			p.dropped.Inc()
-			return
-		}
 		p.enqueue(span)
 		return
 	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
 	id := span.SpanContext().TraceID()
 	children, ok := p.held[id]
 	if !ok {
@@ -113,7 +109,7 @@ func (p *retainingProcessor) OnEnd(span sdktrace.ReadOnlySpan) {
 		p.traceLimit.Inc()
 		return
 	}
-	if p.full() {
+	if p.retentionFull() {
 		p.dropped.Inc()
 		return
 	}

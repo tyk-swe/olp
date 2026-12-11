@@ -61,6 +61,36 @@ func TestStreamKeywordWaitsForWordBoundary(t *testing.T) {
 	}
 }
 
+func TestStreamKeywordKeepsLeftWordBoundaryAfterRelease(t *testing.T) {
+	t.Parallel()
+	engine := testEngine(t, "builtin.keywords", `{"words":["cat"]}`, guardrail.OutputStream, guardrail.Redact, false, nil)
+	stream, err := NewStream(engine, Evaluation{}, 1024)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stream.SegmentRewriter(func(_ []byte, texts map[string]string) ([]byte, error) { return []byte(texts["stream"]), nil })
+	var output strings.Builder
+	for _, r := range "Use concat to combine the strings before printing cat." {
+		out, err := stream.PushSegments(t.Context(), []byte(string(r)), []Delta{{ID: "stream", Text: string(r)}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, frame := range out {
+			output.Write(frame)
+		}
+	}
+	out, err := stream.Finish(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, frame := range out {
+		output.Write(frame)
+	}
+	if got := output.String(); got != "Use concat to combine the strings before printing [REDACTED]." {
+		t.Fatalf("streamed text %q", got)
+	}
+}
+
 func TestMonitorAndAnnotateKeywordsDoNotPinPausedChannels(t *testing.T) {
 	for _, tc := range []struct {
 		name    string

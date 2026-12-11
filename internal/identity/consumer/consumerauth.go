@@ -92,7 +92,7 @@ func CheckAddress(authority keyauthority.Authority, r *http.Request, trusted []n
 
 func Authenticate(auth Authenticator, r *http.Request, token, scope string, trusted []netip.Prefix, now time.Time) (keyauthority.Authority, *Failure) {
 	if auth == nil || token == "" {
-		return keyauthority.Authority{}, &Failure{Status: http.StatusUnauthorized, Code: "invalid_api_key", Message: "Provide an API key as a Bearer [REDACTED] in the Authorization header."}
+		return keyauthority.Authority{}, &Failure{Status: http.StatusUnauthorized, Code: "invalid_api_key", Message: "Provide an API key as a Bearer token in the Authorization header."}
 	}
 	authority, err := authenticate(auth, r, token, scope)
 	switch {

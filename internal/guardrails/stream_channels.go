@@ -45,12 +45,21 @@ func (s *Stream) releaseAmounts() map[string]int {
 	return release
 }
 
+func (s *Stream) trimText(id string, n int) {
+	if n == 0 {
+		return
+	}
+	last, _ := utf8.DecodeLastRuneInString(s.texts[id][:n])
+	s.request.startsMidWord[id] = wordRune(last)
+	s.texts[id] = s.texts[id][n:]
+}
+
 func (s *Stream) releaseText(id string, n int) {
 	text := s.texts[id]
 	sent := s.sent[id]
 	cut := sent + n
 	if !s.paused[id] {
-		s.texts[id] = text[cut:]
+		s.trimText(id, cut)
 		s.bytes -= sent
 		delete(s.sent, id)
 		return
@@ -59,12 +68,11 @@ func (s *Stream) releaseText(id string, n int) {
 	for start < cut && !utf8.RuneStart(text[start]) {
 		start++
 	}
-	retained := text[start:]
+	s.trimText(id, start)
 	if cut == len(text) {
-		retained = strings.Clone(retained)
+		s.texts[id] = strings.Clone(s.texts[id])
 	}
 	nextSent := cut - start
-	s.texts[id] = retained
 	s.sent[id] = nextSent
 	s.bytes += nextSent - sent
 }
@@ -74,7 +82,7 @@ func (s *Stream) dropPermanentSent() {
 		if n == 0 || !s.request.completeSegments[id] || s.paused[id] {
 			continue
 		}
-		s.texts[id] = s.texts[id][n:]
+		s.trimText(id, n)
 		s.bytes -= n
 		delete(s.sent, id)
 	}

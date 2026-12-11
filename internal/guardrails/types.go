@@ -142,6 +142,7 @@ type Evaluation struct {
 	// Partial marks a streaming suffix whose final word boundary is not yet known.
 	Partial          bool `json:"-"`
 	completeSegments map[string]bool
+	startsMidWord    map[string]bool
 }
 
 type Redaction struct {

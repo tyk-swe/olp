@@ -65,23 +65,23 @@ func (s *Server) mapStoredResponse(ctx context.Context, x *Call, authority keyau
 	if !ok {
 		return nil, fault.ServerError(http.StatusBadGateway, "upstream_error", "The provider returned a malformed response object.")
 	}
+	commitCtx, stopCommit := ResourceCommitContext(ctx)
+	defer stopCommit()
 	if x.Strict() {
-		return s.storeStrictResponse(ctx, x, &fact, created)
+		return s.storeStrictResponse(commitCtx, x, &fact, created)
 	}
-	return s.storeResponse(ctx, x, authority, &fact, created)
+	return s.storeResponse(commitCtx, x, authority, &fact, created)
 }
 
 func (s *Server) storeStrictResponse(ctx context.Context, x *Call, fact *events.AttemptFact, created providerResponse) ([]byte, *fault.Error) {
 	deferred := s.pendingResponseUsage(x, fact, created.metadata)
 	encoded, _ := json.Marshal(created.metadata)
-	commitCtx, stopCommit := ResourceCommitContext(ctx)
-	defer stopCommit()
-	res, err := s.putStrictResponse(commitCtx, x, fact, created.upstreamID, created.state, encoded, created.expires)
+	res, err := s.putStrictResponse(ctx, x, fact, created.upstreamID, created.state, encoded, created.expires)
 	if err != nil {
 		return nil, fault.ServerError(http.StatusInternalServerError, "continuation_unavailable", "The strict response contract could not be committed.")
 	}
 	if deferred {
-		if e := s.deferResponseUsage(commitCtx, x, res, created.body, "continuation_unavailable"); e != nil {
+		if e := s.deferResponseUsage(ctx, x, res, created.body, "continuation_unavailable"); e != nil {
 			return nil, e
 		}
 	}

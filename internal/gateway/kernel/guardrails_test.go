@@ -221,6 +221,20 @@ func TestGuardrailBufferingKeepsAnActiveStreamAlive(t *testing.T) {
 	}
 }
 
+func TestEmbeddingInputPolicyRequiresInspectableText(t *testing.T) {
+	t.Parallel()
+	h := strictHarness(t, strictEmbeddings)
+	installTestGuardrail(t, h, guardrail.Input, guardrail.Block, "builtin.keywords", `{"words":["forbidden"]}`)
+	for _, input := range []string{`[1,2]`, `[[1],[2]]`, `["text",[1]]`} {
+		resp := h.do(t.Context(), http.MethodPost, "/v1/embeddings", fullKey, []byte(`{"model":"team-chat","input":`+input+`}`), nil)
+		raw, _ := io.ReadAll(resp.Body)
+		_ = resp.Body.Close()
+		if resp.StatusCode != http.StatusUnprocessableEntity || !strings.Contains(string(raw), "guardrail_surface_unavailable") || h.mock.count("a") != 0 {
+			t.Fatalf("expected an unavailable input surface before dispatch, got %d %s", resp.StatusCode, raw)
+		}
+	}
+}
+
 func TestNativeOperationOutputUnavailableIsExplicit(t *testing.T) {
 	for _, phase := range []guardrail.Phase{guardrail.Input, guardrail.Output} {
 		h := strictHarness(t, strictEmbeddings)

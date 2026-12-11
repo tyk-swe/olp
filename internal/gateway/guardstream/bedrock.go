@@ -1,11 +1,11 @@
 package guardstream
 
 import (
-	"bytes"
 	"encoding/json"
 	"strconv"
 
-	"github.com/aws/aws-sdk-go-v2/aws/protocol/eventstream"
+	"github.com/tyk-swe/olp/internal/domain/oif"
+	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/guardrails"
 )
 
@@ -46,19 +46,12 @@ func rewriteBedrock(root map[string]any, argument func(string) string) {
 	}
 }
 
-func bedrockFields(frame, payload []byte) ([]field, error) {
-	if payload == nil {
-		message, err := eventstream.NewDecoder().Decode(bytes.NewReader(frame), nil)
-		if err != nil {
-			return nil, guardrails.ErrSurface
-		}
-		payload = message.Payload
+func bedrockFields(doc oif.Document) ([]field, error) {
+	index, present := wire.FieldCount(doc.Root(), "contentBlockIndex")
+	prefix := "bedrock_" + strconv.FormatInt(index, 10) + "_"
+	if present && !wire.Present(wire.Field(doc.Root(), "delta")) && !wire.Present(wire.Field(doc.Root(), "start")) {
+		return []field{{id: prefix, complete: true}}, nil
 	}
-	var parsed struct {
-		Delta struct{ Text string } `json:"delta"`
-	}
-	if json.Unmarshal(payload, &parsed) != nil {
-		return nil, guardrails.ErrSurface
-	}
-	return []field{{id: "stream", text: parsed.Delta.Text}}, nil
+	fields := text(doc, prefix+"text", "/delta/text", false)
+	return append(fields, text(doc, prefix+"reasoning", "/delta/reasoningContent/text", false)...), nil
 }

@@ -103,13 +103,17 @@ func defaults(id string) map[string]operations.Field {
 }
 
 func inputText(request oif.Request, id string) ([]operations.Text, error) {
+	field := inputField(id)
+	if tokenIDs(id, operations.Member(request.Document().Root(), field)) > 0 {
+		return nil, operations.Error("policy_conflict", "/"+field, "input_policy_coverage", "A text policy cannot inspect pre-tokenized embedding inputs.")
+	}
 	if strings.HasPrefix(id, "tei-") {
 		v := operations.Member(request.Document().Root(), "prompt_name")
 		if !operations.Optional(v) {
 			return nil, operations.Error("policy_conflict", "/prompt_name", "native_prefix_scope", "The selected provider prefix is not available to this input policy.")
 		}
 	}
-	known := map[string]bool{inputField(id): true, "model": true, "user": true}
+	known := map[string]bool{field: true, "model": true, "user": true}
 	for name := range defaults(id) {
 		known[name] = true
 	}
@@ -136,7 +140,7 @@ func inputText(request oif.Request, id string) ([]operations.Text, error) {
 			}
 		}
 	}
-	for _, name := range []string{inputField(id), "input_type", "prompt_name", "title"} {
+	for _, name := range []string{field, "input_type", "prompt_name", "title"} {
 		if value, present := request.Document().Root().Lookup(name); present {
 			visit(value, "/"+name)
 		}

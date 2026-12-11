@@ -3,7 +3,7 @@ package oif
 import (
 	"encoding/json"
 	"errors"
-	"sort"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -120,7 +120,7 @@ func indexParsedChanges(source Document, changes []Change) (map[string]parsedCha
 	for path := range byPath {
 		paths = append(paths, path)
 	}
-	sort.Strings(paths)
+	slices.Sort(paths)
 	for _, path := range paths {
 		for i := strings.LastIndex(path, "/"); i >= 0; i = strings.LastIndex(path[:i], "/") {
 			if _, ok := byPath[path[:i]]; ok {
@@ -317,17 +317,10 @@ func (p *patcher) objectEntries(v Value, path string, sorted bool) []objectPatch
 		}
 		entries = append(entries, objectPatchEntry{name: name, childPath: candidate})
 	}
-	if !sorted {
-		return entries
-	}
-	for i := 1; i < len(entries); i++ {
-		cur := entries[i]
-		j := i - 1
-		for j >= 0 && entries[j].name > cur.name {
-			entries[j+1] = entries[j]
-			j--
-		}
-		entries[j+1] = cur
+	if sorted {
+		slices.SortFunc(entries, func(a, b objectPatchEntry) int {
+			return strings.Compare(a.name, b.name)
+		})
 	}
 	return entries
 }
