@@ -46,14 +46,14 @@ func (s *Server) ReserveRetrieval(ctx context.Context, x *Call, authority keyaut
 	if e := s.ReserveState(ctx, x, authority, time.Duration(route.OverallTimeout)*time.Millisecond); e != nil {
 		return e
 	}
-	x.estimate = ResourceEstimate
+	x.estimate = quota.ResourceEstimate
 	return nil
 }
 
 func (s *Server) GatePinnedRetrieval(ctx context.Context, x *Call, p *Pin) *fault.Error {
 	x.pinnedSlot = &p.Slot
 	deadline, _ := ctx.Deadline()
-	gate := s.gateSlot(ctx, &p.Provider, &p.Slot, quota.CombinedDemand(ResourceEstimate), deadline, "", "", 0)
+	gate := s.gateSlot(ctx, &p.Provider, &p.Slot, quota.CombinedDemand(quota.ResourceEstimate), deadline, "", "", 0)
 	if gate.verdict != gateAdmitted {
 		return gateError(gate)
 	}

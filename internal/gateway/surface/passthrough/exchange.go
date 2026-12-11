@@ -43,13 +43,13 @@ func (s surface) exchange(w http.ResponseWriter, r *http.Request, x *kernel.Call
 		return
 	}
 	defer s.kernel.SettleCaps(r.Context(), x)
-	attempt, e := pin.Admit(ctx, quota.CombinedDemand(max(kernel.ResourceEstimate, x.Estimate())), deadline)
+	attempt, e := pin.Admit(ctx, quota.CombinedDemand(max(quota.ResourceEstimate, x.Estimate())), deadline)
 	if e != nil {
 		s.refuse(x, w, e)
 		return
 	}
 	defer func() {
-		attempt.Settle(r.Context(), quota.SettledAttemptTokens(x.LastAttemptFact(), max(kernel.ResourceEstimate, x.Estimate())))
+		attempt.Settle(r.Context(), quota.SettledAttemptTokens(x.LastAttemptFact(), max(quota.ResourceEstimate, x.Estimate())))
 	}()
 	headers := forwardPassthroughHeaders(r.Header, x.Route.Passthrough.Headers, len(body) > 0)
 	resp, e := s.dispatch(ctx, attempt, r.Method, upstream, headers, body)

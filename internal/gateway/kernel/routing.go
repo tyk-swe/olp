@@ -30,7 +30,7 @@ func (s *Server) selectionOptions(ctx context.Context, x *Call) routing.Options 
 	options.Unhealthy = s.health.Unhealthy()
 	options.Mirror = x.mirrorSeed()
 	options.WorstCost = func(provider routing.Provider, target routing.Target, price *rates.RoutingPrice, discount *rates.RoutingDiscount) (routing.CostBound, bool) {
-		return x.targetCostBound(provider, target, price, discount)
+		return x.pricing(provider.ID).Target(provider, target, price, discount)
 	}
 	// Only a route with selectors pays to describe the request to them.
 	if x.Route != nil && len(x.Route.Selectors) > 0 {

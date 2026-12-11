@@ -6,12 +6,11 @@ import (
 	"slices"
 	"time"
 
-	"github.com/tyk-swe/olp/internal/routing"
-	"github.com/tyk-swe/olp/internal/usage/rates"
-
 	"github.com/tyk-swe/olp/internal/gateway/quota"
 	"github.com/tyk-swe/olp/internal/limits"
 	"github.com/tyk-swe/olp/internal/limits/admission"
+	"github.com/tyk-swe/olp/internal/routing"
+	"github.com/tyk-swe/olp/internal/usage/rates"
 )
 
 // capHold is a request's reservation against one supply-side spend cap. The
@@ -86,7 +85,7 @@ func (s *Server) holdCaps(ctx context.Context, x *Call, attempt routing.Attempt,
 }
 
 func (s *Server) planCapUpdates(x *Call, attempt routing.Attempt, active []quota.CappedOwner) (toReserve, toGrow []pendingCap, skipQuota string) {
-	attemptBound := x.attemptCostBound(attempt)
+	attemptBound := x.attemptBounds(attempt).Cost
 	for _, owner := range active {
 		index := slices.IndexFunc(x.caps, func(h capHold) bool { return h.owner == owner.ID })
 		bound := attemptBound
@@ -164,9 +163,9 @@ func (s *Server) capError(owner quota.CappedOwner, err error) capCheck {
 // spendCaps marks the caps an attempt was dispatched against, whose
 // reservations settle at cost rather than being given back.
 func (x *Call) spendCaps(owners []string, attempt routing.Attempt) {
-	bound := x.attemptCostBound(attempt)
-	x.spentCost = x.spentCost.Add(bound)
-	x.spentCharge = x.spentCharge.Add(x.attemptChargeBound(attempt, bound))
+	bounds := x.attemptBounds(attempt)
+	x.spentBounds = x.spentBounds.Add(bounds)
+	bound := bounds.Cost
 	for i := range x.caps {
 		if slices.Contains(owners, x.caps[i].owner) {
 			x.caps[i].dispatched = true
@@ -182,7 +181,7 @@ func (s *Server) takeCapLeases(x *Call) (settled, refunded []*admission.Lease) {
 		}
 		if hold.dispatched {
 			if hold.lease.HasCostReservation() {
-				actual := x.costOf(hold.owner).String()
+				actual := x.evidence().Cost(hold.owner).String()
 				hold.lease.SetActualCost(actual, actual)
 			}
 			settled = append(settled, hold.lease)

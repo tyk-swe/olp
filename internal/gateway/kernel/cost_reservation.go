@@ -3,21 +3,13 @@ package kernel
 import (
 	"cmp"
 	"context"
-	"errors"
-	"slices"
 	"time"
 
-	"github.com/tyk-swe/olp/internal/domain/operations/registry"
-	"github.com/tyk-swe/olp/internal/domain/operations/tokenization/estimate"
-	"github.com/tyk-swe/olp/internal/domain/retained"
-	"github.com/tyk-swe/olp/internal/gateway/events"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/quota"
 	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
-	"github.com/tyk-swe/olp/internal/limits"
 	"github.com/tyk-swe/olp/internal/limits/admission"
 	"github.com/tyk-swe/olp/internal/routing"
-	"github.com/tyk-swe/olp/internal/usage"
 	"github.com/tyk-swe/olp/internal/usage/rates"
 )
 
@@ -30,12 +22,7 @@ func (x *Call) attemptCostReservation(authority keyauthority.Authority, attempt 
 	if !x.costBudgeted(authority) {
 		return quota.CostReservation{}
 	}
-	bound := x.attemptCostBound(attempt)
-	charge := x.attemptChargeBound(attempt, bound)
-	if bound.IsZero() && charge.IsZero() {
-		return quota.CostReservation{}
-	}
-	return quota.CostReservation{Amount: bound.String(), Charge: charge.String(), RequestID: x.request.accountingID()}
+	return x.attemptBounds(attempt).Reservation(x.request.accountingID())
 }
 
 func (s *Server) refreshCommitments(x *Call) {
@@ -60,52 +47,14 @@ func (s *Server) costReservation(x *Call, authority keyauthority.Authority) quot
 	if x.routingInputs == nil && s.deps.Runtime != nil {
 		x.routingInputs = s.deps.Runtime.RoutingInputs()
 	}
-	bound := s.routeCostBound(x)
-	charge := s.routeChargeBound(x)
-	if bound.IsZero() && charge.IsZero() {
-		return quota.CostReservation{}
-	}
-	return quota.CostReservation{Amount: bound.String(), Charge: charge.String(), RequestID: x.request.accountingID()}
+	return s.routeBounds(x).Reservation(x.request.accountingID())
 }
 
-func (s *Server) routeChargeBound(x *Call) rates.Cost {
-	return s.routeBound(x, func(attempt routing.Attempt) rates.Cost {
-		return x.attemptChargeBound(attempt, x.attemptCostBound(attempt))
-	})
-}
-
-func (s *Server) routeCostBound(x *Call) rates.Cost {
-	return s.routeBound(x, x.attemptCostBound)
-}
-
-func (s *Server) routeBound(x *Call, boundOf func(routing.Attempt) rates.Cost) rates.Cost {
+func (s *Server) routeBounds(x *Call) quota.Bounds {
 	remaining := x.budget - x.spent
-	if remaining <= 0 {
-		return rates.Cost{}
-	}
-	type target struct {
-		bound rates.Cost
-		count int
-	}
-	targets := make([]target, 0, len(x.attempts))
-	for _, attempt := range x.attempts {
-		if count := s.dispatchCount(x, attempt, remaining); count > 0 {
-			targets = append(targets, target{bound: boundOf(attempt), count: count})
-		}
-	}
-	slices.SortFunc(targets, func(a, b target) int { return b.bound.Cmp(a.bound) })
-	var bound rates.Cost
-	for _, target := range targets {
-		count := min(remaining, target.count)
-		for range count {
-			bound = bound.Add(target.bound)
-		}
-		remaining -= count
-		if remaining == 0 {
-			break
-		}
-	}
-	return bound
+	return quota.RouteBounds(x.attempts, remaining, func(attempt routing.Attempt) int {
+		return s.dispatchCount(x, attempt, remaining)
+	}, x.attemptBounds)
 }
 
 func (s *Server) ReserveFallbackCost(ctx context.Context, x *Call) *fault.Error {
@@ -116,13 +65,12 @@ func (s *Server) ReserveFallbackCost(ctx context.Context, x *Call) *fault.Error 
 	if x.lease == nil || !x.costBudgeted(x.authority) {
 		return nil
 	}
-	bound := x.spentCost.Add(s.routeCostBound(x))
-	charge := x.spentCharge.Add(s.routeChargeBound(x))
-	if bound.IsZero() && charge.IsZero() {
+	hold := x.spentBounds.Add(s.routeBounds(x)).Reservation(x.request.accountingID())
+	if hold.Amount == "" {
 		return nil
 	}
 	deadline, _ := ctx.Deadline()
-	return s.growCost(ctx, x.lease, bound.String(), charge.String(), x.request.accountingID(), max(time.Until(deadline), time.Second))
+	return s.deps.Admission.GrowCost(ctx, x.lease, hold, max(time.Until(deadline), time.Second))
 }
 
 func (s *Server) ReserveSessionCost(ctx context.Context, x *Call, authority keyauthority.Authority, p *Pin, ttl time.Duration) *fault.Error {
@@ -138,145 +86,40 @@ func (s *Server) reserveSessionCost(ctx context.Context, x *Call, authority keya
 	if x.lease == nil || hold.Amount == "" || x.sessionDebit != nil {
 		return nil
 	}
-	return s.growCost(ctx, x.lease, hold.Amount, hold.Charge, hold.RequestID, ttl)
+	return s.deps.Admission.GrowCost(ctx, x.lease, hold, ttl)
 }
 
-func (s *Server) growCost(ctx context.Context, lease *admission.Lease, cost, charge, requestID string, ttl time.Duration) *fault.Error {
-	if e := s.deps.Admission.CheckCostAccounting(ctx); e != nil {
-		return e
+func (x *Call) pricing(providerID string) quota.Pricing {
+	pricing := quota.Pricing{
+		Operation: x.OperationName(), StartedAt: x.request.startedAt, Exempt: x.callerCostExempt(),
+		Committed: x.committed(providerID, cmp.Or(x.commitmentsAt, x.request.startedAt)),
+		Tokenless: x.retained.usage == retainedTokenlessUsage, Fixed: x.fixedUsage, Estimate: x.estimate,
 	}
-	if s.deps.Admission != nil && s.deps.Admission.PendingCostAccountingReady != nil {
-		for _, owner := range lease.CostOwnerIDs() {
-			if e := s.deps.Admission.CheckPendingCostAccounting(ctx, owner); e != nil {
-				return e
-			}
+	if x.generation.parsed != nil || x.unary != nil {
+		pricing.Tokens = func(provider *routing.Provider, targetID, model string) (int64, int64, bool) {
+			admitted, err := x.attemptEstimate(provider, targetID, model)
+			return admitted.input, admitted.reply, err == nil
 		}
 	}
-	decision, cancel := context.WithTimeout(ctx, quota.ReserveTimeout)
-	defer cancel()
-	err := lease.GrowCost(decision, cost, charge, requestID, ttl)
-	if exceeded, ok := errors.AsType[*limits.ExceededError](err); ok {
-		s.deps.Admission.RecordRejection(exceeded.Dimension)
-		return quota.RateLimitedBasis(exceeded.Dimension, exceeded.RetryAfter, exceeded.Estimate, exceeded.Basis)
-	}
-	if err != nil {
-		return quota.LimitsUnavailable()
-	}
-	return nil
+	return pricing
 }
 
-func (x *Call) attemptCostBound(attempt routing.Attempt) rates.Cost {
-	if x.callerCostExempt() || attempt.Price == nil {
-		return rates.Cost{}
-	}
-	if x.committed(attempt.ProviderID, cmp.Or(x.commitmentsAt, x.request.startedAt)) {
-		return rates.Cost{}
-	}
-	var provider routing.Provider
-	if snapshot := x.Snapshot(); snapshot != nil {
-		var ok bool
-		if provider, ok = x.attemptProvider(attempt); !ok && (x.generation.parsed != nil || x.unary != nil) {
-			return rates.Cost{}
-		}
-	} else if x.generation.parsed != nil || x.unary != nil {
-		return rates.Cost{}
-	}
-	bound, _ := x.targetCostBound(provider, routing.Target{ID: attempt.TargetID, ProviderID: attempt.ProviderID, ProviderModel: attempt.UpstreamModel}, attempt.Price, attempt.Discount)
-	return bound.Cost
-}
-
-func (x *Call) attemptChargeBound(attempt routing.Attempt, costBound rates.Cost) rates.Cost {
+func (x *Call) attemptBounds(attempt routing.Attempt) quota.Bounds {
 	if x.callerCostExempt() {
-		return rates.Cost{}
+		return quota.Bounds{}
 	}
-	rev := x.attemptCardRevision(attempt.ProviderID, x.request.startedAt)
-	if rev == nil {
-		return costBound
+	card := x.attemptCardRevision(attempt.ProviderID, x.request.startedAt)
+	if attempt.Price == nil && card == nil {
+		return quota.Bounds{}
 	}
 	provider, ok := x.attemptProvider(attempt)
+	if !ok && (x.generation.parsed != nil || x.unary != nil) {
+		return quota.Bounds{}
+	}
 	if !ok {
-		return costBound
+		card = nil
 	}
-	if x.fixedUsage != nil || x.retained.usage == retainedTokenlessUsage || x.OperationName() == "search" || x.OperationName() == routing.PassthroughOperation || retained.Operation(x.OperationName()) {
-		u := usage.AttemptUsage{Evidence: usage.EvidenceUnobservedComplete}
-		if x.fixedUsage != nil {
-			if !x.fixedUsage.Bounded {
-				return costBound
-			}
-			u = x.fixedUsage.Usage
-		}
-		var priced *rates.Cost
-		if attempt.Price != nil {
-			if _, ok := attempt.Price.Cost(u, x.request.startedAt, true, attempt.Discount); ok {
-				c := costBound
-				priced = &c
-			}
-		}
-		bound, _ := rev.Charge(u, x.request.startedAt, true, priced,
-			string(provider.Kind), provider.VendorID, attempt.UpstreamModel, x.OperationName())
-		return bound
-	}
-	var input, reply int64
-	generation := false
-	if x.generation.parsed == nil && x.unary == nil {
-		input = max(ResourceEstimate, x.estimate)
-		if x.OperationName() == "generation" || x.OperationName() == "realtime" {
-			reply = estimate.DefaultOutputTokens
-			generation = true
-		}
-	} else {
-		admitted, err := x.attemptEstimate(&provider, attempt.TargetID, attempt.UpstreamModel)
-		if err != nil {
-			return rates.Cost{}
-		}
-		input, reply = admitted.input, admitted.reply
-		generation = reply > 0
-	}
-	bound, _ := rev.ChargeBound(input, reply, generation, x.request.startedAt, costBound,
-		string(provider.Kind), provider.VendorID, attempt.UpstreamModel, x.OperationName())
-	return bound
-}
-
-func (x *Call) targetCostBound(provider routing.Provider, target routing.Target, price *rates.RoutingPrice, discount *rates.RoutingDiscount) (routing.CostBound, bool) {
-	if !registry.PolicyFor(x.OperationName()).BoundedWork {
-		return routing.CostBound{}, false
-	}
-	if x.callerCostExempt() || price == nil {
-		return routing.CostBound{}, false
-	}
-	if x.committed(provider.ID, cmp.Or(x.commitmentsAt, x.request.startedAt)) {
-		return routing.CostBound{}, true
-	}
-	if x.fixedUsage != nil {
-		if !x.fixedUsage.Bounded {
-			return routing.CostBound{}, false
-		}
-		cost, priced := price.Cost(x.fixedUsage.Usage, x.request.startedAt, true, discount)
-		return routing.CostBound{Cost: cost}, priced
-	}
-	if x.retained.usage == retainedTokenlessUsage || x.OperationName() == "search" || x.OperationName() == routing.PassthroughOperation || retained.Operation(x.OperationName()) {
-		cost, ok := price.Cost(usage.AttemptUsage{Evidence: usage.EvidenceUnobservedComplete}, x.request.startedAt, true, discount)
-		return routing.CostBound{Cost: cost}, ok
-	}
-	if x.generation.parsed == nil && x.unary == nil {
-		input, reply := max(ResourceEstimate, x.estimate), int64(0)
-		if x.OperationName() == "generation" || x.OperationName() == "realtime" {
-			reply = estimate.DefaultOutputTokens
-		}
-		cost, ok := price.CostBound(input, reply, reply > 0, x.request.startedAt, discount)
-		return routing.CostBound{Cost: cost, InputTokens: &input, OutputTokens: &reply}, ok
-	}
-	admitted, err := x.attemptEstimate(&provider, target.ID, target.ProviderModel)
-	if err != nil {
-		return routing.CostBound{}, false
-	}
-	cost, ok := price.CostBound(admitted.input, admitted.reply, admitted.reply > 0, x.request.startedAt, discount)
-	return routing.CostBound{Cost: cost, InputTokens: &admitted.input, OutputTokens: &admitted.reply}, ok
-}
-
-type FixedUsageBound struct {
-	Usage   usage.AttemptUsage
-	Bounded bool
+	return x.pricing(attempt.ProviderID).Attempt(provider, attempt, card)
 }
 
 func (x *Call) committed(providerID string, at time.Time) bool {
@@ -290,53 +133,8 @@ func (x *Call) committed(providerID string, at time.Time) bool {
 	return snapshot.CommitmentAt(providerID, at) != nil
 }
 
-func (x *Call) settledCost() rates.Cost { return x.costOf("") }
-
-func (x *Call) costOf(owner string) rates.Cost {
-	var total rates.Cost
-	operation := x.OperationName()
-	for index := range x.facts {
-		fact := &x.facts[index]
-		if fact.BudgetExempt || !fact.UsageObserved || fact.Price == nil || owner != "" && !slices.Contains(fact.Budgets, owner) {
-			continue
-		}
-		if cost, ok := fact.Price.Cost(events.AttemptUsage(fact, operation), fact.StartedAt, events.AttemptSuccessful(fact), fact.Discount); ok {
-			if !fact.HasCommitment(x.Snapshot()) {
-				total = total.Add(cost)
-			}
-		}
-	}
-	return total
-}
-
-func (x *Call) responseCost() (rates.Cost, bool) {
-	if x.cache.Hit() {
-		return rates.Cost{}, true
-	}
-	var total rates.Cost
-	billable := false
-	operation := x.OperationName()
-	for index := range x.facts {
-		fact := &x.facts[index]
-		if !fact.UsageObserved && !fact.BillingUncertain {
-			continue
-		}
-		billable = true
-		if fact.Price == nil || !fact.UsageObserved && fact.Class == ClassSuccess {
-			return rates.Cost{}, false
-		}
-		if !fact.UsageObserved {
-			continue
-		}
-		cost, ok := fact.Price.Cost(events.AttemptUsage(fact, operation), fact.StartedAt, events.AttemptSuccessful(fact), fact.Discount)
-		if !ok {
-			return rates.Cost{}, false
-		}
-		if !fact.HasCommitment(x.Snapshot()) {
-			total = total.Add(cost)
-		}
-	}
-	return total, billable
+func (x *Call) evidence() quota.Evidence {
+	return quota.Evidence{Operation: x.OperationName(), Attempts: x.facts, Snapshot: x.Snapshot(), CacheHit: x.cache.Hit()}
 }
 
 func (s *Server) SettleAdmission(ctx context.Context, x *Call) {
@@ -385,39 +183,6 @@ func (s *Server) SettleAdmission(ctx context.Context, x *Call) {
 	}
 }
 
-func (s *Server) settledCharge(x *Call) rates.Cost {
-	var total rates.Cost
-	operation := x.OperationName()
-	for index := range x.facts {
-		fact := &x.facts[index]
-		if fact.BudgetExempt || !fact.UsageObserved {
-			continue
-		}
-		var cost rates.Cost
-		var costPtr *rates.Cost
-		if fact.Price != nil {
-			if priced, ok := fact.Price.Cost(events.AttemptUsage(fact, operation), fact.StartedAt, events.AttemptSuccessful(fact), fact.Discount); ok {
-				cost = priced
-				if fact.HasCommitment(x.Snapshot()) {
-					cost = rates.Cost{}
-				}
-				costPtr = &cost
-			}
-		}
-		rev := fact.CardRev
-		if rev == nil {
-			total = total.Add(cost)
-			continue
-		}
-		provider, _ := x.Snapshot().LookupProvider(fact.ProviderID)
-		if charge, ok := rev.Charge(events.AttemptUsage(fact, operation), fact.StartedAt, events.AttemptSuccessful(fact), costPtr,
-			string(provider.Kind()), provider.VendorID(), fact.UpstreamModel, operation); ok {
-			total = total.Add(charge)
-		}
-	}
-	return total
-}
-
 func (x *Call) attemptCardRevision(providerID string, at time.Time) *rates.RoutingCardRevision {
 	return x.AttemptCardRevisionForRoute(providerID, x.Route, at)
 }
@@ -457,6 +222,6 @@ func (s *Server) recordCost(x *Call) {
 		return
 	}
 	if x.dispatched && x.lease.HasCostReservation() {
-		x.lease.SetActualCost(x.settledCost().String(), s.settledCharge(x).String())
+		x.lease.SetActualCost(x.evidence().Cost("").String(), x.evidence().Charge().String())
 	}
 }

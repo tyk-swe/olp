@@ -38,7 +38,7 @@ func (x *Call) metadataHeaders(l *fault.HeaderList, text []byte, streamed bool) 
 	if streamed {
 		return text
 	}
-	if cost, ok := x.responseCost(); ok {
+	if cost, ok := x.evidence().ResponseCost(); ok {
 		text = l.Str(text, headerCost, cost.String())
 	}
 	return text

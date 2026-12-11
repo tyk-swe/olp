@@ -17,6 +17,7 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/events"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/ingress"
+	"github.com/tyk-swe/olp/internal/gateway/quota"
 	"github.com/tyk-swe/olp/internal/gateway/respcache"
 	"github.com/tyk-swe/olp/internal/gateway/workflow"
 	"github.com/tyk-swe/olp/internal/identity/authority"
@@ -123,7 +124,7 @@ type callPricing struct {
 	cardPinned         bool
 	cardRev            *rates.RoutingCardRevision
 	routingInputs      *signals.Inputs
-	fixedUsage         *FixedUsageBound
+	fixedUsage         *quota.FixedUsageBound
 }
 
 // callBudget tracks attempt budgets, walk progress, fallback history, and cost caps.
@@ -133,8 +134,7 @@ type callBudget struct {
 	fixed         bool
 	spent         int
 	allowance     int
-	spentCost     rates.Cost
-	spentCharge   rates.Cost
+	spentBounds   quota.Bounds
 	seed          []byte
 	walk          routing.RouteWalk
 	fallbacks     []routing.FallbackStep
@@ -247,7 +247,7 @@ func (x *Call) SetStrictServing(fn func(targetID string) (oif.ServingIdentity, b
 	x.strictServing = fn
 }
 
-func (x *Call) SetFixedUsage(bound FixedUsageBound) { x.fixedUsage = &bound }
+func (x *Call) SetFixedUsage(bound quota.FixedUsageBound) { x.fixedUsage = &bound }
 
 func (x *Call) SemanticHeaders() http.Header { return x.semanticHeaders }
 
@@ -355,7 +355,7 @@ func (x *Call) RoutingControls(r *http.Request, authority authority.Authority) *
 
 func (x *Call) Priority() string { return x.priority }
 
-func (x *Call) SessionEstimate() { x.estimate = ResourceEstimate }
+func (x *Call) SessionEstimate() { x.estimate = quota.ResourceEstimate }
 
 func (x *Call) LastAttemptFact() *events.AttemptFact {
 	if len(x.facts) == 0 {
@@ -366,7 +366,7 @@ func (x *Call) LastAttemptFact() *events.AttemptFact {
 
 func (x *Call) SizedBody(bodyBytes int) {
 	sized := int64(bodyBytes) / 4
-	x.estimate, x.sizedInput = max(ResourceEstimate, sized), &sized
+	x.estimate, x.sizedInput = max(quota.ResourceEstimate, sized), &sized
 }
 
 func (x *Call) Sensitive() egress.Sensitive { return x.sensitive }

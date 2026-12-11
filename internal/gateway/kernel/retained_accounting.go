@@ -73,7 +73,7 @@ func (x *Call) unpricedRetainedControl() bool {
 func (s *Server) AdmitRetainedPageCost(ctx context.Context, x *Call, authority keyauthority.Authority, ttl time.Duration) *fault.Error {
 	current := retainedCostAuthority(authority.WithRequestContext(x.attribution, authority.EndUserDigest))
 	current.Policy.RouteLimits = nil // each route has its own page lease
-	lease, failure := s.deps.Admission.ReserveKey(ctx, current, x.clientSurface(), ResourceEstimate, ttl)
+	lease, failure := s.deps.Admission.ReserveKey(ctx, current, x.clientSurface(), quota.ResourceEstimate, ttl)
 	if failure != nil {
 		return failure
 	}
@@ -166,9 +166,8 @@ func (s *Server) PrepareRetainedAdmission(x *Call, p *Pin, deferred bool) (Retai
 	attempt.Price = x.routingInputs.Price(string(p.Provider.Kind), p.Provider.ID, p.Provider.VendorID, p.Model, x.OperationName(), x.request.startedAt)
 	attempt.Discount = x.routingInputs.Discount(string(p.Provider.Kind), p.Provider.ID, p.Provider.VendorID, x.request.startedAt)
 	if x.retained.use == RetainedHousekeeping {
-		bound := x.attemptCostBound(attempt)
-		charge := x.attemptChargeBound(attempt, bound)
-		if bound.IsZero() && charge.IsZero() {
+		bounds := x.attemptBounds(attempt)
+		if bounds.Cost.IsZero() && bounds.Charge.IsZero() {
 			return RetainedAdmissionPlan{attempt: attempt, billing: retainedFree}, nil
 		}
 	}
@@ -183,18 +182,12 @@ func (s *Server) reserveRetainedCost(ctx context.Context, x *Call, p *Pin, route
 	if x.lease == nil || !x.costBudgeted(x.authority) {
 		return nil
 	}
-	bound := x.attemptCostBound(p.attempt)
-	charge := x.attemptChargeBound(p.attempt, bound)
-	if bound.IsZero() && charge.IsZero() {
+	bounds := x.attemptBounds(p.attempt)
+	if bounds.Cost.IsZero() && bounds.Charge.IsZero() {
 		return nil
 	}
-	// GrowCost replaces the reservation with the supplied total, so a
-	// collection page must reserve what its earlier reads already
-	// dispatched (tracked in spentCost/spentCharge by spendCaps) plus
-	// this read, not just this read alone.
-	total := x.spentCost.Add(bound)
-	totalCharge := x.spentCharge.Add(charge)
-	return s.growCost(ctx, x.lease, total.String(), totalCharge.String(), x.request.accountingID(), time.Duration(route.OverallTimeout)*time.Millisecond)
+	hold := x.spentBounds.Add(bounds).Reservation(x.request.accountingID())
+	return s.deps.Admission.GrowCost(ctx, x.lease, hold, time.Duration(route.OverallTimeout)*time.Millisecond)
 }
 
 func (s *Server) retainedUnboundedLimits(x *Call, p *Pin) *fault.Error {
@@ -244,7 +237,7 @@ func (s *Server) ReserveRetainedPageKey(ctx context.Context, x *Call, authority 
 	if free {
 		current = quota.RequestRateAuthority(current, false)
 	}
-	lease, failure := s.deps.Admission.ReserveKey(ctx, current, x.clientSurface(), max(ResourceEstimate, x.estimate), ttl)
+	lease, failure := s.deps.Admission.ReserveKey(ctx, current, x.clientSurface(), max(quota.ResourceEstimate, x.estimate), ttl)
 	x.lease = lease
 	return failure
 }
@@ -256,9 +249,8 @@ func (x *Call) BindRetainedRead(p *Pin, route *routing.Route, plan RetainedAdmis
 
 func (s *Server) ReserveRetainedReadCost(ctx context.Context, x *Call, p *Pin, route *routing.Route) (rates.Cost, rates.Cost, *fault.Error) {
 	s.refreshCommitments(x)
-	bound := x.attemptCostBound(p.attempt)
-	charge := x.attemptChargeBound(p.attempt, bound)
-	return bound, charge, s.reserveRetainedCost(ctx, x, p, route)
+	bounds := x.attemptBounds(p.attempt)
+	return bounds.Cost, bounds.Charge, s.reserveRetainedCost(ctx, x, p, route)
 }
 
 func (s *Server) ReserveRetainedPageRoute(ctx context.Context, x *Call, key keyauthority.Authority, route *routing.Route, plan RetainedAdmissionPlan, costsOnly bool, overall time.Duration, checked *bool) (*admission.Lease, *fault.Error) {
@@ -267,9 +259,9 @@ func (s *Server) ReserveRetainedPageRoute(ctx context.Context, x *Call, key keya
 	if costsOnly {
 		authority = retainedCostAuthority(authority)
 	}
-	return s.deps.Admission.ReserveRouteLimits(ctx, &authority, route.Slug, ResourceEstimate, overall, quota.CostReservation{}, checked)
+	return s.deps.Admission.ReserveRouteLimits(ctx, &authority, route.Slug, quota.ResourceEstimate, overall, quota.CostReservation{}, checked)
 }
 
 func (s *Server) GrowRetainedPageRoute(ctx context.Context, x *Call, lease *admission.Lease, route *routing.Route, cost, charge rates.Cost) *fault.Error {
-	return s.growCost(ctx, lease, cost.String(), charge.String(), x.request.accountingID(), time.Duration(route.OverallTimeout)*time.Millisecond)
+	return s.deps.Admission.GrowCost(ctx, lease, quota.CostReservation{Amount: cost.String(), Charge: charge.String(), RequestID: x.request.accountingID()}, time.Duration(route.OverallTimeout)*time.Millisecond)
 }

@@ -147,8 +147,8 @@ func TestRetainedDeletionSettlesProviderBeforeLocalWrite(t *testing.T) {
 			if status != http.StatusServiceUnavailable || w.Code != status || env.Outcome != "failure" || env.ErrorClass != "provider_state_unavailable" {
 				t.Fatalf("local deletion failure changed, status=%d body=%s outcome=%s error=%s", status, w.Body.String(), env.Outcome, env.ErrorClass)
 			}
-			if len(env.Attempts) != 1 || env.Attempts[0].Class != tc.class || h.gateway.settledCharge(x).String() != tc.charge {
-				t.Fatalf("unexpected attempt evidence or charge: %+v, %s", env.Attempts, h.gateway.settledCharge(x).String())
+			if len(env.Attempts) != 1 || env.Attempts[0].Class != tc.class || x.evidence().Charge().String() != tc.charge {
+				t.Fatalf("unexpected attempt evidence or charge: %+v, %s", env.Attempts, x.evidence().Charge().String())
 			}
 			if probed, granted := h.gateway.health.Claim(p.Provider.ID); probed || granted != tc.available {
 				t.Fatalf("after settlement, probe=%v granted=%v", probed, granted)
@@ -253,8 +253,8 @@ func TestRetainedListBindingFailureDoesNotSettleProviderSuccess(t *testing.T) {
 	if status != http.StatusServiceUnavailable || w.Code != status || env.ErrorClass != "provider_state_unavailable" {
 		t.Fatalf("binding store failure was not reported as unavailable: %d, %s", status, w.Body.String())
 	}
-	if len(env.Attempts) != 1 || env.Attempts[0].Class != ClassProtocol || env.Attempts[0].UsageObserved || !h.gateway.settledCharge(x).IsZero() {
-		t.Fatalf("unexpected attempt evidence or charge: %+v, %s", env.Attempts, h.gateway.settledCharge(x).String())
+	if len(env.Attempts) != 1 || env.Attempts[0].Class != ClassProtocol || env.Attempts[0].UsageObserved || !x.evidence().Charge().IsZero() {
+		t.Fatalf("unexpected attempt evidence or charge: %+v, %s", env.Attempts, x.evidence().Charge().String())
 	}
 	if probed, granted := h.gateway.health.Claim(p.Provider.ID); !probed || !granted {
 		t.Fatalf("a local binding failure changed provider health: probe=%v granted=%v", probed, granted)

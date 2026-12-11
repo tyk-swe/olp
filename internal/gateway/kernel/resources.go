@@ -21,8 +21,6 @@ import (
 
 const StateRouteHeader = "X-OLP-Route"
 
-const ResourceEstimate = 100
-
 // Once a provider has accepted durable work, its owner mapping must outlive
 // a client disconnect. Persistence still has a short independent deadline.
 const ResourceCommitTimeout = 5 * time.Second
@@ -99,7 +97,7 @@ func (s *Server) SelectGenerationPin(ctx context.Context, x *Call, route *routin
 }
 
 func ResourceDemand(x *Call) quota.TokenDemand {
-	return quota.CombinedDemand(max(ResourceEstimate, x.estimate))
+	return quota.CombinedDemand(max(quota.ResourceEstimate, x.estimate))
 }
 
 type RetainedSlotQualifier func(*routing.Provider, *routing.Slot, string) bool
@@ -223,7 +221,7 @@ func (s *Server) ReserveState(ctx context.Context, x *Call, authority keyauthori
 		return e
 	}
 	var e *fault.Error
-	x.lease, e = s.deps.Admission.ReserveKey(ctx, x.AdmissionAuthority(authority), x.clientSurface(), max(ResourceEstimate, x.estimate), overall, x.limitRoute())
+	x.lease, e = s.deps.Admission.ReserveKey(ctx, x.AdmissionAuthority(authority), x.clientSurface(), max(quota.ResourceEstimate, x.estimate), overall, x.limitRoute())
 	return e
 }
 
@@ -235,7 +233,7 @@ func (s *Server) ReserveStateAndSlot(ctx context.Context, x *Call, authority key
 	if p.Hold != nil {
 		return nil
 	}
-	gate := s.gateSlot(ctx, &p.Provider, &p.Slot, quota.CombinedDemand(ResourceEstimate), s.Now().Add(overall), "", "", 0)
+	gate := s.gateSlot(ctx, &p.Provider, &p.Slot, quota.CombinedDemand(quota.ResourceEstimate), s.Now().Add(overall), "", "", 0)
 	if gate.verdict != gateAdmitted {
 		return gateError(gate)
 	}

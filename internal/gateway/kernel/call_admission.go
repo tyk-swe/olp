@@ -123,7 +123,7 @@ func (s *Server) AdmitKeyRequest(parent context.Context, x *Call, authority keya
 	x.budgetGroupID = authority.BudgetGroup.ID
 	ctx, cancel := context.WithTimeout(parent, ttl)
 	var e *fault.Error
-	x.lease, e = s.deps.Admission.ReserveKey(ctx, x.AdmissionAuthority(authority), x.clientSurface(), ResourceEstimate, ttl, x.limitRoute())
+	x.lease, e = s.deps.Admission.ReserveKey(ctx, x.AdmissionAuthority(authority), x.clientSurface(), quota.ResourceEstimate, ttl, x.limitRoute())
 	if e != nil {
 		cancel()
 		return nil, nil, e

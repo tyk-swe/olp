@@ -20,15 +20,15 @@ import (
 	"github.com/tyk-swe/olp/internal/usage"
 )
 
-func videoCreateUsage(request *media.Request) kernel.FixedUsageBound {
+func videoCreateUsage(request *media.Request) quota.FixedUsageBound {
 	if request == nil {
-		return kernel.FixedUsageBound{}
+		return quota.FixedUsageBound{}
 	}
 	seconds, video := request.VideoSeconds()
 	if !video {
-		return kernel.FixedUsageBound{}
+		return quota.FixedUsageBound{}
 	}
-	return kernel.FixedUsageBound{
+	return quota.FixedUsageBound{
 		Bounded: true,
 		Usage: usage.AttemptUsage{
 			Evidence:        usage.EvidenceUnobservedComplete,

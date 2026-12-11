@@ -168,7 +168,7 @@ func (l agentListing) reserve(ctx context.Context, ready []agentListed, overall 
 		if admitted[entry.route.Slug] {
 			continue
 		}
-		lease, err := s.admission.ReserveRouteLimits(ctx, &authority, entry.route.Slug, kernel.ResourceEstimate, overall, quota.CostReservation{}, &costChecked)
+		lease, err := s.admission.ReserveRouteLimits(ctx, &authority, entry.route.Slug, quota.ResourceEstimate, overall, quota.CostReservation{}, &costChecked)
 		if err != nil {
 			return err
 		}

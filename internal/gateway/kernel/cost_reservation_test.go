@@ -242,7 +242,7 @@ func TestSettledCostPricesWhatEachAttemptReported(t *testing.T) {
 			if tc.operation == "embeddings" {
 				x.family = wire.Embeddings
 			}
-			if got := x.settledCost().String(); got != tc.want {
+			if got := x.evidence().Cost("").String(); got != tc.want {
 				t.Fatalf("settledCost = %q, want %q", got, tc.want)
 			}
 		})
@@ -275,7 +275,7 @@ func TestReservationCoversTheTargetSelectedAfterACooldown(t *testing.T) {
 func TestRouteChargeBoundSortsDearestRetriesAndVideoCard(t *testing.T) {
 	cheap := routing.Attempt{UpstreamModel: "cheap", Price: rates.NewRoutingPrice(rates.RoutingPrice{Price: rates.Price{
 		Model: "cheap", Operation: "generation",
-		TokenRates: rates.TokenRates{InputPerMillion: costText("1"), OutputPerMillion: costText("1")},
+		TokenRates: rates.TokenRates{InputPerMillion: costText("10"), OutputPerMillion: costText("10")},
 	}})}
 	dear := routing.Attempt{UpstreamModel: "dear", Price: rates.NewRoutingPrice(rates.RoutingPrice{Price: rates.Price{
 		Model: "dear", Operation: "generation",
@@ -285,15 +285,20 @@ func TestRouteChargeBoundSortsDearestRetriesAndVideoCard(t *testing.T) {
 	x.Route.Retry = routing.Retry{classRateLimit: {MaxRetries: 1}}
 	x.cardPinned = true
 	x.cardRev = loadedCardRevision(t, rates.RoutingCardRevision{Markup: "1"}.WithPrices([]rates.RoutingPrice{*rates.NewRoutingPrice(rates.RoutingPrice{Price: rates.Price{
-		Model: "dear", Operation: "generation",
+		ProviderKind: string(x.Snapshot().Provider(x.attempts[1].ProviderID).Kind), Model: "dear", Operation: "generation",
 		TokenRates: rates.TokenRates{InputPerMillion: costText("100"), OutputPerMillion: costText("100")},
 	}})}))
 	s := &Server{Core: &Core{}}
-	got := s.routeChargeBound(x)
-	want := x.attemptChargeBound(x.attempts[1], x.attemptCostBound(x.attempts[1]))
-	want = want.Add(want)
-	if got.String() != want.String() {
-		t.Fatalf("routeChargeBound = %s, want %s (two dispatches of dearest explicit rate)", got, want)
+	hold := s.costReservation(x, budgeted())
+	first, second := x.attemptBounds(x.attempts[0]), x.attemptBounds(x.attempts[1])
+	if first.Cost.Cmp(second.Cost) <= 0 || first.Charge.Cmp(second.Charge) >= 0 {
+		t.Fatalf("expected different cost and charge rankings, got %s/%s and %s/%s (%s)", first.Cost, first.Charge, second.Cost, second.Charge, x.OperationName())
+	}
+	if want := first.Cost.Add(first.Cost).String(); hold.Amount != want {
+		t.Fatalf("reserved cost = %s, want %s for two dispatches", hold.Amount, want)
+	}
+	if want := second.Charge.Add(second.Charge).String(); hold.Charge != want {
+		t.Fatalf("reserved charge = %s, want %s for two dispatches", hold.Charge, want)
 	}
 
 	seconds := "4"
@@ -307,7 +312,7 @@ func TestRouteChargeBoundSortsDearestRetriesAndVideoCard(t *testing.T) {
 			callPricing: callPricing{
 				cardPinned: true,
 				cardRev:    loadedCardRevision(t, rates.RoutingCardRevision{Markup: "1.5"}),
-				fixedUsage: &FixedUsageBound{
+				fixedUsage: &quota.FixedUsageBound{
 					Bounded: true,
 					Usage:   usage.AttemptUsage{Evidence: usage.EvidenceUnobservedComplete, UsageQuantities: usage.UsageQuantities{MediaUnits: &seconds}},
 				},
@@ -369,7 +374,7 @@ func TestSettledChargeRetainsEachAttemptCardRevision(t *testing.T) {
 			card.Revisions = []rates.RoutingCardRevision{*loadedCardRevision(t, rates.RoutingCardRevision{ID: uuid.NewString(), Markup: "3", EffectiveAt: now})}
 			rt.inputs = signals.New(signals.Data{RefreshedAt: now, RateCards: []signals.RoutingRateCard{card}})
 			s.selectionOptions(context.Background(), x)
-			if got := s.settledCharge(x).String(); got != "0.0024" {
+			if got := x.evidence().Charge().String(); got != "0.0024" {
 				t.Fatalf("charge after replan = %s, want 0.0024", got)
 			}
 			dispatch()
@@ -377,7 +382,7 @@ func TestSettledChargeRetainsEachAttemptCardRevision(t *testing.T) {
 			if owner == "authority" {
 				want = "0.0036" // The authority's admission pin covers every attempt.
 			}
-			if got := s.settledCharge(x).String(); got != want {
+			if got := x.evidence().Charge().String(); got != want {
 				t.Fatalf("charge with new revision = %s, want %s", got, want)
 			}
 			for index, fact := range x.facts {
@@ -510,11 +515,11 @@ func TestCommittedRespectsRequestStartTime(t *testing.T) {
 	x.historicalSnapshot = snapshot.ReadOnly()
 
 	x.request.startedAt = start.Add(time.Hour)
-	if bound := x.attemptCostBound(attempt); !bound.IsZero() {
+	if bound := x.attemptBounds(attempt).Cost; !bound.IsZero() {
 		t.Fatalf("attemptCostBound during historical commitment = %s, want 0", bound)
 	}
 	x.request.startedAt = end.Add(time.Hour)
-	if bound := x.attemptCostBound(attempt); bound.IsZero() {
+	if bound := x.attemptBounds(attempt).Cost; bound.IsZero() {
 		t.Fatal("attemptCostBound after commitment window = 0, want positive cost bound")
 	}
 

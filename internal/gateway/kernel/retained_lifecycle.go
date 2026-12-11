@@ -40,7 +40,7 @@ func (s *Server) GateRetainedSlot(ctx context.Context, x *Call, p *Pin, route *r
 		}
 		provider, slot = &copyProvider, &copySlot
 	}
-	gate := s.gateAttempt(ctx, x, p.attempt, provider, slot, quota.CombinedDemand(max(ResourceEstimate, x.estimate)), s.Now().Add(time.Duration(route.OverallTimeout)*time.Millisecond))
+	gate := s.gateAttempt(ctx, x, p.attempt, provider, slot, quota.CombinedDemand(max(quota.ResourceEstimate, x.estimate)), s.Now().Add(time.Duration(route.OverallTimeout)*time.Millisecond))
 	if gate.verdict != gateAdmitted {
 		return gateError(gate)
 	}

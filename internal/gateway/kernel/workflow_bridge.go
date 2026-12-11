@@ -84,7 +84,7 @@ func (x *Call) workflowModelCost(attempt routing.Attempt) *fault.Error {
 	if x.unary == nil {
 		output = x.preparation().attemptEvidence(attempt).output
 	}
-	return workflow.ModelCostLimit(x.workflow, x.generation.runLimits, x.Snapshot(), attempt, x.settledCost(), output, x.unary != nil)
+	return workflow.ModelCostLimit(x.workflow, x.generation.runLimits, x.Snapshot(), attempt, x.evidence().Cost(""), output, x.unary != nil)
 }
 
 func (h workflowHost) RunDecision(ctx context.Context, route *routing.Route, current keyauthority.Authority, policy guardrails.TypeSafePolicy, body []byte) ([]byte, *fault.Error) {
@@ -169,7 +169,7 @@ func (h workflowHost) RunModel(ctx context.Context, parsed *wire.Request, author
 }
 
 func (h workflowHost) CurrentRoute() *routing.Route { return h.call.Route }
-func (h workflowHost) SettledCost() rates.Cost      { return h.call.settledCost() }
+func (h workflowHost) SettledCost() rates.Cost      { return h.call.evidence().Cost("") }
 func (h workflowHost) ResponseMCPContractCertified() bool {
 	x := h.call
 	if len(x.facts) == 0 {
@@ -202,7 +202,7 @@ func (h workflowHost) CostBoundaries(authority keyauthority.Authority) keyauthor
 func (h workflowHost) Guardrails() *guardrails.Engine { return h.call.guard.engine }
 
 func (h workflowHost) ModelCostKnown() bool {
-	_, known := h.call.responseCost()
+	_, known := h.call.evidence().ResponseCost()
 	return known && !slices.ContainsFunc(h.call.facts, func(fact events.AttemptFact) bool {
 		return fact.BillingUncertain && !fact.UsageObserved
 	})
