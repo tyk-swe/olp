@@ -268,7 +268,8 @@ func (q inferenceRequest) run(authority keyauthority.Authority, parsed *wire.Req
 	// provider is called, so a rejected request costs an upstream nothing.
 	// The lease outlives the route deadline it is sized against: it is the
 	// backstop for a replica that dies mid-request, not the deadline.
-	if x.workflow != nil || quota.NeedsCallerTokenEstimate(&authority, x.limitRoute()) {
+	needsTokens := x.workflow != nil || quota.NeedsCallerTokenEstimate(&authority, x.limitRoute())
+	if needsTokens {
 		x.estimate = requestEstimate(x)
 	} else {
 		x.estimate = 1
@@ -278,7 +279,7 @@ func (q inferenceRequest) run(authority keyauthority.Authority, parsed *wire.Req
 	// full deadline afterwards could outlive the concurrency reservation.
 	ctx, cancel := x.RouteContext(q.r.Context())
 	defer cancel()
-	if e := q.admit(ctx, authority, overall); e != nil {
+	if e := q.admit(ctx, authority, overall, needsTokens); e != nil {
 		q.refuse(e)
 		return
 	}
@@ -302,12 +303,15 @@ func (q inferenceRequest) run(authority keyauthority.Authority, parsed *wire.Req
 	q.respond(ctx, parsed)
 }
 
-func (q inferenceRequest) admit(ctx context.Context, authority keyauthority.Authority, overall time.Duration) *fault.Error {
+func (q inferenceRequest) admit(ctx context.Context, authority keyauthority.Authority, overall time.Duration, needsTokens bool) *fault.Error {
 	s, x := q.server, q.x
 	if e := s.Gate.AwaitAdmission(ctx, x.priority); e != nil {
 		return e
 	}
-	estimate := quota.KeyReservationEstimate(x.estimate, s.dispatchableAttempts(x))
+	estimate := x.estimate
+	if needsTokens {
+		estimate = quota.KeyReservationEstimate(x.estimate, s.dispatchableAttempts(x))
+	}
 	admitted := x.AdmissionAuthority(authority)
 	if e := s.admitCacheAware(ctx, x, &admitted, estimate, overall, s.costReservation(x, authority)); e != nil {
 		return e

@@ -130,17 +130,6 @@ func (p *requestPreparation) hasAttempt(attempt routing.Attempt) bool {
 	return ok && (record.provider.invocation.Prepared.Document().Valid() || record.provider.demand != nil || record.unary.plan != nil)
 }
 
-func (p *requestPreparation) hasAdmitted(key preparationKey) bool {
-	if p == nil {
-		return false
-	}
-	if p.sourceSummary != nil {
-		return true
-	}
-	record := p.targets[key]
-	return record.provider.admitted.provenance != ""
-}
-
 func (p *requestPreparation) attemptEvidence(attempt routing.Attempt) preparationEvidence {
 	return p.evidence(attemptPreparationKey(attempt))
 }
@@ -151,20 +140,16 @@ func (p *requestPreparation) factEvidence(fact *events.AttemptFact) preparationE
 
 func (p *requestPreparation) evidence(key preparationKey) preparationEvidence {
 	record := p.targets[key]
-	receipt := record.provider.receipt
-	if record.unary.receipt.Operation != "" {
-		receipt = &record.unary.receipt
+	planClass := record.unary.receipt.Class
+	if receipt := record.provider.receipt; receipt != nil && record.unary.receipt.Operation == "" {
+		planClass = receipt.Class
 	}
 	var output *int64
 	if record.provider.demand != nil {
 		output = record.provider.demand.MaxOutputTokens
 	}
-	planClass := ""
-	if receipt != nil {
-		planClass = receipt.Class
-	}
 	return preparationEvidence{
-		receipt: receipt, guardrails: slices.Clone(record.guardrailDecisions), planClass: planClass, output: ptr.Clone(output),
+		receipt: record.provider.receipt, guardrails: slices.Clone(record.guardrailDecisions), planClass: planClass, output: ptr.Clone(output),
 		document: record.provider.invocation.Prepared.Document(),
 	}
 }

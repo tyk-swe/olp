@@ -305,10 +305,18 @@ func (x *Call) recordEstimate(fact *events.AttemptFact, a routing.Attempt) {
 	if x.generation.parsed == nil && x.unary == nil {
 		return
 	}
-	provider, _ := x.attemptProvider(a)
-	if x.unary == nil && !x.prepared.hasAdmitted(providerPreparationKey(&provider, a.TargetID, a.UpstreamModel)) {
-		return
+	if x.unary == nil {
+		preparation := x.preparation()
+		admitted := preparation.targets[attemptPreparationKey(a)].provider.admitted
+		if admitted.provenance != "" {
+			fact.EstimatedInputTokens, fact.EstimateProvenance = admitted.input, string(admitted.provenance)
+			return
+		}
+		if preparation.sourceSummary == nil {
+			return
+		}
 	}
+	provider, _ := x.attemptProvider(a)
 	if admitted, err := x.attemptEstimate(&provider, a.TargetID, a.UpstreamModel); err == nil {
 		fact.EstimatedInputTokens, fact.EstimateProvenance = admitted.input, string(admitted.provenance)
 	}

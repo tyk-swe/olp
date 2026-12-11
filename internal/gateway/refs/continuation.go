@@ -32,7 +32,6 @@ type ContinuationRequest struct {
 	Query     url.Values
 	Authority *authority.Authority
 	Snapshot  *routing.View
-	Authorize func(context.Context, *resources.Resource, *StoredContinuation) *fault.Error
 }
 
 type Continuation struct {
@@ -84,7 +83,7 @@ func DecodeStoredContinuation(payload []byte) (*StoredContinuation, error) {
 	return &state, nil
 }
 
-func (s *Service) PrepareContinuation(ctx context.Context, req ContinuationRequest) (*Continuation, *fault.Error) {
+func (s *Service) PrepareContinuation(ctx context.Context, req ContinuationRequest, authorize func(context.Context, *resources.Resource, *StoredContinuation) *fault.Error) (*Continuation, *fault.Error) {
 	values := req.Headers.Values(ContinuationHeader)
 	submission := req.Headers.Values(submissionHeader)
 	handles := req.Headers.Values(handleHeader)
@@ -120,7 +119,7 @@ func (s *Service) PrepareContinuation(ctx context.Context, req ContinuationReque
 		if !parentMatches || !maps.EqualFunc(state.SemanticHeaders, c.headers, slices.Equal) || !maps.EqualFunc(state.Query, req.Query, slices.Equal) || !interaction.SameSource(state.Source, req.Request.OIF().Document().Bytes()) || res.RouteSlug != req.Request.Route {
 			return nil, ContinuationError("continuation_mismatch", "This submission identity belongs to a different request.")
 		}
-		if e := req.Authorize(ctx, res, state); e != nil {
+		if e := authorize(ctx, res, state); e != nil {
 			return nil, e
 		}
 		if res.State != resources.StateReady || state.Interaction == nil {

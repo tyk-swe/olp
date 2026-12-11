@@ -21,7 +21,6 @@ type GenerationRequest struct {
 	AllowProviderState bool
 	Pin                *resources.Resource
 	Serving            *oif.ServingIdentity
-	Authorize          func(context.Context, *resources.Resource, *DurableDocument) (GenerationTarget, *fault.Error)
 }
 
 type GenerationTarget struct {
@@ -54,7 +53,7 @@ func sameGenerationAffinity(a, b *resources.Resource) bool {
 	return a != nil && b != nil && a.APIKeyID == b.APIKeyID && a.RouteSlug == b.RouteSlug && a.RouteRevisionID == b.RouteRevisionID && SamePin(a, b) && strings.TrimPrefix(ResourceModel(a), "models/") == strings.TrimPrefix(ResourceModel(b), "models/")
 }
 
-func (s *Service) Bind(ctx context.Context, req GenerationRequest) (*Bindings, *fault.Error) {
+func (s *Service) Bind(ctx context.Context, req GenerationRequest, authorize func(context.Context, *resources.Resource, *DurableDocument) (GenerationTarget, *fault.Error)) (*Bindings, *fault.Error) {
 	parsed := req.Parsed
 	positions, err := InRequest(parsed.OIF().Document(), parsed.Family)
 	if err != nil {
@@ -71,7 +70,7 @@ func (s *Service) Bind(ctx context.Context, req GenerationRequest) (*Bindings, *
 	}
 	bindings := &Bindings{Pin: req.Pin, Serving: req.Serving, resolved: map[string]string{}, bound: map[string]*resources.Resource{}}
 	if prior := PreviousResponse(req.Pin); prior != nil {
-		target, failure := req.Authorize(ctx, prior, nil)
+		target, failure := authorize(ctx, prior, nil)
 		if failure != nil {
 			return nil, failure
 		}
@@ -88,7 +87,7 @@ func (s *Service) Bind(ctx context.Context, req GenerationRequest) (*Bindings, *
 		if ref.Kind != resources.KindFile && (resource.ContractVersion == nil || *resource.ContractVersion != retained.Revision) {
 			return nil, fault.InvalidRequest("resource_affinity", "The resource has no compatible native reference contract.", &ref.Pointer)
 		}
-		target, failure := req.Authorize(ctx, resource, durable)
+		target, failure := authorize(ctx, resource, durable)
 		if failure != nil || bindings.Pin != nil && !sameGenerationAffinity(bindings.Pin, resource) {
 			return nil, fault.InvalidRequest("resource_affinity", "Generation references must share one authorized model, connection and credential.", &ref.Pointer)
 		}

@@ -28,9 +28,8 @@ func (x *Call) Snapshot() *routing.View {
 func (s *Server) prepareContinuation(ctx context.Context, x *Call) *fault.Error {
 	c, refusal := s.Refs.PrepareContinuation(ctx, refs.ContinuationRequest{
 		Request: x.generation.parsed, Headers: x.semanticHeaders, Query: x.semanticQuery, Authority: &x.authority, Snapshot: x.Snapshot(),
-		Authorize: func(ctx context.Context, res *resources.Resource, state *refs.StoredContinuation) *fault.Error {
-			return s.AuthorizeContinuation(ctx, x, res, state)
-		},
+	}, func(ctx context.Context, res *resources.Resource, state *refs.StoredContinuation) *fault.Error {
+		return s.AuthorizeContinuation(ctx, x, res, state)
 	})
 	if refusal != nil || c == nil {
 		return refusal
