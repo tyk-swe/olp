@@ -205,7 +205,7 @@ type generationCall struct {
 	emit             wire.Emit
 	continuation     *continuationExecution
 	responseBinding  *responseStreamBinding
-	generationHTTP   *generationHTTPFinalizer
+	generationHTTP   *events.Deferred
 }
 
 type modelStepAccounting struct {

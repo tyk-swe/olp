@@ -132,7 +132,8 @@ type Dependencies struct {
 }
 
 type Server struct {
-	deps Dependencies
+	deps     Dependencies
+	recorder *events.Recorder
 
 	Log         *slog.Logger
 	Config      Config
@@ -172,8 +173,14 @@ func New(deps Dependencies, cfg Config) *Server {
 		log.Warn("tokenizer unavailable; its models are estimated by the four-characters-per-token rule", "error", err.Error())
 	}
 	normalized := normalizedDependencies(deps)
+	var store events.CompletionStore
+	if deps.Contracts.Encrypted() {
+		store = deps.Contracts
+	} else if deps.Retained != nil {
+		store = deps.Retained
+	}
 	gate := ingress.NewGate(normalized.Runtime, pool, config.TrustedProxies, config.MaxBodyBytes, time.Now)
-	server := &Server{
+	server := &Server{recorder: events.NewRecorder(normalized.Sink, deps.Business, store, log),
 		Log:         log,
 		Config:      config,
 		Egress:      policy,

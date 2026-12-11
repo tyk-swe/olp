@@ -301,7 +301,7 @@ func (x *Call) costOf(owner string) rates.Cost {
 			continue
 		}
 		if cost, ok := fact.Price.Cost(events.AttemptUsage(fact, operation), fact.StartedAt, events.AttemptSuccessful(fact), fact.Discount); ok {
-			if !x.factCommitted(fact) {
+			if !fact.HasCommitment(x.Snapshot()) {
 				total = total.Add(cost)
 			}
 		}
@@ -332,7 +332,7 @@ func (x *Call) responseCost() (rates.Cost, bool) {
 		if !ok {
 			return rates.Cost{}, false
 		}
-		if !x.factCommitted(fact) {
+		if !fact.HasCommitment(x.Snapshot()) {
 			total = total.Add(cost)
 		}
 	}
@@ -398,7 +398,7 @@ func (s *Server) settledCharge(x *Call) rates.Cost {
 		if fact.Price != nil {
 			if priced, ok := fact.Price.Cost(events.AttemptUsage(fact, operation), fact.StartedAt, events.AttemptSuccessful(fact), fact.Discount); ok {
 				cost = priced
-				if x.factCommitted(fact) {
+				if fact.HasCommitment(x.Snapshot()) {
 					cost = rates.Cost{}
 				}
 				costPtr = &cost
@@ -459,16 +459,4 @@ func (s *Server) recordCost(x *Call) {
 	if x.dispatched && x.lease.HasCostReservation() {
 		x.lease.SetActualCost(x.settledCost().String(), s.settledCharge(x).String())
 	}
-}
-
-func (x *Call) factCommitted(fact *events.AttemptFact) bool {
-	if fact.CommitmentPinned {
-		return fact.Commitment != nil
-	}
-	snapshot := x.Snapshot()
-	if snapshot == nil {
-		return false
-	}
-	p, ok := snapshot.LookupProvider(fact.ProviderID)
-	return ok && p.CommittedAt(fact.StartedAt)
 }

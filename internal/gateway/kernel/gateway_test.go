@@ -13,6 +13,7 @@ import (
 	"net/http/httptest"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -913,4 +914,22 @@ func businessSample(t *testing.T, families []*dto.MetricFamily, name string, wan
 	}
 	t.Fatalf("missing %s with labels %v", name, want)
 	return nil
+}
+
+func TestConcurrentTerminalPathsRecordOneOutcome(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, Config{})
+	request := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil)
+	request.Header.Set("X-Request-Id", "caller-reference")
+	x := h.gateway.SessionCall(httptest.NewRecorder(), request, wire.Chat, "streaming")
+	var endings sync.WaitGroup
+	for range 8 {
+		endings.Go(func() { h.gateway.Finish(x, &Outcome{Cancelled: true, Committed: true}, http.StatusOK) })
+	}
+	endings.Wait()
+	h.gateway.Finish(x, &Outcome{}, http.StatusOK)
+	got := h.sink.await(t, 1)
+	if len(got) != 1 || got[0].Outcome != "cancelled" || !got[0].Committed || got[0].Status != 0 || got[0].RequestID != "caller-reference" || got[0].AccountingID == "" || got[0].AccountingID == got[0].RequestID {
+		t.Fatalf("terminal accounting lost commitment or recorded a second outcome: %+v", got)
+	}
 }

@@ -71,15 +71,8 @@ type ParallelInput struct {
 	Input  []guardrails.Segment
 }
 
-type Observation struct {
-	Result       string
-	LookupReason usage.CacheLookupReason
-	StoredBytes  int
-	BackendIssue bool
-}
-
-func (c *State) Observe() Observation {
-	return Observation{c.result, c.lookupReason, c.storedBytes, c.backendIssue}
+func (c *State) Observe() events.CacheObservation {
+	return events.CacheObservation{Result: c.result, LookupReason: c.lookupReason, StoredBytes: c.storedBytes, BackendIssue: c.backendIssue}
 }
 
 func (c *State) Bypassed() bool { return c == nil || c.result == "bypass" }
