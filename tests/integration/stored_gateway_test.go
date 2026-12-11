@@ -250,21 +250,18 @@ func newStoredGateway(t *testing.T, fixture usageFixture, plan storedPlan) *stor
 	syncer := debits.NewSyncer(debitStore, runner)
 	limiter := admission.NewDurable(runner, syncer)
 	g.limiter = limiter
-	workflow := kernel.Dependencies{}
-	if plan.sessions {
-		workflow = kernel.Dependencies{Debits: &kernel.SessionDebits{Session: debits.NewSession(debitStore, syncer)}}
-	}
-	if plan.tools != nil {
-		workflow = kernel.Dependencies{
-			WorkflowTools: plan.tools,
-			WorkflowRuns:  runs.NewWorkflowStore(pool, auth, keys, installation),
-			Debits: &kernel.SessionDebits{
-				Session: debits.NewSession(debitStore, syncer),
-				SettleWorkflow: func(ctx context.Context, event *usage.Event, attempt int) ([]limits.Snapshot, error) {
-					return ingest.PersistWorkflowAttempt(ctx, pool, event, attempt)
-				},
+	var ledger *workflow.Ledger
+	if plan.sessions || plan.tools != nil {
+		ledger = &workflow.Ledger{
+			Session: debits.NewSession(debitStore, syncer),
+			SettleWorkflow: func(ctx context.Context, event *usage.Event, attempt int) ([]limits.Snapshot, error) {
+				return ingest.PersistWorkflowAttempt(ctx, pool, event, attempt)
 			},
 		}
+	}
+	var services workflow.Services
+	if plan.tools != nil {
+		services = workflow.Services{Tools: plan.tools, Runs: runs.NewWorkflowStore(pool, auth, keys, installation)}
 	}
 	g.fleet = fleet.New(runner)
 	policy := &egress.Policy{AllowedNetworks: []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")}, PlainHTTPHosts: []string{"127.0.0.1"}}
@@ -286,7 +283,7 @@ func newStoredGateway(t *testing.T, fixture usageFixture, plan storedPlan) *stor
 		Store: jobStore, Transport: mediaTransport, Credentials: g.runtime, Gaps: &atomic.Uint64{}, Log: quiet, Now: time.Now,
 	})}
 	dependencies := kernel.Dependencies{
-		WorkflowTools: workflow.WorkflowTools, WorkflowRuns: workflow.WorkflowRuns, Debits: workflow.Debits,
+		Debits:    ledger,
 		Runtime:   g.runtime,
 		Sink:      plan.sink,
 		Admission: quota.NewAdmission(limiter, g.fleet, nil, nil),
@@ -305,7 +302,7 @@ func newStoredGateway(t *testing.T, fixture usageFixture, plan storedPlan) *stor
 		Uploads:   staging.NewAdmission(spool.CapacityBytes()),
 	}
 	g.digester = dependencies.Digester
-	server := kernel.New(dependencies, kernel.Config{MaxInFlight: 8, MaxBodyBytes: 64 * 1024, MaxMediaBodyBytes: 1 << 20, MaxResponseBytes: 1 << 20, MaxEventBytes: 4096})
+	server := kernel.NewCore(dependencies, kernel.Config{MaxInFlight: 8, MaxBodyBytes: 64 * 1024, MaxMediaBodyBytes: 1 << 20, MaxResponseBytes: 1 << 20, MaxEventBytes: 4096}).Server(services)
 	g.prober = probes.Prober{Kernel: server, Runtime: g.runtime, Admission: dependencies.Admission}
 	g.mux = http.NewServeMux()
 	gateway.Register(server, g.mux, dependencies, &mediaDeps, nil)

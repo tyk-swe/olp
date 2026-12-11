@@ -251,7 +251,7 @@ func (q inferenceRequest) prepareWorkflow(token string) *fault.Error {
 	if x.named().ToolExecution != "gateway" {
 		return nil
 	}
-	engine := s.workflowEngine()
+	engine := s.flow
 	request := x.workflowRequest()
 	if e := engine.Prepare(ctx, &request, x.guard.engine, token); e != nil {
 		return e
@@ -292,7 +292,7 @@ func (q inferenceRequest) run(authority keyauthority.Authority, parsed *wire.Req
 			s.deps.Admission.Logger().Error("release workflow concurrency", "error", err)
 		}
 	}()
-	if e := workflow.StartRun(ctx, s.deps.WorkflowRuns, x.workflow, authority, x.named()); e != nil {
+	if e := workflow.StartRun(ctx, s.flow.Runs, x.workflow, authority, x.named()); e != nil {
 		q.refuse(e)
 		return
 	}
@@ -347,7 +347,7 @@ func (q inferenceRequest) respond(ctx context.Context, authority keyauthority.Au
 func (q inferenceRequest) execute(ctx context.Context) *Outcome {
 	if q.x.workflow != nil {
 		request := q.x.workflowRequest()
-		out := q.server.workflowEngine().Execute(ctx, workflowHost{q.server, q.x}, &request)
+		out := q.server.flow.Execute(ctx, workflowHost{q.server, q.x}, &request)
 		q.x.generation.parsed = request.Parsed
 		return &Outcome{Completion: out.Completion, approval: out.Approval, Err: out.Err, Committed: out.Committed, Cancelled: out.Cancelled}
 	}

@@ -8,6 +8,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/guardeval"
+	"github.com/tyk-swe/olp/internal/gateway/workflow"
 	"github.com/tyk-swe/olp/internal/guardrails"
 	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/platform/telemetry"
@@ -60,10 +61,11 @@ func (s *Server) StartGuardrailSession(x *Call) guardeval.Session {
 	}
 }
 
-func (s *Server) GuardrailEvaluator() guardeval.Evaluator {
-	if s == nil {
+func (c *Core) GuardrailEvaluator() guardeval.Evaluator {
+	if c == nil {
 		return guardeval.Evaluator{}
 	}
+	s := c.Server(workflow.Services{})
 	return guardeval.Evaluator{
 		Gate:       s.Gate,
 		Ready:      func() bool { return s.deps.Runtime != nil },

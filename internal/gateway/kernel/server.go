@@ -113,9 +113,7 @@ type Dependencies struct {
 	DelegationReauthenticator   DelegationReauthenticator
 	Sink                        events.Sink
 	Admission                   *quota.Admission
-	Debits                      *SessionDebits
-	WorkflowRuns                workflow.RunStore
-	WorkflowTools               workflow.ToolRunner
+	Debits                      *workflow.Ledger
 	Staging                     *staging.Spool
 	Uploads                     *staging.Admission
 	Capture                     *capture.Manager
@@ -132,6 +130,11 @@ type Dependencies struct {
 }
 
 type Server struct {
+	*Core
+	flow *workflow.Engine
+}
+
+type Core struct {
 	deps     Dependencies
 	recorder *events.Recorder
 
@@ -161,6 +164,10 @@ func newSessionExposures() *sessionExposures {
 const UpstreamHeaderTimeout = 5 * time.Minute
 
 func New(deps Dependencies, cfg Config) *Server {
+	return NewCore(deps, cfg).Server(workflow.Services{})
+}
+
+func NewCore(deps Dependencies, cfg Config) *Core {
 	policy, log := deps.Egress, deps.Log
 	config := normalizedConfig(cfg)
 	pool := inferencePool(config)
@@ -180,7 +187,7 @@ func New(deps Dependencies, cfg Config) *Server {
 		store = deps.Retained
 	}
 	gate := ingress.NewGate(normalized.Runtime, pool, config.TrustedProxies, config.MaxBodyBytes, time.Now)
-	server := &Server{recorder: events.NewRecorder(normalized.Sink, deps.Business, store, log),
+	server := &Core{recorder: events.NewRecorder(normalized.Sink, deps.Business, store, log),
 		Log:         log,
 		Config:      config,
 		Egress:      policy,
@@ -205,12 +212,15 @@ func (s *Server) OpenCircuits() int64 { return s.health.OpenCircuits() }
 // Auth returns the configured provider authenticator for standalone surfaces.
 func (s *Server) Auth() *transport.Auth { return s.auth }
 
-func (s *Server) BindWorkflow(runs workflow.RunStore, tools workflow.ToolRunner) {
-	if s == nil {
-		return
+func (c *Core) Server(services workflow.Services) *Server {
+	if c == nil {
+		return nil
 	}
-	s.deps.WorkflowRuns = runs
-	s.deps.WorkflowTools = tools
+	return &Server{Core: c, flow: &workflow.Engine{
+		MaxBodyBytes: c.Config.MaxBodyBytes, MaxEventBytes: c.Config.MaxEventBytes, MaxResponseBytes: c.Config.MaxResponseBytes,
+		Services: services, Ledger: c.deps.Debits, Admission: c.deps.Admission,
+		Log: c.Log, Now: func() time.Time { return c.Now() },
+	}}
 }
 
 func (s *Server) BeginRelease(w http.ResponseWriter, r *http.Request) *release.Release {
@@ -218,7 +228,7 @@ func (s *Server) BeginRelease(w http.ResponseWriter, r *http.Request) *release.R
 }
 
 func (s *Server) WorkflowCapability(ctx context.Context, rel *release.Release, authority keyauthority.Authority, route routing.Route, surface string) *routing.WorkflowCapability {
-	return workflow.DescribeReachable(ctx, s.deps.WorkflowTools, authority, rel, route, surface, s.deps.WorkflowRuns != nil && s.deps.Debits != nil, s.Now())
+	return workflow.DescribeReachable(ctx, s.flow.Tools, authority, rel, route, surface, s.flow.Ready(), s.Now())
 }
 
 var requestIDPattern = regexp.MustCompile(`^[A-Za-z0-9._-]{1,128}$`)

@@ -19,34 +19,11 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/workflow"
 	"github.com/tyk-swe/olp/internal/guardrails"
 	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
-	"github.com/tyk-swe/olp/internal/limits"
-	"github.com/tyk-swe/olp/internal/limits/debits"
 	"github.com/tyk-swe/olp/internal/release"
 	"github.com/tyk-swe/olp/internal/routing"
 	"github.com/tyk-swe/olp/internal/usage"
 	"github.com/tyk-swe/olp/internal/usage/rates"
 )
-
-func (s *Server) workflowEngine() *workflow.Engine {
-	var session *debits.Session
-	var settle func(context.Context, *usage.Event, int) ([]limits.Snapshot, error)
-	if s.deps.Debits != nil {
-		session = s.deps.Debits.Session
-		settle = s.deps.Debits.SettleWorkflow
-	}
-	return &workflow.Engine{
-		MaxBodyBytes:     s.Config.MaxBodyBytes,
-		MaxEventBytes:    s.Config.MaxEventBytes,
-		MaxResponseBytes: s.Config.MaxResponseBytes,
-		Runs:             s.deps.WorkflowRuns,
-		Tools:            s.deps.WorkflowTools,
-		Debits:           session,
-		SettleWorkflow:   settle,
-		Admission:        s.deps.Admission,
-		Log:              s.Log,
-		Now:              s.Now,
-	}
-}
 
 func (h workflowHost) CheckAuthority(ctx context.Context, route *routing.Route, toolsetID string) (*keyauthority.Authority, *fault.Error) {
 	s, x := h.server, h.call
@@ -73,7 +50,7 @@ func (h workflowHost) CheckAuthority(ctx context.Context, route *routing.Route, 
 		if tool.ToolsetID == "" && tool.Definition.Alias == workflow.RecoveryToolName {
 			continue
 		}
-		if err := s.deps.WorkflowTools.AuthorizeWorkflowTool(*authority, tool); err != nil {
+		if err := s.flow.Tools.AuthorizeWorkflowTool(*authority, tool); err != nil {
 			return nil, workflow.ToolError(err)
 		}
 	}
@@ -82,7 +59,7 @@ func (h workflowHost) CheckAuthority(ctx context.Context, route *routing.Route, 
 
 func (s *Server) monitorWorkflowAuthority(ctx context.Context, x *Call, toolsetID string) (context.Context, func() *fault.Error) {
 	route := x.Route
-	return s.workflowEngine().MonitorAuthority(ctx, func(checkCtx context.Context) *fault.Error {
+	return s.flow.MonitorAuthority(ctx, func(checkCtx context.Context) *fault.Error {
 		_, err := (workflowHost{s, x}).CheckAuthority(checkCtx, route, toolsetID)
 		return err
 	})
@@ -109,12 +86,12 @@ func (h workflowHost) settleModelAttempt(ctx context.Context, fact events.Attemp
 		CompletedAt: completedAt, Duration: completedAt.Sub(x.request.startedAt), Attempts: x.facts,
 		RuntimeGenerationID: x.request.release.Snapshot().Generation().ID, ReleaseSequence: x.request.release.Sequence,
 	}
-	return s.workflowEngine().SettleModelAttempt(ctx, envelope, func() { s.markSessionUnknown(ctx, x) })
+	return s.flow.SettleModelAttempt(ctx, envelope, func() { s.markSessionUnknown(ctx, x) })
 }
 
 func (h workflowHost) abandonDebit(ctx context.Context) *fault.Error {
 	s, x := h.server, h.call
-	err := s.workflowEngine().AbandonDebit(ctx, x.sessionDebit.id, x.sessionDebit.claim, x.sessionDebit.dispatched, func() {
+	err := s.flow.AbandonDebit(ctx, x.sessionDebit.id, x.sessionDebit.claim, x.sessionDebit.dispatched, func() {
 		s.markSessionUnknown(ctx, x)
 	})
 	if err != nil {

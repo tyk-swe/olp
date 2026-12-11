@@ -88,15 +88,13 @@ func newServing(f foundation) (serving, error) {
 	assembly := gatewayTemplates(gatewayInputs{config: c, pool: stores.pool, core: f.core, inferencePool: f.inferencePool, limiter: stores.limiter, shared: stores.shared, outage: stores.outage, accounting: accounting, log: f.log})
 	plane := f.agentPlane()
 	overlaps := f.overlapRecorder()
-	gw, deps := f.baseGateway(assembly, accounting, overlaps)
-	evaluator := gw.GuardrailEvaluator()
+	core, deps := f.baseGateway(assembly, accounting, overlaps)
+	evaluator := core.GuardrailEvaluator()
 	inference, err := f.inference(plane, evaluator)
 	if err != nil {
 		return serving{}, err
 	}
-	if inference.workflowTools != nil {
-		gw.BindWorkflow(inference.workflowRuns, inference.workflowTools)
-	}
+	gw := core.Server(inference.workflow)
 	var traceMetrics *traces.Metrics
 	if c.Mode.Inference() && assembly.traces != nil {
 		traceMetrics = assembly.traces.Metrics
@@ -125,7 +123,7 @@ func (f foundation) overlapRecorder() *keys.OverlapRecorder {
 	return keys.NewOverlapRecorder(f.stores.pool, f.log)
 }
 
-func (f foundation) baseGateway(assembly gatewayAssembly, accounting *delivery.Delivery, overlaps *keys.OverlapRecorder) (*kernel.Server, kernel.Dependencies) {
+func (f foundation) baseGateway(assembly gatewayAssembly, accounting *delivery.Delivery, overlaps *keys.OverlapRecorder) (*kernel.Core, kernel.Dependencies) {
 	if !f.config.Mode.Management() && !f.config.Mode.Inference() {
 		return nil, kernel.Dependencies{}
 	}
@@ -137,7 +135,7 @@ func (f foundation) baseGateway(assembly gatewayAssembly, accounting *delivery.D
 		}
 	}
 	accounted := f.accounted(deps, accounting)
-	return kernel.New(accounted, assembly.config), accounted
+	return kernel.NewCore(accounted, assembly.config), accounted
 }
 
 func (f foundation) prober(assembly gatewayAssembly, accounting *delivery.Delivery) *probes.Prober {
@@ -177,9 +175,8 @@ func (f foundation) taskLimits() tasks.Limits {
 }
 
 type inferencePlane struct {
-	workflowRuns  workflow.RunStore
-	workflowTools workflow.ToolRunner
-	monitor       *agents.TaskMonitor
+	workflow workflow.Services
+	monitor  *agents.TaskMonitor
 }
 
 func (f foundation) inference(plane agentPlane, evaluator guardeval.Evaluator) (inferencePlane, error) {
@@ -208,9 +205,8 @@ func (f foundation) inference(plane agentPlane, evaluator guardeval.Evaluator) (
 		return inferencePlane{monitor: monitor}, nil
 	}
 	return inferencePlane{
-		workflowRuns:  runs.NewWorkflowStore(stores.pool, core.auth, core.keys, stores.installation),
-		workflowTools: toolServer,
-		monitor:       monitor,
+		workflow: workflow.Services{Runs: runs.NewWorkflowStore(stores.pool, core.auth, core.keys, stores.installation), Tools: toolServer},
+		monitor:  monitor,
 	}, nil
 }
 
@@ -270,7 +266,7 @@ func (f foundation) accounted(templates kernel.Dependencies, accounting *deliver
 	}
 	pool, syncer := f.stores.pool, f.stores.shared.Syncer
 	deps := templates
-	deps.Debits = &kernel.SessionDebits{
+	deps.Debits = &workflow.Ledger{
 		Session: debits.NewSession(f.stores.debitStore, syncer),
 		SettleWorkflow: func(ctx context.Context, event *usage.Event, attempt int) ([]limits.Snapshot, error) {
 			return ingest.PersistWorkflowAttempt(ctx, pool, event, attempt)

@@ -367,7 +367,7 @@ func TestRealtimeResponseDoneSettlesModalityShares(t *testing.T) {
 func TestHoldSessionExposureSweepsExpired(t *testing.T) {
 	t.Parallel()
 	now := time.Date(2030, time.January, 1, 0, 0, 0, 0, time.UTC)
-	s := &Server{Now: func() time.Time { return now }, exposures: newSessionExposures()}
+	s := &Server{Core: &Core{Now: func() time.Time { return now }, exposures: newSessionExposures()}}
 	s.HoldSessionExposure("live", now.Add(time.Hour))
 	s.HoldSessionExposure("expired", now.Add(-time.Hour))
 	s.HoldSessionExposure("other", now.Add(time.Hour))

@@ -23,11 +23,6 @@ const SessionExposureWindow = time.Hour
 
 const debitCleanupTimeout = 10 * time.Second
 
-type SessionDebits struct {
-	*debits.Session
-	SettleWorkflow func(context.Context, *usage.Event, int) ([]limits.Snapshot, error)
-}
-
 type sessionDebit struct {
 	id              string
 	claim           string
@@ -217,7 +212,7 @@ func (s *Server) reserveSessionDebit(ctx context.Context, x *Call, authority key
 	}
 	var state debits.State
 	if x.workflow != nil {
-		state, err = s.deps.WorkflowRuns.Prepare(ctx, authority, intent, x.workflow.Ordinal, owners)
+		state, err = s.flow.Runs.Prepare(ctx, authority, intent, x.workflow.Ordinal, owners)
 	} else {
 		state, err = s.deps.Debits.Prepare(ctx, intent, owners)
 	}

@@ -170,7 +170,7 @@ func TestProfiledReservationsPriceEffectiveGeminiOutputControls(t *testing.T) {
 						t.Fatal(err)
 					}
 				}
-				if hold := (&Server{}).costReservation(x, budgeted()); hold.Amount != tc.cost {
+				if hold := (&Server{Core: &Core{}}).costReservation(x, budgeted()); hold.Amount != tc.cost {
 					t.Fatalf("cost reservation = %q, want %q", hold.Amount, tc.cost)
 				}
 				prepared, err := x.generationRequest(&provider, attempt.TargetID, attempt.UpstreamModel)
@@ -257,7 +257,7 @@ func TestReservationCoversTheTargetSelectedAfterACooldown(t *testing.T) {
 	x := costExecution(t, `{"model":"team-chat","max_tokens":1000,"messages":[{"role":"user","content":"hello"}]}`, wire.Chat, 1,
 		routing.Attempt{Price: costPrice()}, routing.Attempt{Price: expensive})
 	x.Route.RoutingID = uuid.NewString()
-	server := &Server{health: health.New(time.Now, nil, nil, nil)}
+	server := &Server{Core: &Core{health: health.New(time.Now, nil, nil, nil)}}
 	first, second := x.attempts[0], x.attempts[1]
 	firstProvider := x.Snapshot().Provider(first.ProviderID)
 	secondProvider := x.Snapshot().Provider(second.ProviderID)
@@ -288,7 +288,7 @@ func TestRouteChargeBoundSortsDearestRetriesAndVideoCard(t *testing.T) {
 		Model: "dear", Operation: "generation",
 		TokenRates: rates.TokenRates{InputPerMillion: costText("100"), OutputPerMillion: costText("100")},
 	}})}))
-	s := &Server{}
+	s := &Server{Core: &Core{}}
 	got := s.routeChargeBound(x)
 	want := x.attemptChargeBound(x.attempts[1], x.attemptCostBound(x.attempts[1]))
 	want = want.Add(want)
@@ -347,7 +347,7 @@ func TestSettledChargeRetainsEachAttemptCardRevision(t *testing.T) {
 				authority.ProjectID = &project
 			}
 			rt := &fakeRuntime{inputs: signals.New(signals.Data{RefreshedAt: now, RateCards: []signals.RoutingRateCard{card}})}
-			s := &Server{Now: func() time.Time { return now }, deps: Dependencies{Runtime: rt}}
+			s := &Server{Core: &Core{Now: func() time.Time { return now }, deps: Dependencies{Runtime: rt}}}
 			s.BindAuthority(x, authority)
 			dispatch := func() {
 				fact := s.newFact(x, x.attempts[0], provider.Slots[0], len(x.facts)+1)
@@ -479,7 +479,7 @@ func TestAttemptCardAbsenceDistinguishesFreshAndStaleInputs(t *testing.T) {
 				refreshed = now.Add(-signals.PerformanceMaxAge - time.Second)
 			}
 			rt := &fakeRuntime{inputs: signals.New(signals.Data{RefreshedAt: refreshed})}
-			s := &Server{Now: func() time.Time { return now }, deps: Dependencies{Runtime: rt}}
+			s := &Server{Core: &Core{Now: func() time.Time { return now }, deps: Dependencies{Runtime: rt}}}
 			s.BindAuthority(x, authority.Authority{})
 			provider := x.Snapshot().Provider(x.attempts[0].ProviderID)
 			fact := s.newFact(x, x.attempts[0], provider.Slots[0], 1)
@@ -520,7 +520,7 @@ func TestCommittedRespectsRequestStartTime(t *testing.T) {
 
 	x.request.startedAt = start.Add(time.Hour)
 	now := end.Add(time.Hour)
-	s := &Server{Now: func() time.Time { return now }}
+	s := &Server{Core: &Core{Now: func() time.Time { return now }}}
 	if hold := s.costReservation(x, budgeted()); hold.Amount == "" {
 		t.Fatal("costReservation after commitment window expired = empty, want positive reservation")
 	}
@@ -549,9 +549,9 @@ func RetainedPageFixture(t *testing.T) (*Server, *Call, authority.Authority, *ro
 			},
 		},
 	}
-	s := &Server{Now: func() time.Time { return now }, deps: Dependencies{Admission: &quota.Admission{
+	s := &Server{Core: &Core{Now: func() time.Time { return now }, deps: Dependencies{Admission: &quota.Admission{
 		CostAccountingReady: func(context.Context) error { return errors.New("accounting unavailable") },
-	}}}
+	}}}}
 	route := &routing.Route{Slug: "tuning"}
 	prepare := func(model string) (*Pin, RetainedAdmissionPlan) {
 		t.Helper()

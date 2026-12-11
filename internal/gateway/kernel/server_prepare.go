@@ -166,7 +166,7 @@ func (s *Server) prepare(ctx context.Context, x *Call, authorize func(*routing.R
 		x.generation.parsed = parsed
 		x.generation.toolsetsSelected = true
 	}
-	if route.ToolExecution == "gateway" && (s.deps.WorkflowRuns == nil || s.deps.WorkflowTools == nil || s.deps.Debits == nil) {
+	if route.ToolExecution == "gateway" && !s.flow.Ready() {
 		return fault.ServerError(http.StatusServiceUnavailable, "tool_execution_unavailable", "Gateway tool execution requires durable accounting and tool services.")
 	}
 	if x.pin != nil {
@@ -310,10 +310,10 @@ func (s *Server) observeAdmittedGeneration(x *Call, authority keyauthority.Autho
 }
 
 func (s *Server) WorkflowResolver() workflow.ToolRunner {
-	if s == nil || s.deps.WorkflowRuns == nil || s.deps.WorkflowTools == nil || s.deps.Debits == nil {
+	if s == nil || !s.flow.Ready() {
 		return nil
 	}
-	return s.deps.WorkflowTools
+	return s.flow.Tools
 }
 
 func (s *Server) InlineMediaLimits() protocols.InlineMediaLimits {
@@ -360,7 +360,7 @@ func normalizedDependencies(deps Dependencies) Dependencies {
 		Runtime: deps.Runtime, Digester: deps.Digester, BudgetAuthority: deps.BudgetAuthority, TaskAttemptAdmitter: deps.TaskAttemptAdmitter,
 		TaskCapabilityAuthenticator: deps.TaskCapabilityAuthenticator, DelegationReauthenticator: deps.DelegationReauthenticator,
 		ObserveOverlap: deps.ObserveOverlap,
-		Sink:           configuredSink(deps.Sink, deps.Log), Admission: deps.Admission, Debits: deps.Debits, WorkflowRuns: deps.WorkflowRuns, WorkflowTools: deps.WorkflowTools,
+		Sink:           configuredSink(deps.Sink, deps.Log), Admission: deps.Admission, Debits: deps.Debits,
 		Staging: deps.Staging, Uploads: deps.Uploads, Capture: deps.Capture, Business: deps.Business,
 		Resources: deps.Resources, Contracts: deps.Contracts, Lifecycle: deps.Lifecycle, Retained: deps.Retained, Gemini: deps.Gemini, Batches: deps.Batches, Resolver: deps.Resolver,
 	}

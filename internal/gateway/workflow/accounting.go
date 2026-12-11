@@ -12,7 +12,7 @@ import (
 )
 
 func (e *Engine) SettleModelAttempt(ctx context.Context, envelope events.Envelope, onFailure func()) *fault.Error {
-	if e.SettleWorkflow == nil {
+	if e.Ledger.SettleWorkflow == nil {
 		return e.settlementFailure(onFailure, fmt.Errorf("workflow settlement is unavailable"))
 	}
 	event, err := events.UsageEvent(envelope)
@@ -24,7 +24,7 @@ func (e *Engine) SettleModelAttempt(ctx context.Context, envelope events.Envelop
 	}
 	settleCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), events.PersistTimeout)
 	defer cancel()
-	snapshots, settleErr := e.SettleWorkflow(settleCtx, event, len(event.Attempts)-1)
+	snapshots, settleErr := e.Ledger.SettleWorkflow(settleCtx, event, len(event.Attempts)-1)
 	if err := e.Admission.InstallSnapshots(settleCtx, snapshots); err != nil {
 		return e.settlementFailure(onFailure, err)
 	}
@@ -49,9 +49,9 @@ func (e *Engine) AbandonDebit(ctx context.Context, id, claim string, dispatched 
 	defer cancel()
 	err := func() error {
 		if !dispatched {
-			return e.Debits.ReleaseUndispatched(releaseCtx, id, claim)
+			return e.Ledger.ReleaseUndispatched(releaseCtx, id, claim)
 		}
-		return e.Debits.MarkNotSent(releaseCtx, id, claim)
+		return e.Ledger.MarkNotSent(releaseCtx, id, claim)
 	}()
 	if err != nil {
 		if e.Log != nil {
