@@ -45,11 +45,11 @@ func TestRuntimeChangeNotificationRefreshesAuthorityBeforePolling(t *testing.T) 
 			return 0, err
 		}
 		defer func() { _ = tx.Rollback(t.Context()) }()
-		_, sequence, err := database.AdvanceInstallationAuthority(t.Context(), tx, uuid.NewString())
+		generation, err := release.AdvanceAuthority(t.Context(), tx)
 		if err != nil {
 			return 0, err
 		}
-		return sequence, tx.Commit(t.Context())
+		return generation.Sequence, tx.Commit(t.Context())
 	}
 	deadline := time.Now().Add(2 * time.Second)
 	last := int64(0)
@@ -68,4 +68,47 @@ func TestRuntimeChangeNotificationRefreshesAuthorityBeforePolling(t *testing.T) 
 		}
 	}
 	t.Fatalf("runtime notifications did not refresh authority sequence %d within 2s; current sequence %d", last, manager.Authority().Sequence)
+}
+
+func TestPublishingDoesNotWaitForAnAuthorityEdit(t *testing.T) {
+	t.Parallel()
+	pool, _ := harness.Database(t)
+	actor, _ := keyOwner(t, pool)
+	edit, err := pool.Begin(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = edit.Rollback(context.Background()) }()
+	generation, err := release.AdvanceAuthority(t.Context(), edit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+	defer cancel()
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(context.Background()) }()
+	published, err := release.Publish(ctx, tx, actor)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := edit.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	installation, err := database.Installation(t.Context(), pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	manager := release.NewManager(release.ManagerConfig{Pool: pool, Installation: installation, Auth: secrets.NewAuthKey(make([]byte, 32), installation), Log: slog.New(slog.DiscardHandler), Hostname: uuid.NewString()})
+	if err := manager.Refresh(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if current := manager.Authority(); current.ID != generation.ID || current.Sequence != generation.Sequence || manager.Release().ID != published.ID || manager.Release().Sequence != published.Sequence {
+		t.Fatalf("runtime missed a committed generation: authority=%+v release=%d", current, manager.Release().Sequence)
+	}
 }

@@ -19,6 +19,7 @@ import (
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
 	"github.com/tyk-swe/olp/internal/projects"
+	"github.com/tyk-swe/olp/internal/release"
 )
 
 var keyPatchFields = []string{"run_limits", "allowed_toolsets", "allowed_agents", "regional_limits", "route_limits", "limit_template", "name", "scopes", "rotation_interval_days", "allowed_routes", "allowed_route_groups", "allowed_cidrs", "allowed_attribution_keys", "required_attribution_keys", "attribution_defaults", "requests_per_minute", "tokens_per_minute", "max_concurrency", "daily_cost_limit", "monthly_cost_limit", "weekly_cost_limit", "cost_basis", "expires_at", "budget_group_id", "allow_provider_state", "response_metadata", "forbid_response_cache", "end_user_source", "end_user_policy", "priority", "max_priority"}
@@ -138,7 +139,7 @@ func (a *API) insertKey(r *http.Request, tx pgx.Tx, p authz.Principal, requested
 	if err := ensureRouteBudgetAccounts(r.Context(), tx, id, input.RouteLimits); err != nil {
 		return httpkit.Reply{}, access.Event{}, err
 	}
-	generation, err := database.AdvanceAuthority(r.Context(), tx)
+	generation, err := release.AdvanceAuthority(r.Context(), tx)
 	if err != nil {
 		return httpkit.Reply{}, access.Event{}, err
 	}
@@ -234,7 +235,7 @@ func patchKey(r *http.Request, tx pgx.Tx, key storedKey, patch map[string]json.R
 	if err := ensureRouteBudgetAccounts(r.Context(), tx, key.id, input.RouteLimits); err != nil {
 		return httpkit.Reply{}, access.Event{}, err
 	}
-	generation, err := database.AdvanceAuthority(r.Context(), tx)
+	generation, err := release.AdvanceAuthority(r.Context(), tx)
 	if err != nil {
 		return httpkit.Reply{}, access.Event{}, err
 	}
@@ -256,7 +257,7 @@ func (a *API) revokeAPIKey(r *http.Request, _ authz.Principal) (httpkit.Reply, e
 		if _, err := tx.Exec(r.Context(), "UPDATE olp.api_keys SET revoked_at=now(),etag=$1 WHERE id=$2", etag, id); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
-		generation, err := database.AdvanceAuthority(r.Context(), tx)
+		generation, err := release.AdvanceAuthority(r.Context(), tx)
 		return httpkit.Detail(generation, etag), keyEvent("api_key.revoke", id), err
 	})
 }
@@ -326,7 +327,7 @@ func (a *API) rotateKey(r *http.Request, tx pgx.Tx, key storedKey, input map[str
 	if _, err := tx.Exec(r.Context(), "UPDATE olp.api_keys SET limit_lookup_id=COALESCE(limit_lookup_id,lookup_id),lookup_id=$1,digest=$2,etag=$3,rotated_at=now(),policy=$4,budget_group_id=$5 WHERE id=$6", lookup, a.auth.Digest(secrets.APIKeyDigest, secret), etag, policy, group, key.id); err != nil {
 		return httpkit.Reply{}, access.Event{}, err
 	}
-	generation, err := database.AdvanceAuthority(r.Context(), tx)
+	generation, err := release.AdvanceAuthority(r.Context(), tx)
 	if err != nil {
 		return httpkit.Reply{}, access.Event{}, err
 	}

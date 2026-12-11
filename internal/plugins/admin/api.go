@@ -21,9 +21,9 @@ import (
 	"github.com/tyk-swe/olp/internal/access/httpkit"
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
-	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/plugins"
 	"github.com/tyk-swe/olp/internal/plugins/index"
+	"github.com/tyk-swe/olp/internal/release"
 )
 
 const maxInstalled = 64
@@ -221,7 +221,7 @@ func (a *API) remove(r *http.Request, tx pgx.Tx, p authz.Principal, rec record) 
 		}
 	}
 	if len(retired) > 0 {
-		if _, err = database.AdvanceAuthority(r.Context(), tx); err != nil {
+		if _, err = release.AdvanceAuthority(r.Context(), tx); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
 	}

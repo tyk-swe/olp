@@ -8,6 +8,7 @@ import (
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/projects"
 	"github.com/tyk-swe/olp/internal/promotion"
+	"github.com/tyk-swe/olp/internal/release"
 )
 
 func Applier(desired []Project) promotion.Applier {
@@ -44,7 +45,7 @@ func PolicyApplier(desired []Project, directory promotion.Directory) promotion.A
 		if err != nil || !changed {
 			return err
 		}
-		_, err = database.AdvanceAuthority(ctx, tx)
+		_, err = release.AdvanceAuthority(ctx, tx)
 		return err
 	}
 }

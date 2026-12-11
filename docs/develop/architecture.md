@@ -75,7 +75,7 @@ OIF sources retain immutable JSON spans, presence and numeric provenance without
 
 ## Runtime publication and authority
 
-Activation validates and records one immutable numbered runtime release with a SHA-256 digest. Gateways install only complete valid releases with decryptable credentials, and a failed installation keeps the previous release. Polling reads only snapshots newer than the installed sequence, so a rejected generation is retried. Authority, grants, measurements, external credentials, release installation and status reporting run on independent schedules.
+The release module advances authority and publication in separate singleton rows, `olp.runtime_authority` and `olp.runtime_publication`. Migration preserves the authority UUID, both counters and all historical release numbers. Activation validates and records one immutable numbered runtime release with a SHA-256 digest. Gateways install only complete valid releases with decryptable credentials, and a failed installation keeps the previous release. Polling reads only snapshots newer than the installed sequence, so a rejected generation is retried. Authority, grants, measurements, external credentials, release installation and status reporting run on independent schedules.
 
 Each route pins strict or transformed fidelity. Strict targets require admitted operation contracts and refuse redaction, while transformed routes translate and may redact. New revisions switch fidelity, while retained resources keep creation contracts. See [route fidelity](../use/routing.md#route-fidelity).
 

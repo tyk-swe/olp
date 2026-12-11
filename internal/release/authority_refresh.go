@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
-
 	"github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/identity/workload"
 	"github.com/tyk-swe/olp/internal/limits/ledger"
@@ -74,7 +73,7 @@ func (m *Manager) refreshAuthority(ctx context.Context) error {
 	defer func() { _ = tx.Rollback(ctx) }()
 	var id, installation string
 	var sequence int64
-	if err = tx.QueryRow(ctx, "SELECT id::text,COALESCE(authority_id::text,''),authority_sequence FROM olp.installation WHERE singleton").Scan(&installation, &id, &sequence); err != nil {
+	if err = tx.QueryRow(ctx, "SELECT i.id::text,a.id::text,a.sequence FROM olp.installation i JOIN olp.runtime_authority a USING(singleton) WHERE i.singleton").Scan(&installation, &id, &sequence); err != nil {
 		return fmt.Errorf("authority: %w", err)
 	}
 	if installation != m.installation {
@@ -82,7 +81,7 @@ func (m *Manager) refreshAuthority(ctx context.Context) error {
 	}
 	m.authorityMu.Lock()
 	prev := m.currentAuthority()
-	if prev.loaded && prev.id == id && sequence < prev.sequence {
+	if prev.loaded && sequence < prev.sequence {
 		m.authorityMu.Unlock()
 		return ErrStaleAuthority
 	}

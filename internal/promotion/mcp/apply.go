@@ -11,9 +11,9 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/mcp/registration"
 	"github.com/tyk-swe/olp/internal/mcp/upstream"
-	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
 	"github.com/tyk-swe/olp/internal/promotion"
+	"github.com/tyk-swe/olp/internal/release"
 )
 
 type credential struct {
@@ -32,7 +32,7 @@ func Applier(servers []Server, bindings promotion.Bindings, prepared Prepared, v
 		if err != nil || !slices.Contains(changed, true) {
 			return err
 		}
-		_, err = database.AdvanceAuthority(ctx, tx)
+		_, err = release.AdvanceAuthority(ctx, tx)
 		return err
 	}
 }

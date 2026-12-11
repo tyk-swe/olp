@@ -31,14 +31,19 @@ func (m *Manager) listenRuntimeChanges(ctx context.Context) error {
 	}
 	defer session.Close(context.Background())
 	conn := session.Conn
-	if _, err := conn.Exec(ctx, "LISTEN "+database.RuntimeChangeChannel); err != nil {
+	if _, err := conn.Exec(ctx, "LISTEN "+runtimeChangeChannel); err != nil {
 		return err
 	}
 	for {
-		if _, err := conn.WaitForNotification(ctx); err != nil {
+		notification, err := conn.WaitForNotification(ctx)
+		if err != nil {
 			return err
 		}
-		signal(m.authorityChanged)
-		signal(m.releaseChanged)
+		switch notification.Payload {
+		case "authority":
+			signal(m.authorityChanged)
+		case "release":
+			signal(m.releaseChanged)
+		}
 	}
 }

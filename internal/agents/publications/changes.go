@@ -13,6 +13,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/platform/httpwire"
+	"github.com/tyk-swe/olp/internal/release"
 )
 
 type draftRequest struct {
@@ -139,7 +140,7 @@ func (s *Server) publishAgent(r *http.Request) (httpkit.Reply, error) {
 		if applyErr != nil {
 			return httpkit.Reply{}, access.Event{}, applyErr
 		}
-		if _, err := database.AdvanceAuthority(r.Context(), tx); err != nil {
+		if _, err := release.AdvanceAuthority(r.Context(), tx); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
 		if s.runtimePublisher != nil {
@@ -175,7 +176,7 @@ func (s *Server) write(r *http.Request, kind, action string) (httpkit.Reply, err
 			return httpkit.Reply{}, access.Event{}, applyErr
 		}
 		if action == "publish" || action == "retire" || action == "label" {
-			if _, err := database.AdvanceAuthority(r.Context(), tx); err != nil {
+			if _, err := release.AdvanceAuthority(r.Context(), tx); err != nil {
 				return httpkit.Reply{}, access.Event{}, err
 			}
 			if s.runtimePublisher != nil {

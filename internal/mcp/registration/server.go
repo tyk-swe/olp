@@ -17,9 +17,9 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/domain/ptr"
 	"github.com/tyk-swe/olp/internal/mcp/upstream"
-	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/platform/egress"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
+	"github.com/tyk-swe/olp/internal/release"
 	"github.com/tyk-swe/olp/internal/routing"
 )
 
@@ -413,7 +413,7 @@ func (s *Server) publishChange(ctx context.Context, tx pgx.Tx, principal authz.P
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	if _, err := database.AdvanceAuthority(ctx, tx); err != nil {
+	if _, err := release.AdvanceAuthority(ctx, tx); err != nil {
 		return httpkit.Reply{}, err
 	}
 	if s.runtimePublisher == nil {

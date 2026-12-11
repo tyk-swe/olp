@@ -105,7 +105,11 @@ func Migrate(ctx context.Context, pool *pgxpool.Pool) error {
 			return err
 		}
 	}
-	if _, err = tx.Exec(ctx, "INSERT INTO olp.installation(singleton,id,authority_id) VALUES(true,$1,$2) ON CONFLICT DO NOTHING", uuid.NewString(), uuid.NewString()); err != nil {
+	if _, err = tx.Exec(ctx, `WITH installation AS (
+		INSERT INTO olp.installation(id) VALUES($1) ON CONFLICT DO NOTHING RETURNING id
+	), authority AS (
+		INSERT INTO olp.runtime_authority(id) SELECT $2 FROM installation
+	) INSERT INTO olp.runtime_publication(singleton) SELECT true FROM installation`, uuid.NewString(), uuid.NewString()); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)

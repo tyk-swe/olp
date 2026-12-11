@@ -11,6 +11,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/platform/database"
+	"github.com/tyk-swe/olp/internal/release"
 )
 
 // ValidateTemplateReferences prevents removing templates still used by live local
@@ -106,7 +107,7 @@ func (s *Server) putProjectLimitTemplates(r *http.Request, _ authz.Principal) (h
 		if err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
-		if _, err = database.AdvanceAuthority(r.Context(), tx); err != nil {
+		if _, err = release.AdvanceAuthority(r.Context(), tx); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
 		return httpkit.Detail(map[string]any{"templates": normalized, "etag": etag}, etag), access.Event{Action: "project.limit_templates.update", Resource: "project", ID: id}, nil

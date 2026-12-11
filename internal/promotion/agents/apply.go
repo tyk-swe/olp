@@ -13,6 +13,7 @@ import (
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/platform/egress"
 	"github.com/tyk-swe/olp/internal/promotion"
+	"github.com/tyk-swe/olp/internal/release"
 )
 
 type Deps struct {
@@ -101,7 +102,7 @@ func apply(ctx context.Context, tx pgx.Tx, p authz.Principal, directory promotio
 	if err := publications.SetLatestRevision(ctx, tx, next.ID, published); err != nil {
 		return err
 	}
-	_, err = database.AdvanceAuthority(ctx, tx)
+	_, err = release.AdvanceAuthority(ctx, tx)
 	return err
 }
 

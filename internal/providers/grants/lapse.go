@@ -8,9 +8,9 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/notifications"
 	"github.com/tyk-swe/olp/internal/platform/audit"
-	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
 	"github.com/tyk-swe/olp/internal/plugins"
+	"github.com/tyk-swe/olp/internal/release"
 	"github.com/tyk-swe/olp/plugin/abi"
 )
 
@@ -108,7 +108,7 @@ func ended(ctx context.Context, tx pgx.Tx, g *dueGrant, action string) error {
 	}); err != nil {
 		return err
 	}
-	_, err := database.AdvanceAuthority(ctx, tx)
+	_, err := release.AdvanceAuthority(ctx, tx)
 	return err
 }
 

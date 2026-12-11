@@ -16,6 +16,7 @@ import (
 	"github.com/tyk-swe/olp/internal/platform/egress"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
 	"github.com/tyk-swe/olp/internal/providers/connection"
+	"github.com/tyk-swe/olp/internal/release"
 )
 
 // A table of its own keeps API credential slots from selecting TLS keys.
@@ -81,10 +82,10 @@ type networkCredentialMutation struct {
 }
 
 type revokedNetworkCredential struct {
-	ProviderID        string                       `json:"provider_id"`
-	CredentialID      string                       `json:"credential_id"`
-	ETag              string                       `json:"etag"`
-	RuntimeGeneration database.AuthorityGeneration `json:"runtime_generation"`
+	ProviderID        string                      `json:"provider_id"`
+	CredentialID      string                      `json:"credential_id"`
+	ETag              string                      `json:"etag"`
+	RuntimeGeneration release.AuthorityGeneration `json:"runtime_generation"`
 }
 
 func (s *credentialService) createNetworkCredential(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
@@ -141,7 +142,7 @@ func (s *credentialService) revokeNetworkCredentialVersion(ctx context.Context, 
 	if err := tx.QueryRow(ctx, "UPDATE olp.provider_network_credentials SET revoked_at=now() WHERE id=$1 AND provider_id=$2 AND revoked_at IS NULL RETURNING version", id, current.ID).Scan(&version); err != nil {
 		return revokedCredential{}, err
 	}
-	generation, err := database.AdvanceAuthority(ctx, tx)
+	generation, err := release.AdvanceAuthority(ctx, tx)
 	if err != nil {
 		return revokedCredential{}, err
 	}

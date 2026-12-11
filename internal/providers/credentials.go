@@ -279,7 +279,7 @@ func (s *credentialService) rotateCredential(ctx context.Context, tx pgx.Tx, cur
 
 type revokedCredential struct {
 	Version    int
-	Generation database.AuthorityGeneration
+	Generation release.AuthorityGeneration
 	ETag       string
 }
 
@@ -302,7 +302,7 @@ func (s *credentialService) revokeCredential(ctx context.Context, tx pgx.Tx, cur
 	if err = grants.Revoke(ctx, tx, credentialID); err != nil {
 		return revokedCredential{}, err
 	}
-	generation, err := database.AdvanceAuthority(ctx, tx)
+	generation, err := release.AdvanceAuthority(ctx, tx)
 	if err != nil {
 		return revokedCredential{}, err
 	}

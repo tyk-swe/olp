@@ -8,7 +8,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/limits/debits"
 	"github.com/tyk-swe/olp/internal/limits/ledger"
-	"github.com/tyk-swe/olp/internal/platform/database"
+	"github.com/tyk-swe/olp/internal/release"
 )
 
 func AssignOrganization(ctx context.Context, tx pgx.Tx, project, organization string) error {
@@ -24,6 +24,6 @@ func AssignOrganization(ctx context.Context, tx pgx.Tx, project, organization st
 			return err
 		}
 	}
-	_, err = database.AdvanceAuthority(ctx, tx)
+	_, err = release.AdvanceAuthority(ctx, tx)
 	return err
 }

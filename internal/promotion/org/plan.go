@@ -13,6 +13,7 @@ import (
 	"github.com/tyk-swe/olp/internal/projects"
 	"github.com/tyk-swe/olp/internal/projects/budgets"
 	"github.com/tyk-swe/olp/internal/promotion"
+	"github.com/tyk-swe/olp/internal/release"
 )
 
 const detail = "Organization budget; destination memberships are preserved."
@@ -45,7 +46,7 @@ func Applier(desired []Organization) promotion.Applier {
 		if err != nil || !changed {
 			return err
 		}
-		if _, err := database.AdvanceAuthority(ctx, tx); err != nil {
+		if _, err := release.AdvanceAuthority(ctx, tx); err != nil {
 			return err
 		}
 		return nil

@@ -11,7 +11,6 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/attribution"
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
-
 	"github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/limits/ledger"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
@@ -361,9 +360,9 @@ func (m *Manager) delegationTransactionWithLock(ctx context.Context, expected st
 		return nil, ErrStaleAuthority
 	}
 	var current string
-	query := "SELECT authority_id::text FROM olp.installation WHERE singleton FOR SHARE"
+	query := "SELECT id::text FROM olp.runtime_authority WHERE singleton FOR SHARE"
 	if exclusive {
-		query = "SELECT authority_id::text FROM olp.installation WHERE singleton FOR UPDATE"
+		query = "SELECT id::text FROM olp.runtime_authority WHERE singleton FOR UPDATE"
 	}
 	if err := tx.QueryRow(ctx, query).Scan(&current); err != nil || current != status.id {
 		_ = tx.Rollback(ctx)

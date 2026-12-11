@@ -226,7 +226,7 @@ func (m *Manager) registerWorkload(ctx context.Context, state *authorityState, i
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 	var current string
-	if e = tx.QueryRow(ctx, "SELECT authority_id::text FROM olp.installation WHERE singleton FOR SHARE").Scan(&current); e != nil || current != state.id {
+	if e = tx.QueryRow(ctx, "SELECT id::text FROM olp.runtime_authority WHERE singleton FOR SHARE").Scan(&current); e != nil || current != state.id {
 		return authority.Authority{}, ErrStaleAuthority
 	}
 	if e = keys.EnrollWorkloadKey(ctx, tx, keys.WorkloadSubject{IssuerID: issuer.ID, CreatedBy: issuer.Creator, Digest: digest, Mapping: mapping}); e != nil {

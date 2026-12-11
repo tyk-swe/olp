@@ -7,7 +7,7 @@ import (
 	"github.com/tyk-swe/olp/internal/access"
 	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/access/httpkit"
-	"github.com/tyk-swe/olp/internal/platform/database"
+	"github.com/tyk-swe/olp/internal/release"
 )
 
 func (a *API) deleteGroup(r *http.Request, caller authz.Principal) (httpkit.Reply, error) {
@@ -32,7 +32,7 @@ func (a *API) deleteGroup(r *http.Request, caller authz.Principal) (httpkit.Repl
 		if err := retireBudgetGroup(r.Context(), tx, id); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
-		_, err := database.AdvanceAuthority(r.Context(), tx)
+		_, err := release.AdvanceAuthority(r.Context(), tx)
 		return httpkit.Reply{Status: http.StatusNoContent}, access.Event{Action: "budget_group.delete", Resource: "budget_group", ID: id, Project: projectID}, err
 	})
 }

@@ -13,6 +13,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/platform/database"
+	"github.com/tyk-swe/olp/internal/release"
 )
 
 const organizationFields = `'id',o.id,'name',o.name,'etag',o.etag,'created_by',o.created_by,'created_at',o.created_at,'updated_at',o.updated_at,'project_count',(SELECT count(*) FROM olp.projects p WHERE p.organization_id=o.id)`
@@ -227,7 +228,7 @@ func (s *Server) writeOrganizationMember(r *http.Request, remove bool) (httpkit.
 		if _, err := tx.Exec(r.Context(), "UPDATE olp.organizations SET etag=$2,updated_at=now() WHERE id=$1", id, nextETag); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
-		if _, err := database.AdvanceAuthority(r.Context(), tx); err != nil {
+		if _, err := release.AdvanceAuthority(r.Context(), tx); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
 		action := "organization.member.assign"

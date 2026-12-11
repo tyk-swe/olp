@@ -6,8 +6,8 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/tyk-swe/olp/internal/access/authz"
-	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/promotion"
+	"github.com/tyk-swe/olp/internal/release"
 	"github.com/tyk-swe/olp/internal/retrieval"
 )
 
@@ -25,7 +25,7 @@ func Applier(desired Desired, directory promotion.Directory) promotion.Applier {
 				return err
 			}
 		}
-		_, err = database.AdvanceAuthority(ctx, tx)
+		_, err = release.AdvanceAuthority(ctx, tx)
 		return err
 	}
 }

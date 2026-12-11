@@ -11,6 +11,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/platform/database"
+	"github.com/tyk-swe/olp/internal/release"
 	"github.com/tyk-swe/olp/internal/retrieval"
 )
 
@@ -130,7 +131,7 @@ func (a *API) retire(r *http.Request, _ authz.Principal) (httpkit.Reply, error) 
 		if err := retrieval.MarkRetired(r.Context(), tx, current.ID, ids.New()); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
-		_, err := database.AdvanceAuthority(r.Context(), tx)
+		_, err := release.AdvanceAuthority(r.Context(), tx)
 		return httpkit.Reply{Status: http.StatusNoContent}, bindingEvent("retire", current.ID), err
 	})
 }
@@ -170,7 +171,7 @@ func publish(ctx context.Context, tx pgx.Tx, actor string, current *retrieval.Bi
 	if err != nil {
 		return retrieval.Binding{}, err
 	}
-	if _, err := database.AdvanceAuthority(ctx, tx); err != nil {
+	if _, err := release.AdvanceAuthority(ctx, tx); err != nil {
 		return retrieval.Binding{}, err
 	}
 	return next, nil

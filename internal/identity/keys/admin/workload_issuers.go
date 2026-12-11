@@ -16,6 +16,7 @@ import (
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/platform/egress"
 	"github.com/tyk-swe/olp/internal/projects"
+	"github.com/tyk-swe/olp/internal/release"
 )
 
 const workloadIssuerJSON = `i.document||jsonb_build_object('id',i.id,'etag',i.etag,'created_at',i.created_at,'updated_at',i.updated_at,'created_by',i.created_by)`
@@ -263,7 +264,7 @@ func StoreWorkloadIssuer(ctx context.Context, server *access.Server, tx pgx.Tx, 
 	if e != nil {
 		return "", e
 	}
-	if _, e = database.AdvanceAuthority(ctx, tx); e != nil {
+	if _, e = release.AdvanceAuthority(ctx, tx); e != nil {
 		return "", e
 	}
 	return etag, nil

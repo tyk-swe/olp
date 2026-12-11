@@ -188,7 +188,7 @@ func collectStrings(ctx context.Context, db database.Queryer, query, projectID s
 
 func installationAuthority(ctx context.Context, db database.Queryer) (string, error) {
 	var authorityID string
-	err := db.QueryRow(ctx, "SELECT authority_id::text FROM olp.installation WHERE singleton").Scan(&authorityID)
+	err := db.QueryRow(ctx, "SELECT id::text FROM olp.runtime_authority WHERE singleton").Scan(&authorityID)
 	return authorityID, err
 }
 

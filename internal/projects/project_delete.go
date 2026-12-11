@@ -10,6 +10,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/identity"
 	"github.com/tyk-swe/olp/internal/platform/database"
+	"github.com/tyk-swe/olp/internal/release"
 )
 
 func (s *Server) deleteProject(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
@@ -42,7 +43,7 @@ func (s *Server) deleteProject(r *http.Request, _ authz.Principal) (httpkit.Repl
 			}
 			return httpkit.Reply{}, access.Event{}, err
 		}
-		if _, err := database.AdvanceAuthority(r.Context(), tx); err != nil {
+		if _, err := release.AdvanceAuthority(r.Context(), tx); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
 		result := httpkit.Reply{Status: http.StatusNoContent}

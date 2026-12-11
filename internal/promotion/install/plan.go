@@ -10,6 +10,7 @@ import (
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/projects/settings"
 	"github.com/tyk-swe/olp/internal/promotion"
+	"github.com/tyk-swe/olp/internal/release"
 )
 
 const mfaDetail = "Change the local sign-in policy; factors, challenges and recovery codes remain installation-local."
@@ -62,7 +63,7 @@ func BudgetApplier(desired Settings) promotion.Applier {
 		if err != nil || !changed {
 			return err
 		}
-		if _, err := database.AdvanceAuthority(ctx, tx); err != nil {
+		if _, err := release.AdvanceAuthority(ctx, tx); err != nil {
 			return err
 		}
 		return nil

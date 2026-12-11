@@ -13,6 +13,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/identity"
 	"github.com/tyk-swe/olp/internal/platform/database"
+	"github.com/tyk-swe/olp/internal/release"
 )
 
 type scimGroupSummary struct {
@@ -191,6 +192,6 @@ func (s *API) applyGroupMapping(ctx context.Context, tx pgx.Tx, r *http.Request,
 	if err = s.ownerCheck(ctx, tx, s.access.LocalLoginDisabled()); err != nil {
 		return err
 	}
-	_, err = database.AdvanceAuthority(ctx, tx)
+	_, err = release.AdvanceAuthority(ctx, tx)
 	return err
 }

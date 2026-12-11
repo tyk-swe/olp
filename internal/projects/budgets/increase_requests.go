@@ -16,6 +16,7 @@ import (
 	"github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/limits"
 	"github.com/tyk-swe/olp/internal/platform/database"
+	"github.com/tyk-swe/olp/internal/release"
 )
 
 const increaseRequestJSON = `to_jsonb(q)||jsonb_build_object('amount',q.amount::text,'base_cap',q.base_cap::text,'status',CASE WHEN q.status='pending' AND q.window_ends_at<=now() THEN 'expired' ELSE q.status END)`
@@ -248,7 +249,7 @@ func grantPendingIncreaseRequest(r *http.Request, tx pgx.Tx, p authz.Principal, 
 	if _, err := tx.Exec(ctx, `UPDATE olp.budget_increase_requests SET status='approved',decided_by=$2,decided_at=now(),increase_id=$3,etag=$4 WHERE id=$1 AND status='pending'`, request.id, p.UserID(), increaseID, requestETag); err != nil {
 		return httpkit.Reply{}, access.Event{}, err
 	}
-	if _, err := database.AdvanceAuthority(ctx, tx); err != nil {
+	if _, err := release.AdvanceAuthority(ctx, tx); err != nil {
 		return httpkit.Reply{}, access.Event{}, err
 	}
 	if err := access.Audit(ctx, tx, r, p.Actor(), "budget.increase.create", "budget_increase", increaseID, "success"); err != nil {
