@@ -41,7 +41,7 @@ var reasoningLevelTable = [...]struct {
 	{wire.GeminiCount, []string{"minimal", "low", "medium", "high", "xhigh"}},
 }
 
-func supportsReasoningLevel(family wire.Format, level string) bool {
+func SupportsReasoningLevel(family wire.Format, level string) bool {
 	for _, row := range reasoningLevelTable {
 		if row.family == family {
 			return slices.Contains(row.levels, level)
@@ -62,7 +62,7 @@ func decodeReasoningLevel(v json.RawMessage, path string, family wire.Format) (s
 	if err := json.Unmarshal(v, &level); err != nil {
 		return "", requestError(path, "Reasoning effort must be a string")
 	}
-	if !supportsReasoningLevel(family, level) {
+	if !SupportsReasoningLevel(family, level) {
 		return "", reasoningLevelError(path, level)
 	}
 	return level, nil
@@ -173,7 +173,7 @@ func decodeGeminiReasoning(v json.RawMessage, c *Generation) error {
 		}
 		spelled := level
 		level = strings.ToLower(level)
-		if !supportsReasoningLevel(wire.Gemini, level) {
+		if !SupportsReasoningLevel(wire.Gemini, level) {
 			return reasoningLevelError("generationConfig.thinkingConfig.thinkingLevel", spelled)
 		}
 	}
@@ -230,7 +230,7 @@ func (r reasoningControls) writeTo(out Object, family wire.Format) error {
 	if r.disabled && r.effort != "" && r.effort != "none" && family.Surface() != "anthropic" {
 		return requestError("thinking.type", "thinking.type disabled cannot be combined with output_config.effort")
 	}
-	if r.effort != "" && r.effort != "none" && !supportsReasoningLevel(family, r.effort) {
+	if r.effort != "" && r.effort != "none" && !SupportsReasoningLevel(family, r.effort) {
 		path := "reasoning_effort"
 		if family == wire.Responses || family == wire.InputTokens {
 			path = "reasoning.effort"

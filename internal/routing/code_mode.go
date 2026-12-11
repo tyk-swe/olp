@@ -48,7 +48,7 @@ func (s *Snapshot) codeProvidersWithTranslation(route code.Route, path string) [
 	revision := s.artifacts.codeRevisions[route.RevisionID]
 	return slices.Sorted(func(yield func(string) bool) {
 		for provider, adapter := range revision.vendors {
-			if endpoint, ok := codeadapter.RouteEndpoint(route, adapter, path); ok && endpoint.Supports(codeadapter.HTTP) {
+			if endpoint, ok := codeadapter.RouteEndpoint(route, adapter, path, ""); ok && endpoint.Supports(codeadapter.HTTP) {
 				if !yield(provider) {
 					return
 				}
@@ -69,8 +69,8 @@ func (s *Snapshot) CodeModelProviders(route code.Route, path string, model strin
 	providers := s.CodeProviders(route, path, transport)
 	return slices.DeleteFunc(providers, func(provider string) bool {
 		adapter := revision.vendors[provider]
-		endpoint, ok := codeadapter.RouteEndpoint(route, adapter, path)
-		return !ok || !adapter.ServesModel(endpoint.Protocol, resolved.Model)
+		_, ok := codeadapter.RouteEndpoint(route, adapter, path, resolved.Model)
+		return !ok
 	})
 }
 
@@ -146,11 +146,10 @@ func (s *Snapshot) compileCodeMode() error {
 		if !ok {
 			continue
 		}
-		if route.MessagesToCodex {
-			revision.providers[codeCapability{"v1/messages", codeadapter.HTTP}] = s.codeProvidersWithTranslation(route, "v1/messages")
-		}
-		if route.ChatToAntigravity || route.ChatToCodex {
-			revision.providers[codeCapability{"v1/chat/completions", codeadapter.HTTP}] = s.codeProvidersWithTranslation(route, "v1/chat/completions")
+		if route.Translates() {
+			for _, path := range []string{"responses", "v1/responses", "v1/messages", "v1/chat/completions"} {
+				revision.providers[codeCapability{path, codeadapter.HTTP}] = s.codeProvidersWithTranslation(route, path)
+			}
 		}
 	}
 	return nil

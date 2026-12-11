@@ -25,7 +25,7 @@ export type WizardSubmission = {
   keyIds: string[];
   routeSlug: string;
   requiresAntigravityOptIn: boolean;
-  chatToAntigravity: boolean;
+  translation: boolean;
 };
 
 export type WizardProgress = {
@@ -36,8 +36,8 @@ export type WizardProgress = {
 };
 
 export function validateWizardStep2(input: WizardSubmission): string | null {
-  if (input.requiresAntigravityOptIn && !input.chatToAntigravity) {
-    return 'Enable Chat Completions translation through Antigravity so clients can use this Antigravity route.';
+  if (input.requiresAntigravityOptIn && !input.translation) {
+    return 'Enable protocol translation so clients can use this Antigravity route.';
   }
   const routeCheck = validateRoute({
     projectId: input.projectId,
@@ -53,10 +53,8 @@ export function validateWizardStep2(input: WizardSubmission): string | null {
     aliases: [],
     modelPools: [],
     recoveryAttempts: 0,
-    chatToCodex: false,
-    messagesToCodex: false,
     codexCLIIdentity: false,
-    chatToAntigravity: input.chatToAntigravity,
+    translation: input.translation,
     research: false,
     researchAccount: '',
     researchAccounts: [],
@@ -179,10 +177,8 @@ export async function runWizardProvision(
     aliases: {},
     model_rewriting: false,
     model_pools: {},
-    chat_to_codex: false,
-    messages_to_codex: false,
     codex_cli_identity: false,
-    chat_to_antigravity: input.chatToAntigravity,
+    translation: input.translation,
     initial_recovery_attempts: 0,
     tools: null,
     max_body_bytes: null

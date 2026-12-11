@@ -45,7 +45,7 @@
   let poolKind = $state<CodePool['kind']>('personal');
   let keyIds = $state<string[]>([]);
   let routeSlug = $state('team-coding');
-  let chatToAntigravity = $state(false);
+  let translation = $state(false);
   let step1Error = $state('');
   let step2Error = $state('');
 
@@ -157,7 +157,7 @@
       keyIds: [...keyIds],
       routeSlug: routeSlug.trim(),
       requiresAntigravityOptIn,
-      chatToAntigravity: requiresAntigravityOptIn ? chatToAntigravity : false
+      translation
     };
     const issue = validateWizardStep2(submission);
     if (issue) {
@@ -227,7 +227,7 @@
         bind:poolName
         bind:poolKind
         bind:keyIds
-        bind:chatToAntigravity
+        bind:translation
         {requiresAntigravityOptIn}
         poolKindLocked={!!progress.pool}
         slugLocked={!!progress.route}

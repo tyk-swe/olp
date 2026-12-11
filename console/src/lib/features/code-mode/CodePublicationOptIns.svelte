@@ -3,48 +3,21 @@
   import CheckField from '#lib/components/CheckField.svelte';
 
   let {
-    chatToCodex = $bindable(),
-    messagesToCodex = $bindable(),
-    chatToAntigravity = $bindable(),
+    translation = $bindable(),
     codexCLIIdentity = $bindable(),
-    hasCodex = true,
-    hasAntigravity = true
-  }: {
-    chatToCodex: boolean;
-    messagesToCodex: boolean;
-    chatToAntigravity: boolean;
-    codexCLIIdentity: boolean;
-    hasCodex?: boolean;
-    hasAntigravity?: boolean;
-  } = $props();
-
-  const showCodex = $derived(hasCodex || chatToCodex || messagesToCodex || codexCLIIdentity);
-  const showAntigravity = $derived(hasAntigravity || chatToAntigravity);
+    hasCodex
+  }: { translation: boolean; codexCLIIdentity: boolean; hasCodex: boolean } = $props();
 </script>
 
-{#if showCodex}
-  <div class="form-field">
-    <CheckField
-      id="code-chat-to-codex"
-      label="Translate Chat through Codex (for OpenCode)"
-      bind:checked={chatToCodex}
-    />
-    <small>
-      Translates OpenCode Chat text and tool calls through Codex Responses. Applies Codex compatibility shaping;
-      unsupported controls and media are refused.
-    </small>
-  </div>
-  <div class="form-field">
-    <CheckField
-      id="code-messages-to-codex"
-      label="Translate Messages through Codex (for Claude Code)"
-      bind:checked={messagesToCodex}
-    />
-    <small>
-      Translates Anthropic Messages text and tool calls through Codex accounts. Applies Codex compatibility shaping;
-      signed thinking and beta features are refused.
-    </small>
-  </div>
+<div class="form-field">
+  <CheckField id="code-translation" label="Translate between client protocols" bind:checked={translation} />
+  <small>
+    Lets Claude Code, Codex CLI and OpenCode use models whose subscription speaks another protocol. Requests and replies
+    are translated over HTTP. Codex CLI falls back from WebSockets to HTTP for those models.
+  </small>
+</div>
+
+{#if hasCodex || codexCLIIdentity}
   <div class="form-field">
     <CheckField
       id="code-codex-cli-identity"
@@ -60,19 +33,5 @@
         suspension. Review before publishing.
       </Callout>
     {/if}
-  </div>
-{/if}
-
-{#if showAntigravity}
-  <div class="form-field">
-    <CheckField
-      id="code-chat-to-antigravity"
-      label="Translate Chat through Antigravity"
-      bind:checked={chatToAntigravity}
-    />
-    <small>
-      Enables Gemini text and tool calls over Chat Completions through the Antigravity compatibility profile. Media and
-      signed reasoning are refused.
-    </small>
   </div>
 {/if}

@@ -39,7 +39,7 @@ function wizardSubmission(overrides: Partial<WizardSubmission> = {}): WizardSubm
     keyIds: [],
     routeSlug: 'codex-coding',
     requiresAntigravityOptIn: false,
-    chatToAntigravity: false,
+    translation: false,
     ...overrides
   };
 }
@@ -283,7 +283,8 @@ it('retains updated ETag after save succeeds and publish fails, and keeps dirty 
   let publishAttempts = 0;
   serve(
     routes({
-      'PUT /api/v1/code/routes/route-1': (request) => {
+      'PUT /api/v1/code/routes/route-1': async (request) => {
+        expect(await request.json()).toMatchObject({ translation: true });
         ifMatchHeaders.push(request.headers.get('If-Match') ?? '');
         return codeRoute({ codex_cli_identity: true, etag: `etag-${ifMatchHeaders.length + 1}` });
       },
@@ -308,9 +309,9 @@ it('retains updated ETag after save succeeds and publish fails, and keeps dirty 
 
   const { target } = mountWithState(RouteEditor, editorProps({ current, onDraftChange, onSaved }), { attach: true });
 
-  const enabledCheckbox = target.querySelector<HTMLInputElement>('input[type="checkbox"]');
-  assert.instanceOf(enabledCheckbox, HTMLInputElement);
-  enabledCheckbox.click();
+  const translation = findControl(target, 'Translate between client protocols', HTMLInputElement);
+  assert.instanceOf(translation, HTMLInputElement);
+  translation.click();
   flushSync();
   expect(onDraftChange).toHaveBeenLastCalledWith(true);
 
@@ -339,7 +340,7 @@ it('reconciles pool edits on wizard retry and requires Antigravity opt-in', asyn
     requiresAntigravityOptIn: true
   });
   expect(validateWizardStep2(baseSubmission)).toContain('Antigravity');
-  expect(validateWizardStep2({ ...baseSubmission, chatToAntigravity: true })).toBeNull();
+  expect(validateWizardStep2({ ...baseSubmission, translation: true })).toBeNull();
 
   const poolBodies: unknown[] = [];
   let routeCreates = 0;
@@ -356,7 +357,7 @@ it('reconciles pool edits on wizard retry and requires Antigravity opt-in', asyn
       'POST /api/v1/code/routes': async (request) => {
         routeCreates += 1;
         if (routeCreates === 1) return problem(409, 'Slug already exists');
-        expect(((await request.json()) as { chat_to_antigravity?: boolean }).chat_to_antigravity).toBe(true);
+        expect(((await request.json()) as { translation?: boolean }).translation).toBe(true);
         return { id: 'route-created', slug: 'ag-coding-2', etag: 'r-1' };
       },
       'POST /api/v1/code/routes/route-created/publish': {
@@ -371,7 +372,7 @@ it('reconciles pool edits on wizard retry and requires Antigravity opt-in', asyn
   let progress = { account: null, pool: null, route: null };
   await expect(
     runWizardProvision(
-      { ...baseSubmission, chatToAntigravity: true },
+      { ...baseSubmission, translation: true },
       'req-1',
       progress,
       (next) => (progress = next as typeof progress)
@@ -379,7 +380,7 @@ it('reconciles pool edits on wizard retry and requires Antigravity opt-in', asyn
   ).rejects.toThrow();
 
   await runWizardProvision(
-    { ...baseSubmission, chatToAntigravity: true, keyIds: ['key-1', 'key-2'], routeSlug: 'ag-coding-2' },
+    { ...baseSubmission, translation: true, keyIds: ['key-1', 'key-2'], routeSlug: 'ag-coding-2' },
     'req-2',
     progress,
     (next) => (progress = next as typeof progress)
@@ -388,8 +389,9 @@ it('reconciles pool edits on wizard retry and requires Antigravity opt-in', asyn
   expect((poolBodies[1] as { api_key_ids: string[] }).api_key_ids).toEqual(['key-1', 'key-2']);
 });
 
-it('filters reusable pools by selected account and prevents dismissal while provisioning', async () => {
+it('filters reusable pools by selected account, offers translation and prevents dismissal while provisioning', async () => {
   const heldRoute = Promise.withResolvers<Response>();
+  const routeBodies: unknown[] = [];
   serve(
     routes({
       'GET /api/v1/code/accounts': { items: [codeAccount({ name: 'Codex One' })] },
@@ -399,7 +401,10 @@ it('filters reusable pools by selected account and prevents dismissal while prov
           codePool({ id: 'pool-other', name: 'Unrelated Pool', kind: 'shared', account_ids: ['acc-other'] })
         ]
       },
-      'POST /api/v1/code/routes': () => heldRoute.promise,
+      'POST /api/v1/code/routes': async (request) => {
+        routeBodies.push(await request.json());
+        return heldRoute.promise;
+      },
       'POST /api/v1/code/routes/route-1/publish': codeRoute({
         slug: 'codex-coding',
         published_at: '2026-12-02T00:00:00Z',
@@ -430,6 +435,9 @@ it('filters reusable pools by selected account and prevents dismissal while prov
   await eventually(() => expect(target.textContent).toContain('Matching Pool'));
   expect(target.textContent).not.toContain('Unrelated Pool');
 
+  const translation = findControl(target, 'Translate between client protocols', HTMLInputElement);
+  assert.instanceOf(translation, HTMLInputElement);
+  translation.click();
   clickButton(target, 'Create & publish route');
   await eventually(() => expect(findButton(target, 'Publishing…')?.disabled).toBe(true));
 
@@ -443,6 +451,7 @@ it('filters reusable pools by selected account and prevents dismissal while prov
 
   heldRoute.resolve(json({ id: 'route-1', slug: 'codex-coding', etag: 'r-1' }));
   await eventually(() => expect(target.textContent).toContain('/code/codex-coding is ready'));
+  expect(routeBodies).toEqual([expect.objectContaining({ translation: true })]);
 });
 
 it('deduplicates duplicate alias names in recovery pool model options', () => {

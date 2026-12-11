@@ -13,9 +13,26 @@ import (
 	"github.com/tyk-swe/olp/internal/code"
 	codeadapter "github.com/tyk-swe/olp/internal/code/adapter"
 	"github.com/tyk-swe/olp/internal/code/auth/antigravity"
+	"github.com/tyk-swe/olp/internal/code/auth/claude"
 	"github.com/tyk-swe/olp/internal/code/auth/codex"
 	"github.com/tyk-swe/olp/internal/code/plans"
 )
+
+func TestLegacyTranslationFlagsPreserveSnapshotDigest(t *testing.T) {
+	const legacy = `{"code_routes":{"coding":{"chat_to_antigravity":true,"messages_to_codex":true,"id":"route","project_id":"project","slug":"coding","pool_id":"pool","models":["model"],"enabled":true,"revision_id":"revision","revision":1,"etag":"etag","published_at":null}},"providers":{},"routes":{}}`
+	var snapshot Snapshot
+	if err := json.Unmarshal([]byte(legacy), &snapshot); err != nil {
+		t.Fatal(err)
+	}
+	digest, err := snapshot.Clone().Digest()
+	want := sha256.Sum256([]byte(legacy))
+	if err != nil || digest != hex.EncodeToString(want[:]) {
+		t.Fatalf("legacy release digest changed: %s %v", digest, err)
+	}
+	if !snapshot.CodeRoutes["coding"].Translates() {
+		t.Fatal("a release published with a per-pair flag must keep translating")
+	}
+}
 
 func TestResearchAbsentPreservesLegacySnapshotDigest(t *testing.T) {
 	// This is the canonical digest input written before research bindings
@@ -55,7 +72,7 @@ func TestPublishedCodexIdentityFreezesSeparatePolicy(t *testing.T) {
 	if adapter.CompatibilityOriginator(frozen.CodeRoutes["coding"]) == "" {
 		t.Fatal("publication dropped explicit identity policy")
 	}
-	input.CodeRoutes["coding"] = code.Route{MessagesToCodex: true, ChatToCodex: true}
+	input.CodeRoutes["coding"] = code.Route{Translation: true}
 	if adapter.CompatibilityOriginator(frozen.CodeRoutes["coding"]) == "" || adapter.CompatibilityOriginator(input.Clone().CodeRoutes["coding"]) != "" {
 		t.Fatal("draft edit changed an existing publication or translation enabled identity")
 	}
@@ -75,8 +92,8 @@ func TestPublishedMessagesPolicySelectsEligibleFrozenProviders(t *testing.T) {
 		Generation: Generation{ID: "0192cf87-d4ab-7f2e-a8b1-c2d3e4f50607", Ordinal: 1},
 		CodeRoutes: map[string]code.Route{
 			"native":      {ID: "native-route", ProjectID: "project", Slug: "native", PoolID: "pool", Models: []string{"gpt-fixture-model", "minimax-fixture-model", "gemini-fixture-model"}, Enabled: true, RevisionID: "native-revision", Revision: 1, PublishedAt: &publishedAt, ModelRewriting: true, Aliases: map[string]string{"client-messages": "minimax-fixture-model"}},
-			"antigravity": {ID: "antigravity-route", ProjectID: "project", Slug: "antigravity", PoolID: "pool", Models: []string{"gemini-fixture-model", "minimax-fixture-model"}, Enabled: true, RevisionID: "antigravity-revision", Revision: 1, PublishedAt: &publishedAt, ChatToAntigravity: true},
-			"translated":  {ID: "translated-route", ProjectID: "project", Slug: "translated", PoolID: "pool", Models: []string{"gpt-fixture-model", "minimax-fixture-model", "gemini-fixture-model"}, Enabled: true, RevisionID: "translated-revision", Revision: 1, PublishedAt: &publishedAt, ChatToCodex: true, MessagesToCodex: true, ModelRewriting: true, Aliases: map[string]string{"client-stable": "gpt-fixture-model"}},
+			"antigravity": {ID: "antigravity-route", ProjectID: "project", Slug: "antigravity", PoolID: "pool", Models: []string{"gemini-fixture-model", "minimax-fixture-model"}, Enabled: true, RevisionID: "antigravity-revision", Revision: 1, PublishedAt: &publishedAt, Translation: true},
+			"translated":  {ID: "translated-route", ProjectID: "project", Slug: "translated", PoolID: "pool", Models: []string{"gpt-fixture-model", "minimax-fixture-model", "gemini-fixture-model"}, Enabled: true, RevisionID: "translated-revision", Revision: 1, PublishedAt: &publishedAt, Translation: true, ModelRewriting: true, Aliases: map[string]string{"client-stable": "gpt-fixture-model"}},
 		},
 		CodeConnections: map[string]Configuration{
 			"native-revision:antigravity":      {Identity: config.Identity[string]{Kind: "plugin", AuthMode: "grant", ProfileID: antigravity.ProfileID}},
@@ -108,20 +125,20 @@ func TestPublishedMessagesPolicySelectsEligibleFrozenProviders(t *testing.T) {
 		providers               []string
 	}{
 		{"chat-disabled-by-default", "native", "v1/chat/completions", "gpt-fixture-model", codeadapter.HTTP, nil},
-		{"chat-published-opt-in", "translated", "v1/chat/completions", "gpt-fixture-model", codeadapter.HTTP, []string{"b-codex"}},
+		{"chat-published-opt-in", "translated", "v1/chat/completions", "gpt-fixture-model", codeadapter.HTTP, []string{"a-native", "b-codex"}},
 		{"chat-translation-is-http-only", "translated", "v1/chat/completions", "gpt-fixture-model", codeadapter.WebSocket, nil},
 		{"native-default-refuses-cross-protocol", "native", "v1/messages", "gpt-fixture-model", codeadapter.HTTP, nil},
 		{"exact-alias-selects-target-protocol", "native", "v1/messages", "client-messages", codeadapter.HTTP, []string{"a-native"}},
-		{"exact-alias-reaches-native-target", "translated", "v1/messages", "client-stable", codeadapter.HTTP, []string{"b-codex"}},
-		{"published-opt-in-reaches-codex", "translated", "v1/messages", "gpt-fixture-model", codeadapter.HTTP, []string{"b-codex"}},
+		{"exact-alias-reaches-native-target", "translated", "v1/messages", "client-stable", codeadapter.HTTP, []string{"a-native", "b-codex"}},
+		{"published-opt-in-reaches-codex", "translated", "v1/messages", "gpt-fixture-model", codeadapter.HTTP, []string{"a-native", "b-codex"}},
 		{"native-messages-remains-reachable", "native", "v1/messages", "minimax-fixture-model", codeadapter.HTTP, []string{"a-native"}},
 		{"native-codex-responses-remains-reachable", "native", "responses", "gpt-fixture-model", codeadapter.HTTP, []string{"b-codex"}},
 		{"native-responses-path-selects-matching-account", "native", "v1/responses", "gpt-fixture-model", codeadapter.HTTP, []string{"a-native"}},
-		{"opt-in-preserves-native-responses", "translated", "responses", "gpt-fixture-model", codeadapter.HTTP, []string{"b-codex"}},
+		{"opt-in-preserves-native-responses", "translated", "responses", "gpt-fixture-model", codeadapter.HTTP, []string{"a-native", "b-codex"}},
 		{"messages-translation-is-http-only", "translated", "v1/messages", "gpt-fixture-model", codeadapter.WebSocket, nil},
 		{"native-responses-keeps-websocket", "translated", "responses", "gpt-fixture-model", codeadapter.WebSocket, []string{"b-codex"}},
 		{"antigravity-disabled-by-default", "native", "v1/chat/completions", "gemini-fixture-model", codeadapter.HTTP, []string{"a-native"}},
-		{"codex-chat-opt-in-excludes-antigravity", "translated", "v1/chat/completions", "gemini-fixture-model", codeadapter.HTTP, []string{"a-native", "b-codex"}},
+		{"chat-opt-in-includes-antigravity", "translated", "v1/chat/completions", "gemini-fixture-model", codeadapter.HTTP, []string{"a-native", "antigravity", "b-codex"}},
 		{"published-antigravity-opt-in-reaches-chat", "antigravity", "v1/chat/completions", "gemini-fixture-model", codeadapter.HTTP, []string{"a-native", "antigravity"}},
 		{"antigravity-opt-in-preserves-native-messages", "antigravity", "v1/messages", "minimax-fixture-model", codeadapter.HTTP, []string{"a-native"}},
 		{"antigravity-refuses-websocket", "antigravity", "v1/chat/completions", "gemini-fixture-model", codeadapter.WebSocket, nil},
@@ -136,21 +153,21 @@ func TestPublishedMessagesPolicySelectsEligibleFrozenProviders(t *testing.T) {
 		})
 	}
 	t.Run("unpublished-policy-cannot-expand-compiled-membership", func(t *testing.T) {
-		draft := code.Route{RevisionID: published.CodeRoutes["native"].RevisionID, MessagesToCodex: true, ChatToCodex: true, ChatToAntigravity: true}
+		draft := code.Route{RevisionID: published.CodeRoutes["native"].RevisionID, Translation: true}
 		for _, path := range []string{"v1/messages", "v1/chat/completions"} {
 			if got := published.CodeProviders(draft, path, codeadapter.HTTP); !slices.Equal(got, []string{"a-native"}) {
 				t.Fatalf("unpublished policy changed compiled providers on %s, got %v", path, got)
 			}
 		}
 	})
-	if got := published.CodeProviders(published.CodeRoutes["translated"], "v1/messages", codeadapter.HTTP); !slices.Equal(got, []string{"a-native", "b-codex"}) {
+	if got := published.CodeProviders(published.CodeRoutes["translated"], "v1/messages", codeadapter.HTTP); !slices.Equal(got, []string{"a-native", "antigravity", "b-codex"}) {
 		t.Fatalf("model filtering changed published path eligibility, got %v", got)
 	}
 	t.Run("returned-providers-cannot-change-published-routing", func(t *testing.T) {
 		route := published.CodeRoutes["translated"]
 		providers := published.CodeProviders(route, "v1/messages", codeadapter.HTTP)
-		providers[1] = "replacement"
-		if got := published.CodeModelProviders(route, "v1/messages", "client-stable", codeadapter.HTTP); !slices.Equal(got, []string{"b-codex"}) {
+		providers[0] = "replacement"
+		if got := published.CodeModelProviders(route, "v1/messages", "client-stable", codeadapter.HTTP); !slices.Equal(got, []string{"a-native", "b-codex"}) {
 			t.Fatalf("returned providers changed published routing: %v", got)
 		}
 	})
@@ -178,5 +195,45 @@ func TestExactAliasSnapshotFreezesPublishedModelMapping(t *testing.T) {
 	operations, err := frozen.CodeRoutes["coding"].RecoveryModels(code.Operation{Model: "team-code"}, nil)
 	if err != nil || len(operations) != 2 || operations[1].Model != "native-next" {
 		t.Fatalf("draft pool edit changed frozen recovery %+v, %v", operations, err)
+	}
+}
+
+func TestTranslationRouteHTTPAndWebSocketProviders(t *testing.T) {
+	t.Parallel()
+	for _, test := range []struct {
+		name                string
+		translation         bool
+		messages, responses []string
+	}{
+		{"native", false, []string{"claude"}, []string{"codex"}},
+		{"translated", true, []string{"claude", "codex"}, []string{"claude", "codex"}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			route := code.Route{ID: "route", Slug: "coding", ProjectID: "project", PoolID: "pool", RevisionID: "revision", Revision: 1, PublishedAt: new(time.Now()), Enabled: true, Models: []string{"model"}, Translation: test.translation}
+			snapshot := Snapshot{
+				Generation: Generation{ID: "0192cf87-d4ab-7f2e-a8b1-c2d3e4f50607", Ordinal: 1},
+				CodeRoutes: map[string]code.Route{route.Slug: route},
+				CodeConnections: map[string]Configuration{
+					"revision:codex":  {Identity: config.Identity[string]{Kind: "plugin", AuthMode: "grant", ProfileID: codex.ProfileID}},
+					"revision:claude": {Identity: config.Identity[string]{Kind: "plugin", AuthMode: "grant", ProfileID: claude.ProfileID}},
+				},
+			}
+			if err := snapshot.Compile(); err != nil {
+				t.Fatal(err)
+			}
+			for _, want := range []struct {
+				path      string
+				transport codeadapter.Transport
+				providers []string
+			}{
+				{"responses", codeadapter.HTTP, test.responses},
+				{"v1/messages", codeadapter.HTTP, test.messages},
+				{"responses", codeadapter.WebSocket, []string{"codex"}},
+			} {
+				if got := snapshot.CodeModelProviders(route, want.path, "model", want.transport); !slices.Equal(got, want.providers) {
+					t.Errorf("%s transport %v providers = %v, want %v", want.path, want.transport, got, want.providers)
+				}
+			}
+		})
 	}
 }

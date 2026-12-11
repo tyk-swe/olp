@@ -1,6 +1,7 @@
 package adapter
 
 import (
+	"cmp"
 	"slices"
 
 	"github.com/tyk-swe/olp/internal/code"
@@ -23,52 +24,104 @@ func ProfileAdapters() []ProfileAdapter {
 	})
 }
 
-func RouteEndpoint(route code.Route, adapter Vendor, path string) (Endpoint, bool) {
-	if endpoint, ok := adapter.Endpoint(path); ok {
-		return endpoint, endpoint.Target.Enabled(route)
+var clientPathProtocols = map[string]code.Protocol{
+	"responses":           code.ProtocolResponses,
+	"v1/responses":        code.ProtocolResponses,
+	"v1/messages":         code.ProtocolMessages,
+	"v1/chat/completions": code.ProtocolChat,
+}
+
+func RouteEndpoint(route code.Route, adapter Vendor, path, model string) (Endpoint, bool) {
+	eligible := func(e Endpoint) bool {
+		return e.Target.Enabled(route) && (model == "" || adapter.ServesModel(e.Protocol, model))
 	}
-	for _, translation := range adapter.translations {
-		if translation.ClientPath == path && translation.Enabled != nil && translation.Enabled(route) {
-			return adapter.Endpoint(translation.UpstreamEndpoint)
-		}
+	if e, ok := adapter.Endpoint(path); ok && eligible(e) {
+		return e, true
 	}
-	return Endpoint{}, false
+	protocol, translatable := clientPathProtocols[path]
+	if !route.Translates() || !translatable {
+		return Endpoint{}, false
+	}
+	candidates := slices.DeleteFunc(slices.Clone(adapter.endpoints), func(e Endpoint) bool {
+		return !eligible(e) || !e.Supports(HTTP) || e.Operation == "responses/compact"
+	})
+	if len(candidates) == 0 {
+		return Endpoint{}, false
+	}
+	return slices.MinFunc(candidates, func(a, b Endpoint) int {
+		return cmp.Compare(endpointRank(a, protocol), endpointRank(b, protocol))
+	}), true
+}
+
+func endpointRank(e Endpoint, client code.Protocol) int {
+	switch {
+	case e.Target == TargetAntigravity:
+		return 4
+	case e.Protocol == client:
+		return 0
+	case e.Protocol == code.ProtocolMessages:
+		return 1
+	case e.Protocol == code.ProtocolResponses:
+		return 2
+	default:
+		return 3
+	}
+}
+
+func translatedClient(adapter Vendor, id string) (Client, string, code.Protocol) {
+	switch id {
+	case ClientCodex:
+		return Client{ID: id}, "responses", code.ProtocolResponses
+	case ClientClaudeCode:
+		return Client{ID: id}, "v1/messages", code.ProtocolMessages
+	case ClientOpenCode:
+		return Client{ID: id, Provider: "olp-" + string(adapter.Adapter), URLSuffix: "/v1", Protocol: code.ProtocolChat}, "v1/chat/completions", code.ProtocolChat
+	default:
+		return Client{}, "", ""
+	}
 }
 
 func RouteClientProtocol(route code.Route, adapter Vendor, client, model string) (code.Protocol, bool) {
-	if protocol, ok := adapter.Protocol(client, model); ok {
-		return protocol, slices.ContainsFunc(adapter.endpoints, func(endpoint Endpoint) bool { return endpoint.Protocol == protocol && endpoint.Target.Enabled(route) })
-	}
-	for _, translation := range adapter.translations {
-		if translation.Client.ID == client && translation.Enabled != nil && translation.Enabled(route) {
-			endpoint, ok := RouteEndpoint(route, adapter, translation.ClientPath)
-			return translation.Protocol, ok && adapter.ServesModel(endpoint.Protocol, model)
+	if _, native := adapter.Client(client); native {
+		protocol, ok := adapter.Protocol(client, model)
+		if ok && slices.ContainsFunc(adapter.endpoints, func(e Endpoint) bool { return e.Protocol == protocol && e.Target.Enabled(route) }) {
+			return protocol, true
 		}
 	}
-	return "", false
+	if !route.Translates() {
+		return "", false
+	}
+	_, path, protocol := translatedClient(adapter, client)
+	_, ok := RouteEndpoint(route, adapter, path, model)
+	return protocol, ok
 }
 
 func RouteClient(route code.Route, adapter Vendor, client string) (Client, bool) {
 	if native, ok := adapter.Client(client); ok {
-		return native, true
+		return native, slices.ContainsFunc(adapter.endpoints, func(e Endpoint) bool {
+			return e.Target.Enabled(route) && (native.Protocol == "" || e.Protocol == native.Protocol)
+		})
 	}
-	for _, translation := range adapter.translations {
-		if translation.Client.ID == client && translation.Client.Provider != "" && translation.Enabled != nil && translation.Enabled(route) {
-			return translation.Client, true
-		}
+	if !route.Translates() {
+		return Client{}, false
 	}
-	return Client{}, false
+	translated, path, _ := translatedClient(adapter, client)
+	_, ok := RouteEndpoint(route, adapter, path, "")
+	return translated, ok
 }
 
 func RouteClients(route code.Route, adapter Vendor) []string {
 	return slices.Collect(func(yield func(string) bool) {
-		for _, client := range adapter.Clients() {
-			if !yield(client) {
+		for _, client := range adapter.clients {
+			if _, ok := RouteClient(route, adapter, client.ID); ok && !yield(client.ID) {
 				return
 			}
 		}
-		for _, translation := range adapter.translations {
-			if translation.Enabled != nil && translation.Enabled(route) && !yield(translation.Client.ID) {
+		if !route.Translates() {
+			return
+		}
+		for _, client := range []string{ClientCodex, ClientClaudeCode, ClientOpenCode} {
+			if _, native := adapter.Client(client); !native && !yield(client) {
 				return
 			}
 		}

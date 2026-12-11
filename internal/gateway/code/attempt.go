@@ -103,7 +103,7 @@ func (f *Forwarder) finalizePreparedCode(req codeRequest, permit sessions.Permit
 			cleanup.finish(req.r.Context())
 		}
 	}()
-	target, err := resolveCodeTarget(req.release.Snapshot(), req.route, permit.Account.ProviderID, req.inbound, req.transport)
+	target, err := resolveCodeTarget(req.release.Snapshot(), req.route, permit.Account.ProviderID, model, req.inbound, req.transport)
 	if err != nil {
 		return nil, err
 	}

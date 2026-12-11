@@ -26,9 +26,7 @@ type Policy struct {
 	InitialRecoveryAttempts int
 	ModelRewriting          bool
 	CodexCLIIdentity        bool
-	ChatToCodex             bool
-	MessagesToCodex         bool
-	ChatToAntigravity       bool
+	Translation             bool
 	PaidParticipation       bool
 	PaidTargets             map[string]PaidTarget
 	PaidFallbackTargets     map[string]PaidTarget
@@ -40,8 +38,8 @@ func policyOf(e contract.ConfigurationCodeRoutePolicy) Policy {
 	return Policy{
 		Pool: e.Pool.String(), Models: ptr.NonNil(slices.Clone(e.Models)), Enabled: e.Enabled,
 		ModelPools: ptr.NonNilMap(maps.Clone(ptr.Value(e.ModelPools))), Aliases: ptr.NonNilMap(maps.Clone(ptr.Value(e.Aliases))), InitialRecoveryAttempts: ptr.Value(e.InitialRecoveryAttempts),
-		ModelRewriting: ptr.Value(e.ModelRewriting), CodexCLIIdentity: ptr.Value(e.CodexCliIdentity), ChatToCodex: ptr.Value(e.ChatToCodex), MessagesToCodex: ptr.Value(e.MessagesToCodex),
-		ChatToAntigravity: ptr.Value(e.ChatToAntigravity), PaidParticipation: ptr.Value(e.PaidParticipation),
+		ModelRewriting: ptr.Value(e.ModelRewriting), CodexCLIIdentity: ptr.Value(e.CodexCliIdentity),
+		Translation: ptr.Value(e.Translation), PaidParticipation: ptr.Value(e.PaidParticipation),
 		PaidTargets: promotion.MapValues(ptr.Value(e.PaidTargets), targetOf), PaidFallbackTargets: promotion.MapValues(ptr.Value(e.PaidFallbackTargets), targetOf),
 		Tools: toolsOf(httpkit.Pointer(e.Tools)), MaxBodyBytes: widened(httpkit.Pointer(e.MaxBodyBytes)),
 	}
@@ -65,8 +63,8 @@ func (p Policy) input(project, slug, pool string, tools *code.ResearchTools, tar
 	return admin.CodeRouteInput{
 		ProjectID: project, Slug: slug, PoolID: pool, Models: ptr.NonNil(slices.Clone(p.Models)), Enabled: p.Enabled,
 		ModelPools: ptr.NonNilMap(maps.Clone(p.ModelPools)), Aliases: ptr.NonNilMap(maps.Clone(p.Aliases)), InitialRecoveryAttempts: p.InitialRecoveryAttempts,
-		ModelRewriting: p.ModelRewriting, CodexCLIIdentity: p.CodexCLIIdentity, ChatToCodex: p.ChatToCodex, MessagesToCodex: p.MessagesToCodex,
-		ChatToAntigravity: p.ChatToAntigravity, PaidParticipation: p.PaidParticipation,
+		ModelRewriting: p.ModelRewriting, CodexCLIIdentity: p.CodexCLIIdentity,
+		Translation: p.Translation, PaidParticipation: p.PaidParticipation,
 		PaidTargets: ptr.NonNilMap(maps.Clone(targets)), PaidFallbackTargets: ptr.NonNilMap(maps.Clone(fallback)), Tools: cloned(tools), MaxBodyBytes: p.MaxBodyBytes,
 	}
 }
@@ -78,8 +76,8 @@ func inputOf(route code.Route) admin.CodeRouteInput {
 func stored(route code.Route, targets, fallback map[string]PaidTarget) Policy {
 	return Policy{
 		Pool: route.PoolID, Models: route.Models, Enabled: route.Enabled, ModelPools: route.ModelPools, Aliases: route.Aliases, InitialRecoveryAttempts: route.InitialRecoveryAttempts,
-		ModelRewriting: route.ModelRewriting, CodexCLIIdentity: route.CodexCLIIdentity, ChatToCodex: route.ChatToCodex, MessagesToCodex: route.MessagesToCodex,
-		ChatToAntigravity: route.ChatToAntigravity, PaidParticipation: route.PaidParticipation,
+		ModelRewriting: route.ModelRewriting, CodexCLIIdentity: route.CodexCLIIdentity,
+		Translation: route.Translation, PaidParticipation: route.PaidParticipation,
 		PaidTargets: targets, PaidFallbackTargets: fallback, Tools: cloned(route.Tools), MaxBodyBytes: route.MaxBodyBytes,
 	}
 }
@@ -152,8 +150,8 @@ func renderPolicy(p Policy) (contract.ConfigurationCodeRoutePolicy, error) {
 	return contract.ConfigurationCodeRoutePolicy{
 		Pool: pool, Models: ptr.NonNil(slices.Clone(p.Models)), Enabled: p.Enabled,
 		ModelPools: new(ptr.NonNilMap(maps.Clone(p.ModelPools))), Aliases: new(ptr.NonNilMap(maps.Clone(p.Aliases))), InitialRecoveryAttempts: new(p.InitialRecoveryAttempts),
-		ModelRewriting: new(p.ModelRewriting), CodexCliIdentity: new(p.CodexCLIIdentity), ChatToCodex: new(p.ChatToCodex), MessagesToCodex: new(p.MessagesToCodex),
-		ChatToAntigravity: new(p.ChatToAntigravity), PaidParticipation: new(p.PaidParticipation),
+		ModelRewriting: new(p.ModelRewriting), CodexCliIdentity: new(p.CodexCLIIdentity),
+		Translation: new(p.Translation), PaidParticipation: new(p.PaidParticipation),
 		PaidTargets: new(promotion.MapValues(p.PaidTargets, PaidTarget.render)), PaidFallbackTargets: new(promotion.MapValues(p.PaidFallbackTargets, PaidTarget.render)),
 		Tools: tools, MaxBodyBytes: narrowed(p.MaxBodyBytes),
 	}, nil

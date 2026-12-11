@@ -5202,10 +5202,10 @@
           "tools": {
             "$ref": "./shared.json#/components/schemas/CodeResearchTools"
           },
-          "messages_to_codex": {
+          "translation": {
             "type": "boolean",
             "default": false,
-            "description": "Explicitly allow Messages text and tool requests to use Codex subscription accounts through protocol translation. Published revisions pin this policy. Native forwarding remains the default. Translation applies the Codex compatibility profile to upstream headers and recognized request body structure independently of codex_cli_identity. Model rewriting requires its separate opt-in. Explicit low, medium, high, xhigh and max reasoning effort is supported. Numeric reasoning budgets have no exact Responses representation. Signed thinking, beta features and unsupported required semantics are refused before dispatch."
+            "description": "Serve a model whose upstream speaks another protocol than the client by translating requests and replies over HTTP. Frozen per published revision."
           },
           "aliases": {
             "type": "object",
@@ -5259,10 +5259,6 @@
             },
             "description": "Exact native model to directly selected published metered provider and credential slot. A mapped model takes precedence over subscription accounts."
           },
-          "chat_to_antigravity": {
-            "type": "boolean",
-            "description": "Explicitly allow Chat Completions text and function tools through the internal Antigravity Gemini target over HTTP or SSE. Published revisions pin this policy. Native forwarding remains the default. The Antigravity compatibility profile shapes the upstream envelope, client identity and recognized client-identifying prompt phrases. Signed thought state, reasoning controls, media and server tools are unsupported. Returned signature state is refused before actionable output rather than discarded. Controlled fixtures do not qualify any current model or live subscription workflow."
-          },
           "paid_fallback_targets": {
             "type": "object",
             "maxProperties": 100,
@@ -5274,10 +5270,6 @@
           "codex_cli_identity": {
             "type": "boolean",
             "description": "Explicit route-administrator opt-in, disabled by default and independent of protocol translation. On Codex subscription HTTP and WebSocket requests only, enables the Codex compatibility profile on native traffic. The profile normalizes Codex CLI identity headers, session and turn state, routing hints and recognized Responses body structure. It does not enable protocol translation. Publication freezes the policy. Using subscription accounts through this compatibility profile may violate provider terms and risk account suspension. Review this behavior and risk before enabling and publishing."
-          },
-          "chat_to_codex": {
-            "type": "boolean",
-            "description": "Explicit Chat text and function tool translation through Codex Responses, disabled by default and pinned by publication. Native forwarding remains the default. Reasoning effort values none, minimal, low, medium, high, xhigh and max map to Responses. Required signed reasoning, media, server-owned state and unsupported semantics are refused. Translation applies the Codex compatibility profile independently of codex_cli_identity, while model rewriting remains separate. Current OpenCode client and live subscription acceptance remain unqualified."
           },
           "has_unpublished_changes": {
             "type": "boolean",
@@ -5362,10 +5354,10 @@
           "tools": {
             "$ref": "./shared.json#/components/schemas/CodeResearchTools"
           },
-          "messages_to_codex": {
+          "translation": {
             "type": "boolean",
             "default": false,
-            "description": "Explicitly allow Messages text and tool requests to use Codex subscription accounts through protocol translation. Published revisions pin this policy. Native forwarding remains the default. Translation applies the Codex compatibility profile to upstream headers and recognized request body structure independently of codex_cli_identity. Model rewriting requires its separate opt-in. Explicit low, medium, high, xhigh and max reasoning effort is supported. Numeric reasoning budgets have no exact Responses representation. Signed thinking, beta features and unsupported required semantics are refused before dispatch."
+            "description": "Serve a model whose upstream speaks another protocol than the client by translating requests and replies over HTTP. Frozen per published revision."
           },
           "aliases": {
             "type": "object",
@@ -5419,10 +5411,6 @@
             "default": false,
             "description": "Explicitly permit metered API targets. Direct selection and subscription-first fallback require their separate target maps."
           },
-          "chat_to_antigravity": {
-            "type": "boolean",
-            "description": "Explicitly allow Chat Completions text and function tools through the internal Antigravity Gemini target over HTTP or SSE. Published revisions pin this policy. Native forwarding remains the default. The Antigravity compatibility profile shapes the upstream envelope, client identity and recognized client-identifying prompt phrases. Signed thought state, reasoning controls, media and server tools are unsupported. Returned signature state is refused before actionable output rather than discarded. Controlled fixtures do not qualify any current model or live subscription workflow."
-          },
           "paid_fallback_targets": {
             "type": "object",
             "maxProperties": 100,
@@ -5434,10 +5422,6 @@
           "codex_cli_identity": {
             "type": "boolean",
             "description": "Explicit route-administrator opt-in, disabled by default and independent of protocol translation. On Codex subscription HTTP and WebSocket requests only, enables the Codex compatibility profile on native traffic. The profile normalizes Codex CLI identity headers, session and turn state, routing hints and recognized Responses body structure. It does not enable protocol translation. Publication freezes the policy. Using subscription accounts through this compatibility profile may violate provider terms and risk account suspension. Review this behavior and risk before enabling and publishing."
-          },
-          "chat_to_codex": {
-            "type": "boolean",
-            "description": "Explicit Chat text and function tool translation through Codex Responses, disabled by default and pinned by publication. Native forwarding remains the default. Reasoning effort values none, minimal, low, medium, high, xhigh and max map to Responses. Required signed reasoning, media, server-owned state and unsupported semantics are refused. Translation applies the Codex compatibility profile independently of codex_cli_identity, while model rewriting remains separate. Current OpenCode client and live subscription acceptance remain unqualified."
           }
         },
         "required": [

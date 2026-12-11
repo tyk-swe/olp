@@ -179,7 +179,7 @@ func TestTranslatedRejectionRespondsBeforeReadingUpstream(t *testing.T) {
 			body := afterResponseReader{ready: writer.written, premature: premature, reader: strings.NewReader(`{"error":{"type":"rate_limit_error","code":"model_at_capacity"}}`)}
 			response := &http.Response{StatusCode: status, Header: http.Header{}, Body: io.NopCloser(body)}
 			attempt.response(t.Context(), status, response.Header)
-			attempt.translateResponse(t.Context(), writer, httptest.NewRequest(http.MethodPost, "/", nil), response, "public-model", false, wire.Chat, false)
+			attempt.translateResponse(t.Context(), writer, httptest.NewRequest(http.MethodPost, "/", nil), response, "public-model", wire.Chat, codePayload{}, nil)
 			attempt.finish(t.Context())
 			select {
 			case <-premature:
@@ -208,7 +208,7 @@ func TestTranslatedIncompleteRateLimitFinishesClientResponse(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		response := &http.Response{StatusCode: 429, Header: http.Header{}, Body: body}
 		attempt.response(r.Context(), response.StatusCode, response.Header)
-		attempt.translateResponse(r.Context(), w, r, response, "public-model", false, wire.Chat, false)
+		attempt.translateResponse(r.Context(), w, r, response, "public-model", wire.Chat, codePayload{}, nil)
 		attempt.finish(context.WithoutCancel(r.Context()))
 		close(finished)
 	}))
@@ -436,7 +436,7 @@ func TestTranslatedRejectionRecordsModelCooldown(t *testing.T) {
 				response := &http.Response{StatusCode: 429, Header: header, Body: io.NopCloser(bytes.NewReader(body))}
 				attempt.response(t.Context(), response.StatusCode, response.Header)
 				writer := httptest.NewRecorder()
-				attempt.translateResponse(t.Context(), writer, httptest.NewRequest(http.MethodPost, "/", nil), response, "public-model", false, family, false)
+				attempt.translateResponse(t.Context(), writer, httptest.NewRequest(http.MethodPost, "/", nil), response, "public-model", family, codePayload{}, nil)
 				attempt.finish(t.Context())
 				if writer.Code != 429 || !strings.Contains(writer.Body.String(), "code_upstream_rejected") {
 					t.Fatalf("response = %d %s", writer.Code, writer.Body.String())
@@ -739,7 +739,7 @@ func TestTranslatedRecoveryBoundsStalledRejection(t *testing.T) {
 				t.Fatalf("incomplete rejection replayed: %+v", recovery)
 			}
 			writer := httptest.NewRecorder()
-			attempt.translateResponse(t.Context(), writer, httptest.NewRequest(http.MethodPost, "/", nil), response, "public-model", false, wire.Chat, false)
+			attempt.translateResponse(t.Context(), writer, httptest.NewRequest(http.MethodPost, "/", nil), response, "public-model", wire.Chat, codePayload{}, nil)
 			attempt.finish(t.Context())
 			if writer.Code != status || !strings.Contains(writer.Body.String(), "code_upstream_rejected") || ledger.confirmations != 0 || len(ledger.cooldowns) != 0 || len(ledger.health) != 1 {
 				t.Fatalf("response = %d %s, confirmations = %d, cooldowns = %+v, health = %+v", writer.Code, writer.Body.String(), ledger.confirmations, ledger.cooldowns, ledger.health)
@@ -954,7 +954,7 @@ func TestTranslatedCodexAdmissionUsesPublishedModelLimit(t *testing.T) {
 				_, _ = io.WriteString(w, `{"id":"resp_1","model":"gpt-model","status":"completed","output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"ok"}]}],"usage":{"input_tokens":10,"output_tokens":1,"total_tokens":11}}`)
 			}))
 			defer upstream.Close()
-			route := code.Route{ID: "route", RevisionID: "revision", Revision: 1, PublishedAt: new(time.Now()), ProjectID: project, PoolID: "pool", Slug: "code", Models: []string{model}, MessagesToCodex: true, ChatToCodex: true}
+			route := code.Route{ID: "route", RevisionID: "revision", Revision: 1, PublishedAt: new(time.Now()), ProjectID: project, PoolID: "pool", Slug: "code", Models: []string{model}, Translation: true}
 			config := routing.Configuration{
 				Identity: providerconfig.Identity[string]{Kind: "plugin", AuthMode: "grant", ProfileID: codex.ProfileID, Endpoint: upstream.URL},
 				Options:  routing.ConfigurationOptions{Options: providerconfig.Options[string]{Models: map[string]json.RawMessage{model: json.RawMessage(tc.metadata)}}, Limits: &routing.Limits{OutputTokensPerMinute: tc.providerOutputTPM}},

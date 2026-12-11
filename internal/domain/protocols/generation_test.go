@@ -329,6 +329,56 @@ func TestMessagesToolsAndReasoningEncodeAsResponses(t *testing.T) {
 	}
 }
 
+func TestResponsesReplyEchoedAsInputTranslates(t *testing.T) {
+	translate := func(annotations string) error {
+		body := `{"model":"route","input":[{"role":"user","content":"hello"},{"type":"message","role":"assistant","content":[{"type":"output_text","text":"hi","annotations":` + annotations + `}]},{"role":"user","content":"again"}]}`
+		request, err := Parse(wire.Responses, []byte(body), "")
+		if err != nil {
+			return err
+		}
+		_, _, err = EncodeTarget(request, wire.Anthropic, "anthropic", "anthropic", "native-model", Object{"max_tokens": json.RawMessage("64")})
+		return err
+	}
+	if err := translate(`[]`); err != nil {
+		t.Fatalf("empty annotations: %v", err)
+	}
+	if translate(`[{"type":"url_citation","url":"https://example.com"}]`) == nil {
+		t.Fatal("a citation annotation was dropped instead of refused")
+	}
+}
+
+func TestResponsesParallelCallsShareOneChatTurn(t *testing.T) {
+	const body = `{"model":"route","input":[{"role":"user","content":"look"},{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Checking"}]},{"type":"function_call","call_id":"call_a","name":"read","arguments":"{}"},{"type":"function_call","call_id":"call_b","name":"read","arguments":"{}"},{"type":"function_call_output","call_id":"call_a","output":"a"},{"type":"function_call_output","call_id":"call_b","output":"b"}]}`
+	request, err := Parse(wire.Responses, []byte(body), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	encoded, _, err := EncodeTarget(request, wire.Chat, "openai_compatible", "custom", "target", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var target struct {
+		Messages []struct {
+			Role      string
+			ToolCalls []struct{ ID string } `json:"tool_calls"`
+			ToolID    string                `json:"tool_call_id"`
+		}
+	}
+	if err := json.Unmarshal(encoded, &target); err != nil {
+		t.Fatal(err)
+	}
+	roles := slices.Collect(func(yield func(string) bool) {
+		for _, message := range target.Messages {
+			if !yield(message.Role) {
+				return
+			}
+		}
+	})
+	if strings.Join(roles, ",") != "user,assistant,tool,tool" || len(target.Messages[1].ToolCalls) != 2 || target.Messages[2].ToolID != "call_a" || target.Messages[3].ToolID != "call_b" {
+		t.Fatalf("parallel calls %s", encoded)
+	}
+}
+
 func TestParseForModelPreservesExactNativeIdentity(t *testing.T) {
 	model := "Native/" + strings.Repeat("Long", 50) + ":Version"
 	body := []byte(`{"model":"` + model + `","messages":[{"role":"user","content":"hello"}],"max_tokens":64}`)

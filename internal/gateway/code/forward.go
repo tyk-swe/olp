@@ -135,7 +135,7 @@ type codeRequest struct {
 }
 
 func (req codeRequest) initialRateEstimate() int64 {
-	if req.route.MessagesToCodex && req.inbound.protocol == code.ProtocolMessages || req.route.ChatToCodex && req.inbound.protocol == code.ProtocolChat {
+	if req.route.Translates() && req.transport == codeadapter.HTTP && req.inbound.operation != "responses/compact" {
 		return req.observation.Estimate - req.observation.OutputCap
 	}
 	return req.observation.Estimate
@@ -167,7 +167,7 @@ func (f *Forwarder) forwardCode(w http.ResponseWriter, req codeRequest, recovery
 		refuse(code.Refuse(422, "code_translation_unsupported_semantics"))
 		return
 	}
-	needsTransform := attempt.model != attempt.publicModel || cloaked.Uncloaker != nil || payload.translated || payload.target != ""
+	needsTransform := attempt.model != attempt.publicModel || cloaked.Uncloaker != nil || payload.translated
 	fp := fingerprintConfig(attempt.cloakProfile, cloaked.HeaderOrder, !needsTransform)
 	client, pooled, err := f.codePooledClient(ctx, req.release, attempt, fp)
 	if err != nil {
@@ -296,19 +296,13 @@ func buildCodePayload(attempt *codeAttempt, r *http.Request, inbound codeIngress
 		}
 		requestBody = rewritten
 	}
-	if attempt.endpoint.Target == codeadapter.TargetAntigravity {
-		return codeTranslateAntigravity(requestBody, r, attempt.model, attempt.auth.ProjectID)
-	}
-	if attempt.endpoint.Protocol == inbound.protocol {
+	if attempt.endpoint.Target == "" && attempt.endpoint.Protocol == inbound.protocol {
 		if attempt.model != attempt.publicModel || (attempt.cloakProfile != "" && attempt.cloakProfile != cloak.ProfileNone) {
 			return codePayload{body: requestBody, query: r.URL.RawQuery}, nil
 		}
 		return codePayload{body: raw, query: r.URL.RawQuery}, nil
 	}
-	if inbound.protocol == code.ProtocolChat {
-		return codeTranslateChat(requestBody, r, attempt.model)
-	}
-	return codeTranslateMessages(requestBody, r, attempt.model)
+	return codeTranslate(attempt, r, codeFamily(inbound.protocol), requestBody)
 }
 
 func buildCodeHTTPRequest(ctx context.Context, r *http.Request, attempt *codeAttempt, payload codePayload, cloaked cloak.CloakedRequest, needsTransform, pooled bool) (*http.Request, error) {
@@ -322,10 +316,11 @@ func buildCodeHTTPRequest(ctx context.Context, r *http.Request, attempt *codeAtt
 	if err != nil {
 		return nil, err
 	}
-	if payload.translated || payload.target != "" {
-		request.Header.Del("Anthropic-Version")
-		request.Header.Del("Anthropic-Beta")
+	if payload.translated {
 		request.Header.Set("Content-Type", "application/json")
+		if attempt.endpoint.Protocol == code.ProtocolMessages && request.Header.Get("Anthropic-Version") == "" {
+			request.Header.Set("Anthropic-Version", anthropicMessagesVersion)
+		}
 	} else if plain {
 		request.Trailer = wire.ForwardTrailers(r.Trailer, r.Header, true)
 	}
@@ -369,12 +364,8 @@ func normalizeCodeUserAgent(headers http.Header) {
 }
 
 func deliverCodeResponse(ctx context.Context, w http.ResponseWriter, r *http.Request, attempt *codeAttempt, response *http.Response, observation code.Request, inbound codeIngress, payload codePayload, uncloaker cloak.ResponseUncloaker) {
-	if payload.target == codeadapter.TargetAntigravity {
-		attempt.antigravityResponse(ctx, w, r, response, observation.Operation.Model, payload)
-		return
-	}
 	if payload.translated {
-		attempt.translateResponse(ctx, w, r, response, observation.Operation.Model, payload.stream, codeFamily(inbound.protocol), payload.includeUsage)
+		attempt.translateResponse(ctx, w, r, response, observation.Operation.Model, codeFamily(inbound.protocol), payload, uncloaker)
 		return
 	}
 	attempt.deliverNativeResponse(ctx, w, response, strings.Join(r.Header.Values("Accept-Encoding"), ","), uncloaker)

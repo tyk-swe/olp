@@ -10248,12 +10248,6 @@ type CodeRoute struct {
 	// Aliases Stable public model names mapped directly to one native identifier in models. Requires model_rewriting. Alias chains and native name collisions are rejected. Immutable publications pin these mappings. Repointing an alias affects new conversations. Existing conversations retain their stored exact target while it remains published and authorized.
 	Aliases *map[string]string `json:"aliases,omitempty"`
 
-	// ChatToAntigravity Explicitly allow Chat Completions text and function tools through the internal Antigravity Gemini target over HTTP or SSE. Published revisions pin this policy. Native forwarding remains the default. The Antigravity compatibility profile shapes the upstream envelope, client identity and recognized client-identifying prompt phrases. Signed thought state, reasoning controls, media and server tools are unsupported. Returned signature state is refused before actionable output rather than discarded. Controlled fixtures do not qualify any current model or live subscription workflow.
-	ChatToAntigravity *bool `json:"chat_to_antigravity,omitempty"`
-
-	// ChatToCodex Explicit Chat text and function tool translation through Codex Responses, disabled by default and pinned by publication. Native forwarding remains the default. Reasoning effort values none, minimal, low, medium, high, xhigh and max map to Responses. Required signed reasoning, media, server-owned state and unsupported semantics are refused. Translation applies the Codex compatibility profile independently of codex_cli_identity, while model rewriting remains separate. Current OpenCode client and live subscription acceptance remain unqualified.
-	ChatToCodex *bool `json:"chat_to_codex,omitempty"`
-
 	// CodexCliIdentity Explicit route-administrator opt-in, disabled by default and independent of protocol translation. On Codex subscription HTTP and WebSocket requests only, enables the Codex compatibility profile on native traffic. The profile normalizes Codex CLI identity headers, session and turn state, routing hints and recognized Responses body structure. It does not enable protocol translation. Publication freezes the policy. Using subscription accounts through this compatibility profile may violate provider terms and risk account suspension. Review this behavior and risk before enabling and publishing.
 	CodexCliIdentity *bool              `json:"codex_cli_identity,omitempty"`
 	Enabled          bool               `json:"enabled"`
@@ -10268,9 +10262,6 @@ type CodeRoute struct {
 
 	// MaxBodyBytes Optional ingress limit in bytes. Null inherits installation limits; a route can only lower them. Checks both encoded and decoded JSON, the complete multipart body, and individual client WebSocket messages. Published revisions pin this policy.
 	MaxBodyBytes nullable.Nullable[int] `json:"max_body_bytes,omitempty"`
-
-	// MessagesToCodex Explicitly allow Messages text and tool requests to use Codex subscription accounts through protocol translation. Published revisions pin this policy. Native forwarding remains the default. Translation applies the Codex compatibility profile to upstream headers and recognized request body structure independently of codex_cli_identity. Model rewriting requires its separate opt-in. Explicit low, medium, high, xhigh and max reasoning effort is supported. Numeric reasoning budgets have no exact Responses representation. Signed thinking, beta features and unsupported required semantics are refused before dispatch.
-	MessagesToCodex *bool `json:"messages_to_codex,omitempty"`
 
 	// ModelPools Explicit subscription model recovery pools keyed by a published native name or exact alias. Requires model_rewriting. Each ordered list starts with that name's normal exact target and contains distinct native identifiers from models. Recovery prefers the pinned exact target, then these alternatives, within initial_recovery_attempts and positive nonexecution, portability, live authorization and budget checks. Omitted pools preserve exact selection. Publications freeze the policy. Existing conversations retain their exact target, including after alias changes, while it remains published and authorized. Paid fallback is separately governed.
 	ModelPools *map[string][]string `json:"model_pools,omitempty"`
@@ -10296,6 +10287,9 @@ type CodeRoute struct {
 
 	// Tools Research subscription binding, frozen at publication. Requires an eligible Z.ai global account in the same project and pool; independent of inference models. Null disables research.
 	Tools nullable.Nullable[CodeResearchTools] `json:"tools,omitempty"`
+
+	// Translation Serve a model whose upstream speaks another protocol than the client by translating requests and replies over HTTP. Frozen per published revision.
+	Translation *bool `json:"translation,omitempty"`
 }
 
 // CodeRouteAdapters defines model for CodeRoute.Adapters.
@@ -10312,12 +10306,6 @@ type CodeRouteWrite struct {
 	// Aliases Stable public model names mapped directly to one native identifier in models. Requires model_rewriting. Alias chains and native name collisions are rejected. Immutable publications pin these mappings. Repointing an alias affects new conversations. Existing conversations retain their stored exact target while it remains published and authorized.
 	Aliases *map[string]string `json:"aliases,omitempty"`
 
-	// ChatToAntigravity Explicitly allow Chat Completions text and function tools through the internal Antigravity Gemini target over HTTP or SSE. Published revisions pin this policy. Native forwarding remains the default. The Antigravity compatibility profile shapes the upstream envelope, client identity and recognized client-identifying prompt phrases. Signed thought state, reasoning controls, media and server tools are unsupported. Returned signature state is refused before actionable output rather than discarded. Controlled fixtures do not qualify any current model or live subscription workflow.
-	ChatToAntigravity *bool `json:"chat_to_antigravity,omitempty"`
-
-	// ChatToCodex Explicit Chat text and function tool translation through Codex Responses, disabled by default and pinned by publication. Native forwarding remains the default. Reasoning effort values none, minimal, low, medium, high, xhigh and max map to Responses. Required signed reasoning, media, server-owned state and unsupported semantics are refused. Translation applies the Codex compatibility profile independently of codex_cli_identity, while model rewriting remains separate. Current OpenCode client and live subscription acceptance remain unqualified.
-	ChatToCodex *bool `json:"chat_to_codex,omitempty"`
-
 	// CodexCliIdentity Explicit route-administrator opt-in, disabled by default and independent of protocol translation. On Codex subscription HTTP and WebSocket requests only, enables the Codex compatibility profile on native traffic. The profile normalizes Codex CLI identity headers, session and turn state, routing hints and recognized Responses body structure. It does not enable protocol translation. Publication freezes the policy. Using subscription accounts through this compatibility profile may violate provider terms and risk account suspension. Review this behavior and risk before enabling and publishing.
 	CodexCliIdentity *bool `json:"codex_cli_identity,omitempty"`
 	Enabled          bool  `json:"enabled"`
@@ -10327,9 +10315,6 @@ type CodeRouteWrite struct {
 
 	// MaxBodyBytes Optional ingress limit in bytes. Null inherits installation limits; a route can only lower them. Checks both encoded and decoded JSON, the complete multipart body, and individual client WebSocket messages. Published revisions pin this policy.
 	MaxBodyBytes nullable.Nullable[int] `json:"max_body_bytes,omitempty"`
-
-	// MessagesToCodex Explicitly allow Messages text and tool requests to use Codex subscription accounts through protocol translation. Published revisions pin this policy. Native forwarding remains the default. Translation applies the Codex compatibility profile to upstream headers and recognized request body structure independently of codex_cli_identity. Model rewriting requires its separate opt-in. Explicit low, medium, high, xhigh and max reasoning effort is supported. Numeric reasoning budgets have no exact Responses representation. Signed thinking, beta features and unsupported required semantics are refused before dispatch.
-	MessagesToCodex *bool `json:"messages_to_codex,omitempty"`
 
 	// ModelPools Explicit subscription model recovery pools keyed by a published native name or exact alias. Requires model_rewriting. Each ordered list starts with that name's normal exact target and contains distinct native identifiers from models. Recovery prefers the pinned exact target, then these alternatives, within initial_recovery_attempts and positive nonexecution, portability, live authorization and budget checks. Omitted pools preserve exact selection. Publications freeze the policy. Existing conversations retain their exact target, including after alias changes, while it remains published and authorized. Paid fallback is separately governed.
 	ModelPools *map[string][]string `json:"model_pools,omitempty"`
@@ -10352,6 +10337,9 @@ type CodeRouteWrite struct {
 
 	// Tools Research subscription binding, frozen at publication. Requires an eligible Z.ai global account in the same project and pool; independent of inference models. Null disables research.
 	Tools nullable.Nullable[CodeResearchTools] `json:"tools,omitempty"`
+
+	// Translation Serve a model whose upstream speaks another protocol than the client by translating requests and replies over HTTP. Frozen per published revision.
+	Translation *bool `json:"translation,omitempty"`
 }
 
 // CodeTokenWindow defines model for CodeTokenWindow.
@@ -10555,12 +10543,6 @@ type ConfigurationCodeRoutePolicy struct {
 	// Aliases Stable public model names mapped directly to one native identifier in models. Requires model_rewriting. Alias chains and native name collisions are rejected. Immutable publications pin these mappings. Repointing an alias affects new conversations. Existing conversations retain their stored exact target while it remains published and authorized.
 	Aliases *map[string]string `json:"aliases,omitempty"`
 
-	// ChatToAntigravity Explicit opt-in for chat translation through the Antigravity adapter.
-	ChatToAntigravity *bool `json:"chat_to_antigravity,omitempty"`
-
-	// ChatToCodex Explicit Chat text and function tool translation through Codex Responses, disabled by default and pinned by publication. Native forwarding remains the default. Reasoning effort values none, minimal, low, medium, high, xhigh and max map to Responses. Required signed reasoning, media, server-owned state and unsupported semantics are refused. Translation applies the Codex compatibility profile independently of codex_cli_identity, while model rewriting remains separate. Current OpenCode client and live subscription acceptance remain unqualified.
-	ChatToCodex *bool `json:"chat_to_codex,omitempty"`
-
 	// CodexCliIdentity Explicit route-administrator opt-in, disabled by default and independent of protocol translation. On Codex subscription HTTP and WebSocket requests only, enables the Codex compatibility profile on native traffic. The profile normalizes Codex CLI identity headers, session and turn state, routing hints and recognized Responses body structure. It does not enable protocol translation. Publication freezes the policy. Using subscription accounts through this compatibility profile may violate provider terms and risk account suspension. Review this behavior and risk before enabling and publishing.
 	CodexCliIdentity *bool `json:"codex_cli_identity,omitempty"`
 	Enabled          bool  `json:"enabled"`
@@ -10570,9 +10552,6 @@ type ConfigurationCodeRoutePolicy struct {
 
 	// MaxBodyBytes Optional ingress limit in bytes. Null inherits installation limits; a route can only lower them. Checks both encoded and decoded JSON, the complete multipart body, and individual client WebSocket messages. Published revisions pin this policy.
 	MaxBodyBytes nullable.Nullable[int] `json:"max_body_bytes,omitempty"`
-
-	// MessagesToCodex Explicitly allow Messages text and tool requests to use Codex subscription accounts through protocol translation. Published revisions pin this policy. Native forwarding remains the default. Translation applies the Codex compatibility profile to upstream headers and recognized request body structure independently of codex_cli_identity. Model rewriting requires its separate opt-in. Explicit low, medium, high, xhigh and max reasoning effort is supported. Numeric reasoning budgets have no exact Responses representation. Signed thinking, beta features and unsupported required semantics are refused before dispatch.
-	MessagesToCodex *bool `json:"messages_to_codex,omitempty"`
 
 	// ModelPools Explicit subscription model recovery pools keyed by a published native name or exact alias. Requires model_rewriting. Each ordered list starts with that name's normal exact target and contains distinct native identifiers from models. Recovery prefers the pinned exact target, then these alternatives, within initial_recovery_attempts and positive nonexecution, portability, live authorization and budget checks. Omitted pools preserve exact selection. Publications freeze the policy. Existing conversations retain their exact target, including after alias changes, while it remains published and authorized. Paid fallback is separately governed.
 	ModelPools *map[string][]string `json:"model_pools,omitempty"`
@@ -10589,6 +10568,9 @@ type ConfigurationCodeRoutePolicy struct {
 
 	// Tools Research subscription binding, frozen at publication. Requires an eligible Z.ai global account in the same project and pool; independent of inference models. Null disables research.
 	Tools nullable.Nullable[CodeResearchTools] `json:"tools,omitempty"`
+
+	// Translation Serve a model whose upstream speaks another protocol than the client by translating requests and replies over HTTP. Frozen per published revision.
+	Translation *bool `json:"translation,omitempty"`
 }
 
 // ConfigurationDiscountEntry A discount scope the document prices under. Scopes the document omits are left unchanged.

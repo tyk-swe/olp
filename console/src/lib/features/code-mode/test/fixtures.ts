@@ -55,7 +55,7 @@ export function codeRoute(overrides: Partial<CodeRoute> = {}): CodeRoute {
     revision: 1,
     revision_id: 'rev-1',
     published_at: '2026-12-01T00:00:00Z',
-    messages_to_codex: false,
+    translation: false,
     model_rewriting: false,
     paid_participation: false,
     etag: 'etag-1',

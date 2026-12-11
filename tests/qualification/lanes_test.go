@@ -86,15 +86,15 @@ type laneReport struct {
 func newLaneReport(writer *reportWriter, lanes []lane) *laneReport {
 	report := &laneReport{writer: writer, pending: map[string]runRecord{}}
 	for _, l := range lanes {
-		report.order = append(report.order, l.client.name)
-		report.pending[l.client.name] = l.record("no_signal", "lane did not complete", "", false)
+		report.order = append(report.order, l.name())
+		report.pending[l.name()] = l.record("no_signal", "lane did not complete", "", false)
 	}
 	return report
 }
 
 func (r *laneReport) complete(t *testing.T, record runRecord) {
 	t.Helper()
-	delete(r.pending, record.Client)
+	delete(r.pending, laneName(record.Client, record.Adapter))
 	r.writer.emit(t, record)
 }
 
@@ -140,9 +140,18 @@ type laneSeed struct {
 }
 
 type lane struct {
-	client   laneClient
-	seed     laneSeed
-	protocol string
+	client      laneClient
+	seed        laneSeed
+	protocol    string
+	translation bool
+}
+
+func (l lane) name() string {
+	return laneName(l.client.name, l.seed.adapter)
+}
+
+func laneName(client, adapter string) string {
+	return client + "-" + adapter
 }
 
 func (l lane) record(result, detail, version string, executed bool) runRecord {
@@ -217,6 +226,24 @@ func lanes(t *testing.T) []lane {
 			client:   laneClient{name: "opencode", binary: "opencode"},
 			seed:     laneSeed{adapter: "opencode_go", profile: plans.OpenCodeGoProfile, manifest: plans.OpenCodeGoManifest, token: openCodeGoKey, principal: plans.Principal(plans.OpenCodeGoProfile, openCodeGoKey), facts: map[string]string{}},
 			protocol: "chat",
+		},
+		{
+			client:      laneClient{name: "codex", binary: "codex"},
+			seed:        laneSeed{adapter: "zai_coding", profile: plans.ZAIProfile, manifest: plans.ZAIManifest, token: zaiKey, principal: plans.Principal(plans.ZAIProfile, zaiKey), facts: map[string]string{}},
+			protocol:    "responses",
+			translation: true,
+		},
+		{
+			client:      laneClient{name: "claude-code", binary: "claude"},
+			seed:        laneSeed{adapter: "codex", profile: codex.ProfileID, manifest: codex.Manifest, token: token, principal: identity.Principal(), facts: identity.Facts(), expiresAt: &expires},
+			protocol:    "messages",
+			translation: true,
+		},
+		{
+			client:      laneClient{name: "opencode", binary: "opencode"},
+			seed:        laneSeed{adapter: "codex", profile: codex.ProfileID, manifest: codex.Manifest, token: token, principal: identity.Principal(), facts: identity.Facts(), expiresAt: &expires},
+			protocol:    "chat",
+			translation: true,
 		},
 	}
 }
@@ -518,18 +545,18 @@ func TestCodeModeQualificationLanes(t *testing.T) {
 		providerID, credentialID := s.seedSubscription(project, ownerID, spec.seed, proxy)
 		account := s.Want(owner, "POST", "/api/v1/code/accounts", map[string]any{
 			"project_id": project, "provider_id": providerID, "credential_id": credentialID,
-			"name": "qualify-" + spec.client.name, "enabled": true, "models": []string{vendorModel},
+			"name": "qualify-" + spec.name(), "enabled": true, "models": []string{vendorModel},
 		}, harness.Idempotent(), http.StatusCreated)
 		if account["adapter"] != spec.seed.adapter {
-			t.Errorf("lane %s: account adapter %v, want %s", spec.client.name, account["adapter"], spec.seed.adapter)
+			t.Errorf("lane %s: account adapter %v, want %s", spec.name(), account["adapter"], spec.seed.adapter)
 		}
 		pool := s.Want(owner, "POST", "/api/v1/code/pools", map[string]any{
-			"project_id": project, "name": "qualify-" + spec.client.name, "kind": "shared", "owner_user_id": nil,
+			"project_id": project, "name": "qualify-" + spec.name(), "kind": "shared", "owner_user_id": nil,
 			"account_ids": []any{account["id"]}, "account_weights": map[string]any{}, "api_key_ids": []any{key["id"]},
 		}, harness.Idempotent(), http.StatusCreated)
-		slug := uniqueName("qualify-" + spec.client.name)
+		slug := uniqueName("qualify-" + spec.name())
 		route := s.Want(owner, "POST", "/api/v1/code/routes", map[string]any{
-			"project_id": project, "slug": slug, "pool_id": pool["id"], "models": []string{vendorModel}, "enabled": true,
+			"project_id": project, "slug": slug, "pool_id": pool["id"], "models": []string{vendorModel}, "enabled": true, "translation": spec.translation,
 		}, harness.Idempotent(), http.StatusCreated)
 		s.Want(owner, "POST", "/api/v1/code/routes/"+route["id"].(string)+"/publish", nil, harness.Idempotent(harness.ETag(route)), http.StatusOK)
 
@@ -549,10 +576,10 @@ func TestCodeModeQualificationLanes(t *testing.T) {
 		})
 		report.complete(t, record)
 		if record.Result != "pass" {
-			t.Errorf("lane %s: result %s (%s)", spec.client.name, record.Result, record.Detail)
+			t.Errorf("lane %s: result %s (%s)", spec.name(), record.Result, record.Detail)
 		}
 		if record.Result == "pass" && !record.ClientExecuted {
-			t.Errorf("lane %s: passing fixture must execute the client", spec.client.name)
+			t.Errorf("lane %s: passing fixture must execute the client", spec.name())
 		}
 	}
 }
