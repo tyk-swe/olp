@@ -30,7 +30,6 @@ func (s *Server) RecordRequestRejection(x *Call, failure *fault.Error) {
 }
 
 func (x *Call) WriteGuardrailHeaders(h http.Header) {
-	x.guard.metadata = x.request.guardrailMetadata
 	x.guardrailHeaders(h, false, false)
 }
 
@@ -44,7 +43,7 @@ func (s *Server) StartGuardrailSession(x *Call) guardeval.Session {
 		RequestID: x.request.accountingID,
 		Bind: func(compiled *guardrails.Engine) *guardrails.Engine {
 			engine := s.boundGuardrails(x, compiled)
-			x.guard.engine = engine
+			x.guard.Engine = engine
 			return engine
 		},
 		Reserve: func(ctx context.Context, estimate int64) *fault.Error {
@@ -57,7 +56,7 @@ func (s *Server) StartGuardrailSession(x *Call) guardeval.Session {
 			return nil
 		},
 		Dispatched: func() { x.dispatched = true },
-		Record:     x.guard.record,
+		Record:     x.guard.Record,
 	}
 }
 

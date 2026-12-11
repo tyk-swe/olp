@@ -32,7 +32,7 @@ func (x *Call) envelope(out *Outcome, status int, completedAt time.Time) events.
 	env.Outcome = "failure"
 	env.FirstByte = x.firstByte
 	env.Origin, env.ParentRequestID = x.origin, x.parent
-	env.EvaluatorGuardrailID, env.GuardrailDecisions = x.evaluatorGuardrailID, x.guard.evidence()
+	env.EvaluatorGuardrailID, env.GuardrailDecisions = x.evaluatorGuardrailID, x.guard.Evidence()
 	x.resolveEnvelope(&env, out)
 	return env
 }

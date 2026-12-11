@@ -25,7 +25,7 @@ func (s *Server) admitCacheAware(ctx context.Context, x *Call, authority *keyaut
 	}
 	request := respcache.Request{
 		Route: x.Route, Named: x.named(), Snapshot: x.Snapshot(), Attempts: x.attempts,
-		Authority: x.authority, Guards: x.guard.engine, Document: x.requestDocument(),
+		Authority: x.authority, Guards: x.guard.Engine, Document: x.requestDocument(),
 		Parsed: x.generation.parsed, Family: x.family, Dialect: dialect, Headers: x.semanticHeaders, Query: x.semanticQuery,
 		Origin: x.origin, Project: x.captureProject(), KeyID: x.keyID, AccountingID: x.request.accountingID,
 		Operation: x.OperationName(), Surface: x.surfaceName(), ClientSurface: x.clientSurface(), Mode: x.mode,
@@ -37,11 +37,11 @@ func (s *Server) admitCacheAware(ctx context.Context, x *Call, authority *keyaut
 			if parallel == nil {
 				return nil, nil
 			}
-			defer parallel.cancel()
-			if err := parallel.join(x, true); err != nil {
+			defer parallel.Cancel()
+			if err := parallel.Join(true); err != nil {
 				return nil, err
 			}
-			return &respcache.ParallelInput{Engine: x.guard.engine, Input: x.guard.input}, nil
+			return &respcache.ParallelInput{Engine: x.guard.Engine, Input: x.guard.Input}, nil
 		},
 		Embed: func(ctx context.Context, route *routing.Route, authority keyauthority.Authority, body []byte) ([]byte, events.AttemptFact, error) {
 			return s.runCacheEmbedding(ctx, x, route, authority, body)
@@ -74,7 +74,7 @@ func (x *Call) prepareCacheDocument(provider *routing.Provider, attempt routing.
 	if err != nil {
 		return oif.Document{}, RequestError(err)
 	}
-	x.guard.input = prepared.guardrailSegments
+	x.guard.Input = prepared.guardrailSegments
 	return prepared.document, nil
 }
 

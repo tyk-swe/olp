@@ -415,7 +415,7 @@ func TestPreparationFollowsSourceChanges(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				x.guard.engine, x.guard.ctx = engine, t.Context()
+				x.guard.Engine, x.guard.Context = engine, t.Context()
 			}
 			assertRequest := func(want string, reply int64) {
 				t.Helper()

@@ -16,6 +16,7 @@ import (
 	"github.com/tyk-swe/olp/internal/export/capture"
 	"github.com/tyk-swe/olp/internal/gateway/events"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
+	"github.com/tyk-swe/olp/internal/gateway/guardeval"
 	"github.com/tyk-swe/olp/internal/gateway/ingress"
 	"github.com/tyk-swe/olp/internal/gateway/quota"
 	"github.com/tyk-swe/olp/internal/gateway/respcache"
@@ -43,7 +44,7 @@ type Call struct {
 	callWork
 
 	// Sub-operation attachments.
-	guard             guardrailCall
+	guard             guardeval.State
 	workflowRecovery  workflow.Recovery
 	cache             *respcache.State
 	sessionDebit      *workflow.Debit

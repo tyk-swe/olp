@@ -185,21 +185,22 @@ func (h workflowHost) TightenDeadline(deadline time.Time) {
 }
 
 func (h workflowHost) RecordGuardrails(decisions []guardrail.Evidence) {
-	h.call.guard.record(decisions)
+	h.call.guard.Record(decisions)
 }
 
 func (h workflowHost) InspectInput(ctx context.Context, doc oif.Document, recoverable bool) (oif.Document, []guardrails.Segment, error) {
 	if recoverable {
-		h.call.guard.ctx = ctx
+		h.call.guard.Context = ctx
 	}
-	return h.call.inspectGuardrailInputWithRecovery(ctx, doc, recoverable)
+	input, err := h.call.evaluateGuardrailInput(ctx, doc, recoverable)
+	return input.Document, input.Segments, err
 }
 
 func (h workflowHost) CostBoundaries(authority keyauthority.Authority) keyauthority.CostBoundaries {
 	return h.call.AdmissionAuthority(authority).CostBoundaries(h.call.limitRoute())
 }
 
-func (h workflowHost) Guardrails() *guardrails.Engine { return h.call.guard.engine }
+func (h workflowHost) Guardrails() *guardrails.Engine { return h.call.guard.Engine }
 
 func (h workflowHost) ModelCostKnown() bool {
 	_, known := h.call.evidence().ResponseCost()

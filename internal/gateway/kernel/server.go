@@ -18,6 +18,7 @@ import (
 	"github.com/tyk-swe/olp/internal/export/capture"
 	"github.com/tyk-swe/olp/internal/gateway/events"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
+	"github.com/tyk-swe/olp/internal/gateway/guardeval"
 	"github.com/tyk-swe/olp/internal/gateway/health"
 	"github.com/tyk-swe/olp/internal/gateway/ingress"
 	"github.com/tyk-swe/olp/internal/gateway/quota"
@@ -136,6 +137,7 @@ type Server struct {
 type Core struct {
 	deps     Dependencies
 	recorder *events.Recorder
+	guards   *guardeval.Binder
 
 	Log         *slog.Logger
 	Config      Config
@@ -176,7 +178,8 @@ func NewCore(deps Dependencies, cfg Config) *Core {
 		store = deps.Retained
 	}
 	gate := ingress.NewGate(normalized.Runtime, pool, config.TrustedProxies, config.MaxBodyBytes, time.Now)
-	server := &Core{recorder: events.NewRecorder(normalized.Sink, deps.Business, store, log),
+	plugins, _ := config.Predicates.(guardeval.PluginHost)
+	server := &Core{guards: guardeval.NewBinder(policy, plugins, deps.Guardrails), recorder: events.NewRecorder(normalized.Sink, deps.Business, store, log),
 		Log:         log,
 		Config:      config,
 		Egress:      policy,

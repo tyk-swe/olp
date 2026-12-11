@@ -253,7 +253,7 @@ func (q inferenceRequest) prepareWorkflow(token string) *fault.Error {
 	}
 	engine := s.flow
 	request := x.workflowRequest()
-	if e := engine.Prepare(ctx, &request, x.guard.engine, token); e != nil {
+	if e := engine.Prepare(ctx, &request, x.guard.Engine, token); e != nil {
 		return e
 	}
 	x.generation.parsed, x.workflow = request.Parsed, request.State

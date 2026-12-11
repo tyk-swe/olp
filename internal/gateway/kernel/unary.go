@@ -163,19 +163,17 @@ func (x *Call) buildUnary(targetID string) (unaryAdmission, error) {
 }
 
 func (x *Call) prepareOperationGuardrails(plan *unary.Plan) ([]guardrail.Evidence, error) {
-	if !x.guard.engine.HasPhase(guardrail.Input) && !x.guard.engine.HasPhase(guardrail.InputParallel) {
+	if !x.guard.Engine.HasPhase(guardrail.Input) && !x.guard.Engine.HasPhase(guardrail.InputParallel) {
 		return nil, nil
 	}
 	texts, err := plan.GuardrailInput()
 	if err == nil {
-		evidence, failure := x.inspectOperationInput(texts)
-		x.guard.record(evidence)
-		return evidence, failure
+		return x.inspection().OperationInput(texts)
 	}
-	result, unavailable := x.guard.engine.Unavailable(guardrail.Input)
-	x.guard.record(result.Decisions)
-	parallel, parallelErr := x.guard.engine.Unavailable(guardrail.InputParallel)
-	x.guard.record(parallel.Decisions)
+	result, unavailable := x.guard.Engine.Unavailable(guardrail.Input)
+	x.guard.Record(result.Decisions)
+	parallel, parallelErr := x.guard.Engine.Unavailable(guardrail.InputParallel)
+	x.guard.Record(parallel.Decisions)
 	evidence := guardrail.MergeEvidence(result.Decisions, parallel.Decisions)
 	if unavailable != nil {
 		return evidence, unavailable

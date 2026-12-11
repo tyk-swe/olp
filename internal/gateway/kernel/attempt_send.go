@@ -15,6 +15,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/protocols/openai"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/gateway/events"
+	"github.com/tyk-swe/olp/internal/gateway/guardeval"
 	"github.com/tyk-swe/olp/internal/platform/upstream"
 	"github.com/tyk-swe/olp/internal/providers/invoke"
 	"github.com/tyk-swe/olp/internal/usage"
@@ -29,7 +30,7 @@ func (run attemptRun) prepare() (attemptPlan, *attemptEnd) {
 	if err != nil {
 		return attemptPlan{}, ended(ClassProtocol, nil)
 	}
-	x.guard.input = prepared.guardrailSegments
+	x.guard.Input = prepared.guardrailSegments
 	reader := invoke.NewResponseReader(prepared.config, prepared.wire, x.generation.parsed.Stream, int(s.Config.MaxEventBytes), s.Config.MaxResponseBytes)
 	responseRequest, err := wire.NewRequest(prepared.wire, x.generation.parsed.Route, reader.Streaming(), prepared.document)
 	if err != nil {
@@ -110,7 +111,7 @@ func (run attemptRun) authenticate(plan attemptPlan, exchange *boundExchange, re
 	return ended(ClassCredential, nil)
 }
 
-func (run attemptRun) announce(plan attemptPlan) (*parallelGuardrail, *attemptEnd) {
+func (run attemptRun) announce(plan attemptPlan) (*guardeval.Parallel, *attemptEnd) {
 	s, x := run.server, run.x
 	if plan.contract != nil && plan.contract.ToolContinuation() {
 		if err := s.claimToolWork(plan.sending, x, plan.contract, run.target, run.slot); err != nil {

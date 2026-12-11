@@ -12,6 +12,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/protocols"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/gateway/events"
+	"github.com/tyk-swe/olp/internal/gateway/guardeval"
 	"github.com/tyk-swe/olp/internal/gateway/quota"
 	"github.com/tyk-swe/olp/internal/gateway/respcache"
 	"github.com/tyk-swe/olp/internal/guardrails"
@@ -110,18 +111,16 @@ func (x *Call) providerAdmission(provider *routing.Provider, targetID, model str
 	})
 }
 
-func (x *Call) preparedGuardrailInput(format wire.Format, document oif.Document) (guardrailInput, error) {
-	if x.guard.engine == nil {
-		return guardrailInput{document: document}, nil
+func (x *Call) preparedGuardrailInput(format wire.Format, document oif.Document) (guardeval.Input, error) {
+	if x.guard.Engine == nil {
+		return guardeval.Input{Document: document}, nil
 	}
-	if coverage := interaction.CheckGuardrailCoverage(format, document); coverage != nil && (x.named().ToolExecution != "gateway" || !x.guard.engine.OnlyTypeSafe()) {
-		result, err := x.guard.engine.Unavailable()
-		x.guard.record(result.Decisions)
-		return guardrailInput{document: document, decisions: result.Decisions}, err
+	if coverage := interaction.CheckGuardrailCoverage(format, document); coverage != nil && (x.named().ToolExecution != "gateway" || !x.guard.Engine.OnlyTypeSafe()) {
+		result, err := x.guard.Engine.Unavailable()
+		x.guard.Record(result.Decisions)
+		return guardeval.Input{Document: document, Decisions: result.Decisions}, err
 	}
-	result, err := x.evaluateGuardrailInput(x.guard.ctx, document, true)
-	x.guard.record(result.decisions)
-	return result, err
+	return x.evaluateGuardrailInput(x.guard.Context, document, true)
 }
 
 func (x *Call) buildProvider(provider *routing.Provider, targetID, model string) (preparedProvider, error) {
@@ -146,28 +145,17 @@ func (x *Call) buildStrict(targetID, model string) (preparedProvider, error) {
 	if err != nil {
 		return preparedProvider{}, err
 	}
-	var input guardrailInput
-	if x.guard.engine != nil {
-		document := plan.EffectiveRequest().OIF().Document()
-		if coverage := interaction.CheckGuardrailCoverage(plan.Wire(), document); coverage != nil && (x.named().ToolExecution != "gateway" || !x.guard.engine.OnlyTypeSafe()) {
-			result, failure := x.guard.engine.Unavailable()
-			x.guard.record(result.Decisions)
-			if failure != nil {
-				return preparedProvider{guardrailDecisions: result.Decisions}, failure
-			}
-			input = guardrailInput{decisions: result.Decisions}
-		} else {
-			input, err = x.evaluateGuardrailInput(x.guard.ctx, document, true)
-			x.guard.record(input.decisions)
-		}
+	input, err := x.preparedGuardrailInput(plan.Wire(), plan.EffectiveRequest().OIF().Document())
+	if err != nil {
+		return preparedProvider{guardrailDecisions: input.Decisions}, err
 	}
 	effective := x.summarize(plan.EffectiveRequest())
 	receipt := plan.Receipt()
 	admitted, demand := x.preparedEstimate(model, effective)
 	return preparedProvider{
 		plan: plan, receipt: &receipt, invocation: invoke.Invocation{Prepared: plan.Prepared(), Wire: plan.Wire()},
-		parameters: effective.parameters, guardrailSegments: input.segments,
-		guardrailDecisions: input.decisions, admitted: admitted, demand: demand,
+		parameters: effective.parameters, guardrailSegments: input.Segments,
+		guardrailDecisions: input.Decisions, admitted: admitted, demand: demand,
 	}, err
 }
 
@@ -182,16 +170,16 @@ func (x *Call) buildTransformed(provider *routing.Provider, model string) (prepa
 	}
 	input, err := x.preparedGuardrailInput(invocation.Wire, native.OIF().Document())
 	if err != nil {
-		return preparedProvider{guardrailDecisions: input.decisions}, err
+		return preparedProvider{guardrailDecisions: input.Decisions}, err
 	}
-	if input.document != native.OIF().Document() {
-		native, err = wire.NewRequest(invocation.Wire, native.Route, native.Stream, input.document)
+	if input.Document != native.OIF().Document() {
+		native, err = wire.NewRequest(invocation.Wire, native.Route, native.Stream, input.Document)
 		if err != nil {
-			return preparedProvider{guardrailDecisions: input.decisions}, err
+			return preparedProvider{guardrailDecisions: input.Decisions}, err
 		}
-		changed, err := oif.PrepareDestination(invocation.Prepared.Request(), invocation.Prepared.Descriptor(), input.document, oif.ExplicitTransform, "guardrail transformation")
+		changed, err := oif.PrepareDestination(invocation.Prepared.Request(), invocation.Prepared.Descriptor(), input.Document, oif.ExplicitTransform, "guardrail transformation")
 		if err != nil {
-			return preparedProvider{guardrailDecisions: input.decisions}, err
+			return preparedProvider{guardrailDecisions: input.Decisions}, err
 		}
 		invocation.Prepared = changed.WithProvenance(invocation.Prepared.Provenance()...)
 	}
@@ -199,7 +187,7 @@ func (x *Call) buildTransformed(provider *routing.Provider, model string) (prepa
 	admitted, demand := x.preparedEstimate(model, effective)
 	return preparedProvider{
 		invocation: invocation, parameters: effective.parameters,
-		guardrailSegments: input.segments, guardrailDecisions: input.decisions, admitted: admitted, demand: demand,
+		guardrailSegments: input.Segments, guardrailDecisions: input.Decisions, admitted: admitted, demand: demand,
 	}, nil
 }
 
@@ -214,7 +202,7 @@ func (x *Call) preparedEstimate(model string, effective requestSummary) (admitte
 	source := x.summarizeSource()
 	effective.prompt.Follow(source.prompt)
 	counter := catalog.TokenCounter(model)
-	if x.guard.engine.HasAction(guardrail.Input, guardrail.Redact) || x.guard.engine.HasAction(guardrail.Input, guardrail.Mask) {
+	if x.guard.Engine.HasAction(guardrail.Input, guardrail.Redact) || x.guard.Engine.HasAction(guardrail.Input, guardrail.Mask) {
 		to := effective.prompt.Estimate(counter, nil)
 		return admittedEstimate{reserve: to.Tokens(), input: to.InputExposure(), reply: to.Reply(), provenance: to.Provenance, family: to.Family}, demandOf(to)
 	}

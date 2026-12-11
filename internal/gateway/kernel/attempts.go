@@ -71,8 +71,8 @@ type attemptOutcome[Result any] struct {
 // the loop continues on the fallback route within the same deadline and
 // attempt budget.
 func runAttempts[Result any](ctx context.Context, s *Server, x *Call, adapter attemptAdapter[Result]) attemptOutcome[Result] {
-	if x.guard.engine != nil {
-		x.guard.ctx = ctx
+	if x.guard.Engine != nil {
+		x.guard.Context = ctx
 	}
 	var generation string
 	if x.request.release != nil && x.request.release.Snapshot() != nil {
@@ -267,13 +267,13 @@ func (r routeRun[Result]) dispatch(attempt routing.Attempt, provider *routing.Pr
 	fact := s.newFact(x, attempt, slot, x.spent)
 	// Streams can persist accounting before dispatch returns.
 	fact.Retry, fact.Budgets = retry, hold.budgets
-	if x.guard.engine != nil {
-		x.guard.ledger.startAttempt(fact.GuardrailDecisions)
+	if x.guard.Engine != nil {
+		x.guard.StartAttempt(fact.GuardrailDecisions)
 	}
 	dispatchCtx, finishLease := hold.dispatchContext(r.ctx, s, x)
 	fact, result, failure, authorityErr := dispatchWithLease(dispatchCtx, hold, r.adapter, s, x, attempt, provider, slot, fact)
-	if x.guard.engine != nil {
-		fact.GuardrailDecisions = x.guard.ledger.finishAttempt()
+	if x.guard.Engine != nil {
+		fact.GuardrailDecisions = x.guard.FinishAttempt()
 	}
 	if completionErr, cancelled := hold.complete(r.ctx, s, x, attemptCompletion{fact: fact, failure: failure, authority: authorityErr, attempt: attempt, finishLease: finishLease}); completionErr != nil {
 		return r.finish(attemptOutcome[Result]{err: completionErr, cancelled: cancelled})

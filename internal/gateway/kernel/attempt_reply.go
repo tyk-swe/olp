@@ -98,14 +98,14 @@ func (run attemptRun) continued(plan attemptPlan, native *wire.Completion) (*wir
 func (run attemptRun) inspect(sent attemptSent, reply attemptReply, received error) (attemptReply, error) {
 	x := run.x
 	err := received
-	if guardErr := sent.parallel.join(x, true); guardErr != nil {
+	if guardErr := sent.parallel.Join(true); guardErr != nil {
 		err = guardErr
 	}
 	if reply.completion == nil {
 		return reply, err
 	}
-	if err == nil && !x.generation.parsed.Stream && x.guard.engine != nil {
-		reply.completion.Body, err = x.inspectGuardrailOutput(reply.completion.Body)
+	if err == nil && !x.generation.parsed.Stream && x.guard.Engine != nil {
+		reply.completion.Body, err = x.inspection().InspectOutput(reply.completion.Body)
 	}
 	fact, tooLarge := run.recordCompletion(sent.plan, reply)
 	recorded := attemptReply{fact: fact, completion: reply.completion, committed: reply.committed}

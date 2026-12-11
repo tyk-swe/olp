@@ -86,7 +86,7 @@ func (run attemptRun) stream(sent attemptSent, clock attemptClock) (attemptReply
 	completion, seen, err := stream.relay()
 	if guarded != nil {
 		flushed, flushErr := stream.flushGuarded(seen, err)
-		x.guard.record(guarded.Decisions())
+		x.guard.Record(guarded.Decisions())
 		return stream.conclude(completion, flushed, flushErr)
 	}
 	return stream.conclude(completion, seen, err)
@@ -94,11 +94,11 @@ func (run attemptRun) stream(sent attemptSent, clock attemptClock) (attemptReply
 
 func (run attemptRun) guardedStream(format wire.Format) (*guardstream.Stream, error) {
 	x := run.x
-	if !x.guard.engine.HasPhase(guardrail.OutputStream) && !x.guard.engine.HasAction(guardrail.Input, guardrail.Mask) {
+	if !x.guard.Engine.HasPhase(guardrail.OutputStream) && !x.guard.Engine.HasAction(guardrail.Input, guardrail.Mask) {
 		return nil, nil
 	}
 	translated := format != x.family && !(format == wire.Gemini && x.family == wire.GeminiStream) && !x.Strict()
-	return x.guardrailStream(translated)
+	return x.inspection().Stream(x.Snapshot().GuardrailWindow(), x.Strict(), translated)
 }
 
 func (stream *attemptStream) recordFirstChunk(seen *attemptStreamed, event *oif.Event) {
@@ -172,14 +172,8 @@ func (stream *attemptStream) deliverAll(frames [][]byte, seen *attemptStreamed) 
 
 func (stream *attemptStream) deliver(provided []byte, seen *attemptStreamed) error {
 	s, x := stream.server, stream.x
-	if p := stream.sent.parallel; p != nil {
-		if p.finished {
-			if p.err != nil {
-				return p.err
-			}
-		} else if err := p.join(x, guardstream.Terminal(x.family, provided)); err != nil {
-			return err
-		}
+	if err := stream.sent.parallel.BeforeFrame(x.family, provided); err != nil {
+		return err
 	}
 	frame, err := stream.clientFrame(provided, &seen.fact)
 	if err != nil {

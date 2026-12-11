@@ -218,7 +218,7 @@ func (s *Server) planInference(ctx context.Context, x *Call) *fault.Error {
 	options.LazyPrepare = options.Live && !x.costBudgeted(x.authority) && !quota.NeedsCallerTokenEstimate(&x.authority, x.limitRoute())
 	options.Parameters = x.parametersFor(x.generation.parsed)
 	options.Demand = func(_ routing.Provider, t routing.Target) *routing.TokenDemand {
-		if x.guard.engine.HasAction(guardrail.Input, guardrail.Redact) || x.guard.engine.HasAction(guardrail.Input, guardrail.Mask) {
+		if x.guard.Engine.HasAction(guardrail.Input, guardrail.Redact) || x.guard.Engine.HasAction(guardrail.Input, guardrail.Mask) {
 			return nil
 		}
 		return x.sourceDemand(t.ProviderModel)
@@ -356,7 +356,7 @@ func inferencePool(cfg Config) *concurrency.Pool {
 
 func normalizedDependencies(deps Dependencies) Dependencies {
 	return Dependencies{
-		Egress: deps.Egress, Log: deps.Log, Cache: deps.Cache, Guardrails: guardrailRunner(deps),
+		Egress: deps.Egress, Log: deps.Log, Cache: deps.Cache,
 		Runtime: deps.Runtime, Digester: deps.Digester, BudgetAuthority: deps.BudgetAuthority, TaskAttemptAdmitter: deps.TaskAttemptAdmitter,
 		TaskCapabilityAuthenticator: deps.TaskCapabilityAuthenticator, DelegationReauthenticator: deps.DelegationReauthenticator,
 		ObserveOverlap: deps.ObserveOverlap,
