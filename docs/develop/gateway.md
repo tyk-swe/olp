@@ -4,30 +4,31 @@ This guide covers the gateway package layout, request admission and response hea
 
 ## Gateway packages
 
-`internal/gateway/kernel` is the execution kernel. It owns the `Call`, the route leg, the attempt loop, settlement, inference handler builders, and the shared steps that need call or pin state. A package under `internal/gateway/surface/` owns the routes of one vendor or capability and uses the kernel's exported API. `internal/gateway` assembles the surfaces in `Register` and mounts code-mode forwarding in `RegisterCode`. Surfaces, pinned operations and probes can import the kernel. Packages such as workflow, response caching and guardrail evaluation take their inputs through typed values and interfaces.
+`internal/gateway/kernel` coordinates one request. It chooses when to plan a route, try a credential, commit a response and settle the call. Packages under `internal/gateway/surface/` parse protocols and render responses. Only surfaces, assembly and probes import the kernel. The owners below the kernel take typed inputs and return results without needing a `kernel.Call` or a `kernel.Server`.
 
 | Package | Owns |
 | --- | --- |
 | `internal/gateway/fault` | Client-visible error values, per-surface error bodies, overload and unknown endpoint replies, rate-limit headers and committed stream writing |
-| `internal/gateway/events` | Terminal request envelope, attempt facts and the log and accounting sinks |
-| `internal/gateway/quota` | Limiter admission, typed key, route, target and aggregate reservations, cost reservations and supply |
+| `internal/gateway/events` | Attempt evidence, terminal logs, tracing, metrics, capture, usage conversion and deferred HTTP completion |
+| `internal/gateway/quota` | Key, route, provider, credential and aggregate reservations, cost and charge bounds, lease growth, refunds and settlement |
 | `internal/gateway/ingress` | Concurrency slots, API key authentication, Gemini client key parsing, attribution, end-user identity and bounded body reading |
-| `internal/gateway/health` | Circuit state, credential cooldowns and fleet health |
+| `internal/gateway/health` | Circuit and probe decisions, credential cooldowns, sibling eligibility and fleet coordination |
 | `internal/gateway/code/research` | Subscription research MCP proxy, including request bounds, method filtering, session handling and event ID sealing |
 | `internal/gateway/code` | `/code/{slug}` forwarding and mounting the research proxy |
 | `internal/gateway/traces` | OTLP trace ingest on `POST /v1/traces` |
 | `internal/gateway/models` | Model catalog on the OpenAI, Anthropic and Gemini surfaces |
 | `internal/gateway/guardstream` | Streamed output guardrails, with the tool call and text framing of each wire family in its own file |
 | `internal/gateway/prompts` | Replacing a published prompt reference with rendered messages and defaults in each wire family's form |
-| `internal/gateway/refs` | Locating provider resources named in a generation request and rewriting returned or stored input-item IDs to caller identifiers |
+| `internal/gateway/refs` | Stored response identity and projection, verified resource references, continuation claims, encrypted delivery and replay matching |
 | `internal/gateway/duplex` | Shared bidirectional WebSocket relay loop, upgrade request detection, bounded single-frame writes, bounded upstream writer, delegation reauth and abnormal teardown |
 | `internal/gateway/batch` | Managed batch JSONL line translation and line identity digests, manifest metadata and OpenAI-compatible batch record projection, with shared Gemini lifecycle decoding in `resources/batches/upstream` |
-| `internal/gateway/kernel` | The `Call`, admission, attempt loop, pinned exchange primitives, settlement, native and generation dispatch, `Anthropic-Beta` forwarding, and the steps that operate on call or pin state |
-| `internal/gateway/pinned` | Shared pinned resource operations, including retained dispatch and listing, file transfer and durable batch submission |
-| `internal/gateway/workflow` | Workflow turns, tool calls, approvals, bounds, accounting and recovery |
+| `internal/gateway/kernel` | Request identity, planning, route changes, attempt order, streaming commitment and exactly-once settlement |
+| `internal/gateway/pinned` | Historical resource resolution, current limits and permissions, retained pricing, page accounting and durable batch submission |
+| `internal/gateway/workflow` | Model turns, durable execution debits, lease renewal, tool calls, approvals, exposure and recovery |
 | `internal/gateway/respcache` | Response cache eligibility, lookup, admission, replay and storage |
-| `internal/gateway/guardeval` | Shared guardrail evaluation for standalone requests, management previews and tool execution |
+| `internal/gateway/guardeval` | Guardrail binding, model and plugin evaluation, masking, input and output inspection, parallel checks and per-attempt evidence |
 | `internal/gateway/probes` | Health probe worker, which picks opted-in targets, claims each once per interval across the fleet, sends one small request through `kernel.ProbeGeneration`, and shares the result and fleet circuit |
+| `internal/gateway/surface/resourcehttp` | Shared resource HTTP handlers, staged downloads, multipart uploads and dispatch through the kernel |
 | `internal/gateway/surface/openai` | OpenAI `/v1/` generation, embeddings, rerank, moderations, delegations, traces, model catalog, files, batches, stored responses, continuations, and preflight/unknown handlers |
 | `internal/gateway/surface/anthropic` | Anthropic `/anthropic/v1/` messages, token counting, model catalog, files, message batches, and preflight/unknown handlers |
 | `internal/gateway/surface/gemini` | Gemini `/gemini/v1/` and `/gemini/v1beta/` generation, token counting, embeddings, decisions, model catalog, files, resumable uploads, batches (including `:batchGenerateContent`), Interactions, and Gemini Live WebSocket sessions under `/gemini/ws/` and `/ws/` |
@@ -42,7 +43,9 @@ This guide covers the gateway package layout, request admission and response hea
 | `internal/gateway/surface/retained` | Retained provider resources from the `domain/retained` catalog (fine-tuning jobs, vector stores, conversations, containers, evals, Anthropic skills, Gemini cached contents and agents, Vertex tuning jobs), plus `/v1/vector_stores/{id}/search` and `/v1/responses/compact` |
 | `internal/gateway/surface/playground` | Console playground, which runs a route for a caller through `kernel.MemberGeneration` and exposes `Handle` and `Stream` for `cmd/olp` to adapt onto the management API |
 
-Most surface packages follow `surface/anthropic`, exporting one `Register` that takes the kernel, the mux and each collaborator the surface calls itself. Handlers stay on unexported surface types that hold the kernel and those collaborators. `gateway.Register` receives the `kernel.Dependencies` that built the kernel, builds one `pinned.Service` for the surfaces that need it and passes dependencies explicitly in `internal/gateway/gateway.go`. `retained.Register` also takes the retrieval query handler for vector store search. `gateway.Register` passes the pinned service, media bundle, staging and admission to `media.Register`. `gateway.RegisterCode` mounts forwarding when code-mode services are present. The playground wires into management through `playground.New(k *kernel.Server) *Runner`, whose `Handle` and `Stream` methods `cmd/olp` adapts onto the management API mux.
+`cmd/olp` builds a `kernel.Core` from constructor options. The core provides the evaluator used by the tool executor. Once the tool executor and run store exist, `Core.Server` composes them with that same core. No running handler needs to change its workflow configuration. The worker builds a separate core for probes.
+
+`gateway.Register` builds a model catalog and the shared resource HTTP service. It supplies each surface with the stores and collaborators it uses. The inference handler, tool evaluator and playground share the core's admission pool. `gateway.RegisterCode` constructs the code forwarder when its ledger and authorizer are present. The playground uses `playground.New` on the management mux.
 
 The kernel never names a surface or a vendor flag for one. A surface that needs something from a shared step sets a general field on the `Call`, as `PinnedHeaders` carries the Anthropic file header. A kernel step that differs by provider asks the provider's `connectors.Config` or its `domain/vendors` contract, as `ResponsesPath` and `BatchWindowFor` do. The refusal matrix in `internal/gateway/surfaces_test.go` registers the same assembly, so it covers a surface's routes after it moves.
 
@@ -126,7 +129,9 @@ Deferred financial events capture original submission separately from actual HTT
 
 `routing.Select(..., routing.Options)` owns selection policy, constraints, stable ordering and slot budget. Gateway execution and `internal/routes/simulate` consume its `routing.Plan`, while request preparation is supplied explicitly by each operation. Gateway attempt state separates request transmission, upstream acceptance, validated native completion, durable mapping and client visibility. Typed upstream evidence applies uniformly to native and plugin traffic.
 
-Strict contracts are per-target and operation-owned, while transformed preparation owns declared defaults and translation. A gateway `Call` owns authority, deadlines, financial state and the shared attempt loop. Its `routeLeg` owns selection and preparation, and `generationCall` and `unaryCall` own their respective source and operation state. Media lifetimes remain with their existing owner, and code mode runs outside the call in `gateway/code`. A planning session owns selection, delegation and plan adoption across operation adapters. The admitted-attempt lease owns final authority checks, reservations and typed completion. The attempt loop owns retries and fallback.
+The request ID, accounting ID, client address, start time and release are fixed at entry. A client-supplied ID is echoed, while durable usage uses the gateway's own ID. Body measurements and the first binding of a caller credential are separate from that identity. A route transition replaces the prepared requests, affinity, selector, credential generation and remaining route budget together. The original route, request deadline, attempt history and spend survive the transition.
+
+The call's settlement state keeps the attempt facts, leases, workflow debit, capture and deferred HTTP owner. The kernel records one terminal outcome and resolves request leases once, including when several cleanup paths run. Each admitted target has its own hold. A retry can release an unsent hold without releasing a previous attempt's spend. A committed stream never starts a fallback.
 
 The bound exchange owns endpoint validation, authentication, signing, redaction and transmission evidence. A prepared protocol response codec uses the exact dispatched request. The provider response reader adds hosting envelopes, media types and forced-stream aggregation. Guardrails, durable persistence and client delivery remain gateway responsibilities.
 

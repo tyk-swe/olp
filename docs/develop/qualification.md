@@ -87,8 +87,8 @@ compatibility or live-service proof.
 | --- | --- |
 | **V** | [`TestCloudContracts`](../../internal/guardrails/vendor/cloud_test.go), covering six local fake request, auth and verdict contracts. |
 | **B** | [`engine_test.go`](../../internal/guardrails/engine_test.go) and [`registry_test.go`](../../internal/guardrails/registry_test.go), covering bounded built-in detector, engine and `typesafe` workflow fixtures. |
-| **M** | [`guardrails_test.go`](../../internal/gateway/kernel/guardrails_test.go) and [`external_test.go`](../../internal/guardrails/external_test.go), covering `model` and `decision_model` routing, child accounting, deduplication, authorization and recursion checks. |
-| **W** | [`external.go`](../../internal/guardrails/external.go) shared webhook implementation and parallel evaluation fixtures in [`guardrails_test.go`](../../internal/gateway/kernel/guardrails_test.go). |
+| **M** | [`guardrails_test.go`](../../internal/gateway/kernel/guardrails_test.go) and [`runner_test.go`](../../internal/guardrails/external/runner_test.go), covering `model` and `decision_model` routing, child accounting, deduplication, authorization and recursion checks. |
+| **W** | [`runner.go`](../../internal/guardrails/external/runner.go) shared webhook implementation and parallel evaluation fixtures in [`guardrails_test.go`](../../internal/gateway/kernel/guardrails_test.go). |
 | **N** | [`vendor_test.go`](../../internal/guardrails/vendor/vendor_test.go) and family tests in [`vendor`](../../internal/guardrails/vendor), testing native HTTP authentication, phase, request, verdict, replacement and malformed-response contracts locally. |
 | **L** | [`tool_permission_test.go`](../../internal/guardrails/tool_permission_test.go) and [`code_execution_test.go`](../../internal/guardrails/code_execution_test.go), testing local ordered permission rules and executable-code detection. |
 | **S** | [`semantic_test.go`](../../internal/guardrails/semantic_test.go) and gateway regression checks covering bounded embedding batches, cosine comparison, authorization, accounting and recursion. |

@@ -133,7 +133,7 @@ silently selecting one.
 
 A retained resource, such as a stored response, file, batch, continuation or
 video job, is usable only by the key that created it, through a route that key
-may still use. `gateway/kernel/retained.go` answers any other key with 404, and
+may still use. `gateway/refs` scopes lookups to the owner. `gateway/pinned` rechecks the current route and credential, hides inaccessible resources with 404 and
 answers 409 when the provider revision, slot or credential that serves the
 resource is gone.
 

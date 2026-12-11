@@ -61,6 +61,13 @@ synthetic zero initializes a budget.
 ### Cost reservation
 
 Cost estimates use the pinned price list and planned token or media consumption.
+`gateway/quota` counts the dispatches available to each target and takes the
+highest possible cost and charge separately within the remaining attempt
+budget. An explicit rate card can make different targets the most expensive
+by each measure. A fallback grows the reservation by including work already
+sent. The terminal path reconciles observed spend for each owner and refunds
+unused reservations once. A retained page keeps one account per route, so
+an unread pagination candidate never incurs a charge.
 Holds lapse at route deadline plus five minutes and are retired in bounded
 pages, so stalled accounting can cause temporary refusals below displayed spend.
 Accrued balances are authoritative. Pending and expiry reservation keys
