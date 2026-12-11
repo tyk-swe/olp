@@ -4,6 +4,7 @@ package integration_test
 
 import (
 	"cmp"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -546,6 +547,50 @@ func TestStoredResponsesHideProviderIdentifiersContinueOnTheirProviderAndIsolate
 		t.Fatalf("the provider saw %d deletes of the strict response, want only the owner's", len(sent))
 	}
 	strict.call(t, "strict-owner", "GET", "/v1/responses/"+bound.ID, "", "", 404)
+}
+
+func TestBackgroundResponseKeepsOwnerAfterCallerDisconnects(t *testing.T) {
+	t.Parallel()
+	db, _ := harness.Database(t)
+	caller, disconnect := context.WithCancel(t.Context())
+	defer disconnect()
+	var accepted atomic.Bool
+	config := db.Config()
+	config.PrepareConn = func(context.Context, *pgx.Conn) (bool, error) {
+		if accepted.Load() {
+			disconnect()
+		}
+		return true, nil
+	}
+	pool, err := pgxpool.NewWithConfig(t.Context(), config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+	g := newStoredGateway(t, newUsageFixture(t, pool), storedPlan{
+		slug: "queued", model: "responses-model", kind: "azure_openai", operations: []string{"generation"},
+		upstream: &retainedUpstream{replies: func(string, int) map[string]string {
+			accepted.Store(true)
+			return map[string]string{"POST /responses": `{"id":"resp_queued","object":"response","background":true,"status":"queued","model":"responses-model","output":[]}`}
+		}},
+		front: func(served http.Handler) http.Handler {
+			return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				served.ServeHTTP(w, r.WithContext(caller))
+			})
+		},
+	})
+	keyID := g.key(t, "owner")
+	headers, _ := g.send(t, "POST", "/v1/responses", map[string]string{"Authorization": "Bearer owner", "Content-Type": "application/json"},
+		`{"model":"queued","input":"hi","background":true,"store":true}`, http.StatusOK)
+	if caller.Err() == nil {
+		t.Fatal("request was never canceled")
+	}
+	var owner string
+	err = db.QueryRow(t.Context(), `SELECT metadata->'pending_usage'->>'request_id' FROM olp.provider_resources
+		WHERE api_key_id=$1 AND kind='response' AND upstream_id='resp_queued' AND state='queued'`, keyID).Scan(&owner)
+	if err != nil || owner != headers.Get("X-Request-Id") {
+		t.Fatalf("stored usage owner = %q, want %q, error = %v", owner, headers.Get("X-Request-Id"), err)
+	}
 }
 
 func TestMissingStoredResponseReconcilesBackgroundUsage(t *testing.T) {
