@@ -113,7 +113,7 @@ func (f *Forwarder) prepareCodeWebSocket(r *http.Request, release *release.Relea
 	if failure := f.gate.CheckKeyAddress(r, permit.Authority); failure != nil {
 		return handshake, code.Refuse(failure.Status, "code_ip_not_allowed")
 	}
-	target, err := resolveCodeTarget(release.Snapshot(), route, permit.Account.ProviderID, inbound, adapter.WebSocket)
+	target, err := resolveCodeTarget(release.Snapshot(), route, permit.Account.ProviderID, permit.Pin.TargetModel, inbound, adapter.WebSocket)
 	if err != nil {
 		return handshake, err
 	}

@@ -79,8 +79,12 @@ func Generate(route code.Route, offers Offers, in Request) (code.ClientConfigura
 	version, format, configuration, renderErr := func() (string, string, string, error) {
 		switch client {
 		case codeadapter.ClientCodex:
-			_, paid := offers.paidProtocol(route, model, client)
-			return codex.ClientVersion, "toml", codexConfiguration(baseURL, model, !paid), nil
+			websockets := slices.ContainsFunc(catalog, func(entry code.Model) bool {
+				return entry.ID == model && slices.ContainsFunc(entry.Capabilities, func(capability code.ModelCapability) bool {
+					return capability.Path == "responses" && slices.Contains(capability.Transports, "websocket")
+				})
+			})
+			return codex.ClientVersion, "toml", codexConfiguration(baseURL, model, websockets), nil
 		case codeadapter.ClientClaudeCode:
 			if platform == "windows" {
 				return codeadapter.ClaudeCodeVersion, "powershell", claudeCodePowerShellConfiguration(baseURL, model, *plan, *small), nil
@@ -93,7 +97,7 @@ func Generate(route code.Route, offers Offers, in Request) (code.ClientConfigura
 		return "", "", "", nil
 	}()
 	file, nativeInstructions := platformInstructions(client, platform)
-	instructions := nativeInstructions + routeInstructions(route, client, adapters)
+	instructions := nativeInstructions + routeInstructions(route, adapters)
 	out := code.ClientConfiguration{
 		Models: catalog,
 		PaidModels: slices.Collect(func(yield func(string) bool) {
@@ -184,20 +188,12 @@ func platformInstructions(client, platform string) (*string, string) {
 	return nil, ""
 }
 
-func routeInstructions(route code.Route, client string, adapters []code.Adapter) string {
+func routeInstructions(route code.Route, adapters []code.Adapter) string {
 	return func() string {
-		if route.ChatToAntigravity && slices.Contains(adapters, code.AdapterAntigravity) {
-			return " This published route enables the controlled Antigravity Gemini target for Chat text and function tools over HTTP/SSE. Signed thought state, reasoning controls, media and server tools are refused. Client identity and prompt compatibility remain disabled. Current-model tool acceptance and live subscription qualification remain pending."
+		if !route.Translates() || len(adapters) == 0 {
+			return ""
 		}
-		return ""
-	}() + func() string {
-		if client == codeadapter.ClientOpenCode && route.ChatToCodex && slices.Contains(adapters, code.AdapterCodex) {
-			return " This published route explicitly translates Chat text and function tool workflows through Codex Responses. Reasoning effort values none, minimal, low, medium, high, xhigh and max map to Responses. Signed reasoning, media, server-owned state and unsupported required semantics are refused. Identity compatibility requires its independent opt-in. Current OpenCode client and live subscription acceptance remain unqualified."
-		}
-		if client == codeadapter.ClientClaudeCode && route.MessagesToCodex && slices.Contains(adapters, code.AdapterCodex) {
-			return " This published route enables Messages text and tool use through Codex accounts. Explicit low, medium, high, xhigh and max reasoning effort is supported. Numeric reasoning budgets have no exact Responses representation. Signed thinking, beta features and other unsupported required semantics are refused. Prompt text is preserved, and identity and prompt compatibility remain disabled."
-		}
-		return ""
+		return " This published route translates between client protocols over HTTP. Models whose subscription speaks another protocol are served through the shared transformed-route codecs, offered hosted tools are dropped, and reasoning levels map to the nearest level the upstream declares. Live subscription acceptance of translated traffic remains unqualified."
 	}() + func() string {
 		if route.ModelRewriting {
 			return " Outside configured model pools, published aliases rewrite only model identifiers to their exact native targets. Existing conversations retain their pinned targets while authorized."

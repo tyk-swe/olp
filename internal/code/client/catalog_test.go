@@ -162,3 +162,45 @@ func TestGenerateRejectsGatewayURLQueries(t *testing.T) {
 		})
 	}
 }
+
+func TestTranslatedClaudeClientConfigurations(t *testing.T) {
+	t.Parallel()
+	route := code.Route{Enabled: true, RevisionID: "revision", Slug: "coding", Translation: true, Models: []string{"claude-model", "codex-model"}}
+	offers := Offers{{Adapter: code.AdapterClaude, Models: []string{"claude-model"}}, {Adapter: code.AdapterCodex, Models: []string{"codex-model"}}}
+	codex, err := Generate(route, offers, Request{Client: adapter.ClientCodex, Model: "claude-model", GatewayURL: "http://localhost"})
+	if err != nil || !strings.Contains(codex.Configuration, "supports_websockets = false") {
+		t.Fatalf("Codex configuration = %q, error = %v", codex.Configuration, err)
+	}
+	openCode, err := Generate(route, offers, Request{Client: adapter.ClientOpenCode, Model: "claude-model", GatewayURL: "http://localhost"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var document struct {
+		Model    string
+		Provider map[string]json.RawMessage
+	}
+	if err := json.Unmarshal([]byte(openCode.Configuration), &document); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := document.Provider["olp-claude"]; !ok || document.Model != "olp-claude/claude-model" {
+		t.Fatalf("OpenCode configuration = %s", openCode.Configuration)
+	}
+	goRoute := code.Route{Enabled: true, RevisionID: "revision", Slug: "coding", Translation: true, Models: []string{"glm-model"}}
+	if _, err := Generate(goRoute, Offers{{Adapter: code.AdapterOpenCodeGo, Models: []string{"glm-model"}}}, Request{Client: adapter.ClientClaudeCode, Model: "glm-model", GatewayURL: "http://localhost"}); err != nil {
+		t.Fatalf("Claude Code for an OpenCode Go Chat model: %v", err)
+	}
+}
+
+func TestRouteInstructionsDescribeEveryPublishedPolicy(t *testing.T) {
+	t.Parallel()
+	route := code.Route{Enabled: true, RevisionID: "revision", Slug: "coding", ModelRewriting: true, Aliases: map[string]string{"fast": "codex-model"}, ModelPools: map[string][]string{"codex-model": {"other-model"}}, Models: []string{"codex-model", "other-model"}}
+	generated, err := Generate(route, Offers{{Adapter: code.AdapterCodex, Models: []string{"codex-model", "other-model"}}}, Request{Client: adapter.ClientCodex, Model: "codex-model", GatewayURL: "http://localhost"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, policy := range []string{"aliases rewrite", "model pools permit"} {
+		if !strings.Contains(generated.Instructions, policy) {
+			t.Errorf("instructions %q miss %q", generated.Instructions, policy)
+		}
+	}
+}

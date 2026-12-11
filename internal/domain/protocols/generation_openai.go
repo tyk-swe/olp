@@ -150,6 +150,10 @@ func decodeResponsesInputItem(v json.RawMessage, p string, c *Generation) error 
 		item.take("id")
 		item.take("status")
 		tc := wire.ToolCall{ID: str(item.take("call_id")), Name: str(item.take("name")), Arguments: str(item.take("arguments"))}
+		if last := len(c.Messages) - 1; last >= 0 && c.Messages[last].Role == "assistant" {
+			c.Messages[last].Calls = append(c.Messages[last].Calls, tc)
+			break
+		}
 		c.Messages = append(c.Messages, Message{Role: "assistant", Calls: []wire.ToolCall{tc}})
 	case "function_call_output":
 		item.take("id")

@@ -16,7 +16,7 @@
     poolName = $bindable(),
     poolKind = $bindable<CodePool['kind']>(),
     keyIds = $bindable<string[]>(),
-    chatToAntigravity = $bindable(false),
+    translation = $bindable(false),
     requiresAntigravityOptIn = false,
     poolKindLocked = false,
     slugLocked = false,
@@ -35,7 +35,7 @@
     poolName: string;
     poolKind: CodePool['kind'];
     keyIds: string[];
-    chatToAntigravity?: boolean;
+    translation?: boolean;
     requiresAntigravityOptIn?: boolean;
     poolKindLocked?: boolean;
     slugLocked?: boolean;
@@ -136,19 +136,18 @@
     </fieldset>
   {/if}
 
-  {#if requiresAntigravityOptIn}
-    <div class="form-field">
-      <CheckField
-        label="Enable Chat Completions translation through Antigravity"
-        bind:checked={chatToAntigravity}
-        disabled={busy || publishPending}
-      />
-      <small>
-        Required for Antigravity Gemini models over Chat Completions. Applies the Antigravity compatibility profile;
-        media and signed reasoning are refused.
-      </small>
-    </div>
-  {/if}
+  <div class="form-field">
+    <CheckField
+      label="Translate between client protocols"
+      bind:checked={translation}
+      disabled={busy || publishPending}
+    />
+    <small>
+      {requiresAntigravityOptIn
+        ? 'Required for clients to use this Antigravity route. Requests and replies are translated over HTTP.'
+        : 'Lets every coding client use this route when the subscription speaks another protocol. Requests and replies are translated over HTTP.'}
+    </small>
+  </div>
 
   {#if error}
     <p class="field-error" role="alert">{error}</p>

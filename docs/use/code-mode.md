@@ -13,7 +13,7 @@ Each code account belongs to a subscription adapter derived from its provider's 
 | --- | --- | --- | --- | --- |
 | Codex | [`codex`](../../internal/code/auth/codex/plugin/README.md) (`codex-subscription`) | `responses`, `responses/compact`, WS `responses` | `https://chatgpt.com/backend-api/codex` (`responses`, `responses/compact`) | Codex CLI |
 | Claude subscription | [`claude`](../../internal/code/auth/claude/plugin/README.md) (`claude-subscription`) | `v1/messages` | `https://api.anthropic.com` (`v1/messages`) | Claude Code |
-| Antigravity | [`antigravity`](../../internal/code/auth/antigravity/plugin/README.md) (`antigravity-subscription`) | `v1/chat/completions` (when `chat_to_antigravity` enabled) | `https://daily-cloudcode-pa.googleapis.com` (`v1internal:generateContent`, `:streamGenerateContent`) | OpenCode |
+| Antigravity | [`antigravity`](../../internal/code/auth/antigravity/plugin/README.md) (`antigravity-subscription`) | `v1/chat/completions` (when `translation` is enabled) | `https://daily-cloudcode-pa.googleapis.com` (`v1internal:generateContent`, `:streamGenerateContent`) | OpenCode |
 | OpenCode Go | [`opencode-go`](../../internal/code/plans/opencode-go/README.md) (`opencode-go`) | `v1/chat/completions`, `v1/messages`, `v1/responses` | `https://opencode.ai/zen/go/v1` (alternate bases `https://opencode.ai/inference/go/openai/v1` and `https://opencode.ai/inference/go/anthropic`) | OpenCode, Claude Code |
 | GLM Coding Plan | [`zai-coding`](../../internal/code/plans/zai-coding/README.md) (`zai-coding-plan`, `bigmodel-coding-plan`) | `v1/messages`, `v1/chat/completions` | `api.z.ai/api` or `open.bigmodel.cn/api` (`anthropic/v1/messages`, `coding/paas/v4/chat/completions`) | Claude Code, OpenCode |
 | MiniMax M Plan | [`minimax-plan`](../../internal/code/plans/minimax-plan/README.md) (`minimax-plan`, `minimax-plan-cn`) | `v1/messages`, `v1/chat/completions` | `api.minimax.io` or `api.minimax.cn` (`anthropic/v1/messages`, `v1/chat/completions`) | Claude Code, OpenCode |
@@ -37,9 +37,9 @@ A pool may hold accounts of several adapters, and a route may list models from a
 
 | Client | Paths used | Models reachable on a mixed route |
 | --- | --- | --- |
-| Claude Code | `v1/messages` | Claude, GLM, MiniMax, Kimi, Qwen, OpenCode Go Messages models, Codex (with `messages_to_codex`), streaming paid Messages targets |
-| OpenCode | `v1/chat/completions`, `v1/messages`, `v1/responses` | All coding plans, all OpenCode Go models, Codex (`chat_to_codex` -> `olp-codex`), Antigravity `gemini-*` (`chat_to_antigravity` -> `olp-antigravity`), streaming paid targets |
-| Codex CLI | `responses`, `responses/compact` | Codex subscription models (HTTP/WS) and streaming paid Responses targets (HTTP only) |
+| Claude Code | `v1/messages` | Claude, GLM, MiniMax, Kimi, Qwen, OpenCode Go Messages models, streaming paid Messages targets, and with `translation` every other subscription model |
+| OpenCode | `v1/chat/completions`, `v1/messages`, `v1/responses` | All coding plans, all OpenCode Go models, streaming paid targets, and with `translation` Codex (`olp-codex`), Claude (`olp-claude`) and Antigravity `gemini-*` (`olp-antigravity`) |
+| Codex CLI | `responses`, `responses/compact` | Codex subscription models (HTTP/WS), streaming paid Responses targets (HTTP only), and with `translation` every other subscription model (HTTP only) |
 
 ## Operator workflow
 
@@ -84,12 +84,27 @@ Setting `initial_recovery_attempts` to 1 or 2 (default 0) permits bounded retrie
 
 ### Cross-protocol translation and identity policies
 
-All translation and identity options are disabled by default and frozen per published route revision:
+Translation and identity options are disabled by default and frozen per published route revision.
 
-- **Translate Messages through Codex (for Claude Code)** (`messages_to_codex: true`): Translates HTTP `v1/messages` text/tool calls (including `?beta=true` removal and `output_config.effort` mapping) onto Codex Responses with Codex shaping (drops `max_tokens` and `is_error`; refuses signed thinking, opaque state, media, beta headers, stop sequences).
-- **Translate Chat through Codex (for OpenCode)** (`chat_to_codex: true`): Translates HTTP `v1/chat/completions` text/function tools onto Codex Responses under generated OpenCode provider `olp-codex` (drops `max_completion_tokens`/`max_tokens`; refuses signed/opaque reasoning, media, named messages, server state).
-  - For both Codex translations, token-rate reservations read the target model's `max_output_tokens` (falling back to `context_length`), refusing with `code_output_limit_unavailable` if neither is set and a token limit applies.
-- **Translate Chat through Antigravity** (`chat_to_antigravity: true`): Translates OpenCode Chat Completions for `gemini-*` models onto Antigravity `v1internal:generateContent` / `:streamGenerateContent` (`olp-antigravity`). Single-candidate text and function tools only; refuses thought-signature responses with `code_upstream_unsupported_state`.
+**Translate between client protocols** (`translation: true`) lets a client reach a model whose account speaks another protocol. Within one account, a native endpoint always wins over translation. Across accounts, every account that serves the model natively or through translation is eligible, and the usual pool ordering picks among them. Translation runs over HTTP only. WebSocket Responses and `responses/compact` stay native, and generated Codex CLI configuration sets `supports_websockets = false` for translated models.
+
+| Client path | Translated upstreams, in preference order |
+| --- | --- |
+| `responses`, `v1/responses` | Same-protocol endpoint on another path, Messages, Chat, Antigravity Gemini |
+| `v1/messages` | Responses (including Codex), Chat, Antigravity Gemini |
+| `v1/chat/completions` | Messages, Responses (including Codex), Antigravity Gemini |
+
+Requests and replies go through the same codecs as `transformed` gateway routes, so text, images, documents, function tools, tool results and structured output translate as described in [What translation drops or refuses](compatibility.md#what-translation-drops-or-refuses). Code mode adds these rules.
+
+- **Refused** with `422 code_translation_unsupported_semantics`: Anthropic server tools (`web_search_*`, `web_fetch_*`, `code_execution_*`), a `tool_choice` that forces a Responses hosted tool, Chat `n` other than 1, `previous_response_id`, `conversation`, `X-Codex-Turn-State` and request trailers.
+- **Dropped** because they carry no model semantics or no other protocol can express them: `service_tier`, `store`, `include`, `client_metadata`, `metadata`, `user`, `safety_identifier`, `prompt_cache_key`, `prompt_cache_retention`, the Messages `?beta=true` query, the client's `Anthropic-Beta` tokens and Anthropic `context_management`. Offered Responses hosted tools (`web_search*`, `file_search`, `local_shell`, `computer_use*` and the like) and `namespace` tool groups are left out, so the model only sees function and freeform tools. `text.verbosity` is kept on Responses upstreams and dropped elsewhere. `parallel_tool_calls` is dropped for Antigravity Gemini, which cannot express it.
+- **Codex freeform tools** such as `apply_patch` (`type: "custom"`) become function tools with one string `input` parameter whose description carries the tool's grammar, and `custom_tool_call` history becomes function calls. Replies map calls to those tools back to `custom_tool_call` items, so Codex CLI applies patches as it does natively.
+- **Reasoning controls** map to the nearest level the upstream declares that is not above the request, or the lowest declared level when none is below. An Anthropic `thinking.budget_tokens` heading to another protocol first maps to a level (below 4096 `low`, below 16384 `medium`, below 32768 `high`, otherwise `xhigh`) unless the request also sets an explicit effort, which wins.
+- **Output limits**: Messages upstreams require `max_tokens`. A missing limit is filled from the target model's `max_output_tokens`, then `context_length`, and otherwise 32000, the limit Claude Code itself sends. Token-rate reservations for a translated request reserve the caller's cap when the upstream keeps it and the filled limit otherwise. A rate-limited connection to a Chat, Responses or Gemini upstream refuses with `503 code_output_limit_unavailable` when the model has no output metadata.
+- **Private reasoning state** (Codex encrypted reasoning, Claude thinking signatures, Gemini thought signatures) is not carried between turns yet. Gemini function-call history uses the codec's signature bypass.
+
+OpenCode reaches an adapter that has no native OpenCode provider through a generated Chat provider named `olp-<adapter>`, such as `olp-codex`, `olp-claude` or `olp-antigravity`. Claude Code and Codex CLI use their normal generated configuration.
+
 - **Enable Codex CLI identity compatibility** (`codex_cli_identity: true`): Opts native Codex HTTP and WebSocket traffic into Codex CLI compatibility shaping (headers and body normalization). Attempt diagnostics record `codex_cli_identity_enabled`.
 
 ### Paid API targets and paid fallback

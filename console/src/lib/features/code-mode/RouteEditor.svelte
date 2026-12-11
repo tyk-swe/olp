@@ -64,10 +64,8 @@
   let aliases = $state<AliasRow[]>(aliasesToRows(initial?.aliases));
   let modelPools = $state<ModelPoolRow[]>(modelPoolsToRows(initial?.model_pools));
   let recoveryAttempts = $state(initial?.initial_recovery_attempts ?? 0);
-  let chatToCodex = $state(initial?.chat_to_codex ?? false);
-  let messagesToCodex = $state(initial?.messages_to_codex ?? false);
+  let translation = $state(initial?.translation ?? false);
   let codexCLIIdentity = $state(initial?.codex_cli_identity ?? false);
-  let chatToAntigravity = $state(initial?.chat_to_antigravity ?? false);
   let research = $state(!!initial?.tools);
   let researchAccount = $state(initial?.tools?.account_id ?? '');
   let researchServices = $state<CodeResearchService[]>(initial?.tools?.services ?? [...CODE_RESEARCH_SERVICES]);
@@ -83,10 +81,6 @@
   const poolModelSuggestions = $derived(poolModels(selectedPool, accounts));
   const selectedAdapters = $derived(poolAdapters(selectedPool, accounts));
   const hasCodex = $derived(selectedAdapters.includes('codex'));
-  const hasAntigravity = $derived(selectedAdapters.includes('antigravity'));
-  const showTranslationSection = $derived(
-    hasCodex || hasAntigravity || chatToCodex || messagesToCodex || codexCLIIdentity || chatToAntigravity
-  );
   const researchAccounts = $derived(
     accounts.filter(
       (account) =>
@@ -129,10 +123,8 @@
       aliases,
       modelPools,
       recoveryAttempts,
-      chatToCodex,
-      messagesToCodex,
+      translation,
       codexCLIIdentity,
-      chatToAntigravity,
       research,
       researchAccount,
       researchAccounts,
@@ -250,21 +242,9 @@
 
     <CheckField label="Enabled in next publication" bind:checked={enabled} />
 
-    {#if showTranslationSection}
-      <Advanced
-        label="Protocol translation & compatibility"
-        open={chatToCodex || messagesToCodex || codexCLIIdentity || chatToAntigravity}
-      >
-        <CodePublicationOptIns
-          bind:chatToCodex
-          bind:messagesToCodex
-          bind:chatToAntigravity
-          bind:codexCLIIdentity
-          {hasCodex}
-          {hasAntigravity}
-        />
-      </Advanced>
-    {/if}
+    <Advanced label="Protocol translation & compatibility" open={translation || codexCLIIdentity}>
+      <CodePublicationOptIns bind:translation bind:codexCLIIdentity {hasCodex} />
+    </Advanced>
 
     {#if showResearchSection}
       <Advanced label="Research tools (Z.ai MCP)" open={research}>

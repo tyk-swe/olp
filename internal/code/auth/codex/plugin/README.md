@@ -152,14 +152,13 @@ attempts for portable HTTP requests after a proven HTTP 401
 client. Accepted work, partial output, transport failures, WebSocket-owned
 trees and non-portable state are never replayed.
 
-Two independent route opt-ins expose Codex accounts to other coding clients
-through the Codex Responses transport after publication. Setting
-`messages_to_codex: true` enables HTTP `v1/messages` text and tool translation
-for Claude Code. Setting `chat_to_codex: true` enables HTTP
-`v1/chat/completions` text and function-tool translation for OpenCode under the
-`olp-codex` provider. Both policies default to disabled and refuse unsupported semantics such as
-signed or opaque reasoning, media and server-owned state. Either policy applies
-the Codex compatibility shaping documented in code mode.
+The route `translation` policy exposes Codex accounts to Claude Code and
+OpenCode after publication. Claude Code reaches Codex models over HTTP
+`v1/messages`, and OpenCode reaches them over HTTP `v1/chat/completions` under
+the `olp-codex` provider. Translated requests apply the Codex compatibility
+shaping documented in code mode, and the
+[code mode guide](../../../../../docs/use/code-mode.md#cross-protocol-translation-and-identity-policies)
+lists what translation drops and refuses.
 
 ## Integrated composition
 

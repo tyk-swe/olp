@@ -74,7 +74,7 @@ dispatch to `v1internal:streamGenerateContent` with `alt=sse`, authorized with
 bearer `Authorization`.
 
 The controlled target requires the route administrator to enable
-`chat_to_antigravity` (**Translate Chat through Antigravity** in the route
+`translation` (**Translate between client protocols** in the route
 editor) and publish the route. Generated OpenCode configuration declares
 eligible models under `olp-antigravity`, using the existing Chat Completions
 ingress (`v1/chat/completions`) with `@ai-sdk/openai-compatible`. The internal
@@ -83,11 +83,13 @@ target wraps canonical Gemini requests in the Cloud Code Assist
 model IDs are eligible for this target, which is a routing restriction rather
 than a current model inventory or live acceptance claim.
 
-The supported controlled combination is OpenCode Chat Completions, one
-candidate, text and function tools, over HTTP unary or SSE. Request aliases
-require the independent model rewriting policy. Responses, Messages, WebSocket,
-public Gemini ingress, images, audio, server tools, reasoning controls and
-signed thought state are unsupported. The gateway's Antigravity compatibility
+With `translation` published, Claude Code Messages, Codex CLI Responses and
+OpenCode Chat Completions reach this target over HTTP unary or SSE with one
+candidate. Requests translate through the shared Gemini codec, so text, images,
+documents and function tools follow the gateway's transformed-route rules.
+Request aliases require the independent model rewriting policy. WebSocket,
+public Gemini ingress, server tools and signed thought state are unsupported.
+The gateway's Antigravity compatibility
 profile shapes the Cloud Code Assist envelope and rewrites recognized phrases
 that identify another coding client. The
 gateway settles observed Gemini terminal usage independently of whether the

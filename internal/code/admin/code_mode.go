@@ -39,8 +39,6 @@ type codeRoute struct {
 type codeRouteListItem struct {
 	Adapters                json.RawMessage `json:"adapters"`
 	Aliases                 json.RawMessage `json:"aliases,omitempty"`
-	ChatToAntigravity       json.RawMessage `json:"chat_to_antigravity,omitempty"`
-	ChatToCodex             json.RawMessage `json:"chat_to_codex,omitempty"`
 	CodexCLIIdentity        json.RawMessage `json:"codex_cli_identity,omitempty"`
 	Enabled                 bool            `json:"enabled"`
 	ETag                    string          `json:"etag"`
@@ -48,7 +46,6 @@ type codeRouteListItem struct {
 	ID                      string          `json:"id"`
 	InitialRecoveryAttempts json.RawMessage `json:"initial_recovery_attempts,omitempty"`
 	MaxBodyBytes            json.RawMessage `json:"max_body_bytes,omitempty"`
-	MessagesToCodex         json.RawMessage `json:"messages_to_codex,omitempty"`
 	ModelPools              json.RawMessage `json:"model_pools,omitempty"`
 	ModelRewriting          json.RawMessage `json:"model_rewriting,omitempty"`
 	Models                  json.RawMessage `json:"models"`
@@ -62,32 +59,30 @@ type codeRouteListItem struct {
 	RevisionID              string          `json:"revision_id"`
 	Slug                    string          `json:"slug"`
 	Tools                   json.RawMessage `json:"tools,omitempty"`
+	Translation             json.RawMessage `json:"translation,omitempty"`
 }
 
 func (a *API) codeRoutes(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
-	return List(a.server, r, p, func(item codeRouteListItem) string { return item.ID }, `SELECT `+adapter.SQLAdapters("v.connections")+`,x.draft->'aliases',x.draft->'chat_to_antigravity',
-	x.draft->'chat_to_codex',x.draft->'codex_cli_identity',(x.draft->>'enabled')::boolean,
+	return List(a.server, r, p, func(item codeRouteListItem) string { return item.ID }, `SELECT `+adapter.SQLAdapters("v.connections")+`,x.draft->'aliases',x.draft->'codex_cli_identity',(x.draft->>'enabled')::boolean,
 	x.etag::text,`+codeRouteDraftDiffSQL+`,x.draft->>'id',
-	x.draft->'initial_recovery_attempts',x.draft->'max_body_bytes',x.draft->'messages_to_codex',
+	x.draft->'initial_recovery_attempts',x.draft->'max_body_bytes',
 	x.draft->'model_pools',x.draft->'model_rewriting',x.draft->'models',
 	x.draft->'paid_fallback_targets',x.draft->'paid_participation',x.draft->'paid_targets',
 	x.draft->>'pool_id',x.draft->>'project_id',to_json(v.published_at)#>>'{}',
-	coalesce(v.revision,0),coalesce(v.id::text,''),x.draft->>'slug',x.draft->'tools'
+	coalesce(v.revision,0),coalesce(v.id::text,''),x.draft->>'slug',x.draft->'tools',x.draft->'translation'
 	FROM olp.code_routes x LEFT JOIN olp.code_route_revisions v ON v.id=x.latest_revision_id`)
 }
 
 type CodeRouteInput struct {
 	CodexCLIIdentity        bool                       `json:"codex_cli_identity"`
 	PaidFallbackTargets     map[string]code.PaidTarget `json:"paid_fallback_targets"`
-	ChatToAntigravity       bool                       `json:"chat_to_antigravity"`
+	Translation             bool                       `json:"translation"`
 	PaidParticipation       bool                       `json:"paid_participation"`
 	PaidTargets             map[string]code.PaidTarget `json:"paid_targets"`
 	ModelPools              map[string][]string        `json:"model_pools"`
 	InitialRecoveryAttempts int                        `json:"initial_recovery_attempts"`
 	ModelRewriting          bool                       `json:"model_rewriting"`
 	Aliases                 map[string]string          `json:"aliases"`
-	ChatToCodex             bool                       `json:"chat_to_codex,omitempty"`
-	MessagesToCodex         bool                       `json:"messages_to_codex"`
 	Tools                   *code.ResearchTools        `json:"tools"`
 	MaxBodyBytes            *int64                     `json:"max_body_bytes,omitempty"`
 	ProjectID               string                     `json:"project_id"`
@@ -231,7 +226,7 @@ func SaveCodeRoute(ctx context.Context, tx pgx.Tx, p authz.Principal, id, etag s
 	if err := p.Project(&in.ProjectID, authz.Change); err != nil {
 		return nil, err
 	}
-	out := code.Route{ChatToAntigravity: in.ChatToAntigravity, PaidParticipation: in.PaidParticipation, PaidTargets: in.PaidTargets, PaidFallbackTargets: in.PaidFallbackTargets, ModelPools: in.ModelPools, InitialRecoveryAttempts: in.InitialRecoveryAttempts, Aliases: in.Aliases, ModelRewriting: in.ModelRewriting, CodexCLIIdentity: in.CodexCLIIdentity, ChatToCodex: in.ChatToCodex, MessagesToCodex: in.MessagesToCodex, Tools: in.Tools, MaxBodyBytes: in.MaxBodyBytes, ID: id, ProjectID: in.ProjectID, Slug: in.Slug, PoolID: in.PoolID, Models: in.Models, Enabled: in.Enabled, ETag: etag}
+	out := code.Route{Translation: in.Translation, PaidParticipation: in.PaidParticipation, PaidTargets: in.PaidTargets, PaidFallbackTargets: in.PaidFallbackTargets, ModelPools: in.ModelPools, InitialRecoveryAttempts: in.InitialRecoveryAttempts, Aliases: in.Aliases, ModelRewriting: in.ModelRewriting, CodexCLIIdentity: in.CodexCLIIdentity, Tools: in.Tools, MaxBodyBytes: in.MaxBodyBytes, ID: id, ProjectID: in.ProjectID, Slug: in.Slug, PoolID: in.PoolID, Models: in.Models, Enabled: in.Enabled, ETag: etag}
 	adapters := []code.Adapter{}
 	var matches bool
 	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM olp.code_pools WHERE id=$1 AND project_id=$2)`, in.PoolID, in.ProjectID).Scan(&matches); err != nil {
@@ -421,7 +416,7 @@ func (in CodeRouteInput) Validated() (CodeRouteInput, error) {
 	if fallbackError != nil {
 		return CodeRouteInput{}, fallbackError
 	}
-	normalized := CodeRouteInput{ProjectID: parsed[0], Slug: in.Slug, PoolID: parsed[1], Models: in.Models, Enabled: in.Enabled, ChatToAntigravity: in.ChatToAntigravity, PaidParticipation: in.PaidParticipation, PaidTargets: paidTargets, PaidFallbackTargets: fallbackTargets, ModelPools: in.ModelPools, InitialRecoveryAttempts: in.InitialRecoveryAttempts, ModelRewriting: in.ModelRewriting, Aliases: in.Aliases, CodexCLIIdentity: in.CodexCLIIdentity, ChatToCodex: in.ChatToCodex, MessagesToCodex: in.MessagesToCodex, Tools: tools, MaxBodyBytes: in.MaxBodyBytes}
+	normalized := CodeRouteInput{ProjectID: parsed[0], Slug: in.Slug, PoolID: parsed[1], Models: in.Models, Enabled: in.Enabled, Translation: in.Translation, PaidParticipation: in.PaidParticipation, PaidTargets: paidTargets, PaidFallbackTargets: fallbackTargets, ModelPools: in.ModelPools, InitialRecoveryAttempts: in.InitialRecoveryAttempts, ModelRewriting: in.ModelRewriting, Aliases: in.Aliases, CodexCLIIdentity: in.CodexCLIIdentity, Tools: tools, MaxBodyBytes: in.MaxBodyBytes}
 	return normalized, normalized.validate()
 }
 

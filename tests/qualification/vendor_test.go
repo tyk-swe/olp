@@ -4,6 +4,7 @@ package qualification_test
 
 import (
 	"bufio"
+	"cmp"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -20,6 +21,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	codewire "github.com/tyk-swe/olp/internal/code/wire"
 )
 
 const (
@@ -46,7 +49,9 @@ func refuseVendor(w http.ResponseWriter, status int, body string) {
 
 func decodeVendor(w http.ResponseWriter, r *http.Request, errBody string) (vendorRequest, bool) {
 	var request vendorRequest
-	if err := json.NewDecoder(r.Body).Decode(&request); err != nil || request.Model != vendorModel {
+	raw, readErr := io.ReadAll(r.Body)
+	body, decodeErr := codewire.Decode(raw, r.Header.Get("Content-Encoding"), codewire.MaxBody)
+	if err := cmp.Or(readErr, decodeErr, json.Unmarshal(body, &request)); err != nil || request.Model != vendorModel {
 		refuseVendor(w, http.StatusNotFound, errBody)
 		return vendorRequest{}, false
 	}

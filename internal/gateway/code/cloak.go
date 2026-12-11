@@ -66,13 +66,13 @@ func fingerprintConfig(profile cloak.Profile, headerOrder func(string, string) [
 func (a *codeAttempt) cloakRequest(r *http.Request, payload codePayload, isWS, compressZstd bool) (cloak.CloakedRequest, error) {
 	if a.cloakProfile == "" || a.cloakProfile == cloak.ProfileNone {
 		return cloak.CloakedRequest{
-			Headers: a.headers(r.Header),
+			Headers: clientHeaders(a.headers(r.Header), payload.translated),
 			Query:   payload.query,
 			Body:    payload.body,
 		}, nil
 	}
 	vendor, _ := adapter.Lookup(a.adapter)
-	baseHeaders := wire.ForwardHeaders(r.Header, true)
+	baseHeaders := clientHeaders(wire.ForwardHeaders(r.Header, true), payload.translated)
 	input := cloak.RequestInput{
 		Profile:          a.cloakProfile,
 		Method:           r.Method,
@@ -102,6 +102,15 @@ func (a *codeAttempt) cloakRequest(r *http.Request, payload codePayload, isWS, c
 	}
 	mergeAuthHeaders(cloaked.Headers, a.auth.Headers, a.cloakProfile)
 	return cloaked, nil
+}
+
+func clientHeaders(headers http.Header, translated bool) http.Header {
+	if !translated {
+		return headers
+	}
+	kept := headers.Clone()
+	kept.Del("Anthropic-Beta")
+	return kept
 }
 
 func mergeAuthHeaders(dst, auth http.Header, profile cloak.Profile) {

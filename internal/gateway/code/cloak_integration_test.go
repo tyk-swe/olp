@@ -452,9 +452,9 @@ func TestAntigravityCloakEnvelopeProtoOrderRewordingAndTOSDeactivation(t *testin
 
 	chatBody := []byte(`{"model":"gemini-2.5-pro","messages":[{"role":"system","content":"x-anthropic-billing-header: cc_version=2.1; cch=abc\nYou are OpenCode."},{"role":"user","content":"Hello"}]}`)
 	req := httptest.NewRequest(http.MethodPost, "http://olp.local/code/team/v1/chat/completions", bytes.NewReader(chatBody))
-	payload, err := codeTranslateAntigravity(chatBody, req, "gemini-2.5-pro", "proj-ag")
+	payload, err := buildCodePayload(attempt, req, codeIngress{protocol: code.ProtocolChat}, chatBody, chatBody)
 	if err != nil {
-		t.Fatalf("codeTranslateAntigravity: %v", err)
+		t.Fatalf("buildCodePayload: %v", err)
 	}
 	cloaked, err := attempt.cloakRequest(req, payload, false, false)
 	if err != nil {
@@ -1017,5 +1017,41 @@ func TestInspectUpstreamStatusStalledBodyAndCompressedInitialRecovery(t *testing
 	_ = recResp.Body.Close()
 	if err != nil || !bytes.Equal(preserved, rawGzip) {
 		t.Fatalf("recover mutated compressed response body: err=%v len=%d want=%d", err, len(preserved), len(rawGzip))
+	}
+}
+
+func TestTranslatedPlanMessagesHeadersAndRateLimitEnvelope(t *testing.T) {
+	vendor, _ := adapter.Lookup(code.AdapterZAICoding)
+	endpoint, _ := vendor.Endpoint("v1/messages")
+	address, _ := vendor.Address(plans.ZAIProfile)
+	attempt := &codeAttempt{attemptSpec: attemptSpec{
+		adapter: code.AdapterZAICoding, cloakProfile: cloak.ProfileZhipuGLM, forwarder: newTestForwarder(&fakeCodeLedger{}, &fakeRuntime{}, time.Now()),
+		permit:   sessions.Permit{Account: code.Account{ID: "acct-glm"}, Attempt: code.Attempt{ID: "att-glm"}},
+		config:   routing.Configuration{Identity: config.Identity[string]{Kind: "plugin", AuthMode: "grant", ProfileID: plans.ZAIProfile, Endpoint: address}},
+		endpoint: endpoint, model: "glm-5", publicModel: "glm-5",
+	}, observer: codeObserver(endpoint, 1)}
+	body := []byte(`{"model":"glm-5","stream":true,"input":"hello"}`)
+	r := httptest.NewRequest(http.MethodPost, "http://olp.local/code/team/responses", bytes.NewReader(body))
+	r.Header.Set("Anthropic-Beta", "client-beta")
+	payload, err := buildCodePayload(attempt, r, codeIngress{protocol: code.ProtocolResponses}, body, body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cloaked, err := attempt.cloakRequest(r, payload, false, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	request, err := buildCodeHTTPRequest(t.Context(), r, attempt, payload, cloaked, true, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if request.Header.Get("Anthropic-Version") != anthropicMessagesVersion || request.Header.Get("Anthropic-Beta") != "" {
+		t.Fatalf("translated plan headers = %v", request.Header)
+	}
+	reply := &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {"application/json"}}, Body: io.NopCloser(strings.NewReader(`{"success":false,"code":1302,"msg":"rate limit exceeded"}`))}
+	w := httptest.NewRecorder()
+	deliverCodeResponse(t.Context(), w, r, attempt, reply, code.Request{Operation: code.Operation{Model: "glm-5"}}, codeIngress{protocol: code.ProtocolResponses}, payload, cloaked.Uncloaker)
+	if w.Code != http.StatusTooManyRequests {
+		t.Fatalf("streamed rate-limit envelope = %d %s, want 429", w.Code, w.Body)
 	}
 }

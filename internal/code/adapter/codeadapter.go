@@ -49,7 +49,7 @@ type Target string
 const TargetAntigravity Target = "antigravity"
 
 func (t Target) Enabled(route code.Route) bool {
-	return t == "" || t == TargetAntigravity && route.ChatToAntigravity
+	return t == "" || t == TargetAntigravity && route.Translates()
 }
 
 type Endpoint struct {
@@ -83,14 +83,6 @@ type Client struct {
 	Protocol                code.Protocol
 }
 
-type translation struct {
-	ClientPath       string
-	UpstreamEndpoint string
-	Protocol         code.Protocol
-	Client           Client
-	Enabled          func(code.Route) bool
-}
-
 type Vendor struct {
 	Adapter                 code.Adapter
 	Name                    string
@@ -98,7 +90,6 @@ type Vendor struct {
 	profiles                []string
 	manifest                func() abi.Manifest
 	endpoints               []Endpoint
-	translations            []translation
 	modelProtocol           func(model string) code.Protocol
 	credential              func([]byte, string, string, Endpoint, time.Time) (code.Authorization, error)
 	classify                func(Endpoint, int, []byte, http.Header, time.Time) (Classification, bool)

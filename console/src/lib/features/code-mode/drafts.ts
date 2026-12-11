@@ -316,10 +316,8 @@ export function validateRoute(draft: {
   aliases: readonly AliasRow[];
   modelPools: readonly ModelPoolRow[];
   recoveryAttempts: number;
-  chatToCodex: boolean;
-  messagesToCodex: boolean;
   codexCLIIdentity: boolean;
-  chatToAntigravity: boolean;
+  translation: boolean;
   research: boolean;
   researchAccount: string;
   researchAccounts: readonly CodeAccount[];
@@ -371,10 +369,8 @@ export function validateRoute(draft: {
     aliases: checkedAliases.value,
     model_rewriting: draft.modelRewriting,
     model_pools: checkedPools.value,
-    chat_to_codex: draft.chatToCodex,
-    messages_to_codex: draft.messagesToCodex,
     codex_cli_identity: draft.codexCLIIdentity,
-    chat_to_antigravity: draft.chatToAntigravity,
+    translation: draft.translation,
     initial_recovery_attempts: draft.recoveryAttempts,
     tools: draft.research ? { account_id: draft.researchAccount, services: [...draft.researchServices] } : null,
     enabled: draft.enabled

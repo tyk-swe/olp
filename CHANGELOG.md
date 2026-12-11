@@ -38,9 +38,24 @@ formats without compatibility or upgrade guarantees.
   guardrail definitions, policies and attachments.
 - The console models page lives at `/models`, with the published catalog tab at
   `/models/catalog` and public project catalogs at `/catalog/public/{projectId}`.
+- Code-mode routes replace `messages_to_codex`, `chat_to_codex` and
+  `chat_to_antigravity` with one `translation` policy. With it, Claude Code,
+  Codex CLI and OpenCode reach models whose subscription speaks another
+  protocol over HTTP, with images, documents, function tools, Codex freeform
+  tools such as `apply_patch` and reasoning levels translated. `olp migrate`
+  rewrites existing drafts and published revisions that enabled any old field
+  to `translation`, and a runtime release published before the upgrade keeps
+  serving with translation on until the next publish.
 - Removed legacy backward-compatibility fallbacks, empty gate baselines,
   unreferenced PR assets, and nonexistent-version migration guides across
   scripts, CI and documentation.
+
+### Fixed
+
+- Translated Responses requests keep parallel function calls of one turn in a
+  single assistant message, so Chat upstreams accept the follow-up tool
+  results, and accept `output_text` parts that carry an empty `annotations`
+  list, as replies echoed back by clients do.
 
 ## [0.2.0] - 2026-11-03
 

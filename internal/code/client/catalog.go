@@ -55,8 +55,8 @@ func modelCapabilities(route code.Route, id string, declarations []codeadapter.V
 			for _, translated := range []struct {
 				path     string
 				protocol code.Protocol
-			}{{"v1/messages", code.ProtocolMessages}, {"v1/chat/completions", code.ProtocolChat}} {
-				if target, ok := codeadapter.RouteEndpoint(route, declaration, translated.path); ok && target.ClientPath != translated.path && declaration.ServesModel(target.Protocol, id) {
+			}{{"responses", code.ProtocolResponses}, {"v1/messages", code.ProtocolMessages}, {"v1/chat/completions", code.ProtocolChat}} {
+				if target, ok := codeadapter.RouteEndpoint(route, declaration, translated.path, id); ok && target.ClientPath != translated.path {
 					if !yield(code.ModelCapability{Protocol: translated.protocol, Path: translated.path, Transports: []string{"http"}}) {
 						return
 					}
