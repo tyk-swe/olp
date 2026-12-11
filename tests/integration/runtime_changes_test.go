@@ -5,6 +5,7 @@ package integration_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"sync/atomic"
 	"testing"
@@ -26,7 +27,18 @@ func TestRuntimeChangeNotificationRefreshesAuthorityBeforePolling(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
+	installing := make(chan struct{}, 1)
+	resume := make(chan struct{})
 	manager := release.NewManager(release.ManagerConfig{
+		SyncSharedQuotas: func(ctx context.Context, _, _ *routing.View, _ ...string) error {
+			installing <- struct{}{}
+			select {
+			case <-resume:
+				return nil
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+		},
 		Pool: pool, Installation: installation, Auth: secrets.NewAuthKey(make([]byte, 32), installation),
 		Log: slog.New(slog.DiscardHandler), Hostname: uuid.NewString(),
 	})
@@ -43,35 +55,46 @@ func TestRuntimeChangeNotificationRefreshesAuthorityBeforePolling(t *testing.T) 
 			t.Errorf("stop runtime manager: %v", err)
 		}
 	})
-	bump := func() (int64, error) {
-		tx, err := pool.Begin(t.Context())
-		if err != nil {
-			return 0, err
-		}
-		defer func() { _ = tx.Rollback(t.Context()) }()
-		generation, err := release.AdvanceAuthority(t.Context(), tx)
-		if err != nil {
-			return 0, err
-		}
-		return generation.Sequence, tx.Commit(t.Context())
-	}
-	deadline := time.Now().Add(2 * time.Second)
-	last := int64(0)
-	for time.Now().Before(deadline) {
-		sequence, err := bump()
+	bump := func() int64 {
+		t.Helper()
+		generation, err := database.WithTxValue(t.Context(), pool, func(tx pgx.Tx) (release.AuthorityGeneration, error) {
+			return release.AdvanceAuthority(t.Context(), tx)
+		})
 		if err != nil {
 			t.Fatal(err)
 		}
-		last = sequence
-		wait := time.Now().Add(150 * time.Millisecond)
-		for time.Now().Before(wait) {
-			if manager.Authority().Sequence >= sequence {
-				return
-			}
-			time.Sleep(10 * time.Millisecond)
-		}
+		return generation.Sequence
 	}
-	t.Fatalf("runtime notifications did not refresh authority sequence %d within 2s; current sequence %d", last, manager.Authority().Sequence)
+	initial := manager.Authority().Sequence
+	harness.Eventually(t, "listener receives an authority change", 2*time.Second, func() (bool, string) {
+		if current := manager.Authority().Sequence; current > initial {
+			return true, ""
+		}
+		return false, fmt.Sprintf("waiting for authority generation %d", bump())
+	})
+	owner, _ := keyOwner(t, pool)
+	published, err := database.WithTxValue(t.Context(), pool, func(tx pgx.Tx) (release.Published, error) { return release.Publish(t.Context(), tx, owner) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-installing:
+	case <-time.After(2 * time.Second):
+		t.Fatal("release notification did not start installation")
+	}
+	sequence := bump()
+	harness.Eventually(t, "authority refresh while release installation is blocked", 2*time.Second, func() (bool, string) {
+		current := manager.Authority().Sequence
+		return current >= sequence, fmt.Sprintf("installed authority %d, waiting for %d", current, sequence)
+	})
+	if manager.Release().Sequence >= published.Sequence {
+		t.Fatal("incomplete release became visible")
+	}
+	close(resume)
+	harness.Eventually(t, "release installation after synchronization", 2*time.Second, func() (bool, string) {
+		current := manager.Release().Sequence
+		return current == published.Sequence, fmt.Sprintf("installed release %d, waiting for %d", current, published.Sequence)
+	})
 }
 
 func TestPublishingDoesNotWaitForAnAuthorityEdit(t *testing.T) {
