@@ -32,14 +32,17 @@ func RecoverPassword(ctx context.Context, pool *pgxpool.Pool, address, secret st
 		return RecoveryResult{}, err
 	}
 	hash := secrets.HashPassword(secret)
-	var userID string
-	err = database.WithTx(ctx, pool, func(tx pgx.Tx) error {
-		id, err := recoverUserPassword(ctx, tx, normalizedEmail, hash, resetMFA)
-		if err != nil {
-			return err
+	var expected string
+	if err := pool.QueryRow(ctx, "SELECT id::text FROM olp.users WHERE email=$1", normalizedEmail).Scan(&expected); errors.Is(err, pgx.ErrNoRows) {
+		return RecoveryResult{}, errRecovery
+	} else if err != nil {
+		return RecoveryResult{}, err
+	}
+	userID, err := database.WithTxValue(ctx, pool, func(tx pgx.Tx) (string, error) {
+		if err := database.Acquire(ctx, tx, database.Directory(database.Shared), database.Principal(expected, database.Exclusive), database.Root("users", expected, database.Exclusive), database.Root("owners", "", database.Exclusive)); err != nil {
+			return "", err
 		}
-		userID = id
-		return nil
+		return recoverUserPassword(ctx, tx, expected, normalizedEmail, hash, resetMFA)
 	})
 	if err != nil {
 		return RecoveryResult{}, err
@@ -52,13 +55,10 @@ func RecoverPassword(ctx context.Context, pool *pgxpool.Pool, address, secret st
 	}, nil
 }
 
-func recoverUserPassword(ctx context.Context, tx pgx.Tx, address, hash string, clearMFA bool) (string, error) {
-	if _, err := tx.Exec(ctx, "SELECT id FROM olp.installation WHERE singleton FOR UPDATE"); err != nil {
-		return "", err
-	}
+func recoverUserPassword(ctx context.Context, tx pgx.Tx, expected, address, hash string, clearMFA bool) (string, error) {
 	var id string
 	var active bool
-	err := tx.QueryRow(ctx, "SELECT id::text,active FROM olp.users WHERE email=$1 FOR UPDATE", address).Scan(&id, &active)
+	err := tx.QueryRow(ctx, "SELECT id::text,active FROM olp.users WHERE email=$1 AND id=$2 FOR UPDATE", address, expected).Scan(&id, &active)
 	if errors.Is(err, pgx.ErrNoRows) || (err == nil && !active) {
 		return "", errRecovery
 	}

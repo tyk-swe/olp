@@ -26,6 +26,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/grants/personal"
 	"github.com/tyk-swe/olp/internal/identity/authority"
+	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/platform/egress"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
 	"github.com/tyk-swe/olp/internal/platform/secrets/store"
@@ -113,8 +114,9 @@ func assertInstallationLockFree(ctx context.Context, pool *pgxpool.Pool) error {
 		return fmt.Errorf("begin lock check: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	var id string
-	if err := tx.QueryRow(ctx, "SELECT id::text FROM olp.installation WHERE singleton FOR UPDATE NOWAIT").Scan(&id); err != nil {
+	probe, cancel := context.WithTimeout(ctx, time.Second)
+	defer cancel()
+	if err := database.Acquire(probe, tx, database.InstallationScope(database.Exclusive)); err != nil {
 		return fmt.Errorf("installation lock was held during external resolution: %w", err)
 	}
 	return nil

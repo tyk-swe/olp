@@ -192,7 +192,7 @@ func (s *modelService) acceptCatalogSuggestions(r *http.Request, _ authz.Princip
 	if len(input.UpstreamModels) == 0 || len(input.UpstreamModels) > 2000 {
 		return httpkit.Reply{}, problem.Invalid("upstream_models", "Name 1–2000 models to accept catalog facts for.")
 	}
-	return providerMutation(s.access, r, "provider.catalog_facts.accept", input, func(ctx context.Context, tx pgx.Tx, _ authz.Principal, current *record) (httpkit.Reply, error) {
+	return providerMutation(s.access, r, providerPlan, "provider.catalog_facts.accept", input, func(ctx context.Context, tx pgx.Tx, _ authz.Principal, current *record) (httpkit.Reply, error) {
 		if err := s.acceptCatalogFacts(ctx, tx, current, input); err != nil {
 			return httpkit.Reply{}, err
 		}

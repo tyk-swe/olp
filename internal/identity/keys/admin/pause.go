@@ -80,7 +80,7 @@ func (a *API) changePause(r *http.Request, change pauseChange) (httpkit.Reply, e
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	return access.Mutate(a.server, r, nil, func(tx pgx.Tx, p authz.Principal) (storedKey, error) {
+	return access.Mutate(a.server, r, access.ProjectRow("api_keys", id).Authority(), nil, func(tx pgx.Tx, p authz.Principal) (storedKey, error) {
 		return lockKey(r, tx, p, id)
 	}, func(tx pgx.Tx, _ authz.Principal, key storedKey) (httpkit.Reply, access.Event, error) {
 		if err := httpkit.Match(r, key.etag); err != nil {

@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
-
 	"github.com/tyk-swe/olp/internal/access"
 	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/access/httpkit"
@@ -406,7 +405,7 @@ func (s *Server) restoreRevision(r *http.Request, _ authz.Principal) (httpkit.Re
 		return httpkit.Reply{}, err
 	}
 	ref := r.PathValue("revision_id")
-	return access.Mutate(a, r, nil, func(tx pgx.Tx, p authz.Principal) (*string, error) {
+	return access.Mutate(a, r, access.ProjectRow("routes", id), nil, func(tx pgx.Tx, p authz.Principal) (*string, error) {
 		// The stored reply discloses the restored draft, so the caller must still
 		// reach the route's project before a replay is served.
 		project, err := routeProject(r.Context(), tx, id)

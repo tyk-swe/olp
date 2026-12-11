@@ -37,7 +37,7 @@ func (s *Server) Authenticate(r *http.Request, q database.Queryer) (authz.Princi
 	p.Kind = "user"
 	p.Token = CookieValue(r, SessionCookie)
 	var projectData, orgData []byte
-	err := q.QueryRow(r.Context(), "SELECT "+UserColumns+",s.id::text,COALESCE((SELECT jsonb_object_agg(m.project_id,m.role) FROM olp.effective_project_members m WHERE m.user_id=u.id),'{}'::jsonb),COALESCE((SELECT jsonb_object_agg(o.organization_id,o.role) FROM olp.organization_members o WHERE o.user_id=u.id),'{}'::jsonb) FROM olp.sessions s JOIN olp.users u ON u.id=s.user_id WHERE s.digest=$1 AND s.expires_at>now() AND u.active AND u.oidc_authorized AND (s.auth_method<>'local' OR s.mfa_verified OR (NOT EXISTS(SELECT 1 FROM olp.mfa_factors f WHERE f.user_id=u.id) AND NOT COALESCE((SELECT value<>'false' FROM olp.settings WHERE key='auth.mfa_required'),false)))", s.auth.Digest(secrets.SessionDigest, p.Token)).Scan(&p.ID, &p.Email, &p.DisplayName, &p.Role, &p.Active, &p.AccessScope, &p.ETag, &p.CreatedAt, &p.UpdatedAt, &p.SessionID, &projectData, &orgData)
+	err := q.QueryRow(r.Context(), "SELECT "+UserColumns+",s.id::text,u.role_management,COALESCE((SELECT jsonb_object_agg(m.project_id,m.role) FROM olp.effective_project_members m WHERE m.user_id=u.id),'{}'::jsonb),COALESCE((SELECT jsonb_object_agg(o.organization_id,o.role) FROM olp.organization_members o WHERE o.user_id=u.id),'{}'::jsonb) FROM olp.sessions s JOIN olp.users u ON u.id=s.user_id WHERE s.digest=$1 AND s.expires_at>now() AND u.active AND u.oidc_authorized AND (s.auth_method<>'local' OR s.mfa_verified OR (NOT EXISTS(SELECT 1 FROM olp.mfa_factors f WHERE f.user_id=u.id) AND NOT COALESCE((SELECT value<>'false' FROM olp.settings WHERE key='auth.mfa_required'),false)))", s.auth.Digest(secrets.SessionDigest, p.Token)).Scan(&p.ID, &p.Email, &p.DisplayName, &p.Role, &p.Active, &p.AccessScope, &p.ETag, &p.CreatedAt, &p.UpdatedAt, &p.SessionID, &p.RoleSource, &projectData, &orgData)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return p, problem.Fail(401, "authentication_required", "Sign in to continue.")
 	}
@@ -86,10 +86,10 @@ func (s *Server) machinePrincipal(r *http.Request, q database.Queryer, secret st
 	var creatorScope, creatorRole string
 	err := q.QueryRow(r.Context(), `SELECT t.id::text,t.name,t.scopes,t.digest,t.created_by::text,
 		t.expires_at>now() AND t.revoked_at IS NULL AND u.active AND u.oidc_authorized,
-		t.all_projects,t.project_ids,u.role,u.access_scope,
+		t.all_projects,t.project_ids,u.role,u.access_scope,u.role_management,
 		COALESCE((SELECT jsonb_object_agg(m.project_id,m.role) FROM olp.effective_project_members m WHERE m.user_id=u.id),'{}'::jsonb),
 		CASE WHEN t.all_projects THEN COALESCE((SELECT jsonb_object_agg(o.organization_id,o.role) FROM olp.organization_members o WHERE o.user_id=u.id),'{}'::jsonb) ELSE '{}'::jsonb END
-		FROM olp.management_tokens t JOIN olp.users u ON u.id=t.created_by WHERE t.lookup_id=$1`, parts[1]).Scan(&p.ID, &p.DisplayName, &data, &digest, &p.Creator, &live, &allProjects, &projectData, &creatorRole, &creatorScope, &memberData, &orgData)
+		FROM olp.management_tokens t JOIN olp.users u ON u.id=t.created_by WHERE t.lookup_id=$1`, parts[1]).Scan(&p.ID, &p.DisplayName, &data, &digest, &p.Creator, &live, &allProjects, &projectData, &creatorRole, &creatorScope, &p.RoleSource, &memberData, &orgData)
 	if errors.Is(err, pgx.ErrNoRows) || err == nil && (!live || !hmac.Equal(digest, s.auth.Digest(secrets.ManagementTokenDigest, secret))) {
 		return p, problem.Fail(401, "authentication_required", "Sign in to continue.")
 	}

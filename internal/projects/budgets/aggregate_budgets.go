@@ -100,7 +100,7 @@ func (a *API) writeAggregateBudget(r *http.Request, _ authz.Principal, project b
 	type lockedBudget struct {
 		id, table, level, etag string
 	}
-	return access.Transact(a.server, r, func(tx pgx.Tx, p authz.Principal) (lockedBudget, error) {
+	return access.Transact(a.server, r, budgetPlan(r).Authority(), func(tx pgx.Tx, p authz.Principal) (lockedBudget, error) {
 		id, table, column, level, err := a.budgetBoundary(r, p, project, true)
 		if err != nil {
 			return lockedBudget{}, err
@@ -169,4 +169,14 @@ func SetOrganizationBudget(ctx context.Context, tx pgx.Tx, id string, policy *au
 		return "", err
 	}
 	return etag, nil
+}
+
+func budgetPlan(r *http.Request) access.WritePlan {
+	if id := r.PathValue("organization_id"); id != "" {
+		return access.Row("organizations", id)
+	}
+	if id := r.PathValue("project_id"); id != "" {
+		return access.Row("projects", id)
+	}
+	return access.Change("installation", "budget")
 }

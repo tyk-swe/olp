@@ -113,7 +113,7 @@ func (a *API) createIncreaseRequest(r *http.Request, _ authz.Principal) (httpkit
 	if err := validateIncreaseTerms(in.Window, in.Amount, in.Reason); err != nil {
 		return httpkit.Reply{}, err
 	}
-	return access.Mutate(a.server, r, in, func(tx pgx.Tx, p authz.Principal) (*authority.BudgetPolicy, error) {
+	return access.Mutate(a.server, r, access.Create("budget_increase_requests", &project, in.Window), in, func(tx pgx.Tx, p authz.Principal) (*authority.BudgetPolicy, error) {
 		if err := p.Project(&in.ProjectID, authz.View); err != nil {
 			return nil, err
 		}
@@ -157,7 +157,7 @@ func (a *API) decideIncreaseRequest(r *http.Request, approve bool) (httpkit.Repl
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	return access.Mutate(a.server, r, id, func(tx pgx.Tx, p authz.Principal) (increaseRequestDecision, error) {
+	return access.Mutate(a.server, r, access.ProjectRow("budget_increase_requests", id).Authority(), id, func(tx pgx.Tx, p authz.Principal) (increaseRequestDecision, error) {
 		return lockIncreaseRequestDecision(r, tx, p, id, approve)
 	}, func(tx pgx.Tx, p authz.Principal, state increaseRequestDecision) (httpkit.Reply, access.Event, error) {
 		return applyIncreaseRequestDecision(r, tx, p, state, approve)
@@ -171,9 +171,6 @@ func lockIncreaseRequestDecision(r *http.Request, tx pgx.Tx, p authz.Principal, 
 		return increaseRequestDecision{}, err
 	}
 	if err := authorizeIncreaseRequestReviewer(p, scope, approve); err != nil {
-		return increaseRequestDecision{}, err
-	}
-	if err := lockBudgetWindow(ctx, tx, scope.ownerID, scope.windowKind); err != nil {
 		return increaseRequestDecision{}, err
 	}
 	var policy *authority.BudgetPolicy

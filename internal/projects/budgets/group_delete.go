@@ -18,7 +18,7 @@ func (a *API) deleteGroup(r *http.Request, caller authz.Principal) (httpkit.Repl
 	if err := a.managesGroup(r, caller, id); err != nil {
 		return httpkit.Reply{}, err
 	}
-	return access.Remove(a.server, r, map[string]string{"budget_group_id": id}, func(tx pgx.Tx, p authz.Principal) (*string, error) {
+	return access.Remove(a.server, r, access.ProjectRow("budget_groups", id).Authority(), map[string]string{"budget_group_id": id}, func(tx pgx.Tx, p authz.Principal) (*string, error) {
 		var etag string
 		var projectID *string
 		if err := tx.QueryRow(r.Context(), "SELECT etag::text,project_id::text FROM olp.budget_groups WHERE id=$1 AND retired_at IS NULL FOR UPDATE", id).Scan(&etag, &projectID); err != nil {

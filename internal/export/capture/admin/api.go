@@ -11,7 +11,6 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/oapi-codegen/nullable"
-
 	"github.com/tyk-swe/olp/internal/access"
 	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/access/httpkit"
@@ -171,7 +170,7 @@ func (a *API) updateConfiguration(r *http.Request, _ authz.Principal) (httpkit.R
 	if input.Enabled == nil {
 		return httpkit.Reply{}, problem.Invalid("enabled", "Send whether capture is enabled.")
 	}
-	return access.Transact(a.server, r, func(tx pgx.Tx, p authz.Principal) (struct{}, error) {
+	return access.Transact(a.server, r, access.Change("capture_configuration", ""), func(tx pgx.Tx, p authz.Principal) (struct{}, error) {
 		if err := p.Authorize(authz.Access); err != nil {
 			return struct{}{}, err
 		}
@@ -236,7 +235,7 @@ func (a *API) create(r *http.Request, _ authz.Principal) (httpkit.Reply, error) 
 		return httpkit.Reply{}, err
 	}
 	settings := input.settings(projectID)
-	return access.Mutate(a.server, r, input, func(tx pgx.Tx, p authz.Principal) (resolved, error) {
+	return access.Mutate(a.server, r, access.Create("capture_policies", projectID, ptr.Value(settings.Route)).And(access.Change("capture_policy_limit", "")), input, func(tx pgx.Tx, p authz.Principal) (resolved, error) {
 		if err := destinationadmin.RequireScope(r.Context(), a.server, tx, p, projectID); err != nil {
 			return resolved{}, err
 		}
@@ -279,7 +278,7 @@ func (a *API) update(r *http.Request, _ authz.Principal) (httpkit.Reply, error) 
 	if err := httpkit.Decode(r, &input); err != nil {
 		return httpkit.Reply{}, err
 	}
-	return access.Transact(a.server, r, func(tx pgx.Tx, p authz.Principal) (capture.Policy, error) {
+	return access.Transact(a.server, r, access.ProjectRow("capture_policies", id), func(tx pgx.Tx, p authz.Principal) (capture.Policy, error) {
 		return a.lock(r, tx, p, id)
 	}, func(tx pgx.Tx, p authz.Principal, current capture.Policy) (httpkit.Reply, access.Event, error) {
 		settings := input.apply(current.Settings)
@@ -339,7 +338,7 @@ func (a *API) delete(r *http.Request, _ authz.Principal) (httpkit.Reply, error) 
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	return access.Transact(a.server, r, func(tx pgx.Tx, p authz.Principal) (capture.Policy, error) {
+	return access.Transact(a.server, r, access.ProjectRow("capture_policies", id), func(tx pgx.Tx, p authz.Principal) (capture.Policy, error) {
 		return a.lock(r, tx, p, id)
 	}, func(tx pgx.Tx, _ authz.Principal, current capture.Policy) (httpkit.Reply, access.Event, error) {
 		if _, err := tx.Exec(r.Context(), deletePolicySQL, current.ID); err != nil {

@@ -73,7 +73,7 @@ func (s *Server) createProject(r *http.Request, _ authz.Principal) (httpkit.Repl
 	if err := httpkit.Decode(r, &input); err != nil {
 		return httpkit.Reply{}, err
 	}
-	return access.Mutate(s.access, r, input, func(tx pgx.Tx, p authz.Principal) (struct{}, error) {
+	return access.Mutate(s.access, r, projectCreation(r, input.Name), input, func(tx pgx.Tx, p authz.Principal) (struct{}, error) {
 		return struct{}{}, organizationProject(r, tx, p, authz.Change)
 	}, func(tx pgx.Tx, p authz.Principal, _ struct{}) (httpkit.Reply, access.Event, error) {
 		input.Name = strings.TrimSpace(input.Name)
@@ -114,7 +114,7 @@ func (s *Server) updateProject(r *http.Request, _ authz.Principal) (httpkit.Repl
 	if err := problem.ValidateText("name", name, 100); err != nil {
 		return httpkit.Reply{}, err
 	}
-	return access.Transact(s.access, r, func(tx pgx.Tx, p authz.Principal) (string, error) {
+	return access.Transact(s.access, r, access.Row("projects", id).And(access.Named("projects", nil, name)), func(tx pgx.Tx, p authz.Principal) (string, error) {
 		if err := organizationProject(r, tx, p, authz.Change); err != nil {
 			return "", err
 		}
@@ -232,7 +232,7 @@ func (s *Server) writeProjectMember(r *http.Request, remove bool) (httpkit.Reply
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	return access.Transact(s.access, r, func(tx pgx.Tx, p authz.Principal) (string, error) {
+	return access.Transact(s.access, r, access.Row("projects", projectID).Permissions(userID).With(database.Membership("projects", projectID, database.Exclusive)).Authority(), func(tx pgx.Tx, p authz.Principal) (string, error) {
 		if err := organizationProject(r, tx, p, authz.Change); err != nil {
 			return "", err
 		}
@@ -287,4 +287,12 @@ func (s *Server) writeProjectMember(r *http.Request, remove bool) (httpkit.Reply
 		}
 		return httpkit.Detail(json.RawMessage(data), nextETag), access.Event{Action: "project.member.assign", Resource: "project", ID: projectID}, nil
 	})
+}
+
+func projectCreation(r *http.Request, name string) access.WritePlan {
+	plan := access.Named("projects", nil, name)
+	if org := nullableOrganizationPath(r); org != nil {
+		return plan.With(database.Membership("organizations", *org, database.Shared)).Authority()
+	}
+	return plan
 }

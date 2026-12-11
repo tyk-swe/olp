@@ -153,7 +153,7 @@ func (s *API) apply(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
 	if replayed != nil {
 		return *replayed, nil
 	}
-	reply, err := access.Mutate(s.access, r, requestPrint, admitted, func(tx pgx.Tx, p authz.Principal, current admission) (httpkit.Reply, access.Event, error) {
+	reply, err := access.Mutate(s.access, r, access.Installation().Authority().Publish(), requestPrint, admitted, func(tx pgx.Tx, p authz.Principal, current admission) (httpkit.Reply, access.Event, error) {
 		result, err := applicable(ctx, tx, current.directory, d)
 		if err != nil {
 			return httpkit.Reply{}, access.Event{}, err
@@ -184,7 +184,7 @@ func (s *API) ready(r *http.Request, d desired, requestPrint fingerprint, admitt
 	if !d.needsPrepare() {
 		return nil, nil, nil
 	}
-	current, replayed, err := access.Preflight(s.access, r, requestPrint, admitted)
+	current, replayed, err := access.Preflight(s.access, r, access.Installation().Authority().Publish(), requestPrint, admitted)
 	if err != nil || replayed != nil {
 		return nil, replayed, err
 	}

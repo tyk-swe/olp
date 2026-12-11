@@ -85,7 +85,7 @@ func (a *API) put(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
 	if bytes.Equal(bytes.TrimSpace(input.Credential), []byte("null")) {
 		return httpkit.Reply{}, problem.Invalid("credential", "credential cannot be null; delete the billing import instead")
 	}
-	return access.Mutate(a.server, r, input, a.changeable(r.Context(), id), func(tx pgx.Tx, p authz.Principal, owner provider) (httpkit.Reply, access.Event, error) {
+	return access.Mutate(a.server, r, access.ProjectRow("providers", id), input, a.changeable(r.Context(), id), func(tx pgx.Tx, p authz.Principal, owner provider) (httpkit.Reply, access.Event, error) {
 		existing, found, err := lockRecord(r.Context(), tx, id)
 		if err != nil {
 			return httpkit.Reply{}, access.Event{}, err
@@ -159,7 +159,7 @@ func (a *API) remove(r *http.Request, _ authz.Principal) (httpkit.Reply, error) 
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	return access.Transact(a.server, r, a.changeable(r.Context(), id), func(tx pgx.Tx, _ authz.Principal, _ provider) (httpkit.Reply, access.Event, error) {
+	return access.Transact(a.server, r, access.ProjectRow("providers", id), a.changeable(r.Context(), id), func(tx pgx.Tx, _ authz.Principal, _ provider) (httpkit.Reply, access.Event, error) {
 		existing, found, err := lockRecord(r.Context(), tx, id)
 		if err != nil {
 			return httpkit.Reply{}, access.Event{}, err
@@ -182,7 +182,7 @@ func (a *API) run(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	return access.Mutate(a.server, r, nil, a.changeable(r.Context(), id), func(tx pgx.Tx, p authz.Principal, _ provider) (httpkit.Reply, access.Event, error) {
+	return access.Mutate(a.server, r, access.ProjectRow("providers", id), nil, a.changeable(r.Context(), id), func(tx pgx.Tx, p authz.Principal, _ provider) (httpkit.Reply, access.Event, error) {
 		etag := ids.New()
 		if err := scheduleNow(r.Context(), tx, id, etag); err != nil {
 			return httpkit.Reply{}, access.Event{}, err

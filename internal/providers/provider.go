@@ -204,7 +204,7 @@ func (s *draftService) deleteProvider(r *http.Request, _ authz.Principal) (httpk
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	return access.Remove(s.access, r, map[string]string{"provider_id": id}, changeable(r.Context(), id), func(tx pgx.Tx, p authz.Principal, current *record) (httpkit.Reply, access.Event, error) {
+	return access.Remove(s.access, r, access.ProjectRow("providers", id).Authority(), map[string]string{"provider_id": id}, changeable(r.Context(), id), func(tx pgx.Tx, p authz.Principal, current *record) (httpkit.Reply, access.Event, error) {
 		if err := httpkit.Match(r, current.ETag); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}

@@ -9,7 +9,6 @@ import (
 	"strings"
 
 	"github.com/jackc/pgx/v5"
-
 	"github.com/tyk-swe/olp/internal/access"
 	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/access/httpkit"
@@ -140,7 +139,7 @@ func (s *draftService) activateProvider(r *http.Request, _ authz.Principal) (htt
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	preflight, replayed, err := access.Preflight(s.access, r, nil, s.activationDraftFor(r.Context(), id))
+	preflight, replayed, err := access.Preflight(s.access, r, access.ProjectRow("providers", id), nil, s.activationDraftFor(r.Context(), id))
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
@@ -161,7 +160,7 @@ func (s *draftService) activateProvider(r *http.Request, _ authz.Principal) (htt
 		}
 		defer clear(secret)
 	}
-	return access.Mutate(s.access, r, nil, changeable(r.Context(), id), func(tx pgx.Tx, p authz.Principal, locked *record) (httpkit.Reply, access.Event, error) {
+	return access.Mutate(s.access, r, access.ProjectRow("providers", id).Publish(), nil, changeable(r.Context(), id), func(tx pgx.Tx, p authz.Principal, locked *record) (httpkit.Reply, access.Event, error) {
 		if locked.ETag != current.ETag {
 			return httpkit.Reply{}, access.Event{}, problem.Fail(412, "etag_mismatch", "The connection changed during activation; reload and retry.")
 		}
@@ -180,7 +179,7 @@ func (s *draftService) activateProvider(r *http.Request, _ authz.Principal) (htt
 }
 
 func (s *draftService) disableProvider(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
-	return providerMutation(s.access, r, "provider.disable", nil, func(ctx context.Context, tx pgx.Tx, p authz.Principal, current *record) (httpkit.Reply, error) {
+	return providerMutation(s.access, r, disablePlan, "provider.disable", nil, func(ctx context.Context, tx pgx.Tx, p authz.Principal, current *record) (httpkit.Reply, error) {
 		disabled, err := s.disable(ctx, tx, p, current)
 		if err != nil {
 			return httpkit.Reply{}, err

@@ -132,10 +132,8 @@ func (s *modelService) probe(r *http.Request, p authz.Principal) (httpkit.Reply,
 	}, current.ETag), nil
 }
 
-// The upstream call ran without the installation lock, so authority and
-// project reach are decided again under it before anything is written.
 func (s *modelService) recordProbe(r *http.Request, action string, observed *record, at time.Time, succeeded bool, detail string) error {
-	_, err := access.Transact(s.access, r, unchangedSince(r.Context(), observed, "the probe"), func(tx pgx.Tx, p authz.Principal, current *record) (httpkit.Reply, access.Event, error) {
+	_, err := access.Transact(s.access, r, access.ProjectRow("providers", observed.ID), unchangedSince(r.Context(), observed, "the probe"), func(tx pgx.Tx, p authz.Principal, current *record) (httpkit.Reply, access.Event, error) {
 		if err := storeProbe(r.Context(), tx, current.ID, at, succeeded, detail); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
@@ -204,7 +202,7 @@ func (s *modelService) discover(r *http.Request, p authz.Principal) (httpkit.Rep
 		}
 		models, listing = append(models, listed...), provenance
 	}
-	return access.Transact(s.access, r, unchangedSince(r.Context(), current, "discovery"), func(tx pgx.Tx, p authz.Principal, locked *record) (httpkit.Reply, access.Event, error) {
+	return access.Transact(s.access, r, access.ProjectRow("providers", id), unchangedSince(r.Context(), current, "discovery"), func(tx pgx.Tx, p authz.Principal, locked *record) (httpkit.Reply, access.Event, error) {
 		if err := s.storeDiscoveredModels(r.Context(), tx, locked, models, upstream, at, listing); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}

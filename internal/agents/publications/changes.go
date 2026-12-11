@@ -99,7 +99,7 @@ func (s *Server) apply(r *http.Request, tx pgx.Tx, p authz.Principal, current *a
 }
 func (s *Server) publishAgent(r *http.Request) (httpkit.Reply, error) {
 	input := change{input: json.RawMessage(`{}`)}
-	preflight, replay, err := access.Preflight(s.access, r, input.input, func(tx pgx.Tx, principal authz.Principal) (*agent.Publication, error) {
+	preflight, replay, err := access.Preflight(s.access, r, access.ProjectRow("agent_publications", r.PathValue("publication_id")), input.input, func(tx pgx.Tx, principal authz.Principal) (*agent.Publication, error) {
 		current, err := s.current(r, tx, principal, "agent", "publish", input)
 		if err != nil {
 			return nil, err
@@ -124,7 +124,7 @@ func (s *Server) publishAgent(r *http.Request) (httpkit.Reply, error) {
 	if preflight.Draft.Agent == nil || s.validateAgent == nil || s.validateAgent(r.Context(), *preflight.Draft.Agent) != nil {
 		return httpkit.Reply{}, problem.Invalid("agent", "The pinned agent card must declare the configured protocol and JSON-RPC endpoint.")
 	}
-	return access.Mutate(s.access, r, input.input, func(tx pgx.Tx, principal authz.Principal) (*agent.Publication, error) {
+	return access.Mutate(s.access, r, access.ProjectRow("agent_publications", r.PathValue("publication_id")).Authority().Publish(), input.input, func(tx pgx.Tx, principal authz.Principal) (*agent.Publication, error) {
 		return s.current(r, tx, principal, "agent", "publish", input)
 	}, func(tx pgx.Tx, principal authz.Principal, current *agent.Publication) (httpkit.Reply, access.Event, error) {
 		if err := httpkit.Match(r, current.ETag); err != nil {
@@ -157,7 +157,7 @@ func (s *Server) write(r *http.Request, kind, action string) (httpkit.Reply, err
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	return access.Mutate(s.access, r, input.input, func(tx pgx.Tx, principal authz.Principal) (*agent.Publication, error) {
+	return access.Mutate(s.access, r, publicationPlan(r, kind, action, input), input.input, func(tx pgx.Tx, principal authz.Principal) (*agent.Publication, error) {
 		return s.current(r, tx, principal, kind, action, input)
 	}, func(tx pgx.Tx, principal authz.Principal, current *agent.Publication) (httpkit.Reply, access.Event, error) {
 		if current != nil {
@@ -197,4 +197,15 @@ func publicationReply(publication agent.Publication, action string) httpkit.Repl
 		return httpkit.Reply{Status: http.StatusCreated, Body: detail.Body, ETag: detail.ETag, Location: "/api/v1/" + publication.Kind + "s/" + publication.ID}
 	}
 	return detail
+}
+
+func publicationPlan(r *http.Request, kind, action string, input change) access.WritePlan {
+	if action == "create" {
+		return access.Named("agent_publications", &input.draft.ProjectID, kind+":"+input.draft.Name).And(access.Change("publication_limit", input.draft.ProjectID))
+	}
+	plan := access.ProjectRow("agent_publications", r.PathValue("publication_id"))
+	if action == "update" {
+		return plan
+	}
+	return plan.Authority().Publish()
 }

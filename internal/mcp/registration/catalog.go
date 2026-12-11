@@ -11,7 +11,6 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/santhosh-tekuri/jsonschema/v6"
-
 	"github.com/tyk-swe/olp/internal/access"
 	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/access/httpkit"
@@ -281,7 +280,7 @@ func (s *Server) approveCatalog(r *http.Request, _ authz.Principal) (httpkit.Rep
 	if err := in.validate(); err != nil {
 		return httpkit.Reply{}, err
 	}
-	previous, replayed, err := access.Preflight(s.access, r, in, func(tx pgx.Tx, principal authz.Principal) (*Definition, error) {
+	previous, replayed, err := access.Preflight(s.access, r, access.ProjectRow("mcp_servers", id), in, func(tx pgx.Tx, principal authz.Principal) (*Definition, error) {
 		return s.loadForWrite(r.Context(), tx, principal, Input{}, id)
 	})
 	if err != nil {
@@ -306,7 +305,7 @@ func (s *Server) approveCatalog(r *http.Request, _ authz.Principal) (httpkit.Rep
 	if catalog.Protocol == previous.Catalog.Protocol && catalog.Digest == previous.Catalog.Digest {
 		return httpkit.Reply{}, problem.Fail(409, "mcp_catalog_current", "The live MCP catalog already matches the certified catalog.")
 	}
-	return access.Mutate(s.access, r, in, func(tx pgx.Tx, principal authz.Principal) (*Definition, error) {
+	return access.Mutate(s.access, r, access.ProjectRow("mcp_servers", id).Authority().Publish(), in, func(tx pgx.Tx, principal authz.Principal) (*Definition, error) {
 		return s.loadForWrite(r.Context(), tx, principal, Input{}, id)
 	}, func(tx pgx.Tx, principal authz.Principal, current *Definition) (httpkit.Reply, access.Event, error) {
 		if err := httpkit.Match(r, current.ETag); err != nil {

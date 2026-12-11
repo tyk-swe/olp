@@ -134,7 +134,7 @@ func (s *API) stageCredentialImport(request *http.Request, current providers.Gra
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(request.Context()), providers.GrantSettlementTimeout)
 	defer cancel()
 	r := request.WithContext(ctx)
-	return access.Transact(s.access, r, func(tx pgx.Tx, principal authz.Principal) (string, error) {
+	return access.Transact(s.access, r, access.ProjectRow("providers", current.ProviderID), func(tx pgx.Tx, principal authz.Principal) (string, error) {
 		return s.providers.LockGrantImportETag(ctx, tx, principal, current.ProviderID)
 	}, func(tx pgx.Tx, _ authz.Principal, etag string) (httpkit.Reply, access.Event, error) {
 		if err := httpkit.Match(r, etag); err != nil {

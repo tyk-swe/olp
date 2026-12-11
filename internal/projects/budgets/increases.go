@@ -78,7 +78,7 @@ func (a *API) createIncrease(r *http.Request, _ authz.Principal) (httpkit.Reply,
 	if err := validateIncreaseTerms(in.Window, in.Amount, in.Reason); err != nil {
 		return httpkit.Reply{}, err
 	}
-	return access.Mutate(a.server, r, in, func(tx pgx.Tx, p authz.Principal) (increaseTarget, error) {
+	return access.Mutate(a.server, r, access.Create("budget_increases", nil, in.Target.Kind+":"+in.Target.ID+":"+in.Window).Authority(), in, func(tx pgx.Tx, p authz.Principal) (increaseTarget, error) {
 		owner, project, policy, err := a.target(r, tx, p, in.Target)
 		return increaseTarget{owner: owner, project: project, policy: policy}, err
 	}, func(tx pgx.Tx, p authz.Principal, target increaseTarget) (httpkit.Reply, access.Event, error) {
@@ -98,9 +98,6 @@ func (a *API) createIncrease(r *http.Request, _ authz.Principal) (httpkit.Reply,
 		expires = expires.Truncate(time.Millisecond)
 		if !expires.After(now) {
 			return httpkit.Reply{}, access.Event{}, problem.Invalid("expires_at", "Expiry must be in the future, within the current budget window.")
-		}
-		if err := lockBudgetWindow(r.Context(), tx, target.owner, in.Window); err != nil {
-			return httpkit.Reply{}, access.Event{}, err
 		}
 		if err := checkActiveIncreaseLimit(r.Context(), tx, target.owner, in.Window); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
@@ -135,7 +132,7 @@ func (a *API) revokeIncrease(r *http.Request, _ authz.Principal) (httpkit.Reply,
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	return access.Transact(a.server, r, func(tx pgx.Tx, p authz.Principal) (struct{}, error) {
+	return access.Transact(a.server, r, access.ProjectRow("budget_increases", id).Authority(), func(tx pgx.Tx, p authz.Principal) (struct{}, error) {
 		var target BudgetTarget
 		var project *string
 		var etag string
@@ -207,11 +204,6 @@ func capForWindow(policy *authority.BudgetPolicy, window string) *string {
 		return policy.MonthlyCostLimit
 	}
 	return nil
-}
-
-func lockBudgetWindow(ctx context.Context, tx pgx.Tx, owner, window string) error {
-	_, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('olp:budget-increase:'||$1||':'||$2,0))`, owner, window)
-	return err
 }
 
 func checkActiveIncreaseLimit(ctx context.Context, tx pgx.Tx, owner, window string) error {

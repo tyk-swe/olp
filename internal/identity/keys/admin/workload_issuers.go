@@ -86,7 +86,7 @@ func (a *API) createWorkloadIssuer(r *http.Request, _ authz.Principal) (httpkit.
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	if _, replayed, err := access.Preflight(a.server, r, input, access.Unlocked); err != nil {
+	if _, replayed, err := access.Preflight(a.server, r, access.Create("workload_issuers", nil, input.Issuer), input, access.Unlocked); err != nil {
 		return httpkit.Reply{}, err
 	} else if replayed != nil {
 		return *replayed, nil
@@ -97,7 +97,7 @@ func (a *API) createWorkloadIssuer(r *http.Request, _ authz.Principal) (httpkit.
 		}
 	}
 	id := ids.New()
-	return access.Mutate(a.server, r, input, access.Unlocked, func(tx pgx.Tx, p authz.Principal, _ struct{}) (httpkit.Reply, access.Event, error) {
+	return access.Mutate(a.server, r, access.Create("workload_issuers", nil, input.Issuer).Authority(), input, access.Unlocked, func(tx pgx.Tx, p authz.Principal, _ struct{}) (httpkit.Reply, access.Event, error) {
 		reply, event, err := a.writeWorkloadIssuer(r, tx, p, id, input, true)
 		if err != nil {
 			return httpkit.Reply{}, access.Event{}, err
@@ -115,7 +115,7 @@ func (a *API) putWorkloadIssuer(r *http.Request, _ authz.Principal) (httpkit.Rep
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	needsFetch, err := access.Run(a.server, r, func(tx pgx.Tx, _ authz.Principal) (bool, access.Event, error) {
+	needsFetch, err := access.Run(a.server, r, access.Row("workload_issuers", id), func(tx pgx.Tx, _ authz.Principal) (bool, access.Event, error) {
 		var etag, issuer, keysURL string
 		var enabled bool
 		if err := tx.QueryRow(r.Context(), "SELECT etag::text,issuer,document->>'jwks_url',(document->>'enabled')::boolean FROM olp.workload_issuers WHERE id=$1", id).Scan(&etag, &issuer, &keysURL, &enabled); err != nil {
@@ -137,7 +137,7 @@ func (a *API) putWorkloadIssuer(r *http.Request, _ authz.Principal) (httpkit.Rep
 			return httpkit.Reply{}, err
 		}
 	}
-	return access.Transact(a.server, r, func(tx pgx.Tx, _ authz.Principal) (struct{}, error) {
+	return access.Transact(a.server, r, access.Row("workload_issuers", id).Authority(), func(tx pgx.Tx, _ authz.Principal) (struct{}, error) {
 		var etag, issuer string
 		if err := tx.QueryRow(r.Context(), "SELECT etag::text,issuer FROM olp.workload_issuers WHERE id=$1 FOR UPDATE", id).Scan(&etag, &issuer); err != nil {
 			return struct{}{}, err

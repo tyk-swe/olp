@@ -137,7 +137,7 @@ func (s *enrollmentService) startGrantEnrollment(r *http.Request, p authz.Princi
 	if err != nil {
 		return httpkit.Reply{}, s.failedEnrollment(r, providerID, err)
 	}
-	reply, err := access.Transact(s.access, r, unchangedSince(ctx, current, "grant enrollment"), func(tx pgx.Tx, _ authz.Principal, _ *record) (httpkit.Reply, access.Event, error) {
+	reply, err := access.Transact(s.access, r, access.ProjectRow("providers", providerID), unchangedSince(ctx, current, "grant enrollment"), func(tx pgx.Tx, _ authz.Principal, _ *record) (httpkit.Reply, access.Event, error) {
 		if err := enrollment.Save(ctx, tx, s.secrets); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
@@ -179,7 +179,7 @@ func (s *enrollmentService) continueGrantEnrollment(r *http.Request, _ authz.Pri
 		return httpkit.Reply{}, problem.Invalid("input", "Paste the callback URL, or the code the upstream displayed, in at most 8192 bytes.")
 	}
 	ctx := r.Context()
-	claim, err := access.Run(s.access, r, func(tx pgx.Tx, principal authz.Principal) (claimedEnrollment, access.Event, error) {
+	claim, err := access.Run(s.access, r, access.ProjectRow("providers", providerID), func(tx pgx.Tx, principal authz.Principal) (claimedEnrollment, access.Event, error) {
 		current, err := readProvider(ctx, tx, providerID)
 		if err != nil {
 			return claimedEnrollment{}, access.Event{}, err
@@ -215,7 +215,7 @@ func (s *enrollmentService) exchange(r *http.Request, current *record, enrollmen
 func (s *enrollmentService) stage(r *http.Request, current *record, enrollment grants.Enrollment, grant abi.Grant) (GrantCompletion, error) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), GrantSettlementTimeout)
 	defer cancel()
-	return access.Run(s.access, r.WithContext(ctx), func(tx pgx.Tx, principal authz.Principal) (GrantCompletion, access.Event, error) {
+	return access.Run(s.access, r.WithContext(ctx), access.ProjectRow("providers", current.ID), func(tx pgx.Tx, principal authz.Principal) (GrantCompletion, access.Event, error) {
 		completed, err := s.stageGrant(ctx, tx, principal, current, enrollment, grant)
 		if err != nil {
 			return GrantCompletion{}, access.Event{}, err
@@ -314,7 +314,7 @@ func (s *enrollmentService) pollGrantEnrollment(r *http.Request, _ authz.Princip
 		return httpkit.Reply{}, err
 	}
 	ctx := r.Context()
-	watched, err := access.Run(s.access, r, func(tx pgx.Tx, principal authz.Principal) (watchedEnrollment, access.Event, error) {
+	watched, err := access.Run(s.access, r, access.ProjectRow("providers", providerID), func(tx pgx.Tx, principal authz.Principal) (watchedEnrollment, access.Event, error) {
 		current, err := readProvider(ctx, tx, providerID)
 		if err != nil {
 			return watchedEnrollment{}, access.Event{}, err
@@ -349,7 +349,7 @@ func (s *enrollmentService) settlePollFailure(r *http.Request, providerID string
 	interrupted := r.Context().Err() != nil
 	settleCtx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), GrantSettlementTimeout)
 	defer cancel()
-	return access.Run(s.access, r.WithContext(settleCtx), func(tx pgx.Tx, _ authz.Principal) (grants.Standing, access.Event, error) {
+	return access.Run(s.access, r.WithContext(settleCtx), access.ProjectRow("providers", providerID), func(tx pgx.Tx, _ authz.Principal) (grants.Standing, access.Event, error) {
 		settled, err := enrollment.Settle(settleCtx, tx, pollErr, interrupted)
 		if err != nil {
 			return grants.Standing{}, access.Event{}, err
@@ -405,7 +405,7 @@ func (s *enrollmentService) failedEnrollment(r *http.Request, providerID string,
 func (s *enrollmentService) auditFailedEnrollment(r *http.Request, providerID string) error {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), GrantSettlementTimeout)
 	defer cancel()
-	_, err := access.Run(s.access, r.WithContext(ctx), func(_ pgx.Tx, _ authz.Principal) (struct{}, access.Event, error) {
+	_, err := access.Run(s.access, r.WithContext(ctx), access.ProjectRow("providers", providerID), func(_ pgx.Tx, _ authz.Principal) (struct{}, access.Event, error) {
 		return struct{}{}, access.Event{Action: grantEnrollAction, Resource: "provider", ID: providerID, Failed: true}, nil
 	})
 	return err
@@ -416,7 +416,7 @@ func (s *enrollmentService) cancelGrantEnrollment(r *http.Request, _ authz.Princ
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	reply, err := access.Transact(s.access, r, func(tx pgx.Tx, principal authz.Principal) (*record, error) {
+	reply, err := access.Transact(s.access, r, access.ProjectRow("providers", providerID), func(tx pgx.Tx, principal authz.Principal) (*record, error) {
 		current, err := readProvider(r.Context(), tx, providerID)
 		if err != nil {
 			return nil, err

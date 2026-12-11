@@ -18,7 +18,7 @@ func (s *Server) deleteProject(r *http.Request, _ authz.Principal) (httpkit.Repl
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	return access.Remove(s.access, r, map[string]string{"project_id": id}, func(tx pgx.Tx, _ authz.Principal) (string, error) {
+	return access.Remove(s.access, r, access.Row("projects", id).With(database.Membership("projects", id, database.Exclusive)).Authority(), map[string]string{"project_id": id}, func(tx pgx.Tx, _ authz.Principal) (string, error) {
 		return loadProject(r, tx, id)
 	}, func(tx pgx.Tx, _ authz.Principal, etag string) (httpkit.Reply, access.Event, error) {
 		if err := httpkit.Match(r, etag); err != nil {

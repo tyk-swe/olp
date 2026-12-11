@@ -235,6 +235,8 @@ Managed export, notification, and pending FOCUS dataset metrics report shared da
 | `olp_admission_queue_wait_seconds` | Summary | `class` | Time admitted requests spent waiting in the admission queue by priority class |
 | `olp_admission_queue_rejections_total` | Counter | `class` | Queued inference requests refused because their queue timeout, route deadline, or caller context expired |
 | `olp_shadow_requests_total` | Counter | `outcome` | Mirrored shadow attempts `mirrored` or `dropped` because the shadow pool was full |
+| `olp_db_lock_wait_seconds` | Histogram | `kind`, `outcome` | Time to acquire an advisory lock set or a planned row lock, including failed waits |
+| `olp_management_transaction_duration_seconds` | Histogram | `command`, `outcome` | Transaction time through commit or rollback, including preflights |
 | `olp_db_sessions` | Gauge | `kind`, `purpose` | Dedicated runtime listeners and detached maintenance, reconciliation, refresh and discard sessions outside the pool |
 | `olp_db_pool_connections` | Gauge | `pool`, `state` | Connections currently `acquired`, `idle`, or `constructing` |
 | `olp_db_pool_max_connections` | Gauge | `pool` | Connection limit for this replica's pool |

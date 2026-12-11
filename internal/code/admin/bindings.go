@@ -5,11 +5,11 @@ import (
 	"net/http"
 
 	"github.com/jackc/pgx/v5"
-
 	"github.com/tyk-swe/olp/internal/access"
 	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/access/httpkit"
 	"github.com/tyk-swe/olp/internal/code/sessions"
+	"github.com/tyk-swe/olp/internal/domain/problem"
 )
 
 type codeBindingListItem struct {
@@ -41,10 +41,18 @@ func (a *API) retireBinding(r *http.Request, _ authz.Principal) (httpkit.Reply, 
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	return access.Mutate(a.server, r, id, func(tx pgx.Tx, p authz.Principal) (sessions.BindingScope, error) {
+	expected, err := sessions.ReadBindingScope(r.Context(), a.server.Pool, id)
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+	bindingPlan := access.Change("code_bindings", expected.RootID).And(access.Change("code_project", expected.ProjectID)).InProject(&expected.ProjectID)
+	return access.Mutate(a.server, r, bindingPlan, id, func(tx pgx.Tx, p authz.Principal) (sessions.BindingScope, error) {
 		scope, err := sessions.ReadBindingScope(r.Context(), tx, id)
 		if err != nil {
 			return sessions.BindingScope{}, err
+		}
+		if expected != scope {
+			return sessions.BindingScope{}, problem.NotFound
 		}
 		project := scope.ProjectID
 		if err := p.Project(&project, authz.Change); err != nil {

@@ -107,7 +107,7 @@ func (s *API) scimGroupMapping(r *http.Request, _ authz.Principal) (httpkit.Repl
 	if input.Mapping == nil {
 		return httpkit.Reply{}, problem.Invalid("mapping", "Provide an explicit mapping object.")
 	}
-	return access.Transact(s.access, r, func(tx pgx.Tx, _ authz.Principal) (scimGroupHeader, error) {
+	return access.Transact(s.access, r, access.Row("scim_groups", id).ManagedBy("provisioned").Owners().Authority(), func(tx pgx.Tx, _ authz.Principal) (scimGroupHeader, error) {
 		ctx := r.Context()
 		displayName, externalID, etag, err := readSCIMGroupHeader(ctx, tx, id)
 		if err != nil {

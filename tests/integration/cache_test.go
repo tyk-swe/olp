@@ -162,7 +162,7 @@ type purgeClient struct {
 }
 
 func (c purgeClient) Do(ctx context.Context, args ...string) (any, error) {
-	if _, err := c.pool.Exec(ctx, "SELECT id FROM olp.installation WHERE singleton FOR UPDATE NOWAIT"); err != nil {
+	if err := assertInstallationLockFree(ctx, c.pool); err != nil {
 		return nil, err
 	}
 	return c.Client.Do(ctx, args...)

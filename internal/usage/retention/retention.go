@@ -150,13 +150,25 @@ func expiredBatch(purge Purge, before time.Time) purgeBatch {
 	}
 }
 
+func maintenanceBatch(ctx context.Context, conn *pgx.Conn) (pgx.Tx, error) {
+	tx, err := conn.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if err := database.Acquire(ctx, tx); err != nil {
+		_ = tx.Rollback(context.WithoutCancel(ctx))
+		return nil, err
+	}
+	return tx, nil
+}
+
 func drainInBatches(ctx context.Context, conn *pgx.Conn, purge purgeBatch) (int64, error) {
 	var deleted int64
 	for {
 		if err := ctx.Err(); err != nil {
 			return deleted, err
 		}
-		tx, err := conn.Begin(ctx)
+		tx, err := maintenanceBatch(ctx, conn)
 		if err != nil {
 			return deleted, fmt.Errorf("maintenance batch: %w", err)
 		}
@@ -247,7 +259,7 @@ func rollUpRequestMetadataGaps(ctx context.Context, conn *pgx.Conn, cutoff time.
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		tx, err := conn.Begin(ctx)
+		tx, err := maintenanceBatch(ctx, conn)
 		if err != nil {
 			return fmt.Errorf("roll up request metadata gaps: %w", err)
 		}

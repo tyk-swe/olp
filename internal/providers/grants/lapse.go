@@ -27,9 +27,6 @@ func permanent(failure error) bool {
 }
 
 func lapse(ctx context.Context, tx pgx.Tx, g *dueGrant, reason string) (bool, error) {
-	if err := serialize(ctx, tx); err != nil {
-		return false, err
-	}
 	tag, err := tx.Exec(ctx, `UPDATE olp.provider_grants SET lapsed_at=now(),refresh_token_id=NULL,refresh_at=NULL,refresh_attempt_id=NULL,
 		refresh_failures=refresh_failures+1,refresh_failure=$3,updated_at=now()
 		WHERE credential_id=$1 AND refresh_token_id=$2 AND refresh_attempt_id IS NOT DISTINCT FROM $4::uuid`,
@@ -71,9 +68,6 @@ const retireGrantSQL = `UPDATE olp.provider_grants g SET lapsed_at=now(),refresh
 	FROM olp.provider_credentials c WHERE c.id=g.credential_id`
 
 func retire(ctx context.Context, tx pgx.Tx, g *dueGrant) (bool, error) {
-	if err := serialize(ctx, tx); err != nil {
-		return false, err
-	}
 	tag, err := tx.Exec(ctx, retireGrantSQL+` AND g.credential_id=$1 AND g.refresh_token_id=$2 AND `+using+` IS NULL`,
 		g.credentialID, g.refreshTokenID)
 	if err != nil || tag.RowsAffected() == 0 {
@@ -91,12 +85,6 @@ func RetireByPlugin(ctx context.Context, tx pgx.Tx, digest string) ([]string, er
 		return retired, err
 	}
 	return retired, secrets.Delete(ctx, tx, secrets.ProviderGrantRefresh, refreshTokens...)
-}
-
-// Hold the installation lock to serialize grant termination behind provider writes.
-func serialize(ctx context.Context, tx pgx.Tx) error {
-	_, err := tx.Exec(ctx, "SELECT FROM olp.installation WHERE singleton FOR UPDATE")
-	return err
 }
 
 func ended(ctx context.Context, tx pgx.Tx, g *dueGrant, action string) error {

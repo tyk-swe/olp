@@ -13,6 +13,7 @@ import (
 	"github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/identity/keys"
 	"github.com/tyk-swe/olp/internal/identity/workload"
+	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
 )
 
@@ -216,7 +217,6 @@ func (m *Manager) authenticateWorkload(raw string) (*authority.Authority, error)
 }
 
 // First sight of a verified subject registers only its digest and stable owner.
-// The installation lock serializes enrollment with issuer/policy revocation.
 func (m *Manager) registerWorkload(ctx context.Context, state *authorityState, issuer workloadIssuer, mapping workload.Mapping, digest string) (authority.Authority, error) {
 	m.workloadRegistration.Lock()
 	defer m.workloadRegistration.Unlock()
@@ -225,6 +225,9 @@ func (m *Manager) registerWorkload(ctx context.Context, state *authorityState, i
 		return authority.Authority{}, ErrStaleAuthority
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+	if err := database.Acquire(ctx, tx, database.Creation("workload_subject", issuer.ID, digest), database.Authority(database.Shared)); err != nil {
+		return authority.Authority{}, ErrStaleAuthority
+	}
 	var current string
 	if e = tx.QueryRow(ctx, "SELECT id::text FROM olp.runtime_authority WHERE singleton FOR SHARE").Scan(&current); e != nil || current != state.id {
 		return authority.Authority{}, ErrStaleAuthority

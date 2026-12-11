@@ -9,13 +9,12 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
-	"golang.org/x/oauth2"
-
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
 	"github.com/tyk-swe/olp/internal/providers/grants"
+	"golang.org/x/oauth2"
 )
 
 type StandingState string
@@ -330,6 +329,9 @@ func (s *Store) completeGrant(ctx context.Context, item flowRecord, attempt stri
 	defer cancel()
 	var grantID string
 	err := pgx.BeginFunc(record, s.pool, func(tx pgx.Tx) error {
+		if err := database.Acquire(record, tx, database.Authority(database.Shared), database.Root("mcp_grant_enrollments", item.ID, database.Exclusive)); err != nil {
+			return err
+		}
 		var txErr error
 		grantID, txErr = s.completeGrantTx(record, tx, item, attempt, token)
 		return txErr

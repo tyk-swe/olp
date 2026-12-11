@@ -18,7 +18,6 @@ import (
 	"github.com/tyk-swe/olp/internal/access/httpkit"
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
-
 	"github.com/tyk-swe/olp/internal/usage/pricebook"
 	"github.com/tyk-swe/olp/internal/usage/rates"
 )
@@ -67,7 +66,7 @@ func (s *API) createPricingSource(r *http.Request, _ authz.Principal) (httpkit.R
 	if err := httpkit.Decode(r, &input); err != nil {
 		return httpkit.Reply{}, err
 	}
-	return access.Mutate(s.Access, r, input, access.Unlocked, func(tx pgx.Tx, principal authz.Principal, _ struct{}) (httpkit.Reply, access.Event, error) {
+	return access.Mutate(s.Access, r, access.Named("pricing_sources", nil, input.Name), input, access.Unlocked, func(tx pgx.Tx, principal authz.Principal, _ struct{}) (httpkit.Reply, access.Event, error) {
 		if err := s.validateSourceInput(&input); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
@@ -141,7 +140,7 @@ func (s *API) updatePricingSource(r *http.Request, _ authz.Principal) (httpkit.R
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	return access.Transact(s.Access, r, func(tx pgx.Tx, _ authz.Principal) (Source, error) {
+	return access.Transact(s.Access, r, access.Row("pricing_sources", id), func(tx pgx.Tx, _ authz.Principal) (Source, error) {
 		source, err := scanSource(tx.QueryRow(r.Context(),
 			sourceColumns+" WHERE id=$1 FOR UPDATE", id))
 		if err != nil {
@@ -214,9 +213,7 @@ func (s *API) refreshPricingSource(r *http.Request, _ authz.Principal) (httpkit.
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	// The fetch ran without the installation lock, so authority is decided
-	// again under it before the snapshot and audit record are written.
-	return access.Transact(s.Access, r, access.Unlocked, func(tx pgx.Tx, principal authz.Principal, _ struct{}) (httpkit.Reply, access.Event, error) {
+	return access.Transact(s.Access, r, access.Row("pricing_sources", id), access.Unlocked, func(tx pgx.Tx, principal authz.Principal, _ struct{}) (httpkit.Reply, access.Event, error) {
 		var catalogSHA256, catalogKeyID *string
 		var catalogPublishedAt *time.Time
 		if signed := fetched.Catalog; signed != nil {
@@ -326,7 +323,7 @@ func (s *API) publishPricingSourceSnapshot(r *http.Request, _ authz.Principal) (
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	return access.Mutate(s.Access, r, input, access.Unlocked, func(tx pgx.Tx, principal authz.Principal, _ struct{}) (httpkit.Reply, access.Event, error) {
+	return access.Mutate(s.Access, r, access.Row("pricing_source_snapshots", id).And(access.Change("pricing_revisions", "")), input, access.Unlocked, func(tx pgx.Tx, principal authz.Principal, _ struct{}) (httpkit.Reply, access.Event, error) {
 		snapshot, err := scanSnapshot(tx.QueryRow(r.Context(), snapshotColumns+" WHERE id=$1", id))
 		if err != nil {
 			return httpkit.Reply{}, access.Event{}, err

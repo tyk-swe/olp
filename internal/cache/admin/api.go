@@ -73,7 +73,7 @@ func (a *API) purge(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
 		return httpkit.Reply{}, problem.Invalid(kind+"_id", "Use a "+kind+" UUID.")
 	}
 	id := parsed.String()
-	target, err := access.Run(a.server, r, func(tx pgx.Tx, p authz.Principal) (purgeTarget, access.Event, error) {
+	target, err := access.Run(a.server, r, access.Change("cache", id), func(tx pgx.Tx, p authz.Principal) (purgeTarget, access.Event, error) {
 		project := &id
 		if kind == "route" {
 			if err := tx.QueryRow(r.Context(), "SELECT project_id::text FROM olp.routes WHERE id=$1", id).Scan(&project); err != nil {
@@ -93,7 +93,7 @@ func (a *API) purge(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
 	if err := a.store.Purge(r.Context(), target.kind, target.id); err != nil {
 		return httpkit.Reply{}, problem.Fail(503, "cache_unavailable", "The response cache is unavailable.")
 	}
-	return access.Transact(a.server, r, access.Unlocked, func(_ pgx.Tx, _ authz.Principal, _ struct{}) (httpkit.Reply, access.Event, error) {
+	return access.Transact(a.server, r, access.Change("cache", id), access.Unlocked, func(_ pgx.Tx, _ authz.Principal, _ struct{}) (httpkit.Reply, access.Event, error) {
 		return httpkit.OK(purgeReply{Purged: true}), access.Event{Action: "cache.purge", Resource: target.kind, ID: target.id}, nil
 	})
 }

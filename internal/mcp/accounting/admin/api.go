@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"errors"
-	"github.com/tyk-swe/olp/internal/mcp/accounting"
 	"net/http"
 	"regexp"
 
@@ -16,6 +15,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/limits"
 	"github.com/tyk-swe/olp/internal/limits/debits"
+	"github.com/tyk-swe/olp/internal/mcp/accounting"
 )
 
 type API struct {
@@ -113,7 +113,7 @@ func (a *API) resolve(r *http.Request, _ authz.Principal) (httpkit.Reply, error)
 	}
 	evidence, _ := accounting.ParseEvidenceDigest(request.EvidenceDigest)
 	ctx := r.Context()
-	return access.Mutate(a.server, r, request, func(tx pgx.Tx, p authz.Principal) (ToolCall, error) {
+	return access.Mutate(a.server, r, access.ProjectRow("mcp_tool_calls", id), request, func(tx pgx.Tx, p authz.Principal) (ToolCall, error) {
 		call, err := loadToolCallForUpdate(ctx, tx, id)
 		if err != nil {
 			return ToolCall{}, err

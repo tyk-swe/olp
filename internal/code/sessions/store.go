@@ -16,6 +16,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
+	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/routing"
 )
 
@@ -224,13 +225,23 @@ func (s *Store) admit(ctx context.Context, admission Admission, connection bool)
 }
 
 func lockAdmitScope(ctx context.Context, tx pgx.Tx, input Admission, authority *keyauthority.Authority) error {
-	if _, err := tx.Exec(ctx, `SELECT id FROM olp.installation WHERE singleton FOR SHARE`); err != nil {
+	if err := lockCodeAdmission(ctx, tx, input); err != nil {
 		return err
 	}
-	if err := codeAuthority(ctx, tx, input, authority); err != nil {
+	return codeAuthority(ctx, tx, input, authority)
+}
+
+func lockCodeAdmission(ctx context.Context, tx pgx.Tx, in Admission, extra ...database.Scope) error {
+	scopes := []database.Scope{
+		database.Authority(database.Shared),
+		database.Publication(database.Shared),
+		database.Root("code_project", in.Route.ProjectID, database.Shared),
+		database.Root("code_routes", in.Route.ID, database.Shared),
+	}
+	if err := database.Acquire(ctx, tx, slices.Concat(scopes, extra)...); err != nil {
 		return err
 	}
-	_, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1,0))`, input.Route.ID+":"+input.APIKeyID)
+	_, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1,0))`, in.Route.ID+":"+in.APIKeyID)
 	return err
 }
 

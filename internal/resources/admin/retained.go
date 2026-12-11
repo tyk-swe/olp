@@ -12,7 +12,6 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/oapi-codegen/nullable"
-
 	"github.com/tyk-swe/olp/internal/access"
 	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/access/contract"
@@ -83,7 +82,7 @@ func (a *API) reconcile(r *http.Request, _ authz.Principal) (httpkit.Reply, erro
 	}
 	ctx := r.Context()
 	rawID := r.PathValue("id")
-	return access.Transact(a.server, r, func(tx pgx.Tx, p authz.Principal) (lockedResource, error) {
+	return access.Transact(a.server, r, access.Change("provider_resources", rawID), func(tx pgx.Tx, p authz.Principal) (lockedResource, error) {
 		if err := p.Authorize(authz.Configure); err != nil {
 			return lockedResource{}, err
 		}
@@ -117,7 +116,7 @@ func (a *API) usageEvidence(r *http.Request, _ authz.Principal) (httpkit.Reply, 
 	}
 	ctx := r.Context()
 	rawID := r.PathValue("id")
-	return access.Transact(a.server, r, func(tx pgx.Tx, p authz.Principal) (lockedResource, error) {
+	return access.Transact(a.server, r, access.Change("provider_resources", rawID), func(tx pgx.Tx, p authz.Principal) (lockedResource, error) {
 		if err := p.Authorize(authz.Settings); err != nil {
 			return lockedResource{}, err
 		}

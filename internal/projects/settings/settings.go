@@ -8,12 +8,11 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/tyk-swe/olp/internal/domain/ids"
-
 	"github.com/jackc/pgx/v5"
 	"github.com/tyk-swe/olp/internal/access"
 	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/access/httpkit"
+	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/platform/database"
 )
@@ -108,7 +107,7 @@ func (a *API) update(r *http.Request, _ authz.Principal) (httpkit.Reply, error) 
 	default:
 		return httpkit.Reply{}, problem.Fail(404, "not_found", "This setting does not exist.")
 	}
-	return access.Transact(a.server, r, func(tx pgx.Tx, p authz.Principal) (struct{}, error) {
+	return access.Transact(a.server, r, settingPlan(key), func(tx pgx.Tx, p authz.Principal) (struct{}, error) {
 		return struct{}{}, settingChangeable(r, tx, p, key)
 	}, func(tx pgx.Tx, p authz.Principal, _ struct{}) (httpkit.Reply, access.Event, error) {
 		reply, err := a.store(r, tx, p, key, input.Value)
@@ -173,4 +172,16 @@ func validTraceURLTemplate(value string) bool {
 	}
 	_, portErr := strconv.ParseUint(parsed.Port(), 10, 16)
 	return portErr == nil
+}
+
+func settingPlan(key string) access.WritePlan {
+	plan := access.Change("settings", key)
+	switch key {
+	case "auth.mfa_required", "auth.local_login_enabled":
+		return plan.Directory().Owners()
+	case "guardrails.stream_window_bytes":
+		return plan.Publish()
+	default:
+		return plan
+	}
 }

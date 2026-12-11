@@ -65,7 +65,7 @@ func (s *Server) putProjectRouteGroups(r *http.Request, _ authz.Principal) (http
 		policies Policies
 		etag     string
 	}
-	return access.Transact(s.access, r, func(tx pgx.Tx, p authz.Principal) (lockedPolicies, error) {
+	return access.Transact(s.access, r, access.Row("projects", id).Authority(), func(tx pgx.Tx, p authz.Principal) (lockedPolicies, error) {
 		if err := p.Project(&id, authz.Change); err != nil {
 			return lockedPolicies{}, err
 		}

@@ -2,7 +2,6 @@ package admin
 
 import (
 	"context"
-	"github.com/tyk-swe/olp/internal/grants/personal"
 	"net/http"
 	"time"
 
@@ -13,7 +12,9 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/agent"
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
+	"github.com/tyk-swe/olp/internal/grants/personal"
 	"github.com/tyk-swe/olp/internal/identity/authority"
+	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/routing"
 )
 
@@ -136,7 +137,7 @@ func (s *API) startEnrollment(r *http.Request, p authz.Principal, param string, 
 		return httpkit.Reply{}, problem.Invalid("api_key_id", "Use an API key UUID.")
 	}
 	ctx := r.Context()
-	return access.Transact(s.access, r, func(tx pgx.Tx, principal authz.Principal) (personal.Binding, error) {
+	return access.Transact(s.access, r, access.Create("mcp_grant_enrollments", nil, id+":"+keyID).With(database.Authority(database.Shared)), func(tx pgx.Tx, principal authz.Principal) (personal.Binding, error) {
 		if principal.Kind != "user" {
 			return personal.Binding{}, problem.Forbidden()
 		}
@@ -167,7 +168,7 @@ func (s *API) claim(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
 		return httpkit.Reply{}, problem.Invalid("handoff_token", "Use the one-use browser enrollment link.")
 	}
 	ctx := r.Context()
-	return access.Transact(s.access, r, func(_ pgx.Tx, principal authz.Principal) (struct{}, error) {
+	return access.Transact(s.access, r, access.ProjectRow("mcp_grant_enrollments", enrollmentID), func(_ pgx.Tx, principal authz.Principal) (struct{}, error) {
 		if principal.Kind != "user" {
 			return struct{}{}, problem.Forbidden()
 		}
@@ -215,7 +216,7 @@ func (s *API) revoke(r *http.Request, p authz.Principal) (httpkit.Reply, error) 
 		return httpkit.Reply{}, err
 	}
 	ctx := r.Context()
-	return access.Transact(s.access, r, func(tx pgx.Tx, principal authz.Principal) (string, error) {
+	return access.Transact(s.access, r, access.ProjectRow("mcp_user_grants", id), func(tx pgx.Tx, principal authz.Principal) (string, error) {
 		if principal.Kind != "user" {
 			return "", problem.Forbidden()
 		}

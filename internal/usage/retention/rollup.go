@@ -187,7 +187,7 @@ func rollUpAttemptUsage(ctx context.Context, conn *pgx.Conn, cutoff time.Time) (
 		if err := ctx.Err(); err != nil {
 			return rollups, facts, err
 		}
-		tx, err := conn.Begin(ctx)
+		tx, err := maintenanceBatch(ctx, conn)
 		if err != nil {
 			return rollups, facts, fmt.Errorf("roll up attempt usage: %w", err)
 		}

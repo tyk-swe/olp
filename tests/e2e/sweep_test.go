@@ -296,7 +296,7 @@ func TestManagementIsolationSweep(t *testing.T) {
 		}
 		defer func() { _ = gate.Rollback(t.Context()) }()
 		var gatePID int32
-		if err := gate.QueryRow(t.Context(), "SELECT pg_backend_pid() FROM olp.installation WHERE singleton FOR UPDATE").Scan(&gatePID); err != nil {
+		if err := gate.QueryRow(t.Context(), "SELECT pg_backend_pid() FROM olp.projects WHERE id=$1 FOR UPDATE", projectID).Scan(&gatePID); err != nil {
 			t.Fatal(err)
 		}
 		type response struct {

@@ -51,7 +51,7 @@ func (s *Server) putProjectAttributionPolicy(r *http.Request, _ authz.Principal)
 	if err = attribution.ValidatePolicy(input.Policy); err != nil {
 		return httpkit.Reply{}, err
 	}
-	return access.Transact(s.access, r, LockPolicies(r, id), func(tx pgx.Tx, _ authz.Principal, current LockedPolicies) (httpkit.Reply, access.Event, error) {
+	return access.Transact(s.access, r, access.Row("projects", id).Authority(), LockPolicies(r, id), func(tx pgx.Tx, _ authz.Principal, current LockedPolicies) (httpkit.Reply, access.Event, error) {
 		if err := httpkit.Match(r, current.ETag); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}

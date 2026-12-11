@@ -175,7 +175,7 @@ func (s *API) mfaVerify(r *http.Request) (httpkit.Reply, error) {
 	if err := identity.AdmitAuth(s.access, s.auth, r, "mfa_verify", preflight.UserID); err != nil {
 		return httpkit.Reply{}, err
 	}
-	return access.Serialize(s.access, r, func(tx pgx.Tx) (httpkit.Reply, bool, error) {
+	return access.Serialize(s.access, r, access.User(preflight.UserID), func(tx pgx.Tx) (httpkit.Reply, bool, error) {
 		return s.finishMFAVerify(r, tx, input)
 	})
 }

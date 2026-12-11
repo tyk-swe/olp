@@ -150,7 +150,7 @@ func (s *API) unlinkOIDCIdentity(r *http.Request, _ authz.Principal) (httpkit.Re
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	return access.Transact(s.access, r, func(tx pgx.Tx, p authz.Principal) (struct{}, error) {
+	return access.Transact(s.access, r, access.Self(r).Owners(), func(tx pgx.Tx, p authz.Principal) (struct{}, error) {
 		var owner string
 		if err := tx.QueryRow(r.Context(), "SELECT user_id::text FROM olp.oidc_identities WHERE id=$1 FOR UPDATE", id).Scan(&owner); err != nil {
 			return struct{}{}, err

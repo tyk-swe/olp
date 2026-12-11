@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
-
 	"github.com/tyk-swe/olp/internal/access"
 	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/access/httpkit"
@@ -101,7 +100,7 @@ func (a *API) writeCodeRoute(r *http.Request, _ authz.Principal) (httpkit.Reply,
 	if validationError != nil {
 		return httpkit.Reply{}, validationError
 	}
-	return Write(a.server, r, Routes, input.ProjectID, input, func(tx pgx.Tx, p authz.Principal, id, etag string, existing bool) (any, error) {
+	return Write(a.server, r, Routes, input.ProjectID, input.Slug, input, func(tx pgx.Tx, p authz.Principal, id, etag string, existing bool) (any, error) {
 		return SaveCodeRoute(r.Context(), tx, p, id, etag, input, existing)
 	})
 }
@@ -111,7 +110,7 @@ func (a *API) publishCodeRoute(r *http.Request, _ authz.Principal) (httpkit.Repl
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	return access.Mutate(a.server, r, id, func(tx pgx.Tx, p authz.Principal) (codeDraft, error) {
+	return access.Mutate(a.server, r, access.ProjectRow("code_routes", id).Publish(), id, func(tx pgx.Tx, p authz.Principal) (codeDraft, error) {
 		var document []byte
 		var project, etag string
 		if err = tx.QueryRow(r.Context(), `SELECT draft,project_id::text,etag::text FROM olp.code_routes WHERE id=$1`, id).Scan(&document, &project, &etag); err != nil {

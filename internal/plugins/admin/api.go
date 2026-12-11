@@ -106,7 +106,7 @@ func (a *API) install(r *http.Request, _ authz.Principal) (httpkit.Reply, error)
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	return access.Transact(a.server, r, access.Unlocked, func(tx pgx.Tx, p authz.Principal, _ struct{}) (httpkit.Reply, access.Event, error) {
+	return access.Transact(a.server, r, access.Change("plugins", digest), access.Unlocked, func(tx pgx.Tx, p authz.Principal, _ struct{}) (httpkit.Reply, access.Event, error) {
 		if existing, err := loadPlugin(r.Context(), tx, digest); !errors.Is(err, pgx.ErrNoRows) {
 			if err != nil {
 				return httpkit.Reply{}, access.Event{}, err
@@ -151,7 +151,7 @@ func (a *API) approve(r *http.Request, _ authz.Principal) (httpkit.Reply, error)
 	if err = httpkit.Decode(r, &input); err != nil {
 		return httpkit.Reply{}, err
 	}
-	reply, err := access.Transact(a.server, r, a.matched(r, digest), func(tx pgx.Tx, p authz.Principal, rec record) (httpkit.Reply, access.Event, error) {
+	reply, err := access.Transact(a.server, r, access.Change("plugins", digest), a.matched(r, digest), func(tx pgx.Tx, p authz.Principal, rec record) (httpkit.Reply, access.Event, error) {
 		if rec.ApprovedAt != nil {
 			return httpkit.Reply{}, access.Event{}, problem.Fail(http.StatusConflict, "plugin_approved", "An owner already approved this plugin.")
 		}
@@ -180,7 +180,7 @@ func (a *API) uninstall(r *http.Request, _ authz.Principal) (httpkit.Reply, erro
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	reply, err := access.Transact(a.server, r, a.matched(r, digest), func(tx pgx.Tx, p authz.Principal, rec record) (httpkit.Reply, access.Event, error) {
+	reply, err := access.Transact(a.server, r, access.Change("plugins", digest).Authority().Publish(), a.matched(r, digest), func(tx pgx.Tx, p authz.Principal, rec record) (httpkit.Reply, access.Event, error) {
 		return a.remove(r, tx, p, rec)
 	})
 	if err == nil {

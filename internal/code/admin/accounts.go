@@ -5,7 +5,6 @@ import (
 	"net/http"
 
 	"github.com/jackc/pgx/v5"
-
 	"github.com/tyk-swe/olp/internal/access"
 	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/access/httpkit"
@@ -60,7 +59,7 @@ func (a *API) writeAccount(r *http.Request, _ authz.Principal) (httpkit.Reply, e
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	return Write(a.server, r, Accounts, in.ProjectID, in, func(tx pgx.Tx, p authz.Principal, id, etag string, existing bool) (any, error) {
+	return Write(a.server, r, Accounts, in.ProjectID, in.Name, in, func(tx pgx.Tx, p authz.Principal, id, etag string, existing bool) (any, error) {
 		return accounts.Save(r.Context(), tx, p, id, etag, in, existing)
 	})
 }
@@ -80,7 +79,7 @@ func (a *API) setDrain(r *http.Request, _ authz.Principal) (httpkit.Reply, error
 		return httpkit.Reply{}, problem.Invalid("draining", "Set draining to true or false.")
 	}
 	ctx := r.Context()
-	return access.Transact(a.server, r, func(tx pgx.Tx, p authz.Principal) (string, error) {
+	return access.Transact(a.server, r, access.ProjectRow("code_accounts", id), func(tx pgx.Tx, p authz.Principal) (string, error) {
 		project, oldETag, err := accounts.ReadProjectETag(ctx, tx, id)
 		if err != nil {
 			return "", err
@@ -111,7 +110,7 @@ func (a *API) requestAllowanceRead(r *http.Request, _ authz.Principal) (httpkit.
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	return access.Mutate(a.server, r, id, func(tx pgx.Tx, p authz.Principal) (accounts.AccountProfile, error) {
+	return access.Mutate(a.server, r, access.ProjectRow("code_accounts", id), id, func(tx pgx.Tx, p authz.Principal) (accounts.AccountProfile, error) {
 		profile, err := accounts.ReadProfile(r.Context(), tx, id)
 		if err != nil {
 			return accounts.AccountProfile{}, err

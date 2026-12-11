@@ -259,7 +259,7 @@ func (s *API) putSAMLConfiguration(r *http.Request, _ authz.Principal) (httpkit.
 	if err := ValidateSAMLDefinition(input.SAMLDefinition); err != nil {
 		return httpkit.Reply{}, err
 	}
-	return access.Transact(s.access, r, func(tx pgx.Tx, _ authz.Principal) (samlConfiguration, error) {
+	return access.Transact(s.access, r, access.Change("saml_configuration", "").Directory().Owners().Authority(), func(tx pgx.Tx, _ authz.Principal) (samlConfiguration, error) {
 		old, err := loadSAML(r.Context(), tx)
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return samlConfiguration{}, err

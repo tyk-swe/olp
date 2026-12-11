@@ -15,11 +15,6 @@ import (
 	"github.com/tyk-swe/olp/internal/usage/rates"
 )
 
-// pricingLockID serialises pricing revision creation across replicas ("OLP_PR").
-// Revision numbers are dense and consecutive, so two concurrent creators must
-// not read the same maximum.
-const pricingLockID = 0x4f4c_505f_5052
-
 // MaxRevisionPrices bounds one revision. A catalogue larger than this is a
 // mistake, and accepting it would make the transaction hold the pricing lock
 // for an unbounded time.
@@ -49,9 +44,6 @@ func CreateRevision(ctx context.Context, tx pgx.Tx, actor string, effectiveAt ti
 	normalized, currency, err := ValidatePrices(prices, normalizer)
 	if err != nil {
 		return Revision{}, err
-	}
-	if _, err = tx.Exec(ctx, "SELECT pg_advisory_xact_lock($1)", int64(pricingLockID)); err != nil {
-		return Revision{}, fmt.Errorf("lock pricing revisions: %w", err)
 	}
 	if err = reserveCurrency(ctx, tx, currency); err != nil {
 		return Revision{}, err

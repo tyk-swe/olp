@@ -65,7 +65,7 @@ database or a real Valkey can decide.
 A test goes in `tests/integration/<area>_test.go`, named for the behavior area it
 covers. An area with more than one file names them `<area>_<part>_test.go`, as
 `providers_test.go` and `providers_grants_test.go` do. Search the directory for
-the behavior before you add a file. Health probe tests sit with the gateway
+the behavior before you add a file. Write contention, duplicate submissions, authorization races and lock deadlines run in `management_writes_test.go`. Health probe tests sit with the gateway
 workflows in `gateway_workflows_test.go`.
 
 `tests/harness` gives every test its own state. `harness.Database` clones a

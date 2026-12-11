@@ -13,6 +13,7 @@ import (
 	"github.com/tyk-swe/olp/internal/access/httpkit"
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
+	"github.com/tyk-swe/olp/internal/release"
 )
 
 type provisionInput struct {
@@ -133,7 +134,7 @@ func (s *accountService) provisionUser(r *http.Request, _ authz.Principal) (http
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	return access.Transact(s.access, r, access.Unlocked, func(tx pgx.Tx, p authz.Principal, _ struct{}) (httpkit.Reply, access.Event, error) {
+	return access.Transact(s.access, r, access.Named("users", nil, input.email).And(access.Change("provisioning", input.source+":"+input.externalID)).ManagedBy("provisioned").Owners().Authority(), access.Unlocked, func(tx pgx.Tx, p authz.Principal, _ struct{}) (httpkit.Reply, access.Event, error) {
 		return s.applyProvisionUser(r, tx, p, input)
 	})
 }
@@ -161,6 +162,9 @@ func (s *accountService) applyProvisionUser(r *http.Request, tx pgx.Tx, p authz.
 	if err := s.ownerCheck(r.Context(), tx, s.access.LocalLoginDisabled()); err != nil {
 		return httpkit.Reply{}, access.Event{}, err
 	}
+	if _, err := release.AdvanceAuthority(r.Context(), tx); err != nil {
+		return httpkit.Reply{}, access.Event{}, err
+	}
 	u, err := access.ScanUser(tx.QueryRow(r.Context(), "SELECT "+access.UserColumns+" FROM olp.users u WHERE id=$1", userID))
 	if err != nil {
 		return httpkit.Reply{}, access.Event{}, err
@@ -177,7 +181,7 @@ func (s *accountService) deprovisionUser(r *http.Request, _ authz.Principal) (ht
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	return access.Transact(s.access, r, func(tx pgx.Tx, _ authz.Principal) (string, error) {
+	return access.Transact(s.access, r, access.Change("provisioning", source+":"+external).ManagedBy("provisioned").Owners().Authority(), func(tx pgx.Tx, _ authz.Principal) (string, error) {
 		userID, mapped, err := LookupProvisionedUser(r.Context(), tx, source, external)
 		if err != nil {
 			return "", err
@@ -200,6 +204,9 @@ func (s *accountService) deprovisionUser(r *http.Request, _ authz.Principal) (ht
 			return httpkit.Reply{}, access.Event{}, err
 		}
 		if err := s.ownerCheck(r.Context(), tx, s.access.LocalLoginDisabled()); err != nil {
+			return httpkit.Reply{}, access.Event{}, err
+		}
+		if _, err := release.AdvanceAuthority(r.Context(), tx); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
 		return httpkit.Reply{Status: 204}, access.Event{Action: "user.deprovision", Resource: "user", ID: userID}, nil

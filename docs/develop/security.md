@@ -41,7 +41,7 @@ and a route missing from the contract cannot be mounted. Handlers may demand
 more with `Principal.Authorize`, such as the operation a record's project
 implies, never less. Mutation helpers automatically call the unexported
 `(*access.Server).reauthorize` method inside their transaction after acquiring
-the installation lock, so changes commit only under authority that is still
+the [planned scopes](management.md#write-coordination), so changes commit only under authority that is still
 current.
 
 `internal/access/authz/policy.go` decides who holds each operation.

@@ -178,7 +178,7 @@ Ordinary recovery preserves enrolled MFA. The explicit `--reset-mfa` (or `-reset
 
 ## Mutation and audit boundaries
 
-The [management contract](../../management/management.json) declares each operation's authority. Protected writes reauthorize inside feature transactions, and access changes serialize ownership checks with the installation lock. Expensive hashing, discovery and verification run outside that lock.
+The [management contract](../../management/management.json) declares each operation's authority. Protected writes reauthorize in a transaction that holds the caller’s permission and resource locks. Changes to those permissions wait for active writes. Expensive hashing, discovery and verification run outside the transaction.
 
 Versioned updates use strong quoted `If-Match` headers and return 412 when stale. Replay-protected writes bind `Idempotency-Key` to actor, method, path, precondition and body, and reauthorize before returning a sealed 24-hour reply. Lists use validated cursors with at most 200 rows. Confirmed writes stay complete even when a subsequent refresh fails.
 

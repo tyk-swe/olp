@@ -3,7 +3,6 @@ package access
 import (
 	"context"
 	"fmt"
-	client "github.com/tyk-swe/olp/management"
 	"net/http"
 	"strings"
 	"time"
@@ -13,6 +12,7 @@ import (
 	"github.com/tyk-swe/olp/internal/access/httpkit"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/identity/authority"
+	client "github.com/tyk-swe/olp/management"
 )
 
 // Handler serves a management request whose caller the route has already
@@ -198,43 +198,32 @@ func (s *Server) Public(mux *http.ServeMux, pattern string, h PublicHandler, opt
 	mux.HandleFunc(pattern, s.serve(o, h))
 }
 
-// admitRoute authenticates the caller and checks the route requirement, carrying
-// the requirement in the request so a transaction can check it again.
+type admission struct {
+	requirement                  Requirement
+	actor, user, session, source string
+}
+
 func (s *Server) admitRoute(r *http.Request, req Requirement) (*http.Request, authz.Principal, error) {
-	r = r.WithContext(context.WithValue(r.Context(), requirementKey{}, req))
 	p, err := s.Authenticate(r, s.Pool)
 	if err != nil {
 		return r, p, err
 	}
-	return r, p, req.Admits(p)
+	caller := admission{requirement: req, actor: p.ID, user: p.UserID(), session: p.SessionID, source: p.RoleSource}
+	return r.WithContext(context.WithValue(r.Context(), requirementKey{}, caller)), p, req.Admits(p)
 }
 
-// reauthorize resolves the caller again inside tx, after begin has taken the
-// installation lock, and checks the route requirement again, so a mutation
-// never commits under authority revoked since the request was admitted.
-func (s *Server) reauthorize(r *http.Request, tx pgx.Tx) (authz.Principal, error) {
-	req, ok := r.Context().Value(requirementKey{}).(Requirement)
-	if !ok {
-		return authz.Principal{}, fmt.Errorf("%s was not admitted by a secured route", r.Pattern)
-	}
+func (s *Server) reauthorize(r *http.Request, tx pgx.Tx, caller admission) (authz.Principal, error) {
 	p, err := s.Authenticate(r, tx)
 	if err != nil {
 		return p, err
 	}
-	return p, req.Admits(p)
-}
-
-func (s *Server) beginMutation(r *http.Request) (pgx.Tx, authz.Principal, error) {
-	tx, err := s.begin(r)
-	if err != nil {
-		return nil, authz.Principal{}, err
+	if p.ID != caller.actor || p.UserID() != caller.user || p.SessionID != caller.session {
+		return authz.Principal{}, problem.Forbidden()
 	}
-	principal, err := s.reauthorize(r, tx)
-	if err != nil {
-		_ = tx.Rollback(context.WithoutCancel(r.Context()))
-		return nil, authz.Principal{}, err
+	if p.RoleSource != caller.source {
+		return authz.Principal{}, writeBusy()
 	}
-	return tx, principal, nil
+	return p, caller.requirement.Admits(p)
 }
 
 func RegisterOpenAPI(mux *http.ServeMux) {

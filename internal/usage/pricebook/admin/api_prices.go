@@ -13,6 +13,7 @@ import (
 	"github.com/tyk-swe/olp/internal/access/httpkit"
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
+	"github.com/tyk-swe/olp/internal/domain/ptr"
 	"github.com/tyk-swe/olp/internal/usage"
 	"github.com/tyk-swe/olp/internal/usage/param"
 	"github.com/tyk-swe/olp/internal/usage/pricebook"
@@ -50,7 +51,7 @@ func (s *API) createPricingDiscount(r *http.Request, _ authz.Principal) (httpkit
 	if err := httpkit.Decode(r, &input); err != nil {
 		return httpkit.Reply{}, err
 	}
-	return access.Mutate(s.Access, r, input, access.Unlocked, func(tx pgx.Tx, principal authz.Principal, _ struct{}) (httpkit.Reply, access.Event, error) {
+	return access.Mutate(s.Access, r, access.Create("pricing_discounts", nil, input.ProviderKind+":"+ptr.Value(input.VendorID)+":"+ptr.Value(input.ProviderID)), input, access.Unlocked, func(tx pgx.Tx, principal authz.Principal, _ struct{}) (httpkit.Reply, access.Event, error) {
 		discount, err := pricebook.NormalizeDiscount(r.Context(), tx, input, s.Normalizer)
 		if err != nil {
 			return httpkit.Reply{}, access.Event{}, err
@@ -100,7 +101,7 @@ func (s *API) createPricingRevision(r *http.Request, _ authz.Principal) (httpkit
 		return httpkit.Reply{}, problem.Invalid("effective_at",
 			"Give the time these prices take effect.")
 	}
-	return access.Mutate(s.Access, r, input, access.Unlocked, func(tx pgx.Tx, principal authz.Principal, _ struct{}) (httpkit.Reply, access.Event, error) {
+	return access.Mutate(s.Access, r, access.Change("pricing_revisions", ""), input, access.Unlocked, func(tx pgx.Tx, principal authz.Principal, _ struct{}) (httpkit.Reply, access.Event, error) {
 		revision, err := pricebook.CreateRevision(r.Context(), tx, principal.UserID(), *input.EffectiveAt,
 			input.Prices, s.Normalizer)
 		if err != nil {

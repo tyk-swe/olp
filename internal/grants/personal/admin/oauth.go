@@ -3,17 +3,16 @@ package admin
 import (
 	"context"
 	"errors"
-	"github.com/tyk-swe/olp/internal/grants/personal"
 	"net/http"
 	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
-
 	"github.com/tyk-swe/olp/internal/access"
 	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/access/httpkit"
 	"github.com/tyk-swe/olp/internal/domain/problem"
+	"github.com/tyk-swe/olp/internal/grants/personal"
 )
 
 type authorizeRequest struct {
@@ -38,7 +37,7 @@ func (s *API) authorize(r *http.Request, p authz.Principal) (httpkit.Reply, erro
 	}
 	redirect := strings.TrimRight(s.access.Origin, "/") + "/agents/grants"
 	ctx := r.Context()
-	prepared, err := access.Run(s.access, r, func(tx pgx.Tx, principal authz.Principal) (personal.PreparedAuthorization, access.Event, error) {
+	prepared, err := access.Run(s.access, r, access.ProjectRow("mcp_grant_enrollments", id), func(tx pgx.Tx, principal authz.Principal) (personal.PreparedAuthorization, access.Event, error) {
 		if principal.Kind != "user" {
 			return personal.PreparedAuthorization{}, access.Event{}, problem.Forbidden()
 		}
@@ -59,7 +58,7 @@ func (s *API) authorize(r *http.Request, p authz.Principal) (httpkit.Reply, erro
 	if deviceErr != nil {
 		return httpkit.Reply{}, personal.OAuthProblem(errors.Join(deviceErr, s.finishFlow(r, id, prepared.ProjectID(), personal.EnrollmentFailed)))
 	}
-	if _, err := access.Run(s.access, r, func(tx pgx.Tx, _ authz.Principal) (struct{}, access.Event, error) {
+	if _, err := access.Run(s.access, r, access.ProjectRow("mcp_grant_enrollments", id), func(tx pgx.Tx, _ authz.Principal) (struct{}, access.Event, error) {
 		return struct{}{}, access.Event{}, s.grants.SaveDeviceTx(ctx, tx, prepared, device)
 	}); err != nil {
 		return httpkit.Reply{}, personal.OAuthProblem(err)
@@ -84,7 +83,7 @@ func (s *API) complete(r *http.Request, p authz.Principal) (httpkit.Reply, error
 		return httpkit.Reply{}, problem.Invalid("code", "Use the code and state from the authorization callback.")
 	}
 	ctx := r.Context()
-	claimed, err := access.Run(s.access, r, func(tx pgx.Tx, principal authz.Principal) (personal.ClaimedCompletion, access.Event, error) {
+	claimed, err := access.Run(s.access, r, access.ProjectRow("mcp_grant_enrollments", id), func(tx pgx.Tx, principal authz.Principal) (personal.ClaimedCompletion, access.Event, error) {
 		if principal.Kind != "user" {
 			return personal.ClaimedCompletion{}, access.Event{}, problem.Forbidden()
 		}
@@ -100,7 +99,7 @@ func (s *API) complete(r *http.Request, p authz.Principal) (httpkit.Reply, error
 	}
 	recordCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 	defer cancel()
-	if _, err := access.Run(s.access, r.WithContext(recordCtx), func(tx pgx.Tx, _ authz.Principal) (struct{}, access.Event, error) {
+	if _, err := access.Run(s.access, r.WithContext(recordCtx), access.ProjectRow("mcp_grant_enrollments", id), func(tx pgx.Tx, _ authz.Principal) (struct{}, access.Event, error) {
 		grantID, storeErr := s.grants.CompleteAuthorizationTx(recordCtx, tx, claimed, token)
 		if storeErr != nil {
 			return struct{}{}, access.Event{}, storeErr
@@ -122,7 +121,7 @@ func (s *API) poll(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
 		return httpkit.Reply{}, err
 	}
 	ctx := r.Context()
-	claimed, err := access.Run(s.access, r, func(tx pgx.Tx, principal authz.Principal) (personal.ClaimedPoll, access.Event, error) {
+	claimed, err := access.Run(s.access, r, access.ProjectRow("mcp_grant_enrollments", id), func(tx pgx.Tx, principal authz.Principal) (personal.ClaimedPoll, access.Event, error) {
 		if principal.Kind != "user" {
 			return personal.ClaimedPoll{}, access.Event{}, problem.Forbidden()
 		}
@@ -139,7 +138,7 @@ func (s *API) poll(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
 	if outcome.HasToken() {
 		recordCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 		defer cancel()
-		if _, err := access.Run(s.access, r.WithContext(recordCtx), func(tx pgx.Tx, _ authz.Principal) (struct{}, access.Event, error) {
+		if _, err := access.Run(s.access, r.WithContext(recordCtx), access.ProjectRow("mcp_grant_enrollments", id), func(tx pgx.Tx, _ authz.Principal) (struct{}, access.Event, error) {
 			grantID, storeErr := s.grants.CompleteDeviceGrantTx(recordCtx, tx, claimed, outcome)
 			if storeErr != nil {
 				return struct{}{}, access.Event{}, storeErr
@@ -152,7 +151,7 @@ func (s *API) poll(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
 		return httpkit.Detail(personal.Authorization{State: personal.Active}, ""), nil
 	}
 	if outcome.ShouldBackOff() {
-		if _, err := access.Run(s.access, r, func(tx pgx.Tx, _ authz.Principal) (struct{}, access.Event, error) {
+		if _, err := access.Run(s.access, r, access.ProjectRow("mcp_grant_enrollments", id), func(tx pgx.Tx, _ authz.Principal) (struct{}, access.Event, error) {
 			return struct{}{}, access.Event{}, personal.BackoffDevicePollTx(ctx, tx, claimed, outcome)
 		}); err != nil {
 			return httpkit.Reply{}, personal.OAuthProblem(err)
@@ -172,7 +171,7 @@ func (s *API) poll(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
 func (s *API) finishFlow(r *http.Request, id, projectID string, outcome personal.EnrollmentOutcome) error {
 	recordCtx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 5*time.Second)
 	defer cancel()
-	_, err := access.Run(s.access, r.WithContext(recordCtx), func(tx pgx.Tx, _ authz.Principal) (struct{}, access.Event, error) {
+	_, err := access.Run(s.access, r.WithContext(recordCtx), access.ProjectRow("mcp_grant_enrollments", id), func(tx pgx.Tx, _ authz.Principal) (struct{}, access.Event, error) {
 		if err := personal.EndFlowTx(recordCtx, tx, id, outcome); err != nil {
 			return struct{}{}, access.Event{}, err
 		}

@@ -80,7 +80,7 @@ func (s *modelService) setModel(r *http.Request, _ authz.Principal) (httpkit.Rep
 	if err = httpkit.DecodeUnique(r, &input); err != nil {
 		return httpkit.Reply{}, err
 	}
-	return access.Transact(s.access, r, changeable(r.Context(), id), func(tx pgx.Tx, p authz.Principal, current *record) (httpkit.Reply, access.Event, error) {
+	return access.Transact(s.access, r, access.ProjectRow("providers", id), changeable(r.Context(), id), func(tx pgx.Tx, p authz.Principal, current *record) (httpkit.Reply, access.Event, error) {
 		if err := httpkit.Match(r, current.ETag); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
@@ -196,7 +196,7 @@ func (s *modelService) certify(r *http.Request, p authz.Principal) (httpkit.Repl
 	}
 	certified := countCertified(results)
 	status := certifyStatus(certified, len(m.Capabilities))
-	reply, err := access.Transact(s.access, r, unchangedSince(r.Context(), current, "certification"), func(tx pgx.Tx, p authz.Principal, _ *record) (httpkit.Reply, access.Event, error) {
+	reply, err := access.Transact(s.access, r, access.ProjectRow("providers", id), unchangedSince(r.Context(), current, "certification"), func(tx pgx.Tx, p authz.Principal, _ *record) (httpkit.Reply, access.Event, error) {
 		etag, err := s.storeCertification(r.Context(), tx, current, m.withCapabilities(capabilities), slot, certified, at)
 		if err != nil {
 			return httpkit.Reply{}, access.Event{}, err

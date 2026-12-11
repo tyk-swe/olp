@@ -8,6 +8,7 @@ import (
 	"github.com/tyk-swe/olp/internal/access"
 	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/access/httpkit"
+	"github.com/tyk-swe/olp/internal/domain/ptr"
 )
 
 type API struct{ server *access.Server }
@@ -84,7 +85,7 @@ func (a *API) writePool(r *http.Request, _ authz.Principal) (httpkit.Reply, erro
 	if validationError != nil {
 		return httpkit.Reply{}, validationError
 	}
-	return Write(a.server, r, Pools, input.ProjectID, input, func(tx pgx.Tx, p authz.Principal, id, etag string, existing bool) (any, error) {
+	return Write(a.server, r, Pools, input.ProjectID, input.Name, input, func(tx pgx.Tx, p authz.Principal, id, etag string, existing bool) (any, error) {
 		return SavePool(r.Context(), tx, p, id, etag, input, existing)
 	})
 }
@@ -98,7 +99,7 @@ func (a *API) writeBudget(r *http.Request, _ authz.Principal) (httpkit.Reply, er
 	if validationError != nil {
 		return httpkit.Reply{}, validationError
 	}
-	return Write(a.server, r, Budgets, input.ProjectID, input, func(tx pgx.Tx, p authz.Principal, id, etag string, existing bool) (any, error) {
+	return Write(a.server, r, Budgets, input.ProjectID, ptr.Value(input.RouteID)+":"+ptr.Value(input.APIKeyID), input, func(tx pgx.Tx, p authz.Principal, id, etag string, existing bool) (any, error) {
 		return SaveBudget(r.Context(), tx, p, id, etag, input, existing)
 	})
 }

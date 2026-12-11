@@ -97,7 +97,7 @@ func (s *credentialService) createNetworkCredential(r *http.Request, _ authz.Pri
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	return access.Mutate(s.access, r, input, changeable(r.Context(), id), func(tx pgx.Tx, principal authz.Principal, provider *record) (httpkit.Reply, access.Event, error) {
+	return access.Mutate(s.access, r, access.ProjectRow("providers", id), input, changeable(r.Context(), id), func(tx pgx.Tx, principal authz.Principal, provider *record) (httpkit.Reply, access.Event, error) {
 		if err := httpkit.Match(r, provider.ETag); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
@@ -110,7 +110,7 @@ func (s *credentialService) createNetworkCredential(r *http.Request, _ authz.Pri
 }
 
 func (s *credentialService) revokeNetworkCredential(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
-	return providerMutation(s.access, r, "provider.network_credential.revoke", nil, func(ctx context.Context, tx pgx.Tx, principal authz.Principal, current *record) (httpkit.Reply, error) {
+	return providerMutation(s.access, r, revokePlan, "provider.network_credential.revoke", nil, func(ctx context.Context, tx pgx.Tx, principal authz.Principal, current *record) (httpkit.Reply, error) {
 		id, err := httpkit.IDParam(r, "credential_id")
 		if err != nil {
 			return httpkit.Reply{}, err

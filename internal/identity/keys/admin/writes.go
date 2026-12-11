@@ -108,7 +108,7 @@ func (a *API) createAPIKey(r *http.Request, _ authz.Principal) (httpkit.Reply, e
 		return httpkit.Reply{}, err
 	}
 	input.ProjectID = project
-	return access.Mutate(a.server, r, input, func(tx pgx.Tx, p authz.Principal) (struct{}, error) {
+	return access.Mutate(a.server, r, access.Named("api_keys", project, input.Name).Authority(), input, func(tx pgx.Tx, p authz.Principal) (struct{}, error) {
 		return struct{}{}, a.server.RequireProject(r.Context(), tx, p, project)
 	}, func(tx pgx.Tx, p authz.Principal, _ struct{}) (httpkit.Reply, access.Event, error) {
 		return a.insertKey(r, tx, p, input)
@@ -175,7 +175,7 @@ func (a *API) updateAPIKey(r *http.Request, _ authz.Principal) (httpkit.Reply, e
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	return access.Transact(a.server, r, func(tx pgx.Tx, p authz.Principal) (storedKey, error) {
+	return access.Transact(a.server, r, access.ProjectRow("api_keys", id).Authority(), func(tx pgx.Tx, p authz.Principal) (storedKey, error) {
 		key, err := lockKey(r, tx, p, id)
 		if err != nil {
 			return storedKey{}, err
@@ -247,7 +247,7 @@ func (a *API) revokeAPIKey(r *http.Request, _ authz.Principal) (httpkit.Reply, e
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	return access.Mutate(a.server, r, nil, func(tx pgx.Tx, p authz.Principal) (storedKey, error) {
+	return access.Mutate(a.server, r, access.ProjectRow("api_keys", id).Authority(), nil, func(tx pgx.Tx, p authz.Principal) (storedKey, error) {
 		return lockKey(r, tx, p, id)
 	}, func(tx pgx.Tx, _ authz.Principal, key storedKey) (httpkit.Reply, access.Event, error) {
 		if err := key.live(r, "This key is already revoked."); err != nil {
@@ -295,7 +295,7 @@ func (a *API) rotateAPIKey(r *http.Request, _ authz.Principal) (httpkit.Reply, e
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	return access.Mutate(a.server, r, input, func(tx pgx.Tx, p authz.Principal) (storedKey, error) {
+	return access.Mutate(a.server, r, access.ProjectRow("api_keys", id).Authority(), input, func(tx pgx.Tx, p authz.Principal) (storedKey, error) {
 		key, err := lockKey(r, tx, p, id)
 		if err == nil && key.managed {
 			return storedKey{}, problem.Fail(409, "workload_managed", "Workload principals do not have API secrets to rotate.")

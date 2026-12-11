@@ -187,7 +187,7 @@ func (s *Management) createInvestigation(r *http.Request, _ authz.Principal) (ht
 	if err := input.Validate(); err != nil {
 		return httpkit.Reply{}, err
 	}
-	return access.Mutate(s.access, r, input, func(tx pgx.Tx, p authz.Principal) (struct{}, error) {
+	return access.Mutate(s.access, r, access.Create("investigations", &input.ProjectID, r.Header.Get("Idempotency-Key")), input, func(tx pgx.Tx, p authz.Principal) (struct{}, error) {
 		return struct{}{}, s.access.RequireProject(r.Context(), tx, p, &input.ProjectID)
 	}, func(tx pgx.Tx, p authz.Principal, _ struct{}) (httpkit.Reply, access.Event, error) {
 		if input.Filters.RunID != nil {

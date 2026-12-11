@@ -92,7 +92,7 @@ func (a *API) create(r *http.Request, _ authz.Principal) (httpkit.Reply, error) 
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	return access.Mutate(a.server, r, in, func(tx pgx.Tx, p authz.Principal) (struct{}, error) {
+	return access.Mutate(a.server, r, access.Named("retrieval_bindings", &in.ProjectID, in.Name).Authority(), in, func(tx pgx.Tx, p authz.Principal) (struct{}, error) {
 		if err := p.Authorize(authz.Configure); err != nil {
 			return struct{}{}, err
 		}
@@ -111,7 +111,7 @@ func (a *API) update(r *http.Request, _ authz.Principal) (httpkit.Reply, error) 
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	return access.Mutate(a.server, r, in, lock(r), func(tx pgx.Tx, p authz.Principal, current *retrieval.Binding) (httpkit.Reply, access.Event, error) {
+	return access.Mutate(a.server, r, access.ProjectRow("retrieval_bindings", r.PathValue("binding_id")).Authority(), in, lock(r), func(tx pgx.Tx, p authz.Principal, current *retrieval.Binding) (httpkit.Reply, access.Event, error) {
 		if err := changeable(r, *current); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
@@ -124,7 +124,7 @@ func (a *API) update(r *http.Request, _ authz.Principal) (httpkit.Reply, error) 
 }
 
 func (a *API) retire(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
-	return access.Mutate(a.server, r, retrieval.Input{}, lock(r), func(tx pgx.Tx, _ authz.Principal, current *retrieval.Binding) (httpkit.Reply, access.Event, error) {
+	return access.Mutate(a.server, r, access.ProjectRow("retrieval_bindings", r.PathValue("binding_id")).Authority(), retrieval.Input{}, lock(r), func(tx pgx.Tx, _ authz.Principal, current *retrieval.Binding) (httpkit.Reply, access.Event, error) {
 		if err := changeable(r, *current); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}

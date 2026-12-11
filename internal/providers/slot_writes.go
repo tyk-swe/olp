@@ -13,7 +13,6 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/domain/ptr"
-
 	"github.com/tyk-swe/olp/internal/providers/connection"
 	"github.com/tyk-swe/olp/internal/providers/grants"
 )
@@ -138,7 +137,7 @@ func (s *slotService) writeSlot(r *http.Request, _ authz.Principal) (httpkit.Rep
 	if err = validateSlotCredentialSource(slot, source); err != nil {
 		return httpkit.Reply{}, err
 	}
-	return access.Mutate(a, r, input, referencing(r.Context(), id, source), func(tx pgx.Tx, p authz.Principal, current *record) (httpkit.Reply, access.Event, error) {
+	return access.Mutate(a, r, access.ProjectRow("providers", id), input, referencing(r.Context(), id, source), func(tx pgx.Tx, p authz.Principal, current *record) (httpkit.Reply, access.Event, error) {
 		slots, err := loadSlots(r.Context(), tx, id)
 		if err != nil {
 			return httpkit.Reply{}, access.Event{}, err
@@ -273,7 +272,7 @@ func (s *slotService) deleteSlot(r *http.Request, _ authz.Principal) (httpkit.Re
 		return httpkit.Reply{}, err
 	}
 	input := map[string]string{"provider_id": providerID, "slot_id": slotID}
-	return access.Mutate(s.access, r, input, changeable(r.Context(), providerID), func(tx pgx.Tx, p authz.Principal, current *record) (httpkit.Reply, access.Event, error) {
+	return access.Mutate(s.access, r, access.ProjectRow("providers", providerID), input, changeable(r.Context(), providerID), func(tx pgx.Tx, p authz.Principal, current *record) (httpkit.Reply, access.Event, error) {
 		rows, err := loadSlots(r.Context(), tx, providerID)
 		if err != nil {
 			return httpkit.Reply{}, access.Event{}, err
