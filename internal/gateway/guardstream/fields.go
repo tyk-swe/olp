@@ -15,6 +15,7 @@ type field struct {
 	group             string
 	snapshot          bool
 	complete          bool
+	signed            bool
 }
 
 // Parse the complete SSE data payload. Keep the original frame for passing
@@ -43,25 +44,32 @@ func frameDocument(frame []byte) (*oif.Document, [][]byte, []int, error) {
 }
 
 func (c Config) frameFields(frame, payload []byte) ([]field, error) {
-	family := c.Family
-	if family == wire.Bedrock {
-		return bedrockFields(frame, payload)
+	if c.Family == wire.Bedrock && payload == nil {
+		data, err := extractFrameData(c.Family, frame)
+		if err != nil {
+			return nil, err
+		}
+		return c.payloadFields(data)
 	}
-	if payload != nil && bytes.Count(frame, []byte("data:")) == 1 {
+	if payload != nil && (c.Family == wire.Bedrock || bytes.Count(frame, []byte("data:")) == 1) {
 		if empty(payload) {
 			return nil, nil
 		}
-		doc, err := oif.ParseJSON(payload, oif.Limits{MaxBytes: guardrails.MaxWindowBytes})
-		if err != nil {
-			return nil, guardrails.ErrSurface
-		}
-		return c.documentFields(doc)
+		return c.payloadFields(payload)
 	}
 	doc, _, _, err := frameDocument(frame)
 	if err != nil || doc == nil {
 		return nil, err
 	}
 	return c.documentFields(*doc)
+}
+
+func (c Config) payloadFields(payload []byte) ([]field, error) {
+	doc, err := oif.ParseJSON(payload, oif.Limits{MaxBytes: guardrails.MaxWindowBytes})
+	if err != nil {
+		return nil, guardrails.ErrSurface
+	}
+	return c.documentFields(doc)
 }
 
 func text(doc oif.Document, id, pointer string, snapshot bool) []field {
@@ -93,11 +101,13 @@ func (c Config) documentFields(doc oif.Document) ([]field, error) {
 	case wire.Completions:
 		return completionsFields(doc)
 	case wire.Chat:
-		return chatFields(doc, c.Translated)
+		return chatFields(doc)
 	case wire.Gemini, wire.GeminiStream:
 		return geminiFields(doc, c.Translated)
 	case wire.Anthropic:
 		return anthropicFields(doc)
+	case wire.Bedrock:
+		return bedrockFields(doc)
 	case wire.Responses:
 		return responsesFields(doc)
 	}
@@ -119,6 +129,9 @@ func (c Config) rewriteFrame(frame []byte, texts map[string]string) ([]byte, err
 	var changes []oif.Change
 	for _, field := range fields {
 		if text, ok := texts[field.id]; ok && text != field.text {
+			if field.signed {
+				return nil, guardrails.ErrSurface
+			}
 			raw, _ := json.Marshal(text)
 			changes = append(changes, oif.Change{Pointer: field.pointer, Value: string(raw), Origin: oif.ExplicitTransform, Reason: "stream guardrail redaction"})
 		}

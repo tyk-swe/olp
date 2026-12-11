@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/tyk-swe/olp/internal/domain/oif"
+	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/guardrails"
 )
 
@@ -85,51 +86,56 @@ func (g *Stream) rewriteResponses(root map[string]any, argument func(string) str
 	}
 }
 
-func responsesContent(doc oif.Document, content oif.Value, output, pointer string) []field {
+func responsesItemFields(doc oif.Document, item oif.Value, prefix, pointer string) []field {
 	var fields []field
-	for j := range content.Elements() {
+	for j := range wire.Field(item, "content").Elements() {
 		for _, key := range []string{"text", "refusal"} {
-			fields = append(fields, text(doc, "responses_"+output+"_"+strconv.Itoa(j)+"_"+key, pointer+"/"+strconv.Itoa(j)+"/"+key, true)...)
+			fields = append(fields, text(doc, prefix+strconv.Itoa(j)+"_"+key, pointer+"/content/"+strconv.Itoa(j)+"/"+key, true)...)
 		}
+	}
+	for j := range wire.Field(item, "summary").Elements() {
+		fields = append(fields, text(doc, prefix+strconv.Itoa(j)+"_summary", pointer+"/summary/"+strconv.Itoa(j)+"/text", true)...)
 	}
 	return fields
 }
 
 func responsesFields(doc oif.Document) ([]field, error) {
-	typ, _ := doc.Root().Lookup("type")
-	event, _ := typ.Text()
-	outputIndex, contentIndex := "0", "0"
-	if v, ok := doc.Root().Lookup("output_index"); ok && v.Kind() == oif.Number {
-		outputIndex = v.Raw()
-	}
-	if v, ok := doc.Root().Lookup("content_index"); ok && v.Kind() == oif.Number {
-		contentIndex = v.Raw()
-	}
-	id := "responses_" + outputIndex + "_" + contentIndex
+	root := doc.Root()
+	event, _ := wire.FieldString(root, "type")
+	outputIndex, _ := wire.FieldCount(root, "output_index")
+	contentIndex, _ := wire.FieldCount(root, "content_index")
+	summaryIndex, _ := wire.FieldCount(root, "summary_index")
+	prefix := "responses_" + strconv.FormatInt(outputIndex, 10) + "_"
+	id := prefix + strconv.FormatInt(contentIndex, 10)
+	summary := prefix + strconv.FormatInt(summaryIndex, 10) + "_summary"
 	var fields []field
 	switch event {
-	case "response.output_text.delta":
+	case "response.output_text.delta", "response.reasoning_text.delta":
 		fields = text(doc, id+"_text", "/delta", false)
+	case "response.reasoning_summary_text.delta":
+		fields = text(doc, summary, "/delta", false)
 	case "response.refusal.delta":
 		fields = text(doc, id+"_refusal", "/delta", false)
-	case "response.output_text.done":
+	case "response.output_text.done", "response.reasoning_text.done":
 		fields = text(doc, id+"_text", "/text", true)
+	case "response.reasoning_summary_text.done":
+		fields = text(doc, summary, "/text", true)
 	case "response.refusal.done":
 		fields = text(doc, id+"_refusal", "/refusal", true)
 	}
-	for _, key := range []string{"text", "refusal"} {
-		fields = append(fields, text(doc, id+"_"+key, "/part/"+key, true)...)
+	if event == "response.reasoning_summary_part.added" || event == "response.reasoning_summary_part.done" {
+		fields = append(fields, text(doc, summary, "/part/text", true)...)
+	} else {
+		for _, key := range []string{"text", "refusal"} {
+			fields = append(fields, text(doc, id+"_"+key, "/part/"+key, true)...)
+		}
 	}
-	item, _ := doc.Root().Lookup("item")
-	content, _ := item.Lookup("content")
-	fields = append(fields, responsesContent(doc, content, outputIndex, "/item/content")...)
-	response, _ := doc.Root().Lookup("response")
-	output, _ := response.Lookup("output")
+	fields = append(fields, responsesItemFields(doc, wire.Field(root, "item"), prefix, "/item")...)
+	output := wire.Field(wire.Field(root, "response"), "output")
 	for i, item := range output.Elements() {
-		content, _ := item.Lookup("content")
-		fields = append(fields, responsesContent(doc, content, strconv.Itoa(i), "/response/output/"+strconv.Itoa(i)+"/content")...)
+		fields = append(fields, responsesItemFields(doc, item, "responses_"+strconv.Itoa(i)+"_", "/response/output/"+strconv.Itoa(i))...)
 	}
-	if strings.HasSuffix(event, ".done") || event == "response.completed" || event == "response.incomplete" {
+	if strings.HasSuffix(event, ".done") || wire.IsTerminalResponseEvent(event) {
 		for i := range fields {
 			fields[i].complete = fields[i].snapshot
 		}

@@ -71,6 +71,12 @@ func (g *Stream) rewriteAnthropic(root map[string]any, argument func(string) str
 func anthropicFields(doc oif.Document) ([]field, error) {
 	prefix := "anthropic_" + index(doc.Root(), 0) + "_"
 	fields := append(text(doc, prefix+"text", "/content_block/text", false), text(doc, prefix+"text", "/delta/text", false)...)
+	for _, pointer := range []string{"/content_block/thinking", "/delta/thinking"} {
+		for _, thinking := range text(doc, prefix+"thinking", pointer, false) {
+			thinking.signed = true
+			fields = append(fields, thinking)
+		}
+	}
 	if typ, ok := doc.Root().Lookup("type"); ok {
 		if event, _ := typ.Text(); event == "content_block_stop" {
 			fields = append(fields, field{id: prefix, complete: true})

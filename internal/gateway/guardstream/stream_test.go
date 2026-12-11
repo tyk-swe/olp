@@ -169,6 +169,21 @@ func TestTextSplitAcrossFramesIsRedactedOnceInEveryFamily(t *testing.T) {
 	}
 }
 
+func TestResponsesTerminalEvents(t *testing.T) {
+	t.Parallel()
+	for _, kind := range []string{"response.completed", "response.incomplete", "response.failed"} {
+		for _, header := range []string{"", "message", kind} {
+			frame := wire.SSEFrame(header, `{"type":"`+kind+`","response":{}}`)
+			if !Terminal(wire.Responses, frame) {
+				t.Fatalf("missed terminal frame %q", frame)
+			}
+		}
+	}
+	if Terminal(wire.Responses, sse(`{"type":"response.output_text.delta","delta":"response.completed"}`)) {
+		t.Fatal("answer text ended the stream")
+	}
+}
+
 func TestToolArgumentsAreHeldUntilCompleteThenRedactedInEveryFamily(t *testing.T) {
 	for _, e := range toolExchanges(t) {
 		t.Run(string(e.family), func(t *testing.T) {
@@ -302,7 +317,7 @@ func playTranslated(t *testing.T, action guardrail.Action, family wire.Format, f
 	return result
 }
 
-func TestTranslatedChatReasoningIsGuardedAsItsOwnChannel(t *testing.T) {
+func TestChatReasoningIsGuardedAsItsOwnChannel(t *testing.T) {
 	frames := [][]byte{
 		sse(`{"choices":[{"index":0,"delta":{"reasoning_content":"it is for"}}]}`),
 		sse(`{"choices":[{"index":0,"delta":{"reasoning_content":"bidden"}}]}`),
@@ -322,9 +337,51 @@ func TestTranslatedChatReasoningIsGuardedAsItsOwnChannel(t *testing.T) {
 		t.Fatalf("reasoning redaction wrong: %q", all)
 	}
 
-	native := play(t, guardrail.Block, false, exchange{family: wire.Chat, frames: frames})
-	if native.err != nil || !bytes.Contains(native.all(), []byte("it is for")) || !bytes.Contains(native.all(), []byte("bidden")) {
-		t.Fatalf("native reasoning inspection changed: err=%v out=%q", native.err, native.all())
+	native := exchange{family: wire.Chat, frames: frames, held: 2, copies: 1}
+	checkBlocked(t, native)
+	checkRedacted(t, native, `"reasoning_content":"it is [REDACTED]"`)
+	checkRedacted(t, exchange{family: wire.Chat, copies: 1, frames: [][]byte{
+		sse(`{"choices":[{"index":0,"delta":{"reasoning":"forbidden","content":"answer"},"finish_reason":"stop"}]}`),
+	}}, `"reasoning":"[REDACTED]"`)
+}
+
+func TestResponsesReasoningRedactsDeltasAndRepeatedSnapshots(t *testing.T) {
+	t.Parallel()
+	e := exchange{family: wire.Responses, held: 2, copies: 7, frames: [][]byte{
+		sse(`{"type":"response.reasoning_summary_text.delta","summary_index":1,"delta":"it is for"}`),
+		sse(`{"type":"response.reasoning_summary_text.delta","summary_index":1,"delta":"bidden here"}`),
+		sse(`{"type":"response.reasoning_summary_text.done","summary_index":1,"text":"it is forbidden here"}`),
+		sse(`{"type":"response.reasoning_summary_part.done","summary_index":1,"part":{"type":"summary_text","text":"it is forbidden here"}}`),
+		sse(`{"type":"response.reasoning_text.delta","content_index":1,"delta":"it is forbidden here"}`),
+		sse(`{"type":"response.reasoning_text.done","content_index":1,"text":"it is forbidden here"}`),
+		sse(`{"type":"response.output_item.done","item":{"type":"reasoning","summary":[{"text":"intro"},{"text":"it is forbidden here"}]}}`),
+		sse(`{"type":"response.completed","response":{"output":[{"type":"reasoning","summary":[{"text":"intro"},{"text":"it is forbidden here"}]}]}}`),
+	}}
+	checkRedacted(t, e, "it is [REDACTED] here")
+	checkBlocked(t, e)
+}
+
+func TestSignedReasoningIsCheckedWithoutRewriting(t *testing.T) {
+	t.Parallel()
+	for _, e := range []exchange{
+		{family: wire.Anthropic, frames: [][]byte{
+			sse(`{"type":"content_block_start","index":0,"content_block":{"type":"thinking","thinking":"it is for"}}`),
+			sse(`{"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"bidden here"}}`),
+			sse(`{"type":"content_block_stop","index":0}`),
+		}},
+		{family: wire.Bedrock, frames: [][]byte{
+			bedrock(t, "contentBlockDelta", `{"contentBlockIndex":0,"delta":{"reasoningContent":{"text":"it is for"}}}`),
+			bedrock(t, "contentBlockDelta", `{"contentBlockIndex":0,"delta":{"reasoningContent":{"text":"bidden here"}}}`),
+			bedrock(t, "contentBlockStop", `{"contentBlockIndex":0}`),
+		}},
+	} {
+		t.Run(string(e.family), func(t *testing.T) {
+			checkBlocked(t, e)
+			got := play(t, guardrail.Redact, false, e)
+			if !errors.Is(got.err, guardrails.ErrSurface) || len(got.all()) != 0 {
+				t.Fatalf("error = %v, output %q", got.err, got.all())
+			}
+		})
 	}
 }
 
