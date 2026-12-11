@@ -28,8 +28,8 @@ func (s *Server) refreshCommitments(x *Call) {
 	if s.Now != nil {
 		x.commitmentsAt = s.Now()
 	}
-	if s.deps.Runtime != nil {
-		if release := s.deps.Runtime.Release(); release != nil {
+	if s.Runtime != nil {
+		if release := s.Runtime.Release(); release != nil {
 			x.currentCommitments = release.Snapshot()
 		}
 	}
@@ -43,8 +43,8 @@ func (s *Server) costReservation(x *Call, authority keyauthority.Authority) quot
 	if !x.costBudgeted(authority) {
 		return quota.CostReservation{}
 	}
-	if x.routingInputs == nil && s.deps.Runtime != nil {
-		x.routingInputs = s.deps.Runtime.RoutingInputs()
+	if x.routingInputs == nil && s.Runtime != nil {
+		x.routingInputs = s.Runtime.RoutingInputs()
 	}
 	return s.routeBounds(x).Reservation(x.request.accountingID())
 }
@@ -69,7 +69,7 @@ func (s *Server) ReserveFallbackCost(ctx context.Context, x *Call) *fault.Error 
 		return nil
 	}
 	deadline, _ := ctx.Deadline()
-	return s.deps.Admission.GrowCost(ctx, x.lease, hold, max(time.Until(deadline), time.Second))
+	return s.Admission.GrowCost(ctx, x.lease, hold, max(time.Until(deadline), time.Second))
 }
 
 func (s *Server) ReserveSessionCost(ctx context.Context, x *Call, authority keyauthority.Authority, p *Pin, ttl time.Duration) *fault.Error {
@@ -78,14 +78,14 @@ func (s *Server) ReserveSessionCost(ctx context.Context, x *Call, authority keya
 
 func (s *Server) reserveSessionCost(ctx context.Context, x *Call, authority keyauthority.Authority, attempt routing.Attempt, ttl time.Duration) *fault.Error {
 	s.refreshCommitments(x)
-	if x.routingInputs == nil && s.deps.Runtime != nil {
-		x.routingInputs = s.deps.Runtime.RoutingInputs()
+	if x.routingInputs == nil && s.Runtime != nil {
+		x.routingInputs = s.Runtime.RoutingInputs()
 	}
 	hold := x.attemptCostReservation(authority, attempt)
 	if x.lease == nil || hold.Amount == "" || x.sessionDebit != nil {
 		return nil
 	}
-	return s.deps.Admission.GrowCost(ctx, x.lease, hold, ttl)
+	return s.Admission.GrowCost(ctx, x.lease, hold, ttl)
 }
 
 func (x *Call) pricing(providerID string) quota.Pricing {

@@ -8,7 +8,7 @@ import (
 
 func (s *Server) BatchAccount(x *Call, p *Pin) pinned.BatchAccount {
 	now := s.Now()
-	inputs := s.deps.Runtime.RoutingInputs()
+	inputs := s.Runtime.RoutingInputs()
 	fact := s.buildFact(x, p.Attempt, p.Slot, 1, now, inputs, &p.Provider)
 	if p.Hold != nil {
 		fact.Budgets = append([]string(nil), p.Hold.budgets...)

@@ -21,6 +21,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/tyk-swe/olp/internal/gateway/pinned"
 	"github.com/tyk-swe/olp/internal/gateway/quota"
 	limitadmission "github.com/tyk-swe/olp/internal/limits/admission"
 	"github.com/tyk-swe/olp/internal/limits/fleet"
@@ -94,11 +95,11 @@ func newSurfaceHarness(t *testing.T, limited bool) *surfaceHarness {
 		t.Fatal(err)
 	}
 	admission, ledger := money.Scripted(t)
-	dependencies := Dependencies{Resources: resources.New(nil),
+	dependencies := Options{Stores: pinned.Stores{Resources: resources.New(nil),
 		Contracts: resources.NewContractStore(nil, "surface-golden", keys),
 		Lifecycle: resources.NewLifecycleStore(nil),
 		Retained:  resources.NewRetainedStore(nil),
-		Gemini:    resources.NewGeminiStore(nil), Admission: admission}
+		Gemini:    resources.NewGeminiStore(nil)}, Admission: admission}
 	if limited {
 		runner, err := scripts.NewRunner(unreachableValkey{}, "test")
 		if err != nil {
@@ -112,8 +113,7 @@ func newSurfaceHarness(t *testing.T, limited bool) *surfaceHarness {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = spool.Close() })
-	h.gateway.deps.Staging = spool
-	h.gateway.deps.Uploads = staging.NewAdmission(spool.CapacityBytes())
+	h.stores.Staging = spool
 	requests := int64(60)
 	for secret, authority := range h.rt.keys {
 		authority.Policy.AllowProviderState = true
@@ -124,7 +124,7 @@ func newSurfaceHarness(t *testing.T, limited bool) *surfaceHarness {
 		h.rt.keys[secret] = authority
 	}
 	mux := http.NewServeMux()
-	RegisterGateway(h.gateway, h.gateway.deps, mux)
+	RegisterGateway(h.gateway, h.stores, mux)
 	returned := make(chan struct{}, 1)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		defer func() { returned <- struct{}{} }()

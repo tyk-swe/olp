@@ -87,10 +87,10 @@ func (st *attemptState) interrupted(err error) error {
 // newFact opens the record of one attempt against one credential slot.
 func (s *Server) newFact(x *Call, a routing.Attempt, slot routing.Slot, ordinal int, pinned ...*routing.Provider) events.AttemptFact {
 	inputs := x.routingInputs
-	if !x.cardPinned && s.deps.Runtime != nil {
+	if !x.cardPinned && s.Runtime != nil {
 		// A retry can outlive the inputs used to plan the request. Resolve
 		// its consumer's card from current inputs and retain it on the fact.
-		inputs = s.deps.Runtime.RoutingInputs()
+		inputs = s.Runtime.RoutingInputs()
 		x.routingInputs = inputs
 	}
 	startedAt := s.Now()
@@ -128,8 +128,8 @@ func (s *Server) buildFact(x *Call, a routing.Attempt, slot routing.Slot, ordina
 	fact.CommitmentPinned = known
 	if known {
 		timeline := x.Snapshot()
-		if s.deps.Runtime != nil {
-			if release := s.deps.Runtime.Release(); release != nil {
+		if s.Runtime != nil {
+			if release := s.Runtime.Release(); release != nil {
 				timeline = release.Snapshot()
 			}
 		}

@@ -13,13 +13,8 @@ import (
 	"testing"
 	"time"
 
-	"go.opentelemetry.io/otel/attribute"
-	sdktrace "go.opentelemetry.io/otel/sdk/trace"
-	"go.opentelemetry.io/otel/trace"
-
 	"github.com/google/uuid"
 	"github.com/prometheus/client_golang/prometheus"
-
 	"github.com/tyk-swe/olp/internal/connectors"
 	"github.com/tyk-swe/olp/internal/domain/attribution"
 	"github.com/tyk-swe/olp/internal/domain/guardrail"
@@ -34,6 +29,9 @@ import (
 	"github.com/tyk-swe/olp/internal/release"
 	"github.com/tyk-swe/olp/internal/routing"
 	"github.com/tyk-swe/olp/internal/usage"
+	"go.opentelemetry.io/otel/attribute"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/trace"
 )
 
 func installTestGuardrail(t *testing.T, h *harness, phase guardrail.Phase, action guardrail.Action, kind guardrails.Kind, configuration string) {
@@ -125,7 +123,7 @@ func TestGuardrailParallelRefusalAfterCommitmentIsInBand(t *testing.T) {
 		}
 		return guardrails.Flag(), nil
 	})
-	h := newHarness(t, Config{}, Dependencies{Guardrails: func(guardrails.Caller) guardrails.Evaluator { return evaluator }})
+	h := newHarness(t, Config{}, Options{Guardrails: func(guardrails.Caller) guardrails.Evaluator { return evaluator }})
 	installTestGuardrail(t, h, guardrail.InputParallel, guardrail.Block, "webhook", `{"endpoint":"https://example.com","credential_ref":"key","content_egress":true}`)
 	h.mock.set("a", func(w http.ResponseWriter, r *http.Request) {
 		_, _ = io.Copy(io.Discard, r.Body)
@@ -266,7 +264,7 @@ func TestToolGuardrailEvaluationReachesConfiguredEvaluator(t *testing.T) {
 		}
 		return guardrails.Verdict{}, nil
 	})
-	h := newHarness(t, Config{}, Dependencies{Guardrails: func(guardrails.Caller) guardrails.Evaluator { return evaluator }})
+	h := newHarness(t, Config{}, Options{Guardrails: func(guardrails.Caller) guardrails.Evaluator { return evaluator }})
 	authority, err := h.rt.Authenticate(fullKey)
 	if err != nil {
 		t.Fatal(err)
@@ -299,7 +297,7 @@ func TestPreparationRetainsFailedGuardrailEvidenceWithoutReevaluation(t *testing
 		evaluations++
 		return guardrails.Flag(), nil
 	})
-	h := newHarness(t, Config{}, Dependencies{Guardrails: func(guardrails.Caller) guardrails.Evaluator { return evaluator }})
+	h := newHarness(t, Config{}, Options{Guardrails: func(guardrails.Caller) guardrails.Evaluator { return evaluator }})
 	installTestGuardrail(t, h, guardrail.Input, guardrail.Block, "webhook", `{"endpoint":"https://example.com","credential_ref":"key","content_egress":true}`)
 	route := h.rt.release.Snapshot().Route(routeSlug)
 	target := route.Targets[0]
@@ -747,7 +745,7 @@ func TestModelGuardrailDeduplicationAuthorizationRecursionAndPlayground(t *testi
 func TestStandaloneGuardrailsCountRequestsWithoutUpstreamTime(t *testing.T) {
 	t.Parallel()
 	metrics := telemetry.NewBusinessMetrics(1000, nil)
-	h := newHarness(t, Config{}, Dependencies{Business: metrics})
+	h := newHarness(t, Config{}, Options{Business: metrics})
 	a := h.rt.keys[fullKey]
 	a.Policy.Scopes = []string{"guardrails"}
 	a.ProjectID = new("installation")

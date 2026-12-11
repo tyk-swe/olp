@@ -192,7 +192,7 @@ func (s *Server) planInference(ctx context.Context, x *Call) *fault.Error {
 		if x.named().ToolExecution == "gateway" && !p.SupportsToolCalls(t.ProviderModel, x.family.Surface(), x.mode) {
 			return nil, errors.New("model tool-call capability unavailable")
 		}
-		if p.Network != nil && p.Network.CredentialID != "" && s.deps.Runtime.Eligibility(p.Network.CredentialID) != routing.Eligible {
+		if p.Network != nil && p.Network.CredentialID != "" && s.Runtime.Eligibility(p.Network.CredentialID) != routing.Eligible {
 			return nil, errors.New("provider network credential unavailable")
 		}
 		if !cfg.Supports(x.family.Operation(), x.family.Surface(), x.mode) {
@@ -252,10 +252,10 @@ func (s *Server) BindAuthority(x *Call, authority keyauthority.Authority) {
 	x.endUserDigest = authority.EndUserDigest
 	x.budgetGroupID = authority.BudgetGroup.ID
 	x.responseMetadata = authority.Policy.ResponseMetadata
-	if s.deps.Runtime == nil {
+	if s.Runtime == nil {
 		return
 	}
-	inputs := s.deps.Runtime.RoutingInputs()
+	inputs := s.Runtime.RoutingInputs()
 	x.routingInputs = inputs
 	if authority.ProjectID != nil && inputs != nil {
 		if revision, known := inputs.RateCardRevision(authority.ProjectID, s.Now()); known {
@@ -268,8 +268,8 @@ func (s *Server) BindAuthority(x *Call, authority keyauthority.Authority) {
 }
 
 func (s *Server) observeAdmittedGeneration(x *Call, authority keyauthority.Authority) {
-	if s.deps.ObserveOverlap != nil && authority.SecretOverlap != nil {
-		s.deps.ObserveOverlap(authority.ID, *authority.SecretOverlap, x.request.startedAt)
+	if s.observeOverlap != nil && authority.SecretOverlap != nil {
+		s.observeOverlap(authority.ID, *authority.SecretOverlap, x.request.startedAt)
 	}
 }
 
@@ -318,18 +318,6 @@ func inferencePool(cfg Config) *concurrency.Pool {
 	return concurrency.NewPool(max(cfg.MaxInFlight, 1))
 }
 
-func normalizedDependencies(deps Dependencies) Dependencies {
-	return Dependencies{
-		Egress: deps.Egress, Log: deps.Log, Cache: deps.Cache,
-		Runtime: deps.Runtime, Digester: deps.Digester, BudgetAuthority: deps.BudgetAuthority, TaskAttemptAdmitter: deps.TaskAttemptAdmitter,
-		TaskCapabilityAuthenticator: deps.TaskCapabilityAuthenticator, DelegationReauthenticator: deps.DelegationReauthenticator,
-		ObserveOverlap: deps.ObserveOverlap,
-		Sink:           configuredSink(deps.Sink, deps.Log), Admission: deps.Admission, Debits: deps.Debits,
-		Staging: deps.Staging, Uploads: deps.Uploads, Capture: deps.Capture, Business: deps.Business,
-		Resources: deps.Resources, Contracts: deps.Contracts, Lifecycle: deps.Lifecycle, Retained: deps.Retained, Gemini: deps.Gemini, Batches: deps.Batches, Resolver: deps.Resolver,
-	}
-}
-
 func configuredSink(sink events.Sink, log *slog.Logger) events.Sink {
 	if sink != nil {
 		return sink
@@ -339,7 +327,7 @@ func configuredSink(sink events.Sink, log *slog.Logger) events.Sink {
 
 func (s *Server) CheckRouteFidelity(ctx context.Context, route *routing.Route) *fault.Error {
 	if route.Fidelity.Strict() {
-		if err := s.deps.Runtime.CheckRouteFidelity(ctx, *route); err != nil {
+		if err := s.Runtime.CheckRouteFidelity(ctx, *route); err != nil {
 			return fault.ServerError(http.StatusServiceUnavailable, "route_fidelity_unavailable", "The current strict route contract could not be confirmed. Retry after the gateway refreshes its configuration.")
 		}
 	}

@@ -55,12 +55,12 @@ type pinnedProvider struct {
 
 func newPinnedProvider(t *testing.T, spool *staging.Spool, answer string) pinnedProvider {
 	t.Helper()
-	return newPinnedProviderWithHandler(t, kernel.Dependencies{Staging: spool}, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	return newPinnedProviderWithHandler(t, kernel.Options{Stores: pinned.Stores{Staging: spool}}, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write([]byte(answer))
 	}))
 }
 
-func newPinnedProviderWithHandler(t *testing.T, deps kernel.Dependencies, handler http.Handler) pinnedProvider {
+func newPinnedProviderWithHandler(t *testing.T, deps kernel.Options, handler http.Handler) pinnedProvider {
 	t.Helper()
 	upstream := httptest.NewServer(handler)
 	t.Cleanup(upstream.Close)
@@ -88,7 +88,7 @@ func newPinnedProviderWithHandler(t *testing.T, deps kernel.Dependencies, handle
 	server := kernel.New(deps, kernel.Config{MaxResponseBytes: 4 << 20})
 	target := routing.Target{ID: uuid.NewString(), ProviderID: provider.ID, ProviderModel: model, Weight: 1, Timeout: 2000, RoutingID: uuid.NewString()}
 	return pinnedProvider{
-		surface:  surface{kernel: server, pinned: resourcehttp.New(server, deps.Staging, deps.Uploads), spool: deps.Staging, store: deps.Resources},
+		surface:  surface{kernel: server, pinned: resourcehttp.New(server, deps.Stores.Staging, nil), spool: deps.Stores.Staging, store: deps.Stores.Resources},
 		pin:      &kernel.Pin{Binding: pinned.Binding{Provider: provider, Target: target, Model: target.ProviderModel, Slot: provider.Slots[0]}},
 		finished: finished,
 	}

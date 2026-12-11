@@ -353,7 +353,7 @@ func TestSettledChargeRetainsEachAttemptCardRevision(t *testing.T) {
 				authority.ProjectID = &project
 			}
 			rt := &fakeRuntime{inputs: signals.New(signals.Data{RefreshedAt: now, RateCards: []signals.RoutingRateCard{card}})}
-			s := &Server{Core: &Core{Now: func() time.Time { return now }, deps: Dependencies{Runtime: rt}}}
+			s := &Server{Core: &Core{Now: func() time.Time { return now }, Runtime: rt}}
 			s.BindAuthority(x, authority)
 			dispatch := func() {
 				fact := s.newFact(x, x.attempts[0], provider.Slots[0], len(x.facts)+1)
@@ -485,7 +485,7 @@ func TestAttemptCardAbsenceDistinguishesFreshAndStaleInputs(t *testing.T) {
 				refreshed = now.Add(-signals.PerformanceMaxAge - time.Second)
 			}
 			rt := &fakeRuntime{inputs: signals.New(signals.Data{RefreshedAt: refreshed})}
-			s := &Server{Core: &Core{Now: func() time.Time { return now }, deps: Dependencies{Runtime: rt}}}
+			s := &Server{Core: &Core{Now: func() time.Time { return now }, Runtime: rt}}
 			s.BindAuthority(x, authority.Authority{})
 			provider := x.Snapshot().Provider(x.attempts[0].ProviderID)
 			fact := s.newFact(x, x.attempts[0], provider.Slots[0], 1)
@@ -555,9 +555,9 @@ func RetainedPageFixture(t *testing.T) (*Server, *Call, authority.Authority, *ro
 			},
 		},
 	}
-	s := &Server{Core: &Core{Now: func() time.Time { return now }, deps: Dependencies{Admission: &quota.Admission{
+	s := &Server{Core: &Core{Now: func() time.Time { return now }, Admission: &quota.Admission{
 		CostAccountingReady: func(context.Context) error { return errors.New("accounting unavailable") },
-	}}}}
+	}}}
 	route := &routing.Route{Slug: "tuning"}
 	prepare := func(model string) (*Pin, pinned.AdmissionPlan) {
 		t.Helper()

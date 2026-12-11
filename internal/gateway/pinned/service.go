@@ -9,6 +9,7 @@ import (
 
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
+	"github.com/tyk-swe/olp/internal/platform/staging"
 	"github.com/tyk-swe/olp/internal/resources"
 	"github.com/tyk-swe/olp/internal/resources/batches"
 	"github.com/tyk-swe/olp/internal/routing"
@@ -27,6 +28,10 @@ type Digester interface {
 }
 
 type Stores struct {
+	Lifecycle *resources.LifecycleStore
+	Retained  *resources.RetainedStore
+	Gemini    *resources.GeminiStore
+	Staging   *staging.Spool
 	Resources *resources.Store
 	Contracts *resources.ContractStore
 	Batches   *batches.Store

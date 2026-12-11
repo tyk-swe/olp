@@ -32,7 +32,7 @@ import (
 	"github.com/tyk-swe/olp/internal/usage/signals"
 )
 
-var RetainedDispatchTest func(*Server, Dependencies, http.ResponseWriter, *http.Request, RetainedDispatchRequest) int
+var RetainedDispatchTest func(*Server, pinned.Stores, http.ResponseWriter, *http.Request, RetainedDispatchRequest) int
 
 func TestInterruptedPinnedExchangeSettlesProbeByAttribution(t *testing.T) {
 	t.Parallel()
@@ -116,7 +116,7 @@ func TestRetainedDeletionSettlesProviderBeforeLocalWrite(t *testing.T) {
 				t.Fatal(err)
 			}
 			pool.Close()
-			h := newHarness(t, Config{}, Dependencies{Resources: resources.New(pool), Lifecycle: resources.NewLifecycleStore(pool), Retained: resources.NewRetainedStore(pool)})
+			h := newHarness(t, Config{}, Options{Stores: pinned.Stores{Resources: resources.New(pool), Lifecycle: resources.NewLifecycleStore(pool), Retained: resources.NewRetainedStore(pool)}})
 			h.mock.set("a", func(w http.ResponseWriter, _ *http.Request) {
 				_, _ = io.WriteString(w, tc.body)
 			})
@@ -139,7 +139,7 @@ func TestRetainedDeletionSettlesProviderBeforeLocalWrite(t *testing.T) {
 			r := httptest.NewRequestWithContext(t.Context(), http.MethodDelete, "/v1/resources/"+resource.ID, nil)
 			w := httptest.NewRecorder()
 			endpoint := strings.TrimRight(p.Provider.Endpoint, "/") + "/resources/resource-native"
-			status := RetainedDispatchTest(h.gateway, h.gateway.deps, w, r, RetainedDispatchRequest{
+			status := RetainedDispatchTest(h.gateway, h.stores, w, r, RetainedDispatchRequest{
 				Call: x, Pin: p, Endpoint: retained.Endpoint{Family: tc.family, Method: http.MethodDelete, Action: "delete"}, Resource: resource, Parent: parent, URL: endpoint,
 				Fail: func(e *fault.Error) {
 					h.gateway.Refuse(x, w, e)
@@ -167,7 +167,7 @@ func TestRetainedResultPersistenceFailureKeepsProviderProbeAvailable(t *testing.
 		t.Fatal(err)
 	}
 	pool.Close()
-	h := newHarness(t, Config{}, Dependencies{Resources: resources.New(pool), Lifecycle: resources.NewLifecycleStore(pool), Retained: resources.NewRetainedStore(pool)})
+	h := newHarness(t, Config{}, Options{Stores: pinned.Stores{Resources: resources.New(pool), Lifecycle: resources.NewLifecycleStore(pool), Retained: resources.NewRetainedStore(pool)}})
 	h.mock.set("a", func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = io.WriteString(w, `{"id":"store-native","status":"completed"}`)
 	})
@@ -192,7 +192,7 @@ func TestRetainedResultPersistenceFailureKeepsProviderProbeAvailable(t *testing.
 	r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/v1/vector_stores/"+resource.ID, nil)
 	w := httptest.NewRecorder()
 	endpoint := strings.TrimRight(p.Provider.Endpoint, "/") + "/vector_stores/store-native"
-	status := RetainedDispatchTest(h.gateway, h.gateway.deps, w, r, RetainedDispatchRequest{
+	status := RetainedDispatchTest(h.gateway, h.stores, w, r, RetainedDispatchRequest{
 		Call: x, Pin: p, Endpoint: e, Resource: resource, URL: endpoint,
 		Fail: func(e *fault.Error) {
 			h.gateway.Refuse(x, w, e)
@@ -218,7 +218,7 @@ func TestRetainedListBindingFailureDoesNotSettleProviderSuccess(t *testing.T) {
 		t.Fatal(err)
 	}
 	pool.Close()
-	h := newHarness(t, Config{}, Dependencies{Resources: resources.New(pool), Lifecycle: resources.NewLifecycleStore(pool), Retained: resources.NewRetainedStore(pool)})
+	h := newHarness(t, Config{}, Options{Stores: pinned.Stores{Resources: resources.New(pool), Lifecycle: resources.NewLifecycleStore(pool), Retained: resources.NewRetainedStore(pool)}})
 	h.mock.set("a", func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = io.WriteString(w, `{"object":"list","data":[{"id":"file-native","vector_store_id":"store-other"}]}`)
 	})
@@ -245,7 +245,7 @@ func TestRetainedListBindingFailureDoesNotSettleProviderSuccess(t *testing.T) {
 	r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/v1/vector_stores/"+parent.ID+"/files", nil)
 	w := httptest.NewRecorder()
 	endpoint := strings.TrimRight(p.Provider.Endpoint, "/") + "/vector_stores/store-native/files"
-	status := RetainedDispatchTest(h.gateway, h.gateway.deps, w, r, RetainedDispatchRequest{
+	status := RetainedDispatchTest(h.gateway, h.stores, w, r, RetainedDispatchRequest{
 		Call: x, Pin: p, Endpoint: e, Resource: parent, Parent: parent, URL: endpoint,
 		Fail: func(e *fault.Error) {
 			h.gateway.Refuse(x, w, e)
@@ -274,7 +274,7 @@ func TestCompactionRejectsUnavailableProviderUsage(t *testing.T) {
 		{name: "malformed", usage: `,"usage":{"input_tokens":-1}`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			h := newHarness(t, Config{}, Dependencies{Resources: resources.New(nil)})
+			h := newHarness(t, Config{}, Options{Stores: pinned.Stores{Resources: resources.New(nil)}})
 			h.reissue(func(provider *routing.Provider) {
 				provider.Kind, provider.ProfileID, provider.ProfileRevision = "openai", "openai-responses", connectors.ProfileRevision
 			}, nil)
@@ -313,7 +313,7 @@ func TestCompactionBindingFailurePreservesProviderUsage(t *testing.T) {
 		t.Fatal(err)
 	}
 	pool.Close()
-	h := newHarness(t, Config{}, Dependencies{Resources: resources.New(pool), Lifecycle: resources.NewLifecycleStore(pool), Retained: resources.NewRetainedStore(pool)})
+	h := newHarness(t, Config{}, Options{Stores: pinned.Stores{Resources: resources.New(pool), Lifecycle: resources.NewLifecycleStore(pool), Retained: resources.NewRetainedStore(pool)}})
 	h.reissue(func(provider *routing.Provider) {
 		provider.Kind, provider.ProfileID, provider.ProfileRevision = "openai", "openai-responses", connectors.ProfileRevision
 	}, nil)
@@ -372,7 +372,7 @@ func TestPinnedUnsentReservationRefundsAfterAnotherExchange(t *testing.T) {
 		t.Fatal(err)
 	}
 	admission := quota.NewAdmission(limitadmission.NewDurable(runner, nil), nil, nil, slog.New(slog.DiscardHandler))
-	h := newHarness(t, Config{}, Dependencies{Admission: admission})
+	h := newHarness(t, Config{}, Options{Admission: admission})
 	h.mock.set("a", func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = io.WriteString(w, `{}`)
 	})
@@ -437,7 +437,7 @@ func TestResourceListsRejectInvalidCursor(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = spool.Close() })
-	h := newHarness(t, Config{}, Dependencies{Resources: resources.New(pool), Lifecycle: resources.NewLifecycleStore(pool), Retained: resources.NewRetainedStore(pool), Staging: spool})
+	h := newHarness(t, Config{}, Options{Stores: pinned.Stores{Resources: resources.New(pool), Lifecycle: resources.NewLifecycleStore(pool), Retained: resources.NewRetainedStore(pool), Staging: spool}})
 	for _, list := range []struct{ kind, other, path string }{
 		{"batch", "file", "/v1/batches"},
 		{"file", "batch", "/v1/files"},

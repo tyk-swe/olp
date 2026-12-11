@@ -42,10 +42,10 @@ func (s *Server) AdmitDurable(ctx context.Context, x *Call, authority keyauthori
 }
 
 func (s *Server) currentView() *routing.View {
-	if s.deps.Runtime == nil {
+	if s.Runtime == nil {
 		return nil
 	}
-	if rel := s.deps.Runtime.Release(); rel != nil {
+	if rel := s.Runtime.Release(); rel != nil {
 		return rel.Snapshot()
 	}
 	return nil

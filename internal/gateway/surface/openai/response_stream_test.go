@@ -44,7 +44,7 @@ func TestRetainedResponseStreamClassifiesDeadlineAndProtocolFailures(t *testing.
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			h := newPinnedProviderWithHandler(t, kernel.Dependencies{}, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			h := newPinnedProviderWithHandler(t, kernel.Options{}, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				w.Header().Set("Content-Type", "text/event-stream")
 				w.WriteHeader(http.StatusOK)
 				if tc.frame {
@@ -119,7 +119,7 @@ func TestStrictRetainedResponseSettlesAfterNativeValidation(t *testing.T) {
 				t.Fatal(err)
 			}
 			pool.Close()
-			h := newPinnedProviderWithHandler(t, kernel.Dependencies{Resources: resources.New(pool), Retained: resources.NewRetainedStore(pool)}, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			h := newPinnedProviderWithHandler(t, kernel.Options{Stores: pinned.Stores{Resources: resources.New(pool), Retained: resources.NewRetainedStore(pool)}}, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 				w.Header().Set("Content-Type", "text/event-stream")
 				_, _ = fmt.Fprintf(w, "event: response.completed\ndata: {\"type\":\"response.completed\",\"response\":{\"id\":\"native-response\",\"object\":%s,\"status\":\"completed\",\"output\":[]}}\n\n", tc.object)
 			}))

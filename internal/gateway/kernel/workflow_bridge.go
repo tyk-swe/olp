@@ -122,7 +122,7 @@ func (h workflowHost) RunDecision(ctx context.Context, route *routing.Route, cur
 	defer cancel()
 	x.estimate = requestEstimate(x)
 	authority := quota.FilterAuthorityLimits(x.AdmissionAuthority(x.authority), quota.LimitFilter{Tokens: true})
-	lease, problem := s.deps.Admission.ReserveKeyCosted(stepCtx, &authority, x.clientSurface(), quota.KeyReservationEstimate(x.estimate, s.dispatchableAttempts(x)), time.Duration(x.named().OverallTimeout)*time.Millisecond, quota.CostReservation{}, x.limitRoute())
+	lease, problem := s.Admission.ReserveKeyCosted(stepCtx, &authority, x.clientSurface(), quota.KeyReservationEstimate(x.estimate, s.dispatchableAttempts(x)), time.Duration(x.named().OverallTimeout)*time.Millisecond, quota.CostReservation{}, x.limitRoute())
 	if problem != nil {
 		return nil, problem
 	}

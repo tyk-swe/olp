@@ -157,13 +157,13 @@ func TestMediaRefusalInferenceCapacity(t *testing.T) {
 					probe(tc.concurrentStatus)
 				}
 			})
-			deps := kernel.Dependencies{
+			deps := kernel.Options{
 				Runtime: &surfaceRuntime{keys: map[string]keyauthority.Authority{fullKey: authority}},
 				Egress:  &egress.Policy{}, Log: slog.New(slog.DiscardHandler), Sink: sink,
-				Getenv: func(string) string { return "" }, Uploads: staging.NewAdmission(2048),
+				Getenv: func(string) string { return "" },
 			}
 			gw := kernel.New(deps, kernel.Config{MaxInFlight: 1, MaxBodyBytes: 1024, MaxMediaBodyBytes: 1024})
-			surfacemedia.Register(gw, resourcehttp.New(gw, deps.Staging, deps.Uploads), mux, &surfacemedia.Deps{Store: jobs.NewStore(mediaVideoRows{videoID: videoID, keyID: authority.ID})}, nil, nil)
+			surfacemedia.Register(gw, resourcehttp.New(gw, nil, staging.NewAdmission(2048)), mux, &surfacemedia.Deps{Store: jobs.NewStore(mediaVideoRows{videoID: videoID, keyID: authority.ID})}, nil, nil)
 			req := httptest.NewRequestWithContext(t.Context(), tc.method, tc.path, strings.NewReader(tc.body))
 			req.Header.Set("Content-Type", tc.contentType)
 			req.Header.Set("Authorization", "Bearer "+fullKey)
@@ -274,11 +274,11 @@ func runMediaCase(t *testing.T, tc mediaCase) mediaRecord {
 		mediaDeps := surfacemedia.Deps{Transport: transport.New(transport.Deps{
 			Client: h.gateway.Egress.Client(kernel.UpstreamHeaderTimeout),
 			Auth:   connectortransport.NewAuth(h.gateway.Egress, func(string) string { return "" }),
-			Egress: h.gateway.Egress, Spool: h.deps.Staging, MaxResponseBytes: 1 << 20,
+			Egress: h.gateway.Egress, Spool: h.deps.Stores.Staging, MaxResponseBytes: 1 << 20,
 			Log:  slog.New(slog.DiscardHandler),
 			Wait: func(ctx context.Context, _ time.Duration) error { return ctx.Err() },
 		})}
-		gateway.Register(h.gateway, mux, h.deps, &mediaDeps, nil)
+		gateway.Register(h.gateway, mux, h.deps.Stores, &mediaDeps, nil)
 		done := make(chan struct{}, 1)
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			defer func() { done <- struct{}{} }()

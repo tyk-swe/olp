@@ -202,7 +202,7 @@ func (s *Server) ReserveState(ctx context.Context, x *Call, authority keyauthori
 		return e
 	}
 	var e *fault.Error
-	x.lease, e = s.deps.Admission.ReserveKey(ctx, x.AdmissionAuthority(authority), x.clientSurface(), max(quota.ResourceEstimate, x.estimate), overall, x.limitRoute())
+	x.lease, e = s.Admission.ReserveKey(ctx, x.AdmissionAuthority(authority), x.clientSurface(), max(quota.ResourceEstimate, x.estimate), overall, x.limitRoute())
 	return e
 }
 

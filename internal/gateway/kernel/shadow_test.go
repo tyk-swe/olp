@@ -49,7 +49,7 @@ func TestShadowPanicLeavesThePrimaryResponseIntact(t *testing.T) {
 func TestShadowInputUsesRouteGuardrails(t *testing.T) {
 	t.Parallel()
 	metrics := telemetry.NewBusinessMetrics(1000, nil)
-	h := newHarness(t, Config{}, Dependencies{Business: metrics})
+	h := newHarness(t, Config{}, Options{Business: metrics})
 	h.republish(func(s *routing.Snapshot, _, _ routing.Provider) {
 		route := s.Routes[routeSlug]
 		route.Targets = slices.Clone(route.Targets)

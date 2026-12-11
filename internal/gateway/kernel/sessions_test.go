@@ -494,7 +494,7 @@ func TestSessionAuthorityReauthenticatesOnceOnBudgetChange(t *testing.T) {
 			},
 		},
 	}
-	h.gateway.deps.DelegationReauthenticator = reauth
+	h.gateway.delegationAuth = reauth
 	pin := testPinnedTarget(h, 0)
 	route, ok := h.rt.Release().Snapshot().FindRoute(routeSlug)
 	if !ok {

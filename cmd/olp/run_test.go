@@ -185,7 +185,7 @@ func TestAccountedDoesNotMutateAdmissionTemplate(t *testing.T) {
 
 	plain := quota.NewAdmission(nil, nil, nil, slog.New(slog.DiscardHandler))
 	f := foundation{stores: datastores{shared: shared}}
-	out := f.accounted(kernel.Dependencies{Admission: plain}, accounting)
+	out := f.accounted(kernel.Options{Admission: plain}, accounting)
 	if out.Debits == nil || out.Sink == nil {
 		t.Fatalf("accounted did not wire debits/sink: %+v", out)
 	}

@@ -346,7 +346,7 @@ func (s *Server) executeModelStep(ctx context.Context, x *Call, source *wire.Req
 	first := x.generation.firstStep
 	actual := x.settledTokensFor(x.facts[:first.factEnd], first.estimate)
 	if err := x.lease.Reconcile(stepCtx, *actual); err != nil {
-		if e := s.deps.Admission.Outage(x.authority.ID, false, err); e != nil {
+		if e := s.Admission.Outage(x.authority.ID, false, err); e != nil {
 			return &Outcome{Err: e}
 		}
 	}
@@ -361,7 +361,7 @@ func (s *Server) executeModelStep(ctx context.Context, x *Call, source *wire.Req
 	x.estimate = requestEstimate(x)
 	authority := quota.FilterAuthorityLimits(x.AdmissionAuthority(current), quota.LimitFilter{Tokens: true})
 	reservation := quota.KeyReservationEstimate(x.estimate, s.dispatchableAttempts(x))
-	lease, e := s.deps.Admission.ReserveKeyCosted(stepCtx, &authority, x.clientSurface(), reservation, time.Duration(x.named().OverallTimeout)*time.Millisecond, quota.CostReservation{}, x.limitRoute())
+	lease, e := s.Admission.ReserveKeyCosted(stepCtx, &authority, x.clientSurface(), reservation, time.Duration(x.named().OverallTimeout)*time.Millisecond, quota.CostReservation{}, x.limitRoute())
 	if e != nil {
 		return &Outcome{Err: e}
 	}
@@ -433,5 +433,5 @@ func (s *Server) slotAvailable(x *Call, attempt routing.Attempt, provider *routi
 	if !connectors.SecretRequired(provider.AuthMode) {
 		return true
 	}
-	return slot.CredentialID != nil && s.deps.Runtime.Eligibility(*slot.CredentialID) == routing.Eligible
+	return slot.CredentialID != nil && s.Runtime.Eligibility(*slot.CredentialID) == routing.Eligible
 }

@@ -67,7 +67,7 @@ func TestMediaStreamBackpressure(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			synctest.Test(t, func(t *testing.T) {
-				gw := kernel.New(kernel.Dependencies{
+				gw := kernel.New(kernel.Options{
 					Runtime: stubRuntime{},
 					Egress:  &egress.Policy{},
 					Log:     slog.New(slog.DiscardHandler),
@@ -153,7 +153,7 @@ func TestStoredVideoResponsesKeepFailedAttemptsUncommitted(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			sink := &captureSink{}
-			gw := kernel.New(kernel.Dependencies{
+			gw := kernel.New(kernel.Options{
 				Runtime: stubRuntime{},
 				Egress:  &egress.Policy{},
 				Log:     slog.New(slog.DiscardHandler),

@@ -228,7 +228,7 @@ func (s *Server) admitClassifier(ctx context.Context, x *Call) *fault.Error {
 	ttl := time.Duration(x.named().OverallTimeout) * time.Millisecond
 	var e *fault.Error
 	admitted := x.AdmissionAuthority(x.authority)
-	x.lease, e = s.deps.Admission.ReserveKeyCosted(ctx, &admitted, x.clientSurface(), quota.KeyReservationEstimate(x.estimate, s.dispatchableAttempts(x)), ttl, s.costReservation(x, x.authority), x.limitRoute())
+	x.lease, e = s.Admission.ReserveKeyCosted(ctx, &admitted, x.clientSurface(), quota.KeyReservationEstimate(x.estimate, s.dispatchableAttempts(x)), ttl, s.costReservation(x, x.authority), x.limitRoute())
 	return e
 }
 

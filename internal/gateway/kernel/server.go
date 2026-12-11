@@ -33,11 +33,8 @@ import (
 	"github.com/tyk-swe/olp/internal/platform/concurrency"
 	"github.com/tyk-swe/olp/internal/platform/egress"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
-	"github.com/tyk-swe/olp/internal/platform/staging"
 	"github.com/tyk-swe/olp/internal/platform/telemetry"
 	"github.com/tyk-swe/olp/internal/release"
-	"github.com/tyk-swe/olp/internal/resources"
-	"github.com/tyk-swe/olp/internal/resources/batches"
 	"github.com/tyk-swe/olp/internal/routing"
 	"github.com/tyk-swe/olp/internal/usage/signals"
 )
@@ -100,7 +97,7 @@ type TaskAttemptAdmitter interface {
 	AdmitTaskCapabilityAttempt(context.Context, keyauthority.Authority, string, string, string, *string, string) error
 }
 
-type Dependencies struct {
+type Options struct {
 	ObserveOverlap              func(string, keyauthority.SecretOverlap, time.Time)
 	Egress                      *egress.Policy
 	Getenv                      func(string) string
@@ -116,19 +113,9 @@ type Dependencies struct {
 	Sink                        events.Sink
 	Admission                   *quota.Admission
 	Debits                      *workflow.Ledger
-	Staging                     *staging.Spool
-	Uploads                     *staging.Admission
+	Stores                      pinned.Stores
 	Capture                     *capture.Manager
 	Business                    *telemetry.BusinessMetrics
-
-	Resources *resources.Store
-	Contracts *resources.ContractStore
-	Lifecycle *resources.LifecycleStore
-	Retained  *resources.RetainedStore
-	Gemini    *resources.GeminiStore
-	Batches   *batches.Store
-
-	Resolver *resources.Resolver
 }
 
 type Server struct {
@@ -137,11 +124,23 @@ type Server struct {
 }
 
 type Core struct {
-	deps     Dependencies
-	recorder *events.Recorder
-	Refs     *refs.Service
-	Pins     *pinned.Service
-	guards   *guardeval.Binder
+	Runtime         Runtime
+	Admission       *quota.Admission
+	Sink            events.Sink
+	Digester        Digester
+	cache           *respcache.Service
+	observeOverlap  func(string, keyauthority.SecretOverlap, time.Time)
+	budgetAuthority BudgetAuthority
+	taskAttempts    TaskAttemptAdmitter
+	taskAuth        consumer.TaskCapabilityAuthenticator
+	delegationAuth  DelegationReauthenticator
+	debits          *workflow.Ledger
+	capture         *capture.Manager
+	business        *telemetry.BusinessMetrics
+	recorder        *events.Recorder
+	Refs            *refs.Service
+	Pins            *pinned.Service
+	guards          *guardeval.Binder
 
 	Log         *slog.Logger
 	Config      Config
@@ -158,11 +157,11 @@ type Core struct {
 
 const UpstreamHeaderTimeout = 5 * time.Minute
 
-func New(deps Dependencies, cfg Config) *Server {
+func New(deps Options, cfg Config) *Server {
 	return NewCore(deps, cfg).Server(workflow.Services{})
 }
 
-func NewCore(deps Dependencies, cfg Config) *Core {
+func NewCore(deps Options, cfg Config) *Core {
 	policy, log := deps.Egress, deps.Log
 	config := normalizedConfig(cfg)
 	pool := inferencePool(config)
@@ -174,29 +173,41 @@ func NewCore(deps Dependencies, cfg Config) *Core {
 	if err := estimate.Preload(); err != nil {
 		log.Warn("tokenizer unavailable; its models are estimated by the four-characters-per-token rule", "error", err.Error())
 	}
-	normalized := normalizedDependencies(deps)
+	sink := configuredSink(deps.Sink, log)
 	var store events.CompletionStore
-	if deps.Contracts.Encrypted() {
-		store = deps.Contracts
-	} else if deps.Retained != nil {
-		store = deps.Retained
+	if deps.Stores.Contracts.Encrypted() {
+		store = deps.Stores.Contracts
+	} else if deps.Stores.Retained != nil {
+		store = deps.Stores.Retained
 	}
-	gate := ingress.NewGate(normalized.Runtime, pool, config.TrustedProxies, config.MaxBodyBytes, time.Now)
+	gate := ingress.NewGate(deps.Runtime, pool, config.TrustedProxies, config.MaxBodyBytes, time.Now)
 	plugins, _ := config.Predicates.(guardeval.PluginHost)
-	server := &Core{guards: guardeval.NewBinder(policy, plugins, deps.Guardrails), recorder: events.NewRecorder(normalized.Sink, deps.Business, store, log),
-		Log:         log,
-		Config:      config,
-		Egress:      policy,
-		client:      policy.Client(UpstreamHeaderTimeout),
-		connections: egress.NewConnectionClientCache(128),
-		auth:        auth,
-		Gate:        gate,
-		shadows:     newShadowing(config.MaxShadowInFlight),
-		Now:         time.Now,
-		deps:        normalized,
+	server := &Core{guards: guardeval.NewBinder(policy, plugins, deps.Guardrails), recorder: events.NewRecorder(sink, deps.Business, store, log),
+		Log:             log,
+		Config:          config,
+		Egress:          policy,
+		client:          policy.Client(UpstreamHeaderTimeout),
+		connections:     egress.NewConnectionClientCache(128),
+		auth:            auth,
+		Gate:            gate,
+		shadows:         newShadowing(config.MaxShadowInFlight),
+		Now:             time.Now,
+		Runtime:         deps.Runtime,
+		Admission:       deps.Admission,
+		Sink:            sink,
+		Digester:        deps.Digester,
+		cache:           deps.Cache,
+		observeOverlap:  deps.ObserveOverlap,
+		budgetAuthority: deps.BudgetAuthority,
+		taskAttempts:    deps.TaskAttemptAdmitter,
+		taskAuth:        deps.TaskCapabilityAuthenticator,
+		delegationAuth:  deps.DelegationReauthenticator,
+		debits:          deps.Debits,
+		capture:         deps.Capture,
+		business:        deps.Business,
 	}
-	server.Pins = pinned.New(pinned.Stores{Resources: deps.Resources, Contracts: deps.Contracts, Batches: deps.Batches, Resolver: deps.Resolver}, deps.Digester, log, func() time.Time { return server.Now() }, config.MaxResponseBytes)
-	server.Refs = refs.New(deps.Resources, deps.Contracts, deps.Retained, deps.Admission, func() time.Time { return server.Now() }, log, config.MaxResponseBytes, config.MaxEventBytes)
+	server.Pins = pinned.New(deps.Stores, deps.Digester, log, func() time.Time { return server.Now() }, config.MaxResponseBytes)
+	server.Refs = refs.New(deps.Stores.Resources, deps.Stores.Contracts, deps.Stores.Retained, deps.Admission, func() time.Time { return server.Now() }, log, config.MaxResponseBytes, config.MaxEventBytes)
 	server.health = health.New(func() time.Time { return server.Now() }, deps.Runtime, deps.Admission.Fleet(), log)
 	return server
 }
@@ -215,7 +226,7 @@ func (c *Core) Server(services workflow.Services) *Server {
 	}
 	return &Server{Core: c, flow: &workflow.Engine{
 		MaxBodyBytes: c.Config.MaxBodyBytes, MaxEventBytes: c.Config.MaxEventBytes, MaxResponseBytes: c.Config.MaxResponseBytes,
-		Services: services, Ledger: c.deps.Debits, Admission: c.deps.Admission,
+		Services: services, Ledger: c.debits, Admission: c.Admission,
 		Log: c.Log, Now: func() time.Time { return c.Now() },
 	}}
 }
@@ -283,7 +294,7 @@ func (s *Server) begin(w http.ResponseWriter, r *http.Request) request {
 	fault.SetSurfaceRequestID(h, r, id)
 	h.Set("Cache-Control", "no-store")
 	s.cors(w, r)
-	release := s.deps.Runtime.Release()
+	release := s.Runtime.Release()
 	var measured *ingress.MeasuredBody
 	if release != nil && release.Snapshot().HasBodyLimits() && r.Body != nil && r.Body != http.NoBody {
 		measured = &ingress.MeasuredBody{ReadCloser: r.Body, Declared: r.ContentLength}
@@ -357,7 +368,7 @@ func (s *Server) GatewayOrigin(r *http.Request) string {
 }
 
 func (s *Server) LimiterCounts() (failOpen, daily, weekly, monthly int64) {
-	admission := s.deps.Admission
+	admission := s.Admission
 	if admission == nil {
 		return 0, 0, 0, 0
 	}

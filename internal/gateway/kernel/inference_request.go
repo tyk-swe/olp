@@ -240,8 +240,8 @@ func (q inferenceRequest) plan(caller inferenceCaller, parsed *wire.Request) *fa
 	if e := q.prepareWorkflow(caller.token); e != nil {
 		return e
 	}
-	if s.deps.Capture != nil && x.prompt == nil && x.workflow == nil && x.origin == "" && x.OperationName() == "generation" {
-		x.capture = s.deps.Capture.Resolve(x.captureProject(), x.named().Slug, x.keyID, x.endUserDigest, x.request.accountingID())
+	if s.capture != nil && x.prompt == nil && x.workflow == nil && x.origin == "" && x.OperationName() == "generation" {
+		x.capture = s.capture.Resolve(x.captureProject(), x.named().Slug, x.keyID, x.endUserDigest, x.request.accountingID())
 	}
 	return nil
 }
@@ -282,14 +282,14 @@ func (q inferenceRequest) run(authority keyauthority.Authority, parsed *wire.Req
 		q.refuse(e)
 		return
 	}
-	lease, e := workflow.ReserveRun(ctx, s.deps.Admission, x.workflow, x.keyID, x.generation.runLimits)
+	lease, e := workflow.ReserveRun(ctx, s.Admission, x.workflow, x.keyID, x.generation.runLimits)
 	if e != nil {
 		q.refuse(e)
 		return
 	}
 	defer func() {
 		if err := lease.Settle(ctx, nil); err != nil {
-			s.deps.Admission.Logger().Error("release workflow concurrency", "error", err)
+			s.Admission.Logger().Error("release workflow concurrency", "error", err)
 		}
 	}()
 	if e := workflow.StartRun(ctx, s.flow.Runs, x.workflow, authority, x.named()); e != nil {
@@ -312,7 +312,7 @@ func (q inferenceRequest) admit(ctx context.Context, authority keyauthority.Auth
 	if e := s.admitCacheAware(ctx, x, &admitted, estimate, overall, s.costReservation(x, authority)); e != nil {
 		return e
 	}
-	if s.deps.Admission.Ready() && admitted.CostBudgetedForRoute(x.limitRoute()) {
+	if s.Admission.Ready() && admitted.CostBudgetedForRoute(x.limitRoute()) {
 		x.holds.AccountingChecked()
 	}
 	return nil

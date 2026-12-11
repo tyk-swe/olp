@@ -34,13 +34,22 @@ type surface struct {
 	retained   RetainedHooks
 }
 
-func Register(k *kernel.Server, service *resourcehttp.Service, mux *http.ServeMux, deps kernel.Dependencies, catalog *models.Handler, traceStore *traces.Store, hooks RetainedHooks) {
+func New(k *kernel.Server, service *resourcehttp.Service, store *resources.Store, contracts *resources.ContractStore,
+	lifecycle *resources.LifecycleStore, gemini *resources.GeminiStore, spool *staging.Spool, batches *batches.Store, hooks RetainedHooks) *surface {
+	return &surface{
+		kernel: k, pinned: service, store: store, contracts: contracts, lifecycle: lifecycle, gemini: gemini, spool: spool, batches: batches,
+		lineDigest: batch.LineDigest(k.Digester), retained: hooks,
+	}
+}
+
+func (s *surface) Register(mux *http.ServeMux, catalog *models.Handler, traceStore *traces.Store) {
+	k := s.kernel
 	mux.Handle("POST /v1/delegations", newDelegationHandler(delegationDeps{
 		Gate:  k.Gate,
-		Keys:  deps.Runtime,
+		Keys:  k.Runtime,
 		Begin: func(w http.ResponseWriter, r *http.Request) { k.BeginRelease(w, r) },
 	}))
-	mux.Handle("POST /v1/traces", traces.New(deps.Runtime, k.Config.TrustedProxies, traceStore))
+	mux.Handle("POST /v1/traces", traces.New(k.Runtime, k.Config.TrustedProxies, traceStore))
 	mux.HandleFunc("POST /v1/chat/completions", k.InferenceHandler(wire.Chat, kernel.InferenceOptions{}))
 	mux.HandleFunc("POST /v1/responses", k.InferenceHandler(wire.Responses, kernel.InferenceOptions{}))
 	mux.HandleFunc("POST /v1/completions", k.InferenceHandler(wire.Completions, kernel.InferenceOptions{}))
@@ -57,21 +66,10 @@ func Register(k *kernel.Server, service *resourcehttp.Service, mux *http.ServeMu
 	mux.HandleFunc("OPTIONS /v1/", k.Preflight)
 	mux.HandleFunc("/v1/", k.Unknown)
 
-	if deps.Resources == nil {
+	if s.store == nil {
 		return
 	}
-	s := surface{
-		kernel: k, pinned: service,
-		store:      deps.Resources,
-		contracts:  deps.Contracts,
-		lifecycle:  deps.Lifecycle,
-		gemini:     deps.Gemini,
-		spool:      deps.Staging,
-		batches:    deps.Batches,
-		lineDigest: batch.LineDigest(deps.Digester),
-		retained:   hooks,
-	}
-	if deps.Staging != nil {
+	if s.spool != nil {
 		mux.HandleFunc("POST /v1/files", s.uploadFile)
 		mux.HandleFunc("GET /v1/files", s.listFiles)
 		mux.HandleFunc("GET /v1/files/{id}", s.getFile)
@@ -82,7 +80,7 @@ func Register(k *kernel.Server, service *resourcehttp.Service, mux *http.ServeMu
 		mux.HandleFunc("GET /v1/batches/{id}", s.getBatch)
 		mux.HandleFunc("POST /v1/batches/{id}/cancel", s.cancelBatch)
 	}
-	if deps.Contracts.Encrypted() {
+	if s.contracts.Encrypted() {
 		mux.HandleFunc("GET /v1/continuations/{id}", s.recoverContinuation)
 		mux.HandleFunc("GET /v1/continuation-submissions/{submission}", s.recoverContinuation)
 	}

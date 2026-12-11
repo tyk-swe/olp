@@ -40,7 +40,7 @@ type MemberTrail struct {
 
 func (s *Server) MemberGeneration(r *http.Request, member Member) *MemberGeneration {
 	x := newCall(
-		request{id: telemetry.RequestID(r.Context()), minted: true, clientIP: consumer.ClientIP(r, s.Config.TrustedProxies), startedAt: s.Now(), release: s.deps.Runtime.Release(), trace: telemetry.RequestFromContext(r.Context())},
+		request{id: telemetry.RequestID(r.Context()), minted: true, clientIP: consumer.ClientIP(r, s.Config.TrustedProxies), startedAt: s.Now(), release: s.Runtime.Release(), trace: telemetry.RequestFromContext(r.Context())},
 		noFamily,
 		callIdentity{actor: "playground", userID: member.UserID},
 		callLineage{origin: usage.OriginPlayground},

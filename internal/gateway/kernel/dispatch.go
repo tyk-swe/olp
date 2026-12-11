@@ -81,7 +81,7 @@ func (s *Server) gateAttempt(ctx context.Context, x *Call, attempt routing.Attem
 	x.commitmentsAt = s.Now()
 	var caps quota.CapResult
 	if !x.freeRetainedControl() && !(x.callerCostExempt() && provider.CredentialSource == "caller") {
-		caps = x.holds.Reserve(ctx, s.deps.Admission, quota.AttemptCaps(x.Route, provider, slot), x.request.accountingID(), deadline, func() rates.Cost { return x.attemptBounds(attempt).Cost })
+		caps = x.holds.Reserve(ctx, s.Admission, quota.AttemptCaps(x.Route, provider, slot), x.request.accountingID(), deadline, func() rates.Cost { return x.attemptBounds(attempt).Cost })
 	}
 	if caps.Refusal != nil {
 		return gateResult{verdict: gateRejected, rejection: &AttemptFailure{class: classBudget, quota: caps.Quota, retryAfter: caps.Refusal.RetryAfter}}
@@ -253,7 +253,7 @@ func (h *dispatchHold) begin(ctx context.Context, s *Server, x *Call, attempt ro
 
 func (h *dispatchHold) authorize(ctx context.Context, s *Server, x *Call) (context.Context, func() *fault.Error, *fault.Error) {
 	if x.authority.TaskCapability != nil {
-		admitter := s.deps.TaskAttemptAdmitter
+		admitter := s.taskAttempts
 		ok := admitter != nil
 		var err error
 		if ok {
@@ -338,10 +338,10 @@ func (h *dispatchHold) complete(ctx context.Context, s *Server, x *Call, complet
 // until the attempt settles or releaseHold abandons them before dispatch.
 func (s *Server) gateSlot(ctx context.Context, provider *routing.Provider, slot *routing.Slot, demand quota.TokenDemand, deadline time.Time, priority string, model string, generation int64) gateResult {
 	// Authority can change while an earlier credential attempt is pending.
-	if connectors.SecretRequired(provider.AuthMode) && slot.CredentialID != nil && s.deps.Runtime.Eligibility(*slot.CredentialID) != routing.Eligible {
+	if connectors.SecretRequired(provider.AuthMode) && slot.CredentialID != nil && s.Runtime.Eligibility(*slot.CredentialID) != routing.Eligible {
 		return gateResult{verdict: gateSkip}
 	}
-	if provider.Network != nil && provider.Network.CredentialID != "" && s.deps.Runtime.Eligibility(provider.Network.CredentialID) != routing.Eligible {
+	if provider.Network != nil && provider.Network.CredentialID != "" && s.Runtime.Eligibility(provider.Network.CredentialID) != routing.Eligible {
 		return gateResult{verdict: gateSkip}
 	}
 	// attempt.Timeout bounds first-byte/idle waits, not the lifetime of a
@@ -362,7 +362,7 @@ func (s *Server) gateSlot(ctx context.Context, provider *routing.Provider, slot 
 }
 
 func acquireDispatchHold(ctx context.Context, s *Server, provider *routing.Provider, slot *routing.Slot, demand quota.TokenDemand, ttl time.Duration, priority string, model string, generation int64) gateResult {
-	reservation, rejection, skip := s.deps.Admission.ReserveTarget(ctx, provider, slot, demand, ttl, priority, model, generation)
+	reservation, rejection, skip := s.Admission.ReserveTarget(ctx, provider, slot, demand, ttl, priority, model, generation)
 	if skip {
 		return gateResult{verdict: gateUnmeterable}
 	}

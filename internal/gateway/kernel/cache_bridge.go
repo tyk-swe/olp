@@ -48,12 +48,12 @@ func (s *Server) admitCacheAware(ctx context.Context, x *Call, authority *keyaut
 		},
 		RateCard: x.attemptCardRevision, Committed: x.committed,
 	}
-	state, failure := s.deps.Cache.Initialize(request)
+	state, failure := s.cache.Initialize(request)
 	if failure != nil {
 		return failure
 	}
 	x.cache = state
-	lease, failure := s.deps.Cache.Admit(ctx, state, request, authority, estimate, ttl, hold, s.deps.Admission)
+	lease, failure := s.cache.Admit(ctx, state, request, authority, estimate, ttl, hold, s.Admission)
 	x.lease = lease
 	return failure
 }

@@ -17,6 +17,7 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/events"
 	"github.com/tyk-swe/olp/internal/gateway/guardeval"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
+	"github.com/tyk-swe/olp/internal/gateway/pinned"
 	"github.com/tyk-swe/olp/internal/gateway/probes"
 	"github.com/tyk-swe/olp/internal/gateway/surface/media"
 	"github.com/tyk-swe/olp/internal/gateway/traces"
@@ -35,8 +36,8 @@ import (
 	"github.com/tyk-swe/olp/internal/observability"
 	"github.com/tyk-swe/olp/internal/platform/concurrency"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
-	"github.com/tyk-swe/olp/internal/platform/staging"
 	"github.com/tyk-swe/olp/internal/resources"
+	"github.com/tyk-swe/olp/internal/resources/batches"
 	"github.com/tyk-swe/olp/internal/usage"
 	"github.com/tyk-swe/olp/internal/usage/completeness"
 	"github.com/tyk-swe/olp/internal/usage/delivery"
@@ -88,7 +89,7 @@ func newServing(f foundation) (serving, error) {
 	assembly := gatewayTemplates(gatewayInputs{config: c, pool: stores.pool, core: f.core, inferencePool: f.inferencePool, limiter: stores.limiter, shared: stores.shared, outage: stores.outage, accounting: accounting, log: f.log})
 	plane := f.agentPlane()
 	overlaps := f.overlapRecorder()
-	core, deps := f.baseGateway(assembly, accounting, overlaps)
+	core, resources := f.baseGateway(assembly, accounting, overlaps)
 	evaluator := core.GuardrailEvaluator()
 	inference, err := f.inference(plane, evaluator)
 	if err != nil {
@@ -101,13 +102,13 @@ func newServing(f foundation) (serving, error) {
 	}
 	built := serving{gateway: gw, guardrails: evaluator, prober: f.prober(assembly, accounting), accounting: accounting, overlaps: overlaps, agents: plane, monitor: inference.monitor, traceMetrics: traceMetrics}
 	if c.Mode.Inference() {
-		gateway.Register(gw, f.public, deps, &media.Deps{
+		gateway.Register(gw, f.public, resources, &media.Deps{
 			Transport: f.media.transport,
 			Jobs:      f.media.service,
 			Store:     jobs.NewStore(stores.pool),
 		}, assembly.traces)
 		if stores.pool != nil {
-			gateway.RegisterCode(gw, f.public, deps, &code.Services{
+			gateway.RegisterCode(gw, f.public, &code.Services{
 				Ledger:     codesessions.New(stores.pool),
 				Authorizer: &accounts.Authorizer{Pool: stores.pool, Credentials: f.core.rt, Plugins: f.core.pluginHost},
 			})
@@ -123,19 +124,20 @@ func (f foundation) overlapRecorder() *keys.OverlapRecorder {
 	return keys.NewOverlapRecorder(f.stores.pool, f.log)
 }
 
-func (f foundation) baseGateway(assembly gatewayAssembly, accounting *delivery.Delivery, overlaps *keys.OverlapRecorder) (*kernel.Core, kernel.Dependencies) {
+func (f foundation) baseGateway(assembly gatewayAssembly, accounting *delivery.Delivery, overlaps *keys.OverlapRecorder) (*kernel.Core, pinned.Stores) {
 	if !f.config.Mode.Management() && !f.config.Mode.Inference() {
-		return nil, kernel.Dependencies{}
+		return nil, pinned.Stores{}
 	}
 	deps := assembly.deps
 	if f.config.Mode.Inference() {
-		deps = f.inferenceDependencies(deps)
+		deps.Stores = f.inferenceStores()
+		deps.Capture = f.core.capturer
 		if overlaps != nil {
 			deps.ObserveOverlap = overlaps.Observe
 		}
 	}
 	accounted := f.accounted(deps, accounting)
-	return kernel.NewCore(accounted, assembly.config), accounted
+	return kernel.NewCore(accounted, assembly.config), accounted.Stores
 }
 
 func (f foundation) prober(assembly gatewayAssembly, accounting *delivery.Delivery) *probes.Prober {
@@ -210,22 +212,17 @@ func (f foundation) inference(plane agentPlane, evaluator guardeval.Evaluator) (
 	}, nil
 }
 
-func (f foundation) inferenceDependencies(templates kernel.Dependencies) kernel.Dependencies {
-	pool, core, media := f.stores.pool, f.core, f.media
-	deps := templates
-	deps.Capture = core.capturer
-	deps.Staging = media.spool
-	deps.Uploads = staging.NewAdmission(media.spool.CapacityBytes())
+func (f foundation) inferenceStores() pinned.Stores {
+	pool := f.stores.pool
 	if pool == nil {
-		return deps
+		return pinned.Stores{Staging: f.media.spool}
 	}
-	deps.Resources = resources.New(pool)
-	deps.Contracts = resources.NewContractStore(pool, f.stores.installation, core.keys)
-	deps.Lifecycle = resources.NewLifecycleStore(pool)
-	deps.Retained = resources.NewRetainedStore(pool)
-	deps.Gemini = resources.NewGeminiStore(pool)
-	deps.Resolver = resources.NewResolver(pool)
-	return deps
+	return pinned.Stores{
+		Resources: resources.New(pool), Contracts: resources.NewContractStore(pool, f.stores.installation, f.core.keys),
+		Lifecycle: resources.NewLifecycleStore(pool), Retained: resources.NewRetainedStore(pool),
+		Gemini: resources.NewGeminiStore(pool), Resolver: resources.NewResolver(pool),
+		Batches: batches.NewStore(pool), Staging: f.media.spool,
+	}
 }
 
 func (f foundation) toolLedger() accounting.Ledger {
@@ -260,7 +257,7 @@ func (f foundation) accounting() *delivery.Delivery {
 	return delivery.NewDelivery(f.stores.pool, completeness.GatewayInstance(f.config.Hostname), f.config.Region, metadataBuffer, f.loss, f.log)
 }
 
-func (f foundation) accounted(templates kernel.Dependencies, accounting *delivery.Delivery) kernel.Dependencies {
+func (f foundation) accounted(templates kernel.Options, accounting *delivery.Delivery) kernel.Options {
 	if accounting == nil || templates.Admission == nil {
 		return templates
 	}

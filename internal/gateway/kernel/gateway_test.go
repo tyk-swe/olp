@@ -381,7 +381,7 @@ func TestBedrockStreamClassifiesRequestEndings(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			metrics := telemetry.NewBusinessMetrics(1000, nil)
-			h := newHarness(t, Config{}, Dependencies{Business: metrics})
+			h := newHarness(t, Config{}, Options{Business: metrics})
 			h.republish(func(snapshot *routing.Snapshot, _, _ routing.Provider) {
 				for id, provider := range snapshot.Providers {
 					provider.Kind, provider.ProfileID, provider.ProfileRevision, provider.VendorID = "bedrock", "bedrock-converse", connectors.ProfileRevision, ""
@@ -825,7 +825,7 @@ func BenchmarkUnaryTraceRetention(b *testing.B) {
 }
 
 func runUnaryRequest(b *testing.B, wrap func(http.Handler) http.Handler) {
-	h := newHarnessWrapped(b, Config{}, wrap, Dependencies{Business: telemetry.NewBusinessMetrics(20000, nil)})
+	h := newHarnessWrapped(b, Config{}, wrap, Options{Business: telemetry.NewBusinessMetrics(20000, nil)})
 	b.ReportAllocs()
 	body := []byte(`{"model":"team-chat","messages":[{"role":"user","content":"hi"}]}`)
 	for b.Loop() {
@@ -841,7 +841,7 @@ func runUnaryRequest(b *testing.B, wrap func(http.Handler) http.Handler) {
 func TestCompletedRequestMetricsIncludeFallbackAndRefusals(t *testing.T) {
 	t.Parallel()
 	metrics := telemetry.NewBusinessMetrics(1000, []string{"key"})
-	h := newHarness(t, Config{}, Dependencies{Business: metrics})
+	h := newHarness(t, Config{}, Options{Business: metrics})
 	h.chat(fullKey, nil)
 	h.mock.set("a", failingProvider)
 	h.chat(fullKey, nil)

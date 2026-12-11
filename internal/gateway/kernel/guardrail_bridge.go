@@ -26,7 +26,7 @@ func (x *Call) BindGuardrailCaller(authority keyauthority.Authority, labels map[
 }
 
 func (s *Server) RecordRequestRejection(x *Call, failure *fault.Error) {
-	s.deps.Business.Request(telemetry.BusinessLabels{Project: x.captureProject(), Key: x.keyID, EndUser: x.endUserDigest}, x.OperationName(), failure.Status, problem.Kind(failure.Code), s.Now().Sub(x.request.startedAt), x.request.trace.SpanContext())
+	s.business.Request(telemetry.BusinessLabels{Project: x.captureProject(), Key: x.keyID, EndUser: x.endUserDigest}, x.OperationName(), failure.Status, problem.Kind(failure.Code), s.Now().Sub(x.request.startedAt), x.request.trace.SpanContext())
 }
 
 func (x *Call) WriteGuardrailHeaders(h http.Header) {
@@ -48,7 +48,7 @@ func (s *Server) StartGuardrailSession(x *Call) guardeval.Session {
 		},
 		Reserve: func(ctx context.Context, estimate int64) *fault.Error {
 			x.estimate = estimate
-			lease, failure := s.deps.Admission.ReserveKey(ctx, x.authority, "openai", estimate, guardeval.Timeout, "guardrails")
+			lease, failure := s.Admission.ReserveKey(ctx, x.authority, "openai", estimate, guardeval.Timeout, "guardrails")
 			if failure != nil {
 				return failure
 			}
@@ -67,14 +67,14 @@ func (c *Core) GuardrailEvaluator() guardeval.Evaluator {
 	s := c.Server(workflow.Services{})
 	return guardeval.Evaluator{
 		Gate:       s.Gate,
-		Ready:      func() bool { return s.deps.Runtime != nil },
+		Ready:      func() bool { return s.Runtime != nil },
 		OpenPinned: s.openPinnedGuardrail,
 		BindTool:   s.bindToolGuardrail,
 	}
 }
 
 func (s *Server) openPinnedGuardrail(ctx context.Context, member guardeval.Member) (guardeval.Session, func(*fault.Error)) {
-	x := newCall(s.guardrailRequest(ctx, "", s.deps.Runtime.Release()), wire.Chat, callIdentity{actor: "playground", userID: member.UserID},
+	x := newCall(s.guardrailRequest(ctx, "", s.Runtime.Release()), wire.Chat, callIdentity{actor: "playground", userID: member.UserID},
 		callLineage{origin: usage.OriginPlayground}, callWork{operationOverride: "guardrail", authorize: member.Admit})
 	return s.StartGuardrailSession(x), func(failure *fault.Error) {
 		s.SettleAdmission(context.WithoutCancel(ctx), x)

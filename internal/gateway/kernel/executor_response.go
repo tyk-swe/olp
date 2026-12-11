@@ -19,7 +19,7 @@ func (s *Server) finishContext(ctx context.Context, x *Call, out *Outcome, statu
 	x.once.Do(func() {
 		completedAt := s.Now()
 		if out != nil {
-			s.deps.Cache.Store(x.cache, x.OperationName(), x.facts, out.Completion, out.Err, status)
+			s.cache.Store(x.cache, x.OperationName(), x.facts, out.Completion, out.Err, status)
 		}
 		x.finalizePinned()
 		env := x.envelope(out, status, completedAt)

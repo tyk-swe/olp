@@ -83,8 +83,8 @@ func (s *Server) AdmitRetainedRequest(ctx context.Context, x *Call, a keyauthori
 }
 
 func (s *Server) retainedPricing(x *Call) pinned.Pricing {
-	if x.routingInputs == nil && s.deps.Runtime != nil {
-		x.routingInputs = s.deps.Runtime.RoutingInputs()
+	if x.routingInputs == nil && s.Runtime != nil {
+		x.routingInputs = s.Runtime.RoutingInputs()
 	}
 	return pinned.Pricing{Inputs: x.routingInputs, StartedAt: x.request.startedAt, Operation: x.OperationName()}
 }
@@ -109,5 +109,5 @@ func (s *Server) reserveRetainedCost(ctx context.Context, x *Call, p *Pin, route
 		return bounds, nil
 	}
 	hold := x.holds.Including(bounds).Reservation(x.request.accountingID())
-	return bounds, s.deps.Admission.GrowCost(ctx, x.lease, hold, time.Duration(route.OverallTimeout)*time.Millisecond)
+	return bounds, s.Admission.GrowCost(ctx, x.lease, hold, time.Duration(route.OverallTimeout)*time.Millisecond)
 }

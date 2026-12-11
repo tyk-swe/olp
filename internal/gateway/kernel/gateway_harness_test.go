@@ -224,9 +224,10 @@ func status(code int, body string) http.HandlerFunc {
 }
 
 // RegisterGateway is set from assembly_test.go, which may import the assembly while this package may not.
-var RegisterGateway func(*Server, Dependencies, *http.ServeMux)
+var RegisterGateway func(*Server, pinned.Stores, *http.ServeMux)
 
 type harness struct {
+	stores   pinned.Stores
 	t        testing.TB
 	rt       *fakeRuntime
 	mock     *mock
@@ -239,11 +240,11 @@ type harness struct {
 	upstream *httptest.Server
 }
 
-func newHarness(t testing.TB, cfg Config, extra ...Dependencies) *harness {
+func newHarness(t testing.TB, cfg Config, extra ...Options) *harness {
 	return newHarnessWrapped(t, cfg, func(h http.Handler) http.Handler { return h }, extra...)
 }
 
-func newHarnessWrapped(t testing.TB, cfg Config, wrap func(http.Handler) http.Handler, extra ...Dependencies) *harness {
+func newHarnessWrapped(t testing.TB, cfg Config, wrap func(http.Handler) http.Handler, extra ...Options) *harness {
 	t.Helper()
 	m := &mock{handlers: map[string]http.HandlerFunc{}, calls: map[string]int{}}
 	m.set("a", completion(modelA, answerText))
@@ -304,7 +305,7 @@ func newHarnessWrapped(t testing.TB, cfg Config, wrap func(http.Handler) http.Ha
 		cfg.MaxEventBytes = 4096
 	}
 	sink := &envelopes{}
-	dependencies := Dependencies{}
+	dependencies := Options{}
 	if len(extra) > 0 {
 		dependencies = extra[0]
 	}
@@ -312,10 +313,10 @@ func newHarnessWrapped(t testing.TB, cfg Config, wrap func(http.Handler) http.Ha
 	dependencies.Getenv = func(string) string { return "" }
 	gw := New(dependencies, cfg)
 	mux := http.NewServeMux()
-	RegisterGateway(gw, gw.deps, mux)
+	RegisterGateway(gw, dependencies.Stores, mux)
 	server := httptest.NewServer(wrap(mux))
 	t.Cleanup(server.Close)
-	return &harness{t: t, rt: rt, mock: m, sink: sink, gateway: gw, server: server, keyID: keyID, slotA: slotA, credA: credA, upstream: upstream}
+	return &harness{stores: dependencies.Stores, t: t, rt: rt, mock: m, sink: sink, gateway: gw, server: server, keyID: keyID, slotA: slotA, credA: credA, upstream: upstream}
 }
 
 // admissionAuthority builds a key with the limits a case needs.

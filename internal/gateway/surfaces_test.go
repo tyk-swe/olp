@@ -30,6 +30,7 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway"
 	"github.com/tyk-swe/olp/internal/gateway/events"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
+	"github.com/tyk-swe/olp/internal/gateway/pinned"
 	"github.com/tyk-swe/olp/internal/gateway/quota"
 	"github.com/tyk-swe/olp/internal/gateway/surface/media"
 	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
@@ -331,7 +332,7 @@ type surfaceHarness struct {
 	mock     *surfaceMock
 	sink     *surfaceEnvelopes
 	gateway  *kernel.Server
-	deps     kernel.Dependencies
+	deps     kernel.Options
 	server   *httptest.Server
 	upstream *httptest.Server
 	returned chan struct{}
@@ -493,14 +494,14 @@ func newSurfaceHarness(t *testing.T, limited bool) *surfaceHarness {
 	policy := egress.Policy{AllowedNetworks: []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")}, PlainHTTPHosts: []string{"127.0.0.1"}}
 	sink := &surfaceEnvelopes{}
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
-	dependencies := kernel.Dependencies{
+	dependencies := kernel.Options{
 		Runtime: rt, Egress: &policy, Log: log, Sink: sink, Getenv: func(string) string { return "" },
-		Resources: resources.New(nil),
-		Contracts: resources.NewContractStore(nil, "surface-golden", keys),
-		Lifecycle: resources.NewLifecycleStore(nil),
-		Retained:  resources.NewRetainedStore(nil),
-		Gemini:    resources.NewGeminiStore(nil),
-		Staging:   spool, Uploads: staging.NewAdmission(spool.CapacityBytes()),
+		Stores: pinned.Stores{Resources: resources.New(nil),
+			Contracts: resources.NewContractStore(nil, "surface-golden", keys),
+			Lifecycle: resources.NewLifecycleStore(nil),
+			Retained:  resources.NewRetainedStore(nil),
+			Gemini:    resources.NewGeminiStore(nil),
+			Staging:   spool},
 	}
 	mediaDeps := media.Deps{Transport: transport.New(transport.Deps{
 		Client: policy.Client(kernel.UpstreamHeaderTimeout), Auth: connectortransport.NewAuth(&policy, func(string) string { return "" }),
@@ -518,7 +519,7 @@ func newSurfaceHarness(t *testing.T, limited bool) *surfaceHarness {
 	}
 	gw := kernel.New(dependencies, kernel.Config{MaxInFlight: 8, MaxBodyBytes: 64 * 1024, MaxMediaBodyBytes: 1 << 20, MaxResponseBytes: 1 << 20, MaxEventBytes: 4096})
 	mux := http.NewServeMux()
-	gateway.Register(gw, mux, dependencies, &mediaDeps, nil)
+	gateway.Register(gw, mux, dependencies.Stores, &mediaDeps, nil)
 	returned := make(chan struct{}, 1)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		defer func() { returned <- struct{}{} }()
@@ -733,10 +734,10 @@ func TestGeminiBatchGenerateContentDisabledWithoutStoreOrSpool(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
 		name     string
-		clearDep func(*kernel.Dependencies)
+		clearDep func(*kernel.Options)
 	}{
-		{"nil store", func(d *kernel.Dependencies) { d.Resources = nil }},
-		{"nil spool", func(d *kernel.Dependencies) { d.Staging = nil }},
+		{"nil store", func(d *kernel.Options) { d.Stores.Resources = nil }},
+		{"nil spool", func(d *kernel.Options) { d.Stores.Staging = nil }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -746,7 +747,7 @@ func TestGeminiBatchGenerateContentDisabledWithoutStoreOrSpool(t *testing.T) {
 			tc.clearDep(&deps)
 			gw := kernel.New(deps, kernel.Config{MaxInFlight: 8, MaxBodyBytes: 64 * 1024, MaxMediaBodyBytes: 1 << 20, MaxResponseBytes: 1 << 20, MaxEventBytes: 4096})
 			mux := http.NewServeMux()
-			gateway.Register(gw, mux, deps, nil, nil)
+			gateway.Register(gw, mux, deps.Stores, nil, nil)
 			srv := httptest.NewServer(mux)
 			t.Cleanup(srv.Close)
 

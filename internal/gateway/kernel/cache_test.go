@@ -132,7 +132,7 @@ func enableTestCache(t *testing.T, h *harness) (*harness, *cacheMemory) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h.gateway.deps.Cache = respcache.New(&cache.Store{Client: m, Keys: keys, Auth: secrets.NewAuthKey(bytes.Repeat([]byte{2}, 32), "test"), Installation: "test"})
+	h.gateway.cache = respcache.New(&cache.Store{Client: m, Keys: keys, Auth: secrets.NewAuthKey(bytes.Repeat([]byte{2}, 32), "test"), Installation: "test"})
 	h.republish(func(s *routing.Snapshot, _, _ routing.Provider) {
 		r := s.Routes[routeSlug]
 		r.Cache = &cachepolicy.Policy{Mode: "exact"}
@@ -293,7 +293,7 @@ func TestOverlapObservationCountsAdmittedCacheHits(t *testing.T) {
 		at          time.Time
 	}
 	observations := make(chan observation, 4)
-	h.gateway.deps.ObserveOverlap = func(id string, overlap authority.SecretOverlap, at time.Time) {
+	h.gateway.observeOverlap = func(id string, overlap authority.SecretOverlap, at time.Time) {
 		observations <- observation{key: id, lookup: overlap.LookupID, at: at}
 	}
 	for _, tc := range []struct {
@@ -356,7 +356,7 @@ func TestResponseCacheReplayDoesNotMirror(t *testing.T) {
 
 func TestCallerOptOutWinsWhenNoCacheBackendIsConfigured(t *testing.T) {
 	h, _ := cacheHarness(t)
-	h.gateway.deps.Cache = nil
+	h.gateway.cache = nil
 	body := []byte(`{"model":"` + routeSlug + `","messages":[{"role":"user","content":"hello"}]}`)
 	for i, tc := range []struct {
 		control string
