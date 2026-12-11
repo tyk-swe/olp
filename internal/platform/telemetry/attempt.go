@@ -3,6 +3,7 @@ package telemetry
 import (
 	"context"
 	"net/http"
+	"time"
 
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
@@ -51,19 +52,25 @@ func (a *AttemptTrace) InjectUpstream(header http.Header) {
 	propagation.TraceContext{}.Inject(a.ctx, propagation.HeaderCarrier(header))
 }
 
-func (a *AttemptTrace) RecordUsage(inputTokens, outputTokens int64, cachedInputTokens *int64, mediaUnits *string) {
-	a.span.SetAttributes(responseAttributes("", &inputTokens, &outputTokens, nil)...)
-	a.span.SetAttributes(attribute.Int64("olp.usage.input_tokens", inputTokens), attribute.Int64("olp.usage.output_tokens", outputTokens))
-	if cachedInputTokens != nil {
-		a.span.SetAttributes(attribute.Int64("olp.usage.cached_input_tokens", *cachedInputTokens))
+func (a *AttemptTrace) RecordUsage(u Usage) {
+	attrs := usageAttributes(u)
+	if u.InputTokens != nil {
+		attrs = append(attrs, attribute.Int64("olp.usage.input_tokens", *u.InputTokens))
 	}
-	if mediaUnits != nil {
-		a.span.SetAttributes(attribute.String("olp.usage.media_units", *mediaUnits))
+	if u.OutputTokens != nil {
+		attrs = append(attrs, attribute.Int64("olp.usage.output_tokens", *u.OutputTokens))
 	}
+	if u.CacheReadTokens != nil {
+		attrs = append(attrs, attribute.Int64("olp.usage.cached_input_tokens", *u.CacheReadTokens))
+	}
+	if u.MediaUnits != nil {
+		attrs = append(attrs, attribute.String("olp.usage.media_units", *u.MediaUnits))
+	}
+	a.span.SetAttributes(attrs...)
 }
 
-func (a *AttemptTrace) RecordResponse(model string, finishReasons []string) {
-	a.span.SetAttributes(responseAttributes(model, nil, nil, finishReasons)...)
+func (a *AttemptTrace) RecordResponse(model string, finishReasons []string, firstOutput *time.Duration) {
+	a.span.SetAttributes(responseAttributes(model, finishReasons, firstOutput)...)
 }
 
 func (a *AttemptTrace) Finish(outcome string, upstreamStatus int) {

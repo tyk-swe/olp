@@ -3,13 +3,16 @@ package telemetry
 import (
 	"context"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/testutil"
+	dto "github.com/prometheus/client_model/go"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 	"go.opentelemetry.io/otel/trace"
@@ -198,5 +201,107 @@ func TestKeepHTTPRefusalAtZeroSampleRatio(t *testing.T) {
 		}
 	default:
 		t.Fatal("401 trace missing at receiver")
+	}
+}
+
+func TestTracePipelineMetrics(t *testing.T) {
+	started := make(chan struct{})
+	release := make(chan struct{})
+	var first sync.Once
+	receiver := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		first.Do(func() {
+			close(started)
+			<-release
+		})
+		w.Header().Set("Content-Type", "application/x-protobuf")
+	}))
+	defer receiver.Close()
+	resume := sync.OnceFunc(func() { close(release) })
+	defer resume()
+
+	registryFor := func(cfg Config) (*Handle, *prometheus.Registry) {
+		t.Helper()
+		h, err := Install(cfg, func(string) (string, bool) { return "", false })
+		if err != nil {
+			t.Fatal(err)
+		}
+		registry := prometheus.NewPedanticRegistry()
+		registry.MustRegister(h.Metrics())
+		if problems, err := testutil.GatherAndLint(registry); err != nil || len(problems) != 0 {
+			t.Fatalf("lint problems %v, error %v", problems, err)
+		}
+		t.Cleanup(func() {
+			if err := h.Shutdown(context.Background()); err != nil {
+				t.Error(err)
+			}
+		})
+		return h, registry
+	}
+	_, disabled := registryFor(Config{})
+	checkTraceMetrics(t, disabled, traceMetricValues{})
+	h, registry := registryFor(Config{Endpoint: receiver.URL, Retention: Retention{KeepErrors: true}})
+	tracer := tracerFrom(h.provider)
+	_, fast := tracer.Start(t.Context(), "request")
+	fast.End()
+	_, failed := tracer.Start(t.Context(), "request")
+	failed.SetAttributes(attrStatus.Int(500))
+	failed.End()
+	select {
+	case <-started:
+	case <-time.After(5 * time.Second):
+		t.Fatal("export did not start")
+	}
+	ctx, root := tracer.Start(t.Context(), "request")
+	_, attempt := tracer.Start(ctx, "attempt")
+	attempt.End()
+	checkTraceMetrics(t, registry, traceMetricValues{capacity: exportQueueCapacity, traces: 1, spans: 2, retained: 1, discarded: 1})
+	root.SetAttributes(attrStatus.Int(500))
+	root.End()
+	checkTraceMetrics(t, registry, traceMetricValues{capacity: exportQueueCapacity, depth: 2, retained: 2, discarded: 1})
+	resume()
+	if err := h.provider.ForceFlush(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	checkTraceMetrics(t, registry, traceMetricValues{capacity: exportQueueCapacity, retained: 2, discarded: 1, exported: 3})
+}
+
+type traceMetricValues struct {
+	capacity, depth, traces, spans, retained, discarded, exported int
+}
+
+func checkTraceMetrics(t *testing.T, registry *prometheus.Registry, want traceMetricValues) {
+	t.Helper()
+	families, err := registry.Gather()
+	if err != nil {
+		t.Fatal(err)
+	}
+	expected := map[string]float64{
+		"olp_trace_export_queue_capacity":                       float64(want.capacity),
+		"olp_trace_export_queue_depth":                          float64(want.depth),
+		"olp_trace_exported_spans_total":                        float64(want.exported),
+		"olp_trace_retention_held_traces":                       float64(want.traces),
+		"olp_trace_retention_held_spans":                        float64(want.spans),
+		"olp_trace_retention_decisions_total/outcome/retained":  float64(want.retained),
+		"olp_trace_retention_decisions_total/outcome/discarded": float64(want.discarded),
+	}
+	got := make(map[string]float64)
+	for _, family := range families {
+		if family.GetName() == "olp_trace_export_dropped_total" {
+			continue
+		}
+		for _, sample := range family.GetMetric() {
+			name := family.GetName()
+			for _, label := range sample.GetLabel() {
+				name += "/" + label.GetName() + "/" + label.GetValue()
+			}
+			if family.GetType() == dto.MetricType_GAUGE {
+				got[name] = sample.GetGauge().GetValue()
+			} else {
+				got[name] = sample.GetCounter().GetValue()
+			}
+		}
+	}
+	if !maps.Equal(got, expected) {
+		t.Errorf("trace metrics %v, want %v", got, expected)
 	}
 }

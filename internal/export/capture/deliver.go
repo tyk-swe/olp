@@ -46,7 +46,7 @@ func (m *Manager) drain() {
 		select {
 		case item := <-m.queue:
 			if time.Now().After(deadline) {
-				m.dropped.Add(1)
+				m.drop(dropStale)
 				continue
 			}
 			ctx, cancel := context.WithTimeout(context.Background(), min(sendTimeout, time.Until(deadline)))
@@ -62,7 +62,7 @@ func (m *Manager) deliver(ctx context.Context, item queued) {
 	r, credential, err := m.route(ctx, item)
 	if errors.Is(err, errUnroutable) {
 		m.audit(ctx, item, "capture.dropped", "success")
-		m.dropped.Add(1)
+		m.drop(dropStale)
 		return
 	}
 	if err != nil {

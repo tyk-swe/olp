@@ -144,13 +144,18 @@ func (x *Call) traceTerminal(env events.Envelope) {
 				providerKind = string(provider.Kind)
 			}
 		}
-		var inputTokens, outputTokens *int64
-		if u := serving.Usage; u != nil {
-			inputTokens, outputTokens = &u.InputTokens, &u.OutputTokens
+		var firstChunk *time.Duration
+		if serving.FirstChunk != nil {
+			elapsed := serving.StartedAt.Add(*serving.FirstChunk).Sub(env.StartedAt)
+			firstChunk = &elapsed
 		}
-		x.request.trace.RecordResponse(providerKind, serving.ResponseModel, inputTokens, outputTokens, serving.FinishReasons)
+		x.request.trace.RecordResponse(providerKind, serving.ResponseModel, telemetry.UsageFromWire(serving.Usage), serving.FinishReasons, firstChunk)
 	}
-	x.request.trace.RecordTerminal(env.Status, env.ErrorClass, len(x.facts), firstByte, total)
+	errorClass := env.ErrorClass
+	if errorClass == "" && env.Outcome == "cancelled" {
+		errorClass = "client_cancelled"
+	}
+	x.request.trace.RecordTerminal(env.Status, errorClass, len(x.facts), firstByte, total)
 }
 
 func (x *Call) captureTerminal(ctx context.Context, out *Outcome, env events.Envelope, completedAt time.Time) bool {
@@ -245,6 +250,7 @@ func (s *Server) recordBusiness(env events.Envelope, x *Call) {
 		}
 		if u := fact.Usage; u != nil && fact.UsageObserved {
 			s.deps.Business.Tokens(labels, &u.InputTokens, &u.OutputTokens)
+			s.deps.Business.TokenBreakdown(labels, u.CachedInputTokens, u.CacheWriteInputTokens, u.ReasoningTokens)
 			if fact.Price != nil {
 				if cost, ok := fact.Price.Cost(events.AttemptUsage(fact, env.Operation), fact.StartedAt, events.AttemptSuccessful(fact), fact.Discount); ok {
 					// A committed attempt prices but owes nothing: record its
@@ -260,7 +266,7 @@ func (s *Server) recordBusiness(env events.Envelope, x *Call) {
 		}
 		if fact.FirstOutput != nil {
 			elapsed := fact.StartedAt.Add(*fact.FirstOutput).Sub(env.StartedAt).Seconds()
-			s.deps.Business.FirstToken(labels, elapsed)
+			s.deps.Business.FirstToken(labels, elapsed, x.request.trace.SpanContext())
 			if u := fact.Usage; u != nil && fact.UsageObserved && u.OutputTokens > 0 {
 				if seconds := fact.Duration.Seconds() - fact.FirstOutput.Seconds(); seconds > 0 {
 					s.deps.Business.OutputRate(labels, u.OutputTokens, seconds)

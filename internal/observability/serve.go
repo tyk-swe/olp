@@ -51,7 +51,7 @@ func scrapeHandler(registry *prometheus.Registry) http.Handler {
 		families, err := registry.Gather()
 		for _, family := range families {
 			switch family.GetName() {
-			case "olp_request_duration_seconds", "olp_attempt_duration_seconds":
+			case "olp_request_duration_seconds", "olp_attempt_duration_seconds", "olp_time_to_first_token_seconds":
 				for _, m := range family.Metric {
 					removeDurationExemplar(m.GetHistogram())
 				}

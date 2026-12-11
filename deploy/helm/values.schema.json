@@ -361,6 +361,8 @@
             "exportDeliveryFailedThreshold": { "type": "integer", "minimum": 0 },
             "exportPendingThreshold": { "type": "integer", "minimum": 0 },
             "captureFailedThreshold": { "type": "integer", "minimum": 0 },
+            "traceExportDroppedThreshold": { "type": "integer", "minimum": 0 },
+            "notificationPendingAgeSecondsThreshold": { "type": "integer", "minimum": 0 },
             "slo": {
               "type": "object",
               "required": ["availability", "latency"],

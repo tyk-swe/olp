@@ -11,14 +11,17 @@ import (
 )
 
 type countingExporter struct {
-	inner   sdktrace.SpanExporter
-	dropped prometheus.Counter
+	inner    sdktrace.SpanExporter
+	exported prometheus.Counter
+	dropped  prometheus.Counter
 }
 
 func (c *countingExporter) ExportSpans(ctx context.Context, spans []sdktrace.ReadOnlySpan) error {
 	err := c.inner.ExportSpans(ctx, spans)
 	if err != nil {
 		c.dropped.Add(float64(len(spans)))
+	} else if c.exported != nil {
+		c.exported.Add(float64(len(spans)))
 	}
 	return err
 }
@@ -58,6 +61,9 @@ func newBoundedSpanProcessor(exporter sdktrace.SpanExporter, dropped prometheus.
 	go (&exportWorker{exporter: exporter, spans: p.spans, controls: p.controls, done: p.done}).run()
 	return p
 }
+
+func (p *boundedSpanProcessor) queueDepth() int    { return len(p.spans) }
+func (p *boundedSpanProcessor) queueCapacity() int { return cap(p.spans) }
 
 func (p *boundedSpanProcessor) OnStart(context.Context, sdktrace.ReadWriteSpan) {}
 

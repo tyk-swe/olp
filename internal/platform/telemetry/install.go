@@ -49,7 +49,7 @@ type Config struct {
 type Handle struct {
 	provider    *sdktrace.TracerProvider
 	propagation Propagation
-	dropped     *prometheus.CounterVec
+	metrics     *prometheus.Registry
 }
 
 func Install(cfg Config, lookupEnv func(string) (string, bool)) (*Handle, error) {
@@ -59,8 +59,19 @@ func Install(cfg Config, lookupEnv func(string) (string, bool)) (*Handle, error)
 	}, []string{"reason"})
 	exportFailed := dropped.WithLabelValues("export_error")
 	queueFull := dropped.WithLabelValues("queue_full")
+	exported := prometheus.NewCounter(prometheus.CounterOpts{
+		Name: "olp_trace_exported_spans_total", Help: "Spans in OTLP export batches that succeeded without error.",
+	})
+	decisions := prometheus.NewCounterVec(prometheus.CounterOpts{
+		Name: "olp_trace_retention_decisions_total", Help: "Root traces evaluated by the retention policy.",
+	}, []string{"outcome"})
+	retained := decisions.WithLabelValues("retained")
+	discarded := decisions.WithLabelValues("discarded")
+	metrics := prometheus.NewRegistry()
+	metrics.MustRegister(dropped, exported, decisions)
 	if cfg.Endpoint == "" {
-		return &Handle{dropped: dropped}, nil
+		registerTraceGauges(metrics, nil, nil)
+		return &Handle{metrics: metrics}, nil
 	}
 	if err := validateEndpoint(cfg.Endpoint); err != nil {
 		return nil, err
@@ -84,13 +95,17 @@ func Install(cfg Config, lookupEnv func(string) (string, bool)) (*Handle, error)
 	if version == "" {
 		version = "dev"
 	}
-	queue := newBoundedSpanProcessor(&countingExporter{inner: exporter, dropped: exportFailed}, queueFull)
+	queue := newBoundedSpanProcessor(&countingExporter{inner: exporter, exported: exported, dropped: exportFailed}, queueFull)
 	sampler := sdktrace.ParentBased(sdktrace.TraceIDRatioBased(cfg.SampleRatio))
 	var processor sdktrace.SpanProcessor = queue
+	var retention *retainingProcessor
 	if cfg.Retention.KeepErrors || cfg.Retention.SlowerThan > 0 {
 		sampler = retentionSampler{sampler}
-		processor = newRetainingProcessor(queue, cfg.Retention, dropped.WithLabelValues("trace_limit"))
+		retention = newRetainingProcessor(queue, cfg.Retention, dropped.WithLabelValues("trace_limit"))
+		retention.retained, retention.discarded = retained, discarded
+		processor = retention
 	}
+	registerTraceGauges(metrics, queue, retention)
 	provider := sdktrace.NewTracerProvider(
 		sdktrace.WithSpanProcessor(processor),
 		sdktrace.WithSampler(sampler),
@@ -100,7 +115,37 @@ func Install(cfg Config, lookupEnv func(string) (string, bool)) (*Handle, error)
 			attribute.String("olp.process.mode", cfg.Mode),
 		)),
 	)
-	return &Handle{provider: provider, propagation: cfg.Propagation, dropped: dropped}, nil
+	return &Handle{provider: provider, propagation: cfg.Propagation, metrics: metrics}, nil
+}
+
+func registerTraceGauges(registry *prometheus.Registry, queue *boundedSpanProcessor, retention *retainingProcessor) {
+	gauge := func(name, help string, read func() float64) {
+		registry.MustRegister(prometheus.NewGaugeFunc(prometheus.GaugeOpts{Name: name, Help: help}, read))
+	}
+	gauge("olp_trace_export_queue_depth", "Spans waiting in the export queue.", func() float64 {
+		if queue == nil {
+			return 0
+		}
+		return float64(queue.queueDepth())
+	})
+	gauge("olp_trace_export_queue_capacity", "Maximum spans in the export queue.", func() float64 {
+		if queue == nil {
+			return 0
+		}
+		return float64(queue.queueCapacity())
+	})
+	gauge("olp_trace_retention_held_traces", "Traces awaiting a retention decision.", func() float64 {
+		if retention == nil {
+			return 0
+		}
+		return float64(retention.heldTraces.Load())
+	})
+	gauge("olp_trace_retention_held_spans", "Root and child spans held for retention decisions.", func() float64 {
+		if retention == nil {
+			return 0
+		}
+		return float64(retention.heldSpans.Load())
+	})
 }
 
 func (h *Handle) Middleware(installationID string) func(http.Handler) http.Handler {
@@ -112,7 +157,7 @@ func (h *Handle) Middleware(installationID string) func(http.Handler) http.Handl
 	}
 }
 
-func (h *Handle) Metrics() prometheus.Collector { return h.dropped }
+func (h *Handle) Metrics() prometheus.Collector { return h.metrics }
 
 func (h *Handle) Shutdown(ctx context.Context) error {
 	if h.provider == nil {

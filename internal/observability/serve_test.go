@@ -186,6 +186,7 @@ func TestDurationTraceExemplars(t *testing.T) {
 		labels := telemetry.BusinessLabels{Route: sample.route, ProviderKind: "stub"}
 		business.Request(labels, "generation", 200, "", time.Second, sample.sc)
 		business.Attempt(labels, "success", 200, time.Hour, sample.sc)
+		business.FirstToken(labels, 0.25, sample.sc)
 	}
 	handler, err := NewHandler(NewCache(), business)
 	if err != nil {
@@ -204,14 +205,14 @@ func TestDurationTraceExemplars(t *testing.T) {
 			verifyDurationSamples(t, recorder.Body.Bytes())
 		}
 		body := recorder.Body.String()
-		if !strings.Contains(body, "olp_request_duration_seconds") || !strings.Contains(body, "olp_attempt_duration_seconds") || strings.Contains(body, "trace_id") {
-			t.Errorf("%s did not serve both duration histograms without trace exemplars", format)
+		if !strings.Contains(body, "olp_request_duration_seconds") || !strings.Contains(body, "olp_attempt_duration_seconds") || !strings.Contains(body, "olp_time_to_first_token_seconds") || strings.Contains(body, "trace_id") {
+			t.Errorf("%s did not serve all duration histograms without trace exemplars", format)
 		}
 	}
 	for _, format := range []struct {
 		mime  string
 		count int
-	}{{"text/plain", 0}, {"application/openmetrics-text", 2}} {
+	}{{"text/plain", 0}, {"application/openmetrics-text", 3}} {
 		recorder := httptest.NewRecorder()
 		req := httptest.NewRequest(http.MethodGet, "/metrics", nil)
 		req.Header.Set("Accept", format.mime)
@@ -222,7 +223,7 @@ func TestDurationTraceExemplars(t *testing.T) {
 				continue
 			}
 			count++
-			if !(strings.HasPrefix(line, "olp_request_duration_seconds_bucket{") || strings.HasPrefix(line, "olp_attempt_duration_seconds_bucket{")) || !strings.Contains(line, `route="sampled"`) {
+			if !(strings.HasPrefix(line, "olp_request_duration_seconds_bucket{") || strings.HasPrefix(line, "olp_attempt_duration_seconds_bucket{") || strings.HasPrefix(line, "olp_time_to_first_token_seconds_bucket{")) || !strings.Contains(line, `route="sampled"`) {
 				t.Fatalf("unexpected trace exemplar: %s", line)
 			}
 		}
@@ -245,12 +246,16 @@ func verifyDurationSamples(t *testing.T, data []byte) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if family.GetName() != "olp_attempt_duration_seconds" && family.GetName() != "olp_request_duration_seconds" {
-			continue
-		}
-		expectedSum := time.Second.Seconds()
-		if family.GetName() == "olp_attempt_duration_seconds" {
+		var expectedSum float64
+		switch family.GetName() {
+		case "olp_request_duration_seconds":
+			expectedSum = time.Second.Seconds()
+		case "olp_attempt_duration_seconds":
 			expectedSum = time.Hour.Seconds()
+		case "olp_time_to_first_token_seconds":
+			expectedSum = 0.25
+		default:
+			continue
 		}
 		for _, sample := range family.GetMetric() {
 			histogram := sample.GetHistogram()
@@ -260,7 +265,7 @@ func verifyDurationSamples(t *testing.T, data []byte) {
 			samples++
 		}
 	}
-	if samples != 4 {
-		t.Fatalf("got %d protobuf duration samples, want two per route", samples)
+	if samples != 6 {
+		t.Fatalf("got %d protobuf duration samples, want three per route", samples)
 	}
 }

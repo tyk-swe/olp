@@ -101,6 +101,7 @@ type AttemptFact struct {
 	Baseline     *usage.Baseline
 	Retry        int
 	Budgets      []string
+	FirstChunk   *time.Duration
 	FirstOutput  *time.Duration
 	Strategy     string
 	PolicyDigest string

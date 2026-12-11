@@ -3,6 +3,7 @@ package telemetry
 import (
 	"context"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
@@ -56,9 +57,10 @@ type retainingProcessor struct {
 	policy     Retention
 	traceLimit prometheus.Counter
 
-	mu       sync.Mutex
-	held     map[trace.TraceID][]sdktrace.ReadOnlySpan
-	reserved int
+	mu                    sync.Mutex
+	held                  map[trace.TraceID][]sdktrace.ReadOnlySpan
+	heldTraces, heldSpans atomic.Int64
+	retained, discarded   prometheus.Counter
 }
 
 func newRetainingProcessor(queue *boundedSpanProcessor, policy Retention, traceLimit prometheus.Counter) *retainingProcessor {
@@ -66,7 +68,7 @@ func newRetainingProcessor(queue *boundedSpanProcessor, policy Retention, traceL
 }
 
 func (p *retainingProcessor) retentionFull() bool {
-	return p.reserved >= exportQueueCapacity
+	return p.heldSpans.Load() >= exportQueueCapacity
 }
 
 func (p *retainingProcessor) OnStart(_ context.Context, span sdktrace.ReadWriteSpan) {
@@ -77,7 +79,8 @@ func (p *retainingProcessor) OnStart(_ context.Context, span sdktrace.ReadWriteS
 	defer p.mu.Unlock()
 	if !p.retentionFull() {
 		p.held[span.SpanContext().TraceID()] = nil
-		p.reserved++
+		p.heldTraces.Add(1)
+		p.heldSpans.Add(1)
 	}
 }
 
@@ -96,12 +99,20 @@ func (p *retainingProcessor) OnEnd(span sdktrace.ReadOnlySpan) {
 	}
 	if !span.Parent().IsValid() {
 		delete(p.held, id)
-		p.reserved -= len(children) + 1
-		if p.policy.keep(span) {
-			p.enqueue(span)
-			for _, child := range children {
-				p.enqueue(child)
+		p.heldTraces.Add(-1)
+		p.heldSpans.Add(-int64(len(children) + 1))
+		if !p.policy.keep(span) {
+			if p.discarded != nil {
+				p.discarded.Inc()
 			}
+			return
+		}
+		if p.retained != nil {
+			p.retained.Inc()
+		}
+		p.enqueue(span)
+		for _, child := range children {
+			p.enqueue(child)
 		}
 		return
 	}
@@ -114,5 +125,5 @@ func (p *retainingProcessor) OnEnd(span sdktrace.ReadOnlySpan) {
 		return
 	}
 	p.held[id] = append(children, span)
-	p.reserved++
+	p.heldSpans.Add(1)
 }

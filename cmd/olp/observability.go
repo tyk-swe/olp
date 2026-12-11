@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"math"
+	"runtime"
 	"sync/atomic"
 	"time"
 
@@ -89,9 +90,19 @@ func (r runtimeSource) Probe() observability.RuntimeProbe {
 }
 
 var (
+	buildInfo         = metric.Gauge("olp_build_info", "Build and process metadata for this OpenLLMProxy instance.", "version", "mode", "region", "go_version")
 	authorityAge      = metric.Gauge("olp_api_key_authority_age_seconds", "Seconds since the current authority read began; infinity before the first successful read.")
 	desiredGeneration = metric.Gauge("olp_runtime_desired_generation", "Latest observed desired runtime generation.")
 )
+
+func buildInfoMetrics(version string, mode Mode, region string) prometheus.Collector {
+	if version == "" {
+		version = "dev"
+	}
+	return metric.Collector(func() []prometheus.Metric {
+		return []prometheus.Metric{buildInfo.Sample(1, version, string(mode), region, runtime.Version())}
+	})
+}
 
 func runtimeMetrics(rt *release.Manager) prometheus.Collector {
 	return metric.Collector(func() []prometheus.Metric {

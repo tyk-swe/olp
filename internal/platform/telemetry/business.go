@@ -45,7 +45,7 @@ func (l BusinessLabels) tenant(name string) string {
 
 type businessFamilies struct {
 	requests, requestDuration, attempts, attemptDuration, overhead *prometheus.Desc
-	tokens, cost, firstToken, outputRate                           *prometheus.Desc
+	tokens, tokenBreakdown, cost, firstToken, outputRate           *prometheus.Desc
 	guardrailDecisions, guardrailDuration                          *prometheus.Desc
 	cacheRequests, cacheBytesStored, cacheErrors                   *prometheus.Desc
 	seriesActive, seriesOverflow                                   *prometheus.Desc
@@ -65,6 +65,7 @@ func newBusinessFamilies(tenants []string) businessFamilies {
 		attemptDuration:    histogram("olp_attempt_duration_seconds", "Time to complete an upstream attempt.", "provider_kind", "outcome_class"),
 		overhead:           histogram("olp_gateway_overhead_seconds", "Request time outside admission queue waits and upstream attempts."),
 		tokens:             desc("olp_tokens_total", "Observed provider attempt tokens; unknown usage is omitted.", "provider_kind", "direction"),
+		tokenBreakdown:     desc("olp_token_breakdown_total", "Observed provider attempt token subsets (cache reads, cache creation, reasoning); subsets of olp_tokens_total.", "provider_kind", "kind"),
 		cost:               desc("olp_cost_total", "Approximate process-local cost from pinned attempt prices, not the durable ledger.", "currency"),
 		firstToken:         desc("olp_time_to_first_token_seconds", "Time to first meaningful streaming output token."),
 		outputRate:         desc("olp_output_tokens_per_second", "Observed streaming output tokens per second after first meaningful output."),
@@ -150,6 +151,7 @@ type businessFamily uint8
 
 const (
 	familyTokens businessFamily = iota + 1
+	familyTokenBreakdown
 	familyCost
 	familyFirstToken
 	familyOutputRate
@@ -280,15 +282,30 @@ func (m *BusinessMetrics) Tokens(l BusinessLabels, input, output *int64) {
 	}
 }
 
+func (m *BusinessMetrics) TokenBreakdown(l BusinessLabels, cacheRead, cacheCreation, reasoning *int64) {
+	if m == nil || l.Route == "" {
+		return
+	}
+	if cacheRead != nil && *cacheRead > 0 {
+		m.add(familyTokenBreakdown, m.families.tokenBreakdown, l, float64(*cacheRead), nil, l.ProviderKind, "cache_read")
+	}
+	if cacheCreation != nil && *cacheCreation > 0 {
+		m.add(familyTokenBreakdown, m.families.tokenBreakdown, l, float64(*cacheCreation), nil, l.ProviderKind, "cache_creation")
+	}
+	if reasoning != nil && *reasoning > 0 {
+		m.add(familyTokenBreakdown, m.families.tokenBreakdown, l, float64(*reasoning), nil, l.ProviderKind, "reasoning")
+	}
+}
+
 func (m *BusinessMetrics) Cost(l BusinessLabels, currency string, amount float64) {
 	if m != nil && l.Route != "" && currency != "" {
 		m.add(familyCost, m.families.cost, l, amount, nil, currency)
 	}
 }
 
-func (m *BusinessMetrics) FirstToken(l BusinessLabels, seconds float64) {
+func (m *BusinessMetrics) FirstToken(l BusinessLabels, seconds float64, sc trace.SpanContext) {
 	if m != nil && l.Route != "" {
-		m.add(familyFirstToken, m.families.firstToken, l, seconds, businessLatencyBuckets)
+		m.add(familyFirstToken, m.families.firstToken, l, seconds, businessLatencyBuckets).recordExemplar(sc, seconds)
 	}
 }
 
@@ -324,7 +341,7 @@ func (m *BusinessMetrics) Cache(route, result string, storedBytes int, failed bo
 
 func (m *BusinessMetrics) Describe(ch chan<- *prometheus.Desc) {
 	f := m.families
-	for _, desc := range []*prometheus.Desc{f.requests, f.requestDuration, f.attempts, f.attemptDuration, f.overhead, f.tokens, f.cost, f.firstToken, f.outputRate, f.guardrailDecisions, f.guardrailDuration, f.cacheRequests, f.cacheBytesStored, f.cacheErrors, f.seriesActive, f.seriesOverflow} {
+	for _, desc := range []*prometheus.Desc{f.requests, f.requestDuration, f.attempts, f.attemptDuration, f.overhead, f.tokens, f.tokenBreakdown, f.cost, f.firstToken, f.outputRate, f.guardrailDecisions, f.guardrailDuration, f.cacheRequests, f.cacheBytesStored, f.cacheErrors, f.seriesActive, f.seriesOverflow} {
 		ch <- desc
 	}
 }

@@ -101,13 +101,25 @@ func (run attemptRun) guardedStream(format wire.Format) (*guardstream.Stream, er
 	return x.guardrailStream(translated)
 }
 
+func (stream *attemptStream) recordFirstChunk(seen *attemptStreamed, event *oif.Event) {
+	if seen.fact.FirstChunk != nil {
+		return
+	}
+	if event != nil && stream.sent.plan.format == wire.Anthropic && wire.StringValue(wire.Field(event.Source().Root(), "type")) == "ping" {
+		return
+	}
+	elapsed := stream.server.Now().Sub(seen.fact.StartedAt)
+	seen.fact.FirstChunk = &elapsed
+}
+
 func (stream *attemptStream) relay() (*wire.Completion, attemptStreamed, error) {
 	plan := stream.sent.plan
 	if plan.contract != nil && plan.contract.ToolContinuation() {
 		return stream.continuation()
 	}
 	seen := attemptStreamed{fact: stream.sent.fact}
-	completion, err := plan.codec.Stream(plan.reader.Stream(stream.sent.response.Body), int(stream.server.Config.MaxEventBytes), func(frame []byte) error {
+	body := plan.reader.Stream(stream.sent.response.Body)
+	completion, err := plan.codec.Stream(body, int(stream.server.Config.MaxEventBytes), func(frame []byte) error {
 		return stream.emit(frame, &seen)
 	}, stream.observer(func(event oif.Event) error {
 		return stream.observe(event, &seen)
@@ -125,6 +137,7 @@ func (stream *attemptStream) conclude(completion *wire.Completion, seen attemptS
 }
 
 func (stream *attemptStream) emit(frame []byte, seen *attemptStreamed) error {
+	stream.recordFirstChunk(seen, nil)
 	stream.heard(seen.committed)
 	if stream.guarded == nil {
 		return stream.deliver(frame, seen)
@@ -239,6 +252,7 @@ func (stream *attemptStream) stateful() bool {
 }
 
 func (stream *attemptStream) observe(event oif.Event, seen *attemptStreamed) error {
+	stream.recordFirstChunk(seen, &event)
 	if stream.stateful() {
 		if err := stream.server.observeStreamResponseEvent(stream.ctx, stream.x, &seen.fact, event); err != nil {
 			return err
@@ -279,7 +293,9 @@ func (stream *attemptStream) continuation() (*wire.Completion, attemptStreamed, 
 	if err != nil {
 		return nil, seen, err
 	}
-	completion, err := plan.codec.StreamNative(plan.reader.Stream(stream.sent.response.Body), int(s.Config.MaxEventBytes), func([]byte) error { return nil }, func(event oif.Event) error {
+	body := plan.reader.Stream(stream.sent.response.Body)
+	completion, err := plan.codec.StreamNative(body, int(s.Config.MaxEventBytes), func([]byte) error { return nil }, func(event oif.Event) error {
+		stream.recordFirstChunk(&seen, &event)
 		frames, err := projection.Observe(event)
 		if err != nil {
 			return err

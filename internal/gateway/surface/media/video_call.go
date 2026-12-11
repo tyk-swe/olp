@@ -239,7 +239,7 @@ func (s surface) videoJobSucceeded(record *jobs.Record, timed events.AttemptFact
 	fact.RecordEvidence(false)
 	s.kernel.RecordProviderHealth(record.ProviderID, fact, false)
 	if u := fact.Usage; u != nil {
-		trace.RecordUsage(u.InputTokens, u.OutputTokens, u.CachedInputTokens, u.MediaUnits)
+		trace.RecordUsage(telemetry.UsageFromWire(u))
 	}
 	trace.Finish(fact.Class, fact.Status)
 	return result, nil, fact
