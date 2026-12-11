@@ -33,7 +33,7 @@ func (s *Server) responseBinding(x *Call, fact *events.AttemptFact) *refs.Respon
 		return nil
 	}
 	spec := refs.ResponseSpec{
-		Identity: x.responseIdentity(fact), Model: fact.UpstreamModel, Previous: x.previousResponse(),
+		Identity: x.responseIdentity(fact), Model: fact.UpstreamModel, Previous: refs.PreviousResponse(x.pin),
 	}
 	if x.Strict() {
 		spec.Receipt = x.preparation().factEvidence(fact).receipt

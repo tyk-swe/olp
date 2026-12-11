@@ -199,7 +199,7 @@ type generationCall struct {
 	callerRunLimits  limits.WorkflowBounds
 	parsed           *wire.Request
 	approval         json.RawMessage
-	resources        *generationResources
+	resources        *refs.Bindings
 	firstStep        *modelStepAccounting
 	toolsets         []string
 	toolsetsSelected bool

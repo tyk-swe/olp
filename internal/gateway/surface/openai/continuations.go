@@ -26,29 +26,12 @@ func (s surface) recoverContinuation(w http.ResponseWriter, r *http.Request) {
 		s.kernel.Refuse(x, w, fault.InvalidRequest("policy_conflict", "Encrypted native continuation requires allow_provider_state on this API key.", nil))
 		return
 	}
-	var res *resources.Resource
-	var payload []byte
-	var err error
-	if submission := r.PathValue("submission"); submission != "" {
-		res, payload, err = s.contracts.FindSubmission(r.Context(), authority.ID, submission)
-	} else {
-		res, payload, err = s.contracts.ReadContract(r.Context(), resources.KindContinuation, authority.ID, r.PathValue("id"))
-	}
-	if err != nil {
-		s.kernel.Refuse(x, w, fault.NotFoundError("continuation_unavailable", "No unexpired continuation with this identity is available to this key."))
+	res, state, route, refusal := s.kernel.Refs.RecoverContinuation(r.Context(), &authority, x.Snapshot(), r.PathValue("submission"), r.PathValue("id"))
+	if refusal != nil {
+		s.kernel.Refuse(x, w, refusal)
 		return
 	}
-	route, exists := x.Snapshot().FindRoute(res.RouteSlug)
-	if !exists || !authority.Allows("inference", route.Slug, route.ProjectID, s.kernel.Now()) {
-		s.kernel.Refuse(x, w, fault.NotFoundError("continuation_unavailable", "The continuation is unavailable to this key."))
-		return
-	}
-	x.Route = &route
-	state, err := refs.DecodeStoredContinuation(payload)
-	if err != nil {
-		s.kernel.Refuse(x, w, refs.ContinuationError("continuation_unavailable", "The stored contract is unavailable."))
-		return
-	}
+	x.Route = route
 	if e := s.kernel.AuthorizeContinuation(r.Context(), x, res, state); e != nil {
 		s.kernel.Refuse(x, w, e)
 		return

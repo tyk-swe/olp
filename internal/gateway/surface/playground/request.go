@@ -12,6 +12,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/protocols"
 	"github.com/tyk-swe/olp/internal/domain/protocols/openai"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
+	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
 	"github.com/tyk-swe/olp/internal/gateway/prompts"
 	"github.com/tyk-swe/olp/internal/routing"
@@ -176,7 +177,7 @@ func (in *request) parse(operation, mode string, run *kernel.MemberGeneration) (
 		}
 		doc, err := protocols.ParseSource(family, in.Request)
 		if err != nil {
-			e := kernel.RequestError(err)
+			e := fault.Request(err)
 			return kernel.ParsedRequest{}, problem.Fail(e.Status, e.Code, e.Message)
 		}
 		if operation == "generation" {

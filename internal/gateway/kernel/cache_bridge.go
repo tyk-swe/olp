@@ -62,17 +62,17 @@ func (x *Call) prepareCacheDocument(provider *routing.Provider, attempt routing.
 	if x.unary != nil {
 		plan, err := x.unaryPlan(provider, attempt.TargetID, attempt.UpstreamModel)
 		if err != nil {
-			return oif.Document{}, RequestError(err)
+			return oif.Document{}, fault.Request(err)
 		}
 		document, err := oif.ParseJSON(plan.Body(), x.unary.source.Document().Limits())
 		if err != nil {
-			return oif.Document{}, RequestError(err)
+			return oif.Document{}, fault.Request(err)
 		}
 		return document, nil
 	}
 	prepared, err := x.generationRequest(provider, attempt.TargetID, attempt.UpstreamModel)
 	if err != nil {
-		return oif.Document{}, RequestError(err)
+		return oif.Document{}, fault.Request(err)
 	}
 	x.guard.Input = prepared.guardrailSegments
 	return prepared.document, nil

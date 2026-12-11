@@ -126,7 +126,7 @@ func (p *planningSession) selectPlan(ctx context.Context, options routing.Option
 				return plan, false, selectionError(err, p.route.Slug)
 			}
 		}
-		return plan, false, RequestError(err)
+		return plan, false, fault.Request(err)
 	}
 	if plan.Delegate != "" && p.kind != pinnedPlanning {
 		return plan, true, p.server.delegate(ctx, x, plan)
@@ -141,7 +141,7 @@ func (p *planningSession) selectPlan(ctx context.Context, options routing.Option
 		return plan, false, nil
 	}
 	if p.semantic != nil {
-		problem := RequestError(p.semantic)
+		problem := fault.Request(p.semantic)
 		if p.unbounded && problem.Code == "target_capability" {
 			problem.Status = http.StatusUnprocessableEntity
 		}

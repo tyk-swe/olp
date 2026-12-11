@@ -63,8 +63,8 @@ type requestSummary struct {
 
 func (x *Call) summarize(request *wire.Request) requestSummary {
 	prompt := estimate.Walk(request)
-	if x.generation.resources != nil && x.generation.resources.cacheInput > 0 {
-		prompt = prompt.WithRetainedInputTokens(x.generation.resources.cacheInput)
+	if x.generation.resources != nil && x.generation.resources.CacheInput > 0 {
+		prompt = prompt.WithRetainedInputTokens(x.generation.resources.CacheInput)
 	}
 	if x.request.counted != nil {
 		prompt.Observe(x.request.counted)
@@ -135,7 +135,7 @@ func (x *Call) buildStrict(targetID, model string) (preparedProvider, error) {
 	if template == nil {
 		return preparedProvider{}, &oif.Incompatibility{Code: "target_capability", Requirement: "compiled_interaction", Message: "The selected target has no compiled strict interaction contract."}
 	}
-	binding := interaction.Context{Headers: x.semanticHeaders, Query: x.semanticQuery, AllowProviderState: x.authority.Policy.AllowProviderState, RequiredServing: x.serving, RetainedResponses: x.providerState, ResolvedResources: x.resolvedGenerationResources()}
+	binding := interaction.Context{Headers: x.semanticHeaders, Query: x.semanticQuery, AllowProviderState: x.authority.Policy.AllowProviderState, RequiredServing: x.serving, RetainedResponses: x.providerState, ResolvedResources: x.generation.resources.Resolved()}
 	if x.generation.continuation != nil {
 		binding.ContinuationVersion = x.generation.continuation.Version
 		binding.DurableContinuation = true
@@ -317,7 +317,7 @@ func (x *Call) recordEstimate(fact *events.AttemptFact, a routing.Attempt) {
 func (x *Call) prepareTransformed(provider *routing.Provider, cfg connectors.Config, model string) (invoke.Invocation, error) {
 	invocation, err := invoke.Prepare(x.generation.parsed, cfg, model, x.Route != nil && x.Route.ProviderFetchedDocuments)
 	if err == nil {
-		err = x.checkGenerationResourceDestination(provider, model, invocation.Wire, invocation.Prepared.Document())
+		err = x.generation.resources.CheckDestination(provider, model, invocation.Wire, invocation.Prepared.Document())
 	}
 	if err == nil && x.Route != nil && x.Route.PromptCache != nil {
 		invocation, err = invoke.ApplyPromptCache(invocation, cfg, x.Route.PromptCache, respcache.PromptKey(x.Route, x.captureProject(), x.keyID, x.attribution))

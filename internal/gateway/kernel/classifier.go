@@ -159,7 +159,7 @@ func (s *Server) predict(ctx context.Context, x *Call, slug, text string) (class
 	x.mode = "unary"
 	source, err := unary.Parse(codec.Identity.ID, body, int(s.Config.MaxBodyBytes))
 	if err != nil {
-		return failed, &Outcome{Err: RequestError(err)}
+		return failed, &Outcome{Err: fault.Request(err)}
 	}
 	x.unary.source = source
 	if e := s.prepareUnary(ctx, x); e != nil {
@@ -191,7 +191,7 @@ func (s *Server) generateLabel(ctx context.Context, x *Call, slug, text string) 
 	}
 	parsed, err := protocols.Parse(wire.Chat, body, "")
 	if err != nil {
-		return failed, &Outcome{Err: RequestError(err)}
+		return failed, &Outcome{Err: fault.Request(err)}
 	}
 	x.family, x.generation.parsed = wire.Chat, parsed
 	if e := s.prepare(ctx, x, s.keyAuthorizer(x.authority)); e != nil {

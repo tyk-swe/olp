@@ -244,3 +244,26 @@ func continuationSemanticHeaders(input http.Header) http.Header {
 	}
 	return out
 }
+
+func (s *Service) RecoverContinuation(ctx context.Context, authority *authority.Authority, snapshot *routing.View, submissionID, handle string) (*resources.Resource, *StoredContinuation, *routing.Route, *fault.Error) {
+	var res *resources.Resource
+	var payload []byte
+	var err error
+	if submissionID != "" {
+		res, payload, err = s.contracts.FindSubmission(ctx, authority.ID, submissionID)
+	} else {
+		res, payload, err = s.contracts.ReadContract(ctx, resources.KindContinuation, authority.ID, handle)
+	}
+	if err != nil {
+		return nil, nil, nil, fault.NotFoundError("continuation_unavailable", "No unexpired continuation with this identity is available to this key.")
+	}
+	route, exists := snapshot.FindRoute(res.RouteSlug)
+	if !exists || !authority.Allows("inference", route.Slug, route.ProjectID, s.now()) {
+		return nil, nil, nil, fault.NotFoundError("continuation_unavailable", "The continuation is unavailable to this key.")
+	}
+	state, err := DecodeStoredContinuation(payload)
+	if err != nil {
+		return nil, nil, nil, ContinuationError("continuation_unavailable", "The stored contract is unavailable.")
+	}
+	return res, state, &route, nil
+}

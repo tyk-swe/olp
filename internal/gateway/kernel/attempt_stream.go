@@ -215,7 +215,7 @@ func (stream *attemptStream) clientFrame(provided []byte, fact *events.AttemptFa
 		}
 	}
 	if x.family == wire.Responses && refs.FrameHasReferenceCandidate(frame) {
-		mapped, err := s.mapGenerationReferenceFrame(stream.ctx, x, x.responseIdentity(fact), frame)
+		mapped, err := s.Refs.MapFrame(stream.ctx, x.generation.resources, x.responseIdentity(fact), frame)
 		if err != nil {
 			return nil, &refs.LocalRefusal{Cause: err}
 		}

@@ -11,7 +11,6 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/guardeval"
 	"github.com/tyk-swe/olp/internal/gateway/refs"
 	"github.com/tyk-swe/olp/internal/guardrails"
-	"github.com/tyk-swe/olp/internal/resources"
 	"github.com/tyk-swe/olp/internal/routing"
 )
 
@@ -36,19 +35,8 @@ func (s *Server) bindGuardrails(ctx context.Context, x *Call) *fault.Error {
 	retainsOutput := x.providerState && (refs.StoreRequested(x.generation.parsed) || refs.BackgroundRequested(x.generation.parsed))
 	opaqueInput := false
 	if x.generation.resources != nil {
-		for _, resource := range x.generation.resources.bound {
-			if resource == nil {
-				continue
-			}
-			if resource.Kind == "conversation" {
-				retainsOutput = true
-			}
-			// Prior Responses retain their existing continuation contract.
-			// Newly supplied provider resources have no content inspection path.
-			if resource.Kind != resources.KindResponse && resource.Kind != resources.KindStrictResponse {
-				opaqueInput = true
-			}
-		}
+		retainsOutput = retainsOutput || x.generation.resources.Conversation
+		opaqueInput = x.generation.resources.OpaqueInput
 	}
 	return x.inspection().Begin(ctx, engine, guardeval.Surface{
 		Unary: x.unary != nil, RetainsOutput: retainsOutput, OpaqueInput: opaqueInput,

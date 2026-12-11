@@ -11,12 +11,10 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/guardrail"
 	"github.com/tyk-swe/olp/internal/domain/priority"
 	"github.com/tyk-swe/olp/internal/domain/protocols"
-	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/gateway/events"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/quota"
 	"github.com/tyk-swe/olp/internal/gateway/workflow"
-	"github.com/tyk-swe/olp/internal/guardrails"
 	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/platform/concurrency"
 	"github.com/tyk-swe/olp/internal/routing"
@@ -61,40 +59,6 @@ func routingPreferences(r *http.Request) (*routing.Preferences, *fault.Error) {
 		return nil, fault.InvalidRequest("invalid_request", err.Error(), &param)
 	}
 	return p, nil
-}
-
-func RequestError(err error) *fault.Error {
-	var guard guardrails.Failure
-	if errors.As(err, &guard) {
-		return fault.Guardrail(guard)
-	}
-	if gatewayError, ok := errors.AsType[*fault.Error](err); ok {
-		return gatewayError
-	}
-	var contract interface {
-		Incompatibility() (code, field, requirement, message string)
-	}
-	if errors.As(err, &contract) {
-		code, field, requirement, message := contract.Incompatibility()
-		var param *string
-		if field != "" {
-			param = &field
-		}
-		if code == "target_capability" && requirement == "source_control_mapping" {
-			// Preserve the established ingress error for an unmapped control;
-			// the planner and inspector retain its precise requirement/category.
-			return fault.InvalidRequest("unsupported_parameter", message, param)
-		}
-		return fault.InvalidRequest(code, message, param)
-	}
-	if re, ok := errors.AsType[*wire.RequestError](err); ok {
-		var param *string
-		if re.Param != "" {
-			param = &re.Param
-		}
-		return fault.InvalidRequest(re.Code, re.Message, param)
-	}
-	return fault.InvalidRequest("invalid_request", err.Error(), nil)
 }
 
 // noteCostExceeded remembers that a leg this request planned excluded a

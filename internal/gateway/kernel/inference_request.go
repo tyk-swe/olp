@@ -110,7 +110,7 @@ func (q inferenceRequest) serve() {
 	}
 	unary, err := s.selectUnary(q.x, q.family, q.dialect, caller.body, q.r.PathValue("model"), q.r.Header.Get(StateRouteHeader))
 	if err != nil {
-		q.refuse(RequestError(err))
+		q.refuse(fault.Request(err))
 		return
 	}
 	if unary {
@@ -180,7 +180,7 @@ func (q inferenceRequest) parse(body []byte) (*wire.Request, *fault.Error) {
 		return nil, e
 	}
 	if err := protocols.ValidateInlineMedia(parsed, q.server.Config.InlineMedia); err != nil {
-		return nil, RequestError(err)
+		return nil, fault.Request(err)
 	}
 	var err error
 	x.generation.parsed, x.generation.approval, err = workflow.StripApproval(parsed)
@@ -203,13 +203,13 @@ func (q inferenceRequest) decode(body []byte) (*wire.Request, *fault.Error) {
 	case wire.Bedrock:
 		parsed, err := protocols.ParseBedrockRequest(body, model, strings.HasSuffix(q.r.URL.Path, "/converse-stream"))
 		if err != nil {
-			return nil, RequestError(err)
+			return nil, fault.Request(err)
 		}
 		return parsed, nil
 	}
 	parsed, err := protocols.Parse(q.family, body, model)
 	if err != nil {
-		return nil, RequestError(err)
+		return nil, fault.Request(err)
 	}
 	return parsed, nil
 }
@@ -446,7 +446,7 @@ func (q inferenceRequest) referenced(body []byte) ([]byte, *fault.Error) {
 		return body, nil
 	}
 	identity := x.responseIdentity(x.LastAttemptFact())
-	mapped, err := q.server.mapGenerationResultReferences(q.r.Context(), x, identity, body)
+	mapped, err := q.server.Refs.MapResult(q.r.Context(), x.generation.resources, identity, body)
 	if err != nil {
 		return nil, fault.ServerError(http.StatusBadGateway, "resource_affinity", "The provider returned an unowned result reference.")
 	}

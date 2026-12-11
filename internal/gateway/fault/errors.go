@@ -2,11 +2,14 @@ package fault
 
 import (
 	"encoding/json"
+	"errors"
 	"math"
 	"net/http"
 	"strconv"
 	"time"
 
+	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
+	"github.com/tyk-swe/olp/internal/guardrails"
 	"github.com/tyk-swe/olp/internal/limits"
 	"github.com/tyk-swe/olp/internal/platform/staging"
 )
@@ -153,4 +156,38 @@ func StagingError(failure *staging.Error) *Error {
 	default:
 		return InvalidRequest("invalid_request", failure.Message, nil)
 	}
+}
+
+func Request(err error) *Error {
+	var guard guardrails.Failure
+	if errors.As(err, &guard) {
+		return Guardrail(guard)
+	}
+	if gatewayError, ok := errors.AsType[*Error](err); ok {
+		return gatewayError
+	}
+	var contract interface {
+		Incompatibility() (code, field, requirement, message string)
+	}
+	if errors.As(err, &contract) {
+		code, field, requirement, message := contract.Incompatibility()
+		var param *string
+		if field != "" {
+			param = &field
+		}
+		if code == "target_capability" && requirement == "source_control_mapping" {
+			// Preserve the established ingress error for an unmapped control;
+			// the planner and inspector retain its precise requirement/category.
+			return InvalidRequest("unsupported_parameter", message, param)
+		}
+		return InvalidRequest(code, message, param)
+	}
+	if re, ok := errors.AsType[*wire.RequestError](err); ok {
+		var param *string
+		if re.Param != "" {
+			param = &re.Param
+		}
+		return InvalidRequest(re.Code, re.Message, param)
+	}
+	return InvalidRequest("invalid_request", err.Error(), nil)
 }

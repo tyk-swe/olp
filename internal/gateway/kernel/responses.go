@@ -1,109 +1,34 @@
 package kernel
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
-	"errors"
 	"net/http"
 
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
-	"github.com/tyk-swe/olp/internal/resources"
 	"github.com/tyk-swe/olp/internal/routing"
 )
 
 func (s *Server) responsesStateGate(ctx context.Context, x *Call, authority keyauthority.Authority, parsed *wire.Request) *fault.Error {
-	var previous string
-	if raw := parsed.Field("previous_response_id"); raw != nil {
-		_ = json.Unmarshal(raw, &previous)
+	route, found := x.Snapshot().LookupRoute(parsed.Route)
+	state, failure := s.Refs.ResponseState(ctx, &authority, parsed, found && route.Strict())
+	if failure != nil || !state.Retained {
+		return failure
 	}
-	var background, store bool
-	if raw := parsed.Field("background"); raw != nil {
-		_ = json.Unmarshal(raw, &background)
-	}
-	if raw := parsed.Field("store"); raw != nil {
-		_ = json.Unmarshal(raw, &store)
-	}
-	conversation := parsed.Field("conversation")
-	hasConversation := conversation != nil && !bytes.Equal(bytes.TrimSpace(conversation), []byte("null"))
-	if route, ok := x.request.release.Snapshot().LookupRoute(parsed.Route); ok && route.Strict() {
-		if parsed.Field("store") == nil || bytes.Equal(bytes.TrimSpace(parsed.Field("store")), []byte("null")) {
-			// Native Responses omission requests provider retention. Strict admission
-			// cannot silently inject store:false to avoid the caller's state policy.
-			store = true
+	if state.Contract != nil {
+		if _, _, failure := s.AdmitStoredResponse(ctx, x, authority, state.Previous, state.Contract, RetainedNewWork); failure != nil {
+			return failure
 		}
-		if background && !store {
-			param := "store"
-			return fault.InvalidRequest("state_carrier", "Background generation requires retained provider state.", &param)
-		}
-		if !authority.Policy.AllowProviderState && (store || previous != "" || hasConversation) {
-			param := "store"
-			if previous != "" {
-				param = "previous_response_id"
-			}
-			return fault.InvalidRequest("policy_conflict", "The native invocation retains provider state but this API key does not permit it.", &param)
-		}
-	}
-	if previous == "" && !background && !store && !hasConversation {
-		return nil
-	}
-	if !authority.Policy.AllowProviderState {
-		if previous != "" {
-			param := "previous_response_id"
-			return fault.InvalidRequest("unsupported_stateful_reference", "The gateway does not hold prior responses; previous_response_id is not supported.", &param)
-		}
-		if background {
-			param := "background"
-			return fault.InvalidRequest("unsupported_parameter", "Background responses require stateful polling, which the gateway does not provide.", &param)
-		}
-		param := "store"
-		return fault.InvalidRequest("unsupported_parameter", "Storing responses at the provider requires the allow_provider_state policy.", &param)
-	}
-	if s.deps.Resources == nil {
-		return fault.ServerError(http.StatusServiceUnavailable, "provider_state_unavailable", "Provider state is not configured on this installation.")
-	}
-	if route, ok := x.request.release.Snapshot().LookupRoute(parsed.Route); ok && route.Strict() && !s.deps.Contracts.Encrypted() {
-		return fault.ServerError(http.StatusServiceUnavailable, "provider_state_unavailable", "Strict retained Responses requires encrypted resource authority.")
+		x.serving = &state.Contract.Receipt.Serving
+		x.servingSlot = state.Previous.SlotID
+		x.servingBinding = state.Contract.Binding
 	}
 	x.providerState = true
-	if previous == "" {
-		return nil
+	if state.Previous != nil {
+		x.pin = state.Previous
+		x.generation.parsed = state.Request
 	}
-	res, contract, err := s.Refs.ReadResponseResource(ctx, authority.ID, previous)
-	if errors.Is(err, resources.ErrNotFound) {
-		param := "previous_response_id"
-		return fault.InvalidRequest("invalid_previous_response_id", "previous_response_id must name a stored response owned by this key.", &param)
-	}
-	if err != nil {
-		return fault.ServerError(http.StatusInternalServerError, "internal_error", "The stored response could not be read.")
-	}
-	if res.RouteSlug != parsed.Route {
-		param := "previous_response_id"
-		return fault.InvalidRequest("invalid_previous_response_id", "previous_response_id must reference a response created under this model.", &param)
-	}
-	// A retained response whose contract the route no longer promises is
-	// refused when prepare resolves this pin, before any provider work.
-	if contract != nil {
-		if _, _, e := s.AdmitStoredResponse(ctx, x, authority, res, contract, RetainedNewWork); e != nil {
-			return e
-		}
-		x.serving = &contract.Receipt.Serving
-		x.servingSlot = res.SlotID
-		x.servingBinding = contract.Binding
-	}
-	x.pin = res
-	x.providerState = true
-	encoded, err := json.Marshal(res.UpstreamID)
-	if err != nil {
-		return fault.ServerError(http.StatusInternalServerError, "internal_error", "The stored response could not be read.")
-	}
-	next, err := parsed.WithField("previous_response_id", encoded)
-	if err != nil {
-		return RequestError(err)
-	}
-	x.generation.parsed = next
 	return nil
 }
 
