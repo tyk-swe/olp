@@ -121,10 +121,16 @@ func TestRetainedTraceBounds(t *testing.T) {
 	sc := trace.NewSpanContext(trace.SpanContextConfig{TraceID: trace.TraceID{1}, SpanID: trace.SpanID{2}, TraceFlags: trace.FlagsSampled})
 	_, sampled := tracer.Start(trace.ContextWithRemoteSpanContext(t.Context(), sc), "request")
 	sampled.End()
+	if err := h.provider.ForceFlush(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if spans := h.exporter.GetSpans(); len(spans) != maxHeldTraceSpans+1 || spans[maxHeldTraceSpans].SpanContext.TraceID() != sc.TraceID() {
+		t.Fatal("in-flight retention candidates prevented export of a sampled span")
+	}
 	for _, span := range roots {
 		span.End()
 	}
-	if got := testutil.ToFloat64(h.full); got != 2 {
+	if got := testutil.ToFloat64(h.full); got != 1 {
 		t.Errorf("global overflow %v", got)
 	}
 
@@ -134,7 +140,7 @@ func TestRetainedTraceBounds(t *testing.T) {
 	if err := h.provider.ForceFlush(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if len(h.exporter.GetSpans()) != maxHeldTraceSpans+1 {
+	if len(h.exporter.GetSpans()) != maxHeldTraceSpans+2 {
 		t.Fatal("capacity not released after fast requests ended")
 	}
 }
