@@ -6,13 +6,18 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/tyk-swe/olp/internal/access"
 	"github.com/tyk-swe/olp/internal/cache"
+	cacheadmin "github.com/tyk-swe/olp/internal/cache/admin"
 	cachepolicy "github.com/tyk-swe/olp/internal/domain/cache"
+	"github.com/tyk-swe/olp/internal/platform/coordination"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
 	"github.com/tyk-swe/olp/tests/harness"
 )
@@ -148,6 +153,37 @@ func TestResponseCacheStopsAnsweringWhenAnEntryIsTooOld(t *testing.T) {
 	lifetime, err := store.Client.Do(t.Context(), "TTL", ticket.Key)
 	if seconds, ok := lifetime.(int64); err != nil || !ok || seconds < 1 || seconds > int64(cachePolicy.TTLSeconds) {
 		t.Errorf("got a lifetime of %v (%v) in Valkey, want between 1 and %d seconds", lifetime, err, cachePolicy.TTLSeconds)
+	}
+}
+
+type purgeClient struct {
+	*coordination.Client
+	pool *pgxpool.Pool
+}
+
+func (c purgeClient) Do(ctx context.Context, args ...string) (any, error) {
+	if _, err := c.pool.Exec(ctx, "SELECT id FROM olp.installation WHERE singleton FOR UPDATE NOWAIT"); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(ctx, args...)
+}
+
+func TestCachePurgeReleasesInstallationLockBeforeValkey(t *testing.T) {
+	t.Parallel()
+	pool, _ := harness.Database(t)
+	owner, project := keyOwner(t, pool)
+	store := newCache(t)
+	space := newSpace()
+	space.Project = project
+	remember(t, store, space, "question", "answer")
+	adminStore := cloneCacheStore(store)
+	adminStore.Client = purgeClient{Client: harness.Valkey(t), pool: pool}
+	client := managementHTTPAs(t, pool, owner, func(mux *http.ServeMux, s *access.Server, _ managementSecurity) {
+		cacheadmin.NewAPI(s, adminStore).Register(mux)
+	})
+	result := client.call(t, http.MethodPost, "/api/v1/cache/purge", "", fmt.Sprintf(`{"project_id":%q}`, project), "")
+	if result.status != http.StatusOK || recall(t, store, space, "question", cachepolicy.Controls{}) != "" {
+		t.Fatalf("purge with concurrent installation write: %d %s", result.status, result.body)
 	}
 }
 
