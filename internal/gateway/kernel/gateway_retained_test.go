@@ -181,7 +181,7 @@ func TestRetainedResultPersistenceFailureKeepsProviderProbeAvailable(t *testing.
 	x := &Call{
 		request: request{id: uuid.NewString(), startedAt: time.Now(), release: h.rt.release},
 		family:  wire.File, callIdentity: callIdentity{actor: "api_key_resource", keyID: h.keyID},
-		retainedAdmission: &pinned.AdmissionPlan{Attempt: p.Attempt},
+		callWork: callWork{retainedAdmission: &pinned.AdmissionPlan{Attempt: p.Attempt}},
 	}
 	id := uuid.New()
 	resource := &resources.Resource{UUID: id, ID: resources.LocalID("vector_store", id), Kind: "vector_store", UpstreamID: "store-native"}
@@ -232,7 +232,7 @@ func TestRetainedListBindingFailureDoesNotSettleProviderSuccess(t *testing.T) {
 	x := &Call{
 		request: request{id: uuid.NewString(), startedAt: time.Now(), release: h.rt.release},
 		family:  wire.File, callIdentity: callIdentity{actor: "api_key_resource", keyID: h.keyID},
-		retainedAdmission: &pinned.AdmissionPlan{},
+		callWork: callWork{retainedAdmission: &pinned.AdmissionPlan{}},
 	}
 	id := uuid.New()
 	parent := &resources.Resource{UUID: id, ID: resources.LocalID("vector_store", id), Kind: "vector_store", UpstreamID: "store-native", TargetID: p.Target.ID}
@@ -521,7 +521,7 @@ func TestLateRefundCannotReleaseTheNextRequestsAllowance(t *testing.T) {
 		lease, err := adm.Reserve(t.Context(), limitadmission.Request{
 			Lookup: "refundtest", LeaseTTL: time.Minute, Rate: limitadmission.RateLimits{RequestsPerMinute: new(int64(1))},
 		})
-		return &Call{family: wire.File, callDelivery: callDelivery{lease: lease}}, err
+		return &Call{family: wire.File, settlement: settlement{lease: lease}}, err
 	}
 	first, err := reserve()
 	if err != nil {

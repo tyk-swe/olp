@@ -146,8 +146,8 @@ func (x *Call) admittedTokens() *int64 {
 		return nil
 	case x.operationOverride == "guardrail":
 		return new(x.estimate)
-	case x.generation.firstStep != nil:
-		first := x.generation.firstStep
+	case x.firstStep != nil:
+		first := x.firstStep
 		return x.settledTokensFor(x.facts[:first.factEnd], first.estimate)
 	default:
 		return x.settledTokens()

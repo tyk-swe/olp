@@ -18,7 +18,7 @@ import (
 	"github.com/tyk-swe/olp/internal/usage"
 )
 
-func (s *Server) guardrailRequest(ctx context.Context, clientIP string, release *release.Release) request {
+func (s *Server) guardrailRequest(ctx context.Context, clientIP string, release *release.Release) incoming {
 	req := s.mintedRequest(clientIP, release)
 	req.trace = telemetry.LinkedRequest(ctx)
 	return req
@@ -79,7 +79,7 @@ func (s *Server) runSemanticGuardrail(ctx context.Context, parent *Call, d guard
 	x := s.newEvaluatorCall(ctx, parent, d, route)
 	defer s.SettleAdmission(context.WithoutCancel(ctx), x)
 	body, _ := json.Marshal(map[string]any{"model": route.Slug, "input": embeddingInputs, "encoding_format": "float"})
-	x.request.body = &ingress.MeasuredBody{Decoded: int64(len(body))}
+	x.body = &ingress.MeasuredBody{Decoded: int64(len(body))}
 	x.family, x.mode = wire.Embeddings, "unary"
 	raw, out, surfaceErr := s.executeSemanticEmbeddings(ctx, x, route, body)
 	if surfaceErr != nil {

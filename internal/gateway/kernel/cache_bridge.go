@@ -30,7 +30,7 @@ func (s *Server) admitCacheAware(ctx context.Context, x *Call, authority *keyaut
 		Origin: x.origin, Project: x.captureProject(), KeyID: x.keyID, AccountingID: x.request.accountingID,
 		Operation: x.OperationName(), Surface: x.surfaceName(), ClientSurface: x.clientSurface(), Mode: x.mode,
 		LimitRoute: x.limitRoute(), Directives: x.request.cacheDirectives, Skip: x.workflow != nil || x.prompt != nil,
-		Stateful: x.request.callerCredential != nil || x.providerState || x.generation.resources != nil || x.generation.continuation != nil,
+		Stateful: x.callerCredential != nil || x.providerState || x.generation.resources != nil || x.generation.continuation != nil,
 		Unary:    x.unary != nil, Now: s.Now, Prepare: x.prepareCacheDocument,
 		CheckParallel: func(ctx context.Context) (*respcache.ParallelInput, error) {
 			parallel := s.startParallel(ctx, x, func() {})
@@ -95,7 +95,7 @@ func (s *Server) runCacheEmbedding(ctx context.Context, parent *Call, route *rou
 		s.Finish(x, out, status)
 		s.SettleAdmission(context.WithoutCancel(ctx), x)
 	}()
-	x.request.body = &ingress.MeasuredBody{Decoded: int64(len(body))}
+	x.body = &ingress.MeasuredBody{Decoded: int64(len(body))}
 	raw, executed, err := s.executeEmbeddingCall(ctx, x, route, body, s.keyAuthorizer(x.authority))
 	if err != nil {
 		return nil, events.AttemptFact{}, err

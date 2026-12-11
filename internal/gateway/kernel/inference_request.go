@@ -196,8 +196,8 @@ func (q inferenceRequest) decode(body []byte) (*wire.Request, *fault.Error) {
 	case wire.Chat, wire.Responses, wire.Anthropic, wire.Gemini, wire.GeminiStream:
 		prompt, e := s.parsePrompt(x, q.family, body, model, s.keyAuthorizer(x.authority))
 		x.prompt = prompt.Reference
-		if x.request.body != nil {
-			x.request.body.Decoded = max(x.request.body.Decoded, prompt.Decoded)
+		if x.body != nil {
+			x.body.Decoded = max(x.body.Decoded, prompt.Decoded)
 		}
 		return prompt.Request, e
 	case wire.Bedrock:

@@ -16,7 +16,7 @@ func (s *Server) Finish(x *Call, out *Outcome, status int) {
 }
 
 func (s *Server) finishContext(ctx context.Context, x *Call, out *Outcome, status int) {
-	x.once.Do(func() {
+	x.recordOnce.Do(func() {
 		completedAt := s.Now()
 		if out != nil {
 			s.cache.Store(x.cache, x.OperationName(), x.facts, out.Completion, out.Err, status)
@@ -101,7 +101,7 @@ func (x *Call) terminal(out *Outcome) events.Terminal {
 	t := events.Terminal{
 		Snapshot: x.Snapshot(), Project: x.captureProject(), Trace: x.request.trace, QueueWait: x.request.permit.QueueWait(),
 		Dispatched: x.dispatched, Streaming: x.generation.parsed != nil && x.generation.parsed.Stream,
-		Capture: x.capture, Deferred: x.generation.generationHTTP,
+		Capture: x.capture, Deferred: x.deferred,
 	}
 	if x.cache != nil {
 		t.Cache = new(x.cache.Observe())

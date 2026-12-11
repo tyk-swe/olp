@@ -87,7 +87,7 @@ func (s *Server) openPinnedGuardrail(ctx context.Context, member guardeval.Membe
 }
 
 func (s *Server) bindToolGuardrail(authority keyauthority.Authority, rel *release.Release, engine *guardrails.Engine, requestID string) *guardrails.Engine {
-	parent := newCall(request{id: requestID, minted: true, startedAt: s.Now(), release: rel}, wire.Chat, callIdentity{
+	parent := newCall(incoming{request: request{id: requestID, startedAt: s.Now(), release: rel}}, wire.Chat, callIdentity{
 		actor: "api_key", keyID: authority.ID, budgetGroupID: authority.BudgetGroup.ID,
 		authority: authority, attribution: authority.Attribution, endUserDigest: authority.EndUserDigest,
 	}, callLineage{}, callWork{})

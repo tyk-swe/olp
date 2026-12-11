@@ -69,7 +69,7 @@ func (x *Call) callerSecret(provider, model string) ([]byte, error) {
 // bindCallerSecret binds the caller credential to a target without recording
 // it, for calls that redact with their own collection.
 func (x *Call) bindCallerSecret(provider, model string) ([]byte, error) {
-	c := x.request.callerCredential
+	c := x.callerCredential
 	if c == nil || c.invalid || x.origin != "" || !c.bind(provider+"\x00"+model) {
 		return nil, connectors.ErrCredentialRejected
 	}
@@ -83,7 +83,7 @@ func (x *Call) checkCallerTarget(provider *routing.Provider, model string) *faul
 	if provider.CredentialSource != "caller" || x.origin == "probe" {
 		return nil
 	}
-	c := x.request.callerCredential
+	c := x.callerCredential
 	if c == nil || c.invalid || x.origin != "" {
 		return fault.InvalidRequest("provider_credential_required", "Provide one bounded X-OLP-Provider-Credential header for this connection.", nil)
 	}

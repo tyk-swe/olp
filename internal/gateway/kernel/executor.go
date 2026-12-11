@@ -332,10 +332,10 @@ func forwardable(status int) bool {
 
 // A call owns mutexes, pinned authority, and request-wide accounting, so model steps update it in place.
 func (s *Server) executeModelStep(ctx context.Context, x *Call, source *wire.Request, current keyauthority.Authority) *Outcome {
-	if x.generation.firstStep == nil {
+	if x.firstStep == nil {
 		x.generation.parsed = source
 		out := s.execute(ctx, x)
-		x.generation.firstStep = &modelStepAccounting{factEnd: len(x.facts), estimate: x.estimate}
+		x.firstStep = &modelStepAccounting{factEnd: len(x.facts), estimate: x.estimate}
 		return out
 	}
 	if source.Route != x.named().Slug || source.Family != x.generation.parsed.Family || !x.cache.Bypassed() {
@@ -343,7 +343,7 @@ func (s *Server) executeModelStep(ctx context.Context, x *Call, source *wire.Req
 	}
 	stepCtx, cancel := x.RouteContext(ctx)
 	defer cancel()
-	first := x.generation.firstStep
+	first := x.firstStep
 	actual := x.settledTokensFor(x.facts[:first.factEnd], first.estimate)
 	if err := x.lease.Reconcile(stepCtx, *actual); err != nil {
 		if e := s.Admission.Outage(x.authority.ID, false, err); e != nil {

@@ -145,7 +145,7 @@ func TestProfiledReservationsPriceEffectiveGeminiOutputControls(t *testing.T) {
 		for _, preparation := range []string{"unplanned", "planned", "body not kept"} {
 			t.Run(tc.name+"/"+preparation, func(t *testing.T) {
 				x := costExecution(t, tc.body, tc.family, 1, routing.Attempt{UpstreamModel: "gemini-2.5-flash", Price: costPrice()})
-				x.request.id, x.request.minted = uuid.NewString(), true
+				x.request.id = uuid.NewString()
 				attempt := x.attempts[0]
 				snapshot := x.Snapshot().Clone()
 				provider := snapshot.Providers[attempt.ProviderID]
@@ -239,7 +239,7 @@ func TestSettledCostPricesWhatEachAttemptReported(t *testing.T) {
 		}, "0"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			x := &Call{callWork: callWork{facts: tc.facts}, family: wire.Chat}
+			x := &Call{settlement: settlement{facts: tc.facts}, family: wire.Chat}
 			if tc.operation == "embeddings" {
 				x.family = wire.Embeddings
 			}
@@ -307,7 +307,7 @@ func TestRouteChargeBoundSortsDearestRetriesAndVideoCard(t *testing.T) {
 		Price: rates.NewRoutingPrice(rates.RoutingPrice{Price: rates.Price{Model: "sora-2", Operation: "video_create", UnitPrice: costText("0.25")}})}
 	videoExec := &Call{
 		family:  wire.Format("video_create"),
-		request: request{id: "video-charge", minted: true},
+		request: request{id: "video-charge"},
 		callWork: callWork{
 			historicalSnapshot: x.historicalSnapshot,
 			callPricing: callPricing{
@@ -542,9 +542,9 @@ func RetainedPageFixture(t *testing.T) (*Server, *Call, authority.Authority, *ro
 	provider := routing.Provider{ID: uuid.NewString(), Identity: config.Identity[string]{Kind: "openai", ProfileID: "openai-chat", ProfileRevision: "1"}}
 	x := &Call{
 		callIdentity: callIdentity{actor: "api_key_resource"},
-		retained:     pinned.Operation{Use: pinned.RetainedHousekeeping, Tokenless: true},
 		request:      request{startedAt: now},
 		callWork: callWork{
+			retained:           pinned.Operation{Use: pinned.RetainedHousekeeping, Tokenless: true},
 			operationOverride:  "fine_tuning",
 			historicalSnapshot: (&routing.Snapshot{Providers: map[string]routing.Provider{provider.ID: provider}}).ReadOnly(),
 			callPricing: callPricing{

@@ -108,11 +108,12 @@ func (h workflowHost) RunDecision(ctx context.Context, route *routing.Route, cur
 		callLineage{origin: usage.OriginClassifier, parent: parent.request.accountingID(), priority: parent.priority, internalModel: true},
 		callWork{
 			mode: "unary", authorize: parent.authorize,
-			deadline: parent.deadline, callBudget: callBudget{spent: parent.spent}, facts: slices.Clone(parent.facts),
+			deadline: parent.deadline, callBudget: callBudget{spent: parent.spent},
 			routeLeg: routeLeg{Route: route}, workflow: parent.workflow,
 			generation: generationCall{runLimits: parent.generation.runLimits},
 			unary:      &unaryCall{source: source, dialect: codec, route: route.Slug, surface: wire.SystemOne.Surface()},
 		})
+	x.facts = slices.Clone(parent.facts)
 	if problem := s.prepareUnary(ctx, x); problem != nil {
 		return nil, problem
 	}
@@ -138,11 +139,12 @@ func (h workflowHost) RunDecision(ctx context.Context, route *routing.Route, cur
 	return result.result.Body, nil
 }
 
-func requestMetadataForPruning(parent *Call, body []byte) request {
-	return request{id: parent.request.id, durableID: parent.request.durableID, minted: parent.request.minted,
-		clientIP: parent.request.clientIP, startedAt: parent.request.startedAt, release: parent.request.release,
-		delegationAssertion: parent.request.delegationAssertion, callerCredential: parent.request.callerCredential,
-		body: &ingress.MeasuredBody{Decoded: int64(len(body))}}
+func requestMetadataForPruning(parent *Call, body []byte) incoming {
+	return incoming{
+		request: request{id: parent.request.id, durableID: parent.request.durableID, clientIP: parent.request.clientIP,
+			startedAt: parent.request.startedAt, release: parent.request.release, delegationAssertion: parent.request.delegationAssertion},
+		callerCredential: parent.callerCredential, body: &ingress.MeasuredBody{Decoded: int64(len(body))},
+	}
 }
 
 type workflowHost struct {

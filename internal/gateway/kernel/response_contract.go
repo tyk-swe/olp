@@ -48,7 +48,7 @@ func (s *Server) responseBinding(x *Call, fact *events.AttemptFact) *refs.Respon
 
 func (x *Call) bindResponseUsage(response *refs.Response, fact *events.AttemptFact) {
 	if deferred := response.Deferred(); deferred != nil {
-		x.generation.generationHTTP = deferred
+		x.deferred = deferred
 		fact.GenerationUsageDeferred = true
 	}
 }

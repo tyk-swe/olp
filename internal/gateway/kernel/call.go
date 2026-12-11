@@ -38,27 +38,18 @@ import (
 // Call owns authority, accounting and the shared attempt loop for one request.
 // Route changes replace routeLeg; operation state lives independently.
 type Call struct {
-	request request
-	family  wire.Format
+	request          request
+	body             *ingress.MeasuredBody
+	callerCredential *callerCredential
+	family           wire.Format
 
 	callIdentity
 	callLineage
 	callWork
 
-	// Sub-operation attachments.
-	guard             guardeval.State
-	workflowRecovery  workflow.Recovery
-	cache             *respcache.State
-	sessionDebit      *workflow.Debit
-	retained          pinned.Operation
-	retainedAdmission *pinned.AdmissionPlan
-	strictServing     func(targetID string) (oif.ServingIdentity, bool)
-
-	// Terminal recording state initialized or inspected directly by tests/surfaces.
-	Failure *fault.Error
-
 	callPinning
 	callDelivery
+	settlement
 }
 
 type callIdentity struct {
@@ -91,7 +82,13 @@ type callWork struct {
 	historicalSnapshot *routing.View
 	workflow           *workflow.State
 	unary              *unaryCall
-	facts              []events.AttemptFact
+	estimate           int64
+	sizedInput         *int64
+	stepDispatched     bool
+	workflowRecovery   workflow.Recovery
+	retained           pinned.Operation
+	retainedAdmission  *pinned.AdmissionPlan
+	strictServing      func(targetID string) (oif.ServingIdentity, bool)
 	callSemantics
 	callPricing
 	callBudget
@@ -99,8 +96,11 @@ type callWork struct {
 	generation generationCall
 }
 
-func newCall(req request, family wire.Format, caller callIdentity, lineage callLineage, work callWork) *Call {
-	return &Call{request: req, family: family, callIdentity: caller, callLineage: lineage, callWork: work}
+func newCall(req incoming, family wire.Format, caller callIdentity, lineage callLineage, work callWork) *Call {
+	return &Call{
+		request: req.request, body: req.body, callerCredential: req.callerCredential, family: family,
+		callIdentity: caller, callLineage: lineage, callWork: work,
+	}
 }
 
 const noFamily wire.Format = ""
@@ -157,41 +157,47 @@ type callPinning struct {
 	pinned         []*PinnedExchange
 }
 
-// callDelivery holds per-request delivery, redaction, capture, and settlement state.
 type callDelivery struct {
-	once             sync.Once
-	admissionOnce    sync.Once
-	holds            quota.Holds
-	capture          *capture.Collector
-	estimate         int64
-	sizedInput       *int64
 	firstByte        *time.Duration
-	lease            *admission.Lease
-	dispatched       bool
-	stepDispatched   bool
 	responseMetadata bool
 	attemptCount     int
 	attemptVendor    string
-	grantGeneration  int64
 	sensitive        egress.Sensitive
+}
+
+type settlement struct {
+	recordOnce    sync.Once
+	admissionOnce sync.Once
+	facts         []events.AttemptFact
+	Failure       *fault.Error
+	dispatched    bool
+	holds         quota.Holds
+	lease         *admission.Lease
+	sessionDebit  *workflow.Debit
+	firstStep     *modelStepAccounting
+	deferred      *events.Deferred
+	capture       *capture.Collector
+	cache         *respcache.State
+	guard         guardeval.State
 }
 
 // routeLeg owns selection and every representation derived for one route.
 type routeLeg struct {
-	prepared       *requestPreparation
-	affinity       []byte
-	Route          *routing.Route
-	attempts       []routing.Attempt
-	budget         int
-	decisions      []routing.Decision
-	policy         routing.EffectivePolicy
-	leg            *usage.RouteLeg
-	selector       string
-	baseline       *usage.Baseline
-	planConditions []string
-	costExcluded   bool
-	shadows        []routing.Attempt
-	lazyPrepare    routing.PrepareCandidate
+	grantGeneration int64
+	prepared        *requestPreparation
+	affinity        []byte
+	Route           *routing.Route
+	attempts        []routing.Attempt
+	budget          int
+	decisions       []routing.Decision
+	policy          routing.EffectivePolicy
+	leg             *usage.RouteLeg
+	selector        string
+	baseline        *usage.Baseline
+	planConditions  []string
+	costExcluded    bool
+	shadows         []routing.Attempt
+	lazyPrepare     routing.PrepareCandidate
 }
 
 // generationCall owns the source, delivery and continuation of a generation.
@@ -201,12 +207,10 @@ type generationCall struct {
 	parsed           *wire.Request
 	approval         json.RawMessage
 	resources        *refs.Bindings
-	firstStep        *modelStepAccounting
 	toolsets         []string
 	toolsetsSelected bool
 	emit             wire.Emit
 	continuation     *refs.Continuation
-	generationHTTP   *events.Deferred
 }
 
 type modelStepAccounting struct {
@@ -301,7 +305,7 @@ func (x *Call) RoutingInputs() *signals.Inputs { return x.routingInputs }
 func (x *Call) StartedAt() time.Time { return x.request.startedAt }
 
 func (x *Call) CheckBody(route *routing.Route) *fault.Error {
-	if route == nil || x.request.body == nil {
+	if route == nil || x.body == nil {
 		return nil
 	}
 	// Retained resources may return a historical serving route; ingress policy
@@ -309,14 +313,14 @@ func (x *Call) CheckBody(route *routing.Route) *fault.Error {
 	if x.request.release != nil {
 		if snapshot := x.request.release.Snapshot(); snapshot != nil {
 			if current, ok := snapshot.LookupRoute(route.Slug); ok {
-				if current.ExceedsBodyLimit(x.request.body.Size()) {
+				if current.ExceedsBodyLimit(x.body.Size()) {
 					return ingress.BodyTooLarge()
 				}
 				return nil
 			}
 		}
 	}
-	if route.MaxBodyBytes != nil && x.request.body.Size() > *route.MaxBodyBytes {
+	if route.MaxBodyBytes != nil && x.body.Size() > *route.MaxBodyBytes {
 		return ingress.BodyTooLarge()
 	}
 	return nil

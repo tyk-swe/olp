@@ -32,10 +32,10 @@ func (s *Server) PendingGenerationUsage(x *Call, fact *events.AttemptFact, metad
 		return false
 	}
 	metadata["pending_usage"] = encoded
-	x.generation.generationHTTP = pending
+	x.deferred = pending
 	return true
 }
 
 func AttachGenerationHTTP(x *Call, resource *resources.Resource) error {
-	return x.generation.generationHTTP.Attach(resource)
+	return x.deferred.Attach(resource)
 }

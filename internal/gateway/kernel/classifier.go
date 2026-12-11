@@ -153,7 +153,7 @@ func (s *Server) predict(ctx context.Context, x *Call, slug, text string) (class
 	codec, _ := registry.Lookup("tei-classification")
 	body, _ := json.Marshal(map[string]string{"inputs": text})
 	if x.Snapshot().HasBodyLimits() {
-		x.request.body = &ingress.MeasuredBody{Decoded: int64(len(body))}
+		x.body = &ingress.MeasuredBody{Decoded: int64(len(body))}
 	}
 	x.unary = &unaryCall{dialect: codec, route: slug, surface: "native"}
 	x.mode = "unary"
@@ -187,7 +187,7 @@ func (s *Server) generateLabel(ctx context.Context, x *Call, slug, text string) 
 	failed := classification{failure: classifierFailed}
 	body, _ := json.Marshal(map[string]any{"model": slug, "messages": []map[string]string{{"role": "user", "content": text}}})
 	if x.Snapshot().HasBodyLimits() {
-		x.request.body = &ingress.MeasuredBody{Decoded: int64(len(body))}
+		x.body = &ingress.MeasuredBody{Decoded: int64(len(body))}
 	}
 	parsed, err := protocols.Parse(wire.Chat, body, "")
 	if err != nil {

@@ -11,6 +11,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/guardrail"
 	"github.com/tyk-swe/olp/internal/domain/protocols"
 	"github.com/tyk-swe/olp/internal/routing"
+	"github.com/tyk-swe/olp/internal/usage"
 )
 
 func TestGeminiDecisionRoute(t *testing.T) {
@@ -189,6 +190,16 @@ func TestGeminiDecisionSafetyFallback(t *testing.T) {
 			}
 			if tc.status == http.StatusOK && string(body) != answer {
 				t.Fatalf("expected the fallback answer, got %s", body)
+			}
+			if tc.fallbacks > 0 {
+				terminal := h.sink.last(t)
+				if terminal.Route != routeSlug || terminal.Outcome != "success" || len(terminal.Attempts) != 2 {
+					t.Fatalf("fallback lost the original route or attempt history: %+v", terminal)
+				}
+				first, last := terminal.Attempts[0], terminal.Attempts[1]
+				if first.Ordinal != 1 || first.Leg != nil || first.Status != http.StatusBadRequest || last.Ordinal != 2 || last.Leg == nil || last.Leg.Route != "backup-decisions" || last.Leg.Via != usage.ViaFallback || last.ProviderID == first.ProviderID || last.Status != http.StatusOK {
+					t.Fatalf("fallback attempt history = %+v", terminal.Attempts)
+				}
 			}
 		})
 	}
