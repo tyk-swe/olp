@@ -686,3 +686,43 @@ func TestStreamLossIncidentReplayPreservesCheckpoint(t *testing.T) {
 		t.Fatalf("gaps=%d checkpoints=%d, error %v", gaps, checkpoints, err)
 	}
 }
+
+func TestRegionalStreamGaps(t *testing.T) {
+	t.Parallel()
+	pool, _ := harness.Database(t)
+	for _, region := range []string{"east", "west"} {
+		client := harness.Valkey(t)
+		stream := "service:usage:" + uuid.NewString()
+		for _, entry := range [][3]string{{"1-0", "other", "missing"}, {"2-0", "deleted_pending_id", "1-0"}, {"3-0", "event", "{"}} {
+			if _, err := client.Do(t.Context(), "XADD", stream, entry[0], entry[1], entry[2]); err != nil {
+				t.Fatal(err)
+			}
+		}
+		ctx, cancel := context.WithCancel(t.Context())
+		done := make(chan error, 1)
+		go func() {
+			done <- (ingest.Consumer{Pool: pool, Client: client, Stream: stream, Name: "worker-" + region, Region: region, Log: slog.New(slog.DiscardHandler)}).Run(ctx)
+		}()
+		t.Cleanup(func() {
+			cancel()
+			if err := <-done; err != nil {
+				t.Errorf("stop consumer: %v", err)
+			}
+			if _, err := client.Do(context.Background(), "DEL", stream); err != nil {
+				t.Errorf("clean up stream: %v", err)
+			}
+		})
+		harness.Eventually(t, "loss markers acknowledged", 5*time.Second, func() (bool, string) {
+			length, err := client.Do(t.Context(), "XLEN", stream)
+			return err == nil && length == int64(0), fmt.Sprintf("length=%v error=%v", length, err)
+		})
+	}
+	var missing, malformed int
+	if err := pool.QueryRow(t.Context(), `SELECT count(*) FILTER (WHERE reason='missing_stream_event'),
+		count(*) FILTER (WHERE reason='malformed_stream_event') FROM olp.request_metadata_ingestion_gaps`).Scan(&missing, &malformed); err != nil {
+		t.Fatal(err)
+	}
+	if missing != 2 || malformed != 2 {
+		t.Fatalf("wanted one gap per loss per region, got missing=%d malformed=%d", missing, malformed)
+	}
+}

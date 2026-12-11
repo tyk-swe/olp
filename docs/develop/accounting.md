@@ -110,6 +110,20 @@ holds. `internal/usage/ingest` joins existing observed-fact persistence with
 idempotent result settlement. Run totals and reservations are never additional
 usage charges.
 
+## Stream loss and replay
+
+The receipt for an accounting event belongs to its UUID across all regions.
+A missing or malformed stream entry has no reliable event identity. Its gap
+key includes the consumer region, original stream entry ID and loss kind.
+Reclaim and the durable deleted-pending marker use the same original ID.
+Unnamed regions retain the original key format. Existing gaps stay in the
+historical totals with their original keys because their region is unknown.
+
+The readiness collector samples worker checkpoints, consumer backlog, media
+jobs, epoch counts and recovery counters independently of serving. Failed
+queries leave their counts unknown. Admission checks for cost budgets read
+the underlying accounting evidence and still fail closed when it is missing.
+
 ## Retained generation accounting
 
 `resources.Lifecycle` owns creation replay, dispatch fences, uncertain
