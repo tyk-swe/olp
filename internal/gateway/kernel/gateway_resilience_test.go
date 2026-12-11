@@ -497,6 +497,29 @@ func TestFirstChunkRequiresAStreamFrame(t *testing.T) {
 	}
 }
 
+func TestMessagesPingDoesNotStartFirstChunk(t *testing.T) {
+	t.Parallel()
+	h := strictHarness(t, func(snapshot *routing.Snapshot) {
+		for id, provider := range snapshot.Providers {
+			provider.Kind, provider.ProfileID = connectors.KindAnthropic, "anthropic-messages"
+			provider.Capabilities = []routing.Capability{{Model: provider.Capabilities[0].Model, Operation: "generation", Surface: "anthropic", Mode: "streaming"}}
+			snapshot.Providers[id] = provider
+		}
+	})
+	h.mock.set("a", providerStream(`{"type":"ping"}`))
+	body := strings.TrimSuffix(entryChat, "}") + `,"max_tokens":16,"stream":true}`
+	resp := h.do(t.Context(), http.MethodPost, "/anthropic/v1/messages", fullKey, []byte(body), map[string]string{"Anthropic-Version": "2023-06-01"})
+	_, _ = io.Copy(io.Discard, resp.Body)
+	_ = resp.Body.Close()
+	attempts := h.sink.last(t).Attempts
+	if len(attempts) != 1 || attempts[0].Status != http.StatusOK {
+		t.Fatalf("expected one accepted upstream stream, got %d attempts and HTTP %d", len(attempts), resp.StatusCode)
+	}
+	if first := attempts[0].FirstChunk; first != nil {
+		t.Fatalf("ping-only stream recorded a first chunk at %v", *first)
+	}
+}
+
 func TestOversizedProjectedFirstFrameDoesNotCommitStream(t *testing.T) {
 	t.Parallel()
 	const frame = `{"model":"x","choices":[{"index":0,"delta":{"content":"first frame"}}]}`
