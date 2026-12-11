@@ -133,5 +133,3 @@ Rules for one area are in the `AGENTS.md` of that area. Not every agent tool loa
 ## Agent skills
 
 Skills live in `.agents/skills/` as the canonical copy, with `.claude/skills/` and `.devin/skills/` symlinking to it, and Codex, OpenCode and Muse Code reading `.agents/skills/` directly. Update lockfile skills with `npx skills@latest update`. `sol-loop` and `babysit-pr` are local forks of `t3dotgg/tstack` without lockfile entries (adding `@codex review` PR fallback and `chatgpt-codex-connector` support), so refresh them by hand from upstream and keep the local changes. Do not also install the Claude Code or Codex plugin for these skills, or every skill will appear twice in that harness
-
-Use the `swe-workers` skill (`.agents/skills/swe-workers/SKILL.md`) by default for non-trivial implementation once the spec or plan is settled, or the `cdx-workers` skill (`.agents/skills/cdx-workers/SKILL.md`) as an alternative, skipping both when already running inside a worker (`DEVIN_WORKER=1` or `CODEX_WORKER=1`)
