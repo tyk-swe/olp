@@ -4,6 +4,7 @@ package integration_test
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"slices"
@@ -121,16 +122,26 @@ func TestRevocationPrecedesWaitingWrite(t *testing.T) {
 	actor, project := keyOwner(t, pool)
 	manager := identityHTTP(t, pool, admin)
 	client := projectClient(t, pool, actor)
+	_, other := keyOwner(t, pool)
+	input := string(encoded(t, map[string]any{"name": "project automation", "scopes": []string{"manage_projects"}, "expires_at": time.Now().Add(time.Hour)}))
+	created := expectStatus(t, "create management token", manager.as(t, actor).call(t, "POST", "/api/v1/management-tokens", "", input), http.StatusCreated)
+	var token struct{ Secret string }
+	if err := json.Unmarshal(created.body, &token); err != nil || token.Secret == "" {
+		t.Fatal("expected a management token")
+	}
+	machine := &managementClient{server: client.server, bearer: token.Secret}
 	held := blockedRow(t, pool, "SELECT id FROM olp.users WHERE id=$1 FOR UPDATE", actor)
 	revoke := asyncWrite(t.Context(), manager, "PATCH", "/api/v1/users/"+actor, `"`+actor+`"`, `{"active":false}`)
 	waitForWriters(t, pool, held, 1)
 	write := asyncWrite(t.Context(), client, "PATCH", "/api/v1/projects/"+project, `"`+project+`"`, `{"name":"stale"}`)
-	waitForWriters(t, pool, held, 2)
+	delegated := asyncWrite(t.Context(), machine, "PATCH", "/api/v1/projects/"+other, `"`+other+`"`, `{"name":"stale-delegation"}`)
+	waitForWriters(t, pool, held, 3)
 	if err := held.Rollback(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	expectStatus(t, "revoke", <-revoke, http.StatusOK)
 	expectStatus(t, "revoked actor", <-write, http.StatusUnauthorized)
+	expectStatus(t, "revoked token creator", <-delegated, http.StatusUnauthorized)
 }
 
 func TestCrossedPermissionChangesKeepAnOwner(t *testing.T) {

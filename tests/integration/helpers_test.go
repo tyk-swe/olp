@@ -189,6 +189,7 @@ type managementClient struct {
 	auth      *secrets.AuthKey
 	server    *httptest.Server
 	sessionID string
+	bearer    string
 	token     string
 	csrf      string
 	cookies   []*http.Cookie
@@ -264,7 +265,11 @@ func (c *managementClient) tryCall(ctx context.Context, method, path, ifMatch, b
 	if ifMatch != "" {
 		r.Header.Set("If-Match", ifMatch)
 	}
-	r.AddCookie(&http.Cookie{Name: access.SessionCookie, Value: c.token})
+	if c.bearer != "" {
+		r.Header.Set("Authorization", "Bearer "+c.bearer)
+	} else {
+		r.AddCookie(&http.Cookie{Name: access.SessionCookie, Value: c.token})
+	}
 	for _, cookie := range c.cookies {
 		r.AddCookie(cookie)
 	}
