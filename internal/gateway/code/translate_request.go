@@ -31,6 +31,11 @@ func codeTranslate(a *codeAttempt, r *http.Request, client wire.Format, body []b
 	if parseErr != nil {
 		return codePayload{}, refused
 	}
+	key, keyErr := a.carrierKey(target)
+	if keyErr != nil {
+		return codePayload{}, keyErr
+	}
+	history := a.openHistory(key, parsed, client)
 	doc, portable := portableTools(parsed, client, target)
 	if !portable {
 		return codePayload{}, refused
@@ -56,11 +61,19 @@ func codeTranslate(a *codeAttempt, r *http.Request, client wire.Format, body []b
 	if encodeErr != nil {
 		return codePayload{}, refused
 	}
-	envelope, query, envelopeErr := upstreamEnvelope(a, request, target, encoded)
+	restored, restoreErr := restoreReasoning(encoded, target, history)
+	if restoreErr != nil {
+		return codePayload{}, refused
+	}
+	envelope, query, envelopeErr := upstreamEnvelope(a, request, target, restored)
 	if envelopeErr != nil {
 		return codePayload{}, refused
 	}
-	return codePayload{body: envelope, query: query, stream: request.Stream, translated: true, includeUsage: request.IncludeUsage, customTools: custom.names}, nil
+	return codePayload{
+		body: envelope, query: query, stream: request.Stream, translated: true,
+		includeUsage: request.IncludeUsage, customTools: custom.names,
+		carrierKey: key, includeReasoning: client == wire.Responses && includesEncryptedReasoning(parsed),
+	}, nil
 }
 
 func portableTranslationRequest(r *http.Request, client wire.Format) bool {

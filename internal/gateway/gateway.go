@@ -53,6 +53,7 @@ func RegisterCode(k *kernel.Server, mux *http.ServeMux, deps kernel.Dependencies
 		return
 	}
 	code.New(code.Dependencies{
+		Digester:      deps.Digester,
 		Services:      *services,
 		Runtime:       deps.Runtime,
 		Sink:          deps.Sink,

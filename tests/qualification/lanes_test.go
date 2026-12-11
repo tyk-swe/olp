@@ -144,6 +144,7 @@ type lane struct {
 	seed        laneSeed
 	protocol    string
 	translation bool
+	toolLoop    bool
 }
 
 func (l lane) name() string {
@@ -232,12 +233,14 @@ func lanes(t *testing.T) []lane {
 			seed:        laneSeed{adapter: "zai_coding", profile: plans.ZAIProfile, manifest: plans.ZAIManifest, token: zaiKey, principal: plans.Principal(plans.ZAIProfile, zaiKey), facts: map[string]string{}},
 			protocol:    "responses",
 			translation: true,
+			toolLoop:    true,
 		},
 		{
 			client:      laneClient{name: "claude-code", binary: "claude"},
 			seed:        laneSeed{adapter: "codex", profile: codex.ProfileID, manifest: codex.Manifest, token: token, principal: identity.Principal(), facts: identity.Facts(), expiresAt: &expires},
 			protocol:    "messages",
 			translation: true,
+			toolLoop:    true,
 		},
 		{
 			client:      laneClient{name: "opencode", binary: "opencode"},
@@ -425,10 +428,11 @@ func fixtureBridge(t *testing.T, origin string) string {
 	return path
 }
 
-func runFixtureClient(t *testing.T, client, binary, bridge, slug, key string) (string, bool, error) {
+func runFixtureClient(t *testing.T, l lane, binary, bridge, slug, key string) (string, bool, error) {
 	base := "http://127.0.0.1:18765/code/" + slug
-	prompt := "Say hello."
-	switch client {
+	prompt := map[bool]string{false: "Say hello.", true: toolLoopPrompt}[l.toolLoop]
+	tools := map[bool]string{false: "", true: "Read"}[l.toolLoop]
+	switch l.client.name {
 	case "codex":
 		return sandboxClient(t, binary, bridge, []string{"OLP_API_KEY=" + key}, "exec", "--skip-git-repo-check", "--ephemeral", "-m", vendorModel,
 			"-c", `model_provider="olp"`, "-c", `model_providers.olp.name="OLP"`, "-c", `model_providers.olp.base_url="`+base+`"`,
@@ -436,7 +440,7 @@ func runFixtureClient(t *testing.T, client, binary, bridge, slug, key string) (s
 			"-c", `model_providers.olp.supports_websockets=false`, "-c", `check_for_update_on_startup=false`, prompt)
 	case "claude-code":
 		return sandboxClient(t, binary, bridge, []string{"ANTHROPIC_BASE_URL=" + base, "ANTHROPIC_AUTH_TOKEN=" + key, "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1"},
-			"--print", "--bare", "--no-session-persistence", "--tools", "", "--model", vendorModel, prompt)
+			"--print", "--bare", "--no-session-persistence", "--tools", tools, "--model", vendorModel, prompt)
 	case "opencode":
 		config, err := json.Marshal(map[string]any{
 			"model": "olp/" + vendorModel, "small_model": "olp/" + vendorModel, "enabled_providers": []string{"olp"},
@@ -450,7 +454,7 @@ func runFixtureClient(t *testing.T, client, binary, bridge, slug, key string) (s
 		return sandboxClient(t, binary, bridge, []string{"OLP_API_KEY=" + key, "OPENCODE_CONFIG_CONTENT=" + string(config), "OPENCODE_DISABLE_MODELS_FETCH=true", "OPENCODE_DISABLE_AUTOUPDATE=true"},
 			"run", "--pure", "--model", "olp/"+vendorModel, prompt)
 	default:
-		return "", false, fmt.Errorf("unknown client %s", client)
+		return "", false, fmt.Errorf("unknown client %s", l.client.name)
 	}
 }
 
@@ -564,12 +568,12 @@ func TestCodeModeQualificationLanes(t *testing.T) {
 			if err := waitForFixtureRoute(s, consumer, slug, spec.protocol); err != nil {
 				return "", false, err
 			}
-			rawOutput, executed, err := runFixtureClient(t, spec.client.name, binary, bridge, slug, key["secret"].(string))
+			rawOutput, executed, err := runFixtureClient(t, spec, binary, bridge, slug, key["secret"].(string))
 			output := strings.ReplaceAll(rawOutput, key["secret"].(string), "[redacted]")
 			if err != nil {
 				return output, executed, err
 			}
-			if !strings.Contains(output, vendorAnswer) {
+			if !strings.Contains(output, map[bool]string{false: vendorAnswer, true: toolLoopAnswer}[spec.toolLoop]) {
 				return output, executed, fmt.Errorf("journey did not return the fixture answer")
 			}
 			return output, executed, nil

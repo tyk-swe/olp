@@ -3,6 +3,7 @@ package code
 import (
 	"bytes"
 	"context"
+	"crypto/cipher"
 	"errors"
 	"io"
 	"net/http"
@@ -21,12 +22,15 @@ import (
 )
 
 type codePayload struct {
-	customTools  []string
-	body         []byte
-	query        string
-	stream       bool
-	translated   bool
-	includeUsage bool
+	carrierKey       cipher.AEAD
+	includeReasoning bool
+	stripped         bool
+	customTools      []string
+	body             []byte
+	query            string
+	stream           bool
+	translated       bool
+	includeUsage     bool
 }
 
 func (a *codeAttempt) translateResponse(ctx context.Context, w http.ResponseWriter, r *http.Request, response *http.Response, model string, family wire.Format, payload codePayload, uncloaker cloak.ResponseUncloaker) {
@@ -44,8 +48,12 @@ func (a *codeAttempt) translateResponse(ctx context.Context, w http.ResponseWrit
 	writer := &fault.StreamWriter{W: w, Family: family}
 	source := upstreamFormat(a.endpoint)
 	tools := responseCustomTools(family, payload.customTools)
-	completion, upstreamErr := a.translatedCompletion(ctx, response, model, stream, source, family, payload.includeUsage, tools.emitter(writer.Emit), uncloaker)
+	capture := a.reasoningCapture(source, family, payload)
+	completion, upstreamErr := a.translatedCompletion(ctx, response, model, stream, source, family, payload.includeUsage, tools.emitter(capture.emitter(writer.Emit)), uncloaker, capture)
 	body, err := tools.replyBody(completion, stream, upstreamErr)
+	if err == nil && !stream {
+		body, err = capture.reply(body)
+	}
 	if source == wire.Gemini {
 		if unsupported, ok := errors.AsType[*antigravityStateError](err); ok {
 			a.observe(ctx, antigravityObservation(unsupported.completion, true))
@@ -85,10 +93,10 @@ func (a *codeAttempt) observeTranslatedRejection(ctx context.Context, response *
 	}
 }
 
-func (a *codeAttempt) translatedCompletion(ctx context.Context, response *http.Response, model string, stream bool, source, family wire.Format, includeUsage bool, emit wire.Emit, uncloaker cloak.ResponseUncloaker) (*wire.Completion, error) {
+func (a *codeAttempt) translatedCompletion(ctx context.Context, response *http.Response, model string, stream bool, source, family wire.Format, includeUsage bool, emit wire.Emit, uncloaker cloak.ResponseUncloaker, capture *reasoningCapture) (*wire.Completion, error) {
 	invalid := code.Refuse(502, "code_upstream_invalid")
 	if strings.HasPrefix(strings.ToLower(response.Header.Get("Content-Type")), "text/event-stream") {
-		return a.translatedStream(ctx, source, family, response.Body, model, stream, includeUsage, emit, uncloaker)
+		return a.translatedStream(ctx, source, family, response.Body, model, stream, includeUsage, emit, uncloaker, capture)
 	}
 	if stream && source == wire.Gemini {
 		return nil, invalid
@@ -118,6 +126,7 @@ func (a *codeAttempt) translatedCompletion(ctx context.Context, response *http.R
 		return nil, invalid
 	}
 	a.observeUnary(ctx, plain)
+	capture.unary(plain)
 	return protocols.Decode(source, family, plain, model, "")
 }
 
@@ -128,7 +137,7 @@ func uncloakTranslationBody(uncloaker cloak.ResponseUncloaker, status int, body 
 	return uncloaker.UncloakUnary(status, body)
 }
 
-func (a *codeAttempt) translatedStream(ctx context.Context, source, family wire.Format, body io.Reader, model string, stream, includeUsage bool, emit wire.Emit, uncloaker cloak.ResponseUncloaker) (*wire.Completion, error) {
+func (a *codeAttempt) translatedStream(ctx context.Context, source, family wire.Format, body io.Reader, model string, stream, includeUsage bool, emit wire.Emit, uncloaker cloak.ResponseUncloaker, capture *reasoningCapture) (*wire.Completion, error) {
 	if source == wire.Gemini {
 		reader := antigravityStream(a.forwarder.log, body, model)
 		defer func() { _ = reader.Close() }()
@@ -136,6 +145,7 @@ func (a *codeAttempt) translatedStream(ctx context.Context, source, family wire.
 	}
 	observe := func(event oif.Event) error {
 		a.observe(ctx, a.observer.Event(observedEvent(event)))
+		capture.event(event.Source())
 		return nil
 	}
 	reader := uncloakTranslationStream(body, uncloaker)

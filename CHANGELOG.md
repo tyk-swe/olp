@@ -12,6 +12,10 @@ formats without compatibility or upgrade guarantees.
 
 ### Added
 
+- Code-mode translation carries an upstream's private reasoning through tool
+  loops for Claude Code and Codex CLI. Codex encrypted reasoning and Claude
+  thinking blocks return to the same account and model inside a sealed
+  envelope the client echoes, and OLP stores none of it.
 - Provider connections and credential slots support optional
   `input_tokens_per_minute` and `output_tokens_per_minute` limits alongside
   combined `tokens_per_minute`.

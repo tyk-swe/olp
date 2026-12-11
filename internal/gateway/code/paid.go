@@ -259,11 +259,10 @@ func (f *Forwarder) reservePaidCaps(ctx context.Context, owners []quota.CappedOw
 
 func (a *paidAttempt) execute(w http.ResponseWriter, req codeRequest) error {
 	ctx := req.r.Context()
-	body, err := a.requestBody(req)
+	body, rewritten, err := a.requestBody(req)
 	if err != nil {
 		return err
 	}
-	rewritten := a.model != a.publicModel
 	cfg := paidCodeConfiguration(a.provider)
 	fp := fingerprintConfig(cloak.ProfileNone, nil, !rewritten)
 	client, pooled, err := a.forwarder.pooledClient(ctx, req.release, cfg, a.provider.ID, "paid:"+a.slot.ID, fp)
@@ -299,11 +298,19 @@ func (a *paidAttempt) execute(w http.ResponseWriter, req codeRequest) error {
 	return nil
 }
 
-func (a *paidAttempt) requestBody(req codeRequest) ([]byte, error) {
-	if a.model == a.publicModel {
-		return req.raw, nil
+func (a *paidAttempt) requestBody(req codeRequest) ([]byte, bool, error) {
+	source, stripped, err := withoutCarrier(req.body, codeFamily(req.inbound.protocol))
+	switch {
+	case err != nil:
+		return nil, false, code.Refuse(400, "code_body_invalid")
+	case a.model != a.publicModel:
+		body, rewriteErr := codewire.RewriteRequestModel(source, a.publicModel, a.model)
+		return body, true, rewriteErr
+	case stripped:
+		return source, true, nil
+	default:
+		return req.raw, false, nil
 	}
-	return codewire.RewriteRequestModel(req.body, a.publicModel, a.model)
 }
 
 func (a *paidAttempt) buildRequest(r *http.Request, body []byte, rewritten, pooled bool) (*http.Request, error) {

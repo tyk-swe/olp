@@ -297,6 +297,13 @@ func buildCodePayload(attempt *codeAttempt, r *http.Request, inbound codeIngress
 		requestBody = rewritten
 	}
 	if attempt.endpoint.Target == "" && attempt.endpoint.Protocol == inbound.protocol {
+		stripped, changed, err := withoutCarrier(requestBody, codeFamily(inbound.protocol))
+		if err != nil {
+			return codePayload{}, code.Refuse(400, "code_body_invalid")
+		}
+		if changed {
+			return codePayload{body: stripped, query: r.URL.RawQuery, stripped: true}, nil
+		}
 		if attempt.model != attempt.publicModel || (attempt.cloakProfile != "" && attempt.cloakProfile != cloak.ProfileNone) {
 			return codePayload{body: requestBody, query: r.URL.RawQuery}, nil
 		}
@@ -311,7 +318,7 @@ func buildCodeHTTPRequest(ctx context.Context, r *http.Request, attempt *codeAtt
 		return nil, err
 	}
 	plain := attempt.cloakProfile == "" || attempt.cloakProfile == cloak.ProfileNone
-	rewritten := cloaked.ContentEncoded == "" && (attempt.model != attempt.publicModel || !plain)
+	rewritten := cloaked.ContentEncoded == "" && (attempt.model != attempt.publicModel || !plain || payload.stripped)
 	request, err := newCodeHTTPRequest(ctx, target, cloaked.Body, cloaked.Headers, rewritten, needsTransform)
 	if err != nil {
 		return nil, err
