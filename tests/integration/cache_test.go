@@ -8,11 +8,11 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/tyk-swe/olp/internal/access"
 	"github.com/tyk-swe/olp/internal/cache"
 	cacheadmin "github.com/tyk-swe/olp/internal/cache/admin"
@@ -158,11 +158,11 @@ func TestResponseCacheStopsAnsweringWhenAnEntryIsTooOld(t *testing.T) {
 
 type purgeClient struct {
 	*coordination.Client
-	pool *pgxpool.Pool
+	before func(context.Context) error
 }
 
 func (c purgeClient) Do(ctx context.Context, args ...string) (any, error) {
-	if err := assertInstallationLockFree(ctx, c.pool); err != nil {
+	if err := c.before(ctx); err != nil {
 		return nil, err
 	}
 	return c.Client.Do(ctx, args...)
@@ -177,13 +177,41 @@ func TestCachePurgeReleasesInstallationLockBeforeValkey(t *testing.T) {
 	space.Project = project
 	remember(t, store, space, "question", "answer")
 	adminStore := cloneCacheStore(store)
-	adminStore.Client = purgeClient{Client: harness.Valkey(t), pool: pool}
+	adminStore.Client = purgeClient{Client: harness.Valkey(t), before: func(ctx context.Context) error {
+		return assertInstallationLockFree(ctx, pool)
+	}}
 	client := managementHTTPAs(t, pool, owner, func(mux *http.ServeMux, s *access.Server, _ managementSecurity) {
 		cacheadmin.NewAPI(s, adminStore).Register(mux)
 	})
 	result := client.call(t, http.MethodPost, "/api/v1/cache/purge", "", fmt.Sprintf(`{"project_id":%q}`, project), "")
 	if result.status != http.StatusOK || recall(t, store, space, "question", cachepolicy.Controls{}) != "" {
 		t.Fatalf("purge with concurrent installation write: %d %s", result.status, result.body)
+	}
+}
+
+func TestCachePurgeRechecksMembershipAfterValkey(t *testing.T) {
+	t.Parallel()
+	pool, _ := harness.Database(t)
+	owner, project := keyOwner(t, pool)
+	manager := uuid.NewString()
+	mustExec(t, pool, `INSERT INTO olp.users(id,email,display_name,role,access_scope,etag)
+		VALUES($1::uuid,$1::text||'@example.com','Project manager','operator','assigned',$1::uuid)`, manager)
+	mustExec(t, pool, `INSERT INTO olp.project_members(project_id,user_id,role,added_by)
+		VALUES($1,$2,'manager',$2),($1,$3,'manager',$2)`, project, owner, manager)
+	store := newCache(t)
+	var calls atomic.Int32
+	store.Client = purgeClient{Client: harness.Valkey(t), before: func(ctx context.Context) error {
+		calls.Add(1)
+		_, err := pool.Exec(ctx, "UPDATE olp.project_members SET role='viewer' WHERE project_id=$1 AND user_id=$2", project, manager)
+		return err
+	}}
+	client := managementHTTPAs(t, pool, manager, func(mux *http.ServeMux, s *access.Server, _ managementSecurity) {
+		cacheadmin.NewAPI(s, store).Register(mux)
+	})
+	result := client.call(t, http.MethodPost, "/api/v1/cache/purge", "", fmt.Sprintf(`{"project_id":%q}`, project), "")
+	expectStatus(t, "demoted during purge", result, http.StatusForbidden)
+	if calls.Load() != 1 {
+		t.Fatalf("purge calls = %d, want one", calls.Load())
 	}
 }
 
