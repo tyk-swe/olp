@@ -60,57 +60,59 @@
 </script>
 
 <form class="form-card" novalidate onsubmit={submit}>
-  <InputField label="Name" error={action.fieldErrors.name} required bind:value={draft.name} />
-  <SelectField
-    label="Scope"
-    error={action.fieldErrors.project}
-    required={!canInstallScope}
-    disabled={Boolean(current)}
-    bind:value={draft.project}
-    placeholder={canInstallScope ? 'Installation' : 'Choose project'}
-    options={projects.map((item) => ({ value: item.id, label: item.name }))}
-  />
-  <InputField
-    label="HTTPS destination"
-    error={action.fieldErrors.destination}
-    type="url"
-    required
-    bind:value={draft.destination}
-  />
-  <fieldset>
-    <legend>Streams, maximum four</legend>
-    {#each SIGNED_SINK_STREAMS as stream (stream)}<label class="check-field">
-        <input
-          type="checkbox"
-          value={stream}
-          bind:group={draft.streams}
-          disabled={stream === 'audit' && Boolean(draft.project) && !draft.streams.includes('audit')}
-          aria-invalid={action.fieldErrors.streams ? 'true' : undefined}
-          aria-describedby={action.fieldErrors.streams ? streamsErrorId : undefined}
-        />{stateLabel(stream)}
-      </label>{/each}
-    {#if action.fieldErrors.streams}<p class="field-error" id={streamsErrorId}>
-        {action.fieldErrors.streams}
-      </p>{/if}
+  <fieldset disabled={action.busy}>
+    <InputField label="Name" error={action.fieldErrors.name} required bind:value={draft.name} />
+    <SelectField
+      label="Scope"
+      error={action.fieldErrors.project}
+      required={!canInstallScope}
+      disabled={Boolean(current)}
+      bind:value={draft.project}
+      placeholder={canInstallScope ? 'Installation' : 'Choose project'}
+      options={projects.map((item) => ({ value: item.id, label: item.name }))}
+    />
+    <InputField
+      label="HTTPS destination"
+      error={action.fieldErrors.destination}
+      type="url"
+      required
+      bind:value={draft.destination}
+    />
+    <fieldset class="form-field full">
+      <legend>Streams, maximum four</legend>
+      {#each SIGNED_SINK_STREAMS as stream (stream)}<label class="check-field">
+          <input
+            type="checkbox"
+            value={stream}
+            bind:group={draft.streams}
+            disabled={stream === 'audit' && Boolean(draft.project) && !draft.streams.includes('audit')}
+            aria-invalid={action.fieldErrors.streams ? 'true' : undefined}
+            aria-describedby={action.fieldErrors.streams ? streamsErrorId : undefined}
+          />{stateLabel(stream)}
+        </label>{/each}
+      {#if action.fieldErrors.streams}<p class="field-error" id={streamsErrorId}>
+          {action.fieldErrors.streams}
+        </p>{/if}
+    </fieldset>
+    <InputField
+      label="Replacement signing credential"
+      error={action.fieldErrors.credential}
+      type="password"
+      autocomplete="new-password"
+      bind:value={draft.credential}
+      disabled={draft.removeCredential}
+    />
+    <p class="inline-status">
+      Blank retains the current credential. {baseline?.has_credential
+        ? 'A signing credential is configured'
+        : 'No signing credential is configured'}
+    </p>
+    {#if baseline?.has_credential}<CheckField
+        label="Remove signing credential"
+        bind:checked={draft.removeCredential}
+      />{/if}
+    <CheckField label="Enabled" bind:checked={draft.enabled} />
   </fieldset>
-  <InputField
-    label="Replacement signing credential"
-    error={action.fieldErrors.credential}
-    type="password"
-    autocomplete="new-password"
-    bind:value={draft.credential}
-    disabled={draft.removeCredential}
-  />
-  <p class="inline-status">
-    Blank retains the current credential. {baseline?.has_credential
-      ? 'A signing credential is configured'
-      : 'No signing credential is configured'}
-  </p>
-  {#if baseline?.has_credential}<CheckField
-      label="Remove signing credential"
-      bind:checked={draft.removeCredential}
-    />{/if}
-  <CheckField label="Enabled" bind:checked={draft.enabled} />
   {#if reload && current?.etag !== baseline?.etag}
     <ConflictNotice notice="newer" onReload={reload} disabled={action.busy} />
   {/if}
