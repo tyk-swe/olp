@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"strings"
 	"testing"
 
@@ -42,6 +43,57 @@ func TestChatGeminiMultipleCandidatesSurviveUnaryAndStreaming(t *testing.T) {
 	}
 	if _, err = Stream(wire.Chat, wire.Chat, bytes.NewReader(chat.Bytes()), 8192, "team-model", func([]byte) error { return nil }); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestGeminiStreamKeepsResponseIdentityAndPrimaryFinishAcrossCandidates(t *testing.T) {
+	t.Parallel()
+	const withID = `data: {"responseId":"r1",`
+	const withoutID = `data: {`
+	const first = `"candidates":[{"index":0,"content":{"parts":[{"text":"one"}]},"finishReason":"STOP"}]}` + "\n\n"
+	const second = `"candidates":[{"index":1,"content":{"parts":[{"text":"two"}]},"finishReason":"MAX_TOKENS"}],"usageMetadata":{"promptTokenCount":1,"candidatesTokenCount":2,"totalTokenCount":3}}` + "\n\n"
+	both := map[int]string{0: "stop", 1: "length"}
+	for _, tc := range []struct {
+		name, frames, id, finish string
+		choices                  map[int]string
+	}{
+		{"initial ID", withID + first + withoutID + second, "r1", "stop", both},
+		{"late ID", withoutID + first + withID + second, "olp_stream", "stop", both},
+		{"nonzero index", withID + second, "r1", "length", map[int]string{1: "length"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, target := range []wire.Format{wire.GeminiStream, wire.Chat} {
+				var output bytes.Buffer
+				summary, err := StreamWithEvents(wire.Gemini, target, strings.NewReader(tc.frames), 8192, "route", true, func(frame []byte) error {
+					_, err := output.Write(frame)
+					return err
+				}, nil, int64(len(tc.choices)))
+				if err != nil {
+					t.Fatal(err)
+				}
+				if summary.UpstreamID != "r1" || summary.FinishReason != tc.finish || !summary.UsageComplete {
+					t.Errorf("%s summary = %+v", target, summary)
+				}
+				if target != wire.Chat {
+					continue
+				}
+				finishes := map[int]string{}
+				for _, chunk := range streamDataObjects(t, output.Bytes()) {
+					if chunk["id"] != tc.id {
+						t.Errorf("want chunk ID %q, got %v", tc.id, chunk)
+					}
+					for _, item := range outArray(chunk["choices"]) {
+						choice := outObject(item)
+						if reason := outString(choice["finish_reason"]); reason != "" {
+							finishes[int(outNumber(choice["index"]))] = reason
+						}
+					}
+				}
+				if !maps.Equal(finishes, tc.choices) {
+					t.Errorf("choice finishes = %v, want %v", finishes, tc.choices)
+				}
+			}
+		})
 	}
 }
 

@@ -16,6 +16,7 @@ type geminiStreamState struct {
 	finished           map[int64]bool
 	limit              int
 	expectedCandidates int64
+	primaryIndex       int64
 	hasTools           bool
 	seen               bool
 	blocked            bool
@@ -107,17 +108,21 @@ func (st *geminiStreamState) applyCandidates(candidates oif.Value) (string, erro
 		if _, exists := st.finished[index]; !exists && st.expectedCandidates > 0 && int64(len(st.finished)) >= st.expectedCandidates {
 			return "", protocolError("more candidates than the dispatched request")
 		}
-		candTools, err := validateGeminiCandidateContent(candidate, i == 0)
+		if !st.seen {
+			st.primaryIndex = index
+		}
+		primary := index == st.primaryIndex
+		candTools, err := validateGeminiCandidateContent(candidate, primary)
 		if err != nil {
 			return "", err
 		}
-		if i == 0 && candTools {
+		if candTools {
 			st.hasTools = true
 		}
 		st.usageAtFinish, st.c.UsageComplete = false, false
 		reason := wire.StringValue(wire.Field(candidate, "finishReason"))
 		st.finished[index] = reason != ""
-		if i == 0 && reason != "" {
+		if primary && reason != "" {
 			chunkFinish = geminiFinish(reason)
 		}
 		st.seen = true

@@ -165,7 +165,7 @@ func validateTranslatedToolCalls(c *wire.Completion) error {
 
 type candidateStream struct {
 	source, target  wire.Format
-	route           string
+	route, id       string
 	limit, retained int
 	includeUsage    bool
 	showReasoning   bool
@@ -195,9 +195,12 @@ func (m *candidateStream) frameDoc(doc oif.Document, _ string) error {
 		return protocolError("invalid translated event")
 	}
 	items := wire.Field(root, candidateField(m.source))
-	id := wire.StringValue(wire.Field(root, "id"))
-	if m.source == wire.Gemini {
-		id = wire.StringValue(wire.Field(root, "responseId"))
+	if m.id == "" && len(m.children) == 0 {
+		field := "id"
+		if m.source == wire.Gemini {
+			field = "responseId"
+		}
+		m.id = strings.Clone(wire.StringValue(wire.Field(root, field)))
 	}
 	for i := range items.Len() {
 		item := items.Elem(i)
@@ -218,7 +221,7 @@ func (m *candidateStream) frameDoc(doc oif.Document, _ string) error {
 		if reason != "" {
 			m.finishes[index] = strings.Clone(reason)
 		}
-		if err := child.start(id); err != nil {
+		if err := child.start(m.id); err != nil {
 			return err
 		}
 		if m.source == wire.Chat {
