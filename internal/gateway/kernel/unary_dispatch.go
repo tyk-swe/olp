@@ -21,7 +21,7 @@ import (
 type unaryRun struct {
 	server   *Executor
 	ctx      context.Context
-	x        *Call
+	x        *Run
 	target   routing.Attempt
 	provider *routing.Provider
 	slot     routing.Slot
@@ -51,12 +51,12 @@ func (sent unarySent) release() {
 	}
 }
 
-func (s *Executor) unaryAttempt(ctx context.Context, x *Call, a routing.Attempt, provider *routing.Provider, slot routing.Slot, fact events.AttemptFact) (events.AttemptFact, unary.Result, *AttemptFailure) {
-	if x.guard.Engine != nil {
-		x.guard.Context = ctx
+func (s *Executor) unaryAttempt(ctx context.Context, x *Run, a routing.Attempt, provider *routing.Provider, slot routing.Slot, fact events.AttemptFact) (events.AttemptFact, unary.Result, *AttemptFailure) {
+	if x.Accounting.guard.Engine != nil {
+		x.Accounting.guard.Context = ctx
 	}
 	state := &attemptState{parent: ctx, classifier: upstream.Classifier{ContextWindow: true, AtMostOnce: true, Declared: provider.Connector().Classification()}}
-	traced, trace := x.request.trace.Attempt(ctx, string(provider.Kind), a.ProviderRevisionID, a.UpstreamModel)
+	traced, trace := x.Identity.trace.Attempt(ctx, string(provider.Kind), a.ProviderRevisionID, a.UpstreamModel)
 	run := unaryRun{server: s, ctx: ctx, x: x, target: a, provider: provider, slot: slot, state: state, traced: traced, trace: trace}
 	sent, end := run.send(fact)
 	defer sent.release()
@@ -75,7 +75,7 @@ func (s *Executor) unaryAttempt(ctx context.Context, x *Call, a routing.Attempt,
 
 func (run unaryRun) send(fact events.AttemptFact) (unarySent, *attemptEnd) {
 	s, x, state := run.server, run.x, run.state
-	plan, err := x.unaryPlan(run.provider, run.target.TargetID, run.target.UpstreamModel)
+	plan, err := x.preparation().unaryPlan(run.provider, run.target.TargetID, run.target.UpstreamModel)
 	if err != nil {
 		return unarySent{fact: fact}, ended(ClassProtocol, nil)
 	}
@@ -137,7 +137,7 @@ func (run unaryRun) inspect(sent unarySent, result unary.Result) *attemptEnd {
 	if guardErr := sent.parallel.Join(true); guardErr != nil {
 		return ended(classPolicy, &AttemptFailure{policyCode: fault.Guardrail(guardErr).Code, noRetry: true, overall: true})
 	}
-	if !x.guard.Engine.HasPhase(guardrail.Output) {
+	if !x.Accounting.guard.Engine.HasPhase(guardrail.Output) {
 		return nil
 	}
 	if guardErr := run.inspectOutput(sent.plan, result); guardErr != nil {
@@ -150,8 +150,8 @@ func (run unaryRun) inspectOutput(plan *unary.Plan, result unary.Result) error {
 	x := run.x
 	texts, err := plan.GuardrailOutput(result)
 	if err != nil {
-		unavailable, unavailableErr := x.guard.Engine.Unavailable(guardrail.Output)
-		x.guard.Record(unavailable.Decisions)
+		unavailable, unavailableErr := x.Accounting.guard.Engine.Unavailable(guardrail.Output)
+		x.Accounting.guard.Record(unavailable.Decisions)
 		return unavailableErr
 	}
 	return x.inspection().OperationOutput(texts)

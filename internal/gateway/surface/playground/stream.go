@@ -26,15 +26,15 @@ func (p *Runner) Stream(w http.ResponseWriter, r *http.Request, caller Caller) e
 	if err != nil {
 		return err
 	}
-	sw := &streamWriter{w: w, maxTotal: p.kernel.Config.MaxResponseBytes}
-	out := run.Run(r.Context(), parsed, sw.emit)
+	sw := &streamWriter{w: w, maxTotal: p.maxResponseBytes}
+	out, trail := run.Run(r.Context(), parsed, sw.emit)
 	if out.Cancelled {
 		return nil
 	}
 	if out.Err != nil && !sw.committed {
 		return problem.Fail(out.Err.Status, out.Err.Code, out.Err.Message)
 	}
-	sw.finish(run.Trail(), out)
+	sw.finish(trail, out)
 	return nil
 }
 

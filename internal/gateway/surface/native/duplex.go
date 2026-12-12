@@ -9,6 +9,7 @@ import (
 
 	"github.com/coder/websocket"
 	"github.com/tyk-swe/olp/internal/connectors/contracts/duplex"
+	"github.com/tyk-swe/olp/internal/domain/attribution"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	domainsurface "github.com/tyk-swe/olp/internal/domain/surface"
 	duplexrelay "github.com/tyk-swe/olp/internal/gateway/duplex"
@@ -26,7 +27,7 @@ import (
 type turn struct {
 	surface
 	r          *http.Request
-	x          *kernel.Call
+	x          *kernel.Run
 	authority  keyauthority.Authority
 	token      string
 	descriptor duplex.Profile
@@ -40,7 +41,7 @@ type turnEnd struct {
 }
 
 func (t turn) recordFailure(e *fault.Error) {
-	t.x.Failure, t.end.status = e, e.Status
+	t.x.Accounting.Failure, t.end.status = e, e.Status
 }
 
 // Native duplex sessions are connection scoped. The gateway mints no session
@@ -54,7 +55,7 @@ func (s surface) duplex(w http.ResponseWriter, r *http.Request) {
 	end := &turnEnd{status: http.StatusInternalServerError}
 	defer func() { s.kernel.Settle.Finish(x, end.out, end.status) }()
 	fail := func(e *fault.Error) {
-		x.Failure, end.status = e, e.Status
+		x.Accounting.Failure, end.status = e, e.Status
 		fault.WriteSurfaceError(w, e, fault.RequestSurface(r))
 	}
 	descriptor, known := duplex.Lookup(dialect)
@@ -67,7 +68,7 @@ func (s surface) duplex(w http.ResponseWriter, r *http.Request) {
 		UpgradeRequired: "Native duplex sessions require a WebSocket upgrade.",
 		UpgradeFailed:   "The duplex WebSocket upgrade failed.",
 	}
-	handshake.ServeSession(r, s.kernel.Gate, s.kernel.Entry.BrowserOriginAllowed, fail, func() {
+	handshake.ServeSession(r, s.kernel.Entry.Gate, s.kernel.Entry.BrowserOriginAllowed, fail, func() {
 		authority, token, e := s.admitDuplexCaller(x, r)
 		if e != nil {
 			fail(e)
@@ -97,7 +98,7 @@ func (t turn) run(ctx context.Context, client *websocket.Conn, route *routing.Ro
 		t.recordFailure(duplexrelay.FailClose(client, ce))
 		return
 	}
-	t.x.SessionEstimate()
+	t.x.Input.SessionEstimate()
 	if e := t.kernel.Retained.ReserveState(ctx, t.x, t.authority, workflow.SessionExposureWindow); e != nil {
 		t.recordFailure(duplexrelay.FailClose(client, duplexrelay.PolicyClose(e, "admission refused")))
 		return
@@ -121,42 +122,34 @@ func (t turn) run(ctx context.Context, client *websocket.Conn, route *routing.Ro
 	t.finishRelay(usageRecord, complete, relayErr)
 }
 
-func (s surface) admitDuplexCaller(x *kernel.Call, r *http.Request) (keyauthority.Authority, string, *fault.Error) {
+func (s surface) admitDuplexCaller(x *kernel.Run, r *http.Request) (keyauthority.Authority, string, *fault.Error) {
 	token := ingress.BearerToken(r)
 	if len(r.Header.Values("Authorization")) != 1 || token == "" {
 		return keyauthority.Authority{}, "", fault.AuthenticationError("invalid_api_key", "Provide one API key.")
 	}
-	authority, e := s.kernel.Gate.AuthenticateRequest(r, token, "inference")
-	if e != nil {
-		return keyauthority.Authority{}, "", e
-	}
-	s.kernel.Entry.BindAuthority(x, authority)
-	if e := x.NoteAttribution(r, authority); e != nil {
-		return keyauthority.Authority{}, "", e
-	}
-	return authority, token, nil
+	return s.kernel.Entry.AuthenticateSession(r, x, token, r.Header.Values(attribution.Header))
 }
 
 func (t turn) routeFor(slug string) (*routing.Route, *fault.Error) {
 	route, ok := t.x.Snapshot().FindRoute(slug)
-	if !ok || !t.x.Authority().Allows("inference", route.Slug, route.ProjectID, t.kernel.Now()) || !slices.Contains(route.Operations, "realtime") {
+	if !ok || !t.x.Caller.Authority().Allows("inference", route.Slug, route.ProjectID, t.kernel.Entry.Now()) || !slices.Contains(route.Operations, "realtime") {
 		return nil, fault.ModelNotFound(slug)
 	}
-	t.x.Route = &route
+	t.x.Plan.Leg.Route = &route
 	if e := t.x.GuardrailSurfaceGate(&route); e != nil {
 		return nil, e
 	}
-	if e := t.x.RoutingControls(t.r, t.x.Authority()); e != nil {
+	if e := t.x.RoutingControls(t.r, t.x.Caller.Authority()); e != nil {
 		return nil, e
 	}
-	if e := quota.UnboundedWorkLimits(t.x.AdmissionAuthority(t.x.Authority()), nil, nil, &route); e != nil {
+	if e := quota.UnboundedWorkLimits(t.x.AdmissionAuthority(t.x.Caller.Authority()), nil, nil, &route); e != nil {
 		return nil, e
 	}
 	return &route, nil
 }
 
 func (t turn) readSetup(ctx context.Context, client *websocket.Conn, route *routing.Route) ([]byte, int64, *duplexrelay.CloseError) {
-	limit := t.kernel.Config.MaxEventBytes
+	limit := t.kernel.Entry.Config.MaxEventBytes
 	if limit <= 0 {
 		limit = 1 << 20
 	}
@@ -185,7 +178,7 @@ func (t turn) readSetup(ctx context.Context, client *websocket.Conn, route *rout
 }
 
 func (t turn) checkExposure(ctx context.Context) *duplexrelay.CloseError {
-	held, exposureErr := t.kernel.Sessions.SessionExposureHeld(ctx, t.x.Authority().ID)
+	held, exposureErr := t.kernel.Sessions.SessionExposureHeld(ctx, t.x.Caller.Authority().ID)
 	if exposureErr != nil {
 		return duplexrelay.PolicyClose(exposureErr, "exposure check unavailable")
 	}
@@ -207,13 +200,13 @@ func (t turn) pinAndDebit(ctx context.Context, route *routing.Route) (*kernel.Pi
 	if !compiled || template.Dialect() != t.descriptor.Dialect {
 		return p, nil, duplexrelay.PolicyClose(fault.ServerError(http.StatusBadGateway, "upstream_error", "The selected target has no compiled native duplex contract."), "profile unavailable")
 	}
-	if e := t.kernel.Services.UnboundedPinLimits(t.x.AdmissionAuthority(t.x.Authority()), p, route); e != nil {
+	if e := t.kernel.Limits(t.x.AdmissionAuthority(t.x.Caller.Authority()), p, route); e != nil {
 		return p, nil, duplexrelay.PolicyClose(e, "unbounded work cannot enforce budgets")
 	}
-	if e := t.kernel.Sessions.ReservePinSessionDebit(ctx, t.x, t.x.Authority(), p, nil); e != nil {
+	if e := t.kernel.Sessions.ReservePinSessionDebit(ctx, t.x, t.x.Caller.Authority(), p, nil); e != nil {
 		return p, nil, duplexrelay.PolicyClose(e, "admission refused")
 	}
-	if e := t.kernel.Plan.ReserveSessionCost(ctx, t.x, t.x.Authority(), p, workflow.SessionExposureWindow); e != nil {
+	if e := t.kernel.Plan.ReserveSessionCost(ctx, t.x, t.x.Caller.Authority(), p, workflow.SessionExposureWindow); e != nil {
 		return p, nil, duplexrelay.PolicyClose(e, "admission refused")
 	}
 	if e := t.kernel.Sessions.MarkSessionDispatched(ctx, t.x); e != nil {
@@ -240,23 +233,23 @@ func (t turn) dispatchSetup(ctx context.Context, client *websocket.Conn, p *kern
 	if err := template.ObserveSetupFrame(observer, bound); err != nil {
 		return upstream, nil, invalidSetup
 	}
-	t.x.MarkDispatched()
+	t.x.Accounting.MarkDispatched()
 	if err := duplexrelay.WriteFrame(ctx, upstream, websocket.MessageText, bound); err != nil {
-		t.x.MarkLastAttemptUncertain(kernel.ClassAmbiguous)
+		t.x.Accounting.MarkLastAttemptUncertain(kernel.ClassAmbiguous)
 		return upstream, nil, &duplexrelay.CloseError{Fault: fault.ServerError(http.StatusBadGateway, "upstream_outcome_unknown", "The duplex setup outcome is unknown."), Code: websocket.StatusInternalError, Reason: "setup uncertain"}
 	}
 	if template.SetupAck() {
 		if ackErr := awaitSetupAck(ctx, upstream, client, observer, p.Timeout()); ackErr != nil {
 			if errors.Is(ackErr, duplexrelay.ErrProtocol) {
-				t.x.MarkLastAttemptUncertain(kernel.ClassProtocol)
+				t.x.Accounting.MarkLastAttemptUncertain(kernel.ClassProtocol)
 				return upstream, nil, &duplexrelay.CloseError{Fault: fault.ServerError(http.StatusBadGateway, "provider_protocol_error", "The duplex provider sent an invalid setup acknowledgement."), Code: websocket.StatusInternalError, Reason: "setup uncertain"}
 			}
-			t.x.MarkLastAttemptUncertain(kernel.ClassAmbiguous)
+			t.x.Accounting.MarkLastAttemptUncertain(kernel.ClassAmbiguous)
 			return upstream, nil, &duplexrelay.CloseError{Fault: fault.ServerError(http.StatusBadGateway, "upstream_outcome_unknown", "The duplex provider did not acknowledge setup."), Code: websocket.StatusInternalError, Reason: "setup uncertain"}
 		}
 	}
-	t.x.Delivered(t.kernel.Now())
-	if fact := t.x.LastAttemptFact(); fact != nil && fact.Interaction != nil {
+	t.x.Delivered(t.kernel.Entry.Now())
+	if fact := t.x.Accounting.LastAttemptFact(); fact != nil && fact.Interaction != nil {
 		fact.Interaction.UpstreamState = platformupstream.Accepted
 		fact.Interaction.ClientState = usage.ClientPartial
 	}

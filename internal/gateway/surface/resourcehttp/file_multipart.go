@@ -20,7 +20,7 @@ import (
 const multipartParseDeadline = 60 * time.Second
 
 func (s *Service) ParseMultipartForm(w http.ResponseWriter, r *http.Request, keyID string, maxFileBytes int64, maxFiles int) (*staging.Form, *fault.Error) {
-	limit := s.kernel.Config.MaxMediaBodyBytes
+	limit := s.kernel.Entry.Config.MaxMediaBodyBytes
 	if r.ContentLength > limit {
 		return nil, ingress.BodyTooLarge()
 	}
@@ -63,7 +63,7 @@ func (s *Service) writeMultipartFile(form *multipart.Writer, file *staging.Part)
 	return err
 }
 
-func (s *Service) UploadMultipart(ctx context.Context, x *kernel.Call, p *kernel.Pin, endpoint, purpose string, extra map[string]string, file *staging.Part, fileFirst bool) (*kernel.PinnedResponse, *kernel.AttemptFailure) {
+func (s *Service) UploadMultipart(ctx context.Context, x *kernel.Run, p *kernel.Pin, endpoint, purpose string, extra map[string]string, file *staging.Part, fileFirst bool) (*kernel.PinnedResponse, *kernel.AttemptFailure) {
 	pipeR, pipeW := io.Pipe()
 	form := multipart.NewWriter(pipeW)
 	sendDone := make(chan struct{})

@@ -12,7 +12,7 @@ import (
 	"github.com/tyk-swe/olp/internal/usage/rates"
 )
 
-func (s surface) prepareAccounting(x *kernel.Call, p *kernel.Pin, route *routing.Route, r *resources.Resource, e retained.Endpoint) *fault.Error {
+func (s surface) prepareAccounting(x *kernel.Run, p *kernel.Pin, route *routing.Route, r *resources.Resource, e retained.Endpoint) *fault.Error {
 	if !e.Metered {
 		return nil
 	}
@@ -31,11 +31,11 @@ func (s surface) prepareAccounting(x *kernel.Call, p *kernel.Pin, route *routing
 		if operation == "eval" {
 			operation = "generation"
 		}
-		price := x.RoutingInputs().Price(string(p.Provider.Kind), p.Provider.ID, p.Provider.VendorID, model, operation, s.kernel.Now())
+		price := x.Pricing.RoutingInputs().Price(string(p.Provider.Kind), p.Provider.ID, p.Provider.VendorID, model, operation, s.kernel.Entry.Now())
 		if price == nil || !priceCovers(price, e.Operation, r.Metadata) {
 			return fault.ServerError(503, "pricing_unavailable", "Every retained billing component and model needs a published price before acceptance.")
 		}
-		if e.Operation == "eval" && !evalPricingSupported(price, x.AttemptCardRevisionForRoute(p.Provider.ID, route, x.StartedAt()), string(p.Provider.Kind), p.Provider.VendorID, model) {
+		if e.Operation == "eval" && !evalPricingSupported(price, x.AttemptCardRevisionForRoute(p.Provider.ID, route, x.Identity.StartedAt()), string(p.Provider.Kind), p.Provider.VendorID, model) {
 			return fault.PolicyUnavailable("unsupported_metered_operation", "Evaluation totals cannot establish per-invocation input tiers; publish prices and rate cards without those tiers.")
 		}
 		template, err := s.kernel.Retained.BatchAccount(x, cp).SettlementTemplate(e.Surface, operation)

@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
@@ -25,7 +24,7 @@ func (s surface) listResources(w http.ResponseWriter, r *http.Request, kind stri
 	if !admitted {
 		return
 	}
-	defer s.kernel.Gate.Release(r.Context())
+	defer s.kernel.Entry.Gate.Release(r.Context())
 	limit, before, cursor, err := listCursor(r.URL.Query(), kind)
 	if err != nil {
 		s.kernel.Entry.Refuse(x, w, err)

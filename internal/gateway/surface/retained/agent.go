@@ -25,7 +25,7 @@ import (
 type agentRequest struct {
 	server    surface
 	r         *http.Request
-	x         *kernel.Call
+	x         *kernel.Run
 	authority authority.Authority
 	reply     retainedReply
 	endpoint  retained.Endpoint
@@ -38,7 +38,7 @@ func (s surface) retainedLifecycle(w http.ResponseWriter, r *http.Request, e ret
 	if !admitted {
 		return
 	}
-	defer s.kernel.Gate.Release(r.Context())
+	defer s.kernel.Entry.Gate.Release(r.Context())
 	end := &retainedEnd{status: http.StatusInternalServerError}
 	defer func() {
 		s.kernel.Settle.Finish(x, nil, end.status)
@@ -84,11 +84,11 @@ func (s surface) readAgent(r *http.Request, method string) ([]byte, oif.Document
 	if method != http.MethodPost && method != http.MethodPatch {
 		return nil, oif.Document{}, nil
 	}
-	body, err := s.kernel.Gate.ReadBody(r)
+	body, err := s.kernel.Entry.Gate.ReadBody(r)
 	if err != nil {
 		return nil, oif.Document{}, err
 	}
-	source, parseErr := oif.ParseJSON(body, oif.Limits{MaxBytes: int(s.kernel.Config.MaxBodyBytes)})
+	source, parseErr := oif.ParseJSON(body, oif.Limits{MaxBytes: int(s.kernel.Entry.Config.MaxBodyBytes)})
 	if parseErr != nil || source.Root().Kind() != oif.Object {
 		return nil, oif.Document{}, fault.InvalidRequest("invalid_request", "A valid JSON object is required.", nil)
 	}
@@ -174,11 +174,11 @@ func (q agentRequest) creationRoute(slug string) (*routing.Route, *fault.Error) 
 		return nil, fault.ModelNotFound(slug)
 	}
 	route := &candidate
-	q.x.Route = route
+	q.x.Plan.Leg.Route = route
 	if !route.Fidelity.Strict() {
 		return nil, fault.PolicyUnavailable("strict_route_required", "Native agent resources require a strict route.")
 	}
-	if !q.authority.Allows("inference", route.Slug, route.ProjectID, q.server.kernel.Now()) {
+	if !q.authority.Allows("inference", route.Slug, route.ProjectID, q.server.kernel.Entry.Now()) {
 		return nil, fault.PermissionError("route_forbidden", "The API key cannot use this route.")
 	}
 	if !slices.Contains(route.Operations, q.endpoint.Operation) {
@@ -196,7 +196,7 @@ func (q agentRequest) baseAgent(route *routing.Route) (*resources.Resource, *fau
 		return nil, nil
 	}
 	id, _ := value.Text()
-	base, err := q.server.store.Get(q.r.Context(), "agent_resource", q.x.KeyID(), id)
+	base, err := q.server.store.Get(q.r.Context(), "agent_resource", q.x.Caller.KeyID(), id)
 	if err != nil || base.RouteSlug != route.Slug || base.RouteRevisionID != route.RevisionID || refs.RetainedUnsettled(base.State) || base.ContractVersion == nil || *base.ContractVersion != retained.Revision {
 		return nil, retainedReferenceUnavailable()
 	}
@@ -205,7 +205,7 @@ func (q agentRequest) baseAgent(route *routing.Route) (*resources.Resource, *fau
 
 func (q agentRequest) bindBase(pin *kernel.Pin, route *routing.Route) ([]byte, *fault.Error) {
 	bound, err := retained.Rewrite(q.source, map[string]string{"base_agent": "agent_resource"}, func(kind, id string) (string, error) {
-		base, getErr := q.server.store.Get(q.r.Context(), kind, q.x.KeyID(), id)
+		base, getErr := q.server.store.Get(q.r.Context(), kind, q.x.Caller.KeyID(), id)
 		if getErr != nil || !pinned.RetainedAffinity(base, &pin.Binding, route) || refs.RetainedUnsettled(base.State) {
 			return "", resources.ErrNotFound
 		}
@@ -239,7 +239,7 @@ func (q agentRequest) begin(ctx context.Context, pin *kernel.Pin, route *routing
 	e := q.endpoint
 	meta, _ := json.Marshal(map[string]string{"upstream_model": pin.Model, "contract_revision": retained.Revision})
 	version := retained.Revision
-	candidate := &resources.Resource{Kind: e.Kind, APIKeyID: q.x.KeyID(), RouteSlug: route.Slug, ProviderID: pin.Provider.ID, ProviderRevisionID: pin.Provider.RevisionID, RouteRevisionID: route.RevisionID, TargetID: pin.Target.ID, SlotID: pin.Slot.ID, CredentialID: pin.Slot.CredentialID, Metadata: meta, ContractVersion: &version}
+	candidate := &resources.Resource{Kind: e.Kind, APIKeyID: q.x.Caller.KeyID(), RouteSlug: route.Slug, ProviderID: pin.Provider.ID, ProviderRevisionID: pin.Provider.RevisionID, RouteRevisionID: route.RevisionID, TargetID: pin.Target.ID, SlotID: pin.Slot.ID, CredentialID: pin.Slot.CredentialID, Metadata: meta, ContractVersion: &version}
 	lifecycle, err := q.server.lifecycle.BeginCreate(ctx, candidate, submission.identity)
 	if errors.Is(err, resources.ErrSubmissionConflict) {
 		return nil, retainedSubmissionConflict()
@@ -259,7 +259,7 @@ func (q agentRequest) begin(ctx context.Context, pin *kernel.Pin, route *routing
 
 func (q agentRequest) change() {
 	s, e, end := q.server, q.endpoint, q.reply.end
-	lifecycle, getErr := s.lifecycle.OpenOwned(q.r.Context(), e.Kind, q.x.KeyID(), q.r.PathValue("id"))
+	lifecycle, getErr := s.lifecycle.OpenOwned(q.r.Context(), e.Kind, q.x.Caller.KeyID(), q.r.PathValue("id"))
 	if getErr != nil {
 		q.reply.fail(retainedMissing())
 		return
@@ -294,7 +294,7 @@ func (q agentRequest) resolve(resource *resources.Resource) (*kernel.Pin, *routi
 	if err != nil {
 		return pin, nil, err
 	}
-	q.x.Route = route
+	q.x.Plan.Leg.Route = route
 	if !pin.Provider.Connector().Supports(e.Operation, e.Surface, "unary") {
 		return pin, nil, pinned.PinUnavailable()
 	}

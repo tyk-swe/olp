@@ -71,7 +71,7 @@ func validateChunk(expected, stored, offset, length int64, finalize bool) *fault
 	return nil
 }
 
-func acknowledge(w http.ResponseWriter, x *kernel.Call, offset int64, state string) {
+func acknowledge(w http.ResponseWriter, x *kernel.Run, offset int64, state string) {
 	x.ResponseHeaders(w.Header(), false)
 	w.Header().Set("X-Goog-Upload-Status", state)
 	w.Header().Set("X-Goog-Upload-Size-Received", strconv.FormatInt(offset, 10))
@@ -86,13 +86,13 @@ func (s stateSurface) markFailed(ctx context.Context, resource *resources.Resour
 	}
 }
 
-func (s stateSurface) finishAck(w http.ResponseWriter, x *kernel.Call, exchange *kernel.PinnedExchange) {
+func (s stateSurface) finishAck(w http.ResponseWriter, x *kernel.Run, exchange *kernel.PinnedExchange) {
 	controller := http.NewResponseController(w)
 	_ = controller.SetWriteDeadline(time.Now().Add(fault.ResponseWriteTimeout))
 	if err := controller.Flush(); err != nil {
 		exchange.Delivery(usage.ClientUnobserved)
-		x.Failure = fault.ServerError(http.StatusBadGateway, "client_delivery_failed", "The upload acknowledgement could not be delivered.")
-		s.kernel.Settle.Finish(x, &kernel.Outcome{Err: x.Failure, Committed: true, Cancelled: true}, 0)
+		x.Accounting.Failure = fault.ServerError(http.StatusBadGateway, "client_delivery_failed", "The upload acknowledgement could not be delivered.")
+		s.kernel.Settle.Finish(x, &kernel.Outcome{Err: x.Accounting.Failure, Committed: true, Cancelled: true}, 0)
 		return
 	}
 	exchange.Delivery(usage.ClientTerminal)
@@ -156,7 +156,7 @@ func (s stateSurface) continueUpload(w http.ResponseWriter, r *http.Request) {
 	if !admitted {
 		return
 	}
-	defer s.kernel.Gate.Release(r.Context())
+	defer s.kernel.Entry.Gate.Release(r.Context())
 	session, command, err := s.session(r, authority)
 	if err != nil {
 		s.kernel.Entry.Refuse(x, w, err)
@@ -167,7 +167,7 @@ func (s stateSurface) continueUpload(w http.ResponseWriter, r *http.Request) {
 		s.kernel.Entry.Refuse(x, w, err)
 		return
 	}
-	x.Route = route
+	x.Plan.Leg.Route = route
 	ctx, cancel := s.kernel.Retained.StateDeadline(r.Context(), route)
 	defer cancel()
 	defer s.kernel.Settle.ResourceSettle(ctx, x, p)
@@ -185,7 +185,7 @@ func (s stateSurface) continueUpload(w http.ResponseWriter, r *http.Request) {
 		u.report()
 		return
 	}
-	if err := acceptsChunk(r.ContentLength, r.Header.Get("X-Goog-Upload-Offset"), state, command.finalize, s.kernel.Config.MaxMediaBodyBytes); err != nil {
+	if err := acceptsChunk(r.ContentLength, r.Header.Get("X-Goog-Upload-Offset"), state, command.finalize, s.kernel.Entry.Config.MaxMediaBodyBytes); err != nil {
 		s.kernel.Entry.Refuse(x, w, err)
 		return
 	}
@@ -229,12 +229,12 @@ func (s stateSurface) session(r *http.Request, authority keyauthority.Authority)
 	return session, command, commandErr
 }
 
-func (s stateSurface) sessionPin(ctx context.Context, x *kernel.Call, authority keyauthority.Authority, session *resources.Resource) (*kernel.Pin, *routing.Route, *fault.Error) {
+func (s stateSurface) sessionPin(ctx context.Context, x *kernel.Run, authority keyauthority.Authority, session *resources.Resource) (*kernel.Pin, *routing.Route, *fault.Error) {
 	p, route, err := s.kernel.Retained.ResolveResource(ctx, x, authority, session, "batch", pinned.RetainedNewWork)
 	if err != nil {
 		return nil, nil, err
 	}
-	if x.Strict() {
+	if x.Plan.Strict() {
 		return nil, nil, fault.PolicyUnavailable("target_capability", "Strict routes do not serve Gemini files.")
 	}
 	if !p.Provider.Connector().Supports("batch", "gemini", "unary") || !p.Provider.Supports(p.Model, "batch", "gemini", "unary") {
@@ -247,7 +247,7 @@ type upload struct {
 	stateSurface
 	w         http.ResponseWriter
 	r         *http.Request
-	x         *kernel.Call
+	x         *kernel.Run
 	authority keyauthority.Authority
 	session   *resources.Resource
 	route     *routing.Route
@@ -295,7 +295,7 @@ func (u upload) stage(ctx context.Context) (chunk, *fault.Error) {
 	}
 	artifact, err := u.spool.Put(ctx, staging.Upload{
 		Filename: "gemini-upload-chunk", ContentType: u.state.contentType, Body: u.r.Body,
-		MaximumLength: min(u.state.expected-u.state.offset, u.kernel.Config.MaxMediaBodyBytes),
+		MaximumLength: min(u.state.expected-u.state.offset, u.kernel.Entry.Config.MaxMediaBodyBytes),
 	})
 	if err != nil {
 		return chunk{}, fault.ServerError(http.StatusBadRequest, "invalid_request", "The Gemini upload chunk could not be staged.")
@@ -376,7 +376,7 @@ func (u upload) finalize(ctx context.Context, resp *kernel.PinnedResponse, offse
 }
 
 func (u upload) bind(ctx context.Context, resp *kernel.PinnedResponse, offset int64, manifest *batch.Manifest) ([]byte, *fault.Error) {
-	body, readErr := resp.ReadBody(u.kernel.Config.MaxResponseBytes)
+	body, readErr := resp.ReadBody(u.kernel.Entry.Config.MaxResponseBytes)
 	if readErr != nil {
 		u.fail()
 		return nil, fault.ServerError(http.StatusBadGateway, "provider_protocol_error", "The finalized Gemini file response could not be read.")

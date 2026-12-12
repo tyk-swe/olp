@@ -30,8 +30,8 @@ type videoJobPlan struct {
 	slot     routing.Slot
 }
 
-func (s surface) videoJobCall(ctx context.Context, x *kernel.Call, record *jobs.Record, job media.JobCall) (*transport.Result, *kernel.AttemptFailure, events.AttemptFact) {
-	plan, fact, refusal := s.planVideoJob(ctx, x, record, job, videoJobFact(record, s.kernel.Now()))
+func (s surface) videoJobCall(ctx context.Context, x *kernel.Run, record *jobs.Record, job media.JobCall) (*transport.Result, *kernel.AttemptFailure, events.AttemptFact) {
+	plan, fact, refusal := s.planVideoJob(ctx, x, record, job, videoJobFact(record, s.kernel.Entry.Now()))
 	if refusal != nil {
 		return s.jobRefused(fact, refusal)
 	}
@@ -49,7 +49,7 @@ func (s surface) videoJobCall(ctx context.Context, x *kernel.Call, record *jobs.
 			return s.jobRefused(fact, classedFailure(kernel.ClassConnect))
 		}
 	}
-	attemptCtx, trace := x.StartAttemptTrace(ctx, string(plan.target.Config.Kind), record.ProviderRevisionID, record.UpstreamModel)
+	attemptCtx, trace := x.Identity.StartAttemptTrace(ctx, string(plan.target.Config.Kind), record.ProviderRevisionID, record.UpstreamModel)
 	headers := http.Header{}
 	trace.InjectUpstream(headers)
 	callCtx, cancel := context.WithTimeout(attemptCtx, plan.target.Timeout+jobs.LeaseSlack)
@@ -57,7 +57,7 @@ func (s surface) videoJobCall(ctx context.Context, x *kernel.Call, record *jobs.
 	result, failure := s.deps.Transport.Do(callCtx, plan.target.Target, plan.call, transport.Options{Strict: plan.template != nil, Headers: headers})
 	dispatched = failure == nil || failure.Dispatched
 	timed := fact
-	timed.Duration = s.kernel.Now().Sub(fact.StartedAt)
+	timed.Duration = s.kernel.Entry.Now().Sub(fact.StartedAt)
 	if failure != nil {
 		return s.videoJobFailed(record, timed, failure, trace)
 	}
@@ -83,7 +83,7 @@ func videoJobFact(record *jobs.Record, now time.Time) events.AttemptFact {
 	return fact
 }
 
-func (s surface) planVideoJob(ctx context.Context, x *kernel.Call, record *jobs.Record, job media.JobCall, started events.AttemptFact) (videoJobPlan, events.AttemptFact, *kernel.AttemptFailure) {
+func (s surface) planVideoJob(ctx context.Context, x *kernel.Run, record *jobs.Record, job media.JobCall, started events.AttemptFact) (videoJobPlan, events.AttemptFact, *kernel.AttemptFailure) {
 	resolved, err := s.deps.Jobs.Target(ctx, *record)
 	if err != nil {
 		return videoJobPlan{}, started, classedFailure(kernel.ClassConnect)
@@ -108,7 +108,7 @@ func (s surface) planVideoJob(ctx context.Context, x *kernel.Call, record *jobs.
 	return videoJobPlan{target: target, call: call, template: template, provider: provider, slot: slot}, fact, nil
 }
 
-func videoCredentialFact(x *kernel.Call, provider routing.Provider, started events.AttemptFact) events.AttemptFact {
+func videoCredentialFact(x *kernel.Run, provider routing.Provider, started events.AttemptFact) events.AttemptFact {
 	if provider.CredentialSource != "caller" {
 		return started
 	}
@@ -118,7 +118,7 @@ func videoCredentialFact(x *kernel.Call, provider routing.Provider, started even
 	return fact
 }
 
-func videoJobTarget(x *kernel.Call, record *jobs.Record, resolved jobs.Resolved) (jobs.Resolved, *kernel.AttemptFailure) {
+func videoJobTarget(x *kernel.Run, record *jobs.Record, resolved jobs.Resolved) (jobs.Resolved, *kernel.AttemptFailure) {
 	provider := resolved.Provider
 	if e := x.CheckCallerTarget(&provider, record.UpstreamModel); e != nil {
 		return jobs.Resolved{}, classedFailure(kernel.ClassCredential)
@@ -149,7 +149,7 @@ func videoJobContract(record *jobs.Record, target jobs.Resolved, job media.JobCa
 	})
 }
 
-func currentVideoLimits(x *kernel.Call, stored routing.Provider, storedSlot routing.Slot) (routing.Provider, routing.Slot) {
+func currentVideoLimits(x *kernel.Run, stored routing.Provider, storedSlot routing.Slot) (routing.Provider, routing.Slot) {
 	current, ok := x.Snapshot().FindProvider(stored.ID)
 	if !ok {
 		return stored, storedSlot
@@ -224,7 +224,7 @@ func (s surface) videoJobBroken(timed events.AttemptFact, result *transport.Resu
 	}
 	fact := timed
 	fact.Class = kernel.ClassProtocol
-	fact.Duration = s.kernel.Now().Sub(fact.StartedAt)
+	fact.Duration = s.kernel.Entry.Now().Sub(fact.StartedAt)
 	fact.RecordEvidence(true)
 	trace.Finish(fact.Class, result.Status)
 	return nil, kernel.NewAttemptFailure(kernel.AttemptFailureSpec{Class: kernel.ClassProtocol, Status: result.Status, Dispatched: true}), fact
@@ -249,18 +249,18 @@ func (s surface) videoJobSucceeded(record *jobs.Record, timed events.AttemptFact
 
 func (s surface) jobRefused(fact events.AttemptFact, failure *kernel.AttemptFailure) (*transport.Result, *kernel.AttemptFailure, events.AttemptFact) {
 	fact.Class = failure.Class()
-	fact.Duration = s.kernel.Now().Sub(fact.StartedAt)
+	fact.Duration = s.kernel.Entry.Now().Sub(fact.StartedAt)
 	fact.RecordEvidence(false)
 	return nil, failure, fact
 }
 
-func (s surface) refreshListRecord(ctx context.Context, x *kernel.Call, record jobs.Record) (jobs.Record, *fault.Error) {
+func (s surface) refreshListRecord(ctx context.Context, x *kernel.Run, record jobs.Record) (jobs.Record, *fault.Error) {
 	updated, fact, dispatched, e := s.pollListRecord(ctx, x, record)
-	x.RecordAttempt(fact, dispatched)
+	x.Accounting.RecordAttempt(fact, dispatched)
 	return updated, e
 }
 
-func (s surface) pollListRecord(ctx context.Context, x *kernel.Call, record jobs.Record) (jobs.Record, *events.AttemptFact, bool, *fault.Error) {
+func (s surface) pollListRecord(ctx context.Context, x *kernel.Run, record jobs.Record) (jobs.Record, *events.AttemptFact, bool, *fault.Error) {
 	upstreamID, ok := record.Upstream()
 	if !record.State.Polling() || !ok {
 		return record, nil, false, nil
@@ -277,7 +277,7 @@ func (s surface) pollListRecord(ctx context.Context, x *kernel.Call, record jobs
 		}
 		return record, &fact, transportFailure.Dispatched(), nil
 	}
-	update, ok := jobs.Observe(mediaVideo(result), s.kernel.Now())
+	update, ok := jobs.Observe(mediaVideo(result), s.kernel.Entry.Now())
 	if !ok {
 		return record, &fact, true, nil
 	}

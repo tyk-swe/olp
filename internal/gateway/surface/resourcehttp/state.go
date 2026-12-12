@@ -16,7 +16,7 @@ import (
 	"github.com/tyk-swe/olp/internal/routing"
 )
 
-type StateBegin func(http.ResponseWriter, *http.Request, wire.Format, bool) (*kernel.Call, authority.Authority, bool)
+type StateBegin func(http.ResponseWriter, *http.Request, wire.Format, bool) (*kernel.Run, authority.Authority, bool)
 
 type ResourceTarget struct {
 	Resource *resources.Resource
@@ -25,7 +25,7 @@ type ResourceTarget struct {
 	Retained bool
 }
 
-func (s *Service) ResolveStateResource(ctx context.Context, x *kernel.Call, key authority.Authority, lookup pinned.ResourceLookup, surface string, use pinned.RetainedUse) (ResourceTarget, *fault.Error) {
+func (s *Service) ResolveStateResource(ctx context.Context, x *kernel.Run, key authority.Authority, lookup pinned.ResourceLookup, surface string, use pinned.RetainedUse) (ResourceTarget, *fault.Error) {
 	resource, err := s.GetResource(ctx, key.ID, lookup)
 	if err != nil {
 		return ResourceTarget{}, err
@@ -42,14 +42,14 @@ func (s *Service) ResolveStateResource(ctx context.Context, x *kernel.Call, key 
 
 func (s *Service) ServeResource(
 	w http.ResponseWriter, r *http.Request, family wire.Format, requireProviderState bool, begin StateBegin,
-	resolve func(context.Context, *kernel.Call, authority.Authority) (ResourceTarget, *fault.Error),
-	op func(context.Context, *kernel.Call, authority.Authority, ResourceTarget) *fault.Error,
+	resolve func(context.Context, *kernel.Run, authority.Authority) (ResourceTarget, *fault.Error),
+	op func(context.Context, *kernel.Run, authority.Authority, ResourceTarget) *fault.Error,
 ) {
 	x, key, admitted := begin(w, r, family, requireProviderState)
 	if !admitted {
 		return
 	}
-	defer s.kernel.Gate.Release(r.Context())
+	defer s.kernel.Entry.Gate.Release(r.Context())
 	target, err := resolve(r.Context(), x, key)
 	if err != nil {
 		s.kernel.Entry.Refuse(x, w, err)
@@ -64,8 +64,8 @@ func (s *Service) ServeResource(
 	})
 }
 
-func (s *Service) RunResource(ctx context.Context, x *kernel.Call, key authority.Authority, target ResourceTarget, op func(context.Context), refuse func(*fault.Error)) {
-	x.Route = target.Route
+func (s *Service) RunResource(ctx context.Context, x *kernel.Run, key authority.Authority, target ResourceTarget, op func(context.Context), refuse func(*fault.Error)) {
+	x.Plan.Leg.Route = target.Route
 	ctx, cancel := s.kernel.Retained.StateDeadline(ctx, target.Route)
 	defer cancel()
 	if target.Retained {
@@ -89,7 +89,7 @@ type StateRouteWording struct {
 	StrictRoute  string
 }
 
-func (s *Service) NativeStateRoute(x *kernel.Call, authority authority.Authority, r *http.Request, requested string, wording StateRouteWording) (*routing.Route, *fault.Error) {
+func (s *Service) NativeStateRoute(x *kernel.Run, authority authority.Authority, r *http.Request, requested string, wording StateRouteWording) (*routing.Route, *fault.Error) {
 	slug := cmp.Or(strings.TrimSpace(r.Header.Get(kernel.StateRouteHeader)), requested)
 	if slug == "" {
 		return nil, fault.InvalidRequest("missing_required_parameter", wording.MissingRoute, nil)
@@ -98,14 +98,14 @@ func (s *Service) NativeStateRoute(x *kernel.Call, authority authority.Authority
 	if !ok {
 		return nil, fault.ModelNotFound(slug)
 	}
-	x.Route = &route
-	if !authority.Allows("inference", route.Slug, route.ProjectID, s.kernel.Now()) {
+	x.Plan.Leg.Route = &route
+	if !authority.Allows("inference", route.Slug, route.ProjectID, s.kernel.Entry.Now()) {
 		return nil, fault.PermissionError("route_forbidden", "This API key is not allowed to use the model `"+route.Slug+"`.")
 	}
 	if !slices.Contains(route.Operations, "batch") {
 		return nil, fault.InvalidRequest("invalid_request", "The model `"+route.Slug+"` does not allow batch operations.", nil)
 	}
-	if x.Strict() {
+	if x.Plan.Strict() {
 		return nil, fault.PolicyUnavailable("target_capability", wording.StrictRoute)
 	}
 	if e := x.GuardrailSurfaceGate(&route); e != nil {
@@ -114,7 +114,7 @@ func (s *Service) NativeStateRoute(x *kernel.Call, authority authority.Authority
 	return &route, nil
 }
 
-func (s *Service) NativeStatePin(ctx context.Context, x *kernel.Call, route *routing.Route, surface string) (*kernel.Pin, *fault.Error) {
+func (s *Service) NativeStatePin(ctx context.Context, x *kernel.Run, route *routing.Route, surface string) (*kernel.Pin, *fault.Error) {
 	return s.kernel.Retained.SelectPinSurface(ctx, x, route, "batch", surface, "unary", func(p *routing.Provider, model string) bool {
 		return supportsBatch(p, model, surface)
 	})

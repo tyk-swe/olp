@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/tyk-swe/olp/internal/connectors"
-	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/pinned"
 	"github.com/tyk-swe/olp/internal/gateway/quota"
@@ -63,36 +62,36 @@ func ResourceURL(cfg connectors.Config, model, path string, query url.Values) (s
 	return cfg.ResourceURL(model, path, query)
 }
 
-func (s *Retained) SelectPin(ctx context.Context, x *Call, route *routing.Route, operation, mode string) (*Pin, *fault.Error) {
+func (s *Retained) SelectPin(ctx context.Context, x *Run, route *routing.Route, operation, mode string) (*Pin, *fault.Error) {
 	return s.SelectPinSurface(ctx, x, route, operation, "openai", mode, func(p *routing.Provider, model string) bool {
 		return stateQualified(p, model, operation, mode)
 	})
 }
 
-func (s *Retained) SelectPinSurface(ctx context.Context, x *Call, route *routing.Route, operation, surface, mode string, qualified func(*routing.Provider, string) bool) (*Pin, *fault.Error) {
+func (s *Retained) SelectPinSurface(ctx context.Context, x *Run, route *routing.Route, operation, surface, mode string, qualified func(*routing.Provider, string) bool) (*Pin, *fault.Error) {
 	return s.SelectBoundPinSurface(ctx, x, route, operation, surface, mode, ResourceDemand(x), nil, qualified)
 }
 
-func (s *Retained) SelectGenerationPin(ctx context.Context, x *Call, route *routing.Route, surface, mode string, replyBound int64, qualified func(*routing.Provider, string) bool) (*Pin, *fault.Error) {
-	return s.SelectBoundPinSurface(ctx, x, route, "generation", surface, mode, quota.GenerationDemand(x.estimate, replyBound, 1), nil, qualified)
+func (s *Retained) SelectGenerationPin(ctx context.Context, x *Run, route *routing.Route, surface, mode string, replyBound int64, qualified func(*routing.Provider, string) bool) (*Pin, *fault.Error) {
+	return s.SelectBoundPinSurface(ctx, x, route, "generation", surface, mode, quota.GenerationDemand(x.Input.estimate, replyBound, 1), nil, qualified)
 }
 
-func ResourceDemand(x *Call) quota.TokenDemand {
-	return quota.CombinedDemand(max(quota.ResourceEstimate, x.estimate))
+func ResourceDemand(x *Run) quota.TokenDemand {
+	return quota.CombinedDemand(max(quota.ResourceEstimate, x.Input.estimate))
 }
 
 type RetainedSlotQualifier func(*routing.Provider, *routing.Slot, string) bool
 
-func (s *Retained) SelectBoundPinSurface(ctx context.Context, x *Call, route *routing.Route, operation, surface, mode string, demand quota.TokenDemand, bound *resources.Resource, qualified func(*routing.Provider, string) bool, slotQualifiers ...RetainedSlotQualifier) (*Pin, *fault.Error) {
+func (s *Retained) SelectBoundPinSurface(ctx context.Context, x *Run, route *routing.Route, operation, surface, mode string, demand quota.TokenDemand, bound *resources.Resource, qualified func(*routing.Provider, string) bool, slotQualifiers ...RetainedSlotQualifier) (*Pin, *fault.Error) {
 	if e := s.plan.CheckRouteFidelity(ctx, route); e != nil {
 		return nil, e
 	}
 	if e := x.CheckBody(route); e != nil {
 		return nil, e
 	}
-	snapshot := x.request.release.Snapshot()
+	snapshot := x.Identity.release.Snapshot()
 	// Pinned work must select a target on this route rather than delegate.
-	x.fixed = true
+	x.Plan.Budget.fixed = true
 	qualifiesSlot := func(provider *routing.Provider, slot *routing.Slot, model string) bool {
 		for _, qualify := range slotQualifiers {
 			if qualify != nil && !qualify(provider, slot, model) {
@@ -134,7 +133,7 @@ func (s *Retained) SelectBoundPinSurface(ctx context.Context, x *Call, route *ro
 	if !ok {
 		return nil, selectionError(&routing.SelectionError{Code: routing.NoEligibleTargets}, route.Slug)
 	}
-	if e := x.checkCallerTarget(&provider, attempt.UpstreamModel); e != nil {
+	if e := x.CheckCallerTarget(&provider, attempt.UpstreamModel); e != nil {
 		return nil, e
 	}
 	var target routing.Target
@@ -187,32 +186,20 @@ func UpstreamError(f *AttemptFailure) *fault.Error {
 	return fault.ServerError(http.StatusBadGateway, "upstream_error", "The provider could not complete the request.")
 }
 
-func (s *Admission) StateBegin(w http.ResponseWriter, r *http.Request, family wire.Format, requireProviderState bool) (*Call, keyauthority.Authority, bool) {
-	x := newCall(s.begin(w, r), family, callIdentity{actor: "api_key"}, callLineage{}, callWork{})
-	authority, ok := s.EnterCall(w, r, x, requireProviderState, s.authenticateInference)
-	return x, authority, ok
-}
-
-func (s *Admission) EnterRetained(w http.ResponseWriter, r *http.Request, family wire.Format, requireProviderState bool, operation string, use pinned.Operation) (*Call, keyauthority.Authority, bool) {
-	x := newCall(s.begin(w, r), family, callIdentity{actor: "api_key_resource"}, callLineage{}, callWork{mode: "unary", retained: use, operation: operation})
-	authority, ok := s.EnterCall(w, r, x, requireProviderState, s.authenticateInference)
-	return x, authority, ok
-}
-
 func (s *Retained) StateDeadline(ctx context.Context, route *routing.Route) (context.Context, context.CancelFunc) {
 	return context.WithTimeout(ctx, time.Duration(route.OverallTimeout)*time.Millisecond)
 }
 
-func (s *Retained) ReserveState(ctx context.Context, x *Call, authority keyauthority.Authority, overall time.Duration) *fault.Error {
-	if e := x.CheckBody(x.Route); e != nil {
+func (s *Retained) ReserveState(ctx context.Context, x *Run, authority keyauthority.Authority, overall time.Duration) *fault.Error {
+	if e := x.CheckBody(x.Plan.Leg.Route); e != nil {
 		return e
 	}
 	var e *fault.Error
-	x.lease, e = s.Admission.ReserveKey(ctx, x.AdmissionAuthority(authority), x.clientSurface(), max(quota.ResourceEstimate, x.estimate), overall, x.limitRoute())
+	x.Accounting.lease, e = s.Admission.ReserveKey(ctx, x.AdmissionAuthority(authority), x.Identity.clientSurface(), max(quota.ResourceEstimate, x.Input.estimate), overall, x.limitRoute())
 	return e
 }
 
-func (s *Retained) ReserveStateAndSlot(ctx context.Context, x *Call, authority keyauthority.Authority, p *Pin, route *routing.Route) *fault.Error {
+func (s *Retained) ReserveStateAndSlot(ctx context.Context, x *Run, authority keyauthority.Authority, p *Pin, route *routing.Route) *fault.Error {
 	overall := time.Duration(route.OverallTimeout) * time.Millisecond
 	if e := s.ReserveState(ctx, x, authority, overall); e != nil {
 		return e
@@ -228,9 +215,9 @@ func (s *Retained) ReserveStateAndSlot(ctx context.Context, x *Call, authority k
 	return nil
 }
 
-func (s *Settlement) ResourceSettle(ctx context.Context, x *Call, p *Pin) {
+func (s *Settlement) ResourceSettle(ctx context.Context, x *Run, p *Pin) {
 	if p != nil {
 		s.SettlePinnedHold(ctx, p.Hold)
 	}
-	s.settle(ctx, x, nil)
+	s.reconcile(ctx, x, nil)
 }

@@ -21,7 +21,7 @@ type turn struct {
 	surface
 	w         http.ResponseWriter
 	r         *http.Request
-	x         *kernel.Call
+	x         *kernel.Run
 	authority keyauthority.Authority
 	mode      string
 	upstream  string
@@ -30,26 +30,23 @@ type turn struct {
 func (t turn) refuse(e *fault.Error) { t.kernel.Entry.Refuse(t.x, t.w, e) }
 
 func (s surface) serve(w http.ResponseWriter, r *http.Request, mode, upstreamOp string) {
-	x := s.kernel.Entry.SessionCall(w, r, wire.BedrockInvoke, mode)
-	authority, ok := s.kernel.Entry.EnterCall(w, r, x, false, func(r *http.Request) (keyauthority.Authority, *fault.Error) {
-		return s.kernel.Gate.Authenticate(r, "inference")
-	})
+	x, authority, ok := s.kernel.Entry.Enter(w, r, wire.BedrockInvoke, mode, false, nil)
 	if !ok {
 		return
 	}
-	defer s.kernel.Gate.Release(r.Context())
+	defer s.kernel.Entry.Gate.Release(r.Context())
 	t := turn{surface: s, w: w, r: r, x: x, authority: authority, mode: mode, upstream: upstreamOp}
 	route, e := t.route()
 	if e != nil {
 		t.refuse(e)
 		return
 	}
-	body, e := s.kernel.Gate.ReadBody(r)
+	body, e := s.kernel.Entry.Gate.ReadBody(r)
 	if e != nil {
 		t.refuse(e)
 		return
 	}
-	x.SizedBody(len(body))
+	x.Input.SizedBody(len(body))
 	defer s.kernel.Settle.SettleAdmission(r.Context(), x)
 	pin, e := t.pin(route)
 	if e != nil {
@@ -75,13 +72,13 @@ func (t turn) route() (*routing.Route, *fault.Error) {
 	if !ok {
 		return nil, fault.ModelNotFound(slug)
 	}
-	t.x.Route = &route
-	if t.x.Strict() {
+	t.x.Plan.Leg.Route = &route
+	if t.x.Plan.Strict() {
 		// A release may have changed between the dispatch wrapper and begin.
 		// Never let that race serve strict work through the transformed resource path.
 		return nil, fault.InvalidRequest("target_capability", "This interaction requires the compiled generation runner; retry against the current route.", nil)
 	}
-	if !t.authority.Allows("inference", route.Slug, route.ProjectID, t.kernel.Now()) {
+	if !t.authority.Allows("inference", route.Slug, route.ProjectID, t.kernel.Entry.Now()) {
 		return nil, fault.PermissionError("route_forbidden", "This API key is not allowed to use the model `"+route.Slug+"`.")
 	}
 	if !slices.Contains(route.Operations, "bedrock_invoke") {
@@ -132,7 +129,7 @@ func (t turn) answer(ctx context.Context, pin *kernel.Pin, body []byte) {
 		t.surface.relayStream(ctx, t.w, t.x, resp)
 		return
 	}
-	result, err := resp.ReadBody(t.kernel.Config.MaxResponseBytes)
+	result, err := resp.ReadBody(t.kernel.Entry.Config.MaxResponseBytes)
 	if err != nil {
 		t.refuse(fault.ServerError(http.StatusBadGateway, "upstream_error", "The provider response could not be read."))
 		return
@@ -161,12 +158,12 @@ func (t turn) writeResult(resp *kernel.PinnedResponse, result []byte) {
 		writeErr = rc.Flush()
 	}
 	if writeErr != nil || n != len(result) {
-		x.Failure = fault.ServerError(http.StatusBadGateway, "client_delivery_failed", "The native result could not be delivered.")
+		x.Accounting.Failure = fault.ServerError(http.StatusBadGateway, "client_delivery_failed", "The native result could not be delivered.")
 		resp.Exchange.Delivery(kernel.DeliveryState(n))
-		t.kernel.Settle.Finish(x, &kernel.Outcome{Err: x.Failure, Committed: true, Cancelled: true}, 0)
+		t.kernel.Settle.Finish(x, &kernel.Outcome{Err: x.Accounting.Failure, Committed: true, Cancelled: true}, 0)
 		return
 	}
-	x.Delivered(t.kernel.Now())
+	x.Delivered(t.kernel.Entry.Now())
 	resp.Exchange.Delivery(usage.ClientTerminal)
 	t.kernel.Settle.Finish(x, &kernel.Outcome{Committed: true}, http.StatusOK)
 }

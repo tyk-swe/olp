@@ -50,7 +50,7 @@ type RoutePredicates interface {
 // evaluator answers the dynamic predicates of a request's route selectors,
 // over the features the selectors already see. A classifier is asked before a
 // plugin, and both must match.
-func (s *Inference) evaluator(ctx context.Context, x *Call, features *routing.Features) func(routing.Selector) routing.PredicateResult {
+func (s *Inference) evaluator(ctx context.Context, x *Run, features *routing.Features) func(routing.Selector) routing.PredicateResult {
 	return func(selector routing.Selector) routing.PredicateResult {
 		var result routing.PredicateResult
 		if c := selector.When.Classifier; c != nil {
@@ -64,7 +64,7 @@ func (s *Inference) evaluator(ctx context.Context, x *Call, features *routing.Fe
 			}
 		}
 		if p := selector.When.Plugin; p != nil {
-			verdict := s.pluginPredicate(ctx, x.Route.Slug, selector.ID, p, features)
+			verdict := s.pluginPredicate(ctx, x.Plan.Leg.Route.Slug, selector.ID, p, features)
 			verdict.Label = result.Label
 			return verdict
 		}
@@ -92,15 +92,15 @@ func (s *Inference) pluginPredicate(ctx context.Context, route, selector string,
 
 // classify asks a classifier route about the caller's request, once per
 // route and request however many selectors consult it.
-func (s *Inference) classify(ctx context.Context, x *Call, c *routing.ClassifierPredicate) classification {
-	if answer, ok := x.classified[c.Route]; ok {
+func (s *Inference) classify(ctx context.Context, x *Run, c *routing.ClassifierPredicate) classification {
+	if answer, ok := x.Plan.Budget.classified[c.Route]; ok {
 		return answer
 	}
 	answer := s.callClassifier(ctx, x, c)
-	if x.classified == nil {
-		x.classified = map[string]classification{}
+	if x.Plan.Budget.classified == nil {
+		x.Plan.Budget.classified = map[string]classification{}
 	}
-	x.classified[c.Route] = answer
+	x.Plan.Budget.classified[c.Route] = answer
 	return answer
 }
 
@@ -110,15 +110,15 @@ func (s *Inference) classify(ctx context.Context, x *Call, c *routing.Classifier
 // predicate's deadline. The caller is still being planned and has no lease. A
 // classification route answers with its highest-scoring label, a generation
 // route with its trimmed reply.
-func (s *Inference) callClassifier(ctx context.Context, parent *Call, c *routing.ClassifierPredicate) classification {
+func (s *Inference) callClassifier(ctx context.Context, parent *Run, c *routing.ClassifierPredicate) classification {
 	route, ok := parent.Snapshot().FindRoute(c.Route)
 	switch {
-	case !ok || parent.generation.parsed == nil:
+	case !ok || parent.model.generation.parsed == nil:
 		return classification{failure: classifierFailed}
-	case parent.authorize != nil && parent.authorize(&route) != nil:
+	case parent.Plan.authorize != nil && parent.Plan.authorize(&route) != nil:
 		return classification{failure: classifierForbidden}
 	}
-	text := protocols.RequestText(parent.generation.parsed, classifierText)
+	text := protocols.RequestText(parent.model.generation.parsed, classifierText)
 	if text == "" {
 		return classification{failure: classifierFailed}
 	}
@@ -126,13 +126,13 @@ func (s *Inference) callClassifier(ctx context.Context, parent *Call, c *routing
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	family := wire.Chat
-	work := callWork{callPricing: parent.callPricing, routeLeg: routeLeg{affinity: []byte(parent.keyID), Route: &route}}
+	work := initialPlan{pricing: parent.Pricing, plan: RoutePlan{Leg: RouteLeg{affinity: []byte(parent.Caller.keyID), Route: &route}}}
 	if slices.Contains(route.Operations, "classification") {
 		family = noFamily
 		work.operation, work.surface = "classification", "native"
 	}
-	x := newCall(s.entry.mintedRequest(parent.request.clientIP, parent.request.release), family, parent.callIdentity,
-		callLineage{origin: usage.OriginClassifier, parent: parent.request.accountingID(), priority: parent.priority},
+	x := newRun(s.entry.mintedRequest(parent.Identity.clientIP, parent.Identity.release), family, parent.Caller,
+		lineage{origin: usage.OriginClassifier, parent: parent.Identity.accountingID(), priority: parent.lineage.priority},
 		work)
 	defer s.settle.SettleAdmission(ctx, x)
 	var answer classification
@@ -154,20 +154,20 @@ type prediction struct {
 
 // predict asks a strict classification route, in the TEI dialect, for the
 // labels of the text.
-func (s *Inference) predict(ctx context.Context, x *Call, slug, text string) (classification, *Outcome) {
+func (s *Inference) predict(ctx context.Context, x *Run, slug, text string) (classification, *Outcome) {
 	failed := classification{failure: classifierFailed}
 	codec, _ := registry.Lookup("tei-classification")
 	body, _ := json.Marshal(map[string]string{"inputs": text})
 	if x.Snapshot().HasBodyLimits() {
-		x.body = &ingress.MeasuredBody{Decoded: int64(len(body))}
+		x.Input.body = &ingress.MeasuredBody{Decoded: int64(len(body))}
 	}
-	x.unary = &unaryCall{dialect: codec, route: slug}
-	x.mode = "unary"
+	x.model.unary = &unaryCall{dialect: codec, route: slug}
+	x.Input.mode = "unary"
 	source, err := unary.Parse(codec.Identity.ID, body, int(s.Config.MaxBodyBytes))
 	if err != nil {
 		return failed, &Outcome{Err: fault.Request(err)}
 	}
-	x.unary.source = source
+	x.model.unary.source = source
 	if e := s.plan.prepareUnary(ctx, x); e != nil {
 		return failed, &Outcome{Err: e}
 	}
@@ -178,7 +178,7 @@ func (s *Inference) predict(ctx context.Context, x *Call, slug, text string) (cl
 	if result.Err != nil {
 		return failed, &Outcome{Err: result.Err, Committed: result.Committed, Cancelled: result.Cancelled}
 	}
-	x.facts[len(x.facts)-1].Committed = true
+	x.Accounting.facts[len(x.Accounting.facts)-1].Committed = true
 	var predictions []prediction
 	if json.Unmarshal(result.Result.Body, &predictions) != nil || len(predictions) == 0 {
 		return failed, &Outcome{Committed: true}
@@ -189,18 +189,18 @@ func (s *Inference) predict(ctx context.Context, x *Call, slug, text string) (cl
 
 // generateLabel asks a generation route for a reply to the text and takes the
 // reply as the label.
-func (s *Inference) generateLabel(ctx context.Context, x *Call, slug, text string) (classification, *Outcome) {
+func (s *Inference) generateLabel(ctx context.Context, x *Run, slug, text string) (classification, *Outcome) {
 	failed := classification{failure: classifierFailed}
 	body, _ := json.Marshal(map[string]any{"model": slug, "messages": []map[string]string{{"role": "user", "content": text}}})
 	if x.Snapshot().HasBodyLimits() {
-		x.body = &ingress.MeasuredBody{Decoded: int64(len(body))}
+		x.Input.body = &ingress.MeasuredBody{Decoded: int64(len(body))}
 	}
 	parsed, err := protocols.Parse(wire.Chat, body, "")
 	if err != nil {
 		return failed, &Outcome{Err: fault.Request(err)}
 	}
-	x.generation.parsed = parsed
-	if e := s.plan.prepare(ctx, x, s.plan.keyAuthorizer(x.authority)); e != nil {
+	x.model.generation.parsed = parsed
+	if e := s.plan.prepare(ctx, x, s.plan.keyAuthorizer(x.Caller.authority)); e != nil {
 		return failed, &Outcome{Err: e}
 	}
 	if e := s.admitClassifier(ctx, x); e != nil {
@@ -211,7 +211,7 @@ func (s *Inference) generateLabel(ctx context.Context, x *Call, slug, text strin
 		return failed, out
 	}
 	out.Committed = true
-	x.facts[len(x.facts)-1].Committed = true
+	x.Accounting.facts[len(x.Accounting.facts)-1].Committed = true
 	label := strings.TrimSpace(out.Completion.OutputText)
 	if label == "" {
 		return failed, out
@@ -223,29 +223,29 @@ func (s *Inference) generateLabel(ctx context.Context, x *Call, slug, text strin
 // cannot finish planning until the label is known. It shares the caller's
 // admission permit, awaiting it before any upstream work.
 // Keyless evaluations share the installation, organization and project budgets.
-func (s *Inference) admitClassifier(ctx context.Context, x *Call) *fault.Error {
-	if e := s.Gate.AwaitAdmission(ctx, x.priority); e != nil {
+func (s *Inference) admitClassifier(ctx context.Context, x *Run) *fault.Error {
+	if e := s.Gate.AwaitAdmission(ctx, x.lineage.priority); e != nil {
 		return e
 	}
-	x.estimate = requestEstimate(x)
-	if x.keyID == "" {
+	x.Input.estimate = requestEstimate(x)
+	if x.Caller.keyID == "" {
 		return s.entry.reserveSystemBudgets(ctx, x)
 	}
-	ttl := time.Duration(x.named().OverallTimeout) * time.Millisecond
+	ttl := time.Duration(x.Plan.named().OverallTimeout) * time.Millisecond
 	var e *fault.Error
-	admitted := x.AdmissionAuthority(x.authority)
-	x.lease, e = s.Admission.ReserveKeyCosted(ctx, &admitted, x.clientSurface(), quota.KeyReservationEstimate(x.estimate, s.plan.dispatchableAttempts(x)), ttl, s.plan.costReservation(x, x.authority), x.limitRoute())
+	admitted := x.AdmissionAuthority(x.Caller.authority)
+	x.Accounting.lease, e = s.Admission.ReserveKeyCosted(ctx, &admitted, x.Identity.clientSurface(), quota.KeyReservationEstimate(x.Input.estimate, s.plan.dispatchableAttempts(x)), ttl, s.plan.costReservation(x, x.Caller.authority), x.limitRoute())
 	return e
 }
 
-func (s *Inference) executeEmbeddingCall(ctx context.Context, x *Call, route *routing.Route, body []byte, authorize func(*routing.Route) *fault.Error) ([]byte, *Outcome, error) {
+func (s *Inference) executeEmbeddingCall(ctx context.Context, x *Run, route *routing.Route, body []byte, authorize func(*routing.Route) *fault.Error) ([]byte, *Outcome, error) {
 	if route.Fidelity.Strict() {
 		codec, _ := registry.Lookup("openai-embeddings")
 		source, err := unary.Parse("openai-embeddings", body, int(s.Config.MaxBodyBytes))
 		if err != nil {
 			return nil, nil, err
 		}
-		x.unary = &unaryCall{source: source, dialect: codec, route: route.Slug}
+		x.model.unary = &unaryCall{source: source, dialect: codec, route: route.Slug}
 		if e := s.plan.prepareUnary(ctx, x); e != nil {
 			return nil, &Outcome{Err: e}, nil
 		}
@@ -261,7 +261,7 @@ func (s *Inference) executeEmbeddingCall(ctx context.Context, x *Call, route *ro
 	if err != nil {
 		return nil, nil, err
 	}
-	x.generation.parsed = parsed
+	x.model.generation.parsed = parsed
 	if e := s.plan.prepare(ctx, x, authorize); e != nil {
 		return nil, &Outcome{Err: e}, nil
 	}

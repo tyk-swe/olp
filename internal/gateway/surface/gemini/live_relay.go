@@ -20,7 +20,7 @@ const liveFrameWriteTimeout = 5 * time.Second
 
 type liveRelay struct {
 	liveSurface
-	x                *kernel.Call
+	x                *kernel.Run
 	p                *kernel.Pin
 	token            string
 	maxBytes         int
@@ -32,7 +32,7 @@ type liveRelay struct {
 	missingTurnUsage bool
 }
 
-func (s liveSurface) relayLive(ctx context.Context, x *kernel.Call, p *kernel.Pin, client, upstream *websocket.Conn, token string, maxBytes int) (*wire.Usage, bool, error) {
+func (s liveSurface) relayLive(ctx context.Context, x *kernel.Run, p *kernel.Pin, client, upstream *websocket.Conn, token string, maxBytes int) (*wire.Usage, bool, error) {
 	st := &liveRelay{liveSurface: s, x: x, p: p, token: token, maxBytes: maxBytes}
 	res := duplex.Run(ctx, duplex.Config{
 		Name:                "gemini live relay",
@@ -43,7 +43,7 @@ func (s liveSurface) relayLive(ctx context.Context, x *kernel.Call, p *kernel.Pi
 		WriteTimeout:        liveFrameWriteTimeout,
 		OnClientFrame:       st.onClientFrame,
 		OnProviderFrame:     st.onProviderFrame,
-		OnProviderDelivered: func() { st.x.Delivered(st.kernel.Now()) },
+		OnProviderDelivered: func() { st.x.Delivered(st.kernel.Entry.Now()) },
 		Reauthorize:         st.reauthorize,
 		ResolveClose:        st.resolveClose,
 	})
@@ -57,7 +57,7 @@ func (st *liveRelay) onClientFrame(kind websocket.MessageType, payload []byte) (
 	if err := gemini.ValidateLiveClientFrame(payload, st.maxBytes); err != nil {
 		return nil, fmt.Errorf("%w: %v", duplex.ErrClientProtocol, err)
 	}
-	if st.x.Strict() {
+	if st.x.Plan.Strict() {
 		st.mu.Lock()
 		st.inFlight = true
 		st.mu.Unlock()
@@ -74,7 +74,7 @@ func (st *liveRelay) onProviderFrame(kind websocket.MessageType, payload []byte)
 		return duplex.FrameAction{}, err
 	}
 	var stopErr error
-	if st.x.Strict() && providerError {
+	if st.x.Plan.Strict() && providerError {
 		stopErr = duplex.ErrProviderError
 	}
 	return duplex.FrameAction{Payload: out, StopErr: stopErr}, nil
@@ -96,16 +96,16 @@ func (st *liveRelay) providerPayload(payload []byte) ([]byte, bool, error) {
 	}
 	out := payload
 	if frame.Kind == "error" {
-		scrubbed, err := fault.RedactNativeFailureDocument(doc, st.x.Sensitive())
+		scrubbed, err := fault.RedactNativeFailureDocument(doc, st.x.Accounting.Sensitive())
 		if err != nil {
 			return nil, false, fmt.Errorf("%w: provider error could not be redacted", duplex.ErrProtocol)
 		}
 		out = scrubbed.Bytes()
 	}
-	if frame.SearchQueries > 0 || (st.x.Strict() && (frame.Kind == "serverContent" || frame.Kind == "toolCall")) {
+	if frame.SearchQueries > 0 || (st.x.Plan.Strict() && (frame.Kind == "serverContent" || frame.Kind == "toolCall")) {
 		st.mu.Lock()
 		st.ground += frame.SearchQueries
-		if st.x.Strict() && (frame.Kind == "serverContent" || frame.Kind == "toolCall") {
+		if st.x.Plan.Strict() && (frame.Kind == "serverContent" || frame.Kind == "toolCall") {
 			st.inFlight = !frame.TurnComplete
 		}
 		st.mu.Unlock()
@@ -164,11 +164,11 @@ func (st *liveRelay) resolveClose(first duplex.Result) (websocket.StatusCode, er
 	st.mu.Unlock()
 	err := first.FirstErr
 	code := websocket.CloseStatus(err)
-	if st.x.Strict() && first.FromProvider && pending && (code == websocket.StatusNormalClosure || code == websocket.StatusGoingAway) {
+	if st.x.Plan.Strict() && first.FromProvider && pending && (code == websocket.StatusNormalClosure || code == websocket.StatusGoingAway) {
 		err = fmt.Errorf("%w: %v", duplex.ErrIncomplete, err)
 		code = websocket.StatusInternalError
 	}
-	if st.x.Strict() && errors.Is(err, duplex.ErrProviderError) {
+	if st.x.Plan.Strict() && errors.Is(err, duplex.ErrProviderError) {
 		code = websocket.StatusInternalError
 	}
 	if code < 0 {
@@ -180,7 +180,7 @@ func (st *liveRelay) resolveClose(first duplex.Result) (websocket.StatusCode, er
 func (st *liveRelay) finalize(res duplex.Result) (*wire.Usage, bool, error) {
 	st.mu.Lock()
 	defer st.mu.Unlock()
-	if st.x.Strict() && !errors.Is(res.FirstErr, context.DeadlineExceeded) {
+	if st.x.Plan.Strict() && !errors.Is(res.FirstErr, context.DeadlineExceeded) {
 		if res.ClientFailed && (res.FromProvider || res.SourceClosed && (st.inFlight || res.DeliveryFailed)) {
 			return st.observed, false, fmt.Errorf("%w: %v", duplex.ErrClientClosed, res.FirstErr)
 		}

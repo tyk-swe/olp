@@ -233,7 +233,7 @@ type SurfaceStores struct {
 }
 
 // RegisterGateway is set from assembly_test.go, which may import the assembly while this package may not.
-var RegisterGateway func(*Server, SurfaceStores, *http.ServeMux)
+var RegisterGateway func(Assembly, SurfaceStores, *http.ServeMux)
 
 type harness struct {
 	stores   SurfaceStores
@@ -241,7 +241,7 @@ type harness struct {
 	rt       *fakeRuntime
 	mock     *mock
 	sink     *envelopes
-	gateway  *Server
+	gateway  Assembly
 	server   *httptest.Server
 	keyID    string
 	slotA    string

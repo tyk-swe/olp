@@ -655,13 +655,13 @@ func TestStrictPreparationKeepsTargetsAndSourcesSeparate(t *testing.T) {
 			if native {
 				family = wire.Embeddings
 			}
-			x := &Call{request: request{release: h.rt.release}.identify(family, "", "", ""), callWork: callWork{routeLeg: routeLeg{Route: &route}}}
-			x.authority = h.rt.keys[fullKey]
+			x := &Run{Identity: Identity{release: h.rt.release}.identify(family, "", "", ""), Plan: RoutePlan{Leg: RouteLeg{Route: &route}}}
+			x.Caller.authority = h.rt.keys[fullKey]
 			for _, text := range []string{"first", "second"} {
 				body := []byte(fmt.Sprintf(`{"model":%q,"messages":[{"role":"user","content":%q}]}`, routeSlug, text))
 				if native {
 					body = []byte(fmt.Sprintf(`{"model":%q,"input":%q}`, routeSlug, text))
-					if x.unary == nil {
+					if x.model.unary == nil {
 						selected, err := h.gateway.Inference.selectUnary(x, wire.Embeddings, "", body, "", "")
 						if err != nil || !selected {
 							t.Fatalf("select operation = %t, error = %v", selected, err)
@@ -671,30 +671,30 @@ func TestStrictPreparationKeepsTargetsAndSourcesSeparate(t *testing.T) {
 						if err != nil {
 							t.Fatal(err)
 						}
-						x.unary.source = source
+						x.model.unary.source = source
 					}
 				} else {
 					parsed, err := protocols.Parse(wire.Chat, body, routeSlug)
 					if err != nil {
 						t.Fatal(err)
 					}
-					x.generation.parsed = parsed
+					x.model.generation.parsed = parsed
 				}
-				if _, err := x.prepareCandidate(&provider, target.ID, target.ProviderModel); err != nil {
+				if _, err := x.preparation().prepareCandidate(&provider, target.ID, target.ProviderModel); err != nil {
 					t.Fatal(err)
 				}
-				if _, err := x.prepareCandidate(&provider, "missing-target", target.ProviderModel); err == nil {
+				if _, err := x.preparation().prepareCandidate(&provider, "missing-target", target.ProviderModel); err == nil {
 					t.Fatal("a target without a compiled contract reused another target's preparation")
 				}
 				var preparedBody []byte
 				if native {
-					plan, err := x.unaryPlan(&provider, target.ID, target.ProviderModel)
+					plan, err := x.preparation().unaryPlan(&provider, target.ID, target.ProviderModel)
 					if err != nil {
 						t.Fatal(err)
 					}
 					preparedBody = plan.Body()
 				} else {
-					prepared, err := x.generationRequest(&provider, target.ID, target.ProviderModel)
+					prepared, err := x.preparation().generationRequest(&provider, target.ID, target.ProviderModel)
 					if err != nil {
 						t.Fatal(err)
 					}

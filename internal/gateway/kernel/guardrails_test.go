@@ -276,7 +276,7 @@ func TestToolGuardrailEvaluationReachesConfiguredEvaluator(t *testing.T) {
 	}
 
 	evaluate := func(text string) (guardrails.Result, error) {
-		return h.gateway.GuardrailEvaluator().EvaluateToolGuardrails(t.Context(), *authority, h.rt.release, engine, "0192cf87-d4ab-7f2e-a8b1-c2d3e4f50901", guardrail.Input, []guardrails.Segment{{ID: "arguments", Kind: "tool_call", ToolName: "t_alias", Text: text}}, &guardrails.Masking{})
+		return h.gateway.Inference.GuardrailEvaluator().EvaluateToolGuardrails(t.Context(), *authority, h.rt.release, engine, "0192cf87-d4ab-7f2e-a8b1-c2d3e4f50901", guardrail.Input, []guardrails.Segment{{ID: "arguments", Kind: "tool_call", ToolName: "t_alias", Text: text}}, &guardrails.Masking{})
 	}
 	passed, err := evaluate(`{"query":"hello"}`)
 	if err != nil || len(passed.Decisions) != 1 || passed.Decisions[0].Outcome != "passed" {
@@ -306,14 +306,14 @@ func TestPreparationRetainsFailedGuardrailEvidenceWithoutReevaluation(t *testing
 	if err != nil {
 		t.Fatal(err)
 	}
-	x := &Call{request: request{}.identify(wire.Chat, "", "", ""), callWork: callWork{routeLeg: routeLeg{Route: &route}, generation: generationCall{parsed: parsed}}}
-	x.request.release = h.rt.release
-	x.authority = h.rt.keys[fullKey]
-	x.keyID = h.keyID
+	x := &Run{Identity: Identity{}.identify(wire.Chat, "", "", ""), Plan: RoutePlan{Leg: RouteLeg{Route: &route}}, model: modelInput{generation: generationCall{parsed: parsed}}}
+	x.Identity.release = h.rt.release
+	x.Caller.authority = h.rt.keys[fullKey]
+	x.Caller.keyID = h.keyID
 	if failure := h.gateway.Inference.bindGuardrails(t.Context(), x); failure != nil {
 		t.Fatal(failure)
 	}
-	if _, err := x.prepareCandidate(&provider, target.ID, target.ProviderModel); err == nil {
+	if _, err := x.preparation().prepareCandidate(&provider, target.ID, target.ProviderModel); err == nil {
 		t.Fatal("flagged input was admitted")
 	}
 	fact := &events.AttemptFact{TargetID: target.ID, ProviderID: provider.ID, ProviderRevisionID: provider.RevisionID, UpstreamModel: target.ProviderModel}
@@ -727,7 +727,7 @@ func TestModelGuardrailDeduplicationAuthorizationRecursionAndPlayground(t *testi
 		}
 		reg := h.rt.release.Snapshot().Clone().Guardrails
 		pinned := guardrails.Pinned{Policy: reg.Policies["eval-pol"], Definitions: reg.Definitions}
-		res, err := h.gateway.GuardrailEvaluator().EvaluateGuardrails(req, guardeval.Member{UserID: "member-1", Admit: func(*routing.Route) *fault.Error { return nil }}, pinned, guardrails.Application{
+		res, err := h.gateway.Inference.GuardrailEvaluator().EvaluateGuardrails(req, guardeval.Member{UserID: "member-1", Admit: func(*routing.Route) *fault.Error { return nil }}, pinned, guardrails.Application{
 			PolicyRevisionID: "eval-pol", Phase: guardrail.Input, Segments: []guardrails.Segment{{ID: "s0", Text: "safe"}},
 		})
 		if err != nil || len(res.Decisions) != 1 || res.Decisions[0].Outcome != guardrail.Passed {
@@ -803,7 +803,7 @@ func TestGuardrailBatchCorrelatesEachRequestWithTheManagementTrace(t *testing.T)
 	}()
 	handler := tracing.Middleware("installation")(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusAccepted)
-		_, err := h.gateway.GuardrailEvaluator().EvaluateGuardrailsBatch(r, guardeval.Member{UserID: "member-1"}, []guardrails.PinnedApplication{item, item})
+		_, err := h.gateway.Inference.GuardrailEvaluator().EvaluateGuardrailsBatch(r, guardeval.Member{UserID: "member-1"}, []guardrails.PinnedApplication{item, item})
 		if err != nil {
 			t.Fatal(err)
 		}

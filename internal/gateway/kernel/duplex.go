@@ -41,8 +41,8 @@ func (p *streamContextPeer) CloseNow() error {
 
 type DuplexOpener func(ctx context.Context, auth *transport.Auth, cfg connectors.Config, secret []byte, client *http.Client) (DuplexPeer, egress.Sensitive, error)
 
-func (s *Sessions) DialCustomDuplex(ctx context.Context, x *Call, p *Pin, endpoint string, open DuplexOpener, classifyErr func(error) (string, *fault.Error)) (DuplexPeer, *fault.Error) {
-	fact := s.settle.newFact(x, p.Attempt, p.Slot, len(x.facts)+1, &p.Provider)
+func (s *Sessions) DialCustomDuplex(ctx context.Context, x *Run, p *Pin, endpoint string, open DuplexOpener, classifyErr func(error) (string, *fault.Error)) (DuplexPeer, *fault.Error) {
+	fact := s.settle.newFact(x, p.Attempt, p.Slot, len(x.Accounting.facts)+1, &p.Provider)
 	fact.Mode = "realtime"
 	if p.Hold != nil {
 		fact.Budgets = p.Hold.budgets
@@ -51,7 +51,7 @@ func (s *Sessions) DialCustomDuplex(ctx context.Context, x *Call, p *Pin, endpoi
 		fact.Class = class
 		fact.Duration = s.Now().Sub(fact.StartedAt)
 		fact.RecordEvidence(false)
-		x.facts = append(x.facts, fact)
+		x.Accounting.facts = append(x.Accounting.facts, fact)
 		return nil, e
 	}
 	if _, err := s.Egress.ValidateEndpoint(endpoint); err != nil {
@@ -74,30 +74,30 @@ func (s *Sessions) DialCustomDuplex(ctx context.Context, x *Call, p *Pin, endpoi
 	}
 	fact.Duration = s.Now().Sub(fact.StartedAt)
 	fact.RecordEvidence(true)
-	x.facts = append(x.facts, fact)
-	x.dispatched = true
+	x.Accounting.facts = append(x.Accounting.facts, fact)
+	x.Accounting.dispatched = true
 	if p.Hold != nil {
-		x.holds.Spend(p.Hold.budgets, x.attemptBounds(p.Attempt))
+		x.Accounting.holds.Spend(p.Hold.budgets, x.attemptBounds(p.Attempt))
 	}
 	return &streamContextPeer{DuplexPeer: peer, cancel: cancel}, nil
 }
 
-func (s *Sessions) openCustomDuplex(ctx context.Context, x *Call, p *Pin, open DuplexOpener) (DuplexPeer, error) {
+func (s *Sessions) openCustomDuplex(ctx context.Context, x *Run, p *Pin, open DuplexOpener) (DuplexPeer, error) {
 	secret, err := s.services.slotSecret(ctx, x, p.Slot, &p.Provider, p.Model)
 	if err != nil {
 		return nil, err
 	}
-	client, err := s.services.providerClient(ctx, x.request.release, &p.Provider, p.Slot)
+	client, err := s.services.providerClient(ctx, x.Identity.release, &p.Provider, p.Slot)
 	if err != nil {
 		return nil, err
 	}
 	peer, applied, err := open(ctx, s.auth, p.Provider.Connector(), secret, client)
-	x.sensitive.Include(applied)
+	x.Accounting.sensitive.Include(applied)
 	return peer, err
 }
 
-func (s *Sessions) RealtimeDial(ctx context.Context, x *Call, p *Pin, endpoint string) (*websocket.Conn, *fault.Error) {
-	fact := s.settle.newFact(x, p.Attempt, p.Slot, len(x.facts)+1, &p.Provider)
+func (s *Sessions) RealtimeDial(ctx context.Context, x *Run, p *Pin, endpoint string) (*websocket.Conn, *fault.Error) {
+	fact := s.settle.newFact(x, p.Attempt, p.Slot, len(x.Accounting.facts)+1, &p.Provider)
 	fact.Mode = "realtime"
 	state := attemptState{parent: ctx, classifier: upstream.Classifier{Declared: p.Provider.Connector().Classification()}}
 	ctx = httptrace.WithClientTrace(ctx, state.trace())
@@ -107,9 +107,9 @@ func (s *Sessions) RealtimeDial(ctx context.Context, x *Call, p *Pin, endpoint s
 	finish := func(class string, e *fault.Error) *fault.Error {
 		fact.Class = class
 		fact.Duration = s.Now().Sub(fact.StartedAt)
-		x.dispatched = x.dispatched || state.dispatched.Load()
+		x.Accounting.dispatched = x.Accounting.dispatched || state.dispatched.Load()
 		fact.RecordEvidence(state.evidence().Acceptance().Unresolved())
-		x.facts = append(x.facts, fact)
+		x.Accounting.facts = append(x.Accounting.facts, fact)
 		return e
 	}
 	prep, setupClass, setupErr := s.prepareWebSocketDial(ctx, x, p, endpoint)
@@ -120,9 +120,9 @@ func (s *Sessions) RealtimeDial(ctx context.Context, x *Call, p *Pin, endpoint s
 	if resp != nil {
 		state.dispatched.Store(true)
 	}
-	x.dispatched = x.dispatched || state.dispatched.Load()
+	x.Accounting.dispatched = x.Accounting.dispatched || state.dispatched.Load()
 	if state.dispatched.Load() && p.Hold != nil {
-		x.holds.Spend(p.Hold.budgets, x.attemptBounds(p.Attempt))
+		x.Accounting.holds.Spend(p.Hold.budgets, x.attemptBounds(p.Attempt))
 	}
 	if err != nil {
 		status := 0
@@ -131,7 +131,7 @@ func (s *Sessions) RealtimeDial(ctx context.Context, x *Call, p *Pin, endpoint s
 		}
 		fact.Status = status
 		state.status = status
-		nativeError := x.redacted(upstreamResponseError(resp))
+		nativeError := x.Accounting.redacted(upstreamResponseError(resp))
 		evidence := state.evidence()
 		evidence.Error, evidence.Interrupted, evidence.Err = nativeError, ctx.Err(), err
 		outcome := state.classifier.Classify(evidence)
@@ -148,16 +148,16 @@ func (s *Sessions) RealtimeDial(ctx context.Context, x *Call, p *Pin, endpoint s
 	fact.Committed = true
 	fact.Duration = s.Now().Sub(fact.StartedAt)
 	fact.RecordEvidence(true)
-	x.facts = append(x.facts, fact)
+	x.Accounting.facts = append(x.Accounting.facts, fact)
 	return conn, nil
 }
 
-func (s *Sessions) EndRelay(x *Call) {
-	fact := x.LastAttemptFact()
+func (s *Sessions) EndRelay(x *Run) {
+	fact := x.Accounting.LastAttemptFact()
 	fact.Duration = s.Now().Sub(fact.StartedAt)
 }
 
-func (x *Call) MarkLastAttemptUncertain(class string) {
+func (x *Accounting) MarkLastAttemptUncertain(class string) {
 	fact := x.LastAttemptFact()
 	if fact == nil {
 		return
@@ -168,8 +168,8 @@ func (x *Call) MarkLastAttemptUncertain(class string) {
 	}
 }
 
-func (s *Sessions) ReauthorizeDuplexSession(ctx context.Context, x *Call, token string, p *Pin) (string, error) {
-	check := s.checkSessionAuthority(ctx, x, token, x.Authority().ID, p)
+func (s *Sessions) ReauthorizeDuplexSession(ctx context.Context, x *Run, token string, p *Pin) (string, error) {
+	check := s.checkSessionAuthority(ctx, x, token, x.Caller.Authority().ID, p)
 	switch check.Status {
 	case sessionAuthorized:
 		return "", nil
@@ -188,34 +188,34 @@ type DuplexRelayFaults struct {
 	Authority      *fault.Error
 }
 
-func FinishDuplexRelay(x *Call, usageRecord *wire.Usage, usageComplete bool, relayErr error, faults DuplexRelayFaults) (int, *Outcome) {
-	class, cancelled := classifyDuplexRelayError(x.Strict(), relayErr)
-	recordDuplexRelayFact(x.LastAttemptFact(), usageRecord, usageComplete, relayErr, class)
+func FinishDuplexRelay(x *Run, usageRecord *wire.Usage, usageComplete bool, relayErr error, faults DuplexRelayFaults) (int, *Outcome) {
+	class, cancelled := classifyDuplexRelayError(x.Plan.Strict(), relayErr)
+	recordDuplexRelayFact(x.Accounting.LastAttemptFact(), usageRecord, usageComplete, relayErr, class)
 	if relayErr == nil {
-		if x.Strict() {
+		if x.Plan.Strict() {
 			return http.StatusSwitchingProtocols, &Outcome{Committed: true}
 		}
 		return http.StatusOK, &Outcome{Committed: true}
 	}
-	x.Failure = faults.Incomplete
-	if !x.Strict() {
+	x.Accounting.Failure = faults.Incomplete
+	if !x.Plan.Strict() {
 		return http.StatusBadGateway, nil
 	}
 	switch {
 	case errors.Is(relayErr, duplex.ErrProviderError):
-		x.Failure = faults.ProviderError
+		x.Accounting.Failure = faults.ProviderError
 	case errors.Is(relayErr, duplex.ErrProtocol):
-		x.Failure = faults.Protocol
+		x.Accounting.Failure = faults.Protocol
 	case errors.Is(relayErr, duplex.ErrClientProtocol):
-		x.Failure = faults.ClientProtocol
+		x.Accounting.Failure = faults.ClientProtocol
 	case errors.Is(relayErr, duplex.ErrAuthority):
-		x.Failure = faults.Authority
+		x.Accounting.Failure = faults.Authority
 	case class == ClassCancelled:
-		x.Failure = ClassFailure(ClassCancelled)
+		x.Accounting.Failure = ClassFailure(ClassCancelled)
 	case class == ClassTimeout:
-		x.Failure = ClassFailure(ClassTimeout)
+		x.Accounting.Failure = ClassFailure(ClassTimeout)
 	}
-	return http.StatusSwitchingProtocols, &Outcome{Err: x.Failure, Committed: true, Cancelled: cancelled}
+	return http.StatusSwitchingProtocols, &Outcome{Err: x.Accounting.Failure, Committed: true, Cancelled: cancelled}
 }
 
 func classifyDuplexRelayError(strict bool, relayErr error) (string, bool) {
@@ -282,7 +282,7 @@ type preparedWebSocket struct {
 	headers http.Header
 }
 
-func (s *Sessions) prepareWebSocketDial(ctx context.Context, x *Call, p *Pin, endpoint string) (preparedWebSocket, string, *fault.Error) {
+func (s *Sessions) prepareWebSocketDial(ctx context.Context, x *Run, p *Pin, endpoint string) (preparedWebSocket, string, *fault.Error) {
 	probe, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 	if err != nil {
 		return preparedWebSocket{}, ClassConnect, fault.ServerError(http.StatusBadGateway, "upstream_error", "The provider address could not be resolved.")
@@ -290,14 +290,14 @@ func (s *Sessions) prepareWebSocketDial(ctx context.Context, x *Call, p *Pin, en
 	if err := s.services.applySlotCredential(ctx, x, probe, p.Provider.Connector(), p.Slot, nil, &p.Provider, p.Model); err != nil {
 		return preparedWebSocket{}, ClassCredential, fault.ServerError(http.StatusBadGateway, "upstream_error", "The provider credential could not be applied.")
 	}
-	client, err := s.services.providerClient(ctx, x.request.release, &p.Provider, p.Slot)
+	client, err := s.services.providerClient(ctx, x.Identity.release, &p.Provider, p.Slot)
 	if err != nil {
 		return preparedWebSocket{}, ClassCredential, fault.ServerError(http.StatusBadGateway, "upstream_error", "The provider network credential is unavailable.")
 	}
 	return preparedWebSocket{url: probe.URL.String(), client: client, headers: probe.Header.Clone()}, "", nil
 }
 
-func (s *Sessions) DialPinnedWebSocket(ctx context.Context, x *Call, p *Pin, endpoint string, readLimit int64) (*websocket.Conn, *fault.Error) {
+func (s *Sessions) DialPinnedWebSocket(ctx context.Context, x *Run, p *Pin, endpoint string, readLimit int64) (*websocket.Conn, *fault.Error) {
 	prep, _, setupErr := s.prepareWebSocketDial(ctx, x, p, endpoint)
 	if setupErr != nil {
 		return nil, setupErr
@@ -312,7 +312,7 @@ func (s *Sessions) DialPinnedWebSocket(ctx context.Context, x *Call, p *Pin, end
 	return conn, nil
 }
 
-func (s *Sessions) DoPinnedAuxPost(ctx context.Context, x *Call, p *Pin, endpoint string) (int, error) {
+func (s *Sessions) DoPinnedAuxPost(ctx context.Context, x *Run, p *Pin, endpoint string) (int, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, nil)
 	if err != nil {
 		return 0, err
@@ -321,7 +321,7 @@ func (s *Sessions) DoPinnedAuxPost(ctx context.Context, x *Call, p *Pin, endpoin
 	if err := s.services.applySlotCredential(ctx, x, req, p.Provider.Connector(), p.Slot, nil, &p.Provider, p.Model); err != nil {
 		return 0, err
 	}
-	client, err := s.services.providerClient(ctx, x.request.release, &p.Provider, p.Slot)
+	client, err := s.services.providerClient(ctx, x.Identity.release, &p.Provider, p.Slot)
 	if err != nil {
 		return 0, err
 	}
@@ -336,7 +336,7 @@ func (s *Sessions) DoPinnedAuxPost(ctx context.Context, x *Call, p *Pin, endpoin
 
 type SessionAttempt struct {
 	server *Sessions
-	x      *Call
+	x      *Run
 	fact   events.AttemptFact
 }
 
@@ -344,7 +344,7 @@ func (a *SessionAttempt) Fail(class string) {
 	a.fact.Class = class
 	a.fact.RecordEvidence(true)
 	a.fact.Duration = a.server.Now().Sub(a.fact.StartedAt)
-	a.x.facts = append(a.x.facts, a.fact)
+	a.x.Accounting.facts = append(a.x.Accounting.facts, a.fact)
 }
 
 func (a *SessionAttempt) Accept() {
@@ -355,7 +355,7 @@ func (a *SessionAttempt) Accept() {
 	}
 	a.fact.Duration = a.server.Now().Sub(a.fact.StartedAt)
 	a.fact.RecordEvidence(true)
-	a.x.facts = append(a.x.facts, a.fact)
+	a.x.Accounting.facts = append(a.x.Accounting.facts, a.fact)
 }
 
 type SessionCreateResult struct {
@@ -365,8 +365,8 @@ type SessionCreateResult struct {
 	Exposure bool
 }
 
-func (s *Sessions) BeginSessionCreate(ctx, createCtx context.Context, x *Call, p *Pin, mode, endpoint, contentType, accept string, body []byte) (SessionCreateResult, *fault.Error) {
-	fact := s.settle.newFact(x, p.Attempt, p.Slot, len(x.facts)+1, &p.Provider)
+func (s *Sessions) BeginSessionCreate(ctx, createCtx context.Context, x *Run, p *Pin, mode, endpoint, contentType, accept string, body []byte) (SessionCreateResult, *fault.Error) {
+	fact := s.settle.newFact(x, p.Attempt, p.Slot, len(x.Accounting.facts)+1, &p.Provider)
 	fact.Mode = mode
 	if p.Hold != nil {
 		fact.Budgets = p.Hold.budgets
@@ -384,7 +384,7 @@ func (s *Sessions) BeginSessionCreate(ctx, createCtx context.Context, x *Call, p
 		s.recordSessionFailure(x, fact, ClassCredential)
 		return SessionCreateResult{}, fault.ServerError(http.StatusBadGateway, "upstream_error", "The provider credential could not be applied.")
 	}
-	client, err := s.services.providerClient(ctx, x.request.release, &p.Provider, p.Slot)
+	client, err := s.services.providerClient(ctx, x.Identity.release, &p.Provider, p.Slot)
 	if err != nil {
 		s.recordSessionFailure(x, fact, ClassCredential)
 		return SessionCreateResult{}, fault.ServerError(http.StatusBadGateway, "upstream_error", "The provider network credential is unavailable.")
@@ -394,9 +394,9 @@ func (s *Sessions) BeginSessionCreate(ctx, createCtx context.Context, x *Call, p
 		return SessionCreateResult{}, e
 	}
 	resp, err := client.Do(req)
-	x.dispatched = x.dispatched || state.dispatched.Load() || resp != nil
-	if x.dispatched && p.Hold != nil {
-		x.holds.Spend(p.Hold.budgets, x.attemptBounds(p.Attempt))
+	x.Accounting.dispatched = x.Accounting.dispatched || state.dispatched.Load() || resp != nil
+	if x.Accounting.dispatched && p.Hold != nil {
+		x.Accounting.holds.Spend(p.Hold.budgets, x.attemptBounds(p.Attempt))
 	}
 	if err != nil {
 		return s.classifySessionSendError(x, fact, state)
@@ -404,7 +404,7 @@ func (s *Sessions) BeginSessionCreate(ctx, createCtx context.Context, x *Call, p
 	state.status, fact.Status = resp.StatusCode, resp.StatusCode
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
 		defer func() { _ = resp.Body.Close() }()
-		nativeError := x.redacted(upstreamResponseError(resp))
+		nativeError := x.Accounting.redacted(upstreamResponseError(resp))
 		evidence := state.evidence()
 		evidence.Error = nativeError
 		outcome := state.classifier.Classify(evidence)
@@ -414,19 +414,19 @@ func (s *Sessions) BeginSessionCreate(ctx, createCtx context.Context, x *Call, p
 	return SessionCreateResult{Response: resp, Attempt: &SessionAttempt{server: s, x: x, fact: fact}}, nil
 }
 
-func (s *Sessions) recordSessionFailure(x *Call, fact events.AttemptFact, class string) {
+func (s *Sessions) recordSessionFailure(x *Run, fact events.AttemptFact, class string) {
 	fact.Class = class
 	fact.Duration = s.Now().Sub(fact.StartedAt)
 	fact.RecordEvidence(false)
-	x.facts = append(x.facts, fact)
+	x.Accounting.facts = append(x.Accounting.facts, fact)
 }
 
-func (s *Sessions) classifySessionSendError(x *Call, fact events.AttemptFact, state *attemptState) (SessionCreateResult, *fault.Error) {
+func (s *Sessions) classifySessionSendError(x *Run, fact events.AttemptFact, state *attemptState) (SessionCreateResult, *fault.Error) {
 	dispatched := state.dispatched.Load()
 	rejected := state.classifier.Classify(state.evidence()).Acceptance == upstream.NotSent
 	fact.Class = ClassConnect
 	fact.RecordEvidence(dispatched)
 	fact.Duration = s.Now().Sub(fact.StartedAt)
-	x.facts = append(x.facts, fact)
+	x.Accounting.facts = append(x.Accounting.facts, fact)
 	return SessionCreateResult{Rejected: rejected, Exposure: dispatched}, fault.ServerError(http.StatusBadGateway, "upstream_error", "The provider could not complete the request.")
 }

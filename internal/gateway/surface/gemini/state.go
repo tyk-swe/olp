@@ -4,14 +4,13 @@ import (
 	"net/http"
 
 	"github.com/tyk-swe/olp/internal/gateway/batch"
-	"github.com/tyk-swe/olp/internal/gateway/kernel"
 	"github.com/tyk-swe/olp/internal/gateway/surface/resourcehttp"
 	"github.com/tyk-swe/olp/internal/platform/staging"
 	"github.com/tyk-swe/olp/internal/resources"
 )
 
 type stateSurface struct {
-	kernel     *kernel.Server
+	kernel     Dependencies
 	pinned     *resourcehttp.Service
 	store      *resources.Store
 	gemini     *resources.GeminiStore
@@ -20,7 +19,7 @@ type stateSurface struct {
 	lineDigest func(string) ([]byte, bool)
 }
 
-func newStateSurface(k *kernel.Server, service *resourcehttp.Service, store *resources.Store, gemini *resources.GeminiStore, contracts *resources.ContractStore, spool *staging.Spool, digester batch.Digester) stateSurface {
+func newStateSurface(k Dependencies, service *resourcehttp.Service, store *resources.Store, gemini *resources.GeminiStore, contracts *resources.ContractStore, spool *staging.Spool, digester batch.Digester) stateSurface {
 	return stateSurface{
 		kernel: k, pinned: service,
 		store:      store,

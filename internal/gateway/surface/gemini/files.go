@@ -23,9 +23,9 @@ import (
 	"github.com/tyk-swe/olp/internal/routing"
 )
 
-func (s stateSurface) gates(ctx context.Context, x *kernel.Call, authority keyauthority.Authority, p *kernel.Pin, route *routing.Route, newWork bool) *fault.Error {
+func (s stateSurface) gates(ctx context.Context, x *kernel.Run, authority keyauthority.Authority, p *kernel.Pin, route *routing.Route, newWork bool) *fault.Error {
 	if newWork {
-		if err := s.kernel.Services.UnboundedPinLimits(x.AdmissionAuthority(authority), p, route); err != nil {
+		if err := s.kernel.Limits(x.AdmissionAuthority(authority), p, route); err != nil {
 			return err
 		}
 		if err := x.GuardrailSurfaceGate(route); err != nil {
@@ -96,7 +96,7 @@ func (s stateSurface) fileCall(w http.ResponseWriter, r *http.Request, use pinne
 }
 
 func (s stateSurface) getFile(w http.ResponseWriter, r *http.Request) {
-	s.fileCall(w, r, pinned.RetainedRetrieval, func(ctx context.Context, x *kernel.Call, _ keyauthority.Authority, res *resources.Resource, p *kernel.Pin) *fault.Error {
+	s.fileCall(w, r, pinned.RetainedRetrieval, func(ctx context.Context, x *kernel.Run, _ keyauthority.Authority, res *resources.Resource, p *kernel.Pin) *fault.Error {
 		body, exchange, e := s.pinned.ReadPinnedResource(ctx, x, p, resourcehttp.PinnedResourceRequest{
 			Method: http.MethodGet, Path: "files/" + url.PathEscape(res.UpstreamID),
 			AddressMessage: "The Gemini file address could not be resolved.", ReadMessage: "The Gemini file response could not be read.",
@@ -141,7 +141,7 @@ func (s stateSurface) getFile(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s stateSurface) deleteFile(w http.ResponseWriter, r *http.Request) {
-	s.fileCall(w, r, pinned.RetainedHousekeeping, func(ctx context.Context, x *kernel.Call, _ keyauthority.Authority, res *resources.Resource, p *kernel.Pin) *fault.Error {
+	s.fileCall(w, r, pinned.RetainedHousekeeping, func(ctx context.Context, x *kernel.Run, _ keyauthority.Authority, res *resources.Resource, p *kernel.Pin) *fault.Error {
 		if res.ParentID != nil {
 			if err := s.pinned.RequireBatchEvidenceSettled(ctx, *res.ParentID); err != nil {
 				return err
@@ -196,18 +196,18 @@ func (s stateSurface) downloadFile(w http.ResponseWriter, r *http.Request) {
 	if !ok || action != "download" || localID == "" {
 		x, _, admitted := s.kernel.Entry.StateBegin(w, r, wire.GeminiFile, true)
 		if admitted {
-			defer s.kernel.Gate.Release(r.Context())
+			defer s.kernel.Entry.Gate.Release(r.Context())
 			s.kernel.Entry.Refuse(x, w, fault.NotFoundError("not_found", "Unknown Gemini file action."))
 		}
 		return
 	}
 	r.SetPathValue("name", localID)
-	s.fileCall(w, r, pinned.RetainedRetrieval, func(ctx context.Context, x *kernel.Call, _ keyauthority.Authority, res *resources.Resource, p *kernel.Pin) *fault.Error {
+	s.fileCall(w, r, pinned.RetainedRetrieval, func(ctx context.Context, x *kernel.Run, _ keyauthority.Authority, res *resources.Resource, p *kernel.Pin) *fault.Error {
 		endpoint, err := downloadURL(p.Provider.Connector(), p.Model, res.UpstreamID)
 		if err != nil {
 			return fault.ServerError(http.StatusBadGateway, "upstream_error", "The Gemini download address could not be resolved.")
 		}
-		x.PinnedBinary = true
+		x.Bindings.PinnedBinary = true
 		resp, failure := s.kernel.Retained.PinnedDo(ctx, x, p, http.MethodGet, endpoint, nil, "")
 		if failure != nil {
 			return kernel.UpstreamError(failure)

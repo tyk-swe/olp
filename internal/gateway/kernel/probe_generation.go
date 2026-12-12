@@ -21,30 +21,29 @@ type ProbeAttempt struct {
 }
 
 func (s *Inference) ProbeGeneration(ctx context.Context, release *release.Release, route routing.Route, parsed *wire.Request) ProbeAttempt {
-	x := newCall(s.entry.mintedRequest("", release), parsed.Family, callIdentity{actor: "system"},
-		callLineage{origin: usage.OriginProbe, priority: routing.PriorityLow},
-		callWork{
-			mode:               "unary",
-			historicalSnapshot: release.Snapshot().WithRoute(route),
-			routeLeg:           routeLeg{Route: &route},
-			generation:         generationCall{parsed: parsed},
+	x := newRun(s.entry.mintedRequest("", release), parsed.Family, Principal{actor: "system"},
+		lineage{origin: usage.OriginProbe, priority: routing.PriorityLow},
+		initialPlan{
+			mode:  "unary",
+			plan:  RoutePlan{historicalSnapshot: release.Snapshot().WithRoute(route), Leg: RouteLeg{Route: &route}},
+			model: modelInput{generation: generationCall{parsed: parsed}},
 		})
 	x.bind(inferencePlanner, nil, true)
 	defer s.settle.SettleAdmission(ctx, x)
 	if e := s.plan.planInference(ctx, x); e != nil {
 		return ProbeAttempt{Unplanned: e}
 	}
-	x.budget, x.allowance = 1, 1
+	x.Plan.Leg.budget, x.Plan.Budget.allowance = 1, 1
 	if e := s.entry.reserveSystemBudgets(ctx, x); e != nil {
 		s.settle.Finish(x, &Outcome{Err: e}, e.Status)
 		return ProbeAttempt{}
 	}
 	out := s.execute(ctx, x)
 	s.settle.Finish(x, out, cmp.Or(errorStatus(out.Err), 200))
-	if !x.dispatched || len(x.facts) == 0 {
+	if !x.Accounting.dispatched || len(x.Accounting.facts) == 0 {
 		return ProbeAttempt{}
 	}
-	fact := x.facts[len(x.facts)-1]
+	fact := x.Accounting.facts[len(x.Accounting.facts)-1]
 	return ProbeAttempt{Reached: true, Failed: out.Err != nil, Class: fact.Class, Latency: fact.Duration}
 }
 

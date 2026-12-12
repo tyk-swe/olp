@@ -13,15 +13,15 @@ type DelegationReauthenticator interface {
 	ReauthenticateDelegation(context.Context, string, string) (*keyauthority.Authority, error)
 }
 
-func (s *Sessions) sessionAuthorityValue(ctx context.Context, x *Call, token, keyID string) (*keyauthority.Authority, bool) {
+func (s *Sessions) sessionAuthorityValue(ctx context.Context, x *Run, token, keyID string) (*keyauthority.Authority, bool) {
 	authority, err := s.reauthenticateSession(ctx, x, token)
-	if err != nil || authority == nil || authority.ID != keyID || !authority.Allows("inference", x.Route.Slug, x.Route.ProjectID, s.Now()) || !authority.AllowsEndUser(x.endUserDigest) || (authority.WorkloadIssuerID != nil && authority.EndUserDigest != x.endUserDigest) || !authority.AllowsAttribution(x.attribution) || !authority.AllowsClientIP(x.request.clientIP) {
+	if err != nil || authority == nil || authority.ID != keyID || !authority.Allows("inference", x.Plan.Leg.Route.Slug, x.Plan.Leg.Route.ProjectID, s.Now()) || !authority.AllowsEndUser(x.Caller.endUserDigest) || (authority.WorkloadIssuerID != nil && authority.EndUserDigest != x.Caller.endUserDigest) || !authority.AllowsAttribution(x.Caller.attribution) || !authority.AllowsClientIP(x.Identity.clientIP) {
 		return nil, false
 	}
 	return authority, true
 }
 
-func (s *Sessions) SessionStillAuthorized(ctx context.Context, x *Call, token, keyID string) bool {
+func (s *Sessions) SessionStillAuthorized(ctx context.Context, x *Run, token, keyID string) bool {
 	_, ok := s.sessionAuthorityValue(ctx, x, token, keyID)
 	return ok
 }
@@ -41,7 +41,7 @@ type sessionAuthCheck struct {
 	Err         *fault.Error
 }
 
-func (s *Sessions) checkSessionAuthority(ctx context.Context, x *Call, token, keyID string, p *Pin) sessionAuthCheck {
+func (s *Sessions) checkSessionAuthority(ctx context.Context, x *Run, token, keyID string, p *Pin) sessionAuthCheck {
 	authority, ok := s.sessionAuthorityValue(ctx, x, token, keyID)
 	if !ok {
 		return sessionAuthCheck{Status: sessionAuthorityRevoked}
@@ -49,14 +49,14 @@ func (s *Sessions) checkSessionAuthority(ctx context.Context, x *Call, token, ke
 	if eligibility := s.services.PinEligibility(p); eligibility != routing.Eligible {
 		return sessionAuthCheck{Status: sessionCredentialIneligible, Eligibility: eligibility}
 	}
-	current := authority.WithRequestContext(authority.Attribution, x.endUserDigest)
-	if e := s.services.UnboundedPinLimits(x.AdmissionAuthority(current), p, x.Route); e != nil {
+	current := authority.WithRequestContext(authority.Attribution, x.Caller.endUserDigest)
+	if e := s.services.UnboundedPinLimits(x.AdmissionAuthority(current), p, x.Plan.Leg.Route); e != nil {
 		return sessionAuthCheck{Status: sessionBudgetChanged, Err: e}
 	}
 	return sessionAuthCheck{Status: sessionAuthorized}
 }
 
-func (s *Sessions) SessionAuthority(ctx context.Context, x *Call, token, keyID string, p *Pin) *fault.Error {
+func (s *Sessions) SessionAuthority(ctx context.Context, x *Run, token, keyID string, p *Pin) *fault.Error {
 	check := s.checkSessionAuthority(ctx, x, token, keyID, p)
 	switch check.Status {
 	case sessionAuthorized:
@@ -70,20 +70,20 @@ func (s *Sessions) SessionAuthority(ctx context.Context, x *Call, token, keyID s
 	}
 }
 
-func (s *Sessions) reauthenticateSession(ctx context.Context, x *Call, token string) (*keyauthority.Authority, error) {
-	if x.authority.TaskCapability != nil {
+func (s *Sessions) reauthenticateSession(ctx context.Context, x *Run, token string) (*keyauthority.Authority, error) {
+	if x.Caller.authority.TaskCapability != nil {
 		auth := s.taskAuth
 		if auth == nil {
 			return nil, release.ErrInvalidKey
 		}
 		return auth.AuthenticateTaskCapability(ctx, token)
 	}
-	if x.authority.DelegationAgentID == "" {
+	if x.Caller.authority.DelegationAgentID == "" {
 		return s.Runtime.Authenticate(token)
 	}
 	delegate := s.delegationAuth
 	if delegate == nil {
 		return nil, release.ErrInvalidKey
 	}
-	return delegate.ReauthenticateDelegation(ctx, token, x.request.delegationAssertion)
+	return delegate.ReauthenticateDelegation(ctx, token, x.Identity.delegationAssertion)
 }

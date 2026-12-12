@@ -40,7 +40,7 @@ func (s interactionsSurface) resource(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	defer s.kernel.Gate.Release(r.Context())
+	defer s.kernel.Entry.Gate.Release(r.Context())
 	defer func() {
 		s.kernel.Settle.Finish(t.x, t.end.out, t.end.status)
 		s.kernel.Settle.SettlePinnedAdmission(r.Context(), t.x, t.end.pin)
@@ -113,7 +113,7 @@ func (t turn) retrievalControls() (controls, *fault.Error) {
 	}
 	stream := query.Get("stream") == "true"
 	if stream {
-		t.x.SetMode("streaming")
+		t.x.Input.SetMode("streaming")
 	}
 	resumed := len(query["last_event_id"]) > 0
 	if t.r.Method != http.MethodGet && (len(query["stream"]) > 0 || resumed || len(query["include_input"]) > 0) || resumed && !stream {
@@ -144,11 +144,11 @@ func (t turn) storedInteraction() (stored, *fault.Error) {
 		return stored{}, fault.ServerError(http.StatusConflict, "provider_resource_unavailable", "The Interaction mapping cannot be read.")
 	}
 	found, ok := t.x.Snapshot().FindRoute(resource.RouteSlug)
-	if !ok || !t.authority.Allows("inference", found.Slug, found.ProjectID, t.kernel.Now()) {
+	if !ok || !t.authority.Allows("inference", found.Slug, found.ProjectID, t.kernel.Entry.Now()) {
 		return stored{}, unknownInteraction()
 	}
 	route := &found
-	t.x.Route = route
+	t.x.Plan.Leg.Route = route
 	if e := t.x.GuardrailSurfaceGate(route); e != nil {
 		return stored{}, e
 	}

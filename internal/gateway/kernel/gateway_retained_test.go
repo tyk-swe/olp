@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/tyk-swe/olp/internal/gateway/workflow"
 	"io"
 	"log/slog"
 	"net/http"
@@ -41,7 +40,7 @@ func retainedHarness(t *testing.T, pool *pgxpool.Pool, spool *staging.Spool) *ha
 	})
 }
 
-var RetainedDispatchTest func(*Server, SurfaceStores, http.ResponseWriter, *http.Request, RetainedDispatchRequest) int
+var RetainedDispatchTest func(Assembly, SurfaceStores, http.ResponseWriter, *http.Request, RetainedDispatchRequest) int
 
 func TestInterruptedPinnedExchangeSettlesProbeByAttribution(t *testing.T) {
 	t.Parallel()
@@ -61,7 +60,7 @@ func TestInterruptedPinnedExchangeSettlesProbeByAttribution(t *testing.T) {
 				t.Fatal("could not claim half-open probe")
 			}
 			p.Hold = &dispatchHold{provider: p.Provider.ID, probed: probed}
-			x := &Call{request: request{id: uuid.NewString(), startedAt: time.Now(), release: h.rt.release}.identify(wire.File, "", "", ""), callIdentity: callIdentity{actor: "api_key_resource", keyID: h.keyID}}
+			x := &Run{Identity: Identity{id: uuid.NewString(), startedAt: time.Now(), release: h.rt.release}.identify(wire.File, "", "", ""), Caller: Principal{actor: "api_key_resource", keyID: h.keyID}}
 			response, failure := h.gateway.Retained.PinnedDo(t.Context(), x, p, http.MethodGet, p.Provider.Endpoint+"/files/file-native", nil, "")
 			if failure != nil {
 				t.Fatalf("pinned request failed: %+v", failure)
@@ -86,8 +85,8 @@ func TestPinnedAcknowledgementRequiresFlush(t *testing.T) {
 	h.mock.set("a", status(http.StatusNoContent, ""))
 	p := testPinnedTarget(h, 0)
 	route := routing.Route{Fidelity: routing.RouteFidelity{Mode: routing.FidelityStrict}}
-	x := &Call{request: request{id: uuid.NewString(), startedAt: time.Now(), release: h.rt.release}.identify(wire.GeminiInteractions, "", "", ""), callIdentity: callIdentity{actor: "api_key_resource", keyID: h.keyID}}
-	x.Route = &route
+	x := &Run{Identity: Identity{id: uuid.NewString(), startedAt: time.Now(), release: h.rt.release}.identify(wire.GeminiInteractions, "", "", ""), Caller: Principal{actor: "api_key_resource", keyID: h.keyID}}
+	x.Plan.Leg.Route = &route
 	response, failure := h.gateway.Retained.PinnedDo(t.Context(), x, p, http.MethodDelete, p.Provider.Endpoint+"/interactions/native", nil, "")
 	if failure != nil {
 		t.Fatal(failure.Fault())
@@ -136,7 +135,7 @@ func TestRetainedDeletionSettlesProviderBeforeLocalWrite(t *testing.T) {
 			}
 			p.Hold = &dispatchHold{provider: p.Provider.ID, probed: probed}
 			p.Attempt.Price = rates.NewRoutingPrice(rates.RoutingPrice{Price: rates.Price{PerRequest: new("0.25")}})
-			x := &Call{request: request{id: uuid.NewString(), startedAt: time.Now(), release: h.rt.release}.identify(wire.File, "", "", ""), callIdentity: callIdentity{actor: "api_key_resource", keyID: h.keyID}}
+			x := &Run{Identity: Identity{id: uuid.NewString(), startedAt: time.Now(), release: h.rt.release}.identify(wire.File, "", "", ""), Caller: Principal{actor: "api_key_resource", keyID: h.keyID}}
 			id := uuid.New()
 			resource := &resources.Resource{UUID: id, ID: resources.LocalID(tc.family.Kind, id), Kind: tc.family.Kind, UpstreamID: "resource-native"}
 			var parent *resources.Resource
@@ -187,9 +186,9 @@ func TestRetainedResultPersistenceFailureKeepsProviderProbeAvailable(t *testing.
 	}
 	p.Hold = &dispatchHold{provider: p.Provider.ID, probed: probed}
 	p.Attempt.Price = rates.NewRoutingPrice(rates.RoutingPrice{Price: rates.Price{PerRequest: new("0.25")}})
-	x := &Call{
-		request: request{id: uuid.NewString(), startedAt: time.Now(), release: h.rt.release}.identify(wire.File, "", "", ""), callIdentity: callIdentity{actor: "api_key_resource", keyID: h.keyID},
-		callWork: callWork{retainedAdmission: &pinned.AdmissionPlan{Attempt: p.Attempt}},
+	x := &Run{
+		Identity: Identity{id: uuid.NewString(), startedAt: time.Now(), release: h.rt.release}.identify(wire.File, "", "", ""), Caller: Principal{actor: "api_key_resource", keyID: h.keyID},
+		Bindings: Bindings{retainedAdmission: &pinned.AdmissionPlan{Attempt: p.Attempt}},
 	}
 	id := uuid.New()
 	resource := &resources.Resource{UUID: id, ID: resources.LocalID("vector_store", id), Kind: "vector_store", UpstreamID: "store-native"}
@@ -237,9 +236,9 @@ func TestRetainedListBindingFailureDoesNotSettleProviderSuccess(t *testing.T) {
 	}
 	p.Hold = &dispatchHold{provider: p.Provider.ID, probed: probed}
 	p.Attempt.Price = rates.NewRoutingPrice(rates.RoutingPrice{Price: rates.Price{PerRequest: new("0.25")}})
-	x := &Call{
-		request: request{id: uuid.NewString(), startedAt: time.Now(), release: h.rt.release}.identify(wire.File, "", "", ""), callIdentity: callIdentity{actor: "api_key_resource", keyID: h.keyID},
-		callWork: callWork{retainedAdmission: &pinned.AdmissionPlan{}},
+	x := &Run{
+		Identity: Identity{id: uuid.NewString(), startedAt: time.Now(), release: h.rt.release}.identify(wire.File, "", "", ""), Caller: Principal{actor: "api_key_resource", keyID: h.keyID},
+		Bindings: Bindings{retainedAdmission: &pinned.AdmissionPlan{}},
 	}
 	id := uuid.New()
 	parent := &resources.Resource{UUID: id, ID: resources.LocalID("vector_store", id), Kind: "vector_store", UpstreamID: "store-native", TargetID: p.Target.ID}
@@ -400,7 +399,7 @@ func TestPinnedUnsentReservationRefundsAfterAnotherExchange(t *testing.T) {
 		t.Fatalf("first admission: %+v", first)
 	}
 	sent.Hold = first.hold
-	x := &Call{request: request{id: uuid.NewString(), startedAt: time.Now(), release: h.rt.release}.identify(wire.File, "", "", ""), callIdentity: callIdentity{actor: "api_key_resource", keyID: h.keyID}}
+	x := &Run{Identity: Identity{id: uuid.NewString(), startedAt: time.Now(), release: h.rt.release}.identify(wire.File, "", "", ""), Caller: Principal{actor: "api_key_resource", keyID: h.keyID}}
 	response, failure := h.gateway.Retained.PinnedDo(t.Context(), x, sent, http.MethodGet, sent.Provider.Endpoint, nil, "")
 	if failure != nil {
 		t.Fatalf("first exchange: %+v", failure)
@@ -495,16 +494,16 @@ func TestResourceListsRejectInvalidCursor(t *testing.T) {
 	}
 }
 
-func StagedResponseFixture(t *testing.T, maxBytes int64, response *http.Response) (*Server, *Call, *PinnedResponse) {
+func StagedResponseFixture(t *testing.T, maxBytes int64, response *http.Response) (Assembly, *Run, *PinnedResponse) {
 	t.Helper()
 	h := newHarness(t, Config{MaxResponseBytes: maxBytes})
-	x := &Call{request: request{id: uuid.NewString(), startedAt: time.Now(), release: h.rt.release}.identify(wire.File, "", "", ""), callIdentity: callIdentity{actor: "api_key_resource", keyID: h.keyID}}
+	x := &Run{Identity: Identity{id: uuid.NewString(), startedAt: time.Now(), release: h.rt.release}.identify(wire.File, "", "", ""), Caller: Principal{actor: "api_key_resource", keyID: h.keyID}}
 	exchange := h.gateway.Retained.beginPinned(t.Context(), x, testPinnedTarget(h, 0), http.MethodGet)
 	return h.gateway, x, &PinnedResponse{Response: response, Exchange: exchange}
 }
 
 type RetainedDispatchRequest struct {
-	Call        *Call
+	Call        *Run
 	Pin         *Pin
 	Endpoint    retained.Endpoint
 	Resource    *resources.Resource
@@ -523,24 +522,24 @@ func TestLateRefundCannotReleaseTheNextRequestsAllowance(t *testing.T) {
 		t.Fatal(err)
 	}
 	adm := quota.NewAdmission(limitadmission.NewDurable(runner, nil), nil, nil, slog.New(slog.DiscardHandler))
-	server := (&Core{Log: slog.New(slog.DiscardHandler)}).Server(workflow.Services{})
-	reserve := func() (*Call, error) {
+	settle := &Settlement{Log: slog.New(slog.DiscardHandler)}
+	reserve := func() (*Run, error) {
 		lease, err := adm.Reserve(t.Context(), limitadmission.Request{
 			Lookup: "refundtest", LeaseTTL: time.Minute, Rate: limitadmission.RateLimits{RequestsPerMinute: new(int64(1))},
 		})
-		return &Call{request: request{}.identify(wire.File, "", "", ""), settlement: settlement{lease: lease}}, err
+		return &Run{Identity: Identity{}.identify(wire.File, "", "", ""), Accounting: Accounting{lease: lease}}, err
 	}
 	first, err := reserve()
 	if err != nil {
 		t.Fatal(err)
 	}
-	server.Settle.SettleAdmission(t.Context(), first)
+	settle.SettleAdmission(t.Context(), first)
 	next, err := reserve()
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer server.Settle.SettleAdmission(t.Context(), next)
-	server.Settle.SettleAdmission(t.Context(), first)
+	defer settle.SettleAdmission(t.Context(), next)
+	settle.SettleAdmission(t.Context(), first)
 	_, failure := reserve()
 	if _, ok := errors.AsType[*limits.ExceededError](failure); !ok {
 		t.Fatalf("expected the next request to keep its allowance after duplicate cleanup, got %v", failure)

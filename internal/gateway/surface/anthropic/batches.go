@@ -30,7 +30,7 @@ func (s surface) createBatch(w http.ResponseWriter, r *http.Request) {
 	if !admitted {
 		return
 	}
-	defer s.kernel.Gate.Release(r.Context())
+	defer s.kernel.Entry.Gate.Release(r.Context())
 	body, err := s.pinned.ReadResourceBody(w, r)
 	if err != nil {
 		s.kernel.Entry.Refuse(x, w, err)
@@ -54,8 +54,8 @@ func (s surface) createBatch(w http.ResponseWriter, r *http.Request) {
 		s.kernel.Entry.Refuse(x, w, e)
 		return
 	}
-	if x.Route != nil {
-		route = x.Route
+	if x.Plan.Leg.Route != nil {
+		route = x.Plan.Leg.Route
 	}
 	translated, fileIDs, customIDs, e := validateBatchRequest(body, route.Slug, p.Model, p.Provider.Connector().Model(p.Model))
 	if e != nil {
@@ -72,7 +72,7 @@ func (s surface) createBatch(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := s.kernel.Retained.StateDeadline(r.Context(), route)
 	defer cancel()
 	defer s.kernel.Settle.ResourceSettle(ctx, x, p)
-	if e = s.kernel.Services.UnboundedPinLimits(x.AdmissionAuthority(authority), p, route); e != nil {
+	if e = s.kernel.Limits(x.AdmissionAuthority(authority), p, route); e != nil {
 		s.kernel.Entry.Refuse(x, w, e)
 		return
 	}
@@ -85,7 +85,7 @@ func (s surface) createBatch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if len(fileIDs) > 0 {
-		x.PinnedHeaders = filesHeaders()
+		x.Bindings.PinnedHeaders = filesHeaders()
 	}
 	source, parseErr := oif.ParseJSON(body, oif.Limits{MaxBytes: len(body)})
 	if parseErr != nil {
@@ -145,7 +145,7 @@ func (s surface) bindFiles(ctx context.Context, keyID, routeSlug string, body []
 	return bound, nil
 }
 
-func (s surface) selectPinWithFiles(ctx context.Context, x *kernel.Call, authority keyauthority.Authority, route *routing.Route, body []byte) (*kernel.Pin, []*resources.Resource, *fault.Error) {
+func (s surface) selectPinWithFiles(ctx context.Context, x *kernel.Run, authority keyauthority.Authority, route *routing.Route, body []byte) (*kernel.Pin, []*resources.Resource, *fault.Error) {
 	refs, refErr := batchFileReferences(body)
 	if refErr != nil {
 		return nil, nil, fault.InvalidRequest("invalid_request", "The request contains an invalid file source.", nil)
@@ -175,24 +175,24 @@ func (s surface) selectPinWithFiles(ctx context.Context, x *kernel.Call, authori
 			return nil, nil, fault.InvalidRequest("invalid_request", "Referenced files must share the same provider affinity.", nil)
 		}
 	}
-	x.Route = pinnedRoute
+	x.Plan.Leg.Route = pinnedRoute
 	return p, files, nil
 }
 
-func (s surface) batchCall(w http.ResponseWriter, r *http.Request, use pinned.RetainedUse, op func(context.Context, *kernel.Call, keyauthority.Authority, *resources.Resource, *kernel.Pin) *fault.Error) {
+func (s surface) batchCall(w http.ResponseWriter, r *http.Request, use pinned.RetainedUse, op func(context.Context, *kernel.Run, keyauthority.Authority, *resources.Resource, *kernel.Pin) *fault.Error) {
 	lookup := pinned.ResourceLookup{
 		Kind: resources.KindAnthropicBatch, ID: r.PathValue("id"),
 		Missing: "No message batch with this identifier exists for this key.", Unreadable: "The batch mapping could not be read.",
 	}
-	s.pinned.ServeResource(w, r, wire.AnthropicBatch, true, s.begin, func(ctx context.Context, x *kernel.Call, authority keyauthority.Authority) (resourcehttp.ResourceTarget, *fault.Error) {
+	s.pinned.ServeResource(w, r, wire.AnthropicBatch, true, s.begin, func(ctx context.Context, x *kernel.Run, authority keyauthority.Authority) (resourcehttp.ResourceTarget, *fault.Error) {
 		return s.pinned.ResolveStateResource(ctx, x, authority, lookup, "anthropic", use)
-	}, func(ctx context.Context, x *kernel.Call, authority keyauthority.Authority, target resourcehttp.ResourceTarget) *fault.Error {
+	}, func(ctx context.Context, x *kernel.Run, authority keyauthority.Authority, target resourcehttp.ResourceTarget) *fault.Error {
 		return op(ctx, x, authority, target.Resource, target.Pin)
 	})
 }
 
 func (s surface) batchRequest(w http.ResponseWriter, r *http.Request, use pinned.RetainedUse, method string, cancel bool) {
-	s.batchCall(w, r, use, func(ctx context.Context, x *kernel.Call, _ keyauthority.Authority, res *resources.Resource, p *kernel.Pin) *fault.Error {
+	s.batchCall(w, r, use, func(ctx context.Context, x *kernel.Run, _ keyauthority.Authority, res *resources.Resource, p *kernel.Pin) *fault.Error {
 		path := "messages/batches/" + url.PathEscape(res.UpstreamID)
 		if cancel {
 			path += "/cancel"
@@ -232,7 +232,7 @@ func (s surface) cancelBatch(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s surface) deleteBatch(w http.ResponseWriter, r *http.Request) {
-	s.batchCall(w, r, pinned.RetainedHousekeeping, func(ctx context.Context, x *kernel.Call, _ keyauthority.Authority, res *resources.Resource, p *kernel.Pin) *fault.Error {
+	s.batchCall(w, r, pinned.RetainedHousekeeping, func(ctx context.Context, x *kernel.Run, _ keyauthority.Authority, res *resources.Resource, p *kernel.Pin) *fault.Error {
 		if err := s.pinned.RequireBatchEvidenceSettled(ctx, res.UUID); err != nil {
 			return err
 		}
@@ -247,7 +247,7 @@ func (s surface) deleteBatch(w http.ResponseWriter, r *http.Request) {
 		}
 		defer func() { _ = response.Body.Close() }()
 
-		body, _ := response.ReadBody(s.kernel.Config.MaxResponseBytes)
+		body, _ := response.ReadBody(s.kernel.Entry.Config.MaxResponseBytes)
 		response.Exchange.Complete(kernel.ClassSuccess)
 		commitCtx, stopCommit := refs.CommitContext(ctx)
 		defer stopCommit()
@@ -266,7 +266,7 @@ func (s surface) deleteBatch(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s surface) batchResults(w http.ResponseWriter, r *http.Request) {
-	s.batchCall(w, r, pinned.RetainedRetrieval, func(ctx context.Context, x *kernel.Call, _ keyauthority.Authority, res *resources.Resource, p *kernel.Pin) *fault.Error {
+	s.batchCall(w, r, pinned.RetainedRetrieval, func(ctx context.Context, x *kernel.Run, _ keyauthority.Authority, res *resources.Resource, p *kernel.Pin) *fault.Error {
 		endpoint, err := kernel.ResourceURL(p.Provider.Connector(), p.Model, "messages/batches/"+url.PathEscape(res.UpstreamID)+"/results", nil)
 		if err != nil {
 			return fault.ServerError(http.StatusBadGateway, "upstream_error", "The provider address could not be resolved.")

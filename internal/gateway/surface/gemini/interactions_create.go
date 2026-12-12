@@ -27,7 +27,7 @@ func (s interactionsSurface) create(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	defer s.kernel.Gate.Release(r.Context())
+	defer s.kernel.Entry.Gate.Release(r.Context())
 	defer func() {
 		s.kernel.Settle.Finish(t.x, t.end.out, t.end.status)
 		s.kernel.Settle.SettlePinnedAdmission(r.Context(), t.x, t.end.pin)
@@ -75,11 +75,11 @@ func (t turn) readGeneration() (gemini.InteractionRequest, []byte, *fault.Error)
 	if err != nil || len(query["last_event_id"]) > 0 || len(query["stream"]) > 0 || len(query["include_input"]) > 0 {
 		return gemini.InteractionRequest{}, nil, fault.InvalidRequest("invalid_request", "Interaction create does not accept retrieval controls.", nil)
 	}
-	body, e := t.kernel.Gate.ReadBody(t.r)
+	body, e := t.kernel.Entry.Gate.ReadBody(t.r)
 	if e != nil {
 		return gemini.InteractionRequest{}, nil, e
 	}
-	limit := int(t.kernel.Config.MaxBodyBytes)
+	limit := int(t.kernel.Entry.Config.MaxBodyBytes)
 	if limit <= 0 {
 		limit = len(body)
 	}
@@ -88,7 +88,7 @@ func (t turn) readGeneration() (gemini.InteractionRequest, []byte, *fault.Error)
 		return gemini.InteractionRequest{}, nil, fault.InvalidRequest("invalid_interaction_request", "The Gemini Interaction request is malformed.", nil)
 	}
 	if input.Stream {
-		t.x.SetMode("streaming")
+		t.x.Input.SetMode("streaming")
 	}
 	return input, body, nil
 }
@@ -99,8 +99,8 @@ func (t turn) admitGeneration(input gemini.InteractionRequest) (*routing.Route, 
 		return nil, fault.ModelNotFound(input.Model)
 	}
 	route := &found
-	t.x.Route = route
-	if !t.authority.Allows("inference", route.Slug, route.ProjectID, t.kernel.Now()) {
+	t.x.Plan.Leg.Route = route
+	if !t.authority.Allows("inference", route.Slug, route.ProjectID, t.kernel.Entry.Now()) {
 		return nil, fault.ModelNotFound(input.Model)
 	}
 	if !slices.Contains(route.Operations, "generation") {
@@ -133,8 +133,8 @@ func (t turn) admitGeneration(input gemini.InteractionRequest) (*routing.Route, 
 
 func (t turn) pinGeneration(ctx context.Context, input gemini.InteractionRequest, route *routing.Route) (*kernel.Pin, previous, *fault.Error) {
 	if input.Previous == "" {
-		pin, e := t.kernel.Retained.SelectGenerationPin(ctx, t.x, route, "gemini", t.x.Mode(), input.MaxOutputTokens, func(provider *routing.Provider, model string) bool {
-			return provider.ProfileID == profile && provider.Connector().Supports("generation", "gemini", t.x.Mode()) && provider.Supports(model, "generation", "gemini", t.x.Mode())
+		pin, e := t.kernel.Retained.SelectGenerationPin(ctx, t.x, route, "gemini", t.x.Input.Mode(), input.MaxOutputTokens, func(provider *routing.Provider, model string) bool {
+			return provider.ProfileID == profile && provider.Connector().Supports("generation", "gemini", t.x.Input.Mode()) && provider.Supports(model, "generation", "gemini", t.x.Input.Mode())
 		})
 		return pin, previous{}, e
 	}
@@ -157,7 +157,7 @@ func (t turn) pinGeneration(ctx context.Context, input gemini.InteractionRequest
 
 func (t turn) sendGeneration(ctx context.Context, pin *kernel.Pin, input gemini.InteractionRequest, route *routing.Route, parent previous) (*kernel.PinnedResponse, *fault.Error) {
 	if input.Background {
-		if e := t.kernel.Services.UnboundedPinLimits(t.x.AdmissionAuthority(t.x.Authority()), pin, route); e != nil {
+		if e := t.kernel.Limits(t.x.AdmissionAuthority(t.x.Caller.Authority()), pin, route); e != nil {
 			return nil, e
 		}
 	}
@@ -195,7 +195,7 @@ func (t turn) answerGeneration(ctx context.Context, pin *kernel.Pin, response *k
 	switch {
 	case result.Status == "failed":
 		response.Exchange.Complete(kernel.ClassUpstreamServer)
-		t.x.Failure = generationFailure()
+		t.x.Accounting.Failure = generationFailure()
 	case gemini.InteractionTurnFinished(result.Status):
 		response.Exchange.Complete(kernel.ClassSuccess)
 	default:

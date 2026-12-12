@@ -27,7 +27,7 @@ func TestManagedFileRefreshAttributesMetadataFailure(t *testing.T) {
 			p := newPinnedProvider(t, nil, tc.providerBody)
 			id := uuid.New()
 			res := &resources.Resource{UUID: id, ID: resources.LocalID(resources.KindFile, id), Kind: resources.KindFile, UpstreamID: "file-native", Metadata: json.RawMessage(tc.storedMetadata)}
-			failure, attempt := p.onlyAttempt(t, func(ctx context.Context, w http.ResponseWriter, x *kernel.Call) *fault.Error {
+			failure, attempt := p.onlyAttempt(t, func(ctx context.Context, w http.ResponseWriter, x *kernel.Run) *fault.Error {
 				return p.surface.getPinnedFile(ctx, w, x, authority.Authority{}, res, p.pin)
 			})
 			if failure.Status != http.StatusBadGateway || failure.Code != "fidelity_protocol_violation" {

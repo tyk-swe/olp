@@ -28,20 +28,20 @@ type encodedMedia struct {
 	bound     mediacontract.Bound
 }
 
-func configureMediaCall(x *kernel.Call, request *media.Request, sized *int64) {
-	x.SetMode(request.Mode())
+func configureMediaCall(x *kernel.Run, request *media.Request, sized *int64) {
+	x.Input.SetMode(request.Mode())
 	if sized != nil {
-		x.SetEstimate(*sized+1, sized)
+		x.Input.SetEstimate(*sized+1, sized)
 	}
 	switch request.Op() {
 	case media.OpImageEdit, media.OpImageVariation, media.OpVideoCreate:
-		x.SetEstimate(mediaMultipartTokens, nil)
+		x.Input.SetEstimate(mediaMultipartTokens, nil)
 	case media.OpTranscription, media.OpTranslation:
-		x.SetEstimate(1500, nil)
+		x.Input.SetEstimate(1500, nil)
 	}
-	x.SetFixedUsage(videoCreateUsage(request))
-	x.SetStrictServing(func(targetID string) (oif.ServingIdentity, bool) {
-		template, found := x.Snapshot().MediaTemplate(x.Route.Slug, targetID, string(request.Op()))
+	x.Pricing.SetFixedUsage(videoCreateUsage(request))
+	x.Input.SetStrictServing(func(targetID string) (oif.ServingIdentity, bool) {
+		template, found := x.Snapshot().MediaTemplate(x.Plan.Leg.Route.Slug, targetID, string(request.Op()))
 		if !found {
 			return oif.ServingIdentity{}, false
 		}
@@ -49,7 +49,7 @@ func configureMediaCall(x *kernel.Call, request *media.Request, sized *int64) {
 	})
 }
 
-func (s surface) serveMedia(ctx context.Context, w http.ResponseWriter, x *kernel.Call, authority keyauthority.Authority, request *media.Request, sized *int64) {
+func (s surface) serveMedia(ctx context.Context, w http.ResponseWriter, x *kernel.Run, authority keyauthority.Authority, request *media.Request, sized *int64) {
 	defer s.cleanupUploads(request)
 	configureMediaCall(x, request, sized)
 	if e := s.prepareMedia(ctx, x, authority, request); e != nil {
@@ -66,7 +66,7 @@ func (s surface) serveMedia(ctx context.Context, w http.ResponseWriter, x *kerne
 
 	attempted := kernel.RunAttempts(ctx, s.kernel.Execute, x, kernel.AttemptAdapter[*transport.Result]{
 		Demand: func(routing.Attempt, *routing.Provider) quota.TokenDemand {
-			return quota.CombinedDemand(x.Estimate())
+			return quota.CombinedDemand(x.Input.Estimate())
 		},
 		Dispatch: func(ctx context.Context, attempt routing.Attempt, provider *routing.Provider, slot routing.Slot, fact events.AttemptFact) (events.AttemptFact, *transport.Result, *kernel.AttemptFailure) {
 			return s.mediaAttempt(ctx, w, x, request, attempt, provider, slot, fact)
@@ -74,7 +74,7 @@ func (s surface) serveMedia(ctx context.Context, w http.ResponseWriter, x *kerne
 	})
 	if attempted.Err != nil {
 		deadline, _ := ctx.Deadline()
-		writer := fault.StreamWriter{W: w, Family: x.Family(), Committed: attempted.Committed, SSEErrorDeadline: deadline}
+		writer := fault.StreamWriter{W: w, Family: x.Identity.Family(), Committed: attempted.Committed, SSEErrorDeadline: deadline}
 		status := writer.Finish(attempted.Err, attempted.Cancelled)
 		s.kernel.Settle.Finish(x, &kernel.Outcome{Err: attempted.Err, Committed: attempted.Committed, Cancelled: attempted.Cancelled}, status)
 		return
@@ -87,23 +87,23 @@ func (s surface) serveMedia(ctx context.Context, w http.ResponseWriter, x *kerne
 	s.kernel.Settle.Finish(x, &delivered.outcome, delivered.status)
 }
 
-func (s surface) prepareMedia(ctx context.Context, x *kernel.Call, authority keyauthority.Authority, request *media.Request) *fault.Error {
-	return s.kernel.Plan.PlanSurfaceRoute(ctx, x, authority, request.Route(), request.Op() == media.OpVideoCreate, func(ctx context.Context, x *kernel.Call) *fault.Error {
+func (s surface) prepareMedia(ctx context.Context, x *kernel.Run, authority keyauthority.Authority, request *media.Request) *fault.Error {
+	return s.kernel.Plan.PlanSurfaceRoute(ctx, x, authority, request.Route(), request.Op() == media.OpVideoCreate, func(ctx context.Context, x *kernel.Run) *fault.Error {
 		return s.planMedia(ctx, x, request)
 	})
 }
 
-func (s surface) planMedia(ctx context.Context, x *kernel.Call, request *media.Request) *fault.Error {
-	if x.Snapshot().GuardrailEngine(x.Route.Slug, x.KeyID()) != nil {
-		if e := x.GuardrailSurfaceGate(x.Route); e != nil {
+func (s surface) planMedia(ctx context.Context, x *kernel.Run, request *media.Request) *fault.Error {
+	if x.Snapshot().GuardrailEngine(x.Plan.Leg.Route.Slug, x.Caller.KeyID()) != nil {
+		if e := x.GuardrailSurfaceGate(x.Plan.Leg.Route); e != nil {
 			return e
 		}
 	}
-	if e := s.kernel.Plan.CheckRouteFidelity(ctx, x.Route); e != nil {
+	if e := s.kernel.Plan.CheckRouteFidelity(ctx, x.Plan.Leg.Route); e != nil {
 		return e
 	}
 	snapshot := x.Snapshot()
-	route := *x.Route
+	route := *x.Plan.Leg.Route
 	if route.Fidelity.Strict() {
 		if e := strictMediaContext(x); e != nil {
 			return e
@@ -116,10 +116,10 @@ func (s surface) planMedia(ctx context.Context, x *kernel.Call, request *media.R
 	return s.kernel.Plan.SelectSurfacePlan(ctx, x, kernel.SurfacePlanRequest{
 		Operation:  string(request.Op()),
 		Surface:    "openai",
-		Mode:       x.Mode(),
+		Mode:       x.Input.Mode(),
 		Parameters: request.ParameterNames(),
 		Eligible: func(p routing.Provider, t routing.Target) error {
-			if !p.Connector().Supports(string(request.Op()), "openai", x.Mode()) {
+			if !p.Connector().Supports(string(request.Op()), "openai", x.Input.Mode()) {
 				return errors.New("connector capability unavailable")
 			}
 			if video && !videoLifecycle(func(op string) bool { return p.Supports(t.ProviderModel, op, "openai", "unary") }) {
@@ -141,8 +141,8 @@ func (s surface) planMedia(ctx context.Context, x *kernel.Call, request *media.R
 	})
 }
 
-func encodeMedia(x *kernel.Call, request *media.Request, snapshot *routing.View, provider routing.Provider, targetID, model string) (encodedMedia, error) {
-	if !x.Strict() {
+func encodeMedia(x *kernel.Run, request *media.Request, snapshot *routing.View, provider routing.Provider, targetID, model string) (encodedMedia, error) {
+	if !x.Plan.Strict() {
 		call, effective, failure := media.EncodeConfigured(request, provider.Connector(), model)
 		if failure != nil {
 			return encodedMedia{}, errors.New(failure.Message)
@@ -153,7 +153,7 @@ func encodeMedia(x *kernel.Call, request *media.Request, snapshot *routing.View,
 	if failure != nil {
 		return encodedMedia{}, errors.New(failure.Message)
 	}
-	template, ok := snapshot.MediaTemplate(x.Route.Slug, targetID, string(request.Op()))
+	template, ok := snapshot.MediaTemplate(x.Plan.Leg.Route.Slug, targetID, string(request.Op()))
 	if !ok {
 		return encodedMedia{}, errors.New("compiled strict media contract unavailable")
 	}
@@ -168,16 +168,16 @@ func encodeMedia(x *kernel.Call, request *media.Request, snapshot *routing.View,
 	return encodedMedia{call: call, effective: effective, template: template, bound: bound}, nil
 }
 
-func strictMediaContext(x *kernel.Call) *fault.Error {
-	query, invalid := x.SemanticQuery()
+func strictMediaContext(x *kernel.Run) *fault.Error {
+	query, invalid := x.Input.SemanticQuery()
 	if invalid || len(query) != 0 {
 		return fault.InvalidRequest("target_capability", "This native media route does not qualify caller query settings.", nil)
 	}
 	return strictMediaHeaders(x)
 }
 
-func strictMediaHeaders(x *kernel.Call) *fault.Error {
-	for name := range x.SemanticHeaders() {
+func strictMediaHeaders(x *kernel.Run) *fault.Error {
+	for name := range x.Input.SemanticHeaders() {
 		key := http.CanonicalHeaderKey(name)
 		lower := strings.ToLower(key)
 		if key == "Idempotency-Key" || key == "X-Idempotency-Key" || key == "X-Olp-Client-Contract" || key == "X-Olp-Route" ||

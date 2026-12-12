@@ -31,51 +31,97 @@ type SurfaceStores struct {
 	Staging   *staging.Spool
 }
 
-func Register(k *kernel.Server, mux *http.ServeMux, stores SurfaceStores, mediaDeps *media.Deps, traceStore *traces.Store) {
+func Register(k kernel.Assembly, mux *http.ServeMux, stores SurfaceStores, mediaDeps *media.Deps, traceStore *traces.Store) {
 	var uploads *staging.Admission
 	if stores.Staging != nil {
 		uploads = staging.NewAdmission(stores.Staging.CapacityBytes())
 	}
-	pins := resourcehttp.New(k, stores.Staging, uploads)
+	pins := resourcehttp.New(resourcehttp.Dependencies{
+		Entry: k.Entry, Settle: k.Settle, Retained: k.Retained,
+		Log: k.Services.Log,
+	}, stores.Staging, uploads)
 	catalog := models.New(models.Dependencies{
-		Gate:     k.Gate,
+		Gate:     k.Entry.Gate,
 		Begin:    k.Entry.BeginRelease,
-		Now:      k.Now,
+		Now:      k.Entry.Now,
 		Workflow: k.Inference.WorkflowCapability,
 	})
-	openai.New(k, pins, stores.Resources, stores.Contracts, stores.Lifecycle, stores.Gemini, stores.Staging, stores.Batches, openai.RetainedHooks{
+	retainedDeps := retained.Dependencies{
+		Entry: k.Entry, Settle: k.Settle, Retained: k.Retained,
+		Refs: k.Settle.Refs,
+	}
+	retrievalDeps := retrieval.Dependencies{
+		Entry: k.Entry, Settle: k.Settle, Retained: k.Retained,
+	}
+	openai.New(openai.Dependencies{
+		Entry: k.Entry, CheckRouteFidelity: k.Plan.CheckRouteFidelity,
+		Settle: k.Settle, Limits: k.Services.UnboundedPinLimits, Retained: k.Retained,
+		Infer: k.Inference.InferenceHandler, AuthorizeContinuation: k.Inference.AuthorizeContinuation,
+		WriteContinuationPayload: k.Inference.WriteContinuationPayload,
+		Egress:                   k.Services.Egress, Refs: k.Settle.Refs,
+		Digester: k.Services.Digester, Runtime: k.Entry.Runtime, Log: k.Services.Log,
+	}, pins, stores.Resources, stores.Contracts, stores.Lifecycle, stores.Gemini, stores.Staging, stores.Batches, openai.RetainedHooks{
 		DigestBody: retained.BodyDigest(pins),
-		Dispatch:   retained.Dispatch(k, pins, stores.Resources, stores.Lifecycle, stores.Retained),
+		Dispatch:   retained.Dispatch(retainedDeps, pins, stores.Resources, stores.Lifecycle, stores.Retained),
 	}).Register(mux, catalog, traceStore)
-	anthropic.Register(k, pins, mux, catalog, stores.Resources, stores.Staging)
-	gemini.Register(k, pins, mux, catalog, stores.Resources, stores.Gemini, stores.Contracts, stores.Staging, stores.Resolver, k.Admission, k.Digester)
-	native.Register(k, mux)
-	batches.Register(k, pins, mux, stores.Resources)
-	guardrails.Register(k, mux)
-	retrieval.Register(k, pins, mux, stores.Resources)
-	retained.Register(k, pins, mux, stores.Resources, stores.Lifecycle, stores.Retained, k.Admission, retrieval.Handler(k, pins, stores.Resources))
-	media.Register(k, pins, mux, mediaDeps, stores.Staging, k.Admission)
-	passthrough.Register(k, mux)
-	bedrock.Register(k, mux, stores.Resources)
-	realtime.Register(k, mux, stores.Resources)
+	anthropic.Register(anthropic.Dependencies{
+		Entry: k.Entry, Settle: k.Settle, Retained: k.Retained,
+		Infer: k.Inference.InferenceHandler, Limits: k.Services.UnboundedPinLimits,
+	}, pins, mux, catalog, stores.Resources, stores.Staging)
+	gemini.Register(gemini.Dependencies{
+		Entry: k.Entry, Plan: k.Plan, Settle: k.Settle,
+		Retained: k.Retained, Sessions: k.Sessions, Egress: k.Services.Egress,
+		Log: k.Services.Log, Infer: k.Inference.InferenceHandler, Limits: k.Services.UnboundedPinLimits,
+	}, pins, mux, catalog, stores.Resources, stores.Gemini, stores.Contracts, stores.Staging, stores.Resolver, k.Entry.Quota, k.Services.Digester)
+	native.Register(native.Dependencies{
+		Entry: k.Entry, Plan: k.Plan, Settle: k.Settle,
+		Retained: k.Retained, Sessions: k.Sessions, Egress: k.Services.Egress,
+		Log: k.Services.Log, Infer: k.Inference.InferenceHandler, Limits: k.Services.UnboundedPinLimits,
+	}, mux)
+	batches.Register(batches.Dependencies{
+		Entry: k.Entry, Settle: k.Settle, Retained: k.Retained,
+		Limits: k.Services.UnboundedPinLimits,
+	}, pins, mux, stores.Resources)
+	guardrails.Register(guardrails.Dependencies{
+		Settle: k.Settle, NewRequest: k.Inference.NewGuardrailCall, StartSession: k.Inference.StartGuardrailSession, Gate: k.Entry.Gate,
+	}, mux)
+	retrieval.Register(retrievalDeps, pins, mux, stores.Resources)
+	retained.Register(retainedDeps, pins, mux, stores.Resources, stores.Lifecycle, stores.Retained, k.Entry.Quota, retrieval.Handler(retrievalDeps, pins, stores.Resources))
+	media.Register(media.Dependencies{
+		Entry: k.Entry, Plan: k.Plan, Execute: k.Execute,
+		Settle: k.Settle, ResolveSlotSecrets: k.Services.ResolveSlotSecrets, Log: k.Services.Log,
+	}, pins, mux, mediaDeps, stores.Staging, k.Entry.Quota)
+	passthrough.Register(passthrough.Dependencies{
+		Entry: k.Entry, Execute: k.Execute, Settle: k.Settle,
+		Retained: k.Retained, Egress: k.Services.Egress,
+	}, mux)
+	bedrock.Register(bedrock.Dependencies{
+		Entry: k.Entry, Plan: k.Plan, Settle: k.Settle,
+		Retained: k.Retained, Egress: k.Services.Egress, Infer: k.Inference.InferenceHandler,
+	}, mux, stores.Resources)
+	realtime.Register(realtime.Dependencies{
+		Entry: k.Entry, Plan: k.Plan, Settle: k.Settle,
+		Retained: k.Retained, Sessions: k.Sessions, Egress: k.Services.Egress,
+		Log: k.Services.Log, Limits: k.Services.UnboundedPinLimits, PinEligibility: k.Services.PinEligibility,
+	}, mux, stores.Resources)
 }
 
-func RegisterCode(k *kernel.Server, mux *http.ServeMux, services *code.Services) {
+func RegisterCode(entry *kernel.Admission, runtime *kernel.Services, mux *http.ServeMux, services *code.Services) {
 	if services == nil || services.Ledger == nil || services.Authorizer == nil {
 		return
 	}
 	code.New(code.Dependencies{
-		Digester:      k.Digester,
+		Digester:      runtime.Digester,
 		Services:      *services,
-		Runtime:       k.Runtime,
-		Sink:          k.Sink,
-		Admission:     k.Admission,
-		Gate:          k.Gate,
-		Egress:        k.Egress,
-		Auth:          k.Services.Auth(),
-		Log:           k.Log,
-		Now:           k.Now,
-		MaxBodyBytes:  k.Config.MaxBodyBytes,
+		Runtime:       entry.Runtime,
+		Sink:          runtime.Sink,
+		Admission:     entry.Quota,
+		Gate:          entry.Gate,
+		Egress:        runtime.Egress,
+		Auth:          runtime.Auth(),
+		Log:           runtime.Log,
+		Now:           entry.Now,
+		MaxBodyBytes:  entry.Config.MaxBodyBytes,
 		HeaderTimeout: kernel.UpstreamHeaderTimeout,
 	}).Register(mux)
 }

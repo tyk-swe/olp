@@ -27,13 +27,16 @@ type Result struct {
 }
 
 type Runner struct {
-	kernel *kernel.Server
+	generate         func(*http.Request, kernel.Member) *kernel.MemberGeneration
+	maxResponseBytes int64
 }
 
-func New(k *kernel.Server) *Runner { return &Runner{kernel: k} }
+func New(generate func(*http.Request, kernel.Member) *kernel.MemberGeneration, maxResponseBytes int64) *Runner {
+	return &Runner{generate: generate, maxResponseBytes: maxResponseBytes}
+}
 
 func (p *Runner) member(r *http.Request, caller Caller, in request) *kernel.MemberGeneration {
-	return p.kernel.Inference.MemberGeneration(r, kernel.Member{UserID: caller.UserID, Preferences: in.Routing, Document: in.Request, Admit: caller.Admit})
+	return p.generate(r, kernel.Member{UserID: caller.UserID, Preferences: in.Routing, Document: in.Request, Admit: caller.Admit})
 }
 
 func (p *Runner) Handle(r *http.Request, caller Caller) (Result, error) {
@@ -49,12 +52,12 @@ func (p *Runner) Handle(r *http.Request, caller Caller) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
-	out := run.Run(r.Context(), parsed, nil)
+	out, trail := run.Run(r.Context(), parsed, nil)
 	if e := out.Err; e != nil {
 		return Result{}, problem.Fail(cmp.Or(e.Status, http.StatusBadGateway), e.Code, e.Message)
 	}
 	return Result{
-		Body:                response(run.Trail(), out.Completion, in),
+		Body:                response(trail, out.Completion, in),
 		DisableHTMLEscaping: in.operation() != "generation",
 	}, nil
 }

@@ -28,7 +28,7 @@ type observed struct {
 	limiter       *coordination.Client
 	runtime       *release.Manager
 	policy        *egress.Policy
-	gateway       *kernel.Server
+	gateway       *kernel.Services
 	accounting    *delivery.Delivery
 	spool         *staging.Spool
 	media         *jobs.Store
@@ -54,7 +54,7 @@ func observabilitySources(o observed) *observability.Sources {
 		sources.Runtime = runtimeSource{manager: o.runtime, policy: o.policy}
 	}
 	if o.gateway != nil {
-		sources.Gateway = o.gateway.Services
+		sources.Gateway = o.gateway
 	}
 	if o.accounting != nil {
 		sources.Emitter = o.accounting

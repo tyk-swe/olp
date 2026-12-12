@@ -31,7 +31,7 @@ func mediaEnded(class string, spec *kernel.AttemptFailureSpec) *mediaEnd {
 type mediaRun struct {
 	surface  surface
 	w        http.ResponseWriter
-	x        *kernel.Call
+	x        *kernel.Run
 	request  *media.Request
 	target   routing.Attempt
 	provider *routing.Provider
@@ -63,8 +63,8 @@ func mediaAttemptContext(ctx context.Context, streaming bool, target time.Durati
 	}
 }
 
-func (s surface) mediaAttempt(ctx context.Context, w http.ResponseWriter, x *kernel.Call, request *media.Request, a routing.Attempt, provider *routing.Provider, slot routing.Slot, fact events.AttemptFact) (events.AttemptFact, *transport.Result, *kernel.AttemptFailure) {
-	traced, trace := x.StartAttemptTrace(ctx, string(provider.Kind), a.ProviderRevisionID, a.UpstreamModel)
+func (s surface) mediaAttempt(ctx context.Context, w http.ResponseWriter, x *kernel.Run, request *media.Request, a routing.Attempt, provider *routing.Provider, slot routing.Slot, fact events.AttemptFact) (events.AttemptFact, *transport.Result, *kernel.AttemptFailure) {
+	traced, trace := x.Identity.StartAttemptTrace(ctx, string(provider.Kind), a.ProviderRevisionID, a.UpstreamModel)
 	run := mediaRun{surface: s, w: w, x: x, request: request, target: a, provider: provider, slot: slot, trace: trace}
 	encoded, err := encodeMedia(x, request, x.Snapshot(), *provider, a.TargetID, a.UpstreamModel)
 	if err != nil {
@@ -94,14 +94,14 @@ func (s surface) mediaAttempt(ctx context.Context, w http.ResponseWriter, x *ker
 func (run mediaRun) send(ctx context.Context, fact events.AttemptFact, encoded encodedMedia) (mediaSent, *mediaEnd) {
 	k, x := run.surface.kernel, run.x
 	cfg := run.provider.Connector()
-	secret, networkSecret, scope, err := k.Services.ResolveSlotSecrets(ctx, x, run.slot, run.provider, run.target.UpstreamModel)
+	secret, networkSecret, scope, err := k.ResolveSlotSecrets(ctx, x, run.slot, run.provider, run.target.UpstreamModel)
 	if err != nil {
 		return mediaSent{fact: fact}, mediaEnded(kernel.ClassCredential, nil)
 	}
 	headers := http.Header{}
 	run.trace.InjectUpstream(headers)
 	target := transport.Target{
-		Sensitive:        x.SensitiveRef(),
+		Sensitive:        x.Accounting.SensitiveRef(),
 		CallerCredential: x.IsCallerCredential(run.provider),
 		Config:           cfg,
 		Model:            cfg.Model(run.target.UpstreamModel),
@@ -200,7 +200,7 @@ func (run mediaRun) fail(fact events.AttemptFact, end *mediaEnd) (events.Attempt
 			failed.Interaction.ClientState = usage.ClientPartial
 		}
 	}
-	failed.Duration = run.surface.kernel.Now().Sub(fact.StartedAt)
+	failed.Duration = run.surface.kernel.Entry.Now().Sub(fact.StartedAt)
 	if spec.RetryAfter > 0 {
 		retry := spec.RetryAfter
 		failed.RetryAfter = &retry
@@ -212,7 +212,7 @@ func (run mediaRun) fail(fact events.AttemptFact, end *mediaEnd) (events.Attempt
 
 func (run mediaRun) succeed(fact events.AttemptFact, result *transport.Result) (events.AttemptFact, *transport.Result, *kernel.AttemptFailure) {
 	done := fact
-	done.Duration = run.surface.kernel.Now().Sub(fact.StartedAt)
+	done.Duration = run.surface.kernel.Entry.Now().Sub(fact.StartedAt)
 	done.RecordEvidence(true)
 	run.finishTrace(done)
 	return done, result, nil

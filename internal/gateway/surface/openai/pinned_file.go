@@ -18,7 +18,7 @@ import (
 	"github.com/tyk-swe/olp/internal/resources"
 )
 
-func (s surface) getPinnedFile(ctx context.Context, w http.ResponseWriter, x *kernel.Call, authority keyauthority.Authority, res *resources.Resource, p *kernel.Pin) *fault.Error {
+func (s surface) getPinnedFile(ctx context.Context, w http.ResponseWriter, x *kernel.Run, authority keyauthority.Authority, res *resources.Resource, p *kernel.Pin) *fault.Error {
 	adapter, adapterErr := batch.ResourceAdapter(res)
 	if adapterErr != nil {
 		return fault.ServerError(http.StatusBadGateway, "fidelity_protocol_violation", "The stored provider mapping is malformed.")
@@ -124,7 +124,7 @@ func (s surface) verifyProviderFile(res *resources.Resource, adapter connectors.
 		}
 		return nil
 	}
-	if res.Kind != resources.KindStrictFile && !retainedIdentityMatches(body, res.UpstreamID, s.kernel.Config.MaxResponseBytes) {
+	if res.Kind != resources.KindStrictFile && !retainedIdentityMatches(body, res.UpstreamID, s.kernel.Entry.Config.MaxResponseBytes) {
 		return fault.ServerError(http.StatusBadGateway, "upstream_error", "The provider returned a malformed file object.")
 	}
 	return nil

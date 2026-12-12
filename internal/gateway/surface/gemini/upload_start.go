@@ -96,7 +96,7 @@ func (s stateSurface) startUpload(w http.ResponseWriter, r *http.Request) {
 	if !admitted {
 		return
 	}
-	defer s.kernel.Gate.Release(r.Context())
+	defer s.kernel.Entry.Gate.Release(r.Context())
 	route, err := s.pinned.NativeStateRoute(x, authority, r, "", stateRouteWording)
 	if err != nil {
 		s.kernel.Entry.Refuse(x, w, err)
@@ -141,7 +141,7 @@ func (s stateSurface) startUpload(w http.ResponseWriter, r *http.Request) {
 
 func (s stateSurface) declared(w http.ResponseWriter, r *http.Request) (declaredUpload, *fault.Error) {
 	length, err := validateStart(r.Header.Get("X-Goog-Upload-Protocol"), r.Header.Get("X-Goog-Upload-Command"),
-		r.Header.Get("X-Goog-Upload-Header-Content-Length"), s.kernel.Config.MaxMediaBodyBytes)
+		r.Header.Get("X-Goog-Upload-Header-Content-Length"), s.kernel.Entry.Config.MaxMediaBodyBytes)
 	if err != nil {
 		return declaredUpload{}, err
 	}
@@ -159,7 +159,7 @@ func (s stateSurface) declared(w http.ResponseWriter, r *http.Request) (declared
 	return declaredUpload{length: length, contentType: r.Header.Get("X-Goog-Upload-Header-Content-Type"), displayName: displayName, named: named}, nil
 }
 
-func (s stateSurface) openSession(ctx context.Context, x *kernel.Call, p *kernel.Pin, declared declaredUpload) (*kernel.PinnedResponse, string, *fault.Error) {
+func (s stateSurface) openSession(ctx context.Context, x *kernel.Run, p *kernel.Pin, declared declaredUpload) (*kernel.PinnedResponse, string, *fault.Error) {
 	generationURL, generationErr := transport.Endpoints().URL(p.Provider.Connector(), wire.Gemini, p.Model, false)
 	if generationErr != nil {
 		return nil, "", fault.ServerError(http.StatusBadGateway, "upstream_error", "The Gemini upload address could not be resolved.")
@@ -193,7 +193,7 @@ func (s stateSurface) openSession(ctx context.Context, x *kernel.Call, p *kernel
 }
 
 func (s stateSurface) storeSession(ctx context.Context, authority keyauthority.Authority, route *routing.Route, p *kernel.Pin, declared declaredUpload, sessionURL string) (*resources.Resource, *fault.Error) {
-	expires := s.kernel.Now().Add(min(time.Hour, resources.DurableLifetime))
+	expires := s.kernel.Entry.Now().Add(min(time.Hour, resources.DurableLifetime))
 	id := uuid.Must(uuid.NewV7())
 	commitCtx, stop := refs.CommitContext(ctx)
 	defer stop()

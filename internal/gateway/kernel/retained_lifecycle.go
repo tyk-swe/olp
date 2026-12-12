@@ -9,7 +9,7 @@ import (
 	"github.com/tyk-swe/olp/internal/routing"
 )
 
-func (s *Retained) GateRetainedSlot(ctx context.Context, x *Call, p *Pin, route *routing.Route) *fault.Error {
+func (s *Retained) GateRetainedSlot(ctx context.Context, x *Run, p *Pin, route *routing.Route) *fault.Error {
 	if p.Hold != nil {
 		return nil
 	}
@@ -18,11 +18,11 @@ func (s *Retained) GateRetainedSlot(ctx context.Context, x *Call, p *Pin, route 
 	// provider, or credential-slot spend caps pinned on the attempt.
 	// Spend caps are evaluated against the attempt's route, which some
 	// collection handlers carry only as this argument.
-	if x.Route == nil {
-		x.Route = route
+	if x.Plan.Leg.Route == nil {
+		x.Plan.Leg.Route = route
 	}
-	provider, slot := p.Supply(x.freeRetainedControl())
-	gate := s.executor.gateAttempt(ctx, x, p.Attempt, provider, slot, quota.CombinedDemand(max(quota.ResourceEstimate, x.estimate)), s.Now().Add(time.Duration(route.OverallTimeout)*time.Millisecond))
+	provider, slot := p.Supply(x.Bindings.freeRetainedControl())
+	gate := s.executor.gateAttempt(ctx, x, p.Attempt, provider, slot, quota.CombinedDemand(max(quota.ResourceEstimate, x.Input.estimate)), s.Now().Add(time.Duration(route.OverallTimeout)*time.Millisecond))
 	if gate.verdict != gateAdmitted {
 		return gateError(gate)
 	}
@@ -30,7 +30,7 @@ func (s *Retained) GateRetainedSlot(ctx context.Context, x *Call, p *Pin, route 
 	return nil
 }
 
-func (s *Retained) RetainedControlPolicy(x *Call, p *Pin, route *routing.Route) *fault.Error {
+func (s *Retained) RetainedControlPolicy(x *Run, p *Pin, route *routing.Route) *fault.Error {
 	pricing := s.retainedPricing(x)
-	return p.ControlPolicy(pricing, x.AttemptCardRevisionForRoute(p.Provider.ID, route, x.request.startedAt))
+	return p.ControlPolicy(pricing, x.AttemptCardRevisionForRoute(p.Provider.ID, route, x.Identity.startedAt))
 }

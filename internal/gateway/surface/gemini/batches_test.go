@@ -79,7 +79,7 @@ func TestSurfaceGuardsNilStoreAndSpoolAndWiresDigester(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			s := newStateSurface(nil, nil, tc.store, nil, nil, tc.spool, digester)
+			s := newStateSurface(Dependencies{}, nil, tc.store, nil, nil, tc.spool, digester)
 			if s.configured() {
 				t.Fatalf("newStateSurface configured = true, want false")
 			}
@@ -92,7 +92,7 @@ func TestSurfaceGuardsNilStoreAndSpoolAndWiresDigester(t *testing.T) {
 		t.Fatal("zero stateSurface configured = true, want false")
 	}
 
-	s := newStateSurface(nil, nil, store, nil, nil, spool, digester)
+	s := newStateSurface(Dependencies{}, nil, store, nil, nil, spool, digester)
 	if !s.configured() {
 		t.Fatal("newStateSurface configured = false with valid store and spool")
 	}

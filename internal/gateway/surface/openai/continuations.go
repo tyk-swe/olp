@@ -17,7 +17,7 @@ func (s surface) recoverContinuation(w http.ResponseWriter, r *http.Request) {
 	if !admitted {
 		return
 	}
-	defer s.kernel.Gate.Release(r.Context())
+	defer s.kernel.Entry.Gate.Release(r.Context())
 	if values := r.Header.Values(refs.ContinuationHeader); len(values) != 1 || values[0] != interaction.ContinuationV1 {
 		s.kernel.Entry.Refuse(x, w, fault.InvalidRequest("state_carrier", "Recovery requires the tested chat-anthropic-tools-v1 client contract.", nil))
 		return
@@ -31,8 +31,8 @@ func (s surface) recoverContinuation(w http.ResponseWriter, r *http.Request) {
 		s.kernel.Entry.Refuse(x, w, refusal)
 		return
 	}
-	x.Route = route
-	if e := s.kernel.Inference.AuthorizeContinuation(r.Context(), x, res, state); e != nil {
+	x.Plan.Leg.Route = route
+	if e := s.kernel.AuthorizeContinuation(r.Context(), x, res, state); e != nil {
 		s.kernel.Entry.Refuse(x, w, e)
 		return
 	}
@@ -49,6 +49,6 @@ func (s surface) recoverContinuation(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Should-Retry", "false")
 	w.WriteHeader(http.StatusOK)
-	deliveryErr := s.kernel.Inference.WriteContinuationPayload(w, x, append(body, '\n'))
+	deliveryErr := s.kernel.WriteContinuationPayload(w, x, append(body, '\n'))
 	s.kernel.Settle.Finish(x, kernel.ContinuationDeliveryOutcome(deliveryErr), http.StatusOK)
 }

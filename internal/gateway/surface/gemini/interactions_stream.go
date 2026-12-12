@@ -92,7 +92,7 @@ func (t turn) relay(ctx context.Context, pin *kernel.Pin, response *kernel.Pinne
 
 func (t turn) newRelay(pin *kernel.Pin, exchange *kernel.PinnedExchange, b binding) *relay {
 	return &relay{
-		turn: t, pin: pin, exchange: exchange, binding: b, limit: cmp.Or(max(int(t.kernel.Config.MaxEventBytes), 0), 1<<20),
+		turn: t, pin: pin, exchange: exchange, binding: b, limit: cmp.Or(max(int(t.kernel.Entry.Config.MaxEventBytes), 0), 1<<20),
 		state:      &gemini.InteractionStream{ID: b.upstream, Created: b.resumed, Resumed: b.resumed},
 		controller: http.NewResponseController(t.w),
 	}
@@ -151,9 +151,9 @@ func (r relay) account(event gemini.InteractionEvent, seen relayed) relayed {
 
 func (r relay) complete(event gemini.InteractionEvent) {
 	x := r.turn.x
-	if !x.ResourceCall() && failed(event) {
+	if !x.Caller.ResourceCall() && failed(event) {
 		r.exchange.Complete(kernel.ClassUpstreamServer)
-		x.Failure = generationFailure()
+		x.Accounting.Failure = generationFailure()
 		return
 	}
 	r.exchange.Complete(kernel.ClassSuccess)
@@ -193,14 +193,14 @@ func (r relay) bind(ctx context.Context, event gemini.InteractionEvent, seen rel
 func (r relay) project(event gemini.InteractionEvent, seen relayed) ([]byte, error) {
 	source := event.Source
 	if failed(event) {
-		redacted, err := fault.RedactNativeFailureDocument(source, r.turn.x.Sensitive())
+		redacted, err := fault.RedactNativeFailureDocument(source, r.turn.x.Accounting.Sensitive())
 		if err != nil {
 			return nil, err
 		}
 		source = redacted
 	}
 	safe := gemini.InteractionEvent{Source: source, Type: event.Type, ID: event.ID, Status: event.Status}
-	projected, err := safe.WithProjection(seen.localID, r.binding.previousID(), r.turn.x.Route.Slug)
+	projected, err := safe.WithProjection(seen.localID, r.binding.previousID(), r.turn.x.Plan.Leg.Route.Slug)
 	if err != nil {
 		return nil, err
 	}
@@ -221,7 +221,7 @@ func (r *relay) write(output []byte, event gemini.InteractionEvent, committed bo
 		t.w.Header().Set("Content-Type", "text/event-stream")
 		t.w.Header().Set("Cache-Control", "no-store")
 		t.x.ResponseHeaders(t.w.Header(), true)
-		if !t.x.ResourceCall() {
+		if !t.x.Caller.ResourceCall() {
 			t.w.Header().Set("X-Should-Retry", "false")
 		}
 		t.w.WriteHeader(http.StatusOK)
@@ -236,7 +236,7 @@ func (r *relay) write(output []byte, event gemini.InteractionEvent, committed bo
 	if err := controller.Flush(); err != nil {
 		return fmt.Errorf("%w: %v", fault.ErrClientWrite, err)
 	}
-	t.x.Delivered(t.kernel.Now())
+	t.x.Delivered(t.kernel.Entry.Now())
 	switch {
 	case r.state.Done:
 		r.exchange.Delivery(usage.ClientTerminal)

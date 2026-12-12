@@ -42,7 +42,7 @@ func (e *realtimeCredentialError) Error() string {
 type sessionTurn struct {
 	surface
 	r         *http.Request
-	x         *kernel.Call
+	x         *kernel.Run
 	authority keyauthority.Authority
 	token     string
 	end       *sessionEnd
@@ -60,7 +60,7 @@ func (s surface) realtime(w http.ResponseWriter, r *http.Request) {
 		UpgradeRequired: "This endpoint requires a WebSocket upgrade request.",
 		UpgradeFailed:   "The WebSocket upgrade could not be completed.",
 	}
-	handshake.ServeSession(r, s.kernel.Gate, s.kernel.Entry.BrowserOriginAllowed, refuse, func() {
+	handshake.ServeSession(r, s.kernel.Entry.Gate, s.kernel.Entry.BrowserOriginAllowed, refuse, func() {
 		authority, token, e := s.admitRealtimeCaller(x, r)
 		if e != nil {
 			refuse(e)
@@ -74,7 +74,7 @@ func (s surface) realtime(w http.ResponseWriter, r *http.Request) {
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), realtimeSession)
 		defer cancel()
-		x.SessionEstimate()
+		x.Input.SessionEstimate()
 		defer func() { s.kernel.Sessions.SettleSession(r.Context(), x, t.end.pin) }()
 		pin, e := t.pin(ctx, route)
 		if e != nil {
@@ -96,24 +96,16 @@ func (s surface) realtime(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func (s surface) admitRealtimeCaller(x *kernel.Call, r *http.Request) (keyauthority.Authority, string, *fault.Error) {
+func (s surface) admitRealtimeCaller(x *kernel.Run, r *http.Request) (keyauthority.Authority, string, *fault.Error) {
 	token := ingress.BearerToken(r)
 	if token == "" {
 		return keyauthority.Authority{}, "", fault.AuthenticationError("missing_authorization", "Provide an Authorization bearer API key.")
 	}
-	authority, e := s.kernel.Gate.AuthenticateRequest(r, token, "inference")
-	if e != nil {
-		return keyauthority.Authority{}, "", e
-	}
-	s.kernel.Entry.BindAuthority(x, authority)
 	values := r.Header.Values(attribution.Header)
 	if len(values) == 0 {
 		values = r.URL.Query()["attribution"]
 	}
-	if e := x.NoteAttributionValues(values, authority); e != nil {
-		return keyauthority.Authority{}, "", e
-	}
-	return authority, token, nil
+	return s.kernel.Entry.AuthenticateSession(r, x, token, values)
 }
 
 func (t sessionTurn) route() (*routing.Route, *fault.Error) {
@@ -126,8 +118,8 @@ func (t sessionTurn) route() (*routing.Route, *fault.Error) {
 	if !ok {
 		return nil, fault.ModelNotFound(slug)
 	}
-	t.x.Route = &route
-	if !t.authority.Allows("inference", route.Slug, route.ProjectID, t.kernel.Now()) {
+	t.x.Plan.Leg.Route = &route
+	if !t.authority.Allows("inference", route.Slug, route.ProjectID, t.kernel.Entry.Now()) {
 		return nil, fault.PermissionError("route_forbidden", "This API key is not allowed to use the model `"+route.Slug+"`.")
 	}
 	if !slices.Contains(route.Operations, "realtime") {
@@ -136,7 +128,7 @@ func (t sessionTurn) route() (*routing.Route, *fault.Error) {
 	if e := t.x.GuardrailSurfaceGate(&route); e != nil {
 		return nil, e
 	}
-	if t.x.Strict() {
+	if t.x.Plan.Strict() {
 		if e := strictRealtimeHandshake(snapshot, &route, t.r); e != nil {
 			return nil, e
 		}
@@ -147,7 +139,7 @@ func (t sessionTurn) route() (*routing.Route, *fault.Error) {
 func (t sessionTurn) pin(ctx context.Context, route *routing.Route) (*kernel.Pin, *fault.Error) {
 	var p *kernel.Pin
 	var e *fault.Error
-	if t.x.Strict() {
+	if t.x.Plan.Strict() {
 		// Realtime has an operation-owned duplex contract. Retained Responses
 		// eligibility and the unary codec say nothing about a native session.
 		p, e = t.kernel.Retained.SelectPinSurface(ctx, t.x, route, "realtime", "openai", "realtime", func(provider *routing.Provider, model string) bool {
@@ -160,7 +152,7 @@ func (t sessionTurn) pin(ctx context.Context, route *routing.Route) (*kernel.Pin
 	if e != nil {
 		return p, e
 	}
-	if t.x.Strict() {
+	if t.x.Plan.Strict() {
 		if _, ok := t.x.Snapshot().RealtimeTemplate(route.Slug, p.Target.ID); !ok {
 			return p, fault.PolicyUnavailable("realtime_contract_unavailable", "The selected target has no compiled strict realtime contract.")
 		}
@@ -191,15 +183,15 @@ func (t sessionTurn) dialURL(p *kernel.Pin) (string, *fault.Error) {
 
 func (t sessionTurn) connectAndRelay(ctx context.Context, route *routing.Route, p *kernel.Pin, dialURL string, client *websocket.Conn) {
 	terminalStatus := http.StatusOK
-	if t.x.Strict() {
+	if t.x.Plan.Strict() {
 		// A strict WebSocket has already committed HTTP 101 at this boundary.
 		// Later transport errors are carried by close frames and the Attempt.
 		terminalStatus = http.StatusSwitchingProtocols
 	}
 	conn, e := t.kernel.Sessions.RealtimeDial(ctx, t.x, p, dialURL)
 	if e != nil {
-		t.x.Failure = duplex.FailClose(client, &duplex.CloseError{Fault: e, Code: websocket.StatusInternalError, Reason: "upstream unavailable"})
-		if t.x.Strict() {
+		t.x.Accounting.Failure = duplex.FailClose(client, &duplex.CloseError{Fault: e, Code: websocket.StatusInternalError, Reason: "upstream unavailable"})
+		if t.x.Plan.Strict() {
 			t.kernel.Settle.Finish(t.x, &kernel.Outcome{Err: e, Committed: true}, terminalStatus)
 		} else {
 			t.kernel.Settle.Finish(t.x, nil, e.Status)
@@ -207,13 +199,13 @@ func (t sessionTurn) connectAndRelay(ctx context.Context, route *routing.Route, 
 		return
 	}
 	defer duplex.CloseNormally(conn)
-	limit := t.kernel.Config.MaxEventBytes
+	limit := t.kernel.Entry.Config.MaxEventBytes
 	if limit <= 0 {
 		limit = 1 << 20
 	}
 	client.SetReadLimit(domainsurface.LowerBodyLimit(limit, route.MaxBodyBytes))
 	conn.SetReadLimit(limit)
-	t.x.MarkDispatched()
+	t.x.Accounting.MarkDispatched()
 	usage, observed, relayErr := t.surface.relayRealtime(ctx, t.x, p, client, conn, t.token, t.authority.ID)
 	t.kernel.Sessions.EndRelay(t.x)
 	t.finishRelay(terminalStatus, usage, observed, relayErr)
@@ -236,7 +228,7 @@ func (t sessionTurn) finishRelay(terminalStatus int, observedUsage *wire.Usage, 
 			class = kernel.ClassTimeout
 		}
 	}
-	if fact := x.LastAttemptFact(); fact != nil {
+	if fact := x.Accounting.LastAttemptFact(); fact != nil {
 		if fact.Interaction != nil {
 			if observed {
 				fact.Interaction.ClientState = usage.ClientPartial
@@ -263,22 +255,22 @@ func (t sessionTurn) finishRelay(terminalStatus int, observedUsage *wire.Usage, 
 		t.kernel.Settle.Finish(x, &kernel.Outcome{Committed: true}, terminalStatus)
 		return
 	}
-	x.Failure = fault.ServerError(http.StatusBadGateway, "realtime_incomplete", "The realtime session ended without a complete transport contract.")
+	x.Accounting.Failure = fault.ServerError(http.StatusBadGateway, "realtime_incomplete", "The realtime session ended without a complete transport contract.")
 	switch {
 	case errors.Is(relayErr, errRealtimeAuthorityRevoked):
-		x.Failure = fault.PermissionError("key_revoked", "The realtime session no longer has route authority.")
+		x.Accounting.Failure = fault.PermissionError("key_revoked", "The realtime session no longer has route authority.")
 	case errors.As(relayErr, &ineligible):
-		x.Failure = fault.PermissionError("provider_credential_"+string(ineligible.eligibility), "The realtime provider credential is no longer eligible.")
+		x.Accounting.Failure = fault.PermissionError("provider_credential_"+string(ineligible.eligibility), "The realtime provider credential is no longer eligible.")
 	case class == kernel.ClassCancelled:
-		x.Failure = kernel.ClassFailure(kernel.ClassCancelled)
+		x.Accounting.Failure = kernel.ClassFailure(kernel.ClassCancelled)
 	case class == kernel.ClassTimeout:
-		x.Failure = kernel.ClassFailure(kernel.ClassTimeout)
+		x.Accounting.Failure = kernel.ClassFailure(kernel.ClassTimeout)
 	}
-	status := x.Failure.Status
-	if x.Strict() {
+	status := x.Accounting.Failure.Status
+	if x.Plan.Strict() {
 		status = terminalStatus
 	}
-	t.kernel.Settle.Finish(x, &kernel.Outcome{Err: x.Failure, Committed: true, Cancelled: cancelled}, status)
+	t.kernel.Settle.Finish(x, &kernel.Outcome{Err: x.Accounting.Failure, Committed: true, Cancelled: cancelled}, status)
 }
 
 func strictRealtimeHandshake(snapshot *routing.View, route *routing.Route, r *http.Request) *fault.Error {

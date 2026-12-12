@@ -120,7 +120,7 @@ func (st *bedrockStreamState) observeUsage(observation protocols.BedrockObservat
 	return true
 }
 
-func (s surface) relayStream(ctx context.Context, w http.ResponseWriter, x *kernel.Call, resp *kernel.PinnedResponse) {
+func (s surface) relayStream(ctx context.Context, w http.ResponseWriter, x *kernel.Run, resp *kernel.PinnedResponse) {
 	contentType := resp.Header.Get("Content-Type")
 	if contentType == "" {
 		contentType = "application/vnd.amazon.eventstream"
@@ -131,7 +131,7 @@ func (s surface) relayStream(ctx context.Context, w http.ResponseWriter, x *kern
 	resp.Exchange.Delivery(usage.ClientUnobserved)
 	rc := http.NewResponseController(w)
 	encoder := eventstream.NewEncoder()
-	limit := int(s.kernel.Config.MaxEventBytes)
+	limit := int(s.kernel.Entry.Config.MaxEventBytes)
 	if limit <= 0 {
 		limit = 1 << 20
 	}
@@ -142,13 +142,13 @@ func (s surface) relayStream(ctx context.Context, w http.ResponseWriter, x *kern
 	resp.Exchange.ObserveUsage(st.usage, completeUsage)
 	resp.Exchange.RecordEvidence()
 	if st.failure != nil {
-		x.Failure = st.failure
+		x.Accounting.Failure = st.failure
 		resp.Exchange.Interrupt(st.class, st.class == kernel.ClassCancelled)
 	}
 	s.kernel.Settle.Finish(x, &kernel.Outcome{Committed: true, Err: st.failure, Cancelled: st.class == kernel.ClassCancelled}, http.StatusOK)
 }
 
-func (s surface) relayStreamFrame(ctx context.Context, w http.ResponseWriter, rc *http.ResponseController, encoder *eventstream.Encoder, x *kernel.Call, resp *kernel.PinnedResponse, limit int, st *bedrockStreamState) bool {
+func (s surface) relayStreamFrame(ctx context.Context, w http.ResponseWriter, rc *http.ResponseController, encoder *eventstream.Encoder, x *kernel.Run, resp *kernel.PinnedResponse, limit int, st *bedrockStreamState) bool {
 	message, err := protocols.ReadBedrockEvent(resp.Body, limit)
 	if errors.Is(err, io.EOF) {
 		if !st.terminal {
@@ -203,7 +203,7 @@ func (s surface) relayStreamFrame(ctx context.Context, w http.ResponseWriter, rc
 		st.class = kernel.ClassCancelled
 		return false
 	}
-	x.Delivered(s.kernel.Now())
+	x.Delivered(s.kernel.Entry.Now())
 	if st.terminal {
 		resp.Exchange.Delivery(usage.ClientTerminal)
 	} else {
@@ -212,8 +212,8 @@ func (s surface) relayStreamFrame(ctx context.Context, w http.ResponseWriter, rc
 	return !observation.Failed
 }
 
-func redactBedrockFailure(x *kernel.Call, message *eventstream.Message, observation protocols.BedrockObservation) error {
-	sensitive := x.Sensitive()
+func redactBedrockFailure(x *kernel.Run, message *eventstream.Message, observation protocols.BedrockObservation) error {
+	sensitive := x.Accounting.Sensitive()
 	source := observation.Source
 	if observation.Native.Valid() {
 		redacted, err := fault.RedactNativeFailureDocument(observation.Native, sensitive)

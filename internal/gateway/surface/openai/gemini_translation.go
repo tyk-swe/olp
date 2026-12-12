@@ -36,7 +36,7 @@ func (s surface) translateGeminiManagedContent(ctx context.Context, routeSlug st
 	}
 	defer func() { _ = opened.File.Close() }()
 	reader, writer := io.Pipe()
-	limit := min(s.kernel.Config.MaxResponseBytes, source.Limit, batches.MaxBatchBytes)
+	limit := min(s.kernel.Entry.Config.MaxResponseBytes, source.Limit, batches.MaxBatchBytes)
 	done := make(chan error, 1)
 	go func() {
 		defer panics.Recover(s.kernel.Log, "gemini batch results", func(err error) {

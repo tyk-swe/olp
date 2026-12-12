@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"log/slog"
 	"math/rand/v2"
 	"net/http"
 	"slices"
@@ -11,9 +12,28 @@ import (
 
 	"github.com/tyk-swe/olp/internal/gateway/events"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
+	"github.com/tyk-swe/olp/internal/gateway/health"
 	"github.com/tyk-swe/olp/internal/gateway/quota"
+	"github.com/tyk-swe/olp/internal/gateway/refs"
+	"github.com/tyk-swe/olp/internal/gateway/workflow"
 	"github.com/tyk-swe/olp/internal/routing"
 )
+
+type Executor struct {
+	Admission    *quota.Admission
+	Config       Config
+	Log          *slog.Logger
+	Now          func() time.Time
+	Refs         *refs.Service
+	Runtime      Runtime
+	flow         *workflow.Engine
+	health       *health.Coordinator
+	taskAttempts TaskAttemptAdmitter
+	settle       *Settlement
+	plan         *Planner
+	services     *Services
+	sessions     *Sessions
+}
 
 type AttemptAdapter[Result any] struct {
 	Demand   func(routing.Attempt, *routing.Provider) quota.TokenDemand
@@ -27,7 +47,7 @@ type AttemptOutcome[Result any] struct {
 	Cancelled bool
 }
 
-func dispatchWithLease[Result any](ctx context.Context, hold *dispatchHold, adapter AttemptAdapter[Result], s *Executor, x *Call, attempt routing.Attempt, provider *routing.Provider, slot routing.Slot, fact events.AttemptFact) (events.AttemptFact, Result, *AttemptFailure, *fault.Error) {
+func dispatchWithLease[Result any](ctx context.Context, hold *dispatchHold, adapter AttemptAdapter[Result], s *Executor, x *Run, attempt routing.Attempt, provider *routing.Provider, slot routing.Slot, fact events.AttemptFact) (events.AttemptFact, Result, *AttemptFailure, *fault.Error) {
 	dispatchCtx, finish, err := hold.authorize(ctx, s, x)
 	if err != nil {
 		var result Result
@@ -43,19 +63,19 @@ func dispatchWithLease[Result any](ctx context.Context, hold *dispatchHold, adap
 // When a route's attempts fail for a condition one of its fallbacks names,
 // the loop continues on the fallback route within the same deadline and
 // attempt budget.
-func RunAttempts[Result any](ctx context.Context, s *Executor, x *Call, adapter AttemptAdapter[Result]) AttemptOutcome[Result] {
-	if x.guard.Engine != nil {
-		x.guard.Context = ctx
+func RunAttempts[Result any](ctx context.Context, s *Executor, x *Run, adapter AttemptAdapter[Result]) AttemptOutcome[Result] {
+	if x.Accounting.guard.Engine != nil {
+		x.Accounting.guard.Context = ctx
 	}
 	var generation string
-	if x.request.release != nil && x.request.release.Snapshot() != nil {
-		generation = x.request.release.Snapshot().Generation().ID
+	if x.Identity.release != nil && x.Identity.release.Snapshot() != nil {
+		generation = x.Identity.release.Snapshot().Generation().ID
 	}
-	x.request.trace.RecordSessionContext(x.surfaceName(), x.OperationName(), string(x.request.family), x.named().Slug, generation)
+	x.Identity.trace.RecordSessionContext(x.Identity.surfaceName(), x.OperationName(), string(x.Identity.family), x.Plan.named().Slug, generation)
 	for {
 		out, conditions := runRoute(ctx, s, x, adapter)
 		if len(conditions) == 0 || !s.plan.fallBack(ctx, x, conditions) {
-			if x.costExcluded && out.Err != nil && out.Err.Status >= 500 {
+			if x.Plan.Leg.costExcluded && out.Err != nil && out.Err.Status >= 500 {
 				return AttemptOutcome[Result]{Err: costLimitExceeded()}
 			}
 			return out
@@ -69,11 +89,11 @@ func RunAttempts[Result any](ctx context.Context, s *Executor, x *Call, adapter 
 // runRoute tries the attempts planned for the request's current route. When
 // they all fail before anything is committed, it also returns the fallback
 // conditions the route met.
-func runRoute[Result any](ctx context.Context, s *Executor, x *Call, adapter AttemptAdapter[Result]) (AttemptOutcome[Result], []string) {
+func runRoute[Result any](ctx context.Context, s *Executor, x *Run, adapter AttemptAdapter[Result]) (AttemptOutcome[Result], []string) {
 	deadline, _ := ctx.Deadline()
 	run := routeRun[Result]{ctx: ctx, server: s, call: x, adapter: adapter, deadline: deadline}
 	var seen routeEvidence
-	for _, attempt := range x.attempts {
+	for _, attempt := range x.Plan.Leg.attempts {
 		if run.over() {
 			break
 		}
@@ -81,13 +101,13 @@ func runRoute[Result any](ctx context.Context, s *Executor, x *Call, adapter Att
 		if !ok || s.health.Open(provider.ID) {
 			continue
 		}
-		if x.lazyPrepare != nil && !x.prepared.hasAttempt(attempt) {
-			prepared, err := x.lazyPrepare(provider, routing.Target{ID: attempt.TargetID, ProviderID: attempt.ProviderID, ProviderModel: attempt.UpstreamModel})
-			if err != nil || routing.CheckPrepared(x.policy, provider, attempt.UpstreamModel, attempt.Price, prepared) != "" {
+		if x.Plan.Leg.lazyPrepare != nil && !x.Plan.Leg.prepared.hasAttempt(attempt) {
+			prepared, err := x.Plan.Leg.lazyPrepare(provider, routing.Target{ID: attempt.TargetID, ProviderID: attempt.ProviderID, ProviderModel: attempt.UpstreamModel})
+			if err != nil || routing.CheckPrepared(x.Plan.Leg.policy, provider, attempt.UpstreamModel, attempt.Price, prepared) != "" {
 				continue
 			}
 		}
-		if e := x.checkCallerTarget(&provider, attempt.UpstreamModel); e != nil {
+		if e := x.CheckCallerTarget(&provider, attempt.UpstreamModel); e != nil {
 			return AttemptOutcome[Result]{Err: e}, nil
 		}
 		step := run.target(attempt, &provider)
@@ -105,7 +125,7 @@ func runRoute[Result any](ctx context.Context, s *Executor, x *Call, adapter Att
 type routeRun[Result any] struct {
 	ctx      context.Context
 	server   *Executor
-	call     *Call
+	call     *Run
 	adapter  AttemptAdapter[Result]
 	deadline time.Time
 }
@@ -151,7 +171,7 @@ type routeStep[Result any] struct {
 }
 
 func (r routeRun[Result]) over() bool {
-	return r.call.spent >= r.call.budget || r.ctx.Err() != nil
+	return r.call.Plan.Budget.spent >= r.call.Plan.Leg.budget || r.ctx.Err() != nil
 }
 
 func (r routeRun[Result]) finish(out AttemptOutcome[Result], conditions ...string) routeStep[Result] {
@@ -220,8 +240,8 @@ func afterQuota(scope string) routeFlow {
 // no upstream evidence, so it never updates provider health.
 func (r routeRun[Result]) rejected(attempt routing.Attempt, slot routing.Slot, rejection *AttemptFailure) routeStep[Result] {
 	x := r.call
-	x.spent++
-	x.facts = append(x.facts, r.server.settle.rejectedFact(x, attempt, slot, x.spent, rejection))
+	x.Plan.Budget.spent++
+	x.Accounting.facts = append(x.Accounting.facts, r.server.settle.rejectedFact(x, attempt, slot, x.Plan.Budget.spent, rejection))
 	return routeStep[Result]{then: afterQuota(rejection.quota), seen: refusedBy(rejection)}
 }
 
@@ -234,19 +254,19 @@ func (r routeRun[Result]) dispatch(attempt routing.Attempt, provider *routing.Pr
 	if !ready {
 		return routeStep[Result]{then: tryNextSlot}
 	}
-	x.spent++
+	x.Plan.Budget.spent++
 	x.preparation().activate(attempt)
-	x.grantGeneration = 0
-	fact := s.settle.newFact(x, attempt, slot, x.spent)
+	x.Plan.Leg.grantGeneration = 0
+	fact := s.settle.newFact(x, attempt, slot, x.Plan.Budget.spent)
 	// Streams can persist accounting before dispatch returns.
 	fact.Retry, fact.Budgets = retry, hold.budgets
-	if x.guard.Engine != nil {
-		x.guard.StartAttempt(fact.GuardrailDecisions)
+	if x.Accounting.guard.Engine != nil {
+		x.Accounting.guard.StartAttempt(fact.GuardrailDecisions)
 	}
 	dispatchCtx, finishLease := hold.dispatchContext(r.ctx, s, x)
 	fact, result, failure, authorityErr := dispatchWithLease(dispatchCtx, hold, r.adapter, s, x, attempt, provider, slot, fact)
-	if x.guard.Engine != nil {
-		fact.GuardrailDecisions = x.guard.FinishAttempt()
+	if x.Accounting.guard.Engine != nil {
+		fact.GuardrailDecisions = x.Accounting.guard.FinishAttempt()
 	}
 	if completionErr, cancelled := hold.complete(r.ctx, s, x, attemptCompletion{fact: fact, failure: failure, authority: authorityErr, attempt: attempt, finishLease: finishLease}); completionErr != nil {
 		return r.finish(AttemptOutcome[Result]{Err: completionErr, Cancelled: cancelled})
@@ -260,7 +280,7 @@ func (r routeRun[Result]) dispatch(attempt routing.Attempt, provider *routing.Pr
 func (r routeRun[Result]) failed(provider *routing.Provider, slot routing.Slot, retry int, failure *AttemptFailure, callerCredential bool) routeStep[Result] {
 	s, x := r.server, r.call
 	if failure.overall || !failoverAllowed(failure.class, failure.committed) {
-		s.health.SkipSiblings(r.ctx, provider.ID, &slot, x.grantGeneration, failure.healthFailure(callerCredential))
+		s.health.SkipSiblings(r.ctx, provider.ID, &slot, x.Plan.Leg.grantGeneration, failure.healthFailure(callerCredential))
 		out := AttemptOutcome[Result]{Err: failure.Fault(), Committed: failure.committed, Cancelled: failure.class == ClassCancelled}
 		if failure.class == classContentFilter && !failure.committed {
 			// A content filter refuses the request on every target of the
@@ -277,7 +297,7 @@ func (r routeRun[Result]) failed(provider *routing.Provider, slot routing.Slot, 
 		}
 		return routeStep[Result]{then: retrySlot}
 	}
-	if s.health.SkipSiblings(r.ctx, provider.ID, &slot, x.grantGeneration, failure.healthFailure(callerCredential)) {
+	if s.health.SkipSiblings(r.ctx, provider.ID, &slot, x.Plan.Leg.grantGeneration, failure.healthFailure(callerCredential)) {
 		return routeStep[Result]{then: tryNextTarget, seen: refusedBy(failure)}
 	}
 	return routeStep[Result]{then: tryNextSlot, seen: refusedBy(failure)}
@@ -300,15 +320,15 @@ func (r routeRun[Result]) exhausted(seen routeEvidence) (AttemptOutcome[Result],
 		// Every eligible target had a quota that could not be consulted.
 		return AttemptOutcome[Result]{Err: quota.LimitsUnavailable()}, met
 	}
-	return AttemptOutcome[Result]{Err: fault.ServerError(http.StatusServiceUnavailable, "upstream_unavailable", "No provider is currently able to serve `"+r.call.named().Slug+"`.")}, met
+	return AttemptOutcome[Result]{Err: fault.ServerError(http.StatusServiceUnavailable, "upstream_unavailable", "No provider is currently able to serve `"+r.call.Plan.named().Slug+"`.")}, met
 }
 
 // retryWait reports how long to wait before retrying a failed attempt on the
 // same slot, when the route's retry policy allows another try within the
 // request's attempt budget and deadline. An open circuit ends retries.
-func (s *Executor) retryWait(x *Call, providerID string, failure *AttemptFailure, retries int, deadline time.Time) (time.Duration, bool) {
-	rule, ok := x.Route.Retry.Retries(failure.class)
-	if !ok || retries >= rule.MaxRetries || x.spent >= x.budget || s.health.Open(providerID) {
+func (s *Executor) retryWait(x *Run, providerID string, failure *AttemptFailure, retries int, deadline time.Time) (time.Duration, bool) {
+	rule, ok := x.Plan.Leg.Route.Retry.Retries(failure.class)
+	if !ok || retries >= rule.MaxRetries || x.Plan.Budget.spent >= x.Plan.Leg.budget || s.health.Open(providerID) {
 		return 0, false
 	}
 	wait := rule.Backoff(retries+1, rand.Float64(), failure.retryAfter)

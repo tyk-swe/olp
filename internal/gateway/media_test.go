@@ -167,7 +167,13 @@ func TestMediaRefusalInferenceCapacity(t *testing.T) {
 				Getenv: func(string) string { return "" },
 			}
 			gw := kernel.New(deps, kernel.Config{MaxInFlight: 1, MaxBodyBytes: 1024, MaxMediaBodyBytes: 1024})
-			surfacemedia.Register(gw, resourcehttp.New(gw, nil, staging.NewAdmission(2048)), mux, &surfacemedia.Deps{Store: jobs.NewStore(mediaVideoRows{videoID: videoID, keyID: authority.ID})}, nil, nil)
+			surfacemedia.Register(surfacemedia.Dependencies{
+				Entry: gw.Entry, Plan: gw.Plan, Execute: gw.Execute,
+				Settle: gw.Settle, ResolveSlotSecrets: gw.Services.ResolveSlotSecrets, Log: gw.Services.Log,
+			}, resourcehttp.New(resourcehttp.Dependencies{
+				Entry: gw.Entry, Settle: gw.Settle, Retained: gw.Retained,
+				Log: gw.Services.Log,
+			}, nil, staging.NewAdmission(2048)), mux, &surfacemedia.Deps{Store: jobs.NewStore(mediaVideoRows{videoID: videoID, keyID: authority.ID})}, nil, nil)
 			req := httptest.NewRequestWithContext(t.Context(), tc.method, tc.path, strings.NewReader(tc.body))
 			req.Header.Set("Content-Type", tc.contentType)
 			req.Header.Set("Authorization", "Bearer "+fullKey)
@@ -279,9 +285,9 @@ func runMediaCase(t *testing.T, tc mediaCase) mediaRecord {
 	if tc.failWriteDeadline {
 		mux := http.NewServeMux()
 		mediaDeps := surfacemedia.Deps{Transport: transport.New(transport.Deps{
-			Client: h.gateway.Egress.Client(kernel.UpstreamHeaderTimeout),
-			Auth:   connectortransport.NewAuth(h.gateway.Egress, func(string) string { return "" }),
-			Egress: h.gateway.Egress, Spool: h.stores.Staging, MaxResponseBytes: 1 << 20,
+			Client: h.gateway.Services.Egress.Client(kernel.UpstreamHeaderTimeout),
+			Auth:   connectortransport.NewAuth(h.gateway.Services.Egress, func(string) string { return "" }),
+			Egress: h.gateway.Services.Egress, Spool: h.stores.Staging, MaxResponseBytes: 1 << 20,
 			Log:  slog.New(slog.DiscardHandler),
 			Wait: func(ctx context.Context, _ time.Duration) error { return ctx.Err() },
 		})}

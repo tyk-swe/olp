@@ -25,7 +25,7 @@ type retainedEnd struct {
 
 type retainedReply struct {
 	w       http.ResponseWriter
-	x       *kernel.Call
+	x       *kernel.Run
 	action  string
 	surface string
 	end     *retainedEnd
@@ -38,7 +38,7 @@ func (y retainedReply) fail(err *fault.Error) {
 		final.NoRetry = true
 		refusal = &final
 	}
-	y.x.Failure = refusal
+	y.x.Accounting.Failure = refusal
 	y.end.status = refusal.Status
 	fault.WriteSurfaceError(y.w, refusal, y.surface)
 }
@@ -52,7 +52,7 @@ type retainedInput struct {
 type retainedRequest struct {
 	server    surface
 	r         *http.Request
-	x         *kernel.Call
+	x         *kernel.Run
 	authority keyauthority.Authority
 	reply     retainedReply
 	endpoint  retained.Endpoint
@@ -67,7 +67,7 @@ func (s surface) retainedGeneric(w http.ResponseWriter, r *http.Request, e retai
 	if !admitted {
 		return
 	}
-	defer s.kernel.Gate.Release(r.Context())
+	defer s.kernel.Entry.Gate.Release(r.Context())
 	end := &retainedEnd{status: http.StatusInternalServerError}
 	defer func() {
 		s.kernel.Settle.Finish(x, nil, end.status)
@@ -102,14 +102,14 @@ func retainedReferenceUnavailable() *fault.Error {
 	return fault.InvalidRequest("invalid_resource_reference", "A resource reference is unavailable for this owner and target.", nil)
 }
 
-func (s surface) readRetainedRequest(r *http.Request, x *kernel.Call, authority keyauthority.Authority, declared retained.Endpoint, reply retainedReply) (retainedRequest, *fault.Error) {
+func (s surface) readRetainedRequest(r *http.Request, x *kernel.Run, authority keyauthority.Authority, declared retained.Endpoint, reply retainedReply) (retainedRequest, *fault.Error) {
 	body, source, contentType, err := s.readRetainedBody(r, declared)
 	if err != nil {
 		return retainedRequest{}, err
 	}
 	displayOnly := changesOnlyDisplayFields(declared, source)
 	if displayOnly {
-		x.MarkRetainedDisplayChange()
+		x.Bindings.MarkRetainedDisplayChange()
 	}
 	e := meteredUnless(declared, displayOnly)
 	parent, ancestors, err := s.retainedAncestry(r, x, authority, e)
@@ -143,13 +143,13 @@ func meteredUnless(e retained.Endpoint, free bool) retained.Endpoint {
 	return unmetered
 }
 
-func (s surface) retainedAncestry(r *http.Request, x *kernel.Call, authority keyauthority.Authority, e retained.Endpoint) (*resources.Resource, map[string]string, *fault.Error) {
+func (s surface) retainedAncestry(r *http.Request, x *kernel.Run, authority keyauthority.Authority, e retained.Endpoint) (*resources.Resource, map[string]string, *fault.Error) {
 	ctx := r.Context()
 	var parent *resources.Resource
 	ids := map[string]string{}
 	for i, kind := range e.Ancestors {
 		name := "parent" + strconv.Itoa(i)
-		got, err := s.store.Get(ctx, kind, x.KeyID(), r.PathValue(name))
+		got, err := s.store.Get(ctx, kind, x.Caller.KeyID(), r.PathValue(name))
 		if err != nil {
 			return nil, nil, retainedMissing()
 		}
@@ -165,7 +165,7 @@ func (s surface) retainedAncestry(r *http.Request, x *kernel.Call, authority key
 	if !addressesBatchFile(e) {
 		return parent, ids, nil
 	}
-	store, err := s.store.GetByUUID(ctx, *parent.ParentID, x.KeyID())
+	store, err := s.store.GetByUUID(ctx, *parent.ParentID, x.Caller.KeyID())
 	if err != nil || store.Kind != "vector_store" {
 		return nil, nil, retainedMissing()
 	}

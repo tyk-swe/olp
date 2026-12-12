@@ -4,26 +4,84 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"time"
 
 	"github.com/tyk-swe/olp/internal/gateway/fault"
+	"github.com/tyk-swe/olp/internal/gateway/health"
+	"github.com/tyk-swe/olp/internal/gateway/quota"
+	"github.com/tyk-swe/olp/internal/gateway/workflow"
 	"github.com/tyk-swe/olp/internal/routing"
+	"github.com/tyk-swe/olp/internal/usage"
 	"github.com/tyk-swe/olp/internal/usage/rates"
 )
 
+type RoutePlan struct {
+	Leg                RouteLeg
+	Budget             attemptBudget
+	preferences        *routing.Preferences
+	primary            *routing.Route
+	deadline           time.Time
+	authorize          func(*routing.Route) *fault.Error
+	historicalSnapshot *routing.View
+}
+
+type RouteLeg struct {
+	grantGeneration int64
+	prepared        *requestPreparation
+	affinity        []byte
+	Route           *routing.Route
+	attempts        []routing.Attempt
+	budget          int
+	decisions       []routing.Decision
+	policy          routing.EffectivePolicy
+	leg             *usage.RouteLeg
+	selector        string
+	baseline        *usage.Baseline
+	planConditions  []string
+	costExcluded    bool
+	shadows         []routing.Attempt
+	lazyPrepare     routing.PrepareCandidate
+}
+
+type attemptBudget struct {
+	planner       planner
+	customPlanner func(context.Context, *Run) *fault.Error
+	fixed         bool
+	spent         int
+	allowance     int
+	seed          []byte
+	walk          routing.RouteWalk
+	fallbacks     []routing.FallbackStep
+	classified    map[string]classification
+	mirrors       bool
+}
+
+type Planner struct {
+	Admission      *quota.Admission
+	Config         Config
+	Now            func() time.Time
+	Runtime        Runtime
+	flow           *workflow.Engine
+	health         *health.Coordinator
+	bindGuardrails func(context.Context, *Run) *fault.Error
+	pinAttempts    func(context.Context, *Run) *fault.Error
+	evaluator      func(context.Context, *Run, *routing.Features) func(routing.Selector) routing.PredicateResult
+}
+
 // selectionOptions supplies the shared routing authority and measurements.
 // Each operation adds its own source demand and semantic preparation.
-func (s *Planner) selectionOptions(ctx context.Context, x *Call) routing.Options {
+func (s *Planner) selectionOptions(ctx context.Context, x *Run) routing.Options {
 	inputs := s.Runtime.RoutingInputs()
-	x.routingInputs = inputs
+	x.Pricing.routingInputs = inputs
 	options := routing.Options{
 		Region: s.Config.Region,
-		KeyID:  x.keyID, Preferences: x.legPreferences(),
+		KeyID:  x.Caller.keyID, Preferences: x.Plan.legPreferences(),
 		Inputs: inputs, Now: s.Now(),
 		CheckSlots: true, CredentialEligibility: s.Runtime.Eligibility,
 		Context:          ctx,
-		CallerCostExempt: x.callerCostExempt(),
+		CallerCostExempt: x.CallerCostExempt(),
 	}
-	x.commitmentsAt = options.Now
+	x.Pricing.commitmentsAt = options.Now
 	if s.Admission.Ready() {
 		options.Supply = s.Admission
 	}
@@ -33,12 +91,12 @@ func (s *Planner) selectionOptions(ctx context.Context, x *Call) routing.Options
 		return x.pricing(provider.ID).Target(provider, target, price, discount)
 	}
 	// Only a route with selectors pays to describe the request to them.
-	if x.Route != nil && len(x.Route.Selectors) > 0 {
+	if x.Plan.Leg.Route != nil && len(x.Plan.Leg.Route.Selectors) > 0 {
 		options.Features = x.features()
 		options.Evaluate = s.evaluator(ctx, x, options.Features)
-		if x.authorize != nil || x.fixed {
+		if x.Plan.authorize != nil || x.Plan.Budget.fixed {
 			options.Permitted = func(route routing.Route) bool {
-				return !x.fixed && (x.authorize == nil || x.authorize(&route) == nil)
+				return !x.Plan.Budget.fixed && (x.Plan.authorize == nil || x.Plan.authorize(&route) == nil)
 			}
 		}
 	}
@@ -49,11 +107,11 @@ func (s *Planner) selectionOptions(ctx context.Context, x *Call) routing.Options
 // admission already computed: its estimated size, whether it streams, and the
 // tools, modalities, structured output and reasoning effort it asks for.
 // Attribution labels never take part.
-func (x *Call) features() *routing.Features {
-	if x.generation.parsed == nil {
+func (x *Run) features() *routing.Features {
+	if x.model.generation.parsed == nil {
 		return routing.DescribeRequest(x.OperationName(), nil, nil)
 	}
-	return routing.DescribeRequest(x.OperationName(), x.generation.parsed, x.sourceDemand(""))
+	return routing.DescribeRequest(x.OperationName(), x.model.generation.parsed, x.preparation().sourceDemand(""))
 }
 
 type planningKind uint8
@@ -74,8 +132,8 @@ type SurfacePlanRequest struct {
 	Prepare    func(routing.Provider, routing.Target) (*routing.CandidatePreparation, error)
 }
 
-func (s *Planner) SelectSurfacePlan(ctx context.Context, x *Call, req SurfacePlanRequest) *fault.Error {
-	session := s.planning(x, surfacePlanning, x.Route, req.Operation, req.Surface, req.Mode)
+func (s *Planner) SelectSurfacePlan(ctx context.Context, x *Run, req SurfacePlanRequest) *fault.Error {
+	session := s.planning(x, surfacePlanning, x.Plan.Leg.Route, req.Operation, req.Surface, req.Mode)
 	options := s.selectionOptions(ctx, x)
 	options.Parameters = routing.Listed(req.Parameters)
 	if req.Eligible != nil || req.Prepare != nil {
@@ -102,7 +160,7 @@ func (s *Planner) SelectSurfacePlan(ctx context.Context, x *Call, req SurfacePla
 
 type planningSession struct {
 	server    *Planner
-	call      *Call
+	call      *Run
 	route     *routing.Route
 	kind      planningKind
 	operation string
@@ -112,13 +170,13 @@ type planningSession struct {
 	unbounded bool
 }
 
-func (s *Planner) planning(x *Call, kind planningKind, route *routing.Route, operation, surface, mode string) *planningSession {
+func (s *Planner) planning(x *Run, kind planningKind, route *routing.Route, operation, surface, mode string) *planningSession {
 	return &planningSession{server: s, call: x, kind: kind, route: route, operation: operation, surface: surface, mode: mode}
 }
 
 func (p *planningSession) selectPlan(ctx context.Context, options routing.Options) (routing.Plan, bool, *fault.Error) {
 	x := p.call
-	plan, err := routing.Select(x.Snapshot(), p.route.Slug, p.operation, p.surface, p.mode, x.affinity, options)
+	plan, err := routing.Select(x.Snapshot(), p.route.Slug, p.operation, p.surface, p.mode, x.Plan.Leg.affinity, options)
 	if err != nil {
 		if p.kind == inferencePlanning || p.kind == surfacePlanning {
 			var selection *routing.SelectionError
@@ -135,8 +193,8 @@ func (p *planningSession) selectPlan(ctx context.Context, options routing.Option
 		x.adoptPlan(plan)
 	}
 	if len(plan.Attempts) != 0 {
-		if p.kind == inferencePlanning && x.pin != nil {
-			x.budget, x.allowance = x.spent+1, x.spent+1
+		if p.kind == inferencePlanning && x.Bindings.pin != nil {
+			x.Plan.Leg.budget, x.Plan.Budget.allowance = x.Plan.Budget.spent+1, x.Plan.Budget.spent+1
 		}
 		return plan, false, nil
 	}
@@ -147,22 +205,22 @@ func (p *planningSession) selectPlan(ctx context.Context, options routing.Option
 		}
 		return plan, false, problem
 	}
-	if p.kind == inferencePlanning && x.Strict() {
+	if p.kind == inferencePlanning && x.Plan.Strict() {
 		for _, decision := range plan.Decisions {
 			if decision.Reason != nil && (*decision.Reason == "max_output_tokens_exceeded" || *decision.Reason == "context_length_exceeded") {
 				return plan, false, fault.InvalidRequest(*decision.Reason, "The effective invocation exceeds a declared model limit; its controls were not reduced.", nil)
 			}
 		}
 	}
-	x.noteCostExceeded(plan)
-	if x.costExcluded {
+	x.Plan.noteCostExceeded(plan)
+	if x.Plan.Leg.costExcluded {
 		return plan, false, costLimitExceeded()
 	}
 	return plan, false, selectionError(&routing.SelectionError{Code: routing.NoEligibleTargets}, p.route.Slug)
 }
 
 func (p *planningSession) adoptPin(plan routing.Plan) {
-	p.call.decisions, p.call.policy = plan.Decisions, plan.Policy
-	p.call.budget = 1
-	p.call.attempts = plan.Attempts[:1]
+	p.call.Plan.Leg.decisions, p.call.Plan.Leg.policy = plan.Decisions, plan.Policy
+	p.call.Plan.Leg.budget = 1
+	p.call.Plan.Leg.attempts = plan.Attempts[:1]
 }

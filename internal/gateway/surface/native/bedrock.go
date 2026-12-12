@@ -37,7 +37,7 @@ func (*bedrockPeer) Ping(context.Context) error { return nil }
 func (p *bedrockPeer) Close(websocket.StatusCode, string) error { return p.stream.Close() }
 func (p *bedrockPeer) CloseNow() error                          { return p.stream.Close() }
 
-func (s surface) dialBedrockDuplex(ctx context.Context, x *kernel.Call, p *kernel.Pin) (kernel.DuplexPeer, *fault.Error) {
+func (s surface) dialBedrockDuplex(ctx context.Context, x *kernel.Run, p *kernel.Pin) (kernel.DuplexPeer, *fault.Error) {
 	endpoint, err := transport.Endpoints().BedrockDuplexEndpoint(p.Provider.Connector())
 	if err != nil {
 		return nil, fault.ServerError(http.StatusBadGateway, "upstream_error", "The Bedrock duplex profile cannot address this model.")

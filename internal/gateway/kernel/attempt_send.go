@@ -26,17 +26,17 @@ func (run attemptRun) prepare() (attemptPlan, *attemptEnd) {
 	if err := s.services.bindExchange(x, run.provider, run.slot, a.UpstreamModel, run.connector, state).validateBaseEndpoint(run.provider.Endpoint); err != nil {
 		return attemptPlan{}, ended(ClassConnect, nil)
 	}
-	prepared, err := x.generationRequest(run.provider, a.TargetID, a.UpstreamModel)
+	prepared, err := x.preparation().generationRequest(run.provider, a.TargetID, a.UpstreamModel)
 	if err != nil {
 		return attemptPlan{}, ended(ClassProtocol, nil)
 	}
-	x.guard.Input = prepared.guardrailSegments
-	reader := invoke.NewResponseReader(prepared.config, prepared.wire, x.generation.parsed.Stream, int(s.Config.MaxEventBytes), s.Config.MaxResponseBytes)
-	responseRequest, err := wire.NewRequest(prepared.wire, x.generation.parsed.Route, reader.Streaming(), prepared.document)
+	x.Accounting.guard.Input = prepared.guardrailSegments
+	reader := invoke.NewResponseReader(prepared.config, prepared.wire, x.model.generation.parsed.Stream, int(s.Config.MaxEventBytes), s.Config.MaxResponseBytes)
+	responseRequest, err := wire.NewRequest(prepared.wire, x.model.generation.parsed.Route, reader.Streaming(), prepared.document)
 	if err != nil {
 		return attemptPlan{}, ended(ClassProtocol, nil)
 	}
-	codec := protocols.PrepareResponse(responseRequest, x.generation.parsed, x.named().Slug, protocols.EmbeddingEncoding(x.generation.parsed, nil))
+	codec := protocols.PrepareResponse(responseRequest, x.model.generation.parsed, x.Plan.named().Slug, protocols.EmbeddingEncoding(x.model.generation.parsed, nil))
 	deadline, _ := run.ctx.Deadline()
 	remaining := time.Until(deadline)
 	if remaining <= 0 {
@@ -92,7 +92,7 @@ func (run attemptRun) sendingConfig(plan attemptPlan) connectors.Config {
 	if plan.contract != nil {
 		return plan.config
 	}
-	return plan.config.WithTransformedCallerHeaders(run.x.generation.parsed.Family, plan.format, run.x.semanticHeaders)
+	return plan.config.WithTransformedCallerHeaders(run.x.model.generation.parsed.Family, plan.format, run.x.Input.semantics.semanticHeaders)
 }
 
 func (run attemptRun) authenticate(plan attemptPlan, exchange *boundExchange, req *http.Request) *attemptEnd {
@@ -114,12 +114,12 @@ func (run attemptRun) authenticate(plan attemptPlan, exchange *boundExchange, re
 func (run attemptRun) announce(plan attemptPlan) (*guardeval.Parallel, *attemptEnd) {
 	s, x := run.server, run.x
 	if plan.contract != nil && plan.contract.ToolContinuation() {
-		if err := x.generation.continuation.Claim(plan.sending, x.Route, plan.contract, run.target, run.slot); err != nil {
+		if err := x.model.generation.continuation.Claim(plan.sending, x.Plan.Leg.Route, plan.contract, run.target, run.slot); err != nil {
 			return nil, ended(ClassProtocol, &AttemptFailure{contractCode: "continuation_unavailable", noRetry: true})
 		}
 	}
 	parallel := s.startParallel(plan.sending, x, plan.cancel)
-	if x.workflow == nil {
+	if x.model.workflow == nil {
 		return parallel, nil
 	}
 	if e := s.sessions.MarkSessionDispatched(plan.sending, x); e != nil {
@@ -142,7 +142,7 @@ func (run attemptRun) accept(sent attemptSent, endpoint *url.URL) (attemptSent, 
 	}
 	raw, _ := io.ReadAll(io.LimitReader(resp.Body, ErrorBodyLimit))
 	status, rejection := sent.config.Rejection(resp.StatusCode, raw)
-	f := &AttemptFailure{Status: status, upstream: run.x.redacted(openai.ParseErrorBody(rejection))}
+	f := &AttemptFailure{Status: status, upstream: run.x.Accounting.redacted(openai.ParseErrorBody(rejection))}
 	class := run.state.rejected(status, f.upstream)
 	if class == classRateLimit || (class == ClassUpstreamServer && resp.StatusCode == http.StatusServiceUnavailable) {
 		f.retryAfter = upstream.RetryAfter(resp.Header.Get("Retry-After"), s.Now())
@@ -156,7 +156,7 @@ func (run attemptRun) providerRequestID(sent attemptSent, endpoint *url.URL) str
 		return ""
 	}
 	ids := sent.response.Header.Values(header)
-	if len(ids) != 1 || !usage.ValidProviderRequestID(ids[0]) || run.x.sensitive.Contains(ids[0]) {
+	if len(ids) != 1 || !usage.ValidProviderRequestID(ids[0]) || run.x.Accounting.sensitive.Contains(ids[0]) {
 		return ""
 	}
 	return ids[0]

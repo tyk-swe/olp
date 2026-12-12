@@ -7,7 +7,6 @@ import (
 
 	"github.com/tyk-swe/olp/internal/platform/panics"
 	"github.com/tyk-swe/olp/internal/routing"
-
 	"github.com/tyk-swe/olp/internal/usage"
 )
 
@@ -67,11 +66,11 @@ func (s *Services) DrainShadows(ctx context.Context) error {
 // embeddings and rerank, whose repetition at another target has no effect a
 // caller could observe. Stateful Responses, pinned resources, files,
 // batches, realtime and media never are.
-func (x *Call) mirrorable() bool {
-	if !x.mirrors || x.fixed || x.unary != nil || x.generation.parsed == nil {
+func (x *Run) mirrorable() bool {
+	if !x.Plan.Budget.mirrors || x.Plan.Budget.fixed || x.model.unary != nil || x.model.generation.parsed == nil {
 		return false
 	}
-	switch x.request.family.Operation() {
+	switch x.Identity.family.Operation() {
 	case operationGeneration, "embeddings", "rerank":
 		return true
 	}
@@ -82,28 +81,28 @@ func (x *Call) mirrorable() bool {
 // durable identity, so the decision is stable for the request and uniform
 // across requests. It is nil unless the route has a shadow target, which
 // keeps the sampling out of every other request.
-func (x *Call) mirrorSeed() []byte {
-	if x.Route == nil || !x.Route.Shadowed() || !x.mirrorable() {
+func (x *Run) mirrorSeed() []byte {
+	if x.Plan.Leg.Route == nil || !x.Plan.Leg.Route.Shadowed() || !x.mirrorable() {
 		return nil
 	}
-	return []byte(x.request.accountingID())
+	return []byte(x.Identity.accountingID())
 }
 
 // mirror sends the request to each shadow target its plan sampled, once the
 // caller has its response. Each mirror is a request of its own: a fresh
 // identity that names the caller's request as its parent, its own deadline and
 // attempt, and accounting to the route rather than to the caller's key.
-func (s *Inference) mirror(x *Call) {
-	if len(x.shadows) == 0 || !x.mirrorable() {
+func (s *Inference) mirror(x *Run) {
+	if len(x.Plan.Leg.shadows) == 0 || !x.mirrorable() {
 		return
 	}
 	s.shadows.mu.Lock()
 	defer s.shadows.mu.Unlock()
 	if s.shadows.closed {
-		s.shadows.dropped.Add(int64(len(x.shadows)))
+		s.shadows.dropped.Add(int64(len(x.Plan.Leg.shadows)))
 		return
 	}
-	for _, attempt := range x.shadows {
+	for _, attempt := range x.Plan.Leg.shadows {
 		select {
 		case s.shadows.slots <- struct{}{}:
 		default:
@@ -126,24 +125,20 @@ func (s *Inference) mirror(x *Call) {
 // runShadow serves one mirror. It shares the caller's parsed request, which is
 // no longer written once the caller's response is complete; everything the
 // attempt prepares from it is built afresh.
-func (s *Inference) runShadow(parent *Call, attempt routing.Attempt) {
-	route := parent.Route
-	x := newCall(s.entry.mintedRequest(parent.request.clientIP, parent.request.release), parent.request.family,
-		callIdentity{actor: "system", keyID: parent.keyID, authority: parent.authority, attribution: parent.attribution},
-		callLineage{origin: usage.OriginShadow, parent: parent.request.accountingID(), priority: routing.PriorityLow},
-		callWork{
-			prompt:        parent.prompt,
-			ingress:       parent.ingress,
-			mode:          parent.mode,
-			primary:       route,
-			callSemantics: callSemantics{semanticHeaders: parent.semanticHeaders.Clone(), semanticQuery: parent.semanticQuery},
-			callPricing:   parent.callPricing,
-			callBudget:    callBudget{allowance: 1, fixed: true},
-			routeLeg:      routeLeg{affinity: parent.affinity, Route: route, policy: parent.policy, attempts: []routing.Attempt{attempt}, budget: 1},
-			generation:    generationCall{parsed: parent.generation.parsed},
+func (s *Inference) runShadow(parent *Run, attempt routing.Attempt) {
+	route := parent.Plan.Leg.Route
+	x := newRun(s.entry.mintedRequest(parent.Identity.clientIP, parent.Identity.release), parent.Identity.family,
+		Principal{actor: "system", keyID: parent.Caller.keyID, authority: parent.Caller.authority, attribution: parent.Caller.attribution},
+		lineage{origin: usage.OriginShadow, parent: parent.Identity.accountingID(), priority: routing.PriorityLow},
+		initialPlan{
+			ingress: parent.Identity.ingress, mode: parent.Input.mode, pricing: parent.Pricing,
+			semantics: semantics{semanticHeaders: parent.Input.semantics.semanticHeaders.Clone(), semanticQuery: parent.Input.semantics.semanticQuery},
+			plan: RoutePlan{primary: route, Budget: attemptBudget{allowance: 1, fixed: true},
+				Leg: RouteLeg{affinity: parent.Plan.Leg.affinity, Route: route, policy: parent.Plan.Leg.policy, attempts: []routing.Attempt{attempt}, budget: 1}},
+			model: modelInput{prompt: parent.model.prompt, generation: generationCall{parsed: parent.model.generation.parsed}},
 		})
-	if x.generation.parsed.Stream {
-		x.generation.emit = func([]byte) error {
+	if x.model.generation.parsed.Stream {
+		x.model.generation.emit = func([]byte) error {
 			x.Delivered(s.Now())
 			return nil
 		}

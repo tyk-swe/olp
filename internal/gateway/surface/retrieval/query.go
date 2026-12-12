@@ -23,7 +23,7 @@ func (s surface) query(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	defer s.kernel.Gate.Release(r.Context())
+	defer s.kernel.Entry.Gate.Release(r.Context())
 	defer func() {
 		s.kernel.Settle.Finish(t.x, nil, t.end.status)
 		s.kernel.Settle.SettlePinnedAdmission(r.Context(), t.x, t.end.pin)
@@ -39,7 +39,7 @@ func (s surface) query(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	encoded, route, e := t.encoded(binding, route)
-	t.x.Route = route
+	t.x.Plan.Leg.Route = route
 	if e != nil {
 		t.refuse(e)
 		return
@@ -84,8 +84,8 @@ func (t turn) route(binding *retrieval.Binding) (*routing.Route, *fault.Error) {
 		return nil, fault.ModelNotFound(binding.Route)
 	}
 	route := candidate
-	t.x.Route = &route
-	if !t.authority.Allows("inference", route.Slug, route.ProjectID, t.kernel.Now()) {
+	t.x.Plan.Leg.Route = &route
+	if !t.authority.Allows("inference", route.Slug, route.ProjectID, t.kernel.Entry.Now()) {
 		return nil, fault.PermissionError("route_forbidden", "The API key cannot use this route.")
 	}
 	if !slices.Contains(route.Operations, "retrieval") {
@@ -101,11 +101,11 @@ func (t turn) route(binding *retrieval.Binding) (*routing.Route, *fault.Error) {
 }
 
 func (t turn) encoded(binding *retrieval.Binding, route *routing.Route) ([]byte, *routing.Route, *fault.Error) {
-	body, e := t.kernel.Gate.ReadBody(t.r)
+	body, e := t.kernel.Entry.Gate.ReadBody(t.r)
 	if e != nil {
 		return nil, route, e
 	}
-	doc, parseErr := oif.ParseJSON(body, oif.Limits{MaxBytes: int(t.kernel.Config.MaxBodyBytes)})
+	doc, parseErr := oif.ParseJSON(body, oif.Limits{MaxBytes: int(t.kernel.Entry.Config.MaxBodyBytes)})
 	if parseErr != nil || doc.Root().Kind() != oif.Object {
 		return nil, route, fault.InvalidRequest("invalid_request", "A valid unambiguous JSON query is required.", nil)
 	}
@@ -124,7 +124,7 @@ func (t turn) encoded(binding *retrieval.Binding, route *routing.Route) ([]byte,
 }
 
 func (t turn) pin(binding *retrieval.Binding, route *routing.Route, encoded []byte) (*kernel.Pin, *fault.Error) {
-	t.x.EstimateRetainedBody(len(encoded))
+	t.x.Input.EstimateRetainedBody(len(encoded))
 	pin, e := t.kernel.Retained.SelectBoundPinSurface(t.r.Context(), t.x, route, "retrieval", "openai", "unary", kernel.ResourceDemand(t.x), nil, func(provider *routing.Provider, model string) bool {
 		return provider.ID == binding.ProviderID && provider.CredentialSource != "caller" && provider.Connector().RetrievalBackend() == binding.Backend && provider.Connector().Model(model) == binding.Resource && provider.Connector().Supports("retrieval", "openai", "unary")
 	})

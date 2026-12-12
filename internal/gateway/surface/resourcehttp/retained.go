@@ -8,7 +8,7 @@ import (
 )
 
 type RetainedDispatchRequest struct {
-	Call        *kernel.Call
+	Call        *kernel.Run
 	Pin         *kernel.Pin
 	Endpoint    retained.Endpoint
 	Resource    *resources.Resource

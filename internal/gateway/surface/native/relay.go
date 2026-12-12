@@ -16,7 +16,7 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
 )
 
-func (s surface) duplexDial(ctx context.Context, x *kernel.Call, p *kernel.Pin, template *duplex.Template) (kernel.DuplexPeer, *fault.Error) {
+func (s surface) duplexDial(ctx context.Context, x *kernel.Run, p *kernel.Pin, template *duplex.Template) (kernel.DuplexPeer, *fault.Error) {
 	switch template.Transport() {
 	case duplex.TransportBedrockBidi:
 		return s.dialBedrockDuplex(ctx, x, p)
@@ -36,7 +36,7 @@ func (s surface) duplexDial(ctx context.Context, x *kernel.Call, p *kernel.Pin, 
 		if e != nil {
 			return nil, e
 		}
-		limit := s.kernel.Config.MaxEventBytes
+		limit := s.kernel.Entry.Config.MaxEventBytes
 		if limit <= 0 {
 			limit = 1 << 20
 		}
@@ -52,7 +52,7 @@ const (
 
 type duplexRelay struct {
 	surface
-	x         *kernel.Call
+	x         *kernel.Run
 	p         *kernel.Pin
 	token     string
 	observer  *duplex.Observer
@@ -60,7 +60,7 @@ type duplexRelay struct {
 	maxBytes  int
 }
 
-func (s surface) relayNativeDuplex(ctx context.Context, x *kernel.Call, p *kernel.Pin, client, upstream kernel.DuplexPeer, token string, observer *duplex.Observer, transport duplex.Transport, maxBytes int) (*wire.Usage, bool, error) {
+func (s surface) relayNativeDuplex(ctx context.Context, x *kernel.Run, p *kernel.Pin, client, upstream kernel.DuplexPeer, token string, observer *duplex.Observer, transport duplex.Transport, maxBytes int) (*wire.Usage, bool, error) {
 	st := &duplexRelay{surface: s, x: x, p: p, token: token, observer: observer, transport: transport, maxBytes: maxBytes}
 	res := duplexrelay.Run(ctx, duplexrelay.Config{
 		Name:                "duplex relay",
@@ -71,7 +71,7 @@ func (s surface) relayNativeDuplex(ctx context.Context, x *kernel.Call, p *kerne
 		WriteTimeout:        duplexrelay.FrameWriteTimeout,
 		OnClientFrame:       st.onClientFrame,
 		OnProviderFrame:     st.onProviderFrame,
-		OnProviderDelivered: func() { st.x.Delivered(st.kernel.Now()) },
+		OnProviderDelivered: func() { st.x.Delivered(st.kernel.Entry.Now()) },
 		Reauthorize:         st.reauthorize,
 		ResolveClose:        st.resolveClose,
 	})
@@ -103,7 +103,7 @@ func (st *duplexRelay) onProviderFrame(kind websocket.MessageType, payload []byt
 	if parseErr != nil {
 		return duplexrelay.FrameAction{}, fmt.Errorf("%w: provider error could not be parsed", duplexrelay.ErrProtocol)
 	}
-	scrubbed, redactErr := fault.RedactNativeFailureDocument(doc, st.x.Sensitive())
+	scrubbed, redactErr := fault.RedactNativeFailureDocument(doc, st.x.Accounting.Sensitive())
 	if redactErr != nil {
 		return duplexrelay.FrameAction{}, fmt.Errorf("%w: provider error could not be redacted", duplexrelay.ErrProtocol)
 	}

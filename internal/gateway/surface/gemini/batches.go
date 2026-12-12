@@ -107,7 +107,7 @@ func (s stateSurface) listBatches(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s stateSurface) relayBatch(w http.ResponseWriter, r *http.Request, use pinned.RetainedUse, method string, cancel bool) {
-	s.batchCall(w, r, use, func(ctx context.Context, x *kernel.Call, _ authority.Authority, resource *resources.Resource, p *kernel.Pin) *fault.Error {
+	s.batchCall(w, r, use, func(ctx context.Context, x *kernel.Run, _ authority.Authority, resource *resources.Resource, p *kernel.Pin) *fault.Error {
 		path := "batches/" + url.PathEscape(resource.UpstreamID)
 		if cancel {
 			path += ":cancel"
@@ -167,7 +167,7 @@ func (s stateSurface) cancelBatch(w http.ResponseWriter, r *http.Request) {
 	if !ok || action != "cancel" || localID == "" {
 		x, _, admitted := s.kernel.Entry.StateBegin(w, r, wire.GeminiBatch, true)
 		if admitted {
-			defer s.kernel.Gate.Release(r.Context())
+			defer s.kernel.Entry.Gate.Release(r.Context())
 			s.kernel.Entry.Refuse(x, w, fault.NotFoundError("not_found", "Unknown Gemini batch action."))
 		}
 		return
@@ -177,7 +177,7 @@ func (s stateSurface) cancelBatch(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s stateSurface) deleteBatch(w http.ResponseWriter, r *http.Request) {
-	s.batchCall(w, r, pinned.RetainedHousekeeping, func(ctx context.Context, x *kernel.Call, _ authority.Authority, resource *resources.Resource, p *kernel.Pin) *fault.Error {
+	s.batchCall(w, r, pinned.RetainedHousekeeping, func(ctx context.Context, x *kernel.Run, _ authority.Authority, resource *resources.Resource, p *kernel.Pin) *fault.Error {
 		if err := s.pinned.RequireBatchEvidenceSettled(ctx, resource.UUID); err != nil {
 			return err
 		}

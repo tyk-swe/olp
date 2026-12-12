@@ -53,7 +53,7 @@ func (s surface) createBatch(w http.ResponseWriter, r *http.Request) {
 	if !admitted {
 		return
 	}
-	defer s.kernel.Gate.Release(r.Context())
+	defer s.kernel.Entry.Gate.Release(r.Context())
 	request, e := s.batchCreateRequest(w, r)
 	if e != nil {
 		s.kernel.Entry.Refuse(x, w, e)
@@ -65,17 +65,17 @@ func (s surface) createBatch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if candidate, exists := x.Snapshot().FindRoute(file.RouteSlug); exists {
-		x.Route = &candidate
+		x.Plan.Leg.Route = &candidate
 	}
 	p, route, e := s.kernel.Retained.ResolveResource(r.Context(), x, authority, file, "batch", pinned.RetainedNewWork)
 	if e != nil {
-		if refusal := vendorBatchRefusal(x, x.Route); refusal != nil {
+		if refusal := vendorBatchRefusal(x, x.Plan.Leg.Route); refusal != nil {
 			e = refusal
 		}
 		s.kernel.Entry.Refuse(x, w, e)
 		return
 	}
-	x.Route = route
+	x.Plan.Leg.Route = route
 	plan, e := s.planBatch(r.Context(), x, authority, request, file, contract, p, route)
 	if e != nil {
 		s.kernel.Settle.ReleaseHold(r.Context(), p.Hold)
@@ -107,7 +107,7 @@ func (s surface) batchCreateRequest(w http.ResponseWriter, r *http.Request) (bat
 	if e != nil {
 		return batchCreateRequest{}, e
 	}
-	source, err := ingress.ParseObjectRequest(body, oif.Limits{MaxBytes: int(s.kernel.Config.MaxBodyBytes)})
+	source, err := ingress.ParseObjectRequest(body, oif.Limits{MaxBytes: int(s.kernel.Entry.Config.MaxBodyBytes)})
 	if err != nil || source.Root().Kind() != oif.Object {
 		return batchCreateRequest{}, fault.InvalidRequest("invalid_json", "The request body must be one JSON object.", nil)
 	}
@@ -134,7 +134,7 @@ func (s surface) batchInputFile(ctx context.Context, owner, localFile string) (*
 	return file, contract, nil
 }
 
-func (s surface) planBatch(ctx context.Context, x *kernel.Call, authority keyauthority.Authority, request batchCreateRequest, file *resources.Resource, contract *refs.DurableDocument, p *kernel.Pin, route *routing.Route) (batchPlan, *fault.Error) {
+func (s surface) planBatch(ctx context.Context, x *kernel.Run, authority keyauthority.Authority, request batchCreateRequest, file *resources.Resource, contract *refs.DurableDocument, p *kernel.Pin, route *routing.Route) (batchPlan, *fault.Error) {
 	window, e := batchCompletionWindow(request.source, p.Provider.VendorID)
 	if e != nil {
 		return batchPlan{}, e
@@ -149,19 +149,19 @@ func (s surface) planBatch(ctx context.Context, x *kernel.Call, authority keyaut
 	if e := managedBatchShape(request.source, adapter); e != nil {
 		return batchPlan{}, e
 	}
-	if x.Strict() {
+	if x.Plan.Strict() {
 		if e := s.strictBatchAdmission(ctx, x, authority, request, file, contract, p); e != nil {
 			return batchPlan{}, e
 		}
 	}
-	manifest, e := inputBatchManifest(file, adapter, request.endpoint, x.Strict())
+	manifest, e := inputBatchManifest(file, adapter, request.endpoint, x.Plan.Strict())
 	if e != nil {
 		return batchPlan{}, e
 	}
 	if _, supplied := request.source.Root().Lookup("id"); supplied && adapter != connectors.BatchTogether && adapter != connectors.BatchMistral {
 		return batchPlan{}, fault.InvalidRequest("invalid_request", "A new batch cannot supply a provider resource ID.", new("id"))
 	}
-	if e := s.kernel.Services.UnboundedPinLimits(x.AdmissionAuthority(authority), p, route); e != nil {
+	if e := s.kernel.Limits(x.AdmissionAuthority(authority), p, route); e != nil {
 		return batchPlan{}, e
 	}
 	if e := x.GuardrailSurfaceGate(route); e != nil {
@@ -171,7 +171,7 @@ func (s surface) planBatch(ctx context.Context, x *kernel.Call, authority keyaut
 		id: uuid.New(), adapter: adapter, kind: resources.KindBatch, window: window, manifest: manifest,
 		clientMetadata: request.source.Fields()["metadata"],
 	}
-	if x.Strict() {
+	if x.Plan.Strict() {
 		return s.planStrictBatch(x, request, file, contract, p, route, plan)
 	}
 	return planFilesBatch(request, file, p, plan)
@@ -198,7 +198,7 @@ func managedBatchShape(source oif.Document, adapter connectors.BatchAdapter) *fa
 	return nil
 }
 
-func (s surface) strictBatchAdmission(ctx context.Context, x *kernel.Call, authority keyauthority.Authority, request batchCreateRequest, file *resources.Resource, contract *refs.DurableDocument, p *kernel.Pin) *fault.Error {
+func (s surface) strictBatchAdmission(ctx context.Context, x *kernel.Run, authority keyauthority.Authority, request batchCreateRequest, file *resources.Resource, contract *refs.DurableDocument, p *kernel.Pin) *fault.Error {
 	if refusal := strictBatchTargetRefusal(p); refusal != nil {
 		return refusal
 	}
@@ -214,7 +214,7 @@ func (s surface) strictBatchAdmission(ctx context.Context, x *kernel.Call, autho
 	return nil
 }
 
-func (s surface) authorizeDurable(ctx context.Context, x *kernel.Call, authority keyauthority.Authority, r *resources.Resource, doc *refs.DurableDocument, operation string, use pinned.RetainedUse) *fault.Error {
+func (s surface) authorizeDurable(ctx context.Context, x *kernel.Run, authority keyauthority.Authority, r *resources.Resource, doc *refs.DurableDocument, operation string, use pinned.RetainedUse) *fault.Error {
 	if doc == nil {
 		return nil
 	}
@@ -245,7 +245,7 @@ func inputBatchManifest(file *resources.Resource, adapter connectors.BatchAdapte
 	return stored.Manifest, nil
 }
 
-func (s surface) planStrictBatch(x *kernel.Call, request batchCreateRequest, file *resources.Resource, contract *refs.DurableDocument, p *kernel.Pin, route *routing.Route, plan batchPlan) (batchPlan, *fault.Error) {
+func (s surface) planStrictBatch(x *kernel.Run, request batchCreateRequest, file *resources.Resource, contract *refs.DurableDocument, p *kernel.Pin, route *routing.Route, plan batchPlan) (batchPlan, *fault.Error) {
 	template, ok := x.Snapshot().DurableTemplate(route.Slug, p.Target.ID)
 	if !ok {
 		return batchPlan{}, fault.InvalidRequest("target_capability", "The selected target has no strict batch contract.", nil)
@@ -330,7 +330,7 @@ func openAIBatchBody(source oif.Document, upstreamFile string, p *kernel.Pin, wi
 	return effective.Bytes(), nil
 }
 
-func (s surface) submitBatch(ctx context.Context, x *kernel.Call, authority keyauthority.Authority, p *kernel.Pin, request batchCreateRequest, plan batchPlan) (*resources.Resource, *kernel.PinnedExchange, *fault.Error) {
+func (s surface) submitBatch(ctx context.Context, x *kernel.Run, authority keyauthority.Authority, p *kernel.Pin, request batchCreateRequest, plan batchPlan) (*resources.Resource, *kernel.PinnedExchange, *fault.Error) {
 	submission, e := s.pinned.BeginBatch(ctx, s.kernel.Retained.BatchAccount(x, p), pinned.BatchIntent{
 		ResourceID: plan.id, Kind: plan.kind, Adapter: plan.adapter, Surface: batches.SurfaceOpenAI,
 		Operation: request.operation, Window: plan.window.Length, Expected: plan.expected, Submission: plan.submission,
@@ -377,7 +377,7 @@ func (s surface) acceptFilesBatch(ctx context.Context, p *kernel.Pin, request ba
 		}
 		return pinned.AcceptedBatch{UpstreamID: upstreamID, State: adoption.State, Metadata: adoption.Metadata}, nil
 	default:
-		upstreamID, valid := refs.NativeResourceID(result, s.kernel.Config.MaxResponseBytes)
+		upstreamID, valid := refs.NativeResourceID(result, s.kernel.Entry.Config.MaxResponseBytes)
 		adoption, err := upstream.FilesMetadata(connectors.BatchOpenAI, result, p.Model, request.localFile, nil)
 		if !valid || err != nil {
 			return pinned.AcceptedBatch{}, s.pinned.BatchSubmissionUnknown(ctx, plan.id, "The provider returned a malformed batch object. The batch may have been accepted.")

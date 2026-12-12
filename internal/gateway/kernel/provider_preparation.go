@@ -61,33 +61,33 @@ type requestSummary struct {
 	prompt     *estimate.Prompt
 }
 
-func (x *Call) summarize(request *wire.Request) requestSummary {
+func (x *requestPreparation) summarize(request *wire.Request) requestSummary {
 	prompt := estimate.Walk(request)
-	if x.generation.resources != nil && x.generation.resources.CacheInput > 0 {
-		prompt = prompt.WithRetainedInputTokens(x.generation.resources.CacheInput)
+	if x.model.generation.resources != nil && x.model.generation.resources.CacheInput > 0 {
+		prompt = prompt.WithRetainedInputTokens(x.model.generation.resources.CacheInput)
 	}
-	if x.request.counted != nil {
-		prompt.Observe(x.request.counted)
+	if x.counted != nil {
+		prompt.Observe(x.counted)
 	}
 	return requestSummary{request: request, parameters: x.parametersFor(request), prompt: prompt}
 }
 
-func (x *Call) parametersFor(request *wire.Request) routing.Names {
-	if !x.preparation().requiresParameters {
+func (x *requestPreparation) parametersFor(request *wire.Request) routing.Names {
+	if !x.requiresParameters {
 		return nil
 	}
 	return sync.OnceValue(func() []string { return protocols.ParameterNames(request) })
 }
 
-func (x *Call) summarizeSource() requestSummary {
-	return x.preparation().summary(x.generation.parsed, func() requestSummary {
-		return x.summarize(x.generation.parsed)
+func (x *requestPreparation) summarizeSource() requestSummary {
+	return x.summary(x.model.generation.parsed, func() requestSummary {
+		return x.summarize(x.model.generation.parsed)
 	})
 }
 
 // sourceDemand is what routing weighs a target's context window against: the
 // caller's request as the model that would serve it counts it.
-func (x *Call) sourceDemand(model string) *routing.TokenDemand {
+func (x *requestPreparation) sourceDemand(model string) *routing.TokenDemand {
 	return demandOf(x.summarizeSource().prompt.Estimate(catalog.TokenCounter(model), nil))
 }
 
@@ -95,53 +95,53 @@ func demandOf(e estimate.Estimate) *routing.TokenDemand {
 	return &routing.TokenDemand{EstimatedInputTokens: e.ContextInput, MaxOutputTokens: e.Output, CostInputTokens: new(e.InputExposure())}
 }
 
-func (x *Call) Strict() bool {
-	return x.Route != nil && x.Route.Fidelity.Strict()
+func (x *RoutePlan) Strict() bool {
+	return x.Leg.Route != nil && x.Leg.Route.Fidelity.Strict()
 }
 
-func (x *Call) preparedProvider(provider *routing.Provider, targetID, model string) (preparedProvider, error) {
-	return x.preparation().provider(provider, providerPreparationKey(provider, targetID, model), true, func() (preparedProvider, error) {
+func (x *requestPreparation) preparedProvider(provider *routing.Provider, targetID, model string) (preparedProvider, error) {
+	return x.provider(provider, providerPreparationKey(provider, targetID, model), true, func() (preparedProvider, error) {
 		return x.buildProvider(provider, targetID, model)
 	})
 }
 
-func (x *Call) providerAdmission(provider *routing.Provider, targetID, model string) (preparedProvider, error) {
-	return x.preparation().provider(provider, providerPreparationKey(provider, targetID, model), false, func() (preparedProvider, error) {
+func (x *requestPreparation) providerAdmission(provider *routing.Provider, targetID, model string) (preparedProvider, error) {
+	return x.provider(provider, providerPreparationKey(provider, targetID, model), false, func() (preparedProvider, error) {
 		return x.buildProvider(provider, targetID, model)
 	})
 }
 
-func (x *Call) preparedGuardrailInput(format wire.Format, document oif.Document) (guardeval.Input, error) {
-	if x.guard.Engine == nil {
+func (x *requestPreparation) preparedGuardrailInput(format wire.Format, document oif.Document) (guardeval.Input, error) {
+	if x.inspection.State.Engine == nil {
 		return guardeval.Input{Document: document}, nil
 	}
-	if coverage := interaction.CheckGuardrailCoverage(format, document); coverage != nil && (x.named().ToolExecution != "gateway" || !x.guard.Engine.OnlyTypeSafe()) {
-		result, err := x.guard.Engine.Unavailable()
-		x.guard.Record(result.Decisions)
+	if coverage := interaction.CheckGuardrailCoverage(format, document); coverage != nil && (!x.tools || !x.inspection.State.Engine.OnlyTypeSafe()) {
+		result, err := x.inspection.State.Engine.Unavailable()
+		x.inspection.State.Record(result.Decisions)
 		return guardeval.Input{Document: document, Decisions: result.Decisions}, err
 	}
-	return x.evaluateGuardrailInput(x.guard.Context, document, true)
+	return x.model.evaluateGuardrailInput(x.inspection.State.Context, x.inspection, document, true)
 }
 
-func (x *Call) buildProvider(provider *routing.Provider, targetID, model string) (preparedProvider, error) {
-	if x.Strict() {
+func (x *requestPreparation) buildProvider(provider *routing.Provider, targetID, model string) (preparedProvider, error) {
+	if x.route != nil && x.route.Fidelity.Strict() {
 		return x.buildStrict(targetID, model)
 	}
 	return x.buildTransformed(provider, model)
 }
 
-func (x *Call) buildStrict(targetID, model string) (preparedProvider, error) {
-	template, _ := x.Snapshot().InteractionTemplate(x.Route.Slug, targetID)
+func (x *requestPreparation) buildStrict(targetID, model string) (preparedProvider, error) {
+	template, _ := x.snapshot.InteractionTemplate(x.route.Slug, targetID)
 	if template == nil {
 		return preparedProvider{}, &oif.Incompatibility{Code: "target_capability", Requirement: "compiled_interaction", Message: "The selected target has no compiled strict interaction contract."}
 	}
-	binding := interaction.Context{Headers: x.semanticHeaders, Query: x.semanticQuery, AllowProviderState: x.authority.Policy.AllowProviderState, RequiredServing: x.serving, RetainedResponses: x.providerState, ResolvedResources: x.generation.resources.Resolved()}
-	if x.generation.continuation != nil {
-		binding.ContinuationVersion = x.generation.continuation.Version
+	binding := interaction.Context{Headers: x.semantics.semanticHeaders, Query: x.semantics.semanticQuery, AllowProviderState: x.caller.authority.Policy.AllowProviderState, RequiredServing: x.bindings.serving, RetainedResponses: x.bindings.providerState, ResolvedResources: x.model.generation.resources.Resolved()}
+	if x.model.generation.continuation != nil {
+		binding.ContinuationVersion = x.model.generation.continuation.Version
 		binding.DurableContinuation = true
-		binding.Continuation = x.generation.continuation.Prior()
+		binding.Continuation = x.model.generation.continuation.Prior()
 	}
-	plan, err := template.Bind(x.generation.parsed, binding)
+	plan, err := template.Bind(x.model.generation.parsed, binding)
 	if err != nil {
 		return preparedProvider{}, err
 	}
@@ -159,12 +159,12 @@ func (x *Call) buildStrict(targetID, model string) (preparedProvider, error) {
 	}, err
 }
 
-func (x *Call) buildTransformed(provider *routing.Provider, model string) (preparedProvider, error) {
+func (x *requestPreparation) buildTransformed(provider *routing.Provider, model string) (preparedProvider, error) {
 	invocation, err := x.prepareTransformed(provider, provider.Connector(), model)
 	if err != nil {
 		return preparedProvider{}, err
 	}
-	native, err := wire.NewRequest(invocation.Wire, x.generation.parsed.Route, x.generation.parsed.Stream, invocation.Prepared.Document())
+	native, err := wire.NewRequest(invocation.Wire, x.model.generation.parsed.Route, x.model.generation.parsed.Stream, invocation.Prepared.Document())
 	if err != nil {
 		return preparedProvider{}, err
 	}
@@ -198,11 +198,11 @@ func (x *Call) buildTransformed(provider *routing.Provider, model string) (prepa
 // attempt records is the larger input with the less trustworthy provenance of
 // the two counts. When the provider's request reads the same as the caller's,
 // which it usually does, the family is counted once for both.
-func (x *Call) preparedEstimate(model string, effective requestSummary) (admittedEstimate, *routing.TokenDemand) {
+func (x *requestPreparation) preparedEstimate(model string, effective requestSummary) (admittedEstimate, *routing.TokenDemand) {
 	source := x.summarizeSource()
 	effective.prompt.Follow(source.prompt)
 	counter := catalog.TokenCounter(model)
-	if x.guard.Engine.HasAction(guardrail.Input, guardrail.Redact) || x.guard.Engine.HasAction(guardrail.Input, guardrail.Mask) {
+	if x.inspection.State.Engine.HasAction(guardrail.Input, guardrail.Redact) || x.inspection.State.Engine.HasAction(guardrail.Input, guardrail.Mask) {
 		to := effective.prompt.Estimate(counter, nil)
 		return admittedEstimate{reserve: to.Tokens(), input: to.InputExposure(), reply: to.Reply(), provenance: to.Provenance, family: to.Family}, demandOf(to)
 	}
@@ -233,8 +233,8 @@ type generationRequest struct {
 	guardrailSegments []guardrails.Segment
 }
 
-func (x *Call) prepareCandidate(provider *routing.Provider, targetID, model string) (*routing.CandidatePreparation, error) {
-	if x.unary != nil {
+func (x *requestPreparation) prepareCandidate(provider *routing.Provider, targetID, model string) (*routing.CandidatePreparation, error) {
+	if x.model.unary != nil {
 		prepared, err := x.unaryAdmission(provider, targetID, model)
 		return &routing.CandidatePreparation{Parameters: prepared.parameters}, err
 	}
@@ -242,7 +242,7 @@ func (x *Call) prepareCandidate(provider *routing.Provider, targetID, model stri
 	return &routing.CandidatePreparation{Parameters: prepared.parameters, Demand: prepared.demand}, err
 }
 
-func (x *Call) generationRequest(provider *routing.Provider, targetID, model string) (generationRequest, error) {
+func (x *requestPreparation) generationRequest(provider *routing.Provider, targetID, model string) (generationRequest, error) {
 	prepared, err := x.preparedProvider(provider, targetID, model)
 	if err != nil {
 		return generationRequest{}, err
@@ -257,8 +257,8 @@ func (x *Call) generationRequest(provider *routing.Provider, targetID, model str
 	}, nil
 }
 
-func (x *Call) attemptEstimate(provider *routing.Provider, targetID, model string) (admittedEstimate, error) {
-	if x.unary != nil {
+func (x *requestPreparation) attemptEstimate(provider *routing.Provider, targetID, model string) (admittedEstimate, error) {
+	if x.model.unary != nil {
 		admission, err := x.unaryAdmission(provider, targetID, model)
 		if err != nil {
 			return admittedEstimate{}, err
@@ -273,8 +273,8 @@ func (x *Call) attemptEstimate(provider *routing.Provider, targetID, model strin
 	return prepared.admitted, nil
 }
 
-func (x *Call) attemptDemand(a routing.Attempt, provider *routing.Provider) quota.TokenDemand {
-	admitted, err := x.attemptEstimate(provider, a.TargetID, a.UpstreamModel)
+func (x *Run) attemptDemand(a routing.Attempt, provider *routing.Provider) quota.TokenDemand {
+	admitted, err := x.preparation().attemptEstimate(provider, a.TargetID, a.UpstreamModel)
 	if err != nil {
 		return quota.CombinedDemand(limits.MaxCounter)
 	}
@@ -282,7 +282,7 @@ func (x *Call) attemptDemand(a routing.Attempt, provider *routing.Provider) quot
 }
 
 // attemptReservation is what the gate holds for one attempt.
-func (x *Call) attemptReservation(a routing.Attempt, provider *routing.Provider) int64 {
+func (x *requestPreparation) attemptReservation(a routing.Attempt, provider *routing.Provider) int64 {
 	admitted, err := x.attemptEstimate(provider, a.TargetID, a.UpstreamModel)
 	if err != nil {
 		return limits.MaxCounter
@@ -296,16 +296,16 @@ func (x *Call) attemptReservation(a routing.Attempt, provider *routing.Provider)
 // family is recorded whether or not an estimate was. Requests the gateway reads
 // no prompt of, such as a stored-response lifecycle call, a realtime session
 // or a job poll, record none.
-func (x *Call) recordEstimate(fact *events.AttemptFact, a routing.Attempt) {
+func (x *Run) recordEstimate(fact *events.AttemptFact, a routing.Attempt) {
 	fact.ModelFamily = string(estimate.FamilyOf(a.UpstreamModel))
-	if x.sizedInput != nil {
-		fact.EstimatedInputTokens, fact.EstimateProvenance = *x.sizedInput, string(estimate.ProvenanceHeuristic)
+	if x.Input.sizedInput != nil {
+		fact.EstimatedInputTokens, fact.EstimateProvenance = *x.Input.sizedInput, string(estimate.ProvenanceHeuristic)
 		return
 	}
-	if x.generation.parsed == nil && x.unary == nil {
+	if x.model.generation.parsed == nil && x.model.unary == nil {
 		return
 	}
-	if x.unary == nil {
+	if x.model.unary == nil {
 		preparation := x.preparation()
 		admitted := preparation.targets[attemptPreparationKey(a)].provider.admitted
 		if admitted.provenance != "" {
@@ -317,23 +317,23 @@ func (x *Call) recordEstimate(fact *events.AttemptFact, a routing.Attempt) {
 		}
 	}
 	provider, _ := x.attemptProvider(a)
-	if admitted, err := x.attemptEstimate(&provider, a.TargetID, a.UpstreamModel); err == nil {
+	if admitted, err := x.preparation().attemptEstimate(&provider, a.TargetID, a.UpstreamModel); err == nil {
 		fact.EstimatedInputTokens, fact.EstimateProvenance = admitted.input, string(admitted.provenance)
 	}
 }
 
-func (x *Call) prepareTransformed(provider *routing.Provider, cfg connectors.Config, model string) (invoke.Invocation, error) {
-	invocation, err := invoke.Prepare(x.generation.parsed, cfg, model, x.Route != nil && x.Route.ProviderFetchedDocuments)
+func (x *requestPreparation) prepareTransformed(provider *routing.Provider, cfg connectors.Config, model string) (invoke.Invocation, error) {
+	invocation, err := invoke.Prepare(x.model.generation.parsed, cfg, model, x.route != nil && x.route.ProviderFetchedDocuments)
 	if err == nil {
-		err = x.generation.resources.CheckDestination(provider, model, invocation.Wire, invocation.Prepared.Document())
+		err = x.model.generation.resources.CheckDestination(provider, model, invocation.Wire, invocation.Prepared.Document())
 	}
-	if err == nil && x.Route != nil && x.Route.PromptCache != nil {
-		invocation, err = invoke.ApplyPromptCache(invocation, cfg, x.Route.PromptCache, respcache.PromptKey(x.Route, x.captureProject(), x.keyID, x.attribution))
+	if err == nil && x.route != nil && x.route.PromptCache != nil {
+		invocation, err = invoke.ApplyPromptCache(invocation, cfg, x.route.PromptCache, respcache.PromptKey(x.route, x.project, x.caller.keyID, x.caller.attribution))
 	}
-	if err != nil || invocation.Wire != wire.Responses || x.authority.Policy.AllowProviderState {
+	if err != nil || invocation.Wire != wire.Responses || x.caller.authority.Policy.AllowProviderState {
 		return invocation, err
 	}
-	native, err := wire.NewRequest(invocation.Wire, x.generation.parsed.Route, x.generation.parsed.Stream, invocation.Prepared.Document())
+	native, err := wire.NewRequest(invocation.Wire, x.model.generation.parsed.Route, x.model.generation.parsed.Stream, invocation.Prepared.Document())
 	if err != nil {
 		return invoke.Invocation{}, err
 	}

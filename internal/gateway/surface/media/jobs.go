@@ -17,12 +17,12 @@ import (
 	"github.com/tyk-swe/olp/internal/routing"
 )
 
-func (s surface) videoList(w http.ResponseWriter, r *http.Request) {
-	x, authority, admitted := s.kernel.Entry.EnterPrioritized(w, r, wire.VideoList)
+func (s surface) videoList(w http.ResponseWriter, r *http.Request, family wire.Format) {
+	x, authority, admitted := s.kernel.Entry.EnterPrioritized(w, r, family)
 	if !admitted {
 		return
 	}
-	defer s.kernel.Gate.Release(r.Context())
+	defer s.kernel.Entry.Gate.Release(r.Context())
 	ctx, complete, admissionError := s.kernel.Entry.AdmitKeyRequest(r.Context(), x, authority, kernel.MaxStreamDuration+jobs.LeaseSlack)
 	if admissionError != nil {
 		s.kernel.Entry.Refuse(x, w, admissionError)
@@ -65,7 +65,7 @@ func (s surface) videoList(w http.ResponseWriter, r *http.Request) {
 			break
 		}
 	}
-	x.SummarizeAttemptVendors()
+	x.Accounting.SummarizeAttemptVendors()
 	if refreshError != nil {
 		s.kernel.Entry.Refuse(x, w, refreshError)
 		return
@@ -85,17 +85,17 @@ func (s surface) videoList(w http.ResponseWriter, r *http.Request) {
 		s.kernel.Entry.Refuse(x, w, fault.ServerError(http.StatusBadGateway, failure.Code, failure.Message))
 		return
 	}
-	x.MarkDispatched()
+	x.Accounting.MarkDispatched()
 	delivered := s.deliverMediaJSON(w, x, http.StatusOK, false, body)
 	s.kernel.Settle.Finish(x, &delivered.outcome, delivered.status)
 }
 
-func (s surface) admitOwnedVideo(w http.ResponseWriter, r *http.Request, family wire.Format, op media.Operation, allowVariant bool) (context.Context, *kernel.Call, *jobs.Record, func(), bool) {
+func (s surface) admitOwnedVideo(w http.ResponseWriter, r *http.Request, family wire.Format, op media.Operation, allowVariant bool) (context.Context, *kernel.Run, *jobs.Record, func(), bool) {
 	x, authority, admitted := s.kernel.Entry.EnterPrioritized(w, r, family)
 	if !admitted {
 		return nil, nil, nil, nil, false
 	}
-	release := func() { s.kernel.Gate.Release(r.Context()) }
+	release := func() { s.kernel.Entry.Gate.Release(r.Context()) }
 	record, e := s.ownedJob(r.Context(), authority, r.PathValue("video_id"), op)
 	if e != nil {
 		release()
@@ -107,7 +107,7 @@ func (s surface) admitOwnedVideo(w http.ResponseWriter, r *http.Request, family 
 		s.kernel.Entry.Refuse(x, w, e)
 		return nil, nil, nil, nil, false
 	}
-	x.Route = videoJobRoute(record)
+	x.Plan.Leg.Route = videoJobRoute(record)
 	ctx, complete, admissionError := s.kernel.Entry.AdmitKeyRequest(r.Context(), x, authority, kernel.MaxStreamDuration+jobs.LeaseSlack)
 	if admissionError != nil {
 		defer release()
@@ -120,8 +120,8 @@ func (s surface) admitOwnedVideo(w http.ResponseWriter, r *http.Request, family 
 	}, true
 }
 
-func (s surface) videoGet(w http.ResponseWriter, r *http.Request) {
-	ctx, x, record, cleanup, ok := s.admitOwnedVideo(w, r, wire.VideoGet, media.OpVideoGet, false)
+func (s surface) videoGet(w http.ResponseWriter, r *http.Request, family wire.Format) {
+	ctx, x, record, cleanup, ok := s.admitOwnedVideo(w, r, family, media.OpVideoGet, false)
 	if !ok {
 		return
 	}
@@ -132,13 +132,13 @@ func (s surface) videoGet(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	result, transportFailure, fact := s.videoJobCall(ctx, x, record, media.VideoGet{ID: upstreamID})
-	x.NoteDispatchFailure(transportFailure)
-	x.NoteAttempt(fact)
+	x.Accounting.NoteDispatchFailure(transportFailure)
+	x.Accounting.NoteAttempt(fact)
 	if transportFailure != nil {
 		s.failMediaOutcome(x, w, transportFailure)
 		return
 	}
-	update, ok := jobs.Observe(mediaVideo(result), s.kernel.Now())
+	update, ok := jobs.Observe(mediaVideo(result), s.kernel.Entry.Now())
 	if !ok {
 		s.failMediaOutcome(x, w, classedFailure(kernel.ClassProtocol))
 		return
@@ -163,8 +163,8 @@ func (s surface) videoGet(w http.ResponseWriter, r *http.Request) {
 	s.kernel.Settle.Finish(x, &delivered.outcome, delivered.status)
 }
 
-func (s surface) videoContent(w http.ResponseWriter, r *http.Request) {
-	ctx, x, record, cleanup, ok := s.admitOwnedVideo(w, r, wire.VideoContent, media.OpVideoContent, true)
+func (s surface) videoContent(w http.ResponseWriter, r *http.Request, family wire.Format) {
+	ctx, x, record, cleanup, ok := s.admitOwnedVideo(w, r, family, media.OpVideoContent, true)
 	if !ok {
 		return
 	}
@@ -180,8 +180,8 @@ func (s surface) videoContent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	result, transportFailure, fact := s.videoJobCall(ctx, x, record, media.VideoContent{ID: upstreamID, Variant: variant})
-	x.NoteDispatchFailure(transportFailure)
-	x.NoteAttempt(fact)
+	x.Accounting.NoteDispatchFailure(transportFailure)
+	x.Accounting.NoteAttempt(fact)
 	if transportFailure != nil {
 		s.failMediaOutcome(x, w, transportFailure)
 		return
@@ -195,8 +195,8 @@ func (s surface) videoContent(w http.ResponseWriter, r *http.Request) {
 	s.kernel.Settle.Finish(x, &delivered.outcome, delivered.status)
 }
 
-func (s surface) videoDelete(w http.ResponseWriter, r *http.Request) {
-	ctx, x, record, cleanup, ok := s.admitOwnedVideo(w, r, wire.VideoDelete, media.OpVideoDelete, false)
+func (s surface) videoDelete(w http.ResponseWriter, r *http.Request, family wire.Format) {
+	ctx, x, record, cleanup, ok := s.admitOwnedVideo(w, r, family, media.OpVideoDelete, false)
 	if !ok {
 		return
 	}
@@ -211,8 +211,8 @@ func (s surface) videoDelete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	result, transportFailure, fact := s.videoJobCall(ctx, x, record, media.VideoDelete{ID: upstreamID})
-	x.NoteDispatchFailure(transportFailure)
-	x.NoteAttempt(fact)
+	x.Accounting.NoteDispatchFailure(transportFailure)
+	x.Accounting.NoteAttempt(fact)
 	if undeleted := videoUndeleted(result, transportFailure); undeleted != nil {
 		s.failMediaOutcome(x, w, undeleted)
 		return
@@ -240,7 +240,7 @@ func (s surface) videoDelete(w http.ResponseWriter, r *http.Request) {
 	s.kernel.Settle.Finish(x, &delivered.outcome, delivered.status)
 }
 
-func (s surface) repeatVideoDeletion(w http.ResponseWriter, x *kernel.Call, record *jobs.Record) {
+func (s surface) repeatVideoDeletion(w http.ResponseWriter, x *kernel.Run, record *jobs.Record) {
 	if record.StrictContract {
 		s.kernel.Entry.Refuse(x, w, fault.NotFoundError("video_not_found", "The video job does not exist."))
 		return
@@ -250,7 +250,7 @@ func (s surface) repeatVideoDeletion(w http.ResponseWriter, x *kernel.Call, reco
 		s.kernel.Entry.Refuse(x, w, mediaError(failure))
 		return
 	}
-	x.MarkDispatched()
+	x.Accounting.MarkDispatched()
 	delivered := s.deliverMediaJSON(w, x, http.StatusOK, false, body)
 	s.kernel.Settle.Finish(x, &delivered.outcome, delivered.status)
 }
@@ -301,7 +301,7 @@ func (s surface) ownedJob(ctx context.Context, authority keyauthority.Authority,
 	if e != nil {
 		return nil, e
 	}
-	if !authority.Allows("inference", record.RouteSlug, projectID, s.kernel.Now()) {
+	if !authority.Allows("inference", record.RouteSlug, projectID, s.kernel.Entry.Now()) {
 		return nil, fault.NotFoundError("video_not_found", "The video job does not exist.")
 	}
 	use := pinned.RetainedRetrieval
@@ -322,14 +322,14 @@ func (s surface) jobRoute(ctx context.Context, slug string) (*string, routing.Ro
 	return projectID, current, nil
 }
 
-func strictVideoResourceContext(x *kernel.Call, record *jobs.Record, allowVariant bool) *fault.Error {
+func strictVideoResourceContext(x *kernel.Run, record *jobs.Record, allowVariant bool) *fault.Error {
 	if !record.StrictContract {
 		return nil
 	}
 	if e := strictMediaHeaders(x); e != nil {
 		return e
 	}
-	query, invalid := x.SemanticQuery()
+	query, invalid := x.Input.SemanticQuery()
 	if invalid || (!allowVariant && len(query) != 0) {
 		return fault.InvalidRequest("target_capability", "This strict video resource does not qualify caller query settings.", nil)
 	}

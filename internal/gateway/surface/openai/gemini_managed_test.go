@@ -29,7 +29,7 @@ func TestGeminiManagedFileRejectsOversizedProviderLine(t *testing.T) {
 	p := newPinnedProvider(t, spool, `{"key":"huge","error":{"message":"`+strings.Repeat("a", batch.LineLimit+2)+`"}}`+"\n")
 	p.pin.Provider.Kind, p.pin.Provider.ProfileID = "gemini", "gemini-generation"
 	res := &resources.Resource{UpstreamID: "files/result", RouteSlug: "route", Metadata: json.RawMessage(`{"role":"error"}`)}
-	failure, attempt := p.onlyAttempt(t, func(ctx context.Context, w http.ResponseWriter, x *kernel.Call) *fault.Error {
+	failure, attempt := p.onlyAttempt(t, func(ctx context.Context, w http.ResponseWriter, x *kernel.Run) *fault.Error {
 		return p.surface.geminiManagedFileContent(ctx, w, x, res, p.pin)
 	})
 	if failure.Code != "fidelity_protocol_violation" {

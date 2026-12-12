@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
+	"github.com/tyk-swe/olp/internal/domain/attribution"
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/protocols/gemini"
@@ -30,7 +31,7 @@ const livePing = 30 * time.Second
 type liveTurn struct {
 	liveSurface
 	r         *http.Request
-	x         *kernel.Call
+	x         *kernel.Run
 	authority keyauthority.Authority
 	token     string
 	end       *liveEnd
@@ -43,7 +44,7 @@ type liveEnd struct {
 }
 
 func (t liveTurn) recordFailure(e *fault.Error) {
-	t.x.Failure, t.end.status = e, e.Status
+	t.x.Accounting.Failure, t.end.status = e, e.Status
 }
 
 func (s liveSurface) live(w http.ResponseWriter, r *http.Request) {
@@ -51,7 +52,7 @@ func (s liveSurface) live(w http.ResponseWriter, r *http.Request) {
 	end := &liveEnd{status: http.StatusInternalServerError}
 	defer func() { s.kernel.Settle.Finish(x, end.out, end.status) }()
 	fail := func(e *fault.Error) {
-		x.Failure, end.status = e, e.Status
+		x.Accounting.Failure, end.status = e, e.Status
 		fault.WriteSurfaceError(w, e, "gemini")
 	}
 	handshake := duplex.SessionHandshake{
@@ -59,7 +60,7 @@ func (s liveSurface) live(w http.ResponseWriter, r *http.Request) {
 		UpgradeRequired: "Gemini Live requires a WebSocket upgrade.",
 		UpgradeFailed:   "The Live WebSocket upgrade failed.",
 	}
-	handshake.ServeSession(r, s.kernel.Gate, s.kernel.Entry.BrowserOriginAllowed, fail, func() {
+	handshake.ServeSession(r, s.kernel.Entry.Gate, s.kernel.Entry.BrowserOriginAllowed, fail, func() {
 		authority, token, e := s.admitLiveCaller(x, r)
 		if e != nil {
 			fail(e)
@@ -80,7 +81,7 @@ func (t liveTurn) run(ctx context.Context, cancel context.CancelFunc, client *we
 		t.recordFailure(duplex.FailClose(client, ce))
 		return
 	}
-	t.x.SessionEstimate()
+	t.x.Input.SessionEstimate()
 	if e := t.kernel.Retained.ReserveState(ctx, t.x, t.authority, liveSession); e != nil {
 		t.recordFailure(duplex.FailClose(client, duplex.PolicyClose(e, "admission refused")))
 		return
@@ -104,24 +105,16 @@ func (t liveTurn) run(ctx context.Context, cancel context.CancelFunc, client *we
 	t.finishRelay(usageRecord, complete, relayErr)
 }
 
-func (s liveSurface) admitLiveCaller(x *kernel.Call, r *http.Request) (keyauthority.Authority, string, *fault.Error) {
+func (s liveSurface) admitLiveCaller(x *kernel.Run, r *http.Request) (keyauthority.Authority, string, *fault.Error) {
 	token, e := ingress.GeminiClientKey(r)
 	if e != nil {
 		return keyauthority.Authority{}, "", e
 	}
-	authority, e := s.kernel.Gate.AuthenticateRequest(r, token, "inference")
-	if e != nil {
-		return keyauthority.Authority{}, "", e
-	}
-	s.kernel.Entry.BindAuthority(x, authority)
-	if e := x.NoteAttribution(r, authority); e != nil {
-		return keyauthority.Authority{}, "", e
-	}
-	return authority, token, nil
+	return s.kernel.Entry.AuthenticateSession(r, x, token, r.Header.Values(attribution.Header))
 }
 
 func (t liveTurn) readSetup(ctx context.Context, client *websocket.Conn) (gemini.LiveSetup, []byte, int64, *routing.Route, *duplex.CloseError) {
-	limit := t.kernel.Config.MaxEventBytes
+	limit := t.kernel.Entry.Config.MaxEventBytes
 	if limit <= 0 {
 		limit = 1 << 20
 	}
@@ -137,10 +130,10 @@ func (t liveTurn) readSetup(ctx context.Context, client *websocket.Conn) (gemini
 		return gemini.LiveSetup{}, nil, limit, nil, duplex.PolicyClose(fault.InvalidRequest("invalid_live_setup", "Gemini Live setup is malformed.", nil), "invalid setup")
 	}
 	route, ok := t.x.Snapshot().FindRoute(setup.Model)
-	if !ok || !t.authority.Allows("inference", route.Slug, route.ProjectID, t.kernel.Now()) || !slices.Contains(route.Operations, "realtime") {
+	if !ok || !t.authority.Allows("inference", route.Slug, route.ProjectID, t.kernel.Entry.Now()) || !slices.Contains(route.Operations, "realtime") {
 		return gemini.LiveSetup{}, nil, limit, nil, duplex.PolicyClose(fault.ModelNotFound(setup.Model), "route unavailable")
 	}
-	t.x.Route = &route
+	t.x.Plan.Leg.Route = &route
 	if route.MaxBodyBytes != nil && int64(len(initial)) > *route.MaxBodyBytes {
 		return gemini.LiveSetup{}, nil, limit, nil, &duplex.CloseError{Fault: ingress.BodyTooLarge(), Code: websocket.StatusMessageTooBig, Reason: "request body limit exceeded"}
 	}
@@ -151,7 +144,7 @@ func (t liveTurn) readSetup(ctx context.Context, client *websocket.Conn) (gemini
 	if e := t.x.RoutingControls(t.r, t.authority); e != nil {
 		return gemini.LiveSetup{}, nil, limit, nil, duplex.PolicyClose(e, "invalid routing")
 	}
-	if e := quota.UnboundedWorkLimits(t.x.AdmissionAuthority(t.x.Authority()), nil, nil, &route); e != nil {
+	if e := quota.UnboundedWorkLimits(t.x.AdmissionAuthority(t.x.Caller.Authority()), nil, nil, &route); e != nil {
 		return gemini.LiveSetup{}, nil, limit, nil, duplex.PolicyClose(e, "unbounded work cannot enforce budgets")
 	}
 	return setup, initial, limit, &route, nil
@@ -165,10 +158,10 @@ func (t liveTurn) pinAndReserve(ctx context.Context, route *routing.Route) (*ker
 	if e != nil {
 		return p, duplex.PolicyClose(e, "provider unavailable")
 	}
-	if e := t.kernel.Services.UnboundedPinLimits(t.x.AdmissionAuthority(t.x.Authority()), p, route); e != nil {
+	if e := t.kernel.Limits(t.x.AdmissionAuthority(t.x.Caller.Authority()), p, route); e != nil {
 		return p, duplex.PolicyClose(e, "unbounded work cannot enforce budgets")
 	}
-	if e := t.kernel.Plan.ReserveSessionCost(ctx, t.x, t.x.Authority(), p, liveSession); e != nil {
+	if e := t.kernel.Plan.ReserveSessionCost(ctx, t.x, t.x.Caller.Authority(), p, liveSession); e != nil {
 		return p, duplex.PolicyClose(e, "admission refused")
 	}
 	return p, nil
@@ -195,9 +188,9 @@ func (t liveTurn) dispatchSetup(ctx context.Context, cancel context.CancelFunc, 
 	upstream.SetReadLimit(limit)
 	// A failed setup write may still have reached the provider. This request
 	// owns one Attempt and never selects another provider after that boundary.
-	t.x.MarkDispatched()
+	t.x.Accounting.MarkDispatched()
 	if err := duplex.WriteFrame(ctx, upstream, websocket.MessageText, bound); err != nil {
-		t.x.MarkLastAttemptUncertain(kernel.ClassAmbiguous)
+		t.x.Accounting.MarkLastAttemptUncertain(kernel.ClassAmbiguous)
 		return upstream, &duplex.CloseError{Fault: fault.ServerError(http.StatusBadGateway, "upstream_outcome_unknown", "The Live setup outcome is unknown."), Code: websocket.StatusInternalError, Reason: "setup uncertain"}
 	}
 	if ce := t.awaitAck(ctx, client, upstream, p, limit); ce != nil {
@@ -211,11 +204,11 @@ func (t liveTurn) awaitAck(ctx context.Context, client, upstream *websocket.Conn
 	ackType, ack, err := upstream.Read(ackCtx)
 	stopAck()
 	if err != nil {
-		t.x.MarkLastAttemptUncertain(kernel.ClassAmbiguous)
+		t.x.Accounting.MarkLastAttemptUncertain(kernel.ClassAmbiguous)
 		return &duplex.CloseError{Fault: fault.ServerError(http.StatusBadGateway, "upstream_outcome_unknown", "The Live provider did not acknowledge setup."), Code: websocket.StatusInternalError, Reason: "setup uncertain"}
 	}
 	if ackType != websocket.MessageText || gemini.ValidateLiveServerFrame(ack, int(limit)) != nil {
-		if fact := t.x.LastAttemptFact(); fact != nil {
+		if fact := t.x.Accounting.LastAttemptFact(); fact != nil {
 			fact.Class, fact.BillingUncertain = kernel.ClassProtocol, true
 			if fact.Interaction != nil {
 				fact.Interaction.UpstreamState = platformupstream.Terminal
@@ -233,8 +226,8 @@ func (t liveTurn) awaitAck(ctx context.Context, client, upstream *websocket.Conn
 	if err := duplex.WriteFrame(ctx, client, websocket.MessageText, ack); err != nil {
 		return &duplex.CloseError{Fault: fault.ServerError(http.StatusBadGateway, "client_delivery_failed", "The Live setup acknowledgement could not be delivered.")}
 	}
-	t.x.Delivered(t.kernel.Now())
-	if fact := t.x.LastAttemptFact(); fact != nil && fact.Interaction != nil {
+	t.x.Delivered(t.kernel.Entry.Now())
+	if fact := t.x.Accounting.LastAttemptFact(); fact != nil && fact.Interaction != nil {
 		fact.Interaction.UpstreamState = platformupstream.Accepted
 		fact.Interaction.ClientState = usage.ClientPartial
 	}

@@ -38,7 +38,7 @@ func (k retainedWork) codec() retained.Endpoint {
 type retainedWorkRequest struct {
 	server    surface
 	r         *http.Request
-	x         *kernel.Call
+	x         *kernel.Run
 	authority keyauthority.Authority
 	reply     retainedReply
 	work      retainedWork
@@ -71,7 +71,7 @@ func (s surface) retainedProxy(w http.ResponseWriter, r *http.Request, work reta
 	if !admitted {
 		return
 	}
-	defer s.kernel.Gate.Release(r.Context())
+	defer s.kernel.Entry.Gate.Release(r.Context())
 	end := &retainedEnd{status: http.StatusInternalServerError}
 	defer func() {
 		s.kernel.Settle.Finish(x, nil, end.status)
@@ -92,7 +92,7 @@ func (s surface) retainedProxy(w http.ResponseWriter, r *http.Request, work reta
 		reply.fail(err)
 		return
 	}
-	x.Route = target.route
+	x.Plan.Leg.Route = target.route
 	if err := x.GuardrailSurfaceGate(target.route); err != nil {
 		reply.fail(err)
 		return
@@ -102,7 +102,7 @@ func (s surface) retainedProxy(w http.ResponseWriter, r *http.Request, work reta
 		reply.fail(err)
 		return
 	}
-	x.EstimateRetainedBody(len(body))
+	x.Input.EstimateRetainedBody(len(body))
 	ctx, cancel := s.kernel.Retained.StateDeadline(r.Context(), target.route)
 	defer cancel()
 	if err := s.kernel.Retained.AdmitRetainedRequest(ctx, x, authority, target.pin, target.route, false); err != nil {
@@ -114,12 +114,12 @@ func (s surface) retainedProxy(w http.ResponseWriter, r *http.Request, work reta
 	}
 }
 
-func (s surface) readRetainedWork(r *http.Request, x *kernel.Call, authority keyauthority.Authority, work retainedWork, reply retainedReply) (retainedWorkRequest, *fault.Error) {
-	body, err := s.kernel.Gate.ReadBody(r)
+func (s surface) readRetainedWork(r *http.Request, x *kernel.Run, authority keyauthority.Authority, work retainedWork, reply retainedReply) (retainedWorkRequest, *fault.Error) {
+	body, err := s.kernel.Entry.Gate.ReadBody(r)
 	if err != nil {
 		return retainedWorkRequest{}, err
 	}
-	source, parseErr := oif.ParseJSON(body, oif.Limits{MaxBytes: int(s.kernel.Config.MaxBodyBytes)})
+	source, parseErr := oif.ParseJSON(body, oif.Limits{MaxBytes: int(s.kernel.Entry.Config.MaxBodyBytes)})
 	if parseErr != nil || source.Root().Kind() != oif.Object {
 		return retainedWorkRequest{}, fault.InvalidRequest("invalid_request", "A valid JSON object is required.", nil)
 	}
@@ -140,7 +140,7 @@ func (q retainedWorkRequest) target() (retainedWorkTarget, *fault.Error) {
 // current new-work restrictions rather than the historical retrieval contract
 // that created the binding.
 func (q retainedWorkRequest) storeTarget() (retainedWorkTarget, *fault.Error) {
-	resource, getErr := q.server.store.Get(q.r.Context(), q.work.storeKind, q.x.KeyID(), q.r.PathValue("id"))
+	resource, getErr := q.server.store.Get(q.r.Context(), q.work.storeKind, q.x.Caller.KeyID(), q.r.PathValue("id"))
 	if getErr != nil {
 		return retainedWorkTarget{}, retainedMissing()
 	}
@@ -162,7 +162,7 @@ func (q retainedWorkRequest) routeTarget() (retainedWorkTarget, *fault.Error) {
 	if err != nil {
 		return retainedWorkTarget{}, err
 	}
-	q.x.EstimateRetainedBody(len(q.body))
+	q.x.Input.EstimateRetainedBody(len(q.body))
 	bound, err := q.boundReference()
 	if err != nil {
 		return retainedWorkTarget{}, err
@@ -188,8 +188,8 @@ func (q retainedWorkRequest) route() (*routing.Route, *fault.Error) {
 		return nil, fault.ModelNotFound(slug)
 	}
 	route := &candidate
-	q.x.Route = route
-	if !q.authority.Allows("inference", route.Slug, route.ProjectID, q.server.kernel.Now()) {
+	q.x.Plan.Leg.Route = route
+	if !q.authority.Allows("inference", route.Slug, route.ProjectID, q.server.kernel.Entry.Now()) {
 		return nil, fault.PermissionError("route_forbidden", "The API key cannot use this route.")
 	}
 	if !slices.Contains(route.Operations, q.work.operation) {
@@ -223,7 +223,7 @@ func (q retainedWorkRequest) referenced() ([]*resources.Resource, *fault.Error) 
 	fileIDs := retainedFileIDs(q.source.Root())
 	files := make([]*resources.Resource, 0, len(fileIDs))
 	for _, fileID := range fileIDs {
-		resolved, _, readErr := q.server.kernel.Refs.ReadDurable(q.r.Context(), refs.DurableKind(resources.KindFile, fileID), q.x.KeyID(), fileID)
+		resolved, _, readErr := q.server.kernel.Refs.ReadDurable(q.r.Context(), refs.DurableKind(resources.KindFile, fileID), q.x.Caller.KeyID(), fileID)
 		if readErr != nil {
 			return nil, retainedReferenceUnavailable()
 		}
@@ -241,7 +241,7 @@ func (q retainedWorkRequest) previousResponse() ([]*resources.Resource, *fault.E
 	if !isText || id == "" {
 		return nil, nil
 	}
-	resolved, _, readErr := q.server.kernel.Refs.ReadResponseResource(q.r.Context(), q.x.KeyID(), id)
+	resolved, _, readErr := q.server.kernel.Refs.ReadResponseResource(q.r.Context(), q.x.Caller.KeyID(), id)
 	if readErr != nil {
 		return nil, retainedReferenceUnavailable()
 	}
@@ -293,7 +293,7 @@ func (q retainedWorkRequest) accept(ctx context.Context, target retainedWorkTarg
 	if referenceErr != nil {
 		return nil, fault.ServerError(502, "provider_protocol_error", "The provider response contained an unbound resource reference.")
 	}
-	projected, projectErr := q.server.projectGeneric(ctx, target.owner(q.x.KeyID()), codec, source, rewrite)
+	projected, projectErr := q.server.projectGeneric(ctx, target.owner(q.x.Caller.KeyID()), codec, source, rewrite)
 	if projectErr != nil {
 		return nil, projectionError(native.Exchange, projectErr)
 	}

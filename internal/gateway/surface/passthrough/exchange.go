@@ -22,17 +22,17 @@ import (
 	"github.com/tyk-swe/olp/internal/routing"
 )
 
-func (s surface) exchange(w http.ResponseWriter, r *http.Request, x *kernel.Call, path string, query url.Values) {
+func (s surface) exchange(w http.ResponseWriter, r *http.Request, x *kernel.Run, path string, query url.Values) {
 	pin, e := s.kernel.Execute.SelectBoundTarget(r.Context(), x, routing.PassthroughOperation, "native", "unary")
 	if e != nil {
 		s.refuse(x, w, e)
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), timeout(x.Route, pin.Target))
+	ctx, cancel := context.WithTimeout(r.Context(), timeout(x.Plan.Leg.Route, pin.Target))
 	defer cancel()
 	deadline, _ := ctx.Deadline()
 	_ = http.NewResponseController(w).SetWriteDeadline(deadline)
-	body, e := s.readBody(ctx, w, r, x.Route, deadline)
+	body, e := s.readBody(ctx, w, r, x.Plan.Leg.Route, deadline)
 	if e != nil {
 		s.refuse(x, w, e)
 		return
@@ -42,15 +42,15 @@ func (s surface) exchange(w http.ResponseWriter, r *http.Request, x *kernel.Call
 		s.refuse(x, w, e)
 		return
 	}
-	attempt, e := pin.Admit(ctx, quota.CombinedDemand(max(quota.ResourceEstimate, x.Estimate())), deadline)
+	attempt, e := pin.Admit(ctx, quota.CombinedDemand(max(quota.ResourceEstimate, x.Input.Estimate())), deadline)
 	if e != nil {
 		s.refuse(x, w, e)
 		return
 	}
 	defer func() {
-		attempt.Settle(r.Context(), quota.SettledAttemptTokens(x.LastAttemptFact(), max(quota.ResourceEstimate, x.Estimate())))
+		attempt.Settle(r.Context(), quota.SettledAttemptTokens(x.Accounting.LastAttemptFact(), max(quota.ResourceEstimate, x.Input.Estimate())))
 	}()
-	headers := forwardPassthroughHeaders(r.Header, x.Route.Passthrough.Headers, len(body) > 0)
+	headers := forwardPassthroughHeaders(r.Header, x.Plan.Leg.Route.Passthrough.Headers, len(body) > 0)
 	resp, e := s.dispatch(ctx, attempt, r.Method, upstream, headers, body)
 	if e != nil {
 		s.refuse(x, w, e)
@@ -62,8 +62,8 @@ func (s surface) exchange(w http.ResponseWriter, r *http.Request, x *kernel.Call
 		s.refuse(x, w, e)
 		return
 	}
-	writeHeader(w, r.Method, resp, x.Sensitive())
-	x.Delivered(s.kernel.Now())
+	writeHeader(w, r.Method, resp, x.Accounting.Sensitive())
+	x.Delivered(s.kernel.Entry.Now())
 	readErr, copyErr := copyResponse(w, source, limit)
 	s.finish(ctx, x, resp.StatusCode, readErr, copyErr)
 	if readErr != nil || copyErr != nil {
@@ -88,7 +88,7 @@ func forwardPassthroughHeaders(src http.Header, allowed []string, hasBody bool) 
 	return dst
 }
 
-func (s surface) receiveResponse(ctx context.Context, x *kernel.Call, method string, resp *http.Response) (io.Reader, int64, *fault.Error) {
+func (s surface) receiveResponse(ctx context.Context, x *kernel.Run, method string, resp *http.Response) (io.Reader, int64, *fault.Error) {
 	switch resp.StatusCode {
 	case http.StatusMovedPermanently, http.StatusFound, http.StatusSeeOther, http.StatusTemporaryRedirect, http.StatusPermanentRedirect:
 		s.failAttempt(x, kernel.ClassProtocol)
@@ -99,7 +99,7 @@ func (s surface) receiveResponse(ctx context.Context, x *kernel.Call, method str
 		s.failAttempt(x, kernel.ClassProtocol)
 		return nil, 0, fault.ServerError(http.StatusBadGateway, "upstream_error", "The provider response exceeded the gateway limit.")
 	}
-	body, e := passthroughResponseBody(resp, x.Sensitive(), limit)
+	body, e := passthroughResponseBody(resp, x.Accounting.Sensitive(), limit)
 	if e != nil {
 		if ctx.Err() != nil {
 			s.failAttempt(x, kernel.ClassTimeout)
@@ -112,10 +112,10 @@ func (s surface) receiveResponse(ctx context.Context, x *kernel.Call, method str
 }
 
 func (s surface) responseLimit() int64 {
-	if s.kernel.Config.MaxResponseBytes <= 0 {
+	if s.kernel.Entry.Config.MaxResponseBytes <= 0 {
 		return 1 << 20
 	}
-	return s.kernel.Config.MaxResponseBytes
+	return s.kernel.Entry.Config.MaxResponseBytes
 }
 
 func passthroughResponseBody(response *http.Response, sensitive egress.Sensitive, limit int64) (io.Reader, *fault.Error) {
@@ -149,7 +149,7 @@ func timeout(route *routing.Route, target routing.Target) time.Duration {
 }
 
 func (s surface) bodyLimit(route *routing.Route) int64 {
-	limit := s.kernel.Config.MaxBodyBytes
+	limit := s.kernel.Entry.Config.MaxBodyBytes
 	if route.MaxBodyBytes != nil {
 		limit = min(limit, *route.MaxBodyBytes)
 	}

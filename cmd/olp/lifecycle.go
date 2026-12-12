@@ -205,7 +205,7 @@ func (r *running) grantRefreshed() func(string, string) {
 	if r.serving.gateway == nil {
 		return nil
 	}
-	return r.serving.gateway.Services.GrantRefreshed
+	return r.serving.gateway.GrantRefreshed
 }
 
 // The observability collectors probe only what this process composes: an
@@ -262,7 +262,7 @@ func (r *running) startDelivery(startup context.Context) error {
 	if gw != nil {
 		// Circuits are shared with the fleet only through Valkey; without it
 		// this returns at once and local circuits alone decide.
-		r.startTask(&r.auxiliary, gw.Services.RunFleetHealth)
+		r.startTask(&r.auxiliary, gw.RunFleetHealth)
 	}
 	return nil
 }
@@ -398,7 +398,7 @@ func (r *running) drainShadows(shutdown context.Context) {
 	if r.serving.gateway == nil {
 		return
 	}
-	if err := r.serving.gateway.Services.DrainShadows(shutdown); err != nil {
+	if err := r.serving.gateway.DrainShadows(shutdown); err != nil {
 		r.log.Warn("shutdown budget reached before shadows drained", "error", err)
 		if r.serving.accounting != nil {
 			r.serving.accounting.MarkUnclean()

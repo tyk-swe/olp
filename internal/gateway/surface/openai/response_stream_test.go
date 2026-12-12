@@ -134,12 +134,12 @@ func TestStrictRetainedResponseSettlesAfterNativeValidation(t *testing.T) {
 			p := h.pin
 			p.Provider.VendorID = "openai"
 			for range 30 {
-				if k.Services.OpenCircuits() != 0 {
+				if h.services.OpenCircuits() != 0 {
 					break
 				}
-				k.Execute.RecordProviderHealth(p.Provider.ID, events.AttemptFact{Class: kernel.ClassProtocol}, false)
+				h.executor.RecordProviderHealth(p.Provider.ID, events.AttemptFact{Class: kernel.ClassProtocol}, false)
 			}
-			if k.Services.OpenCircuits() != 1 {
+			if h.services.OpenCircuits() != 1 {
 				t.Fatal("circuit stayed closed after consecutive provider failures")
 			}
 			elapsed.Add(int64(health.CircuitOpenFor + time.Millisecond))
@@ -148,10 +148,10 @@ func TestStrictRetainedResponseSettlesAfterNativeValidation(t *testing.T) {
 			x := storedResponseTestCall(t, h, recorder, &route)
 			ctx, cancel := k.Retained.StateDeadline(t.Context(), &route)
 			defer cancel()
-			if failure := k.Retained.ReserveStateAndSlot(ctx, x, x.Authority(), p, &route); failure != nil {
+			if failure := k.Retained.ReserveStateAndSlot(ctx, x, x.Caller.Authority(), p, &route); failure != nil {
 				t.Fatalf("could not claim half-open probe: %+v", failure)
 			}
-			if k.Services.OpenCircuits() != 1 {
+			if h.services.OpenCircuits() != 1 {
 				t.Fatal("circuit did not enter half-open state")
 			}
 			res := &resources.Resource{ID: resources.LocalID(resources.KindStrictResponse, uuid.New()), Kind: resources.KindStrictResponse, UpstreamID: "native-response", RouteSlug: route.Slug}
@@ -165,14 +165,14 @@ func TestStrictRetainedResponseSettlesAfterNativeValidation(t *testing.T) {
 			if len(env.Attempts) != 1 || env.Attempts[0].Class != tc.class {
 				t.Fatalf("unexpected attempt evidence: %+v", env.Attempts)
 			}
-			if open := k.Services.OpenCircuits() != 0; open != (tc.class == kernel.ClassProtocol) {
+			if open := h.services.OpenCircuits() != 0; open != (tc.class == kernel.ClassProtocol) {
 				t.Fatalf("after settlement, circuit open=%v for %s", open, tc.class)
 			}
 			if tc.class == kernel.ClassProtocol {
 				elapsed.Add(int64(health.CircuitOpenFor + time.Millisecond))
 				next := storedResponseTestCall(t, h, httptest.NewRecorder(), &route)
 				freshPin := &kernel.Pin{Binding: pinned.Binding{Provider: p.Provider, Target: p.Target, Model: p.Model, Slot: p.Slot}}
-				if failure := k.Retained.ReserveStateAndSlot(ctx, next, next.Authority(), freshPin, &route); failure != nil {
+				if failure := k.Retained.ReserveStateAndSlot(ctx, next, next.Caller.Authority(), freshPin, &route); failure != nil {
 					t.Fatalf("previous attempt did not release its probe: %+v", failure)
 				}
 				k.Settle.ResourceSettle(ctx, next, freshPin)
@@ -181,12 +181,12 @@ func TestStrictRetainedResponseSettlesAfterNativeValidation(t *testing.T) {
 	}
 }
 
-func storedResponseTestCall(t *testing.T, h pinnedProvider, w http.ResponseWriter, route *routing.Route) *kernel.Call {
+func storedResponseTestCall(t *testing.T, h pinnedProvider, w http.ResponseWriter, route *routing.Route) *kernel.Run {
 	t.Helper()
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/v1/responses/resp_local?stream=true", nil)
 	x := h.surface.kernel.Entry.SessionCall(w, req, wire.Responses, "unary")
 	h.surface.kernel.Entry.BindAuthority(x, authority.Authority{ID: uuid.NewString()})
-	x.Route = route
+	x.Plan.Leg.Route = route
 	return x
 }
 

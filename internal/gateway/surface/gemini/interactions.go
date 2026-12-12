@@ -20,7 +20,7 @@ import (
 const profile = "gemini-interactions"
 
 type interactionsSurface struct {
-	kernel    *kernel.Server
+	kernel    Dependencies
 	store     *resources.ContractStore
 	resolver  *resources.Resolver
 	admission snapshotInstaller
@@ -37,7 +37,7 @@ type turn struct {
 	interactionsSurface
 	w         http.ResponseWriter
 	r         *http.Request
-	x         *kernel.Call
+	x         *kernel.Run
 	authority keyauthority.Authority
 	end       *turnEnd
 }
@@ -51,11 +51,9 @@ type turnEnd struct {
 }
 
 func (s interactionsSurface) begin(w http.ResponseWriter, r *http.Request, stored bool) (turn, bool) {
-	x, authority, ok := s.kernel.Entry.Enter(w, r, wire.GeminiInteractions, stored, func(r *http.Request) (keyauthority.Authority, *fault.Error) {
-		if _, e := ingress.GeminiClientKey(r, "stream", "last_event_id", "include_input"); e != nil {
-			return keyauthority.Authority{}, e
-		}
-		return s.kernel.Gate.Authenticate(r, "inference")
+	x, authority, ok := s.kernel.Entry.Enter(w, r, wire.GeminiInteractions, "unary", stored, func(r *http.Request) *fault.Error {
+		_, e := ingress.GeminiClientKey(r, "stream", "last_event_id", "include_input")
+		return e
 	})
 	if !ok {
 		return turn{}, false
@@ -64,8 +62,8 @@ func (s interactionsSurface) begin(w http.ResponseWriter, r *http.Request, store
 }
 
 func (t turn) refuse(e *fault.Error) {
-	t.x.Failure, t.end.status = e, e.Status
-	if !t.x.ResourceCall() && t.x.Dispatched() && t.x.Strict() && e.Status >= 500 {
+	t.x.Accounting.Failure, t.end.status = e, e.Status
+	if !t.x.Caller.ResourceCall() && t.x.Accounting.Dispatched() && t.x.Plan.Strict() && e.Status >= 500 {
 		final := *e
 		final.NoRetry = true
 		fault.WriteSurfaceError(t.w, &final, "gemini")
@@ -75,7 +73,7 @@ func (t turn) refuse(e *fault.Error) {
 }
 
 func (t turn) supports(provider *routing.Provider, model string) bool {
-	return provider.ProfileID == profile && provider.Supports(model, "generation", "gemini", t.x.Mode())
+	return provider.ProfileID == profile && provider.Supports(model, "generation", "gemini", t.x.Input.Mode())
 }
 
 func (s interactionsSurface) stateConfigured() bool {
@@ -83,7 +81,7 @@ func (s interactionsSurface) stateConfigured() bool {
 }
 
 func (s interactionsSurface) responseLimit() int64 {
-	if limit := s.kernel.Config.MaxResponseBytes; limit > 0 {
+	if limit := s.kernel.Entry.Config.MaxResponseBytes; limit > 0 {
 		return limit
 	}
 	return 16 << 20
@@ -92,7 +90,7 @@ func (s interactionsSurface) responseLimit() int64 {
 func (s interactionsSurface) storeInteraction(ctx context.Context, exchange *kernel.PinnedExchange, p *kernel.Pin, owner, upstreamID, state string, parent *resources.Resource, deferUsage bool) (*resources.Resource, error) {
 	x := exchange.Call()
 	version := resources.InteractionContract
-	expiry := s.kernel.Now().Add(resources.ContinuationLifetime - time.Minute)
+	expiry := s.kernel.Entry.Now().Add(resources.ContinuationLifetime - time.Minute)
 	model, _ := json.Marshal(p.Model)
 	metadataFields := map[string]json.RawMessage{"upstream_model": model}
 	if deferUsage && !s.kernel.Settle.PendingGenerationUsage(x, exchange.Fact(), metadataFields) {
@@ -103,8 +101,8 @@ func (s interactionsSurface) storeInteraction(ctx context.Context, exchange *ker
 		return nil, err
 	}
 	r := &resources.Resource{
-		Kind: resources.KindInteraction, APIKeyID: owner, RouteSlug: x.Route.Slug,
-		ProviderID: p.Provider.ID, ProviderRevisionID: p.Provider.RevisionID, RouteRevisionID: x.Route.RevisionID,
+		Kind: resources.KindInteraction, APIKeyID: owner, RouteSlug: x.Plan.Leg.Route.Slug,
+		ProviderID: p.Provider.ID, ProviderRevisionID: p.Provider.RevisionID, RouteRevisionID: x.Plan.Leg.Route.RevisionID,
 		TargetID: p.Target.ID, SlotID: p.Slot.ID, CredentialID: p.Slot.CredentialID, State: state, Metadata: metadata,
 		ContractVersion: &version, ExpiresAt: &expiry,
 	}

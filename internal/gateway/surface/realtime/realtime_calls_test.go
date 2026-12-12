@@ -87,10 +87,14 @@ func TestRealtimeReauthorizationKeepsAdmittedBudget(t *testing.T) {
 				Log:     slog.New(slog.DiscardHandler),
 				Getenv:  func(string) string { return "" },
 			}, kernel.Config{})
-			x := &kernel.Call{}
-			x.Route = &routing.Route{Slug: "realtime"}
+			x := &kernel.Run{}
+			x.Plan.Leg.Route = &routing.Route{Slug: "realtime"}
 			server.Entry.BindAuthority(x, authority)
-			st := relayState{surface: surface{kernel: server}, x: x, p: &kernel.Pin{}, keyID: authority.ID}
+			st := relayState{surface: surface{kernel: Dependencies{
+				Entry: server.Entry, Plan: server.Plan, Settle: server.Settle,
+				Retained: server.Retained, Sessions: server.Sessions, Egress: server.Services.Egress,
+				Log: server.Services.Log, Limits: server.Services.UnboundedPinLimits, PinEligibility: server.Services.PinEligibility,
+			}}, x: x, p: &kernel.Pin{}, keyID: authority.ID}
 			if reason, err := st.reauthorize(t.Context()); !errors.Is(err, tc.want) {
 				t.Fatalf("reauthorize = %q, %v, want %v", reason, err, tc.want)
 			}

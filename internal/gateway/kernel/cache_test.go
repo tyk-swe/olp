@@ -540,7 +540,7 @@ func TestResponseCacheClientSurfaces(t *testing.T) {
 	}
 }
 
-var RegisterBedrock func(*Server, *http.ServeMux, *resources.Store)
+var RegisterBedrock func(Assembly, *http.ServeMux, *resources.Store)
 
 func serveBedrock(t *testing.T, h *harness) {
 	t.Helper()

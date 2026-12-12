@@ -17,13 +17,13 @@ import (
 type boundExchange struct {
 	egress *egress.Policy
 	auth   *transport.Auth
-	call   *Call
+	call   *Run
 	config connectors.Config
 	target invoke.Binding
 	state  *attemptState
 }
 
-func (s *Services) bindExchange(x *Call, provider *routing.Provider, slot routing.Slot, model string, config connectors.Config, state *attemptState) *boundExchange {
+func (s *Services) bindExchange(x *Run, provider *routing.Provider, slot routing.Slot, model string, config connectors.Config, state *attemptState) *boundExchange {
 	return &boundExchange{egress: s.Egress, auth: s.auth, call: x, config: config, target: s.targetBinding(x, provider, slot, model), state: state}
 }
 
@@ -59,12 +59,12 @@ func (e *boundExchange) trace(request *http.Request) *http.Request {
 
 func (e *boundExchange) authenticate(ctx context.Context, request *http.Request, body []byte) error {
 	credential, err := e.target.Credential(ctx)
-	e.call.grantGeneration = credential.Generation
+	e.call.Plan.Leg.grantGeneration = credential.Generation
 	if err != nil {
 		return err
 	}
 	applied, err := e.auth.Apply(ctx, request, e.config, credential.Secret, body)
-	e.call.sensitive.Include(applied)
+	e.call.Accounting.sensitive.Include(applied)
 	return err
 }
 

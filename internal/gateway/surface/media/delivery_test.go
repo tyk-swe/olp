@@ -73,7 +73,10 @@ func TestMediaStreamBackpressure(t *testing.T) {
 					Log:     slog.New(slog.DiscardHandler),
 					Getenv:  func(string) string { return "" },
 				}, kernel.Config{MaxEventBytes: 4096})
-				s := surface{kernel: gw}
+				s := surface{kernel: Dependencies{
+					Entry: gw.Entry, Plan: gw.Plan, Execute: gw.Execute,
+					Settle: gw.Settle, ResolveSlotSecrets: gw.Services.ResolveSlotSecrets, Log: gw.Services.Log,
+				}}
 				w := &delayedMediaWriter{ResponseRecorder: httptest.NewRecorder(), stallFrame: tc.stallFrame, honorDeadline: tc.honorDeadline}
 				r := httptest.NewRequest(http.MethodPost, "/v1/audio/speech", nil)
 				x := gw.Entry.SessionCall(w, r, wire.Speech, "streaming")
@@ -160,11 +163,14 @@ func TestStoredVideoResponsesKeepFailedAttemptsUncommitted(t *testing.T) {
 				Sink:    sink,
 				Getenv:  func(string) string { return "" },
 			}, kernel.Config{})
-			s := surface{kernel: gw}
+			s := surface{kernel: Dependencies{
+				Entry: gw.Entry, Plan: gw.Plan, Execute: gw.Execute,
+				Settle: gw.Settle, ResolveSlotSecrets: gw.Services.ResolveSlotSecrets, Log: gw.Services.Log,
+			}}
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				x := gw.Entry.SessionCall(w, r, tc.family, "unary")
 				for _, fact := range tc.facts {
-					x.NoteAttempt(fact)
+					x.Accounting.NoteAttempt(fact)
 				}
 				delivered := s.deliverMediaJSON(w, x, http.StatusOK, false, []byte(tc.body))
 				gw.Settle.Finish(x, &delivered.outcome, delivered.status)

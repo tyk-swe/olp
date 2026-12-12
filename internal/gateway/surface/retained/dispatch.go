@@ -19,7 +19,7 @@ import (
 
 type retainedExchange struct {
 	surface  surface
-	x        *kernel.Call
+	x        *kernel.Run
 	endpoint retained.Endpoint
 	resource *resources.Resource
 	parent   *resources.Resource
@@ -37,7 +37,7 @@ type retainedAnswer struct {
 	referenceErr error
 }
 
-func Dispatch(k *kernel.Server, service *resourcehttp.Service, store *resources.Store, lifecycle *resources.LifecycleStore, retained *resources.RetainedStore) func(http.ResponseWriter, *http.Request, resourcehttp.RetainedDispatchRequest) int {
+func Dispatch(k Dependencies, service *resourcehttp.Service, store *resources.Store, lifecycle *resources.LifecycleStore, retained *resources.RetainedStore) func(http.ResponseWriter, *http.Request, resourcehttp.RetainedDispatchRequest) int {
 	s := surface{kernel: k, pinned: service, store: store, lifecycle: lifecycle, retained: retained}
 	return s.dispatch
 }
@@ -175,7 +175,7 @@ func (c retainedExchange) forget(w http.ResponseWriter, a retainedAnswer) (bool,
 	if a.native.StatusCode != http.StatusNoContent {
 		return false, nil
 	}
-	observation, observeErr := resources.ObserveRetained(c.resource, c.endpoint, a.parsed, s.kernel.Now())
+	observation, observeErr := resources.ObserveRetained(c.resource, c.endpoint, a.parsed, s.kernel.Entry.Now())
 	if observeErr != nil || s.retained.RecordRetainedObservation(a.commit, c.resource, observation, nil) != nil {
 		return false, fault.ServerError(503, "provider_state_unavailable", "Deletion evidence could not be committed.")
 	}
@@ -196,13 +196,13 @@ func (c retainedExchange) deliverContent(w http.ResponseWriter, a retainedAnswer
 		writeErr = http.NewResponseController(w).Flush()
 	}
 	if writeErr != nil || n != len(response) {
-		x.Failure = fault.ServerError(http.StatusBadGateway, "client_delivery_failed", "The resource result could not be delivered.")
+		x.Accounting.Failure = fault.ServerError(http.StatusBadGateway, "client_delivery_failed", "The resource result could not be delivered.")
 		native.Exchange.Delivery(kernel.DeliveryState(n))
-		k.Settle.Finish(x, &kernel.Outcome{Err: x.Failure, Committed: true, Cancelled: true}, 0)
+		k.Settle.Finish(x, &kernel.Outcome{Err: x.Accounting.Failure, Committed: true, Cancelled: true}, 0)
 		return native.StatusCode
 	}
 	if n > 0 {
-		x.Delivered(k.Now())
+		x.Delivered(k.Entry.Now())
 	}
 	native.Exchange.Delivery(usage.ClientTerminal)
 	k.Settle.Finish(x, &kernel.Outcome{Committed: true}, native.StatusCode)
@@ -238,7 +238,7 @@ func (c retainedExchange) bind(a retainedAnswer) (*resources.PreparedCreation, *
 	k, e := c.surface.kernel, c.endpoint
 	if e.Action != "create" {
 		if e.Action != "list" && e.Action != "delete" {
-			if err := resources.EnrichRetained(c.resource, e, a.parsed, k.Now()); err != nil {
+			if err := resources.EnrichRetained(c.resource, e, a.parsed, k.Entry.Now()); err != nil {
 				return nil, nil, fault.ServerError(503, "provider_state_unavailable", "Resource billing metadata could not be committed.")
 			}
 		}
@@ -249,7 +249,7 @@ func (c retainedExchange) bind(a retainedAnswer) (*resources.PreparedCreation, *
 		return nil, nil, fault.ServerError(502, "provider_protocol_error", "The provider response omitted a valid resource identity.")
 	}
 	prepared, prepareErr := c.fence.PrepareCreated(resources.CreationResult{
-		IDs: ids, Observation: &resources.CreationObservation{Endpoint: e, Document: a.parsed, At: k.Now()},
+		IDs: ids, Observation: &resources.CreationObservation{Endpoint: e, Document: a.parsed, At: k.Entry.Now()},
 	})
 	if errors.Is(prepareErr, resources.ErrRetainedMetadata) {
 		return nil, nil, fault.ServerError(502, "provider_protocol_error", "The provider returned invalid resource billing metadata.")
@@ -263,7 +263,7 @@ func (c retainedExchange) bind(a retainedAnswer) (*resources.PreparedCreation, *
 
 func (c retainedExchange) record(ctx context.Context, a retainedAnswer, creation *resources.PreparedCreation, resource *resources.Resource) ([]byte, *fault.Error) {
 	s, e, native := c.surface, c.endpoint, a.native
-	observation, observeErr := resources.ObserveRetained(resource, e, a.parsed, s.kernel.Now())
+	observation, observeErr := resources.ObserveRetained(resource, e, a.parsed, s.kernel.Entry.Now())
 	if creation != nil {
 		if err := creation.Commit(a.commit); err != nil {
 			if a.referenceErr == nil && observeErr == nil {

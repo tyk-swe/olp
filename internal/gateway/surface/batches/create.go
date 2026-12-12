@@ -26,14 +26,14 @@ func (s surface) create(w http.ResponseWriter, r *http.Request) {
 	if !admitted {
 		return
 	}
-	defer s.kernel.Gate.Release(r.Context())
+	defer s.kernel.Entry.Gate.Release(r.Context())
 	dialect, slug := r.PathValue("dialect"), strings.TrimSpace(r.Header.Get(kernel.StateRouteHeader))
-	route, e := batchRoute(x, authority, slug, s.kernel.Now())
+	route, e := batchRoute(x, authority, slug, s.kernel.Entry.Now())
 	if e != nil {
 		s.fail(x, w, e)
 		return
 	}
-	x.Route = route
+	x.Plan.Leg.Route = route
 	body, e := s.pinned.ReadResourceBody(w, r)
 	if e != nil {
 		s.fail(x, w, e)
@@ -51,7 +51,7 @@ func (s surface) create(w http.ResponseWriter, r *http.Request) {
 		s.fail(x, w, err)
 		return
 	}
-	source, err := ingress.ParseObjectRequest(body, oif.Limits{MaxBytes: int(s.kernel.Config.MaxBodyBytes)})
+	source, err := ingress.ParseObjectRequest(body, oif.Limits{MaxBytes: int(s.kernel.Entry.Config.MaxBodyBytes)})
 	if err != nil {
 		s.fail(x, w, fault.InvalidRequest("invalid_json", "The request body must be one JSON object.", nil))
 		return
@@ -75,7 +75,7 @@ func (s surface) create(w http.ResponseWriter, r *http.Request) {
 		s.fail(x, w, e)
 		return
 	}
-	accepted, err := acceptedJob(adapter, result, s.kernel.Now())
+	accepted, err := acceptedJob(adapter, result, s.kernel.Entry.Now())
 	if err != nil {
 		s.fail(x, w, s.pinned.BatchSubmissionUnknown(ctx, plan.id, "The cloud provider returned an invalid batch job; the job may have been accepted."))
 		return
@@ -98,7 +98,7 @@ func (s surface) create(w http.ResponseWriter, r *http.Request) {
 	s.kernel.Settle.WriteStateJSON(w, x, project(job, stored.ID, record), exchange)
 }
 
-func batchRoute(x *kernel.Call, authority keyauthority.Authority, slug string, now time.Time) (*routing.Route, *fault.Error) {
+func batchRoute(x *kernel.Run, authority keyauthority.Authority, slug string, now time.Time) (*routing.Route, *fault.Error) {
 	if slug == "" {
 		return nil, fault.InvalidRequest("missing_required_parameter", "X-OLP-Route must name a batch-enabled route.", nil)
 	}
@@ -112,7 +112,7 @@ func batchRoute(x *kernel.Call, authority keyauthority.Authority, slug string, n
 	return &route, nil
 }
 
-func (s surface) target(ctx context.Context, r *http.Request, x *kernel.Call, authority keyauthority.Authority, route *routing.Route, body []byte) (*kernel.Pin, connectors.BatchAdapter, request, *fault.Error) {
+func (s surface) target(ctx context.Context, r *http.Request, x *kernel.Run, authority keyauthority.Authority, route *routing.Route, body []byte) (*kernel.Pin, connectors.BatchAdapter, request, *fault.Error) {
 	dialect := r.PathValue("dialect")
 	p, e := s.kernel.Retained.SelectPinSurface(ctx, x, route, "batch", "native", "unary", func(provider *routing.Provider, model string) bool {
 		cfg := provider.Connector()
@@ -129,19 +129,19 @@ func (s surface) target(ctx context.Context, r *http.Request, x *kernel.Call, au
 	return p, adapter, input, nil
 }
 
-func (s surface) accepts(x *kernel.Call, authority keyauthority.Authority, p *kernel.Pin, route *routing.Route, dialect string, body []byte) (connectors.BatchAdapter, request, *fault.Error) {
+func (s surface) accepts(x *kernel.Run, authority keyauthority.Authority, p *kernel.Pin, route *routing.Route, dialect string, body []byte) (connectors.BatchAdapter, request, *fault.Error) {
 	adapter, cloud := connectors.CloudBatchAdapter(dialect)
 	if p.Provider.ProfileID != dialect || !cloud {
 		return "", request{}, fault.NotFoundError("not_found", "No matching cloud batch dialect is available.")
 	}
-	if x.Strict() {
+	if x.Plan.Strict() {
 		return "", request{}, fault.PolicyUnavailable("target_capability", "Cloud batch jobs require a transformed route.")
 	}
 	input, e := validate(body, adapter, p.Provider.BatchStorage)
 	if e != nil {
 		return "", request{}, e
 	}
-	if e := s.kernel.Services.UnboundedPinLimits(x.AdmissionAuthority(authority), p, route); e != nil {
+	if e := s.kernel.Limits(x.AdmissionAuthority(authority), p, route); e != nil {
 		return "", request{}, e
 	}
 	if e := x.GuardrailSurfaceGate(route); e != nil {

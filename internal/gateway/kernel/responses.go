@@ -10,7 +10,7 @@ import (
 	"github.com/tyk-swe/olp/internal/routing"
 )
 
-func (s *Inference) responsesStateGate(ctx context.Context, x *Call, authority keyauthority.Authority, parsed *wire.Request) *fault.Error {
+func (s *Inference) responsesStateGate(ctx context.Context, x *Run, authority keyauthority.Authority, parsed *wire.Request) *fault.Error {
 	route, found := x.Snapshot().LookupRoute(parsed.Route)
 	state, failure := s.Refs.ResponseState(ctx, &authority, parsed, found && route.Strict())
 	if failure != nil || !state.Retained {
@@ -20,40 +20,40 @@ func (s *Inference) responsesStateGate(ctx context.Context, x *Call, authority k
 		if _, _, failure := s.retained.AdmitStoredResponse(ctx, x, authority, state.Previous, state.Contract, pinned.RetainedNewWork); failure != nil {
 			return failure
 		}
-		x.serving = &state.Contract.Receipt.Serving
-		x.servingSlot = state.Previous.SlotID
-		x.servingBinding = state.Contract.Binding
+		x.Bindings.serving = &state.Contract.Receipt.Serving
+		x.Bindings.servingSlot = state.Previous.SlotID
+		x.Bindings.servingBinding = state.Contract.Binding
 	}
-	x.providerState = true
+	x.Bindings.providerState = true
 	if state.Previous != nil {
-		x.pin = state.Previous
-		x.generation.parsed = state.Request
+		x.Bindings.pin = state.Previous
+		x.model.generation.parsed = state.Request
 	}
 	return nil
 }
 
-func (s *Inference) pinAttempts(ctx context.Context, x *Call) *fault.Error {
-	if x.pin == nil {
+func (s *Inference) pinAttempts(ctx context.Context, x *Run) *fault.Error {
+	if x.Bindings.pin == nil {
 		return nil
 	}
-	p, historical, e := s.retained.ResolveResource(ctx, x, x.authority, x.pin, x.request.family.Operation(), pinned.RetainedNewWork)
+	p, historical, e := s.retained.ResolveResource(ctx, x, x.Caller.authority, x.Bindings.pin, x.Identity.family.Operation(), pinned.RetainedNewWork)
 	if e != nil {
 		return e
 	}
-	if x.generation.continuation != nil && x.generation.continuation.ParentState != nil {
-		if e := s.authorizeContinuationPin(ctx, x, x.generation.continuation.Parent, x.generation.continuation.ParentState, p); e != nil {
+	if x.model.generation.continuation != nil && x.model.generation.continuation.ParentState != nil {
+		if e := s.authorizeContinuationPin(ctx, x, x.model.generation.continuation.Parent, x.model.generation.continuation.ParentState, p); e != nil {
 			return e
 		}
 	}
-	view, slot, err := p.View(x.request.release.Snapshot(), historical, x.keyID, x.request.family.Operation(), x.request.family.Surface(), x.mode)
+	view, slot, err := p.View(x.Identity.release.Snapshot(), historical, x.Caller.keyID, x.Identity.family.Operation(), x.Identity.family.Surface(), x.Input.mode)
 	if err != nil {
 		return err
 	}
 	route := view.Route(historical.Slug)
-	x.historicalSnapshot = view
-	x.Route = &route
-	x.attempts = []routing.Attempt{p.Attempt}
-	x.budget = 1
-	x.pinnedSlot = &slot
+	x.Plan.historicalSnapshot = view
+	x.Plan.Leg.Route = &route
+	x.Plan.Leg.attempts = []routing.Attempt{p.Attempt}
+	x.Plan.Leg.budget = 1
+	x.Bindings.pinnedSlot = &slot
 	return nil
 }

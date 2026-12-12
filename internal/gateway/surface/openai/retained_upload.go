@@ -45,7 +45,7 @@ func (s surface) validateRetainedUpload(r *http.Request, a authority.Authority, 
 	if operation == "" || !slices.Contains(route.Operations, operation) {
 		return "", "", fault.InvalidRequest("unsupported_parameter", "This file purpose requires a route which permits the corresponding native operation.", nil)
 	}
-	if len(extra) > 0 || file.Size > s.kernel.Config.MaxBodyBytes {
+	if len(extra) > 0 || file.Size > s.kernel.Entry.Config.MaxBodyBytes {
 		return "", "", fault.InvalidRequest("unsupported_parameter", "Native retained uploads require one bounded file and a supported purpose.", nil)
 	}
 	idempotency := r.Header.Get("Idempotency-Key")
@@ -55,14 +55,17 @@ func (s surface) validateRetainedUpload(r *http.Request, a authority.Authority, 
 	return operation, idempotency, nil
 }
 
-func (s surface) uploadRetainedFile(w http.ResponseWriter, r *http.Request, x *kernel.Call, a authority.Authority, route *routing.Route, file *staging.Part, purpose string, extra map[string]string) {
+func (s surface) uploadRetainedFile(w http.ResponseWriter, r *http.Request, x *kernel.Run, a authority.Authority, route *routing.Route, file *staging.Part, purpose string, extra map[string]string) {
 	status := http.StatusInternalServerError
 	var p *kernel.Pin
-	defer func() { s.kernel.Settle.Finish(x, nil, status); s.kernel.Settle.SettlePinnedAdmission(r.Context(), x, p) }()
+	defer func() {
+		s.kernel.Settle.Finish(x, nil, status)
+		s.kernel.Settle.SettlePinnedAdmission(r.Context(), x, p)
+	}()
 	fail := func(err *fault.Error) {
 		copy := *err
 		copy.NoRetry = true
-		x.Failure = &copy
+		x.Accounting.Failure = &copy
 		status = err.Status
 		fault.WriteSurfaceError(w, &copy, "openai")
 	}
@@ -86,7 +89,7 @@ func (s surface) uploadRetainedFile(w http.ResponseWriter, r *http.Request, x *k
 		return
 	}
 	submission := resources.Submission{Operation: operation + ":file", Key: idempotency, Digest: digest}
-	prior, lookupErr := s.lifecycle.LookupLifecycle(ctx, x.KeyID(), submission)
+	prior, lookupErr := s.lifecycle.LookupLifecycle(ctx, x.Caller.KeyID(), submission)
 	if errors.Is(lookupErr, resources.ErrSubmissionConflict) {
 		fail(fault.ServerError(409, "idempotency_conflict", "This submission identity is already bound to another upload."))
 		return
@@ -124,7 +127,7 @@ func (s surface) uploadRetainedFile(w http.ResponseWriter, r *http.Request, x *k
 		UpstreamModel: p.Model, FileOperation: operation, Purpose: purpose,
 		Bytes: file.Size, Filename: file.Filename, UploadDigest: file.Digest,
 	})
-	candidate := &resources.Resource{Kind: resources.KindFile, APIKeyID: x.KeyID(), RouteSlug: route.Slug, RouteRevisionID: route.RevisionID, ProviderID: p.Provider.ID, ProviderRevisionID: p.Provider.RevisionID, TargetID: p.Target.ID, SlotID: p.Slot.ID, CredentialID: p.Slot.CredentialID, ContractVersion: &version, Metadata: meta}
+	candidate := &resources.Resource{Kind: resources.KindFile, APIKeyID: x.Caller.KeyID(), RouteSlug: route.Slug, RouteRevisionID: route.RevisionID, ProviderID: p.Provider.ID, ProviderRevisionID: p.Provider.RevisionID, TargetID: p.Target.ID, SlotID: p.Slot.ID, CredentialID: p.Slot.CredentialID, ContractVersion: &version, Metadata: meta}
 	lifecycle, prepareErr := s.lifecycle.BeginCreate(ctx, candidate, submission)
 	if errors.Is(prepareErr, resources.ErrSubmissionConflict) {
 		fail(fault.ServerError(409, "idempotency_conflict", "This submission identity is already bound to another upload."))
@@ -176,8 +179,8 @@ func (s surface) retainedUploadBody(file *staging.Part, purpose string) ([]byte,
 	if err != nil {
 		return nil, "", err
 	}
-	n, err := io.Copy(part, io.LimitReader(opened.File, s.kernel.Config.MaxBodyBytes+1))
-	if err != nil || n != file.Size || n > s.kernel.Config.MaxBodyBytes {
+	n, err := io.Copy(part, io.LimitReader(opened.File, s.kernel.Entry.Config.MaxBodyBytes+1))
+	if err != nil || n != file.Size || n > s.kernel.Entry.Config.MaxBodyBytes {
 		return nil, "", resources.ErrContract
 	}
 	if err := writer.Close(); err != nil {

@@ -41,7 +41,7 @@ type webrtcSession struct {
 	callID    string
 	keyID     string
 	token     string
-	x         *kernel.Call
+	x         *kernel.Run
 	p         *kernel.Pin
 	conn      *websocket.Conn
 	ctx       context.Context
@@ -254,7 +254,7 @@ type callTurn struct {
 	surface
 	w         http.ResponseWriter
 	r         *http.Request
-	x         *kernel.Call
+	x         *kernel.Run
 	authority keyauthority.Authority
 	token     string
 }
@@ -265,7 +265,7 @@ func (s surface) realtimeCallsCreate(w http.ResponseWriter, r *http.Request) {
 	x := s.kernel.Entry.SessionCall(w, r, wire.Realtime, "webrtc")
 	permit := concurrency.PermitFromContext(r.Context())
 	if permit == nil {
-		permit = s.kernel.Gate.Pool().AcquirePermit()
+		permit = s.kernel.Entry.Gate.Pool().AcquirePermit()
 	}
 	if permit == nil {
 		s.kernel.Entry.Refuse(x, w, fault.Overloaded)
@@ -289,7 +289,7 @@ func (s surface) realtimeCallsCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	bg, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), workflow.SessionExposureWindow)
-	x.SessionEstimate()
+	x.Input.SessionEstimate()
 	p, e := t.pinCall(bg, route)
 	if e != nil {
 		s.kernel.Settle.SettleAdmission(r.Context(), x)
@@ -329,14 +329,14 @@ func (s surface) realtimeCallsCreate(w http.ResponseWriter, r *http.Request) {
 	}
 	sess := &webrtcSession{
 		id: uuid.NewString(), keyID: authority.ID, token: token,
-		x: x, p: p, ctx: bg, cancel: cancel, started: s.kernel.Now(),
+		x: x, p: p, ctx: bg, cancel: cancel, started: s.kernel.Entry.Now(),
 		admission: permit.Transfer(),
 	}
 	s.calls.register(sess)
 	t.launchCall(bg, cancel, sess, callReq, boundSession, controller)
 }
 
-func (s surface) admitCallCaller(x *kernel.Call, r *http.Request, permit *concurrency.Permit) (keyauthority.Authority, string, *fault.Error) {
+func (s surface) admitCallCaller(x *kernel.Run, r *http.Request, permit *concurrency.Permit) (keyauthority.Authority, string, *fault.Error) {
 	if !s.kernel.Entry.BrowserOriginAllowed(r) {
 		return keyauthority.Authority{}, "", fault.PermissionError("origin_forbidden", "This origin is not allowed to open realtime sessions.")
 	}
@@ -344,7 +344,7 @@ func (s surface) admitCallCaller(x *kernel.Call, r *http.Request, permit *concur
 	if token == "" {
 		return keyauthority.Authority{}, "", fault.AuthenticationError("missing_authorization", "Provide an API key as a Bearer token in the Authorization header.")
 	}
-	authority, e := s.kernel.Gate.AuthenticateRequest(r, token, "inference")
+	authority, e := s.kernel.Entry.Gate.AuthenticateRequest(r, token, "inference")
 	if e != nil {
 		return keyauthority.Authority{}, "", e
 	}
@@ -355,7 +355,7 @@ func (s surface) admitCallCaller(x *kernel.Call, r *http.Request, permit *concur
 	if !permit.Await(r.Context(), concurrency.ClassOf(x.Priority()), time.Time{}) {
 		return keyauthority.Authority{}, "", fault.Overloaded
 	}
-	if e := x.NoteAttributionValues(r.Header.Values(attribution.Header), authority); e != nil {
+	if e := x.Caller.NoteAttributionValues(r.Header.Values(attribution.Header), authority); e != nil {
 		return keyauthority.Authority{}, "", e
 	}
 	return authority, token, nil
@@ -363,11 +363,11 @@ func (s surface) admitCallCaller(x *kernel.Call, r *http.Request, permit *concur
 
 func (t callTurn) readCall() (*webrtcCallRequest, string, *http.ResponseController, *fault.Error) {
 	controller := http.NewResponseController(t.w)
-	if err := controller.SetReadDeadline(t.kernel.Now().Add(kernel.RequestBodyTimeout)); err != nil {
+	if err := controller.SetReadDeadline(t.kernel.Entry.Now().Add(kernel.RequestBodyTimeout)); err != nil {
 		return nil, "", nil, fault.ServerError(http.StatusInternalServerError, "internal_error", "The request body could not be bounded.")
 	}
-	if t.kernel.Config.MaxBodyBytes > 0 {
-		t.r.Body = http.MaxBytesReader(t.w, t.r.Body, t.kernel.Config.MaxBodyBytes)
+	if t.kernel.Entry.Config.MaxBodyBytes > 0 {
+		t.r.Body = http.MaxBytesReader(t.w, t.r.Body, t.kernel.Entry.Config.MaxBodyBytes)
 	}
 	callReq, e := parseWebRTCCallRequest(t.r)
 	if e != nil {
@@ -387,8 +387,8 @@ func (t callTurn) routeForCall(slug string, callReq *webrtcCallRequest) (*routin
 	if !ok {
 		return nil, snapshot, fault.ModelNotFound(slug)
 	}
-	t.x.Route = &route
-	if !t.authority.Allows("inference", route.Slug, route.ProjectID, t.kernel.Now()) {
+	t.x.Plan.Leg.Route = &route
+	if !t.authority.Allows("inference", route.Slug, route.ProjectID, t.kernel.Entry.Now()) {
 		return nil, snapshot, fault.PermissionError("route_forbidden", "This API key is not allowed to use the model `"+route.Slug+"`.")
 	}
 	if route.MaxBodyBytes != nil && callReq.bodyBytes > *route.MaxBodyBytes {
@@ -400,7 +400,7 @@ func (t callTurn) routeForCall(slug string, callReq *webrtcCallRequest) (*routin
 	if e := t.x.GuardrailSurfaceGate(&route); e != nil {
 		return nil, snapshot, e
 	}
-	if !t.x.Strict() {
+	if !t.x.Plan.Strict() {
 		return nil, snapshot, fault.PolicyUnavailable("webrtc_contract_unavailable", "Governed WebRTC requires a strict route with a compiled calls contract.")
 	}
 	if held, exposureErr := t.kernel.Sessions.SessionExposureHeld(t.r.Context(), t.authority.ID); exposureErr != nil {
@@ -426,7 +426,7 @@ func (t callTurn) boundSession(snapshot *routing.View, route *routing.Route, p *
 	if e != nil {
 		return nil, e
 	}
-	if e := t.kernel.Services.UnboundedPinLimits(t.x.AdmissionAuthority(t.authority), p, route); e != nil {
+	if e := t.kernel.Limits(t.x.AdmissionAuthority(t.authority), p, route); e != nil {
 		return nil, e
 	}
 	return bound, nil
@@ -466,7 +466,7 @@ func (t callTurn) deliverCall(bg context.Context, cancel context.CancelFunc, ses
 	go t.surface.runWebRTCControl(sess)
 	t.w.Header().Set("Content-Type", "application/sdp")
 	t.w.Header().Set("Location", "/v1/realtime/calls/"+sess.id)
-	_ = controller.SetWriteDeadline(t.kernel.Now().Add(webrtcAnswerTimeout))
+	_ = controller.SetWriteDeadline(t.kernel.Entry.Now().Add(webrtcAnswerTimeout))
 	t.w.WriteHeader(status)
 	_, werr := t.w.Write(answer)
 	if werr == nil {

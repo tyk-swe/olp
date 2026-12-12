@@ -23,17 +23,17 @@ const (
 
 const HeaderMutationStatus = "X-OLP-Mutation-Status"
 
-func (x *Call) metadataHeaders(l *fault.HeaderList, text []byte, streamed bool) []byte {
-	if x.attemptCount == 0 && !x.cache.Hit() {
+func (x *Run) metadataHeaders(l *fault.HeaderList, text []byte, streamed bool) []byte {
+	if x.Accounting.attemptCount == 0 && !x.Accounting.cache.Hit() {
 		return text
 	}
-	text = l.Integer(text, headerAttempts, int64(x.attemptCount))
-	if x.Route != nil && x.Route.RevisionID != "" {
-		text = l.Str(text, headerRouteRevision, x.Route.RevisionID)
+	text = l.Integer(text, headerAttempts, int64(x.Accounting.attemptCount))
+	if x.Plan.Leg.Route != nil && x.Plan.Leg.Route.RevisionID != "" {
+		text = l.Str(text, headerRouteRevision, x.Plan.Leg.Route.RevisionID)
 	}
 	// A provider that has no vendor, as a plugin's has none, names no one.
-	if x.attemptVendor != "" {
-		text = l.Str(text, headerProvider, x.attemptVendor)
+	if x.Accounting.attemptVendor != "" {
+		text = l.Str(text, headerProvider, x.Accounting.attemptVendor)
 	}
 	if streamed {
 		return text
@@ -54,18 +54,18 @@ func (x *Call) metadataHeaders(l *fault.HeaderList, text []byte, streamed bool) 
 // time: the reset is counted down to now, but the counts are not read again.
 // A key that limits nothing, a request that was admitted without a reservation,
 // and a surface with no rate-limit headers add none.
-func (x *Call) ResponseHeaders(h http.Header, streamed bool) {
-	x.cache.Headers(h)
+func (x *Run) ResponseHeaders(h http.Header, streamed bool) {
+	x.Accounting.cache.Headers(h)
 	x.guardrailHeaders(h, streamed, false)
-	surface, state := x.clientSurface(), x.lease.RateState()
-	reset := x.lease.RateReset()
-	if lease := x.cache.RateLease(); lease != nil {
+	surface, state := x.Identity.clientSurface(), x.Accounting.lease.RateState()
+	reset := x.Accounting.lease.RateReset()
+	if lease := x.Accounting.cache.RateLease(); lease != nil {
 		state = withCacheRequestAllowance(state, lease.RateState())
 		if !state.LimitsTokens() {
 			reset = lease.RateReset()
 		}
 	}
-	if !x.responseMetadata && (!fault.ReportsRate(surface) || !state.Limited()) {
+	if !x.Accounting.responseMetadata && (!fault.ReportsRate(surface) || !state.Limited()) {
 		return
 	}
 	var (
@@ -73,7 +73,7 @@ func (x *Call) ResponseHeaders(h http.Header, streamed bool) {
 		list fault.HeaderList
 	)
 	text := list.Rate(buf[:0], surface, state, reset)
-	if x.responseMetadata {
+	if x.Accounting.responseMetadata {
 		text = x.metadataHeaders(&list, text, streamed)
 	}
 	list.Apply(h, text)
@@ -91,8 +91,8 @@ func withCacheRequestAllowance(state, requests limits.RateState) limits.RateStat
 	return merged
 }
 
-func (x *Call) StreamWriter(w http.ResponseWriter) *fault.StreamWriter {
-	return &fault.StreamWriter{W: w, Family: x.request.family, Headers: &fault.StreamHeaders{
+func (x *Run) StreamWriter(w http.ResponseWriter) *fault.StreamWriter {
+	return &fault.StreamWriter{W: w, Family: x.Identity.family, Headers: &fault.StreamHeaders{
 		Opening: func(header http.Header) { x.ResponseHeaders(header, true) },
 		Closing: func(header http.Header, committed bool) { x.guardrailHeaders(header, true, committed) },
 	}}

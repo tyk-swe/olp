@@ -28,7 +28,7 @@ type retainedListQuery struct {
 
 type retainedListing struct {
 	server    surface
-	x         *kernel.Call
+	x         *kernel.Run
 	authority authority.Authority
 	endpoint  retained.Endpoint
 	query     retainedListQuery
@@ -62,7 +62,7 @@ type retainedAccepted struct {
 	projected   json.RawMessage
 }
 
-func (s surface) listRetainedGeneric(w http.ResponseWriter, r *http.Request, x *kernel.Call, a authority.Authority, e retained.Endpoint, fail func(*fault.Error)) int {
+func (s surface) listRetainedGeneric(w http.ResponseWriter, r *http.Request, x *kernel.Run, a authority.Authority, e retained.Endpoint, fail func(*fault.Error)) int {
 	query, refusal := readRetainedListQuery(r, e)
 	if refusal != nil {
 		fail(refusal)
@@ -169,7 +169,7 @@ func (l retainedListing) fill(ctx context.Context, from retainedScan, target int
 func (l retainedListing) advance(ctx context.Context, from retainedScan, target int) (retainedScan, *fault.Error) {
 	scan := from
 	if len(scan.pending) == 0 {
-		rows, err := l.server.store.ListLifecycleOrdered(ctx, l.endpoint.Kind, l.x.KeyID(), 101, scan.cursor, l.query.ascending, l.query.route)
+		rows, err := l.server.store.ListLifecycleOrdered(ctx, l.endpoint.Kind, l.x.Caller.KeyID(), 101, scan.cursor, l.query.ascending, l.query.route)
 		if errors.Is(err, resources.ErrNotFound) {
 			return scan, fault.InvalidRequest("invalid_parameter", "The page token is unavailable for this owner.", nil)
 		}
@@ -219,7 +219,7 @@ func (l retainedListing) candidate(ctx context.Context, resource *resources.Reso
 		}
 		return kernel.RetainedListEntry{}, false, nil
 	}
-	x.Route = route
+	x.Plan.Leg.Route = route
 	if gateErr := x.GuardrailSurfaceGate(route); gateErr != nil {
 		return kernel.RetainedListEntry{}, false, gateErr
 	}
@@ -333,10 +333,10 @@ func (l retainedListing) accept(ctx context.Context, resource *resources.Resourc
 	if parseErr != nil {
 		return retainedAccepted{}, invalid
 	}
-	if err := resources.EnrichRetained(resource, object, source, s.kernel.Now()); err != nil {
+	if err := resources.EnrichRetained(resource, object, source, s.kernel.Entry.Now()); err != nil {
 		return retainedAccepted{}, uncommitted
 	}
-	observation, observeErr := resources.ObserveRetained(resource, object, source, s.kernel.Now())
+	observation, observeErr := resources.ObserveRetained(resource, object, source, s.kernel.Entry.Now())
 	if observeErr != nil {
 		return retainedAccepted{}, uncommitted
 	}

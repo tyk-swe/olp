@@ -182,7 +182,7 @@ func runSessionCase(t *testing.T, surface sessionSurface, condition sessionCondi
 			}
 			record.Received = append(record.Received, h.stable(frame))
 			if !condition.upstreamCloses && strings.Contains(string(frame), surface.final) {
-				lastFrame = h.gateway.Now()
+				lastFrame = h.gateway.Entry.Now()
 				_ = conn.Close(websocket.StatusNormalClosure, "")
 				break
 			}
@@ -368,15 +368,15 @@ func TestRealtimeResponseDoneSettlesModalityShares(t *testing.T) {
 func TestHoldSessionExposureSweepsExpired(t *testing.T) {
 	t.Parallel()
 	now := time.Date(2030, time.January, 1, 0, 0, 0, 0, time.UTC)
-	s := (&Core{Now: func() time.Time { return now }}).Server(workflow.Services{})
-	s.Sessions.HoldSessionExposure("live", now.Add(time.Hour))
-	s.Sessions.HoldSessionExposure("live", now.Add(time.Minute))
-	s.Sessions.HoldSessionExposure("expired", now.Add(-time.Hour))
-	s.Sessions.HoldSessionExposure("other", now.Add(10*time.Minute))
+	s := &Sessions{flow: &workflow.Engine{Now: func() time.Time { return now }}}
+	s.HoldSessionExposure("live", now.Add(time.Hour))
+	s.HoldSessionExposure("live", now.Add(time.Minute))
+	s.HoldSessionExposure("expired", now.Add(-time.Hour))
+	s.HoldSessionExposure("other", now.Add(10*time.Minute))
 	now = now.Add(5 * time.Minute)
 	check := func(key string, want bool) {
 		t.Helper()
-		if got, err := s.Sessions.SessionExposureHeld(t.Context(), key); err != nil || got != want {
+		if got, err := s.SessionExposureHeld(t.Context(), key); err != nil || got != want {
 			t.Fatalf("held(%q) = %v, err %v, want %v", key, got, err, want)
 		}
 	}
@@ -500,11 +500,11 @@ func TestSessionAuthorityReauthenticatesOnceOnBudgetChange(t *testing.T) {
 	if !ok {
 		t.Fatal("missing test route")
 	}
-	x := &Call{
-		request:      request{release: h.rt.Release()},
-		callIdentity: callIdentity{keyID: h.keyID, authority: authority.Authority{ID: h.keyID, DelegationAgentID: "agent-1"}},
+	x := &Run{
+		Identity: Identity{release: h.rt.Release()},
+		Caller:   Principal{keyID: h.keyID, authority: authority.Authority{ID: h.keyID, DelegationAgentID: "agent-1"}},
 	}
-	x.Route = &route
+	x.Plan.Leg.Route = &route
 	err := h.gateway.Sessions.SessionAuthority(t.Context(), x, "token", h.keyID, pin)
 	if err == nil {
 		t.Fatal("SessionAuthority succeeded with unbounded token limit, want budget error")
@@ -537,8 +537,8 @@ func TestSessionAuthorityRechecksSharedQuotaOnPinnedModel(t *testing.T) {
 	key.ProjectID = route.ProjectID
 	h.rt.keys[fullKey] = key
 	h.rt.mu.Unlock()
-	x := &Call{request: request{release: release}}
-	x.Route = &route
+	x := &Run{Identity: Identity{release: release}}
+	x.Plan.Leg.Route = &route
 	if failure := h.gateway.Sessions.SessionAuthority(t.Context(), x, fullKey, h.keyID, pin); failure != nil {
 		t.Fatal(failure)
 	}
