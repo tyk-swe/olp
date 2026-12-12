@@ -12,7 +12,10 @@ function renderPanel() {
   return mountWithState(
     ExportSinksPanel,
     { canManageInstallation: true, canManageProjects: true, canMutate: () => true, memberships: [] },
-    { attach: true, configureClient: (client) => client.setDefaultOptions({ queries: { retry: false } }) }
+    {
+      attach: true,
+      configureClient: (client) => client.setDefaultOptions({ queries: { retry: false, staleTime: 30_000 } })
+    }
   ).target;
 }
 
@@ -119,14 +122,28 @@ it('closes the sink editor and confirms the save before the list refresh fails',
   expect(toasts.items.map(({ message }) => message)).toEqual(['Sink updated']);
 });
 
-it('refreshes a delivery lookup when the same attempt is submitted again', async () => {
+it('refreshes a delivery lookup on repeat and after looking up another attempt', async () => {
   const attempt = '00000000-0000-4000-8000-000000000020';
-  const lookupPath = `/api/v1/observability/sinks/${sink.export_sink_id}/metering-deliveries/${attempt}`;
-  const outcome = vi.fn<() => string>().mockReturnValueOnce('pending').mockReturnValue('accepted');
+  const other = '00000000-0000-4000-8000-000000000021';
+  const lookupPath = `/api/v1/observability/sinks/${sink.export_sink_id}/metering-deliveries`;
+  const outcome = vi
+    .fn<() => string>()
+    .mockReturnValueOnce('pending')
+    .mockReturnValueOnce('retrying')
+    .mockReturnValue('accepted');
   serve(
     routes({
       'GET /api/v1/observability/sinks': { items: [exportSink({ streams: ['metering'], format: 'cloudevents' })] },
-      [`GET ${lookupPath}`]: () => ({ export_sink_id: sink.export_sink_id, attempt_id: attempt, outcome: outcome() })
+      [`GET ${lookupPath}/${attempt}`]: () => ({
+        export_sink_id: sink.export_sink_id,
+        attempt_id: attempt,
+        outcome: outcome()
+      }),
+      [`GET ${lookupPath}/${other}`]: {
+        export_sink_id: sink.export_sink_id,
+        attempt_id: other,
+        outcome: 'no_retained_evidence'
+      }
     }),
     ['read', 'settings']
   );
@@ -135,13 +152,17 @@ it('refreshes a delivery lookup when the same attempt is submitted again', async
   await eventually(() => expect(button(target, 'Delivery lookup')).toBeDefined());
   clickButton(target, 'Delivery lookup');
   const input = findControl(target, 'Attempt ID');
-  setFieldValue(input, attempt);
-  clickButton(target, 'Look up');
-  const result = () => target.querySelector('.delivery-lookup')?.textContent;
-  await eventually(() => expect(result()).toContain('Pending'));
+  const lookUp = async (id: string, status: string) => {
+    setFieldValue(input, id);
+    clickButton(target, 'Look up');
+    await eventually(() => expect(target.querySelector('.delivery-lookup')?.textContent).toContain(status));
+  };
 
-  clickButton(target, 'Look up');
-  await eventually(() => expect(result()).toContain('Accepted by sink'));
+  await lookUp(attempt, 'Pending');
+  await lookUp(attempt, 'Retrying');
+  await lookUp(other, 'No retained evidence');
+  await lookUp(attempt, 'Accepted by sink');
+  expect(outcome).toHaveBeenCalledTimes(3);
 });
 
 it('keeps datasets on screen without paging on from them while older ones load', async () => {

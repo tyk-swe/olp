@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { createQuery } from '@tanstack/svelte-query';
+  import { createQuery, useQueryClient } from '@tanstack/svelte-query';
   import Button from '#lib/components/Button.svelte';
   import InputField from '#lib/components/InputField.svelte';
   import QueryView from '#lib/components/QueryView.svelte';
@@ -8,6 +8,7 @@
   import { observabilityKeys } from './observabilityKeys';
   import { meteringDeliveryLabel } from './presentation';
   let { sinkId }: { sinkId: string } = $props();
+  const queryClient = useQueryClient();
   let attemptInput = $state('');
   let submitted = $state('');
   const lookup = createQuery(() => ({
@@ -18,10 +19,16 @@
   function submit(event: SubmitEvent) {
     event.preventDefault();
     const attempt = attemptInput.trim();
+    if (!attempt) return;
     if (attempt === submitted) {
       void lookup.refetch();
       return;
     }
+    void queryClient.invalidateQueries({
+      queryKey: observabilityKeys.meteringDelivery(sinkId, attempt),
+      exact: true,
+      refetchType: 'none'
+    });
     submitted = attempt;
   }
 </script>
