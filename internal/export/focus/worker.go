@@ -40,11 +40,11 @@ const (
 	sinksSQL = `SELECT id::text,name,type,format,destination,credential_id::text,project_id::text,filter,settings,created_at
  FROM olp.export_sinks WHERE ` + enabledSinkSQL + ` ORDER BY id`
 
-	dueDaysSQL = `SELECT d.day::date FROM generate_series($1::date,$2::date,'1 day') d(day)
+	dueDaysSQL = `SELECT d.day::date,COALESCE(fd.revision,0) FROM generate_series($1::date,$2::date,'1 day') d(day)
  LEFT JOIN olp.focus_datasets fd ON fd.sink_id=$3::uuid AND fd.charge_date=d.day
  WHERE fd.delivered_at IS NULL AND (fd.next_attempt_at IS NULL OR fd.next_attempt_at <= now())
  UNION
- SELECT fd.charge_date FROM olp.focus_datasets fd
+ SELECT fd.charge_date,fd.revision FROM olp.focus_datasets fd
  LEFT JOIN olp.focus_dirty_days dd ON dd.day=fd.charge_date
  WHERE fd.sink_id=$3::uuid AND fd.delivered_at IS NOT NULL
   AND fd.delivered_at <= now() - interval '1 hour'
@@ -60,7 +60,7 @@ const (
  VALUES($1::uuid,$2::date,1,now()+$3::interval)
  ON CONFLICT (sink_id,charge_date) DO UPDATE
  SET attempts=focus_datasets.attempts+1, next_attempt_at=now()+$3::interval
- WHERE focus_datasets.next_attempt_at <= now()
+ WHERE focus_datasets.next_attempt_at <= now() AND focus_datasets.revision=$4
  RETURNING attempts`
 
 	deliveredDaySQL = `UPDATE olp.focus_datasets SET revision=revision+1, dirty_version=$3,
@@ -115,6 +115,11 @@ type sink struct {
 	basis      basis
 	scope      scope
 	first      time.Time
+}
+
+type dueDay struct {
+	Date     time.Time
+	Revision int
 }
 
 func (w *Worker) Run(ctx context.Context) {
@@ -215,7 +220,7 @@ func (w *Worker) deliverSink(ctx context.Context, s sink, now time.Time) (bool, 
 	if err != nil {
 		return false, fmt.Errorf("sink %s due days: %w", s.id, err)
 	}
-	days, err := pgx.CollectRows(rows, pgx.RowTo[time.Time])
+	days, err := pgx.CollectRows(rows, pgx.RowToStructByPos[dueDay])
 	if err != nil {
 		return false, fmt.Errorf("sink %s due days: %w", s.id, err)
 	}
@@ -225,19 +230,20 @@ func (w *Worker) deliverSink(ctx context.Context, s sink, now time.Time) (bool, 
 		if ctx.Err() != nil {
 			break
 		}
-		worked, err := w.deliverDay(ctx, s, day.UTC())
+		worked, err := w.deliverDay(ctx, s, day)
 		progress = progress || worked
 		if err != nil {
-			w.Log.Warn("focus day delivery failed", "sink", s.id, "day", day.Format(time.DateOnly), "code", "database")
+			w.Log.Warn("focus day delivery failed", "sink", s.id, "day", day.Date.Format(time.DateOnly), "code", "database")
 			errs = append(errs, err)
 		}
 	}
 	return progress, errors.Join(errs...)
 }
 
-func (w *Worker) deliverDay(ctx context.Context, s sink, day time.Time) (bool, error) {
+func (w *Worker) deliverDay(ctx context.Context, s sink, due dueDay) (bool, error) {
+	day := due.Date.UTC()
 	var attempts int
-	err := w.Pool.QueryRow(ctx, claimDaySQL, s.id, day, claimLease.String()).Scan(&attempts)
+	err := w.Pool.QueryRow(ctx, claimDaySQL, s.id, day, claimLease.String(), due.Revision).Scan(&attempts)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return false, nil
 	}
