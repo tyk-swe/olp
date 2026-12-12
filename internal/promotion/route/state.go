@@ -138,15 +138,22 @@ func encodeRoute(r Route) ([]byte, error) {
 		return nil, err
 	}
 	return json.Marshal(Route{
-		Behavior: r.Behavior, Slug: r.Slug, Operations: slices.Sorted(slices.Values(r.Operations)),
+		Behavior: r.Behavior, Slug: r.Slug, Operations: normalizeOperations(r.Operations),
 		OverallTimeoutMS: r.OverallTimeoutMS, MaxAttempts: r.MaxAttempts,
 		Fidelity: encodedFidelity, ExposeUpstreamModels: r.ExposeUpstreamModels,
 		Targets: slices.SortedFunc(slices.Values(promotion.Map(r.Targets, normalizeTarget)), func(a, b Target) int {
-			return cmp.Or(strings.Compare(strings.ToLower(a.Provider), strings.ToLower(b.Provider)), strings.Compare(a.ProviderModel, b.ProviderModel), cmp.Compare(a.Priority, b.Priority))
+			return cmp.Or(strings.Compare(a.Provider, b.Provider), strings.Compare(a.ProviderModel, b.ProviderModel), cmp.Compare(a.Priority, b.Priority))
 		}),
 	})
 }
 
+func normalizeOperations(operations []string) []string {
+	if len(operations) == 0 {
+		return []string{"generation"}
+	}
+	return slices.Compact(slices.Sorted(slices.Values(operations)))
+}
+
 func normalizeTarget(t Target) Target {
-	return Target{Provider: t.Provider, ProviderModel: t.ProviderModel, Priority: t.Priority, Weight: t.Weight, TimeoutMS: t.TimeoutMS, Tags: slices.Sorted(slices.Values(t.Tags)), Shadow: t.Shadow}
+	return Target{Provider: promotion.Fold(t.Provider), ProviderModel: t.ProviderModel, Priority: t.Priority, Weight: t.Weight, TimeoutMS: t.TimeoutMS, Tags: slices.Sorted(slices.Values(t.Tags)), Shadow: t.Shadow}
 }
