@@ -862,3 +862,29 @@ func TestPluginUninstallRetiresOnlyItsUnrevokedGrants(t *testing.T) {
 		}
 	}
 }
+
+func TestProviderDraftCannotPinAnUninstallingPlugin(t *testing.T) {
+	t.Parallel()
+	env := newProviderAPITestEnv(t, nil)
+	digest, etag := strings.Repeat("b", 64), uuid.NewString()
+	manifest := `{"name":"fixture","version":"1.0.0","origins":["https://api.example.com"],"profiles":[{"id":"fixture-chat","label":"Chat","dialect":"openai-chat","hosting":{"address":"https://api.example.com/v1","headers":{"Authorization":"Bearer {credential}"}}}]}`
+	mustExec(t, env.pool, `INSERT INTO olp.plugins(digest,abi_version,manifest,module,size_bytes,etag,installed_by,approved_by,approved_at)
+		VALUES($1,2,$2,'\x00',1,$3,$4,$4,now())`, digest, manifest, etag, env.ownerID)
+	manager := managementHTTPAs(t, env.pool, env.ownerID, func(mux *http.ServeMux, server *access.Server, _ managementSecurity) {
+		pluginsadmin.NewAPI(server, nil, plugins.NewHost(nil, env.pool), nil, grants.RetireByPlugin).Register(mux)
+	})
+	held := blockedRow(t, env.pool, "SELECT digest FROM olp.plugins WHERE digest=$1 FOR UPDATE", digest)
+	removed := asyncWrite(t.Context(), manager, "DELETE", "/api/v1/plugins/"+digest, `"`+etag+`"`, "")
+	waitForWriters(t, env.pool, held, 1)
+	body := fmt.Sprintf(`{"name":"draft","configuration":{"kind":"plugin","auth_mode":"static_credential","profile_id":"fixture-chat","profile_revision":%q},"credential":"fixture"}`, digest)
+	created := asyncWrite(t.Context(), env.client, "POST", "/api/v1/providers", "", body)
+	waitForWriters(t, env.pool, held, 2)
+	if err := held.Rollback(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	expectStatus(t, "uninstall", <-removed, http.StatusNoContent)
+	rejected := expectStatus(t, "create provider", <-created, http.StatusUnprocessableEntity)
+	if !strings.Contains(string(rejected.body), "/plugin_not_installed") {
+		t.Fatalf("unexpected provider error: %s", rejected.body)
+	}
+}

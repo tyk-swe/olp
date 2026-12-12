@@ -192,3 +192,32 @@ func TestConcurrentTemplateNamesConflictAcrossProjects(t *testing.T) {
 		}
 	}
 }
+
+func TestRouteDraftCannotTargetAProviderBeingDeleted(t *testing.T) {
+	t.Parallel()
+	env := newProviderAPITestEnv(t, nil)
+	provider, model := uuid.NewString(), uuid.NewString()
+	mustExec(t, env.pool, `INSERT INTO olp.providers(id,name,kind,state,configuration,etag,slots_etag,created_by)
+		VALUES($1,'retiring','openai_compatible','draft',$2,$1,$1,$3)`, provider, providerEndpoint, env.ownerID)
+	mustExec(t, env.pool, `INSERT INTO olp.provider_models(id,provider_id,upstream_model,display_name,enabled,capabilities)
+		VALUES($1,$2,'model','Model',true,'[]')`, model, provider)
+	client := managementHTTPAs(t, env.pool, env.ownerID, func(mux *http.ServeMux, server *access.Server, _ managementSecurity) {
+		(&routes.Server{Access: server}).Register(mux)
+	})
+	held := blockedRow(t, env.pool, "SELECT id FROM olp.provider_models WHERE id=$1 FOR UPDATE", model)
+	deleted := asyncWrite(t.Context(), env.client, "DELETE", "/api/v1/providers/"+provider, `"`+provider+`"`, "")
+	waitForWriters(t, env.pool, held, 1)
+	draft := func(slug string, target routes.TargetInput) <-chan apiResult {
+		input := routes.DraftInput{Slug: slug, OverallTimeoutMS: 1000, MaxAttempts: 1, Targets: []routes.TargetInput{target}}
+		return asyncWrite(t.Context(), client, "POST", "/api/v1/route-drafts", "", string(encoded(t, input)))
+	}
+	byModel := draft("by-model", routes.TargetInput{ProviderModelID: &model, Weight: 1, TimeoutMS: 1000})
+	byProvider := draft("by-provider", routes.TargetInput{ProviderID: &provider, ProviderModel: new("model"), Weight: 1, TimeoutMS: 1000})
+	waitForWriters(t, env.pool, held, 3)
+	if err := held.Rollback(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	expectStatus(t, "delete provider", <-deleted, http.StatusNoContent)
+	expectStatus(t, "target by model ID", <-byModel, http.StatusUnprocessableEntity)
+	expectStatus(t, "target by provider and name", <-byProvider, http.StatusUnprocessableEntity)
+}

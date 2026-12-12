@@ -53,6 +53,14 @@ type restoredRevisionReply struct {
 	CredentialRestored bool    `json:"credential_restored"`
 }
 
+func draftConfigurationPlan(name string, cfg connection.Configuration) access.WritePlan {
+	plan := access.Named("providers", nil, name)
+	if digest := cfg.PluginDigest(); digest != "" {
+		return plan.With(database.Root("plugins", digest, database.Shared))
+	}
+	return plan
+}
+
 func (s *draftService) createProvider(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
 	a := s.access
 	var input createRequest
@@ -63,7 +71,7 @@ func (s *draftService) createProvider(r *http.Request, _ authz.Principal) (httpk
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	return access.Mutate(a, r, access.Named("providers", nil, input.Name).InProject(input.ProjectID), input, func(tx pgx.Tx, p authz.Principal) (struct{}, error) {
+	return access.Mutate(a, r, draftConfigurationPlan(input.Name, input.Configuration).InProject(input.ProjectID), input, func(tx pgx.Tx, p authz.Principal) (struct{}, error) {
 		if err := authorizeCredential(p, credential); err != nil {
 			return struct{}{}, err
 		}
@@ -109,7 +117,7 @@ func (s *draftService) updateProvider(r *http.Request, _ authz.Principal) (httpk
 	if err = problem.ValidateText("name", input.Name, 100); err != nil {
 		return httpkit.Reply{}, err
 	}
-	return access.Transact(s.access, r, access.ProjectRow("providers", id).And(access.Named("providers", nil, input.Name)), changeable(r.Context(), id), func(tx pgx.Tx, p authz.Principal, current *record) (httpkit.Reply, access.Event, error) {
+	return access.Transact(s.access, r, access.ProjectRow("providers", id).And(draftConfigurationPlan(input.Name, input.Configuration)), changeable(r.Context(), id), func(tx pgx.Tx, p authz.Principal, current *record) (httpkit.Reply, access.Event, error) {
 		if err := httpkit.Match(r, current.ETag); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
