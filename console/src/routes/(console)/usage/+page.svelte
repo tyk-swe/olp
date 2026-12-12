@@ -2,9 +2,9 @@
   import { page } from '$app/state';
   import Button from '#lib/components/Button.svelte';
   import PageTitle from '#lib/shell/branding/PageTitle.svelte';
-  import UsagePage from '#lib/features/usage/UsagePage.svelte';
-  import UsageSpendComparison from '#lib/features/usage/UsageSpendComparison.svelte';
-  import { defaultUsageState, readUsageState } from '#lib/features/usage/usageState.js';
+  import UsagePage from '#lib/features/usage/reports/UsagePage.svelte';
+  import UsageSpendComparison from '#lib/features/usage/reports/UsageSpendComparison.svelte';
+  import { defaultUsageState, readUsageState } from '#lib/features/usage/reports/usageState.js';
 
   let comparing = $state(false);
 </script>

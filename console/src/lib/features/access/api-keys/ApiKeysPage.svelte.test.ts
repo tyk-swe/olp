@@ -9,7 +9,7 @@ import { clickButton, findButton, findControl, mountWithState, setFieldValue, su
 import type { UpdateApiKeyInput } from './api';
 import ApiKeyEditorPage from './ApiKeyEditorPage.svelte';
 import ApiKeysPage from './ApiKeysPage.svelte';
-import RoutingPolicyEditor from '#lib/features/routes/RoutingPolicyEditor.svelte';
+import RoutingPolicyEditor from '#lib/features/routes/routing/RoutingPolicyEditor.svelte';
 import { apiKey, runtimeGeneration } from './test/fixtures';
 
 type BeforeNavigate = Parameters<Parameters<typeof beforeNavigate>[0]>[0];

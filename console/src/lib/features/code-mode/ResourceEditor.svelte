@@ -1,10 +1,10 @@
 <script lang="ts">
   import type { CodeAccount, CodePool, CodeRoute } from '#lib/features/code-mode/api.js';
   import type { CodeEditing, PaidTargetOption } from './presentation';
-  import AccountEditor from './AccountEditor.svelte';
+  import AccountEditor from '#lib/features/code-mode/accounts/AccountEditor.svelte';
   import BudgetEditor from './BudgetEditor.svelte';
   import PoolEditor from './PoolEditor.svelte';
-  import RouteEditor from './RouteEditor.svelte';
+  import RouteEditor from '#lib/features/code-mode/routes/RouteEditor.svelte';
 
   let {
     editing,

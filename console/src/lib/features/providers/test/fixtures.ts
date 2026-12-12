@@ -1,8 +1,7 @@
-import type { Provider, ProviderKindCapability } from '#lib/domain/providers/api.js';
-import type { BillingImport } from '../billing';
-import type { ProviderModel } from '../models';
-import type { ProviderProfile } from '../providerProfiles';
-import type { GrantEnrollment, GrantEnrollmentCompletion } from '../grants';
+import type { Provider, ProviderKindCapability, ProviderProfile } from '#lib/domain/providers/api.js';
+import type { BillingImport } from '#lib/features/providers/billing/billing.js';
+import type { ProviderModel } from '#lib/features/providers/models/models.js';
+import type { GrantEnrollment, GrantEnrollmentCompletion } from '#lib/features/providers/credentials/grants.js';
 
 export function provider(overrides: Partial<Provider> = {}): Provider {
   return {

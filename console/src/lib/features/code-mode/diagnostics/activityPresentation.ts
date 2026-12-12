@@ -1,0 +1,93 @@
+import type { CodeAttempt, CodeDecision } from '#lib/features/code-mode/api.js';
+import { formatUTCDate } from '#lib/format.js';
+
+export function allowanceChargeSummary(attempt: CodeAttempt): string {
+  const charge = attempt.allowance_charge;
+  if (charge == null) return 'Unknown, no charge observed';
+  if (typeof charge.allowance !== 'number') return 'Charge reported without an allowance amount';
+  const billed = typeof charge.billing_source === 'string' ? `, billed from ${charge.billing_source}` : '';
+  return `Observed charge $${charge.allowance} of monthly limit${billed}`;
+}
+
+export function utcWindowStart(value: string): string {
+  return formatUTCDate(value);
+}
+
+export function reservationLabel(attempt: CodeAttempt): string {
+  if (attempt.state === 'prepared') return 'Pending reservation';
+  if (attempt.state === 'uncertain') return 'Retained uncertain reservation';
+  if (attempt.state === 'bound_violation') return 'Bound violated, budgeted admission blocked';
+  return 'Original reservation';
+}
+
+export function usageCertaintyLabel(attempt: CodeAttempt): string {
+  if (attempt.state === 'prepared') return 'Awaiting dispatch';
+  if (attempt.state === 'aborted') return 'Not dispatched';
+  if (attempt.nonexecution && attempt.reported_tokens === 0) return 'Confirmed zero consumption';
+  if (attempt.reported_tokens !== null) return 'Reported total';
+  return 'Unknown consumption';
+}
+
+const decisionReasonLabels: Record<CodeDecision['reason'], string> = {
+  chosen: 'Weighted selection',
+  pin: 'Conversation pin',
+  connection: 'Tree connection account'
+};
+
+export function decisionReasonLabel(reason: CodeDecision['reason']): string {
+  return decisionReasonLabels[reason];
+}
+
+type CodeSkipClass = CodeDecision['skipped'][number]['class'];
+
+const skipClassLabels: Record<CodeSkipClass, string> = {
+  cooldown: 'in cooldown',
+  busy: 'at the account generation limit',
+  weight: 'weighted score',
+  tree: 'tree account served',
+  unavailable: 'allowance exhausted'
+};
+
+export function skipClassLabel(skipClass: CodeSkipClass): string {
+  return skipClassLabels[skipClass];
+}
+
+export function recoveryReasonLabel(attempt: CodeAttempt): string {
+  if (attempt.recovery_reason === 'credential_rejected') return 'Credential rejection, proven not executed';
+  if (attempt.recovery_reason === 'quota_rejected') return 'Quota rejection, proven not executed';
+  return 'Recovery reason not recorded';
+}
+
+export function refusalAdvice(code: string): string {
+  if (code === 'code_account_busy')
+    return 'Retry the same conversation shortly. The account has reached its simultaneous generation limit.';
+  if (code === 'code_ip_not_allowed')
+    return 'Check the API key’s allowed client networks and the gateway’s trusted-proxy configuration.';
+  if (
+    [
+      'code_missing_attribution',
+      'code_invalid_attribution',
+      'code_pinned_attribution_override',
+      'code_attribution_changed'
+    ].includes(code)
+  )
+    return 'Check required and pinned attribution labels on the key and project, then retry after authority refresh.';
+  if (code === 'code_workload_changed' || code === 'code_authority_revoked') {
+    return 'Refresh the workload credential and retry after checking the issuer and route permissions.';
+  }
+  if (code.startsWith('code_end_user_'))
+    return 'Check the API key’s configured end-user source. If that policy changed during admission, retry with the current identifier source.';
+  if (code.includes('retired'))
+    return 'This tree is permanently retired. Start a fresh independent conversation; this identifier cannot be reassigned.';
+  if (code.includes('parent') || code.includes('identity'))
+    return 'Verify the client conversation and parent identifiers. An unresolved child cannot start an independent binding.';
+  if (code.includes('bound'))
+    return 'This operation has no proven safe token bound, or exceeded its bound. Only budget-qualified operations can use a hard token budget.';
+  if (code.includes('budget'))
+    return 'Review UTC token windows, overlapping budgets and retained uncertainty. Missing usage is not zero.';
+  if (code.includes('account') || code.includes('principal') || code.includes('grant'))
+    return 'Check the pinned account, grant and serving health. Resume cannot switch accounts; a fresh independent conversation may select another eligible account.';
+  if (code.includes('operation') || code.includes('unsupported') || code.includes('model'))
+    return 'Check the qualified client, operation and native model permissions.';
+  return 'Check current project, route, pool and key permissions. A stored pin never overrides revoked access.';
+}

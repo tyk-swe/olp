@@ -10,7 +10,7 @@
   import { authLifecycle } from '#lib/session/lifecycle.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
   import SectionLayout from '#lib/shell/SectionLayout.svelte';
-  import CodeSetupWizard from './CodeSetupWizard.svelte';
+  import CodeSetupWizard from '#lib/features/code-mode/setup/CodeSetupWizard.svelte';
   import { setCodeModeContext } from './codeModeState.svelte';
   import { readStoredGatewayURL, saveStoredGatewayURL } from './inventory';
 

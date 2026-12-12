@@ -18,12 +18,8 @@
   import ReadOnlyNote from '#lib/components/ReadOnlyNote.svelte';
   import { cursorPaginationProps, emptyCursorHistory, resetCursor } from '#lib/listing/pagination.js';
   import { debouncedSearch } from '#lib/listing/search.svelte.js';
-  import { getProvider } from '#lib/domain/providers/api.js';
-  import {
-    listProviderModelInventoryPage,
-    setProviderModel,
-    type ProviderModelInventory
-  } from '#lib/features/providers/models.js';
+  import { getProvider, type ProviderModelInventory } from '#lib/domain/providers/api.js';
+  import { listProviderModelInventoryPage, setProviderModel } from '#lib/features/providers/models/models.js';
   import { errorMessage } from '#lib/management/http.js';
   import { useAction } from '#lib/editing/action.svelte.js';
   import { useRole } from '#lib/session/useRole.svelte.js';

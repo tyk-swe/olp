@@ -201,7 +201,7 @@ in CI.
 
 Run one package, file or test directly while iterating. Unit tests run with
 `go test -count=1 ./internal/gateway/...` or
-`pnpm --dir console test --project unit src/lib/features/usage/priceEntry.test.ts`.
+`pnpm --dir console test --project unit src/lib/features/usage/pricing/priceEntry.test.ts`.
 The service-backed scripts pass extra arguments to their runner, as in
 `./scripts/test-integration.sh -run TestSCIM -v`,
 `./scripts/test-e2e.sh api -run TestPublishedRoute -v`, and

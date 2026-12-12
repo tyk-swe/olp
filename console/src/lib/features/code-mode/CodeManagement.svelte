@@ -21,13 +21,13 @@
     type CodeAccount,
     type CodeRoute
   } from '#lib/features/code-mode/api.js';
-  import CodeAccountList from './CodeAccountList.svelte';
+  import CodeAccountList from '#lib/features/code-mode/accounts/CodeAccountList.svelte';
   import CodeBudgetList from './CodeBudgetList.svelte';
   import { codeKeys } from './codeKeys';
   import { useCodeManagementInventory } from './queries.svelte';
   import CodeManagementDialogs from './CodeManagementDialogs.svelte';
   import CodePoolList from './CodePoolList.svelte';
-  import CodeRouteList from './CodeRouteList.svelte';
+  import CodeRouteList from '#lib/features/code-mode/routes/CodeRouteList.svelte';
   import { buildCodeDirectory, fetchPaidRouteProviders } from './inventory';
   import { mutationError, type CodeEditing } from './presentation';
   import { managementSections, type CodeManagementKind } from './sections';

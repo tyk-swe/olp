@@ -145,7 +145,7 @@
         {#each accountIds as id (id)}
           {@const account = accounts.find((item) => item.id === id)}
           {#if account}
-            <FormField label={`Weight for ${account.name}`} full>
+            <FormField label={`Weight for ${account.name}`} error={fieldErrors[`weight:${id}`]} full>
               {#snippet control(attributes)}
                 <input
                   {...attributes}

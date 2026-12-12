@@ -5,7 +5,9 @@ export async function focusFormError(root: HTMLElement) {
   if (!root.isConnected) return;
   const invalid = root.querySelector<HTMLElement>('[aria-invalid="true"]:not(:disabled)');
   const summary = root.querySelector<HTMLElement>('[data-error-summary]');
-  (invalid ?? summary)?.focus();
+  const target = invalid ?? summary;
+  target?.closest('details')?.toggleAttribute('open', true);
+  target?.focus();
 }
 
 export function focusErrorSummary(node: HTMLElement) {

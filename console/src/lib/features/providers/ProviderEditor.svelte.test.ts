@@ -12,8 +12,8 @@ import {
   setFieldValue,
   submitForm
 } from '#test/mount.js';
-import BillingImportSection from './BillingImportSection.svelte';
-import { networkCredentialPath } from './configurationDraft.svelte';
+import BillingImportSection from '#lib/features/providers/billing/BillingImportSection.svelte';
+import { networkCredentialPath } from '#lib/features/providers/configuration/configurationDraft.svelte.js';
 import { ProviderEditor } from './providerEditor.svelte';
 import ProviderDetail from './ProviderDetail.svelte';
 import { toasts } from '#lib/components/toasts.svelte.js';

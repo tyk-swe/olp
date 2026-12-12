@@ -8,7 +8,7 @@
   import { formProblem } from '#lib/editing/validation.js';
   import { notify } from '#lib/components/toasts.svelte.js';
   import { listRoutes } from '#lib/domain/routes/api.js';
-  import type { RouteDraftEditorState } from '../routeDraftEditor.svelte.js';
+  import type { RouteDraftEditorState } from '#lib/features/routes/drafts/routeDraftEditor.svelte.js';
   import { PROMPT_CACHE_POSITIONS, RESPONSE_CACHE_OPERATIONS } from '#lib/management/enums.js';
   import type { components } from '#lib/management/schema.js';
   import { errorMessage } from '#lib/management/http.js';

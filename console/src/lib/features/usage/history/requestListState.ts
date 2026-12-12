@@ -1,3 +1,4 @@
+import { sessionFilterProblem } from '../sessionFilter.js';
 import type { RequestFilters } from '#lib/domain/requests/api.js';
 import { wholeNumber } from '#lib/editing/validation.js';
 import { OPERATION_KINDS } from '#lib/management/enums.js';
@@ -67,13 +68,12 @@ export function requestProblem(form: RequestForm, fromUrl = false, applied?: Req
     [form.projectId, 'Project ID']
   ]);
   if (ids) return ids;
-  const session = form.sessionId.trim();
-  const attributionKey = form.attributionKey.trim();
-  const attributionValue = form.attributionValue.trim();
-  if (session && attributionKey && attributionKey !== 'session')
-    return 'The session filter conflicts with the attribution key.';
-  if (session && attributionValue && attributionValue !== session)
-    return 'The session filter conflicts with the attribution value.';
+  const conflict = sessionFilterProblem(
+    form.sessionId.trim(),
+    form.attributionKey.trim(),
+    form.attributionValue.trim()
+  );
+  if (conflict) return conflict;
   const operation = form.operation.trim();
   if (operation && !(OPERATION_KINDS as readonly string[]).includes(operation))
     return `Unknown operation: ${form.operation}`;

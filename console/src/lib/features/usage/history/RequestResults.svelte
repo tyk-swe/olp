@@ -2,7 +2,7 @@
   import Callout from '#lib/components/Callout.svelte';
 
   import RequestFilters from './RequestFilters.svelte';
-  import { errorMessage } from '#lib/management/http.js';
+  import { errorMessage, type CursorPage } from '#lib/management/http.js';
   import RequestResultsList from './RequestResultsList.svelte';
   import type { RequestListState } from '#lib/features/usage/history/requestListState.js';
 
@@ -11,7 +11,6 @@
   import { exportRequestsCsv } from '#lib/features/usage/history/api.js';
   import type { CreateQueryResult } from '@tanstack/svelte-query';
   import type { RequestSummary } from '#lib/domain/requests/api.js';
-  import type { CursorPage } from '#lib/management/http.js';
   let {
     requests,
     listState = $bindable(),

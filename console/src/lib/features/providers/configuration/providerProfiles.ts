@@ -1,0 +1,61 @@
+import type { components } from '#lib/management/schema.js';
+import { apiClient } from '#lib/session/client.js';
+import { unwrap, mutationHeaders } from '#lib/management/http.js';
+import { collectAll } from '#lib/management/pagination.js';
+import { nativeObject } from '#lib/nativeJson.js';
+
+type Schemas = components['schemas'];
+/** The installed provider plugin that supplies a plugin profile. */
+export type ProviderProfilePlugin = Schemas['ProviderProfilePlugin'];
+export type NetworkCredential = Schemas['NetworkCredentialResponse'];
+export type FieldSchema = {
+  type?: string | string[];
+  title?: string;
+  description?: string;
+  format?: string;
+  minimum?: number;
+  maximum?: number;
+  enum?: unknown[];
+  properties?: Record<string, FieldSchema>;
+};
+export type ConfigurationSchemas = Record<string, FieldSchema>;
+
+export async function getConfigurationSchemas(signal?: AbortSignal): Promise<ConfigurationSchemas> {
+  const document = unwrap(await apiClient.GET('/api/v1/openapi.json', { signal }));
+  if (!nativeObject(document) || !nativeObject(document.components) || !nativeObject(document.components.schemas))
+    throw new Error('The management configuration schemas are unavailable.');
+  return document.components.schemas as ConfigurationSchemas;
+}
+
+export const listNetworkCredentials = (providerId: string, signal?: AbortSignal): Promise<NetworkCredential[]> =>
+  collectAll((query) =>
+    apiClient.GET('/api/v1/providers/{provider_id}/network-credentials', {
+      params: { path: { provider_id: providerId }, query },
+      signal
+    })
+  );
+
+export async function createNetworkCredential(providerId: string, etag: string, credential: string, requestId: string) {
+  return unwrap(
+    await apiClient.POST('/api/v1/providers/{provider_id}/network-credentials', {
+      params: { path: { provider_id: providerId }, header: mutationHeaders(etag, requestId) },
+      body: { credential }
+    })
+  );
+}
+
+export async function revokeNetworkCredential(
+  providerId: string,
+  etag: string,
+  credentialId: string,
+  requestId: string
+) {
+  return unwrap(
+    await apiClient.POST('/api/v1/providers/{provider_id}/network-credentials/{credential_id}/revoke', {
+      params: {
+        path: { provider_id: providerId, credential_id: credentialId },
+        header: mutationHeaders(etag, requestId)
+      }
+    })
+  );
+}

@@ -15,17 +15,17 @@ import {
 } from '#lib/editing/concurrentEdit.js';
 import { emptyCursorHistory, resetCursor } from '#lib/listing/pagination.js';
 import { errorMessage, fieldIssues, isEtagMismatch, type FieldIssue } from '#lib/management/http.js';
-import { listProviderModelPage, type CapabilityDeclaration } from './models';
+import { listProviderModelPage, type CapabilityDeclaration } from '#lib/features/providers/models/models.js';
 import { providerKeys } from '#lib/domain/providers/providerKeys.js';
 import { refreshProviderChange, refreshProviderReceipt, type ProviderChangeReceipt } from './providerChanges';
 import { providerEditValues, type ProviderEditValues } from './providerEditor';
-import type { ExternalCredentialReference } from './credentials';
-import { networkCredentialPath } from './configurationDraft.svelte';
+import type { ExternalCredentialReference } from '#lib/features/providers/credentials/credentials.js';
+import { networkCredentialPath } from '#lib/features/providers/configuration/configurationDraft.svelte.js';
 import type { ProviderWrite } from './providerWrite';
 import * as lifecycleActions from './providerLifecycleActions';
-import * as credentialActions from './providerCredentialActions';
-import * as modelActions from './providerModelActions';
-import * as revisionActions from './providerRevisionActions';
+import * as credentialActions from '#lib/features/providers/credentials/providerCredentialActions.js';
+import * as modelActions from '#lib/features/providers/models/providerModelActions.js';
+import * as revisionActions from '#lib/features/providers/revisions/providerRevisionActions.js';
 import { providerQueries } from '#lib/domain/providers/queries.js';
 import type { Provider, ProviderCredential } from '#lib/domain/providers/api.js';
 

@@ -5,9 +5,9 @@ import { errorMessage } from '#lib/management/http.js';
 import { stringifyNativeJSON } from '#lib/nativeJson.js';
 import { getProvider, type Provider, type ProviderKindCapability } from '#lib/domain/providers/api.js';
 import { providerQueries } from '#lib/domain/providers/queries.js';
-import { networkCredentialPath } from '../configurationDraft.svelte';
+import { networkCredentialPath } from '#lib/features/providers/configuration/configurationDraft.svelte.js';
 import { buildCreateProviderInput, createProviderDraft, type ProviderDraft } from '../providerEditor';
-import { requiresCredential, requiresGrant } from '../providerKindSpec';
+import { requiresCredential, requiresGrant } from '#lib/features/providers/configuration/providerKindSpec.js';
 import type { WizardOperation } from './operation.svelte';
 
 export type ConnectionDraft = ReturnType<typeof useConnectionDraft>;

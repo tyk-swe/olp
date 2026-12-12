@@ -7,17 +7,21 @@ import { json, problem, routes, serve } from '#lib/session/test/transport.js';
 import { eventually } from '#test/eventually.js';
 import { clickButton, findButton, findControl, mountState, mountWithState, setFieldValue } from '#test/mount.js';
 import type { CodeRoute } from './api';
-import ClientConfiguration from './ClientConfiguration.svelte';
+import ClientConfiguration from '#lib/features/code-mode/clients/ClientConfiguration.svelte';
 import CodeManagement from './CodeManagement.svelte';
-import CodeDiagnostics from './CodeDiagnostics.svelte';
+import CodeDiagnostics from '#lib/features/code-mode/diagnostics/CodeDiagnostics.svelte';
 import CodeManagementDialogs from './CodeManagementDialogs.svelte';
-import CodeRewritingFields from './CodeRewritingFields.svelte';
-import CodeRouteList from './CodeRouteList.svelte';
-import CodeSetupWizard from './CodeSetupWizard.svelte';
+import CodeRewritingFields from '#lib/features/code-mode/routes/CodeRewritingFields.svelte';
+import CodeRouteList from '#lib/features/code-mode/routes/CodeRouteList.svelte';
+import CodeSetupWizard from '#lib/features/code-mode/setup/CodeSetupWizard.svelte';
 import { buildCodeDirectory } from './inventory';
-import RouteEditor from './RouteEditor.svelte';
-import SetupWizardAccountStep from './SetupWizardAccountStep.svelte';
-import { runWizardProvision, validateWizardStep2, type WizardSubmission } from './setupWizard';
+import RouteEditor from '#lib/features/code-mode/routes/RouteEditor.svelte';
+import SetupWizardAccountStep from '#lib/features/code-mode/setup/SetupWizardAccountStep.svelte';
+import {
+  runWizardProvision,
+  validateWizardStep2,
+  type WizardSubmission
+} from '#lib/features/code-mode/setup/setupWizard.js';
 import { codeAccount, codeClientConfiguration, codePool, codeRoute } from './test/fixtures';
 
 vi.mock('#lib/components/confirm.js', () => ({ confirmAction: vi.fn() }));

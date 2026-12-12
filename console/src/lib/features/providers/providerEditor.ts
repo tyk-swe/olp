@@ -1,16 +1,18 @@
 import { validated, type Validation } from '#lib/editing/validation.js';
-import { ConfigurationDraft, type ConfigurationPatch } from './configurationDraft.svelte';
+import {
+  ConfigurationDraft,
+  type ConfigurationPatch
+} from '#lib/features/providers/configuration/configurationDraft.svelte.js';
 import { ProviderCreateDraft, ProviderEditDraft } from './providerDraft.svelte';
-import type { ExternalCredentialReference } from './credentials';
-import { parseExternalReference } from './externalReference';
+import type { ExternalCredentialReference } from '#lib/features/providers/credentials/credentials.js';
+import { parseExternalReference } from '#lib/features/providers/credentials/externalReference.js';
 import { nativeObject } from '#lib/nativeJson.js';
-import type { Provider, ProviderKind, ProviderKindCapability } from '#lib/domain/providers/api.js';
+import type { Provider, ProviderKind, ProviderKindCapability, ProviderProfile } from '#lib/domain/providers/api.js';
 import type { CreateProviderInput, ProviderAuthMode, UpdateProviderInput } from '#lib/features/providers/providers.js';
-import type { ProviderPreset } from '#lib/features/providers/models.js';
-import { pluginOptionFields } from './profiles';
-import type { ProviderProfile } from './providerProfiles';
-import { requiresCredential } from './providerKindSpec';
-import { parseManualModelNames } from './modelNames';
+import type { ProviderPreset } from '#lib/features/providers/models/models.js';
+import { pluginOptionFields } from '#lib/features/providers/configuration/profiles.js';
+import { requiresCredential } from '#lib/features/providers/configuration/providerKindSpec.js';
+import { parseManualModelNames } from '#lib/features/providers/models/modelNames.js';
 
 export type ProviderEditValues = {
   document: ConfigurationDraft;

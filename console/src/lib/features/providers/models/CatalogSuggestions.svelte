@@ -1,0 +1,152 @@
+<script lang="ts">
+  import Button from '#lib/components/Button.svelte';
+  import { createQuery } from '@tanstack/svelte-query';
+  import { listCatalogSuggestions } from './catalog.js';
+  import type { Provider } from '#lib/domain/providers/api.js';
+  import { providerKeys } from '#lib/domain/providers/providerKeys.js';
+  import { acceptableSuggestions, capabilityHints, changedFactLabels } from './catalogSuggestions.js';
+  import { lifecycleNotice } from '#lib/features/providers/provider-models/lifecycle.js';
+  import { metadataFacts } from '#lib/features/providers/provider-models/modelMetadata.js';
+  import { formatDate, stateLabel } from '#lib/format.js';
+  import type { ProviderEditor } from '#lib/features/providers/providerEditor.svelte.js';
+
+  let { current, editor, locked }: { current: Provider; editor: ProviderEditor; locked: boolean } = $props();
+  const editorView = $derived(editor.view);
+  const canManage = $derived(editor.canManage);
+  const busy = $derived(editorView.busy);
+  const suggestions = createQuery(() => ({
+    queryKey: providerKeys.catalogSuggestions(current.id, current.etag),
+    queryFn: ({ signal }) => listCatalogSuggestions(current.id, signal)
+  }));
+  const acceptable = $derived(acceptableSuggestions(suggestions.data?.items ?? []));
+  let selected = $state<string[]>([]);
+
+  async function accept() {
+    const catalog = suggestions.data?.catalog;
+    if (!canManage || locked || !catalog || !selected.length) return;
+    if (await editor.acceptCatalog(catalog.sha256, selected)) selected = [];
+  }
+</script>
+
+{#if suggestions.data?.items.length}
+  {@const catalog = suggestions.data.catalog}
+  <section class="catalog-suggestions" aria-labelledby="catalog-heading">
+    <h3 id="catalog-heading">Reference catalog facts</h3>
+    <p class="section-help">
+      The signed reference catalog from {formatDate(catalog.published_at)}
+      documents {suggestions.data.items.length} of these models under
+      <code>{suggestions.data.vendor_id}</code>. Accepting saves its facts, tagged with the catalog digest, and changes
+      the provider configuration. Certified capabilities return to declared and must be certified again. The catalog
+      certifies nothing.
+    </p>
+    <ul>
+      {#each suggestions.data.items as item (item.model_id)}
+        {@const notice = lifecycleNotice(item.lifecycle)}
+        <li>
+          <label class="check-field">
+            <input
+              type="checkbox"
+              value={item.upstream_model}
+              bind:group={selected}
+              disabled={!canManage || locked || !acceptable.includes(item) || Boolean(busy)}
+            />
+            <span>
+              <code>{item.upstream_model}</code>
+              {#if item.catalog_model !== item.upstream_model}<small>
+                  matched {item.catalog_model} by {stateLabel(item.matched_by)}
+                </small>{/if}
+            </span>
+          </label>
+          {#if item.conflict}<p class="conflict">
+              Its stored facts attest a privacy declaration, so the catalog cannot replace their source. Edit the
+              model's facts instead.
+            </p>
+          {:else if item.changes.length}<p class="changes">
+              Would change: {changedFactLabels(item).join(', ')}.
+            </p>
+          {:else}<p class="changes">Its stored facts already match.</p>{/if}
+          {#if capabilityHints(item).length}<p class="hints">
+              Documented: {capabilityHints(item).join(', ')}. Hints only; certification decides.
+            </p>{/if}
+          {#if notice}<p class="lifecycle" class:danger={notice.tone === 'danger'}>
+              {notice.text}
+            </p>{/if}
+          <details>
+            <summary>Catalog facts</summary>
+            <dl>
+              {#each metadataFacts(item.facts) as fact (fact.label)}<div>
+                  <dt>{fact.label}</dt>
+                  <dd>{fact.value}</dd>
+                </div>{/each}
+              {#if item.facts.context_length}<div>
+                  <dt>Context length</dt>
+                  <dd>{item.facts.context_length}</dd>
+                </div>{/if}
+              {#if item.facts.max_output_tokens}<div>
+                  <dt>Max output tokens</dt>
+                  <dd>{item.facts.max_output_tokens}</dd>
+                </div>{/if}
+            </dl>
+          </details>
+        </li>
+      {/each}
+    </ul>
+    {#if canManage}<Button
+        class="self-start"
+        busy={busy === 'catalog-accept'}
+        disabled={locked || editorView.refreshPending || !selected.length || Boolean(busy)}
+        onclick={accept}
+      >
+        {busy === 'catalog-accept'
+          ? 'Storing facts…'
+          : `Accept facts for ${selected.length} model${selected.length === 1 ? '' : 's'}`}
+      </Button>{/if}
+  </section>
+{/if}
+
+<style>
+  .catalog-suggestions {
+    display: grid;
+    gap: 0.75rem;
+    padding-top: var(--space);
+    border-top: 1px solid var(--border-hairline);
+  }
+  ul {
+    display: grid;
+    gap: 0.75rem;
+  }
+  li {
+    display: grid;
+    gap: 0.3rem;
+  }
+  small {
+    margin-left: 0.4rem;
+    color: var(--foreground-muted);
+  }
+  .changes,
+  .hints {
+    color: var(--foreground-muted);
+    font-size: var(--text-body-sm);
+  }
+  .conflict,
+  .lifecycle {
+    color: var(--warning);
+    font-size: var(--text-body-sm);
+  }
+  .lifecycle.danger {
+    color: var(--danger);
+  }
+  dl {
+    display: grid;
+    gap: 0.2rem;
+    margin-top: 0.4rem;
+    font-size: var(--text-caption);
+  }
+  dl div {
+    display: flex;
+    gap: 0.5rem;
+  }
+  dt {
+    color: var(--foreground-muted);
+  }
+</style>

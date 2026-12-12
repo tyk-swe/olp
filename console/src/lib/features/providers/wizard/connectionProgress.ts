@@ -7,7 +7,7 @@ import {
   updateProvider
 } from '#lib/features/providers/providers.js';
 import type { Provider, ProviderCredential } from '#lib/domain/providers/api.js';
-import { rotateProviderCredential } from '#lib/features/providers/credentials.js';
+import { rotateProviderCredential } from '#lib/features/providers/credentials/credentials.js';
 
 export type ConnectionInput = Parameters<typeof createProvider>[0];
 

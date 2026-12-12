@@ -1,7 +1,14 @@
 import { keepPreviousData, queryOptions } from '@tanstack/svelte-query';
-import { getRun, getTask, listDelegations, listRuns, listRunSpans, listTasks } from './activityApi.js';
-import { getInvestigation, listInvestigations } from './investigationApi.js';
-import { listServers } from './serverApi.js';
+import {
+  getRun,
+  getTask,
+  listDelegations,
+  listRuns,
+  listRunSpans,
+  listTasks
+} from '#lib/features/agents/activity/activityApi.js';
+import { getInvestigation, listInvestigations } from '#lib/features/agents/investigations/investigationApi.js';
+import { listServers } from '#lib/features/agents/servers/serverApi.js';
 import { agentKeys } from './agentKeys.js';
 
 const liveQuery = { staleTime: 0, gcTime: 0, retry: false } as const;

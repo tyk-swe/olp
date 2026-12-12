@@ -1,5 +1,5 @@
 <script lang="ts">
-  import PricingRevisionsPanel from '#lib/features/usage/PricingRevisionsPanel.svelte';
+  import PricingRevisionsPanel from '#lib/features/usage/pricing/PricingRevisionsPanel.svelte';
 </script>
 
 <PricingRevisionsPanel />
