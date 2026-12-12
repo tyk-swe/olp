@@ -227,7 +227,10 @@ For the database races, use
 
 Compare the same unary benchmark on both revisions using
 `go test -run '^$' -bench '^BenchmarkUnaryRequest$' -benchmem -count=8 ./internal/gateway/kernel`.
-Compare latency, bytes and allocations on the same host. For contention, hold
+For guardrail compilation, run
+`go test -run '^$' -bench '^BenchmarkGuardrailSnapshot$' -benchmem ./internal/routing`.
+It compiles ten routes with 1,000 and 2,000 key attachments. Compare latency,
+bytes and allocations on the same host. For contention, hold
 a project row, wait for a write to block on it, and measure a second project
 edit while holding the first row for the same interval on both revisions.
 For refresh, count bytes read from a dedicated PostgreSQL connection after the
