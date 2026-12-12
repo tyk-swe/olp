@@ -140,6 +140,23 @@ func (h *Handler) anthropic(ctx context.Context, rel *release.Release, authority
 	}
 }
 
+func geminiEmbeddingSupport(view *routing.View, route routing.Route) (single, batch bool) {
+	if !route.Fidelity.Strict() || !slices.Contains(route.Operations, "embeddings") {
+		return false, false
+	}
+	for _, target := range route.Targets {
+		provider := view.Provider(target.ProviderID)
+		if target.Shadow != nil || !provider.Enabled || !provider.Supports(target.ProviderModel, "embeddings", "gemini", "unary") {
+			continue
+		}
+		if template, ok := view.OperationTemplate(route.Slug, target.ID, "embeddings"); ok {
+			single = single || template.SupportsSourceDialect("gemini-embeddings")
+			batch = batch || template.SupportsSourceDialect("gemini-batch-embeddings")
+		}
+	}
+	return single, batch
+}
+
 func (h *Handler) gemini(ctx context.Context, rel *release.Release, authority keyauthority.Authority, route routing.Route, surface string) geminiModel {
 	methods := []string{}
 	if slices.Contains(route.Operations, "generation") {
@@ -147,6 +164,13 @@ func (h *Handler) gemini(ctx context.Context, rel *release.Release, authority ke
 	}
 	if slices.Contains(route.Operations, "token_count") {
 		methods = append(methods, "countTokens")
+	}
+	single, batch := geminiEmbeddingSupport(rel.Snapshot(), route)
+	if single {
+		methods = append(methods, "embedContent")
+	}
+	if batch {
+		methods = append(methods, "batchEmbedContents")
 	}
 	return geminiModel{
 		Name:                       "models/" + route.Slug,

@@ -3,6 +3,7 @@ package gateway_test
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"log/slog"
@@ -708,6 +709,17 @@ func TestGeminiEmbeddingsUseGeminiCapability(t *testing.T) {
 			}
 			if len(got.Envelopes) != 1 || got.Envelopes[0].Surface != "gemini" {
 				t.Fatalf("expected one Gemini envelope, got %+v", got.Envelopes)
+			}
+			detail := h.do(t.Context(), http.MethodGet, "/gemini/v1/models/"+routeSlug, readKey, nil, nil)
+			defer func() { _ = detail.Body.Close() }()
+			var model struct {
+				Methods []string `json:"supportedGenerationMethods"`
+			}
+			if err := json.NewDecoder(detail.Body).Decode(&model); err != nil {
+				t.Fatal(err)
+			}
+			if detail.StatusCode != http.StatusOK || len(model.Methods) != 1 || model.Methods[0] != tc.action {
+				t.Fatalf("catalog status %d, methods %v, want only %s", detail.StatusCode, model.Methods, tc.action)
 			}
 		})
 	}
