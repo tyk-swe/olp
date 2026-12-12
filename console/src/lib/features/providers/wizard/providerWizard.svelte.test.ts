@@ -20,6 +20,7 @@ import {
   grantEnrollment,
   provider as providerFixture,
   providerKind,
+  providerModel,
   providerProfile
 } from '#lib/features/providers/test/fixtures.js';
 
@@ -290,6 +291,8 @@ describe('provider wizard', () => {
   });
 
   it('starts a blank connection after the copied one is activated', async () => {
+    const confirm = vi.fn();
+    vi.stubGlobal('confirm', confirm);
     let state: Provider['state'] = 'draft';
     serveWizard({
       saved: () => activatable({ state }),
@@ -309,6 +312,7 @@ describe('provider wizard', () => {
     await wizard.press('Continue to activation');
     await wizard.press('Activate provider');
     await wizard.shows('Now build a stable route slug.');
+    expect(confirm).not.toHaveBeenCalled();
 
     await wizard.press('Add another connection');
 
@@ -485,4 +489,69 @@ describe('provider wizard', () => {
     expect(activate).toHaveBeenCalledOnce();
     expect(wizard.summary()).toBeUndefined();
   });
+
+  it.each(['available', 'unavailable'])(
+    'confirms discard before activation when inventory refresh is %s',
+    async (refresh) => {
+      const confirm = vi.fn<() => boolean>().mockReturnValueOnce(false).mockReturnValue(true);
+      vi.stubGlobal('confirm', confirm);
+      let state: Provider['state'] = 'draft';
+      let refreshAvailable = refresh === 'available';
+      const unary = { operation: 'generation', surface: 'openai', mode: 'unary' };
+      const items = [
+        providerModel({ id: 'ready', enabled: true, capabilities: [{ ...unary, source: 'certified' }] }),
+        providerModel({ id: 'candidate', display_name: 'Pending candidate' })
+      ];
+      const activate = vi
+        .fn(() => {
+          state = 'active';
+          return json({ runtime_generation: { sequence: 5 } });
+        })
+        .mockReturnValueOnce(problem(422, 'Activation refused'));
+      serveWizard({
+        endpoints: {
+          'GET /api/v1/provider-kinds/openai_compatible/capabilities': { capabilities: [unary] },
+          [`GET /api/v1/providers/${savedProvider.id}/models`]: () =>
+            state === 'active' && !refreshAvailable
+              ? problem(503, 'Inventory unavailable')
+              : { items, provider: activatable({ state, model_count: items.length }) },
+          [`POST /api/v1/providers/${savedProvider.id}/activate`]: activate
+        }
+      });
+      const wizard = await openWizard();
+      await wizard.save();
+      const candidate = () =>
+        [...wizard.target.querySelectorAll('tbody tr')].find((row) => row.textContent?.includes('Pending candidate'))!;
+      const eligible = () => findControl(candidate(), 'Eligible for routes');
+      await eventually(() => expect(findButton(candidate(), 'Add capability')?.disabled).toBe(false));
+      clickButton(candidate(), 'Add capability');
+      eligible().click();
+      flushSync();
+
+      await wizard.press('Continue to activation');
+      await wizard.press('Activate provider');
+      expect(confirm).toHaveBeenCalledWith('Discard unsaved changes?');
+      expect(activate).not.toHaveBeenCalled();
+      await wizard.press('Back');
+      expect(eligible().checked).toBe(true);
+      expect(candidate().querySelector('option[value="unary"]')?.closest('select')?.value).toBe('unary');
+
+      await wizard.press('Continue to activation');
+      await wizard.press('Activate provider');
+      await eventually(() => expect(wizard.summary()).toBe('Activation refused'));
+      await wizard.press('Back');
+      expect(eligible().checked).toBe(true);
+
+      await wizard.press('Continue to activation');
+      await wizard.press('Activate provider');
+      if (!refreshAvailable) {
+        await eventually(() => expect(wizard.summary()).toContain('Inventory unavailable'));
+        refreshAvailable = true;
+        await wizard.press('Activate provider');
+      }
+      await wizard.shows('Now build a stable route slug.');
+      expect(confirm).toHaveBeenCalledTimes(3);
+      expect(activate).toHaveBeenCalledTimes(2);
+    }
+  );
 });

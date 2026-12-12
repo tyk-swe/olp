@@ -1,4 +1,6 @@
 import { useRole } from '#lib/session/useRole.svelte.js';
+import { confirmDiscardChanges } from '#lib/editing/unsavedChanges.js';
+import { useCapabilityDrafts } from '#lib/features/providers/models/capabilityDrafts.js';
 import { useWizardActivation } from './activation.svelte';
 import { useWizardConnection } from './connection.svelte';
 import { useConnectionDraft } from './connectionDraft.svelte';
@@ -12,13 +14,19 @@ export function useProviderWizard(copyFrom: string | null) {
   const access = useRole();
   const canManage = $derived(access.allows('POST /api/v1/providers'));
   let step = $state<WizardStep>(1);
-  let reviewVersion = $state(0);
+  const capabilityDrafts = useCapabilityDrafts();
   const showStep = (next: WizardStep) => {
     step = next;
   };
   const operation = useWizardOperation(() => canManage && !connection.grant.busy);
   const saved = useSavedProvider();
-  const activation = useWizardActivation({ operation, saved, showStep });
+  const activation = useWizardActivation({
+    operation,
+    saved,
+    showStep,
+    confirmActivation: () => confirmDiscardChanges(capabilityDrafts.size > 0),
+    onActivationCommitted: () => capabilityDrafts.clear()
+  });
   const form = useConnectionDraft(operation, copyFrom, () => !saved.id && !connection.started);
   const connection = useWizardConnection({
     operation,
@@ -46,15 +54,13 @@ export function useProviderWizard(copyFrom: string | null) {
     get step() {
       return step;
     },
-    get reviewVersion() {
-      return reviewVersion;
-    },
+    capabilityDrafts,
     async reload() {
       if (!saved.provider) return;
       await operation.run('reload', async (isCurrent) => {
         await saved.refetch();
         if (!isCurrent()) return;
-        reviewVersion += 1;
+        capabilityDrafts.clear();
         operation.resolveConflict();
       });
     },

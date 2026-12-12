@@ -10,6 +10,7 @@
   import type { CursorHistory } from '#lib/listing/pagination.js';
   import { formatDate } from '#lib/format.js';
   import CapabilityReview from '#lib/features/providers/models/CapabilityReview.svelte';
+  import type { CapabilityDrafts } from '#lib/features/providers/models/capabilityDrafts.js';
 
   type ModelsQuery = {
     data?: ProviderModelPage;
@@ -27,7 +28,7 @@
     optionsPending,
     optionsError,
     busy,
-    reloadVersion,
+    drafts,
     certificationResults,
     pagination,
     nextCursor,
@@ -40,7 +41,7 @@
     optionsPending: boolean;
     optionsError: boolean;
     busy: string;
-    reloadVersion: number;
+    drafts: CapabilityDrafts;
     certificationResults: Readonly<Record<string, CapabilityCertification>>;
     pagination: CursorHistory;
     nextCursor: string | null | undefined;
@@ -93,7 +94,7 @@
         {optionsPending}
         {optionsError}
         {disabled}
-        {reloadVersion}
+        {drafts}
         certification={certificationResults[model.id]}
         onSave={(enabled, capabilities, providerEtag) => onSave(model.id, enabled, capabilities, providerEtag)}
       />

@@ -38,7 +38,6 @@
   const modelSnapshot = $derived(editor.snapshot.data);
   const loading = $derived(editor.snapshot.isPending);
   const error = $derived(editor.snapshot.error);
-  const reloadVersion = $derived(editorView.reloadVersion);
   const pageState = $derived(editor.modelPageState);
   let manualModelNames = $state('');
   let certificationResults = $state<Record<string, CapabilityCertification>>({});
@@ -181,7 +180,7 @@ model-b"
                   optionsPending={capabilityOptions.isPending}
                   optionsError={capabilityOptions.isError}
                   disabled={!canManage || Boolean(busy) || refreshPending || editingLocked}
-                  {reloadVersion}
+                  drafts={editor.capabilityDrafts}
                   certification={certificationResults[model.id]}
                   onSave={(enabled, capabilities, providerEtag) =>
                     reviewModel({ ...modelPage.provider, etag: providerEtag }, model, enabled, capabilities)}
