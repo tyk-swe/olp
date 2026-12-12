@@ -240,7 +240,7 @@ func (s *Service) execute(ctx context.Context, job Claimed, record Record) (Reco
 	if err != nil {
 		return Record{}, failureCode(err)
 	}
-	if record.StrictContract && !media.ValidStrictVideoJobSource(result.Source, upstream, record.UpstreamModel) {
+	if record.StrictContract && !media.ValidStrictVideoJobSource(result.Source, upstream, resolved.Model) {
 		return Record{}, code("provider_protocol_error")
 	}
 	video, ok := result.Payload.(transport.Video)
