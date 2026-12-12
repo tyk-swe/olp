@@ -62,27 +62,29 @@
           Review upstream evidence before resolving this call. Resolution settles the held amounts or records proof that
           the upstream never accepted the call.
         </p>
-        <label class="form-field">
-          Outcome<select bind:value={outcome}>
-            {#each Object.entries(outcomeLabels) as [value, label] (value)}
-              <option {value}>{label}</option>
-            {/each}
-          </select>
-        </label>
-        <label class="form-field">
-          Evidence SHA256 digest<input required pattern={'[a-f0-9]{64}'} bind:value={evidence} />
-        </label>
-        {#if outcome === 'settled'}
+        <fieldset disabled={action.busy}>
           <label class="form-field">
-            Observed cost<input required pattern="[0-9]+(\.[0-9]+)?" bind:value={cost} />
+            Outcome<select bind:value={outcome}>
+              {#each Object.entries(outcomeLabels) as [value, label] (value)}
+                <option {value}>{label}</option>
+              {/each}
+            </select>
           </label>
           <label class="form-field">
-            Observed charge<input required pattern="[0-9]+(\.[0-9]+)?" bind:value={charge} />
+            Evidence SHA256 digest<input required pattern={'[a-f0-9]{64}'} bind:value={evidence} />
           </label>
-        {/if}
-        <label class="check-field">
-          <input type="checkbox" required />I reviewed the evidence and amounts
-        </label>
+          {#if outcome === 'settled'}
+            <label class="form-field">
+              Observed cost<input required pattern="[0-9]+(\.[0-9]+)?" bind:value={cost} />
+            </label>
+            <label class="form-field">
+              Observed charge<input required pattern="[0-9]+(\.[0-9]+)?" bind:value={charge} />
+            </label>
+          {/if}
+          <label class="check-field">
+            <input type="checkbox" required />I reviewed the evidence and amounts
+          </label>
+        </fieldset>
         <div class="page-actions">
           <Button variant="primary" type="submit" busy={action.busy}>Resolve call</Button>
         </div>
