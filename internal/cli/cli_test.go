@@ -45,7 +45,7 @@ func TestHelpFlagsAcrossCLIEntrypoints(t *testing.T) {
 		{name: "client-env after client", args: []string{"client-env", "openai", "--help"}, want: []string{"usage: olp client-env"}},
 		{name: "management group -h", args: []string{"keys", "-h"}, want: []string{"usage: olp GROUP COMMAND", "create_api_key"}},
 		{name: "code-setup -h", args: []string{"code-setup", "-h"}, want: []string{"usage: olp code-setup preview"}},
-		{name: "config help lists external bindings and apply output", args: []string{"config", "help"}, want: []string{"--external-bindings-file FILE", "config apply --plan-file PLAN", "[--output FILE]"}},
+		{name: "config help lists external bindings, required apply key and output", args: []string{"config", "help"}, want: []string{"--external-bindings-file FILE", "config apply --plan-file PLAN --idempotency-key KEY", "[--output FILE]"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
