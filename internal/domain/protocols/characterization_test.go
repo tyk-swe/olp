@@ -7,16 +7,13 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"flag"
 	"fmt"
 	"go/ast"
 	"go/constant"
 	"go/parser"
 	"go/token"
 	"go/types"
-	"os"
 	"path/filepath"
-	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -27,79 +24,11 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 )
 
-var update = flag.Bool("update", false, "rewrite testdata/*.golden.json from the current behavior")
-
 const (
 	routeModel    = "fixture-route"
 	upstreamModel = "fixture-upstream"
 	eventLimit    = 1 << 16
 )
-
-type goldenCase struct {
-	name string
-	run  func(*testing.T) any
-}
-
-func checkGolden(t *testing.T, path string, cases []goldenCase) {
-	t.Helper()
-	want := map[string]json.RawMessage{}
-	if !*update {
-		data, err := os.ReadFile(path)
-		if err != nil {
-			t.Fatalf("%v (run with -update to record it)", err)
-		}
-		if err := json.Unmarshal(data, &want); err != nil {
-			t.Fatal(err)
-		}
-	}
-	var mu sync.Mutex
-	got := map[string]json.RawMessage{}
-	t.Run("cases", func(t *testing.T) {
-		for _, c := range cases {
-			t.Run(c.name, func(t *testing.T) {
-				t.Parallel()
-				encoded, err := json.Marshal(c.run(t))
-				if err != nil {
-					t.Fatal(err)
-				}
-				mu.Lock()
-				_, repeated := got[c.name]
-				got[c.name] = encoded
-				mu.Unlock()
-				if repeated {
-					t.Fatalf("case %q is listed twice", c.name)
-				}
-				if !*update && !jsonEqual(want[c.name], encoded) {
-					t.Errorf("behavior changed\nwant %s\ngot  %s", want[c.name], encoded)
-				}
-			})
-		}
-	})
-	if !*update {
-		if len(want) != len(got) {
-			t.Errorf("golden holds %d cases and the suite ran %d", len(want), len(got))
-		}
-		return
-	}
-	lines := make([]string, 0, len(got))
-	for _, name := range slices.Sorted(func(yield func(string) bool) {
-		for name := range got {
-			if !yield(name) {
-				return
-			}
-		}
-	}) {
-		lines = append(lines, strconv.Quote(name)+": "+string(got[name]))
-	}
-	if err := os.WriteFile(path, []byte("{\n"+strings.Join(lines, ",\n")+"\n}\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-}
-
-func jsonEqual(a, b []byte) bool {
-	var left, right any
-	return json.Unmarshal(a, &left) == nil && json.Unmarshal(b, &right) == nil && reflect.DeepEqual(left, right)
-}
 
 func digest(data []byte) string {
 	sum := sha256.Sum256(data)

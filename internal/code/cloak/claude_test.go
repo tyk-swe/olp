@@ -169,18 +169,21 @@ func TestClaudeMCPToolAliasingUnaryAndSSERoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("AliasClaudeTools error: %v", err)
 	}
-	alias, ok := table.AliasOf("custom_deploy_tool")
-	if !ok || !isClaudeMCPToolName(alias) || len(alias) > 64 {
-		t.Fatalf("invalid alias for custom_deploy_tool: ok=%v alias=%q", ok, alias)
+	type tool struct{ Name string }
+	var sent struct {
+		Tools    []tool
+		Choice   tool `json:"tool_choice"`
+		Messages []struct{ Content []tool }
 	}
-	if _, aliased := table.AliasOf("Read"); aliased {
-		t.Fatalf("builtin tool Read must not be aliased")
+	if err := json.Unmarshal(rewritten, &sent); err != nil {
+		t.Fatal(err)
 	}
-	if _, aliased := table.AliasOf("mcp__linear__list_issues"); aliased {
-		t.Fatalf("existing MCP tool must not be re-aliased")
+	if len(sent.Tools) != 3 || sent.Tools[0].Name != "Read" || sent.Tools[1].Name != "mcp__linear__list_issues" {
+		t.Fatalf("unexpected tools: %+v", sent.Tools)
 	}
-	if !bytes.Contains(rewritten, []byte(alias)) {
-		t.Fatalf("rewritten request missing alias %q: %s", alias, rewritten)
+	alias := sent.Tools[2].Name
+	if !isClaudeMCPToolName(alias) || sent.Choice.Name != alias || len(sent.Messages) != 1 || len(sent.Messages[0].Content) != 1 || sent.Messages[0].Content[0].Name != alias {
+		t.Fatalf("inconsistent tool alias: %s", rewritten)
 	}
 	if bytes.Count(rewritten, []byte("9007199254740993")) != 2 {
 		t.Fatalf("large 64-bit integer corrupted during request aliasing: %s", rewritten)

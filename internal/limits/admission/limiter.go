@@ -149,10 +149,6 @@ func (l *Limiter) SyncSharedMemberships(ctx context.Context, generation int64, u
 	return l.scripts.SyncMemberships(ctx, generation, updates)
 }
 
-func (l *Limiter) InstallSnapshot(ctx context.Context, s limits.Snapshot) (limits.Installed, error) {
-	return l.scripts.InstallSnapshot(ctx, s, nil)
-}
-
 func (l *Limiter) InstallSnapshotBatch(ctx context.Context, snapshots []limits.Snapshot) ([]limits.Installed, []error) {
 	return l.scripts.InstallSnapshots(ctx, snapshots)
 }

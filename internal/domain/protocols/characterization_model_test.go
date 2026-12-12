@@ -9,6 +9,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/protocols"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/domain/vendors"
+	"github.com/tyk-swe/olp/tests/harness/golden"
 )
 
 const bodyModel = "fixture-body"
@@ -84,13 +85,13 @@ func servingVendor(operation string) string {
 func TestModelInBodyRules(t *testing.T) {
 	t.Parallel()
 	rerankVendor := servingVendor(wire.Rerank.Operation())
-	cases := []goldenCase{}
+	cases := []golden.Case{}
 	for _, format := range formats(t) {
 		vendor := ""
 		if format == wire.Rerank {
 			vendor = rerankVendor
 		}
-		cases = append(cases, goldenCase{string(format), func(t *testing.T) any {
+		cases = append(cases, golden.Case{Name: string(format), Run: func(t *testing.T) any {
 			identity, native := map[string]any{}, map[string]any{}
 			for name, body := range modelBodies(t, format) {
 				request, err := requestOf(format, body)
@@ -107,5 +108,5 @@ func TestModelInBodyRules(t *testing.T) {
 			}
 		}})
 	}
-	checkGolden(t, "testdata/model_in_body.golden.json", cases)
+	golden.Check(t, "testdata/model_in_body.golden.json", cases)
 }

@@ -28,18 +28,6 @@ export function listState<T extends object>(empty: () => T) {
 
 export type FilteredListState<Form, Query> = CursorHistory & Form & { applied: Query };
 
-export type FilteredListSpec<Form extends object, Query> = { emptyForm: () => Form; toQuery: (form: Form) => Query };
-
-export function filteredListState<Form extends object, Query>(spec: FilteredListSpec<Form, Query>) {
-  const [get, set] = createContext<FilteredListState<Form, Query>>();
-  const empty = (): FilteredListState<Form, Query> => ({
-    ...emptyCursorHistory(),
-    ...spec.emptyForm(),
-    applied: spec.toQuery(spec.emptyForm())
-  });
-  return { get, set, empty };
-}
-
 export function cursorPaginationProps(
   state: CursorHistory,
   next: string | null | undefined,

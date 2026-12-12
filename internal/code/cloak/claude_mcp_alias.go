@@ -71,21 +71,6 @@ type toolAliasTable struct {
 	toOriginal map[string]string
 }
 
-func (t *toolAliasTable) Len() int {
-	if t == nil {
-		return 0
-	}
-	return len(t.toAlias)
-}
-
-func (t *toolAliasTable) AliasOf(original string) (string, bool) {
-	if t == nil {
-		return "", false
-	}
-	a, ok := t.toAlias[original]
-	return a, ok
-}
-
 func aliasClaudeTools(body []byte, secret string) ([]byte, *toolAliasTable, error) {
 	var root map[string]json.RawMessage
 	if err := json.Unmarshal(body, &root); err != nil {

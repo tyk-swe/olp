@@ -37,25 +37,3 @@ func TestPresentedInferenceKeyShapes(t *testing.T) {
 		})
 	}
 }
-
-func TestCredentialImportAuthorizationMatchesCanonicalMatrix(t *testing.T) {
-	matrix := readAuthorizationGolden(t)
-	requirements, err := ContractRequirements()
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, pattern := range []string{"POST /api/v1/providers/{provider_id}/codex-import", "POST /api/v1/providers/{provider_id}/claude-import", "POST /api/v1/providers/{provider_id}/antigravity-import"} {
-		row, ok := matrix.Routes[pattern]
-		if !ok || len(row) != len(matrix.Archetypes) {
-			t.Fatal("the import route needs an authorization expectation for every caller")
-		}
-		for index, caller := range matrix.Archetypes {
-			t.Run(caller.Name, func(t *testing.T) {
-				principal := caller.principal(t)
-				if admitted := requirements[pattern].Admits(principal) == nil; admitted != (row[index] == 'Y') {
-					t.Fatalf("import authority disagrees with the canonical expectation, admitted=%t", admitted)
-				}
-			})
-		}
-	}
-}

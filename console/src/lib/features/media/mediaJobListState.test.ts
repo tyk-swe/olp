@@ -2,18 +2,16 @@ import { describe, expect, it } from 'vitest';
 import { mediaTimeline } from './mediaTimeline';
 import {
   mediaJobFilters,
-  mediaJobList,
   mediaJobPending,
   mediaJobPollInterval,
   mediaJobProblem,
   mediaJobSearch,
-  mediaJobState,
   mediaJobUrl,
   type MediaJobForm
 } from './mediaJobListState';
 
 const id = '123e4567-e89b-12d3-a456-426614174000';
-const blank = mediaJobList.empty();
+const blank = mediaJobUrl.state(new URLSearchParams());
 
 describe('media job filters', () => {
   it('round trips shared filters without losing precise creation times', () => {
@@ -26,7 +24,7 @@ describe('media job filters', () => {
       created_after: '2025-04-01T08:00:05.123456789-04:00',
       created_before: '2025-04-02T08:00:07.987654321-04:00'
     });
-    const state = mediaJobState(search);
+    const state = mediaJobUrl.state(search);
 
     expect(state.cursor).toBeUndefined();
     expect(state.history).toEqual([]);
@@ -41,13 +39,13 @@ describe('media job filters', () => {
     });
     expect(mediaJobFilters(state, state.applied)).toEqual(state.applied);
     expect(mediaJobProblem(state, false, state.applied)).toBeNull();
-    expect(mediaJobState(new URLSearchParams(mediaJobSearch(state.applied))).applied).toEqual(state.applied);
+    expect(mediaJobUrl.state(new URLSearchParams(mediaJobSearch(state.applied))).applied).toEqual(state.applied);
     expect(mediaJobUrl.search(search)).toBe(mediaJobSearch(state.applied));
   });
 
   it('keeps invalid shared-link values visible instead of normalizing them', () => {
     const search = new URLSearchParams({ created_after: 'not-a-time' });
-    const state = mediaJobState(search);
+    const state = mediaJobUrl.state(search);
 
     expect(state.createdAfter).toBe('not-a-time');
     expect(mediaJobProblem(state, true)).toContain('Created after');

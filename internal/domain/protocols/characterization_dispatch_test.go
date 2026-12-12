@@ -10,6 +10,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/protocols"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
+	"github.com/tyk-swe/olp/tests/harness/golden"
 )
 
 type probe struct {
@@ -520,14 +521,14 @@ func TestFormatDispatch(t *testing.T) {
 		{"inline media", inlineMediaDispatch, nil},
 		{"embedding defaults", embeddingDefaultVerdicts, nil},
 	}
-	var cases []goldenCase
+	var cases []golden.Case
 	for _, column := range columns {
 		for _, format := range formats(t) {
 			if slices.Contains(column.storedInMatrix, format) {
 				continue
 			}
-			cases = append(cases, goldenCase{name: column.name + "/" + string(format), run: func(t *testing.T) any { return column.run(t, format) }})
+			cases = append(cases, golden.Case{Name: column.name + "/" + string(format), Run: func(t *testing.T) any { return column.run(t, format) }})
 		}
 	}
-	checkGolden(t, "testdata/format_dispatch.golden.json", cases)
+	golden.Check(t, "testdata/format_dispatch.golden.json", cases)
 }

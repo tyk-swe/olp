@@ -26,6 +26,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/promotion"
 	codepromotion "github.com/tyk-swe/olp/internal/promotion/code"
+	projectspec "github.com/tyk-swe/olp/internal/promotion/project"
 	providerpromotion "github.com/tyk-swe/olp/internal/promotion/provider"
 	"github.com/tyk-swe/olp/tests/harness"
 )
@@ -797,7 +798,11 @@ func TestCodeAccountPromotionCycleAnchor(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			items, err := codepromotion.Planner(desired, providerpromotion.Deps{}).Plan(t.Context(), tx)
+			directory, err := projectspec.ReadDirectory(t.Context(), tx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			items, err := codepromotion.SectionPlanner(desired, providerpromotion.Deps{}).Plan(t.Context(), tx, directory)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -805,7 +810,7 @@ func TestCodeAccountPromotionCycleAnchor(t *testing.T) {
 				t.Fatalf("promotion plan = %+v, want one account %s", items, tc.action)
 			}
 			operator := authz.Principal{User: authz.User{ID: user}, AllProjects: true}
-			if _, err := codepromotion.Applier(desired, providerpromotion.Deps{})(t.Context(), tx, operator); err != nil {
+			if _, err := codepromotion.ApplierWithDirectory(desired, providerpromotion.Deps{}, directory)(t.Context(), tx, operator); err != nil {
 				t.Fatal(err)
 			}
 			var storedAnchor *string
