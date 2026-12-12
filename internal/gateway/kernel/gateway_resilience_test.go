@@ -598,12 +598,60 @@ func refusing(calls *atomic.Int64, refusals int64, status int, retryAfter string
 
 func unreachableLimits(t *testing.T) Options {
 	t.Helper()
-	runner, err := scripts.NewRunner(unreachableValkey{}, "test")
+	return limitsWithClient(t, unreachableValkey{})
+}
+
+func limitsWithClient(t *testing.T, client scripts.Commander) Options {
+	t.Helper()
+	runner, err := scripts.NewRunner(client, "test")
 	if err != nil {
 		t.Fatal(err)
 	}
 	closed := func() admission.OutagePolicy { return admission.FailClosed }
 	return Options{Admission: quota.NewAdmission(admission.NewDurable(runner, nil), fleet.New(runner), closed, slog.New(slog.DiscardHandler))}
+}
+
+type exhaustedRouteBudget struct{ unreachableValkey }
+
+func (exhaustedRouteBudget) Pipeline(context.Context, ...[]string) ([]any, error) {
+	return []any{[]any{int64(1), int64(0), "daily_cost", int64(250), int64(1), int64(2)}}, nil
+}
+
+func TestRouteBudgetExhaustionBeforeDispatch(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		client      scripts.Commander
+		backupCalls int
+		want        entryReply
+	}{
+		{"exhausted", exhaustedRouteBudget{}, 0, entryReply{status: http.StatusServiceUnavailable, code: "supply_budget_exhausted"}},
+		{"unavailable", unreachableValkey{}, 0, entryReply{status: http.StatusServiceUnavailable, code: "upstream_unavailable"}},
+		{"budget fallback", exhaustedRouteBudget{}, 1, entryReply{status: http.StatusOK}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			h := newHarness(t, Config{}, limitsWithClient(t, tc.client))
+			h.republish(func(s *routing.Snapshot, _, b routing.Provider) {
+				route := s.Routes[routeSlug]
+				if tc.backupCalls > 0 {
+					backup := route
+					backup.ID, backup.RoutingID, backup.RevisionID = b.ID, b.ID, uuid.NewString()
+					backup.Slug, backup.Targets = "backup", route.Targets[1:]
+					s.Routes[backup.Slug] = backup
+					route.Fallbacks = []routing.Fallback{{Route: backup.Slug, On: []string{routing.FallbackBudget}}}
+				}
+				route.Targets = route.Targets[:1]
+				route.Budget = &routing.CostLimits{DailyCostLimit: new("1")}
+				s.Routes[routeSlug] = route
+			})
+			if got := enter(t, h, nil, entryChat); got != tc.want {
+				t.Fatalf("reply = %+v, want %+v", got, tc.want)
+			}
+			if h.mock.count("a") != 0 || h.mock.count("b") != tc.backupCalls {
+				t.Fatalf("provider calls = %d/%d", h.mock.count("a"), h.mock.count("b"))
+			}
+		})
+	}
 }
 
 func TestARouteRetriesAProviderOnlyUnderItsRetryRuleThenMovesOnAndSaysWhyNoProviderServed(t *testing.T) {
