@@ -19,21 +19,8 @@ import (
 )
 
 type attemptClock struct {
-	idle          *time.Timer
-	limit         *time.Timer
-	lastIdleReset time.Time
-}
-
-func (clock *attemptClock) resetIdle(timeout time.Duration, force bool) {
-	now := time.Now()
-	if !force {
-		interval := min(time.Second, timeout/4)
-		if interval > 0 && !clock.lastIdleReset.IsZero() && now.Sub(clock.lastIdleReset) < interval {
-			return
-		}
-	}
-	clock.idle.Reset(timeout)
-	clock.lastIdleReset = now
+	idle  *time.Timer
+	limit *time.Timer
 }
 
 func (run attemptRun) streamClock(plan attemptPlan) attemptClock {
@@ -230,10 +217,8 @@ func (stream *attemptStream) clientFrame(provided []byte, fact *events.AttemptFa
 func (stream *attemptStream) heard(committed bool) {
 	if !committed {
 		stream.sent.plan.firstByte.Stop()
-		stream.clock.resetIdle(stream.target.Timeout, true)
-		return
 	}
-	stream.clock.resetIdle(stream.target.Timeout, false)
+	stream.clock.idle.Reset(stream.target.Timeout)
 }
 
 func (stream *attemptStream) observer(observe func(oif.Event) error) func(oif.Event) error {
@@ -300,7 +285,7 @@ func (stream *attemptStream) continuation() (*wire.Completion, attemptStreamed, 
 			return err
 		}
 		if seen.committed {
-			stream.clock.resetIdle(stream.target.Timeout, false)
+			stream.clock.idle.Reset(stream.target.Timeout)
 		}
 		for _, frame := range frames {
 			if err := stream.emit(interaction.ContinuationFrame(frame), &seen); err != nil {
