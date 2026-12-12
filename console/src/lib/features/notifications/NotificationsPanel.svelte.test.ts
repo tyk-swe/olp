@@ -2,7 +2,15 @@ import { describe, expect, it, vi } from 'vitest';
 import { json, problem, route, routes, serve } from '#lib/session/test/transport.js';
 import { authLifecycle } from '#lib/session/lifecycle.js';
 import { eventually } from '#test/eventually.js';
-import { findButton, findControl, mountWithState, reportedError, setFieldValue, submitForm } from '#test/mount.js';
+import {
+  clickButton,
+  findButton,
+  findControl,
+  mountWithState,
+  reportedError,
+  setFieldValue,
+  submitForm
+} from '#test/mount.js';
 import NotificationDeliveries from './NotificationDeliveries.svelte';
 import NotificationDestinations from './NotificationDestinations.svelte';
 import NotificationDestinationTest from './NotificationDestinationTest.svelte';
@@ -119,6 +127,18 @@ describe('rule silence', () => {
       silence: { starts_at: '2001-01-02T10:00:00.000Z', ends_at: '2001-01-02T11:00:00.000Z' }
     });
   });
+});
+
+it('explains the completed UTC period instead of incident behavior for a new spend report', () => {
+  serve(routes({}), ['read', 'keys', 'settings']);
+  const { target } = mountWithState(NotificationsPanel, { view: 'rules' }, { attach: true });
+  clickButton(target, 'New rule');
+  const event = findControl(target, 'Event', HTMLSelectElement);
+  setFieldValue(event, 'report.spend');
+
+  const hint = document.getElementById(event.getAttribute('aria-describedby') ?? '')?.textContent;
+  expect(hint).toContain('last complete UTC day, week, or month');
+  expect(hint).not.toMatch(/incident|recover|cooldown/i);
 });
 
 describe('saved row edits', () => {
