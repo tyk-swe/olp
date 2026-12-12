@@ -272,7 +272,7 @@ func (runner Runner) help(group string) error {
 		return err
 	}
 	if group == "configuration" {
-		if _, err := fmt.Fprintln(runner.Out, "config export [--output FILE]\nconfig plan --file DOCUMENT [--bindings-file FILE] [--external-bindings-file FILE] [--code-bindings-file FILE] [--output PLAN]\nconfig apply --plan-file PLAN [--bindings-file FILE] [--external-bindings-file FILE] [--code-bindings-file FILE] [--idempotency-key KEY] [--output FILE]"); err != nil {
+		if _, err := fmt.Fprintln(runner.Out, "config export [--output FILE]\nconfig plan --file DOCUMENT [--bindings-file FILE] [--external-bindings-file FILE] [--code-bindings-file FILE] [--output PLAN]\nconfig apply --plan-file PLAN --idempotency-key KEY [--bindings-file FILE] [--external-bindings-file FILE] [--code-bindings-file FILE] [--output FILE]"); err != nil {
 			return err
 		}
 	}
