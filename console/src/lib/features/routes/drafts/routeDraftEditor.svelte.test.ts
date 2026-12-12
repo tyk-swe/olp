@@ -384,9 +384,18 @@ describe('route draft editor', () => {
     expect(state.concurrentNotice).toBeNull();
   });
 
-  it('shows the selector miss and session affinity before the delegated route attempt', async () => {
+  async function simulateOrder(result: RouteSimulation) {
     const { simulate } = serveEditor();
-    const result: RouteSimulation = {
+    simulate.mockResolvedValueOnce(json(result));
+    const { target } = mountWithState(RouteDraftEditor, { draftId: draft.id }, { attach: true });
+    await eventually(() => expect(findButton(target, 'Simulate order')?.disabled).toBe(false));
+    clickButton(target, 'Simulate order');
+    await eventually(() => expect(target.textContent).toContain('Attempt explanation'));
+    return target.querySelector('[aria-labelledby="simulation-heading"]')?.textContent?.replace(/\s+/g, ' ');
+  }
+
+  it('shows the selector miss and session affinity before the delegated route attempt', async () => {
+    const explanation = await simulateOrder({
       ...preview,
       selectors: [{ id: 'delegate', matched: true, outcome: 'matched', label: null }],
       legs: [
@@ -398,17 +407,27 @@ describe('route draft editor', () => {
           decisions: [routingDecision({ attempt: 1 })]
         }
       ]
-    };
-    simulate.mockResolvedValueOnce(json(result));
-    const { target } = mountWithState(RouteDraftEditor, { draftId: draft.id }, { attach: true });
-    await eventually(() => expect(findButton(target, 'Simulate order')?.disabled).toBe(false));
-    clickButton(target, 'Simulate order');
-    await eventually(() => expect(target.textContent).toContain('Attempt 1'));
-    const explanation = target
-      .querySelector('[aria-labelledby="simulation-heading"]')
-      ?.textContent?.replace(/\s+/g, ' ');
+    });
     expect(explanation).toMatch(/delegate matched.*Delegated to regional.*large not matched/);
     expect(explanation).toMatch(/large not matched.*Session affinity by label thread:.*no session key.*Attempt 1/);
+    expect(explanation).not.toContain('No eligible attempt');
+  });
+
+  it.each([
+    { outcome: 'planned', attempt: 1, notices: 0 },
+    { outcome: 'no_eligible_targets', attempt: null, notices: 1 }
+  ])('reports plan eligibility once for fallback outcome $outcome', async ({ outcome, attempt, notices }) => {
+    const excluded = routingDecision({ eligible: false, attempt: null, reason: 'context_length_exceeded' });
+    const fallback = attempt === null ? excluded : routingDecision({ attempt, context_window: undefined });
+    const explanation = await simulateOrder({
+      ...preview,
+      targets: [{ provider_name: 'Primary', decision: excluded }],
+      legs: [{ via: 'fallback', route: 'backup', selectors: [], affinity: null, decisions: [fallback] }],
+      fallbacks: [{ from: draft.slug, route: 'backup', conditions: ['context_window'], outcome }]
+    });
+    expect(explanation).toMatch(/Excluded · Primary.*Context length exceeded.*Falls back to backup/);
+    expect(explanation).toContain(`${attempt === null ? 'Excluded' : 'Attempt 1'} · ${fallback.provider_id}`);
+    expect(explanation?.match(/No eligible attempt/g) ?? []).toHaveLength(notices);
   });
 
   it('only simulates saved drafts and clears the preview after edits', async () => {

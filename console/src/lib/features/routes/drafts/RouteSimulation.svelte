@@ -4,6 +4,9 @@
   import { decisionRows, simulationRows } from '#lib/features/routes/routing/routingExplanation.js';
   import type { RouteDraftEditorState } from './routeDraftEditor.svelte.js';
   let { editor }: { editor: RouteDraftEditorState } = $props();
+  const hasLegAttempt = $derived(
+    editor.simulation?.legs.some((leg) => leg.decisions.some((decision) => decision.attempt != null))
+  );
   const words = (code: string) => code.replaceAll('_', ' ');
 </script>
 
@@ -39,14 +42,14 @@
       <code>{editor.simulation.deterministic_seed}</code>.
     </p>
     {@render routeTrace(editor.simulation)}
-    <RoutingDecisions rows={simulationRows(editor.simulation.targets)} />
+    <RoutingDecisions rows={simulationRows(editor.simulation.targets)} showEmpty={!hasLegAttempt} />
     {#each editor.simulation.legs as leg, index (index)}
       <h3>
         {leg.via === 'selector' ? 'Delegated to' : 'Falls back to'}
         <code>{leg.route}</code>
       </h3>
       {@render routeTrace(leg)}
-      <RoutingDecisions rows={decisionRows(leg.decisions)} />
+      <RoutingDecisions rows={decisionRows(leg.decisions)} showEmpty={false} />
     {/each}
     {#if editor.simulation.fallbacks.length}<h3>Fallback routes</h3>
       <ul class="fallbacks">
