@@ -57,8 +57,10 @@ func newUsageFixture(t *testing.T, pool *pgxpool.Pool) usageFixture {
 		t.Fatal(err)
 	}
 	fixture.addKey(t, fixture.keyID)
-	if _, err := pool.Exec(t.Context(), `INSERT INTO olp.runtime_releases (id,sequence,sha256,snapshot,created_by)
-		SELECT $1,coalesce(max(sequence),0)+1,repeat('0',64),'{}',$2 FROM olp.runtime_releases`,
+	if _, err := pool.Exec(t.Context(), `WITH generation AS (
+		UPDATE olp.runtime_publication SET sequence=sequence+1 RETURNING sequence
+	) INSERT INTO olp.runtime_releases (id,sequence,sha256,snapshot,created_by)
+		SELECT $1,sequence,repeat('0',64),'{}',$2 FROM generation`,
 		fixture.generationID, fixture.ownerID); err != nil {
 		t.Fatal(err)
 	}
