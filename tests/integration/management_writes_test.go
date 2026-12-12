@@ -17,6 +17,8 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/tyk-swe/olp/internal/access"
 	"github.com/tyk-swe/olp/internal/projects"
+	"github.com/tyk-swe/olp/internal/projects/settings"
+	"github.com/tyk-swe/olp/internal/release"
 	"github.com/tyk-swe/olp/tests/harness"
 )
 
@@ -225,4 +227,48 @@ func TestConcurrentFirstUseOfAKeyForDifferentCreates(t *testing.T) {
 		(SELECT count(*) FROM olp.audit WHERE action='project.create')`).Scan(&projects, &audits); err != nil || projects != 1 || audits != 1 {
 		t.Fatalf("conflicting request persisted a change: projects=%d audits=%d error=%v", projects, audits, err)
 	}
+}
+
+func TestGuardrailPublicationLockFailureIsRetryable(t *testing.T) {
+	t.Parallel()
+	pool, _ := harness.Database(t)
+	owner, _ := keyOwner(t, pool)
+	config := pool.Config()
+	config.ConnConfig.RuntimeParams["lock_timeout"] = "100ms"
+	limited, err := pgxpool.NewWithConfig(t.Context(), config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(limited.Close)
+	client := managementHTTPAs(t, limited, owner, func(mux *http.ServeMux, server *access.Server, _ managementSecurity) {
+		settings.NewAPI(server, "", func(ctx context.Context, tx pgx.Tx, actor string) error {
+			_, err := release.Publish(ctx, tx, actor)
+			return err
+		}, nil).Register(mux)
+	})
+	etag := uuid.NewString()
+	mustExec(t, pool, "INSERT INTO olp.settings(key,value,etag,updated_by) VALUES('guardrails.stream_window_bytes','65536',$1,$2)", etag, owner)
+	held := blockedRow(t, pool, "SELECT sequence FROM olp.runtime_publication WHERE singleton=$1::text::boolean FOR UPDATE", "true")
+	write := func() apiResult {
+		return client.call(t, "PUT", "/api/v1/settings/guardrails.stream_window_bytes", `"`+etag+`"`, `{"value":"4096"}`)
+	}
+	failed := expectStatus(t, "publication contention", write(), http.StatusServiceUnavailable)
+	if !strings.Contains(string(failed.body), "/management_write_busy") || failed.retryAfter == "" {
+		t.Fatalf("retry header %q, response %s", failed.retryAfter, failed.body)
+	}
+	if err := held.Rollback(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	id := uuid.NewString()
+	mustExec(t, pool, `WITH definition AS (
+	INSERT INTO olp.guardrails(id,name,type,latest_revision_id,active_revision_id,etag,created_by)
+	VALUES($1,'invalid','builtin.keywords',$1,$1,$1,$2) RETURNING id)
+	INSERT INTO olp.guardrail_revisions(id,guardrail_id,revision,created_by,configuration,timeout_ms,on_error)
+	SELECT id,id,1,$2,'{}',100,'fail_closed' FROM definition`, id, owner)
+	invalid := expectStatus(t, "incompatible guardrail", write(), http.StatusUnprocessableEntity)
+	if !strings.Contains(string(invalid.body), `"value"`) {
+		t.Fatalf("missing setting field error: %s", invalid.body)
+	}
+	mustExec(t, pool, "UPDATE olp.guardrails SET active_revision_id=NULL WHERE id=$1", id)
+	expectStatus(t, "retry with the original version", write(), http.StatusOK)
 }

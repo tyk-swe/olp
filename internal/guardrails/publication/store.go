@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"strconv"
+	"strings"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/tyk-swe/olp/internal/guardrails"
@@ -77,7 +78,7 @@ func ReadRegistry(ctx context.Context, q database.Queryer) (*guardrails.Registry
 		return nil, err
 	}
 	if unactivated {
-		return nil, errors.New("activate referenced guardrail and policy revisions before publication")
+		return nil, &Incompatibility{Cause: errors.New("activate referenced guardrail and policy revisions before publication")}
 	}
 	definitions, err := collect(ctx, q, "SELECT "+revisionColumns+` FROM olp.guardrails g JOIN olp.guardrail_revisions v ON v.guardrail_id=g.id
  WHERE v.id=g.active_revision_id OR v.id IN (SELECT (entry->>'revision_id')::uuid FROM olp.guardrail_policy_revisions p,
@@ -115,7 +116,7 @@ func ReadRegistry(ctx context.Context, q database.Queryer) (*guardrails.Registry
 		ProjectOrganizations: index(organizations, func(o projectOrganization) (string, string) { return o.Project, o.Organization }),
 		WindowBytes:          window,
 	}
-	return r, r.Validate()
+	return r, nil
 }
 
 type projectOrganization struct{ Project, Organization string }
@@ -123,9 +124,12 @@ type projectOrganization struct{ Project, Organization string }
 func requirePublishable(ctx context.Context, q database.Queryer, definitions []guardrails.Revision) error {
 	var credentials, owners, digests, plugins []string
 	for _, d := range definitions {
+		if strings.HasPrefix(string(d.Type), "builtin.") {
+			continue
+		}
 		spec, err := guardrails.ParseRevision(d)
 		if err != nil {
-			return err
+			return &Incompatibility{Cause: err}
 		}
 		for _, id := range spec.References().IDs() {
 			credentials, owners = append(credentials, id), append(owners, d.ProjectID)
@@ -145,10 +149,10 @@ func requirePublishable(ctx context.Context, q database.Queryer, definitions []g
 		return err
 	}
 	if stray {
-		return errors.New("guardrail credential boundary mismatch")
+		return &Incompatibility{Cause: errors.New("guardrail credential boundary mismatch")}
 	}
 	if unapproved {
-		return errors.New("guardrail requires its approved confined plugin build")
+		return &Incompatibility{Cause: errors.New("guardrail requires its approved confined plugin build")}
 	}
 	return nil
 }

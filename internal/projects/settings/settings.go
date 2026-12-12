@@ -14,6 +14,7 @@ import (
 	"github.com/tyk-swe/olp/internal/access/httpkit"
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
+	"github.com/tyk-swe/olp/internal/guardrails/publication"
 	"github.com/tyk-swe/olp/internal/platform/database"
 )
 
@@ -146,7 +147,7 @@ func (a *API) store(r *http.Request, tx pgx.Tx, p authz.Principal, key, value st
 	}
 	if key == "guardrails.stream_window_bytes" && a.runtimePublisher != nil {
 		if err := a.runtimePublisher(r.Context(), tx, p.UserID()); err != nil {
-			return httpkit.Reply{}, problem.Invalid("value", "The window is incompatible with published guardrails.")
+			return httpkit.Reply{}, publication.FieldError(err, "value", "The window is incompatible with published guardrails.")
 		}
 	}
 	var data []byte
