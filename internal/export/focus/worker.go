@@ -35,8 +35,10 @@ const (
  UPDATE olp.focus_datasets fd SET dirty_version=CASE WHEN fd.dirty_version=e.version THEN 0 END
  FROM expired e WHERE fd.charge_date=e.day AND fd.delivered_at IS NOT NULL`
 
+	enabledSinkSQL = `enabled AND format='csv_gzip' AND 'focus'=ANY(streams)`
+
 	sinksSQL = `SELECT id::text,name,type,format,destination,credential_id::text,project_id::text,filter,settings,created_at
- FROM olp.export_sinks WHERE enabled AND format='csv_gzip' AND 'focus'=ANY(streams) ORDER BY id`
+ FROM olp.export_sinks WHERE ` + enabledSinkSQL + ` ORDER BY id`
 
 	dueDaysSQL = `SELECT d.day::date FROM generate_series($1::date,$2::date,'1 day') d(day)
  LEFT JOIN olp.focus_datasets fd ON fd.sink_id=$3::uuid AND fd.charge_date=d.day
@@ -160,6 +162,10 @@ func firstRetainedDay(now time.Time, usageDays int) time.Time {
 	return now.UTC().AddDate(0, 0, -usageDays).Truncate(24*time.Hour).AddDate(0, 0, 1)
 }
 
+func lastEligibleDay(now time.Time) time.Time {
+	return now.UTC().Add(-26 * time.Hour).Truncate(24 * time.Hour)
+}
+
 func (w *Worker) sinks(ctx context.Context, retained time.Time) ([]sink, error) {
 	rows, err := w.Pool.Query(ctx, sinksSQL)
 	if err != nil {
@@ -201,7 +207,7 @@ func (w *Worker) sinks(ctx context.Context, retained time.Time) ([]sink, error) 
 }
 
 func (w *Worker) deliverSink(ctx context.Context, s sink, now time.Time) (bool, error) {
-	last := now.UTC().Add(-26 * time.Hour).Truncate(24 * time.Hour)
+	last := lastEligibleDay(now)
 	if last.Before(s.first) {
 		return false, nil
 	}

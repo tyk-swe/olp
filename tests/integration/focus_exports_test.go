@@ -18,11 +18,14 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus/testutil"
 	dto "github.com/prometheus/client_model/go"
 	"github.com/tyk-swe/olp/internal/access"
 	"github.com/tyk-swe/olp/internal/export/destination"
 	"github.com/tyk-swe/olp/internal/export/focus"
 	"github.com/tyk-swe/olp/internal/platform/egress"
+	"github.com/tyk-swe/olp/internal/platform/metric"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
 	workerhealth "github.com/tyk-swe/olp/internal/platform/worker"
 	"github.com/tyk-swe/olp/internal/usage"
@@ -660,11 +663,44 @@ func TestFocusReportsUncertainBillingWithoutAddingCharges(t *testing.T) {
 	}
 }
 
+func TestFocusPendingIncludesUnclaimedDates(t *testing.T) {
+	t.Parallel()
+	pool, _ := harness.Database(t)
+	owner, _ := keyOwner(t, pool)
+	backfill, recent := uuid.NewString(), uuid.NewString()
+	cutoff := time.Date(2026, 5, 7, 2, 0, 0, 0, time.UTC)
+	mustExec(t, pool, `INSERT INTO olp.export_sinks(id,name,type,destination,streams,format,settings,enabled,etag,created_by,created_at) VALUES
+ ($1,'backfill','s3','s3://fixture/data',ARRAY['focus'],'csv_gzip',jsonb_build_object('start_date',$4::date-6),true,$1,$3,$4),
+ ($2,'recent','s3','s3://fixture/data',ARRAY['focus'],'csv_gzip','{}',true,$2,$3,$4::date-2),
+ (gen_random_uuid(),'disabled','s3','s3://fixture/data',ARRAY['focus'],'csv_gzip','{}',false,gen_random_uuid(),$3,$4::date-6)`, backfill, recent, owner, cutoff)
+	check := func(at time.Time, wantBackfill, wantRecent int) {
+		t.Helper()
+		worker := focus.Worker{Pool: pool, Now: func() time.Time { return at }}
+		collector := metric.Collector(func() []prometheus.Metric { return worker.Metrics(t.Context()) })
+		want := fmt.Sprintf(`# HELP olp_focus_pending_datasets FOCUS datasets awaiting delivery or restatement per sink.
+# TYPE olp_focus_pending_datasets gauge
+olp_focus_pending_datasets{sink="%s"} %d
+olp_focus_pending_datasets{sink="%s"} %d
+`, backfill, wantBackfill, recent, wantRecent)
+		if err := testutil.CollectAndCompare(collector, strings.NewReader(want), "olp_focus_pending_datasets"); err != nil {
+			t.Errorf("pending at %s: %v", at, err)
+		}
+	}
+	check(cutoff.Add(-time.Second), 5, 1)
+	check(cutoff, 6, 2)
+	mustExec(t, pool, `INSERT INTO olp.focus_datasets(sink_id,charge_date,delivered_at,revision,dirty_version)
+ SELECT $1,$2::date-n,now(),1,0 FROM generate_series(3,6) n`, backfill, cutoff)
+	check(cutoff, 2, 2)
+	mustExec(t, pool, `INSERT INTO olp.focus_datasets(sink_id,charge_date,last_error_code) VALUES($1,$2::date-2,'failure')`, backfill, cutoff)
+	check(cutoff, 2, 2)
+}
+
 func TestFocusHistoryAndPendingMetricsAcrossRetentionChanges(t *testing.T) {
 	t.Parallel()
 	pool, _ := harness.Database(t)
 	fixture := newUsageFixture(t, pool)
-	day := time.Now().UTC().Truncate(24*time.Hour).AddDate(0, 0, -3)
+	today := time.Now().UTC().Truncate(24 * time.Hour)
+	day := today.AddDate(0, 0, -3)
 	sink := uuid.NewString()
 	mustExec(t, pool, `INSERT INTO olp.export_sinks(id,name,type,destination,streams,format,enabled,etag,created_by,created_at) VALUES($1,'focus','s3','s3://fixture/data',ARRAY['focus'],'csv_gzip',true,$1,$2,$3::date-1)`, sink, fixture.ownerID, day)
 	mustExec(t, pool, `INSERT INTO olp.focus_dirty_days(day,version) VALUES($1,7),($1::date-1,8)`, day)
@@ -672,7 +708,7 @@ func TestFocusHistoryAndPendingMetricsAcrossRetentionChanges(t *testing.T) {
 	client := managementHTTPAs(t, pool, fixture.ownerID, func(mux *http.ServeMux, server *access.Server, security managementSecurity) {
 		focus.NewAPI(server).Register(mux)
 	})
-	worker := focus.Worker{Pool: pool, Now: time.Now}
+	worker := focus.Worker{Pool: pool, Now: func() time.Time { return today.Add(12 * time.Hour) }}
 	check := func(pending int64) {
 		t.Helper()
 		result := expectStatus(t, "list FOCUS history", client.call(t, http.MethodGet, "/api/v1/observability/sinks/"+sink+"/focus-datasets", "", ""), http.StatusOK)
@@ -696,12 +732,12 @@ func TestFocusHistoryAndPendingMetricsAcrossRetentionChanges(t *testing.T) {
 			t.Errorf("pending=%g, want %d", total, pending)
 		}
 	}
-	check(1)
+	check(3)
 	mustExec(t, pool, `INSERT INTO olp.settings(key,value,etag,updated_by) VALUES('retention.usage_days','1',gen_random_uuid(),$1) ON CONFLICT(key) DO UPDATE SET value='1'`, fixture.ownerID)
 	if _, err := worker.Pass(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	check(0)
 	mustExec(t, pool, "UPDATE olp.settings SET value='10' WHERE key='retention.usage_days'")
-	check(1)
+	check(3)
 }
