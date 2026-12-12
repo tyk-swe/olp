@@ -216,6 +216,11 @@ func (p *planningSession) selectPlan(ctx context.Context, options routing.Option
 	if x.Plan.Leg.costExcluded {
 		return plan, false, costLimitExceeded()
 	}
+	for _, decision := range plan.Decisions {
+		if !decision.Shadow && decision.Reason != nil && *decision.Reason == "route_budget_exhausted" {
+			return plan, false, (&AttemptFailure{class: classBudget, quota: quota.Route}).Fault()
+		}
+	}
 	return plan, false, selectionError(&routing.SelectionError{Code: routing.NoEligibleTargets}, p.route.Slug)
 }
 
