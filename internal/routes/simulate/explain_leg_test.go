@@ -9,10 +9,53 @@ import (
 	"github.com/google/uuid"
 	"github.com/tyk-swe/olp/internal/access"
 	"github.com/tyk-swe/olp/internal/connectors/config"
+	"github.com/tyk-swe/olp/internal/domain/ptr"
 	"github.com/tyk-swe/olp/internal/routing"
 	"github.com/tyk-swe/olp/internal/usage/rates"
 	"github.com/tyk-swe/olp/internal/usage/signals"
 )
+
+func TestExplainSharesTheNamedAttemptBudget(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name           string
+		primary, local int
+		preferences    *routing.Preferences
+	}{
+		{"named route", 1, 2, nil},
+		{"caller", 2, 2, &routing.Preferences{MaxAttempts: new(1)}},
+		{"delegated route", 2, 1, &routing.Preferences{MaxAttempts: new(2)}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			snapshot, later := contextPreviewFixture()
+			for id, provider := range snapshot.Providers {
+				provider.Slots = []routing.Slot{{ID: uuid.NewString(), Enabled: true, Weight: 1, CredentialID: new(uuid.NewString())}}
+				snapshot.Providers[id] = provider
+			}
+			later.MaxAttempts = tc.local
+			snapshot.Routes[later.Slug] = later
+			primary := later
+			primary.ID = uuid.NewString()
+			primary.RoutingID = primary.ID
+			primary.Slug, primary.MaxAttempts = "primary", tc.primary
+			primary.Selectors = []routing.Selector{{ID: "delegate", When: routing.Predicate{Operations: primary.Operations}, Route: later.Slug}}
+			snapshot.Routes[primary.Slug] = primary
+			s := NewAPI(&access.Server{}, Config{})
+			input := simulationInput{Operation: "generation", Surface: "openai", Mode: "unary", Preferences: tc.preferences}
+			m := s.newSimulation(t.Context(), snapshot, input, nil, nil)
+			m.key = func(routing.Route) (inspectionKeyContext, error) { return inspectionKeyContext{}, nil }
+			m.eligibility = func(routing.Route) (func(string) routing.Eligibility, error) { return nil, nil }
+			result, err := s.explain(m, primary.Slug)
+			if err != nil || len(result.Legs) != 2 || len(result.Legs[1].Decisions) != 2 {
+				t.Fatalf("expected two delegated decisions: %+v %v", result, err)
+			}
+			first, second := result.Legs[1].Decisions[0], result.Legs[1].Decisions[1]
+			if !first.Eligible || ptr.Value(first.Attempt) != 1 || second.Eligible || second.Attempt != nil || ptr.Value(second.Reason) != "attempt_budget_exhausted" {
+				t.Fatalf("expected one eligible attempt, got %+v", result.Legs[1].Decisions)
+			}
+		})
+	}
+}
 
 func TestExplainKeepsWeightedOrderWhenCallerCostExempt(t *testing.T) {
 	t.Parallel()

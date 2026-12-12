@@ -13,6 +13,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/domain/protocols"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
+	"github.com/tyk-swe/olp/internal/domain/ptr"
 	"github.com/tyk-swe/olp/internal/media"
 	"github.com/tyk-swe/olp/internal/providers/catalog"
 	"github.com/tyk-swe/olp/internal/routing"
@@ -95,11 +96,9 @@ func (p legPlan) prepare() (routing.PrepareCandidate, map[string]*interactionIns
 
 func (p legPlan) options(region string, prepare routing.PrepareCandidate) routing.Options {
 	preferences := p.input.Preferences
-	if p.via != "" && preferences != nil {
-		// Like the gateway, a route the request moves to keeps the caller's
-		// narrowing but not its attempt count, which the named route spent.
-		copied := *preferences
-		copied.MaxAttempts = nil
+	if p.via != "" {
+		copied := ptr.Value(preferences)
+		copied.MaxAttempts = new(min(p.sim.allowance, p.route.MaxAttempts))
 		preferences = &copied
 	}
 	now := p.sim.now
