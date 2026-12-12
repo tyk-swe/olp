@@ -68,7 +68,11 @@ it('distinguishes unavailable diagnostics from measured zeroes', async () => {
       if (new URL(request.url).pathname === '/api/v1/health/ready') {
         return json({
           status: 'degraded',
+          asynchronous_plane: 'unknown',
+          asynchronous_plane_current: false,
+          asynchronous_plane_drained: false,
           worker_tasks_stale: null,
+          worker_tasks_unknown: null,
           media_reconciliation_pending: 0,
           request_metadata_gateway_unresolved_epochs: null,
           request_metadata_consumer_pending_events: null
@@ -85,6 +89,10 @@ it('distinguishes unavailable diagnostics from measured zeroes', async () => {
       ?.nextElementSibling?.textContent?.trim();
 
   await eventually(() => expect(value('Stale task checkpoints')).toBe('Unknown'));
+  expect(value('Checkpoints')).toBe('Unknown');
+  expect(value('Last progress')).toBe('Unknown');
+  expect(value('Queues')).toBe('Unknown');
+  expect(value('Worker checkpoint')).toBe('Unknown');
   expect(value('Unresolved gateway epochs')).toBe('Unknown');
   expect(value('Pending acknowledgements')).toBe('Unknown');
   expect(value('Pending')).toBe('0');

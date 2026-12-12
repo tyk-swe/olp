@@ -25,6 +25,9 @@
     persistence
   }: { readiness: Readiness; observedAt: number; persistence: CreateQueryResult<UsageCompleteness> | null } = $props();
 
+  const missingTasks = $derived(readiness.worker_tasks_stale == null);
+  const missingConsumer = $derived(readiness.request_metadata_consumer_pending_events == null);
+
   // Ages are measured against the moment the snapshot arrived, so a paused tab
   // does not silently age every checkpoint past its threshold.
   const ages = $derived.by(() => {
@@ -110,19 +113,19 @@
   <dl class="card facts">
     {@render fact(
       'Checkpoints',
-      readiness.asynchronous_plane_current ? 'Current' : 'Behind',
-      !readiness.asynchronous_plane_current
+      missingTasks ? 'Unknown' : readiness.asynchronous_plane_current ? 'Current' : 'Behind',
+      !missingTasks && !readiness.asynchronous_plane_current
     )}
     {@render fact(
       'Queues',
-      readiness.asynchronous_plane_drained ? 'Drained' : 'Not drained',
-      !readiness.asynchronous_plane_drained
+      missingConsumer ? 'Unknown' : readiness.asynchronous_plane_drained ? 'Drained' : 'Not drained',
+      !missingConsumer && !readiness.asynchronous_plane_drained
     )}
     {@render timedFact(
       'Last progress',
       readiness.asynchronous_plane_last_progress_at,
       ages.planeProgress,
-      'No progress recorded'
+      missingTasks ? 'Unknown' : 'No progress recorded'
     )}
     {@render fact(
       'Stale task checkpoints',
@@ -198,13 +201,13 @@
       'Oldest pending event',
       readiness.request_metadata_consumer_oldest_pending_at,
       ages.metadataOldestPending,
-      readiness.request_metadata_consumer_pending_events == null ? 'Unknown' : 'None waiting'
+      missingConsumer ? 'Unknown' : 'None waiting'
     )}
     {@render timedFact(
       'Worker checkpoint',
       readiness.request_metadata_consumer_checked_at,
       ages.metadataCheckpoint,
-      'No checkpoint'
+      missingConsumer ? 'Unknown' : 'No checkpoint'
     )}
     {@render fact('Reclaimed events', count(readiness.request_metadata_reclaimed_events_total))}
     {@render fact('Recovered events', count(readiness.request_metadata_recovered_events_total))}
