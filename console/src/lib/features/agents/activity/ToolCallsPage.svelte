@@ -12,7 +12,7 @@
   import { errorMessage } from '#lib/management/http.js';
   import { projectQueries } from '#lib/domain/projects/queries.js';
   import { agentKeys } from '#lib/features/agents/agentKeys.js';
-  import { listToolCalls } from './activityApi.js';
+  import { listToolCalls, type ToolCall } from './activityApi.js';
   import ListPager from '#lib/features/agents/ListPager.svelte';
 
   let project = $state('');
@@ -25,6 +25,20 @@
     queryFn: ({ signal }) => listToolCalls(applied.project, applied.key, pagination.cursor, signal),
     placeholderData: keepPreviousData
   }));
+
+  const zeroAmount = /^0(?:\.0+)?$/;
+  function observedAmounts(call: ToolCall) {
+    if (
+      call.pricing_state === 'unpriced' &&
+      call.status === 'succeeded' &&
+      call.debit_state === 'settled' &&
+      zeroAmount.test(call.observed_cost) &&
+      zeroAmount.test(call.observed_charge)
+    ) {
+      return 'Unknown (unpriced)';
+    }
+    return `${call.observed_cost} / ${call.observed_charge}`;
+  }
 </script>
 
 <PageTitle title="Tool calls" />
@@ -105,7 +119,7 @@
       {value.unit_price ?? 'Unpriced'}
       {value.currency ?? ''}<br />{stateTitle(value.pricing_state)}
     </td>
-    <td aria-label="Observed cost and charge">{value.observed_cost} / {value.observed_charge}</td>
+    <td aria-label="Observed cost and charge">{observedAmounts(value)}</td>
     <td aria-label="Unresolved cost and charge">{value.remaining_cost} / {value.remaining_charge}</td>
     <td>{formatDate(value.started_at)}</td>
   {/snippet}
