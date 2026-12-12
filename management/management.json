@@ -45904,6 +45904,7 @@
               "enum": [
                 "guaranteed",
                 "target_dependent",
+                "uncertified",
                 "unknown"
               ]
             }

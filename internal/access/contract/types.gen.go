@@ -909,6 +909,7 @@ func (e CaptureSinkOptionType) Valid() bool {
 const (
 	CatalogCapabilitiesOperationSupportGuaranteed      CatalogCapabilitiesOperationSupport = "guaranteed"
 	CatalogCapabilitiesOperationSupportTargetDependent CatalogCapabilitiesOperationSupport = "target_dependent"
+	CatalogCapabilitiesOperationSupportUncertified     CatalogCapabilitiesOperationSupport = "uncertified"
 	CatalogCapabilitiesOperationSupportUnknown         CatalogCapabilitiesOperationSupport = "unknown"
 )
 
@@ -918,6 +919,8 @@ func (e CatalogCapabilitiesOperationSupport) Valid() bool {
 	case CatalogCapabilitiesOperationSupportGuaranteed:
 		return true
 	case CatalogCapabilitiesOperationSupportTargetDependent:
+		return true
+	case CatalogCapabilitiesOperationSupportUncertified:
 		return true
 	case CatalogCapabilitiesOperationSupportUnknown:
 		return true
