@@ -48,9 +48,11 @@
         ? 'Sends once when the key expires or reaches its rotation date within the lead time.'
         : ruleEvent === 'spend.spike'
           ? 'Sends once when a complete UTC day of project spend jumps above its recent baseline by both thresholds.'
-          : genericRule
-            ? 'Sends metadata only when the signal triggers and recovers. Cooldown repeats share one incident key.'
-            : 'A grant lapses when its provider plugin can no longer refresh it.'
+          : ruleEvent === 'report.spend'
+            ? 'Reports spending for the last complete UTC day, week, or month based on the selected period.'
+            : genericRule
+              ? 'Sends metadata only when the signal triggers and recovers. Cooldown repeats share one incident key.'
+              : 'A grant lapses when its provider plugin can no longer refresh it.'
   );
   const eventOptions = $derived(
     Object.values(notificationEvents).map((definition) => ({
