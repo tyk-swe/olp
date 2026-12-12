@@ -1,18 +1,25 @@
 import { describe, expect, it } from 'vitest';
-import {
-  aliasesToRows,
-  modelPoolsToRows,
-  parseModelTokens,
-  validateAccount,
-  validateBudget,
-  validatePool,
-  validateRoute
-} from './drafts';
+import { aliasesToRows, modelPoolsToRows, validateRoute } from '#lib/features/code-mode/routes/routeDraft.js';
+import { parseModelTokens, validateAccount, validateBudget, validatePool } from '#lib/features/code-mode/drafts.js';
 import { buildCodeDirectory, poolAdapters, poolModels } from './inventory';
 import { accountStatusBadge, routeStatusBadge, suggestRouteSlug } from './presentation';
 import { codeAccount, codePool, codeRoute } from './test/fixtures';
 
 describe('code-mode draft validation', () => {
+  it('preserves assigned weights and defaults only missing values', () => {
+    const pool = (weight: number) =>
+      validatePool({
+        projectId: 'project',
+        name: 'Weighted',
+        kind: 'shared',
+        owner: '',
+        accountIds: ['a', 'b'],
+        accountWeights: { a: weight, removed: 0 },
+        keyIds: []
+      });
+    for (const weight of [0, -1, 1.5, NaN, 2147483648]) expect(pool(weight).ok).toBe(false);
+    expect(pool(2147483647)).toMatchObject({ ok: true, value: { account_weights: { a: 2147483647, b: 1 } } });
+  });
   it('rejects a budget with neither daily nor monthly token cap', () => {
     const checked = validateBudget({
       projectId: 'project',

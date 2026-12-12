@@ -1,0 +1,175 @@
+<script lang="ts">
+  import type { Snippet } from 'svelte';
+  import Button from '#lib/components/Button.svelte';
+  import CheckField from '#lib/components/CheckField.svelte';
+  import InputField from '#lib/components/InputField.svelte';
+  import SelectField from '#lib/components/SelectField.svelte';
+  import PublicationPromptFields from './PublicationPromptFields.svelte';
+  import PublicationTools from './PublicationTools.svelte';
+  import PublicationTrustFields from './PublicationTrustFields.svelte';
+  import type { PublicationAction, PublicationEditorDraft } from './form.js';
+  import type { Publication, Revision } from './publicationApi.js';
+  import { listServers } from '#lib/features/agents/servers/serverApi.js';
+  import type { PublicationKind } from '#lib/domain/publications/api.js';
+
+  let {
+    kind,
+    current,
+    busy,
+    canPrice,
+    canManage,
+    canTrust,
+    unsaved,
+    inspected,
+    status,
+    projects,
+    servers,
+    draft = $bindable(),
+    onWrite,
+    onAbandon,
+    onChooseServer,
+    onSavePricing,
+    onAddTool,
+    onInspect
+  }: {
+    kind: PublicationKind;
+    current: Publication | null;
+    busy: boolean;
+    canPrice: boolean;
+    canManage: boolean;
+    canTrust: boolean | undefined;
+    unsaved: boolean;
+    inspected: Revision | null;
+    status: Snippet;
+    projects: readonly { id: string; name: string }[];
+    servers: Awaited<ReturnType<typeof listServers>>;
+    draft: PublicationEditorDraft;
+    onWrite: (action: PublicationAction) => void;
+    onAbandon: () => void;
+    onChooseServer: () => void;
+    onSavePricing: () => void;
+    onAddTool: (name: string) => void;
+    onInspect: () => void;
+  } = $props();
+
+  const formID = $props.id();
+
+  function changeProject() {
+    draft = { ...draft, server: null, serverID: '', pricing: null, form: { ...draft.form, tools: [] } };
+  }
+</script>
+
+<section class="card stack-card" aria-label="Publication editor">
+  <h2>{current ? 'Review publication' : 'New draft'}</h2>
+  <form
+    class="stack"
+    id={formID}
+    onsubmit={(event) => {
+      event.preventDefault();
+      void onWrite('save');
+    }}
+  >
+    <fieldset class="stack" disabled={busy || !canManage}>
+      <InputField label="Name" maxlength={100} required bind:value={draft.form.name} />
+      <SelectField
+        label="Project"
+        placeholder="Choose a project"
+        options={projects.map((project) => ({ value: project.id, label: project.name }))}
+        disabled={!!current}
+        required
+        bind:value={draft.form.project}
+        onchange={changeProject}
+      />
+
+      {#if kind === 'toolsets'}
+        <PublicationTools
+          bind:form={draft.form}
+          bind:server={draft.server}
+          bind:serverID={draft.serverID}
+          bind:pricing={draft.pricing}
+          {servers}
+          {busy}
+          {canPrice}
+          {onChooseServer}
+          {onSavePricing}
+          {onAddTool}
+        />
+      {:else if kind === 'prompts'}
+        <PublicationPromptFields bind:form={draft.form} />
+      {:else}
+        <PublicationTrustFields
+          bind:form={draft.form}
+          {canTrust}
+          bind:credential={draft.credential}
+          bind:removeCredential={draft.removeCredential}
+          bind:entraClientSecret={draft.entraClientSecret}
+        />
+      {/if}
+    </fieldset>
+  </form>
+  {#if current}
+    <div class="stack">
+      <h3>Publish</h3>
+      <p class="section-help">
+        Current revision: <code>{current.revision_id ?? 'Not published'}</code>
+      </p>
+      <div class="page-actions">
+        <Button
+          disabled={busy ||
+            !canManage ||
+            unsaved ||
+            !!draft.credential ||
+            !!draft.entraClientSecret ||
+            draft.removeCredential}
+          onclick={() => onWrite('publish')}
+        >
+          Publish saved draft
+        </Button>
+      </div>
+      {#if unsaved}<p class="inline-status">Save edits before publishing.</p>{/if}
+    </div>
+    <div class="stack">
+      <h3>Revisions</h3>
+      <InputField label="Revision UUID" disabled={busy} bind:value={draft.revisionID} />
+      <div class="page-actions">
+        <Button disabled={busy || !draft.revisionID} onclick={onInspect}>Inspect immutable revision</Button>
+        {#if kind === 'prompts'}
+          <Button disabled={busy || !canManage || !draft.revisionID || unsaved} onclick={() => onWrite('staging')}>
+            Set staging
+          </Button>
+          <Button disabled={busy || !canManage || !draft.revisionID || unsaved} onclick={() => onWrite('production')}>
+            Set production
+          </Button>
+        {/if}
+      </div>
+      {#if inspected}
+        <p class="section-help">
+          Digest: <code>{inspected.digest}</code>, labels: {inspected.labels.join(', ') || 'none'}
+        </p>
+        <pre class="code-block">{JSON.stringify(inspected.definition, null, 2)}</pre>
+      {/if}
+    </div>
+    <div class="stack">
+      <h3>Retire</h3>
+      <CheckField
+        label="Retire and revoke this publication"
+        disabled={busy || !canManage}
+        bind:checked={draft.confirmRetire}
+      />
+      <div class="page-actions">
+        <Button
+          variant="danger"
+          disabled={busy || !canManage || !draft.confirmRetire}
+          onclick={() => onWrite('retire')}
+        >
+          Confirm retirement
+        </Button>
+      </div>
+    </div>
+  {/if}
+  {@render status()}
+  <div class="form-actions is-sticky">
+    <Button variant="primary" type="submit" form={formID} disabled={busy || !canManage}>Save draft</Button>
+    <Button variant="quiet" disabled={busy} onclick={onAbandon}>Close</Button>
+  </div>
+</section>

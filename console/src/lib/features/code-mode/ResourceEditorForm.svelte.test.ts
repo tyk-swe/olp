@@ -7,7 +7,9 @@ import { authLifecycle } from '#lib/session/lifecycle.js';
 import { problem, routes, serve } from '#lib/session/test/transport.js';
 import { eventually } from '#test/eventually.js';
 import { clickButton, findButton, findControl, mountWithState, setFieldValue, submitForm } from '#test/mount.js';
-import AccountEditor from './AccountEditor.svelte';
+import AccountEditor from '#lib/features/code-mode/accounts/AccountEditor.svelte';
+import PoolEditor from './PoolEditor.svelte';
+import { codeAccount, codePool } from './test/fixtures';
 import ResourceEditorForm from './ResourceEditorForm.svelte';
 
 vi.mock('#lib/components/confirm.js', () => ({ confirmAction: vi.fn() }));
@@ -59,6 +61,43 @@ function submitButton(target: ParentNode): HTMLButtonElement | null {
 }
 
 describe('code-mode resource editor submissions', () => {
+  it('marks the invalid pool weight and sends only the corrected value', async () => {
+    const account = codeAccount({ name: 'Primary' });
+    const current = codePool({ kind: 'shared', account_ids: [account.id], account_weights: { [account.id]: 3 } });
+    const save = vi.fn(async (request: Request) => {
+      expect(await request.json()).toMatchObject({ account_weights: { [account.id]: 4 } });
+      return current;
+    });
+    serve(routes({ [`PUT /api/v1/code/pools/${current.id}`]: save }));
+    const onSaved = vi.fn(async () => undefined);
+    const { target } = mountWithState(
+      PoolEditor,
+      {
+        current,
+        projectId: current.project_id,
+        accounts: [account],
+        allowed: true,
+        onDraftChange: vi.fn(),
+        onSaved,
+        onCancel: vi.fn()
+      },
+      { attach: true }
+    );
+    const weight = findControl(target, 'Weight for Primary');
+    setFieldValue(weight, '1.5');
+    const disclosure = weight.closest('details')!;
+    disclosure.open = false;
+    submitForm(target);
+    expect(weight.getAttribute('aria-invalid')).toBe('true');
+    await eventually(() => expect(disclosure.open).toBe(true));
+    expect(document.activeElement).toBe(weight);
+    expect(save).not.toHaveBeenCalled();
+    setFieldValue(weight, '4');
+    submitForm(target);
+    await eventually(() => expect(onSaved).toHaveBeenCalledOnce());
+    expect(save).toHaveBeenCalledOnce();
+  });
+
   it('shows failed account provider lookups and allows cancelling without enabling save', async () => {
     const lookup = Promise.withResolvers<Response>();
     serve(

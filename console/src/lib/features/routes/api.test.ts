@@ -3,11 +3,11 @@ import { json, route, serve } from '#lib/session/test/transport.js';
 import {
   createRouteDraft,
   listRouteDraftPage,
-  listRouteRevisions,
-  simulateRouting,
   type CreateRouteDraftInput,
   type RouteDraftValidation
-} from './api';
+} from '#lib/features/routes/api.js';
+import { listRouteRevisions } from '#lib/features/routes/revisions/revisionApi.js';
+import { simulateRouting } from '#lib/domain/routes/simulation.js';
 
 describe('route management API', () => {
   it('loads a draft page using its cursor and exposes the next page', async () => {

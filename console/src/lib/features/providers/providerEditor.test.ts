@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { ProviderPreset } from './models';
+import type { ProviderPreset } from '#lib/features/providers/models/models.js';
 import type { Provider } from '#lib/domain/providers/api.js';
 import {
   buildCreateProviderInput,
@@ -12,7 +12,7 @@ import {
   type ProviderDraft,
   type ProviderEditValues
 } from './providerEditor';
-import { requiresProbeModel } from './providerKindSpec';
+import { requiresProbeModel } from '#lib/features/providers/configuration/providerKindSpec.js';
 import {
   activationReady,
   capabilitiesCertified,
@@ -27,7 +27,7 @@ import {
   type ProviderReadiness
 } from './providerReadiness';
 import { validateConnection } from './wizard/connectionValidation';
-import { parseManualModelNames } from './modelNames';
+import { parseManualModelNames } from '#lib/features/providers/models/modelNames.js';
 import { providerKind } from './test/fixtures';
 
 const preset: ProviderPreset = {

@@ -3,7 +3,7 @@ import { onDestroy } from 'svelte';
 import { emptyCursorHistory, resetCursor } from '#lib/listing/pagination.js';
 import type { Provider } from '#lib/domain/providers/api.js';
 import { providerKeys } from '#lib/domain/providers/providerKeys.js';
-import { getProviderCapabilityOptions, listProviderModelPage } from '../models';
+import { getProviderCapabilityOptions, listProviderModelPage } from '#lib/features/providers/models/models.js';
 import { probeProvider, type ProviderProbe } from '../providers';
 
 export type SavedProvider = ReturnType<typeof useSavedProvider>;

@@ -77,3 +77,15 @@ export async function listCredentialSlots(providerId: string, signal?: AbortSign
     })
   );
 }
+
+export type ProviderProfile = Schemas['ProviderProfile'];
+export async function listProviderProfiles(signal?: AbortSignal): Promise<ProviderProfile[]> {
+  return unwrap(await apiClient.GET('/api/v1/provider-profiles', { signal })).items;
+}
+
+export type ProviderModelInventory = Schemas['ProviderModelInventoryResponse'];
+export const listProviderModelInventory = (
+  enabled?: boolean,
+  signal?: AbortSignal
+): Promise<ProviderModelInventory[]> =>
+  collectAll((query) => apiClient.GET('/api/v1/provider-models', { params: { query: { ...query, enabled } }, signal }));

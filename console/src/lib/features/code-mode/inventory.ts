@@ -1,7 +1,11 @@
 import type { ApiKey } from '#lib/domain/api-keys/api.js';
 import type { ProjectMember } from '#lib/domain/projects/api.js';
-import { listCredentialSlots, listProviders, type ProviderSummary } from '#lib/domain/providers/api.js';
-import type { ProviderProfile } from '#lib/features/providers/providerProfiles.js';
+import {
+  listCredentialSlots,
+  listProviders,
+  type ProviderSummary,
+  type ProviderProfile
+} from '#lib/domain/providers/api.js';
 import type { CodeAccount, CodePool, CodeRoute } from '#lib/features/code-mode/api.js';
 
 type SubscriptionProfileMeta = {

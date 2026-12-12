@@ -6,10 +6,10 @@ import { eventually } from '#test/eventually.js';
 import { findControl, mountState, setFieldValue } from '#test/mount.js';
 import { listApiKeys } from '#lib/domain/api-keys/api.js';
 import { listRoutes } from '#lib/domain/routes/api.js';
-import { simulateRouting } from '#lib/features/routes/api.js';
+import { simulateRouting } from '#lib/domain/routes/simulation.js';
 import AgentResources from '#lib/features/resources/AgentResources.svelte';
 import NativeResources from '#lib/features/resources/NativeResources.svelte';
-import CostCalculator from '#lib/features/usage/CostCalculator.svelte';
+import CostCalculator from '#lib/features/usage/calculator/CostCalculator.svelte';
 import PlaygroundPage from './PlaygroundPage.svelte';
 import { PlaygroundState } from './playgroundState.svelte';
 import { playgroundTemplates } from '#lib/requestTemplates.js';
@@ -19,7 +19,7 @@ vi.mock(import('#lib/domain/routes/api.js'), async (importOriginal) => ({
   ...(await importOriginal()),
   listRoutes: vi.fn().mockResolvedValue([])
 }));
-vi.mock(import('#lib/features/routes/api.js'), async (importOriginal) => ({
+vi.mock(import('#lib/domain/routes/simulation.js'), async (importOriginal) => ({
   ...(await importOriginal()),
   simulateRouting: vi.fn().mockResolvedValue([])
 }));

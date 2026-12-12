@@ -1,10 +1,13 @@
 import { validated, type FieldErrors, type Validation } from '#lib/editing/validation.js';
-import type { ProviderKindCapability, ProviderVendor } from '#lib/domain/providers/api.js';
-import type { ExternalCredentialReference } from '../credentials';
-import { parseExternalReference } from '../externalReference';
+import type { ProviderKindCapability, ProviderVendor, ProviderProfile } from '#lib/domain/providers/api.js';
+import type { ExternalCredentialReference } from '#lib/features/providers/credentials/credentials.js';
+import { parseExternalReference } from '#lib/features/providers/credentials/externalReference.js';
 import { buildCreateProviderInput, type ProviderDraft } from '../providerEditor';
-import { requiresCredential, requiresProbeModel, showsEndpoint } from '../providerKindSpec';
-import type { ProviderProfile } from '../providerProfiles';
+import {
+  requiresCredential,
+  requiresProbeModel,
+  showsEndpoint
+} from '#lib/features/providers/configuration/providerKindSpec.js';
 import type { CreateProviderInput } from '../providers';
 
 export type ConnectionField =

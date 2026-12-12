@@ -1,4 +1,4 @@
-import { inspectionDialects } from '#lib/features/routes/inspectionDialects.js';
+import { inspectionDialects } from '#lib/features/routes/routing/inspectionDialects.js';
 import { SIMULATION_DIALECTS } from '#lib/management/enums.js';
 import type { PlaygroundOperation } from '#lib/requestTemplates.js';
 import type { InspectRoutingInput } from './api';

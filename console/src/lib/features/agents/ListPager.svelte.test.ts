@@ -3,13 +3,13 @@ import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { json, routes, serve } from '#lib/session/test/transport.js';
 import { eventually } from '#test/eventually.js';
 import { clickButton, findButton, mountWithState, submitForm } from '#test/mount.js';
-import DelegationsPage from './DelegationsPage.svelte';
-import ExposurePage from './ExposurePage.svelte';
-import InvestigationsPage from './InvestigationsPage.svelte';
-import RunDetailPage from './RunDetailPage.svelte';
-import RunsPage from './RunsPage.svelte';
-import TasksPage from './TasksPage.svelte';
-import ToolCallsPage from './ToolCallsPage.svelte';
+import DelegationsPage from '#lib/features/agents/activity/DelegationsPage.svelte';
+import ExposurePage from '#lib/features/agents/activity/ExposurePage.svelte';
+import InvestigationsPage from '#lib/features/agents/investigations/InvestigationsPage.svelte';
+import RunDetailPage from '#lib/features/agents/activity/RunDetailPage.svelte';
+import RunsPage from '#lib/features/agents/activity/RunsPage.svelte';
+import TasksPage from '#lib/features/agents/activity/TasksPage.svelte';
+import ToolCallsPage from '#lib/features/agents/activity/ToolCallsPage.svelte';
 
 vi.mock('$app/state', () => ({ page: { url: new URL('http://localhost/activity') } }));
 

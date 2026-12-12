@@ -1,0 +1,207 @@
+<script lang="ts">
+  import ScrollTable from '#lib/components/ScrollTable.svelte';
+  import EmptyState from '#lib/components/EmptyState.svelte';
+  import UsageChart from './UsageChart.svelte';
+  import UnpricedBreakdown from './UnpricedBreakdown.svelte';
+  import { presentEstimate } from './estimatePresentation.js';
+  import { formatCompact, formatCost } from '#lib/format.js';
+  import { usageSummary, usageSeries, usageBreakdown } from '#lib/features/usage/usage.js';
+  import { dimensionLabels, type UsageState } from './usageState.js';
+
+  type Report = {
+    summary: Awaited<ReturnType<typeof usageSummary>>;
+    points: Awaited<ReturnType<typeof usageSeries>>['items'];
+    breakdown: Awaited<ReturnType<typeof usageBreakdown>>['items'];
+  };
+
+  let { report, applied }: { report: Pick<Report, 'summary' | 'points' | 'breakdown'>; applied: UsageState } = $props();
+
+  const estimate = $derived(presentEstimate(report.summary));
+  const dimensionLabel = $derived(dimensionLabels[applied.dimension]);
+</script>
+
+<section class="metric-grid usage-metrics" aria-label="Usage summary">
+  <article class="card metric-card">
+    <p>Requests</p>
+    <strong>{formatCompact(report.summary.request_count)}</strong>
+  </article>
+  <article class="card metric-card">
+    <p>Input / output tokens</p>
+    <strong>
+      {formatCompact(report.summary.input_tokens)} / {formatCompact(report.summary.output_tokens)}
+    </strong>
+  </article>
+  <article class="card metric-card">
+    <p>Cached input tokens</p>
+    <strong>{formatCompact(report.summary.cached_input_tokens)}</strong>
+  </article>
+  <article class="card metric-card">
+    <p>Cache write tokens</p>
+    <strong>{formatCompact(report.summary.cache_write_input_tokens)}</strong>
+    <small>
+      5m {formatCompact(report.summary.cache_write_5m_input_tokens)} · 1h {formatCompact(
+        report.summary.cache_write_1h_input_tokens
+      )}
+    </small>
+  </article>
+  <article class="card metric-card">
+    <p>Audio / image tokens</p>
+    <strong>
+      {formatCompact(report.summary.audio_input_tokens)} · {formatCompact(report.summary.image_input_tokens)}
+    </strong>
+    <small>
+      Audio and image input. Output {formatCompact(report.summary.audio_output_tokens)} · {formatCompact(
+        report.summary.image_output_tokens
+      )}
+    </small>
+  </article>
+  <article class="card metric-card">
+    <p>Media units</p>
+    <strong>{formatCompact(report.summary.media_units)}</strong>
+  </article>
+  <article class="card metric-card">
+    <p>Allocated commitment</p>
+    <strong>
+      {formatCost(report.summary.allocated_commitment, report.summary.currency)}
+    </strong>
+    <small> Share of provisioned capacity, priced at zero above and spread across the period's committed usage. </small>
+  </article>
+  <article class="card metric-card">
+    <p>Charge</p>
+    <strong class:unpriced={report.summary.charge == null}>
+      {formatCost(report.summary.charge, report.summary.currency)}
+    </strong>
+    <small> What consumers pay under the rate card. Same as cost when no card applies. </small>
+    {#if report.summary.uncharged_attempt_count > 0}<span class="badge warning">
+        {report.summary.uncharged_attempt_count} uncharged
+      </span>{/if}
+  </article>
+  <article class="card metric-card">
+    <p>Estimated cost</p>
+    <strong class:unpriced={report.summary.estimated_cost == null}>
+      {formatCost(report.summary.estimated_cost, report.summary.currency)}
+    </strong>
+    <small> Estimate from recorded, priced usage, not an upstream invoice. Check delivery and coverage above. </small>
+  </article>
+  <article class="card metric-card">
+    <p>Input estimate error</p>
+    <strong>{estimate.error}</strong>
+    <small>
+      {estimate.note}{#if estimate.hasSample}
+        {estimate.comparison} estimated / reported input across {estimate.sample}
+        that had both.{/if}
+    </small>
+  </article>
+</section>
+
+<UsageChart
+  points={report.points}
+  granularity={applied.granularity}
+  title={applied.granularity === 'day' ? 'Requests per day' : 'Requests per hour'}
+/>
+
+<UnpricedBreakdown filters={applied.filters} />
+
+<section class="section" aria-labelledby="breakdown-title">
+  <div class="section-heading">
+    <h2 id="breakdown-title">
+      {dimensionLabel} breakdown{applied.dimension === 'attribution'
+        ? ` (${applied.filters.attribution_key ?? ''})`
+        : ''}
+    </h2>
+    <span class="badge">Top {report.breakdown.length}</span>
+  </div>
+  {#if report.breakdown.length === 0}
+    <EmptyState title="No usage in this time range">Try a wider date range or fewer filters.</EmptyState>
+  {:else}
+    <ScrollTable label="Usage breakdown">
+      <table class="data-table">
+        <caption class="sr-only">
+          Usage breakdown by {dimensionLabel}
+        </caption>
+        <thead>
+          <tr>
+            <th scope="col">{dimensionLabel}</th>
+            <th scope="col" class="num">Requests</th>
+            <th scope="col" class="num">Input tokens</th>
+            <th scope="col" class="num">Cached input</th>
+            <th scope="col" class="num">Cache write</th>
+            <th scope="col" class="num">Output tokens</th>
+            <th scope="col" class="num">Audio tokens</th>
+            <th scope="col" class="num">Image tokens</th>
+            <th scope="col" class="num">Allocated commitment</th>
+            <th scope="col" class="num">Estimated / reported input</th>
+            <th scope="col" class="num">Estimate error</th>
+            <th scope="col" class="num">Estimated cost</th>
+            <th scope="col" class="num">Charge</th>
+            <th scope="col">Completeness</th>
+          </tr>
+        </thead>
+        <tbody>
+          {#each report.breakdown as row (row.dimension)}
+            {@const rowEstimate = presentEstimate(row)}
+            <tr>
+              <td><strong>{row.dimension}</strong></td>
+              <td class="num">{formatCompact(row.request_count)}</td>
+              <td class="num">{formatCompact(row.input_tokens)}</td>
+              <td class="num">{formatCompact(row.cached_input_tokens)}</td>
+              <td class="num">{formatCompact(row.cache_write_input_tokens)}</td>
+              <td class="num">{formatCompact(row.output_tokens)}</td>
+              <td class="num">
+                {formatCompact(row.audio_input_tokens)} / {formatCompact(row.audio_output_tokens)}
+              </td>
+              <td class="num">
+                {formatCompact(row.image_input_tokens)} / {formatCompact(row.image_output_tokens)}
+              </td>
+              <td class="num">
+                {formatCost(row.allocated_commitment, row.currency)}
+              </td>
+              <td class="num">{rowEstimate.comparison}</td>
+              <td class="num">{rowEstimate.error}</td>
+              <td class="num">
+                {formatCost(row.estimated_cost, row.currency)}
+              </td>
+              <td class="num">
+                {formatCost(row.charge, row.currency)}{#if row.uncharged_attempt_count > 0}
+                  <span class="badge warning">
+                    {row.uncharged_attempt_count}
+                  </span>
+                {/if}
+              </td>
+              <td>
+                {#if row.incomplete_count > 0}
+                  <span class="badge danger">
+                    {row.incomplete_count} incomplete
+                  </span>
+                {:else if row.unpriced_count > 0}
+                  <span class="badge warning">
+                    {row.unpriced_count} unpriced
+                  </span>
+                {:else}
+                  <span class="badge success">Complete</span>
+                {/if}
+              </td>
+            </tr>
+          {/each}
+        </tbody>
+      </table>
+    </ScrollTable>
+  {/if}
+</section>
+
+<style>
+  @media (min-width: 64.0625rem) {
+    .metric-grid.usage-metrics {
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+    }
+  }
+  .usage-metrics small {
+    display: block;
+    margin-top: 0.5rem;
+    color: var(--foreground-muted);
+    font-size: var(--text-caption);
+  }
+  .unpriced {
+    color: var(--warning);
+  }
+</style>

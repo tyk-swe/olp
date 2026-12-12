@@ -1,8 +1,23 @@
 import { queryOptions } from '@tanstack/svelte-query';
-import { getProvider, listProviderCredentials, listProviderKinds, listProviderVendors, listProviders } from './api.js';
+import {
+  listProviderProfiles,
+  listProviderModelInventory,
+  getProvider,
+  listProviderCredentials,
+  listProviderKinds,
+  listProviderVendors,
+  listProviders
+} from './api.js';
 import { providerKeys } from './providerKeys.js';
 
 export const providerQueries = {
+  profiles: () =>
+    queryOptions({ queryKey: providerKeys.profiles(), queryFn: ({ signal }) => listProviderProfiles(signal) }),
+  enabledModels: () =>
+    queryOptions({
+      queryKey: providerKeys.enabledModels(),
+      queryFn: ({ signal }) => listProviderModelInventory(true, signal)
+    }),
   all: () => queryOptions({ queryKey: providerKeys.all(), queryFn: ({ signal }) => listProviders(signal) }),
   kinds: () => queryOptions({ queryKey: providerKeys.kinds(), queryFn: ({ signal }) => listProviderKinds(signal) }),
   vendors: () =>

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import InvestigationNewPage from '#lib/features/agents/InvestigationNewPage.svelte';
+  import InvestigationNewPage from '#lib/features/agents/investigations/InvestigationNewPage.svelte';
 </script>
 
 <InvestigationNewPage />

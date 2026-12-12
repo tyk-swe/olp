@@ -5,27 +5,26 @@ import { codeAccount } from './test/fixtures';
 import {
   accountStatusBadge,
   adapterLabel,
-  allowanceChargeSummary,
   allowanceShortSummary,
   allowanceWindowSummary,
   clientLabel,
   cooldownSummary,
   extraUsageAdapterFor,
   extraUsageLabel,
-  extraUsageValue,
   providerProfilePending,
-  showsExtraUsage,
   mutationError,
-  nativeModels,
   nextMonthlyReset,
+  tokenCount
+} from '#lib/features/code-mode/presentation.js';
+import {
+  allowanceChargeSummary,
   recoveryReasonLabel,
   refusalAdvice,
   reservationLabel,
-  tokenCount,
-  tokenLimit,
   utcWindowStart,
   usageCertaintyLabel
-} from './presentation';
+} from '#lib/features/code-mode/diagnostics/activityPresentation.js';
+import { extraUsageValue, showsExtraUsage, nativeModels, tokenLimit } from '#lib/features/code-mode/drafts.js';
 
 const attempt: CodeAttempt = {
   id: '10000000-0000-4000-8000-000000000001',

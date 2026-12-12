@@ -1,5 +1,5 @@
 import type { components } from '#lib/management/schema.js';
-import type { RouteTemplate } from '../api';
+import type { RouteTemplate } from '#lib/features/routes/templates/templateApi.js';
 
 export function routeTemplate(overrides: Partial<RouteTemplate> = {}): RouteTemplate {
   return {

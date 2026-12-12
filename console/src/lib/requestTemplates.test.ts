@@ -4,7 +4,7 @@ import {
   nativeOperationRequest,
   publicNativeOperations
 } from '#lib/features/playground/nativeOperation.js';
-import { inspectionDialects } from '#lib/features/routes/inspectionDialects.js';
+import { inspectionDialects } from '#lib/features/routes/routing/inspectionDialects.js';
 import { playgroundTemplates } from './requestTemplates.js';
 
 describe('playground examples', () => {

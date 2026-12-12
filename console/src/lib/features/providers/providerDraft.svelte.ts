@@ -1,4 +1,7 @@
-import { ConfigurationDraft, type ConfigurationPatch } from './configurationDraft.svelte';
+import {
+  ConfigurationDraft,
+  type ConfigurationPatch
+} from '#lib/features/providers/configuration/configurationDraft.svelte.js';
 import type { NativePath, NativeValue } from '#lib/nativeJson.js';
 import type { ProviderAuthMode } from './providers';
 import type { Provider, ProviderKind } from '#lib/domain/providers/api.js';

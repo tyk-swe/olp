@@ -4,7 +4,7 @@
   import { formatInteger, stateLabel, stateTitle } from '#lib/format.js';
   import { metadataFacts } from '#lib/features/providers/provider-models/modelMetadata.js';
   import { lifecycleNotice } from '#lib/features/providers/provider-models/lifecycle.js';
-  import type { ProviderModelInventory } from '#lib/features/providers/models.js';
+  import type { ProviderModelInventory } from '#lib/domain/providers/api.js';
 
   let {
     inventory,

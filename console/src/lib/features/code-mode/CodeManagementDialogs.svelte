@@ -6,12 +6,12 @@
   import { confirmDiscardChanges } from '#lib/editing/unsavedChanges.js';
   import { errorMessage } from '#lib/management/http.js';
   import type { CodeAccount, CodePool, CodeRoute } from '#lib/features/code-mode/api.js';
-  import AccountDetailDialog from './AccountDetailDialog.svelte';
-  import ClientSetupDialog from './ClientSetupDialog.svelte';
+  import AccountDetailDialog from '#lib/features/code-mode/accounts/AccountDetailDialog.svelte';
+  import ClientSetupDialog from '#lib/features/code-mode/clients/ClientSetupDialog.svelte';
   import type { CodeDirectory } from './inventory';
   import type { CodeEditing, PaidTargetOption } from './presentation';
   import ResourceEditor from './ResourceEditor.svelte';
-  import RouteRevisions from './RouteRevisions.svelte';
+  import RouteRevisions from '#lib/features/code-mode/routes/RouteRevisions.svelte';
 
   let {
     editing,

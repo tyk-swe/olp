@@ -5,9 +5,9 @@ import { projectKeys } from '#lib/domain/projects/projectKeys.js';
 import { json, serve } from '#lib/session/test/transport.js';
 import { eventually } from '#test/eventually.js';
 import { findControl, mountWithState, setFieldValue, submitForm } from '#test/mount.js';
-import InvestigationsPage from './InvestigationsPage.svelte';
-import RunsPage from './RunsPage.svelte';
-import TasksPage from './TasksPage.svelte';
+import InvestigationsPage from '#lib/features/agents/investigations/InvestigationsPage.svelte';
+import RunsPage from '#lib/features/agents/activity/RunsPage.svelte';
+import TasksPage from '#lib/features/agents/activity/TasksPage.svelte';
 
 const options = { configureClient: (client: QueryClient) => client.setDefaultOptions({ queries: { retry: false } }) };
 

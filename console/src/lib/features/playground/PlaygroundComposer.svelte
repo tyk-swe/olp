@@ -1,5 +1,5 @@
 <script lang="ts">
-  import RoutingPreferencesForm from '#lib/features/routes/RoutingPreferencesForm.svelte';
+  import RoutingPreferencesForm from '#lib/features/routes/routing/RoutingPreferencesForm.svelte';
   import Button from '#lib/components/Button.svelte';
   import CheckField from '#lib/components/CheckField.svelte';
   import FormActions from '#lib/components/FormActions.svelte';

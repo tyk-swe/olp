@@ -1,6 +1,6 @@
 <script lang="ts">
   import CodeManagement from './CodeManagement.svelte';
-  import CodeDiagnostics from './CodeDiagnostics.svelte';
+  import CodeDiagnostics from '#lib/features/code-mode/diagnostics/CodeDiagnostics.svelte';
   import { useCodeModeContext } from './codeModeState.svelte';
   import type { CodeManagementKind } from './sections';
 

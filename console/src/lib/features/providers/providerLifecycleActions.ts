@@ -10,7 +10,7 @@ import {
   restoreProviderAsDraft,
   updateProvider
 } from './providers';
-import type { ProviderModelPage } from './models';
+import type { ProviderModelPage } from '#lib/features/providers/models/models.js';
 import { buildUpdateProviderInput, type ProviderEditValues } from './providerEditor';
 import { disableNotice, probeSummary } from './providerReadiness';
 import { activationReceipt, followUpReceipt, type ProviderWrite } from './providerWrite';

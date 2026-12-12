@@ -1,5 +1,5 @@
-import type { Publication } from '../publicationApi';
-import type { MCPCatalogPreview, MCPServer } from '../serverApi';
+import type { Publication } from '#lib/features/agents/publications/publicationApi.js';
+import type { MCPCatalogPreview, MCPServer } from '#lib/features/agents/servers/serverApi.js';
 
 export const fixtureId = '0192cf87-d4ab-7f2e-a8b1-c2d3e4f50607';
 

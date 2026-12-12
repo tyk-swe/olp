@@ -1,9 +1,15 @@
 import type { components } from '#lib/management/schema.js';
 import { apiClient } from '#lib/session/client.js';
-import { ensureOk, unwrap, unwrapPage, createHeaders, ifMatch, mutationHeaders } from '#lib/management/http.js';
-import { ROUTE_PAGE_SIZE, ROUTE_REVISION_PAGE_SIZE } from '#lib/management/pageSizes.js';
-import { collectAll, collectCursorPages } from '#lib/management/pagination.js';
-import { type CursorPage } from '#lib/management/http.js';
+import {
+  ensureOk,
+  unwrap,
+  unwrapPage,
+  createHeaders,
+  ifMatch,
+  mutationHeaders,
+  type CursorPage
+} from '#lib/management/http.js';
+import { ROUTE_PAGE_SIZE } from '#lib/management/pageSizes.js';
 
 type Schemas = components['schemas'];
 
@@ -15,9 +21,6 @@ export type RouteSimulation = Schemas['RouteSimulationResponse'];
 export type RouteSimulationInput = Schemas['SimulateRouteRequest'];
 export type RouteFixtureReport = Schemas['RouteFixtureReport'];
 export type RouteFixturePlan = Schemas['RouteFixturePlan'];
-export type RouteRevision = Schemas['RouteRevisionResponse'];
-export type RouteRevisionDiff = Schemas['RouteRevisionDiffResponse'];
-export type RouteDetail = Schemas['RouteDetailResponse'];
 export type RouteActivation = Schemas['RouteActivationResponse'];
 export type RouteRetire = Schemas['RouteRetireResponse'];
 
@@ -73,84 +76,6 @@ export async function checkRouteFixtures(id: string, file: File): Promise<RouteF
   );
 }
 
-export type RoutingDecision = Schemas['RoutingDecision'];
-export type RoutingPreferences = Schemas['RoutingPreferences'];
-export type RoutingPolicy = Schemas['RoutingPolicy'];
-export type RoutingPolicyResource = Schemas['PolicyResponse'];
-export type RoutingPolicyScope = 'installation' | 'route-draft' | 'api-key';
-
-export async function getRoutingPolicy(
-  scope: RoutingPolicyScope,
-  id: string,
-  signal?: AbortSignal
-): Promise<RoutingPolicyResource> {
-  return unwrap(
-    await apiClient.GET('/api/v1/routing-policies/{scope}/{id}', { params: { path: { scope, id } }, signal })
-  );
-}
-
-export async function replaceRoutingPolicy(
-  scope: RoutingPolicyScope,
-  id: string,
-  etag: string,
-  body: RoutingPolicy,
-  requestId: string
-): Promise<RoutingPolicyResource> {
-  return unwrap(
-    await apiClient.PUT('/api/v1/routing-policies/{scope}/{id}', {
-      params: { path: { scope, id }, header: mutationHeaders(etag, requestId) },
-      body
-    })
-  );
-}
-
-export type RoutingSimulationInput = {
-  route: string;
-  surface: Schemas['Surface'];
-  mode: Schemas['TransportMode'];
-  preferences?: RoutingPreferences;
-  /** Overrides the counted estimate and the reply bound the request names. */
-  estimatedInputTokens?: number | null;
-  maxOutputTokensOverride?: number | null;
-};
-
-/**
- * Explains routing against the published runtime without spending a provider
- * call, which is what separates this from the playground. The endpoint accepts
- * OLP's canonical operation envelope rather than a console request shape, and
- * the generated contract types that field as an open object, so the envelope is
- * assembled here and nowhere else, and `api.test.ts` pins its shape. The
- * envelope is a generation request because that is what the playground
- * composes; a route that serves only another operation will report no
- * eligible attempt.
- */
-export async function simulateRouting(input: RoutingSimulationInput, signal?: AbortSignal): Promise<RoutingDecision[]> {
-  const operation: Schemas['SimulationRequest']['operation'] = {
-    operation: 'generation',
-    request: {
-      route: input.route,
-      messages: [{ role: 'user', content: [{ type: 'text', text: 'Hello' }] }],
-      parameters: { stream: false },
-      tools: []
-    }
-  };
-  return unwrap(
-    await apiClient.POST('/api/v1/routing/simulate', {
-      body: {
-        operation,
-        surface: input.surface,
-        mode: input.mode,
-        preferences: input.preferences,
-        api_key_id: null,
-        seed: '',
-        estimated_input_tokens: input.estimatedInputTokens ?? null,
-        max_output_tokens: input.maxOutputTokensOverride ?? null
-      },
-      signal
-    })
-  );
-}
-
 export async function validateRoute(draft: RouteDraft): Promise<RouteDraftValidation> {
   return unwrap(
     await apiClient.POST('/api/v1/route-drafts/{draft_id}/validate', {
@@ -177,83 +102,3 @@ export async function retireRoute(routeID: string, etag: string, requestId: stri
     })
   );
 }
-
-export async function getRoute(routeId: string, signal?: AbortSignal): Promise<RouteDetail> {
-  return unwrap(await apiClient.GET('/api/v1/routes/{route_id}', { params: { path: { route_id: routeId } }, signal }));
-}
-
-export async function listRouteRevisions(routeId: string, signal?: AbortSignal): Promise<RouteRevision[]> {
-  return collectCursorPages((cursor) => listRouteRevisionPage(routeId, cursor, signal));
-}
-
-async function listRouteRevisionPage(
-  routeId: string,
-  cursor?: string,
-  signal?: AbortSignal
-): Promise<CursorPage<RouteRevision>> {
-  return unwrapPage(
-    await apiClient.GET('/api/v1/routes/{route_id}/revisions', {
-      params: { path: { route_id: routeId }, query: { cursor, limit: ROUTE_REVISION_PAGE_SIZE } },
-      signal
-    })
-  );
-}
-
-export async function diffRouteRevisions(
-  routeId: string,
-  from: string,
-  to: string,
-  signal?: AbortSignal
-): Promise<RouteRevisionDiff> {
-  return unwrap(
-    await apiClient.GET('/api/v1/routes/{route_id}/revisions/diff', {
-      params: { path: { route_id: routeId }, query: { from, to } },
-      signal
-    })
-  );
-}
-
-export async function restoreRouteRevision(
-  routeId: string,
-  revisionId: string,
-  requestId: string
-): Promise<RouteDraft> {
-  return unwrap(
-    await apiClient.POST('/api/v1/routes/{route_id}/revisions/{revision_id}/restore-as-draft', {
-      params: { path: { route_id: routeId, revision_id: revisionId }, header: createHeaders(requestId) }
-    })
-  );
-}
-
-export type RouteTemplate = Schemas['RouteTemplateResponse'];
-export type TemplateInput = Schemas['RouteTemplateRequest'];
-export const listTemplates = (signal?: AbortSignal) =>
-  collectAll((query) => apiClient.GET('/api/v1/route-templates', { params: { query }, signal }));
-export const getTemplate = async (id: string, signal?: AbortSignal) =>
-  unwrap(
-    await apiClient.GET('/api/v1/route-templates/{template_id}', { params: { path: { template_id: id } }, signal })
-  );
-export async function saveTemplate(current: RouteTemplate | null, body: TemplateInput, requestId: string) {
-  if (!current)
-    return unwrap(
-      await apiClient.POST('/api/v1/route-templates', { body, params: { header: createHeaders(requestId) } })
-    );
-  return unwrap(
-    await apiClient.PUT('/api/v1/route-templates/{template_id}', {
-      body,
-      params: { path: { template_id: current.id }, header: ifMatch(current.etag) }
-    })
-  );
-}
-export const deleteTemplate = async (value: RouteTemplate) =>
-  ensureOk(
-    await apiClient.DELETE('/api/v1/route-templates/{template_id}', {
-      params: { path: { template_id: value.id }, header: ifMatch(value.etag) }
-    })
-  );
-export const applyTemplate = async (value: Pick<RouteTemplate, 'id' | 'etag'>, requestId: string) =>
-  unwrap(
-    await apiClient.POST('/api/v1/route-templates/{template_id}/apply', {
-      params: { path: { template_id: value.id }, header: mutationHeaders(value.etag, requestId) }
-    })
-  );

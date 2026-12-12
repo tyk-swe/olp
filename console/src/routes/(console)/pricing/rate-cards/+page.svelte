@@ -1,5 +1,5 @@
 <script lang="ts">
-  import RateCardsPanel from '#lib/features/usage/RateCardsPanel.svelte';
+  import RateCardsPanel from '#lib/features/usage/pricing/RateCardsPanel.svelte';
 </script>
 
 <RateCardsPanel />

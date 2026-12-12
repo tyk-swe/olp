@@ -1,5 +1,5 @@
 <script lang="ts">
-  import TasksPage from '#lib/features/agents/TasksPage.svelte';
+  import TasksPage from '#lib/features/agents/activity/TasksPage.svelte';
 </script>
 
 <TasksPage />

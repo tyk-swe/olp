@@ -1,14 +1,13 @@
 import { createQuery, useQueryClient } from '@tanstack/svelte-query';
 import type { QueryClient } from '@tanstack/svelte-query';
 import { useMutationIntent, usePrincipalLifetime } from '#lib/editing/mutationIntent.svelte.js';
-import type { Provider, ProviderKindCapability, ProviderVendor } from '#lib/domain/providers/api.js';
+import type { Provider, ProviderKindCapability, ProviderVendor, ProviderProfile } from '#lib/domain/providers/api.js';
 import { providerKeys } from '#lib/domain/providers/providerKeys.js';
 import { providerQueries } from '#lib/domain/providers/queries.js';
 import { useRole } from '#lib/session/useRole.svelte.js';
-import { GrantEnrollmentState } from '../grantEnrollment.svelte';
+import { GrantEnrollmentState } from '#lib/features/providers/credentials/grantEnrollment.svelte.js';
 import { refreshProviderReceipt } from '../providerChanges';
 import type { ProviderDraft } from '../providerEditor';
-import type { ProviderProfile } from '../providerProfiles';
 import {
   isLiveGrant,
   resolveConnectionProgress,

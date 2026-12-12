@@ -10,7 +10,7 @@ import {
   setProviderModel,
   type CapabilityCertification,
   type CapabilityDeclaration
-} from '../models';
+} from '#lib/features/providers/models/models.js';
 import { validateModelNames } from '../providerEditor';
 import { certificationPrerequisiteReady } from '../providerReadiness';
 import type { WizardOperation } from './operation.svelte';
