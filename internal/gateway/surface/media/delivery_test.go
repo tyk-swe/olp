@@ -2,6 +2,7 @@ package media
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 	"log/slog"
 	"net/http"
@@ -19,6 +20,7 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
 	"github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/media"
+	"github.com/tyk-swe/olp/internal/media/jobs"
 	"github.com/tyk-swe/olp/internal/platform/egress"
 	"github.com/tyk-swe/olp/internal/release"
 	"github.com/tyk-swe/olp/internal/routing"
@@ -131,6 +133,27 @@ func (c *captureSink) last(t *testing.T) events.Envelope {
 		t.Fatal("expected a terminal envelope")
 	}
 	return c.envs[len(c.envs)-1]
+}
+
+func TestStoredVideoListKeepsFailureCode(t *testing.T) {
+	t.Parallel()
+	const code = "cancelled"
+	job := mediaJobResult(&jobs.Record{ID: "local", RouteSlug: "studio", State: jobs.Failed, ErrorClass: new(code)})
+	body, failure := media.EncodeVideoListResponse(&media.VideoListResult{Jobs: []media.VideoJobResult{job}})
+	if failure != nil {
+		t.Fatal(failure)
+	}
+	var list struct {
+		Data []struct {
+			Error struct{ Code, Message string }
+		}
+	}
+	if err := json.Unmarshal(body, &list); err != nil || len(list.Data) != 1 {
+		t.Fatalf("unexpected video list = %s (%v)", body, err)
+	}
+	if got := list.Data[0].Error; got.Code != code || got.Message != code {
+		t.Fatalf("video list = %s, want stored failure code %q", body, code)
+	}
 }
 
 func TestStoredVideoResponsesKeepFailedAttemptsUncommitted(t *testing.T) {
