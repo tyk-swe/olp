@@ -570,6 +570,59 @@ func TestPromotionVerifiesThePublishedAgentCard(t *testing.T) {
 	if got := requests.Load(); got != 4 {
 		t.Errorf("changed definitions sent %d total card requests, want 4", got)
 	}
+
+	ready := s.Want(owner, "GET", agentPath, nil, nil, http.StatusOK)
+	publish := harness.Idempotent(harness.ETag(ready))
+	published := s.Want(owner, "POST", agentPath+"/publish", nil, publish, http.StatusOK)
+	calls, releases := requests.Load(), releaseCount(s, owner)
+	unavailable.Store(true)
+	replayed := s.Want(owner, "POST", agentPath+"/publish", nil, publish, http.StatusOK)
+	if !reflect.DeepEqual(replayed, published) || requests.Load() != calls || releaseCount(s, owner) != releases {
+		t.Fatal("retrying an agent publication changed the reply, fetched the card or published again")
+	}
+}
+
+func TestPromotionAppliesOrganizationGuardrailsToExistingProject(t *testing.T) {
+	t.Parallel()
+	s := startService(t)
+	owner := s.Owner()
+	create := func(path string, body map[string]any) map[string]any {
+		t.Helper()
+		return s.Want(owner, "POST", "/api/v1/"+path, body, harness.Idempotent(), http.StatusCreated)
+	}
+	org := create("organizations", map[string]any{"name": "group"})
+	controls := create("organizations/"+text(org, "id")+"/projects", map[string]any{"name": "controls"})
+	project := text(create("projects", map[string]any{"name": "serving"}), "id")
+	provider := s.activeProvider(owner, "provider", newVendor(t).URL, project)
+	slug := uniqueName("guarded")
+	s.publishedRoute(owner, slug, provider, project)
+	key := create("api-keys", map[string]any{"name": "inference", "scopes": []string{"inference"}, "project_id": project})
+	caller := &harness.Caller{Name: "inference", Token: text(key, "secret")}
+	definition := create("guardrails", map[string]any{
+		"name": "keywords", "type": "builtin.keywords", "project_id": controls["id"], "configuration": map[string]any{"words": []string{"forbidden"}},
+	})
+	s.Want(owner, "POST", "/api/v1/guardrails/"+text(definition, "id")+"/activate", map[string]any{"revision_id": definition["revision_id"]}, harness.Idempotent(harness.ETag(definition)), http.StatusNoContent)
+	entry := map[string]any{"guardrail_id": definition["id"], "revision_id": definition["revision_id"], "phase": "input", "action": "block"}
+	policy := create("guardrail-policies", map[string]any{"name": "policy", "project_id": controls["id"], "entries": []any{entry}})
+	s.Want(owner, "POST", "/api/v1/guardrail-policies/"+text(policy, "policy_id")+"/activate", map[string]any{"revision_id": policy["revision_id"]}, harness.Idempotent(harness.ETag(policy)), http.StatusNoContent)
+	create("guardrail-attachments", map[string]any{"scope": "organization", "scope_id": org["id"], "policy_revision_id": policy["revision_id"], "order": 0})
+	request := map[string]any{"model": slug, "messages": []any{map[string]any{"role": "user", "content": "forbidden"}}}
+	s.Eventually("unassigned project", 15*time.Second, func() (bool, string) {
+		status, raw := s.Do(caller, "POST", "/v1/chat/completions", request, nil)
+		return status == http.StatusOK, describe(status, raw)
+	})
+	assign := map[string]any{"document": map[string]any{"api_version": "openllmproxy.dev/config/v2", "projects": []map[string]string{{"name": "serving", "organization": "group"}}}}
+	before := releaseCount(s, owner)
+	for range 2 {
+		s.Want(owner, "POST", "/api/v1/configuration/apply", assign, harness.Idempotent(), http.StatusOK)
+		if got := releaseCount(s, owner); got != before+1 {
+			t.Fatalf("project assignment and repeat created %d releases, want one", got-before)
+		}
+	}
+	s.Eventually("organization guardrail", 15*time.Second, func() (bool, string) {
+		status, raw := s.Do(caller, "POST", "/v1/chat/completions", request, nil)
+		return status == http.StatusBadRequest && strings.Contains(string(raw), "guardrail_blocked"), describe(status, raw)
+	})
 }
 
 func TestPromotionPreservesDraftEditsMadeAfterReview(t *testing.T) {

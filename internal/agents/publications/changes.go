@@ -99,34 +99,30 @@ func (s *Server) apply(r *http.Request, tx pgx.Tx, p authz.Principal, current *a
 }
 func (s *Server) publishAgent(r *http.Request) (httpkit.Reply, error) {
 	input := change{input: json.RawMessage(`{}`)}
-	preflight, replay, err := access.Preflight(s.access, r, access.ProjectRow("agent_publications", r.PathValue("publication_id")), input.input, func(tx pgx.Tx, principal authz.Principal) (*agent.Publication, error) {
-		current, err := s.current(r, tx, principal, "agent", "publish", input)
-		if err != nil {
-			return nil, err
-		}
-		if err := httpkit.Match(r, current.ETag); err != nil {
-			return nil, err
-		}
-		if current.Retired {
-			return nil, problem.Fail(409, "publication_retired", "Retired history cannot be changed.")
-		}
-		if err := ValidateReferences(r.Context(), tx, "agent", current.Draft); err != nil {
-			return nil, err
-		}
-		return current, nil
-	})
+	plan := access.ProjectRow("agent_publications", r.PathValue("publication_id"))
+	load := func(tx pgx.Tx, p authz.Principal) (*agent.Publication, error) {
+		return s.current(r, tx, p, "agent", "publish", input)
+	}
+	preflight, replay, err := access.Preflight(s.access, r, plan, input.input, load)
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
 	if replay != nil {
 		return *replay, nil
 	}
+	if err := httpkit.Match(r, preflight.ETag); err != nil {
+		return httpkit.Reply{}, err
+	}
+	if preflight.Retired {
+		return httpkit.Reply{}, problem.Fail(409, "publication_retired", "Retired history cannot be changed.")
+	}
+	if err := ValidateReferences(r.Context(), s.access.Pool, "agent", preflight.Draft); err != nil {
+		return httpkit.Reply{}, err
+	}
 	if preflight.Draft.Agent == nil || s.validateAgent == nil || s.validateAgent(r.Context(), *preflight.Draft.Agent) != nil {
 		return httpkit.Reply{}, problem.Invalid("agent", "The pinned agent card must declare the configured protocol and JSON-RPC endpoint.")
 	}
-	return access.Mutate(s.access, r, access.ProjectRow("agent_publications", r.PathValue("publication_id")).Authority().Publish(), input.input, func(tx pgx.Tx, principal authz.Principal) (*agent.Publication, error) {
-		return s.current(r, tx, principal, "agent", "publish", input)
-	}, func(tx pgx.Tx, principal authz.Principal, current *agent.Publication) (httpkit.Reply, access.Event, error) {
+	return access.Mutate(s.access, r, plan.Authority().Publish(), input.input, load, func(tx pgx.Tx, principal authz.Principal, current *agent.Publication) (httpkit.Reply, access.Event, error) {
 		if err := httpkit.Match(r, current.ETag); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}

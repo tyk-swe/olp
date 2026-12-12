@@ -33,7 +33,7 @@ func PlacementApplier(desired []Project) promotion.Applier {
 			return release.Changes{}, err
 		}
 		changed, err := promotion.ApplyEach(desired, func(project Project) (bool, error) { return ensure(ctx, tx, p, project, current) })
-		return release.Changes{Authority: changed}, err
+		return release.Changes{Authority: changed, Snapshot: changed}, err
 	}
 }
 
