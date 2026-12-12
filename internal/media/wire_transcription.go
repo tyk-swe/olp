@@ -8,6 +8,7 @@ type TranscriptionResult struct {
 	Text            string
 	Language        *string
 	DurationSeconds *float64
+	UsageSeconds    *float64
 	Segments        []TranscriptionSegment
 	Extra           map[string]json.RawMessage
 }
@@ -27,6 +28,7 @@ type transcriptionAudioDetailWire struct {
 
 type transcriptionUsageWire struct {
 	Type         string                        `json:"type"`
+	Seconds      json.RawMessage               `json:"seconds"`
 	InputTokens  int64                         `json:"input_tokens"`
 	OutputTokens int64                         `json:"output_tokens"`
 	TotalTokens  int64                         `json:"total_tokens"`
@@ -85,6 +87,7 @@ func DecodeTranscriptionJSON(body []byte) (*TranscriptionResult, *Error) {
 		Text:            *text,
 		Language:        language,
 		DurationSeconds: duration,
+		UsageSeconds:    transcriptionSeconds(usage),
 		Segments:        segments,
 		Tokens:          transcriptionTokens(usage),
 		Extra:           diffRawFields(raw, "text", "language", "duration", "segments"),
@@ -149,6 +152,14 @@ func validateSegmentID(id json.RawMessage) *Error {
 		return nil
 	}
 	return ProtocolError("The provider transcription segment ID must be a string or integer.")
+}
+
+func transcriptionSeconds(usage *transcriptionUsageWire) *float64 {
+	var seconds *float64
+	if usage == nil || usage.Type != "duration" || json.Unmarshal(usage.Seconds, &seconds) != nil {
+		return nil
+	}
+	return seconds
 }
 
 func transcriptionTokens(usage *transcriptionUsageWire) *ImageUsage {

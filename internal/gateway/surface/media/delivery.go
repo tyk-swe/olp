@@ -2,6 +2,7 @@ package media
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -75,13 +76,17 @@ func mediaUsage(request *media.Request, result *transport.Result) *wire.Usage {
 }
 
 func transcriptUsage(transcript *media.TranscriptionResult) *wire.Usage {
-	if transcript != nil && transcript.Tokens != nil {
-		return tokenUsage(transcript.Tokens)
-	}
-	if transcript == nil || transcript.DurationSeconds == nil {
+	if transcript == nil {
 		return nil
 	}
-	duration := *transcript.DurationSeconds
+	if transcript.Tokens != nil {
+		return tokenUsage(transcript.Tokens)
+	}
+	seconds := cmp.Or(transcript.DurationSeconds, transcript.UsageSeconds)
+	if seconds == nil {
+		return nil
+	}
+	duration := *seconds
 	if duration < 0 || duration >= 1e18 || math.IsNaN(duration) || math.IsInf(duration, 0) {
 		return nil
 	}
