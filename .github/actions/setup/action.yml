@@ -7,13 +7,48 @@ inputs:
   go-cache:
     description: Restore and save the Go module and build caches.
     default: "true"
+  go-cache-from:
+    description: Restore another job's Go cache without saving it.
+    default: ""
 runs:
   using: composite
   steps:
     - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      id: go
       with:
         go-version-file: go.mod
-        cache: ${{ inputs.go-cache == 'true' }}
+        cache: ${{ inputs.go-cache == 'true' && github.job == 'contracts' }}
+    - id: cache
+      if: inputs.go-cache == 'true' && github.job != 'contracts'
+      shell: bash
+      env:
+        OWNER: ${{ inputs.go-cache-from || github.job }}
+        GO_VERSION: ${{ steps.go.outputs.go-version }}
+        DEPS: ${{ hashFiles('go.mod', 'go.sum') }}
+        LINT: ${{ github.job == 'check-go' && hashFiles('scripts/check-lint.sh', '.golangci.yml') || '' }}
+        SAVE: ${{ !inputs.go-cache-from && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')) }}
+      run: |
+        {
+          echo "key=go-$ImageOS-$ImageVersion-$RUNNER_ARCH-$GO_VERSION-$OWNER-$DEPS$LINT"
+          echo "save=$SAVE"
+          echo 'path<<EOF'
+          go env GOMODCACHE GOCACHE
+          if [[ $OWNER == check-go ]]; then
+            echo "$HOME/.cache/golangci-lint"
+            echo '.local/bin/golangci-lint-*'
+          fi
+          echo EOF
+        } >> "$GITHUB_OUTPUT"
+    - if: steps.cache.outputs.save == 'true'
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        key: ${{ steps.cache.outputs.key }}
+        path: ${{ steps.cache.outputs.path }}
+    - if: steps.cache.outputs.save == 'false'
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        key: ${{ steps.cache.outputs.key }}
+        path: ${{ steps.cache.outputs.path }}
     - if: inputs.node-modules == 'true'
       uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
     - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
