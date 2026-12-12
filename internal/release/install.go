@@ -102,7 +102,7 @@ func (m *Manager) install(ctx context.Context, id string, sequence int64, digest
 	if !hmac.Equal([]byte(computed), []byte(digest)) {
 		return nil, errors.New("snapshot digest mismatch")
 	}
-	release := &Release{ID: id, Sequence: sequence, Digest: digest, credentials: map[string][]byte{}}
+	release := &Release{ID: id, Sequence: sequence, Digest: digest, snapshot: snapshot.ReadOnly(), credentials: map[string][]byte{}}
 	m.credentialMu.RLock()
 	candidate := &releaseCandidate{release: release, baseSequence: m.release.Load().Sequence}
 	knownGrants := m.grants
@@ -113,7 +113,6 @@ func (m *Manager) install(ctx context.Context, id string, sequence int64, digest
 			return nil, err
 		}
 		release.credentials = credentials
-		release.snapshot = snapshot.ReadOnly()
 		return candidate, nil
 	}
 	tx, err := m.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
@@ -130,7 +129,6 @@ func (m *Manager) install(ctx context.Context, id string, sequence int64, digest
 	// A newly published grant credential must already have a coherent token
 	// and generation. Requests can then gate and dispatch against the same
 	// generation, and later polls can observe its advancement.
-	release.snapshot = snapshot.ReadOnly()
 	candidate.grants, err = m.readGrants(ctx, tx, grantProviders(release.Snapshot()), knownGrants)
 	if err != nil {
 		return nil, err
@@ -203,7 +201,7 @@ func (m *Manager) loadReleaseCredentials(ctx context.Context, tx pgx.Tx, snapsho
 func (m *Manager) loadReleaseGuardrails(ctx context.Context, tx pgx.Tx, snapshot *routing.Snapshot, release *Release) error {
 	if snapshot.Guardrails != nil {
 		pins := &guardrailPluginPins{}
-		goruntime.AddCleanup(release, func(p *guardrailPluginPins) { p.close() }, pins)
+		goruntime.AddCleanup(release.snapshot, func(p *guardrailPluginPins) { p.close() }, pins)
 		pinned := map[string]bool{}
 		for _, definition := range snapshot.Guardrails.Definitions {
 			spec, err := guardrails.ParseRevision(definition)
