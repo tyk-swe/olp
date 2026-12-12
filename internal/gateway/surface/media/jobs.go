@@ -138,7 +138,8 @@ func (s surface) videoGet(w http.ResponseWriter, r *http.Request, family wire.Fo
 		s.failMediaOutcome(x, w, transportFailure)
 		return
 	}
-	update, ok := jobs.Observe(mediaVideo(result), s.kernel.Entry.Now())
+	observed := mediaVideo(result)
+	update, ok := jobs.Observe(observed, s.kernel.Entry.Now())
 	if !ok {
 		s.failMediaOutcome(x, w, classedFailure(kernel.ClassProtocol))
 		return
@@ -153,7 +154,15 @@ func (s surface) videoGet(w http.ResponseWriter, r *http.Request, family wire.Fo
 	if record.StrictContract {
 		body, renderFailure = media.EncodeStrictVideoObject(result.Source, upstreamID, updated.ID, updated.RouteSlug)
 	} else {
-		body, renderFailure = media.EncodeVideoObject(mediaVideo(result), updated.ID, updated.RouteSlug)
+		accepted := mediaJobResult(&updated)
+		video := *observed
+		video.Progress = accepted.Progress
+		if video.Status != accepted.Status {
+			video.Status = accepted.Status
+			video.CompletedAt, video.ExpiresAt = accepted.CompletedAt, accepted.ExpiresAt
+			video.ErrorCode, video.ErrorMessage = accepted.ErrorCode, accepted.ErrorMessage
+		}
+		body, renderFailure = media.EncodeVideoObject(&video, updated.ID, updated.RouteSlug)
 	}
 	if renderFailure != nil {
 		s.failMediaOutcome(x, w, classedFailure(kernel.ClassProtocol))
