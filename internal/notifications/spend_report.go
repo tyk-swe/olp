@@ -18,9 +18,11 @@ func (c spendReportConfig) claim(ctx context.Context, tx pgx.Tx, rule signalRule
 	if !end.After(rule.createdAt) {
 		return 0, nil
 	}
-	dedupKey := "spend:" + string(c.Period) + ":" + end.UTC().Format(time.RFC3339)
+	window := string(c.Period) + ":" + end.UTC().Format(time.RFC3339)
+	dedupKey := "spend:" + rule.id + ":" + window
+	legacyKey := "spend:" + window
 	var queued bool
-	if err := tx.QueryRow(ctx, reportAlreadyQueuedSQL, rule.id, dedupKey).Scan(&queued); err != nil {
+	if err := tx.QueryRow(ctx, reportAlreadyQueuedSQL, rule.id, dedupKey, legacyKey).Scan(&queued); err != nil {
 		return 0, err
 	}
 	if queued {
@@ -71,4 +73,4 @@ type spendReportPayload struct {
 const reportPeriodSQL = `SELECT date_trunc($1,now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC' AS end_at,
  (date_trunc($1,now() AT TIME ZONE 'UTC')-CASE $1 WHEN 'day' THEN interval '1 day' WHEN 'week' THEN interval '1 week' ELSE interval '1 month' END) AT TIME ZONE 'UTC' AS start_at`
 
-const reportAlreadyQueuedSQL = `SELECT EXISTS(SELECT 1 FROM olp.notification_deliveries WHERE rule_id=$1 AND dedup_key=$2 AND NOT resolved)`
+const reportAlreadyQueuedSQL = `SELECT EXISTS(SELECT 1 FROM olp.notification_deliveries WHERE rule_id=$1 AND dedup_key IN ($2,$3) AND NOT resolved)`

@@ -117,6 +117,41 @@ func TestBudgetThresholdNotificationsUseBudgetBasis(t *testing.T) {
 	}
 }
 
+func TestSpendReportKeysAreScopedToEachRule(t *testing.T) {
+	t.Parallel()
+	pool, _ := harness.Database(t)
+	fixture := newUsageFixture(t, pool)
+	receiver, bodies := notificationReceiver(t)
+	destination := uuid.NewString()
+	mustExec(t, pool, `INSERT INTO olp.notification_destinations(id,name,url,project_id,etag,created_by)
+ VALUES($1,'reports',$2,$3,$1,$4)`, destination, receiver.URL, fixture.projectID, fixture.ownerID)
+	for _, name := range []string{"first", "second"} {
+		mustExec(t, pool, `INSERT INTO olp.notification_rules(id,name,project_id,event,destination_id,etag,created_by,created_at)
+ VALUES($1,$2,$3,'report.spend',$4,$1,$5,now()-interval '2 days')`, uuid.NewString(), name, fixture.projectID, destination, fixture.ownerID)
+	}
+
+	deliverNotifications(t, pool, nil)
+	deliverNotifications(t, pool, nil)
+	if len(bodies) != 2 {
+		t.Fatalf("receiver got %d reports, want one per rule", len(bodies))
+	}
+	first, second := <-bodies, <-bodies
+	if first.RuleID == second.RuleID || first.DedupKey == "" || second.DedupKey == "" || first.DedupKey == second.DedupKey {
+		t.Errorf("expected distinct rules and report keys, got %s/%q and %s/%q", first.RuleID, first.DedupKey, second.RuleID, second.DedupKey)
+	}
+
+	legacy := "spend:daily:" + first.End
+	mustExec(t, pool, `UPDATE olp.notification_deliveries SET dedup_key=$2, payload=jsonb_set(payload,'{dedup_key}',to_jsonb($2::text)),
+ status='failed',delivered_at=NULL,last_attempt_at=now()-interval '1 hour' WHERE rule_id=$1`, first.RuleID, legacy)
+	deliverNotifications(t, pool, nil)
+	if len(bodies) != 1 {
+		t.Fatalf("receiver got %d additional reports, want only the retry", len(bodies))
+	}
+	if retry := <-bodies; retry.RuleID != first.RuleID || retry.DedupKey != legacy {
+		t.Errorf("retry got %s/%q, want %s/%q", retry.RuleID, retry.DedupKey, first.RuleID, legacy)
+	}
+}
+
 func TestSpendSpikeNotifications(t *testing.T) {
 	t.Parallel()
 	pool, _ := harness.Database(t)
@@ -369,6 +404,9 @@ type notificationBody struct {
 	Event       string `json:"event"`
 	Resolved    bool   `json:"resolved"`
 	APIKeyID    string `json:"api_key_id"`
+	RuleID      string `json:"rule_id"`
+	DedupKey    string `json:"dedup_key"`
+	End         string `json:"end"`
 	RuleName    string `json:"rule_name"`
 	Subject     string `json:"subject"`
 	IncidentKey string `json:"incident_key"`
