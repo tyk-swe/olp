@@ -190,7 +190,7 @@ func (t *Transport) transcript(resp *http.Response, reply media.TranscriptReply,
 		if failure != nil {
 			return nil, oif.Document{}, failure
 		}
-		return Text{Body: body}, oif.Document{}, nil
+		return Text{Body: body, Format: reply.Format}, oif.Document{}, nil
 	}
 	body, source, failure := t.document(resp, "transcription response is not JSON", strict, unbounded)
 	if failure != nil {
@@ -205,7 +205,7 @@ func (t *Transport) transcript(resp *http.Response, reply media.TranscriptReply,
 		return nil, oif.Document{}, decodeFailure(err)
 	}
 	if reply.Format == "text" {
-		return Text{Body: []byte(decoded.Text), Usage: decoded}, source, nil
+		return Text{Body: []byte(decoded.Text), Format: reply.Format, Usage: decoded}, source, nil
 	}
 	return Transcript{decoded}, source, nil
 }

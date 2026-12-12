@@ -766,6 +766,25 @@ func TestEachKindOfMediaProviderFailureIsClassifiedAndOnlyAStartedStreamIsCommit
 	}
 }
 
+func TestMediaTranscriptUsesDefaultSubtitleFormat(t *testing.T) {
+	t.Parallel()
+	const subtitles = "WEBVTT\n\n00:00:00.000 --> 00:00:01.000\nhello\n"
+	got := runMediaCase(t, mediaCase{
+		operation: media.OpTranscription, path: "/v1/audio/transcriptions",
+		provider: func(p *routing.Provider) {
+			p.ProfileID, p.ProfileRevision = "compatible-chat", connectors.ProfileRevision
+			p.OperationDefaults = map[string]connectors.DefaultSet{
+				string(media.OpTranscription): {Dialect: "direct-compatible/transcription", Values: map[string]json.RawMessage{"response_format": json.RawMessage(`"vtt"`)}},
+			}
+		},
+		files:   []mediaFile{{"file", "silence.wav", "audio/wav", media.SilentWAV(10)}},
+		replies: mediaReplyOK("text/plain", subtitles),
+	})
+	if got.Status != http.StatusOK || got.ContentType != "text/vtt; charset=utf-8" || got.Body != subtitles {
+		t.Fatalf("expected VTT, got %d %s %q", got.Status, got.ContentType, got.Body)
+	}
+}
+
 func TestMediaTranscriptRequiresTextButAllowsSilence(t *testing.T) {
 	t.Parallel()
 	wav := mediaFile{"file", "silence.wav", "audio/wav", media.SilentWAV(10)}

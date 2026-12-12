@@ -123,8 +123,9 @@ type Audio struct {
 type Transcript struct{ *media.TranscriptionResult }
 
 type Text struct {
-	Body  []byte
-	Usage *media.TranscriptionResult
+	Body   []byte
+	Format string
+	Usage  *media.TranscriptionResult
 }
 
 type Events struct{ Body io.ReadCloser }
