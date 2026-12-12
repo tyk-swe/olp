@@ -1100,20 +1100,33 @@
       }
     },
     "operation": "transcription",
+    "usage": {
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "total_tokens": 0,
+      "media_units": "1.500000"
+    },
     "attempts": [
       {
         "mode": "unary",
         "status": 200,
         "class": "success",
         "committed": true,
+        "usage": {
+          "input_tokens": 0,
+          "output_tokens": 0,
+          "total_tokens": 0,
+          "media_units": "1.500000"
+        },
         "price": {
-          "cost": null,
+          "cost": "0.07",
           "card_revision": 3,
           "card_markup": "1.5",
           "card_pinned": true
         }
       }
-    ]
+    ],
+    "cost": "0.07"
   },
   "openai transcription json": {
     "upstream": [
@@ -1165,20 +1178,33 @@
       }
     },
     "operation": "transcription",
+    "usage": {
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "total_tokens": 0,
+      "media_units": "1.500000"
+    },
     "attempts": [
       {
         "mode": "unary",
         "status": 200,
         "class": "success",
         "committed": true,
+        "usage": {
+          "input_tokens": 0,
+          "output_tokens": 0,
+          "total_tokens": 0,
+          "media_units": "1.500000"
+        },
         "price": {
-          "cost": null,
+          "cost": "0.07",
           "card_revision": 3,
           "card_markup": "1.5",
           "card_pinned": true
         }
       }
-    ]
+    ],
+    "cost": "0.07"
   },
   "openai transcription stream": {
     "upstream": [
@@ -1576,20 +1602,33 @@
       }
     },
     "operation": "transcription",
+    "usage": {
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "total_tokens": 0,
+      "media_units": "1.500000"
+    },
     "attempts": [
       {
         "mode": "unary",
         "status": 200,
         "class": "success",
         "committed": true,
+        "usage": {
+          "input_tokens": 0,
+          "output_tokens": 0,
+          "total_tokens": 0,
+          "media_units": "1.500000"
+        },
         "price": {
-          "cost": null,
+          "cost": "0.07",
           "card_revision": 3,
           "card_markup": "1.5",
           "card_pinned": true
         }
       }
-    ]
+    ],
+    "cost": "0.07"
   },
   "recraft image generation": {
     "upstream": [
