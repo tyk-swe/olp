@@ -202,6 +202,7 @@ type anthropicStreamState struct {
 	c               *wire.Completion
 	limit           int
 	quotedRoute     string
+	native          bool
 	started         bool
 	sawMessageDelta bool
 	done            bool
@@ -297,7 +298,7 @@ func (st *anthropicStreamState) applyBlockStart(root oif.Value) error {
 			state.args.WriteString(input.Raw())
 			st.retained += state.args.Len()
 		}
-	} else if kind != "text" {
+	} else if kind != "text" && kind != "server_tool_use" {
 		state.kind = ""
 	}
 	if st.retained > st.limit {
@@ -326,12 +327,16 @@ func (st *anthropicStreamState) applyBlockDelta(root oif.Value) error {
 			return protocolError("invalid text delta")
 		}
 	case "input_json_delta":
-		if block.kind != "tool_use" {
+		serverInput := st.native && block.kind == "server_tool_use"
+		if block.kind != "tool_use" && !serverInput {
 			return protocolError("tool delta for non-tool block")
 		}
 		part, ok := wire.Field(delta, "partial_json").Chars()
 		if !ok {
 			return protocolError("invalid tool delta")
+		}
+		if serverInput {
+			return nil
 		}
 		if st.retained+len(part) > st.limit {
 			return wire.ErrEventTooLarge
@@ -375,7 +380,7 @@ func (st *anthropicStreamState) applyMessageDelta(root oif.Value) error {
 func streamAnthropicEvents(r io.Reader, limit int, route string, emit wire.Emit, emitDoc docEmitter, observe func(oif.Event) error) (*wire.Completion, error) {
 	st := &anthropicStreamState{
 		c: &wire.Completion{}, limit: limit, quotedRoute: wire.QuoteJSON(route),
-		blocks: map[int64]*contentBlock{},
+		native: emitDoc == nil, blocks: map[int64]*contentBlock{},
 	}
 	var scratch oif.Parser
 	needEvent := observe != nil
