@@ -102,6 +102,13 @@ func Parse(dialect string, body []byte, maxBytes int) (oif.Request, error) {
 	}
 	return oif.NewRequest(oif.Descriptor{Operation: d.Operation, Dialect: d.Identity, Execution: oif.Execution{Delivery: "unary", Lifetime: "request", Submission: "immediate", Effects: []string{"inference"}}}, doc)
 }
+
+func (t *Template) SupportsSourceDialect(id string) bool {
+	source := oif.Identity{ID: id, Revision: operations.Revision}
+	_, mapped := registry.Catalog().Mapping(source, t.codec.Identity)
+	return source == t.codec.Identity || mapped
+}
+
 func (t *Template) Bind(source oif.Request, ctx Context) (*Plan, error) {
 	if ctx.ClientContract != "" && ctx.ClientContract != operations.RawVectorClient {
 		return nil, operations.Error("state_carrier", "/client_contract", "registered_client_contract", "The requested client contract is not registered.")
