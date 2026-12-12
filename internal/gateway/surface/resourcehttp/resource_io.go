@@ -32,7 +32,7 @@ func (s *Service) ReadResourceBody(w http.ResponseWriter, r *http.Request) ([]by
 	if err := controller.SetReadDeadline(deadline); err != nil {
 		return nil, fault.ServerError(http.StatusInternalServerError, "internal_error", "The request body could not be bounded.")
 	}
-	body, failure := s.kernel.Gate.ReadBody(r)
+	body, failure := s.kernel.Entry.Gate.ReadBody(r)
 	if failure == nil {
 		_ = controller.SetReadDeadline(time.Time{})
 	}
@@ -40,9 +40,9 @@ func (s *Service) ReadResourceBody(w http.ResponseWriter, r *http.Request) ([]by
 	return body, failure
 }
 
-func (s *Service) DeliverStagedResponse(ctx context.Context, w http.ResponseWriter, x *kernel.Call, resp *kernel.PinnedResponse, opts StagedDownload) *fault.Error {
+func (s *Service) DeliverStagedResponse(ctx context.Context, w http.ResponseWriter, x *kernel.Run, resp *kernel.PinnedResponse, opts StagedDownload) *fault.Error {
 	contentType := cmp.Or(resp.Header.Get("Content-Type"), opts.DefaultContentType, "application/octet-stream")
-	limit := downloadLimit(opts.MaxBytes, s.kernel.Config.MaxResponseBytes)
+	limit := downloadLimit(opts.MaxBytes, s.kernel.Entry.Config.MaxResponseBytes)
 	label := cmp.Or(opts.Label, "file")
 	raw, err := resp.StageBody(ctx, opts.Spool, opts.Filename, contentType, limit)
 	if err != nil {
@@ -65,7 +65,7 @@ func (s *Service) DeliverStagedResponse(ctx context.Context, w http.ResponseWrit
 	return s.deliverStagedArtifact(ctx, w, x, resp.Exchange, opts.Spool, transformed, contentType, label, opts.ExtraHeaders)
 }
 
-func (s *Service) deliverStagedArtifact(ctx context.Context, w http.ResponseWriter, x *kernel.Call, exchange *kernel.PinnedExchange, spool *staging.Spool, artifact *staging.Artifact, defaultType, label string, extraHeaders func(http.Header, *staging.Artifact)) *fault.Error {
+func (s *Service) deliverStagedArtifact(ctx context.Context, w http.ResponseWriter, x *kernel.Run, exchange *kernel.PinnedExchange, spool *staging.Spool, artifact *staging.Artifact, defaultType, label string, extraHeaders func(http.Header, *staging.Artifact)) *fault.Error {
 	exchange.CompleteRetainedControl()
 	opened, err := spool.Open(artifact.Handle)
 	if err != nil {
@@ -79,7 +79,7 @@ func (s *Service) deliverStagedArtifact(ctx context.Context, w http.ResponseWrit
 	if extraHeaders != nil {
 		extraHeaders(w.Header(), artifact)
 	}
-	s.kernel.DeliverResourceContent(context.WithoutCancel(ctx), w, x, exchange, opened.File, artifact.ContentLength, "The "+label+" response ended before all bytes were delivered.")
+	s.kernel.Settle.DeliverResourceContent(context.WithoutCancel(ctx), w, x, exchange, opened.File, artifact.ContentLength, "The "+label+" response ended before all bytes were delivered.")
 	return nil
 }
 

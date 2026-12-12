@@ -254,8 +254,8 @@ func (m Management) registerRouting(mux *http.ServeMux) *routes.Server {
 	routeServer := &routes.Server{Access: m.Access, Catalog: m.documents.catalog}
 	routeServer.Register(mux)
 	simulate.NewAPI(m.Access, simulate.Config{
-		DurableContinuation: m.core.keys != nil, InlineMedia: m.serving.gateway.InlineMediaLimits(),
-		Workflows: m.serving.gateway.WorkflowResolver(), Release: m.core.rt.Release,
+		DurableContinuation: m.core.keys != nil, InlineMedia: m.serving.inference.InlineMediaLimits(),
+		Workflows: m.serving.inference.WorkflowResolver(), Release: m.core.rt.Release,
 		Inputs: m.core.rt.RoutingInputs, Region: m.core.rt.Region(),
 		Supply: m.routeSupply(), Fleet: m.fleetHealth(),
 	}).Register(mux)
@@ -274,7 +274,7 @@ func (m Management) catalogAuthority(r *http.Request) (keyauthority.Authority, e
 	if m.serving.gateway == nil {
 		return keyauthority.Authority{}, problem.Fail(503, "authority_unavailable", "Key authority is unavailable.")
 	}
-	authority, failure := m.serving.gateway.Gate.Authenticate(r, "models_read")
+	authority, failure := m.serving.inference.Gate.Authenticate(r, "models_read")
 	if failure != nil {
 		return keyauthority.Authority{}, problem.Fail(failure.Status, failure.Code, failure.Message)
 	}
@@ -312,7 +312,7 @@ func playgroundCaller(principal authz.Principal) playground.Caller {
 
 func (m Management) registerInference(mux *http.ServeMux) {
 	retrievaladmin.NewAPI(m.Access).Register(mux)
-	runner := playground.New(m.serving.gateway)
+	runner := playground.New(m.serving.inference.MemberGeneration, m.serving.inference.Config.MaxResponseBytes)
 	playgroundLimits := []access.RouteOption{access.MaxBody(playground.BodyLimit), access.Deadline(playground.Timeout)}
 	m.Access.Route(mux, "POST /api/v1/playground", func(r *http.Request, principal authz.Principal) (httpkit.Reply, error) {
 		result, err := runner.Handle(r, playgroundCaller(principal))

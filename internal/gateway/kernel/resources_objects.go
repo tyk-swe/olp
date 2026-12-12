@@ -20,11 +20,11 @@ func gateError(gate gateResult) *fault.Error {
 	return fault.ServerError(http.StatusServiceUnavailable, "upstream_unavailable", "The pinned credential cannot currently serve this object.")
 }
 
-func (s *Server) WriteStateJSON(w http.ResponseWriter, x *Call, body []byte, exchanges ...*PinnedExchange) {
+func (s *Settlement) WriteStateJSON(w http.ResponseWriter, x *Run, body []byte, exchanges ...*PinnedExchange) {
 	s.WriteStateJSONStatus(w, x, body, http.StatusOK, exchanges...)
 }
 
-func (s *Server) WriteStateJSONStatus(w http.ResponseWriter, x *Call, body []byte, status int, exchanges ...*PinnedExchange) {
+func (s *Settlement) WriteStateJSONStatus(w http.ResponseWriter, x *Run, body []byte, status int, exchanges ...*PinnedExchange) {
 	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(fault.ResponseWriteTimeout))
 	if body != nil {
 		w.Header().Set("Content-Type", "application/json")
@@ -36,11 +36,11 @@ func (s *Server) WriteStateJSONStatus(w http.ResponseWriter, x *Call, body []byt
 		err = http.NewResponseController(w).Flush()
 	}
 	if err != nil || n != len(body) {
-		x.Failure = fault.ServerError(http.StatusBadGateway, "client_delivery_failed", "The resource result could not be delivered.")
+		x.Accounting.Failure = fault.ServerError(http.StatusBadGateway, "client_delivery_failed", "The resource result could not be delivered.")
 		for _, exchange := range exchanges {
 			exchange.Delivery(DeliveryState(n))
 		}
-		s.Finish(x, &Outcome{Err: x.Failure, Committed: true, Cancelled: true}, 0)
+		s.Finish(x, &Outcome{Err: x.Accounting.Failure, Committed: true, Cancelled: true}, 0)
 		return
 	}
 	if n > 0 {
@@ -71,7 +71,7 @@ func ListArgs(r *http.Request) (int, string, *fault.Error) {
 }
 
 func (e *PinnedExchange) CompleteRetainedControl() {
-	if e.request.retainedAdmission != nil {
+	if e.request.Bindings.retainedAdmission != nil {
 		e.ObserveTokenlessUsage()
 	}
 	e.Complete(ClassSuccess)

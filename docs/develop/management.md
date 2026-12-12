@@ -154,6 +154,12 @@ that must coordinate with a management change. A lock timeout returns
 `503 management_write_busy` with `Retry-After`. Keep the same idempotency key
 and payload on retry. The server never reruns an upstream action automatically.
 
+Guardrail activation, attachment edits and stream-window changes use
+`publication.FieldError` to map a `publication.Incompatibility` to a field-specific
+`422`. Registry validation and snapshot compilation produce this error. Return
+database, cancellation and infrastructure errors unchanged so the transaction
+rolls back and the management error handler can report the cause.
+
 ## Adding a management endpoint
 
 Copy `internal/guardrails/credential/admin/api.go`. It is the reference for every

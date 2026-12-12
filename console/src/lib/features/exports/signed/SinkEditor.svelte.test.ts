@@ -147,7 +147,10 @@ it('clears a new draft when the operator accepts discarding it', async () => {
   expect(name().value).toBe('');
 });
 
-async function mountEditor(respond: (body: unknown) => Response, open: 'Edit' | 'New export' = 'Edit') {
+async function mountEditor(
+  respond: (body: unknown) => Response | Promise<Response>,
+  open: 'Edit' | 'New export' = 'Edit'
+) {
   const writes = vi.fn<(body: unknown) => void>();
   const write = async (request: Request) => {
     const body: unknown = await request.json();
@@ -362,3 +365,25 @@ it.each([
     expect(target.textContent).toContain('The endpoint is refused.');
   }
 );
+
+it.each(['New export', 'Edit'] as const)('locks the %s draft until the write settles', async (open) => {
+  const pending = Promise.withResolvers<Response>();
+  const respond = vi
+    .fn<() => Response | Promise<Response>>()
+    .mockReturnValueOnce(pending.promise)
+    .mockReturnValue(json(sink));
+  const { target, writes } = await mountEditor(respond, open);
+  const name = findControl(target, 'Name');
+  setFieldValue(name, 'Pending export');
+  setFieldValue(findControl(target, 'HTTPS destination'), 'https://export.example.test/new');
+  submitForm(target);
+  await eventually(() => expect(writes).toHaveBeenCalledOnce());
+  expect(target.querySelectorAll('form input:enabled, form select:enabled')).toHaveLength(0);
+  pending.resolve(problem(422, 'Please revise the export'));
+  await eventually(() => expect(name.matches(':disabled')).toBe(false));
+  expect(name.value).toBe('Pending export');
+  setFieldValue(name, 'Revised export');
+  submitForm(target);
+  await eventually(() => expect(target.querySelector('form')).toBeNull());
+  expect(writes.mock.calls[1][0]).toMatchObject({ name: 'Revised export' });
+});

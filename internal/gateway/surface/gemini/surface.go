@@ -1,6 +1,7 @@
 package gemini
 
 import (
+	"log/slog"
 	"net/http"
 	"strings"
 
@@ -11,24 +12,39 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
 	"github.com/tyk-swe/olp/internal/gateway/models"
 	"github.com/tyk-swe/olp/internal/gateway/surface/resourcehttp"
+	"github.com/tyk-swe/olp/internal/identity/authority"
+	"github.com/tyk-swe/olp/internal/platform/egress"
 	"github.com/tyk-swe/olp/internal/platform/staging"
 	"github.com/tyk-swe/olp/internal/resources"
+	"github.com/tyk-swe/olp/internal/routing"
 )
 
-type liveSurface struct{ kernel *kernel.Server }
+type Dependencies struct {
+	Entry    *kernel.Admission
+	Plan     *kernel.Planner
+	Settle   *kernel.Settlement
+	Retained *kernel.Retained
+	Sessions *kernel.Sessions
+	Egress   *egress.Policy
+	Log      *slog.Logger
+	Infer    func(wire.Format, kernel.InferenceOptions) http.HandlerFunc
+	Limits   func(authority.Authority, *kernel.Pin, *routing.Route) *fault.Error
+}
 
-func Register(k *kernel.Server, service *resourcehttp.Service, mux *http.ServeMux, catalog *models.Handler, store *resources.Store, gemini *resources.GeminiStore, contracts *resources.ContractStore, spool *staging.Spool, resolver *resources.Resolver, admission snapshotInstaller, digester batch.Digester) {
+type liveSurface struct{ kernel Dependencies }
+
+func Register(k Dependencies, service *resourcehttp.Service, mux *http.ServeMux, catalog *models.Handler, store *resources.Store, gemini *resources.GeminiStore, contracts *resources.ContractStore, spool *staging.Spool, resolver *resources.Resolver, admission snapshotInstaller, digester batch.Digester) {
 	state := newStateSurface(k, service, store, gemini, contracts, spool, digester)
-	mux.HandleFunc("POST /gemini/v1beta/decisions", k.InferenceHandler(wire.GeminiDecisions, kernel.InferenceOptions{Ingress: "gemini"}))
+	mux.HandleFunc("POST /gemini/v1beta/decisions", k.Infer(wire.GeminiDecisions, kernel.InferenceOptions{Ingress: "gemini"}))
 	for _, prefix := range []string{"/gemini/v1", "/gemini/v1beta"} {
 		mux.HandleFunc("GET "+prefix+"/models", catalog.Native)
 		mux.HandleFunc("GET "+prefix+"/models/{model}", catalog.Native)
-		mux.HandleFunc("OPTIONS "+prefix+"/", k.Preflight)
-		mux.HandleFunc(prefix+"/", k.UnknownSurface)
+		mux.HandleFunc("OPTIONS "+prefix+"/", k.Entry.Preflight)
+		mux.HandleFunc(prefix+"/", k.Entry.UnknownSurface)
 		mux.HandleFunc("POST "+prefix+"/models/{action}", func(w http.ResponseWriter, r *http.Request) {
 			model, action, ok := strings.Cut(r.PathValue("action"), ":")
 			if !ok {
-				k.BeginRelease(w, r)
+				k.Entry.BeginRelease(w, r)
 				fault.WriteSurfaceError(w, fault.NotFoundError("not_found", "Unknown Gemini operation."), "gemini")
 				return
 			}
@@ -50,16 +66,16 @@ func Register(k *kernel.Server, service *resourcehttp.Service, mux *http.ServeMu
 					state.createBatch(w, r)
 					return
 				}
-				k.BeginRelease(w, r)
+				k.Entry.BeginRelease(w, r)
 				fault.WriteSurfaceError(w, fault.NotFoundError("not_found", "Unknown Gemini operation."), "gemini")
 				return
 			default:
-				k.BeginRelease(w, r)
+				k.Entry.BeginRelease(w, r)
 				fault.WriteSurfaceError(w, fault.NotFoundError("not_found", "Unknown Gemini operation."), "gemini")
 				return
 			}
 			r.SetPathValue("model", model)
-			k.InferenceHandler(family, kernel.InferenceOptions{Ingress: "gemini"})(w, r)
+			k.Infer(family, kernel.InferenceOptions{Ingress: "gemini"})(w, r)
 		})
 	}
 
@@ -72,5 +88,5 @@ func Register(k *kernel.Server, service *resourcehttp.Service, mux *http.ServeMu
 	livePath := connectors.GeminiLiveMethod
 	mux.HandleFunc("GET /gemini/ws/"+livePath, live.live)
 	mux.HandleFunc("GET /ws/"+livePath, live.live)
-	mux.HandleFunc("OPTIONS /gemini/ws/", k.Preflight)
+	mux.HandleFunc("OPTIONS /gemini/ws/", k.Entry.Preflight)
 }

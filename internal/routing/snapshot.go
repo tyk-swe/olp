@@ -210,9 +210,10 @@ type Snapshot struct {
 }
 
 type compiledArtifacts struct {
+	guardrailIndex       *guardrails.Index
 	mcpTools             map[string]MCPToolsetResolution
-	guardrailEngines     map[string]*guardrails.Engine
-	toolGuardrailEngines map[string]*guardrails.Engine
+	guardrailEngines     map[string]guardrails.Engines
+	toolGuardrailEngines map[string]guardrails.Engines
 	hasBodyLimits        bool
 	codeRevisions        map[string]codeRevision
 }
@@ -254,9 +255,6 @@ func (s *Snapshot) validate() error {
 		return err
 	}
 	if err := s.validateMCPServers(); err != nil {
-		return err
-	}
-	if err := s.Guardrails.Validate(); err != nil {
 		return err
 	}
 	if err := s.validateSharedTokenQuotas(); err != nil {

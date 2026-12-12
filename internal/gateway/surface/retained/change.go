@@ -36,9 +36,9 @@ func (q retainedRequest) change() {
 		q.reply.fail(err)
 		return
 	}
-	ctx, cancel := s.kernel.StateDeadline(q.r.Context(), route)
+	ctx, cancel := s.kernel.Retained.StateDeadline(q.r.Context(), route)
 	defer cancel()
-	if err := s.kernel.AdmitRetainedRequest(ctx, q.x, q.authority, pin, route, q.metersWork()); err != nil {
+	if err := s.kernel.Retained.AdmitRetainedRequest(ctx, q.x, q.authority, pin, route, q.metersWork()); err != nil {
 		q.reply.fail(err)
 		return
 	}
@@ -82,7 +82,7 @@ func (q retainedRequest) owned() (*resources.Resource, *fault.Error) {
 		}
 		return q.parent, nil
 	}
-	lifecycle, err := q.server.lifecycle.OpenOwned(q.r.Context(), q.endpoint.Kind, q.x.KeyID(), q.r.PathValue("id"))
+	lifecycle, err := q.server.lifecycle.OpenOwned(q.r.Context(), q.endpoint.Kind, q.x.Caller.KeyID(), q.r.PathValue("id"))
 	if err != nil {
 		return nil, retainedMissing()
 	}
@@ -105,12 +105,12 @@ func (q retainedRequest) use() pinned.RetainedUse {
 
 func (q retainedRequest) resolve(resource *resources.Resource) (*kernel.Pin, *routing.Route, *fault.Error) {
 	e := q.endpoint
-	pin, route, err := q.server.kernel.ResolveResource(q.r.Context(), q.x, q.authority, resource, e.Operation, q.use())
+	pin, route, err := q.server.kernel.Retained.ResolveResource(q.r.Context(), q.x, q.authority, resource, e.Operation, q.use())
 	q.reply.end.pin = pin
 	if err != nil {
 		return nil, nil, err
 	}
-	q.x.Route = route
+	q.x.Plan.Leg.Route = route
 	if !pin.Provider.Connector().Supports(e.Operation, e.Surface, "unary") {
 		return nil, nil, pinned.PinUnavailable()
 	}
@@ -134,7 +134,7 @@ func (q retainedRequest) rewriteChange(pin *kernel.Pin, route *routing.Route, re
 	if e.Kind == "eval" && e.Action == "update" {
 		inputParent = resource
 	}
-	fields, err := retainedInputMetadata(pin, route, q.x.KeyID(), e, q.input.source, inputParent)
+	fields, err := retainedInputMetadata(pin, route, q.x.Caller.KeyID(), e, q.input.source, inputParent)
 	if err != nil {
 		return nil, fault.InvalidRequest("unsupported_parameter", err.Error(), nil)
 	}

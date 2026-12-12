@@ -6,6 +6,13 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"io"
+	"math"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
 	mediacontract "github.com/tyk-swe/olp/internal/connectors/contracts/media"
 	"github.com/tyk-swe/olp/internal/domain/protocols/sse"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
@@ -16,12 +23,6 @@ import (
 	"github.com/tyk-swe/olp/internal/media/transport"
 	"github.com/tyk-swe/olp/internal/platform/staging"
 	"github.com/tyk-swe/olp/internal/usage"
-	"io"
-	"math"
-	"net/http"
-	"strconv"
-	"strings"
-	"time"
 )
 
 type delivery struct {
@@ -135,19 +136,19 @@ func (s surface) removeImages(images *media.ImageResult) {
 	}
 }
 
-func (s surface) failMediaOutcome(x *kernel.Call, w http.ResponseWriter, failure *kernel.AttemptFailure) {
+func (s surface) failMediaOutcome(x *kernel.Run, w http.ResponseWriter, failure *kernel.AttemptFailure) {
 	e := failure.Fault()
 	cancelled := failure.Class() == kernel.ClassCancelled
-	defer s.kernel.Finish(x, &kernel.Outcome{Err: e, Committed: failure.Committed(), Cancelled: cancelled}, e.Status)
+	defer s.kernel.Settle.Finish(x, &kernel.Outcome{Err: e, Committed: failure.Committed(), Cancelled: cancelled}, e.Status)
 	if !cancelled {
 		fault.WriteSurfaceError(w, e, "openai")
 	}
 }
 
-func (s surface) writeMediaResult(w http.ResponseWriter, x *kernel.Call, request *media.Request, result *transport.Result, status int, localJob string) delivery {
+func (s surface) writeMediaResult(w http.ResponseWriter, x *kernel.Run, request *media.Request, result *transport.Result, status int, localJob string) delivery {
 	switch payload := result.Payload.(type) {
 	case transport.Images:
-		if x.Strict() && result.Source.Valid() {
+		if x.Plan.Strict() && result.Source.Valid() {
 			defer s.removeImages(payload.ImageResult)
 			return s.deliverMediaJSON(w, x, status, true, result.Source.Bytes())
 		}
@@ -169,7 +170,7 @@ func (s surface) writeMediaResult(w http.ResponseWriter, x *kernel.Call, request
 			return err
 		})
 	case transport.Transcript:
-		if x.Strict() && result.Source.Valid() {
+		if x.Plan.Strict() && result.Source.Valid() {
 			return s.deliverMediaJSON(w, x, status, true, result.Source.Bytes())
 		}
 		body, failure := media.EncodeTranscriptionJSON(payload.TranscriptionResult)
@@ -184,7 +185,7 @@ func (s surface) writeMediaResult(w http.ResponseWriter, x *kernel.Call, request
 		}
 		var body []byte
 		var failure *media.Error
-		if x.Strict() {
+		if x.Plan.Strict() {
 			body, failure = media.EncodeStrictVideoObject(result.Source, payload.ID, jobID, request.Route())
 		} else {
 			body, failure = media.EncodeVideoObject(payload.VideoJobResult, jobID, request.Route())
@@ -203,14 +204,14 @@ func writeEncodingFailure(w http.ResponseWriter, failure *media.Error) delivery 
 	return delivery{outcome: kernel.Outcome{Err: e}, status: e.Status}
 }
 
-func (s surface) deliverMediaJSON(w http.ResponseWriter, x *kernel.Call, status int, hasUpstreamResult bool, body []byte) delivery {
+func (s surface) deliverMediaJSON(w http.ResponseWriter, x *kernel.Run, status int, hasUpstreamResult bool, body []byte) delivery {
 	return s.deliverMedia(w, x, status, "application/json", hasUpstreamResult, func() error {
 		_, err := w.Write(body)
 		return err
 	})
 }
 
-func (s surface) deliverMedia(w http.ResponseWriter, x *kernel.Call, status int, contentType string, hasUpstreamResult bool, write func() error) delivery {
+func (s surface) deliverMedia(w http.ResponseWriter, x *kernel.Run, status int, contentType string, hasUpstreamResult bool, write func() error) delivery {
 	rc := http.NewResponseController(w)
 	if err := rc.SetWriteDeadline(time.Now().Add(fault.ResponseWriteTimeout)); err != nil {
 		e := fault.ServerError(http.StatusInternalServerError, "internal_error", "The response could not be written.")
@@ -223,7 +224,7 @@ func (s surface) deliverMedia(w http.ResponseWriter, x *kernel.Call, status int,
 	w.WriteHeader(status)
 	var attempt *events.AttemptFact
 	if hasUpstreamResult {
-		if last := x.LastAttemptFact(); last != nil {
+		if last := x.Accounting.LastAttemptFact(); last != nil {
 			attempt = last
 			attempt.Committed = true
 		}
@@ -245,14 +246,14 @@ func (s surface) deliverMedia(w http.ResponseWriter, x *kernel.Call, status int,
 			status: 0,
 		}
 	}
-	x.Delivered(s.kernel.Now())
+	x.Delivered(s.kernel.Entry.Now())
 	if attempt != nil && attempt.Interaction != nil {
 		attempt.Interaction.ClientState = usage.ClientTerminal
 	}
 	return delivery{outcome: kernel.Outcome{Committed: true}, status: status}
 }
 
-func (s surface) writeImageResult(w http.ResponseWriter, x *kernel.Call, status int, images *media.ImageResult) delivery {
+func (s surface) writeImageResult(w http.ResponseWriter, x *kernel.Run, status int, images *media.ImageResult) delivery {
 	defer s.removeImages(images)
 	body, markers, failure := media.EncodeImageResponse(images)
 	if failure != nil {
@@ -300,7 +301,7 @@ func (s surface) streamBase64(w io.Writer, handle staging.Handle) error {
 	return err
 }
 
-func (s surface) streamMediaArtifact(w http.ResponseWriter, x *kernel.Call, status int, hasUpstreamResult bool, artifact *staging.Artifact) delivery {
+func (s surface) streamMediaArtifact(w http.ResponseWriter, x *kernel.Run, status int, hasUpstreamResult bool, artifact *staging.Artifact) delivery {
 	opened, err := s.spool.Open(artifact.Handle)
 	if err != nil {
 		_ = s.spool.Remove(artifact.Handle)
@@ -319,7 +320,7 @@ func (s surface) streamMediaArtifact(w http.ResponseWriter, x *kernel.Call, stat
 	})
 }
 
-func (s surface) streamMediaEvents(ctx context.Context, w http.ResponseWriter, x *kernel.Call, request *media.Request, stream io.ReadCloser, encoded encodedMedia, idle mediaIdleTimer) (*wire.Usage, bool, *kernel.AttemptFailure) {
+func (s surface) streamMediaEvents(ctx context.Context, w http.ResponseWriter, x *kernel.Run, request *media.Request, stream io.ReadCloser, encoded encodedMedia, idle mediaIdleTimer) (*wire.Usage, bool, *kernel.AttemptFailure) {
 	defer func() { _ = stream.Close() }()
 	sw := x.StreamWriter(w)
 	deadline, _ := ctx.Deadline()
@@ -332,7 +333,7 @@ func (s surface) streamMediaEvents(ctx context.Context, w http.ResponseWriter, x
 	var u *wire.Usage
 	var sequence uint64
 	terminal := errors.New("media stream completed")
-	decodeErr := sse.Decode(stream, int(s.kernel.Config.MaxEventBytes), func(frame sse.Frame) error {
+	decodeErr := sse.Decode(stream, int(s.kernel.Entry.Config.MaxEventBytes), func(frame sse.Frame) error {
 		if !idle.timer.Stop() {
 			return context.DeadlineExceeded
 		}
@@ -356,7 +357,7 @@ func (s surface) streamMediaEvents(ctx context.Context, w http.ResponseWriter, x
 		if err := sw.EmitBefore(data, deadline); err != nil {
 			return err
 		}
-		x.Delivered(s.kernel.Now())
+		x.Delivered(s.kernel.Entry.Now())
 		if completed {
 			return terminal
 		}

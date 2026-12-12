@@ -26,8 +26,8 @@ func TestModalitySharesSaturateOnOverflow(t *testing.T) {
 
 func TestStrictLiveRelayKeepsPolicyFailureWhenDeliveryStops(t *testing.T) {
 	t.Parallel()
-	x := &kernel.Call{}
-	x.Route = &routing.Route{Fidelity: routing.RouteFidelity{Mode: routing.FidelityStrict}}
+	x := &kernel.Run{}
+	x.Plan.Leg.Route = &routing.Route{Fidelity: routing.RouteFidelity{Mode: routing.FidelityStrict}}
 	st := liveRelay{x: x}
 	_, complete, err := st.finalize(duplex.Result{
 		FirstErr:       duplex.ErrAuthority,
@@ -41,8 +41,8 @@ func TestStrictLiveRelayKeepsPolicyFailureWhenDeliveryStops(t *testing.T) {
 
 func TestLiveSessionWithUnrecordedSearchesStaysUncertain(t *testing.T) {
 	t.Parallel()
-	x := &kernel.Call{}
-	x.Route = &routing.Route{}
+	x := &kernel.Run{}
+	x.Plan.Leg.Route = &routing.Route{}
 	st := liveRelay{x: x, maxBytes: 1 << 12}
 	for _, frame := range []string{
 		`{"serverContent":{"turnComplete":true},"usageMetadata":{"promptTokenCount":3,"responseTokenCount":2,"totalTokenCount":5}}`,
@@ -60,8 +60,8 @@ func TestLiveSessionWithUnrecordedSearchesStaysUncertain(t *testing.T) {
 
 func TestUnmeteredCompletedTurnKeepsLiveSessionUsagePartial(t *testing.T) {
 	t.Parallel()
-	x := &kernel.Call{}
-	x.Route = &routing.Route{Fidelity: routing.RouteFidelity{Mode: routing.FidelityStrict}}
+	x := &kernel.Run{}
+	x.Plan.Leg.Route = &routing.Route{Fidelity: routing.RouteFidelity{Mode: routing.FidelityStrict}}
 	st := liveRelay{x: x, maxBytes: 4096}
 	metered := `{"serverContent":{"turnComplete":true},"usageMetadata":{"promptTokenCount":3,"responseTokenCount":2}}`
 	for _, frame := range []string{metered, `{"serverContent":{"modelTurn":{"parts":[{"text":"answer"}]},"turnComplete":true}}`, metered} {

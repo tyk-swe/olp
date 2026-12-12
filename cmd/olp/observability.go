@@ -28,7 +28,7 @@ type observed struct {
 	limiter       *coordination.Client
 	runtime       *release.Manager
 	policy        *egress.Policy
-	gateway       *kernel.Server
+	gateway       *kernel.Services
 	accounting    *delivery.Delivery
 	spool         *staging.Spool
 	media         *jobs.Store

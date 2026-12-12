@@ -13,6 +13,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/guardrails"
 	"github.com/tyk-swe/olp/internal/guardrails/activation"
+	"github.com/tyk-swe/olp/internal/guardrails/publication"
 )
 
 type API struct {
@@ -148,7 +149,7 @@ func (a *API) detach(r *http.Request, _ authz.Principal) (httpkit.Reply, error) 
 
 func (a *API) republish(r *http.Request, tx pgx.Tx, p authz.Principal, incompatible string) error {
 	if err := a.publish(r.Context(), tx, p.UserID()); err != nil {
-		return problem.Invalid("attachment", incompatible)
+		return publication.FieldError(err, "attachment", incompatible)
 	}
 	return nil
 }

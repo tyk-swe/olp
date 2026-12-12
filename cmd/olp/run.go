@@ -234,7 +234,12 @@ func (r *running) rejectOverload(w http.ResponseWriter, req *http.Request, surfa
 	start := time.Now()
 	rejectPublic(w, req, surfaceName)
 	if r.config.Mode.Inference() && surface.Of(req.URL.Path).Inference {
-		r.core.business.Request(telemetry.BusinessLabels{}, "", fault.Overloaded.Status, problem.Kind(fault.Overloaded.Code), time.Since(start), telemetry.RequestFromContext(req.Context()).SpanContext())
+		handler, _ := r.public.Handler(req)
+		var operation string
+		if endpoint, ok := handler.(interface{ Operation() string }); ok {
+			operation = endpoint.Operation()
+		}
+		r.core.business.Request(telemetry.BusinessLabels{}, operation, fault.Overloaded.Status, problem.Kind(fault.Overloaded.Code), time.Since(start), telemetry.RequestFromContext(req.Context()).SpanContext())
 	}
 }
 

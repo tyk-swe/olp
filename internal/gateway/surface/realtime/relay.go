@@ -19,7 +19,7 @@ import (
 
 type relayState struct {
 	surface
-	x         *kernel.Call
+	x         *kernel.Run
 	p         *kernel.Pin
 	token     string
 	keyID     string
@@ -30,7 +30,7 @@ type relayState struct {
 	responses Tracker
 }
 
-func (s surface) relayRealtime(ctx context.Context, x *kernel.Call, p *kernel.Pin, client, conn kernel.DuplexPeer, token, keyID string) (*wire.Usage, bool, error) {
+func (s surface) relayRealtime(ctx context.Context, x *kernel.Run, p *kernel.Pin, client, conn kernel.DuplexPeer, token, keyID string) (*wire.Usage, bool, error) {
 	st := &relayState{surface: s, x: x, p: p, token: token, keyID: keyID, usage: &wire.Usage{}}
 	res := duplex.Run(ctx, duplex.Config{
 		Name:                    "realtime relay",
@@ -50,7 +50,7 @@ func (s surface) relayRealtime(ctx context.Context, x *kernel.Call, p *kernel.Pi
 }
 
 func (st *relayState) onClientFrame(typ websocket.MessageType, data []byte) ([]byte, error) {
-	if st.x.Strict() {
+	if st.x.Plan.Strict() {
 		st.usageMu.Lock()
 		st.responses.ClientFrame(typ, data)
 		st.usageMu.Unlock()
@@ -61,7 +61,7 @@ func (st *relayState) onClientFrame(typ websocket.MessageType, data []byte) ([]b
 func (st *relayState) onProviderFrame(typ websocket.MessageType, data []byte) (duplex.FrameAction, error) {
 	st.observeProviderFrame(typ, data)
 	if typ == websocket.MessageText && (bytes.Contains(data, []byte(`"error"`)) || bytes.Contains(data, []byte(`\u`))) {
-		scrubbed, err := redactRealtimeError(data, st.x.Sensitive())
+		scrubbed, err := redactRealtimeError(data, st.x.Accounting.Sensitive())
 		if err != nil {
 			return duplex.FrameAction{}, err
 		}
@@ -71,14 +71,14 @@ func (st *relayState) onProviderFrame(typ websocket.MessageType, data []byte) (d
 }
 
 func (st *relayState) onProviderDelivered() {
-	st.x.Delivered(st.kernel.Now())
+	st.x.Delivered(st.kernel.Entry.Now())
 	st.usageMu.Lock()
 	st.observed = true
 	st.usageMu.Unlock()
 }
 
 func (st *relayState) reauthorize(ctx context.Context) (string, error) {
-	if !st.kernel.SessionStillAuthorized(ctx, st.x, st.token, st.keyID) {
+	if !st.kernel.Sessions.SessionStillAuthorized(ctx, st.x, st.token, st.keyID) {
 		return "authority revoked", errRealtimeAuthorityRevoked
 	}
 	if eligibility := st.kernel.PinEligibility(st.p); eligibility != routing.Eligible {
@@ -96,7 +96,7 @@ func (st *relayState) resolveClose(first duplex.Result) (websocket.StatusCode, e
 		}
 	}
 	st.usageMu.Lock()
-	pendingResponse := st.x.Strict() && st.responses.Pending()
+	pendingResponse := st.x.Plan.Strict() && st.responses.Pending()
 	st.usageMu.Unlock()
 	if !first.ClientFailed && pendingResponse && (code == websocket.StatusNormalClosure || code == websocket.StatusGoingAway) {
 		code = websocket.StatusInternalError
@@ -111,7 +111,7 @@ func (st *relayState) finalize(res duplex.Result) (*wire.Usage, bool, error) {
 	if st.have {
 		observedUsage = st.usage
 	}
-	pendingResponse := st.x.Strict() && st.responses.Pending()
+	pendingResponse := st.x.Plan.Strict() && st.responses.Pending()
 	if res.ClientFailed && (pendingResponse || res.DeliveryFailed) {
 		return observedUsage, st.observed, fmt.Errorf("%w: %v", errRealtimeClientClosed, res.FirstErr)
 	}
@@ -133,7 +133,7 @@ func (st *relayState) finalize(res duplex.Result) (*wire.Usage, bool, error) {
 func (st *relayState) observeProviderFrame(typ websocket.MessageType, data []byte) {
 	st.usageMu.Lock()
 	defer st.usageMu.Unlock()
-	u := st.responses.ProviderFrame(typ, data, st.x.Strict())
+	u := st.responses.ProviderFrame(typ, data, st.x.Plan.Strict())
 	if u == nil {
 		return
 	}

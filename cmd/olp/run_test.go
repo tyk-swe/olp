@@ -15,13 +15,16 @@ import (
 	"testing"
 	"time"
 
+	"github.com/prometheus/client_golang/prometheus/testutil"
 	"github.com/tyk-swe/olp/internal/agents"
 	"github.com/tyk-swe/olp/internal/domain/agent"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
 	"github.com/tyk-swe/olp/internal/gateway/quota"
+	"github.com/tyk-swe/olp/internal/gateway/surface/media"
 	"github.com/tyk-swe/olp/internal/platform/concurrency"
 	"github.com/tyk-swe/olp/internal/platform/panics"
 	"github.com/tyk-swe/olp/internal/platform/staging"
+	"github.com/tyk-swe/olp/internal/platform/telemetry"
 	"github.com/tyk-swe/olp/internal/usage/delivery"
 )
 
@@ -167,6 +170,34 @@ func TestA2AUsesInferenceAdmissionAndPerimeter(t *testing.T) {
 		if response.Code != want {
 			t.Fatalf("network filter %s status=%d, want %d", path, response.Code, want)
 		}
+	}
+}
+
+func TestOverloadedMediaRequestsKeepTheirOperations(t *testing.T) {
+	t.Parallel()
+	pool := concurrency.NewPool(1)
+	permit := pool.AcquirePermit()
+	defer permit.Release()
+	metrics := telemetry.NewBusinessMetrics(32, nil)
+	mux := http.NewServeMux()
+	media.Register(media.Dependencies{}, nil, mux, &media.Deps{}, nil, nil)
+	process := running{foundation: foundation{config: Config{Mode: Gateway}, core: runtimeCore{business: metrics}, public: mux}}
+	public := concurrency.Public{Inference: pool, InferenceEnabled: true, Reject: process.rejectOverload}
+	handler := public.Wrap(mux)
+	for path, method := range map[string]string{"/v1/audio/speech": http.MethodPost, "/v1/videos/job/content": http.MethodGet} {
+		response := httptest.NewRecorder()
+		handler.ServeHTTP(response, httptest.NewRequest(method, path, nil))
+		if response.Code != http.StatusServiceUnavailable || response.Header().Get("Retry-After") == "" {
+			t.Fatalf("%s refused with HTTP %d and headers %v", path, response.Code, response.Header())
+		}
+	}
+	const expected = `# HELP olp_requests_total Completed gateway requests.
+# TYPE olp_requests_total counter
+olp_requests_total{error_kind="limit",operation="speech",route="",status_class="5xx"} 1
+olp_requests_total{error_kind="limit",operation="video_content",route="",status_class="5xx"} 1
+`
+	if err := testutil.CollectAndCompare(metrics, strings.NewReader(expected), "olp_requests_total"); err != nil {
+		t.Fatal(err)
 	}
 }
 

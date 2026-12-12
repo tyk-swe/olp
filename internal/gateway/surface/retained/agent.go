@@ -25,7 +25,7 @@ import (
 type agentRequest struct {
 	server    surface
 	r         *http.Request
-	x         *kernel.Call
+	x         *kernel.Run
 	authority authority.Authority
 	reply     retainedReply
 	endpoint  retained.Endpoint
@@ -34,16 +34,15 @@ type agentRequest struct {
 }
 
 func (s surface) retainedLifecycle(w http.ResponseWriter, r *http.Request, e retained.Endpoint) {
-	x, authority, done := s.kernel.StateBegin(w, r, wire.GeminiFile, true)
-	if done {
+	x, authority, admitted := s.kernel.Entry.EnterRetained(w, r, wire.GeminiFile, true, e.Operation, pinned.Operation{})
+	if !admitted {
 		return
 	}
-	defer s.kernel.Gate.Release(r.Context())
-	x.BeginRetainedResource(e.Operation)
+	defer s.kernel.Entry.Gate.Release(r.Context())
 	end := &retainedEnd{status: http.StatusInternalServerError}
 	defer func() {
-		s.kernel.Finish(x, nil, end.status)
-		s.kernel.ResourceSettle(r.Context(), x, end.pin)
+		s.kernel.Settle.Finish(x, nil, end.status)
+		s.kernel.Settle.ResourceSettle(r.Context(), x, end.pin)
 	}()
 	reply := retainedReply{w: w, x: x, action: e.Action, surface: e.Surface, end: end}
 	if !authority.Policy.AllowProviderState {
@@ -85,11 +84,11 @@ func (s surface) readAgent(r *http.Request, method string) ([]byte, oif.Document
 	if method != http.MethodPost && method != http.MethodPatch {
 		return nil, oif.Document{}, nil
 	}
-	body, err := s.kernel.Gate.ReadBody(r)
+	body, err := s.kernel.Entry.Gate.ReadBody(r)
 	if err != nil {
 		return nil, oif.Document{}, err
 	}
-	source, parseErr := oif.ParseJSON(body, oif.Limits{MaxBytes: int(s.kernel.Config.MaxBodyBytes)})
+	source, parseErr := oif.ParseJSON(body, oif.Limits{MaxBytes: int(s.kernel.Entry.Config.MaxBodyBytes)})
 	if parseErr != nil || source.Root().Kind() != oif.Object {
 		return nil, oif.Document{}, fault.InvalidRequest("invalid_request", "A valid JSON object is required.", nil)
 	}
@@ -120,7 +119,7 @@ func (q agentRequest) create() {
 		q.reply.fail(err)
 		return
 	}
-	pin, err := s.kernel.SelectBoundPinSurface(q.r.Context(), q.x, route, e.Operation, e.Surface, "unary", kernel.ResourceDemand(q.x), base, func(provider *routing.Provider, model string) bool {
+	pin, err := s.kernel.Retained.SelectBoundPinSurface(q.r.Context(), q.x, route, e.Operation, e.Surface, "unary", kernel.ResourceDemand(q.x), base, func(provider *routing.Provider, model string) bool {
 		return provider.CredentialSource != "caller" && provider.Connector().Supports(e.Operation, e.Surface, "unary") && provider.Supports(model, e.Operation, e.Surface, "unary")
 	})
 	end.pin = pin
@@ -133,7 +132,7 @@ func (q agentRequest) create() {
 		q.reply.fail(err)
 		return
 	}
-	ctx, cancel := s.kernel.StateDeadline(q.r.Context(), route)
+	ctx, cancel := s.kernel.Retained.StateDeadline(q.r.Context(), route)
 	defer cancel()
 	endpoint, err := q.admit(ctx, pin, route, "agents")
 	if err != nil {
@@ -175,11 +174,11 @@ func (q agentRequest) creationRoute(slug string) (*routing.Route, *fault.Error) 
 		return nil, fault.ModelNotFound(slug)
 	}
 	route := &candidate
-	q.x.Route = route
+	q.x.Plan.Leg.Route = route
 	if !route.Fidelity.Strict() {
 		return nil, fault.PolicyUnavailable("strict_route_required", "Native agent resources require a strict route.")
 	}
-	if !q.authority.Allows("inference", route.Slug, route.ProjectID, q.server.kernel.Now()) {
+	if !q.authority.Allows("inference", route.Slug, route.ProjectID, q.server.kernel.Entry.Now()) {
 		return nil, fault.PermissionError("route_forbidden", "The API key cannot use this route.")
 	}
 	if !slices.Contains(route.Operations, q.endpoint.Operation) {
@@ -197,7 +196,7 @@ func (q agentRequest) baseAgent(route *routing.Route) (*resources.Resource, *fau
 		return nil, nil
 	}
 	id, _ := value.Text()
-	base, err := q.server.store.Get(q.r.Context(), "agent_resource", q.x.KeyID(), id)
+	base, err := q.server.store.Get(q.r.Context(), "agent_resource", q.x.Caller.KeyID(), id)
 	if err != nil || base.RouteSlug != route.Slug || base.RouteRevisionID != route.RevisionID || refs.RetainedUnsettled(base.State) || base.ContractVersion == nil || *base.ContractVersion != retained.Revision {
 		return nil, retainedReferenceUnavailable()
 	}
@@ -206,7 +205,7 @@ func (q agentRequest) baseAgent(route *routing.Route) (*resources.Resource, *fau
 
 func (q agentRequest) bindBase(pin *kernel.Pin, route *routing.Route) ([]byte, *fault.Error) {
 	bound, err := retained.Rewrite(q.source, map[string]string{"base_agent": "agent_resource"}, func(kind, id string) (string, error) {
-		base, getErr := q.server.store.Get(q.r.Context(), kind, q.x.KeyID(), id)
+		base, getErr := q.server.store.Get(q.r.Context(), kind, q.x.Caller.KeyID(), id)
 		if getErr != nil || !pinned.RetainedAffinity(base, &pin.Binding, route) || refs.RetainedUnsettled(base.State) {
 			return "", resources.ErrNotFound
 		}
@@ -220,13 +219,13 @@ func (q agentRequest) bindBase(pin *kernel.Pin, route *routing.Route) ([]byte, *
 
 func (q agentRequest) admit(ctx context.Context, pin *kernel.Pin, route *routing.Route, path string) (string, *fault.Error) {
 	s := q.server
-	if err := s.kernel.RetainedControlPolicy(q.x, pin, route); err != nil {
+	if err := s.kernel.Retained.RetainedControlPolicy(q.x, pin, route); err != nil {
 		return "", err
 	}
-	if err := s.kernel.ReserveState(ctx, q.x, q.authority, time.Duration(route.OverallTimeout)*time.Millisecond); err != nil {
+	if err := s.kernel.Retained.ReserveState(ctx, q.x, q.authority, time.Duration(route.OverallTimeout)*time.Millisecond); err != nil {
 		return "", err
 	}
-	if err := s.kernel.GateRetainedSlot(ctx, q.x, pin, route); err != nil {
+	if err := s.kernel.Retained.GateRetainedSlot(ctx, q.x, pin, route); err != nil {
 		return "", err
 	}
 	endpoint, err := pin.Provider.Connector().ResourceURL(pin.Model, path, nil)
@@ -240,7 +239,7 @@ func (q agentRequest) begin(ctx context.Context, pin *kernel.Pin, route *routing
 	e := q.endpoint
 	meta, _ := json.Marshal(map[string]string{"upstream_model": pin.Model, "contract_revision": retained.Revision})
 	version := retained.Revision
-	candidate := &resources.Resource{Kind: e.Kind, APIKeyID: q.x.KeyID(), RouteSlug: route.Slug, ProviderID: pin.Provider.ID, ProviderRevisionID: pin.Provider.RevisionID, RouteRevisionID: route.RevisionID, TargetID: pin.Target.ID, SlotID: pin.Slot.ID, CredentialID: pin.Slot.CredentialID, Metadata: meta, ContractVersion: &version}
+	candidate := &resources.Resource{Kind: e.Kind, APIKeyID: q.x.Caller.KeyID(), RouteSlug: route.Slug, ProviderID: pin.Provider.ID, ProviderRevisionID: pin.Provider.RevisionID, RouteRevisionID: route.RevisionID, TargetID: pin.Target.ID, SlotID: pin.Slot.ID, CredentialID: pin.Slot.CredentialID, Metadata: meta, ContractVersion: &version}
 	lifecycle, err := q.server.lifecycle.BeginCreate(ctx, candidate, submission.identity)
 	if errors.Is(err, resources.ErrSubmissionConflict) {
 		return nil, retainedSubmissionConflict()
@@ -260,7 +259,7 @@ func (q agentRequest) begin(ctx context.Context, pin *kernel.Pin, route *routing
 
 func (q agentRequest) change() {
 	s, e, end := q.server, q.endpoint, q.reply.end
-	lifecycle, getErr := s.lifecycle.OpenOwned(q.r.Context(), e.Kind, q.x.KeyID(), q.r.PathValue("id"))
+	lifecycle, getErr := s.lifecycle.OpenOwned(q.r.Context(), e.Kind, q.x.Caller.KeyID(), q.r.PathValue("id"))
 	if getErr != nil {
 		q.reply.fail(retainedMissing())
 		return
@@ -272,7 +271,7 @@ func (q agentRequest) change() {
 		q.reply.fail(err)
 		return
 	}
-	ctx, cancel := s.kernel.StateDeadline(q.r.Context(), route)
+	ctx, cancel := s.kernel.Retained.StateDeadline(q.r.Context(), route)
 	defer cancel()
 	endpoint, err := q.admit(ctx, pin, route, "agents/"+url.PathEscape(resource.UpstreamID))
 	if err != nil {
@@ -291,11 +290,11 @@ func (q agentRequest) resolve(resource *resources.Resource) (*kernel.Pin, *routi
 	if e.Action == "delete" {
 		use = pinned.RetainedHousekeeping
 	}
-	pin, route, err := q.server.kernel.ResolveResource(q.r.Context(), q.x, q.authority, resource, e.Operation, use)
+	pin, route, err := q.server.kernel.Retained.ResolveResource(q.r.Context(), q.x, q.authority, resource, e.Operation, use)
 	if err != nil {
 		return pin, nil, err
 	}
-	q.x.Route = route
+	q.x.Plan.Leg.Route = route
 	if !pin.Provider.Connector().Supports(e.Operation, e.Surface, "unary") {
 		return pin, nil, pinned.PinUnavailable()
 	}
@@ -312,7 +311,7 @@ func (q agentRequest) resolve(resource *resources.Resource) (*kernel.Pin, *routi
 
 func (q agentRequest) exchange(ctx context.Context, pin *kernel.Pin, endpoint string, body []byte, resource *resources.Resource, creation *resources.Lifecycle) {
 	s, e, end := q.server, q.endpoint, q.reply.end
-	native, failure := s.kernel.PinnedDo(ctx, q.x, pin, e.Method, endpoint, body, "application/json")
+	native, failure := s.kernel.Retained.PinnedDo(ctx, q.x, pin, e.Method, endpoint, body, "application/json")
 	if failure != nil {
 		q.reply.fail(q.refused(ctx, resource, creation, failure))
 		return
@@ -345,7 +344,7 @@ func (q agentRequest) exchange(ctx context.Context, pin *kernel.Pin, endpoint st
 	}
 	native.Exchange.CompleteRetainedControl()
 	end.status = native.StatusCode
-	s.kernel.WriteStateJSONStatus(q.reply.w, q.x, projected, end.status, native.Exchange)
+	s.kernel.Settle.WriteStateJSONStatus(q.reply.w, q.x, projected, end.status, native.Exchange)
 }
 
 func (q agentRequest) refused(ctx context.Context, resource *resources.Resource, creation *resources.Lifecycle, failure *kernel.AttemptFailure) *fault.Error {
@@ -367,10 +366,10 @@ func (q agentRequest) forget(ctx context.Context, native *kernel.PinnedResponse,
 	}
 	end.status = native.StatusCode
 	if end.status == http.StatusNoContent {
-		s.kernel.WriteStateJSONStatus(q.reply.w, q.x, nil, end.status, native.Exchange)
+		s.kernel.Settle.WriteStateJSONStatus(q.reply.w, q.x, nil, end.status, native.Exchange)
 		return
 	}
-	s.kernel.WriteStateJSONStatus(q.reply.w, q.x, []byte(`{}`), end.status, native.Exchange)
+	s.kernel.Settle.WriteStateJSONStatus(q.reply.w, q.x, []byte(`{}`), end.status, native.Exchange)
 }
 
 func (q agentRequest) keep(ctx context.Context, native *kernel.PinnedResponse, response []byte, resource *resources.Resource, creation *resources.Lifecycle) (*resources.Resource, retained.PreparedRewrite, *fault.Error) {

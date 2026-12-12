@@ -298,8 +298,9 @@ func newStoredGateway(t *testing.T, fixture usageFixture, plan storedPlan) *stor
 		Stores:    stores.ResourceStores,
 	}
 	g.digester = dependencies.Digester
-	server := kernel.NewCore(dependencies, kernel.Config{MaxInFlight: 8, MaxBodyBytes: 64 * 1024, MaxMediaBodyBytes: 1 << 20, MaxResponseBytes: 1 << 20, MaxEventBytes: 4096}).Server(services)
-	g.prober = probes.Prober{Kernel: server, Runtime: g.runtime, Admission: dependencies.Admission}
+	dependencies.Workflows = services
+	server := kernel.New(dependencies, kernel.Config{MaxInFlight: 8, MaxBodyBytes: 64 * 1024, MaxMediaBodyBytes: 1 << 20, MaxResponseBytes: 1 << 20, MaxEventBytes: 4096})
+	g.prober = probes.Prober{Generate: server.Inference.ProbeGeneration, Now: server.Inference.Now, Log: server.Inference.Log, Runtime: g.runtime, Admission: dependencies.Admission}
 	g.mux = http.NewServeMux()
 	gateway.Register(server, g.mux, stores, &mediaDeps, nil)
 	g.server = httptest.NewServer(plan.served(g.mux))

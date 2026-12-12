@@ -31,9 +31,9 @@ func ended(class string, failure *AttemptFailure) *attemptEnd {
 }
 
 type attemptRun struct {
-	server    *Server
+	server    *Executor
 	ctx       context.Context
-	x         *Call
+	x         *Run
 	target    routing.Attempt
 	provider  *routing.Provider
 	slot      routing.Slot
@@ -85,7 +85,7 @@ type attemptReply struct {
 }
 
 // attempt performs one upstream call with one credential.
-func (s *Server) attempt(ctx context.Context, x *Call, a routing.Attempt, provider *routing.Provider, slot routing.Slot, started events.AttemptFact) (events.AttemptFact, *wire.Completion, *AttemptFailure) {
+func (s *Executor) attempt(ctx context.Context, x *Run, a routing.Attempt, provider *routing.Provider, slot routing.Slot, started events.AttemptFact) (events.AttemptFact, *wire.Completion, *AttemptFailure) {
 	run, fact := s.newAttemptRun(ctx, x, a, provider, slot, started)
 	plan, end := run.prepare()
 	if end != nil {
@@ -106,17 +106,17 @@ func (s *Server) attempt(ctx context.Context, x *Call, a routing.Attempt, provid
 	return run.succeed(reply)
 }
 
-func (s *Server) newAttemptRun(ctx context.Context, x *Call, a routing.Attempt, provider *routing.Provider, slot routing.Slot, started events.AttemptFact) (attemptRun, events.AttemptFact) {
-	if x.guard.Engine != nil {
-		x.guard.Context = ctx
+func (s *Executor) newAttemptRun(ctx context.Context, x *Run, a routing.Attempt, provider *routing.Provider, slot routing.Slot, started events.AttemptFact) (attemptRun, events.AttemptFact) {
+	if x.Accounting.guard.Engine != nil {
+		x.Accounting.guard.Context = ctx
 	}
 	connector := provider.Connector()
 	fact := started
-	conversationBound := x.generation.resources != nil && x.generation.resources.Conversation
-	retained := x.family == wire.Responses && x.providerState && (refs.StoreRequested(x.generation.parsed) || conversationBound)
+	conversationBound := x.model.generation.resources != nil && x.model.generation.resources.Conversation
+	retained := x.Identity.family == wire.Responses && x.Bindings.providerState && (refs.StoreRequested(x.model.generation.parsed) || conversationBound)
 	atMostOnce := fact.Interaction != nil || retained
 	state := &attemptState{parent: ctx, classifier: upstream.Classifier{ContextWindow: true, AtMostOnce: atMostOnce, Declared: connector.Classification()}}
-	traced, trace := x.request.trace.Attempt(ctx, string(provider.Kind), a.ProviderRevisionID, a.UpstreamModel)
+	traced, trace := x.Identity.trace.Attempt(ctx, string(provider.Kind), a.ProviderRevisionID, a.UpstreamModel)
 	return attemptRun{server: s, ctx: ctx, x: x, target: a, provider: provider, slot: slot, connector: connector, state: state, traced: traced, trace: trace, retained: retained}, fact
 }
 
@@ -130,7 +130,7 @@ func (run attemptRun) receive(sent attemptSent, clock attemptClock) (attemptRepl
 }
 
 func (run attemptRun) reply(sent attemptSent, clock attemptClock) (attemptReply, *attemptEnd, error) {
-	if run.x.generation.parsed.Stream {
+	if run.x.model.generation.parsed.Stream {
 		return run.stream(sent, clock)
 	}
 	reply, err := run.read(sent)
@@ -186,11 +186,11 @@ func (run attemptRun) failure(fact events.AttemptFact, parallel *guardeval.Paral
 			f.class, f.policyCode, f.noRetry, f.overall = classPolicy, fault.Guardrail(guardErr).Code, true, true
 		}
 	}
-	f.dispatched = st.dispatched.Load() || (x.workflow != nil && st.connected.Load() && !st.notSent.Load())
+	f.dispatched = st.dispatched.Load() || (x.model.workflow != nil && st.connected.Load() && !st.notSent.Load())
 	f.credentialRefused = st.credentialRefused
 	f.Acceptance = st.evidence().Acceptance()
 	f.accepted = st.accepted
-	x.generation.continuation.MarkUnknown(run.ctx)
+	x.model.generation.continuation.MarkUnknown(run.ctx)
 	if fact.Interaction != nil || (run.retained && f.Acceptance.Unresolved()) {
 		f.noRetry = f.noRetry || f.dispatched
 	}
@@ -202,7 +202,7 @@ func (run attemptRun) succeed(reply attemptReply) (events.AttemptFact, *wire.Com
 	done.Class = ClassSuccess
 	if done.Interaction != nil {
 		done.Interaction.UpstreamState = upstream.Terminal
-		if run.x.generation.parsed.Stream {
+		if run.x.model.generation.parsed.Stream {
 			done.Interaction.ClientState = usage.ClientTerminal
 		}
 	}

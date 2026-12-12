@@ -40,7 +40,7 @@ func retainedHarness(t *testing.T, pool *pgxpool.Pool, spool *staging.Spool) *ha
 	})
 }
 
-var RetainedDispatchTest func(*Server, SurfaceStores, http.ResponseWriter, *http.Request, RetainedDispatchRequest) int
+var RetainedDispatchTest func(Assembly, SurfaceStores, http.ResponseWriter, *http.Request, RetainedDispatchRequest) int
 
 func TestInterruptedPinnedExchangeSettlesProbeByAttribution(t *testing.T) {
 	t.Parallel()
@@ -60,15 +60,15 @@ func TestInterruptedPinnedExchangeSettlesProbeByAttribution(t *testing.T) {
 				t.Fatal("could not claim half-open probe")
 			}
 			p.Hold = &dispatchHold{provider: p.Provider.ID, probed: probed}
-			x := &Call{request: request{id: uuid.NewString(), startedAt: time.Now(), release: h.rt.release}, family: wire.File, callIdentity: callIdentity{actor: "api_key_resource", keyID: h.keyID}}
-			response, failure := h.gateway.PinnedDo(t.Context(), x, p, http.MethodGet, p.Provider.Endpoint+"/files/file-native", nil, "")
+			x := &Run{Identity: Identity{id: uuid.NewString(), startedAt: time.Now(), release: h.rt.release}.identify(wire.File, "", "", ""), Caller: Principal{actor: "api_key_resource", keyID: h.keyID}}
+			response, failure := h.gateway.Retained.PinnedDo(t.Context(), x, p, http.MethodGet, p.Provider.Endpoint+"/files/file-native", nil, "")
 			if failure != nil {
 				t.Fatalf("pinned request failed: %+v", failure)
 			}
 			defer func() { _ = response.Body.Close() }()
 			response.Exchange.Interrupt(ClassProtocol, tc.local)
-			h.gateway.SettlePinnedHold(t.Context(), p.Hold)
-			if probed, granted := h.gateway.health.Claim(p.Provider.ID); probed != tc.local || granted != tc.local {
+			h.gateway.Settle.SettlePinnedHold(t.Context(), p.Hold)
+			if probed, granted := h.gateway.Services.health.Claim(p.Provider.ID); probed != tc.local || granted != tc.local {
 				t.Fatalf("after settlement, probe=%v granted=%v", probed, granted)
 			}
 		})
@@ -85,16 +85,16 @@ func TestPinnedAcknowledgementRequiresFlush(t *testing.T) {
 	h.mock.set("a", status(http.StatusNoContent, ""))
 	p := testPinnedTarget(h, 0)
 	route := routing.Route{Fidelity: routing.RouteFidelity{Mode: routing.FidelityStrict}}
-	x := &Call{request: request{id: uuid.NewString(), startedAt: time.Now(), release: h.rt.release}, family: wire.GeminiInteractions, callIdentity: callIdentity{actor: "api_key_resource", keyID: h.keyID}}
-	x.Route = &route
-	response, failure := h.gateway.PinnedDo(t.Context(), x, p, http.MethodDelete, p.Provider.Endpoint+"/interactions/native", nil, "")
+	x := &Run{Identity: Identity{id: uuid.NewString(), startedAt: time.Now(), release: h.rt.release}.identify(wire.GeminiInteractions, "", "", ""), Caller: Principal{actor: "api_key_resource", keyID: h.keyID}}
+	x.Plan.Leg.Route = &route
+	response, failure := h.gateway.Retained.PinnedDo(t.Context(), x, p, http.MethodDelete, p.Provider.Endpoint+"/interactions/native", nil, "")
 	if failure != nil {
 		t.Fatal(failure.Fault())
 	}
 	w := failedFlushWriter{httptest.NewRecorder()}
 	defer func() { _ = response.Body.Close() }()
 	response.Exchange.Complete(ClassSuccess)
-	h.gateway.WriteStateJSONStatus(w, x, nil, http.StatusOK, response.Exchange)
+	h.gateway.Settle.WriteStateJSONStatus(w, x, nil, http.StatusOK, response.Exchange)
 	env := h.sink.last(t)
 	if w.Code != http.StatusOK || env.Outcome != "cancelled" || env.ErrorClass != "client_delivery_failed" || len(env.Attempts) != 1 ||
 		env.Attempts[0].Class != ClassSuccess || env.Attempts[0].Interaction == nil || env.Attempts[0].Interaction.ClientState != usage.ClientUnobserved {
@@ -135,7 +135,7 @@ func TestRetainedDeletionSettlesProviderBeforeLocalWrite(t *testing.T) {
 			}
 			p.Hold = &dispatchHold{provider: p.Provider.ID, probed: probed}
 			p.Attempt.Price = rates.NewRoutingPrice(rates.RoutingPrice{Price: rates.Price{PerRequest: new("0.25")}})
-			x := &Call{request: request{id: uuid.NewString(), startedAt: time.Now(), release: h.rt.release}, family: wire.File, callIdentity: callIdentity{actor: "api_key_resource", keyID: h.keyID}}
+			x := &Run{Identity: Identity{id: uuid.NewString(), startedAt: time.Now(), release: h.rt.release}.identify(wire.File, "", "", ""), Caller: Principal{actor: "api_key_resource", keyID: h.keyID}}
 			id := uuid.New()
 			resource := &resources.Resource{UUID: id, ID: resources.LocalID(tc.family.Kind, id), Kind: tc.family.Kind, UpstreamID: "resource-native"}
 			var parent *resources.Resource
@@ -150,10 +150,10 @@ func TestRetainedDeletionSettlesProviderBeforeLocalWrite(t *testing.T) {
 			status := RetainedDispatchTest(h.gateway, h.stores, w, r, RetainedDispatchRequest{
 				Call: x, Pin: p, Endpoint: retained.Endpoint{Family: tc.family, Method: http.MethodDelete, Action: "delete"}, Resource: resource, Parent: parent, URL: endpoint,
 				Fail: func(e *fault.Error) {
-					h.gateway.Refuse(x, w, e)
+					h.gateway.Entry.Refuse(x, w, e)
 				},
 			})
-			h.gateway.SettlePinnedHold(t.Context(), p.Hold)
+			h.gateway.Settle.SettlePinnedHold(t.Context(), p.Hold)
 			env := h.sink.last(t)
 			if status != http.StatusServiceUnavailable || w.Code != status || env.Outcome != "failure" || env.ErrorClass != "provider_state_unavailable" {
 				t.Fatalf("local deletion failure changed, status=%d body=%s outcome=%s error=%s", status, w.Body.String(), env.Outcome, env.ErrorClass)
@@ -161,7 +161,7 @@ func TestRetainedDeletionSettlesProviderBeforeLocalWrite(t *testing.T) {
 			if len(env.Attempts) != 1 || env.Attempts[0].Class != tc.class || x.evidence().Charge().String() != tc.charge {
 				t.Fatalf("unexpected attempt evidence or charge: %+v, %s", env.Attempts, x.evidence().Charge().String())
 			}
-			if probed, granted := h.gateway.health.Claim(p.Provider.ID); probed || granted != tc.available {
+			if probed, granted := h.gateway.Services.health.Claim(p.Provider.ID); probed || granted != tc.available {
 				t.Fatalf("after settlement, probe=%v granted=%v", probed, granted)
 			}
 		})
@@ -186,10 +186,9 @@ func TestRetainedResultPersistenceFailureKeepsProviderProbeAvailable(t *testing.
 	}
 	p.Hold = &dispatchHold{provider: p.Provider.ID, probed: probed}
 	p.Attempt.Price = rates.NewRoutingPrice(rates.RoutingPrice{Price: rates.Price{PerRequest: new("0.25")}})
-	x := &Call{
-		request: request{id: uuid.NewString(), startedAt: time.Now(), release: h.rt.release},
-		family:  wire.File, callIdentity: callIdentity{actor: "api_key_resource", keyID: h.keyID},
-		callWork: callWork{retainedAdmission: &pinned.AdmissionPlan{Attempt: p.Attempt}},
+	x := &Run{
+		Identity: Identity{id: uuid.NewString(), startedAt: time.Now(), release: h.rt.release}.identify(wire.File, "", "", ""), Caller: Principal{actor: "api_key_resource", keyID: h.keyID},
+		Bindings: Bindings{retainedAdmission: &pinned.AdmissionPlan{Attempt: p.Attempt}},
 	}
 	id := uuid.New()
 	resource := &resources.Resource{UUID: id, ID: resources.LocalID("vector_store", id), Kind: "vector_store", UpstreamID: "store-native"}
@@ -203,10 +202,10 @@ func TestRetainedResultPersistenceFailureKeepsProviderProbeAvailable(t *testing.
 	status := RetainedDispatchTest(h.gateway, h.stores, w, r, RetainedDispatchRequest{
 		Call: x, Pin: p, Endpoint: e, Resource: resource, URL: endpoint,
 		Fail: func(e *fault.Error) {
-			h.gateway.Refuse(x, w, e)
+			h.gateway.Entry.Refuse(x, w, e)
 		},
 	})
-	h.gateway.SettlePinnedHold(t.Context(), p.Hold)
+	h.gateway.Settle.SettlePinnedHold(t.Context(), p.Hold)
 	env := h.sink.last(t)
 	if status != http.StatusServiceUnavailable || w.Code != status || env.ErrorClass != "provider_state_unavailable" {
 		t.Fatalf("local persistence failure returned %d, %s", status, w.Body.String())
@@ -214,7 +213,7 @@ func TestRetainedResultPersistenceFailureKeepsProviderProbeAvailable(t *testing.
 	if len(env.Attempts) != 1 || env.Attempts[0].Status != http.StatusOK || !env.Attempts[0].LocalRefusal || !env.Attempts[0].BillingUncertain {
 		t.Fatalf("local persistence failure changed acceptance or billing evidence: %+v", env.Attempts)
 	}
-	if probed, granted := h.gateway.health.Claim(p.Provider.ID); !probed || !granted {
+	if probed, granted := h.gateway.Services.health.Claim(p.Provider.ID); !probed || !granted {
 		t.Fatalf("a local persistence failure changed provider health: probe=%v granted=%v", probed, granted)
 	}
 }
@@ -237,10 +236,9 @@ func TestRetainedListBindingFailureDoesNotSettleProviderSuccess(t *testing.T) {
 	}
 	p.Hold = &dispatchHold{provider: p.Provider.ID, probed: probed}
 	p.Attempt.Price = rates.NewRoutingPrice(rates.RoutingPrice{Price: rates.Price{PerRequest: new("0.25")}})
-	x := &Call{
-		request: request{id: uuid.NewString(), startedAt: time.Now(), release: h.rt.release},
-		family:  wire.File, callIdentity: callIdentity{actor: "api_key_resource", keyID: h.keyID},
-		callWork: callWork{retainedAdmission: &pinned.AdmissionPlan{}},
+	x := &Run{
+		Identity: Identity{id: uuid.NewString(), startedAt: time.Now(), release: h.rt.release}.identify(wire.File, "", "", ""), Caller: Principal{actor: "api_key_resource", keyID: h.keyID},
+		Bindings: Bindings{retainedAdmission: &pinned.AdmissionPlan{}},
 	}
 	id := uuid.New()
 	parent := &resources.Resource{UUID: id, ID: resources.LocalID("vector_store", id), Kind: "vector_store", UpstreamID: "store-native", TargetID: p.Target.ID}
@@ -256,10 +254,10 @@ func TestRetainedListBindingFailureDoesNotSettleProviderSuccess(t *testing.T) {
 	status := RetainedDispatchTest(h.gateway, h.stores, w, r, RetainedDispatchRequest{
 		Call: x, Pin: p, Endpoint: e, Resource: parent, Parent: parent, URL: endpoint,
 		Fail: func(e *fault.Error) {
-			h.gateway.Refuse(x, w, e)
+			h.gateway.Entry.Refuse(x, w, e)
 		},
 	})
-	h.gateway.SettlePinnedHold(t.Context(), p.Hold)
+	h.gateway.Settle.SettlePinnedHold(t.Context(), p.Hold)
 	env := h.sink.last(t)
 	if status != http.StatusServiceUnavailable || w.Code != status || env.ErrorClass != "provider_state_unavailable" {
 		t.Fatalf("binding store failure was not reported as unavailable: %d, %s", status, w.Body.String())
@@ -267,7 +265,7 @@ func TestRetainedListBindingFailureDoesNotSettleProviderSuccess(t *testing.T) {
 	if len(env.Attempts) != 1 || env.Attempts[0].Class != ClassProtocol || env.Attempts[0].UsageObserved || !x.evidence().Charge().IsZero() {
 		t.Fatalf("unexpected attempt evidence or charge: %+v, %s", env.Attempts, x.evidence().Charge().String())
 	}
-	if probed, granted := h.gateway.health.Claim(p.Provider.ID); !probed || !granted {
+	if probed, granted := h.gateway.Services.health.Claim(p.Provider.ID); !probed || !granted {
 		t.Fatalf("a local binding failure changed provider health: probe=%v granted=%v", probed, granted)
 	}
 }
@@ -392,17 +390,17 @@ func TestPinnedUnsentReservationRefundsAfterAnotherExchange(t *testing.T) {
 	if !probed || !granted {
 		t.Fatal("could not claim half-open probe")
 	}
-	h.gateway.health.ReleaseProbe(unsent.Provider.ID)
+	h.gateway.Services.health.ReleaseProbe(unsent.Provider.ID)
 	reserve := func(p *Pin) gateResult {
-		return acquireDispatchHold(t.Context(), h.gateway, &p.Provider, &p.Slot, quota.CombinedDemand(1), time.Minute, "", "", 0)
+		return acquireDispatchHold(t.Context(), h.gateway.Execute, &p.Provider, &p.Slot, quota.CombinedDemand(1), time.Minute, "", "", 0)
 	}
 	first := reserve(sent)
 	if first.verdict != gateAdmitted {
 		t.Fatalf("first admission: %+v", first)
 	}
 	sent.Hold = first.hold
-	x := &Call{request: request{id: uuid.NewString(), startedAt: time.Now(), release: h.rt.release}, family: wire.File, callIdentity: callIdentity{actor: "api_key_resource", keyID: h.keyID}}
-	response, failure := h.gateway.PinnedDo(t.Context(), x, sent, http.MethodGet, sent.Provider.Endpoint, nil, "")
+	x := &Run{Identity: Identity{id: uuid.NewString(), startedAt: time.Now(), release: h.rt.release}.identify(wire.File, "", "", ""), Caller: Principal{actor: "api_key_resource", keyID: h.keyID}}
+	response, failure := h.gateway.Retained.PinnedDo(t.Context(), x, sent, http.MethodGet, sent.Provider.Endpoint, nil, "")
 	if failure != nil {
 		t.Fatalf("first exchange: %+v", failure)
 	}
@@ -412,21 +410,21 @@ func TestPinnedUnsentReservationRefundsAfterAnotherExchange(t *testing.T) {
 		t.Fatal(err)
 	}
 	response.Exchange.Complete(ClassSuccess)
-	h.gateway.SettlePinnedHold(t.Context(), sent.Hold)
+	h.gateway.Settle.SettlePinnedHold(t.Context(), sent.Hold)
 
 	second := reserve(unsent)
 	if second.verdict != gateAdmitted {
 		t.Fatalf("second admission: %+v", second)
 	}
 	unsent.Hold = second.hold
-	if _, failure := h.gateway.PinnedDo(t.Context(), x, unsent, http.MethodGet, "://invalid", nil, ""); failure == nil {
+	if _, failure := h.gateway.Retained.PinnedDo(t.Context(), x, unsent, http.MethodGet, "://invalid", nil, ""); failure == nil {
 		t.Fatal("invalid endpoint dispatched")
 	}
-	h.gateway.SettlePinnedHold(t.Context(), unsent.Hold)
+	h.gateway.Settle.SettlePinnedHold(t.Context(), unsent.Hold)
 	if after := reserve(unsent); after.verdict != gateAdmitted {
 		t.Fatalf("second provider remained blocked by a quota or probe: %+v", after)
 	} else {
-		h.gateway.ReleaseHold(t.Context(), after.hold)
+		h.gateway.Settle.ReleaseHold(t.Context(), after.hold)
 	}
 	if after := reserve(sent); after.verdict != gateRejected {
 		t.Fatalf("first provider's dispatched request did not consume its allowance: %+v", after)
@@ -496,16 +494,16 @@ func TestResourceListsRejectInvalidCursor(t *testing.T) {
 	}
 }
 
-func StagedResponseFixture(t *testing.T, maxBytes int64, response *http.Response) (*Server, *Call, *PinnedResponse) {
+func StagedResponseFixture(t *testing.T, maxBytes int64, response *http.Response) (Assembly, *Run, *PinnedResponse) {
 	t.Helper()
 	h := newHarness(t, Config{MaxResponseBytes: maxBytes})
-	x := &Call{request: request{id: uuid.NewString(), startedAt: time.Now(), release: h.rt.release}, family: wire.File, callIdentity: callIdentity{actor: "api_key_resource", keyID: h.keyID}}
-	exchange := h.gateway.beginPinned(t.Context(), x, testPinnedTarget(h, 0), http.MethodGet)
+	x := &Run{Identity: Identity{id: uuid.NewString(), startedAt: time.Now(), release: h.rt.release}.identify(wire.File, "", "", ""), Caller: Principal{actor: "api_key_resource", keyID: h.keyID}}
+	exchange := h.gateway.Retained.beginPinned(t.Context(), x, testPinnedTarget(h, 0), http.MethodGet)
 	return h.gateway, x, &PinnedResponse{Response: response, Exchange: exchange}
 }
 
 type RetainedDispatchRequest struct {
-	Call        *Call
+	Call        *Run
 	Pin         *Pin
 	Endpoint    retained.Endpoint
 	Resource    *resources.Resource
@@ -524,24 +522,24 @@ func TestLateRefundCannotReleaseTheNextRequestsAllowance(t *testing.T) {
 		t.Fatal(err)
 	}
 	adm := quota.NewAdmission(limitadmission.NewDurable(runner, nil), nil, nil, slog.New(slog.DiscardHandler))
-	server := &Server{Core: &Core{Log: slog.New(slog.DiscardHandler)}}
-	reserve := func() (*Call, error) {
+	settle := &Settlement{Log: slog.New(slog.DiscardHandler)}
+	reserve := func() (*Run, error) {
 		lease, err := adm.Reserve(t.Context(), limitadmission.Request{
 			Lookup: "refundtest", LeaseTTL: time.Minute, Rate: limitadmission.RateLimits{RequestsPerMinute: new(int64(1))},
 		})
-		return &Call{family: wire.File, settlement: settlement{lease: lease}}, err
+		return &Run{Identity: Identity{}.identify(wire.File, "", "", ""), Accounting: Accounting{lease: lease}}, err
 	}
 	first, err := reserve()
 	if err != nil {
 		t.Fatal(err)
 	}
-	server.SettleAdmission(t.Context(), first)
+	settle.SettleAdmission(t.Context(), first)
 	next, err := reserve()
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer server.SettleAdmission(t.Context(), next)
-	server.SettleAdmission(t.Context(), first)
+	defer settle.SettleAdmission(t.Context(), next)
+	settle.SettleAdmission(t.Context(), first)
 	_, failure := reserve()
 	if _, ok := errors.AsType[*limits.ExceededError](failure); !ok {
 		t.Fatalf("expected the next request to keep its allowance after duplicate cleanup, got %v", failure)

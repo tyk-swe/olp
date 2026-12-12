@@ -1,6 +1,8 @@
 package kernel
 
 import (
+	"github.com/tyk-swe/olp/internal/gateway/ingress"
+	"github.com/tyk-swe/olp/internal/release"
 	"net/http"
 
 	"github.com/tyk-swe/olp/internal/domain/oif"
@@ -18,22 +20,22 @@ type ParsedRequest struct {
 	Decoded   int64
 }
 
-func (s *Server) parsePrompt(x *Call, family wire.Format, body []byte, pathModel string, authorize func(*routing.Route) *fault.Error) (ParsedRequest, *fault.Error) {
+func (s *Inference) parsePrompt(x *Run, family wire.Format, body []byte, pathModel string, authorize func(*routing.Route) *fault.Error) (ParsedRequest, *fault.Error) {
 	doc, err := protocols.ParseSource(family, body)
 	if err != nil {
 		return ParsedRequest{}, fault.Request(err)
 	}
-	return s.parsePromptDocument(x, family, doc, pathModel, authorize, nil)
+	return s.parsePromptDocument(x.Identity.release, x.Input.body, family, doc, pathModel, authorize, nil)
 }
 
-func (s *Server) parsePromptDocument(x *Call, family wire.Format, doc oif.Document, pathModel string, authorize func(*routing.Route) *fault.Error, bindings []oif.Change) (ParsedRequest, *fault.Error) {
+func (s *Inference) parsePromptDocument(rel *release.Release, body *ingress.MeasuredBody, family wire.Format, doc oif.Document, pathModel string, authorize func(*routing.Route) *fault.Error, bindings []oif.Change) (ParsedRequest, *fault.Error) {
 	expanded, prompt, promptErr := prompts.Expand(prompts.Scope{
-		Snapshot: x.Snapshot(), MaxBodyBytes: s.Config.MaxBodyBytes,
+		Snapshot: rel.Snapshot(), MaxBodyBytes: s.Config.MaxBodyBytes,
 		Admit: func(route *routing.Route) *fault.Error {
 			if e := authorize(route); e != nil {
 				return e
 			}
-			return x.CheckBody(route)
+			return checkBody(rel, body, route)
 		},
 	}, family, doc, pathModel)
 	if promptErr != nil {

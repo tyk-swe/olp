@@ -57,10 +57,10 @@ func (run attemptRun) readContract(plan attemptPlan, native *wire.Completion) (*
 	if err != nil {
 		return nil, err
 	}
-	if plan.format != x.family {
+	if plan.format != x.Identity.family {
 		return continued, nil
 	}
-	if !x.Strict() || x.family != wire.Responses {
+	if !x.Plan.Strict() || x.Identity.family != wire.Responses {
 		return native, nil
 	}
 	source := native.Native.Source()
@@ -68,7 +68,7 @@ func (run attemptRun) readContract(plan attemptPlan, native *wire.Completion) (*
 		native.Body = source.Bytes()
 		return native, nil
 	}
-	model, _ := json.Marshal(x.named().Slug)
+	model, _ := json.Marshal(x.Plan.named().Slug)
 	published, err := oif.Apply(source, []oif.Change{{Pointer: "/model", Value: string(model), Origin: oif.IdentityBinding, Reason: "published response model"}})
 	if err != nil {
 		return native, &refs.LocalRefusal{Cause: err}
@@ -82,11 +82,11 @@ func (run attemptRun) continued(plan attemptPlan, native *wire.Completion) (*wir
 	if !plan.contract.ToolContinuation() {
 		return nil, nil
 	}
-	state, delivery, err := plan.contract.ProjectUnary(native, x.generation.continuation.ID(), min(resources.MaxContinuationBytes, int(s.Config.MaxResponseBytes)))
+	state, delivery, err := plan.contract.ProjectUnary(native, x.model.generation.continuation.ID(), min(resources.MaxContinuationBytes, int(s.Config.MaxResponseBytes)))
 	if err != nil {
 		return nil, err
 	}
-	if err := x.generation.continuation.Commit(run.ctx, state, delivery); err != nil {
+	if err := x.model.generation.continuation.Commit(run.ctx, state, delivery); err != nil {
 		return nil, err
 	}
 	native.Body = delivery.Body
@@ -102,7 +102,7 @@ func (run attemptRun) inspect(sent attemptSent, reply attemptReply, received err
 	if reply.completion == nil {
 		return reply, err
 	}
-	if err == nil && !x.generation.parsed.Stream && x.guard.Engine != nil {
+	if err == nil && !x.model.generation.parsed.Stream && x.Accounting.guard.Engine != nil {
 		reply.completion.Body, err = x.inspection().InspectOutput(reply.completion.Body)
 	}
 	fact, tooLarge := run.recordCompletion(sent.plan, reply)
@@ -116,7 +116,7 @@ func (run attemptRun) inspect(sent attemptSent, reply attemptReply, received err
 func (run attemptRun) recordCompletion(plan attemptPlan, reply attemptReply) (events.AttemptFact, bool) {
 	x, completion := run.x, reply.completion
 	fact := reply.fact
-	if x.generation.parsed.Stream || plan.format == wire.Responses {
+	if x.model.generation.parsed.Stream || plan.format == wire.Responses {
 		fact.ObserveUsage(completion.Usage, completion.UsageComplete)
 	} else {
 		fact.Usage = completion.Usage
@@ -125,8 +125,8 @@ func (run attemptRun) recordCompletion(plan attemptPlan, reply attemptReply) (ev
 	if completion.FinishReason != "" {
 		fact.FinishReasons = []string{completion.FinishReason}
 	}
-	projected := plan.format != x.family || x.family == wire.Embeddings || x.family == wire.Rerank
-	return fact, !x.generation.parsed.Stream && projected && int64(len(completion.Body)) > run.server.Config.MaxResponseBytes
+	projected := plan.format != x.Identity.family || x.Identity.family == wire.Embeddings || x.Identity.family == wire.Rerank
+	return fact, !x.model.generation.parsed.Stream && projected && int64(len(completion.Body)) > run.server.Config.MaxResponseBytes
 }
 
 func (run attemptRun) failed(reply attemptReply, status int, err error) (attemptReply, *attemptEnd) {
@@ -173,7 +173,7 @@ func (run attemptRun) failed(reply attemptReply, status int, err error) (attempt
 		f.aggregateTooLarge = true
 		return reply, ended(ClassProtocol, f)
 	case errors.As(err, &ue):
-		f.upstream = x.redacted(ue)
+		f.upstream = x.Accounting.redacted(ue)
 		class := st.classify(err, reply.committed)
 		f.Status = inBandStatus(class)
 		return reply, ended(class, f)
@@ -195,7 +195,7 @@ func (run attemptRun) refusedLocally(reply attemptReply, f *AttemptFailure) (att
 	// accepted retained create keeps its original resource owner.
 	f.overall = run.retained || refused.GenerationUsageDeferred
 	f.noRetry = f.overall && st.dispatched.Load()
-	f.upstream = run.x.redacted(nativeFailure)
+	f.upstream = run.x.Accounting.redacted(nativeFailure)
 	class := st.classify(nativeFailure, reply.committed)
 	f.Status = inBandStatus(class)
 	return attemptReply{fact: refused, completion: reply.completion, committed: reply.committed}, ended(class, f)

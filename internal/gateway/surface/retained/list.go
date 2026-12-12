@@ -28,7 +28,7 @@ type retainedListQuery struct {
 
 type retainedListing struct {
 	server    surface
-	x         *kernel.Call
+	x         *kernel.Run
 	authority authority.Authority
 	endpoint  retained.Endpoint
 	query     retainedListQuery
@@ -62,7 +62,7 @@ type retainedAccepted struct {
 	projected   json.RawMessage
 }
 
-func (s surface) listRetainedGeneric(w http.ResponseWriter, r *http.Request, x *kernel.Call, a authority.Authority, e retained.Endpoint, fail func(*fault.Error)) int {
+func (s surface) listRetainedGeneric(w http.ResponseWriter, r *http.Request, x *kernel.Run, a authority.Authority, e retained.Endpoint, fail func(*fault.Error)) int {
 	query, refusal := readRetainedListQuery(r, e)
 	if refusal != nil {
 		fail(refusal)
@@ -75,7 +75,7 @@ func (s surface) listRetainedGeneric(w http.ResponseWriter, r *http.Request, x *
 		return refusal.Status
 	}
 	ctx, cancel := retainedPageDeadline(r.Context(), scan)
-	ledger, gateErr := s.kernel.ReserveRetainedPage(ctx, x, a, scan.ready, query.limit, scan.overall)
+	ledger, gateErr := s.kernel.Retained.ReserveRetainedPage(ctx, x, a, scan.ready, query.limit, scan.overall)
 	defer cancel()
 	defer ledger.Settle(ctx)
 	if gateErr != nil {
@@ -92,7 +92,7 @@ func (s surface) listRetainedGeneric(w http.ResponseWriter, r *http.Request, x *
 		fail(encodeErr)
 		return encodeErr.Status
 	}
-	s.kernel.WriteStateJSONStatus(w, x, body, http.StatusOK, page.delivered...)
+	s.kernel.Settle.WriteStateJSONStatus(w, x, body, http.StatusOK, page.delivered...)
 	return http.StatusOK
 }
 
@@ -169,7 +169,7 @@ func (l retainedListing) fill(ctx context.Context, from retainedScan, target int
 func (l retainedListing) advance(ctx context.Context, from retainedScan, target int) (retainedScan, *fault.Error) {
 	scan := from
 	if len(scan.pending) == 0 {
-		rows, err := l.server.store.ListLifecycleOrdered(ctx, l.endpoint.Kind, l.x.KeyID(), 101, scan.cursor, l.query.ascending, l.query.route)
+		rows, err := l.server.store.ListLifecycleOrdered(ctx, l.endpoint.Kind, l.x.Caller.KeyID(), 101, scan.cursor, l.query.ascending, l.query.route)
 		if errors.Is(err, resources.ErrNotFound) {
 			return scan, fault.InvalidRequest("invalid_parameter", "The page token is unavailable for this owner.", nil)
 		}
@@ -212,18 +212,18 @@ func (l retainedListing) candidate(ctx context.Context, resource *resources.Reso
 	if refs.RetainedUnsettled(resource.State) || resource.ContractVersion == nil || *resource.ContractVersion != retained.Revision {
 		return kernel.RetainedListEntry{}, false, nil
 	}
-	p, route, resolveErr := s.kernel.ResolveResource(ctx, x, l.authority, resource, l.endpoint.Operation, pinned.RetainedRetrieval)
+	p, route, resolveErr := s.kernel.Retained.ResolveResource(ctx, x, l.authority, resource, l.endpoint.Operation, pinned.RetainedRetrieval)
 	if resolveErr != nil {
 		if resolveErr.Status != http.StatusNotFound && resolveErr.Status != http.StatusConflict {
 			return kernel.RetainedListEntry{}, false, resolveErr
 		}
 		return kernel.RetainedListEntry{}, false, nil
 	}
-	x.Route = route
+	x.Plan.Leg.Route = route
 	if gateErr := x.GuardrailSurfaceGate(route); gateErr != nil {
 		return kernel.RetainedListEntry{}, false, gateErr
 	}
-	admission, policyErr := s.kernel.PrepareRetainedAdmission(x, p, false)
+	admission, policyErr := s.kernel.Retained.PrepareRetainedAdmission(x, p, false)
 	if policyErr != nil {
 		return kernel.RetainedListEntry{}, false, policyErr
 	}
@@ -278,16 +278,16 @@ func (l retainedListing) read(ctx context.Context, ledger *kernel.RetainedPage, 
 	}
 	native, gone, refusal := l.ask(ctx, entry)
 	if refusal != nil {
-		s.kernel.SettlePinnedHold(ctx, p.Hold)
+		s.kernel.Settle.SettlePinnedHold(ctx, p.Hold)
 		return retainedListItem{}, false, refusal
 	}
 	if gone {
-		s.kernel.SettlePinnedHold(ctx, p.Hold)
+		s.kernel.Settle.SettlePinnedHold(ctx, p.Hold)
 		return retainedListItem{}, true, l.forget(ctx, resource)
 	}
 	ledger.Answered(route.Slug, native.Exchange.Fact)
 	accepted, refusal := l.accept(ctx, resource, native)
-	s.kernel.SettlePinnedHold(ctx, p.Hold)
+	s.kernel.Settle.SettlePinnedHold(ctx, p.Hold)
 	if refusal != nil {
 		return retainedListItem{}, false, refusal
 	}
@@ -305,7 +305,7 @@ func (l retainedListing) ask(ctx context.Context, entry kernel.RetainedListEntry
 	if urlErr != nil {
 		return nil, false, pinned.PinUnavailable()
 	}
-	native, callErr := l.server.kernel.PinnedDo(ctx, l.x, p, http.MethodGet, endpoint, nil, "")
+	native, callErr := l.server.kernel.Retained.PinnedDo(ctx, l.x, p, http.MethodGet, endpoint, nil, "")
 	if callErr == nil {
 		return native, false, nil
 	}
@@ -333,10 +333,10 @@ func (l retainedListing) accept(ctx context.Context, resource *resources.Resourc
 	if parseErr != nil {
 		return retainedAccepted{}, invalid
 	}
-	if err := resources.EnrichRetained(resource, object, source, s.kernel.Now()); err != nil {
+	if err := resources.EnrichRetained(resource, object, source, s.kernel.Entry.Now()); err != nil {
 		return retainedAccepted{}, uncommitted
 	}
-	observation, observeErr := resources.ObserveRetained(resource, object, source, s.kernel.Now())
+	observation, observeErr := resources.ObserveRetained(resource, object, source, s.kernel.Entry.Now())
 	if observeErr != nil {
 		return retainedAccepted{}, uncommitted
 	}

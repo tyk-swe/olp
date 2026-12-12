@@ -13,9 +13,16 @@ import (
 	"github.com/tyk-swe/olp/internal/platform/httpwire"
 )
 
-type surface struct{ kernel *kernel.Server }
+type Dependencies struct {
+	Settle       *kernel.Settlement
+	NewRequest   func(http.ResponseWriter, *http.Request) *kernel.Run
+	StartSession func(*kernel.Run) guardeval.Session
+	Gate         *ingress.Gate
+}
 
-func Register(k *kernel.Server, mux *http.ServeMux) {
+type surface struct{ kernel Dependencies }
+
+func Register(k Dependencies, mux *http.ServeMux) {
 	mux.HandleFunc("POST /v1/guardrails/apply", surface{kernel: k}.apply)
 }
 
@@ -30,10 +37,10 @@ func (s surface) apply(w http.ResponseWriter, r *http.Request) {
 		s.refuse(w, x, fault.InvalidRequest("invalid_request", "Supply a policy revision, phase and bounded text segments.", nil))
 		return
 	}
-	defer s.kernel.SettleAdmission(context.WithoutCancel(r.Context()), x)
+	defer s.kernel.Settle.SettleAdmission(context.WithoutCancel(r.Context()), x)
 	applied, e := s.applyPolicy(r.Context(), w.Header(), x, in)
 	s.reply(w, applied, e)
-	s.kernel.Finish(x, &kernel.Outcome{Err: e}, status(e))
+	s.kernel.Settle.Finish(x, &kernel.Outcome{Err: e}, status(e))
 }
 
 func (s surface) reply(w http.ResponseWriter, applied guardrails.AppliedResult, e *fault.Error) {
@@ -51,8 +58,8 @@ func status(e *fault.Error) int {
 	return http.StatusOK
 }
 
-func (s surface) enter(w http.ResponseWriter, r *http.Request) (*kernel.Call, bool) {
-	x := s.kernel.NewGuardrailCall(w, r)
+func (s surface) enter(w http.ResponseWriter, r *http.Request) (*kernel.Run, bool) {
+	x := s.kernel.NewRequest(w, r)
 	if !s.kernel.Gate.Admit(r.Context()) {
 		s.refuse(w, x, fault.Overloaded)
 		return x, false
@@ -73,13 +80,13 @@ func (s surface) enter(w http.ResponseWriter, r *http.Request) (*kernel.Call, bo
 	return x, true
 }
 
-func (s surface) refuse(w http.ResponseWriter, x *kernel.Call, failure *fault.Error) {
+func (s surface) refuse(w http.ResponseWriter, x *kernel.Run, failure *fault.Error) {
 	fault.WriteError(w, failure)
-	s.kernel.RecordRequestRejection(x, failure)
+	s.kernel.Settle.RecordRequestRejection(x, failure)
 }
 
-func (s surface) applyPolicy(ctx context.Context, headers http.Header, x *kernel.Call, in guardrails.Application) (guardrails.AppliedResult, *fault.Error) {
-	result, err := guardeval.Apply(ctx, s.kernel.StartGuardrailSession(x), in, func() (guardrails.PolicyRevision, *guardrails.Engine, error) {
+func (s surface) applyPolicy(ctx context.Context, headers http.Header, x *kernel.Run, in guardrails.Application) (guardrails.AppliedResult, *fault.Error) {
+	result, err := guardeval.Apply(ctx, s.kernel.StartSession(x), in, func() (guardrails.PolicyRevision, *guardrails.Engine, error) {
 		return x.Snapshot().CompileGuardrailPolicy(in.PolicyRevisionID)
 	})
 	if err != nil && !errors.Is(err, guardrails.ErrBlocked) {

@@ -29,7 +29,7 @@ func (e *localStreamRefusal) Unwrap() error { return e.cause }
 
 type storedStream struct {
 	surface    surface
-	x          *kernel.Call
+	x          *kernel.Run
 	resource   *resources.Resource
 	projection refs.ResponseProjection
 	exchange   *kernel.PinnedExchange
@@ -60,7 +60,7 @@ func (s surface) storedResponseUpstreamError(ctx context.Context, localID string
 	return fault.NotFoundError("not_found", "No stored response with this identifier exists for this key.")
 }
 
-func (s surface) streamStoredResponse(ctx context.Context, w http.ResponseWriter, x *kernel.Call, res *resources.Resource, contract *refs.StoredResponseContract, p *kernel.Pin, query url.Values) *fault.Error {
+func (s surface) streamStoredResponse(ctx context.Context, w http.ResponseWriter, x *kernel.Run, res *resources.Resource, contract *refs.StoredResponseContract, p *kernel.Pin, query url.Values) *fault.Error {
 	projection, refusal := storedStreamProjection(res, contract, p)
 	if refusal != nil {
 		return refusal
@@ -69,8 +69,8 @@ func (s surface) streamStoredResponse(ctx context.Context, w http.ResponseWriter
 	if err != nil {
 		return fault.ServerError(http.StatusBadGateway, "upstream_error", "The provider address could not be resolved.")
 	}
-	x.SetMode("streaming")
-	resp, failure := s.kernel.PinnedDo(ctx, x, p, http.MethodGet, endpoint, nil, "")
+	x.Input.SetMode("streaming")
+	resp, failure := s.kernel.Retained.PinnedDo(ctx, x, p, http.MethodGet, endpoint, nil, "")
 	if failure != nil {
 		return s.storedResponseUpstreamError(ctx, res.ID, failure)
 	}
@@ -83,7 +83,7 @@ func (s surface) streamStoredResponse(ctx context.Context, w http.ResponseWriter
 	var committed bool
 	var seen storedStreamStatus
 	_, streamErr := protocols.StreamWithEvents(wire.Responses, wire.Responses,
-		p.Provider.Connector().StreamPayload(resp.Body, stream.limit), stream.limit, x.Route.Slug, true,
+		p.Provider.Connector().StreamPayload(resp.Body, stream.limit), stream.limit, x.Plan.Leg.Route.Slug, true,
 		func(frame []byte) error {
 			var err error
 			committed, err = stream.emit(ctx, w, frame, committed)
@@ -113,7 +113,7 @@ func storedStreamProjection(res *resources.Resource, contract *refs.StoredRespon
 }
 
 func (s surface) storedEventLimit() int {
-	if limit := int(s.kernel.Config.MaxEventBytes); limit > 0 {
+	if limit := int(s.kernel.Entry.Config.MaxEventBytes); limit > 0 {
 		return limit
 	}
 	return 1 << 20
@@ -193,7 +193,7 @@ func (t storedStream) emit(ctx context.Context, w http.ResponseWriter, frame []b
 	if err := http.NewResponseController(w).Flush(); err != nil {
 		return true, fmt.Errorf("%w: %v", fault.ErrClientWrite, err)
 	}
-	t.x.Delivered(t.surface.kernel.Now())
+	t.x.Delivered(t.surface.kernel.Entry.Now())
 	t.exchange.Delivery(usage.ClientPartial)
 	return true, nil
 }
@@ -209,7 +209,7 @@ func (t storedStream) project(ctx context.Context, frame []byte) ([]byte, error)
 	}
 	mapped := projected
 	if refs.FrameHasReferenceCandidate(projected) {
-		mapped, err = refs.ProjectFrame(projected, oif.Limits{MaxBytes: int(t.surface.kernel.Config.MaxEventBytes)}, t.surface.storedResultResolver(ctx, t.resource))
+		mapped, err = refs.ProjectFrame(projected, oif.Limits{MaxBytes: int(t.surface.kernel.Entry.Config.MaxEventBytes)}, t.surface.storedResultResolver(ctx, t.resource))
 		if err != nil {
 			return nil, &localStreamRefusal{cause: err}
 		}
@@ -220,7 +220,7 @@ func (t storedStream) project(ctx context.Context, frame []byte) ([]byte, error)
 	if !bytes.Contains(mapped, []byte("event: response.failed\n")) && !bytes.Contains(mapped, []byte("event: error\n")) {
 		return mapped, nil
 	}
-	redacted, err := refs.RedactFailedResponseFrame(mapped, t.x.Sensitive())
+	redacted, err := refs.RedactFailedResponseFrame(mapped, t.x.Accounting.Sensitive())
 	if err != nil {
 		return nil, err
 	}
@@ -233,26 +233,26 @@ func (t storedStream) project(ctx context.Context, frame []byte) ([]byte, error)
 func (t storedStream) end(ctx context.Context, streamErr error, committed bool, seen storedStreamStatus) *fault.Error {
 	switch {
 	case streamErr != nil && (errors.Is(streamErr, fault.ErrClientWrite) || errors.Is(ctx.Err(), context.Canceled)):
-		t.x.Failure = kernel.ClassFailure(kernel.ClassCancelled)
+		t.x.Accounting.Failure = kernel.ClassFailure(kernel.ClassCancelled)
 		t.exchange.Interrupt(kernel.ClassCancelled, true)
-		t.surface.kernel.Finish(t.x, &kernel.Outcome{Err: t.x.Failure, Committed: committed, Cancelled: true}, 0)
+		t.surface.kernel.Settle.Finish(t.x, &kernel.Outcome{Err: t.x.Accounting.Failure, Committed: committed, Cancelled: true}, 0)
 		return nil
 	case streamErr != nil && errors.Is(ctx.Err(), context.DeadlineExceeded):
-		t.x.Failure = kernel.ClassFailure(kernel.ClassTimeout)
+		t.x.Accounting.Failure = kernel.ClassFailure(kernel.ClassTimeout)
 		t.exchange.Interrupt(kernel.ClassTimeout, false)
 		return t.undelivered(committed)
 	case streamErr != nil:
-		t.x.Failure = t.broken(streamErr, seen)
+		t.x.Accounting.Failure = t.broken(streamErr, seen)
 		return t.undelivered(committed)
 	case seen.incomplete && t.strict():
-		t.x.Failure = fault.ServerError(http.StatusBadGateway, "response_incomplete", "The retained provider response ended incomplete.")
+		t.x.Accounting.Failure = fault.ServerError(http.StatusBadGateway, "response_incomplete", "The retained provider response ended incomplete.")
 		t.exchange.Delivery(usage.ClientTerminal)
-		t.surface.kernel.Finish(t.x, &kernel.Outcome{Err: t.x.Failure, Committed: true}, http.StatusOK)
+		t.surface.kernel.Settle.Finish(t.x, &kernel.Outcome{Err: t.x.Accounting.Failure, Committed: true}, http.StatusOK)
 		return nil
 	}
 	t.exchange.Complete(kernel.ClassSuccess)
 	t.exchange.Delivery(usage.ClientTerminal)
-	t.surface.kernel.Finish(t.x, &kernel.Outcome{Committed: true}, http.StatusOK)
+	t.surface.kernel.Settle.Finish(t.x, &kernel.Outcome{Committed: true}, http.StatusOK)
 	return nil
 }
 
@@ -267,9 +267,9 @@ func (t storedStream) broken(streamErr error, seen storedStreamStatus) *fault.Er
 
 func (t storedStream) undelivered(committed bool) *fault.Error {
 	if !committed {
-		return t.x.Failure
+		return t.x.Accounting.Failure
 	}
-	t.surface.kernel.Finish(t.x, &kernel.Outcome{Err: t.x.Failure, Committed: true}, http.StatusOK)
+	t.surface.kernel.Settle.Finish(t.x, &kernel.Outcome{Err: t.x.Accounting.Failure, Committed: true}, http.StatusOK)
 	return nil
 }
 

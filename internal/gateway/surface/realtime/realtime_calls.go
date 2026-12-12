@@ -41,7 +41,7 @@ type webrtcSession struct {
 	callID    string
 	keyID     string
 	token     string
-	x         *kernel.Call
+	x         *kernel.Run
 	p         *kernel.Pin
 	conn      *websocket.Conn
 	ctx       context.Context
@@ -254,27 +254,27 @@ type callTurn struct {
 	surface
 	w         http.ResponseWriter
 	r         *http.Request
-	x         *kernel.Call
+	x         *kernel.Run
 	authority keyauthority.Authority
 	token     string
 }
 
-func (t callTurn) refuse(e *fault.Error) { t.kernel.Refuse(t.x, t.w, e) }
+func (t callTurn) refuse(e *fault.Error) { t.kernel.Entry.Refuse(t.x, t.w, e) }
 
 func (s surface) realtimeCallsCreate(w http.ResponseWriter, r *http.Request) {
-	x := s.kernel.SessionCall(w, r, wire.Realtime, "webrtc")
+	x := s.kernel.Entry.SessionCall(w, r, wire.Realtime, "webrtc")
 	permit := concurrency.PermitFromContext(r.Context())
 	if permit == nil {
-		permit = s.kernel.Gate.Pool().AcquirePermit()
+		permit = s.kernel.Entry.Gate.Pool().AcquirePermit()
 	}
 	if permit == nil {
-		s.kernel.Refuse(x, w, fault.Overloaded)
+		s.kernel.Entry.Refuse(x, w, fault.Overloaded)
 		return
 	}
 	defer permit.Release()
 	authority, token, e := s.admitCallCaller(x, r, permit)
 	if e != nil {
-		s.kernel.Refuse(x, w, e)
+		s.kernel.Entry.Refuse(x, w, e)
 		return
 	}
 	t := callTurn{surface: s, w: w, r: r, x: x, authority: authority, token: token}
@@ -289,17 +289,17 @@ func (s surface) realtimeCallsCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	bg, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), workflow.SessionExposureWindow)
-	x.SessionEstimate()
+	x.Input.SessionEstimate()
 	p, e := t.pinCall(bg, route)
 	if e != nil {
-		s.kernel.SettleAdmission(r.Context(), x)
+		s.kernel.Settle.SettleAdmission(r.Context(), x)
 		cancel()
 		t.refuse(e)
 		return
 	}
 	releasePin := func() {
-		s.kernel.SettleSessionHold(r.Context(), x, p.Hold, nil)
-		s.kernel.SettleAdmission(r.Context(), x)
+		s.kernel.Sessions.SettleSessionHold(r.Context(), x, p.Hold, nil)
+		s.kernel.Settle.SettleAdmission(r.Context(), x)
 	}
 	boundSession, e := t.boundSession(snapshot, route, p, slug, callReq)
 	if e != nil {
@@ -308,20 +308,20 @@ func (s surface) realtimeCallsCreate(w http.ResponseWriter, r *http.Request) {
 		t.refuse(e)
 		return
 	}
-	if e := s.kernel.ReserveState(bg, x, authority, workflow.SessionExposureWindow); e != nil {
+	if e := s.kernel.Retained.ReserveState(bg, x, authority, workflow.SessionExposureWindow); e != nil {
 		releasePin()
 		cancel()
 		t.refuse(e)
 		return
 	}
-	if e := s.kernel.ReservePinSessionDebit(bg, x, authority, p, nil); e != nil {
+	if e := s.kernel.Sessions.ReservePinSessionDebit(bg, x, authority, p, nil); e != nil {
 		releasePin()
 		cancel()
 		t.refuse(e)
 		return
 	}
-	if e := s.kernel.ReserveSessionCost(bg, x, authority, p, workflow.SessionExposureWindow); e != nil {
-		s.kernel.AbandonSessionDebit(r.Context(), x)
+	if e := s.kernel.Plan.ReserveSessionCost(bg, x, authority, p, workflow.SessionExposureWindow); e != nil {
+		s.kernel.Sessions.AbandonSessionDebit(r.Context(), x)
 		releasePin()
 		cancel()
 		t.refuse(e)
@@ -329,33 +329,33 @@ func (s surface) realtimeCallsCreate(w http.ResponseWriter, r *http.Request) {
 	}
 	sess := &webrtcSession{
 		id: uuid.NewString(), keyID: authority.ID, token: token,
-		x: x, p: p, ctx: bg, cancel: cancel, started: s.kernel.Now(),
+		x: x, p: p, ctx: bg, cancel: cancel, started: s.kernel.Entry.Now(),
 		admission: permit.Transfer(),
 	}
 	s.calls.register(sess)
 	t.launchCall(bg, cancel, sess, callReq, boundSession, controller)
 }
 
-func (s surface) admitCallCaller(x *kernel.Call, r *http.Request, permit *concurrency.Permit) (keyauthority.Authority, string, *fault.Error) {
-	if !s.kernel.BrowserOriginAllowed(r) {
+func (s surface) admitCallCaller(x *kernel.Run, r *http.Request, permit *concurrency.Permit) (keyauthority.Authority, string, *fault.Error) {
+	if !s.kernel.Entry.BrowserOriginAllowed(r) {
 		return keyauthority.Authority{}, "", fault.PermissionError("origin_forbidden", "This origin is not allowed to open realtime sessions.")
 	}
 	token := ingress.BearerToken(r)
 	if token == "" {
 		return keyauthority.Authority{}, "", fault.AuthenticationError("missing_authorization", "Provide an API key as a Bearer token in the Authorization header.")
 	}
-	authority, e := s.kernel.Gate.AuthenticateRequest(r, token, "inference")
+	authority, e := s.kernel.Entry.Gate.AuthenticateRequest(r, token, "inference")
 	if e != nil {
 		return keyauthority.Authority{}, "", e
 	}
-	s.kernel.BindAuthority(x, authority)
+	s.kernel.Entry.BindAuthority(x, authority)
 	if e := x.RoutingControls(r, authority); e != nil {
 		return keyauthority.Authority{}, "", e
 	}
 	if !permit.Await(r.Context(), concurrency.ClassOf(x.Priority()), time.Time{}) {
 		return keyauthority.Authority{}, "", fault.Overloaded
 	}
-	if e := x.NoteAttributionValues(r.Header.Values(attribution.Header), authority); e != nil {
+	if e := x.Caller.NoteAttributionValues(r.Header.Values(attribution.Header), authority); e != nil {
 		return keyauthority.Authority{}, "", e
 	}
 	return authority, token, nil
@@ -363,11 +363,11 @@ func (s surface) admitCallCaller(x *kernel.Call, r *http.Request, permit *concur
 
 func (t callTurn) readCall() (*webrtcCallRequest, string, *http.ResponseController, *fault.Error) {
 	controller := http.NewResponseController(t.w)
-	if err := controller.SetReadDeadline(t.kernel.Now().Add(kernel.RequestBodyTimeout)); err != nil {
+	if err := controller.SetReadDeadline(t.kernel.Entry.Now().Add(kernel.RequestBodyTimeout)); err != nil {
 		return nil, "", nil, fault.ServerError(http.StatusInternalServerError, "internal_error", "The request body could not be bounded.")
 	}
-	if t.kernel.Config.MaxBodyBytes > 0 {
-		t.r.Body = http.MaxBytesReader(t.w, t.r.Body, t.kernel.Config.MaxBodyBytes)
+	if t.kernel.Entry.Config.MaxBodyBytes > 0 {
+		t.r.Body = http.MaxBytesReader(t.w, t.r.Body, t.kernel.Entry.Config.MaxBodyBytes)
 	}
 	callReq, e := parseWebRTCCallRequest(t.r)
 	if e != nil {
@@ -387,8 +387,8 @@ func (t callTurn) routeForCall(slug string, callReq *webrtcCallRequest) (*routin
 	if !ok {
 		return nil, snapshot, fault.ModelNotFound(slug)
 	}
-	t.x.Route = &route
-	if !t.authority.Allows("inference", route.Slug, route.ProjectID, t.kernel.Now()) {
+	t.x.Plan.Leg.Route = &route
+	if !t.authority.Allows("inference", route.Slug, route.ProjectID, t.kernel.Entry.Now()) {
 		return nil, snapshot, fault.PermissionError("route_forbidden", "This API key is not allowed to use the model `"+route.Slug+"`.")
 	}
 	if route.MaxBodyBytes != nil && callReq.bodyBytes > *route.MaxBodyBytes {
@@ -400,10 +400,10 @@ func (t callTurn) routeForCall(slug string, callReq *webrtcCallRequest) (*routin
 	if e := t.x.GuardrailSurfaceGate(&route); e != nil {
 		return nil, snapshot, e
 	}
-	if !t.x.Strict() {
+	if !t.x.Plan.Strict() {
 		return nil, snapshot, fault.PolicyUnavailable("webrtc_contract_unavailable", "Governed WebRTC requires a strict route with a compiled calls contract.")
 	}
-	if held, exposureErr := t.kernel.SessionExposureHeld(t.r.Context(), t.authority.ID); exposureErr != nil {
+	if held, exposureErr := t.kernel.Sessions.SessionExposureHeld(t.r.Context(), t.authority.ID); exposureErr != nil {
 		return nil, snapshot, exposureErr
 	} else if held {
 		return nil, snapshot, fault.ServerError(http.StatusConflict, "webrtc_exposure_unresolved", "An earlier WebRTC session for this key is still billing-uncertain; new sessions are refused until that exposure resolves.")
@@ -412,7 +412,7 @@ func (t callTurn) routeForCall(slug string, callReq *webrtcCallRequest) (*routin
 }
 
 func (t callTurn) pinCall(bg context.Context, route *routing.Route) (*kernel.Pin, *fault.Error) {
-	return t.kernel.SelectPinSurface(bg, t.x, route, "realtime", "openai", "webrtc", func(provider *routing.Provider, model string) bool {
+	return t.kernel.Retained.SelectPinSurface(bg, t.x, route, "realtime", "openai", "webrtc", func(provider *routing.Provider, model string) bool {
 		return provider.Connector().Supports("realtime", "openai", "webrtc") && provider.Supports(model, "realtime", "openai", "webrtc")
 	})
 }
@@ -426,7 +426,7 @@ func (t callTurn) boundSession(snapshot *routing.View, route *routing.Route, p *
 	if e != nil {
 		return nil, e
 	}
-	if e := t.kernel.UnboundedPinLimits(t.x.AdmissionAuthority(t.authority), p, route); e != nil {
+	if e := t.kernel.Limits(t.x.AdmissionAuthority(t.authority), p, route); e != nil {
 		return nil, e
 	}
 	return bound, nil
@@ -443,7 +443,7 @@ func (t callTurn) launchCall(bg context.Context, cancel context.CancelFunc, sess
 	created, e := t.surface.createWebRTCCall(bg, t.x, sess.p, body, contentType, webrtcCloseTimeout, maxWebRTCSDPBytes)
 	sess.rejected, sess.callID, sess.conn = created.Rejected, created.CallID, created.Conn
 	if created.Exposure {
-		t.kernel.HoldSessionExposure(sess.keyID, sess.started.Add(workflow.SessionExposureWindow))
+		t.kernel.Sessions.HoldSessionExposure(sess.keyID, sess.started.Add(workflow.SessionExposureWindow))
 	}
 	if e != nil {
 		t.surface.settleWebRTC(sess, e)
@@ -457,7 +457,7 @@ func (t callTurn) deliverCall(bg context.Context, cancel context.CancelFunc, ses
 	abandoned := fault.ServerError(http.StatusBadGateway, "realtime_incomplete", "The realtime session ended without a complete transport contract.")
 	if t.r.Context().Err() != nil {
 		if err := t.surface.hangupWebRTCCall(bg, sess.x, sess.p, sess.callID, webrtcCloseTimeout); err != nil {
-			t.kernel.HoldSessionExposure(sess.keyID, sess.started.Add(workflow.SessionExposureWindow))
+			t.kernel.Sessions.HoldSessionExposure(sess.keyID, sess.started.Add(workflow.SessionExposureWindow))
 		}
 		t.surface.settleWebRTC(sess, abandoned)
 		cancel()
@@ -466,7 +466,7 @@ func (t callTurn) deliverCall(bg context.Context, cancel context.CancelFunc, ses
 	go t.surface.runWebRTCControl(sess)
 	t.w.Header().Set("Content-Type", "application/sdp")
 	t.w.Header().Set("Location", "/v1/realtime/calls/"+sess.id)
-	_ = controller.SetWriteDeadline(t.kernel.Now().Add(webrtcAnswerTimeout))
+	_ = controller.SetWriteDeadline(t.kernel.Entry.Now().Add(webrtcAnswerTimeout))
 	t.w.WriteHeader(status)
 	_, werr := t.w.Write(answer)
 	if werr == nil {
@@ -474,7 +474,7 @@ func (t callTurn) deliverCall(bg context.Context, cancel context.CancelFunc, ses
 	}
 	if werr != nil || t.r.Context().Err() != nil {
 		if herr := t.surface.hangupWebRTCCall(bg, sess.x, sess.p, sess.callID, webrtcCloseTimeout); herr != nil {
-			t.kernel.HoldSessionExposure(sess.keyID, sess.started.Add(workflow.SessionExposureWindow))
+			t.kernel.Sessions.HoldSessionExposure(sess.keyID, sess.started.Add(workflow.SessionExposureWindow))
 		}
 		t.surface.settleWebRTC(sess, abandoned)
 		cancel()

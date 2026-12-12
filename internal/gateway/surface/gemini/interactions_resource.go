@@ -40,10 +40,10 @@ func (s interactionsSurface) resource(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	defer s.kernel.Gate.Release(r.Context())
+	defer s.kernel.Entry.Gate.Release(r.Context())
 	defer func() {
-		s.kernel.Finish(t.x, t.end.out, t.end.status)
-		s.kernel.SettlePinnedAdmission(r.Context(), t.x, t.end.pin)
+		s.kernel.Settle.Finish(t.x, t.end.out, t.end.status)
+		s.kernel.Settle.SettlePinnedAdmission(r.Context(), t.x, t.end.pin)
 	}()
 	asked, e := t.retrievalControls()
 	if e != nil {
@@ -55,9 +55,9 @@ func (s interactionsSurface) resource(w http.ResponseWriter, r *http.Request) {
 		t.refuse(e)
 		return
 	}
-	ctx, cancel := s.kernel.StateDeadline(r.Context(), interaction.route)
+	ctx, cancel := s.kernel.Retained.StateDeadline(r.Context(), interaction.route)
 	defer cancel()
-	if e := s.kernel.ReserveRetrieval(ctx, t.x, t.authority, interaction.route); e != nil {
+	if e := s.kernel.Retained.ReserveRetrieval(ctx, t.x, t.authority, interaction.route); e != nil {
 		t.refuse(e)
 		return
 	}
@@ -72,7 +72,7 @@ func (s interactionsSurface) resource(w http.ResponseWriter, r *http.Request) {
 		t.refuse(e)
 		return
 	}
-	response, failure := s.kernel.PinnedDo(ctx, t.x, pin, r.Method, endpoint, nil, "")
+	response, failure := s.kernel.Retained.PinnedDo(ctx, t.x, pin, r.Method, endpoint, nil, "")
 	if r.Method == http.MethodDelete && (failure == nil || failure.Status == http.StatusNotFound) {
 		e := t.forget(ctx, response, interaction)
 		if e == nil {
@@ -113,7 +113,7 @@ func (t turn) retrievalControls() (controls, *fault.Error) {
 	}
 	stream := query.Get("stream") == "true"
 	if stream {
-		t.x.SetMode("streaming")
+		t.x.Input.SetMode("streaming")
 	}
 	resumed := len(query["last_event_id"]) > 0
 	if t.r.Method != http.MethodGet && (len(query["stream"]) > 0 || resumed || len(query["include_input"]) > 0) || resumed && !stream {
@@ -144,11 +144,11 @@ func (t turn) storedInteraction() (stored, *fault.Error) {
 		return stored{}, fault.ServerError(http.StatusConflict, "provider_resource_unavailable", "The Interaction mapping cannot be read.")
 	}
 	found, ok := t.x.Snapshot().FindRoute(resource.RouteSlug)
-	if !ok || !t.authority.Allows("inference", found.Slug, found.ProjectID, t.kernel.Now()) {
+	if !ok || !t.authority.Allows("inference", found.Slug, found.ProjectID, t.kernel.Entry.Now()) {
 		return stored{}, unknownInteraction()
 	}
 	route := &found
-	t.x.Route = route
+	t.x.Plan.Leg.Route = route
 	if e := t.x.GuardrailSurfaceGate(route); e != nil {
 		return stored{}, e
 	}
@@ -160,11 +160,11 @@ func (t turn) pinStored(ctx context.Context, interaction stored) (*kernel.Pin, *
 	if t.r.Method == http.MethodGet {
 		use = pinned.RetainedRetrieval
 	}
-	pin, retained, e := t.kernel.ResolveResource(ctx, t.x, t.authority, interaction.resource, "generation", use)
+	pin, retained, e := t.kernel.Retained.ResolveResource(ctx, t.x, t.authority, interaction.resource, "generation", use)
 	if e != nil || retained == nil || retained.Slug != interaction.route.Slug || !t.supports(&pin.Provider, pin.Model) {
 		return pin, pinned.PinUnavailable()
 	}
-	return pin, t.kernel.GatePinnedRetrieval(ctx, t.x, pin)
+	return pin, t.kernel.Retained.GatePinnedRetrieval(ctx, t.x, pin)
 }
 
 func (t turn) storedURL(pin *kernel.Pin, interaction stored, asked controls) (string, *fault.Error) {
@@ -194,10 +194,10 @@ func (t turn) forget(ctx context.Context, response *kernel.PinnedResponse, inter
 		return fault.ServerError(http.StatusServiceUnavailable, "provider_state_unavailable", "The deleted Interaction could not be tombstoned.")
 	}
 	if response == nil {
-		t.kernel.WriteStateJSONStatus(t.w, t.x, nil, http.StatusOK)
+		t.kernel.Settle.WriteStateJSONStatus(t.w, t.x, nil, http.StatusOK)
 		return nil
 	}
-	t.kernel.WriteStateJSONStatus(t.w, t.x, nil, http.StatusOK, response.Exchange)
+	t.kernel.Settle.WriteStateJSONStatus(t.w, t.x, nil, http.StatusOK, response.Exchange)
 	return nil
 }
 

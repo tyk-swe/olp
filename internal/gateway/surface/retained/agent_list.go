@@ -23,7 +23,7 @@ import (
 type agentListing struct {
 	server    surface
 	r         *http.Request
-	x         *kernel.Call
+	x         *kernel.Run
 	authority authority.Authority
 	endpoint  retained.Endpoint
 }
@@ -40,7 +40,7 @@ type agentItem struct {
 	lost     bool
 }
 
-func (s surface) listRetainedLifecycle(w http.ResponseWriter, r *http.Request, x *kernel.Call, a authority.Authority, e retained.Endpoint, fail func(*fault.Error)) int {
+func (s surface) listRetainedLifecycle(w http.ResponseWriter, r *http.Request, x *kernel.Run, a authority.Authority, e retained.Endpoint, fail func(*fault.Error)) int {
 	l := agentListing{server: s, r: r, x: x, authority: a, endpoint: e}
 	rows, more, err := l.rows()
 	if err != nil {
@@ -72,7 +72,7 @@ func (s surface) listRetainedLifecycle(w http.ResponseWriter, r *http.Request, x
 		fail(err)
 		return err.Status
 	}
-	s.kernel.WriteStateJSONStatus(w, x, body, http.StatusOK, delivered...)
+	s.kernel.Settle.WriteStateJSONStatus(w, x, body, http.StatusOK, delivered...)
 	return http.StatusOK
 }
 
@@ -93,7 +93,7 @@ func (l agentListing) rows() ([]*resources.Resource, bool, *fault.Error) {
 	if refusal != nil {
 		return nil, false, refusal
 	}
-	rows, err := l.server.store.ListLifecycle(l.r.Context(), l.endpoint.Kind, l.x.KeyID(), size+1, query.Get("page_token"))
+	rows, err := l.server.store.ListLifecycle(l.r.Context(), l.endpoint.Kind, l.x.Caller.KeyID(), size+1, query.Get("page_token"))
 	if errors.Is(err, resources.ErrNotFound) {
 		return nil, false, fault.InvalidRequest("invalid_parameter", "The page token is unavailable for this owner.", nil)
 	}
@@ -130,7 +130,7 @@ func (l agentListing) resolve(resource *resources.Resource) (agentListed, bool, 
 	if refs.RetainedUnsettled(resource.State) || resource.ContractVersion == nil || *resource.ContractVersion != retained.Revision {
 		return agentListed{}, false, nil
 	}
-	pin, route, err := l.server.kernel.ResolveResource(l.r.Context(), l.x, l.authority, resource, l.endpoint.Operation, pinned.RetainedRetrieval)
+	pin, route, err := l.server.kernel.Retained.ResolveResource(l.r.Context(), l.x, l.authority, resource, l.endpoint.Operation, pinned.RetainedRetrieval)
 	if err != nil {
 		if err.Status != http.StatusNotFound && err.Status != http.StatusConflict {
 			return agentListed{}, false, err
@@ -140,7 +140,7 @@ func (l agentListing) resolve(resource *resources.Resource) (agentListed, bool, 
 	if err := l.x.GuardrailSurfaceGate(route); err != nil {
 		return agentListed{}, false, err
 	}
-	if err := l.server.kernel.RetainedControlPolicy(l.x, pin, route); err != nil {
+	if err := l.server.kernel.Retained.RetainedControlPolicy(l.x, pin, route); err != nil {
 		return agentListed{}, false, err
 	}
 	return agentListed{resource: resource, pin: pin, route: route}, true, nil
@@ -159,7 +159,7 @@ func (l agentListing) reserve(ctx context.Context, ready []agentListed, overall 
 		return nil
 	}
 	s, x := l.server, l.x
-	if err := s.kernel.ReserveState(ctx, x, l.authority, overall); err != nil {
+	if err := s.kernel.Retained.ReserveState(ctx, x, l.authority, overall); err != nil {
 		return err
 	}
 	authority := x.AdmissionAuthority(l.authority)
@@ -174,7 +174,7 @@ func (l agentListing) reserve(ctx context.Context, ready []agentListed, overall 
 			return err
 		}
 		if lease != nil {
-			x.JoinLease(lease)
+			x.Accounting.JoinLease(lease)
 		}
 		admitted[entry.route.Slug] = true
 	}
@@ -205,21 +205,21 @@ func (l agentListing) read(ctx context.Context, ready []agentListed) ([]json.Raw
 
 func (l agentListing) item(ctx context.Context, entry agentListed) (agentItem, *fault.Error) {
 	s, pin := l.server, entry.pin
-	if err := s.kernel.GateRetainedSlot(ctx, l.x, pin, entry.route); err != nil {
+	if err := s.kernel.Retained.GateRetainedSlot(ctx, l.x, pin, entry.route); err != nil {
 		return agentItem{}, err
 	}
 	endpoint, urlErr := pin.Provider.Connector().ResourceURL(pin.Model, "agents/"+url.PathEscape(entry.resource.UpstreamID), nil)
 	if urlErr != nil {
-		s.kernel.SettlePinnedHold(ctx, pin.Hold)
+		s.kernel.Settle.SettlePinnedHold(ctx, pin.Hold)
 		return agentItem{}, pinned.PinUnavailable()
 	}
-	native, failure := s.kernel.PinnedDo(ctx, l.x, pin, http.MethodGet, endpoint, nil, "")
+	native, failure := s.kernel.Retained.PinnedDo(ctx, l.x, pin, http.MethodGet, endpoint, nil, "")
 	if failure != nil {
-		s.kernel.SettlePinnedHold(ctx, pin.Hold)
+		s.kernel.Settle.SettlePinnedHold(ctx, pin.Hold)
 		return l.unread(ctx, entry.resource, failure)
 	}
 	body, err := l.accept(ctx, entry.resource, native)
-	s.kernel.SettlePinnedHold(ctx, pin.Hold)
+	s.kernel.Settle.SettlePinnedHold(ctx, pin.Hold)
 	if err != nil {
 		return agentItem{}, err
 	}

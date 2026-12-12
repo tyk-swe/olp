@@ -30,7 +30,7 @@ func (t turn) withoutCredentials(result gemini.InteractionResponse) (gemini.Inte
 	if result.Status != "failed" {
 		return result, nil
 	}
-	source, err := fault.RedactNativeFailureDocument(result.Source, t.x.Sensitive())
+	source, err := fault.RedactNativeFailureDocument(result.Source, t.x.Accounting.Sensitive())
 	if err != nil {
 		return gemini.InteractionResponse{}, fault.ServerError(http.StatusBadGateway, "provider_protocol_error", "The Interaction failure could not be safely delivered.")
 	}
@@ -45,7 +45,7 @@ func (t turn) bounded(projection []byte) *fault.Error {
 }
 
 func (t turn) deliver(response *kernel.PinnedResponse, projection []byte, undelivered string) {
-	generation := !t.x.ResourceCall()
+	generation := !t.x.Caller.ResourceCall()
 	t.w.Header().Set("Content-Type", "application/json")
 	t.x.ResponseHeaders(t.w.Header(), false)
 	if generation {
@@ -59,38 +59,38 @@ func (t turn) deliver(response *kernel.PinnedResponse, projection []byte, undeli
 		err = controller.Flush()
 	}
 	if err != nil || n != len(projection) {
-		t.x.Failure = fault.ServerError(http.StatusBadGateway, "client_delivery_failed", undelivered)
+		t.x.Accounting.Failure = fault.ServerError(http.StatusBadGateway, "client_delivery_failed", undelivered)
 		if generation {
-			t.x.Failure.NoRetry = true
+			t.x.Accounting.Failure.NoRetry = true
 		}
-		t.end.status, t.end.out = 0, &kernel.Outcome{Err: t.x.Failure, Committed: true, Cancelled: true}
+		t.end.status, t.end.out = 0, &kernel.Outcome{Err: t.x.Accounting.Failure, Committed: true, Cancelled: true}
 		response.Exchange.Delivery(kernel.DeliveryState(n))
 		return
 	}
-	t.x.Delivered(t.kernel.Now())
-	t.end.status, t.end.out = response.StatusCode, &kernel.Outcome{Err: t.x.Failure, Committed: true}
+	t.x.Delivered(t.kernel.Entry.Now())
+	t.end.status, t.end.out = response.StatusCode, &kernel.Outcome{Err: t.x.Accounting.Failure, Committed: true}
 	response.Exchange.Delivery(usage.ClientTerminal)
 }
 
 func (t turn) streamed(committed bool, err error, incomplete string) {
 	if err == nil {
-		t.end.status, t.end.out = http.StatusOK, &kernel.Outcome{Err: t.x.Failure, Committed: true}
+		t.end.status, t.end.out = http.StatusOK, &kernel.Outcome{Err: t.x.Accounting.Failure, Committed: true}
 		return
 	}
 	if errors.Is(err, fault.ErrClientWrite) || t.r.Context().Err() != nil {
-		t.x.Failure = kernel.ClassFailure(kernel.ClassCancelled)
-		if !t.x.ResourceCall() {
-			t.x.Failure.NoRetry = true
+		t.x.Accounting.Failure = kernel.ClassFailure(kernel.ClassCancelled)
+		if !t.x.Caller.ResourceCall() {
+			t.x.Accounting.Failure.NoRetry = true
 		}
-		t.end.status, t.end.out = 0, &kernel.Outcome{Err: t.x.Failure, Committed: committed, Cancelled: true}
+		t.end.status, t.end.out = 0, &kernel.Outcome{Err: t.x.Accounting.Failure, Committed: committed, Cancelled: true}
 		return
 	}
-	t.x.Failure = fault.ServerError(http.StatusBadGateway, "interaction_incomplete", incomplete)
-	t.end.status = t.x.Failure.Status
+	t.x.Accounting.Failure = fault.ServerError(http.StatusBadGateway, "interaction_incomplete", incomplete)
+	t.end.status = t.x.Accounting.Failure.Status
 	if !committed {
-		fault.WriteSurfaceError(t.w, t.x.Failure, "gemini")
+		fault.WriteSurfaceError(t.w, t.x.Accounting.Failure, "gemini")
 	}
-	t.end.out = &kernel.Outcome{Err: t.x.Failure, Committed: committed}
+	t.end.out = &kernel.Outcome{Err: t.x.Accounting.Failure, Committed: committed}
 }
 
 // Untouched OIF strings keep their source escape spelling. Inspect decoded

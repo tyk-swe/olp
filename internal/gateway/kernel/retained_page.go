@@ -22,27 +22,27 @@ type RetainedListEntry struct {
 
 type RetainedPage struct {
 	*pinned.Page
-	server *Server
-	call   *Call
+	server *Retained
+	call   *Run
 }
 
-func (s *Server) ReserveRetainedPage(ctx context.Context, x *Call, key authority.Authority, entries []RetainedListEntry, limit int, ttl time.Duration) (*RetainedPage, *fault.Error) {
-	page := pinned.NewPage(s.Admission, key.WithRequestContext(x.attribution, key.EndUserDigest), x.clientSurface(), x.request.accountingID())
+func (s *Retained) ReserveRetainedPage(ctx context.Context, x *Run, key authority.Authority, entries []RetainedListEntry, limit int, ttl time.Duration) (*RetainedPage, *fault.Error) {
+	page := pinned.NewPage(s.Admission, key.WithRequestContext(x.Caller.attribution, key.EndUserDigest), x.Identity.clientSurface(), x.Identity.accountingID())
 	ledger := &RetainedPage{Page: page, server: s, call: x}
 	if len(entries) == 0 {
 		return ledger, nil
 	}
 	paid := slices.ContainsFunc(entries[:min(len(entries), limit)], func(entry RetainedListEntry) bool { return !entry.Admission.Free })
-	lease, err := page.Reserve(ctx, paid, x.estimate, ttl)
-	x.lease = lease
+	lease, err := page.Reserve(ctx, paid, x.Input.estimate, ttl)
+	x.Accounting.lease = lease
 	return ledger, err
 }
 
 func (g *RetainedPage) Admit(ctx context.Context, entry RetainedListEntry, overall time.Duration) (quota.Bounds, *fault.Error) {
 	s, x, p, route := g.server, g.call, entry.Pin, entry.Route
-	x.bindRetainedAdmission(p, entry.Admission)
-	x.Route = route
-	if err := g.AdmitRoute(ctx, route.Slug, entry.Admission, x.callerCostExempt(), overall, x.JoinLease); err != nil {
+	x.Bindings.bindRetainedAdmission(p, entry.Admission)
+	x.Plan.Leg.Route = route
+	if err := g.AdmitRoute(ctx, route.Slug, entry.Admission, x.CallerCostExempt(), overall, x.Accounting.JoinLease); err != nil {
 		return quota.Bounds{}, err
 	}
 	bounds, err := s.reserveRetainedCost(ctx, x, p, route)

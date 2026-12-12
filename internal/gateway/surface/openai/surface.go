@@ -1,6 +1,8 @@
 package openai
 
 import (
+	"context"
+	"log/slog"
 	"net/http"
 
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
@@ -9,12 +11,33 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
 	"github.com/tyk-swe/olp/internal/gateway/models"
+	"github.com/tyk-swe/olp/internal/gateway/refs"
 	"github.com/tyk-swe/olp/internal/gateway/surface/resourcehttp"
 	"github.com/tyk-swe/olp/internal/gateway/traces"
+	"github.com/tyk-swe/olp/internal/identity/authority"
+	"github.com/tyk-swe/olp/internal/identity/consumer"
+	"github.com/tyk-swe/olp/internal/platform/egress"
 	"github.com/tyk-swe/olp/internal/platform/staging"
 	"github.com/tyk-swe/olp/internal/resources"
 	"github.com/tyk-swe/olp/internal/resources/batches"
+	"github.com/tyk-swe/olp/internal/routing"
 )
+
+type Dependencies struct {
+	Entry                    *kernel.Admission
+	CheckRouteFidelity       func(context.Context, *routing.Route) *fault.Error
+	Settle                   *kernel.Settlement
+	Limits                   func(authority.Authority, *kernel.Pin, *routing.Route) *fault.Error
+	Retained                 *kernel.Retained
+	Infer                    func(wire.Format, kernel.InferenceOptions) http.HandlerFunc
+	AuthorizeContinuation    func(context.Context, *kernel.Run, *resources.Resource, *refs.StoredContinuation) *fault.Error
+	WriteContinuationPayload func(http.ResponseWriter, *kernel.Run, []byte) error
+	Egress                   *egress.Policy
+	Refs                     *refs.Service
+	Digester                 kernel.Digester
+	Runtime                  consumer.Authenticator
+	Log                      *slog.Logger
+}
 
 type RetainedHooks struct {
 	DigestBody func(e retained.Endpoint, slug string, body []byte, contentType string) ([]byte, *fault.Error)
@@ -22,7 +45,7 @@ type RetainedHooks struct {
 }
 
 type surface struct {
-	kernel     *kernel.Server
+	kernel     Dependencies
 	pinned     *resourcehttp.Service
 	store      *resources.Store
 	contracts  *resources.ContractStore
@@ -34,7 +57,7 @@ type surface struct {
 	retained   RetainedHooks
 }
 
-func New(k *kernel.Server, service *resourcehttp.Service, store *resources.Store, contracts *resources.ContractStore,
+func New(k Dependencies, service *resourcehttp.Service, store *resources.Store, contracts *resources.ContractStore,
 	lifecycle *resources.LifecycleStore, gemini *resources.GeminiStore, spool *staging.Spool, batches *batches.Store, hooks RetainedHooks) *surface {
 	return &surface{
 		kernel: k, pinned: service, store: store, contracts: contracts, lifecycle: lifecycle, gemini: gemini, spool: spool, batches: batches,
@@ -45,26 +68,26 @@ func New(k *kernel.Server, service *resourcehttp.Service, store *resources.Store
 func (s *surface) Register(mux *http.ServeMux, catalog *models.Handler, traceStore *traces.Store) {
 	k := s.kernel
 	mux.Handle("POST /v1/delegations", newDelegationHandler(delegationDeps{
-		Gate:  k.Gate,
+		Gate:  k.Entry.Gate,
 		Keys:  k.Runtime,
-		Begin: func(w http.ResponseWriter, r *http.Request) { k.BeginRelease(w, r) },
+		Begin: func(w http.ResponseWriter, r *http.Request) { k.Entry.BeginRelease(w, r) },
 	}))
-	mux.Handle("POST /v1/traces", traces.New(k.Runtime, k.Config.TrustedProxies, traceStore))
-	mux.HandleFunc("POST /v1/chat/completions", k.InferenceHandler(wire.Chat, kernel.InferenceOptions{}))
-	mux.HandleFunc("POST /v1/responses", k.InferenceHandler(wire.Responses, kernel.InferenceOptions{}))
-	mux.HandleFunc("POST /v1/completions", k.InferenceHandler(wire.Completions, kernel.InferenceOptions{}))
-	mux.HandleFunc("POST /v1/decisions", k.InferenceHandler(wire.Decisions, kernel.InferenceOptions{}))
-	mux.HandleFunc("POST /v1/ocr", k.InferenceHandler(wire.OCR, kernel.InferenceOptions{}))
-	mux.HandleFunc("POST /v1/search", k.InferenceHandler(wire.Search, kernel.InferenceOptions{}))
-	mux.HandleFunc("POST /v1/systemone", k.InferenceHandler(wire.SystemOne, kernel.InferenceOptions{}))
-	mux.HandleFunc("POST /v1/responses/input_tokens", k.InferenceHandler(wire.InputTokens, kernel.InferenceOptions{}))
-	mux.HandleFunc("POST /v1/embeddings", k.InferenceHandler(wire.Embeddings, kernel.InferenceOptions{}))
-	mux.HandleFunc("POST /v1/rerank", k.InferenceHandler(wire.Rerank, kernel.InferenceOptions{}))
-	mux.HandleFunc("POST /v1/moderations", k.InferenceHandler(wire.Moderation, kernel.InferenceOptions{}))
+	mux.Handle("POST /v1/traces", traces.New(k.Runtime, k.Entry.Config.TrustedProxies, traceStore))
+	mux.HandleFunc("POST /v1/chat/completions", k.Infer(wire.Chat, kernel.InferenceOptions{}))
+	mux.HandleFunc("POST /v1/responses", k.Infer(wire.Responses, kernel.InferenceOptions{}))
+	mux.HandleFunc("POST /v1/completions", k.Infer(wire.Completions, kernel.InferenceOptions{}))
+	mux.HandleFunc("POST /v1/decisions", k.Infer(wire.Decisions, kernel.InferenceOptions{}))
+	mux.HandleFunc("POST /v1/ocr", k.Infer(wire.OCR, kernel.InferenceOptions{}))
+	mux.HandleFunc("POST /v1/search", k.Infer(wire.Search, kernel.InferenceOptions{}))
+	mux.HandleFunc("POST /v1/systemone", k.Infer(wire.SystemOne, kernel.InferenceOptions{}))
+	mux.HandleFunc("POST /v1/responses/input_tokens", k.Infer(wire.InputTokens, kernel.InferenceOptions{}))
+	mux.HandleFunc("POST /v1/embeddings", k.Infer(wire.Embeddings, kernel.InferenceOptions{}))
+	mux.HandleFunc("POST /v1/rerank", k.Infer(wire.Rerank, kernel.InferenceOptions{}))
+	mux.HandleFunc("POST /v1/moderations", k.Infer(wire.Moderation, kernel.InferenceOptions{}))
 	mux.HandleFunc("GET /v1/models", catalog.List)
 	mux.HandleFunc("GET /v1/models/{model}", catalog.Get)
-	mux.HandleFunc("OPTIONS /v1/", k.Preflight)
-	mux.HandleFunc("/v1/", k.Unknown)
+	mux.HandleFunc("OPTIONS /v1/", k.Entry.Preflight)
+	mux.HandleFunc("/v1/", k.Entry.Unknown)
 
 	if s.store == nil {
 		return

@@ -3,18 +3,18 @@ package probes
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"slices"
 	"time"
 
-	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
-	"github.com/tyk-swe/olp/internal/routing"
-
 	"github.com/tyk-swe/olp/internal/domain/protocols"
+	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/gateway/health"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
 	"github.com/tyk-swe/olp/internal/gateway/quota"
 	"github.com/tyk-swe/olp/internal/limits/fleet"
 	"github.com/tyk-swe/olp/internal/release"
+	"github.com/tyk-swe/olp/internal/routing"
 )
 
 const (
@@ -50,7 +50,9 @@ var probeRequests = map[string]struct {
 }
 
 type Prober struct {
-	Kernel    *kernel.Server
+	Generate  func(context.Context, *release.Release, routing.Route, *wire.Request) kernel.ProbeAttempt
+	Now       func() time.Time
+	Log       *slog.Logger
 	Runtime   kernel.Runtime
 	Admission *quota.Admission
 }
@@ -97,12 +99,12 @@ func (p Prober) probeDue(ctx context.Context) (int, error) {
 		if !claimed {
 			continue
 		}
-		result, ok := probe(ctx, p.Kernel, release, target)
+		result, ok := p.probe(ctx, release, target)
 		if !ok {
 			continue
 		}
 		probed++
-		if err := shareProbe(ctx, p.Kernel, limiter, target, result); err != nil {
+		if err := p.shareProbe(ctx, limiter, target, result); err != nil {
 			return probed, err
 		}
 	}
@@ -146,7 +148,7 @@ func probeTargets(snapshot *routing.View) []probeTarget {
 // planning and execution, so it is gated, priced and recorded like any
 // attempt, and accounted to the installation as a probe. It reports false
 // when no attempt reached the provider, which says nothing about its health.
-func probe(ctx context.Context, s *kernel.Server, release *release.Release, target probeTarget) (fleet.ProbeResult, bool) {
+func (s Prober) probe(ctx context.Context, release *release.Release, target probeTarget) (fleet.ProbeResult, bool) {
 	shape := probeRequests[target.operation]
 	if target.operation == generation {
 		provider := release.Snapshot().Provider(target.provider)
@@ -165,7 +167,7 @@ func probe(ctx context.Context, s *kernel.Server, release *release.Release, targ
 	route.MaxAttempts = 1
 	route.OverallTimeout = min(route.OverallTimeout, probeDeadline.Milliseconds())
 	route.Behavior = routing.Behavior{Budget: route.Budget}
-	attempt := s.ProbeGeneration(ctx, release, route, parsed)
+	attempt := s.Generate(ctx, release, route, parsed)
 	if e := attempt.Unplanned; e != nil {
 		s.Log.Info("health probe not planned", "provider_id", target.provider, "route", route.Slug, "code", e.Code)
 	}
@@ -190,7 +192,7 @@ func probe(ctx context.Context, s *kernel.Server, release *release.Release, targ
 // shareProbe publishes a probe result: an unhealthy one opens the provider's
 // fleet circuit until the next probe can decide again, a healthy one closes
 // it.
-func shareProbe(ctx context.Context, s *kernel.Server, limiter *fleet.State, target probeTarget, result fleet.ProbeResult) error {
+func (s Prober) shareProbe(ctx context.Context, limiter *fleet.State, target probeTarget, result fleet.ProbeResult) error {
 	call, cancel := context.WithTimeout(ctx, quota.ReserveTimeout)
 	defer cancel()
 	if err := limiter.RecordProbe(call, target.provider, result); err != nil {

@@ -132,7 +132,7 @@ func enableTestCache(t *testing.T, h *harness) (*harness, *cacheMemory) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h.gateway.cache = respcache.New(&cache.Store{Client: m, Keys: keys, Auth: secrets.NewAuthKey(bytes.Repeat([]byte{2}, 32), "test"), Installation: "test"})
+	h.gateway.Settle.cache = respcache.New(&cache.Store{Client: m, Keys: keys, Auth: secrets.NewAuthKey(bytes.Repeat([]byte{2}, 32), "test"), Installation: "test"})
 	h.republish(func(s *routing.Snapshot, _, _ routing.Provider) {
 		r := s.Routes[routeSlug]
 		r.Cache = &cachepolicy.Policy{Mode: "exact"}
@@ -348,7 +348,7 @@ func TestResponseCacheReplayDoesNotMirror(t *testing.T) {
 			t.Fatalf("cache = %q, want %q, status = %d, body = %v", response.Header.Get("X-OLP-Cache"), want, response.StatusCode, body)
 		}
 	}
-	if err := h.gateway.DrainShadows(t.Context()); err != nil {
+	if err := h.gateway.Services.DrainShadows(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	if calls := h.mock.count("b"); calls != 1 {
@@ -358,7 +358,7 @@ func TestResponseCacheReplayDoesNotMirror(t *testing.T) {
 
 func TestCallerOptOutWinsWhenNoCacheBackendIsConfigured(t *testing.T) {
 	h, _ := cacheHarness(t)
-	h.gateway.cache = nil
+	h.gateway.Settle.cache = nil
 	body := []byte(`{"model":"` + routeSlug + `","messages":[{"role":"user","content":"hello"}]}`)
 	for i, tc := range []struct {
 		control string
@@ -540,7 +540,7 @@ func TestResponseCacheClientSurfaces(t *testing.T) {
 	}
 }
 
-var RegisterBedrock func(*Server, *http.ServeMux, *resources.Store)
+var RegisterBedrock func(Assembly, *http.ServeMux, *resources.Store)
 
 func serveBedrock(t *testing.T, h *harness) {
 	t.Helper()

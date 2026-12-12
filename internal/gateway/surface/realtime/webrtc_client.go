@@ -38,15 +38,15 @@ func parseWebRTCCallID(location string) (string, bool) {
 	return segments[len(segments)-1], true
 }
 
-func (s surface) dialWebRTCControl(ctx context.Context, x *kernel.Call, p *kernel.Pin, endpoint string) (*websocket.Conn, *fault.Error) {
-	limit := s.kernel.Config.MaxEventBytes
+func (s surface) dialWebRTCControl(ctx context.Context, x *kernel.Run, p *kernel.Pin, endpoint string) (*websocket.Conn, *fault.Error) {
+	limit := s.kernel.Entry.Config.MaxEventBytes
 	if limit <= 0 {
 		limit = 1 << 20
 	}
-	return s.kernel.DialPinnedWebSocket(ctx, x, p, endpoint, domainsurface.LowerBodyLimit(limit, x.Route.MaxBodyBytes))
+	return s.kernel.Sessions.DialPinnedWebSocket(ctx, x, p, endpoint, domainsurface.LowerBodyLimit(limit, x.Plan.Leg.Route.MaxBodyBytes))
 }
 
-func (s surface) hangupWebRTCCall(parent context.Context, x *kernel.Call, p *kernel.Pin, callID string, closeTimeout time.Duration) error {
+func (s surface) hangupWebRTCCall(parent context.Context, x *kernel.Run, p *kernel.Pin, callID string, closeTimeout time.Duration) error {
 	if callID == "" {
 		return errors.New("no provider call identity")
 	}
@@ -56,7 +56,7 @@ func (s surface) hangupWebRTCCall(parent context.Context, x *kernel.Call, p *ker
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(parent), closeTimeout)
 	defer cancel()
-	status, err := s.kernel.DoPinnedAuxPost(ctx, x, p, endpoint)
+	status, err := s.kernel.Sessions.DoPinnedAuxPost(ctx, x, p, endpoint)
 	if err != nil {
 		return err
 	}
@@ -66,7 +66,7 @@ func (s surface) hangupWebRTCCall(parent context.Context, x *kernel.Call, p *ker
 	return nil
 }
 
-func (s surface) createWebRTCCall(ctx context.Context, x *kernel.Call, p *kernel.Pin, body []byte, contentType string, closeTimeout time.Duration, maxAnswerBytes int64) (webrtcCallResult, *fault.Error) {
+func (s surface) createWebRTCCall(ctx context.Context, x *kernel.Run, p *kernel.Pin, body []byte, contentType string, closeTimeout time.Duration, maxAnswerBytes int64) (webrtcCallResult, *fault.Error) {
 	cfg := p.Provider.Connector()
 	endpoint, err := cfg.RealtimeCallsURL(p.Model)
 	if err != nil {
@@ -81,7 +81,7 @@ func (s surface) createWebRTCCall(ctx context.Context, x *kernel.Call, p *kernel
 		createCtx, cancelCreate = context.WithTimeout(ctx, p.Timeout())
 	}
 	defer cancelCreate()
-	sent, e := s.kernel.BeginSessionCreate(ctx, createCtx, x, p, "webrtc", endpoint, contentType, "application/sdp", body)
+	sent, e := s.kernel.Sessions.BeginSessionCreate(ctx, createCtx, x, p, "webrtc", endpoint, contentType, "application/sdp", body)
 	if e != nil {
 		return webrtcCallResult{Rejected: sent.Rejected, Exposure: sent.Exposure}, e
 	}

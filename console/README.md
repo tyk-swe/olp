@@ -237,7 +237,11 @@ module that returns the problem as a value, like `src/lib/editing/json.ts`.
 ### Edit forms
 
 `src/lib/features/exports/signed/SinkEditor.svelte` and its `sinkDraft.ts` are
-the example to copy for a form that creates and updates.
+the example to copy for a form that creates and updates. Wrap all editable
+controls in `<fieldset disabled={action.busy}>` so the draft stays in sync with
+the submitted values during a save. Keep the error summary and form actions
+outside the fieldset. Preserve the draft on failure and reset it only after
+the server accepts the write.
 
 A form keeps what the user typed in one draft object. Its validator is a plain
 function in a `.ts` module that returns a `Validation` from

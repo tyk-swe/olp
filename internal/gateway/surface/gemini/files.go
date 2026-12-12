@@ -23,16 +23,16 @@ import (
 	"github.com/tyk-swe/olp/internal/routing"
 )
 
-func (s stateSurface) gates(ctx context.Context, x *kernel.Call, authority keyauthority.Authority, p *kernel.Pin, route *routing.Route, newWork bool) *fault.Error {
+func (s stateSurface) gates(ctx context.Context, x *kernel.Run, authority keyauthority.Authority, p *kernel.Pin, route *routing.Route, newWork bool) *fault.Error {
 	if newWork {
-		if err := s.kernel.UnboundedPinLimits(x.AdmissionAuthority(authority), p, route); err != nil {
+		if err := s.kernel.Limits(x.AdmissionAuthority(authority), p, route); err != nil {
 			return err
 		}
 		if err := x.GuardrailSurfaceGate(route); err != nil {
 			return err
 		}
 	}
-	return s.kernel.ReserveStateAndSlot(ctx, x, authority, p, route)
+	return s.kernel.Retained.ReserveStateAndSlot(ctx, x, authority, p, route)
 }
 
 func fileMetadata(body []byte, model string) (json.RawMessage, string, *time.Time, error) {
@@ -96,7 +96,7 @@ func (s stateSurface) fileCall(w http.ResponseWriter, r *http.Request, use pinne
 }
 
 func (s stateSurface) getFile(w http.ResponseWriter, r *http.Request) {
-	s.fileCall(w, r, pinned.RetainedRetrieval, func(ctx context.Context, x *kernel.Call, _ keyauthority.Authority, res *resources.Resource, p *kernel.Pin) *fault.Error {
+	s.fileCall(w, r, pinned.RetainedRetrieval, func(ctx context.Context, x *kernel.Run, _ keyauthority.Authority, res *resources.Resource, p *kernel.Pin) *fault.Error {
 		body, exchange, e := s.pinned.ReadPinnedResource(ctx, x, p, resourcehttp.PinnedResourceRequest{
 			Method: http.MethodGet, Path: "files/" + url.PathEscape(res.UpstreamID),
 			AddressMessage: "The Gemini file address could not be resolved.", ReadMessage: "The Gemini file response could not be read.",
@@ -131,17 +131,17 @@ func (s stateSurface) getFile(w http.ResponseWriter, r *http.Request) {
 		if err := s.store.Update(ctx, res.ID, state, metadata, expires); err != nil {
 			return fault.ServerError(http.StatusServiceUnavailable, "provider_state_unavailable", "The Gemini file metadata could not be refreshed.")
 		}
-		projected, err := projectFile(body, res.ID, s.kernel.GatewayOrigin(r))
+		projected, err := projectFile(body, res.ID, s.kernel.Entry.GatewayOrigin(r))
 		if err != nil {
 			return fault.ServerError(http.StatusBadGateway, "provider_protocol_error", "The Gemini file could not be projected.")
 		}
-		s.kernel.WriteStateJSON(w, x, projected, exchange)
+		s.kernel.Settle.WriteStateJSON(w, x, projected, exchange)
 		return nil
 	})
 }
 
 func (s stateSurface) deleteFile(w http.ResponseWriter, r *http.Request) {
-	s.fileCall(w, r, pinned.RetainedHousekeeping, func(ctx context.Context, x *kernel.Call, _ keyauthority.Authority, res *resources.Resource, p *kernel.Pin) *fault.Error {
+	s.fileCall(w, r, pinned.RetainedHousekeeping, func(ctx context.Context, x *kernel.Run, _ keyauthority.Authority, res *resources.Resource, p *kernel.Pin) *fault.Error {
 		if res.ParentID != nil {
 			if err := s.pinned.RequireBatchEvidenceSettled(ctx, *res.ParentID); err != nil {
 				return err
@@ -160,7 +160,7 @@ func (s stateSurface) deleteFile(w http.ResponseWriter, r *http.Request) {
 		if err := s.store.Tombstone(ctx, res.ID); err != nil {
 			return fault.ServerError(http.StatusServiceUnavailable, "provider_state_unavailable", "The Gemini file could not be tombstoned.")
 		}
-		s.kernel.WriteStateJSON(w, x, []byte(`{}`), exchange)
+		s.kernel.Settle.WriteStateJSON(w, x, []byte(`{}`), exchange)
 		return nil
 	})
 }
@@ -174,7 +174,7 @@ func (s stateSurface) listFiles(w http.ResponseWriter, r *http.Request) {
 				return nil, fault.ServerError(http.StatusServiceUnavailable, "provider_state_unavailable", "A Gemini file could not be projected.")
 			}
 			body, _ := json.Marshal(metadata)
-			file, err := projectFile(body, row.ID, s.kernel.GatewayOrigin(r))
+			file, err := projectFile(body, row.ID, s.kernel.Entry.GatewayOrigin(r))
 			if err != nil {
 				return nil, fault.ServerError(http.StatusServiceUnavailable, "provider_state_unavailable", "A Gemini file could not be projected.")
 			}
@@ -194,21 +194,21 @@ func downloadURL(cfg connectors.Config, model, fileID string) (string, error) {
 func (s stateSurface) downloadFile(w http.ResponseWriter, r *http.Request) {
 	localID, action, ok := strings.Cut(r.PathValue("action"), ":")
 	if !ok || action != "download" || localID == "" {
-		x, _, done := s.kernel.StateBegin(w, r, wire.GeminiFile, true)
-		if !done {
-			defer s.kernel.Gate.Release(r.Context())
-			s.kernel.Refuse(x, w, fault.NotFoundError("not_found", "Unknown Gemini file action."))
+		x, _, admitted := s.kernel.Entry.StateBegin(w, r, wire.GeminiFile, true)
+		if admitted {
+			defer s.kernel.Entry.Gate.Release(r.Context())
+			s.kernel.Entry.Refuse(x, w, fault.NotFoundError("not_found", "Unknown Gemini file action."))
 		}
 		return
 	}
 	r.SetPathValue("name", localID)
-	s.fileCall(w, r, pinned.RetainedRetrieval, func(ctx context.Context, x *kernel.Call, _ keyauthority.Authority, res *resources.Resource, p *kernel.Pin) *fault.Error {
+	s.fileCall(w, r, pinned.RetainedRetrieval, func(ctx context.Context, x *kernel.Run, _ keyauthority.Authority, res *resources.Resource, p *kernel.Pin) *fault.Error {
 		endpoint, err := downloadURL(p.Provider.Connector(), p.Model, res.UpstreamID)
 		if err != nil {
 			return fault.ServerError(http.StatusBadGateway, "upstream_error", "The Gemini download address could not be resolved.")
 		}
-		x.PinnedBinary = true
-		resp, failure := s.kernel.PinnedDo(ctx, x, p, http.MethodGet, endpoint, nil, "")
+		x.Bindings.PinnedBinary = true
+		resp, failure := s.kernel.Retained.PinnedDo(ctx, x, p, http.MethodGet, endpoint, nil, "")
 		if failure != nil {
 			return kernel.UpstreamError(failure)
 		}

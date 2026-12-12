@@ -10,20 +10,29 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
 	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
+	"github.com/tyk-swe/olp/internal/platform/egress"
 	"github.com/tyk-swe/olp/internal/routing"
 )
 
-type surface struct{ kernel *kernel.Server }
+type Dependencies struct {
+	Entry    *kernel.Admission
+	Execute  *kernel.Executor
+	Settle   *kernel.Settlement
+	Retained *kernel.Retained
+	Egress   *egress.Policy
+}
 
-func Register(k *kernel.Server, mux *http.ServeMux) {
+type surface struct{ kernel Dependencies }
+
+func Register(k Dependencies, mux *http.ServeMux) {
 	s := surface{kernel: k}
 	for _, method := range routing.PassthroughMethods() {
 		mux.HandleFunc(method+" /native/{dialect}/routes/{route}/{path...}", s.serve)
 	}
 }
 
-func (s surface) refuse(x *kernel.Call, w http.ResponseWriter, e *fault.Error) {
-	s.kernel.RefuseOn(x, w, e, "openai")
+func (s surface) refuse(x *kernel.Run, w http.ResponseWriter, e *fault.Error) {
+	s.kernel.Entry.RefuseOn(x, w, e, "openai")
 }
 
 func (s surface) serve(w http.ResponseWriter, r *http.Request) {
@@ -31,18 +40,18 @@ func (s surface) serve(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	defer s.kernel.Gate.Release(r.Context())
+	defer s.kernel.Entry.Gate.Release(r.Context())
 	route, e := s.route(r, x, authority)
 	if e != nil {
 		s.refuse(x, w, e)
 		return
 	}
-	x.Route = &route
-	if e := s.kernel.ReserveState(r.Context(), x, authority, time.Duration(route.OverallTimeout)*time.Millisecond); e != nil {
+	x.Plan.Leg.Route = &route
+	if e := s.kernel.Retained.ReserveState(r.Context(), x, authority, time.Duration(route.OverallTimeout)*time.Millisecond); e != nil {
 		s.refuse(x, w, e)
 		return
 	}
-	defer s.kernel.SettleAdmission(r.Context(), x)
+	defer s.kernel.Settle.SettleAdmission(r.Context(), x)
 	path, query, e := upstreamPath(r, &route)
 	if e != nil {
 		s.refuse(x, w, e)
@@ -51,14 +60,14 @@ func (s surface) serve(w http.ResponseWriter, r *http.Request) {
 	s.exchange(w, r, x, path, query)
 }
 
-func (s surface) route(r *http.Request, x *kernel.Call, authority keyauthority.Authority) (routing.Route, *fault.Error) {
+func (s surface) route(r *http.Request, x *kernel.Run, authority keyauthority.Authority) (routing.Route, *fault.Error) {
 	snapshot := x.Snapshot()
 	if snapshot == nil {
 		return routing.Route{}, fault.ServerError(http.StatusServiceUnavailable, "upstream_unavailable", "No serving release is installed.")
 	}
 	slug := r.PathValue("route")
 	route, ok := snapshot.FindRoute(slug)
-	if !ok || !route.IsPassthrough() || route.Passthrough.Dialect != r.PathValue("dialect") || !authority.Allows("inference", slug, route.ProjectID, s.kernel.Now()) || !slices.Contains(authority.Policy.AllowedRoutes, slug) {
+	if !ok || !route.IsPassthrough() || route.Passthrough.Dialect != r.PathValue("dialect") || !authority.Allows("inference", slug, route.ProjectID, s.kernel.Entry.Now()) || !slices.Contains(authority.Policy.AllowedRoutes, slug) {
 		return routing.Route{}, fault.ModelNotFound(slug)
 	}
 	return route, nil

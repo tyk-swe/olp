@@ -14,70 +14,74 @@ import (
 	"github.com/tyk-swe/olp/internal/routing"
 )
 
-func (s *Server) boundGuardrails(x *Call, engine *guardrails.Engine) *guardrails.Engine {
+func (s *Inference) boundGuardrails(x *Run, engine *guardrails.Engine) *guardrails.Engine {
 	if engine == nil {
 		return nil
 	}
-	return s.guards.Bind(&x.guard, engine, x.request.release,
+	return s.guards.Bind(&x.Accounting.guard, engine, x.Identity.release,
 		func(ctx context.Context, d guardrails.Revision, spec guardrails.ModelSpec, e guardrails.Evaluation) (guardrails.Verdict, error) {
 			return s.modelGuardrail(ctx, x, d, spec, e)
 		})
 }
 
-func (s *Server) bindGuardrails(ctx context.Context, x *Call) *fault.Error {
-	engine := s.boundGuardrails(x, x.Snapshot().GuardrailEngine(x.Route.Slug, x.keyID))
+func (s *Inference) bindGuardrails(ctx context.Context, x *Run) *fault.Error {
+	engine := s.boundGuardrails(x, x.Snapshot().GuardrailEngine(x.Plan.Leg.Route.Slug, x.Caller.keyID))
 	if engine == nil {
-		x.guard.Engine = nil
+		x.Accounting.guard.Engine = nil
 		return nil
 	}
 	// Retained content is read directly from the provider, outside this
 	// request's output inspection and masking lifetime.
-	retainsOutput := x.providerState && (refs.StoreRequested(x.generation.parsed) || refs.BackgroundRequested(x.generation.parsed))
+	retainsOutput := x.Bindings.providerState && (refs.StoreRequested(x.model.generation.parsed) || refs.BackgroundRequested(x.model.generation.parsed))
 	opaqueInput := false
-	if x.generation.resources != nil {
-		retainsOutput = retainsOutput || x.generation.resources.Conversation
-		opaqueInput = x.generation.resources.OpaqueInput
+	if x.model.generation.resources != nil {
+		retainsOutput = retainsOutput || x.model.generation.resources.Conversation
+		opaqueInput = x.model.generation.resources.OpaqueInput
 	}
 	return x.inspection().Begin(ctx, engine, guardeval.Surface{
-		Unary: x.unary != nil, RetainsOutput: retainsOutput, OpaqueInput: opaqueInput,
-		Request: x.generation.parsed, Window: x.Snapshot().GuardrailWindow(),
+		Unary: x.model.unary != nil, RetainsOutput: retainsOutput, OpaqueInput: opaqueInput,
+		Request: x.model.generation.parsed, Window: x.Snapshot().GuardrailWindow(),
 	})
 }
 
-func (x *Call) inspection() guardeval.Inspection {
+func (x *Run) inspection() guardeval.Inspection {
+	var slug string
+	if x.Plan.Leg.Route != nil {
+		slug = x.Plan.Leg.Route.Slug
+	}
 	return guardeval.Inspection{
-		State: &x.guard, RequestID: x.request.accountingID(), Route: x.Route.Slug,
-		Family: x.family, InternalModel: x.internalModel, Streaming: x.generation.parsed != nil && x.generation.parsed.Stream,
+		State: &x.Accounting.guard, RequestID: x.Identity.accountingID(), Route: slug,
+		Family: x.Identity.family, InternalModel: x.lineage.internalModel, Streaming: x.model.generation.parsed != nil && x.model.generation.parsed.Stream,
 	}
 }
 
-func (x *Call) evaluateGuardrailInput(ctx context.Context, document oif.Document, recoverable bool) (guardeval.Input, error) {
+func (x *modelInput) evaluateGuardrailInput(ctx context.Context, inspection guardeval.Inspection, document oif.Document, recoverable bool) (guardeval.Input, error) {
 	recovery := recoverable && x.workflow != nil
-	input, err := x.inspection().InspectInput(ctx, document, recovery, x.workflowRecovery.Calls)
+	input, err := inspection.InspectInput(ctx, document, recovery, x.workflowRecovery.Calls)
 	if recovery && len(input.Recovery) > 0 {
 		x.workflowRecovery.Segments = input.Recovery
 	}
 	return input, err
 }
 
-func (s *Server) startParallel(ctx context.Context, x *Call, cancelUpstream context.CancelFunc) *guardeval.Parallel {
-	if !x.guard.Engine.HasPhase(guardrail.InputParallel) || x.cache.CheckedParallel(x.guard.Engine, x.guard.Input) {
+func (s *Executor) startParallel(ctx context.Context, x *Run, cancelUpstream context.CancelFunc) *guardeval.Parallel {
+	if !x.Accounting.guard.Engine.HasPhase(guardrail.InputParallel) || x.Accounting.cache.CheckedParallel(x.Accounting.guard.Engine, x.Accounting.guard.Input) {
 		return nil
 	}
 	return x.inspection().StartParallel(ctx, s.Log, cancelUpstream)
 }
 
-func (x *Call) guardrailHeaders(h http.Header, streamed, trailers bool) {
-	if x.guard.Engine == nil {
+func (x *Run) guardrailHeaders(h http.Header, streamed, trailers bool) {
+	if x.Accounting.guard.Engine == nil {
 		return
 	}
-	if !x.request.guardrailMetadata && !x.responseMetadata {
+	if !x.Identity.guardrailMetadata && !x.Accounting.responseMetadata {
 		return
 	}
 	if streamed && !trailers {
 		h.Add("Trailer", "X-OLP-Guardrails")
 	}
-	decisions := x.guard.Evidence()
+	decisions := x.Accounting.guard.Evidence()
 	values := []string{}
 	for _, d := range decisions {
 		if d.Outcome != guardrail.Passed && d.Outcome != guardrail.Skipped {
@@ -96,11 +100,11 @@ func (x *Call) guardrailHeaders(h http.Header, streamed, trailers bool) {
 	}
 }
 
-func (x *Call) GuardrailSurfaceGate(route *routing.Route) *fault.Error {
-	if engine := x.Snapshot().GuardrailEngine(route.Slug, x.keyID); engine != nil {
-		x.guard.Engine = engine
+func (x *Run) GuardrailSurfaceGate(route *routing.Route) *fault.Error {
+	if engine := x.Snapshot().GuardrailEngine(route.Slug, x.Caller.keyID); engine != nil {
+		x.Accounting.guard.Engine = engine
 		result, err := engine.Unavailable()
-		x.guard.Record(result.Decisions)
+		x.Accounting.guard.Record(result.Decisions)
 		if err != nil {
 			return fault.Guardrail(err)
 		}
@@ -108,9 +112,9 @@ func (x *Call) GuardrailSurfaceGate(route *routing.Route) *fault.Error {
 	return nil
 }
 
-func guardrailAuthorizer(s *Server, x *Call) func(*routing.Route) *fault.Error {
-	if x.authorize != nil {
-		return x.authorize
+func guardrailAuthorizer(s *Planner, x *Run) func(*routing.Route) *fault.Error {
+	if x.Plan.authorize != nil {
+		return x.Plan.authorize
 	}
-	return s.keyAuthorizer(x.authority)
+	return s.keyAuthorizer(x.Caller.authority)
 }

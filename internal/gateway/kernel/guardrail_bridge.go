@@ -8,7 +8,6 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/guardeval"
-	"github.com/tyk-swe/olp/internal/gateway/workflow"
 	"github.com/tyk-swe/olp/internal/guardrails"
 	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/platform/telemetry"
@@ -17,54 +16,53 @@ import (
 	"github.com/tyk-swe/olp/internal/usage"
 )
 
-func (s *Server) NewGuardrailCall(w http.ResponseWriter, r *http.Request) *Call {
-	return newCall(s.begin(w, r), wire.Chat, callIdentity{actor: "api_key"}, callLineage{}, callWork{mode: "unary", operationOverride: "guardrail"})
+func (s *Inference) NewGuardrailCall(w http.ResponseWriter, r *http.Request) *Run {
+	return newRun(s.entry.begin(w, r), wire.Chat, Principal{actor: "api_key"}, lineage{}, initialPlan{mode: "unary", operation: "guardrail"})
 }
 
-func (x *Call) BindGuardrailCaller(authority keyauthority.Authority, labels map[string]string) {
-	x.callIdentity = callIdentity{actor: "api_key", keyID: authority.ID, authority: authority.WithRequestContext(labels, authority.EndUserDigest), budgetGroupID: authority.BudgetGroup.ID, attribution: labels, endUserDigest: authority.EndUserDigest}
+func (x *Run) BindGuardrailCaller(authority keyauthority.Authority, labels map[string]string) {
+	x.Caller = Principal{actor: "api_key", keyID: authority.ID, authority: authority.WithRequestContext(labels, authority.EndUserDigest), budgetGroupID: authority.BudgetGroup.ID, attribution: labels, endUserDigest: authority.EndUserDigest}
 }
 
-func (s *Server) RecordRequestRejection(x *Call, failure *fault.Error) {
-	s.business.Request(telemetry.BusinessLabels{Project: x.captureProject(), Key: x.keyID, EndUser: x.endUserDigest}, x.OperationName(), failure.Status, problem.Kind(failure.Code), s.Now().Sub(x.request.startedAt), x.request.trace.SpanContext())
+func (s *Settlement) RecordRequestRejection(x *Run, failure *fault.Error) {
+	s.business.Request(telemetry.BusinessLabels{Project: x.captureProject(), Key: x.Caller.keyID, EndUser: x.Caller.endUserDigest}, x.OperationName(), failure.Status, problem.Kind(failure.Code), s.Now().Sub(x.Identity.startedAt), x.Identity.trace.SpanContext())
 }
 
-func (x *Call) WriteGuardrailHeaders(h http.Header) {
+func (x *Run) WriteGuardrailHeaders(h http.Header) {
 	x.guardrailHeaders(h, false, false)
 }
 
-func (s *Server) StartGuardrailSession(x *Call) guardeval.Session {
+func (s *Inference) StartGuardrailSession(x *Run) guardeval.Session {
 	route := &routing.Route{Slug: "guardrails", OverallTimeout: guardeval.Timeout.Milliseconds(), MaxAttempts: 1}
-	x.Route, x.primary, x.mode = route, route, "unary"
+	x.Plan.Leg.Route, x.Plan.primary, x.Input.mode = route, route, "unary"
 	return guardeval.Session{
-		Available: x.request.release != nil,
-		APIKey:    x.keyID != "",
-		ProjectID: x.authority.ProjectID,
-		RequestID: x.request.accountingID,
+		Available: x.Identity.release != nil,
+		APIKey:    x.Caller.keyID != "",
+		ProjectID: x.Caller.authority.ProjectID,
+		RequestID: x.Identity.accountingID,
 		Bind: func(compiled *guardrails.Engine) *guardrails.Engine {
 			engine := s.boundGuardrails(x, compiled)
-			x.guard.Engine = engine
+			x.Accounting.guard.Engine = engine
 			return engine
 		},
 		Reserve: func(ctx context.Context, estimate int64) *fault.Error {
-			x.estimate = estimate
-			lease, failure := s.Admission.ReserveKey(ctx, x.authority, "openai", estimate, guardeval.Timeout, "guardrails")
+			x.Input.estimate = estimate
+			lease, failure := s.Admission.ReserveKey(ctx, x.Caller.authority, "openai", estimate, guardeval.Timeout, "guardrails")
 			if failure != nil {
 				return failure
 			}
-			x.lease = lease
+			x.Accounting.lease = lease
 			return nil
 		},
-		Dispatched: func() { x.dispatched = true },
-		Record:     x.guard.Record,
+		Dispatched: func() { x.Accounting.dispatched = true },
+		Record:     x.Accounting.guard.Record,
 	}
 }
 
-func (c *Core) GuardrailEvaluator() guardeval.Evaluator {
-	if c == nil {
+func (s *Inference) GuardrailEvaluator() guardeval.Evaluator {
+	if s == nil {
 		return guardeval.Evaluator{}
 	}
-	s := c.Server(workflow.Services{})
 	return guardeval.Evaluator{
 		Gate:       s.Gate,
 		Ready:      func() bool { return s.Runtime != nil },
@@ -73,23 +71,23 @@ func (c *Core) GuardrailEvaluator() guardeval.Evaluator {
 	}
 }
 
-func (s *Server) openPinnedGuardrail(ctx context.Context, member guardeval.Member) (guardeval.Session, func(*fault.Error)) {
-	x := newCall(s.guardrailRequest(ctx, "", s.Runtime.Release()), wire.Chat, callIdentity{actor: "playground", userID: member.UserID},
-		callLineage{origin: usage.OriginPlayground}, callWork{operationOverride: "guardrail", authorize: member.Admit})
+func (s *Inference) openPinnedGuardrail(ctx context.Context, member guardeval.Member) (guardeval.Session, func(*fault.Error)) {
+	x := newRun(s.guardrailRequest(ctx, "", s.Runtime.Release()), wire.Chat, Principal{actor: "playground", userID: member.UserID},
+		lineage{origin: usage.OriginPlayground}, initialPlan{operation: "guardrail", plan: RoutePlan{authorize: member.Admit}})
 	return s.StartGuardrailSession(x), func(failure *fault.Error) {
-		s.SettleAdmission(context.WithoutCancel(ctx), x)
+		s.settle.SettleAdmission(context.WithoutCancel(ctx), x)
 		if failure != nil {
-			s.Finish(x, &Outcome{Err: failure}, failure.Status)
+			s.settle.Finish(x, &Outcome{Err: failure}, failure.Status)
 			return
 		}
-		s.Finish(x, &Outcome{}, http.StatusOK)
+		s.settle.Finish(x, &Outcome{}, http.StatusOK)
 	}
 }
 
-func (s *Server) bindToolGuardrail(authority keyauthority.Authority, rel *release.Release, engine *guardrails.Engine, requestID string) *guardrails.Engine {
-	parent := newCall(incoming{request: request{id: requestID, startedAt: s.Now(), release: rel}}, wire.Chat, callIdentity{
+func (s *Inference) bindToolGuardrail(authority keyauthority.Authority, rel *release.Release, engine *guardrails.Engine, requestID string) *guardrails.Engine {
+	parent := newRun(incoming{base: Identity{id: requestID, startedAt: s.Now(), release: rel}}, wire.Chat, Principal{
 		actor: "api_key", keyID: authority.ID, budgetGroupID: authority.BudgetGroup.ID,
 		authority: authority, attribution: authority.Attribution, endUserDigest: authority.EndUserDigest,
-	}, callLineage{}, callWork{})
+	}, lineage{}, initialPlan{})
 	return s.boundGuardrails(parent, engine)
 }

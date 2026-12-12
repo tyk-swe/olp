@@ -172,8 +172,8 @@ func TestNativeMessagesProviderRequestIDsStayWithTheirAttempts(t *testing.T) {
 				}
 			})
 			var calls atomic.Int32
-			h.gateway.connections = nil
-			h.gateway.client.Transport = messagesTransport(func(r *http.Request) (*http.Response, error) {
+			h.gateway.Services.connections = nil
+			h.gateway.Services.client.Transport = messagesTransport(func(r *http.Request) (*http.Response, error) {
 				if r.URL.String() != tc.endpoint+"/messages" {
 					return nil, fmt.Errorf("unexpected upstream URL %s", r.URL)
 				}
@@ -857,15 +857,15 @@ func TestStagedBodyFailureBlamesTheProviderOnlyWhenItsBodyBreaks(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			x := &Call{request: request{id: uuid.NewString(), startedAt: time.Now(), release: h.rt.release}, family: wire.File, callIdentity: callIdentity{actor: "api_key_resource", keyID: h.keyID}}
+			x := &Run{Identity: Identity{id: uuid.NewString(), startedAt: time.Now(), release: h.rt.release}.identify(wire.File, "", "", ""), Caller: Principal{actor: "api_key_resource", keyID: h.keyID}}
 			response := &PinnedResponse{
 				Response: &http.Response{Body: io.NopCloser(tc.body)},
-				Exchange: h.gateway.beginPinned(t.Context(), x, testPinnedTarget(h, 0), http.MethodGet),
+				Exchange: h.gateway.Retained.beginPinned(t.Context(), x, testPinnedTarget(h, 0), http.MethodGet),
 			}
 			if _, err := response.StageBody(t.Context(), spool, "file-content", "application/octet-stream", 64); err == nil {
 				t.Fatal("staging succeeded")
 			}
-			if fact := x.facts[0]; fact.Class != ClassProtocol || fact.LocalRefusal != tc.local {
+			if fact := x.Accounting.facts[0]; fact.Class != ClassProtocol || fact.LocalRefusal != tc.local {
 				t.Fatalf("got class %q local %v, want local %v", fact.Class, fact.LocalRefusal, tc.local)
 			}
 		})

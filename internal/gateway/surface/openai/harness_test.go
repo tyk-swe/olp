@@ -48,6 +48,8 @@ type envelopes chan events.Envelope
 func (e envelopes) Terminal(envelope events.Envelope) { e <- envelope }
 
 type pinnedProvider struct {
+	services *kernel.Services
+	executor *kernel.Executor
 	surface  surface
 	pin      *kernel.Pin
 	finished envelopes
@@ -87,22 +89,30 @@ func newPinnedProviderWithHandler(t *testing.T, deps kernel.Options, spool *stag
 	deps.Getenv = func(string) string { return "" }
 	server := kernel.New(deps, kernel.Config{MaxResponseBytes: 4 << 20})
 	target := routing.Target{ID: uuid.NewString(), ProviderID: provider.ID, ProviderModel: model, Weight: 1, Timeout: 2000, RoutingID: uuid.NewString()}
-	return pinnedProvider{
-		surface:  surface{kernel: server, pinned: resourcehttp.New(server, spool, nil), spool: spool, store: deps.Stores.Resources},
+	return pinnedProvider{services: server.Services, executor: server.Execute,
+		surface: surface{kernel: Dependencies{
+			Entry: server.Entry, CheckRouteFidelity: server.Plan.CheckRouteFidelity,
+			Settle: server.Settle, Limits: server.Services.UnboundedPinLimits, Retained: server.Retained,
+			Egress: server.Services.Egress, Refs: server.Settle.Refs,
+			Digester: server.Services.Digester, Runtime: server.Entry.Runtime, Log: server.Services.Log,
+		}, pinned: resourcehttp.New(resourcehttp.Dependencies{
+			Entry: server.Entry, Settle: server.Settle, Retained: server.Retained,
+			Log: server.Services.Log,
+		}, spool, nil), spool: spool, store: deps.Stores.Resources},
 		pin:      &kernel.Pin{Binding: pinned.Binding{Provider: provider, Target: target, Model: target.ProviderModel, Slot: provider.Slots[0]}},
 		finished: finished,
 	}
 }
 
-func (p pinnedProvider) onlyAttempt(t *testing.T, operation func(context.Context, http.ResponseWriter, *kernel.Call) *fault.Error) (*fault.Error, events.AttemptFact) {
+func (p pinnedProvider) onlyAttempt(t *testing.T, operation func(context.Context, http.ResponseWriter, *kernel.Run) *fault.Error) (*fault.Error, events.AttemptFact) {
 	t.Helper()
 	recorder := httptest.NewRecorder()
-	x := p.surface.kernel.SessionCall(recorder, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/v1/files/file-local", nil), wire.File, "unary")
+	x := p.surface.kernel.Entry.SessionCall(recorder, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/v1/files/file-local", nil), wire.File, "unary")
 	failure := operation(t.Context(), recorder, x)
 	if failure == nil {
 		t.Fatal("expected the file operation to fail")
 	}
-	p.surface.kernel.Refuse(x, recorder, failure)
+	p.surface.kernel.Entry.Refuse(x, recorder, failure)
 	envelope := <-p.finished
 	if len(envelope.Attempts) != 1 {
 		t.Fatalf("attempts = %+v", envelope.Attempts)

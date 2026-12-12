@@ -12,107 +12,107 @@ import (
 	"github.com/tyk-swe/olp/internal/usage/rates"
 )
 
-func (x *Call) costBudgeted(authority keyauthority.Authority) bool {
+func (x *Run) costBudgeted(authority keyauthority.Authority) bool {
 	admitted := x.AdmissionAuthority(authority)
 	return admitted.CostBudgetedForRoute(x.limitRoute())
 }
 
-func (x *Call) attemptCostReservation(authority keyauthority.Authority, attempt routing.Attempt) quota.CostReservation {
+func (x *Run) attemptCostReservation(authority keyauthority.Authority, attempt routing.Attempt) quota.CostReservation {
 	if !x.costBudgeted(authority) {
 		return quota.CostReservation{}
 	}
-	return x.attemptBounds(attempt).Reservation(x.request.accountingID())
+	return x.attemptBounds(attempt).Reservation(x.Identity.accountingID())
 }
 
-func (s *Server) refreshCommitments(x *Call) {
+func (s *Planner) refreshCommitments(x *Run) {
 	if s.Now != nil {
-		x.commitmentsAt = s.Now()
+		x.Pricing.commitmentsAt = s.Now()
 	}
 	if s.Runtime != nil {
 		if release := s.Runtime.Release(); release != nil {
-			x.currentCommitments = release.Snapshot()
+			x.Pricing.currentCommitments = release.Snapshot()
 		}
 	}
 }
 
-func (s *Server) costReservation(x *Call, authority keyauthority.Authority) quota.CostReservation {
-	if x.workflow != nil {
+func (s *Planner) costReservation(x *Run, authority keyauthority.Authority) quota.CostReservation {
+	if x.model.workflow != nil {
 		return quota.CostReservation{}
 	}
 	s.refreshCommitments(x)
 	if !x.costBudgeted(authority) {
 		return quota.CostReservation{}
 	}
-	if x.routingInputs == nil && s.Runtime != nil {
-		x.routingInputs = s.Runtime.RoutingInputs()
+	if x.Pricing.routingInputs == nil && s.Runtime != nil {
+		x.Pricing.routingInputs = s.Runtime.RoutingInputs()
 	}
-	return s.routeBounds(x).Reservation(x.request.accountingID())
+	return s.routeBounds(x).Reservation(x.Identity.accountingID())
 }
 
-func (s *Server) routeBounds(x *Call) quota.Bounds {
-	remaining := x.budget - x.spent
-	return quota.RouteBounds(x.attempts, remaining, func(attempt routing.Attempt) int {
+func (s *Planner) routeBounds(x *Run) quota.Bounds {
+	remaining := x.Plan.Leg.budget - x.Plan.Budget.spent
+	return quota.RouteBounds(x.Plan.Leg.attempts, remaining, func(attempt routing.Attempt) int {
 		return s.dispatchCount(x, attempt, remaining)
 	}, x.attemptBounds)
 }
 
-func (s *Server) ReserveFallbackCost(ctx context.Context, x *Call) *fault.Error {
-	if x.workflow != nil {
+func (s *Planner) ReserveFallbackCost(ctx context.Context, x *Run) *fault.Error {
+	if x.model.workflow != nil {
 		return nil
 	}
 	s.refreshCommitments(x)
-	if x.lease == nil || !x.costBudgeted(x.authority) {
+	if x.Accounting.lease == nil || !x.costBudgeted(x.Caller.authority) {
 		return nil
 	}
-	hold := x.holds.Including(s.routeBounds(x)).Reservation(x.request.accountingID())
+	hold := x.Accounting.holds.Including(s.routeBounds(x)).Reservation(x.Identity.accountingID())
 	if hold.Amount == "" {
 		return nil
 	}
 	deadline, _ := ctx.Deadline()
-	return s.Admission.GrowCost(ctx, x.lease, hold, max(time.Until(deadline), time.Second))
+	return s.Admission.GrowCost(ctx, x.Accounting.lease, hold, max(time.Until(deadline), time.Second))
 }
 
-func (s *Server) ReserveSessionCost(ctx context.Context, x *Call, authority keyauthority.Authority, p *Pin, ttl time.Duration) *fault.Error {
+func (s *Planner) ReserveSessionCost(ctx context.Context, x *Run, authority keyauthority.Authority, p *Pin, ttl time.Duration) *fault.Error {
 	return s.reserveSessionCost(ctx, x, authority, p.Attempt, ttl)
 }
 
-func (s *Server) reserveSessionCost(ctx context.Context, x *Call, authority keyauthority.Authority, attempt routing.Attempt, ttl time.Duration) *fault.Error {
+func (s *Planner) reserveSessionCost(ctx context.Context, x *Run, authority keyauthority.Authority, attempt routing.Attempt, ttl time.Duration) *fault.Error {
 	s.refreshCommitments(x)
-	if x.routingInputs == nil && s.Runtime != nil {
-		x.routingInputs = s.Runtime.RoutingInputs()
+	if x.Pricing.routingInputs == nil && s.Runtime != nil {
+		x.Pricing.routingInputs = s.Runtime.RoutingInputs()
 	}
 	hold := x.attemptCostReservation(authority, attempt)
-	if x.lease == nil || hold.Amount == "" || x.sessionDebit != nil {
+	if x.Accounting.lease == nil || hold.Amount == "" || x.Accounting.sessionDebit != nil {
 		return nil
 	}
-	return s.Admission.GrowCost(ctx, x.lease, hold, ttl)
+	return s.Admission.GrowCost(ctx, x.Accounting.lease, hold, ttl)
 }
 
-func (x *Call) pricing(providerID string) quota.Pricing {
+func (x *Run) pricing(providerID string) quota.Pricing {
 	pricing := quota.Pricing{
-		Operation: x.OperationName(), StartedAt: x.request.startedAt, Exempt: x.callerCostExempt(),
-		Committed: x.committed(providerID, cmp.Or(x.commitmentsAt, x.request.startedAt)),
-		Tokenless: x.retained.Tokenless, Fixed: x.fixedUsage, Estimate: x.estimate,
+		Operation: x.OperationName(), StartedAt: x.Identity.startedAt, Exempt: x.CallerCostExempt(),
+		Committed: x.committed(providerID, cmp.Or(x.Pricing.commitmentsAt, x.Identity.startedAt)),
+		Tokenless: x.Bindings.retained.Tokenless, Fixed: x.Pricing.fixedUsage, Estimate: x.Input.estimate,
 	}
-	if x.generation.parsed != nil || x.unary != nil {
+	if x.model.generation.parsed != nil || x.model.unary != nil {
 		pricing.Tokens = func(provider *routing.Provider, targetID, model string) (int64, int64, bool) {
-			admitted, err := x.attemptEstimate(provider, targetID, model)
+			admitted, err := x.preparation().attemptEstimate(provider, targetID, model)
 			return admitted.input, admitted.reply, err == nil
 		}
 	}
 	return pricing
 }
 
-func (x *Call) attemptBounds(attempt routing.Attempt) quota.Bounds {
-	if x.callerCostExempt() {
+func (x *Run) attemptBounds(attempt routing.Attempt) quota.Bounds {
+	if x.CallerCostExempt() {
 		return quota.Bounds{}
 	}
-	card := x.attemptCardRevision(attempt.ProviderID, x.request.startedAt)
+	card := x.attemptCardRevision(attempt.ProviderID, x.Identity.startedAt)
 	if attempt.Price == nil && card == nil {
 		return quota.Bounds{}
 	}
 	provider, ok := x.attemptProvider(attempt)
-	if !ok && (x.generation.parsed != nil || x.unary != nil) {
+	if !ok && (x.model.generation.parsed != nil || x.model.unary != nil) {
 		return quota.Bounds{}
 	}
 	if !ok {
@@ -121,61 +121,61 @@ func (x *Call) attemptBounds(attempt routing.Attempt) quota.Bounds {
 	return x.pricing(attempt.ProviderID).Attempt(provider, attempt, card)
 }
 
-func (x *Call) committed(providerID string, at time.Time) bool {
+func (x *Run) committed(providerID string, at time.Time) bool {
 	snapshot := x.Snapshot()
 	if snapshot == nil {
 		return false
 	}
-	if x.currentCommitments != nil {
-		snapshot = x.currentCommitments
+	if x.Pricing.currentCommitments != nil {
+		snapshot = x.Pricing.currentCommitments
 	}
 	return snapshot.CommitmentAt(providerID, at) != nil
 }
 
-func (x *Call) evidence() quota.Evidence {
-	return quota.Evidence{Operation: x.OperationName(), Attempts: x.facts, Snapshot: x.Snapshot(), CacheHit: x.cache.Hit()}
+func (x *Run) evidence() quota.Evidence {
+	return quota.Evidence{Operation: x.OperationName(), Attempts: x.Accounting.facts, Snapshot: x.Snapshot(), CacheHit: x.Accounting.cache.Hit()}
 }
 
-func (s *Server) SettleAdmission(ctx context.Context, x *Call) {
-	s.settle(ctx, x, x.admittedTokens())
+func (s *Settlement) SettleAdmission(ctx context.Context, x *Run) {
+	s.reconcile(ctx, x, x.admittedTokens())
 }
 
-func (x *Call) admittedTokens() *int64 {
+func (x *Run) admittedTokens() *int64 {
 	switch {
-	case x.lease == nil:
+	case x.Accounting.lease == nil:
 		return nil
-	case x.operationOverride == "guardrail":
-		return new(x.estimate)
-	case x.firstStep != nil:
-		first := x.firstStep
-		return x.settledTokensFor(x.facts[:first.factEnd], first.estimate)
+	case x.OperationName() == "guardrail":
+		return new(x.Input.estimate)
+	case x.Accounting.firstStep != nil:
+		first := x.Accounting.firstStep
+		return x.Accounting.settledTokensFor(x.Accounting.facts[:first.factEnd], first.estimate)
 	default:
 		return x.settledTokens()
 	}
 }
 
-func (s *Server) settle(ctx context.Context, x *Call, actual *int64) {
-	x.admissionOnce.Do(func() {
-		x.holds.Settle(ctx, quota.Settlement{
-			Key: x.lease, Dispatched: x.dispatched, Tokens: actual, Evidence: x.evidence(), Cache: x.cache.Settlement(),
+func (s *Settlement) reconcile(ctx context.Context, x *Run, actual *int64) {
+	x.Accounting.admissionOnce.Do(func() {
+		x.Accounting.holds.Settle(ctx, quota.Settlement{
+			Key: x.Accounting.lease, Dispatched: x.Accounting.dispatched, Tokens: actual, Evidence: x.evidence(), Cache: x.Accounting.cache.Settlement(),
 		}, s.Log)
 	})
 }
 
-func (x *Call) attemptCardRevision(providerID string, at time.Time) *rates.RoutingCardRevision {
-	return x.AttemptCardRevisionForRoute(providerID, x.Route, at)
+func (x *Run) attemptCardRevision(providerID string, at time.Time) *rates.RoutingCardRevision {
+	return x.AttemptCardRevisionForRoute(providerID, x.Plan.Leg.Route, at)
 }
 
-func (x *Call) AttemptCardRevisionForRoute(providerID string, route *routing.Route, at time.Time) *rates.RoutingCardRevision {
+func (x *Run) AttemptCardRevisionForRoute(providerID string, route *routing.Route, at time.Time) *rates.RoutingCardRevision {
 	revision, _ := x.resolveAttemptCardRevision(providerID, route, at)
 	return revision
 }
 
-func (x *Call) resolveAttemptCardRevision(providerID string, route *routing.Route, at time.Time) (*rates.RoutingCardRevision, bool) {
-	return x.callPricing.resolveCardRevision(x.authority.ProjectID, x.Snapshot(), providerID, route, at)
+func (x *Run) resolveAttemptCardRevision(providerID string, route *routing.Route, at time.Time) (*rates.RoutingCardRevision, bool) {
+	return x.Pricing.resolveCardRevision(x.Caller.authority.ProjectID, x.Snapshot(), providerID, route, at)
 }
 
-func (p callPricing) resolveCardRevision(keyProject *string, snapshot *routing.View, providerID string, route *routing.Route, at time.Time) (*rates.RoutingCardRevision, bool) {
+func (p Pricing) resolveCardRevision(keyProject *string, snapshot *routing.View, providerID string, route *routing.Route, at time.Time) (*rates.RoutingCardRevision, bool) {
 	if p.cardPinned {
 		return p.cardRev, true
 	}

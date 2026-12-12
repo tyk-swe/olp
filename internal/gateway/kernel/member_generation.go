@@ -24,9 +24,9 @@ type Member struct {
 }
 
 type MemberGeneration struct {
-	server *Server
-	call   *Call
-	admit  func(*routing.Route) *fault.Error
+	server *Inference
+	source incoming
+	member Member
 }
 
 type MemberTrail struct {
@@ -38,71 +38,64 @@ type MemberTrail struct {
 	Attempts  []routing.Attempt
 }
 
-func (s *Server) MemberGeneration(r *http.Request, member Member) *MemberGeneration {
-	x := newCall(
-		incoming{request: request{id: telemetry.RequestID(r.Context()), clientIP: consumer.ClientIP(r, s.Config.TrustedProxies), startedAt: s.Now(), release: s.Runtime.Release(), trace: telemetry.RequestFromContext(r.Context())}},
-		noFamily,
-		callIdentity{actor: "playground", userID: member.UserID},
-		callLineage{origin: usage.OriginPlayground},
-		callWork{preferences: member.Preferences, routeLeg: routeLeg{affinity: []byte(member.UserID)}},
-	)
+func (s *Inference) MemberGeneration(r *http.Request, member Member) *MemberGeneration {
+	var body *ingress.MeasuredBody
 	if member.Document != nil {
-		x.body = &ingress.MeasuredBody{Decoded: int64(len(member.Document))}
+		body = &ingress.MeasuredBody{Decoded: int64(len(member.Document))}
 	}
-	return &MemberGeneration{server: s, call: x, admit: member.Admit}
+	return &MemberGeneration{server: s, member: member, source: incoming{
+		base: Identity{id: telemetry.RequestID(r.Context()), clientIP: consumer.ClientIP(r, s.Config.TrustedProxies), startedAt: s.Now(), release: s.Runtime.Release(), trace: telemetry.RequestFromContext(r.Context())},
+		body: body,
+	}}
 }
 
 func (g *MemberGeneration) ExpandPrompt(family wire.Format, doc oif.Document, model string, bindings []oif.Change) (ParsedRequest, *fault.Error) {
-	return g.server.parsePromptDocument(g.call, family, doc, model, g.admit, bindings)
+	return g.server.parsePromptDocument(g.source.base.release, g.source.body, family, doc, model, g.member.Admit, bindings)
 }
 
-func (g *MemberGeneration) Run(ctx context.Context, parsed ParsedRequest, emit func([]byte) error) *Outcome {
-	s, x := g.server, g.call
-	x.generation.parsed, x.family, x.prompt = parsed.Request, parsed.Request.Family, parsed.Reference
-	if x.body != nil {
-		x.body.Decoded = max(x.body.Decoded, parsed.Decoded)
+func (g *MemberGeneration) Run(ctx context.Context, parsed ParsedRequest, emit func([]byte) error) (*Outcome, MemberTrail) {
+	x := newRun(g.source, parsed.Request.Family, Principal{actor: "playground", userID: g.member.UserID}, lineage{origin: usage.OriginPlayground},
+		initialPlan{
+			plan:  RoutePlan{preferences: g.member.Preferences, Leg: RouteLeg{affinity: []byte(g.member.UserID)}},
+			model: modelInput{prompt: parsed.Reference, generation: generationCall{parsed: parsed.Request, emit: emit}},
+		})
+	if x.Input.body != nil {
+		x.Input.body.Decoded = max(x.Input.body.Decoded, parsed.Decoded)
 	}
-	if e := s.prepare(ctx, x, g.admit); e != nil {
-		return g.refuse(e)
+	out := g.execute(ctx, x)
+	if x.Plan.named() == nil {
+		return out, MemberTrail{ID: x.Identity.id}
 	}
-	x.estimate = requestEstimate(x)
+	return out, MemberTrail{
+		ID: x.Identity.id, Route: x.Plan.named().Slug, Elapsed: g.server.Now().Sub(x.Identity.startedAt),
+		Facts: x.Accounting.facts, Decisions: x.Plan.Leg.decisions, Attempts: x.Plan.Leg.attempts,
+	}
+}
+
+func (g *MemberGeneration) execute(ctx context.Context, x *Run) *Outcome {
+	s := g.server
+	refuse := func(e *fault.Error) *Outcome {
+		x.Accounting.Failure = e
+		s.settle.Finish(x, nil, e.Status)
+		return &Outcome{Err: e}
+	}
+	if e := s.plan.prepare(ctx, x, g.member.Admit); e != nil {
+		return refuse(e)
+	}
+	x.Input.estimate = requestEstimate(x)
 	if !s.Gate.Admit(ctx) {
-		return g.refuse(fault.Overloaded)
+		return refuse(fault.Overloaded)
 	}
 	defer s.Gate.Release(ctx)
-	defer s.SettleAdmission(ctx, x)
-	if e := s.reserveSystemBudgets(ctx, x); e != nil {
-		return g.refuse(e)
-	}
-	if emit != nil {
-		x.generation.emit = emit
-		out := s.execute(ctx, x)
-		status := http.StatusOK
-		if out.Err != nil && out.Err.Status > 0 {
-			status = out.Err.Status
-		}
-		s.Finish(x, out, status)
-		return out
+	defer s.settle.SettleAdmission(ctx, x)
+	if e := s.entry.reserveSystemBudgets(ctx, x); e != nil {
+		return refuse(e)
 	}
 	out := s.execute(ctx, x)
-	if out.Err != nil {
-		s.Finish(x, out, out.Err.Status)
-		return out
+	status := http.StatusOK
+	if out.Err != nil && (x.model.generation.emit == nil || out.Err.Status > 0) {
+		status = out.Err.Status
 	}
-	s.Finish(x, out, http.StatusOK)
+	s.settle.Finish(x, out, status)
 	return out
-}
-
-func (g *MemberGeneration) refuse(e *fault.Error) *Outcome {
-	g.call.Failure = e
-	g.server.Finish(g.call, nil, e.Status)
-	return &Outcome{Err: e}
-}
-
-func (g *MemberGeneration) Trail() MemberTrail {
-	x := g.call
-	return MemberTrail{
-		ID: x.request.id, Route: x.named().Slug, Elapsed: g.server.Now().Sub(x.request.startedAt),
-		Facts: x.facts, Decisions: x.decisions, Attempts: x.attempts,
-	}
 }

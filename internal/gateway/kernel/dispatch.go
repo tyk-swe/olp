@@ -66,11 +66,11 @@ type dispatchHold struct {
 
 // gateAttempt adds request spend caps to the shared slot admission boundary.
 // Its hold carries the owners that accounting and settlement must charge.
-func (s *Server) gateAttempt(ctx context.Context, x *Call, attempt routing.Attempt, provider *routing.Provider, slot *routing.Slot, demand quota.TokenDemand, deadline time.Time) gateResult {
-	if x.workflow != nil {
-		gate := s.gateSlot(ctx, provider, slot, demand, deadline, x.priority, attempt.UpstreamModel, generationOrdinal(x))
-		if gate.hold != nil && !(x.callerCostExempt() && provider.CredentialSource == "caller") {
-			for _, owner := range quota.AttemptCaps(x.Route, provider, slot) {
+func (s *Executor) gateAttempt(ctx context.Context, x *Run, attempt routing.Attempt, provider *routing.Provider, slot *routing.Slot, demand quota.TokenDemand, deadline time.Time) gateResult {
+	if x.model.workflow != nil {
+		gate := s.gateSlot(ctx, provider, slot, demand, deadline, x.lineage.priority, attempt.UpstreamModel, generationOrdinal(x))
+		if gate.hold != nil && !(x.CallerCostExempt() && provider.CredentialSource == "caller") {
+			for _, owner := range quota.AttemptCaps(x.Plan.Leg.Route, provider, slot) {
 				if owner.Limits != nil {
 					gate.hold.budgets = append(gate.hold.budgets, owner.ID)
 				}
@@ -78,10 +78,10 @@ func (s *Server) gateAttempt(ctx context.Context, x *Call, attempt routing.Attem
 		}
 		return gate
 	}
-	x.commitmentsAt = s.Now()
+	x.Pricing.commitmentsAt = s.Now()
 	var caps quota.CapResult
-	if !x.freeRetainedControl() && !(x.callerCostExempt() && provider.CredentialSource == "caller") {
-		caps = x.holds.Reserve(ctx, s.Admission, quota.AttemptCaps(x.Route, provider, slot), x.request.accountingID(), deadline, func() rates.Cost { return x.attemptBounds(attempt).Cost })
+	if !x.Bindings.freeRetainedControl() && !(x.CallerCostExempt() && provider.CredentialSource == "caller") {
+		caps = x.Accounting.holds.Reserve(ctx, s.Admission, quota.AttemptCaps(x.Plan.Leg.Route, provider, slot), x.Identity.accountingID(), deadline, func() rates.Cost { return x.attemptBounds(attempt).Cost })
 	}
 	if caps.Refusal != nil {
 		return gateResult{verdict: gateRejected, rejection: &AttemptFailure{class: classBudget, quota: caps.Quota, retryAfter: caps.Refusal.RetryAfter}}
@@ -89,18 +89,18 @@ func (s *Server) gateAttempt(ctx context.Context, x *Call, attempt routing.Attem
 	if caps.Quota != "" {
 		return gateResult{verdict: gateUnmeterable, quota: caps.Quota}
 	}
-	gate := s.gateSlot(ctx, provider, slot, demand, deadline, x.priority, attempt.UpstreamModel, generationOrdinal(x))
+	gate := s.gateSlot(ctx, provider, slot, demand, deadline, x.lineage.priority, attempt.UpstreamModel, generationOrdinal(x))
 	if gate.hold != nil {
 		gate.hold.budgets = caps.Owners
 	}
 	return gate
 }
 
-func generationOrdinal(x *Call) int64 {
-	if x.request.release == nil {
+func generationOrdinal(x *Run) int64 {
+	if x.Identity.release == nil {
 		return 0
 	}
-	snapshot := x.request.release.Snapshot()
+	snapshot := x.Identity.release.Snapshot()
 	if snapshot == nil {
 		return 0
 	}
@@ -127,7 +127,7 @@ func totalUsage(actual *int64) *admission.TokenUsage {
 // releaseHold abandons an admitted slot before its dispatch: the quota
 // reservation is refunded in full and a held half-open probe is released so
 // a sibling can still try the recovering endpoint.
-func (s *Server) ReleaseHold(ctx context.Context, hold *dispatchHold) {
+func (s *Settlement) ReleaseHold(ctx context.Context, hold *dispatchHold) {
 	if hold == nil {
 		return
 	}
@@ -138,17 +138,17 @@ func (s *Server) ReleaseHold(ctx context.Context, hold *dispatchHold) {
 	}
 }
 
-func (s *Server) SettleSession(ctx context.Context, x *Call, p *Pin) {
-	s.FinishSessionDebit(ctx, x, x.Failure != nil)
+func (s *Sessions) SettleSession(ctx context.Context, x *Run, p *Pin) {
+	s.FinishSessionDebit(ctx, x, x.Accounting.Failure != nil)
 	settled := sessionSettlement(x)
 	if p != nil {
 		s.SettleSessionHold(ctx, x, p.Hold, settled)
 	}
-	s.settle(ctx, x, settled)
+	s.settle.reconcile(ctx, x, settled)
 }
 
-func (s *Server) FinishObservedSession(ctx context.Context, x *Call, p *Pin, observed *wire.Usage, pending, rejected bool, failure *fault.Error, failureClass string) {
-	if fact := x.LastAttemptFact(); fact != nil {
+func (s *Sessions) FinishObservedSession(ctx context.Context, x *Run, p *Pin, observed *wire.Usage, pending, rejected bool, failure *fault.Error, failureClass string) {
+	if fact := x.Accounting.LastAttemptFact(); fact != nil {
 		if fact.Interaction != nil {
 			if observed != nil {
 				fact.Interaction.ClientState = usage.ClientPartial
@@ -165,7 +165,7 @@ func (s *Server) FinishObservedSession(ctx context.Context, x *Call, p *Pin, obs
 			fact.UsageObserved = true
 			fact.UsageComplete = failure == nil && !pending
 			fact.BillingUncertain = !fact.UsageComplete
-		} else if x.dispatched && !rejected {
+		} else if x.Accounting.dispatched && !rejected {
 			fact.UsageComplete = false
 			fact.BillingUncertain = true
 		}
@@ -176,43 +176,43 @@ func (s *Server) FinishObservedSession(ctx context.Context, x *Call, p *Pin, obs
 	status := http.StatusOK
 	var out *Outcome
 	if failure != nil {
-		x.Failure = failure
+		x.Accounting.Failure = failure
 		status = failure.Status
-		out = &Outcome{Err: failure, Committed: x.dispatched}
+		out = &Outcome{Err: failure, Committed: x.Accounting.dispatched}
 	} else {
 		out = &Outcome{Committed: true}
 	}
-	s.Finish(x, out, status)
+	s.settle.Finish(x, out, status)
 	settled := sessionSettlement(x)
 	s.SettleSessionHold(ctx, x, p.Hold, settled)
-	s.settle(ctx, x, settled)
+	s.settle.reconcile(ctx, x, settled)
 }
 
-func sessionSettlement(x *Call) *int64 {
-	if !x.dispatched {
+func sessionSettlement(x *Run) *int64 {
+	if !x.Accounting.dispatched {
 		return new(int64(0))
 	}
-	actual := quota.TotalTokens(x.usage())
-	if len(x.facts) == 0 || !x.facts[len(x.facts)-1].BillingUncertain {
+	actual := quota.TotalTokens(x.Accounting.usage())
+	if len(x.Accounting.facts) == 0 || !x.Accounting.facts[len(x.Accounting.facts)-1].BillingUncertain {
 		return actual
 	}
 	if actual == nil {
-		return new(x.estimate)
+		return new(x.Input.estimate)
 	}
-	return new(max(x.estimate, *actual))
+	return new(max(x.Input.estimate, *actual))
 }
 
-func (s *Server) SettleSessionHold(ctx context.Context, x *Call, hold *dispatchHold, actual *int64) {
+func (s *Sessions) SettleSessionHold(ctx context.Context, x *Run, hold *dispatchHold, actual *int64) {
 	if hold == nil {
 		return
 	}
-	hold.settle(ctx, x.dispatched, totalUsage(actual))
+	hold.settle(ctx, x.Accounting.dispatched, totalUsage(actual))
 	if !hold.probed {
 		return
 	}
 	hold.probed = false
-	if x.dispatched && len(x.facts) > 0 {
-		s.health.Record(hold.provider, x.facts[len(x.facts)-1], true)
+	if x.Accounting.dispatched && len(x.Accounting.facts) > 0 {
+		s.health.Record(hold.provider, x.Accounting.facts[len(x.Accounting.facts)-1], true)
 		return
 	}
 	s.health.ReleaseProbe(hold.provider)
@@ -226,38 +226,38 @@ type attemptCompletion struct {
 	finishLease func() *fault.Error
 }
 
-func (h *dispatchHold) begin(ctx context.Context, s *Server, x *Call, attempt routing.Attempt, provider *routing.Provider, slot routing.Slot) (bool, *fault.Error) {
+func (h *dispatchHold) begin(ctx context.Context, s *Executor, x *Run, attempt routing.Attempt, provider *routing.Provider, slot routing.Slot) (bool, *fault.Error) {
 	if !x.servingAllowed(provider, attempt.TargetID, attempt.UpstreamModel, slot, true) {
-		s.ReleaseHold(ctx, h)
+		s.settle.ReleaseHold(ctx, h)
 		return false, nil
 	}
-	if x.workflow == nil {
+	if x.model.workflow == nil {
 		return true, nil
 	}
-	authority, err := (workflowHost{s, x}).CheckAuthority(ctx, x.Route, "")
+	authority, err := s.sessions.checkWorkflowAuthority(ctx, x, x.Plan.Leg.Route, "")
 	if err != nil {
-		s.ReleaseHold(ctx, h)
+		s.settle.ReleaseHold(ctx, h)
 		return false, err
 	}
-	x.sessionDebit = nil
-	caps := quota.AttemptCaps(x.Route, provider, &slot)
-	if x.callerCostExempt() && provider.CredentialSource == "caller" {
+	x.Accounting.sessionDebit = nil
+	caps := quota.AttemptCaps(x.Plan.Leg.Route, provider, &slot)
+	if x.CallerCostExempt() && provider.CredentialSource == "caller" {
 		caps = [3]quota.CappedOwner{}
 	}
-	if err := s.reserveSessionDebit(ctx, x, *authority, attempt, caps[:]); err != nil {
-		s.ReleaseHold(ctx, h)
+	if err := s.sessions.reserveSessionDebit(ctx, x, *authority, attempt, caps[:]); err != nil {
+		s.settle.ReleaseHold(ctx, h)
 		return false, err
 	}
 	return true, nil
 }
 
-func (h *dispatchHold) authorize(ctx context.Context, s *Server, x *Call) (context.Context, func() *fault.Error, *fault.Error) {
-	if x.authority.TaskCapability != nil {
+func (h *dispatchHold) authorize(ctx context.Context, s *Executor, x *Run) (context.Context, func() *fault.Error, *fault.Error) {
+	if x.Caller.authority.TaskCapability != nil {
 		admitter := s.taskAttempts
 		ok := admitter != nil
 		var err error
 		if ok {
-			err = admitter.AdmitTaskCapabilityAttempt(ctx, x.authority, "inference", x.Route.Slug, x.Route.RevisionID, x.Route.ProjectID, x.request.accountingID())
+			err = admitter.AdmitTaskCapabilityAttempt(ctx, x.Caller.authority, "inference", x.Plan.Leg.Route.Slug, x.Plan.Leg.Route.RevisionID, x.Plan.Leg.Route.ProjectID, x.Identity.accountingID())
 		}
 		if !ok || err != nil {
 			if errors.Is(err, release.ErrTaskAttemptLimit) {
@@ -266,37 +266,36 @@ func (h *dispatchHold) authorize(ctx context.Context, s *Server, x *Call) (conte
 			return ctx, nil, fault.PermissionError("permission_denied", "The task capability is no longer authorized.")
 		}
 	}
-	if x.workflow == nil {
+	if x.model.workflow == nil {
 		return ctx, func() *fault.Error { return nil }, nil
 	}
-	dispatchCtx, finish := s.monitorWorkflowAuthority(ctx, x, "")
+	dispatchCtx, finish := s.sessions.monitorWorkflowAuthority(ctx, x, "")
 	return dispatchCtx, finish, nil
 }
 
-func (h *dispatchHold) dispatchContext(ctx context.Context, s *Server, x *Call) (context.Context, func() *fault.Error) {
-	if x.workflow == nil {
+func (h *dispatchHold) dispatchContext(ctx context.Context, s *Executor, x *Run) (context.Context, func() *fault.Error) {
+	if x.model.workflow == nil {
 		return ctx, func() *fault.Error { return nil }
 	}
-	return s.flow.MonitorModelLease(ctx, x.sessionDebit)
+	return s.flow.MonitorModelLease(ctx, x.Accounting.sessionDebit)
 }
 
-func (h *dispatchHold) complete(ctx context.Context, s *Server, x *Call, completion attemptCompletion) (*fault.Error, bool) {
+func (h *dispatchHold) complete(ctx context.Context, s *Executor, x *Run, completion attemptCompletion) (*fault.Error, bool) {
 	dispatched := completion.failure == nil || completion.failure.dispatched
-	x.dispatched = x.dispatched || dispatched
-	x.stepDispatched = x.stepDispatched || dispatched
+	x.Accounting.dispatched = x.Accounting.dispatched || dispatched
+	x.Accounting.stepDispatched = x.Accounting.stepDispatched || dispatched
 	h.settle(ctx, dispatched, quota.SettledAttemptUsage(&completion.fact, h.demand))
 	if dispatched {
-		x.holds.Spend(h.budgets, x.attemptBounds(completion.attempt))
+		x.Accounting.holds.Spend(h.budgets, x.attemptBounds(completion.attempt))
 	}
-	x.facts = append(x.facts, completion.fact)
+	x.Accounting.facts = append(x.Accounting.facts, completion.fact)
 	s.health.Record(h.provider, completion.fact, h.probed)
 	h.probed = false
-	if x.workflow == nil {
+	if x.model.workflow == nil {
 		return completion.authority, false
 	}
-	host := workflowHost{s, x}
 	if completion.failure == nil {
-		settlementErr := s.flow.SettleModelAttempt(ctx, x.attemptEnvelope(completion.fact.Status, s.Now()), x.sessionDebit)
+		settlementErr := s.flow.SettleModelAttempt(ctx, x.attemptEnvelope(completion.fact.Status, s.Now()), x.Accounting.sessionDebit)
 		leaseErr := completion.finishLease()
 		if settlementErr != nil {
 			return settlementErr, false
@@ -308,9 +307,9 @@ func (h *dispatchHold) complete(ctx context.Context, s *Server, x *Call, complet
 	}
 	var releaseErr *fault.Error
 	if completion.failure.dispatched {
-		s.flow.MarkUnknown(ctx, x.sessionDebit)
+		s.flow.MarkUnknown(ctx, x.Accounting.sessionDebit)
 	} else {
-		releaseErr = host.abandonDebit(ctx)
+		releaseErr = s.sessions.abandonDebit(ctx, x)
 	}
 	leaseErr := completion.finishLease()
 	if releaseErr != nil {
@@ -336,7 +335,7 @@ func (h *dispatchHold) complete(ctx context.Context, s *Server, x *Call, complet
 // connection and slot quota reservations, and the provider circuit's exclusive
 // half-open probe. An admitted slot's hold carries the reservation and the probe
 // until the attempt settles or releaseHold abandons them before dispatch.
-func (s *Server) gateSlot(ctx context.Context, provider *routing.Provider, slot *routing.Slot, demand quota.TokenDemand, deadline time.Time, priority string, model string, generation int64) gateResult {
+func (s *Executor) gateSlot(ctx context.Context, provider *routing.Provider, slot *routing.Slot, demand quota.TokenDemand, deadline time.Time, priority string, model string, generation int64) gateResult {
 	// Authority can change while an earlier credential attempt is pending.
 	if connectors.SecretRequired(provider.AuthMode) && slot.CredentialID != nil && s.Runtime.Eligibility(*slot.CredentialID) != routing.Eligible {
 		return gateResult{verdict: gateSkip}
@@ -361,7 +360,7 @@ func (s *Server) gateSlot(ctx context.Context, provider *routing.Provider, slot 
 	return acquireDispatchHold(ctx, s, provider, slot, demand, ttl, priority, model, generation)
 }
 
-func acquireDispatchHold(ctx context.Context, s *Server, provider *routing.Provider, slot *routing.Slot, demand quota.TokenDemand, ttl time.Duration, priority string, model string, generation int64) gateResult {
+func acquireDispatchHold(ctx context.Context, s *Executor, provider *routing.Provider, slot *routing.Slot, demand quota.TokenDemand, ttl time.Duration, priority string, model string, generation int64) gateResult {
 	reservation, rejection, skip := s.Admission.ReserveTarget(ctx, provider, slot, demand, ttl, priority, model, generation)
 	if skip {
 		return gateResult{verdict: gateUnmeterable}
@@ -381,7 +380,7 @@ func (f *AttemptFailure) healthFailure(caller bool) health.Failure {
 	return health.Failure{Class: f.class, Status: f.Status, RetryAfter: f.retryAfter, CredentialRefused: f.credentialRefused, CallerCredential: caller, Dispatched: f.dispatched}
 }
 
-func (s *Server) GrantRefreshed(providerID, credentialID string) {
+func (s *Services) GrantRefreshed(providerID, credentialID string) {
 	s.health.GrantRefreshed(providerID, credentialID)
 }
 

@@ -35,7 +35,7 @@ func Publish(ctx context.Context, tx pgx.Tx, actor string) (Published, error) {
 	now := time.Now().UTC()
 	snapshot.Generation = routing.Generation{ID: ids.New(), Ordinal: sequence, ActivatedAt: now}
 	if err = snapshot.Compile(); err != nil {
-		return Published{}, fmt.Errorf("release rejected: %w", err)
+		return Published{}, fmt.Errorf("release rejected: %w", &publication.Incompatibility{Cause: err})
 	}
 	if err = ledger.ReplaceSupplyBudgets(ctx, tx, supplyBudgets(snapshot)); err != nil {
 		return Published{}, err

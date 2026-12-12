@@ -25,7 +25,7 @@ type geminiStateResource struct {
 	plural string
 }
 
-type geminiStateResourceCall func(context.Context, *kernel.Call, authority.Authority, *resources.Resource, *kernel.Pin) *fault.Error
+type geminiStateResourceCall func(context.Context, *kernel.Run, authority.Authority, *resources.Resource, *kernel.Pin) *fault.Error
 
 func (s stateSurface) stateResourceCall(w http.ResponseWriter, r *http.Request, descriptor geminiStateResource, use pinned.RetainedUse, op geminiStateResourceCall) {
 	lookup := pinned.ResourceLookup{
@@ -33,7 +33,7 @@ func (s stateSurface) stateResourceCall(w http.ResponseWriter, r *http.Request, 
 		Missing:    "No Gemini " + descriptor.noun + " with this name exists for this key.",
 		Unreadable: "The Gemini " + descriptor.noun + " mapping could not be read.",
 	}
-	s.pinned.ServeResource(w, r, descriptor.family, true, s.kernel.StateBegin, func(ctx context.Context, x *kernel.Call, key authority.Authority) (resourcehttp.ResourceTarget, *fault.Error) {
+	s.pinned.ServeResource(w, r, descriptor.family, true, s.kernel.Entry.StateBegin, func(ctx context.Context, x *kernel.Run, key authority.Authority) (resourcehttp.ResourceTarget, *fault.Error) {
 		target, err := s.pinned.ResolveStateResource(ctx, x, key, lookup, "gemini", use)
 		if err != nil {
 			return resourcehttp.ResourceTarget{}, err
@@ -42,7 +42,7 @@ func (s stateSurface) stateResourceCall(w http.ResponseWriter, r *http.Request, 
 			return resourcehttp.ResourceTarget{}, fault.PolicyUnavailable("target_capability", "Strict routes do not serve Gemini "+descriptor.plural+".")
 		}
 		return target, nil
-	}, func(ctx context.Context, x *kernel.Call, key authority.Authority, target resourcehttp.ResourceTarget) *fault.Error {
+	}, func(ctx context.Context, x *kernel.Run, key authority.Authority, target resourcehttp.ResourceTarget) *fault.Error {
 		return op(ctx, x, key, target.Resource, target.Pin)
 	})
 }
@@ -57,14 +57,14 @@ type geminiStateList struct {
 }
 
 func (s stateSurface) listStateResources(w http.ResponseWriter, r *http.Request, descriptor geminiStateList) {
-	x, authority, done := s.kernel.StateBegin(w, r, descriptor.family, true)
-	if done {
+	x, authority, admitted := s.kernel.Entry.StateBegin(w, r, descriptor.family, true)
+	if !admitted {
 		return
 	}
-	defer s.kernel.Gate.Release(r.Context())
+	defer s.kernel.Entry.Gate.Release(r.Context())
 	pageSize, pageToken, cursorErr := descriptor.cursor(r.URL.Query())
 	if cursorErr != nil {
-		s.kernel.Refuse(x, w, cursorErr)
+		s.kernel.Entry.Refuse(x, w, cursorErr)
 		return
 	}
 	rows, continuation, listErr := s.pinned.ListedResourcePage(authority.ID, "pageToken", pageSize, pageToken, func(cursor resources.ListCursor, count int) ([]*resources.Resource, *fault.Error) {
@@ -81,14 +81,14 @@ func (s stateSurface) listStateResources(w http.ResponseWriter, r *http.Request,
 		return s.pinned.AuthorizeListedResource(r.Context(), authority, row)
 	})
 	if listErr != nil {
-		s.kernel.Refuse(x, w, listErr)
+		s.kernel.Entry.Refuse(x, w, listErr)
 		return
 	}
 	items := make([]json.RawMessage, 0, len(rows))
 	for _, row := range rows {
 		item, projectErr := descriptor.project(r.Context(), row)
 		if projectErr != nil {
-			s.kernel.Refuse(x, w, projectErr)
+			s.kernel.Entry.Refuse(x, w, projectErr)
 			return
 		}
 		items = append(items, item)
@@ -97,5 +97,5 @@ func (s stateSurface) listStateResources(w http.ResponseWriter, r *http.Request,
 	if continuation != "" {
 		response["nextPageToken"] = continuation
 	}
-	s.kernel.WriteStateJSON(w, x, kernel.MustJSON(response))
+	s.kernel.Settle.WriteStateJSON(w, x, kernel.MustJSON(response))
 }

@@ -43,7 +43,7 @@ func (s surface) readRetainedBody(r *http.Request, e retained.Endpoint) ([]byte,
 		if encoding := r.Header.Get("Content-Encoding"); encoding != "" && encoding != "identity" {
 			return nil, source, "", fault.ServerError(415, "unsupported_content_encoding", "Multipart uploads require identity encoding.")
 		}
-		body, err := kernel.ReadBounded(r.Body, s.kernel.Config.MaxBodyBytes)
+		body, err := kernel.ReadBounded(r.Body, s.kernel.Entry.Config.MaxBodyBytes)
 		if errors.Is(err, invoke.ErrResponseTooLarge) {
 			return nil, source, "", ingress.BodyTooLarge()
 		}
@@ -91,12 +91,12 @@ func (s surface) readRetainedBody(r *http.Request, e retained.Endpoint) ([]byte,
 		}
 		return body, source, r.Header.Get("Content-Type"), nil
 	}
-	body, failure := s.kernel.Gate.ReadBody(r)
+	body, failure := s.kernel.Entry.Gate.ReadBody(r)
 	if failure != nil {
 		return nil, source, "", failure
 	}
 	var err error
-	source, err = oif.ParseJSON(body, oif.Limits{MaxBytes: int(s.kernel.Config.MaxBodyBytes)})
+	source, err = oif.ParseJSON(body, oif.Limits{MaxBytes: int(s.kernel.Entry.Config.MaxBodyBytes)})
 	if err != nil || source.Root().Kind() != oif.Object {
 		return nil, source, "", fault.InvalidRequest("invalid_request", "A valid JSON object is required.", nil)
 	}
@@ -220,7 +220,7 @@ func retainedFileIDs(v oif.Value) []string {
 // referencedResources resolves the retained resources a request body
 // names through the endpoint's declared references, so pin selection
 // can bind to their serving identity before dispatch.
-func (s surface) referencedResources(ctx context.Context, x *kernel.Call, source oif.Document, e retained.Endpoint) ([]*resources.Resource, error) {
+func (s surface) referencedResources(ctx context.Context, x *kernel.Run, source oif.Document, e retained.Endpoint) ([]*resources.Resource, error) {
 	var out []*resources.Resource
 	seen := map[string]bool{}
 	resolve := func(kind, id string) error {
@@ -233,17 +233,17 @@ func (s surface) referencedResources(ctx context.Context, x *kernel.Call, source
 		var err error
 		switch kind {
 		case resources.KindResponse:
-			bound, _, err = s.kernel.Refs.ReadResponseResource(ctx, x.KeyID(), id)
+			bound, _, err = s.kernel.Refs.ReadResponseResource(ctx, x.Caller.KeyID(), id)
 		case resources.KindFile:
-			bound, _, err = s.kernel.Refs.ReadDurable(ctx, refs.DurableKind(kind, id), x.KeyID(), id)
+			bound, _, err = s.kernel.Refs.ReadDurable(ctx, refs.DurableKind(kind, id), x.Caller.KeyID(), id)
 		case resources.KindGeminiFile:
 			local, localErr := retainedGeminiFileID(id)
 			if localErr != nil {
 				return localErr
 			}
-			bound, err = s.store.Get(ctx, kind, x.KeyID(), local)
+			bound, err = s.store.Get(ctx, kind, x.Caller.KeyID(), local)
 		default:
-			bound, err = s.store.Get(ctx, kind, x.KeyID(), id)
+			bound, err = s.store.Get(ctx, kind, x.Caller.KeyID(), id)
 		}
 		if err != nil {
 			return err
@@ -263,7 +263,7 @@ func (s surface) referencedResources(ctx context.Context, x *kernel.Call, source
 	return out, nil
 }
 
-func (s surface) rewriteRetainedRequest(ctx context.Context, x *kernel.Call, a authority.Authority, p *kernel.Pin, route *routing.Route, source oif.Document, e retained.Endpoint) (oif.Document, error) {
+func (s surface) rewriteRetainedRequest(ctx context.Context, x *kernel.Run, a authority.Authority, p *kernel.Pin, route *routing.Route, source oif.Document, e retained.Endpoint) (oif.Document, error) {
 	if (e.Operation == "conversation" || e.Operation == "compaction") && hasItemReference(source.Root()) {
 		return oif.Document{}, errors.New("item_reference inputs are not supported")
 	}
@@ -275,9 +275,9 @@ func (s surface) rewriteRetainedRequest(ctx context.Context, x *kernel.Call, a a
 		var err error
 		if kind == resources.KindResponse {
 			var contract *refs.StoredResponseContract
-			bound, contract, err = s.kernel.Refs.ReadResponseResource(ctx, x.KeyID(), id)
+			bound, contract, err = s.kernel.Refs.ReadResponseResource(ctx, x.Caller.KeyID(), id)
 			if err == nil {
-				_, _, failure := s.kernel.AdmitStoredResponse(ctx, x, a, bound, contract, pinned.RetainedNewWork)
+				_, _, failure := s.kernel.Retained.AdmitStoredResponse(ctx, x, a, bound, contract, pinned.RetainedNewWork)
 				if failure != nil {
 					err = resources.ErrNotFound
 				}
@@ -287,13 +287,13 @@ func (s surface) rewriteRetainedRequest(ctx context.Context, x *kernel.Call, a a
 			// strict durable kind; resolve it through the durable
 			// contract so strict handles keep their checks.
 			var contract *refs.DurableDocument
-			bound, contract, err = s.kernel.Refs.ReadDurable(ctx, refs.DurableKind(kind, id), x.KeyID(), id)
+			bound, contract, err = s.kernel.Refs.ReadDurable(ctx, refs.DurableKind(kind, id), x.Caller.KeyID(), id)
 			if err == nil {
 				var failure *fault.Error
 				if contract != nil {
-					_, _, failure = s.kernel.AdmitDurable(ctx, x, a, bound, contract, x.OperationName(), pinned.RetainedNewWork)
+					_, _, failure = s.kernel.Retained.AdmitDurable(ctx, x, a, bound, contract, x.OperationName(), pinned.RetainedNewWork)
 				} else {
-					_, _, failure = s.kernel.ResolveResource(ctx, x, a, bound, x.OperationName(), pinned.RetainedNewWork)
+					_, _, failure = s.kernel.Retained.ResolveResource(ctx, x, a, bound, x.OperationName(), pinned.RetainedNewWork)
 				}
 				if failure != nil {
 					err = resources.ErrNotFound
@@ -307,9 +307,9 @@ func (s surface) rewriteRetainedRequest(ctx context.Context, x *kernel.Call, a a
 					return "", err
 				}
 			}
-			bound, err = s.store.Get(ctx, kind, x.KeyID(), local)
+			bound, err = s.store.Get(ctx, kind, x.Caller.KeyID(), local)
 			if err == nil {
-				_, _, failure := s.kernel.ResolveResource(ctx, x, a, bound, x.OperationName(), pinned.RetainedNewWork)
+				_, _, failure := s.kernel.Retained.ResolveResource(ctx, x, a, bound, x.OperationName(), pinned.RetainedNewWork)
 				if failure != nil {
 					err = resources.ErrNotFound
 				}
@@ -331,7 +331,7 @@ func (s surface) rewriteRetainedRequest(ctx context.Context, x *kernel.Call, a a
 
 // Only declared pagination/filter fields reach the provider. ID cursors have
 // exactly the same owner, parent and serving affinity checks as path IDs.
-func (s surface) retainedQuery(ctx context.Context, x *kernel.Call, e retained.Endpoint, resource *resources.Resource, raw url.Values) (url.Values, *fault.Error) {
+func (s surface) retainedQuery(ctx context.Context, x *kernel.Run, e retained.Endpoint, resource *resources.Resource, raw url.Values) (url.Values, *fault.Error) {
 	out := url.Values{}
 	for name, values := range raw {
 		if len(values) != 1 {
@@ -361,7 +361,7 @@ func (s surface) retainedQuery(ctx context.Context, x *kernel.Call, e retained.E
 			if e.Action != "list" {
 				return nil, fault.InvalidRequest("invalid_parameter", "Cursor is only valid on a collection.", &name)
 			}
-			bound, err := s.store.Get(ctx, e.Kind, x.KeyID(), v)
+			bound, err := s.store.Get(ctx, e.Kind, x.Caller.KeyID(), v)
 			if err != nil || resource == nil || bound.ParentID == nil || *bound.ParentID != resource.UUID || bound.RouteRevisionID != resource.RouteRevisionID || !refs.SamePin(bound, resource) {
 				return nil, fault.InvalidRequest("invalid_resource_reference", "The cursor is unavailable under this parent.", &name)
 			}

@@ -59,7 +59,7 @@ func (s *Snapshot) pinnedCurrent(route Route, provider Provider, target Target, 
 		Routes: map[string]Route{route.Slug: currentRoute}, InstallationPolicy: s.InstallationPolicy,
 		KeyPolicies: s.KeyPolicies, Guardrails: s.Guardrails,
 		contracts: compiledContracts{interactions: interactions},
-		artifacts: compiledArtifacts{guardrailEngines: s.artifacts.guardrailEngines},
+		artifacts: compiledArtifacts{guardrailIndex: s.artifacts.guardrailIndex, guardrailEngines: s.artifacts.guardrailEngines},
 	}
 	return retained, selected, true
 }

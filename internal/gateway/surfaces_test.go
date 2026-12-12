@@ -330,7 +330,7 @@ type surfaceHarness struct {
 	rt       *surfaceRuntime
 	mock     *surfaceMock
 	sink     *surfaceEnvelopes
-	gateway  *kernel.Server
+	gateway  kernel.Assembly
 	deps     kernel.Options
 	stores   gateway.SurfaceStores
 	server   *httptest.Server

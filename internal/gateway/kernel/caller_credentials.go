@@ -55,36 +55,36 @@ func readCallerCredential(headers http.Header) *callerCredential {
 	return c
 }
 
-func (x *Call) callerSecret(provider, model string) ([]byte, error) {
-	secret, err := x.bindCallerSecret(provider, model)
+func (x *Run) CallerSecret(provider, model string) ([]byte, error) {
+	secret, err := x.BindCallerSecret(provider, model)
 	if err != nil {
 		return nil, err
 	}
 	// Remember even malformed credentials before parsing/application so errors
 	// cannot echo their original representation.
-	x.sensitive.Add(string(secret))
+	x.Accounting.sensitive.Add(string(secret))
 	return secret, nil
 }
 
 // bindCallerSecret binds the caller credential to a target without recording
 // it, for calls that redact with their own collection.
-func (x *Call) bindCallerSecret(provider, model string) ([]byte, error) {
+func (x *Run) BindCallerSecret(provider, model string) ([]byte, error) {
 	c := x.callerCredential
-	if c == nil || c.invalid || x.origin != "" || !c.bind(provider+"\x00"+model) {
+	if c == nil || c.invalid || x.lineage.origin != "" || !c.bind(provider+"\x00"+model) {
 		return nil, connectors.ErrCredentialRejected
 	}
 	return c.secret, nil
 }
 
-func (x *Call) checkCallerTarget(provider *routing.Provider, model string) *fault.Error {
-	if x.callerCostExempt() && provider.CredentialSource != "caller" {
+func (x *Run) CheckCallerTarget(provider *routing.Provider, model string) *fault.Error {
+	if x.CallerCostExempt() && provider.CredentialSource != "caller" {
 		return fault.InvalidRequest("caller_cost_policy_mismatch", "This retained target is incompatible with the caller-paid route policy.", nil)
 	}
-	if provider.CredentialSource != "caller" || x.origin == "probe" {
+	if provider.CredentialSource != "caller" || x.lineage.origin == "probe" {
 		return nil
 	}
 	c := x.callerCredential
-	if c == nil || c.invalid || x.origin != "" {
+	if c == nil || c.invalid || x.lineage.origin != "" {
 		return fault.InvalidRequest("provider_credential_required", "Provide one bounded X-OLP-Provider-Credential header for this connection.", nil)
 	}
 	if c.boundElsewhere(provider.ID + "\x00" + model) {
@@ -94,30 +94,14 @@ func (x *Call) checkCallerTarget(provider *routing.Provider, model string) *faul
 }
 
 // The named ingress policy governs all attempts in a request.
-func (x *Call) callerCostExempt() bool {
-	if x == nil || x.origin != "" || x.named() == nil {
+func (x *Run) CallerCostExempt() bool {
+	if x == nil || x.lineage.origin != "" || x.Plan.named() == nil {
 		return false
 	}
-	if x.request.release != nil && x.request.release.Snapshot() != nil {
-		if current, ok := x.request.release.Snapshot().LookupRoute(x.named().Slug); ok {
+	if x.Identity.release != nil && x.Identity.release.Snapshot() != nil {
+		if current, ok := x.Identity.release.Snapshot().LookupRoute(x.Plan.named().Slug); ok {
 			return current.CallerCostExempt()
 		}
 	}
-	return x.named().CallerCostExempt
-}
-
-func (x *Call) CallerSecret(provider, model string) ([]byte, error) {
-	return x.callerSecret(provider, model)
-}
-
-func (x *Call) BindCallerSecret(provider, model string) ([]byte, error) {
-	return x.bindCallerSecret(provider, model)
-}
-
-func (x *Call) CheckCallerTarget(provider *routing.Provider, model string) *fault.Error {
-	return x.checkCallerTarget(provider, model)
-}
-
-func (x *Call) CallerCostExempt() bool {
-	return x.callerCostExempt()
+	return x.Plan.named().CallerCostExempt
 }

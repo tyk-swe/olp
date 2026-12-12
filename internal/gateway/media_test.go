@@ -28,6 +28,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/tyk-swe/olp/internal/connectors"
 	connectortransport "github.com/tyk-swe/olp/internal/connectors/transport"
+	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/gateway"
 	"github.com/tyk-swe/olp/internal/gateway/events"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
@@ -129,13 +130,14 @@ func TestMediaRefusalInferenceCapacity(t *testing.T) {
 		name, method, path, contentType, body string
 		status, concurrentStatus              int
 		errorCode                             string
+		family                                wire.Format
 	}{
-		{"JSON read", http.MethodPost, "/v1/images/generations", "text/plain", "{", http.StatusUnsupportedMediaType, http.StatusUnsupportedMediaType, "unsupported_media_type"},
-		{"JSON decode", http.MethodPost, "/v1/images/generations", "application/json", "{", http.StatusBadRequest, http.StatusUnsupportedMediaType, ""},
-		{"multipart parse", http.MethodPost, "/v1/images/edits", "multipart/form-data", "", http.StatusBadRequest, http.StatusUnsupportedMediaType, ""},
-		{"multipart decode", http.MethodPost, "/v1/images/edits", formType, emptyForm, http.StatusBadRequest, http.StatusUnsupportedMediaType, ""},
-		{"video create decode", http.MethodPost, "/v1/videos", formType, emptyForm, http.StatusBadRequest, http.StatusUnsupportedMediaType, ""},
-		{"video key admission", http.MethodGet, "/v1/videos/" + videoID, "", "", http.StatusServiceUnavailable, http.StatusServiceUnavailable, "distributed_limits_unavailable"},
+		{"JSON read", http.MethodPost, "/v1/images/generations", "text/plain", "{", http.StatusUnsupportedMediaType, http.StatusUnsupportedMediaType, "unsupported_media_type", wire.ImageGeneration},
+		{"JSON decode", http.MethodPost, "/v1/images/generations", "application/json", "{", http.StatusBadRequest, http.StatusUnsupportedMediaType, "", wire.ImageGeneration},
+		{"multipart parse", http.MethodPost, "/v1/images/edits", "multipart/form-data", "", http.StatusBadRequest, http.StatusUnsupportedMediaType, "", wire.ImageEdit},
+		{"multipart decode", http.MethodPost, "/v1/images/edits", formType, emptyForm, http.StatusBadRequest, http.StatusUnsupportedMediaType, "", wire.ImageEdit},
+		{"video create decode", http.MethodPost, "/v1/videos", formType, emptyForm, http.StatusBadRequest, http.StatusUnsupportedMediaType, "", wire.VideoCreate},
+		{"video key admission", http.MethodGet, "/v1/videos/" + videoID, "", "", http.StatusServiceUnavailable, http.StatusServiceUnavailable, "distributed_limits_unavailable", wire.VideoGet},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			mux := http.NewServeMux()
@@ -152,8 +154,10 @@ func TestMediaRefusalInferenceCapacity(t *testing.T) {
 			authority := keyauthority.Authority{
 				ID: "media-key", Policy: keyauthority.KeyPolicy{Scopes: []string{"inference"}, RequestsPerMinute: new(int64(1))},
 			}
+			var reported []string
 			sink := mediaTerminalSink(func(env events.Envelope) {
 				if env.RequestID == refusalID {
+					reported = append(reported, env.Operation)
 					probe(tc.concurrentStatus)
 				}
 			})
@@ -163,7 +167,13 @@ func TestMediaRefusalInferenceCapacity(t *testing.T) {
 				Getenv: func(string) string { return "" },
 			}
 			gw := kernel.New(deps, kernel.Config{MaxInFlight: 1, MaxBodyBytes: 1024, MaxMediaBodyBytes: 1024})
-			surfacemedia.Register(gw, resourcehttp.New(gw, nil, staging.NewAdmission(2048)), mux, &surfacemedia.Deps{Store: jobs.NewStore(mediaVideoRows{videoID: videoID, keyID: authority.ID})}, nil, nil)
+			surfacemedia.Register(surfacemedia.Dependencies{
+				Entry: gw.Entry, Plan: gw.Plan, Execute: gw.Execute,
+				Settle: gw.Settle, ResolveSlotSecrets: gw.Services.ResolveSlotSecrets, Log: gw.Services.Log,
+			}, resourcehttp.New(resourcehttp.Dependencies{
+				Entry: gw.Entry, Settle: gw.Settle, Retained: gw.Retained,
+				Log: gw.Services.Log,
+			}, nil, staging.NewAdmission(2048)), mux, &surfacemedia.Deps{Store: jobs.NewStore(mediaVideoRows{videoID: videoID, keyID: authority.ID})}, nil, nil)
 			req := httptest.NewRequestWithContext(t.Context(), tc.method, tc.path, strings.NewReader(tc.body))
 			req.Header.Set("Content-Type", tc.contentType)
 			req.Header.Set("Authorization", "Bearer "+fullKey)
@@ -172,6 +182,9 @@ func TestMediaRefusalInferenceCapacity(t *testing.T) {
 			mux.ServeHTTP(resp, req)
 			if resp.Code != tc.status || !strings.Contains(resp.Body.String(), tc.errorCode) {
 				t.Fatalf("media refusal = %d, want %d with code %q: %s", resp.Code, tc.status, tc.errorCode, resp.Body)
+			}
+			if !slices.Equal(reported, []string{tc.family.Operation()}) {
+				t.Fatalf("refusal operations %v, want %s once", reported, tc.family.Operation())
 			}
 			probe(http.StatusUnsupportedMediaType)
 		})
@@ -272,9 +285,9 @@ func runMediaCase(t *testing.T, tc mediaCase) mediaRecord {
 	if tc.failWriteDeadline {
 		mux := http.NewServeMux()
 		mediaDeps := surfacemedia.Deps{Transport: transport.New(transport.Deps{
-			Client: h.gateway.Egress.Client(kernel.UpstreamHeaderTimeout),
-			Auth:   connectortransport.NewAuth(h.gateway.Egress, func(string) string { return "" }),
-			Egress: h.gateway.Egress, Spool: h.stores.Staging, MaxResponseBytes: 1 << 20,
+			Client: h.gateway.Services.Egress.Client(kernel.UpstreamHeaderTimeout),
+			Auth:   connectortransport.NewAuth(h.gateway.Services.Egress, func(string) string { return "" }),
+			Egress: h.gateway.Services.Egress, Spool: h.stores.Staging, MaxResponseBytes: 1 << 20,
 			Log:  slog.New(slog.DiscardHandler),
 			Wait: func(ctx context.Context, _ time.Duration) error { return ctx.Err() },
 		})}

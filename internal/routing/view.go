@@ -247,10 +247,19 @@ func (v *View) WithRoute(route Route) *View {
 
 func (v *View) GuardrailWindow() int { return v.snapshot.Guardrails.Window() }
 func (v *View) GuardrailEntries(b guardrails.Boundary) ([]guardrails.Entry, error) {
-	return v.snapshot.Guardrails.Entries(b)
+	if v.snapshot.artifacts.guardrailIndex == nil {
+		return v.snapshot.Guardrails.Entries(b)
+	}
+	return v.snapshot.artifacts.guardrailIndex.Entries(b)
 }
 func (v *View) CompileGuardrailPolicy(id string) (guardrails.PolicyRevision, *guardrails.Engine, error) {
-	return v.snapshot.Guardrails.CompilePolicy(id)
+	engine, ok := v.snapshot.artifacts.guardrailIndex.Policy(id)
+	if !ok {
+		return guardrails.PolicyRevision{}, nil, guardrails.ErrSurface
+	}
+	p := v.snapshot.Guardrails.Policies[id]
+	p.Entries = slices.Clone(p.Entries)
+	return p, engine, nil
 }
 
 func (s *Snapshot) CompiledView() (*View, error) {

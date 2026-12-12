@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"reflect"
 	"slices"
 	"strings"
@@ -12,6 +13,8 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/tyk-swe/olp/internal/connectors/config"
+	"github.com/tyk-swe/olp/internal/domain/guardrail"
+	"github.com/tyk-swe/olp/internal/guardrails"
 	"github.com/tyk-swe/olp/internal/limits"
 	"github.com/tyk-swe/olp/internal/usage/rates"
 	"github.com/tyk-swe/olp/internal/usage/signals"
@@ -626,5 +629,32 @@ func TestSelectionCallbacksAndPlansDoNotEditPublishedInputs(t *testing.T) {
 	}
 	if current, err := view.Digest(); err != nil || current != digest {
 		t.Fatalf("publication was changed by a selector: %v", err)
+	}
+}
+
+func BenchmarkGuardrailSnapshot(b *testing.B) {
+	for _, size := range []int{1000, 2000} {
+		b.Run(fmt.Sprint(size), func(b *testing.B) {
+			s, slug, _ := planningFixture()
+			base := s.Routes[slug]
+			delete(s.Routes, slug)
+			for i := range 10 {
+				r := base
+				r.ID, r.Slug, r.ProjectID = uuid.NewString(), fmt.Sprintf("team-%d", i), new("project")
+				s.Routes[r.Slug] = r
+			}
+			s.Guardrails = &guardrails.Registry{
+				Definitions: map[string]guardrails.Revision{"revision": {ID: "revision", GuardrailID: "g", ProjectID: "project", Type: "builtin.keywords", Configuration: json.RawMessage(`{"words":["private"]}`), TimeoutMS: 100, OnError: guardrail.FailClosed}},
+				Policies:    map[string]guardrails.PolicyRevision{"policy": {ID: "policy", ProjectID: "project", Entries: []guardrails.Entry{{RevisionID: "revision", GuardrailID: "g", Phase: guardrail.Input, Action: guardrail.Block}}}},
+			}
+			for range size {
+				s.Guardrails.Attachments = append(s.Guardrails.Attachments, guardrails.Attachment{ID: uuid.NewString(), Scope: guardrail.KeyScope, ScopeID: uuid.NewString(), PolicyRevisionID: "policy"})
+			}
+			for b.Loop() {
+				if err := s.Compile(); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
 	}
 }

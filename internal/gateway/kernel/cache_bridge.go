@@ -18,22 +18,22 @@ import (
 	"github.com/tyk-swe/olp/internal/usage"
 )
 
-func (s *Server) admitCacheAware(ctx context.Context, x *Call, authority *keyauthority.Authority, estimate int64, ttl time.Duration, hold quota.CostReservation) *fault.Error {
+func (s *Inference) admitCacheAware(ctx context.Context, x *Run, authority *keyauthority.Authority, estimate int64, ttl time.Duration, hold quota.CostReservation) *fault.Error {
 	var dialect oif.Identity
-	if x.unary != nil {
-		dialect = x.unary.dialect.Identity
+	if x.model.unary != nil {
+		dialect = x.model.unary.dialect.Identity
 	}
 	request := respcache.Request{
-		Route: x.Route, Named: x.named(), Snapshot: x.Snapshot(), Attempts: x.attempts,
-		Authority: x.authority, Guards: x.guard.Engine, Document: x.requestDocument(),
-		Parsed: x.generation.parsed, Family: x.family, Dialect: dialect, Headers: x.semanticHeaders, Query: x.semanticQuery,
-		Origin: x.origin, Project: x.captureProject(), KeyID: x.keyID, AccountingID: x.request.accountingID,
-		Operation: x.OperationName(), Surface: x.surfaceName(), ClientSurface: x.clientSurface(), Mode: x.mode,
-		LimitRoute: x.limitRoute(), Directives: x.request.cacheDirectives, Skip: x.workflow != nil || x.prompt != nil,
-		Stateful: x.callerCredential != nil || x.providerState || x.generation.resources != nil || x.generation.continuation != nil,
-		Unary:    x.unary != nil, Now: s.Now, Prepare: x.prepareCacheDocument,
+		Route: x.Plan.Leg.Route, Named: x.Plan.named(), Snapshot: x.Snapshot(), Attempts: x.Plan.Leg.attempts,
+		Authority: x.Caller.authority, Guards: x.Accounting.guard.Engine, Document: x.model.requestDocument(),
+		Parsed: x.model.generation.parsed, Family: x.Identity.family, Dialect: dialect, Headers: x.Input.semantics.semanticHeaders, Query: x.Input.semantics.semanticQuery,
+		Origin: x.lineage.origin, Project: x.captureProject(), KeyID: x.Caller.keyID, AccountingID: x.Identity.accountingID,
+		Operation: x.OperationName(), Surface: x.Identity.surfaceName(), ClientSurface: x.Identity.clientSurface(), Mode: x.Input.mode,
+		LimitRoute: x.limitRoute(), Directives: x.Identity.cacheDirectives, Skip: x.model.workflow != nil || x.model.prompt != nil,
+		Stateful: x.callerCredential != nil || x.Bindings.providerState || x.model.generation.resources != nil || x.model.generation.continuation != nil,
+		Unary:    x.model.unary != nil, Now: s.Now, Prepare: x.prepareCacheDocument,
 		CheckParallel: func(ctx context.Context) (*respcache.ParallelInput, error) {
-			parallel := s.startParallel(ctx, x, func() {})
+			parallel := s.executor.startParallel(ctx, x, func() {})
 			if parallel == nil {
 				return nil, nil
 			}
@@ -41,62 +41,62 @@ func (s *Server) admitCacheAware(ctx context.Context, x *Call, authority *keyaut
 			if err := parallel.Join(true); err != nil {
 				return nil, err
 			}
-			return &respcache.ParallelInput{Engine: x.guard.Engine, Input: x.guard.Input}, nil
+			return &respcache.ParallelInput{Engine: x.Accounting.guard.Engine, Input: x.Accounting.guard.Input}, nil
 		},
 		Embed: func(ctx context.Context, route *routing.Route, authority keyauthority.Authority, body []byte) ([]byte, events.AttemptFact, error) {
 			return s.runCacheEmbedding(ctx, x, route, authority, body)
 		},
 		RateCard: x.attemptCardRevision, Committed: x.committed,
 	}
-	state, failure := s.cache.Initialize(request)
+	state, failure := s.settle.cache.Initialize(request)
 	if failure != nil {
 		return failure
 	}
-	x.cache = state
-	lease, failure := s.cache.Admit(ctx, state, request, authority, estimate, ttl, hold, s.Admission)
-	x.lease = lease
+	x.Accounting.cache = state
+	lease, failure := s.settle.cache.Admit(ctx, state, request, authority, estimate, ttl, hold, s.Admission)
+	x.Accounting.lease = lease
 	return failure
 }
 
-func (x *Call) prepareCacheDocument(provider *routing.Provider, attempt routing.Attempt) (oif.Document, *fault.Error) {
-	if x.unary != nil {
-		plan, err := x.unaryPlan(provider, attempt.TargetID, attempt.UpstreamModel)
+func (x *Run) prepareCacheDocument(provider *routing.Provider, attempt routing.Attempt) (oif.Document, *fault.Error) {
+	if x.model.unary != nil {
+		plan, err := x.preparation().unaryPlan(provider, attempt.TargetID, attempt.UpstreamModel)
 		if err != nil {
 			return oif.Document{}, fault.Request(err)
 		}
-		document, err := oif.ParseJSON(plan.Body(), x.unary.source.Document().Limits())
+		document, err := oif.ParseJSON(plan.Body(), x.model.unary.source.Document().Limits())
 		if err != nil {
 			return oif.Document{}, fault.Request(err)
 		}
 		return document, nil
 	}
-	prepared, err := x.generationRequest(provider, attempt.TargetID, attempt.UpstreamModel)
+	prepared, err := x.preparation().generationRequest(provider, attempt.TargetID, attempt.UpstreamModel)
 	if err != nil {
 		return oif.Document{}, fault.Request(err)
 	}
-	x.guard.Input = prepared.guardrailSegments
+	x.Accounting.guard.Input = prepared.guardrailSegments
 	return prepared.document, nil
 }
 
-func (s *Server) runCacheEmbedding(ctx context.Context, parent *Call, route *routing.Route, authority keyauthority.Authority, body []byte) ([]byte, events.AttemptFact, error) {
-	caller := callIdentity{actor: parent.actor, keyID: parent.keyID, authority: authority, attribution: parent.attribution, endUserDigest: parent.endUserDigest, budgetGroupID: parent.budgetGroupID}
-	x := newCall(s.mintedRequest("", parent.request.release), wire.Embeddings, caller,
-		callLineage{origin: usage.OriginCacheEmbedding, parent: parent.request.accountingID(), priority: parent.priority},
-		callWork{mode: "unary", routeLeg: routeLeg{Route: route}})
+func (s *Inference) runCacheEmbedding(ctx context.Context, parent *Run, route *routing.Route, authority keyauthority.Authority, body []byte) ([]byte, events.AttemptFact, error) {
+	caller := Principal{actor: parent.Caller.actor, keyID: parent.Caller.keyID, authority: authority, attribution: parent.Caller.attribution, endUserDigest: parent.Caller.endUserDigest, budgetGroupID: parent.Caller.budgetGroupID}
+	x := newRun(s.entry.mintedRequest("", parent.Identity.release), wire.Embeddings, caller,
+		lineage{origin: usage.OriginCacheEmbedding, parent: parent.Identity.accountingID(), priority: parent.lineage.priority},
+		initialPlan{mode: "unary", plan: RoutePlan{Leg: RouteLeg{Route: route}}})
 	var out *Outcome
 	defer func() {
-		parent.cache.NoteEmbeddingDispatch(x.dispatched)
+		parent.Accounting.cache.NoteEmbeddingDispatch(x.Accounting.dispatched)
 		status := http.StatusOK
 		if out == nil {
 			status = 500
 		} else if out.Err != nil {
 			status = out.Err.Status
 		}
-		s.Finish(x, out, status)
-		s.SettleAdmission(context.WithoutCancel(ctx), x)
+		s.settle.Finish(x, out, status)
+		s.settle.SettleAdmission(context.WithoutCancel(ctx), x)
 	}()
-	x.body = &ingress.MeasuredBody{Decoded: int64(len(body))}
-	raw, executed, err := s.executeEmbeddingCall(ctx, x, route, body, s.keyAuthorizer(x.authority))
+	x.Input.body = &ingress.MeasuredBody{Decoded: int64(len(body))}
+	raw, executed, err := s.executeEmbeddingCall(ctx, x, route, body, s.plan.keyAuthorizer(x.Caller.authority))
 	if err != nil {
 		return nil, events.AttemptFact{}, err
 	}
@@ -104,31 +104,31 @@ func (s *Server) runCacheEmbedding(ctx context.Context, parent *Call, route *rou
 	if out.Err != nil {
 		return nil, events.AttemptFact{}, out.Err
 	}
-	if len(x.facts) == 0 {
+	if len(x.Accounting.facts) == 0 {
 		return nil, events.AttemptFact{}, errors.New("missing embedding provenance")
 	}
-	return raw, x.facts[len(x.facts)-1], nil
+	return raw, x.Accounting.facts[len(x.Accounting.facts)-1], nil
 }
 
-func (s *Server) recordCacheHit(x *Call) {
-	x.facts = append(x.facts, x.cache.HitFact(x.attempts[0], x.mode, s.Now()))
-	x.mirrors = false
+func (s *Inference) recordCacheHit(x *Run) {
+	x.Accounting.facts = append(x.Accounting.facts, x.Accounting.cache.HitFact(x.Plan.Leg.attempts[0], x.Input.mode, s.Now()))
+	x.Plan.Budget.mirrors = false
 }
 
-func (s *Server) replayCache(ctx context.Context, x *Call) *Outcome {
+func (s *Inference) replayCache(ctx context.Context, x *Run) *Outcome {
 	s.recordCacheHit(x)
-	fact := &x.facts[len(x.facts)-1]
+	fact := &x.Accounting.facts[len(x.Accounting.facts)-1]
 	defer func() { fact.Duration = s.Now().Sub(fact.StartedAt) }()
-	if !x.generation.parsed.Stream {
-		return &Outcome{Completion: x.cache.Completion()}
+	if !x.model.generation.parsed.Stream {
+		return &Outcome{Completion: x.Accounting.cache.Completion()}
 	}
-	committed, err := x.cache.Replay(ctx, func(frame []byte) error {
+	committed, err := x.Accounting.cache.Replay(ctx, func(frame []byte) error {
 		fact.Committed = true
-		if err := x.generation.emit(frame); err != nil {
+		if err := x.model.generation.emit(frame); err != nil {
 			return err
 		}
-		if x.capture != nil {
-			x.capture.CaptureStreamFrame(x.family, frame)
+		if x.Accounting.capture != nil {
+			x.Accounting.capture.CaptureStreamFrame(x.Identity.family, frame)
 		}
 		return nil
 	})

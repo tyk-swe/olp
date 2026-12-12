@@ -44,7 +44,7 @@ func (q retainedRequest) create() {
 		q.reply.fail(err)
 		return
 	}
-	pin, err := s.kernel.SelectBoundPinSurface(q.r.Context(), q.x, route, e.Operation, e.Surface, "unary", kernel.ResourceDemand(q.x), bound, func(provider *routing.Provider, model string) bool {
+	pin, err := s.kernel.Retained.SelectBoundPinSurface(q.r.Context(), q.x, route, e.Operation, e.Surface, "unary", kernel.ResourceDemand(q.x), bound, func(provider *routing.Provider, model string) bool {
 		return provider.CredentialSource != "caller" && provider.Connector().Supports(e.Operation, e.Surface, "unary") && provider.Supports(model, e.Operation, e.Surface, "unary")
 	}, qualifiers...)
 	end.pin = pin
@@ -57,9 +57,9 @@ func (q retainedRequest) create() {
 		q.reply.fail(err)
 		return
 	}
-	ctx, cancel := s.kernel.StateDeadline(q.r.Context(), route)
+	ctx, cancel := s.kernel.Retained.StateDeadline(q.r.Context(), route)
 	defer cancel()
-	if err := s.kernel.AdmitRetainedRequest(ctx, q.x, q.authority, pin, route, q.metersWork()); err != nil {
+	if err := s.kernel.Retained.AdmitRetainedRequest(ctx, q.x, q.authority, pin, route, q.metersWork()); err != nil {
 		q.reply.fail(err)
 		return
 	}
@@ -104,12 +104,12 @@ func (q retainedRequest) submission() (retainedSubmission, *fault.Error) {
 }
 
 func (s surface) unsubmitted(ctx context.Context, reply retainedReply, submission resources.Submission) *fault.Error {
-	prior, err := s.lifecycle.LookupLifecycle(ctx, reply.x.KeyID(), submission)
+	prior, err := s.lifecycle.LookupLifecycle(ctx, reply.x.Caller.KeyID(), submission)
 	if errors.Is(err, resources.ErrSubmissionConflict) {
 		return retainedSubmissionConflict()
 	}
 	if err == nil {
-		reply.x.Route = &routing.Route{Slug: prior.RouteSlug, RevisionID: prior.RouteRevisionID}
+		reply.x.Plan.Leg.Route = &routing.Route{Slug: prior.RouteSlug, RevisionID: prior.RouteRevisionID}
 		reply.w.Header().Set("X-OLP-Resource-ID", prior.ID)
 		return retainedSubmissionExists()
 	}
@@ -133,8 +133,8 @@ func (q retainedRequest) creationRoute(slug string) (*routing.Route, *fault.Erro
 		return nil, fault.ModelNotFound(slug)
 	}
 	route := &candidate
-	q.x.Route = route
-	if !q.authority.Allows("inference", route.Slug, route.ProjectID, q.server.kernel.Now()) {
+	q.x.Plan.Leg.Route = route
+	if !q.authority.Allows("inference", route.Slug, route.ProjectID, q.server.kernel.Entry.Now()) {
 		return nil, fault.PermissionError("route_forbidden", "The API key cannot use this route.")
 	}
 	if !slices.Contains(route.Operations, q.endpoint.Operation) {
@@ -169,7 +169,7 @@ func (q retainedRequest) slotQualifiers(route *routing.Route) ([]kernel.Retained
 	if q.endpoint.Operation != "eval" {
 		return nil, nil
 	}
-	qualify, err := retainedEvalSlots(route, q.x.KeyID(), q.input.source, q.parent)
+	qualify, err := retainedEvalSlots(route, q.x.Caller.KeyID(), q.input.source, q.parent)
 	if err != nil {
 		return nil, fault.InvalidRequest("unsupported_parameter", err.Error(), nil)
 	}
@@ -193,13 +193,13 @@ func (q retainedRequest) rewriteCreation(pin *kernel.Pin, route *routing.Route) 
 
 func (q retainedRequest) beginCreation(ctx context.Context, p *kernel.Pin, route *routing.Route, submission retainedSubmission, rewritten []byte) (*resources.Lifecycle, []byte, *fault.Error) {
 	s, e := q.server, q.endpoint
-	fields, err := retainedInputMetadata(p, route, q.x.KeyID(), e, q.input.source, q.parent)
+	fields, err := retainedInputMetadata(p, route, q.x.Caller.KeyID(), e, q.input.source, q.parent)
 	if err != nil {
 		return nil, nil, fault.InvalidRequest("unsupported_parameter", err.Error(), nil)
 	}
 	meta, _ := json.Marshal(fields)
 	version := retained.Revision
-	candidate := &resources.Resource{Kind: e.Kind, APIKeyID: q.x.KeyID(), RouteSlug: route.Slug, ProviderID: p.Provider.ID, ProviderRevisionID: p.Provider.RevisionID, RouteRevisionID: route.RevisionID, TargetID: p.Target.ID, SlotID: p.Slot.ID, CredentialID: p.Slot.CredentialID, Metadata: meta, ContractVersion: &version}
+	candidate := &resources.Resource{Kind: e.Kind, APIKeyID: q.x.Caller.KeyID(), RouteSlug: route.Slug, ProviderID: p.Provider.ID, ProviderRevisionID: p.Provider.RevisionID, RouteRevisionID: route.RevisionID, TargetID: p.Target.ID, SlotID: p.Slot.ID, CredentialID: p.Slot.CredentialID, Metadata: meta, ContractVersion: &version}
 	if q.parent != nil {
 		candidate.ParentID = &q.parent.UUID
 		candidate.RouteRevisionID = q.parent.RouteRevisionID

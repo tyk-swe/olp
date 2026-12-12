@@ -16,31 +16,31 @@ import (
 	"github.com/tyk-swe/olp/internal/platform/egress"
 )
 
-func (s surface) enter(w http.ResponseWriter, r *http.Request) (*kernel.Call, keyauthority.Authority, bool) {
-	x := s.kernel.SessionCall(w, r, wire.Passthrough, "unary")
-	if !s.kernel.Gate.Admit(r.Context()) {
+func (s surface) enter(w http.ResponseWriter, r *http.Request) (*kernel.Run, keyauthority.Authority, bool) {
+	x := s.kernel.Entry.SessionCall(w, r, wire.Passthrough, "unary")
+	if !s.kernel.Entry.Gate.Admit(r.Context()) {
 		s.refuse(x, w, fault.Overloaded)
 		return nil, keyauthority.Authority{}, false
 	}
 	authority, e := s.authorize(r, x)
 	if e != nil {
 		s.refuse(x, w, e)
-		s.kernel.Gate.Release(r.Context())
+		s.kernel.Entry.Gate.Release(r.Context())
 		return nil, keyauthority.Authority{}, false
 	}
 	return x, authority, true
 }
 
-func (s surface) authorize(r *http.Request, x *kernel.Call) (keyauthority.Authority, *fault.Error) {
-	authority, e := s.kernel.Gate.Authenticate(r, "inference")
+func (s surface) authorize(r *http.Request, x *kernel.Run) (keyauthority.Authority, *fault.Error) {
+	authority, e := s.kernel.Entry.Gate.Authenticate(r, "inference")
 	if e != nil {
 		return authority, e
 	}
-	s.kernel.BindAuthority(x, authority)
+	s.kernel.Entry.BindAuthority(x, authority)
 	if e := x.RoutingControls(r, authority); e != nil {
 		return authority, e
 	}
-	return authority, x.NoteAttribution(r, authority)
+	return authority, x.Caller.NoteAttribution(r, authority)
 }
 
 func (s surface) dispatch(ctx context.Context, attempt *kernel.BoundAttempt, method, upstream string, headers http.Header, body []byte) (*http.Response, *fault.Error) {
@@ -57,17 +57,17 @@ func (s surface) dispatch(ctx context.Context, attempt *kernel.BoundAttempt, met
 	if err != nil {
 		return nil, s.transportFailure(ctx, fact, resp, err)
 	}
-	received := s.kernel.Now().Sub(fact.StartedAt)
+	received := s.kernel.Entry.Now().Sub(fact.StartedAt)
 	fact.FirstByte, fact.Status = &received, resp.StatusCode
 	return resp, nil
 }
 
-func (s surface) failAttempt(x *kernel.Call, class string) {
-	s.closeFact(x.LastAttemptFact(), class, true)
+func (s surface) failAttempt(x *kernel.Run, class string) {
+	s.closeFact(x.Accounting.LastAttemptFact(), class, true)
 }
 
 func (s surface) closeFact(fact *events.AttemptFact, class string, evidence bool) {
-	fact.Class, fact.Duration = class, s.kernel.Now().Sub(fact.StartedAt)
+	fact.Class, fact.Duration = class, s.kernel.Entry.Now().Sub(fact.StartedAt)
 	fact.RecordEvidence(evidence)
 }
 
@@ -90,10 +90,10 @@ func (s surface) transportFailure(ctx context.Context, fact *events.AttemptFact,
 	return fault.ServerError(http.StatusBadGateway, "upstream_error", "The provider could not complete the request.")
 }
 
-func (s surface) finish(ctx context.Context, x *kernel.Call, status int, readErr, copyErr error) {
+func (s surface) finish(ctx context.Context, x *kernel.Run, status int, readErr, copyErr error) {
 	providerSuccess := readErr == nil && (status >= 200 && status < 300 || status == http.StatusNotModified)
-	s.classify(ctx, x.LastAttemptFact(), status, readErr, providerSuccess)
-	s.kernel.Finish(x, &kernel.Outcome{Committed: providerSuccess && copyErr == nil, Err: outcomeError(status, readErr, copyErr, providerSuccess)}, status)
+	s.classify(ctx, x.Accounting.LastAttemptFact(), status, readErr, providerSuccess)
+	s.kernel.Settle.Finish(x, &kernel.Outcome{Committed: providerSuccess && copyErr == nil, Err: outcomeError(status, readErr, copyErr, providerSuccess)}, status)
 }
 
 func (s surface) classify(ctx context.Context, fact *events.AttemptFact, status int, readErr error, providerSuccess bool) {
@@ -101,7 +101,7 @@ func (s surface) classify(ctx context.Context, fact *events.AttemptFact, status 
 	case readErr != nil:
 		s.closeFact(fact, timeoutOr(ctx, kernel.ClassProtocol), true)
 	case providerSuccess:
-		fact.Duration = s.kernel.Now().Sub(fact.StartedAt)
+		fact.Duration = s.kernel.Entry.Now().Sub(fact.StartedAt)
 		fact.Class = kernel.ClassSuccess
 		fact.ObserveUsage(&wire.Usage{}, true)
 		fact.TokenlessUsage = true

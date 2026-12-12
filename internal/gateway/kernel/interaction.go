@@ -11,39 +11,39 @@ import (
 // grant enrollment, is the same for every slot of the provider revision, so
 // later attempts may use its other slots; an unknown principal pins the
 // credential slot. A secret refresh alone does not change a principal.
-func (x *Call) servingAllowed(provider *routing.Provider, targetID, model string, slot routing.Slot, selectBaseline bool) bool {
-	if !x.Strict() {
+func (x *Run) servingAllowed(provider *routing.Provider, targetID, model string, slot routing.Slot, selectBaseline bool) bool {
+	if !x.Plan.Strict() {
 		return true
 	}
 	var serving oif.ServingIdentity
-	if x.strictServing != nil {
+	if x.Input.strictServing != nil {
 		var found bool
-		serving, found = x.strictServing(targetID)
+		serving, found = x.Input.strictServing(targetID)
 		if !found {
 			return false
 		}
-	} else if x.unary != nil {
-		admission, err := x.unaryAdmission(provider, targetID, model)
+	} else if x.model.unary != nil {
+		admission, err := x.preparation().unaryAdmission(provider, targetID, model)
 		if err != nil {
 			return false
 		}
 		serving = admission.receipt.Serving
 	} else {
-		prepared, err := x.providerAdmission(provider, targetID, model)
+		prepared, err := x.preparation().providerAdmission(provider, targetID, model)
 		if err != nil || prepared.receipt == nil {
 			return false
 		}
 		serving = prepared.receipt.Serving
 	}
-	if x.serving == nil {
+	if x.Bindings.serving == nil {
 		if selectBaseline {
-			x.serving = &serving
-			x.servingSlot = slot.ID
-			x.servingBinding = model
+			x.Bindings.serving = &serving
+			x.Bindings.servingSlot = slot.ID
+			x.Bindings.servingBinding = model
 		}
 		return true
 	}
-	return serving == *x.serving && model == x.servingBinding && (serving.PrincipalID != "" || slot.ID == x.servingSlot)
+	return serving == *x.Bindings.serving && model == x.Bindings.servingBinding && (serving.PrincipalID != "" || slot.ID == x.Bindings.servingSlot)
 }
 
 // eventActionable recognizes native tool representations before the admitted

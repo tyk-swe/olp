@@ -110,7 +110,7 @@ func (s surface) geminiManagedBatchObject(ctx context.Context, resource *resourc
 	return json.Marshal(object)
 }
 
-func (s surface) geminiManagedFileContent(ctx context.Context, w http.ResponseWriter, x *kernel.Call, resource *resources.Resource, p *kernel.Pin) *fault.Error {
+func (s surface) geminiManagedFileContent(ctx context.Context, w http.ResponseWriter, x *kernel.Run, resource *resources.Resource, p *kernel.Pin) *fault.Error {
 	record, err := managedbatch.DecodeFileRecord(resource.Metadata)
 	if err != nil {
 		return fault.ServerError(http.StatusBadGateway, "fidelity_protocol_violation", "The Gemini file mapping is malformed.")
@@ -127,13 +127,13 @@ func (s surface) geminiManagedFileContent(ctx context.Context, w http.ResponseWr
 	if err != nil {
 		return fault.ServerError(http.StatusBadGateway, "upstream_error", "The Gemini download address could not be resolved.")
 	}
-	x.PinnedBinary = true
-	response, failure := s.kernel.PinnedDo(ctx, x, p, http.MethodGet, endpoint, nil, "")
+	x.Bindings.PinnedBinary = true
+	response, failure := s.kernel.Retained.PinnedDo(ctx, x, p, http.MethodGet, endpoint, nil, "")
 	if failure != nil {
 		return kernel.UpstreamError(failure)
 	}
 	defer func() { _ = response.Body.Close() }()
-	limit := min(s.kernel.Config.MaxResponseBytes, batches.MaxBatchBytes)
+	limit := min(s.kernel.Entry.Config.MaxResponseBytes, batches.MaxBatchBytes)
 	return s.pinned.DeliverStagedResponse(ctx, w, x, response, resourcehttp.StagedDownload{
 		Spool:              s.spool,
 		Filename:           "gemini-managed-results",

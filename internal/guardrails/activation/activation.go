@@ -10,6 +10,7 @@ import (
 	"github.com/tyk-swe/olp/internal/access/httpkit"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/guardrails"
+	"github.com/tyk-swe/olp/internal/guardrails/publication"
 	"github.com/tyk-swe/olp/internal/platform/database"
 )
 
@@ -56,7 +57,7 @@ func Handler(server *access.Server, publish Publisher, lineage Lineage, param st
 				return httpkit.Reply{}, access.Event{}, err
 			}
 			if err := publish(ctx, tx, p.UserID()); err != nil {
-				return httpkit.Reply{}, access.Event{}, problem.Invalid("revision_id", "This activation is incompatible with a published route or attachment.")
+				return httpkit.Reply{}, access.Event{}, publication.FieldError(err, "revision_id", "This activation is incompatible with a published route or attachment.")
 			}
 			return httpkit.Reply{Status: http.StatusNoContent}, access.Event{Action: "guardrail.activate", Resource: string(resource), ID: id}, nil
 		})

@@ -16,8 +16,8 @@ import (
 func TestRetainedGeminiKeyQueryParamDropped(t *testing.T) {
 	t.Parallel()
 	endpoint := retained.Endpoint{Family: retained.Family{Operation: "context_cache", Surface: "gemini", Kind: "context_cache"}, Action: "list"}
-	server := surface{kernel: &kernel.Server{Core: &kernel.Core{}}}
-	query, failure := server.retainedQuery(t.Context(), &kernel.Call{}, endpoint, nil, url.Values{"key": {"secret"}, "pageSize": {"10"}})
+	server := surface{}
+	query, failure := server.retainedQuery(t.Context(), &kernel.Run{}, endpoint, nil, url.Values{"key": {"secret"}, "pageSize": {"10"}})
 	if failure != nil {
 		t.Fatalf("retainedQuery with key: %v", failure)
 	}
@@ -28,12 +28,12 @@ func TestRetainedGeminiKeyQueryParamDropped(t *testing.T) {
 		t.Fatalf("pageSize = %v, want 10", query)
 	}
 	openAIEndpoint := retained.Endpoint{Family: retained.Family{Operation: "vector_store", Surface: "openai", Kind: "vector_store"}, Action: "list"}
-	if _, failure := server.retainedQuery(t.Context(), &kernel.Call{}, openAIEndpoint, nil, url.Values{"key": {"secret"}}); failure == nil {
+	if _, failure := server.retainedQuery(t.Context(), &kernel.Run{}, openAIEndpoint, nil, url.Values{"key": {"secret"}}); failure == nil {
 		t.Fatal("key accepted on non-Gemini surface")
 	}
 	request := httptest.NewRequest(http.MethodGet, "/gemini/v1beta/cachedContents?key=secret&pageSize=0", nil)
 	var captured *fault.Error
-	status := server.listRetainedGeneric(httptest.NewRecorder(), request, &kernel.Call{}, authority.Authority{}, endpoint, func(err *fault.Error) { captured = err })
+	status := server.listRetainedGeneric(httptest.NewRecorder(), request, &kernel.Run{}, authority.Authority{}, endpoint, func(err *fault.Error) { captured = err })
 	if status != 400 || captured == nil || !strings.Contains(captured.Message, "Page size") {
 		t.Fatalf("list with key and pageSize=0 = %d %+v, want 400 page size error", status, captured)
 	}
@@ -43,7 +43,7 @@ func TestRetainedUploadRefusesAMultipartBodyCutBeforeItsFinalBoundary(t *testing
 	t.Parallel()
 	skill := retained.Endpoint{Family: retained.Family{Operation: "skill"}, Action: "create", Method: http.MethodPost}
 	complete := "--frame\r\nContent-Disposition: form-data; name=\"file\"; filename=\"skill.zip\"\r\n\r\ncontent\r\n--frame--\r\n"
-	server := surface{kernel: &kernel.Server{Core: &kernel.Core{Config: kernel.Config{MaxBodyBytes: 1 << 20}}}}
+	server := surface{kernel: Dependencies{Entry: &kernel.Admission{Config: kernel.Config{MaxBodyBytes: 1 << 20}}}}
 	for name, body := range map[string]string{
 		"empty":         "",
 		"cut in a part": strings.TrimSuffix(complete, "--frame--\r\n"),

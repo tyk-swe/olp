@@ -1,6 +1,8 @@
 package kernel
 
 import (
+	"github.com/tyk-swe/olp/internal/domain/operations/tokenization/estimate"
+	"github.com/tyk-swe/olp/internal/gateway/guardeval"
 	"slices"
 
 	"github.com/tyk-swe/olp/internal/connectors/contracts/unary"
@@ -13,6 +15,16 @@ import (
 )
 
 type requestPreparation struct {
+	snapshot           *routing.View
+	caller             *Principal
+	model              *modelInput
+	bindings           *Bindings
+	semantics          semantics
+	operationID        string
+	project            string
+	tools              bool
+	counted            func(estimate.Family)
+	inspection         guardeval.Inspection
 	source             oif.Document
 	route              *routing.Route
 	targets            map[preparationKey]targetPreparation
@@ -53,7 +65,7 @@ type preparationEvidence struct {
 	document   oif.Document
 }
 
-func (x *Call) requestDocument() oif.Document {
+func (x *modelInput) requestDocument() oif.Document {
 	if x.unary != nil {
 		return x.unary.source.Document()
 	}
@@ -63,12 +75,20 @@ func (x *Call) requestDocument() oif.Document {
 	return oif.Document{}
 }
 
-func (x *Call) preparation() *requestPreparation {
-	source := x.requestDocument()
-	if x.prepared == nil || x.prepared.source != source || x.prepared.route != x.Route {
-		x.prepared = &requestPreparation{source: source, route: x.Route, requiresParameters: x.requiresParameters()}
+func (x *Run) preparation() *requestPreparation {
+	source := x.model.requestDocument()
+	if x.Plan.Leg.prepared == nil || x.Plan.Leg.prepared.source != source || x.Plan.Leg.prepared.route != x.Plan.Leg.Route {
+		snapshot := x.Snapshot()
+		route := x.Plan.named()
+		x.Plan.Leg.prepared = &requestPreparation{
+			source: source, route: x.Plan.Leg.Route, snapshot: snapshot,
+			requiresParameters: x.Plan.requiresParameters(snapshot, x.Caller.keyID),
+			caller:             &x.Caller, model: &x.model, bindings: &x.Bindings, semantics: x.Input.semantics,
+			operationID: x.OperationName(), project: x.captureProject(), tools: route != nil && route.ToolExecution == "gateway",
+			counted: x.Identity.counted, inspection: x.inspection(),
+		}
 	}
-	return x.prepared
+	return x.Plan.Leg.prepared
 }
 
 func (p *requestPreparation) summary(request *wire.Request, build func() requestSummary) requestSummary {
@@ -113,8 +133,8 @@ func (p *requestPreparation) operation(connection *routing.Provider, key prepara
 	return prepared, nil
 }
 
-func (x *Call) attemptProvider(a routing.Attempt) (routing.Provider, bool) {
-	if p := x.prepared; p != nil && p.route == x.Route {
+func (x *Run) attemptProvider(a routing.Attempt) (routing.Provider, bool) {
+	if p := x.Plan.Leg.prepared; p != nil && p.route == x.Plan.Leg.Route {
 		if current := p.targets[attemptPreparationKey(a)].connection; current != nil {
 			return *current, true
 		}
@@ -232,7 +252,7 @@ func (p *requestPreparation) activate(attempt routing.Attempt) {
 
 // requiresParameters is fixed by the policies of this route leg. Only those
 // policies need parameter metadata after an evicted plan has been released.
-func (x *Call) requiresParameters() bool {
+func (x *RoutePlan) requiresParameters(snapshot *routing.View, key string) bool {
 	requested := func(p *bool) bool { return p != nil && *p }
 	if x.preferences != nil && requested(x.preferences.RequireParameters) {
 		return true
@@ -240,14 +260,8 @@ func (x *Call) requiresParameters() bool {
 	requires := func(p *routing.Policy) bool {
 		return p != nil && (requested(p.Constraints.RequireParameters) || requested(p.Defaults.RequireParameters))
 	}
-	if x.Route != nil && requires(x.Route.Policy) {
+	if x.Leg.Route != nil && requires(x.Leg.Route.Policy) {
 		return true
 	}
-	var snapshot *routing.View
-	if x.historicalSnapshot != nil {
-		snapshot = x.historicalSnapshot
-	} else if x.request.release != nil {
-		snapshot = x.request.release.Snapshot()
-	}
-	return snapshot.RequiresParameters(x.keyID)
+	return snapshot.RequiresParameters(key)
 }

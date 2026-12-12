@@ -4,7 +4,7 @@ This guide covers the gateway package layout, request admission and response hea
 
 ## Gateway packages
 
-`internal/gateway/kernel` coordinates one request. It chooses when to plan a route, try a credential, commit a response and settle the call. Packages under `internal/gateway/surface/` parse protocols and render responses. Only surfaces, assembly and probes import the kernel. The owners below the kernel take typed inputs and return results without needing a `kernel.Call` or a `kernel.Server`.
+`internal/gateway/kernel` coordinates one request. It chooses when to plan a route, try a credential, commit a response and settle the call. Packages under `internal/gateway/surface/` parse protocols and render responses. Only surfaces, assembly and probes import the kernel. The packages used by the kernel accept their own typed inputs and return results without importing the kernel.
 
 | Package | Owns |
 | --- | --- |
@@ -27,7 +27,7 @@ This guide covers the gateway package layout, request admission and response hea
 | `internal/gateway/workflow` | Model turns, durable execution debits, lease renewal, tool calls, approvals, exposure and recovery |
 | `internal/gateway/respcache` | Response cache eligibility, lookup, admission, replay and storage |
 | `internal/gateway/guardeval` | Guardrail binding, model and plugin evaluation, masking, input and output inspection, parallel checks and per-attempt evidence |
-| `internal/gateway/probes` | Health probe worker, which picks opted-in targets, claims each once per interval across the fleet, sends one small request through `kernel.ProbeGeneration`, and shares the result and fleet circuit |
+| `internal/gateway/probes` | Health probe worker, which picks opted-in targets, claims each once per interval across the fleet, sends one small request through `Inference.ProbeGeneration`, and shares the result and fleet circuit |
 | `internal/gateway/surface/resourcehttp` | Shared resource HTTP handlers, staged downloads, multipart uploads and dispatch through the kernel |
 | `internal/gateway/surface/openai` | OpenAI `/v1/` generation, embeddings, rerank, moderations, delegations, traces, model catalog, files, batches, stored responses, continuations, and preflight/unknown handlers |
 | `internal/gateway/surface/anthropic` | Anthropic `/anthropic/v1/` messages, token counting, model catalog, files, message batches, and preflight/unknown handlers |
@@ -43,15 +43,32 @@ This guide covers the gateway package layout, request admission and response hea
 | `internal/gateway/surface/retained` | Retained provider resources from the `domain/retained` catalog (fine-tuning jobs, vector stores, conversations, containers, evals, Anthropic skills, Gemini cached contents and agents, Vertex tuning jobs), plus `/v1/vector_stores/{id}/search` and `/v1/responses/compact` |
 | `internal/gateway/surface/playground` | Console playground, which runs a route for a caller through `kernel.MemberGeneration` and exposes `Handle` and `Stream` for `cmd/olp` to adapt onto the management API |
 
-`cmd/olp` builds a `kernel.Core` from constructor options. The core provides the evaluator used by the tool executor. Once the tool executor and run store exist, `Core.Server` composes them with that same core. No running handler needs to change its workflow configuration. The worker builds a separate core for probes.
+## Wiring a surface
 
-`gateway.Register` builds a model catalog and the shared resource HTTP service. Only HTTP assembly receives the upload spool, resource lifecycle store and Gemini result store. The core passes the shared stores individually to the pin, reference and event services. Admission, historical pins, references, health and workflows share the clock supplied at construction. The inference handler, tool evaluator and playground share the core's admission pool. `gateway.RegisterCode` constructs the code forwarder when its ledger and authorizer are present. The playground uses `playground.New` on the management mux.
+`kernel.New` constructs the execution services. `gateway.Register` uses the assembly once to wire the model catalog, shared resource HTTP service and protocol handlers. Each surface declares its dependencies next to its registration function. See `surface/anthropic/surface.go` for a surface that serves both inference and retained resources. Pass a function when a handler only needs one operation. The playground receives the member generation function and a response limit. The probe worker receives a generation function, the clock, logging, release access and quota admission.
 
-The kernel never names a surface or a vendor flag for one. A surface that needs something from a shared step sets a general field on the `Call`, as `PinnedHeaders` carries the Anthropic file header. A kernel step that differs by provider asks the provider's `connectors.Config` or its `domain/vendors` contract, as `ResponsesPath` and `BatchWindowFor` do. The refusal matrix in `internal/gateway/surfaces_test.go` registers the same assembly, so it covers a surface's routes after it moves.
+`cmd/olp` supplies the workflow tools and run store at startup. The tool executor uses the same guardrail evaluator as inference. The inference handler, standalone evaluator and playground share the admission pool. The process keeps `Services` for fleet health, provider connection reuse, credential refresh notifications and shadow shutdown. A separate instance serves probes.
 
-A handler in a surface reads as a list of steps. The Interactions handlers in `surface/gemini` are the example for a request that admits, pins, sends and answers by calling named kernel steps (`ReserveGeneration`, `GatePinnedGeneration`, `SettlePinnedAdmission`) without touching the `Call`'s admission or settlement fields. Every `Call` is built by `newCall` in `kernel/call.go` with request identity, wire family, caller, lineage and work. A step takes its inputs as arguments and returns its result, and the request value is built once and never written again, as `surface/retained/request.go` shows. The only state a handler writes is what its deferred settlement must read after a panic, kept in one small type such as `retainedEnd`.
+## Request ownership
 
-Put new code in the kernel only when every surface needs it. Code that reads a few values from the `Call` takes them as a config struct and moves beneath the kernel, as `guardstream.Config` does. A handler that can be built from its own collaborators belongs in its own package, as `code.Forwarder`, `traces.Ingester` and `models.Handler` are. Session reauthentication for delegated calls stays in the kernel because it reads the `Call` it reauthenticates.
+| Owner | Responsibility |
+| --- | --- |
+| `Identity` | Caller-visible ID, accounting ID, start time, wire family, operation, surface and pinned release |
+| `Admission` | Concurrency permits, authentication, priority, attribution and admission refusals |
+| `Planner` | Route selection, candidate preparation, selectors, fallback traversal and the shared attempt budget |
+| `Executor` | Target and slot dispatch, retries, upstream results and provider health observations |
+| `Settlement` | Attempt evidence, quota reconciliation, usage, capture and terminal recording |
+| `Retained` | Historical pins, resource operations, retained admission and exchanges |
+| `Sessions` | Duplex connections, reauthorization, debits, exposure and session settlement |
+| `Inference` | Orchestration of inference requests, guardrail evaluation, model steps and workflow execution |
+
+Choose the endpoint's wire family at registration. For a dialect in the URL, resolve its operation before admission. An invalid body or a rejected credential still belongs to that endpoint. For an operation that depends on a stored object or a decoded body, resolve it before pricing or dispatch. An admission result of `true` means the request can proceed. Release the permit on every exit from that point.
+
+`newRun` builds the request identity once. The current `RouteLeg` owns the selected route, targets and prepared representations. A selector or fallback replaces that leg. The original deadline, attempt allowance and walk stay on `RoutePlan`. `Accounting` retains the facts and holds across legs. Only the current leg can reuse a prepared request, and its source, target, model and provider revision must still match.
+
+`RunAttempts` runs the shared dispatch loop. The adapter supplies token demand and a typed dispatch result. Canonical and native unary replies use the same header, commit, flush and delivery accounting steps. A committed stream cannot retry. Handlers defer settlement using the small result they need after a panic, as in `surface/retained/request.go`. Terminal recording and admission reconciliation each run once.
+
+Keep protocol parsing and rendering in the surface. Ask the provider's `connectors.Config` or `domain/vendors` contract for provider behavior. Put reusable logic with its existing owner, such as `pinned` for resource resolution or `events` for terminal evidence. The refusal matrix in `internal/gateway/surfaces_test.go` exercises the production assembly.
 
 ## Request path
 

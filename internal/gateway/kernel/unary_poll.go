@@ -31,9 +31,9 @@ type unaryFailure struct {
 
 type unaryExchange struct {
 	now        func() time.Time
-	dispatched func(context.Context, *Call) *fault.Error
+	dispatched func(context.Context, *Run) *fault.Error
 	ctx        context.Context
-	x          *Call
+	x          *Run
 	state      *attemptState
 	plan       *unary.Plan
 	client     *http.Client
@@ -64,7 +64,7 @@ func (e *unaryExchange) do(method, target string, body []byte) (*http.Response, 
 		}
 		return nil, &unaryFailure{class: ClassCredential}
 	}
-	if e.x.workflow != nil && e.x.sessionDebit != nil && !e.x.sessionDebit.Dispatched() {
+	if e.x.model.workflow != nil && e.x.Accounting.sessionDebit != nil && !e.x.Accounting.sessionDebit.Dispatched() {
 		if failure := e.dispatched(e.ctx, e.x); failure != nil {
 			return nil, &unaryFailure{class: ClassConnect, failure: &AttemptFailure{contractCode: failure.Code, noRetry: true}}
 		}
@@ -84,7 +84,7 @@ func (e *unaryExchange) rejected(response *http.Response) *unaryFailure {
 	raw, _ := io.ReadAll(io.LimitReader(response.Body, ErrorBodyLimit))
 	_ = response.Body.Close()
 	e.fact.Status = response.StatusCode
-	failure := &AttemptFailure{Status: response.StatusCode, upstream: e.x.redacted(openai.ParseErrorBody(raw))}
+	failure := &AttemptFailure{Status: response.StatusCode, upstream: e.x.Accounting.redacted(openai.ParseErrorBody(raw))}
 	class := e.state.rejected(response.StatusCode, failure.upstream)
 	if class == classRateLimit {
 		failure.retryAfter = upstream.RetryAfter(response.Header.Get("Retry-After"), e.now())

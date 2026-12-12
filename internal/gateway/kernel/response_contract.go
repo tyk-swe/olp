@@ -10,57 +10,57 @@ import (
 	"github.com/tyk-swe/olp/internal/resources"
 )
 
-func responseResourceKind(x *Call) string {
-	if x.Strict() {
+func responseResourceKind(x *Run) string {
+	if x.Plan.Strict() {
 		return resources.KindStrictResponse
 	}
 	return resources.KindResponse
 }
 
-func (x *Call) responseIdentity(fact *events.AttemptFact) resources.NativeIdentity {
+func (x *Run) responseIdentity(fact *events.AttemptFact) resources.NativeIdentity {
 	var credential *string
 	if fact.CredentialID != "" {
 		credential = &fact.CredentialID
 	}
-	return resources.NativeIdentity{Kind: responseResourceKind(x), APIKeyID: x.keyID,
-		RouteSlug: x.Route.Slug, ProviderID: fact.ProviderID, ProviderRevisionID: fact.ProviderRevisionID,
-		RouteRevisionID: x.Route.RevisionID, TargetID: fact.TargetID, SlotID: fact.SlotID,
+	return resources.NativeIdentity{Kind: responseResourceKind(x), APIKeyID: x.Caller.keyID,
+		RouteSlug: x.Plan.Leg.Route.Slug, ProviderID: fact.ProviderID, ProviderRevisionID: fact.ProviderRevisionID,
+		RouteRevisionID: x.Plan.Leg.Route.RevisionID, TargetID: fact.TargetID, SlotID: fact.SlotID,
 		CredentialID: credential}
 }
 
-func (s *Server) responseBinding(x *Call, fact *events.AttemptFact) *refs.Response {
-	if !x.providerState {
+func (s *Settlement) responseBinding(x *Run, fact *events.AttemptFact) *refs.Response {
+	if !x.Bindings.providerState {
 		return nil
 	}
 	spec := refs.ResponseSpec{
-		Identity: x.responseIdentity(fact), Model: fact.UpstreamModel, Previous: refs.PreviousResponse(x.pin),
+		Identity: x.responseIdentity(fact), Model: fact.UpstreamModel, Previous: refs.PreviousResponse(x.Bindings.pin),
 	}
-	if x.Strict() {
+	if x.Plan.Strict() {
 		spec.Receipt = x.preparation().factEvidence(fact).receipt
 	}
-	if refs.BackgroundRequested(x.generation.parsed) {
+	if refs.BackgroundRequested(x.model.generation.parsed) {
 		spec.Pending = func(current *events.AttemptFact) (*events.Deferred, json.RawMessage, error) {
 			return s.pendingGeneration(x, current)
 		}
 	}
-	return s.Refs.Response(x.generation.parsed, spec)
+	return s.Refs.Response(x.model.generation.parsed, spec)
 }
 
-func (x *Call) bindResponseUsage(response *refs.Response, fact *events.AttemptFact) {
+func (x *Accounting) bindResponseUsage(response *refs.Response, fact *events.AttemptFact) {
 	if deferred := response.Deferred(); deferred != nil {
 		x.deferred = deferred
 		fact.GenerationUsageDeferred = true
 	}
 }
 
-func (s *Server) mapStoredResponse(ctx context.Context, x *Call, body []byte) ([]byte, *fault.Error) {
-	fact := x.LastAttemptFact()
+func (s *Settlement) mapStoredResponse(ctx context.Context, x *Run, body []byte) ([]byte, *fault.Error) {
+	fact := x.Accounting.LastAttemptFact()
 	if fact == nil {
 		return body, nil
 	}
 	response := s.responseBinding(x, fact)
 	mapped, failure := response.Store(ctx, body, fact)
-	x.bindResponseUsage(response, fact)
+	x.Accounting.bindResponseUsage(response, fact)
 	if fact.GenerationUsageDeferred {
 		fact.RecordEvidence(false)
 	}

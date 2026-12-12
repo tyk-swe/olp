@@ -321,7 +321,7 @@ func (s surface) projectGeneric(ctx context.Context, resource *resources.Resourc
 		}
 		resultFile := kind == resources.KindFile && resultFiles[id]
 		if errors.Is(findErr, resources.ErrNotFound) && (kind == e.Kind && e.Action == "list" && len(e.Ancestors) > 0 || kind == "skill_version" && resource.Kind == "skill" || resultFile) {
-			child, childErr := discoveredChild(resource, kind, id, nativeItems[id], e, s.kernel.Now())
+			child, childErr := discoveredChild(resource, kind, id, nativeItems[id], e, s.kernel.Entry.Now())
 			if childErr != nil {
 				return "", childErr
 			}

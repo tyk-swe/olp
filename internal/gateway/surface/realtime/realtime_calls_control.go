@@ -57,7 +57,7 @@ func (s surface) runWebRTCControl(sess *webrtcSession) {
 		case <-reauth.C:
 			if e := s.webrtcAuthority(sess); e != nil {
 				if err := s.hangupWebRTCCall(sess.ctx, sess.x, sess.p, sess.callID, webrtcCloseTimeout); err != nil {
-					s.kernel.HoldSessionExposure(sess.keyID, sess.started.Add(workflow.SessionExposureWindow))
+					s.kernel.Sessions.HoldSessionExposure(sess.keyID, sess.started.Add(workflow.SessionExposureWindow))
 				}
 				s.settleWebRTC(sess, e)
 				sess.cancel()
@@ -73,7 +73,7 @@ func (s surface) runWebRTCControl(sess *webrtcSession) {
 			}
 		case <-sess.ctx.Done():
 			if err := s.hangupWebRTCCall(sess.ctx, sess.x, sess.p, sess.callID, webrtcCloseTimeout); err != nil {
-				s.kernel.HoldSessionExposure(sess.keyID, sess.started.Add(workflow.SessionExposureWindow))
+				s.kernel.Sessions.HoldSessionExposure(sess.keyID, sess.started.Add(workflow.SessionExposureWindow))
 			}
 			s.settleWebRTC(sess, fault.ServerError(http.StatusGatewayTimeout, "realtime_session_expired", "The realtime session reached its maximum duration."))
 			return
@@ -82,7 +82,7 @@ func (s surface) runWebRTCControl(sess *webrtcSession) {
 }
 
 func (s surface) webrtcAuthority(sess *webrtcSession) *fault.Error {
-	return s.kernel.SessionAuthority(sess.ctx, sess.x, sess.token, sess.keyID, sess.p)
+	return s.kernel.Sessions.SessionAuthority(sess.ctx, sess.x, sess.token, sess.keyID, sess.p)
 }
 
 func (s surface) finishWebRTCControl(sess *webrtcSession, readErr error) {
@@ -92,7 +92,7 @@ func (s surface) finishWebRTCControl(sess *webrtcSession, readErr error) {
 	sess.usageMu.Unlock()
 	if (code == websocket.StatusNormalClosure || code == websocket.StatusGoingAway) && !pending && sess.ctx.Err() == nil {
 		if err := s.hangupWebRTCCall(sess.ctx, sess.x, sess.p, sess.callID, webrtcCloseTimeout); err != nil {
-			s.kernel.HoldSessionExposure(sess.keyID, sess.started.Add(workflow.SessionExposureWindow))
+			s.kernel.Sessions.HoldSessionExposure(sess.keyID, sess.started.Add(workflow.SessionExposureWindow))
 			s.settleWebRTC(sess, fault.ServerError(http.StatusBadGateway, "realtime_incomplete", "The realtime session ended without a complete transport contract."))
 			sess.cancel()
 			return
@@ -103,13 +103,13 @@ func (s surface) finishWebRTCControl(sess *webrtcSession, readErr error) {
 	}
 	if errors.Is(sess.ctx.Err(), context.DeadlineExceeded) {
 		if err := s.hangupWebRTCCall(sess.ctx, sess.x, sess.p, sess.callID, webrtcCloseTimeout); err != nil {
-			s.kernel.HoldSessionExposure(sess.keyID, sess.started.Add(workflow.SessionExposureWindow))
+			s.kernel.Sessions.HoldSessionExposure(sess.keyID, sess.started.Add(workflow.SessionExposureWindow))
 		}
 		s.settleWebRTC(sess, fault.ServerError(http.StatusGatewayTimeout, "realtime_session_expired", "The realtime session reached its maximum duration."))
 		return
 	}
 	if err := s.hangupWebRTCCall(sess.ctx, sess.x, sess.p, sess.callID, webrtcCloseTimeout); err != nil {
-		s.kernel.HoldSessionExposure(sess.keyID, sess.started.Add(workflow.SessionExposureWindow))
+		s.kernel.Sessions.HoldSessionExposure(sess.keyID, sess.started.Add(workflow.SessionExposureWindow))
 	}
 	s.settleWebRTC(sess, fault.ServerError(http.StatusBadGateway, "realtime_incomplete", "The realtime session ended without a complete transport contract."))
 	sess.cancel()
@@ -118,7 +118,7 @@ func (s surface) finishWebRTCControl(sess *webrtcSession, readErr error) {
 func (s surface) settleWebRTC(sess *webrtcSession, failure *fault.Error) {
 	sess.settleOnce.Do(func() {
 		defer sess.admission.Release()
-		s.kernel.FinishSessionDebit(sess.ctx, sess.x, failure != nil && !sess.rejected)
+		s.kernel.Sessions.FinishSessionDebit(sess.ctx, sess.x, failure != nil && !sess.rejected)
 		if sess.conn != nil {
 			_ = sess.conn.CloseNow()
 		}
@@ -131,7 +131,7 @@ func (s surface) settleWebRTC(sess *webrtcSession, failure *fault.Error) {
 		pending := sess.responses.Pending()
 		sess.usageMu.Unlock()
 		settleCtx, cancel := context.WithTimeout(context.WithoutCancel(sess.ctx), webrtcCloseTimeout)
-		s.kernel.FinishObservedSession(settleCtx, sess.x, sess.p, observed, pending, sess.rejected, failure, sessionFailureClass(failure))
+		s.kernel.Sessions.FinishObservedSession(settleCtx, sess.x, sess.p, observed, pending, sess.rejected, failure, sessionFailureClass(failure))
 		cancel()
 		s.calls.unregister(sess.id)
 		sess.cancel()

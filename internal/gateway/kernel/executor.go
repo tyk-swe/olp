@@ -51,13 +51,13 @@ const (
 
 // redacted removes this execution's applied credentials from every field of a
 // provider error before it can reach a client, a log, or accounting.
-func (x *Call) redacted(e *wire.UpstreamError) *wire.UpstreamError {
+func (x *Accounting) redacted(e *wire.UpstreamError) *wire.UpstreamError {
 	return e.Redact(x.sensitive.Redact)
 }
 
 // usage is the metering evidence the request ends with: the usage of the
 // attempt that served it, which is the last one recorded.
-func (x *Call) usage() *wire.Usage {
+func (x *Accounting) usage() *wire.Usage {
 	if len(x.facts) == 0 {
 		return nil
 	}
@@ -66,10 +66,10 @@ func (x *Call) usage() *wire.Usage {
 
 // delivered records when the first byte of the response payload reached the
 // client. Later deliveries keep the first one.
-func (x *Call) Delivered(at time.Time) {
-	if x.firstByte == nil {
-		elapsed := at.Sub(x.request.startedAt)
-		x.firstByte = &elapsed
+func (x *Run) Delivered(at time.Time) {
+	if x.Accounting.firstByte == nil {
+		elapsed := at.Sub(x.Identity.startedAt)
+		x.Accounting.firstByte = &elapsed
 	}
 }
 
@@ -85,35 +85,35 @@ type Outcome struct {
 // dispatchableAttempts returns the most attempts this request can hand to a
 // provider, capped by its requested budget. Each target may be tried through
 // each of its usable credential slots, including bounded same-slot retries.
-func (s *Server) dispatchableAttempts(x *Call) int {
-	remaining := x.budget - x.spent
+func (s *Planner) dispatchableAttempts(x *Run) int {
+	remaining := x.Plan.Leg.budget - x.Plan.Budget.spent
 	n := 0
-	for _, attempt := range x.attempts {
+	for _, attempt := range x.Plan.Leg.attempts {
 		if n >= remaining {
 			break
 		}
 		n += s.dispatchCount(x, attempt, remaining-n)
 	}
-	if x.mayLeaveRoute() {
+	if x.Plan.mayLeaveRoute() {
 		// Fallback and delegating routes may spend the rest of the budget.
-		return max(n, x.allowance-x.spent)
+		return max(n, x.Plan.Budget.allowance-x.Plan.Budget.spent)
 	}
 	return n
 }
 
-func (s *Server) dispatchCount(x *Call, attempt routing.Attempt, remaining int) int {
+func (s *Planner) dispatchCount(x *Run, attempt routing.Attempt, remaining int) int {
 	provider, ok := x.attemptProvider(attempt)
 	if !ok {
 		return 0
 	}
 	slots := provider.Slots
 	switch {
-	case x.pinnedSlot != nil:
-		slots = []routing.Slot{*x.pinnedSlot}
+	case x.Bindings.pinnedSlot != nil:
+		slots = []routing.Slot{*x.Bindings.pinnedSlot}
 	case attempt.Slots != nil:
 		slots = routing.ArrangeSlots(slots, attempt.Slots)
 	}
-	repeats := retryDispatches(x.Route)
+	repeats := retryDispatches(x.Plan.Leg.Route)
 	count := 0
 	for i := range slots {
 		if s.slotAvailable(x, attempt, &provider, &slots[i]) {
@@ -331,93 +331,93 @@ func forwardable(status int) bool {
 }
 
 // A call owns mutexes, pinned authority, and request-wide accounting, so model steps update it in place.
-func (s *Server) executeModelStep(ctx context.Context, x *Call, source *wire.Request, current keyauthority.Authority) *Outcome {
-	if x.firstStep == nil {
-		x.generation.parsed = source
+func (s *Inference) executeModelStep(ctx context.Context, x *Run, source *wire.Request, current keyauthority.Authority) *Outcome {
+	if x.Accounting.firstStep == nil {
+		x.model.generation.parsed = source
 		out := s.execute(ctx, x)
-		x.firstStep = &modelStepAccounting{factEnd: len(x.facts), estimate: x.estimate}
+		x.Accounting.firstStep = &modelStepAccounting{factEnd: len(x.Accounting.facts), estimate: x.Input.estimate}
 		return out
 	}
-	if source.Route != x.named().Slug || source.Family != x.generation.parsed.Family || !x.cache.Bypassed() {
+	if source.Route != x.Plan.named().Slug || source.Family != x.model.generation.parsed.Family || !x.Accounting.cache.Bypassed() {
 		return &Outcome{Err: fault.InvalidRequest("invalid_request", "The model step must use the original route and format without response caching.", nil)}
 	}
 	stepCtx, cancel := x.RouteContext(ctx)
 	defer cancel()
-	first := x.firstStep
-	actual := x.settledTokensFor(x.facts[:first.factEnd], first.estimate)
-	if err := x.lease.Reconcile(stepCtx, *actual); err != nil {
-		if e := s.Admission.Outage(x.authority.ID, false, err); e != nil {
+	first := x.Accounting.firstStep
+	actual := x.Accounting.settledTokensFor(x.Accounting.facts[:first.factEnd], first.estimate)
+	if err := x.Accounting.lease.Reconcile(stepCtx, *actual); err != nil {
+		if e := s.Admission.Outage(x.Caller.authority.ID, false, err); e != nil {
 			return &Outcome{Err: e}
 		}
 	}
-	x.generation.parsed = source
-	x.routeLeg = routeLeg{affinity: x.seed}
-	x.allowance = 0
-	x.walk = routing.RouteWalk{}
-	x.classified = nil
-	if e := s.prepare(stepCtx, x, x.authorize); e != nil {
+	x.model.generation.parsed = source
+	x.Plan.Leg = RouteLeg{affinity: x.Plan.Budget.seed}
+	x.Plan.Budget.allowance = 0
+	x.Plan.Budget.walk = routing.RouteWalk{}
+	x.Plan.Budget.classified = nil
+	if e := s.plan.prepare(stepCtx, x, x.Plan.authorize); e != nil {
 		return &Outcome{Err: e}
 	}
-	x.estimate = requestEstimate(x)
+	x.Input.estimate = requestEstimate(x)
 	authority := quota.FilterAuthorityLimits(x.AdmissionAuthority(current), quota.LimitFilter{Tokens: true})
-	reservation := quota.KeyReservationEstimate(x.estimate, s.dispatchableAttempts(x))
-	lease, e := s.Admission.ReserveKeyCosted(stepCtx, &authority, x.clientSurface(), reservation, time.Duration(x.named().OverallTimeout)*time.Millisecond, quota.CostReservation{}, x.limitRoute())
+	reservation := quota.KeyReservationEstimate(x.Input.estimate, s.plan.dispatchableAttempts(x))
+	lease, e := s.Admission.ReserveKeyCosted(stepCtx, &authority, x.Identity.clientSurface(), reservation, time.Duration(x.Plan.named().OverallTimeout)*time.Millisecond, quota.CostReservation{}, x.limitRoute())
 	if e != nil {
 		return &Outcome{Err: e}
 	}
-	if e := s.ReserveFallbackCost(stepCtx, x); e != nil {
+	if e := s.plan.ReserveFallbackCost(stepCtx, x); e != nil {
 		quota.SettleKey(ctx, lease, false, nil, s.Log)
 		return &Outcome{Err: e}
 	}
-	start := len(x.facts)
-	x.stepDispatched = false
+	start := len(x.Accounting.facts)
+	x.Accounting.stepDispatched = false
 	out := s.execute(stepCtx, x)
-	quota.SettleKey(ctx, lease, x.stepDispatched, x.settledTokensFor(x.facts[start:], x.estimate), s.Log)
+	quota.SettleKey(ctx, lease, x.Accounting.stepDispatched, x.Accounting.settledTokensFor(x.Accounting.facts[start:], x.Input.estimate), s.Log)
 	return out
 }
 
 // execute adapts canonical inference to shared attempt execution. The
 // canonical transport retains its first-byte and streaming idle deadlines.
-func (s *Server) execute(ctx context.Context, x *Call) *Outcome {
-	if x.cache.Hit() {
+func (s *Inference) execute(ctx context.Context, x *Run) *Outcome {
+	if x.Accounting.cache.Hit() {
 		return s.replayCache(ctx, x)
 	}
 	ctx, cancel := x.RouteContext(ctx)
 	defer cancel()
-	out := runAttempts(ctx, s, x, attemptAdapter[*wire.Completion]{
-		demand: x.attemptDemand,
-		dispatch: func(ctx context.Context, attempt routing.Attempt, provider *routing.Provider, slot routing.Slot, fact events.AttemptFact) (events.AttemptFact, *wire.Completion, *AttemptFailure) {
-			return s.attempt(ctx, x, attempt, provider, slot, fact)
+	out := RunAttempts(ctx, s.executor, x, AttemptAdapter[*wire.Completion]{
+		Demand: x.attemptDemand,
+		Dispatch: func(ctx context.Context, attempt routing.Attempt, provider *routing.Provider, slot routing.Slot, fact events.AttemptFact) (events.AttemptFact, *wire.Completion, *AttemptFailure) {
+			return s.executor.attempt(ctx, x, attempt, provider, slot, fact)
 		},
 	})
 	return &Outcome{
-		Completion: out.result,
-		Err:        out.err,
-		Committed:  out.committed,
-		Cancelled:  out.cancelled,
+		Completion: out.Result,
+		Err:        out.Err,
+		Committed:  out.Committed,
+		Cancelled:  out.Cancelled,
 	}
 }
 
 // slots returns the credential slots usable for this attempt, ordered by
 // priority then by deterministic weighted rendezvous on the request's
 // affinity so sibling keys spread across a pool.
-func (s *Server) slots(x *Call, attempt routing.Attempt, provider *routing.Provider) []routing.Slot {
-	if x.pinnedSlot != nil {
+func (s *Executor) slots(x *Run, attempt routing.Attempt, provider *routing.Provider) []routing.Slot {
+	if x.Bindings.pinnedSlot != nil {
 
-		if !s.slotAvailable(x, attempt, provider, x.pinnedSlot) {
+		if !s.plan.slotAvailable(x, attempt, provider, x.Bindings.pinnedSlot) {
 			return nil
 		}
-		return []routing.Slot{*x.pinnedSlot}
+		return []routing.Slot{*x.Bindings.pinnedSlot}
 	}
 	var ordered []routing.Slot
 	if attempt.Slots != nil {
 		ordered = routing.ArrangeSlots(provider.Slots, attempt.Slots)
 	} else {
-		ordered = routing.SelectSlots(*provider, attempt.UpstreamModel, *x.Route, x.keyID, x.OperationName(), x.surfaceName(), x.mode, x.affinity)
+		ordered = routing.SelectSlots(*provider, attempt.UpstreamModel, *x.Plan.Leg.Route, x.Caller.keyID, x.OperationName(), x.Identity.surfaceName(), x.Input.mode, x.Plan.Leg.affinity)
 	}
 	out := make([]routing.Slot, 0, len(ordered))
 	for _, slot := range ordered {
-		if !s.slotAvailable(x, attempt, provider, &slot) || s.health.SkipLocal(provider.ID, &slot) {
+		if !s.plan.slotAvailable(x, attempt, provider, &slot) || s.health.SkipLocal(provider.ID, &slot) {
 			continue
 		}
 		out = append(out, slot)
@@ -426,8 +426,8 @@ func (s *Server) slots(x *Call, attempt routing.Attempt, provider *routing.Provi
 	return out
 }
 
-func (s *Server) slotAvailable(x *Call, attempt routing.Attempt, provider *routing.Provider, slot *routing.Slot) bool {
-	if !slot.Allows(attempt.UpstreamModel, x.Route.Slug, x.keyID) {
+func (s *Planner) slotAvailable(x *Run, attempt routing.Attempt, provider *routing.Provider, slot *routing.Slot) bool {
+	if !slot.Allows(attempt.UpstreamModel, x.Plan.Leg.Route.Slug, x.Caller.keyID) {
 		return false
 	}
 	if !connectors.SecretRequired(provider.AuthMode) {

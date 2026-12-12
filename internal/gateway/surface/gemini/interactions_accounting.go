@@ -26,7 +26,7 @@ type snapshotInstaller interface {
 // Terminal observations belong to the original generation. The resource owner
 // serializes competing GETs, cancellations and resumed streams across replicas.
 func (s interactionsSurface) observeInteraction(ctx context.Context, owner, localID, status string, object oif.Value) error {
-	result, err := s.store.ObserveInteraction(ctx, owner, localID, status, terminalEvidence(status, object), s.kernel.Now())
+	result, err := s.store.ObserveInteraction(ctx, owner, localID, status, terminalEvidence(status, object), s.kernel.Entry.Now())
 	if err != nil {
 		return err
 	}
@@ -45,7 +45,7 @@ func terminalEvidence(status string, object oif.Value) usage.AttemptUsage {
 }
 
 func (t turn) recordInteractionUsage(exchange *kernel.PinnedExchange, object oif.Value) {
-	if t.x.ResourceCall() {
+	if t.x.Caller.ResourceCall() {
 		return
 	}
 	observed := interactionUsage(object)

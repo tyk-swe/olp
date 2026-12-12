@@ -64,10 +64,10 @@ func routingPreferences(r *http.Request) (*routing.Preferences, *fault.Error) {
 // noteCostExceeded remembers that a leg this request planned excluded a
 // non-shadow target for its maximum cost; when nothing serves, the refusal is
 // 400 cost_limit_exceeded rather than route-unavailable.
-func (x *Call) noteCostExceeded(plan routing.Plan) {
+func (x *RoutePlan) noteCostExceeded(plan routing.Plan) {
 	for index := range plan.Decisions {
 		if plan.Decisions[index].Reason != nil && *plan.Decisions[index].Reason == "cost_limit_exceeded" && !plan.Decisions[index].Shadow {
-			x.costExcluded = true
+			x.Leg.costExcluded = true
 			return
 		}
 	}
@@ -94,78 +94,78 @@ func selectionError(err error, model string) *fault.Error {
 // prepare resolves the route, lets authorize refuse the caller's use of it in
 // the caller's own terms, and ranks the eligible attempts against the pinned
 // snapshot.
-func (s *Server) prepare(ctx context.Context, x *Call, authorize func(*routing.Route) *fault.Error) *fault.Error {
-	x.mode = "unary"
-	if x.generation.parsed.Stream {
-		x.mode = "streaming"
+func (s *Planner) prepare(ctx context.Context, x *Run, authorize func(*routing.Route) *fault.Error) *fault.Error {
+	x.Input.mode = "unary"
+	if x.model.generation.parsed.Stream {
+		x.Input.mode = "streaming"
 	}
-	route, ok := x.Snapshot().FindRoute(x.generation.parsed.Route)
+	route, ok := x.Snapshot().FindRoute(x.model.generation.parsed.Route)
 	if !ok {
-		return fault.ModelNotFound(x.generation.parsed.Route)
+		return fault.ModelNotFound(x.model.generation.parsed.Route)
 	}
-	x.Route = &route
+	x.Plan.Leg.Route = &route
 	if e := authorize(&route); e != nil {
 		return e
 	}
-	if route.ToolExecution != "gateway" && len(x.generation.approval) > 0 {
+	if route.ToolExecution != "gateway" && len(x.model.generation.approval) > 0 {
 		return fault.PermissionError("tool_approval_invalid", "The workflow approval is invalid or expired.")
 	}
-	if route.ToolExecution == "gateway" && x.Strict() {
+	if route.ToolExecution == "gateway" && x.Plan.Strict() {
 		return fault.InvalidRequest("tool_execution_strict_route", "Gateway tool execution requires a transformed route.", nil)
 	}
-	if route.ToolExecution == "gateway" && !x.generation.toolsetsSelected {
-		x.mirrors = false
-		bounds, callerBounds, bounded, boundErr := workflow.Bounds(route.RunLimits, x.authority.Policy.RunLimits, x.generation.parsed)
+	if route.ToolExecution == "gateway" && !x.model.generation.toolsetsSelected {
+		x.Plan.Budget.mirrors = false
+		bounds, callerBounds, bounded, boundErr := workflow.Bounds(route.RunLimits, x.Caller.authority.Policy.RunLimits, x.model.generation.parsed)
 		if boundErr != nil {
 			return boundErr
 		}
-		x.generation.runLimits = bounds
-		x.generation.callerRunLimits = callerBounds
-		x.generation.parsed = bounded
-		selected, parsed, e := workflow.SelectToolsets(route.Toolsets, x.generation.parsed)
+		x.model.generation.runLimits = bounds
+		x.model.generation.callerRunLimits = callerBounds
+		x.model.generation.parsed = bounded
+		selected, parsed, e := workflow.SelectToolsets(route.Toolsets, x.model.generation.parsed)
 		if e != nil {
 			return e
 		}
-		x.generation.toolsets = selected
-		x.generation.parsed = parsed
-		x.generation.toolsetsSelected = true
+		x.model.generation.toolsets = selected
+		x.model.generation.parsed = parsed
+		x.model.generation.toolsetsSelected = true
 	}
 	if route.ToolExecution == "gateway" && !s.flow.Ready() {
 		return fault.ServerError(http.StatusServiceUnavailable, "tool_execution_unavailable", "Gateway tool execution requires durable accounting and tool services.")
 	}
-	if x.pin != nil {
+	if x.Bindings.pin != nil {
 		if e := s.pinAttempts(ctx, x); e != nil {
 			return e
 		}
 	}
 	// A pinned resource, a continuation and provider state belong to the
 	// route that holds them, so those requests never leave it.
-	x.bind(inferencePlanner, authorize, x.pin != nil || x.generation.continuation != nil || x.providerState)
+	x.bind(inferencePlanner, authorize, x.Bindings.pin != nil || x.model.generation.continuation != nil || x.Bindings.providerState)
 	return s.planNamed(ctx, x)
 }
 
 // planInference plans x.route for an inference request. A selector that
 // delegates moves the request on to its route, which is planned in turn.
-func (s *Server) planInference(ctx context.Context, x *Call) *fault.Error {
-	if x.named().ToolExecution == "gateway" && x.Route.Fidelity.Strict() {
+func (s *Planner) planInference(ctx context.Context, x *Run) *fault.Error {
+	if x.Plan.named().ToolExecution == "gateway" && x.Plan.Leg.Route.Fidelity.Strict() {
 		return fault.InvalidRequest("tool_execution_strict_route", "Gateway tool execution requires a transformed route.", nil)
 	}
 	if e := s.bindGuardrails(ctx, x); e != nil {
 		return e
 	}
-	if x.prompt != nil && x.Route.Fidelity.Strict() {
+	if x.model.prompt != nil && x.Plan.Leg.Route.Fidelity.Strict() {
 		param := "olp_prompt"
 		return fault.InvalidRequest("invalid_prompt", "Published prompts require a transformed route.", &param)
 	}
-	if e := s.CheckRouteFidelity(ctx, x.Route); e != nil {
+	if e := s.CheckRouteFidelity(ctx, x.Plan.Leg.Route); e != nil {
 		return e
 	}
-	if x.Strict() {
-		if x.actor == "playground" {
+	if x.Plan.Strict() {
+		if x.Caller.actor == "playground" {
 			param := "client_contract"
 			return fault.InvalidRequest("state_carrier", "This playground projection does not yet preserve the strict native interaction; use the admitted native API client.", &param)
 		}
-		if x.semanticQueryInvalid {
+		if x.Input.semantics.semanticQueryInvalid {
 			param := "query"
 			return fault.InvalidRequest("invalid_request", "The query must be unambiguous URL-encoded parameters.", &param)
 		}
@@ -176,40 +176,40 @@ func (s *Server) planInference(ctx context.Context, x *Call) *fault.Error {
 	if e := checkTransformedCallerHeaders(x); e != nil {
 		return e
 	}
-	session := s.planning(x, inferencePlanning, x.Route, x.family.Operation(), x.family.Surface(), x.mode)
+	session := s.planning(x, inferencePlanning, x.Plan.Leg.Route, x.Identity.family.Operation(), x.Identity.family.Surface(), x.Input.mode)
 	options := s.selectionOptions(ctx, x)
-	options.Live = x.actor == "api_key" && x.origin == ""
-	options.LazyPrepare = options.Live && !x.costBudgeted(x.authority) && !quota.NeedsCallerTokenEstimate(&x.authority, x.limitRoute())
-	options.Parameters = x.parametersFor(x.generation.parsed)
+	options.Live = x.Caller.actor == "api_key" && x.lineage.origin == ""
+	options.LazyPrepare = options.Live && !x.costBudgeted(x.Caller.authority) && !quota.NeedsCallerTokenEstimate(&x.Caller.authority, x.limitRoute())
+	options.Parameters = x.preparation().parametersFor(x.model.generation.parsed)
 	options.Demand = func(_ routing.Provider, t routing.Target) *routing.TokenDemand {
-		if x.guard.Engine.HasAction(guardrail.Input, guardrail.Redact) || x.guard.Engine.HasAction(guardrail.Input, guardrail.Mask) {
+		if x.Accounting.guard.Engine.HasAction(guardrail.Input, guardrail.Redact) || x.Accounting.guard.Engine.HasAction(guardrail.Input, guardrail.Mask) {
 			return nil
 		}
-		return x.sourceDemand(t.ProviderModel)
+		return x.preparation().sourceDemand(t.ProviderModel)
 	}
 	prepareCandidate := func(p routing.Provider, t routing.Target) (*routing.CandidatePreparation, error) {
 		cfg := p.Connector()
-		if x.named().ToolExecution == "gateway" && !p.SupportsToolCalls(t.ProviderModel, x.family.Surface(), x.mode) {
+		if x.Plan.named().ToolExecution == "gateway" && !p.SupportsToolCalls(t.ProviderModel, x.Identity.family.Surface(), x.Input.mode) {
 			return nil, errors.New("model tool-call capability unavailable")
 		}
 		if p.Network != nil && p.Network.CredentialID != "" && s.Runtime.Eligibility(p.Network.CredentialID) != routing.Eligible {
 			return nil, errors.New("provider network credential unavailable")
 		}
-		if !cfg.Supports(x.family.Operation(), x.family.Surface(), x.mode) {
+		if !cfg.Supports(x.Identity.family.Operation(), x.Identity.family.Surface(), x.Input.mode) {
 			return nil, errors.New("connector capability unavailable")
 		}
-		if x.providerState && !stateQualified(&p, t.ProviderModel, x.family.Operation(), x.mode) {
+		if x.Bindings.providerState && !stateQualified(&p, t.ProviderModel, x.Identity.family.Operation(), x.Input.mode) {
 			session.semantic = errors.New("provider-state capability unavailable")
 			return nil, session.semantic
 		}
-		if !x.Strict() && protocols.StructuredOutputRequested(x.generation.parsed) {
+		if !x.Plan.Strict() && protocols.StructuredOutputRequested(x.model.generation.parsed) {
 			metadata, _ := p.Metadata(t.ProviderModel)
 			if metadata.SupportedParameters == nil || !slices.Contains(*metadata.SupportedParameters, "response_format") {
 				session.semantic = errors.New("model does not declare structured-output support")
 				return nil, session.semantic
 			}
 		}
-		prepared, err := x.prepareCandidate(&p, t.ID, t.ProviderModel)
+		prepared, err := x.preparation().prepareCandidate(&p, t.ID, t.ProviderModel)
 		if err != nil {
 			session.semantic = err
 			return nil, err
@@ -217,25 +217,25 @@ func (s *Server) planInference(ctx context.Context, x *Call) *fault.Error {
 		return prepared, nil
 	}
 	options.Prepare = prepareCandidate
-	options.Preferences = x.legPreferences()
+	options.Preferences = x.Plan.legPreferences()
 	_, _, failure := session.selectPlan(ctx, options)
 	if failure == nil && options.LazyPrepare {
-		x.lazyPrepare = prepareCandidate
+		x.Plan.Leg.lazyPrepare = prepareCandidate
 	}
 	return failure
 }
 
-func checkTransformedCallerHeaders(x *Call) *fault.Error {
-	if x.Strict() || !connectors.HasTransformedCallerHeaders(x.generation.parsed.Family, x.semanticHeaders) {
+func checkTransformedCallerHeaders(x *Run) *fault.Error {
+	if x.Plan.Strict() || !connectors.HasTransformedCallerHeaders(x.model.generation.parsed.Family, x.Input.semantics.semanticHeaders) {
 		return nil
 	}
 	snapshot := x.Snapshot()
-	targets := make([]connectors.Config, 0, len(x.Route.Targets))
-	for _, target := range x.Route.Targets {
+	targets := make([]connectors.Config, 0, len(x.Plan.Leg.Route.Targets))
+	for _, target := range x.Plan.Leg.Route.Targets {
 		provider, _ := snapshot.FindProvider(target.ProviderID)
 		targets = append(targets, provider.Connector())
 	}
-	param, message := connectors.CheckTransformedCallerHeaders(x.generation.parsed.Family, x.semanticHeaders, targets)
+	param, message := connectors.CheckTransformedCallerHeaders(x.model.generation.parsed.Family, x.Input.semantics.semanticHeaders, targets)
 	if param != "" {
 		return fault.InvalidRequest("invalid_request", message, &param)
 	}
@@ -245,42 +245,42 @@ func checkTransformedCallerHeaders(x *Call) *fault.Error {
 // BindAuthority attaches the authenticated caller's authority to x and pins
 // its consumer rate card when the routing inputs are fresh. Stale inputs leave
 // the request unpinned so accounting resolves the card at fact time.
-func (s *Server) BindAuthority(x *Call, authority keyauthority.Authority) {
-	x.authority = authority
-	x.authority.SecretOverlap = nil
-	x.keyID, x.affinity = authority.ID, []byte(authority.ID)
-	x.endUserDigest = authority.EndUserDigest
-	x.budgetGroupID = authority.BudgetGroup.ID
-	x.responseMetadata = authority.Policy.ResponseMetadata
+func (s *Admission) BindAuthority(x *Run, authority keyauthority.Authority) {
+	x.Caller.authority = authority
+	x.Caller.authority.SecretOverlap = nil
+	x.Caller.keyID, x.Plan.Leg.affinity = authority.ID, []byte(authority.ID)
+	x.Caller.endUserDigest = authority.EndUserDigest
+	x.Caller.budgetGroupID = authority.BudgetGroup.ID
+	x.Accounting.responseMetadata = authority.Policy.ResponseMetadata
 	if s.Runtime == nil {
 		return
 	}
 	inputs := s.Runtime.RoutingInputs()
-	x.routingInputs = inputs
+	x.Pricing.routingInputs = inputs
 	if authority.ProjectID != nil && inputs != nil {
 		if revision, known := inputs.RateCardRevision(authority.ProjectID, s.Now()); known {
-			x.cardPinned = true
+			x.Pricing.cardPinned = true
 			if revision != nil {
-				x.cardRev = revision
+				x.Pricing.cardRev = revision
 			}
 		}
 	}
 }
 
-func (s *Server) observeAdmittedGeneration(x *Call, authority keyauthority.Authority) {
+func (s *Admission) observeAdmittedGeneration(x *Run, authority keyauthority.Authority) {
 	if s.observeOverlap != nil && authority.SecretOverlap != nil {
-		s.observeOverlap(authority.ID, *authority.SecretOverlap, x.request.startedAt)
+		s.observeOverlap(authority.ID, *authority.SecretOverlap, x.Identity.startedAt)
 	}
 }
 
-func (s *Server) WorkflowResolver() workflow.ToolRunner {
+func (s *Inference) WorkflowResolver() workflow.ToolRunner {
 	if s == nil || !s.flow.Ready() {
 		return nil
 	}
 	return s.flow.Tools
 }
 
-func (s *Server) InlineMediaLimits() protocols.InlineMediaLimits {
+func (s *Inference) InlineMediaLimits() protocols.InlineMediaLimits {
 	if s == nil {
 		return normalizedInlineMedia(protocols.InlineMediaLimits{})
 	}
@@ -325,7 +325,7 @@ func configuredSink(sink events.Sink, log *slog.Logger) events.Sink {
 	return events.LogSink{Log: log}
 }
 
-func (s *Server) CheckRouteFidelity(ctx context.Context, route *routing.Route) *fault.Error {
+func (s *Planner) CheckRouteFidelity(ctx context.Context, route *routing.Route) *fault.Error {
 	if route.Fidelity.Strict() {
 		if err := s.Runtime.CheckRouteFidelity(ctx, *route); err != nil {
 			return fault.ServerError(http.StatusServiceUnavailable, "route_fidelity_unavailable", "The current strict route contract could not be confirmed. Retry after the gateway refreshes its configuration.")

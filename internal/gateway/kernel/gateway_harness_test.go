@@ -233,7 +233,7 @@ type SurfaceStores struct {
 }
 
 // RegisterGateway is set from assembly_test.go, which may import the assembly while this package may not.
-var RegisterGateway func(*Server, SurfaceStores, *http.ServeMux)
+var RegisterGateway func(Assembly, SurfaceStores, *http.ServeMux)
 
 type harness struct {
 	stores   SurfaceStores
@@ -241,7 +241,7 @@ type harness struct {
 	rt       *fakeRuntime
 	mock     *mock
 	sink     *envelopes
-	gateway  *Server
+	gateway  Assembly
 	server   *httptest.Server
 	keyID    string
 	slotA    string
@@ -530,14 +530,14 @@ func testPinnedTarget(h *harness, index int) *Pin {
 func openTestProbe(t *testing.T, h *harness, provider string) (bool, bool) {
 	t.Helper()
 	now := time.Now()
-	h.gateway.health.Tracker = health.NewTracker(func() time.Time { return now })
+	h.gateway.Services.health.Tracker = health.NewTracker(func() time.Time { return now })
 	for range 30 {
-		_, ready := h.gateway.health.Claim(provider)
+		_, ready := h.gateway.Services.health.Claim(provider)
 		if !ready {
 			now = now.Add(health.CircuitOpenFor + time.Millisecond)
-			return h.gateway.health.Claim(provider)
+			return h.gateway.Services.health.Claim(provider)
 		}
-		h.gateway.health.Record(provider, events.AttemptFact{Class: ClassProtocol}, false)
+		h.gateway.Services.health.Record(provider, events.AttemptFact{Class: ClassProtocol}, false)
 	}
 	t.Fatal("circuit stayed closed after consecutive provider failures")
 	return false, false

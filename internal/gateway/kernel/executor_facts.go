@@ -85,24 +85,24 @@ func (st *attemptState) interrupted(err error) error {
 }
 
 // newFact opens the record of one attempt against one credential slot.
-func (s *Server) newFact(x *Call, a routing.Attempt, slot routing.Slot, ordinal int, pinned ...*routing.Provider) events.AttemptFact {
-	inputs := x.routingInputs
-	if !x.cardPinned && s.Runtime != nil {
+func (s *Settlement) newFact(x *Run, a routing.Attempt, slot routing.Slot, ordinal int, pinned ...*routing.Provider) events.AttemptFact {
+	inputs := x.Pricing.routingInputs
+	if !x.Pricing.cardPinned && s.Runtime != nil {
 		// A retry can outlive the inputs used to plan the request. Resolve
 		// its consumer's card from current inputs and retain it on the fact.
 		inputs = s.Runtime.RoutingInputs()
-		x.routingInputs = inputs
+		x.Pricing.routingInputs = inputs
 	}
 	startedAt := s.Now()
 	fact := s.buildFact(x, a, slot, ordinal, startedAt, inputs, pinned...)
-	x.commitmentsAt = startedAt
-	x.attemptCount, x.attemptVendor = ordinal, a.VendorID
+	x.Pricing.commitmentsAt = startedAt
+	x.Accounting.attemptCount, x.Accounting.attemptVendor = ordinal, a.VendorID
 	return fact
 }
 
-func (s *Server) buildFact(x *Call, a routing.Attempt, slot routing.Slot, ordinal int, startedAt time.Time, inputs *signals.Inputs, pinned ...*routing.Provider) events.AttemptFact {
+func (s *Settlement) buildFact(x *Run, a routing.Attempt, slot routing.Slot, ordinal int, startedAt time.Time, inputs *signals.Inputs, pinned ...*routing.Provider) events.AttemptFact {
 	fact := events.AttemptFact{
-		Prompt:   x.prompt,
+		Prompt:   x.model.prompt,
 		Strategy: a.Strategy, PolicyDigest: a.PolicyDigest, VendorID: a.VendorID, Price: a.Price,
 		Discount:           a.Discount,
 		Ordinal:            ordinal,
@@ -111,15 +111,15 @@ func (s *Server) buildFact(x *Call, a routing.Attempt, slot routing.Slot, ordina
 		ProviderRevisionID: a.ProviderRevisionID,
 		UpstreamModel:      a.UpstreamModel,
 		SlotID:             slot.ID,
-		Mode:               x.mode,
+		Mode:               x.Input.mode,
 		StartedAt:          startedAt,
-		Leg:                x.leg,
-		Selector:           x.selector,
-		Baseline:           x.baseline,
+		Leg:                x.Plan.Leg.leg,
+		Selector:           x.Plan.Leg.selector,
+		Baseline:           x.Plan.Leg.baseline,
 	}
-	fact.Execution = x.sessionDebit.Reference()
-	pricing := callPricing{cardPinned: x.cardPinned, cardRev: x.cardRev, routingInputs: inputs}
-	fact.CardRev, fact.CardPinned = pricing.resolveCardRevision(x.authority.ProjectID, x.Snapshot(), a.ProviderID, x.Route, startedAt)
+	fact.Execution = x.Accounting.sessionDebit.Reference()
+	pricing := Pricing{cardPinned: x.Pricing.cardPinned, cardRev: x.Pricing.cardRev, routingInputs: inputs}
+	fact.CardRev, fact.CardPinned = pricing.resolveCardRevision(x.Caller.authority.ProjectID, x.Snapshot(), a.ProviderID, x.Plan.Leg.Route, startedAt)
 	provider, known := x.Snapshot().LookupProvider(a.ProviderID)
 	source := provider.CredentialSource()
 	if len(pinned) != 0 && pinned[0] != nil {
@@ -138,9 +138,9 @@ func (s *Server) buildFact(x *Call, a routing.Attempt, slot routing.Slot, ordina
 			fact.CommitmentPinned = false
 		}
 	}
-	if known && source == "caller" && x.origin != "probe" {
+	if known && source == "caller" && x.lineage.origin != "probe" {
 		fact.CredentialSource = "caller"
-		fact.BudgetExempt = x.callerCostExempt()
+		fact.BudgetExempt = x.CallerCostExempt()
 	}
 	x.recordEstimate(&fact, a)
 	if slot.CredentialID != nil && fact.CredentialSource != "caller" {
@@ -151,32 +151,32 @@ func (s *Server) buildFact(x *Call, a routing.Attempt, slot routing.Slot, ordina
 	}
 	evidence := x.preparation().attemptEvidence(a)
 	fact.GuardrailDecisions = evidence.guardrails
-	if x.Strict() {
+	if x.Plan.Strict() {
 		fact.Interaction = strictInteractionEvidence(x, a, evidence.planClass)
 	}
 	return fact
 }
 
-func strictInteractionEvidence(x *Call, a routing.Attempt, planClass string) *usage.InteractionEvidence {
+func strictInteractionEvidence(x *Run, a routing.Attempt, planClass string) *usage.InteractionEvidence {
 	native := func() *usage.InteractionEvidence {
 		return &usage.InteractionEvidence{Fidelity: routing.FidelityStrict, PlanClass: "native_identity", UpstreamState: upstream.NotSent, ClientState: usage.ClientUnobserved}
 	}
-	switch x.family {
+	switch x.Identity.family {
 	case wire.GeminiInteractions, wire.GeminiLive:
 		return native()
 	case wire.Realtime:
-		if _, ok := x.Snapshot().RealtimeTemplate(x.Route.Slug, a.TargetID); ok {
+		if _, ok := x.Snapshot().RealtimeTemplate(x.Plan.Leg.Route.Slug, a.TargetID); ok {
 			return native()
 		}
 		return nil
 	case wire.Batch, wire.File, wire.AnthropicFile, wire.AnthropicBatch, wire.GeminiFile, wire.GeminiBatch, wire.CloudBatch:
-		if _, ok := x.Snapshot().DurableTemplate(x.Route.Slug, a.TargetID); ok {
+		if _, ok := x.Snapshot().DurableTemplate(x.Plan.Leg.Route.Slug, a.TargetID); ok {
 			return native()
 		}
 		return nil
 	}
-	if x.strictServing != nil {
-		if _, ok := x.strictServing(a.TargetID); ok {
+	if x.Input.strictServing != nil {
+		if _, ok := x.Input.strictServing(a.TargetID); ok {
 			return native()
 		}
 		return nil
@@ -189,7 +189,7 @@ func strictInteractionEvidence(x *Call, a routing.Attempt, planClass string) *us
 
 // rejectedFact records an attempt a quota refused. Nothing was sent, so the
 // attempt carries no status and cannot have been billed by anyone.
-func (s *Server) rejectedFact(x *Call, a routing.Attempt, slot routing.Slot, ordinal int, rejection *AttemptFailure) events.AttemptFact {
+func (s *Settlement) rejectedFact(x *Run, a routing.Attempt, slot routing.Slot, ordinal int, rejection *AttemptFailure) events.AttemptFact {
 	fact := s.newFact(x, a, slot, ordinal)
 	fact.AdmissionRefused = true
 	fact.Class = rejection.class

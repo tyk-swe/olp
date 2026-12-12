@@ -23,44 +23,44 @@ import (
 )
 
 func (s stateSurface) createBatch(w http.ResponseWriter, r *http.Request) {
-	x, authority, done := s.kernel.StateBegin(w, r, wire.GeminiBatch, true)
-	if done {
+	x, authority, admitted := s.kernel.Entry.StateBegin(w, r, wire.GeminiBatch, true)
+	if !admitted {
 		return
 	}
-	defer s.kernel.Gate.Release(r.Context())
+	defer s.kernel.Entry.Gate.Release(r.Context())
 	requested, body, input, err := s.batchRequest(w, r, x, authority)
 	if err != nil {
-		s.kernel.Refuse(x, w, err)
+		s.kernel.Entry.Refuse(x, w, err)
 		return
 	}
 	p, route, file, err := s.batchPin(r.Context(), x, authority, requested, input)
 	if err != nil {
-		s.kernel.Refuse(x, w, err)
+		s.kernel.Entry.Refuse(x, w, err)
 		return
 	}
-	x.Route = route
+	x.Plan.Leg.Route = route
 	bound, err := bindInputFile(input, file)
 	if err != nil {
-		s.kernel.ReleaseHold(r.Context(), p.Hold)
-		s.kernel.Refuse(x, w, err)
+		s.kernel.Settle.ReleaseHold(r.Context(), p.Hold)
+		s.kernel.Entry.Refuse(x, w, err)
 		return
 	}
-	ctx, cancel := s.kernel.StateDeadline(r.Context(), route)
+	ctx, cancel := s.kernel.Retained.StateDeadline(r.Context(), route)
 	defer cancel()
-	defer s.kernel.ResourceSettle(ctx, x, p)
+	defer s.kernel.Settle.ResourceSettle(ctx, x, p)
 	if err := s.gates(ctx, x, authority, p, route, true); err != nil {
-		s.kernel.Refuse(x, w, err)
+		s.kernel.Entry.Refuse(x, w, err)
 		return
 	}
 	reply, exchange, err := s.submit(ctx, x, authority, p, body, bound, file)
 	if err != nil {
-		s.kernel.Refuse(x, w, err)
+		s.kernel.Entry.Refuse(x, w, err)
 		return
 	}
-	s.kernel.WriteStateJSON(w, x, reply, exchange)
+	s.kernel.Settle.WriteStateJSON(w, x, reply, exchange)
 }
 
-func (s stateSurface) batchRequest(w http.ResponseWriter, r *http.Request, x *kernel.Call, authority keyauthority.Authority) (*routing.Route, []byte, batchInput, *fault.Error) {
+func (s stateSurface) batchRequest(w http.ResponseWriter, r *http.Request, x *kernel.Run, authority keyauthority.Authority) (*routing.Route, []byte, batchInput, *fault.Error) {
 	slug := r.PathValue("model")
 	if header := strings.TrimSpace(r.Header.Get(kernel.StateRouteHeader)); header != "" && header != slug {
 		return nil, nil, batchInput{}, fault.InvalidRequest("invalid_request", "The Gemini batch model path must match X-OLP-Route.", nil)
@@ -98,7 +98,7 @@ func bindInputFile(input batchInput, file *resources.Resource) (batchInput, *fau
 	}, nil
 }
 
-func (s stateSurface) submit(ctx context.Context, x *kernel.Call, authority keyauthority.Authority, p *kernel.Pin, body []byte, input batchInput, file *resources.Resource) ([]byte, *kernel.PinnedExchange, *fault.Error) {
+func (s stateSurface) submit(ctx context.Context, x *kernel.Run, authority keyauthority.Authority, p *kernel.Pin, body []byte, input batchInput, file *resources.Resource) ([]byte, *kernel.PinnedExchange, *fault.Error) {
 	source, sourceErr := oif.ParseJSON(body, oif.Limits{MaxBytes: len(body)})
 	if sourceErr != nil {
 		return nil, nil, fault.InvalidRequest("invalid_request", "The Gemini batch request is invalid.", nil)
@@ -108,7 +108,7 @@ func (s stateSurface) submit(ctx context.Context, x *kernel.Call, authority keya
 	if endpointErr != nil {
 		return nil, nil, fault.ServerError(http.StatusBadGateway, "upstream_error", "The Gemini batch address could not be resolved.")
 	}
-	submission, err := s.pinned.BeginBatch(ctx, s.kernel.BatchAccount(x, p), pinned.BatchIntent{
+	submission, err := s.pinned.BeginBatch(ctx, s.kernel.Retained.BatchAccount(x, p), pinned.BatchIntent{
 		Kind: resources.KindGeminiBatch, Adapter: connectors.BatchGemini, Surface: batches.SurfaceGemini,
 		Operation: wire.LineGeneration, Window: 48 * time.Hour, Expected: input.Expected,
 		Submission: batchSubmission(localInputFile, upstreamFile), Source: source, Body: input.Body, Effective: input.Upstream,
@@ -155,7 +155,7 @@ func batchSubmission(localInputFile, upstreamFile string) batches.Submission {
 	return batches.GeminiFileSubmission{GeminiFile: upstreamFile, LocalInputFileID: localInputFile}
 }
 
-func (s stateSurface) batchPin(ctx context.Context, x *kernel.Call, authority keyauthority.Authority, route *routing.Route, input batchInput) (*kernel.Pin, *routing.Route, *resources.Resource, *fault.Error) {
+func (s stateSurface) batchPin(ctx context.Context, x *kernel.Run, authority keyauthority.Authority, route *routing.Route, input batchInput) (*kernel.Pin, *routing.Route, *resources.Resource, *fault.Error) {
 	if input.LocalFileID == "" {
 		p, err := s.pinned.NativeStatePin(ctx, x, route, "gemini")
 		return p, route, nil, err
@@ -167,7 +167,7 @@ func (s stateSurface) batchPin(ctx context.Context, x *kernel.Call, authority ke
 	if file.RouteSlug != route.Slug {
 		return nil, nil, nil, fault.NotFoundError("not_found", "No Gemini file with this identifier exists for this key.")
 	}
-	p, pinnedRoute, pinErr := s.kernel.ResolveResource(ctx, x, authority, file, "batch", pinned.RetainedNewWork)
+	p, pinnedRoute, pinErr := s.kernel.Retained.ResolveResource(ctx, x, authority, file, "batch", pinned.RetainedNewWork)
 	if pinErr != nil || pinnedRoute == nil || pinnedRoute.Slug != route.Slug {
 		if pinErr != nil && pinErr.Code != "not_found" {
 			return nil, nil, nil, pinErr

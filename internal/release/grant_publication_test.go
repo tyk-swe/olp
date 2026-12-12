@@ -2,7 +2,6 @@ package release
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"io"
 	"log/slog"
@@ -16,7 +15,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/tyk-swe/olp/internal/connectors"
 	"github.com/tyk-swe/olp/internal/connectors/config"
-	"github.com/tyk-swe/olp/internal/guardrails"
+	"github.com/tyk-swe/olp/internal/platform/secrets/store"
 	"github.com/tyk-swe/olp/internal/routing"
 )
 
@@ -110,13 +109,11 @@ func TestSupersededReleaseKeepsGuardrailPluginUntilTheRequestEnds(t *testing.T) 
 	})
 	publish := func(sequence int64, version string) {
 		t.Helper()
-		definition := guardrails.Revision{Type: "plugin", Configuration: json.RawMessage(`{"plugin_id":"sample","plugin_version":"` + version + `"}`), TimeoutMS: 1000, OnError: "fail_closed"}
-		snapshot := &routing.Snapshot{Guardrails: &guardrails.Registry{Definitions: map[string]guardrails.Revision{"sample": definition}}}
-		installed := &Release{Sequence: sequence, snapshot: snapshot.ReadOnly()}
-		if err := manager.loadReleaseGuardrails(t.Context(), nil, snapshot, installed); err != nil {
+		candidate := grantCandidate(sequence, sequence, "credential")
+		if err := manager.prepareDependencies(t.Context(), candidate, []string{version}); err != nil {
 			t.Fatal(err)
 		}
-		publishGrantCandidate(t, manager, &releaseCandidate{release: installed})
+		publishGrantCandidate(t, manager, candidate)
 	}
 	first, second := strings.Repeat("a", 64), strings.Repeat("b", 64)
 	publish(1, first)
@@ -135,4 +132,32 @@ func TestSupersededReleaseKeepsGuardrailPluginUntilTheRequestEnds(t *testing.T) 
 	}
 	runtime.KeepAlive(active)
 	runtime.KeepAlive(manager)
+}
+
+func TestAbandonedCandidateReleasesPluginPinsImmediately(t *testing.T) {
+	var pins atomic.Int64
+	failure := errors.New("plugin unavailable")
+	manager := NewManager(ManagerConfig{PrepareGuardrailPlugin: func(_ context.Context, version string) (func(), error) {
+		if version == "unavailable" {
+			return nil, failure
+		}
+		pins.Add(1)
+		return func() { pins.Add(-1) }, nil
+	}})
+	if err := manager.prepareDependencies(t.Context(), grantCandidate(1, 1, "secret"), []string{"ok", "unavailable"}); !errors.Is(err, failure) || pins.Load() != 0 {
+		t.Fatalf("partial preparation: %v, pins %d", err, pins.Load())
+	}
+	unresolved := grantCandidate(1, 1, "secret")
+	unresolved.release.references = map[string]store.Reference{"credential": externalReference("1")}
+	if err := manager.prepareDependencies(t.Context(), unresolved, []string{"ok"}); !errors.Is(err, ErrCredentialUnavailable) || pins.Load() != 0 {
+		t.Fatalf("unresolved reference: %v, pins %d", err, pins.Load())
+	}
+	stale := grantCandidate(1, 1, "secret")
+	if err := manager.prepareDependencies(t.Context(), stale, []string{"ok"}); err != nil {
+		t.Fatal(err)
+	}
+	publishGrantCandidate(t, manager, grantCandidate(1, 1, "secret"))
+	if publishGrantCandidate(t, manager, stale) || pins.Load() != 0 {
+		t.Fatalf("superseded candidate pins %d", pins.Load())
+	}
 }

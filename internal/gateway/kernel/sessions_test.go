@@ -182,7 +182,7 @@ func runSessionCase(t *testing.T, surface sessionSurface, condition sessionCondi
 			}
 			record.Received = append(record.Received, h.stable(frame))
 			if !condition.upstreamCloses && strings.Contains(string(frame), surface.final) {
-				lastFrame = h.gateway.Now()
+				lastFrame = h.gateway.Entry.Now()
 				_ = conn.Close(websocket.StatusNormalClosure, "")
 				break
 			}
@@ -368,7 +368,7 @@ func TestRealtimeResponseDoneSettlesModalityShares(t *testing.T) {
 func TestHoldSessionExposureSweepsExpired(t *testing.T) {
 	t.Parallel()
 	now := time.Date(2030, time.January, 1, 0, 0, 0, 0, time.UTC)
-	s := (&Core{Now: func() time.Time { return now }}).Server(workflow.Services{})
+	s := &Sessions{flow: &workflow.Engine{Now: func() time.Time { return now }}}
 	s.HoldSessionExposure("live", now.Add(time.Hour))
 	s.HoldSessionExposure("live", now.Add(time.Minute))
 	s.HoldSessionExposure("expired", now.Add(-time.Hour))
@@ -494,18 +494,18 @@ func TestSessionAuthorityReauthenticatesOnceOnBudgetChange(t *testing.T) {
 			},
 		},
 	}
-	h.gateway.delegationAuth = reauth
+	h.gateway.Sessions.delegationAuth = reauth
 	pin := testPinnedTarget(h, 0)
 	route, ok := h.rt.Release().Snapshot().FindRoute(routeSlug)
 	if !ok {
 		t.Fatal("missing test route")
 	}
-	x := &Call{
-		request:      request{release: h.rt.Release()},
-		callIdentity: callIdentity{keyID: h.keyID, authority: authority.Authority{ID: h.keyID, DelegationAgentID: "agent-1"}},
+	x := &Run{
+		Identity: Identity{release: h.rt.Release()},
+		Caller:   Principal{keyID: h.keyID, authority: authority.Authority{ID: h.keyID, DelegationAgentID: "agent-1"}},
 	}
-	x.Route = &route
-	err := h.gateway.SessionAuthority(t.Context(), x, "token", h.keyID, pin)
+	x.Plan.Leg.Route = &route
+	err := h.gateway.Sessions.SessionAuthority(t.Context(), x, "token", h.keyID, pin)
 	if err == nil {
 		t.Fatal("SessionAuthority succeeded with unbounded token limit, want budget error")
 	}
@@ -537,9 +537,9 @@ func TestSessionAuthorityRechecksSharedQuotaOnPinnedModel(t *testing.T) {
 	key.ProjectID = route.ProjectID
 	h.rt.keys[fullKey] = key
 	h.rt.mu.Unlock()
-	x := &Call{request: request{release: release}}
-	x.Route = &route
-	if failure := h.gateway.SessionAuthority(t.Context(), x, fullKey, h.keyID, pin); failure != nil {
+	x := &Run{Identity: Identity{release: release}}
+	x.Plan.Leg.Route = &route
+	if failure := h.gateway.Sessions.SessionAuthority(t.Context(), x, fullKey, h.keyID, pin); failure != nil {
 		t.Fatal(failure)
 	}
 	h.republish(func(snapshot *routing.Snapshot, _, _ routing.Provider) {
@@ -547,7 +547,7 @@ func TestSessionAuthorityRechecksSharedQuotaOnPinnedModel(t *testing.T) {
 		provider.SharedTokenQuotas = []routing.SharedTokenQuota{{Model: pin.Model, Group: "session", TokensPerMinute: 100}}
 		snapshot.Providers[provider.ID] = provider
 	})
-	if failure := h.gateway.SessionAuthority(t.Context(), x, fullKey, h.keyID, pin); failure == nil || failure.Code != "unbounded_work_budget" {
+	if failure := h.gateway.Sessions.SessionAuthority(t.Context(), x, fullKey, h.keyID, pin); failure == nil || failure.Code != "unbounded_work_budget" {
 		t.Fatalf("session renewal = %v, want unbounded_work_budget", failure)
 	}
 }

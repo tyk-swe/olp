@@ -14,8 +14,8 @@ import (
 )
 
 type SingleTarget struct {
-	server   *Server
-	call     *Call
+	server   *Executor
+	call     *Run
 	Attempt  routing.Attempt
 	provider *routing.Provider
 	slots    []routing.Slot
@@ -27,18 +27,18 @@ type SingleAttempt struct {
 	Slot   routing.Slot
 }
 
-func (s *Server) FirstPlannedTarget(x *Call) (SingleTarget, *fault.Error) {
-	attempt := x.attempts[0]
-	provider, ok := x.request.release.Snapshot().FindProvider(attempt.ProviderID)
+func (s *Executor) FirstPlannedTarget(x *Run) (SingleTarget, *fault.Error) {
+	attempt := x.Plan.Leg.attempts[0]
+	provider, ok := x.Identity.release.Snapshot().FindProvider(attempt.ProviderID)
 	if !ok {
-		return SingleTarget{}, fault.ServerError(http.StatusServiceUnavailable, "upstream_unavailable", "No provider is currently able to serve `"+x.Route.Slug+"`.")
+		return SingleTarget{}, fault.ServerError(http.StatusServiceUnavailable, "upstream_unavailable", "No provider is currently able to serve `"+x.Plan.Leg.Route.Slug+"`.")
 	}
-	if e := x.checkCallerTarget(&provider, attempt.UpstreamModel); e != nil {
+	if e := x.CheckCallerTarget(&provider, attempt.UpstreamModel); e != nil {
 		return SingleTarget{}, e
 	}
 	slots := s.slots(x, attempt, &provider)
 	if len(slots) == 0 {
-		return SingleTarget{}, fault.ServerError(http.StatusServiceUnavailable, "upstream_unavailable", "No provider credential is currently able to serve `"+x.Route.Slug+"`.")
+		return SingleTarget{}, fault.ServerError(http.StatusServiceUnavailable, "upstream_unavailable", "No provider credential is currently able to serve `"+x.Plan.Leg.Route.Slug+"`.")
 	}
 	return SingleTarget{server: s, call: x, Attempt: attempt, provider: &provider, slots: slots}, nil
 }
@@ -49,7 +49,7 @@ func (target SingleTarget) Admit(ctx context.Context, demand quota.TokenDemand, 
 	unmeterable := false
 	var last *AttemptFailure
 	for _, slot := range target.slots {
-		if used >= x.budget || ctx.Err() != nil {
+		if used >= x.Plan.Leg.budget || ctx.Err() != nil {
 			break
 		}
 		gate := s.gateAttempt(ctx, x, target.Attempt, target.provider, &slot, demand, deadline)
@@ -60,7 +60,7 @@ func (target SingleTarget) Admit(ctx context.Context, demand quota.TokenDemand, 
 			return nil, singleAdmissionError(ctx, x, last, unmeterable)
 		case gateRejected:
 			used++
-			x.facts = append(x.facts, s.rejectedFact(x, target.Attempt, slot, used, gate.rejection))
+			x.Accounting.facts = append(x.Accounting.facts, s.settle.rejectedFact(x, target.Attempt, slot, used, gate.rejection))
 			last = gate.rejection
 			if gate.rejection.quota == quota.Connection || gate.rejection.quota == quota.Route {
 				return nil, singleAdmissionError(ctx, x, last, unmeterable)
@@ -77,7 +77,7 @@ func (target SingleTarget) Admit(ctx context.Context, demand quota.TokenDemand, 
 	return nil, singleAdmissionError(ctx, x, last, unmeterable)
 }
 
-func singleAdmissionError(ctx context.Context, x *Call, last *AttemptFailure, unmeterable bool) *fault.Error {
+func singleAdmissionError(ctx context.Context, x *Run, last *AttemptFailure, unmeterable bool) *fault.Error {
 	switch {
 	case ctx.Err() != nil && errors.Is(context.Cause(ctx), context.DeadlineExceeded):
 		return (&AttemptFailure{class: ClassTimeout}).Fault()
@@ -88,60 +88,60 @@ func singleAdmissionError(ctx context.Context, x *Call, last *AttemptFailure, un
 	case unmeterable:
 		return quota.LimitsUnavailable()
 	}
-	return fault.ServerError(http.StatusServiceUnavailable, "upstream_unavailable", "No provider credential is currently able to serve `"+x.Route.Slug+"`.")
+	return fault.ServerError(http.StatusServiceUnavailable, "upstream_unavailable", "No provider credential is currently able to serve `"+x.Plan.Leg.Route.Slug+"`.")
 }
 
 func (a *SingleAttempt) Settle(ctx context.Context) {
 	x := a.target.call
-	a.hold.settle(ctx, x.dispatched, totalUsage(x.settledTokens()))
+	a.hold.settle(ctx, x.Accounting.dispatched, totalUsage(x.settledTokens()))
 }
 
 func (a *SingleAttempt) Release(ctx context.Context) {
-	a.target.server.ReleaseHold(ctx, a.hold)
+	a.target.server.settle.ReleaseHold(ctx, a.hold)
 }
 
 func ExecuteSingle[T any](a *SingleAttempt, dispatch func(routing.Attempt, *routing.Provider, routing.Slot, events.AttemptFact) (events.AttemptFact, T, *AttemptFailure)) (T, *AttemptFailure) {
 	target := a.target
 	s, x := target.server, target.call
-	planned := s.newFact(x, target.Attempt, a.Slot, len(x.facts)+1)
+	planned := s.settle.newFact(x, target.Attempt, a.Slot, len(x.Accounting.facts)+1)
 	planned.Budgets = a.hold.budgets
 	fact, result, failure := dispatch(target.Attempt, target.provider, a.Slot, planned)
-	x.dispatched = failure == nil || failure.dispatched
-	if x.dispatched {
-		x.holds.Spend(a.hold.budgets, x.attemptBounds(target.Attempt))
+	x.Accounting.dispatched = failure == nil || failure.dispatched
+	if x.Accounting.dispatched {
+		x.Accounting.holds.Spend(a.hold.budgets, x.attemptBounds(target.Attempt))
 	}
-	x.facts = append(x.facts, fact)
+	x.Accounting.facts = append(x.Accounting.facts, fact)
 	s.health.Record(target.provider.ID, fact, a.hold.probed)
 	return result, failure
 }
 
-func (s *Server) RecordProviderHealth(providerID string, fact events.AttemptFact, probed bool) {
+func (s *Executor) RecordProviderHealth(providerID string, fact events.AttemptFact, probed bool) {
 	s.health.Record(providerID, fact, probed)
 }
 
 type BoundTarget struct {
-	server   *Server
-	call     *Call
+	server   *Executor
+	call     *Run
 	Target   routing.Target
 	Provider routing.Provider
 	attempt  routing.Attempt
 }
 
-func (s *Server) SelectBoundTarget(ctx context.Context, x *Call, operation, surface, mode string) (BoundTarget, *fault.Error) {
-	target := x.Route.Targets[0]
+func (s *Executor) SelectBoundTarget(ctx context.Context, x *Run, operation, surface, mode string) (BoundTarget, *fault.Error) {
+	target := x.Plan.Leg.Route.Targets[0]
 	provider, ok := x.Snapshot().FindProvider(target.ProviderID)
 	if !ok || !provider.Enabled {
 		return BoundTarget{}, fault.ServerError(http.StatusServiceUnavailable, "upstream_unavailable", "The bound connection is unavailable.")
 	}
-	options := s.selectionOptions(ctx, x)
+	options := s.plan.selectionOptions(ctx, x)
 	options.CheckSlots = false
-	plan, planErr := routing.Select(x.Snapshot(), x.Route.Slug, operation, surface, mode, x.affinity, options)
+	plan, planErr := routing.Select(x.Snapshot(), x.Plan.Leg.Route.Slug, operation, surface, mode, x.Plan.Leg.affinity, options)
 	if planErr != nil {
-		return BoundTarget{}, selectionError(planErr, x.Route.Slug)
+		return BoundTarget{}, selectionError(planErr, x.Plan.Leg.Route.Slug)
 	}
 	i := slices.IndexFunc(plan.Attempts, func(planned routing.Attempt) bool { return planned.TargetID == target.ID })
 	if i < 0 {
-		return BoundTarget{}, selectionError(&routing.SelectionError{Code: routing.NoEligibleTargets}, x.Route.Slug)
+		return BoundTarget{}, selectionError(&routing.SelectionError{Code: routing.NoEligibleTargets}, x.Plan.Leg.Route.Slug)
 	}
 	return BoundTarget{server: s, call: x, Target: target, Provider: provider, attempt: plan.Attempts[i]}, nil
 }
@@ -155,7 +155,7 @@ func (b BoundTarget) Admit(ctx context.Context, demand quota.TokenDemand, deadli
 		case gateAdmitted:
 			return &BoundAttempt{target: b, slot: candidate, hold: gate.hold}, nil
 		case gateRejected:
-			x.facts = append(x.facts, s.rejectedFact(x, b.attempt, candidate, 1, gate.rejection))
+			x.Accounting.facts = append(x.Accounting.facts, s.settle.rejectedFact(x, b.attempt, candidate, 1, gate.rejection))
 			return nil, gate.rejection.Fault()
 		case gateExpired:
 			return nil, ClassFailure(ClassTimeout)
@@ -173,7 +173,7 @@ func (b BoundTarget) admitWithoutSlot(unmeterable bool) (*BoundAttempt, *fault.E
 		return nil, quota.LimitsUnavailable()
 	}
 	if len(b.Provider.Slots) > 0 {
-		return nil, fault.ServerError(http.StatusServiceUnavailable, "upstream_unavailable", "No credential slot is currently able to serve `"+b.call.Route.Slug+"`.")
+		return nil, fault.ServerError(http.StatusServiceUnavailable, "upstream_unavailable", "No credential slot is currently able to serve `"+b.call.Plan.Leg.Route.Slug+"`.")
 	}
 	return &BoundAttempt{target: b}, nil
 }
@@ -186,38 +186,38 @@ type BoundAttempt struct {
 
 func (b *BoundAttempt) Settle(ctx context.Context, settled *int64) {
 	s, x := b.target.server, b.target.call
-	if x.dispatched && b.hold != nil {
-		x.holds.Spend(b.hold.budgets, x.attemptBounds(b.target.attempt))
+	if x.Accounting.dispatched && b.hold != nil {
+		x.Accounting.holds.Spend(b.hold.budgets, x.attemptBounds(b.target.attempt))
 	}
-	s.SettleSessionHold(ctx, x, b.hold, settled)
+	s.sessions.SettleSessionHold(ctx, x, b.hold, settled)
 }
 
 func (b *BoundAttempt) Begin(ctx context.Context, req *http.Request, body []byte) (*http.Client, *events.AttemptFact, *fault.Error) {
 	target := b.target
 	s, x := target.server, target.call
 	deadline, _ := ctx.Deadline()
-	if e := s.reserveSessionCost(ctx, x, x.authority, target.attempt, time.Until(deadline)); e != nil {
+	if e := s.plan.reserveSessionCost(ctx, x, x.Caller.authority, target.attempt, time.Until(deadline)); e != nil {
 		return nil, nil, e
 	}
-	fact := s.newFact(x, target.attempt, b.slot, 1, &target.Provider)
+	fact := s.settle.newFact(x, target.attempt, b.slot, 1, &target.Provider)
 	fact.Mode = "unary"
 	fact.PricingPinned = target.attempt.Price != nil
 	if b.hold != nil {
 		fact.Budgets = b.hold.budgets
 	}
-	x.facts = append(x.facts, fact)
-	recorded := &x.facts[len(x.facts)-1]
-	if err := s.applySlotCredential(ctx, x, req, target.Provider.Connector(), b.slot, body, &target.Provider, target.Target.ProviderModel); err != nil {
+	x.Accounting.facts = append(x.Accounting.facts, fact)
+	recorded := &x.Accounting.facts[len(x.Accounting.facts)-1]
+	if err := s.services.applySlotCredential(ctx, x, req, target.Provider.Connector(), b.slot, body, &target.Provider, target.Target.ProviderModel); err != nil {
 		recorded.Class, recorded.Duration = ClassCredential, s.Now().Sub(recorded.StartedAt)
 		recorded.RecordEvidence(false)
 		return nil, recorded, fault.ServerError(http.StatusBadGateway, "upstream_error", "The bound credential could not be applied.")
 	}
-	client, err := s.providerClient(ctx, x.request.release, &target.Provider, b.slot)
+	client, err := s.services.providerClient(ctx, x.Identity.release, &target.Provider, b.slot)
 	if err != nil {
 		recorded.Class, recorded.Duration = ClassCredential, s.Now().Sub(recorded.StartedAt)
 		recorded.RecordEvidence(false)
 		return nil, recorded, fault.ServerError(http.StatusBadGateway, "upstream_error", "The bound connection could not be reached.")
 	}
-	x.dispatched = true
+	x.Accounting.dispatched = true
 	return client, recorded, nil
 }

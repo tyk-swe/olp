@@ -153,7 +153,7 @@ func TestPassthroughClassifiesResponseFailuresAfterCancellation(t *testing.T) {
 			snapshot := pinned.Snapshot()
 			route, _ := snapshot.FindRoute(routeSlug)
 			provider, _ := snapshot.FindProvider(route.Targets[0].ProviderID)
-			client, err := h.gateway.providerClient(t.Context(), pinned, &provider, provider.Slots[0])
+			client, err := h.gateway.Services.providerClient(t.Context(), pinned, &provider, provider.Slots[0])
 			if err != nil {
 				t.Fatal(err)
 			}

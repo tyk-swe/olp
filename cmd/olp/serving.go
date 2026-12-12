@@ -72,7 +72,8 @@ type agentPlane struct {
 }
 
 type serving struct {
-	gateway      *kernel.Server
+	gateway      *kernel.Services
+	inference    *kernel.Inference
 	guardrails   guardeval.Evaluator
 	prober       *probes.Prober
 	accounting   *delivery.Delivery
@@ -89,18 +90,18 @@ func newServing(f foundation) (serving, error) {
 	plane := f.agentPlane()
 	overlaps := f.overlapRecorder()
 	surfaces := f.inferenceStores()
-	core := f.baseGateway(assembly, accounting, overlaps, surfaces.ResourceStores)
-	evaluator := core.GuardrailEvaluator()
-	inference, err := f.inference(plane, evaluator)
+	var evaluator guardeval.Evaluator
+	inference, err := f.inference(plane, &evaluator)
 	if err != nil {
 		return serving{}, err
 	}
-	gw := core.Server(inference.workflow)
+	gw := f.baseGateway(assembly, accounting, overlaps, surfaces.ResourceStores, inference.workflow)
+	evaluator = gw.Inference.GuardrailEvaluator()
 	var traceMetrics *traces.Metrics
 	if c.Mode.Inference() && assembly.traces != nil {
 		traceMetrics = assembly.traces.Metrics
 	}
-	built := serving{gateway: gw, guardrails: evaluator, prober: f.prober(assembly, accounting), accounting: accounting, overlaps: overlaps, agents: plane, monitor: inference.monitor, traceMetrics: traceMetrics}
+	built := serving{gateway: gw.Services, inference: gw.Inference, guardrails: evaluator, prober: f.prober(assembly, accounting), accounting: accounting, overlaps: overlaps, agents: plane, monitor: inference.monitor, traceMetrics: traceMetrics}
 	if c.Mode.Inference() {
 		gateway.Register(gw, f.public, surfaces, &media.Deps{
 			Transport: f.media.transport,
@@ -108,7 +109,7 @@ func newServing(f foundation) (serving, error) {
 			Store:     jobs.NewStore(stores.pool),
 		}, assembly.traces)
 		if stores.pool != nil {
-			gateway.RegisterCode(gw, f.public, &code.Services{
+			gateway.RegisterCode(gw.Entry, gw.Services, f.public, &code.Services{
 				Ledger:     codesessions.New(stores.pool),
 				Authorizer: &accounts.Authorizer{Pool: stores.pool, Credentials: f.core.rt, Plugins: f.core.pluginHost},
 			})
@@ -124,11 +125,12 @@ func (f foundation) overlapRecorder() *keys.OverlapRecorder {
 	return keys.NewOverlapRecorder(f.stores.pool, f.log)
 }
 
-func (f foundation) baseGateway(assembly gatewayAssembly, accounting *delivery.Delivery, overlaps *keys.OverlapRecorder, stores kernel.ResourceStores) *kernel.Core {
+func (f foundation) baseGateway(assembly gatewayAssembly, accounting *delivery.Delivery, overlaps *keys.OverlapRecorder, stores kernel.ResourceStores, workflows workflow.Services) kernel.Assembly {
 	if !f.config.Mode.Management() && !f.config.Mode.Inference() {
-		return nil
+		return kernel.Assembly{}
 	}
 	deps := assembly.deps
+	deps.Workflows = workflows
 	if f.config.Mode.Inference() {
 		deps.Stores = stores
 		deps.Capture = f.core.capturer
@@ -137,7 +139,7 @@ func (f foundation) baseGateway(assembly gatewayAssembly, accounting *delivery.D
 		}
 	}
 	accounted := f.accounted(deps, accounting)
-	return kernel.NewCore(accounted, assembly.config)
+	return kernel.New(accounted, assembly.config)
 }
 
 func (f foundation) prober(assembly gatewayAssembly, accounting *delivery.Delivery) *probes.Prober {
@@ -145,7 +147,8 @@ func (f foundation) prober(assembly gatewayAssembly, accounting *delivery.Delive
 		return nil
 	}
 	deps := f.accounted(assembly.probeDeps, accounting)
-	return &probes.Prober{Kernel: kernel.New(deps, assembly.probeConfig), Runtime: deps.Runtime, Admission: deps.Admission}
+	probe := kernel.New(deps, assembly.probeConfig).Inference
+	return &probes.Prober{Generate: probe.ProbeGeneration, Now: probe.Now, Log: probe.Log, Runtime: deps.Runtime, Admission: deps.Admission}
 }
 
 func (f foundation) agentPlane() agentPlane {
@@ -181,7 +184,7 @@ type inferencePlane struct {
 	monitor  *agents.TaskMonitor
 }
 
-func (f foundation) inference(plane agentPlane, evaluator guardeval.Evaluator) (inferencePlane, error) {
+func (f foundation) inference(plane agentPlane, evaluator *guardeval.Evaluator) (inferencePlane, error) {
 	c, stores, core := f.config, f.stores, f.core
 	if !c.Mode.Inference() {
 		return inferencePlane{}, nil

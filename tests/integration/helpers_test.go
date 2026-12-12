@@ -108,10 +108,11 @@ func (f usageFixture) event(attempts ...usage.Attempt) *usage.Event {
 }
 
 type apiResult struct {
-	status   int
-	etag     string
-	location string
-	body     []byte
+	retryAfter string
+	status     int
+	etag       string
+	location   string
+	body       []byte
 }
 
 func expectStatus(t *testing.T, step string, got apiResult, want int) apiResult {
@@ -284,10 +285,11 @@ func (c *managementClient) tryCall(ctx context.Context, method, path, ifMatch, b
 		return apiResult{}, err
 	}
 	return apiResult{
-		status:   response.StatusCode,
-		etag:     response.Header.Get("ETag"),
-		location: response.Header.Get("Location"),
-		body:     raw,
+		status:     response.StatusCode,
+		retryAfter: response.Header.Get("Retry-After"),
+		etag:       response.Header.Get("ETag"),
+		location:   response.Header.Get("Location"),
+		body:       raw,
 	}, nil
 }
 
