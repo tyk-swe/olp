@@ -17,6 +17,7 @@
     manualModelNames = $bindable(),
     error,
     busy,
+    needsInventoryRefresh,
     onDiscover,
     onDeclareModels
   }: {
@@ -25,12 +26,13 @@
     manualModelNames: string;
     error?: string;
     busy: string;
+    needsInventoryRefresh: boolean;
     onDiscover: () => void | Promise<void>;
     onDeclareModels: () => void | Promise<void>;
   } = $props();
 
   let stage = $state<HTMLElement>();
-  const disabled = $derived(Boolean(busy));
+  const disabled = $derived(Boolean(busy) || needsInventoryRefresh);
   const profiles = createQuery(providerQueries.profiles);
   // A plugin profile without model discovery has no upstream model list: the
   // operator declares models and each is certified.
@@ -80,6 +82,9 @@
       The connector calls the upstream model-list API with the stored identity. Discovered models stay disabled until
       their capabilities are certified and reviewed.
     </p>
+    {#if needsInventoryRefresh}<p>
+        Discovery finished. Retry the model inventory below before discovering or adding models.
+      </p>{/if}
     <Button variant="primary" onclick={onDiscover} busy={busy === 'discover'} {disabled}>
       {busy === 'discover' ? 'Discovering…' : 'Discover upstream models'}
     </Button>

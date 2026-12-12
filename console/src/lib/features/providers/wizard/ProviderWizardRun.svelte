@@ -117,6 +117,7 @@
         bind:manualModelNames={models.manualNames}
         error={operation.fieldErrors.manualModelNames}
         busy={wizard.busy}
+        needsInventoryRefresh={models.needsInventoryRefresh}
         onDiscover={models.discover}
         onDeclareModels={models.declare}
       />
