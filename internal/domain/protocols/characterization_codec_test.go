@@ -9,6 +9,7 @@ import (
 
 	"github.com/tyk-swe/olp/internal/domain/protocols"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
+	"github.com/tyk-swe/olp/tests/harness/golden"
 )
 
 const toolSchema = `{"type":"object","properties":{"city":{"type":"string"}},"required":["city"]}`
@@ -114,9 +115,9 @@ func sameOperation(source wire.Format, targets []wire.Format) []wire.Format {
 
 func TestRequestCodecMatrix(t *testing.T) {
 	t.Parallel()
-	var cases []goldenCase
+	var cases []golden.Case
 	for _, fixture := range requestFixtures {
-		cases = append(cases, goldenCase{name: fixture.name() + " parsed", run: func(*testing.T) any {
+		cases = append(cases, golden.Case{Name: fixture.name() + " parsed", Run: func(*testing.T) any {
 			request, err := parseFixture(fixture.format, fixture.body)
 			if err != nil {
 				return parsedRequest{Error: classify(err)}
@@ -125,12 +126,12 @@ func TestRequestCodecMatrix(t *testing.T) {
 		}})
 		rows := newMatrix(preferred(fixture.format, sameOperation(fixture.format, fixture.reachable(t))), fixture.outcome)
 		for _, target := range rows.stored {
-			cases = append(cases, goldenCase{name: fixture.name() + " to " + string(target), run: func(*testing.T) any {
+			cases = append(cases, golden.Case{Name: fixture.name() + " to " + string(target), Run: func(*testing.T) any {
 				return rows.row(target)
 			}})
 		}
 	}
-	checkGolden(t, "testdata/request_codec.golden.json", cases)
+	golden.Check(t, "testdata/request_codec.golden.json", cases)
 }
 
 func TestRequestsAreRefusedAcrossOperations(t *testing.T) {
@@ -225,17 +226,17 @@ func (f responseFixture) projects(target wire.Format) bool {
 
 func TestResponseCodecMatrix(t *testing.T) {
 	t.Parallel()
-	var cases []goldenCase
+	var cases []golden.Case
 	for _, fixture := range responseFixtures {
 		all := formats(t)
 		others := slices.DeleteFunc(slices.Clone(all), fixture.projects)
 		rows := newMatrix(preferred(fixture.format, slices.DeleteFunc(slices.Clone(all), func(target wire.Format) bool { return !fixture.projects(target) })), fixture.outcome)
 		for _, target := range rows.stored {
-			cases = append(cases, goldenCase{name: fixture.name(string(target)), run: func(*testing.T) any {
+			cases = append(cases, golden.Case{Name: fixture.name(string(target)), Run: func(*testing.T) any {
 				return rows.row(target)
 			}})
 		}
-		cases = append(cases, goldenCase{name: fixture.name("any other operation"), run: func(t *testing.T) any {
+		cases = append(cases, golden.Case{Name: fixture.name("any other operation"), Run: func(t *testing.T) any {
 			first := rows.row(others[0])
 			for _, target := range others[1:] {
 				if other := rows.row(target); !reflect.DeepEqual(first, other) {
@@ -245,5 +246,5 @@ func TestResponseCodecMatrix(t *testing.T) {
 			return first
 		}})
 	}
-	checkGolden(t, "testdata/response_codec.golden.json", cases)
+	golden.Check(t, "testdata/response_codec.golden.json", cases)
 }

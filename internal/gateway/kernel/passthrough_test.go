@@ -10,6 +10,7 @@ import (
 	"testing/iotest"
 
 	"github.com/tyk-swe/olp/internal/routing"
+	"github.com/tyk-swe/olp/tests/harness/golden"
 	"github.com/tyk-swe/olp/tests/harness/upstream"
 )
 
@@ -126,11 +127,11 @@ func runPassthroughCase(t *testing.T, c passthroughCase) passthroughRecord {
 }
 
 func TestPassthroughGolden(t *testing.T) {
-	cases := []goldenCase{}
+	cases := []golden.Case{}
 	for _, c := range passthroughCases() {
-		cases = append(cases, goldenCase{c.name, func(t *testing.T) any { return runPassthroughCase(t, c) }})
+		cases = append(cases, golden.Case{Name: c.name, Run: func(t *testing.T) any { return runPassthroughCase(t, c) }})
 	}
-	checkGolden(t, passthroughGolden, cases)
+	golden.Check(t, passthroughGolden, cases)
 }
 
 func TestPassthroughClassifiesResponseFailuresAfterCancellation(t *testing.T) {

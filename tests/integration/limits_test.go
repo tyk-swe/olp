@@ -438,7 +438,7 @@ func TestOrganizationBudgetCountsProjectSpendOnlyAfterCommittedAssignment(t *tes
 		t.Fatal(err)
 	}
 	principal := authz.Principal{Kind: "user", User: authz.User{ID: f.ownerID, Role: "owner", Active: true, AccessScope: "global"}, AllProjects: true}
-	place := project.Applier([]project.Project{{Name: f.projectID, Organization: new(orgName)}})
+	place := project.PlacementApplier([]project.Project{{Name: f.projectID, Organization: new(orgName)}})
 	apply := func(ctx context.Context, tx pgx.Tx, p authz.Principal) error {
 		changes, err := place(ctx, tx, p)
 		if err != nil {
@@ -512,12 +512,6 @@ func TestCostBudgetCountsHeldEstimatesAndSettledActuals(t *testing.T) {
 	}
 }
 
-type stubLedgerInstaller struct{}
-
-func (stubLedgerInstaller) InstallSnapshot(context.Context, limits.Snapshot) (limits.Installed, error) {
-	return limits.Installed{}, nil
-}
-
 func TestLedgerLeaderLiftsStatementTimeout(t *testing.T) {
 	t.Parallel()
 	const poolTimeout = 100 * time.Millisecond
@@ -548,9 +542,10 @@ func TestLedgerLeaderLiftsStatementTimeout(t *testing.T) {
 	if _, err := blocker.Exec(t.Context(), `LOCK TABLE olp.api_keys IN ACCESS EXCLUSIVE MODE`); err != nil {
 		t.Fatal(err)
 	}
+	installer := admission.NewDurable(newRunner(t), nil)
 	reconciled := make(chan error, 1)
 	go func() {
-		_, err := leader.Reconcile(context.WithoutCancel(t.Context()), stubLedgerInstaller{}, time.Now())
+		_, err := leader.Reconcile(context.WithoutCancel(t.Context()), installer, time.Now())
 		reconciled <- err
 	}()
 	select {

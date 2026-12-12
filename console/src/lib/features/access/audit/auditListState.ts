@@ -2,7 +2,6 @@ import type { AuditEvent, AuditFilters } from '#lib/features/access/audit/api.js
 import { AUDIT_PAGE_SIZE } from '#lib/management/pageSizes.js';
 import { filteredUrlList } from '#lib/listing/filteredUrlList.js';
 import { preservedTime, rangeProblem, timeProblem, uuidProblem } from '#lib/listing/filters.js';
-import type { FilteredListState } from '#lib/listing/pagination.js';
 
 export type AuditForm = {
   action: string;
@@ -15,7 +14,6 @@ export type AuditForm = {
 };
 
 export type AuditQuery = Omit<AuditFilters, 'cursor'>;
-export type AuditListState = FilteredListState<AuditForm, AuditQuery>;
 
 const params = {
   action: 'action',
@@ -70,13 +68,7 @@ const auditUrlList = filteredUrlList<AuditForm, AuditQuery>({
   problem: auditProblem
 });
 
-export const {
-  list: auditList,
-  readForm: readAuditForm,
-  state: auditState,
-  search: auditSearch,
-  url: auditUrl
-} = auditUrlList;
+export const { readForm: readAuditForm, search: auditSearch, url: auditUrl } = auditUrlList;
 
 type AuditActor = Pick<AuditEvent, 'actor_type'> &
   Partial<Pick<AuditEvent, 'actor_label' | 'actor_user_id' | 'actor_management_token_id'>>;

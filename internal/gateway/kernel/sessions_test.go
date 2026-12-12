@@ -22,6 +22,7 @@ import (
 	"github.com/tyk-swe/olp/internal/routing"
 	"github.com/tyk-swe/olp/internal/usage"
 	"github.com/tyk-swe/olp/internal/usage/rates"
+	"github.com/tyk-swe/olp/tests/harness/golden"
 	"github.com/tyk-swe/olp/tests/harness/money"
 )
 
@@ -218,13 +219,13 @@ func closeReason(err error) string {
 
 func TestSessionsGolden(t *testing.T) {
 	conditions := []sessionCondition{{name: "client closes"}, {name: "upstream closes", upstreamCloses: true}, {name: "limits unavailable", limited: true}}
-	cases := []goldenCase{}
+	cases := []golden.Case{}
 	for _, surface := range sessionSurfaces() {
 		for _, condition := range conditions {
-			cases = append(cases, goldenCase{surface.name + ", " + condition.name, func(t *testing.T) any { return runSessionCase(t, surface, condition) }})
+			cases = append(cases, golden.Case{Name: surface.name + ", " + condition.name, Run: func(t *testing.T) any { return runSessionCase(t, surface, condition) }})
 		}
 	}
-	checkGolden(t, sessionGolden, cases)
+	golden.Check(t, sessionGolden, cases)
 }
 
 func TestVertexNativeVideoUsage(t *testing.T) {

@@ -8,6 +8,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/protocols"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
+	"github.com/tyk-swe/olp/tests/harness/golden"
 )
 
 var streamTargets = []wire.Format{wire.Chat, wire.Completions, wire.Responses, wire.Anthropic, wire.Gemini, wire.GeminiStream, wire.Bedrock, wire.MistralFIM, wire.CohereChat}
@@ -65,7 +66,7 @@ func runStream(source, target wire.Format, body []byte, includeUsage bool) (stre
 
 func TestStreamTranslationMatrix(t *testing.T) {
 	t.Parallel()
-	var cases []goldenCase
+	var cases []golden.Case
 	for _, source := range streamSources() {
 		for _, scenario := range source.scenarios {
 			rows := newMatrix(preferred(source.format, streamTargets), func(target wire.Format) (any, bool) {
@@ -73,37 +74,37 @@ func TestStreamTranslationMatrix(t *testing.T) {
 				return outcome, outcome.Error == nil
 			})
 			for _, target := range rows.stored {
-				cases = append(cases, goldenCase{name: string(source.format) + " to " + string(target) + ", " + scenario.name, run: func(*testing.T) any {
+				cases = append(cases, golden.Case{Name: string(source.format) + " to " + string(target) + ", " + scenario.name, Run: func(*testing.T) any {
 					return rows.row(target)
 				}})
 			}
 		}
 		for _, target := range []wire.Format{wire.Chat, wire.Completions} {
 			scenario := source.scenarios[0]
-			cases = append(cases, goldenCase{name: string(source.format) + " to " + string(target) + ", " + scenario.name + ", usage not requested", run: func(*testing.T) any {
+			cases = append(cases, golden.Case{Name: string(source.format) + " to " + string(target) + ", " + scenario.name + ", usage not requested", Run: func(*testing.T) any {
 				outcome, _ := runStream(source.format, target, scenario.body, false)
 				return outcome
 			}})
 		}
 	}
-	checkGolden(t, "testdata/stream_matrix.golden.json", cases)
+	golden.Check(t, "testdata/stream_matrix.golden.json", cases)
 }
 
 func TestStreamAggregatesTranslatedResponses(t *testing.T) {
 	t.Parallel()
-	var cases []goldenCase
+	var cases []golden.Case
 	for _, scenario := range []streamScenario{{"tool call", responsesToolStream}, {"refusal", responsesRefusalStream}} {
 		rows := newMatrix(preferred("", streamTargets), func(target wire.Format) (any, bool) {
 			completion, err := protocols.AggregateTranslatedResponses(target, bytes.NewReader(scenario.body), eventLimit, routeModel, nil)
 			return unaryOutcome(completion, err), err == nil
 		})
 		for _, target := range rows.stored {
-			cases = append(cases, goldenCase{name: string(target) + ", " + scenario.name, run: func(*testing.T) any {
+			cases = append(cases, golden.Case{Name: string(target) + ", " + scenario.name, Run: func(*testing.T) any {
 				return rows.row(target)
 			}})
 		}
 	}
-	checkGolden(t, "testdata/stream_aggregate.golden.json", cases)
+	golden.Check(t, "testdata/stream_aggregate.golden.json", cases)
 }
 
 type decoded struct {

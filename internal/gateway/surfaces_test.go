@@ -3,8 +3,6 @@ package gateway_test
 import (
 	"bytes"
 	"context"
-	"encoding/json"
-	"flag"
 	"fmt"
 	"io"
 	"log/slog"
@@ -13,11 +11,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
-	"os"
-	"reflect"
 	"regexp"
-	"slices"
-	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -44,6 +38,7 @@ import (
 	"github.com/tyk-swe/olp/internal/resources"
 	"github.com/tyk-swe/olp/internal/routing"
 	"github.com/tyk-swe/olp/internal/usage/signals"
+	"github.com/tyk-swe/olp/tests/harness/golden"
 	"github.com/tyk-swe/olp/tests/harness/money"
 	"github.com/tyk-swe/olp/tests/harness/upstream"
 )
@@ -60,8 +55,6 @@ const (
 	modelB        = "model-b"
 	answerText    = "hello from upstream"
 )
-
-var updateSurfaces = flag.Bool("update", false, "rewrite testdata/surfaces.golden.json from the current behavior")
 
 type surfaceRuntime struct {
 	mu      sync.Mutex
@@ -666,66 +659,16 @@ func surfaceCaseApplies(entry surfaceEntry, condition surfaceCondition) bool {
 	return true
 }
 
-func jsonEqual(a, b []byte) bool {
-	var x, y any
-	return json.Unmarshal(a, &x) == nil && json.Unmarshal(b, &y) == nil && reflect.DeepEqual(x, y)
-}
-
 func TestSurfaceRefusalsGolden(t *testing.T) {
-	type goldenCase struct {
-		name string
-		run  func(*testing.T) any
-	}
-	cases := []goldenCase{}
+	cases := []golden.Case{}
 	for _, entry := range surfaceEntries() {
 		for _, condition := range surfaceConditions() {
 			if surfaceCaseApplies(entry, condition) {
-				cases = append(cases, goldenCase{entry.name + ", " + condition.name, func(t *testing.T) any { return runSurfaceCase(t, entry, condition) }})
+				cases = append(cases, golden.Case{Name: entry.name + ", " + condition.name, Run: func(t *testing.T) any { return runSurfaceCase(t, entry, condition) }})
 			}
 		}
 	}
-	want := map[string]json.RawMessage{}
-	if !*updateSurfaces {
-		raw, err := os.ReadFile(surfaceGolden)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := json.Unmarshal(raw, &want); err != nil {
-			t.Fatal(err)
-		}
-	}
-	var mu sync.Mutex
-	got := map[string]json.RawMessage{}
-	t.Run("cases", func(t *testing.T) {
-		for _, c := range cases {
-			t.Run(c.name, func(t *testing.T) {
-				t.Parallel()
-				encoded, err := json.Marshal(c.run(t))
-				if err != nil {
-					t.Fatal(err)
-				}
-				mu.Lock()
-				got[c.name] = encoded
-				mu.Unlock()
-				if !*updateSurfaces && !jsonEqual(want[c.name], encoded) {
-					t.Errorf("behavior changed\nwant %s\ngot  %s", want[c.name], encoded)
-				}
-			})
-		}
-	})
-	if !*updateSurfaces {
-		if len(want) != len(got) {
-			t.Errorf("golden holds %d cases and the suite ran %d", len(want), len(got))
-		}
-		return
-	}
-	lines := make([]string, 0, len(got))
-	for _, name := range slices.Sorted(maps.Keys(got)) {
-		lines = append(lines, strconv.Quote(name)+": "+string(got[name]))
-	}
-	if err := os.WriteFile(surfaceGolden, []byte("{\n"+strings.Join(lines, ",\n")+"\n}\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	golden.Check(t, surfaceGolden, cases)
 }
 
 func TestGeminiBatchGenerateContentDisabledWithoutStoreOrSpool(t *testing.T) {

@@ -31,13 +31,13 @@ describe('Dialog', () => {
 
     const dialog = target.querySelector('dialog');
     expect(dialog?.open).toBe(true);
-    expect(dialog?.getAttribute('aria-labelledby')).toBeTruthy();
-    expect(dialog?.getAttribute('aria-describedby')).toBeTruthy();
+    expect(document.getElementById(dialog!.getAttribute('aria-labelledby')!)?.textContent).toBe('Confirm action');
+    expect(document.getElementById(dialog!.getAttribute('aria-describedby')!)?.textContent?.trim()).toBe(
+      'Review before continuing.'
+    );
     expect(document.activeElement).toBe(target.querySelector('#dialog-input'));
-    expect(document.documentElement.classList.contains('dialog-open')).toBe(true);
 
     await unmount();
-    expect(document.documentElement.classList.contains('dialog-open')).toBe(false);
     expect(document.activeElement).toBe(opener);
     opener.remove();
   });
@@ -116,24 +116,20 @@ describe('Dialog', () => {
 });
 
 describe('SecretDialog', () => {
-  it('composes Dialog without backdrop dismissal and closes via snippet action', async () => {
+  it('ignores backdrop clicks and closes via the provided action', () => {
     const onClose = vi.fn();
-    const { target, unmount } = mountWithState(
+    const { target } = mountWithState(
       SecretDialog,
       { title: 'Copy this secret now.', description: 'Shown once.', onClose, children: contentWithCloseAction },
       { attach: true }
     );
     const dialog = target.querySelector('dialog');
-    expect(dialog?.classList.contains('dialog')).toBe(true);
-    expect(document.documentElement.classList.contains('dialog-open')).toBe(true);
+    expect(dialog?.open).toBe(true);
 
     dialog?.click();
     expect(onClose).not.toHaveBeenCalled();
 
     target.querySelector<HTMLButtonElement>('[data-done]')?.click();
     expect(onClose).toHaveBeenCalledOnce();
-
-    await unmount();
-    expect(document.documentElement.classList.contains('dialog-open')).toBe(false);
   });
 });

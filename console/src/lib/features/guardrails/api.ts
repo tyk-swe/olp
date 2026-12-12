@@ -5,7 +5,6 @@ import { collectAll } from '#lib/management/pagination.js';
 import type { Definition } from '#lib/domain/guardrails/api.js';
 
 export type Policy = components['schemas']['GuardrailPolicy'];
-export type Entry = components['schemas']['GuardrailPolicyEntry'];
 export type Result = components['schemas']['GuardrailApplyResult'];
 export type PreviewSelection = operations['preview_guardrails']['parameters']['query'];
 export type PreviewEntry = components['schemas']['GuardrailPreviewEntry'];

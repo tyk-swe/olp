@@ -4,10 +4,11 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/binary"
-	"github.com/tyk-swe/olp/internal/platform/database"
 	"log/slog"
 	"strconv"
 	"time"
+
+	"github.com/tyk-swe/olp/internal/platform/database"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/tyk-swe/olp/internal/limits"
@@ -69,10 +70,6 @@ func closeLeaderConn(ctx context.Context, session *database.Session) {
 }
 
 type Installer interface {
-	InstallSnapshot(ctx context.Context, s limits.Snapshot) (limits.Installed, error)
-}
-
-type batchInstaller interface {
 	InstallSnapshotBatch(ctx context.Context, snapshots []limits.Snapshot) ([]limits.Installed, []error)
 }
 
@@ -90,33 +87,17 @@ func (l *Leader) Reconcile(ctx context.Context, installer Installer, now time.Ti
 
 func reconcileSnapshots(ctx context.Context, installer Installer, snapshots []limits.Snapshot) (Report, error) {
 	report := Report{LockAcquired: true}
-	if batch, ok := installer.(batchInstaller); ok {
-		installed, errs := batch.InstallSnapshotBatch(ctx, snapshots)
-		var firstErr error
-		for i, snapshot := range snapshots {
-			if errs[i] != nil {
-				if firstErr == nil {
-					firstErr = errs[i]
-				}
-				continue
-			}
-			if snapshot.Basis.Normalized() == limits.BasisCost {
-				report = report.counting(installed[i])
-			}
-		}
-		return report, firstErr
-	}
+	installed, errs := installer.InstallSnapshotBatch(ctx, snapshots)
 	var firstErr error
-	for _, snapshot := range snapshots {
-		installed, err := installer.InstallSnapshot(ctx, snapshot)
-		if err != nil {
+	for i, snapshot := range snapshots {
+		if err := errs[i]; err != nil {
 			if firstErr == nil {
 				firstErr = err
 			}
 			continue
 		}
 		if snapshot.Basis.Normalized() == limits.BasisCost {
-			report = report.counting(installed)
+			report = report.counting(installed[i])
 		}
 	}
 	return report, firstErr

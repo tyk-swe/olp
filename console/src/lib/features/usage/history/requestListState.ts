@@ -101,10 +101,4 @@ const requestUrlList = filteredUrlList<RequestForm, RequestQuery>({
   problem: requestProblem
 });
 
-export const {
-  list: requestList,
-  readForm: readRequestForm,
-  state: requestState,
-  search: requestSearch,
-  url: requestUrl
-} = requestUrlList;
+export const { list: requestList, readForm: readRequestForm, search: requestSearch, url: requestUrl } = requestUrlList;

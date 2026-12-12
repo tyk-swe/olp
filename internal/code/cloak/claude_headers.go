@@ -122,7 +122,7 @@ func (e *Engine) cloakClaude(input RequestInput) (CloakedRequest, error) {
 	headers := buildClaudeHeaders(input, body, sessionID, countTokens, e.suppressedBetas(input.UpstreamKey))
 	query := ensureClaudeBetaQuery(input.Path, input.Query)
 	var uncloaker ResponseUncloaker
-	if table != nil && table.Len() > 0 {
+	if table != nil {
 		uncloaker = table
 	}
 	return CloakedRequest{

@@ -48,7 +48,6 @@ const (
 	MaxToolConcurrency        = int64(1024)
 )
 
-type MCPEntraOBO = agent.EntraOBO
 type MCPOAuth = agent.OAuth
 
 type MCPDelegation struct {

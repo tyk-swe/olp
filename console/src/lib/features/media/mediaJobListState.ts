@@ -93,7 +93,6 @@ const mediaJobUrlList = filteredUrlList<MediaJobForm, MediaJobQuery>({
 export const {
   list: mediaJobList,
   readForm: readMediaJobForm,
-  state: mediaJobState,
   search: mediaJobSearch,
   url: mediaJobUrl
 } = mediaJobUrlList;

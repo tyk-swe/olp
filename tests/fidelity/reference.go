@@ -131,9 +131,9 @@ func decodeValue(d *json.Decoder) (any, error) {
 	}
 }
 
-// compareJSON reports the first differing JSON pointer without exposing values.
+// CompareJSON reports the first differing JSON pointer without exposing values.
 // Only insignificant whitespace and object member ordering are ignored.
-func compareJSON(expected, observed []byte) error {
+func CompareJSON(expected, observed []byte) error {
 	want, err := decode(expected)
 	if err != nil {
 		return fmt.Errorf("invalid reference: %w", err)
@@ -221,7 +221,7 @@ func CompareEvents(expected, observed []byte) error {
 	if err != nil {
 		return fmt.Errorf("marshal observed stream: %w", err)
 	}
-	return compareJSON(w, g)
+	return CompareJSON(w, g)
 }
 
 func events(data []byte) ([]event, error) {

@@ -3,22 +3,14 @@ package kernel
 import (
 	"bytes"
 	"context"
-	"encoding/json"
-	"flag"
 	"fmt"
 	"io"
 	"log/slog"
-	"maps"
 	"mime"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"reflect"
 	"regexp"
-	"slices"
-	"strconv"
 	"strings"
-	"sync"
 	"testing"
 
 	"github.com/tyk-swe/olp/internal/gateway/quota"
@@ -33,8 +25,6 @@ import (
 	"github.com/tyk-swe/olp/tests/harness/upstream"
 )
 
-var update = flag.Bool("update", false, "rewrite golden files from the current behavior")
-
 type recordedAttempt struct {
 	Mode      string       `json:"mode"`
 	Status    int          `json:"status"`
@@ -42,11 +32,6 @@ type recordedAttempt struct {
 	Committed bool         `json:"committed"`
 	Usage     any          `json:"usage,omitempty"`
 	Price     *money.Price `json:"price,omitempty"`
-}
-
-func jsonEqual(a, b []byte) bool {
-	var x, y any
-	return json.Unmarshal(a, &x) == nil && json.Unmarshal(b, &y) == nil && reflect.DeepEqual(x, y)
 }
 
 type recordedEnvelope struct {
@@ -207,55 +192,4 @@ func (h *surfaceHarness) envelopes() []recordedEnvelope {
 		})
 	}
 	return recorded
-}
-
-type goldenCase struct {
-	name string
-	run  func(*testing.T) any
-}
-
-func checkGolden(t *testing.T, path string, cases []goldenCase) {
-	t.Helper()
-	want := map[string]json.RawMessage{}
-	if !*update {
-		raw, err := os.ReadFile(path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := json.Unmarshal(raw, &want); err != nil {
-			t.Fatal(err)
-		}
-	}
-	var mu sync.Mutex
-	got := map[string]json.RawMessage{}
-	t.Run("cases", func(t *testing.T) {
-		for _, c := range cases {
-			t.Run(c.name, func(t *testing.T) {
-				t.Parallel()
-				encoded, err := json.Marshal(c.run(t))
-				if err != nil {
-					t.Fatal(err)
-				}
-				mu.Lock()
-				got[c.name] = encoded
-				mu.Unlock()
-				if !*update && !jsonEqual(want[c.name], encoded) {
-					t.Errorf("behavior changed\nwant %s\ngot  %s", want[c.name], encoded)
-				}
-			})
-		}
-	})
-	if !*update {
-		if len(want) != len(got) {
-			t.Errorf("golden holds %d cases and the suite ran %d", len(want), len(got))
-		}
-		return
-	}
-	lines := make([]string, 0, len(got))
-	for _, name := range slices.Sorted(maps.Keys(got)) {
-		lines = append(lines, strconv.Quote(name)+": "+string(got[name]))
-	}
-	if err := os.WriteFile(path, []byte("{\n"+strings.Join(lines, ",\n")+"\n}\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
 }

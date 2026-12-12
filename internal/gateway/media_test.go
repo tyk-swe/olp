@@ -10,13 +10,11 @@ import (
 	"image/png"
 	"io"
 	"log/slog"
-	"maps"
 	"mime"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"net/textproto"
-	"os"
 	"reflect"
 	"slices"
 	"strconv"
@@ -41,6 +39,7 @@ import (
 	"github.com/tyk-swe/olp/internal/platform/egress"
 	"github.com/tyk-swe/olp/internal/platform/staging"
 	"github.com/tyk-swe/olp/internal/routing"
+	"github.com/tyk-swe/olp/tests/harness/golden"
 	"github.com/tyk-swe/olp/tests/harness/money"
 	"github.com/tyk-swe/olp/tests/harness/upstream"
 )
@@ -535,47 +534,11 @@ func mediaCases(t *testing.T) []mediaCase {
 }
 
 func TestMediaUpstreamGolden(t *testing.T) {
-	want := map[string]json.RawMessage{}
-	if !*updateSurfaces {
-		raw, err := os.ReadFile(mediaGolden)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := json.Unmarshal(raw, &want); err != nil {
-			t.Fatal(err)
-		}
+	var cases []golden.Case
+	for _, tc := range mediaCases(t) {
+		cases = append(cases, golden.Case{Name: tc.name, Run: func(t *testing.T) any { return runMediaCase(t, tc) }})
 	}
-	var mu sync.Mutex
-	got := map[string]json.RawMessage{}
-	cases := mediaCases(t)
-	t.Run("cases", func(t *testing.T) {
-		for _, tc := range cases {
-			t.Run(tc.name, func(t *testing.T) {
-				t.Parallel()
-				encoded, err := json.MarshalIndent(runMediaCase(t, tc), "", "  ")
-				if err != nil {
-					t.Fatal(err)
-				}
-				mu.Lock()
-				got[tc.name] = encoded
-				mu.Unlock()
-				if !*updateSurfaces && !mediaJSONEqual(want[tc.name], encoded) {
-					t.Errorf("media behavior changed\nwant %s\ngot  %s", want[tc.name], encoded)
-				}
-			})
-		}
-	})
-	if !*updateSurfaces {
-		return
-	}
-	encoded, err := json.MarshalIndent(got, "", "  ")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(mediaGolden, append(encoded, '\n'), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	t.Logf("wrote %d cases: %v", len(got), slices.Sorted(maps.Keys(got)))
+	golden.CheckIndented(t, mediaGolden, cases)
 }
 
 func TestUnarySpeechWriteDeadlineFailureKeepsAttemptUncommitted(t *testing.T) {
@@ -723,11 +686,6 @@ func TestModeratedImageUsesContentFilterFallback(t *testing.T) {
 			}
 		})
 	}
-}
-
-func mediaJSONEqual(a, b []byte) bool {
-	var x, y any
-	return json.Unmarshal(a, &x) == nil && json.Unmarshal(b, &y) == nil && reflect.DeepEqual(x, y)
 }
 
 func TestEachKindOfMediaProviderFailureIsClassifiedAndOnlyAStartedStreamIsCommitted(t *testing.T) {

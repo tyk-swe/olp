@@ -8,6 +8,7 @@ import (
 
 	"github.com/tyk-swe/olp/internal/domain/protocols"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
+	"github.com/tyk-swe/olp/tests/harness/golden"
 )
 
 type captured struct {
@@ -69,12 +70,12 @@ func streamFrames(source wire.Format, body []byte) [][]byte {
 
 func TestCaptureMatrix(t *testing.T) {
 	t.Parallel()
-	var cases []goldenCase
+	var cases []golden.Case
 	for _, fixture := range responseFixtures {
 		if fixture.format.Operation() != wire.OperationGeneration {
 			continue
 		}
-		cases = append(cases, goldenCase{name: "unary " + string(fixture.format) + ", " + fixture.scenario, run: func(*testing.T) any {
+		cases = append(cases, golden.Case{Name: "unary " + string(fixture.format) + ", " + fixture.scenario, Run: func(*testing.T) any {
 			return captureEach(func(output, tools bool) captured {
 				return captureUnary(fixture.format, []byte(fixture.body), output, tools)
 			})
@@ -82,7 +83,7 @@ func TestCaptureMatrix(t *testing.T) {
 	}
 	for _, source := range streamSources() {
 		for _, scenario := range source.scenarios {
-			cases = append(cases, goldenCase{name: "stream " + string(source.format) + ", " + scenario.name, run: func(*testing.T) any {
+			cases = append(cases, golden.Case{Name: "stream " + string(source.format) + ", " + scenario.name, Run: func(*testing.T) any {
 				frames := streamFrames(source.format, scenario.body)
 				return captureEach(func(output, tools bool) captured {
 					return captureStream(source.format, frames, output, tools)
@@ -90,5 +91,5 @@ func TestCaptureMatrix(t *testing.T) {
 			}})
 		}
 	}
-	checkGolden(t, "testdata/capture.golden.json", cases)
+	golden.Check(t, "testdata/capture.golden.json", cases)
 }

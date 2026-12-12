@@ -16,7 +16,6 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/ptr"
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/promotion"
-	"github.com/tyk-swe/olp/internal/promotion/project"
 	"github.com/tyk-swe/olp/internal/promotion/provider"
 	"github.com/tyk-swe/olp/internal/release"
 )
@@ -161,20 +160,6 @@ func Render(code Code) (*contract.ConfigurationCode, error) {
 	return &contract.ConfigurationCode{Accounts: nullable.NewNullableWithValue(accounts), Pools: nullable.NewNullableWithValue(pools), Routes: nullable.NewNullableWithValue(routes), Budgets: nullable.NewNullableWithValue(budgets)}, nil
 }
 
-type standalonePlanner struct{ promotion.Planner }
-
-func Planner(desired Desired, deps provider.Deps) standalonePlanner {
-	return standalonePlanner{SectionPlanner(desired, deps)}
-}
-
-func (p standalonePlanner) Plan(ctx context.Context, q database.Queryer) ([]promotion.Item, error) {
-	directory, err := project.ReadDirectory(ctx, q)
-	if err != nil {
-		return nil, err
-	}
-	return p.Planner.Plan(ctx, q, directory)
-}
-
 func SectionPlanner(desired Desired, deps provider.Deps) promotion.Planner {
 	return promotion.Planner{
 		Authorize: func(_ context.Context, _ database.Queryer, p authz.Principal, directory promotion.Directory) error {
@@ -187,16 +172,6 @@ func SectionPlanner(desired Desired, deps provider.Deps) promotion.Planner {
 			}
 			return promotion.Map(changes, func(c change) promotion.Item { return c.item }), nil
 		},
-	}
-}
-
-func Applier(desired Desired, deps provider.Deps) promotion.Applier {
-	return func(ctx context.Context, tx pgx.Tx, p authz.Principal) (release.Changes, error) {
-		directory, err := project.ReadDirectory(ctx, tx)
-		if err != nil {
-			return release.Changes{}, err
-		}
-		return ApplierWithDirectory(desired, deps, directory)(ctx, tx, p)
 	}
 }
 

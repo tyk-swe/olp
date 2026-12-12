@@ -1,4 +1,4 @@
-package wire
+package wire_test
 
 import (
 	"bytes"
@@ -6,6 +6,8 @@ import (
 	"testing"
 
 	"github.com/tyk-swe/olp/internal/domain/oif"
+	"github.com/tyk-swe/olp/internal/domain/protocols"
+	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 )
 
 func TestTransformationsReturnErrorsWithoutChangingSource(t *testing.T) {
@@ -13,18 +15,13 @@ func TestTransformationsReturnErrorsWithoutChangingSource(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	source, err := NewRequest(Chat, "route", false, document)
+	source, err := wire.NewRequest(wire.Chat, "route", false, document)
 	if err != nil {
 		t.Fatal(err)
 	}
 	before := source.OIF().Document()
-	for _, transform := range []func() (*Request, error){
-		func() (*Request, error) { return source.WithField("messages", json.RawMessage(`[`)) },
-		func() (*Request, error) {
-			return withFields(source, map[string]json.RawMessage{"model": json.RawMessage(`"route"`), "input": json.RawMessage(`{"key":1,"key":2}`)})
-		},
-	} {
-		next, err := transform()
+	for _, invalid := range []json.RawMessage{json.RawMessage(`[`), json.RawMessage(`{"key":1,"key":2}`)} {
+		next, err := source.WithField("messages", invalid)
 		if err == nil || next != nil {
 			t.Fatalf("invalid transformation produced %v, %v", next, err)
 		}
@@ -39,26 +36,26 @@ func TestTransformationsReturnErrorsWithoutChangingSource(t *testing.T) {
 	if source.Field("user") != nil || !bytes.Equal(next.Field("user"), []byte(`"reader"`)) {
 		t.Fatal("successful transformation changed its input")
 	}
-	if _, err := NewRequest(Chat, "route", false, oif.Document{}); err == nil {
+	if _, err := wire.NewRequest(wire.Chat, "route", false, oif.Document{}); err == nil {
 		t.Fatal("invalid source was deferred")
 	}
 }
 
 func TestValidatedStreamingRequestsRetainNativeBytesAndDelivery(t *testing.T) {
 	for _, test := range []struct {
-		format Format
+		format wire.Format
 		body   string
 	}{
-		{Chat, "{\n  \"mo\\u0064el\" : \"team-code\", \"stream\":true, \"messages\":[{\"role\":\"user\",\"content\":\"hello\"}],\n  \"\\u0065xtension\" : { \"number\":1.2300, \"model\":\"team-code\" }\n}"},
-		{Responses, "{\n  \"mo\\u0064el\" : \"team-code\", \"stream\":true, \"input\":\"hello\",\n  \"\\u0065xtension\" : { \"number\":1.2300, \"model\":\"team-code\" }\n}"},
-		{Anthropic, "{\n  \"mo\\u0064el\" : \"team-code\", \"stream\":true, \"max_tokens\":8, \"messages\":[{\"role\":\"user\",\"content\":\"hello\"}],\n  \"\\u0065xtension\" : { \"number\":1.2300, \"model\":\"team-code\" }\n}"},
+		{wire.Chat, "{\n  \"mo\\u0064el\" : \"team-code\", \"stream\":true, \"messages\":[{\"role\":\"user\",\"content\":\"hello\"}],\n  \"\\u0065xtension\" : { \"number\":1.2300, \"model\":\"team-code\" }\n}"},
+		{wire.Responses, "{\n  \"mo\\u0064el\" : \"team-code\", \"stream\":true, \"input\":\"hello\",\n  \"\\u0065xtension\" : { \"number\":1.2300, \"model\":\"team-code\" }\n}"},
+		{wire.Anthropic, "{\n  \"mo\\u0064el\" : \"team-code\", \"stream\":true, \"max_tokens\":8, \"messages\":[{\"role\":\"user\",\"content\":\"hello\"}],\n  \"\\u0065xtension\" : { \"number\":1.2300, \"model\":\"team-code\" }\n}"},
 	} {
 		t.Run(string(test.format), func(t *testing.T) {
 			document, err := oif.ParseJSON([]byte(test.body), oif.Limits{})
 			if err != nil {
 				t.Fatal(err)
 			}
-			request, err := NewRequest(test.format, "team-code", false, document)
+			request, err := wire.NewRequest(test.format, "team-code", false, document)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -67,17 +64,17 @@ func TestValidatedStreamingRequestsRetainNativeBytesAndDelivery(t *testing.T) {
 			if !validated.IsValidated() || request.IsValidated() {
 				t.Fatal("validation did not remain specific to the returned request")
 			}
-			prepared, err := oif.PrepareIdentity(validated.OIF(), Descriptor(validated.Family, validated.Stream), nil)
+			native, err := oif.PrepareIdentity(validated.OIF(), wire.Descriptor(test.format, true), nil)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if !bytes.Equal(prepared.Document().Bytes(), []byte(test.body)) || !bytes.Equal(request.OIF().Source().Bytes(), []byte(test.body)) {
-				t.Fatalf("native validation changed caller bytes %s", prepared.Document().Bytes())
+			if !bytes.Equal(native.Document().Bytes(), []byte(test.body)) || !bytes.Equal(request.OIF().Source().Bytes(), []byte(test.body)) {
+				t.Fatalf("native validation changed caller bytes %s", native.Document().Bytes())
 			}
-			if prepared.Request().Descriptor().Execution.Delivery != prepared.Descriptor().Execution.Delivery {
-				t.Fatalf("validated native stream retained unary delivery %+v", prepared.Request().Descriptor().Execution)
+			if native.Request().Descriptor().Execution.Delivery != native.Descriptor().Execution.Delivery {
+				t.Fatalf("validated native stream retained unary delivery %+v", native.Request().Descriptor().Execution)
 			}
-			if request.OIF().Descriptor().Execution.Delivery != Descriptor(test.format, false).Execution.Delivery {
+			if request.OIF().Descriptor().Execution.Delivery != wire.Descriptor(test.format, false).Execution.Delivery {
 				t.Fatal("validation changed the input request's delivery")
 			}
 		})
@@ -90,16 +87,12 @@ func TestModelTransformsInvalidateValidationWithoutBlessingNativeIdentity(t *tes
 	if err != nil {
 		t.Fatal(err)
 	}
-	request, err := NewRequest(Responses, "team-code", false, document)
+	request, err := wire.NewRequest(wire.Responses, "team-code", false, document)
 	if err != nil {
 		t.Fatal(err)
 	}
 	validated := request.Validated()
-	rewritten, err := withFields(validated, map[string]json.RawMessage{
-		"model":     json.RawMessage(`"native-model"`),
-		"input":     validated.Field("input"),
-		"extension": validated.Field("extension"),
-	})
+	rewritten, err := validated.WithField("model", json.RawMessage(`"native-model"`))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -116,28 +109,7 @@ func TestModelTransformsInvalidateValidationWithoutBlessingNativeIdentity(t *tes
 	if !revalidated.IsValidated() {
 		t.Fatal("derived document could not receive its own validation")
 	}
-	if _, err := oif.PrepareIdentity(revalidated.OIF(), Descriptor(revalidated.Family, revalidated.Stream), nil); err == nil {
+	if _, err := protocols.PrepareIdentity(revalidated, "native-model"); err == nil {
 		t.Fatal("codec validation allowed model rewriting to claim native identity")
 	}
-}
-
-func withFields(r *Request, fields map[string]json.RawMessage) (*Request, error) {
-	changes := []oif.Change{}
-	for name, value := range fields {
-		if !bytes.Equal(r.Field(name), value) {
-			changes = append(changes, oif.Change{Pointer: oif.Pointer("", name), Value: string(value), Origin: oif.ExplicitTransform, Reason: "explicit input policy"})
-		}
-	}
-	for _, m := range r.source.Document().Root().Members() {
-		if _, ok := fields[m.Name]; !ok {
-			changes = append(changes, oif.Change{Pointer: oif.Pointer("", m.Name), Remove: true, Origin: oif.ExplicitTransform, Reason: "explicit input policy"})
-		}
-	}
-	source, err := r.source.WithChanges(changes...)
-	if err != nil {
-		return nil, err
-	}
-	out := *r
-	out.source = source
-	return &out, nil
 }

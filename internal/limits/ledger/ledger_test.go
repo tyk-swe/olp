@@ -41,23 +41,15 @@ func TestAggregateDeltasRefuseUnavailableAccounting(t *testing.T) {
 }
 
 type fakeBatchInstaller struct {
-	singleCalls int
-	batchCalls  int
-	installed   []limits.Installed
-	errs        []error
-}
-
-func (f *fakeBatchInstaller) InstallSnapshot(_ context.Context, _ limits.Snapshot) (limits.Installed, error) {
-	f.singleCalls++
-	return limits.Installed{}, nil
+	installed []limits.Installed
+	errs      []error
 }
 
 func (f *fakeBatchInstaller) InstallSnapshotBatch(_ context.Context, snapshots []limits.Snapshot) ([]limits.Installed, []error) {
-	f.batchCalls++
 	return f.installed[:len(snapshots)], f.errs[:len(snapshots)]
 }
 
-func TestReconcileSnapshotsUsesBatchInstallerWhenAvailable(t *testing.T) {
+func TestReconciliationCountsSuccessfulCostWindowsDespiteErrors(t *testing.T) {
 	t.Parallel()
 	boom := errors.New("valkey timeout")
 	installer := &fakeBatchInstaller{
@@ -65,22 +57,23 @@ func TestReconcileSnapshotsUsesBatchInstallerWhenAvailable(t *testing.T) {
 			{Daily: true, Monthly: true},
 			{Daily: true, Monthly: false},
 			{Daily: false, Monthly: true},
+			{Daily: true, Monthly: true},
+			{Daily: true, Monthly: true},
 		},
-		errs: []error{nil, boom, nil},
+		errs: []error{boom, nil, nil, errors.New("later failure"), nil},
 	}
 	snapshots := []limits.Snapshot{
 		{OwnerID: testID, Basis: limits.BasisCost},
 		{OwnerID: testID, Basis: limits.BasisCost},
 		{OwnerID: testID, Basis: limits.BasisCharge},
+		{OwnerID: testID, Basis: limits.BasisCost},
+		{OwnerID: testID, Basis: limits.BasisCost},
 	}
 	report, err := reconcileSnapshots(t.Context(), installer, snapshots)
 	if !errors.Is(err, boom) {
 		t.Fatalf("err = %v, want %v", err, boom)
 	}
-	if installer.batchCalls != 1 || installer.singleCalls != 0 {
-		t.Fatalf("batchCalls=%d singleCalls=%d, want 1 and 0", installer.batchCalls, installer.singleCalls)
-	}
-	if report.KeysReconciled != 1 || report.DailyWindowsReconciled != 1 || report.MonthlyWindowsReconciled != 1 {
-		t.Fatalf("report = %+v, want 1 key/daily/monthly reconciled", report)
+	if report.KeysReconciled != 2 || report.DailyWindowsReconciled != 2 || report.MonthlyWindowsReconciled != 1 {
+		t.Fatalf("report = %+v, want two daily and one monthly cost windows", report)
 	}
 }

@@ -11,21 +11,6 @@ import (
 	"github.com/tyk-swe/olp/internal/release"
 )
 
-func Applier(desired []Project) promotion.Applier {
-	return func(ctx context.Context, tx pgx.Tx, p authz.Principal) (release.Changes, error) {
-		placement, err := PlacementApplier(desired)(ctx, tx, p)
-		if err != nil {
-			return release.Changes{}, err
-		}
-		directory, err := ReadDirectory(ctx, tx)
-		if err != nil {
-			return release.Changes{}, err
-		}
-		policies, err := PolicyApplier(desired, directory)(ctx, tx, p)
-		return placement.Merge(policies), err
-	}
-}
-
 func PlacementApplier(desired []Project) promotion.Applier {
 	return func(ctx context.Context, tx pgx.Tx, p authz.Principal) (release.Changes, error) {
 		current, err := Read(ctx, tx)

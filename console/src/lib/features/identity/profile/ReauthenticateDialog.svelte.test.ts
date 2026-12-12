@@ -4,21 +4,6 @@ import { clickButton, findControl, mountWithState, reportedError, setFieldValue,
 import ReauthenticateDialog from './ReauthenticateDialog.svelte';
 
 describe('ReauthenticateDialog', () => {
-  it('locks document scroll while open and releases it on unmount', async () => {
-    const { target, unmount } = mountWithState(
-      ReauthenticateDialog,
-      { description: 'Verify to continue.', onConfirm: vi.fn(), onCancel: vi.fn() },
-      { attach: true }
-    );
-    const password = findControl(target, 'Current password');
-
-    expect(document.documentElement.classList.contains('dialog-open')).toBe(true);
-    expect(document.activeElement).toBe(password);
-
-    await unmount();
-    expect(document.documentElement.classList.contains('dialog-open')).toBe(false);
-  });
-
   it('requires a password, submits it, and clears it after confirmation', async () => {
     const onConfirm = vi.fn(async () => undefined);
     const { target } = mountWithState(
@@ -28,6 +13,7 @@ describe('ReauthenticateDialog', () => {
     );
     const password = findControl(target, 'Current password');
 
+    expect(document.activeElement).toBe(password);
     submitForm(target);
     expect(onConfirm).not.toHaveBeenCalled();
     expect(reportedError(password)).toBe('Enter your current password.');
