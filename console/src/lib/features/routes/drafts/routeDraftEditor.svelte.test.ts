@@ -12,6 +12,7 @@ import type { RouteActivation, RouteDraft, RouteSimulation } from '#lib/features
 import { routeKeys } from '#lib/domain/routes/routeKeys.js';
 import { providerKeys } from '#lib/domain/providers/providerKeys.js';
 import { toasts } from '#lib/components/toasts.svelte.js';
+import { emptyBehavior } from './routeBehavior.js';
 import { RouteDraftEditorState } from './routeDraftEditor.svelte.js';
 
 vi.mock('$app/navigation', () => ({ beforeNavigate: vi.fn(), goto: vi.fn() }));
@@ -167,6 +168,46 @@ it.each(['existing', 'missing'] as const)('links history to a draft only when it
   const draftLink = [...target.querySelectorAll('nav a')].find((link) => link.textContent?.trim() === 'Draft');
   if (draftId) expect(draftLink?.getAttribute('href')).toMatch(/\/routes\/draft-id$/);
   else expect(draftLink).toBeUndefined();
+});
+
+it('compares retry settings when only route behavior changed', async () => {
+  const path = `/api/v1/routes/${activation.route_id}`;
+  const behavior = (max_retries: number) => ({
+    ...emptyBehavior(),
+    retry: { timeout: { max_retries, base_backoff_ms: 200, max_backoff_ms: 2000, respect_retry_after: true } }
+  });
+  const revision = { ...draft, activated_at: draft.created_at, max_attempts: 3 };
+  serve(
+    routes({
+      [`GET ${path}`]: { draft_id: draft.id },
+      [`GET ${path}/revisions`]: {
+        items: [
+          { ...revision, ...behavior(2), id: 'new', revision: 3 },
+          { ...revision, ...behavior(1), id: 'old', revision: 2 }
+        ]
+      },
+      [`GET ${path}/revisions/diff`]: {
+        from_revision: 2,
+        to_revision: 3,
+        operations_added: [],
+        operations_removed: [],
+        targets_added: [],
+        targets_removed: [],
+        targets_changed: [],
+        behavior_changed: true,
+        behavior_before: behavior(1),
+        behavior_after: behavior(2)
+      }
+    }),
+    ['read']
+  );
+  const { target } = mountWithState(RouteRevisionHistory, { routeId: activation.route_id });
+  await eventually(() => expect(findButton(target, 'Compare')).toBeDefined());
+  findButton(target, 'Compare')?.click();
+  await eventually(() => expect(target.textContent).toContain('Route settings'));
+  const diff = target.querySelector('[aria-label="Revision differences"]')?.textContent;
+  expect(diff).toMatch(/Route settings\s*Behavior/);
+  expect(diff).toMatch(/Before \(revision 2\).*"max_retries":\s*1\b.*After \(revision 3\).*"max_retries":\s*2\b/s);
 });
 
 async function editor(): Promise<RouteDraftEditorState> {
