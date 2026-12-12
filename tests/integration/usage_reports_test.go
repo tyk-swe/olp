@@ -3,6 +3,8 @@
 package integration_test
 
 import (
+	"net/http"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -249,6 +251,82 @@ func TestUsageReportsKeepWholePeriodAllocationAndCompleteness(t *testing.T) {
 	}
 	if _, err := reports.ReadCompleteness(t.Context(), pool, invalidFilters, now); err == nil {
 		t.Fatal("completeness accepted more unpriced requests than total requests")
+	}
+}
+
+func TestReconciliationKeepsPricedAttemptsAlongsideIncompleteUsageAfterRollup(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name       string
+		refused    bool
+		retryModel string
+		committed  bool
+		priced     int64
+	}{
+		{name: "priced", priced: 1},
+		{name: "nonbillable refusal", refused: true},
+		{name: "retry on another model", refused: true, retryModel: "refused-model", priced: 1},
+		{name: "retry under a commitment", refused: true, retryModel: vendor.Model, committed: true, priced: 1},
+		{name: "nonbillable refusal under a commitment", refused: true, committed: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := t.Context()
+			pool, _ := harness.Database(t)
+			f := newUsageFixture(t, pool)
+			day := f.observedAt.Truncate(24 * time.Hour)
+			if tc.committed {
+				mustExec(t, pool, `INSERT INTO olp.commitment_schedules
+					(provider_id,provider_revision_id,provider_name,provider_kind,amount,currency,period,effective_at)
+					VALUES($1,$2,'reconciliation fixture','openai_compatible',5,'USD','day',$3)`,
+					f.providerID, uuid.NewString(), day)
+			}
+			attempts := []usage.Attempt{f.attempt(1)}
+			if tc.refused {
+				attempts[0].StatusCode, attempts[0].Committed = new(http.StatusTooManyRequests), false
+				attempts[0].Usage = &usage.AttemptUsage{Evidence: usage.EvidenceUnobservedComplete}
+			}
+			if tc.retryModel != "" {
+				attempts[0].UpstreamModel = tc.retryModel
+				attempts = append(attempts, f.attempt(2))
+			}
+			incomplete := f.attempt(1)
+			incomplete.Usage.Evidence = usage.EvidenceObservedIncomplete
+			partial := f.event(incomplete)
+			partial.UsageComplete = false
+			for _, event := range []*usage.Event{f.event(attempts...), partial} {
+				record, err := usage.NewAccountingEvent(event)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if result, err := ingest.PersistEvent(ctx, pool, record); err != nil || result.Outcome != ingest.PersistOutcomePersisted {
+					t.Fatalf("persist reconciliation sample: %+v, %v", result, err)
+				}
+			}
+			read := func() reports.ProviderDaySpend {
+				t.Helper()
+				rows, err := reports.ReconciliationSpend(ctx, pool, day, day.Add(24*time.Hour), []string{f.providerID})
+				if err != nil || len(rows) != 1 {
+					t.Fatalf("reconciliation returned %+v, %v", rows, err)
+				}
+				return rows[0]
+			}
+			live := read()
+			if live.PricedAttempts != tc.priced || live.UnpricedAttempts != 1 || live.IncompleteAttempts != 1 {
+				t.Fatalf("unexpected live counts: %+v", live)
+			}
+			if tc.committed {
+				cost, err := strconv.ParseFloat(live.AttributedCost, 64)
+				if err != nil || cost != 5*float64(tc.priced) {
+					t.Fatalf("unexpected commitment attribution: %+v", live)
+				}
+			}
+			if result, err := retention.RunMaintenance(ctx, pool, day.AddDate(0, 0, 91), maintenancePurges()); err != nil || result.UsageRows != int64(len(attempts)+1) {
+				t.Fatalf("rollup returned %+v, %v", result, err)
+			}
+			if retained := read(); retained != live {
+				t.Fatalf("reconciliation changed after rollup: live=%+v retained=%+v", live, retained)
+			}
+		})
 	}
 }
 

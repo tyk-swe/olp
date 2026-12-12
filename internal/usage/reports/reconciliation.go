@@ -33,7 +33,11 @@ func ReconciliationSpend(ctx context.Context, q database.Queryer, start, end tim
 	query.push(" SELECT provider_id::text, to_char(observed_at AT TIME ZONE 'UTC','YYYY-MM-DD')," +
 		" (COALESCE(SUM(estimated_cost) FILTER (WHERE NOT budget_exempt AND NOT caller_credential),0) +" +
 		"  COALESCE(SUM(allocated_commitment) FILTER (WHERE NOT budget_exempt AND NOT caller_credential),0))::text," +
-		" COALESCE(SUM(reconcil_priced_attempts) FILTER (WHERE NOT budget_exempt AND NOT caller_credential),0)::bigint," +
+		// A retry can put the request marker and its cost in different buckets.
+		// Apply the cost and commitment evidence once per provider and day.
+		" GREATEST(COALESCE(SUM(reconcil_priced_attempts) FILTER (WHERE NOT budget_exempt AND NOT caller_credential),0)," +
+		" COUNT(*) FILTER (WHERE NOT budget_exempt AND NOT caller_credential AND" +
+		" CASE WHEN attempt_id IS NULL THEN estimated_cost > 0 OR commitment_weight > 0 ELSE reconcil_priced_attempts > 0 END))::bigint," +
 		" COALESCE(SUM(reconcil_unpriced_attempts) FILTER (WHERE NOT budget_exempt AND NOT caller_credential),0)::bigint," +
 		" COALESCE(SUM(reconcil_incomplete_attempts) FILTER (WHERE NOT budget_exempt AND NOT caller_credential),0)::bigint," +
 		" COALESCE(SUM(reconcil_caller_attempts),0)::bigint" +
