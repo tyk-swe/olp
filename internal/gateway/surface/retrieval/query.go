@@ -6,11 +6,11 @@ import (
 	"slices"
 
 	"github.com/google/uuid"
-
 	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
 	"github.com/tyk-swe/olp/internal/gateway/pinned"
+	"github.com/tyk-swe/olp/internal/gateway/refs"
 	"github.com/tyk-swe/olp/internal/retrieval"
 	"github.com/tyk-swe/olp/internal/routing"
 )
@@ -54,7 +54,7 @@ func (s surface) query(w http.ResponseWriter, r *http.Request) {
 
 func (t turn) binding() (*retrieval.Binding, *fault.Error) {
 	if !t.authority.Policy.AllowProviderState {
-		return nil, kernel.ProviderStateForbidden()
+		return nil, refs.ProviderStateForbidden()
 	}
 	id, err := uuid.Parse(t.r.PathValue("binding_id"))
 	if err != nil {
@@ -89,10 +89,10 @@ func (t turn) route(binding *retrieval.Binding) (*routing.Route, *fault.Error) {
 		return nil, fault.PermissionError("route_forbidden", "The API key cannot use this route.")
 	}
 	if !slices.Contains(route.Operations, "retrieval") {
-		return nil, kernel.PolicyUnavailable("operation_unavailable", "The route does not allow retrieval.")
+		return nil, fault.PolicyUnavailable("operation_unavailable", "The route does not allow retrieval.")
 	}
 	if route.Fidelity.Mode == routing.FidelityStrict {
-		return nil, kernel.PolicyUnavailable("unsupported_transformation", "Cloud retrieval requires a transformed route.")
+		return nil, fault.PolicyUnavailable("unsupported_transformation", "Cloud retrieval requires a transformed route.")
 	}
 	if e := t.x.GuardrailSurfaceGate(&route); e != nil {
 		return nil, e
@@ -118,7 +118,7 @@ func (t turn) encoded(binding *retrieval.Binding, route *routing.Route) ([]byte,
 	restricted := *route
 	restricted.Targets = slices.DeleteFunc(slices.Clone(route.Targets), func(target routing.Target) bool { return target.ID != binding.TargetID })
 	if len(restricted.Targets) != 1 || restricted.Targets[0].ProviderModel != binding.Resource {
-		return nil, &restricted, kernel.PolicyUnavailable("retrieval_binding_unavailable", "The binding's certified target is unavailable.")
+		return nil, &restricted, fault.PolicyUnavailable("retrieval_binding_unavailable", "The binding's certified target is unavailable.")
 	}
 	return encoded, &restricted, nil
 }
@@ -135,7 +135,7 @@ func (t turn) pin(binding *retrieval.Binding, route *routing.Route, encoded []by
 func (t turn) answer(binding *retrieval.Binding, route *routing.Route, encoded []byte, pin *kernel.Pin) {
 	endpoint, urlErr := pin.Provider.Connector().RetrievalURL(binding.Resource)
 	if urlErr != nil {
-		t.refuse(kernel.PolicyUnavailable("retrieval_binding_unavailable", "The backend binding is unavailable."))
+		t.refuse(fault.PolicyUnavailable("retrieval_binding_unavailable", "The backend binding is unavailable."))
 		return
 	}
 	ctx, cancel := t.kernel.StateDeadline(t.r.Context(), route)

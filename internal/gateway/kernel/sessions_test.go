@@ -15,7 +15,9 @@ import (
 	"github.com/coder/websocket"
 	"github.com/tyk-swe/olp/internal/connectors"
 	"github.com/tyk-swe/olp/internal/connectors/contracts/duplex"
+	"github.com/tyk-swe/olp/internal/connectors/transport"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
+	"github.com/tyk-swe/olp/internal/gateway/workflow"
 	"github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/routing"
 	"github.com/tyk-swe/olp/internal/usage"
@@ -366,16 +368,24 @@ func TestRealtimeResponseDoneSettlesModalityShares(t *testing.T) {
 func TestHoldSessionExposureSweepsExpired(t *testing.T) {
 	t.Parallel()
 	now := time.Date(2030, time.January, 1, 0, 0, 0, 0, time.UTC)
-	s := &Server{Now: func() time.Time { return now }, exposures: newSessionExposures()}
+	s := (&Core{Now: func() time.Time { return now }}).Server(workflow.Services{})
 	s.HoldSessionExposure("live", now.Add(time.Hour))
+	s.HoldSessionExposure("live", now.Add(time.Minute))
 	s.HoldSessionExposure("expired", now.Add(-time.Hour))
-	s.HoldSessionExposure("other", now.Add(time.Hour))
-	if _, ok := s.exposures.held["expired"]; ok {
-		t.Error("expired exposure remained after holding another key")
+	s.HoldSessionExposure("other", now.Add(10*time.Minute))
+	now = now.Add(5 * time.Minute)
+	check := func(key string, want bool) {
+		t.Helper()
+		if got, err := s.SessionExposureHeld(t.Context(), key); err != nil || got != want {
+			t.Fatalf("held(%q) = %v, err %v, want %v", key, got, err, want)
+		}
 	}
-	if !s.localExposureHeld("live") || !s.localExposureHeld("other") {
-		t.Errorf("live exposures = %v, want both keys held", s.exposures.held)
-	}
+	check("live", true)
+	check("other", true)
+	check("expired", false)
+	now = now.Add(10 * time.Minute)
+	check("other", false)
+	check("live", true)
 }
 
 func TestNativeDuplexUsageAccounting(t *testing.T) {
@@ -387,7 +397,7 @@ func TestNativeDuplexUsageAccounting(t *testing.T) {
 	}
 	bedrock := connectors.Config{
 		Kind: "bedrock", VendorID: "amazon-bedrock", ProfileID: "bedrock-realtime", ProfileRevision: connectors.ProfileRevision,
-		Endpoint:    connectors.DefaultProfileEndpoint("bedrock", "bedrock-realtime", "us-east-1", ""),
+		Endpoint:    transport.Endpoints().DefaultProfileEndpoint("bedrock", "bedrock-realtime", "us-east-1", ""),
 		CloudRegion: "us-east-1", AuthMode: connectors.AuthStatic,
 	}
 	xai := connectors.Config{
@@ -484,7 +494,7 @@ func TestSessionAuthorityReauthenticatesOnceOnBudgetChange(t *testing.T) {
 			},
 		},
 	}
-	h.gateway.deps.DelegationReauthenticator = reauth
+	h.gateway.delegationAuth = reauth
 	pin := testPinnedTarget(h, 0)
 	route, ok := h.rt.Release().Snapshot().FindRoute(routeSlug)
 	if !ok {

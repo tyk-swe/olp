@@ -123,7 +123,7 @@ func (s *Server) PinnedRequest(ctx context.Context, x *Call, p *Pin, method, end
 }
 
 func (s *Server) beginPinned(ctx context.Context, x *Call, p *Pin, method string) *PinnedExchange {
-	fact := s.newFact(x, p.attempt, p.Slot, len(x.facts)+1, &p.Provider)
+	fact := s.newFact(x, p.Attempt, p.Slot, len(x.facts)+1, &p.Provider)
 	fact.Mode = x.mode
 	if x.retainedAdmission != nil {
 		fact.PricingPinned = true
@@ -131,7 +131,7 @@ func (s *Server) beginPinned(ctx context.Context, x *Call, p *Pin, method string
 	if p.Hold != nil {
 		fact.Budgets = p.Hold.budgets
 	}
-	retainedBillable := x.retained.billing == retainedMeteredWork || x.retainedAdmission != nil && (fact.Price != nil || fact.CardRev != nil)
+	retainedBillable := x.retained.Metered || x.retainedAdmission != nil && (fact.Price != nil || fact.CardRev != nil)
 	nativeBillable := (x.family == wire.GeminiInteractions || x.family == wire.Bedrock || x.family == wire.BedrockInvoke) && x.actor != "api_key_resource"
 	exchange := &PinnedExchange{
 		state:   attemptState{parent: ctx, classifier: upstream.Classifier{AtMostOnce: method == http.MethodPost, Declared: p.Provider.Connector().Classification()}},
@@ -177,7 +177,7 @@ func (s *Server) doPinnedRequest(ctx context.Context, p *Pin, exchange *PinnedEx
 	exchange.state.dispatched.Store(dispatched)
 	x.dispatched = x.dispatched || dispatched
 	if dispatched && exchange.hold != nil {
-		x.spendCaps(exchange.hold.budgets, p.attempt)
+		x.holds.Spend(exchange.hold.budgets, x.attemptBounds(p.Attempt))
 	}
 	if err != nil {
 		exchange.Fact().LocalRefusal = errors.Is(err, errPinnedUploadRead)

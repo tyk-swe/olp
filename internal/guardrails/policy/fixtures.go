@@ -8,12 +8,12 @@ import (
 	"unicode/utf8"
 
 	"github.com/google/uuid"
-
 	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/access/httpkit"
 	"github.com/tyk-swe/olp/internal/domain/guardrail"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/guardrails"
+	"github.com/tyk-swe/olp/internal/guardrails/publication"
 )
 
 const (
@@ -180,7 +180,7 @@ func (a *API) pinnedRevision(r *http.Request, p authz.Principal, revisionID stri
 		return guardrails.Pinned{}, err
 	}
 	ids := revisionIDs(selected.Entries)
-	definitions, err := guardrails.ReadRevisions(ctx, a.server.Pool, ids)
+	definitions, err := publication.ReadRevisions(ctx, a.server.Pool, ids)
 	if err != nil {
 		return guardrails.Pinned{}, err
 	}

@@ -12,7 +12,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/vendors"
 )
 
-func DefaultProfileEndpoint(kind Kind, profileID, region, project string) string {
+func (e Endpoints) DefaultProfileEndpoint(kind Kind, profileID, region, project string) string {
 	hosting := profileHosting(profileID)
 	traits := hostings[hosting]
 	switch {
@@ -24,20 +24,20 @@ func DefaultProfileEndpoint(kind Kind, profileID, region, project string) string
 	case kind == KindVertexAI && traits.googleService != "":
 		return googleLocation(traits.googleService, region, project) + traits.vertexPath
 	case hosting == "bedrock-knowledge-bases":
-		return bedrockAgentRuntimeOrigin(DefaultEndpoint(kind, region, project))
+		return bedrockAgentRuntimeOrigin(e.DefaultEndpoint(kind, region, project))
 	}
-	return DefaultEndpoint(kind, region, project)
+	return e.DefaultEndpoint(kind, region, project)
 }
 
-func DefaultEndpoint(kind Kind, region, project string) string {
+func (e Endpoints) DefaultEndpoint(kind Kind, region, project string) string {
 	switch kind {
 	case KindVertexAI:
 		return googleLocation(vertexAI, region, project) + hostings["vertex-google"].vertexPath
 	case KindBedrock:
-		endpoint, _ := BedrockEndpoint(region, false)
+		endpoint, _ := e.bedrock(region, false)
 		return endpoint
 	case KindSageMaker:
-		endpoint, _ := sageMakerEndpoint(region)
+		endpoint, _ := e.sageMakerEndpoint(region)
 		return endpoint
 	case KindWatsonx:
 		if !cloudIdentifier.MatchString(region) {
@@ -91,7 +91,7 @@ var wirePaths = map[wire.Format]upstreamPath{
 	wire.BedrockEmbeddings:     {unary: bedrockInvokePath.unary},
 }
 
-func (c Config) URL(encodedWire wire.Format, model string, stream bool) (string, error) {
+func (e Endpoints) URL(c Config, encodedWire wire.Format, model string, stream bool) (string, error) {
 	if err := c.ValidateProfile(); err != nil {
 		return "", err
 	}
@@ -111,7 +111,7 @@ func (c Config) URL(encodedWire wire.Format, model string, stream bool) (string,
 	case c.Kind == KindWatsonx:
 		return watsonxURL(base, c.APIVersion, encodedWire, stream)
 	case encodedWire == wire.BedrockRerank:
-		return bedrockAgentRuntime(c.CloudRegion, base)
+		return e.bedrockAgentRuntime(c.CloudRegion, base)
 	case encodedWire == wire.Anthropic && traits.messages != (upstreamPath{}):
 		return base + traits.messages.of(upstream, stream), nil
 	}
@@ -325,7 +325,7 @@ func (c Config) BatchLineEndpoint(endpoint string) string {
 }
 
 func (c Config) RequestIDHeader(endpoint *url.URL) string {
-	if c.Kind != KindAnthropic || withoutDefaultHTTPSPort(endpoint).String() != DefaultEndpoint(KindAnthropic, "", "")+"/messages" {
+	if c.Kind != KindAnthropic || withoutDefaultHTTPSPort(endpoint).String() != (Endpoints{}).DefaultEndpoint(KindAnthropic, "", "")+"/messages" {
 		return ""
 	}
 	return "Request-Id"

@@ -86,6 +86,8 @@ The checked-in chart Ingress routes exactly these inference prefixes to `gateway
 
 `OLP_OBSERVABILITY_LISTEN_ADDR` exposes only `/health/live`, `/health/ready`, and `/metrics` on the pod network. The chart creates internal `*-observability` ClusterIP Services on port 9090, and the public Ingress exposes no health or metrics route. [Network policy](#network-policy) restricts port 9090 to the installation's Prometheus topology. For container health checks where `curl` is unavailable, run `olp health-probe`, which sends an HTTP GET to `/health/ready` on `OLP_OBSERVABILITY_LISTEN_ADDR` (default `127.0.0.1:9090`, normalizing wildcard addresses to loopback) with a 3-second timeout and no redirects. Chart pods also run `olp internal-pre-stop --seconds <preStopDelaySeconds>` (default 10 seconds) in their `preStop` hook so edge proxies can stop routing traffic before SIGTERM begins draining.
 
+A gateway without a release, with stale authority or with an unusable transport fails readiness. A blocked media summary, worker query or accounting rollup leaves serving available. Readiness reports HTTP 200 with `status` set to `degraded` and `olp_ready` stays at 1. Unavailable counts are null and the console displays Unknown. Cost budgets still require current accounting evidence on each admission.
+
 The binary's `OLP_HTTP_MAX_CONNECTIONS` default is 1,024. The chart raises the gateway per-pod TCP cap to 16,384 and keeps the control cap at 1,024. In-flight work admission is bounded separately from TCP connections. Gateway and control inference pools default to 256 concurrent requests (`gateway.httpMaxInFlightInferenceRequests`, `control.httpMaxInFlightInferenceRequests`) and management pools default to 32 (`gateway.httpMaxInFlightManagementRequests`, `control.httpMaxInFlightManagementRequests`). Each permit lasts through streaming completion or client cancellation.
 
 By default, `gateway.httpAdmissionQueueDepth` (`OLP_HTTP_ADMISSION_QUEUE_DEPTH`) is `0`, so a full inference pool immediately returns HTTP 503 with `Retry-After: 1` without queueing. Setting `gateway.httpAdmissionQueueDepth` above zero (up to 100,000) enables opt-in priority admission queueing for inference traffic. Excess inference requests reserve a queue slot and wait up to `gateway.httpAdmissionQueueTimeout` (`OLP_HTTP_ADMISSION_QUEUE_TIMEOUT`, default `2s`, allowed from `1ms` to `1m`, never past the route deadline). Released permits pass directly to waiting requests using smooth weighted round-robin across priority classes (`critical`, `high`, `normal`, and `low`). Requests arriving when the queue is full or timing out while waiting receive HTTP 503 with `Retry-After: 1`. Management pools never queue.
@@ -207,7 +209,13 @@ Before issuing a proxy key or sending traffic, confirm a successful migration Jo
 
 ## Upgrade an existing release
 
-Follow the [upgrade preparation in the operations runbook](operations.md#installation-and-versions). When the installation already has a published runtime generation, include `--wait` so Helm waits for the updated workloads. Verify and render the new archive as shown above, then run the upgrade with a timeout longer than the migration Job's deadline.
+The change to separate authority and publication counters requires a coordinated upgrade. Rehearse it on an isolated copy of a populated installation, including the master keys, authentication key and a separate Valkey service. Record the installation UUID, authority ID and sequence, last release sequence, historical release digests and usage totals for a fixed interval.
+
+Follow [backup and restore](operations.md#backup-and-restore). Stop new requests and control writes, let admitted streams finish and keep consumers running until every region has a fresh checkpoint with zero lag and pending entries. Take a backup and verify its manifest, checksum and contents with an isolated restore. Keep traffic closed and stop every old process, including workers. With Helm, scale all three Deployments to zero before upgrading.
+
+Run the new migration once on the primary. With Helm the pre-upgrade Job runs it. Wait for replicas to catch up before serving from them. Migration `0004_runtime_generations.sql` moves the counters off the installation row. It preserves the installation, authority identity and release history. The previous binary cannot run on this schema.
+
+Verify and render the new archive as shown above. Include `--wait` when a published runtime generation exists and set the timeout longer than the migration Job's deadline.
 
 ```console
 helm upgrade olp "openllmproxy-$VERSION.tgz" \
@@ -215,7 +223,7 @@ helm upgrade olp "openllmproxy-$VERSION.tgz" \
   --values production-values.yaml --timeout 40m --wait
 ```
 
-Complete the [readiness checks](#readiness-checks) before resuming traffic.
+Restart all modes on the same version and complete the [readiness checks](#readiness-checks). Compare the recorded values and confirm that every current process reports the desired generation installed without failures. Check `GET /api/v1/usage/completeness` with the same `start` and `end` before and after the upgrade. Investigate unknown evidence, new gaps or changes in totals before reopening traffic. A successful readiness probe alone cannot establish accounting completeness.
 
 ## Production example and connection budget
 
@@ -230,7 +238,9 @@ helm template olp deploy/helm --namespace olp -f deploy/helm/values.production.y
 
 To install from the checkout, follow the [first-install steps](#first-install) using `deploy/helm` as the chart path and the same values and image digest you rendered.
 
-The production example runs three gateways, two control replicas, and three workers with 10 pooled connections per process, totaling 80 pooled connections. Reserve two extra connections per worker because cost reconciliation detaches a session and holds its advisory lock between passes while maintenance detaches another for each pass and closes it afterward, and neither detached session counts against pool capacity. Reserving both per replica conservatively covers leaders, contenders, and overlapping passes for 86 planned connections. Accounting for the chart's one-pod surge on each HTTP deployment plus a ten-connection migration Job brings the rollout peak to 116 application connections. Reserve at least 20 more connections for monitoring, administrators, closing or orphaned sessions, and recovery, rounding the minimum planned database `max_connections` budget up to 140. Avoid running a second full fleet concurrently inside that budget. Workers use `Recreate`, and the database, Valkey service, ingress, storage, and DNS still require independent redundancy. Verify topology and failure behavior on the target cluster because a clean Helm render does not qualify node-failure resilience.
+The production example runs three gateways, two control replicas and three workers. Each process has a pool of 10 connections and a dedicated runtime change listener. Each worker can also detach one session for cost reconciliation and one for maintenance. That gives 80 pooled connections, eight listeners and six worker sessions, or **94 steady-state connections**. The one-pod surge on each HTTP deployment adds 22 connections, and the migration Job adds 10. Plan for **126 during rollout** and **146 including the 20-connection reserve** for monitoring, administrators, closing or orphaned sessions and recovery.
+
+Add headroom for temporary sessions, including provider and personal grant refresh. Measure these outside the pools with `olp_db_sessions`. Size optional read pools separately. Avoid running a second full fleet concurrently inside that budget. Workers use `Recreate`, and the database, Valkey service, ingress, storage, and DNS still require independent redundancy. Verify topology and failure behavior on the target cluster because a clean Helm render does not qualify node-failure resilience.
 
 For a single-host production Compose installation, set a real HTTPS `OLP_PUBLIC_ORIGIN` and a qualified `OLP_IMAGE` digest in `.env`, then start the stack.
 

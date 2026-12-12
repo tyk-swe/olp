@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/tyk-swe/olp/internal/connectors"
+	connectortransport "github.com/tyk-swe/olp/internal/connectors/transport"
 	"github.com/tyk-swe/olp/internal/media"
 	"github.com/tyk-swe/olp/internal/platform/egress"
 	"github.com/tyk-swe/olp/internal/platform/panics"
@@ -76,7 +77,7 @@ func newTestTransport(t *testing.T, server *httptest.Server, spool *staging.Spoo
 	policy := loopbackPolicy()
 	tr := New(Deps{
 		Client:           server.Client(),
-		Auth:             connectors.NewAuth(policy, func(string) string { return "" }),
+		Auth:             connectortransport.NewAuth(policy, func(string) string { return "" }),
 		Egress:           policy,
 		Spool:            spool,
 		MaxResponseBytes: 1 << 20,
@@ -406,7 +407,7 @@ func TestFormOutboundPanicRecovery(t *testing.T) {
 	policy := loopbackPolicy()
 	tr := New(Deps{
 		Client:           client,
-		Auth:             connectors.NewAuth(policy, func(string) string { return "" }),
+		Auth:             connectortransport.NewAuth(policy, func(string) string { return "" }),
 		Egress:           policy,
 		MaxResponseBytes: 1 << 20,
 		Log:              logger,
@@ -990,7 +991,7 @@ func TestCollectBoundAndContextCancellation(t *testing.T) {
 	policy := loopbackPolicy()
 	tr := New(Deps{
 		Client:           srv.Client(),
-		Auth:             connectors.NewAuth(policy, func(string) string { return "" }),
+		Auth:             connectortransport.NewAuth(policy, func(string) string { return "" }),
 		Egress:           policy,
 		MaxResponseBytes: 32,
 	})

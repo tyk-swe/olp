@@ -12508,30 +12508,30 @@ type HealthResponse struct {
 	Generation                                      nullable.Nullable[int64]     `json:"generation,omitempty"`
 	Limits                                          string                       `json:"limits"`
 	MediaReconciliation                             string                       `json:"media_reconciliation"`
-	MediaReconciliationFailed                       int64                        `json:"media_reconciliation_failed"`
+	MediaReconciliationFailed                       nullable.Nullable[int64]     `json:"media_reconciliation_failed"`
 	MediaReconciliationGapsTotal                    int64                        `json:"media_reconciliation_gaps_total"`
-	MediaReconciliationPending                      int64                        `json:"media_reconciliation_pending"`
-	MediaReconciliationStale                        int64                        `json:"media_reconciliation_stale"`
+	MediaReconciliationPending                      nullable.Nullable[int64]     `json:"media_reconciliation_pending"`
+	MediaReconciliationStale                        nullable.Nullable[int64]     `json:"media_reconciliation_stale"`
 	MediaSpoolCapacityBytes                         nullable.Nullable[int64]     `json:"media_spool_capacity_bytes,omitempty"`
 	MediaSpoolUsedBytes                             nullable.Nullable[int64]     `json:"media_spool_used_bytes,omitempty"`
 	RequestMetadataComplete                         bool                         `json:"request_metadata_complete"`
 	RequestMetadataConsumer                         string                       `json:"request_metadata_consumer"`
 	RequestMetadataConsumerCheckedAt                nullable.Nullable[time.Time] `json:"request_metadata_consumer_checked_at,omitempty"`
 	RequestMetadataConsumerHeartbeatAgeSeconds      nullable.Nullable[int64]     `json:"request_metadata_consumer_heartbeat_age_seconds,omitempty"`
-	RequestMetadataConsumerLagEvents                int64                        `json:"request_metadata_consumer_lag_events"`
+	RequestMetadataConsumerLagEvents                nullable.Nullable[int64]     `json:"request_metadata_consumer_lag_events"`
 	RequestMetadataConsumerOldestPendingAgeSeconds  nullable.Nullable[int64]     `json:"request_metadata_consumer_oldest_pending_age_seconds,omitempty"`
 	RequestMetadataConsumerOldestPendingAt          nullable.Nullable[time.Time] `json:"request_metadata_consumer_oldest_pending_at,omitempty"`
-	RequestMetadataConsumerPendingEvents            int64                        `json:"request_metadata_consumer_pending_events"`
-	RequestMetadataDuplicatePersistenceTotal        nullable.Nullable[int64]     `json:"request_metadata_duplicate_persistence_total,omitempty"`
-	RequestMetadataGatewayOpenEpochs                int64                        `json:"request_metadata_gateway_open_epochs"`
-	RequestMetadataGatewayUnresolvedEpochs          int64                        `json:"request_metadata_gateway_unresolved_epochs"`
-	RequestMetadataGatewayUnresolvedEventLowerBound int64                        `json:"request_metadata_gateway_unresolved_event_lower_bound"`
-	RequestMetadataHistoricalUncertainGaps          int64                        `json:"request_metadata_historical_uncertain_gaps"`
-	RequestMetadataReclaimedEventsTotal             nullable.Nullable[int64]     `json:"request_metadata_reclaimed_events_total,omitempty"`
-	RequestMetadataRecoveredEventsTotal             nullable.Nullable[int64]     `json:"request_metadata_recovered_events_total,omitempty"`
+	RequestMetadataConsumerPendingEvents            nullable.Nullable[int64]     `json:"request_metadata_consumer_pending_events"`
+	RequestMetadataDuplicatePersistenceTotal        nullable.Nullable[int64]     `json:"request_metadata_duplicate_persistence_total"`
+	RequestMetadataGatewayOpenEpochs                nullable.Nullable[int64]     `json:"request_metadata_gateway_open_epochs"`
+	RequestMetadataGatewayUnresolvedEpochs          nullable.Nullable[int64]     `json:"request_metadata_gateway_unresolved_epochs"`
+	RequestMetadataGatewayUnresolvedEventLowerBound nullable.Nullable[int64]     `json:"request_metadata_gateway_unresolved_event_lower_bound"`
+	RequestMetadataHistoricalUncertainGaps          nullable.Nullable[int64]     `json:"request_metadata_historical_uncertain_gaps"`
+	RequestMetadataReclaimedEventsTotal             nullable.Nullable[int64]     `json:"request_metadata_reclaimed_events_total"`
+	RequestMetadataRecoveredEventsTotal             nullable.Nullable[int64]     `json:"request_metadata_recovered_events_total"`
 	Status                                          string                       `json:"status"`
-	WorkerTasksStale                                int64                        `json:"worker_tasks_stale"`
-	WorkerTasksUnknown                              int64                        `json:"worker_tasks_unknown"`
+	WorkerTasksStale                                nullable.Nullable[int64]     `json:"worker_tasks_stale"`
+	WorkerTasksUnknown                              nullable.Nullable[int64]     `json:"worker_tasks_unknown"`
 }
 
 // InspectedEffectiveRequest defines model for InspectedEffectiveRequest.

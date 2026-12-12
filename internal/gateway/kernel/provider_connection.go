@@ -11,7 +11,7 @@ import (
 )
 
 func (s *Server) targetResolver() invoke.Resolver {
-	return invoke.Resolver{Credentials: s.deps.Runtime, Policy: s.Egress, Connections: s.connections, DefaultClient: s.client, HeaderTimeout: UpstreamHeaderTimeout}
+	return invoke.Resolver{Credentials: s.Runtime, Policy: s.Egress, Connections: s.connections, DefaultClient: s.client, HeaderTimeout: UpstreamHeaderTimeout}
 }
 
 func (s *Server) targetBinding(x *Call, provider *routing.Provider, slot routing.Slot, model string) invoke.Binding {
@@ -45,12 +45,12 @@ func (s *Server) providerNetworkSecret(ctx context.Context, pinned *release.Rele
 // provider's network credential may still serve.
 func (s *Server) PinEligibility(p *Pin) routing.Eligibility {
 	if p.Slot.CredentialID != nil {
-		if eligibility := s.deps.Runtime.Eligibility(*p.Slot.CredentialID); eligibility != routing.Eligible {
+		if eligibility := s.Runtime.Eligibility(*p.Slot.CredentialID); eligibility != routing.Eligible {
 			return eligibility
 		}
 	}
 	if p.Provider.Network != nil && p.Provider.Network.CredentialID != "" {
-		return s.deps.Runtime.Eligibility(p.Provider.Network.CredentialID)
+		return s.Runtime.Eligibility(p.Provider.Network.CredentialID)
 	}
 	return routing.Eligible
 }

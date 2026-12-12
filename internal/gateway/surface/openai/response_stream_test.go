@@ -7,16 +7,17 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
-
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/gateway/events"
 	"github.com/tyk-swe/olp/internal/gateway/health"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
+	"github.com/tyk-swe/olp/internal/gateway/pinned"
 	"github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/resources"
 	"github.com/tyk-swe/olp/internal/routing"
@@ -44,7 +45,7 @@ func TestRetainedResponseStreamClassifiesDeadlineAndProtocolFailures(t *testing.
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			h := newPinnedProviderWithHandler(t, kernel.Dependencies{}, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			h := newPinnedProviderWithHandler(t, kernel.Options{}, nil, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				w.Header().Set("Content-Type", "text/event-stream")
 				w.WriteHeader(http.StatusOK)
 				if tc.frame {
@@ -119,15 +120,19 @@ func TestStrictRetainedResponseSettlesAfterNativeValidation(t *testing.T) {
 				t.Fatal(err)
 			}
 			pool.Close()
-			h := newPinnedProviderWithHandler(t, kernel.Dependencies{Resources: resources.New(pool), Retained: resources.NewRetainedStore(pool)}, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			start := time.Now()
+			var elapsed atomic.Int64
+			deps := kernel.Options{
+				Now:    func() time.Time { return start.Add(time.Duration(elapsed.Load())) },
+				Stores: kernel.ResourceStores{Resources: resources.New(pool), Retained: resources.NewRetainedStore(pool)},
+			}
+			h := newPinnedProviderWithHandler(t, deps, nil, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 				w.Header().Set("Content-Type", "text/event-stream")
 				_, _ = fmt.Fprintf(w, "event: response.completed\ndata: {\"type\":\"response.completed\",\"response\":{\"id\":\"native-response\",\"object\":%s,\"status\":\"completed\",\"output\":[]}}\n\n", tc.object)
 			}))
 			k := h.surface.kernel
 			p := h.pin
 			p.Provider.VendorID = "openai"
-			start := time.Now()
-			k.Now = func() time.Time { return start }
 			for range 30 {
 				if k.OpenCircuits() != 0 {
 					break
@@ -137,8 +142,7 @@ func TestStrictRetainedResponseSettlesAfterNativeValidation(t *testing.T) {
 			if k.OpenCircuits() != 1 {
 				t.Fatal("circuit stayed closed after consecutive provider failures")
 			}
-			afterCooldown := start.Add(health.CircuitOpenFor + time.Millisecond)
-			k.Now = func() time.Time { return afterCooldown }
+			elapsed.Add(int64(health.CircuitOpenFor + time.Millisecond))
 			route := routing.Route{Slug: "team-chat", OverallTimeout: 2000, Fidelity: routing.RouteFidelity{Mode: routing.FidelityStrict}}
 			recorder := httptest.NewRecorder()
 			x := storedResponseTestCall(t, h, recorder, &route)
@@ -165,10 +169,9 @@ func TestStrictRetainedResponseSettlesAfterNativeValidation(t *testing.T) {
 				t.Fatalf("after settlement, circuit open=%v for %s", open, tc.class)
 			}
 			if tc.class == kernel.ClassProtocol {
-				nextProbe := afterCooldown.Add(health.CircuitOpenFor + time.Millisecond)
-				k.Now = func() time.Time { return nextProbe }
+				elapsed.Add(int64(health.CircuitOpenFor + time.Millisecond))
 				next := storedResponseTestCall(t, h, httptest.NewRecorder(), &route)
-				freshPin := &kernel.Pin{Provider: p.Provider, Target: p.Target, Model: p.Model, Slot: p.Slot}
+				freshPin := &kernel.Pin{Binding: pinned.Binding{Provider: p.Provider, Target: p.Target, Model: p.Model, Slot: p.Slot}}
 				if failure := k.ReserveStateAndSlot(ctx, next, next.Authority(), freshPin, &route); failure != nil {
 					t.Fatalf("previous attempt did not release its probe: %+v", failure)
 				}

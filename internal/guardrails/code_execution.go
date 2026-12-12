@@ -4,9 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"github.com/tyk-swe/olp/internal/domain/guardrail"
 	"regexp"
 	"strings"
+
+	"github.com/tyk-swe/olp/internal/domain/guardrail"
 )
 
 type codeExecutionConfig struct {
@@ -28,7 +29,7 @@ var (
 
 func compileCodeExecution(raw json.RawMessage) (detector, error) {
 	var config codeExecutionConfig
-	if err := decodeConfig(raw, &config); err != nil {
+	if err := DecodeConfig(raw, &config); err != nil {
 		return nil, err
 	}
 	d := codeExecutionDetector{languages: map[string]bool{}, threshold: .5, intent: true}
@@ -82,7 +83,7 @@ func (d codeExecutionDetector) detect(ctx context.Context, evaluation Evaluation
 		// replacements retain the original byte offsets.
 		spans := codeFence.FindAllStringSubmatchIndex(segment.Text, MaxFindings+1)
 		if len(spans) > MaxFindings {
-			return Verdict{}, errEvaluation
+			return Verdict{}, ErrEvaluation
 		}
 		for _, span := range spans {
 			language := ""
@@ -103,14 +104,14 @@ func (d codeExecutionDetector) detect(ctx context.Context, evaluation Evaluation
 			}
 			if confidence >= d.threshold {
 				if len(redactions) >= MaxFindings {
-					return Verdict{}, errEvaluation
+					return Verdict{}, ErrEvaluation
 				}
 				redactions = append(redactions, Redaction{Segment: segment.ID, Start: span[0], End: span[1], Replacement: "[CODE BLOCKED]"})
 			}
 		}
 		if input && d.intent && intent && len(spans) == 0 {
 			if len(redactions) >= MaxFindings {
-				return Verdict{}, errEvaluation
+				return Verdict{}, ErrEvaluation
 			}
 			redactions = append(redactions, Redaction{Segment: segment.ID, Start: 0, End: len(segment.Text), Replacement: "[CODE BLOCKED]"})
 		}

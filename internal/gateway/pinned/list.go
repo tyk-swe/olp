@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/tyk-swe/olp/internal/gateway/fault"
-	"github.com/tyk-swe/olp/internal/gateway/kernel"
 	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
 	"github.com/tyk-swe/olp/internal/resources"
@@ -23,16 +22,16 @@ func (s *Service) AuthorizeListedResource(ctx context.Context, authority keyauth
 	}
 	operation := "batch"
 	if res.Kind == resources.KindFile {
-		operation = kernel.RetainedFileOperation(res)
+		operation = RetainedFileOperation(res)
 	}
 	resolved, err := s.resolver.ResolveCurrent(ctx, res, operation)
 	if errors.Is(err, resources.ErrUnavailable) || errors.Is(err, resources.ErrNoRows) {
-		return kernel.PinUnavailable()
+		return PinUnavailable()
 	}
 	if err != nil {
 		return fault.ServerError(http.StatusInternalServerError, "internal_error", "The stored target could not be rebuilt.")
 	}
-	if !authority.Allows("inference", resolved.Route.Slug, resolved.Route.ProjectID, s.kernel.Now()) {
+	if !authority.Allows("inference", resolved.Route.Slug, resolved.Route.ProjectID, s.now()) {
 		return fault.NotFoundError("not_found", "No "+res.Kind+" with this identifier exists for this key.")
 	}
 	return nil

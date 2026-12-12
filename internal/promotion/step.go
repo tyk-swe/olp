@@ -16,6 +16,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/domain/ptr"
 	"github.com/tyk-swe/olp/internal/platform/database"
+	"github.com/tyk-swe/olp/internal/release"
 )
 
 type Planner struct {
@@ -24,7 +25,30 @@ type Planner struct {
 	Plan      func(context.Context, database.Queryer, Directory) ([]Item, error)
 }
 
-type Applier func(context.Context, pgx.Tx, authz.Principal) error
+type Applier func(context.Context, pgx.Tx, authz.Principal) (release.Changes, error)
+
+func Configure(apply func(context.Context, pgx.Tx, authz.Principal) error) Applier {
+	return func(ctx context.Context, tx pgx.Tx, p authz.Principal) (release.Changes, error) {
+		return release.Changes{}, apply(ctx, tx, p)
+	}
+}
+
+func Apply(ctx context.Context, tx pgx.Tx, p authz.Principal, steps ...Applier) (release.Changes, error) {
+	var changes release.Changes
+	for _, step := range steps {
+		next, err := step(ctx, tx, p)
+		if err != nil {
+			return release.Changes{}, err
+		}
+		changes = changes.Merge(next)
+	}
+	return changes, nil
+}
+
+func ApplyEach[T any](items []T, apply func(T) (bool, error)) (bool, error) {
+	changes, err := TryMap(items, apply)
+	return slices.Contains(changes, true), err
+}
 
 type Names struct {
 	projects, providers, organizations map[string]bool

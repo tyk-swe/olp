@@ -345,7 +345,7 @@ func (s *API) putOIDCConfiguration(r *http.Request, _ authz.Principal) (httpkit.
 		}
 		c.DiscoveryBinding = binding
 	}
-	return access.Transact(s.access, r, func(tx pgx.Tx, _ authz.Principal) (oidcConfiguration, error) {
+	return access.Transact(s.access, r, access.Change("oidc_configuration", "").Directory().Owners().Authority(), func(tx pgx.Tx, _ authz.Principal) (oidcConfiguration, error) {
 		old, err := loadOIDC(r.Context(), tx)
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return oidcConfiguration{}, err

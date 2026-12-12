@@ -140,10 +140,7 @@ func (s *credentialService) rotate(r *http.Request, _ authz.Principal) (httpkit.
 	if source == nil {
 		return httpkit.Reply{}, problem.Invalid("credential", "Supply a credential or external reference.")
 	}
-	// The stored reply discloses the provider, so the caller must still reach
-	// its project before a replay is served. The upstream probe then runs
-	// without the installation lock, and the commit rechecks the draft ETag.
-	draft, replayed, err := access.Preflight(a, r, input, rotationDraftFor(r.Context(), id, source))
+	draft, replayed, err := access.Preflight(a, r, access.ProjectRow("providers", id), input, rotationDraftFor(r.Context(), id, source))
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
@@ -188,7 +185,7 @@ func (s *credentialService) rotate(r *http.Request, _ authz.Principal) (httpkit.
 		}
 		validatedAt = new(time.Now().UTC())
 	}
-	return access.Mutate(a, r, input, referencing(r.Context(), id, source), func(tx pgx.Tx, p authz.Principal, locked *record) (httpkit.Reply, access.Event, error) {
+	return access.Mutate(a, r, access.ProjectRow("providers", id), input, referencing(r.Context(), id, source), func(tx pgx.Tx, p authz.Principal, locked *record) (httpkit.Reply, access.Event, error) {
 		if locked.ETag != current.ETag {
 			return httpkit.Reply{}, access.Event{}, problem.Fail(412, "etag_mismatch", "The connection changed during validation; reload and retry.")
 		}
@@ -238,7 +235,7 @@ type credentialChange struct {
 // Revoking makes a version unusable in drafts, published revisions and the
 // gateways that learn it through the authority refresh, and ends its grant.
 func (s *credentialService) revoke(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
-	return providerMutation(s.access, r, "provider.credential.revoke", nil, func(ctx context.Context, tx pgx.Tx, p authz.Principal, current *record) (httpkit.Reply, error) {
+	return providerMutation(s.access, r, revokePlan, "provider.credential.revoke", nil, func(ctx context.Context, tx pgx.Tx, p authz.Principal, current *record) (httpkit.Reply, error) {
 		credentialID, err := httpkit.IDParam(r, "credential_id")
 		if err != nil {
 			return httpkit.Reply{}, err
@@ -279,7 +276,7 @@ func (s *credentialService) rotateCredential(ctx context.Context, tx pgx.Tx, cur
 
 type revokedCredential struct {
 	Version    int
-	Generation database.AuthorityGeneration
+	Generation release.AuthorityGeneration
 	ETag       string
 }
 
@@ -302,7 +299,7 @@ func (s *credentialService) revokeCredential(ctx context.Context, tx pgx.Tx, cur
 	if err = grants.Revoke(ctx, tx, credentialID); err != nil {
 		return revokedCredential{}, err
 	}
-	generation, err := database.AdvanceAuthority(ctx, tx)
+	generation, err := release.AdvanceAuthority(ctx, tx)
 	if err != nil {
 		return revokedCredential{}, err
 	}

@@ -122,7 +122,7 @@ func loadMFAFactors(ctx context.Context, q database.Queryer, userID string) ([]m
 }
 
 func (s *API) mfaManageChallenge(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
-	return access.Transact(s.access, r, func(tx pgx.Tx, p authz.Principal) (struct{}, error) {
+	return access.Transact(s.access, r, access.Self(r), func(tx pgx.Tx, p authz.Principal) (struct{}, error) {
 		enabled, err := identity.MFAConfigured(r.Context(), tx, p.ID)
 		if err != nil {
 			return struct{}{}, err
@@ -163,7 +163,7 @@ func (s *API) mfaEnroll(r *http.Request, _ authz.Principal) (httpkit.Reply, erro
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	return access.Transact(s.access, r, access.Unlocked, func(tx pgx.Tx, p authz.Principal, _ struct{}) (httpkit.Reply, access.Event, error) {
+	return access.Transact(s.access, r, access.Self(r), access.Unlocked, func(tx pgx.Tx, p authz.Principal, _ struct{}) (httpkit.Reply, access.Event, error) {
 		if err := s.access.ConsumeRecent(r, tx, p, "mfa_manage", ""); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
@@ -183,7 +183,7 @@ func (s *API) mfaBootstrap(r *http.Request) (httpkit.Reply, error) {
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	return access.Serialize(s.access, r, func(tx pgx.Tx) (httpkit.Reply, bool, error) {
+	return access.Serialize(s.access, r, access.Change("mfa_challenges", input.Challenge), func(tx pgx.Tx) (httpkit.Reply, bool, error) {
 		userID, err := s.consumeBootstrapChallenge(r, tx, input.Challenge)
 		if err != nil {
 			return httpkit.Reply{}, false, err
@@ -319,7 +319,7 @@ func (s *API) mfaRemove(r *http.Request, _ authz.Principal) (httpkit.Reply, erro
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	return access.Transact(s.access, r, func(tx pgx.Tx, p authz.Principal) (struct{}, error) {
+	return access.Transact(s.access, r, access.Self(r), func(tx pgx.Tx, p authz.Principal) (struct{}, error) {
 		if err := s.checkMFARevision(r, tx, p); err != nil {
 			return struct{}{}, err
 		}
@@ -390,7 +390,7 @@ func (s *API) checkMFARevision(r *http.Request, tx pgx.Tx, p authz.Principal) er
 }
 
 func (s *API) mfaRecovery(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
-	return access.Transact(s.access, r, access.Unlocked, func(tx pgx.Tx, p authz.Principal, _ struct{}) (httpkit.Reply, access.Event, error) {
+	return access.Transact(s.access, r, access.Self(r), access.Unlocked, func(tx pgx.Tx, p authz.Principal, _ struct{}) (httpkit.Reply, access.Event, error) {
 		if err := s.checkMFARevision(r, tx, p); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}

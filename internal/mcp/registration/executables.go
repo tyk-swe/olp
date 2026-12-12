@@ -113,7 +113,7 @@ func (s *Server) permitExecutable(r *http.Request, _ authz.Principal) (httpkit.R
 	if file.Digest != input.Digest {
 		return httpkit.Reply{}, problem.Fail(http.StatusConflict, "executable_changed", "The executable changed. Review the installed build again.")
 	}
-	return access.Transact(s.access, r, access.Unlocked, func(tx pgx.Tx, principal authz.Principal, _ struct{}) (httpkit.Reply, access.Event, error) {
+	return access.Transact(s.access, r, access.Change("mcp_executable_permissions", r.PathValue("executable")), access.Unlocked, func(tx pgx.Tx, principal authz.Principal, _ struct{}) (httpkit.Reply, access.Event, error) {
 		if err := s.access.ConsumeRecent(r, tx, principal, mcpPermitPurpose, ""); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
@@ -125,7 +125,7 @@ func (s *Server) permitExecutable(r *http.Request, _ authz.Principal) (httpkit.R
 }
 
 func (s *Server) revokeExecutable(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
-	return access.Transact(s.access, r, access.Unlocked, func(tx pgx.Tx, _ authz.Principal, _ struct{}) (httpkit.Reply, access.Event, error) {
+	return access.Transact(s.access, r, access.Change("mcp_executable_permissions", r.PathValue("executable")), access.Unlocked, func(tx pgx.Tx, _ authz.Principal, _ struct{}) (httpkit.Reply, access.Event, error) {
 		if _, err := tx.Exec(r.Context(), "DELETE FROM olp.mcp_executable_permissions WHERE executable=$1 AND digest=$2", r.PathValue("executable"), r.PathValue("digest")); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}

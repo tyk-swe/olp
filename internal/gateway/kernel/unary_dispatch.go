@@ -12,6 +12,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/gateway/events"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
+	"github.com/tyk-swe/olp/internal/gateway/guardeval"
 	"github.com/tyk-swe/olp/internal/platform/telemetry"
 	"github.com/tyk-swe/olp/internal/platform/upstream"
 	"github.com/tyk-swe/olp/internal/routing"
@@ -35,12 +36,12 @@ type unarySent struct {
 	raw      []byte
 	cancel   context.CancelFunc
 	timer    *time.Timer
-	parallel *parallelGuardrail
+	parallel *guardeval.Parallel
 }
 
 func (sent unarySent) release() {
 	if sent.parallel != nil {
-		sent.parallel.cancel()
+		sent.parallel.Cancel()
 	}
 	if sent.timer != nil {
 		sent.timer.Stop()
@@ -51,8 +52,8 @@ func (sent unarySent) release() {
 }
 
 func (s *Server) unaryAttempt(ctx context.Context, x *Call, a routing.Attempt, provider *routing.Provider, slot routing.Slot, fact events.AttemptFact) (events.AttemptFact, unary.Result, *AttemptFailure) {
-	if x.guard.engine != nil {
-		x.guard.ctx = ctx
+	if x.guard.Engine != nil {
+		x.guard.Context = ctx
 	}
 	state := &attemptState{parent: ctx, classifier: upstream.Classifier{ContextWindow: true, AtMostOnce: true, Declared: provider.Connector().Classification()}}
 	traced, trace := x.request.trace.Attempt(ctx, string(provider.Kind), a.ProviderRevisionID, a.UpstreamModel)
@@ -133,10 +134,10 @@ func (run unaryRun) decode(sent unarySent) (unary.Result, events.AttemptFact, *a
 
 func (run unaryRun) inspect(sent unarySent, result unary.Result) *attemptEnd {
 	x := run.x
-	if guardErr := sent.parallel.join(x, true); guardErr != nil {
+	if guardErr := sent.parallel.Join(true); guardErr != nil {
 		return ended(classPolicy, &AttemptFailure{policyCode: fault.Guardrail(guardErr).Code, noRetry: true, overall: true})
 	}
-	if !x.guard.engine.HasPhase(guardrail.Output) {
+	if !x.guard.Engine.HasPhase(guardrail.Output) {
 		return nil
 	}
 	if guardErr := run.inspectOutput(sent.plan, result); guardErr != nil {
@@ -149,11 +150,11 @@ func (run unaryRun) inspectOutput(plan *unary.Plan, result unary.Result) error {
 	x := run.x
 	texts, err := plan.GuardrailOutput(result)
 	if err != nil {
-		unavailable, unavailableErr := x.guard.engine.Unavailable(guardrail.Output)
-		x.guard.record(unavailable.Decisions)
+		unavailable, unavailableErr := x.guard.Engine.Unavailable(guardrail.Output)
+		x.guard.Record(unavailable.Decisions)
 		return unavailableErr
 	}
-	return x.inspectOperationOutput(texts)
+	return x.inspection().OperationOutput(texts)
 }
 
 func (run unaryRun) finishTrace(fact events.AttemptFact) {
@@ -166,7 +167,7 @@ func (run unaryRun) finishTrace(fact events.AttemptFact) {
 	run.trace.Finish(fact.Class, fact.Status)
 }
 
-func (run unaryRun) fail(fact events.AttemptFact, parallel *parallelGuardrail, end *attemptEnd) (events.AttemptFact, unary.Result, *AttemptFailure) {
+func (run unaryRun) fail(fact events.AttemptFact, parallel *guardeval.Parallel, end *attemptEnd) (events.AttemptFact, unary.Result, *AttemptFailure) {
 	f := run.failure(parallel, end)
 	failed := fact
 	failed.Class = f.class
@@ -183,14 +184,14 @@ func (run unaryRun) fail(fact events.AttemptFact, parallel *parallelGuardrail, e
 	return failed, unary.Result{}, f
 }
 
-func (run unaryRun) failure(parallel *parallelGuardrail, end *attemptEnd) *AttemptFailure {
+func (run unaryRun) failure(parallel *guardeval.Parallel, end *attemptEnd) *AttemptFailure {
 	state := run.state
 	f := AttemptFailure{class: end.class}
 	if end.failure != nil {
 		f = *end.failure
 		f.class = end.class
 	}
-	if err := parallel.join(run.x, true); err != nil {
+	if err := parallel.Join(true); err != nil {
 		f.class, f.policyCode, f.noRetry, f.overall = classPolicy, fault.Guardrail(err).Code, true, true
 	}
 	f.dispatched = state.dispatched.Load()

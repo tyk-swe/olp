@@ -26,6 +26,11 @@ import (
 	"github.com/tyk-swe/olp/tests/harness/vendor"
 )
 
+const insertFixtureRelease = `WITH generation AS (
+	UPDATE olp.runtime_publication SET sequence=sequence+1 RETURNING sequence
+) INSERT INTO olp.runtime_releases (id,sequence,sha256,snapshot,created_by)
+SELECT $1,sequence,repeat('0',64),$2,$3 FROM generation`
+
 type usageFixture struct {
 	pool         *pgxpool.Pool
 	ownerID      string
@@ -57,11 +62,7 @@ func newUsageFixture(t *testing.T, pool *pgxpool.Pool) usageFixture {
 		t.Fatal(err)
 	}
 	fixture.addKey(t, fixture.keyID)
-	if _, err := pool.Exec(t.Context(), `INSERT INTO olp.runtime_releases (id,sequence,sha256,snapshot,created_by)
-		SELECT $1,coalesce(max(sequence),0)+1,repeat('0',64),'{}',$2 FROM olp.runtime_releases`,
-		fixture.generationID, fixture.ownerID); err != nil {
-		t.Fatal(err)
-	}
+	mustExec(t, pool, insertFixtureRelease, fixture.generationID, "{}", fixture.ownerID)
 	pricingID := uuid.NewString()
 	if _, err := pool.Exec(t.Context(), `INSERT INTO olp.pricing_revisions (id,revision,effective_at,created_by)
 		SELECT $1,coalesce(max(revision),0)+1,$2,$3 FROM olp.pricing_revisions`,
@@ -189,6 +190,7 @@ type managementClient struct {
 	auth      *secrets.AuthKey
 	server    *httptest.Server
 	sessionID string
+	bearer    string
 	token     string
 	csrf      string
 	cookies   []*http.Cookie
@@ -264,7 +266,11 @@ func (c *managementClient) tryCall(ctx context.Context, method, path, ifMatch, b
 	if ifMatch != "" {
 		r.Header.Set("If-Match", ifMatch)
 	}
-	r.AddCookie(&http.Cookie{Name: access.SessionCookie, Value: c.token})
+	if c.bearer != "" {
+		r.Header.Set("Authorization", "Bearer "+c.bearer)
+	} else {
+		r.AddCookie(&http.Cookie{Name: access.SessionCookie, Value: c.token})
+	}
 	for _, cookie := range c.cookies {
 		r.AddCookie(cookie)
 	}

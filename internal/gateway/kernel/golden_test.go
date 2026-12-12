@@ -94,11 +94,7 @@ func newSurfaceHarness(t *testing.T, limited bool) *surfaceHarness {
 		t.Fatal(err)
 	}
 	admission, ledger := money.Scripted(t)
-	dependencies := Dependencies{Resources: resources.New(nil),
-		Contracts: resources.NewContractStore(nil, "surface-golden", keys),
-		Lifecycle: resources.NewLifecycleStore(nil),
-		Retained:  resources.NewRetainedStore(nil),
-		Gemini:    resources.NewGeminiStore(nil), Admission: admission}
+	dependencies := Options{Admission: admission}
 	if limited {
 		runner, err := scripts.NewRunner(unreachableValkey{}, "test")
 		if err != nil {
@@ -106,14 +102,16 @@ func newSurfaceHarness(t *testing.T, limited bool) *surfaceHarness {
 		}
 		dependencies.Admission = quota.NewAdmission(limitadmission.NewDurable(runner, nil), fleet.New(runner), func() limitadmission.OutagePolicy { return limitadmission.FailClosed }, slog.New(slog.DiscardHandler))
 	}
-	h := newHarness(t, Config{MaxMediaBodyBytes: 1 << 20}, dependencies)
 	spool, err := staging.NewSpool(t.TempDir(), staging.MinCapacityBytes, slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = spool.Close() })
-	h.gateway.deps.Staging = spool
-	h.gateway.deps.Uploads = staging.NewAdmission(spool.CapacityBytes())
+	stores := SurfaceStores{
+		ResourceStores: ResourceStores{Resources: resources.New(nil), Contracts: resources.NewContractStore(nil, "surface-golden", keys), Retained: resources.NewRetainedStore(nil)},
+		Lifecycle:      resources.NewLifecycleStore(nil), Gemini: resources.NewGeminiStore(nil), Staging: spool,
+	}
+	h := newStoredHarness(t, Config{MaxMediaBodyBytes: 1 << 20}, stores, dependencies)
 	requests := int64(60)
 	for secret, authority := range h.rt.keys {
 		authority.Policy.AllowProviderState = true
@@ -124,7 +122,7 @@ func newSurfaceHarness(t *testing.T, limited bool) *surfaceHarness {
 		h.rt.keys[secret] = authority
 	}
 	mux := http.NewServeMux()
-	RegisterGateway(h.gateway, h.gateway.deps, mux)
+	RegisterGateway(h.gateway, h.stores, mux)
 	returned := make(chan struct{}, 1)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		defer func() { returned <- struct{}{} }()

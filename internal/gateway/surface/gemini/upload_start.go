@@ -10,12 +10,13 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-
+	"github.com/tyk-swe/olp/internal/connectors/transport"
 	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/protocols/gemini"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
+	"github.com/tyk-swe/olp/internal/gateway/refs"
 	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/resources"
 	"github.com/tyk-swe/olp/internal/routing"
@@ -159,7 +160,7 @@ func (s stateSurface) declared(w http.ResponseWriter, r *http.Request) (declared
 }
 
 func (s stateSurface) openSession(ctx context.Context, x *kernel.Call, p *kernel.Pin, declared declaredUpload) (*kernel.PinnedResponse, string, *fault.Error) {
-	generationURL, generationErr := p.Provider.Connector().URL(wire.Gemini, p.Model, false)
+	generationURL, generationErr := transport.Endpoints().URL(p.Provider.Connector(), wire.Gemini, p.Model, false)
 	if generationErr != nil {
 		return nil, "", fault.ServerError(http.StatusBadGateway, "upstream_error", "The Gemini upload address could not be resolved.")
 	}
@@ -194,7 +195,7 @@ func (s stateSurface) openSession(ctx context.Context, x *kernel.Call, p *kernel
 func (s stateSurface) storeSession(ctx context.Context, authority keyauthority.Authority, route *routing.Route, p *kernel.Pin, declared declaredUpload, sessionURL string) (*resources.Resource, *fault.Error) {
 	expires := s.kernel.Now().Add(min(time.Hour, resources.DurableLifetime))
 	id := uuid.Must(uuid.NewV7())
-	commitCtx, stop := kernel.ResourceCommitContext(ctx)
+	commitCtx, stop := refs.CommitContext(ctx)
 	defer stop()
 	resource, err := s.gemini.PutGeminiUploadSession(commitCtx, s.contracts, &resources.Resource{
 		UUID: id, Kind: resources.KindGeminiUpload, APIKeyID: authority.ID, RouteSlug: route.Slug,

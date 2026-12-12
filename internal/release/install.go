@@ -12,7 +12,6 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
-
 	"github.com/tyk-swe/olp/internal/connectors"
 	"github.com/tyk-swe/olp/internal/guardrails"
 	"github.com/tyk-swe/olp/internal/guardrails/credential"
@@ -29,14 +28,14 @@ type releaseInstaller struct {
 	prepareGuardrailPlugin func(context.Context, string) (func(), error)
 	syncSharedQuotas       func(ctx context.Context, previous, next *routing.View, skippedGroupIDs ...string) error
 	instanceID             string
-	runtimeChanged         chan struct{}
+	publishMu              sync.Mutex
 }
 
 func (m *Manager) refreshRelease(ctx context.Context) error {
 	var id, digest, installation string
 	var sequence int64
 	var raw []byte
-	err := m.runtimeReadPool().QueryRow(ctx, "SELECT r.id::text,r.sequence,r.sha256,r.snapshot,i.id::text FROM olp.runtime_releases r CROSS JOIN olp.installation i WHERE i.singleton ORDER BY r.sequence DESC LIMIT 1").Scan(&id, &sequence, &digest, &raw, &installation)
+	err := m.runtimeReadPool().QueryRow(ctx, "SELECT r.id::text,r.sequence,r.sha256,r.snapshot,i.id::text FROM olp.runtime_releases r CROSS JOIN olp.installation i WHERE i.singleton AND r.sequence > $1 ORDER BY r.sequence DESC LIMIT 1", m.release.Load().Sequence).Scan(&id, &sequence, &digest, &raw, &installation)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
 	}
@@ -52,30 +51,34 @@ func (m *Manager) refreshRelease(ctx context.Context) error {
 			break
 		}
 	}
-	current := m.Release().Sequence
+	current := m.release.Load().Sequence
 	if sequence <= current {
 		return nil
 	}
+	defer signal(m.statusChanged)
 	candidate, err := m.install(ctx, id, sequence, digest, raw)
 	if err != nil {
-		m.installMu.Lock()
-		repeat := m.failed == sequence
-		m.failed = max(m.failed, sequence)
-		m.installMu.Unlock()
-		if repeat {
-			return nil
-		}
-		return fmt.Errorf("release %d not installed: %w", sequence, err)
+		return m.installFailure(sequence, err)
 	}
 	installed, err := m.publishRelease(ctx, candidate)
 	if err != nil {
-		return err
+		return m.installFailure(sequence, err)
 	}
 	if installed {
 		release := candidate.release
 		m.log.Info("release installed", "sequence", sequence, "sha256", digest, "providers", release.Snapshot().ProviderCount(), "routes", release.Snapshot().RouteCount())
 	}
 	return nil
+}
+
+func (m *Manager) installFailure(sequence int64, err error) error {
+	m.installMu.Lock()
+	defer m.installMu.Unlock()
+	if m.failed >= sequence {
+		return nil
+	}
+	m.failed = sequence
+	return fmt.Errorf("release %d not installed: %w", sequence, err)
 }
 
 func (m *Manager) install(ctx context.Context, id string, sequence int64, digest string, raw []byte) (*releaseCandidate, error) {
@@ -99,9 +102,9 @@ func (m *Manager) install(ctx context.Context, id string, sequence int64, digest
 	if !hmac.Equal([]byte(computed), []byte(digest)) {
 		return nil, errors.New("snapshot digest mismatch")
 	}
-	release := &Release{ID: id, Sequence: sequence, Digest: digest, credentials: map[string][]byte{}}
+	release := &Release{ID: id, Sequence: sequence, Digest: digest, snapshot: snapshot.ReadOnly(), credentials: map[string][]byte{}}
 	m.credentialMu.RLock()
-	candidate := &releaseCandidate{release: release, baseSequence: m.Release().Sequence}
+	candidate := &releaseCandidate{release: release, baseSequence: m.release.Load().Sequence}
 	knownGrants := m.grants
 	m.credentialMu.RUnlock()
 	if m.keys == nil {
@@ -110,7 +113,6 @@ func (m *Manager) install(ctx context.Context, id string, sequence int64, digest
 			return nil, err
 		}
 		release.credentials = credentials
-		release.snapshot = snapshot.ReadOnly()
 		return candidate, nil
 	}
 	tx, err := m.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
@@ -127,7 +129,6 @@ func (m *Manager) install(ctx context.Context, id string, sequence int64, digest
 	// A newly published grant credential must already have a coherent token
 	// and generation. Requests can then gate and dispatch against the same
 	// generation, and later polls can observe its advancement.
-	release.snapshot = snapshot.ReadOnly()
 	candidate.grants, err = m.readGrants(ctx, tx, grantProviders(release.Snapshot()), knownGrants)
 	if err != nil {
 		return nil, err
@@ -200,7 +201,7 @@ func (m *Manager) loadReleaseCredentials(ctx context.Context, tx pgx.Tx, snapsho
 func (m *Manager) loadReleaseGuardrails(ctx context.Context, tx pgx.Tx, snapshot *routing.Snapshot, release *Release) error {
 	if snapshot.Guardrails != nil {
 		pins := &guardrailPluginPins{}
-		goruntime.AddCleanup(release, func(p *guardrailPluginPins) { p.close() }, pins)
+		goruntime.AddCleanup(release.snapshot, func(p *guardrailPluginPins) { p.close() }, pins)
 		pinned := map[string]bool{}
 		for _, definition := range snapshot.Guardrails.Definitions {
 			spec, err := guardrails.ParseRevision(definition)
@@ -237,13 +238,9 @@ func (m *Manager) loadReleaseGuardrails(ctx context.Context, tx pgx.Tx, snapshot
 // I/O, but cannot publish old membership after this transition. A seed read
 // before a concurrent rotation never replaces a newer cached token.
 func (m *Manager) publishRelease(ctx context.Context, candidate *releaseCandidate) (bool, error) {
-	m.grantRefresh.Lock()
-	defer m.grantRefresh.Unlock()
-	// grantRefresh serializes every release replacement, so current stays
-	// installed while shared quota membership syncs outside m.credentialMu.
-	current := m.Release()
-	// Waiting for a poll must not let cancelled or expired installation work
-	// publish afterward. The last-good release remains owned by the manager.
+	m.publishMu.Lock()
+	defer m.publishMu.Unlock()
+	current := m.release.Load()
 	if err := ctx.Err(); err != nil {
 		return false, err
 	}
@@ -264,6 +261,9 @@ func (m *Manager) publishRelease(ctx context.Context, candidate *releaseCandidat
 		if err := m.syncSharedQuotas(ctx, current.Snapshot(), candidate.release.Snapshot(), retiredGroupIDs...); err != nil {
 			return false, err
 		}
+	}
+	if err := ctx.Err(); err != nil {
+		return false, err
 	}
 	m.credentialMu.Lock()
 	for credentialID, previous := range m.grants {
@@ -315,7 +315,7 @@ func (m *Manager) installStatus() (int64, int64, bool, int64) {
 	m.installMu.Lock()
 	failed := m.failed
 	m.installMu.Unlock()
-	desired, installed := m.desired.Load(), m.Release().Sequence
+	desired, installed := m.desired.Load(), m.release.Load().Sequence
 	return desired, installed, desired > installed && failed == desired, m.currentAuthority().sequence
 }
 

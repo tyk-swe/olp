@@ -193,13 +193,13 @@ func (w WireVerdict) Verdict() (Verdict, error) {
 	switch guardrail.Action(w.Action) {
 	case "pass":
 		if len(w.Categories) > 0 || len(w.Redactions) > 0 {
-			return Verdict{}, errEvaluation
+			return Verdict{}, ErrEvaluation
 		}
 		return Verdict{}, nil
 	case guardrail.Block, guardrail.Redact, guardrail.Mask, guardrail.Annotate:
 		return Verdict{flagged: true, categories: w.Categories, redactions: w.Redactions}, nil
 	}
-	return Verdict{}, errEvaluation
+	return Verdict{}, ErrEvaluation
 }
 
 type Result struct {
@@ -250,9 +250,9 @@ const (
 	ErrSurface Failure = "guardrail_surface_unavailable"
 )
 
-var errEvaluation = errors.New("guardrail evaluation failed")
+var ErrEvaluation = errors.New("guardrail evaluation failed")
 
-func decodeConfig(raw json.RawMessage, into any) error {
+func DecodeConfig[T any](raw json.RawMessage, into *T) error {
 	if len(raw) == 0 || len(raw) > 128<<10 || !bytes.HasPrefix(bytes.TrimSpace(raw), []byte("{")) {
 		return errors.New("invalid guardrail configuration")
 	}

@@ -14,6 +14,7 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
 	"github.com/tyk-swe/olp/internal/gateway/pinned"
 	"github.com/tyk-swe/olp/internal/gateway/quota"
+	"github.com/tyk-swe/olp/internal/gateway/refs"
 	"github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/resources"
 	"github.com/tyk-swe/olp/internal/routing"
@@ -126,10 +127,10 @@ func (l agentListing) ready(rows []*resources.Resource) ([]agentListed, time.Dur
 }
 
 func (l agentListing) resolve(resource *resources.Resource) (agentListed, bool, *fault.Error) {
-	if kernel.RetainedUnsettled(resource.State) || resource.ContractVersion == nil || *resource.ContractVersion != retained.Revision {
+	if refs.RetainedUnsettled(resource.State) || resource.ContractVersion == nil || *resource.ContractVersion != retained.Revision {
 		return agentListed{}, false, nil
 	}
-	pin, route, err := l.server.kernel.ResolveResource(l.r.Context(), l.x, l.authority, resource, l.endpoint.Operation, kernel.RetainedRetrieval)
+	pin, route, err := l.server.kernel.ResolveResource(l.r.Context(), l.x, l.authority, resource, l.endpoint.Operation, pinned.RetainedRetrieval)
 	if err != nil {
 		if err.Status != http.StatusNotFound && err.Status != http.StatusConflict {
 			return agentListed{}, false, err
@@ -168,7 +169,7 @@ func (l agentListing) reserve(ctx context.Context, ready []agentListed, overall 
 		if admitted[entry.route.Slug] {
 			continue
 		}
-		lease, err := s.admission.ReserveRouteLimits(ctx, &authority, entry.route.Slug, kernel.ResourceEstimate, overall, quota.CostReservation{}, &costChecked)
+		lease, err := s.admission.ReserveRouteLimits(ctx, &authority, entry.route.Slug, quota.ResourceEstimate, overall, quota.CostReservation{}, &costChecked)
 		if err != nil {
 			return err
 		}
@@ -210,7 +211,7 @@ func (l agentListing) item(ctx context.Context, entry agentListed) (agentItem, *
 	endpoint, urlErr := pin.Provider.Connector().ResourceURL(pin.Model, "agents/"+url.PathEscape(entry.resource.UpstreamID), nil)
 	if urlErr != nil {
 		s.kernel.SettlePinnedHold(ctx, pin.Hold)
-		return agentItem{}, kernel.PinUnavailable()
+		return agentItem{}, pinned.PinUnavailable()
 	}
 	native, failure := s.kernel.PinnedDo(ctx, l.x, pin, http.MethodGet, endpoint, nil, "")
 	if failure != nil {
@@ -242,7 +243,7 @@ func (l agentListing) accept(ctx context.Context, resource *resources.Resource, 
 	if readErr != nil {
 		return nil, invalid
 	}
-	if id, valid := kernel.NativeResourceID(body, pinned.RetainedBodyLimit); !valid || id != resource.UpstreamID {
+	if id, valid := refs.NativeResourceID(body, pinned.RetainedBodyLimit); !valid || id != resource.UpstreamID {
 		return nil, invalid
 	}
 	rewrite, referenceErr := prepareRetainedAgent(body)

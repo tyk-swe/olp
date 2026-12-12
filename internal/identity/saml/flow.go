@@ -63,7 +63,7 @@ func (s *API) beginSAMLLogin(r *http.Request) (httpkit.Reply, error) {
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	return access.Serialize(s.access, r, func(tx pgx.Tx) (httpkit.Reply, bool, error) {
+	return access.Serialize(s.access, r, access.Create("saml_flows", nil, prep.state), func(tx pgx.Tx) (httpkit.Reply, bool, error) {
 		reply, err := s.storeSAMLFlow(r, tx, prep, nil)
 		return reply, err == nil, err
 	})
@@ -82,7 +82,7 @@ func (s *API) beginSecuredSAML(r *http.Request, kind string) (httpkit.Reply, err
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	return access.Transact(s.access, r, access.Unlocked, func(tx pgx.Tx, p authz.Principal, _ struct{}) (httpkit.Reply, access.Event, error) {
+	return access.Transact(s.access, r, access.Create("saml_flows", nil, prep.state), access.Unlocked, func(tx pgx.Tx, p authz.Principal, _ struct{}) (httpkit.Reply, access.Event, error) {
 		reply, err := s.storeSAMLFlow(r, tx, prep, &p)
 		return reply, access.Event{}, err
 	})
@@ -282,7 +282,7 @@ func clampSAMLExpiry(initial time.Time, assertion *saml.Assertion) time.Time {
 }
 
 func (s *API) recordSAMLAssertion(r *http.Request, c samlConfiguration, flow samlFlow, assertion *saml.Assertion, state string) (httpkit.Reply, error) {
-	return access.Serialize(s.access, r, func(tx pgx.Tx) (httpkit.Reply, bool, error) {
+	return access.Serialize(s.access, r, access.Change("saml_flows", state).And(access.Create("saml_assertions", nil, assertion.ID)), func(tx pgx.Tx) (httpkit.Reply, bool, error) {
 		current, err := loadSAML(r.Context(), tx)
 		if err != nil {
 			return httpkit.Reply{}, false, err
@@ -329,7 +329,7 @@ func (s *API) completeSAML(r *http.Request) (httpkit.Reply, error) {
 	if len(r.URL.Query()["state"]) != 1 {
 		return httpkit.Reply{}, problem.Fail(403, "saml_flow_invalid", "Start SAML sign-in again.")
 	}
-	return access.Serialize(s.access, r, func(tx pgx.Tx) (httpkit.Reply, bool, error) {
+	return access.Serialize(s.access, r, access.Change("saml_flows", r.URL.Query().Get("state")).ManagedBy("saml").Owners().Authority(), func(tx pgx.Tx) (httpkit.Reply, bool, error) {
 		flow, digest, received, err := s.readSAMLFlow(r, tx, r.URL.Query().Get("state"))
 		if err != nil {
 			return httpkit.Reply{}, false, err

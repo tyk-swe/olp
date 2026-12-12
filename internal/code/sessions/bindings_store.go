@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/tyk-swe/olp/internal/platform/database"
 )
 
 const bindingRows = `(SELECT b.id,b.project_id,b.route_id,b.api_key_id,b.conversation,b.parent_id,b.root_id,b.account_id,b.principal,b.created_at,COALESCE(b.retired_at,root.retired_at) retired_at,NULL::uuid paid_provider_id,NULL::uuid paid_slot_id
@@ -42,7 +43,7 @@ func (s BindingScope) table() string {
 	return "olp.code_bindings"
 }
 
-func ReadBindingScope(ctx context.Context, tx pgx.Tx, id string) (BindingScope, error) {
+func ReadBindingScope(ctx context.Context, tx database.Queryer, id string) (BindingScope, error) {
 	var project, root string
 	var provider *string
 	err := tx.QueryRow(ctx, `SELECT x.project_id,x.root_id,x.paid_provider_id FROM `+bindingRows+` x WHERE x.id=$1`, id).Scan(&project, &root, &provider)

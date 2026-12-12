@@ -21,7 +21,7 @@ type ParsedRequest struct {
 func (s *Server) parsePrompt(x *Call, family wire.Format, body []byte, pathModel string, authorize func(*routing.Route) *fault.Error) (ParsedRequest, *fault.Error) {
 	doc, err := protocols.ParseSource(family, body)
 	if err != nil {
-		return ParsedRequest{}, RequestError(err)
+		return ParsedRequest{}, fault.Request(err)
 	}
 	return s.parsePromptDocument(x, family, doc, pathModel, authorize, nil)
 }
@@ -45,7 +45,7 @@ func (s *Server) parsePromptDocument(x *Call, family wire.Format, doc oif.Docume
 	}
 	parsed, err := protocols.ParseDocument(family, bound, pathModel)
 	if err != nil {
-		return ParsedRequest{}, RequestError(err)
+		return ParsedRequest{}, fault.Request(err)
 	}
 	return ParsedRequest{Request: parsed, Reference: prompt, Decoded: int64(max(expanded.Len(), bound.Len()))}, nil
 }

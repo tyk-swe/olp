@@ -5,6 +5,7 @@ import (
 	"maps"
 	"slices"
 
+	"github.com/tyk-swe/olp/internal/domain/ptr"
 	"github.com/tyk-swe/olp/internal/guardrails"
 )
 
@@ -54,9 +55,9 @@ func (s *Snapshot) GuardrailEngine(slug, key string) *guardrails.Engine {
 		return nil
 	}
 	if e := s.artifacts.guardrailEngines[slug+"\x00"+key]; e != nil {
-		return e
+		return ptr.Clone(e)
 	}
-	return s.artifacts.guardrailEngines[slug+"\x00"]
+	return ptr.Clone(s.artifacts.guardrailEngines[slug+"\x00"])
 }
 
 func (s *Snapshot) ToolGuardrailEngine(toolsetID, key string) *guardrails.Engine {
@@ -64,7 +65,7 @@ func (s *Snapshot) ToolGuardrailEngine(toolsetID, key string) *guardrails.Engine
 		return nil
 	}
 	if e := s.artifacts.toolGuardrailEngines[toolsetID+"\x00"+key]; e != nil {
-		return e
+		return ptr.Clone(e)
 	}
-	return s.artifacts.toolGuardrailEngines[toolsetID+"\x00"]
+	return ptr.Clone(s.artifacts.toolGuardrailEngines[toolsetID+"\x00"])
 }

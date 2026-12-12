@@ -5,17 +5,17 @@ import (
 
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
-	"github.com/tyk-swe/olp/internal/gateway/pinned"
+	"github.com/tyk-swe/olp/internal/gateway/surface/resourcehttp"
 	"github.com/tyk-swe/olp/internal/resources"
 )
 
 type surface struct {
 	kernel *kernel.Server
-	pinned *pinned.Service
+	pinned *resourcehttp.Service
 	store  *resources.Store
 }
 
-func Register(k *kernel.Server, service *pinned.Service, mux *http.ServeMux, store *resources.Store) {
+func Register(k *kernel.Server, service *resourcehttp.Service, mux *http.ServeMux, store *resources.Store) {
 	if store == nil {
 		return
 	}

@@ -11,7 +11,6 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
-
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
 )
@@ -117,6 +116,9 @@ func (s *ContractStore) ClaimForDispatch(ctx context.Context, r *Resource, paylo
 		prepared.Metadata = []byte(`{}`)
 	}
 	out, err := database.WithTxValue(ctx, s.pool, func(tx pgx.Tx) (*Resource, error) {
+		if err := database.Acquire(ctx, tx); err != nil {
+			return nil, err
+		}
 		claimed, err := insertClaim(ctx, tx, prepared, s.keys.Active)
 		if err != nil {
 			return nil, err
@@ -141,7 +143,7 @@ func insertClaim(ctx context.Context, tx pgx.Tx, prepared Resource, keyVersion i
  SELECT id FROM olp.provider_resources WHERE id=$15 AND api_key_id=$3
    AND kind=$2 AND state=$18 AND expires_at>now() FOR SHARE
 ), active AS MATERIALIZED (
- SELECT active_key_version FROM olp.installation WHERE singleton FOR SHARE
+ SELECT active_key_version FROM olp.installation WHERE singleton FOR KEY SHARE
 )
  INSERT INTO olp.provider_resources
  (id,kind,api_key_id,route_slug,provider_id,provider_revision_id,route_revision_id,slot_id,credential_id,upstream_id,state,metadata,expires_at,contract_version,parent_id,submission_id,target_id)
@@ -156,6 +158,9 @@ func insertClaim(ctx context.Context, tx pgx.Tx, prepared Resource, keyVersion i
 
 func (s *ContractStore) existingClaim(ctx context.Context, r *Resource) (*Resource, error) {
 	return database.WithReadTxValue(ctx, s.pool, func(tx pgx.Tx) (*Resource, error) {
+		if err := database.Acquire(ctx, tx); err != nil {
+			return nil, err
+		}
 		if err := authorizeOwner(ctx, tx, r.APIKeyID); err != nil {
 			return nil, err
 		}
@@ -171,7 +176,7 @@ func (s *ContractStore) existingClaim(ctx context.Context, r *Resource) (*Resour
 			r.APIKeyID, *r.SubmissionID, KindContinuation, StateDeleted))
 		if errors.Is(err, pgx.ErrNoRows) {
 			var active int
-			if keyErr := tx.QueryRow(ctx, `SELECT active_key_version FROM olp.installation WHERE singleton FOR SHARE`).Scan(&active); keyErr != nil {
+			if keyErr := tx.QueryRow(ctx, `SELECT active_key_version FROM olp.installation WHERE singleton FOR KEY SHARE`).Scan(&active); keyErr != nil {
 				return nil, keyErr
 			}
 			if active != s.keys.Active {
@@ -206,6 +211,9 @@ func (s *ContractStore) CompleteContinuation(ctx context.Context, r *Resource, p
 		return err
 	}
 	return database.WithTx(ctx, s.pool, func(tx pgx.Tx) error {
+		if err := database.Acquire(ctx, tx); err != nil {
+			return err
+		}
 		if err := markReady(ctx, tx, r, s.keys.Active); err != nil {
 			return err
 		}
@@ -219,7 +227,7 @@ func markReady(ctx context.Context, tx pgx.Tx, r *Resource, keyVersion int) erro
  SELECT id FROM olp.api_keys WHERE id=$1 AND revoked_at IS NULL
    AND (expires_at IS NULL OR expires_at>now()) FOR SHARE
 ), active AS MATERIALIZED (
- SELECT active_key_version FROM olp.installation WHERE singleton FOR SHARE
+ SELECT active_key_version FROM olp.installation WHERE singleton FOR KEY SHARE
 ), updated AS (
  UPDATE olp.provider_resources AS r SET state=$4,updated_at=now()
  FROM owner,active
@@ -328,6 +336,9 @@ func (s *ContractStore) PutContract(ctx context.Context, r *Resource, payload []
 		prepared.Metadata = []byte(`{}`)
 	}
 	return database.WithTxValue(ctx, s.pool, func(tx pgx.Tx) (*Resource, error) {
+		if err := database.Acquire(ctx, tx); err != nil {
+			return nil, err
+		}
 		if err := authorizeOwner(ctx, tx, prepared.APIKeyID); err != nil {
 			return nil, err
 		}

@@ -10,7 +10,7 @@ import (
 	"github.com/tyk-swe/olp/internal/access/httpkit"
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
-	"github.com/tyk-swe/olp/internal/platform/database"
+	"github.com/tyk-swe/olp/internal/release"
 )
 
 type pauseChange struct {
@@ -25,10 +25,10 @@ var (
 )
 
 type pauseReply struct {
-	ETag              string                       `json:"etag"`
-	RuntimeGeneration database.AuthorityGeneration `json:"runtime_generation"`
-	Paused            bool                         `json:"paused"`
-	PausedAt          *time.Time                   `json:"paused_at"`
+	ETag              string                      `json:"etag"`
+	RuntimeGeneration release.AuthorityGeneration `json:"runtime_generation"`
+	Paused            bool                        `json:"paused"`
+	PausedAt          *time.Time                  `json:"paused_at"`
 }
 
 type pauseReplica struct {
@@ -80,7 +80,7 @@ func (a *API) changePause(r *http.Request, change pauseChange) (httpkit.Reply, e
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	return access.Mutate(a.server, r, nil, func(tx pgx.Tx, p authz.Principal) (storedKey, error) {
+	return access.Mutate(a.server, r, access.ProjectRow("api_keys", id).Authority(), nil, func(tx pgx.Tx, p authz.Principal) (storedKey, error) {
 		return lockKey(r, tx, p, id)
 	}, func(tx pgx.Tx, _ authz.Principal, key storedKey) (httpkit.Reply, access.Event, error) {
 		if err := httpkit.Match(r, key.etag); err != nil {
@@ -89,7 +89,7 @@ func (a *API) changePause(r *http.Request, change pauseChange) (httpkit.Reply, e
 		if err := change.decide(key, time.Now()); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
-		generation, err := database.AdvanceAuthority(r.Context(), tx)
+		generation, err := release.AdvanceAuthority(r.Context(), tx)
 		if err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}

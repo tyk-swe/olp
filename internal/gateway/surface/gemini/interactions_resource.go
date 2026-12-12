@@ -9,6 +9,8 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/protocols/gemini"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
+	"github.com/tyk-swe/olp/internal/gateway/pinned"
+	"github.com/tyk-swe/olp/internal/gateway/refs"
 	"github.com/tyk-swe/olp/internal/resources"
 	"github.com/tyk-swe/olp/internal/routing"
 )
@@ -41,7 +43,7 @@ func (s interactionsSurface) resource(w http.ResponseWriter, r *http.Request) {
 	defer s.kernel.Gate.Release(r.Context())
 	defer func() {
 		s.kernel.Finish(t.x, t.end.out, t.end.status)
-		s.kernel.SettleRetrieval(r.Context(), t.x, t.end.pin)
+		s.kernel.SettlePinnedAdmission(r.Context(), t.x, t.end.pin)
 	}()
 	asked, e := t.retrievalControls()
 	if e != nil {
@@ -154,13 +156,13 @@ func (t turn) storedInteraction() (stored, *fault.Error) {
 }
 
 func (t turn) pinStored(ctx context.Context, interaction stored) (*kernel.Pin, *fault.Error) {
-	use := kernel.RetainedHousekeeping
+	use := pinned.RetainedHousekeeping
 	if t.r.Method == http.MethodGet {
-		use = kernel.RetainedRetrieval
+		use = pinned.RetainedRetrieval
 	}
 	pin, retained, e := t.kernel.ResolveResource(ctx, t.x, t.authority, interaction.resource, "generation", use)
 	if e != nil || retained == nil || retained.Slug != interaction.route.Slug || !t.supports(&pin.Provider, pin.Model) {
-		return pin, kernel.PinUnavailable()
+		return pin, pinned.PinUnavailable()
 	}
 	return pin, t.kernel.GatePinnedRetrieval(ctx, t.x, pin)
 }
@@ -172,7 +174,7 @@ func (t turn) storedURL(pin *kernel.Pin, interaction stored, asked controls) (st
 	}
 	endpoint, err := pin.Provider.Connector().InteractionsURL(interaction.upstream, action)
 	if err != nil {
-		return "", kernel.PinUnavailable()
+		return "", pinned.PinUnavailable()
 	}
 	if t.r.Method != http.MethodGet || len(asked.forward) == 0 {
 		return endpoint, nil
@@ -185,7 +187,7 @@ func (t turn) forget(ctx context.Context, response *kernel.PinnedResponse, inter
 		defer func() { _ = response.Body.Close() }()
 		response.Exchange.Complete(kernel.ClassSuccess)
 	}
-	commitCtx, stopCommit := kernel.ResourceCommitContext(ctx)
+	commitCtx, stopCommit := refs.CommitContext(ctx)
 	err := t.store.DeleteInteractionContract(commitCtx, t.authority.ID, interaction.id)
 	stopCommit()
 	if err != nil {
@@ -213,7 +215,7 @@ func (t turn) answerStored(ctx context.Context, response *kernel.PinnedResponse,
 	// A matching native result belongs to the original generation even when
 	// its owner-scoped projection cannot be delivered.
 	response.Exchange.Complete(kernel.ClassSuccess)
-	commitCtx, stopCommit := kernel.ResourceCommitContext(ctx)
+	commitCtx, stopCommit := refs.CommitContext(ctx)
 	err := t.observeInteraction(commitCtx, t.authority.ID, interaction.id, result.Status, result.Source.Root())
 	stopCommit()
 	if err != nil {

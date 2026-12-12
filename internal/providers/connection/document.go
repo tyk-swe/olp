@@ -11,6 +11,7 @@ import (
 
 	"github.com/tyk-swe/olp/internal/connectors"
 	"github.com/tyk-swe/olp/internal/connectors/config"
+	"github.com/tyk-swe/olp/internal/connectors/transport"
 	"github.com/tyk-swe/olp/internal/domain/ptr"
 	"github.com/tyk-swe/olp/internal/domain/vendors"
 	"github.com/tyk-swe/olp/internal/routing"
@@ -48,7 +49,7 @@ func (c Configuration) defaultedEndpoint() *string {
 	if c.Endpoint != nil && *c.Endpoint != "" {
 		return c.Endpoint
 	}
-	endpoint := connectors.DefaultProfileEndpoint(c.Kind, c.ProfileID, config.Value(c.CloudRegion), config.Value(c.CloudProject))
+	endpoint := transport.Endpoints().DefaultProfileEndpoint(c.Kind, c.ProfileID, config.Value(c.CloudRegion), config.Value(c.CloudProject))
 	if endpoint == "" {
 		return c.Endpoint
 	}

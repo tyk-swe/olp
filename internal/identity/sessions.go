@@ -12,7 +12,6 @@ import (
 	"github.com/tyk-swe/olp/internal/access/httpkit"
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
-
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
 )
@@ -208,7 +207,7 @@ func revokedSession(r *http.Request, p authz.Principal, current bool) (string, e
 }
 
 func (s *Sessions) deleteSession(r *http.Request, current bool) (httpkit.Reply, error) {
-	return access.Transact(s.access, r, func(tx pgx.Tx, p authz.Principal) (string, error) {
+	return access.Transact(s.access, r, access.Self(r), func(tx pgx.Tx, p authz.Principal) (string, error) {
 		session, err := revokedSession(r, p, current)
 		if err != nil {
 			return "", err
@@ -289,7 +288,7 @@ func (s *Sessions) updateProfile(r *http.Request, _ authz.Principal) (httpkit.Re
 	if err := problem.ValidateText("display_name", input.Name, 100); err != nil {
 		return httpkit.Reply{}, err
 	}
-	return access.Transact(s.access, r, access.Unlocked, func(tx pgx.Tx, p authz.Principal, _ struct{}) (httpkit.Reply, access.Event, error) {
+	return access.Transact(s.access, r, access.Self(r), access.Unlocked, func(tx pgx.Tx, p authz.Principal, _ struct{}) (httpkit.Reply, access.Event, error) {
 		if err := httpkit.Match(r, p.ETag); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
@@ -403,7 +402,7 @@ func (s *Sessions) writePassword(r *http.Request, p authz.Principal, enroll bool
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	return access.Transact(s.access, r, access.Unlocked, func(tx pgx.Tx, p authz.Principal, _ struct{}) (httpkit.Reply, access.Event, error) {
+	return access.Transact(s.access, r, access.Self(r), access.Unlocked, func(tx pgx.Tx, p authz.Principal, _ struct{}) (httpkit.Reply, access.Event, error) {
 		return s.commitPasswordWrite(r, tx, p, hash, enroll)
 	})
 }

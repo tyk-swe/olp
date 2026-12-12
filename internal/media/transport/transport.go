@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/tyk-swe/olp/internal/connectors"
+	connectortransport "github.com/tyk-swe/olp/internal/connectors/transport"
 	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/protocols/openai"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
@@ -32,7 +33,7 @@ const (
 
 type Deps struct {
 	Client           *http.Client
-	Auth             *connectors.Auth
+	Auth             *connectortransport.Auth
 	Egress           *egress.Policy
 	Spool            *staging.Spool
 	MaxResponseBytes int64
@@ -54,7 +55,7 @@ func New(deps Deps) *Transport {
 	}
 	normalized := Deps{
 		Client:           deps.Client,
-		Auth:             cmp.Or(deps.Auth, connectors.NewAuth(policy, func(string) string { return "" })),
+		Auth:             cmp.Or(deps.Auth, connectortransport.NewAuth(policy, func(string) string { return "" })),
 		Egress:           policy,
 		Spool:            deps.Spool,
 		MaxResponseBytes: deps.MaxResponseBytes,

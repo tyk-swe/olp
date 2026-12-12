@@ -7,13 +7,12 @@ import (
 	"slices"
 
 	"github.com/tyk-swe/olp/internal/domain/ptr"
-	"github.com/tyk-swe/olp/internal/platform/egress"
 )
 
 func (config Config) Clone() Config {
 	return Config{
 		CredentialSource:         config.CredentialSource,
-		Network:                  cloneNetwork(config.Network),
+		Network:                  config.Network.Clone(),
 		Plugin:                   ptr.Clone(config.Plugin),
 		PluginOptions:            maps.Clone(config.PluginOptions),
 		ProfileID:                config.ProfileID,
@@ -37,24 +36,6 @@ func (config Config) Clone() Config {
 		CredentialHeaders:        slices.Clone(config.CredentialHeaders),
 		Models:                   cloneRawMap(config.Models),
 		ObservedPrincipal:        config.ObservedPrincipal,
-	}
-}
-
-func cloneNetwork(network *egress.ConnectionOptions) *egress.ConnectionOptions {
-	if network == nil {
-		return nil
-	}
-	return &egress.ConnectionOptions{
-		ProxyURL:                network.ProxyURL,
-		TrustRootsPEM:           network.TrustRootsPEM,
-		CredentialID:            network.CredentialID,
-		ConnectTimeoutMS:        ptr.Clone(network.ConnectTimeoutMS),
-		TLSHandshakeTimeoutMS:   ptr.Clone(network.TLSHandshakeTimeoutMS),
-		ResponseHeaderTimeoutMS: ptr.Clone(network.ResponseHeaderTimeoutMS),
-		IdleConnTimeoutMS:       ptr.Clone(network.IdleConnTimeoutMS),
-		MaxIdleConns:            ptr.Clone(network.MaxIdleConns),
-		MaxIdleConnsPerHost:     ptr.Clone(network.MaxIdleConnsPerHost),
-		MaxConnsPerHost:         ptr.Clone(network.MaxConnsPerHost),
 	}
 }
 

@@ -13,6 +13,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/platform/database"
+	"github.com/tyk-swe/olp/internal/release"
 )
 
 const organizationFields = `'id',o.id,'name',o.name,'etag',o.etag,'created_by',o.created_by,'created_at',o.created_at,'updated_at',o.updated_at,'project_count',(SELECT count(*) FROM olp.projects p WHERE p.organization_id=o.id)`
@@ -76,7 +77,7 @@ func (s *Server) createOrganization(r *http.Request, _ authz.Principal) (httpkit
 	if err := problem.ValidateText("name", in.Name, 100); err != nil {
 		return httpkit.Reply{}, err
 	}
-	return access.Mutate(s.access, r, in, access.Unlocked, func(tx pgx.Tx, p authz.Principal, _ struct{}) (httpkit.Reply, access.Event, error) {
+	return access.Mutate(s.access, r, access.Named("organizations", nil, in.Name), in, access.Unlocked, func(tx pgx.Tx, p authz.Principal, _ struct{}) (httpkit.Reply, access.Event, error) {
 		id, etag, err := CreateOrganization(r.Context(), tx, in.Name, p.UserID())
 		if err != nil {
 			return httpkit.Reply{}, access.Event{}, err
@@ -105,7 +106,7 @@ func (s *Server) updateOrganization(r *http.Request, _ authz.Principal) (httpkit
 	if err = problem.ValidateText("name", in.Name, 100); err != nil {
 		return httpkit.Reply{}, err
 	}
-	return access.Transact(s.access, r, func(tx pgx.Tx, p authz.Principal) (string, error) {
+	return access.Transact(s.access, r, access.Row("organizations", id).And(access.Named("organizations", nil, in.Name)), func(tx pgx.Tx, p authz.Principal) (string, error) {
 		if err := p.Organization(id, authz.Change); err != nil {
 			return "", err
 		}
@@ -185,7 +186,7 @@ func (s *Server) writeOrganizationMember(r *http.Request, remove bool) (httpkit.
 			return httpkit.Reply{}, problem.Invalid("role", "Use manager or viewer.")
 		}
 	}
-	return access.Transact(s.access, r, func(tx pgx.Tx, p authz.Principal) (string, error) {
+	return access.Transact(s.access, r, access.Row("organizations", id).Permissions(user).With(database.Membership("organizations", id, database.Exclusive)).Authority(), func(tx pgx.Tx, p authz.Principal) (string, error) {
 		if err := p.Organization(id, authz.Change); err != nil {
 			return "", err
 		}
@@ -227,7 +228,7 @@ func (s *Server) writeOrganizationMember(r *http.Request, remove bool) (httpkit.
 		if _, err := tx.Exec(r.Context(), "UPDATE olp.organizations SET etag=$2,updated_at=now() WHERE id=$1", id, nextETag); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
-		if _, err := database.AdvanceAuthority(r.Context(), tx); err != nil {
+		if _, err := release.AdvanceAuthority(r.Context(), tx); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
 		action := "organization.member.assign"

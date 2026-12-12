@@ -13,7 +13,6 @@ import (
 	"github.com/tyk-swe/olp/internal/access/httpkit"
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
-
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
 )
@@ -103,7 +102,7 @@ func (s *accountService) createInvitation(r *http.Request, _ authz.Principal) (h
 	if hours < 1 || hours > 720 {
 		return httpkit.Reply{}, problem.Invalid("expires_in_hours", "Use 1–720 hours.")
 	}
-	return access.Mutate(s.access, r, input, func(tx pgx.Tx, _ authz.Principal) (struct{}, error) {
+	return access.Mutate(s.access, r, access.Named("invitations", nil, address).And(access.Named("users", nil, address)), input, func(tx pgx.Tx, _ authz.Principal) (struct{}, error) {
 		return struct{}{}, s.requireInvitationLogin(r, tx)
 	}, func(tx pgx.Tx, p authz.Principal, _ struct{}) (httpkit.Reply, access.Event, error) {
 		var exists bool
@@ -141,7 +140,7 @@ func (s *accountService) retireInvitation(r *http.Request, _ authz.Principal) (h
 	type lockedInvitation struct {
 		accepted, revoked *time.Time
 	}
-	return access.Remove(s.access, r, id, func(tx pgx.Tx, _ authz.Principal) (lockedInvitation, error) {
+	return access.Remove(s.access, r, access.Row("invitations", id), id, func(tx pgx.Tx, _ authz.Principal) (lockedInvitation, error) {
 		var current lockedInvitation
 		err := tx.QueryRow(r.Context(), "SELECT accepted_at,revoked_at FROM olp.invitations WHERE id=$1 FOR UPDATE", id).Scan(&current.accepted, &current.revoked)
 		return current, err
@@ -184,24 +183,41 @@ func (s *accountService) acceptInvitation(r *http.Request) (httpkit.Reply, error
 		return httpkit.Reply{}, err
 	}
 	displayName := strings.TrimSpace(input.DisplayName)
-	return access.Serialize(s.access, r, func(tx pgx.Tx) (httpkit.Reply, bool, error) {
-		reply, err := s.completeInvitationAcceptance(r, tx, input.Token, displayName, hash)
+	digest := s.secrets.auth.Digest(secrets.InvitationDigest, input.Token)
+	pending, err := lookupInvitation(r.Context(), s.access.Pool, digest)
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+	plan := access.Row("invitations", pending.id).And(access.Named("invitations", nil, pending.email)).And(access.Named("users", nil, pending.email)).With(database.Principal(pending.issuer, database.Shared))
+	return access.Serialize(s.access, r, plan, func(tx pgx.Tx) (httpkit.Reply, bool, error) {
+		reply, err := s.completeInvitationAcceptance(r, tx, digest, pending, displayName, hash)
 		return reply, err == nil, err
 	})
 }
 
-func (s *accountService) completeInvitationAcceptance(r *http.Request, tx pgx.Tx, token, displayName, hash string) (httpkit.Reply, error) {
+type pendingInvitation struct{ id, email, role, issuer string }
+
+func lookupInvitation(ctx context.Context, q database.Queryer, digest []byte) (pendingInvitation, error) {
+	var invitation pendingInvitation
+	err := q.QueryRow(ctx, "SELECT id::text,email,role,invited_by::text FROM olp.invitations WHERE digest=$1 AND expires_at>now() AND accepted_at IS NULL AND revoked_at IS NULL", digest).Scan(&invitation.id, &invitation.email, &invitation.role, &invitation.issuer)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return pendingInvitation{}, problem.Fail(http.StatusGone, "invitation_invalid", "The invitation is expired, retired, or already used.")
+	}
+	return invitation, err
+}
+
+func (s *accountService) completeInvitationAcceptance(r *http.Request, tx pgx.Tx, digest []byte, expected pendingInvitation, displayName, hash string) (httpkit.Reply, error) {
 	if err := s.requireInvitationLogin(r, tx); err != nil {
 		return httpkit.Reply{}, err
 	}
-	var id, address, role string
-	err := tx.QueryRow(r.Context(), "SELECT id::text,email,role FROM olp.invitations WHERE digest=$1 AND expires_at>now() AND accepted_at IS NULL AND revoked_at IS NULL", s.secrets.auth.Digest(secrets.InvitationDigest, token)).Scan(&id, &address, &role)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return httpkit.Reply{}, problem.Fail(410, "invitation_invalid", "The invitation is expired, retired, or already used.")
-	}
+	current, err := lookupInvitation(r.Context(), tx, digest)
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
+	if current != expected {
+		return httpkit.Reply{}, problem.NotFound
+	}
+	id, address, role := current.id, current.email, current.role
 	userID := ids.New()
 	if _, err := tx.Exec(r.Context(), "INSERT INTO olp.users(id,email,display_name,password_hash,role,etag) VALUES($1,$2,$3,$4,$5,$6)", userID, address, displayName, hash, role, ids.New()); err != nil {
 		return httpkit.Reply{}, err

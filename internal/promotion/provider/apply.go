@@ -22,7 +22,7 @@ type applying struct {
 }
 
 func Applier(entries []Entry, bindings promotion.Bindings, deps Deps, directory promotion.Directory) promotion.Applier {
-	return func(ctx context.Context, tx pgx.Tx, p authz.Principal) error {
+	return promotion.Configure(func(ctx context.Context, tx pgx.Tx, p authz.Principal) error {
 		destinations, err := readDestinations(ctx, tx)
 		if err != nil {
 			return err
@@ -35,7 +35,7 @@ func Applier(entries []Entry, bindings promotion.Bindings, deps Deps, directory 
 			}
 		}
 		return nil
-	}
+	})
 }
 
 func (a applying) apply(ctx context.Context, tx pgx.Tx, entry Entry, existing destination, found bool, directory promotion.Directory) error {

@@ -65,7 +65,11 @@ database or a real Valkey can decide.
 A test goes in `tests/integration/<area>_test.go`, named for the behavior area it
 covers. An area with more than one file names them `<area>_<part>_test.go`, as
 `providers_test.go` and `providers_grants_test.go` do. Search the directory for
-the behavior before you add a file. Health probe tests sit with the gateway
+the behavior before you add a file. Write contention, duplicate submissions,
+authorization races and lock deadlines run in `management_writes_test.go`.
+`runtime_changes_test.go` checks independent generation changes and installation
+retries. `routes_test.go` checks rollback after publication fails. Regional
+stream loss and reclaim run in `usage_test.go`. Health probe tests sit with
 workflows in `gateway_workflows_test.go`.
 
 `tests/harness` gives every test its own state. `harness.Database` clones a
@@ -89,8 +93,11 @@ one behavior that needs the running binary is `<behavior>_test.go`. Some files
 collect tests by what they cross. `journey_test.go` holds the base journeys, such
 as route publication to durable usage, bootstrap token waiting, origin and CSRF
 transport checks, and playground streaming. `harness_test.go` holds process
-startup behavior, such as port collision retries and split-mode listener
-boundaries. Management write idempotency, `ETag` preconditions, and audit trails
+startup behavior, including a blocked initial refresh, port collision retries
+and split-mode listener boundaries. The split gateway journey checks inference
+with a blocked diagnostic query and drains an active stream through shutdown.
+`promotion_journey_test.go` checks combined and unchanged promotions.
+Concurrent publications, management write idempotency and `ETag` preconditions
 belong in `management_writes_test.go`, and secured read and cross-project
 isolation sweeps belong in `sweep_test.go`. Restricted runtime role grants and
 Valkey-less epoch recovery are in `runtime_role_test.go`.
@@ -205,6 +212,31 @@ Authorization changes surface as diffs to
 `internal/access/testdata/authorization.golden.json`, which records the
 callers every management route admits, derived from the contract and the
 policy, and is maintained by hand. Review such a diff as a security change.
+
+### Architecture and performance checks
+
+Use `go list -deps ./internal/routing` to check the production graph without
+test imports. Check each gateway owner with
+`go list -deps ./internal/gateway/pinned` or the corresponding package name.
+See the [package boundaries](../docs/develop/architecture.md#structure-conventions).
+
+Run focused race checks with
+`go test -race ./internal/access ./internal/release ./internal/routing ./internal/gateway/...`.
+For the database races, use
+`GOFLAGS=-race ./scripts/test-integration.sh -run 'Test(IndependentProject|Concurrent|RevocationPrecedes|CrossedPermission|WriteLockTimeout|RejectedPublication|RegionalStream)'`.
+
+Compare the same unary benchmark on both revisions using
+`go test -run '^$' -bench '^BenchmarkUnaryRequest$' -benchmem -count=8 ./internal/gateway/kernel`.
+Compare latency, bytes and allocations on the same host. For contention, hold
+a project row, wait for a write to block on it, and measure a second project
+edit while holding the first row for the same interval on both revisions.
+For refresh, count bytes read from a dedicated PostgreSQL connection after the
+first successful install and a warm-up poll. Compare unchanged polls and a
+new release of the same size. Keep these observations out of pass criteria.
+
+Use the [coordinated upgrade procedure](../docs/operate/deployment.md#upgrade-an-existing-release)
+to check a populated database with both binaries. Exercise split modes and
+`all`, a replay of a prior management write, an existing key and a new release.
 
 ## Retained fixtures
 

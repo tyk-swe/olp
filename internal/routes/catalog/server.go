@@ -160,7 +160,7 @@ func (s *Server) putPublication(r *http.Request, _ authz.Principal) (httpkit.Rep
 	if input.Enabled == nil || input.PricesPublic == nil {
 		return httpkit.Reply{}, problem.Invalid("enabled", "Include enabled and prices_public explicitly.")
 	}
-	return access.Transact(s.Access, r, func(tx pgx.Tx, p authz.Principal) (Publication, error) {
+	return access.Transact(s.Access, r, access.Row("projects", id), func(tx pgx.Tx, p authz.Principal) (Publication, error) {
 		if err := p.Project(&id, authz.Change); err != nil {
 			return Publication{}, err
 		}
@@ -222,7 +222,7 @@ func (s *Server) putExposure(r *http.Request, _ authz.Principal) (httpkit.Reply,
 	if input.ExposeUpstreamModels == nil {
 		return httpkit.Reply{}, problem.Invalid("expose_upstream_models", "Include expose_upstream_models explicitly.")
 	}
-	return access.Transact(s.Access, r, func(tx pgx.Tx, p authz.Principal) (Exposure, error) {
+	return access.Transact(s.Access, r, access.ProjectRow("routes", id), func(tx pgx.Tx, p authz.Principal) (Exposure, error) {
 		var locked string
 		if err := tx.QueryRow(r.Context(), "SELECT id::text FROM olp.routes WHERE id=$1 AND state='active' FOR UPDATE", id).Scan(&locked); errors.Is(err, pgx.ErrNoRows) {
 			return Exposure{}, problem.Fail(404, "not_found", "The resource was not found.")

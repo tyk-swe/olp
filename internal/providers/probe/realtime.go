@@ -15,6 +15,7 @@ import (
 	"github.com/coder/websocket"
 	"github.com/tyk-swe/olp/internal/connectors"
 	"github.com/tyk-swe/olp/internal/connectors/contracts/duplex"
+	connectortransport "github.com/tyk-swe/olp/internal/connectors/transport"
 )
 
 func (p *Prober) certifyRealtime(ctx context.Context, t Target, model string) error {
@@ -41,7 +42,7 @@ func (p *Prober) certifyNativeDuplex(ctx context.Context, t Target, model string
 			return probeNativeDuplexSetup(ctx, conn, template, transport, model)
 		})
 	case duplex.TransportBedrockBidi:
-		endpoint, err := transport.BedrockDuplexEndpoint()
+		endpoint, err := connectortransport.Endpoints().BedrockDuplexEndpoint(transport)
 		if err != nil {
 			return &Failure{Reason: InvalidEndpoint, Detail: "The selected profile cannot address this realtime model."}
 		}

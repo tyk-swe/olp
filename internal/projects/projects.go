@@ -12,6 +12,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/platform/database"
+	"github.com/tyk-swe/olp/internal/release"
 )
 
 const projectFields = `'organization_id',p.organization_id,'id',p.id,'name',p.name,'etag',p.etag,'created_by',p.created_by,'created_by_email',u.email,'created_at',p.created_at,'updated_at',p.updated_at,'member_count',(SELECT count(*) FROM olp.project_members m WHERE m.project_id=p.id)`
@@ -72,14 +73,18 @@ func (s *Server) createProject(r *http.Request, _ authz.Principal) (httpkit.Repl
 	if err := httpkit.Decode(r, &input); err != nil {
 		return httpkit.Reply{}, err
 	}
-	return access.Mutate(s.access, r, input, func(tx pgx.Tx, p authz.Principal) (struct{}, error) {
+	return access.Mutate(s.access, r, projectCreation(r, input.Name), input, func(tx pgx.Tx, p authz.Principal) (struct{}, error) {
 		return struct{}{}, organizationProject(r, tx, p, authz.Change)
 	}, func(tx pgx.Tx, p authz.Principal, _ struct{}) (httpkit.Reply, access.Event, error) {
 		input.Name = strings.TrimSpace(input.Name)
 		if err := problem.ValidateText("name", input.Name, 100); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
-		id, etag, err := CreateProjectInOrganization(r.Context(), tx, input.Name, p.UserID(), nullableOrganizationPath(r))
+		organization := nullableOrganizationPath(r)
+		id, etag, err := CreateProjectInOrganization(r.Context(), tx, input.Name, p.UserID(), organization)
+		if err == nil && organization != nil {
+			_, err = release.AdvanceAuthority(r.Context(), tx)
+		}
 		if err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
@@ -113,7 +118,7 @@ func (s *Server) updateProject(r *http.Request, _ authz.Principal) (httpkit.Repl
 	if err := problem.ValidateText("name", name, 100); err != nil {
 		return httpkit.Reply{}, err
 	}
-	return access.Transact(s.access, r, func(tx pgx.Tx, p authz.Principal) (string, error) {
+	return access.Transact(s.access, r, access.Row("projects", id).And(access.Named("projects", nil, name)), func(tx pgx.Tx, p authz.Principal) (string, error) {
 		if err := organizationProject(r, tx, p, authz.Change); err != nil {
 			return "", err
 		}
@@ -231,7 +236,7 @@ func (s *Server) writeProjectMember(r *http.Request, remove bool) (httpkit.Reply
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	return access.Transact(s.access, r, func(tx pgx.Tx, p authz.Principal) (string, error) {
+	return access.Transact(s.access, r, access.Row("projects", projectID).Permissions(userID).With(database.Membership("projects", projectID, database.Exclusive)).Authority(), func(tx pgx.Tx, p authz.Principal) (string, error) {
 		if err := organizationProject(r, tx, p, authz.Change); err != nil {
 			return "", err
 		}
@@ -267,7 +272,7 @@ func (s *Server) writeProjectMember(r *http.Request, remove bool) (httpkit.Reply
 		if !hasManager {
 			return httpkit.Reply{}, access.Event{}, problem.Fail(409, "last_project_manager", "Keep at least one project manager.")
 		}
-		if _, err := database.AdvanceAuthority(r.Context(), tx); err != nil {
+		if _, err := release.AdvanceAuthority(r.Context(), tx); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
 		if err := s.ownerCheck(r.Context(), tx, s.access.LocalLoginDisabled()); err != nil {
@@ -286,4 +291,12 @@ func (s *Server) writeProjectMember(r *http.Request, remove bool) (httpkit.Reply
 		}
 		return httpkit.Detail(json.RawMessage(data), nextETag), access.Event{Action: "project.member.assign", Resource: "project", ID: projectID}, nil
 	})
+}
+
+func projectCreation(r *http.Request, name string) access.WritePlan {
+	plan := access.Named("projects", nil, name)
+	if org := nullableOrganizationPath(r); org != nil {
+		return plan.With(database.Membership("organizations", *org, database.Shared)).Authority()
+	}
+	return plan
 }

@@ -166,7 +166,7 @@ func TestPassthroughClassifiesResponseFailuresAfterCancellation(t *testing.T) {
 				return &http.Response{StatusCode: tc.status, ContentLength: tc.length, Body: tc.body, Request: r}, nil
 			})
 			mux := http.NewServeMux()
-			RegisterGateway(h.gateway, h.gateway.deps, mux)
+			RegisterGateway(h.gateway, h.stores, mux)
 			request := httptest.NewRequestWithContext(ctx, http.MethodGet, passthroughURL, nil)
 			request.Header.Set("Authorization", "Bearer "+fullKey)
 			response := httptest.NewRecorder()

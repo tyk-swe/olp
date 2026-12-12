@@ -1,4 +1,4 @@
-package vendor
+package vendor_test
 
 import (
 	"encoding/json"
@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"reflect"
 	"testing"
+
+	"github.com/tyk-swe/olp/internal/guardrails/vendor"
 )
 
 func TestIBMOrchestratorThreshold(t *testing.T) {
@@ -19,7 +21,7 @@ func TestIBMOrchestratorThreshold(t *testing.T) {
 		}
 		_, _ = io.WriteString(w, `{"detections":[{"detection_type":"pii","detection":"email","score":0.2}]}`)
 	})
-	decision, err := evaluate(t, server, "ibm_guardrails", configuration(server.URL, `"parameters":{"detector_id":"pii","orchestrator":true,"score_threshold":0.5,"detector_params":{"language":"en"}}`), Request{Role: User, Text: "private"})
+	decision, err := evaluate(t, server, "ibm_guardrails", configuration(server.URL, `"parameters":{"detector_id":"pii","orchestrator":true,"score_threshold":0.5,"detector_params":{"language":"en"}}`), vendor.Request{Role: vendor.User, Text: "private"})
 	if err != nil || decision.Flagged() {
 		t.Fatalf("threshold ignored: %+v, %v", decision, err)
 	}

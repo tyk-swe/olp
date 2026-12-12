@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/tyk-swe/olp/internal/connectors"
+	connectortransport "github.com/tyk-swe/olp/internal/connectors/transport"
 	"github.com/tyk-swe/olp/internal/platform/egress"
 	"github.com/tyk-swe/olp/internal/resources/batches"
 )
@@ -31,7 +32,7 @@ var (
 )
 
 type transport struct {
-	auth   *connectors.Auth
+	auth   *connectortransport.Auth
 	egress *egress.Policy
 }
 

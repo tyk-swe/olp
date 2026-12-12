@@ -32,6 +32,13 @@ type purgeTarget struct {
 	id   string
 }
 
+func (target purgeTarget) plan() access.WritePlan {
+	if target.kind == "route" {
+		return access.ProjectRow("routes", target.id)
+	}
+	return access.Row("projects", target.id).InProject(&target.id)
+}
+
 type purgeReply struct {
 	Purged bool `json:"purged"`
 }
@@ -72,28 +79,26 @@ func (a *API) purge(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
 	if err != nil {
 		return httpkit.Reply{}, problem.Invalid(kind+"_id", "Use a "+kind+" UUID.")
 	}
-	id := parsed.String()
-	target, err := access.Run(a.server, r, func(tx pgx.Tx, p authz.Principal) (purgeTarget, access.Event, error) {
-		project := &id
-		if kind == "route" {
-			if err := tx.QueryRow(r.Context(), "SELECT project_id::text FROM olp.routes WHERE id=$1", id).Scan(&project); err != nil {
-				return purgeTarget{}, access.Event{}, err
+	target := purgeTarget{kind: kind, id: parsed.String()}
+	plan := target.plan()
+	authorize := func(tx pgx.Tx, p authz.Principal) (struct{}, error) {
+		project := &target.id
+		if target.kind == "route" {
+			if err := tx.QueryRow(r.Context(), "SELECT project_id::text FROM olp.routes WHERE id=$1", target.id).Scan(&project); err != nil {
+				return struct{}{}, err
 			}
 		} else if err := a.server.RequireProject(r.Context(), tx, p, project); err != nil {
-			return purgeTarget{}, access.Event{}, err
+			return struct{}{}, err
 		}
-		if err := p.Project(project, authz.Change); err != nil {
-			return purgeTarget{}, access.Event{}, err
-		}
-		return purgeTarget{kind: kind, id: id}, access.Event{}, nil
-	})
-	if err != nil {
+		return struct{}{}, p.Project(project, authz.Change)
+	}
+	if _, err := access.Prepare(a.server, r, plan, authorize); err != nil {
 		return httpkit.Reply{}, err
 	}
 	if err := a.store.Purge(r.Context(), target.kind, target.id); err != nil {
 		return httpkit.Reply{}, problem.Fail(503, "cache_unavailable", "The response cache is unavailable.")
 	}
-	return access.Transact(a.server, r, access.Unlocked, func(_ pgx.Tx, _ authz.Principal, _ struct{}) (httpkit.Reply, access.Event, error) {
+	return access.Transact(a.server, r, plan, authorize, func(_ pgx.Tx, _ authz.Principal, _ struct{}) (httpkit.Reply, access.Event, error) {
 		return httpkit.OK(purgeReply{Purged: true}), access.Event{Action: "cache.purge", Resource: target.kind, ID: target.id}, nil
 	})
 }

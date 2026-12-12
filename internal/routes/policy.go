@@ -7,18 +7,17 @@ import (
 	"errors"
 	"net/http"
 
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/tyk-swe/olp/internal/access"
 	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/access/httpkit"
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
-	"github.com/tyk-swe/olp/internal/platform/database"
-	"github.com/tyk-swe/olp/internal/routing"
-
-	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
-	"github.com/tyk-swe/olp/internal/access"
 	"github.com/tyk-swe/olp/internal/identity/keys"
+	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/release"
+	"github.com/tyk-swe/olp/internal/routing"
 )
 
 const policyETag = "00000000-0000-0000-0000-000000000000"
@@ -158,7 +157,7 @@ func (s *Server) writePolicy(r *http.Request, remove bool) (httpkit.Reply, error
 		}
 	}
 	a := s.Access
-	return access.Mutate(a, r, policy, func(tx pgx.Tx, principal authz.Principal) (struct{}, error) {
+	return access.Mutate(a, r, policyPlan(scope, id), policy, func(tx pgx.Tx, principal authz.Principal) (struct{}, error) {
 		if err = principal.Authorize(operation); err != nil {
 			return struct{}{}, err
 		}
@@ -216,4 +215,15 @@ func (s *Server) writePolicy(r *http.Request, remove bool) (httpkit.Reply, error
 		}
 		return reply, access.Event{Action: action, Resource: scope, ID: id}, nil
 	})
+}
+
+func policyPlan(scope, id string) access.WritePlan {
+	switch scope {
+	case "route-draft":
+		return access.ProjectRow("route_drafts", id)
+	case "api-key":
+		return access.ProjectRow("api_keys", id).Publish()
+	default:
+		return access.Change("routing_policies", id).Publish()
+	}
 }

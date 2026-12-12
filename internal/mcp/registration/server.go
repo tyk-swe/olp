@@ -17,9 +17,9 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/domain/ptr"
 	"github.com/tyk-swe/olp/internal/mcp/upstream"
-	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/platform/egress"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
+	"github.com/tyk-swe/olp/internal/release"
 	"github.com/tyk-swe/olp/internal/routing"
 )
 
@@ -239,7 +239,7 @@ func (s *Server) retire(r *http.Request, _ authz.Principal) (httpkit.Reply, erro
 		return httpkit.Reply{}, err
 	}
 	ctx := r.Context()
-	return access.Remove(s.access, r, id, func(tx pgx.Tx, principal authz.Principal) (*Definition, error) {
+	return access.Remove(s.access, r, access.ProjectRow("mcp_servers", id).Authority().Publish(), id, func(tx pgx.Tx, principal authz.Principal) (*Definition, error) {
 		return s.loadForWrite(ctx, tx, principal, Input{}, id)
 	}, func(tx pgx.Tx, principal authz.Principal, current *Definition) (httpkit.Reply, access.Event, error) {
 		if err := httpkit.Match(r, current.ETag); err != nil {
@@ -258,7 +258,7 @@ func (s *Server) retire(r *http.Request, _ authz.Principal) (httpkit.Reply, erro
 }
 
 func (s *Server) preflight(r *http.Request, in Input, id string) (*Definition, *httpkit.Reply, error) {
-	d, replayed, err := access.Preflight(s.access, r, in, func(tx pgx.Tx, p authz.Principal) (*Definition, error) {
+	d, replayed, err := access.Preflight(s.access, r, serverPlan(id, in), in, func(tx pgx.Tx, p authz.Principal) (*Definition, error) {
 		if id == "" && (in.ProjectID == nil || !supportedTransport(routing.MCPTransport(in.Transport))) {
 			return nil, problem.Invalid("project_id", "Choose an owning project and a supported MCP transport.")
 		}
@@ -381,7 +381,7 @@ func (s *Server) write(r *http.Request, _ authz.Principal, id string) (httpkit.R
 		return httpkit.Reply{}, err
 	}
 	defer clear(material)
-	return access.Mutate(s.access, r, in, func(tx pgx.Tx, principal authz.Principal) (*Definition, error) {
+	return access.Mutate(s.access, r, serverPlan(id, in).Authority().Publish(), in, func(tx pgx.Tx, principal authz.Principal) (*Definition, error) {
 		return s.loadForWrite(r.Context(), tx, principal, in, id)
 	}, func(tx pgx.Tx, principal authz.Principal, current *Definition) (httpkit.Reply, access.Event, error) {
 		if current != nil {
@@ -413,7 +413,7 @@ func (s *Server) publishChange(ctx context.Context, tx pgx.Tx, principal authz.P
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	if _, err := database.AdvanceAuthority(ctx, tx); err != nil {
+	if _, err := release.AdvanceAuthority(ctx, tx); err != nil {
 		return httpkit.Reply{}, err
 	}
 	if s.runtimePublisher == nil {
@@ -427,4 +427,11 @@ func definitionStdio(in Input, previous *Definition) *routing.MCPStdioBinding {
 		return previous.Stdio.Clone()
 	}
 	return in.Stdio.Clone()
+}
+
+func serverPlan(id string, in Input) access.WritePlan {
+	if id == "" {
+		return access.Named("mcp_servers", in.ProjectID, in.Name)
+	}
+	return access.ProjectRow("mcp_servers", id)
 }

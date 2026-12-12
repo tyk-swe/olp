@@ -1,20 +1,14 @@
 package connectors
 
 import (
-	"context"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
 	"regexp"
 	"strings"
-	"time"
 
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
-
-	"github.com/aws/aws-sdk-go-v2/aws"
-	v4 "github.com/aws/aws-sdk-go-v2/aws/signer/v4"
 )
 
 var sagemakerName = regexp.MustCompile(`^[a-zA-Z0-9](-*[a-zA-Z0-9])*$`)
@@ -32,16 +26,16 @@ func sagemakerModelValid(model string) bool {
 	return true
 }
 
-func sageMakerEndpoint(region string) (string, error) {
-	return awsEndpoint("runtime.sagemaker", "SageMaker AI Runtime", region)
+func (e Endpoints) sageMakerEndpoint(region string) (string, error) {
+	return e.awsEndpoint("runtime.sagemaker", "SageMaker AI Runtime", region)
 }
 
-func PollyEndpoint(region string) (string, error) {
-	return awsEndpoint("polly", "Amazon Polly", region)
+func (e Endpoints) PollyEndpoint(region string) (string, error) {
+	return e.awsEndpoint("polly", "Amazon Polly", region)
 }
 
-func awsEndpoint(host, service, region string) (string, error) {
-	bedrock, err := BedrockEndpoint(region, false)
+func (e Endpoints) awsEndpoint(host, service, region string) (string, error) {
+	bedrock, err := e.bedrock(region, false)
 	if err != nil {
 		return "", err
 	}
@@ -95,22 +89,4 @@ func (c Config) Rejection(status int, body []byte) (int, []byte) {
 		return status, body
 	}
 	return modelError.OriginalStatusCode, []byte(modelError.OriginalMessage)
-}
-
-const emptySHA256 = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-
-const sagemakerTokenLifetime = 15 * time.Minute
-
-func sagemakerToken(ctx context.Context, creds aws.Credentials, region string, now time.Time) (string, error) {
-	query := fmt.Sprintf("?Action=CallWithBearerToken&X-Amz-Expires=%d", int(sagemakerTokenLifetime/time.Second))
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "https://sagemaker.amazonaws.com/"+query, nil)
-	if err != nil {
-		return "", err
-	}
-	// The presigned request has no body; botocore signs the empty body's hash.
-	presigned, _, err := v4.NewSigner().PresignHTTP(ctx, creds, req, emptySHA256, "sagemaker", region, now)
-	if err != nil {
-		return "", err
-	}
-	return "sagemaker-api-key-" + base64.StdEncoding.EncodeToString([]byte(strings.TrimPrefix(presigned, "https://")+"&Version=1")), nil
 }

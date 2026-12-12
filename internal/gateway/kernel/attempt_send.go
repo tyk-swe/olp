@@ -10,10 +10,12 @@ import (
 	"time"
 
 	"github.com/tyk-swe/olp/internal/connectors"
+	"github.com/tyk-swe/olp/internal/connectors/transport"
 	"github.com/tyk-swe/olp/internal/domain/protocols"
 	"github.com/tyk-swe/olp/internal/domain/protocols/openai"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/gateway/events"
+	"github.com/tyk-swe/olp/internal/gateway/guardeval"
 	"github.com/tyk-swe/olp/internal/platform/upstream"
 	"github.com/tyk-swe/olp/internal/providers/invoke"
 	"github.com/tyk-swe/olp/internal/usage"
@@ -28,7 +30,7 @@ func (run attemptRun) prepare() (attemptPlan, *attemptEnd) {
 	if err != nil {
 		return attemptPlan{}, ended(ClassProtocol, nil)
 	}
-	x.guard.input = prepared.guardrailSegments
+	x.guard.Input = prepared.guardrailSegments
 	reader := invoke.NewResponseReader(prepared.config, prepared.wire, x.generation.parsed.Stream, int(s.Config.MaxEventBytes), s.Config.MaxResponseBytes)
 	responseRequest, err := wire.NewRequest(prepared.wire, x.generation.parsed.Route, reader.Streaming(), prepared.document)
 	if err != nil {
@@ -52,7 +54,7 @@ func (run attemptRun) prepare() (attemptPlan, *attemptEnd) {
 func (run attemptRun) send(plan attemptPlan, fact events.AttemptFact) (attemptSent, *attemptEnd) {
 	s, x, a := run.server, run.x, run.target
 	unsent := attemptSent{plan: plan, config: plan.config, fact: fact}
-	endpoint, err := plan.config.URL(plan.format, a.UpstreamModel, plan.reader.Streaming())
+	endpoint, err := transport.Endpoints().URL(plan.config, plan.format, a.UpstreamModel, plan.reader.Streaming())
 	if err != nil {
 		return unsent, ended(ClassProtocol, nil)
 	}
@@ -100,7 +102,7 @@ func (run attemptRun) authenticate(plan attemptPlan, exchange *boundExchange, re
 		return nil
 	case plan.sending.Err() != nil:
 		return ended(run.state.classify(err, false), nil)
-	case errors.Is(err, connectors.ErrSigningUnavailable):
+	case errors.Is(err, transport.ErrSigningUnavailable):
 		// The plugin couldn't sign the request, which says nothing
 		// about the credential: the upstream is out of reach from
 		// here, like one the gateway can't connect to.
@@ -109,10 +111,10 @@ func (run attemptRun) authenticate(plan attemptPlan, exchange *boundExchange, re
 	return ended(ClassCredential, nil)
 }
 
-func (run attemptRun) announce(plan attemptPlan) (*parallelGuardrail, *attemptEnd) {
+func (run attemptRun) announce(plan attemptPlan) (*guardeval.Parallel, *attemptEnd) {
 	s, x := run.server, run.x
 	if plan.contract != nil && plan.contract.ToolContinuation() {
-		if err := s.claimToolWork(plan.sending, x, plan.contract, run.target, run.slot); err != nil {
+		if err := x.generation.continuation.Claim(plan.sending, x.Route, plan.contract, run.target, run.slot); err != nil {
 			return nil, ended(ClassProtocol, &AttemptFailure{contractCode: "continuation_unavailable", noRetry: true})
 		}
 	}

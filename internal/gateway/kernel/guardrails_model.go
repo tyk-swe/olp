@@ -2,13 +2,11 @@ package kernel
 
 import (
 	"context"
-	"crypto/sha256"
 	"encoding/json"
 	"slices"
 	"strings"
 
 	"github.com/tyk-swe/olp/internal/connectors/contracts/unary"
-	"github.com/tyk-swe/olp/internal/domain/guardrail"
 	"github.com/tyk-swe/olp/internal/domain/operations/registry"
 	"github.com/tyk-swe/olp/internal/domain/protocols"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
@@ -18,38 +16,17 @@ import (
 	"github.com/tyk-swe/olp/internal/release"
 	"github.com/tyk-swe/olp/internal/routing"
 	"github.com/tyk-swe/olp/internal/usage"
-	"github.com/tyk-swe/olp/plugin/abi"
 )
 
-func (s *Server) guardrailRequest(ctx context.Context, clientIP string, release *release.Release) request {
+func (s *Server) guardrailRequest(ctx context.Context, clientIP string, release *release.Release) incoming {
 	req := s.mintedRequest(clientIP, release)
 	req.trace = telemetry.LinkedRequest(ctx)
 	return req
 }
 
-func (s *Server) modelGuardrail(ctx context.Context, parent *Call, d guardrails.Revision, spec guardrails.ModelSpec, e guardrails.Evaluation) (verdict guardrails.Verdict, err error) {
+func (s *Server) modelGuardrail(ctx context.Context, parent *Call, d guardrails.Revision, spec guardrails.ModelSpec, e guardrails.Evaluation) (guardrails.Verdict, error) {
 	if parent.internalModel || parent.request.release == nil {
 		return guardrails.Verdict{}, guardrails.ErrSurface
-	}
-	// Candidate preparation can see identical effective input for several
-	// targets. Charge one evaluator request for each distinct synchronous input.
-	if e.Phase == guardrail.Input {
-		raw, _ := json.Marshal(struct {
-			Revision string
-			Segments []guardrails.Segment
-		}{d.ID, e.Segments})
-		key := sha256.Sum256(raw)
-		if value, ok := parent.guard.models[key]; ok {
-			return value, nil
-		}
-		defer func() {
-			if err == nil {
-				if parent.guard.models == nil {
-					parent.guard.models = map[[32]byte]guardrails.Verdict{}
-				}
-				parent.guard.models[key] = verdict
-			}
-		}()
 	}
 	route, ok := s.authorizeModelEvaluatorRoute(parent, spec.Route)
 	if !ok {
@@ -102,7 +79,7 @@ func (s *Server) runSemanticGuardrail(ctx context.Context, parent *Call, d guard
 	x := s.newEvaluatorCall(ctx, parent, d, route)
 	defer s.SettleAdmission(context.WithoutCancel(ctx), x)
 	body, _ := json.Marshal(map[string]any{"model": route.Slug, "input": embeddingInputs, "encoding_format": "float"})
-	x.request.body = &ingress.MeasuredBody{Decoded: int64(len(body))}
+	x.body = &ingress.MeasuredBody{Decoded: int64(len(body))}
 	x.family, x.mode = wire.Embeddings, "unary"
 	raw, out, surfaceErr := s.executeSemanticEmbeddings(ctx, x, route, body)
 	if surfaceErr != nil {
@@ -181,26 +158,4 @@ func (s *Server) executeRuleEvaluator(ctx context.Context, x *Call, route *routi
 		return []byte(strings.TrimSpace(out.Completion.OutputText)), out, nil
 	}
 	return nil, out, nil
-}
-
-func (s *Server) pluginGuardrail(ctx context.Context, d guardrails.Revision, spec guardrails.PluginSpec, e guardrails.Evaluation) (guardrails.Verdict, error) {
-	host, ok := s.Config.Predicates.(interface {
-		Guardrail(context.Context, string, abi.GuardrailRequest) (abi.GuardrailVerdict, error)
-	})
-	if !ok {
-		return guardrails.Verdict{}, guardrails.ErrSurface
-	}
-	in := abi.GuardrailRequest{Guardrail: d.Name, Phase: string(e.Phase), RequestID: e.RequestID, Route: e.Route, Segments: make([]abi.GuardrailSegment, len(e.Segments))}
-	for i, segment := range e.Segments {
-		in.Segments[i] = abi.GuardrailSegment{ID: segment.ID, Role: string(segment.Role), Text: segment.Text, Kind: string(segment.Kind), ToolName: segment.ToolName, Untrusted: segment.Untrusted}
-	}
-	verdict, err := host.Guardrail(ctx, spec.Version, in)
-	if err != nil {
-		return guardrails.Verdict{}, guardrails.ErrSurface
-	}
-	out := guardrails.WireVerdict{Action: verdict.Action, Categories: verdict.Categories, Redactions: make([]guardrails.Redaction, len(verdict.Redactions))}
-	for i, r := range verdict.Redactions {
-		out.Redactions[i] = guardrails.Redaction{Segment: r.Segment, Start: r.Start, End: r.End, Replacement: r.Replacement}
-	}
-	return out.Verdict()
 }

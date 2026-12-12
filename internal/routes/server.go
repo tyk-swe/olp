@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
-
 	"github.com/tyk-swe/olp/internal/access"
 	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/access/httpkit"
@@ -386,7 +385,7 @@ func (s *Server) createDraft(r *http.Request, _ authz.Principal) (httpkit.Reply,
 	if err := httpkit.DecodeUnique(r, &input); err != nil {
 		return httpkit.Reply{}, err
 	}
-	return access.Mutate(a, r, input, func(tx pgx.Tx, p authz.Principal) (struct{}, error) {
+	return access.Mutate(a, r, access.Create("routes", nil, input.Slug).InProject(input.ProjectID), input, func(tx pgx.Tx, p authz.Principal) (struct{}, error) {
 		// The stored reply carries what was created, so the caller must reach
 		// its project before a replay is served.
 		return struct{}{}, a.RequireProject(r.Context(), tx, p, input.ProjectID)
@@ -414,7 +413,7 @@ func (s *Server) replaceDraft(r *http.Request, _ authz.Principal) (httpkit.Reply
 	if err = httpkit.DecodeUnique(r, &input); err != nil {
 		return httpkit.Reply{}, err
 	}
-	return access.Transact(a, r, func(tx pgx.Tx, p authz.Principal) (*draft, error) {
+	return access.Transact(a, r, access.ProjectRow("route_drafts", id).And(access.Create("routes", nil, input.Slug)), func(tx pgx.Tx, p authz.Principal) (*draft, error) {
 		current, err := loadDraft(r.Context(), tx, id, true)
 		if err != nil {
 			return nil, err
@@ -453,7 +452,7 @@ func (s *Server) deleteDraft(r *http.Request, _ authz.Principal) (httpkit.Reply,
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	return access.Transact(a, r, func(tx pgx.Tx, p authz.Principal) (*draft, error) {
+	return access.Transact(a, r, access.ProjectRow("route_drafts", id), func(tx pgx.Tx, p authz.Principal) (*draft, error) {
 		current, err := loadDraft(r.Context(), tx, id, true)
 		if err != nil {
 			return nil, err

@@ -59,7 +59,7 @@ func (m *API) cancel(r *http.Request, _ authz.Principal) (httpkit.Reply, error) 
 		}
 		return task, nil
 	}
-	task, err := access.Run(m.access, r, func(tx pgx.Tx, p authz.Principal) (tasks.Remote, access.Event, error) {
+	task, err := access.Run(m.access, r, access.ProjectRow("a2a_tasks", id), func(tx pgx.Tx, p authz.Principal) (tasks.Remote, access.Event, error) {
 		task, err := load(tx, p)
 		if err != nil {
 			return tasks.Remote{}, access.Event{}, err
@@ -73,7 +73,7 @@ func (m *API) cancel(r *http.Request, _ authz.Principal) (httpkit.Reply, error) 
 	if remoteErr != nil {
 		return httpkit.Reply{}, problem.Fail(http.StatusBadGateway, "agent_unavailable", "The remote agent is unavailable.")
 	}
-	return access.Transact(m.access, r, load, func(_ pgx.Tx, _ authz.Principal, current tasks.Remote) (httpkit.Reply, access.Event, error) {
+	return access.Transact(m.access, r, access.ProjectRow("a2a_tasks", id), load, func(_ pgx.Tx, _ authz.Principal, current tasks.Remote) (httpkit.Reply, access.Event, error) {
 		if current.UpstreamID != task.UpstreamID || current.RevisionID != task.RevisionID || current.Binding != task.Binding {
 			return httpkit.Reply{}, access.Event{}, problem.Fail(http.StatusConflict, "a2a_task_changed", "The task changed while cancellation was in progress.")
 		}

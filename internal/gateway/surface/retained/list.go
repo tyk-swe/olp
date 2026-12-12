@@ -14,6 +14,7 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
 	"github.com/tyk-swe/olp/internal/gateway/pinned"
+	"github.com/tyk-swe/olp/internal/gateway/refs"
 	"github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/resources"
 )
@@ -38,7 +39,7 @@ type retainedScan struct {
 	pending   []*resources.Resource
 	lastBatch bool
 	exhausted bool
-	ready     []pinned.RetainedListEntry
+	ready     []kernel.RetainedListEntry
 	overall   time.Duration
 }
 
@@ -68,15 +69,15 @@ func (s surface) listRetainedGeneric(w http.ResponseWriter, r *http.Request, x *
 		return refusal.Status
 	}
 	l := retainedListing{server: s, x: x, authority: a, endpoint: e, query: query}
-	scan, refusal := l.fill(r.Context(), retainedScan{cursor: query.cursor, ready: make([]pinned.RetainedListEntry, 0, query.limit+1)}, query.limit)
+	scan, refusal := l.fill(r.Context(), retainedScan{cursor: query.cursor, ready: make([]kernel.RetainedListEntry, 0, query.limit+1)}, query.limit)
 	if refusal != nil {
 		fail(refusal)
 		return refusal.Status
 	}
 	ctx, cancel := retainedPageDeadline(r.Context(), scan)
-	ledger, gateErr := s.pinned.ReserveRetainedPage(ctx, x, a, scan.ready, query.limit, scan.overall)
-	defer ledger.Settle(ctx)
+	ledger, gateErr := s.kernel.ReserveRetainedPage(ctx, x, a, scan.ready, query.limit, scan.overall)
 	defer cancel()
+	defer ledger.Settle(ctx)
 	if gateErr != nil {
 		fail(gateErr)
 		return gateErr.Status
@@ -206,33 +207,33 @@ func (l retainedListing) advance(ctx context.Context, from retainedScan, target 
 	return scan, nil
 }
 
-func (l retainedListing) candidate(ctx context.Context, resource *resources.Resource) (pinned.RetainedListEntry, bool, *fault.Error) {
+func (l retainedListing) candidate(ctx context.Context, resource *resources.Resource) (kernel.RetainedListEntry, bool, *fault.Error) {
 	s, x := l.server, l.x
-	if kernel.RetainedUnsettled(resource.State) || resource.ContractVersion == nil || *resource.ContractVersion != retained.Revision {
-		return pinned.RetainedListEntry{}, false, nil
+	if refs.RetainedUnsettled(resource.State) || resource.ContractVersion == nil || *resource.ContractVersion != retained.Revision {
+		return kernel.RetainedListEntry{}, false, nil
 	}
-	p, route, resolveErr := s.kernel.ResolveResource(ctx, x, l.authority, resource, l.endpoint.Operation, kernel.RetainedRetrieval)
+	p, route, resolveErr := s.kernel.ResolveResource(ctx, x, l.authority, resource, l.endpoint.Operation, pinned.RetainedRetrieval)
 	if resolveErr != nil {
 		if resolveErr.Status != http.StatusNotFound && resolveErr.Status != http.StatusConflict {
-			return pinned.RetainedListEntry{}, false, resolveErr
+			return kernel.RetainedListEntry{}, false, resolveErr
 		}
-		return pinned.RetainedListEntry{}, false, nil
+		return kernel.RetainedListEntry{}, false, nil
 	}
 	x.Route = route
 	if gateErr := x.GuardrailSurfaceGate(route); gateErr != nil {
-		return pinned.RetainedListEntry{}, false, gateErr
+		return kernel.RetainedListEntry{}, false, gateErr
 	}
 	admission, policyErr := s.kernel.PrepareRetainedAdmission(x, p, false)
 	if policyErr != nil {
-		return pinned.RetainedListEntry{}, false, policyErr
+		return kernel.RetainedListEntry{}, false, policyErr
 	}
-	return pinned.RetainedListEntry{Resource: resource, Pin: p, Route: route, Admission: admission}, true, nil
+	return kernel.RetainedListEntry{Resource: resource, Pin: p, Route: route, Admission: admission}, true, nil
 }
 
 // collect reads entries until the page is full, refilling the scan after a
 // provider lost a resource so a page never returns empty with a continuation
 // while live resources remain.
-func (l retainedListing) collect(ctx context.Context, ledger *pinned.RetainedPageLedger, from retainedScan) (retainedPage, *fault.Error) {
+func (l retainedListing) collect(ctx context.Context, ledger *kernel.RetainedPage, from retainedScan) (retainedPage, *fault.Error) {
 	scan, page, next, size := from, retainedPage{items: make([]json.RawMessage, 0, l.query.limit)}, 0, 256
 	for len(page.items) < l.query.limit && (next < len(scan.ready) || !scan.exhausted) {
 		if next >= len(scan.ready) {
@@ -269,7 +270,7 @@ func (l retainedListing) collect(ctx context.Context, ledger *pinned.RetainedPag
 
 // read admits one entry, reads it from its provider and returns what the page
 // shows for it. gone reports a resource its provider no longer has.
-func (l retainedListing) read(ctx context.Context, ledger *pinned.RetainedPageLedger, entry pinned.RetainedListEntry, overall time.Duration) (retainedListItem, bool, *fault.Error) {
+func (l retainedListing) read(ctx context.Context, ledger *kernel.RetainedPage, entry kernel.RetainedListEntry, overall time.Duration) (retainedListItem, bool, *fault.Error) {
 	s, resource, p, route := l.server, entry.Resource, entry.Pin, entry.Route
 	cost, refusal := ledger.Admit(ctx, entry, overall)
 	if refusal != nil {
@@ -284,7 +285,7 @@ func (l retainedListing) read(ctx context.Context, ledger *pinned.RetainedPageLe
 		s.kernel.SettlePinnedHold(ctx, p.Hold)
 		return retainedListItem{}, true, l.forget(ctx, resource)
 	}
-	ledger.Answered(route.Slug, native.Exchange)
+	ledger.Answered(route.Slug, native.Exchange.Fact)
 	accepted, refusal := l.accept(ctx, resource, native)
 	s.kernel.SettlePinnedHold(ctx, p.Hold)
 	if refusal != nil {
@@ -297,12 +298,12 @@ func (l retainedListing) read(ctx context.Context, ledger *pinned.RetainedPageLe
 	return retainedListItem{resource: resource, projected: accepted.projected, exchange: native.Exchange}, false, nil
 }
 
-func (l retainedListing) ask(ctx context.Context, entry pinned.RetainedListEntry) (*kernel.PinnedResponse, bool, *fault.Error) {
+func (l retainedListing) ask(ctx context.Context, entry kernel.RetainedListEntry) (*kernel.PinnedResponse, bool, *fault.Error) {
 	e, p := l.endpoint, entry.Pin
 	object := retained.Endpoint{Family: e.Family, Action: "get", Method: "GET", Pattern: e.Path + "/{id}"}
 	endpoint, urlErr := p.Provider.Connector().ResourceURL(p.Model, retainedUpstreamPath(object, map[string]string{"id": entry.Resource.UpstreamID}), nil)
 	if urlErr != nil {
-		return nil, false, kernel.PinUnavailable()
+		return nil, false, pinned.PinUnavailable()
 	}
 	native, callErr := l.server.kernel.PinnedDo(ctx, l.x, p, http.MethodGet, endpoint, nil, "")
 	if callErr == nil {
@@ -362,7 +363,7 @@ func retainedNames(e retained.Endpoint, body []byte, upstreamID string) bool {
 func (l retainedListing) commit(ctx context.Context, resource *resources.Resource, accepted retainedAccepted) *fault.Error {
 	s := l.server
 	object := retained.Endpoint{Family: l.endpoint.Family, Action: "get"}
-	commitCtx, commitCancel := kernel.ResourceCommitContext(ctx)
+	commitCtx, commitCancel := refs.CommitContext(ctx)
 	defer commitCancel()
 	if err := s.persistResult(commitCtx, resource, object, accepted.source); err != nil {
 		return fault.ServerError(503, "provider_state_unavailable", "Resource billing metadata could not be committed.")

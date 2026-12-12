@@ -153,13 +153,13 @@ func (s *Server) predict(ctx context.Context, x *Call, slug, text string) (class
 	codec, _ := registry.Lookup("tei-classification")
 	body, _ := json.Marshal(map[string]string{"inputs": text})
 	if x.Snapshot().HasBodyLimits() {
-		x.request.body = &ingress.MeasuredBody{Decoded: int64(len(body))}
+		x.body = &ingress.MeasuredBody{Decoded: int64(len(body))}
 	}
 	x.unary = &unaryCall{dialect: codec, route: slug, surface: "native"}
 	x.mode = "unary"
 	source, err := unary.Parse(codec.Identity.ID, body, int(s.Config.MaxBodyBytes))
 	if err != nil {
-		return failed, &Outcome{Err: RequestError(err)}
+		return failed, &Outcome{Err: fault.Request(err)}
 	}
 	x.unary.source = source
 	if e := s.prepareUnary(ctx, x); e != nil {
@@ -187,11 +187,11 @@ func (s *Server) generateLabel(ctx context.Context, x *Call, slug, text string) 
 	failed := classification{failure: classifierFailed}
 	body, _ := json.Marshal(map[string]any{"model": slug, "messages": []map[string]string{{"role": "user", "content": text}}})
 	if x.Snapshot().HasBodyLimits() {
-		x.request.body = &ingress.MeasuredBody{Decoded: int64(len(body))}
+		x.body = &ingress.MeasuredBody{Decoded: int64(len(body))}
 	}
 	parsed, err := protocols.Parse(wire.Chat, body, "")
 	if err != nil {
-		return failed, &Outcome{Err: RequestError(err)}
+		return failed, &Outcome{Err: fault.Request(err)}
 	}
 	x.family, x.generation.parsed = wire.Chat, parsed
 	if e := s.prepare(ctx, x, s.keyAuthorizer(x.authority)); e != nil {
@@ -228,7 +228,7 @@ func (s *Server) admitClassifier(ctx context.Context, x *Call) *fault.Error {
 	ttl := time.Duration(x.named().OverallTimeout) * time.Millisecond
 	var e *fault.Error
 	admitted := x.AdmissionAuthority(x.authority)
-	x.lease, e = s.deps.Admission.ReserveKeyCosted(ctx, &admitted, x.clientSurface(), quota.KeyReservationEstimate(x.estimate, s.dispatchableAttempts(x)), ttl, s.costReservation(x, x.authority), x.limitRoute())
+	x.lease, e = s.Admission.ReserveKeyCosted(ctx, &admitted, x.clientSurface(), quota.KeyReservationEstimate(x.estimate, s.dispatchableAttempts(x)), ttl, s.costReservation(x, x.authority), x.limitRoute())
 	return e
 }
 

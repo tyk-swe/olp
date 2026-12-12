@@ -805,7 +805,7 @@ func TestCodeAccountPromotionCycleAnchor(t *testing.T) {
 				t.Fatalf("promotion plan = %+v, want one account %s", items, tc.action)
 			}
 			operator := authz.Principal{User: authz.User{ID: user}, AllProjects: true}
-			if err := codepromotion.Applier(desired, providerpromotion.Deps{})(t.Context(), tx, operator); err != nil {
+			if _, err := codepromotion.Applier(desired, providerpromotion.Deps{})(t.Context(), tx, operator); err != nil {
 				t.Fatal(err)
 			}
 			var storedAnchor *string

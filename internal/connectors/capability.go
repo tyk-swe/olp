@@ -46,7 +46,7 @@ var (
 	vendorOffer  = []offer{{vendorKind: true}}
 	nativeClouds = []Kind{KindVertexAI, KindBedrock}
 
-	openAIEndpoint = DefaultEndpoint(KindOpenAI, "", "")
+	openAIEndpoint = (Endpoints{}).DefaultEndpoint(KindOpenAI, "", "")
 )
 
 const (

@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/tyk-swe/olp/internal/access"
 	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/access/httpkit"
 	"github.com/tyk-swe/olp/internal/domain/ids"
@@ -103,7 +104,7 @@ func (s *API) createNotificationDestination(r *http.Request, _ authz.Principal) 
 	if err := httpkit.Decode(r, &input); err != nil {
 		return httpkit.Reply{}, err
 	}
-	return create(s, r, destinations, creation[destinationTarget]{projectID: input.ProjectID, fingerprint: input,
+	return create(s, r, destinations, creation[destinationTarget]{plan: access.Named(destinations.table, input.ProjectID, input.Name), projectID: input.ProjectID, fingerprint: input,
 		parse: func(*string) (destinationTarget, error) {
 			target, err := parseDestination(input)
 			if err != nil {
@@ -254,6 +255,7 @@ const (
 )
 
 var destinations = resource{
+	table:     "notification_destinations",
 	parameter: "notification_destination_id", kind: "notification_destination", path: "/api/v1/notifications/destinations/",
 	documentsSQL: destinationDocumentsSQL, lockSQL: lockDestinationSQL, remove: removeDestination,
 }

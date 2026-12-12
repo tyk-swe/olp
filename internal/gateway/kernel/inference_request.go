@@ -110,7 +110,7 @@ func (q inferenceRequest) serve() {
 	}
 	unary, err := s.selectUnary(q.x, q.family, q.dialect, caller.body, q.r.PathValue("model"), q.r.Header.Get(StateRouteHeader))
 	if err != nil {
-		q.refuse(RequestError(err))
+		q.refuse(fault.Request(err))
 		return
 	}
 	if unary {
@@ -126,7 +126,7 @@ func (q inferenceRequest) serve() {
 		q.refuse(e)
 		return
 	}
-	if continuation := q.x.generation.continuation; continuation != nil && continuation.replay != nil {
+	if continuation := q.x.generation.continuation; continuation != nil && continuation.Replay != nil {
 		q.replay()
 		return
 	}
@@ -180,7 +180,7 @@ func (q inferenceRequest) parse(body []byte) (*wire.Request, *fault.Error) {
 		return nil, e
 	}
 	if err := protocols.ValidateInlineMedia(parsed, q.server.Config.InlineMedia); err != nil {
-		return nil, RequestError(err)
+		return nil, fault.Request(err)
 	}
 	var err error
 	x.generation.parsed, x.generation.approval, err = workflow.StripApproval(parsed)
@@ -196,20 +196,20 @@ func (q inferenceRequest) decode(body []byte) (*wire.Request, *fault.Error) {
 	case wire.Chat, wire.Responses, wire.Anthropic, wire.Gemini, wire.GeminiStream:
 		prompt, e := s.parsePrompt(x, q.family, body, model, s.keyAuthorizer(x.authority))
 		x.prompt = prompt.Reference
-		if x.request.body != nil {
-			x.request.body.Decoded = max(x.request.body.Decoded, prompt.Decoded)
+		if x.body != nil {
+			x.body.Decoded = max(x.body.Decoded, prompt.Decoded)
 		}
 		return prompt.Request, e
 	case wire.Bedrock:
 		parsed, err := protocols.ParseBedrockRequest(body, model, strings.HasSuffix(q.r.URL.Path, "/converse-stream"))
 		if err != nil {
-			return nil, RequestError(err)
+			return nil, fault.Request(err)
 		}
 		return parsed, nil
 	}
 	parsed, err := protocols.Parse(q.family, body, model)
 	if err != nil {
-		return nil, RequestError(err)
+		return nil, fault.Request(err)
 	}
 	return parsed, nil
 }
@@ -240,8 +240,8 @@ func (q inferenceRequest) plan(caller inferenceCaller, parsed *wire.Request) *fa
 	if e := q.prepareWorkflow(caller.token); e != nil {
 		return e
 	}
-	if s.deps.Capture != nil && x.prompt == nil && x.workflow == nil && x.origin == "" && x.OperationName() == "generation" {
-		x.capture = s.deps.Capture.Resolve(x.captureProject(), x.named().Slug, x.keyID, x.endUserDigest, x.request.accountingID())
+	if s.capture != nil && x.prompt == nil && x.workflow == nil && x.origin == "" && x.OperationName() == "generation" {
+		x.capture = s.capture.Resolve(x.captureProject(), x.named().Slug, x.keyID, x.endUserDigest, x.request.accountingID())
 	}
 	return nil
 }
@@ -251,9 +251,9 @@ func (q inferenceRequest) prepareWorkflow(token string) *fault.Error {
 	if x.named().ToolExecution != "gateway" {
 		return nil
 	}
-	engine := s.workflowEngine()
+	engine := s.flow
 	request := x.workflowRequest()
-	if e := engine.Prepare(ctx, &request, x.guard.engine, token); e != nil {
+	if e := engine.Prepare(ctx, &request, x.guard.Engine, token); e != nil {
 		return e
 	}
 	x.generation.parsed, x.workflow = request.Parsed, request.State
@@ -268,7 +268,8 @@ func (q inferenceRequest) run(authority keyauthority.Authority, parsed *wire.Req
 	// provider is called, so a rejected request costs an upstream nothing.
 	// The lease outlives the route deadline it is sized against: it is the
 	// backstop for a replica that dies mid-request, not the deadline.
-	if x.workflow != nil || quota.NeedsCallerTokenEstimate(&authority, x.limitRoute()) {
+	needsTokens := x.workflow != nil || quota.NeedsCallerTokenEstimate(&authority, x.limitRoute())
+	if needsTokens {
 		x.estimate = requestEstimate(x)
 	} else {
 		x.estimate = 1
@@ -278,47 +279,50 @@ func (q inferenceRequest) run(authority keyauthority.Authority, parsed *wire.Req
 	// full deadline afterwards could outlive the concurrency reservation.
 	ctx, cancel := x.RouteContext(q.r.Context())
 	defer cancel()
-	if e := q.admit(ctx, authority, overall); e != nil {
+	if e := q.admit(ctx, authority, overall, needsTokens); e != nil {
 		q.refuse(e)
 		return
 	}
-	lease, e := workflow.ReserveRun(ctx, s.deps.Admission, x.workflow, x.keyID, x.generation.runLimits)
+	lease, e := workflow.ReserveRun(ctx, s.Admission, x.workflow, x.keyID, x.generation.runLimits)
 	if e != nil {
 		q.refuse(e)
 		return
 	}
 	defer func() {
 		if err := lease.Settle(ctx, nil); err != nil {
-			s.deps.Admission.Logger().Error("release workflow concurrency", "error", err)
+			s.Admission.Logger().Error("release workflow concurrency", "error", err)
 		}
 	}()
-	if e := workflow.StartRun(ctx, s.deps.WorkflowRuns, x.workflow, authority, x.named()); e != nil {
+	if e := workflow.StartRun(ctx, s.flow.Runs, x.workflow, authority, x.named()); e != nil {
 		q.refuse(e)
 		return
 	}
 	if x.OperationName() == "generation" {
 		s.observeAdmittedGeneration(x, authority)
 	}
-	q.respond(ctx, authority, parsed)
+	q.respond(ctx, parsed)
 }
 
-func (q inferenceRequest) admit(ctx context.Context, authority keyauthority.Authority, overall time.Duration) *fault.Error {
+func (q inferenceRequest) admit(ctx context.Context, authority keyauthority.Authority, overall time.Duration, needsTokens bool) *fault.Error {
 	s, x := q.server, q.x
 	if e := s.Gate.AwaitAdmission(ctx, x.priority); e != nil {
 		return e
 	}
-	estimate := quota.KeyReservationEstimate(x.estimate, s.dispatchableAttempts(x))
+	estimate := x.estimate
+	if needsTokens {
+		estimate = quota.KeyReservationEstimate(x.estimate, s.dispatchableAttempts(x))
+	}
 	admitted := x.AdmissionAuthority(authority)
 	if e := s.admitCacheAware(ctx, x, &admitted, estimate, overall, s.costReservation(x, authority)); e != nil {
 		return e
 	}
-	if s.deps.Admission.Ready() && callerCostBudgeted(&admitted, x.limitRoute()) {
-		x.costChecked = true
+	if s.Admission.Ready() && admitted.CostBudgetedForRoute(x.limitRoute()) {
+		x.holds.AccountingChecked()
 	}
 	return nil
 }
 
-func (q inferenceRequest) respond(ctx context.Context, authority keyauthority.Authority, parsed *wire.Request) {
+func (q inferenceRequest) respond(ctx context.Context, parsed *wire.Request) {
 	x := q.x
 	if parsed.Stream && x.workflow == nil {
 		q.stream(ctx)
@@ -341,13 +345,13 @@ func (q inferenceRequest) respond(ctx context.Context, authority keyauthority.Au
 		q.streamWorkflow()
 		return
 	}
-	q.deliver(authority)
+	q.deliver()
 }
 
 func (q inferenceRequest) execute(ctx context.Context) *Outcome {
 	if q.x.workflow != nil {
 		request := q.x.workflowRequest()
-		out := q.server.workflowEngine().Execute(ctx, workflowHost{q.server, q.x}, &request)
+		out := q.server.flow.Execute(ctx, workflowHost{q.server, q.x}, &request)
 		q.x.generation.parsed = request.Parsed
 		return &Outcome{Completion: out.Completion, approval: out.Approval, Err: out.Err, Committed: out.Committed, Cancelled: out.Cancelled}
 	}
@@ -406,13 +410,13 @@ func (q inferenceRequest) streamWorkflow() {
 	q.end.status = sw.Finish(out.Err, out.Cancelled)
 }
 
-func (q inferenceRequest) deliver(authority keyauthority.Authority) {
+func (q inferenceRequest) deliver() {
 	if err := q.control.SetWriteDeadline(time.Now().Add(fault.ResponseWriteTimeout)); err != nil {
 		q.fail(fault.ServerError(http.StatusInternalServerError, "internal_error", "The response could not be written."))
 		return
 	}
 	q.w.Header().Set("Content-Type", "application/json")
-	body, e := q.project(authority, q.end.out.Completion.Body)
+	body, e := q.project(q.end.out.Completion.Body)
 	q.end.out.Completion.Body = body
 	if e != nil {
 		q.fail(e)
@@ -421,8 +425,8 @@ func (q inferenceRequest) deliver(authority keyauthority.Authority) {
 	q.write()
 }
 
-func (q inferenceRequest) project(authority keyauthority.Authority, body []byte) ([]byte, *fault.Error) {
-	stored, e := q.stored(authority, body)
+func (q inferenceRequest) project(body []byte) ([]byte, *fault.Error) {
+	stored, e := q.stored(body)
 	if e != nil {
 		return body, e
 	}
@@ -433,11 +437,11 @@ func (q inferenceRequest) project(authority keyauthority.Authority, body []byte)
 	return referenced, nil
 }
 
-func (q inferenceRequest) stored(authority keyauthority.Authority, body []byte) ([]byte, *fault.Error) {
+func (q inferenceRequest) stored(body []byte) ([]byte, *fault.Error) {
 	if q.family != wire.Responses || !q.x.providerState {
 		return body, nil
 	}
-	return q.server.mapStoredResponse(q.r.Context(), q.x, authority, body)
+	return q.server.mapStoredResponse(q.r.Context(), q.x, body)
 }
 
 func (q inferenceRequest) referenced(body []byte) ([]byte, *fault.Error) {
@@ -445,8 +449,8 @@ func (q inferenceRequest) referenced(body []byte) ([]byte, *fault.Error) {
 	if q.family != wire.Responses || len(x.facts) == 0 {
 		return body, nil
 	}
-	identity := responseNativeIdentity(x, &x.facts[len(x.facts)-1], "")
-	mapped, err := q.server.mapGenerationResultReferences(q.r.Context(), x, identity, body)
+	identity := x.responseIdentity(x.LastAttemptFact())
+	mapped, err := q.server.Refs.MapResult(q.r.Context(), x.generation.resources, identity, body)
 	if err != nil {
 		return nil, fault.ServerError(http.StatusBadGateway, "resource_affinity", "The provider returned an unowned result reference.")
 	}

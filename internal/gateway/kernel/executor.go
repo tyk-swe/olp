@@ -102,7 +102,7 @@ func (s *Server) dispatchableAttempts(x *Call) int {
 }
 
 func (s *Server) dispatchCount(x *Call, attempt routing.Attempt, remaining int) int {
-	provider, ok := x.Snapshot().LookupProvider(attempt.ProviderID)
+	provider, ok := x.attemptProvider(attempt)
 	if !ok {
 		return 0
 	}
@@ -332,10 +332,10 @@ func forwardable(status int) bool {
 
 // A call owns mutexes, pinned authority, and request-wide accounting, so model steps update it in place.
 func (s *Server) executeModelStep(ctx context.Context, x *Call, source *wire.Request, current keyauthority.Authority) *Outcome {
-	if x.generation.firstStep == nil {
+	if x.firstStep == nil {
 		x.generation.parsed = source
 		out := s.execute(ctx, x)
-		x.generation.firstStep = &modelStepAccounting{factEnd: len(x.facts), estimate: x.estimate}
+		x.firstStep = &modelStepAccounting{factEnd: len(x.facts), estimate: x.estimate}
 		return out
 	}
 	if source.Route != x.named().Slug || source.Family != x.generation.parsed.Family || !x.cache.Bypassed() {
@@ -343,10 +343,10 @@ func (s *Server) executeModelStep(ctx context.Context, x *Call, source *wire.Req
 	}
 	stepCtx, cancel := x.RouteContext(ctx)
 	defer cancel()
-	first := x.generation.firstStep
+	first := x.firstStep
 	actual := x.settledTokensFor(x.facts[:first.factEnd], first.estimate)
 	if err := x.lease.Reconcile(stepCtx, *actual); err != nil {
-		if e := s.deps.Admission.Outage(x.authority.ID, false, err); e != nil {
+		if e := s.Admission.Outage(x.authority.ID, false, err); e != nil {
 			return &Outcome{Err: e}
 		}
 	}
@@ -361,7 +361,7 @@ func (s *Server) executeModelStep(ctx context.Context, x *Call, source *wire.Req
 	x.estimate = requestEstimate(x)
 	authority := quota.FilterAuthorityLimits(x.AdmissionAuthority(current), quota.LimitFilter{Tokens: true})
 	reservation := quota.KeyReservationEstimate(x.estimate, s.dispatchableAttempts(x))
-	lease, e := s.deps.Admission.ReserveKeyCosted(stepCtx, &authority, x.clientSurface(), reservation, time.Duration(x.named().OverallTimeout)*time.Millisecond, quota.CostReservation{}, x.limitRoute())
+	lease, e := s.Admission.ReserveKeyCosted(stepCtx, &authority, x.clientSurface(), reservation, time.Duration(x.named().OverallTimeout)*time.Millisecond, quota.CostReservation{}, x.limitRoute())
 	if e != nil {
 		return &Outcome{Err: e}
 	}
@@ -417,7 +417,7 @@ func (s *Server) slots(x *Call, attempt routing.Attempt, provider *routing.Provi
 	}
 	out := make([]routing.Slot, 0, len(ordered))
 	for _, slot := range ordered {
-		if !s.slotAvailable(x, attempt, provider, &slot) || (!s.deps.Admission.Ready() && (s.health.CoolingDown(provider.ID, slot.ID) || s.health.CoolingDown(provider.ID, credentialHealthKey(&slot, s.slotGrantGeneration(&slot))))) {
+		if !s.slotAvailable(x, attempt, provider, &slot) || s.health.SkipLocal(provider.ID, &slot) {
 			continue
 		}
 		out = append(out, slot)
@@ -433,5 +433,5 @@ func (s *Server) slotAvailable(x *Call, attempt routing.Attempt, provider *routi
 	if !connectors.SecretRequired(provider.AuthMode) {
 		return true
 	}
-	return slot.CredentialID != nil && s.deps.Runtime.Eligibility(*slot.CredentialID) == routing.Eligible
+	return slot.CredentialID != nil && s.Runtime.Eligibility(*slot.CredentialID) == routing.Eligible
 }

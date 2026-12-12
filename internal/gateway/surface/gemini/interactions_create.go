@@ -11,6 +11,8 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/protocols/gemini"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
+	"github.com/tyk-swe/olp/internal/gateway/pinned"
+	"github.com/tyk-swe/olp/internal/gateway/quota"
 	"github.com/tyk-swe/olp/internal/resources"
 	"github.com/tyk-swe/olp/internal/routing"
 )
@@ -122,7 +124,7 @@ func (t turn) admitGeneration(input gemini.InteractionRequest) (*routing.Route, 
 		return nil, e
 	}
 	if input.Background {
-		if e := kernel.UnboundedWorkLimits(t.x.AdmissionAuthority(t.authority), nil, nil, route); e != nil {
+		if e := quota.UnboundedWorkLimits(t.x.AdmissionAuthority(t.authority), nil, nil, route); e != nil {
 			return nil, e
 		}
 	}
@@ -143,9 +145,9 @@ func (t turn) pinGeneration(ctx context.Context, input gemini.InteractionRequest
 	if err != nil {
 		return nil, previous{}, fault.ServerError(http.StatusConflict, "provider_resource_unavailable", "The previous Interaction cannot be read.")
 	}
-	pin, retained, e := t.kernel.ResolveResource(ctx, t.x, t.authority, parent, "generation", kernel.RetainedNewWork)
+	pin, retained, e := t.kernel.ResolveResource(ctx, t.x, t.authority, parent, "generation", pinned.RetainedNewWork)
 	if e != nil || retained == nil || retained.Slug != route.Slug || !t.supports(&pin.Provider, pin.Model) {
-		return pin, previous{}, kernel.PinUnavailable()
+		return pin, previous{}, pinned.PinUnavailable()
 	}
 	if e := t.kernel.GatePinnedGeneration(ctx, t.x, pin, "generation", input.MaxOutputTokens); e != nil {
 		return pin, previous{}, e

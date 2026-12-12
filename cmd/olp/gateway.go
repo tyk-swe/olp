@@ -14,7 +14,6 @@ import (
 	limitadmission "github.com/tyk-swe/olp/internal/limits/admission"
 	"github.com/tyk-swe/olp/internal/platform/concurrency"
 	"github.com/tyk-swe/olp/internal/resources"
-	"github.com/tyk-swe/olp/internal/resources/batches"
 	"github.com/tyk-swe/olp/internal/usage/delivery"
 )
 
@@ -31,16 +30,16 @@ type gatewayInputs struct {
 }
 
 type gatewayAssembly struct {
-	deps        kernel.Dependencies
+	deps        kernel.Options
 	traces      *traces.Store
-	probeDeps   kernel.Dependencies
+	probeDeps   kernel.Options
 	config      kernel.Config
 	probeConfig kernel.Config
 }
 
 func gatewayTemplates(in gatewayInputs) gatewayAssembly {
 	c, core, log := in.config, in.core, in.log
-	deps := kernel.Dependencies{
+	deps := kernel.Options{
 		Runtime: core.rt, Egress: core.policy, Getenv: os.Getenv, Log: log, Sink: events.LogSink{Log: log},
 		Digester: core.rt, BudgetAuthority: core.rt, TaskAttemptAdmitter: core.rt,
 		TaskCapabilityAuthenticator: core.rt, DelegationReauthenticator: core.rt,
@@ -63,7 +62,6 @@ func gatewayTemplates(in gatewayInputs) gatewayAssembly {
 			Predicates:         core.pluginHost,
 		}
 		assembly.traces = &traces.Store{Pool: in.pool, Limiter: in.limiter, Auth: core.auth, Metrics: traces.NewMetrics()}
-		assembly.deps.Batches = batches.NewStore(in.pool)
 		assembly.deps.Cache = respcache.New(core.responseCache)
 		assembly.deps.Business = core.business
 		if in.limiter != nil {

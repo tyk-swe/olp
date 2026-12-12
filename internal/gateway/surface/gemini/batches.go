@@ -10,13 +10,14 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
-
 	"github.com/tyk-swe/olp/internal/domain/protocols/gemini"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	managedbatch "github.com/tyk-swe/olp/internal/gateway/batch"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
 	"github.com/tyk-swe/olp/internal/gateway/pinned"
+	"github.com/tyk-swe/olp/internal/gateway/refs"
+	"github.com/tyk-swe/olp/internal/gateway/surface/resourcehttp"
 	"github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/resources"
 	"github.com/tyk-swe/olp/internal/resources/batches/upstream"
@@ -35,7 +36,7 @@ func (s stateSurface) mapUpstreamFile(ctx context.Context, owner *resources.Reso
 		return nil, err
 	}
 	metadata := map[string]json.RawMessage{}
-	metadata["upstream_model"] = kernel.MustJSON(kernel.ResourceModel(owner))
+	metadata["upstream_model"] = kernel.MustJSON(refs.ResourceModel(owner))
 	metadata["name"] = kernel.MustJSON(upstreamName)
 	resource := &resources.Resource{
 		Kind: resources.KindGeminiFile, APIKeyID: owner.APIKeyID, RouteSlug: owner.RouteSlug,
@@ -48,7 +49,7 @@ func (s stateSurface) mapUpstreamFile(ctx context.Context, owner *resources.Reso
 		expires := *owner.ExpiresAt
 		resource.ExpiresAt = &expires
 	}
-	commitCtx, stop := kernel.ResourceCommitContext(ctx)
+	commitCtx, stop := refs.CommitContext(ctx)
 	defer stop()
 	created, err := s.store.Put(commitCtx, resource)
 	if err == nil {
@@ -60,7 +61,7 @@ func (s stateSurface) mapUpstreamFile(ctx context.Context, owner *resources.Reso
 	return nil, err
 }
 
-func (s stateSurface) batchCall(w http.ResponseWriter, r *http.Request, use kernel.RetainedUse, op geminiStateResourceCall) {
+func (s stateSurface) batchCall(w http.ResponseWriter, r *http.Request, use pinned.RetainedUse, op geminiStateResourceCall) {
 	s.stateResourceCall(w, r, geminiStateResource{family: wire.GeminiBatch, kind: resources.KindGeminiBatch, prefix: "batches/", noun: "batch", plural: "batches"}, use, op)
 }
 
@@ -105,13 +106,13 @@ func (s stateSurface) listBatches(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func (s stateSurface) relayBatch(w http.ResponseWriter, r *http.Request, use kernel.RetainedUse, method string, cancel bool) {
+func (s stateSurface) relayBatch(w http.ResponseWriter, r *http.Request, use pinned.RetainedUse, method string, cancel bool) {
 	s.batchCall(w, r, use, func(ctx context.Context, x *kernel.Call, _ authority.Authority, resource *resources.Resource, p *kernel.Pin) *fault.Error {
 		path := "batches/" + url.PathEscape(resource.UpstreamID)
 		if cancel {
 			path += ":cancel"
 		}
-		body, exchange, e := s.pinned.ReadPinnedResource(ctx, x, p, pinned.PinnedResourceRequest{
+		body, exchange, e := s.pinned.ReadPinnedResource(ctx, x, p, resourcehttp.PinnedResourceRequest{
 			Method: method, Path: path,
 			AddressMessage: "The Gemini batch address could not be resolved.", ReadMessage: "The Gemini batch response could not be read.",
 			NotFound: func() *fault.Error {
@@ -140,7 +141,7 @@ func (s stateSurface) relayBatch(w http.ResponseWriter, r *http.Request, use ker
 			exchange.Interrupt(kernel.ClassProtocol, true)
 			return projectionError(managedbatch.ErrGeminiBatchFidelity)
 		}
-		object, metadata, metadataErr := settleResult(exchange, body, batch, kernel.ResourceModel(resource), names)
+		object, metadata, metadataErr := settleResult(exchange, body, batch, refs.ResourceModel(resource), names)
 		if metadataErr != nil {
 			return projectionError(managedbatch.ErrGeminiBatchFidelity)
 		}
@@ -158,7 +159,7 @@ func (s stateSurface) relayBatch(w http.ResponseWriter, r *http.Request, use ker
 }
 
 func (s stateSurface) getBatch(w http.ResponseWriter, r *http.Request) {
-	s.relayBatch(w, r, kernel.RetainedRetrieval, http.MethodGet, false)
+	s.relayBatch(w, r, pinned.RetainedRetrieval, http.MethodGet, false)
 }
 
 func (s stateSurface) cancelBatch(w http.ResponseWriter, r *http.Request) {
@@ -172,11 +173,11 @@ func (s stateSurface) cancelBatch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	r.SetPathValue("name", localID)
-	s.relayBatch(w, r, kernel.RetainedHousekeeping, http.MethodPost, true)
+	s.relayBatch(w, r, pinned.RetainedHousekeeping, http.MethodPost, true)
 }
 
 func (s stateSurface) deleteBatch(w http.ResponseWriter, r *http.Request) {
-	s.batchCall(w, r, kernel.RetainedHousekeeping, func(ctx context.Context, x *kernel.Call, _ authority.Authority, resource *resources.Resource, p *kernel.Pin) *fault.Error {
+	s.batchCall(w, r, pinned.RetainedHousekeeping, func(ctx context.Context, x *kernel.Call, _ authority.Authority, resource *resources.Resource, p *kernel.Pin) *fault.Error {
 		if err := s.pinned.RequireBatchEvidenceSettled(ctx, resource.UUID); err != nil {
 			return err
 		}

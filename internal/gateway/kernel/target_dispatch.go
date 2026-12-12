@@ -29,7 +29,7 @@ type SingleAttempt struct {
 
 func (s *Server) FirstPlannedTarget(x *Call) (SingleTarget, *fault.Error) {
 	attempt := x.attempts[0]
-	provider, ok := x.request.release.Snapshot().LookupProvider(attempt.ProviderID)
+	provider, ok := x.request.release.Snapshot().FindProvider(attempt.ProviderID)
 	if !ok {
 		return SingleTarget{}, fault.ServerError(http.StatusServiceUnavailable, "upstream_unavailable", "No provider is currently able to serve `"+x.Route.Slug+"`.")
 	}
@@ -108,7 +108,7 @@ func ExecuteSingle[T any](a *SingleAttempt, dispatch func(routing.Attempt, *rout
 	fact, result, failure := dispatch(target.Attempt, target.provider, a.Slot, planned)
 	x.dispatched = failure == nil || failure.dispatched
 	if x.dispatched {
-		x.spendCaps(a.hold.budgets, target.Attempt)
+		x.holds.Spend(a.hold.budgets, x.attemptBounds(target.Attempt))
 	}
 	x.facts = append(x.facts, fact)
 	s.health.Record(target.provider.ID, fact, a.hold.probed)
@@ -129,7 +129,7 @@ type BoundTarget struct {
 
 func (s *Server) SelectBoundTarget(ctx context.Context, x *Call, operation, surface, mode string) (BoundTarget, *fault.Error) {
 	target := x.Route.Targets[0]
-	provider, ok := x.Snapshot().LookupProvider(target.ProviderID)
+	provider, ok := x.Snapshot().FindProvider(target.ProviderID)
 	if !ok || !provider.Enabled {
 		return BoundTarget{}, fault.ServerError(http.StatusServiceUnavailable, "upstream_unavailable", "The bound connection is unavailable.")
 	}
@@ -187,7 +187,7 @@ type BoundAttempt struct {
 func (b *BoundAttempt) Settle(ctx context.Context, settled *int64) {
 	s, x := b.target.server, b.target.call
 	if x.dispatched && b.hold != nil {
-		x.spendCaps(b.hold.budgets, b.target.attempt)
+		x.holds.Spend(b.hold.budgets, x.attemptBounds(b.target.attempt))
 	}
 	s.SettleSessionHold(ctx, x, b.hold, settled)
 }

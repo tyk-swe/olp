@@ -365,7 +365,7 @@ func TestRetainedEvalAggregateUsageCannotChooseInvocationTiers(t *testing.T) {
 	if cost, priced := NewRoutingPrice(RoutingPrice{Price: price}).Cost(evidence, time.Now(), true, nil); priced {
 		t.Fatalf("two 60k invocations charged aggregate tier: %s", cost.String())
 	}
-	card := RoutingCardRevision{Prices: []RoutingPrice{*NewRoutingPrice(RoutingPrice{Price: price})}}
+	card := RoutingCardRevision{}.WithPrices([]RoutingPrice{*NewRoutingPrice(RoutingPrice{Price: price})})
 	if charge, priced := card.Charge(evidence, time.Now(), true, nil, "openai", "openai", "m", "generation"); priced {
 		t.Fatalf("explicit rate card charged aggregate tier: %s", charge.String())
 	}

@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strconv"
 
+	"github.com/tyk-swe/olp/internal/connectors/transport"
 	"github.com/tyk-swe/olp/internal/domain/protocols/gemini"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
@@ -27,7 +28,7 @@ func (s surface) uploadGeminiManagedFile(ctx context.Context, x *kernel.Call, p 
 }
 
 func (s surface) startGeminiUpload(ctx context.Context, x *kernel.Call, p *kernel.Pin, part *staging.Part) (string, *fault.Error) {
-	generationURL, err := p.Provider.Connector().URL(wire.Gemini, p.Model, false)
+	generationURL, err := transport.Endpoints().URL(p.Provider.Connector(), wire.Gemini, p.Model, false)
 	if err != nil {
 		return "", incompleteProviderUpload()
 	}

@@ -10,16 +10,16 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/oapi-codegen/nullable"
 	"github.com/tyk-swe/olp/internal/access/authz"
+	"github.com/tyk-swe/olp/internal/access/contract"
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/identity/keys"
 	keysadmin "github.com/tyk-swe/olp/internal/identity/keys/admin"
-
-	"github.com/tyk-swe/olp/internal/access/contract"
 	"github.com/tyk-swe/olp/internal/identity/workload"
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/projects"
 	"github.com/tyk-swe/olp/internal/promotion"
+	"github.com/tyk-swe/olp/internal/release"
 )
 
 const (
@@ -209,24 +209,25 @@ func prepareIssuer(ctx context.Context, deps Deps, issuer contract.Configuration
 }
 
 func WorkloadApplier(desired Desired, prepared Prepared, deps Deps, directory promotion.Directory) promotion.Applier {
-	return func(ctx context.Context, tx pgx.Tx, p authz.Principal) error {
+	return func(ctx context.Context, tx pgx.Tx, p authz.Principal) (release.Changes, error) {
 		if len(desired.issuers) == 0 {
-			return nil
+			return release.Changes{}, nil
 		}
-		return promotion.Every(desired.issuers, func(issuer contract.ConfigurationWorkloadIssuer) error {
+		changed, err := promotion.ApplyEach(desired.issuers, func(issuer contract.ConfigurationWorkloadIssuer) (bool, error) {
 			etag, ok := prepared.etags[issuer.Issuer]
 			return applyIssuer(ctx, tx, p, deps, directory, issuer, etag, ok)
 		})
+		return release.Changes{Authority: changed}, err
 	}
 }
 
-func applyIssuer(ctx context.Context, tx pgx.Tx, p authz.Principal, deps Deps, directory promotion.Directory, issuer contract.ConfigurationWorkloadIssuer, etag string, prepared bool) error {
+func applyIssuer(ctx context.Context, tx pgx.Tx, p authz.Principal, deps Deps, directory promotion.Directory, issuer contract.ConfigurationWorkloadIssuer, etag string, prepared bool) (bool, error) {
 	current, exists, err := keys.LockWorkloadIssuer(ctx, tx, issuer.Issuer)
 	if err != nil {
-		return err
+		return false, err
 	}
 	if !prepared || current.ETag != etag {
-		return problem.Fail(409, "configuration_changed", "Workload trust changed during endpoint validation; plan and retry.")
+		return false, problem.Fail(409, "configuration_changed", "Workload trust changed during endpoint validation; plan and retry.")
 	}
 	config, err := configOf(issuer, func(name string) (string, error) {
 		id, ok := directory.ID(name)
@@ -236,13 +237,13 @@ func applyIssuer(ctx context.Context, tx pgx.Tx, p authz.Principal, deps Deps, d
 		return id, nil
 	})
 	if err != nil {
-		return err
+		return false, err
 	}
 	if exists && sameConfig(current.Config, config) {
-		return nil
+		return false, nil
 	}
 	_, stored := keysadmin.StoreWorkloadIssuer(ctx, deps.Access, tx, p, issuerID(current, exists), config, !exists)
-	return stored
+	return true, stored
 }
 
 func issuerID(current keys.StoredWorkloadIssuer, exists bool) string {

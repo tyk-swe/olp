@@ -1,6 +1,10 @@
-package vendor
+package vendor_test
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/tyk-swe/olp/internal/guardrails/vendor"
+)
 
 func TestNomaSensitiveReplacement(t *testing.T) {
 	for _, tc := range []struct {
@@ -14,7 +18,7 @@ func TestNomaSensitiveReplacement(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			server := serve(t, reply(tc.response))
-			decision, err := evaluate(t, server, "noma", configuration(server.URL, ""), Request{Role: User, Text: "private"})
+			decision, err := evaluate(t, server, "noma", configuration(server.URL, ""), vendor.Request{Role: vendor.User, Text: "private"})
 			if err != nil || !decision.Flagged() || (len(decision.Spans()) > 0) != tc.replacement {
 				t.Fatalf("replacement escaped sensitive-only policy: %+v, %v", decision, err)
 			}

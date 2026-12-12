@@ -4,8 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"github.com/tyk-swe/olp/internal/domain/guardrail"
 	"slices"
+
+	"github.com/tyk-swe/olp/internal/domain/guardrail"
 )
 
 type TypeSafeConfig struct {
@@ -24,7 +25,7 @@ type typeSafeDetector struct {
 
 func compileTypeSafe(raw json.RawMessage) (detector, error) {
 	var config TypeSafeConfig
-	if err := decodeConfig(raw, &config); err != nil {
+	if err := DecodeConfig(raw, &config); err != nil {
 		return nil, err
 	}
 	if !guardrail.ValidIdentifier(config.Route) {

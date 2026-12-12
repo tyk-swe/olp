@@ -28,13 +28,14 @@ var (
 
 type Writer func(tx pgx.Tx, p authz.Principal, id, etag string, existing bool) (any, error)
 
-func Write(s *access.Server, r *http.Request, resource Resource, project string, input any, write Writer) (httpkit.Reply, error) {
+func Write(s *access.Server, r *http.Request, resource Resource, project, unique string, input any, write Writer) (httpkit.Reply, error) {
 	projectID, err := ids.Parse(project)
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
+	projectPlan := access.Change("code_project", projectID)
 	if r.PathValue("id") != "" {
-		return access.Transact(s, r, target(s, r, resource, projectID), func(tx pgx.Tx, p authz.Principal, id string) (httpkit.Reply, access.Event, error) {
+		return access.Transact(s, r, access.ProjectRow(database.Resource(resource.table), r.PathValue("id")).And(projectPlan), target(s, r, resource, projectID), func(tx pgx.Tx, p authz.Principal, id string) (httpkit.Reply, access.Event, error) {
 			etag := ids.New()
 			body, err := write(tx, p, id, etag, true)
 			return httpkit.Detail(body, etag), resource.written(id, projectID), err
@@ -43,11 +44,18 @@ func Write(s *access.Server, r *http.Request, resource Resource, project string,
 	admitted := func(tx pgx.Tx, p authz.Principal) (struct{}, error) {
 		return struct{}{}, s.RequireProject(r.Context(), tx, p, &projectID)
 	}
-	return access.Mutate(s, r, input, admitted, func(tx pgx.Tx, p authz.Principal, _ struct{}) (httpkit.Reply, access.Event, error) {
+	return access.Mutate(s, r, resource.creation(projectID, unique).And(projectPlan), input, admitted, func(tx pgx.Tx, p authz.Principal, _ struct{}) (httpkit.Reply, access.Event, error) {
 		id, etag := ids.New(), ids.New()
 		body, err := write(tx, p, id, etag, false)
 		return httpkit.Reply{Status: http.StatusCreated, Body: body, ETag: etag, Location: r.URL.Path + "/" + id}, resource.written(id, projectID), err
 	})
+}
+
+func (resource Resource) creation(project, unique string) access.WritePlan {
+	if resource == Routes {
+		return access.Create("routes", nil, unique).InProject(&project).With(database.Publication(database.Shared))
+	}
+	return access.Named(database.Resource(resource.table), &project, unique)
 }
 
 func target(s *access.Server, r *http.Request, resource Resource, projectID string) func(pgx.Tx, authz.Principal) (string, error) {

@@ -18,6 +18,7 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/ingress"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
 	"github.com/tyk-swe/olp/internal/gateway/pinned"
+	"github.com/tyk-swe/olp/internal/gateway/refs"
 	"github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/providers/invoke"
 	"github.com/tyk-swe/olp/internal/resources"
@@ -232,9 +233,9 @@ func (s surface) referencedResources(ctx context.Context, x *kernel.Call, source
 		var err error
 		switch kind {
 		case resources.KindResponse:
-			bound, _, err = s.kernel.ReadResponseResource(ctx, x.KeyID(), id)
+			bound, _, err = s.kernel.Refs.ReadResponseResource(ctx, x.KeyID(), id)
 		case resources.KindFile:
-			bound, _, err = s.kernel.ReadDurable(ctx, kernel.DurableKind(kind, id), x.KeyID(), id)
+			bound, _, err = s.kernel.Refs.ReadDurable(ctx, refs.DurableKind(kind, id), x.KeyID(), id)
 		case resources.KindGeminiFile:
 			local, localErr := retainedGeminiFileID(id)
 			if localErr != nil {
@@ -273,10 +274,10 @@ func (s surface) rewriteRetainedRequest(ctx context.Context, x *kernel.Call, a a
 		var bound *resources.Resource
 		var err error
 		if kind == resources.KindResponse {
-			var contract *kernel.StoredResponseContract
-			bound, contract, err = s.kernel.ReadResponseResource(ctx, x.KeyID(), id)
+			var contract *refs.StoredResponseContract
+			bound, contract, err = s.kernel.Refs.ReadResponseResource(ctx, x.KeyID(), id)
 			if err == nil {
-				_, _, failure := s.kernel.AdmitStoredResponse(ctx, x, a, bound, contract, kernel.RetainedNewWork)
+				_, _, failure := s.kernel.AdmitStoredResponse(ctx, x, a, bound, contract, pinned.RetainedNewWork)
 				if failure != nil {
 					err = resources.ErrNotFound
 				}
@@ -285,14 +286,14 @@ func (s surface) rewriteRetainedRequest(ctx context.Context, x *kernel.Call, a a
 			// A file handle may name either the transformed or the
 			// strict durable kind; resolve it through the durable
 			// contract so strict handles keep their checks.
-			var contract *kernel.DurableDocument
-			bound, contract, err = s.kernel.ReadDurable(ctx, kernel.DurableKind(kind, id), x.KeyID(), id)
+			var contract *refs.DurableDocument
+			bound, contract, err = s.kernel.Refs.ReadDurable(ctx, refs.DurableKind(kind, id), x.KeyID(), id)
 			if err == nil {
 				var failure *fault.Error
 				if contract != nil {
-					_, _, failure = s.kernel.AdmitDurable(ctx, x, a, bound, contract, x.OperationName(), kernel.RetainedNewWork)
+					_, _, failure = s.kernel.AdmitDurable(ctx, x, a, bound, contract, x.OperationName(), pinned.RetainedNewWork)
 				} else {
-					_, _, failure = s.kernel.ResolveResource(ctx, x, a, bound, x.OperationName(), kernel.RetainedNewWork)
+					_, _, failure = s.kernel.ResolveResource(ctx, x, a, bound, x.OperationName(), pinned.RetainedNewWork)
 				}
 				if failure != nil {
 					err = resources.ErrNotFound
@@ -308,13 +309,13 @@ func (s surface) rewriteRetainedRequest(ctx context.Context, x *kernel.Call, a a
 			}
 			bound, err = s.store.Get(ctx, kind, x.KeyID(), local)
 			if err == nil {
-				_, _, failure := s.kernel.ResolveResource(ctx, x, a, bound, x.OperationName(), kernel.RetainedNewWork)
+				_, _, failure := s.kernel.ResolveResource(ctx, x, a, bound, x.OperationName(), pinned.RetainedNewWork)
 				if failure != nil {
 					err = resources.ErrNotFound
 				}
 			}
 		}
-		if err != nil || !pinned.RetainedAffinity(bound, p, route) || kernel.RetainedUnsettled(bound.State) {
+		if err != nil || !pinned.RetainedAffinity(bound, &p.Binding, route) || refs.RetainedUnsettled(bound.State) {
 			return "", resources.ErrNotFound
 		}
 		if kind == resources.KindGeminiFile {
@@ -361,7 +362,7 @@ func (s surface) retainedQuery(ctx context.Context, x *kernel.Call, e retained.E
 				return nil, fault.InvalidRequest("invalid_parameter", "Cursor is only valid on a collection.", &name)
 			}
 			bound, err := s.store.Get(ctx, e.Kind, x.KeyID(), v)
-			if err != nil || resource == nil || bound.ParentID == nil || *bound.ParentID != resource.UUID || bound.RouteRevisionID != resource.RouteRevisionID || !kernel.SamePin(bound, resource) {
+			if err != nil || resource == nil || bound.ParentID == nil || *bound.ParentID != resource.UUID || bound.RouteRevisionID != resource.RouteRevisionID || !refs.SamePin(bound, resource) {
 				return nil, fault.InvalidRequest("invalid_resource_reference", "The cursor is unavailable under this parent.", &name)
 			}
 			v = bound.UpstreamID

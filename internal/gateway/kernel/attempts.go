@@ -71,8 +71,8 @@ type attemptOutcome[Result any] struct {
 // the loop continues on the fallback route within the same deadline and
 // attempt budget.
 func runAttempts[Result any](ctx context.Context, s *Server, x *Call, adapter attemptAdapter[Result]) attemptOutcome[Result] {
-	if x.guard.engine != nil {
-		x.guard.ctx = ctx
+	if x.guard.Engine != nil {
+		x.guard.Context = ctx
 	}
 	var generation string
 	if x.request.release != nil && x.request.release.Snapshot() != nil {
@@ -99,13 +99,12 @@ func runAttempts[Result any](ctx context.Context, s *Server, x *Call, adapter at
 func runRoute[Result any](ctx context.Context, s *Server, x *Call, adapter attemptAdapter[Result]) (attemptOutcome[Result], []string) {
 	deadline, _ := ctx.Deadline()
 	run := routeRun[Result]{ctx: ctx, server: s, call: x, adapter: adapter, deadline: deadline}
-	snapshot := x.Snapshot()
 	var seen routeEvidence
 	for _, attempt := range x.attempts {
 		if run.over() {
 			break
 		}
-		provider, ok := snapshot.LookupProvider(attempt.ProviderID)
+		provider, ok := x.attemptProvider(attempt)
 		if !ok || s.health.Open(provider.ID) {
 			continue
 		}
@@ -268,13 +267,13 @@ func (r routeRun[Result]) dispatch(attempt routing.Attempt, provider *routing.Pr
 	fact := s.newFact(x, attempt, slot, x.spent)
 	// Streams can persist accounting before dispatch returns.
 	fact.Retry, fact.Budgets = retry, hold.budgets
-	if x.guard.engine != nil {
-		x.guard.ledger.startAttempt(fact.GuardrailDecisions)
+	if x.guard.Engine != nil {
+		x.guard.StartAttempt(fact.GuardrailDecisions)
 	}
 	dispatchCtx, finishLease := hold.dispatchContext(r.ctx, s, x)
 	fact, result, failure, authorityErr := dispatchWithLease(dispatchCtx, hold, r.adapter, s, x, attempt, provider, slot, fact)
-	if x.guard.engine != nil {
-		fact.GuardrailDecisions = x.guard.ledger.finishAttempt()
+	if x.guard.Engine != nil {
+		fact.GuardrailDecisions = x.guard.FinishAttempt()
 	}
 	if completionErr, cancelled := hold.complete(r.ctx, s, x, attemptCompletion{fact: fact, failure: failure, authority: authorityErr, attempt: attempt, finishLease: finishLease}); completionErr != nil {
 		return r.finish(attemptOutcome[Result]{err: completionErr, cancelled: cancelled})
@@ -288,7 +287,7 @@ func (r routeRun[Result]) dispatch(attempt routing.Attempt, provider *routing.Pr
 func (r routeRun[Result]) failed(provider *routing.Provider, slot routing.Slot, retry int, failure *AttemptFailure, callerCredential bool) routeStep[Result] {
 	s, x := r.server, r.call
 	if failure.overall || !failoverAllowed(failure.class, failure.committed) {
-		s.cooldownFailure(r.ctx, provider.ID, &slot, x.grantGeneration, failure, callerCredential)
+		s.health.SkipSiblings(r.ctx, provider.ID, &slot, x.grantGeneration, failure.healthFailure(callerCredential))
 		out := attemptOutcome[Result]{err: failure.Fault(), committed: failure.committed, cancelled: failure.class == ClassCancelled}
 		if failure.class == classContentFilter && !failure.committed {
 			// A content filter refuses the request on every target of the
@@ -305,7 +304,7 @@ func (r routeRun[Result]) failed(provider *routing.Provider, slot routing.Slot, 
 		}
 		return routeStep[Result]{then: retrySlot}
 	}
-	if s.cooldownFailure(r.ctx, provider.ID, &slot, x.grantGeneration, failure, callerCredential) {
+	if s.health.SkipSiblings(r.ctx, provider.ID, &slot, x.grantGeneration, failure.healthFailure(callerCredential)) {
 		return routeStep[Result]{then: tryNextTarget, seen: refusedBy(failure)}
 	}
 	return routeStep[Result]{then: tryNextSlot, seen: refusedBy(failure)}

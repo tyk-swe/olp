@@ -8,10 +8,9 @@ import (
 	"strings"
 	"time"
 
-	"golang.org/x/net/http/httpguts"
-
+	"github.com/tyk-swe/olp/internal/domain/network"
 	"github.com/tyk-swe/olp/internal/domain/vendors"
-	"github.com/tyk-swe/olp/internal/platform/egress"
+	"golang.org/x/net/http/httpguts"
 )
 
 func (c Config) ValidateProfile() error {
@@ -188,7 +187,12 @@ func validateHostingEndpoint(c Config, u *url.URL) error {
 	return nil
 }
 
-func (c Config) Validate(policy *egress.Policy) error {
+type EndpointPolicy interface {
+	ValidateConnection(*network.Options) error
+	ValidateEndpoint(string) (*url.URL, error)
+}
+
+func (c Config) Validate(policy EndpointPolicy) error {
 	if err := policy.ValidateConnection(c.Network); err != nil {
 		return err
 	}
@@ -199,7 +203,7 @@ func (c Config) Validate(policy *egress.Policy) error {
 	if err != nil {
 		return err
 	}
-	if c.Kind == KindVertexAI && !vertexDestination(c, u) {
+	if c.Kind == KindVertexAI && !c.VertexDestination(u) {
 		return errors.New("Vertex credentials require the Google endpoint for the configured location and system trust roots")
 	}
 	if err := validateProfileEndpoint(c, u); err != nil {

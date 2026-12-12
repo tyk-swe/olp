@@ -12,11 +12,14 @@ import (
 	"strings"
 	"time"
 
+	"github.com/tyk-swe/olp/internal/connectors/transport"
 	"github.com/tyk-swe/olp/internal/domain/protocols/gemini"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/gateway/batch"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
+	"github.com/tyk-swe/olp/internal/gateway/pinned"
+	"github.com/tyk-swe/olp/internal/gateway/refs"
 	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/platform/staging"
 	"github.com/tyk-swe/olp/internal/resources"
@@ -76,7 +79,7 @@ func acknowledge(w http.ResponseWriter, x *kernel.Call, offset int64, state stri
 }
 
 func (s stateSurface) markFailed(ctx context.Context, resource *resources.Resource) {
-	commitCtx, stop := kernel.ResourceCommitContext(ctx)
+	commitCtx, stop := refs.CommitContext(ctx)
 	defer stop()
 	if err := s.store.Update(commitCtx, resource.ID, "failed", nil, nil); err != nil {
 		s.kernel.Log.Warn("Gemini upload session failure could not be recorded", "resource_id", resource.ID, "error", err)
@@ -227,12 +230,12 @@ func (s stateSurface) session(r *http.Request, authority keyauthority.Authority)
 }
 
 func (s stateSurface) sessionPin(ctx context.Context, x *kernel.Call, authority keyauthority.Authority, session *resources.Resource) (*kernel.Pin, *routing.Route, *fault.Error) {
-	p, route, err := s.kernel.ResolveResource(ctx, x, authority, session, "batch", kernel.RetainedNewWork)
+	p, route, err := s.kernel.ResolveResource(ctx, x, authority, session, "batch", pinned.RetainedNewWork)
 	if err != nil {
 		return nil, nil, err
 	}
 	if x.Strict() {
-		return nil, nil, kernel.PolicyUnavailable("target_capability", "Strict routes do not serve Gemini files.")
+		return nil, nil, fault.PolicyUnavailable("target_capability", "Strict routes do not serve Gemini files.")
 	}
 	if !p.Provider.Connector().Supports("batch", "gemini", "unary") || !p.Provider.Supports(p.Model, "batch", "gemini", "unary") {
 		return nil, nil, fault.NotFoundError("not_found", "No upload session with this identifier exists for this key.")
@@ -328,7 +331,7 @@ func (s stateSurface) unstage(staged chunk) {
 
 func (u upload) send(ctx context.Context, staged chunk) (*kernel.PinnedResponse, *fault.Error) {
 	uploadURL, err := u.gemini.ReadGeminiUploadURL(ctx, u.contracts, u.session.UUID)
-	generationURL, generationErr := u.pin.Provider.Connector().URL(wire.Gemini, u.pin.Model, false)
+	generationURL, generationErr := transport.Endpoints().URL(u.pin.Provider.Connector(), wire.Gemini, u.pin.Model, false)
 	if err != nil || generationErr != nil || gemini.ValidateUploadURL(uploadURL, generationURL, u.kernel.Egress) != nil {
 		return nil, fault.ServerError(http.StatusServiceUnavailable, "provider_state_unavailable", "The Gemini upload session URL is unavailable.")
 	}
@@ -349,7 +352,7 @@ func (u upload) send(ctx context.Context, staged chunk) (*kernel.PinnedResponse,
 func (u upload) advance(ctx context.Context, resp *kernel.PinnedResponse, offset int64) {
 	resp.Exchange.Complete(kernel.ClassSuccess)
 	metadata, _ := json.Marshal(map[string]int64{"offset": offset})
-	commitCtx, stop := kernel.ResourceCommitContext(ctx)
+	commitCtx, stop := refs.CommitContext(ctx)
 	err := u.store.Update(commitCtx, u.session.ID, "active", metadata, nil)
 	stop()
 	if err != nil {
@@ -384,7 +387,7 @@ func (u upload) bind(ctx context.Context, resp *kernel.PinnedResponse, offset in
 		return nil, err
 	}
 	resp.Exchange.Complete(kernel.ClassSuccess)
-	commitCtx, stop := kernel.ResourceCommitContext(ctx)
+	commitCtx, stop := refs.CommitContext(ctx)
 	created, storeErr := u.gemini.FinalizeGeminiUpload(commitCtx, u.contracts, u.authority.ID, u.session.UUID, offset, &resources.Resource{
 		Kind: resources.KindGeminiFile, APIKeyID: u.authority.ID, RouteSlug: u.route.Slug,
 		ProviderID: u.pin.Provider.ID, ProviderRevisionID: u.pin.Provider.RevisionID, RouteRevisionID: u.route.RevisionID,

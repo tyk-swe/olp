@@ -11,6 +11,8 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
 	"github.com/tyk-swe/olp/internal/gateway/pinned"
+	"github.com/tyk-swe/olp/internal/gateway/refs"
+	"github.com/tyk-swe/olp/internal/gateway/surface/resourcehttp"
 	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/resources"
 	"github.com/tyk-swe/olp/internal/resources/batches/upstream"
@@ -33,7 +35,7 @@ func (s surface) control(w http.ResponseWriter, r *http.Request, cancel bool) {
 		s.fail(x, w, e)
 		return
 	}
-	target := pinned.ResourceTarget{Resource: res, Pin: p, Route: route}
+	target := resourcehttp.ResourceTarget{Resource: res, Pin: p, Route: route}
 	s.pinned.RunResource(r.Context(), x, authority, target, func(ctx context.Context) {
 		cfg := p.Provider.Connector()
 		if cancel {
@@ -69,7 +71,7 @@ func (s surface) control(w http.ResponseWriter, r *http.Request, cancel bool) {
 		}
 		response.Exchange.Complete(kernel.ClassSuccess)
 		refreshed := record.WithJob(body)
-		commit, release := kernel.ResourceCommitContext(ctx)
+		commit, release := refs.CommitContext(ctx)
 		defer release()
 		if err := s.store.Update(commit, res.ID, string(job.Status), kernel.MustJSON(refreshed), nil); err != nil {
 			s.fail(x, w, fault.ServerError(http.StatusServiceUnavailable, "provider_resource_unavailable", "The cloud job refresh could not be committed."))
@@ -101,13 +103,13 @@ func (s surface) stored(r *http.Request, authority keyauthority.Authority) (*res
 }
 
 func (s surface) pin(r *http.Request, x *kernel.Call, authority keyauthority.Authority, res *resources.Resource, dialect string, cancel bool) (*kernel.Pin, *routing.Route, *fault.Error) {
-	use := kernel.RetainedHousekeeping
+	use := pinned.RetainedHousekeeping
 	if !cancel {
 		candidate, exists := x.Snapshot().FindRoute(res.RouteSlug)
 		if !exists {
 			return nil, nil, fault.NotFoundError("not_found", "The cloud batch route is unavailable.")
 		}
-		x.Route, use = &candidate, kernel.RetainedRetrieval
+		x.Route, use = &candidate, pinned.RetainedRetrieval
 	}
 	p, route, e := s.kernel.ResolveResource(r.Context(), x, authority, res, "batch", use)
 	if e != nil {
@@ -127,7 +129,7 @@ func (s surface) pin(r *http.Request, x *kernel.Call, authority keyauthority.Aut
 
 func admissible(x *kernel.Call, route *routing.Route, cancel bool) *fault.Error {
 	if route.Fidelity.Strict() {
-		return kernel.PolicyUnavailable("target_capability", "Cloud batch jobs require a transformed route.")
+		return fault.PolicyUnavailable("target_capability", "Cloud batch jobs require a transformed route.")
 	}
 	if cancel {
 		return nil

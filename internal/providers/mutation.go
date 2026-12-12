@@ -22,12 +22,12 @@ func readTx[T any](ctx context.Context, pool *pgxpool.Pool, fn func(pgx.Tx) (T, 
 	return fn(tx)
 }
 
-func providerMutation(a *access.Server, r *http.Request, action string, input any, fn func(ctx context.Context, tx pgx.Tx, p authz.Principal, current *record) (httpkit.Reply, error)) (httpkit.Reply, error) {
+func providerMutation(a *access.Server, r *http.Request, plan func(string) access.WritePlan, action string, input any, fn func(ctx context.Context, tx pgx.Tx, p authz.Principal, current *record) (httpkit.Reply, error)) (httpkit.Reply, error) {
 	id, err := httpkit.IDParam(r, "provider_id")
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	return access.Mutate(a, r, input, changeable(r.Context(), id), func(tx pgx.Tx, p authz.Principal, current *record) (httpkit.Reply, access.Event, error) {
+	return access.Mutate(a, r, plan(id), input, changeable(r.Context(), id), func(tx pgx.Tx, p authz.Principal, current *record) (httpkit.Reply, access.Event, error) {
 		if err := httpkit.Match(r, current.ETag); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
@@ -54,8 +54,6 @@ func changeable(ctx context.Context, id string) func(pgx.Tx, authz.Principal) (*
 	}
 }
 
-// unchangedSince locks a provider that a probe read without the lock and
-// refuses to store the outcome once the provider has moved on.
 func unchangedSince(ctx context.Context, read *record, during string) func(pgx.Tx, authz.Principal) (*record, error) {
 	lock := changeable(ctx, read.ID)
 	return func(tx pgx.Tx, p authz.Principal) (*record, error) {
@@ -69,3 +67,7 @@ func unchangedSince(ctx context.Context, read *record, during string) func(pgx.T
 		return current, nil
 	}
 }
+
+func providerPlan(id string) access.WritePlan { return access.ProjectRow("providers", id) }
+func revokePlan(id string) access.WritePlan   { return providerPlan(id).Authority() }
+func disablePlan(id string) access.WritePlan  { return providerPlan(id).Publish() }

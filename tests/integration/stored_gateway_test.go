@@ -22,19 +22,19 @@ import (
 	"testing"
 	"time"
 
-	"github.com/tyk-swe/olp/internal/gateway/workflow"
-
 	"github.com/google/uuid"
 	"github.com/tyk-swe/olp/internal/access"
 	"github.com/tyk-swe/olp/internal/agents/runs"
 	"github.com/tyk-swe/olp/internal/connectors"
 	"github.com/tyk-swe/olp/internal/connectors/config"
+	connectortransport "github.com/tyk-swe/olp/internal/connectors/transport"
 	"github.com/tyk-swe/olp/internal/gateway"
 	"github.com/tyk-swe/olp/internal/gateway/events"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
 	"github.com/tyk-swe/olp/internal/gateway/probes"
 	"github.com/tyk-swe/olp/internal/gateway/quota"
 	"github.com/tyk-swe/olp/internal/gateway/surface/media"
+	"github.com/tyk-swe/olp/internal/gateway/workflow"
 	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/limits"
 	"github.com/tyk-swe/olp/internal/limits/admission"
@@ -237,7 +237,7 @@ func newStoredGateway(t *testing.T, fixture usageFixture, plan storedPlan) *stor
 	g.snapshot, g.secrets = snapshot, map[string][]byte{g.credentialID: []byte("listed-secret")}
 	g.runtime = &listedRuntime{
 		keys:   map[string]keyauthority.Authority{},
-		inputs: &signals.Inputs{Prices: plan.prices, RefreshedAt: time.Now()},
+		inputs: signals.New(signals.Data{Prices: plan.prices, RefreshedAt: time.Now()}),
 	}
 	g.republish(t, func(*routing.Route) {})
 	spool, err := staging.NewSpool(t.TempDir(), staging.MinCapacityBytes, slog.New(slog.NewTextHandler(io.Discard, nil)))
@@ -250,21 +250,18 @@ func newStoredGateway(t *testing.T, fixture usageFixture, plan storedPlan) *stor
 	syncer := debits.NewSyncer(debitStore, runner)
 	limiter := admission.NewDurable(runner, syncer)
 	g.limiter = limiter
-	workflow := kernel.Dependencies{}
-	if plan.sessions {
-		workflow = kernel.Dependencies{Debits: &kernel.SessionDebits{Session: debits.NewSession(debitStore, syncer)}}
-	}
-	if plan.tools != nil {
-		workflow = kernel.Dependencies{
-			WorkflowTools: plan.tools,
-			WorkflowRuns:  runs.NewWorkflowStore(pool, auth, keys, installation),
-			Debits: &kernel.SessionDebits{
-				Session: debits.NewSession(debitStore, syncer),
-				SettleWorkflow: func(ctx context.Context, event *usage.Event, attempt int) ([]limits.Snapshot, error) {
-					return ingest.PersistWorkflowAttempt(ctx, pool, event, attempt)
-				},
+	var ledger *workflow.Ledger
+	if plan.sessions || plan.tools != nil {
+		ledger = &workflow.Ledger{
+			Session: debits.NewSession(debitStore, syncer),
+			SettleWorkflow: func(ctx context.Context, event *usage.Event, attempt int) ([]limits.Snapshot, error) {
+				return ingest.PersistWorkflowAttempt(ctx, pool, event, attempt)
 			},
 		}
+	}
+	var services workflow.Services
+	if plan.tools != nil {
+		services = workflow.Services{Tools: plan.tools, Runs: runs.NewWorkflowStore(pool, auth, keys, installation)}
 	}
 	g.fleet = fleet.New(runner)
 	policy := &egress.Policy{AllowedNetworks: []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")}, PlainHTTPHosts: []string{"127.0.0.1"}}
@@ -272,21 +269,25 @@ func newStoredGateway(t *testing.T, fixture usageFixture, plan storedPlan) *stor
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := pool.Exec(ctx, `INSERT INTO olp.runtime_releases (id,sequence,sha256,snapshot,created_by)
-		SELECT $1,coalesce(max(sequence),0)+1,repeat('0',64),$2,$3 FROM olp.runtime_releases`, snapshot.Generation.ID, stored, fixture.ownerID); err != nil {
-		t.Fatal(err)
-	}
+	mustExec(t, pool, insertFixtureRelease, snapshot.Generation.ID, stored, fixture.ownerID)
 	quiet := slog.New(slog.NewTextHandler(io.Discard, nil))
 	mediaTransport := transport.New(transport.Deps{
-		Client: policy.Client(kernel.UpstreamHeaderTimeout), Auth: connectors.NewAuth(policy, func(string) string { return "" }),
+		Client: policy.Client(kernel.UpstreamHeaderTimeout), Auth: connectortransport.NewAuth(policy, func(string) string { return "" }),
 		Egress: policy, Spool: spool, MaxResponseBytes: 1 << 20, Log: quiet,
 	})
 	jobStore := jobs.NewStore(pool)
 	mediaDeps := media.Deps{Transport: mediaTransport, Store: jobStore, Jobs: jobs.New(jobs.Deps{
 		Store: jobStore, Transport: mediaTransport, Credentials: g.runtime, Gaps: &atomic.Uint64{}, Log: quiet, Now: time.Now,
 	})}
-	dependencies := kernel.Dependencies{
-		WorkflowTools: workflow.WorkflowTools, WorkflowRuns: workflow.WorkflowRuns, Debits: workflow.Debits,
+	stores := gateway.SurfaceStores{
+		ResourceStores: kernel.ResourceStores{
+			Resources: g.store, Contracts: resources.NewContractStore(pool, installation, keys),
+			Retained: resources.NewRetainedStore(pool), Resolver: resources.NewResolver(pool), Batches: batches.NewStore(pool),
+		},
+		Lifecycle: resources.NewLifecycleStore(pool), Gemini: resources.NewGeminiStore(pool), Staging: spool,
+	}
+	dependencies := kernel.Options{
+		Debits:    ledger,
 		Runtime:   g.runtime,
 		Sink:      plan.sink,
 		Admission: quota.NewAdmission(limiter, g.fleet, nil, nil),
@@ -294,21 +295,13 @@ func newStoredGateway(t *testing.T, fixture usageFixture, plan storedPlan) *stor
 		Log:       quiet,
 		Getenv:    func(string) string { return "" },
 		Digester:  secrets.NewAuthKey(make([]byte, 32), "listed-resources"),
-		Resources: g.store,
-		Contracts: resources.NewContractStore(pool, installation, keys),
-		Lifecycle: resources.NewLifecycleStore(pool),
-		Retained:  resources.NewRetainedStore(pool),
-		Gemini:    resources.NewGeminiStore(pool),
-		Resolver:  resources.NewResolver(pool),
-		Batches:   batches.NewStore(pool),
-		Staging:   spool,
-		Uploads:   staging.NewAdmission(spool.CapacityBytes()),
+		Stores:    stores.ResourceStores,
 	}
 	g.digester = dependencies.Digester
-	server := kernel.New(dependencies, kernel.Config{MaxInFlight: 8, MaxBodyBytes: 64 * 1024, MaxMediaBodyBytes: 1 << 20, MaxResponseBytes: 1 << 20, MaxEventBytes: 4096})
+	server := kernel.NewCore(dependencies, kernel.Config{MaxInFlight: 8, MaxBodyBytes: 64 * 1024, MaxMediaBodyBytes: 1 << 20, MaxResponseBytes: 1 << 20, MaxEventBytes: 4096}).Server(services)
 	g.prober = probes.Prober{Kernel: server, Runtime: g.runtime, Admission: dependencies.Admission}
 	g.mux = http.NewServeMux()
-	gateway.Register(server, g.mux, dependencies, &mediaDeps, nil)
+	gateway.Register(server, g.mux, stores, &mediaDeps, nil)
 	g.server = httptest.NewServer(plan.served(g.mux))
 	t.Cleanup(g.server.Close)
 	return g

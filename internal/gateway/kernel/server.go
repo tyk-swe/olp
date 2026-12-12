@@ -1,6 +1,7 @@
 package kernel
 
 import (
+	"cmp"
 	"context"
 	"log/slog"
 	"net"
@@ -9,19 +10,21 @@ import (
 	"regexp"
 	"slices"
 	"strings"
-	"sync"
 	"time"
 
-	"github.com/tyk-swe/olp/internal/connectors"
+	"github.com/tyk-swe/olp/internal/connectors/transport"
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/operations/tokenization/estimate"
 	"github.com/tyk-swe/olp/internal/domain/protocols"
 	"github.com/tyk-swe/olp/internal/export/capture"
 	"github.com/tyk-swe/olp/internal/gateway/events"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
+	"github.com/tyk-swe/olp/internal/gateway/guardeval"
 	"github.com/tyk-swe/olp/internal/gateway/health"
 	"github.com/tyk-swe/olp/internal/gateway/ingress"
+	"github.com/tyk-swe/olp/internal/gateway/pinned"
 	"github.com/tyk-swe/olp/internal/gateway/quota"
+	"github.com/tyk-swe/olp/internal/gateway/refs"
 	"github.com/tyk-swe/olp/internal/gateway/respcache"
 	"github.com/tyk-swe/olp/internal/gateway/workflow"
 	"github.com/tyk-swe/olp/internal/guardrails"
@@ -31,7 +34,6 @@ import (
 	"github.com/tyk-swe/olp/internal/platform/concurrency"
 	"github.com/tyk-swe/olp/internal/platform/egress"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
-	"github.com/tyk-swe/olp/internal/platform/staging"
 	"github.com/tyk-swe/olp/internal/platform/telemetry"
 	"github.com/tyk-swe/olp/internal/release"
 	"github.com/tyk-swe/olp/internal/resources"
@@ -61,7 +63,7 @@ type Config struct {
 	// Predicates runs the route_predicate hooks of confined plugins that
 	// route selectors name. Without it plugin predicates never match.
 	Predicates RoutePredicates
-	Signer     connectors.Signer
+	Signer     transport.Signer
 	// MaxShadowInFlight bounds the mirrored requests in flight on this
 	// gateway; mirrors beyond it are dropped. Zero means the default.
 	MaxShadowInFlight int
@@ -98,7 +100,26 @@ type TaskAttemptAdmitter interface {
 	AdmitTaskCapabilityAttempt(context.Context, keyauthority.Authority, string, string, string, *string, string) error
 }
 
-type Dependencies struct {
+type ResourceStores struct {
+	Resources *resources.Store
+	Contracts *resources.ContractStore
+	Retained  *resources.RetainedStore
+	Batches   *batches.Store
+	Resolver  *resources.Resolver
+}
+
+func (stores ResourceStores) completion() events.CompletionStore {
+	if stores.Contracts.Encrypted() {
+		return stores.Contracts
+	}
+	if stores.Retained != nil {
+		return stores.Retained
+	}
+	return nil
+}
+
+type Options struct {
+	Now                         func() time.Time
 	ObserveOverlap              func(string, keyauthority.SecretOverlap, time.Time)
 	Egress                      *egress.Policy
 	Getenv                      func(string) string
@@ -113,115 +134,125 @@ type Dependencies struct {
 	DelegationReauthenticator   DelegationReauthenticator
 	Sink                        events.Sink
 	Admission                   *quota.Admission
-	Debits                      *SessionDebits
-	WorkflowRuns                workflow.RunStore
-	WorkflowTools               workflow.ToolRunner
-	Staging                     *staging.Spool
-	Uploads                     *staging.Admission
+	Debits                      *workflow.Ledger
+	Stores                      ResourceStores
 	Capture                     *capture.Manager
 	Business                    *telemetry.BusinessMetrics
+}
 
-	Resources *resources.Store
-	Contracts *resources.ContractStore
-	Lifecycle *resources.LifecycleStore
-	Retained  *resources.RetainedStore
-	Gemini    *resources.GeminiStore
-	Batches   *batches.Store
-
-	Resolver *resources.Resolver
+func (o Options) clock() func() time.Time {
+	if o.Now != nil {
+		return o.Now
+	}
+	return time.Now
 }
 
 type Server struct {
-	deps Dependencies
+	*Core
+	flow *workflow.Engine
+}
+
+type Core struct {
+	Runtime         Runtime
+	Admission       *quota.Admission
+	Sink            events.Sink
+	Digester        Digester
+	cache           *respcache.Service
+	observeOverlap  func(string, keyauthority.SecretOverlap, time.Time)
+	budgetAuthority BudgetAuthority
+	taskAttempts    TaskAttemptAdmitter
+	taskAuth        consumer.TaskCapabilityAuthenticator
+	delegationAuth  DelegationReauthenticator
+	debits          *workflow.Ledger
+	capture         *capture.Manager
+	business        *telemetry.BusinessMetrics
+	recorder        *events.Recorder
+	Refs            *refs.Service
+	Pins            *pinned.Service
+	guards          *guardeval.Binder
 
 	Log         *slog.Logger
 	Config      Config
 	Egress      *egress.Policy
 	client      *http.Client
 	connections *egress.ConnectionClientCache
-	auth        *connectors.Auth
+	auth        *transport.Auth
 	Gate        *ingress.Gate
-	health      *health.Tracker
-	fleet       *health.Fleet
-	// unhealthy is fleet.unhealthy bound once, so selection never allocates
-	// a method value per request.
-	unhealthy func(string) bool
-	shadows   *shadowing
-	Now       func() time.Time
-	counted   func(estimate.Family)
-	exposures *sessionExposures
-}
-
-type sessionExposures struct {
-	mu   sync.Mutex
-	held map[string]time.Time
-}
-
-func newSessionExposures() *sessionExposures {
-	return &sessionExposures{held: map[string]time.Time{}}
+	health      *health.Coordinator
+	shadows     *shadowing
+	Now         func() time.Time
+	counted     func(estimate.Family)
 }
 
 const UpstreamHeaderTimeout = 5 * time.Minute
 
-func New(deps Dependencies, cfg Config) *Server {
+func New(deps Options, cfg Config) *Server {
+	return NewCore(deps, cfg).Server(workflow.Services{})
+}
+
+func NewCore(deps Options, cfg Config) *Core {
 	policy, log := deps.Egress, deps.Log
 	config := normalizedConfig(cfg)
 	pool := inferencePool(config)
 
-	auth := connectors.NewAuth(policy, deps.Getenv)
-	auth.Signer = config.Signer
+	auth := transport.NewSigningAuth(policy, deps.Getenv, config.Signer)
 	// The tokenizers parse their rank tables on first use, which would land on
 	// the first request that needs one. A table that cannot be read leaves its
 	// family on the heuristic, which says so in every estimate it makes.
 	if err := estimate.Preload(); err != nil {
 		log.Warn("tokenizer unavailable; its models are estimated by the four-characters-per-token rule", "error", err.Error())
 	}
-	fleet := health.NewFleet(time.Now)
-	normalized := normalizedDependencies(deps)
-	gate := ingress.NewGate(normalized.Runtime, pool, config.TrustedProxies, config.MaxBodyBytes, time.Now)
-	server := &Server{
-		Log:         log,
-		Config:      config,
-		Egress:      policy,
-		client:      policy.Client(UpstreamHeaderTimeout),
-		connections: egress.NewConnectionClientCache(128),
-		auth:        auth,
-		Gate:        gate,
-		fleet:       fleet,
-		unhealthy:   fleet.Unhealthy,
-		shadows:     newShadowing(config.MaxShadowInFlight),
-		Now:         time.Now,
-		exposures:   newSessionExposures(),
-		deps:        normalized,
+	sink := configuredSink(deps.Sink, log)
+	stores, now := deps.Stores, deps.clock()
+	plugins, _ := config.Predicates.(guardeval.PluginHost)
+	return &Core{
+		guards:          guardeval.NewBinder(policy, plugins, deps.Guardrails),
+		recorder:        events.NewRecorder(sink, deps.Business, stores.completion(), log),
+		Pins:            pinned.New(stores.Resources, stores.Contracts, stores.Batches, stores.Resolver, deps.Digester, log, now, config.MaxResponseBytes),
+		Refs:            refs.New(stores.Resources, stores.Contracts, stores.Retained, deps.Admission, now, log, config.MaxResponseBytes, config.MaxEventBytes),
+		health:          health.New(now, deps.Runtime, deps.Admission.Fleet(), log),
+		Log:             log,
+		Config:          config,
+		Egress:          policy,
+		client:          policy.Client(UpstreamHeaderTimeout),
+		connections:     egress.NewConnectionClientCache(128),
+		auth:            auth,
+		Gate:            ingress.NewGate(deps.Runtime, pool, config.TrustedProxies, config.MaxBodyBytes, now),
+		shadows:         newShadowing(config.MaxShadowInFlight),
+		Now:             now,
+		Runtime:         deps.Runtime,
+		Admission:       deps.Admission,
+		Sink:            sink,
+		Digester:        deps.Digester,
+		cache:           deps.Cache,
+		observeOverlap:  deps.ObserveOverlap,
+		budgetAuthority: deps.BudgetAuthority,
+		taskAttempts:    deps.TaskAttemptAdmitter,
+		taskAuth:        deps.TaskCapabilityAuthenticator,
+		delegationAuth:  deps.DelegationReauthenticator,
+		debits:          deps.Debits,
+		capture:         deps.Capture,
+		business:        deps.Business,
 	}
-	server.health = health.NewTracker(func() time.Time { return server.Now() })
-	return server
 }
 
-// AdmissionPool exposes the process-local inference admission pool the
-// metrics endpoint renders.
-// RunFleetHealth shares this gateway's circuit transitions with the fleet
-// and follows the fleet's, until ctx ends. Without shared state it returns at
-// once, and local circuits alone decide.
-func (s *Server) RunFleetHealth(ctx context.Context) {
-	if !s.deps.Admission.Ready() {
-		return
-	}
-	s.fleet.Follow(ctx, s.health, s.deps.Admission.Fleet(), quota.ReserveTimeout, s.Log)
-}
+func (s *Server) RunFleetHealth(ctx context.Context) { s.health.Run(ctx) }
 
 // OpenCircuits counts provider circuits currently open or half-open.
 func (s *Server) OpenCircuits() int64 { return s.health.OpenCircuits() }
 
 // Auth returns the configured provider authenticator for standalone surfaces.
-func (s *Server) Auth() *connectors.Auth { return s.auth }
+func (s *Server) Auth() *transport.Auth { return s.auth }
 
-func (s *Server) BindWorkflow(runs workflow.RunStore, tools workflow.ToolRunner) {
-	if s == nil {
-		return
+func (c *Core) Server(services workflow.Services) *Server {
+	if c == nil {
+		return nil
 	}
-	s.deps.WorkflowRuns = runs
-	s.deps.WorkflowTools = tools
+	return &Server{Core: c, flow: &workflow.Engine{
+		MaxBodyBytes: c.Config.MaxBodyBytes, MaxEventBytes: c.Config.MaxEventBytes, MaxResponseBytes: c.Config.MaxResponseBytes,
+		Services: services, Ledger: c.debits, Admission: c.Admission,
+		Log: c.Log, Now: c.Now,
+	}}
 }
 
 func (s *Server) BeginRelease(w http.ResponseWriter, r *http.Request) *release.Release {
@@ -229,7 +260,7 @@ func (s *Server) BeginRelease(w http.ResponseWriter, r *http.Request) *release.R
 }
 
 func (s *Server) WorkflowCapability(ctx context.Context, rel *release.Release, authority keyauthority.Authority, route routing.Route, surface string) *routing.WorkflowCapability {
-	return workflow.DescribeReachable(ctx, s.deps.WorkflowTools, authority, rel, route, surface, s.deps.WorkflowRuns != nil && s.deps.Debits != nil, s.Now())
+	return workflow.DescribeReachable(ctx, s.flow.Tools, authority, rel, route, surface, s.flow.Ready(), s.Now())
 }
 
 var requestIDPattern = regexp.MustCompile(`^[A-Za-z0-9._-]{1,128}$`)
@@ -240,16 +271,11 @@ type request struct {
 	delegationAssertion string
 	guardrailMetadata   bool
 	cacheDirectives     string
-	callerCredential    *callerCredential
-	body                *ingress.MeasuredBody
 	id                  string
 	durableID           string
-	// minted records that this gateway chose the request id. A caller may name
-	// its own, and nothing stops two callers from naming the same one.
-	minted    bool
-	clientIP  string
-	startedAt time.Time
-	release   *release.Release
+	clientIP            string
+	startedAt           time.Time
+	release             *release.Release
 	// trace is the request's observability span; a no-op when tracing is off.
 	trace *telemetry.RequestTrace
 	// counted, when set, hears each time the request's prompt is counted for a
@@ -260,26 +286,25 @@ type request struct {
 // accountingID is the identity durable records are stored under: the request
 // id when this gateway minted it, and a fresh one when the caller named it.
 func (r *request) accountingID() string {
-	if r.minted {
-		return r.id
-	}
-	if r.durableID == "" {
-		r.durableID = ids.New()
-	}
-	return r.durableID
+	return cmp.Or(r.durableID, r.id)
 }
 
-func (s *Server) mintedRequest(clientIP string, release *release.Release) request {
-	return request{id: ids.New(), minted: true, clientIP: clientIP, startedAt: s.Now(), release: release}
+type incoming struct {
+	request
+	body             *ingress.MeasuredBody
+	callerCredential *callerCredential
+}
+
+func (s *Server) mintedRequest(clientIP string, release *release.Release) incoming {
+	return incoming{request: request{id: ids.New(), clientIP: clientIP, startedAt: s.Now(), release: release}}
 }
 
 // begin assigns the request identity, pins the release, and sets the
 // headers every inference response carries.
-func (s *Server) begin(w http.ResponseWriter, r *http.Request) request {
+func (s *Server) begin(w http.ResponseWriter, r *http.Request) incoming {
 	durableID := telemetry.RequestID(r.Context())
 	id := r.Header.Get("X-Request-Id")
-	minted := !requestIDPattern.MatchString(id)
-	if minted {
+	if !requestIDPattern.MatchString(id) {
 		id = durableID
 	}
 	h := w.Header()
@@ -287,13 +312,21 @@ func (s *Server) begin(w http.ResponseWriter, r *http.Request) request {
 	fault.SetSurfaceRequestID(h, r, id)
 	h.Set("Cache-Control", "no-store")
 	s.cors(w, r)
-	release := s.deps.Runtime.Release()
+	release := s.Runtime.Release()
 	var measured *ingress.MeasuredBody
 	if release != nil && release.Snapshot().HasBodyLimits() && r.Body != nil && r.Body != http.NoBody {
 		measured = &ingress.MeasuredBody{ReadCloser: r.Body, Declared: r.ContentLength}
 		r.Body = measured
 	}
-	return request{permit: concurrency.PermitFromContext(r.Context()), delegationAssertion: strings.TrimSpace(r.Header.Get("X-OLP-Agent-Identity")), cacheDirectives: strings.Join(r.Header.Values("X-OLP-Cache"), ","), guardrailMetadata: r.Header.Get("X-OLP-Guardrails") == "true", callerCredential: readCallerCredential(r.Header), body: measured, id: id, durableID: durableID, minted: minted, clientIP: consumer.ClientIP(r, s.Config.TrustedProxies), startedAt: s.Now(), release: release, trace: telemetry.RequestFromContext(r.Context()), counted: s.counted}
+	return incoming{
+		request: request{
+			id: id, durableID: durableID, clientIP: consumer.ClientIP(r, s.Config.TrustedProxies),
+			startedAt: s.Now(), release: release, trace: telemetry.RequestFromContext(r.Context()), counted: s.counted,
+			permit: concurrency.PermitFromContext(r.Context()), delegationAssertion: strings.TrimSpace(r.Header.Get("X-OLP-Agent-Identity")),
+			cacheDirectives: strings.Join(r.Header.Values("X-OLP-Cache"), ","), guardrailMetadata: r.Header.Get("X-OLP-Guardrails") == "true",
+		},
+		callerCredential: readCallerCredential(r.Header), body: measured,
+	}
 }
 
 func (s *Server) BrowserOriginAllowed(r *http.Request) bool {
@@ -361,7 +394,7 @@ func (s *Server) GatewayOrigin(r *http.Request) string {
 }
 
 func (s *Server) LimiterCounts() (failOpen, daily, weekly, monthly int64) {
-	admission := s.deps.Admission
+	admission := s.Admission
 	if admission == nil {
 		return 0, 0, 0, 0
 	}

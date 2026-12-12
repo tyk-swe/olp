@@ -13,6 +13,7 @@ import (
 
 	"github.com/tyk-swe/olp/internal/connectors"
 	"github.com/tyk-swe/olp/internal/connectors/config"
+	"github.com/tyk-swe/olp/internal/connectors/transport"
 	"github.com/tyk-swe/olp/internal/domain/vendors"
 	"github.com/tyk-swe/olp/internal/platform/egress"
 	"github.com/tyk-swe/olp/internal/routing"
@@ -62,7 +63,7 @@ func TestPrepareCompletesAUsableConnection(t *testing.T) {
 		t.Fatal(err)
 	}
 	saved := prepared.Document()
-	if want := connectors.DefaultEndpoint("openai", "", ""); saved.Endpoint == nil || *saved.Endpoint != want || want == "" {
+	if want := transport.Endpoints().DefaultEndpoint("openai", "", ""); saved.Endpoint == nil || *saved.Endpoint != want || want == "" {
 		t.Fatalf("endpoint %v, want the connector's default %q", saved.Endpoint, want)
 	}
 	if want := vendors.DefaultFor("openai"); saved.Options.VendorID == nil || *saved.Options.VendorID != want {

@@ -16,6 +16,7 @@ import (
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/platform/egress"
 	"github.com/tyk-swe/olp/internal/projects"
+	"github.com/tyk-swe/olp/internal/release"
 )
 
 const workloadIssuerJSON = `i.document||jsonb_build_object('id',i.id,'etag',i.etag,'created_at',i.created_at,'updated_at',i.updated_at,'created_by',i.created_by)`
@@ -85,7 +86,7 @@ func (a *API) createWorkloadIssuer(r *http.Request, _ authz.Principal) (httpkit.
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	if _, replayed, err := access.Preflight(a.server, r, input, access.Unlocked); err != nil {
+	if _, replayed, err := access.Preflight(a.server, r, access.Create("workload_issuers", nil, input.Issuer), input, access.Unlocked); err != nil {
 		return httpkit.Reply{}, err
 	} else if replayed != nil {
 		return *replayed, nil
@@ -96,7 +97,7 @@ func (a *API) createWorkloadIssuer(r *http.Request, _ authz.Principal) (httpkit.
 		}
 	}
 	id := ids.New()
-	return access.Mutate(a.server, r, input, access.Unlocked, func(tx pgx.Tx, p authz.Principal, _ struct{}) (httpkit.Reply, access.Event, error) {
+	return access.Mutate(a.server, r, access.Create("workload_issuers", nil, input.Issuer).Authority(), input, access.Unlocked, func(tx pgx.Tx, p authz.Principal, _ struct{}) (httpkit.Reply, access.Event, error) {
 		reply, event, err := a.writeWorkloadIssuer(r, tx, p, id, input, true)
 		if err != nil {
 			return httpkit.Reply{}, access.Event{}, err
@@ -114,20 +115,22 @@ func (a *API) putWorkloadIssuer(r *http.Request, _ authz.Principal) (httpkit.Rep
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	needsFetch, err := access.Run(a.server, r, func(tx pgx.Tx, _ authz.Principal) (bool, access.Event, error) {
+	plan := access.Row("workload_issuers", id)
+	load := func(tx pgx.Tx, _ authz.Principal) (bool, error) {
 		var etag, issuer, keysURL string
 		var enabled bool
 		if err := tx.QueryRow(r.Context(), "SELECT etag::text,issuer,document->>'jwks_url',(document->>'enabled')::boolean FROM olp.workload_issuers WHERE id=$1", id).Scan(&etag, &issuer, &keysURL, &enabled); err != nil {
-			return false, access.Event{}, err
+			return false, err
 		}
 		if err := httpkit.Match(r, etag); err != nil {
-			return false, access.Event{}, err
+			return false, err
 		}
 		if issuer != input.Issuer {
-			return false, access.Event{}, problem.Invalid("issuer", "An issuer URL is immutable; disable it and register a new issuer.")
+			return false, problem.Invalid("issuer", "An issuer URL is immutable; disable it and register a new issuer.")
 		}
-		return input.Enabled && (!enabled || keysURL != input.JWKSURL), access.Event{}, nil
-	})
+		return input.Enabled && (!enabled || keysURL != input.JWKSURL), nil
+	}
+	needsFetch, err := access.Prepare(a.server, r, plan, load)
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
@@ -136,19 +139,7 @@ func (a *API) putWorkloadIssuer(r *http.Request, _ authz.Principal) (httpkit.Rep
 			return httpkit.Reply{}, err
 		}
 	}
-	return access.Transact(a.server, r, func(tx pgx.Tx, _ authz.Principal) (struct{}, error) {
-		var etag, issuer string
-		if err := tx.QueryRow(r.Context(), "SELECT etag::text,issuer FROM olp.workload_issuers WHERE id=$1 FOR UPDATE", id).Scan(&etag, &issuer); err != nil {
-			return struct{}{}, err
-		}
-		if err := httpkit.Match(r, etag); err != nil {
-			return struct{}{}, err
-		}
-		if issuer != input.Issuer {
-			return struct{}{}, problem.Invalid("issuer", "An issuer URL is immutable; disable it and register a new issuer.")
-		}
-		return struct{}{}, nil
-	}, func(tx pgx.Tx, p authz.Principal, _ struct{}) (httpkit.Reply, access.Event, error) {
+	return access.Transact(a.server, r, plan.Authority(), load, func(tx pgx.Tx, p authz.Principal, _ bool) (httpkit.Reply, access.Event, error) {
 		return a.writeWorkloadIssuer(r, tx, p, id, input, false)
 	})
 }
@@ -156,6 +147,9 @@ func (a *API) putWorkloadIssuer(r *http.Request, _ authz.Principal) (httpkit.Rep
 func (a *API) writeWorkloadIssuer(r *http.Request, tx pgx.Tx, p authz.Principal, id string, input workload.Config, create bool) (httpkit.Reply, access.Event, error) {
 	etag, err := StoreWorkloadIssuer(r.Context(), a.server, tx, p, id, input, create)
 	if err != nil {
+		return httpkit.Reply{}, access.Event{}, err
+	}
+	if _, err := release.AdvanceAuthority(r.Context(), tx); err != nil {
 		return httpkit.Reply{}, access.Event{}, err
 	}
 	var output json.RawMessage
@@ -261,9 +255,6 @@ func StoreWorkloadIssuer(ctx context.Context, server *access.Server, tx pgx.Tx, 
 		_, e = tx.Exec(ctx, "UPDATE olp.workload_issuers SET document=$2,etag=$3,updated_at=now() WHERE id=$1", id, data, etag)
 	}
 	if e != nil {
-		return "", e
-	}
-	if _, e = database.AdvanceAuthority(ctx, tx); e != nil {
 		return "", e
 	}
 	return etag, nil

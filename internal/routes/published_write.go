@@ -4,14 +4,13 @@ import (
 	"net/http"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/tyk-swe/olp/internal/access"
 	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/access/httpkit"
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
-	"github.com/tyk-swe/olp/internal/routing"
-
-	"github.com/tyk-swe/olp/internal/access"
 	"github.com/tyk-swe/olp/internal/release"
+	"github.com/tyk-swe/olp/internal/routing"
 )
 
 // Published writes use the same draft validation and promotion as the console,
@@ -34,7 +33,7 @@ func (s *Server) writePublished(r *http.Request, id string) (httpkit.Reply, erro
 		return httpkit.Reply{}, err
 	}
 	a := s.Access
-	return access.Mutate(a, r, input, func(tx pgx.Tx, p authz.Principal) (*routeRow, error) {
+	return access.Mutate(a, r, publishedPlan(id, input).Publish(), input, func(tx pgx.Tx, p authz.Principal) (*routeRow, error) {
 		if id == "" {
 			return nil, a.RequireProject(r.Context(), tx, p, input.ProjectID)
 		}
@@ -112,4 +111,11 @@ func (s *Server) writePublished(r *http.Request, id string) (httpkit.Reply, erro
 		}
 		return reply, access.Event{Action: action, Resource: "route", ID: promoted.routeID}, nil
 	})
+}
+
+func publishedPlan(id string, input DraftInput) access.WritePlan {
+	if id == "" {
+		return access.Create("routes", nil, input.Slug).InProject(input.ProjectID)
+	}
+	return access.ProjectRow("routes", id)
 }

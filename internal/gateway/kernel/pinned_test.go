@@ -15,7 +15,7 @@ import (
 
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
-	"github.com/tyk-swe/olp/internal/gateway/pinned"
+	"github.com/tyk-swe/olp/internal/gateway/surface/resourcehttp"
 	"github.com/tyk-swe/olp/internal/platform/staging"
 )
 
@@ -81,7 +81,7 @@ func TestDeliverStagedResponseClassifiesStageFailures(t *testing.T) {
 			}
 			k, x, resp := kernel.StagedResponseFixture(t, 4, &http.Response{Header: http.Header{}, Body: io.NopCloser(tc.body)})
 			w := &stagedDownloadWriter{ResponseRecorder: httptest.NewRecorder()}
-			failure := pinned.New(k, kernel.Dependencies{}).DeliverStagedResponse(t.Context(), w, x, resp, pinned.StagedDownload{
+			failure := resourcehttp.New(k, nil, nil).DeliverStagedResponse(t.Context(), w, x, resp, resourcehttp.StagedDownload{
 				Spool:    spool,
 				Filename: "file-content",
 				Label:    "file",
@@ -108,7 +108,7 @@ func TestDeliverStagedResponseSetsWriteDeadlineBeforeDownloadHeaders(t *testing.
 		t.Cleanup(func() { _ = spool.Close() })
 		k, x, resp := kernel.StagedResponseFixture(t, 1024, &http.Response{Header: http.Header{"Content-Type": {"text/plain"}}, Body: io.NopCloser(strings.NewReader("payload"))})
 		w := &stagedDownloadWriter{ResponseRecorder: httptest.NewRecorder(), deadlineErr: io.ErrClosedPipe}
-		failure := pinned.New(k, kernel.Dependencies{}).DeliverStagedResponse(t.Context(), w, x, resp, pinned.StagedDownload{
+		failure := resourcehttp.New(k, nil, nil).DeliverStagedResponse(t.Context(), w, x, resp, resourcehttp.StagedDownload{
 			Spool:    spool,
 			Filename: "file-content",
 			Label:    "file",
@@ -143,7 +143,7 @@ func TestDeliverStagedResponseSetsWriteDeadlineBeforeDownloadHeaders(t *testing.
 		k, x, resp := kernel.StagedResponseFixture(t, 1024, &http.Response{Header: http.Header{}, Body: io.NopCloser(strings.NewReader("raw-bytes"))})
 		var rawHandle, transformedHandle staging.Handle
 		w := &stagedDownloadWriter{ResponseRecorder: httptest.NewRecorder()}
-		failure := pinned.New(k, kernel.Dependencies{}).DeliverStagedResponse(t.Context(), w, x, resp, pinned.StagedDownload{
+		failure := resourcehttp.New(k, nil, nil).DeliverStagedResponse(t.Context(), w, x, resp, resourcehttp.StagedDownload{
 			Spool:              spool,
 			Filename:           "file-content",
 			DefaultContentType: "application/jsonl",
@@ -205,7 +205,7 @@ func TestDeliverStagedResponseSetsWriteDeadlineBeforeDownloadHeaders(t *testing.
 		t.Cleanup(func() { _ = spool.Close() })
 		k, x, resp := kernel.StagedResponseFixture(t, 1024, &http.Response{Header: http.Header{}, Body: io.NopCloser(strings.NewReader("payload"))})
 		w := &stagedDownloadWriter{ResponseRecorder: httptest.NewRecorder(), writeErr: io.ErrClosedPipe, partialBeforeError: "pay"}
-		failure := pinned.New(k, kernel.Dependencies{}).DeliverStagedResponse(t.Context(), w, x, resp, pinned.StagedDownload{
+		failure := resourcehttp.New(k, nil, nil).DeliverStagedResponse(t.Context(), w, x, resp, resourcehttp.StagedDownload{
 			Spool:    spool,
 			Filename: "file-content",
 			Label:    "file",
@@ -221,24 +221,23 @@ func TestDeliverStagedResponseSetsWriteDeadlineBeforeDownloadHeaders(t *testing.
 
 func TestRetainedPageOnlyAdmitsCostsForEntriesBeingRead(t *testing.T) {
 	s, x, key, route, prepare := kernel.RetainedPageFixture(t)
-	service := pinned.New(s, kernel.Dependencies{})
-	entry := func(model string) pinned.RetainedListEntry {
+	entry := func(model string) kernel.RetainedListEntry {
 		pin, admission := prepare(model)
-		return pinned.RetainedListEntry{Pin: pin, Route: route, Admission: admission}
+		return kernel.RetainedListEntry{Pin: pin, Route: route, Admission: admission}
 	}
 	free, paid := entry("free"), entry("paid")
 	for _, tc := range []struct {
 		name    string
-		entries []pinned.RetainedListEntry
+		entries []kernel.RetainedListEntry
 		limit   int
 		blocked bool
 	}{
-		{"free page with paid continuation", []pinned.RetainedListEntry{free, paid}, 1, false},
-		{"mixed page", []pinned.RetainedListEntry{free, paid}, 2, true},
-		{"paid page with free continuation", []pinned.RetainedListEntry{paid, free}, 1, true},
+		{"free page with paid continuation", []kernel.RetainedListEntry{free, paid}, 1, false},
+		{"mixed page", []kernel.RetainedListEntry{free, paid}, 2, true},
+		{"paid page with free continuation", []kernel.RetainedListEntry{paid, free}, 1, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			ledger, failure := service.ReserveRetainedPage(context.Background(), x, key, tc.entries, tc.limit, time.Second)
+			ledger, failure := s.ReserveRetainedPage(context.Background(), x, key, tc.entries, tc.limit, time.Second)
 			if tc.blocked && (failure == nil || failure.Code != "cost_accounting_incomplete") {
 				t.Fatalf("paid page admission = %v", failure)
 			}

@@ -84,7 +84,7 @@ func (s *Server) selectUnary(x *Call, family wire.Format, dialect string, body [
 		_ = json.Unmarshal(body, &header)
 		model = header.Model
 	}
-	route, exists := x.request.release.Snapshot().LookupRoute(model)
+	route, exists := x.request.release.Snapshot().FindRoute(model)
 	// The native Gemini embedding methods exist only on strict routes, and the
 	// parser that takes any other request cannot read their bodies, so an
 	// unknown or transformed route is refused here with its own error.
@@ -123,14 +123,14 @@ func (s *Server) selectUnary(x *Call, family wire.Format, dialect string, body [
 	return true, nil
 }
 func (x *Call) unaryPlan(provider *routing.Provider, targetID, model string) (*unary.Plan, error) {
-	prepared, err := x.preparation().operation(providerPreparationKey(provider, targetID, model), true, func() (unaryAdmission, error) {
+	prepared, err := x.preparation().operation(provider, providerPreparationKey(provider, targetID, model), true, func() (unaryAdmission, error) {
 		return x.buildUnary(targetID)
 	})
 	return prepared.plan, err
 }
 
 func (x *Call) unaryAdmission(provider *routing.Provider, targetID, model string) (unaryAdmission, error) {
-	return x.preparation().operation(providerPreparationKey(provider, targetID, model), false, func() (unaryAdmission, error) {
+	return x.preparation().operation(provider, providerPreparationKey(provider, targetID, model), false, func() (unaryAdmission, error) {
 		return x.buildUnary(targetID)
 	})
 }
@@ -163,19 +163,17 @@ func (x *Call) buildUnary(targetID string) (unaryAdmission, error) {
 }
 
 func (x *Call) prepareOperationGuardrails(plan *unary.Plan) ([]guardrail.Evidence, error) {
-	if !x.guard.engine.HasPhase(guardrail.Input) && !x.guard.engine.HasPhase(guardrail.InputParallel) {
+	if !x.guard.Engine.HasPhase(guardrail.Input) && !x.guard.Engine.HasPhase(guardrail.InputParallel) {
 		return nil, nil
 	}
 	texts, err := plan.GuardrailInput()
 	if err == nil {
-		evidence, failure := x.inspectOperationInput(texts)
-		x.guard.record(evidence)
-		return evidence, failure
+		return x.inspection().OperationInput(texts)
 	}
-	result, unavailable := x.guard.engine.Unavailable(guardrail.Input)
-	x.guard.record(result.Decisions)
-	parallel, parallelErr := x.guard.engine.Unavailable(guardrail.InputParallel)
-	x.guard.record(parallel.Decisions)
+	result, unavailable := x.guard.Engine.Unavailable(guardrail.Input)
+	x.guard.Record(result.Decisions)
+	parallel, parallelErr := x.guard.Engine.Unavailable(guardrail.InputParallel)
+	x.guard.Record(parallel.Decisions)
 	evidence := guardrail.MergeEvidence(result.Decisions, parallel.Decisions)
 	if unavailable != nil {
 		return evidence, unavailable
@@ -209,7 +207,7 @@ func (s *Server) planUnary(ctx context.Context, x *Call) *fault.Error {
 	budgetRoute := *x.Route
 	budgetRoute.CallerCostExempt = x.callerCostExempt()
 	if !registry.PolicyFor(x.OperationName()).BoundedWork {
-		if err := UnboundedWorkLimits(x.AdmissionAuthority(x.authority), nil, nil, &budgetRoute, x.limitRoute()); err != nil {
+		if err := quota.UnboundedWorkLimits(x.AdmissionAuthority(x.authority), nil, nil, &budgetRoute, x.limitRoute()); err != nil {
 			return err
 		}
 	}
@@ -221,11 +219,11 @@ func (s *Server) planUnary(ctx context.Context, x *Call) *fault.Error {
 		// estimate alone cannot enforce a token or spend cap on this request.
 		if !registry.PolicyFor(x.OperationName()).BoundedWork {
 			if _, _, limited := p.SharedTokenQuotaFor(t.ProviderModel); limited {
-				session.semantic = unboundedWorkBudget()
+				session.semantic = quota.UnboundedWorkBudget()
 				return nil, session.semantic
 			}
 			authority := x.AdmissionAuthority(x.authority)
-			if err := UnboundedWorkLimits(authority, &p, nil, &budgetRoute, x.limitRoute()); err != nil {
+			if err := quota.UnboundedWorkLimits(authority, &p, nil, &budgetRoute, x.limitRoute()); err != nil {
 				session.semantic = err
 				return nil, err
 			}
@@ -233,7 +231,7 @@ func (s *Server) planUnary(ctx context.Context, x *Call) *fault.Error {
 				if options.CredentialEligibility != nil && slot.CredentialID != nil && options.CredentialEligibility(*slot.CredentialID) != routing.Eligible {
 					continue
 				}
-				if err := UnboundedWorkLimits(authority, &p, &slot, &budgetRoute, x.limitRoute()); err != nil {
+				if err := quota.UnboundedWorkLimits(authority, &p, &slot, &budgetRoute, x.limitRoute()); err != nil {
 					session.semantic = err
 					return nil, err
 				}

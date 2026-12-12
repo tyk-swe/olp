@@ -67,6 +67,13 @@ func (r *consumerRun) flushActivity(ctx context.Context) {
 
 type entryOutcome uint8
 
+func (r *consumerRun) streamGapKey(id, kind string) string {
+	if r.region == "" {
+		return "request-metadata-stream:" + id + ":" + kind
+	}
+	return "request-metadata-stream:" + r.region + ":" + id + ":" + kind
+}
+
 func (r *consumerRun) processEntry(ctx context.Context, entry StreamEntry) entryOutcome {
 	switch {
 	case entry.DeletedPendingID != "":
@@ -75,11 +82,11 @@ func (r *consumerRun) processEntry(ctx context.Context, entry StreamEntry) entry
 		r.log.Error("request metadata delivery disappeared from the stream",
 			"stream_id", entry.DeletedPendingID)
 		return r.finishGap(ctx, entry.ID, "missing_stream_event",
-			"request-metadata-stream:"+entry.DeletedPendingID+":missing")
+			r.streamGapKey(entry.DeletedPendingID, "missing"))
 	case entry.Payload == nil:
 		r.log.Error("request metadata stream event payload is missing", "stream_id", entry.ID)
 		return r.finishGap(ctx, entry.ID, "missing_stream_event",
-			"request-metadata-stream:"+entry.ID+":missing")
+			r.streamGapKey(entry.ID, "missing"))
 	}
 
 	accepted, err := usage.DecodeAccountingEvent(entry.Payload)
@@ -95,7 +102,7 @@ func (r *consumerRun) processEntry(ctx context.Context, entry StreamEntry) entry
 		r.log.Error("discarding malformed request metadata stream event",
 			"stream_id", entry.ID, "error", err)
 		return r.finishGap(ctx, entry.ID, "malformed_stream_event",
-			"request-metadata-stream:"+entry.ID+":malformed")
+			r.streamGapKey(entry.ID, "malformed"))
 	}
 
 	result, err := PersistEvent(ctx, r.pool, accepted)
@@ -166,7 +173,7 @@ func (r *consumerRun) reportDeletedPending(ctx context.Context, ids []string) er
 		now := time.Now().UTC()
 		gap := completeness.Gap{GatewayInstance: r.consumer, EventCount: 1, Reason: "missing_stream_event",
 			FirstObservedAt: now, LastObservedAt: now}
-		if _, err := completeness.ReportGapOnce(ctx, r.pool, gap, "request-metadata-stream:"+id+":missing"); err != nil {
+		if _, err := completeness.ReportGapOnce(ctx, r.pool, gap, r.streamGapKey(id, "missing")); err != nil {
 			return err
 		}
 	}

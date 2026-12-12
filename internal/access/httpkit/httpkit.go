@@ -55,6 +55,9 @@ func RenderProblem(w http.ResponseWriter, p *problem.Problem) {
 		body["errors"] = map[string]any{p.Field: []any{map[string]string{"code": p.Code, "message": p.Detail}}}
 	}
 	w.Header().Set("Content-Type", "application/problem+json")
+	if p.Code == "management_write_busy" {
+		w.Header().Set("Retry-After", "1")
+	}
 	if p.Status == 429 {
 		w.Header().Set("Retry-After", "60")
 	}

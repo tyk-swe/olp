@@ -103,7 +103,7 @@ func (row pricingCurrencyRow) Scan(destinations ...any) error {
 }
 
 func TestCardRevisionRespectsCurrencyFailures(t *testing.T) {
-	lockFailure := errors.New("currency lock unavailable")
+	storeFailure := errors.New("currency write unavailable")
 	readFailure := errors.New("currency state unavailable")
 	for _, tc := range []struct {
 		name     string
@@ -111,9 +111,9 @@ func TestCardRevisionRespectsCurrencyFailures(t *testing.T) {
 		tx       cardRevisionTx
 		want     error
 	}{
-		{"lock failure", true, cardRevisionTx{execError: lockFailure, row: pricingFailureRow{readFailure}}, lockFailure},
+		{"first currency write failure", true, cardRevisionTx{execError: storeFailure, row: pricingFailureRow{pgx.ErrNoRows}}, storeFailure},
 		{"currency read failure", true, cardRevisionTx{row: pricingFailureRow{readFailure}}, readFailure},
-		{"markup-only bypasses currency", false, cardRevisionTx{execError: lockFailure, row: pricingFailureRow{readFailure}}, readFailure},
+		{"markup-only bypasses currency", false, cardRevisionTx{execError: storeFailure, row: pricingFailureRow{readFailure}}, readFailure},
 		{"conflicting currency", true, cardRevisionTx{row: pricingCurrencyRow("EUR")}, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

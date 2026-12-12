@@ -8,19 +8,19 @@ import (
 	"log/slog"
 	"maps"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
 
-	"github.com/tyk-swe/olp/internal/domain/ids"
-	"github.com/tyk-swe/olp/internal/platform/worker"
-
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
-
 	"github.com/tyk-swe/olp/internal/connectors"
+	"github.com/tyk-swe/olp/internal/domain/ids"
+	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/platform/egress"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
+	"github.com/tyk-swe/olp/internal/platform/worker"
 	"github.com/tyk-swe/olp/internal/plugins"
 	"github.com/tyk-swe/olp/internal/release"
 	"github.com/tyk-swe/olp/plugin/abi"
@@ -89,8 +89,9 @@ func (r *Refresher) Pass(ctx context.Context) (worker.Outcome, bool) {
 		r.Log.Warn("grant refresh connection unavailable", "error", err)
 		return worker.OutcomeFailure, false
 	}
-	conn := resource.Hijack()
-	defer func() { _ = conn.Close(context.WithoutCancel(ctx)) }()
+	session := database.Detach(resource, database.GrantRefresh)
+	defer session.Close(context.WithoutCancel(ctx))
+	conn := session.Conn
 	progress := false
 	for _, credentialID := range due {
 		refreshed, err := r.refresh(ctx, conn, credentialID)
@@ -296,8 +297,9 @@ func (r *Refresher) write(ctx context.Context, g *dueGrant, served []byte, refre
 	defer cancel()
 	var generation int64
 	err := pgx.BeginFunc(ctx, r.Pool, func(tx pgx.Tx) error {
-		// Writing a secret holds the installation row, which transactions
-		// that end grants take before the grant's.
+		if err := lockGrant(ctx, tx, g); err != nil {
+			return err
+		}
 		if err := r.Keys.Store(ctx, tx, r.Installation, g.credentialID, secrets.ProviderCredential, served, nil); err != nil {
 			return err
 		}
@@ -340,9 +342,31 @@ func (r *Refresher) fail(ctx context.Context, conn *pgx.Conn, g *dueGrant, failu
 	return err
 }
 
+func lockGrant(ctx context.Context, tx pgx.Tx, g *dueGrant, extra ...database.Scope) error {
+	scopes := []database.Scope{
+		database.Root("providers", g.providerID, database.Exclusive),
+		database.Root("plugins", g.digest, database.Shared),
+		database.Publication(database.Shared),
+	}
+	if err := database.Acquire(ctx, tx, slices.Concat(scopes, extra)...); err != nil {
+		return err
+	}
+	var provider string
+	if err := tx.QueryRow(ctx, "SELECT provider_id::text FROM olp.provider_credentials WHERE id=$1 AND revoked_at IS NULL FOR UPDATE", g.credentialID).Scan(&provider); err != nil {
+		return err
+	}
+	if provider != g.providerID {
+		return errRefreshNotClaimed
+	}
+	return nil
+}
+
 func endGrant(ctx context.Context, conn *pgx.Conn, g *dueGrant, end func(context.Context, pgx.Tx, *dueGrant) (bool, error)) (bool, error) {
 	var done bool
 	err := pgx.BeginFunc(ctx, conn, func(tx pgx.Tx) (err error) {
+		if err := lockGrant(ctx, tx, g, database.Authority(database.Exclusive)); err != nil {
+			return err
+		}
 		done, err = end(ctx, tx, g)
 		return err
 	})

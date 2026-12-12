@@ -40,14 +40,14 @@ type MemberTrail struct {
 
 func (s *Server) MemberGeneration(r *http.Request, member Member) *MemberGeneration {
 	x := newCall(
-		request{id: telemetry.RequestID(r.Context()), minted: true, clientIP: consumer.ClientIP(r, s.Config.TrustedProxies), startedAt: s.Now(), release: s.deps.Runtime.Release(), trace: telemetry.RequestFromContext(r.Context())},
+		incoming{request: request{id: telemetry.RequestID(r.Context()), clientIP: consumer.ClientIP(r, s.Config.TrustedProxies), startedAt: s.Now(), release: s.Runtime.Release(), trace: telemetry.RequestFromContext(r.Context())}},
 		noFamily,
 		callIdentity{actor: "playground", userID: member.UserID},
 		callLineage{origin: usage.OriginPlayground},
 		callWork{preferences: member.Preferences, routeLeg: routeLeg{affinity: []byte(member.UserID)}},
 	)
 	if member.Document != nil {
-		x.request.body = &ingress.MeasuredBody{Decoded: int64(len(member.Document))}
+		x.body = &ingress.MeasuredBody{Decoded: int64(len(member.Document))}
 	}
 	return &MemberGeneration{server: s, call: x, admit: member.Admit}
 }
@@ -59,8 +59,8 @@ func (g *MemberGeneration) ExpandPrompt(family wire.Format, doc oif.Document, mo
 func (g *MemberGeneration) Run(ctx context.Context, parsed ParsedRequest, emit func([]byte) error) *Outcome {
 	s, x := g.server, g.call
 	x.generation.parsed, x.family, x.prompt = parsed.Request, parsed.Request.Family, parsed.Reference
-	if x.request.body != nil {
-		x.request.body.Decoded = max(x.request.body.Decoded, parsed.Decoded)
+	if x.body != nil {
+		x.body.Decoded = max(x.body.Decoded, parsed.Decoded)
 	}
 	if e := s.prepare(ctx, x, g.admit); e != nil {
 		return g.refuse(e)

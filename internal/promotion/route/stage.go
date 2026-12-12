@@ -78,13 +78,13 @@ func lifecycle(r Route, state State) []promotion.Item {
 }
 
 func Applier(desired Desired, directory promotion.Directory) promotion.Applier {
-	return func(ctx context.Context, tx pgx.Tx, p authz.Principal) error {
+	return promotion.Configure(func(ctx context.Context, tx pgx.Tx, p authz.Principal) error {
 		state, err := Read(ctx, tx, directory)
 		if err != nil {
 			return err
 		}
 		return promotion.Every(desired.Routes, func(r Route) error { return stage(ctx, tx, p, r, state) })
-	}
+	})
 }
 
 func stage(ctx context.Context, tx pgx.Tx, p authz.Principal, r Route, state State) error {

@@ -6,6 +6,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/ingress"
+	"github.com/tyk-swe/olp/internal/gateway/refs"
 	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
 )
 
@@ -49,7 +50,7 @@ func (s *Server) EnterCall(w http.ResponseWriter, r *http.Request, x *Call, requ
 	if e == nil {
 		s.BindAuthority(x, authority)
 		if requireProviderState && !authority.Policy.AllowProviderState {
-			e = ProviderStateForbidden()
+			e = refs.ProviderStateForbidden()
 		}
 	}
 	if e == nil {

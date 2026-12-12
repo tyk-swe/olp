@@ -12,8 +12,8 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/limits/ledger"
-	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/projects"
+	"github.com/tyk-swe/olp/internal/release"
 )
 
 func (a *API) projectAttributionBudgets(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
@@ -56,7 +56,7 @@ func (a *API) putProjectAttributionBudgets(r *http.Request, _ authz.Principal) (
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	return access.Transact(a.server, r, projects.LockPolicies(r, id), func(tx pgx.Tx, _ authz.Principal, current projects.LockedPolicies) (httpkit.Reply, access.Event, error) {
+	return access.Transact(a.server, r, access.Row("projects", id).Authority(), projects.LockPolicies(r, id), func(tx pgx.Tx, _ authz.Principal, current projects.LockedPolicies) (httpkit.Reply, access.Event, error) {
 		if err := httpkit.Match(r, current.ETag); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
@@ -64,7 +64,7 @@ func (a *API) putProjectAttributionBudgets(r *http.Request, _ authz.Principal) (
 		if err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
-		if _, err = database.AdvanceAuthority(r.Context(), tx); err != nil {
+		if _, err = release.AdvanceAuthority(r.Context(), tx); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
 		reply, err := readAttributionBudgets(r, tx, id)

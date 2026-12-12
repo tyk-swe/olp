@@ -6,6 +6,7 @@ import (
 	"slices"
 
 	"github.com/tyk-swe/olp/internal/domain/priority"
+	"github.com/tyk-swe/olp/internal/domain/ptr"
 )
 
 // Requests are normal unless their key or caller says otherwise; the
@@ -192,7 +193,7 @@ func BudgetReason(reason string) bool {
 func supplyQuery(route Route, rows []rankedCandidate, capacity bool) SupplyQuery {
 	var query SupplyQuery
 	if route.Budget != nil && !route.CallerCostExempt {
-		query.Caps = append(query.Caps, SpendCap{OwnerID: route.ID, Limits: *route.Budget})
+		query.Caps = append(query.Caps, SpendCap{OwnerID: route.ID, Limits: route.Budget.clone()})
 	}
 	var seen map[string]bool
 	for i := range rows {
@@ -208,7 +209,7 @@ func supplyQuery(route Route, rows []rankedCandidate, capacity bool) SupplyQuery
 				}
 				if !seen[provider.ID] {
 					seen[provider.ID] = true
-					query.Caps = append(query.Caps, SpendCap{OwnerID: provider.ID, Limits: *costs})
+					query.Caps = append(query.Caps, SpendCap{OwnerID: provider.ID, Limits: costs.clone()})
 				}
 			}
 		}
@@ -220,13 +221,13 @@ func supplyQuery(route Route, rows []rankedCandidate, capacity bool) SupplyQuery
 					}
 					if !seen[slot.ID] {
 						seen[slot.ID] = true
-						query.Caps = append(query.Caps, SpendCap{OwnerID: slot.ID, Limits: *costs})
+						query.Caps = append(query.Caps, SpendCap{OwnerID: slot.ID, Limits: costs.clone()})
 					}
 				}
 			}
 			if capacity {
-				p := provider
-				query.Slots = append(query.Slots, SupplySlot{Provider: &p, Slot: slot, Model: row.attempt.UpstreamModel})
+				p := cloneProvider(provider)
+				query.Slots = append(query.Slots, SupplySlot{Provider: &p, Slot: cloneSlot(slot), Model: row.attempt.UpstreamModel})
 			}
 		}
 	}
@@ -332,4 +333,8 @@ func ArrangeSlots(slots []Slot, order []string) []Slot {
 		}
 	}
 	return arranged
+}
+
+func (l CostLimits) clone() CostLimits {
+	return CostLimits{DailyCostLimit: ptr.Clone(l.DailyCostLimit), MonthlyCostLimit: ptr.Clone(l.MonthlyCostLimit)}
 }

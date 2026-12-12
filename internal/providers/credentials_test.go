@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"github.com/tyk-swe/olp/internal/domain/problem"
-	"github.com/tyk-swe/olp/internal/platform/database"
+	"github.com/tyk-swe/olp/internal/release"
 )
 
 func decodeJSONValue(t *testing.T, raw []byte) any {
@@ -166,7 +166,7 @@ func TestCredentialAndNetworkRepliesKeepWireContract(t *testing.T) {
 			ProviderID:        "prov-1",
 			CredentialID:      "net-1",
 			ETag:              "etag-2",
-			RuntimeGeneration: database.AuthorityGeneration{ID: "gen-1", Sequence: 7},
+			RuntimeGeneration: release.AuthorityGeneration{ID: "gen-1", Sequence: 7},
 		})
 		if err != nil {
 			t.Fatal(err)

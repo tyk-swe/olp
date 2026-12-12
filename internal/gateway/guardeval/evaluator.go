@@ -11,6 +11,7 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/ingress"
 	"github.com/tyk-swe/olp/internal/guardrails"
 	"github.com/tyk-swe/olp/internal/identity/authority"
+	"github.com/tyk-swe/olp/internal/platform/telemetry"
 	"github.com/tyk-swe/olp/internal/release"
 	"github.com/tyk-swe/olp/internal/routing"
 )
@@ -121,4 +122,8 @@ func Apply(ctx context.Context, session Session, in guardrails.Application, comp
 	result, err := engine.Evaluate(ctx, guardrails.Evaluation{RequestID: session.RequestID(), Phase: in.Phase, Segments: in.Segments}, &guardrails.Masking{})
 	session.Record(result.Decisions)
 	return result, err
+}
+
+func Observe(ctx context.Context) func(guardrail.Evidence, int64) {
+	return telemetry.Guardrail.Start(ctx).EndGuardrail
 }

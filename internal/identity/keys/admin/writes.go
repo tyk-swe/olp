@@ -19,6 +19,7 @@ import (
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
 	"github.com/tyk-swe/olp/internal/projects"
+	"github.com/tyk-swe/olp/internal/release"
 )
 
 var keyPatchFields = []string{"run_limits", "allowed_toolsets", "allowed_agents", "regional_limits", "route_limits", "limit_template", "name", "scopes", "rotation_interval_days", "allowed_routes", "allowed_route_groups", "allowed_cidrs", "allowed_attribution_keys", "required_attribution_keys", "attribution_defaults", "requests_per_minute", "tokens_per_minute", "max_concurrency", "daily_cost_limit", "monthly_cost_limit", "weekly_cost_limit", "cost_basis", "expires_at", "budget_group_id", "allow_provider_state", "response_metadata", "forbid_response_cache", "end_user_source", "end_user_policy", "priority", "max_priority"}
@@ -107,14 +108,16 @@ func (a *API) createAPIKey(r *http.Request, _ authz.Principal) (httpkit.Reply, e
 		return httpkit.Reply{}, err
 	}
 	input.ProjectID = project
-	return access.Mutate(a.server, r, input, func(tx pgx.Tx, p authz.Principal) (struct{}, error) {
+	lookup := secrets.Token()
+	plan := access.Create("api_keys", nil, lookup).InProject(project).Authority()
+	return access.Mutate(a.server, r, plan, input, func(tx pgx.Tx, p authz.Principal) (struct{}, error) {
 		return struct{}{}, a.server.RequireProject(r.Context(), tx, p, project)
 	}, func(tx pgx.Tx, p authz.Principal, _ struct{}) (httpkit.Reply, access.Event, error) {
-		return a.insertKey(r, tx, p, input)
+		return a.insertKey(r, tx, p, input, lookup)
 	})
 }
 
-func (a *API) insertKey(r *http.Request, tx pgx.Tx, p authz.Principal, requested keyInput) (httpkit.Reply, access.Event, error) {
+func (a *API) insertKey(r *http.Request, tx pgx.Tx, p authz.Principal, requested keyInput, lookup string) (httpkit.Reply, access.Event, error) {
 	input, err := validateAndNormalizeKey(requested, true)
 	if err != nil {
 		return httpkit.Reply{}, access.Event{}, err
@@ -126,7 +129,7 @@ func (a *API) insertKey(r *http.Request, tx pgx.Tx, p authz.Principal, requested
 	if err := checkKeyReferences(r, tx, input.KeyPolicy, input.KeyPolicy, input.ProjectID); err != nil {
 		return httpkit.Reply{}, access.Event{}, err
 	}
-	id, lookup, etag := ids.New(), secrets.Token(), ids.New()
+	id, etag := ids.New(), ids.New()
 	secret := "olp_" + lookup + "_" + secrets.Token()
 	policy, err := json.Marshal(input.KeyPolicy)
 	if err != nil {
@@ -138,7 +141,7 @@ func (a *API) insertKey(r *http.Request, tx pgx.Tx, p authz.Principal, requested
 	if err := ensureRouteBudgetAccounts(r.Context(), tx, id, input.RouteLimits); err != nil {
 		return httpkit.Reply{}, access.Event{}, err
 	}
-	generation, err := database.AdvanceAuthority(r.Context(), tx)
+	generation, err := release.AdvanceAuthority(r.Context(), tx)
 	if err != nil {
 		return httpkit.Reply{}, access.Event{}, err
 	}
@@ -174,7 +177,7 @@ func (a *API) updateAPIKey(r *http.Request, _ authz.Principal) (httpkit.Reply, e
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	return access.Transact(a.server, r, func(tx pgx.Tx, p authz.Principal) (storedKey, error) {
+	return access.Transact(a.server, r, access.ProjectRow("api_keys", id).Authority(), func(tx pgx.Tx, p authz.Principal) (storedKey, error) {
 		key, err := lockKey(r, tx, p, id)
 		if err != nil {
 			return storedKey{}, err
@@ -234,7 +237,7 @@ func patchKey(r *http.Request, tx pgx.Tx, key storedKey, patch map[string]json.R
 	if err := ensureRouteBudgetAccounts(r.Context(), tx, key.id, input.RouteLimits); err != nil {
 		return httpkit.Reply{}, access.Event{}, err
 	}
-	generation, err := database.AdvanceAuthority(r.Context(), tx)
+	generation, err := release.AdvanceAuthority(r.Context(), tx)
 	if err != nil {
 		return httpkit.Reply{}, access.Event{}, err
 	}
@@ -246,7 +249,7 @@ func (a *API) revokeAPIKey(r *http.Request, _ authz.Principal) (httpkit.Reply, e
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	return access.Mutate(a.server, r, nil, func(tx pgx.Tx, p authz.Principal) (storedKey, error) {
+	return access.Mutate(a.server, r, access.ProjectRow("api_keys", id).Authority(), nil, func(tx pgx.Tx, p authz.Principal) (storedKey, error) {
 		return lockKey(r, tx, p, id)
 	}, func(tx pgx.Tx, _ authz.Principal, key storedKey) (httpkit.Reply, access.Event, error) {
 		if err := key.live(r, "This key is already revoked."); err != nil {
@@ -256,7 +259,7 @@ func (a *API) revokeAPIKey(r *http.Request, _ authz.Principal) (httpkit.Reply, e
 		if _, err := tx.Exec(r.Context(), "UPDATE olp.api_keys SET revoked_at=now(),etag=$1 WHERE id=$2", etag, id); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
-		generation, err := database.AdvanceAuthority(r.Context(), tx)
+		generation, err := release.AdvanceAuthority(r.Context(), tx)
 		return httpkit.Detail(generation, etag), keyEvent("api_key.revoke", id), err
 	})
 }
@@ -294,7 +297,7 @@ func (a *API) rotateAPIKey(r *http.Request, _ authz.Principal) (httpkit.Reply, e
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	return access.Mutate(a.server, r, input, func(tx pgx.Tx, p authz.Principal) (storedKey, error) {
+	return access.Mutate(a.server, r, access.ProjectRow("api_keys", id).Authority(), input, func(tx pgx.Tx, p authz.Principal) (storedKey, error) {
 		key, err := lockKey(r, tx, p, id)
 		if err == nil && key.managed {
 			return storedKey{}, problem.Fail(409, "workload_managed", "Workload principals do not have API secrets to rotate.")
@@ -326,7 +329,7 @@ func (a *API) rotateKey(r *http.Request, tx pgx.Tx, key storedKey, input map[str
 	if _, err := tx.Exec(r.Context(), "UPDATE olp.api_keys SET limit_lookup_id=COALESCE(limit_lookup_id,lookup_id),lookup_id=$1,digest=$2,etag=$3,rotated_at=now(),policy=$4,budget_group_id=$5 WHERE id=$6", lookup, a.auth.Digest(secrets.APIKeyDigest, secret), etag, policy, group, key.id); err != nil {
 		return httpkit.Reply{}, access.Event{}, err
 	}
-	generation, err := database.AdvanceAuthority(r.Context(), tx)
+	generation, err := release.AdvanceAuthority(r.Context(), tx)
 	if err != nil {
 		return httpkit.Reply{}, access.Event{}, err
 	}

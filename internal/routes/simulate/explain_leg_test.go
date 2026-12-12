@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-
 	"github.com/tyk-swe/olp/internal/access"
 	"github.com/tyk-swe/olp/internal/connectors/config"
 	"github.com/tyk-swe/olp/internal/routing"
@@ -39,7 +38,7 @@ func TestExplainKeepsWeightedOrderWhenCallerCostExempt(t *testing.T) {
 			return *rates.NewRoutingPrice(rates.RoutingPrice{Price: rates.Price{ProviderID: &provider, ProviderKind: "openai", Model: "fixture-model", Operation: "generation",
 				TokenRates: rates.TokenRates{InputPerMillion: &input, OutputPerMillion: &output}, Currency: "USD"}, RevisionID: uuid.NewString(), Revision: 1, EffectiveAt: now.Add(-time.Hour)})
 		}
-		inputs := &signals.Inputs{RefreshedAt: now, Prices: []rates.RoutingPrice{price(cheap, "1", "10"), price(dear, "4", "2")}}
+		inputs := signals.New(signals.Data{RefreshedAt: now, Prices: []rates.RoutingPrice{price(cheap, "1", "10"), price(dear, "4", "2")}})
 		input := simulationInput{Operation: "generation", Surface: "openai", Mode: "unary", Seed: "seed",
 			Preferences: &routing.Preferences{Strategy: &strategy}, EstimatedInputTokens: new(int64(10000)), MaxOutputTokens: new(int64(1000))}
 		demand, err := tokenDemand(input.EstimatedInputTokens, input.MaxOutputTokens)

@@ -111,7 +111,7 @@ func (a *API) create(r *http.Request, _ authz.Principal) (httpkit.Reply, error) 
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	return access.Mutate(a.server, r, input, func(tx pgx.Tx, p authz.Principal) (sinkValues, error) {
+	return access.Mutate(a.server, r, access.Create("export_sinks", projectID, strings.TrimSpace(input.Name)).And(access.Change("export_sink_limit", "")), input, func(tx pgx.Tx, p authz.Principal) (sinkValues, error) {
 		if err := RequireScope(ctx, a.server, tx, p, projectID); err != nil {
 			return sinkValues{}, err
 		}
@@ -203,7 +203,7 @@ func (a *API) update(r *http.Request, _ authz.Principal) (httpkit.Reply, error) 
 	if err := httpkit.Decode(r, &input); err != nil {
 		return httpkit.Reply{}, err
 	}
-	return access.Transact(a.server, r, func(tx pgx.Tx, p authz.Principal) (stored, error) {
+	return access.Transact(a.server, r, access.ProjectRow("export_sinks", id), func(tx pgx.Tx, p authz.Principal) (stored, error) {
 		return a.lockForWrite(r, tx, p, id)
 	}, func(tx pgx.Tx, _ authz.Principal, current stored) (httpkit.Reply, access.Event, error) {
 		k, err := destination.Lookup(current.Type, current.Format)
@@ -265,7 +265,7 @@ func (a *API) delete(r *http.Request, _ authz.Principal) (httpkit.Reply, error) 
 		return httpkit.Reply{}, err
 	}
 	ctx := r.Context()
-	return access.Transact(a.server, r, func(tx pgx.Tx, p authz.Principal) (stored, error) {
+	return access.Transact(a.server, r, access.ProjectRow("export_sinks", id), func(tx pgx.Tx, p authz.Principal) (stored, error) {
 		return a.lockForWrite(r, tx, p, id)
 	}, func(tx pgx.Tx, _ authz.Principal, current stored) (httpkit.Reply, access.Event, error) {
 		if _, err := tx.Exec(ctx, deleteSinkSQL, current.ID); err != nil {

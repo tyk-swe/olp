@@ -11,7 +11,7 @@ import (
 	"net/url"
 	"time"
 
-	"github.com/tyk-swe/olp/internal/connectors"
+	connectortransport "github.com/tyk-swe/olp/internal/connectors/transport"
 	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/platform/egress"
 )
@@ -56,7 +56,7 @@ func ValidateCredential(spec Spec, credential []byte) error {
 type Sender struct {
 	installation string
 	policy       *egress.Policy
-	auth         *connectors.Auth
+	auth         *connectortransport.Auth
 	client       *http.Client
 	getenv       func(string) string
 }
@@ -64,7 +64,7 @@ type Sender struct {
 func NewSender(policy *egress.Policy, getenv func(string) string, installation string) *Sender {
 	client := policy.Client(DeliveryTimeout)
 	client.Timeout = DeliveryTimeout
-	return &Sender{installation: installation, policy: policy, auth: connectors.NewAuth(policy, getenv), client: client, getenv: getenv}
+	return &Sender{installation: installation, policy: policy, auth: connectortransport.NewAuth(policy, getenv), client: client, getenv: getenv}
 }
 
 func (s *Sender) Send(ctx context.Context, target Target, record Record) error {

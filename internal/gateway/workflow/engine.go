@@ -45,17 +45,30 @@ type ToolRunner interface {
 	CallApproved(context.Context, authority.Authority, *release.Release, Tool, string, int, string, json.RawMessage, runs.WorkflowApproval) (json.RawMessage, error)
 }
 
+type Services struct {
+	Runs  RunStore
+	Tools ToolRunner
+}
+
+type Ledger struct {
+	*debits.Session
+	SettleWorkflow func(context.Context, *usage.Event, int) ([]limits.Snapshot, error)
+}
+
 type Engine struct {
+	Services
+	exposures        exposures
 	MaxBodyBytes     int64
 	MaxEventBytes    int64
 	MaxResponseBytes int64
-	Runs             RunStore
-	Tools            ToolRunner
-	Debits           *debits.Session
-	SettleWorkflow   func(context.Context, *usage.Event, int) ([]limits.Snapshot, error)
+	Ledger           *Ledger
 	Admission        *quota.Admission
 	Log              *slog.Logger
 	Now              func() time.Time
+}
+
+func (e *Engine) Ready() bool {
+	return e != nil && e.Runs != nil && e.Tools != nil && e.Ledger != nil && e.Ledger.Session != nil
 }
 
 type State struct {

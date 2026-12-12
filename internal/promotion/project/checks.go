@@ -11,7 +11,7 @@ import (
 )
 
 func CatalogApplier(desired []Project) promotion.Applier {
-	return func(ctx context.Context, tx pgx.Tx, p authz.Principal) error {
+	return promotion.Configure(func(ctx context.Context, tx pgx.Tx, p authz.Principal) error {
 		current, err := Read(ctx, tx)
 		if err != nil {
 			return err
@@ -29,11 +29,11 @@ func CatalogApplier(desired []Project) promotion.Applier {
 			}
 		}
 		return nil
-	}
+	})
 }
 
 func TemplateApplier(desired []Project) promotion.Applier {
-	return func(ctx context.Context, tx pgx.Tx, _ authz.Principal) error {
+	return promotion.Configure(func(ctx context.Context, tx pgx.Tx, _ authz.Principal) error {
 		current, err := Read(ctx, tx)
 		if err != nil {
 			return err
@@ -48,5 +48,5 @@ func TemplateApplier(desired []Project) promotion.Applier {
 			}
 		}
 		return nil
-	}
+	})
 }

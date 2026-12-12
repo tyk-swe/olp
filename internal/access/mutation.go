@@ -1,7 +1,6 @@
 package access
 
 import (
-	"context"
 	"net/http"
 
 	"github.com/jackc/pgx/v5"
@@ -37,68 +36,57 @@ func (s *Server) record(r *http.Request, tx pgx.Tx, p authz.Principal, e Event) 
 // before it applies, such as a create the route requirement already admits.
 func Unlocked(pgx.Tx, authz.Principal) (struct{}, error) { return struct{}{}, nil }
 
-// Mutate runs a change that carries an Idempotency-Key: lock loads and
-// authorizes the current state, a completed request replays its stored reply,
-// and otherwise apply makes the change.
-func Mutate[T any](s *Server, r *http.Request, input any, lock func(pgx.Tx, authz.Principal) (T, error), apply Apply[T]) (httpkit.Reply, error) {
-	tx, p, err := s.beginMutation(r)
-	if err != nil {
-		return httpkit.Reply{}, err
-	}
-	defer func() { _ = tx.Rollback(context.WithoutCancel(r.Context())) }()
-	current, err := lock(tx, p)
-	if err != nil {
-		return httpkit.Reply{}, err
-	}
-	claim, replayed, err := s.replay(r, tx, p, input)
-	if err != nil {
-		return httpkit.Reply{}, err
-	}
-	if replayed != nil {
-		return *replayed, tx.Commit(r.Context())
-	}
-	reply, err := applied(s, r, tx, p, current, apply)
-	if err != nil {
-		return httpkit.Reply{}, err
-	}
-	if err = s.completeReplay(r, tx, claim, reply); err != nil {
-		return httpkit.Reply{}, err
-	}
-	return reply, tx.Commit(r.Context())
+type Load[T any] func(pgx.Tx, authz.Principal) (T, error)
+
+func Mutate[T any](s *Server, r *http.Request, plan WritePlan, input any, load Load[T], apply Apply[T]) (httpkit.Reply, error) {
+	return mutate(s, r, plan, input, load, apply, update)
 }
 
-// Remove replays before locking because a completed removal leaves nothing to lock.
-func Remove[T any](s *Server, r *http.Request, input any, lock func(pgx.Tx, authz.Principal) (T, error), apply Apply[T]) (httpkit.Reply, error) {
-	tx, p, err := s.beginMutation(r)
-	if err != nil {
-		return httpkit.Reply{}, err
-	}
-	defer func() { _ = tx.Rollback(context.WithoutCancel(r.Context())) }()
-	claim, replayed, err := s.replay(r, tx, p, input)
-	if err != nil {
-		return httpkit.Reply{}, err
-	}
-	if replayed != nil {
-		return *replayed, tx.Commit(r.Context())
-	}
-	current, err := lock(tx, p)
-	if err != nil {
-		return httpkit.Reply{}, err
-	}
-	reply, err := applied(s, r, tx, p, current, apply)
-	if err != nil {
-		return httpkit.Reply{}, err
-	}
-	if err = s.completeReplay(r, tx, claim, reply); err != nil {
-		return httpkit.Reply{}, err
-	}
-	return reply, tx.Commit(r.Context())
+func Remove[T any](s *Server, r *http.Request, plan WritePlan, input any, load Load[T], apply Apply[T]) (httpkit.Reply, error) {
+	return mutate(s, r, plan, input, load, apply, remove)
 }
 
-// Transact is Mutate for a change that carries no Idempotency-Key.
-func Transact[T any](s *Server, r *http.Request, lock func(pgx.Tx, authz.Principal) (T, error), apply Apply[T]) (httpkit.Reply, error) {
-	return Run(s, r, func(tx pgx.Tx, p authz.Principal) (httpkit.Reply, Event, error) {
-		current, err := lock(tx, p)
+func mutate[T any](s *Server, r *http.Request, plan WritePlan, input any, load Load[T], apply Apply[T], kind command) (httpkit.Reply, error) {
+	return write(s, r, plan, kind, func(tx pgx.Tx, p authz.Principal) (httpkit.Reply, bool, error) {
+		var current T
+		if kind == update {
+			value, err := load(tx, p)
+			if err != nil {
+				return httpkit.Reply{}, false, err
+			}
+			current = value
+		}
+		claim, stored, err := s.replay(r, tx, p, input)
+		if err != nil {
+			return httpkit.Reply{}, false, err
+		}
+		if stored != nil {
+			return *stored, true, nil
+		}
+		if kind == remove {
+			value, err := load(tx, p)
+			if err != nil {
+				return httpkit.Reply{}, false, err
+			}
+			current = value
+		}
+		reply, event, err := apply(tx, p, current)
+		if err != nil {
+			return httpkit.Reply{}, false, err
+		}
+		if err := s.record(r, tx, p, event); err != nil {
+			return httpkit.Reply{}, false, err
+		}
+		if err := s.completeReplay(r, tx, claim, reply); err != nil {
+			return httpkit.Reply{}, false, err
+		}
+		return reply, true, nil
+	})
+}
+
+func Transact[T any](s *Server, r *http.Request, plan WritePlan, load Load[T], apply Apply[T]) (httpkit.Reply, error) {
+	return Run(s, r, plan, func(tx pgx.Tx, p authz.Principal) (httpkit.Reply, Event, error) {
+		current, err := load(tx, p)
 		if err != nil {
 			return httpkit.Reply{}, Event{}, err
 		}
@@ -106,70 +94,45 @@ func Transact[T any](s *Server, r *http.Request, lock func(pgx.Tx, authz.Princip
 	})
 }
 
-// Run commits a step whose result is a value and not a reply, such as the
-// half of a change that an upstream call follows.
-func Run[T any](s *Server, r *http.Request, step func(pgx.Tx, authz.Principal) (T, Event, error)) (T, error) {
-	var none T
-	tx, p, err := s.beginMutation(r)
-	if err != nil {
-		return none, err
-	}
-	defer func() { _ = tx.Rollback(context.WithoutCancel(r.Context())) }()
-	result, event, err := step(tx, p)
-	if err != nil {
-		return none, err
-	}
-	if err = s.record(r, tx, p, event); err != nil {
-		return none, err
-	}
-	return result, tx.Commit(r.Context())
-}
-
-func applied[T any](s *Server, r *http.Request, tx pgx.Tx, p authz.Principal, current T, apply Apply[T]) (httpkit.Reply, error) {
-	reply, event, err := apply(tx, p, current)
-	if err != nil {
-		return httpkit.Reply{}, err
-	}
-	return reply, s.record(r, tx, p, event)
-}
-
-// Preflight is the first half of a change that validates against an upstream
-// before it commits. It runs lock and serves a stored replay, then releases
-// the installation lock so the slow step never holds it. The Mutate that
-// follows locks and checks the replay again.
-func Preflight[T any](s *Server, r *http.Request, input any, lock func(pgx.Tx, authz.Principal) (T, error)) (T, *httpkit.Reply, error) {
-	var none T
-	tx, p, err := s.beginMutation(r)
-	if err != nil {
-		return none, nil, err
-	}
-	defer func() { _ = tx.Rollback(context.WithoutCancel(r.Context())) }()
-	current, err := lock(tx, p)
-	if err != nil {
-		return none, nil, err
-	}
-	_, replayed, err := s.replay(r, tx, p, input)
-	if err != nil {
-		return none, nil, err
-	}
-	if replayed == nil {
-		return current, nil, nil
-	}
-	return current, replayed, tx.Commit(r.Context())
-}
-
-func Serialize[T any](s *Server, r *http.Request, step func(pgx.Tx) (T, bool, error)) (T, error) {
-	var none T
-	tx, err := s.begin(r)
-	if err != nil {
-		return none, err
-	}
-	defer func() { _ = tx.Rollback(context.WithoutCancel(r.Context())) }()
-	result, commit, err := step(tx)
-	if commit {
-		if commitErr := tx.Commit(r.Context()); commitErr != nil {
-			return none, commitErr
+func Run[T any](s *Server, r *http.Request, plan WritePlan, step func(pgx.Tx, authz.Principal) (T, Event, error)) (T, error) {
+	return write(s, r, plan, run, func(tx pgx.Tx, p authz.Principal) (T, bool, error) {
+		result, event, err := step(tx, p)
+		if err != nil {
+			return *new(T), false, err
 		}
+		if err := s.record(r, tx, p, event); err != nil {
+			return *new(T), false, err
+		}
+		return result, true, nil
+	})
+}
+
+func Prepare[T any](s *Server, r *http.Request, plan WritePlan, load Load[T]) (T, error) {
+	return write(s, r, plan, preflight, func(tx pgx.Tx, p authz.Principal) (T, bool, error) {
+		current, err := load(tx, p)
+		return current, false, err
+	})
+}
+
+func Preflight[T any](s *Server, r *http.Request, plan WritePlan, input any, load Load[T]) (T, *httpkit.Reply, error) {
+	type prepared struct {
+		current T
+		stored  *httpkit.Reply
 	}
-	return result, err
+	result, err := write(s, r, plan, preflight, func(tx pgx.Tx, p authz.Principal) (prepared, bool, error) {
+		current, err := load(tx, p)
+		if err != nil {
+			return prepared{}, false, err
+		}
+		_, stored, err := s.replay(r, tx, p, input)
+		if err != nil {
+			return prepared{}, false, err
+		}
+		return prepared{current, stored}, stored != nil, nil
+	})
+	return result.current, result.stored, err
+}
+
+func Serialize[T any](s *Server, r *http.Request, plan WritePlan, step func(pgx.Tx) (T, bool, error)) (T, error) {
+	return write(s, r, plan, public, func(tx pgx.Tx, _ authz.Principal) (T, bool, error) { return step(tx) })
 }

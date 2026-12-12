@@ -4,8 +4,6 @@ import (
 	"context"
 	"time"
 
-	"github.com/jackc/pgx/v5"
-
 	"github.com/tyk-swe/olp/internal/platform/database"
 )
 
@@ -27,21 +25,25 @@ func (m *Manager) listenForRuntimeChanges(ctx context.Context) {
 }
 
 func (m *Manager) listenRuntimeChanges(ctx context.Context) error {
-	conn, err := pgx.ConnectConfig(ctx, m.pool.Config().ConnConfig)
+	session, err := database.RuntimeListener(ctx, m.pool)
 	if err != nil {
 		return err
 	}
-	defer func() { _ = conn.Close(context.Background()) }()
-	if _, err := conn.Exec(ctx, "LISTEN "+database.RuntimeChangeChannel); err != nil {
+	defer session.Close(context.Background())
+	conn := session.Conn
+	if _, err := conn.Exec(ctx, "LISTEN "+runtimeChangeChannel); err != nil {
 		return err
 	}
 	for {
-		if _, err := conn.WaitForNotification(ctx); err != nil {
+		notification, err := conn.WaitForNotification(ctx)
+		if err != nil {
 			return err
 		}
-		select {
-		case m.runtimeChanged <- struct{}{}:
-		default:
+		switch notification.Payload {
+		case "authority":
+			signal(m.authorityChanged)
+		case "release":
+			signal(m.releaseChanged)
 		}
 	}
 }

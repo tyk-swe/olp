@@ -15,7 +15,6 @@ import (
 	"github.com/tyk-swe/olp/internal/access/httpkit"
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
-
 	"github.com/tyk-swe/olp/internal/platform/secrets"
 )
 
@@ -180,12 +179,13 @@ func (s *accountService) createManagementToken(r *http.Request, _ authz.Principa
 		return httpkit.Reply{}, err
 	}
 	allProjects := input.ProjectIDs == nil
-	return access.Mutate(s.access, r, input, access.Unlocked, func(tx pgx.Tx, p authz.Principal, _ struct{}) (httpkit.Reply, access.Event, error) {
+	lookup := secrets.Token()
+	return access.Mutate(s.access, r, access.Create("management_tokens", nil, lookup), input, access.Unlocked, func(tx pgx.Tx, p authz.Principal, _ struct{}) (httpkit.Reply, access.Event, error) {
 		projectIDs, err := tokenProjects(r.Context(), tx, input)
 		if err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
-		id, lookup, etag := ids.New(), secrets.Token(), ids.New()
+		id, etag := ids.New(), ids.New()
 		secret := "olpm_" + lookup + "_" + secrets.Token()
 		name := strings.TrimSpace(input.Name)
 		scopes, err := json.Marshal(input.Scopes)
@@ -231,7 +231,7 @@ func (s *accountService) revokeManagementToken(r *http.Request, _ authz.Principa
 		etag    string
 		revoked *time.Time
 	}
-	return access.Mutate(s.access, r, nil, func(tx pgx.Tx, _ authz.Principal) (lockedToken, error) {
+	return access.Mutate(s.access, r, access.Row("management_tokens", id).Permissions(id), nil, func(tx pgx.Tx, _ authz.Principal) (lockedToken, error) {
 		var current lockedToken
 		err := tx.QueryRow(r.Context(), "SELECT etag::text,revoked_at FROM olp.management_tokens WHERE id=$1 FOR UPDATE", id).Scan(&current.etag, &current.revoked)
 		return current, err

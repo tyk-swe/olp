@@ -72,16 +72,16 @@ func (s *Server) SessionAuthority(ctx context.Context, x *Call, token, keyID str
 
 func (s *Server) reauthenticateSession(ctx context.Context, x *Call, token string) (*keyauthority.Authority, error) {
 	if x.authority.TaskCapability != nil {
-		auth := s.deps.TaskCapabilityAuthenticator
+		auth := s.taskAuth
 		if auth == nil {
 			return nil, release.ErrInvalidKey
 		}
 		return auth.AuthenticateTaskCapability(ctx, token)
 	}
 	if x.authority.DelegationAgentID == "" {
-		return s.deps.Runtime.Authenticate(token)
+		return s.Runtime.Authenticate(token)
 	}
-	delegate := s.deps.DelegationReauthenticator
+	delegate := s.delegationAuth
 	if delegate == nil {
 		return nil, release.ErrInvalidKey
 	}

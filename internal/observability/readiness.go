@@ -3,7 +3,6 @@ package observability
 import (
 	"context"
 	"errors"
-	"fmt"
 	"slices"
 	"sync/atomic"
 	"time"
@@ -122,7 +121,7 @@ const (
 
 type health struct {
 	Status     status `json:"status"`
-	Generation *int64 `json:"generation,omitempty"`
+	Generation *int64 `json:"generation"`
 	Database   status `json:"database"`
 	Limits     status `json:"limits"`
 	asynchronousPlaneHealth
@@ -135,33 +134,33 @@ type asynchronousPlaneHealth struct {
 	AsynchronousPlaneCurrent        bool       `json:"asynchronous_plane_current"`
 	AsynchronousPlaneDrained        bool       `json:"asynchronous_plane_drained"`
 	AsynchronousPlaneLastProgressAt *time.Time `json:"asynchronous_plane_last_progress_at,omitempty"`
-	WorkerTasksStale                int64      `json:"worker_tasks_stale"`
-	WorkerTasksUnknown              int64      `json:"worker_tasks_unknown"`
+	WorkerTasksStale                *int64     `json:"worker_tasks_stale"`
+	WorkerTasksUnknown              *int64     `json:"worker_tasks_unknown"`
 }
 
 type requestMetadataHealth struct {
 	RequestMetadataComplete                    bool       `json:"request_metadata_complete"`
 	RequestMetadataConsumer                    string     `json:"request_metadata_consumer"`
-	RequestMetadataConsumerPendingEvents       int64      `json:"request_metadata_consumer_pending_events"`
-	RequestMetadataConsumerLagEvents           int64      `json:"request_metadata_consumer_lag_events"`
+	RequestMetadataConsumerPendingEvents       *int64     `json:"request_metadata_consumer_pending_events"`
+	RequestMetadataConsumerLagEvents           *int64     `json:"request_metadata_consumer_lag_events"`
 	RequestMetadataConsumerOldestPendingAt     *time.Time `json:"request_metadata_consumer_oldest_pending_at,omitempty"`
 	RequestMetadataConsumerOldestPendingAgeSec *int64     `json:"request_metadata_consumer_oldest_pending_age_seconds,omitempty"`
 	RequestMetadataConsumerCheckedAt           *time.Time `json:"request_metadata_consumer_checked_at,omitempty"`
 	RequestMetadataConsumerHeartbeatAgeSeconds *int64     `json:"request_metadata_consumer_heartbeat_age_seconds,omitempty"`
-	RequestMetadataReclaimedEventsTotal        *int64     `json:"request_metadata_reclaimed_events_total,omitempty"`
-	RequestMetadataRecoveredEventsTotal        *int64     `json:"request_metadata_recovered_events_total,omitempty"`
-	RequestMetadataDuplicatePersistenceTotal   *int64     `json:"request_metadata_duplicate_persistence_total,omitempty"`
-	RequestMetadataGatewayOpenEpochs           int64      `json:"request_metadata_gateway_open_epochs"`
-	RequestMetadataGatewayUnresolvedEpochs     int64      `json:"request_metadata_gateway_unresolved_epochs"`
-	RequestMetadataHistoricalUncertainGaps     int64      `json:"request_metadata_historical_uncertain_gaps"`
-	RequestMetadataGatewayUnresolvedLowerBound int64      `json:"request_metadata_gateway_unresolved_event_lower_bound"`
+	RequestMetadataReclaimedEventsTotal        *int64     `json:"request_metadata_reclaimed_events_total"`
+	RequestMetadataRecoveredEventsTotal        *int64     `json:"request_metadata_recovered_events_total"`
+	RequestMetadataDuplicatePersistenceTotal   *int64     `json:"request_metadata_duplicate_persistence_total"`
+	RequestMetadataGatewayOpenEpochs           *int64     `json:"request_metadata_gateway_open_epochs"`
+	RequestMetadataGatewayUnresolvedEpochs     *int64     `json:"request_metadata_gateway_unresolved_epochs"`
+	RequestMetadataHistoricalUncertainGaps     *int64     `json:"request_metadata_historical_uncertain_gaps"`
+	RequestMetadataGatewayUnresolvedLowerBound *int64     `json:"request_metadata_gateway_unresolved_event_lower_bound"`
 }
 
 type mediaHealthSnapshot struct {
 	MediaReconciliation          status `json:"media_reconciliation"`
-	MediaReconciliationPending   int64  `json:"media_reconciliation_pending"`
-	MediaReconciliationStale     int64  `json:"media_reconciliation_stale"`
-	MediaReconciliationFailed    int64  `json:"media_reconciliation_failed"`
+	MediaReconciliationPending   *int64 `json:"media_reconciliation_pending"`
+	MediaReconciliationStale     *int64 `json:"media_reconciliation_stale"`
+	MediaReconciliationFailed    *int64 `json:"media_reconciliation_failed"`
 	MediaReconciliationGapsTotal int64  `json:"media_reconciliation_gaps_total"`
 	MediaSpoolUsedBytes          *int64 `json:"media_spool_used_bytes,omitempty"`
 	MediaSpoolCapacityBytes      *int64 `json:"media_spool_capacity_bytes,omitempty"`
@@ -179,41 +178,40 @@ func liveHealth() health {
 	}
 }
 
-// collectReadiness probes every dependency and builds the readiness payload.
-// Database failure degrades honestly: a gateway with a pinned runtime may keep
-// serving from the last known good snapshot, which is reported as such.
-func collectReadiness(ctx context.Context, s *Sources) (*health, error) {
-	now := time.Now()
+func collectReadiness(ctx context.Context, s *Sources, evidence diagnostics) (*health, error) {
 	runtime := s.runtimeProbe()
-	store, err := probeStore(ctx, s, now, runtime.Generation != nil)
-	if err != nil {
-		return nil, err
-	}
 	if err := gatewayReady(s.ServesGateway, runtime); err != nil {
 		return nil, err
 	}
-	limiterConfigured, limiterHealthy := s.limiter(ctx)
-	limits := limitsStatus(limiterConfigured, limiterHealthy)
+	db := statusOK
+	if err := s.Store.Ping(ctx); err != nil {
+		if !s.ServesGateway {
+			return nil, errors.New("database_unavailable")
+		}
+		db = statusUnavailableLKG
+	}
+	configured, healthy := s.limiter(ctx)
+	return s.health(runtime, db, configured, healthy, evidence), nil
+}
+
+func (s *Sources) health(runtime RuntimeProbe, db status, configured, healthy bool, evidence diagnostics) *health {
+	if db != statusOK {
+		evidence = diagnostics{}
+	}
 	gaps := s.mediaGaps()
-	plane := asynchronousPlane(store.tasks, expectedTasks(limiterConfigured), store.consumer)
-	metadata := requestMetadata(store, now, s.localMetadataComplete(), limiterConfigured)
-	// Valkey loss degrades only requests whose keys declare hard limits; the
-	// request path fails those keys closed while unlimited keys remain safe.
-	degradedLimits := s.ServesGateway && s.Runtime != nil && s.Runtime.HasHardLimits() && !limiterHealthy
-	degradedMedia := mediaDegraded(store.media, gaps)
-	status := statusOK
-	if degradedLimits || degradedMedia || !metadata.RequestMetadataComplete || plane.AsynchronousPlane != statusHealthy {
-		status = statusDegraded
+	plane := asynchronousPlane(evidence.tasks, expectedTasks(configured), evidence.consumer)
+	metadata := requestMetadata(evidence, time.Now(), s.localMetadataComplete(), configured)
+	degradedLimits := s.ServesGateway && s.Runtime.HasHardLimits() && !healthy
+	degradedMedia := mediaDegraded(evidence.media, gaps)
+	state := statusOK
+	if degradedLimits || degradedMedia || !metadata.RequestMetadataComplete || plane.AsynchronousPlane != statusHealthy || !evidence.complete() {
+		state = statusDegraded
 	}
 	return &health{
-		Status:                  status,
-		Generation:              runtime.Generation,
-		Database:                store.database,
-		Limits:                  limits,
-		asynchronousPlaneHealth: plane,
-		requestMetadataHealth:   metadata,
-		mediaHealthSnapshot:     mediaHealth(store.media, gaps, degradedMedia, s.Spool),
-	}, nil
+		Status: state, Generation: runtime.Generation, Database: db, Limits: limitsStatus(configured, healthy),
+		asynchronousPlaneHealth: plane, requestMetadataHealth: metadata,
+		mediaHealthSnapshot: mediaHealth(evidence.media, gaps, degradedMedia, s.Spool),
+	}
 }
 
 func gatewayReady(servesGateway bool, runtime RuntimeProbe) error {
@@ -246,49 +244,47 @@ func mediaDegraded(summary *jobs.Summary, gaps int64) bool {
 	return (summary != nil && (summary.Stale > 0 || summary.Failed > 0)) || gaps > 0
 }
 
-type storeProbe struct {
-	database status
+type diagnostics struct {
 	media    *jobs.Summary
-	consumer completeness.ConsumerStatus
-	epochs   epochHealth
+	consumer *completeness.ConsumerStatus
+	epochs   *epochHealth
 	tasks    *workerTaskHealth
 	counters *workerRecoveryCounters
 }
 
-func probeStore(ctx context.Context, s *Sources, now time.Time, hasGeneration bool) (*storeProbe, error) {
-	if err := s.Store.Ping(ctx); err != nil {
-		// A gateway holding a pinned runtime can keep serving from the last
-		// known good snapshot; anything else is simply unready.
-		if s.ServesGateway && hasGeneration {
-			return &storeProbe{
-				database: statusUnavailableLKG,
-				consumer: completeness.ConsumerStatus{State: completeness.ConsumerUnknown},
-				tasks:    unknownWorkerTasks(),
-			}, nil
-		}
-		return nil, errors.New("database_unavailable")
-	}
-	summary, err := s.Media.Summary(ctx, now)
+func (d diagnostics) complete() bool {
+	return d.media != nil && d.consumer != nil && d.epochs != nil && d.tasks != nil && d.counters != nil
+}
+
+func diagnostic[T any](ctx context.Context, read func(context.Context) (T, error)) *T {
+	probe, cancel := context.WithTimeout(ctx, time.Second)
+	defer cancel()
+	value, err := read(probe)
 	if err != nil {
-		return nil, fmt.Errorf("database_unavailable: media reconciliation summary: %w", err)
+		return nil
 	}
-	consumer, err := completeness.ReadConsumerStatus(ctx, s.Store, now)
-	if err != nil {
-		return nil, fmt.Errorf("database_unavailable: metadata consumer: %w", err)
+	return &value
+}
+
+func collectDiagnostics(ctx context.Context, s *Sources) diagnostics {
+	now := time.Now()
+	return diagnostics{
+		media: diagnostic(ctx, func(ctx context.Context) (jobs.Summary, error) {
+			return s.Media.Summary(ctx, now)
+		}),
+		consumer: diagnostic(ctx, func(ctx context.Context) (completeness.ConsumerStatus, error) {
+			return completeness.ReadConsumerStatus(ctx, s.Store, now)
+		}),
+		epochs: diagnostic(ctx, func(ctx context.Context) (epochHealth, error) {
+			return readEpochHealth(ctx, s.Store)
+		}),
+		tasks: diagnostic(ctx, func(ctx context.Context) (workerTaskHealth, error) {
+			return readRegionalWorkerTaskHealth(ctx, s.Store, s.Region)
+		}),
+		counters: diagnostic(ctx, func(ctx context.Context) (workerRecoveryCounters, error) {
+			return readWorkerRecoveryCounters(ctx, s.Store)
+		}),
 	}
-	epochs, err := readEpochHealth(ctx, s.Store)
-	if err != nil {
-		return nil, fmt.Errorf("database_unavailable: gateway epochs: %w", err)
-	}
-	tasks, err := readRegionalWorkerTaskHealth(ctx, s.Store, s.Region)
-	if err != nil {
-		return nil, fmt.Errorf("database_unavailable: worker tasks: %w", err)
-	}
-	counters, err := readWorkerRecoveryCounters(ctx, s.Store)
-	if err != nil {
-		return nil, fmt.Errorf("database_unavailable: worker counters: %w", err)
-	}
-	return &storeProbe{database: statusOK, media: &summary, consumer: consumer, epochs: epochs, tasks: tasks, counters: &counters}, nil
 }
 
 // expectedTasks lists the worker responsibilities this process must see live.
@@ -305,11 +301,14 @@ func expectedTasks(limiterConfigured bool) []worker.Task {
 	})
 }
 
-func asynchronousPlane(tasks *workerTaskHealth, expected []worker.Task, consumer completeness.ConsumerStatus) asynchronousPlaneHealth {
+func asynchronousPlane(tasks *workerTaskHealth, expected []worker.Task, consumer *completeness.ConsumerStatus) asynchronousPlaneHealth {
 	expectsConsumer := slices.Contains(expected, worker.TaskRequestMetadataConsumer)
+	drained := !expectsConsumer || (consumer != nil && consumer.State != completeness.ConsumerUnknown && consumer.PendingEvents == 0 && consumer.LagEvents == 0)
+	if tasks == nil {
+		return asynchronousPlaneHealth{AsynchronousPlane: statusUnknown, AsynchronousPlaneDrained: drained}
+	}
 	current := tasks.Count(expected, taskHealthy) == int64(len(expected)) &&
-		(!expectsConsumer || consumer.State == completeness.ConsumerHealthy || consumer.State == completeness.ConsumerBacklogged)
-	drained := !expectsConsumer || (consumer.PendingEvents == 0 && consumer.LagEvents == 0)
+		(!expectsConsumer || consumer != nil && (consumer.State == completeness.ConsumerHealthy || consumer.State == completeness.ConsumerBacklogged))
 	unknown := tasks.Count(expected, taskUnknown)
 	state := statusStale
 	switch {
@@ -317,7 +316,7 @@ func asynchronousPlane(tasks *workerTaskHealth, expected []worker.Task, consumer
 		state = statusHealthy
 	case current:
 		state = statusBacklogged
-	case unknown > 0 || consumer.State == completeness.ConsumerUnknown:
+	case unknown > 0 || expectsConsumer && (consumer == nil || consumer.State == completeness.ConsumerUnknown):
 		state = statusUnknown
 	}
 	return asynchronousPlaneHealth{
@@ -325,31 +324,33 @@ func asynchronousPlane(tasks *workerTaskHealth, expected []worker.Task, consumer
 		AsynchronousPlaneCurrent:        current,
 		AsynchronousPlaneDrained:        drained,
 		AsynchronousPlaneLastProgressAt: tasks.LastProgressFor(expected),
-		WorkerTasksStale:                tasks.Count(expected, taskStale),
-		WorkerTasksUnknown:              unknown,
+		WorkerTasksStale:                new(tasks.Count(expected, taskStale)),
+		WorkerTasksUnknown:              &unknown,
 	}
 }
 
-func requestMetadata(store *storeProbe, now time.Time, localComplete, expectsConsumer bool) requestMetadataHealth {
+func requestMetadata(store diagnostics, now time.Time, localComplete, expectsConsumer bool) requestMetadataHealth {
 	consumer, epochs := store.consumer, store.epochs
 	health := requestMetadataHealth{
-		RequestMetadataComplete: localComplete &&
-			(!expectsConsumer || consumer.Complete()) &&
-			epochs.UnresolvedEpochs == 0,
-		RequestMetadataConsumer:                    string(consumer.State),
-		RequestMetadataConsumerPendingEvents:       consumer.PendingEvents,
-		RequestMetadataConsumerLagEvents:           consumer.LagEvents,
-		RequestMetadataConsumerOldestPendingAt:     consumer.OldestPendingAt,
-		RequestMetadataConsumerCheckedAt:           consumer.CheckedAt,
-		RequestMetadataConsumerHeartbeatAgeSeconds: consumer.HeartbeatAgeSeconds,
-		RequestMetadataGatewayOpenEpochs:           epochs.OpenEpochs,
-		RequestMetadataGatewayUnresolvedEpochs:     epochs.UnresolvedEpochs,
-		RequestMetadataHistoricalUncertainGaps:     epochs.HistoricalUncertainGaps,
-		RequestMetadataGatewayUnresolvedLowerBound: epochs.UnresolvedEventLowerBound,
+		RequestMetadataComplete: localComplete && consumer != nil && (!expectsConsumer || consumer.Complete()) && epochs != nil && epochs.UnresolvedEpochs == 0,
+		RequestMetadataConsumer: string(completeness.ConsumerUnknown),
 	}
-	if consumer.OldestPendingAt != nil {
-		age := max(int64(now.Sub(*consumer.OldestPendingAt)/time.Second), 0)
-		health.RequestMetadataConsumerOldestPendingAgeSec = &age
+	if epochs != nil {
+		health.RequestMetadataGatewayOpenEpochs = &epochs.OpenEpochs
+		health.RequestMetadataGatewayUnresolvedEpochs = &epochs.UnresolvedEpochs
+		health.RequestMetadataHistoricalUncertainGaps = &epochs.HistoricalUncertainGaps
+		health.RequestMetadataGatewayUnresolvedLowerBound = &epochs.UnresolvedEventLowerBound
+	}
+	if consumer != nil {
+		health.RequestMetadataConsumer = string(consumer.State)
+		health.RequestMetadataConsumerPendingEvents = &consumer.PendingEvents
+		health.RequestMetadataConsumerLagEvents = &consumer.LagEvents
+		health.RequestMetadataConsumerOldestPendingAt = consumer.OldestPendingAt
+		health.RequestMetadataConsumerCheckedAt = consumer.CheckedAt
+		health.RequestMetadataConsumerHeartbeatAgeSeconds = consumer.HeartbeatAgeSeconds
+		if consumer.OldestPendingAt != nil {
+			health.RequestMetadataConsumerOldestPendingAgeSec = new(max(int64(now.Sub(*consumer.OldestPendingAt)/time.Second), 0))
+		}
 	}
 	if counters := store.counters; counters != nil {
 		health.RequestMetadataReclaimedEventsTotal = &counters.RequestMetadataReclaimed
@@ -366,9 +367,9 @@ func mediaHealth(summary *jobs.Summary, gaps int64, degraded bool, spool spool) 
 		if degraded {
 			health.MediaReconciliation = statusDegraded
 		}
-		health.MediaReconciliationPending = summary.Pending
-		health.MediaReconciliationStale = summary.Stale
-		health.MediaReconciliationFailed = summary.Failed
+		health.MediaReconciliationPending = &summary.Pending
+		health.MediaReconciliationStale = &summary.Stale
+		health.MediaReconciliationFailed = &summary.Failed
 	}
 	if spool != nil {
 		capacity, used := spool.CapacityBytes(), spool.UsedBytes()

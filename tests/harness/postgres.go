@@ -41,8 +41,7 @@ func Database(t testing.TB) (*pgxpool.Pool, string) {
 	}
 	pool, address := create(t, "CREATE DATABASE %s TEMPLATE "+templateName)
 	if _, err := pool.Exec(t.Context(),
-		"INSERT INTO olp.installation(singleton,id,authority_id) VALUES(true,$1,$2) ON CONFLICT DO NOTHING",
-		uuid.NewString(), uuid.NewString()); err != nil {
+		"UPDATE olp.installation SET id=$1", uuid.NewString()); err != nil {
 		t.Fatal(err)
 	}
 	return pool, address
@@ -102,8 +101,6 @@ func open(ctx context.Context, raw, name string) (*pgxpool.Pool, string, error) 
 	return pool, u.String(), err
 }
 
-// The template keeps no installation row, so database.Migrate gives every
-// clone its own identity and Valkey namespace.
 var template = sync.OnceValue(func() error {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
@@ -143,6 +140,5 @@ func migrateTemplate(ctx context.Context, admin *pgx.Conn, raw string) error {
 	if err := database.Migrate(ctx, pool); err != nil {
 		return err
 	}
-	_, err = pool.Exec(ctx, "DELETE FROM olp.installation")
-	return err
+	return nil
 }

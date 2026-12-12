@@ -1,4 +1,4 @@
-package vendor
+package vendor_test
 
 import (
 	"io"
@@ -6,6 +6,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/tyk-swe/olp/internal/guardrails/vendor"
 )
 
 func TestModelArmorTemplateConfiguration(t *testing.T) {
@@ -36,7 +38,7 @@ func TestModelArmorTemplateConfiguration(t *testing.T) {
 		{"overlong template ID", "projects/guardrail-project/locations/us/templates/" + overlongSegment, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			_, err := Parse("model_armor", configuration(endpoint, `"template":`+strconv.Quote(tc.template)))
+			_, err := vendor.Parse("model_armor", configuration(endpoint, `"template":`+strconv.Quote(tc.template)))
 			if (err == nil) != tc.valid {
 				t.Fatalf("Parse template %q returned %v, want valid=%t", tc.template, err, tc.valid)
 			}
@@ -46,7 +48,7 @@ func TestModelArmorTemplateConfiguration(t *testing.T) {
 
 func TestCloudContracts(t *testing.T) {
 	for _, tc := range []struct {
-		kind                  Type
+		kind                  vendor.Type
 		extra, path, response string
 	}{
 		{"bedrock", `"region":"us-east-1","guardrail":"id","version":"1"`, "/guardrail/id/version/1/apply", `{"action":"GUARDRAIL_INTERVENED"}`},
@@ -70,7 +72,7 @@ func TestCloudContracts(t *testing.T) {
 				}
 				_, _ = io.WriteString(w, tc.response)
 			})
-			decision, err := evaluate(t, server, tc.kind, configuration(server.URL, tc.extra), Request{Role: User, Text: "éabc"})
+			decision, err := evaluate(t, server, tc.kind, configuration(server.URL, tc.extra), vendor.Request{Role: vendor.User, Text: "éabc"})
 			if err != nil || !decision.Flagged() {
 				t.Fatalf("decision=%+v error=%v", decision, err)
 			}

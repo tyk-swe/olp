@@ -1,11 +1,14 @@
 package health
 
 import (
+	"slices"
 	"testing"
 	"testing/synctest"
 	"time"
 
 	"github.com/tyk-swe/olp/internal/gateway/events"
+	"github.com/tyk-swe/olp/internal/platform/upstream"
+	"github.com/tyk-swe/olp/internal/routing"
 )
 
 func TestCredentialCooldownIsScopedAndExpires(t *testing.T) {
@@ -101,5 +104,40 @@ func TestFleetPublishCooldownUpdatesAndClearsLocalMirrorImmediately(t *testing.T
 	fleet.PublishCooldown("cred:1", time.Time{})
 	if fleet.Cooling("cred:1") {
 		t.Fatal("expected cred:1 cooldown to clear immediately on zero PublishCooldown")
+	}
+}
+
+type rotatingGrants struct {
+	current int64
+	refused []int64
+}
+
+func (g *rotatingGrants) GrantGeneration(string) int64 { return g.current }
+func (g *rotatingGrants) CredentialRefused(_ string, generation int64) {
+	g.refused = append(g.refused, generation)
+}
+
+func TestRotatingGrantCooldownFollowsTheRefusedGeneration(t *testing.T) {
+	t.Parallel()
+	grants := &rotatingGrants{current: 1}
+	h := New(time.Now, grants, nil, nil)
+	slot := &routing.Slot{ID: "primary", CredentialID: new("credential")}
+	other := &routing.Slot{ID: "backup", CredentialID: new("credential")}
+	failure := Failure{Class: string(upstream.Credential), Dispatched: true}
+	if h.SkipSiblings(t.Context(), "provider", slot, 1, failure) || !h.Cooling(t.Context(), "provider", other) {
+		t.Fatal("sibling using the same credential was allowed after a refusal")
+	}
+	grants.current++
+	if h.Cooling(t.Context(), "provider", other) {
+		t.Fatal("replacement inherited old cooldown")
+	}
+	h.SkipSiblings(t.Context(), "provider", slot, 2, failure)
+	h.GrantRefreshed("provider", "credential")
+	if !h.Cooling(t.Context(), "provider", slot) {
+		t.Fatal("delayed refresh cleared a newer refusal")
+	}
+	h.SkipSiblings(t.Context(), "provider", slot, 2, Failure{Class: string(upstream.Credential), Dispatched: true, CallerCredential: true})
+	if !slices.Equal(grants.refused, []int64{1, 2}) {
+		t.Fatalf("caller-paid failure refreshed managed credentials: %v", grants.refused)
 	}
 }

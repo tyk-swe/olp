@@ -16,13 +16,14 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-
 	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/retained"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/ingress"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
 	"github.com/tyk-swe/olp/internal/gateway/pinned"
+	"github.com/tyk-swe/olp/internal/gateway/refs"
+	"github.com/tyk-swe/olp/internal/gateway/surface/resourcehttp"
 	"github.com/tyk-swe/olp/internal/resources"
 )
 
@@ -44,13 +45,13 @@ func projectionError(exchange *kernel.PinnedExchange, err error) *fault.Error {
 	return fault.ServerError(http.StatusBadGateway, "provider_protocol_error", "The provider response contained an unbound resource identity.")
 }
 
-func BodyDigest(p *pinned.Service) func(retained.Endpoint, string, []byte, string) ([]byte, *fault.Error) {
+func BodyDigest(p *resourcehttp.Service) func(retained.Endpoint, string, []byte, string) ([]byte, *fault.Error) {
 	return func(e retained.Endpoint, slug string, body []byte, contentType string) ([]byte, *fault.Error) {
 		return bodyDigest(p, e, slug, body, contentType)
 	}
 }
 
-func bodyDigest(p *pinned.Service, e retained.Endpoint, slug string, body []byte, contentType string) ([]byte, *fault.Error) {
+func bodyDigest(p *resourcehttp.Service, e retained.Endpoint, slug string, body []byte, contentType string) ([]byte, *fault.Error) {
 	if !strings.HasPrefix(contentType, "multipart/") {
 		return p.RetainedSubmissionDigest(e, slug, body)
 	}
@@ -326,7 +327,7 @@ func (s surface) projectGeneric(ctx context.Context, resource *resources.Resourc
 			}
 			if resultFile {
 				child.ContractVersion = nil
-				child.Metadata, _ = json.Marshal(map[string]string{"upstream_model": kernel.ResourceModel(resource), "file_operation": "fine_tuning", "purpose": "fine-tune-results"})
+				child.Metadata, _ = json.Marshal(map[string]string{"upstream_model": refs.ResourceModel(resource), "file_operation": "fine_tuning", "purpose": "fine-tune-results"})
 			}
 			var submission []uuid.UUID
 			if kind == "eval_run" {

@@ -2,12 +2,10 @@ package gateway
 
 import (
 	"net/http"
-	"time"
 
 	"github.com/tyk-swe/olp/internal/gateway/code"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
 	"github.com/tyk-swe/olp/internal/gateway/models"
-	"github.com/tyk-swe/olp/internal/gateway/pinned"
 	"github.com/tyk-swe/olp/internal/gateway/surface/anthropic"
 	"github.com/tyk-swe/olp/internal/gateway/surface/batches"
 	"github.com/tyk-swe/olp/internal/gateway/surface/bedrock"
@@ -18,51 +16,65 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/surface/openai"
 	"github.com/tyk-swe/olp/internal/gateway/surface/passthrough"
 	"github.com/tyk-swe/olp/internal/gateway/surface/realtime"
+	"github.com/tyk-swe/olp/internal/gateway/surface/resourcehttp"
 	"github.com/tyk-swe/olp/internal/gateway/surface/retained"
 	"github.com/tyk-swe/olp/internal/gateway/surface/retrieval"
 	"github.com/tyk-swe/olp/internal/gateway/traces"
+	"github.com/tyk-swe/olp/internal/platform/staging"
+	"github.com/tyk-swe/olp/internal/resources"
 )
 
-func Register(k *kernel.Server, mux *http.ServeMux, deps kernel.Dependencies, mediaDeps *media.Deps, traceStore *traces.Store) {
-	pins := pinned.New(k, deps)
+type SurfaceStores struct {
+	kernel.ResourceStores
+	Lifecycle *resources.LifecycleStore
+	Gemini    *resources.GeminiStore
+	Staging   *staging.Spool
+}
+
+func Register(k *kernel.Server, mux *http.ServeMux, stores SurfaceStores, mediaDeps *media.Deps, traceStore *traces.Store) {
+	var uploads *staging.Admission
+	if stores.Staging != nil {
+		uploads = staging.NewAdmission(stores.Staging.CapacityBytes())
+	}
+	pins := resourcehttp.New(k, stores.Staging, uploads)
 	catalog := models.New(models.Dependencies{
 		Gate:     k.Gate,
 		Begin:    k.BeginRelease,
 		Now:      k.Now,
 		Workflow: k.WorkflowCapability,
 	})
-	openai.Register(k, pins, mux, deps, catalog, traceStore, openai.RetainedHooks{
+	openai.New(k, pins, stores.Resources, stores.Contracts, stores.Lifecycle, stores.Gemini, stores.Staging, stores.Batches, openai.RetainedHooks{
 		DigestBody: retained.BodyDigest(pins),
-		Dispatch:   retained.Dispatch(k, pins, deps.Resources, deps.Lifecycle, deps.Retained),
-	})
-	anthropic.Register(k, pins, mux, catalog, deps.Resources, deps.Staging)
-	gemini.Register(k, pins, mux, catalog, deps.Resources, deps.Gemini, deps.Contracts, deps.Staging, deps.Resolver, deps.Admission, deps.Digester)
+		Dispatch:   retained.Dispatch(k, pins, stores.Resources, stores.Lifecycle, stores.Retained),
+	}).Register(mux, catalog, traceStore)
+	anthropic.Register(k, pins, mux, catalog, stores.Resources, stores.Staging)
+	gemini.Register(k, pins, mux, catalog, stores.Resources, stores.Gemini, stores.Contracts, stores.Staging, stores.Resolver, k.Admission, k.Digester)
 	native.Register(k, mux)
-	batches.Register(k, pins, mux, deps.Resources)
+	batches.Register(k, pins, mux, stores.Resources)
 	guardrails.Register(k, mux)
-	retrieval.Register(k, pins, mux, deps.Resources)
-	retained.Register(k, pins, mux, deps.Resources, deps.Lifecycle, deps.Retained, deps.Admission, retrieval.Handler(k, pins, deps.Resources))
-	media.Register(k, pins, mux, mediaDeps, deps.Staging, deps.Admission)
+	retrieval.Register(k, pins, mux, stores.Resources)
+	retained.Register(k, pins, mux, stores.Resources, stores.Lifecycle, stores.Retained, k.Admission, retrieval.Handler(k, pins, stores.Resources))
+	media.Register(k, pins, mux, mediaDeps, stores.Staging, k.Admission)
 	passthrough.Register(k, mux)
-	bedrock.Register(k, mux, deps.Resources)
-	realtime.Register(k, mux, deps.Resources)
+	bedrock.Register(k, mux, stores.Resources)
+	realtime.Register(k, mux, stores.Resources)
 }
 
-func RegisterCode(k *kernel.Server, mux *http.ServeMux, deps kernel.Dependencies, services *code.Services) {
+func RegisterCode(k *kernel.Server, mux *http.ServeMux, services *code.Services) {
 	if services == nil || services.Ledger == nil || services.Authorizer == nil {
 		return
 	}
 	code.New(code.Dependencies{
-		Digester:      deps.Digester,
+		Digester:      k.Digester,
 		Services:      *services,
-		Runtime:       deps.Runtime,
-		Sink:          deps.Sink,
-		Admission:     deps.Admission,
+		Runtime:       k.Runtime,
+		Sink:          k.Sink,
+		Admission:     k.Admission,
 		Gate:          k.Gate,
-		Egress:        deps.Egress,
+		Egress:        k.Egress,
 		Auth:          k.Auth(),
-		Log:           deps.Log,
-		Now:           time.Now,
+		Log:           k.Log,
+		Now:           k.Now,
 		MaxBodyBytes:  k.Config.MaxBodyBytes,
 		HeaderTimeout: kernel.UpstreamHeaderTimeout,
 	}).Register(mux)

@@ -12,7 +12,6 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/oapi-codegen/nullable"
-
 	"github.com/tyk-swe/olp/internal/access"
 	"github.com/tyk-swe/olp/internal/access/contract"
 	"github.com/tyk-swe/olp/internal/platform/egress"
@@ -103,7 +102,7 @@ func TestRetrievalBindingHTTPLifecycle(t *testing.T) {
 		t.Helper()
 		var id string
 		var seq int64
-		if err := pool.QueryRow(ctx, `SELECT authority_id::text,authority_sequence FROM olp.installation WHERE singleton`).Scan(&id, &seq); err != nil {
+		if err := pool.QueryRow(ctx, `SELECT id::text,sequence FROM olp.runtime_authority WHERE singleton`).Scan(&id, &seq); err != nil {
 			t.Fatal(err)
 		}
 		return id, seq

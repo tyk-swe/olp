@@ -14,21 +14,22 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
+	"github.com/tyk-swe/olp/internal/gateway/pinned"
 	genrefs "github.com/tyk-swe/olp/internal/gateway/refs"
 	"github.com/tyk-swe/olp/internal/resources"
 )
 
-func (s surface) responseCall(w http.ResponseWriter, r *http.Request, use kernel.RetainedUse, op func(context.Context, *kernel.Call, *resources.Resource, *kernel.StoredResponseContract, *kernel.Pin) *fault.Error) {
+func (s surface) responseCall(w http.ResponseWriter, r *http.Request, use pinned.RetainedUse, op func(context.Context, *kernel.Call, *resources.Resource, *genrefs.StoredResponseContract, *kernel.Pin) *fault.Error) {
 	x, authority, done := s.kernel.StateBegin(w, r, wire.Responses, false)
 	if done {
 		return
 	}
 	defer s.kernel.Gate.Release(r.Context())
 	if !authority.Policy.AllowProviderState {
-		s.kernel.Refuse(x, w, kernel.ProviderStateForbidden())
+		s.kernel.Refuse(x, w, genrefs.ProviderStateForbidden())
 		return
 	}
-	res, contract, err := s.kernel.ReadResponseResource(r.Context(), authority.ID, r.PathValue("id"))
+	res, contract, err := s.kernel.Refs.ReadResponseResource(r.Context(), authority.ID, r.PathValue("id"))
 	if errors.Is(err, resources.ErrNotFound) {
 		s.kernel.Refuse(x, w, fault.NotFoundError("not_found", "No stored response with this identifier exists for this key."))
 		return
@@ -55,7 +56,7 @@ func (s surface) responseCall(w http.ResponseWriter, r *http.Request, use kernel
 	}
 }
 
-func (s surface) responseUpstream(ctx context.Context, x *kernel.Call, res *resources.Resource, contract *kernel.StoredResponseContract, p *kernel.Pin, method, suffix string, body []byte, w http.ResponseWriter, query url.Values) *fault.Error {
+func (s surface) responseUpstream(ctx context.Context, x *kernel.Call, res *resources.Resource, contract *genrefs.StoredResponseContract, p *kernel.Pin, method, suffix string, body []byte, w http.ResponseWriter, query url.Values) *fault.Error {
 	endpoint, err := kernel.ResourceURL(p.Provider.Connector(), p.Model, p.Provider.Connector().ResponsesPath(suffix), query)
 	if err != nil {
 		return fault.ServerError(http.StatusBadGateway, "upstream_error", "The provider address could not be resolved.")
@@ -77,9 +78,9 @@ func (s surface) responseUpstream(ctx context.Context, x *kernel.Call, res *reso
 		}
 		return fault.ServerError(http.StatusBadGateway, "upstream_error", "The provider returned a malformed response object.")
 	}
-	var native kernel.NativeResponse
+	var native genrefs.NativeResponse
 	if res.Kind == resources.KindStrictResponse {
-		native, err = kernel.ValidateNativeResponse(doc, "", res.UpstreamID)
+		native, err = genrefs.ValidateNativeResponse(doc, "", res.UpstreamID)
 		if err != nil {
 			return fault.ServerError(http.StatusBadGateway, "fidelity_protocol_violation", "The retained provider returned an invalid native response identity or grammar.")
 		}
@@ -101,7 +102,7 @@ func (s surface) responseUpstream(ctx context.Context, x *kernel.Call, res *reso
 		}
 	}
 	resp.Exchange.Complete(kernel.ClassSuccess)
-	commitCtx, stopCommit := kernel.ResourceCommitContext(ctx)
+	commitCtx, stopCommit := genrefs.CommitContext(ctx)
 	defer stopCommit()
 	if e := s.applyResponseObservation(commitCtx, res.ID, observation); e != nil {
 		return e
@@ -109,7 +110,7 @@ func (s surface) responseUpstream(ctx context.Context, x *kernel.Call, res *reso
 	nativeStatus := observation.Status
 	var out []byte
 	if res.Kind == resources.KindStrictResponse {
-		projection := kernel.ResponseProjection{UpstreamID: res.UpstreamID, LocalID: res.ID, Route: res.RouteSlug}
+		projection := genrefs.ResponseProjection{UpstreamID: res.UpstreamID, LocalID: res.ID, Route: res.RouteSlug}
 		projection.PreviousUpstream, projection.PreviousLocal, err = responseParentProjection(res, contract)
 		if err != nil {
 			return fault.ServerError(http.StatusConflict, "provider_resource_unavailable", "The retained parent response cannot be reconstructed.")
@@ -128,11 +129,11 @@ func (s surface) responseUpstream(ctx context.Context, x *kernel.Call, res *reso
 	} else {
 		var projected oif.Document
 		projected, err = oif.Apply(doc, []oif.Change{
-			{Pointer: "/id", Value: kernel.QuotedResponseID(res.ID), Origin: oif.ResourceBinding, Reason: "owner-scoped retained response"},
-			{Pointer: "/model", Value: kernel.QuotedResponseID(res.RouteSlug), Origin: oif.IdentityBinding, Reason: "published response model"},
+			{Pointer: "/id", Value: genrefs.QuotedResponseID(res.ID), Origin: oif.ResourceBinding, Reason: "owner-scoped retained response"},
+			{Pointer: "/model", Value: genrefs.QuotedResponseID(res.RouteSlug), Origin: oif.IdentityBinding, Reason: "published response model"},
 		})
 		if err == nil {
-			out, err = s.kernel.MapPreviousResponse(commitCtx, projected.Bytes(), res.NativeIdentity(), nil)
+			out, err = s.kernel.Refs.MapPreviousResponse(commitCtx, projected.Bytes(), res.NativeIdentity(), nil)
 		}
 	}
 	if err != nil {
@@ -144,7 +145,7 @@ func (s surface) responseUpstream(ctx context.Context, x *kernel.Call, res *reso
 	}
 	if method == http.MethodPost && res.Kind == resources.KindStrictResponse {
 		current, present := x.Snapshot().FindRoute(res.RouteSlug)
-		if !present || kernel.RetainedContract(true, current.Fidelity, kernel.RetainedRetrieval) != nil || s.kernel.CheckRouteFidelity(ctx, &current) != nil {
+		if !present || pinned.RetainedContract(true, current.Fidelity, pinned.RetainedRetrieval) != nil || s.kernel.CheckRouteFidelity(ctx, &current) != nil {
 			// Cancellation remains available for cleanup, but cannot return content
 			// that the same resource's retrieval guard forbids.
 			out, _ = json.Marshal(map[string]string{"id": res.ID, "object": "response", "status": nativeStatus})
@@ -155,7 +156,7 @@ func (s surface) responseUpstream(ctx context.Context, x *kernel.Call, res *reso
 }
 
 func (s surface) getResponse(w http.ResponseWriter, r *http.Request) {
-	s.responseCall(w, r, kernel.RetainedRetrieval, func(ctx context.Context, x *kernel.Call, res *resources.Resource, contract *kernel.StoredResponseContract, p *kernel.Pin) *fault.Error {
+	s.responseCall(w, r, pinned.RetainedRetrieval, func(ctx context.Context, x *kernel.Call, res *resources.Resource, contract *genrefs.StoredResponseContract, p *kernel.Pin) *fault.Error {
 		query, stream, e := responseRetrievalQuery(r.URL.RawQuery)
 		if e != nil {
 			return e
@@ -168,13 +169,13 @@ func (s surface) getResponse(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s surface) cancelResponse(w http.ResponseWriter, r *http.Request) {
-	s.responseCall(w, r, kernel.RetainedHousekeeping, func(ctx context.Context, x *kernel.Call, res *resources.Resource, contract *kernel.StoredResponseContract, p *kernel.Pin) *fault.Error {
+	s.responseCall(w, r, pinned.RetainedHousekeeping, func(ctx context.Context, x *kernel.Call, res *resources.Resource, contract *genrefs.StoredResponseContract, p *kernel.Pin) *fault.Error {
 		return s.responseUpstream(ctx, x, res, contract, p, http.MethodPost, "/"+url.PathEscape(res.UpstreamID)+"/cancel", []byte(`{}`), w, nil)
 	})
 }
 
 func (s surface) deleteResponse(w http.ResponseWriter, r *http.Request) {
-	s.responseCall(w, r, kernel.RetainedHousekeeping, func(ctx context.Context, x *kernel.Call, res *resources.Resource, _ *kernel.StoredResponseContract, p *kernel.Pin) *fault.Error {
+	s.responseCall(w, r, pinned.RetainedHousekeeping, func(ctx context.Context, x *kernel.Call, res *resources.Resource, _ *genrefs.StoredResponseContract, p *kernel.Pin) *fault.Error {
 		endpoint, err := kernel.ResourceURL(p.Provider.Connector(), p.Model, p.Provider.Connector().ResponsesPath("/"+url.PathEscape(res.UpstreamID)), nil)
 		if err != nil {
 			return fault.ServerError(http.StatusBadGateway, "upstream_error", "The provider address could not be resolved.")
@@ -182,7 +183,7 @@ func (s surface) deleteResponse(w http.ResponseWriter, r *http.Request) {
 		resp, failure := s.kernel.PinnedDo(ctx, x, p, http.MethodDelete, endpoint, nil, "")
 		if failure != nil {
 			if failure.Status == http.StatusNotFound {
-				commitCtx, stopCommit := kernel.ResourceCommitContext(ctx)
+				commitCtx, stopCommit := genrefs.CommitContext(ctx)
 				defer stopCommit()
 				_ = s.store.Tombstone(commitCtx, res.ID)
 				return fault.NotFoundError("not_found", "No stored response with this identifier exists for this key.")
@@ -195,12 +196,12 @@ func (s surface) deleteResponse(w http.ResponseWriter, r *http.Request) {
 		resp.Exchange.Complete(kernel.ClassSuccess)
 		// The provider already deleted the response: the mapping must follow
 		// even when the client has gone.
-		commitCtx, stopCommit := kernel.ResourceCommitContext(ctx)
+		commitCtx, stopCommit := genrefs.CommitContext(ctx)
 		defer stopCommit()
 		if err := s.store.Tombstone(commitCtx, res.ID); err != nil {
 			return fault.ServerError(http.StatusInternalServerError, "internal_error", "The response mapping could not be deleted.")
 		}
-		out, err := kernel.RewriteID(result, "id", res.ID)
+		out, err := genrefs.RewriteID(result, "id", res.ID)
 		if err != nil {
 			encoded, _ := json.Marshal(res.ID)
 			out, _ = json.Marshal(map[string]json.RawMessage{
@@ -213,7 +214,7 @@ func (s surface) deleteResponse(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s surface) responseInputItems(w http.ResponseWriter, r *http.Request) {
-	s.responseCall(w, r, kernel.RetainedRetrieval, func(ctx context.Context, x *kernel.Call, res *resources.Resource, _ *kernel.StoredResponseContract, p *kernel.Pin) *fault.Error {
+	s.responseCall(w, r, pinned.RetainedRetrieval, func(ctx context.Context, x *kernel.Call, res *resources.Resource, _ *genrefs.StoredResponseContract, p *kernel.Pin) *fault.Error {
 		query := url.Values{}
 		for _, name := range []string{"limit", "after", "order"} {
 			if value := r.URL.Query().Get(name); value != "" {
@@ -304,7 +305,7 @@ func responseRetrievalQuery(raw string) (url.Values, bool, *fault.Error) {
 	return query, true, nil
 }
 
-func responseParentProjection(res *resources.Resource, contract *kernel.StoredResponseContract) (string, string, error) {
+func responseParentProjection(res *resources.Resource, contract *genrefs.StoredResponseContract) (string, string, error) {
 	if res.ParentID == nil {
 		return "", "", nil
 	}

@@ -17,7 +17,7 @@ import (
 
 type Resolve func(kind, upstream string) (string, error)
 
-func quoted(value string) string {
+func QuotedResponseID(value string) string {
 	raw, _ := json.Marshal(value)
 	return string(raw)
 }
@@ -45,7 +45,7 @@ func ProjectInputItems(source oif.Document, refs []Reference, resolve Resolve) (
 		if err != nil || local == "" {
 			return oif.Document{}, resources.ErrNotFound
 		}
-		changes = append(changes, oif.Change{Pointer: "/data" + strings.TrimPrefix(ref.Pointer, "/input"), Value: quoted(local), Origin: oif.ResourceBinding, Reason: "owned stored input reference"})
+		changes = append(changes, oif.Change{Pointer: "/data" + strings.TrimPrefix(ref.Pointer, "/input"), Value: QuotedResponseID(local), Origin: oif.ResourceBinding, Reason: "owned stored input reference"})
 	}
 	return oif.Apply(source, changes)
 }
@@ -277,7 +277,7 @@ func (resolve Resolve) bind(value oif.Value, pointer, kind string) ([]oif.Change
 	if err != nil || local == "" {
 		return nil, resources.ErrNotFound
 	}
-	return []oif.Change{{Pointer: pointer, Value: quoted(local), Origin: oif.ResourceBinding, Reason: "owned generation result reference"}}, nil
+	return []oif.Change{{Pointer: pointer, Value: QuotedResponseID(local), Origin: oif.ResourceBinding, Reason: "owned generation result reference"}}, nil
 }
 
 func NativeResultLookup(ctx context.Context, store *resources.Store, identity resources.NativeIdentity, storedAt *time.Time) func(kind, upstream string) (*resources.Resource, error) {

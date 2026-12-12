@@ -2,17 +2,14 @@ package pricebook
 
 import (
 	"encoding/json"
-	"maps"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/tyk-swe/olp/internal/access/contract"
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/pricing"
 	"github.com/tyk-swe/olp/internal/domain/problem"
-
-	"github.com/tyk-swe/olp/internal/access/contract"
 	"github.com/tyk-swe/olp/internal/usage"
 	"github.com/tyk-swe/olp/internal/usage/rates"
 )
@@ -66,25 +63,6 @@ func optional(value *string) string {
 		return "\x01"
 	}
 	return *value
-}
-
-func clonePrice(price rates.Price) rates.Price {
-	entry := price
-	entry.Model = strings.TrimSpace(price.Model)
-	entry.Currency = strings.ToUpper(strings.TrimSpace(price.Currency))
-	entry.ContainerPerSession = maps.Clone(price.ContainerPerSession)
-	if price.ToolCalls != nil {
-		entry.ToolCalls = maps.Clone(price.ToolCalls)
-	}
-	if price.Tiers != nil {
-		entry.Tiers = slices.Clone(price.Tiers)
-	}
-	if price.Windows != nil {
-		windows := *price.Windows
-		windows.Periods = slices.Clone(price.Windows.Periods)
-		entry.Windows = &windows
-	}
-	return entry
 }
 
 func validatePriceScope(entry *rates.Price, normalizer Normalizer) error {
@@ -159,7 +137,9 @@ func normalizePriceAmounts(entry *rates.Price) error {
 }
 
 func normalizePrice(price rates.Price, normalizer Normalizer) (rates.Price, error) {
-	entry := clonePrice(price)
+	entry := price.Clone()
+	entry.Model = strings.TrimSpace(price.Model)
+	entry.Currency = strings.ToUpper(strings.TrimSpace(price.Currency))
 	if err := normalizeContainerRates(entry.ContainerPerSession); err != nil {
 		return rates.Price{}, err
 	}

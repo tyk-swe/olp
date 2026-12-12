@@ -7,8 +7,6 @@ import (
 	"net/textproto"
 	"slices"
 	"strings"
-
-	"github.com/tyk-swe/olp/internal/domain/vendors"
 )
 
 func (c Config) DeclaresSemanticHeader(name string) bool {
@@ -35,19 +33,6 @@ func (c Config) WithSemanticHeader(name, value string) Config {
 	published[textproto.CanonicalMIMEHeaderKey(name)] = value
 	c.SemanticHeaders = published
 	return c
-}
-
-func (c Config) host(req *http.Request, credential []byte) ([]string, error) {
-	if err := c.ApplySemantic(req); err != nil {
-		return nil, err
-	}
-	for name, value := range vendors.HeadersFor(c.VendorID) {
-		req.Header.Set(name, value)
-	}
-	if c.Plugin != nil {
-		return c.Plugin.place(req, credential, c.PluginOptions)
-	}
-	return nil, nil
 }
 
 func (c Config) ApplySemantic(req *http.Request) error {

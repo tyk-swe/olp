@@ -1,6 +1,7 @@
 package admin
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -18,7 +19,6 @@ import (
 	"github.com/tyk-swe/olp/internal/access/httpkit"
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
-
 	"github.com/tyk-swe/olp/internal/usage/pricebook"
 	"github.com/tyk-swe/olp/internal/usage/rates"
 )
@@ -67,7 +67,7 @@ func (s *API) createPricingSource(r *http.Request, _ authz.Principal) (httpkit.R
 	if err := httpkit.Decode(r, &input); err != nil {
 		return httpkit.Reply{}, err
 	}
-	return access.Mutate(s.Access, r, input, access.Unlocked, func(tx pgx.Tx, principal authz.Principal, _ struct{}) (httpkit.Reply, access.Event, error) {
+	return access.Mutate(s.Access, r, access.Create("pricing_sources", nil, strings.TrimSpace(input.Name)), input, access.Unlocked, func(tx pgx.Tx, principal authz.Principal, _ struct{}) (httpkit.Reply, access.Event, error) {
 		if err := s.validateSourceInput(&input); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
@@ -121,6 +121,22 @@ func (s *API) validateSourceURL(raw string) error {
 	return nil
 }
 
+func sourceUpdatePlan(id string, raw json.RawMessage) (access.WritePlan, string, error) {
+	plan := access.Row("pricing_sources", id)
+	var name *string
+	if raw != nil && json.Unmarshal(raw, &name) != nil {
+		return access.WritePlan{}, "", problem.Invalid("name", "Use a non-empty source name.")
+	}
+	if name == nil {
+		return plan, "", nil
+	}
+	if err := problem.ValidateText("name", *name, 100); err != nil {
+		return access.WritePlan{}, "", err
+	}
+	trimmed := strings.TrimSpace(*name)
+	return plan.And(access.Create("pricing_sources", nil, trimmed)), trimmed, nil
+}
+
 func (s *API) updatePricingSource(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
 	var patch map[string]json.RawMessage
 	if err := httpkit.Decode(r, &patch); err != nil {
@@ -141,27 +157,17 @@ func (s *API) updatePricingSource(r *http.Request, _ authz.Principal) (httpkit.R
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	return access.Transact(s.Access, r, func(tx pgx.Tx, _ authz.Principal) (Source, error) {
-		source, err := scanSource(tx.QueryRow(r.Context(),
-			sourceColumns+" WHERE id=$1 FOR UPDATE", id))
-		if err != nil {
-			return Source{}, err
-		}
-		return source, nil
-	}, func(tx pgx.Tx, principal authz.Principal, source Source) (httpkit.Reply, access.Event, error) {
+	plan, nextName, err := sourceUpdatePlan(id, patch["name"])
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+	return access.Transact(s.Access, r, plan, func(tx pgx.Tx, _ authz.Principal) (Source, error) {
+		return loadSource(r.Context(), tx, id)
+	}, func(tx pgx.Tx, _ authz.Principal, source Source) (httpkit.Reply, access.Event, error) {
 		if err := httpkit.Match(r, source.ETag); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
-		name, rawURL, enabled := source.Name, source.URL, source.Enabled
-		if raw, ok := patch["name"]; ok {
-			if err := json.Unmarshal(raw, &name); err != nil {
-				return httpkit.Reply{}, access.Event{}, problem.Invalid("name", "Use a non-empty source name.")
-			}
-			if err := problem.ValidateText("name", name, 100); err != nil {
-				return httpkit.Reply{}, access.Event{}, err
-			}
-			name = strings.TrimSpace(name)
-		}
+		name, rawURL, enabled := cmp.Or(nextName, source.Name), source.URL, source.Enabled
 		if raw, ok := patch["url"]; ok {
 			if err := json.Unmarshal(raw, &rawURL); err != nil {
 				return httpkit.Reply{}, access.Event{}, problem.Invalid("url", "Use a valid source URL.")
@@ -200,7 +206,11 @@ func (s *API) refreshPricingSource(r *http.Request, _ authz.Principal) (httpkit.
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	source, err := loadSource(r.Context(), s.Access.Pool, id)
+	plan := access.Row("pricing_sources", id)
+	load := func(tx pgx.Tx, _ authz.Principal) (Source, error) {
+		return loadSource(r.Context(), tx, id)
+	}
+	source, err := access.Prepare(s.Access, r, plan, load)
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
@@ -214,13 +224,14 @@ func (s *API) refreshPricingSource(r *http.Request, _ authz.Principal) (httpkit.
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	// The fetch ran without the installation lock, so authority is decided
-	// again under it before the snapshot and audit record are written.
-	return access.Transact(s.Access, r, access.Unlocked, func(tx pgx.Tx, principal authz.Principal, _ struct{}) (httpkit.Reply, access.Event, error) {
+	return access.Transact(s.Access, r, plan, load, func(tx pgx.Tx, _ authz.Principal, current Source) (httpkit.Reply, access.Event, error) {
+		if current.ETag != source.ETag {
+			return httpkit.Reply{}, access.Event{}, problem.Fail(412, "etag_mismatch", "The pricing source changed during refresh. Reload and retry.")
+		}
 		var catalogSHA256, catalogKeyID *string
 		var catalogPublishedAt *time.Time
 		if signed := fetched.Catalog; signed != nil {
-			if err = advanceCatalog(r.Context(), tx, source.ID, signed.Catalog.PublishedAt); err != nil {
+			if err := advanceCatalog(r.Context(), tx, source.ID, signed.Catalog.PublishedAt); err != nil {
 				return httpkit.Reply{}, access.Event{}, err
 			}
 			catalogSHA256, catalogKeyID, catalogPublishedAt = &signed.SHA256, &signed.KeyID, &signed.Catalog.PublishedAt
@@ -326,7 +337,7 @@ func (s *API) publishPricingSourceSnapshot(r *http.Request, _ authz.Principal) (
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	return access.Mutate(s.Access, r, input, access.Unlocked, func(tx pgx.Tx, principal authz.Principal, _ struct{}) (httpkit.Reply, access.Event, error) {
+	return access.Mutate(s.Access, r, access.Row("pricing_source_snapshots", id).And(access.Change("pricing_revisions", "")), input, access.Unlocked, func(tx pgx.Tx, principal authz.Principal, _ struct{}) (httpkit.Reply, access.Event, error) {
 		snapshot, err := scanSnapshot(tx.QueryRow(r.Context(), snapshotColumns+" WHERE id=$1", id))
 		if err != nil {
 			return httpkit.Reply{}, access.Event{}, err

@@ -8,12 +8,14 @@ import (
 	"net/url"
 
 	"github.com/tyk-swe/olp/internal/connectors"
+	"github.com/tyk-swe/olp/internal/connectors/transport"
 	"github.com/tyk-swe/olp/internal/domain/protocols/gemini"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	managedbatch "github.com/tyk-swe/olp/internal/gateway/batch"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
-	"github.com/tyk-swe/olp/internal/gateway/pinned"
+	"github.com/tyk-swe/olp/internal/gateway/refs"
+	"github.com/tyk-swe/olp/internal/gateway/surface/resourcehttp"
 	"github.com/tyk-swe/olp/internal/platform/staging"
 	"github.com/tyk-swe/olp/internal/resources"
 	"github.com/tyk-swe/olp/internal/resources/batches"
@@ -31,7 +33,7 @@ func (s surface) mapGeminiManagedResultFiles(ctx context.Context, owner *resourc
 	}
 	view := func(role string) *resources.Resource {
 		metadata := managedbatch.FileRecord{
-			Manifest: batch.Manifest.WithAdapter(connectors.BatchGeminiManaged), UpstreamModel: kernel.ResourceModel(owner), Role: role,
+			Manifest: batch.Manifest.WithAdapter(connectors.BatchGeminiManaged), UpstreamModel: refs.ResourceModel(owner), Role: role,
 			ResponsesFile: fileName, CompletionWindow: batch.CompletionWindow,
 			ProviderFile: managedbatch.FileObject{Filename: new(fileID + ".jsonl"), Purpose: new("batch")},
 		}
@@ -43,7 +45,7 @@ func (s surface) mapGeminiManagedResultFiles(ctx context.Context, owner *resourc
 			UpstreamID: fileName + "#" + role, State: "processed", Metadata: kernel.MustJSON(metadata),
 		}
 	}
-	commitCtx, stop := kernel.ResourceCommitContext(ctx)
+	commitCtx, stop := refs.CommitContext(ctx)
 	defer stop()
 	return s.gemini.EnsureGeminiResultViews(commitCtx, fileName, view("output"), view("error"))
 }
@@ -117,7 +119,7 @@ func (s surface) geminiManagedFileContent(ctx context.Context, w http.ResponseWr
 	if err != nil {
 		return fault.ServerError(http.StatusBadGateway, "fidelity_protocol_violation", "The Gemini file mapping is malformed.")
 	}
-	generation, err := p.Provider.Connector().URL(wire.Gemini, p.Model, false)
+	generation, err := transport.Endpoints().URL(p.Provider.Connector(), wire.Gemini, p.Model, false)
 	if err != nil {
 		return fault.ServerError(http.StatusBadGateway, "upstream_error", "The Gemini download address could not be resolved.")
 	}
@@ -132,7 +134,7 @@ func (s surface) geminiManagedFileContent(ctx context.Context, w http.ResponseWr
 	}
 	defer func() { _ = response.Body.Close() }()
 	limit := min(s.kernel.Config.MaxResponseBytes, batches.MaxBatchBytes)
-	return s.pinned.DeliverStagedResponse(ctx, w, x, response, pinned.StagedDownload{
+	return s.pinned.DeliverStagedResponse(ctx, w, x, response, resourcehttp.StagedDownload{
 		Spool:              s.spool,
 		Filename:           "gemini-managed-results",
 		DefaultContentType: "application/jsonl",

@@ -5,7 +5,6 @@ import (
 	"errors"
 	"net/http/httptrace"
 	"sync/atomic"
-
 	"time"
 
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
@@ -88,10 +87,10 @@ func (st *attemptState) interrupted(err error) error {
 // newFact opens the record of one attempt against one credential slot.
 func (s *Server) newFact(x *Call, a routing.Attempt, slot routing.Slot, ordinal int, pinned ...*routing.Provider) events.AttemptFact {
 	inputs := x.routingInputs
-	if !x.cardPinned && s.deps.Runtime != nil {
+	if !x.cardPinned && s.Runtime != nil {
 		// A retry can outlive the inputs used to plan the request. Resolve
 		// its consumer's card from current inputs and retain it on the fact.
-		inputs = s.deps.Runtime.RoutingInputs()
+		inputs = s.Runtime.RoutingInputs()
 		x.routingInputs = inputs
 	}
 	startedAt := s.Now()
@@ -118,18 +117,19 @@ func (s *Server) buildFact(x *Call, a routing.Attempt, slot routing.Slot, ordina
 		Selector:           x.selector,
 		Baseline:           x.baseline,
 	}
-	fact.Execution = x.sessionDebit.reference()
+	fact.Execution = x.sessionDebit.Reference()
 	pricing := callPricing{cardPinned: x.cardPinned, cardRev: x.cardRev, routingInputs: inputs}
 	fact.CardRev, fact.CardPinned = pricing.resolveCardRevision(x.authority.ProjectID, x.Snapshot(), a.ProviderID, x.Route, startedAt)
 	provider, known := x.Snapshot().LookupProvider(a.ProviderID)
+	source := provider.CredentialSource()
 	if len(pinned) != 0 && pinned[0] != nil {
-		provider, known = *pinned[0], true
+		source, known = pinned[0].CredentialSource, true
 	}
 	fact.CommitmentPinned = known
 	if known {
 		timeline := x.Snapshot()
-		if s.deps.Runtime != nil {
-			if release := s.deps.Runtime.Release(); release != nil {
+		if s.Runtime != nil {
+			if release := s.Runtime.Release(); release != nil {
 				timeline = release.Snapshot()
 			}
 		}
@@ -138,7 +138,7 @@ func (s *Server) buildFact(x *Call, a routing.Attempt, slot routing.Slot, ordina
 			fact.CommitmentPinned = false
 		}
 	}
-	if known && provider.CredentialSource == "caller" && x.origin != "probe" {
+	if known && source == "caller" && x.origin != "probe" {
 		fact.CredentialSource = "caller"
 		fact.BudgetExempt = x.callerCostExempt()
 	}

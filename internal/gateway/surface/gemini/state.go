@@ -5,14 +5,14 @@ import (
 
 	"github.com/tyk-swe/olp/internal/gateway/batch"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
-	"github.com/tyk-swe/olp/internal/gateway/pinned"
+	"github.com/tyk-swe/olp/internal/gateway/surface/resourcehttp"
 	"github.com/tyk-swe/olp/internal/platform/staging"
 	"github.com/tyk-swe/olp/internal/resources"
 )
 
 type stateSurface struct {
 	kernel     *kernel.Server
-	pinned     *pinned.Service
+	pinned     *resourcehttp.Service
 	store      *resources.Store
 	gemini     *resources.GeminiStore
 	contracts  *resources.ContractStore
@@ -20,7 +20,7 @@ type stateSurface struct {
 	lineDigest func(string) ([]byte, bool)
 }
 
-func newStateSurface(k *kernel.Server, service *pinned.Service, store *resources.Store, gemini *resources.GeminiStore, contracts *resources.ContractStore, spool *staging.Spool, digester batch.Digester) stateSurface {
+func newStateSurface(k *kernel.Server, service *resourcehttp.Service, store *resources.Store, gemini *resources.GeminiStore, contracts *resources.ContractStore, spool *staging.Spool, digester batch.Digester) stateSurface {
 	return stateSurface{
 		kernel: k, pinned: service,
 		store:      store,
@@ -35,7 +35,7 @@ func (s stateSurface) configured() bool {
 	return s.store != nil && s.spool != nil
 }
 
-var stateRouteWording = pinned.StateRouteWording{
+var stateRouteWording = resourcehttp.StateRouteWording{
 	MissingRoute: "X-OLP-Route is required.",
 	StrictRoute:  "Strict routes do not serve Gemini files.",
 }

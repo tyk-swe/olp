@@ -51,8 +51,9 @@ func RunMaintenance(ctx context.Context, pool *pgxpool.Pool, now time.Time, purg
 	if err != nil {
 		return MaintenanceReport{}, fmt.Errorf("acquire maintenance connection: %w", err)
 	}
-	conn := resource.Hijack()
-	defer func() { _ = conn.Close(context.WithoutCancel(ctx)) }()
+	session := database.Detach(resource, database.Maintenance)
+	defer session.Close(context.WithoutCancel(ctx))
+	conn := session.Conn
 	var locked bool
 	if err = conn.QueryRow(ctx, "SELECT pg_try_advisory_lock($1)", int64(maintenanceLockID)).Scan(&locked); err != nil {
 		return MaintenanceReport{}, fmt.Errorf("acquire maintenance lock: %w", err)
@@ -149,13 +150,25 @@ func expiredBatch(purge Purge, before time.Time) purgeBatch {
 	}
 }
 
+func maintenanceBatch(ctx context.Context, conn *pgx.Conn) (pgx.Tx, error) {
+	tx, err := conn.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if err := database.Acquire(ctx, tx); err != nil {
+		_ = tx.Rollback(context.WithoutCancel(ctx))
+		return nil, err
+	}
+	return tx, nil
+}
+
 func drainInBatches(ctx context.Context, conn *pgx.Conn, purge purgeBatch) (int64, error) {
 	var deleted int64
 	for {
 		if err := ctx.Err(); err != nil {
 			return deleted, err
 		}
-		tx, err := conn.Begin(ctx)
+		tx, err := maintenanceBatch(ctx, conn)
 		if err != nil {
 			return deleted, fmt.Errorf("maintenance batch: %w", err)
 		}
@@ -246,7 +259,7 @@ func rollUpRequestMetadataGaps(ctx context.Context, conn *pgx.Conn, cutoff time.
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		tx, err := conn.Begin(ctx)
+		tx, err := maintenanceBatch(ctx, conn)
 		if err != nil {
 			return fmt.Errorf("roll up request metadata gaps: %w", err)
 		}

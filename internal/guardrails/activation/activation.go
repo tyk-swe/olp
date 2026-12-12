@@ -5,12 +5,12 @@ import (
 	"net/http"
 
 	"github.com/jackc/pgx/v5"
-
 	"github.com/tyk-swe/olp/internal/access"
 	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/access/httpkit"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/guardrails"
+	"github.com/tyk-swe/olp/internal/platform/database"
 )
 
 type Publisher func(ctx context.Context, tx pgx.Tx, actor string) error
@@ -26,7 +26,7 @@ type Lineage interface {
 	Activate(ctx context.Context, tx pgx.Tx, actor, id, revisionID string) error
 }
 
-func Handler(server *access.Server, publish Publisher, lineage Lineage, param, resource string) func(*http.Request, authz.Principal) (httpkit.Reply, error) {
+func Handler(server *access.Server, publish Publisher, lineage Lineage, param string, resource database.Resource) func(*http.Request, authz.Principal) (httpkit.Reply, error) {
 	return func(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
 		id, err := httpkit.IDParam(r, param)
 		if err != nil {
@@ -39,7 +39,7 @@ func Handler(server *access.Server, publish Publisher, lineage Lineage, param, r
 			return httpkit.Reply{}, err
 		}
 		ctx := r.Context()
-		return access.Mutate(server, r, in, func(tx pgx.Tx, p authz.Principal) (Head, error) {
+		return access.Mutate(server, r, access.ProjectRow(resource, id).Publish(), in, func(tx pgx.Tx, p authz.Principal) (Head, error) {
 			head, err := lineage.Lock(ctx, tx, id)
 			if err != nil {
 				return Head{}, err
@@ -58,7 +58,7 @@ func Handler(server *access.Server, publish Publisher, lineage Lineage, param, r
 			if err := publish(ctx, tx, p.UserID()); err != nil {
 				return httpkit.Reply{}, access.Event{}, problem.Invalid("revision_id", "This activation is incompatible with a published route or attachment.")
 			}
-			return httpkit.Reply{Status: http.StatusNoContent}, access.Event{Action: "guardrail.activate", Resource: resource, ID: id}, nil
+			return httpkit.Reply{Status: http.StatusNoContent}, access.Event{Action: "guardrail.activate", Resource: string(resource), ID: id}, nil
 		})
 	}
 }

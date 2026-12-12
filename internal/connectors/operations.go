@@ -5,10 +5,9 @@ import (
 	"net/url"
 	"strings"
 
-	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
-
 	"github.com/tyk-swe/olp/internal/domain/operations"
 	"github.com/tyk-swe/olp/internal/domain/operations/registry"
+	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 )
 
 func (c Config) OperationURL(d operations.Dialect, model string) (string, error) {
@@ -49,7 +48,7 @@ func (c Config) OperationURL(d operations.Dialect, model string) (string, error)
 	if !ok {
 		return "", errors.New("operation path adapter is not registered")
 	}
-	return c.URL(encodedWire, model, false)
+	return (Endpoints{}).URL(c, encodedWire, model, false)
 }
 
 func validPathModel(model string) bool {

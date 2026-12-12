@@ -15,6 +15,8 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
 	"github.com/tyk-swe/olp/internal/gateway/pinned"
+	"github.com/tyk-swe/olp/internal/gateway/refs"
+	"github.com/tyk-swe/olp/internal/gateway/surface/resourcehttp"
 	"github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/platform/staging"
 	"github.com/tyk-swe/olp/internal/resources"
@@ -38,7 +40,7 @@ func retainedFilePurposeOperation(purpose string) string {
 func (s surface) validateRetainedUpload(r *http.Request, a authority.Authority, route *routing.Route, file *staging.Part, purpose string, extra map[string]string) (string, string, *fault.Error) {
 	operation := retainedFilePurposeOperation(purpose)
 	if !a.Policy.AllowProviderState {
-		return "", "", kernel.ProviderStateForbidden()
+		return "", "", refs.ProviderStateForbidden()
 	}
 	if operation == "" || !slices.Contains(route.Operations, operation) {
 		return "", "", fault.InvalidRequest("unsupported_parameter", "This file purpose requires a route which permits the corresponding native operation.", nil)
@@ -139,7 +141,7 @@ func (s surface) uploadRetainedFile(w http.ResponseWriter, r *http.Request, x *k
 	}
 	endpoint, endpointErr := p.Provider.Connector().ResourceURL(p.Model, "files", nil)
 	if endpointErr != nil {
-		fail(kernel.PinUnavailable())
+		fail(pinned.PinUnavailable())
 		return
 	}
 	if err := lifecycle.Dispatch(ctx); err != nil {
@@ -147,7 +149,7 @@ func (s surface) uploadRetainedFile(w http.ResponseWriter, r *http.Request, x *k
 		return
 	}
 	defer s.pinned.SettleFence(r.Context(), lifecycle.Close)
-	status = s.retained.Dispatch(w, r.WithContext(ctx), pinned.RetainedDispatchRequest{
+	status = s.retained.Dispatch(w, r.WithContext(ctx), resourcehttp.RetainedDispatchRequest{
 		Call: x, Pin: p, Endpoint: e, Resource: lifecycle.Resource(), URL: endpoint, Body: body, ContentType: contentType, Lifecycle: lifecycle, Fail: fail,
 	})
 }

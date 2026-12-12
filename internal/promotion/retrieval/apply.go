@@ -6,50 +6,45 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/tyk-swe/olp/internal/access/authz"
-	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/promotion"
+	"github.com/tyk-swe/olp/internal/release"
 	"github.com/tyk-swe/olp/internal/retrieval"
 )
 
 func Applier(desired Desired, directory promotion.Directory) promotion.Applier {
-	return func(ctx context.Context, tx pgx.Tx, p authz.Principal) error {
+	return func(ctx context.Context, tx pgx.Tx, p authz.Principal) (release.Changes, error) {
 		if len(desired.Bindings) == 0 {
-			return nil
+			return release.Changes{}, nil
 		}
 		lookup, err := readInstalled(ctx, tx, directory)
 		if err != nil {
-			return err
+			return release.Changes{}, err
 		}
-		for _, binding := range desired.Bindings {
-			if err := apply(ctx, tx, p, lookup, binding); err != nil {
-				return err
-			}
-		}
-		_, err = database.AdvanceAuthority(ctx, tx)
-		return err
+		changed, err := promotion.ApplyEach(desired.Bindings, func(binding Binding) (bool, error) { return apply(ctx, tx, p, lookup, binding) })
+		return release.Changes{Authority: changed}, err
 	}
 }
 
-func apply(ctx context.Context, tx pgx.Tx, p authz.Principal, lookup installed, binding Binding) error {
+func apply(ctx context.Context, tx pgx.Tx, p authz.Principal, lookup installed, binding Binding) (bool, error) {
 	in, err := resolve(ctx, tx, lookup, binding)
 	if err != nil {
-		return err
+		return false, err
 	}
 	if err := p.Authorize(authz.Configure); err != nil {
-		return err
+		return false, err
 	}
 	if err := p.Project(&in.ProjectID, authz.Change); err != nil {
-		return err
+		return false, err
 	}
 	current, err := locked(ctx, tx, in)
 	if err != nil {
-		return err
+		return false, err
 	}
 	if current != nil && reflect.DeepEqual(current.Input, in) {
-		return nil
+		return false, nil
 	}
 	_, err = retrieval.Save(ctx, tx, p.UserID(), current, in)
-	return err
+	return true, err
 }
 
 func locked(ctx context.Context, tx pgx.Tx, in retrieval.Input) (*retrieval.Binding, error) {

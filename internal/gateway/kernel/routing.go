@@ -13,26 +13,24 @@ import (
 // selectionOptions supplies the shared routing authority and measurements.
 // Each operation adds its own source demand and semantic preparation.
 func (s *Server) selectionOptions(ctx context.Context, x *Call) routing.Options {
-	inputs := s.deps.Runtime.RoutingInputs()
+	inputs := s.Runtime.RoutingInputs()
 	x.routingInputs = inputs
 	options := routing.Options{
 		Region: s.Config.Region,
 		KeyID:  x.keyID, Preferences: x.legPreferences(),
 		Inputs: inputs, Now: s.Now(),
-		CheckSlots: true, CredentialEligibility: s.deps.Runtime.Eligibility,
+		CheckSlots: true, CredentialEligibility: s.Runtime.Eligibility,
 		Context:          ctx,
 		CallerCostExempt: x.callerCostExempt(),
 	}
 	x.commitmentsAt = options.Now
-	if s.deps.Admission.Ready() {
-		options.Supply = s.deps.Admission
+	if s.Admission.Ready() {
+		options.Supply = s.Admission
 	}
-	if s.fleet.Marked() {
-		options.Unhealthy = s.unhealthy
-	}
+	options.Unhealthy = s.health.Unhealthy()
 	options.Mirror = x.mirrorSeed()
 	options.WorstCost = func(provider routing.Provider, target routing.Target, price *rates.RoutingPrice, discount *rates.RoutingDiscount) (routing.CostBound, bool) {
-		return x.targetCostBound(provider, target, price, discount)
+		return x.pricing(provider.ID).Target(provider, target, price, discount)
 	}
 	// Only a route with selectors pays to describe the request to them.
 	if x.Route != nil && len(x.Route.Selectors) > 0 {
@@ -128,7 +126,7 @@ func (p *planningSession) selectPlan(ctx context.Context, options routing.Option
 				return plan, false, selectionError(err, p.route.Slug)
 			}
 		}
-		return plan, false, RequestError(err)
+		return plan, false, fault.Request(err)
 	}
 	if plan.Delegate != "" && p.kind != pinnedPlanning {
 		return plan, true, p.server.delegate(ctx, x, plan)
@@ -143,7 +141,7 @@ func (p *planningSession) selectPlan(ctx context.Context, options routing.Option
 		return plan, false, nil
 	}
 	if p.semantic != nil {
-		problem := RequestError(p.semantic)
+		problem := fault.Request(p.semantic)
 		if p.unbounded && problem.Code == "target_capability" {
 			problem.Status = http.StatusUnprocessableEntity
 		}

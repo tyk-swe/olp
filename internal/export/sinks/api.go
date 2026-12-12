@@ -86,7 +86,7 @@ func (a *API) create(r *http.Request, _ authz.Principal) (httpkit.Reply, error) 
 		return httpkit.Reply{}, err
 	}
 	normalized, invalid := normalize(in, a.egress)
-	return access.Mutate(a.server, r, normalized, func(tx pgx.Tx, p authz.Principal) (struct{}, error) {
+	return access.Mutate(a.server, r, access.Named("managed_export_sinks", in.ProjectID, in.Name).And(access.Change("managed_export_sink_limit", "")), normalized, func(tx pgx.Tx, p authz.Principal) (struct{}, error) {
 		if err := a.writable(r, tx, p, in.ProjectID); err != nil {
 			return struct{}{}, err
 		}
@@ -106,7 +106,7 @@ func (a *API) update(r *http.Request, _ authz.Principal) (httpkit.Reply, error) 
 		return httpkit.Reply{}, err
 	}
 	normalized, invalid := normalize(in, a.egress)
-	return access.Mutate(a.server, r, normalized, func(tx pgx.Tx, p authz.Principal) (*Definition, error) {
+	return access.Mutate(a.server, r, access.ProjectRow("managed_export_sinks", id), normalized, func(tx pgx.Tx, p authz.Principal) (*Definition, error) {
 		current, err := a.lock(r, tx, p, id)
 		if err != nil {
 			return nil, err
@@ -122,7 +122,7 @@ func (a *API) retire(r *http.Request, _ authz.Principal) (httpkit.Reply, error) 
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	return access.Mutate(a.server, r, input{}, func(tx pgx.Tx, p authz.Principal) (*Definition, error) {
+	return access.Mutate(a.server, r, access.ProjectRow("managed_export_sinks", id), input{}, func(tx pgx.Tx, p authz.Principal) (*Definition, error) {
 		return a.lock(r, tx, p, id)
 	}, func(tx pgx.Tx, _ authz.Principal, current *Definition) (httpkit.Reply, access.Event, error) {
 		if err := changeable(r, *current); err != nil {

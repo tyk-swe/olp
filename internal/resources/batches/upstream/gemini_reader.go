@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/url"
 
+	connectortransport "github.com/tyk-swe/olp/internal/connectors/transport"
 	"github.com/tyk-swe/olp/internal/domain/protocols"
 	"github.com/tyk-swe/olp/internal/domain/protocols/gemini"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
@@ -283,7 +284,7 @@ func geminiDownloadURL(target Target, fileName string) (string, error) {
 	if err != nil {
 		return "", ErrProviderConflict
 	}
-	generation, err := target.Config.URL(wire.Gemini, target.Model, false)
+	generation, err := connectortransport.Endpoints().URL(target.Config, wire.Gemini, target.Model, false)
 	if err != nil {
 		return "", ErrProviderConflict
 	}

@@ -6,18 +6,15 @@ import (
 	"log/slog"
 	"net/http"
 	"slices"
-	"sync"
 
 	"github.com/tyk-swe/olp/internal/connectors"
 	"github.com/tyk-swe/olp/internal/domain/guardrail"
 	"github.com/tyk-swe/olp/internal/domain/priority"
 	"github.com/tyk-swe/olp/internal/domain/protocols"
-	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/gateway/events"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/quota"
 	"github.com/tyk-swe/olp/internal/gateway/workflow"
-	"github.com/tyk-swe/olp/internal/guardrails"
 	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/platform/concurrency"
 	"github.com/tyk-swe/olp/internal/routing"
@@ -64,40 +61,6 @@ func routingPreferences(r *http.Request) (*routing.Preferences, *fault.Error) {
 	return p, nil
 }
 
-func RequestError(err error) *fault.Error {
-	var guard guardrails.Failure
-	if errors.As(err, &guard) {
-		return fault.Guardrail(guard)
-	}
-	if gatewayError, ok := errors.AsType[*fault.Error](err); ok {
-		return gatewayError
-	}
-	var contract interface {
-		Incompatibility() (code, field, requirement, message string)
-	}
-	if errors.As(err, &contract) {
-		code, field, requirement, message := contract.Incompatibility()
-		var param *string
-		if field != "" {
-			param = &field
-		}
-		if code == "target_capability" && requirement == "source_control_mapping" {
-			// Preserve the established ingress error for an unmapped control;
-			// the planner and inspector retain its precise requirement/category.
-			return fault.InvalidRequest("unsupported_parameter", message, param)
-		}
-		return fault.InvalidRequest(code, message, param)
-	}
-	if re, ok := errors.AsType[*wire.RequestError](err); ok {
-		var param *string
-		if re.Param != "" {
-			param = &re.Param
-		}
-		return fault.InvalidRequest(re.Code, re.Message, param)
-	}
-	return fault.InvalidRequest("invalid_request", err.Error(), nil)
-}
-
 // noteCostExceeded remembers that a leg this request planned excluded a
 // non-shadow target for its maximum cost; when nothing serves, the refusal is
 // 400 cost_limit_exceeded rather than route-unavailable.
@@ -136,7 +99,7 @@ func (s *Server) prepare(ctx context.Context, x *Call, authorize func(*routing.R
 	if x.generation.parsed.Stream {
 		x.mode = "streaming"
 	}
-	route, ok := x.Snapshot().LookupRoute(x.generation.parsed.Route)
+	route, ok := x.Snapshot().FindRoute(x.generation.parsed.Route)
 	if !ok {
 		return fault.ModelNotFound(x.generation.parsed.Route)
 	}
@@ -167,7 +130,7 @@ func (s *Server) prepare(ctx context.Context, x *Call, authorize func(*routing.R
 		x.generation.parsed = parsed
 		x.generation.toolsetsSelected = true
 	}
-	if route.ToolExecution == "gateway" && (s.deps.WorkflowRuns == nil || s.deps.WorkflowTools == nil || s.deps.Debits == nil) {
+	if route.ToolExecution == "gateway" && !s.flow.Ready() {
 		return fault.ServerError(http.StatusServiceUnavailable, "tool_execution_unavailable", "Gateway tool execution requires durable accounting and tool services.")
 	}
 	if x.pin != nil {
@@ -217,10 +180,9 @@ func (s *Server) planInference(ctx context.Context, x *Call) *fault.Error {
 	options := s.selectionOptions(ctx, x)
 	options.Live = x.actor == "api_key" && x.origin == ""
 	options.LazyPrepare = options.Live && !x.costBudgeted(x.authority) && !quota.NeedsCallerTokenEstimate(&x.authority, x.limitRoute())
-	parsed := x.generation.parsed
-	options.Parameters = sync.OnceValue(func() []string { return protocols.ParameterNames(parsed) })
+	options.Parameters = x.parametersFor(x.generation.parsed)
 	options.Demand = func(_ routing.Provider, t routing.Target) *routing.TokenDemand {
-		if x.guard.engine.HasAction(guardrail.Input, guardrail.Redact) || x.guard.engine.HasAction(guardrail.Input, guardrail.Mask) {
+		if x.guard.Engine.HasAction(guardrail.Input, guardrail.Redact) || x.guard.Engine.HasAction(guardrail.Input, guardrail.Mask) {
 			return nil
 		}
 		return x.sourceDemand(t.ProviderModel)
@@ -230,7 +192,7 @@ func (s *Server) planInference(ctx context.Context, x *Call) *fault.Error {
 		if x.named().ToolExecution == "gateway" && !p.SupportsToolCalls(t.ProviderModel, x.family.Surface(), x.mode) {
 			return nil, errors.New("model tool-call capability unavailable")
 		}
-		if p.Network != nil && p.Network.CredentialID != "" && s.deps.Runtime.Eligibility(p.Network.CredentialID) != routing.Eligible {
+		if p.Network != nil && p.Network.CredentialID != "" && s.Runtime.Eligibility(p.Network.CredentialID) != routing.Eligible {
 			return nil, errors.New("provider network credential unavailable")
 		}
 		if !cfg.Supports(x.family.Operation(), x.family.Surface(), x.mode) {
@@ -270,7 +232,7 @@ func checkTransformedCallerHeaders(x *Call) *fault.Error {
 	snapshot := x.Snapshot()
 	targets := make([]connectors.Config, 0, len(x.Route.Targets))
 	for _, target := range x.Route.Targets {
-		provider, _ := snapshot.LookupProvider(target.ProviderID)
+		provider, _ := snapshot.FindProvider(target.ProviderID)
 		targets = append(targets, provider.Connector())
 	}
 	param, message := connectors.CheckTransformedCallerHeaders(x.generation.parsed.Family, x.semanticHeaders, targets)
@@ -290,10 +252,10 @@ func (s *Server) BindAuthority(x *Call, authority keyauthority.Authority) {
 	x.endUserDigest = authority.EndUserDigest
 	x.budgetGroupID = authority.BudgetGroup.ID
 	x.responseMetadata = authority.Policy.ResponseMetadata
-	if s.deps.Runtime == nil {
+	if s.Runtime == nil {
 		return
 	}
-	inputs := s.deps.Runtime.RoutingInputs()
+	inputs := s.Runtime.RoutingInputs()
 	x.routingInputs = inputs
 	if authority.ProjectID != nil && inputs != nil {
 		if revision, known := inputs.RateCardRevision(authority.ProjectID, s.Now()); known {
@@ -306,16 +268,16 @@ func (s *Server) BindAuthority(x *Call, authority keyauthority.Authority) {
 }
 
 func (s *Server) observeAdmittedGeneration(x *Call, authority keyauthority.Authority) {
-	if s.deps.ObserveOverlap != nil && authority.SecretOverlap != nil {
-		s.deps.ObserveOverlap(authority.ID, *authority.SecretOverlap, x.request.startedAt)
+	if s.observeOverlap != nil && authority.SecretOverlap != nil {
+		s.observeOverlap(authority.ID, *authority.SecretOverlap, x.request.startedAt)
 	}
 }
 
 func (s *Server) WorkflowResolver() workflow.ToolRunner {
-	if s == nil || s.deps.WorkflowRuns == nil || s.deps.WorkflowTools == nil || s.deps.Debits == nil {
+	if s == nil || !s.flow.Ready() {
 		return nil
 	}
-	return s.deps.WorkflowTools
+	return s.flow.Tools
 }
 
 func (s *Server) InlineMediaLimits() protocols.InlineMediaLimits {
@@ -356,18 +318,6 @@ func inferencePool(cfg Config) *concurrency.Pool {
 	return concurrency.NewPool(max(cfg.MaxInFlight, 1))
 }
 
-func normalizedDependencies(deps Dependencies) Dependencies {
-	return Dependencies{
-		Egress: deps.Egress, Log: deps.Log, Cache: deps.Cache, Guardrails: guardrailRunner(deps),
-		Runtime: deps.Runtime, Digester: deps.Digester, BudgetAuthority: deps.BudgetAuthority, TaskAttemptAdmitter: deps.TaskAttemptAdmitter,
-		TaskCapabilityAuthenticator: deps.TaskCapabilityAuthenticator, DelegationReauthenticator: deps.DelegationReauthenticator,
-		ObserveOverlap: deps.ObserveOverlap,
-		Sink:           configuredSink(deps.Sink, deps.Log), Admission: deps.Admission, Debits: deps.Debits, WorkflowRuns: deps.WorkflowRuns, WorkflowTools: deps.WorkflowTools,
-		Staging: deps.Staging, Uploads: deps.Uploads, Capture: deps.Capture, Business: deps.Business,
-		Resources: deps.Resources, Contracts: deps.Contracts, Lifecycle: deps.Lifecycle, Retained: deps.Retained, Gemini: deps.Gemini, Batches: deps.Batches, Resolver: deps.Resolver,
-	}
-}
-
 func configuredSink(sink events.Sink, log *slog.Logger) events.Sink {
 	if sink != nil {
 		return sink
@@ -377,13 +327,9 @@ func configuredSink(sink events.Sink, log *slog.Logger) events.Sink {
 
 func (s *Server) CheckRouteFidelity(ctx context.Context, route *routing.Route) *fault.Error {
 	if route.Fidelity.Strict() {
-		if err := s.deps.Runtime.CheckRouteFidelity(ctx, *route); err != nil {
+		if err := s.Runtime.CheckRouteFidelity(ctx, *route); err != nil {
 			return fault.ServerError(http.StatusServiceUnavailable, "route_fidelity_unavailable", "The current strict route contract could not be confirmed. Retry after the gateway refreshes its configuration.")
 		}
 	}
 	return nil
-}
-
-func PolicyUnavailable(code, message string) *fault.Error {
-	return &fault.Error{Status: http.StatusUnprocessableEntity, Type: "invalid_request_error", Code: code, Message: message}
 }

@@ -1,4 +1,4 @@
-package vendor
+package vendor_test
 
 import (
 	"encoding/json"
@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"strconv"
 	"testing"
+
+	"github.com/tyk-swe/olp/internal/guardrails/vendor"
 )
 
 func TestPurviewRestrictions(t *testing.T) {
@@ -23,7 +25,7 @@ func TestPurviewRestrictions(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			server := serve(t, reply(`{"policyActions":`+tc.actions+`}`))
-			decision, err := evaluate(t, server, "microsoft_purview", configuration(server.URL, purviewApplication), Request{Role: User, Text: "private"})
+			decision, err := evaluate(t, server, "microsoft_purview", configuration(server.URL, purviewApplication), vendor.Request{Role: vendor.User, Text: "private"})
 			if (err != nil) != tc.malformed || err == nil && decision.Flagged() != tc.flagged {
 				t.Fatalf("decision=%+v error=%v", decision, err)
 			}
@@ -68,7 +70,7 @@ func TestConductIdentityAndFraming(t *testing.T) {
 				}
 				_ = json.NewEncoder(w).Encode(map[string]any{"jsonrpc": "2.0", "id": request["id"], "result": result})
 			})
-			decision, err := evaluate(t, server, "conduct", configuration(server.URL, `"parameters":{"workspace_id":"workspace"}`), Request{Role: User, Text: "content"})
+			decision, err := evaluate(t, server, "conduct", configuration(server.URL, `"parameters":{"workspace_id":"workspace"}`), vendor.Request{Role: vendor.User, Text: "content"})
 			if (err != nil) != tc.wantError {
 				t.Fatalf("error=%v, want error=%v", err, tc.wantError)
 			}
@@ -97,7 +99,7 @@ func TestHiddenlayerOAuth(t *testing.T) {
 		}
 		_, _ = io.WriteString(w, `{"evaluation":{"action":"Allow"}}`)
 	})
-	_, err := evaluate(t, server, "hiddenlayer", configuration(server.URL+"/scan", `"auth_endpoint":`+strconv.Quote(server.URL+"/oauth2/token")), Request{Role: User, Text: "original"})
+	_, err := evaluate(t, server, "hiddenlayer", configuration(server.URL+"/scan", `"auth_endpoint":`+strconv.Quote(server.URL+"/oauth2/token")), vendor.Request{Role: vendor.User, Text: "original"})
 	if err != nil || tokenCalls != 1 || scanCalls != 1 {
 		t.Fatalf("error %v tokens %d scans %d", err, tokenCalls, scanCalls)
 	}

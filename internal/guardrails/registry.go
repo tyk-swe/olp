@@ -3,9 +3,10 @@ package guardrails
 import (
 	"cmp"
 	"errors"
-	"github.com/tyk-swe/olp/internal/domain/guardrail"
 	"slices"
 	"strings"
+
+	"github.com/tyk-swe/olp/internal/domain/guardrail"
 )
 
 // Registry is serialized into the immutable runtime release. Policy entries
@@ -198,7 +199,7 @@ func (r *Registry) CompilePolicy(id string) (PolicyRevision, *Engine, error) {
 		return PolicyRevision{}, nil, ErrSurface
 	}
 	engine, err := Compile(p.Entries, r.Definitions)
-	return p, engine, err
+	return PolicyRevision{ID: p.ID, PolicyID: p.PolicyID, ProjectID: p.ProjectID, Name: p.Name, Revision: p.Revision, Entries: slices.Clone(p.Entries)}, engine, err
 }
 func (r *Registry) Window() int {
 	if r != nil && r.WindowBytes > 0 {

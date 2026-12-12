@@ -107,7 +107,7 @@ func (s *API) unlinkSAML(r *http.Request, _ authz.Principal) (httpkit.Reply, err
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	return access.Transact(s.access, r, func(tx pgx.Tx, p authz.Principal) (struct{}, error) {
+	return access.Transact(s.access, r, access.Self(r).Owners(), func(tx pgx.Tx, p authz.Principal) (struct{}, error) {
 		var owner string
 		err := tx.QueryRow(r.Context(), "SELECT user_id::text FROM olp.saml_identities WHERE id=$1 AND user_id=$2 FOR UPDATE", id, p.ID).Scan(&owner)
 		if errors.Is(err, pgx.ErrNoRows) {

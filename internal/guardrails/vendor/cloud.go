@@ -3,8 +3,6 @@ package vendor
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -12,11 +10,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
-	"time"
 	"unicode/utf8"
-
-	"github.com/aws/aws-sdk-go-v2/aws"
-	v4 "github.com/aws/aws-sdk-go-v2/aws/signer/v4"
 )
 
 var identifier = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.:/-]{0,127}$`)
@@ -51,11 +45,9 @@ func bedrock(ctx context.Context, x exchange, c bedrockConfig, r Request) (Decis
 	if x.credential.AccessKeyID == "" || x.credential.SecretAccessKey == "" {
 		return Decision{}, errUnavailable
 	}
-	credentials := aws.Credentials{AccessKeyID: x.credential.AccessKeyID, SecretAccessKey: x.credential.SecretAccessKey, SessionToken: x.credential.SessionToken}
 	body := map[string]any{"source": pick(r, "INPUT", "OUTPUT"), "content": []any{map[string]any{"text": map[string]string{"text": r.Text}}}}
 	raw, err := x.path("/guardrail/"+url.PathEscape(c.Guardrail)+"/version/"+url.PathEscape(c.Version)+"/apply").post(ctx, body, func(req *http.Request, encoded []byte) error {
-		hash := sha256.Sum256(encoded)
-		return v4.NewSigner().SignHTTP(ctx, credentials, req, hex.EncodeToString(hash[:]), "bedrock", c.Region, time.Now())
+		return x.client.SignBedrock(req, encoded, c.Region, x.credential)
 	})
 	if err != nil {
 		return Decision{}, err

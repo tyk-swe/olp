@@ -6,7 +6,6 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-
 	"github.com/tyk-swe/olp/internal/access"
 	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/access/httpkit"
@@ -104,7 +103,7 @@ func (a *API) create(r *http.Request, _ authz.Principal) (httpkit.Reply, error) 
 		return httpkit.Reply{}, err
 	}
 	ctx := r.Context()
-	return access.Mutate(a.server, r, in, func(tx pgx.Tx, p authz.Principal) (struct{}, error) {
+	return access.Mutate(a.server, r, access.Named("guardrail_policies", &in.ProjectID, in.Name), in, func(tx pgx.Tx, p authz.Principal) (struct{}, error) {
 		if in.ProjectID == "" {
 			return struct{}{}, problem.Invalid("project_id", "Choose a project.")
 		}
@@ -129,7 +128,7 @@ func (a *API) update(r *http.Request, _ authz.Principal) (httpkit.Reply, error) 
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	return access.Mutate(a.server, r, in, a.locked(r, id), func(tx pgx.Tx, p authz.Principal, current Policy) (httpkit.Reply, access.Event, error) {
+	return access.Mutate(a.server, r, access.ProjectRow("guardrail_policies", id), in, a.locked(r, id), func(tx pgx.Tx, p authz.Principal, current Policy) (httpkit.Reply, access.Event, error) {
 		if err := changeable(r, current); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
@@ -150,7 +149,7 @@ func (a *API) retire(r *http.Request, _ authz.Principal) (httpkit.Reply, error) 
 		return httpkit.Reply{}, err
 	}
 	ctx := r.Context()
-	return access.Mutate(a.server, r, input{}, a.locked(r, id), func(tx pgx.Tx, p authz.Principal, current Policy) (httpkit.Reply, access.Event, error) {
+	return access.Mutate(a.server, r, access.ProjectRow("guardrail_policies", id), input{}, a.locked(r, id), func(tx pgx.Tx, p authz.Principal, current Policy) (httpkit.Reply, access.Event, error) {
 		if err := changeable(r, current); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}

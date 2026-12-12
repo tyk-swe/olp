@@ -15,11 +15,21 @@
     reportedAgeStatus
   } from '#lib/features/health/staleness.js';
 
+  function count(value: number | null | undefined): string {
+    return value == null ? 'Unknown' : formatInteger(value);
+  }
+
   let {
     readiness,
     observedAt,
     persistence
   }: { readiness: Readiness; observedAt: number; persistence: CreateQueryResult<UsageCompleteness> | null } = $props();
+
+  const missingTasks = $derived(readiness.worker_tasks_stale == null);
+  const unknownCheckpoints = $derived(
+    missingTasks || (readiness.asynchronous_plane === 'unknown' && readiness.worker_tasks_stale === 0)
+  );
+  const missingConsumer = $derived(readiness.request_metadata_consumer_pending_events == null);
 
   // Ages are measured against the moment the snapshot arrived, so a paused tab
   // does not silently age every checkpoint past its threshold.
@@ -106,28 +116,28 @@
   <dl class="card facts">
     {@render fact(
       'Checkpoints',
-      readiness.asynchronous_plane_current ? 'Current' : 'Behind',
-      !readiness.asynchronous_plane_current
+      unknownCheckpoints ? 'Unknown' : readiness.asynchronous_plane_current ? 'Current' : 'Behind',
+      !unknownCheckpoints && !readiness.asynchronous_plane_current
     )}
     {@render fact(
       'Queues',
-      readiness.asynchronous_plane_drained ? 'Drained' : 'Not drained',
-      !readiness.asynchronous_plane_drained
+      missingConsumer ? 'Unknown' : readiness.asynchronous_plane_drained ? 'Drained' : 'Not drained',
+      !missingConsumer && !readiness.asynchronous_plane_drained
     )}
     {@render timedFact(
       'Last progress',
       readiness.asynchronous_plane_last_progress_at,
       ages.planeProgress,
-      'No progress recorded'
+      missingTasks ? 'Unknown' : 'No progress recorded'
     )}
     {@render fact(
       'Stale task checkpoints',
-      formatInteger(readiness.worker_tasks_stale),
+      count(readiness.worker_tasks_stale),
       (readiness.worker_tasks_stale ?? 0) > 0
     )}
     {@render fact(
       'Tasks that never reported',
-      formatInteger(readiness.worker_tasks_unknown),
+      count(readiness.worker_tasks_unknown),
       (readiness.worker_tasks_unknown ?? 0) > 0
     )}
   </dl>
@@ -188,34 +198,34 @@
       readiness.request_metadata_complete ? 'Complete' : 'Incomplete',
       !readiness.request_metadata_complete
     )}
-    {@render fact('Pending acknowledgements', formatInteger(readiness.request_metadata_consumer_pending_events))}
-    {@render fact('Stream lag', formatInteger(readiness.request_metadata_consumer_lag_events))}
+    {@render fact('Pending acknowledgements', count(readiness.request_metadata_consumer_pending_events))}
+    {@render fact('Stream lag', count(readiness.request_metadata_consumer_lag_events))}
     {@render timedFact(
       'Oldest pending event',
       readiness.request_metadata_consumer_oldest_pending_at,
       ages.metadataOldestPending,
-      'None waiting'
+      missingConsumer ? 'Unknown' : 'None waiting'
     )}
     {@render timedFact(
       'Worker checkpoint',
       readiness.request_metadata_consumer_checked_at,
       ages.metadataCheckpoint,
-      'No checkpoint'
+      missingConsumer ? 'Unknown' : 'No checkpoint'
     )}
-    {@render fact('Reclaimed events', formatInteger(readiness.request_metadata_reclaimed_events_total))}
-    {@render fact('Recovered events', formatInteger(readiness.request_metadata_recovered_events_total))}
-    {@render fact('Duplicate persistence', formatInteger(readiness.request_metadata_duplicate_persistence_total))}
-    {@render fact('Open gateway epochs', formatInteger(readiness.request_metadata_gateway_open_epochs))}
+    {@render fact('Reclaimed events', count(readiness.request_metadata_reclaimed_events_total))}
+    {@render fact('Recovered events', count(readiness.request_metadata_recovered_events_total))}
+    {@render fact('Duplicate persistence', count(readiness.request_metadata_duplicate_persistence_total))}
+    {@render fact('Open gateway epochs', count(readiness.request_metadata_gateway_open_epochs))}
     {@render fact(
       'Unresolved gateway epochs',
-      formatInteger(readiness.request_metadata_gateway_unresolved_epochs),
+      count(readiness.request_metadata_gateway_unresolved_epochs),
       (readiness.request_metadata_gateway_unresolved_epochs ?? 0) > 0
     )}
     {@render fact(
       'Unresolved event lower bound',
-      formatInteger(readiness.request_metadata_gateway_unresolved_event_lower_bound)
+      count(readiness.request_metadata_gateway_unresolved_event_lower_bound)
     )}
-    {@render fact('Historical uncertain gaps', formatInteger(readiness.request_metadata_historical_uncertain_gaps))}
+    {@render fact('Historical uncertain gaps', count(readiness.request_metadata_historical_uncertain_gaps))}
   </dl>
 </section>
 
@@ -227,20 +237,20 @@
     readiness.media_reconciliation
   )}
   <dl class="card facts">
-    {@render fact('Pending', formatInteger(readiness.media_reconciliation_pending))}
+    {@render fact('Pending', count(readiness.media_reconciliation_pending))}
     {@render fact(
       'Stale',
-      formatInteger(readiness.media_reconciliation_stale),
+      count(readiness.media_reconciliation_stale),
       (readiness.media_reconciliation_stale ?? 0) > 0
     )}
     {@render fact(
       'Failed',
-      formatInteger(readiness.media_reconciliation_failed),
+      count(readiness.media_reconciliation_failed),
       (readiness.media_reconciliation_failed ?? 0) > 0
     )}
     {@render fact(
       'Recorded gaps',
-      formatInteger(readiness.media_reconciliation_gaps_total),
+      count(readiness.media_reconciliation_gaps_total),
       (readiness.media_reconciliation_gaps_total ?? 0) > 0
     )}
     {@render fact('Media spool', spoolUsage(readiness.media_spool_used_bytes, readiness.media_spool_capacity_bytes))}

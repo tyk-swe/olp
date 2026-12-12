@@ -82,7 +82,7 @@ func (s *Server) replan(ctx context.Context, x *Call) *fault.Error {
 }
 
 func (s *Server) PlanSurfaceRoute(ctx context.Context, x *Call, authority keyauthority.Authority, slug string, fixed bool, plan func(context.Context, *Call) *fault.Error) *fault.Error {
-	route, ok := x.Snapshot().LookupRoute(slug)
+	route, ok := x.Snapshot().FindRoute(slug)
 	if !ok {
 		return fault.ModelNotFound(slug)
 	}
@@ -146,7 +146,7 @@ func (s *Server) adopt(ctx context.Context, x *Call, slug string, via usage.LegV
 	if x.walk.Visited(slug) {
 		return routing.FallbackRepeated, nil
 	}
-	route, ok := x.Snapshot().LookupRoute(slug)
+	route, ok := x.Snapshot().FindRoute(slug)
 	if !ok {
 		return routing.FallbackUnavailable, nil
 	}
@@ -187,9 +187,9 @@ func (s *Server) fallBack(ctx context.Context, x *Call, conditions []string) boo
 // route's fidelity, and the session seed on its affinity, so both start over.
 func (x *Call) useRoute(route *routing.Route, via usage.LegVia) {
 	x.walk = x.walk.Move(route, via == usage.ViaSelector)
-	x.routeLeg = routeLeg{Route: route}
-	x.leg = &usage.RouteLeg{Route: route.Slug, RevisionID: route.RevisionID, Via: via}
-	x.affinity = x.routeSeed(route)
+	x.routeLeg = routeLeg{Route: route, affinity: x.routeSeed(route),
+		leg: &usage.RouteLeg{Route: route.Slug, RevisionID: route.RevisionID, Via: via},
+	}
 }
 
 // routeSeed is the rendezvous seed for route. A route with session affinity

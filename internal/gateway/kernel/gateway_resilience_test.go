@@ -22,8 +22,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-
 	"github.com/tyk-swe/olp/internal/connectors"
+	"github.com/tyk-swe/olp/internal/connectors/transport"
 	"github.com/tyk-swe/olp/internal/domain/protocols"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/gateway/events"
@@ -131,7 +131,7 @@ func TestNativeMessagesProviderRequestIDsStayWithTheirAttempts(t *testing.T) {
 		successID = "req_Served456"
 		gatewayID = "gateway-messages-1"
 	)
-	official := connectors.DefaultEndpoint(connectors.KindAnthropic, "", "")
+	official := transport.Endpoints().DefaultEndpoint(connectors.KindAnthropic, "", "")
 	officialURL, err := url.Parse(official)
 	if err != nil {
 		t.Fatal(err)
@@ -553,14 +553,14 @@ func refusing(calls *atomic.Int64, refusals int64, status int, retryAfter string
 	}
 }
 
-func unreachableLimits(t *testing.T) Dependencies {
+func unreachableLimits(t *testing.T) Options {
 	t.Helper()
 	runner, err := scripts.NewRunner(unreachableValkey{}, "test")
 	if err != nil {
 		t.Fatal(err)
 	}
 	closed := func() admission.OutagePolicy { return admission.FailClosed }
-	return Dependencies{Admission: quota.NewAdmission(admission.NewDurable(runner, nil), fleet.New(runner), closed, slog.New(slog.DiscardHandler))}
+	return Options{Admission: quota.NewAdmission(admission.NewDurable(runner, nil), fleet.New(runner), closed, slog.New(slog.DiscardHandler))}
 }
 
 func TestARouteRetriesAProviderOnlyUnderItsRetryRuleThenMovesOnAndSaysWhyNoProviderServed(t *testing.T) {
@@ -626,7 +626,7 @@ func TestARouteRetriesAProviderOnlyUnderItsRetryRuleThenMovesOnAndSaysWhyNoProvi
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			var deps []Dependencies
+			var deps []Options
 			if tc.limits != [2]*routing.Limits{} {
 				deps = append(deps, unreachableLimits(t))
 			}

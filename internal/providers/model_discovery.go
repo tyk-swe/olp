@@ -30,8 +30,8 @@ type preparedProbe struct {
 
 // Project scope is checked first so a provider outside it answers 404 before
 // its precondition or credential is consulted.
-func (s *modelService) prepare(r *http.Request, p authz.Principal, id string) (*record, probe.Target, *slotRow, error) {
-	snapshot, err := readTx(r.Context(), s.access.Pool, func(tx pgx.Tx) (preparedProbe, error) {
+func (s *modelService) prepare(r *http.Request, id string) (*record, probe.Target, *slotRow, error) {
+	snapshot, err := access.Prepare(s.access, r, providerPlan(id), func(tx pgx.Tx, p authz.Principal) (preparedProbe, error) {
 		current, err := readProbeProvider(r, p, tx, id)
 		if err != nil {
 			return preparedProbe{}, err
@@ -106,12 +106,12 @@ func probeOutcome(models []probe.DiscoveredModel, err error) (bool, *int, string
 	return true, new(len(models)), fmt.Sprintf("Reached the upstream; %d models listed.", len(models))
 }
 
-func (s *modelService) probe(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
+func (s *modelService) probe(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
 	id, err := httpkit.IDParam(r, "provider_id")
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	current, target, _, err := s.prepare(r, p, id)
+	current, target, _, err := s.prepare(r, id)
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
@@ -132,10 +132,8 @@ func (s *modelService) probe(r *http.Request, p authz.Principal) (httpkit.Reply,
 	}, current.ETag), nil
 }
 
-// The upstream call ran without the installation lock, so authority and
-// project reach are decided again under it before anything is written.
 func (s *modelService) recordProbe(r *http.Request, action string, observed *record, at time.Time, succeeded bool, detail string) error {
-	_, err := access.Transact(s.access, r, unchangedSince(r.Context(), observed, "the probe"), func(tx pgx.Tx, p authz.Principal, current *record) (httpkit.Reply, access.Event, error) {
+	_, err := access.Transact(s.access, r, access.ProjectRow("providers", observed.ID), unchangedSince(r.Context(), observed, "the probe"), func(tx pgx.Tx, p authz.Principal, current *record) (httpkit.Reply, access.Event, error) {
 		if err := storeProbe(r.Context(), tx, current.ID, at, succeeded, detail); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
@@ -158,7 +156,7 @@ type discoverRequest struct {
 	} `json:"models"`
 }
 
-func (s *modelService) discover(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
+func (s *modelService) discover(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
 	id, err := httpkit.IDParam(r, "provider_id")
 	if err != nil {
 		return httpkit.Reply{}, err
@@ -185,7 +183,7 @@ func (s *modelService) discover(r *http.Request, p authz.Principal) (httpkit.Rep
 			models = append(models, probe.DiscoveredModel{Name: m.UpstreamModel, Display: displayName})
 		}
 	}
-	current, target, slot, err := s.prepare(r, p, id)
+	current, target, slot, err := s.prepare(r, id)
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
@@ -204,7 +202,7 @@ func (s *modelService) discover(r *http.Request, p authz.Principal) (httpkit.Rep
 		}
 		models, listing = append(models, listed...), provenance
 	}
-	return access.Transact(s.access, r, unchangedSince(r.Context(), current, "discovery"), func(tx pgx.Tx, p authz.Principal, locked *record) (httpkit.Reply, access.Event, error) {
+	return access.Transact(s.access, r, access.ProjectRow("providers", id), unchangedSince(r.Context(), current, "discovery"), func(tx pgx.Tx, p authz.Principal, locked *record) (httpkit.Reply, access.Event, error) {
 		if err := s.storeDiscoveredModels(r.Context(), tx, locked, models, upstream, at, listing); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}

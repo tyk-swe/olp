@@ -97,9 +97,9 @@ func (a *API) updateBranding(r *http.Request, _ authz.Principal) (httpkit.Reply,
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	return access.Transact(a.server, r, func(tx pgx.Tx, _ authz.Principal) (struct{}, error) {
+	return access.Transact(a.server, r, access.Change("installation", "branding"), func(tx pgx.Tx, _ authz.Principal) (struct{}, error) {
 		var current string
-		if err := tx.QueryRow(r.Context(), "SELECT branding_etag::text FROM olp.installation WHERE singleton FOR UPDATE").Scan(&current); err != nil {
+		if err := tx.QueryRow(r.Context(), "SELECT branding_etag::text FROM olp.installation WHERE singleton FOR NO KEY UPDATE").Scan(&current); err != nil {
 			return struct{}{}, err
 		}
 		return struct{}{}, httpkit.Match(r, current)

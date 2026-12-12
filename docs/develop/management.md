@@ -2,7 +2,7 @@
 
 ## Contracts and feature ownership
 
-Feature packages own SQL, transactions, validation and audit provenance. Prefer
+Feature packages own SQL, validation and audit provenance. The access package owns management transactions. Prefer
 concrete types and explicit dependencies, and introduce interfaces only at
 actual substitution boundaries. Package context supplies names instead of
 redundant provider- or protocol-specific aliases. `make api` combines the
@@ -26,9 +26,7 @@ Configuration promotion owns portable intent and destination bindings rather
 than feature validation. Direct and promoted provider edits share
 credential-boundary, certification-invalidation and staged-inventory operations.
 Unchanged slots retain enrollment lifetime, and parent and collection ETags
-advance coherently. Installation serialization protects reauthorization,
-replay, publication and atomic audit. Every `access` mutation helper acquires
-that lock and refreshes authorization before feature commands run.
+advance coherently. Each command declares its write plan. The access package coordinates it with other processes, refreshes authorization, then commits the change, replay and audit in one transaction.
 Project-policy batches and billing-import writes share their feature-owned
 persistence commands with promotion.
 
@@ -38,6 +36,14 @@ planner and ordered appliers. Plan, apply and export run the same section code,
 and the document digest is computed over the rendered canonical document. Every
 credential binding must be claimed by a section reference, and unclaimed
 bindings are refused before any planner runs.
+
+Each applier reports the changes it made to live authority or serving
+configuration. Staging a draft or reusing a revision leaves the release
+unchanged. After all sections succeed, the release module advances authority
+at most once and compiles at most one snapshot, including guardrail
+attachments and MCP revisions. Publication, configuration, audit and replay
+commit together. A failed install leaves the last successful generation in
+service and the gateway retries the desired generation.
 
 `providers.Server` owns provider draft, slot, credential, certification,
 activation and provider grant enrollment changes. Promotion writes drafts
@@ -119,6 +125,35 @@ components in name order. Never edit that file by hand. `make check-contracts`
 fails when it differs from what the fragments produce. After a merge conflict in
 it, resolve the fragments and run `make api` again.
 
+## Write coordination
+
+Pass an `access.WritePlan` after the request in each mutation helper. Use
+`access.ProjectRow("providers", id)` for a provider and its slots, models and
+credentials. It looks up the project on the pool, takes the planned advisory
+locks, locks the provider row and verifies the same owner in the transaction.
+Use `access.Row` for other UUID roots, `access.Change` for a logical resource,
+`access.Create` for an exact uniqueness key and `access.Named` for a
+case-insensitive name. Match the unique index's namespace, including the
+owning project where applicable. Combine multiple roots with `And`. Include
+collection caps, the last usable owner and permission changes in the plan
+when the command checks or updates them.
+
+PostgreSQL holds the advisory locks through commit or rollback. Normal work
+shares the installation scope. Setup, key maintenance and configuration
+promotion take it exclusively. The command shares the caller's permission
+scope, including the creator of a management token. Permission changes take
+the affected scope exclusively. Directory reconciliations also coordinate
+with callers whose roles they can change. The actor and idempotency key
+identify a replay even on its first submission. `Authority()` and `Publish()`
+reserve the corresponding runtime generations. They are independent.
+
+`database.Acquire` sorts scopes and combines duplicates at the stronger mode
+before acquiring any of them. Existing rows follow in table and ID order.
+Declare all locks up front. Use the same scopes for serving and worker code
+that must coordinate with a management change. A lock timeout returns
+`503 management_write_busy` with `Retry-After`. Keep the same idempotency key
+and payload on retry. The server never reruns an upstream action automatically.
+
 ## Adding a management endpoint
 
 Copy `internal/guardrails/credential/admin/api.go`. It is the reference for every
@@ -141,12 +176,12 @@ feature needs one.
    projects filters its rows in the query with `p.AllProjects` and
    `p.ProjectIDs()`, as the reference endpoint does, and a list that takes an
    optional `project_id` query parameter resolves it with `p.ProjectFilter`.
-4. A write handler decodes and validates the body, then uses the applicable
+4. A write handler decodes and validates the body, builds a [write plan](#write-coordination), then uses the applicable
    helper in `internal/access/mutation.go` below. Use `httpkit.DecodeUnique`
    for configuration that must reject duplicate JSON keys before typed decoding.
    It uses the route's body limit.
-5. For `Mutate`, `Remove`, `Transact` and `Preflight`, provide a `lock` step
-   that loads the current row `FOR UPDATE` and authorizes the caller against it,
+5. For `Mutate`, `Remove`, `Transact`, `Prepare` and `Preflight`, provide a `lock` step
+   that loads the locked row and authorizes the caller against it,
    or calls `RequireProject` for a create (use `access.Unlocked` when there is
    nothing to load). The `apply` step checks `httpkit.Match`, writes the change,
    and returns the `httpkit.Reply` together with the `access.Event` to audit.
@@ -160,9 +195,10 @@ feature needs one.
 | `access.Mutate` | `lock` and `apply` | Runs a change carrying `Idempotency-Key`. Locks and authorizes current state first, replays the stored reply if the same key and input already completed, and otherwise runs `apply`, records the audit row, stores the replay and commits. |
 | `access.Remove` | `lock` and `apply` | Runs an idempotent delete, checking the stored replay before `lock` because a completed deletion leaves no row to lock. |
 | `access.Transact` | `lock` and `apply` | Runs a change without `Idempotency-Key`, such as an edit guarded only by `If-Match`. |
-| `access.Preflight` | `lock` only | Precedes `access.Mutate` when the change must call an upstream first. Authorizes the caller and serves any stored replay, then releases the installation lock so network calls never hold it, as `internal/providers/credentials.go` does for credential rotation. |
+| `access.Prepare` | `lock` only | Loads the inputs for an upstream call without an idempotency key and releases the locks. Use the same plan and check the version again in `access.Transact` before storing the result. |
+| `access.Preflight` | `lock` only | Precedes `access.Mutate` when the change must call an upstream first. Authorizes the caller and serves any stored replay, then releases its locks before the network call. The final mutation reacquires its plan and revalidates the caller and current state, as `internal/providers/credentials.go` does for credential rotation. |
 | `access.Run` | single `step` returning `(T, Event, error)` | Commits a step whose result is a value rather than an HTTP reply, such as claiming a grant enrollment or media-job deletion before an upstream call. |
-| `access.Serialize` | single `step` taking `pgx.Tx` and returning `(T, bool, error)` | Acquires the installation `FOR UPDATE` lock without caller reauthorization or automatic audit, committing only when the step returns `true`. Used for unauthenticated or setup-stage serialized flows in `internal/identity/` such as initial setup, sign-in, MFA, OIDC and SAML transitions. |
+| `access.Serialize` | single `step` taking `pgx.Tx` and returning `(T, bool, error)` | Locks the declared scope for a public flow without automatic audit, committing only when the step returns `true`. Used for unauthenticated or setup-stage serialized flows in `internal/identity/` such as initial setup, sign-in, MFA, OIDC and SAML transitions. |
 
 The mutation helpers own the transaction, the replay record, the audit row and
 the commit, so a handler never calls `tx.Commit`. The functions that open the

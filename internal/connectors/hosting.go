@@ -67,14 +67,16 @@ func (c Config) ValidModel(model string) bool {
 	return ModelValid(c.Kind, model)
 }
 
-func (c Config) azureScope() string {
+func (c Config) UsesAWSBearer() bool { return c.traits().awsBearer }
+
+func (c Config) AzureScope() string {
 	if scope := c.traits().azureScope; scope != "" {
 		return scope
 	}
 	return cognitiveServicesScope
 }
 
-func (c Config) awsService() string {
+func (c Config) AWSService() string {
 	if c.SigningService != "" {
 		return c.SigningService
 	}

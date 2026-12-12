@@ -1,37 +1,38 @@
-package connectors
+package connectors_test
 
 import (
 	"slices"
 	"testing"
 
+	"github.com/tyk-swe/olp/internal/connectors"
 	"github.com/tyk-swe/olp/internal/domain/vendors"
 )
 
 func TestConfigSupportsOnlyTheOperationsItsProfileServes(t *testing.T) {
 	t.Parallel()
-	openAI := direct(KindOpenAI, "openai-chat", "https://api.openai.com/v1")
-	proxied := direct(KindOpenAI, "openai-chat", "https://openai.example/v1")
-	compatible := direct(KindOpenAICompatible, "compatible-chat", "https://compatible.example/v1")
-	anthropic := direct(KindAnthropic, "anthropic-messages", "https://anthropic.example")
-	gemini := direct(KindGemini, "gemini-generation", "https://gemini.example/v1beta")
-	geminiLive := direct(KindGemini, "gemini-live", "https://gemini.example/v1beta")
-	fim := direct(KindOpenAICompatible, "mistral-fim", "https://mistral.example/v1")
-	cohere := direct(KindOpenAICompatible, "cohere-v2", "https://cohere.example/compatibility/v1")
-	groqBatches := direct(KindOpenAICompatible, "groq-files-batches", "https://groq.example/openai/v1")
+	openAI := direct(connectors.KindOpenAI, "openai-chat", "https://api.openai.com/v1")
+	proxied := direct(connectors.KindOpenAI, "openai-chat", "https://openai.example/v1")
+	compatible := direct(connectors.KindOpenAICompatible, "compatible-chat", "https://compatible.example/v1")
+	anthropic := direct(connectors.KindAnthropic, "anthropic-messages", "https://anthropic.example")
+	gemini := direct(connectors.KindGemini, "gemini-generation", "https://gemini.example/v1beta")
+	geminiLive := direct(connectors.KindGemini, "gemini-live", "https://gemini.example/v1beta")
+	fim := direct(connectors.KindOpenAICompatible, "mistral-fim", "https://mistral.example/v1")
+	cohere := direct(connectors.KindOpenAICompatible, "cohere-v2", "https://cohere.example/compatibility/v1")
+	groqBatches := direct(connectors.KindOpenAICompatible, "groq-files-batches", "https://groq.example/openai/v1")
 	groqBatches.VendorID = "groq"
-	groq := direct(KindOpenAICompatible, "compatible-chat", "https://groq.example/openai/v1")
+	groq := direct(connectors.KindOpenAICompatible, "compatible-chat", "https://groq.example/openai/v1")
 	groq.VendorID = "groq"
 	azureChat := azure("azure-legacy-chat")
 	vertexGemini := vertex("vertex-gemini")
 	vertexBatch := vertex("vertex-batch-prediction")
-	converse := amazon(KindBedrock, "bedrock-converse")
-	anthropicInvoke := amazon(KindBedrock, "bedrock-anthropic-invoke")
-	knowledge := amazon(KindBedrock, "bedrock-knowledge-bases")
-	sageMaker := amazon(KindSageMaker, "sagemaker-openai-chat")
-	watsonx := Config{Kind: KindWatsonx, AuthMode: AuthIBMIAM, ProfileID: "watsonx-chat", ProfileRevision: ProfileRevision, CloudRegion: "us-south", CloudProject: vertexProject}
+	converse := amazon(connectors.KindBedrock, "bedrock-converse")
+	anthropicInvoke := amazon(connectors.KindBedrock, "bedrock-anthropic-invoke")
+	knowledge := amazon(connectors.KindBedrock, "bedrock-knowledge-bases")
+	sageMaker := amazon(connectors.KindSageMaker, "sagemaker-openai-chat")
+	watsonx := connectors.Config{Kind: connectors.KindWatsonx, AuthMode: connectors.AuthIBMIAM, ProfileID: "watsonx-chat", ProfileRevision: connectors.ProfileRevision, CloudRegion: "us-south", CloudProject: vertexProject}
 
 	cases := map[string]struct {
-		config                   Config
+		config                   connectors.Config
 		operation, surface, mode string
 		want                     bool
 	}{
@@ -45,8 +46,8 @@ func TestConfigSupportsOnlyTheOperationsItsProfileServes(t *testing.T) {
 		"openai has no native generation":               {openAI, "generation", "native", "unary", false},
 		"openai has no anthropic batches":               {openAI, "batch", "anthropic", "unary", false},
 		"compatible reranks":                            {compatible, "rerank", "openai", "unary", true},
-		"responses profile refuses Messages":            {direct(KindOpenAICompatible, "compatible-responses", ""), "generation", "anthropic", "unary", false},
-		"completions profile refuses Gemini":            {direct(KindOpenAICompatible, "tgi-completions", ""), "generation", "gemini", "unary", false},
+		"responses profile refuses Messages":            {direct(connectors.KindOpenAICompatible, "compatible-responses", ""), "generation", "anthropic", "unary", false},
+		"completions profile refuses Gemini":            {direct(connectors.KindOpenAICompatible, "tgi-completions", ""), "generation", "gemini", "unary", false},
 		"compatible has no batches":                     {compatible, "batch", "openai", "unary", false},
 		"compatible has no realtime":                    {compatible, "realtime", "openai", "realtime", false},
 		"compatible retains no conversations":           {compatible, "conversation", "openai", "unary", false},
@@ -105,7 +106,7 @@ func TestCompatibleTranslatedCapabilitiesFollowVendorAndProfile(t *testing.T) {
 	t.Parallel()
 	for _, vendor := range []string{"openai_compatible", "groq", "vllm", "jina", "cohere-native-v2"} {
 		for _, profile := range []string{"compatible-chat"} {
-			config := Config{Kind: KindOpenAICompatible, VendorID: vendor, ProfileID: profile, ProfileRevision: ProfileRevision}
+			config := connectors.Config{Kind: connectors.KindOpenAICompatible, VendorID: vendor, ProfileID: profile, ProfileRevision: connectors.ProfileRevision}
 			for _, surface := range []string{"anthropic", "gemini", "bedrock"} {
 				t.Run(vendor+"/"+profile+"/"+surface, func(t *testing.T) {
 					t.Parallel()
@@ -134,26 +135,26 @@ func TestCompatibleTranslatedCapabilitiesFollowVendorAndProfile(t *testing.T) {
 
 func TestFilesAndBatchesUseTheAdapterOfTheProviderThatServesThem(t *testing.T) {
 	t.Parallel()
-	reviewed := func(profile, vendor string) Config {
-		c := direct(KindOpenAICompatible, profile, "https://vendor.example/v1")
+	reviewed := func(profile, vendor string) connectors.Config {
+		c := direct(connectors.KindOpenAICompatible, profile, "https://vendor.example/v1")
 		c.VendorID = vendor
 		return c
 	}
 	cases := map[string]struct {
-		config Config
-		want   BatchAdapter
+		config connectors.Config
+		want   connectors.BatchAdapter
 		served bool
 	}{
-		"openai":                         {direct(KindOpenAI, "openai-chat", "https://api.openai.com/v1"), BatchOpenAI, true},
-		"openai behind another endpoint": {direct(KindOpenAI, "openai-chat", "https://openai.example/v1"), "", false},
-		"azure":                          {azure("azure-legacy-chat"), BatchOpenAI, true},
-		"gemini":                         {direct(KindGemini, "gemini-generation", "https://gemini.example/v1beta"), BatchGeminiManaged, true},
-		"groq":                           {reviewed("groq-files-batches", "groq"), BatchOpenAI, true},
-		"together":                       {reviewed("together-files-batches", "together"), BatchTogether, true},
-		"mistral":                        {reviewed("mistral-files-batches", "mistral"), BatchMistral, true},
+		"openai":                         {direct(connectors.KindOpenAI, "openai-chat", "https://api.openai.com/v1"), connectors.BatchOpenAI, true},
+		"openai behind another endpoint": {direct(connectors.KindOpenAI, "openai-chat", "https://openai.example/v1"), "", false},
+		"azure":                          {azure("azure-legacy-chat"), connectors.BatchOpenAI, true},
+		"gemini":                         {direct(connectors.KindGemini, "gemini-generation", "https://gemini.example/v1beta"), connectors.BatchGeminiManaged, true},
+		"groq":                           {reviewed("groq-files-batches", "groq"), connectors.BatchOpenAI, true},
+		"together":                       {reviewed("together-files-batches", "together"), connectors.BatchTogether, true},
+		"mistral":                        {reviewed("mistral-files-batches", "mistral"), connectors.BatchMistral, true},
 		"a profile on another vendor":    {reviewed("groq-files-batches", "together"), "", false},
 		"an unreviewed compatible":       {reviewed("compatible-chat", ""), "", false},
-		"anthropic":                      {direct(KindAnthropic, "anthropic-messages", "https://anthropic.example"), "", false},
+		"anthropic":                      {direct(connectors.KindAnthropic, "anthropic-messages", "https://anthropic.example"), "", false},
 		"vertex generation":              {vertex("vertex-gemini"), "", false},
 	}
 	for name, tc := range cases {
@@ -169,14 +170,14 @@ func TestFilesAndBatchesUseTheAdapterOfTheProviderThatServesThem(t *testing.T) {
 
 func TestAVendorsBatchesAreServedOnlyThroughTheAPIItsContractNames(t *testing.T) {
 	t.Parallel()
-	profiles := Profiles()
+	profiles := connectors.Profiles()
 	for _, contract := range vendors.All() {
-		if contract.Connector != string(KindOpenAICompatible) {
+		if contract.Connector != string(connectors.KindOpenAICompatible) {
 			continue
 		}
-		var adapters []BatchAdapter
+		var adapters []connectors.BatchAdapter
 		for _, p := range profiles {
-			c := Config{Kind: KindOpenAICompatible, ProfileID: p.ID, ProfileRevision: p.Revision, VendorID: contract.ID}
+			c := connectors.Config{Kind: connectors.KindOpenAICompatible, ProfileID: p.ID, ProfileRevision: p.Revision, VendorID: contract.ID}
 			adapter, served := c.FilesBatchesAdapter()
 			if served != c.Supports("batch", "openai", "unary") {
 				t.Errorf("%s on %s has a batch adapter = %t and serves batches = %t", contract.ID, p.ID, served, !served)
@@ -191,9 +192,9 @@ func TestAVendorsBatchesAreServedOnlyThroughTheAPIItsContractNames(t *testing.T)
 				}
 			}
 		}
-		want := []BatchAdapter{}
+		want := []connectors.BatchAdapter{}
 		if contract.BatchAPI != "" {
-			want = []BatchAdapter{BatchAdapter(contract.BatchAPI)}
+			want = []connectors.BatchAdapter{connectors.BatchAdapter(contract.BatchAPI)}
 		}
 		if !slices.Equal(adapters, want) {
 			t.Errorf("%s batch adapters = %v, want %v from its contract", contract.ID, adapters, want)

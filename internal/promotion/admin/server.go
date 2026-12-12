@@ -33,16 +33,15 @@ import (
 const maxDocument = 4 << 20
 
 type Deps struct {
-	Access           *access.Server
-	SAML             *saml.API
-	SCIM             *scim.API
-	Egress           *egress.Policy
-	MCPExecutables   *stdio.Directory
-	Identity         *http.Client
-	Normalizer       pricebook.Normalizer
-	Drafts           provider.Drafts
-	Secrets          secrets.SecretStore
-	RuntimePublisher func(context.Context, pgx.Tx, string) error
+	Access         *access.Server
+	SAML           *saml.API
+	SCIM           *scim.API
+	Egress         *egress.Policy
+	MCPExecutables *stdio.Directory
+	Identity       *http.Client
+	Normalizer     pricebook.Normalizer
+	Drafts         provider.Drafts
+	Secrets        secrets.SecretStore
 }
 
 type API struct {
@@ -85,7 +84,7 @@ func NewAPI(deps Deps) *API {
 		providers:    provider.Deps{Egress: deps.Egress, Vault: vault, Drafts: deps.Drafts},
 		vault:        vault,
 		servers:      mcp.Deps{Vault: vault, Egress: deps.Egress, MCPExecutables: deps.MCPExecutables},
-		publications: agents.Deps{Vault: vault, Egress: deps.Egress, RuntimePublisher: deps.RuntimePublisher},
+		publications: agents.Deps{Vault: vault, Egress: deps.Egress},
 	}
 }
 
@@ -153,7 +152,7 @@ func (s *API) apply(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
 	if replayed != nil {
 		return *replayed, nil
 	}
-	reply, err := access.Mutate(s.access, r, requestPrint, admitted, func(tx pgx.Tx, p authz.Principal, current admission) (httpkit.Reply, access.Event, error) {
+	reply, err := access.Mutate(s.access, r, access.Installation().Authority().Publish(), requestPrint, admitted, func(tx pgx.Tx, p authz.Principal, current admission) (httpkit.Reply, access.Event, error) {
 		result, err := applicable(ctx, tx, current.directory, d)
 		if err != nil {
 			return httpkit.Reply{}, access.Event{}, err
@@ -184,7 +183,7 @@ func (s *API) ready(r *http.Request, d desired, requestPrint fingerprint, admitt
 	if !d.needsPrepare() {
 		return nil, nil, nil
 	}
-	current, replayed, err := access.Preflight(s.access, r, requestPrint, admitted)
+	current, replayed, err := access.Preflight(s.access, r, access.Installation().Authority().Publish(), requestPrint, admitted)
 	if err != nil || replayed != nil {
 		return nil, replayed, err
 	}

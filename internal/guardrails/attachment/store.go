@@ -5,7 +5,6 @@ import (
 	"errors"
 
 	"github.com/jackc/pgx/v5"
-
 	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/domain/guardrail"
 	"github.com/tyk-swe/olp/internal/domain/ids"
@@ -106,21 +105,21 @@ func remove(ctx context.Context, tx pgx.Tx, id string) error {
 	return err
 }
 
-func Place(ctx context.Context, tx pgx.Tx, actor string, a guardrails.Attachment) error {
+func Place(ctx context.Context, tx pgx.Tx, actor string, a guardrails.Attachment) (bool, error) {
 	var id, current string
 	err := tx.QueryRow(ctx, "SELECT id::text,policy_revision_id::text FROM olp.guardrail_attachments WHERE scope=$1 AND scope_id IS NOT DISTINCT FROM $2::uuid AND position=$3", a.Scope, guardrails.ProjectPointer(a.ScopeID), a.Order).Scan(&id, &current)
 	if errors.Is(err, pgx.ErrNoRows) {
 		_, err := create(ctx, tx, actor, a)
-		return err
+		return true, err
 	}
 	if err != nil || current == a.PolicyRevisionID {
-		return err
+		return false, err
 	}
 	if err := requireSamePolicy(ctx, tx, current, a.PolicyRevisionID, "An additive attachment cannot replace a different policy at this position."); err != nil {
-		return err
+		return false, err
 	}
 	_, err = repoint(ctx, tx, id, a.PolicyRevisionID)
-	return err
+	return true, err
 }
 
 func requireSamePolicy(ctx context.Context, tx pgx.Tx, current, next, refusal string) error {

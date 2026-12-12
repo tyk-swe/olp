@@ -80,7 +80,7 @@ func (s *modelService) setModel(r *http.Request, _ authz.Principal) (httpkit.Rep
 	if err = httpkit.DecodeUnique(r, &input); err != nil {
 		return httpkit.Reply{}, err
 	}
-	return access.Transact(s.access, r, changeable(r.Context(), id), func(tx pgx.Tx, p authz.Principal, current *record) (httpkit.Reply, access.Event, error) {
+	return access.Transact(s.access, r, access.ProjectRow("providers", id), changeable(r.Context(), id), func(tx pgx.Tx, p authz.Principal, current *record) (httpkit.Reply, access.Event, error) {
 		if err := httpkit.Match(r, current.ETag); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
@@ -104,8 +104,8 @@ type certificationSnapshot struct {
 	reference  *store.Reference
 }
 
-func (s *modelService) prepareCertification(r *http.Request, p authz.Principal, id, modelID string) (certificationInput, []byte, error) {
-	snapshot, err := readTx(r.Context(), s.access.Pool, func(tx pgx.Tx) (certificationSnapshot, error) {
+func (s *modelService) prepareCertification(r *http.Request, id, modelID string) (certificationInput, []byte, error) {
+	snapshot, err := access.Prepare(s.access, r, providerPlan(id), func(tx pgx.Tx, p authz.Principal) (certificationSnapshot, error) {
 		current, err := readProbeProvider(r, p, tx, id)
 		if err != nil {
 			return certificationSnapshot{}, err
@@ -167,7 +167,7 @@ func certifyStatus(certified, total int) string {
 	}
 }
 
-func (s *modelService) certify(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
+func (s *modelService) certify(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
 	id, err := httpkit.IDParam(r, "provider_id")
 	if err != nil {
 		return httpkit.Reply{}, err
@@ -176,7 +176,7 @@ func (s *modelService) certify(r *http.Request, p authz.Principal) (httpkit.Repl
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	input, credential, err := s.prepareCertification(r, p, id, modelID)
+	input, credential, err := s.prepareCertification(r, id, modelID)
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
@@ -196,7 +196,7 @@ func (s *modelService) certify(r *http.Request, p authz.Principal) (httpkit.Repl
 	}
 	certified := countCertified(results)
 	status := certifyStatus(certified, len(m.Capabilities))
-	reply, err := access.Transact(s.access, r, unchangedSince(r.Context(), current, "certification"), func(tx pgx.Tx, p authz.Principal, _ *record) (httpkit.Reply, access.Event, error) {
+	reply, err := access.Transact(s.access, r, access.ProjectRow("providers", id), unchangedSince(r.Context(), current, "certification"), func(tx pgx.Tx, p authz.Principal, _ *record) (httpkit.Reply, access.Event, error) {
 		etag, err := s.storeCertification(r.Context(), tx, current, m.withCapabilities(capabilities), slot, certified, at)
 		if err != nil {
 			return httpkit.Reply{}, access.Event{}, err

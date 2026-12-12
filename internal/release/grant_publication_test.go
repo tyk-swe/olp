@@ -2,10 +2,13 @@ package release
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"log/slog"
+	"runtime"
 	"strconv"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -13,6 +16,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/tyk-swe/olp/internal/connectors"
 	"github.com/tyk-swe/olp/internal/connectors/config"
+	"github.com/tyk-swe/olp/internal/guardrails"
 	"github.com/tyk-swe/olp/internal/routing"
 )
 
@@ -94,4 +98,41 @@ func TestCredentialRefusedRequestsRefreshOncePerGenerationAndRetriesOnFailure(t 
 	if len(calls) != 1 || <-calls != "credential:2" {
 		t.Fatal("expected exactly one deduplicated retry refresh request")
 	}
+}
+
+func TestSupersededReleaseKeepsGuardrailPluginUntilTheRequestEnds(t *testing.T) {
+	unpinned := make(chan string, 3)
+	manager := NewManager(ManagerConfig{
+		Log: slog.New(slog.DiscardHandler),
+		PrepareGuardrailPlugin: func(_ context.Context, digest string) (func(), error) {
+			return func() { unpinned <- digest }, nil
+		},
+	})
+	publish := func(sequence int64, version string) {
+		t.Helper()
+		definition := guardrails.Revision{Type: "plugin", Configuration: json.RawMessage(`{"plugin_id":"sample","plugin_version":"` + version + `"}`), TimeoutMS: 1000, OnError: "fail_closed"}
+		snapshot := &routing.Snapshot{Guardrails: &guardrails.Registry{Definitions: map[string]guardrails.Revision{"sample": definition}}}
+		installed := &Release{Sequence: sequence, snapshot: snapshot.ReadOnly()}
+		if err := manager.loadReleaseGuardrails(t.Context(), nil, snapshot, installed); err != nil {
+			t.Fatal(err)
+		}
+		publishGrantCandidate(t, manager, &releaseCandidate{release: installed})
+	}
+	first, second := strings.Repeat("a", 64), strings.Repeat("b", 64)
+	publish(1, first)
+	active := manager.Release()
+	publish(2, second)
+	runtime.GC()
+	publish(3, strings.Repeat("c", 64))
+	runtime.GC()
+	select {
+	case digest := <-unpinned:
+		if digest != second {
+			t.Fatal("unloaded a plugin still in use by an admitted request")
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("unused plugin stayed pinned after its release was replaced")
+	}
+	runtime.KeepAlive(active)
+	runtime.KeepAlive(manager)
 }

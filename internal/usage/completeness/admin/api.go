@@ -62,7 +62,7 @@ func (s *API) acknowledgeGatewayEpoch(r *http.Request, _ authz.Principal) (httpk
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	return access.Transact(s.Access, r, access.Unlocked, func(tx pgx.Tx, principal authz.Principal, _ struct{}) (httpkit.Reply, access.Event, error) {
+	return access.Transact(s.Access, r, access.Change("gateway_epochs", epoch), access.Unlocked, func(tx pgx.Tx, principal authz.Principal, _ struct{}) (httpkit.Reply, access.Event, error) {
 		acknowledgement, err := completeness.AcknowledgeGatewayEpoch(r.Context(), tx, epoch, principal.UserID())
 		if err != nil {
 			return httpkit.Reply{}, access.Event{}, err

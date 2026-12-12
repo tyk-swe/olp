@@ -31,6 +31,7 @@ func attemptPreparationKey(attempt routing.Attempt) preparationKey {
 }
 
 type targetPreparation struct {
+	connection         *routing.Provider
 	guardrailDecisions []guardrail.Evidence
 	provider           preparedProvider
 	unary              unaryAdmission
@@ -45,6 +46,7 @@ type unaryAdmission struct {
 }
 
 type preparationEvidence struct {
+	receipt    *oif.Receipt
 	guardrails []guardrail.Evidence
 	planClass  string
 	output     *int64
@@ -77,7 +79,7 @@ func (p *requestPreparation) summary(request *wire.Request, build func() request
 	return *p.sourceSummary
 }
 
-func (p *requestPreparation) provider(key preparationKey, payload bool, build func() (preparedProvider, error)) (preparedProvider, error) {
+func (p *requestPreparation) provider(connection *routing.Provider, key preparationKey, payload bool, build func() (preparedProvider, error)) (preparedProvider, error) {
 	record := p.targets[key]
 	if record.provider.invocation.Prepared.Document().Valid() || !payload && record.provider.demand != nil {
 		return record.provider, nil
@@ -88,13 +90,13 @@ func (p *requestPreparation) provider(key preparationKey, payload bool, build fu
 		p.remember(key, record.withEvidence(evidence))
 		return prepared, err
 	}
-	p.remember(key, targetPreparation{
+	p.remember(key, targetPreparation{connection: connection,
 		guardrailDecisions: evidence, provider: prepared, unary: record.unary,
 	})
 	return prepared, nil
 }
 
-func (p *requestPreparation) operation(key preparationKey, payload bool, build func() (unaryAdmission, error)) (unaryAdmission, error) {
+func (p *requestPreparation) operation(connection *routing.Provider, key preparationKey, payload bool, build func() (unaryAdmission, error)) (unaryAdmission, error) {
 	record := p.targets[key]
 	if record.unary.plan != nil || !payload && record.unary.receipt.Operation != "" {
 		return record.unary, nil
@@ -105,10 +107,19 @@ func (p *requestPreparation) operation(key preparationKey, payload bool, build f
 		p.remember(key, record.withEvidence(evidence))
 		return prepared, err
 	}
-	p.remember(key, targetPreparation{
+	p.remember(key, targetPreparation{connection: connection,
 		guardrailDecisions: evidence, unary: prepared, provider: record.provider,
 	})
 	return prepared, nil
+}
+
+func (x *Call) attemptProvider(a routing.Attempt) (routing.Provider, bool) {
+	if p := x.prepared; p != nil && p.route == x.Route {
+		if current := p.targets[attemptPreparationKey(a)].connection; current != nil {
+			return *current, true
+		}
+	}
+	return x.Snapshot().FindProvider(a.ProviderID)
 }
 
 func (p *requestPreparation) hasAttempt(attempt routing.Attempt) bool {
@@ -117,17 +128,6 @@ func (p *requestPreparation) hasAttempt(attempt routing.Attempt) bool {
 	}
 	record, ok := p.targets[attemptPreparationKey(attempt)]
 	return ok && (record.provider.invocation.Prepared.Document().Valid() || record.provider.demand != nil || record.unary.plan != nil)
-}
-
-func (p *requestPreparation) hasAdmitted(key preparationKey) bool {
-	if p == nil {
-		return false
-	}
-	if p.sourceSummary != nil {
-		return true
-	}
-	record := p.targets[key]
-	return record.provider.admitted.provenance != ""
 }
 
 func (p *requestPreparation) attemptEvidence(attempt routing.Attempt) preparationEvidence {
@@ -140,26 +140,22 @@ func (p *requestPreparation) factEvidence(fact *events.AttemptFact) preparationE
 
 func (p *requestPreparation) evidence(key preparationKey) preparationEvidence {
 	record := p.targets[key]
-	receipt := record.provider.receipt
-	if record.unary.receipt.Operation != "" {
-		receipt = &record.unary.receipt
+	planClass := record.unary.receipt.Class
+	if receipt := record.provider.receipt; receipt != nil && record.unary.receipt.Operation == "" {
+		planClass = receipt.Class
 	}
 	var output *int64
 	if record.provider.demand != nil {
 		output = record.provider.demand.MaxOutputTokens
 	}
-	planClass := ""
-	if receipt != nil {
-		planClass = receipt.Class
-	}
 	return preparationEvidence{
-		guardrails: slices.Clone(record.guardrailDecisions), planClass: planClass, output: ptr.Clone(output),
+		receipt: record.provider.receipt, guardrails: slices.Clone(record.guardrailDecisions), planClass: planClass, output: ptr.Clone(output),
 		document: record.provider.invocation.Prepared.Document(),
 	}
 }
 
 func (r targetPreparation) withEvidence(evidence []guardrail.Evidence) targetPreparation {
-	return targetPreparation{
+	return targetPreparation{connection: r.connection,
 		guardrailDecisions: evidence, provider: r.provider, unary: r.unary,
 	}
 }
@@ -169,7 +165,7 @@ func (r targetPreparation) heavy() bool {
 }
 
 func (r targetPreparation) discard(planning bool) targetPreparation {
-	return targetPreparation{
+	return targetPreparation{connection: r.connection,
 		guardrailDecisions: r.guardrailDecisions,
 		provider: preparedProvider{
 			admitted: r.provider.admitted, parameters: retainedParameters(r.provider.parameters, planning),

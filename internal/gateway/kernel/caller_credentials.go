@@ -5,10 +5,9 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/tyk-swe/olp/internal/routing"
-
 	"github.com/tyk-swe/olp/internal/connectors"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
+	"github.com/tyk-swe/olp/internal/routing"
 )
 
 // Use net/http canonical spelling to avoid allocating during absent-header lookups.
@@ -70,7 +69,7 @@ func (x *Call) callerSecret(provider, model string) ([]byte, error) {
 // bindCallerSecret binds the caller credential to a target without recording
 // it, for calls that redact with their own collection.
 func (x *Call) bindCallerSecret(provider, model string) ([]byte, error) {
-	c := x.request.callerCredential
+	c := x.callerCredential
 	if c == nil || c.invalid || x.origin != "" || !c.bind(provider+"\x00"+model) {
 		return nil, connectors.ErrCredentialRejected
 	}
@@ -84,7 +83,7 @@ func (x *Call) checkCallerTarget(provider *routing.Provider, model string) *faul
 	if provider.CredentialSource != "caller" || x.origin == "probe" {
 		return nil
 	}
-	c := x.request.callerCredential
+	c := x.callerCredential
 	if c == nil || c.invalid || x.origin != "" {
 		return fault.InvalidRequest("provider_credential_required", "Provide one bounded X-OLP-Provider-Credential header for this connection.", nil)
 	}
@@ -101,7 +100,7 @@ func (x *Call) callerCostExempt() bool {
 	}
 	if x.request.release != nil && x.request.release.Snapshot() != nil {
 		if current, ok := x.request.release.Snapshot().LookupRoute(x.named().Slug); ok {
-			return current.CallerCostExempt
+			return current.CallerCostExempt()
 		}
 	}
 	return x.named().CallerCostExempt

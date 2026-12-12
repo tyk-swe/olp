@@ -11,6 +11,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/platform/database"
+	"github.com/tyk-swe/olp/internal/release"
 )
 
 // ValidateTemplateReferences prevents removing templates still used by live local
@@ -95,7 +96,7 @@ func (s *Server) putProjectLimitTemplates(r *http.Request, _ authz.Principal) (h
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	return access.Transact(s.access, r, LockPolicies(r, id), func(tx pgx.Tx, _ authz.Principal, current LockedPolicies) (httpkit.Reply, access.Event, error) {
+	return access.Transact(s.access, r, access.Row("projects", id).Authority(), LockPolicies(r, id), func(tx pgx.Tx, _ authz.Principal, current LockedPolicies) (httpkit.Reply, access.Event, error) {
 		if err := httpkit.Match(r, current.ETag); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
@@ -106,7 +107,7 @@ func (s *Server) putProjectLimitTemplates(r *http.Request, _ authz.Principal) (h
 		if err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
-		if _, err = database.AdvanceAuthority(r.Context(), tx); err != nil {
+		if _, err = release.AdvanceAuthority(r.Context(), tx); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
 		return httpkit.Detail(map[string]any{"templates": normalized, "etag": etag}, etag), access.Event{Action: "project.limit_templates.update", Resource: "project", ID: id}, nil

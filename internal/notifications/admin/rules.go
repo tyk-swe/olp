@@ -10,11 +10,13 @@ import (
 	"strings"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/tyk-swe/olp/internal/access"
 	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/access/contract"
 	"github.com/tyk-swe/olp/internal/access/httpkit"
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
+	"github.com/tyk-swe/olp/internal/domain/ptr"
 	"github.com/tyk-swe/olp/internal/notifications"
 )
 
@@ -213,9 +215,6 @@ func enforceRuleCap(ctx context.Context, tx pgx.Tx, event contract.NotificationE
 	if !slices.Contains(evaluatedEvents, string(event)) {
 		return nil
 	}
-	if _, err := tx.Exec(ctx, ruleCreationLockSQL, ruleCreationLockName); err != nil {
-		return err
-	}
 	var count int
 	if err := tx.QueryRow(ctx, evaluatedRuleCountSQL, evaluatedEvents).Scan(&count); err != nil {
 		return err
@@ -231,7 +230,7 @@ func (s *API) createNotificationRule(r *http.Request, _ authz.Principal) (httpki
 	if err := httpkit.Decode(r, &input); err != nil {
 		return httpkit.Reply{}, err
 	}
-	return create(s, r, rules, creation[ruleTarget]{projectID: input.ProjectID, fingerprint: input,
+	return create(s, r, rules, creation[ruleTarget]{plan: rulePlan(input), projectID: input.ProjectID, fingerprint: input,
 		parse: func(projectID *string) (ruleTarget, error) { return parseRule(input, projectID) },
 		insert: func(tx pgx.Tx, p authz.Principal, _ *string, target ruleTarget, id, etag string) error {
 			if err := checkReferences(r.Context(), tx, target); err != nil {
@@ -306,6 +305,7 @@ func patchRule(current json.RawMessage, patch map[string]json.RawMessage) (ruleI
 }
 
 var rules = resource{
+	table:     "notification_rules",
 	parameter: "notification_rule_id", kind: "notification_rule", path: "/api/v1/notifications/rules/",
 	documentsSQL: ruleDocumentsSQL, lockSQL: lockRuleSQL, remove: removeRule,
 }
@@ -398,7 +398,11 @@ var subjectReferenceSQL = map[contract.BudgetSubjectKind]string{
  SELECT 1 FROM olp.budget_groups WHERE id=$1 AND project_id IS NOT DISTINCT FROM $2::uuid AND retired_at IS NULL)`,
 }
 
-const (
-	ruleCreationLockName = "olp.notification_rule_creation"
-	ruleCreationLockSQL  = `SELECT pg_advisory_xact_lock(hashtextextended($1,0))`
-)
+func rulePlan(in ruleInput) access.WritePlan {
+	key := string(in.Event) + ":" + ptr.Value(in.SubjectID) + ":" + in.DestinationID
+	plan := access.Create(rules.table, in.ProjectID, key)
+	if slices.Contains(notifications.EvaluatedEvents(), string(in.Event)) {
+		return plan.And(access.Change("notification_rule_limit", ""))
+	}
+	return plan
+}

@@ -162,8 +162,8 @@ func (c Config) VertexBatchJobsURL(jobID, action string) (string, error) {
 	return jobs + "/" + url.PathEscape(jobID), nil
 }
 
-func (c Config) BedrockBatchJobsURL(jobID, action string) (string, error) {
-	base, err := BedrockEndpoint(c.CloudRegion, true)
+func (e Endpoints) BedrockBatchJobsURL(c Config, jobID, action string) (string, error) {
+	base, err := e.bedrock(c.CloudRegion, true)
 	if err != nil {
 		return "", err
 	}

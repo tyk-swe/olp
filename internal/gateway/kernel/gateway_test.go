@@ -13,6 +13,7 @@ import (
 	"net/http/httptest"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -380,7 +381,7 @@ func TestBedrockStreamClassifiesRequestEndings(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			metrics := telemetry.NewBusinessMetrics(1000, nil)
-			h := newHarness(t, Config{}, Dependencies{Business: metrics})
+			h := newHarness(t, Config{}, Options{Business: metrics})
 			h.republish(func(snapshot *routing.Snapshot, _, _ routing.Provider) {
 				for id, provider := range snapshot.Providers {
 					provider.Kind, provider.ProfileID, provider.ProfileRevision, provider.VendorID = "bedrock", "bedrock-converse", connectors.ProfileRevision, ""
@@ -824,7 +825,7 @@ func BenchmarkUnaryTraceRetention(b *testing.B) {
 }
 
 func runUnaryRequest(b *testing.B, wrap func(http.Handler) http.Handler) {
-	h := newHarnessWrapped(b, Config{}, wrap, Dependencies{Business: telemetry.NewBusinessMetrics(20000, nil)})
+	h := newHarnessWrapped(b, Config{}, wrap, Options{Business: telemetry.NewBusinessMetrics(20000, nil)})
 	b.ReportAllocs()
 	body := []byte(`{"model":"team-chat","messages":[{"role":"user","content":"hi"}]}`)
 	for b.Loop() {
@@ -840,7 +841,7 @@ func runUnaryRequest(b *testing.B, wrap func(http.Handler) http.Handler) {
 func TestCompletedRequestMetricsIncludeFallbackAndRefusals(t *testing.T) {
 	t.Parallel()
 	metrics := telemetry.NewBusinessMetrics(1000, []string{"key"})
-	h := newHarness(t, Config{}, Dependencies{Business: metrics})
+	h := newHarness(t, Config{}, Options{Business: metrics})
 	h.chat(fullKey, nil)
 	h.mock.set("a", failingProvider)
 	h.chat(fullKey, nil)
@@ -913,4 +914,22 @@ func businessSample(t *testing.T, families []*dto.MetricFamily, name string, wan
 	}
 	t.Fatalf("missing %s with labels %v", name, want)
 	return nil
+}
+
+func TestConcurrentTerminalPathsRecordOneOutcome(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, Config{})
+	request := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil)
+	request.Header.Set("X-Request-Id", "caller-reference")
+	x := h.gateway.SessionCall(httptest.NewRecorder(), request, wire.Chat, "streaming")
+	var endings sync.WaitGroup
+	for range 8 {
+		endings.Go(func() { h.gateway.Finish(x, &Outcome{Cancelled: true, Committed: true}, http.StatusOK) })
+	}
+	endings.Wait()
+	h.gateway.Finish(x, &Outcome{}, http.StatusOK)
+	got := h.sink.await(t, 1)
+	if len(got) != 1 || got[0].Outcome != "cancelled" || !got[0].Committed || got[0].Status != 0 || got[0].RequestID != "caller-reference" || got[0].AccountingID == "" || got[0].AccountingID == got[0].RequestID {
+		t.Fatalf("terminal accounting lost commitment or recorded a second outcome: %+v", got)
+	}
 }

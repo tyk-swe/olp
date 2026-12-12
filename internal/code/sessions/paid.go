@@ -55,7 +55,7 @@ func (s *Store) AdmitPaid(ctx context.Context, in PaidAdmission) (PaidPermit, er
 		return PaidPermit{}, err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	if _, err := tx.Exec(ctx, `SELECT id FROM olp.installation FOR SHARE`); err != nil {
+	if err := lockCodeAdmission(ctx, tx, in.Admission, database.Root("providers", in.Provider.ID, database.Shared)); err != nil {
 		return PaidPermit{}, err
 	}
 	authority := in.Authority
@@ -75,9 +75,6 @@ func (s *Store) AdmitPaid(ctx context.Context, in PaidAdmission) (PaidPermit, er
 		return PaidPermit{}, code.Refuse(403, "code_paid_target_denied")
 	}
 	if err := paidCodeTarget(ctx, tx, in, true); err != nil {
-		return PaidPermit{}, err
-	}
-	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1,0))`, in.Route.ID+":"+in.APIKeyID); err != nil {
 		return PaidPermit{}, err
 	}
 	binding, err := paidCodeBind(ctx, tx, in, current)

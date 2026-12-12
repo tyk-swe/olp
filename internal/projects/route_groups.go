@@ -11,6 +11,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/platform/database"
+	"github.com/tyk-swe/olp/internal/release"
 )
 
 func ValidateRouteReferences(ctx context.Context, q database.Queryer, routes []string, projectID *string) error {
@@ -64,7 +65,7 @@ func (s *Server) putProjectRouteGroups(r *http.Request, _ authz.Principal) (http
 		policies Policies
 		etag     string
 	}
-	return access.Transact(s.access, r, func(tx pgx.Tx, p authz.Principal) (lockedPolicies, error) {
+	return access.Transact(s.access, r, access.Row("projects", id).Authority(), func(tx pgx.Tx, p authz.Principal) (lockedPolicies, error) {
 		if err := p.Project(&id, authz.Change); err != nil {
 			return lockedPolicies{}, err
 		}
@@ -83,7 +84,7 @@ func (s *Server) putProjectRouteGroups(r *http.Request, _ authz.Principal) (http
 		if err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
-		if _, err = database.AdvanceAuthority(r.Context(), tx); err != nil {
+		if _, err = release.AdvanceAuthority(r.Context(), tx); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
 		return httpkit.Detail(map[string]any{"groups": input.Groups, "etag": etag}, etag), access.Event{Action: "project.route_groups.update", Resource: "project", ID: id}, nil

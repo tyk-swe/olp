@@ -9,7 +9,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/domain/retained"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
-	"github.com/tyk-swe/olp/internal/gateway/kernel"
+	"github.com/tyk-swe/olp/internal/gateway/refs"
 	"github.com/tyk-swe/olp/internal/platform/httpwire"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
 	"github.com/tyk-swe/olp/internal/resources"
@@ -32,13 +32,13 @@ func (s *Service) RetainedSubmissionDigest(endpoint retained.Endpoint, slug stri
 	return s.RetainedPayloadDigest(endpoint, slug, normalized)
 }
 
-func RetainedAffinity(resource *resources.Resource, p *kernel.Pin, route *routing.Route) bool {
-	return resource != nil && resource.RouteSlug == route.Slug && resource.RouteRevisionID == route.RevisionID && resource.ProviderID == p.Provider.ID && resource.ProviderRevisionID == p.Provider.RevisionID && resource.TargetID == p.Target.ID && resource.SlotID == p.Slot.ID && kernel.SameCredential(resource.CredentialID, p.Slot.CredentialID)
+func RetainedAffinity(resource *resources.Resource, p *Binding, route *routing.Route) bool {
+	return resource != nil && resource.RouteSlug == route.Slug && resource.RouteRevisionID == route.RevisionID && resource.ProviderID == p.Provider.ID && resource.ProviderRevisionID == p.Provider.RevisionID && resource.TargetID == p.Target.ID && resource.SlotID == p.Slot.ID && refs.SameCredential(resource.CredentialID, p.Slot.CredentialID)
 }
 
 func (s *Service) RetainedResponseLimit() int64 {
-	if s.kernel.Config.MaxResponseBytes > 0 && s.kernel.Config.MaxResponseBytes < RetainedBodyLimit {
-		return s.kernel.Config.MaxResponseBytes
+	if s.maxResponseBytes > 0 && s.maxResponseBytes < RetainedBodyLimit {
+		return s.maxResponseBytes
 	}
 	return RetainedBodyLimit
 }
@@ -58,27 +58,19 @@ func RetainedPublicError(err *fault.Error, status int) *fault.Error {
 const RetainedBodyLimit = 4 << 20
 
 func (s *Service) SettleFence(ctx context.Context, settle func(context.Context) error) {
-	commit, cancel := kernel.ResourceCommitContext(ctx)
+	commit, cancel := refs.CommitContext(ctx)
 	defer cancel()
 	if err := settle(commit); err != nil {
-		s.kernel.Log.Warn("retained resource fence not settled", "error", err.Error())
+		s.log.Warn("retained resource fence not settled", "error", err.Error())
 	}
 }
 
-type RetainedDispatchRequest struct {
-	Call        *kernel.Call
-	Pin         *kernel.Pin
-	Endpoint    retained.Endpoint
-	Resource    *resources.Resource
-	Parent      *resources.Resource
-	URL         string
-	Body        []byte
-	ContentType string
-	Lifecycle   *resources.Lifecycle
-	Fail        func(*fault.Error)
+type UsageObserver interface {
+	ObserveUsage(*wire.Usage, bool)
+	ObserveTokenlessUsage()
 }
 
-func ObserveRetainedUsage(exchange *kernel.PinnedExchange, source oif.Document, generation bool) error {
+func ObserveRetainedUsage(exchange UsageObserver, source oif.Document, generation bool) error {
 	if !generation {
 		// A completed control/search request has no generated tokens. Its
 		// per-request price still applies through observed request usage.

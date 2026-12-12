@@ -7,8 +7,8 @@ import (
 	"strings"
 
 	"github.com/tyk-swe/olp/internal/domain/ids"
+	"github.com/tyk-swe/olp/internal/domain/network"
 	"github.com/tyk-swe/olp/internal/domain/oif"
-	"github.com/tyk-swe/olp/internal/platform/egress"
 )
 
 type Kind string
@@ -29,7 +29,7 @@ const (
 
 type Config struct {
 	CredentialSource         string
-	Network                  *egress.ConnectionOptions
+	Network                  *network.Options
 	Plugin                   *PluginProfile
 	PluginOptions            map[string]string
 	ProfileID                string

@@ -36,9 +36,9 @@ func (s surface) prepareAccounting(x *kernel.Call, p *kernel.Pin, route *routing
 			return fault.ServerError(503, "pricing_unavailable", "Every retained billing component and model needs a published price before acceptance.")
 		}
 		if e.Operation == "eval" && !evalPricingSupported(price, x.AttemptCardRevisionForRoute(p.Provider.ID, route, x.StartedAt()), string(p.Provider.Kind), p.Provider.VendorID, model) {
-			return kernel.PolicyUnavailable("unsupported_metered_operation", "Evaluation totals cannot establish per-invocation input tiers; publish prices and rate cards without those tiers.")
+			return fault.PolicyUnavailable("unsupported_metered_operation", "Evaluation totals cannot establish per-invocation input tiers; publish prices and rate cards without those tiers.")
 		}
-		template, err := s.pinned.SettlementTemplate(x, cp, e.Surface, operation, s.kernel.Now())
+		template, err := s.kernel.BatchAccount(x, cp).SettlementTemplate(e.Surface, operation)
 		if err != nil {
 			return fault.ServerError(503, "pricing_unavailable", "Retained accounting could not be pinned.")
 		}

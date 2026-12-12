@@ -11,7 +11,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/identity/authority"
-	"github.com/tyk-swe/olp/internal/platform/database"
+	"github.com/tyk-swe/olp/internal/release"
 )
 
 func (s *Server) projectEndUserPolicy(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
@@ -52,7 +52,7 @@ func (s *Server) putProjectEndUserPolicy(r *http.Request, _ authz.Principal) (ht
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	return access.Transact(s.access, r, LockPolicies(r, id), func(tx pgx.Tx, _ authz.Principal, current LockedPolicies) (httpkit.Reply, access.Event, error) {
+	return access.Transact(s.access, r, access.Row("projects", id).Authority(), LockPolicies(r, id), func(tx pgx.Tx, _ authz.Principal, current LockedPolicies) (httpkit.Reply, access.Event, error) {
 		if err := httpkit.Match(r, current.ETag); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
@@ -67,7 +67,7 @@ func (s *Server) putProjectEndUserPolicy(r *http.Request, _ authz.Principal) (ht
 		if err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
-		if _, err = database.AdvanceAuthority(r.Context(), tx); err != nil {
+		if _, err = release.AdvanceAuthority(r.Context(), tx); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
 		return httpkit.Detail(map[string]any{"policy": normalized, "etag": etag}, etag), access.Event{Action: "project.end_user_policy.update", Resource: "project", ID: id}, nil

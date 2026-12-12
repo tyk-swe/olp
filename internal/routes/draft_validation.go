@@ -137,12 +137,12 @@ func lookupDraftTarget(ctx context.Context, q database.Queryer, t TargetInput, p
 		if modelID, err = ids.Parse(*t.ProviderModelID); err != nil {
 			return "", "", "", "", problem.Invalid("targets.provider_model_id", "Use a provider model identifier.")
 		}
-		err = q.QueryRow(ctx, "SELECT p.id::text,p.name,m.upstream_model,p.project_id::text FROM olp.provider_models m JOIN olp.providers p ON p.id=m.provider_id WHERE m.id=$1", modelID).Scan(&providerID, &providerName, &providerModel, &providerProject)
+		err = q.QueryRow(ctx, "SELECT p.id::text,p.name,m.upstream_model,p.project_id::text FROM olp.provider_models m JOIN olp.providers p ON p.id=m.provider_id WHERE m.id=$1 FOR KEY SHARE OF p, m", modelID).Scan(&providerID, &providerName, &providerModel, &providerProject)
 	case t.ProviderID != nil && t.ProviderModel != nil:
 		if providerID, err = ids.Parse(*t.ProviderID); err != nil {
 			return "", "", "", "", problem.Invalid("targets.provider_id", "Use a provider identifier.")
 		}
-		err = q.QueryRow(ctx, "SELECT m.id::text,p.name,m.upstream_model,p.project_id::text FROM olp.provider_models m JOIN olp.providers p ON p.id=m.provider_id WHERE p.id=$1 AND m.upstream_model=$2", providerID, *t.ProviderModel).Scan(&modelID, &providerName, &providerModel, &providerProject)
+		err = q.QueryRow(ctx, "SELECT m.id::text,p.name,m.upstream_model,p.project_id::text FROM olp.provider_models m JOIN olp.providers p ON p.id=m.provider_id WHERE p.id=$1 AND m.upstream_model=$2 FOR KEY SHARE OF p, m", providerID, *t.ProviderModel).Scan(&modelID, &providerName, &providerModel, &providerProject)
 	default:
 		return "", "", "", "", problem.Invalid("targets", "Name each target by provider_model_id or by provider_id and provider_model.")
 	}

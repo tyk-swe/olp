@@ -3,13 +3,14 @@ package quota
 import (
 	"context"
 	"errors"
+	"log/slog"
+	"time"
+
 	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/limits"
 	"github.com/tyk-swe/olp/internal/limits/admission"
 	"github.com/tyk-swe/olp/internal/limits/fleet"
 	"github.com/tyk-swe/olp/internal/routing"
-	"log/slog"
-	"time"
 )
 
 func NeedsCallerTokenEstimate(authority *keyauthority.Authority, route string) bool {
@@ -68,7 +69,12 @@ func (a *Admission) InstallSnapshots(ctx context.Context, snapshots []limits.Sna
 	return a.limiter.InstallSnapshots(ctx, snapshots)
 }
 
-func (a *Admission) Fleet() *fleet.State { return a.fleet }
+func (a *Admission) Fleet() *fleet.State {
+	if !a.Ready() {
+		return nil
+	}
+	return a.fleet
+}
 
 // TargetReservation holds what one attempt reserved on its provider.
 type TargetReservation struct {
@@ -185,56 +191,6 @@ func settleLeases(ctx context.Context, dispatched bool, usage *admission.TokenUs
 	if err := admission.RefundAll(ctx, leases...); err != nil {
 		log.Warn("limit reservation refund failed", "error", err.Error())
 	}
-}
-
-// Cooldown records a shared cooldown for the credential and for the slot, so
-// every replica avoids a target the upstream just rejected instead of each
-// learning it alone.
-func (a *Admission) Cooldown(ctx context.Context, providerID string, slot *routing.Slot, generation int64, d time.Duration, credential bool) {
-	if !a.Ready() || d <= 0 {
-		return
-	}
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), coordinationTimeout)
-	defer cancel()
-	scope := fleet.SlotScope(slot.ID)
-	if credential {
-		scope = fleet.CredentialScope(providerID, slot.CredentialID, generation)
-	}
-	{
-		if err := a.fleet.Cooldown(ctx, scope, d); err != nil {
-			a.Logger().Warn("shared cooldown not recorded", "provider_id", providerID, "slot_id", slot.ID, "error", err.Error())
-		}
-	}
-}
-
-// EndCredentialCooldown ends a credential version's shared cooldown before it
-// runs out, for every replica.
-func (a *Admission) EndCredentialCooldown(ctx context.Context, providerID, credentialID string, generation int64) {
-	if !a.Ready() {
-		return
-	}
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), coordinationTimeout)
-	defer cancel()
-	if err := a.fleet.Cooldown(ctx, fleet.CredentialScope(providerID, &credentialID, generation), 0); err != nil {
-		a.Logger().Warn("shared cooldown not ended", "provider_id", providerID, "credential_id", credentialID, "error", err.Error())
-	}
-}
-
-// Cooling reports whether another replica put this credential or slot in a
-// cooldown. A store that cannot answer must not take every slot out of
-// service, so an unreadable cooldown is treated as absent and logged.
-func (a *Admission) Cooling(ctx context.Context, providerID string, slot *routing.Slot, generation int64) bool {
-	if !a.Ready() {
-		return false
-	}
-	ctx, cancel := context.WithTimeout(ctx, coordinationTimeout)
-	defer cancel()
-	cooling, err := a.fleet.Cooling(ctx, fleet.CredentialScope(providerID, slot.CredentialID, generation), fleet.SlotScope(slot.ID))
-	if err != nil {
-		a.Logger().Warn("shared cooldown not read", "provider_id", providerID, "slot_id", slot.ID, "error", err.Error())
-		return false
-	}
-	return cooling
 }
 
 // maxEstimate is the largest integer the limiter can store.

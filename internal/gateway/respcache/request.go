@@ -13,6 +13,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/gateway/events"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
+	"github.com/tyk-swe/olp/internal/gateway/quota"
 	"github.com/tyk-swe/olp/internal/guardrails"
 	"github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/limits/admission"
@@ -71,15 +72,8 @@ type ParallelInput struct {
 	Input  []guardrails.Segment
 }
 
-type Observation struct {
-	Result       string
-	LookupReason usage.CacheLookupReason
-	StoredBytes  int
-	BackendIssue bool
-}
-
-func (c *State) Observe() Observation {
-	return Observation{c.result, c.lookupReason, c.storedBytes, c.backendIssue}
+func (c *State) Observe() events.CacheObservation {
+	return events.CacheObservation{Result: c.result, LookupReason: c.lookupReason, StoredBytes: c.storedBytes, BackendIssue: c.backendIssue}
 }
 
 func (c *State) Bypassed() bool { return c == nil || c.result == "bypass" }
@@ -87,8 +81,6 @@ func (c *State) Bypassed() bool { return c == nil || c.result == "bypass" }
 func (c *State) CountsTokens() bool {
 	return slices.Contains(c.policy.CountHitsAgainst, "tokens")
 }
-
-func (c *State) Spend() (string, string) { return c.budgetCost, c.budgetCharge }
 
 func (c *State) CheckedParallel(engine *guardrails.Engine, input []guardrails.Segment) bool {
 	return c != nil && c.parallelEngine == engine && slices.Equal(c.parallelInput, input)
@@ -140,13 +132,11 @@ func (c *State) RateLease() *admission.Lease {
 	return c.rateLease
 }
 
-func (c *State) Release(dispatched bool) (settled, refunded *admission.Lease) {
-	lease := c.RateLease()
-	if lease == nil {
-		return nil, nil
+func (c *State) Settlement() quota.CacheSettlement {
+	if c == nil {
+		return quota.CacheSettlement{}
 	}
-	if dispatched || c.Hit() || c.embeddingDispatched {
-		return lease, nil
+	return quota.CacheSettlement{
+		Rate: c.rateLease, EmbeddingDispatched: c.embeddingDispatched, Cost: c.budgetCost, Charge: c.budgetCharge,
 	}
-	return nil, lease
 }

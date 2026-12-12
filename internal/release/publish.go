@@ -9,11 +9,9 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
-
 	"github.com/tyk-swe/olp/internal/domain/ids"
-	"github.com/tyk-swe/olp/internal/guardrails"
+	"github.com/tyk-swe/olp/internal/guardrails/publication"
 	"github.com/tyk-swe/olp/internal/limits/ledger"
-	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/routing"
 )
 
@@ -22,12 +20,6 @@ type Published struct {
 	Sequence int64  `json:"sequence"`
 }
 
-// Publish compiles the serving snapshot from active provider revisions and
-// published routes, validates it, and records it as the next release inside
-// the caller's transaction. The caller holds the installation row lock, so
-// sequences are gapless and publication is atomic with the activation that
-// caused it. Republishing unchanged configuration is harmless: it records a
-// new sequence with the same digest.
 func Publish(ctx context.Context, tx pgx.Tx, actor string) (Published, error) {
 	if _, err := tx.Exec(ctx, "SELECT olp.publish_commitments(clock_timestamp())"); err != nil {
 		return Published{}, err
@@ -36,7 +28,7 @@ func Publish(ctx context.Context, tx pgx.Tx, actor string) (Published, error) {
 	if err != nil {
 		return Published{}, err
 	}
-	sequence, err := database.NextReleaseSequence(ctx, tx)
+	sequence, err := nextReleaseSequence(ctx, tx)
 	if err != nil {
 		return Published{}, err
 	}
@@ -123,7 +115,7 @@ func ReadSnapshot(ctx context.Context, tx pgx.Tx) (*routing.Snapshot, error) {
 	if snapshot.MCPServers, err = readMCPServers(ctx, tx); err != nil {
 		return nil, err
 	}
-	snapshot.Guardrails, err = guardrails.ReadRegistry(ctx, tx)
+	snapshot.Guardrails, err = publication.ReadRegistry(ctx, tx)
 	if err != nil {
 		return nil, err
 	}

@@ -51,14 +51,6 @@ type workerTaskHealth struct {
 	Tasks []workerTaskStatus
 }
 
-func unknownWorkerTasks() *workerTaskHealth {
-	tasks := make([]workerTaskStatus, len(worker.Tasks))
-	for i, task := range worker.Tasks {
-		tasks[i] = workerTaskStatus{Task: task, State: taskUnknown}
-	}
-	return &workerTaskHealth{Tasks: tasks}
-}
-
 func (w *workerTaskHealth) Count(expected []worker.Task, state taskState) int64 {
 	var count int64
 	for _, task := range expected {
@@ -93,7 +85,7 @@ func (w *workerTaskHealth) status(task worker.Task) workerTaskStatus {
 // Ages are computed by the database against clock_timestamp(), the same clock
 // workers stamp checkpoints with, so replica clock skew cannot falsify
 // staleness.
-func readRegionalWorkerTaskHealth(ctx context.Context, q database.Queryer, region string) (*workerTaskHealth, error) {
+func readRegionalWorkerTaskHealth(ctx context.Context, q database.Queryer, region string) (workerTaskHealth, error) {
 	rows, err := q.Query(ctx, `SELECT task, checked_at, last_success_at, last_progress_at,
 			successes_total, failures_total, skipped_total,
 			GREATEST(0, floor(extract(epoch FROM clock_timestamp() - checked_at)))::bigint AS heartbeat_age_seconds,
@@ -108,7 +100,7 @@ func readRegionalWorkerTaskHealth(ctx context.Context, q database.Queryer, regio
 			FROM olp.regional_worker_task_health WHERE region=$1 AND task=ANY($2::text[])
 		) health ORDER BY task`, region, regionalWorkerTaskNames())
 	if err != nil {
-		return nil, fmt.Errorf("read worker task health: %w", err)
+		return workerTaskHealth{}, fmt.Errorf("read worker task health: %w", err)
 	}
 	defer rows.Close()
 	byTask := map[string]workerTaskStatus{}
@@ -118,22 +110,22 @@ func readRegionalWorkerTaskHealth(ctx context.Context, q database.Queryer, regio
 		if err := rows.Scan(&task, &row.CheckedAt, &row.LastSuccessAt, &row.LastProgressAt,
 			&row.SuccessesTotal, &row.FailuresTotal, &row.SkippedTotal,
 			&row.HeartbeatAgeSeconds, &row.LastSuccessAgeSeconds); err != nil {
-			return nil, err
+			return workerTaskHealth{}, err
 		}
 		row.Task = worker.Task(task)
 		if row.SuccessesTotal < 0 || row.FailuresTotal < 0 || row.SkippedTotal < 0 {
-			return nil, errors.New("stored worker task health is invalid")
+			return workerTaskHealth{}, errors.New("stored worker task health is invalid")
 		}
 		byTask[task] = row
 	}
 	if err := rows.Err(); err != nil {
-		return nil, err
+		return workerTaskHealth{}, err
 	}
 	tasks := make([]workerTaskStatus, len(worker.Tasks))
 	for i, task := range worker.Tasks {
 		tasks[i] = taskStatus(task, byTask)
 	}
-	return &workerTaskHealth{Tasks: tasks}, nil
+	return workerTaskHealth{Tasks: tasks}, nil
 }
 
 func taskStatus(task worker.Task, stored map[string]workerTaskStatus) workerTaskStatus {

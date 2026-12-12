@@ -14,9 +14,9 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/limits/ledger"
-	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/projects"
 	"github.com/tyk-swe/olp/internal/projects/settings"
+	"github.com/tyk-swe/olp/internal/release"
 )
 
 func (a *API) projectBudget(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
@@ -100,7 +100,7 @@ func (a *API) writeAggregateBudget(r *http.Request, _ authz.Principal, project b
 	type lockedBudget struct {
 		id, table, level, etag string
 	}
-	return access.Transact(a.server, r, func(tx pgx.Tx, p authz.Principal) (lockedBudget, error) {
+	return access.Transact(a.server, r, budgetPlan(r).Authority(), func(tx pgx.Tx, p authz.Principal) (lockedBudget, error) {
 		id, table, column, level, err := a.budgetBoundary(r, p, project, true)
 		if err != nil {
 			return lockedBudget{}, err
@@ -132,7 +132,7 @@ func (a *API) writeAggregateBudget(r *http.Request, _ authz.Principal, project b
 		} else if etag, err = settings.SetInstallationBudget(r.Context(), tx, target.id, stored); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
-		if _, err = database.AdvanceAuthority(r.Context(), tx); err != nil {
+		if _, err = release.AdvanceAuthority(r.Context(), tx); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
 		var usage json.RawMessage
@@ -169,4 +169,14 @@ func SetOrganizationBudget(ctx context.Context, tx pgx.Tx, id string, policy *au
 		return "", err
 	}
 	return etag, nil
+}
+
+func budgetPlan(r *http.Request) access.WritePlan {
+	if id := r.PathValue("organization_id"); id != "" {
+		return access.Row("organizations", id)
+	}
+	if id := r.PathValue("project_id"); id != "" {
+		return access.Row("projects", id)
+	}
+	return access.Change("installation", "budget")
 }

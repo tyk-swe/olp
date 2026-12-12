@@ -53,14 +53,14 @@ func (c Config) RetrievalURL(resource string) (string, error) {
 	return "", errors.New("no retrieval profile")
 }
 
-func (c Config) RetrievalProbeURL(resource string) (string, error) {
+func (e Endpoints) RetrievalProbeURL(c Config, resource string) (string, error) {
 	if !c.retrievalModelValid(resource) {
 		return "", errors.New("invalid retrieval resource")
 	}
 	base := strings.TrimRight(c.Endpoint, "/")
 	switch c.RetrievalBackend() {
 	case ids.RetrievalBedrock:
-		runtime, _ := BedrockEndpoint(c.CloudRegion, false)
+		runtime, _ := e.bedrock(c.CloudRegion, false)
 		if base != bedrockAgentRuntimeOrigin(runtime) {
 			return "", errors.New("metadata certification requires the default regional Knowledge Bases endpoint")
 		}

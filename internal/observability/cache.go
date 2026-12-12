@@ -6,6 +6,7 @@ import (
 	"math"
 	"net/http"
 	"strconv"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -54,8 +55,9 @@ func (s snapshot[T]) attachFreshness(w http.ResponseWriter, now time.Time) {
 }
 
 type Cache struct {
-	readiness atomic.Pointer[snapshot[*health]]
-	metrics   atomic.Pointer[snapshot[[]prometheus.Metric]]
+	diagnostics atomic.Pointer[snapshot[diagnostics]]
+	readiness   atomic.Pointer[snapshot[*health]]
+	metrics     atomic.Pointer[snapshot[[]prometheus.Metric]]
 }
 
 func NewCache() *Cache {
@@ -80,28 +82,41 @@ func record[T any](latest *atomic.Pointer[snapshot[T]], value T, err error) {
 }
 
 func (c *Cache) Run(ctx context.Context, state *Sources, log *slog.Logger) {
-	c.refreshReadiness(ctx, state, log)
-	c.refreshMetrics(ctx, state)
-	readiness := time.NewTicker(readinessRefreshEvery)
-	metrics := time.NewTicker(metricsRefreshEvery)
-	defer readiness.Stop()
-	defer metrics.Stop()
-	for {
+	var wg sync.WaitGroup
+	wg.Go(func() { poll(ctx, readinessRefreshEvery, func() { c.refreshDiagnostics(ctx, state) }) })
+	wg.Go(func() { poll(ctx, metricsRefreshEvery, func() { c.refreshMetrics(ctx, state) }) })
+	poll(ctx, readinessRefreshEvery, func() { c.refreshReadiness(ctx, state, log) })
+	wg.Wait()
+}
+
+func poll(ctx context.Context, every time.Duration, refresh func()) {
+	ticker := time.NewTicker(every)
+	defer ticker.Stop()
+	for ctx.Err() == nil {
+		refresh()
 		select {
 		case <-ctx.Done():
 			return
-		case <-readiness.C:
-			c.refreshReadiness(ctx, state, log)
-		case <-metrics.C:
-			c.refreshMetrics(ctx, state)
+		case <-ticker.C:
 		}
 	}
+}
+
+func (c *Cache) refreshDiagnostics(ctx context.Context, state *Sources) {
+	record(&c.diagnostics, collectDiagnostics(ctx, state), nil)
+}
+
+func (c *Cache) evidence() diagnostics {
+	if latest := c.diagnostics.Load(); latest != nil && latest.current(time.Now()) {
+		return latest.Value
+	}
+	return diagnostics{}
 }
 
 func (c *Cache) refreshReadiness(ctx context.Context, state *Sources, log *slog.Logger) {
 	ctx, cancel := context.WithTimeout(ctx, refreshTimeout)
 	defer cancel()
-	health, err := collectReadiness(ctx, state)
+	health, err := collectReadiness(ctx, state, c.evidence())
 	if err != nil {
 		log.Warn("observability readiness refresh failed", "error", err)
 	}
@@ -111,6 +126,6 @@ func (c *Cache) refreshReadiness(ctx context.Context, state *Sources, log *slog.
 func (c *Cache) refreshMetrics(ctx context.Context, state *Sources) {
 	ctx, cancel := context.WithTimeout(ctx, refreshTimeout)
 	defer cancel()
-	metrics := collectMetrics(ctx, state)
+	metrics := collectMetrics(ctx, state, c.evidence())
 	record(&c.metrics, metrics, ctx.Err())
 }

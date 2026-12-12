@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"math"
 	"net/http"
 	"net/http/httptest"
@@ -60,9 +61,9 @@ func TestTimedOutMetricsRefreshKeepsPreviousSnapshot(t *testing.T) {
 
 func TestManagementHealthReportsUnresolvedEvents(t *testing.T) {
 	t.Parallel()
-	snapshot := &health{requestMetadataHealth: requestMetadataHealth{RequestMetadataGatewayUnresolvedLowerBound: 7}}
-	if got := healthResponse(snapshot).RequestMetadataGatewayUnresolvedEventLowerBound; got != snapshot.RequestMetadataGatewayUnresolvedLowerBound {
-		t.Errorf("management reported %d unresolved events, snapshot reported %d", got, snapshot.RequestMetadataGatewayUnresolvedLowerBound)
+	snapshot := &health{requestMetadataHealth: requestMetadataHealth{RequestMetadataGatewayUnresolvedLowerBound: new(int64(7))}}
+	if got := healthResponse(snapshot).RequestMetadataGatewayUnresolvedEventLowerBound.MustGet(); got != *snapshot.RequestMetadataGatewayUnresolvedLowerBound {
+		t.Errorf("management reported %d unresolved events, snapshot reported %d", got, *snapshot.RequestMetadataGatewayUnresolvedLowerBound)
 	}
 }
 
@@ -267,5 +268,77 @@ func verifyDurationSamples(t *testing.T, data []byte) {
 	}
 	if samples != 6 {
 		t.Fatalf("got %d protobuf duration samples, want three per route", samples)
+	}
+}
+
+type reachableStore struct{ timedOutMetricsSource }
+
+func (reachableStore) Ping(context.Context) error { return nil }
+
+type testRuntime struct{ RuntimeProbe }
+
+func (r testRuntime) Probe() RuntimeProbe { return r.RuntimeProbe }
+func (testRuntime) HasHardLimits() bool   { return false }
+
+func TestReadinessWithUnavailableDiagnostics(t *testing.T) {
+	t.Parallel()
+	generation := int64(42)
+	store := reachableStore{}
+	for _, tc := range []struct {
+		name       string
+		runtime    RuntimeProbe
+		wantStatus int
+		wantMetric string
+	}{
+		{"serving", RuntimeProbe{Generation: &generation, AllTransports: true}, http.StatusOK, "1"},
+		{"missing release", RuntimeProbe{AllTransports: true}, http.StatusServiceUnavailable, "0"},
+		{"stale authority", RuntimeProbe{Generation: &generation, AuthorityStale: true, AllTransports: true}, http.StatusServiceUnavailable, "0"},
+		{"unusable transport", RuntimeProbe{Generation: &generation}, http.StatusServiceUnavailable, "0"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cache := NewCache()
+			sources := &Sources{Store: store, Media: store, Runtime: testRuntime{tc.runtime}, ServesGateway: true, Limiter: store}
+			cache.refreshDiagnostics(t.Context(), sources)
+			cache.refreshReadiness(t.Context(), sources, slog.New(slog.DiscardHandler))
+			handler, err := NewHandler(cache)
+			if err != nil {
+				t.Fatal(err)
+			}
+			mux := handler.ServeMux()
+			w := httptest.NewRecorder()
+			mux.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/health/ready", nil))
+			if w.Code != tc.wantStatus {
+				t.Fatalf("readiness %d, %s", w.Code, w.Body)
+			}
+			metrics := httptest.NewRecorder()
+			mux.ServeHTTP(metrics, httptest.NewRequest(http.MethodGet, "/metrics", nil))
+			if !strings.Contains(metrics.Body.String(), "olp_ready "+tc.wantMetric+"\n") {
+				t.Errorf("olp_ready disagrees with HTTP %d", w.Code)
+			}
+			if w.Code != http.StatusOK {
+				return
+			}
+			management, err := json.Marshal(healthResponse(cache.readinessSnapshot().Value))
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, data := range [][]byte{w.Body.Bytes(), management} {
+				var body map[string]json.RawMessage
+				if err := json.Unmarshal(data, &body); err != nil {
+					t.Fatal(err)
+				}
+				for key, want := range map[string]string{
+					"status": `"degraded"`, "database": `"ok"`, "limits": `"ok"`, "media_reconciliation": `"unknown"`,
+					"request_metadata_consumer": `"unknown"`, "asynchronous_plane": `"unknown"`, "asynchronous_plane_drained": "false",
+					"request_metadata_complete": "false", "media_reconciliation_pending": "null", "worker_tasks_stale": "null",
+					"request_metadata_consumer_pending_events": "null", "request_metadata_gateway_unresolved_epochs": "null",
+					"request_metadata_recovered_events_total": "null",
+				} {
+					if string(body[key]) != want {
+						t.Errorf("%s got %s, want %s", key, body[key], want)
+					}
+				}
+			}
+		})
 	}
 }

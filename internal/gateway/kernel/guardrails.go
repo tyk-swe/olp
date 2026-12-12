@@ -2,336 +2,82 @@ package kernel
 
 import (
 	"context"
-	"errors"
 	"net/http"
-	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/tyk-swe/olp/internal/domain/guardrail"
 	"github.com/tyk-swe/olp/internal/domain/oif"
-	"github.com/tyk-swe/olp/internal/domain/operations"
-	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
-	"github.com/tyk-swe/olp/internal/gateway/guardstream"
+	"github.com/tyk-swe/olp/internal/gateway/guardeval"
+	"github.com/tyk-swe/olp/internal/gateway/refs"
 	"github.com/tyk-swe/olp/internal/guardrails"
-	"github.com/tyk-swe/olp/internal/platform/egress"
-	"github.com/tyk-swe/olp/internal/platform/panics"
-	"github.com/tyk-swe/olp/internal/resources"
 	"github.com/tyk-swe/olp/internal/routing"
 )
 
-var errGuardrailCredentials = errors.New("guardrail credentials unavailable")
-
-func guardrailRunner(deps Dependencies) func(guardrails.Caller) guardrails.Evaluator {
-	if deps.Guardrails != nil {
-		return deps.Guardrails
-	}
-	runner := &guardrails.ExternalRunner{Egress: *deps.Egress, Clients: egress.NewConnectionClientCache(128)}
-	return runner.For
-}
-
 func (s *Server) boundGuardrails(x *Call, engine *guardrails.Engine) *guardrails.Engine {
-	return engine.Bind(s.deps.Guardrails(guardrails.Caller{
-		Credential: func(_ context.Context, id string) ([]byte, error) {
-			if x.request.release == nil {
-				return nil, errGuardrailCredentials
-			}
-			secret, ok := x.request.release.Credential(id)
-			if !ok {
-				return nil, errGuardrailCredentials
-			}
-			return secret, nil
-		},
-		Model: func(ctx context.Context, d guardrails.Revision, spec guardrails.ModelSpec, e guardrails.Evaluation) (guardrails.Verdict, error) {
+	if engine == nil {
+		return nil
+	}
+	return s.guards.Bind(&x.guard, engine, x.request.release,
+		func(ctx context.Context, d guardrails.Revision, spec guardrails.ModelSpec, e guardrails.Evaluation) (guardrails.Verdict, error) {
 			return s.modelGuardrail(ctx, x, d, spec, e)
-		},
-		Plugin: s.pluginGuardrail,
-	}))
+		})
 }
 
 func (s *Server) bindGuardrails(ctx context.Context, x *Call) *fault.Error {
-	x.guard.metadata = x.request.guardrailMetadata
-	x.guard.engine = s.boundGuardrails(x, x.Snapshot().GuardrailEngine(x.Route.Slug, x.keyID))
-	if x.internalModel {
-		x.guard.engine = x.guard.engine.WithoutModelGuardrails()
-	}
-	if x.guard.engine == nil {
+	engine := s.boundGuardrails(x, x.Snapshot().GuardrailEngine(x.Route.Slug, x.keyID))
+	if engine == nil {
+		x.guard.Engine = nil
 		return nil
-	}
-	// Unary operation codecs expose inspection text but cannot apply rewritten
-	// segments to their typed request and result documents.
-	if x.unary != nil {
-		if err := x.guard.engine.ValidateRewrites(); err != nil {
-			return fault.Guardrail(err)
-		}
-	}
-	x.guard.ctx = ctx
-	if x.guard.masks == nil {
-		x.guard.masks = &guardrails.Masking{}
 	}
 	// Retained content is read directly from the provider, outside this
 	// request's output inspection and masking lifetime.
-	retainsOutput := x.providerState && (responseStoreRequested(x.generation.parsed) || backgroundResponseRequested(x.generation.parsed))
+	retainsOutput := x.providerState && (refs.StoreRequested(x.generation.parsed) || refs.BackgroundRequested(x.generation.parsed))
 	opaqueInput := false
 	if x.generation.resources != nil {
-		for _, resource := range x.generation.resources.bound {
-			if resource == nil {
-				continue
-			}
-			if resource.Kind == "conversation" {
-				retainsOutput = true
-			}
-			// Prior Responses retain their existing continuation contract.
-			// Newly supplied provider resources have no content inspection path.
-			if resource.Kind != resources.KindResponse && resource.Kind != resources.KindStrictResponse {
-				opaqueInput = true
-			}
-		}
+		retainsOutput = retainsOutput || x.generation.resources.Conversation
+		opaqueInput = x.generation.resources.OpaqueInput
 	}
-	if opaqueInput {
-		for _, phase := range []guardrail.Phase{guardrail.Input, guardrail.InputParallel} {
-			result, err := x.guard.engine.Unavailable(phase)
-			x.guard.record(result.Decisions)
-			if err != nil {
-				return fault.Guardrail(err)
-			}
-		}
-	}
-	if retainsOutput {
-		if err := x.guard.engine.ValidateRetainedOutput(); err != nil {
-			return fault.Guardrail(err)
-		}
-	}
-	if x.generation.parsed != nil && x.generation.parsed.Stream {
-		if err := x.guardrailStreamSurface(x.generation.parsed.OIF().Document()); err != nil {
-			return fault.Guardrail(err)
-		}
-		if err := x.guard.engine.ValidateStream(x.Snapshot().GuardrailWindow()); err != nil {
-			return fault.Guardrail(err)
-		}
-	}
-	return nil
-}
-
-func (x *Call) guardrailStreamSurface(document oif.Document) error {
-	if x.family == wire.Completions && (x.guard.engine.HasAction(guardrail.Output, guardrail.Block) || x.guard.engine.HasAction(guardrail.Output, guardrail.Redact) || x.guard.engine.HasAction(guardrail.Input, guardrail.Mask)) {
-		if value, ok := document.Root().Lookup("logprobs"); ok && value.Kind() != oif.Null {
-			return guardrails.ErrSurface
-		}
-	}
-	if (x.family == wire.Chat || x.family == wire.Completions) && x.generation.parsed != nil && x.generation.parsed.Stream &&
-		(x.guard.engine.HasPhase(guardrail.OutputStream) || x.guard.engine.HasAction(guardrail.Input, guardrail.Mask)) {
-		// Log-probability alternatives and their byte encodings are separate
-		// output surfaces that cannot share the content delta's stream window.
-		if value, ok := document.Root().Lookup("logprobs"); ok && (value.Raw() == "true" || x.family == wire.Completions && value.Kind() != oif.Null) {
-			return guardrails.ErrSurface
-		}
-	}
-	return nil
-}
-
-func (x *Call) guardrailStream(translated bool) (*guardstream.Stream, error) {
-	return guardstream.New(guardstream.Config{
-		Engine: x.guard.engine, Masks: x.guard.masks, Input: x.guard.input,
-		RequestID: x.request.accountingID(), Route: x.Route.Slug, InternalModel: x.internalModel,
-		Family: x.family, Window: x.Snapshot().GuardrailWindow(), Strict: x.Strict(), Translated: translated,
-		ToolContext: x.guard.ctx, Record: x.guard.record,
+	return x.inspection().Begin(ctx, engine, guardeval.Surface{
+		Unary: x.unary != nil, RetainsOutput: retainsOutput, OpaqueInput: opaqueInput,
+		Request: x.generation.parsed, Window: x.Snapshot().GuardrailWindow(),
 	})
 }
 
-type guardrailInput struct {
-	document  oif.Document
-	segments  []guardrails.Segment
-	decisions []guardrail.Evidence
+func (x *Call) inspection() guardeval.Inspection {
+	return guardeval.Inspection{
+		State: &x.guard, RequestID: x.request.accountingID(), Route: x.Route.Slug,
+		Family: x.family, InternalModel: x.internalModel, Streaming: x.generation.parsed != nil && x.generation.parsed.Stream,
+	}
 }
 
-func (x *Call) inspectGuardrailInputWithRecovery(ctx context.Context, document oif.Document, recoverable bool) (oif.Document, []guardrails.Segment, error) {
-	result, err := x.evaluateGuardrailInput(ctx, document, recoverable)
-	x.guard.record(result.decisions)
-	return result.document, result.segments, err
+func (x *Call) evaluateGuardrailInput(ctx context.Context, document oif.Document, recoverable bool) (guardeval.Input, error) {
+	recovery := recoverable && x.workflow != nil
+	input, err := x.inspection().InspectInput(ctx, document, recovery, x.workflowRecovery.Calls)
+	if recovery && len(input.Recovery) > 0 {
+		x.workflowRecovery.Segments = input.Recovery
+	}
+	return input, err
 }
 
-func (x *Call) evaluateGuardrailInput(ctx context.Context, document oif.Document, recoverable bool) (guardrailInput, error) {
-	// Effective provider defaults may enable an unsupported stream surface.
-	if err := x.guardrailStreamSurface(document); err != nil {
-		return guardrailInput{document: document}, err
-	}
-	surface, err := guardrails.NativeSurface(document, false)
-	if err != nil {
-		result, e := x.guard.engine.Unavailable()
-		return guardrailInput{document: document, decisions: result.Decisions}, e
-	}
-	evaluation := guardrails.Evaluation{RequestID: x.request.accountingID(), Route: x.Route.Slug, Phase: guardrail.Input, Segments: surface.Segments, InternalModel: x.internalModel, WorkflowRecovery: recoverable && x.workflow != nil}
-	evaluation.CompressionExemptIDs = slices.Collect(func(yield func(string) bool) {
-		for _, segment := range surface.Segments {
-			if segment.Kind == guardrails.ToolResult && slices.Contains(x.workflowRecovery.Calls, segment.ToolCallID) && !yield(segment.ID) {
-				return
-			}
-		}
-	})
-	result, err := x.guard.engine.Evaluate(ctx, evaluation, x.guard.masks)
-	if recoverable && x.workflow != nil && len(result.Recovery) > 0 {
-		x.workflowRecovery.Segments = result.Recovery
-	}
-	if err != nil {
-		return guardrailInput{document: document, segments: result.Segments, decisions: result.Decisions}, err
-	}
-	if result.Changed {
-		document, err = surface.Apply(result.Segments)
-	}
-	return guardrailInput{document: document, segments: result.Segments, decisions: result.Decisions}, err
-}
-
-func (x *Call) inspectOperationInput(texts []operations.Text) ([]guardrail.Evidence, error) {
-	segments := make([]guardrails.Segment, len(texts))
-	for i, t := range texts {
-		segments[i] = guardrails.Segment{ID: "s" + strconv.Itoa(i), Text: t.Value}
-	}
-	result, err := x.guard.engine.Evaluate(x.guard.ctx, guardrails.Evaluation{RequestID: x.request.accountingID(), Route: x.Route.Slug, Phase: guardrail.Input, Segments: segments, InternalModel: x.internalModel}, x.guard.masks)
-	x.guard.input = segments
-	return result.Decisions, err
-}
-
-func (x *Call) inspectOperationOutput(texts []operations.Text) error {
-	segments := make([]guardrails.Segment, len(texts))
-	for i, text := range texts {
-		segments[i] = guardrails.Segment{ID: "s" + strconv.Itoa(i), Text: text.Value}
-	}
-	result, err := x.guard.engine.Evaluate(x.guard.ctx, guardrails.Evaluation{RequestID: x.request.accountingID(), Route: x.Route.Slug, Phase: guardrail.Output, Segments: segments, InternalModel: x.internalModel}, nil)
-	x.guard.record(result.Decisions)
-	return err
-}
-
-func (x *Call) inspectGuardrailOutput(body []byte) ([]byte, error) {
-	if !x.guard.engine.HasPhase(guardrail.Output) && !x.guard.engine.HasAction(guardrail.Input, guardrail.Mask) {
-		return body, nil
-	}
-	doc, err := oif.ParseJSON(body, oif.Limits{MaxBytes: guardrails.MaxContentBytes})
-	if err != nil {
-		return body, guardrails.ErrSurface
-	}
-	if x.family == wire.Completions {
-		choices, _ := doc.Root().Lookup("choices")
-		for _, choice := range choices.Elements() {
-			if value, ok := choice.Lookup("logprobs"); ok && value.Kind() != oif.Null {
-				result, err := x.guard.engine.Unavailable(guardrail.Output)
-				x.guard.record(result.Decisions)
-				if err != nil {
-					return body, err
-				}
-				if x.guard.engine.HasAction(guardrail.Input, guardrail.Mask) {
-					return body, guardrails.ErrSurface
-				}
-			}
-		}
-	}
-	surface, err := guardrails.NativeSurface(doc, true)
-	if err != nil {
-		result, e := x.guard.engine.Unavailable(guardrail.Output)
-		x.guard.record(result.Decisions)
-		return body, e
-	}
-	changed := false
-	segments := slices.Clone(surface.Segments)
-	for i := range segments {
-		value := x.guard.masks.Restore(segments[i].Text)
-		if value != segments[i].Text {
-			segments[i].Text = value
-			changed = true
-		}
-	}
-	result, err := x.guard.engine.Evaluate(x.guard.ctx, guardrails.Evaluation{RequestID: x.request.accountingID(), Route: x.Route.Slug, Phase: guardrail.Output, Segments: slices.Concat(segments, guardrails.InputProvenance(x.guard.input)), InternalModel: x.internalModel}, x.guard.masks)
-	x.guard.record(result.Decisions)
-	if err != nil {
-		return body, err
-	}
-	if result.Changed || changed {
-		out, err := surface.Apply(result.Segments[:len(surface.Segments)])
-		if err != nil {
-			return body, err
-		}
-		return out.Bytes(), nil
-	}
-	return body, nil
-}
-
-// parallelGuardrail owns its result channel until it joins, including when an
-// upstream returns before the detector. No goroutine mutates request evidence.
-type parallelGuardrail struct {
-	result   chan guardrailResult
-	cancel   context.CancelFunc
-	finished bool
-	err      error
-}
-
-type guardrailResult struct {
-	result guardrails.Result
-	err    error
-}
-
-func (s *Server) startParallel(ctx context.Context, x *Call, cancelUpstream context.CancelFunc) *parallelGuardrail {
-	if !x.guard.engine.HasPhase(guardrail.InputParallel) {
+func (s *Server) startParallel(ctx context.Context, x *Call, cancelUpstream context.CancelFunc) *guardeval.Parallel {
+	if !x.guard.Engine.HasPhase(guardrail.InputParallel) || x.cache.CheckedParallel(x.guard.Engine, x.guard.Input) {
 		return nil
 	}
-	if x.cache.CheckedParallel(x.guard.engine, x.guard.input) {
-		return nil
-	}
-	evalctx, cancel := context.WithCancel(ctx)
-	p := &parallelGuardrail{result: make(chan guardrailResult, 1), cancel: cancel}
-	request := guardrails.Evaluation{RequestID: x.request.accountingID(), Route: x.Route.Slug, Phase: guardrail.InputParallel, Segments: slices.Clone(x.guard.input), InternalModel: x.internalModel}
-	go func() {
-		defer panics.Recover(s.Log, "parallel guardrail", func(err error) {
-			p.result <- guardrailResult{err: err}
-			cancelUpstream()
-		})
-		result, err := x.guard.engine.Evaluate(evalctx, request, nil)
-		p.result <- guardrailResult{result, err}
-		if err != nil {
-			cancelUpstream()
-		}
-	}()
-	return p
-}
-
-func (p *parallelGuardrail) join(x *Call, wait bool) error {
-	if p == nil || p.finished {
-		return nilIfParallel(p)
-	}
-	var result guardrailResult
-	if wait {
-		result = <-p.result
-	} else {
-		select {
-		case result = <-p.result:
-		default:
-			return nil
-		}
-	}
-	p.finished = true
-	p.err = result.err
-	x.guard.record(result.result.Decisions)
-	return p.err
-}
-
-func nilIfParallel(p *parallelGuardrail) error {
-	if p == nil {
-		return nil
-	}
-	return p.err
+	return x.inspection().StartParallel(ctx, s.Log, cancelUpstream)
 }
 
 func (x *Call) guardrailHeaders(h http.Header, streamed, trailers bool) {
-	if x.guard.engine == nil {
+	if x.guard.Engine == nil {
 		return
 	}
-	if !x.guard.metadata && !x.responseMetadata {
+	if !x.request.guardrailMetadata && !x.responseMetadata {
 		return
 	}
 	if streamed && !trailers {
 		h.Add("Trailer", "X-OLP-Guardrails")
 	}
-	decisions := x.guard.evidence()
+	decisions := x.guard.Evidence()
 	values := []string{}
 	for _, d := range decisions {
 		if d.Outcome != guardrail.Passed && d.Outcome != guardrail.Skipped {
@@ -352,10 +98,9 @@ func (x *Call) guardrailHeaders(h http.Header, streamed, trailers bool) {
 
 func (x *Call) GuardrailSurfaceGate(route *routing.Route) *fault.Error {
 	if engine := x.Snapshot().GuardrailEngine(route.Slug, x.keyID); engine != nil {
-		x.guard.engine = engine
-		x.guard.metadata = x.request.guardrailMetadata
+		x.guard.Engine = engine
 		result, err := engine.Unavailable()
-		x.guard.record(result.Decisions)
+		x.guard.Record(result.Decisions)
 		if err != nil {
 			return fault.Guardrail(err)
 		}

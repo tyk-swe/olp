@@ -8,44 +8,43 @@ import (
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/projects"
 	"github.com/tyk-swe/olp/internal/promotion"
+	"github.com/tyk-swe/olp/internal/release"
 )
 
 func Applier(desired []Project) promotion.Applier {
-	place := PlacementApplier(desired)
-	return func(ctx context.Context, tx pgx.Tx, p authz.Principal) error {
-		if err := place(ctx, tx, p); err != nil {
-			return err
+	return func(ctx context.Context, tx pgx.Tx, p authz.Principal) (release.Changes, error) {
+		placement, err := PlacementApplier(desired)(ctx, tx, p)
+		if err != nil {
+			return release.Changes{}, err
 		}
 		directory, err := ReadDirectory(ctx, tx)
 		if err != nil {
-			return err
+			return release.Changes{}, err
 		}
-		return PolicyApplier(desired, directory)(ctx, tx, p)
+		policies, err := PolicyApplier(desired, directory)(ctx, tx, p)
+		return placement.Merge(policies), err
 	}
 }
 
 func PlacementApplier(desired []Project) promotion.Applier {
-	return func(ctx context.Context, tx pgx.Tx, p authz.Principal) error {
+	return func(ctx context.Context, tx pgx.Tx, p authz.Principal) (release.Changes, error) {
 		current, err := Read(ctx, tx)
 		if err != nil {
-			return err
+			return release.Changes{}, err
 		}
-		return promotion.Every(desired, func(project Project) error { return ensure(ctx, tx, p, project, current) })
+		changed, err := promotion.ApplyEach(desired, func(project Project) (bool, error) { return ensure(ctx, tx, p, project, current) })
+		return release.Changes{Authority: changed, Snapshot: changed}, err
 	}
 }
 
 func PolicyApplier(desired []Project, directory promotion.Directory) promotion.Applier {
-	return func(ctx context.Context, tx pgx.Tx, p authz.Principal) error {
+	return func(ctx context.Context, tx pgx.Tx, p authz.Principal) (release.Changes, error) {
 		imported, err := imports(desired, directory)
 		if err != nil {
-			return err
+			return release.Changes{}, err
 		}
 		changed, err := projects.ApplyPolicies(ctx, tx, p, imported)
-		if err != nil || !changed {
-			return err
-		}
-		_, err = database.AdvanceAuthority(ctx, tx)
-		return err
+		return release.Changes{Authority: changed}, err
 	}
 }
 
@@ -59,13 +58,13 @@ func imports(desired []Project, directory promotion.Directory) ([]projects.Polic
 	})
 }
 
-func ensure(ctx context.Context, tx pgx.Tx, p authz.Principal, project Project, state State) error {
+func ensure(ctx context.Context, tx pgx.Tx, p authz.Principal, project Project, state State) (bool, error) {
 	current, ok := state.Project(project.Name)
 	if !ok {
-		return create(ctx, tx, p, project)
+		return project.Organization != nil, create(ctx, tx, p, project)
 	}
 	if project.Organization == nil {
-		return nil
+		return false, nil
 	}
 	return assign(ctx, tx, p, current.ID, *project.Organization)
 }
@@ -95,25 +94,25 @@ func createIn(ctx context.Context, tx pgx.Tx, p authz.Principal, name *string) (
 	return &id, nil
 }
 
-func assign(ctx context.Context, tx pgx.Tx, p authz.Principal, project, organizationName string) error {
+func assign(ctx context.Context, tx pgx.Tx, p authz.Principal, project, organizationName string) (bool, error) {
 	organization, err := organizationID(ctx, tx, organizationName)
 	if err != nil {
-		return err
+		return false, err
 	}
 	current, err := projects.LockProjectOrganization(ctx, tx, project)
 	if err != nil {
-		return err
+		return false, err
 	}
 	if current != nil && *current == organization {
-		return nil
+		return false, nil
 	}
 	if current != nil {
-		return organizationImmutable()
+		return false, organizationImmutable()
 	}
 	if err := p.Authorize(authz.Access); err != nil {
-		return err
+		return false, err
 	}
-	return projects.AssignOrganization(ctx, tx, project, organization)
+	return true, projects.AssignOrganization(ctx, tx, project, organization)
 }
 
 func organizationID(ctx context.Context, q database.Queryer, name string) (string, error) {

@@ -19,10 +19,6 @@ import (
 
 	"github.com/aws/aws-sdk-go-v2/aws/protocol/eventstream"
 	"github.com/google/uuid"
-	"go.opentelemetry.io/otel/attribute"
-	sdktrace "go.opentelemetry.io/otel/sdk/trace"
-	"go.opentelemetry.io/otel/sdk/trace/tracetest"
-
 	"github.com/tyk-swe/olp/internal/cache"
 	"github.com/tyk-swe/olp/internal/connectors"
 	cachepolicy "github.com/tyk-swe/olp/internal/domain/cache"
@@ -41,6 +37,9 @@ import (
 	"github.com/tyk-swe/olp/internal/usage/rates"
 	"github.com/tyk-swe/olp/internal/usage/signals"
 	"github.com/tyk-swe/olp/tests/fixtures"
+	"go.opentelemetry.io/otel/attribute"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 )
 
 // streamedItem is the output item the streaming-only upstream completes.
@@ -133,7 +132,7 @@ func enableTestCache(t *testing.T, h *harness) (*harness, *cacheMemory) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h.gateway.deps.Cache = respcache.New(&cache.Store{Client: m, Keys: keys, Auth: secrets.NewAuthKey(bytes.Repeat([]byte{2}, 32), "test"), Installation: "test"})
+	h.gateway.cache = respcache.New(&cache.Store{Client: m, Keys: keys, Auth: secrets.NewAuthKey(bytes.Repeat([]byte{2}, 32), "test"), Installation: "test"})
 	h.republish(func(s *routing.Snapshot, _, _ routing.Provider) {
 		r := s.Routes[routeSlug]
 		r.Cache = &cachepolicy.Policy{Mode: "exact"}
@@ -273,13 +272,23 @@ func TestResponseCacheUnaryReplayControlsAndOutage(t *testing.T) {
 }
 
 func TestOverlapObservationCountsAdmittedCacheHits(t *testing.T) {
-	h, _ := cacheHarness(t)
 	const oldKey = "olp_dummy_old"
 	const oldLookup = "dummy"
 	before := time.Now().UTC()
 	var clock atomic.Int64
 	clock.Store(before.UnixNano())
-	h.gateway.Now = func() time.Time { return time.Unix(0, clock.Load()).UTC() }
+	type observation struct {
+		key, lookup string
+		at          time.Time
+	}
+	observations := make(chan observation, 4)
+	observe := func(id string, overlap authority.SecretOverlap, at time.Time) {
+		observations <- observation{key: id, lookup: overlap.LookupID, at: at}
+	}
+	h, _ := enableTestCache(t, newHarness(t, Config{}, Options{
+		Now:            func() time.Time { return time.Unix(0, clock.Load()).UTC() },
+		ObserveOverlap: observe,
+	}))
 
 	h.rt.mu.Lock()
 	current := h.rt.keys[fullKey]
@@ -289,14 +298,6 @@ func TestOverlapObservationCountsAdmittedCacheHits(t *testing.T) {
 	h.rt.keys[oldKey] = previous
 	h.rt.mu.Unlock()
 
-	type observation struct {
-		key, lookup string
-		at          time.Time
-	}
-	observations := make(chan observation, 4)
-	h.gateway.deps.ObserveOverlap = func(id string, overlap authority.SecretOverlap, at time.Time) {
-		observations <- observation{key: id, lookup: overlap.LookupID, at: at}
-	}
 	for _, tc := range []struct {
 		key   string
 		model string
@@ -357,7 +358,7 @@ func TestResponseCacheReplayDoesNotMirror(t *testing.T) {
 
 func TestCallerOptOutWinsWhenNoCacheBackendIsConfigured(t *testing.T) {
 	h, _ := cacheHarness(t)
-	h.gateway.deps.Cache = nil
+	h.gateway.cache = nil
 	body := []byte(`{"model":"` + routeSlug + `","messages":[{"role":"user","content":"hello"}]}`)
 	for i, tc := range []struct {
 		control string
@@ -784,9 +785,9 @@ func TestACacheHitReportsTheSpendItAvoidedAndCountsAgainstBudgetsOnlyWhenTheRout
 	callers := cacheCallers{t: t, h: h}
 	var kind string
 	h.republish(func(_ *routing.Snapshot, a, _ routing.Provider) { kind = string(a.Kind) })
-	h.rt.inputs = &signals.Inputs{RefreshedAt: time.Now(), Prices: []rates.RoutingPrice{
+	h.rt.inputs = signals.New(signals.Data{RefreshedAt: time.Now(), Prices: []rates.RoutingPrice{
 		*rates.NewRoutingPrice(rates.RoutingPrice{Price: rates.Price{ProviderKind: kind, Model: modelA, Operation: "generation", TokenRates: rates.TokenRates{InputPerMillion: new("1000000"), OutputPerMillion: new("2000000")}, Currency: "USD"}}),
-	}}
+	}})
 	body := `{"model":"` + routeSlug + `","messages":[{"role":"user","content":"hello"}]}`
 	hit := func(policy cachepolicy.Policy) *usage.CacheEvidence {
 		t.Helper()

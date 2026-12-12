@@ -1,11 +1,11 @@
 package attachment
 
 import (
+	"fmt"
 	"net/http"
 	"slices"
 
 	"github.com/jackc/pgx/v5"
-
 	"github.com/tyk-swe/olp/internal/access"
 	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/access/httpkit"
@@ -50,7 +50,7 @@ func (a *API) attach(r *http.Request, _ authz.Principal) (httpkit.Reply, error) 
 		return httpkit.Reply{}, err
 	}
 	ctx := r.Context()
-	return access.Mutate(a.server, r, placement, func(tx pgx.Tx, p authz.Principal) (target, error) {
+	return access.Mutate(a.server, r, access.Create("guardrail_attachments", nil, fmt.Sprintf("%s:%s:%d", placement.Scope, placement.ScopeID, placement.Order)).Publish(), placement, func(tx pgx.Tx, p authz.Principal) (target, error) {
 		t, err := locate(ctx, tx, placement)
 		if err != nil {
 			return target{}, err
@@ -91,7 +91,7 @@ func (a *API) replace(r *http.Request, _ authz.Principal) (httpkit.Reply, error)
 		target
 		etag string
 	}
-	return access.Mutate(a.server, r, in, func(tx pgx.Tx, p authz.Principal) (locked, error) {
+	return access.Mutate(a.server, r, access.Row("guardrail_attachments", id).Publish(), in, func(tx pgx.Tx, p authz.Principal) (locked, error) {
 		t, etag, err := lock(ctx, tx, id)
 		if err != nil {
 			return locked{}, err
@@ -126,7 +126,7 @@ func (a *API) detach(r *http.Request, _ authz.Principal) (httpkit.Reply, error) 
 		return httpkit.Reply{}, err
 	}
 	ctx := r.Context()
-	return access.Remove(a.server, r, id, func(tx pgx.Tx, p authz.Principal) (string, error) {
+	return access.Remove(a.server, r, access.Row("guardrail_attachments", id).Publish(), id, func(tx pgx.Tx, p authz.Principal) (string, error) {
 		t, etag, err := lock(ctx, tx, id)
 		if err != nil {
 			return "", err

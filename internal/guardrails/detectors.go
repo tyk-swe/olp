@@ -16,7 +16,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
-
 	"github.com/tyk-swe/olp/internal/domain/guardrail"
 )
 
@@ -68,7 +67,7 @@ func (p *patternDetector) width() int { return p.maxWidth }
 
 func compileRegex(raw json.RawMessage) (*patternDetector, error) {
 	var config regexConfig
-	if err := decodeConfig(raw, &config); err != nil {
+	if err := DecodeConfig(raw, &config); err != nil {
 		return nil, err
 	}
 	if len(config.Rules) > maxPatternRules {
@@ -80,7 +79,7 @@ func compileRegex(raw json.RawMessage) (*patternDetector, error) {
 func compileEntities(available map[string]entityTemplate) func(json.RawMessage) (*patternDetector, error) {
 	return func(raw json.RawMessage) (*patternDetector, error) {
 		var config entityConfig
-		if err := decodeConfig(raw, &config); err != nil {
+		if err := DecodeConfig(raw, &config); err != nil {
 			return nil, err
 		}
 		categories := config.Categories
@@ -110,7 +109,7 @@ func compileEntities(available map[string]entityTemplate) func(json.RawMessage) 
 
 func compileSchemaDetector(raw json.RawMessage) (*schemaDetector, error) {
 	var config schemaConfig
-	if err := decodeConfig(raw, &config); err != nil {
+	if err := DecodeConfig(raw, &config); err != nil {
 		return nil, err
 	}
 	schema, err := compileSchema(config.Schema)
@@ -122,7 +121,7 @@ func compileSchemaDetector(raw json.RawMessage) (*schemaDetector, error) {
 
 func compileTools(raw json.RawMessage) (*toolsDetector, error) {
 	var config toolsConfig
-	if err := decodeConfig(raw, &config); err != nil {
+	if err := DecodeConfig(raw, &config); err != nil {
 		return nil, err
 	}
 	if len(config.Allow)+len(config.Deny)+len(config.Privileged)+len(config.Untrusted) > 256 || len(config.Schemas) > 128 {
@@ -254,7 +253,7 @@ func (r entityPattern) matches(text string) ([][]int, error) {
 	}
 	matches := r.re.FindAllStringIndex(text, MaxFindings+1)
 	if len(matches) > MaxFindings {
-		return nil, errEvaluation
+		return nil, ErrEvaluation
 	}
 	if r.check != nil {
 		return slices.DeleteFunc(matches, func(span []int) bool { return !r.check(text[span[0]:span[1]]) }), nil
@@ -288,14 +287,14 @@ func (p *patternDetector) detect(ctx context.Context, e Evaluation) (Verdict, er
 				categories = appendCategory(categories, r.category)
 				redactions = append(redactions, Redaction{s.ID, span[0], span[1], r.replacement})
 				if len(redactions) > MaxFindings {
-					return Verdict{}, errEvaluation
+					return Verdict{}, ErrEvaluation
 				}
 			}
 		}
 	}
 	// Detectors can overlap (a national phone number may also be a card). Merge
 	// overlapping spans before applying replacements and retain every category.
-	return redacting(mergeRedactions(redactions), categories...), nil
+	return redacting(MergeRedactions(redactions), categories...), nil
 }
 func appendCategory(categories []string, c string) []string {
 	if !slices.Contains(categories, c) {
@@ -303,7 +302,7 @@ func appendCategory(categories []string, c string) []string {
 	}
 	return categories
 }
-func mergeRedactions(values []Redaction) []Redaction {
+func MergeRedactions(values []Redaction) []Redaction {
 	slices.SortStableFunc(values, func(a, b Redaction) int {
 		if a.Segment != b.Segment {
 			return strings.Compare(a.Segment, b.Segment)

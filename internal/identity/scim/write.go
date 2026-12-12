@@ -16,7 +16,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/ptr"
 	"github.com/tyk-swe/olp/internal/identity"
-	"github.com/tyk-swe/olp/internal/platform/database"
+	"github.com/tyk-swe/olp/internal/release"
 )
 
 type scimUserExtension struct {
@@ -47,7 +47,7 @@ func (s *API) scimWrite(r *http.Request, _ authz.Principal, group bool) (httpkit
 			return httpkit.Reply{}, err
 		}
 	}
-	return access.Transact(s.access, r, access.Unlocked, func(tx pgx.Tx, p authz.Principal, _ struct{}) (httpkit.Reply, access.Event, error) {
+	return access.Transact(s.access, r, scimPlan(r, group, body).ManagedBy("provisioned").Owners().Authority(), access.Unlocked, func(tx pgx.Tx, p authz.Principal, _ struct{}) (httpkit.Reply, access.Event, error) {
 		ctx := r.Context()
 		id, current, err := s.loadSCIMTarget(ctx, r, tx, group)
 		if err != nil {
@@ -136,7 +136,7 @@ func (s *API) finishSCIMWrite(ctx context.Context, tx pgx.Tx, managed []string) 
 	if err = s.ownerCheck(ctx, tx, s.access.LocalLoginDisabled()); err != nil {
 		return err
 	}
-	_, err = database.AdvanceAuthority(ctx, tx)
+	_, err = release.AdvanceAuthority(ctx, tx)
 	return err
 }
 
@@ -469,4 +469,19 @@ UPDATE olp.users u SET role=CASE d.level WHEN 4 THEN 'owner' WHEN 3 THEN 'operat
 		}
 	}
 	return nil
+}
+
+func scimPlan(r *http.Request, group bool, body Document) access.WritePlan {
+	if r.Method == http.MethodPost {
+		if group {
+			name, _ := body["displayName"].(string)
+			return access.Named("scim_groups", nil, name)
+		}
+		email, _ := body["userName"].(string)
+		return access.Named("users", nil, email)
+	}
+	if group {
+		return access.Row("scim_groups", r.PathValue("scim_id"))
+	}
+	return access.User(r.PathValue("scim_id"))
 }

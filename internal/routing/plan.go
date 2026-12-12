@@ -7,6 +7,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/tyk-swe/olp/internal/domain/ptr"
 	"github.com/tyk-swe/olp/internal/usage/rates"
 	"github.com/tyk-swe/olp/internal/usage/signals"
 )
@@ -249,7 +250,7 @@ func Select(s selectionSource, slug, operation, surface, mode string, affinity [
 	if e != nil {
 		return plan, e
 	}
-	plan.Policy = policy
+	plan.Policy = policy.clone()
 	if options.Preferences != nil && options.Preferences.MaxAttempts != nil && *options.Preferences.MaxAttempts > route.MaxAttempts {
 		return plan, unsupportedBudget()
 	}
@@ -330,7 +331,7 @@ func estimatedCost(provider Provider, price *rates.RoutingPrice, discount *rates
 	if provider.CommitmentAt(now) != nil {
 		return estimated
 	}
-	bound, ok := worst(provider, target, price, discount)
+	bound, ok := worst(cloneProvider(provider), cloneTarget(target), clonePrice(price), cloneDiscount(discount))
 	if !ok {
 		return nil
 	}
@@ -343,10 +344,24 @@ func estimatedCost(provider Provider, price *rates.RoutingPrice, discount *rates
 		return nil
 	}
 	estimated.Minimum, estimated.Maximum = floor.String(), bound.Cost.String()
-	estimated.PricedInputTokens, estimated.ReservedOutputTokens = bound.InputTokens, bound.OutputTokens
+	estimated.PricedInputTokens, estimated.ReservedOutputTokens = ptr.Clone(bound.InputTokens), ptr.Clone(bound.OutputTokens)
 	return estimated
 }
 
 func strptr(s string) *string { return &s }
 
 func unsupportedBudget() error { return &SelectionError{Code: "attempt_budget_increase_forbidden"} }
+
+func clonePrice(price *rates.RoutingPrice) *rates.RoutingPrice {
+	if price == nil {
+		return nil
+	}
+	return new(price.Clone())
+}
+
+func cloneDiscount(discount *rates.RoutingDiscount) *rates.RoutingDiscount {
+	if discount == nil {
+		return nil
+	}
+	return new(discount.Clone())
+}

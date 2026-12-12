@@ -15,6 +15,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/protocols/sse"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
+	"github.com/tyk-swe/olp/internal/gateway/refs"
 	"github.com/tyk-swe/olp/internal/resources"
 	"github.com/tyk-swe/olp/internal/usage"
 )
@@ -171,7 +172,7 @@ func (r relay) persist(ctx context.Context, event gemini.InteractionEvent, seen 
 		return bound, nil
 	}
 	object, _ := event.Source.Root().Lookup("interaction")
-	commitCtx, stopCommit := kernel.ResourceCommitContext(ctx)
+	commitCtx, stopCommit := refs.CommitContext(ctx)
 	defer stopCommit()
 	err = r.turn.observeInteraction(commitCtx, r.turn.authority.ID, bound.local.ID, observed, object)
 	return bound, err

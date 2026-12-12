@@ -4,8 +4,8 @@ import (
 	"encoding/json"
 
 	"github.com/tyk-swe/olp/internal/connectors"
+	"github.com/tyk-swe/olp/internal/domain/network"
 	"github.com/tyk-swe/olp/internal/domain/ptr"
-	"github.com/tyk-swe/olp/internal/platform/egress"
 )
 
 type Identity[T string | *string] struct {
@@ -25,7 +25,7 @@ type Identity[T string | *string] struct {
 type Options[T string | *string] struct {
 	TuningDatasetURIPrefixes []string                         `json:"tuning_dataset_uri_prefixes,omitempty"`
 	DocumentURIPrefixes      []string                         `json:"document_uri_prefixes,omitempty"`
-	Network                  *egress.ConnectionOptions        `json:"network,omitempty"`
+	Network                  *network.Options                 `json:"network,omitempty"`
 	SemanticHeaders          map[string]string                `json:"semantic_headers,omitempty" httpwire:"nonnull"`
 	QuerySettings            map[string]string                `json:"query_settings,omitempty" httpwire:"nonnull"`
 	OperationDefaults        map[string]connectors.DefaultSet `json:"operation_defaults,omitempty" httpwire:"nonnull"`

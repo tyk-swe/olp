@@ -9,6 +9,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/gateway/events"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
+	"github.com/tyk-swe/olp/internal/gateway/refs"
 	"github.com/tyk-swe/olp/internal/guardrails"
 	"github.com/tyk-swe/olp/internal/platform/upstream"
 	"github.com/tyk-swe/olp/internal/providers/invoke"
@@ -70,7 +71,7 @@ func (run attemptRun) readContract(plan attemptPlan, native *wire.Completion) (*
 	model, _ := json.Marshal(x.named().Slug)
 	published, err := oif.Apply(source, []oif.Change{{Pointer: "/model", Value: string(model), Origin: oif.IdentityBinding, Reason: "published response model"}})
 	if err != nil {
-		return native, &responseLocalRefusal{cause: err}
+		return native, &refs.LocalRefusal{Cause: err}
 	}
 	native.Body = published.Bytes()
 	return native, nil
@@ -81,14 +82,11 @@ func (run attemptRun) continued(plan attemptPlan, native *wire.Completion) (*wir
 	if !plan.contract.ToolContinuation() {
 		return nil, nil
 	}
-	state, delivery, err := plan.contract.ProjectUnary(native, x.generation.continuation.resource.ID, min(resources.MaxContinuationBytes, int(s.Config.MaxResponseBytes)))
+	state, delivery, err := plan.contract.ProjectUnary(native, x.generation.continuation.ID(), min(resources.MaxContinuationBytes, int(s.Config.MaxResponseBytes)))
 	if err != nil {
 		return nil, err
 	}
-	if err := s.validateToolDelivery(delivery); err != nil {
-		return nil, err
-	}
-	if err := s.commitToolDelivery(run.ctx, x, state, delivery); err != nil {
+	if err := x.generation.continuation.Commit(run.ctx, state, delivery); err != nil {
 		return nil, err
 	}
 	native.Body = delivery.Body
@@ -98,14 +96,14 @@ func (run attemptRun) continued(plan attemptPlan, native *wire.Completion) (*wir
 func (run attemptRun) inspect(sent attemptSent, reply attemptReply, received error) (attemptReply, error) {
 	x := run.x
 	err := received
-	if guardErr := sent.parallel.join(x, true); guardErr != nil {
+	if guardErr := sent.parallel.Join(true); guardErr != nil {
 		err = guardErr
 	}
 	if reply.completion == nil {
 		return reply, err
 	}
-	if err == nil && !x.generation.parsed.Stream && x.guard.engine != nil {
-		reply.completion.Body, err = x.inspectGuardrailOutput(reply.completion.Body)
+	if err == nil && !x.generation.parsed.Stream && x.guard.Engine != nil {
+		reply.completion.Body, err = x.inspection().InspectOutput(reply.completion.Body)
 	}
 	fact, tooLarge := run.recordCompletion(sent.plan, reply)
 	recorded := attemptReply{fact: fact, completion: reply.completion, committed: reply.committed}
@@ -153,7 +151,7 @@ func (run attemptRun) failed(reply attemptReply, status int, err error) (attempt
 			return reply, &attemptEnd{class: st.classify(err, reply.committed), failure: f, delivered: delivered}
 		}
 	}
-	_, localMapping := errors.AsType[*responseLocalRefusal](err)
+	_, localMapping := errors.AsType[*refs.LocalRefusal](err)
 	if localMapping || openai.IsResponseProjectionError(err) {
 		return run.refusedLocally(reply, f)
 	}

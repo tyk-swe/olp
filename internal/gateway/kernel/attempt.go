@@ -11,6 +11,8 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/gateway/events"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
+	"github.com/tyk-swe/olp/internal/gateway/guardeval"
+	"github.com/tyk-swe/olp/internal/gateway/refs"
 	"github.com/tyk-swe/olp/internal/platform/telemetry"
 	"github.com/tyk-swe/olp/internal/platform/upstream"
 	"github.com/tyk-swe/olp/internal/providers/invoke"
@@ -64,7 +66,7 @@ type attemptSent struct {
 	config   connectors.Config
 	fact     events.AttemptFact
 	response *http.Response
-	parallel *parallelGuardrail
+	parallel *guardeval.Parallel
 }
 
 func (sent attemptSent) release() {
@@ -72,7 +74,7 @@ func (sent attemptSent) release() {
 		_ = sent.response.Body.Close()
 	}
 	if sent.parallel != nil {
-		sent.parallel.cancel()
+		sent.parallel.Cancel()
 	}
 }
 
@@ -105,14 +107,13 @@ func (s *Server) attempt(ctx context.Context, x *Call, a routing.Attempt, provid
 }
 
 func (s *Server) newAttemptRun(ctx context.Context, x *Call, a routing.Attempt, provider *routing.Provider, slot routing.Slot, started events.AttemptFact) (attemptRun, events.AttemptFact) {
-	if x.guard.engine != nil {
-		x.guard.ctx = ctx
+	if x.guard.Engine != nil {
+		x.guard.Context = ctx
 	}
 	connector := provider.Connector()
 	fact := started
-	resolved := x.resolvedGenerationResources()
-	conversationBound := resolved["/conversation"] != "" || resolved["/conversation/id"] != ""
-	retained := x.family == wire.Responses && x.providerState && (responseStoreRequested(x.generation.parsed) || conversationBound)
+	conversationBound := x.generation.resources != nil && x.generation.resources.Conversation
+	retained := x.family == wire.Responses && x.providerState && (refs.StoreRequested(x.generation.parsed) || conversationBound)
 	atMostOnce := fact.Interaction != nil || retained
 	state := &attemptState{parent: ctx, classifier: upstream.Classifier{ContextWindow: true, AtMostOnce: atMostOnce, Declared: connector.Classification()}}
 	traced, trace := x.request.trace.Attempt(ctx, string(provider.Kind), a.ProviderRevisionID, a.UpstreamModel)
@@ -147,7 +148,7 @@ func (run attemptRun) finishTrace(fact events.AttemptFact) {
 	run.trace.Finish(fact.Class, fact.Status)
 }
 
-func (run attemptRun) fail(fact events.AttemptFact, parallel *parallelGuardrail, end *attemptEnd) (events.AttemptFact, *wire.Completion, *AttemptFailure) {
+func (run attemptRun) fail(fact events.AttemptFact, parallel *guardeval.Parallel, end *attemptEnd) (events.AttemptFact, *wire.Completion, *AttemptFailure) {
 	f := run.failure(fact, parallel, end)
 	failed := fact
 	if failed.Interaction != nil {
@@ -173,7 +174,7 @@ func (run attemptRun) fail(fact events.AttemptFact, parallel *parallelGuardrail,
 	return failed, nil, f
 }
 
-func (run attemptRun) failure(fact events.AttemptFact, parallel *parallelGuardrail, end *attemptEnd) *AttemptFailure {
+func (run attemptRun) failure(fact events.AttemptFact, parallel *guardeval.Parallel, end *attemptEnd) *AttemptFailure {
 	x, st := run.x, run.state
 	f := AttemptFailure{class: end.class}
 	if end.failure != nil {
@@ -181,7 +182,7 @@ func (run attemptRun) failure(fact events.AttemptFact, parallel *parallelGuardra
 		f.class = end.class
 	}
 	if parallel != nil {
-		if guardErr := parallel.join(x, true); guardErr != nil {
+		if guardErr := parallel.Join(true); guardErr != nil {
 			f.class, f.policyCode, f.noRetry, f.overall = classPolicy, fault.Guardrail(guardErr).Code, true, true
 		}
 	}
@@ -189,11 +190,7 @@ func (run attemptRun) failure(fact events.AttemptFact, parallel *parallelGuardra
 	f.credentialRefused = st.credentialRefused
 	f.Acceptance = st.evidence().Acceptance()
 	f.accepted = st.accepted
-	if x.generation.continuation != nil && x.generation.continuation.resource != nil {
-		cleanup, cancel := context.WithTimeout(context.WithoutCancel(run.ctx), 2*time.Second)
-		_ = run.server.deps.Contracts.MarkUnknown(cleanup, x.generation.continuation.resource)
-		cancel()
-	}
+	x.generation.continuation.MarkUnknown(run.ctx)
 	if fact.Interaction != nil || (run.retained && f.Acceptance.Unresolved()) {
 		f.noRetry = f.noRetry || f.dispatched
 	}

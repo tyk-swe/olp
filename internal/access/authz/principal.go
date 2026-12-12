@@ -26,6 +26,7 @@ type Principal struct {
 	Kind string
 	// KeyAuthority is set only by an inference-key authentication alternative.
 	// It grants consumer catalog reads, never management mutation authority.
+	RoleSource       string `json:"-"`
 	KeyAuthority     *authority.Authority
 	Creator          string
 	AllProjects      bool

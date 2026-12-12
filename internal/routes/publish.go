@@ -8,7 +8,6 @@ import (
 	"reflect"
 
 	"github.com/jackc/pgx/v5"
-
 	"github.com/tyk-swe/olp/internal/access"
 	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/access/httpkit"
@@ -131,7 +130,7 @@ func (s *Server) validateDraft(r *http.Request, _ authz.Principal) (httpkit.Repl
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	return access.Transact(a, r, func(tx pgx.Tx, p authz.Principal) (*draft, error) {
+	return access.Transact(a, r, access.ProjectRow("route_drafts", id), func(tx pgx.Tx, p authz.Principal) (*draft, error) {
 		current, err := loadDraft(r.Context(), tx, id, true)
 		if err != nil {
 			return nil, err
@@ -159,7 +158,12 @@ func (s *Server) activateDraft(r *http.Request, _ authz.Principal) (httpkit.Repl
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	return access.Mutate(a, r, nil, func(tx pgx.Tx, p authz.Principal) (*draft, error) {
+	var slug string
+	if err := a.Pool.QueryRow(r.Context(), "SELECT slug FROM olp.route_drafts WHERE id=$1", id).Scan(&slug); err != nil {
+		return httpkit.Reply{}, err
+	}
+	draftPlan := access.ProjectRow("route_drafts", id).And(access.Create("routes", nil, slug)).Publish()
+	return access.Mutate(a, r, draftPlan, nil, func(tx pgx.Tx, p authz.Principal) (*draft, error) {
 		// The stored reply discloses the draft, so the caller must still reach
 		// its project before a replay is served.
 		current, err := loadDraft(r.Context(), tx, id, true)
@@ -173,6 +177,9 @@ func (s *Server) activateDraft(r *http.Request, _ authz.Principal) (httpkit.Repl
 	}, func(tx pgx.Tx, p authz.Principal, current *draft) (httpkit.Reply, access.Event, error) {
 		if err = httpkit.Match(r, current.ETag); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
+		}
+		if current.Slug != slug {
+			return httpkit.Reply{}, access.Event{}, problem.Fail(http.StatusPreconditionFailed, "etag_mismatch", "Reload the draft and retry.")
 		}
 		promoted, err := s.promote(r.Context(), tx, current, p.UserID())
 		if err != nil {
@@ -292,7 +299,7 @@ func (s *Server) retireRoute(r *http.Request, _ authz.Principal) (httpkit.Reply,
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	return access.Mutate(a, r, nil, func(tx pgx.Tx, p authz.Principal) (retirable, error) {
+	return access.Mutate(a, r, access.ProjectRow("routes", id).Publish(), nil, func(tx pgx.Tx, p authz.Principal) (retirable, error) {
 		// The stored reply discloses the route, so the caller must still reach
 		// its project before a replay is served.
 		var state, current string

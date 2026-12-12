@@ -3,7 +3,6 @@ package mcp
 import (
 	"context"
 	"fmt"
-	"slices"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/tyk-swe/olp/internal/access/authz"
@@ -11,9 +10,9 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/mcp/registration"
 	"github.com/tyk-swe/olp/internal/mcp/upstream"
-	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
 	"github.com/tyk-swe/olp/internal/promotion"
+	"github.com/tyk-swe/olp/internal/release"
 )
 
 type credential struct {
@@ -22,18 +21,14 @@ type credential struct {
 }
 
 func Applier(servers []Server, bindings promotion.Bindings, prepared Prepared, vault promotion.Vault, directory promotion.Directory) promotion.Applier {
-	return func(ctx context.Context, tx pgx.Tx, p authz.Principal) error {
+	return func(ctx context.Context, tx pgx.Tx, p authz.Principal) (release.Changes, error) {
 		if len(servers) == 0 {
-			return nil
+			return release.Changes{}, nil
 		}
-		changed, err := promotion.TryMap(servers, func(server Server) (bool, error) {
+		changed, err := promotion.ApplyEach(servers, func(server Server) (bool, error) {
 			return apply(ctx, tx, p, directory, bindings, prepared, vault, server)
 		})
-		if err != nil || !slices.Contains(changed, true) {
-			return err
-		}
-		_, err = database.AdvanceAuthority(ctx, tx)
-		return err
+		return release.Changes{Authority: changed, Snapshot: changed}, err
 	}
 }
 

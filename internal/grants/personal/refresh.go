@@ -6,12 +6,11 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
-	"golang.org/x/oauth2"
-
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
 	"github.com/tyk-swe/olp/internal/providers/grants"
+	"golang.org/x/oauth2"
 )
 
 type storedGrant struct {
@@ -57,8 +56,9 @@ func (s *Store) resolveGrant(ctx context.Context, bound Binding, revisionID stri
 	if acquireErr != nil {
 		return nil, acquireErr
 	}
-	conn := resource.Hijack()
-	defer func() { _ = conn.Close(context.WithoutCancel(ctx)) }()
+	session := database.Detach(resource, database.PersonalGrant)
+	defer session.Close(context.WithoutCancel(ctx))
+	conn := session.Conn
 	return grants.WithRefreshLock(ctx, conn, "mcp:"+current.ID, true, func() ([]byte, error) { return s.refreshLocked(ctx, conn, bound, current.ID, revisionID) })
 }
 
@@ -137,6 +137,9 @@ func (s *Store) saveRefresh(ctx context.Context, bound Binding, current storedGr
 		return err
 	}
 	defer func() { _ = tx.Rollback(record) }()
+	if err := database.Acquire(record, tx, database.Authority(database.Shared), database.Root("mcp_user_grants", current.ID, database.Exclusive)); err != nil {
+		return err
+	}
 	if err := refreshBinding(record, tx, bound, revisionID); err != nil {
 		return err
 	}

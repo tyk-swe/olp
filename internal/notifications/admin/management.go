@@ -89,6 +89,7 @@ func (s *API) get(res resource) access.Handler {
 }
 
 type creation[T any] struct {
+	plan        access.WritePlan
 	projectID   *string
 	fingerprint any
 	parse       func(projectID *string) (T, error)
@@ -96,7 +97,7 @@ type creation[T any] struct {
 }
 
 func create[T any](s *API, r *http.Request, res resource, c creation[T]) (httpkit.Reply, error) {
-	return access.Mutate(s.access, r, c.fingerprint, func(tx pgx.Tx, p authz.Principal) (*string, error) {
+	return access.Mutate(s.access, r, c.plan, c.fingerprint, func(tx pgx.Tx, p authz.Principal) (*string, error) {
 		if err := p.Authorize(notificationOperation(c.projectID)); err != nil {
 			return nil, err
 		}
@@ -149,9 +150,9 @@ func (s *API) update(r *http.Request, res resource, replayPatch map[string]json.
 		return httpkit.Detail(updated.body, updated.etag), access.Event{Action: res.kind + ".update", Resource: res.kind, ID: id, Project: locked.projectID}, nil
 	}
 	if replayPatch != nil {
-		return access.Mutate(s.access, r, replayPatch, lock, change)
+		return access.Mutate(s.access, r, access.ProjectRow(res.table, id), replayPatch, lock, change)
 	}
-	return access.Transact(s.access, r, lock, change)
+	return access.Transact(s.access, r, access.ProjectRow(res.table, id), lock, change)
 }
 
 func (s *API) delete(res resource) access.Handler {
@@ -160,7 +161,7 @@ func (s *API) delete(res resource) access.Handler {
 		if err != nil {
 			return httpkit.Reply{}, err
 		}
-		return access.Remove(s.access, r, map[string]string{res.parameter: id}, func(tx pgx.Tx, p authz.Principal) (revision, error) {
+		return access.Remove(s.access, r, access.ProjectRow(res.table, id), map[string]string{res.parameter: id}, func(tx pgx.Tx, p authz.Principal) (revision, error) {
 			return res.lockForChange(r.Context(), tx, p, id)
 		}, func(tx pgx.Tx, _ authz.Principal, locked revision) (httpkit.Reply, access.Event, error) {
 			if err := httpkit.Match(r, locked.etag); err != nil {
@@ -201,6 +202,7 @@ func removalError(kind string, err error) error {
 const nameLimit = 100
 
 type resource struct {
+	table                 database.Resource
 	parameter, kind, path string
 	documentsSQL, lockSQL string
 	remove                func(context.Context, pgx.Tx, string) error

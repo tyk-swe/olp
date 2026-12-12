@@ -34,7 +34,7 @@ func ApplyInstallationBudget(ctx context.Context, tx pgx.Tx, p authz.Principal, 
 	normalized := authority.NormalizedBudget(desired)
 	var id string
 	var current *authority.BudgetPolicy
-	if err := tx.QueryRow(ctx, "SELECT id::text,budget_policy FROM olp.installation WHERE singleton FOR UPDATE").Scan(&id, &current); err != nil {
+	if err := tx.QueryRow(ctx, "SELECT id::text,budget_policy FROM olp.installation WHERE singleton FOR NO KEY UPDATE").Scan(&id, &current); err != nil {
 		return false, err
 	}
 	if reflect.DeepEqual(authority.NormalizedBudget(current), normalized) {

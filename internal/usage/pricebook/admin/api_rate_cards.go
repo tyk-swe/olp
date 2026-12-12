@@ -10,6 +10,7 @@ import (
 	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/access/httpkit"
 	"github.com/tyk-swe/olp/internal/domain/problem"
+	"github.com/tyk-swe/olp/internal/domain/ptr"
 	"github.com/tyk-swe/olp/internal/usage/param"
 	"github.com/tyk-swe/olp/internal/usage/pricebook"
 	"github.com/tyk-swe/olp/internal/usage/rates"
@@ -60,7 +61,7 @@ func (s *API) createRateCard(r *http.Request, _ authz.Principal) (httpkit.Reply,
 	if err := httpkit.Decode(r, &input); err != nil {
 		return httpkit.Reply{}, err
 	}
-	return access.Mutate(s.Access, r, input, access.Unlocked, func(tx pgx.Tx, principal authz.Principal, _ struct{}) (httpkit.Reply, access.Event, error) {
+	return access.Mutate(s.Access, r, access.Create("rate_cards", nil, input.Owner.Kind+":"+ptr.Value(input.Owner.ID)), input, access.Unlocked, func(tx pgx.Tx, principal authz.Principal, _ struct{}) (httpkit.Reply, access.Event, error) {
 		owner, err := pricebook.ParseOwner(input.Owner.Kind, input.Owner.ID)
 		if err != nil {
 			return httpkit.Reply{}, access.Event{}, err
@@ -167,7 +168,7 @@ func (s *API) createRateCardRevision(r *http.Request, _ authz.Principal) (httpki
 	if input.Markup == nil {
 		return httpkit.Reply{}, problem.Invalid("markup", "A rate card revision needs a markup.")
 	}
-	return access.Mutate(s.Access, r, input, access.Unlocked, func(tx pgx.Tx, principal authz.Principal, _ struct{}) (httpkit.Reply, access.Event, error) {
+	return access.Mutate(s.Access, r, access.Row("rate_cards", cardID).And(access.Change("pricing_revisions", "")), input, access.Unlocked, func(tx pgx.Tx, principal authz.Principal, _ struct{}) (httpkit.Reply, access.Event, error) {
 		var exists bool
 		if err = tx.QueryRow(r.Context(),
 			"SELECT EXISTS(SELECT 1 FROM olp.rate_cards WHERE id=$1::uuid)", cardID).Scan(&exists); err != nil {

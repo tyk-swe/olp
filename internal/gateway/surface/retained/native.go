@@ -130,7 +130,7 @@ func retainedEvalSlots(route *routing.Route, owner string, source oif.Document, 
 		return nil, err
 	}
 	return func(provider *routing.Provider, slot *routing.Slot, model string) bool {
-		candidate := &kernel.Pin{Provider: *provider, Slot: *slot, Model: model}
+		candidate := &kernel.Pin{Binding: pinned.Binding{Provider: *provider, Slot: *slot, Model: model}}
 		for _, declared := range models {
 			if !retainedEvalModelAllowed(candidate, route, owner, declared) {
 				return false

@@ -110,3 +110,114 @@ func TestRouteDraftRechecksDisabledProvider(t *testing.T) {
 		})
 	}
 }
+
+func TestRejectedPublicationRollsBackTheEntireWrite(t *testing.T) {
+	t.Parallel()
+	pool, _ := harness.Database(t)
+	owner, _ := keyOwner(t, pool)
+	client := managementHTTPAs(t, pool, owner, func(mux *http.ServeMux, server *access.Server, _ managementSecurity) {
+		(&routes.Server{Access: server}).Register(mux)
+	})
+	path := "/api/v1/routing-policies/installation/" + uuid.Nil.String()
+	prior := expectStatus(t, "original policy", client.call(t, "GET", path, "", ""), http.StatusOK)
+	key := uuid.NewString()
+	change := func() apiResult {
+		return client.call(t, "PUT", path, prior.etag, `{"allowed_strategies":["weighted"]}`, key)
+	}
+	var before int64
+	if err := pool.QueryRow(t.Context(), "SELECT sequence FROM olp.runtime_publication").Scan(&before); err != nil {
+		t.Fatal(err)
+	}
+	mustExec(t, pool, "ALTER TABLE olp.runtime_releases ADD CONSTRAINT reject_publication CHECK (false) NOT VALID")
+	failure := change()
+	if failure.status != http.StatusServiceUnavailable {
+		t.Fatalf("published despite storage failure: %s", failure.body)
+	}
+	check := func(expected int64) {
+		t.Helper()
+		var sequence, policies, releases, audits, replays int64
+		err := pool.QueryRow(t.Context(), `SELECT sequence,
+			(SELECT count(*) FROM olp.routing_policies WHERE scope='installation'),
+			(SELECT count(*) FROM olp.runtime_releases WHERE sequence>$2),
+			(SELECT count(*) FROM olp.audit WHERE action='routing_policy.update'),
+			(SELECT count(*) FROM olp.replays WHERE key=$1) FROM olp.runtime_publication`, key, before).Scan(&sequence, &policies, &releases, &audits, &replays)
+		if err != nil || sequence != before+expected || policies != expected || releases != expected || audits != expected || replays != expected {
+			t.Fatalf("expected %d change, sequence=%d policies=%d releases=%d audits=%d replays=%d err=%v", expected, sequence, policies, releases, audits, replays, err)
+		}
+	}
+	check(0)
+	mustExec(t, pool, "ALTER TABLE olp.runtime_releases DROP CONSTRAINT reject_publication")
+	expectStatus(t, "retry", change(), http.StatusOK)
+	expectStatus(t, "replay", change(), http.StatusOK)
+	check(1)
+}
+
+func TestConcurrentTemplateNamesConflictAcrossProjects(t *testing.T) {
+	t.Parallel()
+	pool, _ := harness.Database(t)
+	owner, first := keyOwner(t, pool)
+	_, second := keyOwner(t, pool)
+	client := managementHTTPAs(t, pool, owner, func(mux *http.ServeMux, server *access.Server, _ managementSecurity) {
+		(&routes.Server{Access: server}).Register(mux)
+	})
+	body := func(project, name string) string {
+		return string(encoded(t, routes.TemplateInput{
+			Name: name, ProjectID: &project, ProviderSelector: "provider:" + uuid.NewString(),
+			ModelFilter: "*", SlugPattern: "template-{model}", OverallTimeoutMS: 1000, MaxAttempts: 1,
+		}))
+	}
+	const templates = "/api/v1/route-templates"
+	existing := expectStatus(t, "template", client.call(t, "POST", templates, "", body(second, "original")), http.StatusCreated)
+	gate, err := pool.Begin(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = gate.Rollback(t.Context()) }()
+	if _, err := gate.Exec(t.Context(), "LOCK TABLE olp.route_templates IN SHARE MODE"); err != nil {
+		t.Fatal(err)
+	}
+	created := asyncWrite(t.Context(), client, "POST", templates, "", body(first, "global"))
+	waitForWriters(t, pool, gate, 1)
+	competing := asyncWrite(t.Context(), client, "POST", templates, "", body(second, "global"))
+	renamed := asyncWrite(t.Context(), client, "PUT", existing.location, existing.etag, body(second, "global"))
+	waitForWriters(t, pool, gate, 3)
+	if err := gate.Rollback(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	expectStatus(t, "first create", <-created, http.StatusCreated)
+	for _, result := range []apiResult{<-competing, <-renamed} {
+		var problem struct{ Type string }
+		if result.status != http.StatusConflict || json.Unmarshal(result.body, &problem) != nil || problem.Type != "https://openllmproxy.dev/problems/route_template_name_taken" {
+			t.Fatalf("duplicate template = %d %s, want route_template_name_taken", result.status, result.body)
+		}
+	}
+}
+
+func TestRouteDraftCannotTargetAProviderBeingDeleted(t *testing.T) {
+	t.Parallel()
+	env := newProviderAPITestEnv(t, nil)
+	provider, model := uuid.NewString(), uuid.NewString()
+	mustExec(t, env.pool, `INSERT INTO olp.providers(id,name,kind,state,configuration,etag,slots_etag,created_by)
+		VALUES($1,'retiring','openai_compatible','draft',$2,$1,$1,$3)`, provider, providerEndpoint, env.ownerID)
+	mustExec(t, env.pool, `INSERT INTO olp.provider_models(id,provider_id,upstream_model,display_name,enabled,capabilities)
+		VALUES($1,$2,'model','Model',true,'[]')`, model, provider)
+	client := managementHTTPAs(t, env.pool, env.ownerID, func(mux *http.ServeMux, server *access.Server, _ managementSecurity) {
+		(&routes.Server{Access: server}).Register(mux)
+	})
+	held := blockedRow(t, env.pool, "SELECT id FROM olp.provider_models WHERE id=$1 FOR UPDATE", model)
+	deleted := asyncWrite(t.Context(), env.client, "DELETE", "/api/v1/providers/"+provider, `"`+provider+`"`, "")
+	waitForWriters(t, env.pool, held, 1)
+	draft := func(slug string, target routes.TargetInput) <-chan apiResult {
+		input := routes.DraftInput{Slug: slug, OverallTimeoutMS: 1000, MaxAttempts: 1, Targets: []routes.TargetInput{target}}
+		return asyncWrite(t.Context(), client, "POST", "/api/v1/route-drafts", "", string(encoded(t, input)))
+	}
+	byModel := draft("by-model", routes.TargetInput{ProviderModelID: &model, Weight: 1, TimeoutMS: 1000})
+	byProvider := draft("by-provider", routes.TargetInput{ProviderID: &provider, ProviderModel: new("model"), Weight: 1, TimeoutMS: 1000})
+	waitForWriters(t, env.pool, held, 3)
+	if err := held.Rollback(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	expectStatus(t, "delete provider", <-deleted, http.StatusNoContent)
+	expectStatus(t, "target by model ID", <-byModel, http.StatusUnprocessableEntity)
+	expectStatus(t, "target by provider and name", <-byProvider, http.StatusUnprocessableEntity)
+}

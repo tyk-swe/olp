@@ -16,6 +16,7 @@ import (
 	"github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/limits"
 	"github.com/tyk-swe/olp/internal/platform/database"
+	"github.com/tyk-swe/olp/internal/release"
 )
 
 const increaseRequestJSON = `to_jsonb(q)||jsonb_build_object('amount',q.amount::text,'base_cap',q.base_cap::text,'status',CASE WHEN q.status='pending' AND q.window_ends_at<=now() THEN 'expired' ELSE q.status END)`
@@ -112,7 +113,7 @@ func (a *API) createIncreaseRequest(r *http.Request, _ authz.Principal) (httpkit
 	if err := validateIncreaseTerms(in.Window, in.Amount, in.Reason); err != nil {
 		return httpkit.Reply{}, err
 	}
-	return access.Mutate(a.server, r, in, func(tx pgx.Tx, p authz.Principal) (*authority.BudgetPolicy, error) {
+	return access.Mutate(a.server, r, access.Create("budget_increase_requests", &project, in.Window), in, func(tx pgx.Tx, p authz.Principal) (*authority.BudgetPolicy, error) {
 		if err := p.Project(&in.ProjectID, authz.View); err != nil {
 			return nil, err
 		}
@@ -156,7 +157,7 @@ func (a *API) decideIncreaseRequest(r *http.Request, approve bool) (httpkit.Repl
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	return access.Mutate(a.server, r, id, func(tx pgx.Tx, p authz.Principal) (increaseRequestDecision, error) {
+	return access.Mutate(a.server, r, access.ProjectRow("budget_increase_requests", id).Authority(), id, func(tx pgx.Tx, p authz.Principal) (increaseRequestDecision, error) {
 		return lockIncreaseRequestDecision(r, tx, p, id, approve)
 	}, func(tx pgx.Tx, p authz.Principal, state increaseRequestDecision) (httpkit.Reply, access.Event, error) {
 		return applyIncreaseRequestDecision(r, tx, p, state, approve)
@@ -170,9 +171,6 @@ func lockIncreaseRequestDecision(r *http.Request, tx pgx.Tx, p authz.Principal, 
 		return increaseRequestDecision{}, err
 	}
 	if err := authorizeIncreaseRequestReviewer(p, scope, approve); err != nil {
-		return increaseRequestDecision{}, err
-	}
-	if err := lockBudgetWindow(ctx, tx, scope.ownerID, scope.windowKind); err != nil {
 		return increaseRequestDecision{}, err
 	}
 	var policy *authority.BudgetPolicy
@@ -248,7 +246,7 @@ func grantPendingIncreaseRequest(r *http.Request, tx pgx.Tx, p authz.Principal, 
 	if _, err := tx.Exec(ctx, `UPDATE olp.budget_increase_requests SET status='approved',decided_by=$2,decided_at=now(),increase_id=$3,etag=$4 WHERE id=$1 AND status='pending'`, request.id, p.UserID(), increaseID, requestETag); err != nil {
 		return httpkit.Reply{}, access.Event{}, err
 	}
-	if _, err := database.AdvanceAuthority(ctx, tx); err != nil {
+	if _, err := release.AdvanceAuthority(ctx, tx); err != nil {
 		return httpkit.Reply{}, access.Event{}, err
 	}
 	if err := access.Audit(ctx, tx, r, p.Actor(), "budget.increase.create", "budget_increase", increaseID, "success"); err != nil {

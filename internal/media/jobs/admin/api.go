@@ -12,7 +12,6 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/oapi-codegen/nullable"
-
 	"github.com/tyk-swe/olp/internal/access"
 	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/access/contract"
@@ -87,7 +86,7 @@ func (m *API) refresh(r *http.Request, _ authz.Principal) (httpkit.Reply, error)
 	if _, err := uuid.Parse(r.PathValue("job_id")); err != nil {
 		return httpkit.Reply{}, errJobNotFound
 	}
-	record, err := access.Run(m.Access, r, func(tx pgx.Tx, p authz.Principal) (jobs.Record, access.Event, error) {
+	record, err := access.Run(m.Access, r, access.Row("media_jobs", r.PathValue("job_id")), func(tx pgx.Tx, p authz.Principal) (jobs.Record, access.Event, error) {
 		rec, err := scoped(r, jobs.NewStore(tx), p, authz.Change)
 		return rec, access.Event{}, err
 	})
@@ -98,7 +97,7 @@ func (m *API) refresh(r *http.Request, _ authz.Principal) (httpkit.Reply, error)
 	if err != nil {
 		return httpkit.Reply{}, jobProblem(err)
 	}
-	return access.Transact(m.Access, r, access.Unlocked, func(_ pgx.Tx, _ authz.Principal, _ struct{}) (httpkit.Reply, access.Event, error) {
+	return access.Transact(m.Access, r, access.Row("media_jobs", r.PathValue("job_id")), access.Unlocked, func(_ pgx.Tx, _ authz.Principal, _ struct{}) (httpkit.Reply, access.Event, error) {
 		reply, err := detail(updated)
 		if err != nil {
 			return httpkit.Reply{}, access.Event{}, err
@@ -129,7 +128,7 @@ func (m *API) content(w http.ResponseWriter, r *http.Request, p authz.Principal)
 		return problem.Fail(http.StatusConflict, "media_content_unavailable", "The staged media could not be read.")
 	}
 	defer func() { _ = opened.File.Close() }()
-	if _, err := access.Run(m.Access, r, func(_ pgx.Tx, _ authz.Principal) (struct{}, access.Event, error) {
+	if _, err := access.Run(m.Access, r, access.Row("media_jobs", r.PathValue("job_id")), func(_ pgx.Tx, _ authz.Principal) (struct{}, access.Event, error) {
 		return struct{}{}, auditEvent("media_job.content_download", record), nil
 	}); err != nil {
 		return err
@@ -176,7 +175,7 @@ func (m *API) delete(r *http.Request, _ authz.Principal) (httpkit.Reply, error) 
 	if _, err := uuid.Parse(r.PathValue("job_id")); err != nil {
 		return httpkit.Reply{}, errJobNotFound
 	}
-	plan, err := access.Run(m.Access, r, func(tx pgx.Tx, p authz.Principal) (deleteClaim, access.Event, error) {
+	plan, err := access.Run(m.Access, r, access.Row("media_jobs", r.PathValue("job_id")), func(tx pgx.Tx, p authz.Principal) (deleteClaim, access.Event, error) {
 		return claimDeleteTx(r, jobs.NewStore(tx), p, m.Jobs.Now())
 	})
 	if err != nil {
@@ -190,14 +189,14 @@ func (m *API) delete(r *http.Request, _ authz.Principal) (httpkit.Reply, error) 
 		return httpkit.Reply{}, jobProblem(err)
 	}
 	if updated.Lifecycle != jobs.Deleted {
-		if _, err := access.Run(m.Access, r, func(_ pgx.Tx, _ authz.Principal) (struct{}, access.Event, error) {
+		if _, err := access.Run(m.Access, r, access.Row("media_jobs", r.PathValue("job_id")), func(_ pgx.Tx, _ authz.Principal) (struct{}, access.Event, error) {
 			return struct{}{}, auditEvent("media_job.delete_pending", updated), nil
 		}); err != nil {
 			return httpkit.Reply{}, err
 		}
 		return httpkit.Reply{}, errDeletePending
 	}
-	return access.Transact(m.Access, r, access.Unlocked, func(_ pgx.Tx, _ authz.Principal, _ struct{}) (httpkit.Reply, access.Event, error) {
+	return access.Transact(m.Access, r, access.Row("media_jobs", r.PathValue("job_id")), access.Unlocked, func(_ pgx.Tx, _ authz.Principal, _ struct{}) (httpkit.Reply, access.Event, error) {
 		return httpkit.Reply{Status: http.StatusNoContent}, auditEvent("media_job.delete", updated), nil
 	})
 }

@@ -72,7 +72,7 @@ func (s *API) sendTest(r *http.Request, _ authz.Principal) (httpkit.Reply, error
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	claim, err := access.Run(s.access, r, func(tx pgx.Tx, p authz.Principal) (testClaim, access.Event, error) {
+	claim, err := access.Run(s.access, r, access.ProjectRow("notification_destinations", key.destination), func(tx pgx.Tx, p authz.Principal) (testClaim, access.Event, error) {
 		locked, err := destinations.lockForChange(r.Context(), tx, p, key.destination)
 		if err != nil {
 			return testClaim{}, access.Event{}, err
@@ -144,7 +144,7 @@ func (s *API) attemptTest(r *http.Request, key testKey, claim testClaim) (httpki
 
 	settle, cancel := context.WithTimeout(ctx, testSettleTimeout)
 	defer cancel()
-	result, err := access.Run(s.access, r.WithContext(settle), func(tx pgx.Tx, _ authz.Principal) (testResult, access.Event, error) {
+	result, err := access.Run(s.access, r.WithContext(settle), access.ProjectRow("notification_destinations", key.destination), func(tx pgx.Tx, _ authz.Principal) (testResult, access.Event, error) {
 		finished, err := tx.Exec(settle, finishTestSQL, claim.result.ID, status, failure)
 		if err != nil {
 			return testResult{}, access.Event{}, err

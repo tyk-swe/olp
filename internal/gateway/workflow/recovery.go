@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/guardrails"
 	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/limits/debits"
@@ -25,21 +24,6 @@ type recoveryBlock struct {
 
 type recoveryResult struct {
 	Content []recoveryBlock `json:"content"`
-}
-
-func workflowValidSessionID(id string) string {
-	if !ids.Valid(id) {
-		return ""
-	}
-	return id
-}
-
-func newDebitID() (string, error) {
-	id, err := uuid.NewV7()
-	if err != nil {
-		return "", err
-	}
-	return id.String(), nil
 }
 
 func (e *Engine) recoverContent(ctx context.Context, host Host, x *Request, authority keyauthority.Authority, callID string, arguments json.RawMessage) (json.RawMessage, error) {
@@ -80,7 +64,7 @@ func (e *Engine) recoverContent(ctx context.Context, host Host, x *Request, auth
 			}
 		}
 	})
-	settled, pending, err := e.Debits.PreviousRecovery(ctx, wf.RunID, authority.ID, previousIDs)
+	settled, pending, err := e.Ledger.PreviousRecovery(ctx, wf.RunID, authority.ID, previousIDs)
 	if err != nil || pending {
 		return nil, &mcp.WorkflowError{Status: 503, Code: "tool_execution_unavailable", Message: "Recovery accounting is unavailable."}
 	}
@@ -105,7 +89,7 @@ func (e *Engine) settleRecoveryDebit(ctx context.Context, host Host, x *Request,
 	if err != nil {
 		return err
 	}
-	currency, err := e.Debits.Currency(ctx)
+	currency, err := e.Ledger.Currency(ctx)
 	if err != nil {
 		return err
 	}
@@ -114,7 +98,7 @@ func (e *Engine) settleRecoveryDebit(ctx context.Context, host Host, x *Request,
 		ID: dispatchID, APIKeyID: authority.ID, ProjectID: *authority.ProjectID,
 		RunID: wf.RunID, StepID: stepID, Kind: debits.KindTool, ClaimID: claimID,
 		Currency: currency, CostBound: "0", ChargeBound: "0", PreparedUntil: time.Now().Add(90 * time.Second),
-		Affinity: debits.Affinity{ReleaseID: workflowValidSessionID(snapshot.Generation().ID), RevisionID: workflowValidSessionID(route.RevisionID), RouteRevisionID: workflowValidSessionID(route.RevisionID)},
+		Affinity: debits.Affinity{ReleaseID: validSessionID(snapshot.Generation().ID), RevisionID: validSessionID(route.RevisionID), RouteRevisionID: validSessionID(route.RevisionID)},
 	}
 	boundaries := host.CostBoundaries(authority)
 	if !boundaries.Resolved {
@@ -124,23 +108,23 @@ func (e *Engine) settleRecoveryDebit(ctx context.Context, host Host, x *Request,
 	if err != nil || state != debits.Prepared {
 		return &mcp.WorkflowError{Status: 503, Code: "tool_execution_unavailable", Message: "Recovery accounting is unavailable."}
 	}
-	if err := e.Debits.Admit(ctx, dispatchID, claimID, boundaries.Admissions()); err != nil {
-		_ = e.Debits.ReleaseUndispatched(context.WithoutCancel(ctx), dispatchID, claimID)
+	if err := e.Ledger.Admit(ctx, dispatchID, claimID, boundaries.Admissions()); err != nil {
+		_ = e.Ledger.ReleaseUndispatched(context.WithoutCancel(ctx), dispatchID, claimID)
 		return err
 	}
-	if err := e.Debits.MarkDispatched(ctx, dispatchID, claimID); err != nil {
+	if err := e.Ledger.MarkDispatched(ctx, dispatchID, claimID); err != nil {
 		return err
 	}
 	eventID, err := newDebitID()
 	if err != nil {
-		_ = e.Debits.MarkUnknown(context.WithoutCancel(ctx), dispatchID, claimID)
+		_ = e.Ledger.MarkUnknown(context.WithoutCancel(ctx), dispatchID, claimID)
 		return err
 	}
 	resultDigest := sha256.Sum256([]byte("recovery-result:" + dispatchID))
 	evidenceDigest := sha256.Sum256([]byte("recovery-evidence:" + dispatchID))
 	result := debits.Result{DispatchID: dispatchID, EventID: eventID, ResultDigest: resultDigest[:], EvidenceDigest: evidenceDigest[:], Cost: "0", Charge: "0", Final: true, Complete: true}
-	if err := e.Debits.SettleTool(ctx, result); err != nil {
-		_ = e.Debits.MarkUnknown(context.WithoutCancel(ctx), dispatchID, claimID)
+	if err := e.Ledger.SettleTool(ctx, result); err != nil {
+		_ = e.Ledger.MarkUnknown(context.WithoutCancel(ctx), dispatchID, claimID)
 		return err
 	}
 	return nil

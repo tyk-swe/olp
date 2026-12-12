@@ -26,6 +26,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/grants/personal"
 	"github.com/tyk-swe/olp/internal/identity/authority"
+	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/platform/egress"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
 	"github.com/tyk-swe/olp/internal/platform/secrets/store"
@@ -113,8 +114,9 @@ func assertInstallationLockFree(ctx context.Context, pool *pgxpool.Pool) error {
 		return fmt.Errorf("begin lock check: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	var id string
-	if err := tx.QueryRow(ctx, "SELECT id::text FROM olp.installation WHERE singleton FOR UPDATE NOWAIT").Scan(&id); err != nil {
+	probe, cancel := context.WithTimeout(ctx, time.Second)
+	defer cancel()
+	if err := database.Acquire(probe, tx, database.InstallationScope(database.Exclusive)); err != nil {
 		return fmt.Errorf("installation lock was held during external resolution: %w", err)
 	}
 	return nil
@@ -193,6 +195,19 @@ func TestProviderExternalSecretActivationRunsWithoutInstallationLock(t *testing.
 			t.Fatal(err)
 		}
 		return etag
+	}
+
+	before := probeCalls.Load()
+	match := `"` + currentETag() + `"`
+	edit := blockedRow(t, env.pool, "UPDATE olp.providers SET etag=uuidv7() WHERE id=$1", providerID)
+	pending := asyncWrite(ctx, env.client, http.MethodPost, "/api/v1/providers/"+providerID+"/probe", match, "")
+	waitForWriters(t, env.pool, edit, 1)
+	if err := edit.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	expectStatus(t, "stale probe", <-pending, http.StatusPreconditionFailed)
+	if probeCalls.Load() != before {
+		t.Fatal("a probe queued behind an edit contacted the external store with the old configuration")
 	}
 
 	etagBeforeConflict := currentETag()
@@ -845,5 +860,31 @@ func TestPluginUninstallRetiresOnlyItsUnrevokedGrants(t *testing.T) {
 			t.Errorf("grant %s: lapsed=%t holds token=%t secret stored=%t audits=%d, want %t/%t/%t/%d",
 				grant.name, lapsed, holdsToken, secretStored, audits, grant.retiring, keepsToken, keepsToken, wantAudits)
 		}
+	}
+}
+
+func TestProviderDraftCannotPinAnUninstallingPlugin(t *testing.T) {
+	t.Parallel()
+	env := newProviderAPITestEnv(t, nil)
+	digest, etag := strings.Repeat("b", 64), uuid.NewString()
+	manifest := `{"name":"fixture","version":"1.0.0","origins":["https://api.example.com"],"profiles":[{"id":"fixture-chat","label":"Chat","dialect":"openai-chat","hosting":{"address":"https://api.example.com/v1","headers":{"Authorization":"Bearer {credential}"}}}]}`
+	mustExec(t, env.pool, `INSERT INTO olp.plugins(digest,abi_version,manifest,module,size_bytes,etag,installed_by,approved_by,approved_at)
+		VALUES($1,2,$2,'\x00',1,$3,$4,$4,now())`, digest, manifest, etag, env.ownerID)
+	manager := managementHTTPAs(t, env.pool, env.ownerID, func(mux *http.ServeMux, server *access.Server, _ managementSecurity) {
+		pluginsadmin.NewAPI(server, nil, plugins.NewHost(nil, env.pool), nil, grants.RetireByPlugin).Register(mux)
+	})
+	held := blockedRow(t, env.pool, "SELECT digest FROM olp.plugins WHERE digest=$1 FOR UPDATE", digest)
+	removed := asyncWrite(t.Context(), manager, "DELETE", "/api/v1/plugins/"+digest, `"`+etag+`"`, "")
+	waitForWriters(t, env.pool, held, 1)
+	body := fmt.Sprintf(`{"name":"draft","configuration":{"kind":"plugin","auth_mode":"static_credential","profile_id":"fixture-chat","profile_revision":%q},"credential":"fixture"}`, digest)
+	created := asyncWrite(t.Context(), env.client, "POST", "/api/v1/providers", "", body)
+	waitForWriters(t, env.pool, held, 2)
+	if err := held.Rollback(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	expectStatus(t, "uninstall", <-removed, http.StatusNoContent)
+	rejected := expectStatus(t, "create provider", <-created, http.StatusUnprocessableEntity)
+	if !strings.Contains(string(rejected.body), "/plugin_not_installed") {
+		t.Fatalf("unexpected provider error: %s", rejected.body)
 	}
 }

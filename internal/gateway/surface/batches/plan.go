@@ -8,8 +8,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-
 	"github.com/tyk-swe/olp/internal/connectors"
+	"github.com/tyk-swe/olp/internal/connectors/transport"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
 	"github.com/tyk-swe/olp/internal/gateway/pinned"
 	"github.com/tyk-swe/olp/internal/resources/batches"
@@ -84,7 +84,7 @@ func planJob(p *kernel.Pin, adapter connectors.BatchAdapter, input request) (job
 		job.OutputConfig.GCSDestination.OutputURIPrefix = input.OutputURIPrefix
 		return jobPlan{id: id, endpoint: endpoint, body: kernel.MustJSON(job), window: window, submission: batches.VertexSubmission{Label: label}}, err
 	}
-	endpoint, err := cfg.BedrockBatchJobsURL("", "create")
+	endpoint, err := transport.Endpoints().BedrockBatchJobsURL(cfg, "", "create")
 	job := bedrockJob{
 		JobName: display, RoleARN: p.Provider.BatchStorage.RoleARN, ModelID: cfg.Model(p.Model),
 		ClientRequestToken: id.String(), TimeoutHours: input.TimeoutHours,
@@ -127,5 +127,5 @@ func controlURL(cfg connectors.Config, adapter connectors.BatchAdapter, upstream
 	if adapter == connectors.BatchVertex {
 		return cfg.VertexBatchJobsURL(upstreamID, action)
 	}
-	return cfg.BedrockBatchJobsURL(upstreamID, action)
+	return transport.Endpoints().BedrockBatchJobsURL(cfg, upstreamID, action)
 }

@@ -15,6 +15,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
+	"github.com/tyk-swe/olp/internal/release"
 )
 
 type setupStatusResponse struct {
@@ -127,7 +128,7 @@ func (s *accountService) setup(r *http.Request) (httpkit.Reply, error) {
 	if err := s.passwords.run(r, func() { hash = secrets.HashPassword(input.password) }); err != nil {
 		return httpkit.Reply{}, err
 	}
-	return access.Serialize(s.access, r, func(tx pgx.Tx) (httpkit.Reply, bool, error) {
+	return access.Serialize(s.access, r, access.Installation(), func(tx pgx.Tx) (httpkit.Reply, bool, error) {
 		reply, err := s.completeSetup(r, tx, input, hash)
 		return reply, err == nil, err
 	})
@@ -237,7 +238,7 @@ func (s *accountService) updateUser(r *http.Request, _ authz.Principal) (httpkit
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	return access.Transact(s.access, r, access.Unlocked, func(tx pgx.Tx, p authz.Principal, _ struct{}) (httpkit.Reply, access.Event, error) {
+	return access.Transact(s.access, r, access.User(id).Owners().Authority(), access.Unlocked, func(tx pgx.Tx, p authz.Principal, _ struct{}) (httpkit.Reply, access.Event, error) {
 		return s.applyUserChange(r, tx, p, id, input)
 	})
 }
@@ -277,7 +278,7 @@ func (s *accountService) applyUserChange(r *http.Request, tx pgx.Tx, p authz.Pri
 			return httpkit.Reply{}, access.Event{}, err
 		}
 	}
-	if _, err := database.AdvanceAuthority(r.Context(), tx); err != nil {
+	if _, err := release.AdvanceAuthority(r.Context(), tx); err != nil {
 		return httpkit.Reply{}, access.Event{}, err
 	}
 	reloaded, err := access.ScanUser(tx.QueryRow(r.Context(), "SELECT "+access.UserColumns+" FROM olp.users u WHERE id=$1", id))
@@ -371,7 +372,7 @@ func (s *accountService) login(r *http.Request) (httpkit.Reply, error) {
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	return access.Serialize(s.access, r, func(tx pgx.Tx) (httpkit.Reply, bool, error) {
+	return access.Serialize(s.access, r, access.Change("login", address).Permissions(userID), func(tx pgx.Tx) (httpkit.Reply, bool, error) {
 		return s.completeLogin(r, tx, userID, encoded, valid)
 	})
 }
@@ -413,7 +414,7 @@ func (s *accountService) reauthenticate(r *http.Request, p authz.Principal) (htt
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	return access.Transact(s.access, r, func(tx pgx.Tx, p authz.Principal) (bool, error) {
+	return access.Transact(s.access, r, access.Change("recent_auth", p.SessionID), func(tx pgx.Tx, p authz.Principal) (bool, error) {
 		var current bool
 		if err := tx.QueryRow(r.Context(), "SELECT COALESCE(password_hash=$2,false) FROM olp.users WHERE id=$1", p.ID, hash).Scan(&current); err != nil {
 			return false, err

@@ -13,6 +13,8 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
 	"github.com/tyk-swe/olp/internal/gateway/pinned"
+	"github.com/tyk-swe/olp/internal/gateway/refs"
+	"github.com/tyk-swe/olp/internal/gateway/surface/resourcehttp"
 	"github.com/tyk-swe/olp/internal/resources"
 	"github.com/tyk-swe/olp/internal/routing"
 )
@@ -51,7 +53,7 @@ func (q retainedRequest) change() {
 		return
 	}
 	defer s.pinned.SettleFence(ctx, mutation.Close)
-	end.status = s.dispatch(q.reply.w, q.r.WithContext(ctx), pinned.RetainedDispatchRequest{
+	end.status = s.dispatch(q.reply.w, q.r.WithContext(ctx), resourcehttp.RetainedDispatchRequest{
 		Call: q.x, Pin: pin, Endpoint: q.endpoint, Resource: resource, Parent: q.parent, URL: endpoint, Body: body, ContentType: q.input.contentType, Lifecycle: mutation, Fail: q.reply.fail,
 	})
 }
@@ -68,7 +70,7 @@ func (q retainedRequest) addressed() (*resources.Resource, *fault.Error) {
 		return nil, err
 	}
 	if resource.ContractVersion == nil || *resource.ContractVersion != retained.Revision {
-		return nil, kernel.PinUnavailable()
+		return nil, pinned.PinUnavailable()
 	}
 	return resource, nil
 }
@@ -91,14 +93,14 @@ func (q retainedRequest) owned() (*resources.Resource, *fault.Error) {
 	return resource, nil
 }
 
-func (q retainedRequest) use() kernel.RetainedUse {
+func (q retainedRequest) use() pinned.RetainedUse {
 	switch e := q.endpoint; {
 	case e.Metered && (e.Action == "update" || e.Action == "patch"):
-		return kernel.RetainedNewWork
+		return pinned.RetainedNewWork
 	case e.Action == "delete" || e.Action == "cancel" || e.Action == "list":
-		return kernel.RetainedHousekeeping
+		return pinned.RetainedHousekeeping
 	}
-	return kernel.RetainedRetrieval
+	return pinned.RetainedRetrieval
 }
 
 func (q retainedRequest) resolve(resource *resources.Resource) (*kernel.Pin, *routing.Route, *fault.Error) {
@@ -110,14 +112,14 @@ func (q retainedRequest) resolve(resource *resources.Resource) (*kernel.Pin, *ro
 	}
 	q.x.Route = route
 	if !pin.Provider.Connector().Supports(e.Operation, e.Surface, "unary") {
-		return nil, nil, kernel.PinUnavailable()
+		return nil, nil, pinned.PinUnavailable()
 	}
 	if e.Action != "delete" {
 		if err := q.x.GuardrailSurfaceGate(route); err != nil {
 			return nil, nil, err
 		}
 	}
-	if kernel.RetainedUnsettled(resource.State) {
+	if refs.RetainedUnsettled(resource.State) {
 		return nil, nil, fault.ServerError(409, "submission_unknown", "Creation has not been reconciled; this request cannot be resubmitted.")
 	}
 	return pin, route, nil

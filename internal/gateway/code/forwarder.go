@@ -7,7 +7,7 @@ import (
 
 	"github.com/tyk-swe/olp/internal/code/carrier"
 	codecloak "github.com/tyk-swe/olp/internal/code/cloak"
-	"github.com/tyk-swe/olp/internal/connectors"
+	"github.com/tyk-swe/olp/internal/connectors/transport"
 	"github.com/tyk-swe/olp/internal/gateway/code/research"
 	"github.com/tyk-swe/olp/internal/gateway/events"
 	"github.com/tyk-swe/olp/internal/gateway/ingress"
@@ -41,7 +41,7 @@ type Dependencies struct {
 	Admission     *quota.Admission
 	Gate          *ingress.Gate
 	Egress        *egress.Policy
-	Auth          *connectors.Auth
+	Auth          *transport.Auth
 	Log           *slog.Logger
 	Now           func() time.Time
 	MaxBodyBytes  int64
@@ -63,7 +63,7 @@ type Forwarder struct {
 	egress          *egress.Policy
 	pool            *egress.ScopedTransportPool
 	cloak           *codecloak.Engine
-	auth            *connectors.Auth
+	auth            *transport.Auth
 	log             *slog.Logger
 	now             func() time.Time
 	retrySleep      func(context.Context, time.Duration) error

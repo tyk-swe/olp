@@ -11,7 +11,7 @@ import (
 )
 
 func (s *Service) DurableExpiry(provider *time.Time) *time.Time {
-	expires := s.kernel.Now().Add(resources.DurableLifetime - time.Second)
+	expires := s.now().Add(resources.DurableLifetime - time.Second)
 	if provider != nil && provider.Before(expires) {
 		expires = *provider
 	}

@@ -11,6 +11,7 @@ import (
 	"github.com/tyk-swe/olp/internal/access/httpkit"
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
+	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
 	"github.com/tyk-swe/olp/internal/release"
 )
@@ -112,7 +113,7 @@ func (a *API) createConsent(r *http.Request, _ authz.Principal) (httpkit.Reply, 
 		return httpkit.Reply{}, agentErr
 	}
 	ctx := r.Context()
-	return access.Transact(a.server, r, access.Unlocked, func(tx pgx.Tx, p authz.Principal, _ struct{}) (httpkit.Reply, access.Event, error) {
+	return access.Transact(a.server, r, access.Create("delegation_consents", nil, keyID+":"+agentID).With(database.Authority(database.Shared)), access.Unlocked, func(tx pgx.Tx, p authz.Principal, _ struct{}) (httpkit.Reply, access.Event, error) {
 		if err := a.server.ConsumeRecent(r, tx, p, "agent_delegation", keyID); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}

@@ -2,14 +2,16 @@ package retained
 
 import (
 	"context"
-	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"net/http"
 	"strconv"
 
 	"github.com/tyk-swe/olp/internal/domain/oif"
+	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/domain/retained"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
+	"github.com/tyk-swe/olp/internal/gateway/pinned"
+	"github.com/tyk-swe/olp/internal/gateway/refs"
 	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/resources"
 )
@@ -74,7 +76,7 @@ func (s surface) retainedGeneric(w http.ResponseWriter, r *http.Request, e retai
 	}()
 	reply := retainedReply{w: w, x: x, action: e.Action, surface: e.Surface, end: end}
 	if !authority.Policy.AllowProviderState {
-		reply.fail(kernel.ProviderStateForbidden())
+		reply.fail(refs.ProviderStateForbidden())
 		return
 	}
 	if e.Action == "list" && len(e.Ancestors) == 0 {
@@ -155,7 +157,7 @@ func (s surface) retainedAncestry(r *http.Request, x *kernel.Call, authority key
 		if parent != nil && (got.ParentID == nil || *got.ParentID != parent.UUID) {
 			return nil, nil, retainedMissing()
 		}
-		if _, _, err := s.kernel.ResolveResource(ctx, x, authority, got, e.Operation, kernel.RetainedHousekeeping); err != nil {
+		if _, _, err := s.kernel.ResolveResource(ctx, x, authority, got, e.Operation, pinned.RetainedHousekeeping); err != nil {
 			return nil, nil, err
 		}
 		parent = got

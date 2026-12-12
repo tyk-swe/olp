@@ -13,7 +13,7 @@ import (
 
 // System work has no key/group/end-user spend but shares aggregate invoice caps.
 func (s *Server) reserveSystemBudgets(ctx context.Context, x *Call) *fault.Error {
-	source := s.deps.BudgetAuthority
+	source := s.budgetAuthority
 	if source == nil {
 		return nil
 	}
@@ -33,14 +33,14 @@ func (s *Server) reserveSystemBudgets(ctx context.Context, x *Call) *fault.Error
 	if x.callerCostExempt() {
 		authority = quota.WithoutCostBudgets(authority)
 	}
-	costChecked := callerCostBudgeted(&authority, x.limitRoute())
+	costChecked := authority.CostBudgetedForRoute(x.limitRoute())
 	if costChecked {
-		if failure := s.deps.Admission.CheckCostAccounting(ctx); failure != nil {
+		if failure := s.Admission.CheckCostAccounting(ctx); failure != nil {
 			return failure
 		}
 	}
 	var failure *fault.Error
-	x.lease, failure = s.deps.Admission.ReserveAggregateBudgets(ctx, &authority, time.Duration(x.Route.OverallTimeout)*time.Millisecond, s.costReservation(x, authority), &costChecked)
+	x.lease, failure = s.Admission.ReserveAggregateBudgets(ctx, &authority, time.Duration(x.Route.OverallTimeout)*time.Millisecond, s.costReservation(x, authority), &costChecked)
 	return failure
 }
 
@@ -50,7 +50,7 @@ func (x *Call) AdmissionAuthority(authority keyauthority.Authority) keyauthority
 	}
 	current := authority.WithRequestContext(x.attribution, authority.EndUserDigest)
 	if x.retainedAdmission != nil {
-		return x.retainedAdmission.authority(current, x.callerCostExempt())
+		return x.retainedAdmission.Authority(current, x.callerCostExempt())
 	}
 	if (x.actor == "api_key_resource" && x.unpricedRetainedControl()) || x.callerCostExempt() {
 		return quota.WithoutCostBudgets(current)
@@ -73,9 +73,8 @@ func (x *Call) limitRoute() string {
 // grows with the targets of a route and not with their square.
 func requestEstimate(x *Call) int64 {
 	var reserved int64
-	snapshot := x.Snapshot()
 	for _, attempt := range x.attempts {
-		provider, _ := snapshot.LookupProvider(attempt.ProviderID)
+		provider, _ := x.attemptProvider(attempt)
 		reserved = max(reserved, x.attemptReservation(attempt, &provider))
 	}
 	return max(reserved, 1)
@@ -88,27 +87,13 @@ func (x *Call) settledTokens() *int64 {
 }
 
 func (x *Call) settledTokensFor(facts []events.AttemptFact, estimate int64) *int64 {
-	var total int64
-	for index := range facts {
-		fact := &facts[index]
-		if fact.Cache != nil && x.cache != nil && !x.cache.CountsTokens() {
-			continue
-		}
-		actual := quota.SettledAttemptTokens(fact, estimate)
-		switch {
-		case actual != nil:
-			total = quota.AddBounded(total, *actual)
-		case fact.BillingUncertain || fact.UsageObserved:
-			total = quota.AddBounded(total, estimate)
-		}
-	}
-	return &total
+	return quota.SettledTokens(facts, estimate, x.cache == nil || x.cache.CountsTokens())
 }
 
 func (s *Server) ReserveRouteKey(ctx context.Context, x *Call, authority keyauthority.Authority) *fault.Error {
 	overall := time.Duration(x.primary.OverallTimeout) * time.Millisecond
 	var e *fault.Error
-	x.lease, e = s.deps.Admission.ReserveKey(ctx, x.AdmissionAuthority(authority), x.clientSurface(), x.estimate, overall, x.limitRoute())
+	x.lease, e = s.Admission.ReserveKey(ctx, x.AdmissionAuthority(authority), x.clientSurface(), x.estimate, overall, x.limitRoute())
 	return e
 }
 
@@ -116,7 +101,7 @@ func (s *Server) ReserveAttemptKeyCosted(ctx context.Context, x *Call, authority
 	overall := time.Duration(x.Route.OverallTimeout) * time.Millisecond
 	admitted := x.AdmissionAuthority(authority)
 	var e *fault.Error
-	x.lease, e = s.deps.Admission.ReserveKeyCosted(ctx, &admitted, x.clientSurface(), x.estimate, overall, x.attemptCostReservation(authority, attempt), x.limitRoute())
+	x.lease, e = s.Admission.ReserveKeyCosted(ctx, &admitted, x.clientSurface(), x.estimate, overall, x.attemptCostReservation(authority, attempt), x.limitRoute())
 	return e
 }
 
@@ -124,13 +109,13 @@ func (s *Server) AdmitKeyRequest(parent context.Context, x *Call, authority keya
 	x.budgetGroupID = authority.BudgetGroup.ID
 	ctx, cancel := context.WithTimeout(parent, ttl)
 	var e *fault.Error
-	x.lease, e = s.deps.Admission.ReserveKey(ctx, x.AdmissionAuthority(authority), x.clientSurface(), ResourceEstimate, ttl, x.limitRoute())
+	x.lease, e = s.Admission.ReserveKey(ctx, x.AdmissionAuthority(authority), x.clientSurface(), quota.ResourceEstimate, ttl, x.limitRoute())
 	if e != nil {
 		cancel()
 		return nil, nil, e
 	}
 	return ctx, func() {
-		quota.SettleKey(ctx, x.lease, x.dispatched, x.settledTokens(), s.Log)
+		s.SettleAdmission(ctx, x)
 		cancel()
 	}, nil
 }

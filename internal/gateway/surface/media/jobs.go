@@ -9,6 +9,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
+	"github.com/tyk-swe/olp/internal/gateway/pinned"
 	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/media"
 	"github.com/tyk-swe/olp/internal/media/jobs"
@@ -305,11 +306,11 @@ func (s surface) ownedJob(ctx context.Context, authority keyauthority.Authority,
 	if !authority.Allows("inference", record.RouteSlug, projectID, s.kernel.Now()) {
 		return nil, fault.NotFoundError("video_not_found", "The video job does not exist.")
 	}
-	use := kernel.RetainedRetrieval
+	use := pinned.RetainedRetrieval
 	if op == media.OpVideoDelete {
-		use = kernel.RetainedHousekeeping
+		use = pinned.RetainedHousekeeping
 	}
-	if e := kernel.RetainedContract(record.StrictContract, current, use); e != nil {
+	if e := pinned.RetainedContract(record.StrictContract, current, use); e != nil {
 		return nil, e
 	}
 	return &record, nil

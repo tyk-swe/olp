@@ -35,8 +35,8 @@ import (
 	"github.com/tyk-swe/olp/internal/observability"
 	"github.com/tyk-swe/olp/internal/platform/concurrency"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
-	"github.com/tyk-swe/olp/internal/platform/staging"
 	"github.com/tyk-swe/olp/internal/resources"
+	"github.com/tyk-swe/olp/internal/resources/batches"
 	"github.com/tyk-swe/olp/internal/usage"
 	"github.com/tyk-swe/olp/internal/usage/completeness"
 	"github.com/tyk-swe/olp/internal/usage/delivery"
@@ -88,28 +88,27 @@ func newServing(f foundation) (serving, error) {
 	assembly := gatewayTemplates(gatewayInputs{config: c, pool: stores.pool, core: f.core, inferencePool: f.inferencePool, limiter: stores.limiter, shared: stores.shared, outage: stores.outage, accounting: accounting, log: f.log})
 	plane := f.agentPlane()
 	overlaps := f.overlapRecorder()
-	gw, deps := f.baseGateway(assembly, accounting, overlaps)
-	evaluator := gw.GuardrailEvaluator()
+	surfaces := f.inferenceStores()
+	core := f.baseGateway(assembly, accounting, overlaps, surfaces.ResourceStores)
+	evaluator := core.GuardrailEvaluator()
 	inference, err := f.inference(plane, evaluator)
 	if err != nil {
 		return serving{}, err
 	}
-	if inference.workflowTools != nil {
-		gw.BindWorkflow(inference.workflowRuns, inference.workflowTools)
-	}
+	gw := core.Server(inference.workflow)
 	var traceMetrics *traces.Metrics
 	if c.Mode.Inference() && assembly.traces != nil {
 		traceMetrics = assembly.traces.Metrics
 	}
 	built := serving{gateway: gw, guardrails: evaluator, prober: f.prober(assembly, accounting), accounting: accounting, overlaps: overlaps, agents: plane, monitor: inference.monitor, traceMetrics: traceMetrics}
 	if c.Mode.Inference() {
-		gateway.Register(gw, f.public, deps, &media.Deps{
+		gateway.Register(gw, f.public, surfaces, &media.Deps{
 			Transport: f.media.transport,
 			Jobs:      f.media.service,
 			Store:     jobs.NewStore(stores.pool),
 		}, assembly.traces)
 		if stores.pool != nil {
-			gateway.RegisterCode(gw, f.public, deps, &code.Services{
+			gateway.RegisterCode(gw, f.public, &code.Services{
 				Ledger:     codesessions.New(stores.pool),
 				Authorizer: &accounts.Authorizer{Pool: stores.pool, Credentials: f.core.rt, Plugins: f.core.pluginHost},
 			})
@@ -125,19 +124,20 @@ func (f foundation) overlapRecorder() *keys.OverlapRecorder {
 	return keys.NewOverlapRecorder(f.stores.pool, f.log)
 }
 
-func (f foundation) baseGateway(assembly gatewayAssembly, accounting *delivery.Delivery, overlaps *keys.OverlapRecorder) (*kernel.Server, kernel.Dependencies) {
+func (f foundation) baseGateway(assembly gatewayAssembly, accounting *delivery.Delivery, overlaps *keys.OverlapRecorder, stores kernel.ResourceStores) *kernel.Core {
 	if !f.config.Mode.Management() && !f.config.Mode.Inference() {
-		return nil, kernel.Dependencies{}
+		return nil
 	}
 	deps := assembly.deps
 	if f.config.Mode.Inference() {
-		deps = f.inferenceDependencies(deps)
+		deps.Stores = stores
+		deps.Capture = f.core.capturer
 		if overlaps != nil {
 			deps.ObserveOverlap = overlaps.Observe
 		}
 	}
 	accounted := f.accounted(deps, accounting)
-	return kernel.New(accounted, assembly.config), accounted
+	return kernel.NewCore(accounted, assembly.config)
 }
 
 func (f foundation) prober(assembly gatewayAssembly, accounting *delivery.Delivery) *probes.Prober {
@@ -177,9 +177,8 @@ func (f foundation) taskLimits() tasks.Limits {
 }
 
 type inferencePlane struct {
-	workflowRuns  workflow.RunStore
-	workflowTools workflow.ToolRunner
-	monitor       *agents.TaskMonitor
+	workflow workflow.Services
+	monitor  *agents.TaskMonitor
 }
 
 func (f foundation) inference(plane agentPlane, evaluator guardeval.Evaluator) (inferencePlane, error) {
@@ -208,28 +207,26 @@ func (f foundation) inference(plane agentPlane, evaluator guardeval.Evaluator) (
 		return inferencePlane{monitor: monitor}, nil
 	}
 	return inferencePlane{
-		workflowRuns:  runs.NewWorkflowStore(stores.pool, core.auth, core.keys, stores.installation),
-		workflowTools: toolServer,
-		monitor:       monitor,
+		workflow: workflow.Services{Runs: runs.NewWorkflowStore(stores.pool, core.auth, core.keys, stores.installation), Tools: toolServer},
+		monitor:  monitor,
 	}, nil
 }
 
-func (f foundation) inferenceDependencies(templates kernel.Dependencies) kernel.Dependencies {
-	pool, core, media := f.stores.pool, f.core, f.media
-	deps := templates
-	deps.Capture = core.capturer
-	deps.Staging = media.spool
-	deps.Uploads = staging.NewAdmission(media.spool.CapacityBytes())
-	if pool == nil {
-		return deps
+func (f foundation) inferenceStores() gateway.SurfaceStores {
+	if !f.config.Mode.Inference() {
+		return gateway.SurfaceStores{}
 	}
-	deps.Resources = resources.New(pool)
-	deps.Contracts = resources.NewContractStore(pool, f.stores.installation, core.keys)
-	deps.Lifecycle = resources.NewLifecycleStore(pool)
-	deps.Retained = resources.NewRetainedStore(pool)
-	deps.Gemini = resources.NewGeminiStore(pool)
-	deps.Resolver = resources.NewResolver(pool)
-	return deps
+	pool := f.stores.pool
+	if pool == nil {
+		return gateway.SurfaceStores{Staging: f.media.spool}
+	}
+	return gateway.SurfaceStores{
+		ResourceStores: kernel.ResourceStores{
+			Resources: resources.New(pool), Contracts: resources.NewContractStore(pool, f.stores.installation, f.core.keys),
+			Retained: resources.NewRetainedStore(pool), Resolver: resources.NewResolver(pool), Batches: batches.NewStore(pool),
+		},
+		Lifecycle: resources.NewLifecycleStore(pool), Gemini: resources.NewGeminiStore(pool), Staging: f.media.spool,
+	}
 }
 
 func (f foundation) toolLedger() accounting.Ledger {
@@ -264,13 +261,13 @@ func (f foundation) accounting() *delivery.Delivery {
 	return delivery.NewDelivery(f.stores.pool, completeness.GatewayInstance(f.config.Hostname), f.config.Region, metadataBuffer, f.loss, f.log)
 }
 
-func (f foundation) accounted(templates kernel.Dependencies, accounting *delivery.Delivery) kernel.Dependencies {
+func (f foundation) accounted(templates kernel.Options, accounting *delivery.Delivery) kernel.Options {
 	if accounting == nil || templates.Admission == nil {
 		return templates
 	}
 	pool, syncer := f.stores.pool, f.stores.shared.Syncer
 	deps := templates
-	deps.Debits = &kernel.SessionDebits{
+	deps.Debits = &workflow.Ledger{
 		Session: debits.NewSession(f.stores.debitStore, syncer),
 		SettleWorkflow: func(ctx context.Context, event *usage.Event, attempt int) ([]limits.Snapshot, error) {
 			return ingest.PersistWorkflowAttempt(ctx, pool, event, attempt)

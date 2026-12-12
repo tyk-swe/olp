@@ -10,6 +10,7 @@ import (
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/projects/settings"
 	"github.com/tyk-swe/olp/internal/promotion"
+	"github.com/tyk-swe/olp/internal/release"
 )
 
 const mfaDetail = "Change the local sign-in policy; factors, challenges and recovery codes remain installation-local."
@@ -42,29 +43,23 @@ func item[T any](kind contract.ConfigurationPlanItemKind, desired, current *T, d
 }
 
 func MFAApplier(desired Settings) promotion.Applier {
-	return func(ctx context.Context, tx pgx.Tx, p authz.Principal) error {
+	return promotion.Configure(func(ctx context.Context, tx pgx.Tx, p authz.Principal) error {
 		if desired.RequireLocalMFA == nil {
 			return nil
 		}
 		return settings.SetLocalMFARequired(ctx, tx, p, *desired.RequireLocalMFA)
-	}
+	})
 }
 
 func TimeZoneApplier(desired Settings) promotion.Applier {
-	return func(ctx context.Context, tx pgx.Tx, p authz.Principal) error {
+	return promotion.Configure(func(ctx context.Context, tx pgx.Tx, p authz.Principal) error {
 		return settings.ApplyBudgetTimeZone(ctx, tx, p, desired.TimeZone)
-	}
+	})
 }
 
 func BudgetApplier(desired Settings) promotion.Applier {
-	return func(ctx context.Context, tx pgx.Tx, p authz.Principal) error {
+	return func(ctx context.Context, tx pgx.Tx, p authz.Principal) (release.Changes, error) {
 		changed, err := settings.ApplyInstallationBudget(ctx, tx, p, desired.Budget)
-		if err != nil || !changed {
-			return err
-		}
-		if _, err := database.AdvanceAuthority(ctx, tx); err != nil {
-			return err
-		}
-		return nil
+		return release.Changes{Authority: changed}, err
 	}
 }

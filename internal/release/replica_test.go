@@ -1,7 +1,9 @@
 package release
 
 import (
+	"context"
 	"errors"
+	"log/slog"
 	"testing"
 	"time"
 
@@ -33,5 +35,18 @@ func TestReplicaLagConsumesTheAuthorityAgeBudget(t *testing.T) {
 	}
 	if _, err = progress.observe(at.Add(2*AuthorityStaleAfter), 500, 200); !errors.Is(err, ErrStaleAuthority) {
 		t.Fatalf("stalled replay remained fresh: %v", err)
+	}
+}
+
+func TestCanceledStartupDoesNotStartPolling(t *testing.T) {
+	t.Parallel()
+	startup, cancel := context.WithCancel(t.Context())
+	cancel()
+	m := NewManager(ManagerConfig{Log: slog.New(slog.DiscardHandler)})
+	if err := m.Start(startup, nil); !errors.Is(err, context.Canceled) {
+		t.Fatalf("canceled initial refresh returned %v", err)
+	}
+	if err := m.StopContext(t.Context()); err != nil {
+		t.Fatal(err)
 	}
 }

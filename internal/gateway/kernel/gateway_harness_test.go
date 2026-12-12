@@ -22,9 +22,12 @@ import (
 	"github.com/tyk-swe/olp/internal/connectors/config"
 	"github.com/tyk-swe/olp/internal/gateway/events"
 	"github.com/tyk-swe/olp/internal/gateway/health"
+	"github.com/tyk-swe/olp/internal/gateway/pinned"
 	"github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/platform/egress"
+	"github.com/tyk-swe/olp/internal/platform/staging"
 	"github.com/tyk-swe/olp/internal/release"
+	"github.com/tyk-swe/olp/internal/resources"
 	"github.com/tyk-swe/olp/internal/routing"
 	"github.com/tyk-swe/olp/internal/usage/signals"
 )
@@ -222,10 +225,18 @@ func status(code int, body string) http.HandlerFunc {
 	}
 }
 
+type SurfaceStores struct {
+	ResourceStores
+	Lifecycle *resources.LifecycleStore
+	Gemini    *resources.GeminiStore
+	Staging   *staging.Spool
+}
+
 // RegisterGateway is set from assembly_test.go, which may import the assembly while this package may not.
-var RegisterGateway func(*Server, Dependencies, *http.ServeMux)
+var RegisterGateway func(*Server, SurfaceStores, *http.ServeMux)
 
 type harness struct {
+	stores   SurfaceStores
 	t        testing.TB
 	rt       *fakeRuntime
 	mock     *mock
@@ -238,11 +249,19 @@ type harness struct {
 	upstream *httptest.Server
 }
 
-func newHarness(t testing.TB, cfg Config, extra ...Dependencies) *harness {
+func newHarness(t testing.TB, cfg Config, extra ...Options) *harness {
 	return newHarnessWrapped(t, cfg, func(h http.Handler) http.Handler { return h }, extra...)
 }
 
-func newHarnessWrapped(t testing.TB, cfg Config, wrap func(http.Handler) http.Handler, extra ...Dependencies) *harness {
+func newHarnessWrapped(t testing.TB, cfg Config, wrap func(http.Handler) http.Handler, extra ...Options) *harness {
+	return buildHarness(t, cfg, wrap, SurfaceStores{}, extra...)
+}
+
+func newStoredHarness(t testing.TB, cfg Config, stores SurfaceStores, extra ...Options) *harness {
+	return buildHarness(t, cfg, func(h http.Handler) http.Handler { return h }, stores, extra...)
+}
+
+func buildHarness(t testing.TB, cfg Config, wrap func(http.Handler) http.Handler, stores SurfaceStores, extra ...Options) *harness {
 	t.Helper()
 	m := &mock{handlers: map[string]http.HandlerFunc{}, calls: map[string]int{}}
 	m.set("a", completion(modelA, answerText))
@@ -303,18 +322,19 @@ func newHarnessWrapped(t testing.TB, cfg Config, wrap func(http.Handler) http.Ha
 		cfg.MaxEventBytes = 4096
 	}
 	sink := &envelopes{}
-	dependencies := Dependencies{}
+	dependencies := Options{}
 	if len(extra) > 0 {
 		dependencies = extra[0]
 	}
 	dependencies.Runtime, dependencies.Egress, dependencies.Log, dependencies.Sink = rt, &policy, slog.New(slog.NewTextHandler(io.Discard, nil)), sink
 	dependencies.Getenv = func(string) string { return "" }
+	dependencies.Stores = stores.ResourceStores
 	gw := New(dependencies, cfg)
 	mux := http.NewServeMux()
-	RegisterGateway(gw, gw.deps, mux)
+	RegisterGateway(gw, stores, mux)
 	server := httptest.NewServer(wrap(mux))
 	t.Cleanup(server.Close)
-	return &harness{t: t, rt: rt, mock: m, sink: sink, gateway: gw, server: server, keyID: keyID, slotA: slotA, credA: credA, upstream: upstream}
+	return &harness{stores: stores, t: t, rt: rt, mock: m, sink: sink, gateway: gw, server: server, keyID: keyID, slotA: slotA, credA: credA, upstream: upstream}
 }
 
 // admissionAuthority builds a key with the limits a case needs.
@@ -504,13 +524,13 @@ func testPinnedTarget(h *harness, index int) *Pin {
 	snapshot := h.rt.release.Snapshot().Clone()
 	target := snapshot.Routes[routeSlug].Targets[index]
 	provider := snapshot.Providers[target.ProviderID]
-	return &Pin{Provider: provider, Target: target, Model: target.ProviderModel, Slot: provider.Slots[0], attempt: routing.Attempt{ProviderID: provider.ID, UpstreamModel: target.ProviderModel}}
+	return &Pin{Binding: pinned.Binding{Provider: provider, Target: target, Model: target.ProviderModel, Slot: provider.Slots[0], Attempt: routing.Attempt{ProviderID: provider.ID, UpstreamModel: target.ProviderModel}}}
 }
 
 func openTestProbe(t *testing.T, h *harness, provider string) (bool, bool) {
 	t.Helper()
 	now := time.Now()
-	h.gateway.health = health.NewTracker(func() time.Time { return now })
+	h.gateway.health.Tracker = health.NewTracker(func() time.Time { return now })
 	for range 30 {
 		_, ready := h.gateway.health.Claim(provider)
 		if !ready {

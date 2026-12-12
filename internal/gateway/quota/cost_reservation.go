@@ -1,6 +1,11 @@
 package quota
 
 import (
+	"context"
+	"errors"
+	"time"
+
+	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/limits"
 	"github.com/tyk-swe/olp/internal/limits/admission"
 )
@@ -42,3 +47,23 @@ const (
 	// quotaRoute is a route's own spend cap, which every target shares.
 	Route = "route"
 )
+
+func (a *Admission) GrowCost(ctx context.Context, lease *admission.Lease, hold CostReservation, ttl time.Duration) *fault.Error {
+	if e := a.CheckCostAccounting(ctx); e != nil {
+		return e
+	}
+	if e := a.CheckPendingCostOwners(ctx, lease.CostOwnerIDs()); e != nil {
+		return e
+	}
+	decision, cancel := context.WithTimeout(ctx, ReserveTimeout)
+	defer cancel()
+	err := lease.GrowCost(decision, hold.Amount, hold.Charge, hold.RequestID, ttl)
+	if exceeded, ok := errors.AsType[*limits.ExceededError](err); ok {
+		a.RecordRejection(exceeded.Dimension)
+		return RateLimitedBasis(exceeded.Dimension, exceeded.RetryAfter, exceeded.Estimate, exceeded.Basis)
+	}
+	if err != nil {
+		return LimitsUnavailable()
+	}
+	return nil
+}

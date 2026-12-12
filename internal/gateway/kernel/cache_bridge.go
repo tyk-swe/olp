@@ -25,35 +25,35 @@ func (s *Server) admitCacheAware(ctx context.Context, x *Call, authority *keyaut
 	}
 	request := respcache.Request{
 		Route: x.Route, Named: x.named(), Snapshot: x.Snapshot(), Attempts: x.attempts,
-		Authority: x.authority, Guards: x.guard.engine, Document: x.requestDocument(),
+		Authority: x.authority, Guards: x.guard.Engine, Document: x.requestDocument(),
 		Parsed: x.generation.parsed, Family: x.family, Dialect: dialect, Headers: x.semanticHeaders, Query: x.semanticQuery,
 		Origin: x.origin, Project: x.captureProject(), KeyID: x.keyID, AccountingID: x.request.accountingID,
 		Operation: x.OperationName(), Surface: x.surfaceName(), ClientSurface: x.clientSurface(), Mode: x.mode,
 		LimitRoute: x.limitRoute(), Directives: x.request.cacheDirectives, Skip: x.workflow != nil || x.prompt != nil,
-		Stateful: x.request.callerCredential != nil || x.providerState || x.generation.resources != nil || x.generation.continuation != nil,
+		Stateful: x.callerCredential != nil || x.providerState || x.generation.resources != nil || x.generation.continuation != nil,
 		Unary:    x.unary != nil, Now: s.Now, Prepare: x.prepareCacheDocument,
 		CheckParallel: func(ctx context.Context) (*respcache.ParallelInput, error) {
 			parallel := s.startParallel(ctx, x, func() {})
 			if parallel == nil {
 				return nil, nil
 			}
-			defer parallel.cancel()
-			if err := parallel.join(x, true); err != nil {
+			defer parallel.Cancel()
+			if err := parallel.Join(true); err != nil {
 				return nil, err
 			}
-			return &respcache.ParallelInput{Engine: x.guard.engine, Input: x.guard.input}, nil
+			return &respcache.ParallelInput{Engine: x.guard.Engine, Input: x.guard.Input}, nil
 		},
 		Embed: func(ctx context.Context, route *routing.Route, authority keyauthority.Authority, body []byte) ([]byte, events.AttemptFact, error) {
 			return s.runCacheEmbedding(ctx, x, route, authority, body)
 		},
 		RateCard: x.attemptCardRevision, Committed: x.committed,
 	}
-	state, failure := s.deps.Cache.Initialize(request)
+	state, failure := s.cache.Initialize(request)
 	if failure != nil {
 		return failure
 	}
 	x.cache = state
-	lease, failure := s.deps.Cache.Admit(ctx, state, request, authority, estimate, ttl, hold, s.deps.Admission)
+	lease, failure := s.cache.Admit(ctx, state, request, authority, estimate, ttl, hold, s.Admission)
 	x.lease = lease
 	return failure
 }
@@ -62,19 +62,19 @@ func (x *Call) prepareCacheDocument(provider *routing.Provider, attempt routing.
 	if x.unary != nil {
 		plan, err := x.unaryPlan(provider, attempt.TargetID, attempt.UpstreamModel)
 		if err != nil {
-			return oif.Document{}, RequestError(err)
+			return oif.Document{}, fault.Request(err)
 		}
 		document, err := oif.ParseJSON(plan.Body(), x.unary.source.Document().Limits())
 		if err != nil {
-			return oif.Document{}, RequestError(err)
+			return oif.Document{}, fault.Request(err)
 		}
 		return document, nil
 	}
 	prepared, err := x.generationRequest(provider, attempt.TargetID, attempt.UpstreamModel)
 	if err != nil {
-		return oif.Document{}, RequestError(err)
+		return oif.Document{}, fault.Request(err)
 	}
-	x.guard.input = prepared.guardrailSegments
+	x.guard.Input = prepared.guardrailSegments
 	return prepared.document, nil
 }
 
@@ -95,7 +95,7 @@ func (s *Server) runCacheEmbedding(ctx context.Context, parent *Call, route *rou
 		s.Finish(x, out, status)
 		s.SettleAdmission(context.WithoutCancel(ctx), x)
 	}()
-	x.request.body = &ingress.MeasuredBody{Decoded: int64(len(body))}
+	x.body = &ingress.MeasuredBody{Decoded: int64(len(body))}
 	raw, executed, err := s.executeEmbeddingCall(ctx, x, route, body, s.keyAuthorizer(x.authority))
 	if err != nil {
 		return nil, events.AttemptFact{}, err

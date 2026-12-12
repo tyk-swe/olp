@@ -11,9 +11,9 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/attribution"
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
-
 	"github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/limits/ledger"
+	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
 )
 
@@ -247,7 +247,7 @@ func (m *Manager) authorizeDelegatedTask(ctx context.Context, digest []byte, exp
 		return nil, ErrInvalidKey
 	}
 	snapshot := m.currentAuthority().id
-	tx, err := m.delegationReadTransaction(ctx, snapshot)
+	tx, err := m.delegationTransaction(ctx, snapshot)
 	if err != nil {
 		return nil, err
 	}
@@ -344,14 +344,6 @@ func memberDelegationAllowed(ctx context.Context, tx pgx.Tx, memberID *string, p
 }
 
 func (m *Manager) delegationTransaction(ctx context.Context, expected string) (pgx.Tx, error) {
-	return m.delegationTransactionWithLock(ctx, expected, false)
-}
-
-func (m *Manager) delegationReadTransaction(ctx context.Context, expected string) (pgx.Tx, error) {
-	return m.delegationTransactionWithLock(ctx, expected, false)
-}
-
-func (m *Manager) delegationTransactionWithLock(ctx context.Context, expected string, exclusive bool) (pgx.Tx, error) {
 	status := m.currentAuthority()
 	if !status.loaded || status.id != expected || time.Since(status.readAt) > AuthorityStaleAfter {
 		return nil, ErrStaleAuthority
@@ -360,12 +352,12 @@ func (m *Manager) delegationTransactionWithLock(ctx context.Context, expected st
 	if err != nil {
 		return nil, ErrStaleAuthority
 	}
-	var current string
-	query := "SELECT authority_id::text FROM olp.installation WHERE singleton FOR SHARE"
-	if exclusive {
-		query = "SELECT authority_id::text FROM olp.installation WHERE singleton FOR UPDATE"
+	if err := database.Acquire(ctx, tx, database.Directory(database.Shared), database.Authority(database.Shared)); err != nil {
+		_ = tx.Rollback(ctx)
+		return nil, ErrStaleAuthority
 	}
-	if err := tx.QueryRow(ctx, query).Scan(&current); err != nil || current != status.id {
+	var current string
+	if err := tx.QueryRow(ctx, "SELECT id::text FROM olp.runtime_authority WHERE singleton FOR SHARE").Scan(&current); err != nil || current != status.id {
 		_ = tx.Rollback(ctx)
 		return nil, ErrStaleAuthority
 	}

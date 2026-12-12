@@ -81,7 +81,7 @@ func TestRealtimeReauthorizationKeepsAdmittedBudget(t *testing.T) {
 		{"revoked key", keyauthority.Authority{ID: authority.ID, Policy: authority.Policy, RevokedAt: new(time.Now())}, errRealtimeAuthorityRevoked},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			server := kernel.New(kernel.Dependencies{
+			server := kernel.New(kernel.Options{
 				Runtime: realtimeTestRuntime{authority: tc.now},
 				Egress:  &egress.Policy{},
 				Log:     slog.New(slog.DiscardHandler),

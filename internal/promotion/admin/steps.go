@@ -52,27 +52,25 @@ func (s *API) planners(d sections, names promotion.Names, bindings promotion.Bin
 
 func (s *API) applySections(r *http.Request, tx pgx.Tx, p authz.Principal, d desired, ready prepared) error {
 	ctx := r.Context()
-	for _, step := range []promotion.Applier{
+	before, err := promotion.Apply(ctx, tx, p,
 		install.MFAApplier(d.installation),
 		org.Applier(d.organizations),
 		install.TimeZoneApplier(d.installation),
 		install.BudgetApplier(d.installation),
 		project.PlacementApplier(d.projects),
-	} {
-		if err := step(ctx, tx, p); err != nil {
-			return err
-		}
+	)
+	if err != nil {
+		return err
 	}
 	directory, err := project.ReadDirectory(ctx, tx)
 	if err != nil {
 		return err
 	}
-	for _, step := range s.appliers(d, ready, r, directory) {
-		if err := step(ctx, tx, p); err != nil {
-			return err
-		}
+	after, err := promotion.Apply(ctx, tx, p, s.appliers(d, ready, r, directory)...)
+	if err != nil {
+		return err
 	}
-	return nil
+	return before.Merge(after).Publish(ctx, tx, p.UserID())
 }
 
 func (s *API) appliers(d desired, ready prepared, r *http.Request, directory promotion.Directory) []promotion.Applier {

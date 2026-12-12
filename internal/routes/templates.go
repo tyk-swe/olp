@@ -11,13 +11,11 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
-
 	"github.com/tyk-swe/olp/internal/access"
 	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/access/httpkit"
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
-
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/release"
 	"github.com/tyk-swe/olp/internal/routing"
@@ -306,7 +304,7 @@ func (s *Server) createTemplate(r *http.Request, _ authz.Principal) (httpkit.Rep
 	if err := httpkit.DecodeUnique(r, &input); err != nil {
 		return httpkit.Reply{}, err
 	}
-	return access.Mutate(a, r, input, func(tx pgx.Tx, p authz.Principal) (struct{}, error) {
+	return access.Mutate(a, r, access.Create("route_templates", nil, input.Name).InProject(input.ProjectID), input, func(tx pgx.Tx, p authz.Principal) (struct{}, error) {
 		// The stored reply carries what was created, so the caller must reach
 		// its project before a replay is served.
 		return struct{}{}, a.RequireProject(r.Context(), tx, p, input.ProjectID)
@@ -365,7 +363,7 @@ func (s *Server) replaceTemplate(r *http.Request, _ authz.Principal) (httpkit.Re
 	if err = httpkit.DecodeUnique(r, &input); err != nil {
 		return httpkit.Reply{}, err
 	}
-	return access.Transact(a, r, func(tx pgx.Tx, p authz.Principal) (*template, error) {
+	return access.Transact(a, r, access.ProjectRow("route_templates", id).And(access.Create("route_templates", nil, input.Name)), func(tx pgx.Tx, p authz.Principal) (*template, error) {
 		current, err := loadTemplate(r.Context(), tx, id, true)
 		if err != nil {
 			return nil, err
@@ -402,7 +400,7 @@ func (s *Server) deleteTemplate(r *http.Request, _ authz.Principal) (httpkit.Rep
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	return access.Transact(a, r, func(tx pgx.Tx, p authz.Principal) (*template, error) {
+	return access.Transact(a, r, access.ProjectRow("route_templates", id), func(tx pgx.Tx, p authz.Principal) (*template, error) {
 		current, err := loadTemplate(r.Context(), tx, id, true)
 		if err != nil {
 			return nil, err
@@ -427,7 +425,7 @@ func (s *Server) applyTemplate(r *http.Request, _ authz.Principal) (httpkit.Repl
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	return access.Mutate(a, r, nil, func(tx pgx.Tx, p authz.Principal) (*template, error) {
+	return access.Mutate(a, r, access.ProjectRow("route_templates", id).Publish(), nil, func(tx pgx.Tx, p authz.Principal) (*template, error) {
 		t, err := loadTemplate(r.Context(), tx, id, true)
 		if err != nil {
 			return nil, err

@@ -27,6 +27,7 @@ type oidcFlow struct {
 }
 
 type preparedOIDCBegin struct {
+	state  string
 	kind   string
 	input  identity.FederatedBeginInput
 	config oidcConfiguration
@@ -44,7 +45,7 @@ func (s *API) beginOIDCLogin(r *http.Request) (httpkit.Reply, error) {
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	return access.Serialize(s.access, r, func(tx pgx.Tx) (httpkit.Reply, bool, error) {
+	return access.Serialize(s.access, r, access.Create("oidc_flows", nil, prep.state), func(tx pgx.Tx) (httpkit.Reply, bool, error) {
 		reply, err := s.storeOIDCFlow(r, tx, prep, nil)
 		return reply, err == nil, err
 	})
@@ -63,7 +64,7 @@ func (s *API) beginSecuredOIDC(r *http.Request, kind string) (httpkit.Reply, err
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	return access.Transact(s.access, r, access.Unlocked, func(tx pgx.Tx, p authz.Principal, _ struct{}) (httpkit.Reply, access.Event, error) {
+	return access.Transact(s.access, r, access.Create("oidc_flows", nil, prep.state), access.Unlocked, func(tx pgx.Tx, p authz.Principal, _ struct{}) (httpkit.Reply, access.Event, error) {
 		reply, err := s.storeOIDCFlow(r, tx, prep, &p)
 		return reply, access.Event{}, err
 	})
@@ -88,7 +89,7 @@ func (s *API) prepareOIDCBegin(r *http.Request, kind string) (preparedOIDCBegin,
 	if err != nil {
 		return preparedOIDCBegin{}, err
 	}
-	return preparedOIDCBegin{kind: kind, input: input, config: c, oauth: oauth}, nil
+	return preparedOIDCBegin{state: secrets.Token(), kind: kind, input: input, config: c, oauth: oauth}, nil
 }
 
 func (s *API) validateOIDCFlowPrincipal(r *http.Request, tx pgx.Tx, p authz.Principal, kind, issuer string) error {
@@ -118,7 +119,7 @@ func (s *API) storeOIDCFlow(r *http.Request, tx pgx.Tx, prep preparedOIDCBegin, 
 	}
 	flow := oidcFlow{
 		Kind:       prep.kind,
-		State:      secrets.Token(),
+		State:      prep.state,
 		Nonce:      secrets.Token(),
 		Verifier:   oauth2.GenerateVerifier(),
 		ReturnTo:   prep.input.ReturnTo,
@@ -168,7 +169,7 @@ func (s *API) storeOIDCFlow(r *http.Request, tx pgx.Tx, prep preparedOIDCBegin, 
 func (s *API) consumeFlow(r *http.Request) (oidcFlow, oidcConfiguration, error) {
 	var flow oidcFlow
 	var config oidcConfiguration
-	_, err := access.Serialize(s.access, r, func(tx pgx.Tx) (httpkit.Reply, bool, error) {
+	_, err := access.Serialize(s.access, r, access.Change("oidc_flows", r.URL.Query().Get("state")), func(tx pgx.Tx) (httpkit.Reply, bool, error) {
 		state := r.URL.Query().Get("state")
 		var id, etag string
 		var digest []byte
@@ -315,7 +316,7 @@ func (s *API) oidcCallback(r *http.Request) (reply httpkit.Reply, callbackErr er
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	return access.Serialize(s.access, r, func(tx pgx.Tx) (httpkit.Reply, bool, error) {
+	return access.Serialize(s.access, r, access.Named("users", nil, verified.email).ManagedBy("oidc").Permissions(flow.UserID).Owners().Authority(), func(tx pgx.Tx) (httpkit.Reply, bool, error) {
 		return s.finishOIDCCallback(r, tx, flow, c, verified)
 	})
 }

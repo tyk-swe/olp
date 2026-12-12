@@ -8,7 +8,6 @@ import (
 	"net/http"
 
 	"github.com/jackc/pgx/v5"
-
 	"github.com/tyk-swe/olp/internal/access"
 	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/access/httpkit"
@@ -16,7 +15,6 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/domain/ptr"
-
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/platform/secrets/store"
 	"github.com/tyk-swe/olp/internal/providers/connection"
@@ -55,6 +53,14 @@ type restoredRevisionReply struct {
 	CredentialRestored bool    `json:"credential_restored"`
 }
 
+func draftConfigurationPlan(name string, cfg connection.Configuration) access.WritePlan {
+	plan := access.Named("providers", nil, name)
+	if digest := cfg.PluginDigest(); digest != "" {
+		return plan.With(database.Root("plugins", digest, database.Shared))
+	}
+	return plan
+}
+
 func (s *draftService) createProvider(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
 	a := s.access
 	var input createRequest
@@ -65,7 +71,7 @@ func (s *draftService) createProvider(r *http.Request, _ authz.Principal) (httpk
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	return access.Mutate(a, r, input, func(tx pgx.Tx, p authz.Principal) (struct{}, error) {
+	return access.Mutate(a, r, draftConfigurationPlan(input.Name, input.Configuration).InProject(input.ProjectID), input, func(tx pgx.Tx, p authz.Principal) (struct{}, error) {
 		if err := authorizeCredential(p, credential); err != nil {
 			return struct{}{}, err
 		}
@@ -111,7 +117,7 @@ func (s *draftService) updateProvider(r *http.Request, _ authz.Principal) (httpk
 	if err = problem.ValidateText("name", input.Name, 100); err != nil {
 		return httpkit.Reply{}, err
 	}
-	return access.Transact(s.access, r, changeable(r.Context(), id), func(tx pgx.Tx, p authz.Principal, current *record) (httpkit.Reply, access.Event, error) {
+	return access.Transact(s.access, r, access.ProjectRow("providers", id).And(draftConfigurationPlan(input.Name, input.Configuration)), changeable(r.Context(), id), func(tx pgx.Tx, p authz.Principal, current *record) (httpkit.Reply, access.Event, error) {
 		if err := httpkit.Match(r, current.ETag); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
@@ -194,7 +200,7 @@ func (s *draftService) restoreDraft(ctx context.Context, tx pgx.Tx, current *rec
 }
 
 func (s *draftService) restoreActiveAsDraft(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
-	return providerMutation(s.access, r, "provider.restore", nil, func(ctx context.Context, tx pgx.Tx, p authz.Principal, current *record) (httpkit.Reply, error) {
+	return providerMutation(s.access, r, providerPlan, "provider.restore", nil, func(ctx context.Context, tx pgx.Tx, p authz.Principal, current *record) (httpkit.Reply, error) {
 		if current.ActiveRevisionID == nil {
 			return httpkit.Reply{}, problem.Fail(409, "invalid_state", "This connection has no activated revision to restore.")
 		}
@@ -211,7 +217,7 @@ func (s *draftService) restoreActiveAsDraft(r *http.Request, _ authz.Principal) 
 
 func (s *draftService) restoreRevisionAsDraft(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
 	ref := r.PathValue("revision_id")
-	return providerMutation(s.access, r, "provider.restore", nil, func(ctx context.Context, tx pgx.Tx, p authz.Principal, current *record) (httpkit.Reply, error) {
+	return providerMutation(s.access, r, providerPlan, "provider.restore", nil, func(ctx context.Context, tx pgx.Tx, p authz.Principal, current *record) (httpkit.Reply, error) {
 		v, err := loadRevision(ctx, tx, current.ID, ref)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return httpkit.Reply{}, problem.Fail(404, "not_found", "Unknown revision.")

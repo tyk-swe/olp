@@ -8,6 +8,7 @@ import (
 
 	"github.com/tyk-swe/olp/internal/code"
 	"github.com/tyk-swe/olp/internal/code/adapter"
+	"github.com/tyk-swe/olp/internal/connectors"
 	"github.com/tyk-swe/olp/internal/connectors/contracts/duplex"
 	"github.com/tyk-swe/olp/internal/connectors/contracts/interaction"
 	"github.com/tyk-swe/olp/internal/connectors/contracts/media"
@@ -35,19 +36,42 @@ func (v *View) RouteCount() int        { return len(v.snapshot.Routes) }
 func (v *View) RouteSlugs() []string   { return slices.Sorted(maps.Keys(v.snapshot.Routes)) }
 func (v *View) HasBodyLimits() bool    { return v != nil && v.snapshot.HasBodyLimits() }
 
-func (v *View) LookupRoute(slug string) (Route, bool) { return v.lookupRoute(slug) }
+type RouteView struct{ route Route }
+
+func (r RouteView) Clone() Route { return cloneRoute(r.route) }
+func (r RouteView) Strict() bool { return r.route.Fidelity.Strict() }
+func (r RouteView) ExceedsBodyLimit(size int64) bool {
+	return r.route.MaxBodyBytes != nil && size > *r.route.MaxBodyBytes
+}
+func (r RouteView) CallerCostExempt() bool { return r.route.CallerCostExempt }
+
+type ProviderView struct{ provider Provider }
+
+func (p ProviderView) Clone() Provider               { return cloneProvider(p.provider) }
+func (p ProviderView) Kind() connectors.Kind         { return p.provider.Kind }
+func (p ProviderView) CredentialSource() string      { return p.provider.CredentialSource }
+func (p ProviderView) VendorID() string              { return p.provider.VendorID }
+func (p ProviderView) RevisionID() string            { return p.provider.RevisionID }
+func (p ProviderView) ProjectID() *string            { return ptr.Clone(p.provider.ProjectID) }
+func (p ProviderView) CommittedAt(at time.Time) bool { return p.provider.CommitmentAt(at) != nil }
+
+func (v *View) LookupRoute(slug string) (RouteView, bool) {
+	route, ok := v.lookupRoute(slug)
+	return RouteView{route}, ok
+}
 func (v *View) FindRoute(slug string) (Route, bool) {
 	route, ok := v.LookupRoute(slug)
-	return cloneRoute(route), ok
+	return route.Clone(), ok
 }
 func (v *View) Route(slug string) Route { route, _ := v.FindRoute(slug); return route }
 
-func (v *View) LookupProvider(id string) (Provider, bool) { return v.lookupProvider(id) }
+func (v *View) LookupProvider(id string) (ProviderView, bool) {
+	provider, ok := v.lookupProvider(id)
+	return ProviderView{provider}, ok
+}
 func (v *View) FindProvider(id string) (Provider, bool) {
 	provider, ok := v.LookupProvider(id)
-	cloned := cloneProvider(provider)
-	cloned.metadata = provider.metadata
-	return cloned, ok
+	return provider.Clone(), ok
 }
 func (v *View) Provider(id string) Provider { provider, _ := v.FindProvider(id); return provider }
 
@@ -118,10 +142,10 @@ func (v *View) CommitmentAt(providerID string, at time.Time) *Commitment {
 	return &Commitment{ID: commitment.ID, Amount: commitment.Amount, Period: commitment.Period, EffectiveAt: ptr.Clone(commitment.EffectiveAt), EndsAt: ptr.Clone(commitment.EndsAt)}
 }
 func (v *View) GuardrailEngine(slug, key string) *guardrails.Engine {
-	return ptr.Clone(v.snapshot.GuardrailEngine(slug, key))
+	return v.snapshot.GuardrailEngine(slug, key)
 }
 func (v *View) ToolGuardrailEngine(toolsetID, key string) *guardrails.Engine {
-	return ptr.Clone(v.snapshot.ToolGuardrailEngine(toolsetID, key))
+	return v.snapshot.ToolGuardrailEngine(toolsetID, key)
 }
 func (v *View) MCPToolset(revisionID string) (MCPToolsetResolution, bool) {
 	return v.snapshot.MCPToolset(revisionID)
@@ -181,37 +205,37 @@ func (v *View) resolvePolicy(route Route, keyID string, requested *Preferences) 
 
 func (v *View) InteractionTemplate(slug, target string) (*interaction.Template, bool) {
 	template, ok := v.snapshot.contracts.interactions[slug][target]
-	return template, ok
+	return ptr.Clone(template), ok
 }
 
 func (v *View) RealtimeTemplate(slug, target string) (*RealtimeTemplate, bool) {
 	template, ok := v.snapshot.contracts.realtime[slug][target]
-	return template, ok
+	return ptr.Clone(template), ok
 }
 
 func (v *View) WebRTCTemplate(slug, target string) (*RealtimeTemplate, bool) {
 	template, ok := v.snapshot.contracts.webrtc[slug][target]
-	return template, ok
+	return ptr.Clone(template), ok
 }
 
 func (v *View) DuplexTemplate(slug, target string) (*duplex.Template, bool) {
 	template, ok := v.snapshot.contracts.duplex[slug][target]
-	return template, ok
+	return ptr.Clone(template), ok
 }
 
 func (v *View) MediaTemplate(slug, target, operation string) (*media.Template, bool) {
 	template, ok := v.snapshot.contracts.media[slug][operation+"/"+target]
-	return template, ok
+	return ptr.Clone(template), ok
 }
 
 func (v *View) DurableTemplate(slug, target string) (*DurableTemplate, bool) {
 	template, ok := v.snapshot.contracts.durable[slug][target]
-	return template, ok
+	return ptr.Clone(template), ok
 }
 
 func (v *View) OperationTemplate(slug, target, operation string) (*unary.Template, bool) {
 	template, ok := v.snapshot.contracts.operations[slug][operation+"/"+target]
-	return template, ok
+	return ptr.Clone(template), ok
 }
 
 func (v *View) WithRoute(route Route) *View {

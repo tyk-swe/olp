@@ -181,7 +181,7 @@ func sameTemplate(desired, current Template) (bool, error) {
 }
 
 func TemplateApplier(desired Desired, directory promotion.Directory) promotion.Applier {
-	return func(ctx context.Context, tx pgx.Tx, p authz.Principal) error {
+	return promotion.Configure(func(ctx context.Context, tx pgx.Tx, p authz.Principal) error {
 		return promotion.Every(desired.Templates, func(t Template) error {
 			projectID, err := projectIDOf(directory, t.Project)
 			if err != nil {
@@ -204,5 +204,5 @@ func TemplateApplier(desired Desired, directory promotion.Directory) promotion.A
 			}
 			return routes.WriteTemplate(ctx, tx, stored.ID, ids.New(), p.UserID(), &in, true)
 		})
-	}
+	})
 }

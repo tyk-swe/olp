@@ -438,7 +438,14 @@ func TestOrganizationBudgetCountsProjectSpendOnlyAfterCommittedAssignment(t *tes
 		t.Fatal(err)
 	}
 	principal := authz.Principal{Kind: "user", User: authz.User{ID: f.ownerID, Role: "owner", Active: true, AccessScope: "global"}, AllProjects: true}
-	apply := project.Applier([]project.Project{{Name: f.projectID, Organization: new(orgName)}})
+	place := project.Applier([]project.Project{{Name: f.projectID, Organization: new(orgName)}})
+	apply := func(ctx context.Context, tx pgx.Tx, p authz.Principal) error {
+		changes, err := place(ctx, tx, p)
+		if err != nil {
+			return err
+		}
+		return changes.Publish(ctx, tx, p.UserID())
+	}
 	rollback := errors.New("roll back after assignment")
 	if err := pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
 		if err := apply(ctx, tx, principal); err != nil {

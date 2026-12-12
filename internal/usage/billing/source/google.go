@@ -13,11 +13,11 @@ import (
 
 	"cloud.google.com/go/bigquery"
 	"github.com/shopspring/decimal"
+	"github.com/tyk-swe/olp/internal/connectors"
+	"github.com/tyk-swe/olp/internal/connectors/transport"
 	"google.golang.org/api/googleapi"
 	"google.golang.org/api/iterator"
 	"google.golang.org/api/option"
-
-	"github.com/tyk-swe/olp/internal/connectors"
 )
 
 const (
@@ -90,7 +90,7 @@ func (r googleRow) evidenceOnly() bool {
 
 type googleTransport struct {
 	base       http.RoundTripper
-	auth       *connectors.Auth
+	auth       *transport.Auth
 	credential googleCredential
 }
 

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/tyk-swe/olp/internal/platform/database"
 	"maps"
 	"strconv"
 	"time"
@@ -248,7 +249,7 @@ func (w *deliveryWorker) unlockIncident(ctx context.Context, conn *pgxpool.Conn,
 func discard(ctx context.Context, conn *pgxpool.Conn) {
 	closing, done := context.WithTimeout(context.WithoutCancel(ctx), connectionCloseTimeout)
 	defer done()
-	_ = conn.Hijack().Close(closing)
+	database.Detach(conn, database.NotificationDiscard).Close(closing)
 }
 
 func (d delivery) current(ctx context.Context, tx pgx.Tx) (bool, error) {

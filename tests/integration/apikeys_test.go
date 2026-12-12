@@ -21,13 +21,13 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/tyk-swe/olp/internal/access"
+	"github.com/tyk-swe/olp/internal/access/contract"
+	delegationadmin "github.com/tyk-swe/olp/internal/agents/delegation/admin"
 	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/identity/keys"
 	keysadmin "github.com/tyk-swe/olp/internal/identity/keys/admin"
-
-	"github.com/tyk-swe/olp/internal/access/contract"
-	delegationadmin "github.com/tyk-swe/olp/internal/agents/delegation/admin"
 	"github.com/tyk-swe/olp/internal/overview"
+	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/release"
 	releaseadmin "github.com/tyk-swe/olp/internal/release/admin"
 	"github.com/tyk-swe/olp/internal/routes"
@@ -229,7 +229,7 @@ func TestDelegationOptionsHideUnreachableKeysAndAnswerBesideAManagementWrite(t *
 		t.Fatal(err)
 	}
 	defer func() { _ = writer.Rollback(t.Context()) }()
-	if _, err := writer.Exec(t.Context(), "SELECT id FROM olp.installation WHERE singleton FOR UPDATE"); err != nil {
+	if err := database.Acquire(t.Context(), writer, database.Authority(database.Exclusive)); err != nil {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)

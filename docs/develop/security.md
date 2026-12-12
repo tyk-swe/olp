@@ -41,7 +41,7 @@ and a route missing from the contract cannot be mounted. Handlers may demand
 more with `Principal.Authorize`, such as the operation a record's project
 implies, never less. Mutation helpers automatically call the unexported
 `(*access.Server).reauthorize` method inside their transaction after acquiring
-the installation lock, so changes commit only under authority that is still
+the [planned scopes](management.md#write-coordination), so changes commit only under authority that is still
 current.
 
 `internal/access/authz/policy.go` decides who holds each operation.
@@ -133,7 +133,7 @@ silently selecting one.
 
 A retained resource, such as a stored response, file, batch, continuation or
 video job, is usable only by the key that created it, through a route that key
-may still use. `gateway/kernel/retained.go` answers any other key with 404, and
+may still use. `gateway/refs` scopes lookups to the owner. `gateway/pinned` rechecks the current route and credential, hides inaccessible resources with 404 and
 answers 409 when the provider revision, slot or credential that serves the
 resource is gone.
 

@@ -2,7 +2,6 @@ package kernel
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -12,7 +11,9 @@ import (
 	"github.com/tyk-swe/olp/internal/connectors"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
+	"github.com/tyk-swe/olp/internal/gateway/pinned"
 	"github.com/tyk-swe/olp/internal/gateway/quota"
+	"github.com/tyk-swe/olp/internal/gateway/refs"
 	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/providers/invoke"
 	"github.com/tyk-swe/olp/internal/resources"
@@ -21,34 +22,20 @@ import (
 
 const StateRouteHeader = "X-OLP-Route"
 
-const ResourceEstimate = 100
-
-// Once a provider has accepted durable work, its owner mapping must outlive
-// a client disconnect. Persistence still has a short independent deadline.
-const ResourceCommitTimeout = 5 * time.Second
-
-func ResourceCommitContext(ctx context.Context) (context.Context, context.CancelFunc) {
-	return context.WithTimeout(context.WithoutCancel(ctx), ResourceCommitTimeout)
-}
-
 const maxResourceList = 100
 
-func (p *Pin) Timeout() time.Duration { return p.attempt.Timeout }
+func (p *Pin) Timeout() time.Duration { return p.Attempt.Timeout }
 
 func (p *Pin) WithModel(model string) *Pin {
 	cp := *p
 	cp.Model = model
-	cp.attempt.UpstreamModel = model
+	cp.Attempt.UpstreamModel = model
 	return &cp
 }
 
 type Pin struct {
-	Target   routing.Target
-	Provider routing.Provider
-	attempt  routing.Attempt
-	Slot     routing.Slot
-	Model    string
-	Hold     *dispatchHold
+	pinned.Binding
+	Hold *dispatchHold
 }
 
 func ReadBounded(r io.Reader, limit int64) ([]byte, error) {
@@ -76,14 +63,6 @@ func ResourceURL(cfg connectors.Config, model, path string, query url.Values) (s
 	return cfg.ResourceURL(model, path, query)
 }
 
-func ResourceModel(res *resources.Resource) string {
-	var meta struct {
-		UpstreamModel string `json:"upstream_model"`
-	}
-	_ = json.Unmarshal(res.Metadata, &meta)
-	return meta.UpstreamModel
-}
-
 func (s *Server) SelectPin(ctx context.Context, x *Call, route *routing.Route, operation, mode string) (*Pin, *fault.Error) {
 	return s.SelectPinSurface(ctx, x, route, operation, "openai", mode, func(p *routing.Provider, model string) bool {
 		return stateQualified(p, model, operation, mode)
@@ -99,7 +78,7 @@ func (s *Server) SelectGenerationPin(ctx context.Context, x *Call, route *routin
 }
 
 func ResourceDemand(x *Call) quota.TokenDemand {
-	return quota.CombinedDemand(max(ResourceEstimate, x.estimate))
+	return quota.CombinedDemand(max(quota.ResourceEstimate, x.estimate))
 }
 
 type RetainedSlotQualifier func(*routing.Provider, *routing.Slot, string) bool
@@ -134,10 +113,10 @@ func (s *Server) SelectBoundPinSurface(ctx context.Context, x *Call, route *rout
 			attempt := routing.Attempt{ProviderID: p.ID, UpstreamModel: t.ProviderModel}
 			for i := range p.Slots {
 				slot := &p.Slots[i]
-				if bound != nil && (bound.SlotID != slot.ID || !SameCredential(bound.CredentialID, slot.CredentialID)) {
+				if bound != nil && (bound.SlotID != slot.ID || !refs.SameCredential(bound.CredentialID, slot.CredentialID)) {
 					continue
 				}
-				if qualifiesSlot(&p, slot, t.ProviderModel) && s.slotAvailable(x, attempt, &p, slot) && !s.cooling(ctx, p.ID, slot) {
+				if qualifiesSlot(&p, slot, t.ProviderModel) && s.slotAvailable(x, attempt, &p, slot) && !s.health.Cooling(ctx, p.ID, slot) {
 					return nil, nil
 				}
 			}
@@ -179,19 +158,19 @@ func (s *Server) SelectBoundPinSurface(ctx context.Context, x *Call, route *rout
 	}
 	for i := range provider.Slots {
 		slot := &provider.Slots[i]
-		if bound != nil && (bound.SlotID != slot.ID || !SameCredential(bound.CredentialID, slot.CredentialID)) {
+		if bound != nil && (bound.SlotID != slot.ID || !refs.SameCredential(bound.CredentialID, slot.CredentialID)) {
 			continue
 		}
 		if !qualifiesSlot(&provider, slot, attempt.UpstreamModel) {
 			continue
 		}
-		if !s.slotAvailable(x, attempt, &provider, slot) || s.cooling(ctx, provider.ID, slot) {
+		if !s.slotAvailable(x, attempt, &provider, slot) || s.health.Cooling(ctx, provider.ID, slot) {
 			continue
 		}
 		gate := s.gateAttempt(ctx, x, attempt, &provider, slot, demand, deadline)
 		switch gate.verdict {
 		case gateAdmitted:
-			return &Pin{Target: target, Provider: provider, attempt: attempt, Slot: *slot, Model: attempt.UpstreamModel, Hold: gate.hold}, nil
+			return &Pin{Binding: pinned.Binding{Target: target, Provider: provider, Attempt: attempt, Slot: *slot, Model: attempt.UpstreamModel}, Hold: gate.hold}, nil
 		case gateRejected:
 			return nil, gate.rejection.Fault()
 		case gateExpired:
@@ -223,7 +202,7 @@ func (s *Server) ReserveState(ctx context.Context, x *Call, authority keyauthori
 		return e
 	}
 	var e *fault.Error
-	x.lease, e = s.deps.Admission.ReserveKey(ctx, x.AdmissionAuthority(authority), x.clientSurface(), max(ResourceEstimate, x.estimate), overall, x.limitRoute())
+	x.lease, e = s.Admission.ReserveKey(ctx, x.AdmissionAuthority(authority), x.clientSurface(), max(quota.ResourceEstimate, x.estimate), overall, x.limitRoute())
 	return e
 }
 
@@ -235,7 +214,7 @@ func (s *Server) ReserveStateAndSlot(ctx context.Context, x *Call, authority key
 	if p.Hold != nil {
 		return nil
 	}
-	gate := s.gateSlot(ctx, &p.Provider, &p.Slot, quota.CombinedDemand(ResourceEstimate), s.Now().Add(overall), "", "", 0)
+	gate := s.gateSlot(ctx, &p.Provider, &p.Slot, quota.CombinedDemand(quota.ResourceEstimate), s.Now().Add(overall), "", "", 0)
 	if gate.verdict != gateAdmitted {
 		return gateError(gate)
 	}
@@ -247,6 +226,5 @@ func (s *Server) ResourceSettle(ctx context.Context, x *Call, p *Pin) {
 	if p != nil {
 		s.SettlePinnedHold(ctx, p.Hold)
 	}
-	s.SettleCaps(ctx, x)
-	quota.SettleKey(ctx, x.lease, x.dispatched, nil, s.Log)
+	s.settle(ctx, x, nil)
 }

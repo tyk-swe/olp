@@ -162,7 +162,7 @@ func (t sessionTurn) pin(ctx context.Context, route *routing.Route) (*kernel.Pin
 	}
 	if t.x.Strict() {
 		if _, ok := t.x.Snapshot().RealtimeTemplate(route.Slug, p.Target.ID); !ok {
-			return p, kernel.PolicyUnavailable("realtime_contract_unavailable", "The selected target has no compiled strict realtime contract.")
+			return p, fault.PolicyUnavailable("realtime_contract_unavailable", "The selected target has no compiled strict realtime contract.")
 		}
 	}
 	return p, nil
@@ -297,7 +297,7 @@ func strictRealtimeHandshake(snapshot *routing.View, route *routing.Route, r *ht
 		}
 		return nil
 	}
-	return kernel.PolicyUnavailable("realtime_contract_unavailable", "The route has no compiled strict OpenAI realtime target.")
+	return fault.PolicyUnavailable("realtime_contract_unavailable", "The route has no compiled strict OpenAI realtime target.")
 }
 
 func realtimeURL(p *kernel.Pin) (string, *fault.Error) {
