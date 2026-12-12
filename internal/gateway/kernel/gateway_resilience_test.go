@@ -19,6 +19,7 @@ import (
 	"sync/atomic"
 	"testing"
 	"testing/iotest"
+	"testing/synctest"
 	"time"
 
 	"github.com/google/uuid"
@@ -468,6 +469,48 @@ func TestEachKindOfProviderFailureIsClassifiedAndFallsBackOnlyWhileTheReplyIsUnc
 			}
 		})
 	}
+}
+
+type streamRecorder struct{ *httptest.ResponseRecorder }
+
+func (streamRecorder) SetReadDeadline(time.Time) error  { return nil }
+func (streamRecorder) SetWriteDeadline(time.Time) error { return nil }
+
+func TestStreamIdleTimeoutStartsFromTheLatestFrame(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, Config{})
+	h.republish(func(s *routing.Snapshot, _, _ routing.Provider) {
+		s.Routes[routeSlug].Targets[0].Timeout = 4000
+	})
+	h.gateway.Services.connections = nil
+	h.gateway.Services.client.Transport = messagesTransport(func(r *http.Request) (*http.Response, error) {
+		body, provider := io.Pipe()
+		go func() {
+			for i, gap := range []time.Duration{0, 800 * time.Millisecond, 3600 * time.Millisecond} {
+				select {
+				case <-r.Context().Done():
+					_ = provider.CloseWithError(r.Context().Err())
+					return
+				case <-time.After(gap):
+					_, _ = fmt.Fprintf(provider, `data: {"choices":[{"index":0,"delta":{"content":"%d"}}]}`+"\n\n", i+1)
+				}
+			}
+			_, _ = io.WriteString(provider, `data: {"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}`+"\n\ndata: [DONE]\n\n")
+			_ = provider.Close()
+		}()
+		return &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {"text/event-stream"}}, Body: body, Request: r}, nil
+	})
+	synctest.Test(t, func(t *testing.T) {
+		body := strings.TrimSuffix(entryChat, "}") + `,"stream":true}`
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/v1/chat/completions", strings.NewReader(body))
+		req.Header.Set("Authorization", "Bearer "+fullKey)
+		req.Header.Set("Content-Type", "application/json")
+		reply := streamRecorder{httptest.NewRecorder()}
+		h.server.Config.Handler.ServeHTTP(reply, req)
+		if streamedText(t, reply.Body.Bytes()) != "123" || !strings.Contains(reply.Body.String(), "data: [DONE]") {
+			t.Fatalf("stream interrupted despite every gap being under 4s: %s", reply.Body)
+		}
+	})
 }
 
 type providerCalls struct{ a, b atomic.Int64 }
