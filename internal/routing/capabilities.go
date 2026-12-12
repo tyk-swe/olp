@@ -45,23 +45,27 @@ func EffectiveCapabilities(snapshot selectionSource, route Route) RouteCapabilit
 	unknown := []string{}
 	capabilities.ContextLength = minimumMetadataInt(considered, "context_length", &unknown, func(m ModelMetadata) *int64 { return m.ContextLength })
 	capabilities.MaxOutputTokens = minimumMetadataInt(considered, "max_output_tokens", &unknown, func(m ModelMetadata) *int64 { return m.MaxOutputTokens })
-	if values, ok := intersectMetadataStrings(considered, func(m ModelMetadata) []string { return m.InputModalities }); ok {
+	if values, ok := intersectMetadataStrings(considered, func(m ModelMetadata) ([]string, bool) {
+		return m.InputModalities, len(m.InputModalities) > 0
+	}); ok {
 		capabilities.InputModalities = values
 	} else {
 		capabilities.InputModalities = []string{}
 		unknown = append(unknown, "input_modalities")
 	}
-	if values, ok := intersectMetadataStrings(considered, func(m ModelMetadata) []string { return m.OutputModalities }); ok {
+	if values, ok := intersectMetadataStrings(considered, func(m ModelMetadata) ([]string, bool) {
+		return m.OutputModalities, len(m.OutputModalities) > 0
+	}); ok {
 		capabilities.OutputModalities = values
 	} else {
 		capabilities.OutputModalities = []string{}
 		unknown = append(unknown, "output_modalities")
 	}
-	if values, ok := intersectMetadataStrings(considered, func(m ModelMetadata) []string {
+	if values, ok := intersectMetadataStrings(considered, func(m ModelMetadata) ([]string, bool) {
 		if m.SupportedParameters == nil {
-			return nil
+			return nil, false
 		}
-		return *m.SupportedParameters
+		return *m.SupportedParameters, true
 	}); ok {
 		capabilities.SupportedParameters = &values
 	}
@@ -142,11 +146,11 @@ func minimumMetadataInt(considered []ModelMetadata, name string, unknown *[]stri
 	return result
 }
 
-func intersectMetadataStrings(considered []ModelMetadata, fact func(ModelMetadata) []string) ([]string, bool) {
+func intersectMetadataStrings(considered []ModelMetadata, fact func(ModelMetadata) ([]string, bool)) ([]string, bool) {
 	var common []string
 	for i, metadata := range considered {
-		values := fact(metadata)
-		if len(values) == 0 {
+		values, known := fact(metadata)
+		if !known {
 			return nil, false
 		}
 		sorted := slices.Clone(values)
