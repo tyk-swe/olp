@@ -13,6 +13,7 @@ import (
 	"net/http/httptest"
 	"net/netip"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -533,6 +534,39 @@ func focusExportWorker(t *testing.T, pool *pgxpool.Pool, now func() time.Time) (
 	}
 	policy := &egress.Policy{AllowedNetworks: []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")}, PlainHTTPHosts: []string{"127.0.0.1"}}
 	return &focus.Worker{Pool: pool, Keys: ring, Installation: installation, Sender: destination.NewSender(policy, func(string) string { return "" }, installation), Log: slog.New(slog.NewTextHandler(io.Discard, nil)), Now: now}, credential
+}
+
+func TestFocusOverlappingWorkersPublishEachDateOnce(t *testing.T) {
+	t.Parallel()
+	pool, _ := harness.Database(t)
+	owner, _ := keyOwner(t, pool)
+	today := time.Now().UTC().Truncate(24 * time.Hour)
+	now := func() time.Time { return today.Add(12 * time.Hour) }
+	first, credential := focusExportWorker(t, pool, now)
+	second, _ := focusExportWorker(t, pool, now)
+	var manifests atomic.Int32
+	receiver := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !strings.HasSuffix(r.URL.Path, "/manifest.json") || manifests.Add(1) != 1 {
+			return
+		}
+		if worked, err := second.Pass(t.Context()); err != nil || !worked {
+			t.Errorf("second worker did not deliver the later date: worked=%t err=%v", worked, err)
+		}
+	}))
+	defer receiver.Close()
+	id := uuid.NewString()
+	mustExec(t, pool, `INSERT INTO olp.export_sinks(id,name,type,destination,streams,format,settings,credential_id,etag,created_by,created_at)
+ VALUES($1,'overlap','s3',$2,ARRAY['focus'],'csv_gzip','{"cost_basis":"cost"}',$3,$1,$4,$5)`, id, receiver.URL+"/focus", credential, owner, today.AddDate(0, 0, -2))
+	if _, err := first.Pass(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	var attempts, revision int
+	if err := pool.QueryRow(t.Context(), `SELECT attempts,revision FROM olp.focus_datasets WHERE sink_id=$1 AND charge_date=$2`, id, today.AddDate(0, 0, -1)).Scan(&attempts, &revision); err != nil {
+		t.Fatal(err)
+	}
+	if got := manifests.Load(); got != 2 || attempts != 1 || revision != 1 {
+		t.Fatalf("got %d manifests for two dates, later date attempts=%d revision=%d", got, attempts, revision)
+	}
 }
 
 func TestFocusRestatesLateChargesAndRetainedGaps(t *testing.T) {
