@@ -177,6 +177,31 @@ describe('saved row edits', () => {
     expect(target.textContent).toContain('75%');
   });
 
+  it('disables silence edits until the saved webhook is selected again', async () => {
+    const webhook = notificationDestination({ project_id: 'project-id' });
+    const backup = { ...webhook, id: 'backup', name: 'Backup' };
+    const latency = notificationRule({ event: 'route.latency', project_id: webhook.project_id });
+    serve(
+      routes({
+        'GET /api/v1/notifications/rules': { items: [latency] },
+        'GET /api/v1/notifications/destinations': { items: [webhook, backup] }
+      }),
+      ['read', 'keys', 'settings']
+    );
+    const { target } = mountWithState(NotificationRules, props);
+    await edit(target);
+    const select = target.querySelector<HTMLSelectElement>('select[aria-label="Destination"]')!;
+    setFieldValue(findControl(target, 'Start (UTC)'), '2030-01-02T10:00');
+
+    setFieldValue(select, backup.id);
+    expect(findButton(target, 'Schedule silence')?.disabled).toBe(true);
+    expect(findButton(target, 'Save')?.disabled).toBe(false);
+
+    setFieldValue(select, webhook.id);
+    expect(findButton(target, 'Schedule silence')?.disabled).toBe(false);
+    expect(findControl(target, 'Start (UTC)').value).toBe('2030-01-02T10:00');
+  });
+
   it('reports a refused rule edit at the inputs that hold it', async () => {
     const writes = vi.fn<(request: Request) => void>();
     const errorRateRule = {
