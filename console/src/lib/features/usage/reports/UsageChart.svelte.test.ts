@@ -58,6 +58,18 @@ it('renders an empty state when there are no usage points', () => {
   expect(target.querySelector('svg')).toBeNull();
 });
 
+it('shows exact spend and distinguishes unpriced buckets in the chart data table', () => {
+  const { target } = mountWithState(UsageChart, {
+    points: [
+      ...points,
+      makePoint({ bucket: '2026-10-01T02:00:00Z', estimated_cost: '0.000000132' }),
+      makePoint({ bucket: '2026-10-01T03:00:00Z', estimated_cost: null })
+    ]
+  });
+  const cells = [...target.querySelectorAll('tbody td')].map((cell) => cell.textContent.trim());
+  expect(cells).toEqual(expect.arrayContaining(['$0.015', '$0.042', '$0.000000132', 'Unpriced']));
+});
+
 it('keeps keyboard inspection through pointer leave until Escape or blur', () => {
   const { target } = mountWithState(UsageChart, { points, granularity: 'hour' }, { attach: true });
 
