@@ -201,10 +201,37 @@ func (s *ContractStore) ReadDurableContract(ctx context.Context, kind, owner, lo
 }
 
 func batchUpdateRegresses(kind, current, next string) bool {
-	if kind != KindStrictBatch {
+	if kind != KindStrictBatch && kind != KindBatch {
 		return false
 	}
 	return wire.BatchStageOf(current) == wire.BatchTerminal || wire.BatchStageOf(next) < wire.BatchStageOf(current)
+}
+
+func lockRefreshResource(ctx context.Context, tx pgx.Tx, id uuid.UUID, kind, owner string) (*Resource, error) {
+	r, err := scan(tx.QueryRow(ctx, `SELECT `+columns+` FROM olp.provider_resources
+ WHERE id=$1 AND kind=$2 AND api_key_id=$3 AND state<>$4
+ AND (expires_at>now() OR (kind='batch' AND expires_at IS NULL)) FOR UPDATE`, id, kind, owner, StateDeleted))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	return r, err
+}
+
+func (s *Store) RefreshBatch(ctx context.Context, id uuid.UUID, owner, state string, metadata json.RawMessage) (*Resource, error) {
+	if len(metadata) > metadataLimit {
+		return nil, ErrMetadataTooLarge
+	}
+	return database.WithTxValue(ctx, s.pool, func(tx pgx.Tx) (*Resource, error) {
+		current, err := lockRefreshResource(ctx, tx, id, KindBatch, owner)
+		if err != nil {
+			return nil, err
+		}
+		if batchUpdateRegresses(current.Kind, current.State, state) {
+			return current, nil
+		}
+		return scan(tx.QueryRow(ctx, `UPDATE olp.provider_resources
+ SET state=$2,metadata=metadata||$3::jsonb,updated_at=now() WHERE id=$1 RETURNING `+columns, id, state, metadata))
+	})
 }
 
 func validateDurableUpdate(encrypted bool, kind, state string, payload []byte) error {
@@ -232,11 +259,7 @@ func (s *ContractStore) updateDurableContractTx(ctx context.Context, tx pgx.Tx, 
 	if err := authorizeOwner(ctx, tx, owner); err != nil {
 		return sealedContract{}, err
 	}
-	r, err := scan(tx.QueryRow(ctx, `SELECT `+columns+` FROM olp.provider_resources
- WHERE id=$1 AND kind=$2 AND api_key_id=$3 AND state<>$4 AND expires_at>now() FOR UPDATE`, id, kind, owner, StateDeleted))
-	if errors.Is(err, pgx.ErrNoRows) {
-		return sealedContract{}, ErrNotFound
-	}
+	r, err := lockRefreshResource(ctx, tx, id, kind, owner)
 	if err != nil {
 		return sealedContract{}, err
 	}

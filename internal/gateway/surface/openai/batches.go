@@ -170,19 +170,21 @@ func (s surface) batchRefresh(ctx context.Context, x *kernel.Run, res *resources
 		commitCtx, stopCommit = refs.CommitContext(ctx)
 	}
 	defer stopCommit()
-	current := *res
+	var current *resources.Resource
 	if res.Kind == resources.KindStrictBatch {
 		if e := s.commitStrictBatchRefresh(ctx, commitCtx, exchange, res, refreshed.state, result); e != nil {
 			return e
 		}
+		current = res
 	} else {
 		exchange.Complete(kernel.ClassSuccess)
-		if err := s.store.Update(commitCtx, res.ID, refreshed.state, refreshed.metadata, nil); err != nil {
+		var err error
+		current, err = s.store.RefreshBatch(commitCtx, res.UUID, res.APIKeyID, refreshed.state, refreshed.metadata)
+		if err != nil {
 			return fault.ServerError(http.StatusServiceUnavailable, "provider_resource_unavailable", "The refreshed batch state could not be committed.")
 		}
-		current.State, current.Metadata = refreshed.state, refreshed.metadata
 	}
-	out, err := s.batchObject(ctx, &current)
+	out, err := s.batchObject(ctx, current)
 	if err != nil {
 		return fault.ServerError(http.StatusBadGateway, "upstream_error", "The provider returned a malformed batch object.")
 	}
