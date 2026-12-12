@@ -64,12 +64,26 @@ it('reports a refused publication at the input that holds it', async () => {
   expect(published).not.toHaveBeenCalled();
 
   setFieldValue(input('Overrides JSON'), '[]');
+  const effective = input('Effective at');
+  Object.defineProperty(effective, 'validity', { configurable: true, value: { badInput: true } });
   publish.click();
 
-  await eventually(() =>
-    expect(reportedError(input('Effective at'))).toBe('Choose an effective time now or in the future.')
-  );
+  await eventually(() => expect(document.activeElement).toBe(effective));
+  expect(reportedError(effective)).toBe('Enter a complete date and time, or leave it blank.');
+  expect(published).not.toHaveBeenCalled();
+
+  Object.defineProperty(effective, 'validity', { configurable: true, value: { badInput: false } });
+  publish.click();
+
+  await eventually(() => expect(reportedError(effective)).toBe('Choose an effective time now or in the future.'));
   expect(reportedError(input('Overrides JSON'))).toBeUndefined();
   expect(target.querySelector('[role="alert"]')).toBeNull();
   expect(published).toHaveBeenCalledExactlyOnceWith({ effective_at: null, overrides: [] });
+
+  const scheduled = '2099-01-01T12:00';
+  setFieldValue(effective, scheduled);
+  publish.click();
+  await eventually(() =>
+    expect(published).toHaveBeenLastCalledWith({ effective_at: new Date(scheduled).toISOString(), overrides: [] })
+  );
 });

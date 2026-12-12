@@ -26,6 +26,7 @@
   import { sourceAddress, sourceFormatLabel } from './pricingSourcePresentation.js';
 
   import { useAction, useMutation } from '#lib/editing/action.svelte.js';
+  import { holdsIncompleteDateTime } from '#lib/editing/dateInput.js';
   import { focusFormError } from '#lib/editing/focusError.js';
   import { publicationServerFields, validatePublication, type PublicationField } from './publicationDraft.js';
   import PricingSourceCreateForm from './PricingSourceCreateForm.svelte';
@@ -177,8 +178,8 @@
   }
 
   async function submitPublish(snapshot: PricingSourceSnapshot) {
-    if (!canEdit || busy) return;
-    const checked = validatePublication(publishEffectiveAt, publishOverrides);
+    if (!canEdit || busy || !panel) return;
+    const checked = validatePublication(publishEffectiveAt, publishOverrides, holdsIncompleteDateTime(panel));
     if (!publish.check(checked)) return focusProblem();
     const accepted = await publish.submit(
       { snapshot: { id: snapshot.id }, input: checked.value },
