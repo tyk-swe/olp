@@ -175,13 +175,23 @@ func (m *Manager) refreshExternalCredentials(ctx context.Context) error {
 	for id, reference := range release.references {
 		references[id] = reference
 	}
+	return m.refreshReferences(ctx, references)
+}
+
+func (m *Manager) refreshReferences(ctx context.Context, references map[string]store.Reference) error {
 	var failures []error
 	for id, reference := range references {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		value, err := m.external.read(ctx, m.externalSecrets, id, reference)
 		clear(value)
 		if err != nil {
 			failures = append(failures, ErrCredentialUnavailable)
 		}
+	}
+	if err := ctx.Err(); err != nil {
+		return err
 	}
 	return errors.Join(failures...)
 }

@@ -31,6 +31,7 @@ import (
 // independently, so key and credential revocation never wait on a release
 // that a gateway cannot install.
 const (
+	installTimeout      = 30 * time.Second
 	PollInterval        = 5 * time.Second
 	AuthorityStaleAfter = 60 * time.Second
 )
@@ -56,6 +57,7 @@ type Release struct {
 // seeds move into the manager's live credential cache, never the pinned release.
 type releaseCandidate struct {
 	release      *Release
+	pins         guardrailPluginPins
 	baseSequence int64
 	grants       map[string]servedGrant
 }
@@ -176,6 +178,7 @@ func NewManager(config ManagerConfig) *Manager {
 			refreshRequested:    map[string]int64{},
 		},
 		releaseInstaller: releaseInstaller{
+			installing:             make(chan struct{}, 1),
 			instanceID:             completeness.GatewayInstance(config.Hostname),
 			prepareGuardrailPlugin: config.PrepareGuardrailPlugin,
 			syncSharedQuotas:       config.SyncSharedQuotas,
@@ -234,12 +237,12 @@ func (m *Manager) Start(startup context.Context, grantRefreshed func(providerID,
 	if err != nil {
 		m.log.Warn("runtime refresh failed", "error", err)
 	}
-	m.poll(m.authorityChanged, m.refreshAuthority)
-	m.poll(m.releaseChanged, m.refreshRelease)
-	m.poll(nil, m.refreshGrants)
-	m.poll(nil, m.refreshInputs)
-	m.poll(nil, m.refreshExternalCredentials)
-	m.poll(m.statusChanged, m.recordInstallStatus)
+	m.poll(m.authorityChanged, PollInterval, m.refreshAuthority)
+	m.poll(m.releaseChanged, installTimeout, m.refreshRelease)
+	m.poll(nil, PollInterval, m.refreshGrants)
+	m.poll(nil, PollInterval, m.refreshInputs)
+	m.poll(nil, PollInterval, m.refreshExternalCredentials)
+	m.poll(m.statusChanged, PollInterval, m.recordInstallStatus)
 	return nil
 }
 
@@ -250,10 +253,11 @@ func signal(ch chan<- struct{}) {
 	}
 }
 
-func (m *Manager) poll(changes <-chan struct{}, refresh func(context.Context) error) {
+func (m *Manager) poll(changes <-chan struct{}, budget time.Duration, refresh func(context.Context) error) {
 	m.launch(func(ctx context.Context) {
 		ticker := time.NewTicker(PollInterval)
 		defer ticker.Stop()
+		var lastFailure string
 		for {
 			select {
 			case <-ctx.Done():
@@ -261,11 +265,16 @@ func (m *Manager) poll(changes <-chan struct{}, refresh func(context.Context) er
 			case <-ticker.C:
 			case <-changes:
 			}
-			run, cancel := context.WithTimeout(ctx, PollInterval)
+			run, cancel := context.WithTimeout(ctx, budget)
 			err := refresh(run)
 			cancel()
-			if err != nil && ctx.Err() == nil {
+			if err == nil {
+				lastFailure = ""
+				continue
+			}
+			if ctx.Err() == nil && lastFailure != err.Error() {
 				m.log.Warn("runtime refresh failed", "error", err)
+				lastFailure = err.Error()
 			}
 		}
 	})
@@ -306,20 +315,25 @@ func (t *taskLifecycle) launch(task func(context.Context)) bool {
 // A slow release installation or remote secret cannot consume authority,
 // grant, or measurement refresh time. Each state publisher rejects regressions.
 func (m *Manager) Refresh(ctx context.Context) error {
-	err := refreshObligations(ctx, PollInterval, m.refreshAuthority, m.refreshRelease, m.refreshGrants, m.refreshInputs, m.refreshExternalCredentials)
+	err := m.refreshObligations(ctx, m.refreshAuthority, m.refreshGrants, m.refreshInputs, m.refreshExternalCredentials)
 	status, cancel := context.WithTimeout(ctx, PollInterval)
 	defer cancel()
 	return errors.Join(err, m.recordInstallStatus(status))
 }
 
-func refreshObligations(ctx context.Context, budget time.Duration, obligations ...func(context.Context) error) error {
-	errs := make([]error, len(obligations))
+func (m *Manager) refreshObligations(ctx context.Context, obligations ...func(context.Context) error) error {
+	errs := make([]error, len(obligations)+1)
 	var wg sync.WaitGroup
+	wg.Go(func() {
+		run, cancel := context.WithTimeout(ctx, installTimeout)
+		defer cancel()
+		errs[len(obligations)] = m.refreshRelease(run)
+	})
 	for i, obligation := range obligations {
 		wg.Go(func() {
-			ctx, cancel := context.WithTimeout(ctx, budget)
+			run, cancel := context.WithTimeout(ctx, PollInterval)
 			defer cancel()
-			errs[i] = obligation(ctx)
+			errs[i] = obligation(run)
 		})
 	}
 	wg.Wait()

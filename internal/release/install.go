@@ -22,8 +22,8 @@ import (
 type releaseInstaller struct {
 	release                atomic.Pointer[Release]
 	desired                atomic.Int64
-	installMu              sync.Mutex
-	failed                 int64
+	installing             chan struct{}
+	failed                 atomic.Int64
 	replica                replicaProgress
 	prepareGuardrailPlugin func(context.Context, string) (func(), error)
 	syncSharedQuotas       func(ctx context.Context, previous, next *routing.View, skippedGroupIDs ...string) error
@@ -32,6 +32,12 @@ type releaseInstaller struct {
 }
 
 func (m *Manager) refreshRelease(ctx context.Context) error {
+	select {
+	case m.installing <- struct{}{}:
+		defer func() { <-m.installing }()
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 	var id, digest, installation string
 	var sequence int64
 	var raw []byte
@@ -45,15 +51,9 @@ func (m *Manager) refreshRelease(ctx context.Context) error {
 	if installation != m.installation {
 		return errors.New("runtime release database belongs to another installation")
 	}
-	for {
-		current := m.desired.Load()
-		if sequence <= current || m.desired.CompareAndSwap(current, sequence) {
-			break
-		}
-	}
-	current := m.release.Load().Sequence
-	if sequence <= current {
-		return nil
+	if sequence > m.desired.Load() {
+		m.desired.Store(sequence)
+		signal(m.statusChanged)
 	}
 	defer signal(m.statusChanged)
 	candidate, err := m.install(ctx, id, sequence, digest, raw)
@@ -65,6 +65,7 @@ func (m *Manager) refreshRelease(ctx context.Context) error {
 		return m.installFailure(sequence, err)
 	}
 	if installed {
+		m.failed.Store(0)
 		release := candidate.release
 		m.log.Info("release installed", "sequence", sequence, "sha256", digest, "providers", release.Snapshot().ProviderCount(), "routes", release.Snapshot().RouteCount())
 	}
@@ -72,12 +73,7 @@ func (m *Manager) refreshRelease(ctx context.Context) error {
 }
 
 func (m *Manager) installFailure(sequence int64, err error) error {
-	m.installMu.Lock()
-	defer m.installMu.Unlock()
-	if m.failed >= sequence {
-		return nil
-	}
-	m.failed = sequence
+	m.failed.Store(sequence)
 	return fmt.Errorf("release %d not installed: %w", sequence, err)
 }
 
@@ -107,42 +103,46 @@ func (m *Manager) install(ctx context.Context, id string, sequence int64, digest
 	candidate := &releaseCandidate{release: release, baseSequence: m.release.Load().Sequence}
 	knownGrants := m.grants
 	m.credentialMu.RUnlock()
+	refs, versions := snapshot.GuardrailDependencies()
+	if err := m.readReleaseMaterial(ctx, snapshot, candidate, knownGrants, refs); err != nil {
+		return nil, err
+	}
+	if err := m.prepareDependencies(ctx, candidate, versions); err != nil {
+		return nil, err
+	}
+	return candidate, nil
+}
+
+func (m *Manager) readReleaseMaterial(ctx context.Context, snapshot *routing.Snapshot, candidate *releaseCandidate, knownGrants map[string]servedGrant, refs []guardrails.CredentialRef) error {
+	release := candidate.release
 	if m.keys == nil {
 		credentials, err := installMounted(snapshot, m.mounted)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		release.credentials = credentials
-		return candidate, nil
+		return nil
 	}
 	tx, err := m.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
 	if err != nil {
-		return nil, err
+		return err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 	if err := m.loadReleaseCredentials(ctx, tx, snapshot, release); err != nil {
-		return nil, err
+		return err
 	}
-	if err := m.loadReleaseGuardrails(ctx, tx, snapshot, release); err != nil {
-		return nil, err
+	for _, ref := range refs {
+		secret, err := credential.Load(ctx, tx, m.keys, m.installation, ref.ProjectID, ref.ID)
+		if err != nil {
+			return err
+		}
+		release.credentials[ref.ID] = secret
 	}
-	// A newly published grant credential must already have a coherent token
-	// and generation. Requests can then gate and dispatch against the same
-	// generation, and later polls can observe its advancement.
 	candidate.grants, err = m.readGrants(ctx, tx, grantProviders(release.Snapshot()), knownGrants)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	if err := tx.Commit(ctx); err != nil {
-		return nil, err
-	}
-	// Record store availability before publication so failed references produce
-	// explicit route-plan decisions. Fetches hold neither transaction nor mutex.
-	for id, reference := range release.references {
-		value, _ := m.external.read(ctx, m.externalSecrets, id, reference)
-		clear(value)
-	}
-	return candidate, nil
+	return tx.Commit(ctx)
 }
 
 func (m *Manager) loadReleaseCredentials(ctx context.Context, tx pgx.Tx, snapshot *routing.Snapshot, release *Release) error {
@@ -198,46 +198,35 @@ func (m *Manager) loadReleaseCredentials(ctx context.Context, tx pgx.Tx, snapsho
 	return nil
 }
 
-func (m *Manager) loadReleaseGuardrails(ctx context.Context, tx pgx.Tx, snapshot *routing.Snapshot, release *Release) error {
-	if snapshot.Guardrails != nil {
-		pins := &guardrailPluginPins{}
-		goruntime.AddCleanup(release.snapshot, func(p *guardrailPluginPins) { p.close() }, pins)
-		pinned := map[string]bool{}
-		for _, definition := range snapshot.Guardrails.Definitions {
-			spec, err := guardrails.ParseRevision(definition)
-			if err != nil {
-				return errors.New("invalid guardrail configuration")
-			}
-			if plugin, ok := spec.(guardrails.PluginSpec); ok {
-				if m.prepareGuardrailPlugin == nil {
-					return errors.New("guardrail plugin unavailable")
-				}
-				if !pinned[plugin.Version] {
-					unpin, err := m.prepareGuardrailPlugin(ctx, plugin.Version)
-					if err != nil {
-						return errors.New("guardrail plugin could not be preloaded")
-					}
-					pins.add(unpin)
-					pinned[plugin.Version] = true
-				}
-			}
-			for _, id := range spec.References().IDs() {
-				secret, err := credential.Load(ctx, tx, m.keys, m.installation, definition.ProjectID, id)
-				if err != nil {
-					return err
-				}
-				release.credentials[id] = secret
-			}
+func (m *Manager) prepareDependencies(ctx context.Context, candidate *releaseCandidate, versions []string) (err error) {
+	defer func() {
+		if err != nil {
+			candidate.pins.close()
 		}
+	}()
+	if len(versions) > 0 && m.prepareGuardrailPlugin == nil {
+		return errors.New("guardrail plugin unavailable")
 	}
-	return nil
+	for _, version := range versions {
+		unpin, failure := m.prepareGuardrailPlugin(ctx, version)
+		if failure != nil {
+			return fmt.Errorf("guardrail plugin could not be preloaded: %w", failure)
+		}
+		candidate.pins = append(candidate.pins, unpin)
+	}
+	return m.refreshReferences(ctx, candidate.release.references)
 }
 
 // publishRelease advances release identity and its initial grant membership
 // together. Grant polls keep making progress while installation performs remote
 // I/O, but cannot publish old membership after this transition. A seed read
 // before a concurrent rotation never replaces a newer cached token.
-func (m *Manager) publishRelease(ctx context.Context, candidate *releaseCandidate) (bool, error) {
+func (m *Manager) publishRelease(ctx context.Context, candidate *releaseCandidate) (installed bool, err error) {
+	defer func() {
+		if !installed {
+			candidate.pins.close()
+		}
+	}()
 	m.publishMu.Lock()
 	defer m.publishMu.Unlock()
 	current := m.release.Load()
@@ -273,6 +262,9 @@ func (m *Manager) publishRelease(ctx context.Context, candidate *releaseCandidat
 	}
 	refreshed := advancedGrants(grantProviders(candidate.release.Snapshot()), m.grants, candidate.grants)
 	m.serveGrantsLocked(candidate.grants)
+	if len(candidate.pins) > 0 {
+		goruntime.AddCleanup(candidate.release.snapshot, guardrailPluginPins.close, candidate.pins)
+	}
 	m.release.Store(candidate.release)
 	m.credentialMu.Unlock()
 	m.grantsRefreshed(refreshed)
@@ -312,9 +304,7 @@ func (m *Manager) recordInstallStatus(ctx context.Context) error {
 }
 
 func (m *Manager) installStatus() (int64, int64, bool, int64) {
-	m.installMu.Lock()
-	failed := m.failed
-	m.installMu.Unlock()
+	failed := m.failed.Load()
 	desired, installed := m.desired.Load(), m.release.Load().Sequence
 	return desired, installed, desired > installed && failed == desired, m.currentAuthority().sequence
 }
@@ -326,23 +316,12 @@ func ExpireInstallStatus(ctx context.Context, pool *pgxpool.Pool) error {
 
 // A release owns these cache references. Its GC cleanup can only run after
 // the manager and all requests have stopped retaining the release.
-type guardrailPluginPins struct {
-	mu      sync.Mutex
-	release []func()
-}
+type guardrailPluginPins []func()
 
-func (p *guardrailPluginPins) add(release func()) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	p.release = append(p.release, release)
-}
-func (p *guardrailPluginPins) close() {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	for _, release := range p.release {
-		if release != nil {
-			release()
+func (p guardrailPluginPins) close() {
+	for _, unpin := range p {
+		if unpin != nil {
+			unpin()
 		}
 	}
-	p.release = nil
 }
