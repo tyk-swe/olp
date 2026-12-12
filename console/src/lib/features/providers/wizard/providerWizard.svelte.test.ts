@@ -9,7 +9,8 @@ import {
   mountWithState,
   reportedError,
   setFieldValue,
-  submitForm
+  submitForm,
+  type MountOptions
 } from '#test/mount.js';
 import type { Provider } from '#lib/domain/providers/api.js';
 import type { ProviderProbe } from '#lib/features/providers/providers.js';
@@ -94,8 +95,8 @@ function serveWizard({
   return { create, probe };
 }
 
-async function openWizard() {
-  const { target } = mountWithState(ProviderWizard, {}, { attach: true });
+async function openWizard(options?: MountOptions) {
+  const { target } = mountWithState(ProviderWizard, {}, { ...options, attach: true });
   const page = document.createElement('main');
   document.body.append(page);
   page.append(target);
@@ -319,13 +320,17 @@ describe('provider wizard', () => {
     window.history.replaceState({}, '', window.location.pathname);
   });
 
-  it('offers manual model declaration when discovery returns no models', async () => {
-    const payload = vi.fn<(body: unknown) => void>();
-    const discovery = vi.fn(async (request: Request) => {
-      payload(await request.json());
-      return json({ ...savedProvider, model_count: payload.mock.calls.length === 1 ? 0 : 2 });
+  it('uses the version from empty discovery for manual model declaration', async () => {
+    const discovered = { ...savedProvider, etag: 'after-discovery' };
+    const declared = { ...discovered, etag: 'after-declaration', model_count: 2 };
+    const discovery = vi
+      .fn<(request: Request) => Response>()
+      .mockReturnValueOnce(json(discovered))
+      .mockReturnValueOnce(json(declared));
+    serveWizard({
+      saved: () => [savedProvider, discovered, declared][discovery.mock.calls.length],
+      endpoints: { [`POST /api/v1/providers/${savedProvider.id}/discovery`]: discovery }
     });
-    serveWizard({ endpoints: { [`POST /api/v1/providers/${savedProvider.id}/discovery`]: discovery } });
     const wizard = await openWizard();
     await wizard.save();
 
@@ -340,14 +345,83 @@ describe('provider wizard', () => {
     await wizard.press('Add identifiers for review');
     await eventually(() => expect(identifiers.value).toBe(''));
 
-    expect(payload).toHaveBeenNthCalledWith(1, { models: [] });
-    expect(payload).toHaveBeenNthCalledWith(2, {
+    const [[automatic], [manual]] = discovery.mock.calls;
+    expect(automatic.headers.get('If-Match')).toBe(`"${savedProvider.etag}"`);
+    expect(manual.headers.get('If-Match')).toBe(`"${discovered.etag}"`);
+    expect(await automatic.json()).toEqual({ models: [] });
+    expect(await manual.json()).toEqual({
       models: [
         { upstream_model: 'model-a', display_name: 'model-a' },
         { upstream_model: 'model-b', display_name: 'model-b' }
       ]
     });
     expect(wizard.summary()).toBeUndefined();
+  });
+
+  it('blocks discovery writes until a failed inventory refresh succeeds', async () => {
+    const discovered = { ...savedProvider, etag: 'after-discovery' };
+    const declared = { ...discovered, etag: 'after-declaration', model_count: 1 };
+    const discovery = vi
+      .fn<(request: Request) => Response>()
+      .mockReturnValueOnce(json(discovered))
+      .mockReturnValueOnce(json(declared));
+    const retryStarted = Promise.withResolvers<void>();
+    const resumeRefresh = Promise.withResolvers<void>();
+    const failureShown = Promise.withResolvers<void>();
+    const refresh = vi
+      .fn(async () => {
+        retryStarted.resolve();
+        await resumeRefresh.promise;
+        return json({ items: [], provider: discovered });
+      })
+      .mockImplementationOnce(async () => {
+        failureShown.resolve();
+        return problem(503, 'Inventory unavailable');
+      });
+    const path = `/api/v1/providers/${savedProvider.id}`;
+    serveWizard({
+      endpoints: {
+        [`POST ${path}/discovery`]: discovery,
+        [`GET ${path}/models`]: () => {
+          if (discovery.mock.calls.length === 1) return refresh();
+          return { items: [], provider: discovery.mock.calls.length === 0 ? savedProvider : declared };
+        }
+      }
+    });
+    const wizard = await openWizard({
+      configureClient: (client) => client.setDefaultOptions({ queries: { retry: false } })
+    });
+    await wizard.save();
+    const identifiers = wizard.textarea('Upstream model identifiers');
+    setFieldValue(identifiers, 'model-a');
+    await wizard.press('Discover upstream models');
+    await failureShown.promise;
+
+    await wizard.shows('The discovered models could not be loaded.');
+    willNotWrite();
+    await wizard.press('Retry');
+    await retryStarted.promise;
+    try {
+      willNotWrite();
+    } finally {
+      resumeRefresh.resolve();
+    }
+
+    await wizard.shows('No models to review');
+    expect(wizard.summary()).toContain('Use the manual identifier fallback');
+    expect(identifiers.value).toBe('model-a');
+    await wizard.press('Add identifiers for review');
+    await eventually(() => expect(identifiers.value).toBe(''));
+    expect(discovery.mock.calls[1][0].headers.get('If-Match')).toBe(`"${discovered.etag}"`);
+
+    function willNotWrite() {
+      for (const name of ['Discover upstream models', 'Add identifiers for review']) {
+        const button = findButton(wizard.target, name);
+        expect(button?.disabled).toBe(true);
+        button?.click();
+      }
+      expect(discovery).toHaveBeenCalledOnce();
+    }
   });
 
   it('retries an uncertain activation before allowing connection changes', async () => {

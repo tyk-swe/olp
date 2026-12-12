@@ -1,5 +1,6 @@
 import { useQueryClient } from '@tanstack/svelte-query';
 import { notify } from '#lib/components/toasts.svelte.js';
+import { usePrincipalLifetime } from '#lib/editing/mutationIntent.svelte.js';
 import { overviewKeys } from '#lib/features/overview/overviewKeys.js';
 import { providerKeys } from '#lib/domain/providers/providerKeys.js';
 import type { Provider } from '#lib/domain/providers/api.js';
@@ -43,6 +44,13 @@ export function useWizardModels(dependencies: Dependencies) {
   const queryClient = useQueryClient();
   let manualNames = $state('');
   let results = $state.raw<Record<string, CapabilityCertification>>({});
+  let needsInventoryRefresh = $state(false);
+  usePrincipalLifetime(() => {
+    needsInventoryRefresh = false;
+  });
+  $effect(() => {
+    if (needsInventoryRefresh && saved.models.isSuccess && !saved.models.isFetching) needsInventoryRefresh = false;
+  });
   const refreshCatalog = () => queryClient.invalidateQueries({ queryKey: providerKeys.modelCatalog });
   function changed() {
     retireActivation();
@@ -65,20 +73,28 @@ export function useWizardModels(dependencies: Dependencies) {
     get certificationResults() {
       return results;
     },
+    get needsInventoryRefresh() {
+      return needsInventoryRefresh;
+    },
     async discover() {
       const provider = saved.provider;
-      if (!provider) return;
+      if (!provider || needsInventoryRefresh) return;
       await operation.run('discover', async (isCurrent) => {
         const discovered = await discoverProviderModels(provider);
         if (!isCurrent()) return;
-        if (discovered.model_count === 0) throw new Error(emptyDiscovery(discovered));
+        if (discovered.model_count === 0) {
+          const refreshed = await saved.models.refetch();
+          if (!isCurrent()) return;
+          needsInventoryRefresh = refreshed.isError;
+          return operation.report(emptyDiscovery(discovered));
+        }
         changed();
         await showInventory(isCurrent);
       });
     },
     async declare() {
       const provider = saved.provider;
-      if (!provider) return;
+      if (!provider || needsInventoryRefresh) return;
       const names = validateModelNames(manualNames);
       if (!operation.check(names)) return;
       await operation.run('declare-models', async (isCurrent) => {
