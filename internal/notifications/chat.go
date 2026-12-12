@@ -80,7 +80,29 @@ const (
 )
 
 func chatEvidence(m message, max int) string {
-	return mentionSafe.Replace(truncate(m.details(), max))
+	return mentionSafe.Replace(truncate(chatDetails(m), max))
+}
+
+func chatDetails(m message) string {
+	if m.fields["summary"] == nil {
+		return m.details()
+	}
+	var report struct {
+		Period  reportPeriod    `json:"period"`
+		Start   string          `json:"start"`
+		End     string          `json:"end"`
+		Summary json.RawMessage `json:"summary"`
+		envelope
+		Breakdowns json.RawMessage `json:"breakdowns"`
+	}
+	if err := json.Unmarshal(m.body, &report); err != nil || report.Event != EventReportSpend {
+		return m.details()
+	}
+	raw, err := json.MarshalIndent(report, "", "  ")
+	if err != nil {
+		return m.details()
+	}
+	return string(raw)
 }
 
 type slackPayload struct {
