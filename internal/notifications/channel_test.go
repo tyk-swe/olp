@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/tyk-swe/olp/internal/platform/egress"
+	"github.com/tyk-swe/olp/internal/usage/reports"
 )
 
 func loopbackPolicy() egress.Policy {
@@ -296,6 +297,42 @@ func TestChatPostsRenderedMessageToHook(t *testing.T) {
 				t.Errorf("%s = %s, want the event title", test.titleField, body[test.titleField])
 			}
 		})
+	}
+}
+
+func TestChatSpendReportKeepsTotalsBeforeLargeBreakdowns(t *testing.T) {
+	t.Parallel()
+	cost, currency := "145.000000000001", "USD"
+	report := spendReportPayload{
+		envelope: envelope{Event: EventReportSpend},
+		Period:   "weekly", Start: "2026-03-02T00:00:00Z", End: "2026-03-09T00:00:00Z",
+		Summary: reports.Summary{Totals: reports.Totals{
+			EstimatedCost: &cost, Currency: &currency, RequestCount: 187, UnpricedCount: 2,
+		}},
+		Breakdowns: map[string]reports.Breakdown{
+			"project": {Items: []reports.BreakdownItem{{Dimension: "one"}, {Dimension: "two"}}},
+			"route":   {Items: []reports.BreakdownItem{{Dimension: "chat"}, {Dimension: "images"}}},
+		},
+	}
+	body, err := json.Marshal(report)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, err := newMessage(body, report.Event, "weekly costs", "spend", false, time.Time{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for channel, text := range map[DestinationType]string{
+		DestinationTypeSlack:   slackMessage(m).(slackPayload).Blocks[1].Text.Text,
+		DestinationTypeMsteams: teamsMessage(m).(teamsPayload).Attachments[0].Content.Body[1].Text,
+		DestinationTypeDiscord: discordMessage(m).(discordPayload).Embeds[0].Description,
+	} {
+		digest, _, _ := strings.Cut(text, `"breakdowns"`)
+		for _, want := range []string{report.Period, report.Start, report.End, cost, currency, "187", `"complete": false`} {
+			if !strings.Contains(digest, want) {
+				t.Errorf("%s spend digest missing %q before the breakdowns", channel, want)
+			}
+		}
 	}
 }
 
