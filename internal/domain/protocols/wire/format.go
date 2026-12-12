@@ -129,7 +129,8 @@ func (f Format) Surface() string {
 		return "anthropic"
 	case AnthropicFile, AnthropicBatch:
 		return "anthropic"
-	case Gemini, GeminiStream, GeminiCount, GeminiInteractions, GeminiLive, GeminiDecisions:
+	case Gemini, GeminiStream, GeminiCount, GeminiInteractions, GeminiLive, GeminiDecisions,
+		GeminiEmbeddings, GeminiEmbeddingsBatch:
 		return "gemini"
 	case GeminiFile, GeminiBatch:
 		return "gemini"
