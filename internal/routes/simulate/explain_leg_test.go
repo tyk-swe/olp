@@ -2,6 +2,7 @@ package simulate
 
 import (
 	"cmp"
+	"fmt"
 	"slices"
 	"testing"
 	"time"
@@ -120,6 +121,47 @@ func TestExplainKeepsWeightedOrderWhenCallerCostExempt(t *testing.T) {
 	for _, decision := range exempt {
 		if decision.BoundedCostFallbackReason == nil || *decision.BoundedCostFallbackReason != "insufficient_cost_bounds" || decision.EstimatedCost == nil || decision.EstimatedCost.Maximum == "0" {
 			t.Fatalf("exempt decision must fall back by weight and still report its estimate: %+v", decision.Decision)
+		}
+	}
+}
+
+func TestExplainPricesEveryCompletionWithFixedInput(t *testing.T) {
+	t.Parallel()
+	snapshot, route := contextPreviewFixture()
+	id := route.Targets[0].ProviderID
+	provider := snapshot.Providers[id]
+	provider.Slots = []routing.Slot{{ID: uuid.NewString(), Enabled: true, Weight: 1, CredentialID: new(uuid.NewString())}}
+	snapshot.Providers[id] = provider
+	now := time.Now()
+	price := rates.NewRoutingPrice(rates.RoutingPrice{Price: rates.Price{ProviderID: &id, ProviderKind: "openai", Model: "fixture-model", Operation: "generation",
+		TokenRates: rates.TokenRates{InputPerMillion: new("1"), OutputPerMillion: new("10")}, Currency: "USD"}, RevisionID: uuid.NewString(), Revision: 1, EffectiveAt: now.Add(-time.Hour)})
+	inputs := signals.New(signals.Data{RefreshedAt: now, Prices: []rates.RoutingPrice{*price}})
+	s := NewAPI(&access.Server{}, Config{})
+	explain := func(n int64, fixed *int64) inspectedDecision {
+		t.Helper()
+		input := simulationInput{Operation: "generation", Surface: "openai", Mode: "unary", Dialect: "openai-chat",
+			Request:              []byte(fmt.Sprintf(`{"model":"review","messages":[{"role":"user","content":"Hello"}],"n":%d}`, n)),
+			EstimatedInputTokens: fixed, MaxOutputTokens: new(int64(64)), Preferences: &routing.Preferences{MaxCost: new("0.001")}}
+		demand, err := tokenDemand(fixed, input.MaxOutputTokens)
+		if err != nil {
+			t.Fatal(err)
+		}
+		m := s.newSimulation(t.Context(), snapshot, input, inputs, demand)
+		m.key = func(routing.Route) (inspectionKeyContext, error) { return inspectionKeyContext{}, nil }
+		m.eligibility = func(routing.Route) (func(string) routing.Eligibility, error) { return nil, nil }
+		leg, _, _, err := s.leg(m, route.Slug, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return decisionWithContextLimit(t, leg)
+	}
+	for _, n := range []int64{1, 3} {
+		measured := explain(n, nil)
+		fixed := explain(n, measured.EstimatedInputTokens)
+		if measured.EstimatedCost == nil || fixed.EstimatedCost == nil || ptr.Value(fixed.EstimatedCost.ReservedOutputTokens) != n*64 ||
+			ptr.Value(fixed.RequestedOutputTokens) != 64 || fixed.EstimatedCost.Maximum != measured.EstimatedCost.Maximum ||
+			fixed.Eligible != measured.Eligible || ptr.Value(fixed.Reason) != ptr.Value(measured.Reason) {
+			t.Errorf("n=%d changed the cost decision with fixed input: measured %+v, fixed %+v", n, measured.EstimatedCost, fixed.EstimatedCost)
 		}
 	}
 }

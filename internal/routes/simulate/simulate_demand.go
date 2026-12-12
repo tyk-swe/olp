@@ -1,6 +1,8 @@
 package simulate
 
 import (
+	"cmp"
+
 	"github.com/tyk-swe/olp/internal/domain/operations/tokenization/estimate"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
@@ -27,6 +29,7 @@ func tokenDemand(estimated, output *int64) (*routing.TokenDemand, error) {
 
 type simulatedDemand struct {
 	fixed                  *routing.TokenDemand
+	fixedMultiReply        *int64
 	prompt                 *estimate.Prompt
 	output                 *int64
 	sampleGeneration       bool
@@ -49,6 +52,11 @@ func newSimulatedDemand(parsed *wire.Request, input simulationInput, fixed *rout
 	}
 	if parsed != nil && input.EstimatedInputTokens == nil {
 		d.prompt, d.estimates = d.walk(parsed), map[string]simulatedEstimate{}
+	} else if d.sampleGeneration {
+		output, candidates := estimate.OutputBounds(parsed, nil)
+		if candidates > 1 {
+			d.fixedMultiReply = new(estimate.ReplyTokens(cmp.Or(d.output, output), candidates))
+		}
 	}
 	return d
 }

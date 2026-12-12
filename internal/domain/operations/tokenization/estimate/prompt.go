@@ -168,11 +168,15 @@ func (e Estimate) Reply() int64 {
 	if !e.generation {
 		return 0
 	}
+	return ReplyTokens(e.Output, e.Candidates)
+}
+
+func ReplyTokens(output *int64, candidates int64) int64 {
 	bound := int64(DefaultOutputTokens)
-	if e.Output != nil {
-		bound = *e.Output
+	if output != nil {
+		bound = *output
 	}
-	return multiplyBounded(max(bound, 1), max(e.Candidates, 1))
+	return multiplyBounded(max(bound, 1), max(candidates, 1))
 }
 
 func (p *Prompt) Estimate(c Counter, defaults map[string]json.RawMessage) Estimate {

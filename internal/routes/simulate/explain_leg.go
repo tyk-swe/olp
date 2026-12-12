@@ -178,8 +178,8 @@ func simulatedWorstCost(operation string, mediaRequest *media.Request, counted *
 		return routing.CostBound{}, false
 	}
 	output := int64(0)
-	if d.MaxOutputTokens != nil {
-		output = *d.MaxOutputTokens
+	if reply := cmp.Or(counted.fixedMultiReply, d.MaxOutputTokens); reply != nil {
+		output = *reply
 	} else if operation == "generation" {
 		output = estimate.DefaultOutputTokens
 	}
