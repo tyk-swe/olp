@@ -6,10 +6,16 @@ import { commitProviderActivation, type ActivationProgress } from './connectionP
 import type { WizardOperation } from './operation.svelte';
 import type { SavedProvider } from './savedProvider.svelte';
 
-type Dependencies = { operation: WizardOperation; saved: SavedProvider; showStep: (step: 3) => void };
+type Dependencies = {
+  operation: WizardOperation;
+  saved: SavedProvider;
+  showStep: (step: 3) => void;
+  confirmActivation: () => boolean;
+  onActivationCommitted: () => void;
+};
 
 export function useWizardActivation(dependencies: Dependencies) {
-  const { operation, saved, showStep } = dependencies;
+  const { operation, saved, showStep, confirmActivation, onActivationCommitted } = dependencies;
   const queryClient = useQueryClient();
   const intent = useMutationIntent();
   let progress: ActivationProgress | undefined;
@@ -37,7 +43,8 @@ export function useWizardActivation(dependencies: Dependencies) {
     },
     async activate() {
       const provider = saved.provider;
-      if (!provider) return;
+      if (!provider || operation.busy) return;
+      if (progress?.phase !== 'committed' && !confirmActivation()) return;
       const attempt: ActivationProgress = progress ?? {
         input: { id: provider.id, etag: provider.etag },
         phase: 'pending',
@@ -57,6 +64,7 @@ export function useWizardActivation(dependencies: Dependencies) {
         {
           accept: async (committed, isCurrent) => {
             if (!committed) return;
+            if (attempt.phase !== 'committed') onActivationCommitted();
             const notice = `Provider activated in runtime generation ${committed.generation}.`;
             operation.announce(notice);
             const refreshed = await refreshProviderReceipt(

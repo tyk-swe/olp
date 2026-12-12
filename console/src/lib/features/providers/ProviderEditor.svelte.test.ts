@@ -1,5 +1,6 @@
-import { assert, expect, it, vi } from 'vitest';
+import { assert, expect, it, onTestFinished, vi } from 'vitest';
 import { flushSync } from 'svelte';
+import { SvelteURL } from 'svelte/reactivity';
 import { json, problem, routes, serve } from '#lib/session/test/transport.js';
 import { eventually } from '#test/eventually.js';
 import {
@@ -19,7 +20,16 @@ import ProviderDetail from './ProviderDetail.svelte';
 import { toasts } from '#lib/components/toasts.svelte.js';
 import { providerKeys } from '#lib/domain/providers/providerKeys.js';
 import ModelsPage from './provider-models/ModelsPage.svelte';
-import { billingImport, provider as providerFixture, providerKind } from './test/fixtures';
+import { billingImport, provider as providerFixture, providerKind, providerModel } from './test/fixtures';
+
+const providerUrl = new SvelteURL('http://localhost/providers/provider');
+vi.mock('$app/state', () => ({
+  page: {
+    get url() {
+      return providerUrl;
+    }
+  }
+}));
 
 const provider = providerFixture({ etag: 'original' });
 const spec = providerKind({ label: 'Compatible' });
@@ -99,6 +109,68 @@ function serveProviderEditor(
     ['read', 'configure']
   );
 }
+
+it.each(['tabs', 'pages'])('keeps a model review on its original version when switching %s', async (navigation) => {
+  let current = { ...provider, model_count: 2 };
+  const first = providerModel();
+  const second = providerModel({ id: 'other', display_name: 'Other model', upstream_model: 'other' });
+  const unary = { operation: 'generation', surface: 'openai', mode: 'unary' };
+  const streaming = { ...unary, mode: 'streaming' };
+  const write = vi.fn();
+  serveProviderEditor({
+    'GET /api/v1/provider-kinds/openai_compatible/capabilities': { capabilities: [unary, streaming] },
+    'GET /api/v1/providers/provider/models': (request) =>
+      new URL(request.url).searchParams.has('cursor')
+        ? { provider: current, items: [second], next_cursor: null }
+        : { provider: current, items: [first], next_cursor: 'next' },
+    'PATCH /api/v1/providers/provider/models/model': async (request) => {
+      write(request.headers.get('If-Match'), await request.json());
+      return problem(422, 'Review refused');
+    }
+  });
+  providerUrl.search = '?view=models';
+  onTestFinished(() => {
+    providerUrl.search = '';
+  });
+  const { target, client } = mountWithState(ProviderDetail, { providerId: provider.id }, { attach: true });
+  const table = () => target.querySelector('[aria-label="Discovered models"]')!;
+  const pages = () => target.querySelector('[aria-label="Provider model pages"]')!;
+  const eligible = () => findControl(table(), 'Eligible for routes');
+  const mode = () => table().querySelector('option[value="streaming"]')?.closest('select');
+  await eventually(() => expect(findButton(target, 'Add capability')?.disabled).toBe(false));
+  clickButton(table(), 'Add capability');
+  setFieldValue(mode()!, 'streaming');
+  eligible().click();
+  flushSync();
+  current = { ...current, etag: 'remote' };
+
+  if (navigation === 'tabs') {
+    providerUrl.search = '';
+    await eventually(() => expect(findButton(target, 'Save draft')).toBeDefined());
+    await client.invalidateQueries({ queryKey: providerKeys.modelsOf(provider.id) });
+    providerUrl.search = '?view=models';
+  } else {
+    clickButton(pages(), 'Next');
+    await eventually(() => expect(table().textContent).toContain(second.display_name));
+    expect(eligible().checked).toBe(false);
+    expect(mode()).toBeUndefined();
+    clickButton(pages(), 'Previous');
+  }
+
+  await eventually(() => expect(table().textContent).toContain(first.display_name));
+  expect(eligible().checked).toBe(true);
+  expect(mode()?.value).toBe('streaming');
+  await eventually(() => expect(table().textContent).toContain('A newer version is available.'));
+  expect(write).not.toHaveBeenCalled();
+  clickButton(table(), 'Save capability review');
+  await eventually(() => expect(target.textContent).toContain('Review refused'));
+  expect(write).toHaveBeenCalledWith(`"${provider.etag}"`, { enabled: true, capabilities: [streaming] });
+  expect(eligible().checked).toBe(true);
+  expect(mode()?.value).toBe('streaming');
+  clickButton(table(), 'Reload');
+  expect(eligible().checked).toBe(false);
+  expect(mode()).toBeUndefined();
+});
 
 it('retains a confirmed activation receipt and retries only reads after a refresh failure', async () => {
   const activate = vi.fn();

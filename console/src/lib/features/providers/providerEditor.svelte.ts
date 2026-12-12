@@ -16,6 +16,7 @@ import {
 import { emptyCursorHistory, resetCursor } from '#lib/listing/pagination.js';
 import { errorMessage, fieldIssues, isEtagMismatch, type FieldIssue } from '#lib/management/http.js';
 import { listProviderModelPage, type CapabilityDeclaration } from '#lib/features/providers/models/models.js';
+import { useCapabilityDrafts } from '#lib/features/providers/models/capabilityDrafts.js';
 import { providerKeys } from '#lib/domain/providers/providerKeys.js';
 import { refreshProviderChange, refreshProviderReceipt, type ProviderChangeReceipt } from './providerChanges';
 import { providerEditValues, type ProviderEditValues } from './providerEditor';
@@ -34,6 +35,7 @@ export class ProviderEditor {
   private readonly access = useRole();
   readonly canManage = $derived(this.access.allows('POST /api/v1/providers'));
   readonly modelPageState = $state(emptyCursorHistory());
+  readonly capabilityDrafts = useCapabilityDrafts();
   readonly snapshot;
   readonly providerKinds = createQuery(providerQueries.kinds);
   readonly providerSpec = $derived(
@@ -43,7 +45,6 @@ export class ProviderEditor {
   private editVersion = 0;
   private validationIssues = $state<FieldIssue[]>([]);
   private notice = $state('');
-  private reloadVersion = $state(0);
   private explicitReloadEpoch = $state(0);
   private savedDraftEpoch = $state(0);
   private referenceConflict = $state('');
@@ -97,7 +98,6 @@ export class ProviderEditor {
       draft: this.editValues,
       dirty: this.sync.dirty,
       concurrentNotice: conflictNotice(this.sync),
-      reloadVersion: this.reloadVersion,
       explicitReloadEpoch: this.explicitReloadEpoch,
       savedDraftEpoch: this.savedDraftEpoch
     } as const;
@@ -183,7 +183,7 @@ export class ProviderEditor {
       this.refreshError = '';
       this.resetIntents();
       this.explicitReloadEpoch += 1;
-      this.reloadVersion += 1;
+      this.capabilityDrafts.clear();
     });
   };
 

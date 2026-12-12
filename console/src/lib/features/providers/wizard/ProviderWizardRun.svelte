@@ -136,7 +136,7 @@
           optionsPending={saved.capabilityOptions.isPending}
           optionsError={saved.capabilityOptions.isError}
           busy={wizard.busy}
-          reloadVersion={wizard.reviewVersion}
+          drafts={wizard.capabilityDrafts}
           certificationResults={models.certificationResults}
           pagination={saved.pagination}
           nextCursor={saved.models.data?.nextCursor}

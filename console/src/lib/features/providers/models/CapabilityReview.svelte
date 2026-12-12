@@ -1,6 +1,6 @@
 <script lang="ts">
   import Button from '#lib/components/Button.svelte';
-  import { guardUnsavedChanges } from '#lib/editing/unsavedChanges.js';
+  import type { CapabilityDrafts } from './capabilityDrafts.js';
   import { type CapabilityCertification, type CapabilityDeclaration, type ProviderModel } from './models.js';
   import { capabilityLimitReached, MAX_REVIEWED_CAPABILITIES } from '#lib/features/providers/providerReadiness.js';
   import Callout from '#lib/components/Callout.svelte';
@@ -9,14 +9,6 @@
   import Skeleton from '#lib/components/Skeleton.svelte';
   import CapabilityEvidence from './CapabilityEvidence.svelte';
   import CapabilityRow from './CapabilityRow.svelte';
-  import {
-    beginReload,
-    conflictNotice,
-    initialConcurrentEdit,
-    markDirty,
-    markSaved,
-    reconcile
-  } from '#lib/editing/concurrentEdit.js';
 
   let {
     model,
@@ -24,7 +16,7 @@
     optionsPending = false,
     optionsError = false,
     disabled = false,
-    reloadVersion = 0,
+    drafts,
     providerEtag,
     certification = null,
     onSave
@@ -34,42 +26,33 @@
     optionsPending?: boolean;
     optionsError?: boolean;
     disabled?: boolean;
-    reloadVersion?: number;
+    drafts: CapabilityDrafts;
     providerEtag: string;
     certification?: CapabilityCertification | null;
     onSave: (enabled: boolean, capabilities: CapabilityDeclaration[], providerEtag: string) => Promise<boolean>;
   } = $props();
 
-  let enabled = $state(false);
-  let capabilities = $state<CapabilityDeclaration[]>([]);
-  let sync = $state(initialConcurrentEdit());
   let localError = $state('');
-  let observedReloadVersion = $state(0);
-  let hydratedProviderEtag = $state('');
-  const concurrentNotice = $derived(conflictNotice(sync));
 
   function signature(value: ProviderModel, etag: string) {
     return `${etag}:${value.id}:${value.enabled}:${value.capabilities.map((item) => `${item.operation}/${item.surface}/${item.mode}/${item.source}`).join(',')}`;
   }
 
-  $effect(() => {
-    if (reloadVersion !== observedReloadVersion) {
-      observedReloadVersion = reloadVersion;
-      sync = beginReload(sync);
+  const current = $derived(signature(model, providerEtag));
+  const review = $derived(
+    drafts.get(model.id) ?? {
+      enabled: model.enabled,
+      capabilities: model.capabilities.map(({ operation, surface, mode }) => ({ operation, surface, mode })),
+      providerEtag,
+      signature: current
     }
-    const next = reconcile(sync, signature(model, providerEtag));
-    if (next.state !== sync) sync = next.state;
-    if (!next.hydrate) return;
-    hydratedProviderEtag = providerEtag;
-    enabled = model.enabled;
-    capabilities = model.capabilities.map(({ operation, surface, mode }) => ({ operation, surface, mode }));
-  });
+  );
+  const { enabled, capabilities } = $derived(review);
+  const concurrentNotice = $derived(review.signature === current ? null : 'newer');
 
-  function touch() {
-    sync = markDirty(sync);
+  function edit(enabled: boolean, capabilities: CapabilityDeclaration[]) {
+    drafts.set(model.id, { ...review, enabled, capabilities });
   }
-
-  guardUnsavedChanges(() => sync.dirty);
 
   const limitReached = $derived(capabilityLimitReached(capabilities.length));
   const failedCertifications = $derived(certification?.results.filter((item) => !item.succeeded) ?? []);
@@ -91,13 +74,12 @@
     if (limitReached) return;
     const capability = unusedOptions.find((option) => option.operation === 'generation') ?? unusedOptions[0];
     if (!capability) return;
-    capabilities = [...capabilities, capability];
+    edit(enabled, [...capabilities, capability]);
     localError = '';
-    touch();
   }
 
   function update(index: number, field: keyof CapabilityDeclaration, value: string) {
-    capabilities = capabilities.map((capability, itemIndex) => {
+    const updatedCapabilities = capabilities.map((capability, itemIndex) => {
       if (itemIndex !== index) return capability;
       const updated = { ...capability, [field]: value };
       if (field === 'operation') {
@@ -112,13 +94,12 @@
       }
       return updated;
     });
-    touch();
+    edit(enabled, updatedCapabilities);
   }
 
   function remove(index: number) {
-    capabilities = capabilities.filter((_, itemIndex) => itemIndex !== index);
-    if (!capabilities.length) enabled = false;
-    touch();
+    const remaining = capabilities.filter((_, itemIndex) => itemIndex !== index);
+    edit(enabled && remaining.length > 0, remaining);
   }
 
   async function save() {
@@ -132,23 +113,21 @@
       localError = 'Remove duplicate capability tuples.';
       return;
     }
-    if (await onSave(enabled, capabilities, hydratedProviderEtag)) {
-      // The parent refetched during onSave, so the props now carry the
-      // post-save provider state; adopt it as the next save's baseline so a
-      // second consecutive save does not send the stale ETag.
-      hydratedProviderEtag = providerEtag;
-      sync = markSaved(signature(model, providerEtag), false);
+    const submitted = review;
+    if ((await onSave(enabled, capabilities, submitted.providerEtag)) && drafts.get(model.id) === submitted) {
+      drafts.delete(model.id);
     }
   }
 
   function reload() {
-    sync = beginReload(sync);
+    drafts.delete(model.id);
+    localError = '';
   }
 </script>
 
 <div class="review">
   <div class="review-heading">
-    <CheckField bind:checked={enabled} onchange={touch} {disabled}>
+    <CheckField checked={enabled} onchange={(event) => edit(event.currentTarget.checked, capabilities)} {disabled}>
       <span class="enable">Eligible for routes</span>
     </CheckField>
     <Button small onclick={addCapability} disabled={disabled || limitReached || !unusedOptions.length}>
