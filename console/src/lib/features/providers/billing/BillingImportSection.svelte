@@ -12,9 +12,16 @@
   import { formatDate } from '#lib/format.js';
   import { useAction, useMutation } from '#lib/editing/action.svelte.js';
   import { focusFormError } from '#lib/editing/focusError.js';
+  import { hasChanges } from '#lib/editing/unsavedChanges.js';
   import BillingImportFields from './BillingImportFields.svelte';
 
-  import { deleteBillingImport, getBillingImport, putBillingImport, runBillingImport } from './billing.js';
+  import {
+    deleteBillingImport,
+    getBillingImport,
+    putBillingImport,
+    runBillingImport,
+    type BillingImport
+  } from './billing.js';
   import {
     billingImportServerFields,
     errorPhrase,
@@ -57,21 +64,24 @@
 
   let form = $state(newBillingImportForm());
   let section = $state<HTMLElement>();
-  let initialized = $state(false);
+  let baseline = $state.raw<BillingImport | null>();
 
   const busy = $derived(saveMutation.busy || runMutation.busy || removal.busy || reloadAction.busy);
   const error = $derived(saveMutation.error || runMutation.error || removal.error || reloadAction.error);
   const conflicted = $derived(saveMutation.conflict || removal.conflict);
 
   const detail = $derived(billing.data ?? null);
-  const editing = $derived(detail !== null);
+  const editing = $derived(Boolean(baseline));
+
+  function hydrate(current: BillingImport | null) {
+    const next = newBillingImportForm();
+    hydrateBillingImport(current, next);
+    form = next;
+    baseline = current;
+  }
 
   $effect(() => {
-    const current = detail;
-    if (current && !initialized) {
-      hydrateBillingImport(current, form);
-      initialized = true;
-    }
+    if (baseline === undefined && billing.data !== undefined) hydrate(billing.data);
   });
 
   async function focusProblem() {
@@ -82,17 +92,11 @@
     if (!canManage || busy) return;
     const checked = validateBillingImport(form, kind, editing, scopePattern);
     if (!saveMutation.check(checked)) return focusProblem();
-    const etag = detail?.etag ?? provider.etag;
     const accepted = await saveMutation.submit(
-      checked.value,
-      (submission, requestId) => putBillingImport(provider.id, etag, submission, requestId),
-      async () => {
-        form.adminKey = '';
-        form.authMode = '';
-        form.tenantId = form.clientId = form.clientSecret = '';
-        if (kind === 'vertex_ai') form.googleAuthMode = 'keep';
-        form.accessKeyId = form.secretAccessKey = form.sessionToken = '';
-        form.replaceCredential = false;
+      { etag: baseline?.etag ?? provider.etag, body: checked.value },
+      ({ etag, body }, requestId) => putBillingImport(provider.id, etag, body, requestId),
+      async (saved) => {
+        hydrate(saved);
         notify('Billing import saved.');
         await queryClient.invalidateQueries({ queryKey: providerKeys.billingImport(provider.id) });
       },
@@ -110,14 +114,9 @@
     await reloadAction.run(
       () => billing.refetch({ throwOnError: true }),
       (result) => {
-        hydrateBillingImport(result.data ?? null, form);
-        form.adminKey = '';
-        form.awsAuthMode = 'static';
-        form.accessKeyId = form.secretAccessKey = form.sessionToken = '';
-        form.replaceCredential = false;
-        form.authMode = '';
-        form.tenantId = form.clientId = form.clientSecret = '';
+        hydrate(result.data ?? null);
         saveMutation.reset();
+        runMutation.reset();
         removal.reset();
       },
       { failure: (cause) => errorMessage(cause, 'The billing import could not be reloaded.') }
@@ -125,11 +124,22 @@
   }
 
   async function runNow() {
-    if (!canManage || busy || !detail?.enabled) return;
+    if (!canManage || busy || !baseline || !detail?.enabled) return;
+    const replacingCredential =
+      form.replaceCredential ||
+      form.authMode !== '' ||
+      (kind === 'vertex_ai' ? form.googleAuthMode !== 'keep' : form.adminKey.trim() !== '');
     await runMutation.submit(
-      provider.id,
-      (id, requestId) => runBillingImport(id, requestId),
-      async () => {
+      { id: provider.id, etag: baseline.etag },
+      ({ id }, requestId) => runBillingImport(id, requestId),
+      async (scheduled) => {
+        if (
+          !replacingCredential &&
+          baseline &&
+          !hasChanges({ ...baseline, etag: scheduled.etag, status: scheduled.status }, scheduled)
+        ) {
+          baseline = scheduled;
+        }
         notify('Import scheduled.');
         await queryClient.invalidateQueries({ queryKey: providerKeys.billingImport(provider.id) });
       },
@@ -138,7 +148,8 @@
   }
 
   async function remove() {
-    if (!canManage || busy || !detail) return;
+    if (!canManage || busy || !baseline) return;
+    const etag = baseline.etag;
     if (
       !(await confirmAction({
         title: 'Delete the billing import?',
@@ -148,11 +159,10 @@
       }))
     )
       return;
-    const etag = detail.etag;
     await removal.run(
       () => deleteBillingImport(provider.id, etag),
       async () => {
-        Object.assign(form, newBillingImportForm());
+        hydrate(null);
         notify('Billing import removed.');
         await queryClient.invalidateQueries({ queryKey: providerKeys.billingImport(provider.id) });
       },
