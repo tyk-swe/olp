@@ -50,6 +50,22 @@ func jsonValue(t *testing.T, literal string) any {
 
 const schemaFormat = `{"type":"json_schema","json_schema":{"name":"answer","description":"the answer","schema":{"type":"object","properties":{"x":{"type":"string"}}},"strict":true}}`
 
+func TestResponsesJSONSchemaTranslatesToChat(t *testing.T) {
+	t.Parallel()
+	const body = `{"model":"team-model","input":"hello","text":{"format":{"type":"json_schema","name":"answer","description":"the answer","schema":{"type":"object","properties":{"x":{"type":"string"}}},"strict":true}}}`
+	request, err := Parse(wire.Responses, []byte(body), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	chat, _, err := EncodeTarget(request, wire.Chat, "openai", "openai", "wire-model", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := jsonField(t, chat, "response_format"); !reflect.DeepEqual(got, jsonValue(t, schemaFormat)) {
+		t.Fatalf("response_format %v, want %s", got, schemaFormat)
+	}
+}
+
 func TestAnthropicStructuredOutputTranslation(t *testing.T) {
 	for _, format := range []string{"", `{"type":"text"}`} {
 		body, _, err := Encode(requestWithFormat(t, format, false), "anthropic", "anthropic", "wire-model", nil)
