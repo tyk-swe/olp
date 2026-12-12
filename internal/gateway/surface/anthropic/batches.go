@@ -26,8 +26,8 @@ func (s surface) listBatches(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s surface) createBatch(w http.ResponseWriter, r *http.Request) {
-	x, authority, done := s.begin(w, r, wire.AnthropicBatch, true)
-	if done {
+	x, authority, admitted := s.begin(w, r, wire.AnthropicBatch, true)
+	if !admitted {
 		return
 	}
 	defer s.kernel.Gate.Release(r.Context())

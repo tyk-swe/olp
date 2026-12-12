@@ -71,7 +71,7 @@ func (x *Call) mirrorable() bool {
 	if !x.mirrors || x.fixed || x.unary != nil || x.generation.parsed == nil {
 		return false
 	}
-	switch x.family.Operation() {
+	switch x.request.family.Operation() {
 	case operationGeneration, "embeddings", "rerank":
 		return true
 	}
@@ -128,7 +128,7 @@ func (s *Server) mirror(x *Call) {
 // attempt prepares from it is built afresh.
 func (s *Server) runShadow(parent *Call, attempt routing.Attempt) {
 	route := parent.Route
-	x := newCall(s.mintedRequest(parent.request.clientIP, parent.request.release), parent.family,
+	x := newCall(s.mintedRequest(parent.request.clientIP, parent.request.release), parent.request.family,
 		callIdentity{actor: "system", keyID: parent.keyID, authority: parent.authority, attribution: parent.attribution},
 		callLineage{origin: usage.OriginShadow, parent: parent.request.accountingID(), priority: routing.PriorityLow},
 		callWork{

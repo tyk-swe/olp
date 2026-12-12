@@ -21,28 +21,14 @@ func (x *Call) unpricedRetainedControl() bool {
 }
 
 func (x *Call) HousekeepingOperation(operation string) {
-	x.operationOverride = operation
+	x.retainedOperation = operation
 	x.retained = pinned.Operation{Use: pinned.RetainedHousekeeping, Tokenless: true}
 }
 
-func (x *Call) BeginRetainedResource(operation string) {
-	x.operationOverride = operation
+func (x *Call) BeginRetainedUpload(operation string) {
+	x.retainedOperation = operation
 	x.mode = "unary"
 	x.actor = "api_key_resource"
-}
-
-func (x *Call) BeginRetainedAction(operation, action string) {
-	x.BeginRetainedResource(operation)
-	x.retained = pinned.OperationForAction(action)
-}
-
-func (x *Call) BeginRetainedWork(operation string) {
-	x.BeginRetainedResource(operation)
-	x.retained = pinned.Operation{Use: pinned.RetainedNewWork, Metered: true}
-}
-
-func (x *Call) BeginRetainedUpload(operation string) {
-	x.BeginRetainedResource(operation)
 	x.retained = pinned.Operation{Use: pinned.RetainedNewWork, Tokenless: true}
 }
 

@@ -18,7 +18,7 @@ import (
 )
 
 func (s *Server) NewGuardrailCall(w http.ResponseWriter, r *http.Request) *Call {
-	return newCall(s.begin(w, r), wire.Chat, callIdentity{actor: "api_key"}, callLineage{}, callWork{mode: "unary", operationOverride: "guardrail"})
+	return newCall(s.begin(w, r), wire.Chat, callIdentity{actor: "api_key"}, callLineage{}, callWork{mode: "unary", operation: "guardrail"})
 }
 
 func (x *Call) BindGuardrailCaller(authority keyauthority.Authority, labels map[string]string) {
@@ -75,7 +75,7 @@ func (c *Core) GuardrailEvaluator() guardeval.Evaluator {
 
 func (s *Server) openPinnedGuardrail(ctx context.Context, member guardeval.Member) (guardeval.Session, func(*fault.Error)) {
 	x := newCall(s.guardrailRequest(ctx, "", s.Runtime.Release()), wire.Chat, callIdentity{actor: "playground", userID: member.UserID},
-		callLineage{origin: usage.OriginPlayground}, callWork{operationOverride: "guardrail", authorize: member.Admit})
+		callLineage{origin: usage.OriginPlayground}, callWork{operation: "guardrail", authorize: member.Admit})
 	return s.StartGuardrailSession(x), func(failure *fault.Error) {
 		s.SettleAdmission(context.WithoutCancel(ctx), x)
 		if failure != nil {

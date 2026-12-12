@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/tyk-swe/olp/internal/domain/operations/registry"
 	"github.com/tyk-swe/olp/internal/domain/protocols"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
@@ -57,7 +58,13 @@ func (s *Server) InferenceHandler(family wire.Format, options InferenceOptions) 
 }
 
 func (s *Server) newInferenceRequest(w http.ResponseWriter, r *http.Request, family wire.Format, options InferenceOptions) inferenceRequest {
-	x := newCall(s.begin(w, r), family, callIdentity{actor: "api_key"}, callLineage{}, callWork{ingress: options.Ingress, callSemantics: readSemantics(r)})
+	work := callWork{ingress: options.Ingress, callSemantics: readSemantics(r)}
+	if options.Dialect != "" {
+		if codec, ok := registry.Lookup(options.Dialect); ok {
+			work.operation, work.surface = codec.Operation.ID, "native"
+		}
+	}
+	x := newCall(s.begin(w, r), family, callIdentity{actor: "api_key"}, callLineage{}, work)
 	return inferenceRequest{
 		server: s, w: w, r: r, control: http.NewResponseController(w),
 		family: family, dialect: options.Dialect, x: x, end: &inferenceEnd{status: http.StatusInternalServerError},

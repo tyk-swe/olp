@@ -21,9 +21,9 @@ import (
 )
 
 type unaryCall struct {
-	source         oif.Request
-	dialect        operations.Dialect
-	route, surface string
+	source  oif.Request
+	dialect operations.Dialect
+	route   string
 }
 
 func (s *Server) runUnaryAttempts(ctx context.Context, x *Call) attemptOutcome[unary.Result] {
@@ -33,33 +33,14 @@ func (s *Server) runUnaryAttempts(ctx context.Context, x *Call) attemptOutcome[u
 }
 
 func (x *Call) OperationName() string {
-	if x.operationOverride != "" {
-		return x.operationOverride
+	if x.retainedOperation != "" {
+		return x.retainedOperation
 	}
-	if x.unary != nil {
-		return x.unary.dialect.Operation.ID
-	}
-	return x.family.Operation()
+	return x.request.operation
 }
-func (x *Call) surfaceName() string {
-	if x.unary != nil {
-		return x.unary.surface
-	}
-	return x.family.Surface()
-}
+func (x *Call) surfaceName() string   { return x.request.surface }
+func (x *Call) clientSurface() string { return x.request.ingress }
 
-// clientSurface is the wire surface the caller speaks, which shapes error
-// envelopes and credential query parameters. It can differ from surfaceName,
-// the capability surface: Gemini embeddings match OpenAI embedding targets.
-func (x *Call) clientSurface() string {
-	if x.unary != nil && x.unary.surface == "native" {
-		return "native"
-	}
-	if x.ingress != "" {
-		return x.ingress
-	}
-	return x.surfaceName()
-}
 func (s *Server) selectUnary(x *Call, family wire.Format, dialect string, body []byte, pathModel, routeHeader string) (bool, error) {
 	explicit := dialect != ""
 	if !explicit {
@@ -104,13 +85,7 @@ func (s *Server) selectUnary(x *Call, family wire.Format, dialect string, body [
 	if !ok {
 		return true, operations.Error("target_capability", "/dialect", "registered_dialect", "The native dialect is not registered.")
 	}
-	surface := family.Surface()
-	if explicit {
-		surface = "native"
-	}
-	// Classify before the body can fail to parse: a malformed request is still
-	// this dialect's operation on its native surface in the terminal envelope.
-	x.unary = &unaryCall{dialect: codec, route: model, surface: surface}
+	x.unary = &unaryCall{dialect: codec, route: model}
 	x.mode = "unary"
 	source, err := unary.Parse(dialect, body, int(s.Config.MaxBodyBytes))
 	if err != nil {

@@ -165,8 +165,8 @@ func (s stateSurface) getBatch(w http.ResponseWriter, r *http.Request) {
 func (s stateSurface) cancelBatch(w http.ResponseWriter, r *http.Request) {
 	localID, action, ok := strings.Cut(r.PathValue("action"), ":")
 	if !ok || action != "cancel" || localID == "" {
-		x, _, done := s.kernel.StateBegin(w, r, wire.GeminiBatch, true)
-		if !done {
+		x, _, admitted := s.kernel.StateBegin(w, r, wire.GeminiBatch, true)
+		if admitted {
 			defer s.kernel.Gate.Release(r.Context())
 			s.kernel.Refuse(x, w, fault.NotFoundError("not_found", "Unknown Gemini batch action."))
 		}

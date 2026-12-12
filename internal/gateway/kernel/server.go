@@ -16,6 +16,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/operations/tokenization/estimate"
 	"github.com/tyk-swe/olp/internal/domain/protocols"
+	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/export/capture"
 	"github.com/tyk-swe/olp/internal/gateway/events"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
@@ -267,20 +268,31 @@ var requestIDPattern = regexp.MustCompile(`^[A-Za-z0-9._-]{1,128}$`)
 
 // request carries per-request identity shared by handlers.
 type request struct {
-	permit              *concurrency.Permit
-	delegationAssertion string
-	guardrailMetadata   bool
-	cacheDirectives     string
-	id                  string
-	durableID           string
-	clientIP            string
-	startedAt           time.Time
-	release             *release.Release
+	family                      wire.Format
+	operation, surface, ingress string
+	permit                      *concurrency.Permit
+	delegationAssertion         string
+	guardrailMetadata           bool
+	cacheDirectives             string
+	id                          string
+	durableID                   string
+	clientIP                    string
+	startedAt                   time.Time
+	release                     *release.Release
 	// trace is the request's observability span; a no-op when tracing is off.
 	trace *telemetry.RequestTrace
 	// counted, when set, hears each time the request's prompt is counted for a
 	// model family. Tests use it to see that a family is counted once.
 	counted func(estimate.Family)
+}
+
+func (r request) identify(family wire.Format, operation, surface, ingress string) request {
+	identity := r
+	identity.family = family
+	identity.operation = cmp.Or(operation, family.Operation())
+	identity.surface = cmp.Or(surface, family.Surface())
+	identity.ingress = cmp.Or(ingress, identity.surface)
+	return identity
 }
 
 // accountingID is the identity durable records are stored under: the request

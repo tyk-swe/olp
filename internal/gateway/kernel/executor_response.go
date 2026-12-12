@@ -52,7 +52,7 @@ func (x *Call) attemptEnvelope(status int, completedAt time.Time) events.Envelop
 		BudgetGroupID:        x.budgetGroupID,
 		Attribution:          x.attribution,
 		UserID:               x.userID,
-		Family:               string(x.family),
+		Family:               string(x.request.family),
 		Mode:                 x.mode,
 		Operation:            x.OperationName(),
 		Surface:              x.surfaceName(),

@@ -190,7 +190,13 @@ func UpstreamError(f *AttemptFailure) *fault.Error {
 func (s *Server) StateBegin(w http.ResponseWriter, r *http.Request, family wire.Format, requireProviderState bool) (*Call, keyauthority.Authority, bool) {
 	x := newCall(s.begin(w, r), family, callIdentity{actor: "api_key"}, callLineage{}, callWork{})
 	authority, ok := s.EnterCall(w, r, x, requireProviderState, s.authenticateInference)
-	return x, authority, !ok
+	return x, authority, ok
+}
+
+func (s *Server) EnterRetained(w http.ResponseWriter, r *http.Request, family wire.Format, requireProviderState bool, operation string, use pinned.Operation) (*Call, keyauthority.Authority, bool) {
+	x := newCall(s.begin(w, r), family, callIdentity{actor: "api_key_resource"}, callLineage{}, callWork{mode: "unary", retained: use, operation: operation})
+	authority, ok := s.EnterCall(w, r, x, requireProviderState, s.authenticateInference)
+	return x, authority, ok
 }
 
 func (s *Server) StateDeadline(ctx context.Context, route *routing.Route) (context.Context, context.CancelFunc) {

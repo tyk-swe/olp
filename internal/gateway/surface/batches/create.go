@@ -22,8 +22,8 @@ import (
 )
 
 func (s surface) create(w http.ResponseWriter, r *http.Request) {
-	x, authority, done := s.kernel.StateBegin(w, r, wire.CloudBatch, true)
-	if done {
+	x, authority, admitted := s.kernel.StateBegin(w, r, wire.CloudBatch, true)
+	if !admitted {
 		return
 	}
 	defer s.kernel.Gate.Release(r.Context())

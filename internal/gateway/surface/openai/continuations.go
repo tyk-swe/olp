@@ -13,8 +13,8 @@ import (
 )
 
 func (s surface) recoverContinuation(w http.ResponseWriter, r *http.Request) {
-	x, authority, done := s.kernel.StateBegin(w, r, wire.Chat, false)
-	if done {
+	x, authority, admitted := s.kernel.StateBegin(w, r, wire.Chat, false)
+	if !admitted {
 		return
 	}
 	defer s.kernel.Gate.Release(r.Context())

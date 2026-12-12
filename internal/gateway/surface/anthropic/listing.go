@@ -21,8 +21,8 @@ import (
 )
 
 func (s surface) listResources(w http.ResponseWriter, r *http.Request, kind string, family wire.Format) {
-	x, authority, done := s.begin(w, r, family, true)
-	if done {
+	x, authority, admitted := s.begin(w, r, family, true)
+	if !admitted {
 		return
 	}
 	defer s.kernel.Gate.Release(r.Context())

@@ -35,12 +35,12 @@ func Register(k *kernel.Server, service *resourcehttp.Service, mux *http.ServeMu
 		return
 	}
 	s := surface{kernel: k, pinned: service, deps: deps, spool: spool, admission: admission}
-	mux.HandleFunc("POST /v1/images/generations", s.jsonHandler(media.DecodeImageGeneration))
-	mux.HandleFunc("POST /v1/images/edits", s.formHandler(media.DefaultImageUploadLimit, 33, media.DecodeImageEdit))
-	mux.HandleFunc("POST /v1/images/variations", s.formHandler(media.DefaultImageUploadLimit, 1, media.DecodeImageVariation))
-	mux.HandleFunc("POST /v1/audio/speech", s.jsonHandler(media.DecodeSpeech))
-	mux.HandleFunc("POST /v1/audio/transcriptions", s.formHandler(media.DefaultAudioUploadLimit, 1, media.DecodeTranscription))
-	mux.HandleFunc("POST /v1/audio/translations", s.formHandler(media.DefaultAudioUploadLimit, 1, media.DecodeTranslation))
+	mux.HandleFunc("POST /v1/images/generations", s.jsonHandler(wire.ImageGeneration, media.DecodeImageGeneration))
+	mux.HandleFunc("POST /v1/images/edits", s.formHandler(wire.ImageEdit, media.DefaultImageUploadLimit, 33, media.DecodeImageEdit))
+	mux.HandleFunc("POST /v1/images/variations", s.formHandler(wire.ImageVariation, media.DefaultImageUploadLimit, 1, media.DecodeImageVariation))
+	mux.HandleFunc("POST /v1/audio/speech", s.jsonHandler(wire.Speech, media.DecodeSpeech))
+	mux.HandleFunc("POST /v1/audio/transcriptions", s.formHandler(wire.Transcription, media.DefaultAudioUploadLimit, 1, media.DecodeTranscription))
+	mux.HandleFunc("POST /v1/audio/translations", s.formHandler(wire.Translation, media.DefaultAudioUploadLimit, 1, media.DecodeTranslation))
 	mux.HandleFunc("POST /v1/videos", s.videoCreate)
 	mux.HandleFunc("GET /v1/videos", s.videoList)
 	mux.HandleFunc("GET /v1/videos/{video_id}", s.videoGet)
@@ -48,10 +48,10 @@ func Register(k *kernel.Server, service *resourcehttp.Service, mux *http.ServeMu
 	mux.HandleFunc("DELETE /v1/videos/{video_id}", s.videoDelete)
 }
 
-func (s surface) jsonHandler(decode func([]byte) (*media.Request, *media.Error)) http.HandlerFunc {
+func (s surface) jsonHandler(family wire.Format, decode func([]byte) (*media.Request, *media.Error)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		x, authority, done := s.kernel.EnterPrioritized(w, r, wire.Chat)
-		if done {
+		x, authority, admitted := s.kernel.EnterPrioritized(w, r, family)
+		if !admitted {
 			return
 		}
 		body, e := s.readJSONBody(w, r)
@@ -85,10 +85,10 @@ func (s surface) readJSONBody(w http.ResponseWriter, r *http.Request) ([]byte, *
 	return body, nil
 }
 
-func (s surface) formHandler(maxFileBytes int64, maxFiles int, decode func(*staging.Form) (*media.Request, *media.Error)) http.HandlerFunc {
+func (s surface) formHandler(family wire.Format, maxFileBytes int64, maxFiles int, decode func(*staging.Form) (*media.Request, *media.Error)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		x, authority, done := s.kernel.EnterPrioritized(w, r, wire.Chat)
-		if done {
+		x, authority, admitted := s.kernel.EnterPrioritized(w, r, family)
+		if !admitted {
 			return
 		}
 		form, e := s.pinned.ParseMultipartForm(w, r, authority.ID, maxFileBytes, maxFiles)
@@ -111,8 +111,8 @@ func (s surface) formHandler(maxFileBytes int64, maxFiles int, decode func(*stag
 }
 
 func (s surface) videoCreate(w http.ResponseWriter, r *http.Request) {
-	x, authority, done := s.kernel.EnterPrioritized(w, r, wire.Chat)
-	if done {
+	x, authority, admitted := s.kernel.EnterPrioritized(w, r, wire.VideoCreate)
+	if !admitted {
 		return
 	}
 	form, request, e := s.readVideoCreate(w, r, authority)

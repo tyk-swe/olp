@@ -71,7 +71,7 @@ func TestWorkflowCostRejectsPartiallyDecodedModelFacts(t *testing.T) {
 						t.Fatal(err)
 					}
 				}
-				x := &Call{family: wire.Chat, callWork: callWork{historicalSnapshot: snapshot.ReadOnly(), workflow: &workflow.State{}, unary: &unaryCall{}, generation: generationCall{runLimits: limits.WorkflowBounds{MaxRunCost: new("1")}}}}
+				x := &Call{request: request{}.identify(wire.Chat, "", "", ""), callWork: callWork{historicalSnapshot: snapshot.ReadOnly(), workflow: &workflow.State{}, unary: &unaryCall{}, generation: generationCall{runLimits: limits.WorkflowBounds{MaxRunCost: new("1")}}}}
 				err := x.workflowModelCost(routing.Attempt{ProviderID: id, UpstreamModel: "model", Price: costPrice()})
 				if tc.want == "" {
 					if err != nil {
@@ -89,7 +89,7 @@ func TestWorkflowCostRejectsPartiallyDecodedModelFacts(t *testing.T) {
 
 func costExecution(t *testing.T, body string, family wire.Format, budget int, attempts ...routing.Attempt) *Call {
 	t.Helper()
-	request, err := protocols.Parse(family, []byte(body), "team-chat")
+	parsed, err := protocols.Parse(family, []byte(body), "team-chat")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -107,10 +107,10 @@ func costExecution(t *testing.T, body string, family wire.Format, budget int, at
 		}
 	}
 	return &Call{
-		family: family,
+		request: request{}.identify(family, "", "", ""),
 		callWork: callWork{
 			historicalSnapshot: snapshot.ReadOnly(), routeLeg: routeLeg{Route: &routing.Route{Slug: "team-chat", Fidelity: routing.RouteFidelity{Mode: routing.FidelityTransformed}},
-				attempts: attempts, budget: budget}, generation: generationCall{parsed: request},
+				attempts: attempts, budget: budget}, generation: generationCall{parsed: parsed},
 		},
 	}
 }
@@ -239,9 +239,9 @@ func TestSettledCostPricesWhatEachAttemptReported(t *testing.T) {
 		}, "0"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			x := &Call{settlement: settlement{facts: tc.facts}, family: wire.Chat}
+			x := &Call{settlement: settlement{facts: tc.facts}, request: request{}.identify(wire.Chat, "", "", "")}
 			if tc.operation == "embeddings" {
-				x.family = wire.Embeddings
+				x.request = x.request.identify(wire.Embeddings, "", "", "")
 			}
 			if got := x.evidence().Cost("").String(); got != tc.want {
 				t.Fatalf("settledCost = %q, want %q", got, tc.want)
@@ -306,8 +306,7 @@ func TestRouteChargeBoundSortsDearestRetriesAndVideoCard(t *testing.T) {
 	videoAttempt := routing.Attempt{ProviderID: x.attempts[0].ProviderID, UpstreamModel: "sora-2",
 		Price: rates.NewRoutingPrice(rates.RoutingPrice{Price: rates.Price{Model: "sora-2", Operation: "video_create", UnitPrice: costText("0.25")}})}
 	videoExec := &Call{
-		family:  wire.Format("video_create"),
-		request: request{id: "video-charge"},
+		request: request{id: "video-charge"}.identify(wire.VideoCreate, "", "", ""),
 		callWork: callWork{
 			historicalSnapshot: x.historicalSnapshot,
 			callPricing: callPricing{
@@ -542,10 +541,9 @@ func RetainedPageFixture(t *testing.T) (*Server, *Call, authority.Authority, *ro
 	provider := routing.Provider{ID: uuid.NewString(), Identity: config.Identity[string]{Kind: "openai", ProfileID: "openai-chat", ProfileRevision: "1"}}
 	x := &Call{
 		callIdentity: callIdentity{actor: "api_key_resource"},
-		request:      request{startedAt: now},
+		request:      request{startedAt: now}.identify(wire.File, "fine_tuning", "", ""),
 		callWork: callWork{
 			retained:           pinned.Operation{Use: pinned.RetainedHousekeeping, Tokenless: true},
-			operationOverride:  "fine_tuning",
 			historicalSnapshot: (&routing.Snapshot{Providers: map[string]routing.Provider{provider.ID: provider}}).ReadOnly(),
 			callPricing: callPricing{
 				routingInputs: signals.New(signals.Data{RefreshedAt: now, Prices: []rates.RoutingPrice{

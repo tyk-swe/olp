@@ -92,7 +92,7 @@ func withCacheRequestAllowance(state, requests limits.RateState) limits.RateStat
 }
 
 func (x *Call) StreamWriter(w http.ResponseWriter) *fault.StreamWriter {
-	return &fault.StreamWriter{W: w, Family: x.family, Headers: &fault.StreamHeaders{
+	return &fault.StreamWriter{W: w, Family: x.request.family, Headers: &fault.StreamHeaders{
 		Opening: func(header http.Header) { x.ResponseHeaders(header, true) },
 		Closing: func(header http.Header, committed bool) { x.guardrailHeaders(header, true, committed) },
 	}}

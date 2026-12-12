@@ -144,7 +144,7 @@ func (x *Call) admittedTokens() *int64 {
 	switch {
 	case x.lease == nil:
 		return nil
-	case x.operationOverride == "guardrail":
+	case x.OperationName() == "guardrail":
 		return new(x.estimate)
 	case x.firstStep != nil:
 		first := x.firstStep

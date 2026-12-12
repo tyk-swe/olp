@@ -60,7 +60,7 @@ func TestInterruptedPinnedExchangeSettlesProbeByAttribution(t *testing.T) {
 				t.Fatal("could not claim half-open probe")
 			}
 			p.Hold = &dispatchHold{provider: p.Provider.ID, probed: probed}
-			x := &Call{request: request{id: uuid.NewString(), startedAt: time.Now(), release: h.rt.release}, family: wire.File, callIdentity: callIdentity{actor: "api_key_resource", keyID: h.keyID}}
+			x := &Call{request: request{id: uuid.NewString(), startedAt: time.Now(), release: h.rt.release}.identify(wire.File, "", "", ""), callIdentity: callIdentity{actor: "api_key_resource", keyID: h.keyID}}
 			response, failure := h.gateway.PinnedDo(t.Context(), x, p, http.MethodGet, p.Provider.Endpoint+"/files/file-native", nil, "")
 			if failure != nil {
 				t.Fatalf("pinned request failed: %+v", failure)
@@ -85,7 +85,7 @@ func TestPinnedAcknowledgementRequiresFlush(t *testing.T) {
 	h.mock.set("a", status(http.StatusNoContent, ""))
 	p := testPinnedTarget(h, 0)
 	route := routing.Route{Fidelity: routing.RouteFidelity{Mode: routing.FidelityStrict}}
-	x := &Call{request: request{id: uuid.NewString(), startedAt: time.Now(), release: h.rt.release}, family: wire.GeminiInteractions, callIdentity: callIdentity{actor: "api_key_resource", keyID: h.keyID}}
+	x := &Call{request: request{id: uuid.NewString(), startedAt: time.Now(), release: h.rt.release}.identify(wire.GeminiInteractions, "", "", ""), callIdentity: callIdentity{actor: "api_key_resource", keyID: h.keyID}}
 	x.Route = &route
 	response, failure := h.gateway.PinnedDo(t.Context(), x, p, http.MethodDelete, p.Provider.Endpoint+"/interactions/native", nil, "")
 	if failure != nil {
@@ -135,7 +135,7 @@ func TestRetainedDeletionSettlesProviderBeforeLocalWrite(t *testing.T) {
 			}
 			p.Hold = &dispatchHold{provider: p.Provider.ID, probed: probed}
 			p.Attempt.Price = rates.NewRoutingPrice(rates.RoutingPrice{Price: rates.Price{PerRequest: new("0.25")}})
-			x := &Call{request: request{id: uuid.NewString(), startedAt: time.Now(), release: h.rt.release}, family: wire.File, callIdentity: callIdentity{actor: "api_key_resource", keyID: h.keyID}}
+			x := &Call{request: request{id: uuid.NewString(), startedAt: time.Now(), release: h.rt.release}.identify(wire.File, "", "", ""), callIdentity: callIdentity{actor: "api_key_resource", keyID: h.keyID}}
 			id := uuid.New()
 			resource := &resources.Resource{UUID: id, ID: resources.LocalID(tc.family.Kind, id), Kind: tc.family.Kind, UpstreamID: "resource-native"}
 			var parent *resources.Resource
@@ -187,8 +187,7 @@ func TestRetainedResultPersistenceFailureKeepsProviderProbeAvailable(t *testing.
 	p.Hold = &dispatchHold{provider: p.Provider.ID, probed: probed}
 	p.Attempt.Price = rates.NewRoutingPrice(rates.RoutingPrice{Price: rates.Price{PerRequest: new("0.25")}})
 	x := &Call{
-		request: request{id: uuid.NewString(), startedAt: time.Now(), release: h.rt.release},
-		family:  wire.File, callIdentity: callIdentity{actor: "api_key_resource", keyID: h.keyID},
+		request: request{id: uuid.NewString(), startedAt: time.Now(), release: h.rt.release}.identify(wire.File, "", "", ""), callIdentity: callIdentity{actor: "api_key_resource", keyID: h.keyID},
 		callWork: callWork{retainedAdmission: &pinned.AdmissionPlan{Attempt: p.Attempt}},
 	}
 	id := uuid.New()
@@ -238,8 +237,7 @@ func TestRetainedListBindingFailureDoesNotSettleProviderSuccess(t *testing.T) {
 	p.Hold = &dispatchHold{provider: p.Provider.ID, probed: probed}
 	p.Attempt.Price = rates.NewRoutingPrice(rates.RoutingPrice{Price: rates.Price{PerRequest: new("0.25")}})
 	x := &Call{
-		request: request{id: uuid.NewString(), startedAt: time.Now(), release: h.rt.release},
-		family:  wire.File, callIdentity: callIdentity{actor: "api_key_resource", keyID: h.keyID},
+		request: request{id: uuid.NewString(), startedAt: time.Now(), release: h.rt.release}.identify(wire.File, "", "", ""), callIdentity: callIdentity{actor: "api_key_resource", keyID: h.keyID},
 		callWork: callWork{retainedAdmission: &pinned.AdmissionPlan{}},
 	}
 	id := uuid.New()
@@ -401,7 +399,7 @@ func TestPinnedUnsentReservationRefundsAfterAnotherExchange(t *testing.T) {
 		t.Fatalf("first admission: %+v", first)
 	}
 	sent.Hold = first.hold
-	x := &Call{request: request{id: uuid.NewString(), startedAt: time.Now(), release: h.rt.release}, family: wire.File, callIdentity: callIdentity{actor: "api_key_resource", keyID: h.keyID}}
+	x := &Call{request: request{id: uuid.NewString(), startedAt: time.Now(), release: h.rt.release}.identify(wire.File, "", "", ""), callIdentity: callIdentity{actor: "api_key_resource", keyID: h.keyID}}
 	response, failure := h.gateway.PinnedDo(t.Context(), x, sent, http.MethodGet, sent.Provider.Endpoint, nil, "")
 	if failure != nil {
 		t.Fatalf("first exchange: %+v", failure)
@@ -499,7 +497,7 @@ func TestResourceListsRejectInvalidCursor(t *testing.T) {
 func StagedResponseFixture(t *testing.T, maxBytes int64, response *http.Response) (*Server, *Call, *PinnedResponse) {
 	t.Helper()
 	h := newHarness(t, Config{MaxResponseBytes: maxBytes})
-	x := &Call{request: request{id: uuid.NewString(), startedAt: time.Now(), release: h.rt.release}, family: wire.File, callIdentity: callIdentity{actor: "api_key_resource", keyID: h.keyID}}
+	x := &Call{request: request{id: uuid.NewString(), startedAt: time.Now(), release: h.rt.release}.identify(wire.File, "", "", ""), callIdentity: callIdentity{actor: "api_key_resource", keyID: h.keyID}}
 	exchange := h.gateway.beginPinned(t.Context(), x, testPinnedTarget(h, 0), http.MethodGet)
 	return h.gateway, x, &PinnedResponse{Response: response, Exchange: exchange}
 }
@@ -529,7 +527,7 @@ func TestLateRefundCannotReleaseTheNextRequestsAllowance(t *testing.T) {
 		lease, err := adm.Reserve(t.Context(), limitadmission.Request{
 			Lookup: "refundtest", LeaseTTL: time.Minute, Rate: limitadmission.RateLimits{RequestsPerMinute: new(int64(1))},
 		})
-		return &Call{family: wire.File, settlement: settlement{lease: lease}}, err
+		return &Call{request: request{}.identify(wire.File, "", "", ""), settlement: settlement{lease: lease}}, err
 	}
 	first, err := reserve()
 	if err != nil {

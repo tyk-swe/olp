@@ -58,14 +58,19 @@ func (s *Server) authorizeModelEvaluatorRoute(parent *Call, slug string) (routin
 	return route, true
 }
 
-func (s *Server) newEvaluatorCall(ctx context.Context, parent *Call, d guardrails.Revision, route *routing.Route) *Call {
+func (s *Server) newEvaluatorCall(ctx context.Context, parent *Call, d guardrails.Revision, route *routing.Route, family wire.Format, dialect string) *Call {
 	origin := usage.OriginClassifier
 	if parent.keyID == "" {
 		origin = usage.OriginPlayground
 	}
-	return newCall(s.guardrailRequest(ctx, parent.request.clientIP, parent.request.release), noFamily, parent.callIdentity,
+	work := callWork{authorize: parent.authorize, routeLeg: routeLeg{Route: route}, mode: "unary"}
+	if dialect != "" {
+		codec, _ := registry.Lookup(dialect)
+		work.operation, work.surface = codec.Operation.ID, codec.Surface
+	}
+	return newCall(s.guardrailRequest(ctx, parent.request.clientIP, parent.request.release), family, parent.callIdentity,
 		callLineage{origin: origin, parent: parent.request.accountingID(), priority: parent.priority, evaluatorGuardrailID: d.GuardrailID, internalModel: true},
-		callWork{authorize: parent.authorize, routeLeg: routeLeg{Route: route}})
+		work)
 }
 
 func (s *Server) runSemanticGuardrail(ctx context.Context, parent *Call, d guardrails.Revision, route *routing.Route, similarity guardrails.SemanticRule, e guardrails.Evaluation) (guardrails.Verdict, error) {
@@ -76,11 +81,10 @@ func (s *Server) runSemanticGuardrail(ctx context.Context, parent *Call, d guard
 	if err != nil || len(embeddingInputs) == 0 {
 		return guardrails.Verdict{}, err
 	}
-	x := s.newEvaluatorCall(ctx, parent, d, route)
+	x := s.newEvaluatorCall(ctx, parent, d, route, wire.Embeddings, "")
 	defer s.SettleAdmission(context.WithoutCancel(ctx), x)
 	body, _ := json.Marshal(map[string]any{"model": route.Slug, "input": embeddingInputs, "encoding_format": "float"})
 	x.body = &ingress.MeasuredBody{Decoded: int64(len(body))}
-	x.family, x.mode = wire.Embeddings, "unary"
 	raw, out, surfaceErr := s.executeSemanticEmbeddings(ctx, x, route, body)
 	if surfaceErr != nil {
 		return guardrails.Verdict{}, surfaceErr
@@ -101,9 +105,15 @@ func (s *Server) executeSemanticEmbeddings(ctx context.Context, x *Call, route *
 }
 
 func (s *Server) runRuleModelGuardrail(ctx context.Context, parent *Call, d guardrails.Revision, route *routing.Route, rule guardrails.ModelRule, text string) (guardrails.Verdict, error) {
-	x := s.newEvaluatorCall(ctx, parent, d, route)
+	family, dialect := wire.Chat, ""
+	if slices.Contains(route.Operations, "moderation") {
+		family, dialect = noFamily, "openai-moderation"
+	} else if slices.Contains(route.Operations, "classification") {
+		family, dialect = noFamily, "tei-classification"
+	}
+	x := s.newEvaluatorCall(ctx, parent, d, route, family, dialect)
 	defer s.SettleAdmission(context.WithoutCancel(ctx), x)
-	raw, out, err := s.executeRuleEvaluator(ctx, x, route, text)
+	raw, out, err := s.executeRuleEvaluator(ctx, x, route, text, dialect)
 	if err != nil {
 		return guardrails.Verdict{}, err
 	}
@@ -114,12 +124,10 @@ func (s *Server) runRuleModelGuardrail(ctx context.Context, parent *Call, d guar
 	return guardrails.ModelVerdict(raw, rule)
 }
 
-func (s *Server) executeRuleEvaluator(ctx context.Context, x *Call, route *routing.Route, text string) ([]byte, *Outcome, error) {
-	if slices.Contains(route.Operations, "classification") || slices.Contains(route.Operations, "moderation") {
-		dialect := "tei-classification"
+func (s *Server) executeRuleEvaluator(ctx context.Context, x *Call, route *routing.Route, text, dialect string) ([]byte, *Outcome, error) {
+	if dialect != "" {
 		body, _ := json.Marshal(map[string]string{"inputs": text})
-		if slices.Contains(route.Operations, "moderation") {
-			dialect = "openai-moderation"
+		if dialect == "openai-moderation" {
 			body, _ = json.Marshal(map[string]string{"model": route.Slug, "input": text})
 		}
 		codec, _ := registry.Lookup(dialect)
@@ -127,7 +135,7 @@ func (s *Server) executeRuleEvaluator(ctx context.Context, x *Call, route *routi
 		if parseErr != nil {
 			return nil, nil, guardrails.ErrSurface
 		}
-		x.unary = &unaryCall{source: source, dialect: codec, route: route.Slug, surface: codec.Surface}
+		x.unary = &unaryCall{source: source, dialect: codec, route: route.Slug}
 		x.mode = "unary"
 		if e := s.prepareUnary(ctx, x); e != nil {
 			return nil, &Outcome{Err: e}, nil
@@ -146,7 +154,7 @@ func (s *Server) executeRuleEvaluator(ctx context.Context, x *Call, route *routi
 	if err != nil {
 		return nil, nil, err
 	}
-	x.family, x.generation.parsed = wire.Chat, parsed
+	x.generation.parsed = parsed
 	if e := s.prepare(ctx, x, guardrailAuthorizer(s, x)); e != nil {
 		return nil, &Outcome{Err: e}, nil
 	}

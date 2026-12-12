@@ -161,7 +161,7 @@ func strictInteractionEvidence(x *Call, a routing.Attempt, planClass string) *us
 	native := func() *usage.InteractionEvidence {
 		return &usage.InteractionEvidence{Fidelity: routing.FidelityStrict, PlanClass: "native_identity", UpstreamState: upstream.NotSent, ClientState: usage.ClientUnobserved}
 	}
-	switch x.family {
+	switch x.request.family {
 	case wire.GeminiInteractions, wire.GeminiLive:
 		return native()
 	case wire.Realtime:

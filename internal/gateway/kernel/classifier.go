@@ -125,9 +125,15 @@ func (s *Server) callClassifier(ctx context.Context, parent *Call, c *routing.Cl
 	timeout := time.Duration(min(c.TimeoutMS, route.OverallTimeout)) * time.Millisecond
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	x := newCall(s.mintedRequest(parent.request.clientIP, parent.request.release), noFamily, parent.callIdentity,
+	family := wire.Chat
+	work := callWork{callPricing: parent.callPricing, routeLeg: routeLeg{affinity: []byte(parent.keyID), Route: &route}}
+	if slices.Contains(route.Operations, "classification") {
+		family = noFamily
+		work.operation, work.surface = "classification", "native"
+	}
+	x := newCall(s.mintedRequest(parent.request.clientIP, parent.request.release), family, parent.callIdentity,
 		callLineage{origin: usage.OriginClassifier, parent: parent.request.accountingID(), priority: parent.priority},
-		callWork{callPricing: parent.callPricing, routeLeg: routeLeg{affinity: []byte(parent.keyID), Route: &route}})
+		work)
 	defer s.SettleAdmission(ctx, x)
 	var answer classification
 	var out *Outcome
@@ -155,7 +161,7 @@ func (s *Server) predict(ctx context.Context, x *Call, slug, text string) (class
 	if x.Snapshot().HasBodyLimits() {
 		x.body = &ingress.MeasuredBody{Decoded: int64(len(body))}
 	}
-	x.unary = &unaryCall{dialect: codec, route: slug, surface: "native"}
+	x.unary = &unaryCall{dialect: codec, route: slug}
 	x.mode = "unary"
 	source, err := unary.Parse(codec.Identity.ID, body, int(s.Config.MaxBodyBytes))
 	if err != nil {
@@ -193,7 +199,7 @@ func (s *Server) generateLabel(ctx context.Context, x *Call, slug, text string) 
 	if err != nil {
 		return failed, &Outcome{Err: fault.Request(err)}
 	}
-	x.family, x.generation.parsed = wire.Chat, parsed
+	x.generation.parsed = parsed
 	if e := s.prepare(ctx, x, s.keyAuthorizer(x.authority)); e != nil {
 		return failed, &Outcome{Err: e}
 	}
@@ -239,7 +245,7 @@ func (s *Server) executeEmbeddingCall(ctx context.Context, x *Call, route *routi
 		if err != nil {
 			return nil, nil, err
 		}
-		x.unary = &unaryCall{source: source, dialect: codec, route: route.Slug, surface: "openai"}
+		x.unary = &unaryCall{source: source, dialect: codec, route: route.Slug}
 		if e := s.prepareUnary(ctx, x); e != nil {
 			return nil, &Outcome{Err: e}, nil
 		}

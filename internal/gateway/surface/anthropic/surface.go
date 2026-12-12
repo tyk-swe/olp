@@ -50,14 +50,14 @@ var stateRouteWording = resourcehttp.StateRouteWording{
 }
 
 func (s surface) begin(w http.ResponseWriter, r *http.Request, family wire.Format, requireProviderState bool) (*kernel.Call, keyauthority.Authority, bool) {
-	x, authority, done := s.kernel.StateBegin(w, r, family, requireProviderState)
-	if done {
-		return x, authority, true
+	x, authority, admitted := s.kernel.StateBegin(w, r, family, requireProviderState)
+	if !admitted {
+		return x, authority, false
 	}
 	if err := validateFilesBeta(r.Header); err != nil {
 		s.kernel.Gate.Release(r.Context())
 		s.kernel.Refuse(x, w, err)
-		return x, authority, true
+		return x, authority, false
 	}
-	return x, authority, false
+	return x, authority, true
 }

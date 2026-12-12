@@ -132,7 +132,7 @@ func (s *Server) beginPinned(ctx context.Context, x *Call, p *Pin, method string
 		fact.Budgets = p.Hold.budgets
 	}
 	retainedBillable := x.retained.Metered || x.retainedAdmission != nil && (fact.Price != nil || fact.CardRev != nil)
-	nativeBillable := (x.family == wire.GeminiInteractions || x.family == wire.Bedrock || x.family == wire.BedrockInvoke) && x.actor != "api_key_resource"
+	nativeBillable := (x.request.family == wire.GeminiInteractions || x.request.family == wire.Bedrock || x.request.family == wire.BedrockInvoke) && x.actor != "api_key_resource"
 	exchange := &PinnedExchange{
 		state:   attemptState{parent: ctx, classifier: upstream.Classifier{AtMostOnce: method == http.MethodPost, Declared: p.Provider.Connector().Classification()}},
 		request: x, index: len(x.facts), hold: p.Hold, billable: retainedBillable || nativeBillable, now: s.Now,
@@ -431,7 +431,7 @@ func (s *Server) PinnedDo(ctx context.Context, x *Call, p *Pin, method, endpoint
 		accept = "application/binary"
 	}
 	req.Header.Set("Accept", accept)
-	if x.mode == "streaming" && (x.family == wire.GeminiInteractions || x.family == wire.Responses) {
+	if x.mode == "streaming" && (x.request.family == wire.GeminiInteractions || x.request.family == wire.Responses) {
 		req.Header.Set("Accept", "text/event-stream")
 	}
 	if err := exchange.bound.authenticate(ctx, req, body); err != nil {

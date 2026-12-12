@@ -651,8 +651,11 @@ func TestStrictPreparationKeepsTargetsAndSourcesSeparate(t *testing.T) {
 			route := h.rt.release.Snapshot().Route(routeSlug)
 			target := route.Targets[0]
 			provider := h.rt.release.Snapshot().Provider(target.ProviderID)
-			x := &Call{family: wire.Chat, callWork: callWork{routeLeg: routeLeg{Route: &route}}}
-			x.request.release = h.rt.release
+			family := wire.Chat
+			if native {
+				family = wire.Embeddings
+			}
+			x := &Call{request: request{release: h.rt.release}.identify(family, "", "", ""), callWork: callWork{routeLeg: routeLeg{Route: &route}}}
 			x.authority = h.rt.keys[fullKey]
 			for _, text := range []string{"first", "second"} {
 				body := []byte(fmt.Sprintf(`{"model":%q,"messages":[{"role":"user","content":%q}]}`, routeSlug, text))

@@ -41,7 +41,6 @@ type Call struct {
 	request          request
 	body             *ingress.MeasuredBody
 	callerCredential *callerCredential
-	family           wire.Format
 
 	callIdentity
 	callLineage
@@ -73,7 +72,8 @@ type callLineage struct {
 type callWork struct {
 	mode               string
 	ingress            string
-	operationOverride  string
+	operation          string
+	surface            string
 	prompt             *usage.PromptReference
 	preferences        *routing.Preferences
 	primary            *routing.Route
@@ -98,7 +98,7 @@ type callWork struct {
 
 func newCall(req incoming, family wire.Format, caller callIdentity, lineage callLineage, work callWork) *Call {
 	return &Call{
-		request: req.request, body: req.body, callerCredential: req.callerCredential, family: family,
+		request: req.request.identify(family, work.operation, work.surface, work.ingress), body: req.body, callerCredential: req.callerCredential,
 		callIdentity: caller, callLineage: lineage, callWork: work,
 	}
 }
@@ -146,15 +146,16 @@ type callBudget struct {
 
 // callPinning holds resource pinning and serving identity state.
 type callPinning struct {
-	PinnedHeaders  http.Header
-	PinnedBinary   bool
-	serving        *oif.ServingIdentity
-	servingSlot    string
-	servingBinding string
-	pin            *resources.Resource
-	pinnedSlot     *routing.Slot
-	providerState  bool
-	pinned         []*PinnedExchange
+	retainedOperation string
+	PinnedHeaders     http.Header
+	PinnedBinary      bool
+	serving           *oif.ServingIdentity
+	servingSlot       string
+	servingBinding    string
+	pin               *resources.Resource
+	pinnedSlot        *routing.Slot
+	providerState     bool
+	pinned            []*PinnedExchange
 }
 
 type callDelivery struct {
@@ -226,16 +227,9 @@ func (x *Call) dropIngressQuery() *fault.Error {
 	return nil
 }
 
-func (x *Call) Family() wire.Format { return x.family }
-
-func (x *Call) SetFamily(family wire.Format) { x.family = family }
+func (x *Call) Family() wire.Format { return x.request.family }
 
 func (x *Call) SetMode(mode string) { x.mode = mode }
-
-func (x *Call) UnaryFamily(family wire.Format) {
-	x.family = family
-	x.mode = "unary"
-}
 
 func (x *Call) SetEstimate(tokens int64, sized *int64) {
 	x.estimate = tokens

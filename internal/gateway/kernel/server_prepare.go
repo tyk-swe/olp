@@ -176,7 +176,7 @@ func (s *Server) planInference(ctx context.Context, x *Call) *fault.Error {
 	if e := checkTransformedCallerHeaders(x); e != nil {
 		return e
 	}
-	session := s.planning(x, inferencePlanning, x.Route, x.family.Operation(), x.family.Surface(), x.mode)
+	session := s.planning(x, inferencePlanning, x.Route, x.request.family.Operation(), x.request.family.Surface(), x.mode)
 	options := s.selectionOptions(ctx, x)
 	options.Live = x.actor == "api_key" && x.origin == ""
 	options.LazyPrepare = options.Live && !x.costBudgeted(x.authority) && !quota.NeedsCallerTokenEstimate(&x.authority, x.limitRoute())
@@ -189,16 +189,16 @@ func (s *Server) planInference(ctx context.Context, x *Call) *fault.Error {
 	}
 	prepareCandidate := func(p routing.Provider, t routing.Target) (*routing.CandidatePreparation, error) {
 		cfg := p.Connector()
-		if x.named().ToolExecution == "gateway" && !p.SupportsToolCalls(t.ProviderModel, x.family.Surface(), x.mode) {
+		if x.named().ToolExecution == "gateway" && !p.SupportsToolCalls(t.ProviderModel, x.request.family.Surface(), x.mode) {
 			return nil, errors.New("model tool-call capability unavailable")
 		}
 		if p.Network != nil && p.Network.CredentialID != "" && s.Runtime.Eligibility(p.Network.CredentialID) != routing.Eligible {
 			return nil, errors.New("provider network credential unavailable")
 		}
-		if !cfg.Supports(x.family.Operation(), x.family.Surface(), x.mode) {
+		if !cfg.Supports(x.request.family.Operation(), x.request.family.Surface(), x.mode) {
 			return nil, errors.New("connector capability unavailable")
 		}
-		if x.providerState && !stateQualified(&p, t.ProviderModel, x.family.Operation(), x.mode) {
+		if x.providerState && !stateQualified(&p, t.ProviderModel, x.request.family.Operation(), x.mode) {
 			session.semantic = errors.New("provider-state capability unavailable")
 			return nil, session.semantic
 		}

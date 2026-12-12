@@ -47,7 +47,7 @@ func (s *Server) bindGuardrails(ctx context.Context, x *Call) *fault.Error {
 func (x *Call) inspection() guardeval.Inspection {
 	return guardeval.Inspection{
 		State: &x.guard, RequestID: x.request.accountingID(), Route: x.Route.Slug,
-		Family: x.family, InternalModel: x.internalModel, Streaming: x.generation.parsed != nil && x.generation.parsed.Stream,
+		Family: x.request.family, InternalModel: x.internalModel, Streaming: x.generation.parsed != nil && x.generation.parsed.Stream,
 	}
 }
 

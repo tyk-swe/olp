@@ -3,9 +3,12 @@ package media
 import (
 	"context"
 	"errors"
+	"net/http"
+	"slices"
+	"strings"
+
 	mediacontract "github.com/tyk-swe/olp/internal/connectors/contracts/media"
 	"github.com/tyk-swe/olp/internal/domain/oif"
-	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/gateway/events"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
@@ -14,9 +17,6 @@ import (
 	"github.com/tyk-swe/olp/internal/media"
 	"github.com/tyk-swe/olp/internal/media/transport"
 	"github.com/tyk-swe/olp/internal/routing"
-	"net/http"
-	"slices"
-	"strings"
 )
 
 const mediaMultipartTokens = 2000
@@ -29,7 +29,6 @@ type encodedMedia struct {
 }
 
 func configureMediaCall(x *kernel.Call, request *media.Request, sized *int64) {
-	x.SetFamily(wire.Format(request.Op()))
 	x.SetMode(request.Mode())
 	if sized != nil {
 		x.SetEstimate(*sized+1, sized)

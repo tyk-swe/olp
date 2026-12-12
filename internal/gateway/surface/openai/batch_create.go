@@ -49,8 +49,8 @@ type batchPlan struct {
 }
 
 func (s surface) createBatch(w http.ResponseWriter, r *http.Request) {
-	x, authority, done := s.kernel.StateBegin(w, r, wire.Batch, false)
-	if done {
+	x, authority, admitted := s.kernel.StateBegin(w, r, wire.Batch, false)
+	if !admitted {
 		return
 	}
 	defer s.kernel.Gate.Release(r.Context())

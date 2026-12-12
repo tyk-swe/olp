@@ -58,7 +58,8 @@ func (g *MemberGeneration) ExpandPrompt(family wire.Format, doc oif.Document, mo
 
 func (g *MemberGeneration) Run(ctx context.Context, parsed ParsedRequest, emit func([]byte) error) *Outcome {
 	s, x := g.server, g.call
-	x.generation.parsed, x.family, x.prompt = parsed.Request, parsed.Request.Family, parsed.Reference
+	x.request = x.request.identify(parsed.Request.Family, "", "", "")
+	x.generation.parsed, x.prompt = parsed.Request, parsed.Reference
 	if x.body != nil {
 		x.body.Decoded = max(x.body.Decoded, parsed.Decoded)
 	}

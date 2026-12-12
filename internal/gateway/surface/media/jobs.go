@@ -18,12 +18,11 @@ import (
 )
 
 func (s surface) videoList(w http.ResponseWriter, r *http.Request) {
-	x, authority, done := s.kernel.EnterPrioritized(w, r, wire.Chat)
-	if done {
+	x, authority, admitted := s.kernel.EnterPrioritized(w, r, wire.VideoList)
+	if !admitted {
 		return
 	}
 	defer s.kernel.Gate.Release(r.Context())
-	x.UnaryFamily(wire.VideoList)
 	ctx, complete, admissionError := s.kernel.AdmitKeyRequest(r.Context(), x, authority, kernel.MaxStreamDuration+jobs.LeaseSlack)
 	if admissionError != nil {
 		s.kernel.Refuse(x, w, admissionError)
@@ -92,12 +91,11 @@ func (s surface) videoList(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s surface) admitOwnedVideo(w http.ResponseWriter, r *http.Request, family wire.Format, op media.Operation, allowVariant bool) (context.Context, *kernel.Call, *jobs.Record, func(), bool) {
-	x, authority, done := s.kernel.EnterPrioritized(w, r, wire.Chat)
-	if done {
+	x, authority, admitted := s.kernel.EnterPrioritized(w, r, family)
+	if !admitted {
 		return nil, nil, nil, nil, false
 	}
 	release := func() { s.kernel.Gate.Release(r.Context()) }
-	x.UnaryFamily(family)
 	record, e := s.ownedJob(r.Context(), authority, r.PathValue("video_id"), op)
 	if e != nil {
 		release()

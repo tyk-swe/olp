@@ -194,8 +194,8 @@ func downloadURL(cfg connectors.Config, model, fileID string) (string, error) {
 func (s stateSurface) downloadFile(w http.ResponseWriter, r *http.Request) {
 	localID, action, ok := strings.Cut(r.PathValue("action"), ":")
 	if !ok || action != "download" || localID == "" {
-		x, _, done := s.kernel.StateBegin(w, r, wire.GeminiFile, true)
-		if !done {
+		x, _, admitted := s.kernel.StateBegin(w, r, wire.GeminiFile, true)
+		if admitted {
 			defer s.kernel.Gate.Release(r.Context())
 			s.kernel.Refuse(x, w, fault.NotFoundError("not_found", "Unknown Gemini file action."))
 		}

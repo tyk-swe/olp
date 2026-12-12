@@ -11,34 +11,35 @@ import (
 )
 
 func (s *Server) EnterPrioritized(w http.ResponseWriter, r *http.Request, family wire.Format) (*Call, keyauthority.Authority, bool) {
-	x := newCall(s.begin(w, r), family, callIdentity{actor: "api_key"}, callLineage{}, callWork{callSemantics: readSemantics(r)})
+	x := newCall(s.begin(w, r), family, callIdentity{actor: "api_key"}, callLineage{}, callWork{mode: "unary", callSemantics: readSemantics(r)})
 	if !s.Gate.AdmitLater(r.Context()) {
 		s.Refuse(x, w, fault.Overloaded)
-		return x, keyauthority.Authority{}, true
+		return x, keyauthority.Authority{}, false
 	}
-	authority, e := s.Gate.Authenticate(r, "inference")
+	authority, e := s.prioritized(r, x)
 	if e != nil {
 		s.Gate.Release(r.Context())
 		s.Refuse(x, w, e)
-		return x, keyauthority.Authority{}, true
+		return x, keyauthority.Authority{}, false
 	}
-	if x.preferences, x.priority, e = routingControls(r, authority.Policy); e != nil {
-		s.Gate.Release(r.Context())
-		s.Refuse(x, w, e)
-		return x, keyauthority.Authority{}, true
+	return x, authority, true
+}
+
+func (s *Server) prioritized(r *http.Request, x *Call) (keyauthority.Authority, *fault.Error) {
+	authority, e := s.authenticateInference(r)
+	if e != nil {
+		return keyauthority.Authority{}, e
 	}
-	if e = s.Gate.AwaitAdmission(r.Context(), x.priority); e != nil {
-		s.Gate.Release(r.Context())
-		s.Refuse(x, w, e)
-		return x, keyauthority.Authority{}, true
+	preferences, priority, e := routingControls(r, authority.Policy)
+	if e != nil {
+		return keyauthority.Authority{}, e
 	}
+	if e := s.Gate.AwaitAdmission(r.Context(), priority); e != nil {
+		return keyauthority.Authority{}, e
+	}
+	x.preferences, x.priority = preferences, priority
 	s.BindAuthority(x, authority)
-	if x.attribution, e = ingress.ParseAttribution(r, authority); e != nil {
-		s.Gate.Release(r.Context())
-		s.Refuse(x, w, e)
-		return x, keyauthority.Authority{}, true
-	}
-	return x, authority, false
+	return authority, x.NoteAttribution(r, authority)
 }
 
 func (s *Server) EnterCall(w http.ResponseWriter, r *http.Request, x *Call, requireProviderState bool, authenticate func(*http.Request) (keyauthority.Authority, *fault.Error)) (keyauthority.Authority, bool) {
@@ -54,7 +55,7 @@ func (s *Server) EnterCall(w http.ResponseWriter, r *http.Request, x *Call, requ
 		}
 	}
 	if e == nil {
-		x.attribution, e = ingress.ParseAttribution(r, authority)
+		e = x.NoteAttribution(r, authority)
 	}
 	if e != nil {
 		s.Gate.Release(r.Context())
@@ -81,7 +82,7 @@ func (x *Call) NoteAttributionValues(values []string, authority keyauthority.Aut
 }
 
 func (s *Server) Refuse(x *Call, w http.ResponseWriter, e *fault.Error) {
-	s.RefuseOn(x, w, e, x.family.Surface())
+	s.RefuseOn(x, w, e, x.request.family.Surface())
 }
 
 func (s *Server) RefuseOn(x *Call, w http.ResponseWriter, e *fault.Error, surface string) {

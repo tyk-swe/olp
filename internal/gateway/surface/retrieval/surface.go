@@ -3,6 +3,8 @@ package retrieval
 import (
 	"net/http"
 
+	"github.com/tyk-swe/olp/internal/gateway/pinned"
+
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
@@ -43,9 +45,8 @@ type turnEnd struct {
 }
 
 func (s surface) begin(w http.ResponseWriter, r *http.Request) (turn, bool) {
-	x, authority, done := s.kernel.StateBegin(w, r, wire.File, false)
-	x.BeginRetainedWork("retrieval")
-	if done {
+	x, authority, admitted := s.kernel.EnterRetained(w, r, wire.File, false, "retrieval", pinned.Operation{Use: pinned.RetainedNewWork, Metered: true})
+	if !admitted {
 		return turn{}, false
 	}
 	return turn{surface: s, w: w, r: r, x: x, authority: authority, end: &turnEnd{status: http.StatusInternalServerError}}, true

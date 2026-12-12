@@ -29,8 +29,8 @@ func filesQuery() url.Values {
 }
 
 func (s surface) uploadFile(w http.ResponseWriter, r *http.Request) {
-	x, authority, done := s.begin(w, r, wire.AnthropicFile, true)
-	if done {
+	x, authority, admitted := s.begin(w, r, wire.AnthropicFile, true)
+	if !admitted {
 		return
 	}
 	defer s.kernel.Gate.Release(r.Context())

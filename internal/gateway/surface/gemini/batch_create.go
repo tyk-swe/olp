@@ -23,8 +23,8 @@ import (
 )
 
 func (s stateSurface) createBatch(w http.ResponseWriter, r *http.Request) {
-	x, authority, done := s.kernel.StateBegin(w, r, wire.GeminiBatch, true)
-	if done {
+	x, authority, admitted := s.kernel.StateBegin(w, r, wire.GeminiBatch, true)
+	if !admitted {
 		return
 	}
 	defer s.kernel.Gate.Release(r.Context())

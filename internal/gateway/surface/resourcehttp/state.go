@@ -45,8 +45,8 @@ func (s *Service) ServeResource(
 	resolve func(context.Context, *kernel.Call, authority.Authority) (ResourceTarget, *fault.Error),
 	op func(context.Context, *kernel.Call, authority.Authority, ResourceTarget) *fault.Error,
 ) {
-	x, key, done := begin(w, r, family, requireProviderState)
-	if done {
+	x, key, admitted := begin(w, r, family, requireProviderState)
+	if !admitted {
 		return
 	}
 	defer s.kernel.Gate.Release(r.Context())

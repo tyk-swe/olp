@@ -20,8 +20,8 @@ import (
 )
 
 func (s surface) responseCall(w http.ResponseWriter, r *http.Request, use pinned.RetainedUse, op func(context.Context, *kernel.Call, *resources.Resource, *genrefs.StoredResponseContract, *kernel.Pin) *fault.Error) {
-	x, authority, done := s.kernel.StateBegin(w, r, wire.Responses, false)
-	if done {
+	x, authority, admitted := s.kernel.StateBegin(w, r, wire.Responses, false)
+	if !admitted {
 		return
 	}
 	defer s.kernel.Gate.Release(r.Context())

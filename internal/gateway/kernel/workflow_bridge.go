@@ -111,7 +111,7 @@ func (h workflowHost) RunDecision(ctx context.Context, route *routing.Route, cur
 			deadline: parent.deadline, callBudget: callBudget{spent: parent.spent},
 			routeLeg: routeLeg{Route: route}, workflow: parent.workflow,
 			generation: generationCall{runLimits: parent.generation.runLimits},
-			unary:      &unaryCall{source: source, dialect: codec, route: route.Slug, surface: wire.SystemOne.Surface()},
+			unary:      &unaryCall{source: source, dialect: codec, route: route.Slug},
 		})
 	x.facts = slices.Clone(parent.facts)
 	if problem := s.prepareUnary(ctx, x); problem != nil {
@@ -154,7 +154,7 @@ type workflowHost struct {
 
 func (x *Call) workflowRequest() workflow.Request {
 	return workflow.Request{
-		Family: x.family, Parsed: x.generation.parsed, Named: x.named(), Snapshot: x.Snapshot(),
+		Family: x.request.family, Parsed: x.generation.parsed, Named: x.named(), Snapshot: x.Snapshot(),
 		Release: x.request.release, Authority: x.authority, Attribution: x.attribution,
 		AccountingID: x.request.accountingID(), StartedAt: x.request.startedAt, Recovery: &x.workflowRecovery,
 		RunLimits: x.generation.runLimits, CallerLimits: x.generation.callerRunLimits, Toolsets: x.generation.toolsets,

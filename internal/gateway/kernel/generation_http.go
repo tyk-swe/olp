@@ -18,7 +18,7 @@ func (s *Server) pendingGeneration(x *Call, fact *events.AttemptFact) (*events.D
 		AccountingID: x.request.accountingID(), KeyID: x.keyID,
 		BudgetGroupID: x.budgetGroupID, Attribution: x.attribution, EndUserDigest: x.endUserDigest,
 		EvaluatorGuardrailID: x.evaluatorGuardrailID, GuardrailDecisions: x.guard.Evidence(), Route: x.named().Slug,
-		Operation: x.family.Operation(), Surface: x.family.Surface(),
+		Operation: x.request.family.Operation(), Surface: x.request.family.Surface(),
 		RuntimeGenerationID: x.request.release.Snapshot().Generation().ID,
 		StartedAt:           x.request.startedAt, CompletedAt: now,
 		Duration: now.Sub(x.request.startedAt),

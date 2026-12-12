@@ -67,12 +67,11 @@ func (s surface) retainedCompact(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s surface) retainedProxy(w http.ResponseWriter, r *http.Request, work retainedWork) {
-	x, authority, done := s.kernel.StateBegin(w, r, wire.File, false)
-	if done {
+	x, authority, admitted := s.kernel.EnterRetained(w, r, wire.File, false, work.operation, pinned.Operation{Use: pinned.RetainedNewWork, Metered: true})
+	if !admitted {
 		return
 	}
 	defer s.kernel.Gate.Release(r.Context())
-	x.BeginRetainedWork(work.operation)
 	end := &retainedEnd{status: http.StatusInternalServerError}
 	defer func() {
 		s.kernel.Finish(x, nil, end.status)

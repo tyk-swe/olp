@@ -26,7 +26,7 @@ func (s *Server) admitCacheAware(ctx context.Context, x *Call, authority *keyaut
 	request := respcache.Request{
 		Route: x.Route, Named: x.named(), Snapshot: x.Snapshot(), Attempts: x.attempts,
 		Authority: x.authority, Guards: x.guard.Engine, Document: x.requestDocument(),
-		Parsed: x.generation.parsed, Family: x.family, Dialect: dialect, Headers: x.semanticHeaders, Query: x.semanticQuery,
+		Parsed: x.generation.parsed, Family: x.request.family, Dialect: dialect, Headers: x.semanticHeaders, Query: x.semanticQuery,
 		Origin: x.origin, Project: x.captureProject(), KeyID: x.keyID, AccountingID: x.request.accountingID,
 		Operation: x.OperationName(), Surface: x.surfaceName(), ClientSurface: x.clientSurface(), Mode: x.mode,
 		LimitRoute: x.limitRoute(), Directives: x.request.cacheDirectives, Skip: x.workflow != nil || x.prompt != nil,
@@ -128,7 +128,7 @@ func (s *Server) replayCache(ctx context.Context, x *Call) *Outcome {
 			return err
 		}
 		if x.capture != nil {
-			x.capture.CaptureStreamFrame(x.family, frame)
+			x.capture.CaptureStreamFrame(x.request.family, frame)
 		}
 		return nil
 	})

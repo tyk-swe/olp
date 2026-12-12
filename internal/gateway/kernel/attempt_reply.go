@@ -57,10 +57,10 @@ func (run attemptRun) readContract(plan attemptPlan, native *wire.Completion) (*
 	if err != nil {
 		return nil, err
 	}
-	if plan.format != x.family {
+	if plan.format != x.request.family {
 		return continued, nil
 	}
-	if !x.Strict() || x.family != wire.Responses {
+	if !x.Strict() || x.request.family != wire.Responses {
 		return native, nil
 	}
 	source := native.Native.Source()
@@ -125,7 +125,7 @@ func (run attemptRun) recordCompletion(plan attemptPlan, reply attemptReply) (ev
 	if completion.FinishReason != "" {
 		fact.FinishReasons = []string{completion.FinishReason}
 	}
-	projected := plan.format != x.family || x.family == wire.Embeddings || x.family == wire.Rerank
+	projected := plan.format != x.request.family || x.request.family == wire.Embeddings || x.request.family == wire.Rerank
 	return fact, !x.generation.parsed.Stream && projected && int64(len(completion.Body)) > run.server.Config.MaxResponseBytes
 }
 

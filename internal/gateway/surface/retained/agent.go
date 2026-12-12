@@ -34,12 +34,11 @@ type agentRequest struct {
 }
 
 func (s surface) retainedLifecycle(w http.ResponseWriter, r *http.Request, e retained.Endpoint) {
-	x, authority, done := s.kernel.StateBegin(w, r, wire.GeminiFile, true)
-	if done {
+	x, authority, admitted := s.kernel.EnterRetained(w, r, wire.GeminiFile, true, e.Operation, pinned.Operation{})
+	if !admitted {
 		return
 	}
 	defer s.kernel.Gate.Release(r.Context())
-	x.BeginRetainedResource(e.Operation)
 	end := &retainedEnd{status: http.StatusInternalServerError}
 	defer func() {
 		s.kernel.Finish(x, nil, end.status)

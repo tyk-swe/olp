@@ -63,12 +63,11 @@ type retainedRequest struct {
 
 func (s surface) retainedGeneric(w http.ResponseWriter, r *http.Request, e retained.Endpoint) {
 	family := retainedSurfaceFormat(e.Surface)
-	x, authority, done := s.kernel.StateBegin(w, r, family, family != wire.File)
-	if done {
+	x, authority, admitted := s.kernel.EnterRetained(w, r, family, family != wire.File, e.Operation, pinned.OperationForAction(e.Action))
+	if !admitted {
 		return
 	}
 	defer s.kernel.Gate.Release(r.Context())
-	x.BeginRetainedAction(e.Operation, e.Action)
 	end := &retainedEnd{status: http.StatusInternalServerError}
 	defer func() {
 		s.kernel.Finish(x, nil, end.status)

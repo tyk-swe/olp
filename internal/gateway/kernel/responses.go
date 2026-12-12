@@ -36,7 +36,7 @@ func (s *Server) pinAttempts(ctx context.Context, x *Call) *fault.Error {
 	if x.pin == nil {
 		return nil
 	}
-	p, historical, e := s.ResolveResource(ctx, x, x.authority, x.pin, x.family.Operation(), pinned.RetainedNewWork)
+	p, historical, e := s.ResolveResource(ctx, x, x.authority, x.pin, x.request.family.Operation(), pinned.RetainedNewWork)
 	if e != nil {
 		return e
 	}
@@ -45,7 +45,7 @@ func (s *Server) pinAttempts(ctx context.Context, x *Call) *fault.Error {
 			return e
 		}
 	}
-	view, slot, err := p.View(x.request.release.Snapshot(), historical, x.keyID, x.family.Operation(), x.family.Surface(), x.mode)
+	view, slot, err := p.View(x.request.release.Snapshot(), historical, x.keyID, x.request.family.Operation(), x.request.family.Surface(), x.mode)
 	if err != nil {
 		return err
 	}

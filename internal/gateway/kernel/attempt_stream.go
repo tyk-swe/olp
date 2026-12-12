@@ -98,7 +98,7 @@ func (run attemptRun) guardedStream(format wire.Format) (*guardstream.Stream, er
 	if !x.guard.Engine.HasPhase(guardrail.OutputStream) && !x.guard.Engine.HasAction(guardrail.Input, guardrail.Mask) {
 		return nil, nil
 	}
-	translated := format != x.family && !(format == wire.Gemini && x.family == wire.GeminiStream) && !x.Strict()
+	translated := format != x.request.family && !(format == wire.Gemini && x.request.family == wire.GeminiStream) && !x.Strict()
 	return x.inspection().Stream(x.Snapshot().GuardrailWindow(), x.Strict(), translated)
 }
 
@@ -173,7 +173,7 @@ func (stream *attemptStream) deliverAll(frames [][]byte, seen *attemptStreamed) 
 
 func (stream *attemptStream) deliver(provided []byte, seen *attemptStreamed) error {
 	s, x := stream.server, stream.x
-	if err := stream.sent.parallel.BeforeFrame(x.family, provided); err != nil {
+	if err := stream.sent.parallel.BeforeFrame(x.request.family, provided); err != nil {
 		return err
 	}
 	frame, err := stream.clientFrame(provided, &seen.fact)
@@ -185,7 +185,7 @@ func (stream *attemptStream) deliver(provided []byte, seen *attemptStreamed) err
 	}
 	err = x.generation.emit(frame)
 	if err == nil && x.capture != nil {
-		x.capture.CaptureStreamFrame(x.family, frame)
+		x.capture.CaptureStreamFrame(x.request.family, frame)
 	}
 	if seen.fact.Interaction != nil {
 		if seen.fact.Interaction.ClientState == usage.ClientUnobserved {
@@ -196,7 +196,7 @@ func (stream *attemptStream) deliver(provided []byte, seen *attemptStreamed) err
 		}
 	}
 	seen.committed = true
-	if err == nil && seen.fact.FirstOutput == nil && protocols.MeaningfulFrame(x.family, frame) {
+	if err == nil && seen.fact.FirstOutput == nil && protocols.MeaningfulFrame(x.request.family, frame) {
 		elapsed := s.Now().Sub(seen.fact.StartedAt)
 		seen.fact.FirstOutput = &elapsed
 	}
@@ -214,7 +214,7 @@ func (stream *attemptStream) clientFrame(provided []byte, fact *events.AttemptFa
 			return nil, err
 		}
 	}
-	if x.family == wire.Responses && refs.FrameHasReferenceCandidate(frame) {
+	if x.request.family == wire.Responses && refs.FrameHasReferenceCandidate(frame) {
 		mapped, err := s.Refs.MapFrame(stream.ctx, x.generation.resources, x.responseIdentity(fact), frame)
 		if err != nil {
 			return nil, &refs.LocalRefusal{Cause: err}
@@ -273,7 +273,7 @@ func (stream *attemptStream) observe(event oif.Event, seen *attemptStreamed) err
 }
 
 func (stream *attemptStream) endsIncomplete(event oif.Event) bool {
-	if !stream.x.Strict() || stream.x.family != wire.Responses {
+	if !stream.x.Strict() || stream.x.request.family != wire.Responses {
 		return false
 	}
 	kind, present := event.Source().Root().Lookup("type")

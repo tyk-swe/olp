@@ -113,7 +113,7 @@ func (s *Server) newAttemptRun(ctx context.Context, x *Call, a routing.Attempt, 
 	connector := provider.Connector()
 	fact := started
 	conversationBound := x.generation.resources != nil && x.generation.resources.Conversation
-	retained := x.family == wire.Responses && x.providerState && (refs.StoreRequested(x.generation.parsed) || conversationBound)
+	retained := x.request.family == wire.Responses && x.providerState && (refs.StoreRequested(x.generation.parsed) || conversationBound)
 	atMostOnce := fact.Interaction != nil || retained
 	state := &attemptState{parent: ctx, classifier: upstream.Classifier{ContextWindow: true, AtMostOnce: atMostOnce, Declared: connector.Classification()}}
 	traced, trace := x.request.trace.Attempt(ctx, string(provider.Kind), a.ProviderRevisionID, a.UpstreamModel)

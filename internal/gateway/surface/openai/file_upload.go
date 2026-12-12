@@ -65,8 +65,8 @@ type batchFileUpload struct {
 }
 
 func (s surface) uploadFile(w http.ResponseWriter, r *http.Request) {
-	x, authority, done := s.kernel.StateBegin(w, r, wire.File, false)
-	if done {
+	x, authority, admitted := s.kernel.StateBegin(w, r, wire.File, false)
+	if !admitted {
 		return
 	}
 	defer s.kernel.Gate.Release(r.Context())

@@ -57,8 +57,8 @@ type geminiStateList struct {
 }
 
 func (s stateSurface) listStateResources(w http.ResponseWriter, r *http.Request, descriptor geminiStateList) {
-	x, authority, done := s.kernel.StateBegin(w, r, descriptor.family, true)
-	if done {
+	x, authority, admitted := s.kernel.StateBegin(w, r, descriptor.family, true)
+	if !admitted {
 		return
 	}
 	defer s.kernel.Gate.Release(r.Context())
