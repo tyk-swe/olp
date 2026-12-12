@@ -7,10 +7,16 @@ import (
 	"fmt"
 	"maps"
 	"net/http"
+	"slices"
 	"testing"
 
 	"github.com/google/uuid"
+	"github.com/oapi-codegen/nullable"
 	"github.com/tyk-swe/olp/internal/access"
+	"github.com/tyk-swe/olp/internal/access/contract"
+	"github.com/tyk-swe/olp/internal/platform/egress"
+	"github.com/tyk-swe/olp/internal/promotion/admin"
+	"github.com/tyk-swe/olp/internal/providers"
 	"github.com/tyk-swe/olp/internal/routes"
 	"github.com/tyk-swe/olp/internal/routing"
 	"github.com/tyk-swe/olp/tests/harness"
@@ -59,6 +65,69 @@ func TestRouteListNamesTheCurrentProviderOfEveryRoute(t *testing.T) {
 	}
 	if !maps.Equal(listed, current) {
 		t.Errorf("listed provider names = %v, want %v", listed, current)
+	}
+}
+
+func TestRoutePromotionComparesNormalizedDraft(t *testing.T) {
+	t.Parallel()
+	pool, _ := harness.Database(t)
+	owner, _ := keyOwner(t, pool)
+	client := managementHTTPAs(t, pool, owner, func(mux *http.ServeMux, server *access.Server, security managementSecurity) {
+		(&routes.Server{Access: server}).Register(mux)
+		policy := &egress.Policy{}
+		drafts := providers.New(providers.Deps{Access: server, Egress: policy, Secrets: security.store, Getenv: func(string) string { return "" }})
+		admin.NewAPI(admin.Deps{Access: server, Egress: policy, Secrets: security.store, Drafts: drafts}).Register(mux)
+	})
+	primary := uuid.NewString()
+	for name, id := range map[string]string{"Primary": primary, "Backup": uuid.NewString()} {
+		mustExec(t, pool, `INSERT INTO olp.providers(id,name,kind,state,configuration,etag,slots_etag,created_by)
+			VALUES($1,$2,'bedrock','draft','{"kind":"bedrock","auth_mode":"default_chain","profile_id":"bedrock-converse","profile_revision":"1","cloud_region":"us-east-1"}',$1,$1,$3)`, id, name, owner)
+		mustExec(t, pool, `INSERT INTO olp.provider_slots(id,provider_id,is_default,position,name,enabled,priority,weight,restrictions,limits)
+			VALUES($1,$2,true,0,'default',true,0,1,'{}','{}')`, uuid.NewString(), id)
+		mustExec(t, pool, `INSERT INTO olp.provider_models(id,provider_id,upstream_model,display_name,enabled,capabilities)
+			VALUES($1,$2,'Model','Model',true,'[]'),($3,$2,'model','model',true,'[]')`, uuid.NewString(), id, uuid.NewString())
+	}
+	draft := routes.DraftInput{
+		Slug: "chat", Operations: []string{"generation"}, OverallTimeoutMS: 1000, MaxAttempts: 1,
+		Targets: []routes.TargetInput{{ProviderID: &primary, ProviderModel: new("Model"), Weight: 1, TimeoutMS: 1000}},
+	}
+	expectStatus(t, "create draft", client.call(t, "POST", "/api/v1/route-drafts", "", string(encoded(t, draft))), http.StatusCreated)
+	exported := expectStatus(t, "export providers", client.call(t, "GET", "/api/v1/configuration/export", "", ""), http.StatusOK)
+	var artifact contract.ConfigurationExportResponse
+	if err := json.Unmarshal(exported.body, &artifact); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		provider, model string
+		operations      []string
+		want            contract.ConfigurationPlanItemAction
+	}{
+		{"PRIMARY", "Model", draft.Operations, "noop"},
+		{"Primary", "Model", []string{"generation", "generation"}, "noop"},
+		{"Primary", "Model", []string{}, "noop"},
+		{"Backup", "Model", draft.Operations, "stage"},
+		{"Primary", "model", draft.Operations, "stage"},
+		{"Primary", "Model", []string{"generation", "embeddings"}, "stage"},
+	} {
+		request := contract.ConfigurationPromotionRequest{Document: contract.ConfigurationDocument{
+			ApiVersion: artifact.Document.ApiVersion, Providers: artifact.Document.Providers,
+			Projects: []contract.ConfigurationProjectEntry{}, Pricing: artifact.Document.Pricing,
+			Routes: []contract.ConfigurationRouteEntry{{
+				Slug: draft.Slug, Project: nullable.NewNullNullable[string](), Operations: tc.operations, OverallTimeoutMs: 1000, MaxAttempts: 1,
+				RoutingPolicy: nullable.NewNullNullable[contract.RoutingPolicy](),
+				Targets:       []contract.ConfigurationRouteTarget{{Provider: tc.provider, ProviderModel: tc.model, Weight: 1, TimeoutMs: 1000}},
+			}},
+		}}
+		result := expectStatus(t, "plan", client.call(t, "POST", "/api/v1/configuration/plan", "", string(encoded(t, request))), http.StatusOK)
+		var plan contract.ConfigurationPlanResponse
+		if err := json.Unmarshal(result.body, &plan); err != nil {
+			t.Fatal(err)
+		}
+		if len(plan.Conflicts) != 0 || len(plan.Blockers) != 0 || !slices.ContainsFunc(plan.Actions, func(item contract.ConfigurationPlanItem) bool {
+			return item.Kind == "route" && item.Key == draft.Slug && item.Action == tc.want
+		}) {
+			t.Errorf("plan for %s/%s %v = %s, want route %s", tc.provider, tc.model, tc.operations, result.body, tc.want)
+		}
 	}
 }
 
