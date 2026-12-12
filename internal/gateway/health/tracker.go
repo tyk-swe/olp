@@ -29,7 +29,7 @@ type Tracker struct {
 
 type providerHealth struct {
 	failures      int
-	firstFailure  time.Time
+	failureTimes  [circuitFailures]time.Time
 	openUntil     time.Time
 	openUntilNano atomic.Int64
 	probing       atomic.Bool
@@ -195,10 +195,14 @@ func (h *Tracker) Record(providerID string, fact events.AttemptFact, probe bool)
 		h.publish(providerID, p.openUntil)
 		return
 	}
-	if p.failures == 0 || now.Sub(p.firstFailure) > circuitWindow {
-		p.failures = 0
-		p.firstFailure = now
+	expired := 0
+	for expired < p.failures && now.Sub(p.failureTimes[expired]) > circuitWindow {
+		expired++
 	}
+	if expired > 0 {
+		p.failures = copy(p.failureTimes[:], p.failureTimes[expired:p.failures])
+	}
+	p.failureTimes[p.failures] = now
 	p.failures++
 	if p.failures >= circuitFailures {
 		p.setOpenUntil(now.Add(CircuitOpenFor))

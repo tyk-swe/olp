@@ -126,6 +126,44 @@ func TestHalfOpenProbeIsReleasedOnlyByItsOwnCompletion(t *testing.T) {
 	}
 }
 
+func TestCircuitCountsFailuresInASlidingWindow(t *testing.T) {
+	const provider = "provider"
+	for _, test := range []struct {
+		name            string
+		lastFailure     time.Duration
+		resetBeforeLast bool
+		wantOpen        bool
+	}{
+		{"oldest expired", 32 * time.Second, false, true},
+		{"exactly 30 seconds", 56 * time.Second, false, true},
+		{"just over 30 seconds", 56*time.Second + time.Nanosecond, false, false},
+		{"success resets the window", 32 * time.Second, true, false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			start := time.Unix(0, 0)
+			now := start
+			tracker := NewTracker(func() time.Time { return now })
+			failure := events.AttemptFact{Class: "upstream_server"}
+			for _, second := range []time.Duration{0, 26, 27, 28, 31} {
+				now = start.Add(second * time.Second)
+				tracker.Record(provider, failure, false)
+				if tracker.Open(provider) {
+					t.Fatalf("circuit opened with fewer than five recent failures at %ds", second)
+				}
+			}
+			if test.resetBeforeLast {
+				tracker.Record(provider, events.AttemptFact{Class: events.ClassSuccess}, false)
+			}
+			now = start.Add(test.lastFailure)
+			tracker.Record(provider, failure, false)
+			if open := tracker.Open(provider); open != test.wantOpen {
+				t.Fatalf("open at %v = %v, want %v", test.lastFailure, open, test.wantOpen)
+			}
+		})
+	}
+}
+
 func TestFleetPublishCooldownUpdatesAndClearsLocalMirrorImmediately(t *testing.T) {
 	now := time.Date(2026, 4, 1, 12, 0, 0, 0, time.UTC)
 	fleet := NewFleet(func() time.Time { return now })
