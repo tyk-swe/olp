@@ -756,6 +756,65 @@ func TestVideoJobsHideProviderIdentifiersPageNewestFirstIsolateKeysAndKeepOrForg
 	}
 }
 
+func TestVideoGetKeepsAcceptedStatusAndProgress(t *testing.T) {
+	t.Parallel()
+	pool, _ := harness.Database(t)
+	provider := &storeProvider{issues: "1", objects: videoObjects, scripted: map[string]string{}, statuses: map[string]int{}}
+	g := newStoredGateway(t, newUsageFixture(t, pool), storedPlan{
+		slug: "studio", model: "video-model", kind: "openai_compatible",
+		operations: []string{"video_create", "video_get", "video_content", "video_delete", "video_list"},
+		upstream:   &retainedUpstream{replies: provider.replies},
+	})
+	g.key(t, "owner")
+	contentType, form := videoForm("model", "studio", "prompt", "a cat")
+	job := g.call(t, "owner", http.MethodPost, "/v1/videos", contentType, form, 201)
+	type snapshot struct {
+		ID, Model, Status, Prompt, Seconds, Size, Label string
+		Progress                                        float32
+		CreatedAt                                       int64 `json:"created_at"`
+		CompletedAt                                     int64 `json:"completed_at"`
+		ExpiresAt                                       int64 `json:"expires_at"`
+		Error                                           json.RawMessage
+	}
+	headers := map[string]string{"Authorization": "Bearer owner"}
+	poll := func(fields, status string, progress float32) snapshot {
+		t.Helper()
+		const id = "video_" + providerOwned + "1"
+		provider.answers("GET /videos/"+id, 200, `{"id":"`+id+`","object":"video","model":"video-model","created_at":10,
+			"prompt":"a cat","seconds":"4","size":"720x1280","label":"take 1",`+fields+`}`)
+		_, raw := g.send(t, http.MethodGet, "/v1/videos/"+job.ID, headers, "", 200)
+		var got snapshot
+		if err := json.Unmarshal(raw, &got); err != nil {
+			t.Fatal(err)
+		}
+		if got.ID != job.ID || got.Model != "studio" || got.Status != status || got.Progress != progress || got.Error != nil {
+			t.Errorf("provider returned %s, got %s, want %s at %v%% without an error", fields, raw, status, progress)
+		}
+		if got.CreatedAt != 10 || got.Prompt != "a cat" || got.Seconds != "4" || got.Size != "720x1280" || got.Label != "take 1" {
+			t.Errorf("provider metadata lost in %s", raw)
+		}
+		return got
+	}
+	poll(`"status":"in_progress","progress":40`, "in_progress", 40)
+	poll(`"status":"in_progress","progress":65`, "in_progress", 65)
+	poll(`"status":"in_progress","progress":25`, "in_progress", 65)
+	poll(`"status":"in_progress"`, "in_progress", 65)
+	completed := poll(`"status":"completed","progress":100,"completed_at":20,"expires_at":30`, "completed", 100)
+	if completed.CompletedAt != 20 || completed.ExpiresAt != 30 {
+		t.Errorf("provider completion times lost in %+v", completed)
+	}
+	poll(`"status":"in_progress","progress":10`, "completed", 100)
+	late := poll(`"status":"failed","completed_at":40,"expires_at":50,"error":{"code":"late","message":"stale"}`, "completed", 100)
+	_, raw := g.send(t, http.MethodGet, "/v1/videos", headers, "", 200)
+	var list struct{ Data []snapshot }
+	if err := json.Unmarshal(raw, &list); err != nil || len(list.Data) != 1 {
+		t.Fatalf("list = %s, %v", raw, err)
+	}
+	if item := list.Data[0]; item.Status != late.Status || item.Progress != late.Progress || item.CompletedAt != late.CompletedAt || item.ExpiresAt != late.ExpiresAt {
+		t.Fatalf("late poll = %+v, list = %s", late, raw)
+	}
+}
+
 func TestMediaWorkerReportsFailedCheckpoint(t *testing.T) {
 	t.Parallel()
 	f := newVideoFixture(t)
