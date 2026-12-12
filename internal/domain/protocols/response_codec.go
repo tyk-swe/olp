@@ -67,7 +67,7 @@ func (c ResponseCodec) ProjectDecoded(body []byte, native *wire.Completion) (*wi
 
 func (c ResponseCodec) decode(body []byte, target wire.Format) (*wire.Completion, error) {
 	request := c.native
-	if c.caller.Family == wire.Rerank {
+	if c.caller.Family == wire.Rerank && c.caller.Field("return_documents") != nil {
 		withProjection, err := request.WithField("return_documents", raw(rerankReturnDocuments(c.caller)))
 		if err != nil {
 			return nil, err

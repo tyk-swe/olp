@@ -219,6 +219,23 @@ func TestPreparedResponseUsesDispatchedInputsAndCallerProjection(t *testing.T) {
 	}
 }
 
+func TestPreparedRerankInheritsReturnDocuments(t *testing.T) {
+	t.Parallel()
+	caller := parseRerank(t, `{"model":"route","query":"q","documents":["first","second"],"top_n":1}`)
+	dispatched, err := caller.WithField("return_documents", raw(true))
+	if err != nil {
+		t.Fatal(err)
+	}
+	codec := PrepareResponse(dispatched, caller, "route", "")
+	projected, err := codec.Project([]byte(`{"results":[{"index":1,"relevance_score":0.5}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if diff := sameJSON(t, projected.Body, `{"object":"list","model":"route","results":[{"index":1,"relevance_score":0.5,"document":"second"}]}`); diff != "" {
+		t.Fatal(diff)
+	}
+}
+
 func TestEmbeddingAndRerankUsageAccounting(t *testing.T) {
 	t.Parallel()
 	embeddings := parseEmbeddings(t, `{"model":"route","input":["a","b"]}`)
