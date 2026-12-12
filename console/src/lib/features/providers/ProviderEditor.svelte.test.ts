@@ -188,6 +188,64 @@ it('uses the reloaded version and a fresh request identity after explicitly disc
   expect(activate.mock.calls[1][1]).toBe(`"${etag}"`);
 });
 
+it.each(['changed scope', 'staged credential'])(
+  'keeps a billing draft on its original version across Run now with a %s',
+  async (scenario) => {
+    const path = `/api/v1/providers/${provider.id}/billing-import`;
+    let stored = billingImport({ scope: { project_ids: ['proj_initial'] } });
+    const write = vi.fn();
+    serve(
+      routes({
+        [`GET ${path}`]: () => stored,
+        [`POST ${path}/run`]: () => {
+          stored = { ...stored, etag: crypto.randomUUID() };
+          return stored;
+        },
+        [`PUT ${path}`]: (request) => {
+          const match = request.headers.get('If-Match');
+          write(match);
+          if (match !== `"${stored.etag}"`)
+            return problem(412, 'The import changed', 'https://openllmproxy.dev/problems/etag_mismatch');
+          stored = { ...stored, etag: crypto.randomUUID() };
+          return stored;
+        }
+      }),
+      ['read', 'configure']
+    );
+    const { target } = mountWithState(
+      BillingImportSection,
+      { provider: { ...provider, configuration: { ...provider.configuration, kind: 'openai' } }, canManage: true },
+      { attach: true }
+    );
+    const scope = () => findControl(target, 'OpenAI project IDs', HTMLTextAreaElement);
+    const ready = () => eventually(() => expect(findButton(target, 'Save import')?.disabled).toBe(false));
+    await eventually(() => expect(scope().value).toBe('proj_initial'));
+    setFieldValue(scope(), 'proj_local');
+    const remoteProject = scenario === 'changed scope' ? 'proj_remote' : 'proj_initial';
+    if (scenario === 'staged credential') setFieldValue(findControl(target, 'Admin key'), 'replacement-fixture');
+    stored = billingImport({ scope: { project_ids: [remoteProject] }, etag: 'remote' });
+    clickButton(target, 'Run now');
+    await ready();
+    expect(scope().value).toBe('proj_local');
+    clickButton(target, 'Save import');
+    await eventually(() => expect(write).toHaveBeenCalledWith('"initial"'));
+    await eventually(() => expect(findButton(target, 'Reload')).toBeDefined());
+    clickButton(target, 'Reload');
+    await eventually(() => expect(scope().value).toBe(remoteProject));
+    expect(findControl(target, 'Admin key').value).toBe('');
+
+    clickButton(target, 'Run now');
+    await ready();
+    const scheduled = stored.etag;
+    clickButton(target, 'Save import');
+    await ready();
+    const saved = stored.etag;
+    clickButton(target, 'Save import');
+    await ready();
+    expect(write.mock.calls).toEqual([['"initial"'], [`"${scheduled}"`], [`"${saved}"`]]);
+  }
+);
+
 it('clears a billing import delete conflict after loading the new version', async () => {
   const initial = billingImport();
   const read = vi.fn(() => billingImport({ enabled: false, etag: 'refreshed' })).mockReturnValueOnce(initial);
