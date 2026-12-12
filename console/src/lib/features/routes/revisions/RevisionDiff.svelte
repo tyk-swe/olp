@@ -5,6 +5,9 @@
 
   const { diff }: { diff: RouteRevisionDiff } = $props();
   const revisionDiff = $derived(diff);
+  const changedSnapshots = $derived(
+    (['routing_policy', 'behavior'] as const).filter((field) => revisionDiff[`${field}_changed`])
+  );
 </script>
 
 <section class="diff-grid" aria-label="Revision differences">
@@ -17,7 +20,7 @@
           revisionDiff.timeout_changed && 'deadline',
           revisionDiff.max_attempts_changed && 'attempts',
           revisionDiff.fidelity_changed && 'fidelity',
-          revisionDiff.routing_policy_changed && 'routing policy'
+          ...changedSnapshots
         ]
           .filter(Boolean)
           .join(', ') || 'unchanged'
@@ -69,35 +72,46 @@
         None
       </strong>{/if}
   </article>
-  {#if revisionDiff.routing_policy_changed}<article class="card policy-diff">
-      <h3>Routing policy changes</h3>
+  {#each changedSnapshots as field (field)}
+    <article class="card snapshot-diff">
+      <h3>{stateTitle(field)} changes</h3>
       <details open>
         <summary>Before (revision {revisionDiff.from_revision})</summary>
-        <pre class="code-block">{JSON.stringify(revisionDiff.routing_policy_before, null, 2)}</pre>
+        <pre class="code-block">{JSON.stringify(revisionDiff[`${field}_before`], null, 2)}</pre>
       </details>
       <details open>
         <summary>After (revision {revisionDiff.to_revision})</summary>
-        <pre class="code-block">{JSON.stringify(revisionDiff.routing_policy_after, null, 2)}</pre>
+        <pre class="code-block">{JSON.stringify(revisionDiff[`${field}_after`], null, 2)}</pre>
       </details>
-    </article>{/if}
+    </article>
+  {/each}
 </section>
 
 <style>
+  .diff-grid,
+  .snapshot-diff {
+    display: flex;
+    flex-wrap: wrap;
+  }
   .diff-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(16rem, 100%), 1fr));
     gap: var(--space);
     margin-top: var(--space);
   }
   article {
     display: grid;
+    flex: 1 1 16rem;
     align-content: start;
     gap: 0.5rem;
     min-width: 0;
     padding: var(--pad-card);
     overflow-wrap: anywhere;
   }
-  .policy-diff {
-    grid-column: 1 / -1;
+  .snapshot-diff,
+  .snapshot-diff h3 {
+    flex-basis: 100%;
+  }
+  .snapshot-diff details {
+    flex: 1 1 22rem;
+    min-width: 0;
   }
 </style>
