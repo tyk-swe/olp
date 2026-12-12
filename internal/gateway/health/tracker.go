@@ -169,7 +169,7 @@ func (h *Tracker) Record(providerID string, fact events.AttemptFact, probe bool)
 	switch fact.Class {
 	case "success":
 		p.failures = 0
-		if !p.openUntil.IsZero() {
+		if probe && !p.openUntil.IsZero() {
 			p.setOpenUntil(time.Time{})
 			h.publish(providerID, p.openUntil)
 		}
