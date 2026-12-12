@@ -120,7 +120,11 @@ func TestTranscriptionJSONRoundTripAndSegmentValidation(t *testing.T) {
 		t.Fatalf("TextOnly encode = (%s, %v)", string(onlyBytes), failure)
 	}
 
-	emptySegsBytes, failure := EncodeTranscriptionJSON(&TranscriptionResult{Text: "ok", Segments: []TranscriptionSegment{}})
+	silent, failure := DecodeTranscriptionJSON([]byte(`{"text":"","segments":[]}`))
+	if failure != nil {
+		t.Fatalf("decode silent transcript: %v", failure)
+	}
+	emptySegsBytes, failure := EncodeTranscriptionJSON(silent)
 	if failure != nil || !strings.Contains(string(emptySegsBytes), `"segments":[]`) {
 		t.Fatalf("empty segments should be preserved: %s (%v)", string(emptySegsBytes), failure)
 	}

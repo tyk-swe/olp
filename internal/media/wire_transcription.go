@@ -92,7 +92,7 @@ func DecodeTranscriptionJSON(body []byte) (*TranscriptionResult, *Error) {
 }
 
 func decodeTranscriptionSegments(rawSegments []json.RawMessage) ([]TranscriptionSegment, *Error) {
-	if len(rawSegments) == 0 {
+	if rawSegments == nil {
 		return nil, nil
 	}
 	segments := make([]TranscriptionSegment, len(rawSegments))
