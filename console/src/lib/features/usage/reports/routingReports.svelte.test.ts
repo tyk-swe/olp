@@ -1,6 +1,6 @@
 import type { QueryClient } from '@tanstack/svelte-query';
 import { expect, it, onTestFinished, vi } from 'vitest';
-import { flushSync, getAllContexts, mount, unmount, type Component } from 'svelte';
+import { flushSync, getAllContexts, mount, tick, unmount, type Component } from 'svelte';
 import { json, problem, routes, serve } from '#lib/session/test/transport.js';
 import { formatBudget, formatDate } from '#lib/format.js';
 import { eventually } from '#test/eventually.js';
@@ -11,8 +11,31 @@ import type { ReconciliationReport } from '#lib/features/usage/reconciliation/re
 import RoutingReportsPage from './RoutingReportsPage.svelte';
 import UnpricedBreakdown from './UnpricedBreakdown.svelte';
 import UsageDetails from './UsageDetails.svelte';
+import UsagePage from './UsagePage.svelte';
 import UsageSpendComparison from './UsageSpendComparison.svelte';
 import { usageCompleteness } from '#lib/features/usage/test/fixtures.js';
+
+const goto = vi.hoisted(() => vi.fn<(destination: string) => void>());
+vi.mock('$app/navigation', () => ({ goto }));
+vi.mock('$app/state', () => ({
+  page: { url: new URL('http://console.test/usage?start=2026-10-01T00:00:00Z&end=2026-10-02T00:00:00Z&route=example') }
+}));
+
+it('applies the exact last 24 hours across the repeated local hour', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  vi.setSystemTime(new Date('2026-11-01T06:30:42.117Z'));
+  serve(() => new Promise(() => {}), ['read', 'usage']);
+  const { target } = mountWithState(UsagePage, {}, { attach: true });
+  clickButton(target, 'Last 24h');
+  await tick();
+  const query = new URL(goto.mock.calls.at(-1)?.[0] ?? '', 'http://console.test').searchParams;
+  expect(query.get('start')).toBe('2026-10-31T06:30:42.117Z');
+  expect(query.get('end')).toBe('2026-11-01T06:30:42.117Z');
+  expect(query.get('route')).toBe('example');
+});
 
 const quoteTable = (quoted: (body: unknown) => void) => ({
   'GET /api/v1/auth/capabilities': { local_login_enabled: true, oidc_login_enabled: false },

@@ -88,9 +88,10 @@
     return goto(resolve(`usage?${usageSearch(state)}`), { replace, reset: false });
   }
 
-  function apply(event: SubmitEvent) {
-    event.preventDefault();
-    const state = applyUsageDraft(draft, applied);
+  function apply(range?: Pick<UsageState['filters'], 'start' | 'end'>) {
+    const state = range
+      ? readUsageState(new URLSearchParams({ ...draft, ...range }), applied)
+      : applyUsageDraft(draft, applied);
     validation = usageProblem(state);
     if (!validation) void showUsage(state);
   }
