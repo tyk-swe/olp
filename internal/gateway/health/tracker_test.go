@@ -56,6 +56,39 @@ func TestCredentialCooldownIsScopedAndExpires(t *testing.T) {
 	})
 }
 
+func TestLateSuccessCannotBypassHalfOpenProbe(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		const provider = "provider"
+		tracker := NewTracker(time.Now)
+		for range circuitFailures {
+			tracker.Record(provider, events.AttemptFact{Class: "upstream_server"}, false)
+		}
+		success := events.AttemptFact{Class: events.ClassSuccess}
+		tracker.Record(provider, success, false)
+		if _, granted := tracker.Claim(provider); granted {
+			t.Error("late success admitted traffic during cooldown")
+		}
+		time.Sleep(CircuitOpenFor)
+		tracker.Record(provider, success, false)
+		if probed, granted := tracker.Claim(provider); !probed || !granted {
+			t.Fatalf("expected a half-open probe after cooldown, got probed=%v granted=%v", probed, granted)
+		}
+		tracker.Record(provider, success, false)
+		if _, granted := tracker.Claim(provider); granted {
+			t.Fatal("late success admitted traffic alongside the probe")
+		}
+		tracker.ReleaseProbe(provider)
+		if probed, granted := tracker.Claim(provider); !probed || !granted {
+			t.Fatal("late success bypassed the replacement probe")
+		}
+		tracker.Record(provider, success, true)
+		if probed, granted := tracker.Claim(provider); probed || !granted {
+			t.Fatal("successful probe did not restore ordinary traffic")
+		}
+	})
+}
+
 func TestHalfOpenProbeIsReleasedOnlyByItsOwnCompletion(t *testing.T) {
 	const provider = "provider"
 	for _, test := range []struct {
