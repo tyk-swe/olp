@@ -1,8 +1,61 @@
 import { expect, it, vi } from 'vitest';
-import { json, serve } from '#lib/session/test/transport.js';
+import { formatDate } from '#lib/format.js';
+import { json, routes, serve } from '#lib/session/test/transport.js';
 import { eventually } from '#test/eventually.js';
 import { findButton, mountWithState } from '#test/mount.js';
+import type { ProviderHealth } from './api.js';
 import HealthPage from './HealthPage.svelte';
+
+function readFacts(target: ParentNode) {
+  return (label: string) =>
+    [...target.querySelectorAll('dt')]
+      .find((term) => term.textContent?.trim() === label)
+      ?.nextElementSibling?.textContent?.trim() ?? '';
+}
+
+it('shows a failed active health check separately from an earlier successful connection test', async () => {
+  const provider = {
+    provider_id: 'provider',
+    provider_name: 'Demo',
+    provider_kind: 'plugin',
+    provider_state: 'active',
+    status: 'healthy',
+    attempt_count: 0,
+    success_count: 0,
+    rate_limit_count: 0,
+    server_error_count: 0,
+    transport_error_count: 0,
+    circuit_open_until: null,
+    last_probe_status: 'succeeded',
+    last_probe_detail: 'Discovered 2 models.',
+    last_probe_at: '2026-01-02T10:00:00Z',
+    active_probe: {
+      status: 'unhealthy',
+      class: 'timeout',
+      model: 'example-chat',
+      observed_at: '2026-01-02T10:08:00Z',
+      latency_ms: 5000
+    }
+  } satisfies ProviderHealth;
+  serve(
+    routes({
+      '/api/v1/health/ready': { status: 'ready', generation: 1 },
+      '/api/v1/provider-health': { window_minutes: 15, items: [provider], shared_state: 'current' }
+    }),
+    ['read']
+  );
+  const { target } = mountWithState(HealthPage);
+  await eventually(() => expect(target.textContent).toContain(provider.provider_name));
+  const value = readFacts(target);
+  const active = value('Active health check');
+  expect(active).toContain('Unhealthy');
+  expect(active).toContain(provider.active_probe.model);
+  expect(active).toContain(formatDate(provider.active_probe.observed_at));
+  const connection = value('Last connection test');
+  expect(connection).toContain('Succeeded');
+  expect(connection).toContain(provider.last_probe_detail);
+  expect(connection).toContain(formatDate(provider.last_probe_at));
+});
 
 it('keeps previous gateway epochs read only while the next page loads', async () => {
   serve(
@@ -88,10 +141,7 @@ it.each([
     ['read']
   );
   const { target } = mountWithState(HealthPage, undefined, { attach: true });
-  const value = (label: string) =>
-    [...target.querySelectorAll('dt')]
-      .find((term) => term.textContent?.trim() === label)
-      ?.nextElementSibling?.textContent?.trim();
+  const value = readFacts(target);
 
   await eventually(() => expect(value('Stale task checkpoints')).toBe(reported));
   expect(value('Checkpoints')).toBe(checkpoints);

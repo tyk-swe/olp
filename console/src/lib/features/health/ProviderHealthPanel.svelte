@@ -25,12 +25,20 @@
   function percent(success: number, total: number) {
     return total === 0 ? 'No traffic' : `${((success / total) * 100).toFixed(1)}%`;
   }
+
+  function connectionTest(provider: ProviderHealth) {
+    const status = provider.last_probe_status && stateTitle(provider.last_probe_status);
+    return [status, provider.last_probe_detail].filter(Boolean).join(' · ') || 'No connection test recorded';
+  }
 </script>
 
-{#snippet fact(term: string, value: string)}
+{#snippet fact(term: string, value: string, at?: string | null)}
   <div>
     <dt>{term}</dt>
-    <dd>{value}</dd>
+    <dd>
+      {value}
+      {#if at}<small>{formatDate(at)}</small>{/if}
+    </dd>
   </div>
 {/snippet}
 
@@ -90,16 +98,14 @@
             {@render fact('5xx / transport', `${provider.server_error_count} / ${provider.transport_error_count}`)}
           </dl>
           <dl class="activity">
-            <div>
-              <dt>Last probe</dt>
-              <dd>
-                {provider.last_probe_detail ??
-                  (provider.last_probe_status ? stateTitle(provider.last_probe_status) : 'Not probed')}
-                {#if provider.last_probe_at}<small>
-                    {formatDate(provider.last_probe_at)}
-                  </small>{/if}
-              </dd>
-            </div>
+            {#if provider.active_probe}
+              {@render fact(
+                'Active health check',
+                `${stateTitle(provider.active_probe.status)} · ${provider.active_probe.model}`,
+                provider.active_probe.observed_at
+              )}
+            {/if}
+            {@render fact('Last connection test', connectionTest(provider), provider.last_probe_at)}
             {@render fact(
               'Last live attempt',
               provider.last_attempt_at ? formatDate(provider.last_attempt_at) : 'No traffic in this window'
