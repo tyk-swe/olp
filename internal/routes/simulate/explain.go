@@ -40,6 +40,7 @@ type simulation struct {
 	// named is the route the request names; every leg parses the request as
 	// addressed to it, as the gateway parses it once.
 	named     string
+	allowance int
 	supply    routing.SupplyReader
 	unhealthy func(providerID string) bool
 	// key reads the selected API key's standing on a route, and eligibility
@@ -311,6 +312,7 @@ func (s *Server) explain(m *simulation, slug string) (explanation, error) {
 	if err != nil {
 		return explanation{}, err
 	}
+	m.allowance = plan.Budget
 	route := m.snapshot.Routes[slug]
 	w := &walk{s: s, m: m, route: &route, traversal: routing.NewRouteWalk(&route)}
 	w.out = explanation{Legs: []simulatedLeg{first}, Fallbacks: []routing.FallbackStep{}}
