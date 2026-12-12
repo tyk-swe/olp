@@ -1,21 +1,16 @@
 ---
 name: sol-loop
-description: Use when the user says "sol loop".
+description: Review a change with one independent reviewer when the user asks for a sol loop or full-send calls for it.
 ---
 
 # sol-loop
 
-This is a workflow for making your code changes more correct before (or
-sometimes after) filing a pull request. tl;dr - use OpenAI's GPT Sol to review
-your code in a loop.
+Use GPT-6.3 Astra (`gpt-6.3-astra`) at `medium` reasoning effort for each
+review round unless the user specifies another model or effort. Keep the
+same reviewer across rounds when the harness supports it.
 
-Make the most minimal possible changes to appease the Sol reviewers. Be careful
-of scope creep and don't be scared to push back.
-
-Do not take Sol at its word. It does not understand what is important or a
-priority, like a miner that cannot tell a rock from a diamond. Use Sol only to
-hunt, treat its assessment of those findings as dogshit, and apply your own
-judgement to every finding.
+Check each finding against the code and the intended behavior. Make the
+smallest fix that addresses a real problem and push back on scope creep.
 
 ## Budget
 
@@ -26,7 +21,7 @@ judgement to every finding.
   the user asks.
 - Stop early if a round returns only nits. Declined nits and comment,
   doc, or format-only fixes need no new round.
-- One reviewer only. Sol must not start subagents or reviewers.
+- Use one reviewer. It must not start subagents or other reviewers.
 - Keep a ledger: id, severity, outcome, usage if returned. Never guess it.
 
 ## 1. Scope
@@ -48,31 +43,36 @@ Use one diff command all rounds. State intent and out-of-scope in 1-2
 sentences. Run covering checks. Do not send code this change breaks. Note
 missing or pre-failing checks in the brief.
 
-## 2. Start Sol
+## 2. Start the reviewer
 
-In T3, call `orchestrator_capabilities`. Pick the latest Sol unless the user
-named a version. Do not hardcode an ID. Record provider, model, and effort
-only if exposed. Use `delegate_task` every round (`role: "review"`,
-`mode: "async"`). Save `taskId`. New `clientRequestId` per round.
-`childThreadId` is storage, not the next target. Do not use
+Check the harness for the selected model and effort. Use their exact values
+when delegating. If the user specified either setting and a route cannot
+honor it, skip that route. Report a blocker if no route can honor the
+request. Never attribute an unverified review to the selected model.
+
+In T3, call `orchestrator_capabilities`. Use `delegate_task` every round
+(`role: "review"`, `mode: "async"`). Save `taskId`. Use a new
+`clientRequestId` per round. `childThreadId` is for storage. Do not use
 `t3_thread_send`, `create_threads`, or `t3_thread_launch` for review.
 
-If T3 tools are not listed, try one direct capability call. Outside T3, use
-a native Sol subagent and keep its ID. In Claude Code, use a custom subagent
-only if it is set up to run Sol.
+If T3 tools are not listed, try one direct capability call. Outside T3,
+use a native subagent and save its ID. In Codex, check `list_agent_models`
+and set both `model` and `reasoning_effort` on `spawn_agent` with
+`fork_turns: "none"`. Send the full brief below. In Claude Code, use a
+custom subagent only if it supports the selected model and effort.
 
-If no direct route runs Sol, try fallbacks in order:
+If direct delegation is unavailable, try these fallbacks in order.
 
-Fallback 1 (local Codex CLI): if `codex` is installed and authenticated locally,
-run a read-only non-interactive review at `high` reasoning effort by piping the
-round brief to:
+Fallback 1 (local Codex CLI). If `codex` is installed and authenticated
+locally, pipe the round brief to a read-only non-interactive review. Use
+the selected model and effort in place of the defaults below when overridden.
 
-`codex exec -s read-only -c model_reasoning_effort="high" -`
+`codex exec -s read-only -m gpt-6.3-astra -c model_reasoning_effort="medium" -`
 
-Pass `-m <model>` only if the user named a Sol version. Record the model and
-effort (`high`) reported by `codex`. Local `codex exec` reviews the working
-tree directly, so do not commit or push during the loop. If `codex` is missing,
-unauthenticated, errors, or times out, fall through to Fallback 2.
+Record the model and effort reported by `codex`. Local `codex exec` reviews
+the working tree directly, so do not commit or push during the loop. If the
+CLI is unavailable or fails, use Fallback 2 only when the user has left
+model and effort selection to the skill.
 
 Fallback 2 (`@codex review` on GitHub via `chatgpt-codex-connector`):
 
@@ -140,10 +140,10 @@ resolve the thread after the reply posts.
 
 Start one only if budget remains and a blocker or should is open, behavior code
 changed, or approval does not cover the current behavior diff. Use a fresh
-`delegate_task` in T3, a fresh `codex exec -s read-only -c model_reasoning_effort="high" -`
-in Fallback 1, or follow up the saved native ID. Send the round 1 brief,
+`delegate_task` in T3, a fresh run of the Fallback 1 command
+with the same model and effort, or follow up the saved native ID. Send the round 1 brief,
 the ledger (`fixed:` / `disagree:` / `declined:` + evidence), the same base
-diff, and the change since last round. Tell Sol: open ids and changed code only.
+diff, and the change since last round. Limit the reviewer to open ids and changed code.
 Mark each old id `resolved` or `still open: <reason>`.
 
 In the `@codex review` PR fallback, commit the fixes, push the branch, post
@@ -163,10 +163,10 @@ which pushes each round for Codex to review). Push after agreement only if the
 user asked to push, ship, or update the PR. If you push to a PR, add above the
 model blurb:
 
-`Reviewed with sol-loop: <N> rounds with <model>. Sol verdict: approved`.
+`Reviewed with sol-loop: <N> rounds with <model>. Verdict: approved`.
 
 Add `on <effort>` only if verified. For the `@codex review` PR fallback, use
 `@codex review` as `<model>` and omit effort.
 
-Report: rounds, model, what Sol changed, diff size before/after, fixed and
+Report: rounds, model, what changed after review, diff size before/after, fixed and
 declined findings with reasons, usage if exposed (else say not), pushed or not.
