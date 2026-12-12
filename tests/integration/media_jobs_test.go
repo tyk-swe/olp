@@ -99,8 +99,7 @@ func newVideoFixture(t *testing.T) videoFixture {
 			VALUES ($1,$3,1,'video','{}',$5,'[]',1,$1,$4),
 			       ($2,$3,2,'video','{"credential_source":"caller"}',$5,'[]',NULL,$2,$4)`,
 			[]any{f.revisionID, f.callerRevisionID, f.providerID, f.ownerID, certified("video_get", "video_content", "video_delete")}},
-		{`INSERT INTO olp.runtime_releases (id,sequence,sha256,snapshot,created_by)
-			SELECT $1,coalesce(max(sequence),0)+1,repeat('0',64),$2,$3 FROM olp.runtime_releases`, []any{f.generationID, snapshot, f.ownerID}},
+		{insertFixtureRelease, []any{f.generationID, snapshot, f.ownerID}},
 	}
 	for _, statement := range statements {
 		if _, err := pool.Exec(t.Context(), statement.sql, statement.args...); err != nil {

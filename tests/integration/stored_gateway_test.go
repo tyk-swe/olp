@@ -269,10 +269,7 @@ func newStoredGateway(t *testing.T, fixture usageFixture, plan storedPlan) *stor
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := pool.Exec(ctx, `INSERT INTO olp.runtime_releases (id,sequence,sha256,snapshot,created_by)
-		SELECT $1,coalesce(max(sequence),0)+1,repeat('0',64),$2,$3 FROM olp.runtime_releases`, snapshot.Generation.ID, stored, fixture.ownerID); err != nil {
-		t.Fatal(err)
-	}
+	mustExec(t, pool, insertFixtureRelease, snapshot.Generation.ID, stored, fixture.ownerID)
 	quiet := slog.New(slog.NewTextHandler(io.Discard, nil))
 	mediaTransport := transport.New(transport.Deps{
 		Client: policy.Client(kernel.UpstreamHeaderTimeout), Auth: connectortransport.NewAuth(policy, func(string) string { return "" }),
