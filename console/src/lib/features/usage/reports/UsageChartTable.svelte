@@ -2,7 +2,7 @@
   import Advanced from '#lib/components/Advanced.svelte';
   import ScrollTable from '#lib/components/ScrollTable.svelte';
   import type { UsagePoint } from '#lib/features/usage/usage.js';
-  import { formatCost } from '#lib/format.js';
+  import { formatBudget } from '#lib/format.js';
 
   let { points, bucketLabel }: { points: UsagePoint[]; bucketLabel: (value: string | null | undefined) => string } =
     $props();
@@ -34,7 +34,7 @@
             <td class="num">{point.cache_write_input_tokens ?? '—'}</td>
             <td class="num">{point.output_tokens}</td>
             <td class="num">
-              {formatCost(point.estimated_cost, point.currency)}
+              {point.estimated_cost ? formatBudget(point.estimated_cost, point.currency) : 'Unpriced'}
             </td>
             <td>
               {point.incomplete_count > 0
