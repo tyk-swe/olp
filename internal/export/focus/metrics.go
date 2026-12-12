@@ -16,11 +16,11 @@ const pendingSQL = `WITH sinks AS (
   GREATEST($1::date,COALESCE((settings->>'start_date')::date,(created_at AT TIME ZONE 'UTC')::date))
  END AS first_day FROM olp.export_sinks
 ), totals AS (
- SELECT s.id, GREATEST($2::date-s.first_day+1,0)
-  - count(*) FILTER (WHERE fd.charge_date BETWEEN s.first_day AND $2::date) AS unclaimed,
+ SELECT s.id, GREATEST($2::date-s.first_day+1-count(fd.charge_date),0) AS unclaimed,
   count(fd.charge_date) FILTER (WHERE fd.last_error_code IS NOT NULL OR fd.delivered_at IS NULL
    OR COALESCE(dd.version,0) IS DISTINCT FROM fd.dirty_version) AS pending
  FROM sinks s LEFT JOIN olp.focus_datasets fd ON fd.sink_id=s.id AND fd.charge_date >= $1::date
+  AND (s.first_day IS NULL OR fd.charge_date BETWEEN s.first_day AND $2::date)
  LEFT JOIN olp.focus_dirty_days dd ON dd.day=fd.charge_date
  GROUP BY s.id,s.first_day
 )

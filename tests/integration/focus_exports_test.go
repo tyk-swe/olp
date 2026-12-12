@@ -691,7 +691,14 @@ olp_focus_pending_datasets{sink="%s"} %d
 	mustExec(t, pool, `INSERT INTO olp.focus_datasets(sink_id,charge_date,delivered_at,revision,dirty_version)
  SELECT $1,$2::date-n,now(),1,0 FROM generate_series(3,6) n`, backfill, cutoff)
 	check(cutoff, 2, 2)
-	mustExec(t, pool, `INSERT INTO olp.focus_datasets(sink_id,charge_date,last_error_code) VALUES($1,$2::date-2,'failure')`, backfill, cutoff)
+	mustExec(t, pool, `INSERT INTO olp.focus_datasets(sink_id,charge_date,last_error_code) VALUES
+ ($1,$3::date-2,'failure'),($2,$3::date-1,'failure')`, backfill, recent, cutoff)
+	check(cutoff, 2, 2)
+	mustExec(t, pool, `INSERT INTO olp.focus_dirty_days(day,version) VALUES($1::date-3,1)`, cutoff)
+	check(cutoff.Add(-time.Second), 2, 1)
+	mustExec(t, pool, `UPDATE olp.export_sinks SET settings=jsonb_build_object('start_date',$2::date-1) WHERE id=$1`, backfill, cutoff)
+	check(cutoff, 1, 2)
+	mustExec(t, pool, `UPDATE olp.export_sinks SET enabled=false WHERE id=$1`, backfill)
 	check(cutoff, 2, 2)
 }
 
