@@ -18,6 +18,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/tyk-swe/olp/internal/connectors"
 	connectortransport "github.com/tyk-swe/olp/internal/connectors/transport"
 	"github.com/tyk-swe/olp/internal/media"
 	"github.com/tyk-swe/olp/internal/media/transport"
@@ -422,13 +423,17 @@ func newTestEnv(t *testing.T, handler http.HandlerFunc) *testEnv {
 			"profile_revision":  "1",
 			"active_credential": env.credID,
 			"endpoint":          srv.URL,
+			"bindings":          map[string]connectors.Binding{"video-tier": {Model: "video-native"}},
 			"slots":             []map[string]any{{"id": env.slotID, "credential_id": env.credID}},
 		}},
 		"routes": map[string]any{"studio": map[string]any{
 			"slug":            "studio",
 			"revision_id":     uuid.NewString(),
 			"overall_timeout": 5000,
-			"targets":         []map[string]any{{"provider_id": env.providerID, "provider_model": "sora-2"}},
+			"targets": []routing.Target{
+				{ProviderID: env.providerID, ProviderModel: "sora-2"},
+				{ProviderID: env.providerID, ProviderModel: "video-tier"},
+			},
 		}},
 	})
 	if err != nil {
@@ -676,6 +681,49 @@ func TestServiceAttachAbandonFinalize(t *testing.T) {
 	}
 	if env.gaps.Load() != 2 {
 		t.Fatalf("finalize failure gaps = %d, want 2", env.gaps.Load())
+	}
+}
+
+func TestServiceRefreshVideoModelBinding(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, model, responseModel string
+		strict                     bool
+		wantState                  State
+		wantError                  string
+	}{
+		{"strict bound model", "video-tier", "video-native", true, Succeeded, ""},
+		{"strict logical model", "video-tier", "video-tier", true, Running, "provider_protocol_error"},
+		{"strict unbound model", "sora-2", "sora-2", true, Succeeded, ""},
+		{"transformed bound model", "video-tier", "video-native", false, Succeeded, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			env := newTestEnv(t, func(w http.ResponseWriter, r *http.Request) {
+				if r.Method != http.MethodGet || r.URL.Path != "/videos/vid_poll" {
+					http.NotFound(w, r)
+					return
+				}
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = io.WriteString(w, `{"id":"vid_poll","object":"video","status":"completed","model":"`+tc.responseModel+`","progress":100}`)
+			})
+			job := env.record(Running, Active, "vid_poll")
+			job.UpstreamModel = tc.model
+			job.StrictContract = tc.strict
+			env.db.put(job)
+
+			got, err := env.service.Refresh(t.Context(), job.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var failure string
+			if got.ReconciliationError != nil {
+				failure = *got.ReconciliationError
+			}
+			if got.State != tc.wantState || failure != tc.wantError || got.UpstreamModel != tc.model {
+				t.Fatalf("Refresh = (%q, %q, %q), want (%q, %q, %q)", got.State, failure, got.UpstreamModel, tc.wantState, tc.wantError, tc.model)
+			}
+		})
 	}
 }
 
