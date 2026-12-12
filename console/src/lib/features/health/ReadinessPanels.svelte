@@ -26,6 +26,9 @@
   }: { readiness: Readiness; observedAt: number; persistence: CreateQueryResult<UsageCompleteness> | null } = $props();
 
   const missingTasks = $derived(readiness.worker_tasks_stale == null);
+  const unknownCheckpoints = $derived(
+    missingTasks || (readiness.asynchronous_plane === 'unknown' && readiness.worker_tasks_stale === 0)
+  );
   const missingConsumer = $derived(readiness.request_metadata_consumer_pending_events == null);
 
   // Ages are measured against the moment the snapshot arrived, so a paused tab
@@ -113,8 +116,8 @@
   <dl class="card facts">
     {@render fact(
       'Checkpoints',
-      missingTasks ? 'Unknown' : readiness.asynchronous_plane_current ? 'Current' : 'Behind',
-      !missingTasks && !readiness.asynchronous_plane_current
+      unknownCheckpoints ? 'Unknown' : readiness.asynchronous_plane_current ? 'Current' : 'Behind',
+      !unknownCheckpoints && !readiness.asynchronous_plane_current
     )}
     {@render fact(
       'Queues',
