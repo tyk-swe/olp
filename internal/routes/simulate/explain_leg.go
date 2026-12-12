@@ -123,6 +123,9 @@ func (p legPlan) options(region string, prepare routing.PrepareCandidate) routin
 	}
 	if len(p.route.Selectors) > 0 {
 		options.Features = routing.DescribeRequest(p.input.Operation, p.parsed, p.counted.request())
+		if p.parsed == nil && p.input.Operation == "generation" {
+			options.Features.Streaming = p.input.Mode == "streaming"
+		}
 		options.Evaluate, options.Permitted = p.sim.evaluate, p.sim.permitted
 	}
 	if p.route.Shadowed() {

@@ -123,3 +123,22 @@ func TestExplainKeepsWeightedOrderWhenCallerCostExempt(t *testing.T) {
 		}
 	}
 }
+
+func TestExplainStreamingSelectorWithoutSampleRequest(t *testing.T) {
+	t.Parallel()
+	snapshot, route := contextPreviewFixture()
+	route.Targets[0].Tags = []string{"stream"}
+	route.Selectors = []routing.Selector{{ID: "stream", When: routing.Predicate{Streaming: new(true)}, Tags: []string{"stream"}}}
+	snapshot.Routes[route.Slug] = route
+	s := NewAPI(&access.Server{}, Config{})
+	for _, mode := range []string{"streaming", "unary"} {
+		input := simulationInput{Operation: "generation", Surface: "openai", Mode: mode}
+		m := s.newSimulation(t.Context(), snapshot, input, nil, nil)
+		m.key = func(routing.Route) (inspectionKeyContext, error) { return inspectionKeyContext{}, nil }
+		m.eligibility = func(routing.Route) (func(string) routing.Eligibility, error) { return nil, nil }
+		leg, _, _, err := s.leg(m, route.Slug, "")
+		if err != nil || len(leg.Selectors) != 1 || leg.Selectors[0].Matched != (mode == "streaming") {
+			t.Errorf("%s preview selected %+v, error %v", mode, leg.Selectors, err)
+		}
+	}
+}
