@@ -111,7 +111,7 @@ func TestModelFactsFollowSnapshotRecompilation(t *testing.T) {
 		t.Fatalf("compilation changed capabilities: %+v", got)
 	}
 	clone := snapshot.Clone()
-	clone.Providers[ids[0]].Models["wire-model"] = json.RawMessage(`{"context_length":256,"supported_parameters":[]}`)
+	clone.Providers[ids[0]].Models["wire-model"] = json.RawMessage(`{"context_length":256,"input_modalities":[],"supported_parameters":[]}`)
 	for _, compile := range []bool{false, true} {
 		if compile {
 			if err := clone.Compile(); err != nil {
@@ -126,6 +126,10 @@ func TestModelFactsFollowSnapshotRecompilation(t *testing.T) {
 		facts, valid := clone.Providers[ids[0]].Metadata("wire-model")
 		if !valid || facts.SupportedParameters == nil || len(*facts.SupportedParameters) != 0 {
 			t.Fatal("new model parameter declaration was ignored")
+		}
+		got := EffectiveCapabilities(clone, capabilityRoute)
+		if !reflect.DeepEqual(got.SupportedParameters, &[]string{}) || slices.Contains(got.Unknown, "supported_parameters") || !slices.Contains(got.Unknown, "input_modalities") {
+			t.Fatalf("expected known empty parameters and unknown input modalities, got %+v", got)
 		}
 	}
 	clone.Providers[ids[0]].Models["wire-model"] = provider.Models["wire-model"]
