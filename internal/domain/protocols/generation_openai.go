@@ -118,6 +118,7 @@ func decodeResponsesBody(r *reader, c *Generation) error {
 				return e
 			}
 			if str(fo["type"]) == "json_schema" {
+				delete(fo, "type")
 				c.Parameters["response_format"] = raw(Object{"type": raw("json_schema"), "json_schema": raw(fo)})
 			} else {
 				c.Parameters["response_format"] = format
