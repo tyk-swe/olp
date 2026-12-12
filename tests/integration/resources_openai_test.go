@@ -202,6 +202,69 @@ func TestFilesAndBatchesHideProviderIdentifiersIsolateKeysAndSpendTheProviderCre
 	}
 }
 
+func TestDelayedBatchReadKeepsTheAcceptedCancellation(t *testing.T) {
+	t.Parallel()
+	pool, _ := harness.Database(t)
+	const slug = "batch-cancel"
+	started, release := make(chan struct{}), make(chan struct{})
+	upstream := &retainedUpstream{replies: func(request string, nth int) map[string]string {
+		replies := openAIReplies(request, nth)
+		const read = "GET /batches/batch_provider-owned"
+		switch {
+		case request == read && nth == 1:
+			close(started)
+			<-release
+		case request == read:
+			replies[read] = strings.Replace(replies[read], "in_progress", "cancelled", 1)
+		}
+		return replies
+	}}
+	g := newStoredGateway(t, newUsageFixture(t, pool), storedPlan{
+		slug: slug, model: "batch-model", kind: "azure_openai", operations: []string{"generation", "batch"}, upstream: upstream,
+	})
+	g.key(t, "owner")
+	line := `{"custom_id":"one","method":"POST","url":"/v1/chat/completions","body":{"model":"` + slug + `","messages":[{"role":"user","content":"hi"}]}}`
+	form := "--b\r\nContent-Disposition: form-data; name=\"purpose\"\r\n\r\nbatch\r\n--b\r\nContent-Disposition: form-data; name=\"file\"; filename=\"batch.jsonl\"\r\nContent-Type: application/jsonl\r\n\r\n" + line + "\n\r\n--b--\r\n"
+	file := g.call(t, "owner", "POST", "/v1/files", "multipart/form-data; boundary=b", form, 200)
+	submission := `{"input_file_id":"` + file.ID + `","endpoint":"/v1/chat/completions","completion_window":"24h"}`
+	batch := g.call(t, "owner", "POST", "/v1/batches", "application/json", submission, 200)
+	path := "/v1/batches/" + batch.ID
+	service := harness.Service{Origin: g.server.URL}
+	done := make(chan apiResult, 1)
+	go func() {
+		status, raw, err := service.TryDo(&harness.Caller{Token: "owner"}, "GET", path, nil, nil)
+		if err != nil {
+			done <- apiResult{body: []byte(err.Error())}
+			return
+		}
+		done <- apiResult{status: status, body: raw}
+	}()
+	resume := sync.OnceFunc(func() { close(release) })
+	defer resume()
+	select {
+	case <-started:
+	case got := <-done:
+		t.Fatalf("batch read returned before reaching the provider: %d %s", got.status, got.body)
+	}
+	cancel := g.call(t, "owner", "POST", path+"/cancel", "", "", 200)
+	resume()
+	read := expectStatus(t, "delayed batch read", <-done, 200)
+	_, raw := g.send(t, "GET", "/v1/batches", map[string]string{"Authorization": "Bearer owner"}, "", 200)
+	var delayed retainedObject
+	var list struct{ Data []retainedObject }
+	if json.Unmarshal(read.body, &delayed) != nil || json.Unmarshal(raw, &list) != nil || len(list.Data) != 1 {
+		t.Fatalf("batch read = %s, list = %s", read.body, raw)
+	}
+	for _, got := range []retainedObject{cancel, delayed, list.Data[0]} {
+		if got.ID != batch.ID || got.InputFileID != file.ID || got.Status != "cancelling" {
+			t.Fatalf("cancel = %+v, delayed read = %s, list = %s", cancel, read.body, raw)
+		}
+	}
+	if got := g.call(t, "owner", "GET", path, "", "", 200); got.Status != "cancelled" {
+		t.Fatalf("batch after cancellation = %+v", got)
+	}
+}
+
 func TestAStoredResponseKeepsItsCitedFileWhenTheProviderReusesTheFileID(t *testing.T) {
 	t.Parallel()
 	pool, _ := harness.Database(t)
