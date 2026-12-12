@@ -141,6 +141,36 @@ func TestTranscriptionJSONRoundTripAndSegmentValidation(t *testing.T) {
 	}
 }
 
+func TestVideoErrorProjection(t *testing.T) {
+	t.Parallel()
+	type videoError struct{ Code, Message string }
+	for _, tc := range []struct {
+		name          string
+		code, message *string
+		want          *videoError
+	}{
+		{"code only", new("cancelled"), nil, &videoError{"cancelled", "cancelled"}},
+		{"empty message", new("busy"), new(""), &videoError{"busy", "busy"}},
+		{"message only", nil, new("retry later"), &videoError{"video_error", "retry later"}},
+		{"empty code", new(""), new("retry later"), &videoError{"video_error", "retry later"}},
+		{"both", new("busy"), new("retry later"), &videoError{"busy", "retry later"}},
+		{"neither", nil, nil, nil},
+		{"empty", new(""), new(""), nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			job := &VideoJobResult{Status: "failed", ErrorCode: tc.code, ErrorMessage: tc.message}
+			body, failure := EncodeVideoObject(job, "local", "studio")
+			if failure != nil {
+				t.Fatal(failure)
+			}
+			var got struct{ Error *videoError }
+			if err := json.Unmarshal(body, &got); err != nil || !reflect.DeepEqual(got.Error, tc.want) {
+				t.Fatalf("video = %s (%v), want error %+v", body, err, tc.want)
+			}
+		})
+	}
+}
+
 func TestVideoWireRoundTripStrictAndList(t *testing.T) {
 	rawVideo := []byte(`{
 		"id": "up-1",

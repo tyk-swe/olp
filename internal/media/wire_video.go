@@ -1,10 +1,12 @@
 package media
 
 import (
+	"cmp"
 	"encoding/json"
 
 	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
+	"github.com/tyk-swe/olp/internal/domain/ptr"
 )
 
 type VideoJobResult struct {
@@ -130,12 +132,9 @@ func EncodeVideoObject(result *VideoJobResult, localID, route string) ([]byte, *
 		Seconds:     result.Seconds,
 		Size:        result.Size,
 	}
-	if result.ErrorMessage != nil {
-		code := "video_error"
-		if result.ErrorCode != nil {
-			code = *result.ErrorCode
-		}
-		doc.Error = &videoErrorWire{Code: code, Message: *result.ErrorMessage}
+	code, message := ptr.Value(result.ErrorCode), ptr.Value(result.ErrorMessage)
+	if code != "" || message != "" {
+		doc.Error = &videoErrorWire{Code: cmp.Or(code, "video_error"), Message: cmp.Or(message, code)}
 	}
 	body, err := marshalWithExtra(doc, result.Extra)
 	if err != nil {

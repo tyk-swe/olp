@@ -385,10 +385,11 @@ func mediaJobResult(record *jobs.Record) media.VideoJobResult {
 		status = "cancelled"
 	}
 	result := media.VideoJobResult{
-		ID:       record.ID,
-		Route:    record.RouteSlug,
-		Status:   status,
-		Progress: record.ProgressPercent,
+		ID:        record.ID,
+		Route:     record.RouteSlug,
+		Status:    status,
+		Progress:  record.ProgressPercent,
+		ErrorCode: record.ErrorClass,
 	}
 	if created := record.CreatedAt.Unix(); created > 0 {
 		result.CreatedAt = &created
@@ -400,9 +401,6 @@ func mediaJobResult(record *jobs.Record) media.VideoJobResult {
 	if record.ExpiresAt != nil {
 		expires := record.ExpiresAt.Unix()
 		result.ExpiresAt = &expires
-	}
-	if record.ErrorClass != nil {
-		result.ErrorMessage = record.ErrorClass
 	}
 	return result
 }
