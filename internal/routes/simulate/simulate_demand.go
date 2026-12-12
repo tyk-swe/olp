@@ -43,6 +43,9 @@ func newSimulatedDemand(parsed *wire.Request, input simulationInput, fixed *rout
 	d := &simulatedDemand{fixed: fixed, output: input.MaxOutputTokens, sampleGeneration: parsed != nil && input.Operation == "generation"}
 	if d.sampleGeneration {
 		d.retainedContextUnknown = hasUnmeasuredContext(parsed)
+		if input.EstimatedInputTokens != nil {
+			d.fixed = &routing.TokenDemand{EstimatedInputTokens: *input.EstimatedInputTokens, MaxOutputTokens: d.outputBound(parsed)}
+		}
 	}
 	if parsed != nil && input.EstimatedInputTokens == nil {
 		d.prompt, d.estimates = d.walk(parsed), map[string]simulatedEstimate{}
