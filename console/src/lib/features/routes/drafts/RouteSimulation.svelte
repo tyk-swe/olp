@@ -1,10 +1,33 @@
 <script lang="ts">
+  import type { RouteSimulation } from '#lib/features/routes/api.js';
   import RoutingDecisions from '#lib/features/routes/routing/RoutingDecisions.svelte';
   import { decisionRows, simulationRows } from '#lib/features/routes/routing/routingExplanation.js';
   import type { RouteDraftEditorState } from './routeDraftEditor.svelte.js';
   let { editor }: { editor: RouteDraftEditorState } = $props();
   const words = (code: string) => code.replaceAll('_', ' ');
 </script>
+
+{#snippet routeTrace({ selectors, affinity }: Pick<RouteSimulation, 'selectors' | 'affinity'>)}
+  {#if selectors.length}
+    <ol class="trace" aria-label="Selectors evaluated">
+      {#each selectors as outcome (outcome.id)}
+        <li class:matched={outcome.matched}>
+          <code>{outcome.id}</code>
+          {words(outcome.outcome)}
+          {#if outcome.label}· label <code>{outcome.label}</code>{/if}
+        </li>
+      {/each}
+    </ol>
+  {/if}
+  {#if affinity}
+    <p class="section-help">
+      Session affinity by {words(affinity.source)}{#if affinity.label}&nbsp;<code>{affinity.label}</code>{/if}:
+      {affinity.session
+        ? 'the sample request carries a session, so its attempts stay on one target and slot.'
+        : 'the sample request carries no session key, so the seed orders targets.'}
+    </p>
+  {/if}
+{/snippet}
 
 {#if editor.simulation}<section class="card stack-card simulation" aria-labelledby="simulation-heading">
     <h2 id="simulation-heading">Attempt explanation</h2>
@@ -15,26 +38,14 @@
       <code>{editor.simulation.mode}</code>, seed
       <code>{editor.simulation.deterministic_seed}</code>.
     </p>
-    {#if editor.simulation.selectors.length}<ol class="trace" aria-label="Selectors evaluated">
-        {#each editor.simulation.selectors as outcome (outcome.id)}<li class:matched={outcome.matched}>
-            <code>{outcome.id}</code>
-            {words(outcome.outcome)}{#if outcome.label}
-              · label <code>{outcome.label}</code>{/if}
-          </li>{/each}
-      </ol>{/if}
-    {#if editor.simulation.affinity}<p class="section-help">
-        Session affinity by {words(editor.simulation.affinity.source)}{#if editor.simulation.affinity.label}
-          <code>{editor.simulation.affinity.label}</code>{/if}:
-        {editor.simulation.affinity.session
-          ? 'the sample request carries a session, so its attempts stay on one target and slot.'
-          : 'the sample request carries no session key, so the seed orders targets.'}
-      </p>{/if}
+    {@render routeTrace(editor.simulation)}
     <RoutingDecisions rows={simulationRows(editor.simulation.targets)} />
     {#each editor.simulation.legs as leg, index (index)}
       <h3>
         {leg.via === 'selector' ? 'Delegated to' : 'Falls back to'}
         <code>{leg.route}</code>
       </h3>
+      {@render routeTrace(leg)}
       <RoutingDecisions rows={decisionRows(leg.decisions)} />
     {/each}
     {#if editor.simulation.fallbacks.length}<h3>Fallback routes</h3>

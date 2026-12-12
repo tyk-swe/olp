@@ -1,5 +1,6 @@
 import { templateFor } from '#lib/requestTemplates.js';
 import { providerModel } from '#lib/features/providers/test/fixtures.js';
+import { routingDecision } from '#lib/features/routes/test/fixtures.js';
 import type { OperationDialect } from '#lib/features/routes/routing/inspectionDialects.js';
 import RouteDraftEditor from './RouteDraftEditor.svelte';
 import RoutePublishPanel from './RoutePublishPanel.svelte';
@@ -381,6 +382,33 @@ describe('route draft editor', () => {
     await eventually(() => expect(state.slug).toBe('remote'));
     expect(state.hasUnsavedChanges).toBe(false);
     expect(state.concurrentNotice).toBeNull();
+  });
+
+  it('shows the selector miss and session affinity before the delegated route attempt', async () => {
+    const { simulate } = serveEditor();
+    const result: RouteSimulation = {
+      ...preview,
+      selectors: [{ id: 'delegate', matched: true, outcome: 'matched', label: null }],
+      legs: [
+        {
+          route: 'regional',
+          via: 'selector',
+          selectors: [{ id: 'large', matched: false, outcome: 'not_matched', label: null }],
+          affinity: { source: 'label', label: 'thread', session: false },
+          decisions: [routingDecision({ attempt: 1 })]
+        }
+      ]
+    };
+    simulate.mockResolvedValueOnce(json(result));
+    const { target } = mountWithState(RouteDraftEditor, { draftId: draft.id }, { attach: true });
+    await eventually(() => expect(findButton(target, 'Simulate order')?.disabled).toBe(false));
+    clickButton(target, 'Simulate order');
+    await eventually(() => expect(target.textContent).toContain('Attempt 1'));
+    const explanation = target
+      .querySelector('[aria-labelledby="simulation-heading"]')
+      ?.textContent?.replace(/\s+/g, ' ');
+    expect(explanation).toMatch(/delegate matched.*Delegated to regional.*large not matched/);
+    expect(explanation).toMatch(/large not matched.*Session affinity by label thread:.*no session key.*Attempt 1/);
   });
 
   it('only simulates saved drafts and clears the preview after edits', async () => {
