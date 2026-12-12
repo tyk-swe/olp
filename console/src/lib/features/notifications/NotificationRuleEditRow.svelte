@@ -108,9 +108,13 @@
   </td>
 </tr>
 {#if editingRule?.event === 'route.latency' && editingRule.project_id && destinations.some((destination) => destination.id === editingRule?.destination_id && destination.type === 'webhook')}
+  {@const destinationChanged = destinationId !== editingRule.destination_id}
   <tr>
     <td colspan="8">
-      <RuleSilenceEditor rule={editingRule} disabled={busy} saved={onSilenceSaved} />
+      {#if destinationChanged}
+        <small>Save or undo the destination change before editing the silence.</small>
+      {/if}
+      <RuleSilenceEditor rule={editingRule} disabled={busy || destinationChanged} saved={onSilenceSaved} />
     </td>
   </tr>
 {/if}
