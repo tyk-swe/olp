@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { tick } from 'svelte';
   import Advanced from '#lib/components/Advanced.svelte';
   import Button from '#lib/components/Button.svelte';
   import FormActions from '#lib/components/FormActions.svelte';
@@ -16,7 +15,7 @@
   }: {
     draft: UsageDraft;
     hasNarrowingFilters: boolean;
-    onApply: (event: SubmitEvent) => void;
+    onApply: (range?: Pick<UsageDraft, 'start' | 'end'>) => void;
     onReset: () => void;
   } = $props();
 
@@ -29,24 +28,22 @@
   function applyPreset(hours: number, granularity: 'hour' | 'day') {
     const end = new Date();
     const start = new Date(end.valueOf() - hours * 60 * 60 * 1000);
-    draft.start = dateTimeLocalValue(start.toISOString());
-    draft.end = dateTimeLocalValue(end.toISOString());
+    draft.start = dateTimeLocalValue(start);
+    draft.end = dateTimeLocalValue(end);
     draft.granularity = granularity;
+    onApply({ start: start.toISOString(), end: end.toISOString() });
+  }
+
+  function submit(event: SubmitEvent) {
+    event.preventDefault();
+    onApply();
   }
 </script>
 
-<form class="card filters stack" aria-label="Usage filters" onsubmit={onApply}>
+<form class="card filters stack" aria-label="Usage filters" onsubmit={submit}>
   <div class="presets" role="group" aria-label="Time range presets">
     {#each presets as preset (preset.label)}
-      <Button
-        small
-        onclick={async (event) => {
-          const form = event.currentTarget.form;
-          applyPreset(preset.hours, preset.granularity);
-          await tick();
-          form?.requestSubmit();
-        }}
-      >
+      <Button small onclick={() => applyPreset(preset.hours, preset.granularity)}>
         {preset.label}
       </Button>
     {/each}
