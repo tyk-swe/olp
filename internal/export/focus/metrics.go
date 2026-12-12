@@ -8,13 +8,23 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 
 	"github.com/tyk-swe/olp/internal/platform/metric"
+	"github.com/tyk-swe/olp/internal/usage/retention"
 )
 
-const pendingSQL = `SELECT sink_id::text, count(*) FROM olp.focus_datasets fd
+const pendingSQL = `WITH sinks AS (
+ SELECT id, CASE WHEN ` + enabledSinkSQL + ` THEN
+  GREATEST($1::date,COALESCE((settings->>'start_date')::date,(created_at AT TIME ZONE 'UTC')::date))
+ END AS first_day FROM olp.export_sinks
+), totals AS (
+ SELECT s.id, GREATEST($2::date-s.first_day+1,0)
+  - count(*) FILTER (WHERE fd.charge_date BETWEEN s.first_day AND $2::date) AS unclaimed,
+  count(fd.charge_date) FILTER (WHERE fd.last_error_code IS NOT NULL OR fd.delivered_at IS NULL
+   OR COALESCE(dd.version,0) IS DISTINCT FROM fd.dirty_version) AS pending
+ FROM sinks s LEFT JOIN olp.focus_datasets fd ON fd.sink_id=s.id AND fd.charge_date >= $1::date
  LEFT JOIN olp.focus_dirty_days dd ON dd.day=fd.charge_date
- WHERE ` + retainedDatasetSQL + ` AND (fd.last_error_code IS NOT NULL OR fd.delivered_at IS NULL
-  OR COALESCE(dd.version,0) IS DISTINCT FROM fd.dirty_version)
- GROUP BY sink_id`
+ GROUP BY s.id,s.first_day
+)
+SELECT id::text, unclaimed+pending FROM totals WHERE unclaimed+pending>0`
 
 var (
 	pendingDatasets   = metric.Gauge("olp_focus_pending_datasets", "FOCUS datasets awaiting delivery or restatement per sink.", "sink")
@@ -22,13 +32,29 @@ var (
 )
 
 func (w *Worker) Metrics(ctx context.Context) []prometheus.Metric {
-	samples := metric.Rows(ctx, w.Pool, pendingSQL, func(row pgx.CollectableRow) ([]prometheus.Metric, error) {
+	return append(w.pendingSamples(ctx), w.deliverySamples()...)
+}
+
+func (w *Worker) pendingSamples(ctx context.Context) []prometheus.Metric {
+	now := w.Now()
+	days, err := retention.RetentionDays(ctx, w.Pool)
+	if err != nil {
+		return nil
+	}
+	rows, err := w.Pool.Query(ctx, pendingSQL, firstRetainedDay(now, days), lastEligibleDay(now))
+	if err != nil {
+		return nil
+	}
+	samples, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (prometheus.Metric, error) {
 		var sink string
 		var n int64
 		err := row.Scan(&sink, &n)
-		return []prometheus.Metric{pendingDatasets.Sample(float64(n), sink)}, err
+		return pendingDatasets.Sample(float64(n), sink), err
 	})
-	return append(samples, w.deliverySamples()...)
+	if err != nil {
+		return nil
+	}
+	return samples
 }
 
 func (w *Worker) deliverySamples() []prometheus.Metric {
