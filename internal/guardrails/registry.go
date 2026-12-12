@@ -20,187 +20,24 @@ type Registry struct {
 }
 
 func (r *Registry) Validate() error {
-	if r == nil {
-		return nil
-	}
-	if len(r.Definitions) > 10000 || len(r.Policies) > 10000 || len(r.Attachments) > 10000 {
-		return errors.New("guardrail registry exceeds publication bounds")
-	}
-	if r.WindowBytes != 0 && (r.WindowBytes < 1 || r.WindowBytes > MaxWindowBytes) {
-		return errors.New("invalid guardrail stream window")
-	}
-	pluginModules := map[string]bool{}
-	for id, d := range r.Definitions {
-		if id != d.ID || !guardrail.ValidIdentifier(id) || !guardrail.ValidIdentifier(d.GuardrailID) || !guardrail.ValidIdentifier(d.ProjectID) {
-			return errors.New("invalid guardrail identity")
-		}
-		spec, err := ParseRevision(d)
-		if err != nil {
-			return err
-		}
-		if plugin, ok := spec.(PluginSpec); ok {
-			pluginModules[plugin.Version] = true
-			if len(pluginModules) > 16 {
-				return errors.New("at most 16 guardrail plugin modules can be pinned")
-			}
-		}
-	}
-	for id, p := range r.Policies {
-		if id != p.ID || !guardrail.ValidIdentifier(id) || !guardrail.ValidIdentifier(p.ProjectID) || len(p.Entries) > guardrail.MaxEntries {
-			return errors.New("invalid guardrail policy")
-		}
-		for _, e := range p.Entries {
-			d, ok := r.Definitions[e.RevisionID]
-			if !ok || d.ProjectID != p.ProjectID {
-				return errors.New("guardrail policy crosses a project boundary")
-			}
-		}
-		if _, err := Compile(p.Entries, r.Definitions); err != nil {
-			return err
-		}
-	}
-	seen := map[string]bool{}
-	for _, a := range r.Attachments {
-		if !guardrail.ValidIdentifier(a.ID) || seen[a.ID] || a.Order < 0 {
-			return errors.New("invalid guardrail attachment")
-		}
-		seen[a.ID] = true
-		p, ok := r.Policies[a.PolicyRevisionID]
-		if !ok {
-			return errors.New("guardrail attachment has no policy revision")
-		}
-		switch a.Scope {
-		case guardrail.InstallationScope:
-			if a.ScopeID != InstallationProject {
-				return errors.New("invalid installation attachment")
-			}
-		case guardrail.OrganizationScope:
-			if r.ProjectOrganizations[p.ProjectID] != a.ScopeID {
-				return errors.New("organization attachment crosses a project boundary")
-			}
-		case guardrail.ProjectScope:
-			if a.ScopeID != p.ProjectID {
-				return errors.New("project attachment crosses a project boundary")
-			}
-		case guardrail.RouteScope, guardrail.ToolsetScope, guardrail.KeyScope:
-			if !guardrail.ValidIdentifier(a.ScopeID) {
-				return errors.New("invalid attachment scope identity")
-			}
-		default:
-			return errors.New("invalid guardrail attachment scope")
-		}
-	}
-	return nil
+	_, err := r.Compile()
+	return err
+}
+
+func compareAttachments(x, y Attachment) int {
+	return cmp.Or(cmp.Compare(scopeRanks[x.Scope], scopeRanks[y.Scope]), cmp.Compare(x.Order, y.Order), strings.Compare(x.ID, y.ID))
 }
 
 var scopeRanks = map[guardrail.Scope]int{guardrail.InstallationScope: 0, guardrail.OrganizationScope: 1, guardrail.ProjectScope: 2, guardrail.RouteScope: 3, guardrail.ToolsetScope: 3, guardrail.KeyScope: 4}
 
-func (b Boundary) matches(a Attachment, organization string) bool {
-	switch a.Scope {
-	case guardrail.InstallationScope:
-		return true
-	case guardrail.OrganizationScope:
-		return a.ScopeID == organization
-	case guardrail.ProjectScope:
-		return a.ScopeID == b.ProjectID
-	case guardrail.RouteScope:
-		return a.ScopeID == b.RouteID
-	case guardrail.ToolsetScope:
-		return a.ScopeID == b.ToolsetID
-	case guardrail.KeyScope:
-		return a.ScopeID == b.KeyID
-	}
-	return false
-}
-
-// Entries only adds policies. There is deliberately no overriding or exclusion
-// operator with which a narrower scope could remove inherited safeguards.
 func (r *Registry) Entries(b Boundary) ([]Entry, error) {
-	resolved, err := r.resolve(b)
+	index, err := r.Compile()
 	if err != nil {
 		return nil, err
 	}
-	return slices.Collect(func(yield func(Entry) bool) {
-		for _, item := range resolved {
-			if !yield(item.entry) {
-				return
-			}
-		}
-	}), nil
+	return index.Entries(b)
 }
 
-func (r *Registry) resolve(b Boundary) ([]resolvedEntry, error) {
-	if r == nil {
-		return nil, nil
-	}
-	organization := r.ProjectOrganizations[b.ProjectID]
-	attachments := slices.SortedStableFunc(slices.Values(slices.DeleteFunc(slices.Clone(r.Attachments), func(a Attachment) bool { return !b.matches(a, organization) })), func(x, y Attachment) int {
-		return cmp.Or(cmp.Compare(scopeRanks[x.Scope], scopeRanks[y.Scope]), cmp.Compare(x.Order, y.Order), strings.Compare(x.ID, y.ID))
-	})
-	var entries []resolvedEntry
-	for _, a := range attachments {
-		p, ok := r.Policies[a.PolicyRevisionID]
-		if !ok {
-			return nil, errors.New("unresolved guardrail policy")
-		}
-		// Installation policies are deliberately global. Every narrower policy
-		// must belong to the request project, including key/route attachments.
-		if a.Scope != guardrail.InstallationScope && a.Scope != guardrail.OrganizationScope && p.ProjectID != b.ProjectID {
-			return nil, errors.New("guardrail attachment crosses request project")
-		}
-		origin := Placement{a.Scope, a.ScopeID, p.ProjectID, p.PolicyID, p.ID}
-		for _, entry := range p.Entries {
-			entries = append(entries, resolvedEntry{entry: entry, placement: origin})
-		}
-		if len(entries) > guardrail.MaxEntries {
-			return nil, errors.New("effective guardrails exceed entry bound")
-		}
-	}
-	return entries, nil
-}
-
-func (r *Registry) Engines(b Boundary) (map[string]*Engine, error) {
-	if r == nil {
-		return nil, nil
-	}
-	keys := slices.Collect(func(yield func(string) bool) {
-		if !yield("") {
-			return
-		}
-		for _, a := range r.Attachments {
-			if a.Scope == guardrail.KeyScope && r.Policies[a.PolicyRevisionID].ProjectID == b.ProjectID && !yield(a.ScopeID) {
-				return
-			}
-		}
-	})
-	engines := make(map[string]*Engine, len(keys))
-	for _, key := range keys {
-		entries, err := r.resolve(Boundary{ProjectID: b.ProjectID, RouteID: b.RouteID, ToolsetID: b.ToolsetID, KeyID: key})
-		if err != nil {
-			return nil, err
-		}
-		engine, err := compile(entries, r.Definitions)
-		if err != nil {
-			return nil, err
-		}
-		if engine != nil {
-			engines[key] = engine
-		}
-	}
-	return engines, nil
-}
-
-func (r *Registry) CompilePolicy(id string) (PolicyRevision, *Engine, error) {
-	if r == nil {
-		return PolicyRevision{}, nil, ErrSurface
-	}
-	p, ok := r.Policies[id]
-	if !ok {
-		return PolicyRevision{}, nil, ErrSurface
-	}
-	engine, err := Compile(p.Entries, r.Definitions)
-	return PolicyRevision{ID: p.ID, PolicyID: p.PolicyID, ProjectID: p.ProjectID, Name: p.Name, Revision: p.Revision, Entries: slices.Clone(p.Entries)}, engine, err
-}
 func (r *Registry) Window() int {
 	if r != nil && r.WindowBytes > 0 {
 		return r.WindowBytes

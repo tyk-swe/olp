@@ -10,11 +10,6 @@ type Placement struct {
 	ScopeID, ProjectID, PolicyID, PolicyRevisionID string
 }
 
-type resolvedEntry struct {
-	entry     Entry
-	placement Placement
-}
-
 type Compatibility struct {
 	TypedUnary, RetainsOutput, Uninspected, StreamTextRewriteUnavailable bool
 	TypeSafeInput                                                        bool
@@ -46,7 +41,7 @@ func (e *Engine) Preview(c Compatibility, visible func(Placement) bool) []Previe
 		return []PreviewEntry{}
 	}
 	entries := slices.Collect(func(yield func(compiledEntry) bool) {
-		for _, r := range e.entries {
+		for r := range e.all {
 			if visible(r.placement) && !yield(r) {
 				return
 			}

@@ -45,7 +45,7 @@ func (e *Engine) TypeSafePolicies() []TypeSafePolicy {
 		return nil
 	}
 	return slices.Collect(func(yield func(TypeSafePolicy) bool) {
-		for _, entry := range e.entries {
+		for entry := range e.all {
 			detector, ok := entry.detector.(typeSafeDetector)
 			if !ok || entry.entry.Phase != guardrail.Input || entry.entry.Monitor {
 				continue
@@ -58,12 +58,14 @@ func (e *Engine) TypeSafePolicies() []TypeSafePolicy {
 }
 
 func (e *Engine) OnlyTypeSafe() bool {
-	return e != nil && onlyTypeSafe(e.entries)
+	return e != nil && len(e.entries)+len(e.keyed) > 0 && !e.entriesWhere(notTypeSafe)
 }
 
 func onlyTypeSafe(entries []compiledEntry) bool {
-	return len(entries) > 0 && !slices.ContainsFunc(entries, func(entry compiledEntry) bool {
-		_, ok := entry.detector.(typeSafeDetector)
-		return !ok
-	})
+	return len(entries) > 0 && !slices.ContainsFunc(entries, notTypeSafe)
+}
+
+func notTypeSafe(entry compiledEntry) bool {
+	_, ok := entry.detector.(typeSafeDetector)
+	return !ok
 }

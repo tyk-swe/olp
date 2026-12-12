@@ -105,3 +105,45 @@ func TestStagedAttachmentsReplaceOnlyTheirSlot(t *testing.T) {
 		t.Fatal("staged attachments without a published registry were accepted")
 	}
 }
+
+func TestKeyPlacementsShareInheritedPolicyOrder(t *testing.T) {
+	r := &Registry{Definitions: map[string]Revision{}, Policies: map[string]PolicyRevision{}}
+	for _, id := range []string{"common", "first", "second", "other"} {
+		r.Definitions[id] = Revision{ID: id, GuardrailID: id, ProjectID: "p", Type: "builtin.keywords", Configuration: json.RawMessage(`{"words":["private"]}`), TimeoutMS: 100, OnError: guardrail.FailClosed}
+		r.Policies[id] = PolicyRevision{ID: id, PolicyID: id, ProjectID: "p", Entries: []Entry{{GuardrailID: id, RevisionID: id, Phase: guardrail.Input, Action: guardrail.Annotate}}}
+	}
+	r.Attachments = []Attachment{
+		{ID: "b", Scope: guardrail.KeyScope, ScopeID: "key", PolicyRevisionID: "second", Order: 1},
+		{ID: "c", Scope: guardrail.KeyScope, ScopeID: "other", PolicyRevisionID: "other"},
+		{ID: "a", Scope: guardrail.KeyScope, ScopeID: "key", PolicyRevisionID: "first"},
+		{ID: "d", Scope: guardrail.ProjectScope, ScopeID: "p", PolicyRevisionID: "common"},
+	}
+	index, err := r.Compile()
+	if err != nil {
+		t.Fatal(err)
+	}
+	boundary := Boundary{ProjectID: "p", RouteID: "r", KeyID: "key"}
+	engines, err := index.Engines(boundary)
+	if err != nil {
+		t.Fatal(err)
+	}
+	engine := engines.ForKey("key")
+	preview := engine.Preview(Compatibility{}, func(placement Placement) bool { return placement.ProjectID == "p" })
+	result, err := engine.Evaluate(t.Context(), Evaluation{Phase: guardrail.Input, Segments: []Segment{{ID: "s", Text: "private"}}}, nil)
+	entries, entriesErr := index.Entries(boundary)
+	if err != nil || entriesErr != nil || len(preview) != 3 || len(result.Decisions) != 3 || len(entries) != 3 {
+		t.Fatal(err, entriesErr, preview, result, entries)
+	}
+	for i, id := range []string{"common", "first", "second"} {
+		if preview[i].PolicyID != id || result.Decisions[i].GuardrailID != id || entries[i].GuardrailID != id || result.Decisions[i].Outcome != guardrail.Annotated {
+			t.Fatal(preview, result, entries)
+		}
+	}
+	if entries, err := index.Entries(Boundary{ProjectID: "foreign", KeyID: "key"}); err == nil {
+		t.Fatalf("resolved a cache fingerprint for a key in a different project: %v", entries)
+	}
+	other, err := index.Entries(Boundary{ProjectID: "p", KeyID: "other"})
+	if err != nil || len(other) != 2 || other[1].GuardrailID != "other" {
+		t.Fatal(other, err)
+	}
+}

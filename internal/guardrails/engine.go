@@ -42,19 +42,29 @@ type compiledEntry struct {
 type Observer func(context.Context) func(guardrail.Evidence, int64)
 
 type Engine struct {
-	entries []compiledEntry
-	observe Observer
+	entries, keyed []compiledEntry
+	observe        Observer
+}
+
+func (e *Engine) all(yield func(compiledEntry) bool) {
+	for _, entries := range [][]compiledEntry{e.entries, e.keyed} {
+		for _, entry := range entries {
+			if !yield(entry) {
+				return
+			}
+		}
+	}
 }
 
 func (e *Engine) ObservedBy(observe Observer) *Engine {
 	if e == nil {
 		return nil
 	}
-	return &Engine{entries: e.entries, observe: observe}
+	return &Engine{entries: e.entries, keyed: e.keyed, observe: observe}
 }
 
 func (e *Engine) HasCompression() bool {
-	return e != nil && slices.ContainsFunc(e.entries, func(entry compiledEntry) bool {
+	return e.entriesWhere(func(entry compiledEntry) bool {
 		return entry.entry.Phase == guardrail.Input && !entry.entry.Monitor && entry.kind.compresses
 	})
 }
@@ -68,7 +78,7 @@ func (r compiledEntry) bound(external Evaluator) compiledEntry {
 }
 
 func (e *Engine) entriesWhere(match func(compiledEntry) bool) bool {
-	return e != nil && slices.ContainsFunc(e.entries, match)
+	return e != nil && (slices.ContainsFunc(e.entries, match) || slices.ContainsFunc(e.keyed, match))
 }
 
 // Bind returns an engine whose external entries evaluate through external.
@@ -78,7 +88,7 @@ func (e *Engine) Bind(external Evaluator) *Engine {
 		return e
 	}
 	return &Engine{observe: e.observe, entries: slices.Collect(func(yield func(compiledEntry) bool) {
-		for _, r := range e.entries {
+		for r := range e.all {
 			if !yield(r.bound(external)) {
 				return
 			}
@@ -93,8 +103,8 @@ func (e *Engine) WithoutModelGuardrails() *Engine {
 	if e == nil {
 		return nil
 	}
-	entries := make([]compiledEntry, 0, len(e.entries))
-	for _, entry := range e.entries {
+	entries := make([]compiledEntry, 0, len(e.entries)+len(e.keyed))
+	for entry := range e.all {
 		if !entry.kind.model {
 			entries = append(entries, entry)
 		}
@@ -102,7 +112,7 @@ func (e *Engine) WithoutModelGuardrails() *Engine {
 	if len(entries) == 0 {
 		return nil
 	}
-	if len(entries) == len(e.entries) {
+	if len(entries) == len(e.entries)+len(e.keyed) {
 		return e
 	}
 	return &Engine{entries: entries, observe: e.observe}
@@ -111,25 +121,34 @@ func (e *Engine) WithoutModelGuardrails() *Engine {
 // Compile copies configuration before compiling it. No live management object
 // or PostgreSQL handle is reachable from a compiled engine.
 func Compile(entries []Entry, definitions map[string]Revision) (*Engine, error) {
-	return compile(slices.Collect(func(yield func(resolvedEntry) bool) {
-		for _, entry := range entries {
-			if !yield(resolvedEntry{entry: entry}) {
-				return
-			}
-		}
-	}), definitions)
+	return compile(entries, definitions, make(map[string]compiledDefinition))
 }
 
-func compile(entries []resolvedEntry, definitions map[string]Revision) (*Engine, error) {
+type compiledDefinition struct {
+	revision Revision
+	kind     kind
+	detector detector
+}
+
+func compileDefinition(d Revision) (compiledDefinition, Spec, error) {
+	owned := d
+	owned.Configuration = slices.Clone(d.Configuration)
+	k, spec, err := parse(owned)
+	if err != nil {
+		return compiledDefinition{}, nil, err
+	}
+	return compiledDefinition{owned, k, detectorOf(owned, spec)}, spec, nil
+}
+
+func compile(entries []Entry, definitions map[string]Revision, compiled map[string]compiledDefinition) (*Engine, error) {
 	if len(entries) == 0 {
 		return nil, nil
 	}
 	if len(entries) > guardrail.MaxEntries {
 		return nil, errors.New("too many effective guardrails")
 	}
-	e := &Engine{}
-	for _, item := range entries {
-		entry := item.entry
+	e := &Engine{entries: make([]compiledEntry, 0, len(entries))}
+	for _, entry := range entries {
 		d, ok := definitions[entry.RevisionID]
 		if !ok || d.ID != entry.RevisionID || d.GuardrailID != entry.GuardrailID || !entry.Phase.Valid() || !entry.Action.Valid() {
 			return nil, errors.New("invalid guardrail revision or policy entry")
@@ -140,18 +159,23 @@ func compile(entries []resolvedEntry, definitions map[string]Revision) (*Engine,
 		if entry.Action == guardrail.Redact && entry.Phase == guardrail.InputParallel && !entry.Monitor {
 			return nil, errors.New("parallel input cannot transform a dispatched request")
 		}
-		d.Configuration = slices.Clone(d.Configuration)
-		k, spec, err := parse(d)
-		if err != nil {
-			return nil, err
+		def, found := compiled[d.ID]
+		if !found {
+			parsed, _, err := compileDefinition(d)
+			if err != nil {
+				return nil, err
+			}
+			compiled[d.ID] = parsed
+			def = parsed
 		}
+		k := def.kind
 		if !k.supports(entry.Phase) {
 			return nil, errors.New("this vendor does not support the configured phase")
 		}
 		if !entry.Monitor && (entry.Action == guardrail.Redact || entry.Action == guardrail.Mask) && !k.transforms {
 			return nil, errors.New("this detector does not supply transformation spans")
 		}
-		e.entries = append(e.entries, compiledEntry{item.placement, entry, d, k, detectorOf(d, spec)})
+		e.entries = append(e.entries, compiledEntry{entry: entry, definition: def.revision, kind: k, detector: def.detector})
 	}
 	return e, nil
 }
@@ -172,7 +196,7 @@ func (e *Engine) Unavailable(phases ...guardrail.Phase) (Result, error) {
 	var result Result
 	var err error
 	if e != nil {
-		for _, r := range e.entries {
+		for r := range e.all {
 			if len(phases) > 0 && !slices.Contains(phases, r.entry.Phase) {
 				continue
 			}
@@ -192,7 +216,7 @@ func (e *Engine) ValidateRoute(strict bool, deadlineMS int64) error {
 	if e == nil {
 		return nil
 	}
-	for _, r := range e.entries {
+	for r := range e.all {
 		if strict && !r.entry.Monitor && (r.entry.Action == guardrail.Redact || r.entry.Action == guardrail.Mask) {
 			return errors.New("strict routes cannot redact or mask")
 		}
@@ -299,7 +323,7 @@ func (e *Engine) Evaluate(ctx context.Context, request Evaluation, masks *Maskin
 	if err := ValidateSegments(request.Segments); err != nil {
 		return result, err
 	}
-	for _, r := range e.entries {
+	for r := range e.all {
 		if r.entry.Phase != request.Phase {
 			continue
 		}
