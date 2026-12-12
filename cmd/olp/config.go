@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"math"
 	"net/netip"
 	"net/url"
 	"os"
@@ -475,7 +476,7 @@ func (c TelemetryConfig) Validate() error {
 	if c.TraceKeepSlowerThan < 0 {
 		return errors.New("OLP_TRACE_KEEP_SLOWER_THAN cannot be negative")
 	}
-	if c.TraceSampleRatio < 0 || c.TraceSampleRatio > 1 {
+	if math.IsNaN(c.TraceSampleRatio) || c.TraceSampleRatio < 0 || c.TraceSampleRatio > 1 {
 		return errors.New("OLP_TRACE_SAMPLE_RATIO must be between 0.0 and 1.0")
 	}
 	if c.MetricsSeriesCap < 64 || c.MetricsSeriesCap > 1000000 {

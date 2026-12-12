@@ -51,6 +51,23 @@ func TestCommandFlagsPreserveValuesWithoutReadingConfigurationEnvironment(t *tes
 	}
 }
 
+func TestParseRejectsNaNTraceSampleRatio(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		args  []string
+		ratio string
+	}{
+		{[]string{"control", "--trace-sample-ratio=NaN"}, ""},
+		{[]string{"control"}, "NaN"},
+	} {
+		env := map[string]string{"OLP_DATABASE_URL": "postgres://localhost/test", "OLP_TRACE_SAMPLE_RATIO": tc.ratio}
+		_, err := Parse(tc.args, func(name string) string { return env[name] }, io.Discard)
+		if err == nil || !strings.Contains(err.Error(), "OLP_TRACE_SAMPLE_RATIO") {
+			t.Errorf("Parse(%v) error = %v, want trace sample ratio error", tc.args, err)
+		}
+	}
+}
+
 func TestParseReportsFullUsageAndEnvParseDetails(t *testing.T) {
 	t.Parallel()
 	_, err := Parse(nil, func(string) string { return "" }, io.Discard)
