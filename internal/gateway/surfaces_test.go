@@ -671,6 +671,48 @@ func TestSurfaceRefusalsGolden(t *testing.T) {
 	golden.Check(t, surfaceGolden, cases)
 }
 
+func TestGeminiEmbeddingsUseGeminiCapability(t *testing.T) {
+	for _, tc := range []struct {
+		action, profile, body, result string
+	}{
+		{"embedContent", "gemini-generation", `{"content":{"parts":[{"text":"hello"}]}}`, `{"embedding":{"values":[0.5]}}`},
+		{"batchEmbedContents", "gemini-batch-embeddings", `{"requests":[{"content":{"parts":[{"text":"hello"}]}}]}`, `{"embeddings":[{"values":[0.5]}]}`},
+	} {
+		t.Run(tc.action, func(t *testing.T) {
+			t.Parallel()
+			h := newSurfaceHarness(t, false)
+			h.republish(func(s *routing.Snapshot, a, _ routing.Provider) {
+				route := s.Routes[routeSlug]
+				route.Operations = []string{"embeddings"}
+				route.Fidelity = routing.RouteFidelity{Mode: routing.FidelityStrict}
+				route.Targets = route.Targets[:1]
+				s.Routes[routeSlug] = route
+				a.Kind, a.VendorID = connectors.KindGemini, "google"
+				a.ProfileID, a.ProfileRevision = tc.profile, connectors.ProfileRevision
+				a.Capabilities = []routing.Capability{{Model: modelA, Operation: "embeddings", Surface: "gemini", Mode: "unary"}}
+				s.Providers[a.ID] = a
+			})
+			h.mock.answer("a", func(w http.ResponseWriter, r *http.Request) {
+				if want := "/a/v1/models/" + modelA + ":" + tc.action; r.URL.Path != want {
+					t.Errorf("upstream path = %q, want %q", r.URL.Path, want)
+				}
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = io.WriteString(w, tc.result)
+			})
+			path := "/gemini/v1beta/models/" + routeSlug + ":" + tc.action
+			response := h.do(t.Context(), http.MethodPost, path, fullKey, []byte(tc.body), nil)
+			defer func() { _ = response.Body.Close() }()
+			got := h.record(t, response)
+			if got.Status != http.StatusOK || got.Upstream != 1 {
+				t.Fatalf("status %d, upstream calls %d, body %s", got.Status, got.Upstream, got.Body)
+			}
+			if len(got.Envelopes) != 1 || got.Envelopes[0].Surface != "gemini" {
+				t.Fatalf("expected one Gemini envelope, got %+v", got.Envelopes)
+			}
+		})
+	}
+}
+
 func TestGeminiBatchGenerateContentDisabledWithoutStoreOrSpool(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
