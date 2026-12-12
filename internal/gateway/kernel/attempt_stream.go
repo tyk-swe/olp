@@ -83,7 +83,7 @@ func (run attemptRun) stream(sent attemptSent, clock attemptClock) (attemptReply
 	if err != nil {
 		return attemptReply{fact: sent.fact}, ended(classPolicy, &AttemptFailure{policyCode: fault.Guardrail(err).Code, overall: true, noRetry: true}), nil
 	}
-	stream := &attemptStream{attemptRun: run, sent: sent, clock: clock, guarded: guarded, response: run.server.responseBinding(x, &sent.fact)}
+	stream := &attemptStream{attemptRun: run, sent: sent, clock: clock, guarded: guarded, response: run.server.settle.responseBinding(x, &sent.fact)}
 	completion, seen, err := stream.relay()
 	if guarded != nil {
 		flushed, flushErr := stream.flushGuarded(seen, err)

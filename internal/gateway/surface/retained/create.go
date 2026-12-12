@@ -44,7 +44,7 @@ func (q retainedRequest) create() {
 		q.reply.fail(err)
 		return
 	}
-	pin, err := s.kernel.SelectBoundPinSurface(q.r.Context(), q.x, route, e.Operation, e.Surface, "unary", kernel.ResourceDemand(q.x), bound, func(provider *routing.Provider, model string) bool {
+	pin, err := s.kernel.Retained.SelectBoundPinSurface(q.r.Context(), q.x, route, e.Operation, e.Surface, "unary", kernel.ResourceDemand(q.x), bound, func(provider *routing.Provider, model string) bool {
 		return provider.CredentialSource != "caller" && provider.Connector().Supports(e.Operation, e.Surface, "unary") && provider.Supports(model, e.Operation, e.Surface, "unary")
 	}, qualifiers...)
 	end.pin = pin
@@ -57,9 +57,9 @@ func (q retainedRequest) create() {
 		q.reply.fail(err)
 		return
 	}
-	ctx, cancel := s.kernel.StateDeadline(q.r.Context(), route)
+	ctx, cancel := s.kernel.Retained.StateDeadline(q.r.Context(), route)
 	defer cancel()
-	if err := s.kernel.AdmitRetainedRequest(ctx, q.x, q.authority, pin, route, q.metersWork()); err != nil {
+	if err := s.kernel.Retained.AdmitRetainedRequest(ctx, q.x, q.authority, pin, route, q.metersWork()); err != nil {
 		q.reply.fail(err)
 		return
 	}

@@ -47,9 +47,9 @@ func (t liveTurn) recordFailure(e *fault.Error) {
 }
 
 func (s liveSurface) live(w http.ResponseWriter, r *http.Request) {
-	x := s.kernel.SessionCall(w, r, wire.GeminiLive, "realtime")
+	x := s.kernel.Entry.SessionCall(w, r, wire.GeminiLive, "realtime")
 	end := &liveEnd{status: http.StatusInternalServerError}
-	defer func() { s.kernel.Finish(x, end.out, end.status) }()
+	defer func() { s.kernel.Settle.Finish(x, end.out, end.status) }()
 	fail := func(e *fault.Error) {
 		x.Failure, end.status = e, e.Status
 		fault.WriteSurfaceError(w, e, "gemini")
@@ -59,7 +59,7 @@ func (s liveSurface) live(w http.ResponseWriter, r *http.Request) {
 		UpgradeRequired: "Gemini Live requires a WebSocket upgrade.",
 		UpgradeFailed:   "The Live WebSocket upgrade failed.",
 	}
-	handshake.ServeSession(r, s.kernel.Gate, s.kernel.BrowserOriginAllowed, fail, func() {
+	handshake.ServeSession(r, s.kernel.Gate, s.kernel.Entry.BrowserOriginAllowed, fail, func() {
 		authority, token, e := s.admitLiveCaller(x, r)
 		if e != nil {
 			fail(e)
@@ -81,11 +81,11 @@ func (t liveTurn) run(ctx context.Context, cancel context.CancelFunc, client *we
 		return
 	}
 	t.x.SessionEstimate()
-	if e := t.kernel.ReserveState(ctx, t.x, t.authority, liveSession); e != nil {
+	if e := t.kernel.Retained.ReserveState(ctx, t.x, t.authority, liveSession); e != nil {
 		t.recordFailure(duplex.FailClose(client, duplex.PolicyClose(e, "admission refused")))
 		return
 	}
-	defer func() { t.kernel.SettleSession(t.r.Context(), t.x, t.end.pin) }()
+	defer func() { t.kernel.Sessions.SettleSession(t.r.Context(), t.x, t.end.pin) }()
 	pin, ce := t.pinAndReserve(ctx, route)
 	if ce != nil {
 		t.recordFailure(duplex.FailClose(client, ce))
@@ -93,7 +93,7 @@ func (t liveTurn) run(ctx context.Context, cancel context.CancelFunc, client *we
 	}
 	upstream, ce := t.dispatchSetup(ctx, cancel, client, pin, setup, limit)
 	if upstream != nil {
-		defer t.kernel.EndRelay(t.x)
+		defer t.kernel.Sessions.EndRelay(t.x)
 		defer duplex.CloseNormally(upstream)
 	}
 	if ce != nil {
@@ -113,7 +113,7 @@ func (s liveSurface) admitLiveCaller(x *kernel.Call, r *http.Request) (keyauthor
 	if e != nil {
 		return keyauthority.Authority{}, "", e
 	}
-	s.kernel.BindAuthority(x, authority)
+	s.kernel.Entry.BindAuthority(x, authority)
 	if e := x.NoteAttribution(r, authority); e != nil {
 		return keyauthority.Authority{}, "", e
 	}
@@ -158,17 +158,17 @@ func (t liveTurn) readSetup(ctx context.Context, client *websocket.Conn) (gemini
 }
 
 func (t liveTurn) pinAndReserve(ctx context.Context, route *routing.Route) (*kernel.Pin, *duplex.CloseError) {
-	p, e := t.kernel.SelectPinSurface(ctx, t.x, route, "realtime", "gemini", "realtime", func(provider *routing.Provider, model string) bool {
+	p, e := t.kernel.Retained.SelectPinSurface(ctx, t.x, route, "realtime", "gemini", "realtime", func(provider *routing.Provider, model string) bool {
 		return provider.ProfileID == "gemini-live" && provider.Connector().Supports("realtime", "gemini", "realtime") && provider.Supports(model, "realtime", "gemini", "realtime")
 	})
 	t.end.pin = p
 	if e != nil {
 		return p, duplex.PolicyClose(e, "provider unavailable")
 	}
-	if e := t.kernel.UnboundedPinLimits(t.x.AdmissionAuthority(t.x.Authority()), p, route); e != nil {
+	if e := t.kernel.Services.UnboundedPinLimits(t.x.AdmissionAuthority(t.x.Authority()), p, route); e != nil {
 		return p, duplex.PolicyClose(e, "unbounded work cannot enforce budgets")
 	}
-	if e := t.kernel.ReserveSessionCost(ctx, t.x, t.x.Authority(), p, liveSession); e != nil {
+	if e := t.kernel.Plan.ReserveSessionCost(ctx, t.x, t.x.Authority(), p, liveSession); e != nil {
 		return p, duplex.PolicyClose(e, "admission refused")
 	}
 	return p, nil
@@ -187,7 +187,7 @@ func (t liveTurn) dispatchSetup(ctx context.Context, cancel context.CancelFunc, 
 		return nil, duplex.PolicyClose(fault.InvalidRequest("invalid_live_setup", "Gemini Live setup could not be bound.", nil), "invalid setup")
 	}
 	dialTimer := time.AfterFunc(p.Timeout(), cancel)
-	upstream, e := t.kernel.RealtimeDial(ctx, t.x, p, endpoint)
+	upstream, e := t.kernel.Sessions.RealtimeDial(ctx, t.x, p, endpoint)
 	dialTimer.Stop()
 	if e != nil {
 		return nil, &duplex.CloseError{Fault: e, Code: websocket.StatusInternalError, Reason: "provider unavailable"}

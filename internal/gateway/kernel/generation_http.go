@@ -7,7 +7,7 @@ import (
 	"github.com/tyk-swe/olp/internal/resources"
 )
 
-func (s *Server) pendingGeneration(x *Call, fact *events.AttemptFact) (*events.Deferred, json.RawMessage, error) {
+func (s *Settlement) pendingGeneration(x *Call, fact *events.AttemptFact) (*events.Deferred, json.RawMessage, error) {
 	current := *fact
 	if decisions, active := x.guard.DuringAttempt(); active {
 		current.GuardrailDecisions = decisions
@@ -26,7 +26,7 @@ func (s *Server) pendingGeneration(x *Call, fact *events.AttemptFact) (*events.D
 	}, current)
 }
 
-func (s *Server) PendingGenerationUsage(x *Call, fact *events.AttemptFact, metadata map[string]json.RawMessage) bool {
+func (s *Settlement) PendingGenerationUsage(x *Call, fact *events.AttemptFact, metadata map[string]json.RawMessage) bool {
 	pending, encoded, err := s.pendingGeneration(x, fact)
 	if err != nil {
 		return false

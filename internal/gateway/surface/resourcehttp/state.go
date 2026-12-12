@@ -30,7 +30,7 @@ func (s *Service) ResolveStateResource(ctx context.Context, x *kernel.Call, key 
 	if err != nil {
 		return ResourceTarget{}, err
 	}
-	pin, route, err := s.kernel.ResolveResource(ctx, x, key, resource, "batch", use)
+	pin, route, err := s.kernel.Retained.ResolveResource(ctx, x, key, resource, "batch", use)
 	if err != nil {
 		return ResourceTarget{}, err
 	}
@@ -52,31 +52,31 @@ func (s *Service) ServeResource(
 	defer s.kernel.Gate.Release(r.Context())
 	target, err := resolve(r.Context(), x, key)
 	if err != nil {
-		s.kernel.Refuse(x, w, err)
+		s.kernel.Entry.Refuse(x, w, err)
 		return
 	}
 	s.RunResource(r.Context(), x, key, target, func(ctx context.Context) {
 		if err := op(ctx, x, key, target); err != nil {
-			s.kernel.Refuse(x, w, err)
+			s.kernel.Entry.Refuse(x, w, err)
 		}
 	}, func(err *fault.Error) {
-		s.kernel.Refuse(x, w, err)
+		s.kernel.Entry.Refuse(x, w, err)
 	})
 }
 
 func (s *Service) RunResource(ctx context.Context, x *kernel.Call, key authority.Authority, target ResourceTarget, op func(context.Context), refuse func(*fault.Error)) {
 	x.Route = target.Route
-	ctx, cancel := s.kernel.StateDeadline(ctx, target.Route)
+	ctx, cancel := s.kernel.Retained.StateDeadline(ctx, target.Route)
 	defer cancel()
 	if target.Retained {
-		defer s.kernel.SettlePinnedAdmission(ctx, x, target.Pin)
-		if err := s.kernel.AdmitRetainedRequest(ctx, x, key, target.Pin, target.Route, false); err != nil {
+		defer s.kernel.Settle.SettlePinnedAdmission(ctx, x, target.Pin)
+		if err := s.kernel.Retained.AdmitRetainedRequest(ctx, x, key, target.Pin, target.Route, false); err != nil {
 			refuse(err)
 			return
 		}
 	} else {
-		defer s.kernel.ResourceSettle(ctx, x, target.Pin)
-		if err := s.kernel.ReserveStateAndSlot(ctx, x, key, target.Pin, target.Route); err != nil {
+		defer s.kernel.Settle.ResourceSettle(ctx, x, target.Pin)
+		if err := s.kernel.Retained.ReserveStateAndSlot(ctx, x, key, target.Pin, target.Route); err != nil {
 			refuse(err)
 			return
 		}
@@ -115,7 +115,7 @@ func (s *Service) NativeStateRoute(x *kernel.Call, authority authority.Authority
 }
 
 func (s *Service) NativeStatePin(ctx context.Context, x *kernel.Call, route *routing.Route, surface string) (*kernel.Pin, *fault.Error) {
-	return s.kernel.SelectPinSurface(ctx, x, route, "batch", surface, "unary", func(p *routing.Provider, model string) bool {
+	return s.kernel.Retained.SelectPinSurface(ctx, x, route, "batch", surface, "unary", func(p *routing.Provider, model string) bool {
 		return supportsBatch(p, model, surface)
 	})
 }

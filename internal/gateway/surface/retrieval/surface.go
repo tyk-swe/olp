@@ -45,7 +45,7 @@ type turnEnd struct {
 }
 
 func (s surface) begin(w http.ResponseWriter, r *http.Request) (turn, bool) {
-	x, authority, admitted := s.kernel.EnterRetained(w, r, wire.File, false, "retrieval", pinned.Operation{Use: pinned.RetainedNewWork, Metered: true})
+	x, authority, admitted := s.kernel.Entry.EnterRetained(w, r, wire.File, false, "retrieval", pinned.Operation{Use: pinned.RetainedNewWork, Metered: true})
 	if !admitted {
 		return turn{}, false
 	}

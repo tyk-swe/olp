@@ -662,7 +662,7 @@ func TestStrictPreparationKeepsTargetsAndSourcesSeparate(t *testing.T) {
 				if native {
 					body = []byte(fmt.Sprintf(`{"model":%q,"input":%q}`, routeSlug, text))
 					if x.unary == nil {
-						selected, err := h.gateway.selectUnary(x, wire.Embeddings, "", body, "", "")
+						selected, err := h.gateway.Inference.selectUnary(x, wire.Embeddings, "", body, "", "")
 						if err != nil || !selected {
 							t.Fatalf("select operation = %t, error = %v", selected, err)
 						}
@@ -924,13 +924,13 @@ func TestConcurrentTerminalPathsRecordOneOutcome(t *testing.T) {
 	h := newHarness(t, Config{})
 	request := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil)
 	request.Header.Set("X-Request-Id", "caller-reference")
-	x := h.gateway.SessionCall(httptest.NewRecorder(), request, wire.Chat, "streaming")
+	x := h.gateway.Entry.SessionCall(httptest.NewRecorder(), request, wire.Chat, "streaming")
 	var endings sync.WaitGroup
 	for range 8 {
-		endings.Go(func() { h.gateway.Finish(x, &Outcome{Cancelled: true, Committed: true}, http.StatusOK) })
+		endings.Go(func() { h.gateway.Settle.Finish(x, &Outcome{Cancelled: true, Committed: true}, http.StatusOK) })
 	}
 	endings.Wait()
-	h.gateway.Finish(x, &Outcome{}, http.StatusOK)
+	h.gateway.Settle.Finish(x, &Outcome{}, http.StatusOK)
 	got := h.sink.await(t, 1)
 	if len(got) != 1 || got[0].Outcome != "cancelled" || !got[0].Committed || got[0].Status != 0 || got[0].RequestID != "caller-reference" || got[0].AccountingID == "" || got[0].AccountingID == got[0].RequestID {
 		t.Fatalf("terminal accounting lost commitment or recorded a second outcome: %+v", got)

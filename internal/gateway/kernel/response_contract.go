@@ -28,7 +28,7 @@ func (x *Call) responseIdentity(fact *events.AttemptFact) resources.NativeIdenti
 		CredentialID: credential}
 }
 
-func (s *Server) responseBinding(x *Call, fact *events.AttemptFact) *refs.Response {
+func (s *Settlement) responseBinding(x *Call, fact *events.AttemptFact) *refs.Response {
 	if !x.providerState {
 		return nil
 	}
@@ -53,7 +53,7 @@ func (x *Call) bindResponseUsage(response *refs.Response, fact *events.AttemptFa
 	}
 }
 
-func (s *Server) mapStoredResponse(ctx context.Context, x *Call, body []byte) ([]byte, *fault.Error) {
+func (s *Settlement) mapStoredResponse(ctx context.Context, x *Call, body []byte) ([]byte, *fault.Error) {
 	fact := x.LastAttemptFact()
 	if fact == nil {
 		return body, nil

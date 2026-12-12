@@ -53,18 +53,18 @@ func (s surface) serveMedia(ctx context.Context, w http.ResponseWriter, x *kerne
 	defer s.cleanupUploads(request)
 	configureMediaCall(x, request, sized)
 	if e := s.prepareMedia(ctx, x, authority, request); e != nil {
-		s.kernel.Refuse(x, w, e)
+		s.kernel.Entry.Refuse(x, w, e)
 		return
 	}
 	ctx, cancel := x.RouteContext(ctx)
 	defer cancel()
-	if e := s.kernel.ReserveRouteKey(ctx, x, authority); e != nil {
-		s.kernel.Refuse(x, w, e)
+	if e := s.kernel.Entry.ReserveRouteKey(ctx, x, authority); e != nil {
+		s.kernel.Entry.Refuse(x, w, e)
 		return
 	}
-	defer s.kernel.SettleAdmission(ctx, x)
+	defer s.kernel.Settle.SettleAdmission(ctx, x)
 
-	attempted := kernel.RunAttempts(ctx, s.kernel, x, kernel.AttemptAdapter[*transport.Result]{
+	attempted := kernel.RunAttempts(ctx, s.kernel.Execute, x, kernel.AttemptAdapter[*transport.Result]{
 		Demand: func(routing.Attempt, *routing.Provider) quota.TokenDemand {
 			return quota.CombinedDemand(x.Estimate())
 		},
@@ -76,19 +76,19 @@ func (s surface) serveMedia(ctx context.Context, w http.ResponseWriter, x *kerne
 		deadline, _ := ctx.Deadline()
 		writer := fault.StreamWriter{W: w, Family: x.Family(), Committed: attempted.Committed, SSEErrorDeadline: deadline}
 		status := writer.Finish(attempted.Err, attempted.Cancelled)
-		s.kernel.Finish(x, &kernel.Outcome{Err: attempted.Err, Committed: attempted.Committed, Cancelled: attempted.Cancelled}, status)
+		s.kernel.Settle.Finish(x, &kernel.Outcome{Err: attempted.Err, Committed: attempted.Committed, Cancelled: attempted.Cancelled}, status)
 		return
 	}
 	if _, isEvents := attempted.Result.Payload.(transport.Events); isEvents {
-		s.kernel.Finish(x, &kernel.Outcome{Committed: attempted.Committed}, http.StatusOK)
+		s.kernel.Settle.Finish(x, &kernel.Outcome{Committed: attempted.Committed}, http.StatusOK)
 		return
 	}
 	delivered := s.writeMediaResult(w, x, request, attempted.Result, http.StatusOK, "")
-	s.kernel.Finish(x, &delivered.outcome, delivered.status)
+	s.kernel.Settle.Finish(x, &delivered.outcome, delivered.status)
 }
 
 func (s surface) prepareMedia(ctx context.Context, x *kernel.Call, authority keyauthority.Authority, request *media.Request) *fault.Error {
-	return s.kernel.PlanSurfaceRoute(ctx, x, authority, request.Route(), request.Op() == media.OpVideoCreate, func(ctx context.Context, x *kernel.Call) *fault.Error {
+	return s.kernel.Plan.PlanSurfaceRoute(ctx, x, authority, request.Route(), request.Op() == media.OpVideoCreate, func(ctx context.Context, x *kernel.Call) *fault.Error {
 		return s.planMedia(ctx, x, request)
 	})
 }
@@ -99,7 +99,7 @@ func (s surface) planMedia(ctx context.Context, x *kernel.Call, request *media.R
 			return e
 		}
 	}
-	if e := s.kernel.CheckRouteFidelity(ctx, x.Route); e != nil {
+	if e := s.kernel.Plan.CheckRouteFidelity(ctx, x.Route); e != nil {
 		return e
 	}
 	snapshot := x.Snapshot()
@@ -113,7 +113,7 @@ func (s surface) planMedia(ctx context.Context, x *kernel.Call, request *media.R
 	if video && !videoLifecycle(func(op string) bool { return slices.Contains(route.Operations, op) }) {
 		return fault.InvalidRequest("invalid_request", "The model `"+route.Slug+"` does not allow video lifecycle operations.", nil)
 	}
-	return s.kernel.SelectSurfacePlan(ctx, x, kernel.SurfacePlanRequest{
+	return s.kernel.Plan.SelectSurfacePlan(ctx, x, kernel.SurfacePlanRequest{
 		Operation:  string(request.Op()),
 		Surface:    "openai",
 		Mode:       x.Mode(),

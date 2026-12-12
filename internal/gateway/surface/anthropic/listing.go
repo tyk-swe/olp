@@ -28,7 +28,7 @@ func (s surface) listResources(w http.ResponseWriter, r *http.Request, kind stri
 	defer s.kernel.Gate.Release(r.Context())
 	limit, before, cursor, err := listCursor(r.URL.Query(), kind)
 	if err != nil {
-		s.kernel.Refuse(x, w, err)
+		s.kernel.Entry.Refuse(x, w, err)
 		return
 	}
 	ctx := r.Context()
@@ -65,11 +65,11 @@ func (s surface) listResources(w http.ResponseWriter, r *http.Request, kind stri
 		}
 	}
 	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-		s.kernel.Refuse(x, w, fault.ServerError(http.StatusGatewayTimeout, "gateway_timeout", "The resource list could not be read within the deadline."))
+		s.kernel.Entry.Refuse(x, w, fault.ServerError(http.StatusGatewayTimeout, "gateway_timeout", "The resource list could not be read within the deadline."))
 		return
 	}
 	if listErr != nil {
-		s.kernel.Refuse(x, w, listErr)
+		s.kernel.Entry.Refuse(x, w, listErr)
 		return
 	}
 	if backwards {
@@ -79,12 +79,12 @@ func (s surface) listResources(w http.ResponseWriter, r *http.Request, kind stri
 	for _, row := range rows {
 		object, err := s.resourceObject(row, kind, r)
 		if err != nil {
-			s.kernel.Refuse(x, w, fault.ServerError(http.StatusServiceUnavailable, "provider_resource_unavailable", "A resource could not be projected."))
+			s.kernel.Entry.Refuse(x, w, fault.ServerError(http.StatusServiceUnavailable, "provider_resource_unavailable", "A resource could not be projected."))
 			return
 		}
 		items, ids = append(items, object), append(ids, row.ID)
 	}
-	s.kernel.WriteStateJSON(w, x, listBody(items, ids, continuation, backwards))
+	s.kernel.Settle.WriteStateJSON(w, x, listBody(items, ids, continuation, backwards))
 }
 
 func listBody(items []json.RawMessage, ids []string, continuation string, backwards bool) []byte {
@@ -111,7 +111,7 @@ func (s surface) resourceObject(res *resources.Resource, kind string, r *http.Re
 	fields["id"] = kernel.MustJSON(res.ID)
 	if kind == resources.KindAnthropicBatch {
 		if raw, ok := fields["results_url"]; ok && string(raw) != "null" {
-			fields["results_url"] = kernel.MustJSON(s.kernel.GatewayOrigin(r) + "/anthropic/v1/messages/batches/" + url.PathEscape(res.ID) + "/results")
+			fields["results_url"] = kernel.MustJSON(s.kernel.Entry.GatewayOrigin(r) + "/anthropic/v1/messages/batches/" + url.PathEscape(res.ID) + "/results")
 		}
 		return json.Marshal(fields)
 	}

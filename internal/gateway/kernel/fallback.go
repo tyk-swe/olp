@@ -42,7 +42,7 @@ func (x *Call) named() *routing.Route {
 
 // planNamed plans the primary route. A route that cannot plan any attempt for
 // a reason one of its fallbacks names moves the request on before dispatch.
-func (s *Server) planNamed(ctx context.Context, x *Call) *fault.Error {
+func (s *Planner) planNamed(ctx context.Context, x *Call) *fault.Error {
 	ctx, cancel := x.RouteContext(ctx)
 	defer cancel()
 	e := s.replan(ctx, x)
@@ -67,7 +67,7 @@ func (x *Call) RouteContext(ctx context.Context) (context.Context, context.Cance
 }
 
 // replan plans x.route with the request's own planner.
-func (s *Server) replan(ctx context.Context, x *Call) *fault.Error {
+func (s *Planner) replan(ctx context.Context, x *Call) *fault.Error {
 	x.planConditions = nil
 	if e := x.CheckBody(x.Route); e != nil {
 		return e
@@ -81,7 +81,7 @@ func (s *Server) replan(ctx context.Context, x *Call) *fault.Error {
 	return s.planInference(ctx, x)
 }
 
-func (s *Server) PlanSurfaceRoute(ctx context.Context, x *Call, authority keyauthority.Authority, slug string, fixed bool, plan func(context.Context, *Call) *fault.Error) *fault.Error {
+func (s *Planner) PlanSurfaceRoute(ctx context.Context, x *Call, authority keyauthority.Authority, slug string, fixed bool, plan func(context.Context, *Call) *fault.Error) *fault.Error {
 	route, ok := x.Snapshot().FindRoute(slug)
 	if !ok {
 		return fault.ModelNotFound(slug)
@@ -121,7 +121,7 @@ func (x *Call) adoptPlan(plan routing.Plan) {
 
 // delegate moves the request to the route its matched selector names. The
 // planner has already checked that the route exists and the key may use it.
-func (s *Server) delegate(ctx context.Context, x *Call, plan routing.Plan) *fault.Error {
+func (s *Planner) delegate(ctx context.Context, x *Call, plan routing.Plan) *fault.Error {
 	x.initAllowance(plan.Budget)
 	selector := plan.Selected()
 	outcome, e := s.adopt(ctx, x, plan.Delegate, usage.ViaSelector)
@@ -142,7 +142,7 @@ func (s *Server) delegate(ctx context.Context, x *Call, plan routing.Plan) *faul
 
 // adopt moves the request to the named route and plans it, returning the
 // outcome a fallback step records and the route's planning refusal.
-func (s *Server) adopt(ctx context.Context, x *Call, slug string, via usage.LegVia) (string, *fault.Error) {
+func (s *Planner) adopt(ctx context.Context, x *Call, slug string, via usage.LegVia) (string, *fault.Error) {
 	if x.walk.Visited(slug) {
 		return routing.FallbackRepeated, nil
 	}
@@ -160,7 +160,7 @@ func (s *Server) adopt(ctx context.Context, x *Call, slug string, via usage.LegV
 	return routing.FallbackPlanned, nil
 }
 
-func (s *Server) fallBack(ctx context.Context, x *Call, conditions []string) bool {
+func (s *Planner) fallBack(ctx context.Context, x *Call, conditions []string) bool {
 	if x.primary == nil || x.fixed {
 		return false
 	}
@@ -219,7 +219,7 @@ func (x *Call) mayLeaveRoute() bool {
 }
 
 // keyAuthorizer allows the routes an API key may use for inference.
-func (s *Server) keyAuthorizer(authority keyauthority.Authority) func(*routing.Route) *fault.Error {
+func (s *Planner) keyAuthorizer(authority keyauthority.Authority) func(*routing.Route) *fault.Error {
 	return func(route *routing.Route) *fault.Error {
 		if authority.TaskCapability != nil && !slices.Contains(authority.TaskCapability.RouteRevisions, route.RevisionID) {
 			return fault.PermissionError("route_forbidden", "This task is not allowed to use the model `"+route.Slug+"`.")

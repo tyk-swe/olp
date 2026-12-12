@@ -33,7 +33,7 @@ func (s surface) createBatch(w http.ResponseWriter, r *http.Request) {
 	defer s.kernel.Gate.Release(r.Context())
 	body, err := s.pinned.ReadResourceBody(w, r)
 	if err != nil {
-		s.kernel.Refuse(x, w, err)
+		s.kernel.Entry.Refuse(x, w, err)
 		return
 	}
 	requestedRoute := strings.TrimSpace(r.Header.Get(kernel.StateRouteHeader))
@@ -42,16 +42,16 @@ func (s surface) createBatch(w http.ResponseWriter, r *http.Request) {
 	}
 	route, err := s.pinned.NativeStateRoute(x, authority, r, requestedRoute, stateRouteWording)
 	if err != nil {
-		s.kernel.Refuse(x, w, err)
+		s.kernel.Entry.Refuse(x, w, err)
 		return
 	}
 	if _, _, _, validationErr := validateBatchRequest(body, route.Slug, "", ""); validationErr != nil {
-		s.kernel.Refuse(x, w, validationErr)
+		s.kernel.Entry.Refuse(x, w, validationErr)
 		return
 	}
 	p, _, e := s.selectPinWithFiles(r.Context(), x, authority, route, body)
 	if e != nil {
-		s.kernel.Refuse(x, w, e)
+		s.kernel.Entry.Refuse(x, w, e)
 		return
 	}
 	if x.Route != nil {
@@ -59,29 +59,29 @@ func (s surface) createBatch(w http.ResponseWriter, r *http.Request) {
 	}
 	translated, fileIDs, customIDs, e := validateBatchRequest(body, route.Slug, p.Model, p.Provider.Connector().Model(p.Model))
 	if e != nil {
-		s.kernel.ReleaseHold(r.Context(), p.Hold)
-		s.kernel.Refuse(x, w, e)
+		s.kernel.Settle.ReleaseHold(r.Context(), p.Hold)
+		s.kernel.Entry.Refuse(x, w, e)
 		return
 	}
 	translated, e = s.bindFiles(r.Context(), authority.ID, route.Slug, translated, fileIDs)
 	if e != nil {
-		s.kernel.ReleaseHold(r.Context(), p.Hold)
-		s.kernel.Refuse(x, w, e)
+		s.kernel.Settle.ReleaseHold(r.Context(), p.Hold)
+		s.kernel.Entry.Refuse(x, w, e)
 		return
 	}
-	ctx, cancel := s.kernel.StateDeadline(r.Context(), route)
+	ctx, cancel := s.kernel.Retained.StateDeadline(r.Context(), route)
 	defer cancel()
-	defer s.kernel.ResourceSettle(ctx, x, p)
-	if e = s.kernel.UnboundedPinLimits(x.AdmissionAuthority(authority), p, route); e != nil {
-		s.kernel.Refuse(x, w, e)
+	defer s.kernel.Settle.ResourceSettle(ctx, x, p)
+	if e = s.kernel.Services.UnboundedPinLimits(x.AdmissionAuthority(authority), p, route); e != nil {
+		s.kernel.Entry.Refuse(x, w, e)
 		return
 	}
 	if e = x.GuardrailSurfaceGate(route); e != nil {
-		s.kernel.Refuse(x, w, e)
+		s.kernel.Entry.Refuse(x, w, e)
 		return
 	}
-	if e = s.kernel.ReserveStateAndSlot(ctx, x, authority, p, route); e != nil {
-		s.kernel.Refuse(x, w, e)
+	if e = s.kernel.Retained.ReserveStateAndSlot(ctx, x, authority, p, route); e != nil {
+		s.kernel.Entry.Refuse(x, w, e)
 		return
 	}
 	if len(fileIDs) > 0 {
@@ -89,41 +89,41 @@ func (s surface) createBatch(w http.ResponseWriter, r *http.Request) {
 	}
 	source, parseErr := oif.ParseJSON(body, oif.Limits{MaxBytes: len(body)})
 	if parseErr != nil {
-		s.kernel.Refuse(x, w, fault.InvalidRequest("invalid_request", "The request body is invalid.", nil))
+		s.kernel.Entry.Refuse(x, w, fault.InvalidRequest("invalid_request", "The request body is invalid.", nil))
 		return
 	}
 	endpoint, urlErr := kernel.ResourceURL(p.Provider.Connector(), p.Model, "messages/batches", nil)
 	if urlErr != nil {
-		s.kernel.Refuse(x, w, fault.ServerError(http.StatusBadGateway, "upstream_error", "The provider address could not be resolved."))
+		s.kernel.Entry.Refuse(x, w, fault.ServerError(http.StatusBadGateway, "upstream_error", "The provider address could not be resolved."))
 		return
 	}
 	expected := int64(len(customIDs))
-	submission, e := s.pinned.BeginBatch(ctx, s.kernel.BatchAccount(x, p), pinned.BatchIntent{
+	submission, e := s.pinned.BeginBatch(ctx, s.kernel.Retained.BatchAccount(x, p), pinned.BatchIntent{
 		Kind: resources.KindAnthropicBatch, Adapter: connectors.BatchAnthropic, Surface: batches.SurfaceAnthropic,
 		Operation: wire.LineGeneration, Window: 24 * time.Hour, Expected: &expected,
 		Submission: batches.AnthropicSubmission{}, Source: source, Body: source.Bytes(), Effective: translated,
 	})
 	if e != nil {
-		s.kernel.Refuse(x, w, e)
+		s.kernel.Entry.Refuse(x, w, e)
 		return
 	}
 	id := submission.Resource.UUID
 	result, exchange, e := s.pinned.SendBatch(ctx, x, p, id, endpoint, translated)
 	if e != nil {
-		s.kernel.Refuse(x, w, e)
+		s.kernel.Entry.Refuse(x, w, e)
 		return
 	}
-	view, projectionErr := projectBatch(result, resources.LocalID(resources.KindAnthropicBatch, id), s.kernel.GatewayOrigin(r), p.Model)
+	view, projectionErr := projectBatch(result, resources.LocalID(resources.KindAnthropicBatch, id), s.kernel.Entry.GatewayOrigin(r), p.Model)
 	if projectionErr != nil {
-		s.kernel.Refuse(x, w, s.pinned.BatchSubmissionUnknown(ctx, id, "The provider returned a malformed batch object. The batch may have been accepted."))
+		s.kernel.Entry.Refuse(x, w, s.pinned.BatchSubmissionUnknown(ctx, id, "The provider returned a malformed batch object. The batch may have been accepted."))
 		return
 	}
 	exchange.Complete(kernel.ClassSuccess)
 	if _, e = s.pinned.ActivateBatch(ctx, submission, pinned.AcceptedBatch{UpstreamID: view.upstreamID, State: view.state, Metadata: view.metadata}); e != nil {
-		s.kernel.Refuse(x, w, e)
+		s.kernel.Entry.Refuse(x, w, e)
 		return
 	}
-	s.kernel.WriteStateJSON(w, x, view.body, exchange)
+	s.kernel.Settle.WriteStateJSON(w, x, view.body, exchange)
 }
 
 func (s surface) bindFiles(ctx context.Context, keyID, routeSlug string, body []byte, fileIDs []string) ([]byte, *fault.Error) {
@@ -166,7 +166,7 @@ func (s surface) selectPinWithFiles(ctx context.Context, x *kernel.Call, authori
 	if !sameAffinity(files) {
 		return nil, nil, fault.InvalidRequest("invalid_request", "Referenced files must share the same provider affinity.", nil)
 	}
-	p, pinnedRoute, err := s.kernel.ResolveResource(ctx, x, authority, files[0], "batch", pinned.RetainedNewWork)
+	p, pinnedRoute, err := s.kernel.Retained.ResolveResource(ctx, x, authority, files[0], "batch", pinned.RetainedNewWork)
 	if err != nil || pinnedRoute.Slug != route.Slug {
 		return nil, nil, fault.NotFoundError("not_found", "No file with this identifier exists for this key.")
 	}
@@ -206,7 +206,7 @@ func (s surface) batchRequest(w http.ResponseWriter, r *http.Request, use pinned
 		if e != nil {
 			return e
 		}
-		view, err := projectBatch(body, res.ID, s.kernel.GatewayOrigin(r), refs.ResourceModel(res))
+		view, err := projectBatch(body, res.ID, s.kernel.Entry.GatewayOrigin(r), refs.ResourceModel(res))
 		if err != nil {
 			return fault.ServerError(http.StatusBadGateway, "upstream_error", "The provider returned a malformed batch object.")
 		}
@@ -218,7 +218,7 @@ func (s surface) batchRequest(w http.ResponseWriter, r *http.Request, use pinned
 			return fault.ServerError(http.StatusServiceUnavailable, "provider_resource_unavailable", "The batch refresh could not be committed.")
 		}
 
-		s.kernel.WriteStateJSON(w, x, view.body, exchange)
+		s.kernel.Settle.WriteStateJSON(w, x, view.body, exchange)
 		return nil
 	})
 }
@@ -255,12 +255,12 @@ func (s surface) deleteBatch(w http.ResponseWriter, r *http.Request) {
 			return fault.ServerError(http.StatusServiceUnavailable, "provider_resource_unavailable", "The batch mapping could not be deleted.")
 		}
 
-		view, projectErr := projectBatch(body, res.ID, s.kernel.GatewayOrigin(r), refs.ResourceModel(res))
+		view, projectErr := projectBatch(body, res.ID, s.kernel.Entry.GatewayOrigin(r), refs.ResourceModel(res))
 		if projectErr != nil {
-			s.kernel.WriteStateJSON(w, x, kernel.MustJSON(map[string]string{"id": res.ID, "type": "message_batch_deleted"}), response.Exchange)
+			s.kernel.Settle.WriteStateJSON(w, x, kernel.MustJSON(map[string]string{"id": res.ID, "type": "message_batch_deleted"}), response.Exchange)
 			return nil
 		}
-		s.kernel.WriteStateJSON(w, x, view.body, response.Exchange)
+		s.kernel.Settle.WriteStateJSON(w, x, view.body, response.Exchange)
 		return nil
 	})
 }
@@ -271,7 +271,7 @@ func (s surface) batchResults(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return fault.ServerError(http.StatusBadGateway, "upstream_error", "The provider address could not be resolved.")
 		}
-		resp, failure := s.kernel.PinnedDo(ctx, x, p, http.MethodGet, endpoint, nil, "")
+		resp, failure := s.kernel.Retained.PinnedDo(ctx, x, p, http.MethodGet, endpoint, nil, "")
 		if failure != nil {
 			return kernel.UpstreamError(failure)
 		}

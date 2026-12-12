@@ -39,9 +39,9 @@ func Register(k *kernel.Server, mux *http.ServeMux, stores SurfaceStores, mediaD
 	pins := resourcehttp.New(k, stores.Staging, uploads)
 	catalog := models.New(models.Dependencies{
 		Gate:     k.Gate,
-		Begin:    k.BeginRelease,
+		Begin:    k.Entry.BeginRelease,
 		Now:      k.Now,
-		Workflow: k.WorkflowCapability,
+		Workflow: k.Inference.WorkflowCapability,
 	})
 	openai.New(k, pins, stores.Resources, stores.Contracts, stores.Lifecycle, stores.Gemini, stores.Staging, stores.Batches, openai.RetainedHooks{
 		DigestBody: retained.BodyDigest(pins),
@@ -72,7 +72,7 @@ func RegisterCode(k *kernel.Server, mux *http.ServeMux, services *code.Services)
 		Admission:     k.Admission,
 		Gate:          k.Gate,
 		Egress:        k.Egress,
-		Auth:          k.Auth(),
+		Auth:          k.Services.Auth(),
 		Log:           k.Log,
 		Now:           k.Now,
 		MaxBodyBytes:  k.Config.MaxBodyBytes,

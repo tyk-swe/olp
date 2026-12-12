@@ -17,7 +17,7 @@ import (
 )
 
 func (s surface) enter(w http.ResponseWriter, r *http.Request) (*kernel.Call, keyauthority.Authority, bool) {
-	x := s.kernel.SessionCall(w, r, wire.Passthrough, "unary")
+	x := s.kernel.Entry.SessionCall(w, r, wire.Passthrough, "unary")
 	if !s.kernel.Gate.Admit(r.Context()) {
 		s.refuse(x, w, fault.Overloaded)
 		return nil, keyauthority.Authority{}, false
@@ -36,7 +36,7 @@ func (s surface) authorize(r *http.Request, x *kernel.Call) (keyauthority.Author
 	if e != nil {
 		return authority, e
 	}
-	s.kernel.BindAuthority(x, authority)
+	s.kernel.Entry.BindAuthority(x, authority)
 	if e := x.RoutingControls(r, authority); e != nil {
 		return authority, e
 	}
@@ -93,7 +93,7 @@ func (s surface) transportFailure(ctx context.Context, fact *events.AttemptFact,
 func (s surface) finish(ctx context.Context, x *kernel.Call, status int, readErr, copyErr error) {
 	providerSuccess := readErr == nil && (status >= 200 && status < 300 || status == http.StatusNotModified)
 	s.classify(ctx, x.LastAttemptFact(), status, readErr, providerSuccess)
-	s.kernel.Finish(x, &kernel.Outcome{Committed: providerSuccess && copyErr == nil, Err: outcomeError(status, readErr, copyErr, providerSuccess)}, status)
+	s.kernel.Settle.Finish(x, &kernel.Outcome{Committed: providerSuccess && copyErr == nil, Err: outcomeError(status, readErr, copyErr, providerSuccess)}, status)
 }
 
 func (s surface) classify(ctx context.Context, fact *events.AttemptFact, status int, readErr error, providerSuccess bool) {

@@ -129,7 +129,7 @@ func (s stateSurface) relayBatch(w http.ResponseWriter, r *http.Request, use pin
 			if projectErr != nil {
 				return projectionError(projectErr)
 			}
-			s.kernel.WriteStateJSON(w, x, projected, exchange)
+			s.kernel.Settle.WriteStateJSON(w, x, projected, exchange)
 			return nil
 		}
 		batch, decodeErr := upstream.DecodeGeminiBatch(body)
@@ -153,7 +153,7 @@ func (s stateSurface) relayBatch(w http.ResponseWriter, r *http.Request, use pin
 		if projectErr != nil {
 			return projectionError(projectErr)
 		}
-		s.kernel.WriteStateJSON(w, x, projected, exchange)
+		s.kernel.Settle.WriteStateJSON(w, x, projected, exchange)
 		return nil
 	})
 }
@@ -165,10 +165,10 @@ func (s stateSurface) getBatch(w http.ResponseWriter, r *http.Request) {
 func (s stateSurface) cancelBatch(w http.ResponseWriter, r *http.Request) {
 	localID, action, ok := strings.Cut(r.PathValue("action"), ":")
 	if !ok || action != "cancel" || localID == "" {
-		x, _, admitted := s.kernel.StateBegin(w, r, wire.GeminiBatch, true)
+		x, _, admitted := s.kernel.Entry.StateBegin(w, r, wire.GeminiBatch, true)
 		if admitted {
 			defer s.kernel.Gate.Release(r.Context())
-			s.kernel.Refuse(x, w, fault.NotFoundError("not_found", "Unknown Gemini batch action."))
+			s.kernel.Entry.Refuse(x, w, fault.NotFoundError("not_found", "Unknown Gemini batch action."))
 		}
 		return
 	}
@@ -185,7 +185,7 @@ func (s stateSurface) deleteBatch(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return fault.ServerError(http.StatusBadGateway, "upstream_error", "The Gemini batch address could not be resolved.")
 		}
-		response, failure := s.kernel.PinnedDo(ctx, x, p, http.MethodDelete, endpoint, nil, "")
+		response, failure := s.kernel.Retained.PinnedDo(ctx, x, p, http.MethodDelete, endpoint, nil, "")
 		if failure != nil && failure.Status != http.StatusNotFound {
 			return kernel.UpstreamError(failure)
 		}
@@ -198,10 +198,10 @@ func (s stateSurface) deleteBatch(w http.ResponseWriter, r *http.Request) {
 		}
 
 		if response == nil {
-			s.kernel.WriteStateJSON(w, x, []byte(`{}`))
+			s.kernel.Settle.WriteStateJSON(w, x, []byte(`{}`))
 			return nil
 		}
-		s.kernel.WriteStateJSON(w, x, []byte(`{}`), response.Exchange)
+		s.kernel.Settle.WriteStateJSON(w, x, []byte(`{}`), response.Exchange)
 		return nil
 	})
 }

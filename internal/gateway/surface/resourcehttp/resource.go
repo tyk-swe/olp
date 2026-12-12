@@ -27,7 +27,7 @@ func (s *Service) OpenPinnedResource(ctx context.Context, x *kernel.Call, p *ker
 		message := cmp.Or(request.AddressMessage, "The provider address could not be resolved.")
 		return nil, fault.ServerError(http.StatusBadGateway, "upstream_error", message)
 	}
-	response, failure := s.kernel.PinnedDo(ctx, x, p, request.Method, endpoint, request.Body, request.ContentType)
+	response, failure := s.kernel.Retained.PinnedDo(ctx, x, p, request.Method, endpoint, request.Body, request.ContentType)
 	if failure != nil {
 		if failure.Status == http.StatusNotFound && request.NotFound != nil {
 			return nil, request.NotFound()

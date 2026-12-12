@@ -23,7 +23,7 @@ import (
 )
 
 func (s surface) exchange(w http.ResponseWriter, r *http.Request, x *kernel.Call, path string, query url.Values) {
-	pin, e := s.kernel.SelectBoundTarget(r.Context(), x, routing.PassthroughOperation, "native", "unary")
+	pin, e := s.kernel.Execute.SelectBoundTarget(r.Context(), x, routing.PassthroughOperation, "native", "unary")
 	if e != nil {
 		s.refuse(x, w, e)
 		return

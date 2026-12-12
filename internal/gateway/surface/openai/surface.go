@@ -47,24 +47,24 @@ func (s *surface) Register(mux *http.ServeMux, catalog *models.Handler, traceSto
 	mux.Handle("POST /v1/delegations", newDelegationHandler(delegationDeps{
 		Gate:  k.Gate,
 		Keys:  k.Runtime,
-		Begin: func(w http.ResponseWriter, r *http.Request) { k.BeginRelease(w, r) },
+		Begin: func(w http.ResponseWriter, r *http.Request) { k.Entry.BeginRelease(w, r) },
 	}))
 	mux.Handle("POST /v1/traces", traces.New(k.Runtime, k.Config.TrustedProxies, traceStore))
-	mux.HandleFunc("POST /v1/chat/completions", k.InferenceHandler(wire.Chat, kernel.InferenceOptions{}))
-	mux.HandleFunc("POST /v1/responses", k.InferenceHandler(wire.Responses, kernel.InferenceOptions{}))
-	mux.HandleFunc("POST /v1/completions", k.InferenceHandler(wire.Completions, kernel.InferenceOptions{}))
-	mux.HandleFunc("POST /v1/decisions", k.InferenceHandler(wire.Decisions, kernel.InferenceOptions{}))
-	mux.HandleFunc("POST /v1/ocr", k.InferenceHandler(wire.OCR, kernel.InferenceOptions{}))
-	mux.HandleFunc("POST /v1/search", k.InferenceHandler(wire.Search, kernel.InferenceOptions{}))
-	mux.HandleFunc("POST /v1/systemone", k.InferenceHandler(wire.SystemOne, kernel.InferenceOptions{}))
-	mux.HandleFunc("POST /v1/responses/input_tokens", k.InferenceHandler(wire.InputTokens, kernel.InferenceOptions{}))
-	mux.HandleFunc("POST /v1/embeddings", k.InferenceHandler(wire.Embeddings, kernel.InferenceOptions{}))
-	mux.HandleFunc("POST /v1/rerank", k.InferenceHandler(wire.Rerank, kernel.InferenceOptions{}))
-	mux.HandleFunc("POST /v1/moderations", k.InferenceHandler(wire.Moderation, kernel.InferenceOptions{}))
+	mux.HandleFunc("POST /v1/chat/completions", k.Inference.InferenceHandler(wire.Chat, kernel.InferenceOptions{}))
+	mux.HandleFunc("POST /v1/responses", k.Inference.InferenceHandler(wire.Responses, kernel.InferenceOptions{}))
+	mux.HandleFunc("POST /v1/completions", k.Inference.InferenceHandler(wire.Completions, kernel.InferenceOptions{}))
+	mux.HandleFunc("POST /v1/decisions", k.Inference.InferenceHandler(wire.Decisions, kernel.InferenceOptions{}))
+	mux.HandleFunc("POST /v1/ocr", k.Inference.InferenceHandler(wire.OCR, kernel.InferenceOptions{}))
+	mux.HandleFunc("POST /v1/search", k.Inference.InferenceHandler(wire.Search, kernel.InferenceOptions{}))
+	mux.HandleFunc("POST /v1/systemone", k.Inference.InferenceHandler(wire.SystemOne, kernel.InferenceOptions{}))
+	mux.HandleFunc("POST /v1/responses/input_tokens", k.Inference.InferenceHandler(wire.InputTokens, kernel.InferenceOptions{}))
+	mux.HandleFunc("POST /v1/embeddings", k.Inference.InferenceHandler(wire.Embeddings, kernel.InferenceOptions{}))
+	mux.HandleFunc("POST /v1/rerank", k.Inference.InferenceHandler(wire.Rerank, kernel.InferenceOptions{}))
+	mux.HandleFunc("POST /v1/moderations", k.Inference.InferenceHandler(wire.Moderation, kernel.InferenceOptions{}))
 	mux.HandleFunc("GET /v1/models", catalog.List)
 	mux.HandleFunc("GET /v1/models/{model}", catalog.Get)
-	mux.HandleFunc("OPTIONS /v1/", k.Preflight)
-	mux.HandleFunc("/v1/", k.Unknown)
+	mux.HandleFunc("OPTIONS /v1/", k.Entry.Preflight)
+	mux.HandleFunc("/v1/", k.Entry.Unknown)
 
 	if s.store == nil {
 		return

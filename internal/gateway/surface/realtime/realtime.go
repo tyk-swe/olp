@@ -53,14 +53,14 @@ type sessionEnd struct {
 }
 
 func (s surface) realtime(w http.ResponseWriter, r *http.Request) {
-	x := s.kernel.SessionCall(w, r, wire.Realtime, "realtime")
-	refuse := func(e *fault.Error) { s.kernel.Refuse(x, w, e) }
+	x := s.kernel.Entry.SessionCall(w, r, wire.Realtime, "realtime")
+	refuse := func(e *fault.Error) { s.kernel.Entry.Refuse(x, w, e) }
 	handshake := duplex.SessionHandshake{
 		OriginForbidden: "This origin is not allowed to open realtime sessions.",
 		UpgradeRequired: "This endpoint requires a WebSocket upgrade request.",
 		UpgradeFailed:   "The WebSocket upgrade could not be completed.",
 	}
-	handshake.ServeSession(r, s.kernel.Gate, s.kernel.BrowserOriginAllowed, refuse, func() {
+	handshake.ServeSession(r, s.kernel.Gate, s.kernel.Entry.BrowserOriginAllowed, refuse, func() {
 		authority, token, e := s.admitRealtimeCaller(x, r)
 		if e != nil {
 			refuse(e)
@@ -75,7 +75,7 @@ func (s surface) realtime(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(r.Context(), realtimeSession)
 		defer cancel()
 		x.SessionEstimate()
-		defer func() { s.kernel.SettleSession(r.Context(), x, t.end.pin) }()
+		defer func() { s.kernel.Sessions.SettleSession(r.Context(), x, t.end.pin) }()
 		pin, e := t.pin(ctx, route)
 		if e != nil {
 			refuse(e)
@@ -105,7 +105,7 @@ func (s surface) admitRealtimeCaller(x *kernel.Call, r *http.Request) (keyauthor
 	if e != nil {
 		return keyauthority.Authority{}, "", e
 	}
-	s.kernel.BindAuthority(x, authority)
+	s.kernel.Entry.BindAuthority(x, authority)
 	values := r.Header.Values(attribution.Header)
 	if len(values) == 0 {
 		values = r.URL.Query()["attribution"]
@@ -150,11 +150,11 @@ func (t sessionTurn) pin(ctx context.Context, route *routing.Route) (*kernel.Pin
 	if t.x.Strict() {
 		// Realtime has an operation-owned duplex contract. Retained Responses
 		// eligibility and the unary codec say nothing about a native session.
-		p, e = t.kernel.SelectPinSurface(ctx, t.x, route, "realtime", "openai", "realtime", func(provider *routing.Provider, model string) bool {
+		p, e = t.kernel.Retained.SelectPinSurface(ctx, t.x, route, "realtime", "openai", "realtime", func(provider *routing.Provider, model string) bool {
 			return provider.Connector().Supports("realtime", "openai", "realtime") && provider.Supports(model, "realtime", "openai", "realtime")
 		})
 	} else {
-		p, e = t.kernel.SelectPin(ctx, t.x, route, "realtime", "realtime")
+		p, e = t.kernel.Retained.SelectPin(ctx, t.x, route, "realtime", "realtime")
 	}
 	t.end.pin = p
 	if e != nil {
@@ -169,10 +169,10 @@ func (t sessionTurn) pin(ctx context.Context, route *routing.Route) (*kernel.Pin
 }
 
 func (t sessionTurn) reserve(ctx context.Context, route *routing.Route) *fault.Error {
-	if e := t.kernel.ReserveState(ctx, t.x, t.authority, realtimeSession); e != nil {
+	if e := t.kernel.Retained.ReserveState(ctx, t.x, t.authority, realtimeSession); e != nil {
 		return e
 	}
-	if e := t.kernel.ReserveSessionCost(ctx, t.x, t.authority, t.end.pin, realtimeSession); e != nil {
+	if e := t.kernel.Plan.ReserveSessionCost(ctx, t.x, t.authority, t.end.pin, realtimeSession); e != nil {
 		return e
 	}
 	return nil
@@ -196,13 +196,13 @@ func (t sessionTurn) connectAndRelay(ctx context.Context, route *routing.Route, 
 		// Later transport errors are carried by close frames and the Attempt.
 		terminalStatus = http.StatusSwitchingProtocols
 	}
-	conn, e := t.kernel.RealtimeDial(ctx, t.x, p, dialURL)
+	conn, e := t.kernel.Sessions.RealtimeDial(ctx, t.x, p, dialURL)
 	if e != nil {
 		t.x.Failure = duplex.FailClose(client, &duplex.CloseError{Fault: e, Code: websocket.StatusInternalError, Reason: "upstream unavailable"})
 		if t.x.Strict() {
-			t.kernel.Finish(t.x, &kernel.Outcome{Err: e, Committed: true}, terminalStatus)
+			t.kernel.Settle.Finish(t.x, &kernel.Outcome{Err: e, Committed: true}, terminalStatus)
 		} else {
-			t.kernel.Finish(t.x, nil, e.Status)
+			t.kernel.Settle.Finish(t.x, nil, e.Status)
 		}
 		return
 	}
@@ -215,7 +215,7 @@ func (t sessionTurn) connectAndRelay(ctx context.Context, route *routing.Route, 
 	conn.SetReadLimit(limit)
 	t.x.MarkDispatched()
 	usage, observed, relayErr := t.surface.relayRealtime(ctx, t.x, p, client, conn, t.token, t.authority.ID)
-	t.kernel.EndRelay(t.x)
+	t.kernel.Sessions.EndRelay(t.x)
 	t.finishRelay(terminalStatus, usage, observed, relayErr)
 }
 
@@ -260,7 +260,7 @@ func (t sessionTurn) finishRelay(terminalStatus int, observedUsage *wire.Usage, 
 		}
 	}
 	if relayErr == nil {
-		t.kernel.Finish(x, &kernel.Outcome{Committed: true}, terminalStatus)
+		t.kernel.Settle.Finish(x, &kernel.Outcome{Committed: true}, terminalStatus)
 		return
 	}
 	x.Failure = fault.ServerError(http.StatusBadGateway, "realtime_incomplete", "The realtime session ended without a complete transport contract.")
@@ -278,7 +278,7 @@ func (t sessionTurn) finishRelay(terminalStatus int, observedUsage *wire.Usage, 
 	if x.Strict() {
 		status = terminalStatus
 	}
-	t.kernel.Finish(x, &kernel.Outcome{Err: x.Failure, Committed: true, Cancelled: cancelled}, status)
+	t.kernel.Settle.Finish(x, &kernel.Outcome{Err: x.Failure, Committed: true, Cancelled: cancelled}, status)
 }
 
 func strictRealtimeHandshake(snapshot *routing.View, route *routing.Route, r *http.Request) *fault.Error {

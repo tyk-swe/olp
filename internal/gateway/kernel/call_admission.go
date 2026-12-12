@@ -12,7 +12,7 @@ import (
 )
 
 // System work has no key/group/end-user spend but shares aggregate invoice caps.
-func (s *Server) reserveSystemBudgets(ctx context.Context, x *Call) *fault.Error {
+func (s *Admission) reserveSystemBudgets(ctx context.Context, x *Call) *fault.Error {
 	source := s.budgetAuthority
 	if source == nil {
 		return nil
@@ -40,7 +40,7 @@ func (s *Server) reserveSystemBudgets(ctx context.Context, x *Call) *fault.Error
 		}
 	}
 	var failure *fault.Error
-	x.lease, failure = s.Admission.ReserveAggregateBudgets(ctx, &authority, time.Duration(x.Route.OverallTimeout)*time.Millisecond, s.costReservation(x, authority), &costChecked)
+	x.lease, failure = s.Admission.ReserveAggregateBudgets(ctx, &authority, time.Duration(x.Route.OverallTimeout)*time.Millisecond, s.plan.costReservation(x, authority), &costChecked)
 	return failure
 }
 
@@ -90,14 +90,14 @@ func (x *Call) settledTokensFor(facts []events.AttemptFact, estimate int64) *int
 	return quota.SettledTokens(facts, estimate, x.cache == nil || x.cache.CountsTokens())
 }
 
-func (s *Server) ReserveRouteKey(ctx context.Context, x *Call, authority keyauthority.Authority) *fault.Error {
+func (s *Admission) ReserveRouteKey(ctx context.Context, x *Call, authority keyauthority.Authority) *fault.Error {
 	overall := time.Duration(x.primary.OverallTimeout) * time.Millisecond
 	var e *fault.Error
 	x.lease, e = s.Admission.ReserveKey(ctx, x.AdmissionAuthority(authority), x.clientSurface(), x.estimate, overall, x.limitRoute())
 	return e
 }
 
-func (s *Server) ReserveAttemptKeyCosted(ctx context.Context, x *Call, authority keyauthority.Authority, attempt routing.Attempt) *fault.Error {
+func (s *Admission) ReserveAttemptKeyCosted(ctx context.Context, x *Call, authority keyauthority.Authority, attempt routing.Attempt) *fault.Error {
 	overall := time.Duration(x.Route.OverallTimeout) * time.Millisecond
 	admitted := x.AdmissionAuthority(authority)
 	var e *fault.Error
@@ -105,7 +105,7 @@ func (s *Server) ReserveAttemptKeyCosted(ctx context.Context, x *Call, authority
 	return e
 }
 
-func (s *Server) AdmitKeyRequest(parent context.Context, x *Call, authority keyauthority.Authority, ttl time.Duration) (context.Context, func(), *fault.Error) {
+func (s *Admission) AdmitKeyRequest(parent context.Context, x *Call, authority keyauthority.Authority, ttl time.Duration) (context.Context, func(), *fault.Error) {
 	x.budgetGroupID = authority.BudgetGroup.ID
 	ctx, cancel := context.WithTimeout(parent, ttl)
 	var e *fault.Error
@@ -115,7 +115,7 @@ func (s *Server) AdmitKeyRequest(parent context.Context, x *Call, authority keya
 		return nil, nil, e
 	}
 	return ctx, func() {
-		s.SettleAdmission(ctx, x)
+		s.settle.SettleAdmission(ctx, x)
 		cancel()
 	}, nil
 }

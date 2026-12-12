@@ -128,7 +128,7 @@ func (s surface) geminiManagedFileContent(ctx context.Context, w http.ResponseWr
 		return fault.ServerError(http.StatusBadGateway, "upstream_error", "The Gemini download address could not be resolved.")
 	}
 	x.PinnedBinary = true
-	response, failure := s.kernel.PinnedDo(ctx, x, p, http.MethodGet, endpoint, nil, "")
+	response, failure := s.kernel.Retained.PinnedDo(ctx, x, p, http.MethodGet, endpoint, nil, "")
 	if failure != nil {
 		return kernel.UpstreamError(failure)
 	}

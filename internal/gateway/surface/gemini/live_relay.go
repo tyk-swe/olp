@@ -155,7 +155,7 @@ func (st *liveRelay) commitTurn(usageValue *wire.Usage, turnComplete bool) {
 }
 
 func (st *liveRelay) reauthorize(ctx context.Context) (string, error) {
-	return st.kernel.ReauthorizeDuplexSession(ctx, st.x, st.token, st.p)
+	return st.kernel.Sessions.ReauthorizeDuplexSession(ctx, st.x, st.token, st.p)
 }
 
 func (st *liveRelay) resolveClose(first duplex.Result) (websocket.StatusCode, error) {

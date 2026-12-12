@@ -30,7 +30,7 @@ func (s surface) duplexDial(ctx context.Context, x *kernel.Call, p *kernel.Pin, 
 		}
 		dialCtx, cancel := context.WithCancel(ctx)
 		dialTimer := time.AfterFunc(p.Timeout(), cancel)
-		conn, e := s.kernel.RealtimeDial(dialCtx, x, p, endpoint)
+		conn, e := s.kernel.Sessions.RealtimeDial(dialCtx, x, p, endpoint)
 		dialTimer.Stop()
 		cancel()
 		if e != nil {
@@ -111,7 +111,7 @@ func (st *duplexRelay) onProviderFrame(kind websocket.MessageType, payload []byt
 }
 
 func (st *duplexRelay) reauthorize(ctx context.Context) (string, error) {
-	return st.kernel.ReauthorizeDuplexSession(ctx, st.x, st.token, st.p)
+	return st.kernel.Sessions.ReauthorizeDuplexSession(ctx, st.x, st.token, st.p)
 }
 
 func (st *duplexRelay) resolveClose(first duplexrelay.Result) (websocket.StatusCode, error) {

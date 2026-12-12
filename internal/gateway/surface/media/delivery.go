@@ -138,7 +138,7 @@ func (s surface) removeImages(images *media.ImageResult) {
 func (s surface) failMediaOutcome(x *kernel.Call, w http.ResponseWriter, failure *kernel.AttemptFailure) {
 	e := failure.Fault()
 	cancelled := failure.Class() == kernel.ClassCancelled
-	defer s.kernel.Finish(x, &kernel.Outcome{Err: e, Committed: failure.Committed(), Cancelled: cancelled}, e.Status)
+	defer s.kernel.Settle.Finish(x, &kernel.Outcome{Err: e, Committed: failure.Committed(), Cancelled: cancelled}, e.Status)
 	if !cancelled {
 		fault.WriteSurfaceError(w, e, "openai")
 	}

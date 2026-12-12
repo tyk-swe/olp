@@ -9,19 +9,19 @@ import (
 	"github.com/tyk-swe/olp/internal/resources"
 )
 
-func (s *Server) bindGenerationReferences(ctx context.Context, x *Call) *fault.Error {
+func (s *Inference) bindGenerationReferences(ctx context.Context, x *Call) *fault.Error {
 	bindings, failure := s.Refs.Bind(ctx, refs.GenerationRequest{
 		Parsed: x.generation.parsed, KeyID: x.keyID, AllowProviderState: x.authority.Policy.AllowProviderState,
 		Pin: x.pin, Serving: x.serving,
 	}, func(ctx context.Context, resource *resources.Resource, doc *refs.DurableDocument) (refs.GenerationTarget, *fault.Error) {
-		p, route, err := s.AdmitDurable(ctx, x, x.authority, resource, doc, "generation", pinned.RetainedNewWork)
+		p, route, err := s.retained.AdmitDurable(ctx, x, x.authority, resource, doc, "generation", pinned.RetainedNewWork)
 		if err != nil {
 			return refs.GenerationTarget{}, err
 		}
 		target := refs.GenerationTarget{Provider: p.Provider, Model: p.Model}
 		if resource.Kind != "context_cache" {
 			authority := x.authority.WithRequestContext(x.attribution, x.authority.EndUserDigest)
-			target.BudgetError = s.UnboundedPinLimits(authority, p, route)
+			target.BudgetError = s.services.UnboundedPinLimits(authority, p, route)
 		}
 		return target, nil
 	})

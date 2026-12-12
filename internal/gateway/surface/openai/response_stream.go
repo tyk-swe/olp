@@ -70,7 +70,7 @@ func (s surface) streamStoredResponse(ctx context.Context, w http.ResponseWriter
 		return fault.ServerError(http.StatusBadGateway, "upstream_error", "The provider address could not be resolved.")
 	}
 	x.SetMode("streaming")
-	resp, failure := s.kernel.PinnedDo(ctx, x, p, http.MethodGet, endpoint, nil, "")
+	resp, failure := s.kernel.Retained.PinnedDo(ctx, x, p, http.MethodGet, endpoint, nil, "")
 	if failure != nil {
 		return s.storedResponseUpstreamError(ctx, res.ID, failure)
 	}
@@ -235,7 +235,7 @@ func (t storedStream) end(ctx context.Context, streamErr error, committed bool, 
 	case streamErr != nil && (errors.Is(streamErr, fault.ErrClientWrite) || errors.Is(ctx.Err(), context.Canceled)):
 		t.x.Failure = kernel.ClassFailure(kernel.ClassCancelled)
 		t.exchange.Interrupt(kernel.ClassCancelled, true)
-		t.surface.kernel.Finish(t.x, &kernel.Outcome{Err: t.x.Failure, Committed: committed, Cancelled: true}, 0)
+		t.surface.kernel.Settle.Finish(t.x, &kernel.Outcome{Err: t.x.Failure, Committed: committed, Cancelled: true}, 0)
 		return nil
 	case streamErr != nil && errors.Is(ctx.Err(), context.DeadlineExceeded):
 		t.x.Failure = kernel.ClassFailure(kernel.ClassTimeout)
@@ -247,12 +247,12 @@ func (t storedStream) end(ctx context.Context, streamErr error, committed bool, 
 	case seen.incomplete && t.strict():
 		t.x.Failure = fault.ServerError(http.StatusBadGateway, "response_incomplete", "The retained provider response ended incomplete.")
 		t.exchange.Delivery(usage.ClientTerminal)
-		t.surface.kernel.Finish(t.x, &kernel.Outcome{Err: t.x.Failure, Committed: true}, http.StatusOK)
+		t.surface.kernel.Settle.Finish(t.x, &kernel.Outcome{Err: t.x.Failure, Committed: true}, http.StatusOK)
 		return nil
 	}
 	t.exchange.Complete(kernel.ClassSuccess)
 	t.exchange.Delivery(usage.ClientTerminal)
-	t.surface.kernel.Finish(t.x, &kernel.Outcome{Committed: true}, http.StatusOK)
+	t.surface.kernel.Settle.Finish(t.x, &kernel.Outcome{Committed: true}, http.StatusOK)
 	return nil
 }
 
@@ -269,7 +269,7 @@ func (t storedStream) undelivered(committed bool) *fault.Error {
 	if !committed {
 		return t.x.Failure
 	}
-	t.surface.kernel.Finish(t.x, &kernel.Outcome{Err: t.x.Failure, Committed: true}, http.StatusOK)
+	t.surface.kernel.Settle.Finish(t.x, &kernel.Outcome{Err: t.x.Failure, Committed: true}, http.StatusOK)
 	return nil
 }
 

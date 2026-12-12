@@ -172,8 +172,8 @@ func TestNativeMessagesProviderRequestIDsStayWithTheirAttempts(t *testing.T) {
 				}
 			})
 			var calls atomic.Int32
-			h.gateway.connections = nil
-			h.gateway.client.Transport = messagesTransport(func(r *http.Request) (*http.Response, error) {
+			h.gateway.Services.connections = nil
+			h.gateway.Services.client.Transport = messagesTransport(func(r *http.Request) (*http.Response, error) {
 				if r.URL.String() != tc.endpoint+"/messages" {
 					return nil, fmt.Errorf("unexpected upstream URL %s", r.URL)
 				}
@@ -860,7 +860,7 @@ func TestStagedBodyFailureBlamesTheProviderOnlyWhenItsBodyBreaks(t *testing.T) {
 			x := &Call{request: request{id: uuid.NewString(), startedAt: time.Now(), release: h.rt.release}.identify(wire.File, "", "", ""), callIdentity: callIdentity{actor: "api_key_resource", keyID: h.keyID}}
 			response := &PinnedResponse{
 				Response: &http.Response{Body: io.NopCloser(tc.body)},
-				Exchange: h.gateway.beginPinned(t.Context(), x, testPinnedTarget(h, 0), http.MethodGet),
+				Exchange: h.gateway.Retained.beginPinned(t.Context(), x, testPinnedTarget(h, 0), http.MethodGet),
 			}
 			if _, err := response.StageBody(t.Context(), spool, "file-content", "application/octet-stream", 64); err == nil {
 				t.Fatal("staging succeeded")

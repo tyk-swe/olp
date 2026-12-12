@@ -310,7 +310,7 @@ func TestPreparationRetainsFailedGuardrailEvidenceWithoutReevaluation(t *testing
 	x.request.release = h.rt.release
 	x.authority = h.rt.keys[fullKey]
 	x.keyID = h.keyID
-	if failure := h.gateway.bindGuardrails(t.Context(), x); failure != nil {
+	if failure := h.gateway.Inference.bindGuardrails(t.Context(), x); failure != nil {
 		t.Fatal(failure)
 	}
 	if _, err := x.prepareCandidate(&provider, target.ID, target.ProviderModel); err == nil {

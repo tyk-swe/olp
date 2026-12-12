@@ -23,7 +23,7 @@ func Register(k *kernel.Server, mux *http.ServeMux) {
 }
 
 func (s surface) refuse(x *kernel.Call, w http.ResponseWriter, e *fault.Error) {
-	s.kernel.RefuseOn(x, w, e, "openai")
+	s.kernel.Entry.RefuseOn(x, w, e, "openai")
 }
 
 func (s surface) serve(w http.ResponseWriter, r *http.Request) {
@@ -38,11 +38,11 @@ func (s surface) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	x.Route = &route
-	if e := s.kernel.ReserveState(r.Context(), x, authority, time.Duration(route.OverallTimeout)*time.Millisecond); e != nil {
+	if e := s.kernel.Retained.ReserveState(r.Context(), x, authority, time.Duration(route.OverallTimeout)*time.Millisecond); e != nil {
 		s.refuse(x, w, e)
 		return
 	}
-	defer s.kernel.SettleAdmission(r.Context(), x)
+	defer s.kernel.Settle.SettleAdmission(r.Context(), x)
 	path, query, e := upstreamPath(r, &route)
 	if e != nil {
 		s.refuse(x, w, e)

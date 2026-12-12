@@ -13,7 +13,7 @@ type DelegationReauthenticator interface {
 	ReauthenticateDelegation(context.Context, string, string) (*keyauthority.Authority, error)
 }
 
-func (s *Server) sessionAuthorityValue(ctx context.Context, x *Call, token, keyID string) (*keyauthority.Authority, bool) {
+func (s *Sessions) sessionAuthorityValue(ctx context.Context, x *Call, token, keyID string) (*keyauthority.Authority, bool) {
 	authority, err := s.reauthenticateSession(ctx, x, token)
 	if err != nil || authority == nil || authority.ID != keyID || !authority.Allows("inference", x.Route.Slug, x.Route.ProjectID, s.Now()) || !authority.AllowsEndUser(x.endUserDigest) || (authority.WorkloadIssuerID != nil && authority.EndUserDigest != x.endUserDigest) || !authority.AllowsAttribution(x.attribution) || !authority.AllowsClientIP(x.request.clientIP) {
 		return nil, false
@@ -21,7 +21,7 @@ func (s *Server) sessionAuthorityValue(ctx context.Context, x *Call, token, keyI
 	return authority, true
 }
 
-func (s *Server) SessionStillAuthorized(ctx context.Context, x *Call, token, keyID string) bool {
+func (s *Sessions) SessionStillAuthorized(ctx context.Context, x *Call, token, keyID string) bool {
 	_, ok := s.sessionAuthorityValue(ctx, x, token, keyID)
 	return ok
 }
@@ -41,22 +41,22 @@ type sessionAuthCheck struct {
 	Err         *fault.Error
 }
 
-func (s *Server) checkSessionAuthority(ctx context.Context, x *Call, token, keyID string, p *Pin) sessionAuthCheck {
+func (s *Sessions) checkSessionAuthority(ctx context.Context, x *Call, token, keyID string, p *Pin) sessionAuthCheck {
 	authority, ok := s.sessionAuthorityValue(ctx, x, token, keyID)
 	if !ok {
 		return sessionAuthCheck{Status: sessionAuthorityRevoked}
 	}
-	if eligibility := s.PinEligibility(p); eligibility != routing.Eligible {
+	if eligibility := s.services.PinEligibility(p); eligibility != routing.Eligible {
 		return sessionAuthCheck{Status: sessionCredentialIneligible, Eligibility: eligibility}
 	}
 	current := authority.WithRequestContext(authority.Attribution, x.endUserDigest)
-	if e := s.UnboundedPinLimits(x.AdmissionAuthority(current), p, x.Route); e != nil {
+	if e := s.services.UnboundedPinLimits(x.AdmissionAuthority(current), p, x.Route); e != nil {
 		return sessionAuthCheck{Status: sessionBudgetChanged, Err: e}
 	}
 	return sessionAuthCheck{Status: sessionAuthorized}
 }
 
-func (s *Server) SessionAuthority(ctx context.Context, x *Call, token, keyID string, p *Pin) *fault.Error {
+func (s *Sessions) SessionAuthority(ctx context.Context, x *Call, token, keyID string, p *Pin) *fault.Error {
 	check := s.checkSessionAuthority(ctx, x, token, keyID, p)
 	switch check.Status {
 	case sessionAuthorized:
@@ -70,7 +70,7 @@ func (s *Server) SessionAuthority(ctx context.Context, x *Call, token, keyID str
 	}
 }
 
-func (s *Server) reauthenticateSession(ctx context.Context, x *Call, token string) (*keyauthority.Authority, error) {
+func (s *Sessions) reauthenticateSession(ctx context.Context, x *Call, token string) (*keyauthority.Authority, error) {
 	if x.authority.TaskCapability != nil {
 		auth := s.taskAuth
 		if auth == nil {

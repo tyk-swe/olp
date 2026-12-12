@@ -78,10 +78,10 @@ func (st *relayState) onProviderDelivered() {
 }
 
 func (st *relayState) reauthorize(ctx context.Context) (string, error) {
-	if !st.kernel.SessionStillAuthorized(ctx, st.x, st.token, st.keyID) {
+	if !st.kernel.Sessions.SessionStillAuthorized(ctx, st.x, st.token, st.keyID) {
 		return "authority revoked", errRealtimeAuthorityRevoked
 	}
-	if eligibility := st.kernel.PinEligibility(st.p); eligibility != routing.Eligible {
+	if eligibility := st.kernel.Services.PinEligibility(st.p); eligibility != routing.Eligible {
 		return "provider credential " + string(eligibility), &realtimeCredentialError{eligibility}
 	}
 	return "", nil

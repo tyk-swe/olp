@@ -33,7 +33,7 @@ type Runner struct {
 func New(k *kernel.Server) *Runner { return &Runner{kernel: k} }
 
 func (p *Runner) member(r *http.Request, caller Caller, in request) *kernel.MemberGeneration {
-	return p.kernel.MemberGeneration(r, kernel.Member{UserID: caller.UserID, Preferences: in.Routing, Document: in.Request, Admit: caller.Admit})
+	return p.kernel.Inference.MemberGeneration(r, kernel.Member{UserID: caller.UserID, Preferences: in.Routing, Document: in.Request, Admit: caller.Admit})
 }
 
 func (p *Runner) Handle(r *http.Request, caller Caller) (Result, error) {

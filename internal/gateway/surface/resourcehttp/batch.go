@@ -10,7 +10,7 @@ import (
 )
 
 func (s *Service) SendBatch(ctx context.Context, x *kernel.Call, p *kernel.Pin, resourceID uuid.UUID, endpoint string, body []byte) ([]byte, *kernel.PinnedExchange, *fault.Error) {
-	resp, failure := s.kernel.PinnedDo(ctx, x, p, http.MethodPost, endpoint, body, "application/json")
+	resp, failure := s.kernel.Retained.PinnedDo(ctx, x, p, http.MethodPost, endpoint, body, "application/json")
 	if failure != nil {
 		return nil, nil, s.RejectBatch(ctx, resourceID, failure.Acceptance, kernel.UpstreamError(failure))
 	}

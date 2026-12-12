@@ -17,7 +17,6 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/quota"
 	"github.com/tyk-swe/olp/internal/routing"
-	"github.com/tyk-swe/olp/internal/usage"
 )
 
 type unaryCall struct {
@@ -26,8 +25,8 @@ type unaryCall struct {
 	route   string
 }
 
-func (s *Server) runUnaryAttempts(ctx context.Context, x *Call) attemptOutcome[unary.Result] {
-	return runAttempts(ctx, s, x, attemptAdapter[unary.Result]{demand: x.attemptDemand, dispatch: func(ctx context.Context, attempt routing.Attempt, provider *routing.Provider, slot routing.Slot, fact events.AttemptFact) (events.AttemptFact, unary.Result, *AttemptFailure) {
+func (s *Executor) runUnaryAttempts(ctx context.Context, x *Call) AttemptOutcome[unary.Result] {
+	return RunAttempts(ctx, s, x, AttemptAdapter[unary.Result]{Demand: x.attemptDemand, Dispatch: func(ctx context.Context, attempt routing.Attempt, provider *routing.Provider, slot routing.Slot, fact events.AttemptFact) (events.AttemptFact, unary.Result, *AttemptFailure) {
 		return s.unaryAttempt(ctx, x, attempt, provider, slot, fact)
 	}})
 }
@@ -41,7 +40,7 @@ func (x *Call) OperationName() string {
 func (x *Call) surfaceName() string   { return x.request.surface }
 func (x *Call) clientSurface() string { return x.request.ingress }
 
-func (s *Server) selectUnary(x *Call, family wire.Format, dialect string, body []byte, pathModel, routeHeader string) (bool, error) {
+func (s *Inference) selectUnary(x *Call, family wire.Format, dialect string, body []byte, pathModel, routeHeader string) (bool, error) {
 	explicit := dialect != ""
 	if !explicit {
 		ids := map[wire.Format]string{wire.Decisions: "openai-decisions", wire.GeminiDecisions: wire.Dialect(wire.GeminiDecisions), wire.SystemOne: "systemone", wire.Embeddings: "openai-embeddings", wire.Rerank: "rerank", wire.Moderation: "openai-moderation", wire.OCR: "mistral-ocr", wire.Search: "perplexity-search", wire.InputTokens: "openai-input-tokens", wire.AnthropicCount: "anthropic-count-tokens", wire.GeminiCount: "gemini-count-tokens", wire.GeminiEmbeddings: "gemini-embeddings", wire.GeminiEmbeddingsBatch: "gemini-batch-embeddings", wire.BedrockCount: "bedrock-count-tokens"}
@@ -156,7 +155,7 @@ func (x *Call) prepareOperationGuardrails(plan *unary.Plan) ([]guardrail.Evidenc
 	return evidence, parallelErr
 }
 
-func (s *Server) prepareUnary(ctx context.Context, x *Call) *fault.Error {
+func (s *Planner) prepareUnary(ctx context.Context, x *Call) *fault.Error {
 	authorize := guardrailAuthorizer(s, x)
 	if e := authorize(x.Route); e != nil {
 		return e
@@ -172,7 +171,7 @@ func (s *Server) prepareUnary(ctx context.Context, x *Call) *fault.Error {
 }
 
 // planUnary plans x.route for a registered native operation.
-func (s *Server) planUnary(ctx context.Context, x *Call) *fault.Error {
+func (s *Planner) planUnary(ctx context.Context, x *Call) *fault.Error {
 	if e := s.bindGuardrails(ctx, x); e != nil {
 		return e
 	}
@@ -222,7 +221,7 @@ func (s *Server) planUnary(ctx context.Context, x *Call) *fault.Error {
 	_, _, failure := session.selectPlan(ctx, options)
 	return failure
 }
-func (s *Server) serveUnary(w http.ResponseWriter, r *http.Request, x *Call) (*Outcome, int) {
+func (s *Inference) serveUnary(w http.ResponseWriter, r *http.Request, x *Call) (*Outcome, int) {
 	fail := func(e *fault.Error) (*Outcome, int) {
 		if x.dispatched && e.Status >= 500 {
 			copy := *e
@@ -240,7 +239,7 @@ func (s *Server) serveUnary(w http.ResponseWriter, r *http.Request, x *Call) (*O
 	if e != nil {
 		return fail(e)
 	}
-	if e = s.prepareUnary(r.Context(), x); e != nil {
+	if e = s.plan.prepareUnary(r.Context(), x); e != nil {
 		return fail(e)
 	}
 	x.estimate = requestEstimate(x)
@@ -251,50 +250,28 @@ func (s *Server) serveUnary(w http.ResponseWriter, r *http.Request, x *Call) (*O
 		return fail(e)
 	}
 	admitted := x.AdmissionAuthority(x.authority)
-	e = s.admitCacheAware(ctx, x, &admitted, quota.KeyReservationEstimate(x.estimate, s.dispatchableAttempts(x)), overall, s.costReservation(x, x.authority))
+	e = s.admitCacheAware(ctx, x, &admitted, quota.KeyReservationEstimate(x.estimate, s.plan.dispatchableAttempts(x)), overall, s.plan.costReservation(x, x.authority))
 	if e != nil {
 		return fail(e)
 	}
-	var result attemptOutcome[unary.Result]
+	var result AttemptOutcome[unary.Result]
 	if x.cache.Hit() {
 		s.recordCacheHit(x)
-		result.result.Body = x.cache.Completion().Body
+		result.Result.Body = x.cache.Completion().Body
 	} else {
-		result = runAttempts(ctx, s, x, attemptAdapter[unary.Result]{demand: x.attemptDemand, dispatch: func(ctx context.Context, a routing.Attempt, p *routing.Provider, slot routing.Slot, fact events.AttemptFact) (events.AttemptFact, unary.Result, *AttemptFailure) {
-			return s.unaryAttempt(ctx, x, a, p, slot, fact)
-		}})
+		result = s.executor.runUnaryAttempts(ctx, x)
 	}
-	x.cache.SetBody(result.result.Body)
-	if result.err != nil {
-		out, status := fail(result.err)
-		out.Committed, out.Cancelled = result.committed, out.Cancelled || result.cancelled
+	x.cache.SetBody(result.Result.Body)
+	if result.Err != nil {
+		out, status := fail(result.Err)
+		out.Committed, out.Cancelled = result.Committed, out.Cancelled || result.Cancelled
 		return out, status
 	}
 	rc := http.NewResponseController(w)
 	if rc.SetWriteDeadline(time.Now().Add(fault.ResponseWriteTimeout)) != nil {
 		return fail(fault.ServerError(500, "internal_error", "The result could not be written."))
 	}
-	w.Header().Set("Content-Type", "application/json")
-	x.ResponseHeaders(w.Header(), false)
-	w.WriteHeader(http.StatusOK)
-	out := &Outcome{Committed: true}
-	fact := &x.facts[len(x.facts)-1]
-	fact.Committed = true
-	if fact.Interaction != nil {
-		fact.Interaction.ClientState = usage.ClientPartial
-	}
-	_, err := w.Write(result.result.Body)
-	if err == nil {
-		err = rc.Flush()
-	}
-	if err != nil {
-		out.Err = (&AttemptFailure{class: ClassCancelled}).Fault()
-		out.Cancelled = true
-	} else {
-		x.Delivered(s.Now())
-		if fact.Interaction != nil {
-			fact.Interaction.ClientState = usage.ClientTerminal
-		}
-	}
+	out := &Outcome{}
+	x.deliverJSON(w, rc, result.Result.Body, out, s.Now)
 	return out, http.StatusOK
 }

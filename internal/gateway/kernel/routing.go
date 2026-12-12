@@ -12,7 +12,7 @@ import (
 
 // selectionOptions supplies the shared routing authority and measurements.
 // Each operation adds its own source demand and semantic preparation.
-func (s *Server) selectionOptions(ctx context.Context, x *Call) routing.Options {
+func (s *Planner) selectionOptions(ctx context.Context, x *Call) routing.Options {
 	inputs := s.Runtime.RoutingInputs()
 	x.routingInputs = inputs
 	options := routing.Options{
@@ -74,7 +74,7 @@ type SurfacePlanRequest struct {
 	Prepare    func(routing.Provider, routing.Target) (*routing.CandidatePreparation, error)
 }
 
-func (s *Server) SelectSurfacePlan(ctx context.Context, x *Call, req SurfacePlanRequest) *fault.Error {
+func (s *Planner) SelectSurfacePlan(ctx context.Context, x *Call, req SurfacePlanRequest) *fault.Error {
 	session := s.planning(x, surfacePlanning, x.Route, req.Operation, req.Surface, req.Mode)
 	options := s.selectionOptions(ctx, x)
 	options.Parameters = routing.Listed(req.Parameters)
@@ -101,7 +101,7 @@ func (s *Server) SelectSurfacePlan(ctx context.Context, x *Call, req SurfacePlan
 }
 
 type planningSession struct {
-	server    *Server
+	server    *Planner
 	call      *Call
 	route     *routing.Route
 	kind      planningKind
@@ -112,7 +112,7 @@ type planningSession struct {
 	unbounded bool
 }
 
-func (s *Server) planning(x *Call, kind planningKind, route *routing.Route, operation, surface, mode string) *planningSession {
+func (s *Planner) planning(x *Call, kind planningKind, route *routing.Route, operation, surface, mode string) *planningSession {
 	return &planningSession{server: s, call: x, kind: kind, route: route, operation: operation, surface: surface, mode: mode}
 }
 

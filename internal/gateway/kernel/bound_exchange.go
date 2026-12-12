@@ -23,7 +23,7 @@ type boundExchange struct {
 	state  *attemptState
 }
 
-func (s *Server) bindExchange(x *Call, provider *routing.Provider, slot routing.Slot, model string, config connectors.Config, state *attemptState) *boundExchange {
+func (s *Services) bindExchange(x *Call, provider *routing.Provider, slot routing.Slot, model string, config connectors.Config, state *attemptState) *boundExchange {
 	return &boundExchange{egress: s.Egress, auth: s.auth, call: x, config: config, target: s.targetBinding(x, provider, slot, model), state: state}
 }
 

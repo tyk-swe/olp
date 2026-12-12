@@ -53,7 +53,7 @@ func (x *Call) bindRetainedAdmission(p *Pin, plan pinned.AdmissionPlan) {
 	p.Attempt = plan.Attempt
 }
 
-func (s *Server) AdmitRetainedRequest(ctx context.Context, x *Call, a keyauthority.Authority, p *Pin, route *routing.Route, deferred bool) *fault.Error {
+func (s *Retained) AdmitRetainedRequest(ctx context.Context, x *Call, a keyauthority.Authority, p *Pin, route *routing.Route, deferred bool) *fault.Error {
 	admission, err := s.PrepareRetainedAdmission(x, p, deferred)
 	if err != nil {
 		return err
@@ -68,28 +68,28 @@ func (s *Server) AdmitRetainedRequest(ctx context.Context, x *Call, a keyauthori
 	return s.GateRetainedSlot(ctx, x, p, route)
 }
 
-func (s *Server) retainedPricing(x *Call) pinned.Pricing {
+func (s *Retained) retainedPricing(x *Call) pinned.Pricing {
 	if x.routingInputs == nil && s.Runtime != nil {
 		x.routingInputs = s.Runtime.RoutingInputs()
 	}
 	return pinned.Pricing{Inputs: x.routingInputs, StartedAt: x.request.startedAt, Operation: x.OperationName()}
 }
 
-func (s *Server) PrepareRetainedAdmission(x *Call, p *Pin, deferred bool) (pinned.AdmissionPlan, *fault.Error) {
+func (s *Retained) PrepareRetainedAdmission(x *Call, p *Pin, deferred bool) (pinned.AdmissionPlan, *fault.Error) {
 	if p.Provider.CredentialSource == "caller" {
 		return pinned.AdmissionPlan{}, fault.PolicyUnavailable("unsupported_provider_credentials", "Retained resources require managed provider credentials.")
 	}
 	if deferred {
 		current := x.authority.WithRequestContext(x.attribution, x.authority.EndUserDigest)
-		if err := p.DeferredLimits(current, x.Route, s.currentView(), x.OperationName()); err != nil {
+		if err := p.DeferredLimits(current, x.Route, s.services.currentView(), x.OperationName()); err != nil {
 			return pinned.AdmissionPlan{}, err
 		}
 	}
 	return p.Plan(s.retainedPricing(x), x.retained.Use, x.attemptBounds)
 }
 
-func (s *Server) reserveRetainedCost(ctx context.Context, x *Call, p *Pin, route *routing.Route) (quota.Bounds, *fault.Error) {
-	s.refreshCommitments(x)
+func (s *Retained) reserveRetainedCost(ctx context.Context, x *Call, p *Pin, route *routing.Route) (quota.Bounds, *fault.Error) {
+	s.plan.refreshCommitments(x)
 	bounds := x.attemptBounds(p.Attempt)
 	if x.lease == nil || !x.costBudgeted(x.authority) || bounds.Cost.IsZero() && bounds.Charge.IsZero() {
 		return bounds, nil

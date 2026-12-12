@@ -14,7 +14,7 @@ import (
 	"github.com/tyk-swe/olp/internal/routing"
 )
 
-func (s *Server) boundGuardrails(x *Call, engine *guardrails.Engine) *guardrails.Engine {
+func (s *Inference) boundGuardrails(x *Call, engine *guardrails.Engine) *guardrails.Engine {
 	if engine == nil {
 		return nil
 	}
@@ -24,7 +24,7 @@ func (s *Server) boundGuardrails(x *Call, engine *guardrails.Engine) *guardrails
 		})
 }
 
-func (s *Server) bindGuardrails(ctx context.Context, x *Call) *fault.Error {
+func (s *Inference) bindGuardrails(ctx context.Context, x *Call) *fault.Error {
 	engine := s.boundGuardrails(x, x.Snapshot().GuardrailEngine(x.Route.Slug, x.keyID))
 	if engine == nil {
 		x.guard.Engine = nil
@@ -60,7 +60,7 @@ func (x *Call) evaluateGuardrailInput(ctx context.Context, document oif.Document
 	return input, err
 }
 
-func (s *Server) startParallel(ctx context.Context, x *Call, cancelUpstream context.CancelFunc) *guardeval.Parallel {
+func (s *Executor) startParallel(ctx context.Context, x *Call, cancelUpstream context.CancelFunc) *guardeval.Parallel {
 	if !x.guard.Engine.HasPhase(guardrail.InputParallel) || x.cache.CheckedParallel(x.guard.Engine, x.guard.Input) {
 		return nil
 	}
@@ -108,7 +108,7 @@ func (x *Call) GuardrailSurfaceGate(route *routing.Route) *fault.Error {
 	return nil
 }
 
-func guardrailAuthorizer(s *Server, x *Call) func(*routing.Route) *fault.Error {
+func guardrailAuthorizer(s *Planner, x *Call) func(*routing.Route) *fault.Error {
 	if x.authorize != nil {
 		return x.authorize
 	}

@@ -50,9 +50,9 @@ func (t turn) recordFailure(e *fault.Error) {
 // frames stay opaque payload and mean nothing at the gateway boundary.
 func (s surface) duplex(w http.ResponseWriter, r *http.Request) {
 	dialect, routeSlug := r.PathValue("dialect"), r.PathValue("route")
-	x := s.kernel.SessionCall(w, r, wire.NativeDuplex, "realtime")
+	x := s.kernel.Entry.SessionCall(w, r, wire.NativeDuplex, "realtime")
 	end := &turnEnd{status: http.StatusInternalServerError}
-	defer func() { s.kernel.Finish(x, end.out, end.status) }()
+	defer func() { s.kernel.Settle.Finish(x, end.out, end.status) }()
 	fail := func(e *fault.Error) {
 		x.Failure, end.status = e, e.Status
 		fault.WriteSurfaceError(w, e, fault.RequestSurface(r))
@@ -67,7 +67,7 @@ func (s surface) duplex(w http.ResponseWriter, r *http.Request) {
 		UpgradeRequired: "Native duplex sessions require a WebSocket upgrade.",
 		UpgradeFailed:   "The duplex WebSocket upgrade failed.",
 	}
-	handshake.ServeSession(r, s.kernel.Gate, s.kernel.BrowserOriginAllowed, fail, func() {
+	handshake.ServeSession(r, s.kernel.Gate, s.kernel.Entry.BrowserOriginAllowed, fail, func() {
 		authority, token, e := s.admitDuplexCaller(x, r)
 		if e != nil {
 			fail(e)
@@ -98,11 +98,11 @@ func (t turn) run(ctx context.Context, client *websocket.Conn, route *routing.Ro
 		return
 	}
 	t.x.SessionEstimate()
-	if e := t.kernel.ReserveState(ctx, t.x, t.authority, workflow.SessionExposureWindow); e != nil {
+	if e := t.kernel.Retained.ReserveState(ctx, t.x, t.authority, workflow.SessionExposureWindow); e != nil {
 		t.recordFailure(duplexrelay.FailClose(client, duplexrelay.PolicyClose(e, "admission refused")))
 		return
 	}
-	defer func() { t.kernel.SettleSession(t.r.Context(), t.x, t.end.pin) }()
+	defer func() { t.kernel.Sessions.SettleSession(t.r.Context(), t.x, t.end.pin) }()
 	pin, template, ce := t.pinAndDebit(ctx, route)
 	if ce != nil {
 		t.recordFailure(duplexrelay.FailClose(client, ce))
@@ -110,7 +110,7 @@ func (t turn) run(ctx context.Context, client *websocket.Conn, route *routing.Ro
 	}
 	upstream, observer, ce := t.dispatchSetup(ctx, client, pin, template, initial, limit)
 	if upstream != nil {
-		defer t.kernel.EndRelay(t.x)
+		defer t.kernel.Sessions.EndRelay(t.x)
 		defer duplexrelay.CloseNormally(upstream)
 	}
 	if ce != nil {
@@ -130,7 +130,7 @@ func (s surface) admitDuplexCaller(x *kernel.Call, r *http.Request) (keyauthorit
 	if e != nil {
 		return keyauthority.Authority{}, "", e
 	}
-	s.kernel.BindAuthority(x, authority)
+	s.kernel.Entry.BindAuthority(x, authority)
 	if e := x.NoteAttribution(r, authority); e != nil {
 		return keyauthority.Authority{}, "", e
 	}
@@ -185,7 +185,7 @@ func (t turn) readSetup(ctx context.Context, client *websocket.Conn, route *rout
 }
 
 func (t turn) checkExposure(ctx context.Context) *duplexrelay.CloseError {
-	held, exposureErr := t.kernel.SessionExposureHeld(ctx, t.x.Authority().ID)
+	held, exposureErr := t.kernel.Sessions.SessionExposureHeld(ctx, t.x.Authority().ID)
 	if exposureErr != nil {
 		return duplexrelay.PolicyClose(exposureErr, "exposure check unavailable")
 	}
@@ -196,7 +196,7 @@ func (t turn) checkExposure(ctx context.Context) *duplexrelay.CloseError {
 }
 
 func (t turn) pinAndDebit(ctx context.Context, route *routing.Route) (*kernel.Pin, *duplex.Template, *duplexrelay.CloseError) {
-	p, e := t.kernel.SelectPinSurface(ctx, t.x, route, "realtime", "native", "realtime", func(provider *routing.Provider, model string) bool {
+	p, e := t.kernel.Retained.SelectPinSurface(ctx, t.x, route, "realtime", "native", "realtime", func(provider *routing.Provider, model string) bool {
 		return provider.ProfileID == t.descriptor.ProfileID && provider.Connector().Supports("realtime", "native", "realtime") && provider.Supports(model, "realtime", "native", "realtime")
 	})
 	t.end.pin = p
@@ -207,16 +207,16 @@ func (t turn) pinAndDebit(ctx context.Context, route *routing.Route) (*kernel.Pi
 	if !compiled || template.Dialect() != t.descriptor.Dialect {
 		return p, nil, duplexrelay.PolicyClose(fault.ServerError(http.StatusBadGateway, "upstream_error", "The selected target has no compiled native duplex contract."), "profile unavailable")
 	}
-	if e := t.kernel.UnboundedPinLimits(t.x.AdmissionAuthority(t.x.Authority()), p, route); e != nil {
+	if e := t.kernel.Services.UnboundedPinLimits(t.x.AdmissionAuthority(t.x.Authority()), p, route); e != nil {
 		return p, nil, duplexrelay.PolicyClose(e, "unbounded work cannot enforce budgets")
 	}
-	if e := t.kernel.ReservePinSessionDebit(ctx, t.x, t.x.Authority(), p, nil); e != nil {
+	if e := t.kernel.Sessions.ReservePinSessionDebit(ctx, t.x, t.x.Authority(), p, nil); e != nil {
 		return p, nil, duplexrelay.PolicyClose(e, "admission refused")
 	}
-	if e := t.kernel.ReserveSessionCost(ctx, t.x, t.x.Authority(), p, workflow.SessionExposureWindow); e != nil {
+	if e := t.kernel.Plan.ReserveSessionCost(ctx, t.x, t.x.Authority(), p, workflow.SessionExposureWindow); e != nil {
 		return p, nil, duplexrelay.PolicyClose(e, "admission refused")
 	}
-	if e := t.kernel.MarkSessionDispatched(ctx, t.x); e != nil {
+	if e := t.kernel.Sessions.MarkSessionDispatched(ctx, t.x); e != nil {
 		return p, nil, duplexrelay.PolicyClose(e, "admission refused")
 	}
 	return p, template, nil

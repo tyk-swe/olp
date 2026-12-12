@@ -22,11 +22,11 @@ type RetainedListEntry struct {
 
 type RetainedPage struct {
 	*pinned.Page
-	server *Server
+	server *Retained
 	call   *Call
 }
 
-func (s *Server) ReserveRetainedPage(ctx context.Context, x *Call, key authority.Authority, entries []RetainedListEntry, limit int, ttl time.Duration) (*RetainedPage, *fault.Error) {
+func (s *Retained) ReserveRetainedPage(ctx context.Context, x *Call, key authority.Authority, entries []RetainedListEntry, limit int, ttl time.Duration) (*RetainedPage, *fault.Error) {
 	page := pinned.NewPage(s.Admission, key.WithRequestContext(x.attribution, key.EndUserDigest), x.clientSurface(), x.request.accountingID())
 	ledger := &RetainedPage{Page: page, server: s, call: x}
 	if len(entries) == 0 {

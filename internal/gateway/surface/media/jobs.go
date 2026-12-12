@@ -18,21 +18,21 @@ import (
 )
 
 func (s surface) videoList(w http.ResponseWriter, r *http.Request) {
-	x, authority, admitted := s.kernel.EnterPrioritized(w, r, wire.VideoList)
+	x, authority, admitted := s.kernel.Entry.EnterPrioritized(w, r, wire.VideoList)
 	if !admitted {
 		return
 	}
 	defer s.kernel.Gate.Release(r.Context())
-	ctx, complete, admissionError := s.kernel.AdmitKeyRequest(r.Context(), x, authority, kernel.MaxStreamDuration+jobs.LeaseSlack)
+	ctx, complete, admissionError := s.kernel.Entry.AdmitKeyRequest(r.Context(), x, authority, kernel.MaxStreamDuration+jobs.LeaseSlack)
 	if admissionError != nil {
-		s.kernel.Refuse(x, w, admissionError)
+		s.kernel.Entry.Refuse(x, w, admissionError)
 		return
 	}
 	defer complete()
 	r = r.WithContext(ctx)
 	query, failure := media.ValidateVideoListQuery(r.URL.Query())
 	if failure != nil {
-		s.kernel.Refuse(x, w, mediaError(failure))
+		s.kernel.Entry.Refuse(x, w, mediaError(failure))
 		return
 	}
 	routes := jobs.Everything
@@ -46,13 +46,13 @@ func (s surface) videoList(w http.ResponseWriter, r *http.Request) {
 	}
 	after, err := s.deps.Store.Position(r.Context(), cursorUUID(query.After), listing)
 	if err != nil {
-		s.kernel.Refuse(x, w, jobError(err))
+		s.kernel.Entry.Refuse(x, w, jobError(err))
 		return
 	}
 	listing.After = after
 	page, err := s.deps.Store.List(r.Context(), listing)
 	if err != nil {
-		s.kernel.Refuse(x, w, jobError(err))
+		s.kernel.Entry.Refuse(x, w, jobError(err))
 		return
 	}
 	refreshed := make([]jobs.Record, 0, len(page.Items))
@@ -67,7 +67,7 @@ func (s surface) videoList(w http.ResponseWriter, r *http.Request) {
 	}
 	x.SummarizeAttemptVendors()
 	if refreshError != nil {
-		s.kernel.Refuse(x, w, refreshError)
+		s.kernel.Entry.Refuse(x, w, refreshError)
 		return
 	}
 	results := make([]media.VideoJobResult, 0, len(refreshed))
@@ -82,16 +82,16 @@ func (s surface) videoList(w http.ResponseWriter, r *http.Request) {
 	}
 	body, failure := media.EncodeVideoListResponse(&media.VideoListResult{Jobs: results, FirstID: firstID, LastID: lastID, HasMore: page.More})
 	if failure != nil {
-		s.kernel.Refuse(x, w, fault.ServerError(http.StatusBadGateway, failure.Code, failure.Message))
+		s.kernel.Entry.Refuse(x, w, fault.ServerError(http.StatusBadGateway, failure.Code, failure.Message))
 		return
 	}
 	x.MarkDispatched()
 	delivered := s.deliverMediaJSON(w, x, http.StatusOK, false, body)
-	s.kernel.Finish(x, &delivered.outcome, delivered.status)
+	s.kernel.Settle.Finish(x, &delivered.outcome, delivered.status)
 }
 
 func (s surface) admitOwnedVideo(w http.ResponseWriter, r *http.Request, family wire.Format, op media.Operation, allowVariant bool) (context.Context, *kernel.Call, *jobs.Record, func(), bool) {
-	x, authority, admitted := s.kernel.EnterPrioritized(w, r, family)
+	x, authority, admitted := s.kernel.Entry.EnterPrioritized(w, r, family)
 	if !admitted {
 		return nil, nil, nil, nil, false
 	}
@@ -99,19 +99,19 @@ func (s surface) admitOwnedVideo(w http.ResponseWriter, r *http.Request, family 
 	record, e := s.ownedJob(r.Context(), authority, r.PathValue("video_id"), op)
 	if e != nil {
 		release()
-		s.kernel.Refuse(x, w, e)
+		s.kernel.Entry.Refuse(x, w, e)
 		return nil, nil, nil, nil, false
 	}
 	if e = strictVideoResourceContext(x, record, allowVariant); e != nil {
 		release()
-		s.kernel.Refuse(x, w, e)
+		s.kernel.Entry.Refuse(x, w, e)
 		return nil, nil, nil, nil, false
 	}
 	x.Route = videoJobRoute(record)
-	ctx, complete, admissionError := s.kernel.AdmitKeyRequest(r.Context(), x, authority, kernel.MaxStreamDuration+jobs.LeaseSlack)
+	ctx, complete, admissionError := s.kernel.Entry.AdmitKeyRequest(r.Context(), x, authority, kernel.MaxStreamDuration+jobs.LeaseSlack)
 	if admissionError != nil {
 		defer release()
-		s.kernel.Refuse(x, w, admissionError)
+		s.kernel.Entry.Refuse(x, w, admissionError)
 		return nil, nil, nil, nil, false
 	}
 	return ctx, x, record, func() {
@@ -128,7 +128,7 @@ func (s surface) videoGet(w http.ResponseWriter, r *http.Request) {
 	defer cleanup()
 	upstreamID, ok := record.Upstream()
 	if !ok {
-		s.kernel.Refuse(x, w, upstreamIDUnavailable())
+		s.kernel.Entry.Refuse(x, w, upstreamIDUnavailable())
 		return
 	}
 	result, transportFailure, fact := s.videoJobCall(ctx, x, record, media.VideoGet{ID: upstreamID})
@@ -160,7 +160,7 @@ func (s surface) videoGet(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	delivered := s.deliverMediaJSON(w, x, http.StatusOK, true, body)
-	s.kernel.Finish(x, &delivered.outcome, delivered.status)
+	s.kernel.Settle.Finish(x, &delivered.outcome, delivered.status)
 }
 
 func (s surface) videoContent(w http.ResponseWriter, r *http.Request) {
@@ -171,12 +171,12 @@ func (s surface) videoContent(w http.ResponseWriter, r *http.Request) {
 	defer cleanup()
 	variant, failure := media.ValidateVideoContentQuery(r.URL.Query())
 	if failure != nil {
-		s.kernel.Refuse(x, w, mediaError(failure))
+		s.kernel.Entry.Refuse(x, w, mediaError(failure))
 		return
 	}
 	upstreamID, ok := record.Upstream()
 	if !ok {
-		s.kernel.Refuse(x, w, upstreamIDUnavailable())
+		s.kernel.Entry.Refuse(x, w, upstreamIDUnavailable())
 		return
 	}
 	result, transportFailure, fact := s.videoJobCall(ctx, x, record, media.VideoContent{ID: upstreamID, Variant: variant})
@@ -192,7 +192,7 @@ func (s surface) videoContent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	delivered := s.streamMediaArtifact(w, x, http.StatusOK, true, artifact)
-	s.kernel.Finish(x, &delivered.outcome, delivered.status)
+	s.kernel.Settle.Finish(x, &delivered.outcome, delivered.status)
 }
 
 func (s surface) videoDelete(w http.ResponseWriter, r *http.Request) {
@@ -207,7 +207,7 @@ func (s surface) videoDelete(w http.ResponseWriter, r *http.Request) {
 	}
 	upstreamID, ok := record.Upstream()
 	if !ok {
-		s.kernel.Refuse(x, w, upstreamIDUnavailable())
+		s.kernel.Entry.Refuse(x, w, upstreamIDUnavailable())
 		return
 	}
 	result, transportFailure, fact := s.videoJobCall(ctx, x, record, media.VideoDelete{ID: upstreamID})
@@ -219,7 +219,7 @@ func (s surface) videoDelete(w http.ResponseWriter, r *http.Request) {
 	}
 	finalized, err := s.deps.Store.Finalize(ctx, record.ID, jobs.Unfenced)
 	if err != nil {
-		s.kernel.Refuse(x, w, jobError(err))
+		s.kernel.Entry.Refuse(x, w, jobError(err))
 		return
 	}
 	if finalized.Lifecycle != jobs.Deleted {
@@ -237,22 +237,22 @@ func (s surface) videoDelete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	delivered := s.deliverMediaJSON(w, x, http.StatusOK, result != nil, body)
-	s.kernel.Finish(x, &delivered.outcome, delivered.status)
+	s.kernel.Settle.Finish(x, &delivered.outcome, delivered.status)
 }
 
 func (s surface) repeatVideoDeletion(w http.ResponseWriter, x *kernel.Call, record *jobs.Record) {
 	if record.StrictContract {
-		s.kernel.Refuse(x, w, fault.NotFoundError("video_not_found", "The video job does not exist."))
+		s.kernel.Entry.Refuse(x, w, fault.NotFoundError("video_not_found", "The video job does not exist."))
 		return
 	}
 	body, failure := media.EncodeVideoDeleteResponse(&media.VideoDeleteResult{ID: record.ID, Deleted: true}, record.ID)
 	if failure != nil {
-		s.kernel.Refuse(x, w, mediaError(failure))
+		s.kernel.Entry.Refuse(x, w, mediaError(failure))
 		return
 	}
 	x.MarkDispatched()
 	delivered := s.deliverMediaJSON(w, x, http.StatusOK, false, body)
-	s.kernel.Finish(x, &delivered.outcome, delivered.status)
+	s.kernel.Settle.Finish(x, &delivered.outcome, delivered.status)
 }
 
 func upstreamIDUnavailable() *fault.Error {

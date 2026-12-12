@@ -63,15 +63,15 @@ type retainedRequest struct {
 
 func (s surface) retainedGeneric(w http.ResponseWriter, r *http.Request, e retained.Endpoint) {
 	family := retainedSurfaceFormat(e.Surface)
-	x, authority, admitted := s.kernel.EnterRetained(w, r, family, family != wire.File, e.Operation, pinned.OperationForAction(e.Action))
+	x, authority, admitted := s.kernel.Entry.EnterRetained(w, r, family, family != wire.File, e.Operation, pinned.OperationForAction(e.Action))
 	if !admitted {
 		return
 	}
 	defer s.kernel.Gate.Release(r.Context())
 	end := &retainedEnd{status: http.StatusInternalServerError}
 	defer func() {
-		s.kernel.Finish(x, nil, end.status)
-		s.kernel.SettlePinnedAdmission(r.Context(), x, end.pin)
+		s.kernel.Settle.Finish(x, nil, end.status)
+		s.kernel.Settle.SettlePinnedAdmission(r.Context(), x, end.pin)
 	}()
 	reply := retainedReply{w: w, x: x, action: e.Action, surface: e.Surface, end: end}
 	if !authority.Policy.AllowProviderState {
@@ -156,7 +156,7 @@ func (s surface) retainedAncestry(r *http.Request, x *kernel.Call, authority key
 		if parent != nil && (got.ParentID == nil || *got.ParentID != parent.UUID) {
 			return nil, nil, retainedMissing()
 		}
-		if _, _, err := s.kernel.ResolveResource(ctx, x, authority, got, e.Operation, pinned.RetainedHousekeeping); err != nil {
+		if _, _, err := s.kernel.Retained.ResolveResource(ctx, x, authority, got, e.Operation, pinned.RetainedHousekeeping); err != nil {
 			return nil, nil, err
 		}
 		parent = got

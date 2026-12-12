@@ -41,8 +41,8 @@ func (p *streamContextPeer) CloseNow() error {
 
 type DuplexOpener func(ctx context.Context, auth *transport.Auth, cfg connectors.Config, secret []byte, client *http.Client) (DuplexPeer, egress.Sensitive, error)
 
-func (s *Server) DialCustomDuplex(ctx context.Context, x *Call, p *Pin, endpoint string, open DuplexOpener, classifyErr func(error) (string, *fault.Error)) (DuplexPeer, *fault.Error) {
-	fact := s.newFact(x, p.Attempt, p.Slot, len(x.facts)+1, &p.Provider)
+func (s *Sessions) DialCustomDuplex(ctx context.Context, x *Call, p *Pin, endpoint string, open DuplexOpener, classifyErr func(error) (string, *fault.Error)) (DuplexPeer, *fault.Error) {
+	fact := s.settle.newFact(x, p.Attempt, p.Slot, len(x.facts)+1, &p.Provider)
 	fact.Mode = "realtime"
 	if p.Hold != nil {
 		fact.Budgets = p.Hold.budgets
@@ -82,12 +82,12 @@ func (s *Server) DialCustomDuplex(ctx context.Context, x *Call, p *Pin, endpoint
 	return &streamContextPeer{DuplexPeer: peer, cancel: cancel}, nil
 }
 
-func (s *Server) openCustomDuplex(ctx context.Context, x *Call, p *Pin, open DuplexOpener) (DuplexPeer, error) {
-	secret, err := s.slotSecret(ctx, x, p.Slot, &p.Provider, p.Model)
+func (s *Sessions) openCustomDuplex(ctx context.Context, x *Call, p *Pin, open DuplexOpener) (DuplexPeer, error) {
+	secret, err := s.services.slotSecret(ctx, x, p.Slot, &p.Provider, p.Model)
 	if err != nil {
 		return nil, err
 	}
-	client, err := s.providerClient(ctx, x.request.release, &p.Provider, p.Slot)
+	client, err := s.services.providerClient(ctx, x.request.release, &p.Provider, p.Slot)
 	if err != nil {
 		return nil, err
 	}
@@ -96,8 +96,8 @@ func (s *Server) openCustomDuplex(ctx context.Context, x *Call, p *Pin, open Dup
 	return peer, err
 }
 
-func (s *Server) RealtimeDial(ctx context.Context, x *Call, p *Pin, endpoint string) (*websocket.Conn, *fault.Error) {
-	fact := s.newFact(x, p.Attempt, p.Slot, len(x.facts)+1, &p.Provider)
+func (s *Sessions) RealtimeDial(ctx context.Context, x *Call, p *Pin, endpoint string) (*websocket.Conn, *fault.Error) {
+	fact := s.settle.newFact(x, p.Attempt, p.Slot, len(x.facts)+1, &p.Provider)
 	fact.Mode = "realtime"
 	state := attemptState{parent: ctx, classifier: upstream.Classifier{Declared: p.Provider.Connector().Classification()}}
 	ctx = httptrace.WithClientTrace(ctx, state.trace())
@@ -152,7 +152,7 @@ func (s *Server) RealtimeDial(ctx context.Context, x *Call, p *Pin, endpoint str
 	return conn, nil
 }
 
-func (s *Server) EndRelay(x *Call) {
+func (s *Sessions) EndRelay(x *Call) {
 	fact := x.LastAttemptFact()
 	fact.Duration = s.Now().Sub(fact.StartedAt)
 }
@@ -168,7 +168,7 @@ func (x *Call) MarkLastAttemptUncertain(class string) {
 	}
 }
 
-func (s *Server) ReauthorizeDuplexSession(ctx context.Context, x *Call, token string, p *Pin) (string, error) {
+func (s *Sessions) ReauthorizeDuplexSession(ctx context.Context, x *Call, token string, p *Pin) (string, error) {
 	check := s.checkSessionAuthority(ctx, x, token, x.Authority().ID, p)
 	switch check.Status {
 	case sessionAuthorized:
@@ -282,22 +282,22 @@ type preparedWebSocket struct {
 	headers http.Header
 }
 
-func (s *Server) prepareWebSocketDial(ctx context.Context, x *Call, p *Pin, endpoint string) (preparedWebSocket, string, *fault.Error) {
+func (s *Sessions) prepareWebSocketDial(ctx context.Context, x *Call, p *Pin, endpoint string) (preparedWebSocket, string, *fault.Error) {
 	probe, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 	if err != nil {
 		return preparedWebSocket{}, ClassConnect, fault.ServerError(http.StatusBadGateway, "upstream_error", "The provider address could not be resolved.")
 	}
-	if err := s.applySlotCredential(ctx, x, probe, p.Provider.Connector(), p.Slot, nil, &p.Provider, p.Model); err != nil {
+	if err := s.services.applySlotCredential(ctx, x, probe, p.Provider.Connector(), p.Slot, nil, &p.Provider, p.Model); err != nil {
 		return preparedWebSocket{}, ClassCredential, fault.ServerError(http.StatusBadGateway, "upstream_error", "The provider credential could not be applied.")
 	}
-	client, err := s.providerClient(ctx, x.request.release, &p.Provider, p.Slot)
+	client, err := s.services.providerClient(ctx, x.request.release, &p.Provider, p.Slot)
 	if err != nil {
 		return preparedWebSocket{}, ClassCredential, fault.ServerError(http.StatusBadGateway, "upstream_error", "The provider network credential is unavailable.")
 	}
 	return preparedWebSocket{url: probe.URL.String(), client: client, headers: probe.Header.Clone()}, "", nil
 }
 
-func (s *Server) DialPinnedWebSocket(ctx context.Context, x *Call, p *Pin, endpoint string, readLimit int64) (*websocket.Conn, *fault.Error) {
+func (s *Sessions) DialPinnedWebSocket(ctx context.Context, x *Call, p *Pin, endpoint string, readLimit int64) (*websocket.Conn, *fault.Error) {
 	prep, _, setupErr := s.prepareWebSocketDial(ctx, x, p, endpoint)
 	if setupErr != nil {
 		return nil, setupErr
@@ -312,16 +312,16 @@ func (s *Server) DialPinnedWebSocket(ctx context.Context, x *Call, p *Pin, endpo
 	return conn, nil
 }
 
-func (s *Server) DoPinnedAuxPost(ctx context.Context, x *Call, p *Pin, endpoint string) (int, error) {
+func (s *Sessions) DoPinnedAuxPost(ctx context.Context, x *Call, p *Pin, endpoint string) (int, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, nil)
 	if err != nil {
 		return 0, err
 	}
 	req.Header.Set("User-Agent", "olp/gateway")
-	if err := s.applySlotCredential(ctx, x, req, p.Provider.Connector(), p.Slot, nil, &p.Provider, p.Model); err != nil {
+	if err := s.services.applySlotCredential(ctx, x, req, p.Provider.Connector(), p.Slot, nil, &p.Provider, p.Model); err != nil {
 		return 0, err
 	}
-	client, err := s.providerClient(ctx, x.request.release, &p.Provider, p.Slot)
+	client, err := s.services.providerClient(ctx, x.request.release, &p.Provider, p.Slot)
 	if err != nil {
 		return 0, err
 	}
@@ -335,7 +335,7 @@ func (s *Server) DoPinnedAuxPost(ctx context.Context, x *Call, p *Pin, endpoint 
 }
 
 type SessionAttempt struct {
-	server *Server
+	server *Sessions
 	x      *Call
 	fact   events.AttemptFact
 }
@@ -365,8 +365,8 @@ type SessionCreateResult struct {
 	Exposure bool
 }
 
-func (s *Server) BeginSessionCreate(ctx, createCtx context.Context, x *Call, p *Pin, mode, endpoint, contentType, accept string, body []byte) (SessionCreateResult, *fault.Error) {
-	fact := s.newFact(x, p.Attempt, p.Slot, len(x.facts)+1, &p.Provider)
+func (s *Sessions) BeginSessionCreate(ctx, createCtx context.Context, x *Call, p *Pin, mode, endpoint, contentType, accept string, body []byte) (SessionCreateResult, *fault.Error) {
+	fact := s.settle.newFact(x, p.Attempt, p.Slot, len(x.facts)+1, &p.Provider)
 	fact.Mode = mode
 	if p.Hold != nil {
 		fact.Budgets = p.Hold.budgets
@@ -380,11 +380,11 @@ func (s *Server) BeginSessionCreate(ctx, createCtx context.Context, x *Call, p *
 	req.Header.Set("Content-Type", contentType)
 	req.Header.Set("Accept", accept)
 	req.Header.Set("User-Agent", "olp/gateway")
-	if err := s.applySlotCredential(reqCtx, x, req, p.Provider.Connector(), p.Slot, body, &p.Provider, p.Model); err != nil {
+	if err := s.services.applySlotCredential(reqCtx, x, req, p.Provider.Connector(), p.Slot, body, &p.Provider, p.Model); err != nil {
 		s.recordSessionFailure(x, fact, ClassCredential)
 		return SessionCreateResult{}, fault.ServerError(http.StatusBadGateway, "upstream_error", "The provider credential could not be applied.")
 	}
-	client, err := s.providerClient(ctx, x.request.release, &p.Provider, p.Slot)
+	client, err := s.services.providerClient(ctx, x.request.release, &p.Provider, p.Slot)
 	if err != nil {
 		s.recordSessionFailure(x, fact, ClassCredential)
 		return SessionCreateResult{}, fault.ServerError(http.StatusBadGateway, "upstream_error", "The provider network credential is unavailable.")
@@ -414,14 +414,14 @@ func (s *Server) BeginSessionCreate(ctx, createCtx context.Context, x *Call, p *
 	return SessionCreateResult{Response: resp, Attempt: &SessionAttempt{server: s, x: x, fact: fact}}, nil
 }
 
-func (s *Server) recordSessionFailure(x *Call, fact events.AttemptFact, class string) {
+func (s *Sessions) recordSessionFailure(x *Call, fact events.AttemptFact, class string) {
 	fact.Class = class
 	fact.Duration = s.Now().Sub(fact.StartedAt)
 	fact.RecordEvidence(false)
 	x.facts = append(x.facts, fact)
 }
 
-func (s *Server) classifySessionSendError(x *Call, fact events.AttemptFact, state *attemptState) (SessionCreateResult, *fault.Error) {
+func (s *Sessions) classifySessionSendError(x *Call, fact events.AttemptFact, state *attemptState) (SessionCreateResult, *fault.Error) {
 	dispatched := state.dispatched.Load()
 	rejected := state.classifier.Classify(state.evidence()).Acceptance == upstream.NotSent
 	fact.Class = ClassConnect

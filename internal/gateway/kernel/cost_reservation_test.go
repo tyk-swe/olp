@@ -171,7 +171,7 @@ func TestProfiledReservationsPriceEffectiveGeminiOutputControls(t *testing.T) {
 						t.Fatal(err)
 					}
 				}
-				if hold := (&Server{Core: &Core{}}).costReservation(x, budgeted()); hold.Amount != tc.cost {
+				if hold := ((&Core{}).Server(workflow.Services{})).Plan.costReservation(x, budgeted()); hold.Amount != tc.cost {
 					t.Fatalf("cost reservation = %q, want %q", hold.Amount, tc.cost)
 				}
 				prepared, err := x.generationRequest(&provider, attempt.TargetID, attempt.UpstreamModel)
@@ -258,15 +258,15 @@ func TestReservationCoversTheTargetSelectedAfterACooldown(t *testing.T) {
 	x := costExecution(t, `{"model":"team-chat","max_tokens":1000,"messages":[{"role":"user","content":"hello"}]}`, wire.Chat, 1,
 		routing.Attempt{Price: costPrice()}, routing.Attempt{Price: expensive})
 	x.Route.RoutingID = uuid.NewString()
-	server := &Server{Core: &Core{health: health.New(time.Now, nil, nil, nil)}}
+	server := (&Core{health: health.New(time.Now, nil, nil, nil)}).Server(workflow.Services{})
 	first, second := x.attempts[0], x.attempts[1]
 	firstProvider := x.Snapshot().Provider(first.ProviderID)
 	secondProvider := x.Snapshot().Provider(second.ProviderID)
-	server.health.Cooldown(first.ProviderID, firstProvider.Slots[0].ID, time.Minute)
-	if len(server.slots(x, first, &firstProvider)) != 0 || len(server.slots(x, second, &secondProvider)) != 1 {
+	server.Services.health.Cooldown(first.ProviderID, firstProvider.Slots[0].ID, time.Minute)
+	if len(server.Execute.slots(x, first, &firstProvider)) != 0 || len(server.Execute.slots(x, second, &secondProvider)) != 1 {
 		t.Fatal("expected only the second target to be available for dispatch")
 	}
-	hold := server.costReservation(x, budgeted())
+	hold := server.Plan.costReservation(x, budgeted())
 	want := x.attemptCostReservation(budgeted(), second)
 	if hold.Amount != want.Amount || hold.Charge != want.Charge || want.Amount == "" {
 		t.Fatalf("reserved cost %q and charge %q, available target requires cost %q and charge %q", hold.Amount, hold.Charge, want.Amount, want.Charge)
@@ -289,8 +289,8 @@ func TestRouteChargeBoundSortsDearestRetriesAndVideoCard(t *testing.T) {
 		ProviderKind: string(x.Snapshot().Provider(x.attempts[1].ProviderID).Kind), Model: "dear", Operation: "generation",
 		TokenRates: rates.TokenRates{InputPerMillion: costText("100"), OutputPerMillion: costText("100")},
 	}})}))
-	s := &Server{Core: &Core{}}
-	hold := s.costReservation(x, budgeted())
+	s := (&Core{}).Server(workflow.Services{})
+	hold := s.Plan.costReservation(x, budgeted())
 	first, second := x.attemptBounds(x.attempts[0]), x.attemptBounds(x.attempts[1])
 	if first.Cost.Cmp(second.Cost) <= 0 || first.Charge.Cmp(second.Charge) >= 0 {
 		t.Fatalf("expected different cost and charge rankings, got %s/%s and %s/%s (%s)", first.Cost, first.Charge, second.Cost, second.Charge, x.OperationName())
@@ -352,10 +352,10 @@ func TestSettledChargeRetainsEachAttemptCardRevision(t *testing.T) {
 				authority.ProjectID = &project
 			}
 			rt := &fakeRuntime{inputs: signals.New(signals.Data{RefreshedAt: now, RateCards: []signals.RoutingRateCard{card}})}
-			s := &Server{Core: &Core{Now: func() time.Time { return now }, Runtime: rt}}
-			s.BindAuthority(x, authority)
+			s := (&Core{Now: func() time.Time { return now }, Runtime: rt}).Server(workflow.Services{})
+			s.Entry.BindAuthority(x, authority)
 			dispatch := func() {
-				fact := s.newFact(x, x.attempts[0], provider.Slots[0], len(x.facts)+1)
+				fact := s.Settle.newFact(x, x.attempts[0], provider.Slots[0], len(x.facts)+1)
 				fact.Class, fact.UsageObserved, fact.UsageComplete = ClassSuccess, true, true
 				fact.Usage = &wire.Usage{InputTokens: 100, OutputTokens: 50}
 				x.facts = append(x.facts, fact)
@@ -373,7 +373,7 @@ func TestSettledChargeRetainsEachAttemptCardRevision(t *testing.T) {
 			now = now.Add(signals.PerformanceMaxAge + time.Second)
 			card.Revisions = []rates.RoutingCardRevision{*loadedCardRevision(t, rates.RoutingCardRevision{ID: uuid.NewString(), Markup: "3", EffectiveAt: now})}
 			rt.inputs = signals.New(signals.Data{RefreshedAt: now, RateCards: []signals.RoutingRateCard{card}})
-			s.selectionOptions(context.Background(), x)
+			s.Plan.selectionOptions(context.Background(), x)
 			if got := x.evidence().Charge().String(); got != "0.0024" {
 				t.Fatalf("charge after replan = %s, want 0.0024", got)
 			}
@@ -484,10 +484,10 @@ func TestAttemptCardAbsenceDistinguishesFreshAndStaleInputs(t *testing.T) {
 				refreshed = now.Add(-signals.PerformanceMaxAge - time.Second)
 			}
 			rt := &fakeRuntime{inputs: signals.New(signals.Data{RefreshedAt: refreshed})}
-			s := &Server{Core: &Core{Now: func() time.Time { return now }, Runtime: rt}}
-			s.BindAuthority(x, authority.Authority{})
+			s := (&Core{Now: func() time.Time { return now }, Runtime: rt}).Server(workflow.Services{})
+			s.Entry.BindAuthority(x, authority.Authority{})
 			provider := x.Snapshot().Provider(x.attempts[0].ProviderID)
-			fact := s.newFact(x, x.attempts[0], provider.Slots[0], 1)
+			fact := s.Settle.newFact(x, x.attempts[0], provider.Slots[0], 1)
 			assertAccountingCardPin(t, fact, fresh, "")
 		})
 	}
@@ -525,12 +525,12 @@ func TestCommittedRespectsRequestStartTime(t *testing.T) {
 
 	x.request.startedAt = start.Add(time.Hour)
 	now := end.Add(time.Hour)
-	s := &Server{Core: &Core{Now: func() time.Time { return now }}}
-	if hold := s.costReservation(x, budgeted()); hold.Amount == "" {
+	s := (&Core{Now: func() time.Time { return now }}).Server(workflow.Services{})
+	if hold := s.Plan.costReservation(x, budgeted()); hold.Amount == "" {
 		t.Fatal("costReservation after commitment window expired = empty, want positive reservation")
 	}
 	now = start.Add(2 * time.Hour)
-	if hold := s.costReservation(x, budgeted()); hold.Amount != "" {
+	if hold := s.Plan.costReservation(x, budgeted()); hold.Amount != "" {
 		t.Fatalf("costReservation during active commitment = %+v, want empty", hold)
 	}
 }
@@ -553,14 +553,14 @@ func RetainedPageFixture(t *testing.T) (*Server, *Call, authority.Authority, *ro
 			},
 		},
 	}
-	s := &Server{Core: &Core{Now: func() time.Time { return now }, Admission: &quota.Admission{
+	s := (&Core{Now: func() time.Time { return now }, Admission: &quota.Admission{
 		CostAccountingReady: func(context.Context) error { return errors.New("accounting unavailable") },
-	}}}
+	}}).Server(workflow.Services{})
 	route := &routing.Route{Slug: "tuning"}
 	prepare := func(model string) (*Pin, pinned.AdmissionPlan) {
 		t.Helper()
 		pin := &Pin{Binding: pinned.Binding{Provider: provider, Model: model, Attempt: routing.Attempt{ProviderID: provider.ID, UpstreamModel: model}}}
-		admission, err := s.PrepareRetainedAdmission(x, pin, false)
+		admission, err := s.Retained.PrepareRetainedAdmission(x, pin, false)
 		if err != nil {
 			t.Fatal(err)
 		}

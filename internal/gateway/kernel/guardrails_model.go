@@ -18,13 +18,13 @@ import (
 	"github.com/tyk-swe/olp/internal/usage"
 )
 
-func (s *Server) guardrailRequest(ctx context.Context, clientIP string, release *release.Release) incoming {
-	req := s.mintedRequest(clientIP, release)
+func (s *Inference) guardrailRequest(ctx context.Context, clientIP string, release *release.Release) incoming {
+	req := s.entry.mintedRequest(clientIP, release)
 	req.trace = telemetry.LinkedRequest(ctx)
 	return req
 }
 
-func (s *Server) modelGuardrail(ctx context.Context, parent *Call, d guardrails.Revision, spec guardrails.ModelSpec, e guardrails.Evaluation) (guardrails.Verdict, error) {
+func (s *Inference) modelGuardrail(ctx context.Context, parent *Call, d guardrails.Revision, spec guardrails.ModelSpec, e guardrails.Evaluation) (guardrails.Verdict, error) {
 	if parent.internalModel || parent.request.release == nil {
 		return guardrails.Verdict{}, guardrails.ErrSurface
 	}
@@ -42,7 +42,7 @@ func (s *Server) modelGuardrail(ctx context.Context, parent *Call, d guardrails.
 	return s.runRuleModelGuardrail(ctx, parent, d, &route, rule, text)
 }
 
-func (s *Server) authorizeModelEvaluatorRoute(parent *Call, slug string) (routing.Route, bool) {
+func (s *Inference) authorizeModelEvaluatorRoute(parent *Call, slug string) (routing.Route, bool) {
 	// A retained serving snapshot contains only its pinned route/provider.
 	// Evaluators belong to the full release pinned at request admission.
 	route, ok := parent.request.release.Snapshot().FindRoute(slug)
@@ -58,7 +58,7 @@ func (s *Server) authorizeModelEvaluatorRoute(parent *Call, slug string) (routin
 	return route, true
 }
 
-func (s *Server) newEvaluatorCall(ctx context.Context, parent *Call, d guardrails.Revision, route *routing.Route, family wire.Format, dialect string) *Call {
+func (s *Inference) newEvaluatorCall(ctx context.Context, parent *Call, d guardrails.Revision, route *routing.Route, family wire.Format, dialect string) *Call {
 	origin := usage.OriginClassifier
 	if parent.keyID == "" {
 		origin = usage.OriginPlayground
@@ -73,7 +73,7 @@ func (s *Server) newEvaluatorCall(ctx context.Context, parent *Call, d guardrail
 		work)
 }
 
-func (s *Server) runSemanticGuardrail(ctx context.Context, parent *Call, d guardrails.Revision, route *routing.Route, similarity guardrails.SemanticRule, e guardrails.Evaluation) (guardrails.Verdict, error) {
+func (s *Inference) runSemanticGuardrail(ctx context.Context, parent *Call, d guardrails.Revision, route *routing.Route, similarity guardrails.SemanticRule, e guardrails.Evaluation) (guardrails.Verdict, error) {
 	if !slices.Contains(route.Operations, "embeddings") {
 		return guardrails.Verdict{}, guardrails.ErrSurface
 	}
@@ -82,29 +82,29 @@ func (s *Server) runSemanticGuardrail(ctx context.Context, parent *Call, d guard
 		return guardrails.Verdict{}, err
 	}
 	x := s.newEvaluatorCall(ctx, parent, d, route, wire.Embeddings, "")
-	defer s.SettleAdmission(context.WithoutCancel(ctx), x)
+	defer s.settle.SettleAdmission(context.WithoutCancel(ctx), x)
 	body, _ := json.Marshal(map[string]any{"model": route.Slug, "input": embeddingInputs, "encoding_format": "float"})
 	x.body = &ingress.MeasuredBody{Decoded: int64(len(body))}
 	raw, out, surfaceErr := s.executeSemanticEmbeddings(ctx, x, route, body)
 	if surfaceErr != nil {
 		return guardrails.Verdict{}, surfaceErr
 	}
-	s.Finish(x, out, max(200, errorStatus(out.Err)))
+	s.settle.Finish(x, out, max(200, errorStatus(out.Err)))
 	if out.Err != nil {
 		return guardrails.Verdict{}, out.Err
 	}
 	return guardrails.SemanticVerdict(raw, similarity, len(embeddingInputs)-len(similarity.Utterances))
 }
 
-func (s *Server) executeSemanticEmbeddings(ctx context.Context, x *Call, route *routing.Route, body []byte) ([]byte, *Outcome, error) {
-	raw, out, err := s.executeEmbeddingCall(ctx, x, route, body, guardrailAuthorizer(s, x))
+func (s *Inference) executeSemanticEmbeddings(ctx context.Context, x *Call, route *routing.Route, body []byte) ([]byte, *Outcome, error) {
+	raw, out, err := s.executeEmbeddingCall(ctx, x, route, body, guardrailAuthorizer(s.plan, x))
 	if err != nil {
 		return nil, nil, guardrails.ErrSurface
 	}
 	return raw, out, nil
 }
 
-func (s *Server) runRuleModelGuardrail(ctx context.Context, parent *Call, d guardrails.Revision, route *routing.Route, rule guardrails.ModelRule, text string) (guardrails.Verdict, error) {
+func (s *Inference) runRuleModelGuardrail(ctx context.Context, parent *Call, d guardrails.Revision, route *routing.Route, rule guardrails.ModelRule, text string) (guardrails.Verdict, error) {
 	family, dialect := wire.Chat, ""
 	if slices.Contains(route.Operations, "moderation") {
 		family, dialect = noFamily, "openai-moderation"
@@ -112,19 +112,19 @@ func (s *Server) runRuleModelGuardrail(ctx context.Context, parent *Call, d guar
 		family, dialect = noFamily, "tei-classification"
 	}
 	x := s.newEvaluatorCall(ctx, parent, d, route, family, dialect)
-	defer s.SettleAdmission(context.WithoutCancel(ctx), x)
+	defer s.settle.SettleAdmission(context.WithoutCancel(ctx), x)
 	raw, out, err := s.executeRuleEvaluator(ctx, x, route, text, dialect)
 	if err != nil {
 		return guardrails.Verdict{}, err
 	}
-	s.Finish(x, out, max(200, errorStatus(out.Err)))
+	s.settle.Finish(x, out, max(200, errorStatus(out.Err)))
 	if out.Err != nil {
 		return guardrails.Verdict{}, out.Err
 	}
 	return guardrails.ModelVerdict(raw, rule)
 }
 
-func (s *Server) executeRuleEvaluator(ctx context.Context, x *Call, route *routing.Route, text, dialect string) ([]byte, *Outcome, error) {
+func (s *Inference) executeRuleEvaluator(ctx context.Context, x *Call, route *routing.Route, text, dialect string) ([]byte, *Outcome, error) {
 	if dialect != "" {
 		body, _ := json.Marshal(map[string]string{"inputs": text})
 		if dialect == "openai-moderation" {
@@ -137,14 +137,14 @@ func (s *Server) executeRuleEvaluator(ctx context.Context, x *Call, route *routi
 		}
 		x.unary = &unaryCall{source: source, dialect: codec, route: route.Slug}
 		x.mode = "unary"
-		if e := s.prepareUnary(ctx, x); e != nil {
+		if e := s.plan.prepareUnary(ctx, x); e != nil {
 			return nil, &Outcome{Err: e}, nil
 		}
 		if e := s.admitClassifier(ctx, x); e != nil {
 			return nil, &Outcome{Err: e}, nil
 		}
-		result := s.runUnaryAttempts(ctx, x)
-		return result.result.Body, &Outcome{Err: result.err, Committed: result.committed, Cancelled: result.cancelled}, nil
+		result := s.executor.runUnaryAttempts(ctx, x)
+		return result.Result.Body, &Outcome{Err: result.Err, Committed: result.Committed, Cancelled: result.Cancelled}, nil
 	}
 	if !slices.Contains(route.Operations, "generation") {
 		return nil, nil, guardrails.ErrSurface
@@ -155,7 +155,7 @@ func (s *Server) executeRuleEvaluator(ctx context.Context, x *Call, route *routi
 		return nil, nil, err
 	}
 	x.generation.parsed = parsed
-	if e := s.prepare(ctx, x, guardrailAuthorizer(s, x)); e != nil {
+	if e := s.plan.prepare(ctx, x, guardrailAuthorizer(s.plan, x)); e != nil {
 		return nil, &Outcome{Err: e}, nil
 	}
 	if e := s.admitClassifier(ctx, x); e != nil {

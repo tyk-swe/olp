@@ -25,8 +25,8 @@ func (s surface) query(w http.ResponseWriter, r *http.Request) {
 	}
 	defer s.kernel.Gate.Release(r.Context())
 	defer func() {
-		s.kernel.Finish(t.x, nil, t.end.status)
-		s.kernel.SettlePinnedAdmission(r.Context(), t.x, t.end.pin)
+		s.kernel.Settle.Finish(t.x, nil, t.end.status)
+		s.kernel.Settle.SettlePinnedAdmission(r.Context(), t.x, t.end.pin)
 	}()
 	binding, e := t.binding()
 	if e != nil {
@@ -125,7 +125,7 @@ func (t turn) encoded(binding *retrieval.Binding, route *routing.Route) ([]byte,
 
 func (t turn) pin(binding *retrieval.Binding, route *routing.Route, encoded []byte) (*kernel.Pin, *fault.Error) {
 	t.x.EstimateRetainedBody(len(encoded))
-	pin, e := t.kernel.SelectBoundPinSurface(t.r.Context(), t.x, route, "retrieval", "openai", "unary", kernel.ResourceDemand(t.x), nil, func(provider *routing.Provider, model string) bool {
+	pin, e := t.kernel.Retained.SelectBoundPinSurface(t.r.Context(), t.x, route, "retrieval", "openai", "unary", kernel.ResourceDemand(t.x), nil, func(provider *routing.Provider, model string) bool {
 		return provider.ID == binding.ProviderID && provider.CredentialSource != "caller" && provider.Connector().RetrievalBackend() == binding.Backend && provider.Connector().Model(model) == binding.Resource && provider.Connector().Supports("retrieval", "openai", "unary")
 	})
 	t.end.pin = pin
@@ -138,13 +138,13 @@ func (t turn) answer(binding *retrieval.Binding, route *routing.Route, encoded [
 		t.refuse(fault.PolicyUnavailable("retrieval_binding_unavailable", "The backend binding is unavailable."))
 		return
 	}
-	ctx, cancel := t.kernel.StateDeadline(t.r.Context(), route)
+	ctx, cancel := t.kernel.Retained.StateDeadline(t.r.Context(), route)
 	defer cancel()
-	if e := t.kernel.AdmitRetainedRequest(ctx, t.x, t.authority, pin, route, false); e != nil {
+	if e := t.kernel.Retained.AdmitRetainedRequest(ctx, t.x, t.authority, pin, route, false); e != nil {
 		t.refuse(e)
 		return
 	}
-	native, failure := t.kernel.PinnedDo(ctx, t.x, pin, http.MethodPost, endpoint, encoded, "application/json")
+	native, failure := t.kernel.Retained.PinnedDo(ctx, t.x, pin, http.MethodPost, endpoint, encoded, "application/json")
 	if failure != nil {
 		t.refuse(pinned.RetainedPublicError(kernel.UpstreamError(failure), failure.Status))
 		return
@@ -156,7 +156,7 @@ func (t turn) answer(binding *retrieval.Binding, route *routing.Route, encoded [
 		return
 	}
 	t.end.status = http.StatusOK
-	t.kernel.WriteStateJSONStatus(t.w, t.x, projected, t.end.status, native.Exchange)
+	t.kernel.Settle.WriteStateJSONStatus(t.w, t.x, projected, t.end.status, native.Exchange)
 }
 
 func (t turn) result(binding *retrieval.Binding, native *kernel.PinnedResponse) ([]byte, *fault.Error) {

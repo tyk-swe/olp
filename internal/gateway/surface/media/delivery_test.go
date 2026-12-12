@@ -76,7 +76,7 @@ func TestMediaStreamBackpressure(t *testing.T) {
 				s := surface{kernel: gw}
 				w := &delayedMediaWriter{ResponseRecorder: httptest.NewRecorder(), stallFrame: tc.stallFrame, honorDeadline: tc.honorDeadline}
 				r := httptest.NewRequest(http.MethodPost, "/v1/audio/speech", nil)
-				x := gw.SessionCall(w, r, wire.Speech, "streaming")
+				x := gw.Entry.SessionCall(w, r, wire.Speech, "streaming")
 				request, failure := media.DecodeSpeech([]byte(`{"model":"speech","input":"hello","voice":"alloy","stream_format":"sse"}`))
 				if failure != nil {
 					t.Fatal(failure)
@@ -162,12 +162,12 @@ func TestStoredVideoResponsesKeepFailedAttemptsUncommitted(t *testing.T) {
 			}, kernel.Config{})
 			s := surface{kernel: gw}
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				x := gw.SessionCall(w, r, tc.family, "unary")
+				x := gw.Entry.SessionCall(w, r, tc.family, "unary")
 				for _, fact := range tc.facts {
 					x.NoteAttempt(fact)
 				}
 				delivered := s.deliverMediaJSON(w, x, http.StatusOK, false, []byte(tc.body))
-				gw.Finish(x, &delivered.outcome, delivered.status)
+				gw.Settle.Finish(x, &delivered.outcome, delivered.status)
 			}))
 			defer server.Close()
 			req, err := http.NewRequestWithContext(t.Context(), tc.method, server.URL, nil)

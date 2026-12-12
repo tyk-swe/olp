@@ -53,7 +53,7 @@ func (s surface) getPinnedFile(ctx context.Context, w http.ResponseWriter, x *ke
 	if e != nil {
 		return e
 	}
-	s.kernel.WriteStateJSON(w, x, out, exchange)
+	s.kernel.Settle.WriteStateJSON(w, x, out, exchange)
 	return nil
 }
 

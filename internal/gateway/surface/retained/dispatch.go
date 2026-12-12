@@ -56,7 +56,7 @@ func (s surface) dispatch(w http.ResponseWriter, r *http.Request, req resourceht
 	}
 	c := retainedExchange{surface: s, x: x, endpoint: e, resource: resource, parent: parent, fence: fence, deletion: deletion}
 
-	native, failure := s.kernel.PinnedDo(r.Context(), x, p, e.Method, endpoint, body, contentType)
+	native, failure := s.kernel.Retained.PinnedDo(r.Context(), x, p, e.Method, endpoint, body, contentType)
 	if failure != nil {
 		refusal := c.refused(r.Context(), w.Header(), failure)
 		fail(refusal)
@@ -89,7 +89,7 @@ func (s surface) dispatch(w http.ResponseWriter, r *http.Request, req resourceht
 		fail(refusal)
 		return refusal.Status
 	}
-	s.kernel.WriteStateJSONStatus(w, x, projected, native.StatusCode, native.Exchange)
+	s.kernel.Settle.WriteStateJSONStatus(w, x, projected, native.StatusCode, native.Exchange)
 	return native.StatusCode
 }
 
@@ -179,7 +179,7 @@ func (c retainedExchange) forget(w http.ResponseWriter, a retainedAnswer) (bool,
 	if observeErr != nil || s.retained.RecordRetainedObservation(a.commit, c.resource, observation, nil) != nil {
 		return false, fault.ServerError(503, "provider_state_unavailable", "Deletion evidence could not be committed.")
 	}
-	s.kernel.WriteStateJSONStatus(w, c.x, nil, a.native.StatusCode, a.native.Exchange)
+	s.kernel.Settle.WriteStateJSONStatus(w, c.x, nil, a.native.StatusCode, a.native.Exchange)
 	return true, nil
 }
 
@@ -198,14 +198,14 @@ func (c retainedExchange) deliverContent(w http.ResponseWriter, a retainedAnswer
 	if writeErr != nil || n != len(response) {
 		x.Failure = fault.ServerError(http.StatusBadGateway, "client_delivery_failed", "The resource result could not be delivered.")
 		native.Exchange.Delivery(kernel.DeliveryState(n))
-		k.Finish(x, &kernel.Outcome{Err: x.Failure, Committed: true, Cancelled: true}, 0)
+		k.Settle.Finish(x, &kernel.Outcome{Err: x.Failure, Committed: true, Cancelled: true}, 0)
 		return native.StatusCode
 	}
 	if n > 0 {
 		x.Delivered(k.Now())
 	}
 	native.Exchange.Delivery(usage.ClientTerminal)
-	k.Finish(x, &kernel.Outcome{Committed: true}, native.StatusCode)
+	k.Settle.Finish(x, &kernel.Outcome{Committed: true}, native.StatusCode)
 	return native.StatusCode
 }
 

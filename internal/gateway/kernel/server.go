@@ -150,7 +150,127 @@ func (o Options) clock() func() time.Time {
 
 type Server struct {
 	*Core
-	flow *workflow.Engine
+	Services  *Services
+	Settle    *Settlement
+	Plan      *Planner
+	Entry     *Admission
+	Sessions  *Sessions
+	Execute   *Executor
+	Retained  *Retained
+	Inference *Inference
+}
+
+type Services struct {
+	Admission   *quota.Admission
+	Egress      *egress.Policy
+	Log         *slog.Logger
+	Now         func() time.Time
+	Runtime     Runtime
+	auth        *transport.Auth
+	client      *http.Client
+	connections *egress.ConnectionClientCache
+	health      *health.Coordinator
+	shadows     *shadowing
+}
+
+type Settlement struct {
+	Log      *slog.Logger
+	Now      func() time.Time
+	Refs     *refs.Service
+	Runtime  Runtime
+	business *telemetry.BusinessMetrics
+	cache    *respcache.Service
+	health   *health.Coordinator
+	recorder *events.Recorder
+}
+
+type Planner struct {
+	Admission      *quota.Admission
+	Config         Config
+	Now            func() time.Time
+	Runtime        Runtime
+	flow           *workflow.Engine
+	health         *health.Coordinator
+	bindGuardrails func(context.Context, *Call) *fault.Error
+	pinAttempts    func(context.Context, *Call) *fault.Error
+	evaluator      func(context.Context, *Call, *routing.Features) func(routing.Selector) routing.PredicateResult
+}
+
+type Admission struct {
+	Admission       *quota.Admission
+	Config          Config
+	Gate            *ingress.Gate
+	Now             func() time.Time
+	Runtime         Runtime
+	budgetAuthority BudgetAuthority
+	counted         func(estimate.Family)
+	observeOverlap  func(string, keyauthority.SecretOverlap, time.Time)
+	settle          *Settlement
+	plan            *Planner
+}
+
+type Sessions struct {
+	Egress         *egress.Policy
+	Now            func() time.Time
+	Runtime        Runtime
+	auth           *transport.Auth
+	delegationAuth DelegationReauthenticator
+	flow           *workflow.Engine
+	health         *health.Coordinator
+	taskAuth       consumer.TaskCapabilityAuthenticator
+	settle         *Settlement
+	plan           *Planner
+	services       *Services
+}
+
+type Executor struct {
+	Admission    *quota.Admission
+	Config       Config
+	Log          *slog.Logger
+	Now          func() time.Time
+	Refs         *refs.Service
+	Runtime      Runtime
+	flow         *workflow.Engine
+	health       *health.Coordinator
+	taskAttempts TaskAttemptAdmitter
+	settle       *Settlement
+	plan         *Planner
+	services     *Services
+	sessions     *Sessions
+}
+
+type Retained struct {
+	Admission *quota.Admission
+	Egress    *egress.Policy
+	Now       func() time.Time
+	Pins      *pinned.Service
+	Runtime   Runtime
+	health    *health.Coordinator
+	settle    *Settlement
+	executor  *Executor
+	plan      *Planner
+	services  *Services
+}
+
+type Inference struct {
+	Admission *quota.Admission
+	Config    Config
+	Gate      *ingress.Gate
+	Log       *slog.Logger
+	Now       func() time.Time
+	Refs      *refs.Service
+	Runtime   Runtime
+	capture   *capture.Manager
+	flow      *workflow.Engine
+	guards    *guardeval.Binder
+	shadows   *shadowing
+	entry     *Admission
+	settle    *Settlement
+	executor  *Executor
+	plan      *Planner
+	retained  *Retained
+	services  *Services
+	sessions  *Sessions
 }
 
 type Core struct {
@@ -237,30 +357,42 @@ func NewCore(deps Options, cfg Config) *Core {
 	}
 }
 
-func (s *Server) RunFleetHealth(ctx context.Context) { s.health.Run(ctx) }
+func (s *Services) RunFleetHealth(ctx context.Context) { s.health.Run(ctx) }
 
 // OpenCircuits counts provider circuits currently open or half-open.
-func (s *Server) OpenCircuits() int64 { return s.health.OpenCircuits() }
+func (s *Services) OpenCircuits() int64 { return s.health.OpenCircuits() }
 
 // Auth returns the configured provider authenticator for standalone surfaces.
-func (s *Server) Auth() *transport.Auth { return s.auth }
+func (s *Services) Auth() *transport.Auth { return s.auth }
 
-func (c *Core) Server(services workflow.Services) *Server {
+func (c *Core) Server(workflows workflow.Services) *Server {
 	if c == nil {
 		return nil
 	}
-	return &Server{Core: c, flow: &workflow.Engine{
+	flow := &workflow.Engine{
 		MaxBodyBytes: c.Config.MaxBodyBytes, MaxEventBytes: c.Config.MaxEventBytes, MaxResponseBytes: c.Config.MaxResponseBytes,
-		Services: services, Ledger: c.debits, Admission: c.Admission,
+		Services: workflows, Ledger: c.debits, Admission: c.Admission,
 		Log: c.Log, Now: c.Now,
-	}}
+	}
+	services := &Services{Admission: c.Admission, Egress: c.Egress, Log: c.Log, Now: c.Now, Runtime: c.Runtime, auth: c.auth, client: c.client, connections: c.connections, health: c.health, shadows: c.shadows}
+	settle := &Settlement{Log: c.Log, Now: c.Now, Refs: c.Refs, Runtime: c.Runtime, business: c.business, cache: c.cache, health: c.health, recorder: c.recorder}
+	plan := &Planner{Admission: c.Admission, Config: c.Config, Now: c.Now, Runtime: c.Runtime, flow: flow, health: c.health}
+	entry := &Admission{Admission: c.Admission, Config: c.Config, Gate: c.Gate, Now: c.Now, Runtime: c.Runtime, budgetAuthority: c.budgetAuthority, counted: c.counted, observeOverlap: c.observeOverlap, settle: settle, plan: plan}
+	sessions := &Sessions{Egress: c.Egress, Now: c.Now, Runtime: c.Runtime, auth: c.auth, delegationAuth: c.delegationAuth, flow: flow, health: c.health, taskAuth: c.taskAuth, settle: settle, plan: plan, services: services}
+	executor := &Executor{Admission: c.Admission, Config: c.Config, Log: c.Log, Now: c.Now, Refs: c.Refs, Runtime: c.Runtime, flow: flow, health: c.health, taskAttempts: c.taskAttempts, settle: settle, plan: plan, services: services, sessions: sessions}
+	retained := &Retained{Admission: c.Admission, Egress: c.Egress, Now: c.Now, Pins: c.Pins, Runtime: c.Runtime, health: c.health, settle: settle, executor: executor, plan: plan, services: services}
+	inference := &Inference{Admission: c.Admission, Config: c.Config, Gate: c.Gate, Log: c.Log, Now: c.Now, Refs: c.Refs, Runtime: c.Runtime, capture: c.capture, flow: flow, guards: c.guards, shadows: c.shadows, entry: entry, settle: settle, executor: executor, plan: plan, retained: retained, services: services, sessions: sessions}
+	plan.bindGuardrails = inference.bindGuardrails
+	plan.pinAttempts = inference.pinAttempts
+	plan.evaluator = inference.evaluator
+	return &Server{Core: c, Settle: settle, Entry: entry, Plan: plan, Execute: executor, Inference: inference, Retained: retained, Sessions: sessions, Services: services}
 }
 
-func (s *Server) BeginRelease(w http.ResponseWriter, r *http.Request) *release.Release {
+func (s *Admission) BeginRelease(w http.ResponseWriter, r *http.Request) *release.Release {
 	return s.begin(w, r).release
 }
 
-func (s *Server) WorkflowCapability(ctx context.Context, rel *release.Release, authority keyauthority.Authority, route routing.Route, surface string) *routing.WorkflowCapability {
+func (s *Inference) WorkflowCapability(ctx context.Context, rel *release.Release, authority keyauthority.Authority, route routing.Route, surface string) *routing.WorkflowCapability {
 	return workflow.DescribeReachable(ctx, s.flow.Tools, authority, rel, route, surface, s.flow.Ready(), s.Now())
 }
 
@@ -307,13 +439,13 @@ type incoming struct {
 	callerCredential *callerCredential
 }
 
-func (s *Server) mintedRequest(clientIP string, release *release.Release) incoming {
+func (s *Admission) mintedRequest(clientIP string, release *release.Release) incoming {
 	return incoming{request: request{id: ids.New(), clientIP: clientIP, startedAt: s.Now(), release: release}}
 }
 
 // begin assigns the request identity, pins the release, and sets the
 // headers every inference response carries.
-func (s *Server) begin(w http.ResponseWriter, r *http.Request) incoming {
+func (s *Admission) begin(w http.ResponseWriter, r *http.Request) incoming {
 	durableID := telemetry.RequestID(r.Context())
 	id := r.Header.Get("X-Request-Id")
 	if !requestIDPattern.MatchString(id) {
@@ -341,7 +473,7 @@ func (s *Server) begin(w http.ResponseWriter, r *http.Request) incoming {
 	}
 }
 
-func (s *Server) BrowserOriginAllowed(r *http.Request) bool {
+func (s *Admission) BrowserOriginAllowed(r *http.Request) bool {
 	values := r.Header.Values("Origin")
 	if len(values) == 0 {
 		return true
@@ -353,7 +485,7 @@ func (s *Server) BrowserOriginAllowed(r *http.Request) bool {
 }
 
 // cors permits browser SDK clients only from explicitly configured origins.
-func (s *Server) cors(w http.ResponseWriter, r *http.Request) {
+func (s *Admission) cors(w http.ResponseWriter, r *http.Request) {
 	if !slices.Contains(s.Config.CORSAllowedOrigins, r.Header.Get("Origin")) {
 		return
 	}
@@ -363,7 +495,7 @@ func (s *Server) cors(w http.ResponseWriter, r *http.Request) {
 	h.Set("Access-Control-Expose-Headers", fault.ExposedHeaders(r))
 }
 
-func (s *Server) Preflight(w http.ResponseWriter, r *http.Request) {
+func (s *Admission) Preflight(w http.ResponseWriter, r *http.Request) {
 	s.cors(w, r)
 	h := w.Header()
 	h.Set("Access-Control-Allow-Methods", "GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS")
@@ -372,17 +504,17 @@ func (s *Server) Preflight(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-func (s *Server) Unknown(w http.ResponseWriter, r *http.Request) {
+func (s *Admission) Unknown(w http.ResponseWriter, r *http.Request) {
 	s.begin(w, r)
 	fault.WriteError(w, fault.NotFoundError("not_found", "Unknown endpoint "+r.Method+" "+r.URL.Path+"."))
 }
 
-func (s *Server) UnknownSurface(w http.ResponseWriter, r *http.Request) {
+func (s *Admission) UnknownSurface(w http.ResponseWriter, r *http.Request) {
 	s.begin(w, r)
 	fault.WriteSurfaceError(w, fault.NotFoundError("not_found", "Unknown endpoint."), fault.RequestSurface(r))
 }
 
-func (s *Server) GatewayOrigin(r *http.Request) string {
+func (s *Admission) GatewayOrigin(r *http.Request) string {
 	scheme := "http"
 	if r.TLS != nil {
 		scheme = "https"
@@ -405,7 +537,7 @@ func (s *Server) GatewayOrigin(r *http.Request) string {
 	return scheme + "://" + r.Host
 }
 
-func (s *Server) LimiterCounts() (failOpen, daily, weekly, monthly int64) {
+func (s *Services) LimiterCounts() (failOpen, daily, weekly, monthly int64) {
 	admission := s.Admission
 	if admission == nil {
 		return 0, 0, 0, 0

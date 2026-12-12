@@ -10,14 +10,14 @@ import (
 	"github.com/tyk-swe/olp/internal/routing"
 )
 
-func (s *Server) responsesStateGate(ctx context.Context, x *Call, authority keyauthority.Authority, parsed *wire.Request) *fault.Error {
+func (s *Inference) responsesStateGate(ctx context.Context, x *Call, authority keyauthority.Authority, parsed *wire.Request) *fault.Error {
 	route, found := x.Snapshot().LookupRoute(parsed.Route)
 	state, failure := s.Refs.ResponseState(ctx, &authority, parsed, found && route.Strict())
 	if failure != nil || !state.Retained {
 		return failure
 	}
 	if state.Contract != nil {
-		if _, _, failure := s.AdmitStoredResponse(ctx, x, authority, state.Previous, state.Contract, pinned.RetainedNewWork); failure != nil {
+		if _, _, failure := s.retained.AdmitStoredResponse(ctx, x, authority, state.Previous, state.Contract, pinned.RetainedNewWork); failure != nil {
 			return failure
 		}
 		x.serving = &state.Contract.Receipt.Serving
@@ -32,11 +32,11 @@ func (s *Server) responsesStateGate(ctx context.Context, x *Call, authority keya
 	return nil
 }
 
-func (s *Server) pinAttempts(ctx context.Context, x *Call) *fault.Error {
+func (s *Inference) pinAttempts(ctx context.Context, x *Call) *fault.Error {
 	if x.pin == nil {
 		return nil
 	}
-	p, historical, e := s.ResolveResource(ctx, x, x.authority, x.pin, x.request.family.Operation(), pinned.RetainedNewWork)
+	p, historical, e := s.retained.ResolveResource(ctx, x, x.authority, x.pin, x.request.family.Operation(), pinned.RetainedNewWork)
 	if e != nil {
 		return e
 	}

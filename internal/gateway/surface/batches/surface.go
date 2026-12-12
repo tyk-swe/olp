@@ -27,5 +27,5 @@ func Register(k *kernel.Server, service *resourcehttp.Service, mux *http.ServeMu
 }
 
 func (s surface) fail(x *kernel.Call, w http.ResponseWriter, e *fault.Error) {
-	s.kernel.RefuseOn(x, w, e, "openai")
+	s.kernel.Entry.RefuseOn(x, w, e, "openai")
 }

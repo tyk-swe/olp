@@ -24,14 +24,14 @@ import (
 )
 
 func (s surface) listFiles(w http.ResponseWriter, r *http.Request) {
-	x, authority, admitted := s.kernel.StateBegin(w, r, wire.File, false)
+	x, authority, admitted := s.kernel.Entry.StateBegin(w, r, wire.File, false)
 	if !admitted {
 		return
 	}
 	defer s.kernel.Gate.Release(r.Context())
 	limit, after, e := kernel.ListArgs(r)
 	if e != nil {
-		s.kernel.Refuse(x, w, e)
+		s.kernel.Entry.Refuse(x, w, e)
 		return
 	}
 	kinds := []string{resources.KindFile}
@@ -42,7 +42,7 @@ func (s surface) listFiles(w http.ResponseWriter, r *http.Request) {
 	// authorized or projected.
 	rows, err := s.store.ListKinds(r.Context(), kinds, authority.ID, limit+1, after)
 	if err != nil {
-		s.kernel.Refuse(x, w, resourceListError(err, "The file list could not be read."))
+		s.kernel.Entry.Refuse(x, w, resourceListError(err, "The file list could not be read."))
 		return
 	}
 	hasMore := len(rows) > limit
@@ -54,30 +54,30 @@ func (s surface) listFiles(w http.ResponseWriter, r *http.Request) {
 	for _, row := range rows {
 		if pinned.RetainedFileOperation(row) != "batch" {
 			if !authority.Policy.AllowProviderState {
-				s.kernel.Refuse(x, w, refs.ProviderStateForbidden())
+				s.kernel.Entry.Refuse(x, w, refs.ProviderStateForbidden())
 				return
 			}
-			if _, _, e := s.kernel.ResolveResource(r.Context(), x, authority, row, pinned.RetainedFileOperation(row), pinned.RetainedHousekeeping); e != nil {
-				s.kernel.Refuse(x, w, e)
+			if _, _, e := s.kernel.Retained.ResolveResource(r.Context(), x, authority, row, pinned.RetainedFileOperation(row), pinned.RetainedHousekeeping); e != nil {
+				s.kernel.Entry.Refuse(x, w, e)
 				return
 			}
 		}
 		if row.Kind == resources.KindStrictFile {
 			_, contract, readErr := s.kernel.Refs.ReadDurable(r.Context(), row.Kind, authority.ID, row.ID)
 			if readErr != nil || s.authorizeDurable(r.Context(), x, authority, row, contract, "batch", pinned.RetainedHousekeeping) != nil {
-				s.kernel.Refuse(x, w, fault.ServerError(http.StatusServiceUnavailable, "provider_resource_unavailable", "A file in this list is unavailable."))
+				s.kernel.Entry.Refuse(x, w, fault.ServerError(http.StatusServiceUnavailable, "provider_resource_unavailable", "A file in this list is unavailable."))
 				return
 			}
 		}
 		obj, err := s.fileObject(r.Context(), row)
 		if err != nil {
-			s.kernel.Refuse(x, w, fault.ServerError(http.StatusServiceUnavailable, "provider_resource_unavailable", "A file in this list could not be projected."))
+			s.kernel.Entry.Refuse(x, w, fault.ServerError(http.StatusServiceUnavailable, "provider_resource_unavailable", "A file in this list could not be projected."))
 			return
 		}
 		items = append(items, obj)
 		ids = append(ids, row.ID)
 	}
-	s.kernel.WriteStateJSON(w, x, listBody(items, ids, hasMore))
+	s.kernel.Settle.WriteStateJSON(w, x, listBody(items, ids, hasMore))
 }
 
 func (s surface) getFile(w http.ResponseWriter, r *http.Request) {
@@ -89,7 +89,7 @@ func (s surface) getFile(w http.ResponseWriter, r *http.Request) {
 func (s surface) deleteFile(w http.ResponseWriter, r *http.Request) {
 	s.fileCall(w, r, pinned.RetainedHousekeeping, func(ctx context.Context, x *kernel.Call, authority keyauthority.Authority, res *resources.Resource, p *kernel.Pin, route *routing.Route) *fault.Error {
 		writeDeleted := func(exchanges ...*kernel.PinnedExchange) {
-			s.kernel.WriteStateJSON(w, x, kernel.MustJSON(map[string]any{"id": res.ID, "object": "file", "deleted": true}), exchanges...)
+			s.kernel.Settle.WriteStateJSON(w, x, kernel.MustJSON(map[string]any{"id": res.ID, "object": "file", "deleted": true}), exchanges...)
 		}
 		adapter, e := storedAdapter(res)
 		if e != nil {
@@ -117,7 +117,7 @@ func (s surface) deleteFile(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return fault.ServerError(http.StatusBadGateway, "upstream_error", "The provider address could not be resolved.")
 		}
-		resp, failure := s.kernel.PinnedDo(ctx, x, p, http.MethodDelete, endpoint, nil, "")
+		resp, failure := s.kernel.Retained.PinnedDo(ctx, x, p, http.MethodDelete, endpoint, nil, "")
 		if failure != nil {
 			if failure.Status == http.StatusNotFound {
 				return s.pinned.ReconcileNotFound(ctx, res.ID, fault.NotFoundError("not_found", "No file with this identifier exists for this key."), fault.ServerError(http.StatusServiceUnavailable, "provider_resource_unavailable", "The missing file state could not be recorded."))
@@ -152,7 +152,7 @@ func (s surface) fileContent(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return fault.ServerError(http.StatusBadGateway, "upstream_error", "The provider address could not be resolved.")
 		}
-		resp, failure := s.kernel.PinnedDo(ctx, x, p, http.MethodGet, endpoint, nil, "")
+		resp, failure := s.kernel.Retained.PinnedDo(ctx, x, p, http.MethodGet, endpoint, nil, "")
 		if failure != nil {
 			if failure.Status == http.StatusNotFound {
 				return fault.NotFoundError("not_found", "No file with this identifier exists for this key.")
@@ -179,7 +179,7 @@ func (s surface) fileCall(w http.ResponseWriter, r *http.Request, use pinned.Ret
 		Kind: refs.DurableKind(resources.KindFile, r.PathValue("id")), ID: r.PathValue("id"),
 		Missing: "No file with this identifier exists for this key.", Unreadable: "The file mapping could not be read.",
 	}
-	s.pinned.ServeResource(w, r, wire.File, false, s.kernel.StateBegin, func(ctx context.Context, x *kernel.Call, key keyauthority.Authority) (resourcehttp.ResourceTarget, *fault.Error) {
+	s.pinned.ServeResource(w, r, wire.File, false, s.kernel.Entry.StateBegin, func(ctx context.Context, x *kernel.Call, key keyauthority.Authority) (resourcehttp.ResourceTarget, *fault.Error) {
 		if lookup.Kind == resources.KindStrictFile && !key.Policy.AllowProviderState {
 			return resourcehttp.ResourceTarget{}, refs.ProviderStateForbidden()
 		}
@@ -195,10 +195,10 @@ func (s surface) fileCall(w http.ResponseWriter, r *http.Request, use pinned.Ret
 				return resourcehttp.ResourceTarget{}, fault.ServerError(http.StatusConflict, "submission_unknown", "The file upload has no reconciled native identity yet.")
 			}
 			x.HousekeepingOperation(operation)
-			pin, route, err := s.kernel.ResolveResource(ctx, x, key, resource, operation, use)
+			pin, route, err := s.kernel.Retained.ResolveResource(ctx, x, key, resource, operation, use)
 			return resourcehttp.ResourceTarget{Resource: resource, Pin: pin, Route: route, Retained: true}, err
 		}
-		pin, route, failure := s.kernel.AdmitDurable(ctx, x, key, resource, contract, "batch", use)
+		pin, route, failure := s.kernel.Retained.AdmitDurable(ctx, x, key, resource, contract, "batch", use)
 		return resourcehttp.ResourceTarget{Resource: resource, Pin: pin, Route: route}, failure
 	}, func(ctx context.Context, x *kernel.Call, key keyauthority.Authority, target resourcehttp.ResourceTarget) *fault.Error {
 		return op(ctx, x, key, target.Resource, target.Pin, target.Route)

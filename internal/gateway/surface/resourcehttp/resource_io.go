@@ -79,7 +79,7 @@ func (s *Service) deliverStagedArtifact(ctx context.Context, w http.ResponseWrit
 	if extraHeaders != nil {
 		extraHeaders(w.Header(), artifact)
 	}
-	s.kernel.DeliverResourceContent(context.WithoutCancel(ctx), w, x, exchange, opened.File, artifact.ContentLength, "The "+label+" response ended before all bytes were delivered.")
+	s.kernel.Settle.DeliverResourceContent(context.WithoutCancel(ctx), w, x, exchange, opened.File, artifact.ContentLength, "The "+label+" response ended before all bytes were delivered.")
 	return nil
 }
 

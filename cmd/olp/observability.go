@@ -54,7 +54,7 @@ func observabilitySources(o observed) *observability.Sources {
 		sources.Runtime = runtimeSource{manager: o.runtime, policy: o.policy}
 	}
 	if o.gateway != nil {
-		sources.Gateway = o.gateway
+		sources.Gateway = o.gateway.Services
 	}
 	if o.accounting != nil {
 		sources.Emitter = o.accounting

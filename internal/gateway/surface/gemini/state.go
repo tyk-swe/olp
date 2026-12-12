@@ -44,8 +44,8 @@ func (s stateSurface) register(mux *http.ServeMux) {
 	if !s.configured() {
 		return
 	}
-	mux.HandleFunc("OPTIONS /gemini/upload/", s.kernel.Preflight)
-	mux.HandleFunc("OPTIONS /gemini/download/", s.kernel.Preflight)
+	mux.HandleFunc("OPTIONS /gemini/upload/", s.kernel.Entry.Preflight)
+	mux.HandleFunc("OPTIONS /gemini/download/", s.kernel.Entry.Preflight)
 	mux.HandleFunc("POST /gemini/upload/v1beta/files", s.startUpload)
 	mux.HandleFunc("POST /gemini/upload/{session}", s.continueUpload)
 	mux.HandleFunc("GET /gemini/v1beta/files", s.listFiles)

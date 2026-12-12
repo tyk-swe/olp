@@ -20,8 +20,8 @@ type ProbeAttempt struct {
 	Latency   time.Duration
 }
 
-func (s *Server) ProbeGeneration(ctx context.Context, release *release.Release, route routing.Route, parsed *wire.Request) ProbeAttempt {
-	x := newCall(s.mintedRequest("", release), parsed.Family, callIdentity{actor: "system"},
+func (s *Inference) ProbeGeneration(ctx context.Context, release *release.Release, route routing.Route, parsed *wire.Request) ProbeAttempt {
+	x := newCall(s.entry.mintedRequest("", release), parsed.Family, callIdentity{actor: "system"},
 		callLineage{origin: usage.OriginProbe, priority: routing.PriorityLow},
 		callWork{
 			mode:               "unary",
@@ -30,17 +30,17 @@ func (s *Server) ProbeGeneration(ctx context.Context, release *release.Release, 
 			generation:         generationCall{parsed: parsed},
 		})
 	x.bind(inferencePlanner, nil, true)
-	defer s.SettleAdmission(ctx, x)
-	if e := s.planInference(ctx, x); e != nil {
+	defer s.settle.SettleAdmission(ctx, x)
+	if e := s.plan.planInference(ctx, x); e != nil {
 		return ProbeAttempt{Unplanned: e}
 	}
 	x.budget, x.allowance = 1, 1
-	if e := s.reserveSystemBudgets(ctx, x); e != nil {
-		s.Finish(x, &Outcome{Err: e}, e.Status)
+	if e := s.entry.reserveSystemBudgets(ctx, x); e != nil {
+		s.settle.Finish(x, &Outcome{Err: e}, e.Status)
 		return ProbeAttempt{}
 	}
 	out := s.execute(ctx, x)
-	s.Finish(x, out, cmp.Or(errorStatus(out.Err), 200))
+	s.settle.Finish(x, out, cmp.Or(errorStatus(out.Err), 200))
 	if !x.dispatched || len(x.facts) == 0 {
 		return ProbeAttempt{}
 	}

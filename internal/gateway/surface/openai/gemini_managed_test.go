@@ -57,7 +57,7 @@ func TestGeminiManagedFileDownloadBoundsBeforeSettingHeaders(t *testing.T) {
 	p.pin.Provider.Kind, p.pin.Provider.ProfileID = "gemini", "gemini-generation"
 	res := &resources.Resource{UpstreamID: "files/input", RouteSlug: "route", Metadata: json.RawMessage(`{"role":"input"}`)}
 	recorder := failingDeadlineRecorder{ResponseRecorder: httptest.NewRecorder()}
-	x := p.surface.kernel.SessionCall(recorder, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/v1/files/file-local/content", nil), wire.File, "unary")
+	x := p.surface.kernel.Entry.SessionCall(recorder, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/v1/files/file-local/content", nil), wire.File, "unary")
 	failure := p.surface.geminiManagedFileContent(t.Context(), recorder, x, res, p.pin)
 	if failure == nil || failure.Status != http.StatusInternalServerError || failure.Code != "internal_error" {
 		t.Fatalf("failure = %+v, want 500 internal_error", failure)

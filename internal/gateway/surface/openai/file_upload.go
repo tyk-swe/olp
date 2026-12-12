@@ -65,30 +65,30 @@ type batchFileUpload struct {
 }
 
 func (s surface) uploadFile(w http.ResponseWriter, r *http.Request) {
-	x, authority, admitted := s.kernel.StateBegin(w, r, wire.File, false)
+	x, authority, admitted := s.kernel.Entry.StateBegin(w, r, wire.File, false)
 	if !admitted {
 		return
 	}
 	defer s.kernel.Gate.Release(r.Context())
 	route, e := uploadRoute(r, x)
 	if e != nil {
-		s.kernel.Refuse(x, w, e)
+		s.kernel.Entry.Refuse(x, w, e)
 		return
 	}
 	x.Route = route
 	if e := s.admitUpload(x, authority, route); e != nil {
-		s.kernel.Refuse(x, w, e)
+		s.kernel.Entry.Refuse(x, w, e)
 		return
 	}
 	form, e := s.pinned.ParseMultipartForm(w, r, authority.ID, s.kernel.Config.MaxMediaBodyBytes, 1)
 	if e != nil {
-		s.kernel.Refuse(x, w, e)
+		s.kernel.Entry.Refuse(x, w, e)
 		return
 	}
 	defer form.Cleanup()
 	fields, e := readUploadFields(form)
 	if e != nil {
-		s.kernel.Refuse(x, w, e)
+		s.kernel.Entry.Refuse(x, w, e)
 		return
 	}
 	if fields.purpose != "batch" {
@@ -133,31 +133,31 @@ func readUploadFields(form *staging.Form) (uploadFields, *fault.Error) {
 
 func (s surface) uploadBatchFile(w http.ResponseWriter, r *http.Request, x *kernel.Call, authority keyauthority.Authority, route *routing.Route, form *staging.Form, fields uploadFields) {
 	if !slices.Contains(route.Operations, "batch") {
-		s.kernel.Refuse(x, w, fault.InvalidRequest("invalid_request", "The model `"+route.Slug+"` does not allow batch operations.", nil))
+		s.kernel.Entry.Refuse(x, w, fault.InvalidRequest("invalid_request", "The model `"+route.Slug+"` does not allow batch operations.", nil))
 		return
 	}
 	if x.Strict() && !s.contracts.Encrypted() {
-		s.kernel.Refuse(x, w, refs.ProviderStateForbidden())
+		s.kernel.Entry.Refuse(x, w, refs.ProviderStateForbidden())
 		return
 	}
 	source, e := readStrictUploadSource(x, r, form, fields)
 	if e != nil {
-		s.kernel.Refuse(x, w, e)
+		s.kernel.Entry.Refuse(x, w, e)
 		return
 	}
 	form.Disarm()
 	defer s.unstage(fields.file, "file upload cleanup failed")
 	p, e := s.batchUploadPin(r.Context(), x, route)
 	if e != nil {
-		s.kernel.Refuse(x, w, e)
+		s.kernel.Entry.Refuse(x, w, e)
 		return
 	}
 	adapter, _ := p.Provider.Connector().FilesBatchesAdapter()
 	u := batchFileUpload{surface: s, x: x, authority: authority, route: route, pin: p, adapter: adapter, fields: fields, source: source}
 	sending, e := u.translated(r.Context())
 	if e != nil {
-		s.kernel.ReleaseHold(r.Context(), p.Hold)
-		s.kernel.Refuse(x, w, e)
+		s.kernel.Settle.ReleaseHold(r.Context(), p.Hold)
+		s.kernel.Entry.Refuse(x, w, e)
 		return
 	}
 	if sending.file != fields.file {
@@ -165,33 +165,33 @@ func (s surface) uploadBatchFile(w http.ResponseWriter, r *http.Request, x *kern
 	}
 	contract, e := u.contract()
 	if e != nil {
-		s.kernel.ReleaseHold(r.Context(), p.Hold)
-		s.kernel.Refuse(x, w, e)
+		s.kernel.Settle.ReleaseHold(r.Context(), p.Hold)
+		s.kernel.Entry.Refuse(x, w, e)
 		return
 	}
-	ctx, cancel := s.kernel.StateDeadline(r.Context(), route)
+	ctx, cancel := s.kernel.Retained.StateDeadline(r.Context(), route)
 	defer cancel()
-	defer s.kernel.ResourceSettle(ctx, x, p)
-	if e := s.kernel.ReserveState(ctx, x, authority, time.Duration(route.OverallTimeout)*time.Millisecond); e != nil {
-		s.kernel.Refuse(x, w, e)
+	defer s.kernel.Settle.ResourceSettle(ctx, x, p)
+	if e := s.kernel.Retained.ReserveState(ctx, x, authority, time.Duration(route.OverallTimeout)*time.Millisecond); e != nil {
+		s.kernel.Entry.Refuse(x, w, e)
 		return
 	}
 	sent, e := u.send(ctx, sending)
 	if e != nil {
-		s.kernel.Refuse(x, w, e)
+		s.kernel.Entry.Refuse(x, w, e)
 		return
 	}
 	kept, e := u.keep(ctx, sending.manifest, contract, sent)
 	if e != nil {
-		s.kernel.Refuse(x, w, e)
+		s.kernel.Entry.Refuse(x, w, e)
 		return
 	}
 	out, err := u.object(r.Context(), sent.body, kept)
 	if err != nil {
-		s.kernel.Refuse(x, w, malformedFileObject())
+		s.kernel.Entry.Refuse(x, w, malformedFileObject())
 		return
 	}
-	s.kernel.WriteStateJSON(w, x, out, sent.exchange)
+	s.kernel.Settle.WriteStateJSON(w, x, out, sent.exchange)
 }
 
 func (s surface) unstage(part *staging.Part, warning string) {
@@ -232,7 +232,7 @@ func readStrictUploadSource(x *kernel.Call, r *http.Request, form *staging.Form,
 }
 
 func (s surface) batchUploadPin(ctx context.Context, x *kernel.Call, route *routing.Route) (*kernel.Pin, *fault.Error) {
-	p, e := s.kernel.SelectPin(ctx, x, route, "batch", "unary")
+	p, e := s.kernel.Retained.SelectPin(ctx, x, route, "batch", "unary")
 	if e != nil {
 		return nil, cmp.Or(vendorBatchRefusal(x, route), e)
 	}
@@ -240,7 +240,7 @@ func (s surface) batchUploadPin(ctx context.Context, x *kernel.Call, route *rout
 		return p, nil
 	}
 	if refusal := strictBatchTargetRefusal(p); refusal != nil {
-		s.kernel.ReleaseHold(ctx, p.Hold)
+		s.kernel.Settle.ReleaseHold(ctx, p.Hold)
 		return nil, refusal
 	}
 	return p, nil

@@ -12,19 +12,19 @@ import (
 	"github.com/tyk-swe/olp/internal/routing"
 )
 
-func (s *Server) SessionExposureHeld(ctx context.Context, keyID string) (bool, *fault.Error) {
+func (s *Sessions) SessionExposureHeld(ctx context.Context, keyID string) (bool, *fault.Error) {
 	return s.flow.SessionExposureHeld(ctx, keyID)
 }
 
-func (s *Server) HoldSessionExposure(keyID string, until time.Time) {
+func (s *Sessions) HoldSessionExposure(keyID string, until time.Time) {
 	s.flow.HoldSessionExposure(keyID, until)
 }
 
-func (s *Server) ReservePinSessionDebit(ctx context.Context, x *Call, authority keyauthority.Authority, p *Pin, supply []quota.CappedOwner) *fault.Error {
+func (s *Sessions) ReservePinSessionDebit(ctx context.Context, x *Call, authority keyauthority.Authority, p *Pin, supply []quota.CappedOwner) *fault.Error {
 	return s.reserveSessionDebit(ctx, x, authority, p.Attempt, supply)
 }
 
-func (s *Server) reserveSessionDebit(ctx context.Context, x *Call, authority keyauthority.Authority, attempt routing.Attempt, supply []quota.CappedOwner) *fault.Error {
+func (s *Sessions) reserveSessionDebit(ctx context.Context, x *Call, authority keyauthority.Authority, attempt routing.Attempt, supply []quota.CappedOwner) *fault.Error {
 	if e := x.workflowModelCost(attempt); e != nil {
 		return e
 	}
@@ -48,11 +48,11 @@ func (s *Server) reserveSessionDebit(ctx context.Context, x *Call, authority key
 	return reservation.Err
 }
 
-func (s *Server) MarkSessionDispatched(ctx context.Context, x *Call) *fault.Error {
+func (s *Sessions) MarkSessionDispatched(ctx context.Context, x *Call) *fault.Error {
 	return s.flow.MarkDispatched(ctx, x.sessionDebit)
 }
 
-func (s *Server) AbandonSessionDebit(ctx context.Context, x *Call) {
+func (s *Sessions) AbandonSessionDebit(ctx context.Context, x *Call) {
 	if x.sessionDebit == nil || x.sessionDebit.Dispatched() {
 		return
 	}
@@ -63,7 +63,7 @@ func (s *Server) AbandonSessionDebit(ctx context.Context, x *Call) {
 	x.sessionDebit = nil
 }
 
-func (s *Server) FinishSessionDebit(ctx context.Context, x *Call, failed bool) {
+func (s *Sessions) FinishSessionDebit(ctx context.Context, x *Call, failed bool) {
 	if x.sessionDebit == nil {
 		return
 	}

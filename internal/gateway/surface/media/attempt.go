@@ -94,7 +94,7 @@ func (s surface) mediaAttempt(ctx context.Context, w http.ResponseWriter, x *ker
 func (run mediaRun) send(ctx context.Context, fact events.AttemptFact, encoded encodedMedia) (mediaSent, *mediaEnd) {
 	k, x := run.surface.kernel, run.x
 	cfg := run.provider.Connector()
-	secret, networkSecret, scope, err := k.ResolveSlotSecrets(ctx, x, run.slot, run.provider, run.target.UpstreamModel)
+	secret, networkSecret, scope, err := k.Services.ResolveSlotSecrets(ctx, x, run.slot, run.provider, run.target.UpstreamModel)
 	if err != nil {
 		return mediaSent{fact: fact}, mediaEnded(kernel.ClassCredential, nil)
 	}

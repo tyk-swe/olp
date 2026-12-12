@@ -31,7 +31,7 @@ func ended(class string, failure *AttemptFailure) *attemptEnd {
 }
 
 type attemptRun struct {
-	server    *Server
+	server    *Executor
 	ctx       context.Context
 	x         *Call
 	target    routing.Attempt
@@ -85,7 +85,7 @@ type attemptReply struct {
 }
 
 // attempt performs one upstream call with one credential.
-func (s *Server) attempt(ctx context.Context, x *Call, a routing.Attempt, provider *routing.Provider, slot routing.Slot, started events.AttemptFact) (events.AttemptFact, *wire.Completion, *AttemptFailure) {
+func (s *Executor) attempt(ctx context.Context, x *Call, a routing.Attempt, provider *routing.Provider, slot routing.Slot, started events.AttemptFact) (events.AttemptFact, *wire.Completion, *AttemptFailure) {
 	run, fact := s.newAttemptRun(ctx, x, a, provider, slot, started)
 	plan, end := run.prepare()
 	if end != nil {
@@ -106,7 +106,7 @@ func (s *Server) attempt(ctx context.Context, x *Call, a routing.Attempt, provid
 	return run.succeed(reply)
 }
 
-func (s *Server) newAttemptRun(ctx context.Context, x *Call, a routing.Attempt, provider *routing.Provider, slot routing.Slot, started events.AttemptFact) (attemptRun, events.AttemptFact) {
+func (s *Executor) newAttemptRun(ctx context.Context, x *Call, a routing.Attempt, provider *routing.Provider, slot routing.Slot, started events.AttemptFact) (attemptRun, events.AttemptFact) {
 	if x.guard.Engine != nil {
 		x.guard.Context = ctx
 	}

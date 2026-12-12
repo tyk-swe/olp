@@ -25,7 +25,7 @@ func (x *Call) Snapshot() *routing.View {
 	return x.request.release.Snapshot()
 }
 
-func (s *Server) prepareContinuation(ctx context.Context, x *Call) *fault.Error {
+func (s *Inference) prepareContinuation(ctx context.Context, x *Call) *fault.Error {
 	c, refusal := s.Refs.PrepareContinuation(ctx, refs.ContinuationRequest{
 		Request: x.generation.parsed, Headers: x.semanticHeaders, Query: x.semanticQuery, Authority: &x.authority, Snapshot: x.Snapshot(),
 	}, func(ctx context.Context, res *resources.Resource, state *refs.StoredContinuation) *fault.Error {
@@ -44,21 +44,21 @@ func (s *Server) prepareContinuation(ctx context.Context, x *Call) *fault.Error 
 	return nil
 }
 
-func (s *Server) AuthorizeContinuation(ctx context.Context, x *Call, res *resources.Resource, state *refs.StoredContinuation) *fault.Error {
-	p, _, e := s.ResolveResource(ctx, x, x.authority, res, operationGeneration, pinned.RetainedRetrieval)
+func (s *Inference) AuthorizeContinuation(ctx context.Context, x *Call, res *resources.Resource, state *refs.StoredContinuation) *fault.Error {
+	p, _, e := s.retained.ResolveResource(ctx, x, x.authority, res, operationGeneration, pinned.RetainedRetrieval)
 	if e != nil {
 		return e
 	}
 	return s.authorizeContinuationPin(ctx, x, res, state, p)
 }
-func (s *Server) authorizeContinuationPin(ctx context.Context, x *Call, res *resources.Resource, state *refs.StoredContinuation, p *Pin) *fault.Error {
-	return s.pinAccess(x, &x.authority).CheckContract(ctx, &p.Binding, res.RouteSlug, state.Binding, state.Receipt)
+func (s *Inference) authorizeContinuationPin(ctx context.Context, x *Call, res *resources.Resource, state *refs.StoredContinuation, p *Pin) *fault.Error {
+	return s.retained.pinAccess(x, &x.authority).CheckContract(ctx, &p.Binding, res.RouteSlug, state.Binding, state.Receipt)
 }
 
 // replayContinuation answers a request from the delivery already committed for
 // it. That is before admission: the replay makes no attempt and holds no
 // reservation, so it has no allowance or metadata to state.
-func (s *Server) replayContinuation(w http.ResponseWriter, x *Call) error {
+func (s *Inference) replayContinuation(w http.ResponseWriter, x *Call) error {
 	delivery := x.generation.continuation.Replay
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-OLP-Delivery-Replay", "true")
@@ -80,7 +80,7 @@ func (s *Server) replayContinuation(w http.ResponseWriter, x *Call) error {
 
 // Cached correspondence has the same bounded delivery obligation as its
 // original response. It never enters provider dispatch or owns new usage.
-func (s *Server) WriteContinuationPayload(w http.ResponseWriter, x *Call, data []byte) error {
+func (s *Inference) WriteContinuationPayload(w http.ResponseWriter, x *Call, data []byte) error {
 	rc := http.NewResponseController(w)
 	_ = rc.SetWriteDeadline(time.Now().Add(fault.ResponseWriteTimeout))
 	n, err := w.Write(data)

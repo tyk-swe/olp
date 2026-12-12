@@ -92,31 +92,31 @@ func parseStartBody(body []byte) (string, bool, *fault.Error) {
 }
 
 func (s stateSurface) startUpload(w http.ResponseWriter, r *http.Request) {
-	x, authority, admitted := s.kernel.StateBegin(w, r, wire.GeminiFile, true)
+	x, authority, admitted := s.kernel.Entry.StateBegin(w, r, wire.GeminiFile, true)
 	if !admitted {
 		return
 	}
 	defer s.kernel.Gate.Release(r.Context())
 	route, err := s.pinned.NativeStateRoute(x, authority, r, "", stateRouteWording)
 	if err != nil {
-		s.kernel.Refuse(x, w, err)
+		s.kernel.Entry.Refuse(x, w, err)
 		return
 	}
 	declared, err := s.declared(w, r)
 	if err != nil {
-		s.kernel.Refuse(x, w, err)
+		s.kernel.Entry.Refuse(x, w, err)
 		return
 	}
 	p, err := s.pinned.NativeStatePin(r.Context(), x, route, "gemini")
 	if err != nil {
-		s.kernel.Refuse(x, w, err)
+		s.kernel.Entry.Refuse(x, w, err)
 		return
 	}
-	ctx, cancel := s.kernel.StateDeadline(r.Context(), route)
+	ctx, cancel := s.kernel.Retained.StateDeadline(r.Context(), route)
 	defer cancel()
-	defer s.kernel.ResourceSettle(ctx, x, p)
+	defer s.kernel.Settle.ResourceSettle(ctx, x, p)
 	if err := s.gates(ctx, x, authority, p, route, true); err != nil {
-		s.kernel.Refuse(x, w, err)
+		s.kernel.Entry.Refuse(x, w, err)
 		return
 	}
 	resp, sessionURL, err := s.openSession(ctx, x, p, declared)
@@ -124,17 +124,17 @@ func (s stateSurface) startUpload(w http.ResponseWriter, r *http.Request) {
 		defer func() { _ = resp.Body.Close() }()
 	}
 	if err != nil {
-		s.kernel.Refuse(x, w, err)
+		s.kernel.Entry.Refuse(x, w, err)
 		return
 	}
 	resource, err := s.storeSession(ctx, authority, route, p, declared, sessionURL)
 	if err != nil {
-		s.kernel.Refuse(x, w, err)
+		s.kernel.Entry.Refuse(x, w, err)
 		return
 	}
 	x.ResponseHeaders(w.Header(), false)
 	w.Header().Set("X-Goog-Upload-Status", "active")
-	w.Header().Set("X-Goog-Upload-URL", s.kernel.GatewayOrigin(r)+"/gemini/upload/"+url.PathEscape(resource.ID))
+	w.Header().Set("X-Goog-Upload-URL", s.kernel.Entry.GatewayOrigin(r)+"/gemini/upload/"+url.PathEscape(resource.ID))
 	w.WriteHeader(http.StatusOK)
 	s.finishAck(w, x, resp.Exchange)
 }
@@ -177,7 +177,7 @@ func (s stateSurface) openSession(ctx context.Context, x *kernel.Call, p *kernel
 		headers.Set("X-Goog-Upload-Header-Content-Type", declared.contentType)
 	}
 	payload := declared.startBody()
-	resp, failure := s.kernel.PinnedRequest(ctx, x, p, http.MethodPost, endpoint, bytes.NewReader(payload), int64(len(payload)), "application/json", "application/json", headers)
+	resp, failure := s.kernel.Retained.PinnedRequest(ctx, x, p, http.MethodPost, endpoint, bytes.NewReader(payload), int64(len(payload)), "application/json", "application/json", headers)
 	if failure != nil {
 		return nil, "", kernel.UpstreamError(failure)
 	}

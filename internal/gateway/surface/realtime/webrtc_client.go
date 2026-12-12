@@ -43,7 +43,7 @@ func (s surface) dialWebRTCControl(ctx context.Context, x *kernel.Call, p *kerne
 	if limit <= 0 {
 		limit = 1 << 20
 	}
-	return s.kernel.DialPinnedWebSocket(ctx, x, p, endpoint, domainsurface.LowerBodyLimit(limit, x.Route.MaxBodyBytes))
+	return s.kernel.Sessions.DialPinnedWebSocket(ctx, x, p, endpoint, domainsurface.LowerBodyLimit(limit, x.Route.MaxBodyBytes))
 }
 
 func (s surface) hangupWebRTCCall(parent context.Context, x *kernel.Call, p *kernel.Pin, callID string, closeTimeout time.Duration) error {
@@ -56,7 +56,7 @@ func (s surface) hangupWebRTCCall(parent context.Context, x *kernel.Call, p *ker
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(parent), closeTimeout)
 	defer cancel()
-	status, err := s.kernel.DoPinnedAuxPost(ctx, x, p, endpoint)
+	status, err := s.kernel.Sessions.DoPinnedAuxPost(ctx, x, p, endpoint)
 	if err != nil {
 		return err
 	}
@@ -81,7 +81,7 @@ func (s surface) createWebRTCCall(ctx context.Context, x *kernel.Call, p *kernel
 		createCtx, cancelCreate = context.WithTimeout(ctx, p.Timeout())
 	}
 	defer cancelCreate()
-	sent, e := s.kernel.BeginSessionCreate(ctx, createCtx, x, p, "webrtc", endpoint, contentType, "application/sdp", body)
+	sent, e := s.kernel.Sessions.BeginSessionCreate(ctx, createCtx, x, p, "webrtc", endpoint, contentType, "application/sdp", body)
 	if e != nil {
 		return webrtcCallResult{Rejected: sent.Rejected, Exposure: sent.Exposure}, e
 	}

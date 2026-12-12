@@ -49,57 +49,57 @@ type batchPlan struct {
 }
 
 func (s surface) createBatch(w http.ResponseWriter, r *http.Request) {
-	x, authority, admitted := s.kernel.StateBegin(w, r, wire.Batch, false)
+	x, authority, admitted := s.kernel.Entry.StateBegin(w, r, wire.Batch, false)
 	if !admitted {
 		return
 	}
 	defer s.kernel.Gate.Release(r.Context())
 	request, e := s.batchCreateRequest(w, r)
 	if e != nil {
-		s.kernel.Refuse(x, w, e)
+		s.kernel.Entry.Refuse(x, w, e)
 		return
 	}
 	file, contract, e := s.batchInputFile(r.Context(), authority.ID, request.localFile)
 	if e != nil {
-		s.kernel.Refuse(x, w, e)
+		s.kernel.Entry.Refuse(x, w, e)
 		return
 	}
 	if candidate, exists := x.Snapshot().FindRoute(file.RouteSlug); exists {
 		x.Route = &candidate
 	}
-	p, route, e := s.kernel.ResolveResource(r.Context(), x, authority, file, "batch", pinned.RetainedNewWork)
+	p, route, e := s.kernel.Retained.ResolveResource(r.Context(), x, authority, file, "batch", pinned.RetainedNewWork)
 	if e != nil {
 		if refusal := vendorBatchRefusal(x, x.Route); refusal != nil {
 			e = refusal
 		}
-		s.kernel.Refuse(x, w, e)
+		s.kernel.Entry.Refuse(x, w, e)
 		return
 	}
 	x.Route = route
 	plan, e := s.planBatch(r.Context(), x, authority, request, file, contract, p, route)
 	if e != nil {
-		s.kernel.ReleaseHold(r.Context(), p.Hold)
-		s.kernel.Refuse(x, w, e)
+		s.kernel.Settle.ReleaseHold(r.Context(), p.Hold)
+		s.kernel.Entry.Refuse(x, w, e)
 		return
 	}
-	ctx, cancel := s.kernel.StateDeadline(r.Context(), route)
+	ctx, cancel := s.kernel.Retained.StateDeadline(r.Context(), route)
 	defer cancel()
-	defer s.kernel.ResourceSettle(ctx, x, p)
-	if e := s.kernel.ReserveStateAndSlot(ctx, x, authority, p, route); e != nil {
-		s.kernel.Refuse(x, w, e)
+	defer s.kernel.Settle.ResourceSettle(ctx, x, p)
+	if e := s.kernel.Retained.ReserveStateAndSlot(ctx, x, authority, p, route); e != nil {
+		s.kernel.Entry.Refuse(x, w, e)
 		return
 	}
 	resource, exchange, e := s.submitBatch(ctx, x, authority, p, request, plan)
 	if e != nil {
-		s.kernel.Refuse(x, w, e)
+		s.kernel.Entry.Refuse(x, w, e)
 		return
 	}
 	out, err := s.batchObject(r.Context(), resource)
 	if err != nil {
-		s.kernel.Refuse(x, w, fault.ServerError(http.StatusBadGateway, "upstream_error", "The provider returned a malformed batch object."))
+		s.kernel.Entry.Refuse(x, w, fault.ServerError(http.StatusBadGateway, "upstream_error", "The provider returned a malformed batch object."))
 		return
 	}
-	s.kernel.WriteStateJSON(w, x, out, exchange)
+	s.kernel.Settle.WriteStateJSON(w, x, out, exchange)
 }
 
 func (s surface) batchCreateRequest(w http.ResponseWriter, r *http.Request) (batchCreateRequest, *fault.Error) {
@@ -161,7 +161,7 @@ func (s surface) planBatch(ctx context.Context, x *kernel.Call, authority keyaut
 	if _, supplied := request.source.Root().Lookup("id"); supplied && adapter != connectors.BatchTogether && adapter != connectors.BatchMistral {
 		return batchPlan{}, fault.InvalidRequest("invalid_request", "A new batch cannot supply a provider resource ID.", new("id"))
 	}
-	if e := s.kernel.UnboundedPinLimits(x.AdmissionAuthority(authority), p, route); e != nil {
+	if e := s.kernel.Services.UnboundedPinLimits(x.AdmissionAuthority(authority), p, route); e != nil {
 		return batchPlan{}, e
 	}
 	if e := x.GuardrailSurfaceGate(route); e != nil {
@@ -218,7 +218,7 @@ func (s surface) authorizeDurable(ctx context.Context, x *kernel.Call, authority
 	if doc == nil {
 		return nil
 	}
-	_, _, e := s.kernel.AdmitDurable(ctx, x, authority, r, doc, operation, use)
+	_, _, e := s.kernel.Retained.AdmitDurable(ctx, x, authority, r, doc, operation, use)
 	return e
 }
 
@@ -331,7 +331,7 @@ func openAIBatchBody(source oif.Document, upstreamFile string, p *kernel.Pin, wi
 }
 
 func (s surface) submitBatch(ctx context.Context, x *kernel.Call, authority keyauthority.Authority, p *kernel.Pin, request batchCreateRequest, plan batchPlan) (*resources.Resource, *kernel.PinnedExchange, *fault.Error) {
-	submission, e := s.pinned.BeginBatch(ctx, s.kernel.BatchAccount(x, p), pinned.BatchIntent{
+	submission, e := s.pinned.BeginBatch(ctx, s.kernel.Retained.BatchAccount(x, p), pinned.BatchIntent{
 		ResourceID: plan.id, Kind: plan.kind, Adapter: plan.adapter, Surface: batches.SurfaceOpenAI,
 		Operation: request.operation, Window: plan.window.Length, Expected: plan.expected, Submission: plan.submission,
 		Source: request.source, Body: request.source.Bytes(), Effective: plan.body, Serving: plan.serving,

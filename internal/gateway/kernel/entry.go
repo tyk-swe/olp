@@ -10,7 +10,7 @@ import (
 	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
 )
 
-func (s *Server) EnterPrioritized(w http.ResponseWriter, r *http.Request, family wire.Format) (*Call, keyauthority.Authority, bool) {
+func (s *Admission) EnterPrioritized(w http.ResponseWriter, r *http.Request, family wire.Format) (*Call, keyauthority.Authority, bool) {
 	x := newCall(s.begin(w, r), family, callIdentity{actor: "api_key"}, callLineage{}, callWork{mode: "unary", callSemantics: readSemantics(r)})
 	if !s.Gate.AdmitLater(r.Context()) {
 		s.Refuse(x, w, fault.Overloaded)
@@ -25,7 +25,7 @@ func (s *Server) EnterPrioritized(w http.ResponseWriter, r *http.Request, family
 	return x, authority, true
 }
 
-func (s *Server) prioritized(r *http.Request, x *Call) (keyauthority.Authority, *fault.Error) {
+func (s *Admission) prioritized(r *http.Request, x *Call) (keyauthority.Authority, *fault.Error) {
 	authority, e := s.authenticateInference(r)
 	if e != nil {
 		return keyauthority.Authority{}, e
@@ -42,7 +42,7 @@ func (s *Server) prioritized(r *http.Request, x *Call) (keyauthority.Authority, 
 	return authority, x.NoteAttribution(r, authority)
 }
 
-func (s *Server) EnterCall(w http.ResponseWriter, r *http.Request, x *Call, requireProviderState bool, authenticate func(*http.Request) (keyauthority.Authority, *fault.Error)) (keyauthority.Authority, bool) {
+func (s *Admission) EnterCall(w http.ResponseWriter, r *http.Request, x *Call, requireProviderState bool, authenticate func(*http.Request) (keyauthority.Authority, *fault.Error)) (keyauthority.Authority, bool) {
 	if !s.Gate.Admit(r.Context()) {
 		s.Refuse(x, w, fault.Overloaded)
 		return keyauthority.Authority{}, false
@@ -65,7 +65,7 @@ func (s *Server) EnterCall(w http.ResponseWriter, r *http.Request, x *Call, requ
 	return authority, true
 }
 
-func (s *Server) authenticateInference(r *http.Request) (keyauthority.Authority, *fault.Error) {
+func (s *Admission) authenticateInference(r *http.Request) (keyauthority.Authority, *fault.Error) {
 	return s.Gate.Authenticate(r, "inference")
 }
 
@@ -81,17 +81,17 @@ func (x *Call) NoteAttributionValues(values []string, authority keyauthority.Aut
 	return e
 }
 
-func (s *Server) Refuse(x *Call, w http.ResponseWriter, e *fault.Error) {
+func (s *Admission) Refuse(x *Call, w http.ResponseWriter, e *fault.Error) {
 	s.RefuseOn(x, w, e, x.request.family.Surface())
 }
 
-func (s *Server) RefuseOn(x *Call, w http.ResponseWriter, e *fault.Error, surface string) {
+func (s *Admission) RefuseOn(x *Call, w http.ResponseWriter, e *fault.Error, surface string) {
 	x.Failure = e
-	defer s.Finish(x, nil, e.Status)
+	defer s.settle.Finish(x, nil, e.Status)
 	fault.WriteSurfaceError(w, e, surface)
 }
 
-func (s *Server) Enter(w http.ResponseWriter, r *http.Request, family wire.Format, resource bool, authenticate func(*http.Request) (keyauthority.Authority, *fault.Error)) (*Call, keyauthority.Authority, bool) {
+func (s *Admission) Enter(w http.ResponseWriter, r *http.Request, family wire.Format, resource bool, authenticate func(*http.Request) (keyauthority.Authority, *fault.Error)) (*Call, keyauthority.Authority, bool) {
 	actor := "api_key"
 	if resource {
 		actor = "api_key_resource"
@@ -101,6 +101,6 @@ func (s *Server) Enter(w http.ResponseWriter, r *http.Request, family wire.Forma
 	return x, authority, ok
 }
 
-func (s *Server) SessionCall(w http.ResponseWriter, r *http.Request, family wire.Format, mode string) *Call {
+func (s *Admission) SessionCall(w http.ResponseWriter, r *http.Request, family wire.Format, mode string) *Call {
 	return newCall(s.begin(w, r), family, callIdentity{actor: "api_key"}, callLineage{}, callWork{mode: mode})
 }

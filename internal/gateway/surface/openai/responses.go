@@ -20,39 +20,39 @@ import (
 )
 
 func (s surface) responseCall(w http.ResponseWriter, r *http.Request, use pinned.RetainedUse, op func(context.Context, *kernel.Call, *resources.Resource, *genrefs.StoredResponseContract, *kernel.Pin) *fault.Error) {
-	x, authority, admitted := s.kernel.StateBegin(w, r, wire.Responses, false)
+	x, authority, admitted := s.kernel.Entry.StateBegin(w, r, wire.Responses, false)
 	if !admitted {
 		return
 	}
 	defer s.kernel.Gate.Release(r.Context())
 	if !authority.Policy.AllowProviderState {
-		s.kernel.Refuse(x, w, genrefs.ProviderStateForbidden())
+		s.kernel.Entry.Refuse(x, w, genrefs.ProviderStateForbidden())
 		return
 	}
 	res, contract, err := s.kernel.Refs.ReadResponseResource(r.Context(), authority.ID, r.PathValue("id"))
 	if errors.Is(err, resources.ErrNotFound) {
-		s.kernel.Refuse(x, w, fault.NotFoundError("not_found", "No stored response with this identifier exists for this key."))
+		s.kernel.Entry.Refuse(x, w, fault.NotFoundError("not_found", "No stored response with this identifier exists for this key."))
 		return
 	}
 	if err != nil {
-		s.kernel.Refuse(x, w, fault.ServerError(http.StatusInternalServerError, "internal_error", "The stored response could not be read."))
+		s.kernel.Entry.Refuse(x, w, fault.ServerError(http.StatusInternalServerError, "internal_error", "The stored response could not be read."))
 		return
 	}
-	p, route, e := s.kernel.AdmitStoredResponse(r.Context(), x, authority, res, contract, use)
+	p, route, e := s.kernel.Retained.AdmitStoredResponse(r.Context(), x, authority, res, contract, use)
 	if e != nil {
-		s.kernel.Refuse(x, w, e)
+		s.kernel.Entry.Refuse(x, w, e)
 		return
 	}
 	x.Route = route
-	ctx, cancel := s.kernel.StateDeadline(r.Context(), route)
+	ctx, cancel := s.kernel.Retained.StateDeadline(r.Context(), route)
 	defer cancel()
-	defer s.kernel.ResourceSettle(ctx, x, p)
-	if e := s.kernel.ReserveStateAndSlot(ctx, x, authority, p, route); e != nil {
-		s.kernel.Refuse(x, w, e)
+	defer s.kernel.Settle.ResourceSettle(ctx, x, p)
+	if e := s.kernel.Retained.ReserveStateAndSlot(ctx, x, authority, p, route); e != nil {
+		s.kernel.Entry.Refuse(x, w, e)
 		return
 	}
 	if e := op(ctx, x, res, contract, p); e != nil {
-		s.kernel.Refuse(x, w, e)
+		s.kernel.Entry.Refuse(x, w, e)
 	}
 }
 
@@ -61,7 +61,7 @@ func (s surface) responseUpstream(ctx context.Context, x *kernel.Call, res *reso
 	if err != nil {
 		return fault.ServerError(http.StatusBadGateway, "upstream_error", "The provider address could not be resolved.")
 	}
-	resp, failure := s.kernel.PinnedDo(ctx, x, p, method, endpoint, body, "application/json")
+	resp, failure := s.kernel.Retained.PinnedDo(ctx, x, p, method, endpoint, body, "application/json")
 	if failure != nil {
 		return s.storedResponseUpstreamError(ctx, res.ID, failure)
 	}
@@ -145,13 +145,13 @@ func (s surface) responseUpstream(ctx context.Context, x *kernel.Call, res *reso
 	}
 	if method == http.MethodPost && res.Kind == resources.KindStrictResponse {
 		current, present := x.Snapshot().FindRoute(res.RouteSlug)
-		if !present || pinned.RetainedContract(true, current.Fidelity, pinned.RetainedRetrieval) != nil || s.kernel.CheckRouteFidelity(ctx, &current) != nil {
+		if !present || pinned.RetainedContract(true, current.Fidelity, pinned.RetainedRetrieval) != nil || s.kernel.Plan.CheckRouteFidelity(ctx, &current) != nil {
 			// Cancellation remains available for cleanup, but cannot return content
 			// that the same resource's retrieval guard forbids.
 			out, _ = json.Marshal(map[string]string{"id": res.ID, "object": "response", "status": nativeStatus})
 		}
 	}
-	s.kernel.WriteStateJSON(w, x, out, resp.Exchange)
+	s.kernel.Settle.WriteStateJSON(w, x, out, resp.Exchange)
 	return nil
 }
 
@@ -180,7 +180,7 @@ func (s surface) deleteResponse(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return fault.ServerError(http.StatusBadGateway, "upstream_error", "The provider address could not be resolved.")
 		}
-		resp, failure := s.kernel.PinnedDo(ctx, x, p, http.MethodDelete, endpoint, nil, "")
+		resp, failure := s.kernel.Retained.PinnedDo(ctx, x, p, http.MethodDelete, endpoint, nil, "")
 		if failure != nil {
 			if failure.Status == http.StatusNotFound {
 				commitCtx, stopCommit := genrefs.CommitContext(ctx)
@@ -208,7 +208,7 @@ func (s surface) deleteResponse(w http.ResponseWriter, r *http.Request) {
 				"id": encoded, "object": json.RawMessage(`"response"`), "deleted": json.RawMessage(`true`),
 			})
 		}
-		s.kernel.WriteStateJSON(w, x, out, resp.Exchange)
+		s.kernel.Settle.WriteStateJSON(w, x, out, resp.Exchange)
 		return nil
 	})
 }
@@ -225,7 +225,7 @@ func (s surface) responseInputItems(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return fault.ServerError(http.StatusBadGateway, "upstream_error", "The provider address could not be resolved.")
 		}
-		resp, failure := s.kernel.PinnedDo(ctx, x, p, http.MethodGet, endpoint, nil, "")
+		resp, failure := s.kernel.Retained.PinnedDo(ctx, x, p, http.MethodGet, endpoint, nil, "")
 		if failure != nil {
 			return s.storedResponseUpstreamError(ctx, res.ID, failure)
 		}
@@ -248,7 +248,7 @@ func (s surface) responseInputItems(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return fault.ServerError(http.StatusBadGateway, "fidelity_protocol_violation", "The provider returned input items with unbound resource references.")
 		}
-		s.kernel.WriteStateJSON(w, x, projected.Bytes(), resp.Exchange)
+		s.kernel.Settle.WriteStateJSON(w, x, projected.Bytes(), resp.Exchange)
 		return nil
 	})
 }

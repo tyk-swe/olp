@@ -64,7 +64,7 @@ func (e *PinnedExchange) RecordEvidence() {
 	e.recordEvidence()
 }
 
-func (s *Server) PinnedPost(ctx context.Context, x *Call, p *Pin, endpoint string, body []byte, contentType, accept string, decodeError func([]byte) *wire.UpstreamError) (*PinnedResponse, *AttemptFailure) {
+func (s *Retained) PinnedPost(ctx context.Context, x *Call, p *Pin, endpoint string, body []byte, contentType, accept string, decodeError func([]byte) *wire.UpstreamError) (*PinnedResponse, *AttemptFailure) {
 	exchange := s.beginPinned(ctx, x, p, http.MethodPost)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(body))
 	if err != nil {
@@ -73,7 +73,7 @@ func (s *Server) PinnedPost(ctx context.Context, x *Call, p *Pin, endpoint strin
 	req.Header.Set("Content-Type", contentType)
 	req.Header.Set("Accept", accept)
 	req.Header.Set("User-Agent", "olp/gateway")
-	if err := s.applySlotCredential(ctx, x, req, p.Provider.Connector(), p.Slot, body, &p.Provider, p.Model); err != nil {
+	if err := s.services.applySlotCredential(ctx, x, req, p.Provider.Connector(), p.Slot, body, &p.Provider, p.Model); err != nil {
 		if ctx.Err() != nil {
 			return nil, exchange.fail(ClassCancelled, nil)
 		}
@@ -82,7 +82,7 @@ func (s *Server) PinnedPost(ctx context.Context, x *Call, p *Pin, endpoint strin
 	return s.doPinnedRequest(ctx, p, exchange, req, decodeError)
 }
 
-func (s *Server) PinnedRequest(ctx context.Context, x *Call, p *Pin, method, endpoint string, body io.Reader, length int64, contentType, accept string, headers http.Header) (*PinnedResponse, *AttemptFailure) {
+func (s *Retained) PinnedRequest(ctx context.Context, x *Call, p *Pin, method, endpoint string, body io.Reader, length int64, contentType, accept string, headers http.Header) (*PinnedResponse, *AttemptFailure) {
 	exchange := s.beginPinned(ctx, x, p, method)
 	parsed, err := url.Parse(endpoint)
 	if err != nil || parsed.User != nil {
@@ -107,7 +107,7 @@ func (s *Server) PinnedRequest(ctx context.Context, x *Call, p *Pin, method, end
 	if body != nil {
 		req.ContentLength = length
 	}
-	if err := s.applySlotCredential(ctx, x, req, p.Provider.Connector(), p.Slot, nil, &p.Provider, p.Model); err != nil {
+	if err := s.services.applySlotCredential(ctx, x, req, p.Provider.Connector(), p.Slot, nil, &p.Provider, p.Model); err != nil {
 		if ctx.Err() != nil {
 			return nil, exchange.fail(ClassCancelled, nil)
 		}
@@ -122,8 +122,8 @@ func (s *Server) PinnedRequest(ctx context.Context, x *Call, p *Pin, method, end
 	return s.doPinnedRequest(ctx, p, exchange, req, openai.ParseErrorBody)
 }
 
-func (s *Server) beginPinned(ctx context.Context, x *Call, p *Pin, method string) *PinnedExchange {
-	fact := s.newFact(x, p.Attempt, p.Slot, len(x.facts)+1, &p.Provider)
+func (s *Retained) beginPinned(ctx context.Context, x *Call, p *Pin, method string) *PinnedExchange {
+	fact := s.settle.newFact(x, p.Attempt, p.Slot, len(x.facts)+1, &p.Provider)
 	fact.Mode = x.mode
 	if x.retainedAdmission != nil {
 		fact.PricingPinned = true
@@ -137,7 +137,7 @@ func (s *Server) beginPinned(ctx context.Context, x *Call, p *Pin, method string
 		state:   attemptState{parent: ctx, classifier: upstream.Classifier{AtMostOnce: method == http.MethodPost, Declared: p.Provider.Connector().Classification()}},
 		request: x, index: len(x.facts), hold: p.Hold, billable: retainedBillable || nativeBillable, now: s.Now,
 	}
-	exchange.bound = s.bindExchange(x, &p.Provider, p.Slot, p.Model, p.Provider.Connector(), &exchange.state)
+	exchange.bound = s.services.bindExchange(x, &p.Provider, p.Slot, p.Model, p.Provider.Connector(), &exchange.state)
 	x.facts = append(x.facts, fact)
 	x.pinned = append(x.pinned, exchange)
 	if exchange.hold != nil {
@@ -166,7 +166,7 @@ func (e *PinnedExchange) fail(class string, failure *AttemptFailure) *AttemptFai
 	return failure
 }
 
-func (s *Server) doPinnedRequest(ctx context.Context, p *Pin, exchange *PinnedExchange, req *http.Request, decodeError func([]byte) *wire.UpstreamError) (*PinnedResponse, *AttemptFailure) {
+func (s *Retained) doPinnedRequest(ctx context.Context, p *Pin, exchange *PinnedExchange, req *http.Request, decodeError func([]byte) *wire.UpstreamError) (*PinnedResponse, *AttemptFailure) {
 	client, err := exchange.bound.client(ctx)
 	if err != nil {
 		return nil, exchange.fail(ClassCredential, nil)
@@ -271,14 +271,14 @@ func (e *PinnedExchange) Delivery(state usage.ClientState) {
 	fact.Interaction.ClientState = state
 }
 
-func (s *Server) SettlePinnedAdmission(ctx context.Context, x *Call, p *Pin) {
+func (s *Settlement) SettlePinnedAdmission(ctx context.Context, x *Call, p *Pin) {
 	if p != nil {
 		s.SettlePinnedHold(ctx, p.Hold)
 	}
 	s.SettleAdmission(ctx, x)
 }
 
-func (s *Server) SettlePinnedHold(ctx context.Context, hold *dispatchHold) {
+func (s *Settlement) SettlePinnedHold(ctx context.Context, hold *dispatchHold) {
 	if hold == nil || hold.settled {
 		return
 	}
@@ -376,7 +376,7 @@ func (r PinnedUploadSource) Read(buffer []byte) (int, error) {
 	return n, err
 }
 
-func (s *Server) PinnedUpload(ctx context.Context, x *Call, p *Pin, endpoint, contentType string, body io.Reader, finishUpload func() error) (*PinnedResponse, *AttemptFailure) {
+func (s *Retained) PinnedUpload(ctx context.Context, x *Call, p *Pin, endpoint, contentType string, body io.Reader, finishUpload func() error) (*PinnedResponse, *AttemptFailure) {
 	exchange := s.beginPinned(ctx, x, p, http.MethodPost)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, body)
 	if err != nil {
@@ -385,7 +385,7 @@ func (s *Server) PinnedUpload(ctx context.Context, x *Call, p *Pin, endpoint, co
 	req.Header.Set("Content-Type", contentType)
 	req.Header.Set("User-Agent", "olp/gateway")
 	req.Header.Set("Accept", "application/json")
-	if err := s.applySlotCredential(ctx, x, req, p.Provider.Connector(), p.Slot, nil, &p.Provider, p.Model); err != nil {
+	if err := s.services.applySlotCredential(ctx, x, req, p.Provider.Connector(), p.Slot, nil, &p.Provider, p.Model); err != nil {
 		return nil, exchange.fail(ClassCredential, nil)
 	}
 	maps.Copy(req.Header, x.PinnedHeaders)
@@ -409,7 +409,7 @@ func PinnedUploadReadError(err error) error {
 	return fmt.Errorf("%w: %w", errPinnedUploadRead, err)
 }
 
-func (s *Server) PinnedDo(ctx context.Context, x *Call, p *Pin, method, endpoint string, body []byte, contentType string) (*PinnedResponse, *AttemptFailure) {
+func (s *Retained) PinnedDo(ctx context.Context, x *Call, p *Pin, method, endpoint string, body []byte, contentType string) (*PinnedResponse, *AttemptFailure) {
 	exchange := s.beginPinned(ctx, x, p, method)
 	if err := exchange.bound.validateEndpoint(endpoint); err != nil {
 		return nil, exchange.fail(ClassConnect, nil)

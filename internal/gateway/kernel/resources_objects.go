@@ -20,11 +20,11 @@ func gateError(gate gateResult) *fault.Error {
 	return fault.ServerError(http.StatusServiceUnavailable, "upstream_unavailable", "The pinned credential cannot currently serve this object.")
 }
 
-func (s *Server) WriteStateJSON(w http.ResponseWriter, x *Call, body []byte, exchanges ...*PinnedExchange) {
+func (s *Settlement) WriteStateJSON(w http.ResponseWriter, x *Call, body []byte, exchanges ...*PinnedExchange) {
 	s.WriteStateJSONStatus(w, x, body, http.StatusOK, exchanges...)
 }
 
-func (s *Server) WriteStateJSONStatus(w http.ResponseWriter, x *Call, body []byte, status int, exchanges ...*PinnedExchange) {
+func (s *Settlement) WriteStateJSONStatus(w http.ResponseWriter, x *Call, body []byte, status int, exchanges ...*PinnedExchange) {
 	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(fault.ResponseWriteTimeout))
 	if body != nil {
 		w.Header().Set("Content-Type", "application/json")

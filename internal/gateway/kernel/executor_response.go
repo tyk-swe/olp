@@ -11,11 +11,11 @@ import (
 )
 
 // Finish emits the terminal envelope exactly once.
-func (s *Server) Finish(x *Call, out *Outcome, status int) {
+func (s *Settlement) Finish(x *Call, out *Outcome, status int) {
 	s.finishContext(context.Background(), x, out, status)
 }
 
-func (s *Server) finishContext(ctx context.Context, x *Call, out *Outcome, status int) {
+func (s *Settlement) finishContext(ctx context.Context, x *Call, out *Outcome, status int) {
 	x.recordOnce.Do(func() {
 		completedAt := s.Now()
 		if out != nil {

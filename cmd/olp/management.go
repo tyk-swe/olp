@@ -254,8 +254,8 @@ func (m Management) registerRouting(mux *http.ServeMux) *routes.Server {
 	routeServer := &routes.Server{Access: m.Access, Catalog: m.documents.catalog}
 	routeServer.Register(mux)
 	simulate.NewAPI(m.Access, simulate.Config{
-		DurableContinuation: m.core.keys != nil, InlineMedia: m.serving.gateway.InlineMediaLimits(),
-		Workflows: m.serving.gateway.WorkflowResolver(), Release: m.core.rt.Release,
+		DurableContinuation: m.core.keys != nil, InlineMedia: m.serving.gateway.Inference.InlineMediaLimits(),
+		Workflows: m.serving.gateway.Inference.WorkflowResolver(), Release: m.core.rt.Release,
 		Inputs: m.core.rt.RoutingInputs, Region: m.core.rt.Region(),
 		Supply: m.routeSupply(), Fleet: m.fleetHealth(),
 	}).Register(mux)

@@ -29,8 +29,8 @@ func (s interactionsSurface) create(w http.ResponseWriter, r *http.Request) {
 	}
 	defer s.kernel.Gate.Release(r.Context())
 	defer func() {
-		s.kernel.Finish(t.x, t.end.out, t.end.status)
-		s.kernel.SettlePinnedAdmission(r.Context(), t.x, t.end.pin)
+		s.kernel.Settle.Finish(t.x, t.end.out, t.end.status)
+		s.kernel.Settle.SettlePinnedAdmission(r.Context(), t.x, t.end.pin)
 	}()
 	input, body, e := t.readGeneration()
 	if e != nil {
@@ -42,9 +42,9 @@ func (s interactionsSurface) create(w http.ResponseWriter, r *http.Request) {
 		t.refuse(e)
 		return
 	}
-	ctx, cancel := s.kernel.StateDeadline(r.Context(), route)
+	ctx, cancel := s.kernel.Retained.StateDeadline(r.Context(), route)
 	defer cancel()
-	if e := s.kernel.ReserveGeneration(ctx, t.x, t.authority, len(body), route); e != nil {
+	if e := s.kernel.Retained.ReserveGeneration(ctx, t.x, t.authority, len(body), route); e != nil {
 		t.refuse(e)
 		return
 	}
@@ -133,7 +133,7 @@ func (t turn) admitGeneration(input gemini.InteractionRequest) (*routing.Route, 
 
 func (t turn) pinGeneration(ctx context.Context, input gemini.InteractionRequest, route *routing.Route) (*kernel.Pin, previous, *fault.Error) {
 	if input.Previous == "" {
-		pin, e := t.kernel.SelectGenerationPin(ctx, t.x, route, "gemini", t.x.Mode(), input.MaxOutputTokens, func(provider *routing.Provider, model string) bool {
+		pin, e := t.kernel.Retained.SelectGenerationPin(ctx, t.x, route, "gemini", t.x.Mode(), input.MaxOutputTokens, func(provider *routing.Provider, model string) bool {
 			return provider.ProfileID == profile && provider.Connector().Supports("generation", "gemini", t.x.Mode()) && provider.Supports(model, "generation", "gemini", t.x.Mode())
 		})
 		return pin, previous{}, e
@@ -145,11 +145,11 @@ func (t turn) pinGeneration(ctx context.Context, input gemini.InteractionRequest
 	if err != nil {
 		return nil, previous{}, fault.ServerError(http.StatusConflict, "provider_resource_unavailable", "The previous Interaction cannot be read.")
 	}
-	pin, retained, e := t.kernel.ResolveResource(ctx, t.x, t.authority, parent, "generation", pinned.RetainedNewWork)
+	pin, retained, e := t.kernel.Retained.ResolveResource(ctx, t.x, t.authority, parent, "generation", pinned.RetainedNewWork)
 	if e != nil || retained == nil || retained.Slug != route.Slug || !t.supports(&pin.Provider, pin.Model) {
 		return pin, previous{}, pinned.PinUnavailable()
 	}
-	if e := t.kernel.GatePinnedGeneration(ctx, t.x, pin, "generation", input.MaxOutputTokens); e != nil {
+	if e := t.kernel.Retained.GatePinnedGeneration(ctx, t.x, pin, "generation", input.MaxOutputTokens); e != nil {
 		return pin, previous{}, e
 	}
 	return pin, previous{resource: parent, upstream: upstream}, nil
@@ -157,13 +157,13 @@ func (t turn) pinGeneration(ctx context.Context, input gemini.InteractionRequest
 
 func (t turn) sendGeneration(ctx context.Context, pin *kernel.Pin, input gemini.InteractionRequest, route *routing.Route, parent previous) (*kernel.PinnedResponse, *fault.Error) {
 	if input.Background {
-		if e := t.kernel.UnboundedPinLimits(t.x.AdmissionAuthority(t.x.Authority()), pin, route); e != nil {
+		if e := t.kernel.Services.UnboundedPinLimits(t.x.AdmissionAuthority(t.x.Authority()), pin, route); e != nil {
 			return nil, e
 		}
 	}
 	// Admission ran before the target was known, so the cost hold follows the
 	// target's selection, before anything is dispatched.
-	if e := t.kernel.ReserveFallbackCost(ctx, t.x); e != nil {
+	if e := t.kernel.Plan.ReserveFallbackCost(ctx, t.x); e != nil {
 		return nil, e
 	}
 	connector := pin.Provider.Connector()
@@ -175,7 +175,7 @@ func (t turn) sendGeneration(ctx context.Context, pin *kernel.Pin, input gemini.
 	if err != nil {
 		return nil, fault.InvalidRequest("invalid_interaction_request", "The Interaction identities could not be bound.", nil)
 	}
-	response, failure := t.kernel.PinnedDo(ctx, t.x, pin, http.MethodPost, endpoint, bound, "application/json")
+	response, failure := t.kernel.Retained.PinnedDo(ctx, t.x, pin, http.MethodPost, endpoint, bound, "application/json")
 	if failure != nil {
 		return nil, failure.Fault()
 	}

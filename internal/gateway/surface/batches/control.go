@@ -20,7 +20,7 @@ import (
 )
 
 func (s surface) control(w http.ResponseWriter, r *http.Request, cancel bool) {
-	x, authority, admitted := s.kernel.StateBegin(w, r, wire.CloudBatch, true)
+	x, authority, admitted := s.kernel.Entry.StateBegin(w, r, wire.CloudBatch, true)
 	if !admitted {
 		return
 	}
@@ -49,7 +49,7 @@ func (s surface) control(w http.ResponseWriter, r *http.Request, cancel bool) {
 			s.fail(x, w, fault.ServerError(http.StatusBadGateway, "upstream_error", "The cloud control-plane URL could not be resolved."))
 			return
 		}
-		response, attemptErr := s.kernel.PinnedDo(ctx, x, p, http.MethodGet, endpoint, nil, "")
+		response, attemptErr := s.kernel.Retained.PinnedDo(ctx, x, p, http.MethodGet, endpoint, nil, "")
 		if attemptErr != nil {
 			s.fail(x, w, kernel.UpstreamError(attemptErr))
 			return
@@ -77,7 +77,7 @@ func (s surface) control(w http.ResponseWriter, r *http.Request, cancel bool) {
 			s.fail(x, w, fault.ServerError(http.StatusServiceUnavailable, "provider_resource_unavailable", "The cloud job refresh could not be committed."))
 			return
 		}
-		s.kernel.WriteStateJSON(w, x, project(job, res.ID, refreshed), response.Exchange)
+		s.kernel.Settle.WriteStateJSON(w, x, project(job, res.ID, refreshed), response.Exchange)
 	}, func(err *fault.Error) {
 		s.fail(x, w, err)
 	})
@@ -111,17 +111,17 @@ func (s surface) pin(r *http.Request, x *kernel.Call, authority keyauthority.Aut
 		}
 		x.Route, use = &candidate, pinned.RetainedRetrieval
 	}
-	p, route, e := s.kernel.ResolveResource(r.Context(), x, authority, res, "batch", use)
+	p, route, e := s.kernel.Retained.ResolveResource(r.Context(), x, authority, res, "batch", use)
 	if e != nil {
 		return nil, nil, e
 	}
 	if p.Provider.ProfileID != dialect {
-		s.kernel.ReleaseHold(r.Context(), p.Hold)
+		s.kernel.Settle.ReleaseHold(r.Context(), p.Hold)
 		return nil, nil, fault.NotFoundError("not_found", "No cloud batch job with this ID exists for this dialect.")
 	}
 	x.Route = route
 	if e := admissible(x, route, cancel); e != nil {
-		s.kernel.ReleaseHold(r.Context(), p.Hold)
+		s.kernel.Settle.ReleaseHold(r.Context(), p.Hold)
 		return nil, nil, e
 	}
 	return p, route, nil
@@ -142,7 +142,7 @@ func (s surface) stop(ctx context.Context, x *kernel.Call, p *kernel.Pin, cfg co
 	if err != nil {
 		return fault.ServerError(http.StatusBadGateway, "upstream_error", "The cloud control-plane URL could not be resolved.")
 	}
-	response, failure := s.kernel.PinnedDo(ctx, x, p, http.MethodPost, endpoint, []byte(`{}`), "application/json")
+	response, failure := s.kernel.Retained.PinnedDo(ctx, x, p, http.MethodPost, endpoint, []byte(`{}`), "application/json")
 	if failure != nil {
 		return kernel.UpstreamError(failure)
 	}
@@ -160,7 +160,7 @@ func (s surface) cancel(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s surface) list(w http.ResponseWriter, r *http.Request) {
-	x, authority, admitted := s.kernel.StateBegin(w, r, wire.CloudBatch, true)
+	x, authority, admitted := s.kernel.Entry.StateBegin(w, r, wire.CloudBatch, true)
 	if !admitted {
 		return
 	}
@@ -207,5 +207,5 @@ func (s surface) list(w http.ResponseWriter, r *http.Request) {
 	if continuation != "" {
 		last = continuation
 	}
-	s.kernel.WriteStateJSON(w, x, kernel.MustJSON(map[string]any{"object": "list", "data": data, "has_more": continuation != "", "first_id": first, "last_id": last}))
+	s.kernel.Settle.WriteStateJSON(w, x, kernel.MustJSON(map[string]any{"object": "list", "data": data, "has_more": continuation != "", "first_id": first, "last_id": last}))
 }

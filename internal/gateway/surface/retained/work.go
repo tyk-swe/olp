@@ -67,15 +67,15 @@ func (s surface) retainedCompact(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s surface) retainedProxy(w http.ResponseWriter, r *http.Request, work retainedWork) {
-	x, authority, admitted := s.kernel.EnterRetained(w, r, wire.File, false, work.operation, pinned.Operation{Use: pinned.RetainedNewWork, Metered: true})
+	x, authority, admitted := s.kernel.Entry.EnterRetained(w, r, wire.File, false, work.operation, pinned.Operation{Use: pinned.RetainedNewWork, Metered: true})
 	if !admitted {
 		return
 	}
 	defer s.kernel.Gate.Release(r.Context())
 	end := &retainedEnd{status: http.StatusInternalServerError}
 	defer func() {
-		s.kernel.Finish(x, nil, end.status)
-		s.kernel.SettlePinnedAdmission(r.Context(), x, end.pin)
+		s.kernel.Settle.Finish(x, nil, end.status)
+		s.kernel.Settle.SettlePinnedAdmission(r.Context(), x, end.pin)
 	}()
 	reply := retainedReply{w: w, x: x, surface: "openai", end: end}
 	if !authority.Policy.AllowProviderState {
@@ -103,9 +103,9 @@ func (s surface) retainedProxy(w http.ResponseWriter, r *http.Request, work reta
 		return
 	}
 	x.EstimateRetainedBody(len(body))
-	ctx, cancel := s.kernel.StateDeadline(r.Context(), target.route)
+	ctx, cancel := s.kernel.Retained.StateDeadline(r.Context(), target.route)
 	defer cancel()
-	if err := s.kernel.AdmitRetainedRequest(ctx, x, authority, target.pin, target.route, false); err != nil {
+	if err := s.kernel.Retained.AdmitRetainedRequest(ctx, x, authority, target.pin, target.route, false); err != nil {
 		reply.fail(err)
 		return
 	}
@@ -144,7 +144,7 @@ func (q retainedWorkRequest) storeTarget() (retainedWorkTarget, *fault.Error) {
 	if getErr != nil {
 		return retainedWorkTarget{}, retainedMissing()
 	}
-	pin, route, err := q.server.kernel.ResolveResource(q.r.Context(), q.x, q.authority, resource, q.work.operation, pinned.RetainedNewWork)
+	pin, route, err := q.server.kernel.Retained.ResolveResource(q.r.Context(), q.x, q.authority, resource, q.work.operation, pinned.RetainedNewWork)
 	q.reply.end.pin = pin
 	if err != nil {
 		return retainedWorkTarget{}, err
@@ -168,7 +168,7 @@ func (q retainedWorkRequest) routeTarget() (retainedWorkTarget, *fault.Error) {
 		return retainedWorkTarget{}, err
 	}
 	operation := q.work.operation
-	pin, err := q.server.kernel.SelectBoundPinSurface(q.r.Context(), q.x, route, operation, "openai", "unary", kernel.ResourceDemand(q.x), bound, func(provider *routing.Provider, model string) bool {
+	pin, err := q.server.kernel.Retained.SelectBoundPinSurface(q.r.Context(), q.x, route, operation, "openai", "unary", kernel.ResourceDemand(q.x), bound, func(provider *routing.Provider, model string) bool {
 		return provider.CredentialSource != "caller" && provider.Connector().NativeOpenAI() && provider.Connector().Supports(operation, "openai", "unary")
 	})
 	q.reply.end.pin = pin
@@ -261,7 +261,7 @@ func (q retainedWorkRequest) perform(ctx context.Context, target retainedWorkTar
 	if urlErr != nil {
 		return fault.ServerError(502, "provider_protocol_error", "The retained endpoint is unavailable.")
 	}
-	native, failure := q.server.kernel.PinnedDo(ctx, q.x, target.pin, http.MethodPost, endpoint, body, "application/json")
+	native, failure := q.server.kernel.Retained.PinnedDo(ctx, q.x, target.pin, http.MethodPost, endpoint, body, "application/json")
 	if failure != nil {
 		return pinned.RetainedPublicError(kernel.UpstreamError(failure), failure.Status)
 	}
@@ -272,7 +272,7 @@ func (q retainedWorkRequest) perform(ctx context.Context, target retainedWorkTar
 	}
 	native.Exchange.Complete(kernel.ClassSuccess)
 	q.reply.end.status = native.StatusCode
-	q.server.kernel.WriteStateJSONStatus(q.reply.w, q.x, projected, native.StatusCode, native.Exchange)
+	q.server.kernel.Settle.WriteStateJSONStatus(q.reply.w, q.x, projected, native.StatusCode, native.Exchange)
 	return nil
 }
 

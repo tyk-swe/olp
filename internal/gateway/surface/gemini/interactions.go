@@ -51,7 +51,7 @@ type turnEnd struct {
 }
 
 func (s interactionsSurface) begin(w http.ResponseWriter, r *http.Request, stored bool) (turn, bool) {
-	x, authority, ok := s.kernel.Enter(w, r, wire.GeminiInteractions, stored, func(r *http.Request) (keyauthority.Authority, *fault.Error) {
+	x, authority, ok := s.kernel.Entry.Enter(w, r, wire.GeminiInteractions, stored, func(r *http.Request) (keyauthority.Authority, *fault.Error) {
 		if _, e := ingress.GeminiClientKey(r, "stream", "last_event_id", "include_input"); e != nil {
 			return keyauthority.Authority{}, e
 		}
@@ -95,7 +95,7 @@ func (s interactionsSurface) storeInteraction(ctx context.Context, exchange *ker
 	expiry := s.kernel.Now().Add(resources.ContinuationLifetime - time.Minute)
 	model, _ := json.Marshal(p.Model)
 	metadataFields := map[string]json.RawMessage{"upstream_model": model}
-	if deferUsage && !s.kernel.PendingGenerationUsage(x, exchange.Fact(), metadataFields) {
+	if deferUsage && !s.kernel.Settle.PendingGenerationUsage(x, exchange.Fact(), metadataFields) {
 		return nil, errors.New("Interaction generation accounting template unavailable")
 	}
 	metadata, err := json.Marshal(metadataFields)

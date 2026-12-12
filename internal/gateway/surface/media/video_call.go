@@ -187,7 +187,7 @@ func (s surface) videoJobFailed(record *jobs.Record, timed events.AttemptFact, f
 		Acceptance: upstream.Evidence{Reached: failure.Dispatched, Status: failure.Status}.Acceptance(),
 	})
 	fact.RecordEvidence(f.BillingUncertain())
-	s.kernel.RecordProviderHealth(record.ProviderID, fact, false)
+	s.kernel.Execute.RecordProviderHealth(record.ProviderID, fact, false)
 	trace.Finish(fact.Class, fact.Status)
 	return nil, f, fact
 }
@@ -239,7 +239,7 @@ func (s surface) videoJobSucceeded(record *jobs.Record, timed events.AttemptFact
 	fact.Usage = mediaUsage(nil, result)
 	fact.Committed = true
 	fact.RecordEvidence(false)
-	s.kernel.RecordProviderHealth(record.ProviderID, fact, false)
+	s.kernel.Execute.RecordProviderHealth(record.ProviderID, fact, false)
 	if u := fact.Usage; u != nil {
 		trace.RecordUsage(telemetry.UsageFromWire(u))
 	}

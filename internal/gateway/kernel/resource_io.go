@@ -10,7 +10,7 @@ import (
 	"github.com/tyk-swe/olp/internal/usage"
 )
 
-func (s *Server) DeliverResourceContent(ctx context.Context, w http.ResponseWriter, x *Call, exchange *PinnedExchange, reader io.Reader, expected int64, failureMessage string) {
+func (s *Settlement) DeliverResourceContent(ctx context.Context, w http.ResponseWriter, x *Call, exchange *PinnedExchange, reader io.Reader, expected int64, failureMessage string) {
 	x.ResponseHeaders(w.Header(), false)
 	w.WriteHeader(http.StatusOK)
 	written, err := io.Copy(w, reader)

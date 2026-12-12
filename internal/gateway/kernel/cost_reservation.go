@@ -24,7 +24,7 @@ func (x *Call) attemptCostReservation(authority keyauthority.Authority, attempt 
 	return x.attemptBounds(attempt).Reservation(x.request.accountingID())
 }
 
-func (s *Server) refreshCommitments(x *Call) {
+func (s *Planner) refreshCommitments(x *Call) {
 	if s.Now != nil {
 		x.commitmentsAt = s.Now()
 	}
@@ -35,7 +35,7 @@ func (s *Server) refreshCommitments(x *Call) {
 	}
 }
 
-func (s *Server) costReservation(x *Call, authority keyauthority.Authority) quota.CostReservation {
+func (s *Planner) costReservation(x *Call, authority keyauthority.Authority) quota.CostReservation {
 	if x.workflow != nil {
 		return quota.CostReservation{}
 	}
@@ -49,14 +49,14 @@ func (s *Server) costReservation(x *Call, authority keyauthority.Authority) quot
 	return s.routeBounds(x).Reservation(x.request.accountingID())
 }
 
-func (s *Server) routeBounds(x *Call) quota.Bounds {
+func (s *Planner) routeBounds(x *Call) quota.Bounds {
 	remaining := x.budget - x.spent
 	return quota.RouteBounds(x.attempts, remaining, func(attempt routing.Attempt) int {
 		return s.dispatchCount(x, attempt, remaining)
 	}, x.attemptBounds)
 }
 
-func (s *Server) ReserveFallbackCost(ctx context.Context, x *Call) *fault.Error {
+func (s *Planner) ReserveFallbackCost(ctx context.Context, x *Call) *fault.Error {
 	if x.workflow != nil {
 		return nil
 	}
@@ -72,11 +72,11 @@ func (s *Server) ReserveFallbackCost(ctx context.Context, x *Call) *fault.Error 
 	return s.Admission.GrowCost(ctx, x.lease, hold, max(time.Until(deadline), time.Second))
 }
 
-func (s *Server) ReserveSessionCost(ctx context.Context, x *Call, authority keyauthority.Authority, p *Pin, ttl time.Duration) *fault.Error {
+func (s *Planner) ReserveSessionCost(ctx context.Context, x *Call, authority keyauthority.Authority, p *Pin, ttl time.Duration) *fault.Error {
 	return s.reserveSessionCost(ctx, x, authority, p.Attempt, ttl)
 }
 
-func (s *Server) reserveSessionCost(ctx context.Context, x *Call, authority keyauthority.Authority, attempt routing.Attempt, ttl time.Duration) *fault.Error {
+func (s *Planner) reserveSessionCost(ctx context.Context, x *Call, authority keyauthority.Authority, attempt routing.Attempt, ttl time.Duration) *fault.Error {
 	s.refreshCommitments(x)
 	if x.routingInputs == nil && s.Runtime != nil {
 		x.routingInputs = s.Runtime.RoutingInputs()
@@ -136,7 +136,7 @@ func (x *Call) evidence() quota.Evidence {
 	return quota.Evidence{Operation: x.OperationName(), Attempts: x.facts, Snapshot: x.Snapshot(), CacheHit: x.cache.Hit()}
 }
 
-func (s *Server) SettleAdmission(ctx context.Context, x *Call) {
+func (s *Settlement) SettleAdmission(ctx context.Context, x *Call) {
 	s.settle(ctx, x, x.admittedTokens())
 }
 
@@ -154,7 +154,7 @@ func (x *Call) admittedTokens() *int64 {
 	}
 }
 
-func (s *Server) settle(ctx context.Context, x *Call, actual *int64) {
+func (s *Settlement) settle(ctx context.Context, x *Call, actual *int64) {
 	x.admissionOnce.Do(func() {
 		x.holds.Settle(ctx, quota.Settlement{
 			Key: x.lease, Dispatched: x.dispatched, Tokens: actual, Evidence: x.evidence(), Cache: x.cache.Settlement(),

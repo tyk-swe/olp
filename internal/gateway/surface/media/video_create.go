@@ -59,28 +59,28 @@ func (s surface) createVideoJob(w http.ResponseWriter, r *http.Request, x *kerne
 	x.SetAffinity([]byte(jobID))
 	if e := s.prepareMedia(r.Context(), x, authority, request); e != nil {
 		form.Cleanup()
-		s.kernel.Refuse(x, w, e)
+		s.kernel.Entry.Refuse(x, w, e)
 		return
 	}
 	form.Disarm()
-	target, e := s.kernel.FirstPlannedTarget(x)
+	target, e := s.kernel.Execute.FirstPlannedTarget(x)
 	if e != nil {
-		s.kernel.Refuse(x, w, e)
+		s.kernel.Entry.Refuse(x, w, e)
 		return
 	}
 
 	ctx, cancel := x.RouteContext(r.Context())
 	defer cancel()
-	if e = s.kernel.ReserveAttemptKeyCosted(ctx, x, authority, target.Attempt); e != nil {
-		s.kernel.Refuse(x, w, e)
+	if e = s.kernel.Entry.ReserveAttemptKeyCosted(ctx, x, authority, target.Attempt); e != nil {
+		s.kernel.Entry.Refuse(x, w, e)
 		return
 	}
-	defer s.kernel.SettleAdmission(ctx, x)
+	defer s.kernel.Settle.SettleAdmission(ctx, x)
 
 	deadline, _ := ctx.Deadline()
 	hold, e := target.Admit(ctx, quota.CombinedDemand(x.Estimate()), deadline)
 	if hold == nil {
-		s.kernel.Refuse(x, w, e)
+		s.kernel.Entry.Refuse(x, w, e)
 		return
 	}
 	defer hold.Settle(ctx)
@@ -88,7 +88,7 @@ func (s surface) createVideoJob(w http.ResponseWriter, r *http.Request, x *kerne
 	reserved, jobErr := s.deps.Store.Reserve(ctx, videoReservation(x, authority, target.Attempt, hold.Slot, jobID, deadline))
 	if jobErr != nil {
 		hold.Release(ctx)
-		s.kernel.Refuse(x, w, jobError(jobErr))
+		s.kernel.Entry.Refuse(x, w, jobError(jobErr))
 		return
 	}
 	s.submitVideo(ctx, w, x, request, hold, reserved, deadline)
@@ -125,12 +125,12 @@ func (s surface) submitVideo(ctx context.Context, w http.ResponseWriter, x *kern
 		return
 	}
 	if attachErr := s.attachCreated(commitCtx, x, reserved, result); attachErr != nil {
-		defer s.kernel.Finish(x, &kernel.Outcome{Err: attachErr, Committed: true}, attachErr.Status)
+		defer s.kernel.Settle.Finish(x, &kernel.Outcome{Err: attachErr, Committed: true}, attachErr.Status)
 		fault.WriteSurfaceError(w, attachErr, "openai")
 		return
 	}
 	delivered := s.writeMediaResult(w, x, request, result, http.StatusCreated, reserved.ID)
-	s.kernel.Finish(x, &delivered.outcome, delivered.status)
+	s.kernel.Settle.Finish(x, &delivered.outcome, delivered.status)
 }
 
 func (s surface) attachCreated(ctx context.Context, x *kernel.Call, reserved jobs.Record, result *transport.Result) *fault.Error {

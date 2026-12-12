@@ -21,7 +21,7 @@ import (
 const RequestBodyTimeout = 15 * time.Second
 
 type inferenceRequest struct {
-	server  *Server
+	server  *Inference
 	w       http.ResponseWriter
 	r       *http.Request
 	control *http.ResponseController
@@ -49,7 +49,7 @@ type InferenceOptions struct {
 	Dialect string
 }
 
-func (s *Server) InferenceHandler(family wire.Format, options InferenceOptions) http.HandlerFunc {
+func (s *Inference) InferenceHandler(family wire.Format, options InferenceOptions) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		q := s.newInferenceRequest(w, r, family, options)
 		defer q.finish()
@@ -57,14 +57,14 @@ func (s *Server) InferenceHandler(family wire.Format, options InferenceOptions) 
 	}
 }
 
-func (s *Server) newInferenceRequest(w http.ResponseWriter, r *http.Request, family wire.Format, options InferenceOptions) inferenceRequest {
+func (s *Inference) newInferenceRequest(w http.ResponseWriter, r *http.Request, family wire.Format, options InferenceOptions) inferenceRequest {
 	work := callWork{ingress: options.Ingress, callSemantics: readSemantics(r)}
 	if options.Dialect != "" {
 		if codec, ok := registry.Lookup(options.Dialect); ok {
 			work.operation, work.surface = codec.Operation.ID, "native"
 		}
 	}
-	x := newCall(s.begin(w, r), family, callIdentity{actor: "api_key"}, callLineage{}, work)
+	x := newCall(s.entry.begin(w, r), family, callIdentity{actor: "api_key"}, callLineage{}, work)
 	return inferenceRequest{
 		server: s, w: w, r: r, control: http.NewResponseController(w),
 		family: family, dialect: options.Dialect, x: x, end: &inferenceEnd{status: http.StatusInternalServerError},
@@ -72,11 +72,11 @@ func (s *Server) newInferenceRequest(w http.ResponseWriter, r *http.Request, fam
 }
 
 func (q inferenceRequest) finish() {
-	q.server.finishContext(q.r.Context(), q.x, q.end.out, q.end.status)
+	q.server.settle.finishContext(q.r.Context(), q.x, q.end.out, q.end.status)
 	// The budgets this request reserved are settled even when the
 	// client is gone: a concurrency slot nobody releases is a slot
 	// every replica keeps counting.
-	q.server.SettleAdmission(q.r.Context(), q.x)
+	q.server.settle.SettleAdmission(q.r.Context(), q.x)
 	// Mirrors start once the caller's response is complete, so they
 	// never add to its latency.
 	if q.end.out != nil {
@@ -165,7 +165,7 @@ func (q inferenceRequest) read() (inferenceCaller, *fault.Error) {
 	if e != nil {
 		return inferenceCaller{}, e
 	}
-	s.BindAuthority(x, authority)
+	s.entry.BindAuthority(x, authority)
 	x.mirrors = true
 	if x.attribution, e = ingress.ParseAttribution(q.r, authority); e != nil {
 		return inferenceCaller{}, e
@@ -201,7 +201,7 @@ func (q inferenceRequest) decode(body []byte) (*wire.Request, *fault.Error) {
 	s, x, model := q.server, q.x, q.r.PathValue("model")
 	switch q.family {
 	case wire.Chat, wire.Responses, wire.Anthropic, wire.Gemini, wire.GeminiStream:
-		prompt, e := s.parsePrompt(x, q.family, body, model, s.keyAuthorizer(x.authority))
+		prompt, e := s.parsePrompt(x, q.family, body, model, s.plan.keyAuthorizer(x.authority))
 		x.prompt = prompt.Reference
 		if x.body != nil {
 			x.body.Decoded = max(x.body.Decoded, prompt.Decoded)
@@ -241,7 +241,7 @@ func (q inferenceRequest) plan(caller inferenceCaller, parsed *wire.Request) *fa
 	if x.preferences, x.priority, e = routingControls(q.r, caller.authority.Policy); e != nil {
 		return e
 	}
-	if e := s.prepare(ctx, x, s.keyAuthorizer(caller.authority)); e != nil {
+	if e := s.plan.prepare(ctx, x, s.plan.keyAuthorizer(caller.authority)); e != nil {
 		return e
 	}
 	if e := q.prepareWorkflow(caller.token); e != nil {
@@ -305,7 +305,7 @@ func (q inferenceRequest) run(authority keyauthority.Authority, parsed *wire.Req
 		return
 	}
 	if x.OperationName() == "generation" {
-		s.observeAdmittedGeneration(x, authority)
+		s.entry.observeAdmittedGeneration(x, authority)
 	}
 	q.respond(ctx, parsed)
 }
@@ -317,10 +317,10 @@ func (q inferenceRequest) admit(ctx context.Context, authority keyauthority.Auth
 	}
 	estimate := x.estimate
 	if needsTokens {
-		estimate = quota.KeyReservationEstimate(x.estimate, s.dispatchableAttempts(x))
+		estimate = quota.KeyReservationEstimate(x.estimate, s.plan.dispatchableAttempts(x))
 	}
 	admitted := x.AdmissionAuthority(authority)
-	if e := s.admitCacheAware(ctx, x, &admitted, estimate, overall, s.costReservation(x, authority)); e != nil {
+	if e := s.admitCacheAware(ctx, x, &admitted, estimate, overall, s.plan.costReservation(x, authority)); e != nil {
 		return e
 	}
 	if s.Admission.Ready() && admitted.CostBudgetedForRoute(x.limitRoute()) {
@@ -422,14 +422,14 @@ func (q inferenceRequest) deliver() {
 		q.fail(fault.ServerError(http.StatusInternalServerError, "internal_error", "The response could not be written."))
 		return
 	}
-	q.w.Header().Set("Content-Type", "application/json")
 	body, e := q.project(q.end.out.Completion.Body)
 	q.end.out.Completion.Body = body
 	if e != nil {
 		q.fail(e)
 		return
 	}
-	q.write()
+	q.end.status = http.StatusOK
+	q.x.deliverJSON(q.w, q.control, body, q.end.out, q.server.Now)
 }
 
 func (q inferenceRequest) project(body []byte) ([]byte, *fault.Error) {
@@ -448,7 +448,7 @@ func (q inferenceRequest) stored(body []byte) ([]byte, *fault.Error) {
 	if q.family != wire.Responses || !q.x.providerState {
 		return body, nil
 	}
-	return q.server.mapStoredResponse(q.r.Context(), q.x, body)
+	return q.server.settle.mapStoredResponse(q.r.Context(), q.x, body)
 }
 
 func (q inferenceRequest) referenced(body []byte) ([]byte, *fault.Error) {
@@ -464,28 +464,27 @@ func (q inferenceRequest) referenced(body []byte) ([]byte, *fault.Error) {
 	return mapped, nil
 }
 
-func (q inferenceRequest) write() {
-	x, out := q.x, q.end.out
-	q.end.status = http.StatusOK
-	x.ResponseHeaders(q.w.Header(), false)
-	q.w.WriteHeader(http.StatusOK)
+func (x *Call) deliverJSON(w http.ResponseWriter, control *http.ResponseController, body []byte, out *Outcome, now func() time.Time) {
+	w.Header().Set("Content-Type", "application/json")
+	x.ResponseHeaders(w.Header(), false)
+	w.WriteHeader(http.StatusOK)
 	out.Committed = true
-	x.facts[len(x.facts)-1].Committed = true
-	if fact := &x.facts[len(x.facts)-1]; fact.Interaction != nil {
+	fact := x.LastAttemptFact()
+	fact.Committed = true
+	if fact.Interaction != nil {
 		fact.Interaction.ClientState = usage.ClientPartial
 	}
-	_, err := q.w.Write(out.Completion.Body)
+	_, err := w.Write(body)
 	if err == nil {
-		// Flush buffered responses before recording successful delivery.
-		err = q.control.Flush()
+		err = control.Flush()
 	}
 	if err != nil {
 		out.Err = (&AttemptFailure{class: ClassCancelled}).Fault()
 		out.Cancelled = true
 		return
 	}
-	x.Delivered(q.server.Now())
-	if fact := &x.facts[len(x.facts)-1]; fact.Interaction != nil {
+	x.Delivered(now())
+	if fact.Interaction != nil {
 		fact.Interaction.ClientState = usage.ClientTerminal
 	}
 }

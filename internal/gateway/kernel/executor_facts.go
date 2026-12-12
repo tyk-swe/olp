@@ -85,7 +85,7 @@ func (st *attemptState) interrupted(err error) error {
 }
 
 // newFact opens the record of one attempt against one credential slot.
-func (s *Server) newFact(x *Call, a routing.Attempt, slot routing.Slot, ordinal int, pinned ...*routing.Provider) events.AttemptFact {
+func (s *Settlement) newFact(x *Call, a routing.Attempt, slot routing.Slot, ordinal int, pinned ...*routing.Provider) events.AttemptFact {
 	inputs := x.routingInputs
 	if !x.cardPinned && s.Runtime != nil {
 		// A retry can outlive the inputs used to plan the request. Resolve
@@ -100,7 +100,7 @@ func (s *Server) newFact(x *Call, a routing.Attempt, slot routing.Slot, ordinal 
 	return fact
 }
 
-func (s *Server) buildFact(x *Call, a routing.Attempt, slot routing.Slot, ordinal int, startedAt time.Time, inputs *signals.Inputs, pinned ...*routing.Provider) events.AttemptFact {
+func (s *Settlement) buildFact(x *Call, a routing.Attempt, slot routing.Slot, ordinal int, startedAt time.Time, inputs *signals.Inputs, pinned ...*routing.Provider) events.AttemptFact {
 	fact := events.AttemptFact{
 		Prompt:   x.prompt,
 		Strategy: a.Strategy, PolicyDigest: a.PolicyDigest, VendorID: a.VendorID, Price: a.Price,
@@ -189,7 +189,7 @@ func strictInteractionEvidence(x *Call, a routing.Attempt, planClass string) *us
 
 // rejectedFact records an attempt a quota refused. Nothing was sent, so the
 // attempt carries no status and cannot have been billed by anyone.
-func (s *Server) rejectedFact(x *Call, a routing.Attempt, slot routing.Slot, ordinal int, rejection *AttemptFailure) events.AttemptFact {
+func (s *Settlement) rejectedFact(x *Call, a routing.Attempt, slot routing.Slot, ordinal int, rejection *AttemptFailure) events.AttemptFact {
 	fact := s.newFact(x, a, slot, ordinal)
 	fact.AdmissionRefused = true
 	fact.Class = rejection.class

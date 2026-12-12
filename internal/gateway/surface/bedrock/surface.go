@@ -14,13 +14,13 @@ type surface struct {
 }
 
 func Register(k *kernel.Server, mux *http.ServeMux, store *resources.Store) {
-	mux.HandleFunc("OPTIONS /bedrock/", k.Preflight)
-	mux.HandleFunc("/bedrock/", k.Unknown)
+	mux.HandleFunc("OPTIONS /bedrock/", k.Entry.Preflight)
+	mux.HandleFunc("/bedrock/", k.Entry.Unknown)
 	if store == nil {
 		return
 	}
 	s := surface{kernel: k}
-	converse := k.InferenceHandler(wire.Bedrock, kernel.InferenceOptions{})
+	converse := k.Inference.InferenceHandler(wire.Bedrock, kernel.InferenceOptions{})
 	mux.HandleFunc("POST /bedrock/model/{model}/converse", converse)
 	mux.HandleFunc("POST /bedrock/model/{model}/converse-stream", converse)
 	mux.HandleFunc("POST /bedrock/model/{model}/invoke", s.invoke)

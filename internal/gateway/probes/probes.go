@@ -165,7 +165,7 @@ func probe(ctx context.Context, s *kernel.Server, release *release.Release, targ
 	route.MaxAttempts = 1
 	route.OverallTimeout = min(route.OverallTimeout, probeDeadline.Milliseconds())
 	route.Behavior = routing.Behavior{Budget: route.Budget}
-	attempt := s.ProbeGeneration(ctx, release, route, parsed)
+	attempt := s.Inference.ProbeGeneration(ctx, release, route, parsed)
 	if e := attempt.Unplanned; e != nil {
 		s.Log.Info("health probe not planned", "provider_id", target.provider, "route", route.Slug, "code", e.Code)
 	}

@@ -18,7 +18,7 @@ import (
 	"github.com/tyk-swe/olp/internal/usage"
 )
 
-func (s *Server) admitCacheAware(ctx context.Context, x *Call, authority *keyauthority.Authority, estimate int64, ttl time.Duration, hold quota.CostReservation) *fault.Error {
+func (s *Inference) admitCacheAware(ctx context.Context, x *Call, authority *keyauthority.Authority, estimate int64, ttl time.Duration, hold quota.CostReservation) *fault.Error {
 	var dialect oif.Identity
 	if x.unary != nil {
 		dialect = x.unary.dialect.Identity
@@ -33,7 +33,7 @@ func (s *Server) admitCacheAware(ctx context.Context, x *Call, authority *keyaut
 		Stateful: x.callerCredential != nil || x.providerState || x.generation.resources != nil || x.generation.continuation != nil,
 		Unary:    x.unary != nil, Now: s.Now, Prepare: x.prepareCacheDocument,
 		CheckParallel: func(ctx context.Context) (*respcache.ParallelInput, error) {
-			parallel := s.startParallel(ctx, x, func() {})
+			parallel := s.executor.startParallel(ctx, x, func() {})
 			if parallel == nil {
 				return nil, nil
 			}
@@ -48,12 +48,12 @@ func (s *Server) admitCacheAware(ctx context.Context, x *Call, authority *keyaut
 		},
 		RateCard: x.attemptCardRevision, Committed: x.committed,
 	}
-	state, failure := s.cache.Initialize(request)
+	state, failure := s.settle.cache.Initialize(request)
 	if failure != nil {
 		return failure
 	}
 	x.cache = state
-	lease, failure := s.cache.Admit(ctx, state, request, authority, estimate, ttl, hold, s.Admission)
+	lease, failure := s.settle.cache.Admit(ctx, state, request, authority, estimate, ttl, hold, s.Admission)
 	x.lease = lease
 	return failure
 }
@@ -78,9 +78,9 @@ func (x *Call) prepareCacheDocument(provider *routing.Provider, attempt routing.
 	return prepared.document, nil
 }
 
-func (s *Server) runCacheEmbedding(ctx context.Context, parent *Call, route *routing.Route, authority keyauthority.Authority, body []byte) ([]byte, events.AttemptFact, error) {
+func (s *Inference) runCacheEmbedding(ctx context.Context, parent *Call, route *routing.Route, authority keyauthority.Authority, body []byte) ([]byte, events.AttemptFact, error) {
 	caller := callIdentity{actor: parent.actor, keyID: parent.keyID, authority: authority, attribution: parent.attribution, endUserDigest: parent.endUserDigest, budgetGroupID: parent.budgetGroupID}
-	x := newCall(s.mintedRequest("", parent.request.release), wire.Embeddings, caller,
+	x := newCall(s.entry.mintedRequest("", parent.request.release), wire.Embeddings, caller,
 		callLineage{origin: usage.OriginCacheEmbedding, parent: parent.request.accountingID(), priority: parent.priority},
 		callWork{mode: "unary", routeLeg: routeLeg{Route: route}})
 	var out *Outcome
@@ -92,11 +92,11 @@ func (s *Server) runCacheEmbedding(ctx context.Context, parent *Call, route *rou
 		} else if out.Err != nil {
 			status = out.Err.Status
 		}
-		s.Finish(x, out, status)
-		s.SettleAdmission(context.WithoutCancel(ctx), x)
+		s.settle.Finish(x, out, status)
+		s.settle.SettleAdmission(context.WithoutCancel(ctx), x)
 	}()
 	x.body = &ingress.MeasuredBody{Decoded: int64(len(body))}
-	raw, executed, err := s.executeEmbeddingCall(ctx, x, route, body, s.keyAuthorizer(x.authority))
+	raw, executed, err := s.executeEmbeddingCall(ctx, x, route, body, s.plan.keyAuthorizer(x.authority))
 	if err != nil {
 		return nil, events.AttemptFact{}, err
 	}
@@ -110,12 +110,12 @@ func (s *Server) runCacheEmbedding(ctx context.Context, parent *Call, route *rou
 	return raw, x.facts[len(x.facts)-1], nil
 }
 
-func (s *Server) recordCacheHit(x *Call) {
+func (s *Inference) recordCacheHit(x *Call) {
 	x.facts = append(x.facts, x.cache.HitFact(x.attempts[0], x.mode, s.Now()))
 	x.mirrors = false
 }
 
-func (s *Server) replayCache(ctx context.Context, x *Call) *Outcome {
+func (s *Inference) replayCache(ctx context.Context, x *Call) *Outcome {
 	s.recordCacheHit(x)
 	fact := &x.facts[len(x.facts)-1]
 	defer func() { fact.Duration = s.Now().Sub(fact.StartedAt) }()

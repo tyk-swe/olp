@@ -94,7 +94,7 @@ func selectionError(err error, model string) *fault.Error {
 // prepare resolves the route, lets authorize refuse the caller's use of it in
 // the caller's own terms, and ranks the eligible attempts against the pinned
 // snapshot.
-func (s *Server) prepare(ctx context.Context, x *Call, authorize func(*routing.Route) *fault.Error) *fault.Error {
+func (s *Planner) prepare(ctx context.Context, x *Call, authorize func(*routing.Route) *fault.Error) *fault.Error {
 	x.mode = "unary"
 	if x.generation.parsed.Stream {
 		x.mode = "streaming"
@@ -146,7 +146,7 @@ func (s *Server) prepare(ctx context.Context, x *Call, authorize func(*routing.R
 
 // planInference plans x.route for an inference request. A selector that
 // delegates moves the request on to its route, which is planned in turn.
-func (s *Server) planInference(ctx context.Context, x *Call) *fault.Error {
+func (s *Planner) planInference(ctx context.Context, x *Call) *fault.Error {
 	if x.named().ToolExecution == "gateway" && x.Route.Fidelity.Strict() {
 		return fault.InvalidRequest("tool_execution_strict_route", "Gateway tool execution requires a transformed route.", nil)
 	}
@@ -245,7 +245,7 @@ func checkTransformedCallerHeaders(x *Call) *fault.Error {
 // BindAuthority attaches the authenticated caller's authority to x and pins
 // its consumer rate card when the routing inputs are fresh. Stale inputs leave
 // the request unpinned so accounting resolves the card at fact time.
-func (s *Server) BindAuthority(x *Call, authority keyauthority.Authority) {
+func (s *Admission) BindAuthority(x *Call, authority keyauthority.Authority) {
 	x.authority = authority
 	x.authority.SecretOverlap = nil
 	x.keyID, x.affinity = authority.ID, []byte(authority.ID)
@@ -267,20 +267,20 @@ func (s *Server) BindAuthority(x *Call, authority keyauthority.Authority) {
 	}
 }
 
-func (s *Server) observeAdmittedGeneration(x *Call, authority keyauthority.Authority) {
+func (s *Admission) observeAdmittedGeneration(x *Call, authority keyauthority.Authority) {
 	if s.observeOverlap != nil && authority.SecretOverlap != nil {
 		s.observeOverlap(authority.ID, *authority.SecretOverlap, x.request.startedAt)
 	}
 }
 
-func (s *Server) WorkflowResolver() workflow.ToolRunner {
+func (s *Inference) WorkflowResolver() workflow.ToolRunner {
 	if s == nil || !s.flow.Ready() {
 		return nil
 	}
 	return s.flow.Tools
 }
 
-func (s *Server) InlineMediaLimits() protocols.InlineMediaLimits {
+func (s *Inference) InlineMediaLimits() protocols.InlineMediaLimits {
 	if s == nil {
 		return normalizedInlineMedia(protocols.InlineMediaLimits{})
 	}
@@ -325,7 +325,7 @@ func configuredSink(sink events.Sink, log *slog.Logger) events.Sink {
 	return events.LogSink{Log: log}
 }
 
-func (s *Server) CheckRouteFidelity(ctx context.Context, route *routing.Route) *fault.Error {
+func (s *Planner) CheckRouteFidelity(ctx context.Context, route *routing.Route) *fault.Error {
 	if route.Fidelity.Strict() {
 		if err := s.Runtime.CheckRouteFidelity(ctx, *route); err != nil {
 			return fault.ServerError(http.StatusServiceUnavailable, "route_fidelity_unavailable", "The current strict route contract could not be confirmed. Retry after the gateway refreshes its configuration.")

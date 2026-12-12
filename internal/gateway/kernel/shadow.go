@@ -39,13 +39,13 @@ func newShadowing(capacity int) *shadowing {
 
 // ShadowCounts reports the shadow requests started and those dropped because
 // the shadow pool was full.
-func (s *Server) ShadowCounts() (mirrored, dropped int64) {
+func (s *Services) ShadowCounts() (mirrored, dropped int64) {
 	return s.shadows.mirrored.Load(), s.shadows.dropped.Load()
 }
 
 // DrainShadows stops mirror intake and waits for accounting and cap settlement.
 // Mirrors still running at the shutdown deadline are cancelled.
-func (s *Server) DrainShadows(ctx context.Context) error {
+func (s *Services) DrainShadows(ctx context.Context) error {
 	s.shadows.mu.Lock()
 	s.shadows.closed = true
 	s.shadows.mu.Unlock()
@@ -93,7 +93,7 @@ func (x *Call) mirrorSeed() []byte {
 // caller has its response. Each mirror is a request of its own: a fresh
 // identity that names the caller's request as its parent, its own deadline and
 // attempt, and accounting to the route rather than to the caller's key.
-func (s *Server) mirror(x *Call) {
+func (s *Inference) mirror(x *Call) {
 	if len(x.shadows) == 0 || !x.mirrorable() {
 		return
 	}
@@ -126,9 +126,9 @@ func (s *Server) mirror(x *Call) {
 // runShadow serves one mirror. It shares the caller's parsed request, which is
 // no longer written once the caller's response is complete; everything the
 // attempt prepares from it is built afresh.
-func (s *Server) runShadow(parent *Call, attempt routing.Attempt) {
+func (s *Inference) runShadow(parent *Call, attempt routing.Attempt) {
 	route := parent.Route
-	x := newCall(s.mintedRequest(parent.request.clientIP, parent.request.release), parent.request.family,
+	x := newCall(s.entry.mintedRequest(parent.request.clientIP, parent.request.release), parent.request.family,
 		callIdentity{actor: "system", keyID: parent.keyID, authority: parent.authority, attribution: parent.attribution},
 		callLineage{origin: usage.OriginShadow, parent: parent.request.accountingID(), priority: routing.PriorityLow},
 		callWork{
@@ -150,13 +150,13 @@ func (s *Server) runShadow(parent *Call, attempt routing.Attempt) {
 	}
 	ctx, cancel := x.RouteContext(s.shadows.ctx)
 	defer cancel()
-	defer s.SettleAdmission(ctx, x)
+	defer s.settle.SettleAdmission(ctx, x)
 	if e := s.bindGuardrails(ctx, x); e != nil {
-		s.Finish(x, &Outcome{Err: e}, e.Status)
+		s.settle.Finish(x, &Outcome{Err: e}, e.Status)
 		return
 	}
-	if e := s.reserveSystemBudgets(ctx, x); e != nil {
-		s.Finish(x, &Outcome{Err: e}, e.Status)
+	if e := s.entry.reserveSystemBudgets(ctx, x); e != nil {
+		s.settle.Finish(x, &Outcome{Err: e}, e.Status)
 		return
 	}
 	out := s.execute(ctx, x)
@@ -164,5 +164,5 @@ func (s *Server) runShadow(parent *Call, attempt routing.Attempt) {
 	if out.Err != nil {
 		status = out.Err.Status
 	}
-	s.Finish(x, out, status)
+	s.settle.Finish(x, out, status)
 }

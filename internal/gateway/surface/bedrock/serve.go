@@ -27,11 +27,11 @@ type turn struct {
 	upstream  string
 }
 
-func (t turn) refuse(e *fault.Error) { t.kernel.Refuse(t.x, t.w, e) }
+func (t turn) refuse(e *fault.Error) { t.kernel.Entry.Refuse(t.x, t.w, e) }
 
 func (s surface) serve(w http.ResponseWriter, r *http.Request, mode, upstreamOp string) {
-	x := s.kernel.SessionCall(w, r, wire.BedrockInvoke, mode)
-	authority, ok := s.kernel.EnterCall(w, r, x, false, func(r *http.Request) (keyauthority.Authority, *fault.Error) {
+	x := s.kernel.Entry.SessionCall(w, r, wire.BedrockInvoke, mode)
+	authority, ok := s.kernel.Entry.EnterCall(w, r, x, false, func(r *http.Request) (keyauthority.Authority, *fault.Error) {
 		return s.kernel.Gate.Authenticate(r, "inference")
 	})
 	if !ok {
@@ -50,13 +50,13 @@ func (s surface) serve(w http.ResponseWriter, r *http.Request, mode, upstreamOp 
 		return
 	}
 	x.SizedBody(len(body))
-	defer s.kernel.SettleAdmission(r.Context(), x)
+	defer s.kernel.Settle.SettleAdmission(r.Context(), x)
 	pin, e := t.pin(route)
 	if e != nil {
 		t.refuse(e)
 		return
 	}
-	defer func() { s.kernel.SettlePinnedHold(r.Context(), pin.Hold) }()
+	defer func() { s.kernel.Settle.SettlePinnedHold(r.Context(), pin.Hold) }()
 	ctx, cancel, e := t.reserve(route)
 	if e != nil {
 		t.refuse(e)
@@ -94,18 +94,18 @@ func (t turn) route() (*routing.Route, *fault.Error) {
 }
 
 func (t turn) pin(route *routing.Route) (*kernel.Pin, *fault.Error) {
-	return t.kernel.SelectPinSurface(t.r.Context(), t.x, route, "bedrock_invoke", "bedrock", t.mode, func(provider *routing.Provider, model string) bool {
+	return t.kernel.Retained.SelectPinSurface(t.r.Context(), t.x, route, "bedrock_invoke", "bedrock", t.mode, func(provider *routing.Provider, model string) bool {
 		return qualified(provider, model, "bedrock_invoke", t.mode)
 	})
 }
 
 func (t turn) reserve(route *routing.Route) (context.Context, context.CancelFunc, *fault.Error) {
 	overall := time.Duration(route.OverallTimeout) * time.Millisecond
-	if e := t.kernel.ReserveState(t.r.Context(), t.x, t.authority, overall); e != nil {
+	if e := t.kernel.Retained.ReserveState(t.r.Context(), t.x, t.authority, overall); e != nil {
 		return nil, nil, e
 	}
-	ctx, cancel := t.kernel.StateDeadline(t.r.Context(), route)
-	if e := t.kernel.ReserveFallbackCost(ctx, t.x); e != nil {
+	ctx, cancel := t.kernel.Retained.StateDeadline(t.r.Context(), route)
+	if e := t.kernel.Plan.ReserveFallbackCost(ctx, t.x); e != nil {
 		cancel()
 		return nil, nil, e
 	}
@@ -122,7 +122,7 @@ func (t turn) answer(ctx context.Context, pin *kernel.Pin, body []byte) {
 	if t.mode == "streaming" {
 		accept = "application/vnd.amazon.eventstream"
 	}
-	resp, failure := t.kernel.PinnedPost(ctx, t.x, pin, endpoint, body, "application/json", accept, bedrockErrorBody)
+	resp, failure := t.kernel.Retained.PinnedPost(ctx, t.x, pin, endpoint, body, "application/json", accept, bedrockErrorBody)
 	if failure != nil {
 		t.refuse(kernel.UpstreamError(failure))
 		return
@@ -163,10 +163,10 @@ func (t turn) writeResult(resp *kernel.PinnedResponse, result []byte) {
 	if writeErr != nil || n != len(result) {
 		x.Failure = fault.ServerError(http.StatusBadGateway, "client_delivery_failed", "The native result could not be delivered.")
 		resp.Exchange.Delivery(kernel.DeliveryState(n))
-		t.kernel.Finish(x, &kernel.Outcome{Err: x.Failure, Committed: true, Cancelled: true}, 0)
+		t.kernel.Settle.Finish(x, &kernel.Outcome{Err: x.Failure, Committed: true, Cancelled: true}, 0)
 		return
 	}
 	x.Delivered(t.kernel.Now())
 	resp.Exchange.Delivery(usage.ClientTerminal)
-	t.kernel.Finish(x, &kernel.Outcome{Committed: true}, http.StatusOK)
+	t.kernel.Settle.Finish(x, &kernel.Outcome{Committed: true}, http.StatusOK)
 }

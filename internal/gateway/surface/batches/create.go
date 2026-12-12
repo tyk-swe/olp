@@ -22,7 +22,7 @@ import (
 )
 
 func (s surface) create(w http.ResponseWriter, r *http.Request) {
-	x, authority, admitted := s.kernel.StateBegin(w, r, wire.CloudBatch, true)
+	x, authority, admitted := s.kernel.Entry.StateBegin(w, r, wire.CloudBatch, true)
 	if !admitted {
 		return
 	}
@@ -39,15 +39,15 @@ func (s surface) create(w http.ResponseWriter, r *http.Request) {
 		s.fail(x, w, e)
 		return
 	}
-	ctx, cancel := s.kernel.StateDeadline(r.Context(), route)
+	ctx, cancel := s.kernel.Retained.StateDeadline(r.Context(), route)
 	defer cancel()
 	p, adapter, input, e := s.target(ctx, r, x, authority, route, body)
 	if e != nil {
 		s.fail(x, w, e)
 		return
 	}
-	defer s.kernel.ResourceSettle(ctx, x, p)
-	if err := s.kernel.ReserveStateAndSlot(ctx, x, authority, p, route); err != nil {
+	defer s.kernel.Settle.ResourceSettle(ctx, x, p)
+	if err := s.kernel.Retained.ReserveStateAndSlot(ctx, x, authority, p, route); err != nil {
 		s.fail(x, w, err)
 		return
 	}
@@ -61,7 +61,7 @@ func (s surface) create(w http.ResponseWriter, r *http.Request) {
 		s.fail(x, w, fault.ServerError(http.StatusBadGateway, "upstream_error", "The cloud batch control-plane URL could not be resolved."))
 		return
 	}
-	submission, e := s.pinned.BeginBatch(ctx, s.kernel.BatchAccount(x, p), pinned.BatchIntent{
+	submission, e := s.pinned.BeginBatch(ctx, s.kernel.Retained.BatchAccount(x, p), pinned.BatchIntent{
 		ResourceID: plan.id, Kind: resources.KindCloudBatch, Adapter: adapter, Surface: batches.SurfaceNative,
 		Operation: wire.LineGeneration, Window: plan.window, Submission: plan.submission,
 		Source: source, Body: source.Bytes(), Effective: plan.body,
@@ -95,7 +95,7 @@ func (s surface) create(w http.ResponseWriter, r *http.Request) {
 		s.fail(x, w, e)
 		return
 	}
-	s.kernel.WriteStateJSON(w, x, project(job, stored.ID, record), exchange)
+	s.kernel.Settle.WriteStateJSON(w, x, project(job, stored.ID, record), exchange)
 }
 
 func batchRoute(x *kernel.Call, authority keyauthority.Authority, slug string, now time.Time) (*routing.Route, *fault.Error) {
@@ -114,7 +114,7 @@ func batchRoute(x *kernel.Call, authority keyauthority.Authority, slug string, n
 
 func (s surface) target(ctx context.Context, r *http.Request, x *kernel.Call, authority keyauthority.Authority, route *routing.Route, body []byte) (*kernel.Pin, connectors.BatchAdapter, request, *fault.Error) {
 	dialect := r.PathValue("dialect")
-	p, e := s.kernel.SelectPinSurface(ctx, x, route, "batch", "native", "unary", func(provider *routing.Provider, model string) bool {
+	p, e := s.kernel.Retained.SelectPinSurface(ctx, x, route, "batch", "native", "unary", func(provider *routing.Provider, model string) bool {
 		cfg := provider.Connector()
 		return provider.ProfileID == dialect && cfg.Supports("batch", "native", "unary") && cfg.BatchStorage != nil
 	})
@@ -123,7 +123,7 @@ func (s surface) target(ctx context.Context, r *http.Request, x *kernel.Call, au
 	}
 	adapter, input, e := s.accepts(x, authority, p, route, dialect, body)
 	if e != nil {
-		s.kernel.ReleaseHold(r.Context(), p.Hold)
+		s.kernel.Settle.ReleaseHold(r.Context(), p.Hold)
 		return nil, "", request{}, e
 	}
 	return p, adapter, input, nil
@@ -141,7 +141,7 @@ func (s surface) accepts(x *kernel.Call, authority keyauthority.Authority, p *ke
 	if e != nil {
 		return "", request{}, e
 	}
-	if e := s.kernel.UnboundedPinLimits(x.AdmissionAuthority(authority), p, route); e != nil {
+	if e := s.kernel.Services.UnboundedPinLimits(x.AdmissionAuthority(authority), p, route); e != nil {
 		return "", request{}, e
 	}
 	if e := x.GuardrailSurfaceGate(route); e != nil {

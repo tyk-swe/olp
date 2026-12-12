@@ -277,7 +277,7 @@ func (s surface) rewriteRetainedRequest(ctx context.Context, x *kernel.Call, a a
 			var contract *refs.StoredResponseContract
 			bound, contract, err = s.kernel.Refs.ReadResponseResource(ctx, x.KeyID(), id)
 			if err == nil {
-				_, _, failure := s.kernel.AdmitStoredResponse(ctx, x, a, bound, contract, pinned.RetainedNewWork)
+				_, _, failure := s.kernel.Retained.AdmitStoredResponse(ctx, x, a, bound, contract, pinned.RetainedNewWork)
 				if failure != nil {
 					err = resources.ErrNotFound
 				}
@@ -291,9 +291,9 @@ func (s surface) rewriteRetainedRequest(ctx context.Context, x *kernel.Call, a a
 			if err == nil {
 				var failure *fault.Error
 				if contract != nil {
-					_, _, failure = s.kernel.AdmitDurable(ctx, x, a, bound, contract, x.OperationName(), pinned.RetainedNewWork)
+					_, _, failure = s.kernel.Retained.AdmitDurable(ctx, x, a, bound, contract, x.OperationName(), pinned.RetainedNewWork)
 				} else {
-					_, _, failure = s.kernel.ResolveResource(ctx, x, a, bound, x.OperationName(), pinned.RetainedNewWork)
+					_, _, failure = s.kernel.Retained.ResolveResource(ctx, x, a, bound, x.OperationName(), pinned.RetainedNewWork)
 				}
 				if failure != nil {
 					err = resources.ErrNotFound
@@ -309,7 +309,7 @@ func (s surface) rewriteRetainedRequest(ctx context.Context, x *kernel.Call, a a
 			}
 			bound, err = s.store.Get(ctx, kind, x.KeyID(), local)
 			if err == nil {
-				_, _, failure := s.kernel.ResolveResource(ctx, x, a, bound, x.OperationName(), pinned.RetainedNewWork)
+				_, _, failure := s.kernel.Retained.ResolveResource(ctx, x, a, bound, x.OperationName(), pinned.RetainedNewWork)
 				if failure != nil {
 					err = resources.ErrNotFound
 				}

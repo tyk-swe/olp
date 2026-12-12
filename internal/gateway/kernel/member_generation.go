@@ -24,7 +24,7 @@ type Member struct {
 }
 
 type MemberGeneration struct {
-	server *Server
+	server *Inference
 	call   *Call
 	admit  func(*routing.Route) *fault.Error
 }
@@ -38,7 +38,7 @@ type MemberTrail struct {
 	Attempts  []routing.Attempt
 }
 
-func (s *Server) MemberGeneration(r *http.Request, member Member) *MemberGeneration {
+func (s *Inference) MemberGeneration(r *http.Request, member Member) *MemberGeneration {
 	x := newCall(
 		incoming{request: request{id: telemetry.RequestID(r.Context()), clientIP: consumer.ClientIP(r, s.Config.TrustedProxies), startedAt: s.Now(), release: s.Runtime.Release(), trace: telemetry.RequestFromContext(r.Context())}},
 		noFamily,
@@ -63,7 +63,7 @@ func (g *MemberGeneration) Run(ctx context.Context, parsed ParsedRequest, emit f
 	if x.body != nil {
 		x.body.Decoded = max(x.body.Decoded, parsed.Decoded)
 	}
-	if e := s.prepare(ctx, x, g.admit); e != nil {
+	if e := s.plan.prepare(ctx, x, g.admit); e != nil {
 		return g.refuse(e)
 	}
 	x.estimate = requestEstimate(x)
@@ -71,8 +71,8 @@ func (g *MemberGeneration) Run(ctx context.Context, parsed ParsedRequest, emit f
 		return g.refuse(fault.Overloaded)
 	}
 	defer s.Gate.Release(ctx)
-	defer s.SettleAdmission(ctx, x)
-	if e := s.reserveSystemBudgets(ctx, x); e != nil {
+	defer s.settle.SettleAdmission(ctx, x)
+	if e := s.entry.reserveSystemBudgets(ctx, x); e != nil {
 		return g.refuse(e)
 	}
 	if emit != nil {
@@ -82,21 +82,21 @@ func (g *MemberGeneration) Run(ctx context.Context, parsed ParsedRequest, emit f
 		if out.Err != nil && out.Err.Status > 0 {
 			status = out.Err.Status
 		}
-		s.Finish(x, out, status)
+		s.settle.Finish(x, out, status)
 		return out
 	}
 	out := s.execute(ctx, x)
 	if out.Err != nil {
-		s.Finish(x, out, out.Err.Status)
+		s.settle.Finish(x, out, out.Err.Status)
 		return out
 	}
-	s.Finish(x, out, http.StatusOK)
+	s.settle.Finish(x, out, http.StatusOK)
 	return out
 }
 
 func (g *MemberGeneration) refuse(e *fault.Error) *Outcome {
 	g.call.Failure = e
-	g.server.Finish(g.call, nil, e.Status)
+	g.server.settle.Finish(g.call, nil, e.Status)
 	return &Outcome{Err: e}
 }
 

@@ -38,7 +38,7 @@ func TestShadowPanicLeavesThePrimaryResponseIntact(t *testing.T) {
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("primary status = %d, body = %v", resp.StatusCode, body)
 	}
-	if err := h.gateway.DrainShadows(t.Context()); err != nil {
+	if err := h.gateway.Services.DrainShadows(t.Context()); err != nil {
 		t.Fatalf("drain shadows: %v", err)
 	}
 	if !panicked.Load() {
@@ -71,7 +71,7 @@ func TestShadowInputUsesRouteGuardrails(t *testing.T) {
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("primary response = %d %v", resp.StatusCode, body)
 	}
-	if err := h.gateway.DrainShadows(t.Context()); err != nil {
+	if err := h.gateway.Services.DrainShadows(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	if h.mock.count("a") != 1 || h.mock.count("b") != 1 {

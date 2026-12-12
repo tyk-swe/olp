@@ -20,12 +20,12 @@ type surface struct {
 }
 
 func Register(k *kernel.Server, service *resourcehttp.Service, mux *http.ServeMux, catalog *models.Handler, store *resources.Store, spool *staging.Spool) {
-	mux.HandleFunc("POST /anthropic/v1/messages", k.InferenceHandler(wire.Anthropic, kernel.InferenceOptions{}))
-	mux.HandleFunc("POST /anthropic/v1/messages/count_tokens", k.InferenceHandler(wire.AnthropicCount, kernel.InferenceOptions{}))
+	mux.HandleFunc("POST /anthropic/v1/messages", k.Inference.InferenceHandler(wire.Anthropic, kernel.InferenceOptions{}))
+	mux.HandleFunc("POST /anthropic/v1/messages/count_tokens", k.Inference.InferenceHandler(wire.AnthropicCount, kernel.InferenceOptions{}))
 	mux.HandleFunc("GET /anthropic/v1/models", catalog.Native)
 	mux.HandleFunc("GET /anthropic/v1/models/{model}", catalog.Native)
-	mux.HandleFunc("OPTIONS /anthropic/v1/", k.Preflight)
-	mux.HandleFunc("/anthropic/v1/", k.UnknownSurface)
+	mux.HandleFunc("OPTIONS /anthropic/v1/", k.Entry.Preflight)
+	mux.HandleFunc("/anthropic/v1/", k.Entry.UnknownSurface)
 
 	if store == nil || spool == nil {
 		return
@@ -50,13 +50,13 @@ var stateRouteWording = resourcehttp.StateRouteWording{
 }
 
 func (s surface) begin(w http.ResponseWriter, r *http.Request, family wire.Format, requireProviderState bool) (*kernel.Call, keyauthority.Authority, bool) {
-	x, authority, admitted := s.kernel.StateBegin(w, r, family, requireProviderState)
+	x, authority, admitted := s.kernel.Entry.StateBegin(w, r, family, requireProviderState)
 	if !admitted {
 		return x, authority, false
 	}
 	if err := validateFilesBeta(r.Header); err != nil {
 		s.kernel.Gate.Release(r.Context())
-		s.kernel.Refuse(x, w, err)
+		s.kernel.Entry.Refuse(x, w, err)
 		return x, authority, false
 	}
 	return x, authority, true

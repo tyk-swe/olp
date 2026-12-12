@@ -26,7 +26,10 @@ import (
 )
 
 func (h workflowHost) CheckAuthority(ctx context.Context, route *routing.Route, toolsetID string) (*keyauthority.Authority, *fault.Error) {
-	s, x := h.server, h.call
+	return h.server.sessions.checkWorkflowAuthority(ctx, h.call, route, toolsetID)
+}
+
+func (s *Sessions) checkWorkflowAuthority(ctx context.Context, x *Call, route *routing.Route, toolsetID string) (*keyauthority.Authority, *fault.Error) {
 	authority, err := s.reauthenticateSession(ctx, x, x.workflow.Token)
 	if errors.Is(err, release.ErrStaleAuthority) {
 		return nil, fault.ServerError(http.StatusServiceUnavailable, "authority_unavailable", "Key authority is unavailable; retry shortly.")
@@ -34,10 +37,10 @@ func (h workflowHost) CheckAuthority(ctx context.Context, route *routing.Route, 
 	if err != nil || authority == nil || authority.ID != x.authority.ID || authority.DelegationAgentID != x.authority.DelegationAgentID || authority.DelegationMemberID != x.authority.DelegationMemberID || authority.DelegationPairDigest != x.authority.DelegationPairDigest {
 		return nil, fault.AuthenticationError("invalid_api_key", "This API key is no longer authorized.")
 	}
-	if e := s.keyAuthorizer(*authority)(x.named()); e != nil {
+	if e := s.plan.keyAuthorizer(*authority)(x.named()); e != nil {
 		return nil, e
 	}
-	if e := s.keyAuthorizer(*authority)(route); e != nil {
+	if e := s.plan.keyAuthorizer(*authority)(route); e != nil {
 		return nil, e
 	}
 	if !authority.AllowsEndUser(x.endUserDigest) || (authority.WorkloadIssuerID != nil && authority.EndUserDigest != x.endUserDigest) || !authority.AllowsAttribution(x.attribution) || !authority.AllowsClientIP(x.request.clientIP) {
@@ -57,16 +60,15 @@ func (h workflowHost) CheckAuthority(ctx context.Context, route *routing.Route, 
 	return authority, nil
 }
 
-func (s *Server) monitorWorkflowAuthority(ctx context.Context, x *Call, toolsetID string) (context.Context, func() *fault.Error) {
+func (s *Sessions) monitorWorkflowAuthority(ctx context.Context, x *Call, toolsetID string) (context.Context, func() *fault.Error) {
 	route := x.Route
 	return s.flow.MonitorAuthority(ctx, func(checkCtx context.Context) *fault.Error {
-		_, err := (workflowHost{s, x}).CheckAuthority(checkCtx, route, toolsetID)
+		_, err := s.checkWorkflowAuthority(checkCtx, x, route, toolsetID)
 		return err
 	})
 }
 
-func (h workflowHost) abandonDebit(ctx context.Context) *fault.Error {
-	s, x := h.server, h.call
+func (s *Sessions) abandonDebit(ctx context.Context, x *Call) *fault.Error {
 	err := s.flow.AbandonDebit(ctx, x.sessionDebit)
 	if err != nil {
 		return err
@@ -114,7 +116,7 @@ func (h workflowHost) RunDecision(ctx context.Context, route *routing.Route, cur
 			unary:      &unaryCall{source: source, dialect: codec, route: route.Slug},
 		})
 	x.facts = slices.Clone(parent.facts)
-	if problem := s.prepareUnary(ctx, x); problem != nil {
+	if problem := s.plan.prepareUnary(ctx, x); problem != nil {
 		return nil, problem
 	}
 	x.primary = parent.named()
@@ -123,20 +125,20 @@ func (h workflowHost) RunDecision(ctx context.Context, route *routing.Route, cur
 	defer cancel()
 	x.estimate = requestEstimate(x)
 	authority := quota.FilterAuthorityLimits(x.AdmissionAuthority(x.authority), quota.LimitFilter{Tokens: true})
-	lease, problem := s.Admission.ReserveKeyCosted(stepCtx, &authority, x.clientSurface(), quota.KeyReservationEstimate(x.estimate, s.dispatchableAttempts(x)), time.Duration(x.named().OverallTimeout)*time.Millisecond, quota.CostReservation{}, x.limitRoute())
+	lease, problem := s.Admission.ReserveKeyCosted(stepCtx, &authority, x.clientSurface(), quota.KeyReservationEstimate(x.estimate, s.plan.dispatchableAttempts(x)), time.Duration(x.named().OverallTimeout)*time.Millisecond, quota.CostReservation{}, x.limitRoute())
 	if problem != nil {
 		return nil, problem
 	}
-	result := s.runUnaryAttempts(stepCtx, x)
+	result := s.executor.runUnaryAttempts(stepCtx, x)
 	quota.SettleKey(ctx, lease, x.stepDispatched, x.settledTokensFor(x.facts[priorFacts:], x.estimate), s.Log)
 	parent.facts, parent.spent = x.facts, x.spent
-	if result.err != nil {
-		if policy.Revision.OnError == guardrail.FailOpen && !x.sessionDebit.Dispatched() && (result.err.Code == "upstream_unavailable" || result.err.Code == "gateway_timeout") {
+	if result.Err != nil {
+		if policy.Revision.OnError == guardrail.FailOpen && !x.sessionDebit.Dispatched() && (result.Err.Code == "upstream_unavailable" || result.Err.Code == "gateway_timeout") {
 			return nil, nil
 		}
-		return nil, result.err
+		return nil, result.Err
 	}
-	return result.result.Body, nil
+	return result.Result.Body, nil
 }
 
 func requestMetadataForPruning(parent *Call, body []byte) incoming {
@@ -148,7 +150,7 @@ func requestMetadataForPruning(parent *Call, body []byte) incoming {
 }
 
 type workflowHost struct {
-	server *Server
+	server *Inference
 	call   *Call
 }
 

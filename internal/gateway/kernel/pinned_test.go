@@ -237,7 +237,7 @@ func TestRetainedPageOnlyAdmitsCostsForEntriesBeingRead(t *testing.T) {
 		{"paid page with free continuation", []kernel.RetainedListEntry{paid, free}, 1, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			ledger, failure := s.ReserveRetainedPage(context.Background(), x, key, tc.entries, tc.limit, time.Second)
+			ledger, failure := s.Retained.ReserveRetainedPage(context.Background(), x, key, tc.entries, tc.limit, time.Second)
 			if tc.blocked && (failure == nil || failure.Code != "cost_accounting_incomplete") {
 				t.Fatalf("paid page admission = %v", failure)
 			}

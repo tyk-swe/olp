@@ -36,63 +36,63 @@ func (s surface) uploadFile(w http.ResponseWriter, r *http.Request) {
 	defer s.kernel.Gate.Release(r.Context())
 	route, err := s.pinned.NativeStateRoute(x, authority, r, "", stateRouteWording)
 	if err != nil {
-		s.kernel.Refuse(x, w, err)
+		s.kernel.Entry.Refuse(x, w, err)
 		return
 	}
 	form, err := s.pinned.ParseMultipartForm(w, r, authority.ID, s.kernel.Config.MaxMediaBodyBytes, 1)
 	if err != nil {
-		s.kernel.Refuse(x, w, err)
+		s.kernel.Entry.Refuse(x, w, err)
 		return
 	}
 	defer form.Cleanup()
 	file := form.TakeSingleFile("file")
 	if form.Err() != nil || file == nil {
-		s.kernel.Refuse(x, w, fault.InvalidRequest("invalid_request", "Upload exactly one file part.", nil))
+		s.kernel.Entry.Refuse(x, w, fault.InvalidRequest("invalid_request", "Upload exactly one file part.", nil))
 		return
 	}
 	if extra := form.TakeExtensions(); form.Err() != nil || len(extra) != 0 {
-		s.kernel.Refuse(x, w, fault.InvalidRequest("invalid_request", "Anthropic file uploads accept only one file part.", nil))
+		s.kernel.Entry.Refuse(x, w, fault.InvalidRequest("invalid_request", "Anthropic file uploads accept only one file part.", nil))
 		return
 	}
 	form.Disarm()
 	defer func() { _ = s.spool.Remove(file.Handle) }()
 	p, err := s.pinned.NativeStatePin(r.Context(), x, route, "anthropic")
 	if err != nil {
-		s.kernel.Refuse(x, w, err)
+		s.kernel.Entry.Refuse(x, w, err)
 		return
 	}
-	ctx, cancel := s.kernel.StateDeadline(r.Context(), route)
+	ctx, cancel := s.kernel.Retained.StateDeadline(r.Context(), route)
 	defer cancel()
-	defer s.kernel.ResourceSettle(ctx, x, p)
-	if e := s.kernel.UnboundedPinLimits(x.AdmissionAuthority(authority), p, route); e != nil {
-		s.kernel.Refuse(x, w, e)
+	defer s.kernel.Settle.ResourceSettle(ctx, x, p)
+	if e := s.kernel.Services.UnboundedPinLimits(x.AdmissionAuthority(authority), p, route); e != nil {
+		s.kernel.Entry.Refuse(x, w, e)
 		return
 	}
-	if e := s.kernel.ReserveStateAndSlot(ctx, x, authority, p, route); e != nil {
-		s.kernel.Refuse(x, w, e)
+	if e := s.kernel.Retained.ReserveStateAndSlot(ctx, x, authority, p, route); e != nil {
+		s.kernel.Entry.Refuse(x, w, e)
 		return
 	}
 	x.PinnedHeaders = filesHeaders()
 	endpoint, urlErr := kernel.ResourceURL(p.Provider.Connector(), p.Model, "files", filesQuery())
 	if urlErr != nil {
-		s.kernel.Refuse(x, w, fault.ServerError(http.StatusBadGateway, "upstream_error", "The provider address could not be resolved."))
+		s.kernel.Entry.Refuse(x, w, fault.ServerError(http.StatusBadGateway, "upstream_error", "The provider address could not be resolved."))
 		return
 	}
 	resp, failure := s.pinned.UploadMultipart(ctx, x, p, endpoint, "", nil, file, false)
 	if failure != nil {
-		s.kernel.Refuse(x, w, kernel.UpstreamError(failure))
+		s.kernel.Entry.Refuse(x, w, kernel.UpstreamError(failure))
 		return
 	}
 	defer func() { _ = resp.Body.Close() }()
 
 	body, readErr := resp.ReadBody(s.kernel.Config.MaxResponseBytes)
 	if readErr != nil {
-		s.kernel.Refuse(x, w, fault.ServerError(http.StatusBadGateway, "upstream_error", "The provider response could not be read."))
+		s.kernel.Entry.Refuse(x, w, fault.ServerError(http.StatusBadGateway, "upstream_error", "The provider response could not be read."))
 		return
 	}
 	upstreamID, valid := refs.NativeResourceID(body, s.kernel.Config.MaxResponseBytes)
 	if !valid {
-		s.kernel.Refuse(x, w, fault.ServerError(http.StatusBadGateway, "upstream_error", "The provider returned a malformed file object."))
+		s.kernel.Entry.Refuse(x, w, fault.ServerError(http.StatusBadGateway, "upstream_error", "The provider returned a malformed file object."))
 		return
 	}
 	metadata, state, expires := fileMetadata(body, p.Model)
@@ -106,11 +106,11 @@ func (s surface) uploadFile(w http.ResponseWriter, r *http.Request) {
 		UpstreamID: upstreamID, State: state, Metadata: metadata, ExpiresAt: expires,
 	})
 	if putErr != nil {
-		s.kernel.Refuse(x, w, fault.ServerError(http.StatusInternalServerError, "internal_error", "The file mapping could not be stored."))
+		s.kernel.Entry.Refuse(x, w, fault.ServerError(http.StatusInternalServerError, "internal_error", "The file mapping could not be stored."))
 		return
 	}
 	out, _ := refs.RewriteID(body, "id", res.ID)
-	s.kernel.WriteStateJSON(w, x, out, resp.Exchange)
+	s.kernel.Settle.WriteStateJSON(w, x, out, resp.Exchange)
 }
 
 func (s surface) fileCall(w http.ResponseWriter, r *http.Request, use pinned.RetainedUse, op func(context.Context, *kernel.Call, *resources.Resource, *kernel.Pin) *fault.Error) {
@@ -152,7 +152,7 @@ func (s surface) getFile(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return fault.ServerError(http.StatusBadGateway, "upstream_error", "The provider returned a malformed file object.")
 		}
-		s.kernel.WriteStateJSON(w, x, out, exchange)
+		s.kernel.Settle.WriteStateJSON(w, x, out, exchange)
 		return nil
 	})
 }
@@ -174,7 +174,7 @@ func (s surface) deleteFile(w http.ResponseWriter, r *http.Request) {
 			return fault.ServerError(http.StatusServiceUnavailable, "provider_resource_unavailable", "The file mapping could not be deleted.")
 		}
 
-		s.kernel.WriteStateJSON(w, x, kernel.MustJSON(map[string]any{"id": res.ID, "type": "file_deleted"}), exchange)
+		s.kernel.Settle.WriteStateJSON(w, x, kernel.MustJSON(map[string]any{"id": res.ID, "type": "file_deleted"}), exchange)
 		return nil
 	})
 }
@@ -187,7 +187,7 @@ func (s surface) fileContent(w http.ResponseWriter, r *http.Request) {
 			return fault.ServerError(http.StatusBadGateway, "upstream_error", "The provider address could not be resolved.")
 		}
 		x.PinnedBinary = true
-		resp, failure := s.kernel.PinnedDo(ctx, x, p, http.MethodGet, endpoint, nil, "")
+		resp, failure := s.kernel.Retained.PinnedDo(ctx, x, p, http.MethodGet, endpoint, nil, "")
 		if failure != nil {
 			return kernel.UpstreamError(failure)
 		}

@@ -145,7 +145,7 @@ func (s surface) relayStream(ctx context.Context, w http.ResponseWriter, x *kern
 		x.Failure = st.failure
 		resp.Exchange.Interrupt(st.class, st.class == kernel.ClassCancelled)
 	}
-	s.kernel.Finish(x, &kernel.Outcome{Committed: true, Err: st.failure, Cancelled: st.class == kernel.ClassCancelled}, http.StatusOK)
+	s.kernel.Settle.Finish(x, &kernel.Outcome{Committed: true, Err: st.failure, Cancelled: st.class == kernel.ClassCancelled}, http.StatusOK)
 }
 
 func (s surface) relayStreamFrame(ctx context.Context, w http.ResponseWriter, rc *http.ResponseController, encoder *eventstream.Encoder, x *kernel.Call, resp *kernel.PinnedResponse, limit int, st *bedrockStreamState) bool {

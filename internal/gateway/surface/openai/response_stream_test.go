@@ -59,7 +59,7 @@ func TestRetainedResponseStreamClassifiesDeadlineAndProtocolFailures(t *testing.
 			route := routing.Route{Slug: "team-chat", OverallTimeout: 150}
 			recorder := httptest.NewRecorder()
 			x := storedResponseTestCall(t, h, recorder, &route)
-			ctx, cancel := h.surface.kernel.StateDeadline(t.Context(), &route)
+			ctx, cancel := h.surface.kernel.Retained.StateDeadline(t.Context(), &route)
 			defer cancel()
 			var writer http.ResponseWriter = recorder
 			if tc.writeFailure {
@@ -92,7 +92,7 @@ func TestRetainedResponseStreamClassifiesDeadlineAndProtocolFailures(t *testing.
 				if failure == nil || failure.Code != code || failure.Status != status {
 					t.Fatalf("failure=%+v; want %d %s", failure, status, code)
 				}
-				h.surface.kernel.Refuse(x, recorder, failure)
+				h.surface.kernel.Entry.Refuse(x, recorder, failure)
 				env := storedResponseEnvelope(t, h)
 				if len(env.Attempts) != 1 || env.Attempts[0].Class != class {
 					t.Fatalf("attempts=%+v; want %s", env.Attempts, class)
@@ -134,24 +134,24 @@ func TestStrictRetainedResponseSettlesAfterNativeValidation(t *testing.T) {
 			p := h.pin
 			p.Provider.VendorID = "openai"
 			for range 30 {
-				if k.OpenCircuits() != 0 {
+				if k.Services.OpenCircuits() != 0 {
 					break
 				}
-				k.RecordProviderHealth(p.Provider.ID, events.AttemptFact{Class: kernel.ClassProtocol}, false)
+				k.Execute.RecordProviderHealth(p.Provider.ID, events.AttemptFact{Class: kernel.ClassProtocol}, false)
 			}
-			if k.OpenCircuits() != 1 {
+			if k.Services.OpenCircuits() != 1 {
 				t.Fatal("circuit stayed closed after consecutive provider failures")
 			}
 			elapsed.Add(int64(health.CircuitOpenFor + time.Millisecond))
 			route := routing.Route{Slug: "team-chat", OverallTimeout: 2000, Fidelity: routing.RouteFidelity{Mode: routing.FidelityStrict}}
 			recorder := httptest.NewRecorder()
 			x := storedResponseTestCall(t, h, recorder, &route)
-			ctx, cancel := k.StateDeadline(t.Context(), &route)
+			ctx, cancel := k.Retained.StateDeadline(t.Context(), &route)
 			defer cancel()
-			if failure := k.ReserveStateAndSlot(ctx, x, x.Authority(), p, &route); failure != nil {
+			if failure := k.Retained.ReserveStateAndSlot(ctx, x, x.Authority(), p, &route); failure != nil {
 				t.Fatalf("could not claim half-open probe: %+v", failure)
 			}
-			if k.OpenCircuits() != 1 {
+			if k.Services.OpenCircuits() != 1 {
 				t.Fatal("circuit did not enter half-open state")
 			}
 			res := &resources.Resource{ID: resources.LocalID(resources.KindStrictResponse, uuid.New()), Kind: resources.KindStrictResponse, UpstreamID: "native-response", RouteSlug: route.Slug}
@@ -159,23 +159,23 @@ func TestStrictRetainedResponseSettlesAfterNativeValidation(t *testing.T) {
 			if failure == nil || failure.Code != "response_stream_incomplete" {
 				t.Fatalf("unexpected stream result: %+v", failure)
 			}
-			k.Refuse(x, recorder, failure)
-			k.ResourceSettle(ctx, x, p)
+			k.Entry.Refuse(x, recorder, failure)
+			k.Settle.ResourceSettle(ctx, x, p)
 			env := storedResponseEnvelope(t, h)
 			if len(env.Attempts) != 1 || env.Attempts[0].Class != tc.class {
 				t.Fatalf("unexpected attempt evidence: %+v", env.Attempts)
 			}
-			if open := k.OpenCircuits() != 0; open != (tc.class == kernel.ClassProtocol) {
+			if open := k.Services.OpenCircuits() != 0; open != (tc.class == kernel.ClassProtocol) {
 				t.Fatalf("after settlement, circuit open=%v for %s", open, tc.class)
 			}
 			if tc.class == kernel.ClassProtocol {
 				elapsed.Add(int64(health.CircuitOpenFor + time.Millisecond))
 				next := storedResponseTestCall(t, h, httptest.NewRecorder(), &route)
 				freshPin := &kernel.Pin{Binding: pinned.Binding{Provider: p.Provider, Target: p.Target, Model: p.Model, Slot: p.Slot}}
-				if failure := k.ReserveStateAndSlot(ctx, next, next.Authority(), freshPin, &route); failure != nil {
+				if failure := k.Retained.ReserveStateAndSlot(ctx, next, next.Authority(), freshPin, &route); failure != nil {
 					t.Fatalf("previous attempt did not release its probe: %+v", failure)
 				}
-				k.ResourceSettle(ctx, next, freshPin)
+				k.Settle.ResourceSettle(ctx, next, freshPin)
 			}
 		})
 	}
@@ -184,8 +184,8 @@ func TestStrictRetainedResponseSettlesAfterNativeValidation(t *testing.T) {
 func storedResponseTestCall(t *testing.T, h pinnedProvider, w http.ResponseWriter, route *routing.Route) *kernel.Call {
 	t.Helper()
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/v1/responses/resp_local?stream=true", nil)
-	x := h.surface.kernel.SessionCall(w, req, wire.Responses, "unary")
-	h.surface.kernel.BindAuthority(x, authority.Authority{ID: uuid.NewString()})
+	x := h.surface.kernel.Entry.SessionCall(w, req, wire.Responses, "unary")
+	h.surface.kernel.Entry.BindAuthority(x, authority.Authority{ID: uuid.NewString()})
 	x.Route = route
 	return x
 }

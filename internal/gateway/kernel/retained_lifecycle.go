@@ -9,7 +9,7 @@ import (
 	"github.com/tyk-swe/olp/internal/routing"
 )
 
-func (s *Server) GateRetainedSlot(ctx context.Context, x *Call, p *Pin, route *routing.Route) *fault.Error {
+func (s *Retained) GateRetainedSlot(ctx context.Context, x *Call, p *Pin, route *routing.Route) *fault.Error {
 	if p.Hold != nil {
 		return nil
 	}
@@ -22,7 +22,7 @@ func (s *Server) GateRetainedSlot(ctx context.Context, x *Call, p *Pin, route *r
 		x.Route = route
 	}
 	provider, slot := p.Supply(x.freeRetainedControl())
-	gate := s.gateAttempt(ctx, x, p.Attempt, provider, slot, quota.CombinedDemand(max(quota.ResourceEstimate, x.estimate)), s.Now().Add(time.Duration(route.OverallTimeout)*time.Millisecond))
+	gate := s.executor.gateAttempt(ctx, x, p.Attempt, provider, slot, quota.CombinedDemand(max(quota.ResourceEstimate, x.estimate)), s.Now().Add(time.Duration(route.OverallTimeout)*time.Millisecond))
 	if gate.verdict != gateAdmitted {
 		return gateError(gate)
 	}
@@ -30,7 +30,7 @@ func (s *Server) GateRetainedSlot(ctx context.Context, x *Call, p *Pin, route *r
 	return nil
 }
 
-func (s *Server) RetainedControlPolicy(x *Call, p *Pin, route *routing.Route) *fault.Error {
+func (s *Retained) RetainedControlPolicy(x *Call, p *Pin, route *routing.Route) *fault.Error {
 	pricing := s.retainedPricing(x)
 	return p.ControlPolicy(pricing, x.AttemptCardRevisionForRoute(p.Provider.ID, route, x.request.startedAt))
 }

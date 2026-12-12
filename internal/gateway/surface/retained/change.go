@@ -36,9 +36,9 @@ func (q retainedRequest) change() {
 		q.reply.fail(err)
 		return
 	}
-	ctx, cancel := s.kernel.StateDeadline(q.r.Context(), route)
+	ctx, cancel := s.kernel.Retained.StateDeadline(q.r.Context(), route)
 	defer cancel()
-	if err := s.kernel.AdmitRetainedRequest(ctx, q.x, q.authority, pin, route, q.metersWork()); err != nil {
+	if err := s.kernel.Retained.AdmitRetainedRequest(ctx, q.x, q.authority, pin, route, q.metersWork()); err != nil {
 		q.reply.fail(err)
 		return
 	}
@@ -105,7 +105,7 @@ func (q retainedRequest) use() pinned.RetainedUse {
 
 func (q retainedRequest) resolve(resource *resources.Resource) (*kernel.Pin, *routing.Route, *fault.Error) {
 	e := q.endpoint
-	pin, route, err := q.server.kernel.ResolveResource(q.r.Context(), q.x, q.authority, resource, e.Operation, q.use())
+	pin, route, err := q.server.kernel.Retained.ResolveResource(q.r.Context(), q.x, q.authority, resource, e.Operation, q.use())
 	q.reply.end.pin = pin
 	if err != nil {
 		return nil, nil, err

@@ -42,7 +42,7 @@ func (s surface) dialBedrockDuplex(ctx context.Context, x *kernel.Call, p *kerne
 	if err != nil {
 		return nil, fault.ServerError(http.StatusBadGateway, "upstream_error", "The Bedrock duplex profile cannot address this model.")
 	}
-	return s.kernel.DialCustomDuplex(ctx, x, p, endpoint, func(dialCtx context.Context, auth *transport.Auth, cfg connectors.Config, secret []byte, client *http.Client) (kernel.DuplexPeer, egress.Sensitive, error) {
+	return s.kernel.Sessions.DialCustomDuplex(ctx, x, p, endpoint, func(dialCtx context.Context, auth *transport.Auth, cfg connectors.Config, secret []byte, client *http.Client) (kernel.DuplexPeer, egress.Sensitive, error) {
 		stream, applied, err := auth.OpenBedrockDuplex(dialCtx, cfg, secret, p.Model, client)
 		if err != nil {
 			return nil, applied, err

@@ -50,20 +50,20 @@ func Register(k *kernel.Server, service *resourcehttp.Service, mux *http.ServeMu
 
 func (s surface) jsonHandler(family wire.Format, decode func([]byte) (*media.Request, *media.Error)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		x, authority, admitted := s.kernel.EnterPrioritized(w, r, family)
+		x, authority, admitted := s.kernel.Entry.EnterPrioritized(w, r, family)
 		if !admitted {
 			return
 		}
 		body, e := s.readJSONBody(w, r)
 		if e != nil {
 			s.kernel.Gate.Release(r.Context())
-			s.kernel.Refuse(x, w, e)
+			s.kernel.Entry.Refuse(x, w, e)
 			return
 		}
 		request, failure := decode(body)
 		if failure != nil {
 			s.kernel.Gate.Release(r.Context())
-			s.kernel.Refuse(x, w, mediaError(failure))
+			s.kernel.Entry.Refuse(x, w, mediaError(failure))
 			return
 		}
 		defer s.kernel.Gate.Release(r.Context())
@@ -87,21 +87,21 @@ func (s surface) readJSONBody(w http.ResponseWriter, r *http.Request) ([]byte, *
 
 func (s surface) formHandler(family wire.Format, maxFileBytes int64, maxFiles int, decode func(*staging.Form) (*media.Request, *media.Error)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		x, authority, admitted := s.kernel.EnterPrioritized(w, r, family)
+		x, authority, admitted := s.kernel.Entry.EnterPrioritized(w, r, family)
 		if !admitted {
 			return
 		}
 		form, e := s.pinned.ParseMultipartForm(w, r, authority.ID, maxFileBytes, maxFiles)
 		if e != nil {
 			s.kernel.Gate.Release(r.Context())
-			s.kernel.Refuse(x, w, e)
+			s.kernel.Entry.Refuse(x, w, e)
 			return
 		}
 		request, failure := decode(form)
 		if failure != nil {
 			form.Cleanup()
 			s.kernel.Gate.Release(r.Context())
-			s.kernel.Refuse(x, w, mediaError(failure))
+			s.kernel.Entry.Refuse(x, w, mediaError(failure))
 			return
 		}
 		defer s.kernel.Gate.Release(r.Context())
@@ -111,14 +111,14 @@ func (s surface) formHandler(family wire.Format, maxFileBytes int64, maxFiles in
 }
 
 func (s surface) videoCreate(w http.ResponseWriter, r *http.Request) {
-	x, authority, admitted := s.kernel.EnterPrioritized(w, r, wire.VideoCreate)
+	x, authority, admitted := s.kernel.Entry.EnterPrioritized(w, r, wire.VideoCreate)
 	if !admitted {
 		return
 	}
 	form, request, e := s.readVideoCreate(w, r, authority)
 	if e != nil {
 		s.kernel.Gate.Release(r.Context())
-		s.kernel.Refuse(x, w, e)
+		s.kernel.Entry.Refuse(x, w, e)
 		return
 	}
 	defer s.kernel.Gate.Release(r.Context())

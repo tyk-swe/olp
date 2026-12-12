@@ -58,7 +58,7 @@ func (s surface) validateRetainedUpload(r *http.Request, a authority.Authority, 
 func (s surface) uploadRetainedFile(w http.ResponseWriter, r *http.Request, x *kernel.Call, a authority.Authority, route *routing.Route, file *staging.Part, purpose string, extra map[string]string) {
 	status := http.StatusInternalServerError
 	var p *kernel.Pin
-	defer func() { s.kernel.Finish(x, nil, status); s.kernel.SettlePinnedAdmission(r.Context(), x, p) }()
+	defer func() { s.kernel.Settle.Finish(x, nil, status); s.kernel.Settle.SettlePinnedAdmission(r.Context(), x, p) }()
 	fail := func(err *fault.Error) {
 		copy := *err
 		copy.NoRetry = true
@@ -72,7 +72,7 @@ func (s surface) uploadRetainedFile(w http.ResponseWriter, r *http.Request, x *k
 		return
 	}
 	x.BeginRetainedUpload(operation)
-	ctx, cancel := s.kernel.StateDeadline(r.Context(), route)
+	ctx, cancel := s.kernel.Retained.StateDeadline(r.Context(), route)
 	defer cancel()
 	body, contentType, encodeErr := s.retainedUploadBody(file, purpose)
 	if encodeErr != nil {
@@ -101,14 +101,14 @@ func (s surface) uploadRetainedFile(w http.ResponseWriter, r *http.Request, x *k
 		return
 	}
 	var err *fault.Error
-	p, err = s.kernel.SelectPinSurface(ctx, x, route, operation, "openai", "unary", func(provider *routing.Provider, model string) bool {
+	p, err = s.kernel.Retained.SelectPinSurface(ctx, x, route, operation, "openai", "unary", func(provider *routing.Provider, model string) bool {
 		return provider.Connector().NativeOpenAI() && provider.CredentialSource != "caller" && provider.Supports(model, operation, "openai", "unary") && provider.Connector().Supports(operation, "openai", "unary")
 	})
 	if err != nil {
 		fail(err)
 		return
 	}
-	if err := s.kernel.AdmitRetainedRequest(ctx, x, a, p, route, false); err != nil {
+	if err := s.kernel.Retained.AdmitRetainedRequest(ctx, x, a, p, route, false); err != nil {
 		fail(err)
 		return
 	}

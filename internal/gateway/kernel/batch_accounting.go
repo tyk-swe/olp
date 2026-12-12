@@ -6,10 +6,10 @@ import (
 	"github.com/tyk-swe/olp/internal/usage"
 )
 
-func (s *Server) BatchAccount(x *Call, p *Pin) pinned.BatchAccount {
+func (s *Retained) BatchAccount(x *Call, p *Pin) pinned.BatchAccount {
 	now := s.Now()
 	inputs := s.Runtime.RoutingInputs()
-	fact := s.buildFact(x, p.Attempt, p.Slot, 1, now, inputs, &p.Provider)
+	fact := s.settle.buildFact(x, p.Attempt, p.Slot, 1, now, inputs, &p.Provider)
 	if p.Hold != nil {
 		fact.Budgets = append([]string(nil), p.Hold.budgets...)
 	}

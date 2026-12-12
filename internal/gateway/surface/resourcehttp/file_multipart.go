@@ -112,7 +112,7 @@ func (s *Service) UploadMultipart(ctx context.Context, x *kernel.Call, p *kernel
 		_ = pipeR.CloseWithError(io.ErrClosedPipe)
 		<-sendDone
 	}()
-	return s.kernel.PinnedUpload(ctx, x, p, endpoint, form.FormDataContentType(), pipeR, func() error {
+	return s.kernel.Retained.PinnedUpload(ctx, x, p, endpoint, form.FormDataContentType(), pipeR, func() error {
 		_ = pipeR.CloseWithError(io.ErrClosedPipe)
 		<-sendDone
 		return sendErr
