@@ -1,4 +1,5 @@
 import { templateFor } from '#lib/requestTemplates.js';
+import { providerModel } from '#lib/features/providers/test/fixtures.js';
 import type { OperationDialect } from '#lib/features/routes/routing/inspectionDialects.js';
 import RouteDraftEditor from './RouteDraftEditor.svelte';
 import RoutePublishPanel from './RoutePublishPanel.svelte';
@@ -7,7 +8,7 @@ import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { flushSync, mount, unmount } from 'svelte';
 import { json, problem, routes, serve } from '#lib/session/test/transport.js';
 import { eventually } from '#test/eventually.js';
-import { findButton, findControl, mountState, mountWithState, setFieldValue } from '#test/mount.js';
+import { clickButton, findButton, findControl, mountState, mountWithState, setFieldValue } from '#test/mount.js';
 import type { RouteActivation, RouteDraft, RouteSimulation } from '#lib/features/routes/api.js';
 import { routeKeys } from '#lib/domain/routes/routeKeys.js';
 import { providerKeys } from '#lib/domain/providers/providerKeys.js';
@@ -217,6 +218,53 @@ async function editor(): Promise<RouteDraftEditorState> {
 }
 
 describe('route draft editor', () => {
+  it('locks a new draft while creating it and restores editing on failure', async () => {
+    const pending = Promise.withResolvers<Response>();
+    const create = vi.fn(() => pending.promise);
+    serve(
+      routes({
+        'GET /api/v1/provider-models': {
+          items: [{ provider_id: 'provider', provider_name: 'Provider', model: providerModel({ enabled: true }) }]
+        },
+        'GET /api/v1/cache/statistics': {
+          configured: true,
+          requests: 10,
+          hits: 7,
+          misses: 2,
+          bypasses: 1,
+          avoided_costs: []
+        },
+        'POST /api/v1/route-drafts': create
+      }),
+      ['read', 'configure']
+    );
+    const { target } = mountWithState(RouteDraftEditor, {}, { attach: true });
+    await eventually(() => expect(findButton(target, 'Add target')?.disabled).toBe(false));
+    clickButton(target, 'Add target');
+    const slug = findControl(target, 'Public model slug');
+    const cache = findControl(target, 'Response cache', HTMLSelectElement);
+    setFieldValue(slug, 'pending-route');
+    setFieldValue(cache, 'exact');
+    clickButton(target, 'Create draft');
+    await eventually(() => expect(create).toHaveBeenCalledOnce());
+
+    expect(slug.matches(':disabled')).toBe(true);
+    expect(findControl(target, 'Weight').matches(':disabled')).toBe(true);
+    expect(findButton(target, 'Add target')?.matches(':disabled')).toBe(true);
+    expect(cache.matches(':disabled')).toBe(true);
+    expect(findControl(target, 'Lifetime (seconds)').matches(':disabled')).toBe(true);
+    expect(findButton(target, 'Refresh cache statistics')?.matches(':disabled')).toBe(false);
+    clickButton(target, 'Refresh cache statistics');
+    await eventually(() => expect(target.textContent).toContain('Last 30 days: 7 hits'));
+
+    pending.resolve(problem(422, 'Choose another slug'));
+    await eventually(() => expect(slug.matches(':disabled')).toBe(false));
+    expect(slug.value).toBe('pending-route');
+    expect(cache.matches(':disabled')).toBe(false);
+    expect(cache.value).toBe('exact');
+    expect(findButton(target, 'Create draft')?.disabled).toBe(false);
+  });
+
   it('hydrates a draft and maintains operation choices', async () => {
     serveEditor();
     const state = await editor();

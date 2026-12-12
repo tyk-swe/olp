@@ -89,75 +89,77 @@
   >
     <div class="studio">
       <div class="studio-main stack">
-        <section class="card stack-card" aria-labelledby="route-contract-heading">
-          <h2 id="route-contract-heading">Slug and operations</h2>
-          <div class="form-grid">
-            <InputField
-              label="Public model slug"
-              hint="Clients send this value as their model. Direct provider/model addressing is unavailable."
-              full
-              autocomplete="off"
-              bind:value={editor.slug}
-              oninput={editor.touch}
-              disabled={!editor.canManage}
-            />
-            {#if editor.isNew}<ProjectScopeField
-                id="route-project"
-                bind:value={editor.projectId}
-                disabled={!editor.canManage || Boolean(editor.busy)}
-              />{:else if editor.draft.data}<div class="form-field">
-                <span class="muted">Project</span><span>
-                  {editor.draft.data.project_name ?? 'Installation-wide'}
-                </span>
-              </div>{/if}
-            <fieldset class="form-field full operations">
-              <legend> Supported operations </legend>{#each editor.operationOptions as option (option[0])}<CheckField
-                  label={option[1]}
-                  checked={editor.operations.includes(option[0])}
-                  disabled={!editor.canManage}
-                  onchange={(event) => editor.toggleOperation(option[0], event.currentTarget.checked)}
-                />{/each}
-            </fieldset>
-          </div>
-        </section>
+        <fieldset class="stack" disabled={editor.isNew && editor.busy === 'save'}>
+          <section class="card stack-card" aria-labelledby="route-contract-heading">
+            <h2 id="route-contract-heading">Slug and operations</h2>
+            <div class="form-grid">
+              <InputField
+                label="Public model slug"
+                hint="Clients send this value as their model. Direct provider/model addressing is unavailable."
+                full
+                autocomplete="off"
+                bind:value={editor.slug}
+                oninput={editor.touch}
+                disabled={!editor.canManage}
+              />
+              {#if editor.isNew}<ProjectScopeField
+                  id="route-project"
+                  bind:value={editor.projectId}
+                  disabled={!editor.canManage || Boolean(editor.busy)}
+                />{:else if editor.draft.data}<div class="form-field">
+                  <span class="muted">Project</span><span>
+                    {editor.draft.data.project_name ?? 'Installation-wide'}
+                  </span>
+                </div>{/if}
+              <fieldset class="form-field full operations">
+                <legend> Supported operations </legend>{#each editor.operationOptions as option (option[0])}<CheckField
+                    label={option[1]}
+                    checked={editor.operations.includes(option[0])}
+                    disabled={!editor.canManage}
+                    onchange={(event) => editor.toggleOperation(option[0], event.currentTarget.checked)}
+                  />{/each}
+              </fieldset>
+            </div>
+          </section>
 
-        <RouteFidelityEditor {editor} />
-        <RouteToolExecutionEditor {editor} />
-        <RoutePassthroughEditor {editor} />
-        <RouteTargets {editor} />
+          <RouteFidelityEditor {editor} />
+          <RouteToolExecutionEditor {editor} />
+          <RoutePassthroughEditor {editor} />
+          <RouteTargets {editor} />
 
-        <section class="card stack-card" aria-labelledby="advanced-heading">
-          <h2 id="advanced-heading">Deadline and failover</h2>
-          <div class="form-grid">
-            <InputField
-              label="Overall deadline (ms)"
-              type="number"
-              min="1"
-              max="3600000"
-              bind:value={editor.overallTimeoutMs}
-              oninput={editor.touch}
-              disabled={!editor.canManage}
-            />
-            <InputField
-              label="Maximum attempts"
-              type="number"
-              min="1"
-              max="32767"
-              bind:value={editor.maxAttempts}
-              oninput={editor.touch}
-              disabled={!editor.canManage}
-            />
-          </div>
-          <Advanced label="When OLP tries another target">
-            <p class="section-help">
-              OLP tries another target only before any response bytes are sent, after a connection or transport failure,
-              a configured timeout, or an HTTP 401, 429 or 5xx response. It uses only the retries and fallback routes in
-              this draft, with no hidden SDK retries, hedges or retries after bytes reach the client, and weighted
-              rendezvous ordering is deterministic inside each priority group.
-            </p>
-          </Advanced>
-        </section>
-        <RouteResilienceEditor {editor} />
+          <section class="card stack-card" aria-labelledby="advanced-heading">
+            <h2 id="advanced-heading">Deadline and failover</h2>
+            <div class="form-grid">
+              <InputField
+                label="Overall deadline (ms)"
+                type="number"
+                min="1"
+                max="3600000"
+                bind:value={editor.overallTimeoutMs}
+                oninput={editor.touch}
+                disabled={!editor.canManage}
+              />
+              <InputField
+                label="Maximum attempts"
+                type="number"
+                min="1"
+                max="32767"
+                bind:value={editor.maxAttempts}
+                oninput={editor.touch}
+                disabled={!editor.canManage}
+              />
+            </div>
+            <Advanced label="When OLP tries another target">
+              <p class="section-help">
+                OLP tries another target only before any response bytes are sent, after a connection or transport
+                failure, a configured timeout, or an HTTP 401, 429 or 5xx response. It uses only the retries and
+                fallback routes in this draft, with no hidden SDK retries, hedges or retries after bytes reach the
+                client, and weighted rendezvous ordering is deterministic inside each priority group.
+              </p>
+            </Advanced>
+          </section>
+          <RouteResilienceEditor {editor} />
+        </fieldset>
         <RouteCacheEditor {editor} />
       </div>
       <RoutePublishPanel {editor} />
@@ -213,7 +215,8 @@
   .studio-main {
     min-width: 0;
   }
-  .studio-main > :global(.stack-card) {
+  .studio-main > :global(.stack-card),
+  .studio-main > fieldset > :global(.stack-card) {
     margin-top: 0;
   }
   .operations {
