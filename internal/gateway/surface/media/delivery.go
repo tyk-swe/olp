@@ -159,7 +159,7 @@ func (s surface) writeMediaResult(w http.ResponseWriter, x *kernel.Run, request 
 		return s.streamMediaArtifact(w, x, status, true, payload.Artifact)
 	case transport.Text:
 		format := "text/plain; charset=utf-8"
-		switch request.TranscriptFormat() {
+		switch payload.Format {
 		case "srt":
 			format = "application/x-subrip; charset=utf-8"
 		case "vtt":
