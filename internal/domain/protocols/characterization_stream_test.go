@@ -64,6 +64,32 @@ func runStream(source, target wire.Format, body []byte, includeUsage bool) (stre
 	return streamOutcome{Frames: recorder.frames, Events: recorder.events, Error: classify(err), Completion: observe(completion)}, recorder.raw.Bytes()
 }
 
+func TestAnthropicStreamKeepsServerToolInputNative(t *testing.T) {
+	t.Parallel()
+	tail := namedFrames(
+		namedEvent{"content_block_start", `{"content_block":{"type":"server_tool_use","id":"srvtoolu_fetch","name":"web_fetch"},"index":0,"type":"content_block_start"}`},
+		namedEvent{"content_block_delta", `{"delta":{"type":"input_json_delta","partial_json":"{\"url\":"},"index":0,"type":"content_block_delta"}`},
+		namedEvent{"content_block_delta", `{"delta":{"type":"input_json_delta","partial_json":"\"https://example.test/\"}"},"index":0,"type":"content_block_delta"}`},
+		namedEvent{"content_block_stop", `{"index":0,"type":"content_block_stop"}`},
+		namedEvent{"content_block_start", `{"content_block":{"type":"web_fetch_tool_result","tool_use_id":"srvtoolu_fetch","content":{"type":"web_fetch_result","url":"https://example.test/","content":{"type":"document","source":{"type":"text","media_type":"text/plain","data":"Hello"}}}},"index":1,"type":"content_block_start"}`},
+		namedEvent{"content_block_stop", `{"index":1,"type":"content_block_stop"}`},
+		namedEvent{"message_delta", `{"delta":{"stop_reason":"end_turn"},"type":"message_delta","usage":{"output_tokens":7,"server_tool_use":{"web_fetch_requests":1}}}`},
+		namedEvent{"message_stop", `{"type":"message_stop"}`},
+	)
+	source := append(namedFrames(namedEvent{"message_start", anthropicStart}), tail...)
+	native, frames := runStream(wire.Anthropic, wire.Anthropic, source, true)
+	if native.Error != nil || !bytes.HasSuffix(frames, tail) {
+		t.Fatalf("server tool stream changed: %+v\n%s", native.Error, frames)
+	}
+	c := native.Completion
+	if c == nil || c.Finish != "stop" || len(c.ToolCalls) != 0 || !c.UsageComplete || c.Usage == nil || c.Usage.ToolCalls["web_fetch"] != 1 {
+		t.Fatalf("server tool completion = %+v", c)
+	}
+	if translated, out := runStream(wire.Anthropic, wire.Chat, source, true); translated.Error == nil || bytes.Contains(out, []byte(`"tool_calls"`)) {
+		t.Fatalf("server tool translated into a client call: %s", out)
+	}
+}
+
 func TestStreamTranslationMatrix(t *testing.T) {
 	t.Parallel()
 	var cases []golden.Case
