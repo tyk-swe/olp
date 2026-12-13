@@ -338,12 +338,17 @@ func (c Config) DefaultsFor(operation, model string) (map[string]json.RawMessage
 	}
 	out := map[string]json.RawMessage{}
 	origins := map[string]string{}
+	binding := c.Bindings[model].Defaults[operation]
+	bindingSetsChatLimit := binding.Dialect == "openai-chat" && (binding.Values["max_tokens"] != nil || binding.Values["max_completion_tokens"] != nil)
 	var scopes = []struct {
 		source string
 		value  DefaultSet
-	}{{"provider_default", c.OperationDefaults[operation]}, {"binding_default", c.Bindings[model].Defaults[operation]}}
+	}{{"provider_default", c.OperationDefaults[operation]}, {"binding_default", binding}}
 	for _, scope := range scopes {
 		for name, value := range scope.value.Values {
+			if bindingSetsChatLimit && scope.source == "provider_default" && (name == "max_tokens" || name == "max_completion_tokens") {
+				continue
+			}
 			out[name], origins[name] = resolvedDefaultValue(operation, name, value), scope.source
 		}
 		for name, value := range scope.value.NativeOptions {

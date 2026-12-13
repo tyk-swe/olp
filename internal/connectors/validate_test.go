@@ -1,6 +1,7 @@
 package connectors_test
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -39,6 +40,36 @@ func validConfigs() map[string]connectors.Config {
 			CloudRegion: "us-south", CloudProject: vertexProject,
 			Endpoint: "https://us-south.ml.cloud.ibm.com",
 		},
+	}
+}
+
+func TestChatBindingOverridesProviderTokenLimitAcrossAliases(t *testing.T) {
+	t.Parallel()
+	defaults := func(name, value string) map[string]connectors.DefaultSet {
+		return map[string]connectors.DefaultSet{
+			"generation": {Dialect: "openai-chat", Values: map[string]json.RawMessage{name: json.RawMessage(value)}},
+		}
+	}
+	for _, tc := range []struct{ provider, binding string }{
+		{"max_tokens", "max_completion_tokens"},
+		{"max_completion_tokens", "max_tokens"},
+	} {
+		t.Run(tc.binding, func(t *testing.T) {
+			cfg := validConfigs()["openai"]
+			cfg.OperationDefaults = defaults(tc.provider, "64")
+			cfg.Bindings = map[string]connectors.Binding{"m": {Defaults: defaults(tc.binding, "32")}}
+			values, origins, err := cfg.DefaultsFor("generation", "m")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(values) != 1 || string(values[tc.binding]) != "32" {
+				t.Errorf("defaults = %s, want only %s set to 32", values, tc.binding)
+			}
+			want := connectors.DefaultProvenance{Pointer: "/" + tc.binding, Source: "binding_default", Dialect: "openai-chat"}
+			if len(origins) != 1 || origins[0] != want {
+				t.Errorf("origins = %+v, want only %+v", origins, want)
+			}
+		})
 	}
 }
 
