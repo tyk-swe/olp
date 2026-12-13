@@ -14,7 +14,11 @@ GOFMT_PATHS = \
 	help setup dev dev-stop dev-reset check check-go check-console check-contracts lint fmt-check vet \
 	test test-unit test-unit-go test-unit-console test-integration test-e2e test-e2e-api test-e2e-browser \
 	qualify-code qualify-code-live \
-	api build build-go catalog catalog-sign fmt
+	api build build-go catalog catalog-sign fmt trim-go-cache
+
+setup api check-go check-contracts vet lint build-go catalog \
+	test-unit-go test-integration test-e2e test-e2e-api test-e2e-browser \
+	qualify-code qualify-code-live: | trim-go-cache
 
 help:
 	@awk 'BEGIN {FS = ":.*## "} /^##@ / {printf "\n%s\n", substr($$0, 5)} /^[a-z0-9-]+:.*## / {printf "  %-18s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -106,6 +110,9 @@ qualify-code-live: ## Run the code mode live qualification lanes against real ve
 	./scripts/qualification-live.sh
 
 ##@ Services and maintenance
+trim-go-cache: ## Trim old local Go build outputs toward 20 GiB at most once an hour
+	@./scripts/trim-go-cache.sh "$$(go env GOCACHE)" 20GiB || echo 'Warning, could not trim the Go build cache' >&2
+
 dev-stop: ## Stop this checkout's development containers and preserve data
 	source scripts/dev-env.sh && docker compose -f deploy/compose.dev.yaml stop
 
