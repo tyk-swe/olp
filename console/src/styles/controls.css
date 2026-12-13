@@ -320,6 +320,14 @@ label.form-field :is(input, select, textarea, small, .field-error) {
   gap: var(--space-tight);
 }
 
+dialog .form-actions {
+  justify-content: flex-end;
+}
+
+form .form-actions.is-sticky {
+  margin-top: 1rem;
+}
+
 .form-actions.is-sticky {
   position: sticky;
   z-index: 5;

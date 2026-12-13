@@ -101,10 +101,6 @@
     min-width: 0;
     gap: 0.75rem;
   }
-  h3 {
-    font-size: var(--text-body-sm);
-    font-weight: 600;
-  }
   .detail-list {
     margin-top: 0;
   }
@@ -116,9 +112,6 @@
   }
   .data-table {
     table-layout: fixed;
-  }
-  summary {
-    cursor: pointer;
   }
   pre {
     white-space: pre;

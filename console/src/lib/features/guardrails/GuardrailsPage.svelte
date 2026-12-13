@@ -2,7 +2,6 @@
   import Button from '#lib/components/Button.svelte';
   import QueryError from '#lib/components/QueryError.svelte';
   import QueryView from '#lib/components/QueryView.svelte';
-  import PageTitle from '#lib/shell/branding/PageTitle.svelte';
   import { createQuery, useQueryClient } from '@tanstack/svelte-query';
   import { guardrailKeys } from '#lib/domain/guardrails/guardrailKeys.js';
   import { guardrailQueries } from '#lib/domain/guardrails/queries.js';
@@ -115,7 +114,6 @@
   }
 </script>
 
-<PageTitle title="Guardrails" />
 <QueryError query={projects} title="Projects didn’t load" />
 
 {#if tab === 'checks'}

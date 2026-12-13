@@ -250,8 +250,4 @@
   .add-evidence > :global(.form-field) {
     flex: 1 1 14rem;
   }
-
-  code {
-    overflow-wrap: anywhere;
-  }
 </style>

@@ -278,8 +278,4 @@
   .enforcement-note {
     margin-top: 0.75rem;
   }
-  td small {
-    color: var(--foreground-muted);
-    font-size: var(--text-caption);
-  }
 </style>

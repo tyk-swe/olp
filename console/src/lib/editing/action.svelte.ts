@@ -8,6 +8,7 @@ type Stage = 'send' | 'accept';
 export type ActionFeedback<Field extends string = never> = {
   key?: string;
   fallback?: string;
+  acceptPrefix?: string;
   failure?: (cause: unknown, stage: Stage) => string;
   serverFields?: Readonly<Record<string, Field>>;
 };
@@ -15,9 +16,13 @@ export type ActionFeedback<Field extends string = never> = {
 function describeFailure<Field extends string>(
   cause: unknown,
   stage: Stage,
-  { failure, fallback, serverFields }: ActionFeedback<Field>
+  { failure, fallback, acceptPrefix, serverFields }: ActionFeedback<Field>
 ) {
-  const message = failure ? failure(cause, stage) : errorMessage(cause, fallback);
+  const message = failure
+    ? failure(cause, stage)
+    : stage === 'accept' && acceptPrefix
+      ? `${acceptPrefix} ${errorMessage(cause)}`
+      : errorMessage(cause, fallback);
   const fields: Readonly<Record<string, Field>> = stage === 'send' ? (serverFields ?? {}) : {};
   const issues = fieldIssues(cause);
   const allOnFields = issues.length > 0 && issues.every(({ field }) => Object.hasOwn(fields, field));

@@ -238,8 +238,4 @@
     justify-content: flex-end;
     margin-top: var(--space);
   }
-
-  td small {
-    color: var(--foreground-muted);
-  }
 </style>

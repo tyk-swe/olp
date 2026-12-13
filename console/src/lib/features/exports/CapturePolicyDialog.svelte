@@ -269,14 +269,6 @@
 </Dialog>
 
 <style>
-  form :global(.form-actions.is-sticky) {
-    margin-top: 1rem;
-  }
-  legend {
-    margin-bottom: 0.375rem;
-    font-weight: 500;
-  }
-
   li {
     display: flex;
     flex-wrap: wrap;

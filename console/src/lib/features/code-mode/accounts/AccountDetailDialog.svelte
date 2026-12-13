@@ -161,8 +161,4 @@
     align-items: center;
     gap: 0.35rem;
   }
-
-  code {
-    overflow-wrap: anywhere;
-  }
 </style>

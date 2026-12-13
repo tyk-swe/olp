@@ -1,5 +1,4 @@
 <script lang="ts">
-  import PageTitle from '#lib/shell/branding/PageTitle.svelte';
   import Button from '#lib/components/Button.svelte';
   import InputField from '#lib/components/InputField.svelte';
   import { createQuery, keepPreviousData } from '@tanstack/svelte-query';
@@ -60,7 +59,6 @@
   }
 </script>
 
-<PageTitle title="Routing reports" />
 <form class="card form-card" onsubmit={apply}>
   <InputField label="Start" required type="datetime-local" bind:value={start} />
   <InputField label="End" required type="datetime-local" bind:value={end} />

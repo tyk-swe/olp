@@ -79,10 +79,3 @@
 {#if pagination.history.length || nextCursor || deliveries.isPlaceholderData}
   <CursorPagination {...cursorPaginationProps(pagination, nextCursor)} label="Notification delivery pages" />
 {/if}
-
-<style>
-  td small {
-    display: block;
-    color: var(--foreground-muted);
-  }
-</style>

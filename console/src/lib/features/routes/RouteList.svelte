@@ -2,7 +2,6 @@
   import Button from '#lib/components/Button.svelte';
   import EmptyState from '#lib/components/EmptyState.svelte';
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
-  import PageTitle from '#lib/shell/branding/PageTitle.svelte';
   import QueryTable from '#lib/components/QueryTable.svelte';
   import Skeleton from '#lib/components/Skeleton.svelte';
   import { confirmAction } from '#lib/components/confirm.js';
@@ -72,8 +71,6 @@
     );
   }
 </script>
-
-<PageTitle title="Routes" />
 
 {#if canManage && !nothingYet}
   <div class="toolbar">
@@ -216,9 +213,5 @@
   .row-actions {
     display: flex;
     gap: 0.5rem;
-  }
-
-  td small {
-    color: var(--foreground-muted);
   }
 </style>

@@ -53,6 +53,20 @@
   overflow-wrap: anywhere;
 }
 
+.data-table td small {
+  display: block;
+  color: var(--foreground-muted);
+  font-size: var(--text-caption);
+}
+
+.row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-tight);
+}
+
 .data-table .button {
   white-space: nowrap;
 }

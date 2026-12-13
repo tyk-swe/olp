@@ -1,5 +1,4 @@
 <script lang="ts">
-  import PageTitle from '#lib/shell/branding/PageTitle.svelte';
   import type { EntitySource } from '#lib/components/entityOptions.js';
   import { budgetGroupOptions } from '#lib/domain/budget-groups/budgetGroupOptions.js';
   import { organizationOptions } from '#lib/domain/organizations/organizationOptions.js';
@@ -119,7 +118,6 @@
   }
 </script>
 
-<PageTitle title="Budget increases" />
 <div class="toolbar">
   <p class="lede">
     A temporary increase raises a budget cap until it expires or the budget window ends. Every other budget still

@@ -22,6 +22,9 @@ export type PlaygroundTemplate = {
   request: Record<string, unknown>;
 };
 
+const SAMPLE_PNG_BASE64 =
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
+
 export const playgroundTemplates: PlaygroundTemplate[] = [
   {
     key: 'generation-negotiated-tools',
@@ -265,36 +268,21 @@ export const playgroundTemplates: PlaygroundTemplate[] = [
     label: 'OCR · Mistral',
     operation: 'ocr',
     nativeDialect: 'mistral-ocr',
-    request: {
-      model: '',
-      document: {
-        type: 'image_url',
-        image_url:
-          'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=='
-      }
-    }
+    request: { model: '', document: { type: 'image_url', image_url: `data:image/png;base64,${SAMPLE_PNG_BASE64}` } }
   },
   {
     key: 'azure-document-intelligence-ocr',
     label: 'OCR · Azure Document Intelligence',
     operation: 'ocr',
     nativeDialect: 'azure-document-intelligence-ocr',
-    request: {
-      model: '',
-      base64Source: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=='
-    }
+    request: { model: '', base64Source: SAMPLE_PNG_BASE64 }
   },
   {
     key: 'vertex-document-processing-ocr',
     label: 'OCR · Vertex document processing',
     operation: 'ocr',
     nativeDialect: 'vertex-document-processing-ocr',
-    request: {
-      rawDocument: {
-        content: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
-        mimeType: 'image/png'
-      }
-    }
+    request: { rawDocument: { content: SAMPLE_PNG_BASE64, mimeType: 'image/png' } }
   },
   {
     key: 'perplexity-search',

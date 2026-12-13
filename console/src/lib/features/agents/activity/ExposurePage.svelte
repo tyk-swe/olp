@@ -1,7 +1,6 @@
 <script lang="ts">
   import Button from '#lib/components/Button.svelte';
   import InputField from '#lib/components/InputField.svelte';
-  import PageTitle from '#lib/shell/branding/PageTitle.svelte';
   import QueryTable from '#lib/components/QueryTable.svelte';
   import { emptyCursorHistory, resetCursor } from '#lib/listing/pagination.js';
   import { createQuery, keepPreviousData } from '@tanstack/svelte-query';
@@ -20,7 +19,6 @@
   }));
 </script>
 
-<PageTitle title="Provisional exposure" />
 <form
   novalidate
   class="filter-bar"

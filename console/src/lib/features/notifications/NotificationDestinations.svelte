@@ -321,11 +321,3 @@
     </table>
   </ScrollTable>
 </QueryView>
-
-<style>
-  .row-actions {
-    display: flex;
-    justify-content: flex-end;
-    gap: var(--space-tight);
-  }
-</style>

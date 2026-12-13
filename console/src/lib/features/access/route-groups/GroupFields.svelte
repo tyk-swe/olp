@@ -37,10 +37,6 @@
 </fieldset>
 
 <style>
-  legend {
-    font-weight: 600;
-  }
-
   .group-row {
     display: grid;
     gap: 0.75rem;

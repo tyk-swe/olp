@@ -148,9 +148,6 @@
   td small {
     display: block;
   }
-  td small {
-    color: var(--foreground-muted);
-  }
   @media (max-width: 40rem) {
     .job-table-shell :global(.table-shell) {
       overflow: visible;

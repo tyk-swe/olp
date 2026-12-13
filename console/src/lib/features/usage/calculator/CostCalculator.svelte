@@ -198,8 +198,4 @@
   .calculator .detail-list {
     margin-top: 0;
   }
-  td small {
-    display: block;
-    color: var(--foreground-muted);
-  }
 </style>

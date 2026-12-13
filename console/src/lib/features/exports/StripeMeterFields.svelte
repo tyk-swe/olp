@@ -68,11 +68,6 @@
 {/if}
 
 <style>
-  legend {
-    margin-bottom: 0.375rem;
-    font-weight: 500;
-  }
-
   .customer-row {
     display: flex;
     gap: 0.5rem;

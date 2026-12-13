@@ -107,10 +107,3 @@
 <p class="section-help">
   Destination, card, and credential trust changes require installation access. Existing credentials are never displayed.
 </p>
-
-<style>
-  legend {
-    margin-bottom: 0.75rem;
-    font-weight: 600;
-  }
-</style>

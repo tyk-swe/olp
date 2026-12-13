@@ -185,6 +185,3 @@
     </form>
   {/if}
 </SetupFrame>
-
-<style>
-</style>

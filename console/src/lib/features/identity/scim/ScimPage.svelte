@@ -2,7 +2,6 @@
   import FormActions from '#lib/components/FormActions.svelte';
   import Button from '#lib/components/Button.svelte';
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
-  import PageTitle from '#lib/shell/branding/PageTitle.svelte';
   import EmptyState from '#lib/components/EmptyState.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
   import { focusFormError } from '#lib/editing/focusError.js';
@@ -63,7 +62,6 @@
   }
 </script>
 
-<PageTitle title="SCIM provisioning" />
 <section class="card stack-card" aria-labelledby="scim-setup">
   <h2 id="scim-setup">Connect a directory</h2>
   <p class="section-help">

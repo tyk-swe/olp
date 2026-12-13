@@ -43,9 +43,6 @@
   fieldset {
     margin: 1rem 0;
   }
-  legend {
-    font-weight: 600;
-  }
   .limit-row {
     display: grid;
     gap: 1rem;

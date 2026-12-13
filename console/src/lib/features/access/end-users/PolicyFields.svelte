@@ -73,11 +73,6 @@
     margin: 1rem 0;
   }
 
-  legend {
-    margin-bottom: 0.75rem;
-    font-weight: 600;
-  }
-
   .override {
     padding: var(--space) 0 0;
     border-top: 1px solid var(--border-hairline);

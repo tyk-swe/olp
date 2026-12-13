@@ -132,10 +132,6 @@
 {/if}
 
 <style>
-  legend {
-    margin-bottom: 0.75rem;
-    font-weight: 600;
-  }
   ul {
     display: grid;
     gap: 0.75rem;

@@ -193,11 +193,6 @@
     justify-self: start;
   }
 
-  legend {
-    margin-bottom: 0.75rem;
-    font-weight: 600;
-  }
-
   .attributes {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));

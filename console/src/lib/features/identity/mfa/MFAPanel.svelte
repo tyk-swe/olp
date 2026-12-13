@@ -266,17 +266,6 @@
     justify-self: start;
   }
 
-  legend {
-    margin-bottom: 0.75rem;
-    font-weight: 600;
-  }
-
-  ul {
-    margin: 0;
-    padding: 0;
-    list-style: none;
-  }
-
   li {
     display: flex;
     flex-wrap: wrap;

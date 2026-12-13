@@ -158,11 +158,6 @@
 </QueryTable>
 
 <style>
-  td small {
-    display: block;
-    color: var(--foreground-muted);
-  }
-
   td code {
     overflow-wrap: anywhere;
     font-size: var(--text-caption);

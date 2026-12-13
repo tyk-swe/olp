@@ -178,14 +178,4 @@
   code {
     font-size: var(--text-caption);
   }
-
-  td small {
-    color: var(--foreground-muted);
-  }
-
-  .row-actions {
-    display: flex;
-    justify-content: flex-end;
-    gap: var(--space-tight);
-  }
 </style>

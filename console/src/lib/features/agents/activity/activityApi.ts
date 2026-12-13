@@ -3,7 +3,6 @@ import type { components } from '#lib/management/schema.js';
 import { unwrap, unwrapPage, createHeaders } from '#lib/management/http.js';
 import { DEFAULT_PAGE_SIZE } from '#lib/management/pageSizes.js';
 
-export type Exposure = components['schemas']['ExecutionDebit'];
 export type ToolCall = components['schemas']['MCPToolCallResponse'];
 
 export const listRuns = async (project?: string, cursor?: string, signal?: AbortSignal) =>

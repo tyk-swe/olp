@@ -238,10 +238,6 @@
   .tool-call {
     justify-self: stretch;
   }
-  h3 {
-    font-size: var(--text-body-sm);
-    font-weight: 600;
-  }
   li {
     padding: 0.35rem 0;
     border-top: 1px solid var(--border-hairline);
@@ -256,9 +252,6 @@
     gap: 0.5rem;
     padding: var(--space) 0;
     border-top: 1px solid var(--border-hairline);
-  }
-  summary {
-    cursor: pointer;
   }
   pre {
     max-height: 20rem;

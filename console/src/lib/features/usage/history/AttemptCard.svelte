@@ -255,9 +255,6 @@
     font-variant-numeric: tabular-nums;
     font-weight: 500;
   }
-  .unpriced {
-    color: var(--warning);
-  }
   .attempt-heading {
     display: flex;
     flex-wrap: wrap;

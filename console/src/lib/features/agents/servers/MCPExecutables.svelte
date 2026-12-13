@@ -260,7 +260,4 @@
     padding-top: var(--space);
     border-top: 1px solid var(--border-hairline);
   }
-  code {
-    overflow-wrap: anywhere;
-  }
 </style>

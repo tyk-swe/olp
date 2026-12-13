@@ -194,10 +194,6 @@
 </QueryTable>
 
 <style>
-  td small {
-    color: var(--foreground-muted);
-  }
-
   .form-actions {
     justify-content: flex-end;
     margin-top: var(--space);

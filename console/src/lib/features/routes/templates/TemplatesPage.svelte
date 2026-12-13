@@ -1,5 +1,4 @@
 <script lang="ts">
-  import PageTitle from '#lib/shell/branding/PageTitle.svelte';
   import EmptyState from '#lib/components/EmptyState.svelte';
   import { createQuery, useQueryClient } from '@tanstack/svelte-query';
   import Button from '#lib/components/Button.svelte';
@@ -54,7 +53,6 @@
   }
 </script>
 
-<PageTitle title="Route templates" />
 {#if access.allows('POST /api/v1/route-templates')}
   <div class="toolbar">
     <div class="page-actions">

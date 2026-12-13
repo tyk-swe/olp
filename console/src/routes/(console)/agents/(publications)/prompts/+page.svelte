@@ -2,4 +2,4 @@
   import PublicationsPage from '#lib/features/agents/publications/PublicationsPage.svelte';
 </script>
 
-{#key 'prompts'}<PublicationsPage kind="prompts" />{/key}
+<PublicationsPage kind="prompts" />

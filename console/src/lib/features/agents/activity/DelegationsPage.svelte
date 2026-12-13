@@ -5,7 +5,6 @@
   import QueryTable from '#lib/components/QueryTable.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
   import { emptyCursorHistory, resetCursor } from '#lib/listing/pagination.js';
-  import PageTitle from '#lib/shell/branding/PageTitle.svelte';
   import { formatDate } from '#lib/format.js';
   import { createQuery } from '@tanstack/svelte-query';
   import { page } from '$app/state';
@@ -26,7 +25,6 @@
   );
 </script>
 
-<PageTitle title="Delegations" />
 <form
   class="filter-bar"
   onsubmit={(event) => {

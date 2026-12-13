@@ -50,10 +50,6 @@
 </fieldset>
 
 <style>
-  legend {
-    margin-bottom: 0.375rem;
-    font-weight: 600;
-  }
   .form-grid {
     margin-top: 0.75rem;
   }

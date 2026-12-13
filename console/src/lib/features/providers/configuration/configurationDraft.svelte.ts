@@ -3,13 +3,16 @@ import {
   IncompleteJSON,
   freezeNative,
   nativeAt,
+  nativeEntries,
   nativeIssue,
   nativeObject,
+  nativeObjectFromEntries,
   normalizeNativeJSON,
   parseNativeJSON,
   renderNativeDraft,
   replaceNative,
   snapshotNativeJSON,
+  type NativeObject,
   type NativePath,
   type NativeValue
 } from '#lib/nativeJson.js';
@@ -111,13 +114,13 @@ export class ConfigurationDraft {
     if (this.issue) throw new Error(this.issue);
     if (typeof this.at(['kind']) !== 'string' || typeof this.at(['auth_mode']) !== 'string')
       throw new Error('Configuration requires a connector kind and authentication mode.');
-    const snapshot = snapshotNativeJSON(this.root) as Record<string, unknown>;
+    const snapshot = snapshotNativeJSON(this.root) as NativeObject;
     if (snapshot.options === null) {
-      return Object.fromEntries(Object.entries(snapshot).filter(([key]) => key !== 'options')) as Configuration;
+      return nativeObjectFromEntries(nativeEntries(snapshot).filter(([key]) => key !== 'options')) as Configuration;
     }
-    if (snapshot.options && typeof snapshot.options === 'object' && !Array.isArray(snapshot.options)) {
-      const cleanedOptions = Object.fromEntries(
-        Object.entries(snapshot.options as Record<string, unknown>).filter(
+    if (nativeObject(snapshot.options)) {
+      const cleanedOptions = nativeObjectFromEntries(
+        nativeEntries(snapshot.options).filter(
           ([key, value]) =>
             value !== null ||
             ![
@@ -133,7 +136,9 @@ export class ConfigurationDraft {
             ].includes(key)
         )
       );
-      return { ...snapshot, options: cleanedOptions } as Configuration;
+      return nativeObjectFromEntries(
+        nativeEntries(snapshot).map(([key, value]) => [key, key === 'options' ? cleanedOptions : value] as const)
+      ) as Configuration;
     }
     return snapshot as Configuration;
   }

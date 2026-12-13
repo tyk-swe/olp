@@ -208,10 +208,6 @@
     display: grid;
     gap: var(--space);
   }
-  legend {
-    margin-bottom: 0.75rem;
-    font-weight: 600;
-  }
   .fields {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(min(14rem, 100%), 1fr));

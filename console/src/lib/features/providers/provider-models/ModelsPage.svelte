@@ -1,6 +1,5 @@
 <script lang="ts">
   import Button from '#lib/components/Button.svelte';
-  import PageTitle from '#lib/shell/branding/PageTitle.svelte';
   import Callout from '#lib/components/Callout.svelte';
   import { notify } from '#lib/components/toasts.svelte.js';
   import EmptyState from '#lib/components/EmptyState.svelte';
@@ -119,8 +118,6 @@
     );
   }
 </script>
-
-<PageTitle title="Models" />
 
 {#if !canManage}<ReadOnlyNote>
     Your role can view the model inventory but not change route eligibility.

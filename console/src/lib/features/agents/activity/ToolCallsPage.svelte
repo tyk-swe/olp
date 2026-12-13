@@ -2,7 +2,6 @@
   import Button from '#lib/components/Button.svelte';
   import Callout from '#lib/components/Callout.svelte';
   import InputField from '#lib/components/InputField.svelte';
-  import PageTitle from '#lib/shell/branding/PageTitle.svelte';
   import QueryTable from '#lib/components/QueryTable.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
   import { emptyCursorHistory, resetCursor } from '#lib/listing/pagination.js';
@@ -41,7 +40,6 @@
   }
 </script>
 
-<PageTitle title="Tool calls" />
 <form
   novalidate
   class="filter-bar"

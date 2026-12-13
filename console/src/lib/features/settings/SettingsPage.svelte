@@ -1,6 +1,5 @@
 <script lang="ts">
   import { useAction } from '#lib/editing/action.svelte.js';
-  import PageTitle from '#lib/shell/branding/PageTitle.svelte';
   import { createQuery, useQueryClient } from '@tanstack/svelte-query';
   import BrandingPanel from './BrandingPanel.svelte';
   import Button from '#lib/components/Button.svelte';
@@ -119,8 +118,6 @@
     );
   }
 </script>
-
-<PageTitle title="Settings" />
 
 {#if view === 'general'}<BrandingPanel />{/if}
 

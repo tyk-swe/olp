@@ -257,12 +257,6 @@
 </QueryView>
 
 <style>
-  td small {
-    display: block;
-    color: var(--foreground-muted);
-    font-size: var(--text-caption);
-  }
-
   .stream-status {
     font-size: var(--text-caption);
   }

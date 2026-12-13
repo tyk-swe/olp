@@ -259,10 +259,6 @@
     display: grid;
     gap: 0.625rem;
   }
-  legend {
-    margin-bottom: 0.375rem;
-    font-weight: 600;
-  }
   .fallback,
   .retry {
     display: grid;

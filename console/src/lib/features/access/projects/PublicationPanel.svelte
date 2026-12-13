@@ -83,6 +83,3 @@
       <a href={`/catalog/public/${projectId}`} target="_blank" rel="noreferrer"> Open public model catalog </a>
     </p>{/if}
 </section>
-
-<style>
-</style>

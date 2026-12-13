@@ -181,9 +181,3 @@
     </form>
   {/snippet}
 </Dialog>
-
-<style>
-  form :global(.form-actions.is-sticky) {
-    margin-top: 1rem;
-  }
-</style>

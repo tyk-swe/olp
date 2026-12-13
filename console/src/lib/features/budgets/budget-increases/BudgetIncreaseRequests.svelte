@@ -252,9 +252,6 @@
 </section>
 
 <style>
-  .form-actions {
-    justify-content: flex-end;
-  }
   td code,
   .muted {
     display: block;

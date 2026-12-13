@@ -1,7 +1,6 @@
 <script lang="ts">
   import QueryTable from '#lib/components/QueryTable.svelte';
   import { emptyCursorHistory, resetCursor } from '#lib/listing/pagination.js';
-  import PageTitle from '#lib/shell/branding/PageTitle.svelte';
   import { formatDate } from '#lib/format.js';
   import { resolve } from '$app/paths';
   import { createQuery } from '@tanstack/svelte-query';
@@ -16,7 +15,6 @@
   const runs = createQuery(() => agentQueries.runs(projectID, pagination.cursor));
 </script>
 
-<PageTitle title="Runs" />
 <ProjectFilter
   {projects}
   onFilter={(value) => {

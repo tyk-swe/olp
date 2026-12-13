@@ -202,7 +202,4 @@
     color: var(--foreground-muted);
     font-size: var(--text-caption);
   }
-  .unpriced {
-    color: var(--warning);
-  }
 </style>
