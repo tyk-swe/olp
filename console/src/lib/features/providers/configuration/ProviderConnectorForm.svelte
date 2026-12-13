@@ -125,7 +125,7 @@
           aria-describedby={[attributes['aria-describedby'], 'initial-model-help'].filter(Boolean).join(' ')}
           autocomplete="off"
           bind:value={draft.model}
-          placeholder={seedModelRequired ? probePrompt.placeholder : 'gpt-5.4'}
+          placeholder={probePrompt.placeholder}
           required={seedModelRequired}
         /><small id="initial-model-help">
           {plugin && seedModelRequired

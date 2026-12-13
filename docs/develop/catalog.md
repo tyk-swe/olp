@@ -130,8 +130,9 @@ prices bound what a forged catalog can do meanwhile.
 
 ## Coverage
 
-The catalog lists every model with a published US-dollar list price that OLP
-serves through a priced operation across 32 vendor entries. Those entries cover
+The catalog is a snapshot of published US-dollar prices for supported operations
+across 32 vendor entries. Check the observation date on each price and compare
+the model IDs with the ones available to your account. Those entries cover
 OpenAI, Anthropic, the Gemini API, Vertex AI, Amazon Bedrock (including Amazon
 Polly's engines), IBM watsonx.ai, Mistral, DeepSeek, Groq, xAI, Cohere (as the
 two distinct vendor entries `cohere` and `cohere-native-v2`), Voyage, Cerebras,
@@ -157,7 +158,10 @@ Other vendors are left to operator prices for the reasons below.
 ## Maintenance
 
 Prices and facts come only from each vendor's own pricing, model and deprecation
-pages, never from aggregators. The weekly drift workflow
+pages, never from aggregators. Check retirement dates separately for each host.
+When a vendor keeps accepting an old ID and bills it at the replacement's rates,
+list the old ID as an alias of the replacement so pricing still matches it.
+The weekly drift workflow
 (`.github/workflows/catalog-drift.yml`, running `cmd/catalogdrift`) compares the
 catalog against live model listings for 9 vendors (`openai`, `anthropic`,
 `google`, `mistral`, `groq`, `xai`, `deepseek`, `cerebras` and `moonshot`) while
