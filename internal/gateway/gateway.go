@@ -112,6 +112,7 @@ func RegisterCode(entry *kernel.Admission, runtime *kernel.Services, mux *http.S
 	}
 	code.New(code.Dependencies{
 		Digester:      runtime.Digester,
+		Business:      runtime.Business,
 		Services:      *services,
 		Runtime:       entry.Runtime,
 		Sink:          runtime.Sink,

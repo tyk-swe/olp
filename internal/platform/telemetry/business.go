@@ -44,6 +44,7 @@ func (l BusinessLabels) tenant(name string) string {
 }
 
 type businessFamilies struct {
+	reasoningDrops                                                 *prometheus.Desc
 	requests, requestDuration, attempts, attemptDuration, overhead *prometheus.Desc
 	tokens, tokenBreakdown, cost, firstToken, outputRate           *prometheus.Desc
 	guardrailDecisions, guardrailDuration                          *prometheus.Desc
@@ -59,6 +60,7 @@ func newBusinessFamilies(tenants []string) businessFamilies {
 		return prometheus.NewDesc(name, help, append([]string{"route"}, labels...), nil)
 	}
 	return businessFamilies{
+		reasoningDrops:     desc("olp_reasoning_state_dropped_total", "Translated reasoning lost during replay or delivery.", "reason"),
 		requests:           desc("olp_requests_total", "Completed gateway requests.", "operation", "status_class", "error_kind"),
 		attempts:           desc("olp_attempts_total", "Upstream attempts.", "provider_kind", "outcome_class", "upstream_status_class"),
 		requestDuration:    histogram("olp_request_duration_seconds", "Time to complete a gateway request.", "outcome"),
@@ -165,6 +167,7 @@ const (
 	familyRequestDuration
 	familyAttemptDuration
 	familyOverhead
+	familyReasoningDrops
 )
 
 func (m *BusinessMetrics) tenantLabels(family businessFamily) []string {
@@ -339,9 +342,15 @@ func (m *BusinessMetrics) Cache(route, result string, storedBytes int, failed bo
 	}
 }
 
+func (m *BusinessMetrics) ReasoningDropped(route, reason string) {
+	if m != nil {
+		m.add(familyReasoningDrops, m.families.reasoningDrops, BusinessLabels{Route: route}, 1, nil, reason)
+	}
+}
+
 func (m *BusinessMetrics) Describe(ch chan<- *prometheus.Desc) {
 	f := m.families
-	for _, desc := range []*prometheus.Desc{f.requests, f.requestDuration, f.attempts, f.attemptDuration, f.overhead, f.tokens, f.tokenBreakdown, f.cost, f.firstToken, f.outputRate, f.guardrailDecisions, f.guardrailDuration, f.cacheRequests, f.cacheBytesStored, f.cacheErrors, f.seriesActive, f.seriesOverflow} {
+	for _, desc := range []*prometheus.Desc{f.reasoningDrops, f.requests, f.requestDuration, f.attempts, f.attemptDuration, f.overhead, f.tokens, f.tokenBreakdown, f.cost, f.firstToken, f.outputRate, f.guardrailDecisions, f.guardrailDuration, f.cacheRequests, f.cacheBytesStored, f.cacheErrors, f.seriesActive, f.seriesOverflow} {
 		ch <- desc
 	}
 }

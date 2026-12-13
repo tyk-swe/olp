@@ -20,10 +20,16 @@ func Stream(encodedWire, target wire.Format, r io.Reader, maxEvent int, route st
 }
 
 func StreamWithEvents(encodedWire, target wire.Format, r io.Reader, maxEvent int, route string, includeUsage bool, emit wire.Emit, observe func(oif.Event) error, expectedCandidates ...int64) (*wire.Completion, error) {
-	return streamWithEventsReasoning(encodedWire, target, r, maxEvent, route, includeUsage, emit, observe, ReasoningVisibility(target, nil), expectedCandidates...)
+	return streamWithEventsReasoning(encodedWire, target, r, maxEvent, route, includeUsage, emit, observe, streamProjection{visible: ReasoningVisibility(target, nil)}, expectedCandidates...)
 }
 
-func streamWithEventsReasoning(encodedWire, target wire.Format, r io.Reader, maxEvent int, route string, includeUsage bool, emit wire.Emit, observe func(oif.Event) error, showReasoning bool, expectedCandidates ...int64) (*wire.Completion, error) {
+type streamProjection struct {
+	visible   bool
+	replay    ReasoningReplay
+	aggregate bool
+}
+
+func streamWithEventsReasoning(encodedWire, target wire.Format, r io.Reader, maxEvent int, route string, includeUsage bool, emit wire.Emit, observe func(oif.Event) error, projection streamProjection, expectedCandidates ...int64) (*wire.Completion, error) {
 	expected := int64(0)
 	if len(expectedCandidates) != 0 {
 		expected = expectedCandidates[0]
@@ -36,18 +42,24 @@ func streamWithEventsReasoning(encodedWire, target wire.Format, r io.Reader, max
 		return nil, protocolError("a native generation dialect is never translated")
 	}
 	var finish func(*wire.Completion) error
+	var reducer *streamTranslator
 	var emitDoc docEmitter
-	if !native {
-		if supportsCandidates(encodedWire) && supportsCandidates(target) {
+	if !native || projection.aggregate {
+		if !projection.aggregate && supportsCandidates(encodedWire) && supportsCandidates(target) {
 			translator := &candidateStream{
 				source: encodedWire, target: target, route: route, limit: maxEvent,
-				includeUsage: includeUsage, showReasoning: showReasoning, emit: emit,
-				children: map[int]*streamTranslator{}, finishes: map[int]string{},
+				includeUsage: includeUsage, showReasoning: projection.visible, emit: emit,
+				replay: projection.replay, children: map[int]*streamTranslator{}, finishes: map[int]string{},
 			}
 			emitDoc, finish = translator.frameDoc, translator.finish
 		} else {
-			translator := newStreamTranslator(encodedWire, target, route, maxEvent, includeUsage, emit, showReasoning)
+			translator := newStreamTranslator(encodedWire, target, route, maxEvent, includeUsage, emit, projection.visible)
+			translator.turn = newTurnStream(projection.replay, projection.aggregate)
+			translator.collectReasoning = projection.aggregate
 			emitDoc, finish = translator.frameDoc, translator.finish
+			if projection.aggregate {
+				reducer = translator
+			}
 		}
 	}
 
@@ -81,6 +93,14 @@ func streamWithEventsReasoning(encodedWire, target wire.Format, r io.Reader, max
 	if err != nil {
 		return c, err
 	}
+	if reducer != nil {
+		summary, err := reducer.summary(c)
+		if err != nil {
+			return c, err
+		}
+		summary.Body = renderCompletion(summary, target, route, projection.visible)
+		return summary, nil
+	}
 	if finish != nil {
 		err = finish(c)
 	}
@@ -88,28 +108,7 @@ func streamWithEventsReasoning(encodedWire, target wire.Format, r io.Reader, max
 }
 
 func AggregateTranslatedResponses(target wire.Format, r io.Reader, maxEvent int, route string, observe func(oif.Event) error) (*wire.Completion, error) {
-	translator := newStreamTranslator(wire.Responses, target, route, maxEvent, true, func([]byte) error { return nil }, ReasoningVisibility(target, nil))
-	translator.collectReasoning = true
-	completion, err := openai.StreamDocuments(wire.Responses, target, r, maxEvent, route, true, func(doc oif.Document, done bool) error {
-		if done {
-			return nil
-		}
-		return translator.frameDoc(doc, "")
-	}, observe)
-	if err != nil {
-		return completion, err
-	}
-	summary, err := translator.summary(completion)
-	if err != nil {
-		return nil, err
-	}
-	return &wire.Completion{
-		Body: renderCompletion(summary, target, route, ReasoningVisibility(target, nil)), UpstreamID: summary.UpstreamID,
-		ProviderModel: summary.ProviderModel, FinishReason: summary.FinishReason,
-		OutputText: summary.OutputText, ReasoningText: summary.ReasoningText, Refusal: summary.Refusal, ToolCalls: summary.ToolCalls,
-		Usage: summary.Usage, UsageComplete: summary.UsageComplete, Terminal: summary.Terminal,
-		Failure: summary.Failure,
-	}, nil
+	return streamWithEventsReasoning(wire.Responses, target, r, maxEvent, route, true, func([]byte) error { return nil }, observe, streamProjection{visible: ReasoningVisibility(target, nil), aggregate: true})
 }
 
 func eventFrame(event string, v any) []byte {

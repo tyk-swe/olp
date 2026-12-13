@@ -178,6 +178,14 @@ Incoming SigV4 is ignored and stripped before re-signing with the provider's AWS
 - **Headers and cooldowns**: Every response carries `X-Request-Id` (plus matching `Request-Id` on Anthropic). Repeated `Anthropic-Beta` headers fold together; repeated `Anthropic-Version` headers refuse. An upstream `429` cools the credential slot for `Retry-After` (default 10s), returning `503` if no other slot is eligible.
 - **Translation rules**: See [Compatibility](compatibility.md#what-translation-drops-or-refuses) for strict tools, reasoning, `topK`, `max_tokens`, `safetySettings`, and media mappings, and [Providers](providers.md) for operation defaults.
 
+## Stateless Chat reasoning
+
+Send `X-OLP-Client-Contract: chat-reasoning-v1` on each translated Chat Completions call to receive private replay state in `choices[i].message.olp.reasoning_state`. For streaming, copy `choices[i].delta.olp.reasoning_state` to the corresponding assistant message before adding it to the history. Keep each choice separate. The value is opaque and can be absent when the upstream supplied no replayable state.
+
+Return the assistant message, including its `olp` object and tool calls, in `messages` on the next request. Display only the readable `reasoning_content` and answer. Without the header, Chat clients continue to receive readable reasoning without an OLP replay field.
+
+This contract works on transformed routes and in code mode. It does not require server-side conversation storage or a submission ID. See [reasoning across turns](compatibility.md#reasoning-across-turns) for eligibility and loss reporting.
+
 ## Negotiated tool continuation
 
 `chat-anthropic-tools-v1` lets a strict OpenAI Chat route run multi-turn Anthropic extended-thinking tool loops while keeping Anthropic's encrypted reasoning state sealed in the gateway for up to 24 hours (native Anthropic SDK callers need no carrier).

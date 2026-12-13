@@ -13,6 +13,8 @@ type reasoningControls struct {
 	effort   string
 	budget   int64
 	visible  bool
+	hidden   bool
+	adaptive bool
 	disabled bool
 }
 
@@ -91,6 +93,7 @@ func decodeResponsesReasoning(v json.RawMessage, c *Generation) error {
 		return err
 	}
 	c.reasoning.effort = level
+	r.ignoreDefault("context", `"auto"`)
 	if summary := r.take("summary"); present(summary) {
 		var value string
 		if err := json.Unmarshal(summary, &value); err != nil {
@@ -98,6 +101,7 @@ func decodeResponsesReasoning(v json.RawMessage, c *Generation) error {
 		}
 		switch value {
 		case "auto", "concise", "detailed":
+			c.reasoning.visible = level != "none"
 		default:
 			return requestError("reasoning.summary", fmt.Sprintf("The selected protocol cannot represent reasoning summary %q", value))
 		}
@@ -115,6 +119,7 @@ func decodeAnthropicReasoning(r *reader, c *Generation) error {
 		kind := str(thinking.take("type"))
 		switch kind {
 		case "adaptive":
+			c.reasoning.adaptive = true
 		case "disabled":
 			c.reasoning.disabled = true
 			if c.reasoning.effort == "" {
@@ -140,7 +145,10 @@ func decodeAnthropicReasoning(r *reader, c *Generation) error {
 				return unsupported("thinking.display")
 			}
 			switch str(display) {
-			case "summarized", "omitted":
+			case "summarized":
+				c.reasoning.visible = true
+			case "omitted":
+				c.reasoning.hidden = true
 			default:
 				return unsupported("thinking.display")
 			}
@@ -199,6 +207,7 @@ func decodeGeminiReasoning(v json.RawMessage, c *Generation) error {
 			return requestError("generationConfig.thinkingConfig.includeThoughts", "includeThoughts must be a boolean")
 		}
 		c.reasoning.visible = visible && !c.reasoning.off()
+		c.reasoning.hidden = !visible
 	}
 	config.finish()
 	return nil
@@ -246,18 +255,7 @@ func (r reasoningControls) writeTo(out Object, family wire.Format) error {
 		if r.effort != "" {
 			out["reasoning_effort"] = raw(r.effort)
 		}
-	case wire.Responses:
-		reasoning := Object{}
-		if r.effort != "" {
-			reasoning["effort"] = raw(r.effort)
-		}
-		if r.visible && !r.off() {
-			reasoning["summary"] = raw("auto")
-		}
-		if len(reasoning) != 0 {
-			out["reasoning"] = raw(reasoning)
-		}
-	case wire.InputTokens:
+	case wire.Responses, wire.InputTokens:
 		if r.effort != "" {
 			out["reasoning"] = raw(Object{"effort": raw(r.effort)})
 		}
@@ -298,14 +296,6 @@ func (r reasoningControls) writeAnthropic(out Object, isCount bool) error {
 		thinking["type"] = raw("enabled")
 		thinking["budget_tokens"] = raw(r.budget)
 	}
-	if r.visible {
-		if !present(thinking["type"]) {
-			thinking["type"] = raw("adaptive")
-		}
-		if !isCount {
-			thinking["display"] = raw("summarized")
-		}
-	}
 	if len(thinking) != 0 {
 		out["thinking"] = raw(thinking)
 	}
@@ -322,9 +312,9 @@ func (r reasoningControls) writeGemini(out Object) error {
 		} else if r.budget > 0 {
 			thinking["thinkingBudget"] = raw(r.budget)
 		}
-		if r.visible {
-			thinking["includeThoughts"] = raw(true)
-		}
+	}
+	if len(thinking) == 0 {
+		return nil
 	}
 	return mergeReasoningObject(out, "generationConfig", Object{"thinkingConfig": raw(thinking)})
 }

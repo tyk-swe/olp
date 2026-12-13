@@ -10,16 +10,16 @@ import (
 )
 
 func Decode(encodedWire, target wire.Format, body []byte, route, encoding string) (*wire.Completion, error) {
-	return decode(encodedWire, target, body, route, encoding, nil, ReasoningVisibility(target, nil))
+	return decode(encodedWire, target, body, route, encoding, nil, ReasoningVisibility(target, nil), nil)
 }
 
 func DecodeRequest(encodedWire, target wire.Format, body []byte, route, encoding string, request *wire.Request) (*wire.Completion, error) {
-	return decode(encodedWire, target, body, route, encoding, request, ReasoningVisibility(target, request))
+	return decode(encodedWire, target, body, route, encoding, request, ReasoningVisibility(target, request), nil)
 }
 
-func decode(encodedWire, target wire.Format, body []byte, route, encoding string, request *wire.Request, show bool) (*wire.Completion, error) {
+func decode(encodedWire, target wire.Format, body []byte, route, encoding string, request *wire.Request, show bool, replay ReasoningReplay) (*wire.Completion, error) {
 	if encodedWire == wire.Chat || encodedWire == wire.Responses {
-		return decodeTransformed(encodedWire, target, oif.Document{}, body, route, encoding, request, show)
+		return decodeTransformed(encodedWire, target, oif.Document{}, body, route, encoding, request, show, replay)
 	}
 	doc, err := oif.ParseJSON(body, oif.Limits{})
 	if err != nil {
@@ -29,7 +29,7 @@ func decode(encodedWire, target wire.Format, body []byte, route, encoding string
 	if err != nil {
 		return nil, protocolError("unregistered result contract")
 	}
-	c, err := decodeTransformed(encodedWire, target, doc, result.Source().Bytes(), route, encoding, request, show)
+	c, err := decodeTransformed(encodedWire, target, doc, result.Source().Bytes(), route, encoding, request, show, replay)
 	if c != nil {
 		c.Native = result
 		if encodedWire == wire.Bedrock && target == encodedWire {
@@ -39,7 +39,7 @@ func decode(encodedWire, target wire.Format, body []byte, route, encoding string
 	return c, err
 }
 
-func decodeTransformed(encodedWire, target wire.Format, doc oif.Document, body []byte, route, encoding string, request *wire.Request, show bool) (*wire.Completion, error) {
+func decodeTransformed(encodedWire, target wire.Format, doc oif.Document, body []byte, route, encoding string, request *wire.Request, show bool, replay ReasoningReplay) (*wire.Completion, error) {
 	c, err := decodeWireCompletion(encodedWire, target, doc, body, route, encoding, request)
 	if err != nil {
 		return c, err
@@ -47,10 +47,10 @@ func decodeTransformed(encodedWire, target wire.Format, doc oif.Document, body [
 	if !doc.Valid() && c.Native.Source().Valid() {
 		doc = c.Native.Source()
 	}
-	return projectDecodedCompletion(encodedWire, target, doc, body, route, c, show)
+	return projectDecodedCompletion(encodedWire, target, doc, body, route, c, show, replay)
 }
 
-func projectDecodedCompletion(encodedWire, target wire.Format, doc oif.Document, body []byte, route string, c *wire.Completion, show bool) (*wire.Completion, error) {
+func projectDecodedCompletion(encodedWire, target wire.Format, doc oif.Document, body []byte, route string, c *wire.Completion, show bool, replay ReasoningReplay) (*wire.Completion, error) {
 	if encodedWire == wire.Chat && target == wire.Completions {
 		var err error
 		c.Body, err = projectChatCompletion(c.Body, false)
@@ -61,7 +61,7 @@ func projectDecodedCompletion(encodedWire, target wire.Format, doc oif.Document,
 			return c, err
 		}
 		if supportsCandidates(encodedWire) && (!doc.Valid() || hasMultipleCandidates(encodedWire, doc.Root())) {
-			translated, e := translateCandidates(encodedWire, target, doc, route, show, c)
+			translated, e := translateCandidates(encodedWire, target, doc, route, show, c, replay)
 			if e != nil {
 				return c, e
 			}
@@ -70,6 +70,12 @@ func projectDecodedCompletion(encodedWire, target wire.Format, doc oif.Document,
 				return c, nil
 			}
 		}
+		root := doc.Root()
+		observeTransformations(root, replay)
+		if supportsCandidates(encodedWire) {
+			root = wire.Field(root, candidateField(encodedWire)).Elem(0)
+		}
+		projectTurn(c, encodedWire, target, root, replay, show)
 		c.Body = renderCompletion(c, target, route, show)
 	}
 	return c, nil

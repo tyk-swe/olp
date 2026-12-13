@@ -228,3 +228,24 @@ func (c Contract) clone() Contract {
 	}
 	return c
 }
+
+type ReasoningHistory uint8
+
+const (
+	NoReasoningHistory ReasoningHistory = iota
+	ReasoningContent
+	ReasoningDetails
+	EncryptedReasoning
+)
+
+func ChatReasoning(vendor string) ReasoningHistory {
+	switch vendor {
+	case "deepseek", "moonshot", "moonshot-cn", "zai", "zhipu", "kimi_code", "zai_coding", "minimax", "minimax-cn", "minimax_plan":
+		return ReasoningContent
+	case "openrouter":
+		return ReasoningDetails
+	case "dashscope", "dashscope-cn", "qwen_token_plan":
+		return EncryptedReasoning
+	}
+	return NoReasoningHistory
+}

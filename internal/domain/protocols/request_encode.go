@@ -225,7 +225,7 @@ func encodeNativeTarget(family wire.Format, vendor, model string, shape vendors.
 	return encodeObject(f)
 }
 
-func encodeTranslatedTarget(r *wire.Request, encodedWire wire.Format, vendor, model string, shape vendors.RequestShape, f, defaults Object, applied *[]oif.Provenance, providerFetchedDocuments bool) (string, wire.Format, error) {
+func encodeTranslatedTarget(r *wire.Request, encodedWire wire.Format, vendor, model string, shape vendors.RequestShape, f, defaults Object, applied *[]oif.Provenance, providerFetchedDocuments bool, policy ReasoningPolicy) (string, wire.Format, error) {
 	c, err := decodeGeneration(r.Family, f)
 	if err != nil {
 		return "", encodedWire, err
@@ -251,6 +251,7 @@ func encodeTranslatedTarget(r *wire.Request, encodedWire wire.Format, vendor, mo
 		}
 	}
 	c.Stream = r.Stream
+	c.reasoning = c.reasoning.forTarget(r.Family, encodedWire, policy)
 	if encodedWire == wire.Anthropic && !present(c.Parameters["max_output_tokens"]) {
 		if !slices.Contains(c.nullParameters, "max_output_tokens") {
 			c.Parameters["max_output_tokens"] = defaults["max_tokens"]
@@ -274,6 +275,9 @@ func encodeTranslatedTarget(r *wire.Request, encodedWire wire.Format, vendor, mo
 		removeTranslatedDefault(targetDefaults, encodedWire, parameter)
 	}
 	mergeDefaultsTracked(out, targetDefaults, applied)
+	if err := c.reasoning.display(out, encodedWire); err != nil {
+		return "", encodedWire, err
+	}
 	conform(shape, out)
 	if err := validateProfile(vendor, encodedWire, out); err != nil {
 		return "", encodedWire, err

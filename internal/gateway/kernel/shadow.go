@@ -5,6 +5,7 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"github.com/tyk-swe/olp/internal/domain/protocols"
 	"github.com/tyk-swe/olp/internal/platform/panics"
 	"github.com/tyk-swe/olp/internal/routing"
 	"github.com/tyk-swe/olp/internal/usage"
@@ -68,6 +69,9 @@ func (s *Services) DrainShadows(ctx context.Context) error {
 // batches, realtime and media never are.
 func (x *Run) mirrorable() bool {
 	if !x.Plan.Budget.mirrors || x.Plan.Budget.fixed || x.model.unary != nil || x.model.generation.parsed == nil {
+		return false
+	}
+	if protocols.HasReasoningHistory(x.model.requestDocument(), x.Identity.family) {
 		return false
 	}
 	switch x.Identity.family.Operation() {

@@ -18,6 +18,7 @@ func (t *streamTranslator) frameDoc(doc oif.Document, kind string) error {
 	if root.Kind() != oif.Object {
 		return protocolError("invalid translated event")
 	}
+	t.turn.event(t.source, root, kind)
 	switch t.source {
 	case wire.Chat:
 		return t.chatFrameVal(root)
@@ -63,7 +64,9 @@ func (t *streamTranslator) chatChoiceVal(choice oif.Value) error {
 	if delta.Kind() != oif.Object {
 		return nil
 	}
-	if reasoning := wire.StringValue(wire.Field(delta, "reasoning_content")); reasoning != "" {
+	reasoning := wire.ChatReasoningText(delta)
+	t.turn.chat(delta, reasoning)
+	if reasoning != "" {
 		if e := t.reasoningDelta(reasoning); e != nil {
 			return e
 		}
@@ -340,6 +343,8 @@ func (t *streamTranslator) anthropicFrameVal(root oif.Value) error {
 			}
 			return t.toolDelta(index, wire.StringValue(wire.Field(b, "id")), wire.StringValue(wire.Field(b, "name")), input)
 		}
+	case "content_block_stop":
+		return t.closeEmptyTool(index)
 	case "content_block_delta":
 		d := wire.Field(root, "delta")
 		switch wire.StringValue(wire.Field(d, "type")) {
@@ -377,6 +382,8 @@ func (t *streamTranslator) geminiCandidateVal(candidate oif.Value) error {
 	parts := wire.Field(content, "parts")
 	for i := range parts.Len() {
 		part := parts.Elem(i)
+		t.turn.gemini(part)
+		t.geminiParts++
 		if text := wire.StringValue(wire.Field(part, "text")); text != "" {
 			if wire.Field(part, "thought").Raw() == "true" {
 				if e := t.reasoningDelta(text); e != nil {
@@ -390,7 +397,7 @@ func (t *streamTranslator) geminiCandidateVal(candidate oif.Value) error {
 			index := len(t.calls)
 			id := wire.StringValue(wire.Field(call, "id"))
 			if id == "" {
-				id = "call_" + strconv.Itoa(index)
+				id = "call_" + strconv.Itoa(t.geminiParts-1)
 			}
 			args := "{}"
 			if a := wire.Field(call, "args"); wire.Present(a) {
@@ -414,6 +421,8 @@ func (t *streamTranslator) bedrockFrameVal(kind string, root oif.Value) error {
 		if call := wire.Field(start, "toolUse"); call.Kind() == oif.Object {
 			return t.toolDelta(index, wire.StringValue(wire.Field(call, "toolUseId")), wire.StringValue(wire.Field(call, "name")), "")
 		}
+	case "contentBlockStop":
+		return t.closeEmptyTool(index)
 	case "contentBlockDelta":
 		delta := wire.Field(root, "delta")
 		if text := wire.StringValue(wire.Field(delta, "text")); text != "" {

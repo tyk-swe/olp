@@ -39,16 +39,19 @@ type ToolCall struct {
 type Completion struct {
 	// Native retains the immutable upstream result before projection. Streams
 	// use incremental OIF events instead of accumulating a result document.
-	Native        oif.Result `json:"-"`
-	Body          []byte
-	UpstreamID    string
-	ProviderModel string
-	FinishReason  string
-	OutputText    string
-	ReasoningText string `json:"-"`
-	Refusal       string
-	ToolCalls     []ToolCall
-	Usage         *Usage
+	Native         oif.Result `json:"-"`
+	Body           []byte
+	UpstreamID     string
+	ProviderModel  string
+	FinishReason   string
+	OutputText     string
+	ReplayStatus   ReplayStatus `json:"-"`
+	OutputParts    []OutputPart `json:"-"`
+	ReasoningState string       `json:"-"`
+	ReasoningText  string       `json:"-"`
+	Refusal        string
+	ToolCalls      []ToolCall
+	Usage          *Usage
 	// UsageComplete reports authoritative terminal generation counters. A partial
 	// stream may retain Usage without proving that no further work was billed.
 	UsageComplete bool           `json:"-"`

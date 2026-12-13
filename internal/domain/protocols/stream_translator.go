@@ -18,6 +18,7 @@ type streamCall struct {
 type streamTranslator struct {
 	source, target           wire.Format
 	emitter                  streamEmitter
+	turn                     *turnStream
 	limit, size              int
 	retained                 *int
 	showReasoning            bool
@@ -28,6 +29,7 @@ type streamTranslator struct {
 	calls                    map[int]*streamCall
 	responses                responsesStreamDecoder
 	refused                  bool
+	geminiParts              int
 }
 
 func newStreamTranslator(source, target wire.Format, route string, limit int, includeUsage bool, emit wire.Emit, showReasoning bool) *streamTranslator {
@@ -82,7 +84,7 @@ func (t *streamTranslator) textDelta(text string) error {
 	if e := t.start(""); e != nil {
 		return e
 	}
-	if t.source == wire.Responses || t.target == wire.Responses {
+	if t.source == wire.Responses || t.target == wire.Responses || t.collectReasoning || t.turn != nil && t.source == wire.Chat {
 		if err := t.reserve(len(text)); err != nil {
 			return err
 		}
@@ -143,6 +145,13 @@ func (t *streamTranslator) bufferedTools() bufferedToolEmitter {
 	return emitter
 }
 
+func (t *streamTranslator) closeEmptyTool(index int) error {
+	if call := t.calls[index]; call != nil && call.arguments.Len() == 0 {
+		return t.toolDelta(index, "", "", "{}")
+	}
+	return nil
+}
+
 func (t *streamTranslator) finishTool(index int, call *streamCall) error {
 	if call.id == "" || call.name == "" {
 		return protocolError("incomplete translated tool call")
@@ -197,6 +206,7 @@ func (t *streamTranslator) summary(c *wire.Completion) (*wire.Completion, error)
 	if len(summary.ToolCalls) > 0 && summary.FinishReason == "stop" {
 		summary.FinishReason = "tool_calls"
 	}
+	t.turn.project(&summary, t.source, t.target, t.showReasoning)
 	return &summary, nil
 }
 

@@ -14,6 +14,7 @@ type ResponseCodec struct {
 	encoding      string
 	candidates    int64
 	showReasoning bool
+	replay        ReasoningReplay
 }
 
 func PrepareResponse(native, caller *wire.Request, route, encoding string) ResponseCodec {
@@ -30,6 +31,12 @@ func PrepareResponse(native, caller *wire.Request, route, encoding string) Respo
 		}
 	}
 	return ResponseCodec{native: native, caller: caller, route: route, encoding: encoding, candidates: candidates, showReasoning: ReasoningVisibility(caller.Family, caller)}
+}
+
+func (c ResponseCodec) WithReplay(replay ReasoningReplay) ResponseCodec {
+	result := c
+	result.replay = replay
+	return result
 }
 
 func (c ResponseCodec) Native(body []byte) (*wire.Completion, error) {
@@ -60,7 +67,7 @@ func (c ResponseCodec) ProjectDecoded(body []byte, native *wire.Completion) (*wi
 			}
 		}
 		out := *native
-		return projectDecodedCompletion(c.native.Family, c.caller.Family, native.Native.Source(), body, c.route, &out, c.showReasoning)
+		return projectDecodedCompletion(c.native.Family, c.caller.Family, native.Native.Source(), body, c.route, &out, c.showReasoning, c.replay)
 	}
 	return c.Project(body)
 }
@@ -74,13 +81,17 @@ func (c ResponseCodec) decode(body []byte, target wire.Format) (*wire.Completion
 		}
 		request = withProjection
 	}
-	return decode(c.native.Family, target, body, c.route, c.encoding, request, c.showReasoning)
+	return decode(c.native.Family, target, body, c.route, c.encoding, request, c.showReasoning, c.replay)
 }
 
 func (c ResponseCodec) Stream(reader io.Reader, maxEvent int, emit wire.Emit, observe func(oif.Event) error) (*wire.Completion, error) {
-	return streamWithEventsReasoning(c.native.Family, c.caller.Family, reader, maxEvent, c.route, c.caller.IncludeUsage, emit, observe, c.showReasoning, c.candidates)
+	return streamWithEventsReasoning(c.native.Family, c.caller.Family, reader, maxEvent, c.route, c.caller.IncludeUsage, emit, observe, streamProjection{visible: c.showReasoning, replay: c.replay}, c.candidates)
 }
 
 func (c ResponseCodec) StreamNative(reader io.Reader, maxEvent int, emit wire.Emit, observe func(oif.Event) error) (*wire.Completion, error) {
 	return StreamWithEvents(c.native.Family, c.native.Family, reader, maxEvent, c.route, true, emit, observe, c.candidates)
+}
+
+func (c ResponseCodec) Aggregate(reader io.Reader, maxEvent int, observe func(oif.Event) error) (*wire.Completion, error) {
+	return streamWithEventsReasoning(c.native.Family, c.caller.Family, reader, maxEvent, c.route, c.caller.IncludeUsage, func([]byte) error { return nil }, observe, streamProjection{visible: c.showReasoning, replay: c.replay, aggregate: true}, c.candidates)
 }

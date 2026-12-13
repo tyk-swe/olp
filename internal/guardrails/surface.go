@@ -206,8 +206,13 @@ func (s *Surface) walkObject(v oif.Value, pointer string, role Role, kind Segmen
 	for _, m := range v.Members() {
 		p := oif.Pointer(pointer, m.Name)
 		switch m.Name {
-		case "role", "type", "id", "call_id", "tool_call_id", "tool_use_id", "status", "index", "finish_reason", "stop_reason", "signature", "thoughtSignature", "encrypted_content":
+		case "role", "type", "id", "call_id", "tool_call_id", "tool_use_id", "status", "index", "finish_reason", "stop_reason", "signature", "thoughtSignature", "thought_signature", "encrypted_content":
 			continue
+		case "olp":
+			if object, ok := m.Value.Lookup("reasoning_state"); role == Assistant && ok && object.Kind() == oif.String && m.Value.Len() == 1 {
+				continue
+			}
+			s.walk(m.Value, p, role, kind, name, callID)
 		case "image_url", "inlineData", "inline_data", "fileData", "input_audio", "redacted_thinking":
 			// No canonical text contract exists for these bodies. Refuse at
 			// admission instead of pretending they were inspected.

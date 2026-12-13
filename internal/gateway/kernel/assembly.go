@@ -153,6 +153,7 @@ type Assembly struct {
 }
 
 type Services struct {
+	Business    *telemetry.BusinessMetrics
 	Digester    Digester
 	Sink        events.Sink
 	Admission   *quota.Admission
@@ -192,7 +193,7 @@ func New(deps Options, cfg Config) Assembly {
 		Services: deps.Workflows, Ledger: deps.Debits, Admission: deps.Admission, Log: log, Now: now,
 	}
 	services := &Services{
-		Digester: deps.Digester, Sink: sink,
+		Digester: deps.Digester, Sink: sink, Business: deps.Business,
 		Admission: deps.Admission, Egress: policy, Log: log, Now: now, Runtime: deps.Runtime, auth: auth,
 		client: policy.Client(UpstreamHeaderTimeout), connections: egress.NewConnectionClientCache(128),
 		health: tracker, shadows: newShadowing(config.MaxShadowInFlight),

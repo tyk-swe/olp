@@ -18,7 +18,7 @@ func supportsCandidates(family wire.Format) bool {
 	return family == wire.Chat || family == wire.Gemini || family == wire.GeminiStream
 }
 
-func translateCandidates(encodedWire, target wire.Format, doc oif.Document, route string, showReasoning bool, completion *wire.Completion) ([]byte, error) {
+func translateCandidates(encodedWire, target wire.Format, doc oif.Document, route string, showReasoning bool, completion *wire.Completion, replay ReasoningReplay) ([]byte, error) {
 	if !doc.Valid() {
 		return nil, nil
 	}
@@ -51,6 +51,7 @@ func translateCandidates(encodedWire, target wire.Format, doc oif.Document, rout
 			if err != nil {
 				return nil, err
 			}
+			projectTurn(candidate, encodedWire, target, candidates.Elem(i), replay, showReasoning)
 			choices = append(choices, renderChatCandidate(candidate, index, showReasoning))
 		}
 		return renderChatCandidates(id, route, completion.Usage, choices), nil
@@ -61,6 +62,7 @@ func translateCandidates(encodedWire, target wire.Format, doc oif.Document, rout
 		if err != nil {
 			return nil, err
 		}
+		projectTurn(candidate, encodedWire, target, candidates.Elem(i), replay, showReasoning)
 		out = append(out, renderGeminiCandidate(candidate, index, showReasoning))
 	}
 	return renderGeminiCandidates(id, route, completion.Usage, out), nil
@@ -111,7 +113,7 @@ func decodeChatCandidateValue(choice oif.Value, position int) (*wire.Completion,
 		}
 		c.Refusal = text
 	}
-	c.ReasoningText, _ = wire.String(wire.Field(message, "reasoning_content"))
+	c.ReasoningText = wire.ChatReasoningText(message)
 	calls := wire.Field(message, "tool_calls")
 	if wire.Present(calls) {
 		if calls.Kind() != oif.Array {
@@ -164,6 +166,7 @@ func validateTranslatedToolCalls(c *wire.Completion) error {
 }
 
 type candidateStream struct {
+	replay          ReasoningReplay
 	source, target  wire.Format
 	route, id       string
 	limit, retained int
@@ -181,6 +184,7 @@ func (m *candidateStream) child(index int) *streamTranslator {
 	emitter := newStreamEmitter(m.target, m.route, false, m.emit, m.showReasoning, index, true)
 	t := newStreamTranslatorWithEmitter(m.source, m.target, m.limit, m.showReasoning, emitter)
 	t.retained = &m.retained
+	t.turn = newTurnStream(m.replay, false)
 	m.children[index] = t
 	m.retained += 128
 	return t

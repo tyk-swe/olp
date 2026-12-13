@@ -201,7 +201,7 @@ func (s *Service) cacheFingerprint(c *State, x Request, subject cacheSubject, pr
 	includeUsage := x.Mode == "streaming" && x.Family == wire.Chat && x.Parsed.IncludeUsage
 	reasoningVisibility := protocols.ReasoningVisibility(x.Family, x.Parsed)
 	routeRaw := fc.routeJSON(x.Route)
-	fingerprint, _ := json.Marshal([]any{x.Route.RevisionID, routeRaw, entries, subject.provider.RevisionID, subject.attempt.TargetID, x.Surface, x.Family, dialect, x.Named.ID, x.Named.RevisionID, x.Named.Slug, x.Mode, x.cachedProviderHeaders(), x.Query, x.cachedEncoding(), includeUsage, reasoningVisibility})
+	fingerprint, _ := json.Marshal([]any{x.Route.RevisionID, routeRaw, entries, subject.provider.RevisionID, subject.attempt.TargetID, x.Surface, x.Family, dialect, x.Named.ID, x.Named.RevisionID, x.Named.Slug, x.Mode, x.cachedProviderHeaders(), x.Query, x.cachedEncoding(), includeUsage, reasoningVisibility, protocols.ReplayPrefix})
 	if c.policy.Mode != "semantic" {
 		return fingerprint, true
 	}

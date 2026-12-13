@@ -16,6 +16,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/guardrail"
 	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/operations/registry"
+	"github.com/tyk-swe/olp/internal/domain/protocols"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/gateway/events"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
@@ -131,7 +132,7 @@ func (s *Service) Initialize(x Request) (*State, *fault.Error) {
 			return c, nil
 		}
 	}
-	if cacheRetentionRequested(doc) || c.bypassNonSingleCacheCandidate(x, doc) {
+	if protocols.HasReasoningHistory(doc, x.Family) || cacheRetentionRequested(doc) || c.bypassNonSingleCacheCandidate(x, doc) {
 		return c, nil
 	}
 	// Retained Responses defaults to store=true. Require explicit stateless
@@ -237,6 +238,14 @@ func (s *Service) Admit(ctx context.Context, c *State, x Request, authority *key
 }
 
 func hexDigest(b []byte) string { sum := sha256.Sum256(b); return hex.EncodeToString(sum[:]) }
+
+func (c *State) Discard() {
+	if c != nil && c.result == "miss" {
+		c.result = "bypass"
+		c.frames = nil
+		c.body = nil
+	}
+}
 
 func (c *State) CaptureFrame(frame []byte) {
 	if c == nil || c.result != "miss" || c.controls.NoStore {

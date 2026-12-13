@@ -5,14 +5,15 @@ import (
 	"log/slog"
 	"time"
 
-	"github.com/tyk-swe/olp/internal/code/carrier"
 	codecloak "github.com/tyk-swe/olp/internal/code/cloak"
 	"github.com/tyk-swe/olp/internal/connectors/transport"
 	"github.com/tyk-swe/olp/internal/gateway/code/research"
 	"github.com/tyk-swe/olp/internal/gateway/events"
 	"github.com/tyk-swe/olp/internal/gateway/ingress"
 	"github.com/tyk-swe/olp/internal/gateway/quota"
+	"github.com/tyk-swe/olp/internal/gateway/reasoning"
 	"github.com/tyk-swe/olp/internal/platform/egress"
+	"github.com/tyk-swe/olp/internal/platform/telemetry"
 	"github.com/tyk-swe/olp/internal/release"
 	"github.com/tyk-swe/olp/internal/usage/signals"
 )
@@ -34,7 +35,8 @@ type Services struct {
 }
 
 type Dependencies struct {
-	Digester carrier.Digester
+	Digester reasoning.Digester
+	Business *telemetry.BusinessMetrics
 	Services
 	Runtime       Runtime
 	Sink          events.Sink
@@ -49,7 +51,8 @@ type Dependencies struct {
 }
 
 type Forwarder struct {
-	digester        carrier.Digester
+	digester        reasoning.Digester
+	business        *telemetry.BusinessMetrics
 	status          StatusReader
 	admitter        Admitter
 	observer        Observer
@@ -100,8 +103,8 @@ func New(deps Dependencies) *Forwarder {
 		pool = egress.NewScopedTransportPool(*deps.Egress, defaultTransportPoolCapacity)
 	}
 	return &Forwarder{
-		digester: deps.Digester,
-		status:   services.Ledger, admitter: services.Ledger, observer: services.Ledger, paidLedger: services.Ledger,
+		digester: deps.Digester, business: deps.Business,
+		status: services.Ledger, admitter: services.Ledger, observer: services.Ledger, paidLedger: services.Ledger,
 		authorizer: services.Authorizer,
 		researchHandler: research.New(research.Dependencies{
 			Ledger: services.Research, Authorizer: services.ResearchAuth,

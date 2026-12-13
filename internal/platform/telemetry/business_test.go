@@ -68,6 +68,7 @@ func TestBusinessMetricsExposeLintCleanFamilies(t *testing.T) {
 	metrics.OutputRate(labels, 6, 0.5)
 	metrics.Guardrail(labels, "input", "block", "matched", 12)
 	metrics.Cache("chat", "miss", 128, true)
+	metrics.ReasoningDropped("chat", "mismatch")
 
 	registry := prometheus.NewPedanticRegistry()
 	registry.MustRegister(metrics)
@@ -89,7 +90,7 @@ func TestBusinessMetricsExposeLintCleanFamilies(t *testing.T) {
 	for _, family := range []string{
 		"olp_tokens_total", "olp_cost_total", "olp_time_to_first_token_seconds", "olp_output_tokens_per_second",
 		"olp_guardrail_decisions_total", "olp_guardrail_duration_seconds",
-		"olp_cache_requests_total", "olp_cache_bytes_stored_total", "olp_cache_errors_total",
+		"olp_cache_requests_total", "olp_cache_bytes_stored_total", "olp_cache_errors_total", "olp_reasoning_state_dropped_total",
 	} {
 		text, present := help[family]
 		if !present {

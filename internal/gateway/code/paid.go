@@ -24,6 +24,7 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/events"
 	"github.com/tyk-swe/olp/internal/gateway/ingress"
 	"github.com/tyk-swe/olp/internal/gateway/quota"
+	"github.com/tyk-swe/olp/internal/gateway/reasoning"
 	"github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/limits"
 	"github.com/tyk-swe/olp/internal/limits/admission"
@@ -259,7 +260,12 @@ func (f *Forwarder) reservePaidCaps(ctx context.Context, owners []quota.CappedOw
 
 func (a *paidAttempt) execute(w http.ResponseWriter, req codeRequest) error {
 	ctx := req.r.Context()
-	body, rewritten, err := a.requestBody(req)
+	body, stripped, err := a.requestBody(req)
+	rewritten := stripped || a.model != a.publicModel
+	if stripped {
+		w.Header().Set(reasoning.Header, "dropped")
+		a.forwarder.business.ReasoningDropped(a.route.Slug, "incompatible")
+	}
 	if err != nil {
 		return err
 	}
@@ -305,7 +311,7 @@ func (a *paidAttempt) requestBody(req codeRequest) ([]byte, bool, error) {
 		return nil, false, code.Refuse(400, "code_body_invalid")
 	case a.model != a.publicModel:
 		body, rewriteErr := codewire.RewriteRequestModel(source, a.publicModel, a.model)
-		return body, true, rewriteErr
+		return body, stripped, rewriteErr
 	case stripped:
 		return source, true, nil
 	default:

@@ -14,6 +14,7 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/guardeval"
 	"github.com/tyk-swe/olp/internal/gateway/health"
 	"github.com/tyk-swe/olp/internal/gateway/quota"
+	"github.com/tyk-swe/olp/internal/gateway/reasoning"
 	"github.com/tyk-swe/olp/internal/gateway/refs"
 	"github.com/tyk-swe/olp/internal/gateway/respcache"
 	"github.com/tyk-swe/olp/internal/gateway/workflow"
@@ -46,6 +47,7 @@ type Accounting struct {
 	firstStep     *modelStepAccounting
 	deferred      *events.Deferred
 	capture       *capture.Collector
+	reasoning     *reasoning.Session
 	cache         *respcache.State
 	guard         guardeval.State
 }
@@ -69,6 +71,9 @@ func (s *Settlement) Finish(x *Run, out *Outcome, status int) {
 func (s *Settlement) finishContext(ctx context.Context, x *Run, out *Outcome, status int) {
 	x.Accounting.recordOnce.Do(func() {
 		completedAt := s.Now()
+		if x.Accounting.reasoning.Private() {
+			x.Accounting.cache.Discard()
+		}
 		if out != nil {
 			s.cache.Store(x.Accounting.cache, x.OperationName(), x.Accounting.facts, out.Completion, out.Err, status)
 		}

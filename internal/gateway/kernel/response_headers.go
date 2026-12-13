@@ -55,6 +55,10 @@ func (x *Run) metadataHeaders(l *fault.HeaderList, text []byte, streamed bool) [
 // A key that limits nothing, a request that was admitted without a reservation,
 // and a surface with no rate-limit headers add none.
 func (x *Run) ResponseHeaders(h http.Header, streamed bool) {
+	x.Accounting.reasoning.Headers(h)
+	if x.Accounting.reasoning.Private() {
+		x.Accounting.cache.Discard()
+	}
 	x.Accounting.cache.Headers(h)
 	x.guardrailHeaders(h, streamed, false)
 	surface, state := x.Identity.clientSurface(), x.Accounting.lease.RateState()

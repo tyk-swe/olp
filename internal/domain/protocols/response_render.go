@@ -2,11 +2,15 @@ package protocols
 
 import (
 	"encoding/json"
+	"strconv"
 
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 )
 
 type (
+	chatReplay struct {
+		State string `json:"reasoning_state"`
+	}
 	chatToolFunction struct {
 		Arguments string `json:"arguments"`
 		Name      string `json:"name"`
@@ -18,6 +22,7 @@ type (
 	}
 	renderChatMsg struct {
 		Content          string         `json:"content"`
+		OLP              *chatReplay    `json:"olp,omitempty"`
 		ReasoningContent string         `json:"reasoning_content,omitempty"`
 		Refusal          string         `json:"refusal,omitempty"`
 		Role             string         `json:"role"`
@@ -117,8 +122,9 @@ type (
 		Usage        *renderAnthUsage `json:"usage,omitempty"`
 	}
 	renderGemText struct {
-		Text    string `json:"text"`
-		Thought bool   `json:"thought,omitempty"`
+		Signature string `json:"thoughtSignature,omitempty"`
+		Text      string `json:"text"`
+		Thought   bool   `json:"thought,omitempty"`
 	}
 	renderGemContent struct {
 		Parts []any  `json:"parts"`
@@ -126,7 +132,7 @@ type (
 	}
 	renderGemCand struct {
 		Content      renderGemContent `json:"content"`
-		FinishReason string           `json:"finishReason"`
+		FinishReason string           `json:"finishReason,omitempty"`
 		Index        int              `json:"index"`
 	}
 	renderGemUsage struct {
@@ -153,9 +159,9 @@ func renderCompletion(c *wire.Completion, family wire.Format, route string, show
 	case wire.Chat:
 		return renderChatCompletion(c, id, route, showReasoning)
 	case wire.Responses:
-		return renderResponsesCompletion(c, id, route)
+		return renderResponsesCompletion(c, id, route, showReasoning)
 	case wire.Anthropic:
-		return renderAnthropicCompletion(c, id, route)
+		return renderAnthropicCompletion(c, id, route, showReasoning)
 	default:
 		return renderGeminiCompletion(c, id, route, showReasoning)
 	}
@@ -179,6 +185,9 @@ func renderChatCandidates(id, route string, usage *wire.Usage, choices []renderC
 
 func renderChatCandidate(c *wire.Completion, index int, showReasoning bool) renderChatChoice {
 	msg := renderChatMsg{Content: c.OutputText, Refusal: c.Refusal, Role: "assistant"}
+	if c.ReasoningState != "" {
+		msg.OLP = &chatReplay{State: c.ReasoningState}
+	}
 	if showReasoning {
 		msg.ReasoningContent = c.ReasoningText
 	}
@@ -196,33 +205,74 @@ func renderChatCandidate(c *wire.Completion, index int, showReasoning bool) rend
 	return renderChatChoice{FinishReason: c.FinishReason, Index: index, Message: msg}
 }
 
-func renderResponsesCompletion(c *wire.Completion, id, route string) []byte {
-	output := make([]any, 0, len(c.ToolCalls)+1)
-	if c.OutputText != "" || c.Refusal != "" {
-		content := make([]any, 0, 2)
-		if c.OutputText != "" {
-			content = append(content, renderRespTextPart{Text: c.OutputText, Type: "output_text"})
-		}
-		if c.Refusal != "" {
-			content = append(content, renderRespRefusalPart{Refusal: c.Refusal, Type: "refusal"})
-		}
-		output = append(output, renderRespMsgItem{
-			Content: content,
-			ID:      "msg_" + id,
-			Role:    "assistant",
-			Status:  "completed",
-			Type:    "message",
-		})
+func outputParts(c *wire.Completion, show bool) []wire.OutputPart {
+	if len(c.OutputParts) > 0 && show {
+		return c.OutputParts
 	}
-	for _, t := range c.ToolCalls {
-		output = append(output, renderRespFnCallItem{
-			Arguments: t.Arguments,
-			CallID:    t.ID,
-			ID:        "fc_" + t.ID,
-			Name:      t.Name,
-			Status:    "completed",
-			Type:      "function_call",
-		})
+	parts := make([]wire.OutputPart, 0, len(c.ToolCalls)+2)
+	if len(c.OutputParts) > 0 {
+		for _, p := range c.OutputParts {
+			if p.Kind != wire.Reasoning {
+				parts = append(parts, p)
+			}
+		}
+		return parts
+	}
+	if show && c.ReasoningText != "" {
+		parts = append(parts, wire.OutputPart{Kind: wire.Reasoning, Text: c.ReasoningText})
+	}
+	if c.OutputText != "" {
+		parts = append(parts, wire.OutputPart{Kind: wire.Answer, Text: c.OutputText})
+	}
+	for i := range c.ToolCalls {
+		parts = append(parts, wire.OutputPart{Kind: wire.Function, Call: i})
+	}
+	return parts
+}
+
+func indexedID(prefix, id string, index int) string {
+	if index == 0 {
+		return prefix + id
+	}
+	return prefix + id + "_" + strconv.Itoa(index)
+}
+
+func reasoningItem(id, text, state string) Object {
+	summary := []Object{}
+	if text != "" {
+		summary = append(summary, Object{"type": raw("summary_text"), "text": raw(text)})
+	}
+	item := Object{"type": raw("reasoning"), "id": raw(id), "summary": raw(summary)}
+	if state != "" {
+		item["encrypted_content"] = raw(state)
+	}
+	return item
+}
+
+func thinkingBlock(text, state string) Object {
+	return Object{"type": raw("thinking"), "thinking": raw(text), "signature": raw(state)}
+}
+
+func renderResponsesCompletion(c *wire.Completion, id, route string, show bool) []byte {
+	output := make([]any, 0, len(c.ToolCalls)+2)
+	state := c.ReasoningState
+	for _, p := range outputParts(c, show) {
+		switch p.Kind {
+		case wire.Reasoning:
+			output = append(output, reasoningItem(indexedID("rs_", id, len(output)), p.Text, state))
+			state = ""
+		case wire.Answer:
+			output = append(output, renderRespMsgItem{Content: []any{renderRespTextPart{Text: p.Text, Type: "output_text"}}, ID: indexedID("msg_", id, len(output)), Role: "assistant", Status: "completed", Type: "message"})
+		case wire.Function:
+			t := c.ToolCalls[p.Call]
+			output = append(output, renderRespFnCallItem{Arguments: t.Arguments, CallID: t.ID, ID: "fc_" + t.ID, Name: t.Name, Status: "completed", Type: "function_call"})
+		}
+	}
+	if c.Refusal != "" {
+		output = append(output, renderRespMsgItem{Content: []any{renderRespRefusalPart{Refusal: c.Refusal, Type: "refusal"}}, ID: indexedID("msg_", id, len(output)), Role: "assistant", Status: "completed", Type: "message"})
+	}
+	if state != "" {
+		output = append(output, reasoningItem(indexedID("rs_", id, len(output)), "", state))
 	}
 	status, incomplete := toResponsesStatus(c.FinishReason)
 	out := renderRespOut{
@@ -249,13 +299,26 @@ func toResponsesStatus(finishReason string) (string, *renderRespIncomplete) {
 	return "incomplete", &renderRespIncomplete{Reason: reason}
 }
 
-func renderAnthropicCompletion(c *wire.Completion, id, route string) []byte {
-	content := make([]any, 0, len(c.ToolCalls)+1)
-	if text := c.OutputText + c.Refusal; text != "" {
-		content = append(content, anthTextPart{Text: text, Type: "text"})
+func renderAnthropicCompletion(c *wire.Completion, id, route string, show bool) []byte {
+	content := make([]any, 0, len(c.ToolCalls)+2)
+	state := c.ReasoningState
+	for _, p := range outputParts(c, show) {
+		switch p.Kind {
+		case wire.Reasoning:
+			content = append(content, thinkingBlock(p.Text, state))
+			state = ""
+		case wire.Answer:
+			content = append(content, anthTextPart{Text: p.Text, Type: "text"})
+		case wire.Function:
+			t := c.ToolCalls[p.Call]
+			content = append(content, anthToolUse{ID: t.ID, Input: json.RawMessage(t.Arguments), Name: t.Name, Type: "tool_use"})
+		}
 	}
-	for _, t := range c.ToolCalls {
-		content = append(content, anthToolUse{ID: t.ID, Input: json.RawMessage(t.Arguments), Name: t.Name, Type: "tool_use"})
+	if c.Refusal != "" {
+		content = append(content, anthTextPart{Text: c.Refusal, Type: "text"})
+	}
+	if state != "" {
+		content = append(content, thinkingBlock("", state))
 	}
 	out := renderAnthOut{
 		Content:    content,
@@ -307,14 +370,20 @@ func renderGeminiCandidates(id, route string, usage *wire.Usage, candidates []re
 
 func renderGeminiCandidate(c *wire.Completion, index int, showReasoning bool) renderGemCand {
 	parts := make([]any, 0, len(c.ToolCalls)+2)
-	if showReasoning && c.ReasoningText != "" {
-		parts = append(parts, renderGemText{Text: c.ReasoningText, Thought: true})
+	for _, p := range outputParts(c, showReasoning) {
+		switch p.Kind {
+		case wire.Answer, wire.Reasoning:
+			parts = append(parts, renderGemText{Text: p.Text, Thought: p.Kind == wire.Reasoning})
+		case wire.Function:
+			t := c.ToolCalls[p.Call]
+			parts = append(parts, gemFnCallPart{FunctionCall: gemFnCallVal{Args: json.RawMessage(t.Arguments), ID: t.ID, Name: t.Name}})
+		}
 	}
-	if text := c.OutputText + c.Refusal; text != "" {
-		parts = append(parts, renderGemText{Text: text})
+	if c.Refusal != "" {
+		parts = append(parts, renderGemText{Text: c.Refusal})
 	}
-	for _, t := range c.ToolCalls {
-		parts = append(parts, gemFnCallPart{FunctionCall: gemFnCallVal{Args: json.RawMessage(t.Arguments), ID: t.ID, Name: t.Name}})
+	if c.ReasoningState != "" {
+		parts = append(parts, renderGemText{Thought: true, Signature: c.ReasoningState})
 	}
 	return renderGemCand{
 		Content:      renderGemContent{Parts: parts, Role: "model"},

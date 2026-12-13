@@ -131,6 +131,10 @@ func (x *requestPreparation) buildProvider(provider *routing.Provider, targetID,
 }
 
 func (x *requestPreparation) buildStrict(targetID, model string) (preparedProvider, error) {
+	request := x.model.generation.parsed
+	if _, changed, err := protocols.StripReplay(request.OIF().Document(), request.Family); err != nil || changed {
+		return preparedProvider{}, &oif.Incompatibility{Code: "state_carrier", Requirement: "native_history", Message: "Remove translated reasoning state before using a strict route."}
+	}
 	template, _ := x.snapshot.InteractionTemplate(x.route.Slug, targetID)
 	if template == nil {
 		return preparedProvider{}, &oif.Incompatibility{Code: "target_capability", Requirement: "compiled_interaction", Message: "The selected target has no compiled strict interaction contract."}
@@ -330,7 +334,7 @@ func (x *requestPreparation) prepareTransformed(provider *routing.Provider, cfg 
 	if err == nil && x.route != nil && x.route.PromptCache != nil {
 		invocation, err = invoke.ApplyPromptCache(invocation, cfg, x.route.PromptCache, respcache.PromptKey(x.route, x.project, x.caller.keyID, x.caller.attribution))
 	}
-	if err != nil || invocation.Wire != wire.Responses || x.caller.authority.Policy.AllowProviderState {
+	if err != nil || invocation.Wire != wire.Responses || x.caller.authority.Policy.AllowProviderState && x.model.generation.parsed.Family == wire.Responses {
 		return invocation, err
 	}
 	native, err := wire.NewRequest(invocation.Wire, x.model.generation.parsed.Route, x.model.generation.parsed.Stream, invocation.Prepared.Document())
@@ -341,7 +345,7 @@ func (x *requestPreparation) prepareTransformed(provider *routing.Provider, cfg 
 	if err != nil {
 		return invoke.Invocation{}, err
 	}
-	prepared, err := oif.PrepareDestination(invocation.Prepared.Request(), invocation.Prepared.Descriptor(), native.OIF().Document(), oif.ExplicitTransform, "API key forbids provider retention")
+	prepared, err := oif.PrepareDestination(invocation.Prepared.Request(), invocation.Prepared.Descriptor(), native.OIF().Document(), oif.ExplicitTransform, "stateless Responses invocation")
 	if err != nil {
 		return invoke.Invocation{}, err
 	}

@@ -30,13 +30,18 @@ func (run attemptRun) prepare() (attemptPlan, *attemptEnd) {
 	if err != nil {
 		return attemptPlan{}, ended(ClassProtocol, nil)
 	}
-	x.Accounting.guard.Input = prepared.guardrailSegments
-	reader := invoke.NewResponseReader(prepared.config, prepared.wire, x.model.generation.parsed.Stream, int(s.Config.MaxEventBytes), s.Config.MaxResponseBytes)
-	responseRequest, err := wire.NewRequest(prepared.wire, x.model.generation.parsed.Route, reader.Streaming(), prepared.document)
+	document, session, err := run.reasoning(prepared)
 	if err != nil {
 		return attemptPlan{}, ended(ClassProtocol, nil)
 	}
-	codec := protocols.PrepareResponse(responseRequest, x.model.generation.parsed, x.Plan.named().Slug, protocols.EmbeddingEncoding(x.model.generation.parsed, nil))
+	x.Accounting.reasoning = session
+	x.Accounting.guard.Input = prepared.guardrailSegments
+	reader := invoke.NewResponseReader(prepared.config, prepared.wire, x.model.generation.parsed.Stream, int(s.Config.MaxEventBytes), s.Config.MaxResponseBytes)
+	responseRequest, err := wire.NewRequest(prepared.wire, x.model.generation.parsed.Route, reader.Streaming(), document)
+	if err != nil {
+		return attemptPlan{}, ended(ClassProtocol, nil)
+	}
+	codec := protocols.PrepareResponse(responseRequest, x.model.generation.parsed, x.Plan.named().Slug, protocols.EmbeddingEncoding(x.model.generation.parsed, nil)).WithReplay(session.Replay())
 	deadline, _ := run.ctx.Deadline()
 	remaining := time.Until(deadline)
 	if remaining <= 0 {
@@ -46,7 +51,7 @@ func (run attemptRun) prepare() (attemptPlan, *attemptEnd) {
 	firstByte := time.AfterFunc(min(a.Timeout, remaining), func() { state.reason.CompareAndSwap(0, 1); cancel() })
 	return attemptPlan{
 		config: prepared.config, format: prepared.wire, contract: prepared.plan, reader: reader, codec: codec,
-		body:    prepared.config.WrapRequest(prepared.document.Bytes(), a.UpstreamModel),
+		body:    prepared.config.WrapRequest(document.Bytes(), a.UpstreamModel),
 		sending: sending, cancel: cancel, firstByte: firstByte,
 	}, nil
 }
