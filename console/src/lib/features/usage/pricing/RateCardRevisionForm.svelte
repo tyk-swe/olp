@@ -63,6 +63,8 @@
       <div class="form-grid">
         <SelectField
           label="Provider kind"
+          error={fieldErrors[`providerKind-${index}`]}
+          required
           options={kinds.map((option) => ({ value: option.kind, label: option.label }))}
           disabled={!canEdit}
           bind:value={row.providerKind}
