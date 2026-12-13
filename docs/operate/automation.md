@@ -11,9 +11,10 @@ contract as the console and other API clients.
 
 ## Connect the CLI
 
-Create a [management token](../use/access.md#management-tokens-and-provisioning)
-with only the scopes and projects the automation needs. Mount it in a private
-file:
+As an owner, open **Identity**, select **Management tokens** and choose
+**New token**. Grant only the [scopes and projects](../use/access.md#management-tokens-and-provisioning)
+the automation needs. The commands below use `read`. Mount the one-time
+secret in a private file and point the CLI at the management origin.
 
 ```sh
 export OLP_MANAGEMENT_URL=https://olp.example.com
@@ -29,17 +30,12 @@ Credentials are never passed as arguments or printed in errors.
 
 ### Generated commands
 
-Generated commands are organized into 40 contract groups matching the tags in
-`management/operations.gen.json` (including `api-keys`, `providers`, `routes`,
-`usage`, `configuration`, `guardrails`, `budgets`, `budget-groups`, `pricing`,
-`export-sinks`, `notifications`, `mcp-servers`, `agents`, `code-mode`,
-`projects`, `organizations`, `users`, `access`, `audit`, `observability`,
-`settings` and `runtime`), plus `olp api` which accepts any machine-admitted
-contract operation ID directly. Two short group aliases are built in. `keys`
-aliases `api-keys`, and `config` aliases `configuration` for `olp config help`
-while running the local `export`, `plan` and `apply` promotion workflow rather
-than raw endpoints (call `olp configuration` or `olp api` to invoke raw
-configuration endpoints directly).
+Use `olp api help` to see which operations the installed binary exposes.
+The [generated operation list](../../management/operations.gen.json) records
+each command's group, operation ID, path, parameters and required scopes.
+For example, `olp providers help` lists provider commands. `keys` is short for
+`api-keys`. The `olp config` commands run the saved-plan promotion workflow.
+Use `olp configuration` or `olp api` to call its underlying HTTP operations.
 
 `olp GROUP help` lists commands, operation IDs, methods and paths in that
 group. `olp api help` lists all machine-admitted operations with JSON or empty
@@ -129,8 +125,10 @@ codes are `already_exists`, `authentication_required`, `etag_mismatch`,
 The JSON never includes server descriptions, credentials, or request values.
 
 A `transport` error does not say whether a write committed. The CLI does not
-resend a write after losing its response. If your script explicitly retries the
-same write, reuse the original idempotency key and payload.
+resend a write after losing its response. A contended management write can
+return HTTP 503 with `Retry-After`. The structured error format reports
+the status and may omit the specific server code. If your script retries a
+write, reuse the original idempotency key, payload and preconditions.
 
 This setting does not change help, successful stdout or success ETags. It does
 not apply to server commands, `olp config` promotion workflows, `olp client-env`,
@@ -143,6 +141,39 @@ atomically. Use `routes create-draft` and `routes update-draft` for editable
 console drafts. Published updates require the observed published ETag and an
 Idempotency-Key, retaining the current routing policy and preserving
 independent drafts.
+
+To inspect the published route from [Getting Started](../getting-started.md)
+without sending a provider request, save this example as `preview.json`.
+The published endpoint nests the route or native request under `operation`.
+The draft endpoint takes an operation name and a separate request field.
+
+```json
+{
+  "operation": {
+    "operation": "generation",
+    "request": {
+      "model": "assistant",
+      "input": "Hello",
+      "store": false,
+      "max_output_tokens": 64
+    }
+  },
+  "surface": "openai",
+  "mode": "unary",
+  "dialect": "openai-responses",
+  "seed": "example"
+}
+```
+
+```sh
+olp api simulate_routing --body-file preview.json |
+  jq '.[] | {attempt, eligible, reason, requested_output_tokens}'
+```
+
+For the quickstart route, expect an eligible attempt with
+`requested_output_tokens` set to 64. A numbered attempt identifies a
+planned dispatch. A shadow target can be eligible without a number. See [routing previews](../use/routing.md#explain-and-observe)
+for the effect of selectors, fallbacks and token estimates.
 
 ### Provider and credential-slot lifecycle
 
@@ -170,6 +201,8 @@ while a missing transition remains a conflict and never authorizes adopting an
 unrelated edit.
 
 ### Usage export
+
+Grant the management token `usage` and set the UTC interval you want to inspect.
 
 ```sh
 olp usage summary --query start=2026-10-01T00:00:00Z \
@@ -230,7 +263,15 @@ Promotion artifacts never export API keys, users, tokens, usage, audit rows, med
 
 For `code` sections, enroll or configure destination providers first and bind exported references to destination UUIDs through `code_bindings` (`credentials`, `users`, `api_keys`). Subscription principals come from enrolled destination credentials, paid credentials and limits must match the destination's live slot configuration, and pools and budgets match by same-project artifact reference, deterministic UUIDv5 identity, or unique natural match.
 
-Export from the source, then plan and apply against the destination with the CLI:
+Apply commits all sections, audit and replay together. It advances authority
+at most once and publishes at most one generation for serving changes. Staging
+provider or route drafts alone leaves live traffic unchanged. When comparing
+routes, OLP treats an omitted operation list as `generation`, ignores repeated
+operations and compares provider names case-insensitively. An equivalent
+draft needs no new write.
+
+Export from the source, then plan and apply against the destination with the CLI.
+Only include binding files the artifact needs.
 
 ```sh
 olp config export --output configuration.json
@@ -275,7 +316,10 @@ still prevents replay.
 
 ## Configure qualified clients
 
-`client-env` prints POSIX shell setup without embedding the gateway key:
+Run `olp client-env help` to list client names, formats and surfaces. The
+command validates the mounted key file and writes its absolute path into
+the generated setup. Keep that path accessible where the client runs.
+The generated setup reads the key at use time.
 
 ```sh
 olp client-env claude-code --url https://olp.example.com \
@@ -283,7 +327,7 @@ olp client-env claude-code --url https://olp.example.com \
 . ./client.sh
 ```
 
-Supported names are `openai`, `anthropic`, `gemini`, `claude-code`,
+Shell output supports `openai`, `anthropic`, `gemini`, `claude-code`,
 `gemini-cli` and `codex`. The shell reads the key file when sourced. Claude
 Code's background models use the requested route. Codex setup defines
 `olp_codex`, a wrapper that selects the custom Responses provider and disables
@@ -292,9 +336,10 @@ It does not change sandbox or permission settings. See
 [client compatibility](../use/clients.md) for release records and compatibility
 boundaries.
 
-Qualified framework setup supports `openai-agents`, `vercel`, `langchain` and
-`llamaindex`. These names default to JavaScript modules, with `--surface openai`,
-`anthropic` or `gemini` selecting the qualified constructor. Agents uses the
+Framework setup supports `openai-agents`, `vercel`, `langchain` and
+`llamaindex`. These names generate JavaScript modules. Select a constructor
+with `--surface openai`, `--surface anthropic` or `--surface gemini`.
+`openai-agents` accepts only `--surface openai`. Agents uses the
 OpenAI Responses surface with tracing disabled and `store: false`, so choose a
 route that supports those settings. Vercel uses Chat Completions for its OpenAI
 model. Native Anthropic and Google clients receive their required versioned
@@ -326,14 +371,23 @@ choice. Generated files never contain the key value.
 `olp code-setup` manages the local Codex CLI TOML configuration at
 `$CODEX_HOME/config.toml` (or `~/.codex/config.toml`, up to 4 MiB, which must
 be a regular file and never a symlink) against a published Code Mode route via
-`get_code_client_configuration`:
+`get_code_client_configuration`. Set `ROUTE_ID` to the published route UUID.
+Preview the change before writing to the local configuration.
 
 ```sh
-olp code-setup preview --route SLUG_OR_ID --gateway-url https://olp.example.com [--project ID] [--model MODEL]
-olp code-setup apply --route SLUG_OR_ID --gateway-url https://olp.example.com [--project ID] [--model MODEL] [--revision REVISION_ID]
-olp code-setup status
-olp code-setup detach
+olp code-setup preview --route "${ROUTE_ID:?}" --gateway-url https://olp.example.com
 ```
+
+Set `REVISION_ID` to the published revision UUID shown in the preview.
+
+```sh
+olp code-setup apply --route "${ROUTE_ID:?}" --gateway-url https://olp.example.com \
+  --revision "${REVISION_ID:?}"
+olp code-setup status
+```
+
+You can also specify a route slug and `--project ID`, or choose a model with
+`--model MODEL`. Use the same selection for preview and apply.
 
 `preview` fetches the published Codex TOML fragment, validates the merged
 configuration in memory without touching disk, and prints whether the file
@@ -343,7 +397,7 @@ atomically and stores a `# olp-code-setup ` state record containing the
 previous values so they can be restored later. Passing `--revision REVISION_ID`
 to `apply` fails if the published route revision changed since `preview`.
 `status` inspects the managed file and reports drift if any managed Codex
-setting was edited externally. `detach` verifies there is no unmanaged drift
+setting was edited externally. `olp code-setup detach` verifies there is no unmanaged drift
 and restores the prior settings, removing the file only when `code-setup`
 created it and no other settings remain. See [Code mode](../use/code-mode.md)
 for Code Mode route publication and adapter rules.
@@ -465,107 +519,20 @@ rerunning deployment.
 
 ## Terraform and OpenTofu
 
-The [OpenLLMProxy provider](https://github.com/tyk-swe/terraform-provider-openllmproxy)
-lives in a separate repository. Projects, providers, credential slots, routes,
-routing policies, guardrails, export sinks, keys, budget groups, notification
-destinations, notification rules and upstream MCP servers have live create,
-update, import and destroy qualification with Terraform 1.16.5 and OpenTofu
-1.13.1. All twelve resource types are represented. See
-[Qualification](../develop/qualification.md#operator-ecosystem) for remaining
-release-candidate checks and the historical evidence boundary.
+The [provider repository](https://github.com/tyk-swe/terraform-provider-openllmproxy)
+tracks a separate integration. Its [twelve-resource implementation](https://github.com/tyk-swe/terraform-provider-openllmproxy/pull/1)
+is under review. The acceptance results there apply to that change and
+its pinned OLP dependency. This repository's CI does not qualify the provider
+against the current management API.
 
-Connect with `OLP_MANAGEMENT_URL` and `OLP_MANAGEMENT_TOKEN_FILE`. The provider
-uses the generated management contract and reads the private token file for
-every operation. A token's creator role, project boundary and current scopes
-remain authoritative. Project resources require an installation-wide
-`manage_projects` token whose creator is an owner. Budget and notification
-resources use their ordinary `keys` or installation `settings` requirements,
-and the provider does not require configuration-promotion permissions.
+To evaluate that implementation, use the [build and acceptance instructions
+for the reviewed revision](https://github.com/tyk-swe/terraform-provider-openllmproxy/blob/772e773bfa6f036720617f3c4bf316b6c9b66d9f/README.md#development-and-qualification)
+with disposable services. It uses a local development override. Check the
+provider's pinned SDK against the server you intend to use before managing
+resources.
 
-Each resource manages its own UUID, JSON `definition` and observed ETag.
-Creation-only field changes require replacement, while updates use the API's
-declared mutable fields. Removing a nullable budget ceiling explicitly clears
-it. Equivalent fixed-scale monetary values keep the configured representation,
-avoiding repeated plans. Import discovers nonsecret creation fields from the
-current server response. An external edit after a reviewed plan's observed ETag
-refuses apply and requires a fresh review.
-
-Notification signing values use a separate write-only `secret` attribute, an
-ephemeral input and a positive `secret_version` change counter. Values are
-excluded from saved plans and state. The acceptance suite checks that boundary
-with both engines. The provider rejects credential values in the state-bearing
-`definition` field.
-
-Destroy is conditional. Dependent resources and retained accounting and
-delivery history return a conflict. Delete notification rules before their
-destination or budget group, and detach dependent resources before deleting a
-project. Successful conditional deletion retains its audit and idempotent
-replay, and deleting a signing destination removes its stored secret. See
-[access administration](../use/access.md) for these API boundaries.
-
-The provider repository documents source builds, development overrides,
-required disposable-service environment and its CI acceptance suite. Its OLP
-binary and SDK come from the same immutable dependency version. For
-installation-wide artifact promotion through GitHub Actions, use the separate
-[configuration-promotion workflow](#github-actions).
-
-API keys use `openllmproxy_key` and revoke on destroy, preserving retained
-accounting. Their mutable ceiling fields are projected from budget windows,
-separately from accrued spend. An optional absolute `secret_file` atomically
-captures the one-time key into an owner-only file, while state stores its path
-rather than its value. Changing that path replaces the key. Omit the option
-when importing existing metadata, since an existing key's secret cannot be
-recovered. The operator removes the local file after revocation. An output
-failure preserves the created UUID in state so the authority can be reconciled
-or destroyed.
-
-Providers manage draft configuration and validate write-only credential
-rotations before staging a new version. Normalized configuration defaults are
-projected to operator-selected fields. Credential slots use their own ETags and
-import with `PROVIDER_UUID/SLOT_UUID`, while creation uses the observed pool
-ETag. Deleting a draft slot preserves published bindings and immutable
-versions. Parent deletion follows only atomic transitions from the same
-client's slot writes, and foreign edits still refuse a saved destruction plan.
-See the provider README for the resource forms and partial-validation recovery
-behavior.
-
-`openllmproxy_route` publishes validated immutable revisions atomically,
-preserving independent console drafts and existing routing policy. Target
-refresh preserves chosen facts, and UUID import uses canonical provider-model
-references. Destroy retires the route and retains history and slug ownership. A
-project boundary change must use a new slug, and saved plans refuse external
-publications committed afterward.
-
-Routing-policy resources use `scope` and `scope_id`, accepting installation
-(nil UUID), API key, or route draft. Import uses `SCOPE/UUID`. Their
-definitions replace the complete policy, and removing a constraint returns it
-to the default. Destroy removes the explicit override while retaining a fresh
-ETag. The scoped API's settings, key or configuration authority remains
-required. Draft policy changes become live upon activation. Key and policy
-graphs coordinate only their own proven parent writes, while a foreign parent
-or policy edit still invalidates a saved plan.
-
-`openllmproxy_guardrail` manages project-scoped `builtin.regex` definitions,
-conditional immutable policy revisions, UUID import and retirement. Existing
-serving revisions stay pinned, and foreign saved plans are refused before
-dependent publication. Retained guardrail history can prevent project deletion.
-See [Named guardrails](../use/guardrails.md).
-
-`openllmproxy_sink` manages scoped HTTPS JSON exports of content-free durable
-facts. Its UUID import reconstructs nonsecret definitions, and its sensitive
-write-only signing input uses a change counter and ephemeral variables. Neither
-saved plans nor state contain signing values. Actual installation workers
-deliver stable event IDs with exact-byte signatures and bounded retries, and
-delivery counters do not change resource ETags. Destroy retires the destination
-and removes signing material while retaining identity and history. A saved plan
-refuses external edits. Project-owned history can prevent project deletion. See
-[Export sinks](observability.md#managed-export-sinks).
-
-`openllmproxy_mcp_server` conditionally certifies project-owned Streamable HTTP
-registrations into immutable, pinned tool catalogs. Its sensitive write-only
-bearer uses an ephemeral value and public change counter. UUID imports exclude
-authentication material, and reads never adopt live upstream drift. Updates
-repeat project authority and ETag checks after network certification outside
-database locks. Saved plans refuse foreign edits. Destroy removes the bearer
-and retains registration and revision history. See
-[Upstream MCP servers](../use/agents.md#upstream-mcp-servers).
+For installation-wide desired state with this checkout, use
+[configuration promotion](#configuration-promotion) or the
+[reusable workflow](#github-actions). For individual resources, use
+[generated management commands](#generated-commands) with their observed
+ETags and required idempotency keys.

@@ -1,15 +1,17 @@
 # Contributing
 
-Install Go 1.26.0 or newer, Node.js 22.22.2 or newer, and pnpm 10.26.0 or newer.
-Use the current stable Go and pnpm releases and the latest Node.js LTS release
-(selected by `.nvmrc`) for development. pnpm 10.26.0 is needed for the workspace's
-build-script permissions. Building and checking Go also needs a C compiler and
-linker plus glibc development headers. Running the development stack needs Docker
+Use the toolchain selected by [go.mod](go.mod) (Go 1.27.5), [`.nvmrc`](.nvmrc)
+(Node.js 26) and the [workspace package manager](package.json) (pnpm 12.23.0).
+The declared minimums are Go 1.26.0, Node.js 22.22.2 and pnpm 10.26.0.
+Go builds and checks also need a C compiler, linker and glibc development
+headers. Release platforms are native Linux amd64 and arm64. macOS and musl
+are unqualified.
+
+Run commands from the repository root. The development stack uses Docker
 Compose and Python 3. Dependency, end-to-end and image scripts use `jq` and
-`curl`, operational scripts need additional tools such as PostgreSQL 18 clients
-and OpenSSL, and the code-mode fixture qualification lanes (`make qualify-code`)
-need `bubblewrap`. Run commands from the repository root. Release platforms are
-native Linux amd64 and arm64. macOS and musl are unqualified.
+`curl`. [Backup and restore](docs/operate/operations.md#backup-and-restore)
+use PostgreSQL 19 clients for the bundled database. Code-mode fixture
+qualification also needs [the sandbox and pinned clients](docs/develop/qualification.md#code-mode-qualification).
 
 | Command | Purpose |
 | --- | --- |
@@ -56,7 +58,9 @@ CI runs `check-go`, `check-console`, `test-unit-go`,
 `contracts`, `helm`, `workflows`, `dependencies`, and `build`,
 each gated on the paths a change touches. The `ci-gate` job fails when any of
 them fails or is cancelled and accepts the ones that were skipped, so it is the
-single check to require on `main`. Helm, dependency, workflow, and release checks
+single check to require on `main`. For a Markdown-only PR outside `.github/`,
+the path filter skips the code jobs. Check links, examples and the documented
+workflow directly. Helm, dependency, workflow, and release checks
 run in CI rather than in the daily `make check`. Contract generation is reproducible.
 The fragments in `management/openapi/` are the source of the management
 contract. Update them alongside handlers and regenerate with `make api`, as
@@ -65,6 +69,10 @@ Never edit `management/management.json` or generated Go or TypeScript files by
 hand.
 
 ## Local development
+
+The [development stack](deploy/compose.dev.yaml) uses PostgreSQL 19 and two
+Valkey services. Before reusing a data volume created with an older PostgreSQL
+major version, see [installation and versions](docs/operate/operations.md#installation-and-versions).
 
 After `make setup` and `make dev`, open the console address that `make dev`
 prints, which is http://127.0.0.1:5173 in the primary checkout, and use

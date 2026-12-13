@@ -9,6 +9,12 @@ ordering, candidate splitting, threshold inference or cross-provider equivalence
 is performed. Evidence IDs identify the scoped fixture contracts rather than
 live model quality or every possible provider interaction.
 
+The [classification tests](classification_test.go) exercise the three
+dialects independently. `openai-moderation` checks that result categories
+correspond to the submitted inputs. `tei-classification` and `tei-scoring`
+check prediction and comparison counts. See [provider profiles](../../../../docs/use/providers.md#embeddings-rerank-classification-scoring-and-tokenization)
+for the wire endpoints.
+
 TEI shape rules come from the pinned revision
 [`29ccc53ba56c9b4f4de8f19a14858d527fab680d`](https://github.com/huggingface/text-embeddings-inference/blob/29ccc53ba56c9b4f4de8f19a14858d527fab680d/router/src/http/types.rs)
 and its

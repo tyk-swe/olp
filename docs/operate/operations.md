@@ -134,10 +134,18 @@ Separate upstream or probe failures from local admission or rollout regressions.
 
 ## Backup and restore
 
+Use the PostgreSQL clients matching the server, currently 19 for the bundled database. Check `pg_dump --version` before the maintenance window. [pg_dump](https://www.postgresql.org/docs/19/app-pgdump.html#PG-DUMP-NOTES) refuses a server with a newer major version. Run the scripts from the repository root with Bash and a private backup directory on encrypted storage.
+
 ### Create a backup
 
 1. Stop new inference admission and control writes, keep workers running, and wait for admitted work, pending acknowledgements, and stream lag to drain completely. Keep traffic fenced until the backup completes.
-2. On an encrypted volume with the PostgreSQL 18 client, `jq`, and GNU `sha256sum`, run `scripts/backup.sh` with `OLP_DATABASE_URL` and `OLP_BACKUP_TRAFFIC_QUIESCED=true`.
+2. Set `OLP_DATABASE_URL` to the source database. With `psql`, `pg_dump`, `jq` and GNU coreutils available, run the backup and keep the path it prints.
+
+```sh
+backup=$(OLP_BACKUP_TRAFFIC_QUIESCED=true ./scripts/backup.sh backups) &&
+  printf '%s\n' "$backup" &&
+  jq '{postgres, migrations, generation, accounting_drained}' "$backup.manifest.json"
+```
 
 The script requires a zero-backlog durable checkpoint no older than 30 seconds for every active metadata region. Keep each consumer running until it checkpoints after the last gateway in that region closes. A dedicated backup role needs `SELECT` on `olp.request_metadata_consumer_coverage`. `OLP_BACKUP_TRAFFIC_QUIESCED=true` is an operator assertion rather than a server admission fence, so verify load balancers, ingress rules, and all replicas independently because a fresh zero backlog alone does not prove quiescence.
 
@@ -147,7 +155,17 @@ The dump holds password hashes, session and API-key digests, and encrypted provi
 
 ### Restore a replacement
 
-Run `scripts/restore.sh BACKUP` using the dump path printed by `scripts/backup.sh`, with `OLP_RESTORE_DATABASE_URL` identifying an empty isolated database. The script requires PostgreSQL 18 client utilities (`psql`, `createdb`, `dropdb`, `pg_restore`, and `pg_dump`), `jq`, `sha256sum`, `python3`, and `openssl`. Put the database name in the URL path, such as `postgresql://host/replacement`. A `dbname` query parameter is rejected before database access because it would override the disposable staging database path, while other connection options remain supported. Set `OLP_RESTORE_VALKEY_ISOLATED=true`, point `OLP_VALKEY_URL` (or `OLP_VALKEY_URL_FILE`) at a separate empty Valkey service, and mount the original master-key and authentication HMAC files. `scripts/restore.sh` rejects an unset Valkey URL, defaults `OLP_MAINTENANCE_BIN` to `$repo_dir/.local/bin/olp`, and skips static console verification (`olp doctor --skip-console`) when `OLP_CONSOLE_DIR` is unset and no built console exists in the checkout, so set `OLP_MAINTENANCE_BIN` to the qualified binary path whenever the binary lives elsewhere.
+Set `OLP_RESTORE_DATABASE_URL` to an empty isolated database. Put the database name in the URL path, such as `postgresql://host/replacement`. A `dbname` query parameter would override the staging database path and is rejected. Restore also requires `createdb`, `dropdb`, `pg_restore`, `python3` and `openssl`.
+
+Mount the original master-key and authentication HMAC files. Point `OLP_VALKEY_URL` or `OLP_VALKEY_URL_FILE` at a separate empty Valkey service and verify its isolation before setting the flag below. Set `OLP_MAINTENANCE_BIN` if the qualified binary is outside `.local/bin/olp`. The script passes `--skip-console` to `olp doctor` when `OLP_CONSOLE_DIR` is unset and there is no built console in the checkout.
+
+Set `backup` to the dump path from the backup step. Keep the matching `.manifest.json` beside the dump.
+
+```sh
+OLP_RESTORE_VALKEY_ISOLATED=true ./scripts/restore.sh "${backup:?}"
+```
+
+On success the script prints `Restored and verified the installation, keys, migration history and runtime identity.`
 
 Use the migration owner for the restore connection. It requires `CREATE` on the replacement database and `CREATEDB` for the temporary staging database, and it owns the restored objects. The script restores into staging, verifies the manifest, checksum, migration history, installation identity, and local migration file hashes, runs the binary's migrations, and authenticates every encrypted record with `olp doctor`. Only after all checks succeed does one transaction recheck and populate the empty destination. Any failure drops staging and leaves the destination untouched.
 
@@ -164,7 +182,7 @@ Start the replacement with its original keys and isolated Valkey service, then c
 
 ### Recovery qualification
 
-For PostgreSQL point-in-time recovery, follow the managed service's tested PITR procedure or [continuous WAL archiving](https://www.postgresql.org/docs/18/continuous-archiving.html) with base backups, a restore target, and verified WAL continuity. Record the service's measured RPO and RTO because neither this repository nor a logical dump promises one. Fence traffic first, restore into an isolated replacement, preserve the installation identity and keyring, and attach an isolated Valkey service. Reconcile external provider and media outcomes and database or queue time skew before reopening budgeted traffic. See [queue durability](#queue-durability). Rehearse restores against an isolated replacement before relying on them.
+For PostgreSQL point-in-time recovery, follow the managed service's tested PITR procedure or [continuous WAL archiving](https://www.postgresql.org/docs/19/continuous-archiving.html) with base backups, a restore target, and verified WAL continuity. Record the service's measured RPO and RTO because neither this repository nor a logical dump promises one. Fence traffic first, restore into an isolated replacement, preserve the installation identity and keyring, and attach an isolated Valkey service. Reconcile external provider and media outcomes and database or queue time skew before reopening budgeted traffic. See [queue durability](#queue-durability). Rehearse restores against an isolated replacement before relying on them.
 
 ## Master-key rotation and recovery
 
@@ -175,6 +193,10 @@ For PostgreSQL point-in-time recovery, follow the managed service's tested PITR 
 5. Restart every process that decrypts credentials with the updated ring. Existing sessions and API keys preserve their HMAC identity, encrypted replays return their original responses, and rotation logs a metadata-only audit event.
 
 ## Installation and versions
+
+The Compose files now select PostgreSQL 19. Before starting with a volume from PostgreSQL 18 or earlier, plan a [PostgreSQL major upgrade](https://www.postgresql.org/docs/19/upgrading.html) or restore a verified backup into a new cluster. Changing the container image and running `olp migrate` cannot convert the PostgreSQL data directory.
+
+For installations predating [migration 0004](../../internal/platform/database/migrations/0004_runtime_generations.sql), follow the [coordinated upgrade](deployment.md#upgrade-an-existing-release). It moves authority and release counters out of `olp.installation`. Stop every old process before migration, including workers.
 
 Each installation begins from an empty PostgreSQL database and uses its own Valkey namespace. During 0.x, OLP makes no compatibility, upgrade, mixed-version, or rollback guarantees because any release may alter the management API, configuration, or storage schema and may require a fresh installation.
 

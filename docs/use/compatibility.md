@@ -28,8 +28,8 @@ Use a base URL ending in `/v1` for OpenAI SDK clients.
 | `POST /v1/completions` | generation | qualified | refused | refused | refused | refused | translated | reviewed / translated |
 | `POST /v1/decisions` | decision | qualified | refused | refused | refused | refused | refused | qualified |
 | `POST /v1/systemone` | decision | refused | refused | refused | refused | refused | refused | qualified |
-| `POST /v1/chat/completions` | generation | native | translated | translated | translated | translated | native | native |
-| `POST /v1/responses` | generation | native | translated | translated | translated | translated | native | native |
+| `POST /v1/chat/completions` | generation | native / translated | translated | translated | translated | translated | native / translated | native / translated |
+| `POST /v1/responses` | generation | native / translated | translated | translated | translated | translated | native / translated | native / translated |
 | `POST /v1/responses/input_tokens` | token_count | native | translated | translated | translated | translated | native | native |
 | `POST /v1/responses/compact` | generation | qualified | refused | refused | refused | refused | qualified | refused |
 | `POST /v1/embeddings` | embeddings | native | refused | translated | translated | translated | native | native |
@@ -53,6 +53,11 @@ Use a base URL ending in `/v1` for OpenAI SDK clients.
 | `/v1/conversations*`, `/v1/evals*` | retained resources | qualified | refused | refused | refused | refused | refused | refused |
 | `POST /v1/retrieval/{binding_id}/query` | retrieval | refused | refused | refused | qualified | qualified | refused | refused |
 | `POST /v1/guardrails/apply`, `POST /v1/delegations`, `POST /v1/traces`, `GET /v1/models*` | gateway | gateway | gateway | gateway | gateway | gateway | gateway | gateway |
+
+The profile selects the upstream generation dialect. For example, a
+Responses request can use a native Responses profile or a transformed route
+to a compatible Chat Completions profile. The latter requires a request the
+Chat target can represent. Send `store: false` for the [quickstart](../getting-started.md#make-the-first-request).
 
 - **Rerank**: Certified for Bedrock rerank models (`amazon.rerank-v1:0`, `cohere.rerank-v3-5:0`) and reviewed OpenAI-compatible vendors (Cohere `/v2/rerank`, Voyage, Jina, Together, Infinity). Only Voyage accepts `truncation`.
 - **Media**: Served natively by OpenAI, via cloud profiles on Gemini, Vertex AI, Bedrock (Titan/Stability images, Polly speech), and legacy Azure deployments, and via reviewed codecs on `openai_compatible` vendors (see [vendor media](media.md)).
@@ -103,7 +108,8 @@ Replace `{version}` with `v1` or `v1beta`; Decisions, Interactions, Live, manage
 | `/gemini/v1beta/agents*` (create, list, get, delete) | agent_resource | refused | refused | qualified | refused | refused | refused | refused |
 | `/gemini/v1beta/cachedContents*` | context_cache | refused | refused | qualified | refused | refused | refused | refused |
 
-- **Native Gemini embeddings**: Strict routes only (`gemini-generation` for `embedContent`, `gemini-batch-embeddings` for `batchEmbedContents`). Use `POST /v1/embeddings` on transformed routes for cross-provider embeddings.
+For **native Gemini embeddings**, inspect `supportedGenerationMethods` on the route returned by `GET /gemini/{version}/models`. A strict route advertises `embedContent` or `batchEmbedContents` only if an enabled, certified, non-shadow target supports that method. The methods can appear independently. Use [the matching profiles](providers.md#embeddings-rerank-classification-scoring-and-tokenization) for native requests or `POST /v1/embeddings` on transformed routes for cross-provider embeddings.
+
 - **Gemini Interactions, Live, and Context Caches**: Require `gemini-interactions`, `gemini-live`, and `gemini-generation` respectively; context caches and native files/batches require `allow_provider_state`.
 - **Gemini managed-agent resources (`/gemini/v1beta/agents`)**: Requires a **strict** route bound to `gemini-agents` (`agent_resource`), `allow_provider_state`, `X-OLP-Route`, and a stable `Idempotency-Key` (<= 128 bytes; reuse across retries). PATCH is excluded. Returns a gateway `agent_resource_...` ID for reads and deletes; `base_agent` accepts only an owned local ID. See [retained work recovery](../operate/operations.md#retained-work-and-evidence).
 
@@ -128,7 +134,7 @@ AWS Bedrock Runtime SDK clients target `{gateway}/bedrock` with the published OL
 
 ## Provider-retained state and batches
 
-Every retained provider resource (files, batches, stored Responses, fine-tuning jobs, vector stores, conversations, containers, evals, Anthropic skills, Gemini context caches and agents, Vertex tuning jobs) gets a gateway-owned ID pinned to its creation route revision, target, slot, and credential version. Follow-up calls route directly to that pinned credential with no failover (`provider_resource_credential_unavailable` if revoked), and foreign IDs appear as missing. Creation without a `model` field requires `X-OLP-Route`, and stateful APIs (`store`, `background`, `previous_response_id`, `/v1/responses/compact`, non-batch files, native Anthropic/Gemini/cloud batch and resource APIs) require key policy `allow_provider_state`.
+Every retained provider resource (files, batches, stored Responses, fine-tuning jobs, vector stores, conversations, containers, evals, Anthropic skills, Gemini context caches and agents, Vertex tuning jobs) gets a gateway-owned ID pinned to its creation route revision, target, slot, and credential version. Follow-up calls route directly to that pinned credential with no failover (`provider_resource_credential_unavailable` if revoked), and foreign IDs appear as missing. Creation without a `model` field requires `X-OLP-Route`, and stateful APIs (`store: true`, `background: true`, `previous_response_id`, `/v1/responses/compact`, non-batch files, native Anthropic/Gemini/cloud batch and resource APIs) require key policy `allow_provider_state`.
 
 ### Batch styles
 

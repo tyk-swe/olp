@@ -37,7 +37,8 @@ its public `client_id` provider option. Use the installed plugin digest as
 }
 ```
 
-Start grant enrollment on the provider and open the returned URL in a browser.
+Start [grant enrollment](../../../../../docs/use/plugins.md#grant-enrollment)
+with the provider draft ETag in `If-Match` and open the returned URL.
 The flow uses PKCE S256 and offline authorization. OLP does not run a local
 callback listener. After consent, copy the loopback callback URL even if the
 browser reports a connection error.
@@ -88,7 +89,7 @@ OpenCode Chat Completions reach this target over HTTP unary or SSE with one
 candidate. Requests translate through the shared Gemini codec, so text, images,
 documents and function tools follow the gateway's transformed-route rules.
 Request aliases require the independent model rewriting policy. WebSocket,
-public Gemini ingress, server tools and signed thought state are unsupported.
+public Gemini ingress and server tools remain unsupported.
 The gateway's Antigravity compatibility
 profile shapes the Cloud Code Assist envelope and rewrites recognized phrases
 that identify another coding client. The
@@ -97,17 +98,18 @@ client requested usage disclosure. Cancellation stops upstream work, and a
 partial response has unknown usage unless authoritative terminal counters were
 observed.
 
-Google's current Thinking guide says `generateContent` thought signatures can
-attach to any part, including function calls and final response parts, and must
-be retained for reasoning continuity. The current canonical projection cannot
-carry that state faithfully through Chat history. This target rejects signed or
-thought parts with `code_upstream_unsupported_state` rather than returning tools
-with missing state. Any authoritative terminal usage already observed still
-settles through the ledger, and the request is not replayed. Incoming
-unrepresentable state is refused before dispatch. A current model and live tool
-workflow that can complete this restricted path, or faithful signature support,
-remains a concrete qualification prerequisite, and unsigned fixture tool
-success does not satisfy it.
+The [response decoder](../../../../gateway/code/antigravity.go) accepts
+`thought` and `thoughtSignature` alongside text and function calls. For
+[reasoning across turns](../../../../../docs/use/compatibility.md#reasoning-across-turns),
+return the complete assistant turn unchanged. Chat clients must opt in to
+[stateless reasoning](../../../../../docs/use/clients.md#stateless-chat-reasoning)
+to receive the opaque replay field. The gateway can restore signed parts
+for the same account and model.
+
+Grounding metadata, unexpected part fields and function-call fields other
+than `id`, `name` and `args` still return `code_upstream_unsupported_state`.
+Authoritative terminal usage already observed still settles. Fixture
+coverage does not establish live tool or subscription support.
 
 Authentication follows the
 [Google native OAuth guide](https://developers.google.com/identity/protocols/oauth2/native-app),

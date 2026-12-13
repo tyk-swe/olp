@@ -108,13 +108,15 @@ the current principal inside the management transaction. See
 
 ## Gateway keys
 
-An API key is stored only as a digest and resolved against the key authority
-each gateway reloads within five seconds of any key change. Workload identity,
-delegated and task capability tokens depend on the same authority. When it is
-stale for more than a minute, new gateway requests that present any of these
-credentials fail closed with 503 `authority_unavailable` instead of serving
-credentials that may have been revoked. Session and management authentication
-use other paths and are not affected by that outage. Realtime sessions
+Gateways authenticate API keys against a snapshot of key digests and policy.
+They poll for changes every five seconds, independently of runtime release
+installation. Database availability and replica lag affect when a change
+reaches each gateway. Workload identity, delegated and task capability tokens
+depend on the same authority. When that snapshot is more than 60 seconds
+old, new requests using those credentials fail with HTTP 503. Ordinary
+inference reports `authority_unavailable`. Code mode maps authentication
+failures to `code_authentication_refused` and preserves the HTTP status.
+Session and management authentication use other paths. Realtime sessions
 reauthorize every five seconds.
 
 | Surface | Where the key is read |
@@ -191,14 +193,16 @@ The gateway uses AES-256-GCM with a random nonce and a versioned key derived
 using the existing `code_reasoning_carrier` digest purpose. The scope includes
 the route, caller, end user, wire formats, model and serving identity. When
 the provider principal is unknown, the selected credential slot and version
-determine the account. Caller-supplied credentials without a verifiable account
-cannot carry state. The effective conversation prefix is authenticated as
-associated data. A changed prefix, damaged envelope, key rotation or an old
-`olpr1.` envelope loses the affected state. No reasoning is written to diagnostics.
+determine the account. The ordinary gateway disables replay for caller-supplied
+credentials and internal child requests. The effective conversation prefix
+is authenticated as associated data. A changed prefix, damaged envelope,
+change of sealing key or an old `olpr1.` envelope loses the affected state.
+No reasoning is written to diagnostics.
 
-When rolling out the new version, update all replicas to recognize and strip
-the new envelope before serving translated traffic that emits it. Drain old
-replicas first if upgrading directly. No database migration is needed.
+Drain old replicas before serving translated traffic that emits the new
+envelope. All serving replicas must recognize and strip it. The envelope
+itself needs no schema change. Follow the [coordinated upgrade](../operate/deployment.md#upgrade-an-existing-release)
+for the runtime migration in this checkout.
 
 Passwords are hashed with Argon2id, with at most four concurrent hashes per
 process.

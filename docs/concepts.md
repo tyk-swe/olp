@@ -4,7 +4,9 @@ OLP separates the model name a caller sends from the provider deployment that se
 
 ## Routes and slugs
 
-An ordinary request names a published route slug in `model` or the native request URL (uploads and model-less operations use `X-OLP-Route`, and retained-resource follow-ups resolve the route from the gateway-owned resource ID). A route defines allowed operations, provider targets, overall deadline, attempt budget, and fidelity policy (`strict` preserves native contracts; `transformed` permits protocol translation and redaction). Changing fidelity publishes a new route revision while earlier retained resources keep their creation contract. See [Routing](use/routing.md#routes).
+Clients normally send the published route slug in `model` or the native request URL. Uploads and other operations without a model can use `X-OLP-Route`. Follow-up calls on retained resources resolve the route from the gateway-owned ID. In [code mode](use/code-mode.md#client-configuration), the slug goes in the URL and the request names a model or alias on that route.
+
+A [route](use/routing.md#routes) defines allowed operations, provider targets, an overall deadline, an attempt budget and a fidelity policy. Strict routes preserve native contracts. Transformed routes permit protocol translation and redaction. Changing fidelity publishes a new revision. Existing retained resources keep their creation contract.
 
 ## Provider drafts, revisions, and certification
 
@@ -12,19 +14,27 @@ A provider connection starts as a draft. Discovery lists candidate models, while
 
 ## Runtime generations and pinning
 
-Publication compiles related route and provider revisions into one numbered runtime generation with a SHA-256 digest. Gateways install complete valid generations atomically and keep serving the previous generation if installation fails. Every request pins the generation and policy revisions it admitted under. Live revocation stays independent of pinning, so new work presenting an API key, workload JWT, delegated token, or task capability token refuses once key authority is stale past 60 seconds. See [Architecture](develop/architecture.md#runtime-publication-and-authority).
+Activation writes a numbered runtime generation with a SHA-256 digest in the same transaction as the change. A [configuration promotion](operate/automation.md#configuration-promotion) can combine several serving changes in one generation. Draft-only edits leave the active generation alone.
+
+Gateways install each generation atomically and keep serving the previous generation if installation fails. Each request keeps the generation and policy revisions in effect at admission. Gateways refresh revocations independently. Once key authority reaches its 60-second freshness limit, they refuse new work presenting an API key, workload JWT, delegated token or task capability token. See [runtime publication and authority](develop/architecture.md#runtime-publication-and-authority).
+
+Use **Health** to compare desired and installed generations. A ready gateway can still report degraded diagnostics. Check [accounting completeness](operate/operations.md#accounting-delivery-and-shutdown) separately before relying on spend reports.
 
 ## Organizations, projects, and identity
 
-Organizations group projects at one level so organization managers and viewers inherit access. Projects own providers, routes, API keys, guardrails, MCP servers, toolsets, agents, prompts, retrieval bindings, and code-mode pools; unassigned resources stay installation-wide. Interactive members hold an installation role (`owner`, `operator`, `developer`, or `viewer`) paired with global or assigned-project scope via local password/MFA, OIDC, SAML, or SCIM. Automation uses management tokens, and machine workloads authenticate via registered workload JWT issuers. See [Access control](use/access.md).
+Organizations group projects at one level. Organization managers and viewers inherit access to those projects. Projects can own providers, routes and API keys. Some resources, including retrieval bindings and code-mode pools, require a project.
+
+Members have an installation role (`owner`, `operator`, `developer` or `viewer`) and global or assigned-project access. Members sign in with a local password, OIDC or SAML. SCIM provisions users and groups. Automation uses management tokens, and machine workloads can authenticate through registered JWT issuers. See [Access control](use/access.md).
 
 ## Keys, permissions, rotation, and limits
 
 API keys (`olp_`) are machine principals whose secrets are stored only as purpose-separated digests. Each key grants independent scopes (`inference`, `models_read`, `guardrails`, `tools`, `agents`, `traces_write`, `delegate`) narrowed by project, routes or route groups, toolsets, agents, and CIDR allowlists.
 
-Overlap rotation issues a new secret version (keeping up to 8 previous secrets valid for up to 86,400 seconds) without splitting counters or history. Pausing a key halts all versions once replicas install the pause generation; revoking or expiring denies every version permanently.
+Overlap rotation issues a new secret version while keeping up to eight previous versions valid for up to 86,400 seconds. They share counters and history. A [pause](use/access.md#pausing-an-api-key) blocks new work for every version as each replica installs the pause generation. Revocation and expiry apply to all versions.
 
-Every applicable limit boundary must pass before admission: monetary budgets stack across installation, organization, project, budget group, attribution label pair, end-user, named-route, and API-key tiers (measured on provider `cost` or consumer `charge` per `cost_basis`) alongside provider connection and slot supply caps. Calendar windows follow the configured budget time zone, rate/token windows use UTC minutes, known exhaustion returns `429`, and unknown balances fail closed with `503` until [reconciliation](operate/operations.md#spend-budget-reconciliation). Admission limits protect the gateway rather than acting as exact invoice caps.
+Admission checks all applicable limits. Monetary budgets stack across the installation, organization, project, budget group, attribution label pair, end user, named route and API key. They measure provider `cost` or consumer `charge` according to `cost_basis`. Calendar windows use the budget time zone. Rate and token windows use UTC minutes.
+
+An exhausted consumer budget returns `429`. Unknown balances fail closed with `503` until [reconciliation](operate/operations.md#spend-budget-reconciliation). Route, connection and slot [supply caps](use/routing.md#credential-pools-and-limits) can exclude targets or trigger a budget fallback. An exhausted route with no usable fallback can return `503 supply_budget_exhausted`. Admission limits cannot guarantee an exact invoice cap.
 
 ## End users and attribution
 
@@ -32,7 +42,7 @@ Projects and keys enforce bounded machine labels via `required_attribution_keys`
 
 ## Attempts, usage, and pricing
 
-One request can produce multiple provider attempts through retry or fallback, each keeping its own pinned revisions, observed usage, and outcome. Committed streams never restart on another provider, ambiguous creates are never blindly repeated, and cancellation cannot erase provider-accepted usage. Provider `cost` estimates upstream charges while consumer `charge` applies rate cards; missing usage stays incomplete and missing prices stay unpriced rather than turning into zero. See [Pricing](operate/pricing.md) and [FinOps](operate/finops.md).
+One request can produce multiple provider attempts through retry or fallback, each keeping its own pinned revisions, observed usage, and outcome. Committed streams never restart on another provider, ambiguous creates are never blindly repeated, and cancellation cannot erase provider-accepted usage. Provider `cost` estimates upstream charges while consumer `charge` applies rate cards. Missing usage stays incomplete and missing prices stay unpriced. Neither counts as zero. See [Pricing](operate/pricing.md) and [FinOps](operate/finops.md).
 
 ## Guardrails
 
@@ -43,6 +53,10 @@ Guardrails evaluate prompts, responses, and tool content under project-owned imm
 Operators register remote (`streamable_http`) or approved experimental `stdio` MCP servers, certify immutable tool catalogs, and compose published toolsets, versioned prompts (`staging`/`production` labels for transformed-route expansion), and published A2A `1.0.0` agents.
 
 Transformed routes with `tool_execution: "gateway"` run bounded model-and-tool loops inside the gateway, pausing with sealed `olpa_` tokens for human approval on non-`read_only` tools. Published A2A agents proxy `/a2a/{agent}` with pinned card digests, background task monitoring, and short-lived `olpt_` callback capability tokens. OAuth-backed MCP servers and agents enforce personal user grants or Entra on-behalf-of exchanges, and approved workload agents can mint short-lived delegated tokens (`olpd_`). Every workflow and A2A send records content-free runs, steps, approvals, spans, and durable provisional exposure in `execution_debits`. See [Agents and MCP servers](use/agents.md).
+
+## Reasoning across turns
+
+On a translated route, the client can carry a sealed copy of the upstream assistant turn in conversation history. Send the complete turn back in order, including empty signed blocks. A different upstream identity or edited history can invalidate the state. This is separate from provider-retained resources and from negotiated tool continuations. See [reasoning across turns](use/compatibility.md#reasoning-across-turns) for the fields each client must return.
 
 ## Retained resources, retrieval, media jobs, and batches
 

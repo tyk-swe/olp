@@ -10,8 +10,27 @@ formats without compatibility or upgrade guarantees.
 
 ## [Unreleased]
 
+### Upgrade notes
+
+- [Migration 0004](internal/platform/database/migrations/0004_runtime_generations.sql)
+  moves the authority and publication counters out of `olp.installation`. Drain
+  traffic, stop all old processes, migrate the primary once and restart every
+  mode on the same version. The previous binary cannot use the new schema.
+  See the [coordinated upgrade procedure](docs/operate/deployment.md#upgrade-an-existing-release).
+- Compose now uses PostgreSQL 19. Plan a [database upgrade or restore](docs/operate/operations.md#installation-and-versions)
+  before reusing data from an earlier PostgreSQL major version.
+
 ### Added
 
+- [Overview](docs/use/console.md#overview) shows hourly request counts, recent
+  requests and gateway status. Open Usage for the same window or select a
+  request to inspect its timeline.
+- [Translated generation](docs/use/compatibility.md#reasoning-across-turns)
+  can carry private reasoning across turns in the client's conversation
+  history. Chat Completions clients can opt in with `chat-reasoning-v1`.
+- [OTLP ingestion](docs/operate/observability.md#inbound-otlp-trace-ingestion)
+  accepts JSON as well as protobuf. Outbound traces include span status
+  and the metrics endpoint reports trace pipeline activity.
 - Code-mode translation carries an upstream's private reasoning through tool
   loops for Claude Code and Codex CLI. Codex encrypted reasoning and Claude
   thinking blocks return to the same account and model inside a sealed
@@ -32,6 +51,10 @@ formats without compatibility or upgrade guarantees.
 
 ### Changed
 
+- Management writes coordinate by scope. Configuration promotion commits all
+  sections together and publishes at most one runtime generation. Gateways
+  refresh authority independently of release installation. Unavailable
+  diagnostic summaries can leave readiness at HTTP 200 with `degraded` status.
 - Compose generates its own secrets into the `olp-secrets` and
   `olp-database-secret` named volumes on first start.
 - `GET /api/v1/branding` is public for signed-out screens, `PUT /api/v1/branding`
@@ -56,6 +79,21 @@ formats without compatibility or upgrade guarantees.
 
 ### Fixed
 
+- Building the [Compose quickstart](docs/getting-started.md#install-olp)
+  includes the console source for provider credential pools and guardrail
+  credentials. The previous build context omitted both directories.
+- [Route previews](docs/use/routing.md#explain-and-observe) follow selectors
+  and pre-dispatch fallbacks within the original attempt budget. Estimates
+  account for streaming mode, output bounds and multiple completions.
+- Gemini model discovery lists the native embedding methods supported by
+  each strict route.
+- Transformed video detail reads preserve accepted job progress and terminal
+  state. Transcription accounting also uses duration reported in `usage.seconds`.
+- FOCUS backlog metrics include eligible days awaiting their first claim.
+  Concurrent workers skip a day if another worker already published the
+  selected revision.
+- Scheduled spend reports use distinct delivery keys for each rule and
+  reporting period.
 - Translated Responses requests keep parallel function calls of one turn in a
   single assistant message, so Chat upstreams accept the follow-up tool
   results, and accept `output_text` parts that carry an empty `annotations`

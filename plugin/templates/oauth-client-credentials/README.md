@@ -13,7 +13,9 @@ refused client (`invalid_client`) lapses the grant.
 
 ## Adapt it
 
-1. Copy this directory outside the OLP repository and set its module path.
+1. Copy this directory outside the OLP repository. Follow the
+   [standalone module setup](../../../docs/develop/plugin-authoring.md#build-outside-the-repository)
+   to point the plugin at the SDK from your gateway checkout.
 2. Replace `api`, `tokenEndpoint`, `clientsPage` and `scope`, along with the
    manifest's `Origins`, with your upstream's values.
 3. Rename the plugin and its profile, and choose the dialect your upstream

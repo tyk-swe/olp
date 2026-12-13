@@ -20,9 +20,11 @@ Callers holding the `tools` scope and a toolset allowlist can list tools (`GET /
 
 Opening a session and every tool dispatch certify the live upstream catalog against the pinned server revision digest, refusing drifted servers with `tool_definition_changed` (or `tool_schema_invalid` for broken pinned schemas) without dispatching. `notifications/tools/list_changed` invalidates cached session certification.
 
-Every tool call requires a caller retry key (`call_id` on JSON, `params._meta["olp.call_id"]` on `/mcp`, 1 to 256 bytes) bound to the calling key, pinned toolset revision, tool, and byte-exact argument digest for 24 hours. Exact repeats return the in-memory result (or `result_not_retained` / `call_in_progress`), changed arguments return `call_id_conflict`, and unconfirmed dispatches stay `outcome_unknown` until resolved via `POST /api/v1/mcp-tool-calls/{call_id}/resolve` with a SHA-256 evidence digest. Inspect attempts via `GET /api/v1/mcp-tool-calls` or **Agents -> Activity -> Tool calls** (`/activity/tool-calls`).
+Every tool call requires a caller retry key (`call_id` on JSON, `params._meta["olp.call_id"]` on `/mcp`, 1 to 256 bytes) bound to the calling key, pinned toolset revision, tool, and byte-exact argument digest for 24 hours. Exact repeats return the in-memory result (or `result_not_retained` / `call_in_progress`), changed arguments return `call_id_conflict`, and unconfirmed dispatches stay `outcome_unknown` until resolved via `POST /api/v1/mcp-tool-calls/{call_id}/resolve` with an `Idempotency-Key` and a SHA-256 evidence digest. Inspect attempts via `GET /api/v1/mcp-tool-calls` or **Agents -> Activity -> Tool calls** (`/activity/tool-calls`).
 
 Tool pricing (`unit_price` and per-tool `tool_prices`) pins in the certified server revision (`0` means free, omitted means unpriced and refuses with `tool_unpriced` when any monetary budget applies; tool calls settle the same unit price under both `cost` and `charge` bases). Mutable server limits (`calls_per_minute`, `max_concurrency`, `per_key_calls_per_minute`, `per_key_max_concurrency`, defaulting to 60/min and 8 concurrent, capped at 60,000/min and 1,024 concurrent) update in place without certifying a new revision or drifting toolsets.
+
+In **Activity**, the **Tool calls** table shows **Unknown (unpriced)** when an automatic settlement has no price. An explicitly free call shows `0 / 0` for cost and charge. A reviewed settlement can supply observed amounts. Check the call detail and [pending agent spend](#runs-spans-investigations-and-provisional-exposure) before resolving an unknown outcome.
 
 ### Personal grants
 
@@ -112,6 +114,7 @@ To temporarily halt a delegating key or workload agent without permanent revocat
 
 Every workflow and A2A send records `olp.agent_runs`, ordered `olp.agent_steps`, approvals, and correlated `olp.trace_spans`:
 
+- Send [OTLP JSON or protobuf spans](../operate/observability.md#inbound-otlp-trace-ingestion) to `POST /v1/traces` with a project key that has `traces_write`. Set the span attribute `olp.run_id` to the run UUID. Correlation requires the same project, key and principal.
 - Inspect runs and spans via `GET /api/v1/agent-runs`, `GET /api/v1/agent-runs/{run_id}`, and `GET /api/v1/agent-runs/{run_id}/spans`.
 - Save and inspect structured content-free incident records (filters, up to 100 validated UUID evidence references across `run`, `step`, `approval`, `span`, `task`, `delegation`, and summary up to 4,096 bytes) via `GET`/`POST /api/v1/investigations` and `GET /api/v1/investigations/{investigation_id}`.
 

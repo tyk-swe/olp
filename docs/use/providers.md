@@ -2,6 +2,23 @@
 
 A versioned provider profile selects the API dialect, hosting wrapper, authentication mode, and operation schemas for a provider connection. Every provider connection sets an explicit `profile_id` and `profile_revision` (currently `1` for built-in profiles, or the WebAssembly module digest for [plugin providers](plugins.md)). `GET /api/v1/provider-profiles` returns available revisions, operation dialects, allowed semantic headers and query settings, JSON schemas for operation defaults, and whether each profile may serve [strict routes](routing.md#route-fidelity). Selecting a profile declares the intended contract, while server-side certification and credential-slot validation remain explicit activation gates.
 
+## Choose a profile
+
+Use a [read-scoped management token](../operate/automation.md#connect-the-cli)
+to look up the profile before saving a draft. `revision` is the value for
+`configuration.profile_revision`. The separate `dialect_revision` identifies
+the upstream protocol. For example, the Gemini generation profile has
+profile revision `1` and dialect revision `v1beta`.
+
+```sh
+olp api list_provider_profiles |
+  jq '.items[] | select(.id == "gemini-generation") | {id, revision, dialect_revision, operations}'
+```
+
+A profile can support more operations than a particular account or model.
+Use [certification](routing.md#provider-lifecycle) to verify the operation,
+surface and mode you intend to publish.
+
 ## Built-in profiles
 
 ### Generation and completions
@@ -66,6 +83,12 @@ Retrieval profiles are non-strict and take resource and filter rules from [cloud
 | `rerank` | `openai_compatible` | `rerank` | `/rerank` |
 | `openai-moderation` | `openai` | `moderation` | `/moderations` |
 | `openai-input-tokens` | `openai` | `token_count` | `/responses/input_tokens` |
+
+For native Gemini embeddings, certify `embeddings` on the `gemini` surface in
+`unary` mode. Use `gemini-generation` for `embedContent` and
+`gemini-batch-embeddings` for `batchEmbedContents`. Check the
+[Gemini model listing](compatibility.md#gemini-surface) to see which methods
+a strict route exposes.
 
 Cohere Embed v2 retains `texts`, multimodal `inputs`, task type, `truncate`, dimensions, and vector storage types (multi-type or non-float storage requires `raw-vector-storage/1`), while Rerank v2 retains native score spelling, ties, and search-unit billing.
 
@@ -167,7 +190,7 @@ Providers can layer `options.operation_defaults`, per-model `options.bindings` (
 }
 ```
 
-Provider defaults apply first, then binding overrides, and explicit caller fields always win (including `null`, `0`, `false`, or `[]`). Arrays, tools, and schemas replace atomically. Explicit native extensions belong in `native_options` and cannot override identity, routing, or auth authority. Semantic headers are separate from encrypted API credentials and reject reserved authorization, host, hop-by-hop, and tracing headers. On plugin grants, the [observed principal](plugins.md#re-enrolling-and-the-observed-principal) supersedes any declared `principal_id`.
+Provider defaults apply first, then binding overrides, and explicit caller fields always win (including `null`, `0`, `false`, or `[]`). For reranking, omitting `return_documents` preserves the configured default. Send `false` to suppress documents explicitly. Arrays, tools, and schemas replace atomically. Explicit native extensions belong in `native_options` and cannot override identity, routing, or auth authority. Semantic headers are separate from encrypted API credentials and reject reserved authorization, host, hop-by-hop, and tracing headers. On plugin grants, the [observed principal](plugins.md#re-enrolling-and-the-observed-principal) supersedes any declared `principal_id`.
 
 ## Secure connection options
 

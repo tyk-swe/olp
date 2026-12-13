@@ -15,7 +15,10 @@ changes.
 
 Report suspected vulnerabilities in any version because upgrading is not a
 prerequisite for reporting. A package version in a source checkout does not
-establish that the checkout is a published release.
+establish that the checkout is a published release. Include the output of
+`olp version` and the image digest or source commit if available. For a
+Compose installation, run `docker compose -f deploy/compose.yaml exec olp olp version`
+from the repository root.
 
 ## Security architecture
 
@@ -28,7 +31,9 @@ the known non-goals and residual risks.
 Report suspected vulnerabilities privately to `support@mail.tyk.sh`, and do not
 open a public issue or pull request. Include the affected version, impact,
 reproduction steps, and any mitigation. Never send production credentials,
-API keys, prompts, model outputs, session cookies, or customer data.
+API keys, prompts, model outputs, session cookies, or customer data. Omit
+setup tokens, one-time key dialogs and private conversation state from
+screenshots or transcripts.
 
 Maintainers acknowledge reports through the same private channel within
 three business days. Within fourteen days of acknowledgement you receive a

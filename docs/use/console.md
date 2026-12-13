@@ -1,28 +1,38 @@
 # Console
 
-The console is the browser interface at an installation's public origin. Every action runs through the management API with the signed-in member's role, project visibility, ETag concurrency checks, and audit trail. [Getting Started](../getting-started.md) covers first-owner setup and the first provider workflow.
+The console is the browser interface at an installation's public origin. The signed-in member's role and project access determine which pages and actions are available. Edits to versioned resources use the last observed ETag. Browser preferences such as theme and installation bookmarks stay local. [Getting Started](../getting-started.md) covers first-owner setup and the first provider workflow.
 
 ## Layout and navigation
 
-The left sidebar groups pages into five sections (**Build**, **Agents**, **Access**, **Spend**, and **Observe**) with **Overview** and **Playground** above and **Settings** and **Your profile** below. The theme toggle at the bottom switches between System, Light, and Dark, and Ctrl+K / Cmd+K opens the command palette to jump to any permitted page or creation flow (`/providers/new`, `/routes/new`, `/keys/new`, `/investigations/new`). Multi-view pages expose addressable tabs, long forms tuck specialist fields behind Advanced toggles, and destructive actions require confirmation.
+The left sidebar groups pages into five sections (**Build**, **Agents**, **Access**, **Spend**, and **Observe**) with **Overview** and **Playground** above and **Settings** and the account menu below. Open the account menu for **Your profile**. The theme toggle at the bottom switches between System, Light, and Dark, and Ctrl+K / Cmd+K opens the command palette to jump to any permitted page or creation flow (`/providers/new`, `/routes/new`, `/keys/new`, `/investigations/new`). Multi-view pages expose addressable tabs, long forms tuck specialist fields behind Advanced toggles, and destructive actions require confirmation.
 
 | Section | Key pages | Owning guide |
 | --- | --- | --- |
 | **Build** | Providers, Models, Routes (`/routes`, `/routes/templates`), Guardrails (`/guardrails`, `/guardrails/preview`, `/guardrails/try`), Code mode, Plugins | [Providers](providers.md), [Routing](routing.md), [Guardrails](guardrails.md), [Code mode](code-mode.md), [Plugins](plugins.md) |
 | **Agents** | Agents and tools (`/agents/toolsets`, `/agents/definitions`, `/agents/prompts`), MCP servers (`/mcp-servers`), Activity (`/activity/*`), Investigations (`/investigations`), My connections (`/agents/grants`) | [Agents](agents.md) |
-| **Access** | API keys (`/keys`), Projects, Organizations, Members (`/members`), Identity (OIDC, SAML, SCIM, workload issuers) | [Access](access.md) |
+| **Access** | API keys (`/keys`), Projects, Organizations, Members (People, Invitations, Sessions), Identity (Single sign-on, Directory sync, Workload identity, Management tokens) | [Access](access.md) |
 | **Spend** | Usage (`/usage`, `/usage/routing`, `/usage/calculator`, `/usage/reconciliation`), Budgets (`/budgets/*` including Pending agent spend), Pricing (`/pricing/*`) | [Pricing](../operate/pricing.md), [FinOps](../operate/finops.md) |
 | **Observe** | Requests, Media jobs (`/media-jobs`), Provider resources (`/provider-resources`, including **Cloud retrieval bindings**), Notifications, Exports (**Telemetry**, **Signed usage records**, **Prompt capture**), Health, Audit log | [Media](media.md), [Retrieval](retrieval.md), [Observability](../operate/observability.md), [Operations](../operate/operations.md) |
 
 ## Overview
 
-The setup checklist highlights the next step you can take. Once a route is active, the dashboard shows the last 24 hours of requests. Hover over the chart or use the arrow keys to inspect an hour. **Usage** opens the same time range, and **Refresh** moves the window forward.
+On a new installation, the checklist highlights the next step you can take. Once a route is active, members with usage access can inspect the last 24 hours of requests when the accounting service is available. Hover, tap or use the arrow keys to inspect an hour. **Usage** opens the same time range, and **Refresh** moves the window forward.
 
 Select a route in **Recent requests** to inspect that request’s timeline. **Gateway** links to providers, models, routes, and keys in your scope. Copy the client endpoint to configure a client, or open **Playground** to try a route.
 
+![Overview with two successful requests and a warning about unpriced traffic](../images/overview.png)
+
+## Check an unexpected result
+
+Open **Requests** and select a request to compare the final status with each provider attempt. A successful request can have a failed attempt before it. Under **Health**, compare **Active health check** with **Last connection test**. The active check shows the sampled model, status and observation time when a probe has run. The connection test shows the result of the operator’s last manual test.
+
+If **Usage** reports unpriced traffic, check the applicable [price revision](../operate/pricing.md) and the request's usage evidence. Inspect **Data pipeline details** for pending acknowledgements or lag before reconciling totals.
+
 ## Playground
 
-**Playground** (`/playground`) tests active routes using the signed-in member's session and project visibility, supporting text generation, native unary operations, audio translation, strict and negotiated tool workflows, and realtime tracing. A **Routing explanation** panel shows candidate decisions for both dry runs and executed calls. Standard runs keep prompts and outputs out of request history, while negotiated tool recovery retains encrypted continuation state for up to 24 hours.
+Open **Playground** (`/playground`) to try an active route. Basic generation runs under your signed-in session. For a strict route, use the supported public client with an authorized inference key. The available controls depend on the operation and include native unary requests, audio translation, negotiated tool workflows and realtime tracing.
+
+**Routing explanation** shows the plan for a dry run or the decisions from an executed request. Streaming eligibility follows delegated routes and pre-dispatch fallbacks. An eligible shadow alone cannot serve a request. See [Explain and observe](routing.md#explain-and-observe). Standard runs keep prompts and outputs out of request history. Negotiated tool recovery retains encrypted continuation state for up to 24 hours.
 
 ## Settings, profile, and branding
 
@@ -41,7 +51,9 @@ In **Settings -> General**, installation-wide settings administrators can set th
 
 ## Model catalog
 
-**Models -> Published catalog** (`GET /api/v1/catalog`) lists published routes visible to the caller with supported operations, limits, modalities, privacy declarations, current decimal price ranges, and generated Python SDK examples (reading `OLP_API_KEY`). Upstream provider names and endpoints stay private by default; operators can opt individual routes into exposing upstream model names under **Catalog disclosure settings**.
+**Models** has a **Published catalog** tab at `/models/catalog`. Its API (`GET /api/v1/catalog`) lists published routes visible to the caller with supported operations, limits, modalities, privacy declarations, current decimal price ranges, and generated Python SDK examples (reading `OLP_API_KEY`). Upstream provider names and endpoints stay private by default. Operators can disclose upstream model names for individual routes under **Catalog disclosure settings**.
+
+In the API, `capabilities.operation_support` reports `guaranteed` when every enabled target certifies an operation, `target_dependent` when only some do, and `unknown` when none do. Pass-through operations report `uncertified`. Check `capabilities.unknown` for facts the catalog could not establish.
 
 Installation owners can publish an anonymous project catalog at `/catalog/public/{project_id}` (`GET /api/v1/catalog/public/{project_id}`) from the project's page under **Projects**, with price visibility controlled separately (`prices_visible`). `public_catalog`, `public_catalog_prices`, and `expose_upstream_models` round-trip through [configuration promotion](../operate/automation.md#configuration-promotion).
 

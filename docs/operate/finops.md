@@ -160,6 +160,10 @@ revision's part keys.
 
 ### Manifest
 
+This abbreviated cost-basis example omits the column definitions and uses
+placeholders for identifiers, amounts and checksums. The
+[manifest writer](../../internal/export/focus/manifest.go) defines the full record.
+
 ```json
 {
   "focus_version": "1.4",
@@ -179,14 +183,32 @@ revision's part keys.
   "accounting_totals": { "cost": "...", "charge": null },
   "commitment_totals": { "purchased_cost": "10", "allocated_cost": "7", "unused_cost": "3", "provisional": false, "complete": true },
   "completeness": {
-    "included_attempts": 0, "fallback_line_attempts": 0, "unpriced_attempts": 0,
+    "included_attempts": 1, "fallback_line_attempts": 0, "unpriced_attempts": 0,
     "incomplete_attempts": 0, "uncharged_attempts": 0,
     "caller_paid_excluded_attempts": 0, "ingestion_gap": false,
     "raw_detail_unavailable": false
   },
   "metadata": {
-    "DataGenerator": "...", "DatasetInstance": { "..." },
-    "Recency": { "..." }, "Schema": { "..." }
+    "DataGenerator": "OLP ...",
+    "DatasetInstance": {
+      "DatasetInstanceId": "...",
+      "DatasetInstanceName": "Example Cost and Usage Daily",
+      "FocusDatasetId": "CostAndUsage"
+    },
+    "Recency": {
+      "DatasetInstanceId": "...",
+      "RecencyLastUpdateDate": "2026-10-12T03:00:00Z",
+      "DatasetInstanceLastUpdated": "2026-10-12T03:00:00Z",
+      "DatasetInstanceComplete": true
+    },
+    "Schema": {
+      "SchemaId": "...",
+      "FocusVersion": "1.4",
+      "DataGeneratorVersion": "...",
+      "CreationDate": "2026-10-12T03:00:00Z",
+      "DatasetInstanceId": "...",
+      "ColumnDefinition": []
+    }
   }
 }
 ```
@@ -206,13 +228,10 @@ charge. Complete cost-basis attempts preserved in the commitment ledger remain
 available, while charge-basis exports require raw facts. `commitment_totals.complete` continues to describe
 commitment reconciliation independently. This provenance applies when
 generating or restating a dataset, and existing exported artifacts are not
-rebuilt solely because raw detail expired. `metadata` follows FOCUS 1.4
-section 5, containing `DataGenerator`, `DatasetInstance` (`DatasetInstanceId`,
-`DatasetInstanceName`, `FocusDatasetId`), `Recency` (`DatasetInstanceId`,
-`RecencyLastUpdateDate`, `DatasetInstanceLastUpdated`,
-`DatasetInstanceComplete`), and `Schema` (`SchemaId`, `FocusVersion`,
-`DataGeneratorVersion`, `CreationDate`, `DatasetInstanceId`,
-`ColumnDefinition`).
+rebuilt solely because raw detail expired. Check
+`metadata.Recency.DatasetInstanceComplete` before consuming a revision.
+Unpriced cost, uncharged usage on a charge basis, incomplete attempts and
+unsettled commitments can also make a dataset incomplete.
 
 ### Eligibility, restatement and revisioning
 
@@ -229,6 +248,13 @@ need a correction if the retention window expands. Failure records a content-fre
 (`endpoint`, `credential`, `authentication`, `status`, `network`, `timeout`,
 `generation`) and backs off geometrically up to one hour. The next retry
 rewrites the same revision keys, so a dataset's revisions never gap.
+
+For an enabled FOCUS sink, `olp_focus_pending_datasets` includes eligible
+backfill dates that no worker has claimed yet. Its window starts at the later
+of the retention cutoff and the sink's start date (or UTC creation date). It
+also counts failed, undelivered and dirty dates in that window. A worker
+checks the selected revision again at claim time and skips a day that another
+worker has already published.
 
 ### Cost basis vs charge basis
 
@@ -583,7 +609,10 @@ uses), `invoiced_cost`, `capture_rate` and `unpriced_share`. The invoice total
 is null when the range has no coverage or includes a currency other than the
 report currency. Caller-paid and budget-exempt attempts are excluded from
 attributed cost. Hourly rollups keep the excluded attempt count and
-approximate priced and incomplete attempt counts.
+approximate priced and incomplete attempt counts. A retry can put the request
+marker and its spend in different hourly buckets. Reconciliation uses positive
+cost or commitment weight as additional pricing evidence for the provider's
+UTC day, without adding the same evidence twice.
 
 The exporter exposes process-local `olp_billing_imports_total{provider,outcome}`
 and `olp_billing_capture_rate{provider}` (for the last 7 closed covered days).
@@ -594,7 +623,7 @@ A provider entry carries `billing_import` (`enabled`, `scope`, `credential_ref`
 set to `<provider name>/billing`) in [configuration promotion](automation.md#configuration-promotion),
 binding its source-specific credential through `secret_bindings` and deleting
 the import when omitted. The OpenAI and Anthropic fixtures in
-`internal/usage/billing/source/testdata` follow documented response shapes, and the
+[billing test data](../../internal/usage/billing/source/testdata/README.md) follow documented response shapes, and the
 billing integration test builds Cost and Usage Report deliveries from the
 documented AWS [report versions](https://docs.aws.amazon.com/cur/latest/userguide/understanding-report-versions.html),
 [latest report locations](https://docs.aws.amazon.com/cur/latest/userguide/view-latest-cur.html),

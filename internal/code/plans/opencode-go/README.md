@@ -23,8 +23,11 @@ models use Chat Completions (`chat/completions`), authenticated with a bearer
 
 Generated OpenCode configuration (`opencode-go`) declares each model with its
 matching SDK package (`@ai-sdk/anthropic`, `@ai-sdk/openai` or
-`@ai-sdk/openai-compatible`). Claude Code speaks only Anthropic Messages, so
-on an OpenCode Go route it is offered only the Messages models.
+`@ai-sdk/openai-compatible`). With native forwarding, Claude
+Code can use the Messages models. Publishing the route with
+[`translation`](../../../../docs/use/code-mode.md#cross-protocol-translation-and-identity-policies)
+also lets Claude Code reach the other models and Codex CLI use the route
+over HTTP.
 
 ## Upstream evidence
 
@@ -47,7 +50,7 @@ GOOS=wasip1 GOARCH=wasm CGO_ENABLED=0 go build -trimpath -buildvcs=false -buildm
 
 Install it through `POST /api/v1/plugins` with `Content-Type: application/wasm`,
 or the console's Plugins page, and approve its origin `https://opencode.ai`.
-Use the digest as `profile_revision` in a project-owned provider:
+Use the digest as `profile_revision` in the `configuration` of a project-owned provider.
 
 ```json
 {
@@ -58,19 +61,21 @@ Use the digest as `profile_revision` in a project-owned provider:
 }
 ```
 
-1. Call `POST /api/v1/providers/{id}/grant-enrollments`, which returns the
-   OpenCode console as `authorization_url` with `input` set to `"secret"`.
+1. Call `POST /api/v1/providers/{provider_id}/grant-enrollments` with the
+   current provider draft ETag in `If-Match`. The response gives the OpenCode
+   console as `authorization_url` with `input` set to `"secret"`.
 2. Subscribe to Go there and copy the key, then call
-   `POST /api/v1/providers/{id}/grant-enrollments/{enrollment_id}/continue`
+   `POST /api/v1/providers/{provider_id}/grant-enrollments/{enrollment_id}/continue`
    with `{"input": "<key>"}`. Completion returns the credential ID and the
    principal `opencode-go:<sha-256 hex>`.
 3. Create the code account with that credential. Its health starts `unknown`.
    Do not invoke ordinary provider activation, certification or probing.
 
-The key never expires or refreshes. A different key produces a different
-principal, so rotate a key by enrolling it, creating a new code account and
-revoking the old credential version. Conversations pinned to the old account
-must start again.
+OLP records no expiry or refresh token for a pasted key. The issuer can
+still revoke it. A replacement key has a different principal. Enroll it,
+create an account for that credential and add it to the pool. Revoke the old
+credential version when you retire it. Conversations pinned to the revoked
+account must start again.
 
 ## Allowance charge observation
 

@@ -7,6 +7,15 @@ counts are results of the counting operation rather than estimated counts or
 provider billing usage. `Estimate` remains a separate bounded request-size
 estimate, and no definition installs a Usage hook for native count results.
 
+Run the [native codec tests](tokenization_test.go) and the
+[admission estimator](estimate/) tests together from the repository root.
+The [accounting guide](../../../../docs/develop/accounting.md#how-the-prompt-is-estimated)
+explains model-family selection and estimate provenance.
+
+```sh
+go test -count=1 ./internal/domain/operations/tokenization/...
+```
+
 Counts retain their original field names, scope and exact numeric tokens.
 Integer validation uses bounded exact arithmetic instead of floating point.
 Gemini cached and per-modality counts retain their categories without summing or
@@ -20,7 +29,7 @@ primary vendor and TEI references below.
 | --- | --- |
 | OpenAI | [OpenAI input token API](https://developers.openai.com/api/reference/typescript/resources/responses/subresources/input_tokens/methods/count) |
 | Anthropic | [Anthropic message token API](https://platform.claude.com/docs/en/api/typescript/messages/count_tokens) |
-| Gemini | [Gemini token API](https://ai.google.dev/api/tokens) |
+| Gemini | [Gemini token API](https://aistudio.google.com/api-reference/tokens) |
 | Bedrock | [Bedrock CountTokens API](https://docs.aws.amazon.com/bedrock/latest/APIReference/API_runtime_CountTokens.html) |
 | TEI | [Pinned TEI native types](https://github.com/huggingface/text-embeddings-inference/blob/29ccc53ba56c9b4f4de8f19a14858d527fab680d/router/src/http/types.rs) and [handlers](https://github.com/huggingface/text-embeddings-inference/blob/29ccc53ba56c9b4f4de8f19a14858d527fab680d/router/src/http/server.rs) |
 

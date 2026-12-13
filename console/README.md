@@ -10,7 +10,9 @@ The [development workflow](../CONTRIBUTING.md#local-development) starts Vite
 with `make dev`. It proxies `/api/`, `/v1/`, `/native/`, `/code/`, `/anthropic/`,
 `/gemini/`, `/v1beta/`, `/bedrock/`, `/mcp/`, `/a2a/`, and `/scim/` to the Go
 backend, preserving the browser origin and cookies. WebSocket proxying is
-enabled for `/code/`.
+enabled only for `/code/`. Use the Go listener directly for realtime,
+Gemini Live and native duplex connections. The [deployment routing table](../docs/operate/deployment.md#edge-routing)
+covers the production prefixes.
 Console edits hot reload and backend edits trigger a Go rebuild and restart.
 Each checkout keeps its own fixed ports, so the browser origin stays
 consistent, and `make dev` fails if one of them is occupied.
@@ -110,6 +112,13 @@ management page and resource editor at the feature root. In `routes/`,
 drafts, templates, revisions and routing policy each have their own folder.
 The playground and calculator share the routing simulation request in
 `domain/routes/simulation.ts`.
+
+The [Overview page](src/lib/features/overview/Overview.svelte) reads gateway
+counts from `GET /api/v1/overview`. Recent requests and traffic use separate
+queries with their own access checks. Traffic uses the Usage summary and time
+series for the same interval. Keep that interval when linking into Usage, and
+use the request ID when linking to a timeline. The setup checklist uses the
+same gateway counts and the member's permitted actions.
 
 Two pages sit under another feature's route section. `agents` renders
 `/budgets/exposure`, because the page lists agent exposure, and `identity`
@@ -354,7 +363,9 @@ does not animate. Everything stays still under `prefers-reduced-motion`.
 ## Testing
 
 See the [testing guide](../tests/README.md) for the console `unit` and `svelte`
-Vitest projects, Playwright browser journeys, and focused runs. Shared Vitest
+Vitest projects, Playwright browser journeys, and focused runs. Both Vitest
+projects use `America/New_York` so local-time inputs exercise a non-UTC zone
+with daylight saving transitions. Shared Vitest
 helpers in `tests/unit/support/` are imported through the `#test/*` alias.
 
 Component tests answer API calls with `serve(ops, routes({ ... }))` from

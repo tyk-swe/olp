@@ -35,7 +35,11 @@ at the request boundary, reads and renders destination state, and contributes a
 planner and ordered appliers. Plan, apply and export run the same section code,
 and the document digest is computed over the rendered canonical document. Every
 credential binding must be claimed by a section reference, and unclaimed
-bindings are refused before any planner runs.
+bindings are refused before any planner runs. The
+[route comparison](../../internal/promotion/route/state.go) folds provider
+names, sorts targets and tags, and compares distinct operations with
+`generation` as the implicit default. Keep the upstream model identifier
+case-sensitive. The comparison should leave an equivalent draft untouched.
 
 Each applier reports the changes it made to live authority or serving
 configuration. Staging a draft or reusing a revision leaves the release
@@ -68,6 +72,14 @@ and calls `routing.Select` for each leg. The request keeps its original slug
 and resolved attribution. Each destination checks route access, credential
 eligibility and target limits. Keep response formatting separate from planning
 so every preview follows the same selectors and fallbacks.
+
+The published [simulation request](../../management/openapi/routes.json)
+nests the operation name, optional route and request body under `operation`.
+A draft already identifies the route, so its `operation` is a string and
+`request` is a sibling. Both accept input and output estimates. A fixed
+input count replaces only the input estimate. Preserve the native output
+bound and candidate count when computing the cost range. See the
+[CLI example](../operate/automation.md#published-route-lifecycle).
 
 `internal/retrieval` owns retrieval binding storage, validation and backend
 codecs. `internal/retrieval/admin` serves binding and revision endpoints.

@@ -4,7 +4,9 @@ The bundled Helm chart runs one immutable OLP image in gateway, control, worker,
 
 ## Prerequisites and secrets
 
-The chart schema and example renders are validated against Kubernetes 1.27+ via `scripts/check-helm.sh`. Use a supported cluster release, PostgreSQL 18, and durable Valkey 9.1. Pin an approved OCI image digest and never deploy a mutable development tag. Create the required Secrets before installing, adjusting names and keys through `config`, `migration`, or `tracing` as needed.
+Use a supported Kubernetes release, an external PostgreSQL database and a durable Valkey service. [Chart checks](../../scripts/check-helm.sh) lint the default and production values and validate the rendered resources against Kubernetes 1.27.0 schemas, skipping the monitoring custom resources. [Compose](../../deploy/compose.yaml) uses PostgreSQL 19 and Valkey 9.1 for coordination. See [installation and versions](operations.md#installation-and-versions) before reusing an older database volume.
+
+Pin an approved OCI image digest. Create the required Secrets before installing, adjusting names and keys through `config`, `migration`, or `tracing` as needed.
 
 | Purpose | Default Secret and key |
 | --- | --- |
@@ -51,7 +53,9 @@ The chart defaults to one worker for a small footprint. Production deployments s
 
 ## Release artifacts
 
-The release workflow publishes the multi-architecture image to `ghcr.io/tyk-swe/olp` and the Helm chart to `oci://ghcr.io/tyk-swe/charts/openllmproxy`. Select a published 0.x version and pin its image digest for production. When testing this source tree before publication, build `deploy/Dockerfile` and package `deploy/helm` locally. Publication depends on the tagged commit passing CI checks, code-mode fixture qualification, and packaged image qualification (`scripts/qualify-image.sh`, which runs mode, service, and Compose smokes alongside vulnerability and SBOM scans on native amd64 and arm64 runners). Release tags promote without rebuilding that index. Buildx SBOM provenance and GitHub build attestations are attached to the digest, so verify provenance before promotion and deployment.
+The [release workflow](../../.github/workflows/release.yml) publishes the multi-architecture image to `ghcr.io/tyk-swe/olp` and the Helm chart to `oci://ghcr.io/tyk-swe/charts/openllmproxy`. Select a published 0.x version and pin its image digest for production. When testing this source tree before publication, build `deploy/Dockerfile` and package `deploy/helm` locally.
+
+Publication requires CI, code-mode fixture qualification and packaged image qualification on native amd64 and arm64 runners. Live code-mode qualification also gates promotion when `OLP_LIVE_QUALIFICATION=required`. The workflow promotes the tested index without rebuilding it. Verify the image digest and chart attestations before deployment.
 
 ## Edge routing
 
@@ -78,7 +82,13 @@ ingress:
     secretName: olp-tls
 ```
 
-`config.publicOrigin` and `ingress.host` must identify the same trusted origin. Production deployments use OIDC and set `config.localLoginEnabled` to `false` after verifying the OIDC login path, while local login remains available for bootstrap and small installations. [Local MFA](../use/access.md#local-multi-factor-authentication) supports TOTP, WebAuthn, and one-use recovery codes, and installation owners can require it with `auth.mfa_required`. Use an HTTPS DNS public origin for security keys and keep recovery codes outside the browser. For Gateway API or a service mesh, leave chart Ingress disabled and reproduce the exact routing table above. Disable response buffering for SSE and avoid lowering request-size or idle-timeout bounds. Enable WebSocket upgrades for `/v1/realtime`, the Gemini Live paths under `/gemini/ws` and `/ws`, and native duplex paths under `/native/` when used.
+`config.publicOrigin` and `ingress.host` must identify the same trusted origin. Production deployments use OIDC and set `config.localLoginEnabled` to `false` after verifying the OIDC login path, while local login remains available for bootstrap and small installations. [Local MFA](../use/access.md#local-multi-factor-authentication) supports TOTP, WebAuthn, and one-use recovery codes, and installation owners can require it with `auth.mfa_required`. Use an HTTPS DNS public origin for security keys and keep recovery codes outside the browser. For Gateway API or a service mesh, leave chart Ingress disabled and reproduce the exact routing table above. Disable response buffering for SSE and avoid lowering request-size or idle-timeout bounds.
+
+Enable WebSocket upgrades for the endpoints you serve. These include
+`/v1/realtime`, the Gemini Live paths under `/gemini/ws` and `/ws`, native
+duplex paths under `/native/` and `/code/{slug}/responses` for
+[Codex CLI](../use/code-mode.md#codex-cli) models whose generated configuration
+enables WebSockets.
 
 The checked-in chart Ingress routes exactly these inference prefixes to `gateway` and routes `/api` and `/` (covering `/scim` and console deep links) to `control`. `internal/domain/surface` also reserves these public prefixes, including `/scim/` on the control listener, so unknown API requests never fall through to the console SPA. Vite proxies WebSockets only for `/code/`, so point local realtime, Gemini Live, and native duplex clients at the Go listener directly.
 

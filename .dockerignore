@@ -49,6 +49,10 @@ docs
 
 .local
 
+!console/src/lib/features/providers/credentials/*.svelte
+!console/src/lib/features/providers/credentials/*.ts
+!console/src/routes/(console)/guardrails/credentials/+page.svelte
+
 # Go cryptographic implementation source; mounted secret material stays excluded.
 !internal/platform/secrets
 !internal/platform/secrets/*.go

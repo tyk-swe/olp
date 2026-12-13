@@ -2,6 +2,8 @@
 
 This handbook explains how to use, operate, and extend OpenLLMProxy. Start with [Getting Started](getting-started.md) to install OLP, connect a provider, publish a route, and make a request. Read [Concepts](concepts.md) next for the route, publication, key, and accounting model that the guides rely on.
 
+The guides describe this checkout. For an existing installation, check `olp version`, review the [changelog](../CHANGELOG.md) and read the [upgrade procedure](operate/deployment.md#upgrade-an-existing-release) before changing binaries or database images.
+
 ## Use the gateway
 
 | Task | Guide |
@@ -10,14 +12,14 @@ This handbook explains how to use, operate, and extend OpenLLMProxy. Start with 
 | Certify models, manage credential pools, and configure routes and routing policies | [Provider lifecycle and routing](use/routing.md) |
 | Serve vendor media codecs and manage durable media jobs | [Vendor media](use/media.md) |
 | Query cloud knowledge bases, RAG corpora, and search indexes | [Cloud retrieval bindings](use/retrieval.md) |
-| Check endpoint, protocol, retained-state, and translation support | [Provider compatibility](use/compatibility.md) |
+| Check endpoint, protocol, retained-state, and translation support | [Provider compatibility](use/compatibility.md) and [reasoning across turns](use/compatibility.md#reasoning-across-turns) |
 | Configure SDKs, frameworks, and coding clients | [Clients](use/clients.md) and [Code mode](use/code-mode.md) |
 | Manage users, projects, keys, identity, and budgets | [Access control](use/access.md) |
 | Register MCP servers and publish toolsets, prompts, A2A agents, and workflows | [Agents and MCP servers](use/agents.md) |
 | Enforce content, tool, model, and external guardrail policies | [Guardrails](use/guardrails.md) |
 | Cache responses or coordinate provider prompt caching | [Response caching](use/caching.md) |
 | Install, approve, and manage WebAssembly plugins | [Plugins](use/plugins.md) |
-| Navigate the browser console and publish a model catalog | [Console](use/console.md) |
+| Inspect request traffic and gateway status, try a route, or publish a model catalog | [Console](use/console.md) |
 
 ## Operate an installation
 
@@ -30,11 +32,13 @@ This handbook explains how to use, operate, and extend OpenLLMProxy. Start with 
 | Understand list prices, commitments, discounts, and consumer charges | [Pricing](operate/pricing.md) |
 | Export FOCUS and metering data and reconcile provider invoices | [FinOps](operate/finops.md) |
 | Bind external secret versions or wrap master keys | [External secrets](operate/external-secrets.md) |
-| Automate via the CLI, configuration promotion, management MCP, CI, or IaC | [Management automation](operate/automation.md) |
+| Automate with the CLI, configuration promotion, management MCP or CI, and check Terraform provider status | [Management automation](operate/automation.md) |
 
 ## Develop and qualify changes
 
 [Contributing](../CONTRIBUTING.md) covers local setup and the change workflow, and [Testing](../tests/README.md) covers test tiers and placement rules.
+
+See the OpenAPI documents for [management](../management/management.json), [OLP inference extensions](../inference/inference.json) and [guardrails](../guardrails/guardrails.json). The [console developer guide](../console/README.md) covers browser code and local proxy behavior.
 
 | Task | Guide |
 | --- | --- |

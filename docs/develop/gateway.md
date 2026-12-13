@@ -19,6 +19,7 @@ This guide covers the gateway package layout, request admission and response hea
 | `internal/gateway/models` | Model catalog on the OpenAI, Anthropic and Gemini surfaces |
 | `internal/gateway/guardstream` | Streamed output guardrails, with the tool call and text framing of each wire family in its own file |
 | `internal/gateway/prompts` | Replacing a published prompt reference with rendered messages and defaults in each wire family's form |
+| [`internal/gateway/reasoning`](../../internal/gateway/reasoning/carrier.go) | Sealing and restoring translated assistant turns, checking conversation history and reporting dropped state for both ordinary and code-mode requests |
 | `internal/gateway/refs` | Stored response identity and projection, verified resource references, continuation claims, encrypted delivery and replay matching |
 | `internal/gateway/duplex` | Shared bidirectional WebSocket relay loop, upgrade request detection, bounded single-frame writes, bounded upstream writer, delegation reauth and abnormal teardown |
 | `internal/gateway/batch` | Managed batch JSONL line translation and line identity digests, manifest metadata and OpenAI-compatible batch record projection, with shared Gemini lifecycle decoding in `resources/batches/upstream` |
@@ -74,7 +75,7 @@ Keep protocol parsing and rendering in the surface. Ask the provider's `connecto
 
 Clients authenticate using bearer tokens, Anthropic `X-Api-Key`, Gemini `X-Goog-Api-Key` or `key` query parameter, or Bedrock `X-OLP-API-Key` or non-SigV4 bearer tokens (see [gateway keys](security.md#gateway-keys)). Inference needs `inference`, and discovery needs `models_read`. The requested model is a published route slug inside the key's project and route or group allowlist.
 
-Responses carry a safe `X-Request-Id` (and Anthropic `request-id`), `no-store` and configured gateway CORS. JSON requires `application/json` and must fit installation and route bounds before and after gzip inflation. Media also accepts bounded raw and multipart bodies. Uploads have a 15-second read deadline separate from the inference deadline, and timeout releases admission.
+Responses carry a safe `X-Request-Id` (and Anthropic `request-id`), `no-store` and configured gateway CORS. JSON requires `application/json` and must fit installation and route bounds before and after gzip inflation. Media also accepts bounded raw and multipart bodies. Ordinary inference body reads have a 15-second deadline. The [multipart parser](../../internal/gateway/surface/resourcehttp/file_multipart.go) sets a 60-second deadline and reserves spool capacity before parsing. See [body size caps](../operate/configuration.md#body-size-caps).
 
 `X-OLP-Routing` is one local JSON object, for example `{"strategy":"price","allow_fallbacks":false,"max_attempts":1,"max_cost":"0.25"}`. It may narrow published constraints or budgets, never increase authority or deadlines. `max_cost` caps the worst-case attempt cost the reservation would hold. A request that every non-shadow candidate excludes for `max_cost` fails with `400` `cost_limit_exceeded` and `param: max_cost` before dispatch. `priority` is bounded by the key ceiling. Raw controls are neither persisted nor forwarded. `X-OLP-Attribution` accepts one object of at most 4096 bytes and four labels with bounded machine-token values and key allowlist permission. Project and key requirements and pins apply, and [end-user policy](../use/access.md#end-user-identity) stores only HMAC identity.
 
@@ -82,7 +83,7 @@ Attempts use priority and preferred-order tiers, selected strategy and key-stabl
 
 Upstream rejections preserve 400, 404, 405, 409, 413, 415 and 422 or return 502 with credential-redacted messages. Committed failures end in-band without success. Event bounds cover retained tool and text state, native Chat choices and Bedrock advertised lengths, while Bedrock SDK CRC checks still apply.
 
-Five counted failures in 30 seconds open a circuit for 30 seconds. Connection, timeout, protocol, server and strict or plugin ambiguous failures count. One half-open probe is allowed, and credential-only failure does not penalize siblings. Credential rejection cools its version for 60 seconds, while rate limiting cools the logical slot across rotation for `Retry-After` (default ten, maximum 60 seconds). Fleet circuits refresh through Valkey every two seconds, and local evidence remains available during outages.
+Five counted failures in a rolling 30-second window open a circuit for 30 seconds. Connection, timeout, protocol, server and strict or plugin ambiguous failures count. After the cooldown one half-open probe may run. A successful probe closes the circuit. A late success from an earlier request cannot close it. A counted probe failure starts another 30-second cooldown. Credential-only failure does not penalize siblings. Credential rejection cools its version for 60 seconds, while rate limiting cools the logical slot across rotation for `Retry-After` (default ten, maximum 60 seconds). Fleet circuits refresh through Valkey every two seconds, and local evidence remains available during outages.
 
 | Status | Typical refusal |
 | --- | --- |
@@ -132,7 +133,17 @@ Streaming headers describe the serving attempt but cannot report final cost. Cac
 
 ### Which responses carry them
 
-Successful inference, cache-hit, media, native and retained operations are eligible. No-attempt local reads (other than cache hits), model discovery, continuation replay, WebSocket upgrades and session-authenticated playground calls carry no key attempt metadata. Errors omit both header families except key-limit refusal allowances. Configured gateway CORS exposes `X-OLP-Cache`, `Age`, `X-OLP-Guardrails`, `X-Request-Id`, `Retry-After`, `X-Should-Retry`, `X-OLP-Delivery-Replay`, `X-OLP-Resource-ID`, `X-OLP-Mutation-Status`, `X-Goog-Upload-URL`, `X-Goog-Upload-Status`, `X-Goog-Upload-Size-Received`, `X-OLP-Attempts`, `X-OLP-Route-Revision`, `X-OLP-Provider`, `X-OLP-Cost`, the six OpenAI `x-ratelimit-*` headers, the six Anthropic `anthropic-ratelimit-*` headers, and `Request-Id` on Anthropic responses.
+Successful inference, cache-hit, media, native and retained operations are eligible. No-attempt local reads (other than cache hits), model discovery, continuation replay, WebSocket upgrades and session-authenticated playground calls carry no key attempt metadata. Errors omit both header families except key-limit refusal allowances. Configured gateway CORS exposes `X-OLP-Reasoning-State`, `X-OLP-Cache`, `Age`, `X-OLP-Guardrails`, `X-Request-Id`, `Retry-After`, `X-Should-Retry`, `X-OLP-Delivery-Replay`, `X-OLP-Resource-ID`, `X-OLP-Mutation-Status`, `X-Goog-Upload-URL`, `X-Goog-Upload-Status`, `X-Goog-Upload-Size-Received`, `X-OLP-Attempts`, `X-OLP-Route-Revision`, `X-OLP-Provider`, `X-OLP-Cost`, the six OpenAI `x-ratelimit-*` headers, the six Anthropic `anthropic-ratelimit-*` headers, and `Request-Id` on Anthropic responses.
+
+### Translated reasoning
+
+`X-OLP-Client-Contract: chat-reasoning-v1` opts Chat Completions clients into
+[stateless replay](../use/clients.md#stateless-chat-reasoning). The
+[ordinary gateway](../../internal/gateway/kernel/reasoning.go) and
+[code mode](../../internal/gateway/code/translate_request.go) supply their
+own account identities to the same replay implementation. A detected loss
+before commitment sets `X-OLP-Reasoning-State: dropped`. For streams that
+have already sent headers, inspect `olp_reasoning_state_dropped_total`.
 
 ## Diagnostics
 

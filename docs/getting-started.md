@@ -13,7 +13,9 @@ and the console should show the resulting records under **Requests** and
 
 ## Install OLP
 
-Build and start the Compose installation.
+Build and start a fresh installation from this checkout. If you have an
+existing database volume, check the [upgrade procedure](operate/operations.md#installation-and-versions)
+before starting a new image.
 
 ```sh
 docker compose -f deploy/compose.yaml -f deploy/compose.build.yaml up --build -d
@@ -22,18 +24,19 @@ docker compose -f deploy/compose.yaml -f deploy/compose.build.yaml up --build -d
 The first start generates the master-key ring, the authentication HMAC key, the
 database password and a one-time setup token into the `olp-secrets` and
 `olp-database-secret` volumes. Later starts reuse them, so back these volumes up
-with the database. The `olp` container reports unhealthy until the first
-provider connection is activated, which publishes runtime generation 1 before
-any route is published so the gateway has a valid runtime snapshot.
+with the database. The console and setup API work before the gateway has a
+runtime generation. Docker may report `olp` as unhealthy during setup. Start
+without `--wait` so you can activate a provider and publish the first generation.
 
 The default public origin is `http://localhost:8080`. To use another port or
 address, copy `.env.example` to `.env`, set `OLP_HOST_PORT` or
 `OLP_PUBLIC_ORIGIN`, and add `--env-file .env` to every Compose command.
 
-`deploy/compose.yaml` already defaults to `ghcr.io/tyk-swe/olp:0.2.0`. To run
-that published image instead of building locally, omit
-`deploy/compose.build.yaml` and `--build` from the command. Set `OLP_IMAGE` in
-`.env` only to override the pinned image.
+The build overlay uses `openllmproxy:dev` for secret initialization, migration
+and serving. To use a published image, omit `-f deploy/compose.build.yaml` and
+`--build`. Set `OLP_IMAGE` to the chosen release if it differs from the
+[Compose default](../deploy/compose.yaml). The rest of this guide assumes the
+build from this checkout.
 
 This local installation is the quickstart path and not the complete production
 topology. [Deployment](operate/deployment.md) covers production TLS, secrets,
@@ -48,13 +51,23 @@ Print the setup link and token.
 docker compose -f deploy/compose.yaml exec olp olp setup-token
 ```
 
-Open the printed link, paste the token and complete the first-owner form. The
-token stops working once the owner exists, so it can stay mounted. Confirm that
-the new owner can sign in before continuing.
+Open the printed link, paste the token and choose **Create owner account**.
+The console opens **Overview** with a setup checklist. The token stops working
+once the owner exists. If the link is unavailable, check the setup API at the
+configured origin.
+
+```sh
+curl --fail-with-body http://localhost:8080/api/v1/setup/status
+```
+
+Before setup on a fresh Compose install, both `setup_required` and
+`bootstrap_token_configured` should be true. Once `setup_required` is false,
+sign in with the existing owner.
 
 ## Connect and activate a provider
 
-1. In **Providers**, choose **Add provider**. Select the vendor, API profile,
+1. Choose **Connect a provider** on **Overview** or **Add provider** in
+   **Providers**. Select the vendor, API profile,
    endpoint and authentication method. Leave **Project** set to
    **Installation-wide** for this quickstart so **Compare models and create
    routes** can target the connection directly. If you prefer project
@@ -67,13 +80,18 @@ the new owner can sign in before continuing.
    by choosing **Validate N selected models** for bulk certification or
    **Server-certify capabilities** on an individual model. Certification can
    make a small billable upstream request.
-4. Review the completed draft, choose **Test completed draft**, and then choose
+4. Choose **Continue to activation**, review the draft, choose
+   **Test completed draft**, and then choose
    **Activate provider**. Discovery and model selection alone do not publish a
-   provider connection. Activating the first provider publishes runtime
-   generation 1 and makes the `olp` container report healthy.
+   provider connection. Allow time for the gateway to load the published
+   generation and for Docker to repeat its health check.
 
-For the example request below, choose a model certified for the OpenAI Responses
-surface. [Routing](use/routing.md#connect-and-qualify-models)
+For the example request below, certify unary generation with an OpenAI
+Responses profile or use a compatible Chat Completions profile and select
+**Transformed** when publishing the route. For a self-hosted endpoint, check
+[provider egress](operate/configuration.md#provider-egress-policy) before
+testing. A loopback address inside the container points to the container itself.
+[Routing](use/routing.md#connect-and-qualify-models)
 explains the full lifecycle. [Providers](use/providers.md)
 covers profiles, authentication and network choices, and
 [Compatibility](use/compatibility.md) states the supported surfaces.
@@ -84,7 +102,9 @@ For the **Installation-wide** provider connected above, publish a route through
 the model comparison tool.
 
 1. In **Models**, open **Compare models and create routes**.
-2. Select the certified model and set a route slug such as `assistant`.
+2. Select the certified model and set the route name to `assistant`. Leave
+   **Route fidelity** on **Strict** for native Responses or choose
+   **Transformed** for the Chat Completions target.
 3. Choose **Create reviewed route drafts**, review the generated draft, and
    choose **Validate and publish reviewed routes**.
 
@@ -107,15 +127,24 @@ more detail.
 
 ## Create an API key
 
-In **API keys**, choose **New API key** and match the route's project scope.
-Leave **Project** set to **Installation-wide** for an installation-wide route,
-or select the route's project for a project-owned route. Grant the `inference`
-scope and permission for `assistant`, or for a route group that contains it. Add
-`models_read` only if the client needs model discovery through the gateway.
+In **API keys**, choose **New API key**, enter a name and match the route's
+project scope. Keep **Inference requests** (`inference`) selected. Under
+**Routes**, check `assistant`. Leaving both the route and route group lists
+empty allows all current and future routes in scope. Add **Model listing**
+(`models_read`) only if the client needs discovery.
 
-Store the one-time secret in the shell as `OLP_API_KEY`. OLP stores only a
-digest and cannot show the secret again. [Access](use/access.md) covers key
-expiry, rotation, network restrictions and budget controls.
+Choose **Create and show key** and save the secret before closing the dialog.
+For the examples, load it into your shell as `OLP_API_KEY`. In Bash, you can
+paste it at a hidden prompt without recording it in command history.
+
+```sh
+read -rs -p 'OLP API key: ' OLP_API_KEY
+printf '\n'
+export OLP_API_KEY
+```
+
+[Access](use/access.md) covers key expiry, rotation, network restrictions and
+budget controls.
 
 ## Make the first request
 
@@ -146,15 +175,27 @@ const response = await client.responses.create({
 console.log(response.output_text);
 ```
 
-An Anthropic client uses `/anthropic` under the public origin. A Gemini client
-uses `/gemini`. Bedrock SDK ingress uses `/bedrock` and its separate gateway
-authentication contract in the
-[Bedrock guide](use/providers.md#bedrock-sdk-ingress). Qualified
-configurations for other SDKs, frameworks and coding clients are collected in
-[Clients](use/clients.md).
-[Automation](operate/automation.md#configure-qualified-clients) can generate
-qualified client setup from mounted keys.
+A successful response has `model` set to `assistant`, `status` set to
+`completed` and an assistant message under `output`. Open **Overview** and
+choose **Refresh** after the worker ingests the request. Under **Recent
+requests**, select `assistant` to see the attempt. **Usage** opens the same
+time range. Without a matching price, the request can succeed and appear as
+[unpriced](operate/pricing.md#completeness-and-unpriced-attempts).
 
-Finish by opening **Requests** and **Usage** in the console. The records should
-identify the `assistant` route, its provider attempt and the accounting observed
-for the request.
+## Connect another client
+
+An Anthropic client uses `/anthropic` under the public origin. A Gemini client
+uses `/gemini`. On a transformed Chat Completions route, changing the base URL
+alone can still leave a client with no eligible target. The model needs
+certification for the client's surface and mode.
+
+Open the provider's **Models** tab. Choose **Add capability**, select
+**Generation**, the client surface and **Unary** or **Streaming**. Add both
+modes if the client needs them. Choose **Save capability review**, then
+**Server-certify capabilities**. Check the results, return to the provider's
+**Settings** tab and choose **Test completed draft** and **Activate changes**.
+
+[Bedrock SDK ingress](use/providers.md#bedrock-sdk-ingress) uses `/bedrock`
+and its own authentication contract. See [Clients](use/clients.md) for other
+SDKs, frameworks and coding clients, or [generate a client configuration](operate/automation.md#configure-qualified-clients)
+from a mounted key.

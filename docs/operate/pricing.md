@@ -199,7 +199,7 @@ rates. Cache counts that exceed the input total are dropped as well.
 | OpenAI realtime (`response.done`) | `input_token_details.audio_tokens` and `image_tokens` map to audio and image input. `input_token_details.cached_tokens_details.audio_tokens` and `image_tokens` map to cached audio and image input. `output_token_details.audio_tokens` maps to audio output. |
 | OpenAI images (generation, edit, variation) | `input_tokens_details.image_tokens` maps to image input. `output_tokens_details.image_tokens` maps to image output, or every output token when no output breakdown is reported. |
 | OpenAI speech | Every output token maps to audio output. |
-| OpenAI transcription | `input_token_details.audio_tokens` maps to audio input. |
+| OpenAI transcription | Token usage takes precedence and `input_token_details.audio_tokens` maps to audio input. For duration billing, OLP uses `duration` or, if absent, `usage.seconds` when `usage.type` is `duration`. |
 | OpenAI responses | Completed `web_search_call` items map to `web_search`, and completed `file_search_call` items map to `file_search`. |
 | Anthropic messages | `usage.server_tool_use.web_search_requests` maps to `web_search`, and `web_fetch_requests` maps to `web_fetch`. Other server-tool counters are ignored. |
 | Mistral OCR | `usage_info.pages_processed` maps to media units times `unit_price`. Other usage fields are ignored. |
@@ -214,10 +214,12 @@ metered. Only generateContent, streaming and Live grounding counts.
 
 ## Commitments
 
-A provider can declare provisioned capacity as a connection option:
+A provider declares provisioned capacity in its connection options.
 
 ```json
-"options": { "commitment": { "amount": "300.00", "period": "day" } }
+{
+  "options": { "commitment": { "amount": "300.00", "period": "day" } }
+}
 ```
 
 `amount` is a positive decimal in the provider's billing currency and `period`

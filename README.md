@@ -12,24 +12,38 @@ request history and telemetry are content-free by default. Provider-retained
 resources, response caching and optional external capture each have a separate
 and explicit storage contract.
 
-## Start here
+## Run locally
 
-Read the [handbook](docs/README.md) for the task guides. To install OLP and make
-a first request, follow [Getting Started](docs/getting-started.md). The
-[Compatibility](docs/use/compatibility.md) guide states which operations are
-supported and where protocol translation changes or refuses a request.
+From the repository root, build this checkout and start OLP, PostgreSQL and
+Valkey with Docker Compose.
 
-Production operators should continue with
-[Deployment](docs/operate/deployment.md) and
-[Operations](docs/operate/operations.md). Contributors should start with
-[Contributing](CONTRIBUTING.md). Test suite selection is covered in
-[Testing](tests/README.md).
+```sh
+docker compose -f deploy/compose.yaml -f deploy/compose.build.yaml up --build -d
+docker compose -f deploy/compose.yaml exec olp olp setup-token
+```
+
+Open the printed setup link and create the first owner. On a fresh install
+the console is available before the gateway passes its first readiness check.
+Follow [Getting Started](docs/getting-started.md#connect-and-activate-a-provider)
+to activate a provider, publish a route and issue a key. Clients use the route
+slug as their model name.
+
+## Find a guide
+
+The [handbook](docs/README.md) covers [client setup](docs/use/clients.md),
+[protocol compatibility](docs/use/compatibility.md), [subscription-backed
+coding routes](docs/use/code-mode.md) and [management automation](docs/operate/automation.md).
+For production, see [Deployment](docs/operate/deployment.md) and
+[Operations](docs/operate/operations.md). For local development, start with
+[Contributing](CONTRIBUTING.md) and [Testing](tests/README.md).
 
 ## Project status
 
 OpenLLMProxy is still a work in progress. During 0.x, releases may change
 the management API, configuration and storage formats. OLP therefore makes no
-compatibility, upgrade, mixed-version or rollback promises.
+compatibility, upgrade, mixed-version or rollback promises. Check the
+[unreleased changes](CHANGELOG.md#unreleased) and [upgrade procedure](docs/operate/deployment.md#upgrade-an-existing-release)
+before pointing a new build at an existing installation.
 
 ## License and participation
 

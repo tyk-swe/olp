@@ -68,7 +68,7 @@ Queued delivery payloads expire after seven days independently of source retenti
 
 Promotion artifacts carry logical scope and name, destination, streams, enabled state, and an opaque `credential_ref`, without local sink, delivery, or secret IDs or raw signing bytes. Supply destination signing secrets through `secret_bindings`, noting that external provider-credential bindings do not apply to sink signing material. An unbound reference blocks apply, existing matching credentials can be reused, unchanged definitions preserve ETags, and removing `credential_ref` removes destination signing material. Queued deliveries, counters, and history remain local.
 
-Promoting sinks requires both configuration authority and the normal sink scope's write permission, sharing endpoint and stream validation with direct API writes. See [configuration promotion](automation.md#configuration-promotion) and [Terraform workflows](automation.md#terraform-and-opentofu). For FOCUS datasets, CloudEvents metering, and Stripe meter sinks under `/api/v1/observability/sinks`, see [FinOps](finops.md).
+Promoting sinks requires both configuration authority and the normal sink scope's write permission, sharing endpoint and stream validation with direct API writes. See [configuration promotion](automation.md#configuration-promotion) and [Terraform provider status](automation.md#terraform-and-opentofu). For FOCUS datasets, CloudEvents metering, and Stripe meter sinks under `/api/v1/observability/sinks`, see [FinOps](finops.md).
 
 ## Payload capture
 
@@ -187,6 +187,7 @@ Scrape `/metrics` with `Accept: application/openmetrics-text` to receive trace e
 | `olp_gateway_overhead_seconds` | Histogram | `route` | Time outside upstream attempts and admission queue waits for requests that dispatched |
 | `olp_tokens_total` | Counter | `route`, `provider_kind`, `direction` (plus opt-in tenant labels) | Observed provider attempt tokens (`input` or `output`), omitting unknown usage |
 | `olp_token_breakdown_total` | Counter | `route`, `provider_kind`, `kind` (plus opt-in tenant labels) | Observed provider attempt token subsets (`cache_read`, `cache_creation`, or `reasoning`), emitted only when positive; subsets of `olp_tokens_total` |
+| `olp_reasoning_state_dropped_total` | Counter | `route`, `reason` (plus opt-in tenant labels) | [Translated reasoning state](../use/compatibility.md#reasoning-across-turns) lost during replay or delivery, including after stream headers were sent |
 | `olp_cost_total` | Counter | `route`, `currency` (plus opt-in tenant labels) | Approximate process-local cost from pinned attempt prices |
 | `olp_time_to_first_token_seconds` | Histogram | `route` (plus opt-in tenant labels) | Time to first meaningful streaming output token, with trace exemplars on sampled OpenMetrics observations |
 | `olp_output_tokens_per_second` | Histogram | `route` (plus opt-in tenant labels) | Observed streaming output throughput after first meaningful output |
@@ -258,6 +259,13 @@ Destination secrets are sealed and write-only, and changing a destination URL re
 Use **Send test** on a saved, enabled webhook or email destination (or `POST /api/v1/notifications/destinations/{notification_destination_id}/tests/{action_id}`) to verify connectivity without triggering a rule. Testing uses the same permissions as editing the destination, records results and audit entries separately from incident delivery history, and allows three new tests per minute per destination. When the console displays **Result pending**, it polls `GET .../tests/{action_id}` with the original action UUID, and replaying the `POST` with the same UUID avoids sending a duplicate message. **Delivery unconfirmed** indicates the receiver may already have accepted the test, so starting a fresh test can send a second message.
 
 Rules subscribe to immutable events defined in the [OpenAPI contract](../../management/management.json), which owns all event schemas and defaults. Project-scoped events require matching project subject and destination ownership plus project manager authority, while installation-wide events require `settings` authority. Missing fresh measurements evaluate as `UNKNOWN` rather than recovery. Budget threshold alerts fire once per calendar window, and budget delivery evidence freezes the subject, window, and measured amounts at enqueue time so editing a rule cannot relabel retries. Key expiry reminders deduplicate by rule, key, reason, and date and cancel superseded pending reminders. Retired unused grants never emit lapse notifications.
+
+For `report.spend`, choose `daily` (the default), `weekly` or `monthly` in
+`configuration.period`. The worker reports the most recently completed UTC
+period whose end falls after the rule was created. Weeks start on Monday,
+independent of the budget time zone. Each rule has its own delivery key for
+the period, even when two rules share a destination. The payload includes
+the summary and breakdowns by project, route and API key.
 
 A `spend.spike` rule requires a project and compares the most recent complete UTC day of priced spend against the mean of complete priced days inside its trailing `baseline_days` window (default 14). It fires once per rule and day only when at least `minimum_history_days` days qualify (default 7) and the day clears both `increase_percent` (default `50`) and `minimum_increase` in the pricing currency (default `10`). Days with unpriced or incomplete usage never count as zero, and incompletely priced days re-evaluate on later worker passes instead of firing early. Any day overlapping a request-metadata ingestion gap is excluded from the baseline mean and cannot trigger a spike alert. The payload freezes actual spend, baseline, increase, and a relative `usage_path` for that project and day. Spike rules only notify and never modify budgets or block traffic.
 

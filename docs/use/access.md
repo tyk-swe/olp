@@ -8,7 +8,7 @@ Initial installation belongs in [Deployment](../operate/deployment.md). File-bac
 
 Consumer API keys (`olp_`) carry one or more explicit scopes from `inference`, `models_read`, `guardrails`, `tools`, `agents`, `traces_write` and `delegate`. Scopes never imply access to a resource. Inference and discovery are further bounded by `allowed_routes` (up to 100 unique route slugs) and `allowed_route_groups` (up to 64 route groups). Project-owned keys can also grant `allowed_toolsets` and `allowed_agents` (up to 100 unique canonical UUIDs each of active published toolsets or A2A agents in the key's project) for the `tools` and `agents` scopes respectively.
 
-The `traces_write` scope admits OTLP protobuf trace ingestion at `POST /v1/traces` (`application/x-protobuf` with optional `gzip` encoding, up to 1 MiB and 256 spans per batch) for the key's owning project. Trace ingestion requires an owning project and enforces a 60 requests-per-minute per-key trace ceiling alongside the key's and budget group's request-per-minute and concurrency limits.
+A project-owned key with `traces_write` can [ingest OTLP traces](../operate/observability.md#inbound-otlp-trace-ingestion) at `POST /v1/traces`. Send `application/json` or `application/x-protobuf`, optionally compressed with gzip. Each batch can contain up to 256 spans and 1 MiB after decompression. The gateway enforces 60 ingestion requests per minute per key alongside key and budget-group limits.
 
 Each key policy supports these additional controls through `POST /api/v1/api-keys` and `PATCH /api/v1/api-keys/{api_key_id}`.
 
@@ -57,6 +57,8 @@ Projects replace their group map through `GET` and `PUT /api/v1/projects/{projec
 ```
 
 Limits are 64 groups and 100 unique slugs per group. Group names follow route-slug syntax. Unknown future routes are allowed, while known routes must belong to the same project.
+
+In **API keys**, choose **Inference requests** for generation and **Model listing** for ordinary model discovery. An authorized code-mode key uses `inference` to [list models on its code route](code-mode.md#client-configuration).
 
 Keys grant the union of `allowed_routes` and `allowed_route_groups`. Every project route is allowed only when both lists are empty. Missing or empty referenced groups grant nothing. Deleting a group preserves key references, and recreating the name restores its members. Edits refresh authority without route publication. Discovery, simulation, retained access and realtime use the same boundary, while code admission checks membership transactionally.
 
@@ -130,7 +132,7 @@ The remaining-allowance headers need no opt-in. A key with a requests-per-minute
 
 ## Management tokens and provisioning
 
-Owner sessions create management tokens at `/api/v1/management-tokens`. Secrets (`olpm_`) are shown once and stored as HMACs with an expiry of at most 366 days. Delegable scopes are `read`, `access_read`, `access`, `settings`, `configure`, `keys`, `playground`, `usage`, `manage_projects` and `manage_organization`. Effective scopes intersect the creator's current role, active and external authorization, and project memberships. A creator who regains authority restores tokens that were not explicitly revoked.
+Owners open **Identity** and choose **Management tokens** (`/identity/tokens`) to create management tokens at `/api/v1/management-tokens`. Secrets (`olpm_`) are shown once and stored as HMACs with an expiry of at most 366 days. Delegable scopes are `read`, `access_read`, `access`, `settings`, `configure`, `keys`, `playground`, `usage`, `manage_projects` and `manage_organization`. Effective scopes intersect the creator's current role, active and external authorization, and project memberships. A creator who regains authority restores tokens that were not explicitly revoked.
 
 Machine bearer requests omit Origin and CSRF checks, while browser traffic retains those checks. Omitted `project_ids` grants access to all projects allowed to the creator, and explicit lists narrow authority. Project-scoped tokens cannot perform installation administration or configuration promotion. `manage_projects` supports installation project automation under current global owner authority without granting token administration. Organization operations additionally require their documented manager or global-owner authority.
 

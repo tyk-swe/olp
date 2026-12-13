@@ -10,7 +10,9 @@ sorted by name, the request time and the hex SHA-256 of the body, one per line.
 
 ## Adapt it
 
-1. Copy this directory outside the OLP repository and set its module path.
+1. Copy this directory outside the OLP repository. Follow the
+   [standalone module setup](../../../docs/develop/plugin-authoring.md#build-outside-the-repository)
+   to point the plugin at the SDK from your gateway checkout.
 2. Replace `api`, the manifest's `Origins`, `canonicalRequest` and the header
    names with your upstream's documented scheme.
 3. Add a `main_test.go` file beside `main.go` that fixes the package `now`

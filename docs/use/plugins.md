@@ -6,7 +6,9 @@ Every plugin runs confined on [wazero](https://wazero.io) with SHA-256 digest id
 
 ## Upstream terms of use
 
-Some upstreams, including Anthropic and Google, prohibit third-party use of their subscription sign-in. OLP stays neutral. The repository ships the plugin SDK, a reference plugin against a fictional upstream, and six reviewed code-mode plugins (`codex` under `internal/code/auth/codex/plugin`, and `kimi-code`, `minimax-plan`, `opencode-go`, `qwen-token-plan`, and `zai-coding` under `internal/code/plans/`) built reproducibly via `cmd/pluginindex` and published as release assets. In every case, **whether a plugin may be used with an upstream is the operator's responsibility** under that upstream's terms of use.
+Check the upstream's terms before enabling a subscription integration. Some services restrict which clients or gateways can use subscription sign-in. Enrollment and a successful fixture run do not establish permission or live availability.
+
+The [signed index](#reviewed-plugin-index) lists the builds distributed with a release. This checkout includes indexed plugins for Codex and the five API-key coding plans. The [Claude](../../internal/code/auth/claude/plugin/README.md) and [Antigravity](../../internal/code/auth/antigravity/plugin/README.md) directories contain additional source examples outside that index. Check the [code-mode adapter table](code-mode.md#adapters-compatibility-shaping-and-mixed-routes) for the profiles and supported client paths.
 
 ## Installing
 
@@ -42,7 +44,7 @@ A plugin enters the index through a reviewed pull request that adds its release 
 
 ## Providers from plugin profiles
 
-Approved plugin profiles appear under kind `plugin` in the provider wizard and management API. `profile_revision` is the installed digest rather than the self-declared version.
+Approved plugin profiles appear under kind `plugin` in the provider wizard and management API. Put the following fields under `configuration` when creating a provider. Replace `profile_revision` with the digest of the installed module. Its manifest version is a separate label.
 
 ```json
 {
@@ -77,7 +79,7 @@ A route selector predicate plugin declares `capabilities.route_predicate: true` 
 
 ## Grant enrollment
 
-Grants hold rotating upstream authorization beneath an immutable credential version. The wizard saves a draft, then enrolls or tests an already-live matching build. Enrollment supports callback or code paste-back, masked pasted secrets and device authorization. Operators must comply with upstream terms.
+A grant binds upstream authorization to an immutable credential version. OAuth grants can refresh. The [coding plan plugins](code-mode.md#operator-workflow) enroll static keys without scheduling a refresh. The wizard saves a draft, then enrolls or tests an already-live matching build. Enrollment supports callback or code paste-back, masked pasted secrets and device authorization. Operators must comply with upstream terms.
 
 | Operation | Request |
 | --- | --- |
@@ -86,7 +88,7 @@ Grants hold rotating upstream authorization beneath an immutable credential vers
 | Poll | `POST /api/v1/providers/{provider_id}/grant-enrollments/{enrollment_id}/poll` |
 | Cancel | `DELETE /api/v1/providers/{provider_id}/grant-enrollments/{enrollment_id}` |
 
-`configure` permission and the initiating principal are required. Start returns expiry, slot and either an authorization URL or a device verification URL, user code and polling interval. The operator signs in upstream, and continue or poll creates a new credential version, stages it on the selected draft slot and tests it. Activation remains explicit.
+`configure` permission and the initiating principal are required. Start returns expiry, slot and either an authorization URL or a device verification URL, user code and polling interval. After authorization, continue or poll creates a credential version and stages it on the selected draft slot. This clears the slot's previous validation. For an ordinary provider, validate the slot and [activate the completed draft](routing.md#provider-lifecycle). For a subscription profile, use the credential ID to [create a code account](code-mode.md#operator-workflow).
 
 Requests drive device polling because control has no enrollment background job. Early polls return status without upstream I/O, and slow-down adds five seconds up to a maximum of five minutes. Completed, denied, expired or cancelled status stops polling. Abandoned polling leaves the enrollment pending, while other failed steps consume it. Paste-back continuation is one-use regardless of outcome, so clear submitted input and start again on failure.
 

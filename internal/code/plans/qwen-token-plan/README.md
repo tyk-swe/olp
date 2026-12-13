@@ -42,7 +42,7 @@ or the console's Plugins page, and approve its origins
 `https://token-plan.cn-beijing.maas.aliyuncs.com`,
 `https://modelstudio.console.alibabacloud.com` and
 `https://bailian.console.aliyun.com`). Use the digest as `profile_revision` in
-a project-owned provider:
+the `configuration` of a project-owned provider.
 
 ```json
 {
@@ -53,20 +53,22 @@ a project-owned provider:
 }
 ```
 
-1. Call `POST /api/v1/providers/{id}/grant-enrollments`, which returns the key
+1. Call `POST /api/v1/providers/{provider_id}/grant-enrollments` with the
+   current provider draft ETag in `If-Match`. The response gives the key
    page as `authorization_url` with `input` set to `"secret"`.
 2. Create a Token Plan key (`sk-sp-`) on the vendor page, then call
-   `POST /api/v1/providers/{id}/grant-enrollments/{enrollment_id}/continue`
+   `POST /api/v1/providers/{provider_id}/grant-enrollments/{enrollment_id}/continue`
    with `{"input": "<key>"}`. Completion returns the credential ID and the
    principal `qwen-token-plan:<sha-256 hex>` for `qwen-token-plan` or
    `qwen-token-plan-cn:<sha-256 hex>` for `qwen-token-plan-cn`.
 3. Create the code account with that credential. Its health starts `unknown`.
    Do not invoke ordinary provider activation, certification or probing.
 
-The key never expires or refreshes. A different key produces a different
-principal, so rotate a key by enrolling it, creating a new code account and
-revoking the old credential version. Conversations pinned to the old account
-must start again.
+OLP records no expiry or refresh token for a pasted key. The issuer can
+still revoke it. A replacement key has a different principal. Enroll it,
+create an account for that credential and add it to the pool. Revoke the old
+credential version when you retire it. Conversations pinned to the revoked
+account must start again.
 
 ## Cycle anchor and cooldowns
 

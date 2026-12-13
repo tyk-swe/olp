@@ -43,7 +43,7 @@ A pool may hold accounts of several adapters, and a route may list models from a
 
 ## Operator workflow
 
-Code accounts, pools, routes, and budgets are project-owned (`configure` + project change authority, `Idempotency-Key` on creates/publishes/retirements, `If-Match` on updates/drain/publish). All lifecycle actions avoid synthetic inference.
+Code accounts, pools, routes, and budgets are project-owned (`configure` + project change authority, `Idempotency-Key` on creates, allowance reads, publications and binding retirements, `If-Match` on updates, drain and publication). All lifecycle actions avoid synthetic inference.
 
 1. **Enroll or import credentials**: Enroll via the provider's plugin grant flow (Codex device sign-in; Claude headless `code#state` callback; Antigravity headless Google PKCE with operator `client_id` and masked `{"callback_url","client_secret"}`; OpenCode Go and coding plans paste a vendor key stored with a SHA-256 principal fingerprint). For one-time migration of existing local credentials (stop using local copies after import; OLP owns refresh afterward), use the import endpoint or console action:
 
@@ -62,12 +62,16 @@ Code accounts, pools, routes, and budgets are project-owned (`configure` + proje
 
 | Operation | Endpoint |
 | --- | --- |
-| Accounts, pools, routes, budgets | `GET`/`POST /api/v1/code/{accounts,pools,routes,budgets}`, `PUT .../code/{collection}/{id}` |
+| Accounts | `GET` and `POST /api/v1/code/accounts`, `PUT /api/v1/code/accounts/{id}` |
+| Pools | `GET` and `POST /api/v1/code/pools`, `PUT /api/v1/code/pools/{id}` |
+| Routes | `GET` and `POST /api/v1/code/routes`, `PUT /api/v1/code/routes/{id}` |
+| Budgets | `GET` and `POST /api/v1/code/budgets`, `PUT /api/v1/code/budgets/{id}` |
 | Drain / resume account | `PUT /api/v1/code/accounts/{id}/drain` |
 | Active allowance read | `POST /api/v1/code/accounts/{id}/allowance-reads` |
-| Publish & inspect route revisions | `POST /api/v1/code/routes/{id}/publish`, `GET .../revisions` |
+| Publish & inspect route revisions | `POST /api/v1/code/routes/{id}/publish`, `GET /api/v1/code/routes/{id}/revisions` |
 | Generate client configuration | `GET /api/v1/code/routes/{id}/client-config?gateway_url=...&client=...&platform=...&model=...&plan_model=...&small_model=...` |
-| Diagnostics & retire binding | `GET /api/v1/code/{bindings,attempts,decisions,refusals,token-windows}`, `POST /api/v1/code/bindings/{id}/retire` |
+| Inspect or retire a binding | `GET /api/v1/code/bindings`, `POST /api/v1/code/bindings/{id}/retire` |
+| Diagnostics | `GET /api/v1/code/attempts`, `GET /api/v1/code/decisions`, `GET /api/v1/code/refusals`, `GET /api/v1/code/token-windows` |
 
 ## Route policies
 
@@ -129,11 +133,40 @@ Authorized keys (`inference` + route + pool) get generated MCP snippets for Code
 
 ## Client configuration
 
-`GET /api/v1/code/routes/{id}/client-config` generates platform-specific fragments (`platform=linux|macos|windows`, reading `OLP_API_KEY`, never embedding secrets). `GET /code/{slug}/models` and `/v1/models` return currently reachable models and supported clients.
+`GET /api/v1/code/routes/{id}/client-config` generates platform-specific fragments (`platform=linux|macos|windows`, reading `OLP_API_KEY`, never embedding secrets). Use `GET /code/{slug}/models` or `GET /code/{slug}/v1/models` with an authorized `inference` key to see models, clients, paths and transports available on that code route. The ordinary `GET /v1/models` endpoint lists inference route slugs and requires `models_read`.
 
-- **Codex CLI**: Use [`olp code-setup`](../operate/automation.md#codex-setup-for-code-mode) (`preview`, `apply`, `status`, `detach`) to manage `$CODEX_HOME/config.toml` safely, or merge the generated `[model_providers.olp]` fragment (`base_url = "https://olp.example/code/{slug}"`, `wire_api = "responses"`, `env_key = "OLP_API_KEY"`, `supports_websockets = true`, `http_headers = { "X-OLP-Code-Model" = "<model>" }`). Regenerate when switching models on disjoint-model pools so `X-OLP-Code-Model` stays aligned for initial WebSocket handshakes.
-- **Claude Code**: Save and source the generated `olp-claude.sh` (or `.ps1`), which sets `ANTHROPIC_AUTH_TOKEN="$OLP_API_KEY"`, `ANTHROPIC_BASE_URL="https://olp.example/code/{slug}"`, and `ANTHROPIC_MODEL` / `ANTHROPIC_DEFAULT_*_MODEL` / `CLAUDE_CODE_SUBAGENT_MODEL` (using `opusplan` when `plan_model` differs). Generations are bounded to 10 minutes; `HEAD /api/hello` and `count_tokens` are not served.
-- **OpenCode**: Merge the generated `opencode.json` (which sets `enabled_providers`, `provider.<id>.options.baseURL` to `https://olp.example/code/{slug}/v1`, `apiKey: "{env:OLP_API_KEY}"`, explicit `whitelist`/`models`, and `agent.plan.model` when `plan_model` differs). Never run `opencode auth login` on developer machines.
+Choose the main model from the selected client's list. Claude Code and OpenCode also accept `plan_model` and `small_model`. Each defaults to the main model. The selected models must be reachable in one conversation without mixing direct paid and subscription models. Codex CLI accepts only the main model.
+
+### Codex CLI
+
+Use [`olp code-setup`](../operate/automation.md#codex-setup-for-code-mode)
+or edit `$CODEX_HOME/config.toml` (`~/.codex/config.toml` by default).
+Set the top-level `model_provider = "olp"` and `model` to the generated
+values. Replace the `[model_providers.olp]` table and merge any generated
+`mcp_servers` tables by name, keeping unrelated settings and servers.
+The provider uses Responses at `https://olp.example/code/{slug}` and reads
+`OLP_API_KEY` from the environment.
+
+Keep the generated `supports_websockets` value. OLP enables it only when
+the selected model advertises WebSocket support on `responses`. Regenerate
+after switching models to update the transport and `X-OLP-Code-Model` together.
+
+### Claude Code
+
+Source the generated `olp-claude.sh` or `olp-claude.ps1` in the shell that
+starts the client. It sets `ANTHROPIC_AUTH_TOKEN` from `OLP_API_KEY`,
+`ANTHROPIC_BASE_URL` to the code route and the main, planning, background
+and subagent models. A separate planning model selects `opusplan`.
+Generations are bounded to ten minutes. The gateway does not serve
+`HEAD /api/hello` or `count_tokens` on the code route.
+
+### OpenCode
+
+Merge the generated provider entries into the project's `opencode.json`
+or `opencode.jsonc`. Keep `{env:OLP_API_KEY}` as the key reference. Copy
+`enabled_providers`, the model lists, `model`, `small_model` and
+`agent.plan.model` even when planning uses the main model. Preserve other
+agent settings.
 
 ## Conversations, status, draining, and limits
 
@@ -153,17 +186,30 @@ Every generation rechecks live key, project, route, pool, grant, and limit autho
 
 ### Thread status and account draining
 
-- **Thread status**: Poll `GET /code/{slug}/status` (or `/v1/status`) with the client's API key and conversation identity header (`Thread-Id`, `X-Claude-Code-Session-Id`, `X-Opencode-Session-Id`, or `X-OLP-Code-Affinity`). Returns `{status: "available"|"unavailable"|"unknown", checked_at, last_observed_at, retry_at}` (plus `Retry-After`) from local evidence without touching upstreams or reserving capacity (`404 code_thread_not_found` for unknown or foreign threads). Claude Code can invoke it from `statusLine`:
+Read `GET /code/{slug}/status` or `GET /code/{slug}/v1/status` with the
+client's key and conversation header from the table above. Generic clients
+use `X-OLP-Code-Affinity`. The gateway reports `available`, `unavailable` or
+`unknown` from local evidence without contacting the provider or reserving
+capacity. The response includes `checked_at` and `last_observed_at`.
+When a retry time is available, the response includes `retry_at`
+and `Retry-After`. Unknown or foreign threads return `404 code_thread_not_found`.
 
-  ```sh
-  #!/bin/sh
-  session=$(jq -r '.session_id // empty')
-  [ -n "$session" ] && [ -n "${OLP_API_KEY:-}" ] && [ -n "${OLP_CODE_STATUS_URL:-}" ] || { printf 'OLP unknown'; exit 0; }
-  curl -fsS --max-time 2 "$OLP_CODE_STATUS_URL" -H "Authorization: Bearer $OLP_API_KEY" -H "X-Claude-Code-Session-Id: $session" \
-    | jq -er '"OLP \(.status)" + (if .retry_at then " retry \(.retry_at)" else "" end)' || printf 'OLP unknown'
-  ```
+For a Claude Code `statusLine` script, set `OLP_CODE_STATUS_URL` to the full
+status URL and make `OLP_API_KEY` available to the script.
 
-- **Account draining**: Toggle **Drain** / **Resume routing** (`PUT /api/v1/code/accounts/{id}/drain`, `If-Match`) to stop assigning new roots, new model pins, and recovery to an account immediately across replicas while letting existing pins finish (local only, not exported). Retire a binding tree via `POST /api/v1/code/bindings/{id}/retire`.
+```sh
+#!/bin/sh
+session=$(jq -r '.session_id // empty')
+[ -n "$session" ] && [ -n "${OLP_API_KEY:-}" ] && [ -n "${OLP_CODE_STATUS_URL:-}" ] || { printf 'OLP unknown'; exit 0; }
+curl -fsS --max-time 2 "$OLP_CODE_STATUS_URL" -H "Authorization: Bearer $OLP_API_KEY" -H "X-Claude-Code-Session-Id: $session" \
+  | jq -er '"OLP \(.status)" + (if .retry_at then " retry \(.retry_at)" else "" end)' || printf 'OLP unknown'
+```
+
+Choose **Drain** to stop new roots, new model pins and recovery on the
+account while letting existing pins finish. **Resume routing** reverses the
+drain. Both use `PUT /api/v1/code/accounts/{id}/drain` with `If-Match`.
+Drain state stays local to the installation. To retire a binding tree, use
+`POST /api/v1/code/bindings/{id}/retire` with an `Idempotency-Key`.
 
 ### Limits, cooldowns, and accounting
 
