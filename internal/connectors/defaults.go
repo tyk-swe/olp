@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/tyk-swe/olp/internal/domain/oif"
@@ -317,6 +318,16 @@ func (c Config) validateDefaultsAndBindings(p Profile) error {
 	return nil
 }
 
+func resolvedDefaultValue(operation, name string, raw json.RawMessage) json.RawMessage {
+	var legacy string
+	if operation == "image_generation" && name == "output_compression" && json.Unmarshal(raw, &legacy) == nil {
+		if value, err := strconv.ParseInt(legacy, 10, 64); err == nil {
+			return strconv.AppendInt(nil, value, 10)
+		}
+	}
+	return bytes.Clone(raw)
+}
+
 func (c Config) DefaultsFor(operation, model string) (map[string]json.RawMessage, []DefaultProvenance, error) {
 	p, err := c.profile()
 	if err != nil {
@@ -333,7 +344,7 @@ func (c Config) DefaultsFor(operation, model string) (map[string]json.RawMessage
 	}{{"provider_default", c.OperationDefaults[operation]}, {"binding_default", c.Bindings[model].Defaults[operation]}}
 	for _, scope := range scopes {
 		for name, value := range scope.value.Values {
-			out[name], origins[name] = bytes.Clone(value), scope.source
+			out[name], origins[name] = resolvedDefaultValue(operation, name, value), scope.source
 		}
 		for name, value := range scope.value.NativeOptions {
 			// Across scopes, a native option cannot shadow a shared control.

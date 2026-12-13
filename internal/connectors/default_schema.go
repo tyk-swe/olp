@@ -50,6 +50,9 @@ func defaultControlSchema(dialect, operation, name string) map[string]any {
 	if kind == "integer" {
 		schema["minimum"] = 1
 	}
+	if operation == "image_generation" && name == "output_compression" {
+		schema["type"] = []string{"integer", "null"}
+	}
 	if dialect == "openai-completions" {
 		switch name {
 		case "logprobs":
