@@ -1,5 +1,5 @@
 import { INCOMPLETE_DATE_TIME } from '#lib/editing/dateInput.js';
-import { validated, type Validation } from '#lib/editing/validation.js';
+import { required, validated, type Validation } from '#lib/editing/validation.js';
 import { emptyPriceFields, priceEntryFields, type PriceFieldValues } from './priceEntry.js';
 import { parseEffectiveIso } from './pricingValidation.js';
 import type { CardPriceDraft, RateCardOwnerKind, RateCardRevisionInput } from './rateCards.js';
@@ -21,7 +21,7 @@ export type RateCardOwnerField = keyof RateCardOwnerDraft;
 
 export type RateCardRevisionDraft = { markup: string; effectiveAt: string; rows: PriceEntryRow[] };
 
-export type RateCardRevisionField = 'markup' | 'effectiveAt' | `model-${number}`;
+export type RateCardRevisionField = 'markup' | 'effectiveAt' | `providerKind-${number}` | `model-${number}`;
 
 export function emptyRateCardRevisionDraft(): RateCardRevisionDraft {
   return { markup: '', effectiveAt: '', rows: [] };
@@ -45,8 +45,7 @@ export function validateRateCardOwner(
   return validated({ [kind]: id ? undefined : `Choose the ${kind} this card belongs to.` }, () => ({ kind, id }));
 }
 
-function cardPriceDraft(row: PriceEntryRow): Validation<CardPriceDraft | null, never> {
-  if (!row.providerKind || !row.model.trim()) return { ok: true, value: null };
+function cardPriceDraft(row: PriceEntryRow): Validation<CardPriceDraft, never> {
   const fields = priceEntryFields(row);
   if (!fields.ok) return fields;
   return {
@@ -70,7 +69,7 @@ function prepareRateCardRevision(
   for (const row of rows) {
     const draft = cardPriceDraft(row);
     if (!draft.ok) return draft;
-    if (draft.value !== null) prices.push(draft.value);
+    prices.push(draft.value);
   }
   const effectiveIso = effectiveAt ? parseEffectiveIso(effectiveAt) : { ok: true as const, value: undefined };
   if (!effectiveIso.ok) return effectiveIso;
@@ -89,7 +88,10 @@ export function validateRateCardRevision(
       markup: markup.trim() ? undefined : 'A revision needs a markup.',
       effectiveAt: incompleteDate ? INCOMPLETE_DATE_TIME : undefined,
       ...Object.fromEntries(
-        rows.map(({ model }, index) => [`model-${index}`, model.trim() ? undefined : 'Enter a model.'])
+        rows.flatMap(({ providerKind, model }, index) => [
+          [`providerKind-${index}`, required(providerKind, 'Choose a provider kind.')],
+          [`model-${index}`, required(model.trim(), 'Enter a model.')]
+        ])
       )
     },
     () => prepareRateCardRevision(markup, effectiveAt, rows)
