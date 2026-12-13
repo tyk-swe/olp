@@ -341,19 +341,23 @@ func inspectStrictCandidate(parsed *wire.Request, context interaction.Context, p
 	return effectiveRequest, nil
 }
 
-func inspectedDecisions(decisions []routing.Decision, route routing.Route, inspected bool, details map[string]*interactionInspection, demand *simulatedDemand, capability *routing.WorkflowCapability) []inspectedDecision {
+func (p legPlan) inspectedDecisions(decisions []routing.Decision, details map[string]*interactionInspection, refusal string) []inspectedDecision {
+	inspected := p.parsed != nil || p.unary != nil || p.mediaRequest != nil
 	result := make([]inspectedDecision, 0, len(decisions))
 	for _, decision := range decisions {
+		if refusal != "" {
+			decision.Eligible, decision.Attempt, decision.Reason = false, nil, &refusal
+		}
 		inspection := details[decision.TargetID]
 		if inspection == nil {
 			status := "not_evaluated"
 			if !inspected {
 				status = "not_inspected"
 			}
-			inspection = &interactionInspection{Status: status, Fidelity: route.Fidelity.Mode, Evidence: []string{}}
+			inspection = &interactionInspection{Status: status, Fidelity: p.route.Fidelity.Mode, Evidence: []string{}}
 		}
-		entry := inspectedDecision{Decision: decision, Interaction: inspection, GatewayExecution: capability, ContextWindow: demand.contextWindow(decision)}
-		if e, ok := demand.estimates[decision.TargetID]; ok {
+		entry := inspectedDecision{Decision: decision, Interaction: inspection, GatewayExecution: p.workflowCapability, ContextWindow: p.counted.contextWindow(decision)}
+		if e, ok := p.counted.estimates[decision.TargetID]; ok {
 			provenance, family := string(e.Provenance), string(e.Family)
 			entry.EstimateProvenance, entry.ModelFamily = &provenance, &family
 		}

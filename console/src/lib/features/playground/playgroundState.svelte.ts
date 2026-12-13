@@ -183,7 +183,7 @@ export class PlaygroundState {
       this.setStreamStatus('unknown', streamVerifyFailed);
       return;
     }
-    if (result.value.some((decision) => decision.eligible)) {
+    if (result.value.some((decision) => decision.attempt != null)) {
       this.streamCheck = 'ok';
       return;
     }

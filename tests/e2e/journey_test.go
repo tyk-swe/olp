@@ -224,7 +224,15 @@ func TestPlaygroundRunsARouteForItsProjectMembersStreamsItAndAccountsItToTheInst
 	project := s.Want(owner, "POST", "/api/v1/projects", map[string]any{"name": "playground"}, harness.Idempotent(), http.StatusCreated)["id"].(string)
 	provider := s.activeProvider(owner, "playground-provider", newVendor(t).URL, project)
 	slug := uniqueName("playground")
-	s.publishedRoute(owner, slug, provider, project)
+	child := uniqueName("streaming")
+	s.publishedRoute(owner, child, provider, project)
+	draft := s.Want(owner, "POST", "/api/v1/route-drafts", map[string]any{
+		"slug": slug, "project_id": project, "operations": []string{"generation"}, "overall_timeout_ms": 5000, "max_attempts": 1,
+		"fidelity":  map[string]string{"mode": "transformed"},
+		"targets":   []any{map[string]any{"provider_id": provider["id"], "provider_model": vendor.Model, "priority": 0, "weight": 1, "timeout_ms": 2000}},
+		"selectors": []routing.Selector{{ID: "stream", When: routing.Predicate{Streaming: new(true)}, Route: child}},
+	}, harness.Idempotent(), http.StatusCreated)
+	s.Want(owner, "POST", "/api/v1/route-drafts/"+text(draft, "id")+"/activate", nil, harness.Idempotent(harness.ETag(draft)), http.StatusOK)
 	typed := map[string]any{"model": slug, "input": "hello"}
 	streamed := map[string]any{"model": slug, "input": "hello", "stream": true}
 
@@ -253,6 +261,23 @@ func TestPlaygroundRunsARouteForItsProjectMembersStreamsItAndAccountsItToTheInst
 		answered(what, result)
 	}
 
+	previewRequest := func(route string) map[string]any {
+		return map[string]any{
+			"operation": map[string]any{"operation": "generation", "request": map[string]any{
+				"route":      route,
+				"messages":   []any{map[string]any{"role": "user", "content": []any{map[string]string{"type": "text", "text": "Hello"}}}},
+				"parameters": map[string]bool{"stream": false},
+				"tools":      []any{},
+			}},
+			"surface": "openai", "mode": "streaming",
+		}
+	}
+	previewStatus, preview := s.Do(owner, "POST", "/api/v1/routing/simulate", previewRequest(slug), nil)
+	var decisions []routing.Decision
+	if previewStatus != http.StatusOK || json.Unmarshal(preview, &decisions) != nil ||
+		len(decisions) != 1 || !decisions[0].Eligible || decisions[0].Attempt == nil || *decisions[0].Attempt != 1 {
+		t.Fatalf("streaming preview = %s, want one eligible delegated attempt", describe(previewStatus, preview))
+	}
 	status, raw := s.Do(owner, "POST", "/api/v1/playground/stream", streamed, nil)
 	events := playgroundEvents(t, raw)
 	if status != http.StatusOK || len(events) < 2 || events[len(events)-1].name != "done" {
@@ -269,7 +294,11 @@ func TestPlaygroundRunsARouteForItsProjectMembersStreamsItAndAccountsItToTheInst
 	if !strings.Contains(text, vendor.Answer) {
 		t.Fatalf("stream frames = %q, want the provider's answer", text)
 	}
-	answered("stream summary", events[len(events)-1].data)
+	summary := events[len(events)-1].data
+	answered("stream summary", summary)
+	if actual := items(summary["routing"])[0]["target_id"]; actual != decisions[0].TargetID || decisions[0].TargetID == "" {
+		t.Fatalf("preview selected %s, playground streamed from %s", decisions[0].TargetID, actual)
+	}
 
 	for what, refused := range map[string]struct {
 		path string
@@ -286,6 +315,11 @@ func TestPlaygroundRunsARouteForItsProjectMembersStreamsItAndAccountsItToTheInst
 	}
 
 	outsider, _ := s.assignProjectMember(owner, "outsider@example.com", authz.RoleDeveloper, "", "")
+	hiddenPreview := s.Want(outsider, "POST", "/api/v1/routing/simulate", previewRequest(slug), nil, http.StatusNotFound)
+	missingPreview := s.Want(owner, "POST", "/api/v1/routing/simulate", previewRequest("missing"), nil, http.StatusNotFound)
+	if hiddenPreview["type"] != missingPreview["type"] || hiddenPreview["detail"] != missingPreview["detail"] {
+		t.Errorf("inaccessible preview = %v, want the reply of a missing route %v", hiddenPreview, missingPreview)
+	}
 	missing := map[string]any{"model": "missing", "input": "hello"}
 	for path, body := range map[string]map[string]any{"/api/v1/playground": typed, "/api/v1/playground/stream": streamed} {
 		hidden := s.Want(outsider, "POST", path, body, nil, http.StatusNotFound)

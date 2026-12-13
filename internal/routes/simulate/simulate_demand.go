@@ -51,7 +51,7 @@ func newSimulatedDemand(parsed *wire.Request, input simulationInput, fixed *rout
 		}
 	}
 	if parsed != nil && input.EstimatedInputTokens == nil {
-		d.prompt, d.estimates = d.walk(parsed), map[string]simulatedEstimate{}
+		d.prompt = d.walk(parsed)
 	} else if d.sampleGeneration {
 		output, candidates := estimate.OutputBounds(parsed, nil)
 		if candidates > 1 {
@@ -59,6 +59,15 @@ func newSimulatedDemand(parsed *wire.Request, input simulationInput, fixed *rout
 		}
 	}
 	return d
+}
+
+func (d *simulatedDemand) forLeg() *simulatedDemand {
+	if d.prompt == nil {
+		return d
+	}
+	leg := *d
+	leg.estimates = make(map[string]simulatedEstimate)
+	return &leg
 }
 
 func (d *simulatedDemand) walk(request *wire.Request) *estimate.Prompt {

@@ -47,8 +47,11 @@ type routeFixture struct {
 
 func (f routeFixture) input() simulationInput {
 	return simulationInput{
-		Operation: f.Operation, Surface: f.Surface, Mode: f.Mode, Dialect: f.Dialect,
-		Seed: f.Seed, Request: f.Request, Attribution: f.Attribution, ClassifierLabels: f.ClassifierLabels,
+		Operation: f.Operation, Request: f.Request,
+		simulationOptions: simulationOptions{
+			Surface: f.Surface, Mode: f.Mode, Dialect: f.Dialect,
+			Seed: f.Seed, Attribution: f.Attribution, ClassifierLabels: f.ClassifierLabels,
+		},
 	}
 }
 
@@ -135,7 +138,7 @@ func (s *Server) checkFixtures(r *http.Request, p authz.Principal) (httpkit.Repl
 	withDraft := *snapshot
 	withDraft.Routes = maps.Clone(snapshot.Routes)
 	withDraft.Routes[d.Slug] = draftRoute
-	shared, err := s.fixtureSimulation(r, tx, p)
+	shared, err := s.fixtureSimulation(r, tx, p, published)
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
@@ -150,27 +153,28 @@ func (s *Server) checkFixtures(r *http.Request, p authz.Principal) (httpkit.Repl
 	}), nil
 }
 
-func (s *Server) fixtureSimulation(r *http.Request, tx pgx.Tx, p authz.Principal) (simulation, error) {
+func (s *Server) fixtureSimulation(r *http.Request, tx pgx.Tx, p authz.Principal, named routing.Route) (*simulationState, error) {
+	authority, err := s.inspectionKey(r, tx, p, nil, named)
+	if err != nil {
+		return nil, err
+	}
 	inputs, err := s.routingInputs(r, tx)
 	if err != nil {
-		return simulation{}, err
+		return nil, err
 	}
 	ineligible, err := release.ReadIneligible(r.Context(), tx, nil)
 	if err != nil {
-		return simulation{}, err
+		return nil, err
 	}
-	return simulation{
-		ctx: r.Context(), inputs: inputs, now: time.Now().UTC(),
-		key: func(route routing.Route) (inspectionKeyContext, error) {
-			return s.inspectionKey(r, tx, p, nil, route)
-		},
-		eligibility: func(routing.Route) (func(string) routing.Eligibility, error) {
+	return &simulationState{
+		ctx: r.Context(), inputs: inputs, now: time.Now().UTC(), authority: authority,
+		loadEligibility: func(routing.Route) (func(string) routing.Eligibility, error) {
 			return func(id string) routing.Eligibility { return ineligible[id] }, nil
 		},
 	}, nil
 }
 
-func (s *Server) compareFixtures(shared simulation, published, draft *routing.Snapshot, slug string, fixtures []routeFixture) ([]fixtureResult, error) {
+func (s *Server) compareFixtures(shared *simulationState, published, draft *routing.Snapshot, slug string, fixtures []routeFixture) ([]fixtureResult, error) {
 	results := make([]fixtureResult, 0, len(fixtures))
 	for i, fixture := range fixtures {
 		baseline, err := s.fixturePlan(shared, published, fixture.input(), slug)

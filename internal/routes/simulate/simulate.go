@@ -1,6 +1,7 @@
 package simulate
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -23,15 +24,13 @@ import (
 	"github.com/tyk-swe/olp/internal/usage/signals"
 )
 
-type simulationInput struct {
-	Operation            string               `json:"operation"`
+type simulationOptions struct {
 	Surface              string               `json:"surface"`
 	Mode                 string               `json:"mode"`
 	Seed                 string               `json:"seed"`
 	Preferences          *routing.Preferences `json:"preferences"`
 	EstimatedInputTokens *int64               `json:"estimated_input_tokens"`
 	MaxOutputTokens      *int64               `json:"max_output_tokens"`
-	Request              json.RawMessage      `json:"request"`
 	Dialect              string               `json:"dialect"`
 	ClientContract       string               `json:"client_contract"`
 	SemanticHeaders      map[string]string    `json:"semantic_headers" httpwire:"nonnull"`
@@ -39,6 +38,25 @@ type simulationInput struct {
 	APIKeyID             *string              `json:"api_key_id"`
 	Attribution          map[string]string    `json:"attribution"`
 	ClassifierLabels     map[string]string    `json:"classifier_labels"`
+}
+
+type simulationInput struct {
+	simulationOptions
+	Operation string          `json:"operation"`
+	Request   json.RawMessage `json:"request"`
+}
+
+func (input simulationInput) validate() error {
+	if err := validTuple(input.Operation, input.Surface, input.Mode); err != nil {
+		return err
+	}
+	if err := input.Preferences.Validate("preferences"); err != nil {
+		return err
+	}
+	if len(input.Seed) > 256 {
+		return problem.Invalid("seed", "Use at most 256 characters.")
+	}
+	return validSimulationLabels(input)
 }
 
 func validTuple(operation, surface, mode string) error {
@@ -75,19 +93,16 @@ func (s *Server) simulateDraft(r *http.Request, p authz.Principal) (httpkit.Repl
 	if err = httpkit.DecodeUnique(r, &input); err != nil {
 		return httpkit.Reply{}, err
 	}
-	if err = validTuple(input.Operation, input.Surface, input.Mode); err != nil {
+	if err := input.validate(); err != nil {
 		return httpkit.Reply{}, err
 	}
-	if err = input.Preferences.Validate("preferences"); err != nil {
+	ctx := r.Context()
+	tx, err := s.access.Pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
+	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	if len(input.Seed) > 256 {
-		return httpkit.Reply{}, problem.Invalid("seed", "Use at most 256 characters.")
-	}
-	if err = validSimulationLabels(input); err != nil {
-		return httpkit.Reply{}, err
-	}
-	d, err := routes.ReadDraftPlan(r.Context(), s.access.Pool, id)
+	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
+	d, err := routes.ReadDraftPlan(ctx, tx, id)
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
@@ -97,47 +112,31 @@ func (s *Server) simulateDraft(r *http.Request, p authz.Principal) (httpkit.Repl
 	if err := d.ValidateFidelity(); err != nil {
 		return httpkit.Reply{}, err
 	}
-	names, err := routes.TargetProviderNames(r.Context(), s.access.Pool, d.Targets)
+	names, err := routes.TargetProviderNames(ctx, tx, d.Targets)
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
 	routingID := d.ID
-	if err = s.access.Pool.QueryRow(r.Context(), "SELECT id::text FROM olp.routes WHERE slug=$1", d.Slug).Scan(&routingID); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+	if err = tx.QueryRow(ctx, "SELECT id::text FROM olp.routes WHERE slug=$1", d.Slug).Scan(&routingID); err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return httpkit.Reply{}, err
 	}
-	tx, err := s.access.Pool.BeginTx(r.Context(), pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
+	snapshot, err := release.ReadSnapshot(ctx, tx)
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	defer func() { _ = tx.Rollback(context.WithoutCancel(r.Context())) }()
-	snapshot, err := release.ReadSnapshot(r.Context(), tx)
-	if err != nil {
-		return httpkit.Reply{}, err
-	}
-	route, err := d.PlanningRoute(r.Context(), tx, routingID)
+	route, err := d.PlanningRoute(ctx, tx, routingID)
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
 	snapshot.Routes[d.Slug] = route
-	inputs, err := s.routingInputs(r, tx)
+	explained, err := s.preview(r, tx, p, snapshot, route, input)
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	demand, err := tokenDemand(input.EstimatedInputTokens, input.MaxOutputTokens)
-	if err != nil {
-		return httpkit.Reply{}, err
-	}
-	m := s.newSimulation(r.Context(), snapshot, input, inputs, demand)
-	m.key = func(route routing.Route) (inspectionKeyContext, error) {
-		return s.inspectionKey(r, tx, p, input.APIKeyID, route)
-	}
-	m.eligibility = func(route routing.Route) (func(string) routing.Eligibility, error) {
-		return routeCredentialEligibility(r.Context(), tx, snapshot, route)
-	}
-	explained, err := s.explain(m, d.Slug)
-	if err != nil {
-		return httpkit.Reply{}, err
-	}
+	return httpkit.OK(explained.draftReply(input, d, names)), nil
+}
+
+func (explained explanation) draftReply(input simulationInput, d routes.DraftPlan, names map[string]string) simulatedDraftReply {
 	named := explained.Legs[0]
 	decisions := named.Decisions
 	targets := make([]simulatedDraftTarget, 0, len(decisions))
@@ -157,11 +156,11 @@ func (s *Server) simulateDraft(r *http.Request, p authz.Principal) (httpkit.Repl
 			Decision:     decision,
 		})
 	}
-	return httpkit.OK(simulatedDraftReply{
+	return simulatedDraftReply{
 		Seed: input.Seed, Operation: input.Operation, Surface: input.Surface, Mode: input.Mode,
 		Targets: targets, GatewayExecution: named.GatewayExecution, Selectors: named.Selectors,
 		Affinity: named.Affinity, Legs: explained.Legs[1:], Fallbacks: explained.Fallbacks,
-	}), nil
+	}
 }
 
 type simulatedDraftTarget struct {
@@ -183,115 +182,102 @@ type simulatedDraftReply struct {
 }
 
 type simulationRequest struct {
-	Operation            map[string]json.RawMessage `json:"operation"`
-	Surface              string                     `json:"surface"`
-	Mode                 string                     `json:"mode"`
-	Preferences          *routing.Preferences       `json:"preferences"`
-	APIKeyID             *string                    `json:"api_key_id"`
-	ClientContract       string                     `json:"client_contract"`
-	Seed                 string                     `json:"seed"`
-	EstimatedInputTokens *int64                     `json:"estimated_input_tokens"`
-	MaxOutputTokens      *int64                     `json:"max_output_tokens"`
-	Dialect              string                     `json:"dialect"`
-	SemanticHeaders      map[string]string          `json:"semantic_headers" httpwire:"nonnull"`
-	QuerySettings        map[string]string          `json:"query_settings" httpwire:"nonnull"`
-	Attribution          map[string]string          `json:"attribution"`
-	ClassifierLabels     map[string]string          `json:"classifier_labels"`
+	simulationOptions
+	Operation map[string]json.RawMessage `json:"operation"`
 }
 
-func (s *Server) simulateRouting(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
-	var input simulationRequest
-	if err := httpkit.DecodeUnique(r, &input); err != nil {
-		return httpkit.Reply{}, err
-	}
+func (req simulationRequest) unpack() (string, simulationInput, error) {
 	operation := "generation"
-	if raw, ok := input.Operation["operation"]; ok {
+	if raw, ok := req.Operation["operation"]; ok {
 		if err := json.Unmarshal(raw, &operation); err != nil {
-			return httpkit.Reply{}, problem.Invalid("operation.operation", "Use an operation name.")
+			return "", simulationInput{}, problem.Invalid("operation.operation", "Use an operation name.")
 		}
 	}
-	if err := validTuple(operation, input.Surface, input.Mode); err != nil {
-		return httpkit.Reply{}, err
-	}
-	if err := input.Preferences.Validate("preferences"); err != nil {
-		return httpkit.Reply{}, err
-	}
-	if len(input.Seed) > 256 {
-		return httpkit.Reply{}, problem.Invalid("seed", "Use at most 256 characters.")
+	input := simulationInput{simulationOptions: req.simulationOptions, Operation: operation, Request: req.Operation["request"]}
+	if err := input.validate(); err != nil {
+		return "", simulationInput{}, err
 	}
 	var request struct {
 		Route string `json:"route"`
 		Model string `json:"model"`
 	}
-	if raw, ok := input.Operation["request"]; ok {
-		if err := json.Unmarshal(raw, &request); err != nil {
-			return httpkit.Reply{}, problem.Invalid("operation.request", "Use a request object.")
-		}
+	if len(input.Request) != 0 && json.Unmarshal(input.Request, &request) != nil {
+		return "", simulationInput{}, problem.Invalid("operation.request", "Use a request object.")
 	}
-	var slug string
-	if raw, present := input.Operation["route"]; present {
-		if json.Unmarshal(raw, &slug) != nil {
-			return httpkit.Reply{}, problem.Invalid("operation.route", "Name the route to simulate.")
-		}
+	var route string
+	if raw, present := req.Operation["route"]; present && json.Unmarshal(raw, &route) != nil {
+		return "", simulationInput{}, problem.Invalid("operation.route", "Name the route to simulate.")
 	}
-	if slug == "" {
-		slug = request.Route
-	}
-	if slug == "" {
-		slug = request.Model
-	}
+	slug := cmp.Or(route, request.Route, request.Model)
 	if !ids.ValidRouteSlug(slug) {
-		return httpkit.Reply{}, problem.Invalid("operation.request.route", "Name the route to simulate.")
+		return "", simulationInput{}, problem.Invalid("operation.request.route", "Name the route to simulate.")
 	}
-	tx, err := s.access.Pool.BeginTx(r.Context(), pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
+	return slug, input, nil
+}
+
+func (s *Server) simulateRouting(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
+	var request simulationRequest
+	if err := httpkit.DecodeUnique(r, &request); err != nil {
+		return httpkit.Reply{}, err
+	}
+	slug, input, err := request.unpack()
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	defer func() { _ = tx.Rollback(context.WithoutCancel(r.Context())) }()
-	snapshot, err := release.ReadSnapshot(r.Context(), tx)
+	ctx := r.Context()
+	tx, err := s.access.Pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	route := snapshot.Routes[slug]
-	if _, ok := snapshot.Routes[slug]; ok {
-		if err := p.Project(route.ProjectID, authz.View); err != nil {
-			return httpkit.Reply{}, err
-		}
-	}
-	if _, err = s.inspectionKey(r, tx, p, input.APIKeyID, route); err != nil {
+	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
+	snapshot, err := release.ReadSnapshot(ctx, tx)
+	if err != nil {
 		return httpkit.Reply{}, err
+	}
+	route, ok := snapshot.Routes[slug]
+	if !ok {
+		return httpkit.Reply{}, problem.NotFound
+	}
+	if err := p.Project(route.ProjectID, authz.View); err != nil {
+		return httpkit.Reply{}, err
+	}
+	explained, err := s.preview(r, tx, p, snapshot, route, input)
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+	return httpkit.OK(explained.decisions()), nil
+}
+
+func (s *Server) preview(r *http.Request, tx pgx.Tx, p authz.Principal, snapshot *routing.Snapshot, named routing.Route, input simulationInput) (explanation, error) {
+	authority, err := s.inspectionKey(r, tx, p, input.APIKeyID, named)
+	if err != nil {
+		return explanation{}, err
 	}
 	inputs, err := s.routingInputs(r, tx)
 	if err != nil {
-		return httpkit.Reply{}, err
+		return explanation{}, err
 	}
-	demand, err := tokenDemand(input.EstimatedInputTokens, input.MaxOutputTokens)
-	if err != nil {
-		return httpkit.Reply{}, err
+	ctx := r.Context()
+	now := time.Now()
+	state := simulationState{
+		ctx: ctx, inputs: inputs, now: now, authority: authority,
+		supply: s.config.Supply, unhealthy: s.unhealthyProviders(ctx, now),
+		loadEligibility: func(route routing.Route) (func(string) routing.Eligibility, error) {
+			return routeCredentialEligibility(ctx, tx, snapshot, route)
+		},
 	}
-	inspection := simulationInput{
-		Operation: operation, Surface: input.Surface, Mode: input.Mode, Seed: input.Seed,
-		Preferences: input.Preferences, Request: input.Operation["request"],
-		EstimatedInputTokens: input.EstimatedInputTokens, MaxOutputTokens: input.MaxOutputTokens,
-		Dialect: input.Dialect, ClientContract: input.ClientContract,
-		SemanticHeaders: input.SemanticHeaders, QuerySettings: input.QuerySettings,
-		Attribution: input.Attribution, ClassifierLabels: input.ClassifierLabels,
+	return s.explain(&state, snapshot, named, input)
+}
+
+func (s *Server) unhealthyProviders(ctx context.Context, now time.Time) func(string) bool {
+	if s.config.Fleet == nil {
+		return nil
 	}
-	if err = validSimulationLabels(inspection); err != nil {
-		return httpkit.Reply{}, err
+	circuits, err := s.config.Fleet.Circuits(ctx, now)
+	if err != nil || len(circuits) == 0 {
+		return nil
 	}
-	m := s.newSimulation(r.Context(), snapshot, inspection, inputs, demand)
-	m.key = func(route routing.Route) (inspectionKeyContext, error) {
-		return s.inspectionKey(r, tx, p, input.APIKeyID, route)
-	}
-	m.eligibility = func(route routing.Route) (func(string) routing.Eligibility, error) {
-		return routeCredentialEligibility(r.Context(), tx, snapshot, route)
-	}
-	leg, _, _, err := s.leg(m, slug, "")
-	if err != nil {
-		return httpkit.Reply{}, err
-	}
-	return httpkit.OK(leg.Decisions), nil
+	return func(providerID string) bool { _, open := circuits[providerID]; return open }
 }
 
 func validSimulationLabels(input simulationInput) error {

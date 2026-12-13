@@ -5,48 +5,60 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"sync"
 	"time"
 
-	"github.com/tyk-swe/olp/internal/domain/problem"
-	"github.com/tyk-swe/olp/internal/routing"
-	"github.com/tyk-swe/olp/internal/usage/rates"
-	"github.com/tyk-swe/olp/internal/usage/signals"
-
+	"github.com/tyk-swe/olp/internal/connectors/contracts/interaction"
 	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/operations/tokenization/estimate"
+	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
+	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/limits"
 	"github.com/tyk-swe/olp/internal/mcp"
+	"github.com/tyk-swe/olp/internal/media"
+	"github.com/tyk-swe/olp/internal/release"
+	"github.com/tyk-swe/olp/internal/routing"
 	"github.com/tyk-swe/olp/internal/usage"
+	"github.com/tyk-swe/olp/internal/usage/rates"
+	"github.com/tyk-swe/olp/internal/usage/signals"
 )
 
 // fallbackStandby marks a fallback that only a failed attempt could start, so
 // simulation, which dispatches nothing, can name it but not take it.
 const fallbackStandby = "standby"
 
-// simulation evaluates one sample request the way the gateway plans it: the
-// named route first, then the route a selector delegates to, and then the
-// fallbacks that conditions known before dispatch, such as an exceeded context
-// window or an exhausted spend cap, start. It reads the capacity, spend-cap and
-// shared circuit state the gateways read, but never reserves state or contacts
-// a provider: classifier predicates use the labels the caller supplies.
+type simulationState struct {
+	ctx             context.Context
+	inputs          *signals.Inputs
+	now             time.Time
+	authority       keyauthority.Authority
+	loadEligibility func(routing.Route) (func(string) routing.Eligibility, error)
+	supply          routing.SupplyReader
+	unhealthy       func(providerID string) bool
+}
+
 type simulation struct {
-	ctx      context.Context
-	snapshot *routing.Snapshot
-	input    simulationInput
-	inputs   *signals.Inputs
-	now      time.Time
-	demand   *routing.TokenDemand
-	// named is the route the request names; every leg parses the request as
-	// addressed to it, as the gateway parses it once.
-	named     string
-	allowance int
-	supply    routing.SupplyReader
-	unhealthy func(providerID string) bool
-	// key reads the selected API key's standing on a route, and eligibility
-	// the credential eligibility of a route's targets.
-	key         func(routing.Route) (inspectionKeyContext, error)
-	eligibility func(routing.Route) (func(string) routing.Eligibility, error)
+	*simulationState
+	snapshot            *routing.Snapshot
+	input               simulationInput
+	named               routing.Route
+	key                 keyauthority.Authority
+	demand              *routing.TokenDemand
+	semantic            interaction.Context
+	region              string
+	workflow            bool
+	tools               mcp.WorkflowResolver
+	serving             *release.Release
+	strict, transformed func() (*sample, error)
+}
+
+type sample struct {
+	parsed            *wire.Request
+	inspectionRequest *wire.Request
+	unary             *oif.Request
+	mediaRequest      *media.Request
+	sourceDemand      *simulatedDemand
 }
 
 // simulatedLeg is one route the request plans on.
@@ -75,23 +87,67 @@ type explanation struct {
 	Fallbacks []routing.FallbackStep `json:"fallbacks"`
 }
 
-// newSimulation reads the shared state a simulation plans with once.
-func (s *Server) newSimulation(ctx context.Context, snapshot *routing.Snapshot, input simulationInput, inputs *signals.Inputs, demand *routing.TokenDemand) *simulation {
-	now := time.Now()
-	m := &simulation{ctx: ctx, snapshot: snapshot, input: input, inputs: inputs, now: now, demand: demand, supply: s.config.Supply}
-	if s.config.Fleet != nil {
-		if circuits, err := s.config.Fleet.Circuits(ctx, now); err == nil && len(circuits) > 0 {
-			m.unhealthy = func(providerID string) bool { _, open := circuits[providerID]; return open }
-		}
+func (e explanation) decisions() []inspectedDecision {
+	if len(e.Legs) == 1 {
+		return e.Legs[0].Decisions
 	}
-	return m
+	decisions := []inspectedDecision{}
+	for _, leg := range e.Legs {
+		decisions = append(decisions, leg.Decisions...)
+	}
+	return decisions
 }
 
-// permitted reports whether the selected key may use a route; without a
-// selected key every route is.
-func (m *simulation) permitted(route routing.Route) bool {
-	key, err := m.key(route)
-	return err == nil && key.reason == ""
+func (s *Server) newSimulation(state *simulationState, snapshot *routing.Snapshot, named routing.Route, input simulationInput) (*simulation, error) {
+	demand, err := tokenDemand(input.EstimatedInputTokens, input.MaxOutputTokens)
+	if err != nil {
+		return nil, err
+	}
+	key, err := resolveSimulationAttribution(input, state.authority)
+	if err != nil {
+		return nil, err
+	}
+	semantic, err := inspectionContext(input.SemanticHeaders, input.QuerySettings, key.Policy.AllowProviderState)
+	if err != nil {
+		return nil, err
+	}
+	if input.Operation == "generation" {
+		if err := inspectionClientContract(input.ClientContract, &semantic, s.config.DurableContinuation); err != nil {
+			return nil, err
+		}
+	}
+	workflow := input.Operation == "generation" && named.ToolExecution == "gateway"
+	decode := func(strict bool) (*sample, error) {
+		parsed, unary, mediaRequest, err := s.inspectorAnyRequest(input.Request, input.Operation, input.Surface, input.Mode, input.Dialect, named.Slug, strict)
+		if err != nil {
+			return nil, err
+		}
+		inspectionRequest, err := workflowInspectionRequest(parsed, workflow)
+		if err != nil {
+			return nil, problem.Invalid("request", "The workflow controls could not be processed.")
+		}
+		return &sample{
+			parsed: parsed, inspectionRequest: inspectionRequest, unary: unary, mediaRequest: mediaRequest,
+			sourceDemand: newSimulatedDemand(parsed, input, demand),
+		}, nil
+	}
+	var serving *release.Release
+	if workflow && key.ID != "" && s.config.Release != nil {
+		serving = s.config.Release()
+	}
+	return &simulation{
+		simulationState: state, snapshot: snapshot, named: named, input: input, demand: demand, key: key,
+		semantic: semantic, region: s.config.Region, workflow: workflow, tools: s.config.Workflows, serving: serving,
+		strict:      sync.OnceValues(func() (*sample, error) { return decode(true) }),
+		transformed: sync.OnceValues(func() (*sample, error) { return decode(false) }),
+	}, nil
+}
+
+func (m *simulation) source(route routing.Route) (*sample, error) {
+	if route.Fidelity.Strict() {
+		return m.strict()
+	}
+	return m.transformed()
 }
 
 // evaluate answers a selector's classifier from the labels the caller supplied.
@@ -108,76 +164,107 @@ func (m *simulation) evaluate(selector routing.Selector) routing.PredicateResult
 	return routing.PredicateResult{Matched: classifier.Accepts(label, nil), Label: label}
 }
 
-// leg plans the request on one route. The plan serves only when the key may
-// use the route and it ranks at least one attempt.
-func (s *Server) leg(m *simulation, slug string, via usage.LegVia) (simulatedLeg, routing.Plan, bool, error) {
-	route := m.snapshot.Routes[slug]
-	key, err := m.key(route)
+func (s *Server) explain(state *simulationState, snapshot *routing.Snapshot, named routing.Route, input simulationInput) (explanation, error) {
+	m, err := s.newSimulation(state, snapshot, named, input)
 	if err != nil {
-		return simulatedLeg{}, routing.Plan{}, false, err
+		return explanation{}, err
 	}
-	eligibility, err := m.eligibility(route)
+	first, err := m.leg(named, "", 0)
 	if err != nil {
-		return simulatedLeg{}, routing.Plan{}, false, err
+		return explanation{}, err
 	}
-	input, err := resolveSimulationAttribution(m.input, &key)
+	w := walk{
+		m: m, allowance: first.plan.Budget, traversal: routing.NewRouteWalk(&named),
+		out: explanation{Legs: []simulatedLeg{first.leg}, Fallbacks: []routing.FallbackStep{}},
+	}
+	outcome, err := w.settle(first)
 	if err != nil {
-		return simulatedLeg{}, routing.Plan{}, false, err
+		return explanation{}, err
 	}
-	semantic, err := inspectionContext(input.SemanticHeaders, input.QuerySettings, key.allowProviderState)
-	if err != nil {
-		return simulatedLeg{}, routing.Plan{}, false, err
-	}
-	parsed, unary, mediaRequest, err := s.inspectorAnyRequest(input.Request, input.Operation, input.Surface, input.Mode, input.Dialect, cmp.Or(m.named, slug), route.Fidelity.Strict())
-	if err != nil {
-		return simulatedLeg{}, routing.Plan{}, false, err
-	}
-	named := m.snapshot.Routes[cmp.Or(m.named, slug)]
-	workflowReason := s.workflowInspectionReason(m, named, route, key, parsed)
-	workflowCapability := s.workflowInspectionCapability(m, named, route, key, parsed)
-	if input.Operation == "generation" {
-		if err = inspectionClientContract(input.ClientContract, &semantic, s.config.DurableContinuation); err != nil {
-			return simulatedLeg{}, routing.Plan{}, false, err
+	for outcome != routing.FallbackPlanned {
+		next, step, ok := w.traversal.Next()
+		if !ok {
+			return w.out, nil
 		}
-	}
-	workflow := input.Operation == "generation" && named.ToolExecution == "gateway"
-	inspectionRequest, err := workflowInspectionRequest(parsed, workflow)
-	if err != nil {
-		return simulatedLeg{}, routing.Plan{}, false, problem.Invalid("request", "The workflow controls could not be processed.")
-	}
-	counted := newSimulatedDemand(parsed, input, m.demand)
-	legSpec := legPlan{
-		sim: m, named: named, route: route, key: key, eligibility: eligibility,
-		input: input, via: via, semantic: semantic, parsed: parsed,
-		inspectionRequest: inspectionRequest, unary: unary, mediaRequest: mediaRequest,
-		counted: counted, workflow: workflow, workflowCapability: workflowCapability,
-	}
-	prepare, inspections := legSpec.prepare()
-	options := legSpec.options(s.config.Region, prepare)
-	plan, err := routing.Select(m.snapshot, slug, input.Operation, input.Surface, input.Mode, route.Affinity.Seed(input.Attribution, parsed, []byte(input.Seed)), options)
-	if err != nil {
-		return simulatedLeg{}, routing.Plan{}, false, err
-	}
-	applyInspectionKeyReason(plan.Decisions, key.reason)
-	applyInspectionKeyReason(plan.Decisions, workflowReason)
-	leg := simulatedLeg{
-		Route: slug, Selectors: plan.Selectors,
-		GatewayExecution: workflowCapability,
-		Decisions:        inspectedDecisions(plan.Decisions, route, parsed != nil || unary != nil || mediaRequest != nil, inspections, counted, workflowCapability),
-	}
-	if leg.Selectors == nil {
-		leg.Selectors = []routing.SelectorOutcome{}
-	}
-	if via != "" {
-		leg.Via = new(string(via))
-	}
-	if affinity := route.Affinity; affinity != nil {
-		leg.Affinity = &simulatedAffinity{Source: affinity.Source, Session: affinity.SessionKey(input.Attribution, parsed) != ""}
-		if affinity.Label != "" {
-			leg.Affinity.Label = &affinity.Label
+		w.traversal = next
+		outcome, err = w.adopt(step.Route, usage.ViaFallback)
+		if err != nil {
+			return explanation{}, err
 		}
+		step.Outcome = outcome
+		w.out.Fallbacks = append(w.out.Fallbacks, step)
 	}
-	return leg, plan, key.reason == "" && workflowReason == "", nil
+	for _, pending := range w.traversal.Pending() {
+		step := pending
+		_, reason := w.destination(step.Route)
+		step.Outcome = cmp.Or(reason, fallbackStandby)
+		w.out.Fallbacks = append(w.out.Fallbacks, step)
+	}
+	return w.out, nil
+}
+
+type walk struct {
+	m         *simulation
+	allowance int
+	traversal routing.RouteWalk
+	out       explanation
+}
+
+func (w *walk) settle(result legResult) (string, error) {
+	if !result.permitted {
+		return routing.NoEligibleTargets, nil
+	}
+	if result.plan.Delegate != "" {
+		outcome, err := w.adopt(result.plan.Delegate, usage.ViaSelector)
+		if err != nil || outcome == routing.FallbackPlanned {
+			return outcome, err
+		}
+		return routing.NoEligibleTargets, nil
+	}
+	if len(result.plan.Attempts) > 0 {
+		return routing.FallbackPlanned, nil
+	}
+	if conditions := result.plan.Conditions(); len(conditions) != 0 {
+		w.traversal = w.traversal.Failed(conditions)
+	}
+	return routing.NoEligibleTargets, nil
+}
+
+func (w *walk) destination(slug string) (routing.Route, string) {
+	if w.traversal.Visited(slug) {
+		return routing.Route{}, routing.FallbackRepeated
+	}
+	route, ok := w.m.snapshot.Routes[slug]
+	if !ok {
+		return routing.Route{}, routing.FallbackUnavailable
+	}
+	if !w.m.permitted(route) {
+		return routing.Route{}, routing.FallbackForbidden
+	}
+	return route, ""
+}
+
+func (w *walk) adopt(slug string, via usage.LegVia) (string, error) {
+	route, reason := w.destination(slug)
+	if reason != "" {
+		return reason, nil
+	}
+	w.traversal = w.traversal.Move(&route, via == usage.ViaSelector)
+	result, err := w.m.leg(route, via, w.allowance)
+	if err != nil {
+		if refusal, ok := errors.AsType[*routing.SelectionError](err); ok {
+			return refusal.Code, nil
+		}
+		if _, ok := errors.AsType[*routing.ValidationError](err); ok {
+			return routing.NoEligibleTargets, nil
+		}
+		if invalid, ok := errors.AsType[*problem.Problem](err); ok && invalid.Status == 422 {
+			return routing.NoEligibleTargets, nil
+		}
+		return "", err
+	}
+	w.out.Legs = append(w.out.Legs, result.leg)
+	return w.settle(result)
 }
 
 func workflowInspectionRequest(request *wire.Request, workflow bool) (*wire.Request, error) {
@@ -222,14 +309,14 @@ func workflowInspectionAccept(workflow bool, prior routing.PrepareCandidate, req
 	}
 }
 
-func (s *Server) workflowInspectionReason(m *simulation, route, serving routing.Route, key inspectionKeyContext, request *wire.Request) string {
-	if m.input.Operation != "generation" || route.ToolExecution != "gateway" || key.reason != "" {
-		return ""
+func (m *simulation) refusal(route routing.Route, request *wire.Request, keyReason string) string {
+	if keyReason != "" || !m.workflow {
+		return keyReason
 	}
-	if route.Fidelity.Strict() || serving.Fidelity.Strict() {
+	if m.named.Fidelity.Strict() || route.Fidelity.Strict() {
 		return "tool_execution_requires_transformed"
 	}
-	if key.id == "" || s.config.Workflows == nil || s.config.Release == nil {
+	if m.key.ID == "" || m.tools == nil || m.serving == nil {
 		return "tool_execution_unavailable"
 	}
 	if refusal := mcp.WorkflowRequestRefusal(request); refusal != "" {
@@ -242,11 +329,11 @@ func (s *Server) workflowInspectionReason(m *simulation, route, serving routing.
 	if request != nil {
 		raw = request.Field("olp_toolsets")
 	}
-	selected, err := mcp.SelectWorkflowToolsets(route.Toolsets, raw)
+	selected, err := mcp.SelectWorkflowToolsets(m.named.Toolsets, raw)
 	if err != nil {
 		return "toolset_not_permitted"
 	}
-	if _, err := s.config.Workflows.Resolve(m.ctx, key.authority, s.config.Release(), selected); err != nil {
+	if _, err := m.tools.Resolve(m.ctx, m.key, m.serving, selected); err != nil {
 		return "toolset_not_authorized"
 	}
 	return ""
@@ -260,15 +347,15 @@ func workflowCallerBounds(request *wire.Request) (*limits.WorkflowBounds, bool) 
 	return &bounds, valid
 }
 
-func (s *Server) workflowInspectionCapability(m *simulation, named, serving routing.Route, key inspectionKeyContext, request *wire.Request) *routing.WorkflowCapability {
-	if m.input.Operation != "generation" || key.id == "" || s.config.Release == nil {
+func (m *simulation) workflowInspectionCapability(route routing.Route, request *wire.Request) *routing.WorkflowCapability {
+	if m.serving == nil {
 		return nil
 	}
 	caller, valid := workflowCallerBounds(request)
 	if !valid {
 		return nil
 	}
-	return mcp.DescribeWorkflow(m.ctx, s.config.Workflows, key.authority, s.config.Release(), named, serving, m.input.Surface, caller, s.config.Workflows != nil, m.now)
+	return mcp.DescribeWorkflow(m.ctx, m.tools, m.key, m.serving, m.named, route, m.input.Surface, caller, m.tools != nil, m.now)
 }
 
 func workflowModelInspectionCost(m *simulation, provider routing.Provider, target routing.Target, request *wire.Request, capability *routing.WorkflowCapability) error {
@@ -302,122 +389,4 @@ func workflowModelInspectionCost(m *simulation, provider routing.Provider, targe
 
 func workflowUnboundedInspection() error {
 	return &inspectionDiagnostic{"run_cost_unbounded", "/olp_run_limits/max_run_cost", "bounded_model_cost", "The model cost cannot be bounded."}
-}
-
-// explain simulates the request from the named route on, following the same
-// delegation and fallback walk as the gateway.
-func (s *Server) explain(m *simulation, slug string) (explanation, error) {
-	m.named = slug
-	first, plan, permitted, err := s.leg(m, slug, "")
-	if err != nil {
-		return explanation{}, err
-	}
-	m.allowance = plan.Budget
-	route := m.snapshot.Routes[slug]
-	w := &walk{s: s, m: m, route: &route, traversal: routing.NewRouteWalk(&route)}
-	w.out = explanation{Legs: []simulatedLeg{first}, Fallbacks: []routing.FallbackStep{}}
-	if !permitted {
-		return w.out, nil
-	}
-	if w.settle(plan) == routing.FallbackPlanned || w.fallBack() {
-		w.standby()
-	}
-	return w.out, nil
-}
-
-// walk is the route state of a simulated request as it moves between routes.
-type walk struct {
-	s          *Server
-	m          *simulation
-	route      *routing.Route
-	traversal  routing.RouteWalk
-	conditions []string
-	out        explanation
-}
-
-// settle follows a plan's selector delegation and records the conditions an
-// unserved plan names.
-func (w *walk) settle(plan routing.Plan) string {
-	w.conditions = nil
-	if plan.Delegate != "" {
-		if w.adopt(plan.Delegate, usage.ViaSelector) != routing.FallbackPlanned {
-			return routing.NoEligibleTargets
-		}
-		return routing.FallbackPlanned
-	}
-	if len(plan.Attempts) == 0 {
-		w.conditions = plan.Conditions()
-		return routing.NoEligibleTargets
-	}
-	return routing.FallbackPlanned
-}
-
-// adopt moves the request to another route, as the gateway does.
-func (w *walk) adopt(slug string, via usage.LegVia) string {
-	if w.traversal.Visited(slug) {
-		return routing.FallbackRepeated
-	}
-	route, ok := w.m.snapshot.Routes[slug]
-	if !ok {
-		return routing.FallbackUnavailable
-	}
-	if !w.m.permitted(route) {
-		return routing.FallbackForbidden
-	}
-	w.traversal = w.traversal.Move(&route, via == usage.ViaSelector)
-	w.route = &route
-	leg, plan, permitted, err := w.s.leg(w.m, slug, via)
-	if err != nil {
-		w.conditions = nil
-		var refusal *routing.SelectionError
-		if errors.As(err, &refusal) {
-			return refusal.Code
-		}
-		return routing.NoEligibleTargets
-	}
-	w.out.Legs = append(w.out.Legs, leg)
-	if !permitted {
-		w.conditions = nil
-		return routing.NoEligibleTargets
-	}
-	return w.settle(plan)
-}
-
-func (w *walk) fallBack() bool {
-	if len(w.conditions) == 0 {
-		return false
-	}
-	w.traversal = w.traversal.Failed(w.conditions)
-	for {
-		next, step, ok := w.traversal.Next()
-		w.traversal = next
-		if !ok {
-			return false
-		}
-		step.Outcome = w.adopt(step.Route, usage.ViaFallback)
-		w.out.Fallbacks = append(w.out.Fallbacks, step)
-		if step.Outcome == routing.FallbackPlanned {
-			return true
-		}
-		if len(w.conditions) > 0 {
-			w.traversal = w.traversal.Failed(w.conditions)
-		}
-	}
-}
-
-func (w *walk) standby() {
-	for _, pending := range w.traversal.Pending() {
-		step := pending
-		step.Outcome = fallbackStandby
-		target, ok := w.m.snapshot.Routes[step.Route]
-		switch {
-		case w.traversal.Visited(step.Route):
-			step.Outcome = routing.FallbackRepeated
-		case !ok:
-			step.Outcome = routing.FallbackUnavailable
-		case !w.m.permitted(target):
-			step.Outcome = routing.FallbackForbidden
-		}
-		w.out.Fallbacks = append(w.out.Fallbacks, step)
-	}
 }

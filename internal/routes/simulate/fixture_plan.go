@@ -51,10 +51,8 @@ type fixtureSelector struct {
 	Outcome string `json:"outcome"`
 }
 
-func (s *Server) fixturePlan(shared simulation, snapshot *routing.Snapshot, input simulationInput, slug string) (fixturePlan, error) {
-	m := shared
-	m.snapshot, m.input = snapshot, input
-	plan, err := s.explain(&m, slug)
+func (s *Server) fixturePlan(shared *simulationState, snapshot *routing.Snapshot, input simulationInput, slug string) (fixturePlan, error) {
+	plan, err := s.explain(shared, snapshot, snapshot.Routes[slug], input)
 	if err != nil {
 		var refusal *routing.SelectionError
 		if errors.As(err, &refusal) {

@@ -594,7 +594,7 @@
                 }
               }
             },
-            "description": ""
+            "description": "Decisions for the named draft in targets, followed by any delegated or fallback routes in legs. Standby fallbacks have no decisions."
           },
           "422": {
             "content": {
@@ -1748,7 +1748,7 @@
                 }
               }
             },
-            "description": ""
+            "description": "Decisions in route traversal order, including selector destinations and fallbacks triggered before dispatch. A numbered attempt identifies a serving target. An eligible shadow has no attempt number."
           }
         },
         "security": [

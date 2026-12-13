@@ -164,7 +164,11 @@ Prices resolve connection -> vendor -> kind scope (latest effective revision). T
 
 ![Route preview](../images/provider-routing-preview.png)
 
-`POST /api/v1/routing/simulate`, `POST /api/v1/route-drafts/{draft_id}/simulate`, and playground preview share the execution planner without contacting providers or storing content. Results report exclusions, attempt order, credential slots, prices, context headroom, input breakdown, `estimated_cost` (`minimum`/`maximum`), effective `max_cost`, selectors (accepting `classifier_labels`), fallbacks, affinity, and shadows.
+The Playground streaming check and both simulation endpoints use the execution planner without contacting providers or storing content. They follow matching selectors and any fallbacks triggered before dispatch, such as when the request exceeds a model's context window. The named route's attempt budget applies throughout. Supply `classifier_labels` to simulate classifier results. Decisions show exclusions, slot order, prices, context headroom, input breakdown, the minimum and maximum `estimated_cost`, and the effective `max_cost`.
+
+`POST /api/v1/routing/simulate` returns one flat list of decisions in the order the planner visited the routes. Look for a numbered `attempt` to tell whether a target can serve the request. A shadow can be eligible to receive a copy and still have a null `attempt`.
+
+`POST /api/v1/route-drafts/{draft_id}/simulate` groups the same decisions by route. The named route's decisions appear in `targets`, and delegated or fallback routes appear in `legs`. The draft also shows selector outcomes, session affinity and standby fallbacks that would require a failed attempt.
 
 ### Check a draft against saved fixtures
 
