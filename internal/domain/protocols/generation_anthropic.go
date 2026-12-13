@@ -13,7 +13,9 @@ func decodeAnthropicGeneration(r *reader) error {
 	if v := r.f["metadata"]; present(v) {
 		fields, err := object(v)
 		var id string
-		if err == nil && len(fields) == 1 && present(fields["user_id"]) && json.Unmarshal(fields["user_id"], &id) == nil {
+		if err == nil && len(fields) == 0 {
+			r.omitParameter("metadata", "metadata")
+		} else if err == nil && len(fields) == 1 && present(fields["user_id"]) && json.Unmarshal(fields["user_id"], &id) == nil {
 			r.take("metadata")
 		}
 	}
@@ -49,6 +51,8 @@ func decodeAnthropicGeneration(r *reader) error {
 		// option with no meaning to any other provider.
 		t.take("eager_input_streaming")
 		t.take("cache_control")
+		t.ignoreDefault("type", `"custom"`)
+		t.ignoreDefault("strict", "false")
 		t.finish()
 	}
 	return decodeAnthropicToolChoice(r.take("tool_choice"), c)

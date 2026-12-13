@@ -32,6 +32,9 @@ func prepareNativeOverlay(r *wire.Request, encodedWire wire.Format, vendor, mode
 	if r.Family.Surface() == "openai" && (!r.IsValidated() || len(defaults) > 0) {
 		return oif.Document{}, false, nil
 	}
+	if r.Family == wire.Chat && wire.Field(root, "max_tokens").Kind() != oif.Absent && wire.Field(root, "max_completion_tokens").Kind() != oif.Absent {
+		return oif.Document{}, false, nil
+	}
 	_, shape, _ := vendors.Shape(vendor, r.Family.Operation())
 	if len(defaults) > 0 {
 		if _, hasGenCfg := defaults["generationConfig"]; hasGenCfg {
@@ -49,6 +52,9 @@ func prepareNativeOverlay(r *wire.Request, encodedWire wire.Format, vendor, mode
 	}
 	defaults = yieldDefaults(shape, r, defaults)
 	if err := validateProfileValue(vendor, r.Family, root, defaults); err != nil {
+		if r.Family == wire.Chat || r.Family == wire.Responses {
+			return oif.Document{}, false, nil
+		}
 		return oif.Document{}, true, err
 	}
 	changes, overlayApplied, ok := buildNativeOverlayChanges(r, root, model, shape, defaults)
@@ -203,10 +209,14 @@ func prepareSourceFields(r *wire.Request, vendor, model string, shape vendors.Re
 		}
 		f = fields
 	}
-	if err := validateProfile(vendor, r.Family, f); err != nil {
+	if !native && r.Family.Operation() == wire.OperationGeneration {
+		return f, nil
+	}
+	fields := omitUnsupportedDefaults(r.Family, shape, f)
+	if err := validateProfile(vendor, r.Family, fields); err != nil {
 		return nil, err
 	}
-	return f, nil
+	return fields, nil
 }
 
 func encodeNativeTarget(family wire.Format, vendor, model string, shape vendors.RequestShape, f Object) (string, error) {
@@ -253,7 +263,7 @@ func encodeTranslatedTarget(r *wire.Request, encodedWire wire.Format, vendor, mo
 	c.Stream = r.Stream
 	c.reasoning = c.reasoning.forTarget(r.Family, encodedWire, policy)
 	if encodedWire == wire.Anthropic && !present(c.Parameters["max_output_tokens"]) {
-		if !slices.Contains(c.nullParameters, "max_output_tokens") {
+		if !slices.Contains(c.suppressedDefaults, "max_output_tokens") {
 			c.Parameters["max_output_tokens"] = defaults["max_tokens"]
 			if present(defaults["max_tokens"]) {
 				*applied = append(*applied, oif.Provenance{Pointer: "/max_tokens", Origin: oif.ProviderDefault, Reason: "absent translated token control inherited native provider default"})
@@ -271,7 +281,7 @@ func encodeTranslatedTarget(r *wire.Request, encodedWire wire.Format, vendor, mo
 		delete(targetDefaults, "max_completion_tokens")
 		delete(targetDefaults, "max_output_tokens")
 	}
-	for _, parameter := range c.nullParameters {
+	for _, parameter := range c.suppressedDefaults {
 		removeTranslatedDefault(targetDefaults, encodedWire, parameter)
 	}
 	mergeDefaultsTracked(out, targetDefaults, applied)
@@ -279,19 +289,27 @@ func encodeTranslatedTarget(r *wire.Request, encodedWire wire.Format, vendor, mo
 		return "", encodedWire, err
 	}
 	conform(shape, out)
-	if err := validateProfile(vendor, encodedWire, out); err != nil {
+	fields := omitUnsupportedDefaults(encodedWire, shape, out)
+	if err := validateProfile(vendor, encodedWire, fields); err != nil {
 		return "", encodedWire, err
 	}
-	encoded, err := encodeObject(out)
+	encoded, err := encodeObject(fields)
 	return encoded, encodedWire, err
 }
 
 func removeTranslatedDefault(defaults Object, target wire.Format, parameter string) {
+	if len(defaults) == 0 {
+		return
+	}
+	name := parameter
 	var envelope string
 	var fields []paramPair
 	switch target {
 	case wire.Gemini, wire.GeminiCount:
 		envelope, fields = "generationConfig", geminiParams[:]
+		if control, ok := geminiNeutralControls[parameter]; ok {
+			name = control.wire
+		}
 	case wire.Bedrock, wire.BedrockCount:
 		envelope, fields = "inferenceConfig", bedrockInferenceParams[:]
 	case wire.Anthropic, wire.AnthropicCount:
@@ -303,7 +321,6 @@ func removeTranslatedDefault(defaults Object, target wire.Format, parameter stri
 		delete(defaults, "max_output_tokens")
 		return
 	}
-	name := parameter
 	for _, pair := range fields {
 		if pair.canonical == parameter {
 			name = pair.wire

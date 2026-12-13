@@ -123,6 +123,70 @@ func checkRecordedReadResults(t *testing.T, source, target []byte) {
 	}
 }
 
+func TestTranslatedGenerationAcceptsExplicitClientDefaults(t *testing.T) {
+	t.Parallel()
+	const messages = `"messages":[{"role":"user","content":"hello"}]`
+	for _, tc := range []struct {
+		source, target wire.Format
+		base, extra    string
+	}{
+		{wire.Chat, wire.Responses, `"model":"route",` + messages, `"store":false,"metadata":{ },"n":1,"frequency_penalty":0.0,"presence_penalty":-0,"logit_bias":{},"logprobs":false,"top_logprobs":0,"service_tier":"auto","modalities":[ "text" ]`},
+		{wire.Responses, wire.Chat, `"model":"route","input":"hello","store":false`, `"metadata":{},"truncation":"disabled","service_tier":"auto","top_logprobs":0`},
+		{wire.Anthropic, wire.Chat, `"model":"route","max_tokens":32,` + messages, `"metadata":{}`},
+		{wire.Gemini, wire.Chat, geminiRequestContents, `"generationConfig":{"responseModalities":["TEXT"],"responseLogprobs":false,"presencePenalty":0,"frequencyPenalty":0e-2}`},
+	} {
+		t.Run(string(tc.source), func(t *testing.T) {
+			encode := func(fields string) []byte {
+				t.Helper()
+				r, err := Parse(tc.source, []byte("{"+fields+"}"), "route")
+				if err != nil {
+					t.Fatal(err)
+				}
+				body, _, err := EncodeTarget(r, tc.target, "openai", "openai", "served", nil)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return body
+			}
+			plain := encode(tc.base)
+			explicit := encode(tc.base + "," + tc.extra)
+			if !bytes.Contains(plain, []byte("hello")) || sameJSON(t, explicit, string(plain)) != "" {
+				t.Errorf("default fields changed translation from %s to %s", plain, explicit)
+			}
+		})
+	}
+}
+
+func TestTranslatedGenerationStillRequiresActiveControls(t *testing.T) {
+	t.Parallel()
+	const chat = `"model":"route","messages":[{"role":"user","content":"hello"}]`
+	for _, tc := range []struct {
+		source, target wire.Format
+		fields, param  string
+	}{
+		{wire.Chat, wire.Responses, chat + `,"store":true`, "/store"},
+		{wire.Chat, wire.Responses, chat + `,"frequency_penalty":0.125`, "/frequency_penalty"},
+		{wire.Chat, wire.Responses, chat + `,"modalities":["text","audio"]`, "/modalities"},
+		{wire.Chat, wire.Responses, chat + `,"logprobs":true`, "/logprobs"},
+		{wire.Chat, wire.Responses, chat + `,"n":2`, "n"},
+		{wire.Chat, wire.Responses, chat + `,"custom_flag":false`, "/custom_flag"},
+		{wire.Anthropic, wire.Chat, chat + `,"max_tokens":16,"tools":[{"type":"custom","name":"clock","input_schema":{"type":"object"},"strict":true}]`, "/tools/0/strict"},
+		{wire.Responses, wire.Chat, `"model":"route","input":"hello","metadata":{"tag":"qa"}`, "/metadata"},
+		{wire.Responses, wire.Chat, `"model":"route","input":"hello","truncation":"auto"`, "/truncation"},
+		{wire.Responses, wire.Chat, `"model":"route","input":"hello","service_tier":"priority"`, "/service_tier"},
+		{wire.Gemini, wire.Chat, geminiRequestContents + `,"generationConfig":{"responseLogprobs":true}`, "/generationConfig/responseLogprobs"},
+	} {
+		r, err := Parse(tc.source, []byte("{"+tc.fields+"}"), "route")
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, _, err = EncodeTarget(r, tc.target, "openai", "openai", "served", nil)
+		if refusal, ok := errors.AsType[*wire.RequestError](err); !ok || refusal.Param != tc.param {
+			t.Errorf("%s: got %v, want refusal for %s", tc.fields, err, tc.param)
+		}
+	}
+}
+
 func TestChatImageDetailSurvivesResponsesTranslation(t *testing.T) {
 	for _, detail := range []string{"low", "high", "original", "auto", ""} {
 		t.Run(detail, func(t *testing.T) {
@@ -166,6 +230,12 @@ func TestChatImageDetailSurvivesResponsesTranslation(t *testing.T) {
 			}
 			if str(part.Detail) != detail {
 				t.Fatalf("image detail %q lost in %s", detail, encoded)
+			}
+			mapped, _, err := EncodeTarget(request, wire.Anthropic, "anthropic", "anthropic", "served", Object{"max_tokens": raw(16)})
+			if detail != "auto" {
+				requireMediaRefusal(t, err, "/messages/0/content/0", "detail")
+			} else if err != nil || !bytes.Contains(mapped, image["url"]) {
+				t.Errorf("automatic image detail: %s, %v", mapped, err)
 			}
 		})
 	}
@@ -331,7 +401,7 @@ func TestMessagesToolsAndReasoningEncodeAsResponses(t *testing.T) {
 
 func TestResponsesReplyEchoedAsInputTranslates(t *testing.T) {
 	translate := func(annotations string) error {
-		body := `{"model":"route","input":[{"role":"user","content":"hello"},{"type":"message","role":"assistant","content":[{"type":"output_text","text":"hi","annotations":` + annotations + `}]},{"role":"user","content":"again"}]}`
+		body := `{"model":"route","input":[{"role":"user","content":"hello"},{"type":"message","role":"assistant","content":[{"type":"output_text","text":"hi","logprobs":[],"annotations":` + annotations + `}]},{"role":"user","content":"again"}]}`
 		request, err := Parse(wire.Responses, []byte(body), "")
 		if err != nil {
 			return err
@@ -425,7 +495,7 @@ func TestParseForModelPreservesExactOpenAIIdentity(t *testing.T) {
 }
 
 func TestChatToolsAndReasoningEncodeAsResponses(t *testing.T) {
-	const body = `{"model":"route","max_completion_tokens":64,"reasoning_effort":"high","parallel_tool_calls":false,"tools":[{"type":"function","function":{"name":"read_file","description":"Read a file","parameters":{"type":"object","properties":{"path":{"type":"string"}}}}}],"tool_choice":{"type":"function","function":{"name":"read_file"}},"messages":[{"role":"assistant","content":null,"tool_calls":[{"id":"call-read","type":"function","function":{"name":"read_file","arguments":"{\"path\":\"main.go\"}"}}]},{"role":"tool","tool_call_id":"call-read","content":"package main"}]}`
+	const body = `{"model":"route","max_completion_tokens":64,"reasoning_effort":"high","parallel_tool_calls":false,"tools":[{"type":"function","function":{"name":"read_file","description":"Read a file","parameters":{"type":"object","properties":{"path":{"type":"string"}}}}}],"tool_choice":{"type":"function","function":{"name":"read_file"}},"messages":[{"role":"assistant","content":null,"annotations":[],"tool_calls":[{"id":"call-read","type":"function","function":{"name":"read_file","arguments":"{\"path\":\"main.go\"}"}}]},{"role":"tool","tool_call_id":"call-read","content":"package main"}]}`
 	request, err := Parse(wire.Chat, []byte(body), "")
 	if err != nil {
 		t.Fatal(err)
@@ -908,7 +978,7 @@ func TestNativeFileModalityUsesAvailableMediaType(t *testing.T) {
 func TestAnthropicAdvisoryFieldsStayOnNativeRequests(t *testing.T) {
 	const body = `{"model":"route","max_tokens":32,"metadata":{"user_id":"source-identity"},
 		"system":[{"type":"text","text":"instructions"}],
-		"tools":[{"name":"clock","input_schema":{"type":"object"}}],
+		"tools":[{"type":"custom","strict":false,"name":"clock","input_schema":{"type":"object"}}],
 		"messages":[{"role":"assistant","content":[{"type":"tool_use","name":"clock","id":"call","input":{}}]},
 			{"role":"user","content":[{"type":"tool_result","tool_use_id":"call","content":[{"type":"text","text":"noon"}]},{"type":"text","text":"continue"}]}]}`
 	for _, marker := range []string{`"model":`, `"text":"instructions"`, `"input_schema":`, `"type":"tool_use"`, `"type":"tool_result"`, `"text":"noon"`, `"text":"continue"`} {
@@ -921,6 +991,9 @@ func TestAnthropicAdvisoryFieldsStayOnNativeRequests(t *testing.T) {
 			translated, _, err := EncodeTarget(request, wire.Chat, "openai_compatible", "custom", "target", nil)
 			if err != nil {
 				t.Fatal(err)
+			}
+			if !bytes.Contains(translated, []byte(`"name":"clock"`)) || !bytes.Contains(translated, []byte(`"parameters":{"type":"object"}`)) {
+				t.Fatalf("translated tool lost its name or schema: %s", translated)
 			}
 			for _, field := range []string{"cache_control", "source-identity", "user_id", "metadata"} {
 				if bytes.Contains(translated, []byte(field)) {

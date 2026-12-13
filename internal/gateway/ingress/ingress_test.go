@@ -140,10 +140,12 @@ func TestReadBodyEnforcesMediaTypeEncodingAndBounds(t *testing.T) {
 	t.Parallel()
 	g := NewGate(fakeAuth{}, nil, nil, 8, time.Now)
 
-	wrongType := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(`{}`))
-	wrongType.Header.Set("Content-Type", "text/plain")
-	if _, err := g.ReadBody(wrongType); err == nil || err.Status != http.StatusUnsupportedMediaType {
-		t.Fatalf("wrong media type error = %v", err)
+	for _, typ := range []string{"text/plain", "text/x+json", "application/+json", "application/*+json", "application/jsonp", "application/vnd.api+json; bogus"} {
+		wrongType := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(`{}`))
+		wrongType.Header.Set("Content-Type", typ)
+		if _, err := g.ReadBody(wrongType); err == nil || err.Status != http.StatusUnsupportedMediaType {
+			t.Fatalf("media type %q error = %v", typ, err)
+		}
 	}
 
 	plain := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(`{"a":12345}`))
@@ -174,12 +176,14 @@ func TestReadBodyEnforcesMediaTypeEncodingAndBounds(t *testing.T) {
 		t.Fatalf("brotli encoding error = %v", err)
 	}
 
-	ok := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(`{"a":1}`))
-	ok.Header.Set("Content-Type", "application/json; charset=utf-8")
 	g2 := NewGate(fakeAuth{}, nil, nil, 64, time.Now)
-	data, err := g2.ReadBody(ok)
-	if err != nil || string(data) != `{"a":1}` {
-		t.Fatalf("valid ReadBody = (%q, %v)", data, err)
+	for _, typ := range []string{"application/json; charset=utf-8", "Application/Vnd.Api+Json; charset=UTF-8"} {
+		ok := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(`{"a":1}`))
+		ok.Header.Set("Content-Type", typ)
+		data, err := g2.ReadBody(ok)
+		if err != nil || string(data) != `{"a":1}` {
+			t.Fatalf("ReadBody %q = (%q, %v)", typ, data, err)
+		}
 	}
 
 	g3 := NewGate(fakeAuth{}, nil, nil, 8<<10, time.Now)

@@ -31,9 +31,8 @@ func TestLegacyCompletionsMapping(t *testing.T) {
 	if json.Unmarshal(c.Body, &result) != nil || len(result.Choices) != 2 || result.Choices[1].Text != "two" || c.Usage.TotalTokens != 6 {
 		t.Fatalf("result: %s %+v", c.Body, c.Usage)
 	}
-	for _, extra := range []string{`"prompt":["a","b"]`, `"echo":false`, `"best_of":1`, `"logprobs":0`, `"suffix":"x"`, `"unknown":true`} {
-		fields := `{"model":"route","prompt":"hello",` + extra + `}`
-		// Avoid duplicate prompt keys; malformed/ambiguous JSON is also refused.
+	for _, extra := range []string{`"prompt":["a","b"]`, `"prompt":"hello","echo":true`, `"prompt":"hello","best_of":2`, `"prompt":"hello","n":2,"best_of":1`, `"prompt":"hello","logprobs":0`, `"prompt":"hello","suffix":"x"`, `"prompt":"hello","unknown":true`} {
+		fields := `{"model":"route",` + extra + `}`
 		r, err := Parse(wire.Completions, []byte(fields), "")
 		if err == nil {
 			_, _, err = EncodeTarget(r, wire.Chat, "openai", "openai", "upstream", nil)
@@ -144,6 +143,7 @@ func TestLegacyCompletionMappingPreservesDefaultLimit(t *testing.T) {
 	}{
 		{name: "omitted", want: "16"},
 		{name: "null", fields: `,"max_tokens":null`, want: "16"},
+		{name: "explicit defaults", fields: `,"echo":false,"best_of":1,"suffix":null,"logprobs":null,"max_tokens":30`, want: "30"},
 		{name: "explicit", fields: `,"max_tokens":50`, want: "50"},
 		{name: "provider", defaults: Object{"max_tokens": raw(32)}, want: "32"},
 		{name: "null overrides provider", fields: `,"max_tokens":null`, defaults: Object{"max_tokens": raw(32)}, want: "16"},
@@ -160,6 +160,11 @@ func TestLegacyCompletionMappingPreservesDefaultLimit(t *testing.T) {
 			var fields Object
 			if err := json.Unmarshal(body, &fields); err != nil || string(fields["max_tokens"]) != tc.want {
 				t.Fatalf("output bound: %s (%v)", body, err)
+			}
+			for _, key := range []string{"echo", "best_of", "logprobs", "suffix"} {
+				if _, ok := fields[key]; ok {
+					t.Errorf("legacy option %s reached Chat: %s", key, body)
+				}
 			}
 		})
 	}

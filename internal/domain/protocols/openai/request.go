@@ -140,9 +140,9 @@ func validateChat(r *wire.Request, fields map[string]json.RawMessage, doc oif.Va
 	if err := validateChatMessages(fields, doc); err != nil {
 		return err
 	}
-	_, hasMax := fields["max_tokens"]
-	_, hasMaxCompletion := fields["max_completion_tokens"]
-	if hasMax && hasMaxCompletion {
+	maxTokens, hasMax := fields["max_tokens"]
+	maxCompletion, hasMaxCompletion := fields["max_completion_tokens"]
+	if hasMax && hasMaxCompletion && !isNull(maxTokens) && !isNull(maxCompletion) {
 		return invalid("max_tokens", "Send only one of max_tokens and max_completion_tokens.")
 	}
 	for _, name := range []string{"max_tokens", "max_completion_tokens", "n", "seed"} {
@@ -271,12 +271,12 @@ func encodeFields(r *wire.Request, upstreamModel string, defaults map[string]jso
 	fields := r.Document()
 	out := withProviderDefaults(fields, defaults)
 	if r.Family == wire.Chat {
-		_, maxTokens := fields["max_tokens"]
-		_, maxCompletionTokens := fields["max_completion_tokens"]
-		if maxTokens {
+		maxTokens, hasMax := fields["max_tokens"]
+		maxCompletion, hasMaxCompletion := fields["max_completion_tokens"]
+		switch {
+		case hasMax && (!hasMaxCompletion || isNull(maxCompletion)):
 			delete(out, "max_completion_tokens")
-		}
-		if maxCompletionTokens {
+		case hasMaxCompletion && (!hasMax || isNull(maxTokens)):
 			delete(out, "max_tokens")
 		}
 	}

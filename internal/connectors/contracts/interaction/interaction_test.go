@@ -79,6 +79,16 @@ func TestNativeIdentityDefaultsExtensionFieldRedactionAndBudgetScopeConflict(t *
 		t.Fatalf("expected /$native disposition in receipt: %+v", plan.Receipt().Dispositions)
 	}
 
+	withNull := parseWireRequest(t, wire.Chat, "chat-route", `{"model":"chat-route","messages":[{"role":"user","content":"hi"}],"max_tokens":32,"max_completion_tokens":null}`)
+	native, err := tmpl.Bind(withNull, Context{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fields map[string]json.RawMessage
+	if json.Unmarshal(native.Body(), &fields) != nil || string(fields["max_tokens"]) != "32" || string(fields["max_completion_tokens"]) != "null" {
+		t.Fatalf("native token controls changed: %s", native.Body())
+	}
+
 	conflictReq := parseWireRequest(t, wire.Chat, "chat-route", `{"model":"chat-route","messages":[{"role":"user","content":"hi"}],"max_tokens":100}`)
 	var incompatible *oif.Incompatibility
 	if _, err := tmpl.Bind(conflictReq, Context{}); !errors.As(err, &incompatible) || incompatible.Code != "reasoning_budget" {
