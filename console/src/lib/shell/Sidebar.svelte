@@ -51,7 +51,7 @@
       aria-current={current === entry.item ? 'page' : undefined}
       onclick={onNavigate}
     >
-      <NavIcon name={entry.item.icon} size={18} />
+      <NavIcon name={entry.item.icon} size={16} />
       <span>{entry.item.label}</span>
     </a>
   </li>
@@ -59,11 +59,11 @@
 
 <div class="sidebar">
   <div class="identity">
-    <InstallationMark size={22} />
+    <InstallationMark size={24} />
     <InstallationSwitcher name={branding.data?.name ?? productName} />
   </div>
 
-  <Button class="search" onclick={onSearch}>
+  <Button class="search" small onclick={onSearch}>
     <NavIcon name="search" size={16} />
     <span>Search</span>
     <kbd>{isMac ? '⌘' : 'Ctrl'} K</kbd>
@@ -82,7 +82,10 @@
   </nav>
 
   <div class="footer">
-    {#if settings}<ul>{@render link(settings)}</ul>{/if}
+    <div class="utilities">
+      {#if settings}<ul>{@render link(settings)}</ul>{/if}
+      <ThemeToggle />
+    </div>
     <div class="account">
       <a
         class="person"
@@ -107,7 +110,6 @@
         </button>
       </Menu>
     </div>
-    <div class="theme"><ThemeToggle /></div>
   </div>
 </div>
 
@@ -116,19 +118,20 @@
     display: flex;
     height: 100%;
     flex-direction: column;
-    gap: 0.75rem;
-    padding: 0.625rem;
+    gap: 0.875rem;
+    padding: 0.875rem 0.75rem 0.75rem;
   }
   .identity {
     display: flex;
     min-width: 0;
     min-height: var(--control-height);
     align-items: center;
-    gap: 0.25rem;
-    padding: 0 var(--sidebar-identity-inset, 0) 0 0.5rem;
+    gap: 0.125rem;
+    padding: 0 var(--sidebar-identity-inset, 0) 0 0.375rem;
   }
   .sidebar :global(.search) {
     justify-content: flex-start;
+    min-height: 2rem;
     color: var(--foreground-muted);
     font-weight: 400;
   }
@@ -137,6 +140,10 @@
     text-align: left;
   }
   kbd {
+    padding: 0.0625rem 0.25rem;
+    border: 1px solid var(--border);
+    border-radius: 0.25rem;
+    line-height: 1.25;
     color: var(--foreground-subtle);
     font-family: var(--font-sans);
     font-size: var(--text-caption);
@@ -144,17 +151,17 @@
   nav {
     min-height: 0;
     flex: 1;
-    margin: 0 -0.625rem;
-    padding: 0.125rem 0.625rem 0.75rem;
+    margin: 0 -0.75rem;
+    padding: 0.125rem 0.75rem 0.75rem;
     overflow-y: auto;
     scrollbar-width: thin;
   }
   h2 {
-    margin: 1.125rem 0 0.25rem;
+    margin: 1.25rem 0 0.375rem;
     padding: 0 0.625rem;
     color: var(--foreground-subtle);
     font-size: var(--text-caption);
-    font-weight: 500;
+    font-weight: 550;
   }
   ul {
     display: grid;
@@ -163,13 +170,13 @@
   li a,
   .person {
     display: flex;
-    min-height: 2rem;
+    min-height: 1.875rem;
     align-items: center;
     gap: 0.625rem;
     padding: 0 0.625rem;
     border-radius: var(--radius-item);
-    color: var(--foreground-muted);
-    font-size: var(--text-body-sm);
+    color: var(--foreground);
+    font-size: var(--text-control-sm);
     text-decoration: none;
   }
   li a :global(.icon) {
@@ -185,18 +192,19 @@
   }
   li a.active,
   .person.active {
-    background: color-mix(in srgb, var(--foreground) 8%, transparent);
-    color: var(--foreground);
+    background: var(--foreground);
+    color: var(--canvas);
     font-weight: 500;
   }
-  li a.active :global(.icon) {
-    color: var(--foreground);
+  li a.active :global(.icon),
+  .person.active .who :is(strong, small) {
+    color: inherit;
   }
   .footer {
     display: grid;
     gap: 0.5rem;
     padding-top: 0.625rem;
-    border-top: 1px solid var(--border-hairline);
+    border-top: 1px solid var(--border);
   }
   .account {
     display: flex;
@@ -241,11 +249,27 @@
     font-size: var(--text-caption);
     font-weight: 400;
   }
-  .theme {
-    padding: 0 0.25rem;
+  .utilities {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.375rem;
+  }
+  .utilities li a {
+    padding: 0 0.375rem;
+    gap: 0.375rem;
+  }
+  @media (forced-colors: active) {
+    li a.active,
+    .person.active {
+      outline: 2px solid Highlight;
+      outline-offset: -2px;
+    }
   }
   @media (pointer: coarse) {
-    li a {
+    li a,
+    .sidebar :global(.search) {
       min-height: var(--control-height-touch);
     }
   }

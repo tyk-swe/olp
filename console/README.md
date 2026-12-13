@@ -340,10 +340,11 @@ The files in `src/styles/` hold the global classes for buttons, fields, cards,
 badges and tables. Extend them instead of restyling them in a component, whose
 own styles should only handle layout. `.stack` spaces its children in a column
 and `.self-start` keeps a grid child at its own width, so a component needs no
-`<style>` block for those. Buttons, badges and tabs are pills. Fields,
-list items, cards and panels each have a radius token, and nested corners stay
-concentric. Text is in sentence case, and the mono font is only for code and
-identifiers.
+`<style>` block for those. Buttons and fields use the same corner
+radius. Badges and navigation items use the smaller item radius. Tabs mark the
+active page with an underline. Reserve shadows for overlays. Use tabular numbers
+for metrics and table cells, sentence case for labels and the mono font for code
+and identifiers.
 
 Motion is short and only changes `transform` and `opacity`, using `--ease-out`
 and the `--duration-*` tokens. Hover colors change instantly, page changes

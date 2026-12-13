@@ -9,7 +9,8 @@
   import { formatBudget, formatCost } from '#lib/format.js';
   import { errorMessage } from '#lib/management/http.js';
   import { presentUsageCompleteness } from './completenessPresentation.js';
-  import { usageComparison, type UsageComparisonFilters, type UsageFilters } from '#lib/features/usage/usage.js';
+  import type { UsageFilters } from '#lib/domain/usage/api.js';
+  import { usageComparison, type UsageComparisonFilters } from '#lib/features/usage/usage.js';
   import { usageKeys } from '#lib/features/usage/usageKeys.js';
   import { filterLabels } from './usageState.js';
 

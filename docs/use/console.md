@@ -14,6 +14,12 @@ The left sidebar groups pages into five sections (**Build**, **Agents**, **Acces
 | **Spend** | Usage (`/usage`, `/usage/routing`, `/usage/calculator`, `/usage/reconciliation`), Budgets (`/budgets/*` including Pending agent spend), Pricing (`/pricing/*`) | [Pricing](../operate/pricing.md), [FinOps](../operate/finops.md) |
 | **Observe** | Requests, Media jobs (`/media-jobs`), Provider resources (`/provider-resources`, including **Cloud retrieval bindings**), Notifications, Exports (**Telemetry**, **Signed usage records**, **Prompt capture**), Health, Audit log | [Media](media.md), [Retrieval](retrieval.md), [Observability](../operate/observability.md), [Operations](../operate/operations.md) |
 
+## Overview
+
+The setup checklist highlights the next step you can take. Once a route is active, the dashboard shows the last 24 hours of requests. Hover over the chart or use the arrow keys to inspect an hour. **Usage** opens the same time range, and **Refresh** moves the window forward.
+
+Select a route in **Recent requests** to inspect that request’s timeline. **Gateway** links to providers, models, routes, and keys in your scope. Copy the client endpoint to configure a client, or open **Playground** to try a route.
+
 ## Playground
 
 **Playground** (`/playground`) tests active routes using the signed-in member's session and project visibility, supporting text generation, native unary operations, audio translation, strict and negotiated tool workflows, and realtime tracing. A **Routing explanation** panel shows candidate decisions for both dry runs and executed calls. Standard runs keep prompts and outputs out of request history, while negotiated tool recovery retains encrypted continuation state for up to 24 hours.

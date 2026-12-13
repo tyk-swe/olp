@@ -72,19 +72,21 @@
 
 <PageHeader
   title={requestId ? 'Request' : 'Requests'}
-  description={requestId
-    ? 'How this request was routed and what each upstream attempt returned. Prompts and responses are never stored.'
-    : 'Every request the gateway handled. Prompts and responses are never stored.'}
+  description={requestId ? 'Routing and timing for each upstream attempt.' : undefined}
   back={requestId ? { href: resolve(`requests${page.url.search}`), label: 'All requests' } : undefined}
-/>
-
-{#if !requestId}<div class="toolbar">
-    <SavedFilters
-      scope="history"
-      search={`?${requestSearch(urlFilters)}`}
-      apply={(search) => applyListSearch(listState, requestUrl, search.replace(/^\?/, ''))}
-    />
-  </div>{/if}
+>
+  {#snippet actions()}
+    {#if !requestId}
+      <SavedFilters
+        scope="history"
+        search={`?${requestSearch(urlFilters)}`}
+        apply={(search) => {
+          applyListSearch(listState, requestUrl, search.replace(/^\?/, ''));
+        }}
+      />
+    {/if}
+  {/snippet}
+</PageHeader>
 
 {#if services.pending}<div class="service-state">
     <Skeleton label="Loading request history…" />

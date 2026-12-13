@@ -10,10 +10,12 @@
 </script>
 
 <PageTitle title="Usage" />
-<Button aria-pressed={comparing} onclick={() => (comparing = !comparing)}>Compare with previous period</Button>
 
 {#if comparing}
+  <Button onclick={() => (comparing = false)}>Back to summary</Button>
   <UsageSpendComparison filters={readUsageState(page.url.searchParams, defaultUsageState()).filters} />
 {:else}
-  <UsagePage />
+  <UsagePage>
+    <Button onclick={() => (comparing = true)}>Compare with previous period</Button>
+  </UsagePage>
 {/if}

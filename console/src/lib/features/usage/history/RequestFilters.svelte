@@ -25,8 +25,8 @@
   );
 </script>
 
-<form class="card filters stack" aria-label="Request filters" onsubmit={onApply}>
-  <div class="form-grid">
+<form class="card report-filters" aria-label="Request filters" onsubmit={onApply}>
+  <div class="form-grid request-fields">
     <InputField label="Route" name="route" placeholder="support-chat" bind:value={listState.route} />
     <InputField label="Model" name="model" bind:value={listState.model} />
     <InputField
@@ -66,11 +66,9 @@
 </form>
 
 <style>
-  .filters {
-    margin-top: 1.5rem;
-    padding: var(--pad-card);
-  }
-  .filters .form-grid {
-    grid-template-columns: repeat(auto-fill, minmax(min(100%, 13rem), 1fr));
+  @container (min-width: 52rem) {
+    .report-filters .request-fields {
+      grid-template-columns: repeat(2, minmax(0, 1fr)) 7rem repeat(2, minmax(13rem, 1.25fr));
+    }
   }
 </style>

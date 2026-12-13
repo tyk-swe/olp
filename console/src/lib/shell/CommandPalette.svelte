@@ -177,7 +177,7 @@
     min-width: 1.375rem;
     padding: 0 0.375rem;
     border: 1px solid var(--border);
-    border-radius: var(--radius-pill);
+    border-radius: var(--radius-item);
     font-family: var(--font-sans);
     text-align: center;
   }

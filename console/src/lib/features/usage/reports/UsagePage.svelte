@@ -5,11 +5,13 @@
   import SavedFilters from '#lib/features/usage/SavedFilters.svelte';
   import { usageKeys } from '#lib/features/usage/usageKeys.js';
 
+  import type { Snippet } from 'svelte';
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
   import { resolve } from '$app/paths';
   import { createQuery, useQueryClient } from '@tanstack/svelte-query';
-  import { usageBreakdown, usageSeries, usageSummary, exportUsageCsv } from '#lib/features/usage/usage.js';
+  import { usageActivity } from '#lib/domain/usage/api.js';
+  import { usageBreakdown, exportUsageCsv } from '#lib/features/usage/usage.js';
   import { getApiKey } from '#lib/domain/api-keys/api.js';
   import UsageDetails from './UsageDetails.svelte';
   import UsageReport from './UsageReport.svelte';
@@ -30,6 +32,8 @@
     usageSearch,
     type UsageState
   } from './usageState.js';
+
+  const { children }: { children?: Snippet } = $props();
 
   // The default window is taken whenever the URL changes, so returning to a
   // bare /usage later shows the last 24 hours from then, not from mount.
@@ -58,9 +62,8 @@
       queryKey: usageKeys.report(JSON.stringify(snapshot)),
       enabled: !urlProblem,
       queryFn: async ({ signal }) => {
-        const [summary, series, breakdown, apiKey] = await Promise.all([
-          usageSummary(snapshot.filters, signal),
-          usageSeries(snapshot.filters, snapshot.granularity, signal),
+        const [{ summary, points }, breakdown, apiKey] = await Promise.all([
+          usageActivity(snapshot.filters, snapshot.granularity, signal),
           usageBreakdown(snapshot.filters, snapshot.dimension, signal),
           // The key only adds its budget; a key that can't be read, such
           // as a removed one, leaves the report itself intact.
@@ -68,13 +71,7 @@
             ? getApiKey(snapshot.filters.api_key_id, signal).catch(() => null)
             : Promise.resolve(null)
         ]);
-        return {
-          summary,
-          points: series.items,
-          breakdown: breakdown.items,
-          completeness: completenessFromSummary(summary),
-          apiKey
-        };
+        return { summary, points, breakdown: breakdown.items, completeness: completenessFromSummary(summary), apiKey };
       }
     };
   });
@@ -126,6 +123,7 @@
     }}
   />
   <div class="page-actions">
+    {@render children?.()}
     <Button onclick={refreshUsage} disabled={usage.isFetching || Boolean(urlProblem)}>Refresh</Button>
     <Button onclick={exportCsv} busy={exporting} disabled={Boolean(urlProblem)}>
       {exporting ? 'Exporting…' : 'Download CSV'}

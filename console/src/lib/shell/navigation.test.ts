@@ -30,15 +30,10 @@ describe('navigation', () => {
   });
 
   it.each([false, true])('keeps setup links aligned with navigation when completed is %s', (complete) => {
-    const progress = setupProgress({
-      loading: false,
-      failed: false,
-      activeProvider: true,
-      enabledModels: complete,
-      activeRoute: true,
-      apiKey: complete,
-      grant: fullGrant
-    });
+    const progress = setupProgress(
+      { active_providers: 1, enabled_models: complete ? 1 : 0, active_routes: 1, usable_api_key: complete },
+      fullGrant
+    );
     const entries = paletteEntries(fullGrant);
     const destination = (label: string) => entries.find((entry) => entry.label === label)?.href;
 

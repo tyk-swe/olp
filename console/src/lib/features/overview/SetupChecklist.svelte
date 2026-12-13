@@ -1,178 +1,145 @@
 <script lang="ts">
   import { resolve } from '$app/paths';
-  import Button from '#lib/components/Button.svelte';
-  import Callout from '#lib/components/Callout.svelte';
   import NavIcon from '#lib/components/NavIcon.svelte';
-  import type { SetupProgress } from './setupProgress';
+  import type { SetupProgress } from './setupProgress.js';
 
-  const { progress, onRetry }: { progress: SetupProgress; onRetry: () => void } = $props();
+  const { progress, compact = false }: { progress: SetupProgress; compact?: boolean } = $props();
+  const current = $derived(progress.steps.find((step) => step.current));
 </script>
 
-<section class="card section checklist" aria-labelledby="setup-checklist-title">
-  <div class="section-heading">
-    <h2 id="setup-checklist-title">
-      {progress.complete ? 'Setup complete' : 'Publish your first route'}
-    </h2>
-    <span class="section-help completion">
-      {progress.loading ? 'Checking…' : progress.failed ? 'Unknown' : `${progress.completeCount} of 5`}
-    </span>
+{#if compact}
+  <div class="remaining">
+    {#if progress.nextStep}
+      <a class="button button-secondary button-sm" href={resolve(progress.nextStep.href)}>
+        {progress.nextStep.label}
+        <NavIcon name="arrow" size={14} />
+      </a>
+    {:else if current}
+      <p class="muted">{current.permissionNote}</p>
+    {/if}
   </div>
-
-  <div
-    class="progress"
-    role="progressbar"
-    aria-label="Installation setup"
-    aria-valuemin="0"
-    aria-valuemax="5"
-    aria-valuenow={progress.settled ? progress.completeCount : undefined}
-  >
-    <span style:transform={`scaleX(${progress.completeCount / 5})`}></span>
-  </div>
-
-  {#if progress.failed}
-    <div class="failure">
-      <Callout tone="danger">
-        Setup progress could not be refreshed.
-        {#snippet actions()}<Button small onclick={onRetry}>Try again</Button>{/snippet}
-      </Callout>
+{:else}
+  <section class="checklist" aria-labelledby="setup-checklist-title">
+    <div class="overview-heading">
+      <h2 id="setup-checklist-title">Set up your gateway</h2>
+      <span class="completion">{progress.completeCount} of {progress.steps.length} complete</span>
     </div>
-  {/if}
-
-  {#if progress.complete}
-    <p class="section-help summary">Your provider, models, route, and API key are configured.</p>
-  {:else}
     <ol>
       {#each progress.steps as step, index (step.label)}
         <li class:complete={step.complete} class:current={step.current}>
           <span class="marker" aria-hidden="true">
             {#if step.complete}
-              <NavIcon name="check" size={16} />
+              <NavIcon name="check" size={14} />
             {:else}
               {index + 1}
             {/if}
           </span>
           <div>
-            <a href={resolve(step.href)} aria-current={step.current ? 'step' : undefined}>
+            <a
+              href={resolve(step.href)}
+              aria-current={step.current ? 'step' : undefined}
+              class={step === progress.nextStep ? 'button button-primary button-sm' : undefined}
+            >
+              {#if step.complete}<span class="sr-only">Completed, </span>{/if}
               {step.label}
+              {#if step === progress.nextStep}<NavIcon name="arrow" size={14} />{/if}
             </a>
-            <p>{step.description}</p>
-            {#if step.permissionNote}<p>{step.permissionNote}</p>{/if}
+            {#if step.current}<p>{step.permissionNote || step.description}</p>{/if}
           </div>
         </li>
       {/each}
     </ol>
-  {/if}
-</section>
+  </section>
+{/if}
 
 <style>
   .checklist {
+    min-width: 0;
     padding: var(--pad-card);
   }
-
-  .checklist .section-heading {
-    display: flex;
-    align-items: baseline;
+  .remaining {
+    margin-top: 0.75rem;
+    font-size: var(--text-control-sm);
   }
-
   .completion {
+    color: var(--foreground-subtle);
+    font-size: var(--text-control-sm);
     font-variant-numeric: tabular-nums;
-    white-space: nowrap;
   }
-
-  .progress {
-    height: 0.25rem;
-    overflow: hidden;
-    border-radius: var(--radius-pill);
-    background: var(--surface-hover);
-  }
-
-  .progress span {
-    display: block;
-    height: 100%;
-    background: var(--foreground);
-    transform-origin: left;
-    transition: transform var(--duration-dialog) var(--ease-out);
-  }
-
-  .failure,
-  .summary {
-    margin-top: var(--space);
-  }
-
   ol {
-    margin-top: 0.5rem;
+    margin-top: 1rem;
   }
-
   li {
+    position: relative;
     display: grid;
     grid-template-columns: 1.5rem minmax(0, 1fr);
     gap: 0.75rem;
-    padding: 0.875rem 0;
-    font-size: var(--text-body-sm);
-    line-height: 1.5;
+    align-items: start;
   }
-
   li + li {
-    border-top: 1px solid var(--border-hairline);
+    margin-top: 0.75rem;
   }
-
-  li:last-child {
-    padding-bottom: 0;
+  li:not(:last-child)::after {
+    content: '';
+    position: absolute;
+    top: 1.5rem;
+    bottom: -0.75rem;
+    left: 0.75rem;
+    border-left: 1px solid var(--border);
   }
-
   .marker {
-    display: flex;
-    height: 1.5em;
-    align-items: center;
-    justify-content: center;
+    display: grid;
+    height: 1.5rem;
+    place-items: center;
+    border: 1px solid var(--border);
+    border-radius: 50%;
     color: var(--foreground-muted);
+    font-size: var(--text-caption);
     font-variant-numeric: tabular-nums;
   }
-
   .current .marker {
+    border-color: var(--foreground);
     color: var(--foreground);
     font-weight: 600;
   }
-
   .complete .marker {
+    border-color: var(--success-soft);
+    background: var(--success-soft);
     color: var(--success);
   }
-
-  a {
+  a:not(.button) {
+    display: inline-flex;
+    min-height: 1.5rem;
+    align-items: center;
     font-weight: 500;
-    text-decoration: underline;
-    text-decoration-color: var(--border-strong);
-    text-underline-offset: 4px;
   }
-
-  .current a {
-    font-weight: 600;
-  }
-
   .complete a {
-    color: var(--foreground-muted);
+    color: var(--foreground-subtle);
   }
-
   li p {
-    margin-top: 0.125rem;
+    margin-top: 0.375rem;
     color: var(--foreground-muted);
+    font-size: var(--text-control-sm);
   }
-
   @media (hover: hover) {
-    a:hover {
-      text-decoration-color: currentColor;
+    a:not(.button):hover {
+      text-decoration: underline;
+      text-underline-offset: 3px;
     }
   }
-
   @media (pointer: coarse) {
-    .marker {
-      height: var(--control-height-touch);
-    }
-
-    a {
-      display: inline-flex;
+    a:not(.button) {
       min-height: var(--control-height-touch);
-      align-items: center;
+    }
+    li + li {
+      margin-top: 0.375rem;
+    }
+    .marker {
+      margin-top: 0.625rem;
+    }
+    li:not(:last-child)::after {
+      top: 2.125rem;
+      bottom: -1rem;
     }
   }
 </style>

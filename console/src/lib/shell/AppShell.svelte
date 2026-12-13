@@ -139,7 +139,7 @@
     grid-template-columns: 14rem minmax(0, 1fr);
   }
   .rail-cell {
-    border-right: 1px solid var(--border-hairline);
+    border-right: 1px solid var(--border);
     background: var(--sidebar);
   }
   .rail {
@@ -157,7 +157,7 @@
     z-index: 20;
     top: 0;
     display: flex;
-    min-height: 3.5rem;
+    min-height: 3rem;
     align-items: center;
     gap: 0.5rem;
     padding: 0 2rem;
@@ -173,7 +173,7 @@
     min-width: 0;
     align-items: center;
     gap: 0.5rem;
-    font-size: var(--text-body-sm);
+    font-size: var(--text-control-sm);
   }
   .crumbs li {
     min-width: 0;
@@ -210,7 +210,7 @@
     width: 100%;
     max-width: var(--page-max);
     margin: 0 auto;
-    padding: 2rem 2rem 4rem;
+    padding: 1.75rem 2rem 4rem;
     outline: none;
   }
   .drawer {
@@ -284,7 +284,7 @@
       display: block;
     }
     main {
-      padding: 1.25rem 1rem 3rem;
+      padding: 1rem 1rem 3rem;
     }
   }
   @media (forced-colors: active) {

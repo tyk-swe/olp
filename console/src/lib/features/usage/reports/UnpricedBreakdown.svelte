@@ -7,7 +7,8 @@
   import { formatInteger, stateTitle } from '#lib/format.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
   import type { components } from '#lib/management/schema.js';
-  import { unpricedBreakdown, type UsageFilters } from '#lib/features/usage/usage.js';
+  import type { UsageFilters } from '#lib/domain/usage/api.js';
+  import { unpricedBreakdown } from '#lib/features/usage/usage.js';
   import { usageKeys } from '#lib/features/usage/usageKeys.js';
   import { providerQueries } from '#lib/domain/providers/queries.js';
 

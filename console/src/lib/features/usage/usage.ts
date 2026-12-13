@@ -4,31 +4,11 @@ import { unwrap } from '#lib/management/http.js';
 import { DEFAULT_PAGE_SIZE } from '#lib/management/pageSizes.js';
 import { compactQuery } from '#lib/management/query.js';
 import type { USAGE_DIMENSIONS } from '#lib/management/enums.js';
+import type { UsageFilters } from '#lib/domain/usage/api.js';
 
-export type UsagePoint = components['schemas']['UsagePointResponse'];
 export type UsageCompleteness = components['schemas']['UsageCompletenessResponse'];
-export type UsageFilters = paths['/api/v1/usage/summary']['get']['parameters']['query'];
 
-type UsageSummary = components['schemas']['UsageSummaryResponse'];
-type UsageSeriesResult = components['schemas']['UsageTimeSeriesResponse'];
 type UsageBreakdownResult = components['schemas']['UsageBreakdownResponse'];
-
-export async function usageSummary(filters: UsageFilters, signal?: AbortSignal): Promise<UsageSummary> {
-  return unwrap(await apiClient.GET('/api/v1/usage/summary', { params: { query: compactQuery(filters) }, signal }));
-}
-
-export async function usageSeries(
-  filters: UsageFilters,
-  granularity: 'hour' | 'day',
-  signal?: AbortSignal
-): Promise<UsageSeriesResult> {
-  return unwrap(
-    await apiClient.GET('/api/v1/usage/time-series', {
-      params: { query: compactQuery({ ...filters, granularity }) },
-      signal
-    })
-  );
-}
 
 export type UsageDimension = (typeof USAGE_DIMENSIONS)[number];
 

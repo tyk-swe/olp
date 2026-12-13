@@ -1,4 +1,5 @@
-import type { RoutingReportFilters, UsageFilters } from './usage';
+import type { UsageFilters } from '#lib/domain/usage/api.js';
+import type { RoutingReportFilters } from './usage';
 export const usageKeys = {
   routing: (kind: 'savings' | 'shadows', filters: RoutingReportFilters) => ['usage', 'routing', kind, filters] as const,
   report: (applied: string) => ['usage', applied] as const,

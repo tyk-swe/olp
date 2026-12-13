@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { flushSync } from 'svelte';
 import { mountWithState } from '#test/mount.js';
-import type { UsagePoint } from '#lib/features/usage/usage.js';
+import type { UsagePoint } from '#lib/domain/usage/api.js';
 import UsageChart from './UsageChart.svelte';
 
 function makePoint(overrides: Partial<UsagePoint>): UsagePoint {
