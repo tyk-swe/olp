@@ -5079,6 +5079,15 @@
           "type": "string"
         }
       },
+      "IfMatchCredentialSlot": {
+        "name": "If-Match",
+        "in": "header",
+        "required": true,
+        "description": "Observed individual credential-slot or collection ETag",
+        "schema": {
+          "type": "string"
+        }
+      },
       "JobIdPath": {
         "name": "job_id",
         "in": "path",

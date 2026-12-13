@@ -601,7 +601,7 @@
             "$ref": "./shared.json#/components/parameters/SlotIdPath"
           },
           {
-            "$ref": "./shared.json#/components/parameters/IfMatch"
+            "$ref": "./shared.json#/components/parameters/IfMatchCredentialSlot"
           },
           {
             "$ref": "./shared.json#/components/parameters/IdempotencyKey"
@@ -716,7 +716,7 @@
             "$ref": "./shared.json#/components/parameters/SlotIdPath"
           },
           {
-            "$ref": "./shared.json#/components/parameters/IfMatch"
+            "$ref": "./shared.json#/components/parameters/IfMatchCredentialSlot"
           },
           {
             "$ref": "./shared.json#/components/parameters/IdempotencyKey"

@@ -16,7 +16,7 @@ import (
 	"github.com/tyk-swe/olp/internal/routing"
 )
 
-func (s surface) transformSpool(ctx context.Context, source *staging.Part, limit int64, taskName string, transform func(io.Reader, *io.PipeWriter) error) (*staging.Artifact, bool, error, error) {
+func (s surface) transformSpool(ctx context.Context, source *staging.Part, limit int64, taskName string, panicErr error, transform func(io.Reader, *io.PipeWriter) error) (*staging.Artifact, bool, error, error) {
 	opened, err := s.spool.Open(source.Handle)
 	if err != nil {
 		return nil, true, err, nil
@@ -27,6 +27,10 @@ func (s surface) transformSpool(ctx context.Context, source *staging.Part, limit
 	go func() {
 		defer panics.Recover(s.kernel.Log, taskName, func(err error) {
 			_ = writer.CloseWithError(err)
+			if panicErr != nil {
+				done <- panicErr
+				return
+			}
 			done <- err
 		})
 		streamErr := transform(opened.File, writer)
@@ -49,7 +53,8 @@ func (s surface) transformSpool(ctx context.Context, source *staging.Part, limit
 
 func (s surface) translateManagedBatchInput(ctx context.Context, p *kernel.Pin, route *routing.Route, file *staging.Part, adapter connectors.BatchAdapter) (*staging.Part, batch.Manifest, *fault.Error) {
 	var manifest batch.Manifest
-	artifact, openFailed, spoolErr, translateErr := s.transformSpool(ctx, file, file.Limit, "managed batch translation", func(in io.Reader, out *io.PipeWriter) error {
+	panicFault := fault.ServerError(http.StatusInternalServerError, "internal_error", "The batch file could not be translated.")
+	artifact, openFailed, spoolErr, translateErr := s.transformSpool(ctx, file, file.Limit, "managed batch translation", panicFault, func(in io.Reader, out *io.PipeWriter) error {
 		target := batch.LineTarget{
 			Provider: p.Provider, Model: p.Model, Route: route, Adapter: adapter,
 			CheckOpenAIEndpoint: func(endpoint, pointer string) *fault.Error {
@@ -81,7 +86,7 @@ func (s surface) translatedGeminiResults(ctx context.Context, routeSlug, role st
 		return nil, fault.ServerError(http.StatusBadGateway, "fidelity_protocol_violation", "The Gemini batch results could not be translated.")
 	}
 	limit := min(s.kernel.Entry.Config.MaxResponseBytes, source.Limit, batches.MaxBatchBytes)
-	artifact, _, spoolErr, translateErr := s.transformSpool(ctx, source, limit, "gemini batch results", func(in io.Reader, out *io.PipeWriter) error {
+	artifact, _, spoolErr, translateErr := s.transformSpool(ctx, source, limit, "gemini batch results", nil, func(in io.Reader, out *io.PipeWriter) error {
 		return batch.TranslateGeminiStream(in, out, routeSlug, role)
 	})
 	if spoolErr != nil || translateErr != nil {

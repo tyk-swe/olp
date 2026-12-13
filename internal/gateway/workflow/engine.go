@@ -191,7 +191,7 @@ func workflowDefinitions(family wire.Format, tools []Tool) (json.RawMessage, err
 	return protocols.WorkflowDefinitions(family, definitions)
 }
 
-func (e *Engine) monitorLoop(ctx context.Context, label string, interval time.Duration, start <-chan struct{}, panicFault *fault.Error, tick func(context.Context) *fault.Error, final func(context.Context) *fault.Error) (context.Context, func() *fault.Error) {
+func (e *Engine) monitorLoop(ctx context.Context, label string, interval time.Duration, start <-chan struct{}, ignoreCancel bool, panicFault *fault.Error, tick func(context.Context) *fault.Error, final func(context.Context) *fault.Error) (context.Context, func() *fault.Error) {
 	callCtx, cancel := context.WithCancel(ctx)
 	result := make(chan *fault.Error, 1)
 	done := make(chan struct{})
@@ -219,7 +219,7 @@ func (e *Engine) monitorLoop(ctx context.Context, label string, interval time.Du
 				err := tick(checkCtx)
 				stop()
 				if err != nil {
-					if callCtx.Err() != nil {
+					if ignoreCancel && callCtx.Err() != nil {
 						return
 					}
 					result <- err
@@ -250,6 +250,7 @@ func (e *Engine) MonitorAuthority(ctx context.Context, check func(context.Contex
 		"workflow authority monitor",
 		4*time.Second,
 		nil,
+		false,
 		fault.ServerError(http.StatusInternalServerError, "internal_error", "The workflow tool authority could not be checked."),
 		check,
 		nil,
@@ -267,7 +268,7 @@ func (e *Engine) MonitorModelLease(ctx context.Context, debit *Debit) (context.C
 		}
 		return nil
 	}
-	return e.monitorLoop(ctx, "workflow model lease renewal", debits.WorkflowModelLeaseDuration/3, debit.leaseStarted, lost, renew, func(parent context.Context) *fault.Error {
+	return e.monitorLoop(ctx, "workflow model lease renewal", debits.WorkflowModelLeaseDuration/3, debit.leaseStarted, true, lost, renew, func(parent context.Context) *fault.Error {
 		select {
 		case <-debit.leaseStarted:
 			checkCtx, stop := context.WithTimeout(context.WithoutCancel(parent), time.Second)

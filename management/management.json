@@ -17932,7 +17932,7 @@
             "$ref": "#/components/parameters/SlotIdPath"
           },
           {
-            "$ref": "#/components/parameters/IfMatch"
+            "$ref": "#/components/parameters/IfMatchCredentialSlot"
           },
           {
             "$ref": "#/components/parameters/IdempotencyKey"
@@ -18047,7 +18047,7 @@
             "$ref": "#/components/parameters/SlotIdPath"
           },
           {
-            "$ref": "#/components/parameters/IfMatch"
+            "$ref": "#/components/parameters/IfMatchCredentialSlot"
           },
           {
             "$ref": "#/components/parameters/IdempotencyKey"
@@ -28357,6 +28357,15 @@
         "in": "header",
         "required": true,
         "description": "Observed resource ETag",
+        "schema": {
+          "type": "string"
+        }
+      },
+      "IfMatchCredentialSlot": {
+        "name": "If-Match",
+        "in": "header",
+        "required": true,
+        "description": "Observed individual credential-slot or collection ETag",
         "schema": {
           "type": "string"
         }
