@@ -38,79 +38,81 @@
 </script>
 
 <form class="revision-form stack" novalidate onsubmit={onSubmit}>
-  <div class="form-grid">
-    <InputField
-      label="Markup"
-      error={fieldErrors.markup}
-      inputmode="decimal"
-      placeholder="1.25"
-      required
-      disabled={!canEdit}
-      bind:value={draft.markup}
-    />
-    <InputField
-      label="Effective at"
-      error={fieldErrors.effectiveAt}
-      hint="Leave blank to apply immediately."
-      type="datetime-local"
-      disabled={!canEdit}
-      bind:value={draft.effectiveAt}
-    />
-  </div>
-  {#each draft.rows as row, index (index)}
-    <fieldset class="explicit-price">
-      <legend>Explicit price {index + 1}</legend>
-      <div class="form-grid">
-        <SelectField
-          label="Provider kind"
-          error={fieldErrors[`providerKind-${index}`]}
-          required
-          options={kinds.map((option) => ({ value: option.kind, label: option.label }))}
-          disabled={!canEdit}
-          bind:value={row.providerKind}
-        />
-        <SelectField
-          label="Vendor scope"
-          placeholder="All vendors"
-          options={vendors
-            .filter((vendor) => vendor.connector === row.providerKind)
-            .map((vendor) => ({ value: vendor.id, label: vendor.name }))}
-          disabled={!canEdit}
-          bind:value={row.vendorId}
-        />
-        <InputField
-          label="Model"
-          error={fieldErrors[`model-${index}`]}
-          required
-          disabled={!canEdit}
-          bind:value={row.model}
-        />
-        <SelectField label="Operation" options={operationOptions} disabled={!canEdit} bind:value={row.operation} />
-        <PriceFields {canEdit} bind:values={draft.rows[index]} />
-      </div>
-      <Button
-        variant="quiet"
-        small
+  <fieldset class="stack" disabled={busy}>
+    <div class="form-grid">
+      <InputField
+        label="Markup"
+        error={fieldErrors.markup}
+        inputmode="decimal"
+        placeholder="1.25"
+        required
         disabled={!canEdit}
-        onclick={() => {
-          draft.rows = draft.rows.filter((_, i) => i !== index);
-          onRemovePrice();
-        }}
-      >
-        Remove price
-      </Button>
-    </fieldset>
-  {/each}
-  <Button
-    small
-    class="self-start"
-    disabled={!canEdit}
-    onclick={() => {
-      draft.rows = [...draft.rows, emptyPriceRow(kinds[0]?.kind ?? '')];
-    }}
-  >
-    Add explicit price
-  </Button>
+        bind:value={draft.markup}
+      />
+      <InputField
+        label="Effective at"
+        error={fieldErrors.effectiveAt}
+        hint="Leave blank to apply immediately."
+        type="datetime-local"
+        disabled={!canEdit}
+        bind:value={draft.effectiveAt}
+      />
+    </div>
+    {#each draft.rows as row, index (index)}
+      <fieldset class="explicit-price">
+        <legend>Explicit price {index + 1}</legend>
+        <div class="form-grid">
+          <SelectField
+            label="Provider kind"
+            error={fieldErrors[`providerKind-${index}`]}
+            required
+            options={kinds.map((option) => ({ value: option.kind, label: option.label }))}
+            disabled={!canEdit}
+            bind:value={row.providerKind}
+          />
+          <SelectField
+            label="Vendor scope"
+            placeholder="All vendors"
+            options={vendors
+              .filter((vendor) => vendor.connector === row.providerKind)
+              .map((vendor) => ({ value: vendor.id, label: vendor.name }))}
+            disabled={!canEdit}
+            bind:value={row.vendorId}
+          />
+          <InputField
+            label="Model"
+            error={fieldErrors[`model-${index}`]}
+            required
+            disabled={!canEdit}
+            bind:value={row.model}
+          />
+          <SelectField label="Operation" options={operationOptions} disabled={!canEdit} bind:value={row.operation} />
+          <PriceFields {canEdit} bind:values={draft.rows[index]} />
+        </div>
+        <Button
+          variant="quiet"
+          small
+          disabled={!canEdit}
+          onclick={() => {
+            draft.rows = draft.rows.filter((_, i) => i !== index);
+            onRemovePrice();
+          }}
+        >
+          Remove price
+        </Button>
+      </fieldset>
+    {/each}
+    <Button
+      small
+      class="self-start"
+      disabled={!canEdit}
+      onclick={() => {
+        draft.rows = [...draft.rows, emptyPriceRow(kinds[0]?.kind ?? '')];
+      }}
+    >
+      Add explicit price
+    </Button>
+  </fieldset>
   <FormErrorSummary message={error} />
   <FormActions submit="Publish revision" busyLabel="Publishing…" {busy} disabled={!canEdit} />
 </form>

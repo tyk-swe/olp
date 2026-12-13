@@ -15,7 +15,7 @@ function refusal(field: string, message: string) {
   );
 }
 
-function mountPanel(refuse: () => Response, ...extraCards: RateCard[]) {
+function mountPanel(refuse: () => Response | Promise<Response>, ...extraCards: RateCard[]) {
   const written = vi.fn<(path: string, body: unknown) => void>();
   serve(
     async (request) => {
@@ -84,6 +84,29 @@ it('never publishes a revision that would drop an unfinished price', async () =>
     '/api/v1/rate-cards/card-1/revisions',
     expect.objectContaining({ markup: '1.25', prices: [expect.objectContaining({ model: 'example-model' })] })
   );
+});
+
+it('locks the submitted revision until a rejected publish returns it for editing', async () => {
+  const response = Promise.withResolvers<Response>();
+  const { target, written } = mountPanel(() => response.promise);
+  await eventually(() => expect(findButton(target, 'Publish revision')).toBeDefined());
+  clickButton(target, 'Publish revision');
+  const markup = findControl(target, 'Markup');
+  const form = markup.form!;
+  setFieldValue(markup, '1.25');
+  clickButton(form, 'Add explicit price');
+  setFieldValue(findControl(form, 'Model'), 'example-model');
+
+  clickButton(form, 'Publish revision');
+  await eventually(() => expect(written).toHaveBeenCalledTimes(1));
+  const controls = [...form.querySelectorAll('input, select, button')];
+  expect(controls.filter((control) => !control.matches(':disabled'))).toEqual([]);
+
+  response.resolve(refusal('markup', 'Choose a different markup.'));
+  await eventually(() => expect(reportedError(markup)).toBe('Choose a different markup.'));
+  expect(markup.value).toBe('1.25');
+  expect(findControl(form, 'Model').value).toBe('example-model');
+  expect(controls.filter((control) => control.matches(':disabled'))).toEqual([]);
 });
 
 it.each(['switching cards', 'reopening a card'])('clears the unpublished revision when %s', async (transition) => {
