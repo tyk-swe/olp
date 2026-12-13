@@ -134,7 +134,7 @@ Separate upstream or probe failures from local admission or rollout regressions.
 
 ## Backup and restore
 
-Use the PostgreSQL clients matching the server, currently 19 for the bundled database. Check `pg_dump --version` before the maintenance window. [pg_dump](https://www.postgresql.org/docs/19/app-pgdump.html#APP-PGDUMP-NOTES) refuses a server with a newer major version. Run the scripts from the repository root with Bash and a private backup directory on encrypted storage.
+Use the PostgreSQL clients matching the server, currently 19 for the bundled database. Check `pg_dump --version` before the maintenance window. [pg_dump](https://www.postgresql.org/docs/19/app-pgdump.html#PG-DUMP-NOTES) refuses a server with a newer major version. Run the scripts from the repository root with Bash and a private backup directory on encrypted storage.
 
 ### Create a backup
 
