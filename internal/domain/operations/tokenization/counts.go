@@ -307,7 +307,7 @@ func ValidateRoute(request oif.Request, route string) error {
 	if !present || model.Kind() == oif.Null {
 		return nil
 	}
-	if model.Kind() != oif.String || stripModelPrefix(operations.String(model)) != route {
+	if model.Kind() != oif.String || strings.TrimPrefix(operations.String(model), "models/") != route {
 		return operations.Error("resource_affinity", "/generateContentRequest/model", "model_binding", "The embedded model does not name the selected route.")
 	}
 	return nil

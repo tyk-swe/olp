@@ -10,7 +10,6 @@ import (
 	"testing"
 
 	"github.com/tyk-swe/olp/internal/domain/oif"
-	"github.com/tyk-swe/olp/internal/domain/oif/canonical"
 	"github.com/tyk-swe/olp/internal/domain/protocols"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/gateway/reasoning"
@@ -333,7 +332,7 @@ func TestReplayUsesCompletedSnapshotsAndPreservesPhase(t *testing.T) {
 	body := input + `,{"role":"assistant","content":` + content.Raw() + `},{"role":"user","content":"next"}]}`
 	native, _, _ := translated(t, o, body, true)
 	for i, want := range []string{commentary, state, answer} {
-		if got := value(t, native, "/input").Elem(i + 1); !bytes.Equal(canonical.Encode(got), canonical.Encode(document(t, want).Root())) {
+		if got := value(t, native, "/input").Elem(i + 1); !bytes.Equal(oif.EncodeCanonical(got), oif.EncodeCanonical(document(t, want).Root())) {
 			t.Fatalf("lost item %d in %s", i, native.Raw())
 		}
 	}

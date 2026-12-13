@@ -9,6 +9,7 @@ import (
 
 	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/operations"
+	"github.com/tyk-swe/olp/internal/domain/ptr"
 )
 
 func liftResult(source oif.Request, result oif.Result, id string) (Result, error) {
@@ -275,16 +276,9 @@ func cloneUsage(value *operations.Usage) *operations.Usage {
 		return nil
 	}
 	out := *value
-	copy := func(p *int64) *int64 {
-		if p == nil {
-			return nil
-		}
-		n := *p
-		return &n
-	}
-	out.InputTokens = copy(value.InputTokens)
-	out.OutputTokens = copy(value.OutputTokens)
-	out.TotalTokens = copy(value.TotalTokens)
+	out.InputTokens = ptr.Clone(value.InputTokens)
+	out.OutputTokens = ptr.Clone(value.OutputTokens)
+	out.TotalTokens = ptr.Clone(value.TotalTokens)
 	return &out
 }
 

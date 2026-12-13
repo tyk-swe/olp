@@ -386,7 +386,7 @@ func SchemaText(raw json.RawMessage) string {
 	if len(raw) == 0 {
 		return ""
 	}
-	if isCompactJSONBytes(raw) && json.Valid(raw) {
+	if isCompactJSON(raw) && json.Valid(raw) {
 		return string(raw)
 	}
 	var compact bytes.Buffer

@@ -7,7 +7,6 @@ import (
 	"strings"
 
 	"github.com/tyk-swe/olp/internal/domain/oif"
-	"github.com/tyk-swe/olp/internal/domain/oif/canonical"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/domain/vendors"
 )
@@ -293,7 +292,7 @@ func (a assistantTurn) echo(client wire.Format, display string) [32]byte {
 			call := a.calls[part.Call]
 			args := call.Arguments
 			if doc, err := oif.ParseJSONString(args, oif.Limits{}); err == nil {
-				args = string(canonical.Encode(doc.Root()))
+				args = string(oif.EncodeCanonical(doc.Root()))
 			}
 			p := piece{ID: call.ID, Name: call.Name, Args: args}
 			if client == wire.Chat {

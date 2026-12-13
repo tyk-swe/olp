@@ -53,8 +53,7 @@ func decodeBedrockRerank(body []byte, route string, request *wire.Request) (*wir
 	if len(items) == 0 {
 		return nil, protocolError("missing rerank results")
 	}
-	documents := rerankDocuments(request)
-	texts := rerankDocumentTexts(request)
+	documents, texts := rerankDocuments(request)
 	wantDocuments := rerankReturnDocuments(request)
 	results, err := rerankResults(items, "relevanceScore", false, documents, texts, wantDocuments)
 	if err != nil {

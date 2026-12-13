@@ -93,7 +93,7 @@ func kimiFieldCode(fields map[string]string, codes []string) (string, bool) {
 
 type kimiEnvelope struct {
 	isMessagesEnvelope bool
-	members            []oif.Member
+	failure            oif.Value
 }
 
 func extractKimiEnvelope(body []byte) (kimiEnvelope, bool) {
@@ -101,44 +101,26 @@ func extractKimiEnvelope(body []byte) (kimiEnvelope, bool) {
 	if !ok {
 		return kimiEnvelope{}, false
 	}
-	root := document.Root().Members()
-	if len(root) != 1 && len(root) != 2 {
+	root := document.Root()
+	n := root.Len()
+	if n != 1 && n != 2 {
 		return kimiEnvelope{}, false
 	}
-	seen := map[string]bool{}
-	var failure oif.Value
-	var haveFailure bool
-	for _, member := range root {
-		if seen[member.Name] {
-			return kimiEnvelope{}, false
-		}
-		seen[member.Name] = true
-		switch member.Name {
-		case "error":
-			failure, haveFailure = member.Value, true
-		case "type":
-			if len(root) != 2 {
-				return kimiEnvelope{}, false
-			}
-			if text, ok := member.Value.Text(); !ok || text != "error" {
-				return kimiEnvelope{}, false
-			}
-		default:
+	failure, ok := root.Lookup("error")
+	if !ok || failure.Kind() != oif.Object {
+		return kimiEnvelope{}, false
+	}
+	if n == 2 {
+		if typ, ok := lookupStringField(root, "type"); !ok || typ != "error" {
 			return kimiEnvelope{}, false
 		}
 	}
-	if !haveFailure || failure.Kind() != oif.Object {
-		return kimiEnvelope{}, false
-	}
-	return kimiEnvelope{isMessagesEnvelope: len(root) == 2, members: failure.Members()}, true
+	return kimiEnvelope{isMessagesEnvelope: n == 2, failure: failure}, true
 }
 
 func (e kimiEnvelope) structuredFields() (map[string]string, bool) {
-	fields := map[string]string{}
-	for _, member := range e.members {
-		if _, dup := fields[member.Name]; dup {
-			return nil, false
-		}
+	fields := make(map[string]string, e.failure.Len())
+	for _, member := range e.failure.Members() {
 		text, ok := member.Value.Text()
 		if !ok {
 			return nil, false
@@ -149,13 +131,8 @@ func (e kimiEnvelope) structuredFields() (map[string]string, bool) {
 		return nil, false
 	}
 	if e.isMessagesEnvelope {
-		if len(fields) != 2 {
-			return nil, false
-		}
-		if _, ok := fields["type"]; !ok {
-			return nil, false
-		}
-		return fields, true
+		_, hasType := fields["type"]
+		return fields, len(fields) == 2 && hasType
 	}
 	for name := range fields {
 		if name != "code" && name != "type" && name != "message" {
@@ -166,23 +143,6 @@ func (e kimiEnvelope) structuredFields() (map[string]string, bool) {
 }
 
 func (e kimiEnvelope) message() (string, bool) {
-	var message string
-	var found bool
-	for _, member := range e.members {
-		if member.Name != "message" {
-			continue
-		}
-		if found {
-			return "", false
-		}
-		text, ok := member.Value.Text()
-		if !ok {
-			return "", false
-		}
-		message, found = text, true
-	}
-	if !found || message == "" {
-		return "", false
-	}
-	return message, true
+	msg, ok := lookupStringField(e.failure, "message")
+	return msg, ok && msg != ""
 }

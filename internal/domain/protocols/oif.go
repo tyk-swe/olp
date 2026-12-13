@@ -72,15 +72,6 @@ func PrepareTargetWithPolicy(r *wire.Request, encodedWire wire.Format, kind, ven
 		return oif.Prepared{}, encodedWire, unsupported("operation")
 	}
 	var applied []oif.Provenance
-	if doc, handled, err := prepareNativeOverlay(r, encodedWire, vendor, model, defaults, &applied); handled {
-		if err != nil {
-			return oif.Prepared{}, encodedWire, err
-		}
-		p, err := oif.PrepareDestination(r.OIF(), destination, doc, oif.TransformedMapping, "transformed route codec")
-		slices.SortFunc(applied, func(a, b oif.Provenance) int { return strings.Compare(a.Pointer, b.Pointer) })
-		p = p.WithProvenance(applied...)
-		return p, encodedWire, err
-	}
 	body, encodedWire, err := encodeTransformed(r, encodedWire, kind, vendor, model, defaults, &applied, providerFetchedDocuments, policy)
 	if err != nil {
 		return oif.Prepared{}, encodedWire, err

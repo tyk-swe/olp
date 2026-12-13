@@ -25,11 +25,12 @@ func encodeRerank(vendor string, f Object) ([]byte, error) {
 	return json.Marshal(f)
 }
 
-func rerankDocuments(r *wire.Request) int {
+func rerankDocuments(r *wire.Request) (int, []string) {
 	if r == nil {
-		return -1
+		return -1, nil
 	}
-	return len(rerankDocumentTexts(r))
+	texts := rerankDocumentTexts(r)
+	return len(texts), texts
 }
 
 // rerankDocumentTexts returns the request's documents, which the OpenAI rerank
@@ -71,9 +72,8 @@ func decodeRerank(body []byte, route string, request *wire.Request) (*wire.Compl
 	if e != nil {
 		return nil, protocolError("invalid rerank result")
 	}
-	documents := rerankDocuments(request)
+	documents, texts := rerankDocuments(request)
 	wantDocuments := rerankReturnDocuments(request)
-	texts := rerankDocumentTexts(request)
 	c := &wire.Completion{FinishReason: "stop"}
 	out := Object{"object": raw("list"), "model": raw(route)}
 	if present(f["results"]) {

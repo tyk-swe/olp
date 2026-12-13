@@ -3,6 +3,7 @@ package cloak
 import (
 	"bytes"
 	"net/http"
+	"strings"
 )
 
 func (e *Engine) Cloak(input RequestInput) (CloakedRequest, error) {
@@ -72,7 +73,7 @@ func getHeaderCI(headers http.Header, name string) string {
 		return v
 	}
 	for k, vs := range headers {
-		if len(vs) > 0 && equalFoldASCII(k, name) {
+		if len(vs) > 0 && strings.EqualFold(k, name) {
 			return vs[0]
 		}
 	}
@@ -85,7 +86,7 @@ func getHeaderValuesCI(headers http.Header, name string) []string {
 	}
 	var out []string
 	for k, vs := range headers {
-		if equalFoldASCII(k, name) {
+		if strings.EqualFold(k, name) {
 			out = append(out, vs...)
 		}
 	}
@@ -94,27 +95,8 @@ func getHeaderValuesCI(headers http.Header, name string) []string {
 
 func delHeaderCI(headers http.Header, name string) {
 	for k := range headers {
-		if equalFoldASCII(k, name) {
+		if strings.EqualFold(k, name) {
 			delete(headers, k)
 		}
 	}
-}
-
-func equalFoldASCII(a, b string) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for i := range len(a) {
-		ca, cb := a[i], b[i]
-		if ca >= 'A' && ca <= 'Z' {
-			ca += 'a' - 'A'
-		}
-		if cb >= 'A' && cb <= 'Z' {
-			cb += 'a' - 'A'
-		}
-		if ca != cb {
-			return false
-		}
-	}
-	return true
 }

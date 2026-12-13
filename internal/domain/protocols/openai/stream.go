@@ -64,8 +64,8 @@ func stream(family, target wire.Format, r io.Reader, maxEventBytes int, route st
 	switch family {
 	case wire.Completions, wire.Chat, wire.MistralFIM:
 		cs := &chatStream{
-			legacy: family == wire.Completions, exactUsage: target == wire.Completions,
-			route: route, quotedRoute: quotedRoute, includeUsage: includeUsage, collect: collect,
+			legacy: family == wire.Completions,
+			route:  route, quotedRoute: quotedRoute, includeUsage: includeUsage, collect: collect,
 			maxChoices: max(1, maxEventBytes/16), expected: expected, emit: retain,
 		}
 		if emitDoc != nil {
@@ -153,7 +153,6 @@ type chatCall struct {
 
 type chatStream struct {
 	legacy       bool
-	exactUsage   bool
 	includeUsage bool
 	collect      bool
 	maxChoices   int
@@ -223,7 +222,7 @@ func (s *chatStream) frame(f sse.Frame, doc oif.Document) error {
 		}
 	}
 	usageVal, _ := root.Lookup("usage")
-	usage, err := chatUsageValue(usageVal, s.exactUsage)
+	usage, err := chatUsageValue(usageVal)
 	if err != nil {
 		return err
 	}

@@ -35,34 +35,16 @@ func classifyGLM(_ Endpoint, status int, body []byte, headers http.Header, now t
 
 func glmEnvelope(body []byte) (string, string, bool) {
 	document, ok := parseErrorDocument(body)
-	if !ok {
+	if !ok || document.Root().Len() != 1 {
 		return "", "", false
 	}
-	root := document.Root().Members()
-	if len(root) != 1 || root[0].Name != "error" || root[0].Value.Kind() != oif.Object {
+	errObj, ok := document.Root().Lookup("error")
+	if !ok || errObj.Kind() != oif.Object || errObj.Len() != 2 {
 		return "", "", false
 	}
-	members := root[0].Value.Members()
-	if len(members) != 2 {
-		return "", "", false
-	}
-	var code, message string
-	var haveCode, haveMessage bool
-	for _, member := range members {
-		text, ok := member.Value.Text()
-		if !ok {
-			return "", "", false
-		}
-		switch member.Name {
-		case "code":
-			code, haveCode = text, true
-		case "message":
-			message, haveMessage = text, true
-		default:
-			return "", "", false
-		}
-	}
-	if !haveCode || !haveMessage || code == "" || message == "" {
+	code, hasCode := lookupStringField(errObj, "code")
+	message, hasMsg := lookupStringField(errObj, "message")
+	if !hasCode || !hasMsg || code == "" || message == "" {
 		return "", "", false
 	}
 	return code, message, true

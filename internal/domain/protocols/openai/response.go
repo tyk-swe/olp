@@ -58,7 +58,7 @@ func observeResponseValueUsage(root oif.Value) (ResponseUsageObservation, error)
 func ObserveResponseEventUsage(event oif.Event) (ResponseUsageObservation, bool, error) {
 	root := event.Source().Root()
 	kind, _ := wire.FieldString(root, "type")
-	observed, err := observeResponseEventValue(event.Name(), root, kind)
+	observed, err := observeResponseEventValue(root, kind)
 	if err != nil {
 		return ResponseUsageObservation{}, observed.lifecycle, err
 	}
@@ -71,7 +71,7 @@ type responseEventValue struct {
 	usage     ResponseUsageObservation
 }
 
-func observeResponseEventValue(eventName string, root oif.Value, kind string) (responseEventValue, error) {
+func observeResponseEventValue(root oif.Value, kind string) (responseEventValue, error) {
 	observed := responseEventValue{}
 	if !wire.IsResponseLifecycleEvent(kind) {
 		return observed, nil
@@ -212,7 +212,7 @@ func DecodeChat(body []byte, route string, target wire.Format) (*wire.Completion
 		return nil, err
 	}
 	usageVal, _ := root.Lookup("usage")
-	if c.Usage, err = chatUsageValue(usageVal, target == wire.Completions); err != nil {
+	if c.Usage, err = chatUsageValue(usageVal); err != nil {
 		return nil, err
 	}
 	c.Body = wire.SortedJSON(doc.Raw(), root, "model", wire.QuoteJSON(route), true, "")

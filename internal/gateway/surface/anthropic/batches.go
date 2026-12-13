@@ -49,7 +49,7 @@ func (s surface) createBatch(w http.ResponseWriter, r *http.Request) {
 		s.kernel.Entry.Refuse(x, w, validationErr)
 		return
 	}
-	p, _, e := s.selectPinWithFiles(r.Context(), x, authority, route, body)
+	p, files, e := s.selectPinWithFiles(r.Context(), x, authority, route, body)
 	if e != nil {
 		s.kernel.Entry.Refuse(x, w, e)
 		return
@@ -63,7 +63,7 @@ func (s surface) createBatch(w http.ResponseWriter, r *http.Request) {
 		s.kernel.Entry.Refuse(x, w, e)
 		return
 	}
-	translated, e = s.bindFiles(r.Context(), authority.ID, route.Slug, translated, fileIDs)
+	translated, e = bindFiles(translated, files)
 	if e != nil {
 		s.kernel.Settle.ReleaseHold(r.Context(), p.Hold)
 		s.kernel.Entry.Refuse(x, w, e)
@@ -126,17 +126,13 @@ func (s surface) createBatch(w http.ResponseWriter, r *http.Request) {
 	s.kernel.Settle.WriteStateJSON(w, x, view.body, exchange)
 }
 
-func (s surface) bindFiles(ctx context.Context, keyID, routeSlug string, body []byte, fileIDs []string) ([]byte, *fault.Error) {
-	if len(fileIDs) == 0 {
+func bindFiles(body []byte, files []*resources.Resource) ([]byte, *fault.Error) {
+	if len(files) == 0 {
 		return body, nil
 	}
-	rewrites := map[string]string{}
-	for _, id := range fileIDs {
-		file, err := s.store.Get(ctx, resources.KindAnthropicFile, keyID, id)
-		if err != nil || file.RouteSlug != routeSlug {
-			return nil, fault.NotFoundError("not_found", "No file with this identifier exists for this key.")
-		}
-		rewrites[id] = file.UpstreamID
+	rewrites := make(map[string]string, len(files))
+	for _, file := range files {
+		rewrites[file.ID] = file.UpstreamID
 	}
 	bound, err := replaceFileReferences(body, rewrites)
 	if err != nil {
@@ -169,11 +165,6 @@ func (s surface) selectPinWithFiles(ctx context.Context, x *kernel.Run, authorit
 	p, pinnedRoute, err := s.kernel.Retained.ResolveResource(ctx, x, authority, files[0], "batch", pinned.RetainedNewWork)
 	if err != nil || pinnedRoute.Slug != route.Slug {
 		return nil, nil, fault.NotFoundError("not_found", "No file with this identifier exists for this key.")
-	}
-	for _, file := range files[1:] {
-		if file.ProviderID != files[0].ProviderID || file.TargetID != files[0].TargetID || file.SlotID != files[0].SlotID || !equalCredentialID(file.CredentialID, files[0].CredentialID) {
-			return nil, nil, fault.InvalidRequest("invalid_request", "Referenced files must share the same provider affinity.", nil)
-		}
 	}
 	x.Plan.Leg.Route = pinnedRoute
 	return p, files, nil

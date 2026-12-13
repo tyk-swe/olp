@@ -315,7 +315,7 @@ func semanticInput(doc oif.Document, multiturn bool) ([]byte, string, bool) {
 		if err != nil {
 			return nil, "", false
 		}
-		return cache.Encode(d), scalar, true
+		return oif.EncodeCanonical(d.Root()), scalar, true
 	}
 
 	var messages []map[string]json.RawMessage
@@ -361,7 +361,7 @@ func semanticInput(doc oif.Document, multiturn bool) ([]byte, string, bool) {
 	if err != nil {
 		return nil, "", false
 	}
-	return cache.Encode(context), text, true
+	return oif.EncodeCanonical(context.Root()), text, true
 }
 
 func PromptKey(route *routing.Route, project, key string, attribution map[string]string) string {

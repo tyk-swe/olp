@@ -170,7 +170,7 @@ func (s *Service) cacheAddress(c *State, x Request, subject cacheSubject) (cache
 	sum := sha256.Sum256(fingerprint)
 	space := cache.Space{Project: project, Route: x.Route.ID, NamedRoute: x.Named.ID, Scope: c.scope(x, project), Fingerprint: hex.EncodeToString(sum[:])}
 	if c.policy.Mode != "semantic" {
-		return cacheAddress{space: space, encoded: cache.Encode(subject.document)}, true
+		return cacheAddress{space: space, encoded: oif.EncodeCanonical(subject.document.Root())}, true
 	}
 	settings, query, ok := semanticInput(subject.document, c.policy.AllowMultiturn)
 	if !ok {

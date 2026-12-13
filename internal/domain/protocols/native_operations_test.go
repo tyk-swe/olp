@@ -43,13 +43,8 @@ func TestVoyageEmbeddingTextInputValidation(t *testing.T) {
 		{`["first",null]`, false},
 	} {
 		rawErr := validateProfile("voyage", wire.Embeddings, Object{"input": json.RawMessage(tc.input)})
-		document, err := oif.ParseJSON([]byte(`{"input":`+tc.input+`}`), oif.Limits{})
-		if err != nil {
-			t.Fatal(err)
-		}
-		valueErr := validateProfileValue("voyage", wire.Embeddings, document.Root(), nil)
-		if (rawErr == nil) != tc.valid || (valueErr == nil) != tc.valid {
-			t.Fatalf("input %s: raw error %v, value error %v, valid %t", tc.input, rawErr, valueErr, tc.valid)
+		if (rawErr == nil) != tc.valid {
+			t.Fatalf("input %s: raw error %v, valid %t", tc.input, rawErr, tc.valid)
 		}
 	}
 	for _, input := range []string{`"text"`, `["first","second"]`} {

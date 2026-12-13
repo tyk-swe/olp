@@ -10,7 +10,6 @@ import (
 	"strings"
 
 	"github.com/tyk-swe/olp/internal/domain/oif"
-	"github.com/tyk-swe/olp/internal/domain/oif/canonical"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/domain/vendors"
 )
@@ -308,7 +307,7 @@ func prefixDigest(doc oif.Document) hash.Hash {
 }
 
 func hashEntry(h hash.Hash, v oif.Value) {
-	h.Write(canonical.Encode(v))
+	h.Write(oif.EncodeCanonical(v))
 	h.Write([]byte{'\n'})
 }
 

@@ -41,128 +41,51 @@ func minimaxBusinessCode(body []byte) (string, bool) {
 	return minimaxEnvelope(document.Root())
 }
 
-func minimaxFoldCodes(statusCode int64, haveStatusCode bool, errorCode int64, haveErrorCode bool) (string, bool) {
-	if haveStatusCode && statusCode != 0 {
-		return strconv.FormatInt(statusCode, 10), true
-	}
-	if haveErrorCode && errorCode != 0 {
-		return strconv.FormatInt(errorCode, 10), true
-	}
-	return "", false
-}
-
 func minimaxDeclaredCode(root oif.Value) (string, bool) {
-	var baseResp, failure oif.Value
-	var haveBaseResp, haveFailure, basePoisoned, failurePoisoned bool
-	for _, member := range root.Members() {
-		switch member.Name {
-		case "base_resp":
-			if haveBaseResp {
-				basePoisoned = true
-				continue
-			}
-			baseResp, haveBaseResp = member.Value, true
-		case "error":
-			if haveFailure {
-				failurePoisoned = true
-				continue
-			}
-			failure, haveFailure = member.Value, true
+	if baseResp, ok := root.Lookup("base_resp"); ok {
+		if code, ok := minimaxBaseRespCode(baseResp); ok && code != 0 {
+			return strconv.FormatInt(code, 10), true
 		}
 	}
-	var statusCode int64
-	var haveStatusCode bool
-	if haveBaseResp && !basePoisoned {
-		statusCode, haveStatusCode = minimaxBaseRespCode(baseResp)
+	if failure, ok := root.Lookup("error"); ok {
+		if code, ok := minimaxErrorCode(failure); ok && code != 0 {
+			return strconv.FormatInt(code, 10), true
+		}
 	}
-	var errorCode int64
-	var haveErrorCode bool
-	if haveFailure && !failurePoisoned {
-		errorCode, haveErrorCode = minimaxErrorCode(failure)
-	}
-	return minimaxFoldCodes(statusCode, haveStatusCode, errorCode, haveErrorCode)
+	return "", false
 }
 
 func minimaxBaseRespCode(value oif.Value) (int64, bool) {
 	if value.Kind() != oif.Object {
 		return 0, false
 	}
-	var code int64
-	var haveCode, haveMessage bool
-	for _, member := range value.Members() {
-		switch member.Name {
-		case "status_code":
-			if haveCode {
-				return 0, false
-			}
-			parsed, ok := minimaxNumber(member.Value)
-			if !ok {
-				return 0, false
-			}
-			code, haveCode = parsed, true
-		case "status_msg":
-			if haveMessage {
-				return 0, false
-			}
-			if _, ok := member.Value.Text(); !ok {
-				return 0, false
-			}
-			haveMessage = true
-		}
-	}
-	if !haveCode {
+	if msg, ok := value.Lookup("status_msg"); ok && msg.Kind() != oif.String {
 		return 0, false
 	}
-	return code, true
+	codeVal, ok := value.Lookup("status_code")
+	if !ok {
+		return 0, false
+	}
+	return minimaxNumber(codeVal)
 }
 
 func minimaxErrorCode(value oif.Value) (int64, bool) {
 	if value.Kind() != oif.Object {
 		return 0, false
 	}
-	var code int64
-	var haveCode, haveMessage, haveType, haveHTTPCode bool
-	for _, member := range value.Members() {
-		switch member.Name {
-		case "code":
-			if haveCode {
-				return 0, false
-			}
-			parsed, ok := minimaxNumber(member.Value)
-			if !ok {
-				return 0, false
-			}
-			code, haveCode = parsed, true
-		case "message":
-			if haveMessage {
-				return 0, false
-			}
-			if _, ok := member.Value.Text(); !ok {
-				return 0, false
-			}
-			haveMessage = true
-		case "type":
-			if haveType {
-				return 0, false
-			}
-			if _, ok := member.Value.Text(); !ok {
-				return 0, false
-			}
-			haveType = true
-		case "http_code":
-			if haveHTTPCode {
-				return 0, false
-			}
-			if _, ok := member.Value.Text(); !ok && member.Value.Kind() != oif.Number {
-				return 0, false
-			}
-			haveHTTPCode = true
+	for _, strField := range []string{"message", "type"} {
+		if v, ok := value.Lookup(strField); ok && v.Kind() != oif.String {
+			return 0, false
 		}
 	}
-	if !haveCode {
+	if v, ok := value.Lookup("http_code"); ok && v.Kind() != oif.String && v.Kind() != oif.Number {
 		return 0, false
 	}
-	return code, true
+	codeVal, ok := value.Lookup("code")
+	if !ok {
+		return 0, false
+	}
+	return minimaxNumber(codeVal)
 }
 
 func minimaxNumber(value oif.Value) (int64, bool) {
@@ -177,60 +100,23 @@ func minimaxNumber(value oif.Value) (int64, bool) {
 }
 
 func minimaxEnvelope(root oif.Value) (string, bool) {
-	members := root.Members()
-	if len(members) != 3 {
+	if root.Len() != 3 {
 		return "", false
 	}
-	var failure oif.Value
-	var haveType, haveError, haveRequest bool
-	for _, member := range members {
-		switch member.Name {
-		case "type":
-			text, ok := member.Value.Text()
-			if !ok || text != "error" {
-				return "", false
-			}
-			haveType = true
-		case "error":
-			if member.Value.Kind() != oif.Object {
-				return "", false
-			}
-			failure, haveError = member.Value, true
-		case "request_id":
-			if _, ok := member.Value.Text(); !ok {
-				return "", false
-			}
-			haveRequest = true
-		default:
-			return "", false
-		}
-	}
-	if !haveType || !haveError || !haveRequest {
+	if typ, ok := lookupStringField(root, "type"); !ok || typ != "error" {
 		return "", false
 	}
-	fields := failure.Members()
-	if len(fields) != 3 {
+	if _, ok := lookupStringField(root, "request_id"); !ok {
 		return "", false
 	}
-	var typeName, message, httpCode string
-	var haveTypeName, haveMessage, haveHTTPCode bool
-	for _, member := range fields {
-		text, ok := member.Value.Text()
-		if !ok {
-			return "", false
-		}
-		switch member.Name {
-		case "type":
-			typeName, haveTypeName = text, true
-		case "message":
-			message, haveMessage = text, true
-		case "http_code":
-			httpCode, haveHTTPCode = text, true
-		default:
-			return "", false
-		}
+	failure, ok := root.Lookup("error")
+	if !ok || failure.Kind() != oif.Object || failure.Len() != 3 {
+		return "", false
 	}
-	if !haveTypeName || !haveMessage || !haveHTTPCode || typeName == "" || httpCode != "429" {
+	typeName, okType := lookupStringField(failure, "type")
+	message, okMsg := lookupStringField(failure, "message")
+	httpCode, okHTTP := lookupStringField(failure, "http_code")
+	if !okType || !okMsg || !okHTTP || typeName == "" || httpCode != "429" {
 		return "", false
 	}
 	return minimaxCode(message)
