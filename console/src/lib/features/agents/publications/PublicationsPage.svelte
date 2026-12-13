@@ -13,7 +13,7 @@
   import { projectQueries } from '#lib/domain/projects/queries.js';
   import type { PublicationKind } from '#lib/domain/publications/api.js';
   import { publicationQueries } from '#lib/domain/publications/queries.js';
-  import { publicationKeys } from '#lib/domain/publications/publicationKeys.js';
+  import { publicationKeys } from '#lib/domain/publications/api.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
   import { usePrincipalLifetime } from '#lib/editing/mutationIntent.svelte.js';
   import {
@@ -25,7 +25,7 @@
     type Revision
   } from './publicationApi.js';
   import { getServer, saveServer } from '#lib/features/agents/servers/serverApi.js';
-  import { agentKeys } from '#lib/features/agents/agentKeys.js';
+  import { agentKeys } from '#lib/features/agents/queries.js';
   import { agentQueries } from '#lib/features/agents/queries.js';
   import {
     publicationCommand,
@@ -155,11 +155,7 @@
         );
         await client.invalidateQueries({ queryKey: agentKeys.servers() }, { throwOnError: true });
       },
-      {
-        key: 'pricing',
-        failure: (cause, stage) =>
-          stage === 'accept' ? `Write saved, but refreshing failed. ${errorMessage(cause)}` : errorMessage(cause)
-      }
+      { key: 'pricing', acceptPrefix: 'Write saved, but refreshing failed.' }
     );
   }
 
@@ -258,11 +254,7 @@
         await client.invalidateQueries({ queryKey: publicationKeys.root }, { throwOnError: true });
         if (live() && version === epoch) pendingReceipt = null;
       },
-      {
-        key: 'publication',
-        failure: (cause, stage) =>
-          stage === 'accept' ? `Write saved, but refreshing failed. ${errorMessage(cause)}` : errorMessage(cause)
-      }
+      { key: 'publication', acceptPrefix: 'Write saved, but refreshing failed.' }
     );
   }
 </script>

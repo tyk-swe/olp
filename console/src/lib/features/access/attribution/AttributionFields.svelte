@@ -43,9 +43,6 @@
   fieldset {
     margin: 1rem 0;
   }
-  legend {
-    font-weight: 600;
-  }
   .pin {
     display: flex;
     flex-wrap: wrap;

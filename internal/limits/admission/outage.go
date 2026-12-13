@@ -10,6 +10,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/tyk-swe/olp/internal/platform/database"
 )
 
 type OutagePolicy int
@@ -28,9 +29,7 @@ func (p OutagePolicy) String() string {
 
 const outagePolicySetting = "limits.valkey_unavailable"
 
-func LoadOutagePolicy(ctx context.Context, q interface {
-	QueryRow(context.Context, string, ...any) pgx.Row
-}) (OutagePolicy, error) {
+func LoadOutagePolicy(ctx context.Context, q database.Queryer) (OutagePolicy, error) {
 	var value string
 	if err := q.QueryRow(ctx, "SELECT value FROM olp.settings WHERE key=$1", outagePolicySetting).Scan(&value); err != nil {
 		return FailClosed, err

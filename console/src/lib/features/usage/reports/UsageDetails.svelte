@@ -156,9 +156,6 @@
   .danger-text {
     color: var(--danger);
   }
-  .unpriced {
-    color: var(--warning);
-  }
   @media (min-width: 64.0625rem) {
     .metric-grid.pipeline-grid {
       grid-template-columns: repeat(3, minmax(0, 1fr));

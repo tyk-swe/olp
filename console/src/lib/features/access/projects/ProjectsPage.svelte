@@ -14,7 +14,7 @@
   import { useMutation } from '#lib/editing/action.svelte.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
   import { createProject } from './api';
-  import { projectKeys } from '#lib/domain/projects/projectKeys.js';
+  import { projectKeys } from '#lib/domain/projects/api.js';
   import { projectQueries } from '#lib/domain/projects/queries.js';
 
   const access = useRole();

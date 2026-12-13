@@ -1,5 +1,4 @@
 <script lang="ts">
-  import PageTitle from '#lib/shell/branding/PageTitle.svelte';
   import Dialog from '#lib/components/Dialog.svelte';
   import Button from '#lib/components/Button.svelte';
   import Callout from '#lib/components/Callout.svelte';
@@ -15,7 +14,7 @@
   import SinkEditor from './SinkEditor.svelte';
   import { listSinks, retireSink, type Sink } from './api';
   import type { SinkField } from './sinkDraft';
-  import { sinkKeys } from './sinkKeys';
+  import { sinkKeys } from './api';
 
   const access = useRole();
   const client = useQueryClient();
@@ -57,7 +56,6 @@
   }
 </script>
 
-<PageTitle title="Signed fact exports" />
 <div class="toolbar">
   <p class="section-help">
     Sends signed usage and audit records to an HTTPS endpoint so another system can verify them.

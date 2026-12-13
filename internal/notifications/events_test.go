@@ -3,16 +3,13 @@ package notifications
 import (
 	"encoding/json"
 	"maps"
-	"os"
 	"slices"
 	"testing"
+
+	"github.com/tyk-swe/olp/management"
 )
 
 func TestEveryPublishedEventHasOneSpec(t *testing.T) {
-	raw, err := os.ReadFile("../../management/management.json")
-	if err != nil {
-		t.Fatal(err)
-	}
 	var spec struct {
 		Components struct {
 			Schemas struct {
@@ -22,7 +19,7 @@ func TestEveryPublishedEventHasOneSpec(t *testing.T) {
 			} `json:"schemas"`
 		} `json:"components"`
 	}
-	if err = json.Unmarshal(raw, &spec); err != nil {
+	if err := json.Unmarshal(management.Document, &spec); err != nil {
 		t.Fatal(err)
 	}
 	published := spec.Components.Schemas.NotificationEvent.Enum

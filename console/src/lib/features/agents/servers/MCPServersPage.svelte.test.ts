@@ -4,7 +4,7 @@ import type { ManagementOperation } from '#lib/management/requirements.js';
 import { json, managerMembership, problem, routes, serve } from '#lib/session/test/transport.js';
 import { eventually } from '#test/eventually.js';
 import { findButton, findControl, mountWithState, reportedError, setFieldValue, submitForm } from '#test/mount.js';
-import { agentKeys } from '#lib/features/agents/agentKeys.js';
+import { agentKeys } from '#lib/features/agents/queries.js';
 import type { MCPServer } from './serverApi.js';
 import { mcpCatalogPreview, mcpServer } from '#lib/features/agents/test/fixtures.js';
 import MCPServerEditor from './MCPServerEditor.svelte';

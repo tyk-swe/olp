@@ -15,34 +15,13 @@
             "description": "Cached readiness snapshot for an authenticated management session"
           },
           "401": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Authentication required"
+            "$ref": "./shared.json#/components/responses/Unauthorized"
           },
           "403": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Insufficient role"
+            "$ref": "./shared.json#/components/responses/Forbidden"
           },
           "503": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Readiness snapshot is stale or unavailable"
+            "$ref": "./shared.json#/components/responses/ServiceUnavailable"
           }
         },
         "security": [
@@ -112,34 +91,13 @@
             "description": "Probe and rolling-attempt provider health"
           },
           "400": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Malformed query parameters, or an invalid cursor or page size"
+            "$ref": "./shared.json#/components/responses/BadRequest"
           },
           "401": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Authentication required"
+            "$ref": "./shared.json#/components/responses/Unauthorized"
           },
           "403": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Insufficient role"
+            "$ref": "./shared.json#/components/responses/Forbidden"
           }
         },
         "security": [

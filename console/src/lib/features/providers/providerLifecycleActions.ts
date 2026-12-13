@@ -1,7 +1,7 @@
 import type { QueryClient } from '@tanstack/svelte-query';
 import { errorMessage } from '#lib/management/http.js';
 import type { MutationIntent } from '#lib/editing/mutationIntent.js';
-import { providerKeys } from '#lib/domain/providers/providerKeys.js';
+import { providerKeys } from '#lib/domain/providers/api.js';
 import {
   activateProvider,
   disableProvider,

@@ -1,9 +1,129 @@
 package adapter
 
 import (
+	"strings"
+
 	"github.com/tyk-swe/olp/internal/code"
+	"github.com/tyk-swe/olp/internal/code/auth/antigravity"
+	"github.com/tyk-swe/olp/internal/code/auth/claude"
+	"github.com/tyk-swe/olp/internal/code/auth/codex"
 	"github.com/tyk-swe/olp/internal/code/plans"
 )
+
+const (
+	openCodeInferenceGoBase      = "https://opencode.ai/inference/go"
+	openCodeInferenceGoOpenAI    = openCodeInferenceGoBase + "/openai/v1"
+	openCodeInferenceGoAnthropic = openCodeInferenceGoBase + "/anthropic"
+)
+
+func claudeVendor() Vendor {
+	return Vendor{
+		Adapter:    code.AdapterClaude,
+		Name:       "Claude",
+		profiles:   []string{claude.ProfileID},
+		manifest:   claude.Manifest,
+		credential: claudeCredential,
+		extra:      []string{"Anthropic-Beta"},
+		endpoints: []Endpoint{
+			{ClientPath: "v1/messages", UpstreamPath: "v1/messages", Protocol: code.ProtocolMessages, Operation: "messages", Identity: IdentityClient, CredentialHeader: "Authorization", Observation: ObserveUsage, transports: HTTP},
+		},
+		clients:  []Client{{ID: ClientClaudeCode}},
+		classify: classifyClaude,
+		enrollmentNotes: []string{
+			"Enrollment verifies the account and organization through the OAuth profile endpoint. It does not qualify inference, entitlement or allowance.",
+			"Claude subscription forwarding and native tool workflows are fixture-tested only. Live subscription inference is not qualified.",
+			"Hard token budgets require a separately proven operation/model bound; this authentication adapter supplies none.",
+		},
+	}
+}
+
+func antigravityVendor() Vendor {
+	return Vendor{
+		Adapter:    code.AdapterAntigravity,
+		Name:       "Antigravity",
+		profiles:   []string{antigravity.ProfileID},
+		manifest:   antigravity.Manifest,
+		credential: antigravityCredential,
+		modelProtocol: func(model string) code.Protocol {
+			if strings.HasPrefix(model, "gemini-") {
+				return code.ProtocolChat
+			}
+			return ""
+		},
+		endpoints: []Endpoint{
+			{ClientPath: "v1/chat/completions", UpstreamPath: "v1internal:generateContent", StreamUpstreamPath: "v1internal:streamGenerateContent", Protocol: code.ProtocolChat, Operation: "chat/completions", Identity: IdentityClient, CredentialHeader: "Authorization", Observation: ObserveUsage, transports: HTTP, Target: TargetAntigravity},
+		},
+		clients:  []Client{{ID: ClientOpenCode, Provider: "olp-antigravity", URLSuffix: "/v1", Protocol: code.ProtocolChat}},
+		classify: classifyAntigravity,
+		enrollmentNotes: []string{
+			"Supply an authorized Google desktop OAuth client ID as the provider option. Complete masked enrollment with callback_url and client_secret JSON. Client secrets and refresh tokens remain encrypted.",
+			"Enrollment verifies the Google subject and an existing cloudcode project. It does not onboard accounts or establish live inference, entitlement, allowance or hard token bounds.",
+		},
+		notes: []string{"The route translation policy enables controlled Gemini text and function tools over HTTP or SSE. Signed reasoning, media and server tools are unsupported. Client identity and prompt compatibility remain disabled. Live subscription and OpenCode workflow qualification remain pending."},
+	}
+}
+
+func codexVendor() Vendor {
+	return Vendor{
+		Adapter:    code.AdapterCodex,
+		Name:       "Codex",
+		profiles:   []string{codex.ProfileID},
+		manifest:   codex.Manifest,
+		credential: codexCredential,
+		compatibilityOriginator: func(route code.Route) string {
+			if route.CodexCLIIdentity {
+				return code.CodexOriginator
+			}
+			return ""
+		},
+		allowanceSignals: map[string]AllowanceSignalInfo{
+			codex.ProfileID: {Signal: AllowanceSignalProven},
+		},
+		endpoints: []Endpoint{
+			{ClientPath: "responses", UpstreamPath: "responses", Protocol: code.ProtocolResponses, Operation: "responses", Identity: IdentityCodex, CredentialHeader: "Authorization", Observation: ObserveCodex, transports: HTTP | WebSocket},
+			{ClientPath: "responses/compact", UpstreamPath: "responses/compact", Protocol: code.ProtocolResponses, Operation: "responses/compact", Identity: IdentityCodex, CredentialHeader: "Authorization", Observation: ObserveCodex, transports: HTTP},
+		},
+		extra:            []string{"Chatgpt-Account-Id"},
+		clients:          []Client{{ID: ClientCodex}},
+		classify:         classifyCodex,
+		initialRejection: codexInitialRejection,
+		enrollmentNotes: []string{
+			"Enrollment validates authorization only; live subscription inference and client workflow qualification must be established separately.",
+			"Hard token budgets require a separately proven operation/model bound; this authentication adapter supplies none.",
+			"ChatGPT cloud tasks, standalone web search, account management and FedRAMP accounts are outside this local code-mode configuration.",
+		},
+	}
+}
+
+func openCodeGoVendor() Vendor {
+	return Vendor{
+		Adapter:    code.AdapterOpenCodeGo,
+		Name:       "OpenCode Go",
+		profiles:   []string{plans.OpenCodeGoProfile},
+		manifest:   plans.OpenCodeGoManifest,
+		KeyGrant:   true,
+		credential: keyCredential,
+		modelProtocol: func(model string) code.Protocol {
+			switch model = strings.ToLower(model); {
+			case strings.HasPrefix(model, "minimax"), strings.HasPrefix(model, "qwen"):
+				return code.ProtocolMessages
+			case strings.HasPrefix(model, "gpt"), strings.HasPrefix(model, "grok"):
+				return code.ProtocolResponses
+			}
+			return code.ProtocolChat
+		},
+		endpoints: []Endpoint{
+			{ClientPath: "v1/chat/completions", UpstreamPath: "chat/completions", AlternateBaseURL: openCodeInferenceGoOpenAI, AlternateUpstreamPath: "chat/completions", Protocol: code.ProtocolChat, Operation: "chat/completions", Identity: IdentityClient, CredentialHeader: "Authorization", Observation: ObserveUsage, transports: HTTP},
+			{ClientPath: "v1/messages", UpstreamPath: "messages", AlternateBaseURL: openCodeInferenceGoAnthropic, AlternateUpstreamPath: "v1/messages", Protocol: code.ProtocolMessages, Operation: "messages", Identity: IdentityClient, CredentialHeader: "X-Api-Key", Observation: ObserveUsage, transports: HTTP},
+			{ClientPath: "v1/responses", UpstreamPath: "responses", AlternateBaseURL: openCodeInferenceGoOpenAI, AlternateUpstreamPath: "responses", Protocol: code.ProtocolResponses, Operation: "responses", Identity: IdentityClient, CredentialHeader: "Authorization", Observation: ObserveUsage, transports: HTTP},
+		},
+		clients:         []Client{{ID: ClientOpenCode, Provider: "opencode-go", URLSuffix: "/v1"}, {ID: ClientClaudeCode}},
+		classify:        classifyOpenCodeGo,
+		enrollmentNotes: keyEnrollmentNotes,
+		notes:           []string{"OpenCode Go's terms govern its use; OLP forwards this client's requests unmodified but cannot guarantee that OpenCode accepts pooled use."},
+		clientNotes:     map[string][]string{ClientClaudeCode: {"OpenCode Go serves Anthropic Messages only for some models, such as MiniMax and Qwen, so Claude Code is offered only those."}},
+	}
+}
 
 var keyEnrollmentNotes = []string{
 	"Enrollment stores the pasted coding-plan key and identifies it by fingerprint; it qualifies no inference, entitlement or allowance.",

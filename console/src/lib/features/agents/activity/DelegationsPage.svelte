@@ -5,14 +5,12 @@
   import QueryTable from '#lib/components/QueryTable.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
   import { emptyCursorHistory, resetCursor } from '#lib/listing/pagination.js';
-  import PageTitle from '#lib/shell/branding/PageTitle.svelte';
   import { formatDate } from '#lib/format.js';
   import { createQuery } from '@tanstack/svelte-query';
   import { page } from '$app/state';
   import { errorMessage } from '#lib/management/http.js';
   import { projectQueries } from '#lib/domain/projects/queries.js';
   import { agentQueries } from '#lib/features/agents/queries.js';
-  import ListPager from '#lib/features/agents/ListPager.svelte';
 
   const initialProject = page.url?.searchParams.get('project_id') ?? '';
   const initialDelegationID = page.url?.searchParams.get('delegation_id') ?? '';
@@ -26,7 +24,6 @@
   );
 </script>
 
-<PageTitle title="Delegations" />
 <form
   class="filter-bar"
   onsubmit={(event) => {
@@ -62,6 +59,7 @@
     'Pair spend / limit',
     'Expires'
   ]}
+  pages={{ state: pagination, next: delegations.data?.nextCursor, label: 'Delegation pages', refresh: true }}
 >
   {#snippet row(delegation)}
     <td><code>{delegation.id}</code></td>
@@ -93,4 +91,3 @@
     <td>{formatDate(delegation.expires_at)}</td>
   {/snippet}
 </QueryTable>
-<ListPager {pagination} query={delegations} label="Delegation pages" />

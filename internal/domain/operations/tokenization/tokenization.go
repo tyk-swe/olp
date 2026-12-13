@@ -4,6 +4,7 @@ package tokenization
 
 import (
 	"encoding/json"
+	"strings"
 
 	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/operations"
@@ -106,14 +107,8 @@ func bindGeminiModel(doc oif.Document, model string) ([]oif.Change, error) {
 	if modelValue, present := nested.Lookup("model"); !present || modelValue.Kind() != oif.String {
 		return nil, nil
 	}
-	encoded, _ := json.Marshal("models/" + stripModelPrefix(model))
+	encoded, _ := json.Marshal("models/" + strings.TrimPrefix(model, "models/"))
 	return []oif.Change{{Pointer: "/generateContentRequest/model", Value: string(encoded), Origin: oif.IdentityBinding, Reason: "published model binding"}}, nil
-}
-func stripModelPrefix(model string) string {
-	if len(model) > 7 && model[:7] == "models/" {
-		return model[7:]
-	}
-	return model
 }
 func field(schema map[string]any, valid func(oif.Value) bool) operations.Field {
 	return operations.FieldSchema(schema, func(v oif.Value) error {

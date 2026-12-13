@@ -23,7 +23,10 @@ vi.mock(import('#lib/domain/routes/simulation.js'), async (importOriginal) => ({
   ...(await importOriginal()),
   simulateRouting: vi.fn().mockResolvedValue([])
 }));
-vi.mock('#lib/domain/api-keys/api.js', () => ({ listApiKeys: vi.fn().mockResolvedValue([]) }));
+vi.mock(import('#lib/domain/api-keys/api.js'), async (importOriginal) => ({
+  ...(await importOriginal()),
+  listApiKeys: vi.fn().mockResolvedValue([])
+}));
 
 afterEach(() => {
   vi.mocked(listRoutes).mockResolvedValue([]);

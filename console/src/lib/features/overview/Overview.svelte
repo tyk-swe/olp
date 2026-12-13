@@ -12,7 +12,7 @@
   import { useServiceCapabilities } from '#lib/session/serviceCapabilities.svelte.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
   import { getOverview, getTraffic } from './api.js';
-  import { overviewKeys } from './overviewKeys.js';
+  import { overviewKeys } from './api.js';
   import { setupProgress } from './setupProgress.js';
   import OverviewActivity from './OverviewActivity.svelte';
   import OverviewStatusGrid from './OverviewStatusGrid.svelte';

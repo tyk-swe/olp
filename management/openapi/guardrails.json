@@ -20,23 +20,10 @@
         ],
         "parameters": [
           {
-            "in": "query",
-            "name": "cursor",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/PageCursor"
           },
           {
-            "in": "query",
-            "name": "limit",
-            "required": false,
-            "schema": {
-              "format": "int32",
-              "maximum": 200,
-              "minimum": 1,
-              "type": "integer"
-            }
+            "$ref": "./shared.json#/components/parameters/PageLimit"
           },
           {
             "in": "query",
@@ -60,10 +47,7 @@
             },
             "headers": {
               "ETag": {
-                "description": "Observed definition ETag.",
-                "schema": {
-                  "type": "string"
-                }
+                "$ref": "./shared.json#/components/headers/ETag"
               }
             }
           },
@@ -98,14 +82,7 @@
         ],
         "parameters": [
           {
-            "in": "header",
-            "name": "Idempotency-Key",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 200
-            }
+            "$ref": "./shared.json#/components/parameters/IdempotencyKey"
           }
         ],
         "requestBody": {
@@ -130,10 +107,7 @@
             },
             "headers": {
               "ETag": {
-                "description": "Observed definition ETag.",
-                "schema": {
-                  "type": "string"
-                }
+                "$ref": "./shared.json#/components/headers/ETag"
               }
             }
           },
@@ -178,13 +152,7 @@
         ],
         "parameters": [
           {
-            "in": "path",
-            "name": "guardrail_id",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
+            "$ref": "./shared.json#/components/parameters/GuardrailIdPath"
           }
         ],
         "responses": {
@@ -199,10 +167,7 @@
             },
             "headers": {
               "ETag": {
-                "description": "Observed definition ETag.",
-                "schema": {
-                  "type": "string"
-                }
+                "$ref": "./shared.json#/components/headers/ETag"
               }
             }
           },
@@ -237,31 +202,13 @@
         ],
         "parameters": [
           {
-            "in": "path",
-            "name": "guardrail_id",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
+            "$ref": "./shared.json#/components/parameters/GuardrailIdPath"
           },
           {
-            "in": "header",
-            "name": "If-Match",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/IfMatch"
           },
           {
-            "in": "header",
-            "name": "Idempotency-Key",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 200
-            }
+            "$ref": "./shared.json#/components/parameters/IdempotencyKey"
           }
         ],
         "requestBody": {
@@ -286,10 +233,7 @@
             },
             "headers": {
               "ETag": {
-                "description": "Observed definition ETag.",
-                "schema": {
-                  "type": "string"
-                }
+                "$ref": "./shared.json#/components/headers/ETag"
               }
             }
           },
@@ -333,31 +277,13 @@
         ],
         "parameters": [
           {
-            "in": "path",
-            "name": "guardrail_id",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
+            "$ref": "./shared.json#/components/parameters/GuardrailIdPath"
           },
           {
-            "in": "header",
-            "name": "If-Match",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/IfMatch"
           },
           {
-            "in": "header",
-            "name": "Idempotency-Key",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 200
-            }
+            "$ref": "./shared.json#/components/parameters/IdempotencyKey"
           }
         ],
         "responses": {
@@ -405,22 +331,10 @@
         ],
         "parameters": [
           {
-            "in": "path",
-            "name": "guardrail_id",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
+            "$ref": "./shared.json#/components/parameters/GuardrailIdPath"
           },
           {
-            "in": "path",
-            "name": "revision_id",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
+            "$ref": "./shared.json#/components/parameters/RevisionIdPath"
           }
         ],
         "responses": {
@@ -435,10 +349,7 @@
             },
             "headers": {
               "ETag": {
-                "description": "Observed definition ETag.",
-                "schema": {
-                  "type": "string"
-                }
+                "$ref": "./shared.json#/components/headers/ETag"
               }
             }
           },
@@ -492,31 +403,13 @@
         },
         "parameters": [
           {
-            "in": "path",
-            "name": "guardrail_id",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
+            "$ref": "./shared.json#/components/parameters/GuardrailIdPath"
           },
           {
-            "in": "header",
-            "name": "Idempotency-Key",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 200
-            }
+            "$ref": "./shared.json#/components/parameters/IdempotencyKey"
           },
           {
-            "in": "header",
-            "name": "If-Match",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/IfMatch"
           }
         ],
         "requestBody": {
@@ -595,23 +488,10 @@
         },
         "parameters": [
           {
-            "in": "query",
-            "name": "cursor",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/PageCursor"
           },
           {
-            "in": "query",
-            "name": "limit",
-            "required": false,
-            "schema": {
-              "format": "int32",
-              "maximum": 200,
-              "minimum": 1,
-              "type": "integer"
-            }
+            "$ref": "./shared.json#/components/parameters/PageLimit"
           }
         ]
       },
@@ -659,14 +539,7 @@
         },
         "parameters": [
           {
-            "in": "header",
-            "name": "Idempotency-Key",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 200
-            }
+            "$ref": "./shared.json#/components/parameters/IdempotencyKey"
           }
         ],
         "requestBody": {
@@ -725,13 +598,7 @@
         },
         "parameters": [
           {
-            "in": "path",
-            "name": "policy_id",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
+            "$ref": "./shared.json#/components/parameters/PolicyIdPath"
           }
         ]
       },
@@ -779,31 +646,13 @@
         },
         "parameters": [
           {
-            "in": "path",
-            "name": "policy_id",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
+            "$ref": "./shared.json#/components/parameters/PolicyIdPath"
           },
           {
-            "in": "header",
-            "name": "Idempotency-Key",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 200
-            }
+            "$ref": "./shared.json#/components/parameters/IdempotencyKey"
           },
           {
-            "in": "header",
-            "name": "If-Match",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/IfMatch"
           }
         ],
         "requestBody": {
@@ -854,31 +703,13 @@
         },
         "parameters": [
           {
-            "in": "path",
-            "name": "policy_id",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
+            "$ref": "./shared.json#/components/parameters/PolicyIdPath"
           },
           {
-            "in": "header",
-            "name": "Idempotency-Key",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 200
-            }
+            "$ref": "./shared.json#/components/parameters/IdempotencyKey"
           },
           {
-            "in": "header",
-            "name": "If-Match",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/IfMatch"
           }
         ]
       }
@@ -927,22 +758,10 @@
         },
         "parameters": [
           {
-            "in": "path",
-            "name": "policy_id",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
+            "$ref": "./shared.json#/components/parameters/PolicyIdPath"
           },
           {
-            "in": "path",
-            "name": "revision_id",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
+            "$ref": "./shared.json#/components/parameters/RevisionIdPath"
           }
         ]
       }
@@ -985,31 +804,13 @@
         },
         "parameters": [
           {
-            "in": "path",
-            "name": "policy_id",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
+            "$ref": "./shared.json#/components/parameters/PolicyIdPath"
           },
           {
-            "in": "header",
-            "name": "Idempotency-Key",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 200
-            }
+            "$ref": "./shared.json#/components/parameters/IdempotencyKey"
           },
           {
-            "in": "header",
-            "name": "If-Match",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/IfMatch"
           }
         ],
         "requestBody": {
@@ -1159,14 +960,7 @@
         },
         "parameters": [
           {
-            "in": "header",
-            "name": "Idempotency-Key",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 200
-            }
+            "$ref": "./shared.json#/components/parameters/IdempotencyKey"
           }
         ],
         "requestBody": {
@@ -1264,22 +1058,10 @@
             }
           },
           {
-            "in": "header",
-            "name": "Idempotency-Key",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 200
-            }
+            "$ref": "./shared.json#/components/parameters/IdempotencyKey"
           },
           {
-            "in": "header",
-            "name": "If-Match",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/IfMatch"
           }
         ],
         "description": "Attachment writes require the management permission for their scope: settings for installation, manage_organization for an organization, configure for project/route/toolset, and keys for an API key. Scope and project ownership are checked again during the write."
@@ -1349,9 +1131,7 @@
             },
             "headers": {
               "ETag": {
-                "schema": {
-                  "type": "string"
-                }
+                "$ref": "./shared.json#/components/headers/ETag"
               }
             }
           },
@@ -1379,22 +1159,10 @@
             }
           },
           {
-            "in": "header",
-            "name": "Idempotency-Key",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 200
-            }
+            "$ref": "./shared.json#/components/parameters/IdempotencyKey"
           },
           {
-            "in": "header",
-            "name": "If-Match",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/IfMatch"
           }
         ],
         "description": "Attachment writes require the management permission for their scope: settings for installation, manage_organization for an organization, configure for project/route/toolset, and keys for an API key. Scope and project ownership are checked again during the write.",
@@ -1702,14 +1470,7 @@
         },
         "parameters": [
           {
-            "in": "header",
-            "name": "Idempotency-Key",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 200
-            }
+            "$ref": "./shared.json#/components/parameters/IdempotencyKey"
           }
         ],
         "requestBody": {
@@ -1742,23 +1503,10 @@
         ],
         "parameters": [
           {
-            "in": "query",
-            "name": "cursor",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/PageCursor"
           },
           {
-            "in": "query",
-            "name": "limit",
-            "required": false,
-            "schema": {
-              "format": "int32",
-              "maximum": 200,
-              "minimum": 1,
-              "type": "integer"
-            }
+            "$ref": "./shared.json#/components/parameters/PageLimit"
           }
         ],
         "responses": {
@@ -1823,13 +1571,7 @@
         ],
         "parameters": [
           {
-            "in": "path",
-            "name": "credential_id",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
+            "$ref": "./shared.json#/components/parameters/CredentialIdPath"
           }
         ],
         "responses": {
@@ -1844,9 +1586,7 @@
             },
             "headers": {
               "ETag": {
-                "schema": {
-                  "type": "string"
-                }
+                "$ref": "./shared.json#/components/headers/ETag"
               }
             }
           },
@@ -1907,31 +1647,13 @@
         },
         "parameters": [
           {
-            "in": "path",
-            "name": "credential_id",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
+            "$ref": "./shared.json#/components/parameters/CredentialIdPath"
           },
           {
-            "in": "header",
-            "name": "Idempotency-Key",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 200
-            }
+            "$ref": "./shared.json#/components/parameters/IdempotencyKey"
           },
           {
-            "in": "header",
-            "name": "If-Match",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/IfMatch"
           }
         ]
       }
@@ -1949,70 +1671,7 @@
             "maxLength": 100
           },
           "type": {
-            "type": "string",
-            "enum": [
-              "builtin.regex",
-              "builtin.pii",
-              "builtin.secrets",
-              "builtin.keywords",
-              "builtin.schema",
-              "builtin.tools",
-              "builtin.code_execution",
-              "builtin.tool_permission",
-              "webhook",
-              "bedrock",
-              "azure.content_safety",
-              "azure.prompt_shields",
-              "model_armor",
-              "lakera",
-              "presidio",
-              "model",
-              "plugin",
-              "aim",
-              "akto",
-              "alice",
-              "aporia",
-              "cato_networks",
-              "cisco_ai_defense",
-              "compresr",
-              "conduct",
-              "crowdstrike_aidr",
-              "deepkeep",
-              "dynamoai",
-              "enkryptai",
-              "generic_guardrail_api",
-              "grayswan",
-              "guardrails_ai",
-              "headroom",
-              "hiddenlayer",
-              "ibm_guardrails",
-              "javelin",
-              "lakera_v1",
-              "lasso",
-              "microsoft_purview",
-              "noma",
-              "noma_v2",
-              "onyx",
-              "openai_moderation",
-              "ovalix",
-              "pangea",
-              "panw_prisma_airs",
-              "pillar",
-              "prompt_security",
-              "promptguard",
-              "qostodian_nexus",
-              "qualifire",
-              "repelloai",
-              "rubrik",
-              "singulr",
-              "straiker",
-              "vigil_guard",
-              "xecguard",
-              "zscaler_ai_guard",
-              "semantic_guard",
-              "decision_model",
-              "typesafe"
-            ]
+            "$ref": "./shared.json#/components/schemas/GuardrailType"
           },
           "project_id": {
             "type": "string",
@@ -2091,70 +1750,7 @@
             "maxLength": 100
           },
           "type": {
-            "type": "string",
-            "enum": [
-              "builtin.regex",
-              "builtin.pii",
-              "builtin.secrets",
-              "builtin.keywords",
-              "builtin.schema",
-              "builtin.tools",
-              "builtin.code_execution",
-              "builtin.tool_permission",
-              "webhook",
-              "bedrock",
-              "azure.content_safety",
-              "azure.prompt_shields",
-              "model_armor",
-              "lakera",
-              "presidio",
-              "model",
-              "plugin",
-              "aim",
-              "akto",
-              "alice",
-              "aporia",
-              "cato_networks",
-              "cisco_ai_defense",
-              "compresr",
-              "conduct",
-              "crowdstrike_aidr",
-              "deepkeep",
-              "dynamoai",
-              "enkryptai",
-              "generic_guardrail_api",
-              "grayswan",
-              "guardrails_ai",
-              "headroom",
-              "hiddenlayer",
-              "ibm_guardrails",
-              "javelin",
-              "lakera_v1",
-              "lasso",
-              "microsoft_purview",
-              "noma",
-              "noma_v2",
-              "onyx",
-              "openai_moderation",
-              "ovalix",
-              "pangea",
-              "panw_prisma_airs",
-              "pillar",
-              "prompt_security",
-              "promptguard",
-              "qostodian_nexus",
-              "qualifire",
-              "repelloai",
-              "rubrik",
-              "singulr",
-              "straiker",
-              "vigil_guard",
-              "xecguard",
-              "zscaler_ai_guard",
-              "semantic_guard",
-              "decision_model",
-              "typesafe"
-            ]
+            "$ref": "./shared.json#/components/schemas/GuardrailType"
           },
           "etag": {
             "type": "string"

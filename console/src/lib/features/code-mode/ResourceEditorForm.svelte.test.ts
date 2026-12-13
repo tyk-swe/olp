@@ -113,11 +113,13 @@ describe('code-mode resource editor submissions', () => {
       vi.fn(() => true)
     );
     const onCancel = vi.fn();
-    const { target } = mountWithState(
-      AccountEditor,
-      { projectId: 'project', allowed: true, onDraftChange: vi.fn(), onSaved: vi.fn(async () => undefined), onCancel },
-      { configureClient: (client) => client.setDefaultOptions({ queries: { retry: false } }) }
-    );
+    const { target } = mountWithState(AccountEditor, {
+      projectId: 'project',
+      allowed: true,
+      onDraftChange: vi.fn(),
+      onSaved: vi.fn(async () => undefined),
+      onCancel
+    });
     const provider = findControl(target, 'Subscription connection', HTMLSelectElement);
     await eventually(() => expect(provider.options.length).toBe(2));
     setFieldValue(provider, 'provider', 'change');

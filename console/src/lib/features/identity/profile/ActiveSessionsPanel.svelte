@@ -4,7 +4,7 @@
   import { notify } from '#lib/components/toasts.svelte.js';
   import QueryView from '#lib/components/QueryView.svelte';
   import { errorMessage } from '#lib/management/http.js';
-  import { profileKeys } from '#lib/domain/profile/profileKeys.js';
+  import { profileKeys } from '#lib/domain/profile/api.js';
 
   import { createQuery, keepPreviousData } from '@tanstack/svelte-query';
   import { useEndSession } from '#lib/features/identity/sessions/endSession.svelte.js';

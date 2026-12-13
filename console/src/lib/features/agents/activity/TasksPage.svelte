@@ -1,13 +1,11 @@
 <script lang="ts">
   import QueryTable from '#lib/components/QueryTable.svelte';
   import { emptyCursorHistory, resetCursor } from '#lib/listing/pagination.js';
-  import PageTitle from '#lib/shell/branding/PageTitle.svelte';
   import { formatDate, stateTitle } from '#lib/format.js';
   import { resolve } from '$app/paths';
   import { createQuery } from '@tanstack/svelte-query';
   import { projectQueries } from '#lib/domain/projects/queries.js';
   import { agentQueries } from '#lib/features/agents/queries.js';
-  import ListPager from '#lib/features/agents/ListPager.svelte';
   import ProjectFilter from '#lib/features/agents/ProjectFilter.svelte';
 
   let projectID = $state('');
@@ -16,7 +14,6 @@
   const tasks = createQuery(() => agentQueries.tasks(projectID, pagination.cursor));
 </script>
 
-<PageTitle title="A2A tasks" />
 <ProjectFilter
   {projects}
   onFilter={(value) => {
@@ -32,6 +29,7 @@
   loading="Loading tasks…"
   emptyTitle="No tasks in this view"
   columns={['Task', 'Project', 'State', 'Callbacks', 'Started']}
+  pages={{ state: pagination, next: tasks.data?.nextCursor, label: 'Task pages', refresh: true }}
 >
   {#snippet row(task)}
     <td><a class="table-link" href={resolve(`activity/tasks/${task.id}`)}><code>{task.id}</code></a></td>
@@ -41,4 +39,3 @@
     <td>{formatDate(task.created_at)}</td>
   {/snippet}
 </QueryTable>
-<ListPager {pagination} query={tasks} label="Task pages" />

@@ -2,7 +2,6 @@
   import Button from '#lib/components/Button.svelte';
   import Callout from '#lib/components/Callout.svelte';
   import InputField from '#lib/components/InputField.svelte';
-  import PageTitle from '#lib/shell/branding/PageTitle.svelte';
   import QueryTable from '#lib/components/QueryTable.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
   import { emptyCursorHistory, resetCursor } from '#lib/listing/pagination.js';
@@ -11,9 +10,8 @@
   import { createQuery, keepPreviousData } from '@tanstack/svelte-query';
   import { errorMessage } from '#lib/management/http.js';
   import { projectQueries } from '#lib/domain/projects/queries.js';
-  import { agentKeys } from '#lib/features/agents/agentKeys.js';
+  import { agentKeys } from '#lib/features/agents/queries.js';
   import { listToolCalls, type ToolCall } from './activityApi.js';
-  import ListPager from '#lib/features/agents/ListPager.svelte';
 
   let project = $state('');
   let key = $state('');
@@ -41,7 +39,6 @@
   }
 </script>
 
-<PageTitle title="Tool calls" />
 <form
   novalidate
   class="filter-bar"
@@ -78,6 +75,7 @@
     'Unresolved cost / charge',
     'Started'
   ]}
+  pages={{ state: pagination, next: calls.data?.nextCursor, label: 'Tool call pages', refresh: true }}
 >
   {#snippet row(value)}
     <td>
@@ -125,4 +123,3 @@
     <td>{formatDate(value.started_at)}</td>
   {/snippet}
 </QueryTable>
-<ListPager {pagination} query={calls} label="Tool call pages" />

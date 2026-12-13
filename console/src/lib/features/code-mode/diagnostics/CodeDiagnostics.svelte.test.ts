@@ -37,11 +37,7 @@ function binding(id: string) {
 }
 
 function render() {
-  return mountWithState(
-    CodeDiagnostics,
-    { projectId: 'project', kind: 'attempts', allowed: false },
-    { configureClient: (client) => client.setDefaultOptions({ queries: { retry: false } }) }
-  ).target;
+  return mountWithState(CodeDiagnostics, { projectId: 'project', kind: 'attempts', allowed: false }).target;
 }
 
 it('loads the displayed page of decisions in one request', async () => {

@@ -8,14 +8,11 @@ import (
 	"testing"
 )
 
-func TestOperationsAndLookupMatchEmbeddedRegistry(t *testing.T) {
-	var expected []Operation
-	if err := json.Unmarshal(registry, &expected); err != nil {
-		t.Fatalf("unmarshal embedded registry: %v", err)
-	}
+func TestOperationsAndLookupDeriveFromDocument(t *testing.T) {
+	expected := deriveRegistry(Document).operations
 	got := Operations()
 	if !reflect.DeepEqual(got, expected) {
-		t.Fatalf("Operations() differed from freshly unmarshaled registry")
+		t.Fatalf("Operations() differed from freshly derived registry")
 	}
 	if len(got) == 0 {
 		t.Fatal("expected at least one operation in registry")
@@ -40,28 +37,29 @@ func TestOperationsAndLookupMatchEmbeddedRegistry(t *testing.T) {
 }
 
 func TestCachedRegistryClonesMutableFields(t *testing.T) {
-	sample := []byte(`[
-		{
-			"name": "sample_op",
-			"group": "sample",
-			"method": "POST",
-			"read_only": false,
-			"path": "/api/v1/sample/{id}",
-			"description": "sample",
-			"scopes": [["scope:a", "scope:b"]],
-			"parameters": [{"name": "id", "in": "path", "required": true, "type": "string"}],
-			"body_required": true,
-			"input_schema": {"type":"object"},
-			"response_headers": {"ETag": "etag"}
+	sample := []byte(`{
+		"paths": {
+			"/api/v1/sample/{id}": {
+				"post": {
+					"operationId": "sample_op",
+					"tags": ["sample"],
+					"summary": "sample",
+					"security": [{"managementToken": ["scope:a", "scope:b"]}],
+					"parameters": [{"name": "id", "in": "path", "required": true, "schema": {"type": "string"}}],
+					"requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object"}}}},
+					"responses": {"200": {"description": "ok", "headers": {"ETag": {"schema": {"type": "string"}}}}}
+				}
+			}
 		}
-	]`)
+	}`)
 	reg := operationRegistry{
 		parse: func() parsedRegistry {
-			return parseRegistry(sample)
+			return deriveRegistry(sample)
 		},
 	}
 
 	all := reg.operations()
+	origSchema := string(all[0].InputSchema)
 	all[0].Name = "mutated"
 	all[0].Scopes[0][0] = "mutated"
 	all[0].Parameters[0].Name = "mutated"
@@ -74,7 +72,7 @@ func TestCachedRegistryClonesMutableFields(t *testing.T) {
 		t.Fatal("lookup after Operations mutation returned ok=false")
 	}
 	if lookedUp.Name != "sample_op" || lookedUp.Scopes[0][0] != "scope:a" ||
-		lookedUp.Parameters[0].Name != "id" || string(lookedUp.InputSchema) != `{"type":"object"}` ||
+		lookedUp.Parameters[0].Name != "id" || string(lookedUp.InputSchema) != origSchema ||
 		lookedUp.ResponseHeaders["ETag"] != "etag" || lookedUp.ResponseHeaders["Injected"] != "" {
 		t.Fatalf("Operations mutation leaked into cached registry: %+v", lookedUp)
 	}
@@ -89,7 +87,7 @@ func TestCachedRegistryClonesMutableFields(t *testing.T) {
 		t.Fatal("second lookup returned ok=false")
 	}
 	if again.Scopes[0][0] != "scope:a" || again.Parameters[0].Name != "id" ||
-		string(again.InputSchema) != `{"type":"object"}` || again.ResponseHeaders["ETag"] != "etag" {
+		string(again.InputSchema) != origSchema || again.ResponseHeaders["ETag"] != "etag" {
 		t.Fatalf("Lookup mutation leaked into cached registry: %+v", again)
 	}
 }
@@ -99,7 +97,7 @@ func TestCachedRegistryParsesOnceConcurrently(t *testing.T) {
 	reg := operationRegistry{
 		parse: func() parsedRegistry {
 			parses.Add(1)
-			return parseRegistry(registry)
+			return deriveRegistry(Document)
 		},
 	}
 
@@ -123,5 +121,17 @@ func TestCachedRegistryParsesOnceConcurrently(t *testing.T) {
 
 	if got := parses.Load(); got != 1 {
 		t.Fatalf("parse count = %d, want 1", got)
+	}
+}
+
+func TestOperationsDerivesValidInputSchemas(t *testing.T) {
+	for _, op := range Operations() {
+		var schema map[string]any
+		if err := json.Unmarshal(op.InputSchema, &schema); err != nil {
+			t.Fatalf("%s: invalid input_schema: %v", op.Name, err)
+		}
+		if schema["type"] != "object" {
+			t.Fatalf("%s: input_schema type = %v, want object", op.Name, schema["type"])
+		}
 	}
 }

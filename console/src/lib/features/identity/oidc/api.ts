@@ -26,3 +26,5 @@ export async function beginOidcLink(): Promise<string> {
   const response = await apiClient.POST('/api/v1/oidc/link');
   return unwrapAuthorizationUrl(unwrap(response).authorization_url, 'The OIDC authorization response is invalid');
 }
+
+export const oidcKeys = { configuration: () => ['oidc', 'configuration'] as const };

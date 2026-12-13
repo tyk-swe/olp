@@ -55,3 +55,7 @@ export const defaultIssuerMappings = [
     allow_provider_state: false
   }
 ];
+
+const root = ['workload-issuers'] as const;
+
+export const workloadIssuerKeys = { root };

@@ -73,6 +73,24 @@ export function problem(status: number, title: string, type?: string) {
   return json({ title, status, ...(type ? { type } : {}) }, status);
 }
 
+export function validationProblem(
+  fields: Readonly<Record<string, string>>,
+  detail = 'Validation failed',
+  status = 422
+) {
+  return json(
+    {
+      title: 'Refused',
+      status,
+      detail,
+      errors: Object.fromEntries(
+        Object.entries(fields).map(([field, message]) => [field, [{ code: 'validation_failed', message }]])
+      )
+    },
+    status
+  );
+}
+
 export const managerMembership = {
   'GET /api/v1/project-memberships': { items: [{ id: 'project', name: 'Project', role: 'manager' }] }
 };

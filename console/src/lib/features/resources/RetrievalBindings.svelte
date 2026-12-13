@@ -19,7 +19,7 @@
     saveRetrievalBinding,
     type RetrievalBinding
   } from './api';
-  import { resourceKeys } from './resourceKeys';
+  import { resourceKeys } from './api';
   import {
     retrievalBindingForm,
     retrievalBindingServerFields,

@@ -15,13 +15,9 @@ type ProjectPolicies struct {
 }
 
 func ReadProjectPolicies(ctx context.Context, q database.Queryer) ([]ProjectPolicies, error) {
-	rows, err := q.Query(ctx, "SELECT id::text,name,(SELECT name FROM olp.organizations WHERE id=organization_id),"+policyColumns+" FROM olp.projects")
-	if err != nil {
-		return nil, err
-	}
-	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (ProjectPolicies, error) {
+	return database.QueryRowsFunc(ctx, q, func(row pgx.CollectableRow) (ProjectPolicies, error) {
 		var project ProjectPolicies
 		err := row.Scan(append([]any{&project.ID, &project.Name, &project.Organization}, project.Policies.targets()...)...)
 		return project, err
-	})
+	}, "SELECT id::text,name,(SELECT name FROM olp.organizations WHERE id=organization_id),"+policyColumns+" FROM olp.projects")
 }

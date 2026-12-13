@@ -4,7 +4,7 @@
   import { useAction, useMutation } from '#lib/editing/action.svelte.js';
   import { stateLabel } from '#lib/format.js';
   import { approveServerCatalog, previewServerCatalog, type MCPCatalogPreview, type MCPServer } from './serverApi.js';
-  import { agentKeys } from '#lib/features/agents/agentKeys.js';
+  import { agentKeys } from '#lib/features/agents/queries.js';
 
   let {
     current,

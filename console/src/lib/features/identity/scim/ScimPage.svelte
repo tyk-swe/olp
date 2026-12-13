@@ -2,7 +2,6 @@
   import FormActions from '#lib/components/FormActions.svelte';
   import Button from '#lib/components/Button.svelte';
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
-  import PageTitle from '#lib/shell/branding/PageTitle.svelte';
   import EmptyState from '#lib/components/EmptyState.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
   import { focusFormError } from '#lib/editing/focusError.js';
@@ -12,11 +11,11 @@
   import { createQuery, useQueryClient } from '@tanstack/svelte-query';
   import { resolve } from '$app/paths';
   import { useRole } from '#lib/session/useRole.svelte.js';
-  import { projectKeys } from '#lib/domain/projects/projectKeys.js';
+  import { projectKeys } from '#lib/domain/projects/api.js';
   import { projectQueries } from '#lib/domain/projects/queries.js';
   import { listGroups, saveMapping, type Group } from './api';
   import { validateMapping, type MappingDraft, type Membership } from './mappingDraft';
-  import { scimKeys } from './scimKeys';
+  import { scimKeys } from './api';
   const roleLabels: Record<Exclude<MappingDraft['role'], ''>, string> = {
     viewer: 'Viewer',
     developer: 'Developer',
@@ -63,7 +62,6 @@
   }
 </script>
 
-<PageTitle title="SCIM provisioning" />
 <section class="card stack-card" aria-labelledby="scim-setup">
   <h2 id="scim-setup">Connect a directory</h2>
   <p class="section-help">

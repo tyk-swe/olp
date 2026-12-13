@@ -4,7 +4,6 @@ import { json, serve } from '#lib/session/test/transport.js';
 import { eventually } from '#test/eventually.js';
 import { findButton, mountWithState, setFieldValue as setValue, submitForm } from '#test/mount.js';
 import NativeResources from './NativeResources.svelte';
-import { resourceKeys } from './resourceKeys';
 import { nativeEndpoint } from './test/fixtures';
 
 const hex32 = (digit: string) => digit.repeat(32);
@@ -26,9 +25,7 @@ const trainingRoute = {
 function mountNative(handler: (request: Request) => Response | Promise<Response>) {
   serve(handler, ['read']);
 
-  const { target } = mountWithState(NativeResources, undefined, {
-    configureClient: (client) => client.setQueryDefaults(resourceKeys.contracts(), { retry: false })
-  });
+  const { target } = mountWithState(NativeResources);
 
   const control = <T extends HTMLElement>(label: string) =>
     [...target.querySelectorAll('label')].find((item) => item.textContent?.includes(label))?.control as T | undefined;

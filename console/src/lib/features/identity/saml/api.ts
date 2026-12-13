@@ -33,3 +33,5 @@ export async function unlinkSAML(id: string) {
     await apiClient.DELETE('/api/v1/profile/saml-identities/{identity_id}', { params: { path: { identity_id: id } } })
   );
 }
+
+export const samlKeys = { configuration: () => ['access', 'saml'] as const };

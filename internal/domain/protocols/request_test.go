@@ -7,7 +7,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/domain/vendors"
 )
@@ -118,60 +117,6 @@ func TestParseNativeRequestRejectsInvalidEnvelopes(t *testing.T) {
 				t.Fatalf("request=%v error=%#v, want unsupported_parameter for %q", request, err, tc.param)
 			}
 		})
-	}
-}
-
-func TestBuildNativeOverlayChangesDropAndRewriteInteractions(t *testing.T) {
-	t.Parallel()
-	for _, tc := range []struct {
-		name string
-		body string
-	}{
-		{"absent-stream-options", `{"model":"route","stream":true,"messages":[{"role":"user","content":"hi"}]}`},
-		{"false-stream-options", `{"model":"route","stream":true,"stream_options":{"include_usage":false},"messages":[{"role":"user","content":"hi"}]}`},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			req, err := Parse(wire.Chat, []byte(tc.body), "")
-			if err != nil {
-				t.Fatal(err)
-			}
-			shape := vendors.RequestShape{Drop: []string{"stream_options"}}
-			changes, _, ok := buildNativeOverlayChanges(req, req.OIF().Document().Root(), "upstream", shape, nil)
-			if !ok {
-				t.Fatal("expected overlay to handle dropped stream_options")
-			}
-			patched, err := oif.ApplySorted(req.OIF().Document(), changes)
-			if err != nil {
-				t.Fatalf("ApplySorted failed: %v", err)
-			}
-			if _, exists := patched.Root().Lookup("stream_options"); exists {
-				t.Fatalf("stream_options survived drop: %s", patched.Raw())
-			}
-		})
-	}
-
-	req, err := Parse(wire.Chat, []byte(`{"model":"route","stream":true,"messages":[{"role":"user","content":"hi"}]}`), "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	rwShape := vendors.RequestShape{Rewrites: []vendors.Rewrite{{From: "stream_options", To: "custom_opts"}}}
-	if _, _, ok := buildNativeOverlayChanges(req, req.OIF().Document().Root(), "upstream", rwShape, nil); ok {
-		t.Fatal("expected overlay to bail out when shape rewrites stream_options")
-	}
-
-	anthReq, err := Parse(wire.Anthropic, []byte(`{"model":"route","max_tokens":16,"messages":[{"role":"user","content":"hi"}]}`), "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var applied []oif.Provenance
-	defaults := Object{"temperature": json.RawMessage("0.5")}
-	_, handled, err := prepareNativeOverlay(anthReq, wire.Anthropic, "anthropic", "claude", defaults, &applied)
-	if err != nil || !handled {
-		t.Fatalf("handled=%v err=%v", handled, err)
-	}
-	if len(applied) != 1 || applied[0].Pointer != "/temperature" {
-		t.Fatalf("unexpected provenance: %+v", applied)
 	}
 }
 

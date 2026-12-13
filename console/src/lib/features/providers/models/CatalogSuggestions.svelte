@@ -3,7 +3,7 @@
   import { createQuery } from '@tanstack/svelte-query';
   import { listCatalogSuggestions } from './catalog.js';
   import type { Provider } from '#lib/domain/providers/api.js';
-  import { providerKeys } from '#lib/domain/providers/providerKeys.js';
+  import { providerKeys } from '#lib/domain/providers/api.js';
   import { acceptableSuggestions, capabilityHints, changedFactLabels } from './catalogSuggestions.js';
   import { lifecycleNotice } from '#lib/features/providers/provider-models/lifecycle.js';
   import { metadataFacts } from '#lib/features/providers/provider-models/modelMetadata.js';

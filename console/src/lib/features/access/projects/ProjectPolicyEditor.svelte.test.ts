@@ -1,4 +1,4 @@
-import { projectKeys } from '#lib/domain/projects/projectKeys.js';
+import { projectKeys } from '#lib/domain/projects/api.js';
 import { expect, it, vi } from 'vitest';
 import { json, routes, serve } from '#lib/session/test/transport.js';
 import { eventually } from '#test/eventually.js';
@@ -146,11 +146,7 @@ it('shows why a policy did not load and loads it on retry', async () => {
           : json({ title: 'Service Unavailable', status: 503, detail: unavailable }, 503)
     })
   );
-  const { target } = mountWithState(
-    ProjectRouteGroupsPanel,
-    { projectId },
-    { attach: true, configureClient: (client) => client.setDefaultOptions({ queries: { retry: false } }) }
-  );
+  const { target } = mountWithState(ProjectRouteGroupsPanel, { projectId }, { attach: true });
 
   await eventually(() => expect(target.querySelector('[role="alert"]')?.textContent).toContain(unavailable));
   expect(target.querySelector('form')).toBeNull();
@@ -172,11 +168,7 @@ it('preserves the unsaved edit after a policy reload fails', async () => {
           : json({ title: 'Service Unavailable', status: 503, detail: unavailable }, 503)
     })
   );
-  const { target, client } = mountWithState(
-    ProjectRouteGroupsPanel,
-    { projectId },
-    { attach: true, configureClient: (client) => client.setDefaultOptions({ queries: { retry: false } }) }
-  );
+  const { target, client } = mountWithState(ProjectRouteGroupsPanel, { projectId }, { attach: true });
   const field = () => findControl(target, 'Member routes', HTMLTextAreaElement);
   const alert = () => target.querySelector('[role="alert"]');
   await eventually(() => expect(field().value).toBe('alpha'));

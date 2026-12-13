@@ -269,11 +269,7 @@ function renderEditor(
 
   const confirm = vi.fn(() => false);
   vi.stubGlobal('confirm', confirm);
-  const { target } = mountWithState(
-    ApiKeyEditorPage,
-    { keyId: baseKey.id, RoutingPolicyEditor },
-    { attach: true, configureClient: (client) => client.setDefaultOptions({ queries: { retry: false } }) }
-  );
+  const { target } = mountWithState(ApiKeyEditorPage, { keyId: baseKey.id, RoutingPolicyEditor }, { attach: true });
   const nameInput = () => findControl(target, 'Key name');
   const expiryInput = () => findControl(target, 'Expires at (optional)');
   const saveButton = () => findButton(target, 'Save and publish');

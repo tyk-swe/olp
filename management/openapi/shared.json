@@ -1,6 +1,433 @@
 {
   "components": {
     "schemas": {
+      "AWSBillingScope": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "payer_account_id",
+          "bucket",
+          "report_prefix",
+          "region"
+        ],
+        "properties": {
+          "payer_account_id": {
+            "type": "string",
+            "pattern": "^[0-9]{12}$"
+          },
+          "bucket": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 63,
+            "pattern": "^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$"
+          },
+          "report_prefix": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1024,
+            "description": "CUR report prefix including the report name"
+          },
+          "region": {
+            "type": "string",
+            "maxLength": 64,
+            "pattern": "^[a-z]{2}(-[a-z0-9]+)+-[0-9]+$"
+          },
+          "linked_account_ids": {
+            "type": "array",
+            "maxItems": 100,
+            "items": {
+              "type": "string",
+              "pattern": "^[0-9]{12}$"
+            }
+          }
+        }
+      },
+      "AdmissionPriority": {
+        "description": "Admission class of a request. A saturated gateway dequeues critical, high, normal and low 8:4:2:1, and capacity shares divide provider quotas between them.",
+        "enum": [
+          "critical",
+          "high",
+          "normal",
+          "low"
+        ],
+        "type": "string"
+      },
+      "AgentDefinition": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "protocol": {
+            "type": "string",
+            "enum": [
+              "a2a-1.0.0"
+            ]
+          },
+          "endpoint": {
+            "type": "string",
+            "format": "uri"
+          },
+          "card_digest": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$",
+            "description": "SHA-256 digest of the reviewed agent card. An OAuth agent's card must be publicly readable for publication and discovery. Task requests use the caller's grant."
+          },
+          "credential_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "oauth": {
+            "$ref": "#/components/schemas/AgentOAuthConfiguration"
+          },
+          "toolset_revisions": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "maxItems": 100
+          },
+          "route_revisions": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "maxItems": 100
+          },
+          "pricing_revision_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "max_cost": {
+            "type": "string",
+            "pattern": "^[0-9]{1,12}(\\.[0-9]{1,12})?$"
+          },
+          "message_price": {
+            "type": "string",
+            "pattern": "^[0-9]{1,12}(\\.[0-9]{1,12})?$"
+          },
+          "remote_work_bound_seconds": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 3600,
+            "description": "The agent's declared maximum duration for remote work on one task, in seconds. Required for budgeted calls and enforced by the agent."
+          },
+          "max_task_continuations": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 128,
+            "description": "Maximum observed continuations per task. Defaults to 32."
+          },
+          "task_deadline_seconds": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 3600,
+            "description": "Maximum gateway task duration in seconds. Defaults to 600."
+          }
+        },
+        "required": [
+          "protocol",
+          "endpoint",
+          "card_digest",
+          "toolset_revisions",
+          "route_revisions",
+          "pricing_revision_id",
+          "max_cost"
+        ]
+      },
+      "AgentOAuthConfiguration": {
+        "type": [
+          "object",
+          "null"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "client_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "audience": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2048
+          },
+          "scopes": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 32,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256
+            }
+          },
+          "authorization_endpoint": {
+            "type": "string",
+            "format": "uri",
+            "maxLength": 2048,
+            "description": "Required for browser and device OAuth."
+          },
+          "token_endpoint": {
+            "type": "string",
+            "format": "uri",
+            "maxLength": 2048
+          },
+          "device_authorization_endpoint": {
+            "type": "string",
+            "format": "uri",
+            "maxLength": 2048
+          },
+          "entra_obo": {
+            "$ref": "#/components/schemas/MCPEntraOBO"
+          }
+        },
+        "required": [
+          "client_id",
+          "audience",
+          "scopes",
+          "token_endpoint"
+        ],
+        "description": "OAuth grants are bound to the approved agent endpoint and caller identity. Browser and device flows use personal enrollment. Entra OBO uses verified workload assertions and a sealed middle-tier client secret."
+      },
+      "AgentToolPin": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "server_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "revision_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "catalog_digest": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "name": {
+            "type": "string"
+          },
+          "alias": {
+            "type": "string",
+            "pattern": "^t_[a-f0-9]{32}_[a-f0-9]{32}$"
+          },
+          "classification": {
+            "type": "string",
+            "enum": [
+              "read_only",
+              "approval_required"
+            ],
+            "description": "Operator classification of a published tool. Unclassified tools require approval."
+          }
+        },
+        "required": [
+          "server_id",
+          "revision_id",
+          "catalog_digest",
+          "name",
+          "alias"
+        ]
+      },
+      "AggregateBudget": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "policy",
+          "etag",
+          "usage"
+        ],
+        "properties": {
+          "policy": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BudgetPolicy"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "etag": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "usage": {
+            "$ref": "#/components/schemas/AggregateBudgetUsage"
+          }
+        }
+      },
+      "AggregateBudgetUsage": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "daily",
+          "monthly",
+          "unpriced_attempts"
+        ],
+        "properties": {
+          "daily": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "accrued",
+              "window_ends_at"
+            ],
+            "properties": {
+              "accrued": {
+                "type": "string"
+              },
+              "window_ends_at": {
+                "type": "string",
+                "format": "date-time"
+              }
+            }
+          },
+          "monthly": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "accrued",
+              "window_ends_at"
+            ],
+            "properties": {
+              "accrued": {
+                "type": "string"
+              },
+              "window_ends_at": {
+                "type": "string",
+                "format": "date-time"
+              }
+            }
+          },
+          "unpriced_attempts": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "weekly": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "accrued",
+              "window_ends_at"
+            ],
+            "properties": {
+              "accrued": {
+                "type": "string"
+              },
+              "window_ends_at": {
+                "type": "string",
+                "format": "date-time"
+              }
+            }
+          },
+          "cost_basis": {
+            "type": "string",
+            "enum": [
+              "cost",
+              "charge"
+            ],
+            "description": "The measure accrued expresses."
+          },
+          "uncharged_attempts": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "description": "Billable attempts in the month whose charge could not be computed."
+          }
+        }
+      },
+      "AttributionBudgets": {
+        "type": "object",
+        "maxProperties": 64,
+        "propertyNames": {
+          "pattern": "^[A-Za-z][A-Za-z0-9_.-]{0,31}$"
+        },
+        "additionalProperties": {
+          "type": "object",
+          "minProperties": 1,
+          "maxProperties": 64,
+          "propertyNames": {
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$"
+          },
+          "additionalProperties": {
+            "$ref": "#/components/schemas/BudgetPolicy"
+          }
+        },
+        "description": "At most 64 project label/value pairs in total, each with at least one positive day/week/month cap. Caps apply to resolved labels across all keys and system work carrying those labels. Unpinned caller-selected labels are allocation controls; pin or require labels to prevent omission or reassignment. Removing/readding caps preserves current-window spend."
+      },
+      "AttributionPolicy": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "Required labels accumulate across key and project boundaries. Pinned defaults fill omitted labels and cannot be overridden. Conflicting pins fail closed. At most four distinct required or pinned keys.",
+        "properties": {
+          "required_attribution_keys": {
+            "type": "array",
+            "maxItems": 4,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "pattern": "^[A-Za-z][A-Za-z0-9_.-]{0,31}$"
+            }
+          },
+          "attribution_defaults": {
+            "type": "object",
+            "maxProperties": 4,
+            "propertyNames": {
+              "type": "string",
+              "pattern": "^[A-Za-z][A-Za-z0-9_.-]{0,31}$"
+            },
+            "additionalProperties": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$"
+            }
+          }
+        }
+      },
+      "AzureBillingScope": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "billing_scope",
+          "export_name",
+          "storage_account",
+          "container"
+        ],
+        "properties": {
+          "billing_scope": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1024
+          },
+          "export_name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1024
+          },
+          "storage_account": {
+            "type": "string",
+            "pattern": "^[a-z0-9]{3,24}$"
+          },
+          "container": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 63
+          },
+          "prefix": {
+            "type": "string",
+            "maxLength": 1024
+          },
+          "subscription_ids": {
+            "type": "array",
+            "maxItems": 100,
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        }
+      },
       "BTreeMap": {
         "additionalProperties": {
           "items": {
@@ -23,6 +450,165 @@
         "propertyNames": {
           "type": "string"
         },
+        "type": "object"
+      },
+      "BillingScope": {
+        "description": "Source-shaped billing scope. Polling sources accept an empty scope. Cloud sources require their export details.",
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/PollingBillingScope"
+          },
+          {
+            "$ref": "#/components/schemas/AWSBillingScope"
+          },
+          {
+            "$ref": "#/components/schemas/GoogleBillingScope"
+          },
+          {
+            "$ref": "#/components/schemas/AzureBillingScope"
+          }
+        ]
+      },
+      "BudgetPolicy": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "Aggregate inference cost caps. Each configured boundary applies independently. Omitted or null dimensions are unlimited.",
+        "properties": {
+          "daily_cost_limit": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "monthly_cost_limit": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "weekly_cost_limit": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional ISO-Monday weekly cost ceiling. Independent of daily and monthly ceilings; unknown accrued spend fails closed."
+          },
+          "cost_basis": {
+            "type": "string",
+            "enum": [
+              "cost",
+              "charge"
+            ],
+            "description": "Which amount the budget enforces: provider cost (default) or consumer charge."
+          }
+        }
+      },
+      "ClassifierPredicate": {
+        "additionalProperties": false,
+        "description": "Sends the request text to another OLP route and tests the label it returns: a classification route's top label, or a generation route's reply. The call is an accounted request with its own deadline; a failure falls through to the next selector.",
+        "properties": {
+          "route": {
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}$",
+            "type": "string"
+          },
+          "labels": {
+            "items": {
+              "maxLength": 64,
+              "type": "string"
+            },
+            "maxItems": 16,
+            "minItems": 1,
+            "type": "array",
+            "uniqueItems": true
+          },
+          "min_score": {
+            "maximum": 1,
+            "minimum": 0,
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "timeout_ms": {
+            "format": "int64",
+            "maximum": 30000,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "route",
+          "labels",
+          "timeout_ms"
+        ],
+        "type": "object"
+      },
+      "CodeAccountMaxConcurrency": {
+        "description": "Maximum simultaneous generations for this account across gateways, routes and API keys. Null means no account cap.",
+        "type": [
+          "integer",
+          "null"
+        ],
+        "format": "int32",
+        "minimum": 1,
+        "maximum": 2147483647
+      },
+      "CodeResearchTools": {
+        "type": [
+          "object",
+          "null"
+        ],
+        "additionalProperties": false,
+        "description": "Research subscription binding, frozen at publication. Requires an eligible Z.ai global account in the same project and pool; independent of inference models. Null disables research.",
+        "properties": {
+          "account_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "services": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 3,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "enum": [
+                "search",
+                "reader",
+                "zread"
+              ]
+            }
+          }
+        },
+        "required": [
+          "account_id",
+          "services"
+        ]
+      },
+      "Commitment": {
+        "additionalProperties": false,
+        "description": "Provisioned capacity the connection pays for: attempts bill at zero marginal cost and share the amount across each UTC calendar period by list-cost weight.",
+        "properties": {
+          "amount": {
+            "description": "The commitment amount, a positive decimal string.",
+            "pattern": "^[0-9]+(\\.[0-9]+)?$",
+            "type": "string"
+          },
+          "period": {
+            "description": "The UTC calendar period the amount covers.",
+            "enum": [
+              "hour",
+              "day",
+              "month"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "amount",
+          "period"
+        ],
         "type": "object"
       },
       "ConnectionLimits": {
@@ -108,31 +694,6 @@
             ]
           }
         },
-        "type": "object"
-      },
-      "Commitment": {
-        "additionalProperties": false,
-        "description": "Provisioned capacity the connection pays for: attempts bill at zero marginal cost and share the amount across each UTC calendar period by list-cost weight.",
-        "properties": {
-          "amount": {
-            "description": "The commitment amount, a positive decimal string.",
-            "pattern": "^[0-9]+(\\.[0-9]+)?$",
-            "type": "string"
-          },
-          "period": {
-            "description": "The UTC calendar period the amount covers.",
-            "enum": [
-              "hour",
-              "day",
-              "month"
-            ],
-            "type": "string"
-          }
-        },
-        "required": [
-          "amount",
-          "period"
-        ],
         "type": "object"
       },
       "ConnectionOptions": {
@@ -273,6 +834,1044 @@
         ],
         "type": "object"
       },
+      "EndUserLimits": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "A complete limit set. Null or omitted dimensions are unlimited.",
+        "properties": {
+          "requests_per_minute": {
+            "format": "int32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "tokens_per_minute": {
+            "format": "int64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "max_concurrency": {
+            "format": "int32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "daily_cost_limit": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "monthly_cost_limit": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "weekly_cost_limit": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional ISO-Monday weekly cost ceiling. Independent of daily and monthly ceilings; unknown accrued spend fails closed."
+          },
+          "cost_basis": {
+            "type": "string",
+            "enum": [
+              "cost",
+              "charge"
+            ],
+            "description": "Which amount the budget enforces: provider cost (default) or consumer charge."
+          }
+        }
+      },
+      "EndUserPolicy": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "defaults": {
+            "$ref": "#/components/schemas/EndUserLimits"
+          },
+          "overrides": {
+            "type": "object",
+            "maxProperties": 256,
+            "propertyNames": {
+              "pattern": "^[0-9a-f]{64}$"
+            },
+            "additionalProperties": {
+              "$ref": "#/components/schemas/EndUserLimits"
+            },
+            "description": "Project-scoped digests. Each entry replaces the complete default limit set at this boundary; policies at other boundaries still apply."
+          },
+          "blocked": {
+            "type": "array",
+            "maxItems": 256,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            }
+          },
+          "limit_template": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}$",
+            "description": "Project limit-template name. Every non-null template dimension is a ceiling; inline limits may only tighten it. Updates propagate at authority refresh. Null detaches the reference."
+          }
+        }
+      },
+      "ExternalCredentialReference": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "store",
+          "secret_id",
+          "version"
+        ],
+        "properties": {
+          "store": {
+            "type": "string",
+            "enum": [
+              "aws",
+              "gcp",
+              "azure",
+              "vault"
+            ]
+          },
+          "secret_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2048
+          },
+          "version": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "region": {
+            "type": "string",
+            "maxLength": 100
+          },
+          "field": {
+            "type": "string",
+            "maxLength": 128
+          }
+        },
+        "description": "Immutable store version. Aliases such as latest/AWSCURRENT are refused. Authentication uses process workload identity; references contain no credential values."
+      },
+      "FallbackCondition": {
+        "description": "exhausted: every attempt failed with a retryable class. context_window, content_filter, rate_limit: the route ended on that failure class. budget: a supply-side spend cap removed or refused the route's targets.",
+        "enum": [
+          "exhausted",
+          "context_window",
+          "content_filter",
+          "rate_limit",
+          "budget"
+        ],
+        "type": "string"
+      },
+      "GatewayExecutionCapability": {
+        "type": "object",
+        "description": "Caller-specific gateway tool execution capability. This describes configured authority and certification, not a live quota reservation or guarantee of a successful run.",
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "description": "Whether workflow accounting is available and an enabled non-shadow target is certified for generation tool calls on this surface."
+          },
+          "default_toolsets_allowed": {
+            "type": "boolean",
+            "description": "Whether all default toolsets on the named route can be resolved together for the caller."
+          },
+          "limits": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/WorkflowRunLimits"
+              }
+            ],
+            "description": "Effective named-route, caller and request limits, including defaults. Delegated legs keep the named route workflow policy."
+          },
+          "certified_modes": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "unary",
+                "streaming"
+              ]
+            },
+            "description": "Modes with an enabled non-shadow serving target certified for generation tool calls on the request surface."
+          },
+          "tools": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GatewayExecutionTool"
+            },
+            "description": "Tools from published toolsets on the named route that the caller may resolve, including their classification and pinned price."
+          }
+        },
+        "required": [
+          "enabled",
+          "default_toolsets_allowed",
+          "limits",
+          "certified_modes",
+          "tools"
+        ]
+      },
+      "GatewayExecutionTool": {
+        "type": "object",
+        "properties": {
+          "toolset_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "revision_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "alias": {
+            "type": "string",
+            "description": "Name exposed to the model during gateway execution."
+          },
+          "name": {
+            "type": "string",
+            "description": "Name in the published toolset."
+          },
+          "classification": {
+            "type": "string",
+            "enum": [
+              "read_only",
+              "approval_required"
+            ],
+            "description": "Operator classification. An unclassified tool is reported as approval_required."
+          },
+          "unit_price": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Pinned price per dispatched call in the installation pricing currency. Null means unpriced, while zero means free."
+          }
+        },
+        "required": [
+          "toolset_id",
+          "revision_id",
+          "alias",
+          "name",
+          "classification",
+          "unit_price"
+        ]
+      },
+      "GenerationDialect": {
+        "type": "string",
+        "enum": [
+          "openai-chat",
+          "openai-responses",
+          "anthropic-messages",
+          "gemini-generate-content",
+          "bedrock-converse"
+        ]
+      },
+      "GoogleBillingScope": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "billing_account_id",
+          "bigquery_project_id",
+          "dataset_id",
+          "table_id"
+        ],
+        "properties": {
+          "billing_account_id": {
+            "type": "string"
+          },
+          "bigquery_project_id": {
+            "type": "string"
+          },
+          "dataset_id": {
+            "type": "string"
+          },
+          "table_id": {
+            "type": "string"
+          },
+          "project_ids": {
+            "type": "array",
+            "maxItems": 100,
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "GuardrailEvidence": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "guardrail_id": {
+            "type": "string"
+          },
+          "revision": {
+            "type": "string"
+          },
+          "phase": {
+            "type": "string",
+            "enum": [
+              "input",
+              "input_parallel",
+              "output",
+              "output_stream"
+            ]
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "block",
+              "redact",
+              "mask",
+              "annotate"
+            ]
+          },
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "passed",
+              "blocked",
+              "redacted",
+              "masked",
+              "annotated",
+              "monitored",
+              "failed_open",
+              "failed_closed",
+              "skipped"
+            ]
+          },
+          "categories": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 32
+          },
+          "latency_ms": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "guardrail_id",
+          "revision",
+          "phase",
+          "action",
+          "outcome",
+          "latency_ms"
+        ]
+      },
+      "GuardrailType": {
+        "type": "string",
+        "enum": [
+          "builtin.regex",
+          "builtin.pii",
+          "builtin.secrets",
+          "builtin.keywords",
+          "builtin.schema",
+          "builtin.tools",
+          "builtin.code_execution",
+          "builtin.tool_permission",
+          "webhook",
+          "bedrock",
+          "azure.content_safety",
+          "azure.prompt_shields",
+          "model_armor",
+          "lakera",
+          "presidio",
+          "model",
+          "plugin",
+          "aim",
+          "akto",
+          "alice",
+          "aporia",
+          "cato_networks",
+          "cisco_ai_defense",
+          "compresr",
+          "conduct",
+          "crowdstrike_aidr",
+          "deepkeep",
+          "dynamoai",
+          "enkryptai",
+          "generic_guardrail_api",
+          "grayswan",
+          "guardrails_ai",
+          "headroom",
+          "hiddenlayer",
+          "ibm_guardrails",
+          "javelin",
+          "lakera_v1",
+          "lasso",
+          "microsoft_purview",
+          "noma",
+          "noma_v2",
+          "onyx",
+          "openai_moderation",
+          "ovalix",
+          "pangea",
+          "panw_prisma_airs",
+          "pillar",
+          "prompt_security",
+          "promptguard",
+          "qostodian_nexus",
+          "qualifire",
+          "repelloai",
+          "rubrik",
+          "singulr",
+          "straiker",
+          "vigil_guard",
+          "xecguard",
+          "zscaler_ai_guard",
+          "semantic_guard",
+          "decision_model",
+          "typesafe"
+        ]
+      },
+      "HealthProbe": {
+        "additionalProperties": false,
+        "description": "Opts the connection into active health probes: bounded synthetic requests accounted to the installation.",
+        "properties": {
+          "interval_seconds": {
+            "format": "int64",
+            "maximum": 86400,
+            "minimum": 60,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "interval_seconds"
+        ],
+        "type": "object"
+      },
+      "InspectedEffectiveRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "fields": {
+            "type": "array",
+            "maxItems": 128,
+            "items": {
+              "$ref": "#/components/schemas/InspectedRequestField"
+            }
+          },
+          "structure": {
+            "type": "array",
+            "maxItems": 64,
+            "items": {
+              "$ref": "#/components/schemas/InspectedTurn"
+            },
+            "description": "Ordered role/scope and block kinds from the prepared request. No content, tool names, IDs, schema keys or opaque state."
+          },
+          "omitted_turns": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "redacted_native_fields": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "fields",
+          "structure",
+          "omitted_turns",
+          "redacted_native_fields"
+        ]
+      },
+      "InspectedPart": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "text",
+              "image",
+              "audio",
+              "video",
+              "media",
+              "document",
+              "tool_call",
+              "tool_result",
+              "reasoning",
+              "refusal",
+              "null",
+              "opaque"
+            ]
+          },
+          "call_ordinal": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 32,
+            "description": "Content-free ordinal linking a result to a preceding call ID when that relationship is explicit."
+          }
+        },
+        "required": [
+          "kind"
+        ]
+      },
+      "InspectedRequestField": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "field": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "absent",
+              "null",
+              "boolean",
+              "number",
+              "string",
+              "array",
+              "object"
+            ]
+          },
+          "origin": {
+            "type": "string"
+          },
+          "redacted": {
+            "type": "boolean"
+          },
+          "empty": {
+            "type": "boolean",
+            "description": "For present strings/arrays/objects only; distinguishes an empty value without exposing its contents."
+          },
+          "value_json": {
+            "type": "string",
+            "description": "Exact original JSON spelling of an allowlisted scalar setting. Kept as text so JSON clients cannot round integers or erase numeric precision. Omitted for redacted content.",
+            "maxLength": 256
+          }
+        },
+        "required": [
+          "field",
+          "kind",
+          "origin",
+          "redacted"
+        ],
+        "description": "Only allowlisted scalar controls expose values. Content, tools/schemas, identifiers and opaque state remain redacted; unknown property names are not returned."
+      },
+      "InspectedServingIdentity": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "provider_revision_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "model": {
+            "type": "string"
+          },
+          "principal_declared": {
+            "description": "A serving binding declares the upstream principal.",
+            "type": "boolean"
+          },
+          "principal_observed": {
+            "description": "Grant enrollment observed the upstream principal, which replaces any a binding declares.",
+            "type": "boolean"
+          },
+          "snapshot_declared": {
+            "type": "boolean"
+          },
+          "region_declared": {
+            "type": "boolean"
+          },
+          "resource_scope_declared": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "provider_revision_id",
+          "model",
+          "principal_declared",
+          "principal_observed",
+          "snapshot_declared",
+          "region_declared",
+          "resource_scope_declared"
+        ],
+        "description": "Selected model and immutable provider revision, with presence-only serving facts. Account/resource/snapshot strings are not exposed, and declarations do not establish empirical verification; an observed principal is the one grant enrollment reported."
+      },
+      "InspectedTurn": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "scope": {
+            "type": "string",
+            "enum": [
+              "system",
+              "instructions",
+              "system_instruction",
+              "messages",
+              "input",
+              "contents"
+            ]
+          },
+          "index": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "system",
+              "developer",
+              "user",
+              "assistant",
+              "tool",
+              "model",
+              "function",
+              "instruction",
+              "unspecified",
+              "other"
+            ]
+          },
+          "parts": {
+            "type": "array",
+            "maxItems": 16,
+            "items": {
+              "$ref": "#/components/schemas/InspectedPart"
+            }
+          },
+          "omitted_parts": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "scope",
+          "index",
+          "role",
+          "parts",
+          "omitted_parts"
+        ]
+      },
+      "InteractionDisposition": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "disposition": {
+            "type": "string"
+          },
+          "evidence": {
+            "type": "string"
+          },
+          "field": {
+            "type": "string"
+          },
+          "rule": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "field",
+          "disposition",
+          "rule",
+          "evidence"
+        ]
+      },
+      "InteractionIncompatibility": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "field": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "requirement": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "requirement",
+          "message"
+        ],
+        "description": "Stable safe incompatibility or local policy outcome; never contains prompts, tool arguments, native state or credential values."
+      },
+      "InteractionInspection": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "class": {
+            "type": "string"
+          },
+          "dispositions": {
+            "type": "array",
+            "maxItems": 64,
+            "items": {
+              "$ref": "#/components/schemas/InteractionDisposition"
+            }
+          },
+          "effective_request": {
+            "$ref": "#/components/schemas/InspectedEffectiveRequest"
+          },
+          "egress_dialect": {
+            "type": "string"
+          },
+          "evidence": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "fidelity": {
+            "type": "string",
+            "enum": [
+              "strict",
+              "transformed"
+            ]
+          },
+          "ingress_dialect": {
+            "type": "string"
+          },
+          "obligations": {
+            "$ref": "#/components/schemas/InteractionObligations"
+          },
+          "operation": {
+            "type": "string"
+          },
+          "profile_id": {
+            "type": "string"
+          },
+          "profile_revision": {
+            "type": "string"
+          },
+          "return_dialect": {
+            "type": "string"
+          },
+          "semantic_context": {
+            "type": "array",
+            "maxItems": 32,
+            "items": {
+              "$ref": "#/components/schemas/InspectedRequestField"
+            }
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "not_inspected",
+              "not_evaluated",
+              "incompatible",
+              "transformed",
+              "admitted"
+            ]
+          },
+          "representation": {
+            "type": "string",
+            "enum": [
+              "oif"
+            ]
+          },
+          "serving": {
+            "$ref": "#/components/schemas/InspectedServingIdentity"
+          },
+          "omitted_dispositions": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Count collapsed by safe-pointer redaction or omitted by the 64-entry display bound. The execution planner retains its complete receipt."
+          }
+        },
+        "required": [
+          "status",
+          "fidelity",
+          "evidence"
+        ],
+        "description": "Safe result from the same interaction planner used by strict execution. Admission describes semantic/policy preparation; outer eligibility also applies current authority, routing constraints and attempt budgets. Tuple-only and transformed previews never claim strict qualification."
+      },
+      "InteractionObligations": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "continuation": {
+            "type": "string"
+          },
+          "delivery": {
+            "type": "string"
+          },
+          "guard_results": {
+            "type": "boolean"
+          },
+          "lifetime": {
+            "type": "string"
+          },
+          "max_body_bytes": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "max_event_bytes": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "reject_ambiguous_failover": {
+            "type": "boolean"
+          },
+          "retry": {
+            "type": "string"
+          },
+          "submission": {
+            "type": "string"
+          },
+          "effects": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Effect obligations such as inference, client_tool_call, resource_read and resource_mutation; no effect is executed by inspection."
+          },
+          "max_continuation_bytes": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Planner upper bound for retained native dependency and projected delivery; deployment limits may be tighter."
+          },
+          "actionability": {
+            "type": "string",
+            "description": "Declared dependency barrier before ordinary actionable client tool bytes."
+          }
+        },
+        "required": [
+          "delivery",
+          "lifetime",
+          "continuation",
+          "retry",
+          "max_body_bytes",
+          "max_event_bytes",
+          "reject_ambiguous_failover",
+          "guard_results",
+          "submission",
+          "effects"
+        ],
+        "description": "Planner upper bounds and client continuation obligations. Installed transport/body limits may be tighter; simulation does not run inference, tools or authentication exchanges."
+      },
+      "LimitTemplates": {
+        "type": "object",
+        "maxProperties": 64,
+        "propertyNames": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}$"
+        },
+        "additionalProperties": {
+          "$ref": "#/components/schemas/EndUserLimits"
+        },
+        "description": "Project-scoped policy ceilings; each referencing boundary keeps separate counters. Empty limits add no ceilings. Referenced templates cannot be removed."
+      },
+      "MCPDelegationConfiguration": {
+        "type": [
+          "object",
+          "null"
+        ],
+        "properties": {
+          "issuer": {
+            "type": "string",
+            "format": "uri",
+            "maxLength": 2048
+          },
+          "audience": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2048
+          }
+        },
+        "required": [
+          "issuer",
+          "audience"
+        ],
+        "additionalProperties": false
+      },
+      "MCPEntraOBO": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "issuer"
+        ],
+        "properties": {
+          "issuer": {
+            "type": "string",
+            "maxLength": 2048,
+            "description": "Exact registered workload issuer trusted for delegated user assertions."
+          }
+        }
+      },
+      "MCPExecutablePermitRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "acknowledge_risk": {
+            "description": "Must be true: the owner acknowledges that a native MCP executable runs with the operating system privileges of OLP's processes, outside confinement, and can reach anything they can.",
+            "type": "boolean"
+          },
+          "digest": {
+            "description": "Digest of the executable the owner reviewed. OLP refuses the permission if the executable has changed since.",
+            "pattern": "^[0-9a-f]{64}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "digest",
+          "acknowledge_risk"
+        ],
+        "type": "object"
+      },
+      "MCPGrantHandoff": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "enrollment_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "enrollment_url": {
+            "type": "string",
+            "description": "One-use browser link. Its secret remains in the URL fragment and must not be logged or retained."
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "enrollment_id",
+          "enrollment_url",
+          "expires_at"
+        ]
+      },
+      "MCPOAuthConfiguration": {
+        "type": [
+          "object",
+          "null"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "client_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "audience": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2048
+          },
+          "scopes": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 32,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256
+            }
+          },
+          "authorization_endpoint": {
+            "type": "string",
+            "format": "uri",
+            "maxLength": 2048,
+            "minLength": 0
+          },
+          "token_endpoint": {
+            "type": "string",
+            "format": "uri",
+            "maxLength": 2048
+          },
+          "device_authorization_endpoint": {
+            "type": "string",
+            "format": "uri",
+            "maxLength": 2048
+          },
+          "entra_obo": {
+            "$ref": "#/components/schemas/MCPEntraOBO"
+          }
+        },
+        "required": [
+          "client_id",
+          "audience",
+          "scopes",
+          "token_endpoint"
+        ],
+        "description": "Required personal OAuth. Every destination is operator-declared and egress-validated. A matching individual grant replaces static credentials. Omission preserves the configuration on update; null disables personal OAuth."
+      },
+      "MCPStdioBinding": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "executable",
+          "digest"
+        ],
+        "properties": {
+          "executable": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
+          },
+          "digest": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          }
+        }
+      },
+      "MFAChallenge": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "challenge": {
+            "type": "string"
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "methods": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "totp",
+                "webauthn",
+                "recovery"
+              ]
+            }
+          },
+          "enrollment_required": {
+            "type": "boolean"
+          },
+          "public_key": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": true
+          },
+          "webauthn_available": {
+            "type": "boolean",
+            "description": "Whether the configured public origin supports a DNS WebAuthn relying-party ID and a secure browser context. HTTPS is required outside localhost development."
+          }
+        },
+        "required": [
+          "challenge",
+          "expires_at",
+          "methods",
+          "enrollment_required",
+          "public_key"
+        ]
+      },
       "ManagementOperation": {
         "description": "A management operation the authorization policy decides. Security requirement scopes name these, and a session lists the ones its member may perform.",
         "enum": [
@@ -323,6 +1922,43 @@
           "latency_ms",
           "samples",
           "observed_at"
+        ],
+        "type": "object"
+      },
+      "ModelLifecycle": {
+        "additionalProperties": false,
+        "description": "A model's deprecation and retirement as its vendor documents them in the reference catalog.",
+        "properties": {
+          "deprecated_at": {
+            "format": "date",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "replacement": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "retires_at": {
+            "format": "date",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "source": {
+            "description": "Vendor page that documents the dates.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "deprecated_at",
+          "retires_at",
+          "replacement",
+          "source"
         ],
         "type": "object"
       },
@@ -493,6 +2129,153 @@
         ],
         "type": "object"
       },
+      "OperationKind": {
+        "type": "string",
+        "enum": [
+          "generation",
+          "embeddings",
+          "rerank",
+          "token_count",
+          "image_generation",
+          "image_edit",
+          "image_variation",
+          "speech",
+          "transcription",
+          "translation",
+          "video_create",
+          "video_list",
+          "video_get",
+          "video_content",
+          "video_delete",
+          "ocr",
+          "search",
+          "moderation",
+          "model_list",
+          "model_get",
+          "batch",
+          "fine_tuning",
+          "vector_store",
+          "conversation",
+          "container",
+          "eval",
+          "skill",
+          "context_cache",
+          "retrieval",
+          "realtime",
+          "bedrock_invoke",
+          "passthrough"
+        ]
+      },
+      "PassthroughConfig": {
+        "additionalProperties": false,
+        "description": "Governed pass-through binding. Its presence makes the route a pass-through route, neither strict nor transformed, advertised as uncertified and bound to exactly one connection. Paths are anchored segment patterns where * matches one nonempty segment.",
+        "properties": {
+          "dialect": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9-]{0,63}$",
+            "description": "Native namespace segment the route serves under /native/{dialect}/routes/{route}/."
+          },
+          "methods": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 6,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "enum": [
+                "GET",
+                "HEAD",
+                "POST",
+                "PUT",
+                "PATCH",
+                "DELETE"
+              ]
+            }
+          },
+          "paths": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 32,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "maxLength": 512
+            }
+          },
+          "query": {
+            "type": "array",
+            "maxItems": 32,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "maxLength": 64
+            }
+          },
+          "headers": {
+            "type": "array",
+            "maxItems": 32,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "maxLength": 128
+            }
+          },
+          "acknowledge_opaque_unmetered": {
+            "type": "boolean",
+            "description": "Operator acknowledgement that the bound endpoint may create opaque provider state and unmetered work. Required true."
+          }
+        },
+        "required": [
+          "dialect",
+          "methods",
+          "paths",
+          "acknowledge_opaque_unmetered"
+        ],
+        "type": "object"
+      },
+      "PluginPredicate": {
+        "additionalProperties": false,
+        "description": "Runs the route_predicate hook of an approved, confined plugin over the request features. It can only narrow the candidate set.",
+        "properties": {
+          "digest": {
+            "description": "SHA-256 digest of an approved confined plugin exporting route_predicate",
+            "pattern": "^[0-9a-f]{64}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "digest"
+        ],
+        "type": "object"
+      },
+      "PollingBillingScope": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "project_ids": {
+            "type": "array",
+            "maxItems": 100,
+            "items": {
+              "type": "string",
+              "pattern": "^proj_[A-Za-z0-9]{1,64}$"
+            }
+          },
+          "workspace_ids": {
+            "type": "array",
+            "maxItems": 100,
+            "items": {
+              "type": "string",
+              "pattern": "^(wrkspc_[A-Za-z0-9]{1,64}|default)$"
+            }
+          }
+        },
+        "not": {
+          "required": [
+            "project_ids",
+            "workspace_ids"
+          ]
+        }
+      },
       "PriceCeiling": {
         "additionalProperties": false,
         "properties": {
@@ -518,16 +2301,6 @@
             ]
           }
         },
-        "type": "object"
-      },
-      "PriceToolCalls": {
-        "additionalProperties": {
-          "pattern": "^[0-9]+(\\.[0-9]+)?$",
-          "type": "string"
-        },
-        "description": "Fee per metered server-side tool invocation, keyed by tool name.",
-        "maxProperties": 16,
-        "minProperties": 1,
         "type": "object"
       },
       "PriceTier": {
@@ -630,6 +2403,16 @@
         ],
         "type": "object"
       },
+      "PriceToolCalls": {
+        "additionalProperties": {
+          "pattern": "^[0-9]+(\\.[0-9]+)?$",
+          "type": "string"
+        },
+        "description": "Fee per metered server-side tool invocation, keyed by tool name.",
+        "maxProperties": 16,
+        "minProperties": 1,
+        "type": "object"
+      },
       "PriceWindowPeriod": {
         "additionalProperties": false,
         "properties": {
@@ -689,6 +2472,43 @@
         "required": [
           "time_zone",
           "periods"
+        ],
+        "type": "object"
+      },
+      "PriorityShares": {
+        "additionalProperties": false,
+        "description": "Percentages of the quota each admission class may hold once usage passes saturation_percent; they sum to 100.",
+        "properties": {
+          "critical": {
+            "format": "int64",
+            "maximum": 100,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "high": {
+            "format": "int64",
+            "maximum": 100,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "normal": {
+            "format": "int64",
+            "maximum": 100,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "low": {
+            "format": "int64",
+            "maximum": 100,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "critical",
+          "high",
+          "normal",
+          "low"
         ],
         "type": "object"
       },
@@ -894,6 +2714,167 @@
           "role"
         ],
         "type": "object"
+      },
+      "PromptCachePolicy": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "positions": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "system",
+                "tools",
+                "last_user"
+              ]
+            },
+            "uniqueItems": true
+          },
+          "ttl": {
+            "type": "string",
+            "enum": [
+              "5m",
+              "1h"
+            ],
+            "default": "5m"
+          },
+          "key_source": {
+            "type": "string",
+            "enum": [
+              "key",
+              "session"
+            ],
+            "default": "key"
+          },
+          "session_label": {
+            "type": "string",
+            "maxLength": 32
+          }
+        },
+        "required": []
+      },
+      "PromptDefaultParameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "temperature": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 2
+          },
+          "top_p": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "max_output_tokens": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2147483647
+          }
+        }
+      },
+      "PromptDefinition": {
+        "type": "object",
+        "description": "Structured prompt with role-tagged messages and a strict string variable schema.",
+        "additionalProperties": false,
+        "properties": {
+          "messages": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 256,
+            "items": {
+              "$ref": "#/components/schemas/PromptMessage"
+            }
+          },
+          "variable_schema": {
+            "$ref": "#/components/schemas/PromptVariableSchema"
+          },
+          "default_parameters": {
+            "$ref": "#/components/schemas/PromptDefaultParameters"
+          }
+        },
+        "required": [
+          "messages",
+          "variable_schema"
+        ]
+      },
+      "PromptMessage": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "role": {
+            "type": "string",
+            "enum": [
+              "system",
+              "user",
+              "assistant"
+            ]
+          },
+          "content": {
+            "type": "string",
+            "maxLength": 65536
+          }
+        },
+        "required": [
+          "role",
+          "content"
+        ]
+      },
+      "PromptVariableProperty": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "type"
+        ]
+      },
+      "PromptVariableSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "object"
+            ]
+          },
+          "properties": {
+            "type": "object",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/PromptVariableProperty"
+            }
+          },
+          "required": {
+            "type": "array",
+            "maxItems": 256,
+            "items": {
+              "type": "string",
+              "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,63}$"
+            },
+            "uniqueItems": true
+          },
+          "additionalProperties": {
+            "type": "boolean",
+            "enum": [
+              false
+            ]
+          }
+        },
+        "required": [
+          "type",
+          "properties",
+          "required",
+          "additionalProperties"
+        ]
       },
       "ProviderAuthMode": {
         "enum": [
@@ -1114,6 +3095,43 @@
         ],
         "type": "object"
       },
+      "ProviderResourceKind": {
+        "type": "string",
+        "enum": [
+          "file",
+          "batch",
+          "response",
+          "continuation",
+          "strict_response",
+          "interaction",
+          "strict_file",
+          "strict_batch",
+          "anthropic_file",
+          "anthropic_batch",
+          "gemini_upload",
+          "gemini_file",
+          "gemini_batch",
+          "cloud_batch",
+          "fine_tuning_job",
+          "fine_tuning_event",
+          "fine_tuning_checkpoint",
+          "vector_store",
+          "vector_store_file",
+          "vector_store_batch",
+          "conversation",
+          "conversation_item",
+          "container",
+          "container_file",
+          "eval",
+          "eval_run",
+          "eval_output_item",
+          "skill",
+          "skill_version",
+          "context_cache",
+          "agent_resource",
+          "vertex_tuning_job"
+        ]
+      },
       "ProviderServingBinding": {
         "additionalProperties": false,
         "description": "Serving environment identity independent of credentials. A binding may select a model or Azure deployment, never both. Region must match the provider connection.",
@@ -1161,6 +3179,412 @@
         },
         "required": [
           "role"
+        ],
+        "type": "object"
+      },
+      "ReferenceCatalog": {
+        "additionalProperties": false,
+        "description": "The signed reference catalog this release ships, verified at start-up.",
+        "properties": {
+          "api_version": {
+            "type": "string"
+          },
+          "key_id": {
+            "description": "Trusted key that verified the catalog.",
+            "type": "string"
+          },
+          "model_count": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "published_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "sha256": {
+            "description": "SHA-256 digest of the signed catalog document; facts taken from it are tagged catalog@<sha256>.",
+            "type": "string"
+          },
+          "vendor_count": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "api_version",
+          "published_at",
+          "sha256",
+          "key_id",
+          "vendor_count",
+          "model_count"
+        ],
+        "type": "object"
+      },
+      "ResponseCachePolicy": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "mode": {
+            "type": "string",
+            "enum": [
+              "exact",
+              "semantic"
+            ]
+          },
+          "scope": {
+            "type": "string",
+            "enum": [
+              "key",
+              "project",
+              "route"
+            ],
+            "default": "key"
+          },
+          "ttl_seconds": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 604800,
+            "default": 3600
+          },
+          "max_entry_bytes": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 16777216,
+            "default": 1048576
+          },
+          "streaming": {
+            "type": "string",
+            "enum": [
+              "replay",
+              "bypass"
+            ],
+            "default": "replay"
+          },
+          "operations": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "generation",
+                "embeddings",
+                "rerank",
+                "moderation"
+              ]
+            },
+            "uniqueItems": true
+          },
+          "count_hits_against": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "requests",
+                "tokens",
+                "budgets"
+              ]
+            },
+            "uniqueItems": true
+          },
+          "embedding_route": {
+            "type": "string",
+            "maxLength": 100
+          },
+          "similarity_threshold": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "maximum": 1
+          },
+          "max_candidates": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 32
+          },
+          "allow_unsealed_vectors": {
+            "type": "boolean"
+          },
+          "allow_multiturn": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "mode"
+        ]
+      },
+      "RetrievalBindingFields": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "text": {
+            "type": "string",
+            "pattern": "^[A-Za-z_][A-Za-z0-9_]*(/[A-Za-z_][A-Za-z0-9_]*)*$"
+          },
+          "id": {
+            "type": "string",
+            "pattern": "^[A-Za-z_][A-Za-z0-9_]*(/[A-Za-z_][A-Za-z0-9_]*)*$"
+          },
+          "title": {
+            "type": "string",
+            "pattern": "^[A-Za-z_][A-Za-z0-9_]*(/[A-Za-z_][A-Za-z0-9_]*)*$"
+          },
+          "url": {
+            "type": "string",
+            "pattern": "^[A-Za-z_][A-Za-z0-9_]*(/[A-Za-z_][A-Za-z0-9_]*)*$"
+          },
+          "search": {
+            "type": "array",
+            "maxItems": 32,
+            "items": {
+              "type": "string"
+            }
+          },
+          "metadata": {
+            "type": "object",
+            "maxProperties": 64,
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Explicit logical metadata keys mapped to native backend fields. Requests cannot use unmapped fields."
+          }
+        }
+      },
+      "RetryRule": {
+        "additionalProperties": false,
+        "properties": {
+          "max_retries": {
+            "maximum": 10,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "base_backoff_ms": {
+            "format": "int64",
+            "maximum": 60000,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "max_backoff_ms": {
+            "format": "int64",
+            "maximum": 60000,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "respect_retry_after": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "max_retries",
+          "base_backoff_ms",
+          "max_backoff_ms",
+          "respect_retry_after"
+        ],
+        "type": "object"
+      },
+      "RouteAffinity": {
+        "additionalProperties": false,
+        "description": "Keeps requests that carry the same session key on the same target and slot while it stays eligible, by hashing the key into the rendezvous seed.",
+        "properties": {
+          "source": {
+            "enum": [
+              "label",
+              "cache_key"
+            ],
+            "type": "string"
+          },
+          "label": {
+            "description": "Attribution label carrying the session key when source is label.",
+            "pattern": "^[A-Za-z][A-Za-z0-9_.-]{0,31}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source"
+        ],
+        "type": "object"
+      },
+      "RouteContextWindowPreview": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "Context sizing for a supplied generation request. Counts are planning estimates, not billed usage. Use the decision's context_length, estimated_input_tokens, requested_output_tokens and estimate_provenance alongside this object.",
+        "properties": {
+          "input_breakdown": {
+            "description": "Input tokens by category, summing to estimated_input_tokens. Null for a caller-supplied estimate.",
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/RouteInputTokenBreakdown"
+              }
+            ]
+          },
+          "retained_context_unknown": {
+            "type": "boolean",
+            "description": "The request references provider-held or opaque context not included in the inline estimate."
+          },
+          "remaining_tokens": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Model context length less estimated input and any output bound used by the preview, per completion. Negative means over the window. Null if the limit, input or retained context is unknown."
+          }
+        },
+        "required": [
+          "input_breakdown",
+          "retained_context_unknown",
+          "remaining_tokens"
+        ]
+      },
+      "RouteFallback": {
+        "additionalProperties": false,
+        "properties": {
+          "route": {
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}$",
+            "type": "string"
+          },
+          "on": {
+            "items": {
+              "$ref": "#/components/schemas/FallbackCondition"
+            },
+            "minItems": 1,
+            "type": "array",
+            "uniqueItems": true
+          }
+        },
+        "required": [
+          "route",
+          "on"
+        ],
+        "type": "object"
+      },
+      "RouteFidelity": {
+        "additionalProperties": false,
+        "description": "Route fidelity declaration. An omitted or null declaration, and an object without a mode, declare a strict route; nothing is inherited from an earlier draft or revision. Every stored draft, revision and exported route states its mode.",
+        "properties": {
+          "mode": {
+            "default": "strict",
+            "description": "Strict preserves execution, observation, permitted continuation and effects relative to the selected target's native invocation. Transformed permits changing an invocation or its observed result, such as translating between dialects or redacting content. Native identity and qualified interaction are per-plan classes.",
+            "enum": [
+              "strict",
+              "transformed"
+            ],
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "RouteGroups": {
+        "type": "object",
+        "maxProperties": 64,
+        "propertyNames": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}$",
+          "maxLength": 128
+        },
+        "additionalProperties": {
+          "type": "array",
+          "maxItems": 100,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}$",
+            "maxLength": 128
+          }
+        },
+        "description": "Project-local named sets of ordinary or subscription route slugs. Empty groups grant no routes. Unknown slugs may be declared ahead of route creation; project isolation still applies."
+      },
+      "RouteInputTokenBreakdown": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "Counts for the prompt checked against the window. For batched completions, this is the largest prompt. Unclassified includes framing and counted material outside the named categories.",
+        "properties": {
+          "instructions": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "conversation": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "tool_schemas": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "tool_calls_results": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "media": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "unclassified": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "instructions",
+          "conversation",
+          "tool_schemas",
+          "tool_calls_results",
+          "media",
+          "unclassified"
+        ]
+      },
+      "RouteRetry": {
+        "additionalProperties": {
+          "$ref": "#/components/schemas/RetryRule"
+        },
+        "description": "Same-target retries per retryable failure class, with full-jitter exponential backoff. Retries consume the attempt budget and the overall deadline and never follow commitment or an ambiguous creation.",
+        "propertyNames": {
+          "enum": [
+            "connect",
+            "timeout",
+            "rate_limit",
+            "upstream_server"
+          ]
+        },
+        "type": "object"
+      },
+      "RouteSelector": {
+        "additionalProperties": false,
+        "description": "The first selector whose predicate matches chooses the targets carrying any of its tags, or delegates the request to another route.",
+        "properties": {
+          "id": {
+            "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
+            "type": "string"
+          },
+          "when": {
+            "$ref": "#/components/schemas/SelectorPredicate"
+          },
+          "tags": {
+            "items": {
+              "pattern": "^[a-z0-9][a-z0-9_-]{0,31}$",
+              "type": "string"
+            },
+            "maxItems": 8,
+            "type": "array",
+            "uniqueItems": true
+          },
+          "route": {
+            "description": "Delegates matching requests to this route instead of choosing tags.",
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "when"
         ],
         "type": "object"
       },
@@ -1239,86 +3663,6 @@
           }
         },
         "type": "object"
-      },
-      "RouteContextWindowPreview": {
-        "type": "object",
-        "additionalProperties": false,
-        "description": "Context sizing for a supplied generation request. Counts are planning estimates, not billed usage. Use the decision's context_length, estimated_input_tokens, requested_output_tokens and estimate_provenance alongside this object.",
-        "properties": {
-          "input_breakdown": {
-            "description": "Input tokens by category, summing to estimated_input_tokens. Null for a caller-supplied estimate.",
-            "oneOf": [
-              {
-                "type": "null"
-              },
-              {
-                "$ref": "#/components/schemas/RouteInputTokenBreakdown"
-              }
-            ]
-          },
-          "retained_context_unknown": {
-            "type": "boolean",
-            "description": "The request references provider-held or opaque context not included in the inline estimate."
-          },
-          "remaining_tokens": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "format": "int64",
-            "description": "Model context length less estimated input and any output bound used by the preview, per completion. Negative means over the window. Null if the limit, input or retained context is unknown."
-          }
-        },
-        "required": [
-          "input_breakdown",
-          "retained_context_unknown",
-          "remaining_tokens"
-        ]
-      },
-      "RouteInputTokenBreakdown": {
-        "type": "object",
-        "additionalProperties": false,
-        "description": "Counts for the prompt checked against the window. For batched completions, this is the largest prompt. Unclassified includes framing and counted material outside the named categories.",
-        "properties": {
-          "instructions": {
-            "type": "integer",
-            "format": "int64",
-            "minimum": 0
-          },
-          "conversation": {
-            "type": "integer",
-            "format": "int64",
-            "minimum": 0
-          },
-          "tool_schemas": {
-            "type": "integer",
-            "format": "int64",
-            "minimum": 0
-          },
-          "tool_calls_results": {
-            "type": "integer",
-            "format": "int64",
-            "minimum": 0
-          },
-          "media": {
-            "type": "integer",
-            "format": "int64",
-            "minimum": 0
-          },
-          "unclassified": {
-            "type": "integer",
-            "format": "int64",
-            "minimum": 0
-          }
-        },
-        "required": [
-          "instructions",
-          "conversation",
-          "tool_schemas",
-          "tool_calls_results",
-          "media",
-          "unclassified"
-        ]
       },
       "RoutingDecision": {
         "properties": {
@@ -1978,809 +4322,6 @@
         ],
         "type": "object"
       },
-      "SharedTokenQuota": {
-        "additionalProperties": false,
-        "properties": {
-          "group": {
-            "description": "Name of the shared token quota group within the connection project. Connections in the same project using the same name share one counter.",
-            "maxLength": 64,
-            "minLength": 1,
-            "type": "string"
-          },
-          "model": {
-            "description": "Deployment model on this connection that joins the group.",
-            "minLength": 1,
-            "type": "string"
-          },
-          "tokens_per_minute": {
-            "description": "Total tokens per minute every member connection shares. Every member of a group declares the same ceiling.",
-            "format": "int64",
-            "minimum": 1,
-            "type": "integer"
-          }
-        },
-        "required": [
-          "group",
-          "model",
-          "tokens_per_minute"
-        ],
-        "type": "object"
-      },
-      "SessionResponse": {
-        "properties": {
-          "csrf_token": {
-            "type": "string"
-          },
-          "operations": {
-            "description": "The management operations the signed-in member may perform now; the console shows only what the server would admit.",
-            "items": {
-              "$ref": "#/components/schemas/ManagementOperation"
-            },
-            "type": "array"
-          },
-          "user": {
-            "$ref": "#/components/schemas/UserResponse"
-          },
-          "session_id": {
-            "type": "string",
-            "format": "uuid",
-            "description": "Public session identifier for session-scoped console preferences; conveys no authentication proof."
-          }
-        },
-        "required": [
-          "user",
-          "csrf_token",
-          "operations"
-        ],
-        "type": "object"
-      },
-      "Surface": {
-        "enum": [
-          "openai",
-          "anthropic",
-          "gemini",
-          "bedrock",
-          "native"
-        ],
-        "type": "string"
-      },
-      "TransportMode": {
-        "enum": [
-          "unary",
-          "streaming",
-          "async",
-          "realtime",
-          "webrtc"
-        ],
-        "type": "string"
-      },
-      "MCPExecutablePermitRequest": {
-        "additionalProperties": false,
-        "properties": {
-          "acknowledge_risk": {
-            "description": "Must be true: the owner acknowledges that a native MCP executable runs with the operating system privileges of OLP's processes, outside confinement, and can reach anything they can.",
-            "type": "boolean"
-          },
-          "digest": {
-            "description": "Digest of the executable the owner reviewed. OLP refuses the permission if the executable has changed since.",
-            "pattern": "^[0-9a-f]{64}$",
-            "type": "string"
-          }
-        },
-        "required": [
-          "digest",
-          "acknowledge_risk"
-        ],
-        "type": "object"
-      },
-      "UpdateProjectRequest": {
-        "properties": {
-          "name": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "name"
-        ],
-        "type": "object"
-      },
-      "UserDetailResponse": {
-        "properties": {
-          "access_scope": {
-            "enum": [
-              "global",
-              "assigned"
-            ],
-            "type": "string"
-          },
-          "active": {
-            "type": "boolean"
-          },
-          "created_at": {
-            "format": "date-time",
-            "type": "string"
-          },
-          "display_name": {
-            "type": "string"
-          },
-          "email": {
-            "type": "string"
-          },
-          "etag": {
-            "format": "uuid",
-            "type": "string"
-          },
-          "id": {
-            "format": "uuid",
-            "type": "string"
-          },
-          "projects": {
-            "description": "Projects the user may reach, with the membership role in each. Present only on the profile response.",
-            "items": {
-              "$ref": "#/components/schemas/ProjectMembershipItem"
-            },
-            "type": "array"
-          },
-          "role": {
-            "type": "string"
-          },
-          "updated_at": {
-            "format": "date-time",
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "email",
-          "display_name",
-          "role",
-          "access_scope",
-          "active",
-          "etag",
-          "created_at",
-          "updated_at"
-        ],
-        "type": "object"
-      },
-      "UserResponse": {
-        "properties": {
-          "access_scope": {
-            "enum": [
-              "global",
-              "assigned"
-            ],
-            "type": "string"
-          },
-          "display_name": {
-            "type": "string"
-          },
-          "email": {
-            "type": "string"
-          },
-          "id": {
-            "format": "uuid",
-            "type": "string"
-          },
-          "role": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "email",
-          "display_name",
-          "role",
-          "access_scope"
-        ],
-        "type": "object"
-      },
-      "RouteFidelity": {
-        "additionalProperties": false,
-        "description": "Route fidelity declaration. An omitted or null declaration, and an object without a mode, declare a strict route; nothing is inherited from an earlier draft or revision. Every stored draft, revision and exported route states its mode.",
-        "properties": {
-          "mode": {
-            "default": "strict",
-            "description": "Strict preserves execution, observation, permitted continuation and effects relative to the selected target's native invocation. Transformed permits changing an invocation or its observed result, such as translating between dialects or redacting content. Native identity and qualified interaction are per-plan classes.",
-            "enum": [
-              "strict",
-              "transformed"
-            ],
-            "type": "string"
-          }
-        },
-        "type": "object"
-      },
-      "InspectedEffectiveRequest": {
-        "type": "object",
-        "additionalProperties": false,
-        "properties": {
-          "fields": {
-            "type": "array",
-            "maxItems": 128,
-            "items": {
-              "$ref": "#/components/schemas/InspectedRequestField"
-            }
-          },
-          "structure": {
-            "type": "array",
-            "maxItems": 64,
-            "items": {
-              "$ref": "#/components/schemas/InspectedTurn"
-            },
-            "description": "Ordered role/scope and block kinds from the prepared request. No content, tool names, IDs, schema keys or opaque state."
-          },
-          "omitted_turns": {
-            "type": "integer",
-            "minimum": 0
-          },
-          "redacted_native_fields": {
-            "type": "integer",
-            "minimum": 0
-          }
-        },
-        "required": [
-          "fields",
-          "structure",
-          "omitted_turns",
-          "redacted_native_fields"
-        ]
-      },
-      "InspectedTurn": {
-        "type": "object",
-        "additionalProperties": false,
-        "properties": {
-          "scope": {
-            "type": "string",
-            "enum": [
-              "system",
-              "instructions",
-              "system_instruction",
-              "messages",
-              "input",
-              "contents"
-            ]
-          },
-          "index": {
-            "type": "integer",
-            "minimum": 0
-          },
-          "role": {
-            "type": "string",
-            "enum": [
-              "system",
-              "developer",
-              "user",
-              "assistant",
-              "tool",
-              "model",
-              "function",
-              "instruction",
-              "unspecified",
-              "other"
-            ]
-          },
-          "parts": {
-            "type": "array",
-            "maxItems": 16,
-            "items": {
-              "$ref": "#/components/schemas/InspectedPart"
-            }
-          },
-          "omitted_parts": {
-            "type": "integer",
-            "minimum": 0
-          }
-        },
-        "required": [
-          "scope",
-          "index",
-          "role",
-          "parts",
-          "omitted_parts"
-        ]
-      },
-      "InspectedPart": {
-        "type": "object",
-        "additionalProperties": false,
-        "properties": {
-          "kind": {
-            "type": "string",
-            "enum": [
-              "text",
-              "image",
-              "audio",
-              "video",
-              "media",
-              "document",
-              "tool_call",
-              "tool_result",
-              "reasoning",
-              "refusal",
-              "null",
-              "opaque"
-            ]
-          },
-          "call_ordinal": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 32,
-            "description": "Content-free ordinal linking a result to a preceding call ID when that relationship is explicit."
-          }
-        },
-        "required": [
-          "kind"
-        ]
-      },
-      "InspectedRequestField": {
-        "type": "object",
-        "additionalProperties": false,
-        "properties": {
-          "field": {
-            "type": "string"
-          },
-          "kind": {
-            "type": "string",
-            "enum": [
-              "absent",
-              "null",
-              "boolean",
-              "number",
-              "string",
-              "array",
-              "object"
-            ]
-          },
-          "origin": {
-            "type": "string"
-          },
-          "redacted": {
-            "type": "boolean"
-          },
-          "empty": {
-            "type": "boolean",
-            "description": "For present strings/arrays/objects only; distinguishes an empty value without exposing its contents."
-          },
-          "value_json": {
-            "type": "string",
-            "description": "Exact original JSON spelling of an allowlisted scalar setting. Kept as text so JSON clients cannot round integers or erase numeric precision. Omitted for redacted content.",
-            "maxLength": 256
-          }
-        },
-        "required": [
-          "field",
-          "kind",
-          "origin",
-          "redacted"
-        ],
-        "description": "Only allowlisted scalar controls expose values. Content, tools/schemas, identifiers and opaque state remain redacted; unknown property names are not returned."
-      },
-      "InteractionDisposition": {
-        "type": "object",
-        "additionalProperties": false,
-        "properties": {
-          "disposition": {
-            "type": "string"
-          },
-          "evidence": {
-            "type": "string"
-          },
-          "field": {
-            "type": "string"
-          },
-          "rule": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "field",
-          "disposition",
-          "rule",
-          "evidence"
-        ]
-      },
-      "InteractionIncompatibility": {
-        "type": "object",
-        "additionalProperties": false,
-        "properties": {
-          "code": {
-            "type": "string"
-          },
-          "field": {
-            "type": "string"
-          },
-          "message": {
-            "type": "string"
-          },
-          "requirement": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "code",
-          "requirement",
-          "message"
-        ],
-        "description": "Stable safe incompatibility or local policy outcome; never contains prompts, tool arguments, native state or credential values."
-      },
-      "InteractionInspection": {
-        "type": "object",
-        "additionalProperties": false,
-        "properties": {
-          "class": {
-            "type": "string"
-          },
-          "dispositions": {
-            "type": "array",
-            "maxItems": 64,
-            "items": {
-              "$ref": "#/components/schemas/InteractionDisposition"
-            }
-          },
-          "effective_request": {
-            "$ref": "#/components/schemas/InspectedEffectiveRequest"
-          },
-          "egress_dialect": {
-            "type": "string"
-          },
-          "evidence": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "fidelity": {
-            "type": "string",
-            "enum": [
-              "strict",
-              "transformed"
-            ]
-          },
-          "ingress_dialect": {
-            "type": "string"
-          },
-          "obligations": {
-            "$ref": "#/components/schemas/InteractionObligations"
-          },
-          "operation": {
-            "type": "string"
-          },
-          "profile_id": {
-            "type": "string"
-          },
-          "profile_revision": {
-            "type": "string"
-          },
-          "return_dialect": {
-            "type": "string"
-          },
-          "semantic_context": {
-            "type": "array",
-            "maxItems": 32,
-            "items": {
-              "$ref": "#/components/schemas/InspectedRequestField"
-            }
-          },
-          "status": {
-            "type": "string",
-            "enum": [
-              "not_inspected",
-              "not_evaluated",
-              "incompatible",
-              "transformed",
-              "admitted"
-            ]
-          },
-          "representation": {
-            "type": "string",
-            "enum": [
-              "oif"
-            ]
-          },
-          "serving": {
-            "$ref": "#/components/schemas/InspectedServingIdentity"
-          },
-          "omitted_dispositions": {
-            "type": "integer",
-            "minimum": 0,
-            "description": "Count collapsed by safe-pointer redaction or omitted by the 64-entry display bound. The execution planner retains its complete receipt."
-          }
-        },
-        "required": [
-          "status",
-          "fidelity",
-          "evidence"
-        ],
-        "description": "Safe result from the same interaction planner used by strict execution. Admission describes semantic/policy preparation; outer eligibility also applies current authority, routing constraints and attempt budgets. Tuple-only and transformed previews never claim strict qualification."
-      },
-      "InteractionObligations": {
-        "type": "object",
-        "additionalProperties": false,
-        "properties": {
-          "continuation": {
-            "type": "string"
-          },
-          "delivery": {
-            "type": "string"
-          },
-          "guard_results": {
-            "type": "boolean"
-          },
-          "lifetime": {
-            "type": "string"
-          },
-          "max_body_bytes": {
-            "type": "integer",
-            "minimum": 0
-          },
-          "max_event_bytes": {
-            "type": "integer",
-            "minimum": 0
-          },
-          "reject_ambiguous_failover": {
-            "type": "boolean"
-          },
-          "retry": {
-            "type": "string"
-          },
-          "submission": {
-            "type": "string"
-          },
-          "effects": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            },
-            "description": "Effect obligations such as inference, client_tool_call, resource_read and resource_mutation; no effect is executed by inspection."
-          },
-          "max_continuation_bytes": {
-            "type": "integer",
-            "minimum": 0,
-            "description": "Planner upper bound for retained native dependency and projected delivery; deployment limits may be tighter."
-          },
-          "actionability": {
-            "type": "string",
-            "description": "Declared dependency barrier before ordinary actionable client tool bytes."
-          }
-        },
-        "required": [
-          "delivery",
-          "lifetime",
-          "continuation",
-          "retry",
-          "max_body_bytes",
-          "max_event_bytes",
-          "reject_ambiguous_failover",
-          "guard_results",
-          "submission",
-          "effects"
-        ],
-        "description": "Planner upper bounds and client continuation obligations. Installed transport/body limits may be tighter; simulation does not run inference, tools or authentication exchanges."
-      },
-      "InspectedServingIdentity": {
-        "type": "object",
-        "additionalProperties": false,
-        "properties": {
-          "provider_revision_id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "model": {
-            "type": "string"
-          },
-          "principal_declared": {
-            "description": "A serving binding declares the upstream principal.",
-            "type": "boolean"
-          },
-          "principal_observed": {
-            "description": "Grant enrollment observed the upstream principal, which replaces any a binding declares.",
-            "type": "boolean"
-          },
-          "snapshot_declared": {
-            "type": "boolean"
-          },
-          "region_declared": {
-            "type": "boolean"
-          },
-          "resource_scope_declared": {
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "provider_revision_id",
-          "model",
-          "principal_declared",
-          "principal_observed",
-          "snapshot_declared",
-          "region_declared",
-          "resource_scope_declared"
-        ],
-        "description": "Selected model and immutable provider revision, with presence-only serving facts. Account/resource/snapshot strings are not exposed, and declarations do not establish empirical verification; an observed principal is the one grant enrollment reported."
-      },
-      "CodeAccountMaxConcurrency": {
-        "description": "Maximum simultaneous generations for this account across gateways, routes and API keys. Null means no account cap.",
-        "type": [
-          "integer",
-          "null"
-        ],
-        "format": "int32",
-        "minimum": 1,
-        "maximum": 2147483647
-      },
-      "ReferenceCatalog": {
-        "additionalProperties": false,
-        "description": "The signed reference catalog this release ships, verified at start-up.",
-        "properties": {
-          "api_version": {
-            "type": "string"
-          },
-          "key_id": {
-            "description": "Trusted key that verified the catalog.",
-            "type": "string"
-          },
-          "model_count": {
-            "format": "int32",
-            "type": "integer"
-          },
-          "published_at": {
-            "format": "date-time",
-            "type": "string"
-          },
-          "sha256": {
-            "description": "SHA-256 digest of the signed catalog document; facts taken from it are tagged catalog@<sha256>.",
-            "type": "string"
-          },
-          "vendor_count": {
-            "format": "int32",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "api_version",
-          "published_at",
-          "sha256",
-          "key_id",
-          "vendor_count",
-          "model_count"
-        ],
-        "type": "object"
-      },
-      "ModelLifecycle": {
-        "additionalProperties": false,
-        "description": "A model's deprecation and retirement as its vendor documents them in the reference catalog.",
-        "properties": {
-          "deprecated_at": {
-            "format": "date",
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "replacement": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "retires_at": {
-            "format": "date",
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "source": {
-            "description": "Vendor page that documents the dates.",
-            "type": "string"
-          }
-        },
-        "required": [
-          "deprecated_at",
-          "retires_at",
-          "replacement",
-          "source"
-        ],
-        "type": "object"
-      },
-      "AdmissionPriority": {
-        "description": "Admission class of a request. A saturated gateway dequeues critical, high, normal and low 8:4:2:1, and capacity shares divide provider quotas between them.",
-        "enum": [
-          "critical",
-          "high",
-          "normal",
-          "low"
-        ],
-        "type": "string"
-      },
-      "FallbackCondition": {
-        "description": "exhausted: every attempt failed with a retryable class. context_window, content_filter, rate_limit: the route ended on that failure class. budget: a supply-side spend cap removed or refused the route's targets.",
-        "enum": [
-          "exhausted",
-          "context_window",
-          "content_filter",
-          "rate_limit",
-          "budget"
-        ],
-        "type": "string"
-      },
-      "RouteFallback": {
-        "additionalProperties": false,
-        "properties": {
-          "route": {
-            "maxLength": 128,
-            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}$",
-            "type": "string"
-          },
-          "on": {
-            "items": {
-              "$ref": "#/components/schemas/FallbackCondition"
-            },
-            "minItems": 1,
-            "type": "array",
-            "uniqueItems": true
-          }
-        },
-        "required": [
-          "route",
-          "on"
-        ],
-        "type": "object"
-      },
-      "ClassifierPredicate": {
-        "additionalProperties": false,
-        "description": "Sends the request text to another OLP route and tests the label it returns: a classification route's top label, or a generation route's reply. The call is an accounted request with its own deadline; a failure falls through to the next selector.",
-        "properties": {
-          "route": {
-            "maxLength": 128,
-            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}$",
-            "type": "string"
-          },
-          "labels": {
-            "items": {
-              "maxLength": 64,
-              "type": "string"
-            },
-            "maxItems": 16,
-            "minItems": 1,
-            "type": "array",
-            "uniqueItems": true
-          },
-          "min_score": {
-            "maximum": 1,
-            "minimum": 0,
-            "type": [
-              "number",
-              "null"
-            ]
-          },
-          "timeout_ms": {
-            "format": "int64",
-            "maximum": 30000,
-            "minimum": 1,
-            "type": "integer"
-          }
-        },
-        "required": [
-          "route",
-          "labels",
-          "timeout_ms"
-        ],
-        "type": "object"
-      },
-      "PluginPredicate": {
-        "additionalProperties": false,
-        "description": "Runs the route_predicate hook of an approved, confined plugin over the request features. It can only narrow the candidate set.",
-        "properties": {
-          "digest": {
-            "description": "SHA-256 digest of an approved confined plugin exporting route_predicate",
-            "pattern": "^[0-9a-f]{64}$",
-            "type": "string"
-          }
-        },
-        "required": [
-          "digest"
-        ],
-        "type": "object"
-      },
       "SelectorPredicate": {
         "additionalProperties": false,
         "description": "Conjunction of request features the gateway computes during admission. Every stated condition must hold; attribution labels never take part.",
@@ -2891,105 +4432,74 @@
         },
         "type": "object"
       },
-      "RouteSelector": {
-        "additionalProperties": false,
-        "description": "The first selector whose predicate matches chooses the targets carrying any of its tags, or delegates the request to another route.",
+      "SessionResponse": {
         "properties": {
-          "id": {
-            "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
+          "csrf_token": {
             "type": "string"
           },
-          "when": {
-            "$ref": "#/components/schemas/SelectorPredicate"
-          },
-          "tags": {
+          "operations": {
+            "description": "The management operations the signed-in member may perform now; the console shows only what the server would admit.",
             "items": {
-              "pattern": "^[a-z0-9][a-z0-9_-]{0,31}$",
-              "type": "string"
+              "$ref": "#/components/schemas/ManagementOperation"
             },
-            "maxItems": 8,
-            "type": "array",
-            "uniqueItems": true
+            "type": "array"
           },
-          "route": {
-            "description": "Delegates matching requests to this route instead of choosing tags.",
-            "maxLength": 128,
-            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}$",
-            "type": "string"
+          "user": {
+            "$ref": "#/components/schemas/UserResponse"
+          },
+          "session_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Public session identifier for session-scoped console preferences; conveys no authentication proof."
           }
         },
         "required": [
-          "id",
-          "when"
+          "user",
+          "csrf_token",
+          "operations"
         ],
         "type": "object"
       },
-      "RetryRule": {
+      "ShadowTarget": {
+        "additionalProperties": false,
+        "description": "Mirrors the sampled share of requests to this target after admission. The caller's response never comes from it.",
+        "properties": {
+          "sample_rate": {
+            "exclusiveMinimum": 0,
+            "maximum": 1,
+            "type": "number"
+          }
+        },
+        "required": [
+          "sample_rate"
+        ],
+        "type": "object"
+      },
+      "SharedTokenQuota": {
         "additionalProperties": false,
         "properties": {
-          "max_retries": {
-            "maximum": 10,
+          "group": {
+            "description": "Name of the shared token quota group within the connection project. Connections in the same project using the same name share one counter.",
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          },
+          "model": {
+            "description": "Deployment model on this connection that joins the group.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "tokens_per_minute": {
+            "description": "Total tokens per minute every member connection shares. Every member of a group declares the same ceiling.",
+            "format": "int64",
             "minimum": 1,
             "type": "integer"
-          },
-          "base_backoff_ms": {
-            "format": "int64",
-            "maximum": 60000,
-            "minimum": 0,
-            "type": "integer"
-          },
-          "max_backoff_ms": {
-            "format": "int64",
-            "maximum": 60000,
-            "minimum": 0,
-            "type": "integer"
-          },
-          "respect_retry_after": {
-            "type": "boolean"
           }
         },
         "required": [
-          "max_retries",
-          "base_backoff_ms",
-          "max_backoff_ms",
-          "respect_retry_after"
-        ],
-        "type": "object"
-      },
-      "RouteRetry": {
-        "additionalProperties": {
-          "$ref": "#/components/schemas/RetryRule"
-        },
-        "description": "Same-target retries per retryable failure class, with full-jitter exponential backoff. Retries consume the attempt budget and the overall deadline and never follow commitment or an ambiguous creation.",
-        "propertyNames": {
-          "enum": [
-            "connect",
-            "timeout",
-            "rate_limit",
-            "upstream_server"
-          ]
-        },
-        "type": "object"
-      },
-      "RouteAffinity": {
-        "additionalProperties": false,
-        "description": "Keeps requests that carry the same session key on the same target and slot while it stays eligible, by hashing the key into the rendezvous seed.",
-        "properties": {
-          "source": {
-            "enum": [
-              "label",
-              "cache_key"
-            ],
-            "type": "string"
-          },
-          "label": {
-            "description": "Attribution label carrying the session key when source is label.",
-            "pattern": "^[A-Za-z][A-Za-z0-9_.-]{0,31}$",
-            "type": "string"
-          }
-        },
-        "required": [
-          "source"
+          "group",
+          "model",
+          "tokens_per_minute"
         ],
         "type": "object"
       },
@@ -3014,738 +4524,28 @@
         },
         "type": "object"
       },
-      "ShadowTarget": {
-        "additionalProperties": false,
-        "description": "Mirrors the sampled share of requests to this target after admission. The caller's response never comes from it.",
-        "properties": {
-          "sample_rate": {
-            "exclusiveMinimum": 0,
-            "maximum": 1,
-            "type": "number"
-          }
-        },
-        "required": [
-          "sample_rate"
-        ],
-        "type": "object"
-      },
-      "PriorityShares": {
-        "additionalProperties": false,
-        "description": "Percentages of the quota each admission class may hold once usage passes saturation_percent; they sum to 100.",
-        "properties": {
-          "critical": {
-            "format": "int64",
-            "maximum": 100,
-            "minimum": 0,
-            "type": "integer"
-          },
-          "high": {
-            "format": "int64",
-            "maximum": 100,
-            "minimum": 0,
-            "type": "integer"
-          },
-          "normal": {
-            "format": "int64",
-            "maximum": 100,
-            "minimum": 0,
-            "type": "integer"
-          },
-          "low": {
-            "format": "int64",
-            "maximum": 100,
-            "minimum": 0,
-            "type": "integer"
-          }
-        },
-        "required": [
-          "critical",
-          "high",
-          "normal",
-          "low"
-        ],
-        "type": "object"
-      },
-      "HealthProbe": {
-        "additionalProperties": false,
-        "description": "Opts the connection into active health probes: bounded synthetic requests accounted to the installation.",
-        "properties": {
-          "interval_seconds": {
-            "format": "int64",
-            "maximum": 86400,
-            "minimum": 60,
-            "type": "integer"
-          }
-        },
-        "required": [
-          "interval_seconds"
-        ],
-        "type": "object"
-      },
-      "EndUserLimits": {
-        "type": "object",
-        "additionalProperties": false,
-        "description": "A complete limit set. Null or omitted dimensions are unlimited.",
-        "properties": {
-          "requests_per_minute": {
-            "format": "int32",
-            "minimum": 0,
-            "type": [
-              "integer",
-              "null"
-            ]
-          },
-          "tokens_per_minute": {
-            "format": "int64",
-            "minimum": 0,
-            "type": [
-              "integer",
-              "null"
-            ]
-          },
-          "max_concurrency": {
-            "format": "int32",
-            "minimum": 0,
-            "type": [
-              "integer",
-              "null"
-            ]
-          },
-          "daily_cost_limit": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "monthly_cost_limit": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "weekly_cost_limit": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Optional ISO-Monday weekly cost ceiling. Independent of daily and monthly ceilings; unknown accrued spend fails closed."
-          },
-          "cost_basis": {
-            "type": "string",
-            "enum": [
-              "cost",
-              "charge"
-            ],
-            "description": "Which amount the budget enforces: provider cost (default) or consumer charge."
-          }
-        }
-      },
-      "EndUserPolicy": {
+      "StartMCPGrantEnrollmentRequest": {
         "type": "object",
         "additionalProperties": false,
         "properties": {
-          "defaults": {
-            "$ref": "#/components/schemas/EndUserLimits"
-          },
-          "overrides": {
-            "type": "object",
-            "maxProperties": 256,
-            "propertyNames": {
-              "pattern": "^[0-9a-f]{64}$"
-            },
-            "additionalProperties": {
-              "$ref": "#/components/schemas/EndUserLimits"
-            },
-            "description": "Project-scoped digests. Each entry replaces the complete default limit set at this boundary; policies at other boundaries still apply."
-          },
-          "blocked": {
-            "type": "array",
-            "maxItems": 256,
-            "uniqueItems": true,
-            "items": {
-              "type": "string",
-              "pattern": "^[0-9a-f]{64}$"
-            }
-          },
-          "limit_template": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}$",
-            "description": "Project limit-template name. Every non-null template dimension is a ceiling; inline limits may only tighten it. Updates propagate at authority refresh. Null detaches the reference."
-          }
-        }
-      },
-      "AttributionPolicy": {
-        "type": "object",
-        "additionalProperties": false,
-        "description": "Required labels accumulate across key and project boundaries. Pinned defaults fill omitted labels and cannot be overridden. Conflicting pins fail closed. At most four distinct required or pinned keys.",
-        "properties": {
-          "required_attribution_keys": {
-            "type": "array",
-            "maxItems": 4,
-            "uniqueItems": true,
-            "items": {
-              "type": "string",
-              "pattern": "^[A-Za-z][A-Za-z0-9_.-]{0,31}$"
-            }
-          },
-          "attribution_defaults": {
-            "type": "object",
-            "maxProperties": 4,
-            "propertyNames": {
-              "type": "string",
-              "pattern": "^[A-Za-z][A-Za-z0-9_.-]{0,31}$"
-            },
-            "additionalProperties": {
-              "type": "string",
-              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$"
-            }
-          }
-        }
-      },
-      "RouteGroups": {
-        "type": "object",
-        "maxProperties": 64,
-        "propertyNames": {
-          "type": "string",
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}$",
-          "maxLength": 128
-        },
-        "additionalProperties": {
-          "type": "array",
-          "maxItems": 100,
-          "uniqueItems": true,
-          "items": {
-            "type": "string",
-            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}$",
-            "maxLength": 128
-          }
-        },
-        "description": "Project-local named sets of ordinary or subscription route slugs. Empty groups grant no routes. Unknown slugs may be declared ahead of route creation; project isolation still applies."
-      },
-      "BudgetPolicy": {
-        "type": "object",
-        "additionalProperties": false,
-        "description": "Aggregate inference cost caps. Each configured boundary applies independently. Omitted or null dimensions are unlimited.",
-        "properties": {
-          "daily_cost_limit": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "monthly_cost_limit": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "weekly_cost_limit": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Optional ISO-Monday weekly cost ceiling. Independent of daily and monthly ceilings; unknown accrued spend fails closed."
-          },
-          "cost_basis": {
-            "type": "string",
-            "enum": [
-              "cost",
-              "charge"
-            ],
-            "description": "Which amount the budget enforces: provider cost (default) or consumer charge."
-          }
-        }
-      },
-      "AggregateBudgetUsage": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": [
-          "daily",
-          "monthly",
-          "unpriced_attempts"
-        ],
-        "properties": {
-          "daily": {
-            "type": "object",
-            "additionalProperties": false,
-            "required": [
-              "accrued",
-              "window_ends_at"
-            ],
-            "properties": {
-              "accrued": {
-                "type": "string"
-              },
-              "window_ends_at": {
-                "type": "string",
-                "format": "date-time"
-              }
-            }
-          },
-          "monthly": {
-            "type": "object",
-            "additionalProperties": false,
-            "required": [
-              "accrued",
-              "window_ends_at"
-            ],
-            "properties": {
-              "accrued": {
-                "type": "string"
-              },
-              "window_ends_at": {
-                "type": "string",
-                "format": "date-time"
-              }
-            }
-          },
-          "unpriced_attempts": {
-            "type": "integer",
-            "minimum": 0
-          },
-          "weekly": {
-            "type": "object",
-            "additionalProperties": false,
-            "required": [
-              "accrued",
-              "window_ends_at"
-            ],
-            "properties": {
-              "accrued": {
-                "type": "string"
-              },
-              "window_ends_at": {
-                "type": "string",
-                "format": "date-time"
-              }
-            }
-          },
-          "cost_basis": {
-            "type": "string",
-            "enum": [
-              "cost",
-              "charge"
-            ],
-            "description": "The measure accrued expresses."
-          },
-          "uncharged_attempts": {
-            "type": "integer",
-            "format": "int64",
-            "minimum": 0,
-            "description": "Billable attempts in the month whose charge could not be computed."
-          }
-        }
-      },
-      "AggregateBudget": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": [
-          "policy",
-          "etag",
-          "usage"
-        ],
-        "properties": {
-          "policy": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/BudgetPolicy"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "etag": {
+          "api_key_id": {
             "type": "string",
             "format": "uuid"
-          },
-          "usage": {
-            "$ref": "#/components/schemas/AggregateBudgetUsage"
-          }
-        }
-      },
-      "LimitTemplates": {
-        "type": "object",
-        "maxProperties": 64,
-        "propertyNames": {
-          "type": "string",
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}$"
-        },
-        "additionalProperties": {
-          "$ref": "#/components/schemas/EndUserLimits"
-        },
-        "description": "Project-scoped policy ceilings; each referencing boundary keeps separate counters. Empty limits add no ceilings. Referenced templates cannot be removed."
-      },
-      "AttributionBudgets": {
-        "type": "object",
-        "maxProperties": 64,
-        "propertyNames": {
-          "pattern": "^[A-Za-z][A-Za-z0-9_.-]{0,31}$"
-        },
-        "additionalProperties": {
-          "type": "object",
-          "minProperties": 1,
-          "maxProperties": 64,
-          "propertyNames": {
-            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$"
-          },
-          "additionalProperties": {
-            "$ref": "#/components/schemas/BudgetPolicy"
-          }
-        },
-        "description": "At most 64 project label/value pairs in total, each with at least one positive day/week/month cap. Caps apply to resolved labels across all keys and system work carrying those labels. Unpinned caller-selected labels are allocation controls; pin or require labels to prevent omission or reassignment. Removing/readding caps preserves current-window spend."
-      },
-      "MFAChallenge": {
-        "type": "object",
-        "additionalProperties": false,
-        "properties": {
-          "challenge": {
-            "type": "string"
-          },
-          "expires_at": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "methods": {
-            "type": "array",
-            "items": {
-              "type": "string",
-              "enum": [
-                "totp",
-                "webauthn",
-                "recovery"
-              ]
-            }
-          },
-          "enrollment_required": {
-            "type": "boolean"
-          },
-          "public_key": {
-            "type": [
-              "object",
-              "null"
-            ],
-            "additionalProperties": true
-          },
-          "webauthn_available": {
-            "type": "boolean",
-            "description": "Whether the configured public origin supports a DNS WebAuthn relying-party ID and a secure browser context. HTTPS is required outside localhost development."
           }
         },
         "required": [
-          "challenge",
-          "expires_at",
-          "methods",
-          "enrollment_required",
-          "public_key"
+          "api_key_id"
         ]
       },
-      "ExternalCredentialReference": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": [
-          "store",
-          "secret_id",
-          "version"
+      "Surface": {
+        "enum": [
+          "openai",
+          "anthropic",
+          "gemini",
+          "bedrock",
+          "native"
         ],
-        "properties": {
-          "store": {
-            "type": "string",
-            "enum": [
-              "aws",
-              "gcp",
-              "azure",
-              "vault"
-            ]
-          },
-          "secret_id": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 2048
-          },
-          "version": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 128
-          },
-          "region": {
-            "type": "string",
-            "maxLength": 100
-          },
-          "field": {
-            "type": "string",
-            "maxLength": 128
-          }
-        },
-        "description": "Immutable store version. Aliases such as latest/AWSCURRENT are refused. Authentication uses process workload identity; references contain no credential values."
-      },
-      "GuardrailEvidence": {
-        "type": "object",
-        "additionalProperties": false,
-        "properties": {
-          "guardrail_id": {
-            "type": "string"
-          },
-          "revision": {
-            "type": "string"
-          },
-          "phase": {
-            "type": "string",
-            "enum": [
-              "input",
-              "input_parallel",
-              "output",
-              "output_stream"
-            ]
-          },
-          "action": {
-            "type": "string",
-            "enum": [
-              "block",
-              "redact",
-              "mask",
-              "annotate"
-            ]
-          },
-          "outcome": {
-            "type": "string",
-            "enum": [
-              "passed",
-              "blocked",
-              "redacted",
-              "masked",
-              "annotated",
-              "monitored",
-              "failed_open",
-              "failed_closed",
-              "skipped"
-            ]
-          },
-          "categories": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            },
-            "maxItems": 32
-          },
-          "latency_ms": {
-            "type": "integer",
-            "format": "int64",
-            "minimum": 0
-          }
-        },
-        "required": [
-          "guardrail_id",
-          "revision",
-          "phase",
-          "action",
-          "outcome",
-          "latency_ms"
-        ]
-      },
-      "ResponseCachePolicy": {
-        "type": "object",
-        "additionalProperties": false,
-        "properties": {
-          "mode": {
-            "type": "string",
-            "enum": [
-              "exact",
-              "semantic"
-            ]
-          },
-          "scope": {
-            "type": "string",
-            "enum": [
-              "key",
-              "project",
-              "route"
-            ],
-            "default": "key"
-          },
-          "ttl_seconds": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 604800,
-            "default": 3600
-          },
-          "max_entry_bytes": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 16777216,
-            "default": 1048576
-          },
-          "streaming": {
-            "type": "string",
-            "enum": [
-              "replay",
-              "bypass"
-            ],
-            "default": "replay"
-          },
-          "operations": {
-            "type": "array",
-            "items": {
-              "type": "string",
-              "enum": [
-                "generation",
-                "embeddings",
-                "rerank",
-                "moderation"
-              ]
-            },
-            "uniqueItems": true
-          },
-          "count_hits_against": {
-            "type": "array",
-            "items": {
-              "type": "string",
-              "enum": [
-                "requests",
-                "tokens",
-                "budgets"
-              ]
-            },
-            "uniqueItems": true
-          },
-          "embedding_route": {
-            "type": "string",
-            "maxLength": 100
-          },
-          "similarity_threshold": {
-            "type": "number",
-            "exclusiveMinimum": 0,
-            "maximum": 1
-          },
-          "max_candidates": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 32
-          },
-          "allow_unsealed_vectors": {
-            "type": "boolean"
-          },
-          "allow_multiturn": {
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "mode"
-        ]
-      },
-      "PromptCachePolicy": {
-        "type": "object",
-        "additionalProperties": false,
-        "properties": {
-          "positions": {
-            "type": "array",
-            "items": {
-              "type": "string",
-              "enum": [
-                "system",
-                "tools",
-                "last_user"
-              ]
-            },
-            "uniqueItems": true
-          },
-          "ttl": {
-            "type": "string",
-            "enum": [
-              "5m",
-              "1h"
-            ],
-            "default": "5m"
-          },
-          "key_source": {
-            "type": "string",
-            "enum": [
-              "key",
-              "session"
-            ],
-            "default": "key"
-          },
-          "session_label": {
-            "type": "string",
-            "maxLength": 32
-          }
-        },
-        "required": []
-      },
-      "CodeResearchTools": {
-        "type": [
-          "object",
-          "null"
-        ],
-        "additionalProperties": false,
-        "description": "Research subscription binding, frozen at publication. Requires an eligible Z.ai global account in the same project and pool; independent of inference models. Null disables research.",
-        "properties": {
-          "account_id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "services": {
-            "type": "array",
-            "minItems": 1,
-            "maxItems": 3,
-            "uniqueItems": true,
-            "items": {
-              "type": "string",
-              "enum": [
-                "search",
-                "reader",
-                "zread"
-              ]
-            }
-          }
-        },
-        "required": [
-          "account_id",
-          "services"
-        ]
-      },
-      "AgentToolPin": {
-        "type": "object",
-        "additionalProperties": false,
-        "properties": {
-          "server_id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "revision_id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "catalog_digest": {
-            "type": "string",
-            "pattern": "^[a-f0-9]{64}$"
-          },
-          "name": {
-            "type": "string"
-          },
-          "alias": {
-            "type": "string",
-            "pattern": "^t_[a-f0-9]{32}_[a-f0-9]{32}$"
-          },
-          "classification": {
-            "type": "string",
-            "enum": [
-              "read_only",
-              "approval_required"
-            ],
-            "description": "Operator classification of a published tool. Unclassified tools require approval."
-          }
-        },
-        "required": [
-          "server_id",
-          "revision_id",
-          "catalog_digest",
-          "name",
-          "alias"
-        ]
+        "type": "string"
       },
       "ToolsetDefinition": {
         "type": "object",
@@ -3763,507 +4563,132 @@
           "tools"
         ]
       },
-      "AgentDefinition": {
-        "type": "object",
-        "additionalProperties": false,
-        "properties": {
-          "protocol": {
-            "type": "string",
-            "enum": [
-              "a2a-1.0.0"
-            ]
-          },
-          "endpoint": {
-            "type": "string",
-            "format": "uri"
-          },
-          "card_digest": {
-            "type": "string",
-            "pattern": "^[a-f0-9]{64}$",
-            "description": "SHA-256 digest of the reviewed agent card. An OAuth agent's card must be publicly readable for publication and discovery. Task requests use the caller's grant."
-          },
-          "credential_id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "oauth": {
-            "$ref": "#/components/schemas/AgentOAuthConfiguration"
-          },
-          "toolset_revisions": {
-            "type": "array",
-            "items": {
-              "type": "string",
-              "format": "uuid"
-            },
-            "maxItems": 100
-          },
-          "route_revisions": {
-            "type": "array",
-            "items": {
-              "type": "string",
-              "format": "uuid"
-            },
-            "maxItems": 100
-          },
-          "pricing_revision_id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "max_cost": {
-            "type": "string",
-            "pattern": "^[0-9]{1,12}(\\.[0-9]{1,12})?$"
-          },
-          "message_price": {
-            "type": "string",
-            "pattern": "^[0-9]{1,12}(\\.[0-9]{1,12})?$"
-          },
-          "remote_work_bound_seconds": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 3600,
-            "description": "The agent's declared maximum duration for remote work on one task, in seconds. Required for budgeted calls and enforced by the agent."
-          },
-          "max_task_continuations": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 128,
-            "description": "Maximum observed continuations per task. Defaults to 32."
-          },
-          "task_deadline_seconds": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 3600,
-            "description": "Maximum gateway task duration in seconds. Defaults to 600."
-          }
-        },
-        "required": [
-          "protocol",
-          "endpoint",
-          "card_digest",
-          "toolset_revisions",
-          "route_revisions",
-          "pricing_revision_id",
-          "max_cost"
-        ]
-      },
-      "PromptDefinition": {
-        "type": "object",
-        "description": "Structured prompt with role-tagged messages and a strict string variable schema.",
-        "additionalProperties": false,
-        "properties": {
-          "messages": {
-            "type": "array",
-            "minItems": 1,
-            "maxItems": 256,
-            "items": {
-              "$ref": "#/components/schemas/PromptMessage"
-            }
-          },
-          "variable_schema": {
-            "$ref": "#/components/schemas/PromptVariableSchema"
-          },
-          "default_parameters": {
-            "$ref": "#/components/schemas/PromptDefaultParameters"
-          }
-        },
-        "required": [
-          "messages",
-          "variable_schema"
-        ]
-      },
-      "GenerationDialect": {
-        "type": "string",
+      "TransportMode": {
         "enum": [
-          "openai-chat",
-          "openai-responses",
-          "anthropic-messages",
-          "gemini-generate-content",
-          "bedrock-converse"
-        ]
-      },
-      "OperationKind": {
-        "type": "string",
-        "enum": [
-          "generation",
-          "embeddings",
-          "rerank",
-          "token_count",
-          "image_generation",
-          "image_edit",
-          "image_variation",
-          "speech",
-          "transcription",
-          "translation",
-          "video_create",
-          "video_list",
-          "video_get",
-          "video_content",
-          "video_delete",
-          "ocr",
-          "search",
-          "moderation",
-          "model_list",
-          "model_get",
-          "batch",
-          "fine_tuning",
-          "vector_store",
-          "conversation",
-          "container",
-          "eval",
-          "skill",
-          "context_cache",
-          "retrieval",
+          "unary",
+          "streaming",
+          "async",
           "realtime",
-          "bedrock_invoke",
-          "passthrough"
-        ]
+          "webrtc"
+        ],
+        "type": "string"
       },
-      "RetrievalBindingFields": {
-        "type": "object",
-        "additionalProperties": false,
+      "UpdateProjectRequest": {
         "properties": {
-          "text": {
-            "type": "string",
-            "pattern": "^[A-Za-z_][A-Za-z0-9_]*(/[A-Za-z_][A-Za-z0-9_]*)*$"
-          },
-          "id": {
-            "type": "string",
-            "pattern": "^[A-Za-z_][A-Za-z0-9_]*(/[A-Za-z_][A-Za-z0-9_]*)*$"
-          },
-          "title": {
-            "type": "string",
-            "pattern": "^[A-Za-z_][A-Za-z0-9_]*(/[A-Za-z_][A-Za-z0-9_]*)*$"
-          },
-          "url": {
-            "type": "string",
-            "pattern": "^[A-Za-z_][A-Za-z0-9_]*(/[A-Za-z_][A-Za-z0-9_]*)*$"
-          },
-          "search": {
-            "type": "array",
-            "maxItems": 32,
-            "items": {
-              "type": "string"
-            }
-          },
-          "metadata": {
-            "type": "object",
-            "maxProperties": 64,
-            "additionalProperties": {
-              "type": "string"
-            },
-            "description": "Explicit logical metadata keys mapped to native backend fields. Requests cannot use unmapped fields."
-          }
-        }
-      },
-      "PassthroughConfig": {
-        "additionalProperties": false,
-        "description": "Governed pass-through binding. Its presence makes the route a pass-through route, neither strict nor transformed, advertised as uncertified and bound to exactly one connection. Paths are anchored segment patterns where * matches one nonempty segment.",
-        "properties": {
-          "dialect": {
-            "type": "string",
-            "pattern": "^[a-z0-9][a-z0-9-]{0,63}$",
-            "description": "Native namespace segment the route serves under /native/{dialect}/routes/{route}/."
-          },
-          "methods": {
-            "type": "array",
-            "minItems": 1,
-            "maxItems": 6,
-            "uniqueItems": true,
-            "items": {
-              "type": "string",
-              "enum": [
-                "GET",
-                "HEAD",
-                "POST",
-                "PUT",
-                "PATCH",
-                "DELETE"
-              ]
-            }
-          },
-          "paths": {
-            "type": "array",
-            "minItems": 1,
-            "maxItems": 32,
-            "uniqueItems": true,
-            "items": {
-              "type": "string",
-              "maxLength": 512
-            }
-          },
-          "query": {
-            "type": "array",
-            "maxItems": 32,
-            "uniqueItems": true,
-            "items": {
-              "type": "string",
-              "maxLength": 64
-            }
-          },
-          "headers": {
-            "type": "array",
-            "maxItems": 32,
-            "uniqueItems": true,
-            "items": {
-              "type": "string",
-              "maxLength": 128
-            }
-          },
-          "acknowledge_opaque_unmetered": {
-            "type": "boolean",
-            "description": "Operator acknowledgement that the bound endpoint may create opaque provider state and unmetered work. Required true."
+          "name": {
+            "type": "string"
           }
         },
         "required": [
-          "dialect",
-          "methods",
-          "paths",
-          "acknowledge_opaque_unmetered"
+          "name"
         ],
         "type": "object"
       },
-      "MCPOAuthConfiguration": {
-        "type": [
-          "object",
-          "null"
-        ],
-        "additionalProperties": false,
-        "properties": {
-          "client_id": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 256
-          },
-          "audience": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 2048
-          },
-          "scopes": {
-            "type": "array",
-            "minItems": 1,
-            "maxItems": 32,
-            "items": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 256
-            }
-          },
-          "authorization_endpoint": {
-            "type": "string",
-            "format": "uri",
-            "maxLength": 2048,
-            "minLength": 0
-          },
-          "token_endpoint": {
-            "type": "string",
-            "format": "uri",
-            "maxLength": 2048
-          },
-          "device_authorization_endpoint": {
-            "type": "string",
-            "format": "uri",
-            "maxLength": 2048
-          },
-          "entra_obo": {
-            "$ref": "#/components/schemas/MCPEntraOBO"
-          }
-        },
-        "required": [
-          "client_id",
-          "audience",
-          "scopes",
-          "token_endpoint"
-        ],
-        "description": "Required personal OAuth. Every destination is operator-declared and egress-validated. A matching individual grant replaces static credentials. Omission preserves the configuration on update; null disables personal OAuth."
-      },
-      "MCPGrantHandoff": {
-        "type": "object",
-        "additionalProperties": false,
-        "properties": {
-          "enrollment_id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "enrollment_url": {
-            "type": "string",
-            "description": "One-use browser link. Its secret remains in the URL fragment and must not be logged or retained."
-          },
-          "expires_at": {
-            "type": "string",
-            "format": "date-time"
-          }
-        },
-        "required": [
-          "enrollment_id",
-          "enrollment_url",
-          "expires_at"
+      "UsageBreakdownDimension": {
+        "type": "string",
+        "enum": [
+          "route",
+          "provider",
+          "model",
+          "model_family",
+          "estimate_provenance",
+          "api_key",
+          "end_user",
+          "operation",
+          "attribution",
+          "project",
+          "session"
         ]
       },
-      "StartMCPGrantEnrollmentRequest": {
-        "type": "object",
-        "additionalProperties": false,
+      "UserDetailResponse": {
         "properties": {
-          "api_key_id": {
-            "type": "string",
-            "format": "uuid"
-          }
-        },
-        "required": [
-          "api_key_id"
-        ]
-      },
-      "MCPStdioBinding": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": [
-          "executable",
-          "digest"
-        ],
-        "properties": {
-          "executable": {
-            "type": "string",
-            "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
-          },
-          "digest": {
-            "type": "string",
-            "pattern": "^[0-9a-f]{64}$"
-          }
-        }
-      },
-      "MCPDelegationConfiguration": {
-        "type": [
-          "object",
-          "null"
-        ],
-        "properties": {
-          "issuer": {
-            "type": "string",
-            "format": "uri",
-            "maxLength": 2048
-          },
-          "audience": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 2048
-          }
-        },
-        "required": [
-          "issuer",
-          "audience"
-        ],
-        "additionalProperties": false
-      },
-      "MCPEntraOBO": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": [
-          "issuer"
-        ],
-        "properties": {
-          "issuer": {
-            "type": "string",
-            "maxLength": 2048,
-            "description": "Exact registered workload issuer trusted for delegated user assertions."
-          }
-        }
-      },
-      "PromptMessage": {
-        "type": "object",
-        "additionalProperties": false,
-        "properties": {
-          "role": {
-            "type": "string",
+          "access_scope": {
             "enum": [
-              "system",
-              "user",
-              "assistant"
-            ]
+              "global",
+              "assigned"
+            ],
+            "type": "string"
           },
-          "content": {
-            "type": "string",
-            "maxLength": 65536
-          }
-        },
-        "required": [
-          "role",
-          "content"
-        ]
-      },
-      "PromptVariableSchema": {
-        "type": "object",
-        "additionalProperties": false,
-        "properties": {
-          "type": {
-            "type": "string",
-            "enum": [
-              "object"
-            ]
+          "active": {
+            "type": "boolean"
           },
-          "properties": {
-            "type": "object",
-            "additionalProperties": {
-              "$ref": "#/components/schemas/PromptVariableProperty"
-            }
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
           },
-          "required": {
-            "type": "array",
-            "maxItems": 256,
+          "display_name": {
+            "type": "string"
+          },
+          "email": {
+            "type": "string"
+          },
+          "etag": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "projects": {
+            "description": "Projects the user may reach, with the membership role in each. Present only on the profile response.",
             "items": {
-              "type": "string",
-              "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,63}$"
+              "$ref": "#/components/schemas/ProjectMembershipItem"
             },
-            "uniqueItems": true
+            "type": "array"
           },
-          "additionalProperties": {
-            "type": "boolean",
-            "enum": [
-              false
-            ]
+          "role": {
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "type": "string"
           }
         },
         "required": [
-          "type",
-          "properties",
-          "required",
-          "additionalProperties"
-        ]
+          "id",
+          "email",
+          "display_name",
+          "role",
+          "access_scope",
+          "active",
+          "etag",
+          "created_at",
+          "updated_at"
+        ],
+        "type": "object"
       },
-      "PromptVariableProperty": {
-        "type": "object",
-        "additionalProperties": false,
+      "UserResponse": {
         "properties": {
-          "type": {
-            "type": "string",
+          "access_scope": {
             "enum": [
-              "string"
-            ]
+              "global",
+              "assigned"
+            ],
+            "type": "string"
+          },
+          "display_name": {
+            "type": "string"
+          },
+          "email": {
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "role": {
+            "type": "string"
           }
         },
         "required": [
-          "type"
-        ]
-      },
-      "PromptDefaultParameters": {
-        "type": "object",
-        "additionalProperties": false,
-        "properties": {
-          "temperature": {
-            "type": "number",
-            "minimum": 0,
-            "maximum": 2
-          },
-          "top_p": {
-            "type": "number",
-            "minimum": 0,
-            "maximum": 1
-          },
-          "max_output_tokens": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 2147483647
-          }
-        }
+          "id",
+          "email",
+          "display_name",
+          "role",
+          "access_scope"
+        ],
+        "type": "object"
       },
       "WorkflowRunLimits": {
         "type": "object",
@@ -4298,315 +4723,14 @@
             "pattern": "^[0-9]{1,12}(\\.[0-9]{1,12})?$"
           }
         }
-      },
-      "AgentOAuthConfiguration": {
-        "type": [
-          "object",
-          "null"
-        ],
-        "additionalProperties": false,
-        "properties": {
-          "client_id": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 256
-          },
-          "audience": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 2048
-          },
-          "scopes": {
-            "type": "array",
-            "minItems": 1,
-            "maxItems": 32,
-            "items": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 256
-            }
-          },
-          "authorization_endpoint": {
-            "type": "string",
-            "format": "uri",
-            "maxLength": 2048,
-            "description": "Required for browser and device OAuth."
-          },
-          "token_endpoint": {
-            "type": "string",
-            "format": "uri",
-            "maxLength": 2048
-          },
-          "device_authorization_endpoint": {
-            "type": "string",
-            "format": "uri",
-            "maxLength": 2048
-          },
-          "entra_obo": {
-            "$ref": "#/components/schemas/MCPEntraOBO"
-          }
-        },
-        "required": [
-          "client_id",
-          "audience",
-          "scopes",
-          "token_endpoint"
-        ],
-        "description": "OAuth grants are bound to the approved agent endpoint and caller identity. Browser and device flows use personal enrollment. Entra OBO uses verified workload assertions and a sealed middle-tier client secret."
-      },
-      "GatewayExecutionTool": {
-        "type": "object",
-        "properties": {
-          "toolset_id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "revision_id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "alias": {
-            "type": "string",
-            "description": "Name exposed to the model during gateway execution."
-          },
-          "name": {
-            "type": "string",
-            "description": "Name in the published toolset."
-          },
-          "classification": {
-            "type": "string",
-            "enum": [
-              "read_only",
-              "approval_required"
-            ],
-            "description": "Operator classification. An unclassified tool is reported as approval_required."
-          },
-          "unit_price": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Pinned price per dispatched call in the installation pricing currency. Null means unpriced, while zero means free."
-          }
-        },
-        "required": [
-          "toolset_id",
-          "revision_id",
-          "alias",
-          "name",
-          "classification",
-          "unit_price"
-        ]
-      },
-      "GatewayExecutionCapability": {
-        "type": "object",
-        "description": "Caller-specific gateway tool execution capability. This describes configured authority and certification, not a live quota reservation or guarantee of a successful run.",
-        "properties": {
-          "enabled": {
-            "type": "boolean",
-            "description": "Whether workflow accounting is available and an enabled non-shadow target is certified for generation tool calls on this surface."
-          },
-          "default_toolsets_allowed": {
-            "type": "boolean",
-            "description": "Whether all default toolsets on the named route can be resolved together for the caller."
-          },
-          "limits": {
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/WorkflowRunLimits"
-              }
-            ],
-            "description": "Effective named-route, caller and request limits, including defaults. Delegated legs keep the named route workflow policy."
-          },
-          "certified_modes": {
-            "type": "array",
-            "items": {
-              "type": "string",
-              "enum": [
-                "unary",
-                "streaming"
-              ]
-            },
-            "description": "Modes with an enabled non-shadow serving target certified for generation tool calls on the request surface."
-          },
-          "tools": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/GatewayExecutionTool"
-            },
-            "description": "Tools from published toolsets on the named route that the caller may resolve, including their classification and pinned price."
-          }
-        },
-        "required": [
-          "enabled",
-          "default_toolsets_allowed",
-          "limits",
-          "certified_modes",
-          "tools"
-        ]
-      },
-      "BillingScope": {
-        "description": "Source-shaped billing scope. Polling sources accept an empty scope. Cloud sources require their export details.",
-        "oneOf": [
-          {
-            "$ref": "#/components/schemas/PollingBillingScope"
-          },
-          {
-            "$ref": "#/components/schemas/AWSBillingScope"
-          },
-          {
-            "$ref": "#/components/schemas/GoogleBillingScope"
-          },
-          {
-            "$ref": "#/components/schemas/AzureBillingScope"
-          }
-        ]
-      },
-      "PollingBillingScope": {
-        "type": "object",
-        "additionalProperties": false,
-        "properties": {
-          "project_ids": {
-            "type": "array",
-            "maxItems": 100,
-            "items": {
-              "type": "string",
-              "pattern": "^proj_[A-Za-z0-9]{1,64}$"
-            }
-          },
-          "workspace_ids": {
-            "type": "array",
-            "maxItems": 100,
-            "items": {
-              "type": "string",
-              "pattern": "^(wrkspc_[A-Za-z0-9]{1,64}|default)$"
-            }
-          }
-        },
-        "not": {
-          "required": [
-            "project_ids",
-            "workspace_ids"
-          ]
-        }
-      },
-      "AWSBillingScope": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": [
-          "payer_account_id",
-          "bucket",
-          "report_prefix",
-          "region"
-        ],
-        "properties": {
-          "payer_account_id": {
-            "type": "string",
-            "pattern": "^[0-9]{12}$"
-          },
-          "bucket": {
-            "type": "string",
-            "minLength": 3,
-            "maxLength": 63,
-            "pattern": "^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$"
-          },
-          "report_prefix": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 1024,
-            "description": "CUR report prefix including the report name"
-          },
-          "region": {
-            "type": "string",
-            "maxLength": 64,
-            "pattern": "^[a-z]{2}(-[a-z0-9]+)+-[0-9]+$"
-          },
-          "linked_account_ids": {
-            "type": "array",
-            "maxItems": 100,
-            "items": {
-              "type": "string",
-              "pattern": "^[0-9]{12}$"
-            }
-          }
-        }
-      },
-      "GoogleBillingScope": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": [
-          "billing_account_id",
-          "bigquery_project_id",
-          "dataset_id",
-          "table_id"
-        ],
-        "properties": {
-          "billing_account_id": {
-            "type": "string"
-          },
-          "bigquery_project_id": {
-            "type": "string"
-          },
-          "dataset_id": {
-            "type": "string"
-          },
-          "table_id": {
-            "type": "string"
-          },
-          "project_ids": {
-            "type": "array",
-            "maxItems": 100,
-            "items": {
-              "type": "string"
-            }
-          }
-        }
-      },
-      "AzureBillingScope": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": [
-          "billing_scope",
-          "export_name",
-          "storage_account",
-          "container"
-        ],
-        "properties": {
-          "billing_scope": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 1024
-          },
-          "export_name": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 1024
-          },
-          "storage_account": {
-            "type": "string",
-            "pattern": "^[a-z0-9]{3,24}$"
-          },
-          "container": {
-            "type": "string",
-            "minLength": 3,
-            "maxLength": 63
-          },
-          "prefix": {
-            "type": "string",
-            "maxLength": 1024
-          },
-          "subscription_ids": {
-            "type": "array",
-            "maxItems": 100,
-            "items": {
-              "type": "string",
-              "format": "uuid"
-            }
-          }
-        }
       }
     },
     "securitySchemes": {
+      "apiKeyBearer": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "Gateway API key with models_read scope. Admitted only for consumer catalog reads, with the gateway authority-age, revocation, route and client-address restrictions."
+      },
       "bootstrapSetupToken": {
         "description": "One-time bootstrap token required only while creating the first installation owner.",
         "in": "header",
@@ -4629,11 +4753,678 @@
         "in": "cookie",
         "name": "__Host-olp_session",
         "type": "apiKey"
+      }
+    },
+    "responses": {
+      "BadGateway": {
+        "description": "Bad gateway",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        }
       },
-      "apiKeyBearer": {
-        "type": "http",
-        "scheme": "bearer",
-        "description": "Gateway API key with models_read scope. Admitted only for consumer catalog reads, with the gateway authority-age, revocation, route and client-address restrictions."
+      "BadRequest": {
+        "description": "Bad request",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        }
+      },
+      "Conflict": {
+        "description": "Conflict",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        }
+      },
+      "Forbidden": {
+        "description": "Forbidden",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        }
+      },
+      "Gone": {
+        "description": "Resource gone",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        }
+      },
+      "NotFound": {
+        "description": "Resource not found",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        }
+      },
+      "PayloadTooLarge": {
+        "description": "Payload too large",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        }
+      },
+      "PreconditionFailed": {
+        "description": "Precondition failed",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        }
+      },
+      "PreconditionRequired": {
+        "description": "Precondition required",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        }
+      },
+      "ProblemResponse": {
+        "description": "Error response",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        }
+      },
+      "ServiceUnavailable": {
+        "description": "Service unavailable",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        }
+      },
+      "TooManyRequests": {
+        "description": "Too many requests",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        }
+      },
+      "Unauthorized": {
+        "description": "Authentication required",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        }
+      },
+      "UnprocessableEntity": {
+        "description": "Validation failed",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        }
+      },
+      "UnsupportedMediaType": {
+        "description": "Unsupported media type",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        }
+      }
+    },
+    "parameters": {
+      "AccountIdQuery": {
+        "name": "account_id",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      "ApiKeyIdPath": {
+        "name": "api_key_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      "ApiKeyIdQuery": {
+        "name": "api_key_id",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      "AttributesQuery": {
+        "name": "attributes",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "maxLength": 4096,
+          "type": "string"
+        }
+      },
+      "AttributionKeyQuery": {
+        "name": "attribution_key",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "type": "string"
+        }
+      },
+      "AttributionValueQuery": {
+        "name": "attribution_value",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "type": "string"
+        }
+      },
+      "BindingIdPath": {
+        "name": "binding_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      "BudgetGroupIdPath": {
+        "name": "budget_group_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      "CapturePolicyIdPath": {
+        "name": "capture_policy_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      "CredentialIdPath": {
+        "name": "credential_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      "DraftIdPath": {
+        "name": "draft_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      "EnrollmentIdPath": {
+        "name": "enrollment_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      "ExcludedAttributesQuery": {
+        "name": "excludedAttributes",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "maxLength": 4096,
+          "type": "string"
+        }
+      },
+      "ExecutablePath": {
+        "name": "executable",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+          "type": "string"
+        }
+      },
+      "ExportSinkIdPath": {
+        "name": "export_sink_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      "GuardrailIdPath": {
+        "name": "guardrail_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      "IdPath": {
+        "name": "id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      "IdempotencyKey": {
+        "name": "Idempotency-Key",
+        "in": "header",
+        "required": true,
+        "description": "Unique mutation key",
+        "schema": {
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "IfMatch": {
+        "name": "If-Match",
+        "in": "header",
+        "required": true,
+        "description": "Observed resource ETag",
+        "schema": {
+          "type": "string"
+        }
+      },
+      "IfMatchCredentialSlot": {
+        "name": "If-Match",
+        "in": "header",
+        "required": true,
+        "description": "Observed individual credential-slot or collection ETag",
+        "schema": {
+          "type": "string"
+        }
+      },
+      "JobIdPath": {
+        "name": "job_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      "ModelQuery": {
+        "name": "model",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "type": "string"
+        }
+      },
+      "NotificationDestinationIdPath": {
+        "name": "notification_destination_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      "NotificationRuleIdPath": {
+        "name": "notification_rule_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      "OperationQuery": {
+        "name": "operation",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "type": "string"
+        }
+      },
+      "OptionalIfMatch": {
+        "name": "If-Match",
+        "in": "header",
+        "required": false,
+        "description": "Observed resource ETag",
+        "schema": {
+          "type": "string"
+        }
+      },
+      "OrganizationIdPath": {
+        "name": "organization_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      "PageCursor": {
+        "name": "cursor",
+        "in": "query",
+        "required": false,
+        "description": "Opaque cursor returned by the previous page.",
+        "schema": {
+          "type": "string"
+        }
+      },
+      "PageLimit": {
+        "name": "limit",
+        "in": "query",
+        "required": false,
+        "description": "Page size, from 1 to 200. Defaults to 50.",
+        "schema": {
+          "format": "int32",
+          "maximum": 200,
+          "minimum": 1,
+          "type": "integer"
+        }
+      },
+      "PluginDigestPath": {
+        "name": "plugin_digest",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        }
+      },
+      "PolicyIdPath": {
+        "name": "policy_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      "PricingSourceIdPath": {
+        "name": "pricing_source_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      "ProjectIdPath": {
+        "name": "project_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      "ProjectIdQuery": {
+        "name": "project_id",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      "ProviderIdPath": {
+        "name": "provider_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      "ProviderIdQuery": {
+        "name": "provider_id",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      "PublicationIdPath": {
+        "name": "publication_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      "RateCardIdPath": {
+        "name": "rate_card_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      "RequestIdPath": {
+        "name": "request_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      "RequiredEndQuery": {
+        "name": "end",
+        "in": "query",
+        "required": true,
+        "schema": {
+          "format": "date-time",
+          "type": "string"
+        }
+      },
+      "RequiredStartQuery": {
+        "name": "start",
+        "in": "query",
+        "required": true,
+        "schema": {
+          "format": "date-time",
+          "type": "string"
+        }
+      },
+      "RevisionIdPath": {
+        "name": "revision_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      "RouteIdPath": {
+        "name": "route_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      "RouteIdQuery": {
+        "name": "route_id",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      "RouteQuery": {
+        "name": "route",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "type": "string"
+        }
+      },
+      "ScimIdPath": {
+        "name": "scim_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      "ScopePath": {
+        "name": "scope",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      },
+      "ServerIdPath": {
+        "name": "server_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      "SessionIdQuery": {
+        "name": "session_id",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "type": "string"
+        }
+      },
+      "SinkIdPath": {
+        "name": "sink_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      "SlotIdPath": {
+        "name": "slot_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      "StateQuery": {
+        "name": "state",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "type": "string"
+        }
+      },
+      "TaskIdPath": {
+        "name": "task_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      "TemplateIdPath": {
+        "name": "template_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      "UserIdPath": {
+        "name": "user_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "format": "uuid",
+          "type": "string"
+        }
+      }
+    },
+    "headers": {
+      "ETag": {
+        "description": "Current resource ETag",
+        "schema": {
+          "type": "string"
+        }
+      },
+      "Location": {
+        "description": "Path of the created resource",
+        "schema": {
+          "type": "string"
+        }
+      },
+      "OLPParentETag": {
+        "description": "Parent ETag committed by this mutation",
+        "schema": {
+          "type": "string"
+        }
+      },
+      "OLPPreviousParentETag": {
+        "description": "Locked parent ETag immediately before this mutation",
+        "schema": {
+          "type": "string"
+        }
       }
     }
   }

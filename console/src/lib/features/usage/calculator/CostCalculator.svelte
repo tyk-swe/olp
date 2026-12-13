@@ -11,7 +11,7 @@
   import CalculatorUsageFields from './CalculatorUsageFields.svelte';
   import { emptyCalculatorForm, quoteRequest } from './calculatorUsage.js';
   import { projectQueries } from '#lib/domain/projects/queries.js';
-  import { selectActiveRoutes } from '#lib/domain/routes/activeRoutes.js';
+  import { selectActiveRoutes } from '#lib/domain/routes/api.js';
   import { routeQueries } from '#lib/domain/routes/queries.js';
   import { simulateRouting } from '#lib/domain/routes/simulation.js';
   import { decisionRows } from '#lib/features/routes/routing/routingExplanation.js';
@@ -197,9 +197,5 @@
   .calculator :global(.scroll-table),
   .calculator .detail-list {
     margin-top: 0;
-  }
-  td small {
-    display: block;
-    color: var(--foreground-muted);
   }
 </style>

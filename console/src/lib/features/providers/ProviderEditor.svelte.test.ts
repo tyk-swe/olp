@@ -18,7 +18,7 @@ import { networkCredentialPath } from '#lib/features/providers/configuration/con
 import { ProviderEditor } from './providerEditor.svelte';
 import ProviderDetail from './ProviderDetail.svelte';
 import { toasts } from '#lib/components/toasts.svelte.js';
-import { providerKeys } from '#lib/domain/providers/providerKeys.js';
+import { providerKeys } from '#lib/domain/providers/api.js';
 import ModelsPage from './provider-models/ModelsPage.svelte';
 import { billingImport, provider as providerFixture, providerKind, providerModel } from './test/fixtures';
 
@@ -88,9 +88,7 @@ it('toggles route eligibility without replacing declarations from a stale invent
 });
 
 async function providerEditorState() {
-  const { value: state } = mountState(() => new ProviderEditor(() => provider.id), {
-    configureClient: (client) => client.setQueryDefaults(providerKeys.modelsOf(provider.id), { retry: false })
-  });
+  const { value: state } = mountState(() => new ProviderEditor(() => provider.id));
   await eventually(() => expect(state.view.draft?.name).toBe(provider.name));
   return state;
 }
@@ -455,11 +453,7 @@ it('opens configuration editing only once provider capabilities load', async () 
   serveProviderEditor({
     'GET /api/v1/provider-kinds': () => (reachable ? { items: [spec] } : problem(500, 'Unavailable'))
   });
-  const { target } = mountWithState(
-    ProviderDetail,
-    { providerId: provider.id },
-    { attach: true, configureClient: (client) => client.setDefaultOptions({ queries: { retry: false } }) }
-  );
+  const { target } = mountWithState(ProviderDetail, { providerId: provider.id }, { attach: true });
   const endpoint = () =>
     [...target.querySelectorAll('input')].find((input) => input.value === provider.configuration.endpoint);
   await eventually(() => assert.isDefined(findButton(target, 'Save draft')));

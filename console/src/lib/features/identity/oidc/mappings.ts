@@ -1,5 +1,5 @@
 import { formProblem, type Validation } from '#lib/editing/validation.js';
-import { isFixedRole, type FixedRole } from '#lib/session/fixedRole.js';
+import { isFixedRole, type FixedRole } from '#lib/session/authorization.js';
 
 export type RoleMapping = { claim_value: string; role: FixedRole };
 

@@ -1,6 +1,6 @@
 <script lang="ts">
   import PageTitle from '#lib/shell/branding/PageTitle.svelte';
-  import Overview from '#lib/features/overview/OverviewPage.svelte';
+  import Overview from '#lib/features/overview/Overview.svelte';
 </script>
 
 <PageTitle title="Overview" />

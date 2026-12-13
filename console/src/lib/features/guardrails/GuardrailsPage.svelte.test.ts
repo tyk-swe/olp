@@ -344,11 +344,7 @@ it('recovers the check list when a failed load is retried', async () => {
     }),
     ['read']
   );
-  const { target } = mountWithState(
-    GuardrailsPage,
-    { tab: 'checks' },
-    { configureClient: (client) => client.setDefaultOptions({ queries: { retry: false } }) }
-  );
+  const { target } = mountWithState(GuardrailsPage, { tab: 'checks' });
   await eventually(() => expect(target.querySelector('[role=alert]')?.textContent).toContain('Inventory unavailable'));
   clickButton(target, 'Retry');
   await eventually(() => expect(findButton(target, 'Original')).toBeDefined());
@@ -365,11 +361,7 @@ it('keeps an attachment draft on screen when a background refresh fails', async 
     }),
     ['read', 'configure']
   );
-  const { target, client } = mountWithState(
-    GuardrailsPage,
-    { tab: 'attachments' },
-    { configureClient: (client) => client.setDefaultOptions({ queries: { retry: false } }) }
-  );
+  const { target, client } = mountWithState(GuardrailsPage, { tab: 'attachments' });
   const position = () => target.querySelector<HTMLInputElement>('input[type=number]');
   await eventually(() => expect(position()).not.toBeNull());
   setFieldValue(position()!, '7');
@@ -386,11 +378,7 @@ it('keeps existing policies visible when loading check choices fails', async () 
     }),
     ['read', 'configure']
   );
-  const { target } = mountWithState(
-    GuardrailsPage,
-    { tab: 'policies' },
-    { configureClient: (client) => client.setDefaultOptions({ queries: { retry: false } }) }
-  );
+  const { target } = mountWithState(GuardrailsPage, { tab: 'policies' });
   await eventually(() => expect(findButton(target, 'Retry checks')).toBeDefined());
   expect(target.querySelector('tr td')?.parentElement?.textContent).toContain('Original');
   expect(findButton(target, 'Retire policy')?.disabled).toBe(false);

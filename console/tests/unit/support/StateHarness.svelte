@@ -4,7 +4,7 @@
 
   let { setup }: { setup: () => void } = $props();
 
-  const client = new QueryClient();
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   setQueryClientContext(client);
   onMount(() => {
     client.mount();

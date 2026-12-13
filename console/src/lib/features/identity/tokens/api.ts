@@ -45,3 +45,7 @@ export async function revokeManagementToken(id: string, etag: string, requestId:
     })
   );
 }
+
+export const managementTokenKeys = {
+  page: (cursor?: string) => ['management-tokens', 'page', cursor ?? 'first'] as const
+};

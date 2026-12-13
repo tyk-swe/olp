@@ -30,3 +30,37 @@ export async function listRoutePage(
 
 export const listOperationDialects = async (signal?: AbortSignal) =>
   unwrap(await apiClient.GET('/api/v1/operation-dialects', { signal }));
+
+const root = ['routes'] as const;
+const lists = [...root, 'lists'] as const;
+const details = [...lists, 'detail'] as const;
+
+export const routeKeys = {
+  templates: () => ['route-templates'] as const,
+  template: (id: string) => ['route-templates', id] as const,
+  dialects: () => ['operation-dialects'] as const,
+  lists,
+  all: () => [...lists, 'all'] as const,
+  page: (cursor?: string) => [...lists, 'page', cursor ?? 'first'] as const,
+  draftPage: (cursor?: string) => [...lists, 'drafts', cursor ?? 'first'] as const,
+  details,
+  detail: (id: string) => [...details, id] as const,
+  draft: (id: string) => [...root, 'draft', id] as const,
+  revisions: (routeId: string) => [...root, 'revisions', routeId] as const,
+  policy: <Scope extends string>(scope: Scope, id: string, etag: string) => ['routing-policy', scope, id, etag] as const
+};
+
+const catalogRoot = ['model-catalog'] as const;
+
+export const catalogKeys = {
+  root: catalogRoot,
+  publicCatalog: (projectId?: string) => {
+    if (!projectId) return catalogRoot;
+    return [...catalogRoot, 'public', projectId] as const;
+  },
+  exposure: (id: string) => [...catalogRoot, 'exposure', id] as const
+};
+
+export function selectActiveRoutes(routes: ActiveRoute[]): ActiveRoute[] {
+  return routes.filter((route) => route.state === 'active');
+}

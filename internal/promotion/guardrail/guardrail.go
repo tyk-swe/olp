@@ -90,7 +90,7 @@ func renderGuardrail(g Guardrail) (contract.ConfigurationGuardrail, error) {
 		return contract.ConfigurationGuardrail{}, err
 	}
 	timeout, onError := g.TimeoutMS, contract.ConfigurationGuardrailOnError(g.OnError)
-	return contract.ConfigurationGuardrail{Configuration: &configuration, Name: g.Name, OnError: &onError, Project: g.Project, TimeoutMs: &timeout, Type: contract.ConfigurationGuardrailType(g.Type)}, nil
+	return contract.ConfigurationGuardrail{Configuration: &configuration, Name: g.Name, OnError: &onError, Project: g.Project, TimeoutMs: &timeout, Type: contract.GuardrailType(g.Type)}, nil
 }
 
 func claims(definitions []Guardrail) []promotion.Claim {

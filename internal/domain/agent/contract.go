@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"math/big"
 	"net/url"
-	"regexp"
 	"strings"
 
 	"github.com/tyk-swe/olp/internal/domain/ids"
@@ -65,8 +64,6 @@ type Publication struct {
 	Retired    bool    `json:"retired"`
 }
 
-var hexDigest = regexp.MustCompile(`^[a-f0-9]{64}$`)
-
 func ToolAlias(server, name string) string {
 	return ids.ToolAlias(server, name)
 }
@@ -107,7 +104,7 @@ func (d Draft) Validate(kind string) error {
 			return invalid("agent", "Supply an agent definition.")
 		}
 		a := d.Agent
-		if a.Protocol != "a2a-1.0.0" || !hexDigest.MatchString(a.CardDigest) || !ids.Valid(a.PricingRevisionID) || !validCost(a.MaxCost) {
+		if a.Protocol != "a2a-1.0.0" || !ids.ValidSHA256(a.CardDigest) || !ids.Valid(a.PricingRevisionID) || !validCost(a.MaxCost) {
 			return invalid("agent", "Supply pinned protocol, card, pricing and a finite positive cost bound.")
 		}
 		if a.MessagePrice != "" && (!pricing.ValidAmount(a.MessagePrice) || !priceWithinBound(a.MessagePrice, a.MaxCost)) {

@@ -6,7 +6,7 @@
   import QueryView from '#lib/components/QueryView.svelte';
   import { formatCost, formatDate, stateLabel } from '#lib/format.js';
   import { listExportSinkFocusDatasets, listExportSinkGaps } from './api';
-  import { observabilityKeys } from './observabilityKeys';
+  import { observabilityKeys } from './api';
   import { focusDatasetStatus, sinkStreamLabels } from './presentation';
   let { sinkId, kind }: { sinkId: string; kind: 'gaps' | 'datasets' } = $props();
   const gapQuery = createQuery(() => ({

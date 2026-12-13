@@ -39,7 +39,7 @@ func errorObjectValue(v oif.Value) *wire.UpstreamError {
 	return &wire.UpstreamError{Type: strings.Clone(typ), Code: code, Message: strings.Clone(msg)}
 }
 
-func chatUsageValue(usageVal oif.Value, _ bool) (*wire.Usage, error) {
+func chatUsageValue(usageVal oif.Value) (*wire.Usage, error) {
 	if usageVal.Kind() == oif.Absent || usageVal.Kind() == oif.Null {
 		return nil, nil
 	}

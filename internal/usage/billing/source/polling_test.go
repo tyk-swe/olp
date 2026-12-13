@@ -113,14 +113,14 @@ func onlyPeriod(t *testing.T, periods []source.Period) source.Days {
 }
 
 func TestOpenAIReportReadsEveryPageIntoExactDailyLines(t *testing.T) {
-	days := onlyPeriod(t, collectPolling(t, contract.OpenaiCosts, fixtureServer(t, "openai_costs_page1.json", "openai_costs_page2.json"), source.Polling{Today: time.Now()}))
+	days := onlyPeriod(t, collectPolling(t, contract.BillingImportSourceOpenaiCosts, fixtureServer(t, "openai_costs_page1.json", "openai_costs_page2.json"), source.Polling{Today: time.Now()}))
 	wantLines(t, days, "2025-09-29", map[string]string{"gpt-4o, input_tokens": "0.3", "gpt-4o, output_tokens": "1234.5678901234", "unspecified": "5"})
 	wantLines(t, days, "2025-09-30", map[string]string{})
 	wantLines(t, days, "2025-10-01", map[string]string{"gpt-4o-mini, input_tokens": "0.0005000001"})
 }
 
 func TestAnthropicReportReadsEveryPageIntoExactDailyLines(t *testing.T) {
-	days := onlyPeriod(t, collectPolling(t, contract.AnthropicCostReport, fixtureServer(t, "anthropic_cost_report_page1.json", "anthropic_cost_report_page2.json"), source.Polling{Today: time.Now()}))
+	days := onlyPeriod(t, collectPolling(t, contract.BillingImportSourceAnthropicCostReport, fixtureServer(t, "anthropic_cost_report_page1.json", "anthropic_cost_report_page2.json"), source.Polling{Today: time.Now()}))
 	wantLines(t, days, "2025-10-01", map[string]string{
 		"claude-sonnet-4-5 input tokens": "1.9134", "web search requests": "0.1", "tokens": "0.0001", "claude-opus-4-1 output tokens": "1234.5678901234",
 	})
@@ -129,11 +129,11 @@ func TestAnthropicReportReadsEveryPageIntoExactDailyLines(t *testing.T) {
 }
 
 var pollingWindows = map[source.Kind]func(url.Values, string) (time.Time, error){
-	contract.OpenaiCosts: func(q url.Values, edge string) (time.Time, error) {
+	contract.BillingImportSourceOpenaiCosts: func(q url.Values, edge string) (time.Time, error) {
 		unix, err := strconv.ParseInt(q.Get(map[string]string{"start": "start_time", "end": "end_time"}[edge]), 10, 64)
 		return time.Unix(unix, 0).UTC(), err
 	},
-	contract.AnthropicCostReport: func(q url.Values, edge string) (time.Time, error) {
+	contract.BillingImportSourceAnthropicCostReport: func(q url.Values, edge string) (time.Time, error) {
 		return time.Parse(time.RFC3339, q.Get(map[string]string{"start": "starting_at", "end": "ending_at"}[edge]))
 	},
 }
@@ -234,8 +234,8 @@ func TestPollingBackfillCheckpointsAndResumesBeyondPageBudget(t *testing.T) {
 
 func TestPollingImportFailsWithoutEmittingOnRejectedKeysAndBrokenPagination(t *testing.T) {
 	pages := map[source.Kind]string{
-		contract.OpenaiCosts:         `[{"start_time":1893542400,"results":[{"amount":{"value":"1","currency":"%s"}}]}]`,
-		contract.AnthropicCostReport: `[{"starting_at":"2030-01-02T00:00:00Z","results":[{"amount":"100","currency":"%s"}]}]`,
+		contract.BillingImportSourceOpenaiCosts:         `[{"start_time":1893542400,"results":[{"amount":{"value":"1","currency":"%s"}}]}]`,
+		contract.BillingImportSourceAnthropicCostReport: `[{"starting_at":"2030-01-02T00:00:00Z","results":[{"amount":"100","currency":"%s"}]}]`,
 	}
 	for kind, page := range pages {
 		data := fmt.Sprintf(page, "USD")

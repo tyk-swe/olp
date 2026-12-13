@@ -38,11 +38,7 @@ func (s *responsesStream) frame(f sse.Frame, source oif.Document) error {
 		}
 		s.terminalErr, s.done = upstream, true
 	}
-	eventName := ""
-	if f.Event != nil {
-		eventName = *f.Event
-	}
-	observed, err := observeResponseEventValue(eventName, root, kind)
+	observed, err := observeResponseEventValue(root, kind)
 	if err != nil {
 		return err
 	}

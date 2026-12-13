@@ -14,7 +14,7 @@
   import { useAction } from '#lib/editing/action.svelte.js';
   import { formProblem } from '#lib/editing/validation.js';
   import { notify } from '#lib/components/toasts.svelte.js';
-  import { profileKeys } from '#lib/domain/profile/profileKeys.js';
+  import { profileKeys } from '#lib/domain/profile/api.js';
   import { beginIdentityReauthentication } from '#lib/features/identity/profile/api.js';
   import { reauthenticateWithPassword } from '#lib/features/identity/profile/reauthentication.js';
   import {
@@ -264,17 +264,6 @@
 <style>
   fieldset > :global(.button) {
     justify-self: start;
-  }
-
-  legend {
-    margin-bottom: 0.75rem;
-    font-weight: 600;
-  }
-
-  ul {
-    margin: 0;
-    padding: 0;
-    list-style: none;
   }
 
   li {

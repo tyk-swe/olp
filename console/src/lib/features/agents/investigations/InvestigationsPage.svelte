@@ -9,7 +9,6 @@
   import { projectQueries } from '#lib/domain/projects/queries.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
   import { agentQueries } from '#lib/features/agents/queries.js';
-  import ListPager from '#lib/features/agents/ListPager.svelte';
   import ProjectFilter from '#lib/features/agents/ProjectFilter.svelte';
 
   const access = useRole();
@@ -45,6 +44,7 @@
   loading="Loading investigations…"
   emptyTitle="No investigations in this view"
   columns={['Summary', 'Project', 'Saved']}
+  pages={{ state: pagination, next: investigations.data?.nextCursor, label: 'Investigation pages', refresh: true }}
 >
   {#snippet row(investigation)}
     <td>
@@ -56,4 +56,3 @@
     <td>{formatDate(investigation.created_at)}</td>
   {/snippet}
 </QueryTable>
-<ListPager {pagination} query={investigations} label="Investigation pages" />

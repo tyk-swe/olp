@@ -16,10 +16,7 @@ function mountBindings(
   operations: readonly ManagementOperation[] = ['read', 'configure']
 ) {
   serve(handler, operations);
-  const { target } = mountWithState(RetrievalBindings, undefined, {
-    attach: true,
-    configureClient: (client) => client.setDefaultOptions({ queries: { retry: false } })
-  });
+  const { target } = mountWithState(RetrievalBindings, undefined, { attach: true });
   const button = (label: string) => findButton(target, label);
   const fieldByLabel = <T extends HTMLInputElement | HTMLTextAreaElement>(labelPrefix: string) => {
     const label = [...target.querySelectorAll('label')].find((item) =>

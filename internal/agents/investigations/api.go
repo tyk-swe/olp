@@ -13,6 +13,7 @@ import (
 	"github.com/tyk-swe/olp/internal/access/httpkit"
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
+	"github.com/tyk-swe/olp/internal/platform/database"
 )
 
 type Management struct{ access *access.Server }
@@ -129,13 +130,9 @@ func (s *Management) listInvestigations(r *http.Request, p authz.Principal) (htt
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	rows, err := s.access.Pool.Query(r.Context(), `SELECT id::text,project_id::text,filters,evidence,summary,created_at FROM olp.investigations
+	items, err := database.QueryRowsByName[Investigation](r.Context(), s.access.Pool, `SELECT id::text,project_id::text,filters,evidence,summary,created_at FROM olp.investigations
  WHERE id<$1 AND ($2 OR project_id=ANY($3::uuid[])) AND ($4='' OR project_id=NULLIF($4,'')::uuid)
  ORDER BY id DESC LIMIT $5`, page.Before, p.AllProjects, p.ProjectIDs(), project, page.Limit+1)
-	if err != nil {
-		return httpkit.Reply{}, err
-	}
-	items, err := pgx.CollectRows(rows, pgx.RowToStructByName[Investigation])
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
@@ -147,18 +144,14 @@ func (s *Management) getInvestigation(r *http.Request, p authz.Principal) (httpk
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	itemRows, err := s.access.Pool.Query(r.Context(), `SELECT id::text AS id,project_id::text AS project_id,filters,evidence,summary,created_at FROM olp.investigations WHERE id=$1`, id)
-	if err != nil {
-		return httpkit.Reply{}, err
-	}
-	item, err := pgx.CollectOneRow(itemRows, pgx.RowToStructByName[Investigation])
+	item, err := database.QueryOneByName[Investigation](r.Context(), s.access.Pool, `SELECT id::text AS id,project_id::text AS project_id,filters,evidence,summary,created_at FROM olp.investigations WHERE id=$1`, id)
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
 	if err := p.Project(&item.ProjectID, authz.View); err != nil {
 		return httpkit.Reply{}, err
 	}
-	rows, err := s.access.Pool.Query(r.Context(), `SELECT ref.value->>'kind' AS kind,ref.value->>'id' AS id,
+	evidence, err := database.QueryRowsByName[investigationEvidenceView](r.Context(), s.access.Pool, `SELECT ref.value->>'kind' AS kind,ref.value->>'id' AS id,
  COALESCE(COALESCE(run.id,approval.run_id,span.run_id)::text,'') AS run_id
  FROM jsonb_array_elements($1::jsonb) WITH ORDINALITY AS ref(value,position)
  LEFT JOIN olp.agent_steps step ON ref.value->>'kind'='step' AND step.id=(ref.value->>'id')::uuid
@@ -166,10 +159,6 @@ func (s *Management) getInvestigation(r *http.Request, p authz.Principal) (httpk
  LEFT JOIN olp.agent_approvals approval ON ref.value->>'kind'='approval' AND approval.id=(ref.value->>'id')::uuid AND approval.project_id=$2
  LEFT JOIN olp.trace_spans span ON ref.value->>'kind'='span' AND span.id=(ref.value->>'id')::uuid AND span.project_id=$2
  ORDER BY ref.position`, item.Evidence, item.ProjectID)
-	if err != nil {
-		return httpkit.Reply{}, err
-	}
-	evidence, err := pgx.CollectRows(rows, pgx.RowToStructByName[investigationEvidenceView])
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
@@ -200,12 +189,8 @@ func (s *Management) createInvestigation(r *http.Request, _ authz.Principal) (ht
 				return httpkit.Reply{}, access.Event{}, err
 			}
 		}
-		itemRows, err := tx.Query(r.Context(), `INSERT INTO olp.investigations(id,project_id,filters,evidence,summary) VALUES($1,$2,$3,$4,$5)
+		item, err := database.QueryOneByName[Investigation](r.Context(), tx, `INSERT INTO olp.investigations(id,project_id,filters,evidence,summary) VALUES($1,$2,$3,$4,$5)
 	 RETURNING id::text AS id,project_id::text AS project_id,filters,evidence,summary,created_at`, ids.New(), input.ProjectID, input.Filters, input.Evidence, input.Summary)
-		if err != nil {
-			return httpkit.Reply{}, access.Event{}, err
-		}
-		item, err := pgx.CollectOneRow(itemRows, pgx.RowToStructByName[Investigation])
 		if err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}

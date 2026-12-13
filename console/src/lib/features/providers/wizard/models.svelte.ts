@@ -1,8 +1,8 @@
 import { useQueryClient } from '@tanstack/svelte-query';
 import { notify } from '#lib/components/toasts.svelte.js';
 import { usePrincipalLifetime } from '#lib/editing/mutationIntent.svelte.js';
-import { overviewKeys } from '#lib/features/overview/overviewKeys.js';
-import { providerKeys } from '#lib/domain/providers/providerKeys.js';
+import { overviewKeys } from '#lib/features/overview/api.js';
+import { providerKeys } from '#lib/domain/providers/api.js';
 import type { Provider } from '#lib/domain/providers/api.js';
 import {
   certifyProviderModel,

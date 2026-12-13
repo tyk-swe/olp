@@ -99,6 +99,14 @@ func lookupText(document oif.Document, pointer string) (string, bool) {
 	return value.Text()
 }
 
+func lookupStringField(obj oif.Value, key string) (string, bool) {
+	v, ok := obj.Lookup(key)
+	if !ok {
+		return "", false
+	}
+	return v.Text()
+}
+
 func headerValue(headers http.Header, name string) string {
 	for key, values := range headers {
 		if strings.EqualFold(key, name) && len(values) == 1 {

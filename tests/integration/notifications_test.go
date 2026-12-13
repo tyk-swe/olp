@@ -12,8 +12,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
-	"os"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -28,6 +26,7 @@ import (
 	notificationsadmin "github.com/tyk-swe/olp/internal/notifications/admin"
 	"github.com/tyk-swe/olp/internal/platform/egress"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
+	"github.com/tyk-swe/olp/management"
 	"github.com/tyk-swe/olp/tests/harness"
 	"github.com/tyk-swe/olp/tests/harness/vendor"
 )
@@ -1014,10 +1013,6 @@ func TestNotificationEventConstraintMatchesPublishedEvents(t *testing.T) {
 			}
 		}
 	}))
-	raw, err := os.ReadFile(filepath.Join("..", "..", "management", "management.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
 	var spec struct {
 		Components struct {
 			Schemas struct {
@@ -1027,7 +1022,7 @@ func TestNotificationEventConstraintMatchesPublishedEvents(t *testing.T) {
 			} `json:"schemas"`
 		} `json:"components"`
 	}
-	if err = json.Unmarshal(raw, &spec); err != nil {
+	if err := json.Unmarshal(management.Document, &spec); err != nil {
 		t.Fatal(err)
 	}
 	published := slices.Sorted(slices.Values(spec.Components.Schemas.NotificationEvent.Enum))

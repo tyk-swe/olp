@@ -53,10 +53,3 @@
   Use simple {'{{name}}'} variables only. Rendered prompts and variable values are not stored here. Defaults apply only when
   the request does not set a value.
 </p>
-
-<style>
-  legend {
-    margin-bottom: 0.75rem;
-    font-weight: 600;
-  }
-</style>

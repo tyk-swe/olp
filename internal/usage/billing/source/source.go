@@ -132,11 +132,11 @@ func bind[S, C, R any](kind Kind, v vendor[S, C, R]) Source {
 }
 
 var sources = map[Kind]Source{
-	contract.OpenaiCosts:         bind(contract.OpenaiCosts, openAI),
-	contract.AnthropicCostReport: bind(contract.AnthropicCostReport, anthropic),
-	contract.AwsCur:              bind(contract.AwsCur, awsCUR),
-	contract.AzureCostManagement: bind(contract.AzureCostManagement, azureCostManagement),
-	contract.GoogleBigquery:      bind(contract.GoogleBigquery, googleBigQuery),
+	contract.BillingImportSourceOpenaiCosts:         bind(contract.BillingImportSourceOpenaiCosts, openAI),
+	contract.BillingImportSourceAnthropicCostReport: bind(contract.BillingImportSourceAnthropicCostReport, anthropic),
+	contract.BillingImportSourceAwsCur:              bind(contract.BillingImportSourceAwsCur, awsCUR),
+	contract.BillingImportSourceAzureCostManagement: bind(contract.BillingImportSourceAzureCostManagement, azureCostManagement),
+	contract.BillingImportSourceGoogleBigquery:      bind(contract.BillingImportSourceGoogleBigquery, googleBigQuery),
 }
 
 func For(providerKind connectors.Kind) (Source, error) {

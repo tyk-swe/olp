@@ -286,6 +286,10 @@
   color: var(--danger);
 }
 
+.unpriced {
+  color: var(--warning);
+}
+
 .read-only-note {
   margin: 1rem 0;
   color: var(--foreground-muted);

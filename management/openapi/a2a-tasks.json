@@ -6,14 +6,7 @@
         "description": "Retrieve the task from its pinned remote agent. Requires project change permission and uses the task’s original credential binding.",
         "parameters": [
           {
-            "name": "task_id",
-            "in": "path",
-            "required": true,
-            "description": "OLP task ID",
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
+            "$ref": "./shared.json#/components/parameters/TaskIdPath"
           }
         ],
         "responses": {
@@ -28,34 +21,13 @@
             }
           },
           "403": {
-            "description": "Project change permission required",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            }
+            "$ref": "./shared.json#/components/responses/Forbidden"
           },
           "404": {
-            "description": "Task not found",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            }
+            "$ref": "./shared.json#/components/responses/NotFound"
           },
           "502": {
-            "description": "The pinned remote agent or its original credential is unavailable",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            }
+            "$ref": "./shared.json#/components/responses/BadGateway"
           }
         },
         "security": [
@@ -81,14 +53,7 @@
         "description": "Cancel the task on its pinned remote agent. Requires project change permission and uses the task’s original credential binding.",
         "parameters": [
           {
-            "name": "task_id",
-            "in": "path",
-            "required": true,
-            "description": "OLP task ID",
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
+            "$ref": "./shared.json#/components/parameters/TaskIdPath"
           }
         ],
         "responses": {
@@ -103,34 +68,13 @@
             }
           },
           "403": {
-            "description": "Project change permission required",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            }
+            "$ref": "./shared.json#/components/responses/Forbidden"
           },
           "404": {
-            "description": "Task not found",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            }
+            "$ref": "./shared.json#/components/responses/NotFound"
           },
           "502": {
-            "description": "The pinned remote agent or its original credential is unavailable",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            }
+            "$ref": "./shared.json#/components/responses/BadGateway"
           }
         },
         "security": [

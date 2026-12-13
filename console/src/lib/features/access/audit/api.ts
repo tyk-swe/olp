@@ -1,3 +1,4 @@
+import type { AuditQuery } from '#lib/features/access/audit/auditListState.js';
 import type { components, paths } from '#lib/management/schema.js';
 import { apiClient } from '#lib/session/client.js';
 import { unwrapPage } from '#lib/management/http.js';
@@ -16,3 +17,7 @@ export async function listAudit(filters: AuditFilters = {}, signal?: AbortSignal
     })
   );
 }
+
+export const auditKeys = {
+  page: (applied: AuditQuery, cursor?: string) => ['audit', 'page', applied, cursor ?? 'first'] as const
+};

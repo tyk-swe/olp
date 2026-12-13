@@ -8,7 +8,7 @@
   import SelectField from '#lib/components/SelectField.svelte';
   import { holdsIncompleteDateTime } from '#lib/editing/dateInput.js';
   import { focusFormError } from '#lib/editing/focusError.js';
-  import { providerOptions } from '#lib/domain/providers/providerOptions.js';
+  import { providerOptions } from '#lib/domain/providers/queries.js';
   import { createQuery, keepPreviousData, useQueryClient } from '@tanstack/svelte-query';
   import { notify } from '#lib/components/toasts.svelte.js';
   import ReadOnlyNote from '#lib/components/ReadOnlyNote.svelte';
@@ -19,7 +19,7 @@
   import { providerQueries } from '#lib/domain/providers/queries.js';
   import { createDiscount, listDiscounts } from './discounts.js';
   import { discountServerFields, emptyDiscountDraft, validateDiscount, type DiscountField } from './discountDraft.js';
-  import { discountKeys } from './discountKeys.js';
+  import { discountKeys } from './discounts.js';
 
   const create = useMutation<DiscountField>();
   const queryClient = useQueryClient();

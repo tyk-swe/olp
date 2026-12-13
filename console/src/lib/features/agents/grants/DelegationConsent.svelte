@@ -15,7 +15,7 @@
   import { reauthenticateWithPassword } from '#lib/features/identity/profile/reauthentication.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
   import { usePrincipalLifetime } from '#lib/editing/mutationIntent.svelte.js';
-  import { agentKeys } from '#lib/features/agents/agentKeys.js';
+  import { agentKeys } from '#lib/features/agents/queries.js';
   import {
     createDelegationConsent,
     getDelegationOptions,

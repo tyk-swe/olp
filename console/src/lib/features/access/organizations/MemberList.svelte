@@ -5,7 +5,7 @@
   import FormField from '#lib/components/FormField.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
   import Skeleton from '#lib/components/Skeleton.svelte';
-  import { personOptions } from '#lib/domain/users/personOptions.js';
+  import { personOptions } from '#lib/domain/users/queries.js';
   import { stateTitle } from '#lib/format.js';
   import { errorMessage } from '#lib/management/http.js';
   import type { components } from '#lib/management/schema.js';
@@ -88,12 +88,6 @@
   </form>{/if}
 
 <style>
-  ul {
-    margin: 0;
-    padding: 0;
-    list-style: none;
-  }
-
   li {
     display: flex;
     align-items: center;

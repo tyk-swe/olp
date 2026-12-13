@@ -1,6 +1,7 @@
+import { namedOptions } from '#lib/domain/options.js';
 import { queryOptions } from '@tanstack/svelte-query';
 import { getProjectRouteGroups, listAllProjectMembers, listProjectMemberships, listProjects } from './api.js';
-import { projectKeys } from './projectKeys.js';
+import { projectKeys } from './api.js';
 
 export const projectQueries = {
   routeGroups: (projectId: string) =>
@@ -22,3 +23,5 @@ export const projectQueries = {
       queryFn: ({ signal }) => listAllProjectMembers(projectId, signal)
     })
 };
+
+export const projectOptions = () => namedOptions(projectQueries.memberships, 'GET /api/v1/project-memberships');

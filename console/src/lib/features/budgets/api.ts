@@ -1,3 +1,4 @@
+import { projectKeys } from '#lib/domain/projects/api.js';
 import { apiClient } from '#lib/session/client.js';
 import { unwrap, ifMatch } from '#lib/management/http.js';
 import type { components } from '#lib/management/schema.js';
@@ -47,3 +48,7 @@ export async function putBudget(
       )
     : unwrap(await apiClient.PUT('/api/v1/budgets/installation', { params: { header: headers }, body: { policy } }));
 }
+
+const root = [...projectKeys.root, 'aggregate-budget'] as const;
+
+export const aggregateBudgetKeys = { root, detail: (scopeId: string) => [...root, scopeId] as const };

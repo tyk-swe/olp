@@ -345,7 +345,7 @@ func TestListQueryValidation(t *testing.T) {
 	cursorID := uuid.New()
 	cursorTime := time.Date(2026, 4, 2, 12, 0, 0, 0, time.UTC)
 	validParams := url.Values{
-		"kind":        {string(contract.ListProviderResourcesParamsKindFineTuningJob)},
+		"kind":        {string(contract.ProviderResourceKindFineTuningJob)},
 		"api_key_id":  {apiKeyID.String()},
 		"provider_id": {providerID.String()},
 		"route":       {"my-route"},

@@ -1,6 +1,6 @@
 import { flushSync } from 'svelte';
 import { expect, it } from 'vitest';
-import { projectKeys } from '#lib/domain/projects/projectKeys.js';
+import { projectKeys } from '#lib/domain/projects/api.js';
 import { json, problem, routes, serve } from '#lib/session/test/transport.js';
 import { eventually } from '#test/eventually.js';
 import { clickButton, findControl, mountWithState, setFieldValue } from '#test/mount.js';
@@ -22,11 +22,7 @@ it('keeps an unsaved policy edit when a later membership refresh fails', async (
     }),
     ['read', 'keys']
   );
-  const { target, client } = mountWithState(
-    ProjectPoliciesPage,
-    { projectId },
-    { attach: true, configureClient: (client) => client.setDefaultOptions({ queries: { retry: false } }) }
-  );
+  const { target, client } = mountWithState(ProjectPoliciesPage, { projectId }, { attach: true });
   const memberRoutes = () => findControl(target, 'Member routes', HTMLTextAreaElement);
   await eventually(() => expect(memberRoutes().value).toBe('alpha'));
   const field = memberRoutes();
@@ -66,11 +62,7 @@ it('reloads members that did not load and pages through them', async () => {
     }),
     ['read', 'manage_projects']
   );
-  const { target } = mountWithState(
-    ProjectPoliciesPage,
-    { projectId },
-    { configureClient: (client) => client.setDefaultOptions({ queries: { retry: false } }) }
-  );
+  const { target } = mountWithState(ProjectPoliciesPage, { projectId });
   const members = () => target.querySelector('section[aria-labelledby="project-members"]');
 
   await eventually(() => expect(members()?.querySelector('[role="alert"]')?.textContent).toContain(unavailable));

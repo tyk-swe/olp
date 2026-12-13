@@ -1,5 +1,4 @@
 <script lang="ts">
-  import PageTitle from '#lib/shell/branding/PageTitle.svelte';
   import { useRole } from '#lib/session/useRole.svelte.js';
   import { holds } from '#lib/session/authorization.js';
   import NotificationDestinations from './NotificationDestinations.svelte';
@@ -16,8 +15,6 @@
   );
   const installationWide = $derived(holds(access.user, 'settings'));
 </script>
-
-<PageTitle title="Notifications" />
 
 {#if view === 'destinations'}
   <NotificationDestinations

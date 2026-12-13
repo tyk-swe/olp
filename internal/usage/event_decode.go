@@ -211,9 +211,6 @@ func (w wireRouting) decode() (*Routing, error) {
 	if routing.CredentialSlotID, err = optionalUUID("routing.credential_slot_id", w.CredentialSlotID); err != nil {
 		return nil, err
 	}
-	if w.CredentialSource != "" && w.CredentialSource != "operator" && w.CredentialSource != "caller" {
-		return nil, errors.New("routing.credential_source is invalid")
-	}
 	routing.CredentialSource = w.CredentialSource
 	routing.BudgetExempt = w.BudgetExempt
 	if err := w.Cache.Validate(); err != nil {
@@ -221,9 +218,6 @@ func (w wireRouting) decode() (*Routing, error) {
 	}
 	routing.Cache = w.Cache
 	if routing.CredentialVersionID, err = optionalUUID("routing.credential_version_id", w.CredentialVersionID); err != nil {
-		return nil, err
-	}
-	if err = routing.validateCredentialSource(); err != nil {
 		return nil, err
 	}
 	if routing.ProviderRevisionID, err = requiredUUID("routing.provider_revision_id", w.ProviderRevisionID); err != nil {

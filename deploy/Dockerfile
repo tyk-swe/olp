@@ -13,8 +13,6 @@ RUN test "$(go env GOARCH)" = "$TARGETARCH"
 COPY go.mod go.sum package.json ./
 RUN go mod download
 COPY cmd ./cmd
-COPY guardrails ./guardrails
-COPY inference ./inference
 COPY internal ./internal
 COPY management ./management
 COPY plugin ./plugin

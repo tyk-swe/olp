@@ -25,3 +25,5 @@ export const retireSink = async (value: Sink, requestId: string) =>
       params: { path: { sink_id: value.id }, header: mutationHeaders(value.etag, requestId) }
     })
   );
+
+export const sinkKeys = { all: ['signed-fact-sinks'] as const };

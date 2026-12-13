@@ -29,24 +29,8 @@ func omitUnsupportedFields(shape vendors.RequestShape, fields Object) Object {
 }
 
 func validateProfile(vendor string, family wire.Format, f Object) error {
-	return validateProfileWith(vendor, family, func() bool {
-		return textInput(f["input"])
-	})
-}
-
-func validateProfileValue(vendor string, family wire.Format, root oif.Value, defaults Object) error {
-	return validateProfileWith(vendor, family, func() bool {
-		if input, ok := root.Lookup("input"); ok {
-			return textInputValue(input)
-		}
-		return textInput(defaults["input"])
-	})
-}
-
-func validateProfileWith(vendor string, family wire.Format, checkTextInput func() bool) error {
-	operation := family.Operation()
-	name, shape, _ := vendors.Shape(vendor, operation)
-	if shape.TextInput && !checkTextInput() {
+	name, shape, _ := vendors.Shape(vendor, family.Operation())
+	if shape.TextInput && !textInput(f["input"]) {
 		return requestError("input", name+" requires text input")
 	}
 	return nil

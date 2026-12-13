@@ -42,3 +42,7 @@ export async function uninstallPlugin(plugin: Plugin): Promise<void> {
 export async function getPluginIndex(signal?: AbortSignal): Promise<PluginIndex> {
   return unwrap(await apiClient.GET('/api/v1/plugin-index', { signal }));
 }
+
+const root = ['plugins'] as const;
+
+export const pluginKeys = { root, list: () => [...root, 'list'] as const, index: () => [...root, 'index'] as const };

@@ -124,10 +124,4 @@
     display: block;
     color: var(--foreground-muted);
   }
-
-  .row-actions {
-    display: flex;
-    justify-content: flex-end;
-    gap: var(--space-tight);
-  }
 </style>

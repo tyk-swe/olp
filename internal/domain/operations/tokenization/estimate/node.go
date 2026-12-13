@@ -112,41 +112,17 @@ func (n node) compactDocumentRaw() (string, bool) {
 		return "", false
 	}
 	raw := n.value.Raw()
-	if !isCompactJSONString(raw) {
+	if !isCompactJSON(raw) {
 		return "", false
 	}
 	return raw, true
 }
 
-func isCompactJSONString(s string) bool {
+func isCompactJSON[T ~string | ~[]byte](s T) bool {
 	inStr := false
 	escaped := false
 	for i := range len(s) {
 		c := s[i]
-		if inStr {
-			if escaped {
-				escaped = false
-			} else if c == '\\' {
-				escaped = true
-			} else if c == '"' {
-				inStr = false
-			}
-			continue
-		}
-		switch c {
-		case '"':
-			inStr = true
-		case ' ', '\t', '\r', '\n':
-			return false
-		}
-	}
-	return true
-}
-
-func isCompactJSONBytes(b []byte) bool {
-	inStr := false
-	escaped := false
-	for _, c := range b {
 		if inStr {
 			if escaped {
 				escaped = false

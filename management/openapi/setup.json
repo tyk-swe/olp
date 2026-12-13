@@ -15,24 +15,10 @@
             "description": "Aggregate provider, model, route, and API-key counts for the console overview"
           },
           "401": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Authentication required"
+            "$ref": "./shared.json#/components/responses/Unauthorized"
           },
           "403": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Insufficient role"
+            "$ref": "./shared.json#/components/responses/Forbidden"
           }
         },
         "security": [
@@ -88,54 +74,19 @@
             "description": "Owner and session created"
           },
           "403": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Bootstrap token missing, unreadable, or wrong"
+            "$ref": "./shared.json#/components/responses/Forbidden"
           },
           "409": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Setup already completed"
+            "$ref": "./shared.json#/components/responses/Conflict"
           },
           "422": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Validation failed"
+            "$ref": "./shared.json#/components/responses/UnprocessableEntity"
           },
           "429": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Password work is rate limited"
+            "$ref": "./shared.json#/components/responses/TooManyRequests"
           },
           "503": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "PostgreSQL unavailable"
+            "$ref": "./shared.json#/components/responses/ServiceUnavailable"
           }
         },
         "security": [
@@ -163,14 +114,7 @@
             "description": "Installation setup state"
           },
           "503": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "PostgreSQL unavailable"
+            "$ref": "./shared.json#/components/responses/ServiceUnavailable"
           }
         },
         "security": [],

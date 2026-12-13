@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { routeKeys } from '#lib/domain/routes/routeKeys.js';
+import { routeKeys } from '#lib/domain/routes/api.js';
 import { json, serve } from '#lib/session/test/transport.js';
 import { eventually } from '#test/eventually.js';
 import { findButton, mountWithState, reportedError, setFieldValue as setValue } from '#test/mount.js';
@@ -27,10 +27,7 @@ function mountAgents(
     ['read']
   );
 
-  const { target, client } = mountWithState(AgentResources, undefined, {
-    attach: true,
-    configureClient: (queryClient) => queryClient.setQueryDefaults(routeKeys.all(), { retry: false })
-  });
+  const { target, client } = mountWithState(AgentResources, undefined, { attach: true });
 
   const button = (label: string) => findButton(target, label);
   const inputByLabel = <T extends HTMLElement>(label: string) =>

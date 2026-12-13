@@ -1,5 +1,4 @@
 <script lang="ts">
-  import PageTitle from '#lib/shell/branding/PageTitle.svelte';
   import EmptyState from '#lib/components/EmptyState.svelte';
   import { createQuery, useQueryClient } from '@tanstack/svelte-query';
   import Button from '#lib/components/Button.svelte';
@@ -14,7 +13,7 @@
   import { errorMessage } from '#lib/management/http.js';
   import { projectQueries } from '#lib/domain/projects/queries.js';
   import { listTemplates, getTemplate, deleteTemplate, applyTemplate, type RouteTemplate } from './templateApi.js';
-  import { routeKeys } from '#lib/domain/routes/routeKeys.js';
+  import { routeKeys } from '#lib/domain/routes/api.js';
   import TemplateEditor from './TemplateEditor.svelte';
   import { fidelityLabel } from '#lib/features/routes/drafts/routeFidelity.js';
 
@@ -54,7 +53,6 @@
   }
 </script>
 
-<PageTitle title="Route templates" />
 {#if access.allows('POST /api/v1/route-templates')}
   <div class="toolbar">
     <div class="page-actions">

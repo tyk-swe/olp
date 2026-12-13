@@ -1,6 +1,5 @@
 <script lang="ts">
   import Button from '#lib/components/Button.svelte';
-  import PageTitle from '#lib/shell/branding/PageTitle.svelte';
   import Callout from '#lib/components/Callout.svelte';
   import { notify } from '#lib/components/toasts.svelte.js';
   import EmptyState from '#lib/components/EmptyState.svelte';
@@ -8,8 +7,8 @@
   import SelectField from '#lib/components/SelectField.svelte';
   import QueryView from '#lib/components/QueryView.svelte';
   import ModelInventoryTable from './ModelInventoryTable.svelte';
-  import { overviewKeys } from '#lib/features/overview/overviewKeys.js';
-  import { providerKeys } from '#lib/domain/providers/providerKeys.js';
+  import { overviewKeys } from '#lib/features/overview/api.js';
+  import { providerKeys } from '#lib/domain/providers/api.js';
 
   import { resolve } from '$app/paths';
   import type { Component } from 'svelte';
@@ -119,8 +118,6 @@
     );
   }
 </script>
-
-<PageTitle title="Models" />
 
 {#if !canManage}<ReadOnlyNote>
     Your role can view the model inventory but not change route eligibility.

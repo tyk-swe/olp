@@ -2,7 +2,6 @@
   import FormActions from '#lib/components/FormActions.svelte';
   import Button from '#lib/components/Button.svelte';
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
-  import PageTitle from '#lib/shell/branding/PageTitle.svelte';
   import { createQuery, useQueryClient } from '@tanstack/svelte-query';
   import { useRole } from '#lib/session/useRole.svelte.js';
   import { useMutation } from '#lib/editing/action.svelte.js';
@@ -11,7 +10,7 @@
   import { listIssuers, saveIssuer, issuerInput, type Issuer, type IssuerWrite } from './api';
   import { issuerDraft, validateIssuer, type IssuerField } from './issuerDraft';
   import IssuerFields from './IssuerFields.svelte';
-  import { workloadIssuerKeys } from './workloadIssuerKeys';
+  import { workloadIssuerKeys } from './api';
   import Callout from '#lib/components/Callout.svelte';
   import Dialog from '#lib/components/Dialog.svelte';
   import StatusBadge from '#lib/components/StatusBadge.svelte';
@@ -100,7 +99,6 @@
   }
 </script>
 
-<PageTitle title="Workload identity" />
 <div class="toolbar">
   <p class="lede">
     Let workloads sign in with short-lived tokens from an issuer you trust, such as a cloud or CI identity provider. No
@@ -203,12 +201,5 @@
 
   .issuer {
     overflow-wrap: anywhere;
-  }
-
-  .row-actions {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: flex-end;
-    gap: var(--space-tight);
   }
 </style>

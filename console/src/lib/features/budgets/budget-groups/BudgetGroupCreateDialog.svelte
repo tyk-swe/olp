@@ -91,9 +91,3 @@
     </form>
   {/snippet}
 </Dialog>
-
-<style>
-  .form-actions {
-    justify-content: flex-end;
-  }
-</style>

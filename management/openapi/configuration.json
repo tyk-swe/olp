@@ -5,13 +5,7 @@
         "operationId": "apply_configuration",
         "parameters": [
           {
-            "description": "Unique mutation key",
-            "in": "header",
-            "name": "Idempotency-Key",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/IdempotencyKey"
           }
         ],
         "requestBody": {
@@ -36,44 +30,16 @@
             "description": "Artifact staged in one transaction"
           },
           "400": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Idempotency-Key is missing or invalid"
+            "$ref": "./shared.json#/components/responses/BadRequest"
           },
           "403": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Caller lacks configure permission or is project-scoped"
+            "$ref": "./shared.json#/components/responses/Forbidden"
           },
           "409": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "configuration_not_applicable: conflicts or blockers, including configuration_changed for a stale expected_digest"
+            "$ref": "./shared.json#/components/responses/Conflict"
           },
           "422": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Artifact validation failed"
+            "$ref": "./shared.json#/components/responses/UnprocessableEntity"
           }
         },
         "security": [
@@ -112,14 +78,7 @@
             "description": "Canonical secret-free configuration artifact and the destination digest"
           },
           "403": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Caller lacks configure permission or is project-scoped"
+            "$ref": "./shared.json#/components/responses/Forbidden"
           }
         },
         "security": [
@@ -168,24 +127,10 @@
             "description": "Deterministic actions, conflicts and blockers; never mutates"
           },
           "403": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Caller lacks configure permission or is project-scoped"
+            "$ref": "./shared.json#/components/responses/Forbidden"
           },
           "422": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Artifact validation failed"
+            "$ref": "./shared.json#/components/responses/UnprocessableEntity"
           }
         },
         "security": [
@@ -1806,70 +1751,7 @@
             "maxLength": 100
           },
           "type": {
-            "type": "string",
-            "enum": [
-              "builtin.regex",
-              "builtin.pii",
-              "builtin.secrets",
-              "builtin.keywords",
-              "builtin.schema",
-              "builtin.tools",
-              "builtin.code_execution",
-              "builtin.tool_permission",
-              "webhook",
-              "bedrock",
-              "azure.content_safety",
-              "azure.prompt_shields",
-              "model_armor",
-              "lakera",
-              "presidio",
-              "model",
-              "plugin",
-              "aim",
-              "akto",
-              "alice",
-              "aporia",
-              "cato_networks",
-              "cisco_ai_defense",
-              "compresr",
-              "conduct",
-              "crowdstrike_aidr",
-              "deepkeep",
-              "dynamoai",
-              "enkryptai",
-              "generic_guardrail_api",
-              "grayswan",
-              "guardrails_ai",
-              "headroom",
-              "hiddenlayer",
-              "ibm_guardrails",
-              "javelin",
-              "lakera_v1",
-              "lasso",
-              "microsoft_purview",
-              "noma",
-              "noma_v2",
-              "onyx",
-              "openai_moderation",
-              "ovalix",
-              "pangea",
-              "panw_prisma_airs",
-              "pillar",
-              "prompt_security",
-              "promptguard",
-              "qostodian_nexus",
-              "qualifire",
-              "repelloai",
-              "rubrik",
-              "singulr",
-              "straiker",
-              "vigil_guard",
-              "xecguard",
-              "zscaler_ai_guard",
-              "semantic_guard",
-              "decision_model",
-              "typesafe"
-            ]
+            "$ref": "./shared.json#/components/schemas/GuardrailType"
           },
           "configuration": {
             "type": "object",

@@ -3,14 +3,18 @@ import { activeTab, isAtOrBelow } from '#lib/components/tabLinks.js';
 import { allows, type Grant } from '#lib/session/authorization.js';
 import type { IconName } from '#lib/components/icons.js';
 import type { ManagementRoute } from '#lib/management/requirements.js';
-import { BUILD_SECTION } from '#lib/shell/navigation-tree/build.js';
-import { AGENTS_SECTION } from '#lib/shell/navigation-tree/agents.js';
-import { ACCESS_SECTION } from '#lib/shell/navigation-tree/access.js';
-import { SPEND_SECTION } from '#lib/shell/navigation-tree/spend.js';
-import { OBSERVE_SECTION } from '#lib/shell/navigation-tree/observe.js';
-import { OVERVIEW, PLAYGROUND, PROFILE, SETTINGS } from '#lib/shell/navigation-tree/pinned.js';
-import { tab } from '#lib/shell/navigation-tree/helpers.js';
-import type { NavigationItem, NavigationLeaf, NavigationSection } from '#lib/shell/navigation-tree/types.js';
+import {
+  NAVIGATION_SECTIONS,
+  OVERVIEW,
+  PLAYGROUND,
+  PROFILE,
+  SETTINGS,
+  tab,
+  type NavigationItem,
+  type NavigationLeaf
+} from './navigationTree.js';
+
+export { NAVIGATION_SECTIONS };
 
 export type VisibleItem = {
   readonly item: NavigationItem;
@@ -26,14 +30,6 @@ export type PaletteEntry = {
   readonly group: string;
   readonly icon: IconName;
 };
-
-export const NAVIGATION_SECTIONS: readonly NavigationSection[] = [
-  BUILD_SECTION,
-  AGENTS_SECTION,
-  ACCESS_SECTION,
-  SPEND_SECTION,
-  OBSERVE_SECTION
-];
 
 const createAction = (label: string, path: Path, icon: IconName, route: ManagementRoute) => ({
   ...tab(label, path, route),

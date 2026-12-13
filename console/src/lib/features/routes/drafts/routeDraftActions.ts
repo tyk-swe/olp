@@ -3,7 +3,7 @@ import { goto } from '$app/navigation';
 import { resolve } from '$app/paths';
 import { confirmAction } from '#lib/components/confirm.js';
 import { notify } from '#lib/components/toasts.svelte.js';
-import { routeKeys } from '#lib/domain/routes/routeKeys.js';
+import { routeKeys } from '#lib/domain/routes/api.js';
 import { errorMessage } from '#lib/management/http.js';
 import type { MutationIntent } from '#lib/editing/mutationIntent.js';
 import { initialConcurrentEdit, markSaved, type ConcurrentEditState } from '#lib/editing/concurrentEdit.js';

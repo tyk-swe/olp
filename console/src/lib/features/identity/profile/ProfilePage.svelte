@@ -8,8 +8,8 @@
   import { listSAMLIdentities } from '../saml/api';
   import { oidcFailureMessage } from '#lib/features/identity/login/oidcFailure.js';
   import { profileQueries } from '#lib/domain/profile/queries.js';
-  import { profileKeys } from '#lib/domain/profile/profileKeys.js';
-  import { userKeys } from '#lib/domain/users/userKeys.js';
+  import { profileKeys } from '#lib/domain/profile/api.js';
+  import { userKeys } from '#lib/domain/users/api.js';
   import { authLifecycle } from '#lib/session/lifecycle.js';
 
   import { onMount } from 'svelte';

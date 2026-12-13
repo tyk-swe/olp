@@ -1,5 +1,4 @@
 <script lang="ts">
-  import PageTitle from '#lib/shell/branding/PageTitle.svelte';
   import Button from '#lib/components/Button.svelte';
   import InputField from '#lib/components/InputField.svelte';
   import { createQuery, keepPreviousData } from '@tanstack/svelte-query';
@@ -10,7 +9,7 @@
   import { useRole } from '#lib/session/useRole.svelte.js';
   import { defaultUsageState } from './usageState.js';
   import { selectorSavings, shadowExperiments, type RoutingReportFilters } from '#lib/features/usage/usage.js';
-  import { usageKeys } from '#lib/features/usage/usageKeys.js';
+  import { usageKeys } from '#lib/features/usage/usage.js';
   const measurements = [
     ['Successful requests', 'successes'],
     ['Mean latency in milliseconds', 'mean_latency_ms'],
@@ -60,7 +59,6 @@
   }
 </script>
 
-<PageTitle title="Routing reports" />
 <form class="card form-card" onsubmit={apply}>
   <InputField label="Start" required type="datetime-local" bind:value={start} />
   <InputField label="End" required type="datetime-local" bind:value={end} />

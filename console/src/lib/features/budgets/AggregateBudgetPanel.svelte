@@ -18,7 +18,7 @@
     validateAggregateBudget,
     type AggregateBudgetField
   } from './aggregateBudgetDraft';
-  import { aggregateBudgetKeys } from './aggregateBudgetKeys';
+  import { aggregateBudgetKeys } from './api';
   import { costBasisLabels } from './limitForm';
 
   let {

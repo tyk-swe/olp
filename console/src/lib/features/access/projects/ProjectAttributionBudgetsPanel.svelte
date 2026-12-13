@@ -3,7 +3,7 @@
   import Fields from './AttributionBudgetFields.svelte';
   import { budgetError, budgetForm, budgetInput } from './attributionBudgetPolicy';
   import { getProjectAttributionBudgets, putProjectAttributionBudgets, type ProjectAttributionBudgets } from './api';
-  import { projectKeys } from '#lib/domain/projects/projectKeys.js';
+  import { projectKeys } from '#lib/domain/projects/api.js';
   import ProjectPolicyEditor from './ProjectPolicyEditor.svelte';
 
   let { projectId, editable = true }: { projectId: string; editable?: boolean } = $props();

@@ -135,7 +135,7 @@ func DecodeCompletions(body []byte, route string) (*wire.Completion, error) {
 		}
 	}
 	usageVal, _ := root.Lookup("usage")
-	if c.Usage, err = chatUsageValue(usageVal, true); err != nil {
+	if c.Usage, err = chatUsageValue(usageVal); err != nil {
 		return nil, err
 	}
 	c.Body = wire.SortedJSON(doc.Raw(), root, "model", wire.QuoteJSON(route), true, "")

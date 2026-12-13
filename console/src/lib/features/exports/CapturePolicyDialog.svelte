@@ -10,7 +10,6 @@
   import { useQueryClient } from '@tanstack/svelte-query';
   import type { useMutation } from '#lib/editing/action.svelte.js';
   import { focusFormError } from '#lib/editing/focusError.js';
-  import { errorMessage } from '#lib/management/http.js';
   import { CAPTURE_PARTS, CAPTURE_REDACTOR_TYPES } from '#lib/management/enums.js';
   import type { components } from '#lib/management/schema.js';
   import ProjectScopeField from '#lib/domain/projects/ProjectScopeField.svelte';
@@ -18,7 +17,7 @@
   import CaptureExpiryField from './CaptureExpiryField.svelte';
   import { createCapturePolicy, updateCapturePolicy, type CapturePolicy, type CaptureSinkOption } from './api';
   import { capturePolicyDraft, validateCapturePolicy, type CapturePolicyField } from './capturePolicyDraft';
-  import { observabilityKeys } from './observabilityKeys';
+  import { observabilityKeys } from './api';
 
   type RedactorOption = components['schemas']['GuardrailResponse'];
 
@@ -96,13 +95,8 @@
     };
     const feedback = {
       key: 'save',
-      failure: (cause: unknown, stage: 'send' | 'accept') =>
-        stage === 'accept'
-          ? `Saved, but the list could not be refreshed. ${errorMessage(cause)}`
-          : errorMessage(
-              cause,
-              current ? 'The capture policy could not be updated.' : 'The capture policy could not be created.'
-            )
+      acceptPrefix: 'Saved, but the list could not be refreshed.',
+      fallback: current ? 'The capture policy could not be updated.' : 'The capture policy could not be created.'
     };
     const accepted = current
       ? await action.run(() => updateCapturePolicy(current, checked.value.update), accept, feedback)
@@ -269,14 +263,6 @@
 </Dialog>
 
 <style>
-  form :global(.form-actions.is-sticky) {
-    margin-top: 1rem;
-  }
-  legend {
-    margin-bottom: 0.375rem;
-    font-weight: 500;
-  }
-
   li {
     display: flex;
     flex-wrap: wrap;

@@ -1,7 +1,7 @@
 import type { QueryClient } from '@tanstack/svelte-query';
-import { overviewKeys } from '#lib/features/overview/overviewKeys.js';
+import { overviewKeys } from '#lib/features/overview/api.js';
 import { errorMessage } from '#lib/management/http.js';
-import { providerKeys } from '#lib/domain/providers/providerKeys.js';
+import { providerKeys } from '#lib/domain/providers/api.js';
 
 export type ProviderChange = { kind: 'connection' | 'details' } | { kind: 'activation'; id: string };
 

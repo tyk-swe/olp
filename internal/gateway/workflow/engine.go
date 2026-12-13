@@ -191,27 +191,37 @@ func workflowDefinitions(family wire.Format, tools []Tool) (json.RawMessage, err
 	return protocols.WorkflowDefinitions(family, definitions)
 }
 
-func (e *Engine) MonitorAuthority(ctx context.Context, check func(context.Context) *fault.Error) (context.Context, func() *fault.Error) {
+func (e *Engine) monitorLoop(ctx context.Context, label string, interval time.Duration, start <-chan struct{}, ignoreCancel bool, panicFault *fault.Error, tick func(context.Context) *fault.Error, final func(context.Context) *fault.Error) (context.Context, func() *fault.Error) {
 	callCtx, cancel := context.WithCancel(ctx)
 	result := make(chan *fault.Error, 1)
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		defer panics.Recover(e.Log, "workflow authority monitor", func(error) {
-			result <- fault.ServerError(http.StatusInternalServerError, "internal_error", "The workflow tool authority could not be checked.")
+		defer panics.Recover(e.Log, label, func(error) {
+			result <- panicFault
 			cancel()
 		})
-		ticker := time.NewTicker(4 * time.Second)
+		if start != nil {
+			select {
+			case <-callCtx.Done():
+				return
+			case <-start:
+			}
+		}
+		ticker := time.NewTicker(interval)
 		defer ticker.Stop()
 		for {
 			select {
 			case <-callCtx.Done():
 				return
 			case <-ticker.C:
-				checkCtx, stopCheck := context.WithTimeout(callCtx, time.Second)
-				err := check(checkCtx)
-				stopCheck()
+				checkCtx, stop := context.WithTimeout(callCtx, time.Second)
+				err := tick(checkCtx)
+				stop()
 				if err != nil {
+					if ignoreCancel && callCtx.Err() != nil {
+						return
+					}
 					result <- err
 					cancel()
 					return
@@ -226,9 +236,48 @@ func (e *Engine) MonitorAuthority(ctx context.Context, check func(context.Contex
 		case err := <-result:
 			return err
 		default:
+		}
+		if final != nil {
+			return final(ctx)
+		}
+		return nil
+	}
+}
+
+func (e *Engine) MonitorAuthority(ctx context.Context, check func(context.Context) *fault.Error) (context.Context, func() *fault.Error) {
+	return e.monitorLoop(
+		ctx,
+		"workflow authority monitor",
+		4*time.Second,
+		nil,
+		false,
+		fault.ServerError(http.StatusInternalServerError, "internal_error", "The workflow tool authority could not be checked."),
+		check,
+		nil,
+	)
+}
+
+func (e *Engine) MonitorModelLease(ctx context.Context, debit *Debit) (context.Context, func() *fault.Error) {
+	if debit == nil {
+		return ctx, func() *fault.Error { return nil }
+	}
+	lost := fault.ServerError(http.StatusServiceUnavailable, "workflow_owner_lost", "The workflow step owner could not be verified.")
+	renew := func(checkCtx context.Context) *fault.Error {
+		if err := e.Ledger.RenewWorkflowModelLease(checkCtx, debit.id, debit.claim); err != nil {
+			return lost
+		}
+		return nil
+	}
+	return e.monitorLoop(ctx, "workflow model lease renewal", debits.WorkflowModelLeaseDuration/3, debit.leaseStarted, true, lost, renew, func(parent context.Context) *fault.Error {
+		select {
+		case <-debit.leaseStarted:
+			checkCtx, stop := context.WithTimeout(context.WithoutCancel(parent), time.Second)
+			defer stop()
+			return renew(checkCtx)
+		default:
 			return nil
 		}
-	}
+	})
 }
 
 func ToolError(err error) *fault.Error {

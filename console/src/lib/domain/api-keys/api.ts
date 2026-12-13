@@ -24,3 +24,13 @@ export async function getApiKey(apiKeyId: string, signal?: AbortSignal): Promise
     await apiClient.GET('/api/v1/api-keys/{api_key_id}', { params: { path: { api_key_id: apiKeyId } }, signal })
   );
 }
+
+const root = ['api-keys'] as const;
+
+export const apiKeyKeys = {
+  root,
+  list: () => [...root, 'list'] as const,
+  detail: (id: string) => [...root, 'detail', id] as const,
+  page: (cursor?: string, createdBy?: string) => [...root, 'page', createdBy ?? 'all', cursor ?? 'first'] as const,
+  pauseRollout: (id: string) => [...root, 'pause-rollout', id] as const
+};

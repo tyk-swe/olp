@@ -1,14 +1,12 @@
 <script lang="ts">
   import Button from '#lib/components/Button.svelte';
   import InputField from '#lib/components/InputField.svelte';
-  import PageTitle from '#lib/shell/branding/PageTitle.svelte';
   import QueryTable from '#lib/components/QueryTable.svelte';
   import { emptyCursorHistory, resetCursor } from '#lib/listing/pagination.js';
   import { createQuery, keepPreviousData } from '@tanstack/svelte-query';
   import { stateTitle } from '#lib/format.js';
   import { listExposures } from './activityApi.js';
-  import { agentKeys } from '#lib/features/agents/agentKeys.js';
-  import ListPager from '#lib/features/agents/ListPager.svelte';
+  import { agentKeys } from '#lib/features/agents/queries.js';
 
   let key = $state('');
   let filter = $state('');
@@ -20,7 +18,6 @@
   }));
 </script>
 
-<PageTitle title="Provisional exposure" />
 <form
   novalidate
   class="filter-bar"
@@ -48,6 +45,7 @@
     'Observed cost / charge',
     'Bound violation'
   ]}
+  pages={{ state: pagination, next: exposure.data?.nextCursor, label: 'Provisional exposure pages', refresh: true }}
 >
   {#snippet row(value)}
     <td>
@@ -60,4 +58,3 @@
     <td>{value.bound_violation ? 'Yes, investigate' : 'No'}</td>
   {/snippet}
 </QueryTable>
-<ListPager {pagination} query={exposure} label="Provisional exposure pages" />

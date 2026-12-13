@@ -99,23 +99,56 @@ func (s *API) usageTimeSeries(r *http.Request, p authz.Principal) (httpkit.Reply
 	return httpkit.OK(series), nil
 }
 
-func (s *API) requestFilters(r *http.Request, p authz.Principal) (reports.RequestFilters, error) {
+type commonReportFilters struct {
+	route, model, operation          *string
+	attributionKey, attributionValue *string
+	providerID, apiKey, projectID    *string
+}
+
+func parseCommonReportFilters(query url.Values, p authz.Principal) (commonReportFilters, error) {
+	f := commonReportFilters{
+		route:            param.Text(query, "route"),
+		model:            param.Text(query, "model"),
+		operation:        param.Text(query, "operation"),
+		attributionKey:   param.Text(query, "attribution_key"),
+		attributionValue: param.Text(query, "attribution_value"),
+	}
 	var err error
+	if f.providerID, err = param.UUID(query, "provider_id"); err != nil {
+		return f, err
+	}
+	if f.apiKey, err = param.UUID(query, "api_key_id"); err != nil {
+		return f, err
+	}
+	if f.projectID, err = param.UUID(query, "project_id"); err != nil {
+		return f, err
+	}
+	if f.projectID != nil {
+		if err = p.Project(f.projectID, authz.View); err != nil {
+			return f, err
+		}
+	}
+	f.attributionKey, f.attributionValue, err = sessionAttribution(query, f.attributionKey, f.attributionValue)
+	return f, err
+}
+
+func (s *API) requestFilters(r *http.Request, p authz.Principal) (reports.RequestFilters, error) {
 	query := r.URL.Query()
+	common, err := parseCommonReportFilters(query, p)
+	if err != nil {
+		return reports.RequestFilters{}, err
+	}
 	filters := reports.RequestFilters{
-		Route:            param.Text(query, "route"),
-		Model:            param.Text(query, "model"),
-		Operation:        param.Text(query, "operation"),
+		Route:            common.route,
+		Model:            common.model,
+		Operation:        common.operation,
 		ErrorClass:       param.Text(query, "error_class"),
-		AttributionKey:   param.Text(query, "attribution_key"),
-		AttributionValue: param.Text(query, "attribution_value"),
+		AttributionKey:   common.attributionKey,
+		AttributionValue: common.attributionValue,
+		ProviderID:       common.providerID,
+		APIKey:           common.apiKey,
+		ProjectID:        common.projectID,
 		Projects:         visibleProjects(p),
-	}
-	if filters.ProviderID, err = param.UUID(query, "provider_id"); err != nil {
-		return filters, err
-	}
-	if filters.APIKey, err = param.UUID(query, "api_key_id"); err != nil {
-		return filters, err
 	}
 	if filters.StatusCode, err = param.Status(query); err != nil {
 		return filters, err
@@ -124,17 +157,6 @@ func (s *API) requestFilters(r *http.Request, p authz.Principal) (reports.Reques
 		return filters, err
 	}
 	if filters.StartedBefore, err = param.Time(query, "started_before"); err != nil {
-		return filters, err
-	}
-	if filters.ProjectID, err = param.UUID(query, "project_id"); err != nil {
-		return filters, err
-	}
-	if filters.ProjectID != nil {
-		if err = p.Project(filters.ProjectID, authz.View); err != nil {
-			return filters, err
-		}
-	}
-	if filters.AttributionKey, filters.AttributionValue, err = sessionAttribution(query, filters.AttributionKey, filters.AttributionValue); err != nil {
 		return filters, err
 	}
 	return filters, filters.Validate()
@@ -212,32 +234,25 @@ func usageFilters(r *http.Request, p authz.Principal) (reports.Filters, error) {
 	if err != nil {
 		return reports.Filters{}, err
 	}
+	common, err := parseCommonReportFilters(query, p)
+	if err != nil {
+		return reports.Filters{}, err
+	}
+	projects := visibleProjects(p)
+	if common.projectID != nil {
+		projects = reports.OnlyProjects(*common.projectID)
+	}
 	filters := reports.Filters{
 		Start:            start,
 		End:              end,
-		Route:            param.Text(query, "route"),
-		Model:            param.Text(query, "model"),
-		Operation:        param.Text(query, "operation"),
-		AttributionKey:   param.Text(query, "attribution_key"),
-		AttributionValue: param.Text(query, "attribution_value"),
-	}
-	if filters.ProviderID, err = param.UUID(query, "provider_id"); err != nil {
-		return reports.Filters{}, err
-	}
-	if filters.APIKey, err = param.UUID(query, "api_key_id"); err != nil {
-		return reports.Filters{}, err
-	}
-	filters.Projects = visibleProjects(p)
-	if project, err := param.UUID(query, "project_id"); err != nil {
-		return reports.Filters{}, err
-	} else if project != nil {
-		if err := p.Project(project, authz.View); err != nil {
-			return reports.Filters{}, err
-		}
-		filters.Projects = reports.OnlyProjects(*project)
-	}
-	if filters.AttributionKey, filters.AttributionValue, err = sessionAttribution(query, filters.AttributionKey, filters.AttributionValue); err != nil {
-		return reports.Filters{}, err
+		Route:            common.route,
+		Model:            common.model,
+		Operation:        common.operation,
+		AttributionKey:   common.attributionKey,
+		AttributionValue: common.attributionValue,
+		ProviderID:       common.providerID,
+		APIKey:           common.apiKey,
+		Projects:         projects,
 	}
 	if err = filters.Validate(); err != nil {
 		return reports.Filters{}, err

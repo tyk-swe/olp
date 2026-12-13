@@ -175,9 +175,6 @@
 </section>
 
 <style>
-  .unpriced {
-    color: var(--warning);
-  }
   small.unpriced {
     display: block;
     margin-top: 0.3rem;

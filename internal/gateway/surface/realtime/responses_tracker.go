@@ -57,20 +57,15 @@ func (s *Tracker) ClientFrame(typ websocket.MessageType, data []byte) {
 		s.unknown = true
 		return
 	}
-	var eventType string
-	if flat, ok := flatFrame(data); ok {
-		eventType = flat.Type
-	} else {
-		root, valid := parseObject(data)
-		if !valid {
-			s.unknown = true
-			return
-		}
-		eventType, valid = stringField(root, "type")
-		if !valid {
-			s.unknown = true
-			return
-		}
+	root, valid := parseObject(data)
+	if !valid {
+		s.unknown = true
+		return
+	}
+	eventType, valid := stringField(root, "type")
+	if !valid {
+		s.unknown = true
+		return
 	}
 	// Only response.create asks for a model response. Committing the input
 	// audio buffer never creates one, so a manual turn sends both and the

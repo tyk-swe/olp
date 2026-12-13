@@ -5,7 +5,7 @@
   import InputField from '#lib/components/InputField.svelte';
   import NavIcon from '#lib/components/NavIcon.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
-  import { OVERVIEW } from '#lib/shell/navigation-tree/pinned.js';
+  import { OVERVIEW } from '#lib/shell/navigationTree.js';
   import {
     addBookmark,
     bookmarkOrigin,

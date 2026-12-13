@@ -1,4 +1,4 @@
-import { routeKeys } from '#lib/domain/routes/routeKeys.js';
+import { routeKeys } from '#lib/domain/routes/api.js';
 import { listRoutePage } from '#lib/domain/routes/api.js';
 import { listRouteDraftPage } from '#lib/features/routes/api.js';
 import { expect, it, vi } from 'vitest';

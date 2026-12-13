@@ -87,11 +87,7 @@
         ],
         "parameters": [
           {
-            "name": "route",
-            "in": "query",
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/RouteQuery"
           }
         ],
         "responses": {

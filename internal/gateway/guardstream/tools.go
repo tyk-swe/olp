@@ -80,26 +80,8 @@ func empty(data []byte) bool {
 }
 
 func extractFrameData(family wire.Format, frame []byte) ([]byte, error) {
-	if family == wire.Bedrock {
-		message, err := eventstream.NewDecoder().Decode(bytes.NewReader(frame), nil)
-		if err != nil {
-			return nil, guardrails.ErrSurface
-		}
-		return message.Payload, nil
-	}
-	rest := frame
-	for len(rest) > 0 {
-		var line []byte
-		if idx := bytes.IndexByte(rest, '\n'); idx >= 0 {
-			line, rest = rest[:idx], rest[idx+1:]
-		} else {
-			line, rest = rest, nil
-		}
-		if bytes.HasPrefix(line, []byte("data:")) {
-			return bytes.TrimSpace(line[5:]), nil
-		}
-	}
-	return nil, nil
+	_, data, err := openFrame(family, frame)
+	return data, err
 }
 
 func mayContainToolData(family wire.Format, data []byte) bool {

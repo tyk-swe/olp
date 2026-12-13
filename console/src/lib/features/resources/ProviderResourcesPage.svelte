@@ -16,7 +16,7 @@
   import RetainedResourceControls from './RetainedResourceControls.svelte';
   import RetrievalBindings from './RetrievalBindings.svelte';
   import { listProviderResources, type ProviderResourceFilters } from './api';
-  import { resourceKeys } from './resourceKeys';
+  import { resourceKeys } from './api';
 
   type ResourceKind = NonNullable<ProviderResourceFilters['kind']>;
 
@@ -158,11 +158,6 @@
 </QueryTable>
 
 <style>
-  td small {
-    display: block;
-    color: var(--foreground-muted);
-  }
-
   td code {
     overflow-wrap: anywhere;
     font-size: var(--text-caption);

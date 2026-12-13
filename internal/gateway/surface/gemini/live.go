@@ -9,7 +9,6 @@ import (
 	"github.com/coder/websocket"
 	"github.com/tyk-swe/olp/internal/domain/attribution"
 	"github.com/tyk-swe/olp/internal/domain/ids"
-	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/protocols/gemini"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/domain/surface"
@@ -207,7 +206,8 @@ func (t liveTurn) awaitAck(ctx context.Context, client, upstream *websocket.Conn
 		t.x.Accounting.MarkLastAttemptUncertain(kernel.ClassAmbiguous)
 		return &duplex.CloseError{Fault: fault.ServerError(http.StatusBadGateway, "upstream_outcome_unknown", "The Live provider did not acknowledge setup."), Code: websocket.StatusInternalError, Reason: "setup uncertain"}
 	}
-	if (ackType != websocket.MessageText && ackType != websocket.MessageBinary) || gemini.ValidateLiveServerFrame(ack, int(limit)) != nil {
+	frame, frameErr := gemini.ObserveLiveServerFrame(ack, int(limit))
+	if (ackType != websocket.MessageText && ackType != websocket.MessageBinary) || frameErr != nil {
 		if fact := t.x.Accounting.LastAttemptFact(); fact != nil {
 			fact.Class, fact.BillingUncertain = kernel.ClassProtocol, true
 			if fact.Interaction != nil {
@@ -216,11 +216,7 @@ func (t liveTurn) awaitAck(ctx context.Context, client, upstream *websocket.Conn
 		}
 		return &duplex.CloseError{Fault: fault.ServerError(http.StatusBadGateway, "provider_protocol_error", "The Live provider sent a malformed setup acknowledgement."), Code: websocket.StatusProtocolError, Reason: "invalid setup acknowledgement"}
 	}
-	ackDocument, err := oif.ParseJSON(ack, oif.Limits{MaxBytes: int(limit), AllowDuplicateKeys: true})
-	if err != nil {
-		return &duplex.CloseError{Fault: fault.ServerError(http.StatusBadGateway, "provider_protocol_error", "The Live provider sent an invalid setup acknowledgement."), Code: websocket.StatusProtocolError, Reason: "invalid setup acknowledgement"}
-	}
-	if _, ok := ackDocument.Root().Lookup("setupComplete"); !ok {
+	if frame.Kind != "setupComplete" {
 		return &duplex.CloseError{Fault: fault.ServerError(http.StatusBadGateway, "provider_protocol_error", "The Live provider sent content before setup completion."), Code: websocket.StatusProtocolError, Reason: "setup acknowledgement required"}
 	}
 	if err := duplex.WriteFrame(ctx, client, ackType, ack); err != nil {

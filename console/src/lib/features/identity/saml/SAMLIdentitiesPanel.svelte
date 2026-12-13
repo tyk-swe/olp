@@ -9,7 +9,7 @@
   import { errorMessage } from '#lib/management/http.js';
   import { authLifecycle } from '#lib/session/lifecycle.js';
   import { useAction } from '#lib/editing/action.svelte.js';
-  import { profileKeys } from '#lib/domain/profile/profileKeys.js';
+  import { profileKeys } from '#lib/domain/profile/api.js';
   import { reauthenticateWithPassword, beginIdentityReauthentication } from '../profile/api';
   import { listSAMLIdentities, beginSAMLLink, unlinkSAML } from './api';
   type SamlOutcome = { redirect: string } | { unlinked: boolean };

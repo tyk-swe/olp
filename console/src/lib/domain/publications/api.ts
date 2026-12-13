@@ -13,3 +13,7 @@ export const publicationCollections = {
 
 export const listPublications = (kind: PublicationKind, signal?: AbortSignal) =>
   collectAll((query) => apiClient.GET(publicationCollections[kind], { params: { query }, signal }));
+
+const root = ['agent-publications'] as const;
+
+export const publicationKeys = { root, list: (kind: PublicationKind) => [...root, kind] as const };

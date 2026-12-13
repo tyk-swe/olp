@@ -11,106 +11,108 @@ func Catalog(route code.Route, offers Offers) []code.Model {
 	if !route.Enabled || route.RevisionID == "" {
 		return []code.Model{}
 	}
-	return slices.AppendSeq([]code.Model{}, func(yield func(code.Model) bool) {
-		for _, id := range route.PublicModels() {
-			declarations := slices.Collect(func(yield func(codeadapter.Vendor) bool) {
-				for _, adapter := range offers.adapters(route, id) {
-					if declaration, ok := codeadapter.Lookup(adapter); ok && !yield(declaration) {
-						return
-					}
-				}
-			})
-			resolved, err := route.ResolveModel(code.Operation{Model: id})
-			if err != nil {
-				continue
-			}
-			if _, mapped := route.PaidTargets[resolved.Model]; mapped {
-				if protocol, streaming, ok := offers.nativePaidProtocol(route, id); ok {
-					capability, clients := paidCapability(protocol, streaming)
-					if !yield(code.Model{ID: id, Object: "model", Paid: true, Capabilities: []code.ModelCapability{capability}, Clients: clients}) {
-						return
-					}
-				}
-				continue
-			}
-			protocol, streaming, paid := offers.nativePaidProtocol(route, id)
-			fallbackCapabilities, fallbackClients := func() ([]code.ModelCapability, []string) {
-				if !paid {
-					return nil, nil
-				}
+	publicModels := route.PublicModels()
+	models := make([]code.Model, 0, len(publicModels))
+	for _, id := range publicModels {
+		resolved, err := route.ResolveModel(code.Operation{Model: id})
+		if err != nil {
+			continue
+		}
+		if _, mapped := route.PaidTargets[resolved.Model]; mapped {
+			if protocol, streaming, ok := offers.nativePaidProtocol(route, id); ok {
 				capability, clients := paidCapability(protocol, streaming)
-				return []code.ModelCapability{capability}, clients
-			}()
-			capabilities := modelCapabilities(route, resolved.Model, declarations, fallbackCapabilities...)
-			if len(capabilities) > 0 && !yield(code.Model{ModelPool: slices.Clone(route.ModelPools[id]), ID: id, Object: "model", Paid: paid, Capabilities: capabilities, Clients: modelClients(route, resolved.Model, declarations, fallbackClients...)}) {
-				return
+				models = append(models, code.Model{ID: id, Object: "model", Paid: true, Capabilities: []code.ModelCapability{capability}, Clients: clients})
+			}
+			continue
+		}
+		var declarations []codeadapter.Vendor
+		for _, adapter := range offers.adapters(route, id) {
+			if declaration, ok := codeadapter.Lookup(adapter); ok {
+				declarations = append(declarations, declaration)
 			}
 		}
-	})
+		protocol, streaming, paid := offers.nativePaidProtocol(route, id)
+		var fallbackCaps []code.ModelCapability
+		var fallbackClients []string
+		if paid {
+			capability, clients := paidCapability(protocol, streaming)
+			fallbackCaps, fallbackClients = []code.ModelCapability{capability}, clients
+		}
+		capabilities := modelCapabilities(route, resolved.Model, declarations, fallbackCaps...)
+		if len(capabilities) > 0 {
+			models = append(models, code.Model{
+				ModelPool:    slices.Clone(route.ModelPools[id]),
+				ID:           id,
+				Object:       "model",
+				Paid:         paid,
+				Capabilities: capabilities,
+				Clients:      modelClients(route, resolved.Model, declarations, fallbackClients...),
+			})
+		}
+	}
+	return models
 }
 
 func modelCapabilities(route code.Route, id string, declarations []codeadapter.Vendor, extra ...code.ModelCapability) []code.ModelCapability {
-	capabilities := slices.Concat(extra, slices.Collect(func(yield func(code.ModelCapability) bool) {
-		for _, declaration := range declarations {
-			for _, translated := range []struct {
-				path     string
-				protocol code.Protocol
-			}{{"responses", code.ProtocolResponses}, {"v1/messages", code.ProtocolMessages}, {"v1/chat/completions", code.ProtocolChat}} {
-				if target, ok := codeadapter.RouteEndpoint(route, declaration, translated.path, id); ok && target.ClientPath != translated.path {
-					if !yield(code.ModelCapability{Protocol: translated.protocol, Path: translated.path, Transports: []string{"http"}}) {
-						return
-					}
-				}
-			}
-			for _, endpoint := range declaration.Endpoints() {
-				if !endpoint.Target.Enabled(route) || !declaration.ServesModel(endpoint.Protocol, id) {
-					continue
-				}
-				transports := slices.Collect(func(yield func(string) bool) {
-					for _, transport := range []struct {
-						flag codeadapter.Transport
-						name string
-					}{{codeadapter.HTTP, "http"}, {codeadapter.WebSocket, "websocket"}} {
-						if endpoint.Supports(transport.flag) && !yield(transport.name) {
-							return
-						}
-					}
-				})
-				if !yield(code.ModelCapability{Protocol: endpoint.Protocol, Path: endpoint.ClientPath, Transports: transports}) {
-					return
-				}
-			}
-		}
-	}))
-	return slices.AppendSeq([]code.ModelCapability{}, func(yield func(code.ModelCapability) bool) {
-		for i, capability := range capabilities {
-			duplicate := slices.ContainsFunc(capabilities[:i], func(previous code.ModelCapability) bool {
-				return previous.Protocol == capability.Protocol && previous.Path == capability.Path && slices.Equal(previous.Transports, capability.Transports)
-			})
-			if !duplicate && !yield(capability) {
+	translatedPaths := [...]struct {
+		path     string
+		protocol code.Protocol
+	}{{"responses", code.ProtocolResponses}, {"v1/messages", code.ProtocolMessages}, {"v1/chat/completions", code.ProtocolChat}}
+	out := make([]code.ModelCapability, 0, len(extra)+len(declarations))
+	addUnique := func(c code.ModelCapability) {
+		for _, prev := range out {
+			if prev.Protocol == c.Protocol && prev.Path == c.Path && slices.Equal(prev.Transports, c.Transports) {
 				return
 			}
 		}
-	})
+		out = append(out, c)
+	}
+	for _, c := range extra {
+		addUnique(c)
+	}
+	for _, declaration := range declarations {
+		for _, t := range translatedPaths {
+			if target, ok := codeadapter.RouteEndpoint(route, declaration, t.path, id); ok && target.ClientPath != t.path {
+				addUnique(code.ModelCapability{Protocol: t.protocol, Path: t.path, Transports: []string{"http"}})
+			}
+		}
+		for _, endpoint := range declaration.Endpoints() {
+			if !endpoint.Target.Enabled(route) || !declaration.ServesModel(endpoint.Protocol, id) {
+				continue
+			}
+			var transports []string
+			if endpoint.Supports(codeadapter.HTTP) {
+				transports = append(transports, "http")
+			}
+			if endpoint.Supports(codeadapter.WebSocket) {
+				transports = append(transports, "websocket")
+			}
+			addUnique(code.ModelCapability{Protocol: endpoint.Protocol, Path: endpoint.ClientPath, Transports: transports})
+		}
+	}
+	return out
 }
 
 func modelClients(route code.Route, id string, declarations []codeadapter.Vendor, extra ...string) []string {
-	clients := slices.Concat(extra, slices.Collect(func(yield func(string) bool) {
-		for _, declaration := range declarations {
-			for _, client := range codeadapter.RouteClients(route, declaration) {
-				if _, ok := codeadapter.RouteClientProtocol(route, declaration, client, id); ok && !yield(client) {
-					return
-				}
+	out := make([]string, 0, len(extra)+len(declarations))
+	seen := make(map[string]struct{}, len(extra)+len(declarations))
+	add := func(client string) {
+		if _, dup := seen[client]; !dup {
+			seen[client] = struct{}{}
+			out = append(out, client)
+		}
+	}
+	for _, client := range extra {
+		add(client)
+	}
+	for _, declaration := range declarations {
+		for _, client := range codeadapter.RouteClients(route, declaration) {
+			if _, ok := codeadapter.RouteClientProtocol(route, declaration, client, id); ok {
+				add(client)
 			}
 		}
-	}))
-	return slices.AppendSeq([]string{}, func(yield func(string) bool) {
-		for i, client := range clients {
-			if !slices.Contains(clients[:i], client) && !yield(client) {
-				return
-			}
-		}
-	})
+	}
+	return out
 }
 
 func (offers Offers) nativePaidProtocol(route code.Route, model string) (code.Protocol, bool, bool) {
@@ -118,19 +120,14 @@ func (offers Offers) nativePaidProtocol(route code.Route, model string) (code.Pr
 	if err != nil || !route.PaidParticipation {
 		return "", false, false
 	}
-	target := func() string {
-		if _, direct := route.PaidTargets[resolved.Model]; direct {
-			return resolved.Model
+	target := ""
+	if _, direct := route.PaidTargets[resolved.Model]; direct {
+		target = resolved.Model
+	} else if route.InitialRecoveryAttempts >= 1 {
+		if fallback, err := route.PaidFallbackModel(code.Operation{Model: model}, nil); err == nil && fallback != nil {
+			target = fallback.Model
 		}
-		if route.InitialRecoveryAttempts < 1 {
-			return ""
-		}
-		fallback, err := route.PaidFallbackModel(code.Operation{Model: model}, nil)
-		if err != nil || fallback == nil {
-			return ""
-		}
-		return fallback.Model
-	}()
+	}
 	for _, offer := range offers {
 		if offer.PaidProtocol != "" && slices.Contains(offer.Models, target) {
 			return offer.PaidProtocol, offer.PaidStreaming, true

@@ -12,7 +12,7 @@
   import { stateTitle } from '#lib/format.js';
   import type { components } from '#lib/management/schema.js';
   import { getToolCall, resolveToolCall } from './activityApi.js';
-  import { agentKeys } from '#lib/features/agents/agentKeys.js';
+  import { agentKeys } from '#lib/features/agents/queries.js';
   let { callID }: { callID: string } = $props();
   const access = useRole();
   const client = useQueryClient();

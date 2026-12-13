@@ -153,10 +153,6 @@
   .output-head {
     margin-bottom: 0.5rem;
   }
-  h3 {
-    font-size: var(--text-body-sm);
-    font-weight: 600;
-  }
   pre {
     max-height: 28rem;
   }

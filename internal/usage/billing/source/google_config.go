@@ -113,7 +113,7 @@ func parseGoogleCredential(text string) (googleCredential, error) {
 	} else if err != nil {
 		return nil, problem.Invalid("credential", "Google billing credential must be a credential document")
 	}
-	if doc.Source != "" && doc.Source != contract.GoogleBigquery {
+	if doc.Source != "" && doc.Source != contract.BillingImportSourceGoogleBigquery {
 		return nil, problem.Invalid("credential", "credential source does not match")
 	}
 	switch doc.AuthMode {

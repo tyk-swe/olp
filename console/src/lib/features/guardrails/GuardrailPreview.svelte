@@ -8,13 +8,13 @@
   import SelectField from '#lib/components/SelectField.svelte';
   import QueryView from '#lib/components/QueryView.svelte';
   import { stateTitle } from '#lib/format.js';
-  import { selectActiveRoutes } from '#lib/domain/routes/activeRoutes.js';
+  import { selectActiveRoutes } from '#lib/domain/routes/api.js';
   import { routeQueries } from '#lib/domain/routes/queries.js';
   import type { components } from '#lib/management/schema.js';
   import { getGuardrailPreview, type PreviewEntry, type PreviewSelection } from './api';
   import { combinedQuery } from './combinedQuery';
   import { scopeLabels } from './scopeLabels';
-  import { guardrailKeys } from '#lib/domain/guardrails/guardrailKeys.js';
+  import { guardrailKeys } from '#lib/domain/guardrails/api.js';
   import { apiKeyQueries } from '#lib/domain/api-keys/queries.js';
 
   const generation = [

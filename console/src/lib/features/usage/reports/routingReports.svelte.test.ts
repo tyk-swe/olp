@@ -1,4 +1,3 @@
-import type { QueryClient } from '@tanstack/svelte-query';
 import { expect, it, onTestFinished, vi } from 'vitest';
 import { flushSync, getAllContexts, mount, tick, unmount, type Component } from 'svelte';
 import { json, problem, routes, serve } from '#lib/session/test/transport.js';
@@ -348,16 +347,13 @@ it('quotes each usage field under its own name and refuses shares that exceed th
 });
 
 const unavailable = () => json({ title: 'Service Unavailable', status: 503, detail: 'Usage is unavailable.' }, 503);
-const withoutRetries = {
-  configureClient: (client: QueryClient) => client.setDefaultOptions({ queries: { retry: false } })
-};
 
 it('retries failed reconciliation and unpriced reports and says when they are empty', async () => {
   let reachable = false;
   serve(() => (reachable ? json({ items: [], totals: [] }) : unavailable()), ['read', 'usage']);
   const range = { start: '2026-10-10T00:00:00Z', end: '2026-10-11T00:00:00Z' };
-  const { target: reconciliation } = mountWithState(ReconciliationPanel, range, withoutRetries);
-  const { target: unpriced } = mountWithState(UnpricedBreakdown, { filters: range }, withoutRetries);
+  const { target: reconciliation } = mountWithState(ReconciliationPanel, range);
+  const { target: unpriced } = mountWithState(UnpricedBreakdown, { filters: range });
   await eventually(() => {
     expect(reconciliation.querySelector('[role="alert"]')?.textContent).toContain(
       'The reconciliation report is unavailable.'
@@ -394,11 +390,7 @@ it('compares spend only when asked and retries a failed comparison', async () =>
     },
     ['read', 'usage']
   );
-  const { target } = mountWithState(
-    UsageSpendComparison,
-    { filters: { start: period.start, end: period.end } },
-    withoutRetries
-  );
+  const { target } = mountWithState(UsageSpendComparison, { filters: { start: period.start, end: period.end } });
   await eventually(() => expect(target.querySelector('option[value="atlas"]')).not.toBeNull());
   expect(target.querySelector('[role="status"], [role="alert"]')).toBeNull();
 

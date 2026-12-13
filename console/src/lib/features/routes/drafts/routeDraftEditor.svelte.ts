@@ -1,5 +1,5 @@
 import { providerQueries } from '#lib/domain/providers/queries.js';
-import { routeKeys } from '#lib/domain/routes/routeKeys.js';
+import { routeKeys } from '#lib/domain/routes/api.js';
 import { routeQueries } from '#lib/domain/routes/queries.js';
 import { onDestroy, untrack } from 'svelte';
 import { SvelteSet } from 'svelte/reactivity';

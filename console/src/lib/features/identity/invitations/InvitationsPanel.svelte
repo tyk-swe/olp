@@ -15,7 +15,7 @@
     type InvitationField
   } from './invitationValidation';
   import { useServiceCapabilities } from '#lib/session/serviceCapabilities.svelte.js';
-  import { invitationKeys } from '#lib/features/identity/invitations/invitationKeys.js';
+  import { invitationKeys } from '#lib/features/identity/invitations/api.js';
 
   import { createQuery, keepPreviousData } from '@tanstack/svelte-query';
   import {
@@ -194,10 +194,6 @@
 </QueryTable>
 
 <style>
-  td small {
-    color: var(--foreground-muted);
-  }
-
   .form-actions {
     justify-content: flex-end;
     margin-top: var(--space);

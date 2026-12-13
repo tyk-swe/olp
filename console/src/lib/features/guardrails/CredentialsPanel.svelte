@@ -11,7 +11,7 @@
   import { useMutation } from '#lib/editing/action.svelte.js';
   import { focusFormError } from '#lib/editing/focusError.js';
   import { usePrincipalLifetime } from '#lib/editing/mutationIntent.svelte.js';
-  import { guardrailKeys } from '#lib/domain/guardrails/guardrailKeys.js';
+  import { guardrailKeys } from '#lib/domain/guardrails/api.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
   import { createCredential, deleteCredential, listCredentials } from './api';
   import { validateCredential } from './credentialDraft';

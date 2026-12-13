@@ -10,7 +10,7 @@
   import { useRole } from '#lib/session/useRole.svelte.js';
   import { errorMessage } from '#lib/management/http.js';
   import { getExposure, putExposure } from './api';
-  import { catalogKeys } from '#lib/domain/routes/catalogKeys.js';
+  import { catalogKeys } from '#lib/domain/routes/api.js';
   let { routeId }: { routeId: string } = $props();
   const access = useRole();
   const client = useQueryClient();

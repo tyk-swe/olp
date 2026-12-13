@@ -1,5 +1,4 @@
 <script lang="ts">
-  import PageTitle from '#lib/shell/branding/PageTitle.svelte';
   import { goto } from '$app/navigation';
   import { resolve } from '$app/paths';
   import { page } from '$app/state';
@@ -27,8 +26,6 @@
     void goto(resolve(`usage/reconciliation?${usageSearch(applyUsageDraft(draft, applied))}`));
   }
 </script>
-
-<PageTitle title="Reconciliation" />
 
 <form class="filter-bar" aria-label="Time range" onsubmit={apply}>
   <InputField label="From" name="start" value={shown.start} type="datetime-local" required />

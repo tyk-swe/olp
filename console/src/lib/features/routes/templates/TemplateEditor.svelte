@@ -15,7 +15,7 @@
   import { fidelityOptions } from '#lib/features/routes/drafts/routeFidelity.js';
   import { saveTemplate, type RouteTemplate } from './templateApi.js';
   import { templateDraft, templateServerFields, validateTemplate, type TemplateField } from './templateDraft.js';
-  import { routeKeys } from '#lib/domain/routes/routeKeys.js';
+  import { routeKeys } from '#lib/domain/routes/api.js';
   let {
     current,
     projects,

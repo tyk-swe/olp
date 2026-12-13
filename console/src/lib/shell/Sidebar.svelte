@@ -11,7 +11,7 @@
   import { isApplePlatform } from '#lib/platform.js';
   import ThemeToggle from '#lib/shell/theme/ThemeToggle.svelte';
   import { owningItem, visibleItem, visibleSections, type VisibleItem } from '#lib/shell/navigation.js';
-  import { OVERVIEW, PLAYGROUND, PROFILE, SETTINGS } from '#lib/shell/navigation-tree/pinned.js';
+  import { OVERVIEW, PLAYGROUND, PROFILE, SETTINGS } from '#lib/shell/navigationTree.js';
 
   let {
     user,

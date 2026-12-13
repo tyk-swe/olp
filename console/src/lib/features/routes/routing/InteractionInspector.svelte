@@ -243,7 +243,4 @@
     display: block;
     color: var(--foreground-muted);
   }
-  code {
-    overflow-wrap: anywhere;
-  }
 </style>

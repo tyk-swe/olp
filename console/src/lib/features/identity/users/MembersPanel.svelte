@@ -4,7 +4,7 @@
   import ScrollTable from '#lib/components/ScrollTable.svelte';
   import type { User } from '#lib/domain/users/api.js';
   import { userQueries } from '#lib/domain/users/queries.js';
-  import { userKeys } from '#lib/domain/users/userKeys.js';
+  import { userKeys } from '#lib/domain/users/api.js';
 
   import { resolve } from '$app/paths';
   import { createQuery, keepPreviousData, useQueryClient } from '@tanstack/svelte-query';

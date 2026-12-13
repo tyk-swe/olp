@@ -8,7 +8,7 @@
   import QueryError from '#lib/components/QueryError.svelte';
   import TextareaField from '#lib/components/TextareaField.svelte';
   import { providerQueries } from '#lib/domain/providers/queries.js';
-  import { providerKeys } from '#lib/domain/providers/providerKeys.js';
+  import { providerKeys } from '#lib/domain/providers/api.js';
 
   import { resolve } from '$app/paths';
   import { createQuery } from '@tanstack/svelte-query';

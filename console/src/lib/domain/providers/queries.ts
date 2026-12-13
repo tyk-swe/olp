@@ -1,3 +1,4 @@
+import { namedOptions } from '#lib/domain/options.js';
 import { queryOptions } from '@tanstack/svelte-query';
 import {
   listProviderProfiles,
@@ -8,7 +9,7 @@ import {
   listProviderVendors,
   listProviders
 } from './api.js';
-import { providerKeys } from './providerKeys.js';
+import { providerKeys } from './api.js';
 
 export const providerQueries = {
   profiles: () =>
@@ -33,3 +34,5 @@ export const providerQueries = {
       queryFn: ({ signal }) => getProvider(providerId, signal)
     })
 };
+
+export const providerOptions = () => namedOptions(providerQueries.all, 'GET /api/v1/providers');

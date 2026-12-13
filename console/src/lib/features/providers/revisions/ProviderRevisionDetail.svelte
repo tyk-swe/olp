@@ -6,7 +6,7 @@
   import EmptyState from '#lib/components/EmptyState.svelte';
   import QueryView from '#lib/components/QueryView.svelte';
   import type { ProviderKindCapability } from '#lib/domain/providers/api.js';
-  import { providerKeys } from '#lib/domain/providers/providerKeys.js';
+  import { providerKeys } from '#lib/domain/providers/api.js';
   import { getProviderRevision, listProviderRevisionModelPage } from './revisions.js';
   import { formatDate, stateLabel, stateTitle } from '#lib/format.js';
 

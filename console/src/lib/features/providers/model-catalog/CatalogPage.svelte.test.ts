@@ -31,11 +31,7 @@ it('keeps the public catalog on a failed refresh and hides it after unpublicatio
     .mockReturnValueOnce(json(catalog))
     .mockReturnValueOnce(json({ title: 'Catalog unavailable', status: 500 }, 500));
   serve(routes({ 'GET /api/v1/catalog/public/project': () => response() }));
-  const { target } = mountWithState(
-    CatalogPage,
-    { publicProjectId: 'project' },
-    { configureClient: (client) => client.setDefaultOptions({ queries: { retry: false } }) }
-  );
+  const { target } = mountWithState(CatalogPage, { publicProjectId: 'project' });
   const card = () => target.querySelector('article');
   await eventually(() => expect(card()?.textContent).toContain('published-route'));
   const sample = target.querySelector('details');

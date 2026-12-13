@@ -39,10 +39,6 @@ func embeddingInputCount(raw json.RawMessage) (int, bool) {
 	return 0, false
 }
 
-func embeddingFields(f Object, extra ...string) error {
-	return nil
-}
-
 func contentPart(text string) json.RawMessage {
 	return raw(map[string]any{"parts": []any{map[string]any{"text": text}}})
 }
@@ -56,9 +52,6 @@ func encodeNativeEmbeddings(encodedWire wire.Format, f Object, model string) ([]
 	model = strings.TrimPrefix(model, "models/")
 	switch encodedWire {
 	case wire.GeminiEmbeddings:
-		if err := embeddingFields(f); err != nil {
-			return nil, encodedWire, err
-		}
 		if len(inputs) > 100 {
 			return nil, encodedWire, requestError("input", "Gemini embeddings accept at most 100 inputs")
 		}
@@ -81,9 +74,6 @@ func encodeNativeEmbeddings(encodedWire wire.Format, f Object, model string) ([]
 		encoded, err := json.Marshal(Object{"requests": raw(requests)})
 		return encoded, wire.GeminiEmbeddingsBatch, err
 	case wire.VertexEmbeddings:
-		if err := embeddingFields(f, "truncation"); err != nil {
-			return nil, encodedWire, err
-		}
 		if len(inputs) > 250 {
 			return nil, encodedWire, requestError("input", "Vertex embeddings accept at most 250 inputs")
 		}
@@ -105,9 +95,6 @@ func encodeNativeEmbeddings(encodedWire wire.Format, f Object, model string) ([]
 		encoded, err := json.Marshal(body)
 		return encoded, encodedWire, err
 	case wire.BedrockEmbeddings:
-		if err := embeddingFields(f, "normalize"); err != nil {
-			return nil, encodedWire, err
-		}
 		if len(inputs) != 1 {
 			return nil, encodedWire, requestError("input", "Bedrock embeddings accept exactly one text input")
 		}

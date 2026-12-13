@@ -83,7 +83,7 @@ type listQuery struct {
 func parseListQuery(r *http.Request, p authz.Principal) (listQuery, error) {
 	query := r.URL.Query()
 	kind, err := httpkit.OptionalEnum(query.Get("kind"), "kind", "Use a resource kind from the provider resource contract catalogue.", func(raw string) (string, bool) {
-		return raw, contract.ListProviderResourcesParamsKind(raw).Valid()
+		return raw, contract.ProviderResourceKind(raw).Valid()
 	})
 	if err != nil {
 		return listQuery{}, err
@@ -175,7 +175,7 @@ func (a *API) list(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
 func toProviderResourceItem(record listRecord) contract.ProviderResourceItem {
 	item := contract.ProviderResourceItem{
 		Id:                 resources.LocalID(record.kind, record.uuid),
-		Kind:               contract.ProviderResourceItemKind(record.kind),
+		Kind:               contract.ProviderResourceKind(record.kind),
 		ApiKeyId:           record.apiKeyID,
 		ApiKeyName:         record.apiKeyName,
 		Route:              record.route,

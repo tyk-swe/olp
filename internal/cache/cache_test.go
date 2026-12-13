@@ -13,6 +13,7 @@ import (
 
 	"github.com/tyk-swe/olp/internal/domain/cache"
 	"github.com/tyk-swe/olp/internal/domain/oif"
+	"github.com/tyk-swe/olp/internal/domain/oif/canonical"
 	"github.com/tyk-swe/olp/internal/platform/coordination"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
 )
@@ -23,7 +24,7 @@ func encode(t *testing.T, raw string) string {
 	if err != nil {
 		t.Fatalf("parse %s: %v", raw, err)
 	}
-	return string(Encode(document))
+	return string(canonical.Encode(document.Root()))
 }
 
 func TestEncodeMatchesOnlyRequestsWithTheSameMeaning(t *testing.T) {

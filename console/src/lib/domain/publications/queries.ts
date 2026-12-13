@@ -1,6 +1,6 @@
 import { queryOptions } from '@tanstack/svelte-query';
 import { listPublications, type PublicationKind } from './api.js';
-import { publicationKeys } from './publicationKeys.js';
+import { publicationKeys } from './api.js';
 
 export const publicationQueries = {
   list: (kind: PublicationKind) =>

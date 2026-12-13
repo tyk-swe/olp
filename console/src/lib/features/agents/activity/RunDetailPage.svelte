@@ -12,7 +12,6 @@
   import { createQuery } from '@tanstack/svelte-query';
   import { useRole } from '#lib/session/useRole.svelte.js';
   import { agentQueries } from '#lib/features/agents/queries.js';
-  import ListPager from '#lib/features/agents/ListPager.svelte';
 
   let { runID }: { runID: string } = $props();
   const selectedStepID = $derived(page.url.searchParams.get('step_id'));
@@ -204,6 +203,7 @@
         compact
         emptyTitle="No linked spans recorded"
         columns={['Trace / span', 'Attempt', 'Category / status', 'Started', 'Ended']}
+        pages={{ state: pagination, next: spans.data?.nextCursor, label: 'Span pages', refresh: true }}
       >
         {#snippet row(span)}
           <td>
@@ -216,7 +216,6 @@
           <td>{spanTime(span.ended_nanos)}</td>
         {/snippet}
       </QueryTable>
-      <ListPager {pagination} query={spans} label="Span pages" />
     </section>
   {/if}
 </QueryView>

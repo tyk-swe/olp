@@ -147,6 +147,10 @@ func cohereFinish(reason string) string {
 	}
 }
 
+func cohereTokens(raw json.RawMessage) (int64, bool) {
+	return wire.ParseCount(strings.Trim(string(raw), " \t\r\n"))
+}
+
 func cohereUsage(raw json.RawMessage) (*wire.Usage, error) {
 	if !present(raw) {
 		return nil, nil

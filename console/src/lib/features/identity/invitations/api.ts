@@ -38,3 +38,5 @@ export async function revokeInvitation(id: string, requestId: string): Promise<v
     })
   );
 }
+
+export const invitationKeys = { page: (cursor?: string) => ['invitations', 'page', cursor ?? 'first'] as const };

@@ -51,10 +51,6 @@
     margin: 1rem 0;
   }
 
-  legend {
-    font-weight: 600;
-  }
-
   .budget-pair {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(min(12rem, 100%), 1fr));

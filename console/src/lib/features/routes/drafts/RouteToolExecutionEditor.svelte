@@ -108,8 +108,4 @@
     display: grid;
     gap: 0.5rem;
   }
-  legend {
-    margin-bottom: 0.375rem;
-    font-weight: 500;
-  }
 </style>

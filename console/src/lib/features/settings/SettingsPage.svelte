@@ -1,6 +1,5 @@
 <script lang="ts">
   import { useAction } from '#lib/editing/action.svelte.js';
-  import PageTitle from '#lib/shell/branding/PageTitle.svelte';
   import { createQuery, useQueryClient } from '@tanstack/svelte-query';
   import BrandingPanel from './BrandingPanel.svelte';
   import Button from '#lib/components/Button.svelte';
@@ -12,10 +11,10 @@
   import ReadOnlyNote from '#lib/components/ReadOnlyNote.svelte';
   import { notify } from '#lib/components/toasts.svelte.js';
   import { useServiceCapabilities } from '#lib/session/serviceCapabilities.svelte.js';
-  import { sessionKeys } from '#lib/session/sessionKeys.js';
+  import { sessionKeys } from '#lib/session/api.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
   import { listSettings, updateSetting, type Setting } from '#lib/features/settings/api.js';
-  import { settingsKeys } from '#lib/features/settings/settingsKeys.js';
+  import { settingsKeys } from '#lib/features/settings/api.js';
   import {
     LIMITS_OUTAGE_KEY,
     LIMITS_OUTAGE_POLICIES,
@@ -119,8 +118,6 @@
     );
   }
 </script>
-
-<PageTitle title="Settings" />
 
 {#if view === 'general'}<BrandingPanel />{/if}
 

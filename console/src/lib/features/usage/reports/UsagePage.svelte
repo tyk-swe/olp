@@ -3,7 +3,7 @@
   import Callout from '#lib/components/Callout.svelte';
   import QueryView from '#lib/components/QueryView.svelte';
   import SavedFilters from '#lib/features/usage/SavedFilters.svelte';
-  import { usageKeys } from '#lib/features/usage/usageKeys.js';
+  import { usageKeys } from '#lib/features/usage/usage.js';
 
   import type { Snippet } from 'svelte';
   import { goto } from '$app/navigation';

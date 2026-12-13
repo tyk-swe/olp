@@ -9,7 +9,9 @@ import {
   unwrapAuthorizationUrl,
   unwrapOutcome
 } from '#lib/management/http.js';
-import { isFixedRole, type FixedRole } from '#lib/session/fixedRole.js';
+import { isFixedRole, type FixedRole } from '#lib/session/authorization.js';
+
+export const sessionKeys = { serviceCapabilities: ['service-capabilities'] as const };
 
 type Schemas = components['schemas'];
 

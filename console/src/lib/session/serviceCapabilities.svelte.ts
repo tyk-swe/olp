@@ -1,6 +1,6 @@
 import { createQuery } from '@tanstack/svelte-query';
 import { authenticationCapabilities } from './api';
-import { sessionKeys } from './sessionKeys';
+import { sessionKeys } from './api';
 
 export function useServiceCapabilities() {
   const capabilities = createQuery(() => ({

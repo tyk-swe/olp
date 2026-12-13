@@ -6,3 +6,7 @@ export type BudgetGroup = components['schemas']['BudgetGroupDetailResponse'];
 
 export const listBudgetGroups = (signal?: AbortSignal): Promise<BudgetGroup[]> =>
   collectAll((query) => apiClient.GET('/api/v1/budget-groups', { params: { query }, signal }));
+
+const root = ['budget-groups'] as const;
+
+export const budgetGroupKeys = { root, list: () => [...root, 'list'] as const };

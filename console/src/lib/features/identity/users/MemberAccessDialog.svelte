@@ -117,8 +117,4 @@
   .option small {
     color: var(--foreground-muted);
   }
-
-  .form-actions {
-    justify-content: flex-end;
-  }
 </style>

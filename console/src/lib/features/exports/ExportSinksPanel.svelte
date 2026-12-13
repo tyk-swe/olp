@@ -16,7 +16,7 @@
   import MeteringDeliveryLookup from './MeteringDeliveryLookup.svelte';
   import { deleteExportSink, listExportSinks, updateExportSink, type ExportSink } from './api';
   import type { ExportSinkField } from './exportSinkDraft';
-  import { observabilityKeys } from './observabilityKeys';
+  import { observabilityKeys } from './api';
   import {
     lagSeconds,
     sinkFormatLabel,
@@ -257,12 +257,6 @@
 </QueryView>
 
 <style>
-  td small {
-    display: block;
-    color: var(--foreground-muted);
-    font-size: var(--text-caption);
-  }
-
   .stream-status {
     font-size: var(--text-caption);
   }

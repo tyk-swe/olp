@@ -6,8 +6,17 @@ import { LatestRun } from '#lib/session/latestRun.js';
 import { redirectToSignIn, type SignInBoundary } from '#lib/session/signInRedirect.js';
 import { SnapshotStore } from '#lib/session/snapshotStore.js';
 import { TabChannel } from '#lib/session/tabChannel.js';
-import { abortError, errorMessage } from '#lib/management/http.js';
-import { sessionIsFresh, unauthorizedError } from '#lib/session/sessionFreshness.js';
+import { abortError, ApiProblem, errorMessage } from '#lib/management/http.js';
+
+export const SESSION_FRESHNESS_MS = 60_000;
+
+function sessionIsFresh(lastValidatedAt: number | undefined, hasCsrfToken: boolean): boolean {
+  return hasCsrfToken && Date.now() - (lastValidatedAt ?? 0) <= SESSION_FRESHNESS_MS;
+}
+
+function unauthorizedError(error: unknown): boolean {
+  return error instanceof ApiProblem && error.problem.status === 401;
+}
 import type {
   AuthenticatedSession,
   AuthenticatedUser,

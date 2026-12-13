@@ -60,6 +60,15 @@ pre {
   font-variant-ligatures: none;
 }
 
+:where(code) {
+  overflow-wrap: anywhere;
+}
+
+:where(legend) {
+  margin-bottom: 0.5rem;
+  font-weight: 600;
+}
+
 html {
   min-width: 20rem;
   background: var(--canvas);

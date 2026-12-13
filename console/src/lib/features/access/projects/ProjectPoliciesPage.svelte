@@ -26,7 +26,7 @@
   import { errorMessage, isEtagMismatch } from '#lib/management/http.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
   import { deleteProject, getProject, renameProject } from './api';
-  import { projectKeys } from '#lib/domain/projects/projectKeys.js';
+  import { projectKeys } from '#lib/domain/projects/api.js';
   import { projectQueries } from '#lib/domain/projects/queries.js';
   import ProjectMembers from './ProjectMembers.svelte';
   import ProjectEndUserPolicyPanel from './ProjectEndUserPolicyPanel.svelte';

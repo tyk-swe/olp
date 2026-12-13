@@ -2,7 +2,7 @@ import { useQueryClient } from '@tanstack/svelte-query';
 import { notify } from '#lib/components/toasts.svelte.js';
 import { usePrincipalLifetime } from '#lib/editing/mutationIntent.svelte.js';
 import { errorMessage } from '#lib/management/http.js';
-import { agentKeys } from '#lib/features/agents/agentKeys.js';
+import { agentKeys } from '#lib/features/agents/queries.js';
 import {
   authorizeMCPGrant,
   claimMCPGrant,

@@ -2,9 +2,7 @@ package audit
 
 import (
 	"net/http"
-	"net/url"
 	"strings"
-	"time"
 
 	"github.com/tyk-swe/olp/internal/access"
 	"github.com/tyk-swe/olp/internal/access/authz"
@@ -56,11 +54,11 @@ func (a *API) list(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
 			return httpkit.Reply{}, err
 		}
 	}
-	after, err := auditTimeFilter(q, "occurred_after")
+	after, err := httpkit.OptionalTime(q.Get("occurred_after"), "occurred_after")
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	before, err := auditTimeFilter(q, "occurred_before")
+	before, err := httpkit.OptionalTime(q.Get("occurred_before"), "occurred_before")
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
@@ -84,16 +82,4 @@ func (a *API) list(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
 		return httpkit.Reply{}, err
 	}
 	return httpkit.ListReplyBy(items, page, func(item auditListItem) string { return item.ID }), nil
-}
-
-func auditTimeFilter(query url.Values, key string) (*time.Time, error) {
-	raw := query.Get(key)
-	if raw == "" {
-		return nil, nil
-	}
-	value, err := time.Parse(time.RFC3339, raw)
-	if err != nil {
-		return nil, problem.Invalid(key, "Use an RFC3339 date and time.")
-	}
-	return &value, nil
 }
