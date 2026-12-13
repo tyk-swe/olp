@@ -16,6 +16,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/surface"
 	"github.com/tyk-swe/olp/internal/gateway/code/internal/requestpolicy"
 	"github.com/tyk-swe/olp/internal/gateway/ingress"
+	"github.com/tyk-swe/olp/internal/gateway/reasoning"
 	"github.com/tyk-swe/olp/internal/release"
 )
 
@@ -374,6 +375,10 @@ func deliverCodeResponse(ctx context.Context, w http.ResponseWriter, r *http.Req
 	if payload.translated {
 		attempt.translateResponse(ctx, w, r, response, observation.Operation.Model, codeFamily(inbound.protocol), payload, uncloaker)
 		return
+	}
+	if payload.stripped {
+		w.Header().Set(reasoning.Header, "dropped")
+		attempt.forwarder.business.ReasoningDropped(attempt.permit.Binding.RouteID, "incompatible")
 	}
 	attempt.deliverNativeResponse(ctx, w, response, strings.Join(r.Header.Values("Accept-Encoding"), ","), uncloaker)
 }

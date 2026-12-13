@@ -9,9 +9,11 @@ import (
 
 	"github.com/tyk-swe/olp/internal/code"
 	"github.com/tyk-swe/olp/internal/code/adapter"
+	codewire "github.com/tyk-swe/olp/internal/code/wire"
 	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/protocols"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
+	"github.com/tyk-swe/olp/internal/gateway/reasoning"
 )
 
 func upstreamFormat(endpoint adapter.Endpoint) wire.Format {
@@ -31,11 +33,6 @@ func codeTranslate(a *codeAttempt, r *http.Request, client wire.Format, body []b
 	if parseErr != nil {
 		return codePayload{}, refused
 	}
-	key, keyErr := a.carrierKey(target)
-	if keyErr != nil {
-		return codePayload{}, keyErr
-	}
-	history := a.openHistory(key, parsed, client)
 	doc, portable := portableTools(parsed, client, target)
 	if !portable {
 		return codePayload{}, refused
@@ -48,7 +45,7 @@ func codeTranslate(a *codeAttempt, r *http.Request, client wire.Format, body []b
 	if customErr != nil {
 		return codePayload{}, refused
 	}
-	prepared, applyErr := oif.Apply(doc, slices.Concat(changes, custom.changes, reasoningChanges(doc, client, target)))
+	prepared, applyErr := oif.Apply(doc, slices.Concat(changes, custom.changes))
 	if applyErr != nil {
 		return codePayload{}, refused
 	}
@@ -57,22 +54,37 @@ func codeTranslate(a *codeAttempt, r *http.Request, client wire.Format, body []b
 		return codePayload{}, refused
 	}
 	kind, vendor := targetCodec(target)
-	encoded, _, encodeErr := protocols.EncodeTarget(request, target, kind, vendor, a.model, targetDefaults(a, request, target))
+	policy := protocols.ReasoningPolicy{Approximate: true, DefaultSummary: a.adapter == code.AdapterCodex || a.adapter == code.AdapterAntigravity || protocols.SupportsReasoningSummary(a.config.Options.Models[a.model])}
+	encoded, _, encodeErr := protocols.PrepareTargetWithPolicy(request, target, kind, vendor, a.model, targetDefaults(a, request, target), false, policy)
 	if encodeErr != nil {
 		return codePayload{}, refused
 	}
-	restored, restoreErr := restoreReasoning(encoded, target, history)
+	var d reasoning.Digester
+	if a.forwarder != nil {
+		d = a.forwarder.digester
+	}
+	binding := a.permit.Binding
+	owner := reasoning.Owner{
+		Route: binding.RouteID, Key: binding.APIKeyID, EndUser: a.permit.Authority.EndUserDigest,
+		Account: a.permit.Account.ID, Vendor: string(a.adapter), Client: client, Upstream: target, Project: a.auth.ProjectID,
+		Serving: oif.ServingIdentity{Model: a.model, ProviderID: a.permit.Account.ProviderID, PrincipalID: a.permit.Account.Principal},
+	}
+	restored, session, restoreErr := reasoning.Prepare(d, owner, parsed, encoded.Document(), r.Header, codewire.MaxBody, func(reason string) {
+		if a.forwarder != nil {
+			a.forwarder.business.ReasoningDropped(binding.RouteID, reason)
+		}
+	})
 	if restoreErr != nil {
 		return codePayload{}, refused
 	}
-	envelope, query, envelopeErr := upstreamEnvelope(a, request, target, restored)
+	envelope, query, envelopeErr := upstreamEnvelope(a, request, target, restored.Bytes())
 	if envelopeErr != nil {
 		return codePayload{}, refused
 	}
 	return codePayload{
 		body: envelope, query: query, stream: request.Stream, translated: true,
 		includeUsage: request.IncludeUsage, customTools: custom.names,
-		carrierKey: key, includeReasoning: client == wire.Responses && includesEncryptedReasoning(parsed),
+		replay: session, caller: request,
 	}, nil
 }
 

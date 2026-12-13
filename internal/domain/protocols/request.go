@@ -290,7 +290,7 @@ func countDefaults(encodedWire wire.Format, defaults Object) Object {
 	return out
 }
 
-func encodeTransformed(r *wire.Request, encodedWire wire.Format, kind, vendor, model string, defaults Object, applied *[]oif.Provenance, providerFetchedDocuments bool) (string, wire.Format, error) {
+func encodeTransformed(r *wire.Request, encodedWire wire.Format, kind, vendor, model string, defaults Object, applied *[]oif.Provenance, providerFetchedDocuments bool, policy ReasoningPolicy) (string, wire.Format, error) {
 	if r.Family == wire.Completions && encodedWire != wire.Completions {
 		return encodeCompletionChat(r, encodedWire, kind, vendor, model, defaults, applied)
 	}
@@ -318,7 +318,7 @@ func encodeTransformed(r *wire.Request, encodedWire wire.Format, kind, vendor, m
 		encoded, err := encodeBedrockRerank(f, model)
 		return string(encoded), encodedWire, err
 	}
-	return encodeTranslatedTarget(r, encodedWire, vendor, model, shape, f, defaults, applied, providerFetchedDocuments)
+	return encodeTranslatedTarget(r, encodedWire, vendor, model, shape, f, defaults, applied, providerFetchedDocuments, policy)
 }
 
 // ParameterNames is used by strict routing policies. Delivery fields never

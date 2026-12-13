@@ -137,6 +137,9 @@ func decodeGeminiPart(v json.RawMessage, path string, i, j int, c *Generation, c
 	}
 	if base.Role == "assistant" {
 		signature := part.take("thoughtSignature")
+		if other := part.take("thought_signature"); !present(signature) {
+			signature = other
+		}
 		if thought := part.take("thought"); present(thought) {
 			var private bool
 			if json.Unmarshal(thought, &private) != nil {

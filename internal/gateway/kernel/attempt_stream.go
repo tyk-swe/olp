@@ -170,6 +170,9 @@ func (stream *attemptStream) deliver(provided []byte, seen *attemptStreamed) err
 	if len(frame) > int(s.Config.MaxEventBytes) {
 		return wire.ErrEventTooLarge
 	}
+	if x.Accounting.reasoning.Private() {
+		x.Accounting.cache.Discard()
+	}
 	err = x.model.generation.emit(frame)
 	if err == nil && x.Accounting.capture != nil {
 		x.Accounting.capture.CaptureStreamFrame(x.Identity.family, frame)
@@ -222,7 +225,7 @@ func (stream *attemptStream) heard(committed bool) {
 }
 
 func (stream *attemptStream) observer(observe func(oif.Event) error) func(oif.Event) error {
-	if stream.sent.plan.contract == nil && !stream.stateful() {
+	if stream.sent.plan.contract == nil && !stream.stateful() && stream.x.Accounting.cache.Bypassed() {
 		return nil
 	}
 	return observe
@@ -234,6 +237,9 @@ func (stream *attemptStream) stateful() bool {
 
 func (stream *attemptStream) observe(event oif.Event, seen *attemptStreamed) error {
 	stream.recordFirstChunk(seen, &event)
+	if !stream.x.Accounting.cache.Bypassed() && protocols.HasReplayOutput(stream.sent.plan.format, event.Source().Root(), stream.sent.plan.config.VendorID) {
+		stream.x.Accounting.cache.Discard()
+	}
 	if stream.stateful() {
 		err := stream.response.Observe(stream.ctx, &seen.fact, event)
 		stream.x.Accounting.bindResponseUsage(stream.response, &seen.fact)

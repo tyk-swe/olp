@@ -203,9 +203,11 @@ func filterHistoryEntry(field string, entry json.RawMessage) (json.RawMessage, b
 	changed := false
 	if field == "input" || field == "messages" {
 		if rawString(object["role"]) == "assistant" {
-			if _, ok := object["reasoning_content"]; ok {
-				delete(object, "reasoning_content")
-				changed = true
+			for _, key := range []string{"reasoning_content", "reasoning", "reasoning_details", "encrypted_content", "olp"} {
+				if _, ok := object[key]; ok {
+					delete(object, key)
+					changed = true
+				}
 			}
 			if content, ok := object["content"]; ok {
 				next, contentChanged, valid := filterReasoningBlocks(content)
@@ -305,11 +307,12 @@ func filterGeminiReasoningParts(raw json.RawMessage) (json.RawMessage, bool, boo
 		if thought {
 			return nil, true
 		}
-		if _, signed := part["thoughtSignature"]; !signed {
+		if !presentRaw(part["thoughtSignature"]) && !presentRaw(part["thought_signature"]) {
 			return nil, false
 		}
 		filtered := maps.Clone(part)
 		delete(filtered, "thoughtSignature")
+		delete(filtered, "thought_signature")
 		if len(filtered) == 0 || len(filtered) == 1 && string(filtered["text"]) == `""` {
 			return nil, true
 		}

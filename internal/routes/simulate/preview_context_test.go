@@ -105,6 +105,10 @@ func TestPreviewLeavesHeadroomUnknownForRedactedThinking(t *testing.T) {
 	if window := clear.ContextWindow; window == nil || window.RetainedContextUnknown || window.RemainingTokens == nil {
 		t.Fatalf("inline context should have measurable headroom: %+v", window)
 	}
+	signed := decisionWithContextLimit(t, explainContextFixture(t, snapshot, route, wire.Anthropic, json.RawMessage(fmt.Sprintf(inline, `{"type":"thinking","thinking":"","signature":"opaque"},`)), nil))
+	if signed.ContextWindow == nil || !signed.ContextWindow.RetainedContextUnknown || signed.ContextWindow.RemainingTokens != nil {
+		t.Fatalf("signed thinking should leave headroom unknown: %+v", signed.ContextWindow)
+	}
 	if window := redacted.ContextWindow; window == nil || !window.RetainedContextUnknown || window.InputBreakdown == nil || window.RemainingTokens != nil {
 		t.Fatalf("redacted thinking should leave headroom unknown: %+v", window)
 	}

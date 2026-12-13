@@ -371,9 +371,16 @@ func (l *codeWSLoop) handleClient(ctx context.Context, message codeMessage, open
 		l.refuse(ctx, code.Refuse(503, "code_network_credential_unavailable"))
 		return nil, false
 	}
-	body := message.body
+	body, stripped, err := withoutCarrier(message.body, codeFamily(l.inbound.protocol))
+	if err != nil {
+		l.refuse(ctx, code.Refuse(400, "code_body_invalid"))
+		return nil, false
+	}
+	if stripped {
+		l.f.business.ReasoningDropped(l.route.Slug, "incompatible")
+	}
 	if l.active.model != l.active.publicModel {
-		body, err = wire.RewriteRequestModel(message.body, l.active.publicModel, l.active.model)
+		body, err = wire.RewriteRequestModel(body, l.active.publicModel, l.active.model)
 		if err != nil {
 			l.refuse(ctx, err)
 			return nil, false

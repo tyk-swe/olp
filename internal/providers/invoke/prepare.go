@@ -45,7 +45,7 @@ func Prepare(request *wire.Request, config connectors.Config, model string, prov
 	if encodedWire == wire.BedrockRerank {
 		target = config.BedrockModelARN(target)
 	}
-	prepared, encodedWire, err := protocols.PrepareTarget(request, encodedWire, string(config.Kind), config.VendorID, target, defaults, providerFetchedDocuments)
+	prepared, encodedWire, err := protocols.PrepareTargetWithPolicy(request, encodedWire, string(config.Kind), config.VendorID, target, defaults, providerFetchedDocuments, protocols.ReasoningPolicy{DefaultSummary: protocols.SupportsReasoningSummary(config.Models[model])})
 	if err != nil {
 		return Invocation{}, err
 	}

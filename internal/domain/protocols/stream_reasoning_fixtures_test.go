@@ -213,7 +213,7 @@ func TestChatReasoningFixtureReachesOptedInGeminiStream(t *testing.T) {
 	}
 }
 
-func TestReasoningStreamFixturesStayOutOfNonVisibleDestinations(t *testing.T) {
+func TestReasoningStreamFixturesSeparatePublicReasoningFromAnswers(t *testing.T) {
 	t.Parallel()
 	sources := map[wire.Format][]byte{
 		wire.Anthropic: reasoningFixture(t, "streams/gemini-generate-content-reasoning.sse"),
@@ -230,10 +230,8 @@ func TestReasoningStreamFixturesStayOutOfNonVisibleDestinations(t *testing.T) {
 			}); err != nil {
 				t.Fatal(err)
 			}
-			for _, leaked := range []string{`"pl"`, `"an"`, "opaque-signature"} {
-				if bytes.Contains(frames.Bytes(), []byte(leaked)) {
-					t.Fatalf("reasoning state or text leaked to %s: %s", target, frames.Bytes())
-				}
+			if bytes.Contains(frames.Bytes(), []byte("opaque-signature")) || !bytes.Contains(frames.Bytes(), []byte(`"pl"`)) || !bytes.Contains(frames.Bytes(), []byte(`"an"`)) {
+				t.Fatalf("public reasoning missing or signature leaked to %s: %s", target, frames.Bytes())
 			}
 			answers := answerChannelText(t, target, frames.Bytes())
 			if len(answers) != 1 || answers[0] != "answer" {

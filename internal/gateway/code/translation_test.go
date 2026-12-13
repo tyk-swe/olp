@@ -16,7 +16,6 @@ import (
 
 	"github.com/tyk-swe/olp/internal/code"
 	"github.com/tyk-swe/olp/internal/code/adapter"
-	"github.com/tyk-swe/olp/internal/code/carrier"
 	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/protocols"
 	"github.com/tyk-swe/olp/internal/domain/protocols/sse"
@@ -557,15 +556,18 @@ func TestMessagesCarrierRestoresCodexReasoning(t *testing.T) {
 	var signature string
 	for i, doc := range frames {
 		sig, _ := doc.Lookup("/delta/signature")
-		if !strings.HasPrefix(wire.StringValue(sig), carrier.Prefix) {
+		if !strings.HasPrefix(wire.StringValue(sig), protocols.ReplayPrefix) {
 			continue
 		}
 		signature = sig.Raw()
-		if i < 1 || i+2 >= len(frames) {
+		if i < 1 || i+1 >= len(frames) {
 			t.Fatal("incomplete thinking block")
 		}
 		start, _ := frames[i-1].Lookup("/content_block/type")
-		if start.Raw() != `"thinking"` || wire.Field(frames[i+1].Root(), "type").Raw() != `"content_block_stop"` || wire.Field(frames[i+2].Root(), "type").Raw() != `"message_delta"` {
+		index, _ := doc.Lookup("/index")
+		if start.Raw() != `"thinking"` || !slices.ContainsFunc(frames[i+1:], func(frame oif.Document) bool {
+			return wire.Field(frame.Root(), "type").Raw() == `"content_block_stop"` && wire.Field(frame.Root(), "index").Raw() == index.Raw()
+		}) {
 			t.Fatal("misplaced carrier")
 		}
 	}
@@ -576,7 +578,7 @@ func TestMessagesCarrierRestoresCodexReasoning(t *testing.T) {
 	doc := carrierContinuation(t, a, wire.Anthropic, body)
 	item, _ := doc.Lookup("/input/1")
 	id, _ := doc.Lookup("/input/2/call_id")
-	if wire.Field(item, "encrypted_content").Raw() != `"native-1"` || wire.Present(wire.Field(item, "id")) || id.Raw() != `"call_1"` {
+	if wire.Field(item, "encrypted_content").Raw() != `"native-1"` || wire.Field(item, "id").Raw() != `"rs_1"` || id.Raw() != `"call_1"` {
 		t.Fatal(doc.Raw())
 	}
 	other := carrierContinuation(t, carrierAttempt(code.ProtocolResponses, code.AdapterCodex, "other"), wire.Anthropic, body)
@@ -598,7 +600,7 @@ func TestCarrierKeepsReasoningBeforeItsCallFromTerminalOutput(t *testing.T) {
 		`{"type":"response.completed","response":{"id":"reply","status":"completed","output":`+output+`,"usage":{"input_tokens":3,"output_tokens":2,"total_tokens":5}}}`)
 	signature := ""
 	for _, doc := range frames {
-		if sig, _ := doc.Lookup("/delta/signature"); strings.HasPrefix(wire.StringValue(sig), carrier.Prefix) {
+		if sig, _ := doc.Lookup("/delta/signature"); strings.HasPrefix(wire.StringValue(sig), protocols.ReplayPrefix) {
 			signature = sig.Raw()
 		}
 	}
@@ -638,8 +640,8 @@ func TestResponsesCarrierRestoresMessagesThinking(t *testing.T) {
 	}
 	last := frames[len(frames)-1]
 	output, _ := last.Lookup("/response/output")
-	item := output.Elem(output.Len() - 1)
-	if !strings.HasPrefix(wire.StringValue(wire.Field(item, "encrypted_content")), carrier.Prefix) {
+	item := output.Elem(0)
+	if !strings.HasPrefix(wire.StringValue(wire.Field(item, "encrypted_content")), protocols.ReplayPrefix) {
 		t.Fatal(last.Raw())
 	}
 	var call string
@@ -651,21 +653,20 @@ func TestResponsesCarrierRestoresMessagesThinking(t *testing.T) {
 	if call == "" {
 		t.Fatal(last.Raw())
 	}
-	previous, _ := wire.FieldCount(frames[len(frames)-4].Root(), "sequence_number")
-	for i, kind := range []string{"response.output_item.added", "response.output_item.done", "response.completed"} {
-		doc := frames[len(frames)-3+i]
-		seq, _ := wire.FieldCount(doc.Root(), "sequence_number")
-		if wire.StringValue(wire.Field(doc.Root(), "type")) != kind || seq != previous+int64(i)+1 {
-			t.Fatal(doc.Raw())
+	found := false
+	for i, frame := range frames {
+		seq, _ := wire.FieldCount(frame.Root(), "sequence_number")
+		if int(seq) != i {
+			t.Fatalf("bad sequence number at %d", i)
 		}
-		if i < 2 {
-			index, _ := wire.FieldCount(doc.Root(), "output_index")
-			if int(index) != output.Len()-1 || wire.Field(doc.Root(), "item").Raw() != item.Raw() {
-				t.Fatal(doc.Raw())
-			}
+		if wire.Field(frame.Root(), "type").Raw() == `"response.output_item.done"` && wire.Field(frame.Root(), "output_index").Raw() == "0" {
+			found = wire.Field(frame.Root(), "item").Raw() == item.Raw()
 		}
 	}
-	body := strings.TrimSuffix(request, "]}") + "," + call + "," + item.Raw() + `,{"type":"custom_tool_call_output","call_id":"toolu_1","output":"ok"}]}`
+	if !found || wire.Field(item, "summary").Len() != 1 {
+		t.Fatal("streamed reasoning disagrees with the terminal snapshot")
+	}
+	body := strings.TrimSuffix(request, "]}") + "," + item.Raw() + "," + call + `,{"type":"custom_tool_call_output","call_id":"toolu_1","output":"ok"}]}`
 	doc := carrierContinuation(t, a, wire.Responses, body)
 	block, _ := doc.Lookup("/messages/1/content/0")
 	anchor, _ := doc.Lookup("/messages/1/content/1/id")
@@ -711,12 +712,12 @@ func TestCarrierKeepsInterleavedThinkingBeforeItsToolUse(t *testing.T) {
 	}
 }
 
-func TestMissingCarrierDisablesThinkingForToolContinuation(t *testing.T) {
+func TestMissingCarrierKeepsAdaptiveThinkingForToolContinuation(t *testing.T) {
 	a := carrierAttempt(code.ProtocolMessages, code.AdapterClaude, "key")
 	for _, item := range []string{"", `{"type":"reasoning","encrypted_content":"olpr1.tampered","summary":[]},`} {
 		doc := carrierContinuation(t, a, wire.Responses, `{"model":"backend","reasoning":{"effort":"high"},"input":[{"role":"user","content":"lookup"},`+item+`{"type":"function_call","call_id":"toolu_1","name":"lookup","arguments":"{}"},{"type":"function_call_output","call_id":"toolu_1","output":"ok"}]}`)
 		id, _ := doc.Lookup("/messages/1/content/0/id")
-		if _, ok := doc.Lookup("/thinking"); ok || id.Raw() != `"toolu_1"` {
+		if mode, _ := doc.Lookup("/thinking/type"); mode.Raw() != `"adaptive"` || id.Raw() != `"toolu_1"` {
 			t.Fatal(doc.Raw())
 		}
 	}
@@ -744,11 +745,11 @@ func TestNativeMessagesStripsCarrier(t *testing.T) {
 	}
 	defer func() { _ = upstream.Body.Close() }()
 	data, err := io.ReadAll(upstream.Body)
-	if err != nil || upstream.Header.Get("Content-Encoding") != "" || upstream.Header.Get("Content-Length") != "" || strings.Contains(string(data), carrier.Prefix) || !strings.Contains(string(data), `"signature":"signed"`) {
+	if err != nil || upstream.Header.Get("Content-Encoding") != "" || upstream.Header.Get("Content-Length") != "" || strings.Contains(string(data), protocols.ReplayPrefix) || !strings.Contains(string(data), `"signature":"signed"`) {
 		t.Fatalf("upstream headers %v body %s, err %v", upstream.Header, data, err)
 	}
 	paid, rewritten, err := (&paidAttempt{model: "backend", publicModel: "backend"}).requestBody(codeRequest{raw: raw, body: body, inbound: codeIngress{protocol: code.ProtocolMessages}})
-	if err != nil || !rewritten || strings.Contains(string(paid), carrier.Prefix) || !strings.Contains(string(paid), `"signature":"signed"`) {
+	if err != nil || !rewritten || strings.Contains(string(paid), protocols.ReplayPrefix) || !strings.Contains(string(paid), `"signature":"signed"`) {
 		t.Fatalf("paid body %s rewritten %t, err %v", paid, rewritten, err)
 	}
 }

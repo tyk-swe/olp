@@ -315,6 +315,10 @@ func WorkflowDefinitions(family wire.Format, tools []Tool) (json.RawMessage, err
 	return fields["tools"], nil
 }
 
+func WorkflowChatAssistant(completion *wire.Completion) (json.RawMessage, error) {
+	return json.Marshal(renderChatCandidate(completion, 0, true).Message)
+}
+
 func WorkflowTurns(family wire.Format, completion *wire.Completion, results []WorkflowResult) ([]json.RawMessage, error) {
 	if family == wire.Responses {
 		fields, err := object(completion.Body)

@@ -60,6 +60,10 @@ func buildContracts() *oif.Registry {
 // destination source and transformed provenance make its changes explicit;
 // strict planners use PrepareIdentity or an independently qualified lowering.
 func PrepareTarget(r *wire.Request, encodedWire wire.Format, kind, vendor, model string, defaults Object, providerFetchedDocuments bool) (oif.Prepared, wire.Format, error) {
+	return PrepareTargetWithPolicy(r, encodedWire, kind, vendor, model, defaults, providerFetchedDocuments, ReasoningPolicy{})
+}
+
+func PrepareTargetWithPolicy(r *wire.Request, encodedWire wire.Format, kind, vendor, model string, defaults Object, providerFetchedDocuments bool, policy ReasoningPolicy) (oif.Prepared, wire.Format, error) {
 	destination := wire.Descriptor(encodedWire, r.Stream)
 	if destination.Operation != r.OIF().Descriptor().Operation {
 		return oif.Prepared{}, encodedWire, unsupported("operation")
@@ -77,7 +81,7 @@ func PrepareTarget(r *wire.Request, encodedWire wire.Format, kind, vendor, model
 		p = p.WithProvenance(applied...)
 		return p, encodedWire, err
 	}
-	body, encodedWire, err := encodeTransformed(r, encodedWire, kind, vendor, model, defaults, &applied, providerFetchedDocuments)
+	body, encodedWire, err := encodeTransformed(r, encodedWire, kind, vendor, model, defaults, &applied, providerFetchedDocuments, policy)
 	if err != nil {
 		return oif.Prepared{}, encodedWire, err
 	}

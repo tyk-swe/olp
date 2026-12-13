@@ -95,7 +95,7 @@ func TestTranslatedGeminiReasoningVisibilityFollowsIncludeThoughts(t *testing.T)
 		config  string
 		visible bool
 	}{
-		{"missing", ``, false},
+		{"missing", ``, true},
 		{"false", `,"thinkingConfig":{"includeThoughts":false}`, false},
 		{"true", `,"thinkingConfig":{"includeThoughts":true}`, true},
 		{"explicit off", `,"thinkingConfig":{"includeThoughts":true,"thinkingBudget":0}`, false},

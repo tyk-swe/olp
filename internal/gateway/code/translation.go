@@ -3,7 +3,6 @@ package code
 import (
 	"bytes"
 	"context"
-	"crypto/cipher"
 	"errors"
 	"io"
 	"net/http"
@@ -19,22 +18,24 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/gateway/code/internal/requestpolicy"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
+	"github.com/tyk-swe/olp/internal/gateway/reasoning"
 )
 
 type codePayload struct {
-	carrierKey       cipher.AEAD
-	includeReasoning bool
-	stripped         bool
-	customTools      []string
-	body             []byte
-	query            string
-	stream           bool
-	translated       bool
-	includeUsage     bool
+	replay       *reasoning.Session
+	caller       *wire.Request
+	stripped     bool
+	customTools  []string
+	body         []byte
+	query        string
+	stream       bool
+	translated   bool
+	includeUsage bool
 }
 
 func (a *codeAttempt) translateResponse(ctx context.Context, w http.ResponseWriter, r *http.Request, response *http.Response, model string, family wire.Format, payload codePayload, uncloaker cloak.ResponseUncloaker) {
 	stream := payload.stream
+	payload.replay.Headers(w.Header())
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
 		refusal := requestpolicy.Error(r, code.Refuse(response.StatusCode, "code_upstream_rejected"))
 		surface := fault.RequestSurface(r)
@@ -48,11 +49,21 @@ func (a *codeAttempt) translateResponse(ctx context.Context, w http.ResponseWrit
 	writer := &fault.StreamWriter{W: w, Family: family}
 	source := upstreamFormat(a.endpoint)
 	tools := responseCustomTools(family, payload.customTools)
-	capture := a.reasoningCapture(source, family, payload)
-	completion, upstreamErr := a.translatedCompletion(ctx, response, model, stream, source, family, payload.includeUsage, tools.emitter(capture.emitter(writer.Emit)), uncloaker, capture)
+	caller := payload.caller
+	if caller == nil {
+		caller = &wire.Request{Family: family, IncludeUsage: payload.includeUsage}
+	}
+	codec := protocols.PrepareResponse(&wire.Request{Family: source}, caller, model, "").WithReplay(payload.replay.Replay())
+	emit := func(frame []byte) error {
+		if !writer.Committed {
+			payload.replay.Headers(w.Header())
+		}
+		return writer.Emit(frame)
+	}
+	completion, upstreamErr := a.translatedCompletion(ctx, response, model, stream, source, tools.emitter(emit), uncloaker, codec)
 	body, err := tools.replyBody(completion, stream, upstreamErr)
-	if err == nil && !stream {
-		body, err = capture.reply(body)
+	if !writer.Committed {
+		payload.replay.Headers(w.Header())
 	}
 	if source == wire.Gemini {
 		if unsupported, ok := errors.AsType[*antigravityStateError](err); ok {
@@ -93,10 +104,10 @@ func (a *codeAttempt) observeTranslatedRejection(ctx context.Context, response *
 	}
 }
 
-func (a *codeAttempt) translatedCompletion(ctx context.Context, response *http.Response, model string, stream bool, source, family wire.Format, includeUsage bool, emit wire.Emit, uncloaker cloak.ResponseUncloaker, capture *reasoningCapture) (*wire.Completion, error) {
+func (a *codeAttempt) translatedCompletion(ctx context.Context, response *http.Response, model string, stream bool, source wire.Format, emit wire.Emit, uncloaker cloak.ResponseUncloaker, codec protocols.ResponseCodec) (*wire.Completion, error) {
 	invalid := code.Refuse(502, "code_upstream_invalid")
 	if strings.HasPrefix(strings.ToLower(response.Header.Get("Content-Type")), "text/event-stream") {
-		return a.translatedStream(ctx, source, family, response.Body, model, stream, includeUsage, emit, uncloaker, capture)
+		return a.translatedStream(ctx, source, response.Body, model, stream, emit, uncloaker, codec)
 	}
 	if stream && source == wire.Gemini {
 		return nil, invalid
@@ -107,7 +118,7 @@ func (a *codeAttempt) translatedCompletion(ctx context.Context, response *http.R
 	}
 	if source == wire.Gemini {
 		unwrapped, stateErr := antigravityResult(body)
-		completion, err := protocols.Decode(source, family, unwrapped, model, "")
+		completion, err := codec.Project(unwrapped)
 		if err != nil {
 			return nil, err
 		}
@@ -126,8 +137,7 @@ func (a *codeAttempt) translatedCompletion(ctx context.Context, response *http.R
 		return nil, invalid
 	}
 	a.observeUnary(ctx, plain)
-	capture.unary(plain)
-	return protocols.Decode(source, family, plain, model, "")
+	return codec.Project(plain)
 }
 
 func uncloakTranslationBody(uncloaker cloak.ResponseUncloaker, status int, body []byte) (int, []byte, error) {
@@ -137,19 +147,18 @@ func uncloakTranslationBody(uncloaker cloak.ResponseUncloaker, status int, body 
 	return uncloaker.UncloakUnary(status, body)
 }
 
-func (a *codeAttempt) translatedStream(ctx context.Context, source, family wire.Format, body io.Reader, model string, stream, includeUsage bool, emit wire.Emit, uncloaker cloak.ResponseUncloaker, capture *reasoningCapture) (*wire.Completion, error) {
+func (a *codeAttempt) translatedStream(ctx context.Context, source wire.Format, body io.Reader, model string, stream bool, emit wire.Emit, uncloaker cloak.ResponseUncloaker, codec protocols.ResponseCodec) (*wire.Completion, error) {
 	if source == wire.Gemini {
 		reader := antigravityStream(a.forwarder.log, body, model)
 		defer func() { _ = reader.Close() }()
-		return translateCodeStream(source, family, reader, model, stream, includeUsage, emit, nil, 1)
+		return translateCodeStream(codec, reader, stream, emit, nil)
 	}
 	observe := func(event oif.Event) error {
 		a.observe(ctx, a.observer.Event(observedEvent(event)))
-		capture.event(event.Source())
 		return nil
 	}
 	reader := uncloakTranslationStream(body, uncloaker)
-	return translateCodeStream(source, family, reader, model, stream, includeUsage, emit, observe, 0)
+	return translateCodeStream(codec, reader, stream, emit, observe)
 }
 
 func observedEvent(event oif.Event) []byte {
@@ -166,14 +175,11 @@ func uncloakTranslationStream(body io.Reader, uncloaker cloak.ResponseUncloaker)
 	return &uncloakedStream{source: sse.NewRawDecoder(body, codewire.MaxBody), uncloaker: uncloaker}
 }
 
-func translateCodeStream(source, family wire.Format, reader io.Reader, model string, stream, includeUsage bool, emit wire.Emit, observe func(oif.Event) error, expected int64) (*wire.Completion, error) {
+func translateCodeStream(codec protocols.ResponseCodec, reader io.Reader, stream bool, emit wire.Emit, observe func(oif.Event) error) (*wire.Completion, error) {
 	if stream {
-		return protocols.StreamWithEvents(source, family, reader, codewire.MaxBody, model, includeUsage, emit, observe, expected)
+		return codec.Stream(reader, codewire.MaxBody, emit, observe)
 	}
-	if source == wire.Responses {
-		return protocols.AggregateTranslatedResponses(family, reader, codewire.MaxBody, model, observe)
-	}
-	return aggregateCodeStream(source, family, reader, model, observe, expected)
+	return codec.Aggregate(reader, codewire.MaxBody, observe)
 }
 
 type uncloakedStream struct {
@@ -195,16 +201,4 @@ func (r *uncloakedStream) Read(p []byte) (int, error) {
 		r.frame.Reset(plain)
 	}
 	return r.frame.Read(p)
-}
-
-func aggregateCodeStream(source, family wire.Format, reader io.Reader, model string, observe func(oif.Event) error, expected int64) (*wire.Completion, error) {
-	var terminal bytes.Reader
-	completion, err := protocols.StreamWithEvents(source, wire.Responses, reader, codewire.MaxBody, model, true, func(frame []byte) error {
-		terminal.Reset(frame)
-		return nil
-	}, observe, expected)
-	if err != nil {
-		return completion, err
-	}
-	return protocols.AggregateTranslatedResponses(family, &terminal, codewire.MaxBody, model, nil)
 }

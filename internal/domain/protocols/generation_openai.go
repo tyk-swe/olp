@@ -10,6 +10,11 @@ import (
 
 func decodeOpenAIGeneration(r *reader, family wire.Format) error {
 	c := r.c
+	if family == wire.Chat || family == wire.Responses {
+		if id := r.f["safety_identifier"]; present(id) && str(id) != "" {
+			r.take("safety_identifier")
+		}
+	}
 	if family == wire.Chat {
 		if err := decodeChatReasoning(r.take("reasoning_effort"), c); err != nil {
 			return err
@@ -90,6 +95,12 @@ func decodeCompletionsPrompt(prompt json.RawMessage, c *Generation) {
 
 func decodeResponsesBody(r *reader, c *Generation) error {
 	r.ignoreDefault("include", "[]")
+	r.ignoreDefault("store", "false")
+	r.ignoreDefault("background", "false")
+	var include []string
+	if json.Unmarshal(r.f["include"], &include) == nil && len(include) > 0 && !slices.ContainsFunc(include, func(field string) bool { return field != "reasoning.encrypted_content" }) {
+		r.take("include")
+	}
 	if err := decodeResponsesReasoning(r.take("reasoning"), c); err != nil {
 		return err
 	}
@@ -142,6 +153,10 @@ func decodeResponsesInputItem(v json.RawMessage, p string, c *Generation) error 
 		item.take("status")
 		item.take("id")
 		m := Message{Role: str(item.take("role"))}
+		if m.Role == "assistant" {
+			item.ignoreDefault("phase", `"commentary"`)
+			item.ignoreDefault("phase", `"final_answer"`)
+		}
 		m.Parts, e = decodeParts(item.take("content"), "responses", p+"/content", c)
 		if e != nil {
 			return e
@@ -437,9 +452,22 @@ func decodeChatMessage(v json.RawMessage, path string, c *Generation) (Message, 
 		return Message{}, false, e
 	}
 	m := Message{Role: str(r.take("role")), Name: str(r.take("name")), ToolID: str(r.take("tool_call_id"))}
-	assistantReasoning := m.Role == "assistant" && present(r.f["reasoning_content"])
-	if assistantReasoning {
-		r.take("reasoning_content")
+	assistantReasoning := false
+	if m.Role == "assistant" {
+		for _, field := range []string{"reasoning_content", "reasoning", "reasoning_details", "encrypted_content"} {
+			if present(r.take(field)) {
+				assistantReasoning = true
+			}
+		}
+		if v := r.f["olp"]; present(v) {
+			ext, err := read(v, path+"/olp", c)
+			if err != nil {
+				return Message{}, false, err
+			}
+			ext.take("reasoning_state")
+			ext.finish()
+			r.take("olp")
+		}
 	}
 	if m.Role == "tool" {
 		// A tool message answers the call its tool_call_id names, and a name

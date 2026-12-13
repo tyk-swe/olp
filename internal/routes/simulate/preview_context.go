@@ -64,7 +64,7 @@ func hasUnmeasuredContext(request *wire.Request) bool {
 			return slices.ContainsFunc(content.Elements(), func(block oif.Value) bool {
 				kind, _ := block.Lookup("type")
 				name, _ := kind.Chars()
-				return name == "redacted_thinking"
+				return name == "redacted_thinking" || name == "thinking" && wire.StringValue(wire.Field(block, "signature")) != ""
 			})
 		})
 	case wire.Gemini, wire.GeminiStream:

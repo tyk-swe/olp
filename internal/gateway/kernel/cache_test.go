@@ -865,3 +865,101 @@ func TestRequestSpansForCacheLookupAndGuardrailBlock(t *testing.T) {
 		t.Errorf("guardrail attributes %v, want %v", got.ToSlice(), want.ToSlice())
 	}
 }
+
+func TestTranslatedReasoningNeverEntersSharedCache(t *testing.T) {
+	t.Parallel()
+	h, _ := enableTestCache(t, newHarness(t, Config{}, Options{Digester: secrets.NewAuthKey(bytes.Repeat([]byte{3}, 32), "test")}))
+	h.republish(func(snapshot *routing.Snapshot, provider, _ routing.Provider) {
+		provider.Kind, provider.ProfileID, provider.ProfileRevision = connectors.KindAnthropic, "anthropic-messages", connectors.ProfileRevision
+		snapshot.Providers[provider.ID] = provider
+		route := snapshot.Routes[routeSlug]
+		route.Targets = route.Targets[:1]
+		route.Cache.Scope = "route"
+		snapshot.Routes[routeSlug] = route
+	})
+	const reply = `{"id":"msg_1","type":"message","role":"assistant","model":"model-a","content":[{"type":"thinking","thinking":"public","signature":"upstream-only"},{"type":"text","text":"answer"}],"stop_reason":"end_turn","usage":{"input_tokens":2,"output_tokens":4}}`
+	h.mock.set("a", status(http.StatusOK, reply))
+	const request = `{"model":"team-chat","store":false,"max_output_tokens":90,"input":[{"role":"user","content":"start"}`
+	post := func(body string) (http.Header, []byte) {
+		t.Helper()
+		resp := h.do(t.Context(), http.MethodPost, "/v1/responses", fullKey, []byte(body), nil)
+		data, err := io.ReadAll(resp.Body)
+		_ = resp.Body.Close()
+		if err != nil || resp.StatusCode != 200 {
+			t.Fatalf("response %d %s %v", resp.StatusCode, data, err)
+		}
+		return resp.Header, data
+	}
+	_, first := post(request + "]}")
+	h.sink.await(t, 1)
+	_, second := post(request + "]}")
+	if h.mock.count("a") != 2 || bytes.Equal(first, second) || bytes.Contains(first, []byte("upstream-only")) {
+		t.Fatalf("cache served private state or leaked a signature")
+	}
+	var out struct {
+		Output json.RawMessage `json:"output"`
+	}
+	if err := json.Unmarshal(first, &out); err != nil || !bytes.Contains(out.Output, []byte("olpr2.")) || !bytes.Contains(out.Output, []byte("public")) {
+		t.Fatalf("reasoning missing from %s", first)
+	}
+	follow := request + "," + strings.Trim(string(out.Output), "[]") + `,{"role":"user","content":"continue"}]}`
+	for _, edit := range []bool{false, true} {
+		h.mock.set("a", func(w http.ResponseWriter, r *http.Request) {
+			body, _ := io.ReadAll(r.Body)
+			if bytes.Contains(body, []byte("olpr2.")) || bytes.Contains(body, []byte("upstream-only")) == edit || !bytes.Contains(body, []byte("answer")) {
+				t.Errorf("incorrect upstream history %s", body)
+			}
+			status(http.StatusOK, reply)(w, r)
+		})
+		body := follow
+		if edit {
+			body = strings.Replace(follow, "start", "changed", 1)
+		}
+		headers, _ := post(body)
+		if dropped := headers.Get("X-OLP-Reasoning-State") == "dropped"; dropped != edit || headers.Get("X-OLP-Cache") != "bypass" {
+			t.Fatalf("edited=%t, headers %v", edit, headers)
+		}
+	}
+}
+
+func TestStreamedChatReasoningRequiresOptInAndBypassesCache(t *testing.T) {
+	t.Parallel()
+	h, _ := enableTestCache(t, newHarness(t, Config{}, Options{Digester: secrets.NewAuthKey(bytes.Repeat([]byte{4}, 32), "test")}))
+	h.republish(func(snapshot *routing.Snapshot, provider, _ routing.Provider) {
+		provider.Kind, provider.ProfileID, provider.ProfileRevision = connectors.KindAnthropic, "anthropic-messages", connectors.ProfileRevision
+		snapshot.Providers[provider.ID] = provider
+		route := snapshot.Routes[routeSlug]
+		route.Targets = route.Targets[:1]
+		route.Cache.Streaming = "replay"
+		snapshot.Routes[routeSlug] = route
+	})
+	source, err := fixtures.Files.ReadFile("streams/anthropic-messages-reasoning.sse")
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.mock.set("a", func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		if r.Header.Get("X-OLP-Client-Contract") != "" || bytes.Contains(body, []byte("olpr2.")) {
+			t.Error("gateway state escaped upstream")
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = w.Write(source)
+	})
+	const request = `{"model":"team-chat","max_completion_tokens":90,"stream":true,"messages":[{"role":"user","content":"start"}]}`
+	for i, contract := range []string{"", "chat-reasoning-v1", "chat-reasoning-v1"} {
+		headers := map[string]string{}
+		if contract != "" {
+			headers["X-OLP-Client-Contract"] = contract
+		}
+		resp := h.do(t.Context(), http.MethodPost, "/v1/chat/completions", fullKey, []byte(request), headers)
+		data, err := io.ReadAll(resp.Body)
+		_ = resp.Body.Close()
+		if err != nil || resp.StatusCode != 200 || bytes.Contains(data, []byte("opaque-signature")) || !bytes.Contains(data, []byte("answer")) || !bytes.Contains(data, []byte("reasoning_content")) || bytes.Contains(data, []byte("olpr2.")) != (contract != "") {
+			t.Fatalf("chat stream %d status %d, %s, error %v", i, resp.StatusCode, data, err)
+		}
+		h.sink.await(t, i+1)
+	}
+	if h.mock.count("a") != 3 {
+		t.Fatal("cached a stream containing replay state")
+	}
+}

@@ -181,14 +181,24 @@ Purpose names are bound into stored data and never change.
 | Digest | `cache_key`, `saml_state`, `saml_cookie`, `saml_assertion`, `mfa_challenge`, `mfa_recovery`, `api_key`, `workload_identity`, `workload_agent_identity`, `end_user`, `management_token`, `session`, `recent_auth`, `csrf`, `oidc_state`, `oidc_cookie`, `invitation`, `admission`, `mutation`, `installation`, `batch_submission`, `batch_line`, `agent_approval`, `agent_principal`, `delegation_token`, `delegation_consent`, `delegation_pair`, `a2a_task_capability`, `retained_submission`, `retained_list_cursor`, `code_reasoning_carrier`, `tool_input`, `tool_call`, `mcp_enrollment` |
 | Seal | `saml_key`, `saml_flow`, `mfa_totp`, `mfa_webauthn`, `provider_credential`, `provider_continuation`, `notification_secret`, `mutation_replay`, `oidc_client`, `oidc_flow`, `provider_grant_refresh`, `grant_enrollment`, `sink_credential`, `mcp_credential`, `mcp_grant_access`, `mcp_grant_refresh`, `mcp_grant_enrollment`, `mcp_entra_client`, `mcp_delegation_signing`, `billing_credential`, `guardrail_credential`, `response_cache`, `provider_upload_session`, `agent_credential`, `workflow_continuation` |
 
-Code-mode reasoning carriers are the only sealed values OLP hands to a client
-for it to return. Each one holds an upstream's private reasoning items for one
-translated turn, sealed with AES-256-GCM under a key derived from the
-authentication key with the `code_reasoning_carrier` digest purpose and bound
-to the route, API key and upstream adapter. Another key, route or adapter
-cannot open it, a damaged one is ignored, and OLP never stores its content.
-Rotating the authentication key invalidates outstanding carriers, which only
-costs the next turn its carried reasoning.
+Reasoning envelopes are sealed values that clients return with translated
+assistant turns. Each `olpr2.` envelope carries one candidate's native replay
+data, including its ordered assistant blocks and a fingerprint of its visible
+answer and tool calls. The payload limit is 256 KiB. Gemini carries the envelope
+as base64. OLP opens its own envelope only. Provider ciphertext stays opaque.
+
+The gateway uses AES-256-GCM with a random nonce and a versioned key derived
+using the existing `code_reasoning_carrier` digest purpose. The scope includes
+the route, caller, end user, wire formats, model and serving identity. When
+the provider principal is unknown, the selected credential slot and version
+determine the account. Caller-supplied credentials without a verifiable account
+cannot carry state. The effective conversation prefix is authenticated as
+associated data. A changed prefix, damaged envelope, key rotation or an old
+`olpr1.` envelope loses the affected state. No reasoning is written to diagnostics.
+
+When rolling out the new version, update all replicas to recognize and strip
+the new envelope before serving translated traffic that emits it. Drain old
+replicas first if upgrading directly. No database migration is needed.
 
 Passwords are hashed with Argon2id, with at most four concurrent hashes per
 process.

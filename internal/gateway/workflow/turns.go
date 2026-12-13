@@ -128,6 +128,7 @@ func (e *Engine) readStreamedTurn(x *Request, turn *wire.Completion, frames []by
 		return invalid
 	}
 	turn.ToolCalls, turn.OutputText, turn.Refusal = completion.ToolCalls, completion.OutputText, completion.Refusal
+	turn.ReasoningText, turn.ReasoningState = completion.ReasoningText, completion.ReasoningState
 	if len(completion.ToolCalls) == 0 || family == wire.Chat {
 		return nil
 	}
@@ -277,34 +278,13 @@ func (e *Engine) continueToolLoop(ctx context.Context, host Host, x *Request, co
 	return parsed, nil
 }
 
-type chatToolCallFunction struct {
-	Name      string `json:"name"`
-	Arguments string `json:"arguments"`
-}
-
-type chatToolCallItem struct {
-	ID       string               `json:"id"`
-	Type     string               `json:"type"`
-	Function chatToolCallFunction `json:"function"`
-}
-
-type chatAssistantMessage struct {
-	Role      string             `json:"role"`
-	Content   string             `json:"content"`
-	ToolCalls []chatToolCallItem `json:"tool_calls"`
-}
-
 func assistantTurn(family wire.Format, stream bool, completion *wire.Completion) (json.RawMessage, *fault.Error) {
 	invalid := fault.ServerError(http.StatusBadGateway, "invalid_tool_response", "The model returned an invalid tool response.")
 	if family != wire.Chat {
 		return nil, nil
 	}
 	if stream {
-		calls := make([]chatToolCallItem, len(completion.ToolCalls))
-		for i, call := range completion.ToolCalls {
-			calls[i] = chatToolCallItem{ID: call.ID, Type: "function", Function: chatToolCallFunction{Name: call.Name, Arguments: call.Arguments}}
-		}
-		assistant, err := json.Marshal(chatAssistantMessage{Role: "assistant", Content: completion.OutputText, ToolCalls: calls})
+		assistant, err := protocols.WorkflowChatAssistant(completion)
 		if err != nil {
 			return nil, invalid
 		}

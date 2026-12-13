@@ -7,6 +7,7 @@ import (
 
 	"github.com/tyk-swe/olp/internal/domain/guardrail"
 	"github.com/tyk-swe/olp/internal/domain/oif"
+	"github.com/tyk-swe/olp/internal/domain/protocols"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/guardeval"
 	"github.com/tyk-swe/olp/internal/gateway/refs"
@@ -33,10 +34,10 @@ func (s *Inference) bindGuardrails(ctx context.Context, x *Run) *fault.Error {
 	// Retained content is read directly from the provider, outside this
 	// request's output inspection and masking lifetime.
 	retainsOutput := x.Bindings.providerState && (refs.StoreRequested(x.model.generation.parsed) || refs.BackgroundRequested(x.model.generation.parsed))
-	opaqueInput := false
+	opaqueInput := x.model.generation.parsed != nil && protocols.HasReplayEnvelope(x.model.requestDocument(), x.Identity.family)
 	if x.model.generation.resources != nil {
 		retainsOutput = retainsOutput || x.model.generation.resources.Conversation
-		opaqueInput = x.model.generation.resources.OpaqueInput
+		opaqueInput = opaqueInput || x.model.generation.resources.OpaqueInput
 	}
 	return x.inspection().Begin(ctx, engine, guardeval.Surface{
 		Unary: x.model.unary != nil, RetainsOutput: retainsOutput, OpaqueInput: opaqueInput,

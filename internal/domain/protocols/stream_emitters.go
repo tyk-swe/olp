@@ -32,8 +32,6 @@ func (t *streamOutput) send(event string, fields Object) error {
 	return t.emit(eventFrame(event, fields))
 }
 
-func (*streamOutput) reasoningDelta(string) error { return nil }
-
 func newStreamEmitter(target wire.Format, route string, includeUsage bool, emit wire.Emit, showReasoning bool, candidateIndex int, suppressDone bool) streamEmitter {
 	output := streamOutput{emit: emit, route: route, quotedRoute: wire.QuoteJSON(route)}
 	switch target {
@@ -154,6 +152,11 @@ func (t *chatEmitter) chat(delta Object, finish *string, usage *wire.Usage) erro
 }
 
 func (t *chatEmitter) finish(summary *wire.Completion, _ map[int]*streamCall) error {
+	if summary.ReasoningState != "" {
+		if err := t.chat(Object{"olp": raw(chatReplay{State: summary.ReasoningState})}, nil, nil); err != nil {
+			return err
+		}
+	}
 	if e := t.chat(Object{}, &summary.FinishReason, nil); e != nil {
 		return e
 	}
@@ -170,7 +173,7 @@ func (t *chatEmitter) finish(summary *wire.Completion, _ map[int]*streamCall) er
 
 type streamBlocks struct {
 	blocks    map[int]int
-	textBlock *int
+	channels  []*outputChannel
 	nextBlock int
 }
 
@@ -216,10 +219,9 @@ func (t *anthropicEmitter) start(id string) error {
 }
 
 func (t *anthropicEmitter) textDelta(text string) error {
-	if t.textBlock == nil {
-		index := t.nextBlock
-		t.nextBlock++
-		t.textBlock = &index
+	block, opened := t.channel(wire.Answer)
+	if !opened {
+		index := block.index
 		out := make([]byte, 0, 128)
 		out = append(out, "event: content_block_start\ndata: {\"content_block\":{\"text\":\"\",\"type\":\"text\"},\"index\":"...)
 		out = strconv.AppendInt(out, int64(index), 10)
@@ -228,7 +230,7 @@ func (t *anthropicEmitter) textDelta(text string) error {
 			return e
 		}
 	}
-	return t.emitAnthropicTextDelta(*t.textBlock, text)
+	return t.emitAnthropicTextDelta(block.index, text)
 }
 
 func (t *anthropicEmitter) emitAnthropicDelta(block int, field, kind, text string) error {
@@ -275,6 +277,9 @@ func (t *anthropicEmitter) emitToolBlock(index int, call *streamCall, partial st
 }
 
 func (t *anthropicEmitter) finish(summary *wire.Completion, _ map[int]*streamCall) error {
+	if err := t.completeThinking(summary.ReasoningState); err != nil {
+		return err
+	}
 	for i := 0; i < t.nextBlock; i++ {
 		if e := t.send("content_block_stop", Object{"type": raw("content_block_stop"), "index": raw(i)}); e != nil {
 			return e
@@ -320,19 +325,20 @@ func (t *responsesEmitter) start(id string) error {
 }
 
 func (t *responsesEmitter) textDelta(text string) error {
-	if t.textBlock == nil {
-		index := t.nextBlock
-		t.nextBlock++
-		t.textBlock = &index
-		if e := t.send("response.output_item.added", Object{"sequence_number": raw(t.nextSequence()), "type": raw("response.output_item.added"), "output_index": raw(index), "item": raw(map[string]any{"id": "msg_" + t.id, "type": "message", "role": "assistant", "status": "in_progress", "content": []any{}})}); e != nil {
+	block, opened := t.channel(wire.Answer)
+	id := indexedID("msg_", t.id, block.index)
+	if !opened {
+		index := block.index
+		if e := t.send("response.output_item.added", Object{"sequence_number": raw(t.nextSequence()), "type": raw("response.output_item.added"), "output_index": raw(index), "item": raw(map[string]any{"id": id, "type": "message", "role": "assistant", "status": "in_progress", "content": []any{}})}); e != nil {
 			return e
 		}
-		if e := t.send("response.content_part.added", Object{"sequence_number": raw(t.nextSequence()), "type": raw("response.content_part.added"), "item_id": raw("msg_" + t.id), "output_index": raw(index), "content_index": raw(0), "part": raw(map[string]any{"type": "output_text", "text": "", "annotations": []any{}})}); e != nil {
+		if e := t.send("response.content_part.added", Object{"sequence_number": raw(t.nextSequence()), "type": raw("response.content_part.added"), "item_id": raw(id), "output_index": raw(index), "content_index": raw(0), "part": raw(map[string]any{"type": "output_text", "text": "", "annotations": []any{}})}); e != nil {
 			return e
 		}
 	}
 	t.text.WriteString(text)
-	return t.emitResponsesTextDelta(*t.textBlock, text)
+	block.text.WriteString(text)
+	return t.emitResponsesDelta("response.output_text.delta", "\"content_index\":0,", id, block.index, text)
 }
 
 func (t *responsesEmitter) emitResponsesDelta(event, prefix, itemID string, block int, delta string) error {
@@ -354,10 +360,6 @@ func (t *responsesEmitter) emitResponsesDelta(event, prefix, itemID string, bloc
 	out = append(out, event...)
 	out = append(out, "\"}\n\n"...)
 	return t.emit(out)
-}
-
-func (t *responsesEmitter) emitResponsesTextDelta(block int, text string) error {
-	return t.emitResponsesDelta("response.output_text.delta", "\"content_index\":0,", "msg_"+t.id, block, text)
 }
 
 func (t *responsesEmitter) emitResponsesToolDelta(callID string, block int, partial string) error {
@@ -386,17 +388,9 @@ func (t *responsesEmitter) emitToolBlock(index int, call *streamCall, partial st
 }
 
 func (t *responsesEmitter) finish(summary *wire.Completion, calls map[int]*streamCall) error {
-	output := make([]Object, t.nextBlock)
-	if t.textBlock != nil {
-		index := *t.textBlock
-		part := Object{"type": raw("output_text"), "text": raw(summary.OutputText), "annotations": raw([]any{})}
-		if e := t.send("response.output_text.done", Object{"sequence_number": raw(t.nextSequence()), "type": raw("response.output_text.done"), "item_id": raw("msg_" + t.id), "output_index": raw(index), "content_index": raw(0), "text": raw(summary.OutputText)}); e != nil {
-			return e
-		}
-		if e := t.send("response.content_part.done", Object{"sequence_number": raw(t.nextSequence()), "type": raw("response.content_part.done"), "item_id": raw("msg_" + t.id), "output_index": raw(index), "content_index": raw(0), "part": raw(part)}); e != nil {
-			return e
-		}
-		output[index] = Object{"id": raw("msg_" + t.id), "type": raw("message"), "role": raw("assistant"), "status": raw("completed"), "content": raw([]Object{part})}
+	output, err := t.finishChannels(summary.ReasoningState)
+	if err != nil {
+		return err
 	}
 	for _, i := range slices.Sorted(maps.Keys(calls)) {
 		call := calls[i]
@@ -444,6 +438,7 @@ type geminiEmitter struct {
 	candidateIndex int
 	showReasoning  bool
 	emitThoughts   bool
+	pending        map[int]*streamCall
 }
 
 func (t *geminiEmitter) start(id string) error {
@@ -462,9 +457,49 @@ func (t *geminiEmitter) reasoningDelta(text string) error {
 	return t.emitGeminiTextDelta(text, true)
 }
 
-func (*geminiEmitter) toolDelta(int, *streamCall, wire.ToolCall) error { return nil }
+func (t *geminiEmitter) toolDelta(index int, call *streamCall, fragment wire.ToolCall) error {
+	if fragment == (wire.ToolCall{}) {
+		return nil
+	}
+	if t.pending == nil {
+		t.pending = make(map[int]*streamCall)
+	}
+	t.pending[index] = call
+	return nil
+}
+
+func (t *geminiEmitter) pendingCalls() []wire.ToolCall {
+	calls := make([]wire.ToolCall, 0, len(t.pending))
+	for _, i := range slices.Sorted(maps.Keys(t.pending)) {
+		call := t.pending[i]
+		calls = append(calls, wire.ToolCall{ID: call.id, Name: call.name, Arguments: call.arguments.String()})
+	}
+	return calls
+}
+
+func (t *geminiEmitter) flushCalls() error {
+	calls := t.pendingCalls()
+	for _, call := range calls {
+		if call.ID == "" || call.Name == "" {
+			return nil
+		}
+		if _, err := object([]byte(call.Arguments)); err != nil {
+			return nil
+		}
+	}
+	candidate := renderGeminiCandidate(&wire.Completion{ToolCalls: calls}, t.candidateIndex, false)
+	candidate.FinishReason = ""
+	frame := renderGeminiCandidates(t.id, t.route, nil, []renderGemCand{candidate})
+	t.pending = nil
+	return t.emit(wire.SSEFrame("", string(frame)))
+}
 
 func (t *geminiEmitter) emitGeminiTextDelta(text string, thought bool) error {
+	if len(t.pending) > 0 {
+		if err := t.flushCalls(); err != nil {
+			return err
+		}
+	}
 	out := make([]byte, 0, len(t.quotedID)+len(t.quotedRoute)+len(text)+148)
 	out = append(out, "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":"...)
 	out = wire.AppendJSONString(out, text)
@@ -485,6 +520,8 @@ func (t *geminiEmitter) finish(summary *wire.Completion, _ map[int]*streamCall) 
 	completion := *summary
 	completion.OutputText = ""
 	completion.ReasoningText = ""
+	completion.OutputParts = nil
+	completion.ToolCalls = t.pendingCalls()
 	body := renderGeminiCandidateCompletion(&completion, t.id, t.route, t.candidateIndex, t.showReasoning)
 	return t.emit(wire.SSEFrame("", string(body)))
 }

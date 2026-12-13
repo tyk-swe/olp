@@ -20,11 +20,13 @@ func (t *streamTranslator) reasoningDelta(text string) error {
 	if e := t.start(""); e != nil {
 		return e
 	}
-	if t.collectReasoning {
+	if t.collectReasoning || t.target == wire.Responses {
 		if e := t.reserve(len(text)); e != nil {
 			return e
 		}
-		t.reasoning.WriteString(text)
+		if t.collectReasoning {
+			t.reasoning.WriteString(text)
+		}
 	}
 	return t.emitter.reasoningDelta(text)
 }

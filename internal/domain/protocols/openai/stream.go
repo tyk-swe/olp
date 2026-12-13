@@ -265,8 +265,8 @@ func (s *chatStream) choice(choice oif.Value) error {
 	}
 	refusalValue, _ := delta.Lookup("refusal")
 	refusal, hasRefusal := refusalValue.Chars()
-	reasoningVal, _ := delta.Lookup("reasoning_content")
-	reasoning, hasReasoning := reasoningVal.Chars()
+	reasoning := wire.ChatReasoningText(delta)
+	hasReasoning := reasoning != ""
 	calls, _ := delta.Lookup("tool_calls")
 	if s.finished[index] && (hasFinish || hasContent || hasRefusal || hasReasoning || calls.Kind() == oif.Array) {
 		return &wire.ProtocolError{Detail: fmt.Sprintf("choice %d received data after its finish", index)}
@@ -275,6 +275,9 @@ func (s *chatStream) choice(choice oif.Value) error {
 		if s.collect {
 			s.text.WriteString(content)
 			s.reasoning.WriteString(reasoning)
+			if state, ok := wire.FieldString(wire.Field(delta, "olp"), "reasoning_state"); ok {
+				s.c.ReasoningState = strings.Clone(state)
+			}
 			s.refusal.WriteString(refusal)
 		}
 		for i := range calls.Len() {

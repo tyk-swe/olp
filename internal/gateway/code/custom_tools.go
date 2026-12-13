@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 
 	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
@@ -103,6 +104,7 @@ func (names customToolNames) emitter(emit wire.Emit) wire.Emit {
 		return emit
 	}
 	stream := customToolStream{names: names, items: make(map[string]bool)}
+	var skipped int64
 	return func(frame []byte) error {
 		header, data, found := bytes.Cut(frame, []byte("\ndata: "))
 		if !found {
@@ -112,15 +114,28 @@ func (names customToolNames) emitter(emit wire.Emit) wire.Emit {
 		switch kind {
 		case "response.output_item.added", "response.output_item.done", "response.function_call_arguments.delta", "response.function_call_arguments.done", "response.completed", "response.incomplete":
 		default:
-			return emit(frame)
+			if skipped == 0 {
+				return emit(frame)
+			}
 		}
 		doc, parseErr := oif.ParseJSON(data, oif.Limits{})
 		if parseErr != nil {
 			return parseErr
 		}
 		event, err := stream.rewrite(doc, kind)
-		if err != nil || event.suppress {
+		if err != nil {
 			return err
+		}
+		if event.suppress {
+			skipped++
+			return nil
+		}
+		if skipped != 0 {
+			seq, _ := wire.FieldCount(doc.Root(), "sequence_number")
+			event.changes = append(event.changes, mappedField("/sequence_number", strconv.FormatInt(seq-skipped, 10)))
+			if event.kind == "" {
+				event.kind = kind
+			}
 		}
 		if len(event.changes) == 0 {
 			return emit(frame)

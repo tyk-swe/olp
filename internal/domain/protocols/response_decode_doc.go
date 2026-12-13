@@ -1,9 +1,6 @@
 package protocols
 
 import (
-	"strconv"
-	"strings"
-
 	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/protocols/gemini"
 	"github.com/tyk-swe/olp/internal/domain/protocols/openai"
@@ -42,7 +39,11 @@ func decodeAnthropicDoc(doc oif.Document, route string, target wire.Format) (*wi
 		ProviderModel: wire.StringValue(wire.Field(root, "model")),
 		FinishReason:  anthropicFinish(reason),
 	}
-	if err := anthropicContentValue(c, wire.Field(root, "content")); err != nil {
+	content := wire.Field(root, "content")
+	if content.Kind() != oif.Array {
+		return nil, protocolError("message content is not an array")
+	}
+	if err := decodeAssistant(c, wire.Anthropic, content); err != nil {
 		return nil, err
 	}
 	var err error
@@ -54,43 +55,6 @@ func decodeAnthropicDoc(doc oif.Document, route string, target wire.Format) (*wi
 		c.Body = wire.SortedJSON(doc.Raw(), root, "model", wire.QuoteJSON(route), true, "")
 	}
 	return c, nil
-}
-
-func anthropicContentValue(c *wire.Completion, content oif.Value) error {
-	if content.Kind() != oif.Array {
-		return protocolError("message content is not an array")
-	}
-	var textBuf, reasoningBuf strings.Builder
-	for i := range content.Len() {
-		p := content.Elem(i)
-		if p.Kind() != oif.Object {
-			return protocolError("invalid message content")
-		}
-		switch wire.StringValue(wire.Field(p, "type")) {
-		case "text":
-			text, ok := wire.Field(p, "text").Chars()
-			if !ok {
-				return protocolError("invalid text block")
-			}
-			textBuf.WriteString(text)
-		case "thinking":
-			reasoningBuf.WriteString(wire.StringValue(wire.Field(p, "thinking")))
-		case "tool_use":
-			id := wire.StringValue(wire.Field(p, "id"))
-			name := wire.StringValue(wire.Field(p, "name"))
-			if id == "" || name == "" {
-				return protocolError("incomplete tool call")
-			}
-			input := wire.Field(p, "input")
-			if input.Kind() != oif.Object {
-				return protocolError("invalid tool input")
-			}
-			c.ToolCalls = append(c.ToolCalls, wire.ToolCall{ID: id, Name: name, Arguments: input.Raw()})
-		}
-	}
-	c.OutputText = textBuf.String()
-	c.ReasoningText = reasoningBuf.String()
-	return nil
 }
 
 func anthropicUsageValue(usageVal oif.Value) (*wire.Usage, error) {
@@ -197,14 +161,9 @@ func decodeGeminiCandidateValue(candidate oif.Value, i int, partial bool, seen m
 		}
 		parts := wire.Field(content, "parts")
 		if parts.Kind() == oif.Array {
-			var textBuf, reasoningBuf strings.Builder
-			for j := range parts.Len() {
-				if err := decodeGeminiCandidatePartValue(parts.Elem(j), j, &textBuf, &reasoningBuf, c); err != nil {
-					return err
-				}
+			if err := decodeAssistant(c, wire.Gemini, parts); err != nil {
+				return err
 			}
-			c.OutputText += textBuf.String()
-			c.ReasoningText += reasoningBuf.String()
 		}
 	}
 	if reason != "" {
@@ -212,49 +171,6 @@ func decodeGeminiCandidateValue(candidate oif.Value, i int, partial bool, seen m
 		if c.FinishReason == "stop" && len(c.ToolCalls) > 0 {
 			c.FinishReason = "tool_calls"
 		}
-	}
-	return nil
-}
-
-func decodeGeminiCandidatePartValue(p oif.Value, j int, textBuf, reasoningBuf *strings.Builder, c *wire.Completion) error {
-	if p.Kind() != oif.Object {
-		return protocolError("invalid candidate part")
-	}
-	if textVal := wire.Field(p, "text"); wire.Present(textVal) {
-		text, ok := textVal.Chars()
-		if !ok {
-			return protocolError("invalid candidate text")
-		}
-		if wire.Field(p, "thought").Raw() == "true" {
-			reasoningBuf.WriteString(text)
-		} else {
-			textBuf.WriteString(text)
-		}
-	}
-	if call := wire.Field(p, "functionCall"); wire.Present(call) {
-		if call.Kind() != oif.Object {
-			return protocolError("invalid function call")
-		}
-		id := wire.StringValue(wire.Field(call, "id"))
-		if id == "" {
-			id = "call_" + strconv.Itoa(j)
-		}
-		name := wire.StringValue(wire.Field(call, "name"))
-		if name == "" {
-			return protocolError("function call has no name")
-		}
-		if wire.Present(wire.Field(call, "partialArgs")) || wire.Present(wire.Field(call, "willContinue")) {
-			return protocolError("partial function arguments are unsupported")
-		}
-		args := wire.Field(call, "args")
-		argsRaw := "{}"
-		if wire.Present(args) {
-			if args.Kind() != oif.Object {
-				return protocolError("invalid function arguments")
-			}
-			argsRaw = args.Raw()
-		}
-		c.ToolCalls = append(c.ToolCalls, wire.ToolCall{ID: id, Name: name, Arguments: argsRaw})
 	}
 	return nil
 }
@@ -278,37 +194,8 @@ func decodeBedrockDoc(doc oif.Document, route string) (*wire.Completion, error) 
 	}
 	c := &wire.Completion{ProviderModel: route, FinishReason: bedrockFinish(stopReason)}
 	content := wire.Field(message, "content")
-	if content.Kind() == oif.Array {
-		var textBuf, reasoningBuf strings.Builder
-		for i := range content.Len() {
-			part := content.Elem(i)
-			if part.Kind() != oif.Object {
-				return nil, protocolError("invalid Converse content")
-			}
-			textBuf.WriteString(wire.StringValue(wire.Field(part, "text")))
-			if reasoning := wire.Field(part, "reasoningContent"); reasoning.Kind() == oif.Object {
-				if text := wire.Field(reasoning, "reasoningText"); text.Kind() == oif.Object {
-					reasoningBuf.WriteString(wire.StringValue(wire.Field(text, "text")))
-				}
-			}
-			if call := wire.Field(part, "toolUse"); wire.Present(call) {
-				if call.Kind() != oif.Object {
-					return nil, protocolError("invalid Converse tool call")
-				}
-				id := wire.StringValue(wire.Field(call, "toolUseId"))
-				name := wire.StringValue(wire.Field(call, "name"))
-				if id == "" || name == "" {
-					return nil, protocolError("invalid Converse tool call")
-				}
-				input := wire.Field(call, "input")
-				if input.Kind() != oif.Object {
-					return nil, protocolError("invalid Converse tool input")
-				}
-				c.ToolCalls = append(c.ToolCalls, wire.ToolCall{ID: id, Name: name, Arguments: input.Raw()})
-			}
-		}
-		c.OutputText = textBuf.String()
-		c.ReasoningText = reasoningBuf.String()
+	if err := decodeAssistant(c, wire.Bedrock, content); err != nil {
+		return nil, err
 	}
 	var err error
 	c.Usage, err = bedrockUsageValue(wire.Field(root, "usage"))

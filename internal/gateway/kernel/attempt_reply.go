@@ -5,6 +5,7 @@ import (
 	"errors"
 
 	"github.com/tyk-swe/olp/internal/domain/oif"
+	"github.com/tyk-swe/olp/internal/domain/protocols"
 	"github.com/tyk-swe/olp/internal/domain/protocols/openai"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/gateway/events"
@@ -27,6 +28,9 @@ func (run attemptRun) read(sent attemptSent) (attemptReply, error) {
 		return attemptReply{fact: fact}, err
 	}
 	native, err := plan.codec.Native(read.Body)
+	if native != nil && !run.x.Accounting.cache.Bypassed() && protocols.HasReplayOutput(plan.format, native.Native.Source().Root(), plan.config.VendorID) {
+		run.x.Accounting.cache.Discard()
+	}
 	if native != nil {
 		if plan.format == wire.Responses {
 			fact.ObserveUsage(native.Usage, native.UsageComplete)

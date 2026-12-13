@@ -285,7 +285,7 @@ func decodeChatChoices(c *wire.Completion, choices oif.Value) error {
 		if i == 0 {
 			c.FinishReason = strings.Clone(finish)
 			c.OutputText = content
-			c.ReasoningText, _ = wire.FieldString(message, "reasoning_content")
+			c.ReasoningText = wire.ChatReasoningText(message)
 			c.Refusal = refusal
 		}
 		if calls, present := message.Lookup("tool_calls"); present && calls.Kind() != oif.Null {

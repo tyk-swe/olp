@@ -180,9 +180,9 @@ func TestInputOfFiltersAndClonesKnownInputFields(t *testing.T) {
 func TestInputOfRemovesReasoningHistoryWithoutRemovingOrdinaryContent(t *testing.T) {
 	t.Parallel()
 	doc := map[string]json.RawMessage{
-		"messages": json.RawMessage(`[{"role":"assistant","content":[{"type":"thinking","thinking":"private","signature":"opaque"},{"reasoningContent":{"reasoningText":{"text":"private","signature":"opaque"}}},{"type":"redacted_thinking","data":"opaque"},{"type":"text","text":"answer"}],"reasoning_content":"private","tool_calls":[{"id":"call","function":{"name":"lookup","arguments":"{\"thoughtSignature\":\"user text\"}"}}]},{"role":"user","content":"ordinary reasoning_content text"}]`),
+		"messages": json.RawMessage(`[{"role":"assistant","content":[{"type":"thinking","thinking":"private","signature":"opaque"},{"reasoningContent":{"reasoningText":{"text":"private","signature":"opaque"}}},{"type":"redacted_thinking","data":"opaque"},{"type":"text","text":"answer"}],"reasoning_content":"private","reasoning_details":[{"data":"private"}],"encrypted_content":"private","olp":{"reasoning_state":"private"},"tool_calls":[{"id":"call","function":{"name":"lookup","arguments":"{\"thoughtSignature\":\"user text\"}"}}]},{"role":"user","content":"ordinary reasoning_content text"}]`),
 		"input":    json.RawMessage(`[{"type":"reasoning","summary":[{"type":"summary_text","text":"private"}],"encrypted_content":"opaque"},{"type":"message","role":"user","content":[{"type":"input_text","text":"hello"}]}]`),
-		"contents": json.RawMessage(`[{"role":"model","parts":[{"text":"private","thought":true},{"text":"","thoughtSignature":"opaque"},{"text":"answer","thoughtSignature":"opaque"},{"functionCall":{"name":"lookup","args":{"q":"ordinary thoughtSignature text"}},"thoughtSignature":"opaque"}]},{"role":"user","parts":[{"text":"ordinary thought true text"}]}]`),
+		"contents": json.RawMessage(`[{"role":"model","parts":[{"text":"private","thought":true},{"text":"","thoughtSignature":"opaque"},{"text":"answer","thoughtSignature":"opaque","thought_signature":"private"},{"functionCall":{"name":"lookup","args":{"q":"ordinary thoughtSignature text"}},"thoughtSignature":"opaque"}]},{"role":"user","parts":[{"text":"ordinary thought true text"}]}]`),
 	}
 	got, ok := inputOf(doc)
 	if !ok {
