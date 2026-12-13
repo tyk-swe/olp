@@ -750,14 +750,14 @@ func TestFocusHistoryAndPendingMetricsAcrossRetentionChanges(t *testing.T) {
 		focus.NewAPI(server).Register(mux)
 	})
 	worker := focus.Worker{Pool: pool, Now: func() time.Time { return today.Add(12 * time.Hour) }}
-	check := func(pending int64) {
+	check := func(pending int64, latestCurrent bool) {
 		t.Helper()
 		result := expectStatus(t, "list FOCUS history", client.call(t, http.MethodGet, "/api/v1/observability/sinks/"+sink+"/focus-datasets", "", ""), http.StatusOK)
 		var list struct{ Items []struct{ Current bool } }
 		if err := json.Unmarshal(result.body, &list); err != nil {
 			t.Fatal(err)
 		}
-		if len(list.Items) != 2 || !list.Items[0].Current || list.Items[1].Current {
+		if len(list.Items) != 2 || list.Items[0].Current != latestCurrent || list.Items[1].Current {
 			t.Fatalf("unexpected dataset statuses: %s", result.body)
 		}
 		samples := worker.Metrics(t.Context())
@@ -773,12 +773,27 @@ func TestFocusHistoryAndPendingMetricsAcrossRetentionChanges(t *testing.T) {
 			t.Errorf("pending=%g, want %d", total, pending)
 		}
 	}
-	check(3)
+	check(3, true)
 	mustExec(t, pool, `INSERT INTO olp.settings(key,value,etag,updated_by) VALUES('retention.usage_days','1',gen_random_uuid(),$1) ON CONFLICT(key) DO UPDATE SET value='1'`, fixture.ownerID)
 	if _, err := worker.Pass(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	check(0)
+	check(0, true)
 	mustExec(t, pool, "UPDATE olp.settings SET value='10' WHERE key='retention.usage_days'")
-	check(3)
+	check(3, true)
+
+	schedule := uuid.NewString()
+	mustExec(t, pool, `INSERT INTO olp.commitment_schedules(id,provider_id,provider_revision_id,provider_name,provider_kind,amount,currency,period,effective_at)
+ VALUES($1,$2,gen_random_uuid(),'fixture','openai_compatible',10,'USD','month',$3)`, schedule, fixture.providerID, day)
+	mustExec(t, pool, `INSERT INTO olp.commitment_periods(schedule_id,bucket_start,bucket_end,amount)
+ VALUES($1,$2,now()-interval '1 hour',10)`, schedule, day)
+	mustExec(t, pool, `UPDATE olp.focus_datasets fd SET commitment_totals='{"provisional":true}',dirty_version=dd.version
+ FROM olp.focus_dirty_days dd WHERE fd.charge_date=dd.day AND fd.sink_id=$1 AND fd.charge_date=$2`, sink, day)
+	check(3, true)
+	mustExec(t, pool, `UPDATE olp.commitment_periods SET bucket_end=now()-interval '2 hours' WHERE schedule_id=$1`, schedule)
+	check(4, false)
+	mustExec(t, pool, `UPDATE olp.export_sinks SET settings=jsonb_build_object('start_date',$2::date+1) WHERE id=$1`, sink, day)
+	check(2, true)
+	mustExec(t, pool, `UPDATE olp.export_sinks SET enabled=false,settings='{}' WHERE id=$1`, sink)
+	check(1, true)
 }
