@@ -239,7 +239,7 @@ func (s sections) render(exportedAt *time.Time) (contract.ConfigurationDocument,
 		return contract.ConfigurationDocument{}, err
 	}
 	return contract.ConfigurationDocument{
-		ApiVersion:           contract.OpenllmproxyDevconfigv2,
+		ApiVersion:           contract.ConfigurationDocumentApiVersionOpenllmproxyDevconfigv2,
 		ExportedAt:           exportedAt,
 		BudgetTimeZone:       settings.BudgetTimeZone,
 		InstallationBudget:   settings.InstallationBudget,

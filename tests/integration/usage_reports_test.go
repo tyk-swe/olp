@@ -81,9 +81,9 @@ func TestUnpricedBreakdownKeepsAttemptCausesAfterPricesChangeAndUsageRollsUp(t *
 		count   int64
 		request string
 	}{
-		{missingModel, contract.NoApplicablePrice, 3, noPrice.RequestID},
-		{missingModel, contract.IncompleteUsage, 2, unsettled.RequestID},
-		{partialModel, contract.MissingPriceComponent, 1, ""},
+		{missingModel, contract.UnpricedBreakdownItemCauseNoApplicablePrice, 3, noPrice.RequestID},
+		{missingModel, contract.UnpricedBreakdownItemCauseIncompleteUsage, 2, unsettled.RequestID},
+		{partialModel, contract.UnpricedBreakdownItemCauseMissingPriceComponent, 1, ""},
 	}
 	assertBreakdown := func(live bool) {
 		t.Helper()
