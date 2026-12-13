@@ -109,9 +109,9 @@ func (s *Planner) selectionOptions(ctx context.Context, x *Run) routing.Options 
 // Attribution labels never take part.
 func (x *Run) features() *routing.Features {
 	if x.model.generation.parsed == nil {
-		return routing.DescribeRequest(x.OperationName(), nil, nil)
+		return routing.DescribeRequest(x.OperationName(), x.Input.Mode(), nil, nil)
 	}
-	return routing.DescribeRequest(x.OperationName(), x.model.generation.parsed, x.preparation().sourceDemand(""))
+	return routing.DescribeRequest(x.OperationName(), x.Input.Mode(), x.model.generation.parsed, x.preparation().sourceDemand(""))
 }
 
 type planningKind uint8

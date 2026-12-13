@@ -248,7 +248,7 @@ func TestModalitySelectorsAcceptAndMatchRequestFeatures(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	features := DescribeRequest("generation", request, nil)
+	features := DescribeRequest("generation", "unary", request, nil)
 	for _, modality := range []string{"text", "image", "audio", "video", "file"} {
 		t.Run(modality, func(t *testing.T) {
 			predicate := Predicate{Modalities: []string{modality}}

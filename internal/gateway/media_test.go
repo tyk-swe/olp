@@ -557,6 +557,48 @@ func TestUnarySpeechWriteDeadlineFailureKeepsAttemptUncommitted(t *testing.T) {
 	}
 }
 
+func TestMediaStreamingSelector(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		mode, format, contentType, reply, provider string
+	}{
+		{"streaming", "sse", "text/event-stream", "data: {\"type\":\"speech.audio.delta\",\"audio\":\"AAAA\"}\n\ndata: {\"type\":\"speech.audio.done\",\"usage\":{\"input_tokens\":3,\"output_tokens\":9,\"total_tokens\":12}}\n\n", "a"},
+		{"unary", "audio", "audio/mpeg", "ID3-fake-mp3", "b"},
+	} {
+		t.Run(tc.mode, func(t *testing.T) {
+			t.Parallel()
+			h := newSurfaceHarness(t, false)
+			h.republish(func(snapshot *routing.Snapshot, a, b routing.Provider) {
+				for _, provider := range []routing.Provider{a, b} {
+					provider.Capabilities = []routing.Capability{
+						{Model: provider.Capabilities[0].Model, Operation: string(media.OpSpeech), Surface: "openai", Mode: "unary"},
+						{Model: provider.Capabilities[0].Model, Operation: string(media.OpSpeech), Surface: "openai", Mode: "streaming"},
+					}
+					snapshot.Providers[provider.ID] = provider
+				}
+				route := snapshot.Routes[routeSlug]
+				route.Operations = []string{string(media.OpSpeech)}
+				route.Targets[0].Tags, route.Targets[1].Tags = []string{"stream"}, []string{"unary"}
+				route.Selectors = []routing.Selector{
+					{ID: "stream", When: routing.Predicate{Streaming: new(true)}, Tags: []string{"stream"}},
+					{ID: "unary", When: routing.Predicate{Streaming: new(false)}, Tags: []string{"unary"}},
+				}
+				snapshot.Routes[routeSlug] = route
+			})
+			handler, _ := scriptedMedia(t, mediaReplyOK(tc.contentType, tc.reply), func() string { return h.upstream.URL })
+			h.mock.answer("a", handler)
+			h.mock.answer("b", handler)
+			body := fmt.Appendf(nil, `{"model":%q,"input":"hello","voice":"alloy","stream_format":%q}`, routeSlug, tc.format)
+			response := h.do(t.Context(), http.MethodPost, "/v1/audio/speech", fullKey, body, nil)
+			defer func() { _ = response.Body.Close() }()
+			got := h.record(t, response)
+			if got.Status != http.StatusOK || got.Upstream != 1 || h.mock.count(tc.provider) != 1 {
+				t.Fatalf("speech returned HTTP %d, calls a=%d b=%d, want only %s: %s", got.Status, h.mock.count("a"), h.mock.count("b"), tc.provider, got.Body)
+			}
+		})
+	}
+}
+
 func TestSpeechStreamTimeouts(t *testing.T) {
 	t.Parallel()
 	const (
