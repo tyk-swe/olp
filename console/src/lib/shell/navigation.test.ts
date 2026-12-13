@@ -9,7 +9,7 @@ import {
   paletteEntries,
   visibleSections
 } from '#lib/shell/navigation.js';
-import { PROFILE, SETTINGS } from '#lib/shell/navigation-tree/pinned.js';
+import { PROFILE, SETTINGS } from '#lib/shell/navigationTree.js';
 
 const everyOperation = [
   ...new Set(

@@ -16,7 +16,7 @@
   import MCPCatalogReview from './MCPCatalogReview.svelte';
   import MCPExecutables from './MCPExecutables.svelte';
   import { getServer, retireServer, type MCPServer } from './serverApi.js';
-  import { agentKeys } from '#lib/features/agents/agentKeys.js';
+  import { agentKeys } from '#lib/features/agents/queries.js';
   import { agentQueries } from '#lib/features/agents/queries.js';
   import { transportLabels } from './serverDraft.js';
 

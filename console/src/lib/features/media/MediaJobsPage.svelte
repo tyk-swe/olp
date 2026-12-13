@@ -7,7 +7,7 @@
   import PageHeader from '#lib/components/PageHeader.svelte';
   import QueryView from '#lib/components/QueryView.svelte';
   import Button from '#lib/components/Button.svelte';
-  import { mediaJobKeys } from '#lib/features/media/mediaJobKeys.js';
+  import { mediaJobKeys } from '#lib/features/media/api.js';
 
   import { resolve } from '$app/paths';
   import { goto } from '$app/navigation';

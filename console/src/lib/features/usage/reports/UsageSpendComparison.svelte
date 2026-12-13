@@ -11,7 +11,7 @@
   import { presentUsageCompleteness } from './completenessPresentation.js';
   import type { UsageFilters } from '#lib/domain/usage/api.js';
   import { usageComparison, type UsageComparisonFilters } from '#lib/features/usage/usage.js';
-  import { usageKeys } from '#lib/features/usage/usageKeys.js';
+  import { usageKeys } from '#lib/features/usage/usage.js';
   import { filterLabels } from './usageState.js';
 
   let { filters }: { filters: UsageFilters } = $props();

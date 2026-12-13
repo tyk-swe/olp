@@ -5,7 +5,7 @@
   import { confirmAction } from '#lib/components/confirm.js';
   import { useAction } from '#lib/editing/action.svelte.js';
   import { setCodeAccountDrain, type CodeAccount } from '#lib/features/code-mode/api.js';
-  import { codeKeys } from '#lib/features/code-mode/codeKeys.js';
+  import { codeKeys } from '#lib/features/code-mode/api.js';
 
   let { account, disabled }: { account: CodeAccount; disabled: boolean } = $props();
   const client = useQueryClient();

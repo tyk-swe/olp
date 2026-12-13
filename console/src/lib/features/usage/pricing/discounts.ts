@@ -21,3 +21,9 @@ export async function createDiscount(input: DiscountInput, requestId: string): P
     await apiClient.POST('/api/v1/pricing/discounts', { params: { header: createHeaders(requestId) }, body: input })
   );
 }
+
+const discounts = ['pricing-discounts'] as const;
+const rateCards = ['rate-cards'] as const;
+
+export const discountKeys = { all: discounts, page: (cursor?: string) => [...discounts, cursor ?? ''] as const };
+export const rateCardKeys = { all: rateCards, page: (cursor?: string) => [...rateCards, cursor ?? ''] as const };

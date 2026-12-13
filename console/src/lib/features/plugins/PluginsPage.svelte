@@ -15,7 +15,7 @@
 
   import ReadOnlyNote from '#lib/components/ReadOnlyNote.svelte';
   import { useRole } from '#lib/session/useRole.svelte.js';
-  import { pluginKeys } from '#lib/features/plugins/pluginKeys.js';
+  import { pluginKeys } from '#lib/features/plugins/api.js';
   import PluginIndexSection from '#lib/features/plugins/PluginIndex.svelte';
   import { indexEntryForDigest, pluginProblem, pluginTitle } from '#lib/features/plugins/pluginIndex.js';
   import {
@@ -26,7 +26,7 @@
     uninstallPlugin,
     type Plugin
   } from '#lib/features/plugins/api.js';
-  import { providerKeys } from '#lib/domain/providers/providerKeys.js';
+  import { providerKeys } from '#lib/domain/providers/api.js';
 
   const access = useRole();
   const canManage = $derived(access.allows('POST /api/v1/plugins'));

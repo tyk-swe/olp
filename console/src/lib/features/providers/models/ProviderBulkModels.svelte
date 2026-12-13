@@ -1,7 +1,7 @@
 <script lang="ts">
   import { createQuery } from '@tanstack/svelte-query';
   import QueryError from '#lib/components/QueryError.svelte';
-  import { providerKeys } from '#lib/domain/providers/providerKeys.js';
+  import { providerKeys } from '#lib/domain/providers/api.js';
   import type { Provider } from '#lib/domain/providers/api.js';
   import { listProviderModelSnapshot } from './models.js';
   import { useBulkModelRun } from './bulkModelRun.svelte.js';

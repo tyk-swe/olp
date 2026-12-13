@@ -6,7 +6,6 @@
   import { createQuery } from '@tanstack/svelte-query';
   import { projectQueries } from '#lib/domain/projects/queries.js';
   import { agentQueries } from '#lib/features/agents/queries.js';
-  import ListPager from '#lib/features/agents/ListPager.svelte';
   import ProjectFilter from '#lib/features/agents/ProjectFilter.svelte';
 
   let projectID = $state('');
@@ -30,6 +29,7 @@
   loading="Loading tasks…"
   emptyTitle="No tasks in this view"
   columns={['Task', 'Project', 'State', 'Callbacks', 'Started']}
+  pages={{ state: pagination, next: tasks.data?.nextCursor, label: 'Task pages', refresh: true }}
 >
   {#snippet row(task)}
     <td><a class="table-link" href={resolve(`activity/tasks/${task.id}`)}><code>{task.id}</code></a></td>
@@ -39,4 +39,3 @@
     <td>{formatDate(task.created_at)}</td>
   {/snippet}
 </QueryTable>
-<ListPager {pagination} query={tasks} label="Task pages" />

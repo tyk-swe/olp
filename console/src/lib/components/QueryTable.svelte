@@ -55,6 +55,7 @@
       label: string;
       onPageChange?: () => void;
       always?: boolean;
+      refresh?: boolean;
     };
     errorTitle?: string;
     failure?: string;
@@ -110,9 +111,15 @@
     </table>
   </ScrollTable>
 </QueryView>
-{#if pages && (pages.always || (!query.isPending && !query.isError))}
+{#if pages && (pages.always || pages.refresh || (!query.isPending && !query.isError))}
   <CursorPagination
-    {...cursorPaginationProps(pages.state, query.isPlaceholderData ? null : pages.next, pages.onPageChange)}
+    {...cursorPaginationProps(
+      pages.state,
+      query.isPlaceholderData || (pages.refresh && (query.isError || query.isFetching)) ? null : pages.next,
+      pages.onPageChange
+    )}
+    onRefresh={pages.refresh ? () => query.refetch() : undefined}
+    refreshing={query.isFetching}
     label={pages.label}
   />
 {/if}

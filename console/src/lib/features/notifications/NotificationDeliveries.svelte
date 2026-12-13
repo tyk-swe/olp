@@ -6,7 +6,7 @@
   import { notificationEvents } from './ruleDraft';
   import { createQuery, keepPreviousData } from '@tanstack/svelte-query';
   import { listNotificationDeliveryPage, type NotificationDelivery } from './api';
-  import { notificationKeys } from './notificationKeys';
+  import { notificationKeys } from './api';
   import { formatDate, stateTitle } from '#lib/format.js';
   const pagination = $state(emptyCursorHistory());
   const deliveries = createQuery(() => {

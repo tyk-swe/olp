@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { FIXED_ROLES } from '#lib/management/enums.js';
 import { MANAGEMENT_REQUIREMENTS, type ManagementRoute } from '#lib/management/requirements.js';
 import { allows, holds, type Grant } from './authorization';
-import { isFixedRole } from './fixedRole';
+import { isFixedRole } from './authorization';
 
 function findRoute(
   predicate: (requirement: (typeof MANAGEMENT_REQUIREMENTS)[ManagementRoute]) => boolean

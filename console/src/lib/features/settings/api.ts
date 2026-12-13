@@ -23,3 +23,7 @@ export async function updateSetting(setting: Setting, value: string): Promise<Se
 export async function updateBranding(update: BrandingUpdate, etag: string): Promise<Branding> {
   return unwrap(await apiClient.PUT('/api/v1/branding', { params: { header: ifMatch(etag) }, body: update }));
 }
+
+const root = ['settings'] as const;
+
+export const settingsKeys = { all: () => root };

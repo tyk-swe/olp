@@ -14,7 +14,7 @@
   import SinkEditor from './SinkEditor.svelte';
   import { listSinks, retireSink, type Sink } from './api';
   import type { SinkField } from './sinkDraft';
-  import { sinkKeys } from './sinkKeys';
+  import { sinkKeys } from './api';
 
   const access = useRole();
   const client = useQueryClient();

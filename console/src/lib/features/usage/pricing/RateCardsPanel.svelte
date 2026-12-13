@@ -25,7 +25,7 @@
     listRateCards,
     type RateCard
   } from './rateCards.js';
-  import { rateCardKeys } from './discountKeys.js';
+  import { rateCardKeys } from './discounts.js';
   import RateCardRevisionForm from './RateCardRevisionForm.svelte';
   import {
     emptyRateCardRevisionDraft,

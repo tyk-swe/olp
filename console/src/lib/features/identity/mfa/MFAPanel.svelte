@@ -14,7 +14,7 @@
   import { useAction } from '#lib/editing/action.svelte.js';
   import { formProblem } from '#lib/editing/validation.js';
   import { notify } from '#lib/components/toasts.svelte.js';
-  import { profileKeys } from '#lib/domain/profile/profileKeys.js';
+  import { profileKeys } from '#lib/domain/profile/api.js';
   import { beginIdentityReauthentication } from '#lib/features/identity/profile/api.js';
   import { reauthenticateWithPassword } from '#lib/features/identity/profile/reauthentication.js';
   import {

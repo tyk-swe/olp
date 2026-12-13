@@ -12,13 +12,12 @@
   import { useQueryClient } from '@tanstack/svelte-query';
   import type { useMutation } from '#lib/editing/action.svelte.js';
   import { focusFormError } from '#lib/editing/focusError.js';
-  import { errorMessage } from '#lib/management/http.js';
   import ProjectScopeField from '#lib/domain/projects/ProjectScopeField.svelte';
   import type { ProjectMembership } from '#lib/domain/projects/api.js';
-  import { projectOptions } from '#lib/domain/projects/projectOptions.js';
+  import { projectOptions } from '#lib/domain/projects/queries.js';
   import { createExportSink, updateExportSink, type ExportSink } from './api';
   import { exportSinkDraft, validateExportSink, type ExportSinkField } from './exportSinkDraft';
-  import { observabilityKeys } from './observabilityKeys';
+  import { observabilityKeys } from './api';
   import {
     isSinkType,
     sinkOutcomeLabels,
@@ -96,10 +95,8 @@
     };
     const feedback = {
       key: 'save',
-      failure: (cause: unknown, stage: 'send' | 'accept') =>
-        stage === 'accept'
-          ? `Saved, but the list could not be refreshed. ${errorMessage(cause)}`
-          : errorMessage(cause, current ? 'The sink could not be updated.' : 'The sink could not be created.')
+      acceptPrefix: 'Saved, but the list could not be refreshed.',
+      fallback: current ? 'The sink could not be updated.' : 'The sink could not be created.'
     };
     const accepted = current
       ? await action.run(() => updateExportSink(current, checked.value.update), accept, feedback)

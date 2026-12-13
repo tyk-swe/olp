@@ -18,7 +18,7 @@ import { networkCredentialPath } from '#lib/features/providers/configuration/con
 import { ProviderEditor } from './providerEditor.svelte';
 import ProviderDetail from './ProviderDetail.svelte';
 import { toasts } from '#lib/components/toasts.svelte.js';
-import { providerKeys } from '#lib/domain/providers/providerKeys.js';
+import { providerKeys } from '#lib/domain/providers/api.js';
 import ModelsPage from './provider-models/ModelsPage.svelte';
 import { billingImport, provider as providerFixture, providerKind, providerModel } from './test/fixtures';
 

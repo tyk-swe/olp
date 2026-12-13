@@ -7,7 +7,7 @@
   import { confirmAction } from '#lib/components/confirm.js';
   import { useMutation } from '#lib/editing/action.svelte.js';
 
-  import { routeKeys } from '#lib/domain/routes/routeKeys.js';
+  import { routeKeys } from '#lib/domain/routes/api.js';
   import { retiringTargets } from '#lib/features/routes/drafts/routeTargetModel.js';
 
   import { resolve } from '$app/paths';

@@ -4,7 +4,7 @@ import { json, serve } from '#lib/session/test/transport.js';
 import { eventually } from '#test/eventually.js';
 import { findButton, mountWithState, setFieldValue as setValue, submitForm } from '#test/mount.js';
 import NativeResources from './NativeResources.svelte';
-import { resourceKeys } from './resourceKeys';
+import { resourceKeys } from './api';
 import { nativeEndpoint } from './test/fixtures';
 
 const hex32 = (digit: string) => digit.repeat(32);

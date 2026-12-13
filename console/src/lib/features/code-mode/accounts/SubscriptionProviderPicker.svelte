@@ -6,7 +6,7 @@
   import FormField from '#lib/components/FormField.svelte';
   import InputField from '#lib/components/InputField.svelte';
   import Skeleton from '#lib/components/Skeleton.svelte';
-  import { providerKeys } from '#lib/domain/providers/providerKeys.js';
+  import { providerKeys } from '#lib/domain/providers/api.js';
   import { providerQueries } from '#lib/domain/providers/queries.js';
   import { useMutation } from '#lib/editing/action.svelte.js';
   import { createProvider } from '#lib/features/providers/providers.js';

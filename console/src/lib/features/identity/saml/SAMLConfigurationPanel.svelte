@@ -18,7 +18,7 @@
   import { useRole } from '#lib/session/useRole.svelte.js';
   import { getSAML, saveSAML, importSAML } from './api';
   import { samlDraft, samlImportServerFields, samlServerFields, validateSaml, type SamlField } from './samlDraft';
-  import { samlKeys } from './samlKeys';
+  import { samlKeys } from './api';
   const access = useRole();
   const roles = FIXED_ROLES.toReversed();
   const client = useQueryClient();

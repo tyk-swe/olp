@@ -18,7 +18,7 @@
   import { beginIdentityReauthentication } from '#lib/features/identity/profile/api.js';
   import ReauthenticateDialog from '#lib/features/identity/profile/ReauthenticateDialog.svelte';
   import { reauthenticateWithPassword } from '#lib/features/identity/profile/reauthentication.js';
-  import { agentKeys } from '#lib/features/agents/agentKeys.js';
+  import { agentKeys } from '#lib/features/agents/queries.js';
   import {
     listMCPExecutables,
     reviewMCPExecutable,

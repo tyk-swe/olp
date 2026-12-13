@@ -23,7 +23,7 @@
   } from '#lib/features/code-mode/api.js';
   import CodeAccountList from '#lib/features/code-mode/accounts/CodeAccountList.svelte';
   import CodeBudgetList from './CodeBudgetList.svelte';
-  import { codeKeys } from './codeKeys';
+  import { codeKeys } from './api';
   import { useCodeManagementInventory } from './queries.svelte';
   import CodeManagementDialogs from './CodeManagementDialogs.svelte';
   import CodePoolList from './CodePoolList.svelte';

@@ -6,7 +6,7 @@
   import Callout from '#lib/components/Callout.svelte';
   import { confirmAction } from '#lib/components/confirm.js';
   import { createQuery } from '@tanstack/svelte-query';
-  import { providerKeys } from '#lib/domain/providers/providerKeys.js';
+  import { providerKeys } from '#lib/domain/providers/api.js';
   import {
     networkCredentialPath,
     type ConfigurationDraft

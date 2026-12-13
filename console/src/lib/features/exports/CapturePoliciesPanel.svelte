@@ -21,7 +21,7 @@
     type CapturePolicy
   } from './api';
   import type { CapturePolicyField } from './capturePolicyDraft';
-  import { observabilityKeys } from './observabilityKeys';
+  import { observabilityKeys } from './api';
 
   let {
     canManageInstallation,

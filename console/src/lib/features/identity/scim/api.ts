@@ -14,3 +14,7 @@ export async function saveMapping(group: Group, mapping: Mapping) {
     })
   );
 }
+
+const root = ['scim'] as const;
+
+export const scimKeys = { root, groups: () => [...root, 'groups'] as const };

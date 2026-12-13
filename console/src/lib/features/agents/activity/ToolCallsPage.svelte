@@ -10,9 +10,8 @@
   import { createQuery, keepPreviousData } from '@tanstack/svelte-query';
   import { errorMessage } from '#lib/management/http.js';
   import { projectQueries } from '#lib/domain/projects/queries.js';
-  import { agentKeys } from '#lib/features/agents/agentKeys.js';
+  import { agentKeys } from '#lib/features/agents/queries.js';
   import { listToolCalls, type ToolCall } from './activityApi.js';
-  import ListPager from '#lib/features/agents/ListPager.svelte';
 
   let project = $state('');
   let key = $state('');
@@ -76,6 +75,7 @@
     'Unresolved cost / charge',
     'Started'
   ]}
+  pages={{ state: pagination, next: calls.data?.nextCursor, label: 'Tool call pages', refresh: true }}
 >
   {#snippet row(value)}
     <td>
@@ -123,4 +123,3 @@
     <td>{formatDate(value.started_at)}</td>
   {/snippet}
 </QueryTable>
-<ListPager {pagination} query={calls} label="Tool call pages" />

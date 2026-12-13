@@ -10,7 +10,7 @@
   import ManagementTokenForm from './ManagementTokenForm.svelte';
   import { tokenServerFields, validateToken, type TokenDraft, type TokenField } from './tokenDraft';
   import { createQuery, keepPreviousData } from '@tanstack/svelte-query';
-  import { managementTokenKeys } from '#lib/features/identity/tokens/tokenKeys.js';
+  import { managementTokenKeys } from '#lib/features/identity/tokens/api.js';
   import {
     createManagementToken,
     listManagementTokenPage,
@@ -19,7 +19,6 @@
     type ManagementTokenSecret
   } from '#lib/features/identity/tokens/api.js';
   import { projectQueries } from '#lib/domain/projects/queries.js';
-  import { errorMessage } from '#lib/management/http.js';
   import { emptyCursorHistory } from '#lib/listing/pagination.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
   import ReadOnlyNote from '#lib/components/ReadOnlyNote.svelte';
@@ -86,10 +85,7 @@
       {
         key: 'create',
         serverFields: tokenServerFields,
-        failure: (cause, stage) =>
-          stage === 'accept'
-            ? `Management token created, but refreshing failed. ${errorMessage(cause)}`
-            : errorMessage(cause)
+        acceptPrefix: 'Management token created, but refreshing failed.'
       }
     );
   }

@@ -8,7 +8,7 @@
   import ConfirmAction from '#lib/components/ConfirmAction.svelte';
   import { createQuery, useQueryClient } from '@tanstack/svelte-query';
   import { errorMessage } from '#lib/management/http.js';
-  import { notificationKeys } from './notificationKeys';
+  import { notificationKeys } from './api';
   import { useAction, useMutation } from '#lib/editing/action.svelte.js';
   import { focusFormError } from '#lib/editing/focusError.js';
   import QueryView from '#lib/components/QueryView.svelte';
@@ -57,12 +57,7 @@
         notify('Destination created');
         await queryClient.invalidateQueries({ queryKey: notificationKeys.root }, { throwOnError: true });
       },
-      {
-        failure: (cause, stage) =>
-          stage === 'accept'
-            ? `Destination created, but refreshing failed. ${errorMessage(cause)}`
-            : errorMessage(cause, 'The destination could not be created.')
-      }
+      { acceptPrefix: 'Destination created, but refreshing failed.', fallback: 'The destination could not be created.' }
     );
   }
 
@@ -103,10 +98,8 @@
         await queryClient.invalidateQueries({ queryKey: notificationKeys.root }, { throwOnError: true });
       },
       {
-        failure: (cause, stage) =>
-          stage === 'accept'
-            ? `Destination updated, but refreshing failed. ${errorMessage(cause)}`
-            : errorMessage(cause, 'The destination could not be updated.'),
+        acceptPrefix: 'Destination updated, but refreshing failed.',
+        fallback: 'The destination could not be updated.',
         serverFields: destinationRowServerFields
       }
     );

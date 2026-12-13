@@ -15,7 +15,7 @@
   import { usePrincipalLifetime } from '#lib/editing/mutationIntent.svelte.js';
   import { useAction, useMutation } from '#lib/editing/action.svelte.js';
   import { readResult } from '#lib/editing/result.js';
-  import { agentKeys } from '#lib/features/agents/agentKeys.js';
+  import { agentKeys } from '#lib/features/agents/queries.js';
   import { agentQueries } from '#lib/features/agents/queries.js';
   import DelegationConsent from './DelegationConsent.svelte';
   import AgentAuthorizationForm from './AgentAuthorizationForm.svelte';
@@ -156,10 +156,7 @@
         notify('Personal authorization configuration saved');
         await client.invalidateQueries({ queryKey: agentKeys.servers() }, { throwOnError: true });
       },
-      {
-        failure: (cause, stage) =>
-          stage === 'accept' ? `Write saved, but refreshing failed. ${errorMessage(cause)}` : errorMessage(cause)
-      }
+      { acceptPrefix: 'Write saved, but refreshing failed.' }
     );
   }
 
@@ -198,11 +195,7 @@
           await client.invalidateQueries({ queryKey: agentKeys.grants() }, { throwOnError: true });
         }
       },
-      {
-        key: grantID,
-        failure: (cause, stage) =>
-          stage === 'accept' ? `Write saved, but refreshing failed. ${errorMessage(cause)}` : errorMessage(cause)
-      }
+      { key: grantID, acceptPrefix: 'Write saved, but refreshing failed.' }
     );
   }
 </script>

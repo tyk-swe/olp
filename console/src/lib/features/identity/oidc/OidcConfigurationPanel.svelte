@@ -4,7 +4,7 @@
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import { notify } from '#lib/components/toasts.svelte.js';
   import { stateTitle } from '#lib/format.js';
-  import { oidcKeys } from '#lib/features/identity/oidc/oidcKeys.js';
+  import { oidcKeys } from '#lib/features/identity/oidc/api.js';
 
   import { onDestroy } from 'svelte';
   import { createQuery, useQueryClient } from '@tanstack/svelte-query';

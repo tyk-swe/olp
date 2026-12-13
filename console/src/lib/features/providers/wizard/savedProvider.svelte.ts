@@ -2,7 +2,7 @@ import { createQuery, skipToken, useQueryClient } from '@tanstack/svelte-query';
 import { onDestroy } from 'svelte';
 import { emptyCursorHistory, resetCursor } from '#lib/listing/pagination.js';
 import type { Provider } from '#lib/domain/providers/api.js';
-import { providerKeys } from '#lib/domain/providers/providerKeys.js';
+import { providerKeys } from '#lib/domain/providers/api.js';
 import { getProviderCapabilityOptions, listProviderModelPage } from '#lib/features/providers/models/models.js';
 import { probeProvider, type ProviderProbe } from '../providers';
 

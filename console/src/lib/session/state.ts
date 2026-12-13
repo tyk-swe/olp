@@ -1,6 +1,6 @@
 import type { ManagementOperation } from '#lib/management/requirements.js';
 import type { components } from '#lib/management/schema.js';
-import type { FixedRole } from '#lib/session/fixedRole.js';
+import type { FixedRole } from '#lib/session/authorization.js';
 
 export type AuthenticatedUser = {
   id: string;

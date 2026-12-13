@@ -6,8 +6,7 @@
   import { createQuery, keepPreviousData } from '@tanstack/svelte-query';
   import { stateTitle } from '#lib/format.js';
   import { listExposures } from './activityApi.js';
-  import { agentKeys } from '#lib/features/agents/agentKeys.js';
-  import ListPager from '#lib/features/agents/ListPager.svelte';
+  import { agentKeys } from '#lib/features/agents/queries.js';
 
   let key = $state('');
   let filter = $state('');
@@ -46,6 +45,7 @@
     'Observed cost / charge',
     'Bound violation'
   ]}
+  pages={{ state: pagination, next: exposure.data?.nextCursor, label: 'Provisional exposure pages', refresh: true }}
 >
   {#snippet row(value)}
     <td>
@@ -58,4 +58,3 @@
     <td>{value.bound_violation ? 'Yes, investigate' : 'No'}</td>
   {/snippet}
 </QueryTable>
-<ListPager {pagination} query={exposure} label="Provisional exposure pages" />

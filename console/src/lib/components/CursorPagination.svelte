@@ -7,6 +7,8 @@
     hasNext,
     onPrevious,
     onNext,
+    onRefresh,
+    refreshing = false,
     label = 'Result pages'
   }: {
     page: number;
@@ -14,11 +16,16 @@
     hasNext: boolean;
     onPrevious: () => void;
     onNext: () => void;
+    onRefresh?: () => void;
+    refreshing?: boolean;
     label?: string;
   } = $props();
 </script>
 
 <nav class="pagination" aria-label={label}>
+  {#if onRefresh}
+    <Button small busy={refreshing} onclick={onRefresh}>Refresh</Button>
+  {/if}
   <Button small onclick={onPrevious} disabled={!hasPrevious}>Previous</Button>
   <span aria-live="polite" aria-atomic="true">Page {page}</span>
   <Button small onclick={onNext} disabled={!hasNext}>Next</Button>

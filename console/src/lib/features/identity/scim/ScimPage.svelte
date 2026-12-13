@@ -11,11 +11,11 @@
   import { createQuery, useQueryClient } from '@tanstack/svelte-query';
   import { resolve } from '$app/paths';
   import { useRole } from '#lib/session/useRole.svelte.js';
-  import { projectKeys } from '#lib/domain/projects/projectKeys.js';
+  import { projectKeys } from '#lib/domain/projects/api.js';
   import { projectQueries } from '#lib/domain/projects/queries.js';
   import { listGroups, saveMapping, type Group } from './api';
   import { validateMapping, type MappingDraft, type Membership } from './mappingDraft';
-  import { scimKeys } from './scimKeys';
+  import { scimKeys } from './api';
   const roleLabels: Record<Exclude<MappingDraft['role'], ''>, string> = {
     viewer: 'Viewer',
     developer: 'Developer',

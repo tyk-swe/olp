@@ -1,6 +1,6 @@
 import { createQuery, queryOptions } from '@tanstack/svelte-query';
 import { listAllCodeAccounts, listAllCodePools, listAllCodeRoutes } from './api.js';
-import { codeKeys } from './codeKeys.js';
+import { codeKeys } from './api.js';
 import type { CodeManagementKind } from './sections.js';
 
 export const codeQueries = {

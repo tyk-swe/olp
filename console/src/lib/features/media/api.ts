@@ -1,3 +1,4 @@
+import type { MediaJobQuery } from '#lib/features/media/mediaJobListState.js';
 import type { components, operations, paths } from '#lib/management/schema.js';
 import { apiClient } from '#lib/session/client.js';
 import { ensureOk, invalidResponseProblem, unwrap, unwrapPage, ifMatch } from '#lib/management/http.js';
@@ -44,3 +45,12 @@ export async function downloadMediaJobContent(
   const match = /filename="([^"]+)"/.exec(disposition);
   return { blob: data as Blob, filename: match?.[1] ?? `media-${jobId}-${variant}` };
 }
+
+const root = ['media-jobs'] as const;
+
+export const mediaJobKeys = {
+  all: root,
+  pages: () => [...root, 'page'] as const,
+  page: (applied: MediaJobQuery, cursor?: string) => [...root, 'page', applied, cursor ?? 'first'] as const,
+  detail: (id: string) => [...root, 'detail', id] as const
+};

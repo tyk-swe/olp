@@ -31,7 +31,7 @@
   import CodeAttemptList from './CodeAttemptList.svelte';
   import CodeBindingList from './CodeBindingList.svelte';
   import CodeDiagnosticFilters from './CodeDiagnosticFilters.svelte';
-  import { codeKeys } from '#lib/features/code-mode/codeKeys.js';
+  import { codeKeys } from '#lib/features/code-mode/api.js';
   import { codeQueries } from '#lib/features/code-mode/queries.svelte.js';
   import { buildCodeDirectory, shortId } from '#lib/features/code-mode/inventory.js';
   import { mutationError } from '#lib/features/code-mode/presentation.js';

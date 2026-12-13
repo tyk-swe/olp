@@ -1,6 +1,6 @@
 <script lang="ts">
   import EntityPicker from '#lib/components/EntityPicker.svelte';
-  import { projectOptions } from '#lib/domain/projects/projectOptions.js';
+  import { projectOptions } from '#lib/domain/projects/queries.js';
   import { createQuery, keepPreviousData, useQueryClient } from '@tanstack/svelte-query';
   import { formatDate, stateTitle } from '#lib/format.js';
   import FormField from '#lib/components/FormField.svelte';
@@ -22,7 +22,7 @@
     validateIncreaseRequest,
     type IncreaseRequestField
   } from './increaseRequestDraft';
-  import { budgetIncreaseKeys } from './budgetIncreaseKeys';
+  import { budgetIncreaseKeys } from './api';
   import { budgetWindowLabels } from './increaseDraft';
   import Button from '#lib/components/Button.svelte';
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';

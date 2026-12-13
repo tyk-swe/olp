@@ -21,7 +21,7 @@
     type PricingSourceRefresh,
     type PricingSourceSnapshot
   } from './pricingSources.js';
-  import { pricingKeys } from './pricingKeys.js';
+  import { pricingKeys } from './pricing.js';
   import { formatDate } from '#lib/format.js';
   import { sourceAddress, sourceFormatLabel } from './pricingSourcePresentation.js';
 
@@ -105,10 +105,8 @@
         await queryClient.invalidateQueries({ queryKey: pricingKeys.sources() }, { throwOnError: true });
       },
       {
-        failure: (cause, stage) =>
-          stage === 'accept'
-            ? `Pricing source created, but refreshing failed. ${errorMessage(cause)}`
-            : errorMessage(cause, 'The pricing source could not be created.')
+        acceptPrefix: 'Pricing source created, but refreshing failed.',
+        fallback: 'The pricing source could not be created.'
       }
     );
   }
@@ -192,10 +190,8 @@
       {
         key: snapshot.id,
         serverFields: publicationServerFields,
-        failure: (cause, stage) =>
-          stage === 'accept'
-            ? `Pricing revision published, but refreshing failed. ${errorMessage(cause)}`
-            : errorMessage(cause, 'The snapshot could not be published.')
+        acceptPrefix: 'Pricing revision published, but refreshing failed.',
+        fallback: 'The snapshot could not be published.'
       }
     );
     if (!accepted) await focusProblem();

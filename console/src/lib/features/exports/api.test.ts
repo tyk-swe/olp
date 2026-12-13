@@ -16,7 +16,7 @@ import {
   type CreateExportSinkInput,
   type ExportSink
 } from './api';
-import { observabilityKeys } from './observabilityKeys';
+import { observabilityKeys } from './api';
 import { capturePolicy, exportSink, focusDataset } from './test/fixtures';
 
 const dataset = focusDataset({ charge_date: '2026-10-01' });

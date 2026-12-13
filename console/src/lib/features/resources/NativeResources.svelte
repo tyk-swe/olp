@@ -22,7 +22,7 @@
     type NativeEndpoint,
     type NativeResourceResult
   } from './nativeLifecycle';
-  import { resourceKeys } from './resourceKeys';
+  import { resourceKeys } from './api';
 
   const contracts = createQuery(() => ({
     queryKey: resourceKeys.contracts(),

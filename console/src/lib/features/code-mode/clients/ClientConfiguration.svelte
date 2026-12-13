@@ -19,7 +19,7 @@
     type CodeClientSelection,
     type CodeRoute
   } from '#lib/features/code-mode/api.js';
-  import { codeKeys } from '#lib/features/code-mode/codeKeys.js';
+  import { codeKeys } from '#lib/features/code-mode/api.js';
   import { adapterLabel, clientLabel, detectClientPlatform } from '#lib/features/code-mode/presentation.js';
 
   let {

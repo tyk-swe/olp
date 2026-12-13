@@ -1,6 +1,6 @@
 import type { ManagementRoute } from '#lib/management/requirements.js';
 import { allows } from '#lib/session/authorization.js';
-import type { FixedRole } from '#lib/session/fixedRole.js';
+import type { FixedRole } from '#lib/session/authorization.js';
 import { authLifecycle } from '#lib/session/lifecycle.js';
 import type { AuthenticatedUser } from '#lib/session/state.js';
 

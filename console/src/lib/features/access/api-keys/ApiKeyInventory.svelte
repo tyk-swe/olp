@@ -5,7 +5,7 @@
   import Callout from '#lib/components/Callout.svelte';
   import EmptyState from '#lib/components/EmptyState.svelte';
   import EntityPicker from '#lib/components/EntityPicker.svelte';
-  import { personOptions } from '#lib/domain/users/personOptions.js';
+  import { personOptions } from '#lib/domain/users/queries.js';
   import { confirmAction } from '#lib/components/confirm.js';
   import PageHeader from '#lib/components/PageHeader.svelte';
   import { useMutation } from '#lib/editing/action.svelte.js';
@@ -14,8 +14,8 @@
   import ApiKeyTable from './ApiKeyTable.svelte';
   import { useServiceCapabilities } from '#lib/session/serviceCapabilities.svelte.js';
   const services = useServiceCapabilities();
-  import { apiKeyKeys } from '#lib/domain/api-keys/apiKeyKeys.js';
-  import { overviewKeys } from '#lib/features/overview/overviewKeys.js';
+  import { apiKeyKeys } from '#lib/domain/api-keys/api.js';
+  import { overviewKeys } from '#lib/features/overview/api.js';
 
   import { goto } from '$app/navigation';
   import { page } from '$app/state';

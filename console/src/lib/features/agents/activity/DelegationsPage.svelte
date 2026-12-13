@@ -11,7 +11,6 @@
   import { errorMessage } from '#lib/management/http.js';
   import { projectQueries } from '#lib/domain/projects/queries.js';
   import { agentQueries } from '#lib/features/agents/queries.js';
-  import ListPager from '#lib/features/agents/ListPager.svelte';
 
   const initialProject = page.url?.searchParams.get('project_id') ?? '';
   const initialDelegationID = page.url?.searchParams.get('delegation_id') ?? '';
@@ -60,6 +59,7 @@
     'Pair spend / limit',
     'Expires'
   ]}
+  pages={{ state: pagination, next: delegations.data?.nextCursor, label: 'Delegation pages', refresh: true }}
 >
   {#snippet row(delegation)}
     <td><code>{delegation.id}</code></td>
@@ -91,4 +91,3 @@
     <td>{formatDate(delegation.expires_at)}</td>
   {/snippet}
 </QueryTable>
-<ListPager {pagination} query={delegations} label="Delegation pages" />

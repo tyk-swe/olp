@@ -10,7 +10,7 @@
   import { listIssuers, saveIssuer, issuerInput, type Issuer, type IssuerWrite } from './api';
   import { issuerDraft, validateIssuer, type IssuerField } from './issuerDraft';
   import IssuerFields from './IssuerFields.svelte';
-  import { workloadIssuerKeys } from './workloadIssuerKeys';
+  import { workloadIssuerKeys } from './api';
   import Callout from '#lib/components/Callout.svelte';
   import Dialog from '#lib/components/Dialog.svelte';
   import StatusBadge from '#lib/components/StatusBadge.svelte';

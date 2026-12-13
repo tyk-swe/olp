@@ -5,7 +5,7 @@
   import QueryView from '#lib/components/QueryView.svelte';
   import { formatDate } from '#lib/format.js';
   import { getMeteringDelivery } from './api';
-  import { observabilityKeys } from './observabilityKeys';
+  import { observabilityKeys } from './api';
   import { meteringDeliveryLabel } from './presentation';
   let { sinkId }: { sinkId: string } = $props();
   const queryClient = useQueryClient();

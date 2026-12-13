@@ -1,7 +1,7 @@
 import { flushSync } from 'svelte';
 import type { QueryClient } from '@tanstack/svelte-query';
 import { expect, it, vi } from 'vitest';
-import { projectKeys } from '#lib/domain/projects/projectKeys.js';
+import { projectKeys } from '#lib/domain/projects/api.js';
 import { json, serve } from '#lib/session/test/transport.js';
 import { eventually } from '#test/eventually.js';
 import { findControl, mountWithState, setFieldValue, submitForm } from '#test/mount.js';

@@ -17,7 +17,7 @@ import { emptyCursorHistory, resetCursor } from '#lib/listing/pagination.js';
 import { errorMessage, fieldIssues, isEtagMismatch, type FieldIssue } from '#lib/management/http.js';
 import { listProviderModelPage, type CapabilityDeclaration } from '#lib/features/providers/models/models.js';
 import { useCapabilityDrafts } from '#lib/features/providers/models/capabilityDrafts.js';
-import { providerKeys } from '#lib/domain/providers/providerKeys.js';
+import { providerKeys } from '#lib/domain/providers/api.js';
 import { refreshProviderChange, refreshProviderReceipt, type ProviderChangeReceipt } from './providerChanges';
 import { providerEditValues, type ProviderEditValues } from './providerEditor';
 import type { ExternalCredentialReference } from '#lib/features/providers/credentials/credentials.js';

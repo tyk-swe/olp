@@ -11,7 +11,7 @@
   import FormActions from '#lib/components/FormActions.svelte';
   import InputField from '#lib/components/InputField.svelte';
   import { createServer, saveServer, type MCPServer } from './serverApi.js';
-  import { agentKeys } from '#lib/features/agents/agentKeys.js';
+  import { agentKeys } from '#lib/features/agents/queries.js';
   import MCPServerAuthorizationFields from './MCPServerAuthorizationFields.svelte';
   import MCPServerPricingFields from './MCPServerPricingFields.svelte';
   import { serverDraft, serverFields, transportLabels, validateServer, type ServerField } from './serverDraft.js';

@@ -1,5 +1,5 @@
 import type { ActiveRoute, Catalog } from '#lib/domain/routes/api.js';
-import { selectActiveRoutes } from '#lib/domain/routes/activeRoutes.js';
+import { selectActiveRoutes } from '#lib/domain/routes/api.js';
 import type { ProjectRouteGroups } from '#lib/domain/projects/api.js';
 import type { components } from '#lib/management/schema.js';
 import type { CreateApiKeyInput } from './api';

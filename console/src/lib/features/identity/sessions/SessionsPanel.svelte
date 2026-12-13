@@ -3,7 +3,7 @@
   import Button from '#lib/components/Button.svelte';
   import QueryTable from '#lib/components/QueryTable.svelte';
   import { notify } from '#lib/components/toasts.svelte.js';
-  import { userKeys } from '#lib/domain/users/userKeys.js';
+  import { userKeys } from '#lib/domain/users/api.js';
 
   import { createQuery, keepPreviousData } from '@tanstack/svelte-query';
   import Callout from '#lib/components/Callout.svelte';

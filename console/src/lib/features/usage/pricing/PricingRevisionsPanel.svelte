@@ -16,13 +16,12 @@
   import { extraComponents } from './pricingRevisionPresentation.js';
   import ReadOnlyNote from '#lib/components/ReadOnlyNote.svelte';
   import { cursorPaginationProps, emptyCursorHistory, resetCursor } from '#lib/listing/pagination.js';
-  import { errorMessage } from '#lib/management/http.js';
   import { dateTimeLocalValue, formatDate, stateTitle } from '#lib/format.js';
   import { useServiceCapabilities } from '#lib/session/serviceCapabilities.svelte.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
 
   import { createPricingRevision, listPricing } from './pricing.js';
-  import { pricingKeys } from './pricingKeys.js';
+  import { pricingKeys } from './pricing.js';
   import { providerQueries } from '#lib/domain/providers/queries.js';
 
   const CREATE_FAILED = 'The pricing revision could not be created.';
@@ -78,12 +77,7 @@
         resetCursor(pricingPagination);
         await queryClient.invalidateQueries({ queryKey: pricingKeys.pages() });
       },
-      {
-        failure: (cause, stage) =>
-          stage === 'accept'
-            ? `Pricing revision created, but refreshing failed. ${errorMessage(cause)}`
-            : errorMessage(cause, CREATE_FAILED)
-      }
+      { acceptPrefix: 'Pricing revision created, but refreshing failed.', fallback: CREATE_FAILED }
     );
   }
 </script>

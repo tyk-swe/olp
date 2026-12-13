@@ -13,7 +13,7 @@
   import ScrollTable from '#lib/components/ScrollTable.svelte';
   import Tabs from '#lib/components/Tabs.svelte';
   import { routeTabs } from '#lib/features/routes/routeTabs.js';
-  import { routeKeys } from '#lib/domain/routes/routeKeys.js';
+  import { routeKeys } from '#lib/domain/routes/api.js';
 
   import { goto } from '$app/navigation';
   import { resolve } from '$app/paths';

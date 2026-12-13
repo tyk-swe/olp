@@ -14,7 +14,7 @@
   import ProviderBulkModels from '#lib/features/providers/models/ProviderBulkModels.svelte';
   import ProviderCredentialPool from '#lib/features/providers/credentials/ProviderCredentialPool.svelte';
   import { focusErrorSummary } from '#lib/editing/focusError.js';
-  import { providerKeys } from '#lib/domain/providers/providerKeys.js';
+  import { providerKeys } from '#lib/domain/providers/api.js';
   import { guardUnsavedChanges } from '#lib/editing/unsavedChanges.js';
   import ConflictNotice from '#lib/components/ConflictNotice.svelte';
   import ReadOnlyNote from '#lib/components/ReadOnlyNote.svelte';

@@ -1,4 +1,4 @@
-import { projectKeys } from '#lib/domain/projects/projectKeys.js';
+import { projectKeys } from '#lib/domain/projects/api.js';
 import { expect, it, vi } from 'vitest';
 import { json, routes, serve } from '#lib/session/test/transport.js';
 import { eventually } from '#test/eventually.js';

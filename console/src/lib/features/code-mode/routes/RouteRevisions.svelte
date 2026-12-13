@@ -6,7 +6,7 @@
   import { formatDate } from '#lib/format.js';
   import { listCodeRevisions } from '#lib/features/code-mode/api.js';
   import { cursorPaginationProps, emptyCursorHistory } from '#lib/listing/pagination.js';
-  import { codeKeys } from '#lib/features/code-mode/codeKeys.js';
+  import { codeKeys } from '#lib/features/code-mode/api.js';
   import { shortId, type CodeDirectory } from '#lib/features/code-mode/inventory.js';
 
   let { id, directory }: { id: string; directory?: CodeDirectory } = $props();

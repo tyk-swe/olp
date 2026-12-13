@@ -1,7 +1,7 @@
 import { queryOptions } from '@tanstack/svelte-query';
 import { getPublicCatalog, listCatalog, listOperationDialects, listRoutes } from './api.js';
-import { catalogKeys } from './catalogKeys.js';
-import { routeKeys } from './routeKeys.js';
+import { catalogKeys } from './api.js';
+import { routeKeys } from './api.js';
 
 export const routeQueries = {
   catalog: (projectId?: string) =>

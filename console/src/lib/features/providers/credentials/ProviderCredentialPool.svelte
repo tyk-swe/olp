@@ -20,7 +20,7 @@
   import { deleteCredentialSlot, putCredentialSlot, validateCredentialSlot } from './credentials.js';
   import { GrantEnrollmentState } from './grantEnrollment.svelte.js';
   import { parseManualModelNames } from '#lib/features/providers/models/modelNames.js';
-  import { providerKeys } from '#lib/domain/providers/providerKeys.js';
+  import { providerKeys } from '#lib/domain/providers/api.js';
 
   const saveMutation = useMutation<SlotField>();
   const validateAction = useAction();
@@ -137,8 +137,7 @@
       },
       {
         key: 'save',
-        failure: (e, stage) =>
-          stage === 'accept' ? `Credential staged, but refreshing failed. ${errorMessage(e)}` : errorMessage(e),
+        acceptPrefix: 'Credential staged, but refreshing failed.',
         serverFields: slotServerFields(grant, useExternal)
       }
     );

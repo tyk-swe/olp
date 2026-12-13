@@ -1,6 +1,6 @@
 import { queryOptions } from '@tanstack/svelte-query';
 import { listDefinitions } from './api.js';
-import { guardrailKeys } from './guardrailKeys.js';
+import { guardrailKeys } from './api.js';
 
 export const guardrailQueries = {
   definitions: () =>

@@ -5,7 +5,7 @@
   import QueryTable from '#lib/components/QueryTable.svelte';
   import PageHeader from '#lib/components/PageHeader.svelte';
   import Skeleton from '#lib/components/Skeleton.svelte';
-  import { healthKeys } from '#lib/features/health/healthKeys.js';
+  import { healthKeys } from '#lib/features/health/api.js';
 
   import { createQuery, keepPreviousData } from '@tanstack/svelte-query';
   import { emptyCursorHistory } from '#lib/listing/pagination.js';

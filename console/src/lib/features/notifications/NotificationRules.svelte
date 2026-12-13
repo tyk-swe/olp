@@ -7,7 +7,7 @@
   import ConfirmAction from '#lib/components/ConfirmAction.svelte';
   import { createQuery, useQueryClient } from '@tanstack/svelte-query';
   import { errorMessage } from '#lib/management/http.js';
-  import { notificationKeys } from './notificationKeys';
+  import { notificationKeys } from './api';
   import { canChangeNotification, configurationLabel, subjectLabel, windowLabel } from './presentation';
   import { useAction, useMutation } from '#lib/editing/action.svelte.js';
   import { focusFormError } from '#lib/editing/focusError.js';
@@ -112,10 +112,8 @@
         await queryClient.invalidateQueries({ queryKey: notificationKeys.root }, { throwOnError: true });
       },
       {
-        failure: (cause, stage) =>
-          stage === 'accept'
-            ? `Rule created, but refreshing failed. ${errorMessage(cause)}`
-            : errorMessage(cause, 'The rule could not be created.'),
+        acceptPrefix: 'Rule created, but refreshing failed.',
+        fallback: 'The rule could not be created.',
         serverFields: ruleServerFields
       }
     );
@@ -161,10 +159,8 @@
         await queryClient.invalidateQueries({ queryKey: notificationKeys.root }, { throwOnError: true });
       },
       {
-        failure: (cause, stage) =>
-          stage === 'accept'
-            ? `Rule updated, but refreshing failed. ${errorMessage(cause)}`
-            : errorMessage(cause, 'The rule could not be updated.'),
+        acceptPrefix: 'Rule updated, but refreshing failed.',
+        fallback: 'The rule could not be updated.',
         serverFields: ruleRowServerFields
       }
     );

@@ -8,12 +8,11 @@
   import { currentBudgetLimit } from '../budgetLimit.js';
   import { costBasisLabels, limitFields } from '../limitForm.js';
   import { createQuery, useQueryClient } from '@tanstack/svelte-query';
-  import { errorMessage } from '#lib/management/http.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
   import { useServiceCapabilities } from '#lib/session/serviceCapabilities.svelte.js';
   import { retireBudgetGroup, createBudgetGroup, updateBudgetGroup } from '#lib/features/budgets/budget-groups/api.js';
   import { type BudgetGroup } from '#lib/domain/budget-groups/api.js';
-  import { budgetGroupKeys } from '#lib/domain/budget-groups/budgetGroupKeys.js';
+  import { budgetGroupKeys } from '#lib/domain/budget-groups/api.js';
   import { formatBudget, formatDate, formatInteger } from '#lib/format.js';
   import { useAction, useMutation } from '#lib/editing/action.svelte.js';
   import { focusFormError } from '#lib/editing/focusError.js';
@@ -67,10 +66,8 @@
         await queryClient.invalidateQueries({ queryKey: budgetGroupKeys.root }, { throwOnError: true });
       },
       {
-        failure: (cause, stage) =>
-          stage === 'accept'
-            ? `Budget group created, but refreshing failed. ${errorMessage(cause)}`
-            : errorMessage(cause, 'The budget group could not be created.'),
+        acceptPrefix: 'Budget group created, but refreshing failed.',
+        fallback: 'The budget group could not be created.',
         serverFields: budgetGroupServerFields
       }
     );
@@ -94,10 +91,8 @@
         await queryClient.invalidateQueries({ queryKey: budgetGroupKeys.root }, { throwOnError: true });
       },
       {
-        failure: (cause, stage) =>
-          stage === 'accept'
-            ? `Budget group updated, but refreshing failed. ${errorMessage(cause)}`
-            : errorMessage(cause, 'The budget group could not be updated.'),
+        acceptPrefix: 'Budget group updated, but refreshing failed.',
+        fallback: 'The budget group could not be updated.',
         serverFields: budgetGroupRowServerFields
       }
     );

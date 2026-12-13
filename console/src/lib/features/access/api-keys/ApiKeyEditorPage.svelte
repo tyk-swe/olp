@@ -1,7 +1,7 @@
 <script lang="ts">
   import PageTitle from '#lib/shell/branding/PageTitle.svelte';
-  import { apiKeyKeys } from '#lib/domain/api-keys/apiKeyKeys.js';
-  import { overviewKeys } from '#lib/features/overview/overviewKeys.js';
+  import { apiKeyKeys } from '#lib/domain/api-keys/api.js';
+  import { overviewKeys } from '#lib/features/overview/api.js';
   import { goto } from '$app/navigation';
   import { resolve } from '$app/paths';
   import { createQuery, useQueryClient } from '@tanstack/svelte-query';

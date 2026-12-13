@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ApiProblem } from '#lib/management/http.js';
 import { clearCsrfToken, getCsrfToken } from './csrf';
 import { AuthenticationLifecycle } from './lifecycle';
-import { SESSION_FRESHNESS_MS } from './sessionFreshness';
+import { SESSION_FRESHNESS_MS } from './lifecycle';
 import type { AuthenticatedSession } from './state';
 import { authenticatedSession } from '#lib/session/test/fixtures.js';
 import { eventually } from '#test/eventually.js';

@@ -10,7 +10,7 @@
   import { useRole } from '#lib/session/useRole.svelte.js';
   import { type CodePool, type CodeRoute } from '#lib/features/code-mode/api.js';
   import ClientConfiguration from '#lib/features/code-mode/clients/ClientConfiguration.svelte';
-  import { codeKeys } from '#lib/features/code-mode/codeKeys.js';
+  import { codeKeys } from '#lib/features/code-mode/api.js';
   import { codeQueries } from '#lib/features/code-mode/queries.svelte.js';
   import { validateAccount } from '#lib/features/code-mode/drafts.js';
   import { mutationError, suggestRouteSlug } from '#lib/features/code-mode/presentation.js';

@@ -1,6 +1,6 @@
 import { queryOptions } from '@tanstack/svelte-query';
 import { listRequests, type RequestFilters } from './api.js';
-import { requestKeys } from './requestKeys.js';
+import { requestKeys } from './api.js';
 
 export const requestQueries = {
   overview: () =>

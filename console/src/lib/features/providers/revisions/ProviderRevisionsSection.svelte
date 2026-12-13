@@ -1,7 +1,7 @@
 <script lang="ts">
   import Button from '#lib/components/Button.svelte';
   import { confirmAction } from '#lib/components/confirm.js';
-  import { providerKeys } from '#lib/domain/providers/providerKeys.js';
+  import { providerKeys } from '#lib/domain/providers/api.js';
 
   import { createQuery, keepPreviousData } from '@tanstack/svelte-query';
   import { cursorPaginationProps, emptyCursorHistory } from '#lib/listing/pagination.js';

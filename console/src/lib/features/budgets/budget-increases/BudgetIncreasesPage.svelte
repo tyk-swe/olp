@@ -1,10 +1,9 @@
 <script lang="ts">
   import type { EntitySource } from '#lib/components/entityOptions.js';
-  import { budgetGroupOptions } from '#lib/domain/budget-groups/budgetGroupOptions.js';
-  import { organizationOptions } from '#lib/domain/organizations/organizationOptions.js';
-  import { projectOptions } from '#lib/domain/projects/projectOptions.js';
+  import { budgetGroupOptions } from '#lib/domain/budget-groups/queries.js';
+  import { organizationOptions } from '#lib/domain/organizations/queries.js';
+  import { projectOptions } from '#lib/domain/projects/queries.js';
   import { createQuery, keepPreviousData, useQueryClient } from '@tanstack/svelte-query';
-  import { errorMessage } from '#lib/management/http.js';
   import { formatDate, stateTitle } from '#lib/format.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
   import { createIncrease, listIncreases, revokeIncrease, type BudgetIncrease, type IncreaseInput } from './api';
@@ -14,7 +13,7 @@
   import { useAction, useMutation } from '#lib/editing/action.svelte.js';
   import BudgetIncreaseForm from './BudgetIncreaseForm.svelte';
   import Dialog from '#lib/components/Dialog.svelte';
-  import { budgetIncreaseKeys } from './budgetIncreaseKeys';
+  import { budgetIncreaseKeys } from './api';
   import { budgetWindowLabels } from './increaseDraft';
   import BudgetIncreaseRequests from './BudgetIncreaseRequests.svelte';
   import Button from '#lib/components/Button.svelte';
@@ -85,11 +84,7 @@
         draft = increaseDraft();
         await client.invalidateQueries({ queryKey: budgetIncreaseKeys.root }, { throwOnError: true });
       },
-      {
-        failure: (cause, stage) =>
-          (stage === 'accept' ? 'Increase recorded, but refreshing the view failed: ' : '') + errorMessage(cause),
-        serverFields: increaseServerFields
-      }
+      { acceptPrefix: 'Increase recorded, but refreshing the view failed:', serverFields: increaseServerFields }
     );
     if (!accepted) await focusFormError(form);
   }
@@ -110,10 +105,7 @@
         notify('Increase revoked');
         await client.invalidateQueries({ queryKey: budgetIncreaseKeys.root }, { throwOnError: true });
       },
-      {
-        failure: (cause, stage) =>
-          (stage === 'accept' ? 'Increase revoked, but refreshing the view failed: ' : '') + errorMessage(cause)
-      }
+      { acceptPrefix: 'Increase revoked, but refreshing the view failed:' }
     );
   }
 </script>

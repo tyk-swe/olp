@@ -13,7 +13,7 @@
   import { errorMessage } from '#lib/management/http.js';
   import { projectQueries } from '#lib/domain/projects/queries.js';
   import { listTemplates, getTemplate, deleteTemplate, applyTemplate, type RouteTemplate } from './templateApi.js';
-  import { routeKeys } from '#lib/domain/routes/routeKeys.js';
+  import { routeKeys } from '#lib/domain/routes/api.js';
   import TemplateEditor from './TemplateEditor.svelte';
   import { fidelityLabel } from '#lib/features/routes/drafts/routeFidelity.js';
 

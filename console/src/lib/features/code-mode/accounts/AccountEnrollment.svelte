@@ -7,7 +7,7 @@
   import Skeleton from '#lib/components/Skeleton.svelte';
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import TextareaField from '#lib/components/TextareaField.svelte';
-  import { providerKeys } from '#lib/domain/providers/providerKeys.js';
+  import { providerKeys } from '#lib/domain/providers/api.js';
   import { providerQueries } from '#lib/domain/providers/queries.js';
   import { useAction } from '#lib/editing/action.svelte.js';
   import { formProblem } from '#lib/editing/validation.js';

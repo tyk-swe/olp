@@ -18,7 +18,7 @@
   import { createQuery } from '@tanstack/svelte-query';
   import { errorMessage } from '#lib/management/http.js';
   import { getRoutingPolicy, replaceRoutingPolicy, type RoutingPolicy, type RoutingPolicyScope } from './policyApi.js';
-  import { routeKeys } from '#lib/domain/routes/routeKeys.js';
+  import { routeKeys } from '#lib/domain/routes/api.js';
 
   type Policy = RoutingPolicy;
   type Scope = RoutingPolicyScope;

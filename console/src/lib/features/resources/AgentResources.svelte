@@ -10,7 +10,7 @@
   import { useMutation } from '#lib/editing/action.svelte.js';
   import { focusFormError } from '#lib/editing/focusError.js';
   import { usePrincipalLifetime } from '#lib/editing/mutationIntent.svelte.js';
-  import { selectActiveRoutes } from '#lib/domain/routes/activeRoutes.js';
+  import { selectActiveRoutes } from '#lib/domain/routes/api.js';
   import { routeQueries } from '#lib/domain/routes/queries.js';
   import { errorMessage } from '#lib/management/http.js';
   import { validateAgentDefinition } from './agentDraft';

@@ -7,7 +7,7 @@
   import type { ProviderEditValues } from '#lib/features/providers/providerEditor.js';
   import type { ProviderEditor } from '#lib/features/providers/providerEditor.svelte.js';
   import { getConfigurationSchemas } from './providerProfiles.js';
-  import { providerKeys } from '#lib/domain/providers/providerKeys.js';
+  import { providerKeys } from '#lib/domain/providers/api.js';
   import { vendorSpeaks } from './profiles.js';
   import NativeValueField from './NativeValueField.svelte';
   import NativeMapEditor from './NativeMapEditor.svelte';

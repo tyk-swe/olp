@@ -2,7 +2,7 @@ import { createMutation, createQuery } from '@tanstack/svelte-query';
 import { onDestroy } from 'svelte';
 import { usePrincipalLifetime } from '#lib/editing/mutationIntent.svelte.js';
 import { readResult } from '#lib/editing/result.js';
-import { selectActiveRoutes } from '#lib/domain/routes/activeRoutes.js';
+import { selectActiveRoutes } from '#lib/domain/routes/api.js';
 import { routeQueries } from '#lib/domain/routes/queries.js';
 import { simulateRouting } from '#lib/domain/routes/simulation.js';
 import { abortError, errorMessage } from '#lib/management/http.js';

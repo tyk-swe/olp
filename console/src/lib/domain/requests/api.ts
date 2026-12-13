@@ -9,3 +9,10 @@ export type RequestFilters = NonNullable<paths['/api/v1/requests']['get']['param
 export async function listRequests(filters: RequestFilters, signal?: AbortSignal): Promise<CursorPage<RequestSummary>> {
   return unwrapPage(await apiClient.GET('/api/v1/requests', { params: { query: compactQuery(filters) }, signal }));
 }
+
+export const requestKeys = {
+  page: (applied: Omit<RequestFilters, 'cursor'>, cursor?: string) =>
+    ['requests', 'page', applied, cursor ?? 'first'] as const,
+  detail: (id: string) => ['requests', 'detail', id] as const,
+  overview: () => ['requests', 'overview'] as const
+};
