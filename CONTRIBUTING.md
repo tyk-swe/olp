@@ -33,6 +33,7 @@ native Linux amd64 and arm64. macOS and musl are unqualified.
 | `make fmt` | Format Go and console source |
 | `make dev-stop` | Stop this checkout's development containers and preserve data |
 | `make dev-reset` | Delete this checkout's development containers and volumes, preserving local secrets |
+| `make trim-go-cache` | Trim the local Go build cache if the last check was at least an hour ago |
 
 `make help` groups targets into four sections, covering Everyday commands,
 Focused checks, Tests, and Services and maintenance. Run `make setup` after
@@ -40,6 +41,15 @@ cloning or changing dependencies or the watcher version. `make dev` and
 `make build` consume prepared contracts without reinstalling dependencies or
 regenerating tracked files. After editing an API schema or generator, run
 `make api` explicitly.
+
+Local Make targets that compile Go run `make trim-go-cache` automatically.
+At most once an hour across checkouts, it removes the least recently used
+build outputs until the cache reported by `go env GOCACHE` uses about 20 GiB
+or less. That cache can include builds from other projects. Entries with a
+modification time in the last three hours stay even if the cache is over
+budget. This protects two hours of recent use because Go updates those times
+at most once an hour. Cleanup skips CI and caches managed by `GOCACHEPROG`.
+It leaves downloaded modules and fuzz data alone.
 
 CI runs `check-go`, `check-console`, `test-unit-go`,
 `test-unit-console`, `test-integration`, `test-e2e-api`, `test-e2e-browser`,

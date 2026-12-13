@@ -90,6 +90,7 @@ require (
 	github.com/boombuler/barcode v1.1.1 // indirect
 	github.com/cenkalti/backoff/v5 v5.0.3 // indirect
 	github.com/cespare/xxhash/v2 v2.3.0 // indirect
+	github.com/dotwaffle/gocachetrim v0.0.0-20261209032003-4058752bd172 // indirect
 	github.com/felixge/httpsnoop v1.1.0 // indirect
 	github.com/fxamacker/cbor/v2 v2.10.0 // indirect
 	github.com/getkin/kin-openapi v0.153.0 // indirect
@@ -145,4 +146,7 @@ require (
 	google.golang.org/genproto/googleapis/api v0.0.0-20261123191846-1e707ab9fbc2 // indirect
 )
 
-tool github.com/oapi-codegen/oapi-codegen/v2/cmd/oapi-codegen
+tool (
+	github.com/dotwaffle/gocachetrim
+	github.com/oapi-codegen/oapi-codegen/v2/cmd/oapi-codegen
+)
