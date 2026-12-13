@@ -3,6 +3,8 @@ package protocols
 import (
 	"encoding/json"
 	"errors"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/tyk-swe/olp/internal/domain/oif"
@@ -223,33 +225,111 @@ func TestProjectDecodedParityWithProject(t *testing.T) {
 	})
 }
 
-func TestTranslatedNullOptsOutOfGeminiGenerationDefaults(t *testing.T) {
+func TestChatNullTokenLimitDoesNotDisplaceAnExplicitLimit(t *testing.T) {
 	t.Parallel()
+	const chat = `{"model":"route","messages":[{"role":"user","content":"hi"}],`
+	for _, pair := range []string{`"max_tokens":null,"max_completion_tokens":23`, `"max_tokens":23,"max_completion_tokens":null`} {
+		r, err := Parse(wire.Chat, []byte(chat+pair+"}"), "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, tc := range []struct {
+			target        wire.Format
+			vendor, limit string
+			defaults      Object
+		}{
+			{wire.Chat, "mistral", "max_tokens", nil},
+			{wire.Chat, "mistral", "max_tokens", Object{"max_tokens": raw(100)}},
+			{wire.Anthropic, "anthropic", "max_tokens", Object{"max_tokens": raw(100)}},
+			{wire.Responses, "openai", "max_output_tokens", nil},
+		} {
+			body, _, err := EncodeTarget(r, tc.target, tc.target.Surface(), tc.vendor, "served", tc.defaults)
+			fields, decodeErr := object(body)
+			if err != nil || decodeErr != nil || string(fields[tc.limit]) != "23" || fields["max_completion_tokens"] != nil {
+				t.Errorf("%s to %s: got %s, %v", pair, tc.vendor, body, err)
+			}
+		}
+	}
+	if _, err := Parse(wire.Chat, []byte(chat+`"max_tokens":23,"max_completion_tokens":10}`), ""); err == nil {
+		t.Fatal("two explicit limits were accepted")
+	}
+}
+
+func TestChatDropsOnlyUnsupportedNeutralControls(t *testing.T) {
+	t.Parallel()
+	const prefix = `{"model":"route","messages":[{"role":"user","content":"hello"}],"temperature":0,`
+	for _, body := range []string{prefix + `"logprobs":false,"top_logprobs":0,"logit_bias":{}}`, prefix + ` "logprobs": false, "top_logprobs": 0, "logit_bias": { }}`} {
+		request, err := Parse(wire.Chat, []byte(body), "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, vendor := range []string{"groq", "openai"} {
+			encoded, _, err := EncodeTarget(request, wire.Chat, "openai_compatible", vendor, "served", nil)
+			fields, decodeErr := object(encoded)
+			if err != nil || decodeErr != nil || string(fields["temperature"]) != "0" {
+				t.Fatalf("explicit zero on %s: %s, %v", vendor, encoded, err)
+			}
+			_, shape, _ := vendors.Shape(vendor, "generation")
+			for _, name := range []string{"logprobs", "top_logprobs", "logit_bias"} {
+				_, forwarded := fields[name]
+				if forwarded == slices.Contains(shape.Unsupported, name) {
+					t.Errorf("%s mishandled %s: %s", vendor, name, encoded)
+				}
+			}
+		}
+	}
+}
+
+func TestExplicitControlsOverrideTranslatedDefaults(t *testing.T) {
+	t.Parallel()
+	const chat = `{"model":"route","messages":[{"role":"user","content":"hi"}],`
 	for _, tc := range []struct {
-		source, target     wire.Format
-		kind, body         string
-		defaults           Object
-		temperature, limit string
+		source, target wire.Format
+		body           string
+		defaults       Object
+		omit, keep     string
 	}{
-		{wire.Chat, wire.Gemini, "gemini", `{"model":"route","messages":[{"role":"user","content":"hi"}],"temperature":null}`, Object{"generationConfig": json.RawMessage(`{"temperature":0.75,"maxOutputTokens":32}`)}, "/generationConfig/temperature", "/generationConfig/maxOutputTokens"},
-		{wire.Gemini, wire.Chat, "openai", `{"contents":[{"parts":[{"text":"hi"}]}],"generationConfig":{"temperature":null}}`, Object{"temperature": json.RawMessage("0.75"), "max_completion_tokens": json.RawMessage("32")}, "/temperature", "/max_completion_tokens"},
+		{
+			wire.Chat, wire.Gemini, chat + `"temperature":null,"frequency_penalty":0,"presence_penalty":0.0,"logprobs":false,"modalities":["text"]}`,
+			Object{"generationConfig": json.RawMessage(`{"temperature":0.75,"frequencyPenalty":0.7,"presencePenalty":0.4,
+				"responseLogprobs":true,"logprobs":3,"responseModalities":["IMAGE"],"maxOutputTokens":32}`)},
+			"/generationConfig/temperature /generationConfig/frequencyPenalty /generationConfig/presencePenalty " +
+				"/generationConfig/responseLogprobs /generationConfig/logprobs /generationConfig/responseModalities",
+			"/generationConfig/maxOutputTokens",
+		},
+		{
+			wire.Gemini, wire.Chat, `{` + geminiRequestContents + `,"generationConfig":{"temperature":null,"frequencyPenalty":0,"presencePenalty":0,"responseLogprobs":false}}`,
+			Object{"temperature": raw(0.75), "frequency_penalty": raw(0.7), "presence_penalty": raw(0.4), "logprobs": raw(true), "top_logprobs": raw(3), "max_completion_tokens": raw(32)},
+			"/temperature /frequency_penalty /presence_penalty /logprobs /top_logprobs", "/max_completion_tokens",
+		},
+		{
+			wire.Responses, wire.Chat, `{"model":"route","input":"hi","service_tier":"auto"}`,
+			Object{"service_tier": raw("priority"), "max_completion_tokens": raw(32)},
+			"/service_tier", "/max_completion_tokens",
+		},
+		{
+			wire.Anthropic, wire.Chat, chat + `"max_tokens":16,"metadata":{}}`,
+			Object{"metadata": json.RawMessage(`{"tag":"default"}`), "seed": raw(32)},
+			"/metadata", "/seed",
+		},
 	} {
 		r, err := Parse(tc.source, []byte(tc.body), "route")
 		if err != nil {
 			t.Fatal(err)
 		}
-		body, _, err := EncodeTarget(r, tc.target, tc.kind, tc.kind, "served", tc.defaults)
+		prepared, _, err := PrepareTarget(r, tc.target, tc.target.Surface(), "", "served", tc.defaults, false)
 		if err != nil {
 			t.Fatal(err)
 		}
-		doc, err := oif.ParseJSON(body, oif.Limits{})
-		if err != nil {
-			t.Fatal(err)
+		doc := prepared.Document()
+		kept, _ := doc.Lookup(tc.keep)
+		if kept.Raw() != "32" {
+			t.Errorf("unrelated default lost in %s", doc.Raw())
 		}
-		temperature, _ := doc.Lookup(tc.temperature)
-		limit, _ := doc.Lookup(tc.limit)
-		if wire.Present(temperature) || limit.Raw() != "32" {
-			t.Errorf("effective defaults %s", body)
+		for _, path := range strings.Fields(tc.omit) {
+			if value, _ := doc.Lookup(path); wire.Present(value) {
+				t.Errorf("default at %s overrode caller in %s", path, doc.Raw())
+			}
 		}
 	}
 }

@@ -1,6 +1,7 @@
 package protocols
 
 import (
+	"cmp"
 	"encoding/json"
 	"io"
 	"slices"
@@ -22,6 +23,18 @@ func encodeCompletionChat(r *wire.Request, target wire.Format, kind, vendor, mod
 	var prompt string
 	if json.Unmarshal(f["prompt"], &prompt) != nil {
 		return "", target, unsupported("prompt")
+	}
+	n := cmp.Or(string(f["n"]), strings.TrimSpace(string(defaults["n"])), "1")
+	if string(f["best_of"]) == "1" && (n == "1" || n == "null") {
+		delete(f, "best_of")
+	}
+	if string(f["echo"]) == "false" {
+		delete(f, "echo")
+	}
+	for _, key := range []string{"echo", "best_of", "suffix", "logprobs"} {
+		if !present(f[key]) {
+			delete(f, key)
+		}
 	}
 	for key := range f {
 		if !slices.Contains(completionChatFields, key) {

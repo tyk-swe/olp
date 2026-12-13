@@ -8,6 +8,22 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 )
 
+var openAINeutralControls = map[wire.Format]map[string]string{
+	wire.Chat: {
+		"metadata": "{}", "service_tier": `"auto"`, "modalities": `["text"]`, "store": "false",
+		"frequency_penalty": "0", "presence_penalty": "0", "logit_bias": "{}", "n": "1",
+		"logprobs": "false", "top_logprobs": "0",
+	},
+	wire.Responses: {
+		"metadata": "{}", "service_tier": `"auto"`, "truncation": `"disabled"`, "top_logprobs": "0",
+	},
+}
+
+func neutralOpenAIControl(family wire.Format, field string, v json.RawMessage) bool {
+	value, known := openAINeutralControls[family][field]
+	return known && matchesDefault(v, value)
+}
+
 func decodeOpenAIGeneration(r *reader, family wire.Format) error {
 	c := r.c
 	if family == wire.Chat || family == wire.Responses {
@@ -47,7 +63,15 @@ func decodeOpenAIGeneration(r *reader, family wire.Format) error {
 			return err
 		}
 	}
-	return decodeOpenAITools(r, family, c)
+	if err := decodeOpenAITools(r, family, c); err != nil {
+		return err
+	}
+	for name, value := range r.f {
+		if neutralOpenAIControl(family, name, value) {
+			r.omitParameter(name, name)
+		}
+	}
+	return nil
 }
 
 func decodeOpenAIToolChoice(value json.RawMessage, family wire.Format, c *Generation) error {
@@ -378,9 +402,13 @@ func encodeResponsesInput(messages []Message) ([]any, error) {
 
 func encodeOpenAIResponses(c *Generation, model string, count bool) (Object, error) {
 	if !count {
-		for key := range c.Parameters {
+		for key, value := range c.Parameters {
 			switch key {
 			case "max_output_tokens", "temperature", "top_p", "tool_choice", "parallel_tool_calls", "response_format":
+			case "n":
+				if string(value) != "1" {
+					return nil, unsupported(key)
+				}
 			default:
 				return nil, unsupported(key)
 			}
@@ -454,6 +482,7 @@ func decodeChatMessage(v json.RawMessage, path string, c *Generation) (Message, 
 	m := Message{Role: str(r.take("role")), Name: str(r.take("name")), ToolID: str(r.take("tool_call_id"))}
 	assistantReasoning := false
 	if m.Role == "assistant" {
+		r.ignoreDefault("annotations", "[]")
 		for _, field := range []string{"reasoning_content", "reasoning", "reasoning_details", "encrypted_content"} {
 			if present(r.take(field)) {
 				assistantReasoning = true

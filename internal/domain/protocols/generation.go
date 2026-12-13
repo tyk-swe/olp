@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"regexp"
 	"strings"
 
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
@@ -40,13 +41,13 @@ type paramPair struct {
 }
 
 type Generation struct {
-	Messages       []Message
-	Tools          []Tool
-	Parameters     Object
-	Extensions     []string
-	nullParameters []string
-	reasoning      reasoningControls
-	Stream         bool
+	Messages           []Message
+	Tools              []Tool
+	Parameters         Object
+	Extensions         []string
+	suppressedDefaults []string
+	reasoning          reasoningControls
+	Stream             bool
 }
 
 // reader consumes only represented semantics. Everything left over is a source
@@ -75,25 +76,41 @@ func (r *reader) finish() {
 // `"strict": false` or an empty `include` list, asks the target to preserve
 // nothing, so it is not a source extension.
 func (r *reader) ignoreDefault(k, value string) {
-	v, ok := r.f[k]
-	if !ok {
-		return
-	}
-	if bytes.Equal(bytes.TrimSpace(v), []byte(value)) {
-		delete(r.f, k)
-		return
-	}
-	var compact bytes.Buffer
-	if json.Compact(&compact, v) == nil && compact.String() == value {
+	if matchesDefault(r.f[k], value) {
 		delete(r.f, k)
 	}
 }
+
+func (r *reader) omitParameter(from, canonical string) {
+	r.take(from)
+	r.c.suppressedDefaults = append(r.c.suppressedDefaults, canonical)
+	if canonical == "logprobs" {
+		r.c.suppressedDefaults = append(r.c.suppressedDefaults, "top_logprobs")
+	}
+}
+
+var zeroNumber = regexp.MustCompile(`^-?0(\.0+)?([eE][+-]?[0-9]+)?$`)
+
+func matchesDefault(v json.RawMessage, value string) bool {
+	if len(v) == 0 {
+		return false
+	}
+	if bytes.Equal(bytes.TrimSpace(v), []byte(value)) {
+		return true
+	}
+	if value == "0" {
+		return zeroNumber.Match(bytes.TrimSpace(v))
+	}
+	var compact bytes.Buffer
+	return json.Compact(&compact, v) == nil && compact.String() == value
+}
+
 func (r *reader) parameter(from, to string) {
 	v := r.take(from)
 	if present(v) {
 		r.c.Parameters[to] = v
 	} else if len(v) != 0 {
-		r.c.nullParameters = append(r.c.nullParameters, to)
+		r.c.suppressedDefaults = append(r.c.suppressedDefaults, to)
 	}
 }
 

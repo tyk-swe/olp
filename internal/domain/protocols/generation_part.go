@@ -112,6 +112,9 @@ func decodeTypedPart(r *reader, kind, family string) (Part, error) {
 	switch kind {
 	case "text", "input_text", "output_text":
 		r.ignoreDefault("annotations", "[]")
+		if family == "responses" && kind == "output_text" {
+			r.ignoreDefault("logprobs", "[]")
+		}
 		return Part{Kind: PartText, Path: r.path, Text: str(r.take("text"))}, nil
 	case "image_url":
 		source, err := read(r.take("image_url"), r.path+"/image_url", r.c)

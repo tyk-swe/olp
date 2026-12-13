@@ -14,7 +14,7 @@ Published route names form OLP's public model API. A vendor identifies an upstre
 
 ### Reviewed vendor contracts
 
-`GET /api/v1/provider-vendors` lists the reviewed vendor contracts in [`internal/domain/vendors/catalog.go`](../../internal/domain/vendors/catalog.go), defining each vendor's documented operations, generation dialects, refused parameters, and renamed fields. A vendor that documents only Chat Completions receives Chat Completions (including lossless translation of supported Responses requests). Fields documented as unsupported or ignored are refused before selection rather than silently dropped, and renamed fields are rewritten automatically (for example `max_completion_tokens` -> `max_tokens` where required, `seed` -> `random_seed` on Mistral, `dimensions` -> `output_dimension` on Voyage; setting both names refuses).
+`GET /api/v1/provider-vendors` lists the reviewed vendor contracts in [`internal/domain/vendors/catalog.go`](../../internal/domain/vendors/catalog.go), defining each vendor's documented operations, generation dialects, refused parameters, and renamed fields. A vendor that documents only Chat Completions receives Chat Completions (including lossless translation of supported Responses requests). On transformed routes, OLP omits [explicit client defaults](compatibility.md#explicit-client-defaults) that the vendor cannot accept. Other unsupported controls fail before selection. OLP rewrites renamed fields automatically (for example `max_completion_tokens` -> `max_tokens` where required, `seed` -> `random_seed` on Mistral, `dimensions` -> `output_dimension` on Voyage; setting both names to non-null values fails).
 
 ## Provider lifecycle
 

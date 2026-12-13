@@ -51,6 +51,11 @@ formats without compatibility or upgrade guarantees.
 
 ### Changed
 
+- The gateway accepts JSON media types ending in `+json` under `application`
+  and a null Chat token limit alongside an explicit one. Transformed routes
+  accept [common client defaults](docs/use/compatibility.md#explicit-client-defaults)
+  such as zero penalties, empty metadata and automatic image detail.
+
 - Management writes coordinate by scope. Configuration promotion commits all
   sections together and publishes at most one runtime generation. Gateways
   refresh authority independently of release installation. Unavailable

@@ -3,11 +3,26 @@ package protocols
 import (
 	"encoding/json"
 	"maps"
+	"slices"
 
 	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/domain/vendors"
 )
+
+func omitUnsupportedDefaults(family wire.Format, shape vendors.RequestShape, fields Object) Object {
+	neutral := func(name string) bool { return neutralOpenAIControl(family, name, fields[name]) }
+	if !slices.ContainsFunc(shape.Unsupported, neutral) {
+		return fields
+	}
+	filtered := maps.Clone(fields)
+	for _, name := range shape.Unsupported {
+		if neutral(name) {
+			delete(filtered, name)
+		}
+	}
+	return filtered
+}
 
 func validateProfile(vendor string, family wire.Format, f Object) error {
 	return validateProfileWith(vendor, family, func(field string) bool {

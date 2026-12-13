@@ -21,7 +21,10 @@ Specialized provider kinds not given separate columns below: `sagemaker` serves 
 
 ### OpenAI surface
 
-Use a base URL ending in `/v1` for OpenAI SDK clients.
+Use a base URL ending in `/v1` for OpenAI SDK clients. A Chat Completions
+request can include both `max_tokens` and `max_completion_tokens` if at least
+one is `null`. OLP uses the explicit limit and rejects two numeric limits.
+Strict native routes preserve the caller's fields.
 
 | Endpoint | Operation | openai | anthropic | gemini | vertex_ai | bedrock | azure_openai | openai_compatible |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -65,7 +68,7 @@ Chat target can represent. Send `store: false` for the [quickstart](../getting-s
 
 ### Legacy text completions and Decisions
 
-- **`POST /v1/completions`**: Native text completions require `openai-completions`, `vllm-completions`, `tgi-completions`, `fireworks-completions`, or `together-completions` (`suffix` excluded; `tgi-completions` streams single prompts only and refuses `n`, `best_of`, `echo`, `logprobs`, `presence_penalty`, `logit_bias`, `user`, and token-ID prompts). Any transformed Chat Completions target also serves single-string prompts (`echo`, `best_of`, `logprobs`, `suffix`, prompt arrays, and token IDs refused). Never response-cached; `total_tokens` must equal prompt plus completion tokens.
+- **`POST /v1/completions`**: Native text completions require `openai-completions`, `vllm-completions`, `tgi-completions`, `fireworks-completions`, or `together-completions` (`suffix` excluded; `tgi-completions` streams single prompts only and refuses `n`, `best_of`, `echo`, `logprobs`, `presence_penalty`, `logit_bias`, `user`, and token-ID prompts). Transformed Chat Completions targets serve single-string prompts, including `echo: false`, `best_of: 1` for a single candidate and null `logprobs` or `suffix`. Translation still refuses echoed prompts, ranking multiple candidates, numeric `logprobs`, suffixes, prompt arrays and token IDs. OLP never caches these responses and requires `total_tokens` to equal prompt plus completion tokens.
 - **Decisions (`POST /v1/decisions`, `POST /v1/systemone`, `POST /gemini/v1beta/decisions`)**: Dedicated `decision` operation supporting text input with predicate/`noul`, choice, and score questions (Gemini Decisions also accepts inline/HTTPS media when `provider_fetched_documents` is enabled). OpenAI Decisions can translate to `systemone` (when string input, distinct choice keys, and plain scores apply), while System One cannot translate to OpenAI (no refusal variant -> `422 target_capability`). Because Decisions have no provider-enforced output cap, any applicable token or USD budget refuses with `400 unbounded_work_budget` (waived only for USD caps on caller-paid exempt routes).
 
 ### OCR and Web search
@@ -154,6 +157,29 @@ Batch creation refuses caller-supplied credentials, refuses unbounded token/cost
 - **WebSocket (`GET /v1/realtime` on OpenAI/Azure; `GET /gemini/ws/...` on `gemini-live`; `GET /native/{dialect}/sessions/{route}` on `xai-realtime`, `vertex-realtime`, `bedrock-realtime`)**: Pins one target and slot before upgrade, enforces a 1-hour session bound and 5-second authority rechecks (closing on revocation/expiry), refuses unbounded token/cost budgets, and records sessions without terminal usage as billing-uncertain.
 - **WebRTC (`POST /v1/realtime/calls` on OpenAI only)**: Requires certified `realtime`/`openai`/`webrtc`, opens a server control channel before returning the SDP answer with a gateway session `Location`, reserves bounded session cost durably before creation, and never logs SDP or media payloads. Azure WebRTC is unsupported.
 
+## Explicit client defaults
+
+The gateway accepts JSON requests with `Content-Type: application/json` or
+a concrete application subtype ending in `+json`, such as `application/vnd.api+json`.
+The same JSON and body size limits apply.
+
+On transformed routes, clients can spell out common defaults. OLP keeps
+supported native fields. When a translation or vendor contract has no
+matching field, OLP can omit the following values. An explicit choice still
+wins over a conflicting provider default.
+
+| Client | Values that can be omitted |
+| --- | --- |
+| Chat Completions | `store: false`, `n: 1`, zero frequency and presence penalties, `logprobs: false`, `top_logprobs: 0`, empty `logit_bias` and `metadata` objects, `service_tier: "auto"`, `modalities: ["text"]` and empty assistant `annotations` |
+| Responses | `store: false` on stateless translations, `background: false`, `truncation: "disabled"`, `service_tier: "auto"`, `top_logprobs: 0`, empty `metadata` and empty `annotations` or `logprobs` on output text |
+| Messages | Empty `metadata` and the `type: "custom"` and `strict: false` fields on client tools |
+| Gemini | Empty or text-only `responseModalities`, `responseLogprobs: false`, `logprobs: 0` and zero frequency and presence penalties |
+
+For example, a Responses client can send `truncation: "disabled"` to a
+Chat target. Requesting automatic truncation still requires a target that
+can honor it. An unknown option can still cause `unsupported_parameter`
+even when its value is `false`, zero or an empty collection.
+
 ## What translation drops or refuses
 
 OLP refuses unrepresentable semantics rather than silently downgrading them. Unknown fields pass through on native routes, refuse on cross-protocol requests, and drop on cross-protocol responses.
@@ -186,6 +212,8 @@ Genuine native fields pass through unchanged. Native targets on transformed rout
 
 ### Cross-protocol media inputs
 
+Chat and Responses preserve image `detail` when translating between them. Other targets accept `detail: "auto"` and choose the image resolution themselves. Fixed detail levels still require a target with a matching control.
+
 Remote audio, video, or document URLs require HTTPS and route flag `provider_fetched_documents`. Provider file IDs, cloud URIs, and media in system/developer messages refuse translation.
 
 | Target | Image | Document | Audio | Video | Media in tool result |
@@ -200,9 +228,9 @@ Remote audio, video, or document URLs require HTTPS and route flag `provider_fet
 
 | Target | Key translation mappings and refusals |
 | --- | --- |
-| **Anthropic** | Translates `output_config.format` symmetrically with canonical `json_schema` (`json_object` refused; OpenAI targets send `strict: true` and reject schemas outside OpenAI's strict subset upstream). Requires caller or default `max_tokens`. Refuses participant `name`, `seed`, `n > 1`, tool result without `tool_call_id`, image `detail`, audio/video/refusal parts. |
-| **Gemini / Vertex** | Routes schemas with JSON Schema keywords (`$ref`, `additionalProperties`, `oneOf`, etc.) to `parametersJsonSchema`/`responseJsonSchema` and OpenAPI-subset schemas to `parameters`/`responseSchema`. Rewrites tool-only `STOP` finish reason to tool-call finish reason. Restores signed function calls when available. Uses the documented `skip_thought_signature_validator` fallback for foreign function-call history without a signature. Refuses parallel tool selection, `name`, late system messages, non-text tool results, refusal parts, image `detail`, and images without MIME types. Embeddings accept up to 100 strings (Gemini) or 5 strings (Vertex). |
-| **Bedrock Converse** | Maps `json_schema` -> `outputConfig` (`json_object` refused). Accepts inline base64 PNG/JPEG/GIF/WebP images only (no URLs or `detail`). Refuses `n > 1`, `seed`, parallel tool selection, named system messages, duplicate or non-ASCII tool names, `tool_choice: "none"` with tools, non-finite numbers, and missing tool-result text/ID. |
+| **Anthropic** | Translates `output_config.format` symmetrically with canonical `json_schema` (`json_object` refused; OpenAI targets send `strict: true` and reject schemas outside OpenAI's strict subset upstream). Requires caller or default `max_tokens`. Refuses participant `name`, `seed`, `n > 1`, tool result without `tool_call_id`, fixed image `detail`, audio/video/refusal parts. |
+| **Gemini / Vertex** | Routes schemas with JSON Schema keywords (`$ref`, `additionalProperties`, `oneOf`, etc.) to `parametersJsonSchema`/`responseJsonSchema` and OpenAPI-subset schemas to `parameters`/`responseSchema`. Rewrites tool-only `STOP` finish reason to tool-call finish reason. Restores signed function calls when available. Uses the documented `skip_thought_signature_validator` fallback for foreign function-call history without a signature. Refuses parallel tool selection, `name`, late system messages, non-text tool results, refusal parts, fixed image `detail`, and images without MIME types. Embeddings accept up to 100 strings (Gemini) or 5 strings (Vertex). |
+| **Bedrock Converse** | Maps `json_schema` -> `outputConfig` (`json_object` refused). Accepts inline base64 PNG/JPEG/GIF/WebP images only (no URLs or fixed `detail`). Refuses `n > 1`, `seed`, parallel tool selection, named system messages, duplicate or non-ASCII tool names, `tool_choice: "none"` with tools, non-finite numbers, and missing tool-result text/ID. |
 | **OpenAI-compatible / Azure** | Refuses `generationConfig.topK` from Gemini. Azure supports OpenAI/Anthropic/Gemini generation and token counting plus legacy deployment media and qualified OpenAI retained ops (excluding WebRTC, conversations, evals, image edits/variations, audio translation, video). |
 
 ## Governed pass-through

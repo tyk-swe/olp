@@ -199,9 +199,8 @@ func (t *Template) prepareNative(request *wire.Request, receipt *oif.Receipt) (o
 		prepared = next
 	}
 	if t.wire == wire.Chat {
-		_, maxTokens := prepared.Document().Root().Lookup("max_tokens")
-		_, maxCompletionTokens := prepared.Document().Root().Lookup("max_completion_tokens")
-		if maxTokens && maxCompletionTokens {
+		effective := prepared.Document().Root()
+		if wire.Present(member(effective, "max_tokens")) && wire.Present(member(effective, "max_completion_tokens")) {
 			return oif.Prepared{}, incompatible("reasoning_budget", "/max_completion_tokens", "conflicting_budget_scopes", "The effective request combines token controls with distinct scopes; no precedence or equivalence is qualified.")
 		}
 	}

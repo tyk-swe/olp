@@ -173,7 +173,7 @@ func encodeImagePart(p Part, target wire.Format) (any, error) {
 	case wire.Responses:
 		return oaiRespImgPart{Detail: p.Detail, ImageURL: p.mediaURL(), Type: "input_image"}, nil
 	}
-	if p.Detail != "" {
+	if p.Detail != "" && p.Detail != "auto" {
 		return nil, p.refusal("the target cannot represent image detail")
 	}
 	switch target {

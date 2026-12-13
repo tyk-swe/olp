@@ -26,13 +26,18 @@ func isJSONContentType(value string) bool {
 		return true
 	}
 	mediaType, _, err := mime.ParseMediaType(value)
-	return err == nil && mediaType == "application/json"
+	if err != nil {
+		return false
+	}
+	subtype, application := strings.CutPrefix(mediaType, "application/")
+	name, suffix := strings.CutSuffix(subtype, "+json")
+	return application && (subtype == "json" || suffix && name != "" && !strings.Contains(name, "*"))
 }
 
 // ReadBody bounds both the encoded and decoded body before parsing.
 func (g *Gate) ReadBody(r *http.Request) ([]byte, *fault.Error) {
 	if !isJSONContentType(r.Header.Get("Content-Type")) {
-		return nil, &fault.Error{Status: http.StatusUnsupportedMediaType, Type: "invalid_request_error", Code: "unsupported_media_type", Message: "Request bodies must be application/json."}
+		return nil, &fault.Error{Status: http.StatusUnsupportedMediaType, Type: "invalid_request_error", Code: "unsupported_media_type", Message: "Use application/json or an application media type ending in +json."}
 	}
 	if replayed, ok := r.Body.(*replayedBody); ok && replayed.decoded != nil {
 		if int64(len(replayed.decoded)) > g.maxBody {

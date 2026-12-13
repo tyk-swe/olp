@@ -57,6 +57,14 @@ var geminiParams = [...]paramPair{
 	{"seed", "seed"},
 }
 
+var geminiNeutralControls = map[string]struct{ wire, value string }{
+	"frequency_penalty": {"frequencyPenalty", "0"},
+	"presence_penalty":  {"presencePenalty", "0"},
+	"logprobs":          {"responseLogprobs", "false"},
+	"top_logprobs":      {"logprobs", "0"},
+	"modalities":        {"responseModalities", `["TEXT"]`},
+}
+
 func decodeGeminiConfig(v json.RawMessage, c *Generation) error {
 	if !present(v) {
 		return nil
@@ -67,6 +75,12 @@ func decodeGeminiConfig(v json.RawMessage, c *Generation) error {
 	}
 	for _, pair := range geminiParams {
 		g.parameter(pair.wire, pair.canonical)
+	}
+	for name, control := range geminiNeutralControls {
+		v := g.f[control.wire]
+		if matchesDefault(v, control.value) || name == "modalities" && matchesDefault(v, "[]") {
+			g.omitParameter(control.wire, name)
+		}
 	}
 	if err := decodeGeminiReasoning(g.take("thinkingConfig"), c); err != nil {
 		return err
