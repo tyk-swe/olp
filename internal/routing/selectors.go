@@ -107,12 +107,13 @@ func (sel selection) admits(target Target) bool {
 // request's input estimate and reply bound, streaming and what the request
 // asks for. Gateway planning and route simulation share it, so a selector
 // sees the same request in both. Attribution labels never take part.
-func DescribeRequest(operation string, request *wire.Request, demand *TokenDemand) *Features {
+func DescribeRequest(operation, mode string, request *wire.Request, demand *TokenDemand) *Features {
 	features := &Features{Operation: operation}
 	if demand != nil {
 		features.InputTokens, features.OutputTokens = demand.EstimatedInputTokens, demand.MaxOutputTokens
 	}
 	if request == nil {
+		features.Streaming = mode == "streaming"
 		return features
 	}
 	described := protocols.RequestFeatures(request)

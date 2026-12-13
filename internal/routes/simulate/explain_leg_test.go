@@ -252,3 +252,41 @@ func TestExplainStreamingSelectorWithoutSampleRequest(t *testing.T) {
 		}
 	}
 }
+
+func TestExplainMediaStreamingSelector(t *testing.T) {
+	t.Parallel()
+	snapshot, route := contextPreviewFixture()
+	route.Operations = []string{"image_generation"}
+	route.Fidelity.Mode = routing.FidelityStrict
+	for _, target := range route.Targets {
+		provider := snapshot.Providers[target.ProviderID]
+		provider.Capabilities = []routing.Capability{
+			{Model: target.ProviderModel, Operation: "image_generation", Surface: "openai", Mode: "unary"},
+			{Model: target.ProviderModel, Operation: "image_generation", Surface: "openai", Mode: "streaming"},
+		}
+		provider.Slots = []routing.Slot{{ID: uuid.NewString(), Enabled: true, Weight: 1, CredentialID: new(uuid.NewString())}}
+		snapshot.Providers[provider.ID] = provider
+	}
+	route.Targets[0].Tags, route.Targets[1].Tags = []string{"stream"}, []string{"unary"}
+	route.Selectors = []routing.Selector{
+		{ID: "stream", When: routing.Predicate{Streaming: new(true)}, Tags: []string{"stream"}},
+		{ID: "unary", When: routing.Predicate{Streaming: new(false)}, Tags: []string{"unary"}},
+	}
+	snapshot.Routes[route.Slug] = route
+	s := NewAPI(&access.Server{}, Config{})
+	for _, tc := range []struct{ mode, request, target string }{
+		{"streaming", "", route.Targets[0].ID},
+		{"streaming", `{"model":"review","prompt":"a red fox","stream":true}`, route.Targets[0].ID},
+		{"unary", `{"model":"review","prompt":"a red fox"}`, route.Targets[1].ID},
+	} {
+		input := simulationInput{Operation: "image_generation", Request: []byte(tc.request), simulationOptions: simulationOptions{Surface: "openai", Mode: tc.mode}}
+		result, err := s.explain(testSimulationState(t), snapshot, route, input)
+		if err != nil {
+			t.Fatal(err)
+		}
+		decisions := result.decisions()
+		if len(decisions) != 2 || !decisions[0].Eligible || decisions[0].TargetID != tc.target || decisions[1].Eligible {
+			t.Errorf("%s preview with %q expected target %s, got %+v", tc.mode, tc.request, tc.target, decisions)
+		}
+	}
+}
