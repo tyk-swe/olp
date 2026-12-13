@@ -392,9 +392,7 @@ describe('provider wizard', () => {
         }
       }
     });
-    const wizard = await openWizard({
-      configureClient: (client) => client.setDefaultOptions({ queries: { retry: false } })
-    });
+    const wizard = await openWizard();
     await wizard.save();
     const identifiers = wizard.textarea('Upstream model identifiers');
     setFieldValue(identifiers, 'model-a');

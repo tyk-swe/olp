@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { json, problem, route, routes, serve } from '#lib/session/test/transport.js';
+import { json, problem, route, routes, serve, validationProblem as fieldProblem } from '#lib/session/test/transport.js';
 import { authLifecycle } from '#lib/session/lifecycle.js';
 import { eventually } from '#test/eventually.js';
 import {
@@ -23,22 +23,10 @@ const destination = notificationDestination();
 const rule = notificationRule();
 const delivery = notificationDelivery();
 
-function validationProblem(field: string, message: string) {
-  return json(
-    {
-      title: 'Validation failed',
-      status: 422,
-      detail: message,
-      errors: { [field]: [{ code: 'validation_failed', message }] }
-    },
-    422
-  );
-}
+const validationProblem = (field: string, message: string) => fieldProblem({ [field]: message }, message);
 
 function renderDeliveries() {
-  const { target } = mountWithState(NotificationDeliveries, undefined, {
-    configureClient: (client) => client.setDefaultOptions({ queries: { retry: false } })
-  });
+  const { target } = mountWithState(NotificationDeliveries);
   return { target, button: (label: string) => findButton(target, label) };
 }
 

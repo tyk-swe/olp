@@ -1,7 +1,7 @@
 import SinksPage from './SinksPage.svelte';
 import { expect, it, vi } from 'vitest';
 import { flushSync } from 'svelte';
-import { json, problem, routes, serve } from '#lib/session/test/transport.js';
+import { json, problem, routes, serve, validationProblem } from '#lib/session/test/transport.js';
 import type { ManagementOperation } from '#lib/management/requirements.js';
 import { toasts } from '#lib/components/toasts.svelte.js';
 import { eventually } from '#test/eventually.js';
@@ -222,16 +222,7 @@ it('lets the operator remove audit events from a project export', async () => {
 });
 
 it('shows a refused field on its input and any other refusal above the form', async () => {
-  const refuse = (field: string, message: string) =>
-    json(
-      {
-        title: 'Validation failed',
-        status: 422,
-        detail: message,
-        errors: { [field]: [{ code: 'validation_failed', message }] }
-      },
-      422
-    );
+  const refuse = (field: string, message: string) => validationProblem({ [field]: message }, message);
   const respond = vi
     .fn<() => Response>()
     .mockReturnValueOnce(refuse('destination', 'The endpoint is refused.'))

@@ -76,11 +76,7 @@ it('keeps a draft on failed reload and uses the refreshed budget on retry', asyn
     },
     ['read', 'configure']
   );
-  const { target } = mountWithState(
-    AggregateBudgetPanel,
-    { projectId: 'project' },
-    { attach: true, configureClient: (client) => client.setDefaultOptions({ queries: { retry: false } }) }
-  );
+  const { target } = mountWithState(AggregateBudgetPanel, { projectId: 'project' }, { attach: true });
   const daily = () => findControl(target, 'Daily cost limit (USD)');
   setFieldValue(await eventually(daily), '11');
 

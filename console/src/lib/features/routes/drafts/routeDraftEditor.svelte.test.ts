@@ -12,7 +12,6 @@ import { eventually } from '#test/eventually.js';
 import { clickButton, findButton, findControl, mountState, mountWithState, setFieldValue } from '#test/mount.js';
 import type { RouteActivation, RouteDraft, RouteSimulation } from '#lib/features/routes/api.js';
 import { routeKeys } from '#lib/domain/routes/api.js';
-import { providerKeys } from '#lib/domain/providers/api.js';
 import { toasts } from '#lib/components/toasts.svelte.js';
 import { emptyBehavior } from './routeBehavior.js';
 import { RouteDraftEditorState } from './routeDraftEditor.svelte.js';
@@ -125,14 +124,7 @@ function serveEditor(dialects: OperationDialect[] = [], inventoryUnavailable = f
 it('keeps saved targets and draft actions usable when the model inventory fails', async () => {
   const { load, replace } = serveEditor([], true);
   load.mockImplementation(() => json({ ...draft, route_id: activation.route_id }));
-  const { target } = mountWithState(
-    RouteDraftEditor,
-    { draftId: draft.id },
-    {
-      attach: true,
-      configureClient: (client) => client.setQueryDefaults(providerKeys.enabledModels(), { retry: false })
-    }
-  );
+  const { target } = mountWithState(RouteDraftEditor, { draftId: draft.id }, { attach: true });
   await eventually(() => expect(target.textContent).toContain('Target selection is unavailable'));
   const modelSelect = findControl(target, 'Provider model', HTMLSelectElement);
   expect(modelSelect).toMatchObject({ disabled: true, value: 'model-id' });

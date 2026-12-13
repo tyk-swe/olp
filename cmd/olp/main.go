@@ -37,32 +37,43 @@ const cliUsage = "usage: olp <all|gateway|control|worker|migrate|doctor|health-p
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	if err := run(ctx, os.Args[1:]); err != nil {
-		if errors.Is(err, flag.ErrHelp) {
-			return
-		}
-		if !cli.WriteJSONError(os.Stderr, err) {
-			fmt.Fprintln(os.Stderr, "olp:", err)
-		}
-		os.Exit(1)
+	if code := runCLI(ctx, os.Args[1:], os.Getenv, os.Stdout, os.Stderr); code != 0 {
+		os.Exit(code)
 	}
 }
 
+func runCLI(ctx context.Context, args []string, getenv func(string) string, stdout, stderr io.Writer) int {
+	if err := runWithIO(ctx, args, getenv, stdout, stderr); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
+		if !cli.WriteJSONError(stderr, err) {
+			_, _ = fmt.Fprintln(stderr, "olp:", err)
+		}
+		return 1
+	}
+	return 0
+}
+
 func run(ctx context.Context, args []string) error {
+	return runWithIO(ctx, args, os.Getenv, os.Stdout, os.Stderr)
+}
+
+func runWithIO(ctx context.Context, args []string, getenv func(string) string, stdout, stderr io.Writer) error {
 	if len(args) == 0 {
 		return errors.New(cliUsage)
 	}
 	command, options := args[0], args[1:]
 	if cli.Handles(command) {
-		return (cli.Runner{Getenv: os.Getenv, Out: os.Stdout, Err: os.Stderr}).Run(ctx, args)
+		return (cli.Runner{Getenv: getenv, Out: stdout, Err: stderr}).Run(ctx, args)
 	}
 	switch command {
 	case "version", "--version":
-		fmt.Printf("olp %s\n", Version)
-		return nil
+		_, err := fmt.Fprintf(stdout, "olp %s\n", Version)
+		return err
 	case "help", "--help", "-h":
-		fmt.Println(cliUsage)
-		return nil
+		_, err := fmt.Fprintln(stdout, cliUsage)
+		return err
 	case "account":
 		return runAccountRecovery(ctx, options)
 	case "migrate", "doctor":
@@ -70,12 +81,12 @@ func run(ctx context.Context, args []string) error {
 	case "master-key":
 		return runMasterKey(ctx, options)
 	case "init-secrets":
-		return initSecrets(options, os.Stdout)
+		return initSecrets(options, stdout)
 	case "setup-token":
 		if len(options) != 0 {
 			return errors.New("setup-token takes no arguments")
 		}
-		return setupToken(os.Getenv, os.Stdout)
+		return setupToken(getenv, stdout)
 	case "health-probe":
 		if len(options) != 0 {
 			return errors.New("health-probe takes no arguments")
@@ -84,11 +95,11 @@ func run(ctx context.Context, args []string) error {
 	case "internal-pre-stop":
 		return preStop(ctx, options)
 	}
-	c, err := Parse(args, os.Getenv, os.Stderr)
+	c, err := Parse(args, getenv, stderr)
 	if err != nil {
 		return err
 	}
-	log := slog.New(telemetry.LogHandler(slog.NewJSONHandler(os.Stderr, &slog.HandlerOptions{Level: c.Telemetry.LogLevel})))
+	log := slog.New(telemetry.LogHandler(slog.NewJSONHandler(stderr, &slog.HandlerOptions{Level: c.Telemetry.LogLevel})))
 	return Run(ctx, c, log)
 }
 

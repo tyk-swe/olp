@@ -52,11 +52,7 @@ it('saves a draft for a cached project membership after a refresh fails', async 
     }),
     ['read', 'configure']
   );
-  const { target, client } = mountWithState(
-    InvestigationNewPage,
-    {},
-    { configureClient: (client) => client.setDefaultOptions({ queries: { retry: false } }) }
-  );
+  const { target, client } = mountWithState(InvestigationNewPage, {});
   await eventually(() => expect(target.querySelector('select option[value="project"]')).not.toBeNull());
   setFieldValue(findControl(target, 'Project', HTMLSelectElement), 'project');
   setFieldValue(findControl(target, 'Summary', HTMLTextAreaElement), 'Check a failed request');

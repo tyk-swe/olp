@@ -1,70 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { json, route, serve } from '#lib/session/test/transport.js';
-import {
-  createRouteDraft,
-  listRouteDraftPage,
-  type CreateRouteDraftInput,
-  type RouteDraftValidation
-} from '#lib/features/routes/api.js';
-import { listRouteRevisions } from '#lib/features/routes/revisions/revisionApi.js';
 import { simulateRouting } from '#lib/domain/routes/simulation.js';
 
 describe('route management API', () => {
-  it('loads a draft page using its cursor and exposes the next page', async () => {
-    serve((request) => {
-      route(request, 'GET', '/api/v1/route-drafts');
-      const url = new URL(request.url);
-      expect(url.searchParams.get('cursor')).toBe('current');
-      expect(url.searchParams.get('limit')).toBe('50');
-      return json({ items: [], next_cursor: 'next' });
-    });
-    await expect(listRouteDraftPage('current')).resolves.toEqual({ items: [], nextCursor: 'next' });
-  });
-
-  it('loads route revisions from their route at the revision page size', async () => {
-    serve((request) => {
-      route(request, 'GET', '/api/v1/routes/route-id/revisions');
-      expect(new URL(request.url).searchParams.get('limit')).toBe('100');
-      return json({ items: [] });
-    });
-
-    await expect(listRouteRevisions('route-id')).resolves.toEqual([]);
-  });
-
-  it('creates a draft using its idempotency key and configuration', async () => {
-    const input: CreateRouteDraftInput = {
-      slug: 'summarize',
-      project_id: null,
-      targets: [
-        {
-          provider_id: '5a5c49e9-34d2-4d39-b946-cab14d70f1b1',
-          provider_model: 'model-a',
-          priority: 1,
-          timeout_ms: 10000,
-          weight: 1
-        }
-      ],
-      operations: ['generation'],
-      max_attempts: 1,
-      overall_timeout_ms: 10000
-    };
-    const response: RouteDraftValidation = {
-      id: '490213ec-ae6e-4a8c-bcf8-f4b906cf0167',
-      etag: 'e702ac86-8a88-48c6-a582-2c0ecfc14b4e',
-      project_id: null,
-      slug: 'summarize',
-      state: 'draft',
-      fidelity: { mode: 'strict' }
-    };
-    serve(async (request) => {
-      route(request, 'POST', '/api/v1/route-drafts');
-      expect(request.headers.get('Idempotency-Key')).toBe('create-draft');
-      expect(await request.json()).toEqual(input);
-      return json(response);
-    });
-    await expect(createRouteDraft(input, 'create-draft')).resolves.toEqual(response);
-  });
-
   it('sends generation context and cancellation to the routing simulator', async () => {
     const controller = new AbortController();
     serve(async (request) => {

@@ -27,10 +27,7 @@ function mountAgents(
     ['read']
   );
 
-  const { target, client } = mountWithState(AgentResources, undefined, {
-    attach: true,
-    configureClient: (queryClient) => queryClient.setQueryDefaults(routeKeys.all(), { retry: false })
-  });
+  const { target, client } = mountWithState(AgentResources, undefined, { attach: true });
 
   const button = (label: string) => findButton(target, label);
   const inputByLabel = <T extends HTMLElement>(label: string) =>

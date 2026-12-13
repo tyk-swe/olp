@@ -47,11 +47,7 @@ it('keeps the chosen project selectable when a later refresh fails', async () =>
     },
     ['read']
   );
-  const { target, client } = mountWithState(
-    ProjectScopeField,
-    { value: '', unassigned: false },
-    { configureClient: (queries) => queries.setDefaultOptions({ queries: { retry: false } }) }
-  );
+  const { target, client } = mountWithState(ProjectScopeField, { value: '', unassigned: false });
   await eventually(() => assert.isDefined(findButton(target, 'Retry')));
   reachable = true;
   clickButton(target, 'Retry');

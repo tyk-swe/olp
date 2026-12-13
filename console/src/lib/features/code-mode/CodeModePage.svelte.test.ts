@@ -172,10 +172,7 @@ it('keeps an unsaved pool when refreshing its account choices fails', async () =
     }),
     ['read', 'configure']
   );
-  const { target, client } = mountWithState(CodeManagement, managementProps('pools'), {
-    attach: true,
-    configureClient: (c) => c.setDefaultOptions({ queries: { retry: false } })
-  });
+  const { target, client } = mountWithState(CodeManagement, managementProps('pools'), { attach: true });
   await eventually(() => assert.isDefined(findButton(target, 'Create pool')));
   clickButton(target, 'Create pool');
   const name = await eventually(() => {
@@ -271,7 +268,7 @@ it('keeps gateway address editable when client config generation fails', async (
   const { target } = mountWithState(
     ClientConfiguration,
     { route, gatewayURL: 'http://bad.example', onGatewayURLChange },
-    { attach: true, configureClient: (c) => c.setDefaultOptions({ queries: { retry: false } }) }
+    { attach: true }
   );
   const gatewayInput = await eventually(() => {
     const input = findControl(target, 'Public gateway URL');

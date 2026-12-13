@@ -4,7 +4,6 @@ import { eventually } from '#test/eventually.js';
 import { findButton, findControl, mountWithState, setFieldValue, submitForm } from '#test/mount.js';
 import { toasts } from '#lib/components/toasts.svelte.js';
 import { publication as publicationFixture } from '#lib/features/agents/test/fixtures.js';
-import { publicationKeys } from '#lib/domain/publications/api.js';
 import PublicationsPage from './PublicationsPage.svelte';
 
 it('retries publication refresh after a saved write without submitting the write again', async () => {
@@ -40,11 +39,7 @@ it('retries publication refresh after a saved write without submitting the write
     }),
     ['read', 'configure']
   );
-  const { target } = mountWithState(
-    PublicationsPage,
-    { kind: 'prompts' },
-    { configureClient: (client) => client.setQueryDefaults(publicationKeys.root, { retry: false }) }
-  );
+  const { target } = mountWithState(PublicationsPage, { kind: 'prompts' });
   const button = (name: string) => findButton(target, name);
   await eventually(() => expect(button('Open')).toBeDefined());
   button('Open')?.click();

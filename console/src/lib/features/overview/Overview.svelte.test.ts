@@ -157,11 +157,7 @@ it('retains the previous report on a failed refresh and retries without losing r
     }),
     ['read', 'usage']
   );
-  const { target } = mountWithState(
-    Overview,
-    {},
-    { configureClient: (client) => client.setDefaultOptions({ queries: { retry: false } }) }
-  );
+  const { target } = mountWithState(Overview, {});
   await eventually(() => expect(target.textContent).toContain('1,234'));
   clickButton(target, 'Refresh');
   await eventually(() => expect(target.textContent).toContain('Request traffic is unavailable'));

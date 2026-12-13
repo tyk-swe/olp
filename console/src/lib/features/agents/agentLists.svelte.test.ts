@@ -1,4 +1,4 @@
-import { onlineManager, type QueryClient } from '@tanstack/svelte-query';
+import { onlineManager } from '@tanstack/svelte-query';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { json, routes, serve } from '#lib/session/test/transport.js';
 import { eventually } from '#test/eventually.js';
@@ -16,31 +16,30 @@ vi.mock('$app/state', () => ({ page: { url: new URL('http://localhost/activity')
 const at = '2026-01-01T00:00:00Z';
 const owned = { project_id: 'project', api_key_id: 'key', created_at: at };
 const amounts = { observed_cost: '0', observed_charge: '0', remaining_cost: '0', remaining_charge: '0' };
-const options = { configureClient: (client: QueryClient) => client.setDefaultOptions({ queries: { retry: false } }) };
 
 const filteredLists = [
   {
     name: 'runs',
     path: '/api/v1/agent-runs',
-    mount: () => mountWithState(RunsPage, {}, options),
+    mount: () => mountWithState(RunsPage),
     row: (id: string) => ({ ...owned, id })
   },
   {
     name: 'tasks',
     path: '/api/v1/a2a-tasks',
-    mount: () => mountWithState(TasksPage, {}, options),
+    mount: () => mountWithState(TasksPage),
     row: (id: string) => ({ ...owned, id, state: 'completed' })
   },
   {
     name: 'investigations',
     path: '/api/v1/investigations',
-    mount: () => mountWithState(InvestigationsPage, {}, options),
+    mount: () => mountWithState(InvestigationsPage),
     row: (id: string) => ({ ...owned, id, summary: id })
   },
   {
     name: 'delegations',
     path: '/api/v1/agent-delegations',
-    mount: () => mountWithState(DelegationsPage, {}, options),
+    mount: () => mountWithState(DelegationsPage),
     row: (id: string) => ({
       ...owned,
       id,
@@ -52,7 +51,7 @@ const filteredLists = [
   {
     name: 'tool calls',
     path: '/api/v1/mcp-tool-calls',
-    mount: () => mountWithState(ToolCallsPage, {}, options),
+    mount: () => mountWithState(ToolCallsPage),
     row: (id: string) => ({
       ...owned,
       ...amounts,
@@ -67,7 +66,7 @@ const filteredLists = [
   {
     name: 'provisional exposure',
     path: '/api/v1/execution-debits',
-    mount: () => mountWithState(ExposurePage, {}, options),
+    mount: () => mountWithState(ExposurePage),
     row: (id: string) => ({ ...owned, ...amounts, id, state: 'provisional' })
   }
 ];
@@ -77,7 +76,7 @@ const lists = [
   {
     name: 'run spans',
     path: '/api/v1/agent-runs/run/spans',
-    mount: () => mountWithState(RunDetailPage, { runID: 'run' }, options),
+    mount: () => mountWithState(RunDetailPage, { runID: 'run' }),
     row: (id: string) => ({
       id,
       trace_id: id,

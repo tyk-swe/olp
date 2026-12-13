@@ -5,9 +5,7 @@ package integration_test
 import (
 	"context"
 	"encoding/json"
-	"flag"
 	"net/http"
-	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -20,10 +18,9 @@ import (
 	"github.com/tyk-swe/olp/internal/limits/ledger"
 	"github.com/tyk-swe/olp/internal/routing"
 	"github.com/tyk-swe/olp/tests/harness"
+	"github.com/tyk-swe/olp/tests/harness/golden"
 	"github.com/tyk-swe/olp/tests/harness/money"
 )
-
-var updateMoney = flag.Bool("update", false, "rewrite the stored resource money golden file")
 
 type moneyAttempt struct {
 	Class            string       `json:"class"`
@@ -171,68 +168,10 @@ func videoMoney(t *testing.T) []moneyStep {
 
 func TestStoredResourceMoneyGolden(t *testing.T) {
 	t.Parallel()
-	resources := []struct {
-		name string
-		run  func(*testing.T) []moneyStep
-	}{{"vector store", vectorStoreMoney}, {"video", videoMoney}}
-	recorded := make([][]moneyStep, len(resources))
-	t.Run("resources", func(t *testing.T) {
-		for index, resource := range resources {
-			t.Run(resource.name, func(t *testing.T) {
-				t.Parallel()
-				recorded[index] = resource.run(t)
-			})
-		}
+	golden.CheckIndented(t, filepath.Join("testdata", "money.golden.json"), []golden.Case{
+		{Name: "vector store", Run: func(t *testing.T) any { return vectorStoreMoney(t) }},
+		{Name: "video", Run: func(t *testing.T) any { return videoMoney(t) }},
 	})
-	if t.Failed() {
-		return
-	}
-	got := map[string][]moneyStep{}
-	for index, resource := range resources {
-		got[resource.name] = recorded[index]
-	}
-	raw, err := json.MarshalIndent(got, "", "  ")
-	if err != nil {
-		t.Fatal(err)
-	}
-	path := filepath.Join("testdata", "money.golden.json")
-	if *updateMoney {
-		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(path, append(raw, '\n'), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		return
-	}
-	stored, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var want map[string][]moneyStep
-	if err := json.Unmarshal(stored, &want); err != nil {
-		t.Fatal(err)
-	}
-	for name, steps := range got {
-		if len(steps) != len(want[name]) {
-			t.Errorf("%s recorded %d steps, want %d", name, len(steps), len(want[name]))
-			continue
-		}
-		for index, step := range steps {
-			if got, want := moneyLine(t, step), moneyLine(t, want[name][index]); got != want {
-				t.Errorf("%s, %s\n got %s\nwant %s", name, step.Step, got, want)
-			}
-		}
-	}
-}
-
-func moneyLine(t *testing.T, step moneyStep) string {
-	t.Helper()
-	raw, err := json.Marshal(step)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return string(raw)
 }
 
 func TestANativeDuplexSessionHoldsItsBoundsInTheDebitLedgerAndAFailedOneStaysUnresolved(t *testing.T) {

@@ -1,12 +1,10 @@
 package main
 
 import (
-	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -14,34 +12,20 @@ import (
 	"testing"
 )
 
-func TestManagementCLIProcess(t *testing.T) {
-	if len(os.Args) >= 3 && os.Args[2] == "--" {
-		os.Args = append(os.Args[:1], os.Args[3:]...)
-		main()
-		os.Exit(0)
+func managementCLIEnv(origin, tokenFile, format string) func(string) string {
+	env := map[string]string{
+		"OLP_MANAGEMENT_URL":        origin,
+		"OLP_MANAGEMENT_TOKEN_FILE": tokenFile,
+		"OLP_CLI_ERROR_FORMAT":      format,
 	}
-}
-
-func managementCLICommand(t *testing.T, origin, tokenFile, format string, args ...string) *exec.Cmd {
-	t.Helper()
-	command := exec.CommandContext(t.Context(), os.Args[0], append([]string{"-test.run=^TestManagementCLIProcess$", "--"}, args...)...)
-	command.Env = []string{"OLP_MANAGEMENT_URL=" + origin, "OLP_MANAGEMENT_TOKEN_FILE=" + tokenFile, "OLP_CLI_ERROR_FORMAT=" + format}
-	return command
+	return func(key string) string { return env[key] }
 }
 
 func runManagementCLI(t *testing.T, origin, tokenFile, format string, args ...string) (stdout, stderr string, status int) {
 	t.Helper()
-	command := managementCLICommand(t, origin, tokenFile, format, args...)
 	var out, errOut strings.Builder
-	command.Stdout, command.Stderr = &out, &errOut
-	if err := command.Run(); err != nil {
-		exit, ok := errors.AsType[*exec.ExitError](err)
-		if !ok {
-			t.Fatal(err)
-		}
-		return out.String(), errOut.String(), exit.ExitCode()
-	}
-	return out.String(), errOut.String(), 0
+	status = runCLI(t.Context(), args, managementCLIEnv(origin, tokenFile, format), &out, &errOut)
+	return out.String(), errOut.String(), status
 }
 
 func cliInputFile(t *testing.T, content string) string {
@@ -240,13 +224,9 @@ func TestManagementCLIStructuredErrorOnClosedStdout(t *testing.T) {
 	_ = reader.Close()
 	defer func() { _ = writer.Close() }()
 
-	command := managementCLICommand(t, server.URL, token, "json", "keys", "list")
-	command.Stdout = writer
 	var stderr strings.Builder
-	command.Stderr = &stderr
-	err = command.Run()
-	exit, ok := errors.AsType[*exec.ExitError](err)
-	if !ok || exit.ExitCode() != 1 || stderr.String() != "{\"kind\":\"local\"}\n" {
-		t.Fatalf("execution error=%v, stderr=%q; want exit=1 and one local error", err, stderr.String())
+	exit := runCLI(t.Context(), []string{"keys", "list"}, managementCLIEnv(server.URL, token, "json"), writer, &stderr)
+	if exit != 1 || stderr.String() != "{\"kind\":\"local\"}\n" {
+		t.Fatalf("exit=%d, stderr=%q; want exit=1 and one local error", exit, stderr.String())
 	}
 }

@@ -5,9 +5,7 @@ import { mountState } from '#test/mount.js';
 import { useServiceCapabilities } from './serviceCapabilities.svelte';
 
 function capabilities() {
-  return mountState(() => useServiceCapabilities(), {
-    configureClient: (client) => client.setDefaultOptions({ queries: { retry: false } })
-  }).value;
+  return mountState(() => useServiceCapabilities()).value;
 }
 
 describe('service capabilities', () => {
