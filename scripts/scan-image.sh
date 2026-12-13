@@ -5,7 +5,7 @@ reports=${2:?set a report directory}
 [[ $image == *@sha256:* ]] || { echo 'Image scan requires a digest.' >&2; exit 2; }
 mkdir -p "$reports"
 reports=$(cd "$reports" && pwd)
-scanner=aquasec/trivy@sha256:62b1e65e8869bc4b4c6aa4fa2b21595256c7c2f6018a9d9ad61caf87187c1969
+scanner=aquasec/trivy@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
 args=(--rm -v /var/run/docker.sock:/var/run/docker.sock
   --mount "type=bind,src=$reports,dst=/reports")
 container=

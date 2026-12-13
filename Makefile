@@ -4,7 +4,7 @@ SHELL := bash
 VERSION := $(shell node -p "require('./package.json').version")
 LDFLAGS = -X main.Version=$(VERSION)
 
-AIR_VERSION := v1.67.4
+AIR_VERSION := v1.67.5
 SIGNED_DOCUMENTS = internal/providers/catalog/catalog.json internal/plugins/index/index.json
 GOFMT_PATHS = \
 	cmd guardrails inference internal management plugin \

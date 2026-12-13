@@ -76,7 +76,7 @@ it('requires an HTTPS trace URL with the trace ID placeholder before saving', as
     },
     ['read', 'settings']
   );
-  const { target } = mountWithState(SettingsPage, { view: 'general' as const });
+  const { target } = mountWithState(SettingsPage, { view: 'general' as const }, { attach: true });
   const input = () => target.querySelector<HTMLInputElement>('input[id="setting-trace_url_template"]');
   await eventually(() => expect(input()).toBeTruthy());
   const field = input()!;

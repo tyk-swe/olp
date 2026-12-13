@@ -2,7 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-golangci_version=v2.15.0
+golangci_version=v2.16.0
 lint_bin=".local/bin/golangci-lint-$golangci_version"
 if [[ ! -x $lint_bin ]]; then
   mkdir -p .local/bin

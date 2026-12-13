@@ -7,13 +7,13 @@
     "node": ">=22.22.2",
     "pnpm": ">=10.26.0"
   },
-  "packageManager": "pnpm@12.23.0",
+  "packageManager": "pnpm@12.29.0",
   "scripts": {
     "api": "make api",
     "dev": "make dev",
     "check": "make check"
   },
   "devDependencies": {
-    "@redocly/cli": "^2.84.0"
+    "@redocly/cli": "^2.91.0"
   }
 }
