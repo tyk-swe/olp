@@ -1,6 +1,6 @@
 # Qualification
 
-Pre-merge validation runs the unit, integration and end-to-end tiers in
+For code changes, pre-merge validation runs the unit, integration and end-to-end tiers in
 [testing](../../tests/README.md) plus formatting, vet, lint, type checks,
 contract generation and a full build. Release qualification builds the
 candidate image and runs the image mode and service smokes, the vulnerability
@@ -186,8 +186,9 @@ configuration promotion journeys, plus provider lifecycle, billing imports,
 capture policy expiry, code accounts and budgets, route fixture comparisons,
 identity writes, key overlap and pause, and SCIM provisioning. The browser
 end-to-end tier also covers first-run setup, provider activation, route
-publishing, sign-in, bookmarks, branding, API keys, usage, unary and streamed
-playground requests and keyword guardrails. Other operator workflows against
+publishing, sign-in, bookmarks, branding, API keys, usage, touch and keyboard
+inspection of hourly traffic on Overview, unary and streamed playground
+requests and keyword guardrails. Other operator workflows against
 real services have no automated coverage.
 
 ## Code-mode qualification
@@ -199,14 +200,19 @@ PostgreSQL and Valkey containers, and runs `tests/qualification` behind the
 outside the three tiers in [testing](../../tests/README.md), so pre-merge test
 runs do not execute this suite.
 
-Each lane seeds one subscription code account, publishes a code route onto it
-and drives one client journey end to end over HTTP against the real binary.
-Codex uses `responses` through the `codex` adapter, Claude Code uses
-`v1/messages` through the `zai_coding` coding-plan adapter, and OpenCode uses
-`v1/chat/completions` through `opencode_go`. The driver runs each installed
-client in isolation. The account, its credential and grant, and its plugin
-provider are seeded directly in the database because grant enrollment needs a
-real vendor account. The frozen connection keeps the adapter's own vendor
+Each [fixture lane](../../tests/qualification/lanes_test.go) seeds one
+subscription account, publishes a code route and drives an installed client
+over HTTP against the real binary.
+
+| Client | Ingress under `/code/{slug}/` | Native fixture | Translated fixture |
+| --- | --- | --- | --- |
+| Codex CLI | `responses` | Codex | GLM Coding Plan, including a tool loop |
+| Claude Code | `v1/messages` | GLM Coding Plan | Codex, including a tool loop |
+| OpenCode | `v1/chat/completions` | OpenCode Go | Codex |
+
+The driver runs each installed client in isolation. It seeds the account,
+credential, grant and plugin provider in the database so the fixture run
+needs no live vendor account. The frozen connection keeps the adapter's own vendor
 address, as production requires. Its network options route through a fixture
 CONNECT proxy that terminates TLS for the vendor hostnames under a test CA and
 serves the scripted vendor, which pins the upstream paths and credential headers
@@ -245,10 +251,16 @@ OpenAI SDK for
 and
 [output messages](https://github.com/openai/openai-python/blob/main/src/openai/types/responses/response_output_message.py).
 
-The release workflow installs the pinned Codex, Claude Code and OpenCode clients
-with that script and runs `make qualify-code` as a gate on promotion. Fleet
-process suites still do not run. Generated client configuration and protocol
-translation keep partial signal through the unit tests. Behavior against real
+To reproduce the release fixture gate on Linux amd64, run these commands
+from the repository root. The Make target expects the clients on `PATH`.
+
+```sh
+./scripts/qualification-clients.sh "$PWD/.local/qualification-clients"
+PATH="$PWD/.local/qualification-clients:$PATH" make qualify-code
+```
+
+The fixture journeys exercise the combinations above. Unit tests also cover
+generated configuration and translation without launching the clients. Behavior against real
 subscription services is covered only by the live lanes below, and only where a
 lane has actually run green.
 
@@ -336,7 +348,7 @@ missing live run blocks the release. When the variable is unset, that release
 job is skipped and claims remain fixture-scoped until a green live run is
 recorded.
 
-### Latest official clients
+### Client versions and evidence
 
 The fixture lanes execute each installed official client and record its version
 against scripted upstreams. The live lanes record client versions through the
@@ -344,7 +356,9 @@ same sandboxed version probe, so the live gate has the same Bubblewrap and
 native executable prerequisites, and no client process can read the live account
 secrets. The live lanes send the live requests through protocol fixtures, so
 they do not qualify the client program itself against a real account. Client
-version pins in user documentation describe configuration written against those
-clients rather than a live qualification result. Requalifying a client against a real account still means running it by hand
+versions in the [fixture manifest](../../tests/qualification/clients/package.json)
+identify the pinned packages. The generated configuration reports
+`client_version` as `latest`. Use the run record for the version that actually
+executed. Requalifying a client against a real account means running it by hand
 against a local gateway and recording the client version, platform, adapter,
 profile, model, protocol and transport with the result.

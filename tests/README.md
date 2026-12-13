@@ -15,7 +15,15 @@ belongs in the cheapest tier that can catch the failure it guards against.
 end-to-end suites, and `make test` runs every tier with the cheapest first.
 `make check` runs contract freshness, indexed plugin digests, Go formatting, vet
 and lint, console formatting, types and lint, then the unit tier. CI runs each
-suite as its own job, named after its make target.
+suite as its own job when the [CI path filter](../.github/workflows/ci.yml)
+selects code changes. Markdown-only changes skip those jobs. The final
+`ci-gate` accepts jobs that succeeded or were skipped.
+
+The service-backed targets start PostgreSQL 19 and Valkey with the
+[development](../deploy/compose.dev.yaml) and [test](../deploy/compose.test.yaml)
+Compose files. `make test` shares one disposable stack across integration and
+end-to-end runs. The browser journeys use a separate database. The standalone
+targets start their own stack.
 
 `make check-contracts` generates temporary outputs and compares all tracked
 management, guardrail and inference artifacts, including the combined
@@ -47,8 +55,8 @@ tests need the generated API types. `make test-unit-console` creates them, and
 `pnpm --dir console api:generate` does the same before a direct Vitest run.
 
 A Go unit test is a `_test.go` file beside the code it covers, named for that
-file or for the behavior, in `cmd/`, `plugin/`, `tests/harness`, or an
-`internal/` package.
+file or for the behavior. This includes public packages such as `management/`
+and `plugin/` as well as `cmd/`, `tests/harness/` and `internal/`.
 
 In the console, a pure logic test is `*.test.ts` and runs in the Node `unit`
 project, and a reactive Svelte component test is `*.svelte.test.ts` and runs in
@@ -112,7 +120,8 @@ signed-in session. It lives in `setup.ts`, and every other journey goes in a
 that session, except the sign-in, bookmark, and installation branding journeys
 in `sign-in.spec.ts`, which start from a fresh browser. The branding journey
 restores the original branding afterward, because the journeys share one
-installation. Journeys build their state through the console and never seed it
+installation. `overview.spec.ts` checks that touch and keyboard navigation
+select the same hour in the traffic chart. Journeys build their state through the console and never seed it
 through the API, so the screens a new operator meets first are the ones under
 test.
 
@@ -125,8 +134,10 @@ A failed journey leaves a trace under `console/test-results`, and CI uploads it.
 ## Qualification lanes
 
 `make qualify-code` and `make qualify-code-live` are further test targets.
-They run `tests/qualification` in disposable Docker containers as release
-gates rather than pre-merge validation. `make qualify-code` runs behind the
+They run `tests/qualification` against disposable PostgreSQL and Valkey
+containers outside the three pre-merge tiers. Install the
+[pinned clients](../docs/develop/qualification.md#code-mode-qualification)
+and put them on `PATH` before running either target. `make qualify-code` runs behind the
 `qualification` build tag through `scripts/qualification.sh`.
 `make qualify-code-live` runs behind the `qualification` and
 `qualificationlive` build tags through `scripts/qualification-live.sh` and
@@ -242,6 +253,10 @@ to check a populated database with both binaries. Exercise split modes and
 `all`, a replay of a prior management write, an existing key and a new release.
 
 ## Retained fixtures
+
+The [recorded client requests](fixtures/clients/README.md) replay in the
+protocol unit tests. They exercise the codec against the fixture vendor
+without installing a coding client or reaching a live provider.
 
 The language-neutral corpus under `tests/fixtures` (embedded via
 `tests/fixtures/fixtures.go` and `tests/fixtures/fidelity/fixtures.go`) stays as

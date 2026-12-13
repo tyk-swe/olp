@@ -1,6 +1,6 @@
 # Client compatibility
 
-Every client needs three settings: the base URL of the surface it speaks (`/v1` for OpenAI, `/anthropic` for Anthropic, `/gemini` for Gemini, `/bedrock` for AWS Bedrock SDK ingress), an OLP API key with `inference` scope, and a published route slug as the model name. Use a `transformed` route when translating between dialects, or a `strict` route to preserve native invocation.
+For ordinary inference, give the client the base URL of its surface (`/v1` for OpenAI, `/anthropic` for Anthropic, `/gemini` for Gemini or `/bedrock` for AWS Bedrock SDK ingress), an OLP API key with `inference` scope and the published route slug as the model name. Use a `transformed` route when translating between dialects, or a `strict` route to preserve native invocation.
 
 Generate mounted-key shell, JavaScript, Python, or Go setup with [`olp client-env`](../operate/automation.md#configure-qualified-clients). For subscription-backed coding routes (`/code/{slug}`), see [Code mode](code-mode.md#client-configuration).
 
@@ -15,12 +15,22 @@ Compatibility outside the [code-mode fixture lanes](../develop/qualification.md#
 | Gemini CLI | `/gemini` | `gemini-cli` | Select `gemini-api-key` auth in `~/.gemini/settings.json`; define a custom model alias for transformed Chat targets |
 | OpenAI Agents SDK | `/v1` | `openai-agents` | Set `tracingDisabled: true`, `store: false` on strict routes, and `strict: false` on tools for cross-vendor routes |
 | Vercel AI SDK | `/v1`, `/anthropic/v1`, `/gemini/v1beta` | `vercel` | Anthropic and Google providers expect versioned base URLs; use `olp.chat()` for Chat Completions |
-| LangChain | `/v1`, `/anthropic`, `/gemini` | `langchain` | Set `maxRetries` explicitly (defaults to 6); name Gemini routes after a multimodal model the installed client recognizes |
-| LlamaIndex.TS | `/v1`, `/anthropic`, `/gemini` | `llamaindex` | Set `maxRetries` explicitly (defaults to 10); Anthropic needs `AnthropicSession`; `OpenAIResponses` is unary-only |
+| LangChain | `/v1`, `/anthropic`, `/gemini` | `langchain` | Set `maxRetries` explicitly and choose a route name the installed client recognizes for multimodal inputs |
+| LlamaIndex.TS | `/v1`, `/anthropic`, `/gemini` | `llamaindex` | For existing integrations. Use `AnthropicSession` for Anthropic and check model support in the installed package |
 | Official Go SDKs | `/v1`, `/anthropic`, `/gemini` | `openai`, `anthropic`, `gemini` (`--format go`) | OpenAI Go requires HTTPS (or `option.WithUnsafeAllowHTTP()` on loopback) |
 | AWS Bedrock SDK | `/bedrock` | (none) | Send `X-OLP-API-Key` or non-SigV4 Bearer; pass route slug as `ModelId` |
 
 ## Client configurations
+
+Most examples use the `assistant` route for generation. Replace the sample
+origin and route names with yours, and load the [gateway key](../getting-started.md#create-an-api-key)
+as `OLP_API_KEY`. Embedding calls need a route certified for `embeddings`.
+A model name recognized by a framework must also be a published route slug.
+
+If one client succeeds and another sees no eligible provider for the same
+slug, check the model's [certified surfaces and modes](../getting-started.md#connect-another-client).
+A streaming Messages call and a unary Responses call require different
+capabilities even when both translate to the same upstream.
 
 ### Claude Code
 
@@ -28,7 +38,7 @@ OLP forwards `Anthropic-Beta` and its paired request fields unchanged on strict 
 
 ```sh
 export ANTHROPIC_BASE_URL=https://olp.example.com/anthropic
-export ANTHROPIC_API_KEY=olp_...              # or ANTHROPIC_AUTH_TOKEN
+export ANTHROPIC_API_KEY="$OLP_API_KEY"
 export ANTHROPIC_DEFAULT_HAIKU_MODEL=assistant ANTHROPIC_SMALL_FAST_MODEL=assistant
 export CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1
 claude -p "Hello" --model assistant
@@ -57,7 +67,6 @@ wire_api = "responses"
 ```
 
 ```sh
-export OLP_API_KEY=olp_...
 codex exec "Hello"
 ```
 
@@ -76,7 +85,7 @@ Merge `gemini-api-key` auth into `~/.gemini/settings.json` (required in headless
 
 ```sh
 export GOOGLE_GEMINI_BASE_URL=https://olp.example.com/gemini
-export GEMINI_API_KEY=olp_...
+export GEMINI_API_KEY="$OLP_API_KEY"
 gemini --skip-trust --model assistant -p "Hello"
 ```
 
@@ -87,11 +96,12 @@ The [recorded fixtures](../../tests/fixtures/clients/) cover headless greeting a
 ```javascript
 import { Agent, OpenAIProvider, Runner } from '@openai/agents';
 
+const apiKey = process.env.OLP_API_KEY;
 const runner = new Runner({
   modelProvider: new OpenAIProvider({ apiKey, baseURL: 'https://olp.example.com/v1', useResponses: true }),
   tracingDisabled: true
 });
-const agent = new Agent({ name: 'Assistant', model: 'assistant', modelSettings: { store: false } });
+const agent = new Agent({ name: 'Assistant', model: 'assistant', modelSettings: { store: false, maxTokens: 1024 } });
 ```
 
 Set `useResponses: false` for Chat Completions. On cross-vendor routes to Anthropic or Gemini, declare function tools with `strict: false` and supply `modelSettings.maxTokens` (or a provider `max_tokens` default) for Anthropic.
@@ -104,25 +114,33 @@ import { createGoogleGenerativeAI } from '@ai-sdk/google';
 import { createOpenAI } from '@ai-sdk/openai';
 import { generateText } from 'ai';
 
-const olp = createOpenAI({ apiKey: process.env.OLP_API_KEY, baseURL: 'https://olp.example.com/v1' });
+const apiKey = process.env.OLP_API_KEY;
+const olp = createOpenAI({ apiKey, baseURL: 'https://olp.example.com/v1' });
 const claude = createAnthropic({ apiKey, baseURL: 'https://olp.example.com/anthropic/v1' });
 const gemini = createGoogleGenerativeAI({ apiKey, baseURL: 'https://olp.example.com/gemini/v1beta' });
-const { text } = await generateText({ model: olp.chat('assistant'), prompt: 'Hello' });
+const { text } = await generateText({ model: olp.chat('assistant'), prompt: 'Hello', maxRetries: 0 });
+console.log(text);
 ```
 
 Calling `olp('assistant')` selects Responses while `olp.chat('assistant')` selects Chat Completions. Anthropic structured output forces a tool call with parallel tool use disabled, which Gemini targets refuse.
 
 ### LangChain
 
+The OLP generator uses `@langchain/google-genai` for Gemini.
+[LangChain's integration guide](https://docs.langchain.com/oss/javascript/integrations/chat/google_generative_ai)
+recommends `ChatGoogle` for new projects. If switching packages, verify the
+base URL and authentication against your gateway before sending real traffic.
+
 ```javascript
 import { ChatAnthropic } from '@langchain/anthropic';
 import { ChatGoogleGenerativeAI, GoogleGenerativeAIEmbeddings } from '@langchain/google-genai';
 import { ChatOpenAI, OpenAIEmbeddings } from '@langchain/openai';
 
+const apiKey = process.env.OLP_API_KEY;
 new ChatOpenAI({ model: 'assistant', apiKey, maxRetries: 0, configuration: { baseURL: 'https://olp.example.com/v1' } });
-new ChatAnthropic({ model: 'assistant', apiKey, maxRetries: 0, anthropicApiUrl: 'https://olp.example.com/anthropic' });
-new ChatGoogleGenerativeAI({ model: 'gemini-3.8-flash', apiKey, maxRetries: 0, baseUrl: 'https://olp.example.com/gemini' });
-new OpenAIEmbeddings({ model: 'assistant', apiKey, configuration: { baseURL: 'https://olp.example.com/v1' } });
+new ChatAnthropic({ model: 'assistant', apiKey, maxTokens: 1024, maxRetries: 0, anthropicApiUrl: 'https://olp.example.com/anthropic' });
+new ChatGoogleGenerativeAI({ model: 'assistant', apiKey, maxRetries: 0, baseUrl: 'https://olp.example.com/gemini' });
+new OpenAIEmbeddings({ model: 'embeddings', apiKey, maxRetries: 0, configuration: { baseURL: 'https://olp.example.com/v1' } });
 new GoogleGenerativeAIEmbeddings({ model: 'gemini-embeddings', apiKey, baseUrl: 'https://olp.example.com/gemini' });
 ```
 
@@ -130,15 +148,21 @@ Pass `useResponsesApi: true` on `ChatOpenAI` for Responses. For multimodal input
 
 ### LlamaIndex.TS
 
+The [upstream TypeScript repository](https://github.com/run-llama/LlamaIndexTS)
+is archived. OLP still generates constructor examples for existing
+installations. Check the package versions in the application before using
+the following imports.
+
 ```javascript
 import { Anthropic, AnthropicSession } from '@llamaindex/anthropic';
 import { Gemini, GeminiEmbedding } from '@llamaindex/google';
 import { OpenAI, OpenAIEmbedding } from '@llamaindex/openai';
 
+const apiKey = process.env.OLP_API_KEY;
 new OpenAI({ model: 'assistant', apiKey, maxRetries: 0, baseURL: 'https://olp.example.com/v1' });
-new Anthropic({ model: 'claude-sonnet-5-5', maxRetries: 0, session: new AnthropicSession({ apiKey, baseURL: 'https://olp.example.com/anthropic' }) });
-new Gemini({ model: 'gemini-3.8-flash', apiKey, maxRetries: 0, httpOptions: { baseUrl: 'https://olp.example.com/gemini' } });
-new OpenAIEmbedding({ model: 'assistant', apiKey, baseURL: 'https://olp.example.com/v1' });
+new Anthropic({ model: 'claude-sonnet-5-5', maxTokens: 1024, session: new AnthropicSession({ apiKey, maxRetries: 0, baseURL: 'https://olp.example.com/anthropic' }) });
+new Gemini({ model: 'assistant', apiKey, maxRetries: 0, httpOptions: { baseUrl: 'https://olp.example.com/gemini' } });
+new OpenAIEmbedding({ model: 'embeddings', apiKey, baseURL: 'https://olp.example.com/v1' });
 new GeminiEmbedding({ model: 'gemini-embeddings', apiKey, httpOptions: { baseUrl: 'https://olp.example.com/gemini' } });
 ```
 
@@ -174,7 +198,7 @@ Incoming SigV4 is ignored and stripped before re-signing with the provider's AWS
 
 ## Client-facing gateway rules
 
-- **Route slugs and state**: `model` is always the published route slug. Retained state (`store`, `previous_response_id`, files, batches, managed agents) requires key policy `allow_provider_state`; translated Responses routes refuse `store`.
+- On ordinary generation routes, `model` is the published slug. For translated Responses requests, send `store: false`. Storing a response, continuing with `previous_response_id` or using a provider-owned resource requires a compatible target and [provider-state access](compatibility.md#provider-retained-state-and-batches). [Code mode](code-mode.md#client-configuration) takes the route in the URL and a published model or alias in the body.
 - **Headers and cooldowns**: Every response carries `X-Request-Id` (plus matching `Request-Id` on Anthropic). Repeated `Anthropic-Beta` headers fold together; repeated `Anthropic-Version` headers refuse. An upstream `429` cools the credential slot for `Retry-After` (default 10s), returning `503` if no other slot is eligible.
 - **Translation rules**: See [Compatibility](compatibility.md#what-translation-drops-or-refuses) for strict tools, reasoning, `topK`, `max_tokens`, `safetySettings`, and media mappings, and [Providers](providers.md) for operation defaults.
 

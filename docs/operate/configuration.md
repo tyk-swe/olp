@@ -27,9 +27,9 @@ Credential secrets use mounted files. Database and Valkey URLs can be supplied i
 | `OLP_CACHE_VALKEY_TLS_CA_FILE` | unset | PEM trust roots for response-cache Valkey TLS. Requires `OLP_CACHE_VALKEY_URL` with a `rediss://` URL. |
 | `OLP_LISTEN_ADDR` | `127.0.0.1:8080` | Public listener address and port. Containers override this to `0.0.0.0:8080`. |
 | `OLP_OBSERVABILITY_LISTEN_ADDR` | `127.0.0.1:9090` | Private health and metrics listener address and port. |
-| `OLP_OTLP_TRACES_ENDPOINT` | unset | Complete HTTP or HTTPS OTLP traces endpoint. Leaving it unset disables tracing. |
+| `OLP_OTLP_TRACES_ENDPOINT` | unset | Complete HTTP or HTTPS endpoint for outbound trace export. Leaving it unset disables local tracing. [Inbound OTLP batches](observability.md#inbound-otlp-trace-ingestion) use separate key permissions. |
 | `OLP_OTLP_HEADERS_FILE` | unset | Mounted JSON object of additional OTLP exporter headers, read only when tracing is enabled. |
-| `OLP_TRACE_SAMPLE_RATIO` | `1.0` | Sampling ratio from `0.0` through `1.0` for locally rooted traces. |
+| `OLP_TRACE_SAMPLE_RATIO` | `1.0` | Finite sampling ratio from `0.0` through `1.0` for locally rooted traces. Startup rejects `NaN` and out-of-range values. |
 | `OLP_TRACE_KEEP_ERRORS` | `false` | Retain locally rooted traces ending in a request error even when ratio sampling skips them. |
 | `OLP_TRACE_KEEP_SLOWER_THAN` | `0s` | Retain locally rooted traces exceeding this duration. Zero disables the duration check. |
 | `OLP_TRACE_PROPAGATE_UPSTREAM` | `true` | Injects the current W3C trace context into provider attempts. |
@@ -132,7 +132,11 @@ Compose generates these files on first start as described in [Getting Started](.
 
 ## Compose-only variables
 
-Compose reads `OLP_IMAGE`, defaulting to the versioned release image used by the quick start, and `OLP_HOST_PORT`, which also determines the default `OLP_PUBLIC_ORIGIN`. These settings configure the Compose wrapper rather than the OLP binary. Compose supplies the generated password for its bundled database URL, while a custom `OLP_DATABASE_URL` provides its own credentials such as a `passfile` query parameter referencing a mounted PostgreSQL password file. The tracing overlay `deploy/compose.tracing.yaml` reads `OLP_TRACE_SAMPLE_RATIO`, `OLP_TRACE_KEEP_ERRORS`, `OLP_TRACE_KEEP_SLOWER_THAN`, `OLP_TRACE_PROPAGATE_UPSTREAM`, and `OLP_TRACE_ACCEPT_INBOUND` from `.env`, and leaving them empty preserves the binary defaults.
+The base [Compose file](../../deploy/compose.yaml) uses `OLP_IMAGE` to override its versioned image. The [quickstart build overlay](../../deploy/compose.build.yaml) selects `openllmproxy:dev` instead. `OLP_HOST_PORT` sets the published port and determines the default `OLP_PUBLIC_ORIGIN`. The server itself reads neither `OLP_IMAGE` nor `OLP_HOST_PORT`.
+
+Only variables referenced in the selected Compose files reach the containers. With a root `.env`, use `docker compose --env-file .env -f deploy/compose.yaml config --services` to check the selected services without printing their environment.
+
+Compose supplies the generated password for its bundled database URL, while a custom `OLP_DATABASE_URL` provides its own credentials such as a `passfile` query parameter referencing a mounted PostgreSQL password file. The tracing overlay `deploy/compose.tracing.yaml` reads `OLP_TRACE_SAMPLE_RATIO`, `OLP_TRACE_KEEP_ERRORS`, `OLP_TRACE_KEEP_SLOWER_THAN`, `OLP_TRACE_PROPAGATE_UPSTREAM`, and `OLP_TRACE_ACCEPT_INBOUND` from `.env`, and leaving them empty preserves the binary defaults.
 
 ## OpenAI-compatible provider presets
 
@@ -207,7 +211,7 @@ Selecting a preset does not certify a provider or model. Creation and edits stil
 
 OLP validates the JSON, media, and inline-media caps together at startup. An inline media item must fit inside the inline total, both stay within 64 MiB, and `OLP_HTTP_MAX_MEDIA_BODY_BYTES` must not exceed half of `OLP_MEDIA_SPOOL_CAPACITY_BYTES`. Multipart admission reserves half of the spool for untrusted parsers, so a larger media cap would make every multipart request return HTTP 503. Raise `OLP_MEDIA_SPOOL_CAPACITY_BYTES` and its backing volume before raising `OLP_HTTP_MAX_MEDIA_BODY_BYTES`. Header count and size caps remain fixed.
 
-Multipart upload admission reserves `min(OLP_HTTP_MAX_MEDIA_BODY_BYTES, maxFileBytes * maxFiles)` from the spool budget before parsing (`internal/gateway/pinned/file_multipart.go`), bounded by fixed per-file upload limits on each endpoint.
+[Multipart upload admission](../../internal/gateway/surface/resourcehttp/file_multipart.go) reserves `min(OLP_HTTP_MAX_MEDIA_BODY_BYTES, maxFileBytes * maxFiles)` from the spool budget before parsing. The parser sets a 60-second read deadline. Each endpoint also limits file sizes and counts.
 
 | Endpoint | Per-file limit and max files | Reservation formula |
 | --- | --- | --- |

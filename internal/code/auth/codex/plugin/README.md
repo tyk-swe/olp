@@ -80,13 +80,13 @@ configuration:
 }
 ```
 
-Use the provider grant-enrollment API, including its `If-Match`, idempotency
-and CSRF requirements:
+Use the [provider grant-enrollment API](../../../../../docs/use/plugins.md#grant-enrollment)
+with the current provider draft ETag in `If-Match` on the start request.
 
-1. Call `POST /api/v1/providers/{id}/grant-enrollments`.
+1. Call `POST /api/v1/providers/{provider_id}/grant-enrollments`.
 2. Display the returned upstream device verification URL and one-time user code
    so the user approves it at OpenAI without pasting a raw token into OLP.
-3. Call `POST /api/v1/providers/{id}/grant-enrollments/{enrollment_id}/poll` at
+3. Call `POST /api/v1/providers/{provider_id}/grant-enrollments/{enrollment_id}/poll` at
    the returned interval. Completion returns the credential ID and stable
    principal.
 4. Create the code account with that credential using the code-account API. Its
@@ -123,26 +123,15 @@ Stop using the original local credentials after import.
 `client.Generate` in `internal/code/client` returns the shared
 `code.ClientConfiguration`. The gateway URL must be HTTPS (loopback HTTP is
 permitted for development), and OLP preserves its path prefix and appends
-`/code/{published-slug}`. Native models come from the publication, never
-guessed model inventory, and an empty model selects the first published model.
+`/code/{published-slug}`. The model defaults to the first one the
+published route offers this client.
 
-Use the OLP CLI to manage `$CODEX_HOME/config.toml` (defaulting to
-`$HOME/.codex/config.toml`) without hand-merging TOML:
-
-```sh
-olp code-setup preview --route "$ROUTE_ID" --gateway-url "$GATEWAY_URL"
-olp code-setup apply --route "$ROUTE_ID" --gateway-url "$GATEWAY_URL" --revision "$REVISION_ID"
-olp code-setup status
-olp code-setup detach
-```
-
-Alternatively, merge the returned TOML fragment into `$CODEX_HOME/config.toml`,
-set `OLP_API_KEY` to the developer's authorized OLP inference key, and run
-Codex. The client needs neither an OpenAI login nor upstream credentials. The
-generated provider uses Responses and supports WebSockets for subscription
-models, retaining Codex's default client retries. Regenerate the configuration
-when changing models so the native model and `X-OLP-Code-Model` selection hint
-agree.
+Use [`olp code-setup`](../../../../../docs/operate/automation.md#codex-setup-for-code-mode)
+to preview and apply the settings, or follow the [manual TOML instructions](../../../../../docs/use/code-mode.md#codex-cli).
+Set `OLP_API_KEY` to the developer's authorized OLP inference key. The
+generated provider enables WebSockets only when the selected model offers
+that transport on `responses`. Translated targets use HTTP. Regenerate the
+configuration after changing models to keep `X-OLP-Code-Model` in sync.
 
 By default OLP forwards each inference once. When a published route sets
 `initial_recovery_attempts` to 1 or 2, OLP permits that many bounded recovery
@@ -201,13 +190,12 @@ to another principal.
 
 ## Qualification limits
 
-The fixture qualification gate (`make qualify-code`) installs the
-lockfile-pinned Codex CLI (`@openai/codex@0.172.0` from
-`tests/qualification/clients/package.json`) through
-`scripts/qualification-clients.sh` and runs one HTTP `responses` journey
-against a scripted vendor proxy. The `client-config` API response still reports
-`"client_version": "latest"`, while qualification run records capture the exact
-executed binary version. Live Codex qualification uses `make qualify-code-live`
+The release workflow installs the [pinned clients](../../../../../tests/qualification/clients/package.json)
+with `scripts/qualification-clients.sh` before `make qualify-code`. The native
+Codex CLI journey uses HTTP `responses`. Translated journeys also run Claude
+Code and OpenCode against a scripted Codex upstream, and Codex CLI against
+a scripted GLM Coding Plan upstream. The client configuration reports
+`"client_version": "latest"`. The run record identifies the executed binary. Live Codex qualification uses `make qualify-code-live`
 with `OLP_LIVE_CODEX_AUTH_JSON` and `OLP_LIVE_CODEX_MODEL`.
 
 Fixture checks do not prove live subscription inference. The current

@@ -61,15 +61,31 @@ func init() { plugin.Register(acme{}) }
 func main() {}
 ```
 
-Build it as a WASI preview 1 reactor, which OLP initializes once per instance
-and then calls.
+### Build outside the repository
+
+Save the example as `main.go` in a new directory, or copy one of the
+[templates](#templates) there. Set `OLP_SOURCE` to the absolute path of
+the OLP checkout you plan to run. From the new directory, initialize a Go
+module once, choosing your own module path.
 
 ```sh
-GOOS=wasip1 GOARCH=wasm go build -buildmode=c-shared -o acme.wasm .
+go mod init example.org/gateway-plugin
+go mod edit -replace "github.com/tyk-swe/olp=${OLP_SOURCE:?}"
+go mod tidy
+```
+
+This local replacement uses the SDK in the selected checkout. Keep the local
+path out of published modules. Build a WASI preview 1 reactor with the
+checkout's Go toolchain.
+
+```sh
+GOOS=wasip1 GOARCH=wasm CGO_ENABLED=0 go build -trimpath -buildvcs=false -buildmode=c-shared -o plugin.wasm .
 ```
 
 A module built without `-buildmode=c-shared` is a WASI command, which OLP
-refuses. Install the result from the console's Plugins page.
+refuses. In **Plugins**, select `plugin.wasm` under **Upload a plugin module**
+and choose **Install plugin**. Review the declared origins before
+[approving a build](../use/plugins.md#reviewing-and-approving).
 
 ## Templates
 
@@ -86,9 +102,9 @@ compiling WebAssembly modules or running template tests.
 | [`signed-request`](../../plugin/templates/signed-request) | An HMAC signature of each request so the secret never travels | A static credential, the signing hook |
 | [`token-exchange`](../../plugin/templates/token-exchange) | Bearer tokens exchanged for an API key (RFC 8693, or an IAM service's variant) | A grant with a pasted secret, `Fetch` |
 
-Copy a template outside the repository, replace its upstream constants and
-names, and follow its README. Build with `-trimpath -buildvcs=false` so the
-module's digest is reproducible.
+Follow the template's README to adapt the upstream constants and names.
+Use the [same module setup and build command](#build-outside-the-repository)
+for each standalone plugin.
 
 ## The manifest
 
@@ -520,10 +536,15 @@ parameters.
 {"method": "manifest", "params": null}
 ```
 
-A response carries either a result or an error.
+A successful response wraps the result in one JSON document.
 
 ```json
 {"result": {"name": "acme", "version": "1.0.0", "origins": ["https://api.acme.example"], "profiles": [{"id": "acme-chat", "label": "Acme Chat Completions", "dialect": "openai-chat", "hosting": {"address": "https://api.acme.example/v1", "headers": {"Authorization": "Token {credential}"}}}]}}
+```
+
+A failed call returns an error in place of the result.
+
+```json
 {"error": {"code": "unknown_method", "message": "The plugin does not implement sign."}}
 ```
 

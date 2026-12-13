@@ -1,10 +1,16 @@
 # Billing fixtures
 
 These pages follow the documented response shapes of the OpenAI
-[organization costs](https://developers.openai.com/api/reference/resources/admin/subresources/organization/subresources/usage/methods/costs/)
+[organization costs](https://developers.openai.com/api/reference/resources/admin/subresources/organization/subresources/usage/methods/costs)
 endpoint and the Anthropic
-[cost report](https://platform.claude.com/docs/en/api/admin/cost_report/retrieve)
-endpoint. They are hand-built rather than captured from live accounts.
+[cost report](https://platform.claude.com/docs/en/api/beta/organization/cost_report/retrieve)
+endpoint. Both sets of fixtures are synthetic. Run the [pagination tests](../polling_test.go)
+from the repository root to verify the imported daily amounts without
+connecting to a billing account.
+
+```sh
+go test -count=1 -run '^Test(OpenAI|Anthropic)ReportReadsEveryPageIntoExactDailyLines$' ./internal/usage/billing/source
+```
 
 Each source has two pages linked by `has_more` and `next_page`. The pages hold
 an empty bucket, which records an invoiced zero for its day, and null line

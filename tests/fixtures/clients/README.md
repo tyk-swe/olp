@@ -8,6 +8,16 @@ HTTP ingress of a local gateway. The published transformed route
 parameter descriptions, workspace paths and identity values were replaced
 with invented text. Request fields, tool arguments and result flags were kept.
 
+Run the [protocol regression](../../../internal/domain/protocols/generation_test.go)
+from the repository root to replay the recorded requests. The original
+client versions above describe the capture. The [code-mode fixture
+lanes](../../../docs/develop/qualification.md#code-mode-qualification) run
+installed clients separately.
+
+```sh
+go test -count=1 -run '^TestRecordedClientRequestsAgainstCompatibleChat$' ./internal/domain/protocols
+```
+
 Claude Code ran with `MAX_THINKING_TOKENS=0` and sent the initial request and
 a second request containing a successful read and a failed one.
 

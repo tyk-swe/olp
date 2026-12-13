@@ -54,7 +54,13 @@ the cache, including `store` values other than `false`, `background`,
 `image_url`, `input_image`, `audio`, `input_audio`, `video`, `document`,
 `file`, `input_file`, `inlineData`, and `fileData`.
 
-Requests carrying reasoning state bypass lookup. A reply that carries private replay state is never stored, including when the state arrives late in a stream. Ordinary translated text replies remain eligible. Visibility settings and the Chat client contract are part of cache identity.
+Requests carrying [reasoning state](compatibility.md#reasoning-across-turns)
+bypass lookup. A reply that carries private replay state is never stored,
+including when the state arrives late in a stream. Ordinary translated text
+replies remain eligible. Visibility settings and the
+[Chat client contract](clients.md#stateless-chat-reasoning) are part of cache
+identity. A client opting into `chat-reasoning-v1` cannot reuse a response
+cached for a client without that contract.
 
 Authentication, request and concurrency admission, and input guardrails still
 apply on cached routes. By default a hit counts against request limits, while

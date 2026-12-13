@@ -15,7 +15,9 @@ of the key that reveals nothing of it.
 
 ## Adapt it
 
-1. Copy this directory outside the OLP repository and set its module path.
+1. Copy this directory outside the OLP repository. Follow the
+   [standalone module setup](../../../docs/develop/plugin-authoring.md#build-outside-the-repository)
+   to point the plugin at the SDK from your gateway checkout.
 2. Replace `api`, `tokenEndpoint`, `keysPage`, `subjectTokenType` and the
    manifest's `Origins` with your upstream's values. Some IAM services use their
    own grant type and field names instead of RFC 8693's, so follow their

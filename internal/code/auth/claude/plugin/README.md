@@ -67,7 +67,13 @@ organization. Changed identity and revoked refresh grants lapse authorization.
 The authorizer refuses expired, lapsed or revoked credentials before forwarding,
 including for already published routes.
 
-Use the route client-config operation with `client=claude-code`, then set the
+The native client uses Messages. Publishing the route with
+[`translation`](../../../../../docs/use/code-mode.md#cross-protocol-translation-and-identity-policies)
+also lets Codex CLI and OpenCode reach these models over HTTP. Translated
+turns can return signed thinking to the same account and model through the
+[shared replay contract](../../../../../docs/use/compatibility.md#reasoning-across-turns).
+
+For Claude Code, request `client=claude-code` from the client-config operation, then set the
 developer's `OLP_API_KEY`. Generated setup uses the gateway address and
 configured native models, never upstream tokens. Upstream requests target `https://api.anthropic.com/v1/messages`, and
 authorization supplies bearer `Authorization` plus the OAuth beta signal. The

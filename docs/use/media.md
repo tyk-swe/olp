@@ -23,8 +23,8 @@ Vertex AI, Bedrock, and Azure OpenAI offer no costless media proof, so certifica
 | [Stability AI](https://platform.stability.ai/docs/api-reference) | `image_generation`, `image_edit` | `stability` | `GET /v1/user/balance` |
 | [Recraft](https://www.recraft.ai/docs/api-reference/endpoints) | `image_generation` | `recraft` | `GET /v1/users/me` |
 | [Black Forest Labs](https://docs.bfl.ai/api_integration/integration_guidelines) | `image_generation` | `bfl`, polled | `GET /v1/credits` |
-| [Gemini API](https://ai.google.dev/gemini-api/docs/image-generation) | `image_generation`, `speech`, `transcription` | `gemini` | Model listing |
-| [Vertex AI](https://cloud.google.com/vertex-ai/generative-ai/docs/multimodal/image-generation) | `image_generation`, `speech`, `transcription` | `gemini` | Real call |
+| [Gemini API](https://aistudio.google.com/docs/image-generation) | `image_generation`, `speech`, `transcription` | `gemini` | Model listing |
+| [Vertex AI](https://docs.cloud.google.com/gemini/platform/models/capabilities/image-generation) | `image_generation`, `speech`, `transcription` | `gemini` | Real call |
 | [Amazon Polly](https://docs.aws.amazon.com/polly/latest/dg/API_SynthesizeSpeech.html), through Bedrock | `speech` | `polly` | Real call |
 
 ### xAI
@@ -65,7 +65,7 @@ Authenticates via `X-Key`, submits FLUX jobs, polls `polling_url` once per secon
 
 ### Gemini on the Gemini API and Vertex
 
-Serves `image_generation`, `speech`, and `transcription` via `generateContent` on `gemini` and `vertex_ai` (`adc`/`service_account`). Image models such as `gemini-3.1-flash-image` return one `b64_json` image, bill reported tokens, and return `content_filter` or `no_image` on refusal. Speech uses prebuilt voices (such as `Kore`) in `wav` or `pcm` at natural pace (`speed` refused). Transcription inlines `audio/*` bytes and returns `json` or `text` (refusing prompts, language hints, timestamps, chunking, known speakers, and streaming). Legacy `imagen-` prefixes route to `:predict`, though Google retired Imagen on Gemini API (2026-08-17) and Vertex AI (2026-06-30).
+Serves `image_generation`, `speech`, and `transcription` via `generateContent` on `gemini` and `vertex_ai` (`adc`/`service_account`). Certified image models return one `b64_json` image, bill reported tokens, and return `content_filter` or `no_image` on refusal. Speech uses prebuilt voices (such as `Kore`) in `wav` or `pcm` at natural pace (`speed` refused). Transcription inlines `audio/*` bytes and returns `json` or `text` (refusing prompts, language hints, timestamps, chunking, known speakers, and streaming). Legacy `imagen-` prefixes route to `:predict`, though Google retired Imagen on Gemini API (2026-08-17) and Vertex AI (2026-06-30).
 
 ### Amazon Polly
 
@@ -77,9 +77,27 @@ Bedrock connections serve `/v1/audio/speech` through `polly.{region}` (signed fo
 - **Google Cloud Text-to-Speech**: Covered by Gemini speech models; separate host and required voice-language field do not fit OpenAI speech.
 - **Retired video vendors**: Azure Sora (2026-10-15), Gemini Veo (2026-10-22), and Amazon Nova Reel (2026-09-30) reached end of life. Vertex Veo is declined due to ambiguous non-GCS byte retrieval and no deletion endpoint (Runway serves Veo 3.1).
 
+## Transcription output and usage
+
+For targets supporting subtitles, OLP uses the effective `response_format`,
+including a provider default. SRT returns `application/x-subrip`, VTT returns
+`text/vtt` and plain text returns `text/plain`, all with UTF-8 encoding.
+Verbose JSON preserves an explicitly empty `segments` array.
+
+[Metering](../operate/pricing.md#metering) uses token usage when supplied.
+Otherwise OLP reads the top-level `duration` and falls back to `usage.seconds`
+when `usage.type` is `duration`. Missing duration and token counts do not
+establish zero usage.
+
 ## Durable media jobs
 
 `POST /v1/videos` records a durable media job with an OLP UUID before dispatching upstream, pinning the runtime generation, provider revision, credential slot, credential version, and route fidelity (`strict` or `transformed`). Follow-up client calls (`GET /v1/videos`, `GET /v1/videos/{video_id}`, `/content`, `DELETE`) enforce API-key ownership and route directly to the pinned upstream job with no failover.
+
+On transformed routes, a detail read reports the progress and status
+accepted by the job store. A late poll cannot move a completed job back to
+running. The gateway checks the poll against the bound model and preserves
+the provider's error code on failures. Strict reads preserve the native
+object with gateway-owned identifiers.
 
 Jobs track execution state (`queued`, `running`, `succeeded`, `failed`, `cancelled`) and reconciliation lifecycle (`creating`, `active`, `create_ambiguous`, `create_cleanup_pending`, `delete_pending`, `deleted`). A background reconciler polls up to 16 runnable jobs every 5 seconds (4 concurrent workers, exponential backoff up to 300 seconds) and retains active records until `expires_at` or 30 days.
 
@@ -91,4 +109,4 @@ Jobs track execution state (`queued`, `running`, `succeeded`, `failed`, `cancell
 | `GET /api/v1/media-jobs/{job_id}/content` | Streams `video`, `thumbnail`, or `spritesheet` for an active succeeded job, auditing `media_job.content_download`. Returns `409` or `503 media_content_unavailable` when unavailable. |
 | `DELETE /api/v1/media-jobs/{job_id}` | Deletes stored upstream output (`If-Match` required; `412 etag_mismatch` if stale). Returns `204` once confirmed or `409 media_job_delete_pending` while background reconciliation finishes. |
 
-Revoking a provider credential takes effect immediately on subsequent polls, refreshes, downloads, and deletes (`media_job_credential_revoked`). In the console, **Media jobs** (`/media-jobs` and `/media-jobs/{jobId}`) exposes metadata, timelines, **Refresh now**, **Download content**, and **Delete content** without displaying uploaded or generated media inline.
+Once a replica observes a [credential revocation](../develop/architecture.md#runtime-publication-and-authority), it refuses subsequent polls, refreshes, downloads and deletes that need that credential (`media_job_credential_revoked`). In the console, **Media jobs** (`/media-jobs` and `/media-jobs/{jobId}`) exposes metadata, timelines, **Refresh now**, **Download content**, and **Delete content** without displaying uploaded or generated media inline.

@@ -73,7 +73,9 @@ The following example creates an enabled Azure AI Search retrieval binding.
 
 ## Querying a retrieval binding
 
-Authorized callers query a binding by sending an HTTP `POST` to `/v1/retrieval/{binding_id}/query` with a single JSON object body and no query string parameters.
+Send one JSON object to `POST /v1/retrieval/{binding_id}/query` without query parameters. Clients using vector store search can send the same body to `POST /v1/vector_stores/{id}/search` with the binding UUID. OLP sends UUIDs through the binding handler. A gateway-owned vector store ID selects the [retained resource](compatibility.md#provider-retained-state-and-batches) instead.
+
+The gateway loads the binding for each query and checks the pinned target on the current route. If that target has been removed, the request fails with `retrieval_binding_unavailable`. Adding a fallback to another index does not move a binding.
 
 Authentication uses the gateway's `inference` scope. In addition to valid authentication, the calling API key must carry the `allow_provider_state` policy flag, belong to the binding's owning project, appear in the binding's `key_grants`, and be authorized for `inference` on the binding's route. The binding must be enabled and not retired, the route must allow `retrieval` in `transformed` fidelity mode, and the binding's pinned route target must still be present and certified for the same provider, backend, and resource.
 

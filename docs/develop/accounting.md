@@ -11,8 +11,9 @@ After authentication, parsing and routing, the gateway reserves key, group and
 end-user rate, tokens, concurrency and cost before dispatch. Token reservation
 includes prompt plus largest allowed reply (default 4096, times `n`) across
 permitted attempts. Estimates exceeding TPM return `request_exceeds_token_limit`.
-Leases cover the overall deadline, and first-byte and idle timeouts do not bound
-stream lifetime.
+Leases cover the overall deadline. The target timeout bounds time to first
+byte and then idle time since the latest stream frame. The route deadline
+still limits the whole request.
 
 ### How the prompt is estimated
 
@@ -28,8 +29,15 @@ equivalent families are counted once.
 | `openai-cl100k` | Exact `gpt-4`, `gpt-3.5-turbo`, `gpt-3.5`, `gpt-35-turbo`, `davinci-002`, `babbage-002`, `text-embedding-ada-002`, `text-embedding-3-small`, `text-embedding-3-large`, and prefixes `gpt-4-`, `gpt-3.5-turbo-`, `gpt-35-turbo-` | Embedded `cl100k_base` BPE |
 | `anthropic`, `gemini`, `other` | Models containing a `claude` or `gemini` name segment, plus all remaining recognized or unknown models | Four characters per token, scaled by catalog calibration when measured |
 
-Opaque deployment names are not guessed as OpenAI. OpenAI counts documented
-message framing. Text token fixtures match tiktoken, with possible
+The [estimator registry](../../internal/domain/operations/tokenization/estimate/registry.go)
+uses the last path segment, strips a leading `ft:` and removes the suffix
+starting with the next colon before matching. Unrecognized names fall back
+to `other`. The table describes local matching rules, independent of which
+models a vendor currently offers. A [native token count](../../internal/domain/operations/tokenization/CONTRACT.md)
+is a separate operation.
+
+The OpenAI estimator counts documented message framing. Text token fixtures
+match tiktoken, with possible
 Unicode-version splitting differences. The walker retains only the first 36 KiB
 of text and the tail size. Estimate provenance is recorded as `tokenizer` for
 exact supported text and framing only, `calibrated` for prompts with media,
@@ -47,10 +55,12 @@ evidence. Attempts retain input estimate, provenance and family, and reports
 compare only pairs with both estimated and reported input.
 
 Each dispatched attempt also reserves connection and slot quotas. A refused slot
-refunds its connection hold, and undispatched work refunds fully. Dispatched
-token allowance can only grow, and settlement always releases concurrency
-independently of client cancellation. Shared version and slot cooldowns survive
-rotation as applicable.
+refunds its connection hold, and undispatched work refunds fully. For
+dispatched work, combined key, connection and slot token counters can only
+increase. With complete usage, separate input and output quotas and the
+[shared token quota](../../internal/gateway/quota/shared.go) can return unused
+reservations within the minute. Settlement releases concurrency even after
+the client disconnects. See [credential pools and limits](../use/routing.md#credential-pools-and-limits).
 
 Every applicable exact-decimal cost boundary checks calendar spend plus holds.
 Known exhaustion returns 429, while unknown, malformed or wrong-window balances

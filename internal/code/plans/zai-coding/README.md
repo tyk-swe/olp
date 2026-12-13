@@ -43,7 +43,7 @@ GOOS=wasip1 GOARCH=wasm CGO_ENABLED=0 go build -trimpath -buildvcs=false -buildm
 Install it through `POST /api/v1/plugins` with `Content-Type: application/wasm`,
 or the console's Plugins page, and approve its origins (`https://api.z.ai`,
 `https://open.bigmodel.cn` and `https://z.ai`). Use the digest as
-`profile_revision` in a project-owned provider:
+`profile_revision` in the `configuration` of a project-owned provider.
 
 ```json
 {
@@ -54,20 +54,22 @@ or the console's Plugins page, and approve its origins (`https://api.z.ai`,
 }
 ```
 
-1. Call `POST /api/v1/providers/{id}/grant-enrollments`, which returns the key
+1. Call `POST /api/v1/providers/{provider_id}/grant-enrollments` with the
+   current provider draft ETag in `If-Match`. The response gives the key
    page as `authorization_url` with `input` set to `"secret"`.
 2. Create a key on the vendor page, then call
-   `POST /api/v1/providers/{id}/grant-enrollments/{enrollment_id}/continue`
+   `POST /api/v1/providers/{provider_id}/grant-enrollments/{enrollment_id}/continue`
    with `{"input": "<key>"}`. Completion returns the credential ID and the
    principal `zai-coding-plan:<sha-256 hex>` for `zai-coding-plan` or
    `bigmodel-coding-plan:<sha-256 hex>` for `bigmodel-coding-plan`.
 3. Create the code account with that credential. Its health starts `unknown`.
    Do not invoke ordinary provider activation, certification or probing.
 
-The key never expires or refreshes. A different key produces a different
-principal, so rotate a key by enrolling it, creating a new code account and
-revoking the old credential version. Conversations pinned to the old account
-must start again.
+OLP records no expiry or refresh token for a pasted key. The issuer can
+still revoke it. A replacement key has a different principal. Enroll it,
+create an account for that credential and add it to the pool. Revoke the old
+credential version when you retire it. Conversations pinned to the revoked
+account must start again.
 
 ## Cooldown classification
 

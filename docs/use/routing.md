@@ -8,9 +8,9 @@ Published route names form OLP's public model API. A vendor identifies an upstre
 2. Test the connection, discover models or enter exact upstream identifiers, and select the models to enable. A vendor without an OpenAI-shaped model list (such as Cohere, Voyage, Together, or an account-scoped platform) uses an explicit model for its connection probe.
 3. Use **Validate models in bulk**. Capability probes within a model certification run sequentially, bounded to at most four concurrent outbound probe requests. The completed-draft probe also checks every enabled model assigned to the default credential, including after rotation.
 4. Review the completed draft, test it, and activate. Discovery and model changes stay drafts until activation, and operator model facts survive discovery refreshes.
-5. In **Compare models and create routes** under Models, select models and review route slugs. Choose `strict` (default) for native pass-through semantics or `transformed` when targets need cross-surface translation, redaction, or non-strict profiles.
+5. In **Models**, open **Compare models and create routes**. Use the same route name for models that should share a draft. Only operations certified on every selected model in the group are included. Choose `strict` (default) for native calls or `transformed` for translation, redaction or non-strict profiles. This tool creates installation-wide drafts. For a project-owned provider, use **New route draft** in **Routes** and select the same project.
 
-![Reviewed models grouped under one published route name](../images/provider-model-comparison.png)
+![Two activated models grouped into one transformed draft named team-chat](../images/provider-model-comparison.png)
 
 ### Reviewed vendor contracts
 
@@ -57,7 +57,7 @@ OpenAI, OpenAI-compatible, Anthropic, Gemini, Bedrock (including VPC endpoints),
 }
 ```
 
-Unspecified facts stay unknown, and privacy declarations require `source` and `observed_at`. `deployment` overrides the wire model for native HTTP connectors and selects the Azure deployment path.
+Unspecified facts stay unknown, and privacy declarations require `source` and `observed_at`. The [published catalog](console.md#model-catalog) intersects `supported_parameters` across targets with certified operations. An explicit `[]` means no parameters are common. Missing declarations make the result unknown. `deployment` overrides the wire model for native HTTP connectors and selects the Azure deployment path.
 
 ## Credential pools and limits
 
@@ -71,11 +71,17 @@ Connection `options.limits` and per-slot RPM, TPM, `input_tokens_per_minute`, `o
 {"max_concurrency":40,"priority_shares":{"critical":50,"high":25,"normal":20,"low":5},"saturation_percent":60}
 ```
 
-For split input/output limits, pre-dispatch reservation holds estimated input plus the reply bound (request or default, else 4,096 per candidate) and settles to actual usage (excluding provider prompt-cache reads from input) so unused output returns within the minute, while combined `tokens_per_minute` never decreases. Same-project connections sharing an upstream ceiling can join `options.shared_token_quotas` (`[{"model":"gpt-6.2-sol","group":"upstream-a","tokens_per_minute":250000}]`), requiring identical ceilings across members and atomic group+connection+slot admission.
+For split input and output limits, the gateway reserves estimated input and the reply bound (the request limit, provider default or 4,096 tokens per candidate). Settlement uses observed tokens and excludes prompt-cache reads from input. Unused reservations can return within the minute. After dispatch, combined connection and slot `tokens_per_minute` counters never decrease.
 
-Connection and slot day/month supply caps use PostgreSQL facts, Valkey snapshots, and holds (skipping targets with `connection_budget_unavailable`/`exhausted` or `slot_budget_unavailable`/`exhausted`; see [spend-budget reconciliation](../operate/operations.md#spend-budget-reconciliation)). Optional `health_probe.interval_seconds` (60 to 86,400s) runs bounded accounted probes for `generation`, `embeddings`, and `rerank` on transformed routes, ranking unhealthy targets last rather than removing them (see [gateway failure rules](../develop/gateway.md#request-path)). Revoking a provider credential takes effect immediately across active releases and pinned media jobs (`media_job_credential_revoked`).
+Same-project connections can share an upstream ceiling through `options.shared_token_quotas`. Use the upstream model ID on each connection and the same group and ceiling on every member, for example `[{"model":"account/model","group":"upstream-a","tokens_per_minute":250000}]`. Admission reserves group, connection and slot together. The shared group can recover unused tokens when usage is known.
 
-![Credential pool](../images/provider-credential-pool.png)
+Daily and monthly supply caps use PostgreSQL facts, Valkey snapshots and holds. A connection or slot can be excluded because its budget is exhausted or because the balance is unavailable. Check [spend-budget reconciliation](../operate/operations.md#spend-budget-reconciliation) before changing the limit.
+
+Optional `health_probe.interval_seconds` (60 to 86,400 seconds) enables accounted probes for `generation`, `embeddings` and `rerank` on transformed routes. Unhealthy targets rank last. See [gateway failure rules](../develop/gateway.md#request-path). Once a gateway or worker observes a revocation through [live authority](../develop/architecture.md#runtime-publication-and-authority), it rejects that credential even for historical pins. Media jobs report `media_job_credential_revoked`.
+
+In the provider's **Credential pool**, choose **Validate access** on the new slot. A validated slot can still be a draft. Test the completed provider draft and activate it to put the new pool into service.
+
+![Validated priority-one standby slot alongside the active default slot](../images/provider-credential-pool.png)
 
 ## Scoped routing policies
 
@@ -83,13 +89,16 @@ Connection and slot day/month supply caps use PostgreSQL facts, Valkey snapshots
 
 ## Routes
 
-Automation can create a published route with `POST /api/v1/routes` (`Idempotency-Key`) and replace an existing route with `PUT /api/v1/routes/{route_id}` (`Idempotency-Key` and observed `If-Match`), leaving independent console drafts untouched. A slug is 1 to 100 bytes of lowercase ASCII letters, digits, `.`, `_`, and `-`, starting with a letter or digit.
+Automation can create a published route with `POST /api/v1/routes` (`Idempotency-Key`) and replace an existing route with `PUT /api/v1/routes/{route_id}` (`Idempotency-Key` and observed `If-Match`), leaving independent console drafts untouched. A published slug is immutable. A slug is 1 to 100 bytes of lowercase ASCII letters, digits, `.`, `_`, and `-`, starting with a letter or digit.
 
-A route specifies allowed operations (default `generation`; spanning `generation`, `token_count`, `embeddings`, `rerank`, `moderation`, `decision`, `ocr`, `search`, `classification`, `scoring`, image/audio/video media ops, `batch`, `realtime`, `bedrock_invoke`, `passthrough`, and retained resource ops), an overall deadline (1 to 3,600,000 ms), an attempt budget (1 to 32,767 credential attempts), and 1 to 64 certified targets with priority, weight, and timeout. Routes can also declare `fallbacks`, `selectors`, `retry`, `affinity`, `budget`, target `tags`, and `shadow` sample rates, all preserved in revisions and [configuration promotion](../operate/automation.md#configuration-promotion) (example `PUT /api/v1/routes/{route_id}` replacement payload):
+A route specifies [allowed operations](compatibility.md#surfaces-and-operations), an overall deadline (1 to 3,600,000 ms), an attempt budget (1 to 32,767 credential attempts), and 1 to 64 targets with priority, weight and timeout. Revisions and [configuration promotion](../operate/automation.md#configuration-promotion) also preserve fallbacks, selectors, retries, affinity, budgets, tags and shadow sample rates.
+
+The following replacement body for `PUT /api/v1/routes/{route_id}` assumes the named destinations are already active in the same scope. Replace each model ID with the UUID of a certified model. The explicit fidelity permits translation between the client and provider dialects.
 
 ```json
 {
   "slug": "assistant",
+  "fidelity": {"mode": "transformed"},
   "operations": ["generation"],
   "overall_timeout_ms": 60000,
   "max_attempts": 3,
@@ -128,7 +137,7 @@ A route specifies allowed operations (default `generation`; spanning `generation
 
 - **Retry policy**: `retry` configures per-class (`connect`, `timeout`, `rate_limit`, `upstream_server`) same-slot retries (`max_retries` up to 10, `base_backoff_ms`/`max_backoff_ms` up to 60s with full jitter, `respect_retry_after`). Stops on circuit open, stream commit, or ambiguous creation; slot cools down only after retries exhaust.
 - **Session affinity**: `affinity` hashes an attribution label (`{"source": "label", "label": "session"}`) or dialect cache key (`{"source": "cache_key"}`, e.g. `prompt_cache_key`) into the rendezvous seed to improve provider prompt-cache hit rates without gateway session state.
-- **Shadow targets**: `{"shadow": {"sample_rate": 0.05}}` mirrors sampled stateless generation, embeddings, and rerank requests after caller completion inside `OLP_HTTP_MAX_IN_FLIGHT_SHADOW_REQUESTS` (dropping when full), accounted to the route and compared via `GET /api/v1/usage/shadow-experiments`. Every route needs at least one serving target.
+- **Shadow targets**: `{"shadow": {"sample_rate": 0.05}}` mirrors sampled stateless generation, embeddings and rerank requests after caller completion. Requests with reasoning history are excluded. Mirrors count toward the route and are dropped when `OLP_HTTP_MAX_IN_FLIGHT_SHADOW_REQUESTS` is full. Compare attempts via `GET /api/v1/usage/shadow-experiments`. Every route needs at least one serving target.
 - **Route spend caps**: `budget` sets route-wide `daily_cost_limit` and `monthly_cost_limit`; exhaustion excludes the route (`route_budget_exhausted`), can trigger a `budget` fallback, or returns `503 supply_budget_exhausted`.
 
 ### Route templates
@@ -137,7 +146,11 @@ Manage templates under `/api/v1/route-templates` to turn certified models into r
 
 ### Route fidelity
 
-`fidelity` is `{"mode":"strict"}` (default when omitted, never inherited) or `{"mode":"transformed"}`. Strict targets compile native operation contracts and refuse cross-surface translation, redaction, and non-strict profiles (`target_capability`). Use `transformed` for cross-surface translation, redaction, non-strict profiles, the console playground, and Bedrock InvokeModel normalization. Retained resources obey their creation fidelity (strict resources cannot be read or continued through transformed ingress; transformed resources remain readable on strict ingress without starting new work). See [compatibility](compatibility.md).
+Set `fidelity` to `{"mode":"strict"}` or `{"mode":"transformed"}`. Omission always selects strict mode, including on replacement. Strict routes require a native operation contract and reject translation, redaction and non-strict profiles (`target_capability`).
+
+Choose transformed mode for translation, redaction, non-strict profiles, basic Playground generation or Bedrock InvokeModel normalization. Strict interactions in Playground require a supported native or negotiated public client and an authorized inference key.
+
+Retained resources keep their creation fidelity. Strict resources cannot be read or continued through transformed ingress. Transformed resources remain readable on strict ingress without starting new work. See [compatibility](compatibility.md#provider-retained-state-and-batches).
 
 ## Policies and caller preferences
 
@@ -162,13 +175,17 @@ Prices resolve connection -> vendor -> kind scope (latest effective revision). T
 
 ## Explain and observe
 
-![Route preview](../images/provider-routing-preview.png)
+Open a saved draft under **Routes** and choose the operation, client surface and transport in **Test before activation**. Choose **Simulate order** to see eligible attempts. Leave **Native request for inspection** blank to check just the selected operation, surface and mode. Supply a request naming the route to inspect the prepared call and context window.
+
+![Streaming preview for two eligible targets without a native request](../images/provider-routing-preview.png)
 
 The Playground streaming check and both simulation endpoints use the execution planner without contacting providers or storing content. They follow matching selectors and any fallbacks triggered before dispatch, such as when the request exceeds a model's context window. The named route's attempt budget applies throughout. Supply `classifier_labels` to simulate classifier results. Decisions show exclusions, slot order, prices, context headroom, input breakdown, the minimum and maximum `estimated_cost`, and the effective `max_cost`.
 
-`POST /api/v1/routing/simulate` returns one flat list of decisions in the order the planner visited the routes. Look for a numbered `attempt` to tell whether a target can serve the request. A shadow can be eligible to receive a copy and still have a null `attempt`.
+Set `estimated_input_tokens` to compare every target against a fixed count. This omits the input breakdown and estimate provenance, but preserves the request's output bound unless you also set `max_output_tokens`. For Chat with `n` greater than one, the reservation includes all completions.
 
-`POST /api/v1/route-drafts/{draft_id}/simulate` groups the same decisions by route. The named route's decisions appear in `targets`, and delegated or fallback routes appear in `legs`. The draft also shows selector outcomes, session affinity and standby fallbacks that would require a failed attempt.
+[`POST /api/v1/routing/simulate`](../operate/automation.md#published-route-lifecycle) returns one flat list of decisions in the order the planner visited the routes. Look for a numbered `attempt` to tell whether a target can serve the request. A shadow can be eligible to receive a copy and still have a null `attempt`.
+
+`POST /api/v1/route-drafts/{draft_id}/simulate` groups the same decisions by route. The named route's decisions appear in `targets`, and delegated or fallback routes appear in `legs`. The draft also shows selector outcomes, session affinity and standby fallbacks that would require a failed attempt. In **Attempt explanation**, look under **Delegated to** and **Falls back to** for the decisions made on each destination.
 
 ### Check a draft against saved fixtures
 

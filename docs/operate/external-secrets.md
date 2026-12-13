@@ -88,6 +88,13 @@ activation. Rotation resolves and validates the new version against the
 upstream before staging it. Published revisions retain their immutable OLP
 credential ID and store version until explicitly activated.
 
+When a gateway installs a generation, it reads the pinned references in a
+database transaction and closes that transaction before contacting the
+secret stores. If an initial lookup fails, the gateway keeps the previous
+generation and retries the pending one. Check desired and installed
+generations in **Health**. A first installation has no previous generation
+and stays unready. See [runtime publication](../develop/architecture.md#runtime-publication-and-authority).
+
 Reference-only versions store metadata rather than copied credential values.
 The sole runtime credential source caches at most 128 resolved values for one
 minute, negatively caches failed resolutions for five seconds, coalesces
@@ -95,7 +102,9 @@ concurrent reads, evicts the least recently used idle entry when full, and
 clears expired or evicted buffers. Failed reads never serve expired values or
 fall back to a sealed credential. Route plans mark unavailable references as
 `credential_external_secret_unavailable`. Ordinary revocation and the 60-second
-authority-age boundary continue to take precedence.
+authority-age boundary continue to take precedence. The gateway rechecks
+credential eligibility after each remote lookup, including for historical
+resource pins.
 
 ## Configuration promotion
 

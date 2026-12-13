@@ -6,7 +6,12 @@ In the console, **Guardrails** manages definitions (**Checks**), policies (**Pol
 
 ## Preview before dispatch
 
-In **Guardrails -> Preview** (`/guardrails/preview`) or `GET /api/v1/guardrails/preview`, select an active route, same-project API key, operation, and surface to inspect visible checks in serving order and static surface compatibility without running checks or dispatching inference. Scoped readers see a partial-visibility notice for policies outside their scope.
+In **Guardrails**, choose **Preview** (`/guardrails/preview`) or use `GET /api/v1/guardrails/preview`, select an active route, same-project API key, operation, and surface to inspect visible checks in serving order and static surface compatibility without running checks or dispatching inference. Scoped readers see a partial-visibility notice for policies outside their scope.
+
+To rotate an evaluator credential, open **Credentials** (`/guardrails/credentials`)
+and save a new named credential. Publish definition and policy revisions that
+use it, then replace the relevant attachments. Existing revisions keep their
+original credential references.
 
 ## Definitions, policies, and attachments
 
@@ -60,9 +65,11 @@ Attachments evaluate additively in `installation`, `organization`, `project`, `r
 | `output` | Inspects a complete unary result after observing provider usage. |
 | `output_stream` | Inspects decoded native text through a bounded holdback (`guardrails.stream_window_bytes`, default 64 KiB, max 1 MiB); buffers tool arguments until complete. |
 
-Streaming rules inspect visible reasoning separately from answer text. If redaction would change signed thinking or a Bedrock event, the gateway refuses the stream to preserve the original signature or event encoding. Parallel input checks finish before the gateway sends a terminal Responses event, including `response.incomplete`.
+Streaming rules inspect visible reasoning separately from answer text. For Chat, the gateway checks reasoning deltas even when a match spans several events. For Responses, it also checks the summaries repeated in completion events so a later snapshot cannot undo redaction. Opaque [reasoning state](compatibility.md#reasoning-across-turns) stays separate from readable text. If redaction would change signed thinking or a Bedrock event, the gateway refuses the stream to preserve the original signature or event encoding. Parallel input checks finish before the gateway sends a terminal Responses event, including `response.incomplete`.
 
-Redaction and masking require `transformed` routes (`strict` routes keep native frames byte-for-byte), and `mask` is synchronous `input` only (in-memory placeholder map restored before output inspection). Rules needing unbounded lookbehind, full-document schema validation, or complete-message external inspection refuse streaming with `422 guardrail_surface_unavailable` rather than weakening enforcement. Opaque media, provider-referenced files/vector stores/conversations/caches (for enforcing input rules), pre-tokenized completion prompts and pre-tokenized embedding inputs, `logprobs` with output rules or masking, and stored/background Responses with output rules or masking are likewise refused. Refusals return `400 guardrail_blocked` (or native in-band error after stream commit).
+Redaction and masking require `transformed` routes. Masking runs only in the synchronous `input` phase. The gateway restores placeholders from an in-memory map before output inspection.
+
+Streaming returns `422 guardrail_surface_unavailable` when a rule needs unbounded lookbehind, full-document schema validation or complete-message external inspection. Other incompatible combinations include opaque media, provider references with enforcing input rules, pre-tokenized completion prompts or embeddings, and `logprobs` or stored or background Responses with output rules or masking. A policy block returns `400 guardrail_blocked` before commitment or a native in-band error afterward.
 
 Shared limits: at most 128 effective entries, 2,048 text segments, 8 MiB of text, 4,096 findings, 256 KiB of evidence, 1 MiB external HTTP response body, 4,096-byte UTF-8 replacement text, and timeouts from 1 to 300,000 ms (capped by remaining route deadline). `on_error` (`fail_open` or `fail_closed`) governs timeouts, service errors, and invalid verdicts; missing inspection capability always returns 422 regardless of `fail_open`. Each external definition revision has an independent circuit breaker (5 consecutive failures open for 30s, then 1 probe).
 

@@ -71,7 +71,16 @@ UTC to the second. `make catalog` rewrites the catalog canonically, and CI
 refuses one that is not.
 
 The signature file beside the document, `catalog.json.sig`, holds one Ed25519
-signature per key.
+signature per signing key. The [reviewed plugin index](../use/plugins.md#reviewed-plugin-index)
+has its own signature file. From the repository root, check the canonical
+bytes and signatures of both embedded documents without rewriting either.
+
+```sh
+go run ./cmd/olpsign fmt -check internal/providers/catalog/catalog.json internal/plugins/index/index.json
+go run ./cmd/olpsign verify internal/providers/catalog/catalog.json internal/plugins/index/index.json
+```
+
+A development signature has this form.
 
 ```json
 {
@@ -94,9 +103,11 @@ with `make catalog-sign`, and only builds without the `release` build tag trust
 it. Release keys live in `releaseKeys()` inside
 [`internal/platform/signing/keys.go`](../../internal/platform/signing/keys.go), which already
 commits `release-2026a`. Release builds (`-tags release`) trust only those keys.
-The release workflow signs the catalog with the private seed held only in CI as
-the `OLP_SIGNING_KEY` secret before building the release image, and publishes
-`catalog.json`, `catalog.json.sig` and `catalog.schema.json` with the release.
+The [release workflow](../../.github/workflows/release.yml) signs both documents
+with the release key from `OLP_SIGNING_KEY` and verifies them with the
+`release` build tag before building the image. The release includes
+`catalog.json`, `catalog.json.sig`, `catalog.schema.json`, `plugin-index.json`,
+`plugin-index.json.sig` and the modules rebuilt from the index.
 
 To generate a new release key, a maintainer runs
 `go run ./cmd/olpsign keygen` offline, commits the public key to `releaseKeys()`
