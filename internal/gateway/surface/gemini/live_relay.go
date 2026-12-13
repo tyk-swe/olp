@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"sync"
-	"time"
 
 	"github.com/coder/websocket"
 	"github.com/tyk-swe/olp/internal/domain/protocols/gemini"
@@ -15,8 +14,6 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
 	"github.com/tyk-swe/olp/internal/gateway/quota"
 )
-
-const liveFrameWriteTimeout = 5 * time.Second
 
 type liveRelay struct {
 	liveSurface
@@ -40,7 +37,7 @@ func (s liveSurface) relayLive(ctx context.Context, x *kernel.Run, p *kernel.Pin
 		Client:              client,
 		Upstream:            upstream,
 		PingInterval:        livePing,
-		WriteTimeout:        liveFrameWriteTimeout,
+		WriteTimeout:        duplex.FrameWriteTimeout,
 		OnClientFrame:       st.onClientFrame,
 		OnProviderFrame:     st.onProviderFrame,
 		OnProviderDelivered: func() { st.x.Delivered(st.kernel.Entry.Now()) },
