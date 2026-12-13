@@ -1,25 +1,27 @@
-package oif
+package canonical
 
 import (
 	"bytes"
 	"encoding/json"
 	"slices"
 	"strings"
+
+	"github.com/tyk-swe/olp/internal/domain/oif"
 )
 
-// EncodeCanonical serializes v from the validated source index without float64
-// decoding so distinct exact numeric spellings never collide.
-func EncodeCanonical(v Value) []byte {
+// Encode uses the validated source index, never float64 decoding. Numeric
+// spelling is preserved, so distinct exact numbers cannot collide.
+func Encode(v oif.Value) []byte {
 	var out bytes.Buffer
 	writeCanonical(&out, v)
 	return out.Bytes()
 }
 
-func writeCanonical(out *bytes.Buffer, v Value) {
+func writeCanonical(out *bytes.Buffer, v oif.Value) {
 	switch v.Kind() {
-	case Object:
+	case oif.Object:
 		members := v.Members()
-		slices.SortStableFunc(members, func(a, b Member) int { return strings.Compare(a.Name, b.Name) })
+		slices.SortStableFunc(members, func(a, b oif.Member) int { return strings.Compare(a.Name, b.Name) })
 		out.WriteByte('{')
 		for i, m := range members {
 			if i > 0 {
@@ -31,7 +33,7 @@ func writeCanonical(out *bytes.Buffer, v Value) {
 			writeCanonical(out, m.Value)
 		}
 		out.WriteByte('}')
-	case Array:
+	case oif.Array:
 		out.WriteByte('[')
 		for i, item := range v.Elements() {
 			if i > 0 {
@@ -40,7 +42,7 @@ func writeCanonical(out *bytes.Buffer, v Value) {
 			writeCanonical(out, item)
 		}
 		out.WriteByte(']')
-	case String:
+	case oif.String:
 		s, _ := v.Text()
 		b, _ := json.Marshal(s)
 		out.Write(b)

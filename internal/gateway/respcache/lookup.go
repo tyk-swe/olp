@@ -12,6 +12,7 @@ import (
 
 	"github.com/tyk-swe/olp/internal/cache"
 	"github.com/tyk-swe/olp/internal/domain/oif"
+	"github.com/tyk-swe/olp/internal/domain/oif/canonical"
 	"github.com/tyk-swe/olp/internal/domain/protocols"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/gateway/events"
@@ -170,7 +171,7 @@ func (s *Service) cacheAddress(c *State, x Request, subject cacheSubject) (cache
 	sum := sha256.Sum256(fingerprint)
 	space := cache.Space{Project: project, Route: x.Route.ID, NamedRoute: x.Named.ID, Scope: c.scope(x, project), Fingerprint: hex.EncodeToString(sum[:])}
 	if c.policy.Mode != "semantic" {
-		return cacheAddress{space: space, encoded: oif.EncodeCanonical(subject.document.Root())}, true
+		return cacheAddress{space: space, encoded: canonical.Encode(subject.document.Root())}, true
 	}
 	settings, query, ok := semanticInput(subject.document, c.policy.AllowMultiturn)
 	if !ok {

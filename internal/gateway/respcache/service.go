@@ -15,6 +15,7 @@ import (
 	cachepolicy "github.com/tyk-swe/olp/internal/domain/cache"
 	"github.com/tyk-swe/olp/internal/domain/guardrail"
 	"github.com/tyk-swe/olp/internal/domain/oif"
+	"github.com/tyk-swe/olp/internal/domain/oif/canonical"
 	"github.com/tyk-swe/olp/internal/domain/operations/registry"
 	"github.com/tyk-swe/olp/internal/domain/protocols"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
@@ -315,7 +316,7 @@ func semanticInput(doc oif.Document, multiturn bool) ([]byte, string, bool) {
 		if err != nil {
 			return nil, "", false
 		}
-		return oif.EncodeCanonical(d.Root()), scalar, true
+		return canonical.Encode(d.Root()), scalar, true
 	}
 
 	var messages []map[string]json.RawMessage
@@ -361,7 +362,7 @@ func semanticInput(doc oif.Document, multiturn bool) ([]byte, string, bool) {
 	if err != nil {
 		return nil, "", false
 	}
-	return oif.EncodeCanonical(context.Root()), text, true
+	return canonical.Encode(context.Root()), text, true
 }
 
 func PromptKey(route *routing.Route, project, key string, attribution map[string]string) string {
