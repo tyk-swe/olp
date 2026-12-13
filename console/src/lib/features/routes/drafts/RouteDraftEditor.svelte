@@ -77,6 +77,7 @@
   <Skeleton label="Loading route editor…" rows={8} />
 {:else if editor.isNew || editor.draft.data}
   <form
+    novalidate
     class="studio-form"
     aria-busy={Boolean(editor.busy)}
     onsubmit={async (event) => {

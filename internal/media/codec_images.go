@@ -22,7 +22,7 @@ type imageView struct {
 	prompt                     string
 	count                      *int64
 	size, format, outputFormat *string
-	extended                   bool
+	stream                     bool
 }
 
 type stabilityImageResponse struct {
@@ -56,22 +56,18 @@ type bflPollResponse struct {
 	Result     bflPollResult `json:"result"`
 }
 
-func generationView(r *Request, p ImageGeneration) imageView {
-	extended := p.Quality != nil || p.Style != nil || p.Background != nil || p.Moderation != nil || p.OutputCompression != nil ||
-		p.PartialImages != nil || p.Stream || p.User != nil || r.hasExtra()
-	return imageView{p.Prompt, p.Count, p.Size, p.Format, p.OutputFormat, extended}
+func generationView(_ *Request, p ImageGeneration) imageView {
+	return imageView{p.Prompt, p.Count, p.Size, p.Format, p.OutputFormat, p.Stream}
 }
 
-func editView(r *Request, p ImageEdit) imageView {
-	extended := p.Quality != nil || p.Background != nil || p.OutputCompression != nil || p.InputFidelity != nil ||
-		p.PartialImages != nil || p.Stream || p.User != nil || r.hasExtra()
-	return imageView{p.Prompt, p.Count, p.Size, p.Format, p.OutputFormat, extended}
+func editView(_ *Request, p ImageEdit) imageView {
+	return imageView{p.Prompt, p.Count, p.Size, p.Format, p.OutputFormat, p.Stream}
 }
 
 func (v imageView) refuse(vendor string, formats ...string) *Error {
 	switch {
-	case v.extended:
-		return invalidMedia(vendor + " does not support the requested image parameters.")
+	case v.stream:
+		return invalidMedia(vendor + " does not support streaming image responses.")
 	case v.format != nil && !slices.Contains(formats, *v.format):
 		return invalidMedia(vendor + " returns images as " + strings.Join(formats, " or ") + ".")
 	}
@@ -141,8 +137,8 @@ func encodeStabilityEdit(r *Request, p ImageEdit, _ connectors.Config, model str
 	if model != "stable-image-inpaint" {
 		return nil, invalidMedia("Stability edits images with stable-image-inpaint.")
 	}
-	if len(p.Images) != 1 || p.Size != nil {
-		return nil, invalidMedia("Stability inpaints one image at its own size.")
+	if len(p.Images) != 1 {
+		return nil, invalidMedia("Stability inpaints one image per request.")
 	}
 	fields, failure := stabilityFields(editView(r, p))
 	if failure != nil {

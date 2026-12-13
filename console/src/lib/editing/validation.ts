@@ -15,14 +15,20 @@ export function required(value: string, message: string): string | undefined {
 
 type WholeNumberMessage = string | { readonly invalid: string; readonly outOfRange: string };
 
+export function normalizeDecimal(text: string): string {
+  const trimmed = text.trim();
+  return trimmed.startsWith('.') ? `0${trimmed}` : trimmed;
+}
+
 export function wholeNumber(
   text: string,
   { min = 0, max = Number.MAX_SAFE_INTEGER }: { readonly min?: number; readonly max?: number },
   message: WholeNumberMessage
 ): string | undefined {
+  const trimmed = text.trim();
   const invalid = typeof message === 'string' ? message : message.invalid;
-  if (!/^\d+$/.test(text)) return invalid;
-  const value = Number(text);
+  if (!/^\d+$/.test(trimmed)) return invalid;
+  const value = Number(trimmed);
   if (!Number.isSafeInteger(value) || value < min || value > max) {
     return typeof message === 'string' ? message : message.outOfRange;
   }

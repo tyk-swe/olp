@@ -21,7 +21,6 @@ func TestBedrockImageFormatsAndRefusals(t *testing.T) {
 		name, role, mime, url, data, detail string
 	}{
 		{"remote URL", "user", "image/png", "https://example.com/image.png", "", ""},
-		{"image detail", "user", "image/png", "", "aW1hZ2U=", "high"},
 		{"unsupported MIME", "user", "image/svg+xml", "", "aW1hZ2U=", ""},
 		{"invalid base64", "user", "image/png", "", "invalid!", ""},
 		{"system image", "system", "image/png", "", "aW1hZ2U=", ""},

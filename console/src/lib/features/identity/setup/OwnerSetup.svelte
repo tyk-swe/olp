@@ -9,7 +9,7 @@
   import { authLifecycle } from '#lib/session/lifecycle.js';
   import Callout from '#lib/components/Callout.svelte';
   import PageHeader from '#lib/components/PageHeader.svelte';
-  import { PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH } from '#lib/passwordPolicy.js';
+  import { PASSWORD_MIN_LENGTH } from '#lib/passwordPolicy.js';
   import {
     type OwnerFormValues,
     ownerServerFields,
@@ -52,7 +52,7 @@
               email: values.email.trim(),
               password: values.password
             },
-            values.setupToken,
+            values.setupToken.trim(),
             signal
           )
         ),
@@ -90,7 +90,6 @@
     name="display_name"
     type="text"
     autocomplete="name"
-    maxlength={100}
     bind:value={values.displayName}
     disabled={action.busy}
     error={errors.displayName}
@@ -101,7 +100,6 @@
     name="installation_name"
     type="text"
     autocomplete="organization"
-    maxlength={100}
     bind:value={values.installationName}
     disabled={action.busy}
     hint="Names this deployment in the console. Leave blank to keep the default."
@@ -128,7 +126,6 @@
     type="password"
     autocomplete="new-password"
     minlength={PASSWORD_MIN_LENGTH}
-    maxlength={PASSWORD_MAX_LENGTH}
     bind:value={values.password}
     disabled={action.busy}
     hint="At least {PASSWORD_MIN_LENGTH} characters. A password manager is recommended."

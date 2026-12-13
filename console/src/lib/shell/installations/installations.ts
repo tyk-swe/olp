@@ -5,11 +5,11 @@ import { errorMessage } from '#lib/management/http.js';
 export type InstallationBookmark = { name: string; origin: string };
 const storageKey = 'olp.installations.v1';
 
-const ORIGIN_ERROR = 'Use an HTTPS installation origin, or HTTP on loopback, without a path or credentials.';
+const ORIGIN_ERROR = 'Use an http:// or https:// installation URL without embedded credentials.';
 
 function parseOriginUrl(value: string): URL | null {
   try {
-    return new URL(value);
+    return new URL(value.trim());
   } catch {
     return null;
   }
@@ -18,16 +18,7 @@ function parseOriginUrl(value: string): URL | null {
 export function installationOrigin(value: string): Validation<string, never> {
   const url = parseOriginUrl(value);
   if (!url) return formProblem(ORIGIN_ERROR);
-  const loopback =
-    url.hostname === 'localhost' || url.hostname === '[::1]' || /^127\.\d+\.\d+\.\d+$/.test(url.hostname);
-  if (
-    url.username ||
-    url.password ||
-    url.search ||
-    url.hash ||
-    url.pathname !== '/' ||
-    (url.protocol !== 'https:' && !(url.protocol === 'http:' && loopback))
-  ) {
+  if (url.username || url.password || (url.protocol !== 'https:' && url.protocol !== 'http:')) {
     return formProblem(ORIGIN_ERROR);
   }
   return { ok: true, value: url.origin };

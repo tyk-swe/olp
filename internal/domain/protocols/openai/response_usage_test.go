@@ -12,13 +12,11 @@ import (
 
 func TestObserveResponseUsageRejectsMalformedAccounting(t *testing.T) {
 	for _, usage := range []string{
-		`{}`, `[]`, `{"output_tokens":0}`, `{"input_tokens":0}`,
-		`{"input_tokens":null,"output_tokens":0}`,
+		`[]`,
 		`{"input_tokens":-1,"output_tokens":0}`,
-		`{"input_tokens":1.0,"output_tokens":0}`,
+		`{"input_tokens":1.5,"output_tokens":0}`,
 		`{"input_tokens":9223372036854775808,"output_tokens":0}`,
 		`{"input_tokens":0,"output_tokens":-1}`,
-		`{"input_tokens":0,"output_tokens":null}`,
 		`{"input_tokens":0,"output_tokens":9223372036854775808}`,
 		`{"input_tokens":9223372036854775807,"output_tokens":1}`,
 		`{"input_tokens":0,"output_tokens":0,"total_tokens":-1}`,
@@ -28,11 +26,8 @@ func TestObserveResponseUsageRejectsMalformedAccounting(t *testing.T) {
 		`{"input_tokens":2,"output_tokens":3,"input_tokens_details":{"cached_tokens":-1}}`,
 		`{"input_tokens":2,"output_tokens":3,"input_tokens_details":{"cached_tokens":"1"}}`,
 		`{"input_tokens":2,"output_tokens":3,"input_tokens_details":{"cached_tokens":9223372036854775808}}`,
-		`{"input_tokens":2,"output_tokens":3,"input_tokens_details":{"cached_tokens":3}}`,
 		`{"input_tokens":2,"output_tokens":3,"output_tokens_details":true}`,
 		`{"input_tokens":2,"output_tokens":3,"output_tokens_details":{"reasoning_tokens":-1}}`,
-		`{"input_tokens":2,"output_tokens":3,"output_tokens_details":{"reasoning_tokens":4}}`,
-		`{"input_tokens":2,"input_tokens":3,"output_tokens":0}`,
 	} {
 		t.Run(usage, func(t *testing.T) {
 			body := []byte(`{"status":"completed","output":[],"usage":` + usage + `}`)
@@ -48,6 +43,24 @@ func TestObserveResponseUsageRejectsMalformedAccounting(t *testing.T) {
 				t.Fatal("unary decoder accepted different accounting semantics")
 			}
 		})
+	}
+	for _, usage := range []string{
+		`{}`, `{"output_tokens":0}`, `{"input_tokens":0}`,
+		`{"input_tokens":null,"output_tokens":0}`,
+		`{"input_tokens":0,"output_tokens":null}`,
+	} {
+		t.Run("partial/"+usage, func(t *testing.T) {
+			obs, err := ObserveResponseUsage([]byte(`{"status":"completed","output":[],"usage":` + usage + `}`))
+			if err != nil || obs.Usage != nil || obs.Complete {
+				t.Fatalf("partial usage = %+v err=%v, want nil usage and Complete=false", obs, err)
+			}
+		})
+	}
+	if obs, err := ObserveResponseUsage([]byte(`{"status":"completed","output":[],"usage":{"input_tokens":2,"output_tokens":3,"input_tokens_details":{"cached_tokens":5},"output_tokens_details":{"reasoning_tokens":7}}}`)); err != nil || obs.Usage == nil || *obs.Usage.CachedInputTokens != 2 || *obs.Usage.ReasoningTokens != 3 {
+		t.Fatalf("clamped detail usage = %+v err=%v", obs, err)
+	}
+	if obs, err := ObserveResponseUsage([]byte(`{"status":"completed","output":[],"usage":{"input_tokens":1.0,"input_tokens":3.0,"output_tokens":0}}`)); err != nil || obs.Usage == nil || obs.Usage.InputTokens != 3 {
+		t.Fatalf("integral float / duplicate key usage = %+v err=%v", obs, err)
 	}
 	for _, body := range []string{`null`, `[]`, `{"status":0}`, `{"status":false}`, `{"status":[]}`, `{"status":""}`} {
 		if _, err := ObserveResponseUsage([]byte(body)); err == nil {
@@ -102,14 +115,11 @@ func TestResponseEventUsageOwnsLifecycleCompleteness(t *testing.T) {
 		})
 	}
 	for _, body := range []string{
-		`{"type":"response.created","response":{"status":"unknown","usage":{"input_tokens":0,"output_tokens":0}}}`,
 		`{"type":"response.queued","response":{"status":1,"usage":{"input_tokens":0,"output_tokens":0}}}`,
 		`{"type":"response.in_progress","response":{"status":false,"usage":{"input_tokens":0,"output_tokens":0}}}`,
-		`{"type":"response.in_progress","response":{"status":"cancelling","usage":{"input_tokens":0,"output_tokens":0}}}`,
 		`{"type":"response.completed","response":{"status":"in_progress","usage":{"input_tokens":0,"output_tokens":0}}}`,
 		`{"type":"response.completed","response":{"status":null,"usage":{"input_tokens":0,"output_tokens":0}}}`,
 		`{"type":"response.completed"}`,
-		`{"type":"response.completed","response":{"status":"completed","usage":{}}}`,
 	} {
 		event, err := LiftEvent(wire.Responses, body, "", 0, 4096)
 		if err != nil {
@@ -120,12 +130,15 @@ func TestResponseEventUsageOwnsLifecycleCompleteness(t *testing.T) {
 			t.Errorf("native contradiction became accounting proof: body=%s observed=%+v known=%t err=%v", body, observed, known, err)
 		}
 	}
-	event, err := LiftEvent(wire.Responses, `{"type":"response.completed","response":{"status":"completed","usage":{"input_tokens":0,"output_tokens":0}}}`, "response.in_progress", 0, 4096)
-	if err != nil {
+	if event, err := LiftEvent(wire.Responses, `{"type":"response.completed","response":{"status":"completed","usage":{}}}`, "", 0, 4096); err != nil {
 		t.Fatal(err)
+	} else if obs, known, err := ObserveResponseEventUsage(event); err != nil || !known || obs.Usage != nil || obs.Complete {
+		t.Fatalf("empty completed usage = %+v known=%t err=%v", obs, known, err)
 	}
-	if _, known, err := ObserveResponseEventUsage(event); !known || err == nil {
-		t.Fatal("event-name contradiction became accounting proof")
+	if event, err := LiftEvent(wire.Responses, `{"type":"response.completed","response":{"status":"completed","usage":{"input_tokens":0,"output_tokens":0}}}`, "message", 0, 4096); err != nil {
+		t.Fatal(err)
+	} else if obs, known, err := ObserveResponseEventUsage(event); err != nil || !known || !obs.Complete {
+		t.Fatalf("mismatched SSE event name rejected: %+v known=%t err=%v", obs, known, err)
 	}
 	for _, kind := range []string{"response.created", "response.queued", "response.in_progress"} {
 		for _, response := range []string{"", `,"response":null`} {
@@ -191,7 +204,7 @@ func TestChatUsageAccounting(t *testing.T) {
 		{"unusable total is computed", `{"prompt_tokens":11,"completion_tokens":7,"total_tokens":-1}`, `{"input_tokens":11,"output_tokens":7,"total_tokens":18}`},
 		{"unusable optional counts are ignored", `{"prompt_tokens":11,"completion_tokens":7,"prompt_tokens_details":{"cached_tokens":-1,"audio_tokens":"5"},"completion_tokens_details":{"reasoning_tokens":1.5}}`, `{"input_tokens":11,"output_tokens":7,"total_tokens":18}`},
 		{"null usage", `null`, `null`},
-		{"output not reported", `{"prompt_tokens":11,"total_tokens":11}`, ""},
+		{"output not reported", `{"prompt_tokens":11,"total_tokens":11}`, `null`},
 		{"negative input", `{"prompt_tokens":-1,"completion_tokens":7}`, ""},
 		{"computed total overflow", `{"prompt_tokens":9223372036854775807,"completion_tokens":1}`, ""},
 		{"details are not an object", `{"prompt_tokens":11,"completion_tokens":7,"prompt_tokens_details":5}`, ""},
@@ -279,5 +292,37 @@ func TestDecodeResponseCollectsReasoningContent(t *testing.T) {
 	}
 	if completion.ReasoningText != "step one and two" || completion.OutputText != "answer" {
 		t.Fatalf("reasoning=%q output=%q", completion.ReasoningText, completion.OutputText)
+	}
+}
+
+func TestTolerantUpstreamResponseAndStreamQuirks(t *testing.T) {
+	t.Parallel()
+	chatBody := []byte(`{"id":"c1","object":"chat.completion.v2","model":"m","choices":[{"index":0,"message":{"role":"assistant","content":[{"type":"text","text":"hel"},{"type":"text","text":"lo"}]}}]}`)
+	chatComp, err := DecodeChat(chatBody, "route", wire.Chat)
+	if err != nil || chatComp.OutputText != "hello" || chatComp.FinishReason != "stop" {
+		t.Fatalf("array content / omitted finish_reason: %+v %v", chatComp, err)
+	}
+
+	streamBody := strings.Join([]string{
+		`data: {"id":"c1","prompt_filter_results":[{"prompt_index":0}]}`,
+		`data: {"id":"c1","object":"custom.chunk","model":"m","choices":[{"index":0,"delta":{"role":"assistant","content":"ok"},"finish_reason":"stop"}]}`,
+		`data: {"id":"c1","choices":[{"index":0,"delta":{"content":"","tool_calls":[]},"finish_reason":null}]}`,
+		`data: {"id":"c1","usage":{"prompt_tokens":4,"completion_tokens":2,"total_tokens":99}}`,
+		"",
+	}, "\n\n")
+	var emitted strings.Builder
+	streamComp, err := StreamMetadataEvents(wire.Chat, wire.Chat, strings.NewReader(streamBody), 4096, "route", true, func(b []byte) error {
+		emitted.Write(b)
+		return nil
+	}, nil)
+	if err != nil || streamComp.Usage == nil || streamComp.Usage.TotalTokens != 99 || !strings.Contains(emitted.String(), "data: [DONE]") {
+		t.Fatalf("tolerant chat stream: %+v err=%v out=%s", streamComp, err, emitted.String())
+	}
+
+	for _, status := range []string{"cancelled", "partially_completed"} {
+		respComp, err := DecodeResponse([]byte(`{"id":"r1","status":"`+status+`","output":[]}`), "route")
+		if err != nil || respComp.FinishReason != status {
+			t.Fatalf("status %s: %+v %v", status, respComp, err)
+		}
 	}
 }

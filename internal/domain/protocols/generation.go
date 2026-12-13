@@ -45,6 +45,7 @@ type Generation struct {
 	Tools              []Tool
 	Parameters         Object
 	Extensions         []string
+	Dropped            []string
 	suppressedDefaults []string
 	reasoning          reasoningControls
 	Stream             bool
@@ -63,10 +64,24 @@ func read(v json.RawMessage, path string, c *Generation) (*reader, error) {
 	return &reader{f, path, c}, e
 }
 func (r *reader) take(k string) json.RawMessage { v := r.f[k]; delete(r.f, k); return v }
+
+var statefulTopLevel = map[string]bool{
+	"store":                true,
+	"background":           true,
+	"previous_response_id": true,
+	"conversation":         true,
+	"prompt":               true,
+}
+
 func (r *reader) finish() {
 	for k, v := range r.f {
-		if present(v) {
-			r.c.Extensions = append(r.c.Extensions, r.path+"/"+k)
+		if !present(v) {
+			continue
+		}
+		if r.path == "" && statefulTopLevel[k] {
+			r.c.Extensions = append(r.c.Extensions, "/"+k)
+		} else {
+			r.c.Dropped = append(r.c.Dropped, r.path+"/"+k)
 		}
 	}
 }
@@ -132,8 +147,10 @@ func decodeGenerationAt(family wire.Format, fields Object, path string) (*Genera
 		err = decodeOpenAIGeneration(r, family)
 	case "anthropic":
 		err = decodeAnthropicGeneration(r)
-	default:
+	case "gemini":
 		err = decodeGeminiGeneration(r)
+	default:
+		return nil, unsupported("operation")
 	}
 	if err != nil {
 		return nil, err
@@ -195,15 +212,12 @@ func encodeGenerationFields(c *Generation, family wire.Format, model, operation 
 }
 
 func encodeGeneration(c *Generation, family wire.Format, model, operation string) (Object, error) {
-	if (family == wire.Bedrock || family == wire.BedrockCount) && c.reasoning.active() {
-		if c.reasoning.effort != "" {
-			return nil, reasoningLevelError("reasoning_effort", c.reasoning.effort)
-		}
-		return nil, unsupported("reasoning controls")
-	}
 	fields, err := encodeGenerationFields(c, family, model, operation)
 	if err != nil {
 		return nil, err
+	}
+	if family == wire.Bedrock || family == wire.BedrockCount {
+		return fields, nil
 	}
 	if err := c.reasoning.writeTo(fields, family); err != nil {
 		return nil, err

@@ -165,16 +165,18 @@ func TestTransformedGenerationHonorsProviderFetchedDocuments(t *testing.T) {
 
 func TestTransformedRerankPreservesDocumentIdentity(t *testing.T) {
 	for _, tc := range []struct {
-		name   string
-		result string
-		status int
+		name    string
+		result  string
+		status  int
+		wantDoc string
 	}{
-		{"wrong string document", `{"index":0,"relevance_score":0.5,"document":"second"}`, http.StatusBadGateway},
-		{"wrong object document", `{"index":0,"relevance_score":0.5,"document":{"text":"second"}}`, http.StatusBadGateway},
-		{"null score", `{"index":0,"relevance_score":null,"document":"first"}`, http.StatusBadGateway},
-		{"zero score", `{"index":0,"relevance_score":0,"document":"first"}`, http.StatusOK},
-		{"matching object", `{"index":0,"relevance_score":0.5,"document":{"text":"first"}}`, http.StatusOK},
-		{"omitted document", `{"index":0,"relevance_score":0.5}`, http.StatusOK},
+		{"normalized string document", `{"index":0,"relevance_score":0.5,"document":"first (truncated)"}`, http.StatusOK, "first (truncated)"},
+		{"normalized object document", `{"index":0,"relevance_score":0.5,"document":{"text":"first (truncated)"}}`, http.StatusOK, "first (truncated)"},
+		{"raw logit score", `{"index":0,"relevance_score":-2.5,"document":"first"}`, http.StatusOK, "first"},
+		{"null score", `{"index":0,"relevance_score":null,"document":"first"}`, http.StatusBadGateway, ""},
+		{"zero score", `{"index":0,"relevance_score":0,"document":"first"}`, http.StatusOK, "first"},
+		{"matching object", `{"index":0,"relevance_score":0.5,"document":{"text":"first"}}`, http.StatusOK, "first"},
+		{"omitted document", `{"index":0,"relevance_score":0.5}`, http.StatusOK, "first"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -202,7 +204,7 @@ func TestTransformedRerankPreservesDocumentIdentity(t *testing.T) {
 			if tc.status == http.StatusBadGateway && !strings.Contains(string(body), `"code":"provider_protocol_error"`) {
 				t.Fatalf("unexpected rejection: %s", body)
 			}
-			if tc.status == http.StatusOK && !strings.Contains(string(body), `"document":"first"`) {
+			if tc.status == http.StatusOK && !strings.Contains(string(body), `"document":"`+tc.wantDoc+`"`) {
 				t.Fatalf("document identity lost: %s", body)
 			}
 		})

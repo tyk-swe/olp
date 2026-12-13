@@ -18,7 +18,7 @@ func (g RouteGroups) Validate() error {
 	}
 	for name, routes := range g {
 		if !ids.ValidRouteSlug(name) || routes == nil || len(routes) > 100 {
-			return invalid("groups", "Use group names and route slugs of 1–100 lowercase letters, numbers, dots, underscores or hyphens, and at most 100 routes per group.")
+			return invalid("groups", "Use group names and route slugs of 1–128 letters, digits, dots, underscores, colons, @, or hyphens, and at most 100 routes per group.")
 		}
 		seen := map[string]bool{}
 		for _, route := range routes {

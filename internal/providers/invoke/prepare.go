@@ -34,13 +34,6 @@ func Prepare(request *wire.Request, config connectors.Config, model string, prov
 	if err != nil {
 		return Invocation{}, profileError(err)
 	}
-	if request.Family.Operation() == "embeddings" && encodedWire != request.Family && len(defaults) > 0 {
-		for name, raw := range request.Document() {
-			if bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
-				return Invocation{}, &wire.RequestError{Code: "unsupported_parameter", Param: name, Message: "The selected embedding profile cannot qualify explicit null with native defaults."}
-			}
-		}
-	}
 	target := config.Model(model)
 	if encodedWire == wire.BedrockRerank {
 		target = config.BedrockModelARN(target)

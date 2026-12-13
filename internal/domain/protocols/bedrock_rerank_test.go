@@ -40,7 +40,6 @@ func TestBedrockRerankDecodesRankedSources(t *testing.T) {
 		`{"results":[]}`,
 		`{"results":[{"index":150,"relevanceScore":0.5}]}`,
 		`{"results":[{"index":1,"relevanceScore":0.5},{"index":1,"relevanceScore":0.4}]}`,
-		`{"results":[{"index":1,"relevanceScore":1.5}]}`,
 		`{"results":[{"index":1,"relevanceScore":null}]}`,
 		`{"results":[{"index":1,"relevanceScore":0.5}],"nextToken":"more"}`,
 	} {

@@ -247,14 +247,29 @@ it.each(['requestsPerMinute', 'maxConcurrency'] as const)(
 it.each(['dailyCostLimit', 'weeklyCostLimit', 'monthlyCostLimit'] as const)(
   'validates the precision and positivity of %s',
   (field) => {
-    for (const value of ['0', '0.000', '-1', '.1', '1.', '1e3', '1234567890123', '0.1234567890123']) {
+    for (const value of ['0', '0.000', '-1', '1.', '1e3', '1234567890123', '0.1234567890123']) {
       expect(validateApiKey({ name: 'key', [field]: value })).toHaveProperty(field);
     }
-    for (const value of ['', '  ', ' 0.000000000001 ', '123456789012.123456789012']) {
+    for (const value of ['', '  ', '.1', ' .05 ', ' 0.000000000001 ', '123456789012.123456789012']) {
       expect(validateApiKey({ name: 'key', [field]: value })).toEqual({});
     }
   }
 );
+
+it('normalizes leading-dot cost limits when serializing a key policy', () => {
+  const form = {
+    ...createApiKeyFormState(null),
+    name: 'Key',
+    dailyCostLimit: ' .05 ',
+    weeklyCostLimit: '.5',
+    monthlyCostLimit: '.25'
+  };
+  expect(buildApiKeyPolicyInput(form)).toMatchObject({
+    daily_cost_limit: '0.05',
+    weekly_cost_limit: '0.5',
+    monthly_cost_limit: '0.25'
+  });
+});
 
 it('requires a valid future expiry relative to the supplied clock', () => {
   const now = new Date('2030-01-02T12:00');

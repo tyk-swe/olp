@@ -1,5 +1,10 @@
 import { expect, it } from 'vitest';
-import { parsePassthroughLines, validatePassthroughConfig, type PassthroughConfig } from './routePassthrough.js';
+import {
+  parsePassthroughHeaders,
+  parsePassthroughLines,
+  validatePassthroughConfig,
+  type PassthroughConfig
+} from './routePassthrough.js';
 
 const valid: PassthroughConfig = {
   dialect: 'bound-native',
@@ -41,7 +46,7 @@ it.each([
   { query: ['a'.repeat(65)] },
   { query: Array.from({ length: 33 }, (_, i) => `q${i}`) },
   { headers: ['X-Olp-Routing'] },
-  { headers: ['x-widget-mode'] },
+  { headers: ['X-Widget', 'x-widget'] },
   { headers: ['X-Widget', 'X-Widget'] },
   { headers: ['Bad Header'] },
   { headers: ['Bad:Header'] },
@@ -63,6 +68,11 @@ it('accepts boundary-valid binding fields', () => {
   ).toBeNull();
 });
 
-it('parses one entry per line without blanks', () => {
+it('parses one entry per line without blanks and canonicalizes header names', () => {
   expect(parsePassthroughLines('/v1/*\n\n /v1/status \n')).toEqual(['/v1/*', '/v1/status']);
+  expect(parsePassthroughHeaders('anthropic-beta\n x-widget-mode \nAnthropic-Beta\n')).toEqual([
+    'Anthropic-Beta',
+    'X-Widget-Mode'
+  ]);
+  expect(validatePassthroughConfig({ ...valid, headers: ['anthropic-beta', 'x-widget-mode'] })).toBeNull();
 });

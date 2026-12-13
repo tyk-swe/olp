@@ -51,7 +51,7 @@ func OpenDecoder(body io.Reader, contentEncoding string, maxBytes int64) (io.Rea
 	switch normalizeEncoding(contentEncoding) {
 	case "", "identity":
 		return io.NopCloser(body), nil
-	case "gzip":
+	case "gzip", "x-gzip":
 		reader, err := gzip.NewReader(body)
 		if err != nil {
 			return nil, fmt.Errorf("%w: %w", ErrEncodingInvalid, err)
@@ -77,7 +77,22 @@ func OpenDecoder(body io.Reader, contentEncoding string, maxBytes int64) (io.Rea
 }
 
 func normalizeEncoding(encoding string) string {
-	return strings.ToLower(strings.TrimSpace(encoding))
+	trimmed := strings.ToLower(strings.TrimSpace(encoding))
+	if !strings.Contains(trimmed, ",") {
+		return trimmed
+	}
+	var active string
+	for _, part := range strings.Split(trimmed, ",") {
+		token := strings.TrimSpace(part)
+		if token == "" || token == "identity" {
+			continue
+		}
+		if active != "" {
+			return trimmed
+		}
+		active = token
+	}
+	return active
 }
 
 func zstdDecoderMemory(maxBytes int64) uint64 {

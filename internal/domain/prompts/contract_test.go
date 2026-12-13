@@ -57,20 +57,12 @@ func TestDefinitionValidationEnforcesSchemaMessageRolesAndVariableCoverage(t *te
 			},
 			VariableSchema: emptySchema,
 		},
-		"undeclared placeholder in message": {
-			Messages:       []Message{{Role: "user", Content: "Hello {{undeclared}}"}},
-			VariableSchema: emptySchema,
-		},
 		"declared variable never referenced": {
 			Messages:       []Message{{Role: "user", Content: "Static prompt"}},
 			VariableSchema: nameSchema,
 		},
-		"unclosed opening braces": {
+		"unclosed opening braces misses declared variable": {
 			Messages:       []Message{{Role: "user", Content: "Hello {{name"}},
-			VariableSchema: nameSchema,
-		},
-		"stray closing braces": {
-			Messages:       []Message{{Role: "user", Content: "Hello }} world {{name}}"}},
 			VariableSchema: nameSchema,
 		},
 		"duplicate variable names": {
@@ -153,5 +145,32 @@ func TestRenderMessagesPreventsSecondPassInjectionAndEnforcesCumulativeLimit(t *
 
 	if _, err := def.RenderMessages(map[string]string{"a": strings.Repeat("x", 20), "b": strings.Repeat("y", 20)}, 30); !errors.Is(err, ErrRenderTooLarge) {
 		t.Fatalf("cumulative limit error = %v, want ErrRenderTooLarge", err)
+	}
+}
+
+func TestPromptTemplatesPreserveLiteralBracesAndDeveloperRole(t *testing.T) {
+	t.Parallel()
+	def := Definition{
+		Messages: []Message{
+			{Role: "developer", Content: `Return JSON {"user":{"name":"{{ name }}"}} and JSX <Box style={{color:"red"}}/> or {{undeclared}}.`},
+			{Role: "user", Content: `Also handle triple {{{name}}} and stray }} braces.`},
+		},
+		VariableSchema: &VariableSchema{
+			Type:       "object",
+			Properties: map[string]VariableProperty{"name": {Type: "string"}},
+			Required:   []string{"name"},
+		},
+	}
+	if err := def.Validate(); err != nil {
+		t.Fatalf("Validate rejected prompt with literal braces and developer role: %v", err)
+	}
+	rendered, err := def.RenderMessages(map[string]string{"name": "Ada"}, 1024)
+	if err != nil {
+		t.Fatalf("RenderMessages failed: %v", err)
+	}
+	wantDev := `Return JSON {"user":{"name":"Ada"}} and JSX <Box style={{color:"red"}}/> or {{undeclared}}.`
+	wantUser := `Also handle triple {Ada} and stray }} braces.`
+	if rendered[0].Role != "developer" || rendered[0].Content != wantDev || rendered[1].Content != wantUser {
+		t.Fatalf("rendered = %+v", rendered)
 	}
 }

@@ -17,6 +17,7 @@ type geminiStreamState struct {
 	limit              int
 	expectedCandidates int64
 	primaryIndex       int64
+	native             bool
 	hasTools           bool
 	seen               bool
 	blocked            bool
@@ -103,7 +104,10 @@ func (st *geminiStreamState) applyCandidates(candidates oif.Value) (string, erro
 			}
 		}
 		if st.finished[index] {
-			return "", protocolError("candidate continued after finish")
+			if geminiCandidateHasOutput(candidate) {
+				return "", protocolError("candidate continued after finish")
+			}
+			continue
 		}
 		if _, exists := st.finished[index]; !exists && st.expectedCandidates > 0 && int64(len(st.finished)) >= st.expectedCandidates {
 			return "", protocolError("more candidates than the dispatched request")
@@ -112,7 +116,7 @@ func (st *geminiStreamState) applyCandidates(candidates oif.Value) (string, erro
 			st.primaryIndex = index
 		}
 		primary := index == st.primaryIndex
-		candTools, err := validateGeminiCandidateContent(candidate, primary)
+		candTools, err := validateGeminiCandidateContent(candidate, primary, st.native)
 		if err != nil {
 			return "", err
 		}
@@ -148,7 +152,25 @@ func (st *geminiStreamState) applyUsage(root oif.Value) error {
 	return nil
 }
 
-func validateGeminiCandidateContent(candidate oif.Value, first bool) (bool, error) {
+func geminiCandidateHasOutput(candidate oif.Value) bool {
+	content := wire.Field(candidate, "content")
+	if !wire.Present(content) || content.Kind() != oif.Object {
+		return false
+	}
+	parts := wire.Field(content, "parts")
+	for j := range parts.Len() {
+		p := parts.Elem(j)
+		if p.Kind() != oif.Object {
+			continue
+		}
+		if wire.StringValue(wire.Field(p, "text")) != "" || wire.Present(wire.Field(p, "functionCall")) {
+			return true
+		}
+	}
+	return false
+}
+
+func validateGeminiCandidateContent(candidate oif.Value, first, native bool) (bool, error) {
 	content := wire.Field(candidate, "content")
 	if !wire.Present(content) {
 		return false, nil
@@ -170,11 +192,12 @@ func validateGeminiCandidateContent(candidate oif.Value, first bool) (bool, erro
 			if call.Kind() != oif.Object {
 				return false, protocolError("invalid function call")
 			}
-			if wire.StringValue(wire.Field(call, "name")) == "" {
-				return false, protocolError("function call has no name")
-			}
-			if wire.Present(wire.Field(call, "partialArgs")) || wire.Present(wire.Field(call, "willContinue")) {
+			hasPartial := wire.Present(wire.Field(call, "partialArgs")) || wire.Present(wire.Field(call, "willContinue"))
+			if hasPartial && !native {
 				return false, protocolError("partial function arguments are unsupported")
+			}
+			if wire.StringValue(wire.Field(call, "name")) == "" && (!native || !hasPartial) {
+				return false, protocolError("function call has no name")
 			}
 			if args := wire.Field(call, "args"); wire.Present(args) && args.Kind() != oif.Object {
 				return false, protocolError("invalid function arguments")
@@ -190,7 +213,7 @@ func validateGeminiCandidateContent(candidate oif.Value, first bool) (bool, erro
 func streamGeminiEvents(r io.Reader, limit int, route string, emit wire.Emit, emitDoc docEmitter, observe func(oif.Event) error, expectedCandidates int64) (*wire.Completion, error) {
 	st := &geminiStreamState{
 		c: &wire.Completion{}, finished: map[int64]bool{},
-		limit: limit, expectedCandidates: expectedCandidates,
+		limit: limit, expectedCandidates: expectedCandidates, native: emitDoc == nil,
 	}
 	quotedRoute := wire.QuoteJSON(route)
 	defer func() {

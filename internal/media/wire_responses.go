@@ -112,18 +112,22 @@ func decodeImageItem(raw []byte, index int, stage StageImage) (ImageArtifact, ma
 		return ImageArtifact{}, nil, ProtocolError("The provider image response is not valid JSON.")
 	}
 	extra := diffRawFields(fields, "url", "b64_json", "revised_prompt")
-	switch {
-	case urlValue != nil && b64Value == nil:
-		return ImageArtifact{URL: *urlValue, RevisedPrompt: revisedPrompt}, extra, nil
-	case b64Value != nil && urlValue == nil:
+	artifact := ImageArtifact{RevisedPrompt: revisedPrompt}
+	if urlValue != nil && *urlValue != "" {
+		artifact.URL = *urlValue
+	}
+	if b64Value != nil && *b64Value != "" {
 		staged, failure := stage(*b64Value, index)
 		if failure != nil {
 			return ImageArtifact{}, nil, failure
 		}
 		handle := staged.Handle
-		return ImageArtifact{Handle: &handle, RevisedPrompt: revisedPrompt}, extra, nil
+		artifact.Handle = &handle
 	}
-	return ImageArtifact{}, nil, ProtocolError("The provider image result must carry exactly one of url or b64_json.")
+	if artifact.URL == "" && artifact.Handle == nil {
+		return ImageArtifact{}, nil, ProtocolError("The provider image result must carry url or b64_json.")
+	}
+	return artifact, extra, nil
 }
 
 func decodeImageUsage(raw json.RawMessage) (*ImageUsage, map[string]json.RawMessage, *Error) {
@@ -229,8 +233,8 @@ func bedrockImages(expected int64) nativeImages {
 }
 
 func stageNativeImages(encoded []string, expected int64, stage StageImage) (*ImageResult, *Error) {
-	if int64(len(encoded)) != expected {
-		return nil, ProtocolError("The provider image response did not match the requested count.")
+	if len(encoded) == 0 || int64(len(encoded)) > expected {
+		return nil, ProtocolError("The provider image response did not return a valid image count.")
 	}
 	images := make([]ImageArtifact, len(encoded))
 	for i, value := range encoded {
@@ -252,14 +256,15 @@ func EncodeImageResponse(result *ImageResult) ([]byte, []string, *Error) {
 	data := make([]json.RawMessage, len(result.Images))
 	for i, image := range result.Images {
 		item := imageResponseItemWire{RevisedPrompt: image.RevisedPrompt}
-		switch {
-		case image.URL != "":
+		if image.URL != "" {
 			item.URL = image.URL
-		case image.Handle != nil:
+		}
+		if image.Handle != nil {
 			marker := "__olp_streamed_media_" + rand.Text() + "__"
 			item.B64JSON = marker
 			markers = append(markers, marker)
-		default:
+		}
+		if item.URL == "" && item.B64JSON == "" {
 			return nil, nil, ProtocolError("The provider image result carries no payload.")
 		}
 		var itemExtra map[string]json.RawMessage

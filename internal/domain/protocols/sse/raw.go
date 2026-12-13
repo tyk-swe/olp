@@ -55,7 +55,11 @@ func (decoder *RawDecoder) Next() (RawFrame, error) {
 	for decoder.scanner.Scan() {
 		line := decoder.scanner.Bytes()
 		if !utf8.Valid(line) {
-			return RawFrame{}, &DecodeError{Detail: "invalid UTF-8 in SSE stream"}
+			sanitized := bytes.ToValidUTF8(line, []byte("\uFFFD"))
+			if idx := bytes.LastIndex(decoder.wire, line); idx >= 0 {
+				decoder.wire = slices.Concat(decoder.wire[:idx], sanitized, decoder.wire[idx+len(line):])
+			}
+			line = sanitized
 		}
 		if len(line) == 0 {
 			return decoder.take(len(decoder.ranges) > 0), nil

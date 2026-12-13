@@ -19,8 +19,8 @@
   />
   {#each form.defaults as row (row.id)}
     <div class="pin">
-      <InputField label="Pinned label" bind:value={row.key} maxlength={32} />
-      <InputField label="Pinned value" bind:value={row.value} maxlength={64} />
+      <InputField label="Pinned label" bind:value={row.key} />
+      <InputField label="Pinned value" bind:value={row.value} />
       <Button
         variant="quiet"
         small

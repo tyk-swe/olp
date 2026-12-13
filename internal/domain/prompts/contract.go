@@ -97,25 +97,39 @@ func validParameters(p *Parameters) bool {
 		(p.MaxOutputTokens == nil || *p.MaxOutputTokens > 0 && *p.MaxOutputTokens <= 2147483647)
 }
 
-func validMessages(messages []Message, names []string, remaining int, first bool) bool {
+func validMessages(messages []Message, remaining int, first bool) bool {
 	if len(messages) == 0 {
 		return true
 	}
 	message := messages[0]
-	if !slices.Contains([]string{"system", "user", "assistant"}, message.Role) || message.Role == "system" && !first || !utf8.ValidString(message.Content) || len(message.Content) > remaining {
+	isSystem := message.Role == "system" || message.Role == "developer"
+	if !slices.Contains([]string{"system", "developer", "user", "assistant"}, message.Role) || isSystem && !first || !utf8.ValidString(message.Content) || len(message.Content) > remaining {
 		return false
 	}
-	parts := strings.Split(message.Content, "{{")
-	if strings.Contains(parts[0], "}}") {
-		return false
-	}
-	for _, part := range parts[1:] {
-		name, rest, ok := strings.Cut(part, "}}")
-		if !ok || !slices.Contains(names, name) || strings.Contains(rest, "}}") || !namePattern.MatchString(name) {
+	return validMessages(messages[1:], remaining-len(message.Content), false)
+}
+
+func containsVariable(template, target string) bool {
+	for i := 0; i < len(template); {
+		rel := strings.Index(template[i:], "{{")
+		if rel < 0 {
 			return false
 		}
+		start := i + rel
+		if start+2 < len(template) && template[start+2] == '{' {
+			i = start + 1
+			continue
+		}
+		closeRel := strings.Index(template[start+2:], "}}")
+		if closeRel < 0 {
+			return false
+		}
+		if strings.TrimSpace(template[start+2:start+2+closeRel]) == target {
+			return true
+		}
+		i = start + 2
 	}
-	return validMessages(messages[1:], names, remaining-len(message.Content), false)
+	return false
 }
 
 func (d Definition) Validate() error {
@@ -138,11 +152,11 @@ func (d Definition) validate(names []string) error {
 	if len(d.Messages) == 0 || len(d.Messages) > 256 {
 		return ErrTemplate
 	}
-	if !validMessages(d.Messages, names, MaxTemplateBytes, true) {
+	if !validMessages(d.Messages, MaxTemplateBytes, true) {
 		return ErrTemplate
 	}
 	for _, name := range names {
-		if !slices.ContainsFunc(d.Messages, func(message Message) bool { return strings.Contains(message.Content, "{{"+name+"}}") }) {
+		if !slices.ContainsFunc(d.Messages, func(message Message) bool { return containsVariable(message.Content, name) }) {
 			return ErrTemplate
 		}
 	}
@@ -151,18 +165,51 @@ func (d Definition) validate(names []string) error {
 
 func render(template string, vars map[string]string, limit int64) (string, error) {
 	var out strings.Builder
-	parts := strings.Split(template, "{{")
-	if int64(len(parts[0])) > limit {
-		return "", ErrRenderTooLarge
-	}
-	out.WriteString(parts[0])
-	for _, part := range parts[1:] {
-		name, rest, _ := strings.Cut(part, "}}")
-		if int64(out.Len())+int64(len(vars[name]))+int64(len(rest)) > limit {
-			return "", ErrRenderTooLarge
+	write := func(segment string) error {
+		if int64(out.Len())+int64(len(segment)) > limit {
+			return ErrRenderTooLarge
 		}
-		out.WriteString(vars[name])
-		out.WriteString(rest)
+		out.WriteString(segment)
+		return nil
+	}
+	for i := 0; i < len(template); {
+		rel := strings.Index(template[i:], "{{")
+		if rel < 0 {
+			if err := write(template[i:]); err != nil {
+				return "", err
+			}
+			break
+		}
+		if err := write(template[i : i+rel]); err != nil {
+			return "", err
+		}
+		start := i + rel
+		if start+2 < len(template) && template[start+2] == '{' {
+			if err := write("{"); err != nil {
+				return "", err
+			}
+			i = start + 1
+			continue
+		}
+		closeRel := strings.Index(template[start+2:], "}}")
+		if closeRel < 0 {
+			if err := write(template[start:]); err != nil {
+				return "", err
+			}
+			break
+		}
+		candidate := strings.TrimSpace(template[start+2 : start+2+closeRel])
+		if value, ok := vars[candidate]; ok {
+			if err := write(value); err != nil {
+				return "", err
+			}
+			i = start + 2 + closeRel + 2
+			continue
+		}
+		if err := write("{{"); err != nil {
+			return "", err
+		}
+		i = start + 2
 	}
 	return out.String(), nil
 }

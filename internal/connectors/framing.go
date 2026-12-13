@@ -118,18 +118,16 @@ func (r *anthropicInvokeReader) Read(p []byte) (int, error) {
 	if messageType != "event" || eventType != "chunk" {
 		return 0, errors.New("unexpected Bedrock event or upstream exception")
 	}
-	if _, err := oif.ParseJSON(message.Payload, oif.Limits{MaxBytes: r.limit}); err != nil {
+	if _, err := oif.ParseJSON(message.Payload, oif.Limits{MaxBytes: r.limit, AllowDuplicateKeys: true}); err != nil {
 		return 0, errors.New("invalid or ambiguous Bedrock chunk envelope")
 	}
 	var envelope struct {
 		Bytes string `json:"bytes"`
-		// P is Bedrock's random-length obfuscation padding; it carries nothing.
-		P *string `json:"p"`
 	}
-	if err := oif.DecodeStrict(message.Payload, &envelope); err != nil || envelope.Bytes == "" {
+	if err := json.Unmarshal(message.Payload, &envelope); err != nil || envelope.Bytes == "" {
 		return 0, errors.New("invalid Bedrock chunk envelope")
 	}
-	payload, err := base64.StdEncoding.Strict().DecodeString(envelope.Bytes)
+	payload, err := base64.StdEncoding.DecodeString(envelope.Bytes)
 	if err != nil || len(payload) > r.limit {
 		return 0, errors.New("invalid Bedrock chunk payload")
 	}

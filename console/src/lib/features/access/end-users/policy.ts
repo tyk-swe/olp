@@ -27,12 +27,16 @@ export function policyForm(policy?: EndUserPolicy | null): PolicyForm {
 
 export function policyError(form: PolicyForm): string {
   if (!form.enabled) return '';
-  if (form.limitTemplate && !validRouteSlug(form.limitTemplate.trim())) return 'Enter a valid template name.';
-  const digests = form.overrides.map(({ digest }) => digest.trim());
-  const blocked = form.blocked.split(/\s+/).filter(Boolean);
+  const limitTemplate = form.limitTemplate.trim();
+  if (limitTemplate && !validRouteSlug(limitTemplate)) return 'Enter a valid template name.';
+  const digests = form.overrides.map(({ digest }) => digest.trim().toLowerCase());
+  const blocked = form.blocked
+    .split(/\s+/)
+    .map((entry) => entry.toLowerCase())
+    .filter(Boolean);
   if (digests.length > 256 || blocked.length > 256) return 'Use at most 256 overrides and 256 blocked digests.';
   if ([...digests, ...blocked].some((digest) => !/^[0-9a-f]{64}$/.test(digest)))
-    return 'Enter lowercase SHA-256 digests from the end-user lookup.';
+    return 'Enter SHA-256 digests from the end-user lookup.';
   if (new Set(digests).size !== digests.length || new Set(blocked).size !== blocked.length)
     return 'Each digest can appear only once in each list.';
   for (const limits of [form.defaults, ...form.overrides.map(({ limits }) => limits)]) {
@@ -44,10 +48,16 @@ export function policyError(form: PolicyForm): string {
 
 export function policyInput(form: PolicyForm): EndUserPolicy | null {
   if (!form.enabled) return null;
+  const limitTemplate = form.limitTemplate.trim();
   return {
-    ...(form.limitTemplate.trim() ? { limit_template: form.limitTemplate.trim() } : {}),
+    ...(limitTemplate ? { limit_template: limitTemplate } : {}),
     defaults: limitsInput(form.defaults),
-    overrides: Object.fromEntries(form.overrides.map(({ digest, limits }) => [digest.trim(), limitsInput(limits)])),
-    blocked: form.blocked.split(/\s+/).filter(Boolean)
+    overrides: Object.fromEntries(
+      form.overrides.map(({ digest, limits }) => [digest.trim().toLowerCase(), limitsInput(limits)])
+    ),
+    blocked: form.blocked
+      .split(/\s+/)
+      .map((entry) => entry.toLowerCase())
+      .filter(Boolean)
   };
 }

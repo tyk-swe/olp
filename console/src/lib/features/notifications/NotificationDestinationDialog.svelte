@@ -34,7 +34,8 @@
   async function submit(event: SubmitEvent) {
     event.preventDefault();
     if (!canManage || busy || !draft.name.trim() || !draft.url.trim()) return;
-    if (!(await onSubmit(draft))) return;
+    const trimmed: DestinationDraft = { ...draft, name: draft.name.trim(), url: draft.url.trim() };
+    if (!(await onSubmit(trimmed))) return;
     resetDestinationForm();
     onClose();
   }
@@ -47,7 +48,7 @@
   {onClose}
 >
   {#snippet children(close)}
-    <form onsubmit={submit}>
+    <form novalidate onsubmit={submit}>
       <fieldset disabled={busy}>
         <div class="form-grid">
           <InputField label="Name" required bind:value={draft.name} />

@@ -37,7 +37,7 @@ it('reports each refused value at the input that holds it', async () => {
   expect(reportedError(url)).toBeUndefined();
   expect(saves).not.toHaveBeenCalled();
 
-  setFieldValue(mappings, '[]');
+  setFieldValue(mappings, '   ');
   submitForm(target);
   await eventually(() => expect(document.activeElement).toBe(metadata));
   expect(reportedError(metadata)).toBe('Import one SAML 2.0 IdP descriptor.');

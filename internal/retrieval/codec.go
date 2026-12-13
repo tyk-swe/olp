@@ -95,7 +95,9 @@ func Encode(backend, resource string, fields Fields, raw []byte) ([]byte, error)
 		return nil, err
 	}
 	var q Query
-	if err := oif.DecodeStrictUseNumber(raw, &q); err != nil {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	if err := dec.Decode(&q); err != nil {
 		return nil, err
 	}
 	if strings.TrimSpace(q.Query) == "" || len(q.Query) > 20000 {
@@ -187,8 +189,8 @@ func filterParts(f Filter, fields Fields, depth int) (filterTerm, error) {
 		return filterTerm{}, errors.New("filter nesting exceeds eight levels")
 	}
 	if f.Type == "and" || f.Type == "or" {
-		if f.Key != "" || len(f.Value) > 0 || len(f.Filters) < 2 || len(f.Filters) > 16 {
-			return filterTerm{}, errors.New("compound filters require 2–16 filters")
+		if f.Key != "" || len(f.Value) > 0 || len(f.Filters) < 1 || len(f.Filters) > 16 {
+			return filterTerm{}, errors.New("compound filters require 1–16 filters")
 		}
 		return filterTerm{}, nil
 	}
@@ -235,6 +237,9 @@ func bedrockFilter(f Filter, fields Fields, depth int) (any, error) {
 		return nil, err
 	}
 	if f.Type == "and" || f.Type == "or" {
+		if len(f.Filters) == 1 {
+			return bedrockFilter(f.Filters[0], fields, depth+1)
+		}
 		children := []any{}
 		for _, child := range f.Filters {
 			v, err := bedrockFilter(child, fields, depth+1)
@@ -264,6 +269,9 @@ func azureFilter(f Filter, fields Fields, depth int) (string, error) {
 		return "", err
 	}
 	if f.Type == "and" || f.Type == "or" {
+		if len(f.Filters) == 1 {
+			return azureFilter(f.Filters[0], fields, depth+1)
+		}
 		parts := []string{}
 		for _, child := range f.Filters {
 			part, err := azureFilter(child, fields, depth+1)
@@ -292,7 +300,7 @@ func azureFilter(f Filter, fields Fields, depth int) (string, error) {
 // Decode preserves native score meaning and citation objects. Scores from
 // different backends are deliberately not normalized or made comparable.
 func Decode(backend string, fields Fields, raw []byte) ([]Result, error) {
-	if doc, err := oif.ParseJSON(raw, oif.Limits{MaxBytes: 32 << 20}); err != nil || doc.Root().Kind() != oif.Object {
+	if doc, err := oif.ParseJSON(raw, oif.Limits{MaxBytes: 32 << 20, AllowDuplicateKeys: true}); err != nil || doc.Root().Kind() != oif.Object {
 		return nil, errors.New("invalid unambiguous retrieval response")
 	}
 	var envelope map[string]any
@@ -371,9 +379,6 @@ func Decode(backend string, fields Fields, raw []byte) ([]Result, error) {
 					r.Attributes[key] = v
 				}
 			}
-		}
-		if r.Text == "" || r.Score == "" {
-			return nil, errors.New("retrieval result omitted text or native score")
 		}
 		results = append(results, r)
 	}

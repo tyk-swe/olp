@@ -38,8 +38,8 @@ function simulationInput(form: SimulationForm): RouteSimulationInput {
     operation: form.operation,
     surface: form.surface,
     mode: form.mode,
-    seed: form.seed || 'preview',
-    preferences: JSON.parse(form.preferencesJson),
+    seed: form.seed.trim() || 'preview',
+    preferences: form.preferencesJson.trim() ? JSON.parse(form.preferencesJson) : {},
     request: parseSimulationRequest(form.requestJson),
     dialect: (form.dialect || undefined) as RouteSimulationInput['dialect']
   };

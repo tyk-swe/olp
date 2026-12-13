@@ -5187,7 +5187,7 @@
             "type": "string"
           },
           "slug": {
-            "pattern": "^[a-z0-9][a-z0-9._-]{0,99}$",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}$",
             "type": "string"
           },
           "max_body_bytes": {
@@ -5216,7 +5216,7 @@
               "maxLength": 200
             },
             "propertyNames": {
-              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,199}$"
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/@\\[\\]-]{0,199}$"
             },
             "description": "Stable public model names mapped directly to one native identifier in models. Requires model_rewriting. Alias chains and native name collisions are rejected. Immutable publications pin these mappings. Repointing an alias affects new conversations. Existing conversations retain their stored exact target while it remains published and authorized."
           },
@@ -5339,7 +5339,7 @@
             "type": "string"
           },
           "slug": {
-            "pattern": "^[a-z0-9][a-z0-9._-]{0,99}$",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}$",
             "type": "string"
           },
           "max_body_bytes": {
@@ -5368,7 +5368,7 @@
               "maxLength": 200
             },
             "propertyNames": {
-              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,199}$"
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/@\\[\\]-]{0,199}$"
             },
             "description": "Stable public model names mapped directly to one native identifier in models. Requires model_rewriting. Alias chains and native name collisions are rejected. Immutable publications pin these mappings. Repointing an alias affects new conversations. Existing conversations retain their stored exact target while it remains published and authorized."
           },

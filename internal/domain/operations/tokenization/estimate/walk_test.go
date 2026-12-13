@@ -151,6 +151,12 @@ func TestWalkDefaultsAndOutputBounds(t *testing.T) {
 	if out == nil || *out != 128 || candidates != 3 {
 		t.Fatalf("chat bounds = (%v, %d), want (128, 3)", out, candidates)
 	}
+
+	integralDecimal := mustWalkRequest(t, wire.Chat, `{"model":"gpt-5","messages":[{"role":"user","content":"hi"}],"max_tokens":8192.0,"n":2.0}`)
+	decOut, decCandidates := OutputBounds(integralDecimal, nil)
+	if decOut == nil || *decOut != 8192 || decCandidates != 2 {
+		t.Fatalf("integral decimal bounds = (%v, %d), want (8192, 2)", decOut, decCandidates)
+	}
 }
 
 func TestWalkRetainCapAndFollowSharing(t *testing.T) {

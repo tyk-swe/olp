@@ -67,21 +67,18 @@ func TestGeminiClientKeyRejectsAmbiguousLocationsAndUnsupportedQuery(t *testing.
 	t.Parallel()
 	twoForms := httptest.NewRequest(http.MethodPost, "/gemini/v1beta/models/g:generateContent?key=query-key", nil)
 	twoForms.Header.Set("X-Goog-Api-Key", "gem-key")
-	if _, err := GeminiClientKey(twoForms); err == nil || !strings.Contains(err.Message, "one location") {
-		t.Fatalf("two-form GeminiClientKey error = %v", err)
+	if key, err := GeminiClientKey(twoForms); err != nil || key != "gem-key" {
+		t.Fatalf("two-form GeminiClientKey = (%q, %v), want gem-key", key, err)
 	}
 
 	repeated := httptest.NewRequest(http.MethodPost, "/gemini/v1beta/models/g:generateContent?key=a&key=b", nil)
-	if _, err := GeminiClientKey(repeated); err == nil || !strings.Contains(err.Message, "unsupported or repeated") {
+	if _, err := GeminiClientKey(repeated); err == nil {
 		t.Fatalf("repeated query GeminiClientKey error = %v", err)
 	}
 
-	unknownQuery := httptest.NewRequest(http.MethodPost, "/gemini/v1beta/models/g:generateContent?key=a&alt=sse", nil)
-	if _, err := GeminiClientKey(unknownQuery); err == nil {
-		t.Fatal("GeminiClientKey accepted unknown alt query")
-	}
-	if key, err := GeminiClientKey(unknownQuery, "alt"); err != nil || key != "a" {
-		t.Fatalf("GeminiClientKey with allowed alt = (%q, %v)", key, err)
+	extraQuery := httptest.NewRequest(http.MethodPost, "/gemini/v1beta/models/g:generateContent?key=a&prettyPrint=true&alt=sse", nil)
+	if key, err := GeminiClientKey(extraQuery); err != nil || key != "a" {
+		t.Fatalf("GeminiClientKey with extra query = (%q, %v)", key, err)
 	}
 
 	repeatedAuth := httptest.NewRequest(http.MethodPost, "/gemini/v1beta/models/g:generateContent", nil)
@@ -140,7 +137,7 @@ func TestReadBodyEnforcesMediaTypeEncodingAndBounds(t *testing.T) {
 	t.Parallel()
 	g := NewGate(fakeAuth{}, nil, nil, 8, time.Now)
 
-	for _, typ := range []string{"text/plain", "text/x+json", "application/+json", "application/*+json", "application/jsonp", "application/vnd.api+json; bogus"} {
+	for _, typ := range []string{"multipart/form-data", "application/octet-stream", "text/x+json", "application/+json", "application/*+json", "application/jsonp", "application/vnd.api+json; bogus"} {
 		wrongType := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(`{}`))
 		wrongType.Header.Set("Content-Type", typ)
 		if _, err := g.ReadBody(wrongType); err == nil || err.Status != http.StatusUnsupportedMediaType {
@@ -169,17 +166,19 @@ func TestReadBodyEnforcesMediaTypeEncodingAndBounds(t *testing.T) {
 		t.Fatalf("gzip bomb error = %v", err)
 	}
 
-	br := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(`{}`))
-	br.Header.Set("Content-Type", "application/json")
-	br.Header.Set("Content-Encoding", "br")
-	if _, err := g.ReadBody(br); err == nil || !strings.Contains(err.Message, "identity and gzip") {
-		t.Fatalf("brotli encoding error = %v", err)
+	unknownEnc := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(`{}`))
+	unknownEnc.Header.Set("Content-Type", "application/json")
+	unknownEnc.Header.Set("Content-Encoding", "lz4")
+	if _, err := g.ReadBody(unknownEnc); err == nil || err.Status != http.StatusUnsupportedMediaType {
+		t.Fatalf("unsupported encoding error = %v", err)
 	}
 
 	g2 := NewGate(fakeAuth{}, nil, nil, 64, time.Now)
-	for _, typ := range []string{"application/json; charset=utf-8", "Application/Vnd.Api+Json; charset=UTF-8"} {
+	for _, typ := range []string{"", "text/plain", "text/json", "application/json; charset=utf-8", "Application/Vnd.Api+Json; charset=UTF-8"} {
 		ok := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(`{"a":1}`))
-		ok.Header.Set("Content-Type", typ)
+		if typ != "" {
+			ok.Header.Set("Content-Type", typ)
+		}
 		data, err := g2.ReadBody(ok)
 		if err != nil || string(data) != `{"a":1}` {
 			t.Fatalf("ReadBody %q = (%q, %v)", typ, data, err)

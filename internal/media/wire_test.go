@@ -66,11 +66,18 @@ func TestImageResponseRoundTripPreservesExactNumbers(t *testing.T) {
 		}
 	}
 
+	both, failure := DecodeImageResponse([]byte(`{"data":[{"url":"https://x","b64_json":"AA=="}]}`), stubStageImage)
+	if failure != nil || len(both.Images) != 1 || both.Images[0].URL != "https://x" || both.Images[0].Handle == nil {
+		t.Fatalf("expected item carrying both url and b64_json to succeed, got (%+v, %v)", both, failure)
+	}
+	if _, bothMarkers, encErr := EncodeImageResponse(both); encErr != nil || len(bothMarkers) != 1 {
+		t.Fatalf("expected EncodeImageResponse to emit 1 marker for combined item, got (%v, %v)", bothMarkers, encErr)
+	}
+
 	for _, bad := range []string{
 		`null`,
 		`[]`,
 		`{"data":[]}`,
-		`{"data":[{"url":"https://x","b64_json":"AA=="}]}`,
 		`{"data":[{}]}`,
 	} {
 		if _, err := DecodeImageResponse([]byte(bad), stubStageImage); err == nil {

@@ -49,7 +49,7 @@ export class ConfigurationDraft {
   }
   get fieldsAvailable(): boolean {
     const options = this.at(['options']);
-    return nativeObject(this.root) && (options === undefined || nativeObject(options));
+    return nativeObject(this.root) && (options === undefined || options === null || nativeObject(options));
   }
   get issue(): string | null {
     const issue = nativeIssue(this.root);
@@ -60,7 +60,8 @@ export class ConfigurationDraft {
     if (this.lockedKind && this.text(['kind']) !== this.lockedKind)
       return 'The connector kind is fixed for an existing provider.';
     const options = this.at(['options']);
-    if (options !== undefined && !nativeObject(options)) return 'Connection options must be a JSON object.';
+    if (options !== undefined && options !== null && !nativeObject(options))
+      return 'Connection options must be a JSON object.';
     for (const name of [
       'network',
       'semantic_headers',
@@ -71,7 +72,7 @@ export class ConfigurationDraft {
       'plugin_options'
     ]) {
       const value = this.at(['options', name]);
-      if (value !== undefined && !nativeObject(value))
+      if (value !== undefined && value !== null && !nativeObject(value))
         return `${name} must be a JSON object; remove the member to reset it.`;
     }
     const profile = this.text(['profile_id']);
@@ -110,6 +111,30 @@ export class ConfigurationDraft {
     if (this.issue) throw new Error(this.issue);
     if (typeof this.at(['kind']) !== 'string' || typeof this.at(['auth_mode']) !== 'string')
       throw new Error('Configuration requires a connector kind and authentication mode.');
-    return snapshotNativeJSON(this.root) as Configuration;
+    const snapshot = snapshotNativeJSON(this.root) as Record<string, unknown>;
+    if (snapshot.options === null) {
+      return Object.fromEntries(Object.entries(snapshot).filter(([key]) => key !== 'options')) as Configuration;
+    }
+    if (snapshot.options && typeof snapshot.options === 'object' && !Array.isArray(snapshot.options)) {
+      const cleanedOptions = Object.fromEntries(
+        Object.entries(snapshot.options as Record<string, unknown>).filter(
+          ([key, value]) =>
+            value !== null ||
+            ![
+              'network',
+              'semantic_headers',
+              'query_settings',
+              'operation_defaults',
+              'bindings',
+              'models',
+              'plugin_options',
+              'credential_headers',
+              'shared_token_quotas'
+            ].includes(key)
+        )
+      );
+      return { ...snapshot, options: cleanedOptions } as Configuration;
+    }
+    return snapshot as Configuration;
   }
 }

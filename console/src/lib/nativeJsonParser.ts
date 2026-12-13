@@ -8,7 +8,7 @@ import {
 
 const utf8 = new TextEncoder();
 const literalPattern = /true|false|null|-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?/y;
-const unpairedSurrogatePattern = /[\uD800-\uDFFF]/u;
+const loneSurrogatePattern = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
 const defaultMaxBytes = 4 * 1024 * 1024;
 const maxDepth = 128;
 const maxValues = 1_000_000;
@@ -86,8 +86,7 @@ class JSONReader {
     this.#passString();
     const body = this.source.slice(start + 1, this.#position - 1);
     const decoded = body.includes('\\') ? this.#unescape(start) : body;
-    if (unpairedSurrogatePattern.test(decoded)) this.#fail('Unpaired Unicode surrogate');
-    return decoded;
+    return decoded.replace(loneSurrogatePattern, '\uFFFD');
   }
 
   #passString(): void {

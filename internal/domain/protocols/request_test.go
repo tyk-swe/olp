@@ -193,13 +193,10 @@ func TestProjectDecodedParityWithProject(t *testing.T) {
 		if err != nil {
 			t.Fatalf("native decode failed: %v", err)
 		}
-		_, projErr := codec.Project(body)
-		_, decErr := codec.ProjectDecoded(body, nativeComp)
-		if (projErr == nil) != (decErr == nil) {
-			t.Fatalf("Project err=%v, ProjectDecoded err=%v", projErr, decErr)
-		}
-		if decErr == nil {
-			t.Fatal("expected inconsistent total_tokens error for Chat->Completions")
+		projComp, projErr := codec.Project(body)
+		decComp, decErr := codec.ProjectDecoded(body, nativeComp)
+		if projErr != nil || decErr != nil || projComp.Usage.TotalTokens != decComp.Usage.TotalTokens {
+			t.Fatalf("Project=%+v err=%v, ProjectDecoded=%+v err=%v", projComp, projErr, decComp, decErr)
 		}
 	})
 
@@ -250,8 +247,12 @@ func TestChatNullTokenLimitDoesNotDisplaceAnExplicitLimit(t *testing.T) {
 			}
 		}
 	}
-	if _, err := Parse(wire.Chat, []byte(chat+`"max_tokens":23,"max_completion_tokens":10}`), ""); err == nil {
-		t.Fatal("two explicit limits were accepted")
+	if r, err := Parse(wire.Chat, []byte(chat+`"max_tokens":23,"max_completion_tokens":10}`), ""); err != nil {
+		t.Fatalf("both token limits should prefer max_completion_tokens: %v", err)
+	} else if encoded, _, err := EncodeTarget(r, wire.Responses, "openai", "openai", "served", nil); err != nil {
+		t.Fatalf("encode dual limits: %v", err)
+	} else if fields, _ := object(encoded); string(fields["max_output_tokens"]) != "10" {
+		t.Fatalf("max_output_tokens = %s, want 10", fields["max_output_tokens"])
 	}
 }
 

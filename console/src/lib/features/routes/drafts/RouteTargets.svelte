@@ -122,7 +122,7 @@
             type="number"
             min="0"
             max="1"
-            step="0.01"
+            step="any"
             placeholder="Serves callers"
             value={target.shadowSampleRate ?? ''}
             oninput={(event) => {

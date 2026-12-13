@@ -76,7 +76,6 @@ func TestTranslateLinesRejectsDuplicateIDsMixedEndpointsAndBadModels(t *testing.
 			`{"custom_id":"b","method":"POST","url":"/v1/embeddings","body":{"model":"chat-route","input":"x"}}` + "\n",
 		"unsupported model": `{"custom_id":"a","method":"POST","url":"/v1/chat/completions","body":{"model":"other-model","messages":[]}}` + "\n",
 		"wrong method":      `{"custom_id":"a","method":"GET","url":"/v1/chat/completions","body":{"model":"chat-route","messages":[]}}` + "\n",
-		"unknown field":     `{"custom_id":"a","method":"POST","url":"/v1/chat/completions","body":{"model":"chat-route","messages":[]},"extra":1}` + "\n",
 	}
 	for name, input := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -95,6 +94,24 @@ func TestTranslateLinesRejectsDuplicateIDsMixedEndpointsAndBadModels(t *testing.
 			}
 		})
 	}
+
+	t.Run("blank lines extra fields and moderation endpoint accepted", func(t *testing.T) {
+		t.Parallel()
+		input := "\n" + `{"custom_id":"m1","method":"POST","url":"/v1/moderations","body":{"model":"chat-route","input":"hi"},"extra":1}` + "\n\n"
+		reader, writer := io.Pipe()
+		done := make(chan struct{})
+		var manifest Manifest
+		var translateErr error
+		go func() {
+			defer close(done)
+			manifest, translateErr = TranslateLines(writer, strings.NewReader(input), testDigest, testTarget(connectors.BatchOpenAI))
+		}()
+		_, _ = io.ReadAll(reader)
+		<-done
+		if translateErr != nil || manifest.LineCount != 1 || manifest.Endpoint != "/v1/moderations" {
+			t.Fatalf("TranslateLines = (%+v, %v), want 1 moderation line", manifest, translateErr)
+		}
+	})
 }
 
 func TestFileMetadataNormalizesTogetherPurposeAndDecodesGeminiEnvelope(t *testing.T) {

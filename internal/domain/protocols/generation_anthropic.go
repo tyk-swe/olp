@@ -213,11 +213,10 @@ type (
 
 var emptyObjectSchema = json.RawMessage(`{"type":"object","properties":{}}`)
 
+const defaultAnthropicMaxTokens = 8192
+
 func encodeAnthropicGeneration(c *Generation, model string, count bool) (Object, error) {
 	f := Object{"model": raw(model)}
-	if present(c.Parameters["seed"]) {
-		return nil, unsupported("seed")
-	}
 	if v := c.Parameters["response_format"]; present(v) {
 		spec, e := jsonSchemaFormat(v)
 		if e != nil {
@@ -231,7 +230,7 @@ func encodeAnthropicGeneration(c *Generation, model string, count bool) (Object,
 		return nil, unsupported("n")
 	}
 	if !count && !present(c.Parameters["max_output_tokens"]) {
-		return nil, unsupported("missing max_output_tokens")
+		f["max_tokens"] = raw(defaultAnthropicMaxTokens)
 	}
 	messages, system, err := encodeAnthropicMessages(c.Messages)
 	if err != nil {
@@ -276,23 +275,15 @@ func encodeAnthropicGeneration(c *Generation, model string, count bool) (Object,
 func encodeAnthropicMessages(input []Message) ([]anthMsg, []any, error) {
 	messages := make([]anthMsg, 0, len(input))
 	system := []any{}
-	started := false
 	for i, m := range input {
-		if m.Name != "" {
-			return nil, nil, unsupported("message name")
-		}
 		parts, e := encodeParts(m, i, wire.Anthropic)
 		if e != nil {
 			return nil, nil, e
 		}
 		if m.Role == "system" || m.Role == "developer" {
-			if started {
-				return nil, nil, unsupported("late system message")
-			}
 			system = append(system, parts...)
 			continue
 		}
-		started = true
 		role := m.Role
 		if role == "tool" {
 			if m.ToolID == "" || len(m.Calls) > 0 {

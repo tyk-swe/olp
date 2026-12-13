@@ -6,6 +6,7 @@ import (
 	"mime"
 	"net/http"
 	"net/url"
+	"path/filepath"
 	"strconv"
 	"strings"
 
@@ -99,8 +100,8 @@ func encodeGeminiImage(r *Request, p ImageGeneration, _ connectors.Config, model
 	if failure := generationView(r, p).refuse("Gemini", "b64_json"); failure != nil {
 		return nil, failure
 	}
-	if imageCount(p.Count) != 1 || p.OutputFormat != nil {
-		return nil, invalidMedia("Gemini image models generate one image per request in their own format.")
+	if imageCount(p.Count) != 1 {
+		return nil, invalidMedia("Gemini image models generate one image per request.")
 	}
 	ratio, failure := imageAspectRatio(p.Size, "Gemini")
 	if failure != nil {
@@ -182,9 +183,9 @@ func encodeGeminiSpeech(r *Request, p Speech, _ connectors.Config, model string)
 	if failure := refuseSpeechControls(r, p, "Gemini"); failure != nil {
 		return nil, failure
 	}
-	format := ptr.Or(p.Format, "mp3")
-	if format != "wav" && format != "pcm" || p.Speed != nil {
-		return nil, invalidMedia("Gemini speech is served as wav or pcm, at its natural pace.")
+	format := ptr.Or(p.Format, "wav")
+	if format != "wav" && format != "pcm" {
+		return nil, invalidMedia("Gemini speech is served as wav or pcm.")
 	}
 	if p.Voice == "" {
 		return nil, invalidMedia("Gemini speech names one of its prebuilt voices, such as Kore.")
@@ -253,23 +254,46 @@ func decodeGeminiAudioPart(inline *geminiInlineData, format string, usage *Image
 	return &AudioResult{Audio: audio, ContentType: contentType, Tokens: usage}, nil
 }
 
-func encodeGeminiTranscription(r *Request, p Transcription, _ connectors.Config, model string) (*UpstreamCall, *Error) {
+func encodeGeminiTranscription(_ *Request, p Transcription, _ connectors.Config, model string) (*UpstreamCall, *Error) {
 	format := ptr.Or(p.Format, "json")
 	switch {
 	case format != "json" && format != "text":
 		return nil, invalidMedia("Gemini transcripts are served as json or text.")
-	case p.Stream, p.Prompt != nil, p.Language != nil, len(p.Include) > 0, len(p.ChunkingStrategy) > 0, len(p.KnownSpeakerNames) > 0, len(p.TimestampGranularities) > 0, r.hasExtra():
-		return nil, invalidMedia("Gemini transcription does not support the requested transcription parameters.")
-	case !strings.HasPrefix(strings.ToLower(p.File.ContentType), "audio/"):
-		return nil, invalidMedia("Gemini transcription needs the audio file's content type.")
+	case p.Stream:
+		return nil, invalidMedia("Gemini transcription does not support streaming.")
 	}
+	mimeType, ok := audioContentType(p.File)
+	if !ok {
+		return nil, invalidMedia("Gemini transcription needs an audio file.")
+	}
+	file := p.File
+	file.ContentType = mimeType
 	return &UpstreamCall{
 		Method:    http.MethodPost,
 		Endpoint:  Path{Path: generateContent(model)},
-		Body:      geminiTranscriptionBody(p.File, p.Temperature),
+		Body:      geminiTranscriptionBody(file, p.Temperature),
 		Response:  TranscriptReply{Format: format, Decode: decodeGeminiTranscription},
 		Ambiguous: true,
 	}, nil
+}
+
+func audioContentType(file staging.Part) (string, bool) {
+	mediaType := strings.ToLower(strings.TrimSpace(file.ContentType))
+	if semi := strings.IndexByte(mediaType, ';'); semi >= 0 {
+		mediaType = strings.TrimSpace(mediaType[:semi])
+	}
+	if strings.HasPrefix(mediaType, "audio/") {
+		return mediaType, true
+	}
+	if mediaType != "" && mediaType != "application/octet-stream" {
+		return "", false
+	}
+	if ext := filepath.Ext(file.Filename); ext != "" {
+		if detected, _, err := mime.ParseMediaType(mime.TypeByExtension(ext)); err == nil && strings.HasPrefix(strings.ToLower(detected), "audio/") {
+			return strings.ToLower(detected), true
+		}
+	}
+	return "audio/mpeg", true
 }
 
 func geminiTranscriptionBody(file staging.Part, temperature *float64) InlineBody {

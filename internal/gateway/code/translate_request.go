@@ -3,7 +3,6 @@ package code
 import (
 	"fmt"
 	"net/http"
-	"net/url"
 	"slices"
 	"strings"
 
@@ -29,7 +28,7 @@ func codeTranslate(a *codeAttempt, r *http.Request, client wire.Format, body []b
 	if !portableTranslationRequest(r, client) {
 		return codePayload{}, refused
 	}
-	parsed, parseErr := oif.ParseJSON(body, oif.Limits{})
+	parsed, parseErr := oif.ParseJSON(body, oif.Limits{MaxBytes: max(codewire.MaxBody, len(body))})
 	if parseErr != nil {
 		return codePayload{}, refused
 	}
@@ -69,7 +68,7 @@ func codeTranslate(a *codeAttempt, r *http.Request, client wire.Format, body []b
 		Account: a.permit.Account.ID, Vendor: string(a.adapter), Client: client, Upstream: target, Project: a.auth.ProjectID,
 		Serving: oif.ServingIdentity{Model: a.model, ProviderID: a.permit.Account.ProviderID, PrincipalID: a.permit.Account.Principal},
 	}
-	restored, session, restoreErr := reasoning.Prepare(d, owner, parsed, encoded.Document(), r.Header, codewire.MaxBody, func(reason string) {
+	restored, session, restoreErr := reasoning.Prepare(d, owner, parsed, encoded.Document(), r.Header, max(codewire.MaxBody, len(body)), func(reason string) {
 		if a.forwarder != nil {
 			a.forwarder.business.ReasoningDropped(binding.RouteID, reason)
 		}
@@ -89,14 +88,7 @@ func codeTranslate(a *codeAttempt, r *http.Request, client wire.Format, body []b
 }
 
 func portableTranslationRequest(r *http.Request, client wire.Format) bool {
-	if len(r.Trailer) != 0 || len(r.Header.Values("X-Codex-Turn-State")) != 0 || client == wire.Chat && len(r.Header.Values("OpenAI-Beta")) != 0 {
-		return false
-	}
-	if r.URL.RawQuery == "" {
-		return true
-	}
-	query, err := url.ParseQuery(r.URL.RawQuery)
-	return client == wire.Anthropic && err == nil && len(query) == 1 && slices.Equal(query["beta"], []string{"true"})
+	return len(r.Trailer) == 0 && len(r.Header.Values("X-Codex-Turn-State")) == 0 && (client != wire.Chat || len(r.Header.Values("OpenAI-Beta")) == 0)
 }
 
 var transportFields = map[wire.Format][]string{
@@ -108,6 +100,9 @@ var transportFields = map[wire.Format][]string{
 var portableResponsesTools = []string{"function", "custom"}
 
 func portableTools(doc oif.Document, client, target wire.Format) (oif.Document, bool) {
+	if client == wire.Anthropic && target != wire.Anthropic {
+		return portableAnthropicTools(doc)
+	}
 	if client != wire.Responses || target == wire.Responses {
 		return doc, true
 	}
@@ -127,6 +122,34 @@ func portableTools(doc oif.Document, client, target wire.Format) (oif.Document, 
 	if len(kept) == 0 && choice.Raw() == `"required"` {
 		return doc, false
 	}
+	return applyPortableTools(doc, kept)
+}
+
+func portableAnthropicTools(doc oif.Document) (oif.Document, bool) {
+	tools, present := doc.Lookup("/tools")
+	if !present {
+		return doc, true
+	}
+	declarations := tools.Elements()
+	kept := slices.DeleteFunc(slices.Clone(declarations), func(tool oif.Value) bool {
+		value, hasType := tool.Lookup("type")
+		if !hasType || value.Kind() == oif.Null {
+			return false
+		}
+		kind, _ := value.Text()
+		return kind != "custom"
+	})
+	if len(kept) == len(declarations) {
+		return doc, true
+	}
+	choice, _ := doc.Lookup("/tool_choice")
+	if len(kept) == 0 && wire.StringValue(wire.Field(choice, "type")) == "any" {
+		return doc, false
+	}
+	return applyPortableTools(doc, kept)
+}
+
+func applyPortableTools(doc oif.Document, kept []oif.Value) (oif.Document, bool) {
 	raw := "[" + strings.Join(slices.Collect(func(yield func(string) bool) {
 		for _, tool := range kept {
 			if !yield(tool.Raw()) {
@@ -144,18 +167,11 @@ func clientFieldChanges(doc oif.Document, client, target wire.Format) ([]oif.Cha
 			return nil, false
 		}
 	}
-	if candidates, present := doc.Lookup("/n"); present && candidates.Raw() != "1" {
+	if candidates, present := doc.Lookup("/n"); present && candidates.Kind() != oif.Null && candidates.Raw() != "1" {
 		return nil, false
 	}
 	tools, _ := doc.Lookup("/tools")
 	elements := tools.Elements()
-	for _, tool := range elements {
-		value, present := tool.Lookup("type")
-		kind, _ := value.Text()
-		if client == wire.Anthropic && present && kind != "custom" {
-			return nil, false
-		}
-	}
 	return slices.Collect(func(yield func(oif.Change) bool) {
 		for _, path := range transportFields[client] {
 			if _, present := doc.Lookup(path); present && !yield(removeClientField(path)) {
@@ -182,7 +198,9 @@ func clientFieldChanges(doc oif.Document, client, target wire.Format) ([]oif.Cha
 			return
 		}
 		for i, tool := range elements {
-			if _, present := tool.Lookup("type"); present && !yield(removeClientField(fmt.Sprintf("/tools/%d/type", i))) {
+			value, present := tool.Lookup("type")
+			kind, _ := value.Text()
+			if present && (kind == "custom" || value.Kind() == oif.Null) && !yield(removeClientField(fmt.Sprintf("/tools/%d/type", i))) {
 				return
 			}
 		}

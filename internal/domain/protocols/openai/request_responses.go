@@ -13,8 +13,11 @@ func validateResponses(fields map[string]json.RawMessage, doc oif.Value) error {
 	if !valid {
 		return invalid("input", "input must be a string or a non-empty array.")
 	}
-	if err := validateResponsesInputValue(input); err != nil {
-		return err
+	hasContinuation := hasNonNull(fields, "previous_response_id") || hasNonNull(fields, "conversation") || hasNonNull(fields, "prompt")
+	if !(hasContinuation && (input.Kind() == oif.Absent || input.Kind() == oif.Null)) {
+		if err := validateResponsesInputValue(input); err != nil {
+			return err
+		}
 	}
 	if raw, present := fields["previous_response_id"]; present && !isNull(raw) {
 		if _, ok := stringField(fields, "previous_response_id"); !ok {
@@ -93,13 +96,17 @@ func validateResponsesInputValue(input oif.Value) error {
 	return nil
 }
 
+func hasNonNull(fields map[string]json.RawMessage, name string) bool {
+	raw, present := fields[name]
+	return present && !isNull(raw)
+}
+
 func validateResponseInputValue(item oif.Value, path string) error {
 	if item.Kind() != oif.Object {
 		return invalid(path, "Each input item must be an object.")
 	}
 	kind, _ := wire.FieldString(item, "type")
-	_, hasID := item.Lookup("id")
-	if wire.IsResponsesItemReference(kind, hasID) {
+	if wire.IsResponsesItemReference(item) {
 		return &wire.RequestError{Code: "unsupported_stateful_reference", Message: "Input item references are not supported; send the full item inline.", Param: path}
 	}
 	if err := validateResponseFileReferenceValue(item, path); err != nil {

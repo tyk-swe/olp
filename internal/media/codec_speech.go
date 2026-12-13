@@ -117,9 +117,9 @@ type transcriptWord struct {
 	End   float64 `json:"end"`
 }
 
-func refuseSpeechControls(r *Request, p Speech, vendor string) *Error {
-	if p.Instructions != nil || p.StreamFormat != nil && *p.StreamFormat != "audio" || r.hasExtra() {
-		return invalidMedia(vendor + " speech does not support the requested speech parameters.")
+func refuseSpeechControls(_ *Request, p Speech, vendor string) *Error {
+	if p.StreamFormat != nil && *p.StreamFormat != "audio" {
+		return invalidMedia(vendor + " speech does not support the requested stream format.")
 	}
 	return nil
 }
@@ -152,14 +152,13 @@ func encodeElevenLabsSpeech(r *Request, p Speech, _ connectors.Config, model str
 		Body: JSONBody(body), Response: AudioReply{CharacterHeader: "Character-Cost"}, Ambiguous: true}, nil
 }
 
-func vendorTranscriptFormat(r *Request, p Transcription, vendor string, formats ...string) (string, *Error) {
+func vendorTranscriptFormat(_ *Request, p Transcription, vendor string, formats ...string) (string, *Error) {
 	format := ptr.Or(p.Format, "json")
 	switch last := len(formats) - 1; {
 	case !slices.Contains(formats, format):
 		return "", invalidMedia(vendor + " transcripts are served as " + strings.Join(formats[:last], ", ") + " or " + formats[last] + ".")
-	case p.Stream, p.Temperature != nil, len(p.Include) > 0, len(p.ChunkingStrategy) > 0, len(p.KnownSpeakerNames) > 0, r.hasExtra(),
-		slices.ContainsFunc(p.TimestampGranularities, func(granularity string) bool { return granularity != "word" }):
-		return "", invalidMedia(vendor + " transcription does not support the requested transcription parameters.")
+	case p.Stream:
+		return "", invalidMedia(vendor + " transcription does not support streaming.")
 	}
 	return format, nil
 }
@@ -181,9 +180,6 @@ func encodeElevenLabsTranscription(r *Request, p Transcription, _ connectors.Con
 	format, failure := vendorTranscriptFormat(r, p, "ElevenLabs", "json", "verbose_json")
 	if failure != nil {
 		return nil, failure
-	}
-	if p.Prompt != nil {
-		return nil, invalidMedia("ElevenLabs transcription takes no prompt.")
 	}
 	fields := textValue(nil, "model_id", model)
 	fields = append(fields, staging.Field{Name: "file", Value: p.File})
@@ -227,9 +223,6 @@ func encodeDeepgramSpeech(r *Request, p Speech, _ connectors.Config, model strin
 	if failure := refuseSpeechControls(r, p, "Deepgram"); failure != nil {
 		return nil, failure
 	}
-	if p.Speed != nil {
-		return nil, invalidMedia("Deepgram speech has no documented speed range.")
-	}
 	if p.Voice == "" || !strings.Contains(model, "-"+p.Voice+"-") {
 		return nil, invalidMedia("Deepgram speech names the voice of its model, such as thalia for aura-2-thalia-en.")
 	}
@@ -253,9 +246,6 @@ func encodeDeepgramTranscription(r *Request, p Transcription, _ connectors.Confi
 	format, failure := vendorTranscriptFormat(r, p, "Deepgram", "json", "verbose_json")
 	if failure != nil {
 		return nil, failure
-	}
-	if p.Prompt != nil {
-		return nil, invalidMedia("Deepgram transcription takes no prompt.")
 	}
 	query := url.Values{"model": {model}}
 	if p.Language != nil {
@@ -302,8 +292,6 @@ func encodePollySpeech(r *Request, p Speech, cfg connectors.Config, model string
 	switch {
 	case !ok:
 		return nil, invalidMedia("Amazon Polly returns speech as mp3 or opus.")
-	case p.Speed != nil:
-		return nil, invalidMedia("Amazon Polly paces speech through SSML, not a speed.")
 	case !slices.Contains([]string{"standard", "neural", "long-form", "generative"}, model):
 		return nil, invalidMedia("The model names a Polly engine: standard, neural, long-form or generative.")
 	case p.Voice == "":
@@ -327,9 +315,6 @@ func encodeAssemblyAI(r *Request, p Transcription, cfg connectors.Config, model 
 	format, failure := vendorTranscriptFormat(r, p, "AssemblyAI", "json", "verbose_json", "text")
 	if failure != nil {
 		return nil, failure
-	}
-	if p.Prompt != nil {
-		return nil, invalidMedia("AssemblyAI transcription takes no prompt.")
 	}
 	base := strings.TrimRight(cfg.Endpoint, "/")
 	return &UpstreamCall{

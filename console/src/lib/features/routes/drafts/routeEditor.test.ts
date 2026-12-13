@@ -28,11 +28,12 @@ describe('route validation and serialization', () => {
   it.each([
     { slug: 'route', valid: true },
     { slug: 'route.name_1-test', valid: true },
-    { slug: 'a'.repeat(100), valid: true },
+    { slug: 'GPT-4o:latest@2026', valid: true },
+    { slug: 'a'.repeat(128), valid: true },
     { slug: '', valid: false },
-    { slug: 'Bad', valid: false },
+    { slug: '.leading-dot', valid: false },
     { slug: 'bad/route', valid: false },
-    { slug: 'a'.repeat(101), valid: false }
+    { slug: 'a'.repeat(129), valid: false }
   ])('validates route and policy names consistently', ({ slug, valid }) => {
     expect(validateRouteEditor({ ...route, slug }) === null).toBe(valid);
     expect(groupError([{ id: 'row', name: slug, routes: 'route' }]) === '').toBe(valid);

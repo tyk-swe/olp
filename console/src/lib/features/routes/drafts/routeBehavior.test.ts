@@ -21,19 +21,45 @@ describe('route selector input', () => {
     expect(parseSelectors(JSON.stringify(selectors))).toEqual(selectors);
   });
 
+  it('tolerates null optional fields in copy-pasted selector JSON', () => {
+    const pasted = [
+      {
+        id: 'large',
+        when: {
+          operations: null,
+          streaming: null,
+          min_input_tokens: null,
+          max_input_tokens: null,
+          plugin: null,
+          classifier: null
+        },
+        tags: ['large'],
+        route: null
+      }
+    ];
+    expect(parseSelectors(JSON.stringify(pasted))).toEqual([{ id: 'large', when: {}, tags: ['large'] }]);
+  });
+
   it.each([
-    '{',
-    '{}',
-    '[{"id":"one"}]',
-    '[{"id":"one","when":{"streaming":"yes"}}]',
-    '[{"id":"one","when":{"min_input_tokens":1.5}}]',
-    '[{"id":"one","when":{"operations":[1]}}]',
-    '[{"id":"one","when":{"unknown":true}}]',
-    '[{"id":"one","when":{"plugin":{"digest":"x","other":1}}}]',
-    '[{"id":"one","when":{"classifier":{"route":"x","labels":["ok"],"timeout_ms":1,"extra":true}}}]',
-    '[{"id":"one","when":{},"tags":[1]}]',
-    '[{"id":"one","when":{},"other":true}]'
-  ])('refuses malformed selector input %s', (text) => {
-    expect(parseSelectors(text)).toMatch(/selectors must be/i);
+    ['{', /JSON array/i],
+    ['{}', /JSON array/i],
+    ['[{"id":"one"}]', /when object/i],
+    ['[{"id":"one","when":{"streaming":"yes"}}]', /when\.streaming/i],
+    ['[{"id":"one","when":{"min_input_tokens":1.5}}]', /when\.min_input_tokens/i],
+    ['[{"id":"one","when":{"operations":[1]}}]', /when\.operations/i],
+    ['[{"id":"one","when":{"unknown":true}}]', /unsupported condition "unknown"/i],
+    ['[{"id":"one","when":{"plugin":{"digest":"x","other":1}}}]', /when\.plugin/i],
+    ['[{"id":"one","when":{"classifier":{"route":"x","labels":["ok"]}}}]', /when\.classifier/i],
+    ['[{"id":"one","when":{"classifier":{"route":"x","labels":["ok"],"timeout_ms":null}}}]', /when\.classifier/i],
+    ['[{"id":"one","when":{"classifier":{"route":"x","labels":["ok"],"timeout_ms":0}}}]', /when\.classifier/i],
+    ['[{"id":"one","when":{"classifier":{"route":"x","labels":["ok"],"timeout_ms":30001}}}]', /when\.classifier/i],
+    [
+      '[{"id":"one","when":{"classifier":{"route":"x","labels":["ok"],"timeout_ms":1,"extra":true}}}]',
+      /when\.classifier/i
+    ],
+    ['[{"id":"one","when":{},"tags":[1]}]', /tags must be/i],
+    ['[{"id":"one","when":{},"other":true}]', /unsupported field "other"/i]
+  ])('refuses malformed selector input %s', (text, pattern) => {
+    expect(parseSelectors(text)).toMatch(pattern);
   });
 });

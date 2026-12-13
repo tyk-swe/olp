@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/coder/websocket"
@@ -123,8 +124,17 @@ func (t turn) run(ctx context.Context, client *websocket.Conn, route *routing.Ro
 }
 
 func (s surface) admitDuplexCaller(x *kernel.Run, r *http.Request) (keyauthority.Authority, string, *fault.Error) {
+	if len(r.Header.Values("Authorization")) > 1 {
+		return keyauthority.Authority{}, "", fault.AuthenticationError("invalid_api_key", "Provide one API key.")
+	}
 	token := ingress.BearerToken(r)
-	if len(r.Header.Values("Authorization")) != 1 || token == "" {
+	if token == "" {
+		token = strings.TrimSpace(r.Header.Get("X-Api-Key"))
+	}
+	if token == "" {
+		token = strings.TrimSpace(r.Header.Get("X-Goog-Api-Key"))
+	}
+	if token == "" {
 		return keyauthority.Authority{}, "", fault.AuthenticationError("invalid_api_key", "Provide one API key.")
 	}
 	return s.kernel.Entry.AuthenticateSession(r, x, token, r.Header.Values(attribution.Header))
@@ -157,7 +167,7 @@ func (t turn) readSetup(ctx context.Context, client *websocket.Conn, route *rout
 	setupCtx, stopSetup := context.WithTimeout(ctx, kernel.RequestBodyTimeout)
 	messageType, initial, err := client.Read(setupCtx)
 	stopSetup()
-	if err != nil || messageType != websocket.MessageText {
+	if err != nil || (messageType != websocket.MessageText && messageType != websocket.MessageBinary) {
 		return nil, limit, duplexrelay.PolicyClose(fault.InvalidRequest("invalid_duplex_setup", "A native duplex session requires a setup frame first.", nil), "setup required")
 	}
 	setup, inspectErr := duplex.InspectProfileSetup(t.descriptor, initial, int(limit))
@@ -273,7 +283,7 @@ func awaitSetupAck(ctx context.Context, upstream, client kernel.DuplexPeer, obse
 	if err != nil {
 		return err
 	}
-	if kind != websocket.MessageText {
+	if kind != websocket.MessageText && kind != websocket.MessageBinary {
 		return duplexrelay.ErrProtocol
 	}
 	frame, err := observer.ServerFrame(ack)

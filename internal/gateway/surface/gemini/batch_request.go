@@ -2,12 +2,12 @@ package gemini
 
 import (
 	"bufio"
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
-	"slices"
 	"strings"
 
 	"github.com/tyk-swe/olp/internal/domain/oif"
@@ -63,15 +63,12 @@ func validateBatch(body []byte, slug string) (batchInput, *fault.Error) {
 
 func requestedBatch(body []byte) (oif.Value, *fault.Error) {
 	doc, err := oif.ParseJSON(body, oif.Limits{})
-	if err != nil || doc.Root().Kind() != oif.Object || !onlyFields(doc.Root(), "batch") {
-		return oif.Value{}, fault.InvalidRequest("invalid_request", "The request must contain only a batch object.", nil)
+	if err != nil || doc.Root().Kind() != oif.Object {
+		return oif.Value{}, fault.InvalidRequest("invalid_request", "The request must contain a batch object.", nil)
 	}
 	batch, present := doc.Root().Lookup("batch")
 	if !present || batch.Kind() != oif.Object {
 		return oif.Value{}, fault.InvalidRequest("invalid_request", "batch must be an object.", nil)
-	}
-	if !onlyFields(batch, "display_name", "displayName", "input_config", "inputConfig") {
-		return oif.Value{}, fault.InvalidRequest("invalid_request", "The batch contains an unsupported field.", nil)
 	}
 	return batch, nil
 }
@@ -154,12 +151,12 @@ func sourceKeys(source oif.Member, slug string) ([]string, *int64, *fault.Error)
 }
 
 func itemKey(item oif.Value, slug string, seen map[string]struct{}) (string, *fault.Error) {
-	if item.Kind() != oif.Object || !onlyFields(item, "request", "metadata") {
-		return "", fault.InvalidRequest("invalid_request", "Each inline batch item must contain only request and metadata.", nil)
+	if item.Kind() != oif.Object {
+		return "", fault.InvalidRequest("invalid_request", "Each inline batch item must be an object containing request and metadata.", nil)
 	}
 	request, requestPresent := item.Lookup("request")
 	metadata, metadataPresent := item.Lookup("metadata")
-	if !requestPresent || !metadataPresent || metadata.Kind() != oif.Object || !onlyFields(metadata, "key") {
+	if !requestPresent || !metadataPresent || metadata.Kind() != oif.Object {
 		return "", fault.InvalidRequest("invalid_request", "Each inline batch item requires request and metadata.key.", nil)
 	}
 	keyValue, keyPresent := metadata.Lookup("key")
@@ -210,11 +207,15 @@ func qualifyJSONL(input io.Reader, slug string, digest func(string) ([]byte, boo
 	scanner := bufio.NewScanner(input)
 	scanner.Buffer(make([]byte, 64<<10), batches.MaxLineBytes+1)
 	for scanner.Scan() {
+		line := bytes.TrimSpace(scanner.Bytes())
+		if len(line) == 0 {
+			continue
+		}
 		if manifest.LineCount >= 100000 {
 			return managedbatch.Manifest{}, errors.New("Gemini batch input exceeds its request limit")
 		}
-		document, err := oif.ParseJSON(scanner.Bytes(), oif.Limits{MaxBytes: batches.MaxLineBytes})
-		if err != nil || document.Root().Kind() != oif.Object || !onlyFields(document.Root(), "key", "request") {
+		document, err := oif.ParseJSON(line, oif.Limits{MaxBytes: batches.MaxLineBytes})
+		if err != nil || document.Root().Kind() != oif.Object {
 			return managedbatch.Manifest{}, errors.New("invalid Gemini batch JSONL item")
 		}
 		keyValue, ok := document.Root().Lookup("key")
@@ -250,15 +251,6 @@ func qualifyJSONL(input io.Reader, slug string, digest func(string) ([]byte, boo
 	}
 	manifest.ManifestDigest = hex.EncodeToString(hash.Sum(nil))
 	return manifest, nil
-}
-
-func onlyFields(value oif.Value, allowed ...string) bool {
-	for _, member := range value.Members() {
-		if !slices.Contains(allowed, member.Name) {
-			return false
-		}
-	}
-	return true
 }
 
 func aliased(object oif.Value, snake, camel string) (json.RawMessage, bool, error) {

@@ -16,9 +16,10 @@ function clean(value: string | undefined, max: number): boolean {
 }
 
 function parseUrl(value: string): URL | null {
+  const trimmed = value.trim();
+  if (trimmed.includes('\\') || /^[A-Za-z][A-Za-z0-9+.-]*:\/\/[^/]*@/.test(trimmed)) return null;
   try {
-    const url = new URL(value);
-    return url.href.toLowerCase() === value.toLowerCase() ? url : null;
+    return new URL(trimmed);
   } catch {
     return null;
   }
@@ -31,10 +32,10 @@ function plainUrl(url: URL): boolean {
 function isAzureSecret(secretId: string): boolean {
   const url = parseUrl(secretId);
   if (!url || url.protocol !== 'https:' || url.port || !plainUrl(url)) return false;
-  const authority = 'https://'.length;
-  const host = secretId.slice(authority, authority + url.hostname.length);
   const [kind, name, ...rest] = url.pathname.slice(1).split('/');
-  return host.endsWith('.vault.azure.net') && kind === 'secrets' && component.test(name ?? '') && rest.length === 0;
+  return (
+    url.hostname.endsWith('.vault.azure.net') && kind === 'secrets' && component.test(name ?? '') && rest.length === 0
+  );
 }
 
 function isVaultSecret(secretId: string): boolean {
@@ -105,9 +106,25 @@ export function parseExternalReference(value: string): Validation<ExternalCreden
     return formProblem('Choose a supported store, secret ID and immutable version.');
   if (Object.keys(fields).some((key) => !['store', 'secret_id', 'version', 'region', 'field'].includes(key)))
     return formProblem('References accept store, secret_id, version, region and field only.');
-  if (['region', 'field'].some((key) => fields[key] !== undefined && typeof fields[key] !== 'string'))
+  if (
+    ['region', 'field'].some(
+      (key) => fields[key] !== undefined && fields[key] !== null && typeof fields[key] !== 'string'
+    )
+  )
     return formProblem('Optional region and field must be strings.');
-  const typed = reference as ExternalCredentialReference;
+  const region = typeof fields.region === 'string' && fields.region.trim() ? fields.region.trim() : undefined;
+  const field = typeof fields.field === 'string' && fields.field.trim() ? fields.field.trim() : undefined;
+  const store = fields.store as ExternalCredentialReference['store'];
+  const rawSecretId = fields.secret_id.trim();
+  const normalizedSecretId =
+    store === 'azure' || store === 'vault' ? (parseUrl(rawSecretId)?.href ?? rawSecretId) : rawSecretId;
+  const typed: ExternalCredentialReference = {
+    store,
+    secret_id: normalizedSecretId,
+    version: fields.version.trim(),
+    ...(region ? { region } : {}),
+    ...(field ? { field } : {})
+  };
   const issue = storeIssue(typed);
   if (issue) return formProblem(issue);
   return { ok: true, value: typed };

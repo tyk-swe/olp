@@ -66,7 +66,7 @@ func (f *Forwarder) serveCode(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	path := r.PathValue("operation")
-	if r.URL.RawPath != "" {
+	if r.URL.RawPath != "" && hasUnsafeRawPath(r.URL.RawPath) {
 		refuse(code.Refuse(400, "code_operation_unsupported"))
 		return
 	}
@@ -383,9 +383,16 @@ func deliverCodeResponse(ctx context.Context, w http.ResponseWriter, r *http.Req
 	attempt.deliverNativeResponse(ctx, w, response, strings.Join(r.Header.Values("Accept-Encoding"), ","), uncloaker)
 }
 
+func hasUnsafeRawPath(raw string) bool {
+	lower := strings.ToLower(raw)
+	return strings.Contains(lower, "%2f") || strings.Contains(lower, "%5c") ||
+		strings.Contains(lower, "%00") || strings.Contains(lower, "%2e") ||
+		strings.Contains(raw, "..")
+}
+
 func (f *Forwarder) codeBodyLimit() int64 {
 	if f.maxBody > 0 {
-		return min(wire.MaxBody, f.maxBody)
+		return f.maxBody
 	}
 	return wire.MaxBody
 }

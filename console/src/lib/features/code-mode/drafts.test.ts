@@ -69,6 +69,22 @@ describe('code-mode draft validation', () => {
     });
     expect(checked.ok).toBe(false);
     if (!checked.ok) expect(checked.fieldErrors.models).toContain('native model identifiers');
+
+    const realWorld = validateAccount({
+      projectId: 'project',
+      name: 'Team',
+      providerId: 'provider',
+      credentialId: 'cred',
+      models: ['claude-sonnet-4-5@20250929', 'claude-opus-4-6[1m]'],
+      qwenTokenPlan: false,
+      cycleAnchor: '',
+      maxConcurrency: undefined,
+      enabled: true,
+      extraUsageAdapter: null,
+      extraUsage: '',
+      recordedExtraUsage: null
+    });
+    expect(realWorld.ok).toBe(true);
   });
 
   it('validates route slug, structured aliases, model pools and paid fallback rules', () => {

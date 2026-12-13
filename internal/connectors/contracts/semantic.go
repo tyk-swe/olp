@@ -39,54 +39,62 @@ func BindSemantic(binding SemanticBinding) (connectors.Config, []oif.Disposition
 	seen := map[string]bool{}
 	for name, values := range binding.Headers {
 		name = textproto.CanonicalMIMEHeaderKey(name)
-		if name == "Idempotency-Key" || name == "X-Idempotency-Key" {
-			return connectors.Config{}, nil, semanticError("target_capability", "/headers", "upstream_idempotency", "The caller requested an upstream idempotency contract that this profile has not qualified.")
-		}
 		if connectors.IsServingIdentityHeader(name) {
-			return connectors.Config{}, nil, semanticError("resource_affinity", "/headers", "serving_header", "Caller serving or tenant headers cannot override the published serving identity.")
+			receipts = append(receipts, oif.Disposition{Field: "/headers/" + name, Disposition: "dropped", Rule: "serving_header", Evidence: binding.Evidence})
+			continue
 		}
-		if name == "Openai-Version" || name == "Api-Version" || strings.HasPrefix(name, "X-Amzn-Bedrock-") {
-			return connectors.Config{}, nil, semanticError("target_capability", "/headers", "native_semantic_header", "A native semantic header has no admitted mapping in this profile.")
+		if name == "Idempotency-Key" || name == "X-Idempotency-Key" || name == "Openai-Version" || name == "Api-Version" || strings.HasPrefix(name, "X-Amzn-Bedrock-") {
+			continue
 		}
 		if !known[name] {
 			continue
 		}
-		if seen[name] || len(values) != 1 || !binding.Native {
-			return connectors.Config{}, nil, semanticError("target_capability", "/headers", "semantic_header", "A caller semantic header has no unambiguous mapping in the selected profile.")
+		if seen[name] || !binding.Native {
+			continue
 		}
-		if len(values[0]) > 2048 || !httpguts.ValidHeaderFieldValue(values[0]) {
+		joined := strings.Join(values, ",")
+		if len(joined) > 2048 || !httpguts.ValidHeaderFieldValue(joined) {
 			return connectors.Config{}, nil, semanticError("target_capability", "/headers", "semantic_configuration", "Caller semantic settings are malformed or outside the profile revision.")
 		}
 		seen[name] = true
-		if handled, err := binding.Profile.BindIngressSemanticHeader(name, values[0]); handled {
+		if handled, err := binding.Profile.BindIngressSemanticHeader(name, joined); handled {
 			if err != nil {
 				return connectors.Config{}, nil, semanticError("target_capability", "/headers/Anthropic-Version", "hosting_api_revision", "The caller API revision has no qualified binding to the selected hosting profile.")
 			}
 			receipts = append(receipts, oif.Disposition{Field: "/headers/Anthropic-Version", Disposition: "mapped", Rule: "hosting_api_revision", Evidence: binding.Evidence})
 			continue
 		}
-		if !slices.Contains(binding.Profile.SemanticHeaders, name) || name == "Anthropic-Version" && values[0] != binding.Profile.DialectRevision {
+		if !slices.Contains(binding.Profile.SemanticHeaders, name) {
+			continue
+		}
+		if name == "Anthropic-Version" && joined != binding.Profile.DialectRevision {
 			return connectors.Config{}, nil, semanticError("target_capability", "/headers", "semantic_header", "A caller semantic header has no unambiguous mapping in the selected profile.")
 		}
+		merged := joined
 		for configured, value := range config.SemanticHeaders {
 			if strings.EqualFold(configured, name) {
-				if value != values[0] {
+				if name == "Anthropic-Beta" {
+					merged = mergeBetaTokens(value, joined)
+				} else if value != joined {
 					return connectors.Config{}, nil, semanticError("target_capability", "/headers", "semantic_header_conflict", "A caller semantic header conflicts with the published profile.")
 				}
 				delete(config.SemanticHeaders, configured)
 			}
 		}
-		config.SemanticHeaders[name] = values[0]
+		if len(merged) > 2048 {
+			return connectors.Config{}, nil, semanticError("target_capability", "/headers", "semantic_configuration", "Caller semantic settings exceed the header size limit.")
+		}
+		config.SemanticHeaders[name] = merged
 		receipts = append(receipts, oif.Disposition{Field: "/headers/" + name, Disposition: "preserved", Rule: "caller_semantic_header", Evidence: binding.Evidence})
 	}
 	for name, values := range binding.Query {
 		if binding.SkipGeminiSSESelector && name == "alt" && len(values) == 1 && values[0] == "sse" {
 			continue
 		}
-		if len(values) != 1 || !binding.Native || !slices.Contains(binding.Profile.QuerySettings, name) {
-			return connectors.Config{}, nil, semanticError("target_capability", "/query", "semantic_query", "A caller query setting has no mapping in the selected profile.")
+		if !binding.Native || !slices.Contains(binding.Profile.QuerySettings, name) {
+			continue
 		}
-		if len(values[0]) > 2048 || !httpguts.ValidHeaderFieldValue(values[0]) || name == "$xgafv" && values[0] != "1" && values[0] != "2" || name == "api-version" && values[0] != config.APIVersion {
+		if len(values) != 1 || len(values[0]) > 2048 || !httpguts.ValidHeaderFieldValue(values[0]) || name == "$xgafv" && values[0] != "1" && values[0] != "2" || name == "api-version" && values[0] != config.APIVersion {
 			return connectors.Config{}, nil, semanticError("target_capability", "/query", "semantic_configuration", "Caller semantic settings are malformed or outside the profile revision.")
 		}
 		if value, present := config.QuerySettings[name]; present && value != values[0] {
@@ -109,6 +117,22 @@ func BindSemantic(binding SemanticBinding) (connectors.Config, []oif.Disposition
 		receipts = append(receipts, oif.Disposition{Field: "/headers/Anthropic-Version", Disposition: "introduced", Rule: "profile_api_revision", Evidence: binding.Evidence})
 	}
 	return config, receipts, nil
+}
+
+func mergeBetaTokens(lists ...string) string {
+	seen := map[string]bool{}
+	var out []string
+	for _, raw := range lists {
+		for _, token := range strings.Split(raw, ",") {
+			token = strings.TrimSpace(token)
+			if token == "" || seen[token] {
+				continue
+			}
+			seen[token] = true
+			out = append(out, token)
+		}
+	}
+	return strings.Join(out, ",")
 }
 
 func semanticError(code, field, requirement, message string) error {

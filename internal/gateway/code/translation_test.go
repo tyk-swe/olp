@@ -207,7 +207,7 @@ func TestCodeTranslationRefusals(t *testing.T) {
 		protocol code.Protocol
 		body     string
 	}{
-		{"server tool", code.ProtocolMessages, `{"model":"model","max_tokens":4096,"messages":[{"role":"user","content":"hello"}],"tools":[{"type":"web_search_20250305","name":"web_search"}]}`},
+		{"any choice of only Anthropic server tools", code.ProtocolMessages, `{"model":"model","max_tokens":4096,"messages":[{"role":"user","content":"hello"}],"tools":[{"type":"web_search_20250305","name":"web_search"}],"tool_choice":{"type":"any"}}`},
 		{"forced hosted tool", code.ProtocolResponses, `{"model":"model","input":"hello","tools":[{"type":"web_search"}],"tool_choice":{"type":"web_search"}}`},
 		{"required choice of only hosted tools", code.ProtocolResponses, `{"model":"model","input":"hello","tools":[{"type":"web_search"}],"tool_choice":"required"}`},
 		{"previous response", code.ProtocolResponses, `{"model":"model","input":"hello","previous_response_id":"resp_1"}`},
@@ -237,6 +237,8 @@ func TestCodeTranslationDropsClientOnlyFields(t *testing.T) {
 		{"Chat single candidate on Codex", `{"model":"model","n":1,"messages":[{"role":"user","content":"hello"}]}`, code.ProtocolChat, adapter.Endpoint{Protocol: code.ProtocolResponses}, []string{`"hello"`}, []string{`"n":`}},
 		{"Messages parallel opt-out on Gemini", `{"model":"model","max_tokens":64,"messages":[{"role":"user","content":"hello"}],"tools":[{"name":"Read","input_schema":{"type":"object"}}],"tool_choice":{"type":"auto","disable_parallel_tool_use":true}}`, code.ProtocolMessages, adapter.Endpoint{Protocol: code.ProtocolChat, Target: adapter.TargetAntigravity}, []string{`"Read"`}, []string{"parallel"}},
 		{"Claude Code context management", `{"model":"model","stream":true,"max_tokens":32000,"context_management":{"edits":[{"type":"clear_thinking_20251015","keep":"all"}]},"messages":[{"role":"user","content":"hello"}],"tools":[{"name":"Read","input_schema":{"type":"object"}}]}`, code.ProtocolMessages, adapter.Endpoint{Protocol: code.ProtocolResponses}, []string{`"Read"`}, []string{"context_management", "clear_thinking"}},
+		{"Anthropic server tool dropped cleanly", `{"model":"model","max_tokens":4096,"messages":[{"role":"user","content":"hello"}],"tools":[{"type":"web_search_20250305","name":"web_search"},{"type":"custom","name":"Read","input_schema":{"type":"object"}}]}`, code.ProtocolMessages, adapter.Endpoint{Protocol: code.ProtocolChat, Target: adapter.TargetAntigravity}, []string{`"Read"`}, []string{"web_search"}},
+		{"Chat null n on Codex", `{"model":"model","n":null,"messages":[{"role":"user","content":"hello"}]}`, code.ProtocolChat, adapter.Endpoint{Protocol: code.ProtocolResponses}, []string{`"hello"`}, []string{`"n":`}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			attempt := &codeAttempt{attemptSpec: attemptSpec{model: "model", publicModel: "model", endpoint: tc.endpoint, auth: code.Authorization{ProjectID: "project"}}}
@@ -751,5 +753,13 @@ func TestNativeMessagesStripsCarrier(t *testing.T) {
 	paid, rewritten, err := (&paidAttempt{model: "backend", publicModel: "backend"}).requestBody(codeRequest{raw: raw, body: body, inbound: codeIngress{protocol: code.ProtocolMessages}})
 	if err != nil || !rewritten || strings.Contains(string(paid), protocols.ReplayPrefix) || !strings.Contains(string(paid), `"signature":"signed"`) {
 		t.Fatalf("paid body %s rewritten %t, err %v", paid, rewritten, err)
+	}
+}
+
+func TestAntigravityResultAllowsGroundingAndExtendedPartFields(t *testing.T) {
+	body := []byte(`{"response":{"candidates":[{"groundingMetadata":{"webSearchQueries":["go"]},"content":{"parts":[{"text":"hi","executableCode":{"code":"1+1"}},{"functionCall":{"id":"c1","name":"f","args":{},"willContinue":true}}]}}]}}`)
+	out, err := antigravityResult(body)
+	if err != nil || !strings.Contains(string(out), `"groundingMetadata"`) {
+		t.Fatalf("antigravityResult = (%s, %v), want unwrapped response", out, err)
 	}
 }

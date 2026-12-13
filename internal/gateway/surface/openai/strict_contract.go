@@ -2,6 +2,7 @@ package openai
 
 import (
 	"bufio"
+	"bytes"
 	"encoding/json"
 	"net/http"
 	"slices"
@@ -26,8 +27,11 @@ func (s surface) validateBatchInput(part *staging.Part, model string, provider *
 	seen := map[string]struct{}{}
 	endpoint := ""
 	for scanner.Scan() {
-		line := scanner.Bytes()
-		if len(line) == 0 || len(seen) >= 10000 {
+		line := bytes.TrimSpace(scanner.Bytes())
+		if len(line) == 0 {
+			continue
+		}
+		if len(seen) >= 50000 {
 			return "", 0, resources.ErrContract
 		}
 		doc, err := ingress.ParseObjectRequest(line, oif.Limits{MaxBytes: 1 << 20})
@@ -53,19 +57,30 @@ func (s surface) validateBatchInput(part *staging.Part, model string, provider *
 		}
 		path, ok := get(doc.Root(), "url")
 		classificationPath := provider.Connector().BatchLineEndpoint(path)
-		if !ok || classificationPath != "/v1/chat/completions" && classificationPath != "/v1/responses" && classificationPath != "/v1/embeddings" || endpoint != "" && endpoint != path {
+		if !ok ||
+			classificationPath != "/v1/chat/completions" &&
+				classificationPath != "/v1/responses" &&
+				classificationPath != "/v1/completions" &&
+				classificationPath != "/v1/embeddings" &&
+				classificationPath != "/v1/moderations" ||
+			endpoint != "" && endpoint != path {
 			return "", 0, resources.ErrContract
 		}
 		operation := "generation"
-		if classificationPath == "/v1/embeddings" {
+		switch classificationPath {
+		case "/v1/embeddings":
 			operation = "embeddings"
+		case "/v1/moderations":
+			operation = "moderation"
 		}
 		profile, err := provider.Connector().Profile()
 		if err != nil || !slices.Contains(route.Operations, operation) || !provider.Supports(model, operation, "openai", "unary") ||
 			!provider.Connector().Supports(operation, "openai", "unary") ||
 			classificationPath == "/v1/chat/completions" && profile.Dialect != "openai-chat" ||
 			classificationPath == "/v1/responses" && profile.Dialect != "openai-responses" ||
-			classificationPath == "/v1/embeddings" && profile.OperationDialect("embeddings") != "openai-embeddings" {
+			classificationPath == "/v1/completions" && profile.Dialect != "openai-chat" && profile.Dialect != "openai-completions" ||
+			classificationPath == "/v1/embeddings" && profile.OperationDialect("embeddings") != "openai-embeddings" ||
+			classificationPath == "/v1/moderations" && profile.OperationDialect("moderation") != "openai-moderation" {
 			return "", 0, resources.ErrContract
 		}
 		endpoint = path

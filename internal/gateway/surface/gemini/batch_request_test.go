@@ -67,10 +67,17 @@ func TestBatchRequestsAreAcceptedOnlyInTheTwoInputShapesAndTranslatedForTheProvi
 	}
 
 	for name, body := range map[string]string{
+		"extra batch and item metadata": `{"batch":{"priority":1,"input_config":{"requests":{"requests":[{"request":` + generate + `,"metadata":{"key":"a","tag":"b"},"priority":1}]}}}}`,
+		"extra top-level beside batch":  `{"batch":{"input_config":{"file_name":"` + file + `"}},"model":"x"}`,
+	} {
+		if _, err := validateBatch([]byte(body), "route"); err != nil {
+			t.Errorf("%s: unexpectedly rejected with %+v", name, err)
+		}
+	}
+
+	for name, body := range map[string]string{
 		"not an object":                `[]`,
-		"field beside batch":           `{"batch":{"input_config":{"file_name":"` + file + `"}},"model":"x"}`,
 		"batch is not an object":       `{"batch":"x"}`,
-		"unsupported batch field":      `{"batch":{"priority":1,"input_config":{"file_name":"` + file + `"}}}`,
 		"both display name spellings":  `{"batch":{"display_name":"a","displayName":"b","input_config":{"file_name":"` + file + `"}}}`,
 		"display name is not a string": `{"batch":{"display_name":1,"input_config":{"file_name":"` + file + `"}}}`,
 		"display name is too long":     `{"batch":{"display_name":"` + strings.Repeat("n", 513) + `","input_config":{"file_name":"` + file + `"}}}`,
@@ -84,9 +91,7 @@ func TestBatchRequestsAreAcceptedOnlyInTheTwoInputShapesAndTranslatedForTheProvi
 		"file without the prefix":      `{"batch":{"input_config":{"file_name":"` + strings.TrimPrefix(file, "files/") + `"}}}`,
 		"requests is not wrapped":      `{"batch":{"input_config":{"requests":[` + item("a") + `]}}}`,
 		"no requests":                  inline(),
-		"item with an extra field":     inline(`{"request":` + generate + `,"metadata":{"key":"a"},"priority":1}`),
 		"item without metadata":        inline(`{"request":` + generate + `}`),
-		"metadata with an extra field": inline(`{"request":` + generate + `,"metadata":{"key":"a","tag":"b"}}`),
 		"empty key":                    inline(item("")),
 		"key is too long":              inline(item(strings.Repeat("k", 129))),
 		"repeated key":                 inline(item("a"), item("a")),

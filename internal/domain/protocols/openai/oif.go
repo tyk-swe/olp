@@ -13,7 +13,7 @@ func LiftEvent(family wire.Format, data, name string, sequence uint64, maxBytes 
 	if data == "[DONE]" {
 		return oif.ControlEvent(d, name, data, sequence), nil
 	}
-	source, err := oif.ParseJSONString(data, oif.Limits{MaxBytes: maxBytes})
+	source, err := oif.ParseJSONString(data, oif.Limits{MaxBytes: maxBytes, AllowDuplicateKeys: true})
 	if err != nil {
 		return oif.Event{}, &wire.ProtocolError{Detail: err.Error()}
 	}
@@ -37,9 +37,9 @@ func liftSSE(family wire.Format, frame sse.Frame, sequence uint64, maxBytes int,
 		var source oif.Document
 		var err error
 		if validUTF8 {
-			source, err = oif.ParseValidJSONString(frame.Data, oif.Limits{MaxBytes: maxBytes})
+			source, err = oif.ParseValidJSONString(frame.Data, oif.Limits{MaxBytes: maxBytes, AllowDuplicateKeys: true})
 		} else {
-			source, err = oif.ParseJSONString(frame.Data, oif.Limits{MaxBytes: maxBytes})
+			source, err = oif.ParseJSONString(frame.Data, oif.Limits{MaxBytes: maxBytes, AllowDuplicateKeys: true})
 		}
 		if err != nil {
 			return oif.Event{}, &wire.ProtocolError{Detail: err.Error()}
@@ -72,7 +72,7 @@ func ParseStreamFrame(p *oif.Parser, family wire.Format, frame sse.Frame, sequen
 	if frame.Data == "[DONE]" {
 		return oif.Document{}, oif.Event{}, nil
 	}
-	doc, err := p.ParseValidString(frame.Data, oif.Limits{MaxBytes: maxBytes})
+	doc, err := p.ParseValidString(frame.Data, oif.Limits{MaxBytes: maxBytes, AllowDuplicateKeys: true})
 	if err != nil {
 		return oif.Document{}, oif.Event{}, &wire.ProtocolError{Detail: err.Error()}
 	}
@@ -80,7 +80,7 @@ func ParseStreamFrame(p *oif.Parser, family wire.Format, frame sse.Frame, sequen
 }
 
 func liftResult(family wire.Format, body []byte) (oif.Result, error) {
-	doc, err := oif.ParseJSON(body, oif.Limits{})
+	doc, err := oif.ParseJSON(body, oif.Limits{AllowDuplicateKeys: true})
 	if err != nil {
 		return oif.Result{}, &wire.ProtocolError{Detail: err.Error()}
 	}

@@ -14,8 +14,8 @@ export interface OutcomeErr {
 
 export type Outcome<T> = OutcomeOk<T> | OutcomeErr;
 
-export const MAX_PUBLIC_REQUEST_BYTES = 1 << 20;
-export const MAX_PUBLIC_RESPONSE_BYTES = 8 << 20;
+export const MAX_PUBLIC_REQUEST_BYTES = 16 << 20;
+export const MAX_PUBLIC_RESPONSE_BYTES = 32 << 20;
 
 const utf8 = new TextEncoder();
 
@@ -28,13 +28,16 @@ export function utf8ByteLength(text: string): number {
 }
 
 export function validateApiKey(key: string): Outcome<string> {
-  if (!key.startsWith('olp_') || key.length > 512) return fail('Enter an inference API key for this route.');
-  return { ok: true, value: key };
+  const trimmed = key.trim();
+  if (!trimmed || trimmed.length > 4096 || /[\r\n\0]/.test(trimmed))
+    return fail('Enter an inference API key or bearer token for this route.');
+  return { ok: true, value: trimmed };
 }
 
 export function validatePublicRoute(route: string): Outcome<string> {
-  if (!validRouteSlug(route)) return fail('Choose an active published route slug.');
-  return { ok: true, value: route };
+  const trimmed = route.trim();
+  if (!validRouteSlug(trimmed)) return fail('Choose an active published route slug.');
+  return { ok: true, value: trimmed };
 }
 
 export function publicGatewayHeaders(key: string, extra?: Readonly<Record<string, string>>): Headers {

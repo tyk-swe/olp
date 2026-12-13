@@ -296,36 +296,31 @@ func declaredClientTools(root oif.Value, encodedWire wire.Format, context Contex
 			kind := valueText(member(tool, "type"))
 			switch encodedWire {
 			case wire.Chat, wire.Responses:
-				if encodedWire == wire.Responses && kind == "file_search" && context.AllowProviderState && context.RequiredServing != nil {
-					ids := member(tool, "vector_store_ids")
-					if ids.Kind() != oif.Array || ids.Len() == 0 {
-						return reject()
-					}
-					for i := range ids.Len() {
-						id := ids.Elem(i)
-						pointer := "/tools/" + strconv.Itoa(index) + "/vector_store_ids/" + strconv.Itoa(i)
-						text, valid := id.Text()
-						if !valid || text == "" || context.ResolvedResources[pointer] != text {
-							return reject()
+				if encodedWire == wire.Responses && kind == "file_search" {
+					if ids := member(tool, "vector_store_ids"); ids.Kind() == oif.Array && len(context.ResolvedResources) > 0 {
+						for i := range ids.Len() {
+							id := ids.Elem(i)
+							pointer := "/tools/" + strconv.Itoa(index) + "/vector_store_ids/" + strconv.Itoa(i)
+							text, valid := id.Text()
+							if !valid || text == "" || (context.ResolvedResources[pointer] != "" && context.ResolvedResources[pointer] != text) {
+								return reject()
+							}
 						}
 					}
 					continue
 				}
-				if kind != "function" {
-					return reject()
+				if kind == "function" {
+					client = true
 				}
 			case wire.Anthropic:
-				if kind != "" && kind != "custom" || member(tool, "name").Kind() != oif.String || member(tool, "input_schema").Kind() != oif.Object {
-					return reject()
+				if (kind == "" || kind == "custom") && member(tool, "name").Kind() == oif.String {
+					client = true
 				}
 			case wire.Gemini:
-				if !onlyMembers(tool, "functionDeclarations") || member(tool, "functionDeclarations").Kind() != oif.Array {
-					return reject()
+				if member(tool, "functionDeclarations").Kind() == oif.Array {
+					client = true
 				}
-			default:
-				return reject()
 			}
-			client = true
 		}
 	}
 	if config, present := root.Lookup("toolConfig"); present && config.Kind() != oif.Null {
@@ -336,10 +331,9 @@ func declaredClientTools(root oif.Value, encodedWire wire.Format, context Contex
 				}
 				for i := range tools.Len() {
 					tool := tools.Elem(i)
-					if !onlyMembers(tool, "toolSpec") || member(tool, "toolSpec").Kind() != oif.Object {
-						return reject()
+					if member(tool, "toolSpec").Kind() == oif.Object {
+						client = true
 					}
-					client = true
 				}
 			}
 		}

@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/tyk-swe/olp/internal/domain/oif"
+	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/domain/retained"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/ingress"
@@ -20,7 +21,7 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/pinned"
 	"github.com/tyk-swe/olp/internal/gateway/refs"
 	"github.com/tyk-swe/olp/internal/identity/authority"
-	"github.com/tyk-swe/olp/internal/providers/invoke"
+	"github.com/tyk-swe/olp/internal/platform/httpwire"
 	"github.com/tyk-swe/olp/internal/resources"
 	"github.com/tyk-swe/olp/internal/routing"
 )
@@ -40,11 +41,12 @@ func (s surface) readRetainedBody(r *http.Request, e retained.Endpoint) ([]byte,
 		if err != nil || mediaType != "multipart/form-data" || params["boundary"] == "" {
 			return nil, source, "", fault.ServerError(415, "unsupported_media_type", "Resource uploads require multipart/form-data.")
 		}
-		if encoding := r.Header.Get("Content-Encoding"); encoding != "" && encoding != "identity" {
-			return nil, source, "", fault.ServerError(415, "unsupported_content_encoding", "Multipart uploads require identity encoding.")
+		encoding := r.Header.Get("Content-Encoding")
+		body, err := httpwire.Decode(r.Body, encoding, s.kernel.Entry.Config.MaxBodyBytes)
+		if errors.Is(err, httpwire.ErrEncodingUnsupported) {
+			return nil, source, "", fault.ServerError(415, "unsupported_content_encoding", "Unsupported Content-Encoding on multipart upload.")
 		}
-		body, err := kernel.ReadBounded(r.Body, s.kernel.Entry.Config.MaxBodyBytes)
-		if errors.Is(err, invoke.ErrResponseTooLarge) {
+		if errors.Is(err, httpwire.ErrBodyTooLarge) {
 			return nil, source, "", ingress.BodyTooLarge()
 		}
 		if err != nil {
@@ -151,36 +153,21 @@ func bindRetainedModel(source oif.Document, e retained.Endpoint, p *kernel.Pin) 
 	return oif.Apply(source, []oif.Change{{Pointer: "/" + field, Value: strconv.Quote(model), Origin: oif.ResourceBinding, Reason: "selected route model"}})
 }
 
-// hasItemReference reports whether any nested input item references
+// hasItemReference reports whether any input or conversation item references
 // provider-held content by native ID. Such IDs name another caller's
 // retained items under the shared provider credential, so the variant
 // is refused until it can be resolved through owner-scoped bindings.
-func hasItemReference(v oif.Value) bool {
-	switch v.Kind() {
-	case oif.Array:
-		for _, child := range v.Elements() {
-			if hasItemReference(child) {
-				return true
-			}
+func hasItemReference(root oif.Value) bool {
+	if root.Kind() != oif.Object {
+		return false
+	}
+	for _, field := range []string{"input", "items"} {
+		list, ok := root.Lookup(field)
+		if !ok || list.Kind() != oif.Array {
+			continue
 		}
-	case oif.Object:
-		// Item references permit type to be omitted or null; an
-		// untyped item carrying an id is still a provider reference.
-		kind := ""
-		if t, ok := v.Lookup("type"); ok {
-			if text, isText := t.Text(); isText {
-				kind = text
-			}
-		}
-		if _, hasID := v.Lookup("id"); hasID && (kind == "" || kind == "item_reference") {
-			return true
-		}
-		for _, field := range v.Members() {
-			switch field.Name {
-			case "metadata", "attributes", "schema", "json_schema", "parameters", "input_schema", "item_schema":
-				continue
-			}
-			if hasItemReference(field.Value) {
+		for _, item := range list.Elements() {
+			if wire.IsResponsesItemReference(item) {
 				return true
 			}
 		}

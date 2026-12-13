@@ -141,7 +141,7 @@ func (run attemptRun) accept(sent attemptSent, endpoint *url.URL) (attemptSent, 
 	fact.Status = resp.StatusCode
 	fact.ProviderRequestID = run.providerRequestID(sent, endpoint)
 	answered := attemptSent{plan: sent.plan, config: sent.config, fact: fact, parallel: sent.parallel, response: resp}
-	if resp.StatusCode == http.StatusOK {
+	if resp.StatusCode == http.StatusOK || resp.StatusCode == http.StatusCreated {
 		run.state.accepted = true
 		return answered, nil
 	}

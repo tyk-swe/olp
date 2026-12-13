@@ -110,9 +110,8 @@ func validateFields(r *wire.Request, fields map[string]json.RawMessage, doc oif.
 				err = e
 			}
 			if raw, present := fields["encoding_format"]; present && !isNull(raw) {
-				format, ok := stringField(fields, "encoding_format")
-				if !ok || (format != "float" && format != "base64") {
-					err = invalid("encoding_format", "encoding_format must be float or base64.")
+				if format, ok := stringField(fields, "encoding_format"); !ok || format == "" {
+					err = invalid("encoding_format", "encoding_format must be a non-empty string.")
 				}
 			}
 		}
@@ -128,9 +127,8 @@ func validateFields(r *wire.Request, fields map[string]json.RawMessage, doc oif.
 		return invalid("stream", "This operation supports unary requests only.")
 	}
 	if raw, present := fields["top_logprobs"]; present && !isNull(raw) {
-		n, ok := int64Field(fields, "top_logprobs")
-		if !ok || n > 20 {
-			return invalid("top_logprobs", "top_logprobs must be an integer from 0 to 20.")
+		if _, ok := int64Field(fields, "top_logprobs"); !ok {
+			return invalid("top_logprobs", "top_logprobs must be a non-negative integer.")
 		}
 	}
 	return nil
@@ -139,11 +137,6 @@ func validateFields(r *wire.Request, fields map[string]json.RawMessage, doc oif.
 func validateChat(r *wire.Request, fields map[string]json.RawMessage, doc oif.Value) error {
 	if err := validateChatMessages(fields, doc); err != nil {
 		return err
-	}
-	maxTokens, hasMax := fields["max_tokens"]
-	maxCompletion, hasMaxCompletion := fields["max_completion_tokens"]
-	if hasMax && hasMaxCompletion && !isNull(maxTokens) && !isNull(maxCompletion) {
-		return invalid("max_tokens", "Send only one of max_tokens and max_completion_tokens.")
 	}
 	for _, name := range []string{"max_tokens", "max_completion_tokens", "n", "seed"} {
 		if err := integerField(fields, name, name != "seed"); err != nil {
@@ -242,8 +235,8 @@ func integerField(fields map[string]json.RawMessage, name string, positive bool)
 	if !present || isNull(raw) {
 		return nil
 	}
-	n, err := strconv.ParseInt(string(bytes.TrimSpace(raw)), 10, 64)
-	if err != nil || (positive && n < 1) {
+	n, ok := wire.ParseIntegralInt64(raw)
+	if !ok || (positive && n < 1) {
 		return invalid(name, name+" must be a positive integer.")
 	}
 	return nil
@@ -271,13 +264,13 @@ func encodeFields(r *wire.Request, upstreamModel string, defaults map[string]jso
 	fields := r.Document()
 	out := withProviderDefaults(fields, defaults)
 	if r.Family == wire.Chat {
-		maxTokens, hasMax := fields["max_tokens"]
+		_, hasMax := fields["max_tokens"]
 		maxCompletion, hasMaxCompletion := fields["max_completion_tokens"]
 		switch {
+		case hasMaxCompletion && !isNull(maxCompletion):
+			delete(out, "max_tokens")
 		case hasMax && (!hasMaxCompletion || isNull(maxCompletion)):
 			delete(out, "max_completion_tokens")
-		case hasMaxCompletion && (!hasMax || isNull(maxTokens)):
-			delete(out, "max_tokens")
 		}
 	}
 
@@ -400,8 +393,8 @@ func int64Field(fields map[string]json.RawMessage, name string) (int64, bool) {
 	if !present || isNull(raw) {
 		return 0, false
 	}
-	n, err := strconv.ParseInt(string(bytes.TrimSpace(raw)), 10, 64)
-	if err != nil || n < 0 {
+	n, ok := wire.ParseIntegralInt64(raw)
+	if !ok || n < 0 {
 		return 0, false
 	}
 	return n, true

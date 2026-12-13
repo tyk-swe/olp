@@ -17,10 +17,12 @@ func encodeGroqTranscription(r *Request, p Transcription, cfg connectors.Config,
 	if failure != nil {
 		return nil, failure
 	}
-	if len(p.Include) > 0 || len(p.ChunkingStrategy) > 0 || len(p.KnownSpeakerNames) > 0 {
-		return nil, invalidMedia("Groq does not support the requested transcription parameters.")
-	}
-	return groqCall(format)(encodeTranscription(r, p.withFormat(groqWireFormat(format)), cfg, model))
+	cleaned := p
+	cleaned.Include = nil
+	cleaned.ChunkingStrategy = ""
+	cleaned.KnownSpeakerNames = nil
+	cleaned.KnownSpeakerReferences = nil
+	return groqCall(format)(encodeTranscription(r, cleaned.withFormat(groqWireFormat(format)), cfg, model))
 }
 
 func encodeGroqTranslation(r *Request, p Translation, cfg connectors.Config, model string) (*UpstreamCall, *Error) {

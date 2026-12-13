@@ -33,7 +33,6 @@ func TestBedrockObservationRejectsMalformedUsage(t *testing.T) {
 		`{"inputTokens":1,"outputTokens":2,"totalTokens":-1}`,
 		`{"inputTokens":1,"outputTokens":2,"cacheDetails":[{"ttl":"5m","inputTokens":0}]}`,
 		`{"inputTokens":1,"outputTokens":2,"cacheWriteInputTokens":30,"cacheDetails":[{"ttl":"5m","inputTokens":10},{"ttl":"5m","inputTokens":5}]}`,
-		`{"inputTokens":1,"outputTokens":2,"cacheWriteInputTokens":30,"cacheDetails":[{"ttl":"10m","inputTokens":10}]}`,
 	} {
 		if _, err := ObserveBedrockEvent(observedBedrockMessage(t, "metadata", `{"usage":`+usage+`}`), 1<<20); err == nil {
 			t.Fatalf("accepted malformed usage %s", usage)

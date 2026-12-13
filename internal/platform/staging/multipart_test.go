@@ -137,9 +137,11 @@ func TestParseMultipartStagesFilesAndKeepsCallerOrder(t *testing.T) {
 		t.Fatalf("the upload was staged at %s, outside the spool", opened.File.Name())
 	}
 
-	if state.TryAdmit(uploadKey, 1) != nil {
-		t.Fatal("the key started a second upload while the first still owns its staged file")
+	extra := state.TryAdmit(uploadKey, 1)
+	if extra == nil {
+		t.Fatal("the key could not start a second concurrent upload within its cap")
 	}
+	extra.Release()
 	form.Disarm()
 	form.Cleanup()
 	if spool.UsedBytes() != int64(len(audio)) {
@@ -356,9 +358,11 @@ func TestAdmissionBoundsStagedUploadsPerKeyAndInTotal(t *testing.T) {
 	if first == nil {
 		t.Fatal("the first upload was refused")
 	}
-	if state.TryAdmit("first", 10) != nil {
-		t.Fatal("one key ran two uploads at once")
+	secondSameKey := state.TryAdmit("first", 10)
+	if secondSameKey == nil {
+		t.Fatal("one key could not run a second concurrent upload within budget")
 	}
+	secondSameKey.Release()
 	if state.TryAdmit("second", 30) != nil {
 		t.Fatal("uploads were promised more than half the spool capacity")
 	}

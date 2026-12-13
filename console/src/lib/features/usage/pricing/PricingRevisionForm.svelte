@@ -36,7 +36,7 @@
   const operationOptions = OPERATION_KINDS.map((value) => ({ value, label: stateTitle(value) }));
 </script>
 
-<form class="card stack-card" onsubmit={onSubmit}>
+<form novalidate class="card stack-card" onsubmit={onSubmit}>
   <div class="form-grid">
     <FormField label="Provider kind">
       {#snippet control(attributes)}
@@ -79,7 +79,7 @@
     <InputField label="Upstream model" required disabled={!canEdit} bind:value={form.model} />
     <SelectField label="Operation" options={operationOptions} disabled={!canEdit} bind:value={form.operation} />
     <PriceFields {canEdit} bind:values={form} />
-    <InputField label="Currency" maxlength={3} required disabled={!canEdit} full bind:value={form.currency} />
+    <InputField label="Currency" required disabled={!canEdit} full bind:value={form.currency} />
     <InputField
       label="Effective at"
       type="datetime-local"

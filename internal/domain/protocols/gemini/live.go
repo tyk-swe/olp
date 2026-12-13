@@ -26,7 +26,8 @@ func ParseLiveSetup(data []byte, maxBytes int) (LiveSetup, error) {
 		return LiveSetup{}, errors.New("Gemini Live must begin with setup")
 	}
 	model, ok := stringField(setup, "model")
-	if !ok || !strings.HasPrefix(model, "models/") || len(model) > 135 {
+	trimmedModel := strings.TrimPrefix(model, "models/")
+	if !ok || trimmedModel == "" || len(trimmedModel) > 128 {
 		return LiveSetup{}, errors.New("Gemini Live setup model must name a route")
 	}
 	for _, aliases := range [][]string{{"generationConfig", "generation_config"}, {"realtimeInputConfig", "realtime_input_config"}, {"sessionResumption", "session_resumption"}} {
@@ -102,13 +103,14 @@ func ValidateLiveServerFrame(data []byte, maxBytes int) error {
 }
 
 func ObserveLiveServerFrame(data []byte, maxBytes int) (LiveServerFrame, error) {
-	doc, err := oif.ParseJSON(data, oif.Limits{MaxBytes: maxBytes})
+	doc, err := oif.ParseJSON(data, oif.Limits{MaxBytes: maxBytes, AllowDuplicateKeys: true})
 	if err != nil || doc.Root().Kind() != oif.Object {
 		return LiveServerFrame{}, errors.New("Gemini Live server frame must be a bounded JSON object")
 	}
 	observation := LiveServerFrame{Source: doc}
 	principals := 0
-	for _, member := range doc.Root().Members() {
+	members := doc.Root().Members()
+	for _, member := range members {
 		if member.Name == "usageMetadata" {
 			if member.Value.Kind() != oif.Object {
 				return LiveServerFrame{}, errors.New("Gemini Live usage metadata must be an object")
@@ -140,10 +142,12 @@ func ObserveLiveServerFrame(data []byte, maxBytes int) (LiveServerFrame, error) 
 			}
 			principals++
 		default:
-			return LiveServerFrame{}, errors.New("Gemini Live server frame has an unregistered principal event")
+			if observation.Kind == "" {
+				observation.Kind = member.Name
+			}
 		}
 	}
-	if principals > 1 || principals == 0 && observation.Usage == nil {
+	if principals > 1 || len(members) == 0 {
 		return LiveServerFrame{}, errors.New("Gemini Live server frame must carry one principal event")
 	}
 	return observation, nil

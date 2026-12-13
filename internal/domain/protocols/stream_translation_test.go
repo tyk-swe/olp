@@ -587,9 +587,9 @@ func TestPreparedChatStreamRequiresEveryDispatchedChoice(t *testing.T) {
 	}{
 		{"missing choice", first + usage + done, false, false},
 		{"all choices", first + second + usage + done, true, true},
-		{"missing terminator", first + second + usage, false, true},
+		{"missing terminator after all choices finished", first + second + usage, true, true},
 		{"missing choice and terminator", first + usage, false, false},
-		{"usage precedes the last finish without a terminator", first + usage + second, false, false},
+		{"usage precedes the last finish without a terminator", first + usage + second, true, true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			var output bytes.Buffer
@@ -697,5 +697,73 @@ func TestTranslatedProviderLimitsAreReportedAsIncomplete(t *testing.T) {
 		if reply.Status != "incomplete" || reply.Details.Reason != tc.reason {
 			t.Errorf("%s result: %s", tc.source, c.Body)
 		}
+	}
+}
+
+func TestUpstreamStreamAndProjectionTolerance(t *testing.T) {
+	t.Parallel()
+	projected, err := projectChatCompletion([]byte(`{"id":"c1","object":"chat.completion","model":"m","x_groq":{"id":"g1"},"prompt_filter_results":[],"choices":[{"index":0,"message":{"role":"assistant","content":"ok","reasoning_content":"plan","citations":[]},"content_filter_results":{},"finish_reason":"stop"}]}`), false)
+	if err != nil || !strings.Contains(string(projected), `"text":"ok"`) {
+		t.Fatalf("projectChatCompletion rejected provider metadata: %s %v", projected, err)
+	}
+
+	anthropicNative := strings.Join([]string{
+		`event: message_start` + "\n" + `data: {"type":"message_start","message":{"id":"m1","type":"message","role":"assistant","model":"claude","usage":{"input_tokens":5,"output_tokens":0}}}`,
+		`event: content_block_start` + "\n" + `data: {"type":"content_block_start","index":0,"content_block":{"type":"mcp_tool_use","id":"mc1","name":"search","input":{}}}`,
+		`event: content_block_delta` + "\n" + `data: {"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"{\"q\":\"go\"}"}}`,
+		`event: content_block_stop` + "\n" + `data: {"type":"content_block_stop","index":0}`,
+		`event: content_block_start` + "\n" + `data: {"type":"content_block_start","index":1,"content_block":{"type":"tool_use","id":"t1","name":"edit","input":{}}}`,
+		`event: content_block_delta` + "\n" + `data: {"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":"{\"truncated\":"}}`,
+		`event: content_block_stop` + "\n" + `data: {"type":"content_block_stop","index":1}`,
+		`event: message_delta` + "\n" + `data: {"type":"message_delta","delta":{"stop_reason":"max_tokens"},"usage":{"output_tokens":10}}`,
+		`event: message_stop` + "\n" + `data: {"type":"message_stop"}`,
+		"",
+	}, "\n\n")
+	if comp, err := Stream(wire.Anthropic, wire.Anthropic, strings.NewReader(anthropicNative), 8192, "route", func([]byte) error { return nil }); err != nil || comp.FinishReason != "length" {
+		t.Fatalf("anthropic native mcp_tool_use / truncated tool args: %+v %v", comp, err)
+	}
+
+	geminiNative := strings.Join([]string{
+		`data: {"candidates":[{"index":0,"content":{"role":"model","parts":[{"functionCall":{"name":"read","partialArgs":[{"jsonPath":"$.p"}],"willContinue":true}}]}}]}`,
+		`data: {"candidates":[{"index":0,"content":{"role":"model","parts":[{"functionCall":{"partialArgs":[{"jsonPath":"$.p","stringValue":"a.go"}],"willContinue":false}}]},"finishReason":"STOP"}]}`,
+		`data: {"candidates":[{"index":0,"groundingMetadata":{"webSearchQueries":["q"]}}],"usageMetadata":{"promptTokenCount":5,"candidatesTokenCount":3,"totalTokenCount":8}}`,
+		"",
+	}, "\n\n")
+	if comp, err := Stream(wire.Gemini, wire.GeminiStream, strings.NewReader(geminiNative), 8192, "route", func([]byte) error { return nil }); err != nil || comp.Usage == nil || comp.Usage.TotalTokens != 8 {
+		t.Fatalf("gemini native partialArgs / trailing grounding: %+v %v", comp, err)
+	}
+
+	cohereNative := strings.Join([]string{
+		`event: message-start` + "\n" + `data: {"type":"message-start","id":"coh1"}`,
+		`event: thinking-delta` + "\n" + `data: {"type":"thinking-delta","delta":{"text":"hmm"}}`,
+		`event: message-end` + "\n" + `data: {"type":"message-end","delta":{"finish_reason":"CONTENT_FILTER","usage":{"billed_units":{"input_tokens":3,"output_tokens":1}}}}`,
+		"",
+	}, "\n\n")
+	if comp, err := Stream(wire.CohereChat, wire.CohereChat, strings.NewReader(cohereNative), 8192, "route", func([]byte) error { return nil }); err != nil || comp.FinishReason != "content_filter" {
+		t.Fatalf("cohere unknown event / finish reason: %+v %v", comp, err)
+	}
+}
+
+func TestChatArrayDeltaContentTranslatesAcrossProtocols(t *testing.T) {
+	t.Parallel()
+	streamed := strings.Join([]string{
+		`data: {"id":"chat-arr","choices":[{"index":0,"delta":{"role":"assistant","content":[{"type":"text","text":"hello "},{"type":"text","text":"world"}]}}]}`,
+		`data: {"id":"chat-arr","choices":[{"index":0,"delta":{},"finish_reason":"stop"}],"usage":{"prompt_tokens":2,"completion_tokens":2,"total_tokens":4}}`,
+		`data: [DONE]`,
+		"",
+	}, "\n\n")
+	for _, target := range []wire.Format{wire.Responses, wire.Anthropic, wire.GeminiStream} {
+		t.Run(string(target), func(t *testing.T) {
+			var out bytes.Buffer
+			if _, err := Stream(wire.Chat, target, strings.NewReader(streamed), 8192, "route", func(b []byte) error {
+				_, err := out.Write(b)
+				return err
+			}); err != nil {
+				t.Fatalf("Chat -> %s failed: %v", target, err)
+			}
+			if !strings.Contains(out.String(), "hello world") {
+				t.Fatalf("Chat -> %s dropped array delta content: %s", target, out.String())
+			}
+		})
 	}
 }

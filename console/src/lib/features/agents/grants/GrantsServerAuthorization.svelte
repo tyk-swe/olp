@@ -38,6 +38,7 @@
   />
   {#if pageState.server}
     <form
+      novalidate
       class="card form-card"
       onsubmit={(event) => {
         event.preventDefault();
@@ -139,6 +140,7 @@
         Entra grants are created by verified delegated user requests. Browser enrollment is unavailable for this server.
       </Callout>{/if}
     <form
+      novalidate
       class="card form-card"
       onsubmit={(event) => {
         event.preventDefault();

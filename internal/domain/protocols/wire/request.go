@@ -6,8 +6,29 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/oif"
 )
 
-func IsResponsesItemReference(kind string, hasID bool) bool {
-	return kind == "item_reference" || kind == "" && hasID
+func IsResponsesItemReference(item oif.Value) bool {
+	if item.Kind() != oif.Object {
+		return false
+	}
+	kind := ""
+	if field, ok := item.Lookup("type"); ok {
+		if text, valid := field.Text(); valid {
+			kind = text
+		}
+	}
+	if kind == "item_reference" {
+		return true
+	}
+	if kind != "" {
+		return false
+	}
+	id, hasID := item.Lookup("id")
+	if !hasID || id.Kind() == oif.Null {
+		return false
+	}
+	_, hasRole := item.Lookup("role")
+	_, hasContent := item.Lookup("content")
+	return !hasRole && !hasContent
 }
 
 // Request retains an immutable source and the envelope understood by routing.

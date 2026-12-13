@@ -108,17 +108,17 @@ function blankError(value: string, message: string) {
 }
 
 function urlError(value: string) {
-  return URL.canParse(value) ? undefined : 'Enter a full URL.';
+  return URL.canParse(value.trim()) ? undefined : 'Enter a full URL.';
 }
 
 function optionalUrlError(value: string) {
-  return value ? urlError(value) : undefined;
+  return value.trim() ? urlError(value) : undefined;
 }
 
 function executableErrors({ executable, digest }: ServerDraft) {
   return {
     executable: blankError(executable, 'Enter the approved executable.'),
-    digest: /^[a-f0-9]{64}$/.test(digest) ? undefined : 'Enter 64 lowercase hexadecimal characters.'
+    digest: /^[a-f0-9]{64}$/.test(digest.trim().toLowerCase()) ? undefined : 'Enter 64 hexadecimal characters.'
   };
 }
 
@@ -148,25 +148,30 @@ function connectionErrors(draft: ServerDraft, creating: boolean) {
 }
 
 function oauthInput(draft: ServerDraft) {
+  const authorizationEndpoint = draft.authorizationEndpoint.trim();
+  const deviceEndpoint = draft.deviceEndpoint.trim();
+  const entraIssuer = draft.entraIssuer.trim();
   return {
-    client_id: draft.clientID,
-    audience: draft.audience,
+    client_id: draft.clientID.trim(),
+    audience: draft.audience.trim(),
     scopes: draft.scopes.split(/\s+/).filter(Boolean),
-    token_endpoint: draft.tokenEndpoint,
-    authorization_endpoint: draft.authorizationEndpoint || undefined,
-    device_authorization_endpoint: draft.deviceEndpoint || undefined,
-    entra_obo: draft.entraIssuer ? { issuer: draft.entraIssuer } : undefined
+    token_endpoint: draft.tokenEndpoint.trim(),
+    authorization_endpoint: authorizationEndpoint || undefined,
+    device_authorization_endpoint: deviceEndpoint || undefined,
+    entra_obo: entraIssuer ? { issuer: entraIssuer } : undefined
   };
 }
 
 function connectionInput(draft: ServerDraft) {
   if (draft.transport === 'stdio') return { endpoint: undefined };
-  const entra = draft.oauth && draft.entraIssuer;
+  const entra = draft.oauth && draft.entraIssuer.trim();
   return {
-    endpoint: draft.endpoint,
+    endpoint: draft.endpoint.trim(),
     credential: draft.removeCredential ? null : draft.credential || undefined,
     oauth: draft.oauth ? oauthInput(draft) : null,
-    delegation: draft.delegation ? { issuer: draft.delegationIssuer, audience: draft.delegationAudience } : null,
+    delegation: draft.delegation
+      ? { issuer: draft.delegationIssuer.trim(), audience: draft.delegationAudience.trim() }
+      : null,
     delegation_private_key: draft.delegation ? draft.privateKey || undefined : undefined,
     entra_client_secret: entra ? draft.entraSecret || undefined : undefined
   };
@@ -183,8 +188,9 @@ export function validateServer(draft: ServerDraft, current: MCPServer | null): V
   };
   if (!prices.ok) return { ok: false, fieldErrors: { ...fieldErrors, ...prices.fieldErrors } };
   return validated<ServerRequests, ServerField>(fieldErrors, () => {
-    const update = { ...prices.value, name: draft.name, enabled: draft.enabled, ...connectionInput(draft) };
-    const { executable, digest } = draft;
+    const update = { ...prices.value, name: draft.name.trim(), enabled: draft.enabled, ...connectionInput(draft) };
+    const executable = draft.executable.trim();
+    const digest = draft.digest.trim().toLowerCase();
     return {
       update,
       create: {

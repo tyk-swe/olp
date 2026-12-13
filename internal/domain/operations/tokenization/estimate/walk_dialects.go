@@ -192,14 +192,7 @@ func jsonObject(raw json.RawMessage) map[string]json.RawMessage {
 }
 
 func integerValue(raw json.RawMessage) (int64, bool) {
-	if len(raw) == 0 {
-		return 0, false
-	}
-	var value *int64
-	if json.Unmarshal(raw, &value) != nil || value == nil {
-		return 0, false
-	}
-	return *value, true
+	return wire.ParseIntegralInt64(raw)
 }
 
 func multiplyBounded(a, b int64) int64 {

@@ -202,13 +202,6 @@ func (s *Planner) planInference(ctx context.Context, x *Run) *fault.Error {
 			session.semantic = errors.New("provider-state capability unavailable")
 			return nil, session.semantic
 		}
-		if !x.Plan.Strict() && protocols.StructuredOutputRequested(x.model.generation.parsed) {
-			metadata, _ := p.Metadata(t.ProviderModel)
-			if metadata.SupportedParameters == nil || !slices.Contains(*metadata.SupportedParameters, "response_format") {
-				session.semantic = errors.New("model does not declare structured-output support")
-				return nil, session.semantic
-			}
-		}
 		prepared, err := x.preparation().prepareCandidate(&p, t.ID, t.ProviderModel)
 		if err != nil {
 			session.semantic = err
@@ -308,7 +301,7 @@ func normalizedInlineMedia(value protocols.InlineMediaLimits) protocols.InlineMe
 	if value.Items != 0 {
 		return value
 	}
-	return protocols.InlineMediaLimits{Items: 4, ItemBytes: 1 << 20, TotalBytes: 2 << 20}
+	return protocols.InlineMediaLimits{Items: 32, ItemBytes: 10 << 20, TotalBytes: 20 << 20}
 }
 
 func inferencePool(cfg Config) *concurrency.Pool {

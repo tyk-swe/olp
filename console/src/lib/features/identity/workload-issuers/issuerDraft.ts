@@ -31,7 +31,11 @@ export function issuerDraft(saved?: Issuer): IssuerDraft {
   };
 }
 
-const lines = (text: string) => text.split('\n').filter(Boolean);
+const lines = (text: string) =>
+  text
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean);
 
 function mappingsProblem(parsed: Result<unknown>) {
   if (!parsed.ok) return errorMessage(parsed.error, 'Enter the claim mappings as JSON.');
@@ -43,7 +47,7 @@ function mappingsProblem(parsed: Result<unknown>) {
 
 export function validateIssuer(draft: IssuerDraft) {
   const parsed = captureResult((): unknown => JSON.parse(draft.mappings));
-  const seconds = Number(draft.lifetime);
+  const seconds = Number(draft.lifetime.trim());
   return validated<IssuerWrite, IssuerField>(
     {
       algorithms: draft.algorithms.length === 0 ? 'Choose a signature algorithm.' : undefined,
@@ -55,8 +59,8 @@ export function validateIssuer(draft: IssuerDraft) {
     },
     () => ({
       name: draft.name.trim(),
-      issuer: draft.issuer,
-      jwks_url: draft.jwks,
+      issuer: draft.issuer.trim(),
+      jwks_url: draft.jwks.trim(),
       enabled: draft.enabled,
       audiences: lines(draft.audiences),
       algorithms: [...draft.algorithms],

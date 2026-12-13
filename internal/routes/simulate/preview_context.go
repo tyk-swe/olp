@@ -52,9 +52,8 @@ func hasUnmeasuredContext(request *wire.Request) bool {
 		return slices.ContainsFunc(input.Elements(), func(item oif.Value) bool {
 			kind, _ := item.Lookup("type")
 			name, _ := kind.Chars()
-			_, hasID := item.Lookup("id")
 			encrypted, hasEncrypted := item.Lookup("encrypted_content")
-			return wire.IsResponsesItemReference(name, hasID) ||
+			return wire.IsResponsesItemReference(item) ||
 				(name == "reasoning" && hasEncrypted && encrypted.Kind() != oif.Null)
 		})
 	case wire.Anthropic:

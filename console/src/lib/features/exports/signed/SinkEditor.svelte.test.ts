@@ -183,7 +183,7 @@ it('reports a rejected draft on its inputs without writing, then saves the corre
 
   expect(reportedError(name)).toBe('Enter a name.');
   expect(reportedError(destination)).toBe('Enter an HTTPS URL.');
-  expect(reportedError(requests)).toBe('Choose between one and four streams.');
+  expect(reportedError(requests)).toBe('Choose between one and 6 streams.');
   await eventually(() => expect(document.activeElement).toBe(name));
   expect(writes).not.toHaveBeenCalled();
 

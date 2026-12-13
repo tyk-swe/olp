@@ -15,7 +15,7 @@
   import { useAction } from '#lib/editing/action.svelte.js';
   import { readResult } from '#lib/editing/result.js';
   import SetupFrame from '#lib/shell/SetupFrame.svelte';
-  import { PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH, PASSWORD_TOO_SHORT } from '#lib/passwordPolicy.js';
+  import { PASSWORD_MIN_LENGTH, PASSWORD_TOO_SHORT } from '#lib/passwordPolicy.js';
 
   import {
     type InvitationAcceptanceErrors,
@@ -157,7 +157,6 @@
         label="Display name"
         error={errors.displayName}
         autocomplete="name"
-        maxlength={100}
         bind:value={values.displayName}
         disabled={accept.busy}
       />
@@ -168,7 +167,6 @@
         type="password"
         autocomplete="new-password"
         minlength={PASSWORD_MIN_LENGTH}
-        maxlength={PASSWORD_MAX_LENGTH}
         bind:value={values.password}
         disabled={accept.busy}
       />

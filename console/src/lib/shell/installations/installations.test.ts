@@ -22,6 +22,8 @@ describe('installation bookmarks', () => {
   it.each([
     ['https://Gateway.Example.test:443/', 'https://gateway.example.test'],
     ['https://gateway.example.test:8443', 'https://gateway.example.test:8443'],
+    ['http://gateway.example.test', 'http://gateway.example.test'],
+    [' https://gateway.example.test/path?query=value#fragment ', 'https://gateway.example.test'],
     ['http://localhost:8080', 'http://localhost:8080'],
     ['http://127.0.0.1:8080', 'http://127.0.0.1:8080'],
     ['http://[::1]:8080', 'http://[::1]:8080']
@@ -30,12 +32,9 @@ describe('installation bookmarks', () => {
   });
 
   it.each([
-    'http://gateway.example.test',
     'https://user:password@gateway.example.test',
-    'https://gateway.example.test/path',
-    'https://gateway.example.test/?query=value',
-    'https://gateway.example.test/#fragment',
     'file:///tmp/installation',
+    'javascript:alert(1)',
     'not a URL'
   ])('rejects an unsafe installation origin %s', (value) => {
     expect(installationOrigin(value).ok).toBe(false);

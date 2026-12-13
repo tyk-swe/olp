@@ -48,16 +48,30 @@ export function templateDraft(saved: RouteTemplate | null): TemplateDraft {
   };
 }
 
+const templateNamePattern = /^[a-z0-9][a-z0-9-]{0,62}$/;
+
 export function validateTemplate(draft: TemplateDraft) {
+  const name = draft.name.trim();
+  const selector = draft.selector.trim();
+  const filter = draft.filter.trim();
+  const slug = draft.slug.trim();
   const policy = draft.policy.trim() ? parseJsonObject(draft.policy) : null;
   return validated<TemplateInput, TemplateField>(
-    draft.policy.trim() && !policy ? { policy: 'Routing policy must be a JSON object' } : {},
+    {
+      name: templateNamePattern.test(name)
+        ? undefined
+        : 'Use 1–63 lowercase letters, digits, or hyphens, starting with a letter or digit.',
+      selector: selector ? undefined : 'Enter a provider selector.',
+      filter: filter ? undefined : 'Enter a model filter.',
+      slug: slug ? undefined : 'Enter a route slug pattern.',
+      policy: draft.policy.trim() && !policy ? 'Routing policy must be a JSON object' : undefined
+    },
     () => ({
-      name: draft.name,
+      name,
       project_id: draft.project || null,
-      provider_selector: draft.selector,
-      model_filter: draft.filter,
-      slug_pattern: draft.slug,
+      provider_selector: selector,
+      model_filter: filter,
+      slug_pattern: slug,
       overall_timeout_ms: draft.timeout,
       max_attempts: draft.attempts,
       fidelity: { mode: draft.fidelity },

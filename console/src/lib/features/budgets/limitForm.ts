@@ -1,4 +1,4 @@
-import { wholeNumber, type FieldErrors } from '#lib/editing/validation.js';
+import { normalizeDecimal, wholeNumber, type FieldErrors } from '#lib/editing/validation.js';
 import type { components } from '#lib/management/schema.js';
 type AdmissionLimits = components['schemas']['EndUserLimits'];
 export const limitFields = [
@@ -26,7 +26,7 @@ export function limitsInput(form: LimitForm): AdmissionLimits {
   return {
     ...Object.fromEntries(
       limitFields.map(({ key, numeric }) => {
-        const value = form[key].trim();
+        const value = numeric ? form[key].trim() : normalizeDecimal(form[key]);
         return [key, value ? (numeric ? Number(value) : value) : null];
       })
     ),
@@ -36,10 +36,12 @@ export function limitsInput(form: LimitForm): AdmissionLimits {
 
 function limitError({ key, numeric }: (typeof limitFields)[number], value: string) {
   if (!value) return undefined;
-  if (!numeric)
-    return /^\d{1,12}(?:\.\d{1,12})?$/.test(value) && /[1-9]/.test(value)
+  if (!numeric) {
+    const normalized = normalizeDecimal(value);
+    return /^\d{1,12}(?:\.\d{1,12})?$/.test(normalized) && /[1-9]/.test(normalized)
       ? undefined
       : 'Budgets must be positive decimals with at most 12 digits before and after the decimal point.';
+  }
   const maximum = key === 'tokens_per_minute' ? Number.MAX_SAFE_INTEGER : 2147483647;
   return wholeNumber(
     value,

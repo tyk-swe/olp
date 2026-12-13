@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"math"
+	"strings"
 
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 
@@ -139,8 +140,11 @@ func cohereFinish(reason string) string {
 		return "tool_calls"
 	case "ERROR", "TIMEOUT":
 		return "error"
+	case "":
+		return ""
+	default:
+		return strings.ToLower(reason)
 	}
-	return ""
 }
 
 func cohereUsage(raw json.RawMessage) (*wire.Usage, error) {
@@ -204,9 +208,7 @@ func streamCohereEvents(r io.Reader, limit int, emit wire.Emit, observe func(oif
 			}
 			c.UsageComplete = c.Usage != nil
 			done = true
-		case "content-start", "content-delta", "content-end", "tool-plan-delta", "tool-call-start", "tool-call-delta", "tool-call-end", "citation-start", "citation-end", "debug":
 		default:
-			return protocolError("unknown event " + kind)
 		}
 		encoded = frame.Encode()
 		if done {

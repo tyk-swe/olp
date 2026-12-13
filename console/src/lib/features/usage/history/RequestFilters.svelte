@@ -25,7 +25,7 @@
   );
 </script>
 
-<form class="card report-filters" aria-label="Request filters" onsubmit={onApply}>
+<form novalidate class="card report-filters" aria-label="Request filters" onsubmit={onApply}>
   <div class="form-grid request-fields">
     <InputField label="Route" name="route" placeholder="support-chat" bind:value={listState.route} />
     <InputField label="Model" name="model" bind:value={listState.model} />
@@ -33,7 +33,6 @@
       label="Status code"
       name="status"
       inputmode="numeric"
-      pattern={'[0-9]{1,5}'}
       placeholder="429"
       bind:value={listState.statusCode}
     />

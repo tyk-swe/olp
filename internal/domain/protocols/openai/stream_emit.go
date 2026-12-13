@@ -39,33 +39,36 @@ func errorObjectValue(v oif.Value) *wire.UpstreamError {
 	return &wire.UpstreamError{Type: strings.Clone(typ), Code: code, Message: strings.Clone(msg)}
 }
 
-func chatUsageValue(usageVal oif.Value, exactTotal bool) (*wire.Usage, error) {
+func chatUsageValue(usageVal oif.Value, _ bool) (*wire.Usage, error) {
 	if usageVal.Kind() == oif.Absent || usageVal.Kind() == oif.Null {
 		return nil, nil
 	}
 	if usageVal.Kind() != oif.Object {
 		return nil, &wire.ProtocolError{Detail: "usage is not an object"}
 	}
+	promptVal, hasPrompt := usageVal.Lookup("prompt_tokens")
+	compVal, hasComp := usageVal.Lookup("completion_tokens")
+	if !hasPrompt || promptVal.Kind() == oif.Null || !hasComp || compVal.Kind() == oif.Null {
+		return nil, nil
+	}
 	u := &wire.Usage{}
 	var ok bool
-	if u.InputTokens, ok = wire.FieldCount(usageVal, "prompt_tokens"); !ok {
+	if u.InputTokens, ok = wire.Count(promptVal); !ok {
 		return nil, &wire.ProtocolError{Detail: "usage.prompt_tokens is not a non-negative integer"}
 	}
-	if u.OutputTokens, ok = wire.FieldCount(usageVal, "completion_tokens"); !ok {
+	if u.OutputTokens, ok = wire.Count(compVal); !ok {
 		return nil, &wire.ProtocolError{Detail: "usage.completion_tokens is not a non-negative integer"}
 	}
-	if exactTotal {
-		if u.OutputTokens > math.MaxInt64-u.InputTokens {
-			return nil, &wire.ProtocolError{Detail: "usage token total overflows"}
-		}
-		u.TotalTokens = u.InputTokens + u.OutputTokens
-		if total, present := usageVal.Lookup("total_tokens"); present && total.Kind() != oif.Null {
-			value, valid := wire.Count(total)
-			if !valid || value != u.TotalTokens {
-				return nil, &wire.ProtocolError{Detail: "usage.total_tokens is inconsistent"}
+	if total, present := usageVal.Lookup("total_tokens"); present && total.Kind() != oif.Null {
+		if value, valid := wire.Count(total); valid {
+			u.TotalTokens = value
+		} else {
+			if u.OutputTokens > math.MaxInt64-u.InputTokens {
+				return nil, &wire.ProtocolError{Detail: "usage token total overflows"}
 			}
+			u.TotalTokens = u.InputTokens + u.OutputTokens
 		}
-	} else if u.TotalTokens, ok = wire.FieldCount(usageVal, "total_tokens"); !ok {
+	} else {
 		if u.OutputTokens > math.MaxInt64-u.InputTokens {
 			return nil, &wire.ProtocolError{Detail: "usage token total overflows"}
 		}
@@ -76,17 +79,20 @@ func chatUsageValue(usageVal oif.Value, exactTotal bool) (*wire.Usage, error) {
 			return nil, &wire.ProtocolError{Detail: "usage.prompt_tokens_details is not an object"}
 		}
 		if n, ok := wire.FieldCount(details, "cached_tokens"); ok {
-			if n > u.InputTokens {
-				return nil, &wire.ProtocolError{Detail: "usage.prompt_tokens_details.cached_tokens exceeds prompt_tokens"}
-			}
-			u.CachedInputTokens = &n
+			clamped := min(n, u.InputTokens)
+			u.CachedInputTokens = &clamped
 		}
 		if cw, present := details.Lookup("cache_write_tokens"); present && cw.Kind() != oif.Null {
 			count, valid := wire.Count(cw)
-			if !valid || count > u.InputTokens || u.CachedInputTokens != nil && *u.CachedInputTokens > u.InputTokens-count {
+			if !valid {
 				return nil, &wire.ProtocolError{Detail: "usage.prompt_tokens_details.cache_write_tokens is inconsistent"}
 			}
-			u.CacheWriteInputTokens = &count
+			remaining := u.InputTokens
+			if u.CachedInputTokens != nil {
+				remaining -= *u.CachedInputTokens
+			}
+			clamped := min(count, remaining)
+			u.CacheWriteInputTokens = &clamped
 		}
 		if n, ok := wire.FieldCount(details, "audio_tokens"); ok {
 			u.AudioInputTokens = &n
@@ -110,12 +116,17 @@ func responseUsageValue(usageVal oif.Value) (*wire.Usage, error) {
 	if usageVal.Kind() != oif.Object {
 		return nil, &wire.ProtocolError{Detail: "usage is not an object"}
 	}
+	inVal, hasIn := usageVal.Lookup("input_tokens")
+	outVal, hasOut := usageVal.Lookup("output_tokens")
+	if !hasIn || inVal.Kind() == oif.Null || !hasOut || outVal.Kind() == oif.Null {
+		return nil, nil
+	}
 	u := &wire.Usage{}
 	var ok bool
-	if u.InputTokens, ok = wire.FieldCount(usageVal, "input_tokens"); !ok {
+	if u.InputTokens, ok = wire.Count(inVal); !ok {
 		return nil, &wire.ProtocolError{Detail: "usage.input_tokens is not a non-negative integer"}
 	}
-	if u.OutputTokens, ok = wire.FieldCount(usageVal, "output_tokens"); !ok {
+	if u.OutputTokens, ok = wire.Count(outVal); !ok {
 		return nil, &wire.ProtocolError{Detail: "usage.output_tokens is not a non-negative integer"}
 	}
 	if total, present := usageVal.Lookup("total_tokens"); present && total.Kind() != oif.Null {
@@ -133,13 +144,15 @@ func responseUsageValue(usageVal oif.Value) (*wire.Usage, error) {
 		return nil, err
 	}
 	if u.CachedInputTokens != nil && *u.CachedInputTokens > u.InputTokens {
-		return nil, &wire.ProtocolError{Detail: "usage cached input exceeds input tokens"}
+		clamped := u.InputTokens
+		u.CachedInputTokens = &clamped
 	}
 	if u.ReasoningTokens, err = responseDetailValue(usageVal, "output_tokens_details", "reasoning_tokens"); err != nil {
 		return nil, err
 	}
 	if u.ReasoningTokens != nil && *u.ReasoningTokens > u.OutputTokens {
-		return nil, &wire.ProtocolError{Detail: "usage reasoning tokens exceed output tokens"}
+		clamped := u.OutputTokens
+		u.ReasoningTokens = &clamped
 	}
 	return u, nil
 }

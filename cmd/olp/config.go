@@ -436,15 +436,15 @@ func (c HTTPConfig) validateCORS() error {
 }
 
 func (c MediaConfig) validateInline() error {
-	if c.MaxInlineItems < 1 || c.MaxInlineItems > 64 || c.MaxInlineItemBytes < 1024 || c.MaxInlineItemBytes > c.MaxInlineTotalBytes || c.MaxInlineTotalBytes > 64<<20 {
-		return errors.New("invalid inline media limits: require 1–64 items and 1 KiB <= item <= total <= 64 MiB")
+	if c.MaxInlineItems < 1 || c.MaxInlineItems > 256 || c.MaxInlineItemBytes < 1024 || c.MaxInlineItemBytes > c.MaxInlineTotalBytes || c.MaxInlineTotalBytes > 128<<20 {
+		return errors.New("invalid inline media limits: require 1–256 items and 1 KiB <= item <= total <= 128 MiB")
 	}
 	return nil
 }
 
 func (c HTTPConfig) validateJSONBody() error {
-	if c.MaxJSONBodyBytes < 65536 || c.MaxJSONBodyBytes > 64<<20 {
-		return errors.New("OLP_HTTP_MAX_JSON_BODY_BYTES must be between 64 KiB and 64 MiB")
+	if c.MaxJSONBodyBytes < 65536 || c.MaxJSONBodyBytes > 128<<20 {
+		return errors.New("OLP_HTTP_MAX_JSON_BODY_BYTES must be between 64 KiB and 128 MiB")
 	}
 	return nil
 }

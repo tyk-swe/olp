@@ -37,12 +37,6 @@ func EncodeConfigured(request *Request, cfg connectors.Config, model string) (*U
 		return nil, nil, configuredFailure("stream_format", "cannot change the caller's delivery mode")
 	}
 	source, native := effective.Source().(JSONSource)
-	if cloud {
-		allowOutputFormat := cfg.Kind == "bedrock" && slices.ContainsFunc(bedrockStabilityImageModels, func(prefix string) bool { return strings.HasPrefix(upstreamModel, prefix) })
-		if failure := cloudRepresentable(source.Document, allowOutputFormat); failure != nil {
-			return nil, nil, failure
-		}
-	}
 	call, failure := c.encode(effective, cfg, upstreamModel)
 	if failure != nil || cloud || !native {
 		return call, effective, failure
@@ -134,22 +128,6 @@ func placeable(op Operation, name string, raw json.RawMessage, present []string,
 		return configuredFailure(name, "has no qualified position in the native image wrapper")
 	case multipart && isJSON(raw, "null"):
 		return configuredFailure(name, "native null has no qualified multipart representation")
-	}
-	return nil
-}
-
-func cloudRepresentable(document oif.Document, allowOutputFormat bool) *Error {
-	fields := document.Fields()
-	for _, name := range slices.Sorted(maps.Keys(fields)) {
-		raw := fields[name]
-		switch {
-		case name == "model", name == "prompt":
-		case name == "stream" && isJSON(raw, "false"):
-		case (name == "n" || name == "size" || name == "response_format") && !isJSON(raw, "null"):
-		case allowOutputFormat && name == "output_format" && !isJSON(raw, "null"):
-		default:
-			return configuredFailure(name, "has no qualified representation in the native image wrapper")
-		}
 	}
 	return nil
 }

@@ -262,7 +262,7 @@ describe('retained price fields', () => {
       windowZone: 'UTC',
       windowPeriods: [{ days: [1], start: '08:00', end: '09:00', multiplier: '1', ...over }]
     });
-    expectInvalid(priceEntryFields(period({ start: '9:00' })), 'Window 1 start is a HH:MM time.');
+    expectInvalid(priceEntryFields(period({ start: '9:5' })), 'Window 1 start is a HH:MM time.');
     expectInvalid(priceEntryFields(period({ start: '108:00' })), 'Window 1 start is a HH:MM time.');
     expectInvalid(priceEntryFields(period({ end: '08:000' })), 'Window 1 end is a HH:MM time.');
     expectInvalid(priceEntryFields(period({ start: '24:00' })), 'Window 1 starts before 24:00.');
@@ -272,13 +272,15 @@ describe('retained price fields', () => {
     expectInvalid(priceEntryFields(period({ multiplier: ' ' })), 'Window 1 needs a multiplier.');
     expectInvalid(priceEntryFields(period({ multiplier: 'abc' })), 'Enter a non-negative decimal number.');
   });
-  it('trims window times and keeps multi-digit decimals intact', () => {
+  it('trims window times, zero-pads single-digit hours, and normalizes leading-dot decimals', () => {
     const values = emptyPriceFields();
-    values.inputPrice = '12.50';
+    values.inputPrice = ' .50 ';
     values.windowZone = 'UTC';
-    values.windowPeriods = [{ days: [2], start: ' 08:00 ', end: ' 24:00 ', multiplier: '1' }];
+    values.windowPeriods = [{ days: [2], start: ' 8:00 ', end: ' 24:00 ', multiplier: '.75' }];
     const result = expectValid(priceEntryFields(values));
-    expect(result.input_per_million).toBe('12.50');
-    expect(result.windows).toMatchObject({ periods: [{ days: [2], start: '08:00', end: '24:00', multiplier: '1' }] });
+    expect(result.input_per_million).toBe('0.50');
+    expect(result.windows).toMatchObject({
+      periods: [{ days: [2], start: '08:00', end: '24:00', multiplier: '0.75' }]
+    });
   });
 });

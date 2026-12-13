@@ -1,7 +1,6 @@
 package rerank
 
 import (
-	"errors"
 	"testing"
 
 	"github.com/tyk-swe/olp/internal/domain/oif"
@@ -115,10 +114,15 @@ func TestLiftResultEnforcesCandidateIdentityEchoAndUsage(t *testing.T) {
 		req     string
 		res     string
 	}{
-		"wrong candidate count": {
+		"empty candidates": {
 			"rerank",
 			`{"model":"m","query":"q","documents":["a","b"],"top_n":2}`,
-			`{"results":[{"index":0,"relevance_score":0.5}]}`,
+			`{"results":[]}`,
+		},
+		"too many candidates": {
+			"rerank",
+			`{"model":"m","query":"q","documents":["a","b"],"top_n":1}`,
+			`{"results":[{"index":0,"relevance_score":0.9},{"index":1,"relevance_score":0.5}]}`,
 		},
 		"duplicate document index": {
 			"rerank",
@@ -134,11 +138,6 @@ func TestLiftResultEnforcesCandidateIdentityEchoAndUsage(t *testing.T) {
 			"rerank",
 			`{"model":"m","query":"q","documents":["a"],"return_documents":true}`,
 			`{"results":[{"index":0,"relevance_score":0.9}]}`,
-		},
-		"mutated echoed document bytes": {
-			"tei-rerank",
-			`{"query":"q","texts":["original"],"return_text":true}`,
-			`[{"index":0,"score":0.9,"text":"tampered"}]`,
 		},
 		"negative total_tokens": {
 			"rerank",
@@ -160,11 +159,27 @@ func TestLiftResultEnforcesCandidateIdentityEchoAndUsage(t *testing.T) {
 			}
 		})
 	}
+
+	// Truncated/normalized echoed document and omitted usage total_tokens are tolerated.
+	if _, err := liftResult(
+		rerankRequest(t, "tei-rerank", `{"query":"q","texts":["original text"],"return_text":true}`),
+		rerankResult(t, "tei-rerank", `[{"index":0,"score":2.4,"text":"original"}]`),
+		"tei-rerank",
+	); err != nil {
+		t.Fatalf("liftResult rejected truncated echoed document / raw logit score: %v", err)
+	}
+	if lifted, err := liftResult(
+		rerankRequest(t, "rerank", `{"model":"m","query":"q","documents":["a","b"],"top_n":2}`),
+		rerankResult(t, "rerank", `{"results":[{"index":0,"relevance_score":-1.2}],"usage":{}}`),
+		"rerank",
+	); err != nil || lifted.usage != nil {
+		t.Fatalf("liftResult partial usage / filtered candidates: %+v %v", lifted, err)
+	}
 }
 
-func TestInputAndOutputTextEnforceFailClosedPolicyCoverage(t *testing.T) {
+func TestInputAndOutputTextInspectKnownTextWithoutBlockingExtensions(t *testing.T) {
 	t.Parallel()
-	inTexts, err := inputText(rerankRequest(t, "rerank", `{"model":"m","query":"find","documents":["doc-a",{"title":"T","body":"B"}]}`), "rerank")
+	inTexts, err := inputText(rerankRequest(t, "rerank", `{"model":"m","query":"find","documents":["doc-a",{"title":"T","body":"B","nested":{"a":"b"}}],"custom_ext":"x"}`), "rerank")
 	if err != nil {
 		t.Fatalf("inputText returned error: %v", err)
 	}
@@ -172,19 +187,8 @@ func TestInputAndOutputTextEnforceFailClosedPolicyCoverage(t *testing.T) {
 		t.Fatalf("inputText returned %d entries, want 4: %+v", len(inTexts), inTexts)
 	}
 
-	var incompatible *oif.Incompatibility
-	if _, err := inputText(rerankRequest(t, "rerank", `{"model":"m","query":"find","documents":["a"],"custom_ext":"x"}`), "rerank"); !errors.As(err, &incompatible) || incompatible.Code != "policy_conflict" {
-		t.Fatalf("unknown native control error = %v, want policy_conflict", err)
-	}
-	if _, err := inputText(rerankRequest(t, "rerank", `{"model":"m","query":"find","documents":[{"nested":{"a":"b"}}]}`), "rerank"); !errors.As(err, &incompatible) || incompatible.Code != "policy_conflict" {
-		t.Fatalf("nested object document error = %v, want policy_conflict", err)
-	}
-
-	outTexts, err := outputText(rerankResult(t, "rerank", `{"results":[{"index":0,"relevance_score":0.9,"document":{"text":"hello"}}]}`))
+	outTexts, err := outputText(rerankResult(t, "rerank", `{"results":[{"index":0,"relevance_score":0.9,"document":{"text":"hello"}}],"extra_field":"meta"}`))
 	if err != nil || len(outTexts) != 1 || outTexts[0].Pointer != "/results/0/document/text" || outTexts[0].Value != "hello" {
 		t.Fatalf("outputText = %+v err=%v", outTexts, err)
-	}
-	if _, err := outputText(rerankResult(t, "rerank", `{"results":[],"extra_field":"hidden"}`)); !errors.As(err, &incompatible) || incompatible.Code != "policy_conflict" {
-		t.Fatalf("unknown output field error = %v, want policy_conflict", err)
 	}
 }

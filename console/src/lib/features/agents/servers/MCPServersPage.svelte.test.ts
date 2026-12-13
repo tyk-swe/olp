@@ -144,7 +144,7 @@ it.each(['streamable_http', 'stdio'])(
       setFieldValue(findControl(target, 'PKCS8 Ed25519 private key', HTMLTextAreaElement), 'test-signing-key');
       fill('Transport', transport, true);
       fill('Approved executable', 'tools');
-      fill('Executable SHA256', 'a'.repeat(64));
+      fill('Executable SHA256', ` ${'A'.repeat(64)} `);
     }
     submitForm(target);
     await eventually(() => expect(saved).toHaveBeenCalled());
@@ -352,7 +352,7 @@ it('marks a new stdio registration without an executable or digest', () => {
   flushSync();
 
   expect(reportedError(findControl(target, 'Approved executable'))).toBe('Enter the approved executable.');
-  expect(reportedError(findControl(target, 'Executable SHA256'))).toBe('Enter 64 lowercase hexadecimal characters.');
+  expect(reportedError(findControl(target, 'Executable SHA256'))).toBe('Enter 64 hexadecimal characters.');
 });
 
 it('marks the certified tool whose price is not a decimal', () => {

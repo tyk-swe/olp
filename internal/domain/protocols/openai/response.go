@@ -77,9 +77,6 @@ func observeResponseEventValue(eventName string, root oif.Value, kind string) (r
 		return observed, nil
 	}
 	observed.lifecycle = true
-	if eventName != "" && eventName != kind {
-		return observed, &wire.ProtocolError{Detail: "event name disagrees with type"}
-	}
 	respVal, present := root.Lookup("response")
 	if !present || respVal.Kind() == oif.Null {
 		if wire.IsTerminalResponseEvent(kind) {
@@ -107,9 +104,6 @@ func observeResponseEventValue(eventName string, root oif.Value, kind string) (r
 		return observed, err
 	}
 	status := observed.usage.Status
-	if status != "" && (status == "cancelling" || !wire.ValidResponseStatus(status)) {
-		return observed, &wire.ProtocolError{Detail: "lifecycle event has an invalid response status"}
-	}
 	switch kind {
 	case "response.created":
 		if status != "queued" {
@@ -122,7 +116,7 @@ func observeResponseEventValue(eventName string, root oif.Value, kind string) (r
 		observed.usage.Complete = false
 	default:
 		expected := strings.TrimPrefix(kind, "response.")
-		if status != "" && status != expected {
+		if status != "" && status != expected && wire.ValidResponseStatus(status) {
 			return observed, &wire.ProtocolError{Detail: "lifecycle event disagrees with response status"}
 		}
 		observed.usage.Status = expected
@@ -203,9 +197,6 @@ func DecodeChat(body []byte, route string, target wire.Format) (*wire.Completion
 			return nil, upstream
 		}
 	}
-	if kind, ok := wire.FieldString(root, "object"); ok && kind != "chat.completion" {
-		return nil, &wire.ProtocolError{Detail: "unexpected object " + kind}
-	}
 	choices, _ := root.Lookup("choices")
 	if choices.Kind() != oif.Array || choices.Len() == 0 {
 		return nil, &wire.ProtocolError{Detail: "chat completion has no choices"}
@@ -255,23 +246,26 @@ func decodeChatChoices(c *wire.Completion, choices oif.Value) error {
 			}
 			seen[index] = true
 		}
-		finish, ok := wire.FieldString(choice, "finish_reason")
-		if !ok || finish == "" {
-			return &wire.ProtocolError{Detail: "choice has no terminal finish reason"}
+		finish := ""
+		if reasonVal, present := choice.Lookup("finish_reason"); present && reasonVal.Kind() != oif.Null {
+			var valid bool
+			if finish, valid = reasonVal.Text(); !valid {
+				return &wire.ProtocolError{Detail: "choice finish_reason is not a string"}
+			}
 		}
 		message, ok := choice.Lookup("message")
 		if !ok || message.Kind() != oif.Object {
 			return &wire.ProtocolError{Detail: "choice message is not an object"}
 		}
-		if role, _ := wire.FieldString(message, "role"); role != "assistant" {
+		if role, ok := wire.FieldString(message, "role"); ok && role != "" && role != "assistant" {
 			return &wire.ProtocolError{Detail: "choice message role is not assistant"}
 		}
 		contentVal, hasContent := message.Lookup("content")
 		var content string
 		if hasContent && contentVal.Kind() != oif.Null {
 			var valid bool
-			if content, valid = contentVal.Text(); !valid {
-				return &wire.ProtocolError{Detail: "message content is not a string or null"}
+			if content, valid = wire.ChatContentText(contentVal); !valid {
+				return &wire.ProtocolError{Detail: "message content is not a string, array, or null"}
 			}
 		}
 		refusalVal, hasRefusal := message.Lookup("refusal")
@@ -282,12 +276,7 @@ func decodeChatChoices(c *wire.Completion, choices oif.Value) error {
 				return &wire.ProtocolError{Detail: "message refusal is not a string or null"}
 			}
 		}
-		if i == 0 {
-			c.FinishReason = strings.Clone(finish)
-			c.OutputText = content
-			c.ReasoningText = wire.ChatReasoningText(message)
-			c.Refusal = refusal
-		}
+		hasToolCalls := false
 		if calls, present := message.Lookup("tool_calls"); present && calls.Kind() != oif.Null {
 			if calls.Kind() != oif.Array {
 				return &wire.ProtocolError{Detail: "message tool_calls is not an array"}
@@ -297,10 +286,24 @@ func decodeChatChoices(c *wire.Completion, choices oif.Value) error {
 				if call.Kind() != oif.Object {
 					return &wire.ProtocolError{Detail: "tool call is not an object"}
 				}
+				hasToolCalls = true
 				if i == 0 {
 					c.ToolCalls = append(c.ToolCalls, chatToolCallValue(call))
 				}
 			}
+		}
+		if finish == "" {
+			if hasToolCalls {
+				finish = "tool_calls"
+			} else {
+				finish = "stop"
+			}
+		}
+		if i == 0 {
+			c.FinishReason = strings.Clone(finish)
+			c.OutputText = content
+			c.ReasoningText = wire.ChatReasoningText(message)
+			c.Refusal = refusal
 		}
 	}
 	return nil

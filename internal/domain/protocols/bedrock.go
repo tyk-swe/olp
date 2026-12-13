@@ -8,14 +8,9 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 )
 
-var toolName = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
+var toolName = regexp.MustCompile(`^[A-Za-z0-9_.:-]{1,128}$`)
 
 func encodeBedrock(c *Generation, model, operation string) (Object, error) {
-	for _, k := range []string{"seed", "parallel_tool_calls"} {
-		if present(c.Parameters[k]) {
-			return nil, unsupported(k)
-		}
-	}
 	if n := c.Parameters["n"]; present(n) && string(n) != "1" {
 		return nil, unsupported("n")
 	}
@@ -149,9 +144,6 @@ func encodeBedrockMessages(input []Message) ([]bedrockMsg, []any, error) {
 	turns := make([]turn, 0, len(input))
 	system := []any{}
 	for i, m := range input {
-		if m.Name != "" {
-			return nil, nil, unsupported("message name")
-		}
 		if m.Role != "tool" && m.ToolID != "" {
 			return nil, nil, unsupported("tool result ID on non-tool message")
 		}
@@ -160,9 +152,6 @@ func encodeBedrockMessages(input []Message) ([]bedrockMsg, []any, error) {
 			return nil, nil, err
 		}
 		if m.Role == "system" || m.Role == "developer" {
-			if len(turns) > 0 {
-				return nil, nil, unsupported("late system message")
-			}
 			if m.ToolID != "" || len(m.Calls) > 0 {
 				return nil, nil, unsupported("system tool metadata")
 			}
@@ -171,8 +160,11 @@ func encodeBedrockMessages(input []Message) ([]bedrockMsg, []any, error) {
 		}
 		role := m.Role
 		if role == "tool" {
-			if m.ToolID == "" || len(m.Calls) > 0 || len(parts) == 0 {
+			if m.ToolID == "" || len(m.Calls) > 0 {
 				return nil, nil, unsupported("tool result")
+			}
+			if len(parts) == 0 {
+				parts = []any{bedrockTextPart{Text: ""}}
 			}
 			result := bedrockToolRes{Content: parts, ToolUseID: m.ToolID}
 			if m.ToolError {
@@ -185,7 +177,7 @@ func encodeBedrockMessages(input []Message) ([]bedrockMsg, []any, error) {
 			return nil, nil, unsupported("message role")
 		}
 		if len(parts) == 0 {
-			return nil, nil, unsupported("empty message content")
+			continue
 		}
 		if n := len(turns); n > 0 && turns[n-1].role == role {
 			turns[n-1].content = append(turns[n-1].content, parts...)
@@ -210,6 +202,9 @@ func encodeBedrockToolConfig(input []Tool, choice json.RawMessage) (Object, erro
 		}
 		return nil, nil
 	}
+	if present(choice) && str(choice) == "none" {
+		return nil, nil
+	}
 	tools := make([]bedrockToolWrap, 0, len(input))
 	names := make(map[string]bool, len(input))
 	for _, t := range input {
@@ -217,12 +212,16 @@ func encodeBedrockToolConfig(input []Tool, choice json.RawMessage) (Object, erro
 			return nil, unsupported("tool name")
 		}
 		names[t.Name] = true
-		if _, e := object(t.Schema); e != nil {
+		schema := t.Schema
+		if !present(schema) {
+			schema = emptyObjectSchema
+		}
+		if _, e := object(schema); e != nil {
 			return nil, unsupported("tool schema")
 		}
 		tools = append(tools, bedrockToolWrap{ToolSpec: bedrockToolSpec{
 			Description: t.Description,
-			InputSchema: bedrockInputSchema{JSON: t.Schema},
+			InputSchema: bedrockInputSchema{JSON: schema},
 			Name:        t.Name,
 		}})
 	}
@@ -233,8 +232,6 @@ func encodeBedrockToolConfig(input []Tool, choice json.RawMessage) (Object, erro
 			cfg["toolChoice"] = json.RawMessage(`{"auto":{}}`)
 		case "required":
 			cfg["toolChoice"] = json.RawMessage(`{"any":{}}`)
-		case "none":
-			return nil, unsupported("tool_choice none with tools")
 		default:
 			ch, e := object(choice)
 			if e != nil {

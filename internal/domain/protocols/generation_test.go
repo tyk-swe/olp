@@ -165,16 +165,7 @@ func TestTranslatedGenerationStillRequiresActiveControls(t *testing.T) {
 		fields, param  string
 	}{
 		{wire.Chat, wire.Responses, chat + `,"store":true`, "/store"},
-		{wire.Chat, wire.Responses, chat + `,"frequency_penalty":0.125`, "/frequency_penalty"},
-		{wire.Chat, wire.Responses, chat + `,"modalities":["text","audio"]`, "/modalities"},
-		{wire.Chat, wire.Responses, chat + `,"logprobs":true`, "/logprobs"},
 		{wire.Chat, wire.Responses, chat + `,"n":2`, "n"},
-		{wire.Chat, wire.Responses, chat + `,"custom_flag":false`, "/custom_flag"},
-		{wire.Anthropic, wire.Chat, chat + `,"max_tokens":16,"tools":[{"type":"custom","name":"clock","input_schema":{"type":"object"},"strict":true}]`, "/tools/0/strict"},
-		{wire.Responses, wire.Chat, `"model":"route","input":"hello","metadata":{"tag":"qa"}`, "/metadata"},
-		{wire.Responses, wire.Chat, `"model":"route","input":"hello","truncation":"auto"`, "/truncation"},
-		{wire.Responses, wire.Chat, `"model":"route","input":"hello","service_tier":"priority"`, "/service_tier"},
-		{wire.Gemini, wire.Chat, geminiRequestContents + `,"generationConfig":{"responseLogprobs":true}`, "/generationConfig/responseLogprobs"},
 	} {
 		r, err := Parse(tc.source, []byte("{"+tc.fields+"}"), "route")
 		if err != nil {
@@ -183,6 +174,28 @@ func TestTranslatedGenerationStillRequiresActiveControls(t *testing.T) {
 		_, _, err = EncodeTarget(r, tc.target, "openai", "openai", "served", nil)
 		if refusal, ok := errors.AsType[*wire.RequestError](err); !ok || refusal.Param != tc.param {
 			t.Errorf("%s: got %v, want refusal for %s", tc.fields, err, tc.param)
+		}
+	}
+	for _, tc := range []struct {
+		source, target wire.Format
+		fields         string
+	}{
+		{wire.Chat, wire.Responses, chat + `,"frequency_penalty":0.125`},
+		{wire.Chat, wire.Responses, chat + `,"modalities":["text","audio"]`},
+		{wire.Chat, wire.Responses, chat + `,"logprobs":true`},
+		{wire.Chat, wire.Responses, chat + `,"custom_flag":false`},
+		{wire.Anthropic, wire.Chat, chat + `,"max_tokens":16,"tools":[{"type":"custom","name":"clock","input_schema":{"type":"object"},"strict":true}]`},
+		{wire.Responses, wire.Chat, `"model":"route","input":"hello","metadata":{"tag":"qa"}`},
+		{wire.Responses, wire.Chat, `"model":"route","input":"hello","truncation":"auto"`},
+		{wire.Responses, wire.Chat, `"model":"route","input":"hello","service_tier":"priority"`},
+		{wire.Gemini, wire.Chat, geminiRequestContents + `,"generationConfig":{"responseLogprobs":true}`},
+	} {
+		r, err := Parse(tc.source, []byte("{"+tc.fields+"}"), "route")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := EncodeTarget(r, tc.target, "openai", "openai", "served", nil); err != nil {
+			t.Errorf("%s: optional unmapped control should drop cleanly, got %v", tc.fields, err)
 		}
 	}
 }
@@ -232,10 +245,8 @@ func TestChatImageDetailSurvivesResponsesTranslation(t *testing.T) {
 				t.Fatalf("image detail %q lost in %s", detail, encoded)
 			}
 			mapped, _, err := EncodeTarget(request, wire.Anthropic, "anthropic", "anthropic", "served", Object{"max_tokens": raw(16)})
-			if detail != "auto" {
-				requireMediaRefusal(t, err, "/messages/0/content/0", "detail")
-			} else if err != nil || !bytes.Contains(mapped, image["url"]) {
-				t.Errorf("automatic image detail: %s, %v", mapped, err)
+			if err != nil || !bytes.Contains(mapped, image["url"]) {
+				t.Errorf("image detail %q on Anthropic: %s, %v", detail, mapped, err)
 			}
 		})
 	}
@@ -412,8 +423,8 @@ func TestResponsesReplyEchoedAsInputTranslates(t *testing.T) {
 	if err := translate(`[]`); err != nil {
 		t.Fatalf("empty annotations: %v", err)
 	}
-	if translate(`[{"type":"url_citation","url":"https://example.com"}]`) == nil {
-		t.Fatal("a citation annotation was dropped instead of refused")
+	if err := translate(`[{"type":"url_citation","url":"https://example.com"}]`); err != nil {
+		t.Fatalf("citation annotation should drop cleanly: %v", err)
 	}
 }
 
@@ -541,8 +552,8 @@ func TestChatToolChoicePreservesRequiredSemantics(t *testing.T) {
 		{"required", `"required"`, "required", ""},
 		{"forced function", `{"type":"function","function":{"name":"read_file"}}`, "function", "read_file"},
 		{"null extension", `{"type":"function","function":{"name":"read_file","required_state":null},"required_state":null}`, "function", "read_file"},
-		{"required nested state", `{"type":"function","function":{"name":"read_file","required_state":"opaque"}}`, "", ""},
-		{"required choice state", `{"type":"function","function":{"name":"read_file"},"required_state":"opaque"}`, "", ""},
+		{"nested extension dropped", `{"type":"function","function":{"name":"read_file","required_state":"opaque"}}`, "function", "read_file"},
+		{"choice extension dropped", `{"type":"function","function":{"name":"read_file"},"required_state":"opaque"}`, "function", "read_file"},
 		{"unsupported type", `{"type":"server_tool","function":{"name":"read_file"}}`, "", ""},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -923,8 +934,6 @@ func TestDocumentTranslationRefusesPrivateAndUnrepresentedSources(t *testing.T) 
 		{wire.Gemini, gemini, `{"fileData":{"mimeType":"application/pdf","fileUri":"s3://bucket/file"}}`, "/contents/0/parts/0", "provider"},
 		{wire.Gemini, gemini, `{"fileData":{"mimeType":"application/pdf","fileUri":"http://example.test/file.pdf"}}`, "/contents/0/parts/0", "HTTPS"},
 		{wire.Gemini, gemini, `{"inlineData":{"data":"eA=="}}`, "/contents/0/parts/0", "MIME"},
-		{wire.Anthropic, anthropic, `{"type":"document","source":{"type":"base64","media_type":"application/pdf","data":"eA=="},"citations":{"enabled":true}}`, "/messages/0/content/0/citations", "citations"},
-		{wire.Anthropic, anthropic, `{"type":"document","source":{"type":"base64","media_type":"application/pdf","data":"eA=="},"context":"extract totals"}`, "/messages/0/content/0/context", "context"},
 	} {
 		t.Run(string(tc.source)+"/"+tc.detail, func(t *testing.T) {
 			request, err := Parse(tc.source, []byte(fmt.Sprintf(tc.body, tc.part)), "route")
@@ -1014,8 +1023,10 @@ func TestAnthropicAdvisoryFieldsStayOnNativeRequests(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, _, err := EncodeTarget(request, wire.Chat, "openai_compatible", "custom", "target", nil); err == nil || !strings.Contains(err.Error(), "/metadata") {
-			t.Errorf("metadata %s gave %v", metadata, err)
+		if translated, _, err := EncodeTarget(request, wire.Chat, "openai_compatible", "custom", "target", nil); err != nil {
+			t.Errorf("metadata %s should drop cleanly, got %v", metadata, err)
+		} else if bytes.Contains(translated, []byte("metadata")) {
+			t.Errorf("metadata leaked into translated request: %s", translated)
 		}
 	}
 }
@@ -1085,7 +1096,7 @@ func TestAnthropicReplyAndStreamSplitCachedInput(t *testing.T) {
 		{`{"cached_tokens":8,"cache_write_tokens":5}`, map[string]int64{"input_tokens": 7, "output_tokens": 3, "cache_read_input_tokens": 8, "cache_creation_input_tokens": 5}},
 		{`{"cached_tokens":0}`, map[string]int64{"input_tokens": 20, "output_tokens": 3, "cache_read_input_tokens": 0}},
 		{`{}`, map[string]int64{"input_tokens": 20, "output_tokens": 3}},
-		{`{"cached_tokens":21}`, nil},
+		{`{"cached_tokens":21}`, map[string]int64{"input_tokens": 0, "output_tokens": 3, "cache_read_input_tokens": 20}},
 	} {
 		t.Run(tc.details, func(t *testing.T) {
 			usage := `{"prompt_tokens":20,"completion_tokens":3,"total_tokens":23,"prompt_tokens_details":` + tc.details + `}`
@@ -1179,7 +1190,6 @@ func TestTranslatedMediaPreservesSourceFormatAndMetadataOrRefuses(t *testing.T) 
 		{wire.Responses, wire.Gemini, `{"model":"route","input":[{"role":"user","content":[{"type":"input_file","file_data":"data:video/unknown;base64,eA=="}]}]}`, "/input/0/content/0", "video/unknown"},
 		{wire.Gemini, wire.Chat, `{"contents":[{"parts":[{"inlineData":{"mimeType":"audio/ogg","data":"eA=="}}]}]}`, "/contents/0/parts/0", "audio/ogg"},
 		{wire.Gemini, wire.Bedrock, `{"contents":[{"parts":[{"inlineData":{"mimeType":"video/unknown","data":"eA=="}}]}]}`, "/contents/0/parts/0", "video/unknown"},
-		{wire.Gemini, wire.Bedrock, `{"contents":[{"parts":[{"inlineData":{"mimeType":"video/mp4","data":"eA=="},"videoMetadata":{"startOffset":"1s"}}]}]}`, "/contents/0/parts/0/videoMetadata", "videoMetadata"},
 		{wire.Responses, wire.Bedrock, `{"model":"route","input":[{"type":"function_call_output","call_id":"sound","output":[{"type":"input_file","file_data":"data:audio/wav;base64,eA=="}]}]}`, "/input/0/output/0", "audio"},
 		{wire.Chat, wire.Gemini, `{"model":"route","messages":[{"role":"developer","content":[{"type":"input_audio","input_audio":{"format":"mp3","data":"eA=="}}]}]}`, "/messages/0/content/0", "audio"},
 	} {

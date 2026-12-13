@@ -5,9 +5,12 @@ import { dateTimeLocalValue } from '#lib/format.js';
 export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export function timeValid(value: string, fromUrl = false): boolean {
-  const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(\.\d{1,9})?)?(Z|[+-]\d{2}:\d{2})?$/i.exec(value);
-  if (!match || (fromUrl && !match[8]) || (match[8] && !match[6])) return false;
-  if (instant(value) === undefined) return false;
+  const trimmed = value.trim();
+  const match = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::(\d{2})(\.\d{1,9})?)?(Z|[+-]\d{2}:\d{2})?$/i.exec(
+    trimmed
+  );
+  if (!match || (fromUrl && !match[8])) return false;
+  if (instant(trimmed.replace(' ', 'T')) === undefined) return false;
   // Date parsing accepts what it can roll over (2023-02-30, T24:00), so the
   // day-of-month and hour ranges are checked explicitly.
   const [year, month, day, hour] = match.slice(1, 5).map(Number);
@@ -17,11 +20,16 @@ export function timeValid(value: string, fromUrl = false): boolean {
 }
 
 export function preservedTime(value: string, applied?: string): string | undefined {
-  value = value.trim();
-  if (applied && value === dateTimeLocalValue(applied)) return applied;
-  if (!timeValid(value)) return undefined;
+  const trimmed = value.trim();
+  if (applied && trimmed === dateTimeLocalValue(applied)) return applied;
+  if (!timeValid(trimmed)) return undefined;
   // The API parses RFC 3339, whose T and Z designators are uppercase.
-  return /(?:Z|[+-]\d{2}:\d{2})$/i.test(value) ? value.toUpperCase() : instant(value);
+  const match = /^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2})(?::(\d{2})(\.\d{1,9})?)?(Z|[+-]\d{2}:\d{2})?$/i.exec(trimmed);
+  if (match?.[5]) {
+    const seconds = match[3] ? `:${match[3]}${match[4] ?? ''}` : ':00';
+    return `${match[1]}T${match[2]}${seconds}${match[5].toUpperCase()}`;
+  }
+  return instant(trimmed.replace(' ', 'T'));
 }
 
 export function timeOrder(value: string): string {

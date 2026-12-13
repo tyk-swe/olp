@@ -37,7 +37,6 @@ func (e *Engine) recoverContent(ctx context.Context, host Host, x *Request, auth
 		ID *int `json:"id"`
 	}
 	decoder := json.NewDecoder(bytes.NewReader(arguments))
-	decoder.DisallowUnknownFields()
 	segments := x.Recovery.Segments
 	if err := decoder.Decode(&request); err != nil || request.ID == nil || *request.ID < 0 || *request.ID >= len(segments) {
 		return nil, &mcp.WorkflowError{Status: 400, Code: "invalid_tool_call", Message: "The recovery identifier is invalid."}

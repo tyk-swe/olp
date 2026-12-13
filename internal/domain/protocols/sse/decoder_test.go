@@ -196,3 +196,20 @@ func TestRawFrameReplacementKeepsDataLineBoundaries(t *testing.T) {
 		})
 	}
 }
+
+func TestDecodersSanitizeInvalidUTF8(t *testing.T) {
+	t.Parallel()
+	wire := []byte("data: hi\xffbye\n\n")
+	frame, err := NewDecoder(bytes.NewReader(wire), 64).Next()
+	if err != nil || frame.Data != "hi\uFFFDbye" {
+		t.Fatalf("Decoder invalid UTF-8 = %q err=%v", frame.Data, err)
+	}
+	raw, err := NewRawDecoder(bytes.NewReader(wire), 64).Next()
+	if err != nil || string(raw.Data) != "hi\uFFFDbye" || string(raw.Bytes) != "data: hi\uFFFDbye\n\n" {
+		t.Fatalf("RawDecoder invalid UTF-8 = %+v err=%v", raw, err)
+	}
+	replaced, err := raw.ReplaceData(0, 2, []byte("ok"))
+	if err != nil || string(replaced) != "data: ok\uFFFDbye\n\n" {
+		t.Fatalf("ReplaceData after sanitization = %q err=%v", replaced, err)
+	}
+}

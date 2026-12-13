@@ -1,5 +1,5 @@
 import { INCOMPLETE_DATE_TIME } from '#lib/editing/dateInput.js';
-import { validated, type Validation } from '#lib/editing/validation.js';
+import { normalizeDecimal, validated, type Validation } from '#lib/editing/validation.js';
 import type { components } from '#lib/management/schema.js';
 import { limitForm, limitsError } from '../limitForm';
 import type { IncreaseInput } from './api';
@@ -57,7 +57,9 @@ function target(draft: IncreaseDraft): IncreaseInput['target'] {
     kind,
     ...(kind === 'installation' ? {} : { id: draft.resourceId.trim() }),
     ...(kind === 'key_route' ? { route: draft.route.trim() } : {}),
-    ...(kind === 'key_end_user' || kind === 'project_end_user' ? { end_user_digest: draft.digest.trim() } : {}),
+    ...(kind === 'key_end_user' || kind === 'project_end_user'
+      ? { end_user_digest: draft.digest.trim().toLowerCase() }
+      : {}),
     ...(kind === 'attribution' ? { label: draft.label.trim(), value: draft.value.trim() } : {})
   };
 }
@@ -71,11 +73,14 @@ export function validateIncrease(
   draft: IncreaseDraft,
   incompleteExpires = false
 ): Validation<IncreaseInput, IncreaseField> {
-  const amount = draft.amount.trim();
+  const amount = normalizeDecimal(draft.amount);
   const reason = draft.reason.trim();
+  const digest = draft.digest.trim().toLowerCase();
+  const needsDigest = draft.kind === 'key_end_user' || draft.kind === 'project_end_user';
   const expires = draft.expires ? new Date(draft.expires) : null;
   return validated(
     {
+      digest: needsDigest && !/^[0-9a-f]{64}$/.test(digest) ? 'Enter a 64-character hex end-user digest.' : undefined,
       amount: amountError(amount),
       reason: reason ? undefined : 'Supply a reason.',
       expires: incompleteExpires

@@ -125,7 +125,7 @@ func inputReferences(input oif.Value) ([]Reference, error) {
 func itemReferences(item oif.Value, path string) ([]Reference, error) {
 	kind, _ := item.Lookup("type")
 	name, _ := kind.Text()
-	if _, hasID := item.Lookup("id"); wire.IsResponsesItemReference(name, hasID) {
+	if wire.IsResponsesItemReference(item) {
 		return nil, errors.New("item_reference is not qualified for generation")
 	}
 	if name == "code_interpreter_call" {

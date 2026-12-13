@@ -75,7 +75,7 @@ func (c *HTTPConfig) registerFlags(f *flag.FlagSet, v *httpFlagValues) {
 	f.IntVar(&c.MaxConnections, "http-max-connections", 1024, "maximum accepted connections per listener")
 	f.IntVar(&c.ConnectionMaxAgeSeconds, "http-connection-max-age-seconds", 300, "connection lifetime before graceful drain")
 	f.IntVar(&c.ConnectionDrainTimeoutSeconds, "http-connection-drain-timeout-seconds", 30, "maximum age drain time")
-	f.Int64Var(&c.MaxJSONBodyBytes, "http-max-json-body-bytes", 2097152, "largest JSON request body, before and after gzip inflation")
+	f.Int64Var(&c.MaxJSONBodyBytes, "http-max-json-body-bytes", 32<<20, "largest JSON request body, before and after decompression")
 }
 
 func (c *AdmissionConfig) registerFlags(f *flag.FlagSet) {
@@ -89,9 +89,9 @@ func (c *AdmissionConfig) registerFlags(f *flag.FlagSet) {
 func (c *MediaConfig) registerFlags(f *flag.FlagSet) {
 	f.StringVar(&c.SpoolDir, "media-spool-dir", "", "directory for bounded media staging; defaults to the system temp directory")
 	f.Int64Var(&c.SpoolCapacityBytes, "media-spool-capacity-bytes", staging.DefaultCapacityBytes, "media spool capacity in bytes")
-	f.IntVar(&c.MaxInlineItems, "http-max-inline-media-items", 4, "maximum inline media items")
-	f.Int64Var(&c.MaxInlineItemBytes, "http-max-inline-media-item-bytes", 1048576, "maximum decoded bytes per inline media item")
-	f.Int64Var(&c.MaxInlineTotalBytes, "http-max-inline-media-total-bytes", 2097152, "maximum decoded inline media bytes per request")
+	f.IntVar(&c.MaxInlineItems, "http-max-inline-media-items", 32, "maximum inline media items")
+	f.Int64Var(&c.MaxInlineItemBytes, "http-max-inline-media-item-bytes", 10<<20, "maximum decoded bytes per inline media item")
+	f.Int64Var(&c.MaxInlineTotalBytes, "http-max-inline-media-total-bytes", 20<<20, "maximum decoded inline media bytes per request")
 	f.Int64Var(&c.MaxBodyBytes, "http-max-media-body-bytes", 67108864, "largest raw or multipart media request body")
 }
 

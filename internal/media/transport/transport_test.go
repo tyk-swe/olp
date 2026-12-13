@@ -658,8 +658,11 @@ func TestDoResponses(t *testing.T) {
 			case "/vtt":
 				w.Header().Set("Content-Type", "text/vtt")
 				_, _ = io.WriteString(w, "WEBVTT\n\nHi\n")
-			case "/bad-srt":
+			case "/octet-srt":
 				w.Header().Set("Content-Type", "application/octet-stream")
+				_, _ = io.WriteString(w, "1\n00:00:00,000 --> 00:00:01,000\nHi\n")
+			case "/bad-srt":
+				w.Header().Set("Content-Type", "image/png")
 				_, _ = io.WriteString(w, "nope")
 			case "/json":
 				w.Header().Set("Content-Type", "application/json")
@@ -673,6 +676,7 @@ func TestDoResponses(t *testing.T) {
 			path, format, want string
 		}{
 			{"srt", "srt", "Hi"},
+			{"octet-srt", "srt", "Hi"},
 			{"vtt", "vtt", "WEBVTT"},
 		} {
 			res, fail := tr.Do(t.Context(), target, &media.UpstreamCall{

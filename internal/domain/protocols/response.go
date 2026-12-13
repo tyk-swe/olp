@@ -21,7 +21,7 @@ func decode(encodedWire, target wire.Format, body []byte, route, encoding string
 	if encodedWire == wire.Chat || encodedWire == wire.Responses {
 		return decodeTransformed(encodedWire, target, oif.Document{}, body, route, encoding, request, show, replay)
 	}
-	doc, err := oif.ParseJSON(body, oif.Limits{})
+	doc, err := oif.ParseJSON(body, oif.Limits{AllowDuplicateKeys: true})
 	if err != nil {
 		return nil, protocolError(err.Error())
 	}
@@ -93,7 +93,7 @@ func decodeWireCompletion(encodedWire, target wire.Format, doc oif.Document, bod
 		return decodeCohereChat(body)
 	case wire.Anthropic:
 		if !doc.Valid() {
-			parsed, err := oif.ParseJSON(body, oif.Limits{})
+			parsed, err := oif.ParseJSON(body, oif.Limits{AllowDuplicateKeys: true})
 			if err != nil {
 				return nil, protocolError("message is not an object")
 			}
@@ -102,7 +102,7 @@ func decodeWireCompletion(encodedWire, target wire.Format, doc oif.Document, bod
 		return decodeAnthropicDoc(doc, route, target)
 	case wire.Gemini:
 		if !doc.Valid() {
-			parsed, err := oif.ParseJSON(body, oif.Limits{})
+			parsed, err := oif.ParseJSON(body, oif.Limits{AllowDuplicateKeys: true})
 			if err != nil {
 				return nil, protocolError("generation is not an object")
 			}
@@ -131,7 +131,7 @@ func decodeWireCompletion(encodedWire, target wire.Format, doc oif.Document, bod
 		if doc.Valid() {
 			return decodeBedrockDoc(doc, route)
 		}
-		parsed, err := oif.ParseJSON(body, oif.Limits{})
+		parsed, err := oif.ParseJSON(body, oif.Limits{AllowDuplicateKeys: true})
 		if err != nil {
 			return nil, protocolError("invalid Converse result")
 		}

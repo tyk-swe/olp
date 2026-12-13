@@ -6,8 +6,8 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
-	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/protocols/openai"
@@ -259,11 +259,6 @@ func responseRetrievalQuery(raw string) (url.Values, bool, *fault.Error) {
 		return nil, false, fault.InvalidRequest("invalid_request", "The response retrieval query is malformed.", nil)
 	}
 	stream := false
-	includes := []string{
-		"file_search_call.results", "web_search_call.results", "web_search_call.action.sources",
-		"message.input_image.image_url", "computer_call_output.output.image_url",
-		"code_interpreter_call.outputs", "reasoning.encrypted_content", "message.output_text.logprobs",
-	}
 	for name, values := range query {
 		if len(values) == 0 || len(values) > 16 || name != "include" && name != "include[]" && len(values) != 1 {
 			return nil, false, fault.InvalidRequest("invalid_request", "Response retrieval query controls must occur once.", nil)
@@ -284,12 +279,14 @@ func responseRetrievalQuery(raw string) (url.Values, bool, *fault.Error) {
 			}
 		case "include", "include[]":
 			for _, value := range values {
-				if !slices.Contains(includes, value) {
-					return nil, false, fault.InvalidRequest("invalid_request", "The response include selector is not qualified.", nil)
+				if value == "" || len(value) > 128 || strings.ContainsAny(value, "\r\n\x00") {
+					return nil, false, fault.InvalidRequest("invalid_request", "The response include selector is invalid.", nil)
 				}
 			}
 		default:
-			return nil, false, fault.InvalidRequest("invalid_request", "The response retrieval query has an unsupported control.", nil)
+			if name == "" || len(name) > 128 || len(values[0]) > 512 || strings.ContainsAny(name+values[0], "\r\n\x00") {
+				return nil, false, fault.InvalidRequest("invalid_request", "The response retrieval query control is invalid.", nil)
+			}
 		}
 	}
 	if query.Has("include") && query.Has("include[]") {

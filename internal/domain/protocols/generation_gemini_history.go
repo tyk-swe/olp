@@ -30,38 +30,37 @@ func encodeGeminiContents(messages []Message, signatureFrom int) ([]gemContentMs
 	contents := make([]gemContentMsg, 0, len(messages))
 	var pending []any
 	system := []any{}
-	started := false
 	names := map[string]string{}
 	for i, m := range messages {
-		if m.Name != "" {
-			return nil, nil, unsupported("message name")
-		}
 		continuing := pending != nil
 		parts, err := encodeOrderedParts(m, i, wire.Gemini, m.Role == "assistant" && i >= signatureFrom && !continuing)
 		if err != nil {
 			return nil, nil, err
 		}
 		if m.Role == "system" || m.Role == "developer" {
-			if started {
-				return nil, nil, unsupported("late system message")
-			}
 			system = append(system, parts...)
 			continue
 		}
-		started = true
 		role := m.Role
 		if role == "assistant" {
 			role = "model"
 		}
 		if role == "tool" {
-			if m.ToolID == "" || names[m.ToolID] == "" {
-				return nil, nil, unsupported("tool result ID")
+			toolName := names[m.ToolID]
+			if toolName == "" {
+				toolName = m.Name
+			}
+			if toolName == "" {
+				toolName = m.ToolID
+			}
+			if toolName == "" {
+				toolName = "tool"
 			}
 			key := "output"
 			if m.ToolError {
 				key = "error"
 			}
-			response := gemFnRespPart{FunctionResponse: gemFnRespVal{Name: names[m.ToolID], ID: m.ToolID, Response: map[string]string{key: joinText(m.Parts)}}}
+			response := gemFnRespPart{FunctionResponse: gemFnRespVal{Name: toolName, ID: m.ToolID, Response: map[string]string{key: joinText(m.Parts)}}}
 			role = "user"
 			parts = []any{response}
 		}

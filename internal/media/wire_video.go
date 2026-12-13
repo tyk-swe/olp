@@ -3,6 +3,7 @@ package media
 import (
 	"cmp"
 	"encoding/json"
+	"strings"
 
 	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
@@ -184,7 +185,8 @@ func ValidStrictVideoJobSource(source oif.Document, upstreamID, model string) bo
 	gotObject, objectText := object.Text()
 	gotStatus, statusText := status.Text()
 	_, validStatus := wire.VideoJobStateOf(gotStatus)
-	return idOK && idText && gotID == upstreamID && modelOK && modelText && gotModel == model &&
+	modelMatches := gotModel == model || strings.HasPrefix(gotModel, model+"-")
+	return idOK && idText && gotID == upstreamID && modelOK && modelText && modelMatches &&
 		objectOK && objectText && gotObject == "video" && statusOK && statusText &&
 		validStatus
 }

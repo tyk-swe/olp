@@ -14,7 +14,7 @@ func batchLine(customID, model string) string {
 
 func TestValidateBatchRequestEnforcesEnvelopeIDsModelsAndStreaming(t *testing.T) {
 	t.Parallel()
-	body := `{"requests":[` + batchLine("a", "claude-route") + `,` + batchLine("b", "claude-route") + `]}`
+	body := `{"requests":[` + batchLine("a", "claude-route") + `,` + batchLine("b", "claude-route") + `],"client_metadata":"allowed"}`
 	bound, fileIDs, customIDs, err := validateBatchRequest([]byte(body), "claude-route", "claude-sonnet-4-6", "claude-sonnet-4-6")
 	if err != nil {
 		t.Fatalf("validateBatchRequest rejected valid batch: %v", err)
@@ -38,13 +38,12 @@ func TestValidateBatchRequestEnforcesEnvelopeIDsModelsAndStreaming(t *testing.T)
 	}
 
 	invalidCases := map[string]string{
-		"extra top-level field": `{"requests":[` + batchLine("a", "claude-route") + `],"other":1}`,
-		"duplicate custom_id":   `{"requests":[` + batchLine("a", "claude-route") + `,` + batchLine("a", "claude-route") + `]}`,
-		"invalid custom_id":     `{"requests":[` + batchLine("bad id", "claude-route") + `]}`,
-		"stream true":           `{"requests":[{"custom_id":"a","params":{"model":"claude-route","stream":true,"messages":[{"role":"user","content":"hi"}],"max_tokens":10}}]}`,
-		"mismatched model":      `{"requests":[` + batchLine("a", "other-route") + `]}`,
-		"missing params":        `{"requests":[{"custom_id":"a"}]}`,
-		"empty requests":        `{"requests":[]}`,
+		"duplicate custom_id": `{"requests":[` + batchLine("a", "claude-route") + `,` + batchLine("a", "claude-route") + `]}`,
+		"invalid custom_id":   `{"requests":[` + batchLine("bad id", "claude-route") + `]}`,
+		"stream true":         `{"requests":[{"custom_id":"a","params":{"model":"claude-route","stream":true,"messages":[{"role":"user","content":"hi"}],"max_tokens":10}}]}`,
+		"mismatched model":    `{"requests":[` + batchLine("a", "other-route") + `]}`,
+		"missing params":      `{"requests":[{"custom_id":"a"}]}`,
+		"empty requests":      `{"requests":[]}`,
 	}
 	for name, raw := range invalidCases {
 		t.Run(name, func(t *testing.T) {

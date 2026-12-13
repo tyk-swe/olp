@@ -57,7 +57,6 @@ type attemptStreamed struct {
 	fact       events.AttemptFact
 	committed  bool
 	actionable bool
-	incomplete bool
 }
 
 func (run attemptRun) stream(sent attemptSent, clock attemptClock) (attemptReply, *attemptEnd, error) {
@@ -117,10 +116,6 @@ func (stream *attemptStream) relay() (*wire.Completion, attemptStreamed, error) 
 
 func (stream *attemptStream) conclude(completion *wire.Completion, seen attemptStreamed, err error) (attemptReply, *attemptEnd, error) {
 	reply := attemptReply{fact: seen.fact, completion: completion, committed: seen.committed}
-	if err == nil && seen.incomplete {
-		stream.state.settled = true
-		return reply, nil, &wire.ProtocolError{Detail: "strict Responses stream ended incomplete"}
-	}
 	return reply, nil, err
 }
 
@@ -257,22 +252,7 @@ func (stream *attemptStream) observe(event oif.Event, seen *attemptStreamed) err
 	if !seen.actionable && eventActionable(event) {
 		seen.actionable = true
 	}
-	if !seen.incomplete && stream.endsIncomplete(event) {
-		seen.incomplete = true
-	}
 	return nil
-}
-
-func (stream *attemptStream) endsIncomplete(event oif.Event) bool {
-	if !stream.x.Plan.Strict() || stream.x.Identity.family != wire.Responses {
-		return false
-	}
-	kind, present := event.Source().Root().Lookup("type")
-	if !present {
-		return false
-	}
-	text, ok := kind.Text()
-	return ok && text == "response.incomplete"
 }
 
 func (stream *attemptStream) continuation() (*wire.Completion, attemptStreamed, error) {

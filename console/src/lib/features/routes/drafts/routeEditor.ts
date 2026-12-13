@@ -1,3 +1,4 @@
+import { normalizeDecimal } from '#lib/editing/validation.js';
 import { validRouteSlug } from '#lib/routeIdentity.js';
 import type { components } from '#lib/management/schema.js';
 import type { RouteBehavior } from './routeBehavior.js';
@@ -18,7 +19,7 @@ export type RouteEditorValues = {
 
 export function validateRouteEditor(values: RouteEditorValues): string | null {
   if (!validRouteSlug(values.slug)) {
-    return 'Use 1–100 lowercase letters, digits, dots, underscores, or hyphens, starting with a letter or digit.';
+    return 'Use 1–128 letters, digits, dots, underscores, colons, @, or hyphens, starting with a letter or digit.';
   }
   if (!values.operations.length) return 'Select at least one supported operation.';
   if (!values.targets.length) return 'Add at least one eligible provider model target.';
@@ -112,10 +113,11 @@ function validatePassthroughRoute(values: RouteEditorValues, behavior: RouteBeha
 
 function validateFallbacks(fallbacks: RouteBehavior['fallbacks'], slug: string): string | null {
   if (fallbacks.length > 4) return 'Declare at most 4 fallback routes.';
+  const trimmedSlug = slug.trim();
   for (const fallback of fallbacks) {
-    if (!validRouteSlug(fallback.route) || fallback.route === slug)
-      return 'Every fallback names another route by its slug.';
-    if (!fallback.on.length) return `Fallback “${fallback.route}” needs at least one condition.`;
+    const target = fallback.route.trim();
+    if (!validRouteSlug(target) || target === trimmedSlug) return 'Every fallback names another route by its slug.';
+    if (!fallback.on.length) return `Fallback “${target}” needs at least one condition.`;
   }
   return null;
 }
@@ -173,7 +175,9 @@ function validateBodyLimit(cap: RouteBehavior['max_body_bytes']): string | null 
 
 function validateSpendCap(budget: RouteBehavior['budget']): string | null {
   if (!budget) return null;
-  const limits = [budget.daily_cost_limit, budget.monthly_cost_limit];
+  const limits = [budget.daily_cost_limit, budget.monthly_cost_limit].map((limit) =>
+    limit ? normalizeDecimal(limit) : ''
+  );
   if (limits.every((limit) => !limit)) return 'A route spend cap declares a daily or monthly limit.';
   if (limits.some((limit) => limit && !costLimit.test(limit)))
     return 'Spend caps are decimal amounts with up to 12 decimal places.';

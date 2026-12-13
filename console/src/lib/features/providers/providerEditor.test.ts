@@ -230,9 +230,34 @@ describe('provider editing', () => {
       secret_id: 'https://vault.vault.azure.net/secrets/provider',
       version: '0123456789abcdef0123456789abcdef'
     },
+    {
+      store: 'azure',
+      secret_id: ' https://VAULT.VAULT.AZURE.NET/secrets/name ',
+      version: '0123456789abcdef0123456789abcdef',
+      region: null,
+      field: null
+    },
     { store: 'vault', secret_id: 'HTTPS://Vault.example.test/v1/secret/data/service', version: '1', field: 'api_key' }
   ])('accepts a version-pinned $store reference', (reference) => {
     expect(connectionErrors(externalDraft(JSON.stringify(reference)))).toEqual({});
+  });
+
+  it('normalizes uppercase Azure vault hosts and strips null optional reference fields', () => {
+    const draft = externalDraft(
+      JSON.stringify({
+        store: 'azure',
+        secret_id: ' https://VAULT.VAULT.AZURE.NET/secrets/name ',
+        version: ' 0123456789abcdef0123456789abcdef ',
+        region: null,
+        field: null
+      })
+    );
+    expect(connectionErrors(draft)).toEqual({});
+    expect(buildCreateProviderInput(draft, spec).credential_reference).toEqual({
+      store: 'azure',
+      secret_id: 'https://vault.vault.azure.net/secrets/name',
+      version: '0123456789abcdef0123456789abcdef'
+    });
   });
 
   it.each([
@@ -261,10 +286,6 @@ describe('provider editing', () => {
         field: 'api_key'
       }),
       'Vault KV v2 references require a version and field.'
-    ],
-    [
-      '{"store":"azure","secret_id":"https://VAULT.VAULT.AZURE.NET/secrets/name","version":"0123456789abcdef0123456789abcdef"}',
-      'Azure references require a versioned vault secret.'
     ],
     [
       '{"store":"aws","secret_id":"prod/provider","version":"latest","region":"us-east-1"}',

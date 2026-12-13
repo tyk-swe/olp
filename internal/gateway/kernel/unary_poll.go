@@ -6,6 +6,7 @@ import (
 	"io"
 	"mime"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/tyk-swe/olp/internal/connectors/contracts/unary"
@@ -92,11 +93,18 @@ func (e *unaryExchange) rejected(response *http.Response) *unaryFailure {
 	return &unaryFailure{class: class, failure: failure}
 }
 
+func isJSONResponseMediaType(mediaType string) bool {
+	return mediaType == "application/json" || mediaType == "text/json" || (strings.HasPrefix(mediaType, "application/") && strings.HasSuffix(mediaType, "+json"))
+}
+
 func (e *unaryExchange) readJSON(response *http.Response) ([]byte, *unaryFailure) {
 	defer func() { _ = response.Body.Close() }()
-	mediaType, _, err := mime.ParseMediaType(response.Header.Get("Content-Type"))
-	if err != nil || mediaType != "application/json" {
-		return nil, &unaryFailure{class: ClassProtocol, failure: &AttemptFailure{contractCode: "fidelity_protocol_violation"}}
+	ct := strings.TrimSpace(response.Header.Get("Content-Type"))
+	if ct != "" {
+		mediaType, _, err := mime.ParseMediaType(ct)
+		if err != nil || !isJSONResponseMediaType(mediaType) {
+			return nil, &unaryFailure{class: ClassProtocol, failure: &AttemptFailure{contractCode: "fidelity_protocol_violation"}}
+		}
 	}
 	raw, err := io.ReadAll(io.LimitReader(response.Body, int64(e.bodyCap)+1))
 	if err != nil {
@@ -115,13 +123,13 @@ func (e *unaryExchange) run(method, submit string, body []byte) ([]byte, *unaryF
 	}
 	e.fact.Status = response.StatusCode
 	if e.plan.Transport() != operations.TransportPoll202 {
-		if response.StatusCode != http.StatusOK {
+		if response.StatusCode != http.StatusOK && response.StatusCode != http.StatusCreated {
 			return nil, e.rejected(response)
 		}
 		e.state.accepted = true
 		return e.readJSON(response)
 	}
-	if response.StatusCode == http.StatusOK {
+	if response.StatusCode == http.StatusOK || response.StatusCode == http.StatusCreated {
 		e.state.accepted = true
 		raw, readFailure := e.readJSON(response)
 		if readFailure != nil {

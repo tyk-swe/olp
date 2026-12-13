@@ -37,3 +37,15 @@ func TestResponseReaderBoundsUnaryBodies(t *testing.T) {
 		t.Fatalf("oversized body accepted: %v", err)
 	}
 }
+
+func TestResponseReaderValidateStreamTolerance(t *testing.T) {
+	reader := NewResponseReader(connectors.Config{}, wire.Chat, true, 8192, 8192)
+	for _, ct := range []string{"", "text/plain", "text/plain; charset=utf-8", "text/event-stream; charset=utf-8"} {
+		if err := reader.ValidateStream(http.Header{"Content-Type": []string{ct}}); err != nil {
+			t.Errorf("ValidateStream(%q) rejected: %v", ct, err)
+		}
+	}
+	if err := reader.ValidateStream(http.Header{"Content-Type": []string{"application/json"}}); err == nil {
+		t.Fatal("ValidateStream accepted application/json")
+	}
+}

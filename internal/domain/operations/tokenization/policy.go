@@ -50,9 +50,6 @@ func collect(value oif.Value, path string, schema bool) ([]operations.Text, erro
 				}
 				out = append(out, decoded...)
 			}
-			if !schema && slices.Contains([]string{"data", "bytes", "body", "image_url", "imageUrl", "url", "file_data", "fileData", "inline_data", "inlineData", "encrypted_content", "encryptedContent", "file_id", "cachedContent"}, member.Name) && !operations.Optional(member.Value) {
-				return nil, policyConflict(p)
-			}
 			if schema {
 				out = append(out, operations.Text{Pointer: p, Value: member.Name})
 			}
@@ -94,18 +91,6 @@ func countText(request oif.Request, id string) ([]operations.Text, error) {
 		if view.scope == "invoke-model-body" {
 			return nil, policyConflict("/input/invokeModel/body")
 		}
-		if err := known(root, "input"); err != nil {
-			return nil, err
-		}
-		if err := known(operations.Member(operations.Member(root, "input"), "converse"), "messages", "system", "toolConfig", "additionalModelRequestFields"); err != nil {
-			return nil, err
-		}
-		if value, present := operations.Member(operations.Member(root, "input"), "converse").Lookup("additionalModelRequestFields"); present && !operations.Optional(value) {
-			return nil, policyConflict("/input/converse/additionalModelRequestFields")
-		}
-	}
-	if err := policyShapes(root, id); err != nil {
-		return nil, err
 	}
 	return collect(root, "", false)
 }

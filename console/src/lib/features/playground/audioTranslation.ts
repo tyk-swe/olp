@@ -18,17 +18,18 @@ function validateTranslationInput(
   key: string,
   file: File,
   temperature: string
-): Outcome<{ route: string; key: string }> {
+): Outcome<{ route: string; key: string; temperature: string }> {
   const validRoute = validatePublicRoute(route);
   if (!validRoute.ok) return validRoute;
   const validKey = validateApiKey(key);
   if (!validKey.ok) return validKey;
   if (file.size === 0 || file.size > maxAudioBytes) return fail('Choose a nonempty audio file no larger than 25 MiB.');
-  if (temperature !== '') {
-    const parsed = Number(temperature);
+  const trimmedTemperature = temperature.trim();
+  if (trimmedTemperature !== '') {
+    const parsed = Number(trimmedTemperature);
     if (!Number.isFinite(parsed) || parsed < 0 || parsed > 1) return fail('Temperature must be between 0 and 1.');
   }
-  return { ok: true, value: { route: validRoute.value, key: validKey.value } };
+  return { ok: true, value: { route: validRoute.value, key: validKey.value, temperature: trimmedTemperature } };
 }
 
 export async function translateAudio(
@@ -45,7 +46,7 @@ export async function translateAudio(
   body.set('model', validated.route);
   body.set('file', file);
   if (prompt !== '') body.set('prompt', prompt);
-  if (temperature !== '') body.set('temperature', temperature);
+  if (validated.temperature !== '') body.set('temperature', validated.temperature);
   body.set('response_format', format);
   const response = await gatewayFetch('/v1/audio/translations', {
     method: 'POST',

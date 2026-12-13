@@ -27,7 +27,10 @@ const (
 
 // Limits bounds bytes, nesting and total values independently. Zero selects
 // the default; callers may supply their already-enforced transport byte cap.
-type Limits struct{ MaxBytes, MaxDepth, MaxNodes int }
+type Limits struct {
+	MaxBytes, MaxDepth, MaxNodes int
+	AllowDuplicateKeys           bool
+}
 
 func (l Limits) effective() Limits {
 	if l.MaxBytes <= 0 {
@@ -37,7 +40,7 @@ func (l Limits) effective() Limits {
 		l.MaxDepth = 128
 	}
 	if l.MaxNodes <= 0 {
-		l.MaxNodes = 1 << 16
+		l.MaxNodes = 1 << 20
 	}
 	return l
 }
@@ -228,9 +231,15 @@ func (v Value) text() (text string, shared, ok bool) {
 		case 'u':
 			r := hexRune(body[:4])
 			body = body[4:]
-			if utf16.IsSurrogate(r) {
-				r = utf16.DecodeRune(r, hexRune(body[2:6]))
-				body = body[6:]
+			if r >= 0xD800 && r <= 0xDBFF && len(body) >= 6 && body[0] == '\\' && body[1] == 'u' {
+				if low := hexRune(body[2:6]); low >= 0xDC00 && low <= 0xDFFF {
+					r = utf16.DecodeRune(r, low)
+					body = body[6:]
+				} else {
+					r = utf8.RuneError
+				}
+			} else if utf16.IsSurrogate(r) {
+				r = utf8.RuneError
 			}
 			out.WriteRune(r)
 		default:

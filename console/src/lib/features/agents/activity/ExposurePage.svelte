@@ -22,14 +22,15 @@
 
 <PageTitle title="Provisional exposure" />
 <form
+  novalidate
   class="filter-bar"
   onsubmit={(event) => {
     event.preventDefault();
-    filter = key.trim();
+    filter = key.trim().toLowerCase();
     resetCursor(pagination);
   }}
 >
-  <InputField label="API key UUID (optional)" pattern={'[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}'} bind:value={key} />
+  <InputField label="API key UUID (optional)" bind:value={key} />
   <Button type="submit">Filter</Button>
 </form>
 <QueryTable

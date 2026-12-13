@@ -6,6 +6,7 @@ import (
 	"io"
 	"mime"
 	"net/http"
+	"strings"
 
 	"github.com/tyk-swe/olp/internal/connectors"
 	"github.com/tyk-swe/olp/internal/domain/protocols/openai"
@@ -51,12 +52,15 @@ func (r ResponseReader) Accept() string {
 }
 
 func (r ResponseReader) ValidateStream(header http.Header) error {
-	ct := header.Get("Content-Type")
+	ct := strings.TrimSpace(header.Get("Content-Type"))
+	if ct == "" {
+		return nil
+	}
 	mediaType := ct
 	if ct != "text/event-stream" && ct != "application/vnd.amazon.eventstream" {
 		mediaType, _, _ = mime.ParseMediaType(ct)
 	}
-	if mediaType == "text/event-stream" || !r.Aggregated() && (r.wire == wire.Bedrock || r.config.EventStream()) && mediaType == "application/vnd.amazon.eventstream" {
+	if mediaType == "text/event-stream" || mediaType == "text/plain" || !r.Aggregated() && (r.wire == wire.Bedrock || r.config.EventStream()) && mediaType == "application/vnd.amazon.eventstream" {
 		return nil
 	}
 	if r.Aggregated() {

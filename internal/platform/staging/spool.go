@@ -177,6 +177,9 @@ func (s *Spool) releaseFile(bytes int64) {
 }
 
 func SafeFilename(value string) (string, error) {
+	if strings.TrimSpace(value) == "" {
+		return "upload", nil
+	}
 	filename := path.Base(strings.ReplaceAll(value, "\\", "/"))
 	if filename == "" || filename == "." || filename == ".." || filename == "/" {
 		return "", ErrInvalidFilename

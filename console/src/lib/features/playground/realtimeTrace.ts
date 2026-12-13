@@ -5,7 +5,7 @@ export type RealtimeEventRow = { position: number; phase: string; role: string; 
 
 export type RealtimeTraceResult = { ok: true; value: RealtimeEventRow[] } | { ok: false; error: string };
 
-const maxEvents = 1024;
+const maxEvents = 50000;
 
 const knownTypes: ReadonlyMap<string, string> = new Map([
   ['session.created', 'Session created'],
@@ -56,7 +56,7 @@ export function parseRealtimeTrace(source: string): RealtimeTraceResult {
     return { ok: false, error: parsed.error instanceof Error ? parsed.error.message : 'Invalid event trace.' };
   const events = Array.isArray(parsed.value) ? parsed.value : nativeAt(parsed.value, ['events']);
   if (!Array.isArray(events) || events.length > maxEvents)
-    return { ok: false, error: 'Paste a JSON array with at most 1024 native events.' };
+    return { ok: false, error: `Paste a JSON array with at most ${maxEvents} native events.` };
   const invalidIndex = events.findIndex((event) => !nativeObject(event));
   if (invalidIndex !== -1) return { ok: false, error: `Event ${invalidIndex + 1} must be a JSON object.` };
   return { ok: true, value: events.map(toEventRow) };

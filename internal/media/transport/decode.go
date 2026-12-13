@@ -299,14 +299,27 @@ func baseType(header string) string {
 
 func hasType(resp *http.Response, want string) bool {
 	value := baseType(resp.Header.Get("Content-Type"))
-	return value == want || strings.HasPrefix(value, want+"+") || want == "application/json" && strings.HasSuffix(value, "+json")
+	if value == "" {
+		return want == "application/json" || want == "text/event-stream"
+	}
+	if value == want || strings.HasPrefix(value, want+"+") {
+		return true
+	}
+	if want == "application/json" {
+		return value == "text/json" || strings.HasSuffix(value, "+json")
+	}
+	return want == "text/event-stream" && value == "text/plain"
 }
 
 func stagedType(resp *http.Response, strict bool, invalid string, prefixes ...string) (string, *Failure) {
-	original := resp.Header.Get("Content-Type")
+	original := strings.TrimSpace(resp.Header.Get("Content-Type"))
+	if original == "" {
+		return "application/octet-stream", nil
+	}
 	if strict {
 		parsed, _, err := mime.ParseMediaType(original)
-		if err != nil || !hasPrefix(strings.ToLower(parsed), prefixes) {
+		lower := strings.ToLower(parsed)
+		if err != nil || (lower != "application/octet-stream" && !hasPrefix(lower, prefixes)) {
 			return "", protocol(invalid)
 		}
 		return original, nil
@@ -327,6 +340,9 @@ func hasPrefix(value string, prefixes []string) bool {
 }
 
 func textTranscriptType(value, format string) bool {
+	if value == "" || value == "application/octet-stream" {
+		return true
+	}
 	switch format {
 	case "srt":
 		return value == "application/x-subrip" || strings.HasPrefix(value, "text/")

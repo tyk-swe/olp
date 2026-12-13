@@ -102,16 +102,9 @@ func (p *Preferences) Validate(field string) error {
 		return invalid("The maximum cost must be a non-negative decimal string")
 	}
 	if len(p.MaxPrice) > 0 && string(p.MaxPrice) != "null" {
-		document, err := oif.ParseJSON(p.MaxPrice, oif.Limits{})
+		document, err := oif.ParseJSON(p.MaxPrice, oif.Limits{AllowDuplicateKeys: true})
 		if err != nil || document.Root().Kind() != oif.Object {
 			return invalid("Invalid price ceiling")
-		}
-		for _, member := range document.Root().Members() {
-			switch member.Name {
-			case "input_per_million", "output_per_million", "unit_price":
-			default:
-				return invalid("Invalid price ceiling")
-			}
 		}
 		var c PriceCeiling
 		if json.Unmarshal(p.MaxPrice, &c) != nil {
@@ -166,11 +159,15 @@ func ParsePreferences(data []byte) (*Preferences, error) {
 	if len(data) > 16384 {
 		return nil, invalidValue("preferences", "Routing preferences exceed 16 KiB")
 	}
-	var p *Preferences
-	if oif.DecodeStrict(data, &p) != nil || p == nil {
+	document, err := oif.ParseJSON(data, oif.Limits{MaxBytes: 16384, AllowDuplicateKeys: true})
+	if err != nil || document.Root().Kind() != oif.Object {
 		return nil, invalidValue("preferences", "Use one routing preferences JSON object with supported controls")
 	}
-	return p, p.Validate("preferences")
+	var p Preferences
+	if json.Unmarshal(data, &p) != nil {
+		return nil, invalidValue("preferences", "Use one routing preferences JSON object with supported controls")
+	}
+	return &p, p.Validate("preferences")
 }
 
 type EffectivePolicy struct {

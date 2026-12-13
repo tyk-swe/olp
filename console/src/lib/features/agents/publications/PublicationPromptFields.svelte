@@ -18,7 +18,7 @@
   <fieldset class="stack">
     <legend>Message {index + 1}</legend>
     <SelectField label="Role" options={roleLabels} bind:value={message.role} />
-    <TextareaField label="Content" maxlength={65536} rows={4} bind:value={message.content} />
+    <TextareaField label="Content" rows={4} bind:value={message.content} />
     <div class="page-actions">
       <Button
         variant="quiet"
@@ -44,19 +44,9 @@
 <fieldset class="stack">
   <legend>Default generation parameters</legend>
   <div class="form-grid">
-    <InputField
-      label="Temperature"
-      inputmode="decimal"
-      pattern="([01](\.[0-9]+)?|2(\.0+)?)"
-      bind:value={form.temperature}
-    />
-    <InputField label="Top P" inputmode="decimal" pattern="(0(\.[0-9]+)?|1(\.0+)?)" bind:value={form.topP} />
-    <InputField
-      label="Maximum output tokens"
-      inputmode="numeric"
-      pattern="[1-9][0-9]*"
-      bind:value={form.maxOutputTokens}
-    />
+    <InputField label="Temperature" inputmode="decimal" bind:value={form.temperature} />
+    <InputField label="Top P" inputmode="decimal" bind:value={form.topP} />
+    <InputField label="Maximum output tokens" inputmode="numeric" bind:value={form.maxOutputTokens} />
   </div>
 </fieldset>
 <p class="section-help">

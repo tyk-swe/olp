@@ -42,12 +42,14 @@ func Register(k Dependencies, service *resourcehttp.Service, mux *http.ServeMux,
 		mux.HandleFunc("OPTIONS "+prefix+"/", k.Entry.Preflight)
 		mux.HandleFunc(prefix+"/", k.Entry.UnknownSurface)
 		mux.HandleFunc("POST "+prefix+"/models/{action}", func(w http.ResponseWriter, r *http.Request) {
-			model, action, ok := strings.Cut(r.PathValue("action"), ":")
-			if !ok {
+			rawAction := r.PathValue("action")
+			sep := strings.LastIndexByte(rawAction, ':')
+			if sep <= 0 {
 				k.Entry.BeginRelease(w, r)
 				fault.WriteSurfaceError(w, fault.NotFoundError("not_found", "Unknown Gemini operation."), "gemini")
 				return
 			}
+			model, action := rawAction[:sep], rawAction[sep+1:]
 			var family wire.Format
 			switch action {
 			case "generateContent":

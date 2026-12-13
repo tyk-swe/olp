@@ -20,7 +20,6 @@
       label="End-user limit template"
       bind:value={form.limitTemplate}
       {disabled}
-      maxlength={100}
       hint="The template caps defaults and digest overrides independently. Empty detaches the template."
     />
     <p class="section-help">
@@ -34,13 +33,7 @@
       {#each form.overrides as override, index (override.id)}
         <fieldset class="override">
           <legend>Override {index + 1}</legend>
-          <InputField
-            label="End-user digest"
-            bind:value={override.digest}
-            maxlength={64}
-            spellcheck="false"
-            autocomplete="off"
-          />
+          <InputField label="End-user digest" bind:value={override.digest} spellcheck="false" autocomplete="off" />
           <LimitFields allowInheritedBasis bind:form={override.limits} prefix={`${prefix}-${override.id}`} />
           <Button
             variant="quiet"

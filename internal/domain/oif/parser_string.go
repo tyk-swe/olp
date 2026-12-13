@@ -111,19 +111,12 @@ func (p *parser) escape() error {
 		if err != nil {
 			return err
 		}
-		if n >= 0xDC00 && n <= 0xDFFF {
-			return p.fail("unpaired_surrogate")
-		}
-		if n >= 0xD800 && n <= 0xDBFF {
-			if !p.take('\\') || !p.take('u') {
-				return p.fail("unpaired_surrogate")
-			}
+		if n >= 0xD800 && n <= 0xDBFF && p.at+6 <= len(p.d.raw) && p.d.raw[p.at] == '\\' && p.d.raw[p.at+1] == 'u' {
+			saved := p.at
+			p.at += 2
 			low, err := p.hex()
-			if err != nil {
-				return err
-			}
-			if low < 0xDC00 || low > 0xDFFF {
-				return p.fail("unpaired_surrogate")
+			if err != nil || low < 0xDC00 || low > 0xDFFF {
+				p.at = saved
 			}
 		}
 		return nil

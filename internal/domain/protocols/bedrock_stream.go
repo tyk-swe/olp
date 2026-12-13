@@ -82,11 +82,6 @@ func (p *bedrockStreamParser) apply(kind string, root oif.Value) error {
 		if !ok || block == nil || p.stopped {
 			return protocolError("invalid Converse block stop")
 		}
-		if block.args.Len() != 0 {
-			if _, e := object([]byte(block.args.String())); e != nil {
-				return protocolError("incomplete Converse tool arguments")
-			}
-		}
 		p.retained -= block.args.Len()
 		delete(p.blocks, index)
 	case "messageStop":
@@ -96,10 +91,10 @@ func (p *bedrockStreamParser) apply(kind string, root oif.Value) error {
 		}
 		p.stopped = true
 		p.c.FinishReason = bedrockFinish(stopReason)
-	case "metadata":
-		if !p.stopped {
-			return protocolError("Converse metadata before stop")
+		if p.c.Usage != nil {
+			p.c.UsageComplete = true
 		}
+	case "metadata":
 	default:
 		if strings.HasSuffix(kind, "Exception") {
 			return &wire.UpstreamError{Code: kind, Message: "Bedrock stream failed"}
@@ -184,7 +179,7 @@ func streamBedrockEvents(r io.Reader, limit int, route string, emit wire.Emit, e
 			}
 			doc = event.Source()
 		} else {
-			doc, e = scratch.ParseBytesView(message.Payload, oif.Limits{MaxBytes: limit}, false)
+			doc, e = scratch.ParseBytesView(message.Payload, oif.Limits{MaxBytes: limit, AllowDuplicateKeys: true}, false)
 			if e != nil {
 				return p.c, &wire.ProtocolError{Detail: e.Error()}
 			}
@@ -192,12 +187,12 @@ func streamBedrockEvents(r io.Reader, limit int, route string, emit wire.Emit, e
 		sequence++
 		root := doc.Root()
 		var accountingErr error
-		if kind == "metadata" && p.stopped && root.Kind() == oif.Object {
+		if kind == "metadata" && root.Kind() == oif.Object {
 			var observed *wire.Usage
 			observed, accountingErr = bedrockUsageValue(wire.Field(root, "usage"))
-			if accountingErr == nil {
+			if accountingErr == nil && observed != nil {
 				p.c.Usage = observed
-				p.c.UsageComplete = observed != nil
+				p.c.UsageComplete = p.stopped
 			}
 		}
 		if observe != nil {

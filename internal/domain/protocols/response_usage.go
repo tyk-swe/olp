@@ -3,7 +3,7 @@ package protocols
 import (
 	"encoding/json"
 	"math"
-	"strconv"
+	"strings"
 
 	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
@@ -13,15 +13,14 @@ func count(v json.RawMessage) (int64, bool) {
 	if !present(v) {
 		return 0, false
 	}
-	n, e := strconv.ParseInt(string(v), 10, 64)
-	return n, e == nil && n >= 0
+	return wire.ParseCount(strings.TrimSpace(string(v)))
 }
 
 func GeminiUsage(raw json.RawMessage) (*wire.Usage, error) {
 	if !present(raw) {
 		return nil, nil
 	}
-	doc, err := oif.ParseJSON(raw, oif.Limits{MaxBytes: len(raw)})
+	doc, err := oif.ParseJSON(raw, oif.Limits{MaxBytes: len(raw), AllowDuplicateKeys: true})
 	if err != nil {
 		return nil, protocolError("expected response object")
 	}

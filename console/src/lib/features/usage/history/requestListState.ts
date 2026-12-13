@@ -54,7 +54,7 @@ export function requestFilters(state: RequestForm, applied?: RequestQuery): Requ
     attribution_key: state.attributionKey.trim() || undefined,
     attribution_value: state.attributionValue.trim() || undefined,
     operation: state.operation.trim() || undefined,
-    status_code: state.statusCode ? Number(state.statusCode) : undefined,
+    status_code: state.statusCode.trim() ? Number(state.statusCode.trim()) : undefined,
     error_class: state.errorClass.trim() || undefined,
     started_after: preservedTime(state.startedAfter, applied?.started_after),
     started_before: preservedTime(state.startedBefore, applied?.started_before)
@@ -77,8 +77,9 @@ export function requestProblem(form: RequestForm, fromUrl = false, applied?: Req
   const operation = form.operation.trim();
   if (operation && !(OPERATION_KINDS as readonly string[]).includes(operation))
     return `Unknown operation: ${form.operation}`;
-  const statusError = form.statusCode
-    ? wholeNumber(form.statusCode, { max: 65535 }, `Status code must be an integer from 0 to 65535: ${form.statusCode}`)
+  const statusCode = form.statusCode.trim();
+  const statusError = statusCode
+    ? wholeNumber(statusCode, { max: 65535 }, `Status code must be an integer from 0 to 65535: ${statusCode}`)
     : undefined;
   if (statusError) return statusError;
   const times = timeProblem(
