@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"slices"
-	"time"
 
 	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/domain/ids"
@@ -15,33 +14,22 @@ import (
 	"github.com/tyk-swe/olp/internal/routing"
 )
 
-type inspectionKeyContext struct {
-	id, reason         string
-	allowProviderState bool
-	authority          keyauthority.Authority
-}
-
-func (s *Server) inspectionKey(r *http.Request, q database.Queryer, principal authz.Principal, selected *string, route routing.Route) (inspectionKeyContext, error) {
-	key := inspectionKeyContext{}
+func (s *Server) inspectionKey(r *http.Request, q database.Queryer, principal authz.Principal, selected *string, route routing.Route) (keyauthority.Authority, error) {
 	if selected == nil {
-		if err := principal.Project(route.ProjectID, authz.View); err != nil {
-			return key, err
-		}
-		key.authority.ProjectID = route.ProjectID
+		key := keyauthority.Authority{ProjectID: route.ProjectID}
 		err := q.QueryRow(r.Context(), `SELECT p.budget_policy,p.organization_id::text,o.budget_policy,
 COALESCE(p.attribution_budgets,'{}'::jsonb),COALESCE(p.attribution_policy,'{}'::jsonb),i.budget_policy
 FROM olp.installation i LEFT JOIN olp.projects p ON p.id=$1::uuid
 LEFT JOIN olp.organizations o ON o.id=p.organization_id WHERE i.singleton`, route.ProjectID).Scan(
-			&key.authority.ProjectBudget, &key.authority.OrganizationID, &key.authority.OrganizationBudget,
-			&key.authority.ProjectAttributionBudgets, &key.authority.ProjectAttributionPolicy, &key.authority.InstallationBudget)
+			&key.ProjectBudget, &key.OrganizationID, &key.OrganizationBudget,
+			&key.ProjectAttributionBudgets, &key.ProjectAttributionPolicy, &key.InstallationBudget)
 		return key, err
 	}
-	var err error
-	key.id, err = ids.Parse(*selected)
+	id, err := ids.Parse(*selected)
 	if err != nil {
-		return key, problem.Invalid("api_key_id", "Use an API key identifier.")
+		return keyauthority.Authority{}, problem.Invalid("api_key_id", "Use an API key identifier.")
 	}
-	authority := keyauthority.Authority{ID: key.id}
+	authority := keyauthority.Authority{ID: id}
 	var raw []byte
 	var groups keyauthority.RouteGroups
 	var templates keyauthority.LimitTemplates
@@ -53,50 +41,48 @@ p.end_user_policy,COALESCE(p.attribution_policy,'{}'::jsonb),p.budget_policy,COA
 p.organization_id::text,o.budget_policy,(SELECT budget_policy FROM olp.installation WHERE singleton)
 FROM olp.api_keys k LEFT JOIN olp.budget_groups g ON g.id=k.budget_group_id
 LEFT JOIN olp.projects p ON p.id=k.project_id LEFT JOIN olp.organizations o ON o.id=p.organization_id
-WHERE k.id=$1`, key.id).Scan(&raw, &authority.ExpiresAt, &authority.RevokedAt, &authority.PausedAt, &authority.ProjectID,
+WHERE k.id=$1`, id).Scan(&raw, &authority.ExpiresAt, &authority.RevokedAt, &authority.PausedAt, &authority.ProjectID,
 		&groups, &templates, &authority.BudgetGroup.ID, &authority.BudgetGroup.LimitTemplate, &authority.BudgetGroup.Limits.RequestsPerMinute,
 		&authority.BudgetGroup.Limits.TokensPerMinute, &authority.BudgetGroup.Limits.MaxConcurrency, &authority.BudgetGroup.Limits.DailyCostLimit,
 		&authority.BudgetGroup.Limits.WeeklyCostLimit, &authority.BudgetGroup.Limits.MonthlyCostLimit, &authority.BudgetGroup.Limits.CostBasis,
 		&authority.ProjectEndUserPolicy, &authority.ProjectAttributionPolicy, &authority.ProjectBudget,
 		&authority.ProjectAttributionBudgets, &authority.OrganizationID, &authority.OrganizationBudget, &authority.InstallationBudget); err != nil {
-		return key, err
+		return keyauthority.Authority{}, err
 	}
 	if err := principal.Project(authority.ProjectID, authz.View); err != nil {
-		return key, err
+		return keyauthority.Authority{}, err
 	}
 	if !routes.SameProject(authority.ProjectID, route.ProjectID) {
-		return key, problem.Invalid("api_key_id", "The API key and route must belong to the same project.")
+		return keyauthority.Authority{}, problem.Invalid("api_key_id", "The API key and route must belong to the same project.")
 	}
 	if err := json.Unmarshal(raw, &authority.Policy); err != nil {
-		return key, err
+		return keyauthority.Authority{}, err
 	}
 	authority.Policy = authority.Policy.InRegion(s.config.Region)
 	if err := authority.BindRouteGroups(groups); err != nil {
-		return key, err
+		return keyauthority.Authority{}, err
 	}
 	if authority.RevokedAt == nil {
 		if err := authority.BindLimitTemplates(templates); err != nil {
-			return key, err
+			return keyauthority.Authority{}, err
 		}
 	}
-	key.allowProviderState = authority.Policy.AllowProviderState
-	key.authority = authority
-	if !authority.Allows("inference", route.Slug, route.ProjectID, time.Now()) {
-		key.reason = "api_key_not_authorized"
-		if allowed := authority.RouteAllowlist(); allowed != nil && !slices.Contains(allowed, route.Slug) {
-			key.reason = "route_not_allowed_for_key"
-		}
-	}
-	return key, nil
+	return authority, nil
 }
 
-func applyInspectionKeyReason(decisions []routing.Decision, reason string) {
-	if reason == "" {
-		return
+func (m *simulation) permitted(route routing.Route) bool {
+	if m.key.ID == "" {
+		return routes.SameProject(m.named.ProjectID, route.ProjectID)
 	}
-	for i := range decisions {
-		decisions[i].Eligible = false
-		decisions[i].Attempt = nil
-		decisions[i].Reason = &reason
+	return m.key.Allows("inference", route.Slug, route.ProjectID, m.now)
+}
+
+func (m *simulation) keyReason(route routing.Route) string {
+	if m.permitted(route) {
+		return ""
 	}
+	if allowed := m.key.RouteAllowlist(); allowed != nil && !slices.Contains(allowed, route.Slug) {
+		return "route_not_allowed_for_key"
+	}
+	return "api_key_not_authorized"
 }

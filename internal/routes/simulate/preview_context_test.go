@@ -145,15 +145,11 @@ func contextPreviewFixture() (*routing.Snapshot, routing.Route) {
 func explainContextFixture(t *testing.T, snapshot *routing.Snapshot, route routing.Route, family wire.Format, request json.RawMessage, fixed *int64) simulatedLeg {
 	t.Helper()
 	s := NewAPI(&access.Server{}, Config{})
-	demand, err := tokenDemand(fixed, nil)
-	if err != nil {
-		t.Fatal(err)
+	input := simulationInput{
+		Operation: "generation", Request: request,
+		simulationOptions: simulationOptions{Surface: family.Surface(), Mode: "unary", Dialect: wire.Descriptor(family, false).Dialect.ID, EstimatedInputTokens: fixed},
 	}
-	input := simulationInput{Operation: "generation", Surface: family.Surface(), Mode: "unary", Dialect: wire.Descriptor(family, false).Dialect.ID, Request: request, EstimatedInputTokens: fixed}
-	m := s.newSimulation(t.Context(), snapshot, input, nil, demand)
-	m.key = func(routing.Route) (inspectionKeyContext, error) { return inspectionKeyContext{}, nil }
-	m.eligibility = func(routing.Route) (func(string) routing.Eligibility, error) { return nil, nil }
-	result, err := s.explain(m, route.Slug)
+	result, err := s.explain(testSimulationState(t), snapshot, route, input)
 	if err != nil {
 		t.Fatal(err)
 	}

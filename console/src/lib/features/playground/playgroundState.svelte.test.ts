@@ -55,6 +55,7 @@ function submitEvent(): SubmitEvent {
 function routingDecision(eligible = true) {
   return {
     eligible,
+    attempt: eligible ? 1 : null,
     priority: 1,
     provider_id: 'provider-a',
     strategy: 'weighted' as const,
@@ -316,9 +317,10 @@ describe('playground composer', () => {
     expect(state.streamCheckMessage).toBe('');
   });
 
-  it('blocks and re-enables streaming as routing preferences change', async () => {
+  it('blocks streaming when only a shadow is eligible and re-enables it for a serving target', async () => {
     vi.mocked(simulateRouting).mockImplementation(async ({ preferences }) => [
-      routingDecision(!preferences?.ignore?.includes('provider-a'))
+      routingDecision(!preferences?.ignore?.includes('provider-a')),
+      { ...routingDecision(), provider_id: 'provider-b', target_id: 'mirror', shadow: true, attempt: null }
     ]);
     const handler = vi.fn(async (request: Request) => {
       route(request, 'POST', '/api/v1/playground/stream');

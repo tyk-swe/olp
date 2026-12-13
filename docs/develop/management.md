@@ -62,6 +62,13 @@ writes, publication, list and revision endpoints, and client configuration.
 `internal/release/admin` serves runtime generation history, and
 `internal/release` publishes and installs the serving release.
 
+Published previews, draft previews and fixture comparisons all call `explain`
+in `internal/routes/simulate`. It walks the routes with `routing.RouteWalk`
+and calls `routing.Select` for each leg. The request keeps its original slug
+and resolved attribution. Each destination checks route access, credential
+eligibility and target limits. Keep response formatting separate from planning
+so every preview follows the same selectors and fallbacks.
+
 `internal/retrieval` owns retrieval binding storage, validation and backend
 codecs. `internal/retrieval/admin` serves binding and revision endpoints.
 `internal/resources/admin` serves retained resource views.

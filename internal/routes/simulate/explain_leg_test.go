@@ -2,6 +2,7 @@ package simulate
 
 import (
 	"cmp"
+	"errors"
 	"fmt"
 	"slices"
 	"testing"
@@ -11,10 +12,18 @@ import (
 	"github.com/tyk-swe/olp/internal/access"
 	"github.com/tyk-swe/olp/internal/connectors/config"
 	"github.com/tyk-swe/olp/internal/domain/ptr"
+	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/routing"
 	"github.com/tyk-swe/olp/internal/usage/rates"
 	"github.com/tyk-swe/olp/internal/usage/signals"
 )
+
+func testSimulationState(t *testing.T) *simulationState {
+	return &simulationState{
+		ctx: t.Context(), now: time.Now(),
+		loadEligibility: func(routing.Route) (func(string) routing.Eligibility, error) { return nil, nil },
+	}
+}
 
 func TestExplainSharesTheNamedAttemptBudget(t *testing.T) {
 	t.Parallel()
@@ -42,11 +51,8 @@ func TestExplainSharesTheNamedAttemptBudget(t *testing.T) {
 			primary.Selectors = []routing.Selector{{ID: "delegate", When: routing.Predicate{Operations: primary.Operations}, Route: later.Slug}}
 			snapshot.Routes[primary.Slug] = primary
 			s := NewAPI(&access.Server{}, Config{})
-			input := simulationInput{Operation: "generation", Surface: "openai", Mode: "unary", Preferences: tc.preferences}
-			m := s.newSimulation(t.Context(), snapshot, input, nil, nil)
-			m.key = func(routing.Route) (inspectionKeyContext, error) { return inspectionKeyContext{}, nil }
-			m.eligibility = func(routing.Route) (func(string) routing.Eligibility, error) { return nil, nil }
-			result, err := s.explain(m, primary.Slug)
+			input := simulationInput{Operation: "generation", simulationOptions: simulationOptions{Surface: "openai", Mode: "unary", Preferences: tc.preferences}}
+			result, err := s.explain(testSimulationState(t), snapshot, primary, input)
 			if err != nil || len(result.Legs) != 2 || len(result.Legs[1].Decisions) != 2 {
 				t.Fatalf("expected two delegated decisions: %+v %v", result, err)
 			}
@@ -55,6 +61,70 @@ func TestExplainSharesTheNamedAttemptBudget(t *testing.T) {
 				t.Fatalf("expected one eligible attempt, got %+v", result.Legs[1].Decisions)
 			}
 		})
+	}
+}
+
+func TestExplainFollowsOnlyAuthorizedContextFallbacks(t *testing.T) {
+	t.Parallel()
+	snapshot, named := contextPreviewFixture()
+	backup := named
+	backup.ID, backup.RoutingID, backup.Slug = uuid.NewString(), uuid.NewString(), "backup"
+	backup.Targets = named.Targets[1:]
+	named.Targets = named.Targets[:1]
+	named.Fallbacks = []routing.Fallback{{Route: backup.Slug, On: []string{routing.FallbackContextWindow}}}
+	snapshot.Routes[named.Slug], snapshot.Routes[backup.Slug] = named, backup
+	provider := snapshot.Providers[backup.Targets[0].ProviderID]
+	provider.Slots = []routing.Slot{{ID: uuid.NewString(), Enabled: true, Weight: 1, CredentialID: new(uuid.NewString())}}
+	snapshot.Providers[provider.ID] = provider
+	input := simulationInput{
+		Operation:         "generation",
+		Request:           []byte(fmt.Sprintf(`{"model":%q,"messages":[{"role":"user","content":"hello"}]}`, named.Slug)),
+		simulationOptions: simulationOptions{Surface: "openai", Mode: "unary", EstimatedInputTokens: new(int64(4096))},
+	}
+	s := NewAPI(&access.Server{}, Config{})
+	for _, tc := range []struct {
+		routes  []string
+		outcome string
+		count   int
+	}{
+		{[]string{named.Slug}, routing.FallbackForbidden, 1},
+		{[]string{named.Slug, backup.Slug}, routing.FallbackPlanned, 2},
+	} {
+		state := testSimulationState(t)
+		state.authority = keyauthority.Authority{ID: uuid.NewString(), Policy: keyauthority.KeyPolicy{Scopes: []string{"inference"}, AllowedRoutes: tc.routes}}
+		result, err := s.explain(state, snapshot, named, input)
+		if err != nil || len(result.Fallbacks) != 1 || result.Fallbacks[0].Outcome != tc.outcome {
+			t.Fatalf("allowed routes %v, fallback = %+v, error %v", tc.routes, result.Fallbacks, err)
+		}
+		decisions := result.decisions()
+		if len(decisions) != tc.count || ptr.Value(decisions[0].Reason) != "context_length_exceeded" || decisions[0].Attempt != nil {
+			t.Fatalf("expected the context refusal first for routes %v, got %+v", tc.routes, decisions)
+		}
+		if tc.outcome == routing.FallbackPlanned && (decisions[1].TargetID != backup.Targets[0].ID || ptr.Value(decisions[1].Attempt) != 1) {
+			t.Fatalf("expected the backup to serve the named request, got %+v", decisions[1])
+		}
+	}
+}
+
+func TestExplainReturnsDelegatedCredentialReadFailure(t *testing.T) {
+	t.Parallel()
+	snapshot, named := contextPreviewFixture()
+	child := named
+	child.Slug = "child"
+	named.Selectors = []routing.Selector{{ID: "delegate", Route: child.Slug}}
+	snapshot.Routes[named.Slug], snapshot.Routes[child.Slug] = named, child
+	failure := errors.New("credential read unavailable")
+	state := testSimulationState(t)
+	state.loadEligibility = func(route routing.Route) (func(string) routing.Eligibility, error) {
+		if route.Slug == child.Slug {
+			return nil, failure
+		}
+		return nil, nil
+	}
+	s := NewAPI(&access.Server{}, Config{})
+	input := simulationInput{Operation: "generation", simulationOptions: simulationOptions{Surface: "openai", Mode: "unary"}}
+	if _, err := s.explain(state, snapshot, named, input); !errors.Is(err, failure) {
+		t.Fatalf("expected the child read failure, got %v", err)
 	}
 }
 
@@ -83,17 +153,14 @@ func TestExplainKeepsWeightedOrderWhenCallerCostExempt(t *testing.T) {
 				TokenRates: rates.TokenRates{InputPerMillion: &input, OutputPerMillion: &output}, Currency: "USD"}, RevisionID: uuid.NewString(), Revision: 1, EffectiveAt: now.Add(-time.Hour)})
 		}
 		inputs := signals.New(signals.Data{RefreshedAt: now, Prices: []rates.RoutingPrice{price(cheap, "1", "10"), price(dear, "4", "2")}})
-		input := simulationInput{Operation: "generation", Surface: "openai", Mode: "unary", Seed: "seed",
-			Preferences: &routing.Preferences{Strategy: &strategy}, EstimatedInputTokens: new(int64(10000)), MaxOutputTokens: new(int64(1000))}
-		demand, err := tokenDemand(input.EstimatedInputTokens, input.MaxOutputTokens)
-		if err != nil {
-			t.Fatal(err)
-		}
+		input := simulationInput{Operation: "generation", simulationOptions: simulationOptions{
+			Surface: "openai", Mode: "unary", Seed: "seed", Preferences: &routing.Preferences{Strategy: &strategy},
+			EstimatedInputTokens: new(int64(10000)), MaxOutputTokens: new(int64(1000)),
+		}}
 		s := NewAPI(&access.Server{}, Config{})
-		m := s.newSimulation(t.Context(), snapshot, input, inputs, demand)
-		m.key = func(routing.Route) (inspectionKeyContext, error) { return inspectionKeyContext{}, nil }
-		m.eligibility = func(routing.Route) (func(string) routing.Eligibility, error) { return nil, nil }
-		result, err := s.explain(m, route.Slug)
+		state := testSimulationState(t)
+		state.inputs = inputs
+		result, err := s.explain(state, snapshot, route, input)
 		if err != nil || len(result.Legs) != 1 {
 			t.Fatalf("simulation: %+v %v", result, err)
 		}
@@ -139,21 +206,21 @@ func TestExplainPricesEveryCompletionWithFixedInput(t *testing.T) {
 	s := NewAPI(&access.Server{}, Config{})
 	explain := func(n int64, fixed *int64) inspectedDecision {
 		t.Helper()
-		input := simulationInput{Operation: "generation", Surface: "openai", Mode: "unary", Dialect: "openai-chat",
-			Request:              []byte(fmt.Sprintf(`{"model":"review","messages":[{"role":"user","content":"Hello"}],"n":%d}`, n)),
-			EstimatedInputTokens: fixed, MaxOutputTokens: new(int64(64)), Preferences: &routing.Preferences{MaxCost: new("0.001")}}
-		demand, err := tokenDemand(fixed, input.MaxOutputTokens)
+		input := simulationInput{
+			Operation: "generation",
+			Request:   []byte(fmt.Sprintf(`{"model":"review","messages":[{"role":"user","content":"Hello"}],"n":%d}`, n)),
+			simulationOptions: simulationOptions{
+				Surface: "openai", Mode: "unary", Dialect: "openai-chat", EstimatedInputTokens: fixed,
+				MaxOutputTokens: new(int64(64)), Preferences: &routing.Preferences{MaxCost: new("0.001")},
+			},
+		}
+		state := testSimulationState(t)
+		state.inputs = inputs
+		result, err := s.explain(state, snapshot, route, input)
 		if err != nil {
 			t.Fatal(err)
 		}
-		m := s.newSimulation(t.Context(), snapshot, input, inputs, demand)
-		m.key = func(routing.Route) (inspectionKeyContext, error) { return inspectionKeyContext{}, nil }
-		m.eligibility = func(routing.Route) (func(string) routing.Eligibility, error) { return nil, nil }
-		leg, _, _, err := s.leg(m, route.Slug, "")
-		if err != nil {
-			t.Fatal(err)
-		}
-		return decisionWithContextLimit(t, leg)
+		return decisionWithContextLimit(t, result.Legs[0])
 	}
 	for _, n := range []int64{1, 3} {
 		measured := explain(n, nil)
@@ -174,13 +241,14 @@ func TestExplainStreamingSelectorWithoutSampleRequest(t *testing.T) {
 	snapshot.Routes[route.Slug] = route
 	s := NewAPI(&access.Server{}, Config{})
 	for _, mode := range []string{"streaming", "unary"} {
-		input := simulationInput{Operation: "generation", Surface: "openai", Mode: mode}
-		m := s.newSimulation(t.Context(), snapshot, input, nil, nil)
-		m.key = func(routing.Route) (inspectionKeyContext, error) { return inspectionKeyContext{}, nil }
-		m.eligibility = func(routing.Route) (func(string) routing.Eligibility, error) { return nil, nil }
-		leg, _, _, err := s.leg(m, route.Slug, "")
-		if err != nil || len(leg.Selectors) != 1 || leg.Selectors[0].Matched != (mode == "streaming") {
-			t.Errorf("%s preview selected %+v, error %v", mode, leg.Selectors, err)
+		input := simulationInput{Operation: "generation", simulationOptions: simulationOptions{Surface: "openai", Mode: mode}}
+		result, err := s.explain(testSimulationState(t), snapshot, route, input)
+		if err != nil {
+			t.Fatal(err)
+		}
+		leg := result.Legs[0]
+		if len(leg.Selectors) != 1 || leg.Selectors[0].Matched != (mode == "streaming") {
+			t.Errorf("%s preview selected %+v", mode, leg.Selectors)
 		}
 	}
 }
