@@ -19,8 +19,11 @@ const datasetsSQL = `SELECT jsonb_build_object('charge_date',fd.charge_date::tex
  'billed_cost',trim_scale(fd.billed_cost)::text,'effective_cost',trim_scale(fd.effective_cost)::text,
  'commitment_totals',fd.commitment_totals,'attempts',fd.attempts,'last_error_code',fd.last_error_code,
  'current',fd.delivered_at IS NOT NULL AND (fd.dirty_version IS NOT DISTINCT FROM COALESCE(dd.version,0)
- OR (NOT (` + retainedDatasetSQL + `) AND dd.day IS NULL AND fd.dirty_version IS NOT NULL AND fd.last_error_code IS NULL)))
- FROM olp.focus_datasets fd LEFT JOIN olp.focus_dirty_days dd ON dd.day=fd.charge_date
+ OR (NOT (` + retainedDatasetSQL + `) AND dd.day IS NULL AND fd.dirty_version IS NOT NULL AND fd.last_error_code IS NULL))
+ AND (` + closedProvisionalSQL + ` AND ` + retainedDatasetSQL + ` AND ` + enabledSinkSQL + `
+  AND fd.charge_date BETWEEN ` + sinkStartSQL + ` AND ((now() AT TIME ZONE 'UTC')-interval '26 hours')::date) IS NOT TRUE)
+ FROM olp.focus_datasets fd JOIN olp.export_sinks s ON s.id=fd.sink_id
+ LEFT JOIN olp.focus_dirty_days dd ON dd.day=fd.charge_date
  WHERE fd.sink_id=$1::uuid AND fd.charge_date < $2::date ORDER BY fd.charge_date DESC LIMIT $3`
 
 type API struct {

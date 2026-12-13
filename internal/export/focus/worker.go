@@ -37,6 +37,12 @@ const (
 
 	enabledSinkSQL = `enabled AND format='csv_gzip' AND 'focus'=ANY(streams)`
 
+	sinkStartSQL = `COALESCE((settings->>'start_date')::date,(created_at AT TIME ZONE 'UTC')::date)`
+
+	closedProvisionalSQL = `(fd.commitment_totals->>'provisional'='true' AND NOT EXISTS(
+    SELECT 1 FROM olp.commitment_periods p WHERE p.bucket_start<fd.charge_date+1 AND p.bucket_end>fd.charge_date
+     AND p.bucket_end>now()-interval '2 hours'))`
+
 	sinksSQL = `SELECT id::text,name,type,format,destination,credential_id::text,project_id::text,filter,settings,created_at
  FROM olp.export_sinks WHERE ` + enabledSinkSQL + ` ORDER BY id`
 
@@ -50,9 +56,7 @@ const (
   AND fd.delivered_at <= now() - interval '1 hour'
   AND fd.next_attempt_at <= now()
   AND (COALESCE(dd.version,0) IS DISTINCT FROM fd.dirty_version OR
-   (fd.commitment_totals->>'provisional'='true' AND NOT EXISTS(
-    SELECT 1 FROM olp.commitment_periods p WHERE p.bucket_start<fd.charge_date+1 AND p.bucket_end>fd.charge_date
-     AND p.bucket_end>now()-interval '2 hours')))
+   ` + closedProvisionalSQL + `)
   AND fd.charge_date >= $1::date AND fd.charge_date <= $2::date
  ORDER BY 1 LIMIT $4`
 
