@@ -31,7 +31,7 @@ Credentials are never passed as arguments or printed in errors.
 ### Generated commands
 
 Use `olp api help` to see which operations the installed binary exposes.
-The [generated operation list](../../management/operations.gen.json) records
+The [management contract](../../management/management.json) defines
 each command's group, operation ID, path, parameters and required scopes.
 For example, `olp providers help` lists provider commands. `keys` is short for
 `api-keys`. The `olp config` commands run the saved-plan promotion workflow.

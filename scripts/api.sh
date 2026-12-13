@@ -14,7 +14,6 @@ REDOCLY_TELEMETRY=off REDOCLY_SUPPRESS_UPDATE_NOTICE=true \
 printf '\n' >>"$contract"
 
 go tool oapi-codegen --config internal/access/oapi-codegen.yaml -o "$output_root/internal/access/contract/types.gen.go" "$contract"
-node scripts/generate-management-operations.mjs "$contract" "$output_root/management/operations.gen.json"
 
 go tool oapi-codegen -generate types,client -package guardrails -o "$output_root/guardrails/client.gen.go" guardrails/guardrails.json
 pnpm --dir console exec openapi-typescript ../guardrails/guardrails.json -o "$output_root/guardrails/schema.d.ts"
