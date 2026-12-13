@@ -1,7 +1,7 @@
 <script lang="ts">
   import Advanced from '#lib/components/Advanced.svelte';
   import ScrollTable from '#lib/components/ScrollTable.svelte';
-  import type { UsagePoint } from '#lib/features/usage/usage.js';
+  import type { UsagePoint } from '#lib/domain/usage/api.js';
   import { formatBudget } from '#lib/format.js';
 
   let { points, bucketLabel }: { points: UsagePoint[]; bucketLabel: (value: string | null | undefined) => string } =

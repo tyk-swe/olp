@@ -5,12 +5,13 @@
   import UnpricedBreakdown from './UnpricedBreakdown.svelte';
   import { presentEstimate } from './estimatePresentation.js';
   import { formatCompact, formatCost } from '#lib/format.js';
-  import { usageSummary, usageSeries, usageBreakdown } from '#lib/features/usage/usage.js';
+  import type { UsagePoint, UsageSummary } from '#lib/domain/usage/api.js';
+  import type { usageBreakdown } from '#lib/features/usage/usage.js';
   import { dimensionLabels, type UsageState } from './usageState.js';
 
   type Report = {
-    summary: Awaited<ReturnType<typeof usageSummary>>;
-    points: Awaited<ReturnType<typeof usageSeries>>['items'];
+    summary: UsageSummary;
+    points: UsagePoint[];
     breakdown: Awaited<ReturnType<typeof usageBreakdown>>['items'];
   };
 

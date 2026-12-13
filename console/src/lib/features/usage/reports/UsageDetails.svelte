@@ -5,7 +5,8 @@
   import { currentBudgetLimit } from '#lib/features/budgets/budgetLimit.js';
   import { presentUsageCompleteness } from './completenessPresentation.js';
   import type { getApiKey } from '#lib/domain/api-keys/api.js';
-  import { usageSummary, type UsageCompleteness } from '#lib/features/usage/usage.js';
+  import type { UsageSummary } from '#lib/domain/usage/api.js';
+  import type { UsageCompleteness } from '#lib/features/usage/usage.js';
 
   let {
     apiKey,
@@ -14,7 +15,7 @@
   }: {
     apiKey: Pick<Awaited<ReturnType<typeof getApiKey>>, 'id' | 'name' | 'budget'> | null;
     completeness: UsageCompleteness;
-    summary: Pick<Awaited<ReturnType<typeof usageSummary>>, 'currency'>;
+    summary: Pick<UsageSummary, 'currency'>;
   } = $props();
 
   const budgetWindows = ['daily', 'weekly', 'monthly'] as const;

@@ -1,4 +1,4 @@
-import type { UsagePoint } from '#lib/features/usage/usage.js';
+import type { UsagePoint } from '#lib/domain/usage/api.js';
 
 export type ChartBounds = {
   readonly width: number;

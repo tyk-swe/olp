@@ -56,7 +56,7 @@
   const selected = $derived((providers.data?.items ?? []).filter((provider) => selectedSet.has(provider.id)));
 </script>
 
-<PageHeader title="Providers" description="Connect upstream providers, review their models, and manage activation.">
+<PageHeader title="Providers">
   {#snippet actions()}
     {#if canManage}<a class="button button-primary" href={resolve('providers/new')}> Add provider </a>
     {/if}
@@ -98,15 +98,9 @@
   emptyWhen={providers.data?.items.length === 0 && listState.history.length === 0}
 >
   {#snippet empty()}
-    <EmptyState title="No providers configured">
-      Connect an upstream and test it before building a route.
-      {#snippet action()}
-        {#if canManage}<a class="button button-secondary" href={resolve('providers/new')}> Connect provider </a>
-        {/if}
-      {/snippet}
-    </EmptyState>
+    <EmptyState title="No providers configured">Connect an upstream and test it before building a route.</EmptyState>
   {/snippet}
-  <div class="provider-table">
+  <div class="provider-table stacked-table">
     <ScrollTable label="Providers" busy={providers.isPlaceholderData}>
       <table class="data-table">
         <thead>
@@ -118,12 +112,12 @@
             </th>
           </tr>
         </thead><tbody>
-          {#each groups as [vendor, connections] (vendor)}<tr class="vendor-group">
-              <th colspan="7" scope="rowgroup">
-                {vendor} · {connections.length}
-                {connections.length === 1 ? 'connection' : 'connections'} on this page
-              </th>
-            </tr>{#each connections as item (item.id)}<tr>
+          {#each groups as [vendor, connections] (vendor)}{#if groups.length > 1}<tr class="vendor-group">
+                <th colspan="7" scope="rowgroup">
+                  {vendor} · {connections.length}
+                  {connections.length === 1 ? 'connection' : 'connections'} on this page
+                </th>
+              </tr>{/if}{#each connections as item (item.id)}<tr class="connection">
                 <td>
                   {#if canManage}<input
                       type="checkbox"
@@ -145,20 +139,30 @@
                   <br />
                   <small class="muted">{item.project_name ?? 'Installation-wide'}</small>
                 </td>
-                <td>
-                  {item.vendor_id ?? 'Custom'}
-                  <small class="connector-name muted">{stateLabel(item.kind)}</small>
+                <td class="fact">
+                  <span class="mobile-label" aria-hidden="true">Vendor</span>
+                  <span>
+                    {item.vendor_id ?? 'Custom'}
+                    {#if item.vendor_id !== item.kind}<small class="connector-name muted">
+                        {stateLabel(item.kind)}
+                      </small>{/if}
+                  </span>
                 </td>
-                <td>
+                <td class="fact">
+                  <span class="mobile-label" aria-hidden="true">Status</span>
                   <span class="badge {providerStatusTone(item)}">
                     {providerStatus(item)}
                   </span>
                 </td>
-                <td>{item.enabled_model_count} enabled</td>
-                <td>
+                <td class="fact">
+                  <span class="mobile-label" aria-hidden="true">Models</span>
+                  {item.enabled_model_count} enabled
+                </td>
+                <td class="fact">
+                  <span class="mobile-label" aria-hidden="true">Last probe</span>
                   {item.last_probe_at ? formatDate(item.last_probe_at) : 'Not tested'}
                 </td>
-                <td>
+                <td class="manage">
                   <a class="button button-secondary button-sm" href={resolve(`providers/${item.id}`)}>
                     {canManage ? 'Manage' : 'View'}
                   </a>
@@ -170,14 +174,16 @@
       </table>
     </ScrollTable>
   </div>
-  <CursorPagination
-    {...cursorPaginationProps(
-      listState,
-      providers.isPlaceholderData ? null : providers.data?.nextCursor,
-      () => (selectedIds = [])
-    )}
-    label="Provider pages"
-  />
+  {#if listState.history.length || providers.data?.nextCursor}
+    <CursorPagination
+      {...cursorPaginationProps(
+        listState,
+        providers.isPlaceholderData ? null : providers.data?.nextCursor,
+        () => (selectedIds = [])
+      )}
+      label="Provider pages"
+    />
+  {/if}
 </QueryView>
 
 <style>
@@ -204,5 +210,39 @@
 
   .provider-table :global(.scroll-table) {
     margin-top: 0;
+  }
+
+  .mobile-label {
+    display: none;
+  }
+
+  @media (max-width: 48rem) {
+    .vendor-group {
+      background: var(--surface-subtle);
+    }
+    .connection {
+      grid-template-columns: auto minmax(0, 1fr) auto;
+      gap: 0.625rem;
+    }
+    .manage {
+      grid-column: 3;
+      grid-row: 1;
+    }
+    .fact {
+      display: flex;
+      grid-column: 1 / -1;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 0.75rem;
+      text-align: right;
+    }
+    .mobile-label {
+      display: block;
+      flex: none;
+      color: var(--foreground-muted);
+    }
+    .fact .badge {
+      white-space: normal;
+    }
   }
 </style>

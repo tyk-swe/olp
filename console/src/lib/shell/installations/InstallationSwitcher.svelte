@@ -144,6 +144,9 @@
   }
   .name {
     min-width: 0;
+    font-weight: 600;
+    font-size: var(--text-body-sm);
+    letter-spacing: -0.015em;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;

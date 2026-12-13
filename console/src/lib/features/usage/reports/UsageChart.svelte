@@ -1,6 +1,6 @@
 <script lang="ts">
   import EmptyState from '#lib/components/EmptyState.svelte';
-  import type { UsagePoint } from '#lib/features/usage/usage.js';
+  import type { UsagePoint } from '#lib/domain/usage/api.js';
   import { buildUsageChart, nearestCoordinateIndex, stepBucketIndex } from './usageChart.js';
   import UsageChartTable from './UsageChartTable.svelte';
   import { formatCompact, formatCost, formatDate, formatDay } from '#lib/format.js';

@@ -2,7 +2,8 @@ import { sessionFilterProblem } from '#lib/features/usage/sessionFilter.js';
 import type { ReadonlyURLSearchParams } from '$app/state';
 import { instant } from '#lib/management/query.js';
 import { USAGE_DIMENSIONS } from '#lib/management/enums.js';
-import type { UsageDimension, UsageFilters } from '#lib/features/usage/usage.js';
+import type { UsageFilters } from '#lib/domain/usage/api.js';
+import type { UsageDimension } from '#lib/features/usage/usage.js';
 import { dateTimeLocalValue } from '#lib/format.js';
 import { timeOrder, timeValid, UUID } from '#lib/listing/filters.js';
 

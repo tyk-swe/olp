@@ -51,9 +51,9 @@
     max-width: 100%;
     flex-wrap: wrap;
     gap: 2px;
-    padding: 3px;
-    border: 1px solid var(--border-hairline);
-    border-radius: 1.375rem;
+    padding: 2px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-card);
     background: var(--surface-subtle);
   }
   .segmented-item {
@@ -75,7 +75,7 @@
     gap: 0.375rem;
     padding: 0.25rem 0.75rem;
     border: 1px solid transparent;
-    border-radius: var(--radius-pill);
+    border-radius: var(--radius-item);
     color: var(--foreground-muted);
     font-size: var(--text-control-sm);
     font-weight: 500;

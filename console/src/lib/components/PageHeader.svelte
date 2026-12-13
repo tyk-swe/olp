@@ -17,7 +17,7 @@
   } = $props();
 </script>
 
-<header class="page-head">
+<header class="page-head" class:compact={!description && !back}>
   <div class="heading">
     {#if back}
       <a class="back" href={back.href}>
@@ -38,15 +38,20 @@
   .page-head {
     display: flex;
     flex-wrap: wrap;
-    align-items: flex-end;
+    align-items: center;
     justify-content: space-between;
-    gap: 1rem 1.5rem;
-    margin-bottom: 1.5rem;
+    gap: 0.75rem 1rem;
+    margin-bottom: 1.25rem;
   }
 
   .heading {
     min-width: min(100%, 20rem);
     flex: 1 1 28rem;
+  }
+
+  .compact .heading {
+    min-width: 0;
+    flex: 1 1 auto;
   }
 
   .back {
@@ -56,7 +61,7 @@
     gap: 0.375rem;
     margin: 0 0 0.5rem -0.625rem;
     padding: 0.25rem 0.625rem;
-    border-radius: var(--radius-pill);
+    border-radius: var(--radius-field);
     color: var(--foreground-muted);
     font-size: var(--text-control-sm);
     font-weight: 500;
@@ -82,6 +87,11 @@
     flex-wrap: wrap;
     align-items: center;
     gap: 0.5rem;
+  }
+
+  .actions:has(> :global(details[open])) {
+    flex: 1 1 100%;
+    min-width: 0;
   }
 
   @media (pointer: coarse) {

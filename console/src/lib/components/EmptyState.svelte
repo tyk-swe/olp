@@ -15,7 +15,7 @@
     display: grid;
     justify-items: center;
     gap: 0.375rem;
-    padding: clamp(2rem, 6vw, 3rem) 1.5rem;
+    padding: clamp(1.25rem, 3vw, 2rem) 1rem;
     text-align: center;
   }
 

@@ -40,7 +40,7 @@
   }
 </script>
 
-<form class="card filters stack" aria-label="Usage filters" onsubmit={submit}>
+<form class="card report-filters" aria-label="Usage filters" onsubmit={submit}>
   <div class="presets" role="group" aria-label="Time range presets">
     {#each presets as preset (preset.label)}
       <Button small onclick={() => applyPreset(preset.hours, preset.granularity)}>
@@ -71,16 +71,9 @@
 </form>
 
 <style>
-  .filters {
-    margin-top: 1.5rem;
-    padding: var(--pad-card);
-  }
   .presets {
     display: flex;
     flex-wrap: wrap;
     gap: var(--space-tight);
-  }
-  .filters .form-grid {
-    grid-template-columns: repeat(auto-fill, minmax(min(100%, 13rem), 1fr));
   }
 </style>

@@ -10,11 +10,11 @@ test('an operator sets up the installation and brings a route online', async ({ 
     await page.getByLabel('Confirm password').fill(owner.password);
     await page.getByLabel('Setup token').fill(process.env.OLP_E2E_SETUP_TOKEN ?? '');
     await page.getByRole('button', { name: 'Create owner account' }).click();
-    await expect(page.getByRole('heading', { name: 'Bring your first model route online.' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Set up your gateway' })).toBeVisible();
   });
 
   await test.step('connect and activate a provider', async () => {
-    await page.getByRole('link', { name: 'Connect and activate a provider' }).first().click();
+    await page.getByRole('link', { name: 'Connect a provider' }).click();
     await page.getByRole('combobox', { name: 'Vendor' }).selectOption({ label: 'OpenAI-compatible' });
     await page.getByRole('textbox', { name: 'Provider name' }).fill('browser-vendor');
     await page.getByRole('textbox', { name: 'Endpoint' }).fill(vendor.endpoint);
