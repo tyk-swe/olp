@@ -82,7 +82,11 @@ func encodeOrderedParts(message Message, messageIndex int, target wire.Format, s
 }
 
 func encodeCallBlock(call wire.ToolCall, target wire.Format, sign bool) (any, error) {
-	input := json.RawMessage(call.Arguments)
+	trimmed := strings.TrimSpace(call.Arguments)
+	if trimmed == "" {
+		trimmed = "{}"
+	}
+	input := json.RawMessage(trimmed)
 	if target == wire.Anthropic {
 		if !json.Valid(input) {
 			return nil, unsupported("tool arguments")
@@ -172,9 +176,6 @@ func encodeImagePart(p Part, target wire.Format) (any, error) {
 		return oaiChatImgPart{ImageURL: oaiChatImgURL{Detail: p.Detail, URL: p.mediaURL()}, Type: "image_url"}, nil
 	case wire.Responses:
 		return oaiRespImgPart{Detail: p.Detail, ImageURL: p.mediaURL(), Type: "input_image"}, nil
-	}
-	if p.Detail != "" && p.Detail != "auto" {
-		return nil, p.refusal("the target cannot represent image detail")
 	}
 	switch target {
 	case wire.Anthropic:

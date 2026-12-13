@@ -79,7 +79,7 @@ func (s surface) relayNativeDuplex(ctx context.Context, x *kernel.Run, p *kernel
 }
 
 func (st *duplexRelay) onClientFrame(kind websocket.MessageType, payload []byte) ([]byte, error) {
-	if kind != websocket.MessageText {
+	if kind != websocket.MessageText && kind != websocket.MessageBinary {
 		return nil, duplexrelay.ErrClientProtocol
 	}
 	if err := st.observer.ClientFrame(payload); err != nil {
@@ -89,7 +89,7 @@ func (st *duplexRelay) onClientFrame(kind websocket.MessageType, payload []byte)
 }
 
 func (st *duplexRelay) onProviderFrame(kind websocket.MessageType, payload []byte) (duplexrelay.FrameAction, error) {
-	if kind != websocket.MessageText {
+	if kind != websocket.MessageText && kind != websocket.MessageBinary {
 		return duplexrelay.FrameAction{}, duplexrelay.ErrProtocol
 	}
 	frame, err := st.observer.ServerFrame(payload)
@@ -99,7 +99,7 @@ func (st *duplexRelay) onProviderFrame(kind websocket.MessageType, payload []byt
 	if !frame.ProviderError {
 		return duplexrelay.FrameAction{Payload: payload}, nil
 	}
-	doc, parseErr := oif.ParseJSON(payload, oif.Limits{MaxBytes: st.maxBytes})
+	doc, parseErr := oif.ParseJSON(payload, oif.Limits{MaxBytes: st.maxBytes, AllowDuplicateKeys: true})
 	if parseErr != nil {
 		return duplexrelay.FrameAction{}, fmt.Errorf("%w: provider error could not be parsed", duplexrelay.ErrProtocol)
 	}

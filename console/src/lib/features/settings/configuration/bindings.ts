@@ -30,12 +30,15 @@ export function parseBindingInputs(
     if (!parsed.ok) return formProblem(parsed.formError ?? 'Enter a valid external credential reference.');
     entries.push([name, parsed.value]);
   }
+  const codeBindings = Object.fromEntries(
+    Object.entries(codeParsed.value).filter(([, entry]) => entry !== null)
+  ) as CodeBindings;
   return {
     ok: true,
     value: {
       secretBindings: Object.fromEntries(Object.entries(secrets).filter(([, value]) => value !== '')),
       externalBindings: Object.fromEntries(entries),
-      codeBindings: codeParsed.value
+      codeBindings
     }
   };
 }

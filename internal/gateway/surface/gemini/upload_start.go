@@ -59,36 +59,43 @@ func validateStart(protocol, command, rawLength string, maximum int64) (int64, *
 	return length, nil
 }
 
-func parseStartBody(body []byte) (string, bool, *fault.Error) {
+func parseStartBody(body []byte) (string, string, bool, *fault.Error) {
 	if len(strings.TrimSpace(string(body))) == 0 {
-		return "", false, nil
+		return "", "", false, nil
 	}
 	doc, err := oif.ParseJSON(body, oif.Limits{MaxBytes: len(body)})
 	if err != nil || doc.Root().Kind() != oif.Object {
-		return "", false, fault.InvalidRequest("invalid_request", "The start body must be empty or contain only file.displayName.", nil)
-	}
-	if len(doc.Root().Members()) == 0 {
-		return "", false, nil
-	}
-	if len(doc.Root().Members()) != 1 || doc.Root().Members()[0].Name != "file" {
-		return "", false, fault.InvalidRequest("invalid_request", "The start body must be empty or contain only file.displayName.", nil)
+		return "", "", false, fault.InvalidRequest("invalid_request", "The start body must be empty or a JSON object.", nil)
 	}
 	file, present := doc.Root().Lookup("file")
-	if !present || file.Kind() != oif.Object || len(file.Members()) > 1 {
-		return "", false, fault.InvalidRequest("invalid_request", "The start body must contain one file display name.", nil)
+	if !present || file.Kind() == oif.Null {
+		return "", "", false, nil
 	}
-	if len(file.Members()) == 0 {
-		return "", false, nil
+	if file.Kind() != oif.Object {
+		return "", "", false, fault.InvalidRequest("invalid_request", "file must be a JSON object.", nil)
 	}
-	member := file.Members()[0]
-	if member.Name != "displayName" && member.Name != "display_name" {
-		return "", false, fault.InvalidRequest("invalid_request", "The start body must contain only file.displayName.", nil)
+	var displayName string
+	var named bool
+	for _, key := range []string{"displayName", "display_name"} {
+		if val, ok := file.Lookup(key); ok && val.Kind() != oif.Null {
+			text, valid := val.Text()
+			if !valid || len(text) > 512 {
+				return "", "", false, fault.InvalidRequest("invalid_value", "file.displayName must be a string of at most 512 bytes.", nil)
+			}
+			displayName, named = text, true
+			break
+		}
 	}
-	name, ok := member.Value.Text()
-	if !ok || len(name) > 512 {
-		return "", false, fault.InvalidRequest("invalid_value", "file.displayName must be a string of at most 512 bytes.", nil)
+	var mimeType string
+	for _, key := range []string{"mimeType", "mime_type"} {
+		if val, ok := file.Lookup(key); ok && val.Kind() != oif.Null {
+			if text, valid := val.Text(); valid {
+				mimeType = text
+			}
+			break
+		}
 	}
-	return name, true, nil
+	return displayName, mimeType, named, nil
 }
 
 func (s stateSurface) startUpload(w http.ResponseWriter, r *http.Request) {
@@ -149,14 +156,18 @@ func (s stateSurface) declared(w http.ResponseWriter, r *http.Request) (declared
 	if err != nil {
 		return declaredUpload{}, err
 	}
-	displayName, named, err := parseStartBody(body)
+	displayName, bodyMIME, named, err := parseStartBody(body)
 	if err != nil {
 		return declaredUpload{}, err
 	}
 	if !s.contracts.Encrypted() {
 		return declaredUpload{}, fault.ServerError(http.StatusServiceUnavailable, "provider_state_unavailable", "Gemini upload sessions require encrypted resource storage.")
 	}
-	return declaredUpload{length: length, contentType: r.Header.Get("X-Goog-Upload-Header-Content-Type"), displayName: displayName, named: named}, nil
+	contentType := r.Header.Get("X-Goog-Upload-Header-Content-Type")
+	if contentType == "" {
+		contentType = bodyMIME
+	}
+	return declaredUpload{length: length, contentType: contentType, displayName: displayName, named: named}, nil
 }
 
 func (s stateSurface) openSession(ctx context.Context, x *kernel.Run, p *kernel.Pin, declared declaredUpload) (*kernel.PinnedResponse, string, *fault.Error) {

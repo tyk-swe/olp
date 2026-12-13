@@ -30,9 +30,6 @@ func (s *responsesStream) frame(f sse.Frame, source oif.Document) error {
 	if !ok || kind == "" || strings.ContainsAny(kind, "\r\n\x00") {
 		return &wire.ProtocolError{Detail: "event has an invalid type"}
 	}
-	if f.Event != nil && *f.Event != kind {
-		return &wire.ProtocolError{Detail: "event name disagrees with type"}
-	}
 	if kind == "error" {
 		errVal, _ := root.Lookup("error")
 		upstream := errorObjectValue(errVal)

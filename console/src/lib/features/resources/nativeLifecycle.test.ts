@@ -41,10 +41,17 @@ function expectValid<T>(result: Validation<T, never>): T {
 
 describe('native resource lifecycle requests', () => {
   it('uses registry endpoint metadata and refuses guessed or foreign routes', async () => {
+    const customEndpoint = nativeEndpoint({
+      operation: 'batch_job',
+      surface: 'openai',
+      kind: 'batch_job',
+      pattern: '/v1/batch_jobs'
+    });
     vi.mocked(apiClient.GET).mockResolvedValue({
       data: {
         endpoints: [
           { ...endpoint, ancestors: undefined },
+          customEndpoint,
           null,
           'not-an-endpoint',
           { ...endpoint, method: 'PUT' },
@@ -52,13 +59,14 @@ describe('native resource lifecycle requests', () => {
           { ...endpoint, metered: 'yes' },
           { ...endpoint, pattern: 'https://foreign.test/v1/fine_tuning/jobs' },
           { ...endpoint, pattern: '/v1/fine_tuning/jobs/../models' },
+          { ...endpoint, pattern: '/api/v1/settings' },
           { ...endpoint, kind: undefined },
           { ...endpoint, operation: 'agent_resource' }
         ]
       },
       response: new Response('{}')
     } as never);
-    expect(await listNativeEndpoints()).toEqual([endpoint]);
+    expect(await listNativeEndpoints()).toEqual([endpoint, customEndpoint]);
     vi.mocked(apiClient.GET).mockResolvedValue({ data: {}, response: new Response('{}') } as never);
     expect(await listNativeEndpoints()).toEqual([]);
   });
@@ -212,10 +220,14 @@ describe('native resource lifecycle requests', () => {
     await expect(runNativeResourceRequest(prepared)).rejects.toThrow(Error);
     expect(cancel).toHaveBeenCalledOnce();
   });
+  it('stringifies numeric and boolean query parameter values', () => {
+    const prepared = expectValid(prepareNativeResourceRequest(request({ query: '{"limit":10,"active":true}' })));
+    expect(prepared.path).toBe('/v1/fine_tuning/jobs?active=true&limit=10');
+  });
   it('refuses invalid path IDs, missing routes and malformed controls before dispatch', () => {
     for (const input of [
       request({ route: '' }),
-      request({ query: '{"limit":10}' }),
+      request({ query: '{"nested":{"a":1}}' }),
       request({ body: '[]' }),
       request({ endpoint: { ...endpoint, pattern: '/api/v1/settings' } })
     ]) {

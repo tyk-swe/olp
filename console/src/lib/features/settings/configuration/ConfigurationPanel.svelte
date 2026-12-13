@@ -244,7 +244,6 @@
         hint="Optionally bind artifact references to immutable secret-store versions. A reference must use either an external binding or a plaintext binding."
         class="mono"
         rows={4}
-        maxlength={65536}
         spellcheck="false"
         placeholder={'{"provider/primary":{"store":"gcp","secret_id":"projects/project/secrets/provider","version":"1"}}'}
         readonly={busy}
@@ -260,7 +259,6 @@
           hint="Enroll destination credentials first, then bind every credential, personal owner and API key reference to its destination ID. Rename route slugs when copying into another project on this installation."
           class="mono"
           rows={4}
-          maxlength={65536}
           spellcheck="false"
           placeholder={'{"credentials":{"account-ref":"destination-credential-id"},"users":{},"api_keys":{}}'}
           readonly={busy}

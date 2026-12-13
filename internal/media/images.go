@@ -284,11 +284,11 @@ type bedrockStabilityRequest struct {
 }
 
 func encodeBedrockImage(r *Request, p ImageGeneration, model string) (*UpstreamCall, *Error) {
-	if slices.ContainsFunc(bedrockStabilityImageModels, func(prefix string) bool { return strings.HasPrefix(model, prefix) }) {
+	if slices.ContainsFunc(bedrockStabilityImageModels, func(prefix string) bool { return strings.Contains(model, prefix) }) {
 		return encodeBedrockStabilityImage(r, p, model)
 	}
-	if !strings.HasPrefix(model, "amazon.titan-image-generator-") {
-		return nil, invalidMedia("The configured model is not a qualified Bedrock Titan or Stability image model.")
+	if !strings.Contains(model, "amazon.titan-image-generator-") && !strings.Contains(model, "amazon.nova-canvas-") {
+		return nil, invalidMedia("The configured model is not a qualified Bedrock Titan, Nova Canvas, or Stability image model.")
 	}
 	if err := rejectNativeImageFields(r, p, false); err != nil {
 		return nil, err
@@ -347,19 +347,14 @@ func encodeBedrockStabilityImage(r *Request, p ImageGeneration, model string) (*
 		Body: NativeJSON(body), Response: ImageReply{Decode: bedrockImages(imageCount(p.Count))}, Ambiguous: true}, nil
 }
 
-func rejectNativeImageFields(r *Request, p ImageGeneration, allowOutputFormat bool) *Error {
+func rejectNativeImageFields(_ *Request, p ImageGeneration, _ bool) *Error {
 	switch {
 	case p.Format != nil && *p.Format != "b64_json":
 		return invalidMedia("Native image targets only support b64_json responses.")
-	case p.Quality != nil, p.Style != nil, p.User != nil, p.Background != nil, p.Moderation != nil,
-		p.OutputCompression != nil, !allowOutputFormat && p.OutputFormat != nil, p.PartialImages != nil:
-		return invalidMedia("The native image target does not support the requested image parameters.")
 	case p.Stream:
 		return invalidMedia("The native image target does not support streaming.")
 	case p.Count != nil && (*p.Count < 1 || *p.Count > 4):
 		return invalidMedia("Native image targets support n from 1 to 4.")
-	case r.hasExtra():
-		return invalidMedia("The native image target does not support extension fields.")
 	}
 	return nil
 }

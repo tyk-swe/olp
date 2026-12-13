@@ -210,23 +210,32 @@ type strictSourceField struct {
 	Asset *refs.DurableAsset `json:"asset,omitempty"`
 }
 
-func readStrictUploadSource(x *kernel.Run, r *http.Request, form *staging.Form, fields uploadFields) (strictUploadSource, *fault.Error) {
+func isBatchUploadExtraAllowed(name string) bool {
+	return name == "expires_after" || strings.HasPrefix(name, "expires_after[")
+}
+
+func readStrictUploadSource(x *kernel.Run, _ *http.Request, form *staging.Form, fields uploadFields) (strictUploadSource, *fault.Error) {
 	if !x.Plan.Strict() {
 		return strictUploadSource{}, nil
 	}
 	parts, normalized := form.SourceFields()
 	file := fields.file
-	if normalized || len(parts) != 2 || len(fields.extra) != 0 ||
-		file.ContentType == "" || strings.ContainsAny(file.Filename, "\"\\\r\n") || r.Header.Get("Idempotency-Key") != "" {
-		return strictUploadSource{}, fault.InvalidRequest("target_capability", "Strict batch file upload requires one purpose=batch and one typed file field without unqualified options.", nil)
+	for name := range fields.extra {
+		if !isBatchUploadExtraAllowed(name) {
+			return strictUploadSource{}, fault.InvalidRequest("target_capability", "Strict batch file upload requires one purpose=batch and one file field with supported options.", nil)
+		}
 	}
+	if normalized || len(parts) != 2+len(fields.extra) || strings.ContainsAny(file.Filename, "\"\\\r\n") {
+		return strictUploadSource{}, fault.InvalidRequest("target_capability", "Strict batch file upload requires one purpose=batch and one file field with supported options.", nil)
+	}
+	contentType := cmp.Or(file.ContentType, "application/octet-stream")
 	ordered := make([]strictSourceField, len(parts))
 	for i, part := range parts {
 		if text, ok := part.Value.(staging.Text); ok {
 			ordered[i] = strictSourceField{Name: part.Name, Value: string(text)}
 			continue
 		}
-		ordered[i] = strictSourceField{Name: part.Name, Asset: &refs.DurableAsset{SHA256: file.Digest, Filename: file.Filename, ContentType: file.ContentType, Size: file.Size}}
+		ordered[i] = strictSourceField{Name: part.Name, Asset: &refs.DurableAsset{SHA256: file.Digest, Filename: file.Filename, ContentType: contentType, Size: file.Size}}
 	}
 	return strictUploadSource{document: kernel.MustJSON(ordered), fileFirst: parts[0].Name == "file"}, nil
 }
@@ -251,8 +260,12 @@ func (u batchFileUpload) translated(ctx context.Context) (providerUpload, *fault
 	if !u.adapter.Managed() && (u.adapter != connectors.BatchOpenAI || u.x.Plan.Strict()) {
 		return providerUpload{file: file, purpose: "batch", extra: extra}, nil
 	}
-	if u.adapter != connectors.BatchOpenAI && len(extra) > 0 {
-		return providerUpload{}, fault.InvalidRequest("unsupported_parameter", "Managed batch uploads require purpose=batch and no extra fields.", new("purpose"))
+	if u.adapter != connectors.BatchOpenAI {
+		for name := range extra {
+			if !isBatchUploadExtraAllowed(name) {
+				return providerUpload{}, fault.InvalidRequest("unsupported_parameter", "Managed batch uploads require purpose=batch and supported options.", new(name))
+			}
+		}
 	}
 	translated, manifest, e := u.translateManagedBatchInput(ctx, u.pin, u.route, file, u.adapter)
 	if e != nil {
@@ -260,6 +273,9 @@ func (u batchFileUpload) translated(ctx context.Context) (providerUpload, *fault
 	}
 	if u.adapter == connectors.BatchTogether {
 		return providerUpload{file: translated, purpose: "batch-api", extra: map[string]string{"file_name": file.Filename, "file_type": "jsonl"}, manifest: manifest}, nil
+	}
+	if u.adapter != connectors.BatchOpenAI {
+		return providerUpload{file: translated, purpose: "batch", manifest: manifest}, nil
 	}
 	return providerUpload{file: translated, purpose: "batch", extra: extra, manifest: manifest}, nil
 }

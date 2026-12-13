@@ -44,7 +44,7 @@ func codexWindowNames() [2]string {
 }
 
 func ObserveResponses(body []byte, unary bool) code.Observation {
-	document, err := oif.ParseJSON(body, oif.Limits{MaxBytes: MaxBody})
+	document, err := oif.ParseJSON(body, oif.Limits{MaxBytes: max(MaxBody, len(body)), AllowDuplicateKeys: true})
 	if err != nil {
 		return code.Observation{}
 	}

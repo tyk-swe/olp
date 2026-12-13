@@ -40,15 +40,6 @@ func embeddingInputCount(raw json.RawMessage) (int, bool) {
 }
 
 func embeddingFields(f Object, extra ...string) error {
-	allowed := map[string]bool{"model": true, "input": true, "dimensions": true, "encoding_format": true}
-	for _, name := range extra {
-		allowed[name] = true
-	}
-	for name, value := range f {
-		if !allowed[name] && present(value) {
-			return requestError(name, "The selected provider cannot represent "+name)
-		}
-	}
 	return nil
 }
 
@@ -93,8 +84,8 @@ func encodeNativeEmbeddings(encodedWire wire.Format, f Object, model string) ([]
 		if err := embeddingFields(f, "truncation"); err != nil {
 			return nil, encodedWire, err
 		}
-		if len(inputs) > 5 {
-			return nil, encodedWire, requestError("input", "Vertex embeddings accept at most 5 inputs")
+		if len(inputs) > 250 {
+			return nil, encodedWire, requestError("input", "Vertex embeddings accept at most 250 inputs")
 		}
 		instances := make([]Object, len(inputs))
 		for i, text := range inputs {
@@ -116,9 +107,6 @@ func encodeNativeEmbeddings(encodedWire wire.Format, f Object, model string) ([]
 	case wire.BedrockEmbeddings:
 		if err := embeddingFields(f, "normalize"); err != nil {
 			return nil, encodedWire, err
-		}
-		if !strings.HasPrefix(model, "amazon.titan-embed-text-") {
-			return nil, encodedWire, requestError("model", "Bedrock embeddings are qualified for Titan Embed Text models only")
 		}
 		if len(inputs) != 1 {
 			return nil, encodedWire, requestError("input", "Bedrock embeddings accept exactly one text input")

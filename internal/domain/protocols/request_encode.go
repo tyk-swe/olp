@@ -164,6 +164,13 @@ func buildNativeOverlayChanges(r *wire.Request, root oif.Value, model string, sh
 			}
 		}
 	}
+	for _, unsupportedField := range shape.Unsupported {
+		if _, exists := root.Lookup(unsupportedField); exists {
+			if !addChange(oif.Change{Pointer: oif.Pointer("", unsupportedField), Remove: true, Origin: oif.TransformedMapping, Reason: "omitted unsupported vendor field"}) {
+				return nil, nil, false
+			}
+		}
+	}
 	for _, rw := range shape.Rewrites {
 		if slices.Contains(shape.Drop, rw.From) {
 			continue
@@ -212,7 +219,7 @@ func prepareSourceFields(r *wire.Request, vendor, model string, shape vendors.Re
 	if !native && r.Family.Operation() == wire.OperationGeneration {
 		return f, nil
 	}
-	fields := omitUnsupportedDefaults(r.Family, shape, f)
+	fields := omitUnsupportedFields(shape, f)
 	if err := validateProfile(vendor, r.Family, fields); err != nil {
 		return nil, err
 	}
@@ -236,6 +243,11 @@ func encodeNativeTarget(family wire.Format, vendor, model string, shape vendors.
 }
 
 func encodeTranslatedTarget(r *wire.Request, encodedWire wire.Format, vendor, model string, shape vendors.RequestShape, f, defaults Object, applied *[]oif.Provenance, providerFetchedDocuments bool, policy ReasoningPolicy) (string, wire.Format, error) {
+	switch r.Family {
+	case wire.Chat, wire.Responses, wire.InputTokens, wire.Anthropic, wire.AnthropicCount, wire.Gemini, wire.GeminiStream, wire.GeminiCount:
+	default:
+		return "", encodedWire, unsupported("operation")
+	}
 	c, err := decodeGeneration(r.Family, f)
 	if err != nil {
 		return "", encodedWire, err
@@ -289,7 +301,7 @@ func encodeTranslatedTarget(r *wire.Request, encodedWire wire.Format, vendor, mo
 		return "", encodedWire, err
 	}
 	conform(shape, out)
-	fields := omitUnsupportedDefaults(encodedWire, shape, out)
+	fields := omitUnsupportedFields(shape, out)
 	if err := validateProfile(vendor, encodedWire, fields); err != nil {
 		return "", encodedWire, err
 	}

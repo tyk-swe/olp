@@ -6,7 +6,6 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
-	"slices"
 	"strings"
 
 	"github.com/google/uuid"
@@ -178,19 +177,10 @@ func (s surface) planBatch(ctx context.Context, x *kernel.Run, authority keyauth
 }
 
 func managedBatchShape(source oif.Document, adapter connectors.BatchAdapter) *fault.Error {
-	if !adapter.Managed() {
-		return nil
-	}
-	allowed := []string{"input_file_id", "endpoint", "completion_window", "metadata"}
-	for _, field := range source.Root().Members() {
-		if !slices.Contains(allowed, field.Name) {
-			return fault.InvalidRequest("unsupported_parameter", "This batch parameter is not supported.", new(field.Name))
-		}
-	}
 	if adapter != connectors.BatchGeminiManaged {
 		return nil
 	}
-	for _, required := range allowed[:3] {
+	for _, required := range []string{"input_file_id", "endpoint", "completion_window"} {
 		if _, present := source.Root().Lookup(required); !present {
 			return fault.InvalidRequest("missing_required_parameter", "Gemini managed batches require input_file_id, endpoint, and completion_window.", new(required))
 		}

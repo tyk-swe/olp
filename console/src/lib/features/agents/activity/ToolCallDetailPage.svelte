@@ -8,6 +8,7 @@
   import { resolve } from '$app/paths';
   import { useRole } from '#lib/session/useRole.svelte.js';
   import { useMutation } from '#lib/editing/action.svelte.js';
+  import { formProblem, normalizeDecimal } from '#lib/editing/validation.js';
   import { stateTitle } from '#lib/format.js';
   import type { components } from '#lib/management/schema.js';
   import { getToolCall, resolveToolCall } from './activityApi.js';
@@ -27,12 +28,30 @@
   let evidence = $state('');
   let cost = $state('0');
   let charge = $state('0');
+  let reviewed = $state(false);
+  const sha256Pattern = /^[a-f0-9]{64}$/;
+  const amountPattern = /^[0-9]+(\.[0-9]+)?$/;
   async function submit(event: SubmitEvent) {
     event.preventDefault();
+    const digest = evidence.trim().toLowerCase();
+    const observedCost = normalizeDecimal(cost);
+    const observedCharge = normalizeDecimal(charge);
+    if (!sha256Pattern.test(digest)) {
+      action.check(formProblem('Enter a 64-character hex SHA-256 evidence digest.'));
+      return;
+    }
+    if (outcome === 'settled' && (!amountPattern.test(observedCost) || !amountPattern.test(observedCharge))) {
+      action.check(formProblem('Observed cost and charge must be non-negative decimal numbers.'));
+      return;
+    }
+    if (!reviewed) {
+      action.check(formProblem('Confirm that you reviewed the evidence and amounts.'));
+      return;
+    }
     const body = {
       outcome,
-      evidence_digest: evidence,
-      ...(outcome === 'settled' ? { observed_cost: cost, observed_charge: charge } : {})
+      evidence_digest: digest,
+      ...(outcome === 'settled' ? { observed_cost: observedCost, observed_charge: observedCharge } : {})
     };
     await action.submit(
       { id: callID, body },
@@ -56,7 +75,7 @@
     </p>
     <pre class="code-block">{JSON.stringify(call.data, null, 2)}</pre>
     {#if call.data.status === 'outcome_unknown' && access.allows('POST /api/v1/mcp-tool-calls/{call_id}/resolve')}
-      <form class="card form-card" onsubmit={submit}>
+      <form novalidate class="card form-card" onsubmit={submit}>
         <h2>Resolve reserved amounts</h2>
         <p class="inline-status">
           Review upstream evidence before resolving this call. Resolution settles the held amounts or records proof that
@@ -71,18 +90,18 @@
             </select>
           </label>
           <label class="form-field">
-            Evidence SHA256 digest<input required pattern={'[a-f0-9]{64}'} bind:value={evidence} />
+            Evidence SHA256 digest<input required bind:value={evidence} />
           </label>
           {#if outcome === 'settled'}
             <label class="form-field">
-              Observed cost<input required pattern="[0-9]+(\.[0-9]+)?" bind:value={cost} />
+              Observed cost<input required bind:value={cost} />
             </label>
             <label class="form-field">
-              Observed charge<input required pattern="[0-9]+(\.[0-9]+)?" bind:value={charge} />
+              Observed charge<input required bind:value={charge} />
             </label>
           {/if}
           <label class="check-field">
-            <input type="checkbox" required />I reviewed the evidence and amounts
+            <input type="checkbox" required bind:checked={reviewed} />I reviewed the evidence and amounts
           </label>
         </fieldset>
         <div class="page-actions">

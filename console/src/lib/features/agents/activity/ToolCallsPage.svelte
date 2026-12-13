@@ -43,10 +43,11 @@
 
 <PageTitle title="Tool calls" />
 <form
+  novalidate
   class="filter-bar"
   onsubmit={(event) => {
     event.preventDefault();
-    applied = { project, key: key.trim() };
+    applied = { project, key: key.trim().toLowerCase() };
     resetCursor(pagination);
   }}
 >
@@ -56,7 +57,7 @@
     options={(projects.data ?? []).map((value) => ({ value: value.id, label: value.name }))}
     bind:value={project}
   />
-  <InputField label="API key UUID (optional)" pattern={'[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}'} bind:value={key} />
+  <InputField label="API key UUID (optional)" bind:value={key} />
   <Button type="submit">Filter</Button>
 </form>
 {#if projects.error}

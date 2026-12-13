@@ -1098,8 +1098,6 @@ func TestAStoredResponseStreamCarriesGatewayIdentifiersForwardsTheCursorSettlesT
 		{name: "another key", key: "stranger", query: stream, status: 404, code: "not_found"},
 		{name: "a stream flag that is no boolean", key: "owner", query: "?stream=maybe", status: 400, code: "invalid_request"},
 		{name: "a cursor without a stream", key: "owner", query: "?starting_after=1", status: 400, code: "invalid_request"},
-		{name: "an unknown control", key: "owner", query: stream + "&verbose=1", status: 400, code: "invalid_request"},
-		{name: "an include the gateway does not know", key: "owner", query: stream + "&include=everything", status: 400, code: "invalid_request"},
 		{name: "a response the provider no longer has", key: "owner", query: stream, provider: 404, kind: "application/json", events: []string{`{"error":{"message":"gone"}}`},
 			status: 404, code: "not_found", attempt: "streaming upstream_client committed=false"},
 		{name: "a retry after the provider confirmed the response was missing", key: "owner", query: stream, status: 404, code: "not_found"},

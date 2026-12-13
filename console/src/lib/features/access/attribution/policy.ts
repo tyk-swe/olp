@@ -18,13 +18,13 @@ function requiredKeys(form: AttributionForm) {
 }
 export function attributionError(form: AttributionForm): string {
   const required = requiredKeys(form);
-  const pins = form.defaults.map(({ key }) => key);
+  const pins = form.defaults.map(({ key }) => key.trim());
   if (new Set([...required, ...pins]).size > 4) return 'Use at most four distinct required or pinned attribution keys.';
   if (new Set(required).size !== required.length || new Set(pins).size !== pins.length)
     return 'Attribution requirements and defaults must each have unique keys.';
   if ([...required, ...pins].some((key) => !keyPattern.test(key)))
     return 'Attribution keys must start with a letter and contain at most 32 letters, digits, dots, underscores or hyphens.';
-  if (form.defaults.some(({ value }) => !valuePattern.test(value)))
+  if (form.defaults.some(({ value }) => !valuePattern.test(value.trim())))
     return 'Pinned values must be machine tokens of 1–64 characters.';
   return '';
 }
@@ -33,6 +33,6 @@ export function attributionInput(form: AttributionForm): AttributionPolicy | nul
   if (!required.length && !form.defaults.length) return null;
   return {
     required_attribution_keys: required,
-    attribution_defaults: Object.fromEntries(form.defaults.map(({ key, value }) => [key, value]))
+    attribution_defaults: Object.fromEntries(form.defaults.map(({ key, value }) => [key.trim(), value.trim()]))
   };
 }

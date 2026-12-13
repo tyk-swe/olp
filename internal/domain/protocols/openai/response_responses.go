@@ -64,19 +64,16 @@ func terminalResponseErrorValue(root oif.Value) error {
 	}
 	status, _ := wire.FieldString(root, "status")
 	switch status {
-	case "completed", "incomplete":
-		return nil
+	case "queued", "in_progress", "cancelling":
+		return &wire.ProtocolError{Detail: "response is not terminal"}
 	case "failed":
 		return &wire.UpstreamError{Message: "upstream reported a failed response"}
 	default:
-		return &wire.ProtocolError{Detail: "response is not terminal"}
+		return nil
 	}
 }
 
 func responseSummaryValue(root oif.Value, usage *wire.Usage, collect bool) (*wire.Completion, error) {
-	if kind, ok := wire.FieldString(root, "object"); ok && kind != "response" {
-		return nil, &wire.ProtocolError{Detail: "unexpected object " + kind}
-	}
 	output, present := root.Lookup("output")
 	if !present || output.Kind() != oif.Array {
 		return nil, &wire.ProtocolError{Detail: "response has no output array"}

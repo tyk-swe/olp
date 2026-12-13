@@ -203,7 +203,11 @@ func decodeGeminiPart(v json.RawMessage, path string, i, j int, c *Generation, c
 			}
 		}
 		if id == "" {
-			return unsupported(path + "/functionResponse/id")
+			if name != "" {
+				id = "call_" + name
+			} else {
+				id = fmt.Sprintf("call_%d", len(c.Messages))
+			}
 		}
 		if len(base.Parts) > 0 || len(base.Calls) > 0 {
 			c.Messages = append(c.Messages, *base)
@@ -320,9 +324,6 @@ type (
 )
 
 func encodeGeminiGeneration(c *Generation, model string, count bool, signatureFrom int) (Object, error) {
-	if present(c.Parameters["parallel_tool_calls"]) {
-		return nil, unsupported("parallel_tool_calls")
-	}
 	contents, system, err := encodeGeminiContents(c.Messages, signatureFrom)
 	if err != nil {
 		return nil, err

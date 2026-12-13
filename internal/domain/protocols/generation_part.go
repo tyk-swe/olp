@@ -200,14 +200,30 @@ func decodeOpenAIFile(r *reader, pointer string, urlAllowed bool) Part {
 }
 
 func base64DataURL(value string) (string, string, bool) {
-	header, data, ok := strings.Cut(value, ",")
-	mimeType, encoded := strings.CutSuffix(header, ";base64")
-	mimeType, inline := strings.CutPrefix(mimeType, "data:")
-	return mimeType, data, ok && encoded && inline && mimeType != ""
+	if len(value) < 5 || !strings.EqualFold(value[:5], "data:") {
+		return "", "", false
+	}
+	header, data, ok := strings.Cut(value[5:], ",")
+	if !ok {
+		return "", "", false
+	}
+	parts := strings.Split(header, ";")
+	base64Flag := false
+	for _, param := range parts[1:] {
+		if strings.EqualFold(strings.TrimSpace(param), "base64") {
+			base64Flag = true
+			break
+		}
+	}
+	mimeType := strings.ToLower(strings.TrimSpace(parts[0]))
+	if mimeType == "image/jpg" {
+		mimeType = "image/jpeg"
+	}
+	return mimeType, data, base64Flag && mimeType != ""
 }
 
 func decodeImageURL(value, detail, path string) (Part, error) {
-	if !strings.HasPrefix(value, "data:") {
+	if len(value) < 5 || !strings.EqualFold(value[:5], "data:") {
 		return Part{Kind: PartImage, Path: path, Detail: detail, URL: value}, nil
 	}
 	mimeType, data, ok := base64DataURL(value)

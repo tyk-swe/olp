@@ -42,6 +42,7 @@ export function samlDraft(saved?: NonNullable<Awaited<ReturnType<typeof getSAML>
 }
 
 function parseMappings(text: string) {
+  if (!text.trim()) return { ok: true as const, value: [] as SAMLWrite['email_role_mappings'] };
   return captureResult((): SAMLWrite['email_role_mappings'] => JSON.parse(text));
 }
 
@@ -61,9 +62,9 @@ export function validateSaml(draft: SamlDraft): Validation<SAMLWrite, SamlField>
     value: {
       enabled: draft.enabled,
       metadata_xml: draft.metadata,
-      email_attribute: draft.email,
-      groups_attribute: draft.groups,
-      name_attribute: draft.display,
+      email_attribute: draft.email.trim(),
+      groups_attribute: draft.groups.trim(),
+      name_attribute: draft.display.trim(),
       default_role: (draft.defaultRole || null) as SAMLWrite['default_role'],
       email_role_mappings: email.value,
       group_role_mappings: groups.value,

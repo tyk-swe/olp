@@ -20,22 +20,39 @@ function runNative({
 }
 
 describe('nativeOperationRequest', () => {
-  it('binds an empty model on model-bearing dialects and keeps URL-bound payloads exact', () => {
+  it('binds model on model-bearing dialects and strips model on URL-bound and search dialects', () => {
     const bound = nativeOperationRequest('{"model":"","prompt":"hello"}', 'chosen-route', 'openai-completions');
     expect(bound.ok).toBe(true);
     if (bound.ok) expect(bound.value.model).toBe('chosen-route');
 
+    const rebound = nativeOperationRequest('{"model":"other","prompt":"hello"}', 'chosen-route', 'openai-completions');
+    expect(rebound.ok).toBe(true);
+    if (rebound.ok) expect(rebound.value.model).toBe('chosen-route');
+
     const exact = nativeOperationRequest('{"inputs":["hello"]}', 'chosen-route', 'tei-embeddings');
     expect(exact.ok).toBe(true);
     if (exact.ok) expect(exact.value).toEqual({ inputs: ['hello'] });
+
+    const strippedUrl = nativeOperationRequest(
+      '{"model":"other","inputs":["hello"]}',
+      'chosen-route',
+      'tei-embeddings'
+    );
+    expect(strippedUrl.ok).toBe(true);
+    if (strippedUrl.ok) expect(strippedUrl.value).toEqual({ inputs: ['hello'] });
+
+    const strippedSearch = nativeOperationRequest(
+      '{"model":"search-route","query":"q"}',
+      'chosen-route',
+      'perplexity-search'
+    );
+    expect(strippedSearch.ok).toBe(true);
+    if (strippedSearch.ok) expect(strippedSearch.value).toEqual({ query: 'q' });
   });
 
   it.each([
     { source: '{bad json}', dialect: 'openai-completions', reason: 'Expected' },
-    { source: '[]', dialect: 'openai-completions', reason: 'JSON object' },
-    { source: '{"model":"other"}', dialect: 'openai-completions', reason: 'another route' },
-    { source: '{"model":""}', dialect: 'tei-embeddings', reason: 'URL-bound native dialect' },
-    { source: '{"model":"search-route","query":"q"}', dialect: 'perplexity-search', reason: 'no model field' }
+    { source: '[]', dialect: 'openai-completions', reason: 'JSON object' }
   ])('returns an error outcome for invalid input ($reason)', (input) => {
     const outcome = nativeOperationRequest(input.source, 'chosen-route', input.dialect);
     expect(outcome.ok).toBe(false);
@@ -46,11 +63,10 @@ describe('nativeOperationRequest', () => {
 it.each([
   { name: 'an unregistered dialect', dialect: 'tei-embeddings' },
   { name: 'an invalid route', route: '../other' },
-  { name: 'an invalid key', key: 'invalid' },
+  { name: 'a blank key', key: '   ' },
   { name: 'a non-object request', source: '[]' },
-  { name: 'a different body route', source: '{"model":"other"}' },
   { name: 'a streaming request', source: '{"stream":true}' },
-  { name: 'an oversized request', source: JSON.stringify({ prompt: 'é'.repeat(1 << 19) }) }
+  { name: 'an oversized request', source: JSON.stringify({ prompt: 'a'.repeat((16 << 20) + 1) }) }
 ])('refuses $name before dispatch', async (input) => {
   await expect(runNative(input)).rejects.toThrow();
   expect(gatewayFetch).not.toHaveBeenCalled();
@@ -112,8 +128,8 @@ it('preserves a valid native result larger than four MiB', async () => {
   expect(result.raw).toBe(raw);
 });
 
-it('sends URL-bound embeddings with the raw-vector contract', async () => {
-  vi.mocked(gatewayFetch).mockResolvedValue(new Response('{}'));
+it('sends URL-bound embeddings with the raw-vector contract and strips redundant model fields', async () => {
+  vi.mocked(gatewayFetch).mockImplementation(async () => new Response('{}'));
   await runNative({ operation: 'embeddings', dialect: 'tei-embeddings', source: '{"inputs":["hello"]}' });
 
   const [path, options] = vi.mocked(gatewayFetch).mock.calls[0] ?? [];
@@ -121,10 +137,16 @@ it('sends URL-bound embeddings with the raw-vector contract', async () => {
   expect(new Headers(options?.headers).get('X-OLP-Client-Contract')).toBe('raw-vector-storage/1');
   expect(JSON.parse(String(options?.body))).toEqual({ inputs: ['hello'] });
 
-  await expect(
-    runNative({ operation: 'embeddings', dialect: 'tei-embeddings', source: '{"model":""}' })
-  ).rejects.toThrow();
-  expect(gatewayFetch).toHaveBeenCalledOnce();
+  await runNative({
+    operation: 'embeddings',
+    dialect: 'tei-embeddings',
+    route: ' chosen-route ',
+    source: '{"model":"stale","inputs":["hello"]}'
+  });
+  const [secondPath, secondOptions] = vi.mocked(gatewayFetch).mock.calls[1] ?? [];
+  expect(secondPath).toBe('/native/tei-embeddings/models/chosen-route');
+  expect(JSON.parse(String(secondOptions?.body))).toEqual({ inputs: ['hello'] });
+  expect(gatewayFetch).toHaveBeenCalledTimes(2);
 });
 
 it.each([
@@ -137,8 +159,8 @@ it.each([
 });
 
 it('enforces the published route length for native requests', async () => {
-  const tooLong = 'a'.repeat(101);
-  const maxValid = 'a'.repeat(100);
+  const tooLong = 'a'.repeat(129);
+  const maxValid = 'a'.repeat(128);
   await expect(
     runNative({
       operation: 'ocr',
@@ -161,11 +183,18 @@ it('enforces the published route length for native requests', async () => {
 });
 
 it.each(['perplexity-search', 'tavily-search', 'exa-search', 'parallel-search', 'brave-search'])(
-  'refuses a body model for %s',
+  'strips a body model before dispatch for %s',
   async (dialect) => {
-    await expect(
-      runNative({ operation: 'search', dialect, route: 'search-route', source: '{"model":"search-route","query":"q"}' })
-    ).rejects.toThrow('no model field');
+    vi.mocked(gatewayFetch).mockResolvedValueOnce(new Response('{}'));
+    const result = await runNative({
+      operation: 'search',
+      dialect,
+      route: 'search-route',
+      source: '{"model":"search-route","query":"q"}'
+    });
+    expect(result.request).toEqual({ query: 'q' });
+    const [, options] = vi.mocked(gatewayFetch).mock.calls[0] ?? [];
+    expect(JSON.parse(String(options?.body))).toEqual({ query: 'q' });
   }
 );
 

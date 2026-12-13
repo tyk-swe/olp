@@ -12,7 +12,7 @@ func PortableInitialRequest(body []byte, headers http.Header, request code.Reque
 	if request.Operation.Name != "responses" && request.Operation.Name != "messages" && request.Operation.Name != "chat" || request.Operation.Identity.Parent != "" || request.PreviousResponse != "" || len(headers.Values("X-Codex-Turn-State")) != 0 {
 		return false
 	}
-	document, err := oif.ParseJSON(body, oif.Limits{MaxBytes: MaxBody})
+	document, err := oif.ParseJSON(body, oif.Limits{MaxBytes: max(MaxBody, len(body))})
 	if err != nil {
 		return false
 	}

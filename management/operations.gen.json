@@ -1710,7 +1710,7 @@
                 "string",
                 "null"
               ],
-              "pattern": "^[a-z0-9][a-z0-9._-]{0,99}$",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}$",
               "description": "Project limit-template name. Every non-null template dimension is a ceiling; inline limits may only tighten it. Updates propagate at authority refresh. Null detaches the reference."
             },
             "attribution_budgets": {
@@ -1836,8 +1836,8 @@
           "maxProperties": 64,
           "propertyNames": {
             "type": "string",
-            "pattern": "^[a-z0-9][a-z0-9._-]{0,99}$",
-            "maxLength": 100
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}$",
+            "maxLength": 128
           },
           "additionalProperties": {
             "type": "array",
@@ -1845,8 +1845,8 @@
             "uniqueItems": true,
             "items": {
               "type": "string",
-              "pattern": "^[a-z0-9][a-z0-9._-]{0,99}$",
-              "maxLength": 100
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}$",
+              "maxLength": 128
             }
           },
           "description": "Project-local named sets of ordinary or subscription route slugs. Empty groups grant no routes. Unknown slugs may be declared ahead of route creation; project isolation still applies."
@@ -1890,7 +1890,7 @@
           "maxProperties": 64,
           "propertyNames": {
             "type": "string",
-            "pattern": "^[a-z0-9][a-z0-9._-]{0,99}$"
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}$"
           },
           "additionalProperties": {
             "$ref": "#/$defs/EndUserLimits"
@@ -3272,8 +3272,8 @@
           "additionalProperties": false,
           "properties": {
             "route": {
-              "maxLength": 100,
-              "pattern": "^[a-z0-9][a-z0-9._-]{0,99}$",
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}$",
               "type": "string"
             },
             "on": {
@@ -3324,8 +3324,8 @@
             },
             "route": {
               "description": "Delegates matching requests to this route instead of choosing tags.",
-              "maxLength": 100,
-              "pattern": "^[a-z0-9][a-z0-9._-]{0,99}$",
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}$",
               "type": "string"
             }
           },
@@ -3450,8 +3450,8 @@
           "description": "Sends the request text to another OLP route and tests the label it returns: a classification route's top label, or a generation route's reply. The call is an accounted request with its own deadline; a failure falls through to the next selector.",
           "properties": {
             "route": {
-              "maxLength": 100,
-              "pattern": "^[a-z0-9][a-z0-9._-]{0,99}$",
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}$",
               "type": "string"
             },
             "labels": {
@@ -3942,8 +3942,8 @@
           "properties": {
             "name": {
               "type": "string",
-              "pattern": "^[a-z0-9][a-z0-9._-]{0,99}$",
-              "maxLength": 100
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}$",
+              "maxLength": 128
             },
             "match": {
               "type": "object",
@@ -3962,8 +3962,8 @@
             },
             "limit_template": {
               "type": "string",
-              "pattern": "^[a-z0-9][a-z0-9._-]{0,99}$",
-              "maxLength": 100
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}$",
+              "maxLength": 128
             },
             "route_groups": {
               "type": "array",
@@ -3972,8 +3972,8 @@
               "uniqueItems": true,
               "items": {
                 "type": "string",
-                "pattern": "^[a-z0-9][a-z0-9._-]{0,99}$",
-                "maxLength": 100
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}$",
+                "maxLength": 128
               }
             },
             "scopes": {
@@ -5329,7 +5329,7 @@
               "type": "string"
             },
             "slug": {
-              "pattern": "^[a-z0-9][a-z0-9._-]{0,99}$",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}$",
               "type": "string"
             },
             "draft": {
@@ -5389,7 +5389,7 @@
                 "maxLength": 200
               },
               "propertyNames": {
-                "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,199}$"
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/@\\[\\]-]{0,199}$"
               },
               "description": "Stable public model names mapped directly to one native identifier in models. Requires model_rewriting. Alias chains and native name collisions are rejected. Immutable publications pin these mappings. Repointing an alias affects new conversations. Existing conversations retain their stored exact target while it remains published and authorized."
             },
@@ -7040,8 +7040,8 @@
               ],
               "items": {
                 "type": "string",
-                "pattern": "^[a-z0-9][a-z0-9._-]{0,99}$",
-                "maxLength": 100
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}$",
+                "maxLength": 128
               },
               "maxItems": 64,
               "uniqueItems": true,
@@ -7071,7 +7071,7 @@
                 "string",
                 "null"
               ],
-              "pattern": "^[a-z0-9][a-z0-9._-]{0,99}$",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}$",
               "description": "Project limit-template name. Every non-null template dimension is a ceiling; inline limits may only tighten it. Updates propagate at authority refresh. Null detaches the reference."
             },
             "weekly_cost_limit": {
@@ -7178,7 +7178,7 @@
                 "string",
                 "null"
               ],
-              "pattern": "^[a-z0-9][a-z0-9._-]{0,99}$",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}$",
               "description": "Project limit-template name. Every non-null template dimension is a ceiling; inline limits may only tighten it. Updates propagate at authority refresh. Null detaches the reference."
             }
           }
@@ -7245,7 +7245,7 @@
           "type": "object",
           "maxProperties": 100,
           "propertyNames": {
-            "pattern": "^[a-z0-9][a-z0-9._-]{0,99}$"
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}$"
           },
           "additionalProperties": {
             "$ref": "#/$defs/EndUserLimits"
@@ -7395,7 +7395,7 @@
                 "string",
                 "null"
               ],
-              "pattern": "^[a-z0-9][a-z0-9._-]{0,99}$",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}$",
               "description": "Project limit-template name. Every non-null template dimension is a ceiling; inline limits may only tighten it. Updates propagate at authority refresh. Null detaches the reference."
             },
             "requests_per_minute": {
@@ -7569,7 +7569,7 @@
             },
             "route": {
               "type": "string",
-              "pattern": "^[a-z0-9][a-z0-9._-]{0,99}$"
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}$"
             },
             "end_user_digest": {
               "type": "string",
@@ -8114,7 +8114,7 @@
               "type": "string"
             },
             "slug": {
-              "pattern": "^[a-z0-9][a-z0-9._-]{0,99}$",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}$",
               "type": "string"
             },
             "max_body_bytes": {
@@ -8143,7 +8143,7 @@
                 "maxLength": 200
               },
               "propertyNames": {
-                "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,199}$"
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/@\\[\\]-]{0,199}$"
               },
               "description": "Stable public model names mapped directly to one native identifier in models. Requires model_rewriting. Alias chains and native name collisions are rejected. Immutable publications pin these mappings. Repointing an alias affects new conversations. Existing conversations retain their stored exact target while it remains published and authorized."
             },
@@ -12700,8 +12700,8 @@
           "additionalProperties": false,
           "properties": {
             "route": {
-              "maxLength": 100,
-              "pattern": "^[a-z0-9][a-z0-9._-]{0,99}$",
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}$",
               "type": "string"
             },
             "on": {
@@ -12752,8 +12752,8 @@
             },
             "route": {
               "description": "Delegates matching requests to this route instead of choosing tags.",
-              "maxLength": 100,
-              "pattern": "^[a-z0-9][a-z0-9._-]{0,99}$",
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}$",
               "type": "string"
             }
           },
@@ -12878,8 +12878,8 @@
           "description": "Sends the request text to another OLP route and tests the label it returns: a classification route's top label, or a generation route's reply. The call is an accounted request with its own deadline; a failure falls through to the next selector.",
           "properties": {
             "route": {
-              "maxLength": 100,
-              "pattern": "^[a-z0-9][a-z0-9._-]{0,99}$",
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}$",
               "type": "string"
             },
             "labels": {
@@ -13557,8 +13557,8 @@
           "additionalProperties": false,
           "properties": {
             "route": {
-              "maxLength": 100,
-              "pattern": "^[a-z0-9][a-z0-9._-]{0,99}$",
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}$",
               "type": "string"
             },
             "on": {
@@ -13609,8 +13609,8 @@
             },
             "route": {
               "description": "Delegates matching requests to this route instead of choosing tags.",
-              "maxLength": 100,
-              "pattern": "^[a-z0-9][a-z0-9._-]{0,99}$",
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}$",
               "type": "string"
             }
           },
@@ -13735,8 +13735,8 @@
           "description": "Sends the request text to another OLP route and tests the label it returns: a classification route's top label, or a generation route's reply. The call is an accounted request with its own deadline; a failure falls through to the next selector.",
           "properties": {
             "route": {
-              "maxLength": 100,
-              "pattern": "^[a-z0-9][a-z0-9._-]{0,99}$",
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}$",
               "type": "string"
             },
             "labels": {
@@ -28251,7 +28251,7 @@
                 "string",
                 "null"
               ],
-              "pattern": "^[a-z0-9][a-z0-9._-]{0,99}$",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}$",
               "description": "Project limit-template name. Every non-null template dimension is a ceiling; inline limits may only tighten it. Updates propagate at authority refresh. Null detaches the reference."
             },
             "attribution_budgets": {
@@ -28377,8 +28377,8 @@
           "maxProperties": 64,
           "propertyNames": {
             "type": "string",
-            "pattern": "^[a-z0-9][a-z0-9._-]{0,99}$",
-            "maxLength": 100
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}$",
+            "maxLength": 128
           },
           "additionalProperties": {
             "type": "array",
@@ -28386,8 +28386,8 @@
             "uniqueItems": true,
             "items": {
               "type": "string",
-              "pattern": "^[a-z0-9][a-z0-9._-]{0,99}$",
-              "maxLength": 100
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}$",
+              "maxLength": 128
             }
           },
           "description": "Project-local named sets of ordinary or subscription route slugs. Empty groups grant no routes. Unknown slugs may be declared ahead of route creation; project isolation still applies."
@@ -28431,7 +28431,7 @@
           "maxProperties": 64,
           "propertyNames": {
             "type": "string",
-            "pattern": "^[a-z0-9][a-z0-9._-]{0,99}$"
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}$"
           },
           "additionalProperties": {
             "$ref": "#/$defs/EndUserLimits"
@@ -29813,8 +29813,8 @@
           "additionalProperties": false,
           "properties": {
             "route": {
-              "maxLength": 100,
-              "pattern": "^[a-z0-9][a-z0-9._-]{0,99}$",
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}$",
               "type": "string"
             },
             "on": {
@@ -29865,8 +29865,8 @@
             },
             "route": {
               "description": "Delegates matching requests to this route instead of choosing tags.",
-              "maxLength": 100,
-              "pattern": "^[a-z0-9][a-z0-9._-]{0,99}$",
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}$",
               "type": "string"
             }
           },
@@ -29991,8 +29991,8 @@
           "description": "Sends the request text to another OLP route and tests the label it returns: a classification route's top label, or a generation route's reply. The call is an accounted request with its own deadline; a failure falls through to the next selector.",
           "properties": {
             "route": {
-              "maxLength": 100,
-              "pattern": "^[a-z0-9][a-z0-9._-]{0,99}$",
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}$",
               "type": "string"
             },
             "labels": {
@@ -30483,8 +30483,8 @@
           "properties": {
             "name": {
               "type": "string",
-              "pattern": "^[a-z0-9][a-z0-9._-]{0,99}$",
-              "maxLength": 100
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}$",
+              "maxLength": 128
             },
             "match": {
               "type": "object",
@@ -30503,8 +30503,8 @@
             },
             "limit_template": {
               "type": "string",
-              "pattern": "^[a-z0-9][a-z0-9._-]{0,99}$",
-              "maxLength": 100
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}$",
+              "maxLength": 128
             },
             "route_groups": {
               "type": "array",
@@ -30513,8 +30513,8 @@
               "uniqueItems": true,
               "items": {
                 "type": "string",
-                "pattern": "^[a-z0-9][a-z0-9._-]{0,99}$",
-                "maxLength": 100
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}$",
+                "maxLength": 128
               }
             },
             "scopes": {
@@ -31870,7 +31870,7 @@
               "type": "string"
             },
             "slug": {
-              "pattern": "^[a-z0-9][a-z0-9._-]{0,99}$",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}$",
               "type": "string"
             },
             "draft": {
@@ -31930,7 +31930,7 @@
                 "maxLength": 200
               },
               "propertyNames": {
-                "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,199}$"
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/@\\[\\]-]{0,199}$"
               },
               "description": "Stable public model names mapped directly to one native identifier in models. Requires model_rewriting. Alias chains and native name collisions are rejected. Immutable publications pin these mappings. Repointing an alias affects new conversations. Existing conversations retain their stored exact target while it remains published and authorized."
             },
@@ -32449,8 +32449,8 @@
           "properties": {
             "name": {
               "type": "string",
-              "pattern": "^[a-z0-9][a-z0-9._-]{0,99}$",
-              "maxLength": 100
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}$",
+              "maxLength": 128
             },
             "match": {
               "type": "object",
@@ -32473,8 +32473,8 @@
             },
             "limit_template": {
               "type": "string",
-              "pattern": "^[a-z0-9][a-z0-9._-]{0,99}$",
-              "maxLength": 100
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}$",
+              "maxLength": 128
             },
             "route_groups": {
               "type": "array",
@@ -32483,8 +32483,8 @@
               "uniqueItems": true,
               "items": {
                 "type": "string",
-                "pattern": "^[a-z0-9][a-z0-9._-]{0,99}$",
-                "maxLength": 100
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}$",
+                "maxLength": 128
               }
             },
             "scopes": {
@@ -35202,7 +35202,7 @@
                 "string",
                 "null"
               ],
-              "pattern": "^[a-z0-9][a-z0-9._-]{0,99}$",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}$",
               "description": "Project limit-template name. Every non-null template dimension is a ceiling; inline limits may only tighten it. Updates propagate at authority refresh. Null detaches the reference."
             }
           }
@@ -35344,7 +35344,7 @@
           "maxProperties": 64,
           "propertyNames": {
             "type": "string",
-            "pattern": "^[a-z0-9][a-z0-9._-]{0,99}$"
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}$"
           },
           "additionalProperties": {
             "$ref": "#/$defs/EndUserLimits"
@@ -35580,8 +35580,8 @@
           "maxProperties": 64,
           "propertyNames": {
             "type": "string",
-            "pattern": "^[a-z0-9][a-z0-9._-]{0,99}$",
-            "maxLength": 100
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}$",
+            "maxLength": 128
           },
           "additionalProperties": {
             "type": "array",
@@ -35589,8 +35589,8 @@
             "uniqueItems": true,
             "items": {
               "type": "string",
-              "pattern": "^[a-z0-9][a-z0-9._-]{0,99}$",
-              "maxLength": 100
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}$",
+              "maxLength": 128
             }
           },
           "description": "Project-local named sets of ordinary or subscription route slugs. Empty groups grant no routes. Unknown slugs may be declared ahead of route creation; project isolation still applies."
@@ -36702,8 +36702,8 @@
           "properties": {
             "name": {
               "type": "string",
-              "pattern": "^[a-z0-9][a-z0-9._-]{0,99}$",
-              "maxLength": 100
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}$",
+              "maxLength": 128
             },
             "match": {
               "type": "object",
@@ -36726,8 +36726,8 @@
             },
             "limit_template": {
               "type": "string",
-              "pattern": "^[a-z0-9][a-z0-9._-]{0,99}$",
-              "maxLength": 100
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}$",
+              "maxLength": 128
             },
             "route_groups": {
               "type": "array",
@@ -36736,8 +36736,8 @@
               "uniqueItems": true,
               "items": {
                 "type": "string",
-                "pattern": "^[a-z0-9][a-z0-9._-]{0,99}$",
-                "maxLength": 100
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}$",
+                "maxLength": 128
               }
             },
             "scopes": {
@@ -37429,7 +37429,7 @@
               "type": "string"
             },
             "slug": {
-              "pattern": "^[a-z0-9][a-z0-9._-]{0,99}$",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}$",
               "type": "string"
             },
             "max_body_bytes": {
@@ -37458,7 +37458,7 @@
                 "maxLength": 200
               },
               "propertyNames": {
-                "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,199}$"
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/@\\[\\]-]{0,199}$"
               },
               "description": "Stable public model names mapped directly to one native identifier in models. Requires model_rewriting. Alias chains and native name collisions are rejected. Immutable publications pin these mappings. Repointing an alias affects new conversations. Existing conversations retain their stored exact target while it remains published and authorized."
             },
@@ -37980,8 +37980,8 @@
           "additionalProperties": false,
           "properties": {
             "route": {
-              "maxLength": 100,
-              "pattern": "^[a-z0-9][a-z0-9._-]{0,99}$",
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}$",
               "type": "string"
             },
             "on": {
@@ -38032,8 +38032,8 @@
             },
             "route": {
               "description": "Delegates matching requests to this route instead of choosing tags.",
-              "maxLength": 100,
-              "pattern": "^[a-z0-9][a-z0-9._-]{0,99}$",
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}$",
               "type": "string"
             }
           },
@@ -38158,8 +38158,8 @@
           "description": "Sends the request text to another OLP route and tests the label it returns: a classification route's top label, or a generation route's reply. The call is an accounted request with its own deadline; a failure falls through to the next selector.",
           "properties": {
             "route": {
-              "maxLength": 100,
-              "pattern": "^[a-z0-9][a-z0-9._-]{0,99}$",
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}$",
               "type": "string"
             },
             "labels": {
@@ -44576,8 +44576,8 @@
               ],
               "items": {
                 "type": "string",
-                "pattern": "^[a-z0-9][a-z0-9._-]{0,99}$",
-                "maxLength": 100
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}$",
+                "maxLength": 128
               },
               "maxItems": 64,
               "uniqueItems": true,
@@ -44607,7 +44607,7 @@
                 "string",
                 "null"
               ],
-              "pattern": "^[a-z0-9][a-z0-9._-]{0,99}$",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}$",
               "description": "Project limit-template name. Every non-null template dimension is a ceiling; inline limits may only tighten it. Updates propagate at authority refresh. Null detaches the reference."
             },
             "weekly_cost_limit": {
@@ -44711,7 +44711,7 @@
                 "string",
                 "null"
               ],
-              "pattern": "^[a-z0-9][a-z0-9._-]{0,99}$",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}$",
               "description": "Project limit-template name. Every non-null template dimension is a ceiling; inline limits may only tighten it. Updates propagate at authority refresh. Null detaches the reference."
             }
           }
@@ -44778,7 +44778,7 @@
           "type": "object",
           "maxProperties": 100,
           "propertyNames": {
-            "pattern": "^[a-z0-9][a-z0-9._-]{0,99}$"
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}$"
           },
           "additionalProperties": {
             "$ref": "#/$defs/EndUserLimits"
@@ -44941,7 +44941,7 @@
                 "string",
                 "null"
               ],
-              "pattern": "^[a-z0-9][a-z0-9._-]{0,99}$",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}$",
               "description": "Project limit-template name. Every non-null template dimension is a ceiling; inline limits may only tighten it. Updates propagate at authority refresh. Null detaches the reference."
             },
             "requests_per_minute": {
@@ -48132,8 +48132,8 @@
           "additionalProperties": false,
           "properties": {
             "route": {
-              "maxLength": 100,
-              "pattern": "^[a-z0-9][a-z0-9._-]{0,99}$",
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}$",
               "type": "string"
             },
             "on": {
@@ -48184,8 +48184,8 @@
             },
             "route": {
               "description": "Delegates matching requests to this route instead of choosing tags.",
-              "maxLength": 100,
-              "pattern": "^[a-z0-9][a-z0-9._-]{0,99}$",
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}$",
               "type": "string"
             }
           },
@@ -48310,8 +48310,8 @@
           "description": "Sends the request text to another OLP route and tests the label it returns: a classification route's top label, or a generation route's reply. The call is an accounted request with its own deadline; a failure falls through to the next selector.",
           "properties": {
             "route": {
-              "maxLength": 100,
-              "pattern": "^[a-z0-9][a-z0-9._-]{0,99}$",
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}$",
               "type": "string"
             },
             "labels": {

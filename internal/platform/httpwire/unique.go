@@ -25,6 +25,42 @@ func requireJSONContentType(r *http.Request) error {
 	return nil
 }
 
+func acceptJSONContentType(r *http.Request) error {
+	raw := strings.TrimSpace(r.Header.Get("Content-Type"))
+	if raw == "" {
+		return nil
+	}
+	mediaType, _, err := mime.ParseMediaType(raw)
+	if err != nil {
+		return problem.Fail(415, "unsupported_media_type", "Send a JSON request.")
+	}
+	if mediaType == "application/json" || mediaType == "text/json" || mediaType == "text/plain" ||
+		strings.HasPrefix(mediaType, "application/") && strings.HasSuffix(mediaType, "+json") {
+		return nil
+	}
+	return problem.Fail(415, "unsupported_media_type", "Send a JSON request.")
+}
+
+func DecodeJSONBounded(r *http.Request, destination any, limit int64) error {
+	if err := acceptJSONContentType(r); err != nil {
+		return err
+	}
+	original := r.Body
+	defer func() { _ = original.Close() }()
+	data, err := io.ReadAll(io.LimitReader(original, limit+1))
+	if err != nil || int64(len(data)) > limit {
+		return problem.Fail(400, "invalid_json", "The request body exceeds this operation's bounded JSON contract.")
+	}
+	document, err := oif.ParseJSON(data, oif.Limits{MaxBytes: int(limit), MaxDepth: 128, MaxNodes: 1 << 20, AllowDuplicateKeys: true})
+	if err != nil || document.Root().Kind() != oif.Object {
+		return problem.Fail(400, "invalid_json", "The request body must be one valid JSON object within its structural limits.")
+	}
+	if err := json.Unmarshal(data, destination); err != nil {
+		return problem.Fail(400, "invalid_json", "The request body is not valid for this operation.")
+	}
+	return nil
+}
+
 func DecodeJSON(r *http.Request, v any) error {
 	if err := requireJSONContentType(r); err != nil {
 		return err

@@ -63,7 +63,7 @@ func (h *delegationHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var bounds release.DelegationBounds
-	if err := httpwire.DecodeUnique(r, &bounds, 16<<10); err != nil {
+	if err := httpwire.DecodeJSONBounded(r, &bounds, 16<<10); err != nil {
 		fault.WriteError(w, fault.InvalidRequest("invalid_request", "Provide bounded delegation scopes and resources.", nil))
 		return
 	}

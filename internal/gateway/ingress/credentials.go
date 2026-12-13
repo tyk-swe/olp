@@ -3,7 +3,6 @@ package ingress
 import (
 	"net/http"
 	"net/url"
-	"slices"
 	"strings"
 
 	"github.com/tyk-swe/olp/internal/gateway/fault"
@@ -26,7 +25,6 @@ func PresentedKey(r *http.Request) (string, *fault.Error) {
 		if token, ok := consumer.Bearer(header); ok {
 			return token, nil
 		}
-		return "", missing
 	}
 	var key string
 	switch fault.RequestSurface(r) {
@@ -36,50 +34,45 @@ func PresentedKey(r *http.Request) (string, *fault.Error) {
 		if key = r.Header.Get("X-Goog-Api-Key"); key == "" {
 			key = r.URL.Query().Get("key")
 		}
+	default:
+		key = r.Header.Get("Api-Key")
 	}
-	if key == "" {
+	if strings.TrimSpace(key) == "" {
 		return "", missing
 	}
 	return strings.TrimSpace(key), nil
 }
 
-func GeminiClientKey(r *http.Request, allowedQuery ...string) (string, *fault.Error) {
+func GeminiClientKey(r *http.Request, _ ...string) (string, *fault.Error) {
 	query, err := url.ParseQuery(r.URL.RawQuery)
 	if err != nil {
 		return "", fault.InvalidRequest("invalid_request", "The Gemini query is malformed.", nil)
 	}
-	for name, values := range query {
-		if !slices.Contains(append([]string{"key"}, allowedQuery...), name) || len(values) != 1 || values[0] == "" {
-			return "", fault.InvalidRequest("invalid_request", "The Gemini query has an unsupported or repeated setting.", nil)
-		}
-	}
-	forms := 0
-	token := ""
-	if values := r.Header.Values("Authorization"); len(values) > 0 {
-		forms++
-		if len(values) != 1 {
+	if authValues := r.Header.Values("Authorization"); len(authValues) > 0 {
+		if len(authValues) > 1 {
 			return "", fault.InvalidRequest("invalid_request", "Provide one Gemini API key.", nil)
 		}
-		token = BearerToken(r)
+		if token := BearerToken(r); token != "" {
+			return token, nil
+		}
 	}
-	if values := r.Header.Values("X-Goog-Api-Key"); len(values) > 0 {
-		forms++
-		if len(values) != 1 || values[0] == "" {
+	if googValues := r.Header.Values("X-Goog-Api-Key"); len(googValues) > 0 {
+		if len(googValues) > 1 {
 			return "", fault.InvalidRequest("invalid_request", "Provide one Gemini API key.", nil)
 		}
-		token = strings.TrimSpace(values[0])
+		if token := strings.TrimSpace(googValues[0]); token != "" {
+			return token, nil
+		}
 	}
-	if values := query["key"]; len(values) > 0 {
-		forms++
-		token = strings.TrimSpace(values[0])
+	if keyValues := query["key"]; len(keyValues) > 0 {
+		if len(keyValues) > 1 {
+			return "", fault.InvalidRequest("invalid_request", "Provide one Gemini API key.", nil)
+		}
+		if token := strings.TrimSpace(keyValues[0]); token != "" {
+			return token, nil
+		}
 	}
-	if forms > 1 {
-		return "", fault.InvalidRequest("invalid_request", "Provide the Gemini API key in one location.", nil)
-	}
-	if forms == 0 || token == "" {
-		return "", fault.AuthenticationError("invalid_api_key", "Provide a Gemini API key.")
-	}
-	return token, nil
+	return "", fault.AuthenticationError("invalid_api_key", "Provide a Gemini API key.")
 }
 
 // bedrockPresentedKey returns the gateway API key of a Bedrock request. AWS

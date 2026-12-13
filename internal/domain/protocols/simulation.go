@@ -152,17 +152,17 @@ func validateNativeControls(f Object, gemini bool) error {
 		}
 		prefix = "generationConfig."
 	}
-	integers := map[string]int64{"max_tokens": 4294967295, "top_k": 2147483647}
-	ranges := map[string][2]float64{"temperature": {0, 1}, "top_p": {0, 1}}
+	integers := map[string][2]int64{"max_tokens": {1, 4294967295}, "top_k": {0, 2147483647}}
+	ranges := map[string][2]float64{"temperature": {0, 2}, "top_p": {0, 1}}
 	if gemini {
-		integers = map[string]int64{"maxOutputTokens": 4294967295, "candidateCount": 65535, "topK": 2147483647}
+		integers = map[string][2]int64{"maxOutputTokens": {1, 4294967295}, "candidateCount": {1, 65535}, "topK": {0, 2147483647}}
 		ranges = map[string][2]float64{"temperature": {0, 2}, "topP": {0, 1}}
 	}
-	for name, maximum := range integers {
+	for name, bounds := range integers {
 		if present(controls[name]) {
-			var n int64
-			if json.Unmarshal(controls[name], &n) != nil || n < 1 || n > maximum {
-				return requestError(prefix+name, "expected a positive integer within the protocol range")
+			n, ok := count(controls[name])
+			if !ok || n < bounds[0] || n > bounds[1] {
+				return requestError(prefix+name, "expected an integer within the protocol range")
 			}
 		}
 	}

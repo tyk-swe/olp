@@ -35,13 +35,21 @@ func ValidateGenericRequest(root oif.Value, headers http.Header, request code.Re
 	default:
 		return code.Refuse(409, "code_parent_unresolved")
 	}
-	if slices.ContainsFunc(field(root, "tools").Elements(), func(tool oif.Value) bool {
-		kind, _ := field(tool, "type").Text()
-		return kind != "function" && (kind != "" || field(tool, "name").Kind() != oif.String)
-	}) {
+	if slices.ContainsFunc(field(root, "tools").Elements(), stateTool) {
 		return code.Refuse(409, "code_parent_unresolved")
 	}
 	return nil
+}
+
+func stateTool(tool oif.Value) bool {
+	if stateField(tool, "vector_store_ids", "container", "file_id") {
+		return true
+	}
+	kind, _ := field(tool, "type").Text()
+	if kind == "file_search" || kind == "code_interpreter" {
+		return true
+	}
+	return kind == "" && field(tool, "name").Kind() != oif.String
 }
 
 func stateContent(value oif.Value) bool {
@@ -55,16 +63,22 @@ func stateContent(value oif.Value) bool {
 	switch kind {
 	case "", "message", "tool_result":
 		return stateContent(field(value, "content"))
-	case "text", "input_text", "output_text", "tool_use", "function_call":
+	case "text", "input_text", "output_text", "tool_use", "function_call", "custom_tool_call",
+		"image_url", "thinking", "redacted_thinking", "reasoning", "refusal", "input_audio", "compaction_trigger":
 		return false
-	case "function_call_output":
+	case "function_call_output", "custom_tool_call_output":
 		return stateContent(field(value, "output"))
 	case "input_image", "input_file":
 		return stateField(value, "file_id")
+	case "file":
+		return stateField(value, "file_id") || stateField(field(value, "file"), "file_id")
 	case "image", "document":
 		source := field(value, "source")
 		typeName, _ := field(source, "type").Text()
-		return typeName != "base64" && typeName != "url" || stateField(source, "file_id")
+		if typeName == "content" {
+			return stateField(source, "file_id") || stateContent(field(source, "content"))
+		}
+		return typeName != "base64" && typeName != "url" && typeName != "text" || stateField(source, "file_id")
 	default:
 		return true
 	}

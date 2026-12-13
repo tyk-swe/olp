@@ -2,7 +2,6 @@ package protocols
 
 import (
 	"math"
-	"strconv"
 
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 
@@ -33,11 +32,8 @@ func observedBedrockCount(value oif.Value, name string, nullable bool) (int64, b
 	if !present || nullable && field.Kind() == oif.Null {
 		return 0, false, nil
 	}
-	if field.Kind() != oif.Number {
-		return 0, false, protocolError("invalid Bedrock usage count")
-	}
-	count, err := strconv.ParseInt(field.Raw(), 10, 64)
-	if err != nil || count < 0 {
+	count, ok := wire.Count(field)
+	if !ok {
 		return 0, false, protocolError("invalid Bedrock usage count")
 	}
 	return count, true, nil
@@ -151,8 +147,6 @@ func observedBedrockCacheDetails(value oif.Value, usage *wire.Usage, anthropic b
 						return protocolError("duplicate Bedrock cache TTL")
 					}
 					usage.CacheWrite1HInputTokens = &count
-				default:
-					return protocolError("unknown Bedrock cache TTL")
 				}
 			}
 		}

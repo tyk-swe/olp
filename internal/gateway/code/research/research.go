@@ -19,6 +19,7 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/quota"
 	"github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/platform/egress"
+	"github.com/tyk-swe/olp/internal/platform/httpwire"
 	"github.com/tyk-swe/olp/internal/release"
 	"github.com/tyk-swe/olp/internal/routing"
 )
@@ -164,14 +165,17 @@ func (h *Handler) readResearchBody(w http.ResponseWriter, r *http.Request, route
 		return nil, "", nil
 	}
 	media, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
-	if media != "application/json" || r.Header.Get("Content-Encoding") != "" && r.Header.Get("Content-Encoding") != "identity" {
+	if media != "" && media != "application/json" && !strings.HasSuffix(media, "+json") {
 		return nil, "", code.Refuse(415, "code_research_content_type_invalid")
 	}
 	limit := surface.LowerBodyLimit(h.maxBody, route.MaxBodyBytes)
 	_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(30 * time.Second))
-	raw, err := io.ReadAll(io.LimitReader(r.Body, limit+1))
+	raw, err := httpwire.Decode(r.Body, r.Header.Get("Content-Encoding"), limit)
 	_ = http.NewResponseController(w).SetReadDeadline(time.Time{})
-	if err != nil || int64(len(raw)) > limit {
+	if errors.Is(err, httpwire.ErrEncodingUnsupported) {
+		return nil, "", code.Refuse(415, "code_research_content_type_invalid")
+	}
+	if err != nil {
 		return nil, "", code.Refuse(413, "code_research_body_invalid")
 	}
 	body, method, err := Request(raw, service)

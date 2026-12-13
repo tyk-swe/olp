@@ -52,7 +52,7 @@ describe('realtime trace presentation', () => {
   it.each(['{}', '{"events":{}}', 'null', '1'])('requires an event array in %s', (source) => {
     expect(parseRealtimeTrace(source)).toEqual({
       ok: false,
-      error: 'Paste a JSON array with at most 1024 native events.'
+      error: 'Paste a JSON array with at most 50000 native events.'
     });
   });
 
@@ -67,13 +67,13 @@ describe('realtime trace presentation', () => {
   });
 
   it('limits the number of events', () => {
-    const allowed = parseRealtimeTrace(JSON.stringify(Array.from({ length: 1024 }, () => ({}))));
+    const allowed = parseRealtimeTrace(JSON.stringify(Array.from({ length: 1025 }, () => ({}))));
     expect(allowed.ok).toBe(true);
-    if (allowed.ok) expect(allowed.value).toHaveLength(1024);
+    if (allowed.ok) expect(allowed.value).toHaveLength(1025);
 
-    expect(parseRealtimeTrace(JSON.stringify(Array.from({ length: 1025 }, () => ({}))))).toEqual({
+    expect(parseRealtimeTrace(JSON.stringify(Array.from({ length: 50001 }, () => ({}))))).toEqual({
       ok: false,
-      error: 'Paste a JSON array with at most 1024 native events.'
+      error: 'Paste a JSON array with at most 50000 native events.'
     });
   });
 });

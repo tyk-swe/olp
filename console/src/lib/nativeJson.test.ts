@@ -33,10 +33,14 @@ describe('native JSON documents', () => {
     '{"key":1,}',
     '[1,]',
     'true false',
-    '"\\ud800"',
     '"unterminated'
   ])('rejects ambiguous or invalid JSON %s', (source) => {
     expect(() => parseNativeJSON(source)).toThrow();
+  });
+
+  it('replaces lone UTF-16 surrogates with the replacement character while keeping valid pairs', () => {
+    expect(parseNativeJSON('"\\ud800"')).toBe('\ufffd');
+    expect(parseNativeJSON('"a\\udc00b\\ud83d\\ude00"')).toBe('a\ufffdb😀');
   });
 
   it('rejects oversized and excessively nested documents', () => {

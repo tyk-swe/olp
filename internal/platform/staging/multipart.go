@@ -58,16 +58,19 @@ func spoolFailure(err error) *Error {
 	}
 }
 
+const defaultMaxActiveUploadsPerKey = 16
+
 type Admission struct {
-	budget   int64
-	reserved atomic.Int64
+	budget          int64
+	reserved        atomic.Int64
+	maxActivePerKey int
 
 	mu     sync.Mutex
-	active map[string]struct{}
+	active map[string]int
 }
 
 func NewAdmission(spoolCapacity int64) *Admission {
-	return &Admission{budget: spoolCapacity / 2, active: map[string]struct{}{}}
+	return &Admission{budget: spoolCapacity / 2, maxActivePerKey: defaultMaxActiveUploadsPerKey, active: map[string]int{}}
 }
 
 type Lease struct {
@@ -81,18 +84,19 @@ func (a *Admission) TryAdmit(keyID string, reservationBytes int64) *Lease {
 	if reservationBytes <= 0 || reservationBytes > a.budget {
 		return nil
 	}
+	capPerKey := max(a.maxActivePerKey, 1)
 	a.mu.Lock()
-	if _, busy := a.active[keyID]; busy {
+	if a.active[keyID] >= capPerKey {
 		a.mu.Unlock()
 		return nil
 	}
-	a.active[keyID] = struct{}{}
+	a.active[keyID]++
 	a.mu.Unlock()
 	for {
 		current := a.reserved.Load()
 		if current+reservationBytes > a.budget {
 			a.mu.Lock()
-			delete(a.active, keyID)
+			a.decrementActiveLocked(keyID)
 			a.mu.Unlock()
 			return nil
 		}
@@ -102,13 +106,21 @@ func (a *Admission) TryAdmit(keyID string, reservationBytes int64) *Lease {
 	}
 }
 
+func (a *Admission) decrementActiveLocked(keyID string) {
+	if count := a.active[keyID]; count <= 1 {
+		delete(a.active, keyID)
+	} else {
+		a.active[keyID] = count - 1
+	}
+}
+
 func (l *Lease) Release() {
 	if l == nil || l.released.Swap(true) {
 		return
 	}
 	l.admission.reserved.Add(-l.reservation)
 	l.admission.mu.Lock()
-	delete(l.admission.active, l.keyID)
+	l.admission.decrementActiveLocked(l.keyID)
 	l.admission.mu.Unlock()
 }
 

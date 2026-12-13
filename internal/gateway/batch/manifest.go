@@ -2,6 +2,7 @@ package batch
 
 import (
 	"bufio"
+	"bytes"
 	"cmp"
 	"crypto/sha256"
 	"encoding/hex"
@@ -11,7 +12,6 @@ import (
 	"io"
 	"maps"
 	"net/http"
-	"slices"
 	"strings"
 	"time"
 
@@ -201,7 +201,11 @@ func TranslateLines(writer *io.PipeWriter, input io.Reader, digest func(string) 
 	endpoint := ""
 	count := 0
 	for lineNumber := 1; scanner.Scan(); lineNumber++ {
-		line, encoded, err := target.translate(scanner.Bytes(), lineNumber)
+		raw := bytes.TrimSpace(scanner.Bytes())
+		if len(raw) == 0 {
+			continue
+		}
+		line, encoded, err := target.translate(raw, lineNumber)
 		if err != nil {
 			return fail(err)
 		}
@@ -242,11 +246,6 @@ func (t LineTarget) translate(raw []byte, lineNumber int) (batchLine, []byte, er
 	document, err := oif.ParseJSON(raw, oif.Limits{MaxBytes: LineLimit})
 	if err != nil || document.Root().Kind() != oif.Object {
 		return batchLine{}, nil, batchFileError("Batch file line %d is not a JSON object.", lineNumber)
-	}
-	for _, member := range document.Root().Members() {
-		if !slices.Contains([]string{"custom_id", "method", "url", "body"}, member.Name) {
-			return batchLine{}, nil, batchFileError("Batch file line %d has an unsupported field.", lineNumber)
-		}
 	}
 	var line batchLine
 	if json.Unmarshal(raw, &line) != nil || line.CustomID == "" || len(line.CustomID) > customIDLimit(t.Adapter) ||
@@ -375,6 +374,8 @@ func batchEndpoint(adapter connectors.BatchAdapter, endpoint string) (wire.LineO
 		return operation, wire.Responses, adapter == connectors.BatchOpenAI
 	case "/v1/completions":
 		return operation, wire.Completions, adapter == connectors.BatchOpenAI
+	case "/v1/moderations":
+		return operation, wire.Moderation, adapter == connectors.BatchOpenAI
 	default:
 		return "", "", false
 	}
@@ -429,9 +430,6 @@ func clientMetadata(source oif.Document) (map[string]string, error) {
 	var values map[string]string
 	if err := json.Unmarshal(raw, &values); err != nil {
 		return nil, err
-	}
-	if values == nil {
-		return nil, errors.New("batch metadata is null")
 	}
 	return values, nil
 }

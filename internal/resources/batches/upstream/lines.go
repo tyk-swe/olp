@@ -127,6 +127,8 @@ func lineFormat(endpoint string) (wire.Format, bool) {
 		return wire.Completions, true
 	case "/v1/embeddings":
 		return wire.Embeddings, true
+	case "/v1/moderations":
+		return wire.Moderation, true
 	default:
 		return "", false
 	}

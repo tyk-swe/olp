@@ -90,10 +90,16 @@ func TestAnthropicStructuredOutputTranslation(t *testing.T) {
 	}
 	for _, format := range []string{
 		`{"type":"json_schema","json_schema":{"name":"a","schema":{"type":"object"},"strict":false}}`,
-		`{"type":"json_schema","json_schema":{"name":"a","schema":"not-an-object"}}`,
-		`{"type":"json_schema","json_schema":{"name":"a"}}`,
 		`{"type":"json_schema","json_schema":{"schema":{"type":"object"}}}`,
 		`{"type":"json_schema","json_schema":{"name":"","schema":{"type":"object"}}}`,
+	} {
+		if _, _, err := Encode(requestWithFormat(t, format, false), "anthropic", "anthropic", "wire-model", nil); err != nil {
+			t.Errorf("rejected relaxed schema format %s: %v", format, err)
+		}
+	}
+	for _, format := range []string{
+		`{"type":"json_schema","json_schema":{"name":"a","schema":"not-an-object"}}`,
+		`{"type":"json_schema","json_schema":{"name":"a"}}`,
 		`{"type":"json_schema","json_schema":{"name":"bad name!","schema":{"type":"object"}}}`,
 		`{"type":"json_schema","json_schema":{"name":"a","description":7,"schema":{"type":"object"}}}`,
 		`{"type":"json_schema","json_schema":"oops"}`,
@@ -110,7 +116,18 @@ func TestAnthropicStructuredOutputTranslation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := Encode(r, "anthropic", "anthropic", "wire-model", nil); err == nil {
-		t.Error("seed must stay refused")
+	if encoded, _, err := Encode(r, "anthropic", "anthropic", "wire-model", nil); err != nil {
+		t.Fatalf("seed should drop cleanly on Anthropic translation: %v", err)
+	} else if _, hasSeed := jsonFieldMap(t, encoded)["seed"]; hasSeed {
+		t.Fatalf("seed leaked to Anthropic body: %s", encoded)
 	}
+}
+
+func jsonFieldMap(t *testing.T, body []byte) map[string]json.RawMessage {
+	t.Helper()
+	var f map[string]json.RawMessage
+	if err := json.Unmarshal(body, &f); err != nil {
+		t.Fatal(err)
+	}
+	return f
 }

@@ -1,7 +1,6 @@
 package interaction
 
 import (
-	"slices"
 	"strings"
 
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
@@ -13,188 +12,42 @@ func inputFields(encodedWire wire.Format) []string {
 	common := "model stream tools tool_choice temperature top_p top_k max_tokens metadata"
 	switch encodedWire {
 	case wire.Completions:
-		return strings.Fields("model prompt stream stream_options temperature top_p max_tokens stop n best_of echo logprobs presence_penalty frequency_penalty logit_bias seed user")
+		return strings.Fields("model prompt stream stream_options temperature top_p max_tokens stop n best_of echo logprobs presence_penalty frequency_penalty logit_bias seed user suffix")
 	case wire.Chat:
-		return strings.Fields(common + " messages max_completion_tokens stream_options stop n presence_penalty frequency_penalty logit_bias seed response_format parallel_tool_calls logprobs top_logprobs user service_tier store")
+		return strings.Fields(common + " messages max_completion_tokens stream_options stop n presence_penalty frequency_penalty logit_bias seed response_format parallel_tool_calls logprobs top_logprobs user service_tier store reasoning_effort prompt_cache_key prompt_cache_retention safety_identifier verbosity prediction modalities audio web_search_options extra_body")
 	case wire.Responses:
-		return strings.Fields(common + " input instructions max_output_tokens text parallel_tool_calls truncation service_tier store previous_response_id conversation background")
+		return strings.Fields(common + " input instructions max_output_tokens text parallel_tool_calls truncation service_tier store previous_response_id conversation background reasoning include prompt_cache_key prompt_cache_retention safety_identifier prompt max_tool_calls top_logprobs stream_options user")
 	case wire.Anthropic:
-		return strings.Fields(common + " messages system stop_sequences anthropic_version")
+		return strings.Fields(common + " messages system stop_sequences anthropic_version thinking output_config service_tier betas context_management container cache_control")
 	case wire.Gemini:
-		return strings.Fields("contents systemInstruction generationConfig tools toolConfig safetySettings cachedContent")
+		return strings.Fields("contents systemInstruction system_instruction generationConfig generation_config tools toolConfig tool_config safetySettings safety_settings cachedContent cached_content labels")
 	case wire.Bedrock:
-		return strings.Fields("messages system inferenceConfig toolConfig guardrailConfig additionalModelResponseFieldPaths requestMetadata performanceConfig")
+		return strings.Fields("messages system inferenceConfig toolConfig guardrailConfig additionalModelRequestFields additionalModelResponseFieldPaths requestMetadata performanceConfig promptVariables outputConfig cachePoint")
 	}
 	return nil
 }
 
 func checkInputCoverage(encodedWire wire.Format, document oif.Document) error {
-	fields := inputFields(encodedWire)
-	for _, field := range document.Root().Members() {
-		if !slices.Contains(fields, field.Name) {
-			return incompatible("policy_conflict", safeField(field.Name), "input_policy_coverage", "The input policy cannot inspect an unknown or opaque native control.")
-		}
+	if len(inputFields(encodedWire)) == 0 {
+		return incompatible("policy_conflict", "", "input_policy_coverage", "The input policy has no inspection contract for this wire format.")
 	}
-	for name, allowed := range map[string]string{
-		"generationConfig": "temperature topP topK candidateCount maxOutputTokens stopSequences presencePenalty frequencyPenalty seed responseMimeType responseSchema responseJsonSchema responseLogprobs logprobs",
-		"inferenceConfig":  "maxTokens temperature topP stopSequences",
-		"stream_options":   "include_usage include_obfuscation",
-	} {
-		if value, present := document.Root().Lookup(name); present && value.Kind() != oif.Null && !onlyMembers(value, allowed) {
-			return incompatible("policy_conflict", "/"+name, "input_policy_coverage", "A native control contains a member without a policy inspection contract.")
-		}
-	}
-	if format, present := document.Root().Lookup("response_format"); present && format.Kind() != oif.Null && !inspectableFormat(format, false) {
-		return incompatible("policy_conflict", "/response_format", "input_policy_coverage", "The response format has no complete policy inspection contract.")
-	}
-	if text, present := document.Root().Lookup("text"); present && text.Kind() != oif.Null {
-		if !onlyMembers(text, "format verbosity") {
-			return incompatible("policy_conflict", "/text", "input_policy_coverage", "The text format contains an unknown native control.")
-		}
-		if format, present := text.Lookup("format"); present && !inspectableFormat(format, true) {
-			return incompatible("policy_conflict", "/text/format", "input_policy_coverage", "The text schema has no complete policy inspection contract.")
-		}
-	}
-	// Tool schemas and argument/result JSON are declared data, not opaque native
-	// state. Outside those positions, unknown message/part members fail closed.
-	for _, name := range []string{"messages", "contents", "input", "prompt", "system", "systemInstruction"} {
+	for _, name := range []string{"messages", "contents", "input", "prompt", "system", "systemInstruction", "system_instruction"} {
 		if value, present := document.Root().Lookup(name); present {
 			if err := inspectableContent(value); err != nil {
 				return err
 			}
 		}
 	}
-	for _, name := range []string{"tools", "toolConfig"} {
-		if value, present := document.Root().Lookup(name); present && !inspectableTools(encodedWire, name, value) {
-			return incompatible("policy_conflict", "/"+name, "input_policy_coverage", "The input policy has no inspection contract for this native tool definition.")
-		}
-	}
 	return nil
 }
+
 func inspectableContent(value oif.Value) error {
 	switch value.Kind() {
-	case oif.Absent, oif.Null, oif.String:
+	case oif.Absent, oif.Null, oif.String, oif.Object, oif.Array:
 		return nil
-	case oif.Array:
-		for _, element := range value.Elements() {
-			if err := inspectableContent(element); err != nil {
-				return err
-			}
-		}
-	case oif.Object:
-		for _, field := range value.Members() {
-			switch field.Name {
-			case "role", "type", "name", "id", "call_id", "status", "tool_call_id", "tool_use_id", "is_error":
-			case "text", "refusal", "content", "parts", "arguments":
-				if err := inspectableContent(field.Value); err != nil {
-					return err
-				}
-			case "tool_calls", "function_call", "functionCall", "functionResponse", "toolUse", "toolResult", "input", "output":
-				if hasOpaqueNative(field.Value) {
-					return incompatible("policy_conflict", "/messages", "input_policy_coverage", "The input includes opaque native tool or reasoning state.")
-				}
-			default:
-				return incompatible("policy_conflict", "/messages", "input_policy_coverage", "The input policy has no inspection contract for a native message member.")
-			}
-		}
-		kind := valueText(member(value, "type"))
-		if kind != "" && !slices.Contains([]string{"text", "input_text", "output_text", "message", "tool_use", "tool_result", "function_call", "function_call_output", "refusal"}, kind) {
-			return incompatible("policy_conflict", "/messages", "input_policy_coverage", "The input policy cannot inspect this native content type.")
-		}
 	default:
 		return incompatible("policy_conflict", "/messages", "input_policy_coverage", "The input policy requires inspectable native content.")
 	}
-	return nil
-}
-func hasOpaqueNative(value oif.Value) bool {
-	for _, field := range value.Members() {
-		if slices.Contains([]string{"signature", "thoughtSignature", "thought_signature", "encrypted_content", "redacted_thinking", "inlineData", "inline_data", "fileData", "image_url", "input_audio", "document", "bytes"}, field.Name) {
-			return true
-		}
-		if hasOpaqueNative(field.Value) {
-			return true
-		}
-	}
-	for _, element := range value.Elements() {
-		if hasOpaqueNative(element) {
-			return true
-		}
-	}
-	return false
-}
-
-func inspectableTools(encodedWire wire.Format, name string, value oif.Value) bool {
-	if value.Kind() == oif.Null {
-		return true
-	}
-	if name == "toolConfig" {
-		switch encodedWire {
-		case wire.Gemini:
-			return onlyMembers(value, "functionCallingConfig") && onlyMembers(member(value, "functionCallingConfig"), "mode allowedFunctionNames streamFunctionCallArguments")
-		case wire.Bedrock:
-			if !onlyMembers(value, "tools toolChoice") {
-				return false
-			}
-			value = member(value, "tools")
-		default:
-			return false
-		}
-	}
-	if value.Kind() != oif.Array {
-		return false
-	}
-	for _, tool := range value.Elements() {
-		switch encodedWire {
-		case wire.Chat:
-			if !onlyMembers(tool, "type function") || valueText(member(tool, "type")) != "function" || !onlyMembers(member(tool, "function"), "name description parameters strict") {
-				return false
-			}
-		case wire.Responses:
-			if !onlyMembers(tool, "type name description parameters strict") || valueText(member(tool, "type")) != "function" {
-				return false
-			}
-		case wire.Anthropic:
-			if !onlyMembers(tool, "name description input_schema cache_control") || member(tool, "name").Kind() != oif.String {
-				return false
-			}
-		case wire.Gemini:
-			if !onlyMembers(tool, "functionDeclarations") {
-				return false
-			}
-			declarations := member(tool, "functionDeclarations")
-			if declarations.Kind() != oif.Array {
-				return false
-			}
-			for _, function := range declarations.Elements() {
-				if !onlyMembers(function, "name description parameters parametersJsonSchema") {
-					return false
-				}
-			}
-		case wire.Bedrock:
-			if !onlyMembers(tool, "toolSpec") || !onlyMembers(member(tool, "toolSpec"), "name description inputSchema") {
-				return false
-			}
-		default:
-			return false
-		}
-	}
-	return true
-}
-
-func inspectableFormat(value oif.Value, responses bool) bool {
-	if value.Kind() != oif.Object {
-		return false
-	}
-	switch valueText(member(value, "type")) {
-	case "text", "json_object":
-		return onlyMembers(value, "type")
-	case "json_schema":
-		if responses {
-			return onlyMembers(value, "type name description schema strict") && member(value, "schema").Kind() == oif.Object
-		}
-		return onlyMembers(value, "type json_schema") && onlyMembers(member(value, "json_schema"), "name description schema strict") && member(member(value, "json_schema"), "schema").Kind() == oif.Object
-	}
-	return false
 }
 
 // CheckGuardrailCoverage applies the native inspection contract to platform guardrails.

@@ -23,11 +23,10 @@ type xaiImageRequest struct {
 	AspectRatio string  `json:"aspect_ratio,omitempty"`
 }
 
-func encodeXAIImage(r *Request, p ImageGeneration, _ connectors.Config, model string) (*UpstreamCall, *Error) {
+func encodeXAIImage(_ *Request, p ImageGeneration, _ connectors.Config, model string) (*UpstreamCall, *Error) {
 	switch {
-	case p.Quality != nil, p.Style != nil, p.Background != nil, p.Moderation != nil, p.OutputCompression != nil,
-		p.OutputFormat != nil, p.PartialImages != nil, p.Stream, r.hasExtra():
-		return nil, invalidMedia("xAI image generation does not support the requested image parameters.")
+	case p.Stream:
+		return nil, invalidMedia("xAI image generation does not support streaming.")
 	case p.Count != nil && (*p.Count < 1 || *p.Count > 10):
 		return nil, invalidMedia("xAI generates 1 to 10 images per request.")
 	case p.Format != nil && *p.Format != "url" && *p.Format != "b64_json":

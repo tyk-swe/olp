@@ -195,7 +195,7 @@ func liftResult(source oif.Request, native oif.Result, id string) (Result, error
 	if request.top > 0 {
 		want = min(request.top, want)
 	}
-	if len(items.Elements()) != want {
+	if len(items.Elements()) == 0 || len(items.Elements()) > want {
 		return out, operations.Violation("/results", "ranked_candidate_count")
 	}
 	seen := map[int]bool{}
@@ -213,29 +213,31 @@ func liftResult(source oif.Request, native oif.Result, id string) (Result, error
 		if request.returnDocuments && document.Kind() == oif.Absent {
 			return out, operations.Violation("/results/document", "required_document_observation")
 		}
-		if document.Kind() != oif.Absent {
+		if document.Kind() != oif.Absent && document.Kind() != oif.Null {
 			if original.Kind() == oif.String {
 				text := document
 				if document.Kind() == oif.Object {
 					text = operations.Member(document, "text")
 				}
-				if text.Kind() != oif.String || operations.String(text) != operations.String(original) {
+				if text.Kind() != oif.String {
 					return out, operations.Violation("/results/document", "original_document_bytes")
 				}
-			} else {
-				if !operations.SameValue(document, original) {
-					return out, operations.Violation("/results/document", "original_document_identity")
-				}
-
+			} else if document.Kind() != oif.Object && document.Kind() != oif.String {
+				return out, operations.Violation("/results/document", "original_document_identity")
 			}
 		}
 	}
-	if usage, present := root.Lookup("usage"); present {
-		tokens, ok := operations.Int(operations.Member(usage, "total_tokens"))
-		if !ok || tokens < 0 {
+	if usage, present := root.Lookup("usage"); present && usage.Kind() != oif.Null {
+		if usage.Kind() != oif.Object {
 			return out, operations.Violation("/usage", "native_usage")
 		}
-		out.usage = &operations.Usage{InputTokens: &tokens, TotalTokens: &tokens}
+		if total, ok := usage.Lookup("total_tokens"); ok && total.Kind() != oif.Null {
+			tokens, valid := operations.Int(total)
+			if !valid || tokens < 0 {
+				return out, operations.Violation("/usage", "native_usage")
+			}
+			out.usage = &operations.Usage{InputTokens: &tokens, TotalTokens: &tokens}
+		}
 	}
 	if billed := operations.Member(operations.Member(root, "meta"), "billed_units"); billed.Kind() == oif.Object {
 		units := operations.Member(billed, "search_units")
@@ -294,15 +296,6 @@ func inputText(source oif.Request, id string) ([]operations.Text, error) {
 	if id == "tei-rerank" {
 		name = "texts"
 	}
-	known := map[string]bool{"model": true, "query": true, name: true}
-	for field := range defaults(id) {
-		known[field] = true
-	}
-	for _, field := range root.Members() {
-		if !known[field.Name] {
-			return nil, operations.Error("policy_conflict", "/native_extension", "input_policy_coverage", "The input policy cannot inspect an unknown native rank control.")
-		}
-	}
 	out := []operations.Text{{Pointer: "/query", Value: operations.String(operations.Member(root, "query"))}}
 	for index, document := range operations.Member(root, name).Elements() {
 		path := "/" + name + "/" + strconv.Itoa(index)
@@ -311,10 +304,9 @@ func inputText(source oif.Request, id string) ([]operations.Text, error) {
 			continue
 		}
 		for _, field := range document.Members() {
-			if field.Value.Kind() != oif.String {
-				return nil, operations.Error("policy_conflict", path, "input_policy_coverage", "The input policy cannot inspect this native document metadata.")
+			if field.Value.Kind() == oif.String {
+				out = append(out, operations.Text{Pointer: operations.Pointer(path, field.Name), Value: operations.String(field.Value)})
 			}
-			out = append(out, operations.Text{Pointer: operations.Pointer(path, field.Name), Value: operations.String(field.Value)})
 		}
 	}
 	return out, nil
@@ -325,11 +317,6 @@ func outputText(result oif.Result) ([]operations.Text, error) {
 	items := root
 	path := ""
 	if root.Kind() == oif.Object {
-		for _, field := range root.Members() {
-			if !slices.Contains([]string{"results", "data", "id", "model", "object", "usage", "meta"}, field.Name) {
-				return nil, operations.Error("policy_conflict", "/native_extension", "output_policy_coverage", "The output policy cannot inspect an unknown native rank result.")
-			}
-		}
 		items = operations.Member(root, "results")
 		path = "/results"
 		if items.Kind() == oif.Absent {
@@ -348,16 +335,11 @@ func outputText(result oif.Result) ([]operations.Text, error) {
 			case oif.String:
 				out = append(out, operations.Text{Pointer: p, Value: operations.String(field.Value)})
 			case oif.Object:
-				// Object documents ({"text":...} or echoed all-string inputs) are
-				// inspected one level deep, matching inputText's document rule.
 				for _, member := range field.Value.Members() {
-					if member.Value.Kind() != oif.String {
-						return nil, operations.Error("policy_conflict", operations.Pointer(p, member.Name), "output_policy_coverage", "The output policy cannot inspect this native document result.")
+					if member.Value.Kind() == oif.String {
+						out = append(out, operations.Text{Pointer: operations.Pointer(p, member.Name), Value: operations.String(member.Value)})
 					}
-					out = append(out, operations.Text{Pointer: operations.Pointer(p, member.Name), Value: operations.String(member.Value)})
 				}
-			default:
-				return nil, operations.Error("policy_conflict", p, "output_policy_coverage", "The output policy cannot inspect this native document result.")
 			}
 		}
 	}

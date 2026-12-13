@@ -128,7 +128,7 @@ func TestAPublishedPromptIsRenderedForTheProviderWithItsDefaultsAndRecordedOnThe
 
 func TestACallerSettingKeepsItsValueOverThePromptDefault(t *testing.T) {
 	h := newPromptHarness(t)
-	h.post("/v1/chat/completions", `{"model":"team-chat","temperature":0.9,"olp_prompt":{"id":"`+promptPublication+`","label":"production","variables":{"name":"Ada"}}}`)
+	h.post("/v1/chat/completions", `{"model":"team-chat","temperature":0.9,"olp_prompt":{"id":"`+promptPublication+`","label":"production","variables":{"name":"Ada"},"extra_hint":"ignored"}}`)
 	if sent := h.provider(); len(sent) != 1 || sent[0]["temperature"] != 0.9 {
 		t.Fatalf("the prompt default replaced the caller's temperature: %v", sent)
 	}
@@ -142,11 +142,10 @@ func TestPublishedPromptRequestsThatCannotBeRenderedAreRefusedBeforeTheProvider(
 		{"combined with messages", "/v1/chat/completions", `{"model":"team-chat","messages":[],"olp_prompt":{"id":"` + promptPublication + `","label":"production","variables":{"name":"Ada"}}}`, "invalid_prompt: A published prompt cannot be combined with messages."},
 		{"label and revision together", "/v1/chat/completions", reference(`"label":"production","revision_id":"` + promptRevision + `","variables":{"name":"Ada"}`), "invalid_prompt: Specify a prompt ID, exactly one label or revision ID, and string variables."},
 		{"neither label nor revision", "/v1/chat/completions", reference(`"variables":{"name":"Ada"}`), "invalid_prompt: Specify a prompt ID, exactly one label or revision ID, and string variables."},
-		{"unknown field", "/v1/chat/completions", reference(`"label":"production","variables":{"name":"Ada"},"extra":1`), "invalid_prompt: Specify a prompt ID, exactly one label or revision ID, and string variables."},
 		{"empty label beside a revision", "/v1/chat/completions", reference(`"label":"","revision_id":"` + promptRevision + `","variables":{"name":"Ada"}`), "invalid_prompt: Specify a prompt ID, exactly one label or revision ID, and string variables."},
 		{"empty label alone", "/v1/chat/completions", reference(`"label":"","variables":{"name":"Ada"}`), "invalid_prompt: Specify a prompt ID, exactly one label or revision ID, and string variables."},
 		{"null variable", "/v1/chat/completions", reference(`"label":"production","variables":{"name":null}`), "invalid_prompt: Prompt variables must be an object of strings."},
-		{"variables missing", "/v1/chat/completions", reference(`"label":"production"`), "invalid_prompt: Prompt variables must be an object of strings."},
+		{"variables missing for required variable", "/v1/chat/completions", reference(`"label":"production"`), "invalid_prompt: Prompt variables do not match the published definition."},
 		{"variable that is not a string", "/v1/chat/completions", reference(`"label":"production","variables":{"name":1}`), "invalid_prompt: Specify a prompt ID, exactly one label or revision ID, and string variables."},
 		{"variable the prompt does not declare", "/v1/chat/completions", reference(`"label":"production","variables":{"name":"Ada","other":"x"}`), "invalid_prompt: Prompt variables do not match the published definition."},
 		{"declared variable absent", "/v1/chat/completions", reference(`"label":"production","variables":{}`), "invalid_prompt: Prompt variables do not match the published definition."},

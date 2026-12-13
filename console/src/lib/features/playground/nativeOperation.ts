@@ -96,20 +96,23 @@ export function nativeDialects(operation: string): readonly string[] {
 export type NativeOperationResult = { request: NativeObject; response: NativeValue; raw: string };
 
 export function nativeOperationRequest(source: string, route: string, dialect: string): Outcome<NativeObject> {
-  const parsed = parseNativeValue(source, 'The native operation request must be valid JSON.');
+  const parsed = parseNativeValue(source, 'The native operation request must be valid JSON.', MAX_PUBLIC_REQUEST_BYTES);
   if (!parsed.ok) return parsed;
   if (!nativeObject(parsed.value)) return fail('The native operation request must be a JSON object.');
   const model = parsed.value.model;
-  if (model !== undefined && routeCarriedDialects.has(dialect))
-    return fail('Search requests carry no model field; the route goes in X-OLP-Route or the native path.');
-  if (model !== undefined && model !== '' && model !== route) return fail('The native request names another route.');
-  if (model === '' && bodyModelDialects.has(dialect)) {
+  if (bodyModelDialects.has(dialect)) {
+    if (model === route) return { ok: true, value: parsed.value };
     const bound = replaceNative(parsed.value, ['model'], route);
     return nativeObject(bound)
       ? { ok: true, value: bound }
       : fail('The native operation request must be a JSON object.');
   }
-  if (model === '') return fail('This URL-bound native dialect does not use a body model; remove the empty field.');
+  if (model !== undefined && (model === '' || routeCarriedDialects.has(dialect) || typeof model === 'string')) {
+    const stripped = replaceNative(parsed.value, ['model'], undefined);
+    return nativeObject(stripped)
+      ? { ok: true, value: stripped }
+      : fail('The native operation request must be a JSON object.');
+  }
   return { ok: true, value: parsed.value };
 }
 
@@ -119,7 +122,7 @@ function prepareNativeOperation(
   route: string,
   key: string,
   source: string
-): Outcome<{ request: NativeObject; body: string; headers: Headers }> {
+): Outcome<{ route: string; request: NativeObject; body: string; headers: Headers }> {
   if (!nativeDialects(operation).includes(dialect))
     return fail('Choose a registered native dialect for this operation.');
   const validRoute = validatePublicRoute(route);
@@ -139,7 +142,7 @@ function prepareNativeOperation(
     ...(operation === 'embeddings' ? { 'X-OLP-Client-Contract': 'raw-vector-storage/1' } : {}),
     ...(dialect === 'perplexity-search' ? { 'X-OLP-Route': validRoute.value } : {})
   });
-  return { ok: true, value: { request: request.value, body, headers } };
+  return { ok: true, value: { route: validRoute.value, request: request.value, body, headers } };
 }
 
 export async function runNativeOperation(
@@ -152,7 +155,7 @@ export async function runNativeOperation(
 ): Promise<NativeOperationResult> {
   const prepared = unwrapOutcome(prepareNativeOperation(operation, dialect, route, key, source));
   const response = await gatewayFetch(
-    publicPaths[dialect] ?? `/native/${dialect}/models/${encodeURIComponent(route)}`,
+    publicPaths[dialect] ?? `/native/${dialect}/models/${encodeURIComponent(prepared.route)}`,
     { method: 'POST', headers: prepared.headers, body: prepared.body, signal }
   );
   if (!response.ok)

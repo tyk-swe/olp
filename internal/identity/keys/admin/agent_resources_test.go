@@ -40,7 +40,7 @@ func TestWorkloadReferencesAgreeWithProjectNames(t *testing.T) {
 				RouteGroups: []string{group}, Scopes: []string{"inference"}}},
 		}
 	}
-	for _, name := range []string{"name", "name-a.b_c", "UPPER", "name/path", "", strings.Repeat("a", 100), strings.Repeat("a", 101)} {
+	for _, name := range []string{"name", "name-a.b_c", "UPPER", "gpt-4o:latest", "claude@20250514", "name/path", "", strings.Repeat("a", 128), strings.Repeat("a", 129)} {
 		t.Run(name, func(t *testing.T) {
 			groupErr := (authority.RouteGroups{name: []string{"route"}}).Validate()
 			_, templateErr := (authority.LimitTemplates{name: authority.AdmissionLimits{}}).Normalized()

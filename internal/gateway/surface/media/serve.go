@@ -5,7 +5,6 @@ import (
 	"errors"
 	"net/http"
 	"slices"
-	"strings"
 
 	mediacontract "github.com/tyk-swe/olp/internal/connectors/contracts/media"
 	"github.com/tyk-swe/olp/internal/domain/oif"
@@ -169,22 +168,8 @@ func encodeMedia(x *kernel.Run, request *media.Request, snapshot *routing.View, 
 }
 
 func strictMediaContext(x *kernel.Run) *fault.Error {
-	query, invalid := x.Input.SemanticQuery()
-	if invalid || len(query) != 0 {
-		return fault.InvalidRequest("target_capability", "This native media route does not qualify caller query settings.", nil)
-	}
-	return strictMediaHeaders(x)
-}
-
-func strictMediaHeaders(x *kernel.Run) *fault.Error {
-	for name := range x.Input.SemanticHeaders() {
-		key := http.CanonicalHeaderKey(name)
-		lower := strings.ToLower(key)
-		if key == "Idempotency-Key" || key == "X-Idempotency-Key" || key == "X-Olp-Client-Contract" || key == "X-Olp-Route" ||
-			strings.HasPrefix(lower, "openai-") || strings.HasPrefix(lower, "x-openai-") || strings.HasPrefix(lower, "anthropic-") || strings.HasPrefix(lower, "x-goog-") || strings.HasPrefix(lower, "x-amzn-") || key == "Api-Version" {
-			param := "/headers/" + key
-			return fault.InvalidRequest("target_capability", "This native media route does not qualify the caller's semantic header.", &param)
-		}
+	if _, invalid := x.Input.SemanticQuery(); invalid {
+		return fault.InvalidRequest("invalid_request", "The request query string is malformed.", nil)
 	}
 	return nil
 }

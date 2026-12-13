@@ -27,15 +27,15 @@ export function validateOwner(values: OwnerFormValues) {
   if (displayNameProblem) errors.displayName = displayNameProblem;
   // An empty installation name is omitted from the request so the API applies
   // its own default; only a name the operator actually typed is length-checked.
-  if (installationName.length > 100) {
+  if ([...installationName].length > 100) {
     errors.installationName = 'Use 100 characters or fewer.';
   }
   if (!email) errors.email = 'Enter your email address.';
   // Client-side shape check only; the API remains the authoritative email validator.
   else if (!/^[^\s@]+@[^\s@]+$/.test(email)) {
     errors.email = 'Enter a valid email address.';
-  } else if (email.length > 254) errors.email = 'Use 254 characters or fewer.';
+  } else if ([...email].length > 254) errors.email = 'Use 254 characters or fewer.';
   Object.assign(errors, validatePasswordPolicy(values.password, values.confirmPassword));
-  if (!values.setupToken) errors.setupToken = 'Enter the setup token.';
+  if (!values.setupToken.trim()) errors.setupToken = 'Enter the setup token.';
   return validated(errors, () => values);
 }

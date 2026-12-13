@@ -106,13 +106,14 @@
 
   async function rotate(key: ApiKey) {
     if (busy) return;
-    if (!/^\d+$/.test(overlapSeconds) || Number(overlapSeconds) > 86400) {
+    const overlap = overlapSeconds.trim();
+    if (!/^\d+$/.test(overlap) || Number(overlap) > 86400) {
       rotateMutation.check(formProblem('Overlap must be a whole number of seconds from 0 to 86400.'));
       return;
     }
     rotationAttempted = true;
     await rotateMutation.submit(
-      { key, seconds: Number(overlapSeconds) },
+      { key, seconds: Number(overlap) },
       (input, requestId) => rotateApiKey(input.key, input.seconds, requestId),
       async (replacement) => {
         rotating = null;

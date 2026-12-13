@@ -17,7 +17,7 @@ func ClassifyResponses(body []byte, headers http.Header, path string, websocket 
 
 func ClassifyResponsesWith(body []byte, path string, websocket bool, identity func(oif.Value) (code.Identity, error), headers http.Header) (code.Request, error) {
 	var request code.Request
-	document, err := oif.ParseJSON(body, oif.Limits{MaxBytes: MaxBody})
+	document, err := oif.ParseJSON(body, oif.Limits{MaxBytes: max(MaxBody, len(body))})
 	if err != nil || document.Root().Kind() != oif.Object {
 		return request, code.Refuse(400, "code_body_invalid")
 	}
@@ -30,8 +30,7 @@ func ClassifyResponsesWith(body []byte, path string, websocket bool, identity fu
 	for _, item := range field(root, "input").Elements() {
 		kind, _ := field(item, "type").Text()
 		compact = compact || kind == "compaction_trigger"
-		_, hasID := item.Lookup("id")
-		if wire.IsResponsesItemReference(kind, hasID) {
+		if wire.IsResponsesItemReference(item) {
 			return request, code.Refuse(409, "code_parent_unresolved")
 		}
 	}
@@ -46,7 +45,7 @@ func ClassifyResponsesWith(body []byte, path string, websocket bool, identity fu
 	request.Operation.Name = opName
 	for _, name := range []string{"background", "store"} {
 		value := field(root, name)
-		if value.Kind() != oif.Absent && value.Kind() != oif.Boolean {
+		if value.Kind() != oif.Absent && value.Kind() != oif.Null && value.Kind() != oif.Boolean {
 			return request, code.Refuse(400, "code_body_invalid")
 		}
 		if name == "background" && value.Raw() == "true" {
@@ -92,7 +91,7 @@ func responsesOperationName(root oif.Value, path string, compact, websocket bool
 		return "", code.Refuse(400, "code_operation_unsupported")
 	}
 	generate := field(root, "generate")
-	if generate.Kind() != oif.Absent && generate.Kind() != oif.Boolean {
+	if generate.Kind() != oif.Absent && generate.Kind() != oif.Null && generate.Kind() != oif.Boolean {
 		return "", code.Refuse(400, "code_body_invalid")
 	}
 	if generate.Raw() == "false" {

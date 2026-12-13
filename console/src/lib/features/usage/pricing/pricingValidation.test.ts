@@ -8,8 +8,9 @@ function expectInvalid(result: Validation<unknown, never>) {
 }
 
 describe('pricing validation input boundaries', () => {
-  it.each(['1e5', '.5'])('rejects the nondecimal notation %s', (value) => {
-    expectInvalid(optionalDecimal(value));
+  it('normalizes leading-dot decimals and rejects scientific notation', () => {
+    expect(optionalDecimal('.5')).toEqual({ ok: true, value: '0.5' });
+    expectInvalid(optionalDecimal('1e5'));
   });
 
   it('distinguishes the exact tool-name length boundary', () => {

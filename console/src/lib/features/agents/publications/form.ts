@@ -1,3 +1,4 @@
+import { normalizeDecimal } from '#lib/editing/validation.js';
 import type { Draft, Publication, PublicationCommand, PublicationLabel, ToolPin } from './publicationApi.js';
 import type { MCPServer } from '#lib/features/agents/servers/serverApi.js';
 import type { PublicationKind } from '#lib/domain/publications/api.js';
@@ -77,9 +78,9 @@ export function publicationInput(kind: PublicationKind, form: PublicationForm): 
   if (kind === 'prompts') {
     const names = resourceIDs(form.variables);
     const defaults = {
-      ...(form.temperature.trim() !== '' ? { temperature: Number(form.temperature) } : {}),
-      ...(form.topP.trim() !== '' ? { top_p: Number(form.topP) } : {}),
-      ...(form.maxOutputTokens.trim() !== '' ? { max_output_tokens: Number(form.maxOutputTokens) } : {})
+      ...(form.temperature.trim() !== '' ? { temperature: Number(normalizeDecimal(form.temperature)) } : {}),
+      ...(form.topP.trim() !== '' ? { top_p: Number(normalizeDecimal(form.topP)) } : {}),
+      ...(form.maxOutputTokens.trim() !== '' ? { max_output_tokens: Number(form.maxOutputTokens.trim()) } : {})
     };
     const prompt: NonNullable<Draft['prompt']> = {
       messages: form.messages.map((message) => ({ ...message })),
@@ -98,7 +99,7 @@ export function publicationInput(kind: PublicationKind, form: PublicationForm): 
     agent: {
       protocol: form.protocol,
       endpoint: form.endpoint.trim(),
-      card_digest: form.cardDigest.trim(),
+      card_digest: form.cardDigest.trim().toLowerCase(),
       ...(form.oauthEnabled
         ? {
             oauth: {
@@ -116,8 +117,8 @@ export function publicationInput(kind: PublicationKind, form: PublicationForm): 
           }
         : {}),
       pricing_revision_id: form.pricingRevision.trim(),
-      max_cost: form.maxCost.trim(),
-      ...(form.messagePrice.trim() !== '' ? { message_price: form.messagePrice.trim() } : {}),
+      max_cost: normalizeDecimal(form.maxCost),
+      ...(form.messagePrice.trim() !== '' ? { message_price: normalizeDecimal(form.messagePrice) } : {}),
       ...(form.remoteWorkBoundSeconds.trim() !== ''
         ? { remote_work_bound_seconds: Number(form.remoteWorkBoundSeconds.trim()) }
         : {}),

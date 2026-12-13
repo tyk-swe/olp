@@ -415,3 +415,46 @@ func TestRunwayVideoCodec(t *testing.T) {
 		t.Fatalf("unexpected runway delete call: %+v (%v)", delCall, failure)
 	}
 }
+
+func TestMediaBestEffortDefaultsAndFlexibility(t *testing.T) {
+	geminiCfg := connectors.Config{Kind: connectors.KindGemini, AuthMode: connectors.AuthAPIKey, ProfileID: "gemini-generation", ProfileRevision: connectors.ProfileRevision, VendorID: "google"}
+	speechReq, failure := DecodeSpeech([]byte(`{"model":"r","input":"hello","voice":"Kore","speed":1.2,"instructions":"calm"}`))
+	if failure != nil {
+		t.Fatalf("DecodeSpeech failed: %v", failure)
+	}
+	speechCall, _, failure := EncodeConfigured(speechReq, geminiCfg, "gemini-2.5-flash-preview-tts")
+	if failure != nil {
+		t.Fatalf("Gemini speech with omitted response_format failed: %v", failure)
+	}
+	if _, ok := speechCall.Response.(InlineAudioReply); !ok {
+		t.Fatalf("Gemini speech response = %T, want InlineAudioReply", speechCall.Response)
+	}
+
+	videoReq, failure := DecodeVideoCreate(staging.FormOf([]staging.Field{
+		{Name: "model", Value: staging.Text("r")},
+		{Name: "prompt", Value: staging.Text("ocean waves")},
+		{Name: "seconds", Value: staging.Text("5")},
+		{Name: "size", Value: staging.Text("1920x1080")},
+		{Name: "input_reference", Value: testPart("ref1", "frame.png", "application/octet-stream")},
+	}, false))
+	if failure != nil {
+		t.Fatalf("DecodeVideoCreate rejected Runway 5s/1920x1080/octet-stream ref: %v", failure)
+	}
+	runwayCfg := connectors.Config{Kind: connectors.KindOpenAICompatible, AuthMode: connectors.AuthAPIKey, ProfileID: "compatible-chat", ProfileRevision: connectors.ProfileRevision, VendorID: "runway"}
+	if _, _, failure := EncodeConfigured(videoReq, runwayCfg, "gen4_turbo"); failure != nil {
+		t.Fatalf("Runway encode rejected 5s/1920x1080/octet-stream ref: %v", failure)
+	}
+
+	imgReq, failure := DecodeImageGeneration([]byte(`{"model":"r","prompt":"sunset","quality":"hd","style":"vivid","user":"u1","n":2}`))
+	if failure != nil {
+		t.Fatalf("DecodeImageGeneration failed: %v", failure)
+	}
+	bedrockCfg := connectors.Config{Kind: connectors.KindBedrock, AuthMode: connectors.AuthStatic, ProfileID: "bedrock-converse", ProfileRevision: connectors.ProfileRevision, VendorID: "amazon-bedrock", CloudRegion: "us-east-1"}
+	bedrockCall, _, failure := EncodeConfigured(imgReq, bedrockCfg, "us.amazon.nova-canvas-v1:0")
+	if failure != nil {
+		t.Fatalf("Bedrock Nova Canvas cross-region image encode failed: %v", failure)
+	}
+	if imgs, imgErr := bedrockCall.Response.(ImageReply).Images([]byte(`{"images":["AA=="]}`), stubStageImage); imgErr != nil || len(imgs.Images) != 1 {
+		t.Fatalf("expected safety-filtered 1-of-2 Bedrock images to succeed, got (%+v, %v)", imgs, imgErr)
+	}
+}

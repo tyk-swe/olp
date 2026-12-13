@@ -32,7 +32,7 @@ func BatchStageOf(status string) BatchStage {
 // endpoint spelling sent to providers such as legacy Azure deployments.
 func BatchEndpoint(endpoint string) string {
 	switch endpoint {
-	case "/chat/completions", "/responses", "/completions", "/embeddings":
+	case "/chat/completions", "/responses", "/completions", "/embeddings", "/moderations":
 		return "/v1" + endpoint
 	default:
 		return endpoint
@@ -44,12 +44,15 @@ type LineOperation string
 const (
 	LineGeneration LineOperation = "generation"
 	LineEmbeddings LineOperation = "embeddings"
+	LineModeration LineOperation = "moderation"
 )
 
 func BatchLineOperation(endpoint string) (LineOperation, bool) {
 	switch BatchEndpoint(endpoint) {
 	case "/v1/embeddings":
 		return LineEmbeddings, true
+	case "/v1/moderations":
+		return LineModeration, true
 	case "/v1/chat/completions", "/v1/responses", "/v1/completions":
 		return LineGeneration, true
 	default:

@@ -3,12 +3,17 @@ import { captureResult } from '#lib/editing/result.js';
 import { formProblem, type Validation } from '#lib/editing/validation.js';
 import { gatewayFetch } from '#lib/management/gateway.js';
 import { createHeaders, errorMessage } from '#lib/management/http.js';
-import { nativeObject, parseNativeJSON, stringifyNativeJSON, type NativeObject } from '#lib/nativeJson.js';
+import {
+  NativeNumber,
+  nativeObject,
+  parseNativeJSON,
+  stringifyNativeJSON,
+  type NativeObject
+} from '#lib/nativeJson.js';
 import { getProviderResourceContracts } from './api';
 import {
   isGatewayResourceId,
   readBoundedResponseBytes,
-  resourceByteLimit,
   resourceKindPattern,
   ResourceRequestError,
   stableNativeStringify
@@ -46,18 +51,8 @@ export type PreparedNativeResourceRequest = {
 };
 export type NativeResourceResult = { text: string; resourceId: string | null; download?: Blob };
 
-export const nativeResourceByteLimit = resourceByteLimit;
+export const nativeResourceByteLimit = 64 * 1024 * 1024;
 
-const roots: Record<string, string> = {
-  'fine_tuning/openai': '/v1/fine_tuning/jobs',
-  'fine_tuning/native': '/native/vertex-tuning/jobs',
-  'vector_store/openai': '/v1/vector_stores',
-  'conversation/openai': '/v1/conversations',
-  'container/openai': '/v1/containers',
-  'eval/openai': '/v1/evals',
-  'skill/anthropic': '/anthropic/v1/skills',
-  'context_cache/gemini': '/gemini/v1beta/cachedContents'
-};
 const actionMethods: Record<string, NativeEndpoint['method']> = {
   create: 'POST',
   list: 'GET',
@@ -69,20 +64,23 @@ const actionMethods: Record<string, NativeEndpoint['method']> = {
   content: 'GET'
 };
 const segmentPattern = /^(?:[A-Za-z0-9_-]+|\{(?:id|parent[01])\})$/;
+const gatewayPrefixes = ['/v1/', '/native/', '/anthropic/', '/gemini/', '/bedrock/', '/cohere/', '/openai/'];
 
 function validEndpoint(endpoint: NativeEndpoint): boolean {
-  const root = roots[`${endpoint.operation}/${endpoint.surface}`];
   if (
-    !root ||
+    endpoint.operation === 'agent_resource' ||
+    !resourceKindPattern.test(endpoint.operation) ||
+    !resourceKindPattern.test(endpoint.surface) ||
     actionMethods[endpoint.action] !== endpoint.method ||
     !resourceKindPattern.test(endpoint.kind) ||
     endpoint.ancestors.length > 2 ||
     !endpoint.ancestors.every((kind) => resourceKindPattern.test(kind)) ||
-    !(endpoint.pattern === root || endpoint.pattern.startsWith(`${root}/`))
+    !gatewayPrefixes.some((prefix) => endpoint.pattern.startsWith(prefix)) ||
+    endpoint.pattern.startsWith('//')
   )
     return false;
   const segments = endpoint.pattern.split('/').slice(1);
-  if (!segments.every((segment) => segmentPattern.test(segment))) return false;
+  if (!segments.length || !segments.every((segment) => segmentPattern.test(segment))) return false;
   const placeholders = segments.filter((segment) => segment.startsWith('{'));
   const expected = [
     ...endpoint.ancestors.map((_, index) => `{parent${index}}`),
@@ -131,7 +129,7 @@ export async function listNativeEndpoints(signal?: AbortSignal): Promise<NativeE
 }
 
 function gatewayId(kind: string, value: string): Validation<string, never> {
-  const id = value.trim();
+  const id = value.trim().toLowerCase();
   if (!isGatewayResourceId(kind, id)) return formProblem(`Enter a gateway ${kind.replaceAll('_', ' ')} ID.`);
   return { ok: true, value: id };
 }
@@ -162,10 +160,13 @@ function queryParameters(raw: string): Validation<URLSearchParams, never> {
     if (!name || /[\r\n]/.test(name) || name.includes('\0')) return formProblem('Enter a valid query parameter name.');
     const item = value[name];
     for (const part of Array.isArray(item) ? item : [item]) {
-      if (typeof part !== 'string') {
-        return formProblem('Query parameter values must be strings or arrays of strings.');
+      if (typeof part === 'string') {
+        entries.push([name, part]);
+      } else if (typeof part === 'boolean' || part instanceof NativeNumber) {
+        entries.push([name, stringifyNativeJSON(part)]);
+      } else {
+        return formProblem('Query parameter values must be strings, numbers, booleans, or arrays of them.');
       }
-      entries.push([name, part]);
     }
   }
   const params = new URLSearchParams(entries);
@@ -193,7 +194,7 @@ function multipartBody(
       return formProblem('Choose files with bounded, valid filenames.');
     total += file.size + encoder.encode(name).byteLength + 512;
   }
-  if (total > nativeResourceByteLimit) return formProblem('Uploads are limited to 4 MiB in this console.');
+  if (total > nativeResourceByteLimit) return formProblem('Uploads are limited to 64 MiB in this console.');
   const form = new FormData();
   for (const name of Object.keys(value).sort()) {
     const field = value[name];

@@ -37,14 +37,12 @@
   <InputField
     label="Declared maximum remote work duration in seconds"
     inputmode="numeric"
-    pattern="[0-9]+"
     hint="The agent must enforce this bound itself. Budgeted calls require it."
     bind:value={form.remoteWorkBoundSeconds}
   />
   <InputField
     label="Maximum task continuations"
     inputmode="numeric"
-    pattern="[0-9]+"
     placeholder="32"
     hint="Limited to 128."
     bind:value={form.maxTaskContinuations}
@@ -52,7 +50,6 @@
   <InputField
     label="Task deadline in seconds"
     inputmode="numeric"
-    pattern="[0-9]+"
     placeholder="600"
     hint="Limited to 3600 seconds."
     bind:value={form.taskDeadlineSeconds}

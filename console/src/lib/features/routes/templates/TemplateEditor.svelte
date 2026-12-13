@@ -58,9 +58,9 @@
   guardUnsavedChanges(isDirty);
 </script>
 
-<form class="card form-card" onsubmit={submit}>
+<form novalidate class="card form-card" onsubmit={submit}>
   <h2>{current ? 'Edit template' : 'Create template'}</h2>
-  <InputField label="Name" error={errors.name} required pattern={'[a-z0-9][a-z0-9\\-]{0,62}'} bind:value={draft.name} />
+  <InputField label="Name" error={errors.name} required bind:value={draft.name} />
   <SelectField
     label="Project"
     error={errors.project}

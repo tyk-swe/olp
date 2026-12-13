@@ -145,9 +145,9 @@ func TestIngestResponsesAndMetrics(t *testing.T) {
 		{"invalid hex", jsonType, "", writer, jsonBatch(`{"traceId":"bad"}`), 400, codes.InvalidArgument},
 		{"invalid protobuf", protobufType, "", writer, "bad", 400, codes.InvalidArgument},
 		{"invalid span", jsonType, "", writer, jsonBatch(span + ",{}"), 400, codes.InvalidArgument},
-		{"oversized batch", jsonType, "", writer, jsonBatch(strings.Repeat("{},", 256) + "{}"), 400, codes.InvalidArgument},
-		{"compressed body limit", jsonType, "gzip", writer, gzipped(t, strings.Repeat(" ", 1<<20)+"{}"), 413, codes.ResourceExhausted},
-		{"unsupported encoding", jsonType, "br", writer, "", 415, codes.InvalidArgument},
+		{"oversized batch", jsonType, "", writer, jsonBatch(strings.Repeat("{},", traceSpanLimit) + "{}"), 400, codes.InvalidArgument},
+		{"compressed body limit", jsonType, "gzip", writer, gzipped(t, strings.Repeat(" ", traceBodyLimit)+"{}"), 413, codes.ResourceExhausted},
+		{"unsupported encoding", jsonType, "lz4", writer, "", 415, codes.InvalidArgument},
 		{"unsupported type", "text/plain", "", writer, "", 415, codes.InvalidArgument},
 		{"json auth", jsonType, "", "", "", 401, codes.Unauthenticated},
 		{"default auth", "", "", "", "", 401, codes.Unauthenticated},
@@ -215,7 +215,7 @@ func TestIngestResponsesAndMetrics(t *testing.T) {
 		case "olp_trace_ingest_requests_total":
 			want = map[string]float64{"accepted": 2, "invalid": 4, "too_large": 1, "unsupported_media_type": 2, "unauthenticated": 2, "forbidden": 1, "rate_limited": 1, "unavailable": 1}
 		case "olp_trace_ingest_spans_total":
-			want = map[string]float64{"accepted": 2, "deduplicated": 1, "rejected": 259}
+			want = map[string]float64{"accepted": 2, "deduplicated": 1, "rejected": float64(traceSpanLimit + 3)}
 		default:
 			t.Fatalf("unexpected metric %s", family.GetName())
 		}

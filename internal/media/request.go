@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/ptr"
 	"github.com/tyk-swe/olp/internal/platform/staging"
@@ -64,7 +65,6 @@ func (r *Request) Params() Params { return r.params }
 func (r *Request) Source() Source { return r.origin }
 func (r *Request) Op() Operation  { return r.params.Operation() }
 func (r *Request) Stream() bool   { return r.params.streaming() }
-func (r *Request) hasExtra() bool { return len(r.jsonExtra) > 0 || len(r.formExtra) > 0 }
 
 func (r *Request) Mode() string {
 	switch {
@@ -206,7 +206,7 @@ func newJSONRequest(route string, params Params, extra map[string]json.RawMessag
 }
 
 func formRequest(form *staging.Form, route string, params Params, extra map[string]string) (*Request, *Error) {
-	if !validRouteSlug(route) {
+	if !ids.ValidRouteSlug(route) {
 		return nil, invalidMedia("The model field must name a route.")
 	}
 	parts, normalized := form.SourceFields()
@@ -214,17 +214,7 @@ func formRequest(form *staging.Form, route string, params Params, extra map[stri
 }
 
 func validRouteSlug(value string) bool {
-	if value == "" || len(value) > 100 {
-		return false
-	}
-	for i := 0; i < len(value); i++ {
-		c := value[i]
-		ok := c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '.' || c == '_' || c == '-'
-		if !ok {
-			return false
-		}
-	}
-	return value[0] >= 'a' && value[0] <= 'z' || value[0] >= '0' && value[0] <= '9'
+	return ids.ValidRouteSlug(value)
 }
 
 func imageCount(count *int64) int64 {

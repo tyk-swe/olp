@@ -95,10 +95,23 @@ func TestNativeIdentityDefaultsExtensionFieldRedactionAndBudgetScopeConflict(t *
 		t.Fatalf("max_tokens + default max_completion_tokens error = %v, want reasoning_budget", err)
 	}
 
-	badHeaders := http.Header{}
-	badHeaders.Set("Idempotency-Key", "k1")
-	if _, err := tmpl.Bind(req, Context{Headers: badHeaders}); err == nil {
-		t.Fatal("Bind accepted upstream Idempotency-Key")
+	sdkHeaders := http.Header{}
+	sdkHeaders.Set("Idempotency-Key", "k1")
+	sdkHeaders.Set("OpenAI-Organization", "org-caller")
+	bound, err := tmpl.Bind(req, Context{Headers: sdkHeaders})
+	if err != nil {
+		t.Fatalf("Bind rejected standard SDK headers: %v", err)
+	}
+	if _, forwarded := bound.Config().SemanticHeaders["Openai-Organization"]; forwarded {
+		t.Fatal("Bind forwarded caller OpenAI-Organization header upstream")
+	}
+
+	guardedDoc, err := oif.ParseJSON([]byte(`{"model":"gpt-5","reasoning_effort":"high","messages":[{"role":"user","content":[{"type":"text","text":"write file"}]},{"role":"assistant","tool_calls":[{"id":"c1","type":"function","function":{"name":"write_file","arguments":"{\"document\":\"README.md\",\"bytes\":1024}"}}]}]}`), oif.Limits{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := CheckGuardrailCoverage(wire.Chat, guardedDoc); err != nil {
+		t.Fatalf("CheckGuardrailCoverage rejected reasoning_effort / tool args: %v", err)
 	}
 }
 

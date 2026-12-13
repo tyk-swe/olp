@@ -1,3 +1,4 @@
+import { normalizeDecimal } from '#lib/editing/validation.js';
 import { ADMISSION_PRIORITIES } from '#lib/management/enums.js';
 import { keyNetworkError } from './keyNetwork';
 
@@ -25,7 +26,7 @@ export function validateApiKey(value: ApiKeyFormValue): Record<string, string> {
   const errors: Record<string, string> = {};
   const name = value.name.trim();
   if (!name) errors.name = 'Enter a name.';
-  else if (name.length > 100) errors.name = 'Use 100 characters or fewer.';
+  else if ([...name].length > 100) errors.name = 'Use 100 characters or fewer.';
 
   for (const field of ['requestsPerMinute', 'tokensPerMinute', 'maxConcurrency'] as const) {
     const limit = value[field];
@@ -42,7 +43,7 @@ export function validateApiKey(value: ApiKeyFormValue): Record<string, string> {
   }
 
   for (const field of ['dailyCostLimit', 'weeklyCostLimit', 'monthlyCostLimit'] as const) {
-    const limit = value[field]?.trim();
+    const limit = value[field] ? normalizeDecimal(value[field]) : '';
     if (limit && (!/^\d{1,12}(?:\.\d{1,12})?$/.test(limit) || !/[1-9]/.test(limit))) {
       errors[field] = 'Use a positive decimal with at most 12 digits before and after the decimal point.';
     }

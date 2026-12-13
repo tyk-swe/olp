@@ -159,7 +159,7 @@
       pending = undefined;
     }}
   >
-    <form onsubmit={submit}>
+    <form novalidate onsubmit={submit}>
       <IssuerFields
         bind:draft
         existing={Boolean(editing)}

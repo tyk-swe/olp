@@ -115,7 +115,7 @@ func TestSpoolRefusesHandlesAndNamesThatCouldLeaveIt(t *testing.T) {
 		`C:\Users\ada\clip.wav`:  "clip.wav",
 		"/":                      "",
 		"..":                     "",
-		"":                       "",
+		"":                       "upload",
 		"clip\x00.wav":           "",
 		"clip\n.wav":             "",
 		strings.Repeat("a", 256): "",

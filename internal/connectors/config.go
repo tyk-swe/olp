@@ -56,6 +56,7 @@ type Config struct {
 }
 
 var identifier = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`)
+var vertexIdentifier = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._@-]{0,127}$`)
 var cloudIdentifier = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,127}$`)
 var bedrockModel = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:/-]*$`)
 
@@ -69,7 +70,10 @@ func ModelValid(kind Kind, model string) bool {
 	if kind == KindBedrock {
 		return len(model) <= 2048 && bedrockModel.MatchString(model) && !strings.Contains(model, "..")
 	}
-	if kind == KindAzureOpenAI || kind == KindGemini || kind == KindVertexAI {
+	if kind == KindGemini || kind == KindVertexAI {
+		return vertexIdentifier.MatchString(strings.TrimPrefix(model, "models/")) && !strings.HasSuffix(model, ".")
+	}
+	if kind == KindAzureOpenAI {
 		return identifier.MatchString(strings.TrimPrefix(model, "models/")) && !strings.HasSuffix(model, ".")
 	}
 	return model != "" && !strings.ContainsAny(model, "\x00\r\n")

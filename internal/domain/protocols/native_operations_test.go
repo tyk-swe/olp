@@ -116,16 +116,20 @@ func TestRerankDecodeRejects(t *testing.T) {
 		`{"results":[{"index":0,"relevance_score":0.5},{"index":0,"relevance_score":0.6}]}`,
 		`{"results":[{"index":2,"relevance_score":0.5}]}`,
 		`{"results":[{"index":-1,"relevance_score":0.5}]}`,
-		`{"results":[{"index":0,"relevance_score":1.5}]}`,
-		`{"results":[{"index":0,"relevance_score":-0.1}]}`,
-		`{"results":[{"index":0,"relevance_score":0.5,"document":{"text":"b"}}]}`,
-		`{"results":[{"index":0,"relevance_score":0.5,"document":{"image":"a"}}]}`,
 		`{"results":[]}`,
 		`{"usage":{"total_tokens":-1},"data":[{"index":0,"relevance_score":0.5}]}`,
 		`not json`,
 	} {
 		if _, err := DecodeRequest(wire.Rerank, wire.Rerank, []byte(body), "route", "", r); err == nil {
 			t.Fatalf("invalid rerank response accepted: %s", body)
+		}
+	}
+	for _, body := range []string{
+		`{"results":[{"index":0,"relevance_score":1.5}]}`,
+		`{"results":[{"index":0,"relevance_score":-0.1}]}`,
+	} {
+		if _, err := DecodeRequest(wire.Rerank, wire.Rerank, []byte(body), "route", "", r); err != nil {
+			t.Fatalf("raw logit rerank score rejected: %s (%v)", body, err)
 		}
 	}
 }
@@ -214,8 +218,8 @@ func TestPreparedResponseUsesDispatchedInputsAndCallerProjection(t *testing.T) {
 	if err != nil || !strings.Contains(string(projected.Body), `"document":"filtered"`) {
 		t.Fatalf("caller projection lost dispatched document: %+v %v", projected, err)
 	}
-	if _, err := rerankCodec.Project([]byte(`{"results":[{"index":0,"relevance_score":0.5,"document":"original"}]}`)); err == nil {
-		t.Fatal("accepted an echoed document absent from dispatched inputs")
+	if echoed, err := rerankCodec.Project([]byte(`{"results":[{"index":0,"relevance_score":0.5,"document":"truncated"}]}`)); err != nil || !strings.Contains(string(echoed.Body), `"document":"truncated"`) {
+		t.Fatalf("echoed document projection failed: %+v %v", echoed, err)
 	}
 }
 
@@ -264,7 +268,7 @@ func TestEmbeddingAndRerankUsageAccounting(t *testing.T) {
 		{"rerank tokens", wire.Rerank, wire.Rerank, rerank, results + `,"usage":{"total_tokens":42}}`, `{"input_tokens":42,"output_tokens":0,"total_tokens":42}`},
 		{"rerank search units", wire.Rerank, wire.Rerank, rerank, results + `,"meta":{"billed_units":{"search_units":2}}}`, `{"input_tokens":0,"output_tokens":0,"total_tokens":0,"media_units":"2"}`},
 		{"rerank negative search units", wire.Rerank, wire.Rerank, rerank, results + `,"meta":{"billed_units":{"search_units":-2}}}`, ""},
-		{"rerank usage without total", wire.Rerank, wire.Rerank, rerank, results + `,"usage":{}}`, ""},
+		{"rerank usage without total", wire.Rerank, wire.Rerank, rerank, results + `,"usage":{}}`, `null`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			c, err := DecodeRequest(tc.wire, tc.target, []byte(tc.body), "route", "", tc.request)

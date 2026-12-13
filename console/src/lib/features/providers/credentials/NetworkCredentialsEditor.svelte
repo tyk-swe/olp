@@ -1,7 +1,7 @@
 <script lang="ts">
   import Button from '#lib/components/Button.svelte';
   import Advanced from '#lib/components/Advanced.svelte';
-  import InputField from '#lib/components/InputField.svelte';
+  import TextareaField from '#lib/components/TextareaField.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
   import Callout from '#lib/components/Callout.svelte';
   import { confirmAction } from '#lib/components/confirm.js';
@@ -89,13 +89,14 @@
       Store proxy authentication or a matching client certificate and key as a new encrypted version. Public trust roots
       belong in the connection fields.
     </p>
-    <InputField
+    <TextareaField
       label="Network credential JSON (write only)"
-      type="password"
+      hint="Encrypted on save and never returned. Supports multiline PEM certificates and keys."
+      class="mono"
+      rows={6}
       bind:value={secret}
-      autocomplete="new-password"
+      autocomplete="off"
       spellcheck="false"
-      maxlength={65536}
       disabled={editingDisabled}
     />
     <Button class="self-start" onclick={create} disabled={editingDisabled || !secret}>

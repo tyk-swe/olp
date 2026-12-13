@@ -2,7 +2,6 @@ package ingress
 
 import (
 	"bytes"
-	"compress/gzip"
 	"errors"
 	"io"
 	"mime"
@@ -12,6 +11,7 @@ import (
 
 	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
+	"github.com/tyk-swe/olp/internal/platform/httpwire"
 )
 
 type replayedBody struct {
@@ -22,12 +22,15 @@ type replayedBody struct {
 func (replayedBody) Close() error { return nil }
 
 func isJSONContentType(value string) bool {
-	if value == "application/json" || value == "application/json; charset=utf-8" || value == "application/json;charset=utf-8" {
+	if strings.TrimSpace(value) == "" || value == "application/json" || value == "application/json; charset=utf-8" || value == "application/json;charset=utf-8" {
 		return true
 	}
 	mediaType, _, err := mime.ParseMediaType(value)
 	if err != nil {
 		return false
+	}
+	if mediaType == "text/plain" || mediaType == "text/json" {
+		return true
 	}
 	subtype, application := strings.CutPrefix(mediaType, "application/")
 	name, suffix := strings.CutSuffix(subtype, "+json")
@@ -37,7 +40,7 @@ func isJSONContentType(value string) bool {
 // ReadBody bounds both the encoded and decoded body before parsing.
 func (g *Gate) ReadBody(r *http.Request) ([]byte, *fault.Error) {
 	if !isJSONContentType(r.Header.Get("Content-Type")) {
-		return nil, &fault.Error{Status: http.StatusUnsupportedMediaType, Type: "invalid_request_error", Code: "unsupported_media_type", Message: "Use application/json or an application media type ending in +json."}
+		return nil, &fault.Error{Status: http.StatusUnsupportedMediaType, Type: "invalid_request_error", Code: "unsupported_media_type", Message: "Use application/json, text/plain, or an application media type ending in +json."}
 	}
 	if replayed, ok := r.Body.(*replayedBody); ok && replayed.decoded != nil {
 		if int64(len(replayed.decoded)) > g.maxBody {
@@ -49,24 +52,22 @@ func (g *Gate) ReadBody(r *http.Request) ([]byte, *fault.Error) {
 	encoded := &io.LimitedReader{R: r.Body, N: limit + 1}
 	var reader io.Reader = encoded
 	encoding := strings.ToLower(strings.TrimSpace(r.Header.Get("Content-Encoding")))
-	switch encoding {
-	case "", "identity":
-	case "gzip":
-		gz, err := gzip.NewReader(reader)
+	compressed := encoding != "" && encoding != "identity"
+	if compressed {
+		decoder, err := httpwire.OpenDecoder(encoded, encoding, limit)
+		if errors.Is(err, httpwire.ErrEncodingUnsupported) {
+			return nil, &fault.Error{Status: http.StatusUnsupportedMediaType, Type: "invalid_request_error", Code: "unsupported_content_encoding", Message: "Only identity, gzip, deflate, br, and zstd request encodings are supported."}
+		}
 		if encoded.N == 0 {
 			return nil, BodyTooLarge()
 		}
 		if err != nil {
 			return nil, BodyReadError(err)
 		}
-		defer func() { _ = gz.Close() }()
-		reader = io.LimitReader(gz, limit+1)
-	default:
-		return nil, &fault.Error{Status: http.StatusUnsupportedMediaType, Type: "invalid_request_error", Code: "unsupported_content_encoding", Message: "Only identity and gzip request encodings are supported."}
+		defer func() { _ = decoder.Close() }()
+		reader = io.LimitReader(decoder, limit+1)
 	}
-	data, err := readJSONBody(reader, encoding, r.ContentLength, limit)
-	// Check the wire cap even when gzip has decoded a smaller body or reports
-	// truncation after reaching the encoded limit.
+	data, err := readJSONBody(reader, compressed, r.ContentLength, limit)
 	if encoded.N == 0 || int64(len(data)) > limit {
 		return nil, BodyTooLarge()
 	}
@@ -79,8 +80,8 @@ func (g *Gate) ReadBody(r *http.Request) ([]byte, *fault.Error) {
 	return data, nil
 }
 
-func readJSONBody(reader io.Reader, encoding string, length, limit int64) ([]byte, error) {
-	if encoding == "gzip" || length <= 0 || length > min(64<<10, limit) {
+func readJSONBody(reader io.Reader, compressed bool, length, limit int64) ([]byte, error) {
+	if compressed || length <= 0 || length > min(64<<10, limit) {
 		return io.ReadAll(reader)
 	}
 	var body bytes.Buffer

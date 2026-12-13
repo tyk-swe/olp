@@ -42,59 +42,95 @@ export function emptyBehavior(): RouteBehavior {
 export function parseSelectors(text: string): RouteSelector[] | string {
   if (!text.trim()) return [];
   const parsed = parseJson(text);
-  return parsed.ok && Array.isArray(parsed.value) && parsed.value.every(isSelector)
-    ? parsed.value
-    : 'Selectors must be a JSON array of selector objects.';
+  if (!parsed.ok || !Array.isArray(parsed.value)) return 'Selectors must be a JSON array of selector objects.';
+  for (let index = 0; index < parsed.value.length; index += 1) {
+    const problem = selectorProblem(parsed.value[index], index);
+    if (problem) return problem;
+  }
+  return parsed.value.map(normalizeSelector);
 }
 
 function isStringArray(value: unknown): value is string[] {
   return Array.isArray(value) && value.every((item) => typeof item === 'string');
 }
 
-function isSelector(value: unknown): value is RouteSelector {
-  if (
-    !isJsonObject(value) ||
-    typeof value.id !== 'string' ||
-    !isJsonObject(value.when) ||
-    (value.route !== undefined && typeof value.route !== 'string') ||
-    (value.tags !== undefined && !isStringArray(value.tags)) ||
-    Object.keys(value).some((key) => !['id', 'when', 'route', 'tags'].includes(key))
-  )
-    return false;
-  return Object.entries(value.when).every(([key, field]) => {
+function selectorProblem(value: unknown, index: number): string | null {
+  const label = `Selector ${index + 1}`;
+  if (!isJsonObject(value)) return `${label} must be a JSON object.`;
+  if (typeof value.id !== 'string' || !value.id.trim()) return `${label} needs a non-empty string id.`;
+  if (!isJsonObject(value.when)) return `${label} needs a when object.`;
+  if (value.route != null && typeof value.route !== 'string') return `${label} route must be a string.`;
+  if (value.tags != null && !isStringArray(value.tags)) return `${label} tags must be an array of strings.`;
+  const extraKey = Object.keys(value).find((key) => !['id', 'when', 'route', 'tags'].includes(key));
+  if (extraKey) return `${label} has unsupported field "${extraKey}".`;
+  for (const [key, field] of Object.entries(value.when)) {
     switch (key) {
       case 'operations':
       case 'modalities':
       case 'reasoning_effort':
-        return isStringArray(field);
+        if (field !== null && !isStringArray(field)) return `${label} when.${key} must be an array of strings.`;
+        break;
       case 'min_input_tokens':
       case 'max_input_tokens':
       case 'min_output_tokens':
       case 'max_output_tokens':
-        return field === null || Number.isSafeInteger(field);
+        if (field !== null && !Number.isSafeInteger(field)) return `${label} when.${key} must be an integer.`;
+        break;
       case 'streaming':
       case 'tools':
       case 'structured_output':
-        return field === null || typeof field === 'boolean';
+        if (field !== null && typeof field !== 'boolean') return `${label} when.${key} must be a boolean.`;
+        break;
       case 'classifier':
-        return (
-          field === null ||
-          (isJsonObject(field) &&
-            typeof field.route === 'string' &&
-            isStringArray(field.labels) &&
-            Number.isSafeInteger(field.timeout_ms) &&
-            (field.min_score == null || typeof field.min_score === 'number') &&
-            Object.keys(field).every((name) => ['route', 'labels', 'timeout_ms', 'min_score'].includes(name)))
-        );
+        if (
+          field !== null &&
+          (!isJsonObject(field) ||
+            typeof field.route !== 'string' ||
+            !isStringArray(field.labels) ||
+            typeof field.timeout_ms !== 'number' ||
+            !Number.isSafeInteger(field.timeout_ms) ||
+            field.timeout_ms < 1 ||
+            field.timeout_ms > 30000 ||
+            (field.min_score != null &&
+              (typeof field.min_score !== 'number' ||
+                Number.isNaN(field.min_score) ||
+                field.min_score < 0 ||
+                field.min_score > 1)) ||
+            Object.keys(field).some((name) => !['route', 'labels', 'timeout_ms', 'min_score'].includes(name)))
+        )
+          return `${label} when.classifier must specify route, labels, and timeout_ms (1 to 30000).`;
+        break;
       case 'plugin':
-        return (
-          field === null ||
-          (isJsonObject(field) &&
-            typeof field.digest === 'string' &&
-            Object.keys(field).every((name) => name === 'digest'))
-        );
+        if (
+          field !== null &&
+          (!isJsonObject(field) ||
+            typeof field.digest !== 'string' ||
+            Object.keys(field).some((name) => name !== 'digest'))
+        )
+          return `${label} when.plugin must specify digest.`;
+        break;
       default:
-        return false;
+        return `${label} has unsupported condition "${key}".`;
     }
-  });
+  }
+  return null;
+}
+
+function normalizeSelector(value: unknown): RouteSelector {
+  const item = value as Record<string, unknown>;
+  const when = Object.fromEntries(
+    Object.entries(item.when as Record<string, unknown>).flatMap(([key, field]) => {
+      if (field === null) return [];
+      if (key === 'classifier' && isJsonObject(field)) {
+        return [[key, Object.fromEntries(Object.entries(field).filter(([, entry]) => entry !== null))]];
+      }
+      return [[key, field]];
+    })
+  );
+  return {
+    id: item.id as string,
+    when,
+    ...(typeof item.route === 'string' && item.route.trim() ? { route: item.route.trim() } : {}),
+    ...(Array.isArray(item.tags) ? { tags: item.tags } : {})
+  } as RouteSelector;
 }

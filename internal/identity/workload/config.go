@@ -83,7 +83,7 @@ func (c Config) Validate() error {
 		if !ids.ValidOrNil(m.ProjectID) {
 			return bad
 		}
-		if !unique(m.RouteGroups, 0, 64, 100) || !unique(m.Scopes, 1, len(scopes), 32) {
+		if !unique(m.RouteGroups, 0, 64, 128) || !unique(m.Scopes, 1, len(scopes), 32) {
 			return bad
 		}
 		if len(m.RouteGroups) == 0 && (slices.Contains(m.Scopes, "inference") || slices.Contains(m.Scopes, "models_read")) {

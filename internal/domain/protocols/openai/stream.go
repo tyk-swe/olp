@@ -131,6 +131,13 @@ func stream(family, target wire.Format, r io.Reader, maxEventBytes int, route st
 		}
 		return completion, err
 	}
+	if finishErr == nil && emitDoc == nil && emit != nil {
+		if cs, ok := s.(*chatStream); ok && !cs.done {
+			if emitErr := emit([]byte("data: [DONE]\n\n")); emitErr != nil {
+				return completion, emitErr
+			}
+		}
+	}
 	return completion, finishErr
 }
 
@@ -192,13 +199,6 @@ func (s *chatStream) frame(f sse.Frame, doc oif.Document) error {
 			return upstream
 		}
 	}
-	expected := "chat.completion.chunk"
-	if s.legacy {
-		expected = "text_completion"
-	}
-	if kind, ok := wire.FieldString(root, "object"); ok && kind != expected {
-		return &wire.ProtocolError{Detail: "unexpected object " + kind}
-	}
 	if s.c.UpstreamID == "" {
 		if id, ok := wire.FieldString(root, "id"); ok {
 			s.c.UpstreamID = strings.Clone(id)
@@ -209,14 +209,17 @@ func (s *chatStream) frame(f sse.Frame, doc oif.Document) error {
 			s.c.ProviderModel = strings.Clone(model)
 		}
 	}
-	choices, _ := root.Lookup("choices")
-	if choices.Kind() != oif.Array {
-		return &wire.ProtocolError{Detail: "chunk has no choices array"}
-	}
-	choiceCount := choices.Len()
-	for i := range choiceCount {
-		if err := s.choice(choices.Elem(i)); err != nil {
-			return err
+	choices, hasChoices := root.Lookup("choices")
+	choiceCount := 0
+	if hasChoices && choices.Kind() != oif.Null {
+		if choices.Kind() != oif.Array {
+			return &wire.ProtocolError{Detail: "chunk choices is not an array"}
+		}
+		choiceCount = choices.Len()
+		for i := range choiceCount {
+			if err := s.choice(choices.Elem(i)); err != nil {
+				return err
+			}
 		}
 	}
 	usageVal, _ := root.Lookup("usage")
@@ -251,7 +254,7 @@ func (s *chatStream) choice(choice oif.Value) error {
 	}
 	reason, _ := choice.Lookup("finish_reason")
 	finish, hasFinish := reason.Chars()
-	if s.legacy && finish == "" {
+	if finish == "" {
 		hasFinish = false
 	}
 	delta, _ := choice.Lookup("delta")
@@ -259,16 +262,23 @@ func (s *chatStream) choice(choice oif.Value) error {
 		return &wire.ProtocolError{Detail: "delta is not an object"}
 	}
 	value := chatContent(choice, delta, s.legacy)
-	content, hasContent := value.Chars()
-	if s.legacy && value.Kind() != oif.Absent && !hasContent {
-		return &wire.ProtocolError{Detail: "completion text is not a string"}
+	var content string
+	if s.legacy {
+		var hasContent bool
+		content, hasContent = value.Chars()
+		if value.Kind() != oif.Absent && !hasContent {
+			return &wire.ProtocolError{Detail: "completion text is not a string"}
+		}
+	} else {
+		content, _ = wire.ChatContentText(value)
 	}
 	refusalValue, _ := delta.Lookup("refusal")
-	refusal, hasRefusal := refusalValue.Chars()
+	refusal, _ := refusalValue.Chars()
 	reasoning := wire.ChatReasoningText(delta)
 	hasReasoning := reasoning != ""
 	calls, _ := delta.Lookup("tool_calls")
-	if s.finished[index] && (hasFinish || hasContent || hasRefusal || hasReasoning || calls.Kind() == oif.Array) {
+	hasNonEmptyData := hasFinish || content != "" || refusal != "" || hasReasoning || calls.Len() > 0
+	if s.finished[index] && hasNonEmptyData {
 		return &wire.ProtocolError{Detail: fmt.Sprintf("choice %d received data after its finish", index)}
 	}
 	if index == 0 {
@@ -365,6 +375,10 @@ func (s *chatStream) finish() (*wire.Completion, error) {
 		s.c.ToolCalls = append(s.c.ToolCalls, wire.ToolCall{ID: call.id, Name: call.name.String(), Arguments: call.arguments.String()})
 	}
 	if !s.done {
+		if s.checkFinishedChoices() == nil {
+			s.c.UsageComplete = s.c.Usage != nil
+			return &s.c, nil
+		}
 		if s.expected > 1 && s.c.UsageComplete && s.checkFinishedChoices() != nil {
 			s.c.UsageComplete = false
 		}

@@ -49,14 +49,14 @@ it('shows list query failures with retry and renders the empty state after recov
   await eventually(() => expect(target.textContent).toContain('No cloud retrieval bindings are configured.'));
 });
 
-it('validates field mappings and duplicate key grants before calling the API', async () => {
+it('validates field mappings and deduplicates repeated key grants before calling the API', async () => {
   const writes = vi.fn();
   const { target, button, fieldByLabel } = mountBindings(
     routes({
       'GET /api/v1/retrieval-bindings': { items: [], next_cursor: null },
-      'POST /api/v1/retrieval-bindings': (request) => {
-        writes(request);
-        return {};
+      'POST /api/v1/retrieval-bindings': async (request) => {
+        writes(await request.json());
+        return json(bindingFixture, 201);
       }
     })
   );
@@ -80,14 +80,12 @@ it('validates field mappings and duplicate key grants before calling the API', a
 
   expect(writes).not.toHaveBeenCalled();
   expect(reportedError(fieldByLabel('Field mappings (JSON)'))).toBe('Unknown field mapping key "unknown".');
-  expect(reportedError(fieldByLabel('API-key grants'))).toBe('Each API-key grant must appear once.');
 
   setFieldValue(fieldByLabel('Field mappings (JSON)'), '{}');
   submitForm(target);
 
-  expect(writes).not.toHaveBeenCalled();
-  expect(reportedError(fieldByLabel('Field mappings (JSON)'))).toBeUndefined();
-  expect(reportedError(fieldByLabel('API-key grants'))).toBe('Each API-key grant must appear once.');
+  await eventually(() => expect(writes).toHaveBeenCalledOnce());
+  expect(writes.mock.calls[0]?.[0]).toMatchObject({ key_grants: ['00000000-0000-4000-8000-000000000014'] });
 });
 
 it('reports a refused value at the input the server names', async () => {

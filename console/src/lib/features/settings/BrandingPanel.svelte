@@ -71,11 +71,34 @@
     readAction.dismiss();
   }
 
+  function normalizeAccent(raw: string): string | null {
+    const trimmed = raw.trim();
+    if (!trimmed) return '';
+    const hex = trimmed.startsWith('#') ? trimmed.slice(1) : trimmed;
+    if (/^[0-9a-fA-F]{3}$/.test(hex)) {
+      return `#${hex[0]}${hex[0]}${hex[1]}${hex[1]}${hex[2]}${hex[2]}`.toLowerCase();
+    }
+    if (/^[0-9a-fA-F]{6}$/.test(hex)) {
+      return `#${hex}`.toLowerCase();
+    }
+    return null;
+  }
+
   async function save(event: SubmitEvent) {
     event.preventDefault();
     readAction.dismiss();
+    const trimmedName = name.trim();
+    if (!trimmedName || [...trimmedName].length > 100) {
+      saveAction.check(formProblem('Use an installation name of 1–100 characters.'));
+      return;
+    }
+    const normalizedAccent = normalizeAccent(accent);
+    if (normalizedAccent === null) {
+      saveAction.check(formProblem('Enter a 3- or 6-digit hex brand color, or leave it blank for the default.'));
+      return;
+    }
     await saveAction.run(
-      () => updateBranding({ name, logo, accent }, etag),
+      () => updateBranding({ name: trimmedName, logo, accent: normalizedAccent }, etag),
       (updated) => {
         queryClient.setQueryData(brandingKey, updated);
         load(updated);
@@ -100,8 +123,8 @@
   {#if identity.isPending}
     <Skeleton label="Loading installation identity…" rows={3} />
   {:else}
-    <form class="stack" onsubmit={save}>
-      <InputField label="Installation name" maxlength={100} required disabled={!editable} bind:value={name} />
+    <form novalidate class="stack" onsubmit={save}>
+      <InputField label="Installation name" required disabled={!editable} bind:value={name} />
       <div class="form-field">
         <label for="branding-logo">Logo</label>
         <input
@@ -132,8 +155,6 @@
           aria-describedby="branding-color-help"
           bind:value={accent}
           placeholder="Default"
-          pattern={'#[0-9a-fA-F]{6}'}
-          maxlength="7"
           disabled={!editable}
         />
         <Button variant="quiet" small onclick={() => (accent = '')} disabled={!accent || !editable}>

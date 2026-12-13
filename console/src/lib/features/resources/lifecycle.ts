@@ -48,7 +48,7 @@ export class ResourceRequestError extends Error {
 }
 
 export function isGatewayResourceId(kind: string, value: string): boolean {
-  return resourceKindPattern.test(kind) && new RegExp(`^${kind}_[a-f0-9]{32}$`).test(value);
+  return resourceKindPattern.test(kind) && new RegExp(`^${kind}_[a-f0-9]{32}$`, 'i').test(value.trim());
 }
 
 export async function readBoundedResponseBytes(
@@ -149,7 +149,7 @@ export function prepareAgentRequest(request: AgentRequest): Validation<PreparedA
       : '/gemini/v1beta/agents';
     return { ok: true, value: { action: request.action, method: 'GET', path, headers: authHeaders, body: undefined } };
   }
-  const id = request.id ?? '';
+  const id = (request.id ?? '').trim().toLowerCase();
   if (!isGatewayResourceId('agent_resource', id)) return formProblem('Enter a gateway agent resource ID.');
   return {
     ok: true,
@@ -245,19 +245,22 @@ function parseRetrievalBindingFields(raw: string): Validation<RetrievalBindingFi
   const source = parsed.value;
   const unknownKey = Object.keys(source).find((k) => !fieldMappingKeys.has(k));
   if (unknownKey !== undefined) return formProblem(`Unknown field mapping key "${unknownKey}".`);
-  const badString = stringFieldKeys.find((k) => Object.hasOwn(source, k) && typeof source[k] !== 'string');
+  const badString = stringFieldKeys.find(
+    (k) => Object.hasOwn(source, k) && source[k] !== null && typeof source[k] !== 'string'
+  );
   if (badString) return formProblem(`Field mapping "${badString}" must be a string.`);
-  const search = Object.hasOwn(source, 'search') ? source.search : undefined;
+  const rawSearch = Object.hasOwn(source, 'search') && source.search !== null ? source.search : undefined;
   if (
-    search !== undefined &&
-    (!Array.isArray(search) || !search.every((item): item is string => typeof item === 'string'))
+    rawSearch !== undefined &&
+    (!Array.isArray(rawSearch) || !rawSearch.every((item): item is string => typeof item === 'string'))
   )
     return formProblem('Field mapping "search" must be an array of strings.');
-  const metaEntries = Object.hasOwn(source, 'metadata')
-    ? nativeObject(source.metadata)
-      ? Object.entries(source.metadata)
-      : null
-    : undefined;
+  const metaEntries =
+    Object.hasOwn(source, 'metadata') && source.metadata !== null
+      ? nativeObject(source.metadata)
+        ? Object.entries(source.metadata)
+        : null
+      : undefined;
   if (
     metaEntries === null ||
     (metaEntries !== undefined && !metaEntries.every((e): e is [string, string] => typeof e[1] === 'string'))
@@ -271,7 +274,7 @@ function parseRetrievalBindingFields(raw: string): Validation<RetrievalBindingFi
       ...(typeof source.id === 'string' ? { id: source.id } : {}),
       ...(typeof source.title === 'string' ? { title: source.title } : {}),
       ...(typeof source.url === 'string' ? { url: source.url } : {}),
-      ...(search !== undefined ? { search } : {}),
+      ...(rawSearch !== undefined ? { search: rawSearch } : {}),
       ...(metaEntries !== undefined ? { metadata: Object.fromEntries(metaEntries) } : {})
     }
   };
@@ -280,8 +283,7 @@ function parseRetrievalBindingFields(raw: string): Validation<RetrievalBindingFi
 export function buildRetrievalBindingInput(form: RetrievalBindingForm): Validation<RetrievalBindingInput, never> {
   const fields = parseRetrievalBindingFields(form.fields);
   if (!fields.ok) return fields;
-  const keys = form.grants.split(/[\s,]+/).filter(Boolean);
-  if (new Set(keys).size !== keys.length) return formProblem('Each API-key grant must appear once.');
+  const keys = [...new Set(form.grants.split(/[\s,]+/).filter(Boolean))];
   return {
     ok: true,
     value: {

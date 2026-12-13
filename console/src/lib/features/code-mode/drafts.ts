@@ -24,7 +24,7 @@ export type PoolField = 'name' | 'owner' | 'accountIds' | 'keyIds' | `weight:${s
 
 export type BudgetField = 'daily' | 'monthly';
 
-export const MODEL_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,199}$/;
+export const MODEL_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:/@[\]-]{0,199}$/;
 
 export function parseModelTokens(value: string): string[] {
   return value
@@ -65,13 +65,14 @@ export function nativeModels(value: string): Validation<string[], never> {
 }
 
 export function tokenLimit(value: string): Validation<number | null, never> {
-  if (!value.trim()) return { ok: true, value: null };
+  const trimmed = value.trim();
+  if (!trimmed) return { ok: true, value: null };
   const error = wholeNumber(
-    value,
+    trimmed,
     { min: 1 },
     'Token limits must be positive whole numbers no greater than 9007199254740991.'
   );
-  return error ? formProblem(error) : { ok: true, value: Number(value) };
+  return error ? formProblem(error) : { ok: true, value: Number(trimmed) };
 }
 
 export function validateAccount(draft: {

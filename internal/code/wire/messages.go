@@ -148,7 +148,7 @@ func RejectionBody(body []byte) []byte {
 }
 
 func object(data []byte) (oif.Value, bool) {
-	document, err := oif.ParseJSON(data, oif.Limits{MaxBytes: MaxBody})
+	document, err := oif.ParseJSON(data, oif.Limits{MaxBytes: max(MaxBody, len(data)), AllowDuplicateKeys: true})
 	if err != nil || document.Root().Kind() != oif.Object {
 		return oif.Value{}, false
 	}

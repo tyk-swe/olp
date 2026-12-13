@@ -25,8 +25,8 @@ func validateCompletions(r *wire.Request, fields map[string]json.RawMessage) err
 			return err
 		}
 		if name == "logprobs" && len(fields[name]) > 0 && !isNull(fields[name]) {
-			if n, ok := int64Field(fields, name); !ok || n > 5 {
-				return invalid(name, "logprobs must be between 0 and 5.")
+			if _, ok := int64Field(fields, name); !ok {
+				return invalid(name, "logprobs must be a non-negative integer.")
 			}
 		}
 	}
@@ -44,9 +44,11 @@ func validateCompletions(r *wire.Request, fields map[string]json.RawMessage) err
 			return invalid("echo", "echo must be a boolean.")
 		}
 	}
-	// No first-release native profile certifies fill-in-the-middle suffixes.
 	if value, exists := fields["suffix"]; exists && !isNull(value) {
-		return invalid("suffix", "The selected completions contract does not certify suffix.")
+		var s string
+		if json.Unmarshal(value, &s) != nil {
+			return invalid("suffix", "suffix must be a string.")
+		}
 	}
 	if raw, present := fields["stream_options"]; present && !isNull(raw) {
 		options, err := object(raw)
@@ -90,9 +92,6 @@ func DecodeCompletions(body []byte, route string) (*wire.Completion, error) {
 			return nil, e
 		}
 	}
-	if kind, ok := wire.FieldString(root, "object"); ok && kind != "text_completion" {
-		return nil, &wire.ProtocolError{Detail: "unexpected completion object"}
-	}
 	choices, _ := root.Lookup("choices")
 	if choices.Kind() != oif.Array || choices.Len() == 0 {
 		return nil, &wire.ProtocolError{Detail: "completion has no choices"}
@@ -120,9 +119,15 @@ func DecodeCompletions(body []byte, route string) (*wire.Completion, error) {
 		if !hasText || !ok {
 			return nil, &wire.ProtocolError{Detail: "completion text must be a string"}
 		}
-		reason, ok := wire.FieldString(choice, "finish_reason")
-		if !ok || reason == "" {
-			return nil, &wire.ProtocolError{Detail: "completion lacks a terminal finish reason"}
+		reason := ""
+		if reasonVal, present := choice.Lookup("finish_reason"); present && reasonVal.Kind() != oif.Null {
+			var valid bool
+			if reason, valid = reasonVal.Text(); !valid {
+				return nil, &wire.ProtocolError{Detail: "completion finish_reason must be a string"}
+			}
+		}
+		if reason == "" {
+			reason = "stop"
 		}
 		if i == 0 {
 			c.OutputText = text

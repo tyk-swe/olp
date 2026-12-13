@@ -64,6 +64,7 @@ func decodeReasoningLevel(v json.RawMessage, path string, family wire.Format) (s
 	if err := json.Unmarshal(v, &level); err != nil {
 		return "", requestError(path, "Reasoning effort must be a string")
 	}
+	level = strings.ToLower(strings.TrimSpace(level))
 	if !SupportsReasoningLevel(family, level) {
 		return "", reasoningLevelError(path, level)
 	}

@@ -8,6 +8,7 @@
   import { resolve } from '$app/paths';
   import { createRouteDraft, activateRoute, type RouteDraftValidation } from '#lib/features/routes/api.js';
   import { fidelityOptions, type FidelityMode } from './routeFidelity.js';
+  import { validRouteSlug } from '#lib/routeIdentity.js';
   import type { ProviderModelInventory } from '#lib/domain/providers/api.js';
   import { errorMessage, isEtagMismatch } from '#lib/management/http.js';
 
@@ -69,9 +70,16 @@
     busy = true;
     cancelled = false;
     errors = [];
-    const groups = Map.groupBy(chosen, (item) => item.slug);
+    const groups = Map.groupBy(chosen, (item) => item.slug.trim());
     for (const [slug, items] of groups) {
       if (!isCurrent()) break;
+      if (!validRouteSlug(slug)) {
+        errors = [
+          ...errors,
+          `${slug || '(empty)'}: Use 1–128 letters, digits, dots, underscores, colons, @, or hyphens, starting with a letter or digit.`
+        ];
+        continue;
+      }
       if (created.some((item) => item.slug === slug)) continue;
       const operations = [
         ...new Set(items[0].entry.model.capabilities.map((capability) => capability.operation))
@@ -181,12 +189,10 @@
             </span>
           </CheckField>{/each}
       </div>
-      {#if chosen.length}<form onsubmit={create}>
+      {#if chosen.length}<form novalidate onsubmit={create}>
           {#each chosen as item (item.entry.model.id)}<label class="route-name">
               {item.entry.provider_name} · {item.entry.model.upstream_model}<input
                 bind:value={item.slug}
-                pattern="[a-z0-9]+(-[a-z0-9]+)*"
-                maxlength="63"
                 required
                 aria-label="Route name for {item.entry.provider_name} {item.entry.model.upstream_model}"
               />

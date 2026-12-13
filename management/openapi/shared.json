@@ -2706,8 +2706,8 @@
         "additionalProperties": false,
         "properties": {
           "route": {
-            "maxLength": 100,
-            "pattern": "^[a-z0-9][a-z0-9._-]{0,99}$",
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}$",
             "type": "string"
           },
           "on": {
@@ -2730,8 +2730,8 @@
         "description": "Sends the request text to another OLP route and tests the label it returns: a classification route's top label, or a generation route's reply. The call is an accounted request with its own deadline; a failure falls through to the next selector.",
         "properties": {
           "route": {
-            "maxLength": 100,
-            "pattern": "^[a-z0-9][a-z0-9._-]{0,99}$",
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}$",
             "type": "string"
           },
           "labels": {
@@ -2913,8 +2913,8 @@
           },
           "route": {
             "description": "Delegates matching requests to this route instead of choosing tags.",
-            "maxLength": 100,
-            "pattern": "^[a-z0-9][a-z0-9._-]{0,99}$",
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}$",
             "type": "string"
           }
         },
@@ -3172,7 +3172,7 @@
               "string",
               "null"
             ],
-            "pattern": "^[a-z0-9][a-z0-9._-]{0,99}$",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}$",
             "description": "Project limit-template name. Every non-null template dimension is a ceiling; inline limits may only tighten it. Updates propagate at authority refresh. Null detaches the reference."
           }
         }
@@ -3210,8 +3210,8 @@
         "maxProperties": 64,
         "propertyNames": {
           "type": "string",
-          "pattern": "^[a-z0-9][a-z0-9._-]{0,99}$",
-          "maxLength": 100
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}$",
+          "maxLength": 128
         },
         "additionalProperties": {
           "type": "array",
@@ -3219,8 +3219,8 @@
           "uniqueItems": true,
           "items": {
             "type": "string",
-            "pattern": "^[a-z0-9][a-z0-9._-]{0,99}$",
-            "maxLength": 100
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}$",
+            "maxLength": 128
           }
         },
         "description": "Project-local named sets of ordinary or subscription route slugs. Empty groups grant no routes. Unknown slugs may be declared ahead of route creation; project isolation still applies."
@@ -3372,7 +3372,7 @@
         "maxProperties": 64,
         "propertyNames": {
           "type": "string",
-          "pattern": "^[a-z0-9][a-z0-9._-]{0,99}$"
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}$"
         },
         "additionalProperties": {
           "$ref": "#/components/schemas/EndUserLimits"

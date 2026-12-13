@@ -32,7 +32,16 @@
 </script>
 
 {#if section.filters.route || section.filters.key}
-  <form class="filters" onsubmit={onApply}>
+  <form
+    novalidate
+    class="filters"
+    onsubmit={(event) => {
+      filterForm.attempt = filterForm.attempt.trim().toLowerCase();
+      filterForm.binding = filterForm.binding.trim().toLowerCase();
+      filterForm.endUser = filterForm.endUser.trim().toLowerCase();
+      onApply(event);
+    }}
+  >
     <div class="filter-bar">
       {#if section.filters.route}
         <SelectField
@@ -76,7 +85,6 @@
               label="End-user digest"
               bind:value={filterForm.endUser}
               placeholder="64-char hex or unidentified"
-              pattern={'([0-9a-f]{64}|unidentified)'}
             />
           {/if}
         </div>

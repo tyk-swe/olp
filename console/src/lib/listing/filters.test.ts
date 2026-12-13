@@ -13,12 +13,17 @@ import {
 } from './filters';
 
 describe('time filters', () => {
-  it.each(['2024-02-29T23:59', '2000-02-29T00:00', '2025-01-31T12:30:45Z', '2025-01-31T12:30:45.123456789+05:30'])(
-    'accepts a real calendar time %s',
-    (value) => {
-      expect(timeValid(value)).toBe(true);
-    }
-  );
+  it.each([
+    '2024-02-29T23:59',
+    '2000-02-29T00:00',
+    '2025-01-01T12:00Z',
+    '2025-01-01 12:00:00Z',
+    '2025-01-01 12:00',
+    '2025-01-31T12:30:45Z',
+    '2025-01-31T12:30:45.123456789+05:30'
+  ])('accepts a real calendar time %s', (value) => {
+    expect(timeValid(value)).toBe(true);
+  });
 
   it.each([
     '2023-02-29T12:00',
@@ -27,7 +32,6 @@ describe('time filters', () => {
     '2025-04-31T12:00',
     '2025-01-01T24:00',
     '2025-01-01T12:60',
-    '2025-01-01T12:00Z',
     'not-a-time'
   ])('rejects an invalid calendar time %s', (value) => {
     expect(timeValid(value)).toBe(false);
@@ -50,6 +54,7 @@ describe('time filters', () => {
 
     expect(preservedTime(shown, applied)).toBe(applied);
     expect(preservedTime('2025-03-01T15:03:00z')).toBe('2025-03-01T15:03:00Z');
+    expect(preservedTime('2025-03-01 15:03Z')).toBe('2025-03-01T15:03:00Z');
     expect(preservedTime('2025-03-01T15:03')).toBe(new Date('2025-03-01T15:03').toISOString());
     expect(preservedTime('invalid')).toBeUndefined();
     expect(formTimeValue('invalid')).toBe('invalid');

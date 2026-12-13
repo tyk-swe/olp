@@ -55,13 +55,16 @@ func (ref reference) selection(doc oif.Document, family wire.Format) (selection,
 	_, hasRevision := ref.value.Lookup("revision_id")
 	var chosen selection
 	dec := json.NewDecoder(bytes.NewBufferString(ref.value.Raw()))
-	dec.DisallowUnknownFields()
 	if dec.Decode(&chosen) != nil || dec.Decode(new(any)) != io.EOF || chosen.ID == "" || hasLabel == hasRevision || (chosen.Label == "") == (chosen.RevisionID == "") {
 		return selection{}, ref.invalid("Specify a prompt ID, exactly one label or revision ID, and string variables.")
 	}
 	variables, ok := ref.value.Lookup("variables")
+	if !ok || variables.Kind() == oif.Null {
+		chosen.Variables = map[string]string{}
+		return chosen, nil
+	}
 	var raw map[string]json.RawMessage
-	if !ok || json.Unmarshal([]byte(variables.Raw()), &raw) != nil || raw == nil {
+	if json.Unmarshal([]byte(variables.Raw()), &raw) != nil || raw == nil {
 		return selection{}, ref.invalid("Prompt variables must be an object of strings.")
 	}
 	for _, value := range raw {

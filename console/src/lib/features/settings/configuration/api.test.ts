@@ -186,10 +186,15 @@ describe('configuration API', () => {
 });
 
 describe('configuration destination bindings', () => {
-  it.each([{}, codeBindings, { credentials: {} }, { users: {} }, { api_keys: {} }])(
-    'accepts declared string-valued binding maps %j',
-    (value) => expect(isCodeBindings(value)).toBe(true)
-  );
+  it.each([
+    {},
+    codeBindings,
+    { credentials: {} },
+    { credentials: null },
+    { users: {} },
+    { users: null, api_keys: null },
+    { api_keys: {} }
+  ])('accepts declared string-valued binding maps %j', (value) => expect(isCodeBindings(value)).toBe(true));
 
   it.each([
     null,
@@ -199,7 +204,6 @@ describe('configuration destination bindings', () => {
     '',
     'bindings',
     [],
-    { credentials: null },
     { credentials: [] },
     { credentials: 'credential' },
     { users: { owner: 42 } },

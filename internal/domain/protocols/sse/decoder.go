@@ -108,8 +108,7 @@ func (d *Decoder) NextFrame() (Frame, error) {
 	for d.scanner.Scan() {
 		line := d.scanner.Bytes()
 		if !utf8.Valid(line) {
-			d.err = &DecodeError{Detail: "invalid UTF-8 in SSE stream"}
-			return Frame{}, d.err
+			line = bytes.ToValidUTF8(line, []byte("\uFFFD"))
 		}
 		if len(line) == 0 {
 			if hasData || event != nil || id != nil || retry != nil {

@@ -324,11 +324,24 @@ func encodeTransformed(r *wire.Request, encodedWire wire.Format, kind, vendor, m
 // ParameterNames is used by strict routing policies. Delivery fields never
 // become model requirements; nested native extensions remain affirmative facts.
 func ParameterNames(r *wire.Request) []string {
+	switch r.Family.Surface() {
+	case "openai", "anthropic", "gemini":
+	default:
+		doc := r.Document()
+		names := make([]string, 0, len(doc))
+		for k, v := range doc {
+			if k == "model" || k == "stream" || k == "stream_options" || !present(v) {
+				continue
+			}
+			names = append(names, k)
+		}
+		return names
+	}
 	c, err := decodeGeneration(r.Family, r.Document())
 	if err != nil {
 		return []string{"unsupported_semantics"}
 	}
-	names := make([]string, 0, len(c.Parameters)+len(c.Extensions))
+	names := make([]string, 0, len(c.Parameters)+len(c.Extensions)+len(c.Dropped))
 	for k := range c.Parameters {
 		names = append(names, k)
 	}
@@ -350,6 +363,9 @@ func ParameterNames(r *wire.Request) []string {
 		}
 		names = append(names, strings.TrimPrefix(p, "/"))
 	}
+	for _, p := range c.Dropped {
+		names = append(names, strings.TrimPrefix(p, "/"))
+	}
 	return names
 }
 
@@ -357,7 +373,7 @@ func unsupported(path string) error {
 	return requestError(path, fmt.Sprintf("The selected protocol cannot represent %s", path))
 }
 
-var schemaName = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
+var schemaName = regexp.MustCompile(`^[A-Za-z0-9_.:-]{1,128}$`)
 
 func jsonSchemaFormat(v json.RawMessage) (Object, error) {
 	format, e := object(v)
@@ -372,7 +388,10 @@ func jsonSchemaFormat(v json.RawMessage) (Object, error) {
 		if e != nil {
 			return nil, unsupported("response_format")
 		}
-		if !schemaName.MatchString(str(spec["name"])) {
+		name := str(spec["name"])
+		if name == "" {
+			spec["name"] = raw("response")
+		} else if !schemaName.MatchString(name) {
 			return nil, unsupported("response_format name")
 		}
 		if d := spec["description"]; present(d) {
@@ -381,8 +400,11 @@ func jsonSchemaFormat(v json.RawMessage) (Object, error) {
 				return nil, unsupported("response_format description")
 			}
 		}
-		if s := spec["strict"]; present(s) && string(s) != "true" {
-			return nil, unsupported("response_format strict")
+		if s := spec["strict"]; present(s) {
+			var b bool
+			if json.Unmarshal(s, &b) != nil {
+				return nil, unsupported("response_format strict")
+			}
 		}
 		if _, e := object(spec["schema"]); e != nil {
 			return nil, unsupported("response_format schema")

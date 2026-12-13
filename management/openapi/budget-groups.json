@@ -1389,7 +1389,7 @@
               "string",
               "null"
             ],
-            "pattern": "^[a-z0-9][a-z0-9._-]{0,99}$",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}$",
             "description": "Project limit-template name. Every non-null template dimension is a ceiling; inline limits may only tighten it. Updates propagate at authority refresh. Null detaches the reference."
           },
           "requests_per_minute": {
@@ -1513,7 +1513,7 @@
               "string",
               "null"
             ],
-            "pattern": "^[a-z0-9][a-z0-9._-]{0,99}$",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}$",
             "description": "Project limit-template name. Every non-null template dimension is a ceiling; inline limits may only tighten it. Updates propagate at authority refresh. Null detaches the reference."
           },
           "requests_per_minute": {
@@ -1601,7 +1601,7 @@
               "string",
               "null"
             ],
-            "pattern": "^[a-z0-9][a-z0-9._-]{0,99}$",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}$",
             "description": "Project limit-template name. Every non-null template dimension is a ceiling; inline limits may only tighten it. Updates propagate at authority refresh. Null detaches the reference."
           },
           "requests_per_minute": {
@@ -1676,7 +1676,7 @@
           },
           "route": {
             "type": "string",
-            "pattern": "^[a-z0-9][a-z0-9._-]{0,99}$"
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}$"
           },
           "end_user_digest": {
             "type": "string",

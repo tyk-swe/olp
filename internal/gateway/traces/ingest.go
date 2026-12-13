@@ -1,7 +1,6 @@
 package traces
 
 import (
-	"compress/gzip"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -23,6 +22,7 @@ import (
 	"github.com/tyk-swe/olp/internal/identity/consumer"
 	"github.com/tyk-swe/olp/internal/limits"
 	"github.com/tyk-swe/olp/internal/limits/admission"
+	"github.com/tyk-swe/olp/internal/platform/httpwire"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
 	collector "go.opentelemetry.io/proto/otlp/collector/trace/v1"
 	commonpb "go.opentelemetry.io/proto/otlp/common/v1"
@@ -36,8 +36,8 @@ import (
 const protobufType = "application/x-protobuf"
 const jsonType = "application/json"
 
-const traceBodyLimit = 1 << 20
-const traceSpanLimit = 256
+const traceBodyLimit = 4 << 20
+const traceSpanLimit = 2048
 const traceAttributeLimit = 32
 
 type Store struct {
@@ -106,6 +106,9 @@ func (i *Ingester) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 func (i *Ingester) ingest(r *http.Request, contentType string) (int, string) {
 	token, _ := consumer.Bearer(r.Header.Get("Authorization"))
+	if token == "" {
+		token = strings.TrimSpace(r.Header.Get("X-Api-Key"))
+	}
 	authority, failure := consumer.Authenticate(i.keys, r, token, "traces_write", i.trusted, time.Now())
 	if failure != nil {
 		return failure.Status, failure.Message
@@ -139,7 +142,7 @@ func (i *Ingester) ingest(r *http.Request, contentType string) (int, string) {
 	spans := traceSpans(request)
 	if len(spans) > traceSpanLimit {
 		i.metrics.countSpans("rejected", int64(len(spans)))
-		return http.StatusBadRequest, "Trace batches are limited to 256 spans."
+		return http.StatusBadRequest, "Trace batches are limited to 2048 spans."
 	}
 	for _, span := range spans {
 		if !validTraceSpan(span) {
@@ -207,30 +210,18 @@ func decodeTraceBatch(body []byte, contentType string) (*collector.ExportTraceSe
 }
 
 func readTraceBody(body io.Reader, encoding string) ([]byte, int) {
-	switch strings.ToLower(strings.TrimSpace(encoding)) {
-	case "", "identity":
-		return readTraceBytes(body)
-	case "gzip":
-		reader, err := gzip.NewReader(body)
-		if err != nil {
-			return nil, http.StatusBadRequest
-		}
-		defer func() { _ = reader.Close() }()
-		return readTraceBytes(reader)
-	default:
-		return nil, http.StatusUnsupportedMediaType
+	data, err := httpwire.Decode(body, encoding, traceBodyLimit)
+	if err == nil {
+		return data, 0
 	}
-}
-
-func readTraceBytes(reader io.Reader) ([]byte, int) {
-	body, err := io.ReadAll(io.LimitReader(reader, traceBodyLimit+1))
-	if err != nil {
+	switch {
+	case errors.Is(err, httpwire.ErrEncodingUnsupported):
+		return nil, http.StatusUnsupportedMediaType
+	case errors.Is(err, httpwire.ErrBodyTooLarge):
+		return nil, http.StatusRequestEntityTooLarge
+	default:
 		return nil, http.StatusBadRequest
 	}
-	if len(body) > traceBodyLimit {
-		return nil, http.StatusRequestEntityTooLarge
-	}
-	return body, 0
 }
 
 func (d *Store) reserve(ctx context.Context, authority keyauthority.Authority) ([]*admission.Lease, error) {

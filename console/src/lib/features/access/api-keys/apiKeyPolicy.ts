@@ -12,7 +12,7 @@ import { validateApiKey } from './keyValidation';
 import { policyForm, policyInput, policyError, type PolicyForm } from '../end-users/policy';
 import type { CreateApiKeyInput, UpdateApiKeyInput } from '#lib/features/access/api-keys/api.js';
 import { INCOMPLETE_DATE_TIME } from '#lib/editing/dateInput.js';
-import { wholeNumber } from '#lib/editing/validation.js';
+import { normalizeDecimal, wholeNumber } from '#lib/editing/validation.js';
 import type { ApiKey } from '#lib/domain/api-keys/api.js';
 import { dateTimeLocalValue } from '#lib/format.js';
 import type { components } from '#lib/management/schema.js';
@@ -99,11 +99,12 @@ export function createApiKeyFormState(editing: ApiKey | null = null): ApiKeyForm
 }
 
 function optionalWholeNumber(value: string): number | null {
-  return value ? Number(value) : null;
+  const trimmed = value.trim();
+  return trimmed ? Number(trimmed) : null;
 }
 
 function optionalDecimal(value: string): string | null {
-  return value.trim() || null;
+  return normalizeDecimal(value) || null;
 }
 
 /**
@@ -171,7 +172,10 @@ export function compileApiKeyPolicy(
 ): ApiKeyPolicyResult {
   const editing = context.kind === 'update' ? context.key : null;
   const project = editing ? editing.project_id : form.projectId || null;
-  const numericValue = (raw: string): number | undefined => (raw ? Number(raw) : undefined);
+  const numericValue = (raw: string): number | undefined => {
+    const trimmed = raw.trim();
+    return trimmed ? Number(trimmed) : undefined;
+  };
   const validated = validateApiKey({
     name: form.name,
     allowedCIDRs: form.allowedCIDRs,
@@ -188,7 +192,7 @@ export function compileApiKeyPolicy(
   });
   const numericErrors = Object.fromEntries(
     (['requestsPerMinute', 'tokensPerMinute', 'maxConcurrency'] as const)
-      .filter((field) => form[field] && !Number.isSafeInteger(Number(form[field])))
+      .filter((field) => form[field].trim() && !Number.isSafeInteger(Number(form[field].trim())))
       .map((field) => [field, 'Use a positive whole number.'])
   );
   const errors = { ...validated, ...numericErrors, ...(incompleteExpiry ? { expiresAt: INCOMPLETE_DATE_TIME } : {}) };
@@ -199,9 +203,10 @@ export function compileApiKeyPolicy(
         'Rotation interval must be a whole number of days from 1 to 3650.'
       )
     : undefined;
+  const limitTemplate = form.limitTemplate.trim();
   const formError = rotationError
     ? rotationError
-    : form.limitTemplate && (!project || !validRouteSlug(form.limitTemplate.trim()))
+    : limitTemplate && (!project || !validRouteSlug(limitTemplate))
       ? 'Choose a project and a valid limit template name.'
       : form.endUserPolicy.enabled && !form.endUserSource
         ? 'Choose an identifier source before enabling end-user limits.'

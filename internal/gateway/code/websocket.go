@@ -159,10 +159,6 @@ func (f *Forwarder) prepareCodeWebSocket(r *http.Request, release *release.Relea
 
 func (f *Forwarder) codeWebSocket(w http.ResponseWriter, r *http.Request, release *release.Release, route code.Route, authority keyauthority.Authority, inbound codeIngress) {
 	reject := func(err error) { f.codeRefuse(w, r, route, authority.ID, authority.EndUserDigest, err) }
-	if r.Header.Get("Sec-Websocket-Protocol") != "" {
-		reject(code.Refuse(400, "code_protocol_unsupported"))
-		return
-	}
 	handshake, err := f.prepareCodeWebSocket(r, release, route, authority, inbound)
 	if err != nil {
 		reject(err)
@@ -329,7 +325,7 @@ func (l *codeWSLoop) handleClient(ctx context.Context, message codeMessage, open
 		codeClosePeer(l.upstream, message.err)
 		return nil, false
 	}
-	if message.kind != websocket.MessageText {
+	if message.kind != websocket.MessageText && message.kind != websocket.MessageBinary {
 		l.refuse(ctx, code.Refuse(400, "code_operation_unsupported"))
 		return nil, false
 	}

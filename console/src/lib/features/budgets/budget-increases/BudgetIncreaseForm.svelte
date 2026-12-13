@@ -42,7 +42,7 @@
   ]);
 </script>
 
-<form class="stack" onsubmit={onSubmit}>
+<form novalidate class="stack" onsubmit={onSubmit}>
   <fieldset disabled={busy || submitted !== null}>
     <div class="form-grid">
       <SelectField label="Budget boundary" error={errors.kind} options={targets} bind:value={draft.kind} />
@@ -74,7 +74,6 @@
           error={errors.digest}
           hint="Use the digest from end-user lookup, never a raw identifier."
           required
-          pattern={'[0-9a-f]{64}'}
           bind:value={draft.digest}
         />{/if}
       {#if draft.kind === 'attribution'}<InputField label="Attribution label" required bind:value={draft.label} />
@@ -88,7 +87,7 @@
         type="datetime-local"
         bind:value={draft.expires}
       />
-      <InputField label="Reason" error={errors.reason} bind:value={draft.reason} required maxlength={256} />
+      <InputField label="Reason" error={errors.reason} bind:value={draft.reason} required />
     </div>
   </fieldset>
   {#if submitted}<p class="section-help">

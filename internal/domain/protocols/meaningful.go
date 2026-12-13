@@ -34,7 +34,7 @@ func MeaningfulFrame(family wire.Format, frame []byte) bool {
 		if len(data) == 0 || data[0] != '{' {
 			continue
 		}
-		doc, err := p.ParseBytesView(data, oif.Limits{}, false)
+		doc, err := p.ParseBytesView(data, oif.Limits{AllowDuplicateKeys: true}, false)
 		if err != nil || doc.Root().Kind() != oif.Object {
 			continue
 		}

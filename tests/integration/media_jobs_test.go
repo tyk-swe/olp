@@ -610,7 +610,7 @@ func TestVideoJobsHideProviderIdentifiersPageNewestFirstIsolateKeysAndKeepOrForg
 		code            string
 	}{
 		{"a creation without a prompt", "owner", "/v1/videos", []string{"model", slug, "seconds", "4"}, 400, "invalid_request"},
-		{"a creation of an unsupported length", "owner", "/v1/videos", []string{"model", slug, "prompt", "a cat", "seconds", "5"}, 400, "invalid_request"},
+		{"a creation of an unsupported length", "owner", "/v1/videos", []string{"model", slug, "prompt", "a cat", "seconds", "61"}, 400, "invalid_request"},
 		{"a creation on an unknown route", "owner", "/v1/videos", []string{"model", "elsewhere", "prompt", "a cat"}, 404, "route_not_found"},
 	} {
 		unasked(refusal.name, refusal.key, http.MethodPost, refusal.path, refusal.fields, refusal.status, refusal.code)

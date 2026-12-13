@@ -64,16 +64,9 @@ export function readSavedFilters(storage: Storage, session: string, scope: Filte
     if (!Array.isArray(value)) return [];
     const names = new Set<string>();
     return value.slice(0, 20).flatMap((entry) => {
-      if (
-        !entry ||
-        typeof entry.name !== 'string' ||
-        typeof entry.search !== 'string' ||
-        !entry.name.trim() ||
-        entry.name.length > 60 ||
-        entry.search.length > 4096
-      )
-        return [];
+      if (!entry || typeof entry.name !== 'string' || typeof entry.search !== 'string') return [];
       const name = entry.name.trim();
+      if (!name || [...name].length > 60 || entry.search.length > 4096) return [];
       if (names.has(name)) return [];
       names.add(name);
       return [{ name, search: filterSearch(scope, entry.search) }];
@@ -86,9 +79,10 @@ export function readSavedFilters(storage: Storage, session: string, scope: Filte
 export function saveFilters(storage: Storage, session: string, scope: FilterScope, filters: SavedFilter[]) {
   if (filters.length > 20) throw new Error('Keep at most 20 saved views per page.');
   const normalized = filters.map(({ name, search }) => {
-    if (!name.trim() || name.length > 60 || search.length > 4096)
+    const trimmed = name.trim();
+    if (!trimmed || [...trimmed].length > 60 || search.length > 4096)
       throw new Error('Use a view name of 1–60 characters and a bounded filter query.');
-    return { name: name.trim(), search: filterSearch(scope, search) };
+    return { name: trimmed, search: filterSearch(scope, search) };
   });
   storage.setItem(key(session, scope), JSON.stringify(normalized));
 }

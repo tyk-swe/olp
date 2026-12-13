@@ -21,7 +21,7 @@ type BedrockObservation struct {
 
 func ObserveBedrockEvent(message *eventstream.Message, limit int) (BedrockObservation, error) {
 	observation := BedrockObservation{Kind: bedrockHeader(*message, ":event-type")}
-	source, err := oif.ParseJSON(message.Payload, oif.Limits{MaxBytes: limit})
+	source, err := oif.ParseJSON(message.Payload, oif.Limits{MaxBytes: limit, AllowDuplicateKeys: true})
 	if err != nil || source.Root().Kind() != oif.Object {
 		return observation, protocolError("invalid native Bedrock event")
 	}
@@ -48,7 +48,7 @@ func ObserveBedrockEvent(message *eventstream.Message, limit int) (BedrockObserv
 		if err != nil {
 			return observation, protocolError("invalid native Bedrock chunk encoding")
 		}
-		native, err := oif.ParseJSON(decoded, oif.Limits{MaxBytes: limit})
+		native, err := oif.ParseJSON(decoded, oif.Limits{MaxBytes: limit, AllowDuplicateKeys: true})
 		if err != nil || native.Root().Kind() != oif.Object {
 			return observation, protocolError("invalid native Bedrock chunk document")
 		}

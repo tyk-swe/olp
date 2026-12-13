@@ -77,4 +77,27 @@ describe('provider configuration draft', () => {
     saved.set(['profile_revision'], undefined);
     expect(saved.issue).toBe('Configuration requires a provider profile and revision.');
   });
+
+  it('tolerates null optional option fields in copy-pasted JSON and omits them on save', () => {
+    const configuration = draft();
+    configuration.source = JSON.stringify({
+      kind: 'openai_compatible',
+      auth_mode: 'none',
+      profile_id: 'compatible-chat',
+      profile_revision: '1',
+      options: {
+        limits: null,
+        network: null,
+        credential_headers: null,
+        models: null,
+        semantic_headers: null,
+        operation_defaults: null,
+        plugin_options: null,
+        shared_token_quotas: null
+      }
+    });
+    expect(configuration.issue).toBeNull();
+    expect(configuration.fieldsAvailable).toBe(true);
+    expect(configuration.configuration().options).toEqual({ limits: null });
+  });
 });

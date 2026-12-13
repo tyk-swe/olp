@@ -10,35 +10,32 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/vendors"
 )
 
-func omitUnsupportedDefaults(family wire.Format, shape vendors.RequestShape, fields Object) Object {
-	neutral := func(name string) bool { return neutralOpenAIControl(family, name, fields[name]) }
-	if !slices.ContainsFunc(shape.Unsupported, neutral) {
+func omitUnsupportedFields(shape vendors.RequestShape, fields Object) Object {
+	if len(shape.Unsupported) == 0 {
+		return fields
+	}
+	hasUnsupported := slices.ContainsFunc(shape.Unsupported, func(name string) bool {
+		_, exists := fields[name]
+		return exists
+	})
+	if !hasUnsupported {
 		return fields
 	}
 	filtered := maps.Clone(fields)
 	for _, name := range shape.Unsupported {
-		if neutral(name) {
-			delete(filtered, name)
-		}
+		delete(filtered, name)
 	}
 	return filtered
 }
 
 func validateProfile(vendor string, family wire.Format, f Object) error {
-	return validateProfileWith(vendor, family, func(field string) bool {
-		return present(f[field])
-	}, func() bool {
+	return validateProfileWith(vendor, family, func() bool {
 		return textInput(f["input"])
 	})
 }
 
 func validateProfileValue(vendor string, family wire.Format, root oif.Value, defaults Object) error {
-	return validateProfileWith(vendor, family, func(field string) bool {
-		if value, ok := root.Lookup(field); ok {
-			return wire.Present(value)
-		}
-		return present(defaults[field])
-	}, func() bool {
+	return validateProfileWith(vendor, family, func() bool {
 		if input, ok := root.Lookup("input"); ok {
 			return textInputValue(input)
 		}
@@ -46,17 +43,9 @@ func validateProfileValue(vendor string, family wire.Format, root oif.Value, def
 	})
 }
 
-func validateProfileWith(vendor string, family wire.Format, hasField func(string) bool, checkTextInput func() bool) error {
+func validateProfileWith(vendor string, family wire.Format, checkTextInput func() bool) error {
 	operation := family.Operation()
-	if !vendors.Serves(vendor, operation) {
-		return requestError("operation", "Operation is outside the configured vendor contract")
-	}
 	name, shape, _ := vendors.Shape(vendor, operation)
-	for _, field := range shape.Unsupported {
-		if hasField(field) {
-			return requestError(field, name+" cannot represent "+field)
-		}
-	}
 	if shape.TextInput && !checkTextInput() {
 		return requestError("input", name+" requires text input")
 	}

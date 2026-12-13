@@ -131,7 +131,7 @@ func TestMediaRefusalInferenceCapacity(t *testing.T) {
 		errorCode                             string
 		family                                wire.Format
 	}{
-		{"JSON read", http.MethodPost, "/v1/images/generations", "text/plain", "{", http.StatusUnsupportedMediaType, http.StatusUnsupportedMediaType, "unsupported_media_type", wire.ImageGeneration},
+		{"JSON read", http.MethodPost, "/v1/images/generations", "application/octet-stream", "{", http.StatusUnsupportedMediaType, http.StatusUnsupportedMediaType, "unsupported_media_type", wire.ImageGeneration},
 		{"JSON decode", http.MethodPost, "/v1/images/generations", "application/json", "{", http.StatusBadRequest, http.StatusUnsupportedMediaType, "", wire.ImageGeneration},
 		{"multipart parse", http.MethodPost, "/v1/images/edits", "multipart/form-data", "", http.StatusBadRequest, http.StatusUnsupportedMediaType, "", wire.ImageEdit},
 		{"multipart decode", http.MethodPost, "/v1/images/edits", formType, emptyForm, http.StatusBadRequest, http.StatusUnsupportedMediaType, "", wire.ImageEdit},
@@ -143,6 +143,7 @@ func TestMediaRefusalInferenceCapacity(t *testing.T) {
 			probe := func(want int) {
 				t.Helper()
 				req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/v1/images/generations", nil)
+				req.Header.Set("Content-Type", "application/octet-stream")
 				req.Header.Set("Authorization", "Bearer "+fullKey)
 				resp := mediaReadDeadlineWriter{httptest.NewRecorder()}
 				mux.ServeHTTP(resp, req)

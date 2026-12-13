@@ -25,7 +25,7 @@ func (s *Admission) BeginRelease(w http.ResponseWriter, r *http.Request) *releas
 	return s.begin(w, r).base.release
 }
 
-var requestIDPattern = regexp.MustCompile(`^[A-Za-z0-9._-]{1,128}$`)
+var requestIDPattern = regexp.MustCompile(`^[A-Za-z0-9._:/-]{1,256}$`)
 
 type Identity struct {
 	family                      wire.Format

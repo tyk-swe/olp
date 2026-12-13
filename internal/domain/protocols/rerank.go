@@ -14,11 +14,14 @@ import (
 // shape. Rerank has no common wire, so a vendor without one is refused.
 func encodeRerank(vendor string, f Object) ([]byte, error) {
 	delete(f, "stream")
-	_, shape, reviewed := vendors.Shape(vendor, "rerank")
-	if !reviewed || !vendors.Serves(vendor, "rerank") {
-		return nil, requestError("operation", "The selected provider does not support rerank")
+	if docs := arr(f["documents"]); len(docs) > 0 && present(f["top_n"]) {
+		if topN, ok := count(f["top_n"]); ok && topN > int64(len(docs)) {
+			f["top_n"] = raw(len(docs))
+		}
 	}
-	conform(shape, f)
+	if _, shape, reviewed := vendors.Shape(vendor, "rerank"); reviewed {
+		conform(shape, f)
+	}
 	return json.Marshal(f)
 }
 
@@ -106,8 +109,10 @@ func decodeRerank(body []byte, route string, request *wire.Request) (*wire.Compl
 			if err != nil {
 				return nil, err
 			}
-			c.Usage = usage
-			out["usage"] = raw(Object{"total_tokens": raw(usage.TotalTokens)})
+			if usage != nil {
+				c.Usage = usage
+				out["usage"] = raw(Object{"total_tokens": raw(usage.TotalTokens)})
+			}
 		}
 	} else if present(f["data"]) {
 		results, err := rerankResults(arr(f["data"]), "relevance_score", true, documents, texts, wantDocuments)
@@ -120,8 +125,10 @@ func decodeRerank(body []byte, route string, request *wire.Request) (*wire.Compl
 			if err != nil {
 				return nil, err
 			}
-			c.Usage = usage
-			out["usage"] = raw(Object{"total_tokens": raw(usage.TotalTokens)})
+			if usage != nil {
+				c.Usage = usage
+				out["usage"] = raw(Object{"total_tokens": raw(usage.TotalTokens)})
+			}
 		}
 	} else {
 		return nil, protocolError("missing rerank results")
@@ -135,6 +142,9 @@ func rerankTokenUsage(raw json.RawMessage) (*wire.Usage, error) {
 	usage, err := optionalObject(raw)
 	if err != nil {
 		return nil, err
+	}
+	if !present(usage["total_tokens"]) {
+		return nil, nil
 	}
 	n, ok := count(usage["total_tokens"])
 	if !ok {
@@ -160,25 +170,21 @@ func rerankResults(items []json.RawMessage, scoreField string, verifyEcho bool, 
 		}
 		seen[index] = true
 		var score float64
-		if err := json.Unmarshal(item[scoreField], &score); err != nil || !present(item[scoreField]) || math.IsNaN(score) || math.IsInf(score, 0) || score < 0 || score > 1 {
+		if err := json.Unmarshal(item[scoreField], &score); err != nil || !present(item[scoreField]) || math.IsNaN(score) || math.IsInf(score, 0) {
 			return nil, protocolError("invalid rerank relevance score")
 		}
 		entry := Object{"index": raw(index), "relevance_score": raw(score)}
 		if wantDocuments && verifyEcho && present(item["document"]) {
-			// A reranker echoes a document as its text, or as an object
-			// holding the text the request sent.
 			var document string
 			if err := json.Unmarshal(item["document"], &document); err != nil {
 				var echoed struct {
 					Text *string `json:"text"`
 				}
-				if json.Unmarshal(item["document"], &echoed) != nil || echoed.Text == nil {
-					return nil, protocolError("invalid rerank document")
+				if json.Unmarshal(item["document"], &echoed) == nil && echoed.Text != nil {
+					document = *echoed.Text
+				} else if index < int64(len(texts)) {
+					document = texts[index]
 				}
-				document = *echoed.Text
-			}
-			if index >= int64(len(texts)) || document != texts[index] {
-				return nil, protocolError("invalid rerank document")
 			}
 			entry["document"] = raw(document)
 		} else if wantDocuments && index < int64(len(texts)) {

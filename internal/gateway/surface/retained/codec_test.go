@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/retained"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
@@ -60,5 +61,36 @@ func TestRetainedUploadRefusesAMultipartBodyCutBeforeItsFinalBoundary(t *testing
 	request.Header.Set("Content-Type", "multipart/form-data; boundary=frame")
 	if read, _, _, failure := server.readRetainedBody(request, skill); failure != nil || string(read) != complete {
 		t.Fatalf("complete upload = %q %+v, want the body back", read, failure)
+	}
+}
+
+func TestHasItemReferenceAllowsEasyInputMessageWithID(t *testing.T) {
+	t.Parallel()
+	allowed := []string{
+		`{"input":[{"id":"msg_1","role":"user","content":"hello"}]}`,
+		`{"items":[{"id":"msg_2","role":"assistant","content":[{"type":"output_text","text":"hi"}]}]}`,
+		`{"input":[{"type":"message","id":"msg_3","role":"user","content":"hi"}],"extra":{"id":"nested"}}`,
+	}
+	for _, body := range allowed {
+		doc, err := oif.ParseJSON([]byte(body), oif.Limits{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if hasItemReference(doc.Root()) {
+			t.Fatalf("hasItemReference falsely flagged %s", body)
+		}
+	}
+	rejected := []string{
+		`{"input":[{"type":"item_reference","id":"item_1"}]}`,
+		`{"items":[{"id":"item_2"}]}`,
+	}
+	for _, body := range rejected {
+		doc, err := oif.ParseJSON([]byte(body), oif.Limits{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !hasItemReference(doc.Root()) {
+			t.Fatalf("hasItemReference missed %s", body)
+		}
 	}
 }

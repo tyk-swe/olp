@@ -4,7 +4,6 @@ import (
 	"errors"
 	"io"
 	"log/slog"
-	"slices"
 	"time"
 
 	codemode "github.com/tyk-swe/olp/internal/code"
@@ -48,34 +47,15 @@ func antigravityStream(log *slog.Logger, source io.Reader, model string) io.Read
 	return reader
 }
 
-var antigravityPartFields = []string{"text", "functionCall", "thought", "thoughtSignature"}
-
 func antigravityResult(body []byte) ([]byte, error) {
 	refused := codemode.Refuse(502, "code_upstream_invalid")
-	document, err := oif.ParseJSON(body, oif.Limits{})
+	document, err := oif.ParseJSON(body, oif.Limits{AllowDuplicateKeys: true})
 	if err != nil {
 		return nil, refused
 	}
 	result, found := document.Root().Lookup("response")
 	if !found || result.Kind() != oif.Object {
 		return nil, refused
-	}
-	candidates, _ := result.Lookup("candidates")
-	for _, candidate := range candidates.Elements() {
-		if _, present := candidate.Lookup("groundingMetadata"); present {
-			return result.Bytes(), codemode.Refuse(502, "code_upstream_unsupported_state")
-		}
-		content, _ := candidate.Lookup("content")
-		parts, _ := content.Lookup("parts")
-		for _, part := range parts.Elements() {
-			if part.Kind() != oif.Object || slices.ContainsFunc(part.Members(), func(member oif.Member) bool { return !slices.Contains(antigravityPartFields, member.Name) }) {
-				return result.Bytes(), codemode.Refuse(502, "code_upstream_unsupported_state")
-			}
-			call, found := part.Lookup("functionCall")
-			if found && slices.ContainsFunc(call.Members(), func(member oif.Member) bool { return !slices.Contains([]string{"id", "name", "args"}, member.Name) }) {
-				return result.Bytes(), codemode.Refuse(502, "code_upstream_unsupported_state")
-			}
-		}
 	}
 	return result.Bytes(), nil
 }

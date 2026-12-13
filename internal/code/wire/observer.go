@@ -29,7 +29,7 @@ func ClassifyChat(body []byte, headers http.Header) (code.Request, error) {
 
 func classify(body []byte, headers http.Header, operation string, caps ...string) (code.Request, error) {
 	var request code.Request
-	document, err := oif.ParseJSON(body, oif.Limits{MaxBytes: MaxBody})
+	document, err := oif.ParseJSON(body, oif.Limits{MaxBytes: max(MaxBody, len(body))})
 	if err != nil || document.Root().Kind() != oif.Object {
 		return request, code.Refuse(400, "code_body_invalid")
 	}

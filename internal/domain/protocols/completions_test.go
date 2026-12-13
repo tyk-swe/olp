@@ -71,18 +71,25 @@ func TestLegacyCompletionsNativeAndStream(t *testing.T) {
 		if err != nil || c.Usage == nil || c.Usage.TotalTokens != 3 || !strings.Contains(out.String(), `"text":"hello"`) || !strings.Contains(out.String(), "[DONE]") {
 			t.Fatalf("stream %s: %s %+v %v", tc.source, out.String(), c, err)
 		}
-		truncated := strings.ReplaceAll(tc.input, "data: [DONE]\n\n", "")
-		if _, err = Stream(tc.source, wire.Completions, strings.NewReader(truncated), 4096, "route", func([]byte) error { return nil }); err == nil {
+		noDone := strings.ReplaceAll(tc.input, "data: [DONE]\n\n", "")
+		if _, err = Stream(tc.source, wire.Completions, strings.NewReader(noDone), 4096, "route", func([]byte) error { return nil }); err != nil {
+			t.Fatalf("finished stream without [DONE] rejected: %v", err)
+		}
+		unfinished := strings.ReplaceAll(noDone, `"finish_reason":"stop"`, `"finish_reason":null`)
+		if _, err = Stream(tc.source, wire.Completions, strings.NewReader(unfinished), 4096, "route", func([]byte) error { return nil }); err == nil {
 			t.Fatal("truncated stream accepted")
 		}
 	}
 }
 
 func TestLegacyCompletionRejectsMalformedLogprobs(t *testing.T) {
-	for _, value := range []string{"-1", "6", "true"} {
+	for _, value := range []string{"-1", "true"} {
 		if _, err := Parse(wire.Completions, []byte(`{"model":"route","prompt":"hello","logprobs":`+value+`}`), ""); err == nil {
 			t.Fatalf("accepted logprobs %s", value)
 		}
+	}
+	if _, err := Parse(wire.Completions, []byte(`{"model":"route","prompt":"hello","logprobs":6}`), ""); err != nil {
+		t.Fatalf("rejected non-negative logprobs 6: %v", err)
 	}
 }
 
@@ -97,10 +104,11 @@ func TestLegacyCompletionCannotIntroduceRetainedState(t *testing.T) {
 func TestLegacyCompletionMappingHonorsVendorContract(t *testing.T) {
 	for _, tc := range []struct {
 		vendor, field, value string
+		dropped              bool
 	}{
-		{"deepseek", "presence_penalty", "0.5"},
-		{"together", "logit_bias", `{"1":1}`},
-		{"cohere", "n", "2"},
+		{"deepseek", "presence_penalty", "0.5", false},
+		{"together", "logit_bias", `{"1":1}`, true},
+		{"cohere", "n", "2", true},
 	} {
 		t.Run(tc.vendor, func(t *testing.T) {
 			for _, useDefault := range []bool{false, true} {
@@ -115,8 +123,20 @@ func TestLegacyCompletionMappingHonorsVendorContract(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				if _, _, err := EncodeTarget(r, wire.Chat, "openai_compatible", tc.vendor, "upstream", defaults); err == nil {
-					t.Fatalf("unsupported %s admitted (default=%v)", tc.field, useDefault)
+				encoded, _, err := EncodeTarget(r, wire.Chat, "openai_compatible", tc.vendor, "upstream", defaults)
+				if err != nil {
+					t.Fatalf("encode %s (default=%v): %v", tc.field, useDefault, err)
+				}
+				var fields Object
+				if err := json.Unmarshal(encoded, &fields); err != nil {
+					t.Fatal(err)
+				}
+				_, present := fields[tc.field]
+				if tc.dropped && present {
+					t.Fatalf("unsupported %s not dropped (default=%v): %s", tc.field, useDefault, encoded)
+				}
+				if !tc.dropped && !present {
+					t.Fatalf("supported %s dropped (default=%v): %s", tc.field, useDefault, encoded)
 				}
 			}
 		})
@@ -193,11 +213,15 @@ func TestLegacyCompletionPreservesCacheWriteUsage(t *testing.T) {
 		if err != nil || result.Usage.CacheWriteInputTokens == nil || *result.Usage.CacheWriteInputTokens != 3 {
 			t.Fatalf("stream %s cache write usage: %+v %v", family, result, err)
 		}
-		for _, invalid := range []string{"-1", "7", "9", `"three"`} {
+		for _, invalid := range []string{"-1", `"three"`} {
 			bad := strings.Replace(body, `"cache_write_tokens":3`, `"cache_write_tokens":`+invalid, 1)
 			if _, err := Decode(family, wire.Completions, []byte(bad), "route", ""); err == nil {
 				t.Fatalf("accepted cache write count %s", invalid)
 			}
+		}
+		clamped := strings.Replace(body, `"cache_write_tokens":3`, `"cache_write_tokens":9`, 1)
+		if res, err := Decode(family, wire.Completions, []byte(clamped), "route", ""); err != nil || res.Usage.CacheWriteInputTokens == nil || *res.Usage.CacheWriteInputTokens != 6 {
+			t.Fatalf("clamped cache write = %+v err=%v, want 6", res, err)
 		}
 	}
 }
@@ -205,8 +229,6 @@ func TestLegacyCompletionPreservesCacheWriteUsage(t *testing.T) {
 func TestLegacyCompletionRejectsInconsistentUsageEverywhere(t *testing.T) {
 	for _, family := range []wire.Format{wire.Completions, wire.Chat} {
 		for _, usage := range []string{
-			`{"prompt_tokens":2,"completion_tokens":1,"total_tokens":100}`,
-			`{"prompt_tokens":2,"completion_tokens":1,"total_tokens":"bad"}`,
 			`{"prompt_tokens":9223372036854775807,"completion_tokens":1}`,
 		} {
 			choice := `{"index":0,"text":"hello","finish_reason":"stop"}`

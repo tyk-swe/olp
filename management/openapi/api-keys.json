@@ -1245,8 +1245,8 @@
             ],
             "items": {
               "type": "string",
-              "pattern": "^[a-z0-9][a-z0-9._-]{0,99}$",
-              "maxLength": 100
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}$",
+              "maxLength": 128
             },
             "maxItems": 64,
             "uniqueItems": true,
@@ -1328,7 +1328,7 @@
               "string",
               "null"
             ],
-            "pattern": "^[a-z0-9][a-z0-9._-]{0,99}$",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}$",
             "description": "Project limit-template name. Every non-null template dimension is a ceiling; inline limits may only tighten it. Updates propagate at authority refresh. Null detaches the reference."
           },
           "workload_issuer_id": {
@@ -1737,8 +1737,8 @@
             ],
             "items": {
               "type": "string",
-              "pattern": "^[a-z0-9][a-z0-9._-]{0,99}$",
-              "maxLength": 100
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}$",
+              "maxLength": 128
             },
             "maxItems": 64,
             "uniqueItems": true,
@@ -1768,7 +1768,7 @@
               "string",
               "null"
             ],
-            "pattern": "^[a-z0-9][a-z0-9._-]{0,99}$",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}$",
             "description": "Project limit-template name. Every non-null template dimension is a ceiling; inline limits may only tighten it. Updates propagate at authority refresh. Null detaches the reference."
           },
           "weekly_cost_limit": {
@@ -2124,8 +2124,8 @@
             ],
             "items": {
               "type": "string",
-              "pattern": "^[a-z0-9][a-z0-9._-]{0,99}$",
-              "maxLength": 100
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}$",
+              "maxLength": 128
             },
             "maxItems": 64,
             "uniqueItems": true,
@@ -2155,7 +2155,7 @@
               "string",
               "null"
             ],
-            "pattern": "^[a-z0-9][a-z0-9._-]{0,99}$",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}$",
             "description": "Project limit-template name. Every non-null template dimension is a ceiling; inline limits may only tighten it. Updates propagate at authority refresh. Null detaches the reference."
           },
           "weekly_cost_limit": {
@@ -2221,7 +2221,7 @@
         "type": "object",
         "maxProperties": 100,
         "propertyNames": {
-          "pattern": "^[a-z0-9][a-z0-9._-]{0,99}$"
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}$"
         },
         "additionalProperties": {
           "$ref": "./shared.json#/components/schemas/EndUserLimits"

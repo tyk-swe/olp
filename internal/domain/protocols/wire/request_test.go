@@ -113,3 +113,53 @@ func TestModelTransformsInvalidateValidationWithoutBlessingNativeIdentity(t *tes
 		t.Fatal("codec validation allowed model rewriting to claim native identity")
 	}
 }
+
+func TestParseIntegralInt64RejectsFractionalRounding(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		raw  string
+		want int64
+	}{
+		{`0`, 0},
+		{`-0.0`, 0},
+		{`8192.0`, 8192},
+		{`2.00`, 2},
+		{`1e3`, 1000},
+		{`1.5e2`, 150},
+		{`-42.0`, -42},
+		{`-9223372036854775808.0`, -9223372036854775808},
+		{`9223372036854775807.0`, 9223372036854775807},
+	} {
+		got, ok := wire.ParseIntegralInt64(json.RawMessage(tc.raw))
+		if !ok || got != tc.want {
+			t.Errorf("ParseIntegralInt64(%s) = (%d, %t), want (%d, true)", tc.raw, got, ok, tc.want)
+		}
+	}
+	for _, raw := range []string{
+		``,
+		`null`,
+		`"1"`,
+		`1.00000000000000001`,
+		`1.5`,
+		`1.5e0`,
+		`1e-2`,
+		`01`,
+		`+1`,
+		`1.`,
+		`.5`,
+		`1e`,
+		`1e+`,
+		`1e1000000`,
+		`9223372036854775808.0`,
+	} {
+		if got, ok := wire.ParseIntegralInt64(json.RawMessage(raw)); ok {
+			t.Errorf("ParseIntegralInt64(%s) = (%d, true), want false", raw, got)
+		}
+	}
+	if _, ok := wire.ParseCount("1.00000000000000001"); ok {
+		t.Fatal("ParseCount accepted fractional value that rounds in float64")
+	}
+	if got, ok := wire.ParseCount("12.0"); !ok || got != 12 {
+		t.Fatalf("ParseCount(12.0) = (%d, %t), want (12, true)", got, ok)
+	}
+}

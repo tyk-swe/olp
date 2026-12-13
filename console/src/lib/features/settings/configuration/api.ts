@@ -13,10 +13,10 @@ export function isCodeBindings(value: unknown): value is CodeBindings {
     Object.entries(value).every(
       ([name, bindings]: [string, unknown]) =>
         ['credentials', 'users', 'api_keys'].includes(name) &&
-        !!bindings &&
-        typeof bindings === 'object' &&
-        !Array.isArray(bindings) &&
-        Object.values(bindings).every((id: unknown) => typeof id === 'string')
+        (bindings === null ||
+          (typeof bindings === 'object' &&
+            !Array.isArray(bindings) &&
+            Object.values(bindings).every((id: unknown) => typeof id === 'string')))
     )
   );
 }

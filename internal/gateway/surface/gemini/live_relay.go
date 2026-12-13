@@ -51,7 +51,7 @@ func (s liveSurface) relayLive(ctx context.Context, x *kernel.Run, p *kernel.Pin
 }
 
 func (st *liveRelay) onClientFrame(kind websocket.MessageType, payload []byte) ([]byte, error) {
-	if kind != websocket.MessageText {
+	if kind != websocket.MessageText && kind != websocket.MessageBinary {
 		return nil, duplex.ErrClientProtocol
 	}
 	if err := gemini.ValidateLiveClientFrame(payload, st.maxBytes); err != nil {
@@ -66,7 +66,7 @@ func (st *liveRelay) onClientFrame(kind websocket.MessageType, payload []byte) (
 }
 
 func (st *liveRelay) onProviderFrame(kind websocket.MessageType, payload []byte) (duplex.FrameAction, error) {
-	if kind != websocket.MessageText {
+	if kind != websocket.MessageText && kind != websocket.MessageBinary {
 		return duplex.FrameAction{}, duplex.ErrProtocol
 	}
 	out, providerError, err := st.providerPayload(payload)

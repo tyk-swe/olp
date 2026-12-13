@@ -124,7 +124,7 @@ func validate(i int, r Route, first map[string]int, providers map[string]provide
 		return problem.Invalid(prefix+".slug", "Route slugs must be unique.")
 	}
 	if !ids.ValidRouteSlug(r.Slug) {
-		return problem.Invalid(prefix+".slug", "Use 1-100 lowercase letters, digits, dots, underscores, or hyphens, starting with a letter or digit.")
+		return problem.Invalid(prefix+".slug", "Use 1-128 letters, digits, dots, underscores, colons, @, or hyphens, starting with a letter or digit.")
 	}
 	if len(r.Targets) > maxTargets {
 		return problem.Invalid(prefix+".targets", "Declare at most "+strconv.Itoa(maxTargets)+" targets per route.")

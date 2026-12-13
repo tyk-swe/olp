@@ -135,6 +135,7 @@ describe('resource metadata extraction and validation helpers', () => {
     const cacheId = `context_cache_${hex32('1')}`;
     const agentId = `agent_resource_${hex32('2')}`;
     expect(isGatewayResourceId('context_cache', cacheId)).toBe(true);
+    expect(isGatewayResourceId('context_cache', ` context_cache_${hex32('a').toUpperCase()} `)).toBe(true);
     expect(isGatewayResourceId('context_cache', agentId)).toBe(false);
     expect(isGatewayResourceId('BadKind', `BadKind_${hex32('1')}`)).toBe(false);
 
@@ -231,10 +232,25 @@ describe('resource metadata extraction and validation helpers', () => {
       }
     });
 
-    expect(buildRetrievalBindingInput({ ...base, grants: 'key-1\nkey-1' })).toEqual({
-      ok: false,
-      fieldErrors: {},
-      formError: 'Each API-key grant must appear once.'
+    expect(
+      buildRetrievalBindingInput({
+        ...base,
+        fields: JSON.stringify({ text: 'content', id: null, search: null, metadata: null }),
+        grants: 'key-1\nkey-1\n key-2 '
+      })
+    ).toEqual({
+      ok: true,
+      value: {
+        project_id: 'proj-1',
+        name: 'Docs KB',
+        route: 'docs-route',
+        target_id: 'target-1',
+        backend: 'azure_ai_search',
+        backend_resource: 'docs-index',
+        enabled: true,
+        fields: { text: 'content' },
+        key_grants: ['key-1', 'key-2']
+      }
     });
 
     for (const badFields of [

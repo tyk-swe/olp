@@ -77,14 +77,6 @@ func projectChatCompletion(body []byte, streaming bool) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	for key := range f {
-		if streaming && key == "obfuscation" {
-			continue
-		}
-		if !slices.Contains(strings.Fields("id object created model choices usage system_fingerprint service_tier"), key) {
-			return nil, protocolError("unmapped chat completion field " + key)
-		}
-	}
 	choices := arr(f["choices"])
 	for i, v := range choices {
 		c, e := object(v)
@@ -97,20 +89,17 @@ func projectChatCompletion(body []byte, streaming bool) ([]byte, error) {
 		}
 		m, e := object(c[name])
 		if e != nil {
-			return nil, protocolError("chat completion omitted " + name)
-		}
-		for k, v := range m {
-			if k == "role" || k == "content" || (k == "annotations" || k == "tool_calls") && string(v) == "[]" {
-				continue
-			}
-			if present(v) {
-				return nil, protocolError("chat " + k + " has no legacy completion mapping")
+			if streaming && !present(c[name]) {
+				m = Object{}
+			} else {
+				return nil, protocolError("chat completion omitted " + name)
 			}
 		}
-		for k, v := range c {
-			if k != "index" && k != "finish_reason" && k != name && (k != "logprobs" || present(v)) {
-				return nil, protocolError("unmapped chat choice field " + k)
-			}
+		if present(m["refusal"]) && str(m["refusal"]) != "" {
+			return nil, protocolError("chat refusal has no legacy completion mapping")
+		}
+		if present(m["tool_calls"]) && len(arr(m["tool_calls"])) > 0 {
+			return nil, protocolError("chat tool_calls has no legacy completion mapping")
 		}
 		text := ""
 		if present(m["content"]) {
@@ -118,14 +107,32 @@ func projectChatCompletion(body []byte, streaming bool) ([]byte, error) {
 				return nil, protocolError("chat content is not text")
 			}
 		}
-		delete(c, name)
-		c["text"] = raw(text)
-		c["logprobs"] = raw(nil)
-		choices[i] = raw(c)
+		outChoice := Object{
+			"index":         c["index"],
+			"text":          raw(text),
+			"logprobs":      raw(nil),
+			"finish_reason": c["finish_reason"],
+		}
+		if _, hasFinish := c["finish_reason"]; !hasFinish {
+			outChoice["finish_reason"] = raw(nil)
+		}
+		choices[i] = raw(outChoice)
 	}
-	f["object"] = raw("text_completion")
-	f["choices"] = raw(choices)
-	return raw(f), nil
+	out := Object{
+		"object":  raw("text_completion"),
+		"choices": raw(choices),
+	}
+	for _, key := range []string{"id", "created", "model", "usage", "system_fingerprint", "service_tier"} {
+		if v, ok := f[key]; ok {
+			out[key] = v
+		}
+	}
+	if streaming {
+		if v, ok := f["obfuscation"]; ok {
+			out["obfuscation"] = v
+		}
+	}
+	return raw(out), nil
 }
 
 func streamCompletionChat(r io.Reader, maxEvent int, route string, includeUsage bool, emit wire.Emit, observe func(oif.Event) error, expected int64) (*wire.Completion, error) {

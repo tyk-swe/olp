@@ -50,7 +50,7 @@ func SameProject(a, b *string) bool {
 
 func ValidateAndNormalizeDraftInput(ctx context.Context, q database.Queryer, in *DraftInput, projectID *string, existing []routing.PublishedTarget) ([]routing.PublishedTarget, error) {
 	if !ids.ValidRouteSlug(in.Slug) {
-		return nil, problem.Invalid("slug", "Use 1–100 lowercase letters, digits, dots, underscores, or hyphens, starting with a letter or digit.")
+		return nil, problem.Invalid("slug", "Use 1–128 letters, digits, dots, underscores, colons, @, or hyphens, starting with a letter or digit.")
 	}
 	if len(in.Operations) == 0 {
 		in.Operations = []string{"generation"}

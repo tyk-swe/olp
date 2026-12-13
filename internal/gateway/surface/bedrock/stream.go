@@ -44,21 +44,70 @@ func validateInvoke(exchange *kernel.PinnedExchange, model string, body []byte) 
 		}
 		exchange.ObserveUsage(completion.Usage, completion.Usage != nil)
 		return nil
-	case strings.HasPrefix(model, "amazon.titan-embed-text-"):
+	case strings.Contains(model, "amazon.titan-embed-text-"):
 		completion, err := protocols.Decode(wire.BedrockEmbeddings, wire.BedrockEmbeddings, body, model, "")
 		if err != nil {
 			return fault.ServerError(http.StatusBadGateway, "upstream_error", "The provider returned a malformed Titan embeddings response.")
 		}
 		exchange.ObserveUsage(completion.Usage, completion.Usage != nil)
 		return nil
-	case strings.HasPrefix(model, "amazon.titan-image-generator-"):
+	case strings.Contains(model, "amazon.titan-image-generator-"):
 		if err := validateTitanImage(body); err != nil {
 			return fault.ServerError(http.StatusBadGateway, "upstream_error", "The provider returned a malformed Titan image response.")
 		}
 		return nil
 	}
-	return fault.ServerError(http.StatusUnprocessableEntity, "unsupported_invoke_model",
-		"The Invoke operation supports only qualified Anthropic Claude, Titan embeddings, and Titan image models; `"+model+"` is not qualified.")
+	if usage := observeGenericInvokeUsage(body); usage != nil {
+		exchange.ObserveUsage(usage, true)
+	}
+	return nil
+}
+
+func observeGenericInvokeUsage(body []byte) *wire.Usage {
+	var raw struct {
+		Usage *struct {
+			InputTokens  *int64 `json:"inputTokens"`
+			OutputTokens *int64 `json:"outputTokens"`
+			TotalTokens  *int64 `json:"totalTokens"`
+			Prompt       *int64 `json:"prompt_tokens"`
+			Completion   *int64 `json:"completion_tokens"`
+			InputSnake   *int64 `json:"input_tokens"`
+			OutputSnake  *int64 `json:"output_tokens"`
+		} `json:"usage"`
+		PromptTokenCount     *int64 `json:"prompt_token_count"`
+		GenerationTokenCount *int64 `json:"generation_token_count"`
+		InputTextTokenCount  *int64 `json:"inputTextTokenCount"`
+	}
+	if json.Unmarshal(body, &raw) != nil {
+		return nil
+	}
+	if raw.Usage != nil {
+		in := firstNonNilInt64(raw.Usage.InputTokens, raw.Usage.Prompt, raw.Usage.InputSnake)
+		out := firstNonNilInt64(raw.Usage.OutputTokens, raw.Usage.Completion, raw.Usage.OutputSnake)
+		if in != nil && out != nil && *in >= 0 && *out >= 0 {
+			total := *in + *out
+			if raw.Usage.TotalTokens != nil && *raw.Usage.TotalTokens >= 0 {
+				total = *raw.Usage.TotalTokens
+			}
+			return &wire.Usage{InputTokens: *in, OutputTokens: *out, TotalTokens: total}
+		}
+	}
+	if raw.PromptTokenCount != nil && raw.GenerationTokenCount != nil && *raw.PromptTokenCount >= 0 && *raw.GenerationTokenCount >= 0 {
+		return &wire.Usage{InputTokens: *raw.PromptTokenCount, OutputTokens: *raw.GenerationTokenCount, TotalTokens: *raw.PromptTokenCount + *raw.GenerationTokenCount}
+	}
+	if raw.InputTextTokenCount != nil && *raw.InputTextTokenCount >= 0 {
+		return &wire.Usage{InputTokens: *raw.InputTextTokenCount, TotalTokens: *raw.InputTextTokenCount}
+	}
+	return nil
+}
+
+func firstNonNilInt64(values ...*int64) *int64 {
+	for _, value := range values {
+		if value != nil {
+			return value
+		}
+	}
+	return nil
 }
 
 func validateTitanImage(body []byte) error {

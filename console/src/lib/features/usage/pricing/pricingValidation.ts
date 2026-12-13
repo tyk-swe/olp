@@ -1,8 +1,8 @@
-import { formProblem, wholeNumber, type Validation } from '#lib/editing/validation.js';
+import { formProblem, normalizeDecimal, wholeNumber, type Validation } from '#lib/editing/validation.js';
 import type { components } from '#lib/management/schema.js';
 
 export function optionalDecimal(value: string): Validation<string | null, never> {
-  const decimal = value.trim();
+  const decimal = normalizeDecimal(value);
   if (!decimal) return { ok: true, value: null };
   if (!/^\d+(?:\.\d+)?$/.test(decimal)) return formProblem('Enter a non-negative decimal number.');
   return { ok: true, value: decimal };
@@ -83,12 +83,14 @@ export function tierRows(
   return { ok: true, value: tiers };
 }
 
-const dayTime = /^([01]\d|2[0-3]):[0-5]\d$/;
+const dayTime = /^([01]?\d|2[0-3]):([0-5]\d)$/;
 
 function windowTime(value: string, label: string): Validation<string, never> {
   const time = value.trim();
-  if (!dayTime.test(time) && time !== '24:00') return formProblem(`${label} is a HH:MM time.`);
-  return { ok: true, value: time };
+  if (time === '24:00') return { ok: true, value: time };
+  const match = dayTime.exec(time);
+  if (!match) return formProblem(`${label} is a HH:MM time.`);
+  return { ok: true, value: `${match[1].padStart(2, '0')}:${match[2]}` };
 }
 
 function validTimeZone(timeZone: string): boolean {

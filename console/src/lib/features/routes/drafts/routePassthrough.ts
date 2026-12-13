@@ -33,11 +33,22 @@ export function emptyPassthrough(): PassthroughConfig {
   };
 }
 
+export function canonicalHeaderName(header: string): string {
+  return header
+    .trim()
+    .toLowerCase()
+    .replace(/(^|-)([a-z])/g, (_, prefix: string, letter: string) => prefix + letter.toUpperCase());
+}
+
 export function parsePassthroughLines(text: string): string[] {
   return text
-    .split('\n')
+    .split(/\r?\n/)
     .map((line) => line.trim())
     .filter((line) => line !== '');
+}
+
+export function parsePassthroughHeaders(text: string): string[] {
+  return [...new Set(parsePassthroughLines(text).map(canonicalHeaderName))];
 }
 
 export function validatePassthroughConfig(config: PassthroughConfig | null | undefined): string | null {
@@ -79,7 +90,7 @@ export function validatePassthroughConfig(config: PassthroughConfig | null | und
     query.some((name) => !/^[A-Za-z0-9._-]{1,64}$/.test(name))
   )
     return 'Allow at most 32 distinct query names using letters, digits, dot, underscore or hyphen.';
-  const headers = config.headers ?? [];
+  const headers = (config.headers ?? []).map(canonicalHeaderName);
   if (
     headers.length > 32 ||
     new Set(headers).size !== headers.length ||
@@ -87,14 +98,10 @@ export function validatePassthroughConfig(config: PassthroughConfig | null | und
       (header) =>
         header.length > 128 ||
         !/^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/.test(header) ||
-        header !==
-          header
-            .toLowerCase()
-            .replace(/(^|-)([a-z])/g, (_, prefix: string, letter: string) => prefix + letter.toUpperCase()) ||
         header.toLowerCase().startsWith('x-olp-') ||
         forbiddenHeaders.has(header.toLowerCase())
     )
   )
-    return 'Allow at most 32 distinct canonical headers, excluding hop-by-hop, credential and OLP control headers.';
+    return 'Allow at most 32 distinct headers, excluding hop-by-hop, credential and OLP control headers.';
   return null;
 }

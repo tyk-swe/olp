@@ -62,6 +62,7 @@
 <section class="card stack-card" aria-label="Publication editor">
   <h2>{current ? 'Review publication' : 'New draft'}</h2>
   <form
+    novalidate
     class="stack"
     id={formID}
     onsubmit={(event) => {
@@ -70,7 +71,7 @@
     }}
   >
     <fieldset class="stack" disabled={busy || !canManage}>
-      <InputField label="Name" maxlength={100} required bind:value={draft.form.name} />
+      <InputField label="Name" required bind:value={draft.form.name} />
       <SelectField
         label="Project"
         placeholder="Choose a project"

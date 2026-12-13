@@ -158,15 +158,17 @@ export function validateRoute(draft: {
     draft.research &&
     (!draft.researchAccounts.some((account) => account.id === draft.researchAccount) || !draft.researchServices.length);
 
+  const slug = draft.slug.trim();
+  const maxBodyBytes = draft.maxBodyBytes.trim();
   const errors: FieldErrors<RouteField> = {
-    slug: validRouteSlug(draft.slug)
+    slug: validRouteSlug(slug)
       ? undefined
-      : 'Use 1–100 lowercase letters, numbers, dots, underscores or hyphens, starting with a letter or number.',
+      : 'Use 1–128 letters, digits, dots, underscores, colons, @, or hyphens, starting with a letter or number.',
     poolId: required(draft.poolId, 'Choose an account pool.'),
     models: checkedModels.ok ? undefined : (checkedModels.formError ?? 'Add at least one native model identifier.'),
-    maxBodyBytes: draft.maxBodyBytes
+    maxBodyBytes: maxBodyBytes
       ? wholeNumber(
-          draft.maxBodyBytes,
+          maxBodyBytes,
           { min: 1, max: 1073741824 },
           'Enter a limit from 1 to 1073741824 bytes, or leave blank.'
         )
@@ -182,9 +184,9 @@ export function validateRoute(draft: {
     paid_targets: checkedPaid.targets,
     paid_fallback_targets: checkedPaid.fallbackTargets,
     project_id: draft.projectId,
-    slug: draft.slug,
+    slug,
     pool_id: draft.poolId,
-    max_body_bytes: draft.maxBodyBytes ? Number(draft.maxBodyBytes) : null,
+    max_body_bytes: maxBodyBytes ? Number(maxBodyBytes) : null,
     models: modelList,
     aliases: checkedAliases.value,
     model_rewriting: draft.modelRewriting,

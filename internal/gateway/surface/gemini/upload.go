@@ -33,7 +33,14 @@ type uploadCommand struct {
 }
 
 func parseCommand(value string) (uploadCommand, *fault.Error) {
-	switch strings.TrimSpace(value) {
+	parts := strings.Split(value, ",")
+	tokens := make([]string, 0, len(parts))
+	for _, part := range parts {
+		if token := strings.TrimSpace(part); token != "" {
+			tokens = append(tokens, token)
+		}
+	}
+	switch strings.Join(tokens, ", ") {
 	case "query":
 		return uploadCommand{query: true}, nil
 	case "upload":

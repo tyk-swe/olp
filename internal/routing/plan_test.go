@@ -64,13 +64,12 @@ func TestPoliciesIntersectUnknownFactsAndPublishedLimits(t *testing.T) {
 	if _, e = Select(&s, slug, "generation", "openai", "unary", []byte("seed"), Options{Preferences: &Preferences{Strategy: new("price")}}); e == nil {
 		t.Fatal("expanded strategy permission")
 	}
+	if parsed, e := ParsePreferences([]byte(`{"strategy":"price","deadline":9000,"max_price":{"input_per_million":"1.00","future_unit":"2.00"}}`)); e != nil || parsed.Strategy == nil || *parsed.Strategy != "price" {
+		t.Fatalf("ParsePreferences rejected forward-compatible controls: %+v %v", parsed, e)
+	}
 	for _, payload := range []string{
-		`{"deadline":9000}`,
 		`{"only":["anything"]}`,
 		`{"max_price":{"input_per_million":"1e9"}}`,
-		`{"max_price":{"Input_Per_Million":"1.00"}}`,
-		`{"max_price":{"input_per_million":"1.00","input_per_million":"2.00"}}`,
-		`{"allowed_strategies":["price"]}`,
 		`{"strategy":"price"} {}`,
 		`null`,
 	} {

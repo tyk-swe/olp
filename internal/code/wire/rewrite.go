@@ -71,7 +71,7 @@ func rewriteModel(body []byte, from, to string, pointer func(oif.Document) strin
 }
 
 func modelChange(body []byte, from, to string, pointer func(oif.Document) string) (*modelPatch, error) {
-	document, err := oif.ParseJSON(body, oif.Limits{MaxBytes: MaxBody})
+	document, err := oif.ParseJSON(body, oif.Limits{MaxBytes: max(MaxBody, len(body))})
 	if err != nil {
 		return nil, code.Refuse(400, "code_body_invalid")
 	}

@@ -1,3 +1,4 @@
+import { flushSync } from 'svelte';
 import { expect, it, vi } from 'vitest';
 import { json, problem, routes, serve } from '#lib/session/test/transport.js';
 import { eventually } from '#test/eventually.js';
@@ -21,10 +22,12 @@ it('resolves held amounts from the call screen and shows the resulting recorded 
     }),
     ['read', 'configure']
   );
-  const { target } = mountWithState(ToolCallDetailPage, { callID: 'call' });
+  const { target } = mountWithState(ToolCallDetailPage, { callID: 'call' }, { attach: true });
   await eventually(() => expect(target.querySelector('form')).not.toBeNull());
-  setFieldValue(findControl(target, 'Evidence SHA256 digest'), evidence);
-  setFieldValue(findControl(target, 'Observed cost'), '0.123456789012');
+  setFieldValue(findControl(target, 'Evidence SHA256 digest'), ` ${evidence.toUpperCase()} `);
+  setFieldValue(findControl(target, 'Observed cost'), ' .123456789012 ');
+  findControl(target, 'I reviewed the evidence and amounts').click();
+  flushSync();
   submitForm(target);
   await eventually(() =>
     expect(resolve).toHaveBeenCalledWith({

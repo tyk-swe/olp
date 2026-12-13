@@ -61,8 +61,9 @@
     if (!saved) await focusProblem();
   }
   async function importMetadata() {
+    const trimmedUrl = url.trim();
     const imported = await saml.run(
-      () => importSAML(url),
+      () => importSAML(trimmedUrl),
       (data) => {
         draft.metadata = data.metadata_xml;
         notify('Metadata imported. Save to publish trust.');
@@ -91,7 +92,7 @@
     loading="Loading SAML configuration…"
     failure={errorMessage(query.error, 'SAML configuration is unavailable.')}
   >
-    <form class="stack" bind:this={form} onsubmit={save}>
+    <form novalidate class="stack" bind:this={form} onsubmit={save}>
       <FormErrorSummary message={saml.error} flush />
       <fieldset class="stack" disabled={saml.busy || !editable}>
         <legend>Identity provider</legend><CheckField bind:checked={draft.enabled} label="Enable SAML sign-in" />
@@ -101,7 +102,7 @@
             <small> Fetched through identity egress. Review the imported XML before saving. </small>
           {/snippet}
         </FormField>
-        <Button disabled={!url} onclick={importMetadata}>Import metadata</Button>
+        <Button disabled={!url.trim()} onclick={importMetadata}>Import metadata</Button>
         <TextareaField
           label="Identity provider metadata XML"
           error={saml.fieldErrors.metadata}

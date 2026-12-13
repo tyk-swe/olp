@@ -335,9 +335,6 @@ func strictVideoResourceContext(x *kernel.Run, record *jobs.Record, allowVariant
 	if !record.StrictContract {
 		return nil
 	}
-	if e := strictMediaHeaders(x); e != nil {
-		return e
-	}
 	query, invalid := x.Input.SemanticQuery()
 	if invalid || (!allowVariant && len(query) != 0) {
 		return fault.InvalidRequest("target_capability", "This strict video resource does not qualify caller query settings.", nil)

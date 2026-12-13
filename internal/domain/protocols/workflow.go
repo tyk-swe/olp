@@ -334,8 +334,15 @@ func WorkflowTurns(family wire.Format, completion *wire.Completion, results []Wo
 		})
 		return slices.Concat(arr(fields["output"]), turns), nil
 	}
-	if family.Surface() == "gemini" && len(completion.Body) > 0 {
-		return workflowGeminiTurns(completion, results)
+	if family.Surface() == "gemini" {
+		if len(completion.Body) > 0 {
+			return workflowGeminiTurns(completion, results)
+		}
+		for _, result := range results {
+			if !slices.ContainsFunc(completion.ToolCalls, func(call wire.ToolCall) bool { return call.ID != "" && call.ID == result.CallID }) {
+				return nil, unsupported("workflow Gemini tool results")
+			}
+		}
 	}
 	messages := slices.Collect(func(yield func(Message) bool) {
 		if !yield(Message{Role: "assistant", Parts: []Part{{Kind: PartText, Text: completion.OutputText}}, Calls: completion.ToolCalls}) {

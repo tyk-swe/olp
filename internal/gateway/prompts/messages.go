@@ -42,7 +42,7 @@ func geminiRole(role string) string {
 }
 
 func liftSystem(family wire.Format, messages []prompts.Message) ([]prompts.Message, []oif.Change, error) {
-	if len(messages) == 0 || messages[0].Role != "system" || family != wire.Anthropic && !gemini(family) {
+	if len(messages) == 0 || (messages[0].Role != "system" && messages[0].Role != "developer") || family != wire.Anthropic && !gemini(family) {
 		return messages, nil, nil
 	}
 	value, err := json.Marshal(messages[0].Content)

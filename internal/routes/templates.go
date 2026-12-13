@@ -89,7 +89,7 @@ func ValidateTemplateInput(in *TemplateInput) error {
 var slugPlaceholders = strings.NewReplacer("{model}", "m", "{vendor}", "v")
 
 func validSlugPattern(pattern string) bool {
-	if !strings.Contains(pattern, "{model}") || len(pattern) > 100 {
+	if !strings.Contains(pattern, "{model}") || len(pattern) > 128 {
 		return false
 	}
 	return ids.ValidRouteSlug(slugPlaceholders.Replace(pattern))

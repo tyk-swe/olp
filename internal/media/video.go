@@ -3,7 +3,7 @@ package media
 import (
 	"net/http"
 	"net/url"
-	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/tyk-swe/olp/internal/connectors"
@@ -29,7 +29,15 @@ func (p VideoCreate) uploads() []staging.Part {
 
 func (p VideoCreate) Duration() string { return ptr.Or(p.Seconds, "4") }
 
-var videoSizes = []string{"720x1280", "1280x720", "1024x1792", "1792x1024"}
+func validVideoSeconds(value string) bool {
+	n, err := strconv.Atoi(value)
+	return err == nil && n >= 1 && n <= 60
+}
+
+func validVideoSize(value string) bool {
+	w, h, ok := parseDimensions(value)
+	return ok && w >= 64 && h >= 64 && w <= 4096 && h <= 4096
+}
 
 func DecodeVideoCreate(form *staging.Form) (*Request, *Error) {
 	route := form.Required("model")
@@ -40,11 +48,13 @@ func DecodeVideoCreate(form *staging.Form) (*Request, *Error) {
 		return nil, failure
 	case p.Prompt == "" || len(p.Prompt) > MaxVideoPromptLength:
 		return nil, invalidMedia("The video prompt must contain 1 to 32000 bytes.")
-	case p.Seconds != nil && *p.Seconds != "4" && *p.Seconds != "8" && *p.Seconds != "12":
-		return nil, invalidMedia("The video seconds must be one of 4, 8, or 12.")
-	case p.Size != nil && !slices.Contains(videoSizes, *p.Size):
-		return nil, invalidMedia("The video size is not supported.")
-	case p.InputRef != nil && p.InputRef.ContentType != "" && !strings.HasPrefix(p.InputRef.ContentType, "image/"):
+	case p.Seconds != nil && !validVideoSeconds(*p.Seconds):
+		return nil, invalidMedia("The video seconds must be a whole number between 1 and 60.")
+	case p.Size != nil && !validVideoSize(*p.Size):
+		return nil, invalidMedia("The video size must use WxH dimensions between 64 and 4096.")
+	case p.InputRef != nil && p.InputRef.ContentType != "" &&
+		!strings.EqualFold(p.InputRef.ContentType, "application/octet-stream") &&
+		!strings.HasPrefix(strings.ToLower(p.InputRef.ContentType), "image/"):
 		return nil, invalidMedia("The video input_reference must be an image file.")
 	}
 	return formRequest(form, route, p, extra)

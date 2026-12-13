@@ -4,7 +4,7 @@ import "strings"
 
 func IsResponseLifecycleEvent(kind string) bool {
 	switch kind {
-	case "response.created", "response.queued", "response.in_progress", "response.completed", "response.incomplete", "response.failed":
+	case "response.created", "response.queued", "response.in_progress", "response.completed", "response.incomplete", "response.failed", "response.cancelled":
 		return true
 	default:
 		return false

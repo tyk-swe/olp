@@ -64,8 +64,9 @@ func TestNativeIdentityDefaultsSemanticHeadersAndModelBinding(t *testing.T) {
 
 	headers := http.Header{}
 	headers.Set("Idempotency-Key", "idem-1")
-	if _, err := tmpl.Bind(req, Context{Route: "moderation-route", Headers: headers}); err == nil {
-		t.Fatal("Bind accepted unqualified Idempotency-Key header")
+	headers.Set("OpenAI-Project", "proj-caller")
+	if _, err := tmpl.Bind(req, Context{Route: "moderation-route", Headers: headers}); err != nil {
+		t.Fatalf("Bind rejected standard SDK headers: %v", err)
 	}
 }
 

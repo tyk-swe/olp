@@ -7,6 +7,7 @@
   import type { RouteDraftEditorState } from './routeDraftEditor.svelte.js';
   import {
     emptyPassthrough,
+    parsePassthroughHeaders,
     parsePassthroughLines,
     validatePassthroughConfig,
     type PassthroughConfig
@@ -93,7 +94,7 @@
       rows={3}
       value={(config.headers ?? []).join('\n')}
       disabled={!editor.canManage}
-      onchange={(event) => patch({ headers: parsePassthroughLines(event.currentTarget.value) })}
+      onchange={(event) => patch({ headers: parsePassthroughHeaders(event.currentTarget.value) })}
     />
     <CheckField
       label="I acknowledge this endpoint may create opaque provider state and unmetered work"

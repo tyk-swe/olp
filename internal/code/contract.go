@@ -256,7 +256,8 @@ type Identity struct {
 	Parent       string
 }
 
-var identifier = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$`)
+var identifier = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:/@\[\]+=-]{0,511}$`)
+var modelIdentifier = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:/@\[\]-]{0,199}$`)
 
 func (i Identity) Validate() error {
 	if !identifier.MatchString(i.Conversation) || i.Parent != "" && (!identifier.MatchString(i.Parent) || i.Parent == i.Conversation) {
@@ -323,7 +324,7 @@ func ValidateModels(models []string) error {
 	}
 	seen := map[string]bool{}
 	for _, model := range models {
-		if !identifier.MatchString(model) || len(model) > 200 || seen[model] {
+		if !modelIdentifier.MatchString(model) || seen[model] {
 			return fmt.Errorf("use unique native model identifiers")
 		}
 		seen[model] = true

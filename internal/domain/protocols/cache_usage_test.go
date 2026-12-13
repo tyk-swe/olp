@@ -17,7 +17,6 @@ func parseBedrockUsageForTest(raw string) (*wire.Usage, error) {
 
 func TestBedrockCacheUsageValidation(t *testing.T) {
 	for _, tc := range []struct{ name, usage string }{
-		{"unknown TTL", `{"inputTokens":100,"outputTokens":2,"cacheWriteInputTokens":30,"cacheDetails":[{"ttl":"10m","inputTokens":5}]}`},
 		{"duplicate TTL", `{"inputTokens":100,"outputTokens":2,"cacheWriteInputTokens":30,"cacheDetails":[{"ttl":"5m","inputTokens":5},{"ttl":"5m","inputTokens":4}]}`},
 		{"detail beyond generic write", `{"inputTokens":100,"outputTokens":2,"cacheWriteInputTokens":10,"cacheDetails":[{"ttl":"5m","inputTokens":8},{"ttl":"1h","inputTokens":5}]}`},
 		{"input overflow", `{"inputTokens":9223372036854775800,"outputTokens":2,"cacheReadInputTokens":20}`},
@@ -48,6 +47,7 @@ func TestBedrockConverseUsageAccounting(t *testing.T) {
 		{"provider total is kept", `{"inputTokens":10,"outputTokens":5,"totalTokens":99}`, `{"input_tokens":10,"output_tokens":5,"total_tokens":99}`},
 		{"null optional counts", `{"inputTokens":10,"outputTokens":5,"totalTokens":null,"cacheReadInputTokens":null,"cacheWriteInputTokens":null,"cacheDetails":null}`, `{"input_tokens":10,"output_tokens":5,"total_tokens":15}`},
 		{"unusable total is replaced by the sum", `{"inputTokens":10,"outputTokens":5,"totalTokens":-1}`, `{"input_tokens":10,"output_tokens":5,"total_tokens":15}`},
+		{"unknown TTL is tolerated", `{"inputTokens":100,"outputTokens":2,"cacheWriteInputTokens":30,"cacheDetails":[{"ttl":"10m","inputTokens":5}]}`, `{"input_tokens":130,"output_tokens":2,"total_tokens":132,"cache_write_input_tokens":30}`},
 		{"output not reported", `{"inputTokens":10,"totalTokens":10}`, ""},
 		{"input not reported", `{"outputTokens":5,"totalTokens":5}`, ""},
 	} {

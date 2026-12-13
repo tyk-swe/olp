@@ -226,11 +226,6 @@ func (st *anthropicStreamState) apply(kind string, root oif.Value) error {
 		if !ok || block == nil || st.sawMessageDelta {
 			return protocolError("stop outside an active content block")
 		}
-		if block.kind == "tool_use" && block.args.Len() != 0 {
-			if _, e := object([]byte(block.args.String())); e != nil {
-				return protocolError("incomplete tool arguments")
-			}
-		}
 		st.retained -= block.args.Len()
 		delete(st.blocks, index)
 	case "message_delta":
@@ -291,15 +286,15 @@ func (st *anthropicStreamState) applyBlockStart(root oif.Value) error {
 	state := &contentBlock{kind: strings.Clone(kind)}
 	if kind == "tool_use" {
 		input := wire.Field(block, "input")
-		if input.Kind() != oif.Object {
-			return protocolError("invalid tool input")
+		if wire.Present(input) {
+			if input.Kind() != oif.Object {
+				return protocolError("invalid tool input")
+			}
+			if input.Len() > 0 {
+				state.args.WriteString(input.Raw())
+				st.retained += state.args.Len()
+			}
 		}
-		if input.Len() > 0 {
-			state.args.WriteString(input.Raw())
-			st.retained += state.args.Len()
-		}
-	} else if kind != "text" && kind != "server_tool_use" {
-		state.kind = ""
 	}
 	if st.retained > st.limit {
 		return wire.ErrEventTooLarge
@@ -327,7 +322,7 @@ func (st *anthropicStreamState) applyBlockDelta(root oif.Value) error {
 			return protocolError("invalid text delta")
 		}
 	case "input_json_delta":
-		serverInput := st.native && block.kind == "server_tool_use"
+		serverInput := st.native && block.kind != "tool_use" && strings.HasSuffix(block.kind, "_tool_use")
 		if block.kind != "tool_use" && !serverInput {
 			return protocolError("tool delta for non-tool block")
 		}

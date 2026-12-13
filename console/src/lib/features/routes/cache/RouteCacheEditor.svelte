@@ -181,9 +181,9 @@
           <InputField
             label="Minimum similarity"
             type="number"
-            min="0.01"
+            min="0"
             max="1"
-            step="0.01"
+            step="any"
             bind:value={editor.behavior.cache.similarity_threshold}
             oninput={editor.touch}
           />

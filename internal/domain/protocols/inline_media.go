@@ -123,7 +123,7 @@ func inlineMediaSize(p oif.Value, family wire.Format, limit int64) (int64, error
 	}
 	encoded, dataURL := inlineMediaData(p, family)
 	if dataURL {
-		if !strings.HasPrefix(encoded, "data:") {
+		if len(encoded) < 5 || !strings.EqualFold(encoded[:5], "data:") {
 			return 0, nil
 		}
 		_, data, ok := base64DataURL(encoded)
@@ -135,11 +135,32 @@ func inlineMediaSize(p oif.Value, family wire.Format, limit int64) (int64, error
 	if encoded == "" {
 		return 0, nil
 	}
-	n, err := io.Copy(io.Discard, io.LimitReader(base64.NewDecoder(base64.StdEncoding.Strict(), strings.NewReader(encoded)), limit+1))
+	n, err := decodedBase64Size(encoded, limit)
 	if err != nil {
 		return 0, requestError("content", "Invalid base64 inline media.")
 	}
 	return n, nil
+}
+
+func decodedBase64Size(encoded string, limit int64) (int64, error) {
+	clean := strings.Map(func(r rune) rune {
+		if r == '\r' || r == '\n' || r == ' ' || r == '\t' {
+			return -1
+		}
+		return r
+	}, encoded)
+	enc := base64.StdEncoding
+	if strings.ContainsAny(clean, "-_") {
+		enc = base64.URLEncoding
+	}
+	if !strings.HasSuffix(clean, "=") {
+		if enc == base64.URLEncoding {
+			enc = base64.RawURLEncoding
+		} else {
+			enc = base64.RawStdEncoding
+		}
+	}
+	return io.Copy(io.Discard, io.LimitReader(base64.NewDecoder(enc, strings.NewReader(clean)), limit+1))
 }
 
 func inlineMediaData(p oif.Value, family wire.Format) (string, bool) {

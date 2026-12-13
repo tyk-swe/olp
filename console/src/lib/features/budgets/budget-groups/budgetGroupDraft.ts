@@ -43,7 +43,8 @@ function changes(draft: BudgetGroupDraft) {
 }
 
 function templateError({ limit_template, project_id }: BudgetGroupDraft) {
-  return limit_template && (!project_id || !validRouteSlug(limit_template.trim()))
+  const trimmed = limit_template.trim();
+  return trimmed && (!project_id || !validRouteSlug(trimmed))
     ? 'Choose a project and a valid template name.'
     : undefined;
 }

@@ -33,7 +33,7 @@ func (s surface) apply(w http.ResponseWriter, r *http.Request) {
 	}
 	defer s.kernel.Gate.Release(r.Context())
 	var in guardrails.Application
-	if err := httpwire.DecodeUnique(r, &in, guardrails.MaxContentBytes); err != nil {
+	if err := httpwire.DecodeJSONBounded(r, &in, guardrails.MaxContentBytes); err != nil {
 		s.refuse(w, x, fault.InvalidRequest("invalid_request", "Supply a policy revision, phase and bounded text segments.", nil))
 		return
 	}

@@ -47,11 +47,13 @@ function nameError(name: string) {
 }
 
 function destinationError(destination: string) {
-  return URL.canParse(destination) && new URL(destination).protocol === 'https:' ? undefined : 'Enter an HTTPS URL.';
+  const trimmed = destination.trim();
+  return URL.canParse(trimmed) && new URL(trimmed).protocol === 'https:' ? undefined : 'Enter an HTTPS URL.';
 }
 
 function streamsError({ streams, project }: SinkDraft) {
-  if (!streams.length || streams.length > 4) return 'Choose between one and four streams.';
+  if (!streams.length || streams.length > SIGNED_SINK_STREAMS.length)
+    return `Choose between one and ${SIGNED_SINK_STREAMS.length} streams.`;
   if (project && streams.includes('audit')) return 'Audit events require an installation sink.';
   return undefined;
 }
@@ -63,18 +65,19 @@ function credentialChange({ credential, removeCredential }: SinkDraft) {
 
 export function validateSink(draft: SinkDraft, projectRequired: boolean): Validation<SinkInput, SinkField> {
   const name = draft.name.trim();
+  const destination = draft.destination.trim();
   return validated(
     {
       name: nameError(name),
       project: projectRequired && !draft.project ? 'Choose a project.' : undefined,
-      destination: destinationError(draft.destination),
+      destination: destinationError(destination),
       streams: streamsError(draft)
     },
     () => ({
       name,
       project_id: draft.project || null,
       type: 'https',
-      destination: draft.destination,
+      destination,
       enabled: draft.enabled,
       streams: draft.streams,
       ...credentialChange(draft)

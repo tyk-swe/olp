@@ -50,8 +50,8 @@ func (s surface) uploadFile(w http.ResponseWriter, r *http.Request) {
 		s.kernel.Entry.Refuse(x, w, fault.InvalidRequest("invalid_request", "Upload exactly one file part.", nil))
 		return
 	}
-	if extra := form.TakeExtensions(); form.Err() != nil || len(extra) != 0 {
-		s.kernel.Entry.Refuse(x, w, fault.InvalidRequest("invalid_request", "Anthropic file uploads accept only one file part.", nil))
+	if _ = form.TakeExtensions(); form.Err() != nil {
+		s.kernel.Entry.Refuse(x, w, fault.InvalidRequest("invalid_request", "Invalid multipart form.", nil))
 		return
 	}
 	form.Disarm()
@@ -221,11 +221,11 @@ func (s surface) listFiles(w http.ResponseWriter, r *http.Request) {
 
 func validateFilesBeta(header http.Header) *fault.Error {
 	param := "anthropic-beta"
+	total := 0
 	for _, line := range header.Values("Anthropic-Beta") {
-		for _, beta := range strings.Split(line, ",") {
-			if beta = strings.TrimSpace(beta); beta != "" && beta != "files-api-2025-04-14" {
-				return fault.InvalidRequest("invalid_request", "Anthropic-Beta may contain only files-api-2025-04-14 for these endpoints.", &param)
-			}
+		total += len(line)
+		if total > 2048 || strings.ContainsAny(line, "\r\n\x00") {
+			return fault.InvalidRequest("invalid_request", "Anthropic-Beta header is invalid.", &param)
 		}
 	}
 	return nil

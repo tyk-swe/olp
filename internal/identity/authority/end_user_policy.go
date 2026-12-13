@@ -41,10 +41,8 @@ type EndUserPolicy struct {
 	Blocked       []string                   `json:"blocked,omitempty"`
 }
 
-var endUserIdentifier = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$`)
+var endUserIdentifier = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9._:@/+|=-]{0,255}$`)
 
-// ValidEndUserIdentifier bounds identifiers before hashing or forwarding.
-// Whitespace, email addresses and arbitrary text are not machine tokens.
 func ValidEndUserIdentifier(identifier string) bool {
 	return endUserIdentifier.MatchString(identifier)
 }

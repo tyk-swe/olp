@@ -11,9 +11,10 @@ afterEach(() => vi.clearAllMocks());
 describe('translateAudio', () => {
   it.each([
     { name: 'an invalid route slug', route: '../other', reason: 'active published route slug' },
-    { name: 'a route longer than 100 characters', route: 'a'.repeat(101), reason: 'active published route slug' },
-    { name: 'a key without the olp_ prefix', key: 'sk_test', reason: 'inference API key' },
-    { name: 'a key longer than 512 characters', key: `olp_${'a'.repeat(509)}`, reason: 'inference API key' },
+    { name: 'a route longer than 128 characters', route: 'a'.repeat(129), reason: 'active published route slug' },
+    { name: 'a blank key', key: '   ', reason: 'inference API key' },
+    { name: 'a key containing a newline', key: 'sk_test\ninjected', reason: 'inference API key' },
+    { name: 'a key longer than 4096 characters', key: 'a'.repeat(4097), reason: 'inference API key' },
     {
       name: 'an empty audio file',
       file: new File([], 'empty.wav', { type: 'audio/wav' }),
@@ -37,16 +38,16 @@ describe('translateAudio', () => {
   });
 
   it('sends multipart audio translation with gateway auth, no-store header, and max-length route', async () => {
-    const validRoute = 'a'.repeat(100);
+    const validRoute = `Whisper:Large@${'a'.repeat(114)}`;
     const controller = new AbortController();
     vi.mocked(gatewayFetch).mockResolvedValueOnce(new Response('{"text":"hello"}'));
 
     const text = await translateAudio(
-      validRoute,
-      'olp_test',
+      ` ${validRoute} `,
+      ' jwt.token.value ',
       sampleFile,
       'Transcribe cleanly',
-      '0.2',
+      ' 0.2 ',
       'verbose_json',
       controller.signal
     );
@@ -57,7 +58,7 @@ describe('translateAudio', () => {
     expect(options?.method).toBe('POST');
     expect(options?.signal).toBe(controller.signal);
     const headers = new Headers(options?.headers);
-    expect(headers.get('Authorization')).toBe('Bearer olp_test');
+    expect(headers.get('Authorization')).toBe('Bearer jwt.token.value');
     expect(headers.get('Cache-Control')).toBe('no-store');
     expect(headers.has('Content-Type')).toBe(false);
     expect(options?.body).toBeInstanceOf(FormData);

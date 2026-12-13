@@ -99,15 +99,55 @@ func TestParseJSONSWARUTF8AndSurrogatesAcrossAlignments(t *testing.T) {
 		if _, err := ParseJSONString(`{"s":"`+prefix+"\xff"+`"}`, Limits{}); err == nil {
 			t.Fatalf("pad=%d invalid UTF-8 accepted", pad)
 		}
-		if _, err := ParseJSONString(`{"s":"`+prefix+`\uD800"}`, Limits{}); err == nil {
-			t.Fatalf("pad=%d unpaired high surrogate accepted", pad)
+		for _, tc := range []struct {
+			name string
+			raw  string
+			want string
+		}{
+			{"high", `{"s":"` + prefix + `\uD800"}`, prefix + "\uFFFD"},
+			{"low", `{"s":"` + prefix + `\uDC00"}`, prefix + "\uFFFD"},
+			{"high-then-char", `{"s":"` + prefix + `\uD800x"}`, prefix + "\uFFFDx"},
+			{"high-then-high", `{"s":"` + prefix + `\uD800\uD801"}`, prefix + "\uFFFD\uFFFD"},
+		} {
+			doc, err := ParseJSONString(tc.raw, Limits{})
+			if err != nil {
+				t.Fatalf("pad=%d %s rejected: %v", pad, tc.name, err)
+			}
+			v, _ := doc.Root().Lookup("s")
+			if text, ok := v.Text(); !ok || text != tc.want {
+				t.Fatalf("pad=%d %s text = %q, want %q", pad, tc.name, text, tc.want)
+			}
 		}
-		if _, err := ParseJSONString(`{"s":"`+prefix+`\uDC00"}`, Limits{}); err == nil {
-			t.Fatalf("pad=%d unpaired low surrogate accepted", pad)
+		if _, err := ParseValidJSONString(`{"s":"`+prefix+`\uD800"}`, Limits{}); err != nil {
+			t.Fatalf("pad=%d ParseValidJSONString rejected unpaired surrogate: %v", pad, err)
 		}
-		if _, err := ParseValidJSONString(`{"s":"`+prefix+`\uD800"}`, Limits{}); err == nil {
-			t.Fatalf("pad=%d ParseValidJSONString accepted unpaired surrogate", pad)
+	}
+}
+
+func TestParseJSONAllowDuplicateKeysAndLargeNodeDefault(t *testing.T) {
+	t.Parallel()
+	doc, err := ParseJSONString(`{"a":1,"b":2,"a":3}`, Limits{AllowDuplicateKeys: true})
+	if err != nil {
+		t.Fatalf("AllowDuplicateKeys failed: %v", err)
+	}
+	if v, ok := doc.Root().Lookup("a"); !ok || v.Raw() != "3" {
+		t.Fatalf("Lookup(a) = (%q, %v), want 3", v.Raw(), ok)
+	}
+	if len(doc.Root().Members()) != 2 {
+		t.Fatalf("Members() len = %d, want 2", len(doc.Root().Members()))
+	}
+
+	var b strings.Builder
+	b.WriteString(`{"data":[`)
+	for i := range 70000 {
+		if i > 0 {
+			b.WriteByte(',')
 		}
+		b.WriteByte('0')
+	}
+	b.WriteString(`]}`)
+	if _, err := ParseJSONString(b.String(), Limits{}); err != nil {
+		t.Fatalf("70k-node payload rejected by default MaxNodes: %v", err)
 	}
 }
 

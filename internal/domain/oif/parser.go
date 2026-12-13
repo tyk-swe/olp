@@ -243,7 +243,7 @@ func (p *parser) objectMembers(depth int) (int32, int32, error) {
 	}
 	var buf [8]member
 	members := buf[:0]
-	var seen map[string]bool
+	var seen map[string]int
 	for {
 		p.space()
 		keyStart := p.at
@@ -257,24 +257,25 @@ func (p *parser) objectMembers(depth int) (int32, int32, error) {
 			_ = json.Unmarshal([]byte(p.d.raw[keyStart:keyEnd]), &decoded)
 			name = decoded
 		}
+		dupIndex := -1
 		if seen == nil {
 			for i := range members {
 				if members[i].name == name {
-					return 0, 0, p.fail("duplicate_key")
+					dupIndex = i
+					break
 				}
 			}
-			if len(members) == seenMapThreshold {
-				seen = make(map[string]bool, seenMapThreshold*2)
+			if dupIndex < 0 && len(members) == seenMapThreshold {
+				seen = make(map[string]int, seenMapThreshold*2)
 				for i := range members {
-					seen[members[i].name] = true
+					seen[members[i].name] = i
 				}
-				seen[name] = true
 			}
-		} else {
-			if seen[name] {
-				return 0, 0, p.fail("duplicate_key")
-			}
-			seen[name] = true
+		} else if existing, ok := seen[name]; ok {
+			dupIndex = existing
+		}
+		if dupIndex >= 0 && !p.d.limits.AllowDuplicateKeys {
+			return 0, 0, p.fail("duplicate_key")
 		}
 		p.space()
 		if !p.take(':') {
@@ -284,7 +285,15 @@ func (p *parser) objectMembers(depth int) (int32, int32, error) {
 		if err != nil {
 			return 0, 0, err
 		}
-		members = append(members, member{name: name, keyStart: int32(keyStart), keyEnd: int32(keyEnd), index: int32(child)})
+		entry := member{name: name, keyStart: int32(keyStart), keyEnd: int32(keyEnd), index: int32(child)}
+		if dupIndex >= 0 {
+			members[dupIndex] = entry
+		} else {
+			if seen != nil {
+				seen[name] = len(members)
+			}
+			members = append(members, entry)
+		}
 		p.space()
 		if p.take('}') {
 			start, count := p.appendMembers(members)

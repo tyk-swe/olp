@@ -64,8 +64,8 @@ type batchEntry struct {
 
 func validateBatchRequest(body []byte, routeSlug, targetModel, boundModel string) ([]byte, []string, []string, *fault.Error) {
 	source, err := oif.ParseJSON(body, oif.Limits{MaxBytes: len(body)})
-	if err != nil || source.Root().Kind() != oif.Object || len(source.Root().Members()) != 1 || source.Root().Members()[0].Name != "requests" {
-		return nil, nil, nil, fault.InvalidRequest("invalid_request", "The request body must contain only requests.", nil)
+	if err != nil || source.Root().Kind() != oif.Object {
+		return nil, nil, nil, fault.InvalidRequest("invalid_request", "The request body must be a JSON object containing requests.", nil)
 	}
 	requestsValue, present := source.Root().Lookup("requests")
 	elements := requestsValue.Elements()
@@ -82,15 +82,12 @@ func validateBatchRequest(body []byte, routeSlug, targetModel, boundModel string
 	fileIDs := []string{}
 	model := routeSlug
 	for i, request := range requests {
-		members := elements[i].Members()
-		if elements[i].Kind() != oif.Object || len(members) != 2 {
-			return nil, nil, nil, fault.InvalidRequest("invalid_request", fmt.Sprintf("requests[%d] must contain only custom_id and params.", i), nil)
+		if elements[i].Kind() != oif.Object {
+			return nil, nil, nil, fault.InvalidRequest("invalid_request", fmt.Sprintf("requests[%d] must be an object containing custom_id and params.", i), nil)
 		}
-		memberNames := map[string]bool{}
-		for _, member := range members {
-			memberNames[member.Name] = true
-		}
-		if !memberNames["custom_id"] || !memberNames["params"] {
+		_, hasCustomID := elements[i].Lookup("custom_id")
+		_, hasParams := elements[i].Lookup("params")
+		if !hasCustomID || !hasParams {
 			return nil, nil, nil, fault.InvalidRequest("invalid_request", fmt.Sprintf("requests[%d] must contain custom_id and params.", i), nil)
 		}
 		if !customID.MatchString(request.CustomID) {

@@ -76,7 +76,7 @@ func (t *streamTranslator) chatChoiceVal(choice oif.Value) error {
 			return e
 		}
 	}
-	if content := wire.StringValue(wire.Field(delta, "content")); content != "" {
+	if content, ok := wire.ChatContentText(wire.Field(delta, "content")); ok && content != "" {
 		if e := t.textDelta(content); e != nil {
 			return e
 		}
@@ -275,13 +275,12 @@ func validateResponsesItemValue(item oif.Value) error {
 		for i := range item.Len() {
 			m := item.MemberAt(i)
 			switch m.Name {
-			case "type", "id", "status":
 			case "encrypted_content":
 				if m.Value.Kind() != oif.Null && m.Value.Kind() != oif.String {
 					return protocolError("unrepresentable translated reasoning state")
 				}
 			case "summary":
-				if m.Value.Kind() != oif.Array {
+				if m.Value.Kind() != oif.Null && m.Value.Kind() != oif.Array {
 					return protocolError("unrepresentable translated reasoning summary")
 				}
 				for i := range m.Value.Len() {
@@ -290,7 +289,7 @@ func validateResponsesItemValue(item oif.Value) error {
 					}
 				}
 			case "content":
-				if m.Value.Kind() != oif.Array {
+				if m.Value.Kind() != oif.Null && m.Value.Kind() != oif.Array {
 					return protocolError("unrepresentable translated reasoning content")
 				}
 				for i := range m.Value.Len() {
@@ -298,8 +297,6 @@ func validateResponsesItemValue(item oif.Value) error {
 						return protocolError("unrepresentable translated reasoning content")
 					}
 				}
-			default:
-				return protocolError("unrepresentable translated reasoning state")
 			}
 		}
 		return nil
@@ -312,14 +309,10 @@ func validateResponsesItemValue(item oif.Value) error {
 			if part.Kind() != oif.Object {
 				return protocolError("unrepresentable translated response content")
 			}
-			kind := wire.StringValue(wire.Field(part, "type"))
-			if kind != "output_text" && kind != "refusal" {
-				return protocolError("unrepresentable translated response content")
-			}
 		}
 		return nil
 	default:
-		return protocolError("unrepresentable translated output item")
+		return nil
 	}
 }
 
