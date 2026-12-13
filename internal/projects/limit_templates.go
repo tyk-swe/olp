@@ -5,13 +5,11 @@ import (
 	"net/http"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/tyk-swe/olp/internal/access"
 	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/access/httpkit"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/platform/database"
-	"github.com/tyk-swe/olp/internal/release"
 )
 
 // ValidateTemplateReferences prevents removing templates still used by live local
@@ -63,19 +61,8 @@ func CheckLimitTemplates(ctx context.Context, q database.Queryer, project *strin
 }
 
 func (s *Server) projectLimitTemplates(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
-	id, err := httpkit.IDParam(r, "project_id")
-	if err != nil {
-		return httpkit.Reply{}, err
-	}
-	if err = p.Project(&id, authz.View); err != nil {
-		return httpkit.Reply{}, err
-	}
 	var templates authority.LimitTemplates
-	var etag string
-	if err = s.access.Pool.QueryRow(r.Context(), "SELECT limit_templates,etag::text FROM olp.projects WHERE id=$1", id).Scan(&templates, &etag); err != nil {
-		return httpkit.Reply{}, err
-	}
-	return httpkit.Detail(map[string]any{"templates": templates, "etag": etag}, etag), nil
+	return s.readProjectPolicyColumn(r, p, "limit_templates", "templates", &templates)
 }
 
 func (s *Server) putProjectLimitTemplates(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
@@ -96,20 +83,14 @@ func (s *Server) putProjectLimitTemplates(r *http.Request, _ authz.Principal) (h
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	return access.Transact(s.access, r, access.Row("projects", id).Authority(), LockPolicies(r, id), func(tx pgx.Tx, _ authz.Principal, current LockedPolicies) (httpkit.Reply, access.Event, error) {
-		if err := httpkit.Match(r, current.ETag); err != nil {
-			return httpkit.Reply{}, access.Event{}, err
-		}
-		if err := ValidateTemplateReferences(r.Context(), tx, id, normalized); err != nil {
-			return httpkit.Reply{}, access.Event{}, err
-		}
-		etag, err := WritePolicies(r.Context(), tx, id, Policies{EndUser: current.EndUser, Attribution: current.Attribution, RouteGroups: current.RouteGroups, Budget: current.Budget, Templates: normalized, AttributionBudgets: current.AttributionBudgets})
-		if err != nil {
-			return httpkit.Reply{}, access.Event{}, err
-		}
-		if _, err = release.AdvanceAuthority(r.Context(), tx); err != nil {
-			return httpkit.Reply{}, access.Event{}, err
-		}
-		return httpkit.Detail(map[string]any{"templates": normalized, "etag": etag}, etag), access.Event{Action: "project.limit_templates.update", Resource: "project", ID: id}, nil
-	})
+	return UpdateProjectPolicy(s.access, r, id, "project.limit_templates.update",
+		func(tx pgx.Tx, cur Policies) (Policies, error) {
+			if err := ValidateTemplateReferences(r.Context(), tx, id, normalized); err != nil {
+				return Policies{}, err
+			}
+			cur.Templates = normalized
+			return cur, nil
+		},
+		detailPolicyReply("templates", normalized),
+	)
 }

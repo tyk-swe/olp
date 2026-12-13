@@ -6,10 +6,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jackc/pgx/v5"
 	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/access/httpkit"
 	"github.com/tyk-swe/olp/internal/domain/ids"
+	"github.com/tyk-swe/olp/internal/domain/ptr"
+	"github.com/tyk-swe/olp/internal/platform/database"
 )
 
 type RunView struct {
@@ -80,13 +81,9 @@ func (s *API) listRuns(r *http.Request, p authz.Principal) (httpkit.Reply, error
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	rows, err := s.access.Pool.Query(r.Context(), `SELECT `+runColumns+` FROM olp.agent_runs
+	items, err := database.QueryRowsByName[RunView](r.Context(), s.access.Pool, `SELECT `+runColumns+` FROM olp.agent_runs
  WHERE id<$1 AND ($2 OR project_id=ANY($3::uuid[])) AND ($4='' OR project_id=NULLIF($4,'')::uuid)
  ORDER BY id DESC LIMIT $5`, page.Before, p.AllProjects, p.ProjectIDs(), project, page.Limit+1)
-	if err != nil {
-		return httpkit.Reply{}, err
-	}
-	items, err := pgx.CollectRows(rows, pgx.RowToStructByName[RunView])
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
@@ -98,11 +95,7 @@ func (s *API) visibleRun(r *http.Request, p authz.Principal) (RunView, error) {
 	if err != nil {
 		return RunView{}, err
 	}
-	rows, err := s.access.Pool.Query(r.Context(), `SELECT `+runColumns+` FROM olp.agent_runs WHERE id=$1`, id)
-	if err != nil {
-		return RunView{}, err
-	}
-	run, err := pgx.CollectOneRow(rows, pgx.RowToStructByName[RunView])
+	run, err := database.QueryOneByName[RunView](r.Context(), s.access.Pool, `SELECT `+runColumns+` FROM olp.agent_runs WHERE id=$1`, id)
 	if err != nil {
 		return RunView{}, err
 	}
@@ -117,7 +110,7 @@ func (s *API) getRun(r *http.Request, p authz.Principal) (httpkit.Reply, error) 
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	stepRows, err := s.access.Pool.Query(r.Context(), `SELECT s.id::text AS id, s.dispatch_id::text AS dispatch_id, s.ordinal,
+	steps, err := database.QueryRowsByName[RunStepView](r.Context(), s.access.Pool, `SELECT s.id::text AS id, s.dispatch_id::text AS dispatch_id, s.ordinal,
  d.kind,d.state,d.currency,d.cost_bound::text AS cost_bound,d.charge_bound::text AS charge_bound,
  d.observed_cost::text AS observed_cost,d.observed_charge::text AS observed_charge,
  (CASE WHEN d.closed_at IS NOT NULL THEN 0 ELSE GREATEST(0,d.cost_bound-d.observed_cost) END)::text AS remaining_cost,
@@ -129,20 +122,12 @@ func (s *API) getRun(r *http.Request, p authz.Principal) (httpkit.Reply, error) 
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	steps, err := pgx.CollectRows(stepRows, pgx.RowToStructByName[RunStepView])
-	if err != nil {
-		return httpkit.Reply{}, err
-	}
-	approvalRows, err := s.access.Pool.Query(r.Context(), `SELECT id::text AS id,expires_at,consumed_at,dispatch_id::text AS dispatch_id
+	approvals, err := database.QueryRowsByName[RunApprovalView](r.Context(), s.access.Pool, `SELECT id::text AS id,expires_at,consumed_at,dispatch_id::text AS dispatch_id
  FROM olp.agent_approvals WHERE run_id=$1 ORDER BY expires_at,id`, run.ID)
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	approvals, err := pgx.CollectRows(approvalRows, pgx.RowToStructByName[RunApprovalView])
-	if err != nil {
-		return httpkit.Reply{}, err
-	}
-	return httpkit.OK(RunDetailView{RunView: run, Steps: append([]RunStepView{}, steps...), Approvals: append([]RunApprovalView{}, approvals...)}), nil
+	return httpkit.OK(RunDetailView{RunView: run, Steps: ptr.NonNil(steps), Approvals: ptr.NonNil(approvals)}), nil
 }
 
 func (s *API) listRunSpans(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
@@ -170,16 +155,12 @@ func (s *API) listRunSpans(r *http.Request, p authz.Principal) (httpkit.Reply, e
 		return httpkit.Reply{}, err
 	}
 	timestamp, cursorID, _ := strings.Cut(page.Before, "|")
-	rows, err := s.access.Pool.Query(r.Context(), `SELECT id::text AS id,encode(trace_id,'hex') AS trace_id,
+	spans, err := database.QueryRowsByName[RunSpanView](r.Context(), s.access.Pool, `SELECT id::text AS id,encode(trace_id,'hex') AS trace_id,
  encode(span_id,'hex') AS span_id,encode(parent_span_id,'hex') AS parent_span_id,attempt_id::text AS attempt_id,
  started_nanos::text AS started_nanos,ended_nanos::text AS ended_nanos,category,status,received_at
  FROM olp.trace_spans WHERE run_id=$1 AND (NULLIF($2,'')::numeric IS NULL OR (started_nanos,id)<(NULLIF($2,'')::numeric,NULLIF($3,'')::uuid))
  AND ($5::text IS NULL OR id=$5::uuid)
  ORDER BY started_nanos DESC,id DESC LIMIT $4`, run.ID, timestamp, cursorID, page.Limit+1, spanID)
-	if err != nil {
-		return httpkit.Reply{}, err
-	}
-	spans, err := pgx.CollectRows(rows, pgx.RowToStructByName[RunSpanView])
 	if err != nil {
 		return httpkit.Reply{}, err
 	}

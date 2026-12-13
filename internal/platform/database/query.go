@@ -85,19 +85,36 @@ func rollbackTx(ctx context.Context, tx pgx.Tx) {
 }
 
 func QueryRows[T any](ctx context.Context, db Queryer, sql string, args ...any) ([]T, error) {
+	return QueryRowsFunc(ctx, db, pgx.RowToStructByPos[T], sql, args...)
+}
+
+func QueryRowsByName[T any](ctx context.Context, db Queryer, sql string, args ...any) ([]T, error) {
+	return QueryRowsFunc(ctx, db, pgx.RowToStructByName[T], sql, args...)
+}
+
+func QueryRowsFunc[T any](ctx context.Context, db Queryer, scan pgx.RowToFunc[T], sql string, args ...any) ([]T, error) {
 	rows, err := db.Query(ctx, sql, args...)
 	if err != nil {
 		return nil, err
 	}
-	return pgx.CollectRows(rows, pgx.RowToStructByPos[T])
+	return pgx.CollectRows(rows, scan)
+}
+
+func QueryOne[T any](ctx context.Context, db Queryer, scan pgx.RowToFunc[T], sql string, args ...any) (T, error) {
+	var zero T
+	rows, err := db.Query(ctx, sql, args...)
+	if err != nil {
+		return zero, err
+	}
+	return pgx.CollectOneRow(rows, scan)
+}
+
+func QueryOneByName[T any](ctx context.Context, db Queryer, sql string, args ...any) (T, error) {
+	return QueryOne(ctx, db, pgx.RowToStructByName[T], sql, args...)
 }
 
 func QueryJSON(ctx context.Context, db Queryer, sql string, args ...any) ([]map[string]any, error) {
-	rows, err := db.Query(ctx, sql, args...)
-	if err != nil {
-		return nil, err
-	}
-	return pgx.CollectRows(rows, jsonRow)
+	return QueryRowsFunc(ctx, db, jsonRow, sql, args...)
 }
 
 func jsonRow(row pgx.CollectableRow) (map[string]any, error) {
