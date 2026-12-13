@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/santhosh-tekuri/jsonschema/v6"
 	"github.com/tyk-swe/olp/internal/connectors"
 	"github.com/tyk-swe/olp/internal/platform/staging"
 )
@@ -64,6 +65,60 @@ func TestEncodeConfiguredJSONDefaultsAndGuards(t *testing.T) {
 	}
 	if _, _, err := EncodeConfigured(req, vendorCfg, "recraftv3"); err == nil {
 		t.Fatalf("expected vendor translated API to refuse configured defaults")
+	}
+}
+
+func TestImageGenerationCompressionDefaults(t *testing.T) {
+	t.Parallel()
+	profile, err := connectors.LookupProfile("openai-chat", connectors.ProfileRevision)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var definition map[string]any
+	if err := json.Unmarshal(profile.DefaultSchemas["image_generation"], &definition); err != nil {
+		t.Fatal(err)
+	}
+	compiler := jsonschema.NewCompiler()
+	const resource = "urn:example:image-defaults"
+	if err := compiler.AddResource(resource, definition); err != nil {
+		t.Fatal(err)
+	}
+	schema, err := compiler.Compile(resource)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		saved          any
+		advertised     bool
+		override, want string
+	}{
+		{0.0, true, "", "0"},
+		{nil, true, "", "null"},
+		{"80", false, "", "80"},
+		{"80", false, `,"output_compression":0`, "0"},
+		{"80", false, `,"output_compression":null`, "null"},
+	} {
+		values := map[string]any{"output_compression": tc.saved}
+		doc := map[string]any{"dialect": profile.OperationDialect("image_generation"), "values": values}
+		if err := schema.Validate(doc); (err == nil) != tc.advertised {
+			t.Errorf("schema for %#v: want valid %v, got %v", tc.saved, tc.advertised, err)
+		}
+		raw, err := json.Marshal(tc.saved)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cfg := openAIProfileConfig("image_generation", map[string]json.RawMessage{"output_compression": raw}, nil)
+		req, failure := DecodeImageGeneration([]byte(`{"model":"img-route","prompt":"a boat"` + tc.override + `}`))
+		if failure != nil {
+			t.Fatal(failure)
+		}
+		call, _, failure := EncodeConfigured(req, cfg, "image-model")
+		if failure != nil {
+			t.Fatalf("configured compression %s: %v", raw, failure)
+		}
+		if got := string(mustJSONFields(t, call.Body)["output_compression"]); got != tc.want {
+			t.Errorf("configured compression %s, override %q: got %s, want %s", raw, tc.override, got, tc.want)
+		}
 	}
 }
 
