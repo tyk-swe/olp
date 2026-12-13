@@ -58,7 +58,7 @@ export function requiresProbeModel(
 export function probeModelPrompt(kind: ProviderKind): { label: string; placeholder: string } {
   switch (kind) {
     case 'vertex_ai':
-      return { label: 'Vertex probe model', placeholder: 'publishers/google/models/gemini-2.5-pro' };
+      return { label: 'Vertex probe model', placeholder: 'publishers/google/models/MODEL_ID' };
     case 'sagemaker':
       return { label: 'SageMaker endpoint', placeholder: 'endpoint or endpoint/inference-component' };
     default:

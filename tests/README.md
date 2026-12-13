@@ -266,9 +266,13 @@ comparator in `tests/fidelity` stays because the protocol tests use it. Neither
 is a test suite on its own.
 
 `tests/fixtures/tokens` holds the ground truth for the token estimator in
-`internal/domain/operations/tokenization/estimate`. `generate.py` is the only
-thing that writes those fixtures. It runs offline and is deterministic, so
-a clean rerun leaves no diff. `calibrate.py` is a manual calibration helper for
+`internal/domain/operations/tokenization/estimate`. Run `generate.py` with the
+Python 3.15 interpreter selected by `uv`. Its Unicode tables determine which
+characters the seeded generator can pick. The generator runs offline and
+a clean rerun leaves no diff. When updating tiktoken, check the Unicode version
+of its regex engine against the assigned characters in
+[`classes.go`](../internal/domain/operations/tokenization/estimate/classes.go).
+`calibrate.py` is a manual calibration helper for
 measuring vendor token-estimation ratios into the reference catalog.
 
 ```sh

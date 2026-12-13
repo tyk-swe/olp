@@ -111,7 +111,7 @@ it('reports saved authorization settings and a claimed enrollment', async () => 
   const originalURL = window.location.href;
   window.history.replaceState(null, '', window.location.pathname);
   onTestFinished(() => window.history.replaceState(null, '', originalURL));
-  const { target } = mountWithState(GrantsPage);
+  const { target } = mountWithState(GrantsPage, undefined, { attach: true });
   const button = (label: string) => findButton(target, label);
   await eventually(() => expect(target.querySelector('select option[value="server"]')).not.toBeNull());
   const selection = target.querySelector('select option[value="server"]')?.closest<HTMLSelectElement>('select');

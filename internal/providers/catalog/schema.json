@@ -100,6 +100,10 @@
         { "required": ["image_output_per_million"] },
         { "required": ["unit_price"] },
         { "required": ["per_request"] },
+        { "required": ["training_per_million"] },
+        { "required": ["storage_per_gib_day"] },
+        { "required": ["cache_storage_per_million_token_hour"] },
+        { "required": ["container_per_session"] },
         { "required": ["tool_calls"] }
       ],
       "dependentRequired": {
@@ -126,6 +130,17 @@
         "image_output_per_million": { "$ref": "#/$defs/decimal", "description": "Rate for the image share of the output tokens." },
         "unit_price": { "$ref": "#/$defs/decimal", "description": "Price of one media unit: an image, a second of audio or video, a character of speech input, or a search unit." },
         "per_request": { "$ref": "#/$defs/decimal", "description": "A fixed fee charged once per successful attempt." },
+        "training_per_million": { "$ref": "#/$defs/decimal", "description": "Price per million training tokens." },
+        "storage_per_gib_day": { "$ref": "#/$defs/decimal", "description": "Price per GiB of storage per day." },
+        "cache_storage_per_million_token_hour": { "$ref": "#/$defs/decimal", "description": "Price per million cached tokens per hour." },
+        "container_per_session": {
+          "type": "object",
+          "additionalProperties": { "$ref": "#/$defs/decimal" },
+          "propertyNames": { "pattern": "^[1-9][0-9]{0,4}g$" },
+          "minProperties": 1,
+          "maxProperties": 16,
+          "description": "Price per container session by memory tier."
+        },
         "tool_calls": {
           "type": "object",
           "additionalProperties": { "$ref": "#/$defs/decimal" },

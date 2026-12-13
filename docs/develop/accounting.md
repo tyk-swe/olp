@@ -36,9 +36,10 @@ to `other`. The table describes local matching rules, independent of which
 models a vendor currently offers. A [native token count](../../internal/domain/operations/tokenization/CONTRACT.md)
 is a separate operation.
 
-The OpenAI estimator counts documented message framing. Text token fixtures
-match tiktoken, with possible
-Unicode-version splitting differences. The walker retains only the first 36 KiB
+The OpenAI estimator counts documented message framing. It uses Go's character
+classes for code points assigned in Unicode 16, the version used by the
+[reference encoder's regex engine](https://github.com/rust-lang/regex/blob/1.13.1/regex-syntax/src/unicode_tables/general_category.rs).
+Older Go toolchains can still classify fewer characters. The walker retains only the first 36 KiB
 of text and the tail size. Estimate provenance is recorded as `tokenizer` for
 exact supported text and framing only, `calibrated` for prompts with media,
 tools, schemas, encrypted or unknown fields, a catalog family factor other than

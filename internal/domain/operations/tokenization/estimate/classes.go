@@ -4,6 +4,8 @@ import (
 	"sync"
 	"unicode"
 	"unicode/utf8"
+
+	"golang.org/x/text/unicode/rangetable"
 )
 
 const (
@@ -22,6 +24,7 @@ type classTable struct {
 
 var classes = sync.OnceValue(func() *classTable {
 	t := &classTable{blocks: make([][256]uint8, 1, 768)}
+	tiktokenRunes := rangetable.Assigned("16.0.0")
 	for _, c := range []struct {
 		table *unicode.RangeTable
 		bits  uint8
@@ -35,16 +38,11 @@ var classes = sync.OnceValue(func() *classTable {
 		{unicode.N, cNumber},
 		{unicode.White_Space, cSpace},
 	} {
-		for _, r := range c.table.R16 {
-			for cp := rune(r.Lo); cp <= rune(r.Hi); cp += rune(r.Stride) {
+		rangetable.Visit(c.table, func(cp rune) {
+			if unicode.Is(tiktokenRunes, cp) {
 				t.set(cp, c.bits)
 			}
-		}
-		for _, r := range c.table.R32 {
-			for cp := rune(r.Lo); cp <= rune(r.Hi); cp += rune(r.Stride) {
-				t.set(cp, c.bits)
-			}
-		}
+		})
 	}
 	for r := range t.ascii {
 		t.ascii[r] = t.class(rune(r))

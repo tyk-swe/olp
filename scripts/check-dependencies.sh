@@ -2,7 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-reachable=$(go run golang.org/x/vuln/cmd/govulncheck@v1.8.0 -format json ./... | jq -rs '
+reachable=$(go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 -format json ./... | jq -rs '
   [.[].finding | select(. != null and .trace[0].function != null)
      | "\(.osv) in \(.trace[0].module)@\(.trace[0].version), fixed in \(.fixed_version // "no release"), https://pkg.go.dev/vuln/\(.osv)"]
   | unique | .[]')

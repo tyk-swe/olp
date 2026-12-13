@@ -24,7 +24,7 @@ The document is `openllmproxy.dev/catalog/v2`, defined by
 | `estimation` | Token-estimation factors for model families without a public tokenizer, each measured against the vendor's own counts. |
 | `vendors[].id` | An OLP vendor identifier, as `GET /api/v1/provider-vendors` lists. |
 | `vendors[].models[]` | The model identifier the vendor's API is sent, its aliases, an `organization/model` canonical identity, context and output limits, input and output modalities, documented capability hints, and documented deprecation and retirement dates. |
-| `prices[]` | One price per operation in every component OLP prices, matching a [pricing revision](../operate/pricing.md#price-components), including the twelve per-million token rates (input, cached input, the three cache writes, output, and audio and image input and output with their cached shares), a `unit_price` per image, second of audio or video, character of speech input or search unit, `per_request`, `tool_calls` fees, input-token `tiers`, time-of-day `windows` and `batch_multiplier`. |
+| `prices[]` | One price per operation. A [pricing revision](../operate/pricing.md#price-components) can include token, training, storage, cached token-hour and container session rates, media or search units, per-request and tool fees, input-token tiers, time windows and a batch multiplier. |
 | `unrepresentable[]` | Every vendor charge component that OLP cannot yet price, named in the vendor's own terms. The vocabulary is closed and never names a component that a price can carry. |
 | `provenance` | On every model, price, lifecycle and factor, records the HTTPS page it was transcribed from and when it was observed. |
 
@@ -34,7 +34,7 @@ Each `unrepresentable[].component` value names one of the structures below.
 | --- | --- |
 | `ambiguous` | The vendor's figures contradict each other or the model's other rates. |
 | `batch_rates` | Batch prices a batch multiplier does not express or does not demonstrably cover. |
-| `cache_storage` | Charges for holding cached context over time. |
+| `cache_storage` | Storage charges that a flat rate per million cached token-hours cannot express. |
 | `conditions` | Rates or fees that apply only under conditions usage does not record. |
 | `free_allowance` | Free quotas, trials or credits. |
 | `holiday_calendar` | Rates that change on public holidays. |
@@ -50,11 +50,12 @@ Each `unrepresentable[].component` value names one of the structures below.
 | `unpublished_rates` | Rates a vendor names but does not publish. |
 | `video_input` | Video input rates distinct from image input, because video tokens are metered as image shares. |
 
-Prices are decimal strings with no redundant zeros. A catalog validates only if
-every model has a price, every cache rate has an input rate, every tier names
-exactly the per-million rates its entry does at a strictly increasing positive
-threshold, window periods do not overlap on any shared day, identifiers and
-aliases are unique within a vendor, and nothing was observed after publication.
+Every model needs a price. Prices are decimal strings with no redundant zeros.
+Cached input and cache writes require a base input rate. Cache storage can be
+priced on its own. Tiers must use the same per-million rates as their entry,
+with positive thresholds in strictly increasing order. Time windows cannot
+overlap on a shared day. Identifiers and aliases must be unique within a vendor.
+Observation dates cannot be later than publication.
 
 Vendor documents write thresholds inconsistently. A `K` a vendor writes is read
 as 1,024 for Alibaba Cloud (DashScope), BytePlus and MiniMax, whose exact
@@ -130,8 +131,9 @@ prices bound what a forged catalog can do meanwhile.
 
 ## Coverage
 
-The catalog lists every model with a published US-dollar list price that OLP
-serves through a priced operation across 32 vendor entries. Those entries cover
+The catalog is a snapshot of published US-dollar prices for supported operations
+across 32 vendor entries. Check the observation date on each price and compare
+the model IDs with the ones available to your account. Those entries cover
 OpenAI, Anthropic, the Gemini API, Vertex AI, Amazon Bedrock (including Amazon
 Polly's engines), IBM watsonx.ai, Mistral, DeepSeek, Groq, xAI, Cohere (as the
 two distinct vendor entries `cohere` and `cohere-native-v2`), Voyage, Cerebras,
@@ -157,7 +159,10 @@ Other vendors are left to operator prices for the reasons below.
 ## Maintenance
 
 Prices and facts come only from each vendor's own pricing, model and deprecation
-pages, never from aggregators. The weekly drift workflow
+pages, never from aggregators. Check retirement dates separately for each host.
+When a vendor keeps accepting an old ID and bills it at the replacement's rates,
+list the old ID as an alias of the replacement so pricing still matches it.
+The weekly drift workflow
 (`.github/workflows/catalog-drift.yml`, running `cmd/catalogdrift`) compares the
 catalog against live model listings for 9 vendors (`openai`, `anthropic`,
 `google`, `mistral`, `groq`, `xai`, `deepseek`, `cerebras` and `moonshot`) while

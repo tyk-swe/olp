@@ -6,8 +6,6 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
-	"image"
-	"image/png"
 	"io"
 	"log/slog"
 	"mime"
@@ -44,7 +42,10 @@ import (
 	"github.com/tyk-swe/olp/tests/harness/upstream"
 )
 
-const mediaGolden = "testdata/media.golden.json"
+const (
+	mediaGolden       = "testdata/media.golden.json"
+	onePixelPNGBase64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAEklEQVR4nAAFAPr/AgAAAAADAAAPAANCp/UOAAAAAElFTkSuQmCC"
+)
 
 type mediaReply struct {
 	status      int
@@ -201,15 +202,6 @@ type mediaRecord struct {
 	Attempts    []recordedAttempt  `json:"attempts"`
 	Cost        string             `json:"cost,omitempty"`
 	Holds       []money.Hold       `json:"holds,omitempty"`
-}
-
-func onePixelPNG(t *testing.T) []byte {
-	t.Helper()
-	var buf bytes.Buffer
-	if err := png.Encode(&buf, image.NewRGBA(image.Rect(0, 0, 1, 1))); err != nil {
-		t.Fatal(err)
-	}
-	return buf.Bytes()
 }
 
 func scriptedMedia(t *testing.T, replies []mediaReply, upstreamURL func() string) (http.HandlerFunc, func() []upstream.Request) {
@@ -407,13 +399,15 @@ func mediaReplyOK(contentType, body string) []mediaReply {
 }
 
 func mediaCases(t *testing.T) []mediaCase {
-	pixel := onePixelPNG(t)
-	pixel64 := base64.StdEncoding.EncodeToString(pixel)
+	pixel, err := base64.StdEncoding.DecodeString(onePixelPNGBase64)
+	if err != nil {
+		t.Fatal(err)
+	}
 	audio := media.SilentWAV(10)
 	image := mediaFile{"image", "pixel.png", "image/png", pixel}
 	mask := mediaFile{"mask", "mask.png", "image/png", pixel}
 	wav := mediaFile{"file", "silence.wav", "audio/wav", audio}
-	openAIImage := `{"created":1,"data":[{"b64_json":"` + pixel64 + `"}],"usage":{"input_tokens":5,"output_tokens":7,"total_tokens":12,"input_tokens_details":{"text_tokens":5,"image_tokens":0}}}`
+	openAIImage := `{"created":1,"data":[{"b64_json":"` + onePixelPNGBase64 + `"}],"usage":{"input_tokens":5,"output_tokens":7,"total_tokens":12,"input_tokens_details":{"text_tokens":5,"image_tokens":0}}}`
 	transcript := `{"text":"hello there","usage":{"type":"duration","seconds":1.5}}`
 	return []mediaCase{
 		{name: "openai image generation", operation: media.OpImageGeneration, path: "/v1/images/generations",
@@ -421,7 +415,7 @@ func mediaCases(t *testing.T) []mediaCase {
 			replies: mediaReplyOK("application/json", openAIImage)},
 		{name: "openai image generation stream", operation: media.OpImageGeneration, mode: "streaming", path: "/v1/images/generations",
 			json:    `{"model":"{route}","prompt":"a red fox","stream":true,"partial_images":1}`,
-			replies: mediaReplyOK("text/event-stream", "event: image_generation.completed\ndata: {\"type\":\"image_generation.completed\",\"b64_json\":\""+pixel64+"\",\"usage\":{\"input_tokens\":5,\"output_tokens\":7,\"total_tokens\":12}}\n\n")},
+			replies: mediaReplyOK("text/event-stream", "event: image_generation.completed\ndata: {\"type\":\"image_generation.completed\",\"b64_json\":\""+onePixelPNGBase64+"\",\"usage\":{\"input_tokens\":5,\"output_tokens\":7,\"total_tokens\":12}}\n\n")},
 		{name: "openai image edit", operation: media.OpImageEdit, path: "/v1/images/edits",
 			fields: [][2]string{{"prompt", "add a hat"}, {"n", "1"}, {"input_fidelity", "high"}}, files: []mediaFile{image, mask},
 			replies: mediaReplyOK("application/json", openAIImage)},
@@ -478,7 +472,7 @@ func mediaCases(t *testing.T) []mediaCase {
 			replies: mediaReplyOK("application/json", openAIImage)},
 		{name: "xai image generation", operation: media.OpImageGeneration, path: "/v1/images/generations", provider: mediaVendor("openai_compatible", "xai"),
 			json:    `{"model":"{route}","prompt":"a red fox","n":2,"size":"1792x1024","response_format":"b64_json"}`,
-			replies: mediaReplyOK("application/json", `{"data":[{"b64_json":"`+pixel64+`"},{"b64_json":"`+pixel64+`"}]}`)},
+			replies: mediaReplyOK("application/json", `{"data":[{"b64_json":"`+onePixelPNGBase64+`"},{"b64_json":"`+onePixelPNGBase64+`"}]}`)},
 		{name: "groq transcription", operation: media.OpTranscription, path: "/v1/audio/transcriptions", provider: mediaVendor("openai_compatible", "groq"),
 			fields: [][2]string{{"language", "en"}}, files: []mediaFile{wav},
 			replies: mediaReplyOK("application/json", `{"text":"hello there","x_groq":{"id":"req_1"}}`)},
@@ -506,13 +500,13 @@ func mediaCases(t *testing.T) []mediaCase {
 			}},
 		{name: "stability image generation", model: "stable-image-core", operation: media.OpImageGeneration, path: "/v1/images/generations", provider: mediaVendor("openai_compatible", "stability"),
 			json:    `{"model":"{route}","prompt":"a red fox","size":"1024x1024","output_format":"png"}`,
-			replies: mediaReplyOK("application/json", `{"image":"`+pixel64+`","finish_reason":"SUCCESS","seed":1}`)},
+			replies: mediaReplyOK("application/json", `{"image":"`+onePixelPNGBase64+`","finish_reason":"SUCCESS","seed":1}`)},
 		{name: "stability image edit", model: "stable-image-inpaint", operation: media.OpImageEdit, path: "/v1/images/edits", provider: mediaVendor("openai_compatible", "stability"),
 			fields: [][2]string{{"prompt", "add a hat"}}, files: []mediaFile{image, mask},
-			replies: mediaReplyOK("application/json", `{"image":"`+pixel64+`","finish_reason":"SUCCESS","seed":1}`)},
+			replies: mediaReplyOK("application/json", `{"image":"`+onePixelPNGBase64+`","finish_reason":"SUCCESS","seed":1}`)},
 		{name: "recraft image generation", operation: media.OpImageGeneration, path: "/v1/images/generations", provider: mediaVendor("openai_compatible", "recraft"),
 			json:    `{"model":"{route}","prompt":"a red fox","n":1,"size":"1024x1024","response_format":"b64_json"}`,
-			replies: mediaReplyOK("application/json", `{"created":1,"data":[{"b64_json":"`+pixel64+`"}]}`)},
+			replies: mediaReplyOK("application/json", `{"created":1,"data":[{"b64_json":"`+onePixelPNGBase64+`"}]}`)},
 		{name: "bfl image generation", model: "flux-pro-1.1", operation: media.OpImageGeneration, path: "/v1/images/generations", provider: mediaVendor("openai_compatible", "bfl"),
 			json: `{"model":"{route}","prompt":"a red fox","size":"1024x768","output_format":"png","response_format":"b64_json"}`,
 			replies: []mediaReply{
@@ -524,7 +518,7 @@ func mediaCases(t *testing.T) []mediaCase {
 			json: `{"model":"{route}","prompt":"a red fox","n":2}`},
 		{name: "gemini image generation", operation: media.OpImageGeneration, path: "/v1/images/generations", provider: mediaVendor("gemini", "google"),
 			json:    `{"model":"{route}","prompt":"a red fox","size":"1024x1024","response_format":"b64_json"}`,
-			replies: mediaReplyOK("application/json", `{"candidates":[{"content":{"parts":[{"inlineData":{"mimeType":"image/png","data":"`+pixel64+`"}}]}}],"usageMetadata":{"promptTokenCount":4,"candidatesTokenCount":9,"totalTokenCount":13,"candidatesTokensDetails":[{"modality":"IMAGE","tokenCount":9}]}}`)},
+			replies: mediaReplyOK("application/json", `{"candidates":[{"content":{"parts":[{"inlineData":{"mimeType":"image/png","data":"`+onePixelPNGBase64+`"}}]}}],"usageMetadata":{"promptTokenCount":4,"candidatesTokenCount":9,"totalTokenCount":13,"candidatesTokensDetails":[{"modality":"IMAGE","tokenCount":9}]}}`)},
 		{name: "gemini speech", operation: media.OpSpeech, path: "/v1/audio/speech", provider: mediaVendor("gemini", "google"),
 			json:    `{"model":"{route}","input":"hello there","voice":"Kore","response_format":"wav"}`,
 			replies: mediaReplyOK("application/json", `{"candidates":[{"content":{"parts":[{"inlineData":{"mimeType":"audio/L16;codec=pcm;rate=24000","data":"AAAAAA=="}}]}}],"usageMetadata":{"promptTokenCount":3,"candidatesTokenCount":5,"totalTokenCount":8}}`)},
@@ -710,8 +704,7 @@ func TestModeratedImageUsesContentFilterFallback(t *testing.T) {
 				},
 			}
 			if fallback {
-				pixel := base64.StdEncoding.EncodeToString(onePixelPNG(t))
-				tc.fallbackReplies = mediaReplyOK("application/json", `{"created":1,"data":[{"b64_json":"`+pixel+`"}]}`)
+				tc.fallbackReplies = mediaReplyOK("application/json", `{"created":1,"data":[{"b64_json":"`+onePixelPNGBase64+`"}]}`)
 			}
 			got := runMediaCase(t, tc)
 			if len(got.Attempts) == 0 || got.Attempts[0].Class != "content_filter" || got.Attempts[0].Committed {

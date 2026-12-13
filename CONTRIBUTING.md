@@ -1,7 +1,7 @@
 # Contributing
 
 Use the toolchain selected by [go.mod](go.mod) (Go 1.27.5), [`.nvmrc`](.nvmrc)
-(Node.js 26) and the [workspace package manager](package.json) (pnpm 12.23.0).
+(Node.js 26) and the [workspace package manager](package.json) (pnpm 12.29.0).
 The declared minimums are Go 1.26.0, Node.js 22.22.2 and pnpm 10.26.0.
 Go builds and checks also need a C compiler, linker and glibc development
 headers. Release platforms are native Linux amd64 and arm64. macOS and musl

@@ -73,7 +73,7 @@ services:
     restart: "no"
 
   postgres:
-    image: postgres:19-alpine@sha256:cac45fb483caee3668946088a1c0532db89d5285c28dbfeac889b4068296e06f
+    image: postgres:19-alpine@sha256:5ff02674c0b20dbb699e58729e56619dec69c9f3f691f303b629c0326f552c89
     environment:
       POSTGRES_DB: olp
       POSTGRES_USER: olp
@@ -97,7 +97,7 @@ services:
       - no-new-privileges:true
 
   valkey:
-    image: valkey/valkey:9.1-alpine@sha256:56729e68bdda139cbd3f6a2538683dc3523325fc5711ea1a379938f1b37893f0
+    image: valkey/valkey:9.2-alpine@sha256:ae04a5023e8dcdcf6aee74542ca38e1e55769bad888e7b2fb99c232b6a63b21a
     # Skip the root entrypoint's setpriv transition after capabilities are dropped.
     user: "999:1000"
     # Usage metadata is accepted into a Valkey Stream before PostgreSQL
@@ -120,7 +120,7 @@ services:
       - ALL
 
   cache:
-    image: valkey/valkey-bundle:9.2.0@sha256:cc210fe648eea982a9b3d76c429859ca150e2b653aa9b3cd81e58c9b49940404
+    image: valkey/valkey-bundle:9.2.2@sha256:ee2912642b84e557c1b759b0d21cfcf82f583421a5efff8eb283434d8dfc692c
     profiles: [cache]
     environment:
       VALKEY_EXTRA_FLAGS: '--maxmemory 256mb --maxmemory-policy allkeys-lru --save "" --appendonly no'

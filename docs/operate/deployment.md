@@ -4,7 +4,7 @@ The bundled Helm chart runs one immutable OLP image in gateway, control, worker,
 
 ## Prerequisites and secrets
 
-Use a supported Kubernetes release, an external PostgreSQL database and a durable Valkey service. [Chart checks](../../scripts/check-helm.sh) lint the default and production values and validate the rendered resources against Kubernetes 1.27.0 schemas, skipping the monitoring custom resources. [Compose](../../deploy/compose.yaml) uses PostgreSQL 19 and Valkey 9.1 for coordination. See [installation and versions](operations.md#installation-and-versions) before reusing an older database volume.
+Use a supported Kubernetes release, an external PostgreSQL database and a durable Valkey service. [Chart checks](../../scripts/check-helm.sh) lint the default and production values and validate the rendered resources against Kubernetes 1.27.0 and 1.37.4 schemas, skipping the monitoring custom resources. [Compose](../../deploy/compose.yaml) uses PostgreSQL 19 and Valkey 9.2 for coordination. See [installation and versions](operations.md#installation-and-versions) before reusing an older database volume.
 
 Pin an approved OCI image digest. Create the required Secrets before installing, adjusting names and keys through `config`, `migration`, or `tracing` as needed.
 
